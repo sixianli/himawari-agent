@@ -33,14 +33,20 @@ public struct ChatDeletionClient: Sendable {
     private static func rounds(_ pick: ChatDeletionPick, with mentions: [ChatMention]) -> JSONValue {
         let later = mentions.flatMap(\.messageIds)
         let texts = { (values: [String]) in JSONValue.array(values.map { .string($0) }) }
+        let days = { (dates: [String], timeZone: String, until: String) in
+            JSONValue.object(["dates": texts(dates), "timeZone": .string(timeZone), "until": .string(until)])
+        }
+        let messageIds = texts(pick.messageIds + later)
         return switch pick {
         case .rounds(let pick):
-            .object(["threadId": .string(pick.threadId), "messageIds": texts(pick.messageIds + later), "days": .null])
+            .object(["threadId": .string(pick.threadId), "messageIds": messageIds, "days": .null])
         case .days(let pick):
+            .object(["threadId": .null, "messageIds": messageIds, "days": days(pick.dates, pick.timeZone, pick.until)])
+        case .offered(let pick):
             .object([
-                "threadId": .null,
-                "messageIds": texts(later),
-                "days": .object(["dates": texts(pick.dates), "timeZone": .string(pick.timeZone), "until": .string(pick.until)]),
+                "threadId": pick.offered.threadId.map { .string($0) } ?? .null,
+                "messageIds": messageIds,
+                "days": pick.offered.days.map { days($0.dates, $0.timeZone, $0.until) } ?? .null,
             ])
         }
     }

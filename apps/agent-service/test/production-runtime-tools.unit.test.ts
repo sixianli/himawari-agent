@@ -2329,6 +2329,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
   ).toEqual([
     "app_action",
     "browser",
+    "chat_deletion_offer",
     "condition_task_cancel",
     "condition_task_create",
     "condition_task_update",
@@ -2360,7 +2361,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "user_notify",
     "workspace_file_apply",
   ]);
-  expect(builtin).toHaveLength(49);
+  expect(builtin).toHaveLength(50);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without user_notify", async () => {

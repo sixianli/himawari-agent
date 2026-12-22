@@ -1,7 +1,7 @@
-import { createMagpieLiveConfiguration } from "../fixtures/openrouter-live-configuration.ts";
 import type { AnswerCase, AnswerDataset } from "../answer-eval/cases.ts";
 import type { JudgeRule, ReasoningJudge } from "../answer-eval/judge.ts";
 import { liveConfiguration, runTrial, type TrialUsage } from "../answer-eval/live-harness.ts";
+import { createMagpieLiveConfiguration } from "../fixtures/openrouter-live-configuration.ts";
 import { gradeToolUse, type ToolUseVerdict } from "./grade.ts";
 import { proactiveMails, type ToolUseQuestion, type ToolUseQuestionFile } from "./questions.ts";
 import { openToolUseWorld, TOOL_USE_RUN_ID, type ToolUseWorld } from "./tools.ts";
@@ -88,6 +88,7 @@ export async function runToolUseTrial(input: {
           mailbox: proactiveMails(question.mailbox ?? []),
           reminders: question.reminders ?? [],
           ownerMessage: question.message,
+          ...(question.pastRounds ? { pastRounds: question.pastRounds } : {}),
           ...(question.conversationFiles ? { conversationFiles: question.conversationFiles } : {}),
         });
         return world.tools;

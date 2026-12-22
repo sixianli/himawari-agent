@@ -435,6 +435,7 @@ describe("Thread Gateway v3 contracts", () => {
           action: { tool: "mail_reply", summary: "给田中回邮件：周四可以" },
           ownerPresence: false,
           launch: null,
+          chatDeletion: null,
           state: "open",
         },
         {
@@ -444,6 +445,7 @@ describe("Thread Gateway v3 contracts", () => {
           action: null,
           ownerPresence: false,
           launch: null,
+          chatDeletion: null,
           state: "open",
         },
       ],

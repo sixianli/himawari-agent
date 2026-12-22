@@ -257,9 +257,14 @@
     },
     {
       "feature": "删几轮聊天：长按删除、单子、多选、放回",
-      "scenes": ["next-21-chat-delete-rounds", "next-21-chat-pick-rounds"],
+      "scenes": [
+        "next-21-chat-delete-rounds",
+        "next-21-chat-delete-offered",
+        "next-21-chat-pick-rounds"
+      ],
       "checks": "长按回答选“删除”，单子写明删几轮、会一起忘几条记忆、删几个文件、几天内能放回，两个开关默认开；点删除后这一轮的问和答都不见，原处出现“删掉了 1 轮”，别的轮还在；点放回，问和答都回来、那一行消失；点“多选几轮”进多选，点一轮的问或答都算整轮，数目跟着变；取消单子或取消多选，一条都不少；没选时删不了",
       "tests": [
+        "HimawariUITests/ChatMessageMenuTests/testAskingToDeleteOpensTheSameSheetAndOnlyTheOwnersTapDeletes",
         "HimawariUITests/ChatMessageMenuTests/testDeletingARoundTakesBothMessagesAwayAndPuttingItBackBringsThemBack",
         "HimawariUITests/ChatMessageMenuTests/testPickingMoreRoundsCountsWholeRoundsAndCancellingDeletesNothing"
       ]

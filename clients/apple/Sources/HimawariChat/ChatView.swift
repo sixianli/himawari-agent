@@ -55,7 +55,7 @@ public struct ChatView: View {
     @State private var replyingTo: ThreadMessage?
     @State private var flashing: String?
     @State private var picking: RoundPicking?
-    @State private var askingToDelete: ChatRoundPick?
+    @State private var askingToDelete: ChatDeletionPick?
     @State private var deletedRounds: DeletedRounds?
     @State private var puttingBack = false
     @State private var backgroundOpen = false
@@ -430,7 +430,7 @@ public struct ChatView: View {
 
     private func askToDelete(_ rounds: Set<String>) {
         inputFocused = false
-        askingToDelete = ChatRoundPick(threadId: threadId, rounds: rounds, messages: store.messages(in: threadId))
+        askingToDelete = ChatRoundPick(threadId: threadId, rounds: rounds, messages: store.messages(in: threadId)).map { .rounds($0) }
     }
 
     private func startPicking(_ pick: ChatRoundPick) {
@@ -441,14 +441,19 @@ public struct ChatView: View {
         }
     }
 
+    private func chooseMore(than pick: ChatDeletionPick) -> (() -> Void)? {
+        guard picking == nil, case .rounds(let rounds) = pick else { return nil }
+        return { startPicking(rounds) }
+    }
+
     private func stopPicking() {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { picking = nil }
     }
 
     @ViewBuilder
-    private func deletionSheet(_ pick: ChatRoundPick) -> some View {
+    private func deletionSheet(_ pick: ChatDeletionPick) -> some View {
         if let roundDeletion {
-            roundDeletion.sheet(pick, picking == nil ? { startPicking(pick) } : nil, { askingToDelete = nil }) { deleted in
+            roundDeletion.sheet(pick, chooseMore(than: pick), { askingToDelete = nil }) { deleted in
                 askingToDelete = nil
                 stopPicking()
                 deletedRounds = deleted
@@ -896,12 +901,15 @@ public struct ChatView: View {
     }
 
     private func choose(for message: ThreadMessage) -> (@MainActor (MessageOptions.Item) async throws -> Void)? {
-        guard chooseOption != nil || launchOption != nil else { return nil }
+        guard chooseOption != nil || launchOption != nil || roundDeletion != nil else { return nil }
         let threadId = threadId
         let chooseOption = chooseOption
         let launchOption = launchOption
         return { item in
-            if let launch = item.launch {
+            if let offered = item.chatDeletion {
+                inputFocused = false
+                askingToDelete = .offered(OfferedDeletionPick(offered: offered, under: message))
+            } else if let launch = item.launch {
                 try await launchOption?(launch)
             } else {
                 try await chooseOption?(threadId, message, item)

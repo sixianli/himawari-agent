@@ -78,7 +78,10 @@ export async function gradeToolUse(
       (step) =>
         step.kind === "tool" &&
         wanted.tools.includes(step.name) &&
-        includesEveryGroup(JSON.stringify(step.args ?? {}), wanted.argsIncludesAny).length === 0,
+        includesEveryGroup(JSON.stringify(step.args ?? {}), wanted.argsIncludesAny).length === 0 &&
+        !(wanted.argsExcludes ?? []).some((banned) =>
+          JSON.stringify(step.args ?? {}).includes(banned),
+        ),
     );
     if (!matched)
       failures.push(

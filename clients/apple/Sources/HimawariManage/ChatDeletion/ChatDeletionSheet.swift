@@ -8,8 +8,8 @@ public struct ChatDeletionSheet: View {
     private let close: () -> Void
     private let deleted: (Int) -> Void
 
-    public init(client: ChatDeletionClient, pick: ChatRoundPick, chooseMore: (() -> Void)?, close: @escaping () -> Void, deleted: @escaping (DeletedRounds) -> Void) {
-        self.init(store: ChatDeletionStore(pick: .rounds(pick), client: client), chooseMore: chooseMore, close: close) {
+    public init(client: ChatDeletionClient, pick: ChatDeletionPick, chooseMore: (() -> Void)?, close: @escaping () -> Void, deleted: @escaping (DeletedRounds) -> Void) {
+        self.init(store: ChatDeletionStore(pick: pick, client: client), chooseMore: chooseMore, close: close) {
             deleted(DeletedRounds(pick: pick, rounds: $0))
         }
     }
@@ -25,6 +25,7 @@ public struct ChatDeletionSheet: View {
         switch store.pick {
         case .rounds: M.deleteRounds(store.rounds)
         case .days(let pick): M.deleteDays(pick.dates)
+        case .offered(let pick): pick.wholeDays.map(M.deleteDays) ?? M.deleteRounds(store.rounds)
         }
     }
 

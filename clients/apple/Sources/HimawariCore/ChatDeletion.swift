@@ -93,25 +93,71 @@ public struct ChatDayPick: Sendable, Equatable, Identifiable {
     }
 }
 
-public enum ChatDeletionPick: Sendable, Equatable {
+public struct OfferedDeletion: Codable, Sendable, Equatable {
+    public struct Days: Codable, Sendable, Equatable {
+        public let dates: [String]
+        public let timeZone: String
+        public let until: String
+    }
+
+    public let threadId: String?
+    public let messageIds: [String]
+    public let days: Days?
+}
+
+public struct OfferedDeletionPick: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let offered: OfferedDeletion
+    public let sequence: Int
+
+    public init(id: String = ChatRounds.newDeletionId(), offered: OfferedDeletion, under message: ThreadMessage) {
+        self.id = id
+        self.offered = offered
+        sequence = message.sequence
+    }
+
+    public var wholeDays: [String]? {
+        offered.messageIds.isEmpty ? offered.days?.dates : nil
+    }
+}
+
+public enum ChatDeletionPick: Sendable, Equatable, Identifiable {
     case rounds(ChatRoundPick)
     case days(ChatDayPick)
+    case offered(OfferedDeletionPick)
 
     public var id: String {
         switch self {
         case .rounds(let pick): pick.id
         case .days(let pick): pick.id
+        case .offered(let pick): pick.id
+        }
+    }
+
+    public var messageIds: [String] {
+        switch self {
+        case .rounds(let pick): pick.messageIds
+        case .days: []
+        case .offered(let pick): pick.offered.messageIds
         }
     }
 }
 
 public struct DeletedRounds: Sendable, Equatable {
-    public let pick: ChatRoundPick
+    public let pick: ChatDeletionPick
     public let rounds: Int
 
-    public init(pick: ChatRoundPick, rounds: Int) {
+    public init(pick: ChatDeletionPick, rounds: Int) {
         self.pick = pick
         self.rounds = rounds
+    }
+
+    public var sequence: Int? {
+        switch pick {
+        case .rounds(let pick): pick.from
+        case .days: nil
+        case .offered(let pick): pick.sequence
+        }
     }
 
     public func isGone(from messages: [ThreadMessage]) -> Bool {

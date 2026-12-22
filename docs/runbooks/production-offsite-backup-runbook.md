@@ -74,7 +74,7 @@ date: "2026-12-13"
 
 - restic 密码在服务器 `/etc/himawari-backup/restic-password`（只有 root 能读）。另一份必须存在服务器之外（Andy 的密码管理器）：机器整台丢了时，没有这份密码，对象存储里的备份打不开。
 - 恢复到生产会覆盖当前数据，恢复点之后写入的一切都会丢，必须先问 Andy。演练只写临时目录，不碰生产数据。
-- 都在 Oracle 永久免费额度内（对象存储共 20 GB）。用量接近 15 GB 时先报告再处理。
+- 免费额度看账号类型（[Oracle 的说明](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)）：只用免费额度的账号，三种存储合计 20 GB；付费账号（包括按量付费），标准存储 10 GB，超出部分每 GB 每月约 0.0255 美元。2026-12-22 备份实占约 13 GB。这个账号是哪种、备份桶是哪种存储，还没在 Oracle 控制台核对过。用量接近 15 GB 时先报告再处理。
 - 副本多占一份数据库大小的本机磁盘（2026-12 约 2.1 GB）。
 
 <a id="live-state-preflight"></a>

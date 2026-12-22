@@ -48,6 +48,7 @@ final class ChatDeletionStore {
         return switch pick {
         case .rounds(let pick): pick.messageIds.count
         case .days(let pick): pick.rounds
+        case .offered(let pick): pick.offered.messageIds.count
         }
     }
 

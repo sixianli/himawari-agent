@@ -2,6 +2,7 @@
 import argparse
 import datetime
 import fcntl
+import filecmp
 import json
 import os
 import pwd
@@ -264,17 +265,17 @@ def save_deletion_list(settings):
     current = Path(settings["stateRoot"]) / DELETION_LIST
     if not current.is_file():
         return False
-    text = current.read_bytes()
     folder = Path(settings["workRoot"]) / DELETION_LIST_TAG
-    uploaded = folder.with_name(DELETION_LIST_TAG + "-uploaded.json")
-    if uploaded.is_file() and uploaded.read_bytes() == text:
-        return False
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    (folder / DELETION_LIST.name).write_bytes(text)
+    copy = folder / DELETION_LIST.name
+    shutil.copyfile(current, copy)
+    uploaded = folder.with_name(DELETION_LIST_TAG + "-uploaded.json")
+    if uploaded.is_file() and filecmp.cmp(uploaded, copy, shallow=False):
+        return False
     host = settings.get("host", "himawari-production")
     restic(settings, ["backup", "--json", "--host", host, "--tag", DELETION_LIST_TAG, str(folder)])
     restic(settings, ["forget", "--tag", DELETION_LIST_TAG, "--group-by", "host", "--keep-last", "1"])
-    uploaded.write_bytes(text)
+    shutil.copyfile(copy, uploaded)
     return True
 
 

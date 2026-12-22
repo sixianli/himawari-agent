@@ -4,7 +4,7 @@ import SwiftUI
 
 public struct ChatRoundDeletion: Sendable {
     public typealias Sheet = @MainActor (
-        _ pick: ChatRoundPick,
+        _ pick: ChatDeletionPick,
         _ chooseMore: (() -> Void)?,
         _ close: @escaping () -> Void,
         _ deleted: @escaping (DeletedRounds) -> Void
@@ -154,7 +154,7 @@ extension ChatRow {
         var placed = rows
         let sequence: (ChatRow) -> Int? = { if case let .message(message) = $0 { message.sequence } else { nil } }
         var index: Int
-        if let next = rows.firstIndex(where: { (sequence($0) ?? 0) > deleted.pick.from }) {
+        if let next = rows.firstIndex(where: { (sequence($0) ?? 0) > (deleted.sequence ?? .max) }) {
             index = next
             while index > 0, case let .process(runId, _, _, _, _) = rows[index - 1], runId == rows[next].roundId { index -= 1 }
         } else {

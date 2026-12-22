@@ -246,6 +246,29 @@ final class ChatMessageMenuTests: XCTestCase {
         attachScreenshot("long-answer-lifted-whole", app: app)
     }
 
+    func testAskingToDeleteOpensTheSameSheetAndOnlyTheOwnersTapDeletes() {
+        let app = DemoApp.launch("next-21-chat-delete-offered")
+        let offer = app.buttons["看看会删掉什么"].firstMatch
+        XCTAssertTrue(offer.waitForExistence(timeout: 10), "the answer has no button to the deletion sheet")
+        let deleted = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "这周买哪些水果")).firstMatch
+        XCTAssertTrue(deleted.exists, "the round was gone before the owner deleted it")
+        attachScreenshot("chat-deletion-offered", app: app)
+        offer.tap()
+        let title = app.staticTexts["删除这一轮聊天"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "the button does not open the deletion sheet")
+        app.buttons["取消"].firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !title.exists }, "cancelling leaves the sheet open")
+        XCTAssertTrue(deleted.exists, "cancelling deleted the round")
+        XCTAssertTrue(offer.isEnabled, "the button cannot be tapped again after cancelling")
+        offer.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "the button opens the sheet only once")
+        app.buttons["chat.deletion.confirm"].firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !deleted.exists }, "the round is still shown after it was deleted")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !offer.exists }, "the button still offers what is already deleted")
+        XCTAssertTrue(app.buttons["chat.deleted.putBack"].firstMatch.waitForExistence(timeout: 5), "the deleted round cannot be put back from the chat")
+        attachScreenshot("chat-deletion-offered-deleted", app: app)
+    }
+
     func testDeletingARoundTakesBothMessagesAwayAndPuttingItBackBringsThemBack() {
         let app = DemoApp.launch("next-21-chat-delete-rounds")
         openDeletionSheet(app)

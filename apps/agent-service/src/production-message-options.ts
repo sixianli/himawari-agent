@@ -27,10 +27,12 @@ import type { SqliteProductStateRepository } from "@himawari-agent/persistence-s
 import {
   OPTION_DISMISS_LABEL,
   OPTION_LAUNCH_CONNECT_GMAIL_LABEL,
+  OPTION_LAUNCH_DELETE_CHATS_LABEL,
   TOOL_OFFER_OPTIONS,
 } from "@himawari-agent/prompt-catalog";
 import { isConflict } from "./context-external-content.js";
 import { parameterFingerprint } from "./parameter-fingerprint.js";
+import type { ChosenRounds, ProductionChatDays } from "./production-chat-days.js";
 import {
   ProductionProposals,
   parseProposal,
@@ -54,6 +56,7 @@ type MessageOptionLaunch = (typeof MESSAGE_OPTION_LAUNCHES)[number];
 
 const OPTION_LAUNCH_LABELS: Readonly<Record<MessageOptionLaunch, { readonly text: string }>> = {
   connect_gmail: OPTION_LAUNCH_CONNECT_GMAIL_LABEL,
+  delete_chats: OPTION_LAUNCH_DELETE_CHATS_LABEL,
 };
 
 const OPTION_LIMIT = 50;
@@ -141,6 +144,7 @@ interface StoredItem {
   readonly reason: string | null;
   readonly action: StoredAction | null;
   readonly launch?: MessageOptionLaunch;
+  readonly chatDeletion?: ChosenRounds;
 }
 
 interface StoredSet {
@@ -185,6 +189,7 @@ export interface ProductionMessageOptionsOptions {
   readonly clock: ClockPort;
   readonly mainThread: { readonly read: () => Promise<string | undefined> };
   readonly timeZone: OwnerTimeZoneReader;
+  readonly chats: Pick<ProductionChatDays, "remaining">;
 }
 
 function clip(text: string, limit: number): string {
@@ -209,7 +214,8 @@ export function optionActionAllowed(row: ToolActionRow | undefined): row is Tool
     row.actionKind !== "READ" &&
     row.capabilityRef !== OFFER_OPTIONS_CAPABILITY_REF &&
     row.capabilityRef !== RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF &&
-    row.targetType !== "owner-message"
+    row.targetType !== "owner-message" &&
+    row.targetType !== "owner-chats"
   );
 }
 
@@ -300,6 +306,7 @@ export class ProductionMessageOptions {
   async offerLaunch(
     invocation: RuntimeToolInvocation,
     launch: MessageOptionLaunch,
+    chatDeletion?: ChosenRounds,
   ): Promise<boolean> {
     const threadId = invocation.context?.threadId;
     if (!threadId) return false;
@@ -316,6 +323,7 @@ export class ProductionMessageOptions {
           reason: null,
           action: null,
           launch,
+          ...(chatDeletion ? { chatDeletion } : {}),
         },
       ],
     };
@@ -538,10 +546,12 @@ export class ProductionMessageOptions {
     const states = set.items.some(({ action }) => action)
       ? await this.#states(set, message)
       : new Map<string, "open" | "chosen" | "stale">();
-    return {
-      setId: set.setId,
-      items: [
-        ...set.items.map((item) => ({
+    const items = await Promise.all(
+      set.items.map(async (item) => {
+        const chatDeletion = item.chatDeletion
+          ? await this.#options.chats.remaining(item.chatDeletion)
+          : null;
+        return {
           optionId: item.optionId,
           label: item.label,
           reason: item.reason,
@@ -550,8 +560,19 @@ export class ProductionMessageOptions {
             ? optionActionNeedsPresence(this.#options.registry.forTool(item.action.tool))
             : false,
           launch: item.launch ?? null,
-          state: item.action ? (states.get(item.optionId) ?? "stale") : ("open" as const),
-        })),
+          chatDeletion,
+          state: item.action
+            ? (states.get(item.optionId) ?? "stale")
+            : item.chatDeletion && chatDeletion === null
+              ? ("stale" as const)
+              : ("open" as const),
+        };
+      }),
+    );
+    return {
+      setId: set.setId,
+      items: [
+        ...items,
         {
           optionId: MESSAGE_OPTION_DISMISS_ID,
           label: OPTION_DISMISS_LABEL.text,
@@ -559,6 +580,7 @@ export class ProductionMessageOptions {
           action: null,
           ownerPresence: false,
           launch: null,
+          chatDeletion: null,
           state: "open" as const,
         },
       ],

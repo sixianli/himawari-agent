@@ -20,7 +20,7 @@ struct RoundDeletionTests {
 
     private func deleted(at sequence: Int) throws -> DeletedRounds {
         let pick = try #require(ChatRoundPick(threadId: "t", rounds: ["run:b"], messages: [try message("gone", sequence, run: "run:b")]))
-        return DeletedRounds(pick: pick, rounds: 1)
+        return DeletedRounds(pick: .rounds(pick), rounds: 1)
     }
 
     @Test func theDeletedLineStandsWhereTheRoundsWere() throws {
@@ -28,6 +28,12 @@ struct RoundDeletionTests {
         #expect(ChatRow.placing(try deleted(at: 0), in: try rows()).map(\.id).firstIndex(of: "deleted") == 0)
         #expect(ChatRow.placing(try deleted(at: 9), in: try rows()).map(\.id).firstIndex(of: "deleted") == 4)
         #expect(ChatRow.placing(try deleted(at: 1), in: []).map(\.id) == ["deleted"])
+    }
+
+    @Test func theDeletedLineStandsUnderTheAnswerThatOfferedTheDeletion() throws {
+        let offered = try JSONDecoder().decode(OfferedDeletion.self, from: Data(#"{"threadId":null,"messageIds":["m0"],"days":null}"#.utf8))
+        let deleted = DeletedRounds(pick: .offered(OfferedDeletionPick(offered: offered, under: try message("m2", 2, run: "run:a", role: "agent"))), rounds: 1)
+        #expect(ChatRow.placing(deleted, in: try rows()).map(\.id).firstIndex(of: "deleted") == 2)
     }
 
     @Test func aRoundHasOneCircleAndEveryPartOfItPicksTheWholeRound() throws {

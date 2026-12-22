@@ -46,7 +46,7 @@ export function chatDays(rounds: readonly ChatRoundStart[], timeZone: string): r
 
 export interface ProductionChatDaysOptions {
   readonly configuration: ChatDeletionScope;
-  readonly store: Pick<ChatDeletionStorePort, "rounds">;
+  readonly store: Pick<ChatDeletionStorePort, "rounds" | "present">;
   readonly timeZone: Pick<OwnerTimeZoneReader, "current">;
   readonly clock: ClockPort;
 }
@@ -81,6 +81,32 @@ export class ProductionChatDays {
         CHAT_DELETION_ERROR_CODES.NOT_FOUND,
       );
     return [...new Set([...found.flatMap((day) => day.messageIds), ...messageIds])];
+  }
+
+  async remaining(selection: ChosenRounds): Promise<ChosenRounds | null> {
+    const { ownerId, agentId } = this.#options.configuration;
+    const present = new Set(
+      selection.messageIds.length === 0
+        ? []
+        : await this.#options.store.present({
+            ownerId,
+            agentId,
+            messageIds: selection.messageIds,
+          }),
+    );
+    const messageIds = selection.messageIds.filter((id) => present.has(id));
+    const chosen = selection.days;
+    const left =
+      chosen === null
+        ? []
+        : chatDays(await this.#rounds(chosen.until), chosen.timeZone).map(({ date }) => date);
+    const dates = chosen === null ? [] : chosen.dates.filter((date) => left.includes(date));
+    if (messageIds.length + dates.length === 0) return null;
+    return {
+      threadId: selection.threadId,
+      messageIds,
+      days: chosen === null || dates.length === 0 ? null : { ...chosen, dates },
+    };
   }
 
   #rounds(until: string): Promise<readonly ChatRoundStart[]> {

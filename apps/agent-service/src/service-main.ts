@@ -148,6 +148,8 @@ import { createProductionAutomaticReview } from "./production-automatic-review.j
 import { backgroundCommandLimits } from "./production-background-commands.js";
 import { createConfiguredBrowserTools } from "./production-browser-tools.js";
 import { createProductionCapabilityReactivationVerifier } from "./production-capability-reactivation.js";
+import { ProductionChatDays } from "./production-chat-days.js";
+import { ProductionChatDeletionOffer } from "./production-chat-deletion-offer.js";
 import { createConfiguredComputerTools } from "./production-computer-tools.js";
 import { ProductionConversationRecall } from "./production-conversation-recall.js";
 import {
@@ -2111,7 +2113,15 @@ export async function startTenantRuntime(
         protector,
         clock: { now: () => clock.now() },
       });
+      const chatDeletions = repository.chatDeletions();
+      const chatDays = new ProductionChatDays({
+        configuration: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+        store: chatDeletions,
+        timeZone: ownerTimeZone,
+        clock,
+      });
       const messageOptions = new ProductionMessageOptions({
+        chats: chatDays,
         timeZone: ownerTimeZone,
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -2501,6 +2511,15 @@ export async function startTenantRuntime(
           }),
         ),
         messageOptions,
+        chatDeletionOffer: new ProductionChatDeletionOffer({
+          configuration: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+          threads: repository.threadRepository(),
+          store: chatDeletions,
+          days: chatDays,
+          buttons: messageOptions,
+          timeZone: ownerTimeZone,
+          clock,
+        }),
         ...(conversationTools ? { conversations: conversationTools } : {}),
         memoryOpen,
         reminders: reminderTools,

@@ -13,6 +13,12 @@
 ----
 授权发邮件
 
+== options.launch.delete-chats-label ==
+用途：用户说要删聊天时，挂在回答下的按钮上的字，点了打开删除单子
+位置：last-user-message　输出：free-text
+----
+看看会删掉什么
+
 == tools.offer-options ==
 用途：reply_options_create 工具的描述：在她这次对主人说的话下面挂几个可点的下一步
 位置：tools　输出：free-text

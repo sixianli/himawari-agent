@@ -63,6 +63,25 @@ export const TOOL_CONVERSATION_OPEN = fixedPrompt({
   text: "打开以前的一段对话，读某个位置前后的原话。conversationId 和 sequence 取自 conversation_search 的结果；direction 填 later 从 sequence 往后读，填 earlier 从 sequence 往前读，不填就往后读。结果里的 earlierFrom、laterFrom 是往前、往后接着读的位置：往前接着读，把 earlierFrom 填进 sequence 并填 direction earlier；往后接着读，把 laterFrom 填进 sequence 并填 direction later。值为 null 说明那一头已经读完；不为 null 时那一头也可能刚好没有更多原话，接着读拿到空的 lines 就说明读完了。",
 });
 
+export const TOOL_CHAT_DELETION_OFFER = fixedPrompt({
+  id: "tools.chat-deletion-offer",
+  purpose:
+    "chat_deletion_offer 工具的描述：用户说要删聊天时，找好以后在回答下面放一个打开删除单子的按钮",
+  usedBy: ["apps/agent-service/src/production-chat-deletion-offer.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "用户要删掉以前的聊天时用：找好是哪几轮以后，在你的回答下面放一个按钮，用户点开看单子、自己点删除。单子写着会删掉哪几轮、哪些记忆和文件跟着走。你自己删不了聊天，这个工具也不会删任何东西。用户说要删掉以前聊过的内容时使用，例如“把昨天聊体检的删掉”“上周的聊天都删了”；用户只是要你忘掉某条记忆，用 memory_delete。删某件事的，先用 conversation_search 找，看不准是不是同一件事就用 conversation_open 读前后，再把聊这件事的每一轮都放进 rounds，每项写 conversationId 和这一轮里任意一句的 sequence；只是同类话题、不是这件事的不放，拿不准的在回答里说出来让用户定。按日子整天删的，把日期（YYYY-MM-DD，按用户所在时区）放进 days，不用先搜。后来又说到同一件事的地方，单子会自己列出来让用户勾，不用你补。单子上不能把已放进去的某一轮去掉，用户想少删几轮，就按用户说的重新放一次按钮。放好以后用一两句话说你找到的是哪天聊的什么、一共几轮，请用户点下面的按钮；不要说已经删了。没找到就直说，不放按钮。同一轮里不要再用 reply_options_create，它会换掉这个按钮。",
+});
+
+export const TOOL_RESULT_CHAT_DELETION_OFFER_REJECTED = fixedPrompt({
+  id: "tools.result.chat-deletion-offer.rejected",
+  purpose: "chat_deletion_offer 没放上按钮时给模型的说明",
+  usedBy: ["apps/agent-service/src/production-runtime-tools.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "按钮没有放上，什么都没删。rounds 和 days 至少填一个；conversationId 和 sequence 要照抄 conversation_search 或 conversation_open 的结果，不要自己编；days 里写的那天要真的有聊天。查清楚再调用一次；找不到就告诉用户没找到，也可以请用户到“你的数据”里的“删除聊天”按天选。",
+});
+
 export const TOOL_MEMORY_OPEN = fixedPrompt({
   id: "tools.memory-open",
   purpose: "memory_open 工具的描述：按编号打开一条记忆，看日期、出处原话和以前的版本",

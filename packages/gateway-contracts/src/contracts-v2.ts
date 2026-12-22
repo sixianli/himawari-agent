@@ -1582,16 +1582,16 @@ const chatDeletionRoundsShape = object({
   messageIds: array(machineString),
   days: nullable(chatDeletionDaysSchema),
 });
-type ChatDeletionRounds = ReturnType<typeof chatDeletionRoundsShape.parse>;
-const chatDeletionRoundsSchema: Schema<ChatDeletionRounds> = {
+export type ChatDeletionRounds = ReturnType<typeof chatDeletionRoundsShape.parse>;
+export const chatDeletionRoundsSchema: Schema<ChatDeletionRounds> = {
   describe: () => describeSchema(chatDeletionRoundsShape),
   parse(input, path = "$") {
     const rounds = chatDeletionRoundsShape.parse(input, path);
-    const { threadId, messageIds, days } = rounds;
+    const { messageIds, days } = rounds;
     if (new Set(messageIds).size !== messageIds.length)
       throw new ContractValidationError(path, "expected each message named once");
-    if (days === null ? threadId === null || messageIds.length === 0 : days.dates.length === 0)
-      throw new ContractValidationError(path, "expected messages of one chat, or days");
+    if (days === null ? messageIds.length === 0 : days.dates.length === 0)
+      throw new ContractValidationError(path, "expected messages, or days");
     return rounds;
   },
 };

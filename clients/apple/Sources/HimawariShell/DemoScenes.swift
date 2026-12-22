@@ -74,6 +74,7 @@ enum DemoScene: String, CaseIterable {
     case herExportReady = "next-20-her-export-ready"
     case herExportFailed = "next-20-her-export-failed"
     case chatDeleteRounds = "next-21-chat-delete-rounds"
+    case chatDeleteOffered = "next-21-chat-delete-offered"
     case chatPickRounds = "next-21-chat-pick-rounds"
     case herChatDays = "next-21-her-chat-days"
     case herChatDaysEmpty = "next-21-her-chat-days-empty"
@@ -264,6 +265,8 @@ struct DemoSceneView: View {
                 .environment(\.chatOpensMemoryBatch, { _ in })
         case .chatDeleteRounds:
             DemoDeletableChat()
+        case .chatDeleteOffered:
+            DemoDeletableChat(offersDeletion: true)
         case .chatPickRounds:
             DemoDeletableChat()
                 .environment(\.chatStartsPicking, [DemoChatFixtures.middleRunId])
@@ -464,10 +467,16 @@ struct DemoHeldFileChat: View {
 }
 
 struct DemoDeletableChat: View {
-    @State private var store = ChatStore.demo(DemoChatFixtures.severalRounds())
+    private let offersDeletion: Bool
+    @State private var store: ChatStore
     @State private var gone = Set<String>()
     @State private var revision = 3
     private let client = ChatDeletionClient.demo()
+
+    init(offersDeletion: Bool = false) {
+        self.offersDeletion = offersDeletion
+        _store = State(initialValue: ChatStore.demo(DemoChatFixtures.severalRounds(offersDeletion: offersDeletion)))
+    }
 
     var body: some View {
         ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId)
@@ -479,7 +488,7 @@ struct DemoDeletableChat: View {
         return ChatRoundDeletion(
             sheet: { pick, chooseMore, close, deleted in
                 real.sheet(pick, chooseMore, close) { rounds in
-                    let messages = store.messages(in: rounds.pick.threadId)
+                    let messages = store.messages(in: DemoChatFixtures.osakaThreadId)
                     let picked = messages.filter { rounds.pick.messageIds.contains($0.messageId) }
                     read(without: gone.union(picked.map(ChatRounds.id)))
                     deleted(rounds)
@@ -495,7 +504,7 @@ struct DemoDeletableChat: View {
     private func read(without rounds: Set<String>) {
         gone = rounds
         revision += 1
-        let state = DemoChatFixtures.severalRounds(revision: revision, without: rounds)
+        let state = DemoChatFixtures.severalRounds(revision: revision, without: rounds, offersDeletion: offersDeletion)
         Task { await store.demoRead(state) }
     }
 }

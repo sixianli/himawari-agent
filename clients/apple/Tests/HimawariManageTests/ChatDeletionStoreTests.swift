@@ -112,6 +112,29 @@ final class ChatDeletionStoreTests: XCTestCase {
         ])])
     }
 
+    func testWhatHimawariFoundIsSentAsItWasOfferedAndTheSheetSaysHowMuch() async throws {
+        let server = DeletionServer(["chat.deletion.preview.read": [.ok(previewed)], "chat.deletion.mentions.read": [.ok(mentioned)], "chat.deletion.delete": [.ok(settled)]])
+        let offered = try JSONDecoder().decode(OfferedDeletion.self, from: Data(#"{"threadId":null,"messageIds":["m1"],"days":{"dates":["2026-12-21"],"timeZone":"Asia/Tokyo","until":"2026-12-22T01:00:00.000Z"}}"#.utf8))
+        let answer = try JSONDecoder().decode(ThreadMessage.self, from: Data(#"{"messageId":"m8","sequence":8,"role":"agent","runId":"run:m8","contentRef":"c","status":"committed","committedAt":"2026-12-22T01:00:00Z"}"#.utf8))
+        let store = ChatDeletionStore(pick: .offered(OfferedDeletionPick(offered: offered, under: answer)), client: client(server), wait: {})
+        await store.load()
+        XCTAssertEqual(store.rounds, 2)
+        await store.findMentions()
+        guard case .found(let found) = store.mentions else { return XCTFail("no mentions: \(store.mentions)") }
+        await store.toggle(found[0])
+        _ = await store.delete(reason: "r")
+        let sent = await server.payloads("chat.deletion.delete").compactMap { $0["rounds"] }
+        XCTAssertEqual(sent, [.object([
+            "threadId": .null,
+            "messageIds": .array([.string("m1"), .string("m9")]),
+            "days": .object([
+                "dates": .array([.string("2026-12-21")]),
+                "timeZone": .string("Asia/Tokyo"),
+                "until": .string("2026-12-22T01:00:00.000Z"),
+            ]),
+        ])])
+    }
+
     func testDaysThatCannotBeReadAreNotShownAsNoChats() async throws {
         let server = DeletionServer(["chat.deletion.days.read": [.unreachable]])
         let days = ChatDaysStore(client: client(server), wait: { throw CancellationError() })

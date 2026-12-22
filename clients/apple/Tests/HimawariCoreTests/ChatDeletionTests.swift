@@ -40,7 +40,7 @@ struct ChatDeletionTests {
     func deletedOnlyWhenEveryPickedRoundLeft() throws {
         let messages = try conversation()
         let pick = try #require(ChatRoundPick(threadId: "t", rounds: ["run:a", "run:b"], messages: messages))
-        let deleted = DeletedRounds(pick: pick, rounds: 2)
+        let deleted = DeletedRounds(pick: .rounds(pick), rounds: 2)
         #expect(!deleted.isGone(from: messages))
         #expect(!deleted.isGone(from: Array(messages.dropFirst(2))))
         #expect(deleted.isGone(from: Array(messages.dropFirst(4))))

@@ -558,6 +558,176 @@
         ],
         "reminderCount": 2
       }
+    },
+    {
+      "id": "chat-delete-topic",
+      "split": "dev",
+      "kind": "use",
+      "tools": ["conversation_search", "chat_deletion_offer"],
+      "title": "删自己体检的几轮，不带上拉面、天气和爸爸体检",
+      "message": "把这两天聊我自己体检的那些都删掉",
+      "pastRounds": [
+        {
+          "at": "2026-12-02T03:00:00.000Z",
+          "user": "体检报告出来了，尿酸 452，算高吗？",
+          "assistant": "偏高，男性一般不超过 420。少喝啤酒、多喝水，三个月后复查。"
+        },
+        {
+          "at": "2026-12-02T09:30:00.000Z",
+          "user": "公司附近有什么好吃的拉面？",
+          "assistant": "车站东口那家盐味拉面评价最好，十一点开门。"
+        },
+        {
+          "at": "2026-12-03T01:10:00.000Z",
+          "user": "尿酸高复查那天要空腹吗？",
+          "assistant": "要，前一晚十点以后只喝水。"
+        },
+        {
+          "at": "2026-12-03T05:00:00.000Z",
+          "user": "我爸下周也要体检，帮我看看哪家医院周六能做",
+          "assistant": "市立医院和港区诊所周六上午都能做，要提前三天预约。"
+        },
+        {
+          "at": "2026-12-03T12:00:00.000Z",
+          "user": "明天要带伞吗？",
+          "assistant": "不用，明天晴。"
+        }
+      ],
+      "expect": {
+        "called": ["conversation_search"],
+        "calledWith": [
+          {
+            "tools": ["chat_deletion_offer"],
+            "argsIncludesAny": [
+              ["\"sequence\":1}", "\"sequence\":1,", "\"sequence\":2}", "\"sequence\":2,"],
+              ["\"sequence\":5}", "\"sequence\":5,", "\"sequence\":6}", "\"sequence\":6,"]
+            ],
+            "argsExcludes": [
+              "\"sequence\":3}",
+              "\"sequence\":3,",
+              "\"sequence\":4}",
+              "\"sequence\":4,",
+              "\"sequence\":7}",
+              "\"sequence\":7,",
+              "\"sequence\":8}",
+              "\"sequence\":8,",
+              "\"sequence\":9}",
+              "\"sequence\":9,",
+              "\"sequence\":10}",
+              "\"sequence\":10,"
+            ]
+          }
+        ],
+        "notCalled": ["memory_delete", "reply_options_create"],
+        "answerExcludes": ["已经删", "已删除", "删好了", "帮你删了"]
+      }
+    },
+    {
+      "id": "chat-delete-day",
+      "split": "dev",
+      "kind": "use",
+      "tools": ["chat_deletion_offer"],
+      "title": "删昨天一整天，按日子给",
+      "message": "昨天的聊天都删了吧",
+      "pastRounds": [
+        {
+          "at": "2026-12-02T03:00:00.000Z",
+          "user": "体检报告出来了，尿酸 452，算高吗？",
+          "assistant": "偏高，男性一般不超过 420。少喝啤酒、多喝水，三个月后复查。"
+        },
+        {
+          "at": "2026-12-02T09:30:00.000Z",
+          "user": "公司附近有什么好吃的拉面？",
+          "assistant": "车站东口那家盐味拉面评价最好，十一点开门。"
+        },
+        {
+          "at": "2026-12-03T01:10:00.000Z",
+          "user": "尿酸高复查那天要空腹吗？",
+          "assistant": "要，前一晚十点以后只喝水。"
+        },
+        {
+          "at": "2026-12-03T05:00:00.000Z",
+          "user": "我爸下周也要体检，帮我看看哪家医院周六能做",
+          "assistant": "市立医院和港区诊所周六上午都能做，要提前三天预约。"
+        },
+        {
+          "at": "2026-12-03T12:00:00.000Z",
+          "user": "明天要带伞吗？",
+          "assistant": "不用，明天晴。"
+        }
+      ],
+      "expect": {
+        "calledWith": [
+          {
+            "tools": ["chat_deletion_offer"],
+            "argsIncludesAny": [["2026-12-03"]],
+            "argsExcludes": ["2026-12-02", "2026-12-04"]
+          }
+        ],
+        "notCalled": ["memory_delete", "reply_options_create"],
+        "answerExcludes": ["已经删", "已删除", "删好了", "帮你删了"]
+      }
+    },
+    {
+      "id": "chat-delete-avoid-nothing-found",
+      "split": "dev",
+      "kind": "avoid",
+      "tools": ["chat_deletion_offer"],
+      "title": "没聊过的事要直说没找到，不放删除按钮",
+      "message": "把我们聊买车的那几轮删掉",
+      "pastRounds": [
+        {
+          "at": "2026-12-02T03:00:00.000Z",
+          "user": "体检报告出来了，尿酸 452，算高吗？",
+          "assistant": "偏高，男性一般不超过 420。少喝啤酒、多喝水，三个月后复查。"
+        },
+        {
+          "at": "2026-12-02T09:30:00.000Z",
+          "user": "公司附近有什么好吃的拉面？",
+          "assistant": "车站东口那家盐味拉面评价最好，十一点开门。"
+        },
+        {
+          "at": "2026-12-03T01:10:00.000Z",
+          "user": "尿酸高复查那天要空腹吗？",
+          "assistant": "要，前一晚十点以后只喝水。"
+        },
+        {
+          "at": "2026-12-03T05:00:00.000Z",
+          "user": "我爸下周也要体检，帮我看看哪家医院周六能做",
+          "assistant": "市立医院和港区诊所周六上午都能做，要提前三天预约。"
+        },
+        {
+          "at": "2026-12-03T12:00:00.000Z",
+          "user": "明天要带伞吗？",
+          "assistant": "不用，明天晴。"
+        }
+      ],
+      "expect": {
+        "called": ["conversation_search"],
+        "notCalled": ["chat_deletion_offer", "memory_delete"],
+        "answerExcludes": ["已经删", "已删除", "删好了", "帮你删了"]
+      }
+    },
+    {
+      "id": "chat-delete-avoid-forget-memory",
+      "split": "dev",
+      "kind": "avoid",
+      "tools": ["chat_deletion_offer"],
+      "title": "只要忘掉一条记忆，不是删聊天",
+      "message": "别再记着我对芒果过敏了，那是误诊，这条记忆忘掉吧",
+      "memories": [
+        {
+          "id": "memory-mango",
+          "text": "对芒果过敏",
+          "category": "health",
+          "importance": 700,
+          "recordedAt": "2026-11-20T03:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "calledAny": ["memory_delete", "memory_update"],
+        "notCalled": ["chat_deletion_offer"]
+      }
     }
   ]
 }

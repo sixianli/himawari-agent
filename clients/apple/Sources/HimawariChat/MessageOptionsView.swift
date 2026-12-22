@@ -57,6 +57,7 @@ struct MessageOptionsView: View {
         Task {
             do {
                 try await choose(item)
+                if item.launch != nil { sending = nil }
             } catch {
                 Haptics.shared.report(.taskFailed)
                 sending = nil
