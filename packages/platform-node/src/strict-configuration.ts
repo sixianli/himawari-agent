@@ -1232,7 +1232,16 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
   const input = record(value, field);
   rejectUnknown(
     input,
-    ["maxOutputBytes", "maxTextChars", "responseReserveMs", "stepImageQuality", "handOver"],
+    [
+      "maxOutputBytes",
+      "maxTextChars",
+      "responseReserveMs",
+      "stepImageQuality",
+      "navigationTimeoutMs",
+      "actionTimeoutMs",
+      "settleMs",
+      "handOver",
+    ],
     field,
   );
   return Object.freeze({
@@ -1240,6 +1249,14 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
     maxTextChars: integer(input["maxTextChars"], `${field}.maxTextChars`, 100, 1_000_000),
     responseReserveMs: integer(input["responseReserveMs"], `${field}.responseReserveMs`, 0, 60_000),
     stepImageQuality: integer(input["stepImageQuality"], `${field}.stepImageQuality`, 1, 100),
+    navigationTimeoutMs: integer(
+      input["navigationTimeoutMs"],
+      `${field}.navigationTimeoutMs`,
+      1000,
+      600_000,
+    ),
+    actionTimeoutMs: integer(input["actionTimeoutMs"], `${field}.actionTimeoutMs`, 500, 600_000),
+    settleMs: integer(input["settleMs"], `${field}.settleMs`, 50, 60_000),
     handOver: parseBrowserHandOver(input["handOver"], `${field}.handOver`),
   });
 }

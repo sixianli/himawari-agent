@@ -444,6 +444,9 @@ export interface BrowserConfiguration {
   readonly maxTextChars: number;
   readonly responseReserveMs: number;
   readonly stepImageQuality: number;
+  readonly navigationTimeoutMs: number;
+  readonly actionTimeoutMs: number;
+  readonly settleMs: number;
   readonly handOver: BrowserHandOverConfiguration;
 }
 
