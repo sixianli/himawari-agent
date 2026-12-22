@@ -172,6 +172,9 @@
 "chat.file.placed" = "%@ · 已放进你的电脑，Himawari 能完整读到";
 "chat.file.notPlaced" = "%@ · 已收到，但还没能放进你的电脑，这次读不到内容";
 "chat.file.progress" = "上传进度";
+"chat.photo.sent" = "已传 %@";
+"chat.photo.paused" = "没传完，已传 %@，马上接着传";
+"chat.photo.offline" = "网断了，已传 %@，连上接着传";
 "browser.live.title" = "Himawari 的浏览器";
 "browser.live.close" = "收起画面";
 "browser.live.open" = "看 Himawari 的浏览器画面";

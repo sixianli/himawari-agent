@@ -733,6 +733,21 @@ public final class ChatStore {
         }
     }
 
+    #if DEBUG
+    func demoShow(_ upload: DemoPhotoUpload) {
+        guard let data = DemoPhoto.data(.photo) else { return }
+        let photo = ChatAttachment(id: "demo-photo", name: L.text("attach.photos"), content: .image(data: data, mimeType: "image/jpeg"))
+        let early = MessageAttachments.provisional(text: upload.text, attachments: [photo])
+        let message = OutgoingMessage(messageId: "demo-photo-message", threadId: upload.threadId, expectedRevision: 1, text: early.text, createdAt: DemoChatFixtures.now)
+        for (ref, data) in early.images {
+            attachmentImages[ref] = data
+            fileStages[ref] = .uploading(received: upload.received, total: upload.total)
+        }
+        preparingWork[message.messageId] = PreparedSend(text: upload.text, attachments: [photo], requestId: "demo-photo-request", spoken: false)
+        preparing = [OutboxItem(message: message, state: upload.paused ? .failed : .sending, attempts: upload.paused ? 1 : 0, lastErrorCode: nil)]
+    }
+    #endif
+
     public func fileStatus(_ ref: String) -> ChatFileStatus? {
         let stage = fileStages[ref]
         guard ref.hasPrefix(MessageAttachments.localRefPrefix) else { return stage.map { ChatFileStatus(stage: $0, paused: false) } }
@@ -743,6 +758,17 @@ public final class ChatStore {
 
     private func showStage(_ stage: ChatFileStage, for attachmentId: String, messageId: String) {
         let local = MessageAttachments.localRefPrefix + attachmentId
+        if case let .uploading(now, _) = stage {
+            switch fileStages[local] {
+            case let .uploading(before, _):
+                if now == 0, before > 0 { return }
+                if now > before { preparingFailures[messageId] = nil }
+            case .done where now == 0:
+                return
+            default:
+                break
+            }
+        }
         fileStages[local] = stage
         if let sent = sentFileRefs[local] { fileStages[sent] = stage }
     }

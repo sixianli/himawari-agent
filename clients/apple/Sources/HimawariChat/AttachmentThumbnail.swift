@@ -6,11 +6,13 @@ struct AttachmentThumbnail: View {
     let attachment: ShownAttachment
     let side: CGFloat
     @Environment(\.chatAttachmentImage) private var load
+    @Environment(\.chatFileStatus) private var status
     @State private var data: Data?
     @State private var failed = false
     @State private var zoomed = false
 
     var body: some View {
+        let upload = PhotoUpload(status?(attachment.ref))
         Group {
             if let data, let image = Self.image(data) {
                 Button { zoomed = true } label: {
@@ -18,10 +20,12 @@ struct AttachmentThumbnail: View {
                         .resizable()
                         .scaledToFill()
                         .frame(width: side, height: side)
+                        .overlay { PhotoUploadVeil(upload: upload) }
                         .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Chat.codeRadius, style: .continuous))
                 }
                 .buttonStyle(.pressable)
                 .accessibilityLabel(Text(attachment.name))
+                .accessibilityValue(Text(upload?.line(online: true) ?? ""))
                 #if os(iOS)
                 .fullScreenCover(isPresented: $zoomed) { AttachmentViewer(image: image, name: attachment.name) }
                 #endif

@@ -15,8 +15,17 @@ public struct DemoChatState {
     public var held: [String: [DoneAction]] = [:]
     public var roundSummaries: [String: RoundSummary] = [:]
     public var taskTrees: [String: TaskTree] = [:]
+    public var photoUpload: DemoPhotoUpload?
 
     public init() {}
+}
+
+public struct DemoPhotoUpload {
+    let text: String
+    let threadId: String
+    let received: Int
+    let total: Int
+    let paused: Bool
 }
 
 actor DemoHeldActions: HeldActionsSource {
@@ -89,6 +98,7 @@ extension ChatStore {
         store.held = state.held
         store.roundSummaries = state.roundSummaries
         store.taskTrees = state.taskTrees
+        if let upload = state.photoUpload { store.demoShow(upload) }
         if !state.held.isEmpty { store.heldActions = DemoHeldActions(state.held) }
         return store
     }
@@ -474,6 +484,13 @@ public enum DemoChatFixtures {
         ChatAttachment(id: "demo-attach-1", name: "大阪行程.txt", content: .file(ChatFileOnDisk(path: "/demo/大阪行程.txt", count: 41))),
         ChatAttachment(id: "demo-attach-2", name: "酒店确认.txt", content: .file(ChatFileOnDisk(path: "/demo/酒店确认.txt", count: 18))),
     ]
+
+    public static func sendingPhoto(offline: Bool) -> DemoChatState {
+        var state = DemoChatFixtures.offline()
+        state.connection = offline ? .offline : .online
+        state.photoUpload = DemoPhotoUpload(text: "这是什么", threadId: osakaThreadId, received: 1_258_291, total: 2_516_582, paused: offline)
+        return state
+    }
 
     public static func offline() -> DemoChatState {
         let start = todayAt(14, 48)

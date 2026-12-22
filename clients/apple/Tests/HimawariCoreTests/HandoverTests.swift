@@ -71,6 +71,14 @@ import Testing
         HTTPExchangeResponse(status: 201, body: Data(text.utf8))
     }
 
+    private func savedPicture(_ ref: String) -> [HTTPExchangeResponse] {
+        [
+            created(#"{"uploadId":"\#(String(repeating: "b", count: 40))","received":0,"chunkBytes":16}"#),
+            ok(#"{"received":2}"#),
+            created(#"{"ref":"\#(ref)","original":null,"name":"picture","bytes":2,"kind":"image","placed":false}"#),
+        ]
+    }
+
     private func savedOriginal(_ name: String) -> [HTTPExchangeResponse] {
         [
             created(#"{"uploadId":"\#(String(repeating: "a", count: 40))","received":0,"chunkBytes":16}"#),
@@ -88,20 +96,24 @@ import Testing
         let exchange = RecordingExchange([
             ok(configJSON()),
             ok(mainJSON),
-            ok(#"{"ref":"payload:img"}"#),
-        ] + savedOriginal("shot.png") + [
+        ] + savedPicture("payload:img") + savedOriginal("shot.png") + [
             ok(#"{"type":"thread.command_result","payload":{"threadRevision":8,"replayed":false}}"#),
         ])
         let item = handover(.image(data: Data([1, 2]), mimeType: "image/png", name: "shot.png"))
         let outcome = await (try courier(exchange)).deliver(item)
         #expect(outcome == .delivered)
         let paths = exchange.requests.map { $0.url?.path ?? "" }
-        #expect(paths == ["/api/device/v1/config", "/api/device/v1/gateway", "/api/device/v1/attachments", "/api/device/v1/files/begin", "/api/device/v1/files/chunk", "/api/device/v1/files/complete", "/api/device/v1/messages"])
+        #expect(paths == ["/api/device/v1/config", "/api/device/v1/gateway", "/api/device/v1/files/begin", "/api/device/v1/files/chunk", "/api/device/v1/files/complete", "/api/device/v1/files/begin", "/api/device/v1/files/chunk", "/api/device/v1/files/complete", "/api/device/v1/messages"])
         let asked = try body(exchange.requests[1])
         #expect(asked["gateway"] as? String == "thread-v3")
         #expect(asked["type"] as? String == "thread.main")
-        #expect(try body(exchange.requests[3])["threadId"] as? String == "thread-main")
-        let sent = try body(exchange.requests[6])
+        let shown = try body(exchange.requests[2])
+        #expect(shown["threadId"] as? String == "thread-main")
+        #expect(shown["as"] as? String == "image")
+        let original = try body(exchange.requests[5])
+        #expect(original["threadId"] as? String == "thread-main")
+        #expect(original["as"] == nil)
+        let sent = try body(exchange.requests[8])
         #expect(sent["threadId"] as? String == "thread-main")
         #expect(sent["expectedRevision"] as? Int == 7)
         #expect(sent["messageId"] as? String == "AAAAAAAAAAAAAAAAAAAAAAAA-message")
@@ -112,8 +124,7 @@ import Testing
         let exchange = RecordingExchange([
             ok(configJSON()),
             ok(mainJSON),
-            ok(#"{"ref":"payload:img"}"#),
-        ] + savedOriginal("shot.png") + [
+        ] + savedPicture("payload:img") + savedOriginal("shot.png") + [
             ok(#"{"type":"thread.command_result","payload":{"threadRevision":8,"replayed":false}}"#),
         ])
         let item = handover(.image(data: Data([1, 2]), mimeType: "image/png", name: "shot.png"), request: "  这是什么  ")
@@ -155,16 +166,15 @@ import Testing
         let exchange = RecordingExchange([
             ok(configJSON(perMessage: 2)),
             ok(mainJSON),
-            ok(#"{"ref":"payload:img-0"}"#),
-        ] + savedOriginal("a.png") + [
-            ok(#"{"ref":"payload:img-1"}"#),
-        ] + savedOriginal("b.png") + [
+        ] + savedPicture("payload:img-0") + savedOriginal("a.png") + savedPicture("payload:img-1") + savedOriginal("b.png") + [
             ok(#"{"type":"thread.command_result","payload":{"threadRevision":8,"replayed":false}}"#),
         ])
         let item = handover([.image(data: Data([1, 2]), mimeType: "image/png", name: "a.png"), .image(data: Data([3, 4]), mimeType: "image/png", name: "b.png")])
         #expect(await (try courier(exchange)).deliver(item) == .delivered)
-        let attachmentIds = try exchange.requests.filter { $0.url?.path == "/api/device/v1/attachments" }.map { try body($0)["requestId"] as? String }
-        #expect(attachmentIds == ["AAAAAAAAAAAAAAAAAAAAAAAA-attachment-0", "AAAAAAAAAAAAAAAAAAAAAAAA-attachment-1"])
+        let begun = try exchange.requests.filter { $0.url?.path == "/api/device/v1/files/begin" }.map { try body($0)["requestId"] as? String ?? "" }
+        #expect(begun.count == 4 && Set(begun).count == 4)
+        #expect(begun.prefix(2).allSatisfy { $0.hasPrefix("AAAAAAAAAAAAAAAAAAAAAAAA-attachment-0-") })
+        #expect(begun.suffix(2).allSatisfy { $0.hasPrefix("AAAAAAAAAAAAAAAAAAAAAAAA-attachment-1-") })
         let last = try #require(exchange.requests.last)
         let text = try #require(try body(last)["text"] as? String)
         #expect(text.contains("ref=\"payload:img-0\"") && text.contains("ref=\"payload:img-1\""))
@@ -317,8 +327,8 @@ import Testing
         #expect(mimeType == "image/jpeg")
         #expect(name == "截图")
         #expect(data.count == (123 - "data:image/jpeg;base64,".count) / 4 * 3)
-        guard case let .image(url, _) = try HandoverPlanner.attachment(fitted, limits: limits) else { Issue.record("no plan"); return }
-        #expect(url.utf16.count <= 123)
+        guard case let .image(planned, _) = try HandoverPlanner.attachment(fitted, limits: limits) else { Issue.record("no plan"); return }
+        #expect(planned == data)
     }
 
     @Test func whatTheSafariPanelReadsBecomesAPageOnlyForWebAddresses() {
