@@ -962,7 +962,10 @@ function web() {
     coordinator: {
       cancel: vi.fn(),
       interruptAllExecutions: vi.fn(),
-      pauseAllForHandover: vi.fn(async () => ({ paused: 0, unsettled: 0 })),
+      pauseAllForHandover: vi.fn(async (_limitMs: number) => {
+        boundary.events.push("runs.pause");
+        return { paused: 0, unsettled: 0 };
+      }),
     },
     loop: {
       state: "running",
@@ -979,6 +982,9 @@ function web() {
     listen: vi.fn(async () => {
       boundary.events.push("http.listen");
       return `http://127.0.0.1:${mockListenPort}`;
+    }),
+    stopInbox: vi.fn(async () => {
+      boundary.events.push("inbox.stop");
     }),
     close: vi.fn(async () => {
       boundary.events.push("http.close");
@@ -1083,7 +1089,7 @@ describe("web service composition and readiness", () => {
   });
 
   it.each([[false], [true]])(
-    "[ADR 0351] pauses Runs for the step-time P99 only when the supervisor marked a handover stop (handover %s)",
+    "[ADR 0351] pauses Runs for the step-time P99 before it stops serving, only when the supervisor marked a handover stop (handover %s)",
     async (handingOver) => {
       {
         const runtime = await mkdtemp(path.join(tmpdir(), "himawari-handover-stop-"));
@@ -1123,6 +1129,11 @@ describe("web service composition and readiness", () => {
             expect(plan).toBeUndefined();
           }
           expect(f.runs.coordinator.interruptAllExecutions).toHaveBeenCalled();
+          expect(
+            boundary.events.filter((event) =>
+              ["inbox.stop", "runs.pause", "http.close"].includes(event),
+            ),
+          ).toEqual(handingOver ? ["inbox.stop", "runs.pause", "http.close"] : ["http.close"]);
           expect(await exit).toBe(0);
         } finally {
           await rm(runtime, { recursive: true, force: true });
