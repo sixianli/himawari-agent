@@ -73,7 +73,7 @@ struct ChatTextPage: View {
                 ChatTextPreview()
                     .chatTextSetting(preferences)
             }
-            Section(M.chatFontSection) {
+            Section {
                 Picker(M.chatFontSection, selection: Binding(
                     get: { preferences.chatFont },
                     set: { preferences.choose(chatFont: $0) }
@@ -95,6 +95,8 @@ struct ChatTextPage: View {
                 }
                 .accessibilityIdentifier("chatText.otherFonts")
                 #endif
+            } header: {
+                Text(M.chatFontSection).foregroundStyle(Color.hmMuted)
             }
             #if os(iOS)
             Section {
