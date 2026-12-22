@@ -29,6 +29,7 @@ import {
   modelRequestTextReader,
   ProductionModelRequestTexts,
 } from "../src/production-model-request-texts.js";
+import { productionToolActionRegistry } from "../src/production-tool-actions.js";
 
 const directories: string[] = [];
 
@@ -253,6 +254,7 @@ async function developer() {
     releaseHistory: releaseHistoryReader(releases, fixedTimeZone("Asia/Tokyo")),
     evalRounds: evalRoundsReader(path.join(stateRoot, "evals", "rounds.jsonl")),
     clock: { now: () => NOW },
+    toolActions: productionToolActionRegistry(),
     dailySpendBudgetMicros: 5_000_000,
     requestText: modelRequestTextReader({
       ownerId,
@@ -309,11 +311,17 @@ const rowsOf = (screen: DeveloperScreen, nth: number) =>
     entry.open?.screen ?? null,
   ]);
 
-describe("[ADR-0327] developer cache, context, tools, quality and money screens", () => {
+describe("[ADR-0327] developer cache and money screens", () => {
   it("[ADR-0339] splits missed tokens by cause, prices them at write minus read and says the retention was not reported", async () => {
     const { read, close } = await developer();
     try {
       const cache = await read("cache");
+      expect(cache.blocks[0]).toEqual({
+        kind: "verdict",
+        judgement: "unsure",
+        title: "还看不出来：这 7 天只问了模型 3 次",
+        detail: "满 20 次才判好坏",
+      });
       expect(
         blocks(cache, "headline")[0]?.items.map((item) => [item.value, item.valueTone]),
       ).toEqual([
@@ -333,9 +341,6 @@ describe("[ADR-0327] developer cache, context, tools, quality and money screens"
       ]);
       expect(blocks(cache, "section").map((section) => section.title)).toEqual([
         "没命中的钱花在哪",
-      ]);
-      expect(rowsOf(cache, 2)).toEqual([
-        ["发给模型的内容装了什么", null, "1.1 万", "ink", "context"],
       ]);
       const rewritten = cache.blocks
         .flatMap((block) => (block.kind === "card" ? block.rows : []))
@@ -409,74 +414,24 @@ describe("[ADR-0327] developer cache, context, tools, quality and money screens"
     }
   });
 
-  it("measures what each run sent first, opens the newest run's context and lists the biggest runs", async () => {
+  it("shows the money of each run, dearest first, in the days and in the month", async () => {
     const { read, close } = await developer();
     try {
-      const sent = await read("context");
-      expect(blocks(sent, "headline")[0]?.items[0]).toMatchObject({
-        value: "1.1 万",
-        sub: "最大一轮 1.2 万",
-      });
-      const panel = blocks(sent, "context")[0];
-      expect(panel?.parts.map((part) => part.name)).toEqual([
-        "工具定义",
-        "系统提示",
-        "以前的对话",
-        "这一轮附上的资料",
-        "这一轮说的话",
-      ]);
-      expect(panel?.parts[3]?.items[0]?.open?.target).toMatch(/^run:second\|/u);
-      expect(rowsOf(sent, 0).map((entry) => [entry[0], entry[2], entry[4]])).toEqual([
-        ["12-14 10:02 对话", "1.2 万", "run"],
-        ["12-14 10:00 对话", "1 万", "run"],
-      ]);
-    } finally {
-      await close();
-    }
-  });
-
-  it("counts tool errors per tool, lists halted runs and splits the money by trigger, run and model", async () => {
-    const { read, close } = await developer();
-    try {
-      const tools = await read("tools");
-      expect(blocks(tools, "headline")[0]?.items[0]).toMatchObject({
-        value: "1 次",
-        label: "工具调用出错 · 共 3 次",
-      });
-      expect(rowsOf(tools, 0).map((entry) => entry.slice(0, 3))).toEqual([
-        ["web_search", "2 次 · 一般 0.6 秒", "出错 1"],
-        ["bash", "1 次 · 一般 6.0 秒", null],
-      ]);
-      expect(rowsOf(tools, 1).map((entry) => entry[4])).toEqual(["run"]);
-      const quality = await read("quality");
-      expect(blocks(quality, "headline")[0]?.items[0]?.value).toBe("1 / 2 轮");
-      expect(rowsOf(quality, 0).map((entry) => entry[4])).toEqual(["run"]);
       const money = await read("money");
-      expect(blocks(money, "budget")[0]).toMatchObject({ days: 31, capMicros: 155_000_000 });
-      expect(rowsOf(money, 0).map((entry) => [entry[0], entry[2]])).toEqual([
-        ["一共", "$0.09"],
-        ["每轮平均", "$0.045"],
+      const nth = blocks(money, "card").findIndex((card) =>
+        card.rows.some((entry) => entry.open?.screen === "run"),
+      );
+      expect(rowsOf(money, nth)).toEqual([
+        ["你的一句话", "12-14 10:02 · 失败", "$0.06", "ink", "run"],
+        ["你的一句话", "12-14 10:00 · 你叫停了", "$0.03", "ink", "run"],
       ]);
-      expect(rowsOf(money, 1).map((entry) => [entry[0], entry[2]])).toEqual([
-        ["输入", "2.3 万"],
-        ["缓存输入", "1.2 万"],
-        ["输出", "300"],
-      ]);
-      expect(rowsOf(money, 2).map((entry) => [entry[0], entry[2]])).toEqual([
-        ["你发起的对话", "$0.09"],
-        ["收件箱和定时自动跑的", "$0.00"],
-      ]);
-      expect(rowsOf(money, 3).map((entry) => [entry[2], entry[4]])).toEqual([
-        ["$0.06", "run"],
-        ["$0.03", "run"],
-      ]);
-      expect(rowsOf(money, 4).map((entry) => [entry[0], entry[2], entry[4]])).toEqual([
-        ["缓存可以避免的重算", "$0.01", "cache"],
-        ["失败的轮次花掉的", "$0.06", null],
-      ]);
-      expect(rowsOf(money, 5).map((entry) => [entry[0], entry[2]])).toEqual([
-        ["deepseek-primary", "$0.09"],
-      ]);
+      expect(blocks(money, "columns")[0]?.columns.at(-1)).toMatchObject({
+        label: "14日",
+        segments: [{ swatch: "first", value: 90_000 }],
+      });
+      const month = await read("money", "month");
+      expect(blocks(month, "columns")).toEqual([]);
+      expect(blocks(month, "budget")[0]).toMatchObject({ days: 31, capMicros: 155_000_000 });
     } finally {
       await close();
     }

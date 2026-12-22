@@ -11,6 +11,8 @@ const row = {
   compare: null,
   swatch: null,
   spark: null,
+  icon: "bolt",
+  bar: { share: 0.5, swatch: "first" },
   open: { screen: "failed", target: null },
   reveal: null,
 };
@@ -22,6 +24,51 @@ function screen(blocks: unknown[]) {
 describe("developer screen contract", () => {
   it("accepts every kind of block the screens are drawn from", () => {
     const blocks = [
+      { kind: "verdict", judgement: "unsure", title: "还看不出来", detail: "只有 9 轮" },
+      {
+        kind: "tiles",
+        tiles: [
+          {
+            title: "花费",
+            value: "$29.54",
+            valueTone: "ink",
+            suffix: null,
+            caption: "比前 7 天多 $14.37",
+            chart: {
+              style: "columns",
+              values: [1, null, 3],
+              earlier: 1,
+              minimum: 0,
+              maximum: 3,
+              target: null,
+              swatch: "first",
+              spoken: "每天花多少",
+            },
+            open: { screen: "money", target: null },
+          },
+        ],
+      },
+      {
+        kind: "columns",
+        title: "每天花多少",
+        hint: "点一天，下面跟着变",
+        maximum: 6000000,
+        format: "usd",
+        columns: [
+          {
+            label: "18日",
+            spoken: "18日 $6.10",
+            segments: [
+              { swatch: "first", value: 2000000 },
+              { swatch: "second", value: 4100000 },
+            ],
+            faded: false,
+            selected: true,
+            open: { screen: "money", target: "2026-12-18" },
+          },
+        ],
+        legend: [{ swatch: "first", label: "回你的话" }],
+      },
       { kind: "section", title: "要处理 1" },
       {
         kind: "card",
@@ -204,6 +251,9 @@ describe("developer screen contract", () => {
     const parsed = developerScreenSnapshotPayloadSchema.parse(screen(blocks));
 
     expect(parsed.blocks.map((block) => block.kind)).toEqual([
+      "verdict",
+      "tiles",
+      "columns",
       "section",
       "card",
       "headline",

@@ -2,9 +2,12 @@ import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type CacheAlertConfiguration,
   type ClockPort,
+  DEVELOPER_JUDGEMENT_DEFAULTS,
+  type DeveloperJudgementConfiguration,
   isModelVisible,
   type PayloadProtectorPort,
   type PayloadStorePort,
+  type ToolActionRegistry,
 } from "@himawari-agent/application";
 import type {
   DeveloperFacts,
@@ -27,9 +30,7 @@ import {
 import { appBuildScreen, appScreen, hangScreen, hangsScreen } from "./developer-screens/app.js";
 import {
   cacheScreen,
-  contextScreen,
   firstDifference,
-  latestRunId,
   type MissCallInput,
   missCallIds,
   missCallScreen,
@@ -41,21 +42,31 @@ import {
   mainThreadFrames,
   NO_SYMBOLS,
 } from "./developer-screens/call-stack.js";
-import { monthStart, runsIn, type ScreenContext } from "./developer-screens/context.js";
+import { changesScreen } from "./developer-screens/changes.js";
+import {
+  earlierContext,
+  monthStart,
+  runsIn,
+  type ScreenContext,
+} from "./developer-screens/context.js";
+import { errandScreen, errandsScreen } from "./developer-screens/errands.js";
 import { type EvalRound, readEvalRounds } from "./developer-screens/eval-rounds.js";
-import { evalsScreen, standings, suiteScreen } from "./developer-screens/evals.js";
+import { recallScreen, suiteName, suiteScreen } from "./developer-screens/evals.js";
 import { causeScreen, failedScreen } from "./developer-screens/failed.js";
-import { featureScreen, featureTitle } from "./developer-screens/features.js";
 import { DAY_MS } from "./developer-screens/format.js";
+import { machineScreen } from "./developer-screens/health.js";
 import { homeScreen } from "./developer-screens/home.js";
+import { jobsScreen } from "./developer-screens/jobs.js";
 import { memoryScreen } from "./developer-screens/memory.js";
-import { FORECAST_DAYS, moneyScreen } from "./developer-screens/money.js";
+import { FORECAST_DAYS, moneyScreen, unconfirmedScreen } from "./developer-screens/money.js";
+import { proactiveScreen, reviewsScreen, stuckScreen } from "./developer-screens/proactive.js";
 import { type ReleaseHistory, readReleaseHistory } from "./developer-screens/release-history.js";
 import {
   type ContextLimits,
   digestsFor,
   type RunScreenInput,
   runScreen,
+  runTitleOf,
   stepScreen,
   stepTitle,
   targetParts,
@@ -71,8 +82,8 @@ import {
   versionScreen,
   versionStart,
 } from "./developer-screens/server.js";
-import { qualityScreen, toolsScreen } from "./developer-screens/tools.js";
-import { ttftScreen } from "./developer-screens/ttft.js";
+import { speedScreen } from "./developer-screens/speed.js";
+import { FILE_CHANGE_CAPABILITY_REF } from "./production-file-changes.js";
 
 export const PRODUCTION_DEVELOPER_OPERATIONS = Object.freeze(["developer.screen.read"] as const);
 
@@ -85,16 +96,20 @@ export const DEVELOPER_DEFAULT_RANGE_MS = 7 * DAY_MS;
 const RANGE_LIMIT_MS = 400 * DAY_MS;
 const QUESTION_CHARACTERS = 80;
 
+const ERRAND_RANGE_MS = 30 * DAY_MS;
+
 const SCREENS: Readonly<
   Record<
     DeveloperScreenName,
     {
       title: string;
       build: (context: ScreenContext) => DeveloperBlock[];
+      compare?: boolean;
+      defaultRangeMs?: number;
       questions?: boolean;
+      briefs?: boolean;
       stacks?: boolean;
       run?: boolean;
-      latest?: boolean;
       missCall?: boolean;
       machine?: boolean;
       release?: boolean;
@@ -102,40 +117,45 @@ const SCREENS: Readonly<
     }
   >
 > = {
-  home: { title: "开发者", build: homeScreen },
-  failed: { title: "失败", build: failedScreen },
+  home: { title: "开发者", build: homeScreen, compare: true, questions: true },
+  proactive: { title: "主动", build: proactiveScreen, compare: true },
+  reviews: { title: "自己回顾", build: reviewsScreen, compare: true },
+  stuck: { title: "没处理成的事", build: stuckScreen, questions: true },
+  errands: { title: "接应用办事", build: errandsScreen, defaultRangeMs: ERRAND_RANGE_MS },
+  errand: {
+    title: "这类事",
+    build: errandScreen,
+    defaultRangeMs: ERRAND_RANGE_MS,
+    named: (context) => context.target,
+  },
+  jobs: { title: "后台的活", build: jobsScreen, briefs: true },
+  failed: { title: "出错", build: failedScreen, compare: true, questions: true },
   cause: { title: "失败原因", build: causeScreen, questions: true },
-  runs: { title: "所有轮次", build: runsScreen, questions: true },
-  ttft: { title: "首字时间", build: ttftScreen, questions: true },
+  runs: { title: "每一轮", build: runsScreen, questions: true },
+  ttft: { title: "快不快", build: speedScreen, questions: true },
   app: { title: "App", build: appScreen },
   appbuild: { title: "这一版 App", build: appBuildScreen, stacks: true },
   hangs: { title: "卡死", build: hangsScreen, stacks: true },
   hang: { title: "这一次卡死", build: hangScreen, stacks: true },
   memory: { title: "记忆整理", build: memoryScreen },
-  cache: { title: "缓存", build: cacheScreen },
+  cache: { title: "重算以前的内容", build: cacheScreen },
   miss: { title: "可以避免的重算", build: missScreen, named: missTitle },
   misscall: {
     title: "这一次为什么没命中",
     build: (context) => missCallScreen(context, context.missCall),
     missCall: true,
   },
-  context: { title: "发给模型的内容", build: contextScreen, latest: true, questions: true },
-  tools: { title: "工具", build: toolsScreen, questions: true },
-  money: { title: "花费", build: moneyScreen, questions: true },
-  quality: { title: "你叫停或拒绝", build: qualityScreen, questions: true },
-  run: { title: "这一轮", build: runScreen, run: true },
+  money: { title: "花费", build: moneyScreen, compare: true, questions: true },
+  unconfirmed: { title: "没确认花没花", build: unconfirmedScreen },
+  run: { title: "这一轮", build: runScreen, run: true, named: runTitleOf },
   step: { title: "这一步", build: stepScreen, run: true, named: stepTitle },
   text: { title: "原文", build: textScreen, run: true, named: textTitle },
+  machine: { title: "App、服务器、模型服务", build: machineScreen },
   server: { title: "服务器", build: serverScreen, machine: true },
   model: { title: "模型服务", build: modelScreen },
-  evals: { title: "评测", build: evalsScreen },
-  suite: {
-    title: "这套评测",
-    build: suiteScreen,
-    named: (context) =>
-      standings(context).find((standing) => standing.suite === context.target)?.name ?? null,
-  },
-  feature: { title: "功能", build: featureScreen, named: featureTitle },
+  recall: { title: "记忆找得对不对", build: recallScreen },
+  suite: { title: "这套考题", build: suiteScreen, named: suiteName },
+  changes: { title: "改动有没有让它变差", build: changesScreen, compare: true },
   version: { title: "这一版", build: versionScreen, questions: true, release: true },
 };
 
@@ -148,6 +168,8 @@ export interface ProductionDeveloperControlOptions {
   readonly evalRounds: () => Promise<readonly EvalRound[]>;
   readonly clock: ClockPort;
   readonly cacheAlert?: CacheAlertConfiguration;
+  readonly judgement?: DeveloperJudgementConfiguration;
+  readonly toolActions: Pick<ToolActionRegistry, "forCapability" | "forTool">;
   readonly dailySpendBudgetMicros?: number;
   readonly question?: (ref: string) => Promise<string | null>;
   readonly symbols?: (uuids: readonly string[]) => Promise<FrameResolver>;
@@ -192,16 +214,18 @@ export class ProductionDeveloperControl {
     const to = released ? now : Math.min(query.payload.to ?? now, now);
     const from = released
       ? Math.min(Date.parse(released), now - 1)
-      : (query.payload.from ?? to - DEVELOPER_DEFAULT_RANGE_MS);
+      : (query.payload.from ?? to - (page.defaultRangeMs ?? DEVELOPER_DEFAULT_RANGE_MS));
     if (from >= to || to - from > RANGE_LIMIT_MS)
       throw new ContractValidationError(
         "payload.from",
         "range must be forward and at most 400 days",
       );
+    const earlierFrom = page.compare ? from - (to - from) : null;
+    const actionsFrom = screen === "home" ? Math.min(from, to - ERRAND_RANGE_MS) : from;
     const spendSince = Math.min(
-      from,
+      earlierFrom ?? from,
       monthStart(now, this.#options.timeZone.current()),
-      now - FORECAST_DAYS * DAY_MS,
+      now - (FORECAST_DAYS + 1) * DAY_MS,
     );
     const run = page.run ? await this.#runDetail(target) : null;
     const window = run
@@ -209,18 +233,26 @@ export class ProductionDeveloperControl {
           since: run.createdAt,
           until: new Date(Date.parse(run.createdAt) + 1).toISOString(),
           spendSince: run.createdAt,
+          actionsSince: run.createdAt,
         }
       : {
           since: new Date(from).toISOString(),
           until: new Date(Math.max(to, now) + 1).toISOString(),
           spendSince: new Date(spendSince).toISOString(),
+          actionsSince: new Date(actionsFrom).toISOString(),
         };
-    const [facts, history, evalRounds, machine] = await Promise.all([
-      this.#options.metrics.readFacts({
-        ownerId: this.#options.ownerId,
-        agentId: this.#options.agentId,
-        ...window,
-      }),
+    const scope = { ownerId: this.#options.ownerId, agentId: this.#options.agentId };
+    const [facts, earlier, history, evalRounds, machine] = await Promise.all([
+      this.#options.metrics.readFacts({ ...scope, ...window }),
+      earlierFrom === null
+        ? null
+        : this.#options.metrics.readFacts({
+            ...scope,
+            since: new Date(earlierFrom).toISOString(),
+            until: new Date(from).toISOString(),
+            spendSince: new Date(earlierFrom).toISOString(),
+            actionsSince: new Date(earlierFrom).toISOString(),
+          }),
       this.#options.releaseHistory(),
       this.#options.evalRounds(),
       page.machine ? this.#machine(from, to) : null,
@@ -231,6 +263,12 @@ export class ProductionDeveloperControl {
       to,
       timeZone: this.#options.timeZone.current(),
       facts,
+      earlier,
+      judgement: this.#options.judgement ?? DEVELOPER_JUDGEMENT_DEFAULTS,
+      actionsFrom,
+      errandName: (ref) => errandName(this.#options.toolActions, ref),
+      toolName: (tool) => this.#options.toolActions.forTool(tool)?.detail({}, "zh") ?? tool,
+      briefs: new Map(),
       history,
       cacheAlert: this.#options.cacheAlert ?? DEFAULT_CACHE_ALERT,
       dailyBudgetMicros: this.#options.dailySpendBudgetMicros ?? DEFAULT_DAILY_SPEND_BUDGET_MICROS,
@@ -242,17 +280,14 @@ export class ProductionDeveloperControl {
       evalRounds,
       machine,
     };
-    const [questions, resolveFrame, runInput, missCall] = await Promise.all([
+    const [questions, briefs, resolveFrame, runInput, missCall] = await Promise.all([
       page.questions ? this.#questions(base) : base.questions,
+      page.briefs ? this.#briefs(facts) : base.briefs,
       page.stacks ? this.#symbols(base) : NO_SYMBOLS,
-      run
-        ? this.#runInput(screen, target, run, facts, now)
-        : page.latest
-          ? this.#latestRun(base, now)
-          : null,
+      run ? this.#runInput(screen, target, run, facts, now) : null,
       page.missCall ? this.#missCall(target) : null,
     ]);
-    const context = { ...base, questions, resolveFrame, run: runInput, missCall };
+    const context = { ...base, questions, briefs, resolveFrame, run: runInput, missCall };
     const payload: DeveloperScreen = {
       screen,
       target,
@@ -287,22 +322,6 @@ export class ProductionDeveloperControl {
       agentId: this.#options.agentId,
       runId,
     });
-  }
-
-  async #latestRun(context: ScreenContext, now: number): Promise<RunScreenInput | null> {
-    const runId = latestRunId(context);
-    if (!runId) return null;
-    const detail = await this.#runDetail(runId);
-    if (!detail) return null;
-    const fact = context.facts.runs.find((entry) => entry.id === runId) ?? null;
-    return {
-      view: runView(detail, fact?.status ?? "completed", now),
-      fact,
-      question: null,
-      answer: null,
-      texts: new Map(),
-      limits: this.#options.contextLimits,
-    };
   }
 
   async #missCall(target: string | null): Promise<MissCallInput | null> {
@@ -391,18 +410,46 @@ export class ProductionDeveloperControl {
     return uuids.length ? read(uuids).catch(() => NO_SYMBOLS) : NO_SYMBOLS;
   }
 
-  async #questions(context: ScreenContext): Promise<ReadonlyMap<string, string>> {
+  async #lines(
+    entries: readonly { readonly key: string; readonly ref: string }[],
+  ): Promise<ReadonlyMap<string, string>> {
     const read = this.#options.question;
     if (!read) return new Map();
-    const runs = runsIn(context).filter((run) => run.questionRef !== null);
     const lines = await Promise.all(
-      runs.map(async (run) => {
-        const text = await read(run.questionRef as string).catch(() => null);
-        return [run.id, text === null ? null : firstLine(text)] as const;
+      entries.map(async ({ key, ref }) => {
+        const text = await read(ref).catch(() => null);
+        return [key, text === null ? null : firstLine(text)] as const;
       }),
     );
     return new Map(lines.filter((line): line is readonly [string, string] => line[1] !== null));
   }
+
+  #questions(context: ScreenContext): Promise<ReadonlyMap<string, string>> {
+    const before = earlierContext(context);
+    return this.#lines(
+      [...(before ? runsIn(before) : []), ...runsIn(context)].flatMap((run) =>
+        run.questionRef === null ? [] : [{ key: run.id, ref: run.questionRef }],
+      ),
+    );
+  }
+
+  #briefs(facts: DeveloperFacts): Promise<ReadonlyMap<string, string>> {
+    return this.#lines(
+      facts.usage.jobs
+        .filter((job) => job.title === null)
+        .map((job) => ({ key: job.threadId, ref: job.briefRef })),
+    );
+  }
+}
+
+export function errandName(
+  registry: Pick<ToolActionRegistry, "forCapability">,
+  capabilityRef: string,
+): string | null {
+  if (capabilityRef === FILE_CHANGE_CAPABILITY_REF) return "改文件";
+  const found = registry.forCapability(capabilityRef);
+  if (found?.targetType.startsWith("owner-memory")) return null;
+  return found?.detail({}, "zh") ?? "接着的应用里的事";
 }
 
 export { appSymbolsReader } from "./developer-screens/app-symbols.js";
