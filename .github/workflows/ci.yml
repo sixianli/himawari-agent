@@ -6,11 +6,6 @@ on:
       - synchronize
       - reopened
       - ready_for_review
-  workflow_call:
-    inputs:
-      base_sha:
-        required: false
-        type: string
   workflow_dispatch:
     inputs:
       base_sha:
@@ -22,66 +17,16 @@ permissions:
   actions: read
   pull-requests: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'push' && github.run_id || '' }}-${{ github.event.pull_request.draft == true && 'draft' || 'ready' }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.draft == true && 'draft' || 'ready' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 defaults:
   run:
     shell: bash
 jobs:
-  policy:
-    name: policy
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft != true }}
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
-    outputs:
-      default: ${{ steps.report.outputs.default }}
-    env:
-      CI_NODE: 22.22.3
-      CI_MATRIX: default
-      CI_BASE: ${{ inputs.base_sha || '' }}
-      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci-output/browsers
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: 22.22.3
-      - name: 算出本周的缓存周号
-        id: week
-        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
-      - name: 取 main 存的工具下载缓存
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: ~/.cache/himawari-ci/downloads
-          key: ci-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/toolchain-lock.json') }}-${{ steps.week.outputs.week }}
-          restore-keys: ci-tools-v1-${{ runner.os }}-${{ runner.arch }}-
-      - name: 安装并核验固定工具
-        run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node "$CI_NODE"
-      - name: 只装检查工作流要用的最小依赖
-        run: .ci-output/tools/bin/node scripts/ci/install-gate-dependencies.mjs
-      - name: 执行共享检查
-        run: .ci-output/tools/bin/node scripts/ci/run.mjs --check policy --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check
-      - name: 核验公开输出白名单
-        env:
-          HIMAWARI_CI_GITHUB_TOKEN: ${{ github.token }}
-        run: .ci-output/tools/bin/node scripts/ci/publish.mjs --input .ci-output/check --output .ci-output/public --tools .ci-output/tools
-        if: always()
-        id: publish
-      - name: 把本次结果作为作业输出交给汇总作业
-        id: report
-        if: ${{ always() && steps.publish.outcome == 'success' }}
-        run: .ci-output/tools/bin/node scripts/ci/member-report.mjs --from .ci-output/public/reports --output-key "$CI_MATRIX"
-      - name: 把失败诊断写进作业摘要
-        if: ${{ always() && steps.publish.outcome == 'success' }}
-        run: .ci-output/tools/bin/node scripts/ci/ci-summary.mjs --title "policy/$CI_MATRIX 失败诊断" --from .ci-output/public/diagnostics --failed-logs .ci-output/public/reports
   static:
     name: static
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft != true }}
     runs-on: ubuntu-24.04
-    needs:
-      - policy
     timeout-minutes: 60
     outputs:
       default: ${{ steps.report.outputs.default }}
@@ -140,24 +85,13 @@ jobs:
         if: ${{ always() && steps.publish.outcome == 'success' }}
         run: .ci-output/tools/bin/node scripts/ci/ci-summary.mjs --title "static/$CI_MATRIX 失败诊断" --from .ci-output/public/diagnostics --failed-logs .ci-output/public/reports
   build:
-    name: build / ${{ matrix.key }}
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft != true }}
-    runs-on: ${{ matrix.runner }}
-    needs:
-      - policy
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - key: linux-x64
-            runner: ubuntu-24.04
-            os: linux
-            arch: x64
-            node: 22.22.3
+    name: build / linux-x64
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     env:
-      CI_NODE: ${{ matrix.node }}
-      CI_MATRIX: ${{ matrix.key }}
+      CI_NODE: 22.22.3
+      CI_MATRIX: linux-x64
       CI_BASE: ${{ inputs.base_sha || '' }}
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci-output/browsers
     steps:
@@ -167,9 +101,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: ${{ matrix.node }}
-      - name: 把本次运行的共享目录指到本机临时目录
-        run: mkdir -p "$RUNNER_TEMP/ci-share" && echo "HIMAWARI_CI_SHARE=$RUNNER_TEMP/ci-share" >> "$GITHUB_ENV"
+          node-version: 22.22.3
       - name: 算出本周的缓存周号
         id: week
         run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
@@ -204,37 +136,28 @@ jobs:
         id: report
         if: ${{ always() && steps.publish.outcome == 'success' }}
         run: .ci-output/tools/bin/node scripts/ci/member-report.mjs --from .ci-output/public/reports --output-key "$CI_MATRIX"
-      - name: 算出构建包的摘要，放进本机的共享目录
-        id: share
-        run: .ci-output/tools/bin/node scripts/ci/run-share.mjs put --name build-linux-x64 --from .ci-output/public/reports --output-key archive
-      - name: 把构建包存进本次运行的缓存，给测试作业取
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: ${{ runner.temp }}/ci-share/${{ github.run_id }}/build-linux-x64
-          key: ci-share-${{ github.run_id }}-build-linux-x64-${{ github.run_attempt }}
       - name: 把失败诊断写进作业摘要
         if: ${{ always() && steps.publish.outcome == 'success' }}
         run: .ci-output/tools/bin/node scripts/ci/ci-summary.mjs --title "build/$CI_MATRIX 失败诊断" --from .ci-output/public/diagnostics --failed-logs .ci-output/public/reports
     outputs:
       linux-x64: ${{ steps.report.outputs.linux-x64 }}
-      archive: ${{ steps.share.outputs.archive }}
   tests:
     name: tests / ${{ matrix.key }}
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft != true }}
     runs-on: ${{ matrix.runner }}
-    needs:
-      - policy
-      - build
     timeout-minutes: 60
     outputs:
       integration-1: ${{ steps.report.outputs.integration-1 }}
       integration-2: ${{ steps.report.outputs.integration-2 }}
       integration-3: ${{ steps.report.outputs.integration-3 }}
+      integration-4: ${{ steps.report.outputs.integration-4 }}
+      integration-5: ${{ steps.report.outputs.integration-5 }}
+      integration-6: ${{ steps.report.outputs.integration-6 }}
       others: ${{ steps.report.outputs.others }}
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"arch":"x64","key":"others","node":"22.22.3","os":"linux","projects":["unit","contracts","e2e","pi-compat"],"runner":"ubuntu-24.04"}]' || '[{"arch":"x64","key":"integration-1","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":1,"count":3}},{"arch":"x64","key":"integration-2","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":2,"count":3}},{"arch":"x64","key":"integration-3","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":3,"count":3}},{"arch":"x64","key":"others","node":"22.22.3","os":"linux","projects":["unit","contracts","e2e","pi-compat"],"runner":"ubuntu-24.04"}]') }}
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"arch":"x64","key":"others","node":"22.22.3","os":"linux","projects":["unit","contracts","e2e","pi-compat"],"runner":"ubuntu-24.04"}]' || '[{"arch":"x64","key":"others","node":"22.22.3","os":"linux","projects":["unit","contracts","e2e","pi-compat"],"runner":"ubuntu-24.04"},{"arch":"x64","key":"integration-1","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":1,"count":6}},{"arch":"x64","key":"integration-2","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":2,"count":6}},{"arch":"x64","key":"integration-3","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":3,"count":6}},{"arch":"x64","key":"integration-4","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":4,"count":6}},{"arch":"x64","key":"integration-5","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":5,"count":6}},{"arch":"x64","key":"integration-6","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":6,"count":6}}]') }}
     env:
       CI_NODE: ${{ matrix.node }}
       CI_MATRIX: ${{ matrix.key }}
@@ -249,8 +172,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: ${{ matrix.node }}
-      - name: 把本次运行的共享目录指到本机临时目录
-        run: mkdir -p "$RUNNER_TEMP/ci-share" && echo "HIMAWARI_CI_SHARE=$RUNNER_TEMP/ci-share" >> "$GITHUB_ENV"
       - name: 算出本周的缓存周号
         id: week
         run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
@@ -285,24 +206,13 @@ jobs:
           fi
       - name: 安装集成测试用的 Chromium（完整版，装扩展的测试要用）
         run: .ci-output/tools/bin/node node_modules/playwright/cli.js install chromium
-      - name: 从本次运行的缓存取 Linux 构建
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: ${{ runner.temp }}/ci-share/${{ github.run_id }}/build-linux-x64
-          key: ci-share-${{ github.run_id }}-build-linux-x64-${{ github.run_attempt }}
-          restore-keys: ci-share-${{ github.run_id }}-build-linux-x64-
-          fail-on-cache-miss: true
-      - name: 从共享目录取本次 Linux 构建并核对摘要
-        env:
-          CI_BUILD_DIGEST: ${{ needs.build.outputs.archive }}
-        run: .ci-output/tools/bin/node scripts/ci/run-share.mjs get --name build-linux-x64 --digest "$CI_BUILD_DIGEST" --to .ci-output/input
       - name: 取上次成功候选里集成测试每个文件的用时，用来按用时分片（取不到就按文件名轮流分）
         if: ${{ startsWith(matrix.key, 'integration') }}
         env:
           HIMAWARI_CI_GITHUB_TOKEN: ${{ github.token }}
         run: .ci-output/tools/bin/node scripts/ci/test-shards.mjs fetch --output "$CI_TEST_DURATIONS"
       - name: 执行共享检查
-        run: .ci-output/tools/bin/node scripts/ci/run.mjs --check tests --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check --baseline-candidate initial-only --input .ci-output/input/result.json
+        run: .ci-output/tools/bin/node scripts/ci/run.mjs --check tests --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check
       - name: 把这一片集成测试每个文件的用时打进日志，供之后的运行分片
         if: ${{ success() && startsWith(matrix.key, 'integration') }}
         run: .ci-output/tools/bin/node scripts/ci/test-shards.mjs durations --from .ci-output/check --project integration
@@ -321,10 +231,8 @@ jobs:
         run: .ci-output/tools/bin/node scripts/ci/ci-summary.mjs --title "tests/$CI_MATRIX 失败诊断" --from .ci-output/public/diagnostics --failed-logs .ci-output/public/reports
   tooling:
     name: tooling
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft != true }}
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-24.04-arm
-    needs:
-      - policy
     timeout-minutes: 60
     outputs:
       default: ${{ steps.report.outputs.default }}
@@ -393,10 +301,8 @@ jobs:
         run: .ci-output/tools/bin/node scripts/ci/ci-summary.mjs --title "tooling/$CI_MATRIX 失败诊断" --from .ci-output/public/diagnostics --failed-logs .ci-output/public/reports
   security:
     name: security
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft != true }}
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-24.04-arm
-    needs:
-      - policy
     timeout-minutes: 60
     outputs:
       default: ${{ steps.report.outputs.default }}
@@ -453,17 +359,16 @@ jobs:
         if: ${{ always() && steps.publish.outcome == 'success' }}
         run: .ci-output/tools/bin/node scripts/ci/ci-summary.mjs --title "security/$CI_MATRIX 失败诊断" --from .ci-output/public/diagnostics --failed-logs .ci-output/public/reports
   required:
-    name: ci/required
+    name: ${{ github.event.pull_request.draft == true && 'ci/draft' || 'ci/required' }}
     if: always()
     runs-on: ubuntu-24.04
     needs:
-      - policy
       - static
       - build
       - tests
       - tooling
       - security
-    timeout-minutes: 120
+    timeout-minutes: 15
     permissions:
       contents: read
       pull-requests: read

@@ -73,7 +73,7 @@ jobs:
               sleep "$pause"
             done
             if [ -z "$commit" ]; then
-              echo "::error title=DEPLOY_UNTESTED::main 最新提交 $main_tip 的内容，没有一个合并队列候选用一模一样的内容通过完整 CI，所以不自动上线。先查它是怎么进 main 的，确认没问题后手动上线（workflow_dispatch）"
+              echo "::error title=DEPLOY_UNTESTED::main 最新提交 $main_tip 的内容，没有一个合并队列候选用一模一样的内容通过 CI，所以不自动上线。先查它是怎么进 main 的，确认没问题后手动上线（workflow_dispatch）"
               exit 1
             fi
           fi

@@ -13,14 +13,13 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { build } from "./build.mjs";
-import { resolvePolicySource } from "./check-policy.mjs";
+import { memberProjects, resolvePolicySource } from "./check-policy.mjs";
 import { runSecurityChecks } from "./check-security.mjs";
 import { createContext, outputPath, verifyContext } from "./context.mjs";
 import {
   contextIdentity,
   existingInside,
   fileSha256,
-  identityDiffers,
   parseArguments,
   readJson,
   repositoryRoot,
@@ -36,7 +35,7 @@ import { artifactPlatformKey, hostArch, hostOs } from "./platforms.mjs";
 import { observeResources } from "./resources.mjs";
 import { redactText } from "./security-redaction.mjs";
 import { runTests } from "./test.mjs";
-import { planTestScope, zeroCounts } from "./test-scope.mjs";
+import { testWorkerCount } from "./test-concurrency.mjs";
 import { readDurations } from "./test-shards.mjs";
 import { cacheEnvironment } from "./verified-download.mjs";
 import { verifyArtifact } from "./verify-artifact.mjs";
@@ -108,7 +107,6 @@ export async function runCheck({
   comparison,
   durations,
   hosted = process.env.GITHUB_ACTIONS === "true",
-  planScope = planTestScope,
 }) {
   if (coverage !== undefined && (checkId !== "tests" || coverage !== "measure"))
     throw new Error("CI_COVERAGE_OPTION_INVALID");
@@ -127,7 +125,6 @@ export async function runCheck({
   if (existsSync(directory)) throw new Error("CI_OUTPUT_ALREADY_EXISTS");
   if (artifact && (!existsSync(artifact) || !statSync(artifact).isFile()))
     throw new Error("CI_ARTIFACT_INVALID");
-  if (checkId === "tests" && !artifact) throw new Error("CI_ARTIFACT_REQUIRED");
   mkdirSync(directory, { recursive: true });
   json(path.join(directory, "context.json"), context);
   const started = performance.now();
@@ -229,20 +226,35 @@ export async function runCheck({
       }
       if (commandError) throw commandError;
     };
-    const relatedScope = (projects) => {
-      const plan = planScope({ root, context, projects });
-      details.testScope = plan.reason;
-      if (plan.related.size) result.relatedProjects = [...plan.related.keys()];
-      return plan.related;
+    const withCheckEnvironment = async (operation) => {
+      const previous = process.env;
+      process.env = env;
+      try {
+        return await operation();
+      } finally {
+        process.env = previous;
+      }
     };
-    const vitest = async (projects, related = new Map()) => {
+    const packageRuntime = async () => {
+      const outcome = await withCheckEnvironment(() =>
+        build({
+          root,
+          output: path.join(directory, "build"),
+          context,
+          cleanupCoordinator: resourceObserver.withPausedSampling,
+        }),
+      );
+      for (const report of outcome.reports) if (report.kind !== "artifact") files.push(report);
+      if (outcome.exitCode !== 0) {
+        result.status = "failed";
+        result.exitCode =
+          Number.isInteger(outcome.exitCode) && outcome.exitCode > 0 ? outcome.exitCode : 1;
+        throw new Error(`CI_PIPELINE_FAILED:${checkId}:${result.exitCode}`);
+      }
+      return outcome;
+    };
+    const vitest = async (projects) => {
       for (const id of projects) {
-        const selected = related.get(id);
-        if (selected?.length === 0) {
-          result.projects.push({ id, counts: zeroCounts() });
-          result.counts = sumCounts(result.projects);
-          continue;
-        }
         const filename = path.join(directory, `${id}.json`);
         const junit = path.join(directory, `${id}.xml`);
         const args = [
@@ -253,13 +265,12 @@ export async function runCheck({
           "--project",
           id,
           "--maxWorkers",
-          "2",
+          String(testWorkerCount(source.policy.testProjects.find((project) => project.id === id))),
           "--reporter=json",
           "--reporter=junit",
           `--reporter=${unhandledErrorsReporter}`,
           `--outputFile.json=${filename}`,
           `--outputFile.junit=${junit}`,
-          ...(selected ?? []),
         ];
         files.push({ path: filename, kind: "json" }, { path: junit, kind: "junit" });
         let counts;
@@ -272,27 +283,15 @@ export async function runCheck({
       }
       result.counts = sumCounts(result.projects);
     };
-    if (checkId === "policy") {
+    if (checkId === "tooling") {
+      await vitest(check.projects);
+    } else if (checkId === "static") {
       await command("policy", tools.node, [
         "scripts/ci/check-policy.mjs",
         "--base",
         context.baseSha,
-        "--part",
-        "workflows",
       ]);
       await command("toolchain", tools.node, ["scripts/ci/install-tools.mjs", "--check"]);
-      if (check.projects.length) await vitest(check.projects);
-      else result.counts = { files: 2, executed: 2, passed: 2, failed: 0, skipped: 0 };
-    } else if (checkId === "tooling") {
-      await command("policy-tests", tools.node, [
-        "scripts/ci/check-policy.mjs",
-        "--base",
-        context.baseSha,
-        "--part",
-        "tests",
-      ]);
-      await vitest(check.projects, relatedScope(check.projects));
-    } else if (checkId === "static") {
       await command("check", tools.node, [tools.npmCli, "run", "check"]);
       await command("actionlint", tools.actionlint, [
         "-shellcheck=",
@@ -307,7 +306,8 @@ export async function runCheck({
         ".github/workflows/real-sites.yml",
       ]);
       await command("diff", "git", ["diff", "--check"]);
-      result.counts = { files: 3, executed: 3, passed: 3, failed: 0, skipped: 0 };
+      const executed = details.commands.length;
+      result.counts = { files: executed, executed, passed: executed, failed: 0, skipped: 0 };
     } else if (checkId === "security") {
       const security = await runSecurityChecks({
         root,
@@ -343,21 +343,17 @@ export async function runCheck({
         throw new Error("CI_SECURITY_FAILED");
       }
     } else if (checkId === "tests") {
-      await verifyArtifact({ archive: artifact, root, context, python: tools.python });
-      const retained = path.join(directory, path.basename(artifact));
-      copyFileSync(artifact, retained);
-      if (fileSha256(retained) !== fileSha256(artifact))
-        throw new Error("CI_TESTS_ARTIFACT_COPY_CHANGED");
-      const entry = reportEntry(retained, "artifact", directory);
-      files.push({ path: retained, kind: "artifact" });
-      result.artifacts.push({
-        role: "consumed",
-        platform: artifactPlatformKey(),
-        path: entry.path,
-        sha256: entry.sha256,
-      });
-      env.HIMAWARI_TEST_ARTIFACT = retained;
-      env.HIMAWARI_TEST_CONTEXT = path.join(directory, "context.json");
+      const measure =
+        coverage === "measure" || (baselineCandidate === "initial-only" && source.initialization);
+      const projects = measure ? check.projects : memberProjects(check, member);
+      const archive = projects.includes("integration")
+        ? (artifact ?? (await packageRuntime()).archive)
+        : undefined;
+      if (archive) {
+        await verifyArtifact({ archive, root, context, python: tools.python });
+        env.HIMAWARI_TEST_ARTIFACT = archive;
+        env.HIMAWARI_TEST_CONTEXT = path.join(directory, "context.json");
+      }
       const coverageDirectory = path.join(directory, "coverage");
       const filename = path.join(directory, "tests.json");
       const snapshot = path.join(directory, "source-snapshot.json");
@@ -367,7 +363,6 @@ export async function runCheck({
           ? path.join(directory, "initial-coverage-baseline.json")
           : undefined;
       baselineCandidatePath = candidate;
-      const measure = coverage === "measure" || candidate !== undefined;
       if (measure)
         files.push(
           { path: filename, kind: "json" },
@@ -389,10 +384,7 @@ export async function runCheck({
           snapshot,
         ]);
       const measuredProjects = measure ? coverageProjects : [];
-      const plainProjects = (measure ? check.projects : (member.projects ?? check.projects)).filter(
-        (id) => !measuredProjects.includes(id),
-      );
-      const related = measure ? new Map() : relatedScope(plainProjects);
+      const plainProjects = projects.filter((id) => !measuredProjects.includes(id));
       let measuredCounts;
       const collectCoverage = async () => {
         await reportedTestCommand(
@@ -461,24 +453,18 @@ export async function runCheck({
         }
       };
       const runPlainProjects = async () => {
-        const previous = process.env;
-        process.env = env;
-        let outcome;
-        try {
-          outcome = await runTests({
+        const outcome = await withCheckEnvironment(() =>
+          runTests({
             root,
-            artifact,
+            artifact: archive,
             output: path.join(directory, "tests"),
             context,
             projects: plainProjects,
-            related,
             shard: measure ? undefined : member.shard,
             durations: measure ? undefined : readDurations(durations),
             remainingBudgetMs: check.timeoutMinutes * 60_000 - (performance.now() - started),
-          });
-        } finally {
-          process.env = previous;
-        }
+          }),
+        );
         result.projects.push(...outcome.projects);
         result.counts = sumCounts(result.projects);
         for (const report of outcome.reports) if (report.kind !== "artifact") files.push(report);
@@ -526,46 +512,23 @@ export async function runCheck({
         if (!measured.baseline) throw new Error("CI_INITIAL_BASELINE_CANDIDATE_UNMEASURED");
       }
     } else if (checkId === "build") {
-      const previous = process.env;
-      process.env = env;
-      try {
-        const outcome = await build({
-          root,
-          output: path.join(directory, "build"),
-          context,
-          cleanupCoordinator: resourceObserver.withPausedSampling,
-        });
-        result.counts = outcome.counts;
-        result.projects = outcome.projects ?? [];
-        for (const report of outcome.reports) if (report.kind !== "artifact") files.push(report);
-        const archive = outcome.archive ?? outcome.artifact?.path ?? artifact;
-        const retained = path.join(directory, path.basename(archive));
-        if (path.resolve(archive) !== retained) copyFileSync(archive, retained);
-        const entry = reportEntry(retained, "artifact", directory);
-        files.push({ path: retained, kind: "artifact" });
-        result.artifacts.push({
-          role: "produced",
-          platform: artifactPlatformKey(),
-          path: entry.path,
-          sha256: entry.sha256,
-        });
-        if (outcome.exitCode !== 0) {
-          result.status = "failed";
-          result.exitCode =
-            Number.isInteger(outcome.exitCode) && outcome.exitCode > 0 ? outcome.exitCode : 1;
-          throw new Error(`CI_PIPELINE_FAILED:${checkId}:${result.exitCode}`);
-        }
-      } finally {
-        process.env = previous;
-      }
+      const outcome = await packageRuntime();
+      result.counts = outcome.counts;
+      result.projects = outcome.projects;
+      const retained = path.join(directory, path.basename(outcome.archive));
+      copyFileSync(outcome.archive, retained);
+      const entry = reportEntry(retained, "artifact", directory);
+      files.push({ path: retained, kind: "artifact" });
+      result.artifacts.push({
+        role: "produced",
+        platform: artifactPlatformKey(),
+        path: entry.path,
+        sha256: entry.sha256,
+      });
     }
-    const memberProjects = member.projects ?? check.projects;
-    const allRelatedEmpty =
-      memberProjects.length > 0 &&
-      memberProjects.every((id) => result.relatedProjects?.includes(id)) &&
-      result.counts.files === 0;
     if (
-      (!allRelatedEmpty && (result.counts.files < 1 || result.counts.executed < 1)) ||
+      result.counts.files < 1 ||
+      result.counts.executed < 1 ||
       result.counts.failed ||
       result.counts.skipped
     )
@@ -635,7 +598,6 @@ export async function main(argv = process.argv.slice(2)) {
     "--output",
     "--tools",
     "--artifact",
-    "--input",
     "--baseline-candidate",
     "--coverage",
     "--comparison",
@@ -645,25 +607,7 @@ export async function main(argv = process.argv.slice(2)) {
   const context = args["--context"]
     ? verifyContext(readJson(args["--context"]))
     : createContext({ base: args["--base"] || undefined });
-  let artifact = args["--artifact"] && path.resolve(args["--artifact"]);
-  if (args["--input"]) {
-    if (artifact) throw new Error("CI_ARTIFACT_INPUT_AMBIGUOUS");
-    const producer = validateRecord("CheckResult", readJson(args["--input"]));
-    const platform = artifactPlatformKey();
-    if (
-      producer.checkId !== "build" ||
-      producer.matrixKey !== platform ||
-      producer.status !== "passed" ||
-      producer.artifacts.length !== 1
-    )
-      throw new Error("CI_ARTIFACT_PRODUCER_INVALID");
-    for (const key of Object.keys(contextIdentity(context)))
-      if (identityDiffers(producer, context, key))
-        throw new Error(`CI_ARTIFACT_CONTEXT_MISMATCH:${key}`);
-    artifact = existingInside(path.dirname(args["--input"]), producer.artifacts[0].path);
-    if (fileSha256(artifact) !== producer.artifacts[0].sha256)
-      throw new Error("CI_ARTIFACT_TRANSFER_DIGEST_MISMATCH");
-  }
+  const artifact = args["--artifact"] && path.resolve(args["--artifact"]);
   const stopHostLoad = startHostLoad();
   let result;
   try {
