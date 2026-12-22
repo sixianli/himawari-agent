@@ -1,6 +1,11 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   alreadyClaimed,
+  auditedScenes,
+  claimants,
   claimComment,
   failedJobs,
   marker,
@@ -212,5 +217,76 @@ describe("main 上检查失败时找人认领", () => {
     });
     expect(base).toBe("b".repeat(40));
     expect(fetched).toEqual([9, 8]);
+  });
+});
+
+describe("每晚审计多出来的问题找改了那一页的 PR 认领（ADR 0373）", () => {
+  const reach = new Map([
+    ["04-chat", new Set(["Sources/ChatView.swift", "Sources/Tokens.swift"])],
+    ["next-9-timer", new Set(["Sources/TimerView.swift", "Sources/Tokens.swift"])],
+  ]);
+  const pulls = [
+    { number: 7, files: ["Sources/ChatView.swift"] },
+    { number: 9, files: ["Sources/TimerView.swift"] },
+    { number: 11, files: ["Sources/Unrelated.swift"] },
+  ];
+  const audit = ["apple/iphone-accessibility 1/5", "apple/iphone-accessibility 3/5"];
+
+  it("把几份审计下载下来的清单合起来读，去掉重复；没有清单时是空的", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "audit-findings-"));
+    try {
+      const line = (scene) =>
+        `A.swift:466: error: failed - ${scene}|light|contrast: 3 accessibility issues, accessibility-baseline.json allows 1; fix the new ones\n`;
+      for (const [shard, scenes] of [
+        ["0", ["next-9-timer"]],
+        ["1", ["04-chat", "next-9-timer"]],
+      ]) {
+        mkdirSync(path.join(directory, shard));
+        writeFileSync(path.join(directory, shard, "over.txt"), scenes.map(line).join(""));
+      }
+      expect(auditedScenes(directory)).toEqual(["04-chat", "next-9-timer"]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+    expect(auditedScenes(undefined)).toEqual([]);
+    expect(auditedScenes(path.join(tmpdir(), "audit-findings-not-here"))).toEqual([]);
+  });
+
+  it("只有审计红了：只找改到那一页的 PR，没碰的不打扰", () => {
+    expect(claimants({ failed: audit, pulls, scenes: ["04-chat"], reach })).toEqual(
+      new Map([[7, ["04-chat"]]]),
+    );
+  });
+
+  it("测速或编译也红了：这期间改了客户端的 PR 都留言，各自只列自己改到的页面", () => {
+    expect(
+      claimants({ failed: [...audit, "apple/scroll"], pulls, scenes: ["next-9-timer"], reach }),
+    ).toEqual(
+      new Map([
+        [7, []],
+        [9, ["next-9-timer"]],
+        [11, []],
+      ]),
+    );
+  });
+
+  it("页面指不到任何一个 PR，或者没有清单时，请全部 PR 认领，不会没人管", () => {
+    expect(claimants({ failed: audit, pulls, scenes: ["next-77-unknown"], reach }).size).toBe(3);
+    expect(claimants({ failed: audit, pulls, scenes: [], reach }).size).toBe(3);
+  });
+
+  it("留言写明是哪几页", () => {
+    const text = claimComment({
+      scope: "apple",
+      workflow: "apple.yml",
+      failed: audit,
+      head: "a".repeat(40),
+      base: "b".repeat(40),
+      runUrl: "https://example.test/run",
+      runId: 5,
+      pulls: [7],
+      scenes: ["04-chat"],
+    });
+    expect(text).toContain("`04-chat`");
   });
 });
