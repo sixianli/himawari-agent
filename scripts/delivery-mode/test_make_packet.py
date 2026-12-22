@@ -171,8 +171,8 @@ class HandoverScriptTest(RenderedPacket):
         path = self.render() / 'systemd' / 'S7-handover.py'
         source = path.read_text()
         compile(source, str(path), 'exec')
-        names = {'fail', 'generation_view', 'standing_by', 'serving'}
-        constants = {'STANDBY_STEPS', 'FAILURE_TERMS', 'NON_FATAL_EVENTS'}
+        names = {'fail', 'generation_view', 'standing_by', 'warmed_up', 'serving'}
+        constants = {'STANDBY_STEPS', 'WARM_STEPS', 'FAILURE_TERMS', 'NON_FATAL_EVENTS'}
         nodes = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name in names or isinstance(node, ast.Assign) and {target.id for target in node.targets if isinstance(target, ast.Name)} & constants]
         namespace = {'json': json}
         exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), 'exec'), namespace)
@@ -208,6 +208,43 @@ class HandoverScriptTest(RenderedPacket):
         self.assertTrue(handover['standing_by'](warmed))
         self.assertEqual(warmed['failures'], [])
 
+    def standby_wait(self, *model_events):
+        handover = self.handover()
+        path = self.render() / 'systemd' / 'S7-handover.py'
+        tree = ast.parse(path.read_text())
+        awaited = next(node for node in ast.walk(tree) if isinstance(node, ast.Call) and getattr(node.func, 'id', None) == 'wait_for' and getattr(node.args[-1], 'value', None) == 'STANDBY')
+        nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in {'granted_leaving_seconds', 'wait_for'}]
+        every = self.standby_journal(
+            (4, 201, {'component': 'execution-worker', 'event': 'startup.step', 'step': 'qualified'}),
+            *model_events,
+        )
+
+        class Clock:
+            now = 0.0
+
+            def monotonic(self):
+                return self.now
+
+            def sleep(self, seconds):
+                self.now += seconds
+
+        clock = Clock()
+        namespace = {**handover, 'time': clock, 'ready_budget_seconds': 90, 'started': 0, 'next_request': 'r1',
+                     'journal_since': lambda started: [entry for entry in every if int(entry[0]['__REALTIME_TIMESTAMP']) <= clock.now * 1e6]}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), 'exec'), namespace)
+        return eval(compile(ast.Expression(body=awaited), str(path), 'eval'), namespace), clock.now
+
+    def test_the_old_release_is_not_told_to_leave_before_the_new_one_has_computed_a_vector(self):
+        view, waited_until = self.standby_wait((11, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'memory-embedding-warm'}))
+        self.assertGreaterEqual(waited_until, 11)
+        self.assertIn('memory-embedding-warm', view['steps']['agent'])
+
+    def test_a_new_release_whose_embedding_model_fails_or_never_loads_does_not_replace_the_old_one(self):
+        with self.assertRaisesRegex(RuntimeError, 'STANDBY_FAILED:.*memory.embedding_warm_up_failed'):
+            self.standby_wait((11, 202, {'component': 'agent-service', 'event': 'memory.embedding_warm_up_failed', 'code': 'EMBEDDING_ARTIFACT_DIGEST_MISMATCH'}))
+        with self.assertRaisesRegex(RuntimeError, 'STANDBY_DEADLINE_EXCEEDED'):
+            self.standby_wait()
+
     def test_a_new_agent_that_opened_the_database_before_the_old_one_left_stops_the_handover(self):
         handover = self.handover()
         view = handover['generation_view'](self.standby_journal((4, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'state-opened'})), 'r1')
@@ -234,6 +271,46 @@ class HandoverScriptTest(RenderedPacket):
         self.assertEqual([failure['event'] for failure in broken['failures']], ['pair.next_failed'])
         crashed = handover['generation_view'](self.standby_journal((4, 202, {'component': 'agent-service', 'event': 'startup.failed', 'code': 'X'})), 'r1')
         self.assertEqual([failure['event'] for failure in crashed['failures']], ['startup.failed'])
+
+    def takeover_wait(self, *leaving_events, ready_at):
+        handover = self.handover()
+        path = self.render() / 'systemd' / 'S7-handover.py'
+        nodes = [node for node in ast.parse(path.read_text()).body if isinstance(node, ast.FunctionDef) and node.name in {'granted_leaving_seconds', 'wait_for'}]
+        every = self.standby_journal(
+            (4, 100, self.supervisor('pair.retiring', requestId='r2', generation='old', current='new', handoverStop=True)),
+            *leaving_events,
+            (ready_at - 3, 100, self.supervisor('pair.retired', generation='old', current='new')),
+            (ready_at, 201, {'component': 'execution-worker', 'event': 'service.ready'}),
+            (ready_at, 202, {'component': 'agent-service', 'event': 'service.ready'}),
+        )
+
+        class Clock:
+            now = 4.0
+
+            def monotonic(self):
+                return self.now
+
+            def sleep(self, seconds):
+                self.now += seconds
+
+        clock = Clock()
+        namespace = {**handover, 'time': clock, 'ready_budget_seconds': 90,
+                     'journal_since': lambda started: [entry for entry in every if int(entry[0]['__REALTIME_TIMESTAMP']) <= clock.now * 1e6]}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), 'exec'), namespace)
+        view = namespace['wait_for'](0, 'r1', handover['serving'], 'TAKEOVER')
+        return view, clock.now
+
+    def test_the_old_release_may_use_the_time_it_was_granted_to_finish_its_answer_without_failing_the_deploy(self):
+        extended = (34, 100, self.supervisor('pair.retire_extended', generation='old', waitMs=90000))
+        view, waited_until = self.takeover_wait(extended, ready_at=123)
+        self.assertEqual(view['ready'], {'agent', 'worker'})
+        self.assertGreaterEqual(waited_until, 123)
+        with self.assertRaisesRegex(RuntimeError, 'TAKEOVER_DEADLINE_EXCEEDED'):
+            self.takeover_wait(extended, ready_at=190)
+
+    def test_a_takeover_without_granted_time_still_fails_at_the_ready_budget(self):
+        with self.assertRaisesRegex(RuntimeError, 'TAKEOVER_DEADLINE_EXCEEDED'):
+            self.takeover_wait(ready_at=123)
 
     def observation(self, fallback_events, answers=True):
         handover = self.handover()
