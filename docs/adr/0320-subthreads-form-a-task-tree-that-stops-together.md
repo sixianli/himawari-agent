@@ -26,7 +26,7 @@ verified_at: "d7f08f89489608346265a56f7182d4ad0e90dfb8"
 
 ## 背景
 
-[PRD v0.3](../prd-v0.3.md#conversation) 要求：子线程最多再开一层子线程，算上主对话最多三层，层数可改；一整棵任务树共用一笔费用预算；停一个任务时它下面全部一起停，正在调的工具中断、还在等同意的请求撤回，停完说清哪些撤不回；也可以只停其中一个子线程；主任务结束而子线程还在跑时测试报错。
+[PRD](../prd-v0.4.md#conversation) 要求：子线程最多再开一层子线程，算上主对话最多三层，层数可改；一整棵任务树共用一笔费用预算；停一个任务时它下面全部一起停，正在调的工具中断、还在等同意的请求撤回，停完说清哪些撤不回；也可以只停其中一个子线程；主任务结束而子线程还在跑时测试报错。
 
 现有代码只认一层（main 上 d7f08f89 核过）：
 
@@ -74,7 +74,7 @@ verified_at: "d7f08f89489608346265a56f7182d4ad0e90dfb8"
 
 ## 参考
 
-- [PRD v0.3「对话」](../prd-v0.3.md#conversation)
+- [PRD「对话」](../prd-v0.4.md#conversation)
 - [ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md)
 - [方案文档（项目内，含对标表）](https://claude.ai/artifact/ManpAaRSV4dKebXk9ftaZw)
 - [Anthropic：多代理研究系统](https://www.anthropic.com/engineering/multi-agent-research-system)
