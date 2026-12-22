@@ -38,7 +38,7 @@ struct FilesPage: View {
                 case .failed: LoadFailedState(title: M.filesLoadFailed) { await store.load() }
                 default:
                     if store.search.trimmingCharacters(in: .whitespaces).isEmpty {
-                        ContentUnavailableView(M.filesEmpty, systemImage: "folder", description: Text(M.filesEmptyDetail))
+                        EmptyState(title: M.filesEmpty, systemImage: "folder", detail: M.filesEmptyDetail)
                     } else {
                         ContentUnavailableView.search(text: store.search)
                     }

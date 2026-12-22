@@ -236,6 +236,7 @@ public struct VoiceprintEnrollStatusView: View {
                         Label(L.text("enroll.failed.title"), systemImage: "exclamationmark.triangle")
                     } description: {
                         Text(failure.message)
+                            .foregroundStyle(Color.hmMuted)
                     } actions: {
                         Button(L.text("enroll.retry"), action: onRetry)
                             .prominentButton(.bordered).controlSize(.large)

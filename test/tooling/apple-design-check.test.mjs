@@ -120,6 +120,61 @@ it("rejects a list section header or footer left in the system grey, which fails
   }
 });
 
+it("rejects a list section titled through its initializer, which the system draws at 3.29:1 on the light page (I-121)", () => {
+  const codes = (source) => findViolations(source, "X.swift").map((v) => v.code);
+  for (const line of [
+    'Section(L.text("abilities.title")) {',
+    "Section(title) {",
+    "Section(M.thisDevice(device.kind)) {",
+  ]) {
+    expect(codes(line)).toEqual(["system-secondary-section-title"]);
+  }
+  for (const line of [
+    "Section {",
+    "Section(isExpanded: $open) {",
+    "SpokenSection(title) {",
+    "} header: { Text(title).foregroundStyle(Color.hmMuted) }",
+  ]) {
+    expect(codes(line)).toEqual([]);
+  }
+});
+
+it("rejects an empty page's explanation left in the system grey, which comes to about 3.4:1 on the light page", () => {
+  const codes = (source) => findViolations(source, "X.swift").map((v) => v.code);
+  expect(
+    codes(
+      "ContentUnavailableView {\n    Label(a, systemImage: b)\n} description: {\n    Text(detail)\n}\n",
+    ),
+  ).toEqual(["section-caption-color"]);
+  expect(
+    codes('ContentUnavailableView(a, systemImage: "folder", description: Text(b.detail))'),
+  ).toEqual(["system-secondary-description"]);
+  expect(
+    codes("} description: {\n    Text(detail)\n        .foregroundStyle(Color.hmMuted)\n}\n"),
+  ).toEqual([]);
+  expect(codes("description: Text(a.detail(x)).foregroundStyle(Color.hmMuted)")).toEqual([]);
+});
+
+it("rejects a page button left in the system red, which measured 3.57:1 on the memory page (I-121)", () => {
+  const codes = (source) => findViolations(source, "X.swift").map((v) => v.code);
+  for (const source of [
+    "Section {\n    Button(M.delete, role: .destructive) { delete(item) }\n}\n",
+    "Section {\n    Button(role: .destructive, action: deny) {\n        Text(M.deny)\n    }\n}\n",
+    "private func remove() -> some View {\n    Button(role: .destructive) { go() } label: { Text(a) }\n}\nVStack {\n    remove()\n}\n",
+  ]) {
+    expect(codes(source)).toEqual(["system-destructive-red"]);
+  }
+  for (const source of [
+    "Section {\n    Button(M.delete, role: .destructive) { delete(item) }\n        .foregroundStyle(Color.hmDanger)\n}\n",
+    "Button(role: .destructive, action: deny) {\n    Text(M.deny)\n        .foregroundStyle(Color.hmDanger)\n}\n",
+    "row.swipeActions {\n    Button(M.remove, role: .destructive) { go() }\n}\n.contextMenu {\n    Button(M.remove, role: .destructive) { go() }\n}\n",
+    "confirmationDialog(\n    title,\n    isPresented: Binding(get: { a != nil }, set: { if !$0 { a = nil } }),\n    presenting: a\n) { device in\n    Button(M.remove, role: .destructive) {\n        go()\n    }\n}\n",
+    "private func remove() -> some View {\n    Button(role: .destructive) { go() } label: { Text(a) }\n}\nMenu {\n    remove()\n}\n",
+  ]) {
+    expect(codes(source)).toEqual([]);
+  }
+});
+
 it("rejects shadows on whole views, which also draw a halo around every word inside a card", () => {
   for (const line of [
     ".shadow(color: .black, radius: 4)",
@@ -769,6 +824,17 @@ it("catches the allowances page that said there were none before the list had lo
        case .loaded: EmptyState(title: M.allowancesEmptyTitle, systemImage: "checkmark.shield")
        }`;
   expect(findEmptyStateViolations(fixed, file)).toEqual([]);
+  const readOnce = `if let diff {
+            EmptyState(title: M.diffTooLarge, systemImage: "doc.text.magnifyingglass")
+        } else if failed {
+            ContentUnavailableView(M.diffLoadFailed, systemImage: "exclamationmark.triangle")
+        } else {
+            ProgressView()
+        }`;
+  expect(findEmptyStateViolations(readOnce, file)).toEqual([]);
+  expect(
+    findEmptyStateViolations(readOnce.replace("else if failed", "else if stale"), file),
+  ).toHaveLength(1);
 });
 
 it("catches the declined password request that closed even when the refusal was never sent", () => {
