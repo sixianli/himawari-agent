@@ -88,8 +88,10 @@ def account(options):
 def prepare(options):
     import modal
 
-    fetch = modal.Function.from_name(plan.load("front.json")["app"], "fetch_weights")
-    print(json.dumps(fetch.remote(), ensure_ascii=False))
+    app = plan.load("front.json")["app"]
+    for step in ("fetch_weights", "rehearse"):
+        done = modal.Function.from_name(app, step).remote()
+        print(step, json.dumps(done, ensure_ascii=False), flush=True)
 
 
 def wait_until_off(method, patience=600):
@@ -100,6 +102,23 @@ def wait_until_off(method, patience=600):
         time.sleep(2)
 
 
+def wait_until_open(opened, call, patience):
+    import queue
+
+    began = time.monotonic()
+    while time.monotonic() - began < patience:
+        try:
+            opened.get(timeout=5)
+            return
+        except queue.Empty:
+            pass
+        try:
+            call.get(timeout=0)
+        except TimeoutError:
+            continue
+    raise TimeoutError("没接通")
+
+
 def connect_once(front, startup_seconds):
     import modal
 
@@ -108,7 +127,7 @@ def connect_once(front, startup_seconds):
         began = time.monotonic()
         call = front.connect.spawn(opened)
         try:
-            opened.get(timeout=startup_seconds)
+            wait_until_open(opened, call, startup_seconds)
             seconds = time.monotonic() - began
             facts = call.get(timeout=60)
         except Exception as error:

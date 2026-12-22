@@ -4,12 +4,14 @@ import socket
 import statistics
 import subprocess
 import time
+import traceback
 import urllib.error
 import urllib.request
 import uuid
 from pathlib import Path
 
 import modal
+import modal.experimental
 
 HERE = Path(__file__).resolve().parent
 FRONT = json.loads((HERE / "front.json").read_text(encoding="utf-8"))
@@ -19,11 +21,13 @@ SOURCE = "/opt/amphionlive"
 SERVING = f"{SOURCE}/model_serving"
 PYTHON = "/opt/front-env/bin/python"
 WEIGHTS = "/weights"
+WARM_WORDS = "/opt/warm-words.pcm"
 ADDRESS = f"127.0.0.1:{SERVER['port']}"
 
 image = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("git", "build-essential", "libsndfile1", "sox")
+    .add_local_file(HERE / "warm_words.py", "/opt/warm_words.py", copy=True)
     .run_commands(
         f"git clone --filter=blob:none {FRONT['upstream']['repository']} {SOURCE}",
         f"git -C {SOURCE} checkout --quiet {FRONT['upstream']['commit']}",
@@ -32,6 +36,7 @@ image = (
         " && bash scripts/setup_front.sh /opt/front-env",
         f"cd {SERVING} && AMPHIONLIVE_DOTS_SRC=third_party/dots.tts/src {PYTHON} -c"
         " 'import torch, websockets, nemo.collections.asr.modules, amphionlive1.layout'",
+        f"{PYTHON} /opt/warm_words.py {SERVING}/voices/ts004-reference.wav {WARM_WORDS}",
         f"{PYTHON} -m pip freeze | grep -E '^(numpy|websockets|huggingface_hub|PyYAML)==' > /opt/probe.txt"
         " && python -m pip install -r /opt/probe.txt",
     )
@@ -39,6 +44,19 @@ image = (
     .add_local_file(HERE / "front.json", "/root/front.json")
     .add_local_file(HERE / "call.py", "/root/call.py")
 )
+WARM_PACE = {
+    "seed": 0,
+    "readySeconds": 120,
+    "callSeconds": 60,
+    "stepSeconds": 30,
+    "noReplySeconds": 8,
+    "tailSeconds": 1,
+    "pauseInsideReplySeconds": 0.8,
+    "playerPrebufferSeconds": 0,
+    "roomNoiseDbfs": -62,
+    "loudDbfs": -45,
+    "bridgeSeconds": 0.3,
+}
 app = modal.App(FRONT["app"], image=image)
 weights = modal.Volume.from_name(FRONT["volume"], create_if_missing=True)
 
@@ -57,6 +75,10 @@ def server_config():
     path = Path("/tmp/front-model.yaml")
     path.write_text(yaml.safe_dump(config))
     return str(path)
+
+
+def warm_words():
+    return Path(WARM_WORDS).read_bytes()
 
 
 def server_ready():
@@ -114,6 +136,23 @@ def fetch_weights():
     return {name: str(weight_folder(name)) for name in FRONT["weights"]}
 
 
+@app.function(volumes={WEIGHTS: weights}, timeout=300, cpu=1, memory=2048)
+def rehearse():
+    import numpy as np
+    from call import MIC_RATE, loud_spans
+
+    words = np.frombuffer(warm_words(), dtype="<i2")
+    spans = loud_spans(words, MIC_RATE, WARM_PACE["loudDbfs"], WARM_PACE["bridgeSeconds"])
+    if not spans:
+        raise RuntimeError("warm-up speech is silent")
+    missing = [
+        name for name in FRONT["weights"] if not (weight_folder(name) / ".complete").exists()
+    ]
+    if missing:
+        raise RuntimeError(f"weights are not downloaded: {missing}")
+    return {"warmWordsSeconds": round(len(words) / MIC_RATE, 1), "config": server_config()}
+
+
 @app.cls(
     gpu=MACHINE["gpu"],
     cpu=MACHINE["cpu"],
@@ -130,6 +169,14 @@ def fetch_weights():
 class VoiceFront:
     @modal.enter(snap=True)
     def load(self):
+        self.failure = None
+        try:
+            self.start_server()
+        except Exception:
+            self.failure = traceback.format_exc()
+            print(self.failure, flush=True)
+
+    def start_server(self):
         began = time.time()
         self.server = subprocess.Popen(
             [
@@ -148,10 +195,7 @@ class VoiceFront:
             ],
             cwd=SERVING,
         )
-        while not server_ready():
-            if self.server.poll() is not None:
-                raise RuntimeError(f"voice front exited while loading: {self.server.returncode}")
-            time.sleep(0.5)
+        self.wait_for_server(0.5)
         loaded = time.time()
         self.speak_once()
         self.snapshot = {
@@ -161,39 +205,34 @@ class VoiceFront:
             "warmSeconds": round(time.time() - loaded, 1),
         }
 
+    def wait_for_server(self, every):
+        while not server_ready():
+            if self.server.poll() is not None:
+                raise RuntimeError(f"voice front exited: {self.server.returncode}")
+            time.sleep(every)
+
     def speak_once(self):
         import asyncio
-        import wave
 
         from call import run_call
 
-        with wave.open(f"{SERVING}/voices/ts004-reference.wav") as clip:
-            words = clip.readframes(clip.getnframes())
         case = {"id": "warm", "steps": [{"say": "warm", "when": "quiet", "afterSeconds": 0.5}]}
-        pace = {
-            "seed": 0,
-            "readySeconds": 120,
-            "callSeconds": 60,
-            "stepSeconds": 30,
-            "noReplySeconds": 8,
-            "tailSeconds": 1,
-            "pauseInsideReplySeconds": 0.8,
-            "playerPrebufferSeconds": 0,
-            "roomNoiseDbfs": -62,
-            "loudDbfs": -45,
-            "bridgeSeconds": 0.3,
-        }
-        asyncio.run(run_call(f"ws://{ADDRESS}", FRONT["session"], case, {"warm": words}, pace))
+        speech = {"warm": warm_words()}
+        asyncio.run(run_call(f"ws://{ADDRESS}", FRONT["session"], case, speech, WARM_PACE))
 
     @modal.enter(snap=False)
     def wake(self):
-        while not server_ready():
-            if self.server.poll() is not None:
-                raise RuntimeError(
-                    f"voice front did not survive the snapshot: {self.server.returncode}"
-                )
-            time.sleep(0.05)
+        if self.failure:
+            return
+        try:
+            self.wait_for_server(0.05)
+        except Exception:
+            self.failure = traceback.format_exc()
         self.awake_at = time.time()
+
+    def must_be_up(self):
+        if self.failure:
+            raise RuntimeError(self.failure)
 
     def facts(self):
         return {
@@ -209,9 +248,9 @@ class VoiceFront:
     def connect(self, opened):
         import asyncio
 
-        import modal.experimental
-
         from call import open_call
+
+        self.must_be_up()
 
         async def open_once():
             line = open_call(f"ws://{ADDRESS}", FRONT["session"], MACHINE["callSeconds"])
@@ -230,17 +269,17 @@ class VoiceFront:
 
         from call import run_call
 
+        self.must_be_up()
         return asyncio.run(run_call(f"ws://{ADDRESS}", FRONT["session"], case, speech, pace))
 
     @modal.method()
     def describe(self):
+        self.must_be_up()
         links = [{**target, "seconds": link_seconds(target)} for target in FRONT["link"]]
         return {**self.facts(), "links": links, "status": server_status()}
 
     @modal.method()
     def leave(self):
-        import modal.experimental
-
         modal.experimental.stop_fetching_inputs()
 
     @modal.exit()
