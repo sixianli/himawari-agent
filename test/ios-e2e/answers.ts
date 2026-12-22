@@ -1,7 +1,10 @@
 export const ANSWER_OPENING = "好的，我收到了";
 export const ANSWER_ENDING = "这就是全部回答。";
+export const ANSWER_TOKENS_PER_SECOND = 4;
 export const LONG_REQUEST = "请写长回答";
 export const LONG_ANSWER_LINES = 40;
+export const STOP_REQUEST = "请写一段等我叫停的长回答";
+export const STOP_ANSWER_LINES = 240;
 export const TOOL_REQUEST = "请先查一下";
 export const TOOL_NAME = "e2e_lookup";
 export const TOOL_ACTIVITY = "在查资料";
@@ -109,15 +112,18 @@ export function e2eAnswer(ownerText: string, tool: ToolOutcome = "none", result 
     text.startsWith(APP_SIGN_IN_REQUEST)
   )
     return `${ANSWER_OPENING}“${text}”。${handOverAnswer(result)}${ANSWER_ENDING}`;
-  if (text.startsWith(LONG_REQUEST)) {
-    const lines = Array.from({ length: LONG_ANSWER_LINES }, (_, index) => `- 第 ${index + 1} 行`);
-    return [`${ANSWER_OPENING}“${text}”。`, "", ...lines, "", `${ANSWER_ENDING}（${text}）`].join(
-      "\n",
-    );
-  }
+  if (text.startsWith(STOP_REQUEST)) return numberedAnswer(text, STOP_ANSWER_LINES);
+  if (text.startsWith(LONG_REQUEST)) return numberedAnswer(text, LONG_ANSWER_LINES);
   if (text.startsWith(APPROVAL_REQUEST))
     return `${ANSWER_OPENING}“${text}”。${tool === "succeeded" ? SENT : NOT_SENT}${ANSWER_ENDING}`;
   return [`${ANSWER_OPENING}“${text}”。`, ...DEFAULT_BODY, ANSWER_ENDING].join("");
+}
+
+function numberedAnswer(text: string, count: number): string {
+  const lines = Array.from({ length: count }, (_, index) => `- 第 ${index + 1} 行`);
+  return [`${ANSWER_OPENING}“${text}”。`, "", ...lines, "", `${ANSWER_ENDING}（${text}）`].join(
+    "\n",
+  );
 }
 
 export function fileNameFor(ownerText: string): string {
