@@ -60,6 +60,22 @@ extension M {
     static var developerRangeStart: String { text("开始", ja: "開始", en: "Start") }
     static var developerRangeEnd: String { text("结束", ja: "終了", en: "End") }
     static var developerRangeSecond: String { text("秒", ja: "秒", en: "Second") }
+    static func developerContextTokens(_ tokens: String) -> String {
+        text("\(tokens) token", ja: "\(tokens) トークン", en: "\(tokens) tokens")
+    }
+    static func developerContextShare(_ share: String) -> String {
+        text("占 \(share)", ja: "全体の \(share)", en: "\(share) of the context")
+    }
+    static func spokenList(_ parts: [String?]) -> String {
+        parts.compactMap { $0 }.joined(separator: text("，", ja: "、", en: ", "))
+    }
+    static var developerScatterTitle: String { text("每一轮出第一个字的时间", ja: "各回の最初の文字までの時間", en: "Time to first word for each run") }
+    static func developerScatterSpoken(range: String, count: Int, slow: Int, seconds: Int) -> String {
+        text(
+            "\(range)，\(count) 轮，\(slow) 轮超过 \(seconds) 秒",
+            ja: "\(range)、\(count) 回、\(seconds) 秒超え \(slow) 回",
+            en: "\(range), \(count) runs, \(slow) over \(seconds) seconds")
+    }
     static var developerScatterHint: String { text("在图上拖选一段看轮次", ja: "グラフをドラッグして範囲内の回を表示", en: "Drag across the chart to list runs") }
     static var developerScatterClear: String { text("清除", ja: "クリア", en: "Clear") }
     static var developerScatterEmpty: String { text("这一段没有轮次", ja: "この範囲に回はありません", en: "No runs in this span") }

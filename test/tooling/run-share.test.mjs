@@ -12,17 +12,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  collect,
-  get,
-  main,
-  publishedMembers,
-  put,
-  remove,
-  runName,
-  shareRoot,
-  treeDigest,
-} from "../../scripts/ci/run-share.mjs";
+import { get, main, put, runName, shareRoot, treeDigest } from "../../scripts/ci/run-share.mjs";
 
 let base;
 let root;
@@ -115,37 +105,6 @@ describe("job 之间经 CI 服务器传文件", () => {
     expect(existsSync(to)).toBe(false);
   });
 
-  it("汇总只收 needs 里给出摘要的成员，缺的逐个列出，不因一个缺失而中断", async () => {
-    const digest = await put({ root, run, name: "static-default", from: tree("s", { r: "1" }) });
-    const needs = {
-      static: { result: "success", outputs: { default: digest } },
-      browser: { result: "failure", outputs: { chromium: "f".repeat(64), firefox: "" } },
-      policy: { result: "cancelled", outputs: {} },
-    };
-    expect(publishedMembers(needs)).toEqual([
-      { job: "browser", name: "browser-chromium", digest: "f".repeat(64) },
-      { job: "static", name: "static-default", digest },
-    ]);
-    const to = path.join(base, "reports");
-    const result = await collect({ root, run, needs, to });
-    expect(result).toEqual({
-      collected: 1,
-      missing: ["CI_SHARE_MISSING:browser-chromium"],
-    });
-    expect(readFileSync(path.join(to, "static-default/r"), "utf8")).toBe("1");
-    expect(await collect({ root, run: "8-1", needs: {}, to: path.join(base, "none") })).toEqual({
-      collected: 0,
-      missing: [],
-    });
-  });
-
-  it("删除只删本次运行，不碰别的运行", async () => {
-    await put({ root, run, name: "a", from: tree("a", { r: "1" }) });
-    await put({ root, run: "7-2", name: "a", from: tree("b", { r: "1" }) });
-    remove({ root, run });
-    expect(readdirSync(root)).toEqual(["7-2"]);
-  });
-
   it("根目录、运行号必须可信", () => {
     expect(() => shareRoot({})).toThrow("CI_SHARE_ROOT_REQUIRED");
     expect(() => shareRoot({ HIMAWARI_CI_SHARE: "relative" })).toThrow("CI_SHARE_ROOT_REQUIRED");
@@ -183,27 +142,10 @@ describe("job 之间经 CI 服务器传文件", () => {
       expect(statSync(path.join(root, "5")).mode & 0o7777).toBe(0o2770);
       expect(readFileSync(env.GITHUB_OUTPUT, "utf8")).toMatch(/^default=[0-9a-f]{64}\n$/u);
       expect(process.umask()).toBe(0o022);
-      await expect(main(["bogus"], env)).rejects.toThrow("CI_SHARE_COMMAND_INVALID");
+      await expect(main(["collect"], env)).rejects.toThrow("CI_SHARE_COMMAND_INVALID");
       await expect(main(["put", "--from", from], env)).rejects.toThrow(
         "CI_SHARE_PUT_INPUT_REQUIRED",
       );
-      await expect(main(["collect", "--to", path.join(base, "c")], env)).rejects.toThrow(
-        "CI_SHARE_COLLECT_INPUT_REQUIRED",
-      );
-      const errors = [];
-      const write = process.stderr.write;
-      process.stderr.write = (text) => errors.push(String(text));
-      try {
-        const needs = { browser: { outputs: { chromium: "a".repeat(64) } } };
-        const summary = await main(["collect", "--to", path.join(base, "c")], {
-          ...env,
-          CI_NEEDS: JSON.stringify(needs),
-        });
-        expect(summary).toBe("CI_SHARE_COLLECT 0\nCI_SHARE_MISSING:browser-chromium");
-      } finally {
-        process.stderr.write = write;
-      }
-      expect(errors).toEqual(["CI_SHARE_COLLECT_MISSING CI_SHARE_MISSING:browser-chromium\n"]);
     } finally {
       process.umask(previous);
     }
