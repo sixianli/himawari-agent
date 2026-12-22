@@ -287,7 +287,7 @@ describe("iPhone 工作流", () => {
     ).not.toThrow();
   });
 
-  it("PR 上只开一台 Mac：编译 Mac App 并跑单元测试、编译 iPhone App、跑本 PR 改到的界面测试，审计和测速不在 PR 上跑", () => {
+  it("PR 上只开一台 Mac：编译 Mac App 并跑单元测试、编译 iPhone App、跑本 PR 改到的界面测试，审计和测速不在 PR 上跑；模拟器等全部编译完才开机（运行 51071030924 边编译边开机，慢了约 6 分钟）", () => {
     const macJobs = Object.entries(workflow.jobs).filter(
       ([, job]) => job["runs-on"] === macRunnerLabel,
     );
@@ -302,9 +302,10 @@ describe("iPhone 工作流", () => {
     const at = (text) =>
       workflow.jobs.iphone.steps.findIndex((each) => String(each.run).includes(text));
     const order = [
-      "ready-simulator.sh",
       "mac-app-and-unit-tests.sh",
       "suite-build.sh",
+      "dsymutil",
+      "ready-simulator.sh",
       "suite-machine.sh",
       "iphone-suite.mjs",
     ].map(at);

@@ -122,11 +122,6 @@ jobs:
       - name: 关掉 Spotlight 索引，编译期间它会抢 CPU（事故 I-261130-ltnr）
         timeout-minutes: 5
         run: clients/apple/scripts/spotlight-off.sh
-      - name: 有界面测试要跑时，编译期间先让一台最新系统的 iPhone 模拟器开机
-        timeout-minutes: 5
-        id: simulator
-        if: ${{ env.UNITS != '[]' }}
-        run: clients/apple/scripts/ready-simulator.sh
       - name: 有端到端测试要跑时，装它的后端和真浏览器
         timeout-minutes: 5
         if: ${{ contains(env.UNITS, 'e2e:') }}
@@ -157,6 +152,11 @@ jobs:
           xcrun dsymutil "$binary" -o "$archive/dSYMs/Himawari.app.dSYM"
           python3 -I clients/apple/scripts/app-symbols.py "$archive" "$RUNNER_TEMP/app-symbols-check/out"
           python3 -I clients/apple/scripts/app-symbols.py check "$archive" "$RUNNER_TEMP/app-symbols-check/out"
+      - name: 有界面测试要跑时，全部编译完才让一台最新系统的 iPhone 模拟器开机：开机和编译挤在一起，编 Mac App 从 5 分钟拖到 12 分钟（运行 51071030924）
+        timeout-minutes: 5
+        id: simulator
+        if: ${{ env.UNITS != '[]' }}
+        run: clients/apple/scripts/ready-simulator.sh
       - name: 等模拟器开完机、机器安静下来（事故 I-261130-ltnr）
         timeout-minutes: 10
         if: ${{ env.UNITS != '[]' }}
