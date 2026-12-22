@@ -373,6 +373,104 @@ describe("[ADR-0375] deleting a round", () => {
     ).toThrow("CHAT_DELETION_NOT_IN_TRASH");
   });
 
+  it("keeps a timer the round set up, without the owner's words, and takes only its own report", () => {
+    thread("daily", "think");
+    insert("subthreads", {
+      thread_id: "daily",
+      parent_thread_id: "t",
+      matter: "每天早上看天气",
+      open_key: "daily",
+      opened_by_run_id: "run-gone",
+      brief_ref: payload("p-daily-brief", "每天早上看天气"),
+      classification: "private",
+      status: "open",
+      created_at: AT,
+      updated_at: AT,
+    });
+    insert("subthread_timers", {
+      id: "timer",
+      thread_id: "daily",
+      schedule: JSON.stringify({ kind: "daily" }),
+      task_ref: payload("p-timer-task", "看天气"),
+      owner_words_ref: payload("p-timer-words", `words ${WORD}`),
+      created_by: "owner",
+      status: "active",
+      run_count: 2,
+      run_budget_micros: 1,
+      created_at: AT,
+      updated_at: AT,
+    });
+    round("morning", "daily", 1, "kept-morning");
+    round("evening", "daily", 3, "umbrella");
+    database
+      .prepare("UPDATE runs SET created_at = ? WHERE id = ?")
+      .run("2026-12-22T09:00:00.000Z", "run-evening");
+    round("report", "t", 7, "umbrella");
+    insert("inbox_events", {
+      id: "event-report",
+      source_kind: "subthread",
+      source_ref: "progress:daily",
+      source_version: "1",
+      external_content: 0,
+      from_owner: 0,
+      priority: 3,
+      thread_id: "t",
+      subthread_id: "daily",
+      summary_ref: payload("p-report-event", "umbrella"),
+      status: "done",
+      run_id: "run-report",
+      created_at: "2026-12-22T09:05:00.000Z",
+      updated_at: "2026-12-22T09:05:00.000Z",
+    });
+    expect(store.scope({ ...SCOPE, messageIds: ["message-gone-owner"] })).toMatchObject({
+      runIds: ["run-gone", "run-sub"],
+      dispatchedThreadIds: ["sub"],
+      standingThreadIds: ["daily"],
+    });
+    trash(["message-gone-owner"]);
+    expect(
+      database.prepare("SELECT status, owner_words_ref AS words FROM subthread_timers").get(),
+    ).toEqual({ status: "active", words: null });
+    expect(placesHolding("kept-morning")).not.toEqual([]);
+    expect(placesHolding("umbrella")).not.toEqual([]);
+    expect(store.scope({ ...SCOPE, messageIds: ["message-report-agent"] })).toMatchObject({
+      runIds: ["run-evening", "run-report"],
+      dispatchedThreadIds: [],
+      sequences: [7, 8],
+      elsewhere: [{ threadId: "daily", sequences: [3, 4] }],
+    });
+    const { bundle } = trash(["message-report-agent"], "deletion-2");
+    expect(placesHolding("umbrella")).toEqual([]);
+    expect(placesHolding("kept-morning")).not.toEqual([]);
+    store.restore({ ...SCOPE, deletionId: "deletion-2", bundle, settledAt: PURGE });
+    expect(placesHolding("umbrella")).not.toEqual([]);
+  });
+
+  it("takes the whole round when only the message that brought a task's result back is chosen", () => {
+    round("result", "t", 7, WORD);
+    insert("inbox_events", {
+      id: "event-result",
+      source_kind: "subthread",
+      source_ref: "result:sub",
+      source_version: "1",
+      external_content: 0,
+      from_owner: 0,
+      priority: 3,
+      thread_id: "t",
+      subthread_id: "sub",
+      summary_ref: null,
+      status: "done",
+      run_id: "run-result",
+      created_at: AT,
+      updated_at: AT,
+    });
+    expect(store.scope({ ...SCOPE, messageIds: ["message-result-agent"] })).toMatchObject({
+      runIds: ["run-gone", "run-result", "run-sub"],
+      dispatchedThreadIds: ["sub"],
+      sequences: [3, 4, 7, 8],
+    });
+  });
+
   it("does not touch a round that is still running, or one that changed after the sheet was shown", () => {
     round("live", "t", 7, "live", "running");
     const before = dump();

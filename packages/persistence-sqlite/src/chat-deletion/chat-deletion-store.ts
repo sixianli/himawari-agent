@@ -111,7 +111,10 @@ export class ChatDeletionStore {
           },
         ]),
         cleared: this.#clearedColumns(input, scope),
-        quotes: this.#quotes(input.memories.clearQuoteEventIds),
+        quotes: [
+          ...this.#quotes(input.memories.clearQuoteEventIds),
+          ...this.#standingQuotes(scope.standingThreadIds),
+        ],
       };
       const bundle = JSON.stringify(sealed);
       const digest = createHash("sha256")
@@ -160,12 +163,10 @@ export class ChatDeletionStore {
       this.#markSources(scope.messageIds, 1);
       this.#dropBatchOutputs(input, this.#firstCommittedAt(scope));
       this.#rows.remove(sealed.rows);
-      const clearQuote = this.#database.prepare(
-        "UPDATE memory_history_events SET quote_ref = NULL WHERE rowid = ?",
-      );
-      for (const { key } of sealed.quotes) clearQuote.run(key["rowid"]);
+      for (const { table, key, columns } of sealed.quotes) this.#clearQuote(table, key, columns);
       for (const { table, key } of sealed.cleared) this.#clear(table, key, input.emptyPayload.ref);
-      this.#rebuildDerived({ ...input, threadId: scope.threadId }, scope.sequences);
+      for (const place of this.#places(scope))
+        this.#rebuildDerived({ ...input, threadId: place.threadId }, place.sequences);
       const hold = this.#database.prepare(
         "INSERT INTO chat_deletion_payloads (deletion_id, payload_ref) VALUES (?, ?)",
       );
@@ -214,10 +215,8 @@ export class ChatDeletionStore {
       this.#database
         .prepare("UPDATE chat_deletion_files SET moved_at = NULL WHERE deletion_id = ?")
         .run(input.deletionId);
-      this.#rebuildDerived(
-        { ...input, threadId: record.threadId },
-        this.#restoredSequences(sealed, record),
-      );
+      for (const [threadId, sequences] of this.#restoredSequences(sealed))
+        this.#rebuildDerived({ ...input, threadId }, sequences);
       this.#settle(record, "restored", input.settledAt);
       return this.#required(input.ownerId, input.agentId, input.deletionId);
     })();
@@ -365,6 +364,28 @@ export class ChatDeletionStore {
     }));
   }
 
+  #standingQuotes(threadIds: readonly string[]): readonly DetachedReference[] {
+    return ["subthread_timers", "condition_tasks"].flatMap((table) =>
+      (
+        this.#database
+          .prepare(
+            `SELECT id, owner_words_ref AS words FROM ${quoted(table)}
+            WHERE thread_id IN (SELECT value FROM json_each(?)) AND owner_words_ref IS NOT NULL
+            ORDER BY id`,
+          )
+          .all(JSON.stringify(threadIds)) as { id: string; words: string }[]
+      ).map(({ id, words }) => ({ table, key: { id }, columns: { owner_words_ref: words } })),
+    );
+  }
+
+  #clearQuote(table: string, key: StoredRow, columns: StoredRow): void {
+    const assign = Object.keys(columns).map((name) => `${quoted(name)} = NULL`);
+    const match = Object.keys(key).map((name) => `${quoted(name)} = ?`);
+    this.#database
+      .prepare(`UPDATE ${quoted(table)} SET ${assign.join(", ")} WHERE ${match.join(" AND ")}`)
+      .run(...Object.values(key));
+  }
+
   #markSources(messageIds: readonly string[], deleted: 0 | 1): void {
     this.#database
       .prepare(
@@ -486,12 +507,20 @@ export class ChatDeletionStore {
     return record;
   }
 
-  #restoredSequences(sealed: SealedRounds, record: ChatDeletionRecord): readonly number[] {
-    return sealed.rows.tables
-      .filter(({ table }) => table === "thread_messages")
-      .flatMap(({ rows }) => rows)
-      .filter((row) => row["thread_id"] === record.threadId)
-      .map((row) => Number(row["sequence"]));
+  #restoredSequences(sealed: SealedRounds): ReadonlyMap<string, readonly number[]> {
+    const sequences = new Map<string, number[]>();
+    for (const { table, rows } of sealed.rows.tables) {
+      if (table !== "thread_messages") continue;
+      for (const row of rows) {
+        const threadId = String(row["thread_id"]);
+        sequences.set(threadId, [...(sequences.get(threadId) ?? []), Number(row["sequence"])]);
+      }
+    }
+    return sequences;
+  }
+
+  #places(scope: RoundScope): RoundScope["elsewhere"] {
+    return [{ threadId: scope.threadId, sequences: scope.sequences }, ...scope.elsewhere];
   }
 
   #settle(record: ChatDeletionRecord, state: ChatDeletionState, settledAt: string): void {
@@ -550,10 +579,21 @@ export class ChatDeletionStore {
     return {
       table,
       where: `owner_id = ? AND agent_id = ? AND run_id IN (
-        SELECT run_id FROM thread_messages
-        WHERE thread_id = ? AND sequence >= ? AND run_id IS NOT NULL
+        SELECT message.run_id FROM json_each(?) place JOIN thread_messages message
+          ON message.thread_id = place.value ->> 'threadId'
+            AND message.sequence >= place.value ->> 'first'
+        WHERE message.run_id IS NOT NULL
       )`,
-      parameters: [input.ownerId, input.agentId, scope.threadId, this.#firstSequence(scope)],
+      parameters: [
+        input.ownerId,
+        input.agentId,
+        JSON.stringify(
+          this.#places(scope).map(({ threadId, sequences }) => ({
+            threadId,
+            first: Math.min(...sequences),
+          })),
+        ),
+      ],
     };
   }
 

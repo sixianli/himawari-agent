@@ -48,7 +48,12 @@ export interface RoundScope {
   readonly runIds: readonly string[];
   readonly messageIds: readonly string[];
   readonly dispatchedThreadIds: readonly string[];
+  readonly standingThreadIds: readonly string[];
   readonly sequences: readonly number[];
+  readonly elsewhere: readonly {
+    readonly threadId: string;
+    readonly sequences: readonly number[];
+  }[];
   readonly unfinishedRunIds: readonly string[];
   readonly roundCount: number;
 }
