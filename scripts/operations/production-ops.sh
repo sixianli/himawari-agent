@@ -61,7 +61,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, tool-context, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, tool-context, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -2395,6 +2395,46 @@ JS
   ) 2>&1 | cut -c1-16000
 }
 
+memory_tentative_report() {
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_MEMTENT unavailable node=$node_bin database=$database"
+    return
+  fi
+  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const database = new DatabaseSync(process.argv[2], { readOnly: true });
+const all = (sql, ...values) => {
+  try {
+    return database.prepare(sql).all(...values);
+  } catch (error) {
+    return `ERROR ${error.message}`;
+  }
+};
+const rowsOf = (value) => (Array.isArray(value) ? value : []);
+const originName = (value) => (/^[A-Za-z0-9_.:-]{1,80}$/u.test(value) ? value.replace(/[0-9a-f]{12,}/gu, "id") : "other");
+const memories = all("SELECT id, category, inference, evidence_verified, confidence_permille, policy_version, revision, recorded_at, updated_at, superseded_by IS NOT NULL AS superseded, last_used_at, source_thread_id FROM memory_records WHERE status = 'active' AND tentative = 1 ORDER BY recorded_at");
+if (!Array.isArray(memories)) console.log(`OPS_MEMTENT_RECORD ${JSON.stringify(memories)}`);
+for (const [index, memory] of rowsOf(memories).entries()) {
+  const sources = rowsOf(all("SELECT source_type, source_id FROM memory_provenance WHERE memory_id = ?", memory.id));
+  const external = sources.filter(({ source_id: id }) => id.startsWith("external-content:"));
+  const history = all("SELECT kind, occurred_at, quote_ref IS NOT NULL AS quoted FROM memory_history_events WHERE memory_id = ? ORDER BY occurred_at", memory.id);
+  const thread = rowsOf(all("SELECT origin, status FROM threads WHERE id = ?", memory.source_thread_id))[0] ?? null;
+  const { id, source_thread_id: _thread, ...plain } = memory;
+  console.log(`OPS_MEMTENT_RECORD ${JSON.stringify({ n: index + 1, id_kind: id.split(":").slice(0, 2).join(":"), ...plain, source_kinds: [...new Set(sources.map(({ source_type: type, source_id: ref }) => `${type}:${ref.split(":")[0].slice(0, 24)}`))].sort(), external_origins: [...new Set(external.map(({ source_id: ref }) => originName(ref.slice(ref.lastIndexOf("|") + 1))))].sort(), thread, history })}`);
+}
+console.log(`OPS_MEMTENT_GROUPS ${JSON.stringify(all("SELECT m.policy_version, m.status, m.tentative, m.inference, m.evidence_verified, EXISTS (SELECT 1 FROM memory_provenance p WHERE p.memory_id = m.id AND p.source_id LIKE 'external-content:%') AS external, count(*) AS n, min(m.recorded_at) AS first_at, max(m.recorded_at) AS last_at FROM memory_records m GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY 1, 2, 3, 4, 5, 6"))}`);
+const marks = all("SELECT s.key, s.value_json, t.origin FROM product_state_records s LEFT JOIN threads t ON 'context-external-content:thread:' || t.id = s.key WHERE s.key LIKE 'context-external-content:thread:%' AND t.origin = 'owner'");
+if (!Array.isArray(marks)) console.log(`OPS_MEMTENT_MARK ${JSON.stringify(marks)}`);
+for (const mark of rowsOf(marks)) {
+  const sources = JSON.parse(mark.value_json).sources ?? [];
+  console.log(`OPS_MEMTENT_MARK ${JSON.stringify({ thread_origin: mark.origin, sources: sources.map(({ origin, firstSeenAt }) => ({ origin: originName(String(origin)), first: firstSeenAt })).sort((left, right) => String(left.first).localeCompare(String(right.first))) })}`);
+}
+console.log(`OPS_MEMTENT_DREAMS ${JSON.stringify(all("SELECT substr(id, 1, 14) AS id, status, attempts, error_code, started_at, finished_at, source_through_at, output_ref IS NOT NULL AS has_output FROM memory_change_batches WHERE kind = 'dream' ORDER BY started_at DESC LIMIT 60"))}`);
+JS
+  ) 2>&1 | cut -c1-16000
+  "$journalctl_bin" -u "$unit" --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"memory-dream.completed"' | tail -60 | grep -oE '"timestamp":"[^"]{1,40}"|"batchId":"dream:[0-9a-f]{8}|"(created|updated|trashed|confirmed|doubted|skipped_[A-Z0-9_]+)":[0-9]+' | tr -d '"' | awk '/^timestamp:/{if (line != "") print line; line="OPS_MEMTENT_CHECKS"} {line=line " " $0} END{if (line != "") print line}'
+}
+
 action_ledger_report() {
   if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
     echo "OPS_ACTIONS unavailable node=$node_bin database=$database"
@@ -2809,6 +2849,12 @@ fi
 
 if [[ "$action" == rule-book ]]; then
   rule_book_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == memory-tentative ]]; then
+  memory_tentative_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

@@ -2,10 +2,10 @@
 status: active
 document_type: adr
 decision_status: accepted
-approved_version: "52fc68f8231f"
-approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr744NGwXM4B59kixb8Dpf34"
-approved_at: "2026-12-19T00:56:19Z"
-approved_choice: "同意,用不了时自动换默认模型答"
+approved_version: "696f4a9e3ed9"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrBiotZiigBM898U1TUDiVf6"
+approved_at: "2026-12-22T06:24:32Z"
+approved_choice: "同意，按新版补上"
 implementation: implemented
 supersedes: ""
 superseded_by: ""

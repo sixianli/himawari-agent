@@ -13,6 +13,7 @@ import type {
   AuthorizationStorePort,
   AutomaticReviewStorePort,
   BackgroundWorkStatePort,
+  CacheKeepaliveStorePort,
   CapabilityExecutionHandleStorePort,
   CapabilityInvocationReceiptPort,
   CapabilityInvocationResultPort,
@@ -838,6 +839,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   modelAvailability(): ModelAvailabilityStorePort {
     return this.durable.modelAvailability();
+  }
+
+  cacheKeepalive(): CacheKeepaliveStorePort {
+    return this.durable.cacheKeepalive();
   }
 
   modelRouteAlerts(): ModelRouteAlertPort {

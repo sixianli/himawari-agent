@@ -384,6 +384,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner or Agent deletion",
   ),
   entry(
+    "cache_keepalive_states",
+    "CacheKeepaliveStorePort",
+    "one row per conversation whose prompt cache Himawari keeps warm between turns: the model, the encrypted last request, how long the provider keeps the cache, when to resend it, what resending has cost and why it stopped",
+    "metadata_only",
+    "cascade with Owner or Agent deletion",
+  ),
+  entry(
     "model_route_alerts",
     "ModelRouteAlertPort",
     "one row per agent: the last model-outage or recovery push sent, overwritten on the next",
