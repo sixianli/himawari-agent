@@ -26,6 +26,7 @@ public struct DotButtonStyle: ButtonStyle {
     public func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed
         configuration.label
+            .dynamicTypeSize(.large)
             .foregroundStyle(look == .solid ? Color.hmOnText : Color.hmText)
             .frame(width: dot, height: dot)
             .background(fill(pressed: pressed), in: Circle())

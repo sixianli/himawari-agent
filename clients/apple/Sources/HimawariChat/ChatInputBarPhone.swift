@@ -75,12 +75,9 @@ extension ChatInputBar {
     private var leadingButton: some View {
         let discards = buttons.leading == .discard
         return Button { if discards { discardDictation() } else { openAttach?() } } label: {
-            ZStack {
-                Icon(.plus, size: metrics.icon)
-                    .opacity(discards ? 0 : 1)
-                Icon(.x, size: metrics.icon)
-                    .opacity(discards ? 1 : 0)
-            }
+            Icon(.plus, size: metrics.icon)
+                .rotationEffect(.degrees(discards ? 45 : 0))
+                .animation(reduceMotion ? nil : .easeInOut(duration: DesignTokens.Chat.composerSwapSeconds), value: discards)
         }
         .buttonStyle(style(.line))
         .accessibilityLabel(Text(L.text(discards ? "chat.dictate.discard" : "attach.add")))
