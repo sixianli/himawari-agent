@@ -12,5 +12,6 @@ jobs:
     name: cancel-closed-pr-ci
     if: github.event.action != 'closed'
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
     steps:
       - run: "true"

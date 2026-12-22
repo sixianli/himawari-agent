@@ -322,7 +322,12 @@ export function roundSummary({ plan, result, next, errors, useless, minutes }) {
   return text.join("\n");
 }
 
-export function liveActions({ root, repo, now }) {
+export function liveActions({
+  root,
+  repo,
+  now,
+  signature = "由 `scripts/ci/main-iphone-settle.mjs` 自动登记（ADR 0373 决定 3）。",
+}) {
   const git = gitIn(root);
   const main = () => {
     git(["fetch", "--quiet", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main"]);
@@ -380,7 +385,7 @@ export function liveActions({ root, repo, now }) {
       const pull = await openPull(
         branch,
         `docs(incidents): 自动登记 ${ids[0]}`,
-        `${symptom}\n\n${cause}\n\n由 \`scripts/ci/main-iphone-settle.mjs\` 自动登记（ADR 0373 决定 3）。`,
+        `${symptom}\n\n${cause}\n\n${signature}`,
       );
       return { id: ids[0], pull };
     },

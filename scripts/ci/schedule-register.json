@@ -3,6 +3,7 @@
   "lateOk": {
     "apple.yml": "每晚一次的无障碍审计和滚动测速，只用来发现 main 上的问题，晚几小时只是报告晚到；整套 iPhone 测试在 main-iphone.yml 里由合并触发，不靠定时（ADR 0373）",
     "capacity-retry.yml": "每 20 分钟兜底重试，另有事件触发",
+    "ci-targets.yml": "每天收一次用时数据、每周重算一次 ADR 0373 的验收数字，晚几小时只是下一次多收几小时的",
     "deploy-rehearsal.yml": "main 上每天演练一次旧版本→新版本切换，抓路径表漏掉的改动，晚几小时只是报告晚到",
     "eval-integrity.yml": "评测保护的兜底扫描，另有 PR 事件触发",
     "incident-runs-report.yml": "每天的事故报告，晚到无妨",

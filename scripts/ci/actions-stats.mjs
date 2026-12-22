@@ -687,7 +687,7 @@ async function githubGet(endpoint) {
   return JSON.parse(stdout);
 }
 
-async function pool(items, size, worker) {
+export async function pool(items, size, worker) {
   const results = new Array(items.length);
   let next = 0;
   await Promise.all(

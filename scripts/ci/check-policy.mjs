@@ -22,6 +22,7 @@ import {
 } from "./contracts.mjs";
 import { inCoverageScope } from "./coverage-model.mjs";
 import { validateDraftRounds } from "./draft-rounds.mjs";
+import { validateJobBudgets } from "./job-budgets.mjs";
 import { validateJobPackages } from "./job-packages.mjs";
 import { validateQualityWorkflow } from "./quality-policy.mjs";
 import { testWorkerCount } from "./test-concurrency.mjs";
@@ -1606,6 +1607,7 @@ export function validateWorkflowsAgainstPolicy({ root, source, proposed }) {
   });
   validateCacheSaves(workflows);
   validateDraftRounds(workflows);
+  validateJobBudgets(workflows, readJson(path.join(root, "ci/speed-budgets.json")).preMergeMinutes);
 }
 
 export async function validateTestsAgainstPolicy({ root, source, proposed }) {
