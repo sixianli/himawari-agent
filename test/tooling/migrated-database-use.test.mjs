@@ -10,21 +10,14 @@ const TESTS_THE_MIGRATIONS = /migration|schema-contract|foreign-key-indexes|migr
 
 const migratesByHand = (source) => EVERY_MIGRATION_BY_HAND.test(source);
 const testSources = () =>
-  execFileSync(
-    "git",
-    [
-      "ls-files",
-      "--",
-      ":(glob)test/**/*.ts",
-      ":(glob)apps/*/test/**/*.ts",
-      ":(glob)packages/*/test/**/*.ts",
-    ],
-    { cwd: repositoryRoot, encoding: "utf8" },
-  )
+  execFileSync("git", ["ls-files", "--", ":(glob)test/**/*.ts"], {
+    cwd: repositoryRoot,
+    encoding: "utf8",
+  })
     .split("\n")
     .filter((file) => file && !file.startsWith("test/qualification/"));
 
-describe("用例不自己从头跑一遍全部迁移 [I-261216-2qxj]", () => {
+describe("集成测试不自己从头跑一遍全部迁移，别的测试由 vitest-migration-budget 按实际条数拦 [I-261216-2qxj]", () => {
   it.each([
     "const database = openQualifiedDatabase(file);\n  applyMigrations(database, await loadBundledMigrations());",
     "const migrations = await loadBundledMigrations();\n  applyMigrations(database, migrations);",
