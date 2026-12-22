@@ -577,7 +577,10 @@ export class SqliteDeveloperMetricsOperations {
                     WHERE a.owner_id = r.owner_id AND a.agent_id = r.agent_id AND a.run_id = r.id
                       AND a.status = 'denied') AS denied,
                   CASE WHEN r.status = 'failed' THEN k.diagnostic_code END AS failureCode,
-                  COALESCE(m.content_ref, t.payload_ref) AS questionRef
+                  COALESCE(m.content_ref, t.payload_ref) AS questionRef,
+                  (SELECT COALESCE(s.title, s.matter) FROM subthreads s
+                    WHERE s.thread_id = r.thread_id AND s.owner_id = r.owner_id
+                      AND s.agent_id = r.agent_id) AS subthreadTitle
              FROM runs r JOIN triggers t ON t.id = r.trigger_id
              LEFT JOIN run_first_text_observations f
                ON f.owner_id = r.owner_id AND f.agent_id = r.agent_id AND f.run_id = r.id
