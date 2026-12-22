@@ -61,12 +61,18 @@ jobs:
             .ci-output/browsers
           key: ci-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'ci/toolchain-lock.json', 'scripts/ci/install-dependencies.mjs') }}-${{ steps.week.outputs.week }}
           restore-keys: ci-deps-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: 取 main 存的 Ubuntu 软件包
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/himawari-ci/apt
+          key: ci-apt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/prepare-hosted.sh', 'scripts/ci/saved-packages.sh') }}-${{ steps.week.outputs.week }}
+          restore-keys: ci-apt-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: 安装并核验固定工具
         run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node "$CI_NODE"
       - name: 隔离安装依赖及 SQLite 探针
         run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation --cache runner
       - name: 准备 GitHub 托管机器上的沙箱和浏览器依赖
-        run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node"
+        run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node" "$HOME/.cache/himawari-ci/apt"
       - name: 安装核心改动测试检查要跑的浏览器测试用的 Chromium（完整版）
         run: .ci-output/tools/bin/node node_modules/playwright/cli.js install chromium
       - name: 执行共享检查
@@ -190,12 +196,18 @@ jobs:
             .ci-output/browsers
           key: ci-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'ci/toolchain-lock.json', 'scripts/ci/install-dependencies.mjs') }}-${{ steps.week.outputs.week }}
           restore-keys: ci-deps-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: 取 main 存的 Ubuntu 软件包
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/himawari-ci/apt
+          key: ci-apt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/prepare-hosted.sh', 'scripts/ci/saved-packages.sh') }}-${{ steps.week.outputs.week }}
+          restore-keys: ci-apt-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: 安装并核验固定工具
         run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node "$CI_NODE"
       - name: 隔离安装依赖及 SQLite 探针
         run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation --cache runner
       - name: 准备 GitHub 托管机器上的沙箱和浏览器依赖
-        run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node"
+        run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node" "$HOME/.cache/himawari-ci/apt"
       - name: 装内核信号跟踪工具，测试子进程被谁杀掉时留下证据（装不上就不跟踪，不影响测试）
         if: ${{ matrix.key != 'others' }}
         run: |
@@ -267,6 +279,12 @@ jobs:
             .ci-output/browsers
           key: ci-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'ci/toolchain-lock.json', 'scripts/ci/install-dependencies.mjs') }}-${{ steps.week.outputs.week }}
           restore-keys: ci-deps-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: 取 main 存的 Ubuntu 软件包
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/himawari-ci/apt
+          key: ci-apt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/prepare-hosted.sh', 'scripts/ci/saved-packages.sh') }}-${{ steps.week.outputs.week }}
+          restore-keys: ci-apt-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: 取 main 存的记忆评测用本机向量模型
         id: embedding-model
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
@@ -278,7 +296,7 @@ jobs:
       - name: 隔离安装依赖及 SQLite 探针
         run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation --cache runner
       - name: 准备 GitHub 托管机器上的沙箱和浏览器依赖
-        run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node"
+        run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node" "$HOME/.cache/himawari-ci/apt"
       - name: 安装工具测试用的 Chromium
         run: .ci-output/tools/bin/node node_modules/playwright/cli.js install chromium
       - name: 缓存里没有时现做记忆评测用的本机向量模型

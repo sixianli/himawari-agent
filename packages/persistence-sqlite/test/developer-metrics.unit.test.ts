@@ -256,6 +256,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           denied: 1,
           failureCode: null,
           questionRef: "p",
+          subthreadTitle: null,
         },
         {
           id: "r-inbox",
@@ -270,6 +271,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           denied: 0,
           failureCode: null,
           questionRef: "p",
+          subthreadTitle: null,
         },
       ]);
       expect(facts.calls.map((call) => call.invocationId)).toEqual([
@@ -1342,6 +1344,14 @@ describe("machine load and feature use read for the developer server and feature
         "2026-12-03T00:04:30.000Z",
         [20_000],
       );
+      round(
+        "round-3",
+        "old-done",
+        "completed",
+        "2026-12-03T00:05:00.000Z",
+        "2026-12-03T00:06:00.000Z",
+        [],
+      );
       database.close();
       const facts = await repository.developerMetrics().readFacts({
         ownerId: "o",
@@ -1351,6 +1361,11 @@ describe("machine load and feature use read for the developer server and feature
         spendSince: MONTH,
         actionsSince: SINCE,
       });
+      expect(facts.runs.map((run) => [run.id, run.subthreadTitle])).toEqual([
+        ["round-1", "比三家搬家公司的报价"],
+        ["round-2", "比三家搬家公司的报价"],
+        ["round-3", "m"],
+      ]);
       expect(facts.usage.jobs).toEqual([
         {
           threadId: "old-done",
@@ -1361,11 +1376,11 @@ describe("machine load and feature use read for the developer server and feature
           stuck: false,
           waitingApproval: false,
           overBudget: false,
-          lastRunStatus: null,
-          lastRunId: null,
-          runs: 0,
+          lastRunStatus: "completed",
+          lastRunId: "round-3",
+          runs: 1,
           cutOffRuns: 0,
-          workedMs: 0,
+          workedMs: 60_000,
           costMicros: 0,
           createdAt: outside,
         },

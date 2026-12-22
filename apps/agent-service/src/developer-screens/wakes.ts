@@ -2,6 +2,10 @@ import { MAIL_INBOX_SOURCE_KIND } from "@himawari-agent/application";
 import type { DeveloperWakeFact } from "@himawari-agent/application/developer-metrics";
 import { ACTION_TRY_UNDO_EVENT_KIND } from "../production-action-control.js";
 import { APPROVAL_ANSWER_EVENT_KIND } from "../production-approval-answers.js";
+import {
+  DEVICE_LATE_READ_EVENT_KIND,
+  DEVICE_LATE_READ_UNASKED_EVENT_KIND,
+} from "../production-device-late-reads.js";
 import { MEMORY_SAVED_EVENT_KIND } from "../production-memory-inbox.js";
 import { PERCEPTION_EPISODE_EVENT_KIND } from "../production-perception-inbox.js";
 import { REMINDER_EVENT_KIND } from "../production-reminder-inbox.js";
@@ -23,6 +27,8 @@ export const WAKE_NAMES: Readonly<Record<string, string>> = {
   [REVIEW_EVENT_KIND]: "自己回顾",
   [ACTION_TRY_UNDO_EVENT_KIND]: "你点了撤回",
   [APPROVAL_ANSWER_EVENT_KIND]: "你答了它的请示",
+  [DEVICE_LATE_READ_EVENT_KIND]: "设备上读的结果晚到了",
+  [DEVICE_LATE_READ_UNASKED_EVENT_KIND]: "设备上读的结果晚到了",
   [MEMORY_SAVED_EVENT_KIND]: "存下了新记忆",
   [PERCEPTION_EPISODE_EVENT_KIND]: "听到或看到的事",
   [TIME_ZONE_CHANGED_EVENT_KIND]: "你换了时区",

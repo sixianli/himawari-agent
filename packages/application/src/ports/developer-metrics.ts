@@ -114,6 +114,7 @@ export interface DeveloperRunFact {
   readonly denied: number;
   readonly failureCode: string | null;
   readonly questionRef: string | null;
+  readonly subthreadTitle: string | null;
 }
 
 export interface DeveloperCallFact {
