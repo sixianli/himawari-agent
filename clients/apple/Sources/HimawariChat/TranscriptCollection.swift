@@ -113,6 +113,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private struct Look: Equatable {
         let colorScheme: ColorScheme
         let dynamicType: DynamicTypeSize
+        let font: ChatFontChoice
         let timeRevealWidth: CGFloat
         let offline: Bool
         let still: Bool
@@ -176,14 +177,30 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
                 .environment(\.chatPreparingProblem, environment.chatPreparingProblem)
                 .environment(\.chatFilePreview, environment.chatFilePreview)
                 .environment(\.fileViewerMarkdown, environment.fileViewerMarkdown)
-                .environment(\.liftMessage, environment.liftMessage)
+                .environment(\.liftBoard, environment.liftBoard)
+                .environment(\.chatFont, environment.chatFont)
         }
         .margins(.all, 0)
         .minSize(height: .zero)
     }
 
+    private func followChatTextSize(of view: UICollectionView, environment: EnvironmentValues) {
+        let overridden = view.traitOverrides.contains(UITraitPreferredContentSizeCategory.self)
+        guard environment.chatSizeStep != ChatTextSize.standard else {
+            if overridden { view.traitOverrides.remove(UITraitPreferredContentSizeCategory.self) }
+            return
+        }
+        let textSize = UIContentSizeCategory(environment.dynamicTypeSize)
+        if !overridden || view.traitOverrides.preferredContentSizeCategory != textSize {
+            view.traitOverrides.preferredContentSizeCategory = textSize
+        }
+    }
+
     func update(with transcript: TranscriptCollection, environment: EnvironmentValues) {
         guard let view, let source else { return }
+        #if DEBUG
+        LiftTiming.shared.chatRebuilt()
+        #endif
         if threadId != transcript.threadId {
             threadId = transcript.threadId
             pinned = true
@@ -191,7 +208,8 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             userHasScrolled = false
             nearTopHeight = nil
         }
-        let look = Look(colorScheme: environment.colorScheme, dynamicType: environment.dynamicTypeSize, timeRevealWidth: environment.timeRevealWidth, offline: environment.processOffline, still: environment.stillFrames)
+        followChatTextSize(of: view, environment: environment)
+        let look = Look(colorScheme: environment.colorScheme, dynamicType: environment.dynamicTypeSize, font: environment.chatFont, timeRevealWidth: environment.timeRevealWidth, offline: environment.processOffline, still: environment.stillFrames)
         let lookChanged = self.look != nil && self.look != look
         self.look = look
         self.environment = environment

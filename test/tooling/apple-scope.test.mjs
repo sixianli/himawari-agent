@@ -4,20 +4,19 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  AUDIT_BUILD_CHECK,
   appleBuildRoots,
   appleInputFilter,
-  auditCheckPrefixes,
   backendImportsChange,
   changedFiles,
   decideEndToEnd,
   endToEndPlan,
   findPullRequestCovered,
-  mainCheckPrefixes,
+  forPullRequests,
   pullRequestFiles,
   pullRequestRunCovered,
   pullRequestScope,
   sinceAuditBase,
-  sinceGreenBase,
   sinceReleaseBase,
   TESTED_MARK,
   TESTED_TITLE,
@@ -34,32 +33,6 @@ describe("Apple 工作流按改动决定要不要占 Mac 机器", () => {
     expect(touchesAppleClient(["scripts/ci/apple-scope.mjs"])).toBe(true);
     expect(touchesAppleClient(["scripts/ci/main-green.mjs"])).toBe(true);
   });
-  it("每天定时的 iPhone 全套从它上次在定时运行里全部通过的提交算起（ADR 0336）；查不到或查询出错时返回空，照跑", async () => {
-    const seen = [];
-    const find = async (input) => {
-      seen.push(input);
-      return "a".repeat(40);
-    };
-    expect(await sinceGreenBase({ repo: "o/r", runId: "9", find })).toBe("a".repeat(40));
-    expect(seen[0]).toMatchObject({
-      repo: "o/r",
-      workflow: "apple.yml",
-      runId: "9",
-      event: "schedule",
-    });
-    expect(seen[0].prefixes).toEqual(mainCheckPrefixes);
-    expect(await sinceGreenBase({ repo: "o/r", runId: "9", find: async () => null })).toBeNull();
-    expect(
-      await sinceGreenBase({
-        repo: "o/r",
-        runId: "9",
-        find: async () => {
-          throw new Error("HTTP 502");
-        },
-      }),
-    ).toBeNull();
-    expect(touchesAppleClient(changedFiles(null, "HEAD"))).toBe(true);
-  });
   it("凌晨审计从上次审计过的定时运行算起；查询出错时返回空，照跑", async () => {
     const seen = [];
     const find = async (input) => {
@@ -70,7 +43,7 @@ describe("Apple 工作流按改动决定要不要占 Mac 机器", () => {
     expect(seen[0]).toMatchObject({
       repo: "o/r",
       workflow: "apple.yml",
-      job: auditCheckPrefixes[0],
+      job: AUDIT_BUILD_CHECK,
       event: "schedule",
       runId: "9",
     });
@@ -161,17 +134,15 @@ describe("Apple 工作流按改动决定要不要占 Mac 机器", () => {
       [path.join(repositoryRoot, "scripts/ci/apple-scope.mjs"), head, "HEAD"],
       { cwd: clone, encoding: "utf8" },
     );
-    expect(unchanged.stdout).toBe(
-      `client=false\ne2e=false\nmac=false\nscroll=false\nbase=${head}\n`,
-    );
+    expect(unchanged.stdout).toBe(`client=false\nbase=${head}\n`);
     commit("docs/notes.md");
-    expect(run().stdout).toBe(`client=false\ne2e=false\nmac=false\nscroll=false\nbase=${base}\n`);
+    expect(run().stdout).toBe(`client=false\nbase=${base}\n`);
     commit("server.ts");
-    expect(run().stdout).toBe(`client=false\ne2e=true\nmac=false\nscroll=false\nbase=${base}\n`);
+    expect(run().stdout).toBe(`client=false\nbase=${base}\n`);
     commit("clients/apple/Sources/App.swift");
     const result = run();
-    expect(result.stdout).toBe(`client=true\ne2e=true\nmac=true\nscroll=true\nbase=${base}\n`);
-    expect(result.stderr).toContain(`APPLE_SCOPE client=true e2e=true base=${base} files=3`);
+    expect(result.stdout).toBe(`client=true\nbase=${base}\n`);
+    expect(result.stderr).toContain(`APPLE_SCOPE client=true base=${base} files=3`);
   });
 });
 
@@ -336,6 +307,17 @@ describe("clients/apple 下只有 App 编译、测试和工作流真正读到的
       "clients/apple/Custom/A/",
     );
   });
+  it("PR 只看合并前那台 Mac 用得到的脚本，出包脚本不算；main 上连整套测试用的脚本也算", () => {
+    const forPull = appleInputFilter({ startsFrom: forPullRequests });
+    const forMain = appleInputFilter();
+    const scripts = "clients/apple/scripts";
+    for (const file of [`${scripts}/suite-build.sh`, `${scripts}/mac-app-and-unit-tests.sh`])
+      expect([forPull(file), forMain(file)], file).toEqual([true, true]);
+    for (const file of [`${scripts}/mac-publish.sh`, `${scripts}/testflight.sh`])
+      expect([forPull(file), forMain(file)], file).toEqual([false, true]);
+    expect(forMain(`${scripts}/e2e.sh`)).toBe(true);
+    expect(touchesAppleClient(["scripts/ci/iphone-suite.mjs"], forPull)).toBe(true);
+  });
   it("找不到工程、工作流或读不出文件时一律算改动，照跑", () => {
     expect(appleInputFilter({ tracked: [], read: () => "" })("clients/apple/README.md")).toBe(true);
     expect(
@@ -426,59 +408,29 @@ describe("同一个 PR 上次通过的运行测过的提交之后没再碰 App �
     expect(asked[0]).toContain("branch=b");
     expect(await findPullRequestCovered({ repo: "o/r", branch: "", runId: "9" })).toBeNull();
   });
-  const scopeOf = (map) => async (files) => map.get(files) ?? { client: true, e2e: true };
-  it("PR 自己碰了 App，但上次通过之后只合进了别处的改动：不占 Mac", async () => {
-    const own = ["clients/apple/Sources/A.swift"];
-    const since = ["scripts/operations/x.sh"];
-    const result = await pullRequestScope({
+  const app = ["clients/apple/Sources/HimawariChat/ChatView.swift"];
+  const scopeAfter = (since, covered = async () => ({ runId: "6", tested: sha("6") })) =>
+    pullRequestScope({
       base: sha("b"),
       head: sha("h"),
-      covered: async () => ({ runId: "6", tested: sha("6") }),
-      diff: (from) => (from === sha("b") ? own : since),
-      scope: scopeOf(
-        new Map([
-          [own, { client: true, e2e: true }],
-          [since, { client: false, e2e: false }],
-        ]),
-      ),
+      covered,
+      diff: (from) => (from === sha("b") ? app : since),
     });
-    expect(result).toMatchObject({ client: false, e2e: false, since: { runId: "6", files: 1 } });
-  });
-  it("上次通过之后又改了 App 或后端：照跑；只碰后端时只跑端到端", async () => {
-    const own = ["clients/apple/Sources/A.swift"];
-    const since = ["packages/application/src/x.ts"];
-    const result = await pullRequestScope({
-      base: sha("b"),
-      head: sha("h"),
-      covered: async () => ({ runId: "6", tested: sha("6") }),
-      diff: (from) => (from === sha("b") ? own : since),
-      scope: scopeOf(
-        new Map([
-          [own, { client: true, e2e: true }],
-          [since, { client: false, e2e: true }],
-        ]),
-      ),
+  it("PR 自己碰了 App，但上次通过之后只合进了别处的改动：不占 Mac；又改了 App 就照跑", async () => {
+    expect(await scopeAfter(["scripts/operations/x.sh"])).toMatchObject({
+      client: false,
+      since: { runId: "6", files: 1 },
     });
-    expect(result).toMatchObject({ client: false, e2e: true });
+    expect(await scopeAfter(["packages/application/src/x.ts"])).toMatchObject({ client: false });
+    expect(await scopeAfter(app)).toMatchObject({ client: true, since: { runId: "6" } });
   });
   it("找不到上次通过的运行、比对不出改动时照原来的判断；PR 本身不碰就不去找", async () => {
-    const own = ["clients/apple/Sources/A.swift"];
-    const scope = scopeOf(new Map([[own, { client: true, e2e: true }]]));
-    for (const [covered, diffSince] of [
-      [async () => null, own],
-      [async () => ({ runId: "6", tested: sha("6") }), null],
-    ])
-      expect(
-        await pullRequestScope({
-          base: sha("b"),
-          head: sha("h"),
-          covered,
-          diff: (from) => (from === sha("b") ? own : diffSince),
-          scope,
-        }),
-      ).toMatchObject({ client: true, e2e: true, since: null });
+    expect(await scopeAfter(["docs/a.md"], async () => null)).toMatchObject({
+      client: true,
+      since: null,
+    });
+    expect(await scopeAfter(null)).toMatchObject({ client: true, since: null });
     let looked = false;
-    const docs = ["docs/a.md"];
     expect(
       await pullRequestScope({
         base: sha("b"),
@@ -487,10 +439,9 @@ describe("同一个 PR 上次通过的运行测过的提交之后没再碰 App �
           looked = true;
           return null;
         },
-        diff: () => docs,
-        scope: scopeOf(new Map([[docs, { client: false, e2e: false }]])),
+        diff: () => ["docs/a.md"],
       }),
-    ).toMatchObject({ client: false, e2e: false });
+    ).toMatchObject({ client: false });
     expect(looked).toBe(false);
   });
 });
@@ -519,7 +470,7 @@ describe("PR 的改动范围只算 PR 自己改的文件，不把 main 在这期
       diff: () => drifted,
       ownFiles: async () => own,
     });
-    expect(fixed).toMatchObject({ client: false, e2e: false, mac: false, scroll: false });
+    expect(fixed).toMatchObject({ client: false, since: null });
     expect(fixed.files).toEqual(own);
   });
 

@@ -155,6 +155,7 @@ import {
   PRODUCTION_DEVICE_OPERATIONS,
   ProductionDeviceControl,
 } from "./production-device-control.js";
+import type { ProductionDeviceLateReads } from "./production-device-late-reads.js";
 import { PRODUCTION_FILES_OPERATIONS, ProductionFilesControl } from "./production-files-control.js";
 import { PRODUCTION_HOME_OPERATIONS, ProductionHomeControl } from "./production-home.js";
 import { productionInbox } from "./production-inbox-composition.js";
@@ -336,6 +337,7 @@ export interface ProductionHttpCompositionOptions {
   readonly deviceActions?: {
     readonly service: DeviceActionService;
     readonly hub: DeviceActionHub;
+    readonly lateReads?: Pick<ProductionDeviceLateReads, "registerSources" | "attach">;
   };
   readonly heldFiles?: (approval: ApprovalRequest) => Promise<void>;
   readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
@@ -1231,6 +1233,11 @@ export async function createProductionHttpComposition(
   if (approvalAnswers) {
     approvalAnswers.registerSource(inbox.inbox.sources);
     approvalAnswers.attach(inbox.inbox);
+  }
+  const lateReads = options.deviceActions?.lateReads;
+  if (mainThreadInbox && lateReads) {
+    lateReads.registerSources(inbox.inbox.sources);
+    lateReads.attach({ inbox: inbox.inbox, mainThread });
   }
   if (mainThreadInbox && options.actionTryUndo) {
     options.actionTryUndo.registerSource(inbox.inbox.sources);

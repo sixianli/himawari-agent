@@ -1,21 +1,14 @@
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { aggregate, readReportEnvelopes } from "./aggregate.mjs";
+import { aggregate } from "./aggregate.mjs";
 import { resolvePolicySource } from "./check-policy.mjs";
 import { createContext, outputPath } from "./context.mjs";
 import { parseArguments, readJson, repositoryRoot } from "./contracts.mjs";
-import { encodeGate } from "./gate-log.mjs";
+import { reportsFromNeeds } from "./member-report.mjs";
 import { redactText } from "./redact-text.mjs";
 
-export function required({
-  reports,
-  output,
-  base,
-  needs,
-  env = process.env,
-  root = repositoryRoot,
-}) {
+export function required({ output, base, needs, env = process.env, root = repositoryRoot }) {
   const directory = outputPath(output, root);
   if (existsSync(directory)) throw new Error("CI_GATE_OUTPUT_EXISTS");
   const context = createContext({ root, base: base || undefined, env });
@@ -24,7 +17,7 @@ export function required({
     policy: source.policy,
     context,
     needs,
-    reports: existsSync(reports) ? readReportEnvelopes(reports) : [],
+    reports: reportsFromNeeds(needs, source.policy),
     toolchainLock: readJson(path.join(root, "ci/toolchain-lock.json")),
   });
   mkdirSync(directory, { recursive: true });
@@ -38,11 +31,6 @@ export function required({
 
 const cell = (value) => redactText(String(value)).replace(/[\p{Cc}|`]/gu, " ");
 
-export const publicGate = (gate) =>
-  JSON.parse(
-    JSON.stringify(gate, (_key, value) => (typeof value === "string" ? redactText(value) : value)),
-  );
-
 export function gateSummaryMarkdown(summary) {
   const rows = summary.checks.map(
     (check) =>
@@ -55,7 +43,7 @@ export function gateSummaryMarkdown(summary) {
     "",
     ...(summary.deferred?.length
       ? [
-          `这次是 ${cell(summary.event)}，${summary.deferred.map(cell).join("、")} 不在这里跑，留给合并队列候选跑完整 CI（ADR 0353）。`,
+          `这次是 ${cell(summary.event)}，${summary.deferred.map(cell).join("、")} 不在这里跑：PR 上跑静态检查、编译、安全、工具测试和单元测试，合并队列候选跑静态检查、单元测试和集成测试（ADR 0373）。`,
           "",
         ]
       : []),
@@ -70,17 +58,14 @@ export function main(
   argv = process.argv.slice(2),
   { env = process.env, write = (text) => process.stdout.write(text) } = {},
 ) {
-  const args = parseArguments(argv, ["--reports", "--output", "--base"]);
-  if (!args["--reports"] || !args["--output"] || !env.CI_NEEDS)
-    throw new Error("CI_GATE_INPUT_REQUIRED");
-  const { context, summary } = required({
-    reports: args["--reports"],
+  const args = parseArguments(argv, ["--output", "--base"]);
+  if (!args["--output"] || !env.CI_NEEDS) throw new Error("CI_GATE_INPUT_REQUIRED");
+  const { summary } = required({
     output: args["--output"],
     base: args["--base"],
     needs: JSON.parse(env.CI_NEEDS),
     env,
   });
-  write(encodeGate(publicGate({ context, summary })));
   if (env.GITHUB_STEP_SUMMARY)
     appendFileSync(env.GITHUB_STEP_SUMMARY, gateSummaryMarkdown(summary));
   write(`${summary.status}: ${summary.observed.length}/${summary.expected.length} reports\n`);

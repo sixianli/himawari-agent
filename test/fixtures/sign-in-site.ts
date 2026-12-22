@@ -30,7 +30,9 @@ function openssl(args: readonly string[]) {
   if (result.status !== 0) throw new Error(`SIGN_IN_SITE_OPENSSL ${result.stderr}`);
 }
 
-async function certificate(): Promise<{ key: string; cert: string; spki: string }> {
+export async function siteCertificate(
+  host: string,
+): Promise<{ key: string; cert: string; spki: string }> {
   const directory = await mkdtemp(path.join(tmpdir(), "himawari-sign-in-site-"));
   try {
     const key = path.join(directory, "key.pem");
@@ -50,9 +52,9 @@ async function certificate(): Promise<{ key: string; cert: string; spki: string 
       "-days",
       "2",
       "-subj",
-      `/CN=${SIGN_IN_SITE_HOST}`,
+      `/CN=${host}`,
       "-addext",
-      `subjectAltName=DNS:${SIGN_IN_SITE_HOST}`,
+      `subjectAltName=DNS:${host}`,
     ]);
     const pem = await readFile(cert, "utf8");
     const spki = createHash("sha256")
@@ -85,7 +87,7 @@ async function form(request: IncomingMessage): Promise<URLSearchParams> {
 }
 
 export async function startSignInSite(): Promise<SignInSite> {
-  const { key, cert, spki } = await certificate();
+  const { key, cert, spki } = await siteCertificate(SIGN_IN_SITE_HOST);
   const login = {
     username: `owner${randomBytes(3).toString("hex")}`,
     password: `Pass-${randomBytes(6).toString("hex")}!`,
