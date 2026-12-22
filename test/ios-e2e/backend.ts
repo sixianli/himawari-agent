@@ -56,6 +56,14 @@ import {
   APP_SIGN_IN_SITE,
   APPROVAL_REQUEST,
   APPROVAL_TOOL,
+  BOOK_CARD,
+  BOOK_KEEP,
+  BOOK_NAME,
+  BOOK_PAGE_URL,
+  BOOK_PHONE,
+  BOOK_REQUEST,
+  BOOK_SUBMIT,
+  BOOKED,
   BROWSE_ACTIVITY,
   BROWSE_REQUEST,
   BROWSE_TOOL,
@@ -64,6 +72,7 @@ import {
   FILE_BODY,
   FILE_REQUEST,
   FILE_TOOL,
+  FILL_CARD,
   FILL_PAGE_URL,
   FILL_REQUEST,
   FILLED,
@@ -79,6 +88,7 @@ import {
   MAC_CHROME_REQUEST,
   MAC_CHROME_SIGN_IN_REASON,
   MAC_CHROME_STOP_REQUEST,
+  NOT_BOOKED,
   NOT_FILLED,
   NOT_SENT,
   OWNER_EMAIL,
@@ -265,7 +275,11 @@ async function fauxModel(): Promise<{
     }
     const steps = handOverCalls(owner, results);
     const step = steps[results.length];
-    if (steps.length > 0 && step && !results.some((result) => result.isError))
+    if (
+      steps.length > 0 &&
+      step &&
+      !results.some((result, at) => result.isError && !steps[at]?.mayBeRefused)
+    )
       return ai.fauxAssistantMessage(
         ai.fauxToolCall(step.name, step.input, { id: `e2e-tool-${randomUUID()}` }),
         { stopReason: "toolUse" },
@@ -385,10 +399,13 @@ function contentText(content: unknown): string {
     .join("");
 }
 
-function handOverCalls(
-  owner: string,
-  results: readonly { content?: unknown }[],
-): { name: string; input: Record<string, unknown> }[] {
+interface ScriptedCall {
+  readonly name: string;
+  readonly input: Record<string, unknown>;
+  readonly mayBeRefused?: boolean;
+}
+
+function handOverCalls(owner: string, results: readonly { content?: unknown }[]): ScriptedCall[] {
   if (owner.startsWith(HAND_OVER_REQUEST) || owner.startsWith(OWNER_HAND_OVER_REQUEST)) {
     const browser = owner.startsWith(OWNER_HAND_OVER_REQUEST) ? "owner" : "public";
     const open = {
@@ -411,8 +428,9 @@ function handOverCalls(
       },
     ];
   }
-  if (owner.startsWith(SEARCH_REQUEST) || owner.startsWith(FILL_REQUEST))
-    return publicFormCalls(owner, results);
+  if (owner.startsWith(SEARCH_REQUEST)) return searchCalls(results);
+  if (owner.startsWith(BOOK_REQUEST)) return bookingCalls(results);
+  if (owner.startsWith(FILL_REQUEST)) return fillCalls(results);
   if (!owner.startsWith(APP_SIGN_IN_REQUEST)) return [];
   const open = {
     name: BROWSER_TOOL,
@@ -448,26 +466,54 @@ function refOf(result: string, pattern: RegExp): string | null {
   return null;
 }
 
-function publicFormCalls(
-  owner: string,
-  results: readonly { content?: unknown }[],
-): { name: string; input: Record<string, unknown> }[] {
-  const search = owner.startsWith(SEARCH_REQUEST);
-  const open = {
-    name: BROWSER_TOOL,
-    input: { action: "open", url: search ? SEARCH_PAGE_URL : FILL_PAGE_URL },
-  };
+function searchCalls(results: readonly { content?: unknown }[]): ScriptedCall[] {
+  const open = { name: BROWSER_TOOL, input: { action: "open", url: SEARCH_PAGE_URL } };
   const page = contentText(results[0]?.content);
-  const box = refOf(page, search ? /^textbox "搜索词"/u : /^textbox "邮箱"/u);
-  if (!box) return [open];
-  if (!search)
-    return [open, { name: BROWSER_TOOL, input: { action: "type", ref: box, text: OWNER_EMAIL } }];
+  const box = refOf(page, /^textbox "搜索词"/u);
   const button = refOf(page, /^button "搜索"/u);
-  if (!button) return [open];
+  if (!box || !button) return [open];
   return [
     open,
     { name: BROWSER_TOOL, input: { action: "type", ref: box, text: SEARCH_WORD } },
     { name: BROWSER_TOOL, input: { action: "click", ref: button } },
+  ];
+}
+
+function bookingCalls(results: readonly { content?: unknown }[]): ScriptedCall[] {
+  const open = { name: BROWSER_TOOL, input: { action: "open", url: BOOK_PAGE_URL } };
+  const page = contentText(results[0]?.content);
+  const name = refOf(page, /^textbox "姓名"/u);
+  const phone = refOf(page, /^textbox "电话"/u);
+  const button = refOf(page, /^button "预约"/u);
+  if (!name || !phone || !button) return [open];
+  const entries = [
+    { ref: name, text: BOOK_NAME },
+    { ref: phone, text: BOOK_PHONE },
+  ];
+  return [
+    open,
+    {
+      name: BROWSER_TOOL,
+      input: { action: "submit", entries, ref: button, card: BOOK_CARD },
+    },
+  ];
+}
+
+function fillCalls(results: readonly { content?: unknown }[]): ScriptedCall[] {
+  const open = { name: BROWSER_TOOL, input: { action: "open", url: FILL_PAGE_URL } };
+  const box = refOf(contentText(results[0]?.content), /^textbox "邮箱"/u);
+  if (!box) return [open];
+  return [
+    open,
+    {
+      name: BROWSER_TOOL,
+      input: { action: "type", ref: box, text: OWNER_EMAIL },
+      mayBeRefused: true,
+    },
+    {
+      name: BROWSER_TOOL,
+      input: { action: "fill", entries: [{ ref: box, text: OWNER_EMAIL }], card: FILL_CARD },
+    },
   ];
 }
 
@@ -1076,6 +1122,13 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
           searchRequest: SEARCH_REQUEST,
           searchWord: SEARCH_WORD,
           searchDone: SEARCH_DONE,
+          bookRequest: BOOK_REQUEST,
+          bookCard: BOOK_CARD.title,
+          bookAlso: BOOK_CARD.also[0],
+          booked: `${BOOKED}booked ${BOOK_NAME} ${BOOK_PHONE}`,
+          notBooked: NOT_BOOKED,
+          submitBooking: BOOK_SUBMIT,
+          keepBooking: BOOK_KEEP,
           fillRequest: FILL_REQUEST,
           filled: FILLED,
           notFilled: NOT_FILLED,

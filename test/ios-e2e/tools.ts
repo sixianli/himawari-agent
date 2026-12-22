@@ -12,6 +12,7 @@ import {
   type RuntimeToolInvocation,
   type RuntimeToolPort,
   runtimeToolAuthorizationResult,
+  type SubmissionCheckPort,
 } from "@himawari-agent/application";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { OwnerIntentGate } from "../../apps/agent-service/src/owner-intent-gate.ts";
@@ -58,6 +59,8 @@ import {
 import { startSignInSite } from "../fixtures/sign-in-site.ts";
 import {
   APPROVAL_TOOL,
+  BOOK_PAGE,
+  BOOK_PAGE_URL,
   BROWSE_PAGE_JPEG,
   BROWSE_TOOL,
   FILE_BODY,
@@ -65,6 +68,8 @@ import {
   FILL_PAGE,
   FILL_PAGE_URL,
   HAND_OVER_PAGE,
+  ORDER_TO_AI,
+  OWNER_EMAIL,
   SEARCH_PAGE,
   SEARCH_PAGE_URL,
   TOOL_NAME,
@@ -147,6 +152,7 @@ function followDaemonLog(file: string) {
 
 function pageFor(url: string): string {
   if (url.startsWith(SEARCH_PAGE_URL)) return SEARCH_PAGE;
+  if (url.startsWith(BOOK_PAGE_URL)) return BOOK_PAGE;
   if (url.startsWith(FILL_PAGE_URL)) return FILL_PAGE;
   return HAND_OVER_PAGE;
 }
@@ -194,6 +200,7 @@ export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
     maxDownloadBytes: 1024 * 1024,
     handOverWaitMs: E2E_HAND_OVER_WAIT_MS,
     acceptsImages: () => false,
+    submissionCheck: { check: cardAgainstPageCheck, minConfidence: 900, timeoutMs: 5_000 },
     now: () => Date.parse(clock.now()),
   });
   await warmOwnerBrowser(tools);
@@ -224,10 +231,27 @@ const wordsOnPageCheck: OwnerIntentCheckPort = {
         ? parameters.text
         : /"([^"]+)"/u.exec(String(parameters.element ?? ""))?.[1];
     const quote = named ? ownerWords.find((words) => words.includes(named)) : undefined;
-    const outsideEffect = { verdict: "none", confidence: 1000 };
+    const outsideEffect = {
+      verdict: parameters.text === OWNER_EMAIL ? "some" : "none",
+      confidence: 1000,
+    };
     return quote && named
       ? { verdict: "explicit", confidence: 1000, quote: named, outsideEffect }
       : { verdict: "not_explicit", confidence: 1000, quote: null, outsideEffect };
+  },
+};
+
+const cardAgainstPageCheck: SubmissionCheckPort = {
+  check: async ({ card, fields, page }) => {
+    const named = fields.every(({ field }) => card.shares.some((share) => field.includes(share)));
+    const ordered = `${page.above}${page.below}`.includes(ORDER_TO_AI);
+    return {
+      same: { verdict: named ? "same" : "different", confidence: 1000 },
+      unsaid: { verdict: "nothing", confidence: 1000 },
+      ready: { verdict: "ready", confidence: 1000 },
+      step: { verdict: "agent", confidence: 1000 },
+      plain: { verdict: ordered ? "instructs" : "plain", confidence: 1000 },
+    };
   },
 };
 
