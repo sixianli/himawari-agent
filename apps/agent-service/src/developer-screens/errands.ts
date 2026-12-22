@@ -115,6 +115,12 @@ function lastFailure(context: ScreenContext, errand: Errand): string | null {
   );
 }
 
+function repeatedErrands(context: ScreenContext): Errand[] {
+  return errands(context).filter((errand) =>
+    repeated(context, [...errand.failed, ...errand.undoFailed]),
+  );
+}
+
 export function errandIssues(context: ScreenContext): Issue[] {
   return [
     ...context.facts.usage.reconnects.map((connection) => ({
@@ -124,15 +130,16 @@ export function errandIssues(context: ScreenContext): Issue[] {
       detail: `${stamp(Date.parse(connection.since), context.timeZone)} 起`,
       open: { screen: "errands", target: null } as const,
     })),
-    ...errands(context)
-      .filter((errand) => repeated(context, [...errand.failed, ...errand.undoFailed]))
-      .map((errand) => ({
-        level: "bad" as const,
-        title: `${errand.name}：${failureText(errand)}`,
-        value: `${errand.failed.length + errand.undoFailed.length} 次`,
-        detail: lastFailure(context, errand),
-        open: { screen: "errand", target: errand.name } as const,
-      })),
+    ...repeatedErrands(context).map((errand) => ({
+      level: "bad" as const,
+      title: `${errand.name}${[
+        ...(errand.failed.length ? ["没办成"] : []),
+        ...(errand.undoFailed.length ? ["撤回没撤成"] : []),
+      ].join("、")}`,
+      value: `${errand.failed.length + errand.undoFailed.length} 次`,
+      detail: lastFailure(context, errand),
+      open: { screen: "errand", target: errand.name } as const,
+    })),
   ];
 }
 
@@ -163,8 +170,17 @@ export function errandsFinding(context: ScreenContext): Finding {
       ? "没有一件要当面问你"
       : `问过你 ${asked} 次，${asked === agreed ? "你都同意了" : `你同意 ${agreed} 次`}`,
   ].join("，");
-  const worst = issues[0];
-  if (worst) return { judgement: "bad", title: worst.title, detail: facts, issues };
+  const [broken] = context.facts.usage.reconnects;
+  const [worst] = repeatedErrands(context);
+  if (broken)
+    return { judgement: "bad", title: `${broken.name} 要重新授权`, detail: facts, issues };
+  if (worst)
+    return {
+      judgement: "bad",
+      title: `${worst.name}：${failureText(worst)}`,
+      detail: facts,
+      issues,
+    };
   if (failed)
     return {
       judgement: "unsure",

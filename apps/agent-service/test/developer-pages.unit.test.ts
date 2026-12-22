@@ -235,7 +235,7 @@ describe("[ADR-0386] 接应用办事", () => {
     expect(
       blocksOf(home, "card")[0]?.rows.find((row) => row.title.startsWith("接应用办事")),
     ).toMatchObject({
-      title: "接应用办事：改文件：撤回没撤成 2 次",
+      title: "接应用办事：改文件撤回没撤成",
       detail: "12-19 19:42 · 后来又改过",
       open: { screen: "errand", target: "改文件" },
     });

@@ -62,7 +62,6 @@ export const DEVELOPER_SWATCHES = [
   "materials",
   "message",
   "steps",
-  "free",
   "first",
   "second",
   "third",
@@ -131,11 +130,6 @@ export const developerScreenRouteSchema = object({
   target: nullable(boundedString(200)),
 });
 
-const sparkSchema = object({
-  values: limited(nullable(amount), 400),
-  ticks: limited(fraction, 400),
-});
-
 export const developerRowSchema = object({
   title: text,
   titleTone: tone,
@@ -143,9 +137,7 @@ export const developerRowSchema = object({
   detailTone: tone,
   value: optionalText,
   valueTone: tone,
-  compare: optionalText,
   swatch: nullable(swatch),
-  spark: nullable(sparkSchema),
   icon: nullable(enumeration(DEVELOPER_ROW_ICONS)),
   bar: nullable(object({ share: fraction, swatch })),
   open: nullable(developerScreenRouteSchema),
@@ -232,13 +224,6 @@ const blockSchemas = {
     redAbove: nullable(amount),
     format,
     deploys: limited(instant, 400),
-  }),
-  bars: object({
-    kind: literal("bars"),
-    bars: limited(object({ label: text, value: amount }), 400),
-    maximum: amount,
-    redFrom: nullable(amount),
-    format,
   }),
   scatter: object({
     kind: literal("scatter"),

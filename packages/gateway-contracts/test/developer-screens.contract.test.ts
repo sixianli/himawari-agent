@@ -8,9 +8,7 @@ const row = {
   detailTone: "sub",
   value: "1 / 3 轮",
   valueTone: "red",
-  compare: null,
   swatch: null,
-  spark: null,
   icon: "bolt",
   bar: { share: 0.5, swatch: "first" },
   open: { screen: "failed", target: null },
@@ -104,13 +102,6 @@ describe("developer screen contract", () => {
         redAbove: 0.9,
         format: "percent",
         deploys: [],
-      },
-      {
-        kind: "bars",
-        bars: [{ label: "12-08", value: 2 }],
-        maximum: 3,
-        redFrom: 1,
-        format: "count",
       },
       {
         kind: "scatter",
@@ -258,7 +249,6 @@ describe("developer screen contract", () => {
       "card",
       "headline",
       "timeline",
-      "bars",
       "scatter",
       "pairs",
       "text",
@@ -279,7 +269,15 @@ describe("developer screen contract", () => {
     ],
     [
       "a maximum that is not a number",
-      { kind: "bars", bars: [], maximum: Number.NaN, redFrom: null, format: "count" },
+      {
+        kind: "columns",
+        title: "花了多少",
+        hint: null,
+        columns: [],
+        maximum: Number.NaN,
+        format: "count",
+        legend: [],
+      },
     ],
     [
       "a way back to a chat message that names no message",
