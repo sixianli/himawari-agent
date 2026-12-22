@@ -15,7 +15,7 @@ bash .ci-output/production/run-__PKT_LABEL__-packet-s0.sh
 
 两个目标文件已存在时包装直接拒绝，不覆盖。第五次的 S0 读回留在第五次操作包的 `inputs/`；从第五次复制进第六次草稿的四份旧文件（这三份读回和第五次冻结的 `inputs/bindings.json`）已在 2026-10-18 挪出本包，放在 `.ci-output/sixth-packet-work/removed-from-packet/`（文件名前加 `inputs-`，摘要记在同目录的 `SHA256SUMS.txt`），不作为第六次的输入；第六次必须重新读。这四份是复制后又经第六次改名的版本（例如 `schemaVersion` 已改成第六次的名字），除 `system-tools-observed.json` 外，内容和摘要都与第五次包内冻结的原件不同，核对第五次证据时要用第五次包内的原件。执行日志、脚本摘要和输出摘要留在 `.ci-output/production/__PKT_DATE__-__PKT_LABEL__-change-execution-01/`。
 
-冻结助手 [finalize-bindings.py](../inputs/finalize-bindings.py) 读取这两份文件，要求：Schema current、minimumWriter、迁移账本条数和最大值都是 50；没有未解决的预约；部署身份 active；编码路由的授权是第四次的 `directory:himawari-prod-workspace-20261015`，未撤销、未到期；工作目录和两个子目录属于服务账号、权限 0700，目录的 device/inode 等于授权记录；旧 unit、旧配置和 pair supervisor 的 SHA 写进绑定，供 S2、S7、S9 核对。任何不符只报告差异（错误码 `__PKT_LABEL_UPPER___S0_*`、`__PKT_LABEL_UPPER___OLD_GRANT_*`），不修改历史，也不改模板预期。
+冻结助手 [finalize-bindings.py](../inputs/finalize-bindings.py) 读取这两份文件，要求：Schema current、迁移账本条数和最大值都是 50，minimumWriter 不大于它；没有未解决的预约；部署身份 active；编码路由的授权是第四次的 `directory:himawari-prod-workspace-20261015`，未撤销、未到期；工作目录和两个子目录属于服务账号、权限 0700，目录的 device/inode 等于授权记录；旧 unit、旧配置和 pair supervisor 的 SHA 写进绑定，供 S2、S7、S9 核对。任何不符只报告差异（错误码 `__PKT_LABEL_UPPER___S0_*`、`__PKT_LABEL_UPPER___OLD_GRANT_*`），不修改历史，也不改模板预期。
 
 
 S1 之后每一步还会按自身规则重新核对当前身份、权限、SHA 和状态；S0 通过不代替执行时的读回。
