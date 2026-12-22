@@ -279,6 +279,9 @@ describe("while the owner drives, what the page pops up comes to the phone", () 
       live.send({ type: "control", mode: "takeover", asks: true });
       const ask = await live.next(isAsk);
       expect(ask.kind).toBe("confirm");
+      const { data } = await live.frame();
+      live.send({ type: "frame", maxWidth: 320, maxHeight: 320, quality: 50 });
+      await live.next((message) => message.type === "frame" && message.data !== data);
       live.send({ type: "answer", id: ask.id, value: "" });
       await live.next(isAsked);
       live.send({ type: "control", mode: "view" });

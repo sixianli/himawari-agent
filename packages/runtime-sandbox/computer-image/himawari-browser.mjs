@@ -2321,7 +2321,15 @@ class LiveView {
       const next = this.#session.openPage();
       if (next) this.follow(next);
     });
-    await cdp.send("Page.startScreencast", { format: "jpeg", ...this.#frame });
+    await this.#showPictures(cdp);
+  }
+
+  #showPictures(cdp) {
+    const firstPicture = new Promise((resolve) => cdp.once("Page.screencastFrame", resolve));
+    return Promise.race([
+      cdp.send("Page.startScreencast", { format: "jpeg", ...this.#frame }),
+      firstPicture,
+    ]);
   }
 
   #leftPage() {
@@ -2344,9 +2352,9 @@ class LiveView {
         quality: message.quality,
       };
       if (cdp) {
-        await cdp.send("Page.stopScreencast").catch(() => undefined);
+        void cdp.send("Page.stopScreencast").catch(() => undefined);
         this.#unacked = null;
-        await cdp.send("Page.startScreencast", { format: "jpeg", ...this.#frame });
+        await this.#showPictures(cdp);
       }
       return;
     }
