@@ -12,6 +12,7 @@ const workflow = parse(
   ),
 );
 const step = workflow.jobs.ops.steps.find((candidate) => candidate.name === "在生产机上运行");
+const script = path.resolve(import.meta.dirname, "../../scripts/operations/production-ops.sh");
 const directories = [];
 
 afterEach(() => {
@@ -19,7 +20,7 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
 });
 
-function runStep({ answers, attempts = 30 }) {
+function runStep({ answers, attempts = 30, action = "diagnose" }) {
   const directory = mkdtempSync(path.join(os.tmpdir(), "ops-workflow-"));
   directories.push(directory);
   const calls = path.join(directory, "calls");
@@ -27,7 +28,7 @@ function runStep({ answers, attempts = 30 }) {
   writeFileSync(
     path.join(directory, "ssh"),
     `#!/usr/bin/env bash
-echo call >> ${JSON.stringify(calls)}
+echo "\${@: -1}" >> ${JSON.stringify(calls)}
 n=$(wc -l < ${JSON.stringify(calls)})
 codes=(${answers.join(" ")})
 code=\${codes[$((n - 1))]:-\${codes[-1]}}
@@ -45,19 +46,24 @@ exit "$code"
       encoding: "utf8",
       env: {
         PATH: `${directory}:${process.env.PATH}`,
-        ACTION: "diagnose",
+        ACTION: action,
+        PAYLOAD: "sealed",
+        TIMELINE_AT: "",
         PROD_HOST: "example.invalid",
-        HEALTHCHECK_URL: "",
+        HEALTHCHECK_URL: "https://example.invalid/ping",
+        TESTFLIGHT_DAILY_TOKEN: "unused",
         OPS_BUSY_ATTEMPTS: String(attempts),
         OPS_BUSY_WAIT_SECONDS: "0",
         GITHUB_STEP_SUMMARY: path.join(directory, "summary"),
       },
     },
   );
+  const asked = readFileSync(calls, "utf8").split("\n").filter(Boolean);
   return {
     status: result.status,
     stdout: result.stdout,
-    calls: readFileSync(calls, "utf8").split("\n").filter(Boolean).length,
+    asked,
+    calls: asked.length,
     summary: readFileSync(path.join(directory, "summary"), "utf8"),
   };
 }
@@ -81,5 +87,20 @@ describe("Production ops waits for a deploy instead of failing", () => {
     const result = runStep({ answers: [1, 0] });
     expect(result.status).toBe(1);
     expect(result.calls).toBe(1);
+  });
+});
+
+describe("every action the workflow offers can be run", () => {
+  const actions = workflow.on.workflow_dispatch.inputs.action.options;
+
+  it.each(actions)("%s reaches the host and the host knows it", (action) => {
+    const result = runStep({ answers: [0], action });
+    expect(result.stdout).not.toContain("::error::");
+    expect(result.asked).toEqual([`ops ${action}`]);
+    const onTheHost = spawnSync("bash", [script, action], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, HIMAWARI_OPS_PUBLIC_KEY: "" },
+    });
+    expect(onTheHost.stderr).toContain("OPS_REFUSED KEY_MISSING");
   });
 });
