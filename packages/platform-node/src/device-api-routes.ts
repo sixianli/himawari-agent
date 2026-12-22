@@ -153,6 +153,7 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "perception/deletions", signed: true },
   { method: "GET", path: "data-export/archive", signed: true },
   { method: "GET", path: "files/content/{fileId}", signed: true },
+  { method: "GET", path: "files/sent/{fileId}", signed: true },
   { method: "POST", path: "usage/report", signed: true },
   { method: "POST", path: "read-problems", signed: true },
   { method: "GET", path: "actions", signed: true },
@@ -529,6 +530,10 @@ export interface DeviceApiRouteOptions {
     readonly authentication: GatewayAuthenticationContext;
     readonly fileId: string;
   }) => Promise<DeviceDownload>;
+  readonly readSentFile?: (input: {
+    readonly authentication: GatewayAuthenticationContext;
+    readonly ref: string;
+  }) => Promise<DeviceDownload>;
   readonly readExecutionImage?: (input: {
     readonly authentication: GatewayAuthenticationContext;
     readonly threadId: string;
@@ -668,6 +673,7 @@ export interface DeviceChatFileBegin {
   readonly name: string;
   readonly bytes: number;
   readonly sha256: string;
+  readonly image: boolean;
 }
 
 export interface DeviceChatFileChunk {
@@ -708,6 +714,14 @@ const CHAT_FILE_NAME_BYTES = 255;
 const CHAT_FILE_CHUNK_ENVELOPE_BYTES = 512;
 const BASE64_GROUP_BYTES = 3;
 const BASE64_GROUP_CHARACTERS = 4;
+
+const CHAT_IMAGE_PREFIX_CHARACTERS = "data:image/jpeg;base64,".length;
+
+function chatImageCharacters(bytes: number): number {
+  return (
+    CHAT_IMAGE_PREFIX_CHARACTERS + Math.ceil(bytes / BASE64_GROUP_BYTES) * BASE64_GROUP_CHARACTERS
+  );
+}
 
 export function chatFileChunkBytes(configuration: DeviceConfiguration): number {
   const room = Math.max(
@@ -1375,6 +1389,17 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         return sendDownload(
           reply,
           await readFile({ authentication: authenticated.authentication, fileId }),
+        );
+      });
+
+      device.get("/files/sent/:ref", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const readSentFile = options.readSentFile ?? options.rejectNotAllowed();
+        if (rawQuery(request) !== "") return options.rejectBody(400);
+        const ref = (request.params as { readonly ref: string }).ref;
+        return sendDownload(
+          reply,
+          await readSentFile({ authentication: authenticated.authentication, ref }),
         );
       });
 
@@ -2274,8 +2299,9 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         const files = chatFiles();
         const { device: paired, authentication } = await authenticate(request);
         const body = json(request);
-        only(body, ["requestId", "threadId", "name", "bytes", "sha256"]);
+        only(body, ["requestId", "threadId", "name", "bytes", "sha256", "as"]);
         const { requestId, threadId, name, bytes, sha256 } = body;
+        const image = body["as"] === "image";
         if (
           typeof requestId !== "string" ||
           !ATTACHMENT_REQUEST_ID.test(requestId) ||
@@ -2287,9 +2313,17 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           !Number.isSafeInteger(bytes) ||
           (bytes as number) < 0 ||
           typeof sha256 !== "string" ||
-          !CHAT_FILE_SHA256.test(sha256)
+          !CHAT_FILE_SHA256.test(sha256) ||
+          (body["as"] !== undefined && !image)
         )
           return options.rejectBody(400);
+        const chat = options.chatAttachments?.();
+        if (image && !chat?.images) return options.rejectBody(415);
+        if (image && chat) {
+          const { imageCharacters } = presentDeviceAttachments(options.configuration(), chat);
+          if (chatImageCharacters(bytes as number) > imageCharacters)
+            return options.rejectBody(413);
+        }
         const limit = options.configuration().limits["device.upload.file_bytes"];
         if ((bytes as number) > limit)
           throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.UPLOAD_TOO_LARGE, 413, {
@@ -2304,6 +2338,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           name,
           bytes: bytes as number,
           sha256,
+          image,
         });
         return options.sendJson(reply, 201, {
           ...begun,

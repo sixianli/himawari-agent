@@ -17,10 +17,11 @@ struct AgentPage: View {
                         Picker(M.agentPushLabel, selection: binding(agent, \.pushPolicy) { try await store.change(agent, pushPolicy: $0) }) {
                             ForEach(AgentPushPolicy.allCases) { Text(M.agentPush($0)).tag($0) }
                         }
-                        Toggle(M.agentPaused, isOn: Binding(
-                            get: { agent.status == .paused },
-                            set: { paused in run { try await store.change(agent, status: paused ? .paused : .active) } }
-                        ))
+                        ServerSwitch(isOn: agent.status == .paused) { paused in
+                            await finish { try await store.change(agent, status: paused ? .paused : .active) }
+                        } label: {
+                            Text(M.agentPaused)
+                        }
                     } footer: {
                         Text([
                             agent.clientHost,
@@ -39,10 +40,9 @@ struct AgentPage: View {
                     if !agent.decidedProjects.isEmpty {
                         Section {
                             ForEach(agent.decidedProjects) { project in
-                                Toggle(isOn: Binding(
-                                    get: { project.approval == .approved },
-                                    set: { on in run { try await store.setProject(project, of: agent, approved: on) } }
-                                )) {
+                                ServerSwitch(isOn: project.approval == .approved) { on in
+                                    await finish { try await store.setProject(project, of: agent, approved: on) }
+                                } label: {
                                     Text(project.name ?? M.unnamedProject).foregroundStyle(Color.hmText)
                                     Text(M.projectNotesCount(project.notes)).foregroundStyle(Color.hmMuted)
                                 }
@@ -101,12 +101,14 @@ struct AgentPage: View {
     }
 
     private func run(_ work: @escaping @MainActor () async throws -> Void) {
-        Task {
-            do {
-                try await work()
-            } catch {
-                failed = true
-            }
+        Task { await finish(work) }
+    }
+
+    private func finish(_ work: @MainActor () async throws -> Void) async {
+        do {
+            try await work()
+        } catch {
+            failed = true
         }
     }
 }

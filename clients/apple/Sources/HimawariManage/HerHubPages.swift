@@ -111,6 +111,10 @@ struct PersonalizationPage: View {
                 NavigationLink(value: HerPage.Page.bubbleColor) {
                     HerLinkLabel(title: M.bubbleColorTitle, value: M.bubbleColorValue(AppearancePreferences.shared.preset))
                 }
+                NavigationLink(value: HerPage.Page.chatText) {
+                    HerLinkLabel(title: M.chatTextTitle, value: M.chatTextValue(AppearancePreferences.shared.chatFont, step: AppearancePreferences.shared.chatSizeStep))
+                }
+                .accessibilityIdentifier("her.chatText")
             }
         }
         .herList(M.personalizationTitle)
@@ -122,13 +126,14 @@ struct VoicePage: View {
     let openListening: () -> Void
     let openVoiceprint: () -> Void
     @State private var forgetVoiceprint = false
+    @State private var forgetFailed = false
 
     var body: some View {
         List {
             Section {
-                Toggle(isOn: Binding(get: { listening.isListening }, set: { on in
+                ServerSwitch(isOn: listening.isListening) { on in
                     if on { openListening() } else { listening.stop() }
-                })) {
+                } label: {
                     Text(M.listenAlways).foregroundStyle(Color.hmText)
                 }
                 Button {
@@ -140,10 +145,13 @@ struct VoicePage: View {
         }
         .herList(M.voiceTitle)
         .confirmationDialog(M.forgetVoiceprint, isPresented: $forgetVoiceprint, titleVisibility: .visible) {
-            Button(M.forgetVoiceprintConfirm, role: .destructive) { listening.deleteVoiceprint() }
+            Button(M.forgetVoiceprintConfirm, role: .destructive) {
+                do { try listening.deleteVoiceprint() } catch { forgetFailed = true }
+            }
         } message: {
             Text(M.forgetVoiceprintDetail)
         }
+        .alert(M.actionFailed, isPresented: $forgetFailed) {}
     }
 }
 

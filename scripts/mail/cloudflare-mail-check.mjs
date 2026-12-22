@@ -30,9 +30,13 @@ export async function checkMailAccount({ accountId, zoneId }) {
     ["Members", `${account}/members`],
     ["Tunnels", `${account}/cfd_tunnel`],
     ["Firewall", `${zone}/firewall/access_rules/rules`],
-  ])
-    if ((await read(route)).ok) wide.push(name);
-  if (wide.length > 0) fail(`PERMISSION_TOO_WIDE ${wide.join(", ")}`);
+  ]) {
+    const { ok, status, result } = await read(route);
+    const items = Array.isArray(result) ? result.length : null;
+    const reach = items === null ? "unreadable" : `items=${items}`;
+    console.log(`MAIL_CHECK_BEYOND ${name} ${ok ? reach : `refused ${status}`}`);
+    if (ok && items !== 0) wide.push(name);
+  }
 
   const subscriptions = await read(`${account}/subscriptions`);
   if (!subscriptions.ok || !Array.isArray(subscriptions.result))
@@ -42,5 +46,10 @@ export async function checkMailAccount({ accountId, zoneId }) {
     console.log(
       `MAIL_CHECK_SUBSCRIPTION ${plain(plan?.id)} price=${plain(price)} ${plain(currency)} state=${plain(state)}`,
     );
-  if (subscriptions.result.some(({ price }) => price !== 0)) fail("PAID_SUBSCRIPTION");
+
+  const problems = [
+    ...(subscriptions.result.some(({ price }) => price !== 0) ? ["PAID_SUBSCRIPTION"] : []),
+    ...(wide.length > 0 ? [`PERMISSION_TOO_WIDE ${wide.join(", ")}`] : []),
+  ];
+  if (problems.length > 0) fail(problems.join("; "));
 }

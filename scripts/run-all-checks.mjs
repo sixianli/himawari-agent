@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { availableParallelism, totalmem } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { integrationWorkerLimits, testWorkerCount } from "./ci/test-concurrency.mjs";
 
 export const FAILED_OUTPUT_BUDGET = 100;
 export const STEP_TAIL_BYTES = 64 * 1024;
@@ -10,6 +11,28 @@ export const STEP_MEMORY_BYTES = 3 * 1024 ** 3;
 
 export function checkConcurrency({ cpus = availableParallelism(), memoryBytes = totalmem() } = {}) {
   return Math.max(1, Math.min(cpus, Math.floor(memoryBytes / STEP_MEMORY_BYTES)));
+}
+
+export function stepEnvironment(
+  concurrency,
+  { cpus = availableParallelism(), memoryBytes = totalmem(), environment = process.env } = {},
+) {
+  const workers = testWorkerCount(
+    { fileParallelism: true, workerLimits: integrationWorkerLimits },
+    {
+      availableCpus: Math.max(1, Math.floor(cpus / concurrency)),
+      memoryBytes: Math.floor(memoryBytes / concurrency),
+    },
+  );
+  return { ...environment, VITEST_MAX_WORKERS: String(workers) };
+}
+
+export function slowestSteps(seconds, count = 10) {
+  return [...seconds]
+    .sort(([, one], [, other]) => other - one)
+    .slice(0, count)
+    .map(([name, taken]) => `${name}=${Math.round(taken)}s`)
+    .join(" ");
 }
 
 export function stepNames(stepsCommand) {
@@ -76,14 +99,18 @@ export function prefixedLines(name, write) {
   };
 }
 
-export function runStep(command, args, { cwd, write = (text) => process.stdout.write(text) } = {}) {
+export function runStep(
+  command,
+  args,
+  { cwd, env = process.env, write = (text) => process.stdout.write(text) } = {},
+) {
   return new Promise((resolve) => {
     let tail = "";
     const keep = (text) => {
       write(text);
       tail = (tail + text).slice(-STEP_TAIL_BYTES);
     };
-    const child = spawn(command, args, { cwd, stdio: ["inherit", "pipe", "pipe"] });
+    const child = spawn(command, args, { cwd, env, stdio: ["inherit", "pipe", "pipe"] });
     for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", keep);
     child.on("error", (error) => resolve({ status: 1, output: `${tail}${error.message}\n` }));
     child.on("close", (code) => resolve({ status: code ?? 1, output: tail }));
@@ -95,20 +122,30 @@ async function main() {
   const manifest = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
   const names = stepNames(manifest.scripts["check:steps"]);
   const npm = process.platform === "win32" ? "npm.cmd" : "npm";
-  return runAllChecks(
+  const concurrency = checkConcurrency();
+  const env = stepEnvironment(concurrency);
+  const seconds = new Map();
+  const status = await runAllChecks(
     names,
     async (name) => {
+      const started = performance.now();
       const lines = prefixedLines(name, (text) => process.stdout.write(text));
       const result = await runStep(npm, ["run", "--silent", name], {
         cwd: root,
+        env,
         write: lines.write,
       });
       lines.end();
+      seconds.set(name, (performance.now() - started) / 1000);
       return result;
     },
     console.log,
-    { concurrency: checkConcurrency() },
+    { concurrency },
   );
+  console.log(
+    `CHECK_SLOWEST steps=${concurrency} workers=${env.VITEST_MAX_WORKERS} ${slowestSteps(seconds)}`,
+  );
+  return status;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
