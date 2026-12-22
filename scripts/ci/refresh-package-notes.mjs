@@ -7,8 +7,7 @@ import {
 } from "../../clients/apple/scripts/asc-build-state.mjs";
 import { readableStatus, withNewStatus } from "./full-suite-status.mjs";
 import { getJson } from "./main-green.mjs";
-import { packagedCommit } from "./package-commit.mjs";
-import { PACKAGE_WORKFLOW } from "./package-first.mjs";
+import { PACKAGE_WORKFLOW, packagedCommit } from "./package-commit.mjs";
 
 const PACKAGES_KEPT_UP_TO_DATE = 5;
 const CONCLUSIVE = new Set(["passed", "failed", "running"]);

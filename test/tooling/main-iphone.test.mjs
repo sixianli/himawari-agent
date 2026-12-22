@@ -598,7 +598,7 @@ describe("main-iphone.yml", () => {
     const gate = (job) => job.steps.at(-1);
     for (const job of [plan, turn]) {
       expect(gate(job).run).toBe("node scripts/ci/package-first.mjs");
-      expect(job.permissions).toEqual({ contents: "read", actions: "read" });
+      expect(job.permissions).toEqual({ contents: "read", actions: "read", checks: "read" });
       expect(job["runs-on"]).toBe("ubuntu-24.04-arm");
       expect(job["timeout-minutes"] * 60_000).toBeGreaterThan(WAIT_LIMIT_MS + 10 * 60_000);
     }

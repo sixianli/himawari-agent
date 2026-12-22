@@ -1,27 +1,36 @@
 import { setTimeout as pause } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { decide, TESTFLIGHT_WORKFLOW } from "./capacity-retry.mjs";
 import { getJson, getPages } from "./main-green.mjs";
 
-export const PACKAGE_WORKFLOW = "testflight.yml";
 export const WAIT_LIMIT_MS = 30 * 60_000;
 const LOOK_EVERY_MS = 20_000;
 const needsMac = ({ labels = [] }) => labels.some((label) => label.startsWith("macos"));
 
-export async function packagesWaitingForMac({ repo, readJson = getJson, pages = getPages }) {
+export async function packagesWaitingForMac({
+  repo,
+  readJson = getJson,
+  pages = getPages,
+  retryDecision = decide,
+}) {
   const { workflow_runs: runs } = await readJson(
-    `repos/${repo}/actions/workflows/${PACKAGE_WORKFLOW}/runs?branch=main&per_page=10`,
+    `repos/${repo}/actions/workflows/${TESTFLIGHT_WORKFLOW}/runs?branch=main&per_page=10`,
   );
-  const waiting = [];
-  for (const run of runs.filter(({ status }) => status !== "completed")) {
+  const waits = async (run) => {
+    if (run.status === "completed") {
+      const { action } = await retryDecision({ repo, workflow: TESTFLIGHT_WORKFLOW, run });
+      return action !== "none";
+    }
     const jobs = await pages(
       `repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
       (page) => page.jobs,
     );
-    const started = jobs
+    return !jobs
       .filter(needsMac)
       .some(({ status }) => ["in_progress", "completed"].includes(status));
-    if (!started) waiting.push(run.id);
-  }
+  };
+  const waiting = [];
+  for (const run of runs) if (await waits(run)) waiting.push(run.id);
   return waiting;
 }
 
