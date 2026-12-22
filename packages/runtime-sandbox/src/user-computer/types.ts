@@ -1,5 +1,6 @@
 import type { Duplex } from "node:stream";
 import { PI_COMPUTER_WORKSPACE } from "@himawari-agent/execution-contracts";
+import type { ProjectLine } from "./project-line.ts";
 
 export interface UserComputerExecInput {
   readonly ownerId: string;
@@ -13,7 +14,13 @@ export interface UserComputerExecInput {
   readonly runtime?: string;
   readonly computer?: UserComputerKind;
   readonly draft?: string;
+  readonly project?: UserComputerProjectName;
   readonly signal?: AbortSignal;
+}
+
+export interface UserComputerProjectName {
+  readonly project: string;
+  readonly line: string;
 }
 
 export const USER_COMPUTER_KINDS = ["main", "browser"] as const;
@@ -137,9 +144,18 @@ export interface UserComputerDrafts {
   ): Promise<UserComputerDraftFile>;
 }
 
+export interface UserComputerProjects {
+  keepProjectLine(line: ProjectLine): Promise<{ readonly kept: boolean }>;
+  closeProjectLine(line: ProjectLine): Promise<{ readonly closed: boolean }>;
+  closeProject(
+    project: Pick<ProjectLine, "ownerId" | "project">,
+  ): Promise<{ readonly closed: number }>;
+}
+
 export const USER_COMPUTER_ERROR_CODES = [
   "COMPUTER_START_FAILED",
   "COMPUTER_WAITING_FOR_MEMORY",
+  "COMPUTER_WAITING_FOR_DISK",
   "COMPUTER_UNAVAILABLE",
   "COMPUTER_DEADLINE_PASSED",
   "COMPUTER_REQUEST_INVALID",
@@ -162,6 +178,7 @@ export class UserComputerError extends Error {
   }
 }
 
+export const USER_COMPUTER_REQUEST_BYTES = 8 * 1024 * 1024;
 export const COMPUTER_HOME = "/home/himawari";
 export const COMPUTER_WORKSPACE = PI_COMPUTER_WORKSPACE;
 export const COMPUTER_RUNTIME = "/opt/himawari";

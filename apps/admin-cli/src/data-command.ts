@@ -5,7 +5,7 @@ import {
   assertWritableSchema,
   buildChatExport,
   buildPortableExport,
-  bundledSchemaFingerprint,
+  bundledMigrationIdentities,
   CHAT_FORMAT_VERSION,
   CHAT_SEALED_FILE,
   DATA_EXPORT_ERROR_CODES,
@@ -222,7 +222,7 @@ export async function runDataCommand(
       : openQualifiedDatabase(databasePath);
     try {
       if (!live)
-        assertWritableSchema(database, LATEST_MIGRATION_SEQUENCE, bundledSchemaFingerprint());
+        assertWritableSchema(database, LATEST_MIGRATION_SEQUENCE, bundledMigrationIdentities());
       if (action === "export") {
         const out = values.get("--out");
         if (!out) throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);

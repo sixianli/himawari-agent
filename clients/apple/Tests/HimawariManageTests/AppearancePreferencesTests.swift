@@ -1,5 +1,6 @@
 import Foundation
 import HimawariDesign
+import SwiftUI
 import XCTest
 
 @MainActor
@@ -18,6 +19,34 @@ final class AppearancePreferencesTests: XCTestCase {
         XCTAssertEqual(preferences.bubbleId, AppearancePreferences.defaultBubbleId)
         XCTAssertEqual(preferences.ownerBubble, DesignTokens.Colors.bubbleOwner)
         XCTAssertEqual(preferences.onOwnerBubble, DesignTokens.Colors.onBubbleOwner)
+    }
+
+    func testChatTextDefaultsToTheSystemFontAtTheSystemSize() {
+        let preferences = AppearancePreferences(defaults: makeDefaults())
+        XCTAssertEqual(preferences.chatFont, .system)
+        XCTAssertEqual(preferences.chatSizeStep, ChatTextSize.standard)
+        XCTAssertEqual(ChatTextSize.shifted(.large, by: preferences.chatSizeStep), .large)
+    }
+
+    func testChatTextChoicesPersistAndStepsStayInRange() {
+        let defaults = makeDefaults()
+        let first = AppearancePreferences(defaults: defaults)
+        first.choose(chatFont: .family("Avenir Next"))
+        first.choose(chatSizeStep: 9)
+        let second = AppearancePreferences(defaults: defaults)
+        XCTAssertEqual(second.chatFont, .family("Avenir Next"))
+        XCTAssertEqual(second.chatSizeStep, ChatTextSize.steps.upperBound)
+        second.choose(chatSizeStep: -9)
+        XCTAssertEqual(AppearancePreferences(defaults: defaults).chatSizeStep, ChatTextSize.steps.lowerBound)
+    }
+
+    func testTheSizeStepMovesAlongTheSystemTextSizesAndStillFollowsTheSystem() {
+        XCTAssertEqual(ChatTextSize.shifted(.large, by: -3), .xSmall)
+        XCTAssertEqual(ChatTextSize.shifted(.large, by: 4), .accessibility1)
+        XCTAssertEqual(ChatTextSize.shifted(.xxxLarge, by: 1), .accessibility1)
+        XCTAssertEqual(ChatTextSize.shifted(.accessibility5, by: 4), .accessibility5)
+        XCTAssertEqual(ChatTextSize.shifted(.xSmall, by: -3), .xSmall)
+        XCTAssertLessThan(ChatTextSize.shifted(.large, by: 2), ChatTextSize.shifted(.accessibility3, by: 2))
     }
 
     func testChoicesPersistAcrossLaunches() {

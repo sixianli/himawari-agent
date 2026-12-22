@@ -214,8 +214,9 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(all.waitForExistence(timeout: 5), "the request page has no restore-all button")
         XCTAssertTrue(all.label.contains("全部恢复"), "the restore-all button does not say what it does: \(all.label)")
         all.tap()
-        XCTAssertTrue(batch.buttons["done-action-action-forget-1"].label.contains("已恢复"), "restore-all left a memory forgotten")
-        XCTAssertFalse(batch.buttons["done-action-batch-undo"].waitForExistence(timeout: 2), "restore-all stays after everything is restored")
+        let rest = ["done-action-action-forget-1", "done-action-action-forget-3"].map { batch.buttons[$0] }
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { rest.allSatisfy { $0.label.contains("已恢复") } }, "restore-all left a memory forgotten: \(rest.map { $0.label })")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !all.exists }, "restore-all stays after everything is restored")
     }
 
     func testAChangedMemoryShowsWhatItSaidBeforeAndTheRealReasonItWasDone() throws {
@@ -294,6 +295,22 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(voiceprint.waitForExistence(timeout: 5), "the voice page has no voiceprint row")
         voiceprint.tap()
         XCTAssertTrue(app.staticTexts["删掉我的声纹？"].waitForExistence(timeout: 5), "tapping a recorded voiceprint did not ask before deleting it")
+    }
+
+    func testListeningThatCouldNotStartSaysWhyAndTheUntouchedIntroDoesNot() {
+        let start = SourceText.zh("HimawariListenUI", "intro.start")
+        let settings = SourceText.zh("HimawariListenUI", "enroll.openSettings")
+        let denied = DemoApp.launch("23-listen-1b")
+        XCTAssertTrue(denied.buttons[start].waitForExistence(timeout: 10), "the listening page has no \(start) button")
+        let reason = denied.staticTexts["listen.start.failure"].firstMatch
+        XCTAssertTrue(reason.exists, "listening did not start and the page does not say why")
+        XCTAssertEqual(reason.label, SourceText.zh("HimawariListenUI", "enroll.failed.microphone"))
+        XCTAssertTrue(denied.buttons[settings].isHittable, "the page asks for microphone access without a way to \(settings)")
+        denied.terminate()
+        let untouched = DemoApp.launch("23-listen-1")
+        XCTAssertTrue(untouched.buttons[start].waitForExistence(timeout: 10), "the listening page has no \(start) button")
+        XCTAssertFalse(untouched.staticTexts["listen.start.failure"].exists, "the page reports a failure before anyone started listening")
+        XCTAssertFalse(untouched.buttons[settings].exists)
     }
 
     func testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize() throws {
@@ -415,6 +432,8 @@ final class SettingsPagesTests: XCTestCase {
         let app = DemoApp.launch("next-14-her-developer-step-materials")
         let environment = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "运行环境说明")).firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(environment, in: app), "earlier material does not list its kinds")
+        XCTAssertEqual(environment.label, "运行环境说明", "VoiceOver reads the numbers of a context row as part of its name")
+        XCTAssertEqual(environment.value as? String, "部分命中，856 token，占 0.7%", "VoiceOver reads the numbers of a context row without saying what they are")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "时间")).firstMatch, in: app), "earlier material leaves a kind out")
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "web_search")).firstMatch.exists, "a part that was not opened shows its items")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(environment, in: app), "the environment row scrolls away")
@@ -535,7 +554,9 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(line("对话里 10 秒内出第一个字").waitForExistence(timeout: 10), "the first-text line does not open its page")
         XCTAssertTrue(line("在图上拖选一段看轮次").exists, "the first-text page does not say the chart can be dragged")
         XCTAssertFalse(app.buttons["清除"].exists, "the first-text page lists runs before any span is picked")
-        app.descendants(matching: .any)["developer.scatter"].firstMatch.tap()
+        let scatter = app.descendants(matching: .any)["developer.scatter"].firstMatch
+        XCTAssertTrue((scatter.value as? String ?? "").contains("20 轮，16 轮超过 10 秒"), "VoiceOver does not hear what the first-text chart shows")
+        scatter.tap()
         XCTAssertTrue(app.buttons["清除"].firstMatch.waitForExistence(timeout: 10), "tapping the chart does not pick a span")
         XCTAssertTrue(line("· 对话").exists, "the picked span lists no runs")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["慢在哪"].firstMatch, in: app), "the first-text page does not split where the time went")
@@ -655,5 +676,27 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["12月10日"].firstMatch, in: app), "the what's-new page has no day heading")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["健康页重做，每天只给一条摘要"].firstMatch, in: app), "a bundled note is not shown")
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'feat' OR label BEGINSWITH 'fix'")).firstMatch.exists, "a commit-style line reached the what's-new page")
+    }
+
+    func testWhatYouTypedIntoAMemoryIsStillThereAfterGoingBackWithoutSaving() {
+        let original = "坐新干线喜欢靠窗"
+        let app = DemoApp.launch("18-memory-more-1-edit")
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND value BEGINSWITH %@", "改一改", original)).firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the edit page does not start with the memory's own text")
+        XCTAssertEqual(field.value as? String, original, "the edit page adds something nobody typed")
+        field.tap()
+        field.typeText("2026")
+        let typed = field.value as? String ?? ""
+        XCTAssertTrue(typed.contains("2026"), "typing did not reach the text field")
+        app.navigationBars.buttons.firstMatch.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", original)).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "going back did not show the memory with its own text")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "2026")).firstMatch.exists, "the memory itself changed although nothing was saved")
+        row.tap()
+        let edit = app.buttons["改一改"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(edit, in: app), "the memory has no edit button")
+        edit.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the edit page did not open again")
+        XCTAssertEqual(field.value as? String, typed, "what was typed is gone after going back")
     }
 }

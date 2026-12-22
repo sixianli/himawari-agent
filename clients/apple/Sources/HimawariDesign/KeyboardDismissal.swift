@@ -93,4 +93,18 @@ extension View {
         self
         #endif
     }
+
+    public func onKeyboardChange(_ action: @escaping (_ up: Bool, _ seconds: Double) -> Void) -> some View {
+        #if os(iOS)
+        onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+                  let screen = note.object as? UIScreen
+            else { return }
+            let seconds = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
+            action(end.minY < screen.bounds.maxY, seconds)
+        }
+        #else
+        self
+        #endif
+    }
 }

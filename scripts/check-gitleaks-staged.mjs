@@ -95,7 +95,7 @@ async function main() {
   if (result.status === "passed") return 0;
   process.stderr.write(result.output);
   process.stderr.write(
-    "GITLEAKS_STAGED_FAILED 暂存的改动里有 gitleaks 会拦的内容，提交进历史后改不掉，CI 的 security 和 main 上的 Main confirmation 都会红。已提交的 ci/security-exceptions.json 里登记过的同一规则、同一文件、同一个值会放行；误报：在 ci/rules/gitleaks.toml 按路径加窄的白名单；真密钥：从暂存里删掉并作废它。\n",
+    "GITLEAKS_STAGED_FAILED 暂存的改动里有 gitleaks 会拦的内容，提交进历史后改不掉，CI 的 security 会红。已提交的 ci/security-exceptions.json 里登记过的同一规则、同一文件、同一个值会放行；误报：在 ci/rules/gitleaks.toml 按路径加窄的白名单；真密钥：从暂存里删掉并作废它。\n",
   );
   return 1;
 }

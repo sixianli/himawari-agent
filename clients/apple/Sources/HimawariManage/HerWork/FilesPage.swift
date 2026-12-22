@@ -35,10 +35,10 @@ struct FilesPage: View {
             if store.files.isEmpty {
                 switch store.phase {
                 case .loading: ProgressView()
-                case .failed: ContentUnavailableView(M.filesLoadFailed, systemImage: "exclamationmark.triangle")
+                case .failed: LoadFailedState(title: M.filesLoadFailed) { await store.load() }
                 default:
                     if store.search.trimmingCharacters(in: .whitespaces).isEmpty {
-                        ContentUnavailableView(M.filesEmpty, systemImage: "folder", description: Text(M.filesEmptyDetail))
+                        EmptyState(title: M.filesEmpty, systemImage: "folder", detail: M.filesEmptyDetail)
                     } else {
                         ContentUnavailableView.search(text: store.search)
                     }
