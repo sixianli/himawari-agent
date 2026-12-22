@@ -12,6 +12,7 @@ import {
   INCIDENT_LIST,
   RULE_FILE,
   readIncidentsAt,
+  readIncidentsAtEach,
 } from "../../scripts/check-incident-gates.mjs";
 import { addIncident, nextIncidentId } from "../../scripts/new-incident.mjs";
 
@@ -168,11 +169,14 @@ describe("a number picked by hand cannot enter the list once the id rule is in",
     ]);
   });
 
-  it("reads every incident file of a ref with two git processes, however many files there are", () => {
+  it("reads every incident file of every ref with three git processes, however many there are", () => {
     const root = repository(["I-01"]);
     const ids = Array.from({ length: 12 }, (_, index) => `I-${index + 10}`);
-    for (const id of ids) writeIncidentFile(root, id);
-    commit(root, "files\n\nIncident: none");
+    const refs = ids.map((id) => {
+      writeIncidentFile(root, id);
+      commit(root, `${id}\n\nIncident: none`);
+      return git(root, ["rev-parse", "HEAD"]).trim();
+    });
     const bin = mkdtempSync(join(tmpdir(), "counted-git-"));
     roots.push(bin);
     const calls = join(bin, "calls");
@@ -181,11 +185,14 @@ describe("a number picked by hand cannot enter the list once the id rule is in",
       mode: 0o755,
     });
     vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
-    expect(readIncidentsAt(root, "HEAD").incidents.map((incident) => incident.id)).toEqual([
-      "I-01",
-      ...ids,
+    expect(
+      readIncidentsAtEach(root, refs).map(({ incidents }) => incidents.map(({ id }) => id)),
+    ).toEqual(ids.map((_, index) => ["I-01", ...ids.slice(0, index + 1)]));
+    expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual([
+      "cat-file",
+      "cat-file",
+      "cat-file",
     ]);
-    expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual(["ls-tree", "cat-file"]);
   });
 
   it("refuses a ref that has no incident list instead of reading it as empty", () => {
