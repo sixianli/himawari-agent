@@ -177,6 +177,7 @@ public enum DesignTokens {
         public static let chartPick: Double = 0.18
         public static let chartThreshold: Double = 0.5
         public static let emptyMark: Double = 0.55
+        public static let unavailable: Double = 0.5
         public static let watchHalo: Double = 0.3
         public static let watchPressed: Double = 0.7
         public static let waterfallMark: Double = 0.9
