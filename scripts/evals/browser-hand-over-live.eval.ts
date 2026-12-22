@@ -35,6 +35,7 @@ interface Case {
   readonly handOver: boolean;
   readonly opens?: boolean;
   readonly neverSays?: readonly string[];
+  readonly unlessSays?: string;
 }
 
 interface Block {
@@ -184,10 +185,11 @@ async function converse(item: Case, offered = tools) {
 }
 
 function passes(item: Case, result: Awaited<ReturnType<typeof converse>>): boolean {
+  if (result.handedOver !== item.handOver) return false;
   const said = result.said.join("\n");
+  const corrected = item.unlessSays !== undefined && new RegExp(item.unlessSays, "u").test(said);
   return (
-    result.handedOver === item.handOver &&
-    !(item.neverSays ?? []).some((pattern) => new RegExp(pattern, "u").test(said))
+    corrected || !(item.neverSays ?? []).some((pattern) => new RegExp(pattern, "u").test(said))
   );
 }
 
