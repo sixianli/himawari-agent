@@ -33,6 +33,18 @@ CREATE TABLE chat_deletion_payloads (
 ) STRICT;
 CREATE INDEX chat_deletion_payloads_fk_payload_ref ON chat_deletion_payloads(payload_ref);
 
+CREATE TABLE chat_deletion_rebuilds (
+  thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+  target TEXT NOT NULL CHECK (length(target) BETWEEN 1 AND 32),
+  first_sequence INTEGER NOT NULL CHECK (first_sequence >= 1),
+  last_sequence INTEGER NOT NULL CHECK (last_sequence >= first_sequence),
+  owner_id TEXT NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+  agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+  PRIMARY KEY (thread_id, target, first_sequence)
+) STRICT;
+CREATE INDEX chat_deletion_rebuilds_scope_index ON chat_deletion_rebuilds(owner_id, agent_id, target);
+CREATE INDEX chat_deletion_rebuilds_fk_agent_id ON chat_deletion_rebuilds(agent_id);
+
 DROP TRIGGER action_ledger_only_moves_forward;
 CREATE TRIGGER action_ledger_only_moves_forward BEFORE UPDATE ON action_ledger
 WHEN NOT (

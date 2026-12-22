@@ -6,6 +6,13 @@ import {
   type ChatContentHandling,
   type RoundColumn,
 } from "./chat-content-registry.js";
+import {
+  dropEmptyRebuilds,
+  joinedRanges,
+  reopenSummaryBatches,
+  requestRebuild,
+  type SequenceRange,
+} from "./rebuild-ranges.js";
 import { readRoundScope, type RoundScope, type RoundScopeInput } from "./round-scope.js";
 import {
   type DetachedReference,
@@ -138,14 +145,14 @@ export class ChatDeletionStore {
       const mentioned = this.#payloadRefs(sealed);
       this.#rows.remove(sealed.rows);
       for (const { table, key } of sealed.cleared) this.#clear(table, key, input.emptyPayload.ref);
-      const summaries = this.#dropDerived(scope.threadId, scope.sequences);
+      this.#rebuildDerived({ ...input, threadId: scope.threadId }, scope.sequences);
       const hold = this.#database.prepare(
         "INSERT INTO chat_deletion_payloads (deletion_id, payload_ref) VALUES (?, ?)",
       );
       const mark = this.#database.prepare(
         "UPDATE payloads SET lifecycle_state = 'trashed' WHERE ref = ?",
       );
-      for (const ref of new Set([...mentioned, ...summaries])) {
+      for (const ref of mentioned) {
         if (this.#stillUsed(ref)) continue;
         hold.run(input.deletionId, ref);
         mark.run(ref);
@@ -174,10 +181,10 @@ export class ChatDeletionStore {
         tables: sealed.rows.tables,
         detached: [...sealed.rows.detached, ...sealed.cleared],
       });
-      const rebuilt = this.#dropDerived(record.threadId, this.#restoredSequences(sealed, record));
-      for (const ref of rebuilt)
-        if (!this.#stillUsed(ref))
-          this.#database.prepare("DELETE FROM payloads WHERE ref = ?").run(ref);
+      this.#rebuildDerived(
+        { ...input, threadId: record.threadId },
+        this.#restoredSequences(sealed, record),
+      );
       this.#settle(record, "restored", input.settledAt);
       return this.#required(input.ownerId, input.agentId, input.deletionId);
     })();
@@ -362,19 +369,37 @@ export class ChatDeletionStore {
       );
   }
 
-  #dropDerived(threadId: string, sequences: readonly number[]): readonly string[] {
+  #rebuildDerived(
+    place: { readonly ownerId: string; readonly agentId: string; readonly threadId: string },
+    sequences: readonly number[],
+  ): void {
     const overlapping = `thread_id = ? AND EXISTS (
-      SELECT 1 FROM json_each(?) gone WHERE gone.value BETWEEN first_sequence AND last_sequence)`;
-    const parameters = [threadId, JSON.stringify(sequences)];
+      SELECT 1 FROM json_each(?) changed
+      WHERE changed.value BETWEEN first_sequence AND last_sequence)`;
+    const parameters = [place.threadId, JSON.stringify(sequences)];
+    const changed = sequences.map((sequence) => ({ first: sequence, last: sequence }));
     const summaries = this.#database
-      .prepare(`SELECT content_ref FROM memory_episodes WHERE ${overlapping}`)
-      .pluck()
-      .all(...parameters) as string[];
-    this.#database.prepare(`DELETE FROM memory_episodes WHERE ${overlapping}`).run(...parameters);
-    this.#database
-      .prepare(`DELETE FROM conversation_turns WHERE ${overlapping}`)
-      .run(...parameters);
-    return summaries;
+      .prepare(
+        `DELETE FROM memory_episodes WHERE ${overlapping}
+        RETURNING content_ref AS ref, source, first_sequence AS "first", last_sequence AS "last"`,
+      )
+      .all(...parameters) as (SequenceRange & { ref: string; source: string })[];
+    const turns = this.#database
+      .prepare(
+        `DELETE FROM conversation_turns WHERE ${overlapping}
+        RETURNING first_sequence AS "first", last_sequence AS "last"`,
+      )
+      .all(...parameters) as SequenceRange[];
+    const removePayload = this.#database.prepare("DELETE FROM payloads WHERE ref = ?");
+    for (const { ref } of summaries) if (!this.#stillUsed(ref)) removePayload.run(ref);
+    const summarized = joinedRanges([
+      ...summaries.filter(({ source }) => source === "day_summary"),
+      ...changed,
+    ]);
+    dropEmptyRebuilds(this.#database, place.threadId);
+    reopenSummaryBatches(this.#database, place, summarized);
+    requestRebuild(this.#database, place, "summary", summarized);
+    requestRebuild(this.#database, place, "index", joinedRanges([...turns, ...changed]));
   }
 
   #payloadRefs(sealed: SealedRounds): readonly string[] {

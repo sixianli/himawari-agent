@@ -18,6 +18,11 @@ import {
   type ThreadId,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
+import {
+  countedMessages,
+  nextRebuildRange,
+  settleRebuild,
+} from "./chat-deletion/rebuild-ranges.ts";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 import {
   blobVector,
@@ -183,6 +188,10 @@ export class SqliteConversationTurnOperations {
             WHERE (id = ? OR (thread_id = ? AND first_sequence = ?)) AND last_sequence > ?`,
           )
           .get(document.id, document.threadId, document.firstSequence, document.lastSequence);
+        const range = { first: document.firstSequence, last: document.lastSequence };
+        if (countedMessages(this.database, document.threadId, range) !== document.messageCount)
+          this.fail("PORT_CONFLICT", "Conversation turn messages changed while it was indexed");
+        settleRebuild(this.database, document, "index", range);
         if (newer) return;
         this.database
           .prepare(
@@ -331,8 +340,11 @@ export class SqliteConversationTurnOperations {
     return this.database
       .prepare(
         `SELECT t.id AS threadId,
-          COALESCE(i.indexed_from, 0) AS indexedFrom,
+          CASE WHEN rebuild.first_sequence IS NULL THEN COALESCE(i.indexed_from, 0)
+            ELSE min(COALESCE(i.indexed_through, 0) + 1, rebuild.first_sequence)
+          END AS indexedFrom,
           COALESCE(i.indexed_through, 0) AS indexedThrough,
+          rebuild.last_sequence AS rebuildThrough,
           m.last_sequence AS lastSequence
         FROM threads t
         JOIN (SELECT thread_id, max(sequence) AS last_sequence, max(committed_at) AS last_at
@@ -343,9 +355,10 @@ export class SqliteConversationTurnOperations {
             max(last_sequence) AS indexed_through
           FROM conversation_turns WHERE owner_id = @ownerId AND agent_id = @agentId
           GROUP BY thread_id) i ON i.thread_id = t.id
+        LEFT JOIN (${nextRebuildRange("index")}) rebuild ON rebuild.thread_id = t.id
         WHERE t.owner_id = @ownerId AND t.agent_id = @agentId AND t.status = 'open'
           AND t.origin = 'owner'
-          AND m.last_sequence > COALESCE(i.indexed_through, 0)
+          AND (rebuild.thread_id IS NOT NULL OR m.last_sequence > COALESCE(i.indexed_through, 0))
         ORDER BY m.last_at, t.id LIMIT @limit`,
       )
       .all(input) as ConversationTurnWatermark[];

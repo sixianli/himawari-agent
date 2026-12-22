@@ -325,6 +325,7 @@ describe("[ADR-0375] deleting a round", () => {
       "payloads",
       "chat_deletions",
       "chat_deletion_rounds",
+      "chat_deletion_rebuilds",
     ];
     const before = dump(rebuilt);
     const { bundle } = trash(["message-gone-owner"]);

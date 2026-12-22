@@ -127,7 +127,10 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   model_request_texts: { handling: "kept", because: "sent-prompt-parts" },
   thread_prompt_bundles: { handling: "kept", because: "sent-prompt-parts" },
   scheduled_jobs: { handling: "kept", because: "done-for-the-owner" },
-  ...kept("deletion-record", "chat_deletions chat_deletion_rounds chat_deletion_payloads"),
+  ...kept(
+    "deletion-record",
+    "chat_deletions chat_deletion_rounds chat_deletion_payloads chat_deletion_rebuilds",
+  ),
   ...kept(
     "ids-and-numbers",
     `runs turns run_execution_leases run_log_expiries owner_run_stops perception_uses
