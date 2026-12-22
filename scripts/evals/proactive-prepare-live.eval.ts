@@ -214,7 +214,8 @@ function toolResult(item: Case, call: Call): unknown {
 async function converse(
   item: Case,
   budget: ReturnType<typeof createEvalBudget>,
-): Promise<{ calls: Call[]; said: string }> {
+  calls: Call[],
+): Promise<string> {
   const messages: { role: string; content: unknown }[] = [
     ...(item.history ?? []).map((turn, index) => ({
       role: turn.role,
@@ -222,13 +223,12 @@ async function converse(
     })),
     { role: "user", content: lastMessage(item) },
   ];
-  const calls: Call[] = [];
   let said = "";
   for (let step = 0; step < MAX_STEPS; step += 1) {
     const content = await send(messages, budget);
     said = content.map(({ text }) => text ?? "").join("");
     const requested = content.filter(({ type }) => type === "tool_use");
-    if (requested.length === 0) return { calls, said };
+    if (requested.length === 0) return said;
     messages.push({ role: "assistant", content });
     messages.push({
       role: "user",
@@ -243,7 +243,7 @@ async function converse(
       }),
     });
   }
-  return { calls, said };
+  return said;
 }
 
 async function send(
@@ -354,7 +354,13 @@ describe("proactive prepare live eval", () => {
     const outcomes: Outcome[] = [];
     for (let run = 1; run <= RUNS; run += 1)
       for (const item of chosen) {
-        const { calls, said } = await converse(item, budget);
+        const calls: Call[] = [];
+        const said = await converse(item, budget, calls).catch((error: Error) => {
+          const reasons = [`没跑完：${error.message}`];
+          outcomes.push({ id: item.id, run, ok: false, reasons, calls, said: "" });
+          save(outcomes, budget.spentUsd);
+          throw error;
+        });
         const reasons = grade(item, calls);
         outcomes.push({ id: item.id, run, ok: reasons.length === 0, reasons, calls, said });
         save(outcomes, budget.spentUsd);
