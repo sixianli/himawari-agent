@@ -643,7 +643,7 @@ final class EndToEndTests: XCTestCase {
     }
 
     private func answerWhatThePageOpens(on page: XCUIElement) async throws {
-        let pointsPerPixel = (page.frame.width - 24) / 600
+        let pointsPerPixel = try (page.snapshot().frame.width - 24) / 600
         func tapPage(atRow row: CGFloat) {
             page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: (row - 450) * pointsPerPixel)).tap()
         }
