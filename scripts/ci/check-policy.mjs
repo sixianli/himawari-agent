@@ -4,6 +4,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { parseDocument } from "yaml";
+import { validateCacheSaves } from "./cache-saves.mjs";
 import {
   activeMembers,
   armChecks,
@@ -2167,6 +2168,7 @@ export function validateWorkflowsAgainstPolicy({ root, source, proposed }) {
   );
   validateHostedRunners(workflows);
   validateManualMacRunsSupersede(workflows);
+  validateCacheSaves(workflows);
 }
 
 export async function validateTestsAgainstPolicy({ root, source, proposed }) {
