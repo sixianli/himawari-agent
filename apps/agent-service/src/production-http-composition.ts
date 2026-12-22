@@ -157,7 +157,7 @@ import {
 } from "./production-device-control.js";
 import { PRODUCTION_FILES_OPERATIONS, ProductionFilesControl } from "./production-files-control.js";
 import { PRODUCTION_HOME_OPERATIONS, ProductionHomeControl } from "./production-home.js";
-import { productionInbox } from "./production-inbox-composition.js";
+import { inboxApprovalWaitMs, productionInbox } from "./production-inbox-composition.js";
 import { type InboxRunRegistry, ProductionInboxDelivery } from "./production-inbox-delivery.js";
 import type { InboxDelivery } from "./production-inbox-worker.js";
 import {
@@ -1185,6 +1185,7 @@ export async function createProductionHttpComposition(
         payloads: repository.payloadStore(ownerId, agentId),
         protector: payloadProtector,
         clock: { now: clock },
+        approvalWaitMs: inboxApprovalWaitMs(configuration),
         ...(options.cancelRun ? { cancelRun: options.cancelRun } : {}),
         ...(mainThreadInbox.subthreads ? { subthreads: mainThreadInbox.subthreads } : {}),
         checkpoints: repository.runCheckpointStore(ownerId, agentId, authority),

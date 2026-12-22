@@ -186,7 +186,6 @@ describe("the owner's messages go through the inbox", () => {
           });
         },
       },
-      runTimeoutMs: 60_000,
       ...(options.eventsPerRun ? { eventsPerRun: options.eventsPerRun } : {}),
       model: breaker,
     });

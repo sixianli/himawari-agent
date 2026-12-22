@@ -1212,6 +1212,7 @@ function backgroundRuns(h: Harness, clock: LiveClock) {
           const result = await delivery.deliver({
             threadId: null,
             fromOwner: false,
+            noteRun: async () => undefined,
             signal: AbortSignal.timeout(BACKGROUND_WAIT_MS),
             events: [
               {
