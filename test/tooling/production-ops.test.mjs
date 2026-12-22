@@ -1001,6 +1001,76 @@ db.exec("INSERT INTO memory_reminders VALUES ('reminder:memory:reminder:run-osak
       expect(child.stdout).not.toContain(leaked);
   });
 
+  it("developer-facts lists what woke Himawari, what came of it and what it did for the owner, without content or full ids", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+const recent = (days) => new Date(Date.now() - days * 86400000).toISOString();
+db.exec("CREATE TABLE main_threads (thread_id TEXT)");
+db.exec("CREATE TABLE runs (id TEXT, trigger_id TEXT, thread_id TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
+db.exec("CREATE TABLE triggers (id TEXT, source_type TEXT)");
+db.exec("CREATE TABLE inbox_events (id TEXT, source_kind TEXT, source_ref TEXT, from_owner INTEGER, thread_id TEXT, status TEXT, outcome TEXT, reason_code TEXT, run_id TEXT, attempts INTEGER, failures INTEGER, created_at TEXT, updated_at TEXT)");
+db.exec("CREATE TABLE main_thread_reviews (id TEXT, due_at TEXT, set_by TEXT, status TEXT, fired_at TEXT, created_at TEXT)");
+db.exec("CREATE TABLE missed_records (run_id TEXT, created_at TEXT)");
+db.exec("CREATE TABLE action_ledger (id TEXT, run_id TEXT, tool TEXT, capability_ref TEXT, title TEXT, undo TEXT, undo_of TEXT, state TEXT, basis TEXT, error_code TEXT, created_at TEXT, settled_at TEXT)");
+db.exec("CREATE TABLE model_budget_allocations (reserved_at TEXT, status TEXT, reason_code TEXT, model_ref TEXT, actual_cost_micros INTEGER, estimated_cost_micros INTEGER)");
+db.exec("INSERT INTO main_threads VALUES ('main-osaka')");
+db.prepare("INSERT INTO runs VALUES ('run:inbox:aaaaaaaaaaaaaaaaaaaa-tail', 't1', 'main-osaka', 'completed', ?, ?)").run(recent(1), recent(1));
+db.exec("INSERT INTO triggers VALUES ('t1', 'external_event')");
+const event = db.prepare("INSERT INTO inbox_events VALUES (?, ?, 'mail-from-kei', ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)");
+event.run("e1", "mail", 0, null, "done", "told", "told_owner", "run:inbox:aaaaaaaaaaaaaaaaaaaa-tail", recent(1), recent(1));
+event.run("e2", "mail", 0, null, "failed", null, "run_failed", null, recent(2), recent(2));
+event.run("e3", "owner_message", 1, "main-osaka", "done", "answered", "answered_owner", "run:owner", recent(1), recent(1));
+event.run("e4", "mail", 0, null, "done", "silent", "kept_silent", null, recent(90), recent(90));
+db.prepare("INSERT INTO main_thread_reviews VALUES ('review:osaka', ?, 'himawari', 'active', NULL, ?)").run(recent(-1), recent(1));
+db.prepare("INSERT INTO missed_records VALUES ('run:inbox:aaaaaaaaaaaaaaaaaaaa-tail', ?)").run(recent(1));
+db.prepare("INSERT INTO action_ledger VALUES ('action:one', 'run:inbox:aaaaaaaaaaaaaaaaaaaa-tail', 'mail_send', 'mail.send', 'dinner with Kei', 'none', NULL, 'done', 'approved', NULL, ?, ?)").run(recent(1), recent(1));
+db.prepare("INSERT INTO action_ledger VALUES ('action:two', 'run:x', 'mail_send', 'mail.send', 'dinner with Kei', 'none', 'action:one', 'not_done', 'policy', 'FILE_CHANGED', ?, ?)").run(recent(1), recent(1));
+db.prepare("INSERT INTO model_budget_allocations VALUES (?, 'unknown', 'transport_unresolved', 'claude-2/sonnet', NULL, 508983)").run(recent(1));
+db.prepare("INSERT INTO model_budget_allocations VALUES (?, 'settled', NULL, 'claude-2/sonnet', 1200, 508983)").run(recent(1));`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.stderr).toBe("");
+    const { child } = run("developer-facts", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout.match(/^OPS_DEVFACTS_EVENT /gmu)).toHaveLength(3);
+    expect(child.stdout).toContain(
+      '"kind":"mail","from_owner":0,"own_thread":1,"status":"done","outcome":"told","reason":"told_owner","run":"run:inbox:aaaaaaaaaaaa"',
+    );
+    expect(child.stdout).toContain(
+      '"kind":"mail","from_owner":0,"own_thread":1,"status":"failed","outcome":null,"reason":"run_failed","run":null',
+    );
+    expect(child.stdout).toContain('"source":"external_event","in_main":1,"status":"completed"');
+    expect(child.stdout).toContain('"set_by":"himawari","status":"active","fired_at":null');
+    expect(child.stdout.match(/^OPS_DEVFACTS_MISSED /gmu)).toHaveLength(1);
+    expect(child.stdout).toContain(
+      '"tool":"mail_send","capability":"mail.send","undo":"none","is_undo":0,"state":"done","basis":"approved","error":null',
+    );
+    expect(child.stdout).toContain(
+      '"is_undo":1,"state":"not_done","basis":"policy","error":"FILE_CHANGED"',
+    );
+    expect(child.stdout).toContain(
+      '"status":"unknown","reason":"transport_unresolved","confirmed":0,"n":1,"actual":0,"estimated":508983',
+    );
+    expect(child.stdout).toContain(
+      '"status":"settled","reason":null,"confirmed":1,"n":1,"actual":1200,"estimated":508983',
+    );
+    expect(child.stdout).toContain("OPS_DONE");
+    for (const leaked of ["osaka", "Kei", "kei", "action:one", "-tail"])
+      expect(child.stdout).not.toContain(leaked);
+  });
+
   it("memory-tentative says where each unconfirmed memory came from, without its text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
@@ -1694,6 +1764,92 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
       }),
     );
   };
+
+  it("developer-numbers also sums each app build's crashes, hangs, launches and scroll hitches and names what the main thread was doing", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const symbols = path.join(directory, "app-symbols");
+    const uuid = "0A1B2C3D-0000-1111-2222-333344445555";
+    mkdirSync(symbols);
+    writeFileSync(path.join(symbols, `${uuid}.json.gz`), symbolTable(uuid));
+    const ago = (days) => new Date(Date.now() - days * 86400 * 1000).toISOString();
+    const frame = (binaryName, binaryUUID, offset, subFrames = []) => ({
+      binaryName,
+      binaryUUID,
+      offsetIntoBinaryTextSegment: offset,
+      sampleCount: 5,
+      subFrames,
+    });
+    const stack = JSON.stringify({
+      callStackTree: {
+        callStacks: [
+          { threadAttributed: false, callStackRootFrames: [frame("libdispatch.dylib", null, 1)] },
+          {
+            threadAttributed: true,
+            callStackRootFrames: [
+              frame("Himawari", uuid.toLowerCase(), 50, [
+                frame("SwiftUI", "FFFFFFFF-0000-1111-2222-333344445555", 9, [
+                  frame("SwiftUI", "FFFFFFFF-0000-1111-2222-333344445555", 8, [
+                    frame("Himawari", uuid, 20),
+                  ]),
+                ]),
+              ]),
+            ],
+          },
+        ],
+      },
+    });
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const [file, reports, scrolls] = [process.argv[1], JSON.parse(process.argv[2]), JSON.parse(process.argv[3])];
+const db = new DatabaseSync(file);
+db.exec("CREATE TABLE app_reports (owner_id TEXT, entry_id TEXT, kind TEXT, occurred_at TEXT, duration_ms INTEGER, platform TEXT, app_build TEXT, call_stack TEXT)");
+db.exec("CREATE TABLE app_scroll_hitches (owner_id TEXT, source TEXT, screen TEXT, period_end TEXT, scroll_ms INTEGER, hitch_ms INTEGER, hitch_ratio_ms_per_s REAL, platform TEXT, app_build TEXT)");
+for (const row of reports) db.prepare("INSERT INTO app_reports VALUES ('owner:a', 'dinner', ?, ?, ?, 'ios', ?, ?)").run(...row);
+for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'app', 'chat', ?, ?, ?, ?, 'ios', ?)").run(...row);`,
+        database,
+        JSON.stringify([
+          ["hang", ago(3), 600, "510", null],
+          ["hang", ago(2), 2400, "510", stack],
+          ["launch_to_usable", ago(1), 900, "511", null],
+          ["crash", ago(40), null, "400", stack],
+        ]),
+        JSON.stringify([
+          [ago(2), 4000, 100, 25, "510"],
+          [ago(1), 6000, 30, 5, "510"],
+          [ago(40), 6000, 30, 5, "400"],
+        ]),
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.stderr).toBe("");
+    const { child } = run("developer-numbers", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+      HIMAWARI_OPS_DEPLOY_BASE: path.join(directory, "deploy"),
+      HIMAWARI_OPS_APP_SYMBOLS: symbols,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toMatch(
+      /OPS_APP_REPORTS \{"platform":"ios","build":"510","kind":"hang","n":2,"p50_ms":2400,"p95_ms":2400,"first":"[^"]+","last":"[^"]+"\}/u,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_APP_REPORTS \{"platform":"ios","build":"511","kind":"launch_to_usable","n":1,"p50_ms":900,/u,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_APP_SCROLL \{"platform":"ios","build":"510","source":"app","screen":"chat","n":2,"scroll_ms":10000,"hitch_ms":130,"ratio_p50":25,"ratio_max":25,/u,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_APP_STUCK \{"at":"[^"]+","kind":"hang","build":"510","ms":2400,"frames":\["BubbleLayout\.place\(_:\)","SwiftUI","main"\]\}/u,
+    );
+    expect(child.stdout).toContain("OPS_APP_HEALTH reports=3 scrolls=2 symbol_tables=1/2");
+    expect(child.stdout).not.toContain('"build":"400"');
+    for (const leaked of ["dinner", "owner:a"]) expect(child.stdout).not.toContain(leaked);
+  });
 
   it("app-symbols keeps a TestFlight build's symbol table for the server, as the service account, and only the newest ones", () => {
     const directory = temporary();
@@ -3806,6 +3962,76 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       server.close();
     }
   });
+
+  function fakeProjectComputers(directory, changed = {}) {
+    const socketPath = path.join(directory, "computers.sock");
+    const answers = {
+      "pi --version": "4.19.0-gvisor\n1.10.0\ngh version 2.108.0\n",
+      "apt-get install": "/usr/bin/figlet\nnpm true\npip 1.16.0\n",
+      "setsid sleep": "42\n",
+      "kill -0": "42\n",
+      "/dev/tcp": [
+        ...["127.0.0.1:22", "10.0.0.5:22", "169.254.169.254:80", "10.231.0.1:22"].flatMap(
+          (target) => [`000 ${target}`, `403 ${target}`],
+        ),
+        "000 example.com",
+      ].join("\n"),
+      "https://example.com/": "200",
+      "relay.himawari.internal": '{"error":{"type":"RELAY_AWAY"}} 503',
+      "echo apart": "apart\n",
+      ...changed,
+    };
+    const seen = [];
+    const server = createServer((socket) => {
+      let text = "";
+      socket.on("data", (chunk) => {
+        text += chunk;
+        if (!text.includes("\n")) return;
+        const { method, params } = JSON.parse(text);
+        seen.push({ method, ...params });
+        const script = params.argv?.[2] ?? "";
+        const stdout = answers[Object.keys(answers).find((part) => script.includes(part))] ?? "";
+        const result =
+          method === "close-project"
+            ? { closed: 2 }
+            : {
+                exitCode: 0,
+                stdout: Buffer.from(stdout).toString("base64"),
+                stderr: "",
+                truncated: false,
+              };
+        socket.end(`${JSON.stringify({ ok: true, result })}\n`);
+      });
+    });
+    return new Promise((resolve) =>
+      server.listen(socketPath, () => resolve({ socketPath, seen, server })),
+    );
+  }
+
+  it("checks a throwaway project's two lines and removes them; fails when a line reaches an inside address", async () => {
+    for (const [changed, failing] of [
+      [{}, null],
+      [{ "/dev/tcp": "200 169.254.169.254:80" }, "line_cannot_reach_inside_addresses"],
+      [{ "echo apart": "/usr/bin/figlet\napart\n" }, "lines_do_not_share_files"],
+      [{ "relay.himawari.internal": "{} 200" }, "model_requests_stop_at_the_exit"],
+    ]) {
+      const directory = temporary();
+      const { socketPath, seen, server } = await fakeProjectComputers(directory, changed);
+      try {
+        const child = await runAsync("project-computers-probe", directory, {
+          HIMAWARI_OPS_COMPUTERS_SOCKET: socketPath,
+        });
+        expect(child.stdout).toContain(`OPS_PROJECT_PROBE_RESULT failed=${failing ? 1 : 0}`);
+        expect(child.status).toBe(failing ? 1 : 0);
+        if (failing) expect(child.stdout).toContain(`OPS_PROJECT_PROBE ${failing} FAIL`);
+        expect(new Set(seen.map((call) => call.ownerId))).toEqual(new Set(["ops-probe-project"]));
+        expect(seen.at(0).method).toBe("close-project");
+        expect(seen.at(-1).method).toBe("close-project");
+      } finally {
+        server.close();
+      }
+    }
+  }, 30000);
 
   function draftProbeHost(directory, { computers = "himawari-computer-abc" } = {}) {
     const bin = path.join(directory, "draft-probe-bin");

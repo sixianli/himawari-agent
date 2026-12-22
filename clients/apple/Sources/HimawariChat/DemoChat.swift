@@ -1,6 +1,7 @@
 #if DEBUG
 import Foundation
 import HimawariCore
+import HimawariDesign
 
 public struct DemoChatState {
     public var threads: [ThreadSummary] = []
@@ -15,8 +16,19 @@ public struct DemoChatState {
     public var held: [String: [DoneAction]] = [:]
     public var roundSummaries: [String: RoundSummary] = [:]
     public var taskTrees: [String: TaskTree] = [:]
+    public var photos: [String: IconName] = [:]
+    public var keptSentFiles: [(original: String, name: String, text: String)] = []
+    public var photoUpload: DemoPhotoUpload?
 
     public init() {}
+}
+
+public struct DemoPhotoUpload {
+    let text: String
+    let threadId: String
+    let received: Int
+    let total: Int
+    let paused: Bool
 }
 
 actor DemoHeldActions: HeldActionsSource {
@@ -68,10 +80,10 @@ extension ChatStore {
         })
     }
 
-    public static func demo(_ state: DemoChatState) -> ChatStore {
+    public static func demo(_ state: DemoChatState, keptIn local: LocalStore = MemoryLocalStore()) -> ChatStore {
         let store = ChatStore(
             api: DeviceAPI(http: DeviceHTTPClient()),
-            store: MemoryLocalStore(),
+            store: local,
             heartbeatSeconds: { .infinity },
             onSessionInvalid: {}
         )
@@ -89,7 +101,14 @@ extension ChatStore {
         store.held = state.held
         store.roundSummaries = state.roundSummaries
         store.taskTrees = state.taskTrees
+        if let upload = state.photoUpload { store.demoShow(upload) }
         if !state.held.isEmpty { store.heldActions = DemoHeldActions(state.held) }
+        for (ref, icon) in state.photos {
+            if let picture = DemoPhoto.data(icon) { store.attachmentImages.keep(picture, for: ref) }
+        }
+        for file in state.keptSentFiles {
+            _ = try? LocalFileName.write(Data(file.text.utf8), fileId: file.original, name: file.name, mediaType: "")
+        }
         return store
     }
 }
@@ -330,6 +349,25 @@ public enum DemoChatFixtures {
         )
     }
 
+    static let photoIcons: [IconName] = [.cloud, .camera, .car, .compass, .bolt, .calendar, .mapPin, .folder]
+
+    public static func attachments(photos count: Int) -> DemoChatState {
+        let start = todayAt(10, 8)
+        let photos = (0..<count).map { index in
+            MessageAttachment(name: "IMG_\(4210 + index).jpg", ref: "demo-photo-\(index)", bytes: 2_400_000 + index * 1_000, kind: .image)
+        }
+        let original = "payload:chat-file:" + String(repeating: "a", count: 64)
+        let file = MessageAttachment(name: "AGENTS.md", ref: "demo-file-agents", bytes: 8_192, kind: .text, original: original)
+        let place = SharedPlace(latitude: 35.73157, longitude: 139.71088, accuracy: 30, address: "东京都丰岛区南池袋 1 丁目")
+        let text = MessageAttachments.compose(text: "今天拍的这些，帮我整理一下", attachments: photos + [file], places: [place])
+        var state = osaka(messages: [message("m1", 1, role: "owner", at: start)], runs: [], texts: ["text:m1": text])
+        for (index, photo) in photos.enumerated() {
+            state.photos[photo.ref] = photoIcons[index % photoIcons.count]
+        }
+        state.keptSentFiles = [(original: original, name: file.name, text: "# 项目规则\n\n先读项目说明，再动手。")]
+        return state
+    }
+
     public static let heldFileRunId = "run:inbox:demo-wps"
 
     public static func heldFile() -> DemoChatState {
@@ -347,6 +385,53 @@ public enum DemoChatFixtures {
                 "text:m3": "Google 发来提醒：你的账号在一台新电脑上登录了 WPS。如果不是你本人，建议马上改密码。",
             ]
         )
+    }
+
+    public static let handOverRunId = "run:own:demo-hand-over"
+
+    public static func handOver(runStatus: String = "awaiting_approval") -> DemoChatState {
+        let start = todayAt(14, 48)
+        var state = osaka(
+            messages: [message("m1", 1, role: "owner", runId: handOverRunId, at: start)],
+            runs: [(handOverRunId, runStatus)],
+            texts: ["text:m1": "帮我登录这个网站，看看有没有新消息"]
+        )
+        state.executions[handOverRunId] = [handOverStep(waiting: true)]
+        return state
+    }
+
+    private static func handOverStep(waiting: Bool) -> ExecutionRecord {
+        ExecutionRecord(id: "h1", sequence: 1, itemId: "hand-over", kind: .tool, phase: waiting ? .waiting : .started, name: ProcessLine.browserToolName, occurredAt: todayAt(14, 48).addingTimeInterval(9), activity: "请你接手：在手机上输入账号密码", activityIcon: "hand-stop", input: #"{"action":"hand_over","browser":"owner"}"#)
+    }
+
+    @MainActor
+    public static func setHandOverStep(waiting: Bool, in store: ChatStore) {
+        store.executions[handOverRunId] = [handOverStep(waiting: waiting)]
+    }
+
+    public static let browsingRunId = "run:own:demo-browsing"
+
+    public static func beforeTheBrowserStarts() -> DemoChatState {
+        let start = todayAt(14, 48)
+        var state = osaka(
+            messages: [message("m1", 1, role: "owner", runId: browsingRunId, at: start)],
+            runs: [(browsingRunId, "running")],
+            texts: ["text:m1": "查一下周五去大阪的车票"]
+        )
+        state.executions[browsingRunId] = [
+            ExecutionRecord(id: "b1", sequence: 1, itemId: "calendar", kind: .tool, phase: .started, name: "calendar", occurredAt: start, activity: "在看日历", activityIcon: "calendar"),
+        ]
+        return state
+    }
+
+    @MainActor
+    public static func startTheBrowser(in store: ChatStore) {
+        let start = todayAt(14, 48)
+        store.executions[browsingRunId] = [
+            ExecutionRecord(id: "b1", sequence: 1, itemId: "calendar", kind: .tool, phase: .started, name: "calendar", occurredAt: start, activity: "在看日历", activityIcon: "calendar"),
+            ExecutionRecord(id: "b2", sequence: 2, itemId: "calendar", kind: .tool, phase: .completed, name: "calendar", occurredAt: start.addingTimeInterval(2), activity: "看了日历", activityIcon: "calendar"),
+            ExecutionRecord(id: "b3", sequence: 3, itemId: "page", kind: .tool, phase: .started, name: ProcessLine.browserToolName, occurredAt: start.addingTimeInterval(3), activity: "在看车票网页", activityIcon: "world-search", input: #"{"action":"open","browser":"public"}"#),
+        ]
     }
 
     static let longTripLines = 40
@@ -504,6 +589,28 @@ public enum DemoChatFixtures {
         ChatAttachment(id: "demo-attach-1", name: "大阪行程.txt", content: .file(ChatFileOnDisk(path: "/demo/大阪行程.txt", count: 41))),
         ChatAttachment(id: "demo-attach-2", name: "酒店确认.txt", content: .file(ChatFileOnDisk(path: "/demo/酒店确认.txt", count: 18))),
     ]
+
+    public static let composerLine = "明天的日程帮我排一下"
+    public static let composerLines = "周五去大阪见田中，九点半的新干线。帮我把下午空出来，订一家离车站近的店，四个人，晚上七点。对了，田中不吃生的，还有把票的截图也存一份"
+    public static let spokenWords = "明天下午三点提醒我给田中打电话"
+
+    @MainActor
+    public static var composerAttachments: [ChatAttachment] {
+        let photo = DemoPhoto.data(.camera).map { ChatAttachment(id: "demo-composer-photo", name: "IMG_4210.jpg", content: .image(data: $0, mimeType: "image/jpeg")) }
+        let place = SharedPlace(latitude: 35.73157, longitude: 139.71088, accuracy: 30, address: "东京都丰岛区南池袋 1 丁目")
+        return [
+            photo,
+            ChatAttachment(id: "demo-composer-place", name: "东京都丰岛区", content: .place(place)),
+            ChatAttachment(id: "demo-composer-file", name: "大阪行程.txt", content: .file(ChatFileOnDisk(path: "/demo/大阪行程.txt", count: 41))),
+        ].compactMap { $0 }
+    }
+
+    public static func sendingPhoto(offline: Bool) -> DemoChatState {
+        var state = DemoChatFixtures.offline()
+        state.connection = offline ? .offline : .online
+        state.photoUpload = DemoPhotoUpload(text: "这是什么", threadId: osakaThreadId, received: 1_258_291, total: 2_516_582, paused: offline)
+        return state
+    }
 
     public static func offline() -> DemoChatState {
         let start = todayAt(14, 48)

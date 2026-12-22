@@ -1,0 +1,39 @@
+name: Cloudflare mail
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: check 只读核对；forwarder 放转送程序；open 开始收信；close 停止收信
+        type: choice
+        default: check
+        options: [check, forwarder, forwarder-new-token, open, close]
+permissions:
+  contents: read
+concurrency:
+  group: cloudflare-mail
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  mail:
+    name: cloudflare/mail
+    if: ${{ github.repository == 'sixianli/himawari-agent' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: production
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          persist-credentials: false
+      - name: 先核对是不是免费版，再做选的那一步
+        env:
+          CLOUDFLARE_MAIL_TOKEN: ${{ secrets.CLOUDFLARE_MAIL_TOKEN }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          status=0
+          node scripts/mail/cloudflare-mail.mjs "$MODE" > mail.log || status=$?
+          cat mail.log
+          { echo '```'; grep -E '^MAIL_' mail.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

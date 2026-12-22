@@ -2,30 +2,15 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import {
-  ALL_SCENES_FILES,
-  APPLE_ROOT,
-  AUDIT_NEUTRAL,
-  BASELINE,
-  DEMO_SCENES,
-  demoSceneNames,
-  sceneFileSets,
-} from "./apple-audit-scenes.mjs";
+import { APPLE_ROOT } from "./apple-audit-scenes.mjs";
+import { createStateStore } from "./main-iphone-state.mjs";
 
 export const UI_TESTS_DIR = "clients/apple/App/UITests/";
 export const UI_TEST_TARGET = "HimawariUITests";
-export const OWN_STEP_CLASSES = ["AccessibilityAuditTests", "EndToEndTests"];
+export const AUDIT_CLASS = "AccessibilityAuditTests";
+export const END_TO_END_CLASS = "EndToEndTests";
+export const OWN_STEP_CLASSES = [AUDIT_CLASS, END_TO_END_CLASS];
 const TEST_FILE = /^clients\/apple\/App\/UITests\/(\w+Tests)\.swift$/u;
-const SCENE_LITERAL = /"([A-Za-z0-9][A-Za-z0-9-]*)"/gu;
-const SOURCE_CASES = /SourceText\.cases\(of:\s*"(\w+)",\s*in:\s*"([^"]+)"\)/gu;
-
-export function enumCases(source, name) {
-  const start = source.indexOf(`enum ${name}: String`);
-  if (start === -1) return [];
-  const rest = source.slice(start);
-  const body = rest.slice(0, rest.indexOf("}") === -1 ? rest.length : rest.indexOf("}"));
-  return [...body.matchAll(/case [a-zA-Z]+ = "([^"]+)"/gu)].map((match) => match[1]);
-}
 
 export function maskSource(text, { strings = true } = {}) {
   let out = "";
@@ -88,89 +73,156 @@ export function functionsOf(text) {
   return functions;
 }
 
-export function testScenes(className, text, sceneNames, read = () => "") {
-  const functions = functionsOf(text);
-  const tests = [];
-  for (const [name, own] of functions) {
-    if (!name.startsWith("test")) continue;
-    let body = own.body;
-    let masked = own.masked;
-    const used = new Set([name]);
-    let grown = true;
-    while (grown) {
-      grown = false;
-      for (const [helper, found] of functions) {
-        if (used.has(helper) || helper.startsWith("test")) continue;
-        if (new RegExp(`\\b${helper}\\(`, "u").test(masked)) {
-          used.add(helper);
-          body += `\n${found.body}`;
-          masked += `\n${found.masked}`;
-          grown = true;
-        }
-      }
-    }
-    const listed = [...body.matchAll(SOURCE_CASES)].flatMap(([, name, file]) =>
-      enumCases(read(`${APPLE_ROOT}${file}`), name),
-    );
-    const literal = [...body.matchAll(SCENE_LITERAL)].map((match) => match[1]);
-    const scenes = new Set([...listed, ...literal].filter((scene) => sceneNames.has(scene)));
-    tests.push({
-      id: `${UI_TEST_TARGET}/${className}/${name}`,
-      scenes: scenes.size ? scenes : null,
-    });
-  }
-  return tests;
-}
-
 export function featureUiTests(files, read) {
-  const sceneNames = new Set(demoSceneNames(read(DEMO_SCENES)));
   return files
     .map((file) => [file, TEST_FILE.exec(file)?.[1]])
     .filter(([, className]) => className && !OWN_STEP_CLASSES.includes(className))
-    .flatMap(([file, className]) => testScenes(className, read(file), sceneNames, read));
+    .flatMap(([file, className]) =>
+      [...functionsOf(read(file)).keys()]
+        .filter((name) => name.startsWith("test"))
+        .map((name) => ({ id: `${UI_TEST_TARGET}/${className}/${name}` })),
+    );
 }
 
-export function selectUiTests({ changed, files, read }) {
-  const tests = featureUiTests(files, read);
-  const every = { run: tests, skip: [], reason: "" };
-  const touched = changed.filter((file) => file.startsWith(APPLE_ROOT));
-  if (touched.some((file) => ALL_SCENES_FILES.some((rule) => rule.test(file))))
-    return { ...every, reason: "all:project" };
-  const testFiles = touched.filter((file) => file.startsWith(UI_TESTS_DIR));
-  const support = testFiles.find((file) => file.endsWith(".swift") && !TEST_FILE.test(file));
-  if (support) return { ...every, reason: `all:${support}` };
-  const changedClasses = new Set(
-    testFiles.map((file) => TEST_FILE.exec(file)?.[1]).filter(Boolean),
-  );
-  const sources = touched.filter(
-    (file) => file !== BASELINE && !AUDIT_NEUTRAL.some((rule) => rule.test(file)),
-  );
-  const unindexed = sources.find((file) => !file.endsWith(".swift"));
-  if (unindexed) return { ...every, reason: `all:${unindexed}` };
-  const reachedScenes = new Set();
-  if (sources.length > 0) {
-    const sceneNames = demoSceneNames(read(DEMO_SCENES));
-    for (const [scene, reached] of sceneFileSets(files, read, sceneNames))
-      if (reached === null || sources.some((file) => reached.has(file))) reachedScenes.add(scene);
+const MEMBER =
+  /\b(?:func[ \t]+(\w+)[^{}]*\{|var[ \t]+(\w+)[ \t]*:[^={}\n]*\{|(?:let|var)[ \t]+(\w+)[^={}\n]*=[^\n]*)/gu;
+const RUN_AROUND_EVERY_TEST = ["setUp", "setUpWithError", "tearDown", "tearDownWithError"];
+
+export function membersOf(text) {
+  const masked = maskSource(text);
+  const code = maskSource(text, { strings: false });
+  const members = new Map();
+  for (let at = 0; at < masked.length; ) {
+    MEMBER.lastIndex = at;
+    const match = MEMBER.exec(masked);
+    if (!match) break;
+    const name = match[1] ?? match[2] ?? match[3];
+    const stop = match[3]
+      ? match.index + match[0].length
+      : closingBrace(masked, match.index + match[0].length - 1) + 1;
+    const own = members.get(name);
+    const piece = code.slice(match.index, stop).replace(/\s+/gu, " ");
+    members.set(name, {
+      code: own ? `${own.code}\n${piece}` : piece,
+      words: new Set([
+        ...(own?.words ?? []),
+        ...(masked.slice(match.index, stop).match(/[A-Za-z_]\w*/gu) ?? []),
+      ]),
+    });
+    at = stop;
   }
-  const picked = (test) =>
-    changedClasses.has(test.id.split("/")[1]) ||
-    (sources.length > 0 &&
-      (test.scenes === null || [...test.scenes].some((scene) => reachedScenes.has(scene))));
-  const run = tests.filter(picked);
-  return {
-    run,
-    skip: tests.filter((test) => !picked(test)),
-    reason: run.length === 0 ? "none" : run.length === tests.length ? "all:affected" : "affected",
-  };
+  return members;
+}
+
+export function everythingRunBy(name, members) {
+  const used = new Set();
+  const queue = [name, ...RUN_AROUND_EVERY_TEST.filter((each) => members.has(each))];
+  while (queue.length > 0) {
+    const next = queue.pop();
+    if (used.has(next)) continue;
+    used.add(next);
+    for (const word of members.get(next).words)
+      if (!used.has(word) && !word.startsWith("test") && members.has(word)) queue.push(word);
+  }
+  return [...used]
+    .sort()
+    .map((each) => members.get(each).code)
+    .join("\n");
+}
+
+const UNIT_PREFIX = (className) => (className === END_TO_END_CLASS ? "e2e:" : "ui:");
+
+export function changedTests({ changed, files, read, before }) {
+  const touched = changed.filter(
+    (file) => file.startsWith(UI_TESTS_DIR) && file.endsWith(".swift"),
+  );
+  if (touched.length === 0) return [];
+  const testFiles = files.filter((file) => {
+    const className = TEST_FILE.exec(file)?.[1];
+    return className && className !== AUDIT_CLASS;
+  });
+  const supportFiles = [...new Set([...files, ...touched])].filter(
+    (file) => file.startsWith(UI_TESTS_DIR) && file.endsWith(".swift") && !TEST_FILE.test(file),
+  );
+  const supportChanged = touched.some((file) => supportFiles.includes(file));
+  const shared = (source) => supportFiles.flatMap((file) => [...membersOf(source(file) ?? "")]);
+  const sharedNow = shared(read);
+  const sharedBefore = supportChanged ? shared(before) : sharedNow;
+  const found = [];
+  for (const file of testFiles) {
+    if (!supportChanged && !touched.includes(file)) continue;
+    const className = TEST_FILE.exec(file)[1];
+    const own = membersOf(read(file));
+    const now = new Map([...sharedNow, ...own]);
+    const then = new Map([...sharedBefore, ...membersOf(before(file) ?? "")]);
+    for (const name of [...own.keys()].filter((each) => each.startsWith("test"))) {
+      const unit = `${UNIT_PREFIX(className)}${UI_TEST_TARGET}/${className}/${name}`;
+      if (!then.has(name)) found.push({ unit, why: "new" });
+      else if (then.get(name).code !== now.get(name).code) found.push({ unit, why: "changed" });
+      else if (everythingRunBy(name, then) !== everythingRunBy(name, now))
+        found.push({ unit, why: "helper" });
+    }
+  }
+  const order = ["new", "changed", "helper"];
+  return found.sort((a, b) => order.indexOf(a.why) - order.indexOf(b.why));
+}
+
+export const PULL_REQUEST_TEST_SECONDS = 8 * 60;
+export const SECONDS_WHEN_NEVER_MEASURED = { ui: 30, e2e: 70 };
+export const BACKEND_START_SECONDS = 120;
+
+export function fitInTime(tests, seconds = {}, limit = PULL_REQUEST_TEST_SECONDS) {
+  const run = [];
+  const left = [];
+  let used = 0;
+  for (const test of tests) {
+    const kind = test.unit.startsWith("e2e:") ? "e2e" : "ui";
+    const startsBackend = kind === "e2e" && !run.some((each) => each.unit.startsWith("e2e:"));
+    const cost =
+      (seconds[test.unit] ?? SECONDS_WHEN_NEVER_MEASURED[kind]) +
+      (startsBackend ? BACKEND_START_SECONDS : 0);
+    if (run.length > 0 && used + cost > limit) left.push(test);
+    else {
+      run.push(test);
+      used += cost;
+    }
+  }
+  return { run, left, seconds: used };
 }
 
 function git(root, args) {
   return String(execFileSync("git", args, { cwd: root, maxBuffer: 64 * 1024 * 1024 }));
 }
 
-export function uiTestSelection(root, base, head) {
+const RUNS_THE_TESTS = [
+  /^\.github\/workflows\/apple\.yml$/u,
+  /^scripts\/ci\/(?:apple-ui-tests|iphone-suite)\.mjs$/u,
+  /^clients\/apple\/scripts\/(?:ready-simulator|suite-build|suite-machine)\.sh$/u,
+];
+
+export function smokeTest({ changed, files, read }, seconds = {}) {
+  if (!changed.some((file) => RUNS_THE_TESTS.some((pattern) => pattern.test(file)))) return [];
+  const units = featureUiTests(files, read).map((test) => `ui:${test.id}`);
+  const shortest = units
+    .filter((unit) => seconds[unit] > 0)
+    .sort((a, b) => seconds[a] - seconds[b] || a.localeCompare(b))[0];
+  return [shortest ?? units[0]].filter(Boolean).map((unit) => ({ unit, why: "smoke" }));
+}
+
+function measuredSeconds(root) {
+  try {
+    return createStateStore({ cwd: root }).load().state.seconds;
+  } catch (error) {
+    process.stderr.write(`UI_TESTS_SECONDS_UNREADABLE ${error.message}\n`);
+    return {};
+  }
+}
+
+export function pullRequestTests(root, base, head, seconds = measuredSeconds(root)) {
   const files = git(root, ["ls-files", "-z", "--", APPLE_ROOT]).split("\0").filter(Boolean);
+  const changed = git(root, ["diff", "--name-only", "--no-renames", "-z", base, head])
+    .split("\0")
+    .filter(Boolean);
   const read = (file) => {
     try {
       return readFileSync(path.join(root, file), "utf8");
@@ -178,23 +230,28 @@ export function uiTestSelection(root, base, head) {
       return "";
     }
   };
-  if (base === "--all") {
-    const tests = featureUiTests(files, read);
-    return { run: tests, skip: [], reason: "all:requested" };
-  }
-  const changed = git(root, ["diff", "--name-only", "-z", base, head]).split("\0").filter(Boolean);
-  return selectUiTests({ changed, files, read });
+  const before = (file) => {
+    try {
+      return git(root, ["show", `${base}:${file}`]);
+    } catch {
+      return "";
+    }
+  };
+  const own = changedTests({ changed, files, read, before });
+  return fitInTime(own.length > 0 ? own : smokeTest({ changed, files, read }, seconds), seconds);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const [base, head] = process.argv.slice(2);
-  if (!base || (base !== "--all" && !head)) {
-    console.error("usage: apple-ui-tests.mjs <base> <head> | --all");
-    process.exit(2);
+  if (!base || !head) {
+    process.stderr.write("usage: apple-ui-tests.mjs <base> <head>\n");
+    process.exit(64);
   }
-  const { run, skip, reason } = uiTestSelection(process.cwd(), base, head);
-  console.log(`run=${run.length > 0}`);
-  console.log(`skip=${skip.map((test) => `-skip-testing:${test.id}`).join(" ")}`);
-  console.error(`UI_TESTS_SELECTED ${run.length}/${run.length + skip.length} reason=${reason}`);
-  for (const test of run) console.error(`UI_TEST_RUN ${test.id}`);
+  const { run, left, seconds } = pullRequestTests(process.cwd(), base, head);
+  process.stdout.write(`units=${JSON.stringify(run.map((test) => test.unit))}\n`);
+  process.stderr.write(
+    `UI_TESTS_CHOSEN ${run.length} left=${left.length} seconds=${Math.round(seconds)}\n`,
+  );
+  for (const test of run) process.stderr.write(`UI_TEST_RUN ${test.why} ${test.unit}\n`);
+  for (const test of left) process.stderr.write(`UI_TEST_LEFT_FOR_MAIN ${test.why} ${test.unit}\n`);
 }

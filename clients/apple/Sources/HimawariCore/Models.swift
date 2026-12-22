@@ -458,8 +458,7 @@ public struct MessageOptions: Codable, Sendable, Equatable {
     public let setId: String
     public let items: [Item]
 
-    public func choiceKey(threadId: String, messageId: String, item: Item) -> String? {
-        guard item.action != nil else { return nil }
+    public func choiceKey(threadId: String, messageId: String, item: Item) -> String {
         let digest = Hashing.sha256(Data([threadId, messageId, setId, item.optionId].joined(separator: "\n").utf8))
         return "device-option-" + digest.map { String(format: "%02x", $0) }.joined()
     }

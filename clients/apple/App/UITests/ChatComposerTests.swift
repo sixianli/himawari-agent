@@ -20,6 +20,47 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertTrue(send.isHittable, "the send button is covered")
     }
 
+    func testTypingAndOpeningTheAttachSheetNeverRebuildTheMessageList() {
+        let app = DemoApp.launch("next-2-chat-attach", arguments: ["-himawari.chat.builds", "1"])
+        let title = app.navigationBars[SourceText.zh("HimawariChat", "attach.title")]
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "the attach sheet did not open")
+        title.buttons[SourceText.zh("HimawariChat", "common.close")].firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !title.exists }, "the close button did not close the attach sheet")
+        let field = input(in: app)
+        field.tap()
+        let before = settledBuilds(in: app)
+        XCTAssertFalse(before.hasPrefix("rows=0"), "the chat never counted how often it built its messages, so this test proves nothing: \(before)")
+        field.typeText("几点出门去车站")
+        XCTAssertTrue(sendButton(in: app).waitForExistence(timeout: 5), "typing did not bring up the send button")
+        let typed = settledBuilds(in: app)
+        XCTAssertEqual(typed, before, "typing rebuilt the list of messages")
+        app.buttons[SourceText.zh("HimawariChat", "attach.add")].firstMatch.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "the attach sheet did not open again")
+        title.buttons[SourceText.zh("HimawariChat", "common.close")].firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !title.exists }, "the close button did not close the attach sheet")
+        XCTAssertEqual(rowsBuilt(settledBuilds(in: app)), rowsBuilt(before), "opening and closing the attach sheet rebuilt the messages behind it")
+    }
+
+    private func settledBuilds(in app: XCUIApplication) -> String {
+        let probe = app.descendants(matching: .any)["chat.transcript.builds"].firstMatch
+        XCTAssertTrue(probe.waitForExistence(timeout: 10), "the chat does not report how often it builds its messages")
+        var last = ""
+        var unchangedSince = Date()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 10) {
+            let now = (probe.value as? String) ?? ""
+            if now != last {
+                last = now
+                unchangedSince = Date()
+            }
+            return Date().timeIntervalSince(unchangedSince) > 1
+        }, "the chat keeps rebuilding its messages with nothing happening: \(last)")
+        return last
+    }
+
+    private func rowsBuilt(_ builds: String) -> Substring? {
+        builds.split(separator: " ").first
+    }
+
     func testLongPressingTheEmptyInputOffersPaste() {
         let copied = "周五 9:30 的新干线，12:03 到"
         UIPasteboard.general.string = copied
@@ -521,7 +562,7 @@ final class ChatComposerTests: XCTestCase {
         let send = sendButton(in: app)
         XCTAssertTrue(send.waitForExistence(timeout: 5), "typing did not bring up the send button")
         send.tap()
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.3)).tap()
+        closeKeyboardBelowTheWorkingRow(in: app)
         var seen: String?
         let deadline = Date().addingTimeInterval(20)
         while Date() < deadline {
@@ -535,6 +576,7 @@ final class ChatComposerTests: XCTestCase {
             if line == LiveChatShot.lines, frame.minY >= shot.window.minY, frame.maxY <= shot.input.minY + 1 { break }
         }
         attachScreenshot("long-chat-answer-end", app: app)
+        XCTAssertFalse(app.navigationBars[SourceText.zh("HimawariChat", "process.sheet.title")].exists, "closing the keyboard opened this round's steps, which cover the answer")
         let shot = LiveChatShot(app)
         let end = shot.latestLine()
         XCTAssertEqual(end?.0, LiveChatShot.lines, "the finished answer's last line is not on screen in a long chat after sending and closing the keyboard; last look: \(seen ?? "none")")
@@ -569,6 +611,14 @@ final class ChatComposerTests: XCTestCase {
         field.typeText("顺便看看奈良")
         XCTAssertTrue(sendButton(in: app).waitForExistence(timeout: 5), "typing did not bring up send")
         XCTAssertTrue(app.descendants(matching: .any)["chat.stopBesideSend"].firstMatch.exists, "typing while it works hid the stop button")
+    }
+
+    private func closeKeyboardBelowTheWorkingRow(in app: XCUIApplication) {
+        let row = app.descendants(matching: .any)["chat.process.inProgress"].firstMatch
+        let field = input(in: app)
+        var y = app.frame.minY + app.frame.height * 0.3
+        if row.waitForExistence(timeout: 5) { y = min(row.frame.maxY + 40, field.frame.minY - 30) }
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.97, dy: y)).tap()
     }
 
     private func labelled(_ text: String, in app: XCUIApplication) -> XCUIElement {

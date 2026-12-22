@@ -21,6 +21,7 @@ import { testModelEgress } from "./helpers/model-egress.js";
 
 const NOW = "2026-12-17T00:00:00.000Z";
 const MAIN_THREAD = "thread-main";
+const OWNER_THINKING_LEVEL = "medium";
 const servers: Server[] = [];
 
 afterEach(async () => {
@@ -211,7 +212,8 @@ const descriptor = (baseUrl: string, model: string, nativeApi: boolean) => ({
   api: "openai-completions" as const,
   ...(nativeApi ? { nativeApi: "anthropic-messages" as const } : {}),
   baseUrl,
-  reasoning: false,
+  reasoning: nativeApi,
+  ...(nativeApi ? { thinkingLevels: ["low", "medium", "high"] } : {}),
   input: ["text" as const],
   cost: { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
   contextWindow: 200_000,
@@ -221,7 +223,13 @@ const descriptor = (baseUrl: string, model: string, nativeApi: boolean) => ({
   secretRequirement: { secretRef: "k", secretVersion: "v1", purpose: "model-provider-auth" },
 });
 
-async function setup(model: string, threadId: string, receipts: Receipt[], defaultModel?: string) {
+async function setup(
+  model: string,
+  threadId: string,
+  receipts: Receipt[],
+  thinkingLevel = OWNER_THINKING_LEVEL,
+  defaultModel?: string,
+) {
   const server = await magpie(receipts, defaultModel === undefined ? undefined : model);
   const answered: { readonly modelRef: string; readonly status: number }[] = [];
   const usages: ModelUsageObservation[] = [];
@@ -229,6 +237,7 @@ async function setup(model: string, threadId: string, receipts: Receipt[], defau
   const models = new ConfiguredPiModelBindingPort({
     descriptors: [
       descriptor(server.baseUrl, "claude-2/claude-sonnet-5-5", true),
+      descriptor(server.baseUrl, "claude-2/claude-haiku-4-5", true),
       descriptor(server.baseUrl, "opencode-go/deepseek-v4.1-flash", false),
     ],
     secretSource: { productionSuitable: true, resolve: async () => "loopback-fixture-key" },
@@ -297,6 +306,7 @@ async function setup(model: string, threadId: string, receipts: Receipt[], defau
     budget: { maxTurns: 4 },
     correlationId: "correlation-cache",
     dataClassification: "private",
+    thinkingLevel,
   } as unknown as RuntimeRequest))
     events.push(event);
   expect(events.at(-1)?.type, JSON.stringify(events)).toBe("runtime.completed");
@@ -353,6 +363,7 @@ describe("[ADR-0339-D3] the main thread's last request is kept warm between turn
       "opencode-go/deepseek-v4.1-flash",
       MAIN_THREAD,
       [WRITE_1H, WRITE_1H, READ],
+      "off",
       "claude-2/claude-sonnet-5-5",
     );
     expect(remembered.map(({ modelRef }) => modelRef)).toEqual([
@@ -366,6 +377,29 @@ describe("[ADR-0339-D3] the main thread's last request is kept warm between turn
       { modelRef: "magpie:claude-2/claude-sonnet-5-5", status: 200 },
       { modelRef: "magpie:claude-2/claude-sonnet-5-5", status: 200 },
     ]);
+  });
+
+  it("[I-261216-3h52] asks a Claude that thinks only adaptively for adaptive thinking at the owner's level, so the main chat with thinking on is kept warm", async () => {
+    const { seen, remembered, warm } = await setup(
+      "claude-2/claude-sonnet-5-5",
+      MAIN_THREAD,
+      [WRITE_1H, READ],
+      "medium",
+    );
+    expect(seen[0]?.body["thinking"]).toEqual({ type: "adaptive", display: "summarized" });
+    expect(seen[0]?.body["output_config"]).toEqual({ effort: "medium" });
+    expect(remembered).toHaveLength(1);
+    const snapshot = remembered[0];
+    if (snapshot === undefined) throw new Error("nothing remembered");
+    expect(await warm(snapshot)).toEqual({ outcome: "warmed", costMicros: 634 });
+    expect(seen[1]?.body["thinking"]).toEqual(seen[0]?.body["thinking"]);
+    expect(seen[1]?.body["output_config"]).toEqual(seen[0]?.body["output_config"]);
+  });
+
+  it("REVERSE: a Claude that thinks on a token budget, with thinking on, is not kept warm because the replay's output limit would change the budget", async () => {
+    const { seen, remembered } = await setup("claude-2/claude-haiku-4-5", MAIN_THREAD, [WRITE_1H]);
+    expect(seen[0]?.body["thinking"]).toMatchObject({ type: "enabled" });
+    expect(remembered).toEqual([]);
   });
 
   it("stops when the replay wrote the cache again instead of reading it", async () => {
@@ -392,7 +426,12 @@ describe("[ADR-0339-D3] the main thread's last request is kept warm between turn
   });
 
   it("REVERSE: a model whose receipt does not say how long the cache is kept is not kept warm", async () => {
-    const { remembered } = await setup("opencode-go/deepseek-v4.1-flash", MAIN_THREAD, [WRITE_1H]);
+    const { remembered } = await setup(
+      "opencode-go/deepseek-v4.1-flash",
+      MAIN_THREAD,
+      [WRITE_1H],
+      "off",
+    );
     expect(remembered).toEqual([]);
   });
 
