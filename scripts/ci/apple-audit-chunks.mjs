@@ -6,7 +6,6 @@ import { auditSceneNames, DEMO_SCENES } from "./apple-audit-scenes.mjs";
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 
 export const AUDIT_CHUNK_SCENES = 10;
-export const SLOWEST_CHUNK_MARGIN = 1.25;
 
 export function chunkScenes(scenes, size = AUDIT_CHUNK_SCENES) {
   const chunks = [];
@@ -25,11 +24,6 @@ export function shardScenes(scenes, shard) {
   )
     throw new Error(`shard must look like 0/3, got ${shard}`);
   return scenes.filter((_, offset) => offset % count === index);
-}
-
-export function roomForNextChunk({ elapsed, budget, durations }) {
-  if (durations.length === 0) return elapsed < budget;
-  return elapsed + Math.max(...durations) * SLOWEST_CHUNK_MARGIN <= budget;
 }
 
 export const SLOW_SCENE_SECONDS = 300;
@@ -60,10 +54,6 @@ export function auditReport(log, planned) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  if (process.argv[2] === "--room") {
-    const [elapsed, budget, ...durations] = process.argv.slice(3).map(Number);
-    process.exit(roomForNextChunk({ elapsed, budget, durations }) ? 0 : 1);
-  }
   if (process.argv[2] === "--report") {
     const [log, chunks] = process.argv.slice(3).map((file) => readFileSync(file, "utf8"));
     const { unfinished, slowest, tooSlow } = auditReport(
