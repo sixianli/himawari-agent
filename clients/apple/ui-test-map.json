@@ -97,6 +97,14 @@
       ]
     },
     {
+      "feature": "左滑聊天看每条消息的时间",
+      "scenes": ["next-5-chat-sent-times"],
+      "checks": "没滑时屏幕右边缘没有时间露出来的笔画；滑开后每条消息右边有时间，而且没有被屏幕边切掉（手指滑动那一下还没测）",
+      "tests": [
+        "HimawariUITests/ChatMessageMenuTests/testTheTimeOfAMessageStaysOffTheScreenUntilTheChatIsPulledAside"
+      ]
+    },
+    {
       "feature": "消息排版：格式、边收边显示、富文本、回复过的消息",
       "scenes": [
         "next-2-chat-format",

@@ -133,6 +133,7 @@ enum DemoScene: String, CaseIterable {
     case chatRich = "next-5-chat-rich"
     case chatSelectText = "next-5-chat-select-text"
     case chatCopied = "next-5-chat-copied"
+    case chatSentTimes = "next-5-chat-sent-times"
     case chatReplied = "next-5-chat-replied"
     case chatReplying = "next-5-chat-replying"
     case chatOptions = "next-2-chat-options"
@@ -302,6 +303,9 @@ struct DemoSceneView: View {
         case .chatCopied:
             chat(DemoChatFixtures.rich())
                 .environment(\.chatShowsCopied, true)
+        case .chatSentTimes:
+            chat(DemoChatFixtures.answered())
+                .environment(\.chatShowsSentTimes, true)
         case .chatEmptyFlower:
             chat(DemoChatFixtures.empty())
         case .backgroundEntry:

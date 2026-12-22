@@ -98,6 +98,7 @@ struct TranscriptStage: View {
     #if os(iOS)
     @State private var timeReveal = TimeReveal()
     @ScaledMetric(relativeTo: .caption) private var timeRevealWidth: CGFloat = 64
+    @Environment(\.chatShowsSentTimes) private var showsSentTimes
     #else
     @State private var userHasScrolled = false
     @State private var atLatest = false
@@ -141,7 +142,10 @@ struct TranscriptStage: View {
         )
         .environment(\.timeRevealWidth, timeRevealWidth)
         .ignoresSafeArea(.container)
-        .gesture(TimeRevealGesture(reveal: timeReveal, width: timeRevealWidth, reduceMotion: reduceMotion))
+        .gesture(TimeRevealGesture(reveal: timeReveal, travel: TimeReveal.travel(labelWidth: timeRevealWidth), reduceMotion: reduceMotion))
+        .onAppear {
+            if showsSentTimes { timeReveal.offset = TimeReveal.travel(labelWidth: timeRevealWidth) }
+        }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { state.fit($0) }
     }
     #else

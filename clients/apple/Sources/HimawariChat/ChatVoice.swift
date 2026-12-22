@@ -16,6 +16,7 @@ extension EnvironmentValues {
     @Entry public var chatStartsWithAttachments: [ChatAttachment] = []
     @Entry public var chatOpensSelectText: String? = nil
     @Entry public var chatShowsCopied = false
+    @Entry public var chatShowsSentTimes = false
     @Entry public var chatStartsReplyTo: String? = nil
     @Entry public var chatAttachLimits: AttachmentLimits? = nil
     @Entry public var chatFilePreview: (@MainActor @Sendable (_ file: MessageFile) async -> URL?)? = nil
