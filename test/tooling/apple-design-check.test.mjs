@@ -133,6 +133,23 @@ it("rejects a list section titled through its initializer, which the system draw
   }
 });
 
+it("rejects a chart whose height stays the same at every text size, where the axis labels end up on top of each other", () => {
+  const codes = (source) => findViolations(source, "X.swift").map((v) => v.code);
+  for (const line of [
+    ".frame(height: DesignTokens.Size.chartHeight)",
+    ".frame(height: DesignTokens.Size.barChartHeight)",
+    ".frame(height: DesignTokens.Size.budgetChartHeight)",
+  ]) {
+    expect(codes(line)).toEqual(["chart-height-ignores-text-size"]);
+  }
+  for (const line of [
+    ".modifier(DeveloperChartHeight(height: DesignTokens.Size.chartHeight))",
+    ".frame(height: DesignTokens.Size.sparkHeight)",
+  ]) {
+    expect(codes(line)).toEqual([]);
+  }
+});
+
 it("rejects an empty page's explanation left in the system grey, which comes to about 3.4:1 on the light page", () => {
   const codes = (source) => findViolations(source, "X.swift").map((v) => v.code);
   expect(

@@ -122,6 +122,10 @@ const RULES = [
     pattern: /\bSection\((?!\s*(?:\)|\w+:))/u,
   },
   {
+    code: "chart-height-ignores-text-size",
+    pattern: /\.frame\(height:\s*DesignTokens\.Size\.\w*[cC]hartHeight\b/u,
+  },
+  {
     code: "fixed-font",
     pattern: /\.font\(\s*(?:Font)?\.(?:system\(\s*size:|rounded\(\s*\d)/u,
   },
