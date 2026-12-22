@@ -51,7 +51,7 @@ const DOWNLOAD_ID_PATTERN = /^w[1-9][0-9]{0,5}$/;
 const UPLOADS_FOLDER = "himawari-uploads";
 const UPLOAD_ID_PATTERN = /^[a-f0-9]{32}$/;
 const PAGE_CONTENT_TYPES = new Set(["document", "script", "stylesheet", "xhr", "fetch"]);
-const SHOWN_SCRIPT = `!!document.body && (document.body.innerText.trim() !== "" || !!document.body.querySelector("a, button, canvas, embed, iframe, img, input, object, svg, video"))`;
+const SHOWN_SCRIPT = `!!document.body && (document.body.innerText.trim() !== "" || [...document.body.querySelectorAll("a, button, canvas, embed, iframe, img, input, object, svg, video")].some((part) => part.checkVisibility() && part.getBoundingClientRect().width > 1 && part.getBoundingClientRect().height > 1))`;
 const shownOnceIdle = (timeout) =>
   `new Promise((idle) => requestIdleCallback(idle, { timeout: ${timeout} })).then(() => ${SHOWN_SCRIPT})`;
 const EGRESS_DENIED_HEADER = "x-himawari-egress-error";

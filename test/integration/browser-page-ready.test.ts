@@ -41,6 +41,9 @@ const PAGES: Readonly<Record<string, string>> = {
       fetch("/answer").then((r) => r.text()).then((t) => { document.querySelector("#out").textContent = "after work " + t; });
     }, 100);
   </script>`,
+  "/splash": `<title>splash</title><div id="out"><img hidden src="data:,"></div><script>
+    setTimeout(() => { document.querySelector("#out").textContent = "the map"; }, ${ANSWER_MS});
+  </script>`,
   "/app": `<title>app</title><button onclick="fetch('/answer').then((r) => r.text()).then((t) => { document.querySelector('#out').textContent = t; })">Search</button>
     <input aria-label="Words" onkeydown="if (event.key === 'Enter') fetch('/answer').then((r) => r.text()).then((t) => { document.querySelector('#out').textContent = 'typed ' + t; })">
     <p id="out">nothing yet</p>`,
@@ -134,6 +137,14 @@ describe("Himawari reads a page once it shows what a person would see", () => {
       const shop = await open("/check");
       expect(shop.text).toContain("shop words");
       expect(shop.page?.title).toBe("shop");
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261220-qou7] does not take a page that shows nothing yet for one that is done",
+    async () => {
+      expect((await open("/splash")).text).toContain("the map");
     },
     CALL_MS,
   );
