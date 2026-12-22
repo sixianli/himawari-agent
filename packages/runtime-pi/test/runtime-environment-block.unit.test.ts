@@ -7,6 +7,7 @@ import {
   CHAT_MATERIAL_NOW_EMPTY,
   CHAT_RUNTIME_ENVIRONMENT_CHANGES_MARKER,
   CHAT_RUNTIME_ENVIRONMENT_MARKER,
+  OWED_BOARD_HEADER,
   REVIEW_BOARD_HEADER,
   REVIEW_BOARD_NONE,
 } from "@himawari-agent/prompt-catalog";
@@ -312,6 +313,7 @@ describe("[ADR-0387] after the whole note, only the sections that changed are se
         "【排着的回顾】",
         "【还在等用户回答的同意卡片】",
         "【没处理成的事】",
+        "【欠着的事】",
       ].sort(),
     );
   });
@@ -338,6 +340,16 @@ describe("[ADR-0387] after the whole note, only the sections that changed are se
     const ended = [...shown, sentTurn([`${CHANGES}\n${gone}`])];
     expect(bySection(composed(SETTINGS, first), ended)).toBeUndefined();
     expect(bySection(composed(SETTINGS, first, approvals), ended)).toBe(sent);
+  });
+
+  it("[ADR-0377] sends the owed things once when they are noted, and says once that none is left", () => {
+    const owed = [OWED_BOARD_HEADER.text, "- 订周五的位子，差：打电话"].join("\n");
+    expect(bySection(composed(SETTINGS, first, owed), start)).toBe(`${CHANGES}\n${owed}`);
+    const noted = [...start, sentTurn([`${CHANGES}\n${owed}`])];
+    expect(bySection(composed(SETTINGS, first, owed), noted)).toBeUndefined();
+    expect(bySection(composed(SETTINGS, first), noted)).toBe(
+      `${CHANGES}\n【欠着的事】${CHAT_MATERIAL_NOW_EMPTY.text}`,
+    );
   });
 
   it("sends only the settings when only the settings changed, and all changed sections in one block", () => {
