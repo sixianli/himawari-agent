@@ -205,6 +205,9 @@ describe("[MIGRATION-IDS] timestamped migrations", () => {
     try {
       const snapshot = await createVerifiedMigrationSnapshot(database, snapshotPath);
       applyMigrations(database, withNew(legacy, [first, second]), { snapshot });
+      database
+        .prepare("UPDATE schema_metadata SET value = ? WHERE key = 'minimum_writer_sequence'")
+        .run(String(LEGACY_MIGRATION_COUNT + 2));
       expectMigrationCode(
         () => applyMigrations(database, withNew(legacy, [first])),
         SQLITE_MIGRATION_ERROR_CODES.UNKNOWN_APPLIED_MIGRATION,
@@ -221,12 +224,8 @@ describe("[MIGRATION-IDS] timestamped migrations", () => {
       const applied = withNew(legacy, [first]);
       applyMigrations(database, applied, { snapshot });
       const other = withNew(legacy, [second]);
-      expect(() =>
-        assertWritableSchema(database, other.length, describeMigrationSet(other).fingerprint),
-      ).toThrow(/different set/);
-      expect(() =>
-        assertWritableSchema(database, applied.length, describeMigrationSet(applied).fingerprint),
-      ).not.toThrow();
+      expect(() => assertWritableSchema(database, other.length, other)).toThrow(/different set/);
+      expect(() => assertWritableSchema(database, applied.length, applied)).not.toThrow();
     } finally {
       database.close();
     }

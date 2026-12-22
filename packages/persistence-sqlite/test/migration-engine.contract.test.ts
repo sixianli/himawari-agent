@@ -247,6 +247,9 @@ describe("immutable SQLite migration engine", () => {
         "INSERT INTO schema_migration_ledger (sequence, name, phase, digest, applied_at) VALUES (?, 'future', 'expand', 'sha256-future', ?)",
       )
       .run(CURRENT_SCHEMA_SEQUENCE + 1, "2026-08-26T00:00:00.000Z");
+    database
+      .prepare("UPDATE schema_metadata SET value = ? WHERE key = 'minimum_writer_sequence'")
+      .run(String(CURRENT_SCHEMA_SEQUENCE + 1));
     expectMigrationCode(
       () => applyMigrations(database, migrations),
       SQLITE_MIGRATION_ERROR_CODES.UNKNOWN_APPLIED_MIGRATION,
@@ -279,6 +282,18 @@ describe("immutable SQLite migration engine", () => {
 const openSchema39 = databaseBuiltOnce("schema-39", async ({ database }) => {
   applyMigrations(database, (await loadBundledMigrations()).slice(0, 39));
 });
+const openSchema39UpgradedToLatest = databaseBuiltOnce(
+  "schema-39-upgraded-to-latest",
+  async ({ database, directory }) => {
+    const migrations = await loadBundledMigrations();
+    applyMigrations(database, migrations.slice(0, 39));
+    const snapshot = await createVerifiedMigrationSnapshot(
+      database,
+      path.join(directory, "before-latest.sqlite"),
+    );
+    applyMigrations(database, migrations, { snapshot });
+  },
+);
 
 async function upgradeOneMigrationFrom(sequence: number) {
   const migrations = await loadBundledMigrations();
@@ -298,20 +313,22 @@ async function upgradeOneMigrationFrom(sequence: number) {
   expect(readMigrationLedger(database).slice(0, sequence)).toEqual(history);
   expect(
     database
-      .prepare(
-        "SELECT key,value FROM schema_metadata WHERE key IN ('current_sequence','minimum_writer_sequence') ORDER BY key",
-      )
-      .all(),
-  ).toEqual([
-    { key: "current_sequence", value: String(newer) },
-    { key: "minimum_writer_sequence", value: String(newer) },
-  ]);
-  expectMigrationCode(
-    () => assertWritableSchema(database, sequence),
-    SQLITE_MIGRATION_ERROR_CODES.WRITER_TOO_OLD,
-  );
+      .prepare("SELECT value FROM schema_metadata WHERE key = 'current_sequence'")
+      .pluck()
+      .get(),
+  ).toBe(String(newer));
   assertWritableSchema(database, newer);
   expect(database.pragma("foreign_key_check")).toEqual([]);
+  const { database: latest } = await openSchema39UpgradedToLatest();
+  try {
+    expectMigrationCode(
+      () => assertWritableSchema(latest, sequence),
+      SQLITE_MIGRATION_ERROR_CODES.WRITER_TOO_OLD,
+    );
+    assertWritableSchema(latest, CURRENT_SCHEMA_SEQUENCE);
+  } finally {
+    latest.close();
+  }
   return database;
 }
 
