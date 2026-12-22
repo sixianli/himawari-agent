@@ -11,6 +11,7 @@ import {
   type SeedRequest,
 } from "./client.ts";
 import {
+  USER_COMPUTER_REQUEST_BYTES,
   type UserComputerDraftInput,
   type UserComputerDraftPathInput,
   type UserComputerDraftSettleResult,
@@ -22,8 +23,6 @@ import {
   type UserComputers,
   type UserComputerWorkspaces,
 } from "./types.ts";
-
-const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
 
 async function answer(
   computers: UserComputers & UserComputerWorkspaces & UserComputerDrafts,
@@ -112,7 +111,7 @@ export function serveUserComputers(
     void (async () => {
       let reply: Reply;
       try {
-        const request: unknown = JSON.parse(await readLine(socket, MAX_REQUEST_BYTES));
+        const request: unknown = JSON.parse(await readLine(socket, USER_COMPUTER_REQUEST_BYTES));
         if (
           request &&
           typeof request === "object" &&
