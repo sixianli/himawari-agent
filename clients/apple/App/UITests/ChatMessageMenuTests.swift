@@ -191,8 +191,7 @@ final class ChatMessageMenuTests: XCTestCase {
             let probe = app.descendants(matching: .any)["chat.lift.timing"].firstMatch
             var openings: [String] = []
             for count in 1...3 {
-                target.press(forDuration: 1)
-                XCTAssertTrue(menu.waitForExistence(timeout: 5), "press \(count) on \(text) in \(scene) did not open its menu")
+                XCTAssertTrue(DemoApp.longPress(target, for: 1, until: menu), "press \(count) on \(text) in \(scene) did not open its menu")
                 XCTAssertTrue(DemoApp.waitUntil(timeout: 5) {
                     openings = ((probe.value as? String) ?? "").split(separator: "\n").map(String.init)
                     return openings.count >= count
