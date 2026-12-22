@@ -22,7 +22,7 @@ const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? ".ci-output/browser-hand-ove
 const RESULT_FILE = process.env["EVAL_RESULT"];
 const ONLY = (process.env["EVAL_ONLY"] ?? "").split(",").filter(Boolean);
 const MAX_STEPS = 6;
-const MAX_TOKENS = 4_000;
+const MAX_TOKENS = 1_500;
 
 type Turn =
   | { readonly role: "user" | "assistant"; readonly content: string }
@@ -59,6 +59,11 @@ const tools = [
   ...conversationToolDescriptors(),
   ...mainSubthreadDescriptors(),
 ].map(({ name, description, parameters }) => ({ name, description, input_schema: parameters }));
+
+const HAND_OVER_HINT = /用户想自己看、自己点.*?不要请用户接手。/u;
+const toolsWithoutHint: typeof tools = JSON.parse(
+  JSON.stringify(tools).replace(HAND_OVER_HINT, ""),
+);
 
 function conversation(item: Case): Message[] {
   const messages: Message[] = [];
@@ -109,7 +114,7 @@ function modelPrice() {
   };
 }
 
-async function ask(messages: readonly Message[]): Promise<Block[]> {
+async function ask(messages: readonly Message[], offered: typeof tools): Promise<Block[]> {
   if (!budget) throw new Error("EVAL_CONFIRM_COST_REQUIRED");
   const response = await budgetedFetch(budget, `${GATEWAY}/messages`, {
     method: "POST",
@@ -122,8 +127,8 @@ async function ask(messages: readonly Message[]): Promise<Block[]> {
       model: MODEL,
       max_tokens: MAX_TOKENS,
       cache_control: { type: "ephemeral" },
-      system: CHAT_IDENTITY.text,
-      tools,
+      system: [{ type: "text", text: CHAT_IDENTITY.text, cache_control: { type: "ephemeral" } }],
+      tools: offered,
       messages,
     }),
   });
@@ -133,12 +138,12 @@ async function ask(messages: readonly Message[]): Promise<Block[]> {
   return body.content ?? [];
 }
 
-async function converse(item: Case) {
+async function converse(item: Case, offered = tools) {
   const messages = conversation(item);
   const calls: { name: string; input: Record<string, unknown> }[] = [];
   const said: string[] = [];
   for (let step = 0; step < MAX_STEPS; step += 1) {
-    const blocks = await ask(messages);
+    const blocks = await ask(messages, offered);
     said.push(...blocks.flatMap(({ type, text }) => (type === "text" && text ? [text] : [])));
     const asked = blocks.filter(({ type }) => type === "tool_use");
     calls.push(...asked.map(({ name, input }) => ({ name: name ?? "", input: input ?? {} })));
@@ -159,31 +164,56 @@ async function converse(item: Case) {
   return { calls, said, handedOver: false };
 }
 
+type Outcome = Awaited<ReturnType<typeof converse>> & {
+  readonly id: string;
+  readonly run: number;
+  readonly ok: boolean;
+};
+
+const SAVED = "browser-hand-over.json";
+const SAVED_WITHOUT_HINT = "browser-hand-over-without-hint.json";
+
+function saveOutcomes(outcomes: readonly Outcome[], file: string) {
+  const summary = {
+    model: MODEL,
+    spentUsd: budget?.spentUsd,
+    passed: outcomes.filter(({ ok }) => ok).length,
+    total: outcomes.length,
+    failed: outcomes.filter(({ ok }) => !ok).map(({ id, run }) => `${id}#${run}`),
+  };
+  mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
+  writeFileSync(
+    path.join(OUTPUT_DIRECTORY, file),
+    `${JSON.stringify({ ...summary, outcomes }, null, 2)}\n`,
+  );
+  console.log(file, JSON.stringify(summary));
+}
+
+async function answerAll(
+  picked: readonly Case[],
+  runs: number,
+  offered: typeof tools,
+  file: string,
+): Promise<Outcome[]> {
+  const outcomes: Outcome[] = [];
+  for (let run = 1; run <= runs; run += 1)
+    for (const item of picked) {
+      const result = await converse(item, offered);
+      outcomes.push({ id: item.id, run, ok: result.handedOver === item.handOver, ...result });
+      saveOutcomes(outcomes, file);
+    }
+  return outcomes;
+}
+
 describe.skipIf(!budget)("主人想自己看、自己点浏览器（真实模型，会花钱）", () => {
   it("主人想自己操作网页时请主人在手机上接手，只是要结果时不打扰主人", async () => {
     setGlobalDispatcher(new EnvHttpProxyAgent());
     const picked = cases.filter(({ id }) => ONLY.length === 0 || ONLY.includes(id));
     expect(picked.length).toBeGreaterThan(0);
-    const outcomes = [];
-    for (let run = 1; run <= RUNS; run += 1)
-      for (const item of picked) {
-        const result = await converse(item);
-        outcomes.push({ id: item.id, run, ok: result.handedOver === item.handOver, ...result });
-      }
+    expect(toolsWithoutHint).not.toEqual(tools);
+    const outcomes = await answerAll(picked, RUNS, tools, SAVED);
+    await answerAll(picked, 1, toolsWithoutHint, SAVED_WITHOUT_HINT);
     const passed = outcomes.filter(({ ok }) => ok).length;
-    const summary = {
-      model: MODEL,
-      runs: RUNS,
-      spentUsd: budget?.spentUsd,
-      passed,
-      total: outcomes.length,
-      failed: outcomes.filter(({ ok }) => !ok).map(({ id, run }) => `${id}#${run}`),
-    };
-    mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
-    writeFileSync(
-      path.join(OUTPUT_DIRECTORY, "browser-hand-over.json"),
-      `${JSON.stringify({ ...summary, outcomes }, null, 2)}\n`,
-    );
     if (RESULT_FILE)
       writeFileSync(
         RESULT_FILE,
@@ -199,7 +229,6 @@ describe.skipIf(!budget)("主人想自己看、自己点浏览器（真实模型
           ],
         })}\n`,
       );
-    console.log(JSON.stringify(summary, null, 2));
     expect(passed).toBe(outcomes.length);
   });
 });
