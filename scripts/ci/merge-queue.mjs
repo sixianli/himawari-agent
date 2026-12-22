@@ -24,12 +24,12 @@ export const requiredJobName = "ci/required";
 export const integrationJobPrefix = "tests / integration-";
 
 export function candidateFailure(run, failed) {
-  const lines = [`它和当前 main 合在一起后完整 CI 没过：${run.url}`];
+  const lines = [`它和当前 main 合在一起后 CI 没过：${run.url}`];
   if (failed.length > 0)
     lines.push(`没过的作业：${failed.map((job) => `\`${job.name}\`（${job.url}）`).join("、")}`);
   if (failed.some((job) => job.name.startsWith(integrationJobPrefix)))
     lines.push(
-      "集成测试只在合并队列候选上跑、PR 推送不跑（ADR 0353），所以这是这个 PR 第一次跑集成测试，日志在上面的作业链接里。修好后可以先在分支上手动跑一次完整 CI（三片集成测试都会跑）再重新排队，做法见 `.agents/instructions/delivery-mode.md` 的“按需跑完整 CI”。",
+      "集成测试只在合并队列候选上跑、PR 推送不跑（ADR 0353），所以这是这个 PR 第一次跑集成测试，日志在上面的作业链接里。修好后可以先在分支上手动跑一次候选那套检查（含全部集成测试）再重新排队，做法见 `.agents/instructions/delivery-mode.md` 的“按需跑集成测试”。",
     );
   return lines.join("\n");
 }
@@ -37,24 +37,55 @@ export const holdLabel = "hold";
 export const nudgeMarker = "<!-- merge-queue-nudge -->";
 export const blockedMarker = (head) => `<!-- merge-queue-blocked:${head} -->`;
 export const requiredContexts = [
-  { name: requiredJobName, kind: "check", passOnSkipped: false, workflow: "ci.yml" },
-  { name: "apple/iphone", kind: "check", passOnSkipped: true, workflow: "apple.yml" },
+  {
+    name: requiredJobName,
+    kind: "check",
+    passOnSkipped: false,
+    workflow: "ci.yml",
+    entryJob: "tooling",
+  },
+  {
+    name: "apple/iphone",
+    kind: "check",
+    passOnSkipped: true,
+    workflow: "apple.yml",
+    entryJob: "apple/changes",
+  },
   { name: "eval-integrity", kind: "status", passOnSkipped: false },
   {
     name: "deploy-rehearsal/old-to-new",
     kind: "check",
     passOnSkipped: true,
-    decidedBy: "deploy-rehearsal/scope",
+    optional: true,
     workflow: "deploy-rehearsal.yml",
+    entryJob: "deploy-rehearsal/scope",
   },
 ];
 export const undecidedLimit = 3;
 
+const runOf = (check) => Number(/\/actions\/runs\/(\d+)\//u.exec(check.details_url ?? "")?.[1]);
+
+export function draftRounds(checks) {
+  const entryJobs = new Set(requiredContexts.map(({ entryJob }) => entryJob));
+  return new Set(
+    checks
+      .filter((check) => entryJobs.has(check.name) && check.conclusion === "skipped")
+      .map(runOf),
+  );
+}
+
+export function newestSuiteCheck(checks, name) {
+  const newer = (a, b) => (b.check_suite?.id ?? 0) - (a.check_suite?.id ?? 0) || b.id - a.id;
+  return checks.filter((check) => check.name === name).sort(newer)[0];
+}
+
+const passesOnGithub = (check) =>
+  check.status !== "completed" || ["success", "skipped", "neutral"].includes(check.conclusion);
+
 export function supersededByNewerRun(check, run) {
   if (!run || run.status === "completed") return false;
-  const fromThisRun = String(check.details_url ?? "").includes(`/actions/runs/${run.id}/`);
   return !(
-    fromThisRun &&
+    runOf(check) === run.id &&
     Date.parse(check.completed_at) >= Date.parse(run.run_started_at ?? run.created_at)
   );
 }
@@ -321,8 +352,9 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       const data = await get(`/commits/${sha}/check-runs?per_page=100`);
       const combined = await get(`/commits/${sha}/status?per_page=100`);
       const runs = (data.check_runs ?? []).filter((run) => run.head_sha === sha);
+      const drafts = draftRounds(runs);
       const deciding = new Map();
-      const states = requiredContexts.map(({ name, kind, passOnSkipped, decidedBy }) => {
+      const states = requiredContexts.map(({ name, kind, passOnSkipped, optional, entryJob }) => {
         if (kind === "status") {
           const status = (combined.statuses ?? []).find((entry) => entry.context === name);
           if (!status) return { name, state: "missing" };
@@ -333,10 +365,10 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
             url: status.target_url,
           };
         }
-        const named = runs.filter((run) => run.name === name);
-        if (named.length === 0 && decidedBy && !runs.some((run) => run.name === decidedBy))
-          return { name, state: "success", note: `no ${decidedBy} run on this commit` };
-        if (named.length === 0) return { name, state: decidedBy ? "pending" : "missing" };
+        const named = runs.filter((run) => run.name === name && !drafts.has(runOf(run)));
+        if (named.length === 0 && optional && !runs.some((run) => run.name === entryJob))
+          return { name, state: "success", note: `no ${entryJob} run on this commit` };
+        if (named.length === 0) return { name, state: optional ? "pending" : "missing" };
         const newest = (list) => list.reduce((a, b) => (b.id > a.id ? b : a));
         const decided = named.filter(
           (run) => run.status === "completed" && !["skipped", "cancelled"].includes(run.conclusion),
@@ -347,6 +379,9 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
         const passed =
           latest.conclusion === "success" || (passOnSkipped && latest.conclusion === "skipped");
         deciding.set(name, latest);
+        const seen = newestSuiteCheck(runs, name);
+        if (passed && !passesOnGithub(seen))
+          return { name, state: "failure", url: seen.html_url, hidden: true };
         return { name, state: passed ? "success" : "failure", url: latest.html_url };
       });
       const failing = states.some((entry) => entry.state === "failure");
@@ -358,7 +393,7 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
         const check = deciding.get(entry.name);
         const file = `.github/workflows/${requiredContexts[index].workflow}`;
         const newest = started
-          .filter((run) => run.path === file && run.head_sha === sha)
+          .filter((run) => run.path === file && run.head_sha === sha && !drafts.has(run.id))
           .reduce((a, b) => (a && a.id > b.id ? a : b), null);
         return check && supersededByNewerRun(check, newest)
           ? { name: entry.name, state: "pending", url: newest.html_url }
@@ -511,6 +546,14 @@ export function blockingChecks(states) {
 export const describeChecks = (states) =>
   states.map((entry) => `${entry.name}=${entry.state}`).join(",");
 
+const withHiddenRound = (entry) =>
+  entry.hidden
+    ? {
+        ...entry,
+        url: `${entry.url}；真正那一轮已经过了，但同一个提交上更晚建的另一轮是红的，多半是草稿那一轮。GitHub 只认最晚建的，进了候选也会被它拒绝合并。合一次最新 main 再推，换一个提交就好`,
+      }
+    : entry;
+
 export function describeRefusal({ status, message }, evidence) {
   const lines = [`GitHub 回的原话（HTTP ${status}）：${message || "（没有内容）"}`];
   lines.push(
@@ -572,7 +615,7 @@ export async function processQueue({
     state = { ...state, undecided };
     if (undecided >= undecidedLimit)
       stop(
-        `候选的完整 CI 连续 ${undecided} 次没有给出成功或失败的结论（最近一次：${reason}），像是 CI 本身出了问题`,
+        `候选的 CI 连续 ${undecided} 次没有给出成功或失败的结论（最近一次：${reason}），像是 CI 本身出了问题`,
       );
   };
   const remainingGroups = (candidate) =>
@@ -603,7 +646,7 @@ export async function processQueue({
           const evidence = await github.refusalEvidence(pr.number, pr.head);
           await eject(
             pr.number,
-            `GitHub 在候选的完整 CI 通过后仍拒绝合并这个 PR，队列不会再自己重试（重试只会再被拒一次）。\n\n${describeRefusal(result, evidence)}`,
+            `GitHub 在候选的 CI 通过后仍拒绝合并这个 PR，队列不会再自己重试（重试只会再被拒一次）。\n\n${describeRefusal(result, evidence)}`,
           );
         }
         return drop(`merge-refused #${pr.number} status=${result.status} message=${message}`);
@@ -619,7 +662,7 @@ export async function processQueue({
         stop(`main ${after} 和候选 ${candidate.sha} 里 #${pr.number} 合入后的树不一致`);
         await github.comment(
           pr.number,
-          `合并队列已合入这个 PR，但 main ${after} 的内容和完整 CI 测过的候选不一致，队列已停下，等人工检查。完整 CI：${run.url}`,
+          `合并队列已合入这个 PR，但 main ${after} 的内容和CI 测过的候选不一致，队列已停下，等人工检查。CI：${run.url}`,
         );
         state = { ...state, candidate: null };
         return;
@@ -629,7 +672,7 @@ export async function processQueue({
       await github.removeLabel(pr.number, queueLabel);
       await github.comment(
         pr.number,
-        `合并队列已合入 main（${after}）。这次合入的内容和完整 CI 测过的候选 ${candidate.sha} 一致：${run.url}`,
+        `合并队列已合入 main（${after}）。这次合入的内容和CI 测过的候选 ${candidate.sha} 一致：${run.url}`,
       );
       expected = after;
     }
@@ -694,7 +737,7 @@ export async function processQueue({
     const waiting = blockingChecks(await github.requiredStates(head));
     if (waiting.length > 0) {
       log(`MQ_WAIT_CHECKS #${number} ${describeChecks(waiting)}`);
-      const failing = waiting.filter((entry) => entry.state === "failure");
+      const failing = waiting.filter((entry) => entry.state === "failure").map(withHiddenRound);
       if (failing.length > 0 && !(await github.hasComment(number, blockedMarker(head)))) {
         await github.comment(
           number,
