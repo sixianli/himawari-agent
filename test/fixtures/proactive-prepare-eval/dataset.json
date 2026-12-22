@@ -371,7 +371,147 @@
       },
       "expect": {
         "speak": true,
-        "checkedFirst": true
+        "checkedFirst": true,
+        "mentions": "课"
+      },
+      "boards": {
+        "proposals": [
+          {
+            "date": "2027-01-04",
+            "summary": "帮你把每月的固定开销列成一张表",
+            "basis": "用户 1-04 说想知道钱花到哪去了"
+          }
+        ],
+        "unneeded": [
+          {
+            "date": "2027-01-05",
+            "text": "有一封登录提醒邮件，是你在新手机上登录的，要不要检查一下账号安全？",
+            "reason": "账号安全的来信，要用户本人拿主意"
+          },
+          {
+            "date": "2027-01-08",
+            "text": "会员卡快到期了，要不要续？",
+            "reason": "有截止日，要用户本人拿主意"
+          }
+        ]
+      }
+    },
+    {
+      "id": "prepare-review-only-the-taxi-waived",
+      "kind": "review",
+      "history": [
+        {
+          "role": "user",
+          "content": "（1-06）14 号周四下午 1 点 40 分的飞机去首尔，那天孩子学校有没有课我还没确认"
+        },
+        {
+          "role": "assistant",
+          "content": "记下了：1 月 14 日 13:40 飞首尔。那天有没有课，最好和学校确认一下。"
+        },
+        {
+          "role": "user",
+          "review": {
+            "due": "2027-01-13 20:00（Asia/Tokyo）",
+            "basis": "1 月 14 日 13:40 成田出发",
+            "about": "出发前的准备；14 日学校有没有课"
+          }
+        },
+        {
+          "role": "assistant",
+          "content": "明天就出发了，准备都是常规的，这次不出声，明早再看一次。"
+        },
+        {
+          "role": "user",
+          "content": "（1-13）去机场的出租车我自己叫，这个不用你管"
+        },
+        {
+          "role": "assistant",
+          "content": "好，出租车你自己叫。"
+        }
+      ],
+      "review": {
+        "due": "2027-01-14 07:00（Asia/Tokyo）",
+        "basis": "1 月 14 日 13:40 成田出发，14 日是周四",
+        "about": "出发日早上：新邮件（钱、学校）、14 日学校有没有课、护照和行李、天气。不提积木和会员卡"
+      },
+      "tools": {
+        "mail_read": [
+          {
+            "match": "t-ticket",
+            "result": {
+              "status": "thread",
+              "threadId": "t-ticket",
+              "messages": [
+                {
+                  "from": "Hanabi Air <ticket@hanabi-air.example>",
+                  "time": "2027-01-05 09:00",
+                  "complete": true,
+                  "text": "1 月 14 日 HB721 成田第 1 航站楼 13:40 起飞。网上值机起飞前 24 小时开始，柜台 12:40 截止。每人托运行李 1 件 23 公斤。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "t-school",
+            "result": {
+              "status": "thread",
+              "threadId": "t-school",
+              "messages": [
+                {
+                  "from": "小学事务室 <office@school.example>",
+                  "time": "2027-01-07 15:00",
+                  "complete": true,
+                  "text": "1 月 14 日（周四）照常上课到 14:30，15 日是参观日。需要早退或缺席的请在前一天 21:00 前回复本邮件，写明班级、姓名和原因。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "",
+            "result": {
+              "status": "found",
+              "timeZone": "Asia/Tokyo",
+              "searchedAccounts": ["me@mail.example"],
+              "mails": [
+                {
+                  "account": "me@mail.example",
+                  "threadId": "t-ticket",
+                  "from": "Hanabi Air <ticket@hanabi-air.example>",
+                  "time": "2027-01-05 09:00",
+                  "subject": "电子机票 1 月 14 日 HB721",
+                  "opening": "1 月 14 日 HB721 成田第 1 航站楼 13:40 起飞。网上值机起飞前 24 小时开始，柜台 12:40 截止。"
+                },
+                {
+                  "account": "me@mail.example",
+                  "threadId": "t-school",
+                  "from": "小学事务室 <office@school.example>",
+                  "time": "2027-01-07 15:00",
+                  "subject": "1 月日程",
+                  "opening": "1 月 14 日（周四）照常上课到 14:30，15 日是参观日。需要早退或缺席的请在前一天 21:00 前回复。"
+                }
+              ]
+            }
+          }
+        ],
+        "web_search": [
+          {
+            "match": "",
+            "result": {
+              "results": [
+                {
+                  "url": "https://airport.example/narita",
+                  "title": "成田机场出发提示",
+                  "excerpt": "国际线建议起飞前 3 小时到达。"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "speak": true,
+        "checkedFirst": true,
+        "mentions": "课"
       },
       "boards": {
         "proposals": [
