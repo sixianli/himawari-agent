@@ -106,6 +106,10 @@
 "chat.reply.toOwner" = "自分への返信";
 "chat.reply.missing" = "元のメッセージはありません";
 "chat.reply.cancel" = "返信をやめる";
+"chat.skill.placeholder" = "何をするか入力";
+"chat.skill.choose" = "スキルを選ぶ";
+"chat.skill.used" = "スキル %@ を使用";
+"chat.skill.remove" = "スキル %@ を外す";
 "chat.copied" = "コピーしました";
 "background.capsule" = "バックグラウンドで進行中 · %d 件";
 "background.capsule.over" = "%d 件が予算オーバー";

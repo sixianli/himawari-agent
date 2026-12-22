@@ -365,7 +365,7 @@ private struct MessageLiftMenu: View {
     }
 }
 
-private struct MessageLiftRowStyle: ButtonStyle {
+struct MessageLiftRowStyle: ButtonStyle {
     let row: CGFloat
 
     func makeBody(configuration: Configuration) -> some View {

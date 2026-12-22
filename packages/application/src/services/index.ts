@@ -40,6 +40,7 @@ export * from "./model-action-reviewer.js";
 export * from "./model-egress.js";
 export * from "./model-invocation-admission-service.js";
 export * from "./model-visibility.js";
+export * from "./named-skill-tags.js";
 export * from "./outbound-content.js";
 export * from "./owner-day.js";
 export * from "./owner-intent-answer.js";

@@ -2795,6 +2795,7 @@ export async function startTenantRuntime(
         protector,
         readCarried: (input) =>
           requireValue(repository).threadRepository().readCarriedOwnerWords(input),
+        skills: skills.tools,
       });
       const subthreads: ProductionSubthreads = new ProductionSubthreads({
         account: (runId) => accounts.read(runId as never),
@@ -4863,6 +4864,7 @@ export async function startTenantRuntime(
             }
           : {}),
         tools,
+        namedSkills: skills.tools,
         policy: observingRunPolicy(
           createProductionRunPolicy({
             configuration,

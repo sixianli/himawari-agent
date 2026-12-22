@@ -1,4 +1,9 @@
-import type { RuntimeToolDescriptor, RuntimeToolInvocation } from "@himawari-agent/application";
+import type {
+  NamedSkill,
+  NamedSkillPort,
+  RuntimeToolDescriptor,
+  RuntimeToolInvocation,
+} from "@himawari-agent/application";
 import {
   TOOL_RESULT_SKILL_DIGEST,
   TOOL_RESULT_SKILL_INVALID,
@@ -11,6 +16,7 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import {
   type ProductionSkillBook,
+  type SkillContent,
   SkillDigestError,
   type SkillListing,
 } from "./production-skill-book.js";
@@ -61,6 +67,14 @@ export function skillToolDescriptors(): readonly RuntimeToolDescriptor[] {
   ];
 }
 
+function listedFiles(files: readonly SkillFile[]): readonly string[] {
+  return files
+    .map((file) => file.path)
+    .filter((file) => !NOT_FOR_THE_MODEL.has(file))
+    .sort((left, right) => (left < right ? -1 : 1))
+    .slice(0, FILE_LISTING_LIMIT);
+}
+
 export interface SkillPlacement {
   readonly runId: string;
   readonly name: string;
@@ -82,7 +96,7 @@ interface PlacedSkill {
   readonly note?: string;
 }
 
-export class ProductionSkillTools {
+export class ProductionSkillTools implements NamedSkillPort {
   readonly #options: ProductionSkillToolsOptions;
 
   constructor(options: ProductionSkillToolsOptions) {
@@ -155,17 +169,37 @@ export class ProductionSkillTools {
       title: skill.title,
       ...(skill.version === null ? {} : { version: skill.version }),
       directory,
-      files: content.files
-        .map((file) => file.path)
-        .filter((file) => !NOT_FOR_THE_MODEL.has(file))
-        .sort((left, right) => (left < right ? -1 : 1))
-        .slice(0, FILE_LISTING_LIMIT),
+      files: listedFiles(content.files),
       ...(note === undefined ? {} : { note }),
       content: skillText(content.files),
     };
   }
 
-  async #content(skill: SkillListing) {
+  async readNamedSkill(input: {
+    readonly name: string;
+    readonly runId: string;
+  }): Promise<NamedSkill | undefined> {
+    const { book } = this.#options;
+    const skill = await book.find(input.name);
+    if (!skill?.enabled || skill.broken) return undefined;
+    let content: SkillContent;
+    try {
+      content = await this.#content(skill);
+    } catch (error) {
+      if (error instanceof SkillToolError) return undefined;
+      throw error;
+    }
+    await book.recordRead({
+      name: skill.name,
+      version: skill.version,
+      runId: input.runId,
+      toolCallId: `named:${skill.name}`,
+      now: this.#options.now(),
+    });
+    return { text: skillText(content.files), files: listedFiles(content.files) };
+  }
+
+  async #content(skill: SkillListing): Promise<SkillContent> {
     const { book } = this.#options;
     try {
       if (skill.version === null && skill.bundled) return await book.bundledContent(skill.bundled);

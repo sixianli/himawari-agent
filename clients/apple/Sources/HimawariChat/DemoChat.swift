@@ -613,6 +613,20 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static let namableSkills = [
+        NamedSkill(name: "expense-report", title: "做报销表", description: "把收据整理成报销表时用"),
+        NamedSkill(name: "documents", title: "做文档", description: "做 Word、Excel、PDF，或读 PDF 时用"),
+    ]
+
+    public static func skillNamed() -> DemoChatState {
+        let start = todayAt(14, 48)
+        return osaka(
+            messages: [message("m1", 1, role: "owner", at: start), message("m2", 2, role: "agent", at: start.addingTimeInterval(13))],
+            runs: [],
+            texts: ["text:m1": NamedSkill.compose(namableSkills.first, text: "这个月的收据也做一份"), "text:m2": "做好了，12 张收据，分类小计都在表里。"]
+        )
+    }
+
     public static func formatted() -> DemoChatState {
         let start = todayAt(14, 48)
         return osaka(
