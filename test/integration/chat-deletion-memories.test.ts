@@ -354,7 +354,7 @@ describe("[ADR-0375] the deletion service", () => {
     await open();
     now = new Date(Date.parse(now) + 3_600_000).toISOString();
     expect(await everywhere("zyxquartz")).not.toEqual([]);
-    await service({ list: chatDeletionListFile(listFile()) }).sweep();
+    await service({ list: chatDeletionListFile(listFile()) }).redoListed();
     const trashOnly = ["trash:agent-2", "trash:owner-2"];
     expect(await everywhere("zyxquartz")).toEqual(trashOnly);
     expect(await everywhere("qwvolcano")).toEqual(trashOnly);

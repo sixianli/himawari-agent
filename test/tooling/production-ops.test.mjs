@@ -3192,7 +3192,9 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     );
     expect(child.stdout).not.toContain("secret-bucket");
     expect(child.stdout).not.toContain("secret dinner");
-    expect(readFileSync(calls, "utf8")).toBe(`--settings ${settings} status\n`);
+    expect(readFileSync(calls, "utf8")).toBe(
+      `--settings ${settings} status\n--settings ${settings} expiring --max-days 30\n`,
+    );
     expect(child.stdout).toContain("OPS_DONE");
   });
 

@@ -21,6 +21,7 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { BudgetedModel } from "../../apps/agent-service/src/budgeted-model.js";
+import { ProductionChatDeletionControl } from "../../apps/agent-service/src/production-chat-deletion-control.js";
 import { ProductionChatMentions } from "../../apps/agent-service/src/production-chat-mentions.js";
 import { ChatDeletionStore } from "../../packages/persistence-sqlite/src/chat-deletion/chat-deletion-store.ts";
 
@@ -409,7 +410,22 @@ describe("[ADR-0375] finding later rounds about the same thing before deleting",
       newId: () => "mentions",
       clock: { now: () => NOW },
     });
-    return { asked, find: (round: number) => finder.find(TALK, [`owner-${round}`]) };
+    const control = new ProductionChatDeletionControl({
+      configuration: {} as never,
+      deletion: {} as never,
+      mentions: finder,
+      clock: { now: () => NOW },
+    });
+    const find = async (round: number) => {
+      const answer = await control.query({
+        type: "chat.deletion.mentions.read",
+        kind: "query",
+        payload: { threadId: TALK, messageIds: [`owner-${round}`] },
+      } as never);
+      if (answer.type !== "chat.deletion.mentions.snapshot") throw new Error(answer.type);
+      return answer.payload.mentions;
+    };
+    return { asked, find };
   }
 
   const idOf = ({ later }: Asked, text: string) =>

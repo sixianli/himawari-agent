@@ -135,7 +135,10 @@ import {
   type ProductionBrowserTools,
 } from "./production-browser-tools.js";
 import { ProductionChatDeletion } from "./production-chat-deletion.js";
-import { ProductionChatDeletionControl } from "./production-chat-deletion-control.js";
+import {
+  PRODUCTION_CHAT_DELETION_OPERATIONS,
+  ProductionChatDeletionControl,
+} from "./production-chat-deletion-control.js";
 import { productionChatFiles } from "./production-chat-files.js";
 import {
   ProductionChatMentions,
@@ -824,6 +827,7 @@ function routeOptions(
         ...(searchAvailable ? PRODUCTION_SEARCH_OPERATIONS : []),
         ...(searchAvailable ? PRODUCTION_MEMORY_SEARCH_OPERATIONS : []),
         ...PRODUCTION_DATA_EXPORT_OPERATIONS,
+        ...(memoryAvailable ? PRODUCTION_CHAT_DELETION_OPERATIONS : []),
         ...PRODUCTION_FILES_OPERATIONS,
         ...PRODUCTION_SPOKEN_DECISION_OPERATIONS,
         ...PRODUCTION_LOGIN_DEVICE_OPERATIONS,
@@ -2113,6 +2117,7 @@ export async function createProductionHttpComposition(
       }),
     }),
     listen: async () => {
+      await chatDeletion?.redoListed();
       if (unixSocketPath === undefined) {
         if (httpConfiguration.listenSocketPath !== undefined)
           compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);

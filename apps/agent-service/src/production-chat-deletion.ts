@@ -160,6 +160,12 @@ export class ProductionChatDeletion {
     });
   }
 
+  async redoListed(): Promise<void> {
+    await this.#inTurn(() => this.#applyList()).catch((error: unknown) =>
+      this.#warn("chat.deletion.list_not_applied", null, error),
+    );
+  }
+
   start(): void {
     if (this.#timer) return;
     const tick = () => {
