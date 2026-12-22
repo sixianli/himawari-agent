@@ -10,7 +10,7 @@ import type {
   DeveloperBlock,
   DeveloperRow,
 } from "@himawari-agent/gateway-contracts";
-import { runVersion, type ScreenContext } from "./context.js";
+import { isChat, runVersion, type ScreenContext } from "./context.js";
 import { causeOf } from "./failed.js";
 import { row, stamp } from "./format.js";
 import { isToolDefinition, partScales } from "./part-sizes.js";
@@ -558,7 +558,13 @@ export function runScreen(context: ScreenContext): DeveloperBlock[] {
   const inputAll = usage.reduce((sum, call) => sum + (call.inputTokens ?? 0), 0);
   const hitAll = usage.reduce((sum, call) => sum + (call.cacheReadTokens ?? 0), 0);
   return [
-    { kind: "text", label: "问题", body: input.question ?? "—", style: "answer", mark: null },
+    {
+      kind: "text",
+      label: input.fact && !isChat(input.fact) ? "这一轮为了" : "问题",
+      body: input.question ?? "—",
+      style: "answer",
+      mark: null,
+    },
     { kind: "text", label: result.label, body: result.body, style: "answer", mark: null },
     {
       kind: "stack",

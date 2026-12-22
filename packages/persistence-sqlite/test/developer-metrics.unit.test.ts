@@ -251,6 +251,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           denied: 1,
           failureCode: null,
           questionRef: "p",
+          subthreadTitle: null,
         },
         {
           id: "r-inbox",
@@ -265,6 +266,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           denied: 0,
           failureCode: null,
           questionRef: "p",
+          subthreadTitle: null,
         },
       ]);
       expect(facts.calls.map((call) => call.invocationId)).toEqual([
@@ -1038,6 +1040,9 @@ describe("machine load and feature use read for the developer server and feature
       subthread("sub-failed", "returned", null);
       subthread("sub-stuck", "open", inside);
       subthread("sub-stopped", "stopped", null);
+      database
+        .prepare("UPDATE subthreads SET title = '查航班' WHERE thread_id = 'sub-failed'")
+        .run();
       for (const [id, thread, status, createdAt] of [
         ["child-1", "sub-failed", "completed", "2026-12-03T00:01:00.000Z"],
         ["child-2", "sub-failed", "failed", "2026-12-03T00:02:00.000Z"],
@@ -1072,6 +1077,15 @@ describe("machine load and feature use read for the developer server and feature
         until: UNTIL,
         spendSince: MONTH,
       });
+      expect(
+        facts.runs
+          .filter((run) => run.id.startsWith("child-"))
+          .map((run) => [run.id, run.subthreadTitle]),
+      ).toEqual([
+        ["child-1", "查航班"],
+        ["child-2", "查航班"],
+        ["child-3", "m"],
+      ]);
       expect(facts.usage).toEqual({
         undoneMemoryBatches: [{ id: "b-in", kind: "dream", undoneAt: inside, runId: "run-dream" }],
         approvals: [

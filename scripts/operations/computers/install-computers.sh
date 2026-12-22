@@ -4,7 +4,7 @@ usage() {
   cat >&2 <<'TEXT'
 usage: bash install-computers.sh ensure --release <release prefix>
        bash install-computers.sh prepare
-       bash install-computers.sh render --release <release prefix> --image-digest <sha256:...> --group-id <gid> --config <file> --unit <file>
+       bash install-computers.sh render --release <release prefix> --image-digest <sha256:...> --project-image-digest <sha256:...> --group-id <gid> --config <file> --unit <file>
        bash install-computers.sh status
 TEXT
   exit 64
@@ -17,6 +17,7 @@ repo="$(cd "$here/../../.." && pwd)"
 settings="$here/settings.json"
 release=""
 digest=""
+project_digest=""
 group_id=""
 config_out=""
 unit_out=""
@@ -24,6 +25,7 @@ while [[ "$#" -gt 0 ]]; do
   case "$1" in
     --release) release="${2:-}"; shift 2 ;;
     --image-digest) digest="${2:-}"; shift 2 ;;
+    --project-image-digest) project_digest="${2:-}"; shift 2 ;;
     --group-id) group_id="${2:-}"; shift 2 ;;
     --config) config_out="${2:-}"; shift 2 ;;
     --unit) unit_out="${2:-}"; shift 2 ;;
@@ -38,11 +40,11 @@ for key in sys.argv[2].split("."): value=value[key]
 print(value)' "$settings" "$1"; }
 
 render() {
-  /usr/bin/python3 -I "$here/render.py" "$settings" "$release" "$digest" "$group_id" "$config_out" "$unit_out"
+  /usr/bin/python3 -I "$here/render.py" "$settings" "$release" "$digest" "$project_digest" "$group_id" "$config_out" "$unit_out"
 }
 
 if [[ "$mode" == render ]]; then
-  [[ -n "$release" && -n "$digest" && -n "$group_id" && -n "$config_out" && -n "$unit_out" ]] || usage
+  [[ -n "$release" && -n "$digest" && -n "$project_digest" && -n "$group_id" && -n "$config_out" && -n "$unit_out" ]] || usage
   render
   exit 0
 fi
@@ -54,6 +56,7 @@ docker_bin="$(setting paths.docker)"
 node_bin="$(setting paths.node)"
 service_group="$(setting serviceGroup)"
 repository="$(setting image.repository)"
+project_repository="$(setting image.projectRepository)"
 
 if [[ "$mode" == status ]]; then
   systemctl is-active himawari-computers.service || true
@@ -109,8 +112,10 @@ fi
 "$docker_bin" info --format '{{json .Runtimes}}' | grep -q '"runsc"' || refuse GVISOR_NOT_REGISTERED "docker does not list runsc" 3
 
 step image
-tag="$repository:$(git -C "$repo" rev-parse --short=12 HEAD 2>/dev/null || date +%Y%m%d%H%M%S)"
-"$docker_bin" build -q -t "$tag" "$repo/packages/runtime-sandbox/computer-image" >/dev/null
+version="$(git -C "$repo" rev-parse --short=12 HEAD 2>/dev/null || date +%Y%m%d%H%M%S)"
+tag="$repository:$version"
+project_tag="$project_repository:$version"
+"$docker_bin" build -q --target computer -t "$tag" "$repo/packages/runtime-sandbox/computer-image" >/dev/null
 digest="$("$docker_bin" image inspect --format '{{.Id}}' "$tag")"
 "$docker_bin" run --rm --runtime=runsc --network none "$digest" sh -c 'node --version && test -x /usr/local/bin/himawari-browser' >/dev/null || refuse IMAGE_CHECK_FAILED "$tag" 3
 for selftest in "$repo"/apps/agent-service/src/skills/*/selftest.sh; do
@@ -119,8 +124,13 @@ for selftest in "$repo"/apps/agent-service/src/skills/*/selftest.sh; do
   "$docker_bin" run --rm --runtime=runsc --network none -v "$(dirname "$selftest"):/opt/himawari/skill:ro" "$digest" sh /opt/himawari/skill/selftest.sh >/dev/null || refuse SKILL_SELFTEST_FAILED "$skill $tag" 3
 done
 
+"$docker_bin" build -q --target project -t "$project_tag" "$repo/packages/runtime-sandbox/computer-image" >/dev/null
+project_digest="$("$docker_bin" image inspect --format '{{.Id}}' "$project_tag")"
+"$docker_bin" run --rm --runtime=runsc --network none "$project_digest" sh -c 'pi --version && gh --version && git --version && make --version && test -x /usr/bin/tini' >/dev/null || refuse PROJECT_IMAGE_CHECK_FAILED "$project_tag" 3
+
 if [[ "$mode" == prepare ]]; then
   echo "COMPUTERS_PREPARED image=$digest"
+  echo "COMPUTERS_PREPARED_PROJECT image=$project_digest"
   exit 0
 fi
 
@@ -159,6 +169,8 @@ systemctl is-active --quiet himawari-computers.service || { journalctl -u himawa
 [[ "$(stat -c %g "$socket_path")" == "$group_id" ]] || refuse SOCKET_GROUP "$socket_path" 4
 
 step prune
-"$docker_bin" image ls --format '{{.Repository}}:{{.Tag}}' "$repository" | grep -v -x -F "$tag" | xargs -r "$docker_bin" image rm >/dev/null 2>&1 || true
+for kept in "$tag" "$project_tag"; do
+  "$docker_bin" image ls --format '{{.Repository}}:{{.Tag}}' "${kept%:*}" | grep -v -x -F "$kept" | xargs -r "$docker_bin" image rm >/dev/null 2>&1 || true
+done
 
-echo "COMPUTERS_READY image=$digest release=$release"
+echo "COMPUTERS_READY image=$digest project_image=$project_digest release=$release"
