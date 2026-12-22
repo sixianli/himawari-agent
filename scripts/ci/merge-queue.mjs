@@ -3,6 +3,7 @@ import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { generatedCommitMessage, generatedFromLogs, loadGenerators } from "./generated-files.mjs";
 
 export const queueLabel = "merge-queue";
 export const failedLabel = "merge-queue-failed";
@@ -11,6 +12,8 @@ export const candidatePrefix = "mq/";
 export const queueGateFiles = [
   ".github/workflows/merge-queue.yml",
   "scripts/ci/merge-queue.mjs",
+  "scripts/ci/generated-files.mjs",
+  "ci/generated-files.json",
   "ci/policy.json",
   "ci/policy.schema.json",
   "scripts/ci/check-policy.mjs",
@@ -129,7 +132,11 @@ export function validateState(value) {
         (candidate.runId === null || isPositive(candidate.runId)) &&
         Array.isArray(candidate.prs) &&
         candidate.prs.length > 0 &&
-        candidate.prs.every((pr) => isPositive(pr.number) && isSha(pr.head) && isSha(pr.tree)),
+        candidate.prs.every((pr) => isPositive(pr.number) && isSha(pr.head) && isSha(pr.tree)) &&
+        (candidate.generated === undefined ||
+          (Array.isArray(candidate.generated) &&
+            candidate.generated.length > 0 &&
+            candidate.generated.every((file) => typeof file === "string"))),
       "MQ_STATE_CANDIDATE",
     );
   }
@@ -151,13 +158,13 @@ const GIT_RETRY_WAITS_MS = [5000, 10000, 20000];
 const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 export function createRepo({ cwd, remote = "origin", env = process.env, sleep = sleepSync }) {
-  const run = (args, { allowFail = false, input, dir = cwd } = {}) => {
+  const run = (args, { allowFail = false, input, dir = cwd, variables = {} } = {}) => {
     const once = () =>
       spawnSync("git", args, {
         cwd: dir,
         encoding: "utf8",
         input,
-        env: { ...env, ...botIdentity, GIT_TERMINAL_PROMPT: "0" },
+        env: { ...env, ...botIdentity, ...variables, GIT_TERMINAL_PROMPT: "0" },
         maxBuffer: 64 * 1024 * 1024,
       });
     let result = once();
@@ -224,6 +231,34 @@ export function createRepo({ cwd, remote = "origin", env = process.env, sleep = 
         rmSync(dir, { recursive: true, force: true });
       }
     },
+    fetchCandidate: (branch) => fetchRef(`refs/heads/${branch}`, "refs/mq/candidate"),
+    commitFiles(parent, files, message) {
+      const dir = mkdtempSync(path.join(tmpdir(), "mq-generated-"));
+      const variables = { GIT_INDEX_FILE: path.join(dir, "index") };
+      try {
+        run(["read-tree", parent], { variables });
+        for (const [file, content] of files) {
+          const change =
+            content === null
+              ? ["--force-remove", "--", file]
+              : [
+                  "--add",
+                  "--cacheinfo",
+                  `100644,${run(["hash-object", "-w", "--stdin"], { input: content })},${file}`,
+                ];
+          run(["update-index", ...change], { variables });
+        }
+        const tree = run(["write-tree"], { variables });
+        if (tree === run(["rev-parse", `${parent}^{tree}`])) return null;
+        return run(["commit-tree", tree, "-p", parent], { input: message });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    commitTree: (parent, tree, message) =>
+      run(["commit-tree", tree, "-p", parent], { input: message }),
+    pushMain: (sha) => run(["push", "--quiet", remote, `${sha}:refs/heads/main`]),
+    message: (commit) => run(["show", "-s", "--format=%B", commit]),
     candidateBranches: () =>
       run(["ls-remote", "--heads", remote, `refs/heads/${candidatePrefix}*`])
         .split("\n")
@@ -319,6 +354,17 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
     }
   };
   const get = (route) => retrying(async () => (await call("GET", route)).data);
+  const text = (route) =>
+    retrying(async () => {
+      const response = await request(`https://api.github.com/repos/${repository}${route}`, {
+        headers: { Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28" },
+      });
+      if (!response.ok)
+        throw Object.assign(new Error(`MQ_GITHUB_${response.status} GET ${route}`), {
+          status: response.status,
+        });
+      return response.text();
+    });
   const send = (method, route, body, options) => retrying(() => call(method, route, body, options));
   return {
     repository,
@@ -445,6 +491,14 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
         .filter((job) => job.conclusion === "failure" && job.name !== requiredJobName)
         .map((job) => ({ name: job.name, url: job.html_url }));
     },
+    async failedLogs(run) {
+      const data = await get(`/actions/runs/${run.id}/attempts/${run.attempt}/jobs?per_page=100`);
+      return Promise.all(
+        (data.jobs ?? [])
+          .filter((job) => job.conclusion === "failure" && job.name !== requiredJobName)
+          .map((job) => text(`/actions/jobs/${job.id}/logs`)),
+      );
+    },
     async refusalEvidence(number, head) {
       const pull = await get(`/pulls/${number}`);
       const names = requiredContexts.filter((entry) => entry.kind !== "status").map((e) => e.name);
@@ -563,6 +617,7 @@ export async function processQueue({
   repo,
   runTag,
   resume = false,
+  generators = loadGenerators(),
   now = () => Date.now(),
   log = () => {},
 }) {
@@ -657,8 +712,35 @@ export async function processQueue({
       );
       expected = after;
     }
+    if (candidate.generated) {
+      const tested = repo.fetchCandidate(candidate.branch);
+      const commit = repo.commitTree(expected, repo.tree(tested), repo.message(tested));
+      repo.pushMain(commit);
+      log(`MQ_GENERATED_MERGED ${commit} files=${candidate.generated.join(",")}`);
+    }
     repo.deleteBranch(candidate.branch);
     state = { ...state, candidate: null, groups: remainingGroups(candidate) };
+  };
+
+  const regenerate = async (candidate, run) => {
+    if (candidate.generated) return false;
+    const files = generatedFromLogs(await github.failedLogs(run), generators);
+    if (files.size === 0) return false;
+    const tested = repo.fetchCandidate(candidate.branch);
+    if (tested !== candidate.sha) return false;
+    const sha = repo.commitFiles(tested, files, generatedCommitMessage(files));
+    if (!sha) return false;
+    const branch = `${candidatePrefix}${runTag}`;
+    repo.pushBranch(sha, branch);
+    repo.deleteBranch(candidate.branch);
+    await github.dispatch(branch, candidate.base);
+    const generated = [...files.keys()];
+    state = {
+      ...state,
+      candidate: { ...candidate, branch, sha, generated, createdAt: at(), runId: null },
+    };
+    log(`MQ_GENERATED ${branch} ${sha} files=${generated.join(",")}`);
+    return true;
   };
 
   const failCandidate = async (candidate, run) => {
@@ -703,6 +785,7 @@ export async function processQueue({
       return undecidedDrop(`ci-not-judged run=${run.conclusion} required=${required} ${run.url}`);
     state = { ...state, undecided: 0 };
     if (passed) return mergeCandidate(state.candidate, run, main);
+    if (main === candidate.base && (await regenerate(state.candidate, run))) return;
     return failCandidate(state.candidate, run);
   };
 

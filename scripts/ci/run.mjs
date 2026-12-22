@@ -28,6 +28,7 @@ import {
 import { prepareCoverageComparison, retainComparisonEvidence } from "./coverage-comparison.mjs";
 import { coverageProjects, strategyDigest, validateCoveragePolicy } from "./coverage-model.mjs";
 import { execute, sumCounts, vitestCounts } from "./execute.mjs";
+import { generatedFilesVariable } from "./generated-files.mjs";
 import { startHostLoad } from "./host-load.mjs";
 import { isolatedEnvironment, verifyInstalledTools } from "./install-tools.mjs";
 import { signalTraceVariable } from "./kernel-evidence.mjs";
@@ -44,6 +45,7 @@ import { unhandledErrorsReporter } from "./vitest-exit-summary.mjs";
 export const passedThroughEnvironment = [
   "HIMAWARI_TEST_TEMP_ROOT",
   signalTraceVariable,
+  generatedFilesVariable,
   "GITHUB_ACTIONS",
   "GITHUB_EVENT_NAME",
   "GITHUB_EVENT_PATH",

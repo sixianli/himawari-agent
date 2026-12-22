@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseConfig } from "../../scripts/check-repo-hygiene.mjs";
+import { generatedCommitSubject } from "../../scripts/ci/generated-files.mjs";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const script = join(repositoryRoot, "scripts/check-repo-hygiene.mjs");
@@ -117,6 +118,29 @@ describe("repo hygiene check (ADR 0276)", () => {
     expect(result.status).toBe(0);
     expect(result.output).toContain("REPO_HYGIENE_PASSED");
     expect(result.output).toContain("prs=2");
+  });
+
+  it("[ADR-0373] still judges per PR when the queue adds one commit that regenerates files on top, and that commit's name exempts nothing on an ordinary branch", () => {
+    const root = repository({ config: oneKbConfig });
+    const heads = ["pr-1", "pr-2"].map((name) => {
+      git(root, "checkout", "-q", "-b", name, "base");
+      commit(root, { [`${name}-a.bin`]: bytes(900), [`${name}-b.bin`]: bytes(900) });
+      return git(root, "rev-parse", "HEAD").trim();
+    });
+    git(root, "checkout", "-q", "work");
+    for (const [index, head] of heads.entries())
+      git(root, "merge", "-q", "--no-ff", "-m", `merge-queue: #${index + 1} ${head}`, head);
+    writeFileSync(join(root, "generated.txt"), "new\n");
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", generatedCommitSubject);
+    expect(run(root).output).toContain("prs=2");
+    expect(run(root).status).toBe(0);
+
+    const ordinary = repository({ config: oneKbConfig });
+    for (const name of ["a.bin", "b.bin", "c.bin"]) writeFileSync(join(ordinary, name), bytes(900));
+    git(ordinary, "add", "-A");
+    git(ordinary, "commit", "-q", "-m", generatedCommitSubject);
+    expect(run(ordinary).output).toContain("REPO_HYGIENE_CHANGE_TOO_LARGE bytes=2700 limit=2500");
   });
 
   it("still fails a merge-queue candidate when one of its PRs is over the change limit on its own, and names that PR", () => {

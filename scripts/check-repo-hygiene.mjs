@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { generatedCommitSubject } from "./ci/generated-files.mjs";
 
 function currentRoot() {
   return execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
@@ -156,10 +157,11 @@ export function queuedPullRequests(root, base) {
   for (const line of lines) {
     const [, parents, subject] = line.split("\t");
     const [, head, extra] = parents.split(" ");
+    if (!head && subject === generatedCommitSubject) continue;
     if (!head || extra || !subject.startsWith(queueMergePrefix)) return null;
     pulls.push({ number: subject.slice(queueMergePrefix.length).split(" ")[0], head });
   }
-  return pulls.reverse();
+  return pulls.length > 0 ? pulls.reverse() : null;
 }
 
 export function evaluate({ config, changes, tracked, ignored, pulls = null }) {

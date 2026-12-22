@@ -32,6 +32,7 @@ import {
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { settleGenerated } from "../../scripts/ci/generated-files.mjs";
 import { isAgentRequest } from "../fixtures/agent-request.ts";
 import { installTestNodeRuntime, type TestNodeRuntime } from "../fixtures/node-runtime.ts";
 import { readRequestBody } from "../fixtures/request-body.ts";
@@ -1973,8 +1974,6 @@ it("[PR-B] REVERSE: with the production switch turning the freeze off, nothing i
   expect(rows).toEqual([]);
 }, 120_000);
 
-const REVIEWED_PROMPTS_DIRECTORY = path.join(repositoryRoot, "docs/prompts");
-
 async function sentMainThreadPrompt(coding: boolean) {
   const service = await openInstalledMain({ coding });
   const threadId = `thread-reviewed-prompt-${coding ? "coding" : "chat"}`;
@@ -2002,21 +2001,20 @@ async function sentMainThreadPrompt(coding: boolean) {
   }
 }
 
-async function expectReviewedFile(file: string, sent: string) {
-  const target = path.join(REVIEWED_PROMPTS_DIRECTORY, file);
-  if (process.env["PROMPT_DOCS_WRITE"] === "1") await writeFile(target, sent);
+function expectReviewedFile(file: string, sent: string) {
+  const name = `docs/prompts/${file}`;
   expect(
-    await readFile(target, "utf8"),
-    `docs/prompts/${file} 和主对话实际发给模型的不一致：用 PROMPT_DOCS_WRITE=1 重跑这条测试重新生成，再在 PR 里看差异`,
-  ).toBe(sent);
+    settleGenerated([[name, sent]], { write: process.env["PROMPT_DOCS_WRITE"] === "1" }),
+    `${name} 和主对话实际发给模型的不一致：用 PROMPT_DOCS_WRITE=1 重跑这条测试重新生成，再在 PR 里看差异`,
+  ).toEqual([]);
 }
 
 for (const coding of [false, true])
   it(`[F9] docs/prompts holds byte for byte the system prompt and tools the main conversation sends${coding ? " with files and commands" : ""}`, async () => {
     const sent = await sentMainThreadPrompt(coding);
     const suffix = coding ? ".coding" : "";
-    await expectReviewedFile(`main-thread-system-prompt${suffix}.txt`, sent.systemPrompt);
-    await expectReviewedFile(`main-thread-tools${suffix}.json`, sent.tools);
+    expectReviewedFile(`main-thread-system-prompt${suffix}.txt`, sent.systemPrompt);
+    expectReviewedFile(`main-thread-tools${suffix}.json`, sent.tools);
   }, 120_000);
 
 it("[PR-B] renews the frozen prompt once when web search is turned on and once when the model changes, and the next turn can call web_search", async () => {
