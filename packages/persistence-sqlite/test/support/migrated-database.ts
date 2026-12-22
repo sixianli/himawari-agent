@@ -23,13 +23,18 @@ function templateKey(): string {
     .digest("hex");
 }
 
-async function build(databasePath: string): Promise<void> {
+type Migrations = Awaited<ReturnType<typeof loadBundledMigrations>>;
+
+export async function buildMigratedTemplate(
+  databasePath: string,
+  migrations: Migrations,
+): Promise<void> {
   const directory = await mkdtemp(path.join(path.dirname(databasePath), "building-"));
   try {
     const draft = path.join(directory, "product.sqlite");
     const database = openQualifiedDatabase(draft);
     try {
-      applyMigrations(database, await loadBundledMigrations());
+      applyMigrations(database, migrations);
       database.pragma("wal_checkpoint(TRUNCATE)");
     } finally {
       database.close();
@@ -50,7 +55,8 @@ async function sharedTemplate(): Promise<string> {
   );
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const databasePath = path.join(directory, `${templateKey()}.sqlite`);
-  if (!existsSync(databasePath)) await build(databasePath);
+  if (!existsSync(databasePath))
+    await buildMigratedTemplate(databasePath, await loadBundledMigrations());
   return databasePath;
 }
 

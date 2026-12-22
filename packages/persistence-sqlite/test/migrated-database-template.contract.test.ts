@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,7 +8,11 @@ import {
   openQualifiedDatabase,
   type SqliteDatabase,
 } from "../src/index.ts";
-import { openMigratedDatabase } from "./support/migrated-database.ts";
+import {
+  buildMigratedTemplate,
+  migratedDatabaseTemplate,
+  openMigratedDatabase,
+} from "./support/migrated-database.ts";
 
 function shape(database: SqliteDatabase) {
   return {
@@ -41,19 +45,6 @@ describe("tests start from one copy of the migrated product database", () => {
     await rm(directory, { recursive: true, force: true });
   });
 
-  const freshWorker = async () => {
-    vi.stubEnv("TMPDIR", directory);
-    vi.resetModules();
-    return import("./support/migrated-database.ts");
-  };
-  const templates = async () => {
-    const [root] = (await readdir(directory)).filter((name) =>
-      name.startsWith("himawari-sqlite-templates-"),
-    );
-    if (!root) throw new Error("no template directory");
-    return (await readdir(path.join(directory, root))).map((name) => path.join(root, name));
-  };
-
   it("holds exactly what running every migration on an empty file gives", async () => {
     const copied = await openMigratedDatabase(path.join(directory, "copied.sqlite"));
     const migrated = openQualifiedDatabase(path.join(directory, "migrated.sqlite"));
@@ -78,21 +69,29 @@ describe("tests start from one copy of the migrated product database", () => {
     }
   });
 
-  it("leaves one finished template when several test workers start together", async () => {
-    const workers = [await freshWorker(), await freshWorker(), await freshWorker()];
-    await Promise.all(
-      workers.map(({ copyMigratedDatabase }, index) =>
-        copyMigratedDatabase(path.join(directory, `${index}.sqlite`)),
-      ),
-    );
-    expect(await templates()).toHaveLength(1);
+  it("leaves one finished template when several test workers build it together", async () => {
+    const template = path.join(directory, "template.sqlite");
+    const firstTwo = (await loadBundledMigrations()).slice(0, 2);
+    await Promise.all([1, 2, 3].map(() => buildMigratedTemplate(template, firstTwo)));
+    expect(await readdir(directory)).toEqual(["template.sqlite"]);
+    const database = openQualifiedDatabase(template);
+    try {
+      expect(shape(database).ledger).toHaveLength(2);
+    } finally {
+      database.close();
+    }
   });
 
   it("refuses a template that lost a migration instead of testing on it", async () => {
-    const before = await freshWorker();
-    (await before.openMigratedDatabase(path.join(directory, "before.sqlite"))).close();
-    const [template] = await templates();
-    const damaged = openQualifiedDatabase(path.join(directory, template as string));
+    const template = await migratedDatabaseTemplate();
+    const damagedTemplate = path.join(
+      directory,
+      path.basename(path.dirname(template)),
+      path.basename(template),
+    );
+    await mkdir(path.dirname(damagedTemplate));
+    await copyFile(template, damagedTemplate);
+    const damaged = openQualifiedDatabase(damagedTemplate);
     damaged
       .prepare(
         "DELETE FROM schema_migration_ledger WHERE sequence = (SELECT max(sequence) FROM schema_migration_ledger)",
@@ -100,9 +99,11 @@ describe("tests start from one copy of the migrated product database", () => {
       .run();
     damaged.pragma("wal_checkpoint(TRUNCATE)");
     damaged.close();
-    const after = await freshWorker();
+    vi.stubEnv("TMPDIR", directory);
+    vi.resetModules();
+    const worker = await import("./support/migrated-database.ts");
     await expect(
-      after.openMigratedDatabase(path.join(directory, "after.sqlite")),
+      worker.openMigratedDatabase(path.join(directory, "after.sqlite")),
     ).rejects.toMatchObject({ code: "SQLITE_MIGRATION_SNAPSHOT_REQUIRED" });
   });
 });
