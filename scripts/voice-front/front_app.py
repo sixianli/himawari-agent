@@ -237,6 +237,12 @@ class VoiceFront:
         links = [{**target, "seconds": link_seconds(target)} for target in FRONT["link"]]
         return {**self.facts(), "links": links, "status": server_status()}
 
+    @modal.method()
+    def leave(self):
+        import modal.experimental
+
+        modal.experimental.stop_fetching_inputs()
+
     @modal.exit()
     def stop(self):
         self.server.terminate()

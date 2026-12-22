@@ -4,6 +4,7 @@ import time
 import wave
 from pathlib import Path
 
+import budget
 import gates
 import plan
 
@@ -50,44 +51,38 @@ def deployed():
     return modal.Cls.from_name(plan.load("front.json")["app"], "VoiceFront")()
 
 
-def monthly_limit(environment_id):
-    from modal._utils.async_utils import synchronizer
-    from modal.client import _Client
-    from modal_proto import api_pb2
+def spending(options):
+    from modal import Workspace
 
-    async def ask():
-        client = await _Client.from_env()
-        return await client._stub.EnvironmentGetBudget(
-            api_pb2.EnvironmentGetBudgetRequest(environment_id=environment_id)
-        )
-
-    return synchronizer.create_blocking(ask, name="ask")()
+    billing = Workspace.from_context().billing
+    month = billing.summary()
+    machine = plan.load("front.json")["machine"]
+    planned = budget.most_it_can_cost(dict(billing.rates()), machine, options.gpu_minutes)
+    return month, planned
 
 
 def account(options):
-    from modal import Workspace
     from modal.environments import list_environments
     from modal_proto import api_pb2
 
     for place in list_environments():
-        facts = {
-            "environment": place.name,
-            "role": api_pb2.EnvironmentRole.Name(place.effective_role),
-            "monthlyBudgetUsd": place.cycle_budget_dollars
-            if place.HasField("cycle_budget_dollars")
-            else None,
-            "monthlyLimitUsd": place.effective_cycle_spend_limit,
-            "usedThisMonthUsd": place.current_cycle_usage,
-            "limitReached": place.spend_limit_reached,
-        }
-        print(json.dumps(facts, ensure_ascii=False), flush=True)
-        try:
-            print("budget", monthly_limit(place.environment_id), flush=True)
-        except Exception as error:
-            print("budget", type(error).__name__, error, flush=True)
-    billing = Workspace.from_context().billing
-    print(json.dumps({name: str(rate) for name, rate in billing.rates().items()}, indent=1))
-    print(billing.summary())
+        print(place.name, api_pb2.EnvironmentRole.Name(place.effective_role), flush=True)
+    month, planned = spending(options)
+    facts = {
+        "usedThisMonthUsd": month.metered_cost,
+        "outOfPocketUsd": month.billed_cost,
+        "creditsUsedUsd": month.adjustments.get("Credits"),
+        "thisRunAtMostUsd": round(planned, 2),
+    }
+    print(json.dumps(facts, default=str), flush=True)
+    refused = budget.refusal(
+        month.metered_cost,
+        planned,
+        month.billed_cost,
+        plan.load("front.json")["monthlyCapUsd"],
+    )
+    if options.gpu_minutes and refused:
+        raise SystemExit(refused)
 
 
 def prepare(options):
@@ -97,9 +92,9 @@ def prepare(options):
     print(json.dumps(fetch.remote(), ensure_ascii=False))
 
 
-def wait_until_off(front, patience=600):
+def wait_until_off(method, patience=600):
     waited = time.monotonic()
-    while front.connect.get_current_stats().num_total_runners > 0:
+    while method.get_current_stats().num_total_runners > 0:
         if time.monotonic() - waited > patience:
             raise SystemExit("上一台显卡一直没关，不能量冷启动")
         time.sleep(2)
@@ -136,11 +131,12 @@ def connect(options):
     for index in range(options.trials):
         if index:
             time.sleep(options.gap_minutes * 60)
-        wait_until_off(front)
+        wait_until_off(front.connect)
         trial = meter.run(connect_once, front, min(startup, max(meter.left, 1)))
         trials.append(trial)
         save(path, trials)
         print(json.dumps(trial, ensure_ascii=False), flush=True)
+    wait_until_off(front.connect)
 
 
 def store_call(folder, result):
@@ -169,6 +165,8 @@ def talk(options):
         result = meter.ask(front.talk, call, words, cases["pace"])
         store_call(options.out / "calls", {**result, "kind": call["kind"]})
         print(call["id"], len(result["utterances"]), result["sound"][:2], flush=True)
+    front.leave.remote()
+    wait_until_off(front.leave)
 
 
 def judge(options):
@@ -218,7 +216,7 @@ def main():
     parser.add_argument("work", choices=["account", "prepare", "connect", "talk", "judge", "score"])
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--cache", default="/tmp/voice-front-speech")
-    parser.add_argument("--gpu-minutes", type=float, default=60)
+    parser.add_argument("--gpu-minutes", type=float, default=0)
     parser.add_argument("--trials", type=int, default=1)
     parser.add_argument("--gap-minutes", type=float, default=0)
     parser.add_argument("--only", default="")

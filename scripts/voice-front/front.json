@@ -20,11 +20,13 @@
       "file": "nemotron-3.5-asr-streaming-0.6b.nemo"
     }
   },
+  "monthlyCapUsd": 30,
   "machine": {
     "gpu": "L40S",
     "cpu": 4,
     "memoryMiB": 32768,
     "region": "ap",
+    "regionMultiplier": 1.15,
     "scaledownSeconds": 120,
     "startupSeconds": 1800,
     "callSeconds": 900

@@ -1,9 +1,11 @@
 import sys
 import unittest
+from decimal import Decimal
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import budget
 import gates
 import measure
 import plan
@@ -152,6 +154,30 @@ class Plan(unittest.TestCase):
     def test_case_names_are_unique(self):
         names = [item["id"] for item in self.calls]
         self.assertEqual(len(names), len(set(names)))
+
+
+class Budget(unittest.TestCase):
+    rates = {
+        "gpu_hour_cost_l40s": "1.99000",
+        "cpu_hour_cost": "0.04730",
+        "mem_gib_hour_cost": "0.00800",
+    }
+    machine = plan.load("front.json")["machine"]
+
+    def test_the_whole_machine_is_priced_with_the_region(self):
+        self.assertAlmostEqual(float(budget.hourly_usd(self.rates, self.machine)), 2.8, places=2)
+
+    def test_the_idle_tail_is_part_of_what_a_run_can_cost(self):
+        hour = budget.hourly_usd(self.rates, self.machine)
+        planned = budget.most_it_can_cost(self.rates, self.machine, 58)
+        self.assertAlmostEqual(float(planned), float(hour))
+
+    def test_a_run_that_could_pass_the_free_credit_is_refused(self):
+        self.assertIsNone(budget.refusal(Decimal(27), Decimal(3), Decimal(0), 30))
+        self.assertIn("不开显卡", budget.refusal(Decimal(27), Decimal("3.01"), Decimal(0), 30))
+
+    def test_any_out_of_pocket_charge_stops_every_run(self):
+        self.assertIn("自付", budget.refusal(Decimal(1), Decimal(1), Decimal("0.01"), 30))
 
 
 if __name__ == "__main__":

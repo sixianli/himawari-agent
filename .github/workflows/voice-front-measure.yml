@@ -75,9 +75,11 @@ jobs:
         run: |
           python scripts/voice-front/test_voice_front.py
           python scripts/voice-front/test_call.py
-      - name: 查账号：权限、每月上限、本月已用
+      - name: 查账号：权限、本月已用；这次最多会用的加上去超过每月送的额度就停
         working-directory: scripts/voice-front
-        run: python measure.py account --out "$OUT"
+        env:
+          GPU_MINUTES: ${{ inputs.gpu_minutes }}
+        run: python measure.py account --out "$OUT" --gpu-minutes "$GPU_MINUTES"
       - name: 部署，并把模型放进 Modal 的存储（只用处理器）
         if: ${{ inputs.work != 'account' }}
         working-directory: scripts/voice-front
@@ -101,6 +103,10 @@ jobs:
         run: |
           modal app logs himawari-voice-front --tail 400 || true
           modal app stop himawari-voice-front --yes || true
+      - name: 跑完再查一次用了多少
+        if: ${{ always() && inputs.work != 'account' }}
+        working-directory: scripts/voice-front
+        run: python measure.py account --out "$OUT"
       - name: 算分
         if: ${{ always() && (inputs.work == 'connect' || inputs.work == 'talk') }}
         working-directory: scripts/voice-front
