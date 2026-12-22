@@ -1,0 +1,189 @@
+export type RoundKey = "run" | "message" | "thread" | "dispatched-thread";
+
+export interface RoundColumn {
+  readonly column: string;
+  readonly holds: RoundKey;
+}
+
+export type ChatContentHandling =
+  | { readonly handling: "taken"; readonly found: readonly RoundColumn[] }
+  | { readonly handling: "follows"; readonly parent: string }
+  | {
+      readonly handling: "cleared";
+      readonly found: readonly RoundColumn[];
+      readonly columns: Readonly<Record<string, "null" | "blank-payload" | "deleted-label">>;
+    }
+  | { readonly handling: "rebuilt"; readonly from: "messages" | "memories" }
+  | { readonly handling: "with-memory" }
+  | { readonly handling: "with-files" }
+  | { readonly handling: "kept"; readonly because: KeptReason };
+
+export type KeptReason =
+  | "ids-and-numbers"
+  | "settings"
+  | "accounts-and-keys"
+  | "devices-and-senses"
+  | "other-source"
+  | "fixed-lists"
+  | "sent-prompt-parts"
+  | "done-for-the-owner";
+
+const run = (column = "run_id"): RoundColumn => ({ column, holds: "run" });
+const dispatched = (column = "thread_id"): RoundColumn => ({ column, holds: "dispatched-thread" });
+
+const taken = (...found: readonly RoundColumn[]): ChatContentHandling => ({
+  handling: "taken",
+  found,
+});
+const follows = (parent: string): ChatContentHandling => ({ handling: "follows", parent });
+const all = (tables: string, handling: ChatContentHandling) =>
+  Object.fromEntries(
+    tables
+      .trim()
+      .split(/\s+/u)
+      .map((table) => [table, handling]),
+  );
+const kept = (because: KeptReason, tables: string) => all(tables, { handling: "kept", because });
+
+export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>> = Object.freeze({
+  thread_messages: taken(run(), { column: "id", holds: "message" }),
+  threads: taken({ column: "id", holds: "dispatched-thread" }),
+  ...all(
+    `run_payload_artifacts trace_events run_checkpoints run_coordination_checkpoints
+    approval_requests attention_decisions automatic_action_reviews capability_invocation_receipts
+    gateway_run_snapshots gateway_stream_events inbox_deliveries round_titles missed_records
+    held_file_changes run_background_holds conversation_heads conversation_segments
+    vault_release_requests device_actions`,
+    taken(run()),
+  ),
+  thread_task_changes: taken(run()),
+  main_thread_reviews: taken(run("created_by_run_id")),
+  conversation_items: follows("run_payload_artifacts"),
+  conversation_covered_runs: follows("conversation_heads"),
+  run_coordination_worker_results: follows("run_coordination_checkpoints"),
+  run_message_folds: follows("thread_messages"),
+  message_urgency: follows("thread_messages"),
+  thread_search_projection: follows("thread_messages"),
+  ...all(
+    `sandbox_jobs sandbox_execution_records execution_environment_calls`,
+    follows("capability_invocation_receipts"),
+  ),
+  ...all("sandbox_job_observations sandbox_legacy_occupancy", follows("sandbox_jobs")),
+  ...all(
+    `sandbox_execution_intents sandbox_execution_observations sandbox_operation_observations
+    sandbox_release_receipts sandbox_reservation_release_receipts sandbox_workspace_barriers
+    sandbox_workspace_occupancy`,
+    follows("sandbox_execution_records"),
+  ),
+  ...all(
+    `subthreads thread_tasks thread_checkpoint_jobs memory_generations thread_summaries
+    thread_title_search_projection gateway_thread_snapshots thread_fork_lineage
+    condition_tasks`,
+    follows("threads"),
+  ),
+  ...all(
+    `subthread_exchanges subthread_timers result_board_entries result_board_waits
+    result_board_reads`,
+    follows("subthreads"),
+  ),
+  result_board_notices: taken(dispatched("receiver_thread_id"), dispatched("writer_thread_id")),
+  thread_command_receipts: taken(dispatched()),
+  thread_gateway_events: taken(dispatched()),
+  thread_checkpoint_sources: follows("thread_checkpoint_jobs"),
+  thread_derivative_candidates: follows("memory_generations"),
+  thread_derivative_provenance: follows("thread_derivative_candidates"),
+  triggers: {
+    handling: "cleared",
+    found: [run("id")],
+    columns: { payload_ref: "blank-payload" },
+  },
+  inbox_events: { handling: "cleared", found: [run()], columns: { summary_ref: "null" } },
+  action_ledger: {
+    handling: "cleared",
+    found: [run()],
+    columns: { detail: "deleted-label", title: "null", preview: "null" },
+  },
+  ...all("conversation_turns conversation_turn_terms memory_episodes memory_episode_terms", {
+    handling: "rebuilt",
+    from: "messages",
+  }),
+  ...all("memory_search_index memory_search_terms memory_entities memory_projection_jobs", {
+    handling: "rebuilt",
+    from: "memories",
+  }),
+  ...all(
+    `memory_records memory_provenance memory_history_events memory_numbers memory_derivations
+    memory_reminders memory_review_items memory_profile_pins memory_cascade_requests
+    memory_change_batches memory_change_batch_items memory_change_batch_flags
+    memory_change_batch_rules memory_checkup_items memory_consolidation_runs
+    memory_consolidation_changes memory_consolidation_change_basis memory_conversation_reviews
+    memory_conversation_review_changes memory_people memory_person_aliases memory_person_links
+    memory_person_mentions memory_person_suggestions real_eval_questions rule_book_rules
+    rule_book_history memory_capture_backlog`,
+    { handling: "with-memory" },
+  ),
+  thread_artifacts: { handling: "with-files" },
+  model_request_texts: { handling: "kept", because: "sent-prompt-parts" },
+  thread_prompt_bundles: { handling: "kept", because: "sent-prompt-parts" },
+  scheduled_jobs: { handling: "kept", because: "done-for-the-owner" },
+  ...kept(
+    "ids-and-numbers",
+    `runs turns run_execution_leases run_log_expiries owner_run_stops perception_uses
+    run_first_text_observations tool_call_observations model_budget_accounts
+    model_budget_allocations model_invocation_identities model_invocation_rejections
+    model_usage_observations model_request_shapes model_request_parts model_route_alerts
+    capability_handles authorization_reservations authorization_usage
+    governance_mutation_receipts command_results job_occurrences deletion_tombstones
+    recovery_points backup_restore_markers storage_health_samples service_heartbeats
+    service_processes service_release_starts machine_samples app_reports app_scroll_hitches
+    ledger_observation_start ledger_observation_checks observation_events real_eval_runs
+    limit_usage memory_number_counters sensitive_interceptions web_push_outbox web_push_attempts
+    web_push_feedback web_push_cursors background_work_activities notification_action_tokens
+    reliable_event_consumptions developer_recording_starts vault_usage schema_metadata
+    schema_migration_ledger gateway_read_model_metadata attention_policy_states main_threads
+    memory_import_batches execution_jobs execution_environments execution_environment_leases
+    execution_environment_release_receipts execution_environment_stop_intents
+    sandbox_admission_queue sandbox_queue_authority_bindings`,
+  ),
+  ...kept(
+    "settings",
+    `owner_preferences owner_time_zone_changes memory_settings proactive_settings
+    proactive_source_settings perception_settings device_policies web_push_account_kinds
+    product_state_records mcp_sync_limits`,
+  ),
+  ...kept(
+    "accounts-and-keys",
+    `owners agents owner_identity_bindings owner_passkeys sign_in_setup_code_attempts
+    sign_in_setup_code_uses built_in_accounts built_in_challenges built_in_session_credentials
+    devices product_sessions paired_devices device_request_nonces deployments authority_leases
+    authority_revision authority_transfers grants capability_declarations app_connections
+    app_connection_apps app_connection_clients pending_authorizations proactive_connections
+    github_installations mcp_connections mcp_oauth_clients mcp_oauth_tokens
+    mcp_project_approvals vault_items vault_manifests apns_registrations
+    web_push_subscriptions`,
+  ),
+  ...kept(
+    "devices-and-senses",
+    `device_time_zones device_mirror_items device_upload_grants device_upload_grant_records
+    location_track_points perception_records perception_episodes perception_extractions
+    perception_media_items perception_media_links perception_search_terms
+    perception_search_index_state perception_deletions perception_deletion_scopes
+    perception_command_utterances`,
+  ),
+  ...kept(
+    "other-source",
+    `payloads reliable_events audit_records external_memory_proposals
+    external_memory_proposal_keys external_memory_proposal_unkeyed mcp_sync_entries
+    mcp_sync_versions mcp_sync_attention mcp_sync_attention_entries mcp_sync_deletion_days
+    mcp_projects mcp_project_names mcp_connection_usage_daily github_repository_monitors
+    github_webhook_receipts github_coverage_gaps github_history_policy_operations
+    source_insights proactive_processed_messages proactive_pushes decision_ledger
+    decision_ledger_payloads decision_prereviews decision_signals`,
+  ),
+  ...kept(
+    "fixed-lists",
+    `decision_ledger_kinds decision_ledger_outcomes memory_change_batch_kinds
+    memory_change_batch_rule_actions memory_change_flag_kinds model_usage_purposes
+    paired_device_kinds paired_device_release_channels thread_artifact_sources`,
+  ),
+});
