@@ -15,6 +15,7 @@ import { createStateStore } from "./main-iphone-state.mjs";
 
 const DOCUMENTATION = [/^docs\//u, /\.md$/u, /^\.agents\//u, /^\.claude\//u];
 export const isDocumentation = (file) => DOCUMENTATION.some((pattern) => pattern.test(file));
+const ONLY_THE_OWNER_CHANGES = "docs/product-vision.md";
 const REVERTED_WITH_THE_APP = [/^clients\/apple\//u, /^test\/ios-e2e\//u, /^test\/tooling\//u];
 const SUITE_ITSELF = [
   /^\.github\/workflows\/main-iphone\.yml$/u,
@@ -92,6 +93,7 @@ export function revertsByProgram(files) {
   const code = files.filter((file) => !isDocumentation(file));
   return (
     code.length > 0 &&
+    !files.includes(ONLY_THE_OWNER_CHANGES) &&
     code.every((file) => REVERTED_WITH_THE_APP.some((pattern) => pattern.test(file)))
   );
 }

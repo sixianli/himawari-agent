@@ -64,6 +64,7 @@ function repository() {
   git("config", "user.name", "t");
   git("config", "user.email", "t@example.com");
   const write = (file, text) => {
+    if (text === null) return rmSync(path.join(directory, file));
     mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
     writeFileSync(path.join(directory, file), text);
   };
@@ -74,6 +75,7 @@ function repository() {
     "docs/incidents-and-gates.md",
     "| 编号 | 日期 | 现象 | 根因 | 次数 | 门槛（文件或命令） | 状态 |\n| --- | --- | --- | --- | --- | --- | --- |\n| I-01 | 2026-01-01 | 旧 | 旧 | 1 | 待定 | 缺门槛 |\n",
   );
+  write("scripts/ci/iphone-suite.mjs", "\n");
   mkdirSync(path.join(directory, ".github/workflows"), { recursive: true });
   cpSync(
     path.join(root, ".github/workflows/main-iphone.yml"),
@@ -380,6 +382,7 @@ describe("红了以后做什么", () => {
     expect(revertsByProgram(["clients/apple/a.swift", "docs/a.md"])).toBe(true);
     expect(revertsByProgram(["docs/a.md"])).toBe(false);
     expect(revertsByProgram(["clients/apple/a.swift", "packages/x/src/a.ts"])).toBe(false);
+    expect(revertsByProgram(["clients/apple/a.swift", "docs/product-vision.md"])).toBe(false);
   });
 
   it("没定位出来的不记成已知，下一轮会再找；全绿以后把已知的都划掉", async () => {
@@ -488,13 +491,17 @@ describe("红了以后做什么", () => {
 });
 
 describe("真的在 git 里撤回", () => {
-  it("代码退回去，文档和事故记录留着，带一条事故和一条“无”的更新说明，提交说明过得了钩子", () => {
+  it("代码和说明它的文档一起退回去，事故记录留着，带一条事故和一条“无”的更新说明，提交说明过得了钩子", () => {
     const { directory, git, merge } = repository();
+    merge(40, { "docs/guide.md": "旧标题\n", "docs/assets/tokens.json": "1\n" });
     const sha = merge(41, {
+      "docs/guide.md": "看 `clients/apple/App/New.swift`\n",
+      "docs/assets/tokens.json": "2\n",
+      "docs/adr/0001-new.md": "新方案\n",
       "clients/apple/App/Page.swift": "let title = 2\n",
       "clients/apple/App/New.swift": "let new = 1\n",
       "docs/incidents/I-261222-zzzz.md":
-        "| 编号 | 日期 | 现象 | 根因 | 次数 | 门槛（文件或命令） | 状态 |\n| --- | --- | --- | --- | --- | --- | --- |\n| I-261222-zzzz | 2026-12-22 | 别的事故 | 待查 | 1 | 待定 | 缺门槛 |\n",
+        "| 编号 | 日期 | 现象 | 根因 | 次数 | 门槛（文件或命令） | 状态 |\n| --- | --- | --- | --- | --- | --- | --- |\n| I-261222-zzzz | 2026-12-22 | 别的事故 | 在 `clients/apple/App/New.swift` | 2 | `clients/apple/App/New.swift` 里的断言 | 已落门槛 |\n",
     });
     const base = merge(43, { "apps/a.ts": "1\n" });
     const [found] = mergesBetween(`${sha}~1`, sha, gitIn(directory));
@@ -507,6 +514,9 @@ describe("真的在 git 里撤回", () => {
     const show = (file) => git("show", `${commit}:${file}`);
     expect(show("clients/apple/App/Page.swift")).toBe("let title = 1");
     expect(() => show("clients/apple/App/New.swift")).toThrow();
+    expect(show("docs/guide.md")).toBe("旧标题");
+    expect(show("docs/assets/tokens.json")).toBe("1");
+    expect(() => show("docs/adr/0001-new.md")).toThrow();
     expect(show("docs/incidents/I-261222-zzzz.md")).toContain("I-261222-zzzz");
     expect(show("apps/a.ts")).toBe("1");
     expect(show("clients/apple/Sources/HimawariManage/Changes/2026-12-22-revert-41.txt")).toBe(
@@ -517,11 +527,38 @@ describe("真的在 git 里撤回", () => {
     git("checkout", "--quiet", "--detach", commit);
     const { incidents, errors } = checkIncidentGates({ root: directory });
     const added = incidents.find((incident) => incident.symptom.includes("#41"));
-    expect(errors.filter((error) => error.includes(added.id))).toEqual([]);
+    const known = incidents.find((incident) => incident.id === "I-261222-zzzz");
+    expect(errors.filter((error) => error.includes(added.id) || error.includes(known.id))).toEqual(
+      [],
+    );
     expect(added.state).toBe("已落门槛");
+    expect(known.gate).toContain("clients/apple/App/New.swift");
+    expect(known.gate).toContain("随 #41 撤回");
+    expect(known.cause).toBe("在 `clients/apple/App/New.swift`");
     const counts = new Map(incidents.map((incident) => [incident.id, incident.count]));
     expect(checkCommitMessage(git("show", "-s", "--format=%B", commit), counts)).toEqual([]);
     expect(existsSync(path.join(directory, ".git/REVERT_HEAD"))).toBe(false);
+  });
+
+  it("只有文字说明和后来的改动冲突时，说明留后来的，代码照样撤", () => {
+    const { directory, git, merge } = repository();
+    merge(40, { "docs/guide.md": "一\n", "docs/gone.md": "一\n" });
+    const sha = merge(41, {
+      "clients/apple/App/Page.swift": "let title = 2\n",
+      "docs/guide.md": "二\n",
+      "docs/gone.md": "二\n",
+    });
+    const base = merge(42, { "docs/guide.md": "三\n", "docs/gone.md": null });
+    const [found] = mergesBetween(`${sha}~1`, sha, gitIn(directory));
+    const commit = commitIn({
+      root: directory,
+      base,
+      branch: "x",
+      prepare: prepareRevert({ merge: found, units: [unitA], runUrl: run.url, now: new Date(now) }),
+    });
+    expect(git("show", `${commit}:clients/apple/App/Page.swift`)).toBe("let title = 1");
+    expect(git("show", `${commit}:docs/guide.md`)).toBe("三");
+    expect(() => git("show", `${commit}:docs/gone.md`)).toThrow();
   });
 
   it("和后来的改动冲突时不硬撤", () => {
@@ -626,17 +663,14 @@ describe("main-iphone.yml", () => {
     expect(machine).toContain("wait-host-settled.sh");
   });
 
-  it("签名参数和 PR 上那一步一样，测的是同一种 App", () => {
+  it("合并前和合并后用同一个脚本编译，测的是同一种 App：只编这台机器的架构、本机临时签名", () => {
     const build = readFileSync(path.join(root, "clients/apple/scripts/suite-build.sh"), "utf8");
     expect(build).toContain('ARCHS="$(uname -m)"');
     expect(build).toContain("ONLY_ACTIVE_ARCH=YES");
+    expect(build).toContain("CODE_SIGN_IDENTITY=- ");
+    expect(build).toContain("HIMAWARI_ENTITLEMENTS_SUFFIX=.keychain-only");
     const apple = readFileSync(path.join(root, ".github/workflows/apple.yml"), "utf8");
-    const oneMachineOnly = /^(?:ARCHS|ONLY_ACTIVE_ARCH|COMPILER_INDEX_STORE_ENABLE)=/u;
-    const settings = build
-      .match(/^ {4}[A-Z_]+=\S*/gmu)
-      .map((each) => each.trim())
-      .filter((each) => !oneMachineOnly.test(each));
-    expect(settings.length).toBe(7);
-    for (const setting of settings) expect(apple).toContain(setting);
+    for (const workflowText of [text, apple])
+      expect(workflowText).toContain("clients/apple/scripts/suite-build.sh");
   });
 });
