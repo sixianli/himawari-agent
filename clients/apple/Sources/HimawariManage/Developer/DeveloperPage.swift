@@ -1187,7 +1187,7 @@ struct DeveloperInstantField: View {
     @Binding var date: Date
 
     var body: some View {
-        Section(title) {
+        Section {
             DatePicker(title, selection: $date, displayedComponents: [.date, .hourAndMinute])
                 .labelsHidden()
             Picker(M.developerRangeSecond, selection: Binding(
@@ -1199,6 +1199,8 @@ struct DeveloperInstantField: View {
             )) {
                 ForEach(0..<60, id: \.self) { Text(String(format: "%02d", $0)).tag($0) }
             }
+        } header: {
+            Text(title).foregroundStyle(Color.hmMuted)
         }
     }
 }

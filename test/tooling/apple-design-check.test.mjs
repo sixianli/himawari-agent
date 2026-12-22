@@ -114,6 +114,25 @@ it("rejects a list section header or footer left in the system grey, which fails
   }
 });
 
+it("rejects a list section titled through its initializer, which the system draws at 3.29:1 on the light page (I-121)", () => {
+  const codes = (source) => findViolations(source, "X.swift").map((v) => v.code);
+  for (const line of [
+    'Section(L.text("abilities.title")) {',
+    "Section(title) {",
+    "Section(M.thisDevice(device.kind)) {",
+  ]) {
+    expect(codes(line)).toEqual(["system-secondary-section-title"]);
+  }
+  for (const line of [
+    "Section {",
+    "Section(isExpanded: $open) {",
+    "SpokenSection(title) {",
+    "} header: { Text(title).foregroundStyle(Color.hmMuted) }",
+  ]) {
+    expect(codes(line)).toEqual([]);
+  }
+});
+
 it("rejects an empty page's explanation left in the system grey, which comes to about 3.4:1 on the light page", () => {
   const codes = (source) => findViolations(source, "X.swift").map((v) => v.code);
   expect(

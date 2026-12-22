@@ -118,6 +118,10 @@ const RULES = [
     pattern: /\bdescription:\s*Text\((?!.*\.foregroundStyle\()/u,
   },
   {
+    code: "system-secondary-section-title",
+    pattern: /\bSection\((?!\s*(?:\)|\w+:))/u,
+  },
+  {
     code: "fixed-font",
     pattern: /\.font\(\s*(?:Font)?\.(?:system\(\s*size:|rounded\(\s*\d)/u,
   },

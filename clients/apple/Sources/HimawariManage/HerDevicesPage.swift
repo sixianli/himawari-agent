@@ -16,14 +16,16 @@ struct HerDevicesPage: View {
     var body: some View {
         List {
             if let device = store.thisDevice {
-                Section(M.thisDevice(device.kind)) {
+                Section {
                     NavigationLink(value: HerPage.Page.device(device.id)) {
                         DeviceRow(device: device, subtitle: M.inUse(signedIn: Timestamp.parse(device.pairedAt)))
                     }
+                } header: {
+                    Text(M.thisDevice(device.kind)).foregroundStyle(Color.hmMuted)
                 }
             }
             if !store.otherDevices.isEmpty {
-                Section(M.otherDevices) {
+                Section {
                     ForEach(store.otherDevices) { device in
                         NavigationLink(value: HerPage.Page.device(device.id)) {
                             DeviceRow(device: device, subtitle: M.presence(store.presence(device)))
@@ -33,6 +35,8 @@ struct HerDevicesPage: View {
                             Button(M.remove, role: .destructive) { removing = device }
                         }
                     }
+                } header: {
+                    Text(M.otherDevices).foregroundStyle(Color.hmMuted)
                 }
             }
             if let passkeys, store.thisDevice != nil {
