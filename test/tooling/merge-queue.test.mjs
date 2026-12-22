@@ -367,6 +367,70 @@ describe("合并队列 [ADR-0268]", () => {
     expect(env.fake.calls.filter((c) => c[0] === "merge").map((c) => c[1])).toEqual([2, 3]);
   });
 
+  describe("[ADR-0373] 几个 PR 的候选有一个作业没过就马上拆开，不等其余作业跑完", () => {
+    const failedShard = [
+      { name: "tests / integration-2", url: "https://github.com/x/actions/runs/9/job/2" },
+    ];
+
+    it("真实那次（候选 51184045316，12-23 07:38 JST integration-2 没过，08:08 才拆）：运行还没结束就停掉它自己的这一轮，拆成两半，当场测前一半", async () => {
+      const env = setup();
+      for (const [number, file] of [
+        [1, "c.txt"],
+        [2, "d.txt"],
+        [3, "e.txt"],
+        [4, "f.txt"],
+      ])
+        env.fake.addPr(number, { [file]: `${number}\n` });
+      const first = (await step(env)).candidate;
+      const run = env.fake.runs.at(-1);
+      run.status = "in_progress";
+      run.failedJobs = failedShard;
+      const state = await step(env);
+      expect(env.fake.calls.filter(([name]) => name === "cancel")).toEqual([["cancel", run.id]]);
+      expect(remoteBranches(env.origin)).not.toContain(`refs/heads/${first.branch}`);
+      expect(state.groups).toEqual([
+        [1, 2],
+        [3, 4],
+      ]);
+      expect(state.candidate.prs.map((pr) => pr.number)).toEqual([1, 2]);
+      expect(state.undecided).toBe(0);
+      expect(env.fake.calls.some(([name]) => name === "addLabel")).toBe(false);
+      expect(mainSha(env.origin)).toBe(first.base);
+    });
+
+    it("反向：还没有作业没过时照常等，不停、不拆", async () => {
+      const env = setup();
+      env.fake.addPr(1, { "c.txt": "c\n" });
+      env.fake.addPr(2, { "d.txt": "d\n" });
+      const first = (await step(env)).candidate;
+      env.fake.runs.at(-1).status = "in_progress";
+      const state = await step(env);
+      expect(state.candidate.branch).toBe(first.branch);
+      expect(state.groups).toEqual([]);
+      expect(env.fake.calls.some(([name]) => name === "cancel")).toBe(false);
+    });
+
+    it("反向：候选里只有一个 PR 时等全部作业跑完，留言一次把没过的作业说全", async () => {
+      const env = setup();
+      env.fake.addPr(1, { "c.txt": "c\n" });
+      const first = (await step(env)).candidate;
+      const run = env.fake.runs.at(-1);
+      run.status = "in_progress";
+      run.failedJobs = failedShard;
+      expect((await step(env)).candidate.branch).toBe(first.branch);
+      expect(env.fake.calls.some(([name]) => name === "cancel" || name === "addLabel")).toBe(false);
+      env.fake.finish("failure");
+      run.failedJobs = [
+        ...failedShard,
+        { name: "static", url: "https://github.com/x/actions/runs/9/job/3" },
+      ];
+      await step(env);
+      const [comment] = commentsFor(env.fake, 1);
+      expect(comment).toContain("tests / integration-2");
+      expect(comment).toContain("static");
+    });
+  });
+
   it("[ADR-0353] 单个 PR 因集成测试没过被移出队列时，留言点名没过的作业和日志，并说明集成测试只在候选上跑", async () => {
     const env = setup();
     env.fake.addPr(1, { "c.txt": "c\n" });

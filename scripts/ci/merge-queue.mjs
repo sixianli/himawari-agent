@@ -807,6 +807,15 @@ export async function processQueue({
         await github.cancel(run.id);
         return undecidedDrop(`timeout ${run.url}`);
       }
+      if (candidate.prs.length > 1) {
+        const failed = await github.failedJobs(run);
+        if (failed.length > 0) {
+          log(`MQ_FAILED_EARLY ${run.url} ${failed.map((job) => job.name).join(",")}`);
+          await github.cancel(run.id);
+          state = { ...state, undecided: 0 };
+          return failCandidate(state.candidate, run);
+        }
+      }
       log(`MQ_WAIT_RUN ${candidate.branch} ${run.url}`);
       return;
     }
