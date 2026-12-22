@@ -50,7 +50,11 @@
       "zh",
       "--prompt-profile",
       "9b_deployment",
-      "--no-greeting"
+      "--no-greeting",
+      "--talker-initial-silence-patches",
+      "0",
+      "--talker-trim-lead-ms",
+      "160"
     ]
   },
   "session": {

@@ -1,5 +1,6 @@
 import argparse
 import json
+import statistics
 import time
 import wave
 from pathlib import Path
@@ -168,24 +169,57 @@ def store_call(folder, result):
         track.writeframes(stereo)
 
 
-def talk(options):
+def ring(options, calls, folder):
     from speech import synthesize
 
     cases = plan.load("cases.json")
-    calls = plan.with_speech_keys(plan.build_calls(cases))
-    wanted = set(options.only.split(",")) if options.only else None
-    calls = [call for call in calls if wanted is None or call["id"] in wanted]
-    speech = synthesize(plan.speech_needed(calls), options.cache)
+    calls = plan.with_speech_keys(calls)
+    needed = plan.speech_needed(calls)
+    speech = synthesize(needed, options.cache, cases["tuning"]["pauseSeconds"])
     front = deployed()
     meter = Meter(options.gpu_minutes)
     save(options.out / "front.json", meter.ask(front.describe))
     for call in calls:
         words = {step["say"]: speech[step["say"]] for step in call["steps"]}
         result = meter.ask(front.talk, call, words, cases["pace"])
-        store_call(options.out / "calls", {**result, "kind": call["kind"]})
+        store_call(options.out / folder, {**result, "kind": call["kind"]})
         print(call["id"], len(result["utterances"]), result["sound"][:2], flush=True)
     front.leave.remote()
     wait_until_off(front.leave)
+
+
+def talk(options):
+    calls = plan.build_calls(plan.load("cases.json"))
+    wanted = set(options.only.split(",")) if options.only else None
+    ring(options, [call for call in calls if wanted is None or call["id"] in wanted], "calls")
+
+
+def tune(options):
+    cases = plan.load("cases.json")
+    calls = plan.build_tuning(cases)
+    wanted = set(options.only.split(",")) if options.only else set()
+    extra = [call for call in plan.build_calls(cases) if call["id"] in wanted]
+    ring(options, [*calls, *extra], "tuning")
+    compare(options)
+
+
+def compare(options):
+    taken = {read(path)["case"]: read(path) for path in (options.out / "tuning").glob("*.json")}
+    table = {}
+    for call in plan.build_tuning(plan.load("cases.json")):
+        if call["id"] in taken:
+            table.setdefault(call["setting"], []).append(taken[call["id"]])
+    for name, calls in table.items():
+        measured = [entry["seconds"] for call in calls for entry in gates.reply_seconds(call)[0]]
+        cut = [entry["say"] for call in calls for entry in gates.cut_ins(call)]
+        row = {
+            "setting": name,
+            "samples": len(measured),
+            "median": statistics.median(measured) if measured else None,
+            "slowest": max(measured, default=None),
+            "cutIns": cut,
+        }
+        print(json.dumps(row, ensure_ascii=False), flush=True)
 
 
 def judge(options):
@@ -232,7 +266,7 @@ def score(options):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("work", choices=["account", "prepare", "connect", "talk", "judge", "score"])
+    parser.add_argument("work", choices=["account", "prepare", "connect", "talk", "tune", "judge", "score"])
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--cache", default="/tmp/voice-front-speech")
     parser.add_argument("--gpu-minutes", type=float, default=0)

@@ -54,6 +54,18 @@ def reply_seconds(call):
     return measured, spoke_over
 
 
+def cut_ins(call):
+    return [
+        {"case": call["case"], "say": utterance["say"]}
+        for utterance in call["utterances"]
+        if utterance["when"] == "quiet"
+        and any(
+            event["type"] == "reply.started" and utterance["from"] < event["t"] < utterance["to"]
+            for event in call["events"]
+        )
+    ]
+
+
 def interrupt_seconds(call, limit):
     measured, finished_anyway = [], []
     for index, utterance in enumerate(call["utterances"]):
@@ -62,6 +74,14 @@ def interrupt_seconds(call, limit):
         begin = utterance["from"]
         following = call["utterances"][index + 1 :]
         until = following[0]["from"] if following else call["seconds"]
+        next_reply = min(
+            (
+                event["t"]
+                for event in call["events"]
+                if event["type"] == "reply.started" and begin < event["t"]
+            ),
+            default=until,
+        )
         stops = [
             event["t"]
             for event in call["events"]
@@ -70,7 +90,9 @@ def interrupt_seconds(call, limit):
         entry = {"case": call["case"], "say": utterance["say"]}
         if stops:
             measured.append({**entry, "seconds": round(stops[0] - begin, 3)})
-        elif any(end > begin + limit and start < until for start, end in call["sound"]):
+        elif any(
+            end > begin + limit and start < min(until, next_reply) for start, end in call["sound"]
+        ):
             measured.append({**entry, "seconds": NEVER})
         else:
             finished_anyway.append(entry)

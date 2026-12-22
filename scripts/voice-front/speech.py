@@ -7,6 +7,7 @@ import numpy as np
 VOICES = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_1.tar.bz2"
 VOICE_FOLDER = "kokoro-multi-lang-v1_1"
 MIC_RATE = 16000
+PAUSE = "……"
 
 
 def fetch_voices(cache):
@@ -53,11 +54,29 @@ def to_microphone(samples, rate):
     return (resampled / peak * 0.5 * 32767).astype("<i2")
 
 
-def synthesize(keys, cache, threads=4):
+def with_pauses(parts, pause_seconds):
+    gap = np.zeros(int(pause_seconds * MIC_RATE), dtype="<i2")
+    joined = [parts[0]]
+    for part in parts[1:]:
+        joined += [gap, part]
+    return np.concatenate(joined)
+
+
+def without_edges(samples, quiet=200):
+    loud = np.flatnonzero(np.abs(samples.astype(np.int32)) > quiet)
+    return samples[loud[0] : loud[-1] + 1]
+
+
+def synthesize(keys, cache, pause_seconds=0.0, threads=4):
     engine = speaker_engine(cache, threads)
     spoken = {}
     for key in keys:
         speaker, text = key.split("|", 1)
-        audio = engine.generate(text, sid=int(speaker), speed=1.0)
-        spoken[key] = to_microphone(np.asarray(audio.samples), audio.sample_rate).tobytes()
+        parts = []
+        for piece in text.split(PAUSE):
+            audio = engine.generate(piece, sid=int(speaker), speed=1.0)
+            parts.append(to_microphone(np.asarray(audio.samples), audio.sample_rate))
+        if len(parts) > 1:
+            parts = [without_edges(part) for part in parts]
+        spoken[key] = with_pauses(parts, pause_seconds).tobytes()
     return spoken

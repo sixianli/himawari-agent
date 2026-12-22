@@ -49,6 +49,15 @@ class ReplyTime(unittest.TestCase):
         self.assertEqual(len(spoke_over), 1)
 
 
+class CutIns(unittest.TestCase):
+    def test_a_reply_that_starts_inside_the_owners_pause_is_a_cut_in(self):
+        words = [utterance(1.0, 4.0)]
+        inside = [{"t": 2.5, "type": "reply.started"}]
+        after = [{"t": 4.5, "type": "reply.started"}]
+        self.assertEqual(len(gates.cut_ins(call(words, [], inside))), 1)
+        self.assertEqual(gates.cut_ins(call(words, [], after)), [])
+
+
 class InterruptTime(unittest.TestCase):
     def setUp(self):
         self.cut = utterance(10.0, 11.0, when="sounding")
@@ -66,6 +75,14 @@ class InterruptTime(unittest.TestCase):
 
     def test_a_reply_that_was_ending_anyway_is_not_a_success(self):
         measured, finished = gates.interrupt_seconds(call([self.cut], [(6.0, 10.4)]), 1.5)
+        self.assertEqual(measured, [])
+        self.assertEqual(len(finished), 1)
+
+    def test_the_answer_to_the_cut_is_not_the_old_reply_talking_on(self):
+        started = {"t": 12.4, "type": "reply.started"}
+        measured, finished = gates.interrupt_seconds(
+            call([self.cut], [(8.6, 9.9), (13.1, 14.1)], [started]), 1.5
+        )
         self.assertEqual(measured, [])
         self.assertEqual(len(finished), 1)
 
@@ -150,6 +167,16 @@ class Plan(unittest.TestCase):
         self.assertGreaterEqual(
             sum(item["kind"] == "task" for item in self.calls), LIMITS["meaning"]["minimumSamples"]
         )
+
+    def test_every_interruption_has_something_long_to_interrupt(self):
+        for item in self.calls:
+            if item["kind"] == "interrupt":
+                asked = sum(step["when"] == "quiet" for step in item["steps"])
+                self.assertEqual(len(item["brain"]["results"]), asked)
+
+    def test_settings_are_compared_on_words_the_gates_never_use(self):
+        tuned = plan.speech_needed(plan.build_tuning(plan.load("cases.json")))
+        self.assertFalse(set(tuned) & set(plan.speech_needed(self.calls)))
 
     def test_case_names_are_unique(self):
         names = [item["id"] for item in self.calls]

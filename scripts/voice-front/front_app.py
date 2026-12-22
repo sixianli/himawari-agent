@@ -52,7 +52,6 @@ WARM_PACE = {
     "noReplySeconds": 8,
     "tailSeconds": 1,
     "pauseInsideReplySeconds": 0.8,
-    "playerPrebufferSeconds": 0,
     "roomNoiseDbfs": -62,
     "loudDbfs": -45,
     "bridgeSeconds": 0.3,
@@ -270,7 +269,8 @@ class VoiceFront:
         from call import run_call
 
         self.must_be_up()
-        return asyncio.run(run_call(f"ws://{ADDRESS}", FRONT["session"], case, speech, pace))
+        session = {**FRONT["session"], **({"decode": case["decode"]} if "decode" in case else {})}
+        return asyncio.run(run_call(f"ws://{ADDRESS}", session, case, speech, pace))
 
     @modal.method()
     def describe(self):

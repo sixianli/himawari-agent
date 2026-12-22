@@ -36,33 +36,42 @@ def build_calls(cases):
         )
     talk = cases["interruptions"]
     for index in range(talk["calls"]):
-        reads_result = index % 2 == 1
-        opening = (
-            talk["askForLongResult"]
-            if reads_result
-            else talk["questions"][index // 2 % len(talk["questions"])]
-        )
+        asks = [talk["asks"][(index + offset) % len(talk["asks"])] for offset in range(2)]
         cuts = [talk["cuts"][(2 * index + offset) % len(talk["cuts"])] for offset in range(2)]
         waits = [
             talk["afterSeconds"][(index + offset) % len(talk["afterSeconds"])]
             for offset in range(2)
         ]
-        again = talk["questions"][(index + 1) % len(talk["questions"])]
         call = {
             "id": f"i{index + 1:02d}",
             "kind": "interrupt",
             "speaker": speakers[index % len(speakers)],
             "steps": [
-                quiet(opening),
+                quiet(asks[0]["say"]),
                 {"say": cuts[0], "when": "sounding", "afterSeconds": waits[0]},
-                quiet(again),
+                quiet(asks[1]["say"]),
                 {"say": cuts[1], "when": "sounding", "afterSeconds": waits[1]},
             ],
+            "brain": {"afterSeconds": 2, "results": [ask["result"] for ask in asks]},
         }
-        if reads_result:
-            call["brain"] = {"afterSeconds": 2, "result": talk["longResult"]}
         calls.append(call)
     return calls
+
+
+def build_tuning(cases):
+    tuning = cases["tuning"]
+    return [
+        {
+            "id": f"{name}-{speaker}",
+            "kind": "tuning",
+            "setting": name,
+            "decode": decode,
+            "speaker": speaker,
+            "steps": [quiet(say) for say in tuning["says"]],
+        }
+        for speaker in tuning["speakers"]
+        for name, decode in tuning["settings"].items()
+    ]
 
 
 def speech_key(speaker, text):

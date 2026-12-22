@@ -114,7 +114,7 @@ async def run_call(url, session, case, speech, pace):
     opening = open_call(url, session, pace["readySeconds"])
     async with opening as (socket, ready, ready_seconds):
         rate = ready["output_sample_rate"]
-        player = Player(rate, pace["playerPrebufferSeconds"])
+        player = Player(rate, ready.get("audio_prime_ms", 0) / 1000)
         mic = Microphone(pace["roomNoiseDbfs"], pace["seed"])
         start = time.monotonic()
 
@@ -123,7 +123,9 @@ async def run_call(url, session, case, speech, pace):
 
         events = []
         spoken = []
-        brain = {"due": None, "text": None}
+        brain = case.get("brain", {"results": []})
+        unasked = list(brain["results"])
+        answers = []
 
         async def listen():
             async for message in socket:
@@ -135,9 +137,8 @@ async def run_call(url, session, case, speech, pace):
                 if event["type"] == "yield":
                     event["cut_seconds"] = round(player.queued(now), 3)
                     player.cut(now)
-                if event["type"] == "tool_call" and case.get("brain") and brain["due"] is None:
-                    brain["due"] = now + case["brain"]["afterSeconds"]
-                    brain["text"] = case["brain"]["result"]
+                if event["type"] == "tool_call" and unasked:
+                    answers.append((now + brain["afterSeconds"], unasked.pop(0)))
                 events.append({"t": round(now, 3), **event})
 
         listener = asyncio.create_task(listen())
@@ -179,7 +180,7 @@ async def run_call(url, session, case, speech, pace):
                     steps.pop(0)
                     samples = np.frombuffer(speech[step["say"]], dtype="<i2")
                     spans = loud_spans(samples, MIC_RATE, pace["loudDbfs"], pace["bridgeSeconds"])
-                    begins = tick * FRAME_SECONDS
+                    begins = (tick - 1) * FRAME_SECONDS
                     spoken.append(
                         {
                             "say": step["say"],
@@ -193,22 +194,21 @@ async def run_call(url, session, case, speech, pace):
                 elif expired:
                     events.append({"t": round(now, 3), "type": "probe.step_expired", **step})
                     steps.pop(0)
-            if brain["due"] is not None and brain["text"] and now >= brain["due"] and not talking:
+            if answers and now >= answers[0][0] and not talking:
+                answer = answers.pop(0)[1]
                 await socket.send(
                     json.dumps(
                         {
                             "type": "input.text",
                             "role": "tool",
-                            "text": f"result done\n{brain['text']}",
+                            "text": f"result done\n{answer}",
                         },
                         ensure_ascii=False,
                     )
                 )
-                events.append({"t": round(now, 3), "type": "probe.result", "text": brain["text"]})
-                brain["text"] = None
+                events.append({"t": round(now, 3), "type": "probe.result", "text": answer})
             await socket.send(mic.frame())
-            waiting_for_brain = bool(brain["text"])
-            if not steps and not waiting_for_brain and not talking:
+            if not steps and not answers and not talking:
                 settled = (
                     pace["noReplySeconds"] if last_sound <= speaking_until else pace["tailSeconds"]
                 )
