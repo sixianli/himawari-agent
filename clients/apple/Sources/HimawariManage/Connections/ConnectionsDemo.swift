@@ -32,7 +32,7 @@ enum ConnectionsDemo {
     }
 
     private static func logo(_ color: Color) -> AppConnection.Logo {
-        let picture = DemoPicture.png(Circle().fill(color).frame(width: DesignTokens.Size.hitTarget, height: DesignTokens.Size.hitTarget))
+        let picture = DemoPicture.png(Circle().fill(color).frame(width: DesignTokens.Size.minTapTarget, height: DesignTokens.Size.minTapTarget))
         return AppConnection.Logo(light: "data:image/png;base64,\(picture.base64EncodedString())")
     }
 }

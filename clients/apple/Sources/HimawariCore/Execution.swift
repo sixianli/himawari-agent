@@ -201,6 +201,38 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
     public var outputFields: [JSONField] = []
     public var imageSequence: Int? = nil
     public var browser: BrowserProfile? = nil
+
+    public init(
+        id: String,
+        title: String,
+        icon: ProcessIcon,
+        phase: ExecutionPhase,
+        startedAt: Date,
+        endedAt: Date,
+        writtenBytes: Int? = nil,
+        writingFile: String? = nil,
+        input: String? = nil,
+        inputFields: [JSONField] = [],
+        output: String? = nil,
+        outputFields: [JSONField] = [],
+        imageSequence: Int? = nil,
+        browser: BrowserProfile? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.icon = icon
+        self.phase = phase
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.writtenBytes = writtenBytes
+        self.writingFile = writingFile
+        self.input = input
+        self.inputFields = inputFields
+        self.output = output
+        self.outputFields = outputFields
+        self.imageSequence = imageSequence
+        self.browser = browser
+    }
 }
 
 public struct RunFailure: Sendable, Equatable {

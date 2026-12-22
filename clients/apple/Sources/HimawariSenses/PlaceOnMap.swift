@@ -18,10 +18,10 @@ public struct PlaceOnMap: Sendable, Equatable {
     static func look(at spot: PlaceSpot) async -> PlaceOnMap? {
         let location = CLLocation(latitude: spot.latitude, longitude: spot.longitude)
         guard let placemark = try? await CLGeocoder().reverseGeocodeLocation(location).first else { return nil }
-        return PlaceOnMap(address: address(placemark), timeZone: placemark.timeZone?.identifier)
+        return PlaceOnMap(address: mailingAddress(placemark), timeZone: placemark.timeZone?.identifier)
     }
 
-    private static func address(_ placemark: CLPlacemark) -> String? {
+    private static func mailingAddress(_ placemark: CLPlacemark) -> String? {
         #if canImport(Contacts)
         if let postal = placemark.postalAddress {
             let lines = CNPostalAddressFormatter.string(from: postal, style: .mailingAddress)

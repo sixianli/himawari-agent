@@ -4,7 +4,7 @@ import SwiftUI
 
 struct LicensesPage: View {
     private struct Linked: Identifiable {
-        let item: ThirdPartyLicense
+        let item: HimawariCore.ThirdPartyLicense
         let url: URL
         var id: String { item.id }
     }
