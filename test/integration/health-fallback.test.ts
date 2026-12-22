@@ -14,6 +14,7 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import { ProductionPerceptionTools } from "../../apps/agent-service/src/production-perception-tools.ts";
+import { runtimeEnvironmentNotice } from "../../apps/agent-service/src/production-run-policy.ts";
 import {
   type Harness,
   harness,
@@ -169,6 +170,14 @@ describe("[ADR-0380] the health copy the server keeps for when the phone cannot 
 
   it("leaves no other way to read health: perception records hold no health type", () => {
     expect(PERCEPTION_RECORD_TYPE_NAMES.filter((name) => name.startsWith("health."))).toEqual([]);
+  });
+
+  it("tells the model in every round to read health from the phone, not from what was sensed", () => {
+    const device = runtimeEnvironmentNotice({ coding: false, workspaceRoot: null })
+      .split("\n")
+      .filter((line) => line.includes("device_action"));
+    expect(device).toHaveLength(1);
+    expect(device[0]).toContain("health.read");
   });
 });
 

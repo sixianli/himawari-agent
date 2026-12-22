@@ -9,6 +9,7 @@ import {
   loadBundledMigrations,
   openQualifiedDatabase,
 } from "../src/index.ts";
+import { schemaCatalog } from "../src/schema-catalog.ts";
 
 const directories: string[] = [];
 const OWNER = "owner-health-fallback";
@@ -118,6 +119,13 @@ describe("health fallback migration", () => {
     expect(
       database.prepare("SELECT record_count AS count, status FROM perception_episodes").all(),
     ).toEqual([{ count: 1, status: "active" }]);
+    const created = database
+      .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name LIKE 'health%'")
+      .pluck()
+      .all();
+    expect(
+      schemaCatalog.map(({ table }) => table).filter((table) => table.startsWith("health")),
+    ).toEqual(created);
     database.close();
   });
 });
