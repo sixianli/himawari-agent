@@ -15,7 +15,11 @@ public final class MainThreadLookup {
     public init(store: LocalStore? = nil, locate: @escaping @MainActor () async throws -> String) {
         self.locate = locate
         self.store = store
-        threadId = store?.read(Self.rememberedName).flatMap { String(data: $0, encoding: .utf8) }.flatMap { $0.isEmpty ? nil : $0 }
+        threadId = store.flatMap(Self.remembered)
+    }
+
+    public static func remembered(in store: LocalStore) -> String? {
+        store.read(rememberedName).flatMap { String(data: $0, encoding: .utf8) }.flatMap { $0.isEmpty ? nil : $0 }
     }
 
     public convenience init(locator: MainThreadLocator, store: LocalStore?) {

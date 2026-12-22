@@ -130,6 +130,10 @@ const RULES = [
     pattern: /\.containerRelativeFrame\(\s*(?:\.vertical|\[[^\]]*\.vertical)/u,
   },
   {
+    code: "blind-pop",
+    pattern: /\bpath\.(?:removeLast|popLast)\(/u,
+  },
+  {
     code: "number-literal",
     pattern:
       /\b(?:size|cornerRadius|width|height|minWidth|minHeight|maxWidth|maxHeight|idealWidth|idealHeight|lineSpacing|fontSize|radius)\s*:\s*-?\d|\.(?:lineSpacing|cornerRadius|opacity|kerning|tracking)\(\s*-?\d/u,
@@ -375,6 +379,168 @@ export function findDrillInViolations(source, file) {
   return violations;
 }
 
+const SWALLOWED_FAILURE = /\btry\?\s+await\b/u;
+const CLOSES_THE_PAGE = /^\s*(?:close|back|done|dismiss|deleted)\(\)/u;
+
+export function findSwallowedFailures(source, file) {
+  const lines = source.split("\n");
+  return lines.flatMap((line, index) =>
+    SWALLOWED_FAILURE.test(line) && CLOSES_THE_PAGE.test(lines[index + 1] ?? "")
+      ? [{ file, line: index + 1, code: "closes-on-failure", text: line.trim() }]
+      : [],
+  );
+}
+
+export const MAIN_THREAD_DIRECTORIES = [
+  "Sources/HimawariChat",
+  "Sources/HimawariShell",
+  "Sources/HimawariManage",
+  "Sources/HimawariSenses",
+  "Sources/HimawariDesign",
+];
+const READS_A_WHOLE_FILE =
+  /\bData\(contentsOf:|\.jpegData\(|\.pngData\(|\bImageDownsampling\.jpeg\(|\bapplicationSupport\(\)\.keep\(|\bData\(base64Encoded:/u;
+const LEAVES_THE_MAIN_THREAD = /@concurrent\b|\bTask\.detached\b/u;
+
+export function findMainThreadReads(source, file) {
+  if (source.startsWith("#if DEBUG\n")) return [];
+  const violations = [];
+  const scopes = [];
+  let header = "";
+  source.split("\n").forEach((line, index) => {
+    header += ` ${line}`;
+    const inside = scopes.some(Boolean) || LEAVES_THE_MAIN_THREAD.test(header);
+    if (READS_A_WHOLE_FILE.test(line) && !inside)
+      violations.push({ file, line: index + 1, code: "main-thread-read", text: line.trim() });
+    for (const character of line.replaceAll(/"(?:\\.|[^"\\])*"/gu, '""')) {
+      if (character === "{") {
+        scopes.push(LEAVES_THE_MAIN_THREAD.test(header));
+        header = "";
+      } else if (character === "}") {
+        scopes.pop();
+        header = "";
+      }
+    }
+  });
+  return violations;
+}
+
+export const SWITCH_DIRECTORIES = ["Sources/HimawariManage", "Sources/HimawariSenses"];
+const HAND_WRITTEN_SWITCH = /\bToggle\([^{]*\bisOn:\s*Binding\(/u;
+
+export function findForgetfulSwitches(source, file) {
+  return source
+    .split("\n")
+    .flatMap((line, index) =>
+      HAND_WRITTEN_SWITCH.test(line)
+        ? [{ file, line: index + 1, code: "switch-forgets-tap", text: line.trim() }]
+        : [],
+    );
+}
+
+const COPIES = /\bUIPasteboard\.general\.string\s*=(?!=)/u;
+const SAYS_COPIED = /copied/iu;
+const LINES_AFTER_A_COPY = 8;
+
+export function findSilentCopies(source, file) {
+  const lines = source.split("\n");
+  return lines.flatMap((line, index) => {
+    if (!COPIES.test(line)) return [];
+    const after = lines.slice(index, index + LINES_AFTER_A_COPY + 1);
+    return after.some((next) => SAYS_COPIED.test(next))
+      ? []
+      : [{ file, line: index + 1, code: "silent-copy", text: line.trim() }];
+  });
+}
+
+const ONLY_A_BUZZ = /\.report\(\.taskFailed\)/u;
+const SAYS_WHAT_FAILED = /problem|failure|failed|alert|notice/iu;
+const LINES_AROUND_A_BUZZ = 4;
+
+export function findWordlessFailures(source, file) {
+  const lines = source.split("\n");
+  return lines.flatMap((line, index) => {
+    if (!ONLY_A_BUZZ.test(line)) return [];
+    const around = lines.slice(Math.max(0, index - LINES_AROUND_A_BUZZ), index);
+    around.push(...lines.slice(index + 1, index + 1 + LINES_AROUND_A_BUZZ));
+    return around.some((near) => SAYS_WHAT_FAILED.test(near))
+      ? []
+      : [{ file, line: index + 1, code: "only-a-buzz", text: line.trim() }];
+  });
+}
+
+const RESTARTED_TASK = /\.task\(id:/u;
+const SLEEPS_ON = /^\s*try\? await Task\.sleep\(/u;
+const NOTICES_THE_RESTART = /Task\.isCancelled/u;
+
+export function findCutShortTimers(source, file) {
+  const lines = source.split("\n");
+  const indent = (line) => line.length - line.trimStart().length;
+  return lines.flatMap((line, index) => {
+    if (!SLEEPS_ON.test(line) || NOTICES_THE_RESTART.test(lines[index + 1] ?? "")) return [];
+    const opener = lines
+      .slice(0, index)
+      .findLast((above) => above.trim() && indent(above) < indent(line));
+    return RESTARTED_TASK.test(opener ?? "")
+      ? [{ file, line: index + 1, code: "cut-short-timer", text: line.trim() }]
+      : [];
+  });
+}
+
+const KEEPS_EVERY_PICTURE =
+  /\bvar\s+\w*(?:image|photo|picture|thumbnail)\w*\s*(?::\s*\[\w+:\s*(?:Data|UIImage|NSImage|CGImage|Image)\]|=\s*\[\w+:\s*(?:Data|UIImage|NSImage|CGImage|Image)\]\()/iu;
+
+export function findEndlessPictures(source, file) {
+  return source
+    .split("\n")
+    .flatMap((line, index) =>
+      KEEPS_EVERY_PICTURE.test(line)
+        ? [{ file, line: index + 1, code: "keeps-every-picture", text: line.trim() }]
+        : [],
+    );
+}
+
+export const CHAT_DIRECTORY = "Sources/HimawariChat";
+const CHAT_LIST_FILES = new Set(["ChatTranscript.swift", "ChatRows.swift"]);
+const DRAWS_ROWS = /\.(?:rowPage|rowModels)\(/u;
+const CLOSURE_ABOVE_THE_LIST = /\.environment\(\\\.\w+,\s*(?:\{|\w+(?:\([^)]*\))?\s*\{)/u;
+const CHAT_LIST = /\bChatTranscript\(/u;
+const HOLDS_THE_LIST = /\b(?:ChatTranscript|TranscriptCollection)\(/u;
+
+export function findChatListRebuilds(source, file) {
+  if (CHAT_LIST_FILES.has(path.basename(file))) return [];
+  const lines = source.split("\n");
+  const holdsTheList = HOLDS_THE_LIST.test(source);
+  return lines.flatMap((line, index) => {
+    const alwaysRebuilt = CHAT_LIST.test(line) && !/\.equatable\(\)/u.test(lines[index + 1] ?? "");
+    const closureAbove = holdsTheList && CLOSURE_ABOVE_THE_LIST.test(line);
+    return DRAWS_ROWS.test(line) || alwaysRebuilt || closureAbove
+      ? [{ file, line: index + 1, code: "chat-list-rebuilt", text: line.trim() }]
+      : [];
+  });
+}
+
+export const EMPTY_STATE_DIRECTORIES = ["Sources/HimawariManage", "Sources/HimawariSenses"];
+const EMPTY_STATE = /\bEmptyState(?:View)?\(/u;
+
+function showsLoadingAndFailure(source) {
+  return (
+    /\bphase\b/u.test(source) ||
+    (/\bProgressView\(\)/u.test(source) && /\belse if \w*[fF]ail\w*\s*\{/u.test(source))
+  );
+}
+
+export function findEmptyStateViolations(source, file) {
+  if (showsLoadingAndFailure(source)) return [];
+  return source
+    .split("\n")
+    .flatMap((line, index) =>
+      EMPTY_STATE.test(line)
+        ? [{ file, line: index + 1, code: "empty-before-loaded", text: line.trim() }]
+        : [],
+    );
+}
+
 function helpers(lines, taken) {
   const names = new Set([...taken.join("\n").matchAll(/\b([A-Z]\w+)\s*[({]/gu)].map((m) => m[1]));
   return lines.flatMap((line, index) => {
@@ -557,7 +723,31 @@ export function checkDesign(root = appleRoot, repo = repositoryRoot) {
   const problems = [];
   for (const directory of PAGE_DIRECTORIES) {
     for (const file of swiftFiles(path.join(root, directory))) {
-      problems.push(...findViolations(readFileSync(file, "utf8"), path.relative(root, file)));
+      const source = readFileSync(file, "utf8");
+      const relative = path.relative(root, file);
+      problems.push(...findViolations(source, relative));
+      problems.push(...findSwallowedFailures(source, relative));
+      problems.push(...findWordlessFailures(source, relative));
+      problems.push(...findEndlessPictures(source, relative));
+      problems.push(...findCutShortTimers(source, relative));
+    }
+  }
+  for (const directory of MAIN_THREAD_DIRECTORIES) {
+    for (const file of swiftFiles(path.join(root, directory))) {
+      const source = readFileSync(file, "utf8");
+      const relative = path.relative(root, file);
+      problems.push(...findMainThreadReads(source, relative));
+      problems.push(...findSilentCopies(source, relative));
+    }
+  }
+  for (const file of swiftFiles(path.join(root, CHAT_DIRECTORY))) {
+    problems.push(...findChatListRebuilds(readFileSync(file, "utf8"), path.relative(root, file)));
+  }
+  for (const directory of SWITCH_DIRECTORIES) {
+    for (const file of swiftFiles(path.join(root, directory))) {
+      problems.push(
+        ...findForgetfulSwitches(readFileSync(file, "utf8"), path.relative(root, file)),
+      );
     }
   }
   for (const directory of FONT_DIRECTORIES) {
@@ -577,6 +767,13 @@ export function checkDesign(root = appleRoot, repo = repositoryRoot) {
     for (const file of swiftFiles(path.join(root, directory))) {
       problems.push(
         ...findDrillInViolations(readFileSync(file, "utf8"), path.relative(root, file)),
+      );
+    }
+  }
+  for (const directory of EMPTY_STATE_DIRECTORIES) {
+    for (const file of swiftFiles(path.join(root, directory))) {
+      problems.push(
+        ...findEmptyStateViolations(readFileSync(file, "utf8"), path.relative(root, file)),
       );
     }
   }
@@ -637,7 +834,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   if (problems.length) {
     process.stdout.write(
-      'APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) with .foregroundStyle(Color.hmDanger) for delete on a page (system red is only 3.57:1 on white), and set no .tint at the app root (the accent comes from AccentColor.colorset); no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .prominentButton(), .bordered, a toolbar Button(role: .close) or a List row instead of drawing a Capsule or Circle behind a button or a tap-sized label; prominent-button: write .prominentButton() (.glass, .bordered, .secondary or .secondaryOn(fill)) instead of .buttonStyle(.glassProminent/.borderedProminent), so every filled button sets a label color that reads on its fill; drill-in-button: a row that opens the next page is NavigationLink(value:), which draws the system disclosure arrow; fixed-font, color-literal, no-hand-drawn-button and no-theme-color can only be kept in the baseline for a demo scene or a developer tool ("only": "demo" or "developer-tool")\n',
+      'APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) with .foregroundStyle(Color.hmDanger) for delete on a page (system red is only 3.57:1 on white), and set no .tint at the app root (the accent comes from AccentColor.colorset); no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .prominentButton(), .bordered, a toolbar Button(role: .close) or a List row instead of drawing a Capsule or Circle behind a button or a tap-sized label; prominent-button: write .prominentButton() (.glass, .bordered, .secondary or .secondaryOn(fill)) instead of .buttonStyle(.glassProminent/.borderedProminent), so every filled button sets a label color that reads on its fill; drill-in-button: a row that opens the next page is NavigationLink(value:), which draws the system disclosure arrow; blind-pop: path.leave(page) closes only the page that asked, path.removeLast() closes whatever is on top by then or crashes on an empty path; empty-before-loaded: say there is nothing only after the phase of the store is loaded, show ProgressView while loading and LoadFailedState when it failed; closes-on-failure: do { try await …; close() } catch { show why }, try? await followed by close() hides that nothing was sent; main-thread-read: reading a whole file, shrinking a picture or decoding one from base64 freezes the screen, do it in an @concurrent func or Task.detached and show ProgressView meanwhile; switch-forgets-tap: ServerSwitch(isOn:change:) shows what was tapped until the server answers and goes back when it failed, a Toggle with its own Binding jumps back first; silent-copy: say that it was copied (toast, copied label or Haptics .copied); only-a-buzz: a failure that only vibrates looks like nothing happened, say why next to .taskFailed; cut-short-timer: doing it again restarts .task(id:), and the old round wakes up at once and hides what the new round just showed, so guard !Task.isCancelled right after the sleep; keeps-every-picture: a dictionary of pictures grows until the system kills the app, keep them in ImageMemory; chat-list-rebuilt: the page around the chat list redraws on every key, so rows are built only inside ChatTranscript, which is followed by .equatable(), and closures the rows need go in through TranscriptDoors, because a new closure in .environment above the list redraws every bubble; fixed-font, color-literal, no-hand-drawn-button and no-theme-color can only be kept in the baseline for a demo scene or a developer tool ("only": "demo" or "developer-tool")\n',
     );
     process.exit(1);
   }
