@@ -193,6 +193,44 @@ final class ChatMessageMenuTests: XCTestCase {
         app.terminate()
     }
 
+    func testALiftedMessageKeepsTheChatFontAndSizeYouChose() {
+        let usual = DemoApp.launch("04-chat")
+        let usualAnswer = lift("8:50 出门", name: "answer-default", in: usual)
+        let usualOwn = lift("帮我看下几点出门", name: "own-message-default", in: usual)
+        usual.terminate()
+        let app = DemoApp.launch("04-chat", arguments: ["-himawari.appearance.chatSizeStep", "2", "-himawari.appearance.chatFont", "serif"])
+        let answer = lift("8:50 出门", name: "answer-chosen", in: app)
+        let own = lift("帮我看下几点出门", name: "own-message-chosen", in: app)
+        app.terminate()
+        XCTAssertGreaterThan(answer.resting.height, usualAnswer.resting.height * 1.1, "the chosen text size did not reach the chat: \(usualAnswer.resting) by default, \(answer.resting) two steps larger")
+        XCTAssertEqual(answer.lifted.height, answer.resting.height, accuracy: 1, "the answer changed size when lifted: \(answer)")
+        XCTAssertEqual(answer.lifted.width, answer.resting.width, accuracy: 1, "the answer changed font when lifted: \(answer)")
+        XCTAssertGreaterThan(own.lifted.height, usualOwn.lifted.height * 1.1, "your own message lifts at the default text size: \(usualOwn.lifted) by default, \(own.lifted) two steps larger")
+        XCTAssertTrue(own.resting.insetBy(dx: -1, dy: -1).contains(own.lifted), "your own message does not fit its bubble when lifted: \(own)")
+    }
+
+    private func lift(_ text: String, name: String, in app: XCUIApplication) -> (resting: CGRect, lifted: CGRect) {
+        let label = NSPredicate(format: "label CONTAINS %@", text)
+        let message = app.staticTexts.matching(label).firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 10), "\(name) is not on screen")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { message.isHittable }, "\(name) cannot be touched")
+        let resting = message.frame
+        let menu = app.descendants(matching: .any)["chat.lift.menu"].firstMatch
+        XCTAssertTrue(DemoApp.longPress(message, for: 1.5, until: menu), "long-pressing \(name) did not open its menu")
+        let words = app.descendants(matching: .any)["chat.lift.bubble"].firstMatch.staticTexts.matching(label).firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 5), "the lifted \(name) does not show its words")
+        var lifted = words.frame
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) {
+            let last = lifted
+            lifted = words.frame
+            return lifted == last
+        }, "the lifted \(name) never came to rest")
+        attachScreenshot("\(name)-lifted", app: app)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.minX + 6, dy: app.frame.minY + 120)).tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !menu.exists }, "tapping the edge of the screen did not put \(name) down")
+        return (resting, lifted)
+    }
+
     func testOpeningTheLongPressMenuNeverRebuildsTheChatBehindIt() {
         for (scene, text) in [("04-chat", "8:50 出门"), ("next-17-chat-long-answer", "第20站")] {
             let app = DemoApp.launch(scene, arguments: ["-himawari.lift.timing", "1"])

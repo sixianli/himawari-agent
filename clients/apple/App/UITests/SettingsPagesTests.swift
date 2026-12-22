@@ -356,8 +356,9 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(all.waitForExistence(timeout: 5), "the request page has no restore-all button")
         XCTAssertTrue(all.label.contains("全部恢复"), "the restore-all button does not say what it does: \(all.label)")
         all.tap()
-        XCTAssertTrue(batch.buttons["done-action-action-forget-1"].label.contains("已恢复"), "restore-all left a memory forgotten")
-        XCTAssertFalse(batch.buttons["done-action-batch-undo"].waitForExistence(timeout: 2), "restore-all stays after everything is restored")
+        let rest = ["done-action-action-forget-1", "done-action-action-forget-3"].map { batch.buttons[$0] }
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { rest.allSatisfy { $0.label.contains("已恢复") } }, "restore-all left a memory forgotten: \(rest.map { $0.label })")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !all.exists }, "restore-all stays after everything is restored")
     }
 
     func testAChangedMemoryShowsWhatItSaidBeforeAndTheRealReasonItWasDone() throws {

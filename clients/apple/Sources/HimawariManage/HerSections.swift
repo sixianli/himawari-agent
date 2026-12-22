@@ -207,6 +207,8 @@ public struct HerSectionView: View {
             AppearancePage()
         case .bubbleColor:
             BubbleColorPage()
+        case .chatText:
+            ChatTextPage()
         case .memory:
             memoryPage
         case .timers:

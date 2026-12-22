@@ -89,6 +89,10 @@ struct PersonalizationPage: View {
                 NavigationLink(value: HerPage.Page.bubbleColor) {
                     HerLinkLabel(title: M.bubbleColorTitle, value: M.bubbleColorValue(AppearancePreferences.shared.preset))
                 }
+                NavigationLink(value: HerPage.Page.chatText) {
+                    HerLinkLabel(title: M.chatTextTitle, value: M.chatTextValue(AppearancePreferences.shared.chatFont, step: AppearancePreferences.shared.chatSizeStep))
+                }
+                .accessibilityIdentifier("her.chatText")
             }
         }
     }
