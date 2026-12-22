@@ -51,6 +51,10 @@ const PAGES: Readonly<Record<string, string>> = {
     const listen = () => fetch("/never").finally(listen);
     listen();
   </script>`,
+  "/leaving": `<title>leaving</title><p>leaving words</p><a href="/late">Next</a>
+    <iframe srcdoc="<script>setTimeout(() => fetch('/never', { method: 'POST', keepalive: true, body: 'inside' }), 50)<\/script>"></iframe><script>
+    addEventListener("beforeunload", () => fetch("/never", { method: "POST", keepalive: true, body: "left" }));
+  </script>`,
   "/plain": "<title>plain</title><p>plain words</p>",
   "/restless": `<title>restless</title><p>old words</p><script>
     setTimeout(() => location.reload(), 1500);
@@ -194,6 +198,27 @@ describe("Himawari reads a page once it shows what a person would see", () => {
       const blank = await open("/blank");
       expect(blank.ok).toBe(true);
       expect(blank.ms - plain.ms).toBeLessThan(ACTION_WAIT_MS + 1_000);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261220-qou7] reads the next page without waiting for what the page being left still had to send",
+    async () => {
+      const patient = { actionTimeoutMs: STEP_LIMIT_MS };
+      const leave = () => open("/leaving");
+      await leave();
+      const opened = await step({ action: "open", url: `${SITE}/late`, ...patient });
+      expect(opened.error).toBeUndefined();
+      expect(opened.text).toContain("the answer");
+      const left = await leave();
+      const pressed = await step({
+        action: "click",
+        ref: refOf(left.text ?? "", /^link Next$/u),
+        ...patient,
+      });
+      expect(pressed.error).toBeUndefined();
+      expect(pressed.text).toContain("the answer");
     },
     CALL_MS,
   );
