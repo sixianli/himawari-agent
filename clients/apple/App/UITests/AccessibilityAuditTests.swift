@@ -57,18 +57,15 @@ final class AccessibilityAuditTests: XCTestCase {
         guard ProcessInfo.processInfo.environment["HIMAWARI_AUDIT_ONLY"] == "next-5-chat-replying" else { return }
         let scene = "next-5-chat-replying"
         let textSize: XCUIAccessibilityAuditType = [.dynamicType, .textClipped]
-        let together: [XCUIAccessibilityAuditType] = [.all]
         let apart: [XCUIAccessibilityAuditType] = [XCUIAccessibilityAuditType.all.subtracting(textSize), textSize]
         let variants: [(name: String, passes: [XCUIAccessibilityAuditType])] = [
-            ("asis-together", together),
             ("asis", apart),
-            ("metrics", apart),
-            ("nolang", apart),
-            ("syslang", apart),
-            ("owner", apart),
+            ("styled", apart),
+            ("stylelang", apart),
+            ("stylelocale", apart),
         ]
         XCUIDevice.shared.appearance = .light
-        for round in 0..<9 {
+        for round in 0..<12 {
             for offset in variants.indices {
                 let variant = variants[(offset + round) % variants.count]
                 let app = XCUIApplication()

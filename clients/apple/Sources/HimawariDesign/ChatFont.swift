@@ -173,7 +173,7 @@ public enum ChatFont {
     nonisolated(unsafe) private static var cascades: [String: [Any]] = [:]
     #endif
 
-    private static func systemCascade(for system: PlatformFont, script: ChatScript) -> [Any] {
+    fileprivate static func systemCascade(for system: PlatformFont, script: ChatScript) -> [Any] {
         #if DEBUG
         if FontExperiment.cachesCascade {
             let key = "\(script.rawValue)|\(system.fontName)"
@@ -213,12 +213,12 @@ public struct OwnerFontExperiment: ViewModifier {
         let line = token.lineHeight.map { $0 * ratio }
         let typesetting = Locale.Language(identifier: ChatFont.fullWidthPunctuationTypesetting)
         switch FontExperiment.variant {
-        case "metrics":
-            content.font(Font(scaled as CTFont)).tracking(token.tracking).typesettingLanguage(typesetting).hmLineHeight(line)
-        case "nolang":
-            content.font(Font(ChatFont.make(size: token.size * ratio, semibold: false, script: script))).tracking(token.tracking).hmLineHeight(line)
-        case "syslang":
-            content.font(.system(size: token.size * ratio)).tracking(token.tracking).typesettingLanguage(typesetting).hmLineHeight(line)
+        case "styled":
+            content.font(Font(styled as CTFont)).tracking(token.tracking).typesettingLanguage(typesetting).hmLineHeight(line)
+        case "stylelang":
+            content.font(.system(.body)).tracking(token.tracking).typesettingLanguage(typesetting).hmLineHeight(line)
+        case "stylelocale":
+            content.font(.system(.body)).tracking(token.tracking).typesettingLanguage(typesetting).hmLineHeight(line).environment(\.locale, Locale(identifier: script.language))
         case "owner":
             content.hmType(token)
         default:
@@ -226,10 +226,12 @@ public struct OwnerFontExperiment: ViewModifier {
         }
     }
 
-    private var scaled: PlatformFont {
+    private var styled: PlatformFont {
         #if os(iOS)
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
-        return UIFontMetrics(forTextStyle: .body).scaledFont(for: ChatFont.uiFont(size: token.size, semibold: false, choice: .system, script: script), compatibleWith: traits)
+        let body = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .body, compatibleWith: traits)
+        let cascade = ChatFont.systemCascade(for: UIFont(descriptor: body, size: 0), script: script)
+        return UIFont(descriptor: body.addingAttributes([.cascadeList: cascade]), size: 0)
         #else
         return PlatformFont.systemFont(ofSize: token.size)
         #endif
