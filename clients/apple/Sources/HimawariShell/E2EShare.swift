@@ -11,9 +11,14 @@ enum E2EShare {
     static let requested = ProcessInfo.processInfo.environment[nameVariable].flatMap { $0.isEmpty ? nil : $0 }
 
     @MainActor
-    static func screenshot(named name: String) -> HandoverContent {
+    static func screenshot(named name: String) async -> HandoverContent {
         let image = ImageRenderer(content: Icon(.photo, size: DesignTokens.Handover.previewHeight).foregroundStyle(Color.hmMuted)).uiImage
-        return .image(data: image?.pngData() ?? Data(), mimeType: "image/png", name: name)
+        return await .image(data: png(image), mimeType: "image/png", name: name)
+    }
+
+    @concurrent
+    private static func png(_ image: UIImage?) async -> Data {
+        image?.pngData() ?? Data()
     }
 }
 
@@ -32,7 +37,8 @@ struct E2EShareSheet: ViewModifier {
                 guard !started, let name = E2EShare.requested, let desk = HandoverExtension.desk() else { return }
                 started = true
                 let limit = await desk.limits()?.perMessage
-                let sheet = HandoverSheetModel(entry: .share, contents: [E2EShare.screenshot(named: name)], count: 1, limit: limit, desk: desk)
+                let screenshot = await E2EShare.screenshot(named: name)
+                let sheet = HandoverSheetModel(entry: .share, contents: [screenshot], count: 1, limit: limit, desk: desk)
                 sheet.onClose = { presented = nil }
                 presented = Presented(model: sheet)
             }
