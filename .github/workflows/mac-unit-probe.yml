@@ -1,0 +1,39 @@
+name: Mac unit tests probe
+on:
+  push:
+    branches: ["claude/mac-unit-tests-probe-*"]
+permissions:
+  contents: read
+concurrency:
+  group: mac-unit-probe
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  probe:
+    name: mac-unit-probe
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - name: 关掉 Spotlight 索引
+        timeout-minutes: 5
+        run: clients/apple/scripts/spotlight-off.sh
+      - name: 编译期间先让 iPhone 模拟器开机，和真正的检查一样
+        timeout-minutes: 5
+        id: simulator
+        run: clients/apple/scripts/ready-simulator.sh
+      - name: 三种接法各列一次会编译的目标，选第一种认得出全部单元测试的，编译、跑测试、计时
+        timeout-minutes: 45
+        run: clients/apple/scripts/mac-unit-probe.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/mac"
+      - name: 接着编 iPhone App，量同一台机器上的用时
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: |
+          started=$SECONDS
+          clients/apple/scripts/suite-build.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/dd"
+          echo "PROBE_IPHONE_BUILT seconds=$((SECONDS - started))"
