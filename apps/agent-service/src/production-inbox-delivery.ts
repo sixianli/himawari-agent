@@ -18,6 +18,7 @@ import {
   INBOX_EVENTS_ASK_BATCH,
   INBOX_EVENTS_ASK_ONE,
   INBOX_EVENTS_PREFACE,
+  INBOX_HAND_OVER_PREFACE,
   INBOX_SUBTHREAD_RESULTS_PREFACE,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
@@ -28,6 +29,7 @@ import {
 } from "./context-external-content.js";
 import { putPayloadOnce } from "./payload-once.js";
 import { isApprovalAnswerEvent } from "./production-approval-answers.js";
+import { isBrowserHandOverEvent } from "./production-browser-hand-overs.js";
 import type {
   InboxDelivery,
   InboxDeliveryEvent,
@@ -102,7 +104,16 @@ function batchKey(events: readonly InboxDeliveryEvent[]): string {
 }
 
 export function answersOwner(events: readonly InboxDeliveryEvent[]): boolean {
-  return events.some(({ entry }) => entry.sourceKind === SUBTHREAD_EVENT_KIND);
+  return events.some(
+    ({ entry }) =>
+      entry.sourceKind === SUBTHREAD_EVENT_KIND || isBrowserHandOverEvent(entry.sourceKind),
+  );
+}
+
+function answeringPreface(events: readonly InboxDeliveryEvent[]): string {
+  return events.some(({ entry }) => entry.sourceKind === SUBTHREAD_EVENT_KIND)
+    ? INBOX_SUBTHREAD_RESULTS_PREFACE.text
+    : INBOX_HAND_OVER_PREFACE.text;
 }
 
 export function inboxEventsMessage(
@@ -118,7 +129,7 @@ export function inboxEventsMessage(
         ? INBOX_EVENTS_ASK_ONE.text
         : undefined;
   return [
-    (answering ? INBOX_SUBTHREAD_RESULTS_PREFACE : INBOX_EVENTS_PREFACE).text,
+    answering ? answeringPreface(events) : INBOX_EVENTS_PREFACE.text,
     ...(ask ? [ask] : []),
     ...events.map((event) =>
       renderPrompt(INBOX_EVENT_ENTRY, {

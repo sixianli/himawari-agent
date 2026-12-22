@@ -1635,7 +1635,8 @@ describe("每人一台电脑的配置", () => {
       navigationTimeoutMs: 60_000,
       actionTimeoutMs: 5_000,
       settleMs: 500,
-      handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+      publicKeepDays: 30,
+      handOver: { controlSeconds: 600, warnSeconds: 60 },
     };
     const raw = withComputers({ socketPath: "/run/computers.sock" });
     (raw["runPolicy"] as Record<string, unknown>)["browser"] = browser;
@@ -1659,7 +1660,8 @@ describe("每人一台电脑的配置", () => {
         navigationTimeoutMs: 60_000,
         actionTimeoutMs: 5_000,
         settleMs: 500,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+        publicKeepDays: 30,
+        handOver: { controlSeconds: 600, warnSeconds: 60 },
         extra: 1,
       },
     ],
@@ -1672,7 +1674,8 @@ describe("每人一台电脑的配置", () => {
         maxTextChars: 1000,
         responseReserveMs: 0,
         stepImageQuality: 101,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+        publicKeepDays: 30,
+        handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
     [
@@ -1684,7 +1687,8 @@ describe("每人一台电脑的配置", () => {
         stepImageQuality: 50,
         actionTimeoutMs: 5_000,
         settleMs: 500,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+        publicKeepDays: 30,
+        handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
     [
@@ -1697,7 +1701,8 @@ describe("每人一台电脑的配置", () => {
         navigationTimeoutMs: 60_000,
         actionTimeoutMs: 0,
         settleMs: 500,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+        publicKeepDays: 30,
+        handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
     [
@@ -1711,7 +1716,8 @@ describe("每人一台电脑的配置", () => {
         maxTextChars: 1000,
         responseReserveMs: 0,
         stepImageQuality: 50,
-        handOver: { waitSeconds: 600, controlSeconds: 60, warnSeconds: 60 },
+        publicKeepDays: 30,
+        handOver: { controlSeconds: 60, warnSeconds: 60 },
       },
     ],
     [

@@ -28,7 +28,7 @@ import { AGENT_ID, OWNER_ID, RUN_ID } from "../fixtures/sqlite-capability-invoca
 installBrowserToolHarness();
 
 const SITE = "https://unreachable-site.invalid/";
-const PUBLIC_ROOT = () => path.join(home, ".himawari/browser/public");
+const KEPT_PROFILE = () => path.join(home, ".himawari/browser/public-kept");
 
 function sessionOf(threadId: string): string {
   return createHash("sha256").update(threadId).digest("hex").slice(0, 32);
@@ -183,7 +183,7 @@ describe("browser tool in the owner's own computer", () => {
   });
 
   it(
-    "[ADR-0350] opens a site in the no-login public browser without asking the owner, lets it reach every public site, and keeps each task's browser apart",
+    "[ADR-0350] opens a site in the no-login public browser without asking the owner, lets it reach every public site, and keeps what it holds when the computer turns off",
     async () => {
       await externalContent.mark(createRunId(RUN_ID), "browser_page");
       const before = computer.calls.length;
@@ -199,10 +199,9 @@ describe("browser tool in the owner's own computer", () => {
         session: sessionOf("thread-capability-invocation"),
       });
       expect(other).toMatchObject({ profile: "public", session: sessionOf("thread-other-task") });
-      expect(existsSync(path.join(PUBLIC_ROOT(), first.session))).toBe(true);
-      expect(existsSync(path.join(PUBLIC_ROOT(), other.session))).toBe(true);
+      expect(existsSync(KEPT_PROFILE())).toBe(true);
       await computer.run(["stop"], new Uint8Array(), new Date(Date.now() + CALL_MS).toISOString());
-      expect(existsSync(PUBLIC_ROOT())).toBe(false);
+      expect(existsSync(KEPT_PROFILE())).toBe(true);
     },
     CALL_MS * 2,
   );

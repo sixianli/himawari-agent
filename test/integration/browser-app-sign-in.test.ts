@@ -1,10 +1,15 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { connect } from "node:net";
 import path from "node:path";
-import { fixedTimeZone, type RuntimeToolInvocation } from "@himawari-agent/application";
+import {
+  type ApprovalHandOver,
+  fixedTimeZone,
+  type RuntimeToolInvocation,
+} from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { LeftHandOver } from "../../apps/agent-service/src/production-browser-hand-overs.js";
 import {
   BROWSER_CAPABILITY_REF,
   BrowserToolError,
@@ -33,7 +38,7 @@ let tools: ProductionBrowserTools;
 let device: ReturnType<typeof deviceBrowser>;
 let login = { username: "", password: "" };
 let sequence = 0;
-const cards: { browser: string; signIn?: { host: string; fields: readonly string[] } }[] = [];
+const waiting: LeftHandOver[] = [];
 
 beforeAll(async () => {
   home = await mkdtemp(path.join(testTemporaryRoot(), "browser-app-sign-in-home-"));
@@ -53,7 +58,10 @@ beforeAll(async () => {
     timeZone: fixedTimeZone("Asia/Tokyo"),
     settleMs: 200,
     maxDownloadBytes: 1024 * 1024,
-    handOverWaitMs: 60_000,
+    leftHandOvers: {
+      waiting: async (threadId) => waiting.filter((left) => left.threadId === threadId),
+    },
+    publicKeepMs: 30 * 86_400_000,
     acceptsImages: () => false,
     now: () => Date.now(),
   });
@@ -84,40 +92,27 @@ function call(args: Record<string, unknown>): RuntimeToolInvocation {
   };
 }
 
-function hooks(owner: () => Promise<"taken" | "declined">) {
-  return {
-    sendOut: async () => ({ approved: false }),
-    refuseSecrets: async () => undefined,
-    approveCard: async (): Promise<never> => {
-      throw new Error("UNEXPECTED_CARD");
-    },
-    authorizeSites: async () => undefined,
-    handOver: async (handOver: {
-      browser: string;
-      signIn?: { host: string; fields: readonly string[] };
-    }) => {
-      cards.push({
-        browser: handOver.browser,
-        ...(handOver.signIn ? { signIn: handOver.signIn } : {}),
-      });
-      return owner();
-    },
-    markExternalContent: async () => undefined,
-    saveDownload: async (): Promise<never> => {
-      throw new Error("UNEXPECTED_DOWNLOAD");
-    },
-    readUpload: async (): Promise<never> => {
-      throw new Error("UNEXPECTED_UPLOAD");
-    },
-  };
-}
+const hooks = {
+  sendOut: async () => ({ approved: false }),
+  refuseSecrets: async () => undefined,
+  approveCard: async (): Promise<never> => {
+    throw new Error("UNEXPECTED_CARD");
+  },
+  authorizeSites: async () => undefined,
+  leaveForOwner: async (handOver: ApprovalHandOver) => {
+    waiting.unshift({ id: `card:${++sequence}`, threadId: THREAD, handOver });
+  },
+  markExternalContent: async () => undefined,
+  saveDownload: async (): Promise<never> => {
+    throw new Error("UNEXPECTED_DOWNLOAD");
+  },
+  readUpload: async (): Promise<never> => {
+    throw new Error("UNEXPECTED_UPLOAD");
+  },
+};
 
-const noCard = hooks(async () => {
-  throw new Error("BROWSER_HAND_OVER_NOT_EXPECTED");
-});
-
-async function use(args: Record<string, unknown>, using = noCard) {
-  return (await tools.run(call(args), using)).value as Record<string, unknown> & {
+async function use(args: Record<string, unknown>) {
+  return (await tools.run(call(args), hooks)).value as Record<string, unknown> & {
     page: { url: string; title: string };
     text: string;
   };
@@ -149,34 +144,32 @@ describe("the owner types a login on the phone and it goes straight into the clo
       const [username, password] = textboxRefs(opened.text);
       expect(username && password).toBeTruthy();
       expect(await device.sites()).toEqual([]);
-      let typed: Awaited<ReturnType<typeof device.signIn>> | null = null;
-      const handed = await use(
-        {
-          action: "hand_over",
-          reason: "保险箱里没有这个网站，请你输入账号密码。",
-          fields: { username, password },
-        },
-        hooks(async () => {
-          typed = await device.signIn({ threadId: THREAD, values: login });
-          return "taken";
-        }),
-      );
-      expect(cards.at(-1)).toEqual({
-        browser: "owner",
-        signIn: { host: HOST, fields: ["username", "password"] },
+      const left = await use({
+        action: "hand_over",
+        reason: "保险箱里没有这个网站，请你输入账号密码。",
+        fields: { username, password },
       });
+      expect(left).toMatchObject({ outcome: "left", page: { url: `${SITE}/login` } });
+      expect(waiting[0]?.handOver).toEqual({
+        browser: "owner",
+        url: `${SITE}/login`,
+        signIn: {
+          host: HOST,
+          fields: [
+            { name: "username", ref: username, words: expect.stringContaining("Username") },
+            { name: "password", ref: password, words: expect.stringContaining("Password") },
+          ],
+        },
+      });
+      const typed = await device.signIn({ threadId: THREAD, values: login });
       expect(typed).toMatchObject({
         kind: "filled",
         filled: ["username", "password"],
         page: { url: `${SITE}/secure` },
       });
-      expect(handed).toMatchObject({
-        outcome: "handed_back",
-        filledFromApp: ["username", "password"],
-        page: { url: `${SITE}/secure` },
-      });
+      waiting.length = 0;
       expect(site.signIns()).toBe(1);
-      expect(JSON.stringify(handed)).not.toContain(login.password);
+      expect(JSON.stringify(waiting)).not.toContain(login.password);
       expect(JSON.stringify(typed)).not.toContain(login.password);
       const sites = await device.sites();
       expect(sites.map(({ host }) => host)).toEqual([HOST]);
@@ -247,26 +240,19 @@ describe("the owner types a login on the phone and it goes straight into the clo
       });
       const opened = await use({ action: "open", url: `${SITE}/login` });
       const [username, password] = textboxRefs(opened.text);
-      const answers: unknown[] = [];
-      const handed = await use(
-        {
-          action: "hand_over",
-          reason: "请你输入账号密码。",
-          fields: { username, password },
-        },
-        hooks(async () => {
-          answers.push(
-            await device.signIn({ threadId: THREAD, values: { username: login.username } }),
-          );
-          answers.push(await device.signIn({ threadId: "thread-someone-else", values: login }));
-          return "declined";
-        }),
-      );
-      expect(answers).toEqual([
-        { kind: "refused", code: "BROWSER_INPUT_INVALID" },
-        { kind: "refused", code: "BROWSER_SIGN_IN_NOT_PENDING" },
-      ]);
-      expect(handed["outcome"]).toBe("declined");
+      await use({
+        action: "hand_over",
+        reason: "请你输入账号密码。",
+        fields: { username, password },
+      });
+      expect(
+        await device.signIn({ threadId: THREAD, values: { username: login.username } }),
+      ).toEqual({ kind: "refused", code: "BROWSER_INPUT_INVALID" });
+      expect(await device.signIn({ threadId: "thread-someone-else", values: login })).toEqual({
+        kind: "refused",
+        code: "BROWSER_SIGN_IN_NOT_PENDING",
+      });
+      waiting.length = 0;
       expect(await device.signIn({ threadId: THREAD, values: login })).toEqual({
         kind: "refused",
         code: "BROWSER_SIGN_IN_NOT_PENDING",
@@ -279,9 +265,62 @@ describe("the owner types a login on the phone and it goes straight into the clo
   );
 
   it(
+    "[ADR-0381] still takes the login after the computer was turned off, by finding the same boxes on the page it loads again",
+    async () => {
+      const opened = await use({ action: "open", url: `${SITE}/login` });
+      const [username, password] = textboxRefs(opened.text);
+      await use({
+        action: "hand_over",
+        reason: "请你输入账号密码。",
+        fields: { username, password },
+      });
+      await computer.run(["stop"], new Uint8Array(), new Date(Date.now() + CALL_MS).toISOString());
+      expect(await device.signIn({ threadId: THREAD, values: login })).toMatchObject({
+        kind: "filled",
+        page: { url: `${SITE}/secure` },
+      });
+      waiting.length = 0;
+      expect(await device.signOut(HOST)).toEqual([]);
+    },
+    CALL_MS * 2,
+  );
+
+  it(
+    "[ADR-0381] says the form changed instead of typing the login into other boxes when the page no longer has the ones on the card",
+    async () => {
+      const opened = await use({ action: "open", url: `${SITE}/login` });
+      const [username, password] = textboxRefs(opened.text);
+      await use({
+        action: "hand_over",
+        reason: "请你输入账号密码。",
+        fields: { username, password },
+      });
+      const card = waiting[0] as LeftHandOver;
+      const signIn = card.handOver.signIn as NonNullable<ApprovalHandOver["signIn"]>;
+      waiting[0] = {
+        ...card,
+        handOver: {
+          ...card.handOver,
+          signIn: {
+            ...signIn,
+            fields: signIn.fields.map((field) => ({ ...field, words: `${field.words} before` })),
+          },
+        },
+      };
+      const before = site.signIns();
+      expect(await device.signIn({ threadId: THREAD, values: login })).toEqual({
+        kind: "refused",
+        code: "BROWSER_SIGN_IN_FORM_CHANGED",
+      });
+      expect(site.signIns()).toBe(before);
+      waiting.length = 0;
+    },
+    CALL_MS,
+  );
+
+  it(
     "offers no login form on a card for the public browser or with a code box, and puts no card up for it",
     async () => {
-      const before = cards.length;
       expect(
         await refusal(
           use({
@@ -303,11 +342,11 @@ describe("the owner types a login on the phone and it goes straight into the clo
                 fields: { username: "e1" },
               } as RuntimeToolInvocation["arguments"],
             },
-            noCard,
+            hooks,
           ),
         ),
       ).toBe("BROWSER_INPUT_INVALID");
-      expect(cards.length).toBe(before);
+      expect(waiting).toEqual([]);
     },
     CALL_MS,
   );

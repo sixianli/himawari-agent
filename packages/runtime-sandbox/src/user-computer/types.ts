@@ -44,6 +44,7 @@ export interface UserComputerLiveInput {
   readonly ownerId: string;
   readonly profile: "owner" | "public";
   readonly session?: string;
+  readonly url?: string;
   readonly maxWidth: number;
   readonly maxHeight: number;
   readonly quality: number;

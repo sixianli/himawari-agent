@@ -89,6 +89,7 @@ import {
   TOOL_WAIT_RESULT,
 } from "@himawari-agent/prompt-catalog";
 import type { ContextExternalContent } from "./context-external-content.js";
+import { handedOverThreads } from "./production-browser-hand-overs.js";
 import {
   CONDITION_TASK_TOOLS,
   conditionTaskDescriptors,
@@ -1057,14 +1058,26 @@ export class ProductionSubthreads {
         approvalRunId: input.runId,
         now: this.#options.clock.now(),
       });
+    await this.#tellWaiting(subthread, input.runId);
+  }
+
+  async #tellWaiting(subthread: SubthreadRecord, runId: string) {
     await this.#submit({
       kind: SUBTHREAD_EVENT_KIND,
-      sourceRef: `approval:${digest([input.threadId, input.runId])}`,
+      sourceRef: `approval:${digest([subthread.threadId, runId])}`,
       text: this.#event(subthread, "approval", SUBTHREAD_APPROVAL_WAITING.text),
       threadId: null,
-      subthreadId: input.threadId,
-      externalContent: await this.#marked(input.threadId),
+      subthreadId: subthread.threadId,
+      externalContent: await this.#marked(subthread.threadId),
     });
+  }
+
+  async #leftForOwner(): Promise<ReadonlySet<string>> {
+    const { approvals, ownerId, agentId } = this.#options;
+    if (!approvals) return new Set();
+    return handedOverThreads(
+      await approvals.listApprovals(ownerId as never, agentId as never, { status: "pending" }),
+    );
   }
 
   listAwaitingApproval(): Promise<readonly SubthreadRecord[]> {
@@ -1094,6 +1107,10 @@ export class ProductionSubthreads {
       parentThreadId: subthread.parentThreadId,
     });
     if (waiting.includes(subthread.threadId)) return "settled";
+    if ((await this.#leftForOwner()).has(input.threadId)) {
+      await this.#tellWaiting(subthread, input.runId);
+      return "settled";
+    }
     const open = (await this.#options.tasks.tasks(input.threadId)).some(
       (task) => task.status === "pending" || task.status === "in_progress",
     );
@@ -1157,6 +1174,7 @@ export class ProductionSubthreads {
   async #queues(parentThreadId: string) {
     const scope = { ...this.#scope, parentThreadId };
     return {
+      left: await this.#leftForOwner(),
       waiting: new Set(await this.#options.store.listWaiting(scope)),
       queued: new Set(await this.#options.store.listQueued(scope)),
     };
@@ -1164,7 +1182,11 @@ export class ProductionSubthreads {
 
   async #activity(
     subthread: SubthreadRecord,
-    queues: { readonly waiting: ReadonlySet<string>; readonly queued: ReadonlySet<string> },
+    queues: {
+      readonly left: ReadonlySet<string>;
+      readonly waiting: ReadonlySet<string>;
+      readonly queued: ReadonlySet<string>;
+    },
   ): Promise<{
     readonly activity: BackgroundActivity;
     readonly runCount: number;
@@ -1181,7 +1203,8 @@ export class ProductionSubthreads {
         ? "finished"
         : subthread.budgetHitAt !== null
           ? "over_budget"
-          : active.some((run) => run.status === "awaiting_approval")
+          : active.some((run) => run.status === "awaiting_approval") ||
+              queues.left.has(subthread.threadId)
             ? "waiting_approval"
             : subthread.askedAt !== null
               ? "waiting_answer"

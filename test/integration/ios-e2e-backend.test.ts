@@ -21,11 +21,16 @@ import {
   BROWSE_ACTIVITY,
   BROWSE_PAGE_JPEG,
   BROWSE_REQUEST,
+  CART_CARD,
+  CART_CLEARED,
+  CART_HOST,
+  CART_REQUEST,
   FILE_BODY,
   FILE_REQUEST,
   FILL_REQUEST,
   FILLED,
   HAND_OVER_DECLINED,
+  HAND_OVER_LEFT,
   HAND_OVER_REASON,
   HAND_OVER_REQUEST,
   HANDED_BACK,
@@ -859,20 +864,44 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     };
   }
 
-  it("[ADR-0330] a hand-over card waits for the owner, who takes over the live browser at the spot Himawari pointed at, drags the slider and gives it back so Himawari goes on", async () => {
+  async function saidAbout(text: string, words: string) {
+    for (let attempt = 0; attempt < 300; attempt += 1) {
+      const said = (
+        await control<{ messages: { role: string; text: string }[] }>("GET", "/messages")
+      ).body.messages.find(
+        (message) => message.role === "agent" && message.text.includes(`（${text}）`),
+      );
+      if (said) {
+        expect(said.text).toContain(words);
+        return said.text;
+      }
+      await delay(100);
+    }
+    throw new Error("IOS_E2E_NOTHING_SAID_AFTER_THE_CARD");
+  }
+
+  it("[ADR-0381] a hand-over card stays after the answer is finished; the owner takes over at the spot Himawari pointed at, drags the slider, gives it back, and Himawari goes on from there", async () => {
     const text = `${HAND_OVER_REQUEST} 正向`;
     await device.send(threadId, text);
-    const waiting = await runOf(text, (status) => status === "awaiting_approval");
-    const approval = await pendingFor(waiting.run.runId);
+    const left = await runOf(text, (status) => status === "completed");
+    expect(answerOf(left).text).toContain(HAND_OVER_LEFT);
+    const approval = await pendingFor(left.run.runId);
     expect(approval.display).toMatchObject({
       displayTitle: "需要你来一下",
-      bodyPreview: HAND_OVER_REASON,
+      bodyPreview: expect.stringContaining(HAND_OVER_REASON),
       handOver: { browser: "public", spot: expect.stringMatching(/^e\d+$/u) },
+      card: { confirm: "我来操作", decline: "先不用" },
     });
     const spotRef = approval.display?.handOver?.spot;
+    const missing = device.browserLive(
+      threadId,
+      "browser=public&card=approval-unknown&maxHeight=480&maxWidth=640&quality=50",
+    );
+    missing.on("error", () => undefined);
+    await new Promise<void>((resolve) => missing.once("close", () => resolve()));
     const socket = device.browserLive(
       threadId,
-      "browser=public&maxHeight=480&maxWidth=640&quality=50",
+      `browser=public&card=${encodeURIComponent(approval.approvalRequestId)}&maxHeight=480&maxWidth=640&quality=50`,
     );
     const next = liveInbox(socket);
     await next("ready");
@@ -895,20 +924,48 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     socket.send(JSON.stringify({ type: "control", mode: "view" }));
     await next("control", (message) => message["mode"] === "view");
     await device.approve(approval);
-    const done = await runOf(text, (status) => status === "completed");
-    expect(answerOf(done).text).toContain(`${HANDED_BACK}verified`);
+    await saidAbout(text, `${HANDED_BACK}verified`);
+    expect(await approvalStatus(approval.approvalRequestId)).toBe("approved");
     socket.close();
   }, 180_000);
 
-  it("[reverse] a no on the hand-over card stops at the page without anyone taking over", async () => {
+  it("[ADR-0381][reverse] a no on the hand-over card, long after the answer, stops at the page without anyone taking over", async () => {
     const text = `${HAND_OVER_REQUEST} 反向`;
     await device.send(threadId, text);
-    const waiting = await runOf(text, (status) => status === "awaiting_approval");
-    const approval = await pendingFor(waiting.run.runId);
+    const left = await runOf(text, (status) => status === "completed");
+    const approval = await pendingFor(left.run.runId);
     await device.approve(approval, "denied");
-    const done = await runOf(text, (status) => status === "completed");
-    expect(answerOf(done).text).toContain(HAND_OVER_DECLINED);
-    expect(answerOf(done).text).not.toContain(HANDED_BACK);
+    expect(await saidAbout(text, HAND_OVER_DECLINED)).not.toContain(HANDED_BACK);
+  }, 180_000);
+
+  it("[ADR-0381] what a shop kept is listed in the vault, and clearing it from the card takes it off the list", async () => {
+    const kept = async () =>
+      (await device.get("browser/kept-sites"))
+        .json<{ sites: { host: string }[] }>()
+        .sites.map(({ host }) => host);
+    const text = `${CART_REQUEST} 正向`;
+    await device.send(threadId, text);
+    const left = await runOf(text, (status) => status === "completed");
+    const approval = await pendingFor(left.run.runId);
+    expect(approval.display).toMatchObject({
+      displayTitle: CART_CARD.title,
+      card: {
+        rows: [...CART_CARD.rows, { label: "停在" }, { label: "当时看到的时间" }],
+        confirm: "打开网页",
+        decline: "清掉",
+      },
+    });
+    const before = await kept();
+    expect(before).toContain(CART_HOST);
+    await device.approve(approval, "denied");
+    await saidAbout(text, CART_CLEARED);
+    expect(await kept()).toEqual(before.filter((host) => host !== CART_HOST));
+    expect((await device.post("browser/kept-sites/clear", { host: "not a host" })).status).toBe(
+      400,
+    );
+    const cleared = await device.post("browser/kept-sites/clear", { everything: true });
+    expect(cleared.json<{ sites: unknown[] }>().sites).toEqual([]);
+    expect(await kept()).toEqual([]);
   }, 180_000);
 
   it("[ADR-0350] in the public browser the owner's own search is typed and its button pressed without any card", async () => {
@@ -966,8 +1023,8 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     const text = `${APP_SIGN_IN_REQUEST} 正向`;
     const host = new URL(APP_SIGN_IN_SITE).host;
     await device.send(threadId, text);
-    const waiting = await runOf(text, (status) => status === "awaiting_approval");
-    const card = await handOverCardAfterSites(waiting.run.runId);
+    const opening = await runOf(text, (status) => status === "awaiting_approval");
+    const card = await handOverCardAfterSites(opening.run.runId);
     expect(card.display).toMatchObject({
       handOver: { browser: "owner", signIn: { host, fields: ["username", "password"] } },
     });
@@ -989,9 +1046,9 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     });
     expect(filled.body.toString("utf8")).not.toContain(login.password);
     await device.approve(card);
-    const done = await runOf(text, (status) => status === "completed");
-    expect(answerOf(done).text).toContain(`${SIGNED_IN_FROM_APP}${APP_SIGN_IN_SITE}/secure`);
-    expect(answerOf(done).text).not.toContain(login.password);
+    expect(await saidAbout(text, `${SIGNED_IN_FROM_APP}${APP_SIGN_IN_SITE}/secure`)).not.toContain(
+      login.password,
+    );
     const again = await device.post("browser/sign-in", { threadId, values: login });
     expect(again.status).toBe(409);
     const listed = await device.get("browser/sites");

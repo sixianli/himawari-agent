@@ -13,6 +13,7 @@ import {
   type ActionLedgerStorePort,
   ActionPolicyService,
   APPROVAL_HAND_OVER_TARGET,
+  APPROVAL_HAND_OVER_UNTIL,
   type ApprovalAskedBecause,
   type ApprovalDisplayInput,
   type ApprovalHandOver,
@@ -84,32 +85,19 @@ export interface OwnerScopeIntentExtras {
   readonly step?: string;
   readonly covers?: readonly OwnerScopeCoveredStep[];
   readonly coveredBy?: string;
-  readonly handOver?: OwnerScopeHandOver;
+  readonly handOver?: ApprovalHandOver;
   readonly intentParameters?: Readonly<Record<string, unknown>>;
   readonly askUntil?: string;
   readonly alwaysAsk?: true;
 }
 
-export interface OwnerScopeHandOver {
-  readonly browser: ApprovalHandOver["browser"];
-  readonly spot?: string;
-  readonly waitMs: number;
-  readonly signIn?: ApprovalHandOver["signIn"];
-}
-
 function handOverDisplay(
   build: (() => Promise<ApprovalDisplayInput>) | undefined,
-  handOver: OwnerScopeHandOver,
+  handOver: ApprovalHandOver,
 ): () => Promise<ApprovalDisplayInput> {
   return async () => ({
     ...((await build?.()) ?? { displayTitle: null, bodyPreview: null, origin: null }),
-    handOver: {
-      browser: handOver.browser,
-      ...(handOver.spot ? { spot: handOver.spot } : {}),
-      ...(handOver.signIn
-        ? { signIn: { host: handOver.signIn.host, fields: [...handOver.signIn.fields] } }
-        : {}),
-    },
+    handOver,
   });
 }
 
@@ -318,9 +306,7 @@ export class OwnerScopeAuthorization {
       return denied("run_source_unavailable");
     const now = clock.now();
     const handOver = extras.handOver;
-    if (handOver && (!Number.isSafeInteger(handOver.waitMs) || handOver.waitMs < 1))
-      return denied("hand_over_wait_invalid");
-    const askUntil = extras.askUntil;
+    const askUntil = handOver ? APPROVAL_HAND_OVER_UNTIL : extras.askUntil;
     if (
       askUntil !== undefined &&
       (Number.isNaN(Date.parse(askUntil)) || Date.parse(askUntil) <= Date.parse(now))
@@ -328,9 +314,7 @@ export class OwnerScopeAuthorization {
       return denied("ask_until_invalid");
     const expiresAt =
       askUntil === undefined
-        ? new Date(
-            Date.parse(now) + (handOver?.waitMs ?? this.#options.intentLifetimeMs),
-          ).toISOString()
+        ? new Date(Date.parse(now) + this.#options.intentLifetimeMs).toISOString()
         : new Date(Date.parse(askUntil)).toISOString();
     const inputDigest = digest(invocation.arguments);
     const idWith = (prefix: string) => intentIdFor(invocation, extras.step, prefix);

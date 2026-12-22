@@ -186,6 +186,8 @@ function liveRequest(input: UserComputerLiveInput) {
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "profile");
   if (input.session !== undefined && typeof input.session !== "string")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "session");
+  if (input.url !== undefined && typeof input.url !== "string")
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "url");
   for (const name of [
     "maxWidth",
     "maxHeight",
@@ -198,6 +200,7 @@ function liveRequest(input: UserComputerLiveInput) {
   return {
     profile: input.profile,
     ...(input.session === undefined ? {} : { session: input.session }),
+    ...(input.url === undefined ? {} : { url: input.url }),
     maxWidth: input.maxWidth,
     maxHeight: input.maxHeight,
     quality: input.quality,
@@ -346,7 +349,7 @@ export class UserComputerManager
     try {
       const running = await this.withLock(entry, async () => {
         const container = await this.inspect(names.container);
-        if (!container?.State.Running) return null;
+        if (!container?.State.Running && first.url === undefined) return null;
         return this.ensureRunning(
           { key: ownerKey, networkKey: ownerKey, home: null },
           entry,
@@ -360,6 +363,7 @@ export class UserComputerManager
           stream.end(`${JSON.stringify({ type: "end", reason: "BROWSER_NO_PAGE" })}\n`);
         return;
       }
+      if (first.url !== undefined) opened.release = egress.allowlist.open([ANY_PUBLIC_SITE]);
       const execId = randomUUID();
       const environment: Record<string, string> = {
         [EXEC_ID_VARIABLE]: execId,

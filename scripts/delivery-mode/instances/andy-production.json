@@ -55,8 +55,8 @@
         "navigationTimeoutMs": 60000,
         "actionTimeoutMs": 5000,
         "settleMs": 500,
+        "publicKeepDays": 30,
         "handOver": {
-          "waitSeconds": 600,
           "controlSeconds": 600,
           "warnSeconds": 60
         }

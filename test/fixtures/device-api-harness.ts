@@ -97,6 +97,7 @@ import type { FastifyInstance } from "fastify";
 import { expect } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { createProductionApprovalGateway } from "../../apps/agent-service/src/production-approval-gateway.ts";
+import { leftHandOvers } from "../../apps/agent-service/src/production-browser-hand-overs.js";
 import {
   deviceBrowser,
   deviceBrowserLive,
@@ -227,6 +228,9 @@ export async function harness(
       readonly repository: SqliteProductStateRepository;
     }) => ThreadMessageFilesPort;
     readonly cancelRun?: ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]["cancelRun"];
+    readonly onApprovalResolved?: Parameters<
+      typeof createProductionApprovalGateway
+    >[0]["onApprovalResolved"];
     readonly backgroundWork?: (input: {
       readonly repository: SqliteProductStateRepository;
       readonly protector: PayloadProtectorPort;
@@ -455,7 +459,8 @@ export async function harness(
   });
   const approvalResolved: { current: (() => Promise<void>) | undefined } = { current: undefined };
   const gatewayV2 = createProductionApprovalGateway({
-    onApprovalResolved: async () => {
+    onApprovalResolved: async (approval) => {
+      await options.onApprovalResolved?.(approval);
       await approvalResolved.current?.();
     },
     homeControl: home,
@@ -640,6 +645,11 @@ export async function harness(
               agentId,
               threads: execution,
               computers: options.browserComputers,
+              leftHandOvers: leftHandOvers({
+                ownerId,
+                agentId,
+                store: repository.authorizationStore(),
+              }),
               control: options.browserControl ?? { limitMs: 600_000, warnMs: 60_000 },
               ...(options.browserOwnerOnMac ? { ownerOnMac: options.browserOwnerOnMac } : {}),
             }),

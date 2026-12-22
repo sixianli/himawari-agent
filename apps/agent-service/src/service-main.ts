@@ -146,6 +146,7 @@ import { createProductionAuthorityLifecycle } from "./production-authority-lifec
 import { createProductionAutomaticReview } from "./production-automatic-review.js";
 import { backgroundCommandLimits } from "./production-background-commands.js";
 import { ProductionBrowserFiles } from "./production-browser-files.js";
+import { leftHandOvers } from "./production-browser-hand-overs.js";
 import { createConfiguredBrowserTools } from "./production-browser-tools.js";
 import { createProductionCapabilityReactivationVerifier } from "./production-capability-reactivation.js";
 import { chatFileInlineTokens } from "./production-chat-files.js";
@@ -2484,6 +2485,11 @@ export async function startTenantRuntime(
         ...(submissionCheck ? { submissionCheck } : {}),
         ...(vault ? { vault: { scope: perceptionScope, service: vault } } : {}),
         ...(macChrome ? { macChrome } : {}),
+        leftHandOvers: leftHandOvers({
+          ownerId: configuration.ownerId,
+          agentId: configuration.agentId,
+          store: requireValue(repository).authorizationStore(),
+        }),
         now: () => Date.parse(clock.now()),
         timeZone: ownerTimeZone,
         acceptsImages: async (modelRef) => {

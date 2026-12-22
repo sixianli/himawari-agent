@@ -401,6 +401,7 @@ public final class AppModel {
             self.reports = reports
             startDiagnostics()
             let timeZones = DeviceTimeZoneReporter(api: api, inForeground: { [weak self] in self?.foreground ?? false })
+            chat.onRunEnded = { [weak actions] in Task { await actions?.refresh() } }
             chat.onOwnerSent = { [weak timeZones] in timeZones?.ownerUsedNow() }
             timeZones.start()
             self.timeZones = timeZones

@@ -449,11 +449,11 @@ export interface BrowserConfiguration {
   readonly navigationTimeoutMs: number;
   readonly actionTimeoutMs: number;
   readonly settleMs: number;
+  readonly publicKeepDays: number;
   readonly handOver: BrowserHandOverConfiguration;
 }
 
 export interface BrowserHandOverConfiguration {
-  readonly waitSeconds: number;
   readonly controlSeconds: number;
   readonly warnSeconds: number;
 }

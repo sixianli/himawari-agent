@@ -102,7 +102,8 @@ beforeAll(async () => {
     timeZone: fixedTimeZone("Asia/Tokyo"),
     settleMs: 200,
     maxDownloadBytes: 1024 * 1024,
-    handOverWaitMs: 60_000,
+    leftHandOvers: { waiting: async () => [] },
+    publicKeepMs: 30 * 86_400_000,
     acceptsImages: () => false,
     now: () => Date.now(),
     vault: { scope, service },
@@ -151,7 +152,7 @@ const hooks = {
     throw new Error("UNEXPECTED_CARD");
   },
   authorizeSites: async () => undefined,
-  handOver: async (): Promise<never> => {
+  leaveForOwner: async (): Promise<never> => {
     throw new Error("BROWSER_HAND_OVER_NOT_EXPECTED");
   },
   markExternalContent: async () => undefined,

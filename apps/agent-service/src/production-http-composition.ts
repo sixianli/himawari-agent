@@ -128,6 +128,7 @@ import {
   PRODUCTION_CAPABILITY_OPERATIONS,
   PRODUCTION_CAPABILITY_REACTIVATION_OPERATIONS,
 } from "./production-approval-gateway.js";
+import { leftHandOvers, ProductionBrowserHandOvers } from "./production-browser-hand-overs.js";
 import {
   deviceBrowser,
   deviceBrowserLive,
@@ -344,7 +345,13 @@ export interface ProductionHttpCompositionOptions {
   readonly vault?: VaultService;
   readonly browserTools?: Pick<
     ProductionBrowserTools,
-    "signedInSites" | "signOutSite" | "signInFromApp" | "ownerOnMac"
+    | "signedInSites"
+    | "signOutSite"
+    | "keptSites"
+    | "clearKeptSite"
+    | "clearAllKeptSites"
+    | "signInFromApp"
+    | "ownerOnMac"
   >;
   readonly macChrome?: Pick<MacChromeBridge, "open" | "status">;
   readonly deviceNotifications?: {
@@ -1232,6 +1239,19 @@ export async function createProductionHttpComposition(
     approvalAnswers.registerSource(inbox.inbox.sources);
     approvalAnswers.attach(inbox.inbox);
   }
+  const ownBrowser = options.browserTools;
+  const browserHandOvers =
+    mainThreadInbox && ownBrowser
+      ? new ProductionBrowserHandOvers({
+          mainThread,
+          clearSite: (host) => ownBrowser.clearKeptSite(host),
+          openSubthread: async (threadId) => Boolean(await subthreads?.open(threadId)),
+        })
+      : undefined;
+  if (browserHandOvers) {
+    browserHandOvers.registerSource(inbox.inbox.sources);
+    browserHandOvers.attach(inbox.inbox);
+  }
   if (mainThreadInbox && options.actionTryUndo) {
     options.actionTryUndo.registerSource(inbox.inbox.sources);
     options.actionTryUndo.attach(inbox.inbox);
@@ -1614,9 +1634,10 @@ export async function createProductionHttpComposition(
     recentAuthentication,
     clock: { now: clock },
     authority: options.authority,
-    ...(options.deviceActions || approvalAnswers || options.heldFiles
+    ...(options.deviceActions || approvalAnswers || browserHandOvers || options.heldFiles
       ? {
           onApprovalResolved: async (approval) => {
+            if (await browserHandOvers?.answered(approval)) return;
             await approvalAnswers?.answered(approval);
             await options.deviceActions?.service.reconcile(approval.id);
             await options.heldFiles?.(approval);
@@ -1905,6 +1926,11 @@ export async function createProductionHttpComposition(
               agentId,
               threads: execution,
               computers: new UserComputerClient(configuration.runPolicy.userComputers.socketPath),
+              leftHandOvers: leftHandOvers({
+                ownerId,
+                agentId,
+                store: repository.authorizationStore(),
+              }),
               control: {
                 limitMs: configuration.runPolicy.browser.handOver.controlSeconds * 1000,
                 warnMs: configuration.runPolicy.browser.handOver.warnSeconds * 1000,

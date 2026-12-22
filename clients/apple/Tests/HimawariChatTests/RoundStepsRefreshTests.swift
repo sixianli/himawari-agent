@@ -60,4 +60,23 @@ struct RoundStepsRefreshTests {
         await chat.showExecution("run:option:a", in: "t")
         #expect(server.reads == reads)
     }
+
+    @Test func aRoundThatEndsSaysSoOnceSoCardsItLeftBehindAreLookedUp() async throws {
+        let chat = ChatStore(api: DeviceAPI(http: DeviceHTTPClient(exchange: StepsServer())), store: MemoryLocalStore(), heartbeatSeconds: { .infinity }, onSessionInvalid: {})
+        var ended = 0
+        chat.onRunEnded = { ended += 1 }
+        await chat.take(try detail("completed"), in: "seen-ended", acceptedBefore: []) { _ in }
+        #expect(ended == 0)
+        await chat.take(try detail("running"), in: "t", acceptedBefore: []) { _ in }
+        #expect(ended == 0)
+        await chat.take(try detail("completed"), in: "t", acceptedBefore: []) { _ in }
+        #expect(ended == 1)
+        await chat.take(try detail("completed"), in: "t", acceptedBefore: []) { _ in }
+        #expect(ended == 1)
+    }
+
+    @Test func aCardLeftBehindStandsRightUnderTheAnswerOfTheRoundThatEnded() {
+        let placed = ChatRow.placingApprovals(in: [.process(runId: "run:a", line: .answering, failed: false, since: nil, resendable: false), .process(runId: "run:b", line: .answering, failed: false, since: nil, resendable: false)], runs: ["run:a"])
+        #expect(placed.map(\.id) == [ChatRow.process(runId: "run:a", line: .answering, failed: false, since: nil, resendable: false).id, ChatRow.approvals(runId: "run:a").id, ChatRow.process(runId: "run:b", line: .answering, failed: false, since: nil, resendable: false).id])
+    }
 }

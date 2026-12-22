@@ -509,6 +509,26 @@
     "changedIn": "ADR 0322 第 5 步",
     "reason": "新增“试着撤回”送进主对话的事件正文"
   },
+  "inbox.browser-hand-over-cleared": {
+    "sha256": "ad631366c3fd52c5c0a51cf8a02b0442d3477930ba5587a088302d7f3fbaea18",
+    "changedIn": "ADR 0381",
+    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
+  },
+  "inbox.browser-hand-over-declined": {
+    "sha256": "54c8bfb8562eb2b8f98984bfb049d92b8727db8990d50cb61e034f22dd7e9481",
+    "changedIn": "ADR 0381",
+    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
+  },
+  "inbox.browser-hand-over-not-cleared": {
+    "sha256": "fc3605fab692133088edf85a94a59b2af072251dd5837c3632ba29f91efe1e23",
+    "changedIn": "ADR 0381",
+    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
+  },
+  "inbox.browser-handed-back": {
+    "sha256": "d14b170de147803e06ef3c0477a08b95bdcbb30cff22b6ec1978d4edb36232db",
+    "changedIn": "ADR 0381",
+    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
+  },
   "inbox.events.ask.batch": {
     "sha256": "8ef72794e2ce6d6da2f748d97b62ab539ad88d94212283713af535f02cc32b1c",
     "changedIn": "ADR 0341 决定 5",
@@ -528,6 +548,11 @@
     "sha256": "8e5874ff6a33e92e1558199e2b57674d475df199cbf939e1484dbb4876e10ba0",
     "changedIn": "ADR 0341 决定 5",
     "reason": "外来事件轮问的是结合对用户的整体了解有没有该知道、该拿主意或能替他办的；一批事问这一批里有没有要紧的，不按整批值不值得打扰"
+  },
+  "inbox.events.preface.browser-hand-over": {
+    "sha256": "bd3b81c19f44f60d6d68d3238d74de30512ddfd5a9432dcccb9f92f16f76a2e9",
+    "changedIn": "ADR 0381",
+    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
   },
   "inbox.events.preface.subthread-results": {
     "sha256": "0d06c42f51f8e2627b61ae1b8df5c0c89932c49e82ca26dca8a05e66dfb8bebe",
@@ -1359,20 +1384,10 @@
     "changedIn": "事故 I-261220-qou7",
     "reason": "事故 I-261220-qou7：点下载和打开 PDF 以前没有任何反应；现在文件存进电脑，告诉模型在哪、没存成是什么原因"
   },
-  "tool-result.browser-hand-over-declined": {
-    "sha256": "8a2c0d08e2ad2efdf7b295f1031c3e7c90c8a71c423297575e05f881271211ab",
-    "changedIn": "ADR 0330",
-    "reason": "ADR 0330 第 4 条：用户选先不接手时停在那一页、不再请求"
-  },
-  "tool-result.browser-hand-over-not-taken": {
-    "sha256": "80eba28a1c6cc8ef095be3d449da25ec81b160650c0d3e11b42c4cfa29fb3e31",
-    "changedIn": "ADR 0330",
-    "reason": "ADR 0330 第 4 条：等待到时没接手时停在那一页、不重试、不绕开验证"
-  },
-  "tool-result.browser-handed-back": {
-    "sha256": "c24c9fa7dacf46a3842e8d05510a0fcaaa4b9f4d7e59be602dd760fb66c729ea",
-    "changedIn": "ADR 0330",
-    "reason": "ADR 0330 第 2 条：用户交还后只告诉模型操作了多少秒，不给画面，要求先 read"
+  "tool-result.browser-left-for-owner": {
+    "sha256": "775caea5873ee03dbe1d7fc3bc5b8a6d9c88e6ec7869dfc14a46ef5903ab12c7",
+    "changedIn": "ADR 0381",
+    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
   },
   "tool-result.browser-mac-chrome-gone": {
     "sha256": "9df212f9c806bb181f393326e2d5535f925f3856c46b3e6b17d3e7d951fb85d8",
@@ -1399,6 +1414,11 @@
     "changedIn": "浏览器工具",
     "reason": "新增浏览器工具的定义和结果文字"
   },
+  "tool-result.browser-page-reopened": {
+    "sha256": "8b2ef91555dae9129082cc15af66c6a7b0096c0bd4aa645f08351e88cb61d3d7",
+    "changedIn": "ADR 0381",
+    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
+  },
   "tool-result.browser-pop-up": {
     "sha256": "b3b46c8c8c721fc3650beeb3af34132bf9d96955b5c47c035977f8a5817ebb72",
     "changedIn": "ADR 0383",
@@ -1408,11 +1428,6 @@
     "sha256": "def9aa2d6934585a7262471cd29031968d659c59995cb5c28e5ab21c5d581173",
     "changedIn": "浏览器工具",
     "reason": "新增浏览器工具的定义和结果文字"
-  },
-  "tool-result.browser-signed-in-from-app": {
-    "sha256": "ed4cd44224ee304ede4b666083012b2a67176662c0ee8c89427069a2ff1c2d75",
-    "changedIn": "ADR 0330",
-    "reason": "ADR 0330 第 5 步：保险箱里没有的网站，接手卡上可以让你在手机上输入账号密码，直接填进云端浏览器"
   },
   "tool-result.browser-site-not-allowed": {
     "sha256": "3575a65531ad797dabca0762bd2e73aa1b67e2fecaa1675b93abf08ffac0ee09",
@@ -1640,9 +1655,9 @@
     "reason": "W-15：去掉行话，说清什么时候调用、inputRef 只能选列出的取值；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线"
   },
   "tools.browser": {
-    "sha256": "8413073318c890a441307e54dbadc432bf0b3adb1bb2878977a54718f2ef2327",
-    "changedIn": "ADR 0383",
-    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+    "sha256": "c8f70e2c8533bd2f9ac57eaab3db341a5720308aeb871328884b70a6986ab6e2",
+    "changedIn": "ADR 0381",
+    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
   },
   "tools.browser.action": {
     "sha256": "e99f335f2b7799960418267e06c2d1ae84c84b4d18eced32b23701481597dc04",
@@ -1650,9 +1665,9 @@
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
   "tools.browser.card": {
-    "sha256": "4fd5f6d683fdb1920fa0b1752e2b376729ba8ee4e2af2130837a4985ef8756ea",
-    "changedIn": "ADR 0383",
-    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+    "sha256": "5d1109b0710e4d1c686f00e426a79aba6a2ba7f872feb15608b3c3bd3c214ed9",
+    "changedIn": "ADR 0381",
+    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
   },
   "tools.browser.entries": {
     "sha256": "39e181948f60439599f9c4b5e357a4ee1d1e90981b6d381e424f977cf406393d",
@@ -1690,9 +1705,9 @@
     "reason": "事故 I-261220-qou7：长网页只给前两万字、后面读不到；现在 read 用 offset 接着读，和 web_fetch 的写法一样"
   },
   "tools.browser.profile": {
-    "sha256": "d37d22f4d280de507278f3b95810ca32ba52af20f1324e07696f926021eed4dc",
-    "changedIn": "work-step6",
-    "reason": "ADR 0330 第 6 步：工具说明加上 Mac 上 Chrome 的走法和三条结果提示"
+    "sha256": "5fdd86698f219c07320be800f639f1161a366db7acd56acbaa1033240960adfc",
+    "changedIn": "ADR 0381",
+    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
   },
   "tools.browser.purpose": {
     "sha256": "049bd7057669d8d2ff8b576ee826ec28fb0b93120fc4b5d1cea24e49586fb88a",
@@ -1700,9 +1715,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.browser.reason": {
-    "sha256": "9ff75cf16571d310ccf96c78e8357977b753252617e3c013ba8c365158670705",
-    "changedIn": "ADR 0330",
-    "reason": "ADR 0330 第 4 条：hand_over 的 reason 显示在用户手机的卡片和通知上"
+    "sha256": "25d5533a2eb56946cfb552f2c1f7c03c7116d8effacf2511c47e5f3d89e730be",
+    "changedIn": "ADR 0381",
+    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
   },
   "tools.browser.ref": {
     "sha256": "3eb023821a7a0a88be00be71aee5d24bcf77f8a24fb73b2b1a6c67c5a3a2c7f9",

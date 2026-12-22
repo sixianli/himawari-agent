@@ -65,7 +65,7 @@ struct BrowserLiveReconnectTests {
     private func model(_ connections: Connections, takeOver: Bool = false, waitsForBrowser: Bool = false, waits: WaitLog = WaitLog()) -> BrowserLiveModel {
         BrowserLiveModel(
             opening: BrowserLiveOpening(threadId: "thread", runId: nil, browser: .public, takeOver: takeOver, waitsForBrowser: waitsForBrowser),
-            connect: { _, _, _ in try connections.connect() },
+            connect: { _, _ in try connections.connect() },
             handBack: nil,
             pause: { seconds in waits.add(seconds) }
         )

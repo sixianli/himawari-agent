@@ -1,10 +1,14 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import {
+  APPROVAL_HAND_OVER_SIGN_IN_FIELDS,
   ApplicationPortError,
   type ApprovalDisplayInput,
+  type ApprovalHandOver,
+  type ApprovalHandOverInput,
   type OutgoingContent,
   type OwnerTimeZoneReader,
+  ownerLocalTimestamp,
   PORT_ERROR_CODES,
   type ProductConfiguration,
   type ReleasedVaultSecrets,
@@ -43,17 +47,15 @@ import {
   TOOL_RESULT_BROWSER_FILE_ON_MAC,
   TOOL_RESULT_BROWSER_FILE_WANTED,
   TOOL_RESULT_BROWSER_FILES,
-  TOOL_RESULT_BROWSER_HAND_OVER_DECLINED,
-  TOOL_RESULT_BROWSER_HAND_OVER_NOT_TAKEN,
-  TOOL_RESULT_BROWSER_HANDED_BACK,
+  TOOL_RESULT_BROWSER_LEFT_FOR_OWNER,
   TOOL_RESULT_BROWSER_MAC_CHROME_GONE,
   TOOL_RESULT_BROWSER_MAC_CHROME_OUTDATED,
   TOOL_RESULT_BROWSER_MAC_SIGN_IN,
   TOOL_RESULT_BROWSER_MAC_STOPPED,
   TOOL_RESULT_BROWSER_NO_PAGE,
+  TOOL_RESULT_BROWSER_PAGE_REOPENED,
   TOOL_RESULT_BROWSER_POP_UP,
   TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY,
-  TOOL_RESULT_BROWSER_SIGNED_IN_FROM_APP,
   TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED,
   TOOL_RESULT_BROWSER_STEP_FAILED,
   TOOL_RESULT_BROWSER_SUBMITTED,
@@ -83,6 +85,7 @@ import {
   wordsOf,
 } from "./browser-submission.js";
 import { BrowserFileError, type BrowserUpload } from "./production-browser-files.js";
+import { handOverDisplay, type LeftHandOvers } from "./production-browser-hand-overs.js";
 import {
   type MacChromeBridge,
   MacChromeError,
@@ -125,11 +128,13 @@ const ARGUMENTS: Readonly<Record<ModelAction, readonly string[]>> = Object.freez
   screenshot: ["action", "browser"],
   sign_in: ["action", "browser", "item", "fields", "submit", "purpose"],
   ask_code: ["action", "browser", "ref", "submit", "purpose"],
-  hand_over: ["action", "browser", "reason", "fields", "ref"],
+  hand_over: ["action", "browser", "reason", "fields", "ref", "card"],
 });
-const APP_SIGN_IN_FIELDS = ["username", "password"] as const;
+const isAppSignInField = (name: string): name is ApprovalHandOverInput["name"] =>
+  (APPROVAL_HAND_OVER_SIGN_IN_FIELDS as readonly string[]).includes(name);
 const APP_SIGN_IN_VALUE_CHARACTERS = 4096;
 const DEVICE_REQUEST_MS = 60_000;
+const DAY_MS = 86_400_000;
 const HAND_OVER_REASON_CHARACTERS = 300;
 const VAULT_ACTIONS: readonly ModelAction[] = ["sign_in", "ask_code"];
 const MAC_CHROME = "mac_chrome";
@@ -177,6 +182,16 @@ function elementIn(text: string, ref: unknown): string | undefined {
   const end = found < 0 ? -1 : text.indexOf("]", found);
   if (end < 0) return undefined;
   return text.slice(found + ref.length + 2, Math.min(end, found + ELEMENT_CHARACTERS));
+}
+
+function labelOf(described: string): string {
+  return /^[^"]*"(?:[^"\\]|\\.)*"/u.exec(described)?.[0] ?? described;
+}
+
+function refsIn(text: string, words: string): readonly string[] {
+  return [...text.matchAll(/\[((?:f[1-9][0-9]*)?e[1-9][0-9]*) /gu)].flatMap(([, ref]) =>
+    ref !== undefined && labelOf(elementIn(text, ref) ?? "") === words ? [ref] : [],
+  );
 }
 
 function nearbyIn(text: string, ref: unknown): string | undefined {
@@ -288,17 +303,6 @@ export interface BrowserComputer {
   exec(input: BrowserComputerExecInput): Promise<BrowserComputerExecResult>;
 }
 
-export type BrowserHandOverOutcome = "taken" | "declined" | "not_taken";
-
-export function browserHandOverOutcome(
-  refusal: string | undefined,
-): BrowserHandOverOutcome | undefined {
-  if (refusal === undefined) return "taken";
-  if (refusal === "approval_denied") return "declined";
-  if (refusal === "approval_expired" || refusal === "intent_expired") return "not_taken";
-  return undefined;
-}
-
 export interface BrowserStep {
   readonly isPublic: boolean;
   readonly givesFile: boolean;
@@ -318,18 +322,10 @@ export interface BrowserToolHooks {
     isPublic: boolean,
     display: () => Promise<ApprovalDisplayInput>,
   ) => Promise<void>;
-  readonly handOver: (
-    handOver: {
-      readonly browser: BrowserProfile;
-      readonly waitMs: number;
-      readonly spot?: string;
-      readonly signIn?: {
-        readonly host: string;
-        readonly fields: readonly ("username" | "password")[];
-      };
-    },
+  readonly leaveForOwner: (
+    handOver: ApprovalHandOver,
     display: () => Promise<ApprovalDisplayInput>,
-  ) => Promise<BrowserHandOverOutcome>;
+  ) => Promise<void>;
   readonly markExternalContent: () => Promise<void>;
   readonly saveDownload: (download: {
     readonly name: string;
@@ -361,7 +357,8 @@ export interface ProductionBrowserToolsOptions {
   readonly actionTimeoutMs: number;
   readonly settleMs: number;
   readonly maxDownloadBytes: number;
-  readonly handOverWaitMs: number;
+  readonly leftHandOvers: Pick<LeftHandOvers, "waiting">;
+  readonly publicKeepMs: number;
   readonly acceptsImages: (modelRef: string) => boolean | Promise<boolean>;
   readonly now: () => number;
   readonly readLocale?: () => Promise<BrowserLocale | null>;
@@ -537,12 +534,6 @@ const UPLOAD_BODY: Readonly<Record<BrowserLocale, string>> = Object.freeze({
   ja: "ファイルをページに渡す",
 });
 
-const HAND_OVER_TITLES: Readonly<Record<BrowserLocale, string>> = Object.freeze({
-  "zh-CN": "需要你来一下",
-  en: "Himawari needs you for a moment",
-  ja: "少し代わってほしい",
-});
-
 interface ProgramDownload {
   readonly id?: string;
   readonly name: string;
@@ -597,21 +588,19 @@ const CARD_REFUSALS = Object.freeze({
   not_checked: ["BROWSER_CARD_NOT_CHECKED", TOOL_RESULT_BROWSER_CARD_NOT_CHECKED.text],
 } as const);
 
-interface PendingSignIn {
-  readonly runId: string;
-  readonly toolCallId: string;
-  readonly fields: Partial<Record<VaultFieldName, string>>;
-  readonly origin: string;
-  readonly pageVersion: string;
-  readonly domains: readonly string[];
-  readonly deadlineAt: string;
-  state: "waiting" | "filling" | "filled";
-  filled: readonly string[];
-}
-
 export interface BrowserSignedInSite {
   readonly host: string;
   readonly signedInAt: string;
+}
+
+interface SiteAt {
+  readonly host: string;
+  readonly at: string;
+}
+
+export interface BrowserKeptSite {
+  readonly host: string;
+  readonly usedAt: string;
 }
 
 export interface BrowserAppSignInResult {
@@ -687,6 +676,7 @@ export function deviceBrowserLive(input: {
     threadVisible(input: { ownerId: string; agentId: string; threadId: string }): Promise<boolean>;
   };
   readonly computers: Pick<UserComputerClient, "live">;
+  readonly leftHandOvers: Pick<LeftHandOvers, "read">;
   readonly control: { readonly limitMs: number; readonly warnMs: number };
   readonly ownerOnMac?: () => boolean;
 }) {
@@ -694,6 +684,7 @@ export function deviceBrowserLive(input: {
     readonly authentication: { readonly ownerId: string };
     readonly threadId: string;
     readonly browser: BrowserProfile;
+    readonly card?: string;
     readonly maxWidth: number;
     readonly maxHeight: number;
     readonly quality: number;
@@ -708,8 +699,16 @@ export function deviceBrowserLive(input: {
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "BROWSER_LIVE_NOT_FOUND");
     if (request.browser === "owner" && input.ownerOnMac?.())
       return endedLive(BROWSER_ON_MAC_CHROME);
+    const left =
+      request.card === undefined ? undefined : await input.leftHandOvers.read(request.card);
+    if (
+      request.card !== undefined &&
+      (left?.threadId !== request.threadId || left.handOver.browser !== request.browser)
+    )
+      throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "BROWSER_LIVE_CARD_NOT_FOUND");
     return input.computers.live({
       ownerId,
+      ...(left ? { url: left.handOver.url } : {}),
       ...(request.browser === "owner"
         ? { profile: "owner" as const }
         : { profile: "public" as const, session: publicSession(request.threadId) }),
@@ -746,7 +745,15 @@ export function deviceBrowser(input: {
   readonly threads: {
     threadVisible(input: { ownerId: string; agentId: string; threadId: string }): Promise<boolean>;
   };
-  readonly tools: Pick<ProductionBrowserTools, "signedInSites" | "signOutSite" | "signInFromApp">;
+  readonly tools: Pick<
+    ProductionBrowserTools,
+    | "signedInSites"
+    | "signOutSite"
+    | "keptSites"
+    | "clearKeptSite"
+    | "clearAllKeptSites"
+    | "signInFromApp"
+  >;
   readonly chrome?: () => MacChromeStatus;
 }) {
   const refused = (error: unknown) => {
@@ -758,6 +765,9 @@ export function deviceBrowser(input: {
       input.chrome?.() ?? { connected: false, extension: null, chrome: null, connectedAt: null },
     sites: () => input.tools.signedInSites(),
     signOut: (host: string) => input.tools.signOutSite(host),
+    keptSites: () => input.tools.keptSites(),
+    clearKeptSite: (host: string) => input.tools.clearKeptSite(host),
+    clearAllKeptSites: () => input.tools.clearAllKeptSites(),
     signIn: async (request: {
       readonly threadId: string;
       readonly values: Readonly<Record<string, string>>;
@@ -773,10 +783,6 @@ export function deviceBrowser(input: {
       }
     },
   };
-}
-
-function signInKey(invocation: RuntimeToolInvocation): string {
-  return invocation.context?.threadId ?? `run:${invocation.runId}`;
 }
 
 function targetFields(target: BrowserTarget): Record<string, unknown> {
@@ -812,7 +818,7 @@ export class ProductionBrowserTools {
   readonly #sites = new Map<string, string | null>();
   readonly #lastPages = new Map<string, LastPage>();
   readonly #heldCodes = new Map<string, HeldCodes>();
-  readonly #signIns = new Map<string, PendingSignIn>();
+  readonly #signingIn = new Set<string>();
   readonly #macRuns = new Set<string>();
   readonly #cards = new SubmissionCards();
   readonly #stopping = new AsyncLocalStorage<AbortSignal | undefined>();
@@ -837,8 +843,8 @@ export class ProductionBrowserTools {
       options.settleMs < 1 ||
       !Number.isSafeInteger(options.maxDownloadBytes) ||
       options.maxDownloadBytes < 1 ||
-      !Number.isSafeInteger(options.handOverWaitMs) ||
-      options.handOverWaitMs < 1
+      !Number.isSafeInteger(options.publicKeepMs) ||
+      options.publicKeepMs < 1
     )
       throw new Error("BROWSER_TOOL_LIMITS_INVALID");
     this.#options = options;
@@ -925,6 +931,7 @@ export class ProductionBrowserTools {
     const limits = {
       ...this.#stepLimits(remaining),
       ...(onMac ? { timeoutMs: Math.min(remaining, this.#options.navigationTimeoutMs) } : {}),
+      ...(isPublic ? { keepMs: this.#options.publicKeepMs } : {}),
       maxTextChars: this.#options.maxTextChars,
       maxDownloadBytes: this.#options.maxDownloadBytes,
       stepImageQuality: this.#options.stepImageQuality,
@@ -1242,109 +1249,84 @@ export class ProductionBrowserTools {
       throw invalid("fields");
     const spot = invocation.arguments["ref"];
     if (spot !== undefined && (typeof spot !== "string" || !REF.test(spot))) throw invalid("ref");
+    const card = submissionCardOf(invocation.arguments["card"]);
+    if (invocation.arguments["card"] !== undefined && !card) throw invalid("card");
     if (sites.length === 0)
       throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
-    const key = signInKey(invocation);
-    const earlier = this.#signIns.get(key);
-    const resumed =
-      earlier &&
-      earlier.runId === invocation.runId &&
-      earlier.toolCallId === invocation.toolCallId &&
-      Date.parse(earlier.deadlineAt) > this.#options.now()
-        ? earlier
-        : null;
     const signIn =
       invocation.arguments["fields"] === undefined
-        ? null
-        : (resumed ?? (await this.#prepareSignIn(invocation, sites)));
-    if (signIn) this.#signIns.set(key, signIn);
-    else if (earlier) this.#signIns.delete(key);
-    return this.#awaitHandOver(invocation, target, reason.trim(), spot, signIn, hooks, () => {
-      if (signIn && this.#signIns.get(key) === signIn) this.#signIns.delete(key);
-    });
-  }
-
-  async #awaitHandOver(
-    invocation: RuntimeToolInvocation,
-    target: BrowserTarget,
-    reason: string,
-    spot: string | undefined,
-    signIn: PendingSignIn | null,
-    hooks: BrowserToolHooks,
-    settled: () => void,
-  ): Promise<BrowserToolResult> {
-    const outcome = await hooks.handOver(
-      {
-        browser: target.profile,
-        waitMs: this.#options.handOverWaitMs,
-        ...(spot ? { spot } : {}),
-        ...(signIn
-          ? {
-              signIn: {
-                host: new URL(signIn.origin).hostname,
-                fields: APP_SIGN_IN_FIELDS.filter((name) => signIn.fields[name] !== undefined),
-              },
-            }
-          : {}),
-      },
-      async () => {
-        const locale = await this.#locale();
-        return { displayTitle: HAND_OVER_TITLES[locale], bodyPreview: reason, origin: null };
-      },
-    );
-    settled();
-    if (outcome === "declined")
-      return { value: { outcome, note: TOOL_RESULT_BROWSER_HAND_OVER_DECLINED.text } };
-    if (outcome === "not_taken")
-      return { value: { outcome, note: TOOL_RESULT_BROWSER_HAND_OVER_NOT_TAKEN.text } };
+        ? undefined
+        : await this.#signInForm(invocation, sites);
     const deadline = invocation.executionDeadlineAt as string;
-    const response = await this.#exec(
-      { action: "hand_back", ...targetFields(target), ...this.#limits(deadline) },
+    const { page } = await this.#exec(
+      { action: "status", ...targetFields(target), ...this.#limits(deadline) },
       [],
       deadline,
     );
-    if (response.inControl)
-      throw new BrowserToolError(
-        "BROWSER_USER_IN_CONTROL",
-        TOOL_RESULT_BROWSER_USER_IN_CONTROL.text,
-      );
-    if (response.page) {
-      const key = `${target.profile}:${target.session ?? ""}`;
-      this.#sites.set(key, siteOf(response.page.url)?.host ?? null);
-      this.#rememberPage(key, response.page, "");
-    }
-    const filledFromApp = signIn?.state === "filled" ? signIn.filled : null;
-    return {
-      value: {
-        outcome: "handed_back",
-        operatedSeconds: response.operatedSeconds ?? 0,
-        page: response.page,
-        ...(filledFromApp ? { filledFromApp } : {}),
-        note: filledFromApp
-          ? TOOL_RESULT_BROWSER_SIGNED_IN_FROM_APP.text
-          : TOOL_RESULT_BROWSER_HANDED_BACK.text,
+    if (!page) throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
+    const seenAt = new Date(this.#options.now()).toISOString();
+    await hooks.leaveForOwner(
+      {
+        browser: target.profile,
+        url: page.url,
+        ...(card && target.profile === "public" ? { clears: new URL(page.url).hostname } : {}),
+        ...(spot ? { spot } : {}),
+        ...(signIn ? { signIn } : {}),
       },
-    };
+      async () =>
+        handOverDisplay(await this.#locale(), {
+          reason,
+          page,
+          seenAt: this.#localTime(seenAt),
+          card,
+          clears: card !== undefined && target.profile === "public",
+        }),
+    );
+    return { value: { outcome: "left", page, note: TOOL_RESULT_BROWSER_LEFT_FOR_OWNER.text } };
   }
 
-  async #prepareSignIn(
+  #localTime(at: string): string {
+    return ownerLocalTimestamp(at, this.#options.timeZone.current());
+  }
+
+  async #signInForm(
     invocation: RuntimeToolInvocation,
     sites: readonly string[],
-  ): Promise<PendingSignIn> {
+  ): Promise<NonNullable<ApprovalHandOver["signIn"]>> {
     const raw = invocation.arguments["fields"];
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw invalid("fields");
     const entries = Object.entries(raw as Record<string, unknown>);
     if (entries.length === 0) throw invalid("fields");
-    const fields: Partial<Record<VaultFieldName, string>> = {};
-    for (const [name, ref] of entries) {
-      if (!(APP_SIGN_IN_FIELDS as readonly string[]).includes(name)) throw invalid("fields");
+    const refs = entries.map(([name, ref]) => {
+      if (!isAppSignInField(name)) throw invalid("fields");
       if (typeof ref !== "string" || !REF.test(ref)) throw invalid(`fields.${name}`);
-      fields[name as VaultFieldName] = ref;
-    }
+      return { name, ref };
+    });
     const deadline = invocation.executionDeadlineAt as string;
     const domains = browserAllowedDomains(sites);
+    const { origin } = await this.#checkForm(refs, domains, deadline);
+    const { described = {} } = await this.#exec(
+      { action: "read", describe: refs.map(({ ref }) => ref), ...this.#limits(deadline) },
+      domains,
+      deadline,
+    );
+    return {
+      host: new URL(origin).hostname,
+      fields: refs.map(({ name, ref }) => ({ name, ref, words: labelOf(described[ref] ?? "") })),
+    };
+  }
+
+  async #checkForm(
+    fields: readonly { readonly name: string; readonly ref: string }[],
+    domains: readonly string[],
+    deadline: string,
+  ): Promise<{ readonly origin: string; readonly pageVersion: string }> {
     const checked = await this.#exec(
-      { action: "vault_check", fields, ...this.#limits(deadline) },
+      {
+        action: "vault_check",
+        fields: Object.fromEntries(fields.map(({ name, ref }) => [name, ref])),
+        ...this.#limits(deadline),
+      },
       domains,
       deadline,
     ).catch((error: unknown) => {
@@ -1352,32 +1334,60 @@ export class ProductionBrowserTools {
     });
     const origin = vaultOrigin(checked.origin);
     if (!origin || !checked.pageVersion) throw vaultRefused("VAULT_PAGE_NOT_HTTPS");
-    return {
-      runId: invocation.runId,
-      toolCallId: invocation.toolCallId,
-      fields,
-      origin,
-      pageVersion: checked.pageVersion,
-      domains,
-      deadlineAt: new Date(this.#options.now() + this.#options.handOverWaitMs).toISOString(),
-      state: "waiting",
-      filled: [],
-    };
+    return { origin, pageVersion: checked.pageVersion };
+  }
+
+  async #formOnPage(
+    {
+      url,
+      signIn,
+    }: ApprovalHandOver & { readonly signIn: NonNullable<ApprovalHandOver["signIn"]> },
+    domains: readonly string[],
+    deadline: string,
+  ): Promise<readonly { readonly name: string; readonly ref: string }[]> {
+    const { fields } = signIn;
+    const exec = (request: Record<string, unknown>) =>
+      this.#exec({ ...request, ...this.#limits(deadline) }, domains, deadline);
+    const { page } = await exec({ action: "status" });
+    if (page?.url === url) {
+      const { described } = await exec({
+        action: "read",
+        describe: fields.map(({ ref }) => ref),
+      }).catch((error: unknown) => {
+        if (error instanceof BrowserToolError && error.code === "BROWSER_PAGE_REOPENED")
+          return { described: undefined };
+        throw error;
+      });
+      if (fields.every(({ ref, words }) => labelOf(described?.[ref] ?? "") === words))
+        return fields;
+    }
+    const { text = "" } = await exec({ action: "open", url });
+    return fields.map(({ name, words }) => {
+      const [ref, ...others] = refsIn(text, words);
+      if (ref === undefined || others.length > 0)
+        throw new BrowserToolError(
+          "BROWSER_SIGN_IN_FORM_CHANGED",
+          TOOL_RESULT_BROWSER_UNAVAILABLE.text,
+          name,
+        );
+      return { name, ref };
+    });
   }
 
   async signInFromApp(
     threadId: string,
     values: Readonly<Record<string, unknown>>,
   ): Promise<BrowserAppSignInResult> {
-    const pending = this.#signIns.get(threadId);
-    if (pending && Date.parse(pending.deadlineAt) <= this.#options.now())
-      this.#signIns.delete(threadId);
-    if (!pending || pending.state !== "waiting" || !this.#signIns.has(threadId))
+    const left = (await this.#options.leftHandOvers.waiting(threadId)).find(
+      ({ handOver }) => handOver.signIn !== undefined,
+    );
+    const signIn = left?.handOver.signIn;
+    if (!left || !signIn || this.#signingIn.has(left.id))
       throw new BrowserToolError(
         "BROWSER_SIGN_IN_NOT_PENDING",
         TOOL_RESULT_BROWSER_UNAVAILABLE.text,
       );
-    const names = Object.keys(pending.fields).sort();
+    const names = signIn.fields.map(({ name }) => name).sort();
     if (Object.keys(values).sort().join("\n") !== names.join("\n")) throw invalid("values");
     const typed: Partial<Record<VaultFieldName, string>> = {};
     for (const name of names) {
@@ -1388,29 +1398,29 @@ export class ProductionBrowserTools {
         value.length > APP_SIGN_IN_VALUE_CHARACTERS
       )
         throw invalid(`values.${name}`);
-      typed[name as VaultFieldName] = value;
+      typed[name] = value;
     }
     const secrets = Object.values(typed).filter((value): value is string => Boolean(value));
-    const deadline = new Date(
-      Math.min(this.#options.now() + DEVICE_REQUEST_MS, Date.parse(pending.deadlineAt)),
-    ).toISOString();
-    pending.state = "filling";
+    const deadline = new Date(this.#options.now() + DEVICE_REQUEST_MS).toISOString();
+    const domains = browserAllowedDomains([signIn.host]);
+    this.#signingIn.add(left.id);
     try {
+      const fields = await this.#formOnPage({ ...left.handOver, signIn }, domains, deadline);
+      const { origin, pageVersion } = await this.#checkForm(fields, domains, deadline);
+      if (new URL(origin).hostname !== signIn.host) throw vaultRefused("VAULT_PAGE_CHANGED");
       const response = await this.#exec(
         {
           action: "vault_fill",
-          fields: pending.fields,
+          fields: Object.fromEntries(fields.map(({ name, ref }) => [name, ref])),
           values: typed,
-          origin: pending.origin,
-          pageVersion: pending.pageVersion,
+          origin,
+          pageVersion,
           submit: true,
           ...this.#limits(deadline),
         },
-        pending.domains,
+        domains,
         deadline,
       );
-      pending.filled = response.filled ?? names;
-      pending.state = "filled";
       if (response.page) {
         this.#sites.set("owner:", siteOf(response.page.url)?.host ?? null);
         this.#rememberPage("owner:", response.page, "");
@@ -1422,34 +1432,62 @@ export class ProductionBrowserTools {
               title: maskValues(response.page.title, secrets),
             }
           : null,
-        filled: pending.filled,
+        filled: response.filled ?? names,
       };
     } catch (error) {
-      pending.state = "waiting";
       throw this.#vaultProgramError(error, secrets);
+    } finally {
+      this.#signingIn.delete(left.id);
     }
   }
 
   async signedInSites(): Promise<readonly BrowserSignedInSite[]> {
-    return this.#siteRequest({ action: "sites" });
+    return this.#signedIn(await this.#siteRequest({ action: "sites" }));
   }
 
   async signOutSite(host: string): Promise<readonly BrowserSignedInSite[]> {
     if (!HOST_NAME.test(host)) throw invalid("host");
-    return this.#siteRequest({ action: "sign_out", host });
+    return this.#signedIn(await this.#siteRequest({ action: "sign_out", host }));
   }
 
-  async #siteRequest(request: Record<string, unknown>): Promise<readonly BrowserSignedInSite[]> {
+  async keptSites(): Promise<readonly BrowserKeptSite[]> {
+    return this.#keptBy({ action: "sites" });
+  }
+
+  async clearKeptSite(host: string): Promise<readonly BrowserKeptSite[]> {
+    if (!HOST_NAME.test(host)) throw invalid("host");
+    return this.#keptBy({ action: "sign_out", host });
+  }
+
+  async clearAllKeptSites(): Promise<readonly BrowserKeptSite[]> {
+    return this.#keptBy({ action: "sign_out", everything: true });
+  }
+
+  async #keptBy(request: Record<string, unknown>): Promise<readonly BrowserKeptSite[]> {
+    const kept = await this.#siteRequest({
+      ...request,
+      profile: "public",
+      keepMs: this.#options.publicKeepMs,
+    });
+    return kept.map(({ host, at }) => ({ host, usedAt: at }));
+  }
+
+  #signedIn(sites: readonly SiteAt[]): readonly BrowserSignedInSite[] {
+    return sites.map(({ host, at }) => ({ host, signedInAt: at }));
+  }
+
+  async #siteRequest(request: Record<string, unknown>): Promise<readonly SiteAt[]> {
     const deadline = new Date(this.#options.now() + DEVICE_REQUEST_MS).toISOString();
     const response = await this.#exec({ ...request, ...this.#limits(deadline) }, [], deadline);
     if (!Array.isArray(response.sites))
       throw new BrowserToolError("BROWSER_FAILED", TOOL_RESULT_BROWSER_UNAVAILABLE.text, "sites");
     return response.sites.flatMap((site: unknown) => {
       if (typeof site !== "object" || site === null) return [];
-      const { host, signedInAt } = site as Record<string, unknown>;
+      const { host, signedInAt, usedAt } = site as Record<string, unknown>;
+      const at = signedInAt ?? usedAt;
       if (typeof host !== "string" || !HOST_NAME.test(host)) return [];
-      if (typeof signedInAt !== "string" || Number.isNaN(Date.parse(signedInAt))) return [];
-      return [{ host, signedInAt }];
+      if (typeof at !== "string" || Number.isNaN(Date.parse(at))) return [];
+      return [{ host, at }];
     });
   }
 
@@ -1903,6 +1941,8 @@ export class ProductionBrowserTools {
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED.text, detail);
     if (code === "BROWSER_NO_PAGE")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_NO_PAGE.text);
+    if (code === "BROWSER_PAGE_REOPENED")
+      throw new BrowserToolError(code, TOOL_RESULT_BROWSER_PAGE_REOPENED.text);
     if (code === "BROWSER_POP_UP_OPEN")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_POP_UP.text, detail);
     if (code === "BROWSER_FILE_WANTED")
@@ -1923,7 +1963,14 @@ export function createConfiguredBrowserTools(
   configuration: Pick<ProductConfiguration, "ownerId" | "runPolicy">,
   options: Pick<
     ProductionBrowserToolsOptions,
-    "acceptsImages" | "now" | "readLocale" | "timeZone" | "vault" | "macChrome" | "submissionCheck"
+    | "acceptsImages"
+    | "leftHandOvers"
+    | "now"
+    | "readLocale"
+    | "timeZone"
+    | "vault"
+    | "macChrome"
+    | "submissionCheck"
   >,
 ): ProductionBrowserTools | undefined {
   const computers = configuration.runPolicy?.userComputers;
@@ -1940,7 +1987,7 @@ export function createConfiguredBrowserTools(
     actionTimeoutMs: browser.actionTimeoutMs,
     settleMs: browser.settleMs,
     maxDownloadBytes: THREAD_ARTIFACT_COPY_LIMIT_BYTES,
-    handOverWaitMs: browser.handOver.waitSeconds * 1000,
+    publicKeepMs: browser.publicKeepDays * DAY_MS,
     ...options,
   });
 }

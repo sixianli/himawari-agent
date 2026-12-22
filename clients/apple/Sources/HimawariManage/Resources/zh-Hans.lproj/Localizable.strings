@@ -61,8 +61,5 @@
 "allowance.notSaved" = "这次已经同意了，但没能记下同意的范围，下次同样的事还会问你";
 "abilities.systemAccess" = "系统权限";
 "abilities.allowedBySystem" = "系统里允许的";
-"handOver.caption" = "需要你来一下";
-"handOver.takeOver" = "我来";
-"handOver.decline" = "先不登录";
 "handOver.signIn" = "输入账号密码";
 "handOver.loginNotSaved" = "账号密码已经填进网页，但没存进保险箱。";

@@ -2,8 +2,8 @@ import Foundation
 import HimawariCore
 import Observation
 
-public typealias BrowserLiveConnect = @Sendable (_ threadId: String, _ browser: BrowserProfile, _ size: BrowserLiveSize) async throws -> BrowserLiveChannel
-public typealias BrowserHandBack = @MainActor (_ runId: String) async -> Void
+public typealias BrowserLiveConnect = @Sendable (_ opening: BrowserLiveOpening, _ size: BrowserLiveSize) async throws -> BrowserLiveChannel
+public typealias BrowserHandBack = @MainActor (_ opening: BrowserLiveOpening) async -> Void
 
 @MainActor
 @Observable
@@ -104,7 +104,7 @@ public final class BrowserLiveModel {
     private func watch(size: BrowserLiveSize) async -> Watch {
         let channel: BrowserLiveChannel
         do {
-            channel = try await connect(opening.threadId, opening.browser, size)
+            channel = try await connect(opening, size)
         } catch {
             return .lost(Self.reason(error), wasLive: false)
         }
@@ -221,7 +221,7 @@ public final class BrowserLiveModel {
     }
 
     private func returnToHimawari() async {
-        if let runId = opening.runId, let handBack { await handBack(runId) }
+        await handBack?(opening)
     }
 
     public func tap(x: Double, y: Double) async {
