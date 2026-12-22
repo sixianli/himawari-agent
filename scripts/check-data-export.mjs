@@ -14,8 +14,9 @@ const FILES = [
   "test/integration/data-cli.test.ts",
   "test/integration/data-export-jobs.test.ts",
   "test/integration/data-export-perception.test.ts",
+  "test/integration/data-pack.test.ts",
 ];
-const REQUIRED = 127;
+const REQUIRED = 130;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const directory = mkdtempSync(path.join(tmpdir(), "himawari-data-export-"));

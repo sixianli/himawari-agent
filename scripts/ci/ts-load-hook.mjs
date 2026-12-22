@@ -1,6 +1,18 @@
 import { transformSync } from "rolldown/experimental";
 
 const TYPESCRIPT_MODULE = "module-typescript";
+const RELATIVE_JAVASCRIPT = /^\.{1,2}\/.*\.js$/u;
+
+export async function resolve(specifier, context, nextResolve) {
+  if (!RELATIVE_JAVASCRIPT.test(specifier) || !context.parentURL?.endsWith(".ts"))
+    return nextResolve(specifier, context);
+  try {
+    return await nextResolve(specifier, context);
+  } catch (error) {
+    if (error?.code !== "ERR_MODULE_NOT_FOUND") throw error;
+    return nextResolve(`${specifier.slice(0, -".js".length)}.ts`, context);
+  }
+}
 
 export async function load(url, context, nextLoad) {
   const loaded = await nextLoad(url, context);

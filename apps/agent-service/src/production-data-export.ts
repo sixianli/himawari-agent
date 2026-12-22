@@ -1,9 +1,9 @@
-import { createHash, randomBytes } from "node:crypto";
-import { crc32 } from "node:zlib";
+import path from "node:path";
 import {
   ApplicationPortError,
   type ClockPort,
   type PayloadProtectorPort,
+  type PayloadStorePort,
   PORT_ERROR_CODES,
   type ProductConfiguration,
 } from "@himawari-agent/application";
@@ -12,348 +12,76 @@ import type {
   GatewayV2Query,
   GatewayV2Snapshot,
 } from "@himawari-agent/gateway-contracts";
+import type { DeviceFileDownload } from "@himawari-agent/platform-node";
 import {
-  buildPortableExport,
-  LATEST_MIGRATION_SEQUENCE,
-  openReadOnlyDatabase,
-  type PortableFiles,
-  SHORT_TEXT_OMISSION_LABEL,
-} from "@himawari-agent/persistence-sqlite";
-import { createDataExportTextPolicy } from "@himawari-agent/platform-node";
+  DATA_EXPORT_BUSY,
+  DATA_EXPORT_NOT_CANCELLABLE,
+  DATA_EXPORT_NOT_FOUND,
+  DataExportJobs,
+  type DataExportJobsOptions,
+  exportFileName,
+} from "./data-pack/data-export-jobs.js";
+import { type DataPackComputer, NO_DATA_PACK_COMPUTER } from "./data-pack/pack-computer.js";
+import { runDataPack } from "./data-pack/run-data-pack.js";
 
-export const DATA_EXPORT_ARCHIVE_ROOT = "himawari-export";
-export const DATA_EXPORT_CANCELLED = "DATA_EXPORT_CANCELLED";
-export const DATA_EXPORT_NOT_FOUND = "DATA_EXPORT_NOT_FOUND";
-export const DATA_EXPORT_NOT_CANCELLABLE = "DATA_EXPORT_NOT_CANCELLABLE";
-export const DATA_EXPORT_TOO_LARGE = "DATA_EXPORT_TOO_LARGE";
-export const DATA_EXPORT_BUSY = "DATA_EXPORT_BUSY";
-export const DATA_EXPORT_RETENTION_MS = 10 * 60 * 1000;
-export const DATA_EXPORT_KEY_LIMIT = 64;
-const MAXIMUM_ARCHIVE_BYTES = 512 * 1024 * 1024;
-const encoder = new TextEncoder();
-
-function dosDateTime(iso: string): { readonly time: number; readonly date: number } {
-  const instant = new Date(iso);
-  const year = Math.max(instant.getUTCFullYear(), 1980);
-  return {
-    time:
-      (instant.getUTCHours() << 11) |
-      (instant.getUTCMinutes() << 5) |
-      Math.floor(instant.getUTCSeconds() / 2),
-    date: ((year - 1980) << 9) | ((instant.getUTCMonth() + 1) << 5) | instant.getUTCDate(),
-  };
-}
-
-export function createStoredZip(
-  files: PortableFiles,
-  exportedAt: string,
-  root: string = DATA_EXPORT_ARCHIVE_ROOT,
-  maximumBytes: number = MAXIMUM_ARCHIVE_BYTES,
-): Uint8Array {
-  const { time, date } = dosDateTime(exportedAt);
-  const entries = [...files.entries()].sort(([left], [right]) =>
-    left < right ? -1 : left > right ? 1 : 0,
-  );
-  const chunks: Uint8Array[] = [];
-  const directory: Uint8Array[] = [];
-  let offset = 0;
-  for (const [name, content] of entries) {
-    const nameBytes = encoder.encode(`${root}/${name}`);
-    const checksum = crc32(content);
-    const local = new DataView(new ArrayBuffer(30));
-    local.setUint32(0, 0x04034b50, true);
-    local.setUint16(4, 20, true);
-    local.setUint16(6, 0x0800, true);
-    local.setUint16(8, 0, true);
-    local.setUint16(10, time, true);
-    local.setUint16(12, date, true);
-    local.setUint32(14, checksum, true);
-    local.setUint32(18, content.byteLength, true);
-    local.setUint32(22, content.byteLength, true);
-    local.setUint16(26, nameBytes.byteLength, true);
-    local.setUint16(28, 0, true);
-    const entry = new DataView(new ArrayBuffer(46));
-    entry.setUint32(0, 0x02014b50, true);
-    entry.setUint16(4, 20, true);
-    entry.setUint16(6, 20, true);
-    entry.setUint16(8, 0x0800, true);
-    entry.setUint16(10, 0, true);
-    entry.setUint16(12, time, true);
-    entry.setUint16(14, date, true);
-    entry.setUint32(16, checksum, true);
-    entry.setUint32(20, content.byteLength, true);
-    entry.setUint32(24, content.byteLength, true);
-    entry.setUint16(28, nameBytes.byteLength, true);
-    entry.setUint32(42, offset, true);
-    chunks.push(new Uint8Array(local.buffer), nameBytes, content);
-    directory.push(new Uint8Array(entry.buffer), nameBytes);
-    offset += 30 + nameBytes.byteLength + content.byteLength;
-    if (offset > maximumBytes) throw new RangeError(DATA_EXPORT_TOO_LARGE);
-  }
-  const directoryBytes = directory.reduce((sum, part) => sum + part.byteLength, 0);
-  if (offset + directoryBytes + 22 > maximumBytes) throw new RangeError(DATA_EXPORT_TOO_LARGE);
-  const end = new DataView(new ArrayBuffer(22));
-  end.setUint32(0, 0x06054b50, true);
-  end.setUint16(8, entries.length, true);
-  end.setUint16(10, entries.length, true);
-  end.setUint32(12, directoryBytes, true);
-  end.setUint32(16, offset, true);
-  const parts = [...chunks, ...directory, new Uint8Array(end.buffer)];
-  const archive = new Uint8Array(parts.reduce((sum, part) => sum + part.byteLength, 0));
-  let position = 0;
-  for (const part of parts) {
-    archive.set(part, position);
-    position += part.byteLength;
-  }
-  return archive;
-}
-
-export interface DataExportArchive {
-  readonly archive: Buffer;
-  readonly fileName: string;
-  readonly sha256: string;
-  readonly memories: number;
-  readonly rules: number;
-  readonly withheld: number;
-}
-
-export interface DataExportProgress {
-  readonly textsRead: number;
-  readonly textsTotal: number;
-}
-
-export interface DataExportBuildControl {
-  readonly signal: AbortSignal;
-  readonly onProgress: (progress: DataExportProgress) => void;
-}
-
-export interface DataExportJobView {
-  readonly exportId: string;
-  readonly state: "running" | "ready" | "failed" | "cancelled" | "expired";
-  readonly startedAt: string | null;
-  readonly finishedAt: string | null;
-  readonly failureCode: string | null;
-  readonly expiresAt: string | null;
-  readonly progress: DataExportProgress | null;
-  readonly built: DataExportArchive | null;
-}
-
-export interface DataExportJobsOptions {
+export interface ProductionDataExportJobsOptions
+  extends Pick<DataExportJobsOptions, "now" | "onFinished" | "retentionMs"> {
   readonly ownerId: ProductConfiguration["ownerId"];
   readonly agentId: ProductConfiguration["agentId"];
+  readonly stateRoot: string;
   readonly databasePath: string;
-  readonly protector: PayloadProtectorPort;
-  readonly now: () => string;
-  readonly retentionMs?: number;
-  readonly build?: (control: DataExportBuildControl) => Promise<DataExportArchive>;
+  readonly protector: Pick<PayloadProtectorPort, "unprotect">;
+  readonly payloads: () => Pick<PayloadStorePort, "get">;
+  readonly computer?: DataPackComputer;
 }
 
-interface DataExportJob {
-  readonly exportId: string;
-  readonly idempotencyKeys: Set<string>;
-  readonly abort: AbortController;
-  state: "running" | "ready" | "failed" | "cancelled";
-  readonly startedAt: string;
-  finishedAt: string | null;
-  failureCode: string | null;
-  expiresAt: string | null;
-  progress: DataExportProgress | null;
-  built: DataExportArchive | null;
-}
-
-const exportFailureCode = (error: unknown) =>
-  error instanceof Error && /^[A-Z][A-Z0-9_]{2,63}$/.test(error.message)
-    ? error.message
-    : "DATA_EXPORT_FAILED";
-
-export class DataExportJobs {
-  readonly #options: DataExportJobsOptions;
-  #building = false;
-  #job: DataExportJob | null = null;
-  #release: NodeJS.Timeout | null = null;
-
-  constructor(options: DataExportJobsOptions) {
-    this.#options = options;
-  }
-
-  get busy(): boolean {
-    return this.#building;
-  }
-
-  async #run(
-    control: DataExportBuildControl = {
-      signal: new AbortController().signal,
-      onProgress: () => {},
-    },
-  ): Promise<DataExportArchive> {
-    if (this.#building) throw new Error(DATA_EXPORT_BUSY);
-    this.#building = true;
-    try {
-      return await (this.#options.build ?? ((given) => this.#build(given)))(control);
-    } finally {
-      this.#building = false;
-    }
-  }
-
-  #discard(): void {
-    if (this.#release) clearTimeout(this.#release);
-    this.#release = null;
-    this.#job = null;
-  }
-
-  start(idempotencyKey: string): { readonly exportId: string; readonly replayed: boolean } {
-    const current = this.#job;
-    if (
-      current &&
-      (current.state === "running" || current.state === "ready") &&
-      (current.expiresAt === null ||
-        Date.parse(this.#options.now()) < Date.parse(current.expiresAt))
-    ) {
-      if (current.idempotencyKeys.has(idempotencyKey))
-        return { exportId: current.exportId, replayed: true };
-      if (current.state === "running") {
-        if (current.idempotencyKeys.size >= DATA_EXPORT_KEY_LIMIT)
-          throw new Error(DATA_EXPORT_BUSY);
-        current.idempotencyKeys.add(idempotencyKey);
-        return { exportId: current.exportId, replayed: false };
-      }
-    }
-    if (this.#building) throw new Error(DATA_EXPORT_BUSY);
-    const job: DataExportJob = {
-      idempotencyKeys: new Set([idempotencyKey]),
-      exportId: `data-export:${randomBytes(16).toString("base64url")}`,
-      abort: new AbortController(),
-      state: "running",
-      startedAt: this.#options.now(),
-      finishedAt: null,
-      failureCode: null,
-      expiresAt: null,
-      progress: null,
-      built: null,
-    };
-    this.#discard();
-    this.#job = job;
-    const retentionMs = this.#options.retentionMs ?? DATA_EXPORT_RETENTION_MS;
-    void this.#run({
-      signal: job.abort.signal,
-      onProgress: (progress) => {
-        if (job.state === "running") job.progress = progress;
-      },
-    }).then(
-      (built) => {
-        if (job.state !== "running") return;
-        job.progress = null;
-        job.finishedAt = this.#options.now();
-        job.expiresAt = new Date(Date.parse(job.finishedAt) + retentionMs).toISOString();
-        job.built = built;
-        job.state = "ready";
-        this.#release = setTimeout(() => {
-          if (this.#job === job) this.#job = null;
-        }, retentionMs);
-        this.#release.unref();
-      },
-      (error: unknown) => {
-        if (job.state !== "running") return;
-        job.progress = null;
-        job.finishedAt = this.#options.now();
-        job.failureCode = exportFailureCode(error);
-        job.state = "failed";
-      },
-    );
-    return { exportId: job.exportId, replayed: false };
-  }
-
-  cancel(exportId: string): { readonly exportId: string; readonly replayed: boolean } {
-    const job = this.#job;
-    if (
-      !job ||
-      job.exportId !== exportId ||
-      (job.expiresAt !== null && Date.parse(this.#options.now()) >= Date.parse(job.expiresAt))
-    )
-      throw new Error(DATA_EXPORT_NOT_FOUND);
-    if (job.state === "cancelled") return { exportId, replayed: true };
-    if (job.state === "failed") throw new Error(DATA_EXPORT_NOT_CANCELLABLE);
-    if (this.#release) clearTimeout(this.#release);
-    this.#release = null;
-    job.state = "cancelled";
-    job.finishedAt = this.#options.now();
-    job.expiresAt = null;
-    job.progress = null;
-    job.built = null;
-    job.abort.abort(new Error(DATA_EXPORT_CANCELLED));
-    return { exportId, replayed: false };
-  }
-
-  view(exportId: string): DataExportJobView {
-    const job = this.#job;
-    if (
-      !job ||
-      job.exportId !== exportId ||
-      (job.expiresAt !== null && Date.parse(this.#options.now()) >= Date.parse(job.expiresAt))
-    )
-      return {
-        exportId,
-        state: "expired",
-        startedAt: null,
-        finishedAt: null,
-        failureCode: null,
-        expiresAt: null,
-        progress: null,
-        built: null,
-      };
-    const { idempotencyKeys: _idempotencyKeys, abort: _abort, ...view } = job;
-    return view;
-  }
-
-  async #build({ signal, onProgress }: DataExportBuildControl): Promise<DataExportArchive> {
-    const database = openReadOnlyDatabase(this.#options.databasePath);
-    try {
-      const result = await buildPortableExport({
-        database,
-        scope: { ownerId: this.#options.ownerId, agentId: this.#options.agentId },
-        migrationSequence: LATEST_MIGRATION_SEQUENCE,
-        protector: this.#options.protector,
-        policy: createDataExportTextPolicy(),
-        now: this.#options.now,
+export function productionDataExportJobs(options: ProductionDataExportJobsOptions): DataExportJobs {
+  const { ownerId, agentId, databasePath, protector, now, onFinished, retentionMs } = options;
+  const computer = options.computer ?? NO_DATA_PACK_COMPUTER;
+  return new DataExportJobs({
+    directory: path.join(options.stateRoot, "data", "data-exports"),
+    now,
+    ...(onFinished ? { onFinished } : {}),
+    ...(retentionMs === undefined ? {} : { retentionMs }),
+    build: ({ workDirectory, target, startedAt, signal, onProgress }) =>
+      runDataPack({
+        databasePath,
+        ownerId,
+        agentId,
+        workDirectory,
+        target,
+        exportedAt: startedAt,
         signal,
-        onProgress: (textsRead, textsTotal) => onProgress({ textsRead, textsTotal }),
-      });
-      signal.throwIfAborted();
-      const zip = createStoredZip(result.files, result.manifest.exportedAt);
-      const archive = Buffer.from(zip.buffer, zip.byteOffset, zip.byteLength);
-      return {
-        archive,
-        fileName: `himawari-export-${result.manifest.exportedAt.slice(0, 10)}.zip`,
-        sha256: createHash("sha256").update(archive).digest("hex"),
-        memories: result.manifest.counts.memories,
-        rules: result.manifest.counts.enforcedRules,
-        withheld:
-          result.manifest.withheld.texts +
-          (result.manifest.omitted.find(({ what }) => what === SHORT_TEXT_OMISSION_LABEL)?.count ??
-            0),
-      };
-    } finally {
-      database.close();
-    }
-  }
+        onProgress,
+        calls: {
+          unprotect: (input) => protector.unprotect(input),
+          readPayload: async (ref) => {
+            const payload = await options.payloads().get(ref);
+            return payload
+              ? {
+                  contentType: payload.contentType,
+                  bytes: await protector.unprotect({ ownerId, agentId, payload }),
+                }
+              : null;
+          },
+          documentText: (input) => computer.documentText(input),
+          copyFromComputer: (input) => computer.copyFromComputer(input),
+        },
+      }),
+  });
 }
 
 export function deviceExportArchive(options: {
   readonly ownerId: ProductConfiguration["ownerId"];
-  readonly jobs: DataExportJobs;
+  readonly jobs: Pick<DataExportJobs, "file">;
 }) {
   return (input: {
     readonly authentication: { readonly ownerId: string };
     readonly exportId: string;
-  }) => {
+  }): DeviceFileDownload | undefined => {
     if (input.authentication.ownerId !== options.ownerId) return undefined;
-    const view = options.jobs.view(input.exportId);
-    if (view.state !== "ready" || !view.built) return undefined;
-    return {
-      bytes: view.built.archive,
-      mediaType: "application/zip",
-      fileName: view.built.fileName,
-    };
+    const file = options.jobs.file(input.exportId);
+    return file ? { ...file, mediaType: "application/zip" } : undefined;
   };
 }
 
@@ -391,16 +119,26 @@ export class ProductionDataExportControl {
         startedAt: view.startedAt,
         finishedAt: view.finishedAt,
         failureCode: view.failureCode,
-        progress: view.state === "running" ? view.progress : null,
+        progress: view.progress
+          ? {
+              textsRead: view.progress.done,
+              textsTotal: view.progress.total,
+              stage: view.progress.stage,
+            }
+          : null,
         result:
-          view.state === "ready" && view.built && view.expiresAt
+          view.built && view.expiresAt
             ? {
-                fileName: view.built.fileName,
-                sizeBytes: view.built.archive.byteLength,
+                fileName: exportFileName(view.built),
+                sizeBytes: view.built.sizeBytes,
                 sha256: view.built.sha256,
+                messages: view.built.chatMessages,
+                files: view.built.files,
+                actions: view.built.actions,
                 memories: view.built.memories,
                 rules: view.built.rules,
                 withheld: view.built.withheld,
+                leftOut: view.built.leftOut,
                 expiresAt: view.expiresAt,
               }
             : null,

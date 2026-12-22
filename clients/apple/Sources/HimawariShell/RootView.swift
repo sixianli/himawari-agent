@@ -110,6 +110,7 @@ struct MainShell: View {
     @State private var herListenOpen = false
     @State private var herOpensDevices = false
     @State private var herOpensMemoryBatch: [String]?
+    @State private var herOpensDataExport = false
     @State private var herHighlightsDevice: String?
     @State private var herVoiceprintOpen = false
     #if os(iOS)
@@ -194,6 +195,12 @@ struct MainShell: View {
             herOpensDevices = true
             herOpen = true
         }
+        .onChange(of: NotificationRouter.shared.dataExportRequested, initial: true) { _, requested in
+            guard requested else { return }
+            NotificationRouter.shared.dataExportRequested = false
+            herOpensDataExport = true
+            herOpen = true
+        }
         .agentGrantPrompt(
             api: model.api,
             confirmKey: model.confirmKey,
@@ -220,6 +227,7 @@ struct MainShell: View {
             opensDevices: herOpensDevices,
             highlightsDevice: herHighlightsDevice,
             opensMemoryBatch: herOpensMemoryBatch,
+            opensDataExport: herOpensDataExport,
             threadId: fixedThreadId ?? lookup.threadId
         )
     }
@@ -259,6 +267,7 @@ struct MainShell: View {
             opensDevices: herOpensDevices,
             highlightsDevice: herHighlightsDevice,
             opensMemoryBatch: herOpensMemoryBatch,
+            opensDataExport: herOpensDataExport,
             tasks: (fixedThreadId ?? lookup.threadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } },
             messageOpener: { [chat] threadId, messageId in
                 guard chat.canReveal(messageId: messageId, in: threadId) else { return nil }
@@ -269,6 +278,7 @@ struct MainShell: View {
             herOpensDevices = false
             herHighlightsDevice = nil
             herOpensMemoryBatch = nil
+            herOpensDataExport = false
         }
         .sheet(isPresented: $herListenOpen) {
             if let listening {

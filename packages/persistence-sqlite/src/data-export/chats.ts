@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import type { PayloadRecord } from "@himawari-agent/application";
 import { storedClassification } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
@@ -16,13 +17,13 @@ import { foldText } from "./markdown.js";
 import { sealJson } from "./seal.js";
 import {
   type ExportScope,
+  type ExportTextDependencies,
   type ExportTextPolicy,
   type PortableFiles,
-  type PortableTextDependencies,
   WITHHELD_PLACEHOLDER,
 } from "./types.js";
 
-export interface ChatExportOptions extends PortableTextDependencies {
+export interface ChatExportOptions extends ExportTextDependencies {
   readonly database: Database.Database;
   readonly scope: ExportScope;
   readonly migrationSequence: number;
@@ -30,6 +31,23 @@ export interface ChatExportOptions extends PortableTextDependencies {
   readonly now: () => string;
   readonly sealPassphrase?: string;
   readonly maximumBytes?: number;
+  readonly packedFiles?: ChatPackedFiles;
+}
+
+export interface ChatPackedFile {
+  readonly name: string;
+  readonly bytes: number;
+  readonly kind: string;
+  readonly path: string;
+}
+
+export interface ChatPackedFiles {
+  readonly chatDirectory: string;
+  uploaded(
+    contentRef: string,
+    name: string,
+  ): { readonly path: string } | { readonly place: string } | null;
+  generated(messageId: string): readonly ChatPackedFile[];
 }
 
 export const CHAT_EXPORT_TOO_LARGE = "CHAT_EXPORT_TOO_LARGE";
@@ -68,6 +86,7 @@ export interface ChatManifest {
 export interface ChatExportResult {
   readonly files: PortableFiles;
   readonly manifest: ChatManifest;
+  readonly threads: readonly ChatThreadLine[];
 }
 
 type Row = Record<string, unknown>;
@@ -75,7 +94,9 @@ type StoredPayload = PayloadRecord | { readonly unavailable: true };
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
-const ATTACHMENT_TAG = /\n?<file name="([^"<>\n]*)" ref="[^"<>\s]+"((?: [a-z]+="[^"<>\n]*")*)\/>/g;
+const ATTACHMENT_TAG =
+  /\n?<file name="([^"<>\n]*)" ref="([^"<>\s]+)"((?: [a-z]+="[^"<>\n]*")*)\/>/g;
+const PLACE_TAG = /<place((?: [a-z]+="[^"<>\n]*")*)\/>/gu;
 const ATTRIBUTE = / ([a-z]+)="([^"<>\n]*)"/g;
 const ROLE_LABELS: { readonly [key: string]: string } = {
   owner: "你",
@@ -214,7 +235,7 @@ interface ExportedText {
   readonly withheld?: true;
 }
 
-interface ChatMessageLine {
+export interface ChatMessageLine {
   readonly id: string;
   readonly sequence: number;
   readonly role: string;
@@ -228,10 +249,11 @@ interface ChatMessageLine {
     readonly bytes: number;
     readonly kind: string;
     readonly truncated: boolean;
+    readonly path?: string;
   }[];
 }
 
-interface ChatThreadLine {
+export interface ChatThreadLine {
   readonly id: string;
   readonly title: ExportedText | null;
   readonly titleSource: string | null;
@@ -263,7 +285,34 @@ function plainLine(text: string): string {
   return text.replace(/[[\]<>`]/gu, " ");
 }
 
-function renderThread(thread: ChatThreadLine): string {
+function attributesOf(source: string): ReadonlyMap<string, string> {
+  return new Map(
+    [...source.matchAll(ATTRIBUTE)].map(([, key, value]) => [key ?? "", value ?? ""] as const),
+  );
+}
+
+function placeText(attributes: ReadonlyMap<string, string>): string {
+  const point = `${attributes.get("lat") ?? ""}, ${attributes.get("lon") ?? ""}`;
+  const address = attributes.get("address")?.trim() ?? "";
+  return address === "" ? `[位置：${point}]` : `[位置：${address}（${point}）]`;
+}
+
+function linkFrom(directory: string, target: string): string {
+  return posix.relative(directory, target).split("/").map(encodeURIComponent).join("/");
+}
+
+function renderAttachment(
+  attachment: ChatMessageLine["attachments"][number],
+  directory: string,
+): string {
+  const name = plainLine(foldText(attachment.name));
+  const facts = `${attachment.kind}，${attachment.bytes} 字节`;
+  return attachment.path === undefined
+    ? `- 附件：${name}（${facts}，文件本体未导出）`
+    : `- 附件：[${name}](${linkFrom(directory, attachment.path)})（${facts}）`;
+}
+
+function renderThread(thread: ChatThreadLine, chatDirectory: string): string {
   const title = thread.title === null ? "（没有标题）" : plainLine(foldText(thread.title.text));
   const lines = [
     `# ${title === "" ? "（没有标题）" : title}`,
@@ -286,7 +335,7 @@ function renderThread(thread: ChatThreadLine): string {
     );
     for (const attachment of message.attachments)
       lines.push(
-        `- 附件：${plainLine(foldText(attachment.name))}（${attachment.kind}，${attachment.bytes} 字节，文件本体未导出）`,
+        renderAttachment(attachment, posix.join(chatDirectory, posix.dirname(thread.file))),
       );
     if (message.attachments.length > 0) lines.push("");
   }
@@ -348,6 +397,7 @@ export async function buildChatExport(options: ChatExportOptions): Promise<ChatE
   }
   const usedPaths = new Set<string>();
   let attachmentCount = 0;
+  let unpackedAttachments = 0;
   const threadLines: ChatThreadLine[] = snapshot.threads.map((row) => {
     const id = str(row["id"]);
     const titleRef = optionalString(row["title_ref"]);
@@ -367,10 +417,10 @@ export async function buildChatExport(options: ChatExportOptions): Promise<ChatE
       const attachments: ChatMessageLine["attachments"][number][] = [];
       const body = raw
         .replace(/^<reply to="[^"<>\n]*"\/>\n?/u, "")
-        .replace(ATTACHMENT_TAG, (_match, name: string, rest: string) => {
-          const attributes = new Map<string, string>();
-          for (const [, key, value] of rest.matchAll(ATTRIBUTE))
-            attributes.set(key ?? "", value ?? "");
+        .replace(ATTACHMENT_TAG, (_match, name: string, ref: string, rest: string) => {
+          const attributes = attributesOf(rest);
+          const packed = options.packedFiles?.uploaded(ref, name) ?? null;
+          if (packed && "place" in packed) return `\n${packed.place}`;
           const bytes = Number(attributes.get("bytes"));
           attachments.push({
             name: safeName(name),
@@ -379,15 +429,26 @@ export async function buildChatExport(options: ChatExportOptions): Promise<ChatE
               ? (attributes.get("kind") as string)
               : "other",
             truncated: attributes.get("truncated") === "1",
+            ...(packed ? { path: packed.path } : {}),
           });
           return "";
         })
+        .replace(PLACE_TAG, (_match, rest: string) => placeText(attributesOf(rest)))
         .trimEnd();
+      for (const file of options.packedFiles?.generated(messageId) ?? [])
+        attachments.push({
+          name: safeName(file.name),
+          bytes: file.bytes,
+          kind: file.kind,
+          truncated: false,
+          path: file.path,
+        });
       const exported = exportText(body, `thread/${id}/message/${messageId}`, () => {
         withheldThreads.add(id);
         withheldMessages.add(messageId);
       });
       attachmentCount += attachments.length;
+      unpackedAttachments += attachments.filter(({ path }) => path === undefined).length;
       messages.push({
         id: messageId,
         sequence: Number(message["sequence"]),
@@ -442,7 +503,8 @@ export async function buildChatExport(options: ChatExportOptions): Promise<ChatE
     threadLines.length,
   );
   put(CHAT_THREAD_SCHEMA_FILE, "schema", `${JSON.stringify(CHAT_THREAD_SCHEMA, null, 2)}\n`, 0);
-  for (const thread of threadLines) put(thread.file, "markdown", renderThread(thread), 0);
+  for (const thread of threadLines)
+    put(thread.file, "markdown", renderThread(thread, options.packedFiles?.chatDirectory ?? ""), 0);
   const messageTotal = threadLines.reduce((total, thread) => total + thread.messages.length, 0);
   put(
     CHAT_INDEX_FILE,
@@ -523,8 +585,8 @@ export async function buildChatExport(options: ChatExportOptions): Promise<ChatE
       },
       {
         what: "附件文件本体",
-        count: attachmentCount,
-        reason: "这一版只导出附件清单（名字、大小、类型），不带文件本体",
+        count: unpackedAttachments,
+        reason: "只导出附件清单（名字、大小、类型），不带文件本体",
       },
       { what: "工具调用过程和运行轨迹", count: null, reason: "不属于聊天记录" },
       { what: "检索索引和向量", count: null, reason: "可重建的派生数据" },
@@ -537,5 +599,5 @@ export async function buildChatExport(options: ChatExportOptions): Promise<ChatE
     ),
   );
   verifyChatExport(files, options.migrationSequence);
-  return { files, manifest };
+  return { files, manifest, threads: threadLines };
 }

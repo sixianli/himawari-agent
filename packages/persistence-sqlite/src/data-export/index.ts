@@ -28,6 +28,8 @@ export {
   type ChatExportOptions,
   type ChatExportResult,
   type ChatManifest,
+  type ChatPackedFile,
+  type ChatPackedFiles,
   buildChatExport,
 } from "./chats.js";
 export { verifyChatExport } from "./chats-verify.js";
