@@ -102,6 +102,7 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly messageOptions?: ThreadMessageOptionsPort;
   readonly spokenMessages?: ThreadSpokenMessagesPort;
   readonly memoryNotices?: ThreadMemoryNoticesPort;
+  readonly chatAppTitle?: (app: string) => string;
   readonly execution?: {
     readState?(input: {
       ownerId: string;
@@ -576,6 +577,8 @@ export class ProductThreadGatewayAdapter
               messages: result.messages,
             })
           : new Map<string, readonly MessageMemoryNoticeV3[]>();
+        const chatAppTitle = (app: string | undefined) =>
+          app === undefined ? null : (this.#dependencies.chatAppTitle?.(app) ?? app);
         return parseResult({
           ...responseEnvelope(query, "snapshot", "thread.detail_snapshot"),
           payload: {
@@ -595,6 +598,8 @@ export class ProductThreadGatewayAdapter
               spoken: spoken.has(message.id),
               files: files.get(message.id) ?? [],
               memoryNotices: memoryNotices.get(message.id) ?? [],
+              fromChatApp: chatAppTitle(message.fromChatApp),
+              sentToChatApp: chatAppTitle(message.sentToChatApp),
             })),
             runs: result.runs.map((run) => ({ ...run, runId: run.runId })),
             nextSequence,

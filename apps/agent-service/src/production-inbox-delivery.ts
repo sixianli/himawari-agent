@@ -12,7 +12,7 @@ import type {
   ThreadRepositoryPort,
 } from "@himawari-agent/application";
 import { threadCommandFingerprint } from "@himawari-agent/application";
-import { storedClassification } from "@himawari-agent/application/runtime-port";
+import { chatAppProof, storedClassification } from "@himawari-agent/application/runtime-port";
 import {
   INBOX_EVENT_ENTRY,
   INBOX_EVENTS_ASK_BATCH,
@@ -455,6 +455,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
     const agentId = this.#options.agentId as AgentId;
     const kind = events[0]?.entry.sourceKind ?? "inbox";
     const outside = events.some(({ entry }) => entry.externalContent);
+    const chatApp = internal ? events[0]?.entry.chatApp : undefined;
     let lastError: unknown;
     for (let attempt = 0; attempt < ADMIT_ATTEMPTS; attempt += 1) {
       const thread = await this.#options.threads.read(ownerId, agentId, threadId);
@@ -471,7 +472,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
           sessionId: `session:inbox:${key}` as Admission["sessionId"],
           idempotencyKey: `inbox-run:${key}`,
           contentRef: contentRef as never,
-          sourceProofRef: `inbox:${key}`,
+          sourceProofRef: chatApp ? chatAppProof(chatApp, `inbox:${key}`) : `inbox:${key}`,
           dataClassification,
           resultRef: contentRef as never,
           messageId: `${INBOX_EVENT_MESSAGE_PREFIX}${kind}:${key}` as NonNullable<

@@ -10,6 +10,8 @@ export * from "./cache-keepalive.js";
 export * from "./capabilities.js";
 export * from "./capability-invocation-results.js";
 export * from "./capability-invocations.js";
+export * from "./chat-app-adapter.js";
+export * from "./chat-apps.js";
 export * from "./common.js";
 export * from "./configuration.js";
 export * from "./context-projection.js";

@@ -73,6 +73,7 @@ export interface FoldedOwnerMessage {
   readonly position: number;
   readonly viaPhoneVoice?: true;
   readonly viaTalk?: true;
+  readonly chatApp?: string;
 }
 
 export interface AdmitOwnerMessageInput {

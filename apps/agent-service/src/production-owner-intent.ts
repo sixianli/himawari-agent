@@ -65,7 +65,7 @@ export async function collectOwnerWords(
   source: RunExecutionSource,
 ): Promise<readonly string[]> {
   const { ownerId, agentId, threads, readText } = dependencies;
-  if (source.sourceType !== "user_message" || !source.threadId) return [];
+  if (source.sourceType !== "user_message" || !source.threadId || source.chatApp) return [];
   const [current] = await threads.readCommittedMessagesByIds({
     ownerId,
     agentId,
@@ -104,6 +104,7 @@ export async function collectOwnerWords(
       (message) =>
         message.role === "owner" &&
         message.status === "committed" &&
+        message.fromChatApp === undefined &&
         message.sequence <= lastSequence &&
         sendable(message.dataClassification),
     )

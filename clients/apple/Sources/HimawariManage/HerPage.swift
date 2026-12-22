@@ -30,6 +30,7 @@ public struct HerPage: View {
         case gmail
         case app(String)
         case addApp
+        case chatApp(String)
         case devices
         case device(String)
         case approvals
@@ -72,6 +73,7 @@ public struct HerPage: View {
             case .gmail: "gmail"
             case .app: "app"
             case .addApp: "add-app"
+            case .chatApp: "chat-app"
             case .devices: "devices"
             case .device: "device"
             case .approvals: "approvals"
@@ -113,6 +115,7 @@ public struct HerPage: View {
     @State private var personal: PersonalStore
     @State private var files: OwnerFilesStore
     @State private var connections: ConnectionsStore
+    @State private var chatApps: ChatAppsStore
     @State private var agents: AgentsStore
     @State private var gmail: GmailStore
     @State private var dataExport: DataExportStore
@@ -174,6 +177,7 @@ public struct HerPage: View {
         _personal = State(initialValue: PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }))
         _files = State(initialValue: OwnerFilesStore(gateway: gateway, api: api))
         _connections = State(initialValue: ConnectionsStore(gateway: gateway))
+        _chatApps = State(initialValue: ChatAppsStore(gateway: gateway))
         _agents = State(initialValue: AgentsStore(gateway: gateway))
         _gmail = State(initialValue: GmailStore(gateway: gateway))
         _dataExport = State(initialValue: DataExportStore(gateway: gateway, download: { try await api.dataExportArchive(exportId: $0) }))
@@ -219,7 +223,7 @@ public struct HerPage: View {
         #endif
     }
 
-    init(settings: SettingsStore, memory: MemoryStore, quietHours: QuietHoursStore, timers: TimersStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), messageOpener: DeveloperMessageOpener? = nil, path: [Page] = []) {
+    init(settings: SettingsStore, memory: MemoryStore, quietHours: QuietHoursStore, timers: TimersStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, chatApps: ChatAppsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), messageOpener: DeveloperMessageOpener? = nil, path: [Page] = []) {
         _settings = State(initialValue: settings)
         _memory = State(initialValue: memory)
         _quietHours = State(initialValue: quietHours)
@@ -229,6 +233,7 @@ public struct HerPage: View {
         _personal = State(initialValue: personal ?? PersonalStore(gateway: demoGateway, loadModels: { nil }))
         _files = State(initialValue: files ?? OwnerFilesStore(files: nil))
         _connections = State(initialValue: connections ?? ConnectionsStore(connections: nil))
+        _chatApps = State(initialValue: chatApps ?? ChatAppsStore(apps: []))
         _agents = State(initialValue: agents ?? AgentsStore(agents: nil))
         _gmail = State(initialValue: gmail ?? GmailStore(overview: nil))
         _dataExport = State(initialValue: DataExportStore(gateway: demoGateway, download: { _ in Data() }))
@@ -357,7 +362,7 @@ public struct HerPage: View {
                 VoicePage(listening: listening, openListening: openListening, openVoiceprint: openVoiceprint)
             }
         case .dataAndApps:
-            DataAndAppsPage(connections: connections, agents: agents, actions: actions, senses: senses)
+            DataAndAppsPage(connections: connections, chatApps: chatApps, agents: agents, actions: actions, senses: senses)
         case .sense(let item):
             if let senses {
                 senses.screen(item) { path.removeLast() }
@@ -385,6 +390,8 @@ public struct HerPage: View {
                 path.removeLast()
                 path.append(.app(connection.name))
             }) { path.removeLast() }
+        case .chatApp(let name):
+            ChatAppPage(store: chatApps, name: name)
         case .devices:
             HerDevicesPage(store: settings, passkeys: passkeys, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice, highlighted: highlightsDevice)
         case .device(let id):

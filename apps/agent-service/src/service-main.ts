@@ -91,6 +91,7 @@ import {
   GOOGLE_OAUTH_CLIENT_SECRET_PURPOSE,
   initializeStateRoot,
   JsonFileConfigurationPort,
+  LineChatApp,
   MacOsKeychainProviderSecretSource,
   MacOsKeychainSecretSource,
   NodeVaultCrypto,
@@ -2372,6 +2373,12 @@ export async function startTenantRuntime(
         protector,
         clock: { now: () => clock.now() },
         messageExists: mainMessageExists,
+        answersInChatApp: async (runId) =>
+          (await requireValue(repository).chatApps().appOfRun({
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            runId,
+          })) !== null,
       });
       const subthreadStore = repository.subthreads();
       const threadTasks: ProductionThreadTasks = new ProductionThreadTasks({
@@ -4366,6 +4373,20 @@ export async function startTenantRuntime(
         },
         ...(proactive ? { proactive } : {}),
         ...(appConnections ? { appConnections } : {}),
+        ...(protector
+          ? {
+              chatApps: {
+                adapters: [new LineChatApp()],
+                seal: createProactiveSeal({
+                  payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
+                  protector,
+                  ids,
+                }),
+                onDiagnostic: (event: Record<string, string>) =>
+                  writeServiceDiagnostic(errorOutput, { component: "agent-service", ...event }),
+              },
+            }
+          : {}),
         threadDeletionDiagnostic: (event: Record<string, string>) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...event }),
         messageOptions,

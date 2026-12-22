@@ -30,6 +30,7 @@ export interface RunExecutionSource {
   readonly occurredAt: string;
   readonly viaPhoneVoice?: true;
   readonly viaTalk?: true;
+  readonly chatApp?: string;
 }
 
 export interface RunExecutionSourcePort {

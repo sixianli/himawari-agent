@@ -647,6 +647,15 @@
         "HimawariUITests/ChatMessageMenuTests/testAShortAnswerYourOwnMessageAndACodeBlockAllLiftIntoTheSameLayerAndMenu",
         "HimawariUITests/ChatMessageMenuTests/testATapOnAMessageDoesNotLiftIt"
       ]
+    },
+    {
+      "feature": "在 LINE 里找 Himawari：连上、断开，主对话里写明哪句来自 LINE、哪句发回了 LINE，要点头的卡写明在哪里要的",
+      "scenes": ["next-20-her-chat-app", "next-20-her-chat-app-setup", "next-20-chat-from-line"],
+      "checks": "“数据和应用”里有 LINE 一行，点进去两样都贴了“打开 LINE”才能点，没连上时没有“断开”；连上的页面写着还能主动发 200 条、能打开对话、不再要密钥，点“断开”先问一次；从 LINE 来的两句都写“来自 LINE”，回答写“发回了 LINE”，要点头的卡写“你在 LINE 里要的”，没用过 LINE 的对话里一处都没有",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testConnectingLineWaitsForBothValuesAndAConnectedOneShowsWhatIsLeft",
+        "HimawariUITests/ChatOptionsTests/testMessagesFromLineSaySoAndTheCardSaysWhereItWasAskedAndAnOrdinaryChatDoesNot"
+      ]
     }
   ]
 }

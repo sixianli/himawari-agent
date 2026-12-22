@@ -19,6 +19,7 @@ export interface StoredInboxEvent {
   readonly attempts: number;
   readonly failures: number;
   readonly notBefore: string | null;
+  readonly chatApp?: string;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

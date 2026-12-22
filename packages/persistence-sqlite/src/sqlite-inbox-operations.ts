@@ -7,6 +7,7 @@ import type {
   StoredInboxEvent,
 } from "@himawari-agent/application";
 import type Database from "better-sqlite3";
+import { chatAppOfReminder, chatAppOfSubthread } from "./chat-app-origin.ts";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
 type Input<TName extends keyof InboxStorePort> = Parameters<InboxStorePort[TName]>[0];
@@ -15,6 +16,7 @@ const MAX_LISTED = 200;
 const MAX_LIMIT = 100000;
 const MAX_BATCH = 1000;
 const SETTLED = ["done"];
+const REMINDER_KIND = "reminder";
 const OUTCOME = /^[a-z][a-z0-9_]{0,31}$/u;
 const URGENCIES: readonly string[] = ["low", "normal", "high"] satisfies readonly MessageUrgency[];
 
@@ -22,16 +24,18 @@ const columns = `id, source_kind AS sourceKind, source_ref AS sourceRef,
   source_version AS sourceVersion, external_content AS externalContent,
   from_owner AS fromOwner, priority, thread_id AS threadId, summary_ref AS summaryRef,
   status, outcome, reason_code AS reasonCode, run_id AS runId, attempts, failures,
-  not_before AS notBefore, created_at AS createdAt, updated_at AS updatedAt`;
+  not_before AS notBefore, chat_app AS chatApp, created_at AS createdAt, updated_at AS updatedAt`;
 
-type Row = Omit<StoredInboxEvent, "externalContent" | "fromOwner"> & {
+type Row = Omit<StoredInboxEvent, "externalContent" | "fromOwner" | "chatApp"> & {
+  readonly chatApp: string | null;
   readonly externalContent: number;
   readonly fromOwner: number;
 };
 
-function stored(row: Row): StoredInboxEvent {
+function stored({ chatApp, ...row }: Row): StoredInboxEvent {
   return Object.freeze({
     ...row,
+    ...(chatApp === null ? {} : { chatApp }),
     externalContent: row.externalContent === 1,
     fromOwner: row.fromOwner === 1,
   });
@@ -193,8 +197,8 @@ export class SqliteInboxOperations {
           `INSERT INTO inbox_events (
              id, owner_id, agent_id, source_kind, source_ref, source_version, external_content,
              from_owner, priority, thread_id, subthread_id, summary_ref, status, outcome,
-             reason_code, run_id, attempts, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', NULL, NULL, NULL, 0, ?, ?)`,
+             reason_code, run_id, attempts, chat_app, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', NULL, NULL, NULL, 0, ?, ?, ?)`,
         )
         .run(
           id,
@@ -209,6 +213,7 @@ export class SqliteInboxOperations {
           threadId,
           subthreadId,
           summaryRef,
+          this.chatAppOf(input, sourceKind, sourceRef, subthreadId),
           input.now,
           input.now,
         );
@@ -216,6 +221,16 @@ export class SqliteInboxOperations {
       if (!entry) return this.invalid("Inbox event was not stored");
       return { outcome: "queued", entry };
     })();
+  }
+
+  private chatAppOf(
+    scope: { readonly ownerId: string; readonly agentId: string },
+    sourceKind: string,
+    sourceRef: string,
+    subthreadId: string | null,
+  ): string | null {
+    if (subthreadId !== null) return chatAppOfSubthread(this.database, subthreadId);
+    return sourceKind === REMINDER_KIND ? chatAppOfReminder(this.database, scope, sourceRef) : null;
   }
 
   private claimBatch(input: Input<"claimBatch">): readonly StoredInboxEvent[] {
@@ -240,7 +255,8 @@ export class SqliteInboxOperations {
     return this.database.transaction(() => {
       const head = this.database
         .prepare(
-          `SELECT thread_id AS threadId, from_owner AS fromOwner, source_kind AS sourceKind
+          `SELECT thread_id AS threadId, from_owner AS fromOwner, source_kind AS sourceKind,
+             chat_app AS chatApp
            FROM inbox_events AS queued
            WHERE queued.owner_id = ? AND queued.agent_id = ? AND queued.status = 'queued'
              AND (queued.not_before IS NULL OR queued.not_before <= ?)
@@ -259,14 +275,16 @@ export class SqliteInboxOperations {
             conversation.threadId,
             conversation.fromOwner ? 1 : 0,
           ]),
-        ) as { threadId: string | null; fromOwner: number; sourceKind: string } | undefined;
+        ) as
+        | { threadId: string | null; fromOwner: number; sourceKind: string; chatApp: string | null }
+        | undefined;
       if (!head) return Object.freeze([]);
       const picked = (
         this.database
           .prepare(
             `SELECT id FROM inbox_events
              WHERE owner_id = ? AND agent_id = ? AND status = 'queued' AND thread_id IS ?
-               AND from_owner = ? AND (from_owner = 0 OR source_kind = ?)
+               AND from_owner = ? AND (from_owner = 0 OR source_kind = ?) AND chat_app IS ?
                AND (not_before IS NULL OR not_before <= ?)
              ORDER BY created_at, rowid LIMIT ?`,
           )
@@ -276,6 +294,7 @@ export class SqliteInboxOperations {
             head.threadId,
             head.fromOwner,
             head.sourceKind,
+            head.chatApp,
             input.now,
             limit,
           ) as {

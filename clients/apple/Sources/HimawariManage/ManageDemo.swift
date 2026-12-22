@@ -59,6 +59,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herDeveloperServer = "next-14-her-developer-server"
     case herDeveloperEvals = "next-14-her-developer-evals"
     case herDeveloperFeature = "next-14-her-developer-feature"
+    case herChatApp = "next-20-her-chat-app"
+    case herChatAppSetup = "next-20-her-chat-app-setup"
     case herAppearance = "next-14-her-appearance"
     case herBubbleColor = "next-14-her-bubble-color"
     case herFiles = "next-15-her-files"
@@ -118,6 +120,10 @@ public struct ManageDemoView: View {
             her([.voice])
         case .herDataAndApps:
             her([.dataAndApps])
+        case .herChatApp:
+            her([.dataAndApps, .chatApp(ChatAppsStore.demoName)], chatApps: .demoConnected())
+        case .herChatAppSetup:
+            her([.dataAndApps, .chatApp(ChatAppsStore.demoName)])
         case .herYourData:
             her([.yourData])
         case .herDevices:
@@ -254,13 +260,14 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = [], fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = [], fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, chatApps: ChatAppsStore = .demoNotConnected()) -> some View {
         HerPage(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(allowances: allowances),
             quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
             timers: timers,
             doneActions: doneActions,
+            chatApps: chatApps,
             personal: personal ? ManageDemo.personalStore() : nil,
             files: fileStore ?? OwnerFilesStore(files: files),
             gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown, skippedMessages: skippedMessages, memoryBackground: memoryBackground),
@@ -270,6 +277,36 @@ public struct ManageDemoView: View {
             messageOpener: { _, _ in {} },
             path: path
         )
+    }
+}
+
+@MainActor
+extension ChatAppsStore {
+    static let demoName = "line"
+
+    private static func demo(_ status: String, openUrl: String? = nil, messagesLeft: Int? = nil) -> ChatAppsStore {
+        ChatAppsStore(
+            apps: [ChatApp(name: demoName, title: "LINE", status: status)],
+            details: [ChatAppDetail(
+                name: demoName,
+                title: "LINE",
+                status: status,
+                fields: [
+                    .init(name: "channelId", title: "Channel ID", secret: false),
+                    .init(name: "channelSecret", title: "Channel secret", secret: true),
+                ],
+                setupUrl: "https://entry.line.biz/form/entry/unverified",
+                openUrl: openUrl,
+                receiving: openUrl == nil ? nil : true,
+                messagesLeft: messagesLeft
+            )]
+        )
+    }
+
+    static func demoNotConnected() -> ChatAppsStore { demo("not_connected") }
+
+    static func demoConnected() -> ChatAppsStore {
+        demo("connected", openUrl: "https://line.me/R/oaMessage/%40himawari/", messagesLeft: 200)
     }
 }
 

@@ -1,3 +1,4 @@
+export { chatAppProof } from "@himawari-agent/domain";
 export {
   firstProtectedDirectoryEntry,
   firstRejectedPathComponent,

@@ -9,6 +9,7 @@
     "/.well-known/oauth-authorization-server",
     "/api/mcp-auth/v1",
     "/api/mcp/v1",
+    "/api/chat-apps/v1",
     "/api/connections/v1/callback",
     "/api/connections/v1/client.json",
     "/api/device/v1",

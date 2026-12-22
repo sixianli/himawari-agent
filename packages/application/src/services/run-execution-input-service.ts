@@ -55,12 +55,13 @@ export function ownerMessagesPrompt(
     readonly id: string;
     readonly text: string;
     readonly viaPhoneVoice?: boolean;
+    readonly chatApp?: string;
     readonly viaTalk?: boolean;
   }[],
 ): string {
   const blocks = messages.map(
-    ({ id, text, viaPhoneVoice }) =>
-      `<owner-message id="${id}"${viaPhoneVoice ? ` ${PHONE_VOICE_SOURCE_ATTRIBUTE}` : ""}>\n${text.replaceAll("</owner-message>", "‹/owner-message›")}\n</owner-message>`,
+    ({ id, text, viaPhoneVoice, chatApp }) =>
+      `<owner-message id="${id}"${viaPhoneVoice ? ` ${PHONE_VOICE_SOURCE_ATTRIBUTE}` : ""}${chatApp ? ` source="chat-app" app="${chatApp}"` : ""}>\n${text.replaceAll("</owner-message>", "‹/owner-message›")}\n</owner-message>`,
   );
   if (messages.some(({ viaTalk }) => viaTalk)) blocks.push(CHAT_OWNER_SPOKEN_TURN.text);
   return blocks.join("\n\n");
@@ -303,7 +304,8 @@ export class RunExecutionInputService {
       agentId: source.agentId,
       runId: source.runId,
     });
-    if (folded.length === 0 && !source.viaPhoneVoice && !source.viaTalk) return undefined;
+    if (folded.length === 0 && !source.viaPhoneVoice && !source.viaTalk && !source.chatApp)
+      return undefined;
     const read = async (ref: string) => {
       const payload = await payloads.get(ref as never);
       if (!payload) invalid("Folded owner message is unavailable");
@@ -316,6 +318,7 @@ export class RunExecutionInputService {
         id: source.sourceId,
         text: await read(source.payloadRef),
         viaPhoneVoice: source.viaPhoneVoice === true,
+        ...(source.chatApp ? { chatApp: source.chatApp } : {}),
         viaTalk: source.viaTalk === true,
       },
     ];
@@ -324,6 +327,7 @@ export class RunExecutionInputService {
         id: message.messageId,
         text: await read(message.contentRef),
         viaPhoneVoice: message.viaPhoneVoice === true,
+        ...(message.chatApp ? { chatApp: message.chatApp } : {}),
         viaTalk: message.viaTalk === true,
       });
     const text = ownerMessagesPrompt(parts);

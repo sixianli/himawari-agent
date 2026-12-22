@@ -48,16 +48,23 @@ import type {
   TurnId,
 } from "@himawari-agent/domain";
 import {
+  chatAppOfProof,
   OWNER_INBOX_PRIORITY,
   OWNER_MESSAGE_INBOX_KIND,
   sameClassification,
   storedClassification,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
+import { chatAppOfRun, openChatAppTurn } from "./chat-app-origin.ts";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
 const PHONE_VOICE_PROOF_PREFIX = "device-voice:";
 const TALK_PROOF_PREFIX = "device-talk:";
+
+function chatAppField(proof: string | null): { readonly chatApp?: string } {
+  const chatApp = chatAppOfProof(proof);
+  return chatApp === undefined ? {} : { chatApp };
+}
 
 interface ThreadRow {
   readonly id: string;
@@ -114,6 +121,8 @@ interface MessageRow {
   readonly status: ProductThreadMessage["status"];
   readonly committedAt: string;
   readonly internal: number;
+  readonly fromChatApp: string | null;
+  readonly sentToChatApp: string | null;
 }
 
 interface TaskBindingRow {
@@ -161,7 +170,17 @@ const THREAD_SELECT = `SELECT id, owner_id AS ownerId, agent_id AS agentId, revi
 const MESSAGE_SELECT = `SELECT id, owner_id AS ownerId, agent_id AS agentId,
   thread_id AS threadId, turn_id AS turnId, run_id AS runId, sequence, role,
   content_ref AS contentRef, classification AS dataClassification,
-  message_status AS status, committed_at AS committedAt, internal FROM thread_messages`;
+  message_status AS status, committed_at AS committedAt, internal,
+  CASE role WHEN 'owner' THEN (
+    SELECT asked.app FROM chat_app_turns asked WHERE asked.run_id = thread_messages.run_id
+  ) END AS fromChatApp,
+  CASE role WHEN 'agent' THEN (
+    SELECT turn.app FROM chat_app_deliveries delivery
+    JOIN chat_app_turns turn ON turn.run_id = delivery.run_id
+    WHERE delivery.subject = thread_messages.id AND delivery.kind = 'answer'
+      AND delivery.state = 'sent'
+  ) END AS sentToChatApp
+  FROM thread_messages`;
 
 export function appendThreadGatewayEventInTransaction(
   database: Database.Database,
@@ -1014,9 +1033,16 @@ export class SqliteThreadOperations {
     return transaction.immediate();
   }
 
-  private messageFromRow({ internal, ...row }: MessageRow): ProductThreadMessage {
+  private messageFromRow({
+    internal,
+    fromChatApp,
+    sentToChatApp,
+    ...row
+  }: MessageRow): ProductThreadMessage {
     return {
       ...row,
+      ...(fromChatApp === null ? {} : { fromChatApp }),
+      ...(sentToChatApp === null ? {} : { sentToChatApp }),
       ...(internal === 1 ? { internal: true as const } : {}),
       dataClassification: storedClassification(row.dataClassification),
       id: row.id as MessageId,
@@ -1248,6 +1274,15 @@ export class SqliteThreadOperations {
         input.turnId,
         input.runId,
       );
+    const chatApp = chatAppOfRun(this.database, input.parentRunId);
+    if (chatApp !== null)
+      openChatAppTurn(this.database, {
+        ownerId: input.ownerId,
+        agentId: input.agentId,
+        runId: input.runId,
+        app: chatApp,
+        now: input.occurredAt,
+      });
     const nextRevision = current.revision + 1;
     this.database
       .prepare(
@@ -1394,6 +1429,15 @@ export class SqliteThreadOperations {
           input.runId,
           input.internal === true ? 1 : 0,
         );
+      const chatApp = chatAppOfProof(input.sourceProofRef);
+      if (chatApp !== undefined)
+        openChatAppTurn(this.database, {
+          ownerId: input.ownerId,
+          agentId: input.agentId,
+          runId: input.runId,
+          app: chatApp,
+          now: input.occurredAt,
+        });
       if (input.inboxEntryId !== undefined)
         this.database
           .prepare(
@@ -1461,7 +1505,10 @@ export class SqliteThreadOperations {
          WHERE f.run_id = ? AND f.owner_id = ? AND f.agent_id = ?
          ORDER BY f.position`,
       )
-      .all(runId, ownerId, agentId) as (Omit<FoldedOwnerMessage, "viaPhoneVoice" | "viaTalk"> & {
+      .all(runId, ownerId, agentId) as (Omit<
+      FoldedOwnerMessage,
+      "viaPhoneVoice" | "viaTalk" | "chatApp"
+    > & {
       sourceProofRef: string | null;
     })[];
     return rows.map(({ sourceProofRef, ...message }) => ({
@@ -1470,6 +1517,7 @@ export class SqliteThreadOperations {
         ? { viaPhoneVoice: true as const }
         : {}),
       ...(sourceProofRef?.startsWith(TALK_PROOF_PREFIX) ? { viaTalk: true as const } : {}),
+      ...chatAppField(sourceProofRef),
     }));
   }
 
@@ -1531,7 +1579,7 @@ export class SqliteThreadOperations {
         .prepare(
           `SELECT r.status AS status, r.thread_id AS threadId,
              json_remove(r.model_selection_json, '$.inherited') AS selection,
-             t.source_type AS sourceType, u.turn_index AS turnIndex,
+             t.source_type AS sourceType, t.source_proof_ref AS proof, u.turn_index AS turnIndex,
              EXISTS (SELECT 1 FROM run_coordination_checkpoints c WHERE c.run_id = r.id) AS started,
              EXISTS (SELECT 1 FROM run_execution_leases l WHERE l.run_id = r.id) AS leased
            FROM runs r
@@ -1545,6 +1593,7 @@ export class SqliteThreadOperations {
             threadId: string | null;
             selection: string | null;
             sourceType: string;
+            proof: string;
             turnIndex: number;
             started: number;
             leased: number;
@@ -1569,7 +1618,8 @@ export class SqliteThreadOperations {
       const candidate = this.database.prepare(
         `SELECT r.status AS status, r.thread_id AS threadId,
            json_remove(r.model_selection_json, '$.inherited') AS selection,
-           t.source_type AS sourceType, u.turn_index AS turnIndex, m.id AS messageId,
+           t.source_type AS sourceType, t.source_proof_ref AS proof, u.turn_index AS turnIndex,
+           m.id AS messageId,
            EXISTS (SELECT 1 FROM run_coordination_checkpoints c WHERE c.run_id = r.id) AS started,
            EXISTS (SELECT 1 FROM run_message_folds f WHERE f.folded_run_id = r.id) AS folded
          FROM runs r
@@ -1593,6 +1643,7 @@ export class SqliteThreadOperations {
               threadId: string | null;
               selection: string | null;
               sourceType: string;
+              proof: string;
               turnIndex: number;
               messageId: string;
               started: number;
@@ -1606,6 +1657,7 @@ export class SqliteThreadOperations {
           row.started === 1 ||
           row.folded === 1 ||
           row.sourceType !== "user_message" ||
+          chatAppOfProof(row.proof) !== chatAppOfProof(head.proof) ||
           row.selection !== head.selection ||
           row.turnIndex <= head.turnIndex ||
           (
@@ -2082,7 +2134,7 @@ export class SqliteThreadOperations {
         ))
     `)
       .get(input.runId, input.ownerId, input.agentId) as
-      | (Omit<RunExecutionSource, "viaPhoneVoice" | "viaTalk"> & {
+      | (Omit<RunExecutionSource, "viaPhoneVoice" | "viaTalk" | "chatApp"> & {
           modelSelectionJson: string | null;
           sourceProofRef: string;
         })
@@ -2095,6 +2147,7 @@ export class SqliteThreadOperations {
         ? { viaPhoneVoice: true as const }
         : {}),
       ...(sourceProofRef.startsWith(TALK_PROOF_PREFIX) ? { viaTalk: true as const } : {}),
+      ...chatAppField(sourceProofRef),
       ...(modelSelectionJson ? { modelSelection: JSON.parse(modelSelectionJson) } : {}),
     };
   }

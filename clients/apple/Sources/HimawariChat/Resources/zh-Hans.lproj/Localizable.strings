@@ -208,3 +208,5 @@
 "chat.file.changes.spoken" = "“%@”的改动";
 "chat.file.changes.counted" = "“%@”的改动，加了 %@ 行，删了 %@ 行";
 "chat.file.changes.close" = "关闭";
+"chat.from.app" = "来自 %@";
+"chat.sent.to.app" = "发回了 %@";

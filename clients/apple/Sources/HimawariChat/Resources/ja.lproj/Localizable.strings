@@ -208,3 +208,5 @@
 "chat.file.changes.spoken" = "「%@」の変更";
 "chat.file.changes.counted" = "「%@」の変更、%@ 行追加、%@ 行削除";
 "chat.file.changes.close" = "閉じる";
+"chat.from.app" = "%@ から";
+"chat.sent.to.app" = "%@ に返信済み";

@@ -208,3 +208,5 @@
 "chat.file.changes.spoken" = "Changes to “%@”";
 "chat.file.changes.counted" = "Changes to “%@”, %@ lines added, %@ lines removed";
 "chat.file.changes.close" = "Close";
+"chat.from.app" = "From %@";
+"chat.sent.to.app" = "Sent to %@";
