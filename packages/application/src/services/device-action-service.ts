@@ -24,6 +24,7 @@ import {
   type DeviceActionDeliveryMode,
   type DeviceActionDeliveryPort,
   type DeviceActionIntent,
+  type DeviceActionLateReadPort,
   type DeviceActionOpenRequestPort,
   type DeviceActionReasonCode,
   type DeviceActionRecord,
@@ -78,6 +79,8 @@ export interface DeviceActionSettings {
   readonly expirySeconds: number;
   readonly presenceExpirySeconds: number;
   readonly waitMilliseconds: number;
+  readonly reconnectMilliseconds: number;
+  readonly recentMilliseconds: number;
   readonly claimBatch: number;
 }
 
@@ -105,6 +108,7 @@ export interface DeviceActionServiceOptions {
   readonly authorization: DeviceActionAuthorizationPort;
   readonly delivery: DeviceActionDeliveryPort;
   readonly openRequests?: DeviceActionOpenRequestPort;
+  readonly lateReads?: DeviceActionLateReadPort;
   readonly ledger: Pick<DecisionLedgerPort, "append">;
   readonly content: DeviceActionContentPort;
   readonly settings: () => DeviceActionSettings;
@@ -218,6 +222,7 @@ export class ReadOnlyDeviceActionAuthorization implements DeviceActionAuthorizat
 
 export class DeviceActionService {
   readonly #options: DeviceActionServiceOptions;
+  readonly #awaited = new Map<string, number>();
 
   constructor(options: DeviceActionServiceOptions) {
     this.#options = options;
@@ -428,7 +433,7 @@ export class DeviceActionService {
       runId: input.runId,
       toolCallId: input.toolCallId,
     });
-    if (replayed) return this.#repeated(replayed, input.device.id, input.action);
+    if (replayed) return this.#repeated(replayed, input.device, input.action);
     const registration = registry.get(input.action);
     if (!registration) return { kind: "invalid", note: null };
     const args = validateDeviceActionArguments(registration.parameters, input.arguments);
@@ -539,39 +544,60 @@ export class DeviceActionService {
       });
     if (inserted.kind !== "created") {
       await this.#options.content.discard(argumentsRef).catch(() => undefined);
-      return this.#repeated(inserted.record, input.device.id, input.action);
+      return this.#repeated(inserted.record, input.device, input.action);
     }
     await this.#ledger(inserted.record);
     if (inserted.record.state !== "queued") return this.#outcome(inserted.record);
-    return this.#outcome(await this.#dispatch(inserted.record, detail, settings.waitMilliseconds));
+    const settled = (await this.#reachable(input.device))
+      ? await this.#awaitResult(inserted.record)
+      : inserted.record;
+    if (settled.state === "queued")
+      await this.#options.openRequests?.requestOpen({ record: settled, detail });
+    return this.#outcome(settled);
   }
 
   async #repeated(
     record: DeviceActionRecord,
-    deviceId: string,
+    device: PairedDevice,
     action: string,
   ): Promise<DeviceActionRequestOutcome> {
-    if (record.deviceId !== deviceId || record.action !== action)
+    if (record.deviceId !== device.id || record.action !== action)
       return { kind: "invalid", note: null };
-    if (record.state === "result_unknown" || record.state === "queued")
+    if (!["queued", "delivered", "result_unknown"].includes(record.state))
+      return this.#outcome(record);
+    if (record.state === "result_unknown" && record.actionKind !== "READ") {
       this.#options.delivery.announce(record.deviceId);
-    return this.#outcome(record);
+      return this.#outcome(record);
+    }
+    return this.#outcome(
+      (await this.#reachable(device)) ? await this.#awaitResult(record) : record,
+    );
   }
 
-  async #dispatch(
-    record: DeviceActionRecord,
-    detail: DeviceActionDetail,
-    waitMilliseconds: number,
-  ): Promise<DeviceActionRecord> {
+  async #reachable(device: PairedDevice): Promise<boolean> {
+    const { delivery, now } = this.#options;
+    if (delivery.connected(device.id)) return true;
+    const { reconnectMilliseconds, recentMilliseconds } = this.#options.settings();
+    const seenRecently =
+      device.lastSeenAt !== null &&
+      Date.parse(now()) - Date.parse(device.lastSeenAt) <= recentMilliseconds;
+    if (!seenRecently && !delivery.leftWithin(device.id, recentMilliseconds)) return false;
+    return delivery.waitConnected(device.id, reconnectMilliseconds);
+  }
+
+  async #awaitResult(record: DeviceActionRecord): Promise<DeviceActionRecord> {
     const { delivery, store, scope } = this.#options;
-    if (!delivery.connected(record.deviceId)) {
-      await this.#options.openRequests?.requestOpen({ record, detail });
-      return record;
+    this.#awaited.set(record.id, (this.#awaited.get(record.id) ?? 0) + 1);
+    try {
+      const waiting = delivery.waitFor(record.id, this.#options.settings().waitMilliseconds);
+      delivery.announce(record.deviceId);
+      await waiting;
+      return (await store.read({ ...scope, id: record.id })) ?? record;
+    } finally {
+      const others = (this.#awaited.get(record.id) ?? 1) - 1;
+      if (others > 0) this.#awaited.set(record.id, others);
+      else this.#awaited.delete(record.id);
     }
-    const waiting = delivery.waitFor(record.id, waitMilliseconds);
-    delivery.announce(record.deviceId);
-    await waiting;
-    return (await store.read({ ...scope, id: record.id })) ?? record;
   }
 
   #risk(input: {
@@ -757,8 +783,18 @@ export class DeviceActionService {
     if (reported.kind === "not_delivered" || reported.kind === "verify_only")
       return { kind: reported.kind };
     if (reported.kind === "recorded") {
+      const late =
+        registration?.actionKind === "READ" &&
+        existing.state === "delivered" &&
+        !this.#awaited.has(id);
       await this.#ledger(reported.record);
       this.#options.delivery.settled(id);
+      if (late)
+        await this.#options.lateReads?.arrived({
+          record: reported.record,
+          evidence: plainObject(evidence) ? evidence : null,
+          reason: typeof reason === "string" ? reason : null,
+        });
       if (registration?.actionKind === "READ" && outcome !== "succeeded")
         this.#options.onReadFailed?.({
           event: "device_action.read_failed",
@@ -886,8 +922,15 @@ export class DeviceActionService {
     if (!record) return undefined;
     if (before.state === "waiting_owner" && record.state !== "waiting_owner") {
       await this.#ledger(record);
-      if (record.state === "queued")
-        await this.#dispatch(record, (await this.#detail(record)).detail, 0);
+      if (record.state === "queued") {
+        if (this.#options.delivery.connected(record.deviceId))
+          this.#options.delivery.announce(record.deviceId);
+        else
+          await this.#options.openRequests?.requestOpen({
+            record,
+            detail: (await this.#detail(record)).detail,
+          });
+      }
     }
     return record.state;
   }
