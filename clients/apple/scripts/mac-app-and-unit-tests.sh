@@ -3,11 +3,12 @@ set -euo pipefail
 
 [ "$#" -eq 2 ] || { echo "usage: mac-app-and-unit-tests.sh <checkout> <derived data directory>" >&2; exit 2; }
 machine="$(uname -m)"
-project="$1/clients/apple/App/Himawari.xcodeproj"
+workspace="$1/clients/apple/App/HimawariMac.xcworkspace"
+scheme="$1/clients/apple/App/Himawari.xcodeproj/xcshareddata/xcschemes/HimawariMac.xcscheme"
 products="$2/Build/Products"
 started=$SECONDS
 xcodebuild build-for-testing \
-  -project "$project" \
+  -workspace "$workspace" \
   -scheme HimawariMac \
   -configuration Debug \
   -destination "platform=macOS,arch=$machine" \
@@ -19,7 +20,7 @@ xcodebuild build-for-testing \
   -quiet
 echo "MAC_APP_BUILT seconds=$((SECONDS - started))"
 
-wanted="$(sed -n '/<Testables>/,/<\/Testables>/s/^ *BlueprintName = "\([^"]*\)".*/\1/p' "$project/xcshareddata/xcschemes/HimawariMac.xcscheme" | sort -u)"
+wanted="$(sed -n '/<Testables>/,/<\/Testables>/s/^ *BlueprintName = "\([^"]*\)".*/\1/p' "$scheme" | sort -u)"
 [ -n "$wanted" ] || { echo "UNIT_TESTS_NONE_LISTED: scheme HimawariMac names no test targets" >&2; exit 1; }
 plan="$(find "$products" -maxdepth 1 -name '*.xctestrun' | head -1)"
 if [ -z "$plan" ]; then
@@ -50,7 +51,13 @@ if [ "$status" -ne 0 ]; then
   tail -60 "$log"
   exit "$status"
 fi
-bundles="$(grep -cE "Test Suite '[A-Za-z]+Tests\.xctest' passed" "$log" || true)"
-echo "UNIT_TESTS_PASSED bundles=$bundles seconds=$((SECONDS - started))"
-{ grep -E "Executed [0-9]+ tests|Test run with" "$log" || true; } | tail -20
-[ "$bundles" -gt 0 ] || { echo "UNIT_TESTS_NONE_RAN" >&2; tail -100 "$log" >&2; exit 1; }
+swift_runs="$(sed -nE 's/^.*Test run with ([0-9]+) tests? .* passed after .*$/\1/p' "$log")"
+xctest_runs="$(grep -A1 -E "Test Suite '[A-Za-z]+Tests\.xctest' passed" "$log" | sed -nE 's/^.*Executed ([0-9]+) tests?.*$/\1/p' || true)"
+sum() { awk '{ total += $1 } END { print total + 0 }' <<<"$1"; }
+ran="$(grep -c . <<<"$swift_runs" || true)"
+if [ "$ran" -lt "$(wc -w <<<"$wanted")" ] || [ "$(($(sum "$swift_runs") + $(sum "$xctest_runs")))" -eq 0 ]; then
+  echo "UNIT_TESTS_NONE_RAN: $ran of $(wc -w <<<"$wanted" | tr -d ' ') test bundles reported a result" >&2
+  tail -100 "$log" >&2
+  exit 1
+fi
+echo "UNIT_TESTS_PASSED bundles=$ran swift_testing=$(sum "$swift_runs") xctest=$(sum "$xctest_runs") seconds=$((SECONDS - started))"

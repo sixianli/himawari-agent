@@ -593,6 +593,8 @@ describe("iPhone 工作流", () => {
       path.join(repositoryRoot, "clients/apple/scripts/mac-app-and-unit-tests.sh"),
       "utf8",
     );
+    expect(script).toContain('-workspace "$workspace"');
+    expect(script).not.toContain("-project ");
     expect(script).toContain("-scheme HimawariMac");
     expect(script).toContain("CODE_SIGNING_ALLOWED=NO");
     expect(script).toContain('ARCHS="$machine"');
@@ -607,6 +609,16 @@ describe("iPhone 工作流", () => {
       "utf8",
     );
     expect(scheme).toContain('BlueprintName = "HimawariMac"');
+    const workspace = readFileSync(
+      path.join(
+        repositoryRoot,
+        "clients/apple/App/HimawariMac.xcworkspace/contents.xcworkspacedata",
+      ),
+      "utf8",
+    );
+    expect(
+      [...workspace.matchAll(/location = "([^"]+)"/gu)].map(([, location]) => location),
+    ).toEqual(["group:Himawari.xcodeproj", "group:.."]);
     const manifest = readFileSync(path.join(repositoryRoot, "clients/apple/Package.swift"), "utf8");
     const targets = [...manifest.matchAll(/\.testTarget\(\s*name: "(\w+)"/gu)].map(
       ([, name]) => name,
@@ -624,7 +636,14 @@ describe("iPhone 工作流", () => {
         /\.testTarget\(\s*name: "(\w+)"/gu,
       ),
     ].map(([, name]) => name);
-    const runScript = ({ built = targets, log }) => {
+    const swiftRun = (count) =>
+      `\u2714 Test run with ${count} tests in 1 suite passed after 0.1 seconds.`;
+    const passing = [
+      `Test Suite '${targets[0]}.xctest' passed at 2026-12-22 13:05:48.181.`,
+      "\t Executed 7 tests, with 0 failures (0 unexpected) in 0.199 (0.248) seconds",
+      ...targets.map(() => swiftRun(3)),
+    ].join("\n");
+    const runScript = ({ built = targets, log, script: tried = script }) => {
       const root = mkdtempSync(path.join(tmpdir(), "mac-unit-tests-"));
       const bin = path.join(root, "bin");
       mkdirSync(bin);
@@ -636,6 +655,7 @@ products="${root}/derived/Build/Products"
 if [ "$1" = build-for-testing ]; then
   mkdir -p "$products/Debug"
   : > "$products/HimawariMac_macosx26.0-arm64.xctestrun"
+  case " $* " in *" -project "*) exit 0 ;; esac
   for name in ${built.join(" ")}; do
     mkdir "$products/Debug/$name.xctest"
     echo "<string>__TESTROOT__/Debug/$name.xctest</string>" >> "$products/HimawariMac_macosx26.0-arm64.xctestrun"
@@ -647,12 +667,12 @@ case " $* " in *" -scheme "*)
   exit 70 ;;
 esac
 cat <<'LOG'
-${log ?? targets.map((name) => `Test Suite '${name}.xctest' passed at now.`).join("\n")}
+${log ?? passing}
 LOG
 `,
         { mode: 0o755 },
       );
-      const result = spawnSync("bash", [script, repositoryRoot, path.join(root, "derived")], {
+      const result = spawnSync("bash", [tried, repositoryRoot, path.join(root, "derived")], {
         encoding: "utf8",
         env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
       });
@@ -664,7 +684,35 @@ LOG
       const result = runScript({});
       expect(result.stderr).toBe("");
       expect(result.status).toBe(0);
-      expect(result.stdout).toContain(`UNIT_TESTS_PASSED bundles=${targets.length} `);
+      expect(result.stdout).toContain(
+        `UNIT_TESTS_PASSED bundles=${targets.length} swift_testing=${targets.length * 3} xctest=7 `,
+      );
+    });
+
+    it("换回直接用工程编译就失败：包只是工程引用的依赖时，Xcode 不报错，却一个包里的测试都不编（运行 51054764352）", () => {
+      const directory = mkdtempSync(path.join(tmpdir(), "mac-unit-project-"));
+      const tried = path.join(directory, "by-project.sh");
+      writeFileSync(
+        tried,
+        readFileSync(script, "utf8").replace('-workspace "$workspace"', '-project "$workspace"'),
+      );
+      const result = runScript({ script: tried });
+      rmSync(directory, { recursive: true, force: true });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(`UNIT_TESTS_NOT_BUILT: ${[...targets].sort().join(" ")}\n`);
+    });
+
+    it("编好了却有一个测试包没报结果，不算通过", () => {
+      const result = runScript({
+        log: targets
+          .slice(1)
+          .map(() => swiftRun(3))
+          .join("\n"),
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(
+        `UNIT_TESTS_NONE_RAN: ${targets.length - 1} of ${targets.length} test bundles`,
+      );
     });
 
     it("少编了一个测试目标就失败，并说出是哪一个", () => {
