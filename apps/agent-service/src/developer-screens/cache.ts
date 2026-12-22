@@ -4,8 +4,6 @@ import type { DeveloperBlock, DeveloperRow } from "@himawari-agent/gateway-contr
 import {
   AVOIDABLE_KINDS,
   avoidableMicros,
-  keepaliveCalls,
-  keepaliveMicros,
   MISS_DETAILS,
   MISS_KINDS,
   MISS_TITLES,
@@ -15,7 +13,14 @@ import {
   readsByGap,
   retentions,
 } from "./cache-misses.js";
-import { cacheCalls, deployTicks, hitRate, localDays, type ScreenContext } from "./context.js";
+import {
+  cacheCalls,
+  deployTicks,
+  hitRate,
+  keepaliveSpend,
+  localDays,
+  type ScreenContext,
+} from "./context.js";
 import { dollars, percent, row, stamp } from "./format.js";
 import { partName, runTarget, SECTIONS, targetParts, tokens } from "./run.js";
 import { noneRow } from "./runs.js";
@@ -180,7 +185,7 @@ export function cacheScreen(context: ScreenContext): DeveloperBlock[] {
   const hit = hitRate(calls);
   const floor = context.cacheAlert.floorPermille / 1000;
   const days = localDays(context.from, context.to, context.timeZone);
-  const keepalive = keepaliveCalls(context);
+  const keepalive = keepaliveSpend(context, context.from, context.to);
   const retention = retentionRows(context);
   return [
     verdict(cacheFinding(context)),
@@ -249,7 +254,7 @@ export function cacheScreen(context: ScreenContext): DeveloperBlock[] {
               row({
                 title: "两轮之间续缓存",
                 detail: `${keepalive.length} 次 · 每次读一遍、只要 1 个 token 的回答`,
-                value: dollars(keepaliveMicros(keepalive)),
+                value: dollars(sum(keepalive.map((spend) => spend.costMicros))),
               }),
             ],
           },

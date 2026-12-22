@@ -20,10 +20,12 @@ import {
   APP_SCROLL_SOURCES,
   type AppReport,
   type AppScrollReport,
+  CACHE_KEEPALIVE_SPEND,
 } from "@himawari-agent/application/developer-metrics";
 import {
   MODEL_REQUEST_PART_SECTIONS,
   type ModelRequestPart,
+  ONE_HOUR_CACHE_WRITE_INPUT_MULTIPLIER,
 } from "@himawari-agent/application/model-usage";
 import { OWNER_MESSAGE_INBOX_KIND } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
@@ -628,7 +630,15 @@ export class SqliteDeveloperMetricsOperations {
     const spend = (
       this.database
         .prepare(
-          `SELECT a.reserved_at AS at,
+          `WITH prices AS (
+             SELECT provider, model, pricing_input AS input, pricing_output AS output,
+                    pricing_cache_read AS cacheRead, pricing_cache_write AS cacheWrite,
+                    max(reserved_at) AS at
+               FROM model_invocation_identities
+              WHERE owner_id = @ownerId AND agent_id = @agentId
+              GROUP BY provider, model
+           )
+           SELECT a.reserved_at AS at,
                 coalesce(a.actual_cost_micros, a.estimated_cost_micros) AS costMicros,
                 a.actual_cost_micros IS NOT NULL AS confirmed,
                 t.source_type AS source, b.run_id AS runId, a.model_ref AS model
@@ -640,12 +650,27 @@ export class SqliteDeveloperMetricsOperations {
           WHERE a.owner_id = @ownerId AND a.agent_id = @agentId
             AND a.status IN ('settled', 'unknown', 'started')
             AND a.reserved_at >= @spendSince AND a.reserved_at < @until
-          ORDER BY a.reserved_at`,
+          UNION ALL
+          SELECT u.occurred_at,
+                 CAST(ceil(u.cache_read_tokens * p.cacheRead
+                   + coalesce(u.cache_write_1h_tokens, 0) * p.input * @oneHourWriteMultiplier
+                   + (u.cache_write_tokens - coalesce(u.cache_write_1h_tokens, 0)) * p.cacheWrite
+                   + (u.input_tokens - u.cache_read_tokens - u.cache_write_tokens) * p.input
+                   + u.output_tokens * p.output) AS INTEGER),
+                 1, u.purpose, NULL, u.model
+            FROM model_usage_observations u
+            JOIN prices p ON p.provider = u.provider AND p.model = u.model
+           WHERE u.owner_id = @ownerId AND u.agent_id = @agentId
+             AND u.purpose = @unbudgetedPurpose
+             AND u.occurred_at >= @spendSince AND u.occurred_at < @until
+          ORDER BY 1`,
         )
-        .all({ ...scope, spendSince: input.spendSince }) as (Omit<
-        DeveloperFacts["spend"][number],
-        "confirmed"
-      > & { confirmed: number })[]
+        .all({
+          ...scope,
+          spendSince: input.spendSince,
+          unbudgetedPurpose: CACHE_KEEPALIVE_SPEND,
+          oneHourWriteMultiplier: ONE_HOUR_CACHE_WRITE_INPUT_MULTIPLIER,
+        }) as (Omit<DeveloperFacts["spend"][number], "confirmed"> & { confirmed: number })[]
     ).map((entry) => ({ ...entry, confirmed: entry.confirmed === 1 }));
     const releases = this.database
       .prepare(

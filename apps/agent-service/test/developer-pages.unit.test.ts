@@ -395,6 +395,28 @@ describe("[ADR-0386] 花费", () => {
       title: "还看不出月底会花多少",
     });
   });
+
+  it("两轮之间续缓存花的钱算进“它自己跑的”和月底预计，花费页和缓存页是同一个数", async () => {
+    const scene = world.scene();
+    scene.price("2026-12-01T00:00:00.000Z", { input: 9, output: 9, read: 9, write: 9 });
+    scene.price("2026-12-02T00:00:00.000Z", { input: 2, output: 10, read: 0.2, write: 2.5 });
+    scene.run({ at: "2026-12-20T00:00:00.000Z", costMicros: 1_000_000 });
+    scene.keepWarm({ at: "2026-12-10T00:00:00.000Z", read: 5_000_000, rewrite: 0 });
+    scene.keepWarm({ at: "2026-12-20T12:00:00.000Z", read: 500_000, rewrite: 100_000 });
+    scene.keepWarm({ at: "2026-12-21T00:00:00.000Z", read: 500_000, rewrite: 0 });
+    const page = await scene.read("money");
+    expect(verdictOf(page).detail).toBe("上限 $155。这 7 天花了 $1.60，38% 是它自己跑的");
+    expect(shown(rowsUnder(page, "这 7 天里，谁花的"))).toEqual([
+      ["回你的话", "$1.00", null],
+      ["它自己跑的", "$0.60", "其中 $0.60 是两轮之间续缓存"],
+      ["整理记忆", "$0", null],
+    ]);
+    const month = blocksOf(await scene.read("money", "month"), "headline")[0];
+    expect(month?.items[0]?.value).toBe("$2.60");
+    expect(shown(rowsUnder(await scene.read("cache"), "保活"))).toEqual([
+      ["两轮之间续缓存", "$0.60", "2 次 · 每次读一遍、只要 1 个 token 的回答"],
+    ]);
+  });
 });
 
 describe("[ADR-0386] 出错", () => {

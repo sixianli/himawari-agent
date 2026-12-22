@@ -7,7 +7,9 @@ import type {
   DeveloperFacts,
   DeveloperMachine,
   DeveloperRunFact,
+  DeveloperSpendFact,
 } from "@himawari-agent/application/developer-metrics";
+import { CACHE_KEEPALIVE_SPEND } from "@himawari-agent/application/developer-metrics";
 import type { MissCallInput } from "./cache.js";
 import type { FrameResolver } from "./call-stack.js";
 import type { EvalRound } from "./eval-rounds.js";
@@ -187,6 +189,16 @@ export function deployTicks(context: ScreenContext): number[] {
   return context.facts.releases
     .map((release) => Date.parse(release.startedAt))
     .filter((at) => at >= context.from && at <= context.to);
+}
+
+export function keepaliveSpend(
+  context: ScreenContext,
+  from: number,
+  to: number,
+): readonly DeveloperSpendFact[] {
+  return context.facts.spend.filter(
+    (spend) => spend.source === CACHE_KEEPALIVE_SPEND && within(spend.at, from, to),
+  );
 }
 
 export function spendIn(context: ScreenContext, from: number, to: number): number {

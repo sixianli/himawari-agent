@@ -187,6 +187,72 @@ export async function developerWorld(now: string) {
       return id;
     };
 
+    const price = (
+      at: string,
+      micros: { input: number; output: number; read: number; write: number },
+    ) => {
+      const id = next("priced");
+      insert("model_invocation_identities", {
+        ...scope,
+        run_id: `run-of-${id}`,
+        logical_slot: "slot",
+        sequence: 1,
+        invocation_id: id,
+        model_ref: "m",
+        provider: "claude",
+        model: "sonnet",
+        data_classification: "private",
+        source: "agent-stream",
+        ordinal: 1,
+        pricing_input: micros.input,
+        pricing_output: micros.output,
+        pricing_cache_read: micros.read,
+        pricing_cache_write: micros.write,
+        pricing_fingerprint: "f",
+        estimated_cost_micros: 0,
+        budget_account_id: "account",
+        budget_operation_key: id,
+        authority_lease_id: "lease",
+        authority_deployment_id: "deployment",
+        authority_epoch: 1,
+        authority_fencing_token: 1,
+        execution_lease_id: "exec",
+        execution_expected_lease_revision: 0,
+        execution_authority_lease_id: "lease",
+        execution_authority_fencing_token: 1,
+        execution_deployment_id: "deployment",
+        execution_authority_epoch: 1,
+        execution_fencing_token: 1,
+        execution_consumer_id: "consumer",
+        status: "released",
+        reserved_at: at,
+        released_at: at,
+      });
+    };
+
+    const keepWarm = (seed: {
+      readonly at: string;
+      readonly read: number;
+      readonly rewrite: number;
+    }) =>
+      insert("model_usage_observations", {
+        ...scope,
+        run_id: next("cache-keepalive"),
+        invocation_id: next("call"),
+        purpose: "cache-keepalive",
+        source: "agent-stream",
+        provider: "claude",
+        model: "sonnet",
+        input_tokens: seed.read + seed.rewrite,
+        output_tokens: 1,
+        cache_read_tokens: seed.read,
+        cache_write_tokens: seed.rewrite,
+        cache_write_5m_tokens: 0,
+        cache_write_1h_tokens: seed.rewrite,
+        cache_reported: 1,
+        occurred_at: seed.at,
+      });
+
     const wake = (seed: {
       readonly at: string;
       readonly kind: string;
@@ -395,6 +461,8 @@ export async function developerWorld(now: string) {
 
     return {
       run,
+      price,
+      keepWarm,
       wake,
       nextReview,
       action,

@@ -2,6 +2,7 @@ import type { DeveloperSpendFact } from "@himawari-agent/application/developer-m
 import type { DeveloperBlock } from "@himawari-agent/gateway-contracts";
 import {
   daysInMonth,
+  keepaliveSpend,
   localDays,
   monthStart,
   runsAcross,
@@ -201,6 +202,7 @@ export function moneyScreen(context: ScreenContext): DeveloperBlock[] {
   const [from, to] = day ? [day.start, day.end] : [context.from, context.to];
   const paid = paidBy(context, from, to);
   const most = Math.max(1, ...Object.values(paid));
+  const keptWarm = total(keepaliveSpend(context, from, to));
   const when = day ? day.spoken : `${thisRange(context)}里`;
   const costs = new Map<string, number>();
   for (const spend of context.facts.spend)
@@ -232,6 +234,8 @@ export function moneyScreen(context: ScreenContext): DeveloperBlock[] {
         row({
           title,
           value: money(paid[key]),
+          detail:
+            key === "own" && keptWarm > 0 ? `其中 ${dollars(keptWarm)} 是两轮之间续缓存` : null,
           bar: { share: paid[key] / most, swatch },
           open:
             key === "memory" || day || paid[key] === 0

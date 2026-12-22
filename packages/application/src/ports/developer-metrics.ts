@@ -1,4 +1,4 @@
-import type { ModelRequestPart } from "./model-usage.js";
+import type { ModelRequestPart, ModelUsagePurpose } from "./model-usage.js";
 
 export interface ServiceReleaseStart {
   readonly ownerId: string;
@@ -148,6 +148,8 @@ export interface DeveloperInvocationFact {
   readonly reasonCode: string | null;
   readonly firstChunkAt: string | null;
 }
+
+export const CACHE_KEEPALIVE_SPEND = "cache-keepalive" satisfies ModelUsagePurpose;
 
 export interface DeveloperSpendFact {
   readonly at: string;
