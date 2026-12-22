@@ -91,6 +91,7 @@ import {
   GOOGLE_OAUTH_CLIENT_SECRET_PURPOSE,
   initializeStateRoot,
   JsonFileConfigurationPort,
+  type LocalOnnxEmbeddingRuntime,
   MacOsKeychainProviderSecretSource,
   MacOsKeychainSecretSource,
   NodeVaultCrypto,
@@ -208,6 +209,7 @@ import {
   ProductionMemoryClassifier,
 } from "./production-memory-classification.js";
 import {
+  createProductionLocalEmbeddingRuntime,
   createProductionMemoryCompositionFromConfiguration,
   outsideRunQueryPrefetch,
   type ProductionMemoryComposition,
@@ -374,6 +376,7 @@ export interface AgentServiceMemoryCompositionContext {
   readonly configuration: ProductConfiguration;
   readonly repository: SqliteProductStateRepository;
   readonly sources?: ReturnType<typeof hostModelSources>;
+  readonly localRuntime?: LocalOnnxEmbeddingRuntime;
   readonly diagnostic?: (event: Readonly<Record<string, string | number>>) => void;
 }
 
@@ -551,6 +554,7 @@ async function createDefaultMemoryComposition(
     configuration: context.configuration,
     secretSource: sources.provider,
     index: context.repository.memoryIndex(),
+    ...(context.localRuntime ? { localRuntime: context.localRuntime } : {}),
     onVectorFailure: retrievalDegradeRecorder({
       ledger: context.repository.decisionLedger(),
       now: () => new Date().toISOString(),
@@ -606,6 +610,24 @@ async function waitForWorkerBootBinding(input: {
       throw new Error(AGENT_SERVICE_ERROR_CODES.WORKER_BOOT_BINDING_INVALID);
     }
     await new Promise<void>((resolve) => setTimeout(resolve, STARTUP_RETRY_DELAY_MS));
+  }
+}
+
+async function warmUpLocalEmbedding(
+  runtime: LocalOnnxEmbeddingRuntime | null,
+  output: NodeJS.WritableStream,
+  errorOutput: NodeJS.WritableStream,
+): Promise<void> {
+  try {
+    await runtime?.warmUp();
+    writeStartupStep(output, "memory-embedding-warm");
+  } catch (error) {
+    writeServiceDiagnostic(errorOutput, {
+      component: "agent-service",
+      event: "memory.embedding_warm_up_failed",
+      code: stableErrorCode(error),
+      ...failureReasonField(error),
+    });
   }
 }
 
@@ -850,6 +872,7 @@ export async function startTenantRuntime(
   let payloadServer: PayloadUdsServer | undefined;
   let modelComposition: ProductionConfiguredModelComposition | undefined;
   let memoryComposition: ProductionMemoryComposition | undefined;
+  let standbyEmbedding: LocalOnnxEmbeddingRuntime | null = null;
   let memoryWorker: ProductionMemoryWorker | undefined;
   let piFilePreparationPool: ReturnType<typeof createPiFilePreparationPool> | undefined;
   let http: ProductionHttpComposition | undefined;
@@ -981,7 +1004,7 @@ export async function startTenantRuntime(
   });
   lifecycle.register({
     name: "memory",
-    close: () => memoryComposition?.close(),
+    close: () => (memoryComposition ?? standbyEmbedding)?.close(),
   });
   lifecycle.register({
     name: "memory-worker",
@@ -1165,12 +1188,16 @@ export async function startTenantRuntime(
           code: String((error as { code?: unknown })?.code ?? "UNKNOWN"),
         }),
     });
-    if (input.standby === true)
+    if (input.standby === true) {
+      if (!isDeterministicOnly(configuration))
+        standbyEmbedding = createProductionLocalEmbeddingRuntime(configuration);
+      void warmUpLocalEmbedding(standbyEmbedding, output, errorOutput);
       await takeOverStateRoot({
         repository,
         marker: agentServiceStandbyMarker(layout),
         output,
       });
+    }
     writeStartupStep(output, "state-opened");
     const activeRepository = repository;
     const clock = productionClock();
@@ -1411,6 +1438,7 @@ export async function startTenantRuntime(
         configuration,
         repository,
         sources,
+        ...(standbyEmbedding ? { localRuntime: standbyEmbedding } : {}),
         diagnostic: (event) => writeServiceDiagnostic(errorOutput, event),
       });
     }
