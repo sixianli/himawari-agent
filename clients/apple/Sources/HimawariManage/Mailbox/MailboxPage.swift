@@ -53,9 +53,7 @@ struct MailboxPage: View {
                 }
             }
             NavigationLink(value: HerPage.Page.mailboxOwners) {
-                LabeledContent(M.mailboxOwners) {
-                    Text(mailbox.ownerMailboxes.count, format: .number).foregroundStyle(Color.hmMuted)
-                }
+                MailboxFact(title: M.mailboxOwners, value: mailbox.ownerMailboxes.count.formatted())
             }
             if mailbox.signature != nil {
                 NavigationLink(value: HerPage.Page.mailboxSignature) {
@@ -63,7 +61,7 @@ struct MailboxPage: View {
                 }
             }
             if let expires = mailbox.domainExpiresAt {
-                LabeledContent(M.mailboxDomainExpiry(mailbox.domain), value: SystemDate.day(expires))
+                MailboxFact(title: M.mailboxDomainExpiry(mailbox.domain), value: SystemDate.day(expires))
             }
         }
     }
@@ -205,16 +203,16 @@ struct MailboxLetterPage: View {
     private func facts(_ letter: MailboxLetter) -> some View {
         SettingsGroup(label: nil) {
             if letter.mail.sender == .himawari {
-                LabeledContent(M.mailboxSentTo, value: letter.mail.to)
-                LabeledContent(M.mailboxSentFrom, value: M.mailboxTitle)
+                MailboxFact(title: M.mailboxSentTo, value: letter.mail.to)
+                MailboxFact(title: M.mailboxSentFrom, value: M.mailboxTitle)
             } else {
                 if letter.mail.sender != .delivery {
-                    if let from = letter.mail.from { LabeledContent(M.mailboxFrom, value: from) }
-                    LabeledContent(M.mailboxKnownAs, value: M.mailboxSender(letter.mail.sender))
+                    if let from = letter.mail.from { MailboxFact(title: M.mailboxFrom, value: from) }
+                    MailboxFact(title: M.mailboxKnownAs, value: M.mailboxSender(letter.mail.sender))
                 }
-                LabeledContent(M.mailboxTo, value: letter.mail.to)
+                MailboxFact(title: M.mailboxTo, value: letter.mail.to)
             }
-            LabeledContent(M.mailboxWhen, value: M.dayAndTime(letter.mail.receivedAt, now: now()))
+            MailboxFact(title: M.mailboxWhen, value: M.dayAndTime(letter.mail.receivedAt, now: now()))
         }
     }
 
@@ -254,7 +252,7 @@ struct MailboxLetterPage: View {
         if !letter.files.isEmpty {
             SettingsGroup(label: M.mailboxFiles) {
                 ForEach(Array(letter.files.enumerated()), id: \.offset) { _, file in
-                    LabeledContent(file.name, value: M.mailboxFileSize(file.bytes))
+                    MailboxFact(title: file.name, value: M.mailboxFileSize(file.bytes))
                 }
             }
         }
@@ -307,8 +305,9 @@ struct MailboxSignaturePage: View {
                         .accessibilityIdentifier("mailbox-signature-line")
                 }
                 Section {
-                    LabeledContent(M.mailboxOnBehalfOf) {
+                    LabeledContent {
                         TextField(M.mailboxOnBehalfOf, text: $draft)
+                            .foregroundStyle(Color.hmText)
                             .multilineTextAlignment(.trailing)
                             .submitLabel(.done)
                             .onSubmit(save)
@@ -317,6 +316,8 @@ struct MailboxSignaturePage: View {
                                 if value.count > MailboxStore.nameLimit { draft = String(value.prefix(MailboxStore.nameLimit)) }
                             }
                             .accessibilityIdentifier("mailbox-signature-name")
+                    } label: {
+                        Text(M.mailboxOnBehalfOf).foregroundStyle(Color.hmText)
                     }
                 } footer: {
                     Text(M.mailboxSignatureNote).foregroundStyle(Color.hmMuted)
@@ -349,6 +350,19 @@ struct MailboxSignaturePage: View {
             } catch {
                 failed = true
             }
+        }
+    }
+}
+
+private struct MailboxFact: View {
+    let title: String
+    let value: String
+
+    var body: some View {
+        LabeledContent {
+            Text(value).foregroundStyle(Color.hmMuted)
+        } label: {
+            Text(title).foregroundStyle(Color.hmText)
         }
     }
 }
