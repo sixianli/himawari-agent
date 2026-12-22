@@ -182,14 +182,16 @@ final class ChatMessageMenuTests: XCTestCase {
     }
 
     func testTheCopyButtonOnACodeBlockSaysItWasCopied() {
-        let app = DemoApp.launch("next-5-chat-rich")
+        let app = DemoApp.launch("next-5-chat-rich", arguments: ["-himawari.chat.copiedSeconds", "30"])
         let copy = app.buttons[SourceText.zh("HimawariChat", "chat.copyCode")].firstMatch
         XCTAssertTrue(copy.waitForExistence(timeout: 10), "the code block has no copy button")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(copy, in: app), "could not scroll to the copy button of the code block")
         let copied = app.staticTexts[SourceText.zh("HimawariChat", "chat.copied")].firstMatch
         XCTAssertFalse(copied.exists, "the chat says something was copied before the button was tapped")
         copy.tap()
-        XCTAssertTrue(copied.waitForExistence(timeout: 3), "copying the code says nothing")
+        XCTAssertTrue(copied.waitForExistence(timeout: 10), "copying the code says nothing")
+        copy.tap()
+        XCTAssertFalse(DemoApp.waitUntil(timeout: 3) { !copied.exists }, "copying the code again put the notice away at once")
         app.terminate()
     }
 
