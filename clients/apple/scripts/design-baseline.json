@@ -382,5 +382,11 @@
     "code": "page-skeleton",
     "count": 2,
     "why": "子任务页在 ADR 0385 做步骤和子任务那一步时换成骨架并删掉这一条"
+  },
+  {
+    "file": "Sources/HimawariManage/HerWork/LatestFilesStrip.swift",
+    "code": "pressable-button",
+    "count": 1,
+    "why": "最近三样文件的缩略图当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
   }
 ]

@@ -16,11 +16,24 @@ public enum HerVaultCount: Equatable, Sendable {
     case items(Int)
 }
 
+public struct HerNow: Sendable {
+    let mood: @MainActor @Sendable () -> AvatarMood
+    let runningRounds: @MainActor @Sendable () -> Int
+
+    public init(mood: @escaping @MainActor @Sendable () -> AvatarMood, runningRounds: @escaping @MainActor @Sendable () -> Int) {
+        self.mood = mood
+        self.runningRounds = runningRounds
+    }
+
+    static let quiet = HerNow(mood: { .idle }, runningRounds: { 0 })
+}
+
 public struct HerPage: View {
     static let screen = "her"
 
     enum Page: Hashable {
         case memory
+        case settings
         case personalization
         case notifications
         case voice
@@ -63,6 +76,7 @@ public struct HerPage: View {
         var screen: String {
             switch self {
             case .memory: "memory"
+            case .settings: "settings"
             case .personalization: "personalization"
             case .notifications: "notifications"
             case .voice: "voice"
@@ -138,6 +152,7 @@ public struct HerPage: View {
     private let countVault: () async -> HerVaultCount
     private let vault: ((VaultRoute, VaultNav) -> AnyView)?
     private let tasks: (() -> AnyView)?
+    private let doing: HerNow
     private let messageOpener: DeveloperMessageOpener?
     private let server: String?
 
@@ -159,8 +174,10 @@ public struct HerPage: View {
         highlightsDevice: String? = nil,
         opensMemoryBatch: [String]? = nil,
         tasks: (() -> AnyView)? = nil,
+        doing: HerNow? = nil,
         messageOpener: DeveloperMessageOpener? = nil
     ) {
+        self.doing = doing ?? .quiet
         _path = State(initialValue: opensDevices ? [.devices] : opensMemoryBatch != nil ? [.memory] : [])
         self.highlightsDevice = highlightsDevice
         memoryOpening = opensMemoryBatch.map { .batch($0) }
@@ -219,7 +236,7 @@ public struct HerPage: View {
         #endif
     }
 
-    init(settings: SettingsStore, memory: MemoryStore, quietHours: QuietHoursStore, timers: TimersStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), messageOpener: DeveloperMessageOpener? = nil, path: [Page] = []) {
+    init(settings: SettingsStore, memory: MemoryStore, quietHours: QuietHoursStore, timers: TimersStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), tasks: AnyView? = nil, doing: HerNow = .quiet, messageOpener: DeveloperMessageOpener? = nil, path: [Page] = []) {
         _settings = State(initialValue: settings)
         _memory = State(initialValue: memory)
         _quietHours = State(initialValue: quietHours)
@@ -246,7 +263,8 @@ public struct HerPage: View {
         close = {}
         removedThisDevice = {}
         unsentMessages = { 0 }
-        tasks = nil
+        self.tasks = tasks.map { shown in { shown } }
+        self.doing = doing
         self.messageOpener = messageOpener
         let shown = vaultItems
         countVault = { shown }
@@ -256,7 +274,10 @@ public struct HerPage: View {
 
     public var body: some View {
         NavigationStack(path: $path) {
-            GroupedPage(M.herPage) {
+            GroupedPage(closeSections: true) {
+                Section {
+                    HerPortrait(mood: doing.mood())
+                }
                 if let actions, actions.waitingCount > 0 {
                     Section {
                         NavigationLink(value: Page.approvals) {
@@ -264,17 +285,10 @@ public struct HerPage: View {
                         }
                     }
                 }
-                ForEach(HerEntryGroup.allCases, id: \.self) { group in
-                    let shown = HerEntry.entries(in: group).filter { isAvailable($0) }
-                    if !shown.isEmpty {
-                        Section {
-                            ForEach(shown, id: \.self) { entry in
-                                row(entry)
-                            }
-                        }
-                    }
-                }
+                sections(HerEntryGroup.onHerPage)
             }
+            .navigationTitle(M.herPage)
+            .toolbar(removing: .title)
             .refreshable { await load() }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -296,24 +310,58 @@ public struct HerPage: View {
         }
     }
 
-    @ViewBuilder
-    private func row(_ entry: HerEntry) -> some View {
-        if let page = page(entry) {
-            NavigationLink(value: page) {
-                HerLinkLabel(title: entry.title, icon: entry.icon, value: value(entry))
+    private func sections(_ groups: [HerEntryGroup]) -> some View {
+        ForEach(groups, id: \.self) { group in
+            let shown = HerEntry.entries(in: group).filter { isAvailable($0) }
+            if !shown.isEmpty {
+                Section {
+                    ForEach(shown, id: \.self) { entry in
+                        row(entry)
+                        if entry == .files, showsLatestFiles {
+                            LatestFilesStrip(store: files)
+                        }
+                    }
+                } header: {
+                    if let title = group.title {
+                        Text(title).foregroundStyle(Color.hmMuted)
+                    }
+                }
             }
         }
     }
 
+    private func row(_ entry: HerEntry) -> some View {
+        let page = page(entry)
+        return NavigationLink(value: page) {
+            HerLinkLabel(title: entry.title, icon: entry.icon, value: value(entry))
+        }
+        .listRowSeparator(entry == .files && showsLatestFiles ? .hidden : .automatic, edges: .bottom)
+    }
+
+    private var showsLatestFiles: Bool {
+        #if os(iOS)
+        !files.latest.isEmpty || files.phase == .loading
+        #else
+        false
+        #endif
+    }
+
     private func value(_ entry: HerEntry) -> String? {
         switch entry {
-        case .doneActions: doneActions.undoableCount > 0 ? M.doneActionsUndoable(doneActions.undoableCount) : nil
-        default: nil
+        case .tasks:
+            let running = doing.runningRounds()
+            return running > 0 ? M.tasksRunning(running) : nil
+        case .timers:
+            return timers.nextAt().map { M.dayAndTime($0, now: Date()) }
+        default:
+            return nil
         }
     }
 
-    private func page(_ entry: HerEntry) -> Page? {
+    private func page(_ entry: HerEntry) -> Page {
         switch entry {
+        case .memory: .memory
+        case .settings: .settings
         case .files: .files
         case .tasks: .tasks
         case .doneActions: .doneActions
@@ -335,12 +383,11 @@ public struct HerPage: View {
         switch entry {
         case .files: files.phase != .unsupported
         case .tasks: tasks != nil
-        case .personalization, .noMoreAsking, .yourData, .devices, .about: true
+        case .memory, .settings, .personalization, .notifications, .noMoreAsking, .yourData, .devices, .about: true
         case .timers: timers.phase != .unsupported
         case .doneActions: doneActions.phase != .unsupported
-        case .notifications: quietHours.hours != nil
         case .voice: listening != nil
-        case .dataAndApps: connections.phase == .loaded || agents.phase == .loaded || actions != nil || senses != nil
+        case .dataAndApps: connections.phase != .unsupported || agents.phase != .unsupported || actions != nil || senses != nil
         case .passwords: vault != nil && vaultCount != .unsupported
         case .developer: developer.confirmed
         }
@@ -349,6 +396,10 @@ public struct HerPage: View {
     @ViewBuilder
     private func destination(_ page: Page) -> some View {
         switch page {
+        case .settings:
+            GroupedPage(M.settingsTitle) {
+                sections(HerEntryGroup.inSettings)
+            }
         case .personalization:
             PersonalizationPage(personal: personal)
         case .voice:

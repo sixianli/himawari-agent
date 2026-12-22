@@ -94,8 +94,6 @@ public final class DoneActionsStore {
         }
     }
 
-    public var undoableCount: Int { DoneActionList.undoableCount(entries) }
-
     public func groups(now: Date) -> [DoneActionGroup] { DoneActionList.groups(entries, now: now) }
 
     public func entry(_ id: String) -> DoneAction? { entries.first { $0.entryId == id } }

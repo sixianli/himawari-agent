@@ -11,6 +11,7 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case ruleDetail = "18-memory-more-3-rule-detail"
     case deviceAbilities = "19-settings-more-1-abilities"
     case her = "next-3-her"
+    case herSettings = "next-3-her-settings"
     case herApprovals = "next-3-her-approvals"
     case herPersonalization = "next-3-her-personalization"
     case herVoice = "next-3-her-voice"
@@ -109,7 +110,9 @@ public struct ManageDemoView: View {
         case .deviceAbilities:
             her([.devices, .device(ManageDemo.phoneId)])
         case .her:
-            her([])
+            her([], fileStore: ManageDemo.latestFileStore(), tasks: AnyView(GroupedPage(M.tasksTitle) {}), doing: HerNow(mood: { .working }, runningRounds: { 1 }))
+        case .herSettings:
+            her([.settings])
         case .herApprovals:
             her([.approvals])
         case .herPersonalization:
@@ -254,7 +257,7 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = [], fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = [], fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, tasks: AnyView? = nil, doing: HerNow = .quiet) -> some View {
         HerPage(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(allowances: allowances),
@@ -267,6 +270,8 @@ public struct ManageDemoView: View {
             memoryImport: memoryImport,
             listening: DemoListening(),
             actions: .demo(),
+            tasks: tasks,
+            doing: doing,
             messageOpener: { _, _ in {} },
             path: path
         )
@@ -405,6 +410,14 @@ enum ManageDemo {
             file("f-beihai-6", "beihai_pdf_v2.py", .code, "text/x-python", version: 6, minutesAgo: 40),
             file("f-notes-1", "notes.txt", .document, "text/plain", version: 1, minutesAgo: 90),
         ]
+    }
+
+    @MainActor static func latestFileStore() -> OwnerFilesStore {
+        OwnerFilesStore(files: latestFiles(), contents: [
+            "f-peashooter-2": Data("<!doctype html><meta name=viewport content='width=device-width'><body style='margin:0;background:#bfe3a8;font:700 44px sans-serif;padding:40px'>豌豆射手</body>".utf8),
+            "f-beihai-6": Data("from pathlib import Path\n\nfor page in sorted(Path('pages').glob('*.png')):\n    print(page.name)\n".utf8),
+            "f-notes-1": Data("去北海带的东西\n- 防晒霜\n- 充电宝\n- 雨衣\n".utf8),
+        ])
     }
 
     static let phoneId = "dev_demoPhone000000000000"

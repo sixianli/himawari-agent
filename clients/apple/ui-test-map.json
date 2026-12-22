@@ -153,6 +153,7 @@
       "feature": "Himawari 页：各组入口，个性化、语音、数据和应用、你的数据、关于、名字、模型",
       "scenes": [
         "next-3-her",
+        "next-3-her-settings",
         "next-3-her-personalization",
         "next-3-her-voice",
         "next-3-her-data",
@@ -161,10 +162,11 @@
         "next-10-her-name",
         "next-10-her-model"
       ],
-      "checks": "Himawari 页列出照片和文件、定时提醒、个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于，评测、隐私、设置、后台办事和旧组名都不再出现；Himawari 页和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；各页在最大字号下能滑到最后一行（改名字、换模型等操作还没测）",
+      "checks": "Himawari 页最上面是形象，正在办事时形象在动手、空着时在歇着；默认字号下不用滑就能看到等你同意、记忆、照片和文件（连最近三样的预览）、任务（写正在做几件，没有在做的不写）、做过的事、定时提醒、设置、开发者；个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于都在“设置”里，评测、隐私、后台办事不再出现；Himawari 页、设置和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；各页在最大字号下能滑到最后一行（改名字、换模型等操作还没测）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariPageOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheHimawariPageShowsItsEntriesAndNoOldOnes",
+        "HimawariUITests/SettingsPagesTests/testTheSettingsPageHoldsTheRarelyChangedEntries",
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheVoicePageListsListeningAndTheVoiceprintAndAsksBeforeDeletingIt",
         "HimawariUITests/SettingsPagesTests/testTheAboutPageListsWhatChangedEachDayInPlainWords",

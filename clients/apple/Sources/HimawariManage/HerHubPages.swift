@@ -78,9 +78,6 @@ struct PersonalizationPage: View {
                         HerLinkLabel(title: M.modelRow, value: M.modelName(model))
                     }
                 }
-                NavigationLink(value: HerPage.Page.memory) {
-                    HerLinkLabel(title: M.memoryTitle)
-                }
             }
             Section {
                 NavigationLink(value: HerPage.Page.appearance) {

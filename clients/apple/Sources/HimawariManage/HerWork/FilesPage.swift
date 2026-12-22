@@ -129,8 +129,7 @@ struct FilesPage: View {
 
     private func show(_ file: OwnerFile) {
         #if os(iOS)
-        let items = store.files.map { [store] member in makeViewerItem(member, store: store, versions: true) }
-        viewing = FileViewerSession(items: items, startIndex: items.firstIndex { $0.id == file.fileId } ?? 0)
+        viewing = viewerSession(store.files, opening: file, store: store)
         #else
         open(file) { NSWorkspace.shared.open($0) }
         #endif
@@ -151,6 +150,12 @@ struct FilesPage: View {
 }
 
 #if os(iOS)
+@MainActor
+func viewerSession(_ files: [OwnerFile], opening file: OwnerFile, store: OwnerFilesStore) -> FileViewerSession {
+    let items = files.map { makeViewerItem($0, store: store, versions: true) }
+    return FileViewerSession(items: items, startIndex: items.firstIndex { $0.id == file.fileId } ?? 0)
+}
+
 @MainActor
 private func makeViewerItem(_ member: OwnerFile, store: OwnerFilesStore, versions: Bool) -> FileViewerItem {
     let loadVersions: (@MainActor @Sendable () async throws -> [FileViewerVersion])?

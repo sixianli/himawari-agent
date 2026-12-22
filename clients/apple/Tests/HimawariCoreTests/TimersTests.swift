@@ -88,6 +88,24 @@ import Testing
         #expect(TimerList.groups(timers).first?.timers.map(\.timerId) == ["a-soon", "a-late", "a-none", "p-new", "p-old"])
     }
 
+    @Test func theNextTimeSkipsPausedPastAndConditionTimers() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func at(_ hours: Double) -> Date { now.addingTimeInterval(hours * 3600) }
+        func waiting(_ id: String, _ kind: OwnerTimer.Kind, _ status: OwnerTimer.Status, _ next: Date?) -> OwnerTimer {
+            OwnerTimer(timerId: id, kind: kind, title: id, task: id, schedule: "-", createdBy: .owner, status: status, nextAt: next, createdAt: now)
+        }
+        let timers = [
+            waiting("paused", .recurring, .paused, at(1)),
+            waiting("condition", .condition, .active, at(1)),
+            waiting("past", .reminder, .active, at(-1)),
+            waiting("later", .reminder, .active, at(9)),
+            waiting("next", .recurring, .active, at(3)),
+        ]
+        #expect(TimerList.nextAt(timers, after: now) == at(3))
+        #expect(TimerList.nextAt(Array(timers.prefix(3)), after: now) == nil)
+        #expect(TimerList.nextAt([], after: now) == nil)
+    }
+
     @Test func countsOnlyActiveAndPaused() {
         let counts = TimerList.counts([timer("a", .reminder, .active), timer("b", .recurring, .paused), timer("c", .followUp, .finished), timer("d", .recurring, .active)])
         #expect(counts.active == 2)

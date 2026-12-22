@@ -163,7 +163,6 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
     public var canUndo: Bool { undo == .available }
     public var canTry: Bool { undo == .attempt }
     public var canWithdraw: Bool { undo == .withdrawable }
-    public var counts: Bool { canUndo || canTry || canWithdraw }
     public var memoryChange: MemoryChange? { MemoryChange(rawValue: tool) }
     public var changedFileId: String? { file?.change == .modified ? file?.fileId : nil }
 
@@ -302,10 +301,6 @@ public enum DoneActionList {
             }
         }
         return groups
-    }
-
-    public static func undoableCount(_ entries: [DoneAction]) -> Int {
-        entries.filter(\.counts).count
     }
 }
 

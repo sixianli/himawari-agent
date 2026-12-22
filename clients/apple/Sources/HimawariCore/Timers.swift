@@ -157,6 +157,14 @@ public enum TimerList {
         return active + paused
     }
 
+    public static func nextAt(_ timers: [OwnerTimer], after now: Date) -> Date? {
+        timers
+            .filter { $0.status == .active && $0.isShown && $0.kind != .condition }
+            .compactMap(\.nextAt)
+            .filter { $0 > now }
+            .min()
+    }
+
     public static func counts(_ timers: [OwnerTimer]) -> (active: Int, paused: Int) {
         (timers.filter { $0.status == .active }.count, timers.filter { $0.status == .paused }.count)
     }

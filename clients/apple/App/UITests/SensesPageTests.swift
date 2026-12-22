@@ -68,8 +68,10 @@ final class SensesPageTests: XCTestCase {
 
     func testTheHealthPageListsTheRoundsThatUsedHealthAndOnlyOpensOnesStillInTheConversation() {
         let app = DemoApp.launch("19-senses-10-health-used")
+        let settings = app.buttons["设置"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10), "the Himawari page did not open over the chat with its Settings row")
         let data = app.buttons["数据和应用"].firstMatch
-        XCTAssertTrue(data.waitForExistence(timeout: 10), "the Himawari page did not open over the chat with its Data and Apps row")
+        XCTAssertTrue(DemoApp.tap(settings, until: data), "the settings page has no Data and Apps row")
         let health = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "健康")).firstMatch
         XCTAssertTrue(DemoApp.tap(data, until: health), "Data and Apps has no health row")
         let used = app.staticTexts[SourceText.zh("HimawariSenses", "health.used")].firstMatch

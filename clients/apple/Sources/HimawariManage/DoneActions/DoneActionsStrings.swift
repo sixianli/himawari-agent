@@ -4,10 +4,6 @@ import HimawariCore
 extension M {
     static var doneActionsTitle: String { text("做过的事", ja: "やったこと", en: "What Himawari Did") }
 
-    static func doneActionsUndoable(_ count: Int) -> String {
-        text("\(count) 件可撤回", ja: "\(count) 件取り消せます", en: "\(count) can be undone")
-    }
-
     static var doneActionsLoadFailed: String { text("读不到做过的事", ja: "読み込めません", en: "Couldn't Load") }
     static var doneActionsEmpty: String { text("还没有做过的事", ja: "まだ記録はありません", en: "Nothing Yet") }
     static var doneActionsLoadMore: String { text("再往前看", ja: "さらに前を見る", en: "Show earlier") }

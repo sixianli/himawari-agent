@@ -52,6 +52,7 @@ public final class TimersStore {
     }
 
     public var groups: [TimerGroup] { TimerList.groups(timers) }
+    public func nextAt(after now: Date = Date()) -> Date? { TimerList.nextAt(timers, after: now) }
     public var counts: (active: Int, paused: Int) { TimerList.counts(timers) }
 
     public func timer(_ id: String) -> OwnerTimer? { timers.first { $0.timerId == id } }

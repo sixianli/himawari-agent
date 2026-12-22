@@ -61,6 +61,11 @@ enum M {
         case .en: preset.titleEn
         }
     }
+    static var settingsTitle: String { text("设置", ja: "設定", en: "Settings") }
+    static var safetyAndPrivacyTitle: String { text("安全和隐私", ja: "安全とプライバシー", en: "Safety and Privacy") }
+    static func tasksRunning(_ count: Int) -> String {
+        text("正在做 \(count) 件", ja: "\(count) 件を実行中", en: count == 1 ? "Doing 1 thing" : "Doing \(count) things")
+    }
     static var personalizationTitle: String { text("个性化", ja: "パーソナライズ", en: "Personalization") }
     static var voiceTitle: String { text("语音", ja: "音声", en: "Voice") }
     static var dataAndAppsTitle: String { text("数据和应用", ja: "データとアプリ", en: "Data and Apps") }

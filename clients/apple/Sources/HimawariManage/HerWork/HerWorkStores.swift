@@ -93,6 +93,7 @@ public final class SpokenExplanationStore {
 public final class OwnerFilesStore {
     public private(set) var phase: LoadPhase = .loading
     public private(set) var files: [OwnerFile] = []
+    public private(set) var latest: [OwnerFile] = []
     public private(set) var loadingMore = false
     public var filter: OwnerFileFilter = .all
     public var search = ""
@@ -167,7 +168,14 @@ public final class OwnerFilesStore {
             return (shown ?? []).filter { $0.threadId == file.threadId && $0.name == file.name }.sorted { $0.version > $1.version }
         }
         self.files = files ?? []
+        latest = Self.latest(of: self.files)
         phase = files == nil ? .unsupported : .loaded
+    }
+
+    public static let latestShown = 3
+
+    private static func latest(of files: [OwnerFile]) -> [OwnerFile] {
+        Array(files.filter(\.canOpen).prefix(latestShown))
     }
 
     public var hasMore: Bool { nextCursor != nil }
@@ -179,6 +187,7 @@ public final class OwnerFilesStore {
             let page = try await read(filter, search, nil)
             guard mine == generation else { return }
             files = page.files
+            if filter == .all, search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { latest = Self.latest(of: page.files) }
             nextCursor = page.nextCursor
             phase = .loaded
         } catch {

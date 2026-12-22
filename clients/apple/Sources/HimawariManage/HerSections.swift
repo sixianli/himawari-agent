@@ -5,9 +5,10 @@ import SwiftUI
 
 public enum HerSection: String, CaseIterable, Hashable, Sendable {
     case approvals
+    case memory
+    case timers
     case personalization
     case notifications
-    case timers
     case passwords
     case noMoreAsking
     case about
@@ -16,6 +17,7 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
     var entry: HerEntry? {
         switch self {
         case .approvals: nil
+        case .memory: .memory
         case .personalization: .personalization
         case .notifications: .notifications
         case .timers: .timers
@@ -79,7 +81,7 @@ public final class HerWorkspace {
 
     public func isAvailable(_ section: HerSection, actions: DeviceActionsModel?) -> Bool {
         switch section {
-        case .personalization, .noMoreAsking, .about: true
+        case .memory, .personalization, .noMoreAsking, .about: true
         case .approvals: actions != nil
         case .notifications: quietHours.hours != nil
         case .timers: timers.phase != .unsupported
@@ -153,6 +155,14 @@ public struct HerSectionView: View {
         .environment(\.herInSidebar, true)
     }
 
+    private var memoryPage: some View {
+        MemoryRootView(
+            store: workspace.memory,
+            rulesShownElsewhere: Set(workspace.quietHours.hours?.rules.map(\.ruleId) ?? []),
+            talk: talk
+        )
+    }
+
     @ViewBuilder
     private var root: some View {
         switch section {
@@ -160,6 +170,8 @@ public struct HerSectionView: View {
             if let actions {
                 ApprovalsView(model: actions, openThread: { _ in openChat() }, close: openChat)
             }
+        case .memory:
+            memoryPage
         case .personalization:
             PersonalizationPage(personal: workspace.personal)
         case .notifications:
@@ -194,11 +206,7 @@ public struct HerSectionView: View {
         case .bubbleColor:
             BubbleColorPage()
         case .memory:
-            MemoryRootView(
-                store: workspace.memory,
-                rulesShownElsewhere: Set(workspace.quietHours.hours?.rules.map(\.ruleId) ?? []),
-                talk: talk
-            )
+            memoryPage
         case .timers:
             TimersPage(store: workspace.timers)
         case .notifications:
