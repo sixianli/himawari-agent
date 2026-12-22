@@ -791,6 +791,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     return this.#background?.subscribe(runId, listener) ?? (() => undefined);
   }
 
+  interruptBackground(runId: RuntimeRequest["runId"]): void {
+    this.#background?.interruptRun(runId);
+  }
+
   get background(): ProductionBackgroundCommands | undefined {
     return this.#background;
   }

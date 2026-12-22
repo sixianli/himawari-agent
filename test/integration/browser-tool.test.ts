@@ -261,4 +261,19 @@ describe("browser tool in the owner's own computer", () => {
     expect(whole).toContain("hand_over 也可以填：要用户处理的那一块");
     expect(whole).toContain("用户手机上的画面会先放大到那里");
   });
+
+  it("[I-261222-2kpb] tells the model the owner can watch and drive the browser on the phone, so it asks the owner to take over instead of saying the page is out of reach", () => {
+    const whole = JSON.stringify(browserToolDescriptors());
+    expect(whole).toContain("用户想自己看、自己点这个浏览器里的网页时");
+    expect(whole).toContain("用户能在手机上的 Himawari 里看到它的实时画面");
+    expect(whole).toContain("不要说用户看不到或点不了");
+    expect(whole).toContain("前面对话里你说过用户看不到、点不了的，以这里为准");
+    expect(whole).toContain("替用户操作时，不要请用户接手");
+  });
+
+  it("[I-261222-2kpb] tells the model the phone shows the browser even when a page would not open", () => {
+    const whole = JSON.stringify(browserToolDescriptors());
+    expect(whole).toContain("用户在手机上的 Himawari 里都能看到实时画面");
+    expect(whole).toContain("包括网页没打开、打开失败时，不要说用户在手机上看不到它");
+  });
 });

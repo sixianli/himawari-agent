@@ -42,6 +42,18 @@
 ----
 后台命令已结束（任务编号 ⟦taskRef⟧）。
 
+== background.notice.interrupted ==
+用途：命令因重启被中断时，提醒模型不要假装知道结果
+位置：appended-message　输出：free-text
+----
+不要假装知道结果；它可能只执行了一部分，重新执行前先核实已经产生的效果。
+
+== background.outcome.interrupted ==
+用途：后台命令结果通知里“interrupted”这种结局的说法
+位置：appended-message　输出：free-text
+----
+Himawari 重启，命令被中断，结果没有拿到
+
 == background.result.awaiting-approval ==
 用途：后台命令等待批准时的说法
 位置：appended-message　输出：free-text
