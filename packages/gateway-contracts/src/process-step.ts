@@ -385,7 +385,7 @@ export const PROCESS_STEP_ICONS_USED: readonly string[] = Object.freeze([
   ...new Set(Object.values(PROCESS_STEPS).map(({ icon }) => icon)),
 ]);
 
-function stepLocale(locale: string): ProcessStepLocale {
+export function stepLocale(locale: string): ProcessStepLocale {
   return (PROCESS_STEP_LOCALES as readonly string[]).includes(locale)
     ? (locale as ProcessStepLocale)
     : "zh-CN";
@@ -425,10 +425,16 @@ const PREVIOUS_TOOL_NAMES: Readonly<Record<string, string>> = {
   tool_result_recall: "tool_result_get",
 };
 
+export function currentStepToolName(toolName: string): string {
+  return Object.hasOwn(PREVIOUS_TOOL_NAMES, toolName)
+    ? (PREVIOUS_TOOL_NAMES[toolName] ?? toolName)
+    : toolName;
+}
+
 function entryFor(toolName: string): ProcessStepEntry | undefined {
   if (Object.hasOwn(PROCESS_STEPS, toolName)) return PROCESS_STEPS[toolName];
-  if (Object.hasOwn(PREVIOUS_TOOL_NAMES, toolName))
-    return PROCESS_STEPS[PREVIOUS_TOOL_NAMES[toolName] ?? ""];
+  const current = currentStepToolName(toolName);
+  if (current !== toolName) return PROCESS_STEPS[current];
   const prefix = PROCESS_STEP_TOOL_PREFIXES.find(
     (candidate) => toolName.startsWith(candidate) && toolName !== candidate,
   );

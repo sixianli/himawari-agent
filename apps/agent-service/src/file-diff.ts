@@ -65,6 +65,54 @@ function pairParts(before: string, after: string): readonly [FileDiffPart[], Fil
   return [removedSide, addedSide];
 }
 
+const JSON_INDENT = "  ";
+const JSON_TOKEN = /"(?:[^"\\]|\\.)*"|[{}[\],:]|[^\s"{}[\],:]+/gu;
+
+export function laidOutJson(text: string): string | null {
+  try {
+    JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const tokens = text.match(JSON_TOKEN) ?? [];
+  let depth = 0;
+  let laid = "";
+  tokens.forEach((token, index) => {
+    const closing = token === "}" || token === "]";
+    const emptied = closing && ["{", "["].includes(tokens[index - 1] ?? "");
+    if (closing) {
+      depth -= 1;
+      if (!emptied) laid += `\n${JSON_INDENT.repeat(depth)}`;
+    }
+    laid += token === ":" ? ": " : token;
+    if (token === "{" || token === "[") {
+      depth += 1;
+      if (!["}", "]"].includes(tokens[index + 1] ?? "")) laid += `\n${JSON_INDENT.repeat(depth)}`;
+    } else if (token === ",") laid += `\n${JSON_INDENT.repeat(depth)}`;
+  });
+  return `${laid}\n`;
+}
+
+const isIndented = (text: string) => /\n[ \t]/u.test(text);
+
+export function fileDiff(
+  name: string,
+  before: string,
+  after: string,
+  options: { readonly timeoutMilliseconds: number },
+): FileLineDiff | null {
+  if (/\.json$/iu.test(name) && ![before, after].every((side) => side === "" || isIndented(side))) {
+    const [beforeLaid, afterLaid] = [before, after].map((side) =>
+      side === "" ? "" : laidOutJson(side),
+    );
+    if (typeof beforeLaid === "string" && typeof afterLaid === "string") {
+      const laid = lineDiff(beforeLaid, afterLaid, options);
+      if (laid === null || laid.hunks.length > 0) return laid;
+    }
+  }
+  return lineDiff(before, after, options);
+}
+
 export function lineDiff(
   before: string,
   after: string,

@@ -4343,6 +4343,7 @@ export async function startTenantRuntime(
         ...(capabilityReactivation ? { capabilityReactivation } : {}),
         ...(input.listen?.kind === "unix" ? { listenUnixSocketPath: input.listen.path } : {}),
         live,
+        appFieldTitles: (app, tool) => appConnections?.fieldTitles(app, tool) ?? {},
         webPush: {
           presence: webPushPresence,
           push: webPush,

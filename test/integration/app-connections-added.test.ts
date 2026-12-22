@@ -22,7 +22,7 @@ import {
   ManualClock,
 } from "@himawari-agent/testing";
 import Fastify from "fastify";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerAppConnectionRoutes } from "../../apps/agent-service/src/production-http-composition.ts";
 import { type LoopbackRegistration, loopbackMcpApp } from "../fixtures/loopback-mcp-app.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
@@ -172,6 +172,11 @@ describe("[CONN-ADD-2] the owner adds any remote MCP app by its address", () => 
     expect((await h.signIn(name)).outcome).toBe("connected");
     expect(h.server.registrations).toHaveLength(1);
     expect(new Set(h.server.authorizedClients).size).toBe(1);
+
+    await vi.waitFor(() =>
+      expect(h.connections.fieldTitles(name, "create_issue")).toEqual({ title: "Issue title" }),
+    );
+    expect(h.connections.fieldTitles(name, "get_me")).toEqual({});
 
     const tools = await h.connections.tools(name);
     expect(tools?.map(({ name: tool }) => tool)).toEqual(["create_issue", "get_me"]);

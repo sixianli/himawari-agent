@@ -14,6 +14,7 @@ import type {
 } from "@himawari-agent/application";
 import {
   AgentThreadGatewayService,
+  type AppFieldTitles,
   ApplicationPortError,
   type ApprovalRequest,
   approvalBodyPreview,
@@ -330,6 +331,7 @@ export interface ProductionHttpCompositionOptions {
     ExecutionLiveFeed,
     "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf" | "toolContents"
   >;
+  readonly appFieldTitles?: AppFieldTitles;
   readonly cancelRun?: (
     input: Pick<CancelCoordinatedRunInput, "runId" | "command">,
   ) => Promise<void>;
@@ -966,6 +968,7 @@ export async function createProductionHttpComposition(
     payloads: () => repository.payloadStore(ownerId, agentId),
     protector: payloadProtector,
     ...(options.live ? { live: options.live } : {}),
+    ...(options.appFieldTitles ? { appFieldTitles: options.appFieldTitles } : {}),
     resources: {
       readInventory: async (scope) => {
         if (scope.ownerId !== ownerId || scope.agentId !== agentId)

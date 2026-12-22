@@ -20,7 +20,7 @@ import {
   type GatewayV2Snapshot,
 } from "@himawari-agent/gateway-contracts";
 import { LEGACY_PLACE_MAXIMUM_BYTES, legacySharedPlace } from "@himawari-agent/platform-node";
-import { type FileLineDiff, lineDiff } from "./file-diff.js";
+import { type FileLineDiff, fileDiff } from "./file-diff.js";
 
 export const PRODUCTION_FILES_OPERATIONS = Object.freeze([
   "files.list.read",
@@ -275,6 +275,7 @@ export class ProductionFilesControl {
       before === null ? [after] : [after, before],
     );
     const lines = await this.#lines(
+      after.path,
       [after, before].map((side) => side?.sizeBytes ?? 0),
       () =>
         Promise.all([
@@ -291,6 +292,7 @@ export class ProductionFilesControl {
   }
 
   async #lines(
+    name: string,
     sizes: readonly number[],
     read: () => Promise<readonly [Uint8Array | null, Uint8Array | null]>,
   ) {
@@ -314,7 +316,7 @@ export class ProductionFilesControl {
       return result("side_by_side");
     }
     if (afterText.includes("\0") || beforeText.includes("\0")) return result("side_by_side");
-    const lines = lineDiff(beforeText, afterText, {
+    const lines = fileDiff(name, beforeText, afterText, {
       timeoutMilliseconds: limits.timeoutMilliseconds,
     });
     return lines === null ? result("too_large") : result("lines", lines);
@@ -342,8 +344,8 @@ export class ProductionFilesControl {
     };
     const lines =
       current === null
-        ? await this.#lines([], async () => [null, null] as const)
-        : await this.#lines([current.sizeBytes, held.sizeBytes ?? 0], async () =>
+        ? await this.#lines("", [], async () => [null, null] as const)
+        : await this.#lines(current.path, [current.sizeBytes, held.sizeBytes ?? 0], async () =>
             Promise.all([proposed(), this.#content(current)]),
           );
     return {

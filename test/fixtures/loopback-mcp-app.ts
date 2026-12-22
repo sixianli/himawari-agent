@@ -65,7 +65,7 @@ export function loopbackMcpApp(
         description: "Open an issue",
         inputSchema: fromJsonSchema<{ title: string }>({
           type: "object",
-          properties: { title: { type: "string" } },
+          properties: { title: { type: "string", title: "Issue title" } },
           required: ["title"],
         }),
         annotations: { readOnlyHint: false },
