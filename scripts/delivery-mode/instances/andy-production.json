@@ -14,6 +14,11 @@
   },
   "configTargets": {
     "operator": true,
+    "mailbox": {
+      "name": "himawari",
+      "domain": "siyi.win",
+      "incomingTokenSha256": "4ad6989d34607ccd4db0ccc8166041c2f00aebef49b666ebec07ea648e1cac82"
+    },
     "modelRef": "deepseek-primary",
     "contextWindow": 1000000,
     "maxTokens": 32768,

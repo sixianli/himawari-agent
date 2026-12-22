@@ -92,7 +92,7 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 3. **打开或停止 Himawari 邮箱的收信**：来信先到 Cloudflare 的转送程序（一小段跑在 Cloudflare 上的代码，`scripts/mail/incoming-mail-worker.mjs`），再带着口令送到生产服务的 `/api/mail/v1/incoming`。域名、编号和程序名都在 `scripts/mail/cloudflare-mail.json`。全部用工作流 “Cloudflare mail” 做，每次选一个 `mode`：
    1. `check`：只读。令牌的权限不对，或账号有付费订阅，就失败，后面几步也都会先跑它。`MAIL_CHECK_BEYOND` 几行查令牌有没有多给：列表能打开但里面是空的（`items=0`）不算多给，因为 Cloudflare 的隧道列表接口只列出令牌读得到的东西（[官方说明](https://developers.cloudflare.com/tunnel/advanced/granular-permissions/)），而这个账号里有隧道和 Access 应用，真有权限就不会是空的。
    2. `forwarder`：放上转送程序并生成口令，日志只印口令的 SHA-256（`MAIL_FORWARDER_TOKEN_SHA256`）。
-   3. 把这个 SHA-256 写进 `scripts/delivery-mode/instances/andy-production.json` 的 `configTargets.mailbox.incomingTokenSha256`，同一段写上邮箱名和域名，走正常上线。
+   3. 把这个 SHA-256 写进 `scripts/delivery-mode/instances/andy-production.json` 的 `configTargets.mailbox.incomingTokenSha256`，同一段写上邮箱名和域名，走正常上线。gitleaks（找密钥的扫描器）会把这个值当成密钥拦下，在 `ci/rules/gitleaks.toml` 里把已有的那一条白名单换成新值，并照 `check:ci-policy` 的报错更新 `ci/toolchain-lock.json` 的摘要。
    4. `open`：先确认服务对没带口令的请求回 401、域名上没有别家的收信记录，再把整个域名的来信交给转送程序。
    5. 停止收信用 `close`，立刻生效，已收到的信不动。换口令用 `forwarder-new-token`，接着重做第 3 步；新旧口令交替的这段时间，来信会由寄信方的服务器稍后再送。
 4. **打开或停止 Himawari 邮箱的发信**：信由 Oracle Email Delivery（Oracle 的发信服务）发出，服务器凭自己这台机器的身份调用，没有存密钥。默认关着，没打开时写信工具只会回“还没有开通发信”。
