@@ -1494,8 +1494,10 @@ class BrowserSession {
         }
         if (kept.lost) throw new BrowserError("BROWSER_ACTION_FAILED", kept.lost);
       }
-      if (request.submit)
-        await target.press("Enter", { timeout: request.actionTimeoutMs, noWaitAfter: true });
+      if (!request.submit) return;
+      const { focused } = await ask("enter");
+      if (focused) await page.keyboard.press("Enter");
+      else await target.press("Enter", { timeout: request.actionTimeoutMs, noWaitAfter: true });
     });
     return this.#result(request, true);
   }
