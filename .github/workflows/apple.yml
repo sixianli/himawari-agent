@@ -38,7 +38,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: apple-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  group: apple-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.draft == true && 'draft' || 'ready' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
 defaults:
   run:
@@ -47,7 +47,7 @@ jobs:
   changes:
     name: apple/changes
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft != true }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     permissions:
       contents: read
@@ -150,10 +150,10 @@ jobs:
         timeout-minutes: 5
         run: npx playwright install chromium
       - name: 显示 Xcode 版本
-        timeout-minutes: 2
+        timeout-minutes: 1
         run: xcodebuild -version && swift --version
       - name: 关掉 Spotlight 索引：模拟器开机和编译期间它（mds、mds_stores）一直在占 CPU，拖长开机后机器忙的那段，开测前要多等 10 分钟以上（事故 I-261130-ltnr）
-        timeout-minutes: 1
+        timeout-minutes: 5
         run: clients/apple/scripts/spotlight-off.sh
       - name: 选一台最新系统的 iPhone 模拟器，编译期间先让它开机
         timeout-minutes: 5
@@ -216,12 +216,12 @@ jobs:
           python3 -I clients/apple/scripts/app-symbols.py "$archive" "$RUNNER_TEMP/app-symbols-check/out"
           python3 -I clients/apple/scripts/app-symbols.py check "$archive" "$RUNNER_TEMP/app-symbols-check/out"
       - name: 等模拟器开机完成
-        timeout-minutes: 10
+        timeout-minutes: 8
         run: |
           xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}" -b
           clients/apple/scripts/pause-simulator-push-daemon.sh "${{ steps.simulator.outputs.udid }}"
       - name: 等机器安静下来再在模拟器上开测：模拟器第一次开机和编译留下的后台活没干完时，UI 测试、滚动测速和端到端都会被拖慢，App 主线程会被拖住 20 秒以上（事故 I-261130-ltnr）
-        timeout-minutes: 20
+        timeout-minutes: 18
         if: ${{ (github.event_name == 'pull_request' && success() || github.event_name != 'pull_request' && !cancelled()) && steps.build.outcome == 'success' }}
         run: clients/apple/scripts/wait-host-settled.sh
       - name: 后台盯着 App：主线程连续忙超过 15 秒就抓一次调用栈，留给事故排查
@@ -322,7 +322,7 @@ jobs:
           done < <(node scripts/ci/apple-audit-chunks.mjs "$AUDIT_SCENES")
           exit $failed
       - name: 列出这次审计发现的问题
-        timeout-minutes: 2
+        timeout-minutes: 1
         if: ${{ always() && steps.pr-audit.outcome != 'skipped' }}
         run: grep -E 'A11Y_AUDIT_(ISSUE|COUNT)' pr-accessibility-audit.log | sort -u || true
       - name: 保存审计结果包
@@ -350,7 +350,7 @@ jobs:
           --max-count realistic.answerLayoutsBuiltWhileShowing=0,realistic.mostSizingsOfOneRow=1,sheet-memory.cellConfigures=0,sheet-memory.cellSizings=0
           --out "$RUNNER_TEMP/scroll-gate"
       - name: 保存滚动测速结果
-        timeout-minutes: 3
+        timeout-minutes: 2
         if: ${{ failure() && env.CLIENT == 'true' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -386,6 +386,19 @@ jobs:
           path: |
             ${{ runner.temp }}/ios-e2e/EndToEnd.xcresult
             ${{ runner.temp }}/ios-e2e/*.log
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: 看测试期间 App 有没有自己闪退：有就点名“App 闪退”、打印崩溃时两边线程在跑的代码并失败；前面已有一步红时最多等一分钟，系统写崩溃报告要几十秒（事故 I-261222-m73d）
+        timeout-minutes: 2
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node clients/apple/scripts/app-crashes.mjs --out "$RUNNER_TEMP/app-crashes" --wait "${{ job.status == 'success' && '0' || '60' }}"
+      - name: 保存 App 闪退的崩溃报告
+        timeout-minutes: 1
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: app-crashes
+          path: ${{ runner.temp }}/app-crashes
           retention-days: 7
           if-no-files-found: ignore
       - name: PR 上前面已有一步红时，列出因此没跑的重步骤，修好后下一次运行会跑（ADR 0354）
@@ -618,7 +631,7 @@ jobs:
     name: apple/claim
     needs: [iphone, iphone-accessibility-build, iphone-accessibility, scroll]
     if: ${{ failure() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     permissions:
       contents: read
