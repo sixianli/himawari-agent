@@ -273,10 +273,10 @@ final class AccessibilityAuditTests: XCTestCase {
         let app = DemoApp.launch(scene, textSize: DemoApp.largestText)
         defer { app.terminate() }
         Thread.sleep(forTimeInterval: 1)
+        let largest = heightsInOneSweep(of: Set(pending.compactMap(\.identity)), in: app, scene: scene)
         var grew: Set<String> = []
         for finding in pending {
-            guard let identity = finding.identity else { continue }
-            if let height = heightScrollingTo(identity, in: app), height >= finding.standardHeight * largestTextGrowth {
+            if let height = finding.identity.flatMap({ largest[$0] }), height >= finding.standardHeight * largestTextGrowth {
                 grew.insert(finding.element)
                 print("A11Y_AUDIT_SCALES \(scene) \(finding.element) -> \(Int(height))")
             } else {
@@ -287,6 +287,7 @@ final class AccessibilityAuditTests: XCTestCase {
     }
 
     private static let largestTextGrowth: CGFloat = 1.3
+    private static let largestTextSweepSeconds: TimeInterval = 150
 
     private static func heights(in app: XCUIApplication) -> [String: CGFloat] {
         var result: [String: CGFloat] = [:]
@@ -309,15 +310,48 @@ final class AccessibilityAuditTests: XCTestCase {
         }
     }
 
-    private static func heightScrollingTo(_ identity: ElementIdentity, in app: XCUIApplication) -> CGFloat? {
-        let predicate = NSPredicate(format: "label == %@ OR identifier == %@", identity.name, identity.name)
-        let element = app.descendants(matching: identity.type).matching(predicate).firstMatch
-        for _ in 0...maxScrollPasses * 2 {
-            if element.exists, app.windows.firstMatch.frame.intersects(element.frame) { return element.frame.height }
+    private static func heightsInOneSweep(of identities: Set<ElementIdentity>, in app: XCUIApplication, scene: String) -> [ElementIdentity: CGFloat] {
+        let start = Date()
+        let window = app.windows.firstMatch.frame
+        var missing = identities
+        var found: [ElementIdentity: CGFloat] = [:]
+        var previous = app.windows.firstMatch.screenshot().pngRepresentation
+        var drags = 0
+        while true {
+            if let root = try? app.snapshot() {
+                let present = heights(of: missing, in: root, window: window)
+                found.merge(present) { first, _ in first }
+                missing.subtract(present.keys)
+            }
+            guard !missing.isEmpty, Date().timeIntervalSince(start) < largestTextSweepSeconds else { break }
             DemoApp.drag(app, contentUp: true)
             Thread.sleep(forTimeInterval: 0.6)
+            drags += 1
+            let current = app.windows.firstMatch.screenshot().pngRepresentation
+            if current == previous { break }
+            previous = current
         }
-        return element.exists ? element.frame.height : nil
+        print("A11Y_AUDIT_SWEEP \(scene) wanted=\(identities.count) missing=\(missing.count) drags=\(drags) seconds=\(Int(Date().timeIntervalSince(start)))")
+        return found
+    }
+
+    private static func heights(of identities: Set<ElementIdentity>, in root: XCUIElementSnapshot, window: CGRect) -> [ElementIdentity: CGFloat] {
+        var onScreen: [ElementIdentity: CGFloat] = [:]
+        var offScreen: [ElementIdentity: CGFloat] = [:]
+        func walk(_ node: XCUIElementSnapshot) {
+            for name in Set([node.identifier, node.label]) where !name.isEmpty {
+                let identity = ElementIdentity(type: node.elementType, name: name)
+                guard identities.contains(identity) else { continue }
+                if window.intersects(node.frame) {
+                    if onScreen[identity] == nil { onScreen[identity] = node.frame.height }
+                } else if offScreen[identity] == nil {
+                    offScreen[identity] = node.frame.height
+                }
+            }
+            for child in node.children { walk(child) }
+        }
+        walk(root)
+        return onScreen.merging(offScreen) { seen, _ in seen }
     }
 
     private static func clearBounds(of app: XCUIApplication) -> (window: CGRect, clear: CGRect, bars: [CGRect]) {
