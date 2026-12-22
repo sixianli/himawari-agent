@@ -605,6 +605,42 @@ describe("agent service startup ownership", () => {
     expect(stdout).toContain('"service.ready"');
   });
 
+  it("[ADR 0351] hands the state root the deploy's rehearsal and reports the migrations it ran", async () => {
+    const runtime = await mkdtemp(path.join(tmpdir(), "himawari-rehearsed-"));
+    try {
+      boundary.initialize.mockResolvedValue({ data: "/fixture-state/data", runtime });
+      const rehearsal = { migrationIds: ["20261221000000_add"], schemaFingerprint: "abc" };
+      await writeFile(
+        path.join(runtime, "agent-service.migration-rehearsal.json"),
+        JSON.stringify(rehearsal),
+        { mode: 0o600 },
+      );
+      start();
+      for (let step = 0; step < 100 && !stdout.includes('"service.ready"'); step += 1) {
+        await vi.advanceTimersByTimeAsync(50);
+        await lstat(runtime);
+      }
+      const options = boundary.open.mock.calls[0]?.[0] as {
+        readonly migrationRehearsal: () => Promise<unknown>;
+        readonly onMigrated: (applied: readonly object[]) => void;
+      };
+      await expect(options.migrationRehearsal()).resolves.toEqual(rehearsal);
+      options.onMigrated([
+        { id: "20261221000000_add", milliseconds: 12.4, retires: [], olderReleaseBreaks: [] },
+        { id: "20261221000001_fill", milliseconds: 30.2, retires: [], olderReleaseBreaks: [] },
+      ]);
+      const line = stdout.split("\n").find((entry) => entry.includes('"startup.migrated"'));
+      expect(JSON.parse(line ?? "{}")).toMatchObject({
+        component: "agent-service",
+        event: "startup.migrated",
+        migrations: ["20261221000000_add", "20261221000001_fill"],
+        runMs: 43,
+      });
+    } finally {
+      await rm(runtime, { recursive: true, force: true });
+    }
+  });
+
   it("claims authority before publishing boot, connects the worker, then drains in dependency order", async () => {
     start();
     await settle();

@@ -263,7 +263,7 @@ stopped_authority = authority_at_stop(binding['authority'], json_file(evidence /
 state = json_file(evidence / 's7-preswitch-state.json', __PKT_SERVICE_UID__, 0o600)
 upgraded_state = json_file(evidence / 's7-config-apply-after__PKT_TARGET_SCHEMA__.json', __PKT_SERVICE_UID__, 0o600)
 for value, schema in [(state, __PKT_CURRENT_SCHEMA__), (upgraded_state, __PKT_TARGET_SCHEMA__)]:
-    if value['schema']['current'] != schema or value['schema']['minimumWriter'] != schema or value['gate']['unresolvedReservedCount'] != 0 or value['gate']['nonTerminalRunCount'] != 0 or value['authority'] != stopped_authority:
+    if value['schema']['current'] != schema or not 0 < value['schema']['minimumWriter'] <= schema or value['gate']['unresolvedReservedCount'] != 0 or value['gate']['nonTerminalRunCount'] != 0 or value['authority'] != stopped_authority:
         raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_SCHEMA_GATE_OR_AUTHORITY_CHANGED')
 if upgraded_state['history'] != state['history']:
     raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_HISTORY_CHANGED')

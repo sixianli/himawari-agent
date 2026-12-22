@@ -127,7 +127,7 @@ def request(action, **fields):
 
 
 def generation_view(entries, request_id):
-    view = {'generation': None, 'pids': {}, 'steps': {'agent': set(), 'worker': set()}, 'ready': set(), 'failures': [], 'retired': False, 'retiringAt': None, 'readyAt': {}}
+    view = {'generation': None, 'pids': {}, 'steps': {'agent': set(), 'worker': set()}, 'ready': set(), 'failures': [], 'retired': False, 'retiringAt': None, 'readyAt': {}, 'migrated': None}
     for entry, message in entries:
         if message is None:
             continue
@@ -156,6 +156,8 @@ def generation_view(entries, request_id):
         event = str(message.get('event', ''))
         if event == 'startup.step':
             view['steps'][name].add(message.get('step'))
+        if event == 'startup.migrated':
+            view['migrated'] = {key: message.get(key) for key in ('migrations', 'runMs')}
         if event == 'service.ready':
             view['ready'].add(name)
             view['readyAt'][name] = int(entry['__REALTIME_TIMESTAMP']) / 1e6
@@ -243,6 +245,23 @@ def restore_configuration():
         orchestration['configurationRestored'] = True
 
 
+def migration_rehearsal():
+    if __PKT_CURRENT_SCHEMA__ == __PKT_TARGET_SCHEMA__:
+        return None
+    report = json.loads(regular(evidence / 's1-copy-check.json', 0, 0o640))
+    if report.get('schemaVersion') != 'himawari.__PKT_LABEL__-copy-check.v1' or report.get('passed') is not True or (report.get('currentSchema'), report.get('targetSchema')) != (__PKT_CURRENT_SCHEMA__, __PKT_TARGET_SCHEMA__):
+        fail('COPY_CHECK_NOT_VERIFIED')
+    return report
+
+
+def hand_over_rehearsal(rehearsal):
+    if rehearsal is None:
+        return None
+    target = Path(json.loads(configuration.read_text())['runtimeDirectory']) / 'agent-service.migration-rehearsal.json'
+    run(['/usr/bin/tee', target], 's7-handover-rehearsal', service=True, stdin=(json.dumps(rehearsal['rehearsal']) + '\n').encode(), umask=0o077)
+    return {**rehearsal['rehearsal'], 'migrationMsOnCopy': rehearsal['migrationMs']}
+
+
 def verify_staged_configuration():
     staged = json.loads(regular(evidence / 's7_config_stage-result.json', service_uid, 0o600))
     if staged.get('passed') is not True or staged.get('action') != 'S7_CONFIG_STAGE' or staged.get('bindingSha256') != sha(binding_bytes):
@@ -263,8 +282,9 @@ binding_bytes = regular(operations / 'inputs/bindings.json')
 binding = json.loads(binding_bytes)
 if binding['status'] != 'frozen-approved' or not binding['approvals']['packageRef'] or binding['paths']['newPrefix'] != new_prefix or binding['paths']['config'] != str(configuration):
     fail('FROZEN_BINDING_REQUIRED')
-if __PKT_CURRENT_SCHEMA__ != __PKT_TARGET_SCHEMA__:
-    print(json.dumps({'passed': False, 'eligible': False, 'reason': 'schema-changes'}))
+rehearsal = migration_rehearsal()
+if rehearsal is not None and rehearsal['olderRelease'] != 'keeps-working':
+    print(json.dumps({'passed': False, 'eligible': False, 'reason': 'running-release-cannot-tell-whether-it-keeps-working'}))
     sys.exit(NOT_ELIGIBLE)
 before = show()
 if before['ActiveState'] != 'active' or before['SubState'] != 'running' or not before['MainPID'].isdigit() or int(before['MainPID']) <= 1 or handover_argument not in before['ExecStart']:
@@ -300,13 +320,14 @@ try:
     next_request = request('start-next', prefix=new_prefix, config=str(configuration))
     standby = wait_for(started, next_request, warmed_up, 'STANDBY')
     orchestration['standby'] = {'generation': standby['generation'], 'pids': standby['pids'], 'steps': {name: sorted(steps) for name, steps in standby['steps'].items()}, 'seconds': round(time.time() - started, 3)}
+    orchestration['migration'] = hand_over_rehearsal(rehearsal)
     orchestration['snapshot'] = fallback_snapshot()
     orchestration['retireRequested'] = True
     retire_started = time.time()
     request('retire-current')
     live = wait_for(started, next_request, serving, 'TAKEOVER')
     ready_at = max(live['readyAt'].values())
-    orchestration['takeover'] = {'seconds': round(time.time() - retire_started, 3), 'oldReleaseLeftToNewReadyMs': round((ready_at - live['retiringAt']) * 1000) if live['retiringAt'] else None}
+    orchestration['takeover'] = {'seconds': round(time.time() - retire_started, 3), 'oldReleaseLeftToNewReadyMs': round((ready_at - live['retiringAt']) * 1000) if live['retiringAt'] else None, 'migrated': live['migrated']}
     after = show()
     if after['MainPID'] != before['MainPID'] or after['InvocationID'] != before['InvocationID'] or after['ActiveState'] != 'active':
         fail('SUPERVISOR_CHANGED_DURING_HANDOVER')

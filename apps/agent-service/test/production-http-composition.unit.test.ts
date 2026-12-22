@@ -501,6 +501,90 @@ describe("production HTTP composition", () => {
     FULL_COMPOSITION_TIMEOUT_MS,
   );
 
+  it(
+    "[ADR 0355] lands what the share extension sends in the main thread and opens no other thread",
+    async () => {
+      const paths = await fixture();
+      const config = configuration(paths);
+      const configAuthority = authority(config);
+      const repository = await SqliteProductStateRepository.open({
+        stateRoot: paths.stateRoot,
+        databasePath: paths.databasePath,
+        minimumFreeBytes: 0,
+        now: () => NOW.toISOString(),
+      });
+      const acceptedCommandPaths: string[] = [];
+      const composition = await createProductionHttpComposition({
+        ownerTimeZone: await ownerTimeZone(repository, config),
+        configuration: config,
+        repository,
+        authority: () => configAuthority,
+        secretSources: secretSources(),
+        now: () => new Date(NOW),
+        onCommandAccepted: (path) => acceptedCommandPaths.push(path),
+      });
+      try {
+        const device = await signInProductionDevice({
+          app: composition.app,
+          origin: ORIGIN,
+          stateRoot: paths.stateRoot,
+          scope: deviceScope,
+          now: () => NOW,
+        });
+        const query = (type: string, payload: Record<string, unknown>) =>
+          device.gateway({
+            gateway: "thread-v3",
+            type,
+            messageId: `device-${randomUUID().replaceAll("-", "")}`,
+            payload,
+          });
+        const located = await query("thread.main", {});
+        expect(located.statusCode, located.body).toBe(200);
+        const main = located.json() as {
+          type: string;
+          payload: { thread: { threadId: string; revision: number } };
+        };
+        expect(main.type).toBe("thread.main_snapshot");
+        const shared = await device.request("POST", "/api/device/v1/messages", {
+          messageId: "share-extension-message-0001",
+          threadId: main.payload.thread.threadId,
+          expectedRevision: main.payload.thread.revision,
+          text: "这是什么",
+        });
+        expect(shared.statusCode, shared.body).toBe(200);
+        expect(shared.json()).toMatchObject({
+          type: "thread.command_result",
+          payload: { replayed: false },
+        });
+        expect(acceptedCommandPaths).toContain("/api/device/v1/messages");
+        expect(acceptedCommandPaths).not.toContain("/api/device/v1/threads");
+        const listed = await device.request("GET", "/api/device/v1/threads");
+        expect(listed.statusCode, listed.body).toBe(200);
+        const threads = (
+          listed.json() as {
+            payload: { threads: { threadId: string; messageWatermark: number }[] };
+          }
+        ).payload.threads;
+        expect(threads.map((thread) => thread.threadId)).toEqual([main.payload.thread.threadId]);
+        expect(threads[0]?.messageWatermark).toBe(1);
+        const again = await query("thread.main", {});
+        expect((again.json() as typeof main).payload.thread.threadId).toBe(
+          main.payload.thread.threadId,
+        );
+        const detail = await query("thread.detail", {
+          threadId: main.payload.thread.threadId,
+          afterSequence: 0,
+          limit: 10,
+        });
+        expect(detail.json()).toMatchObject({ payload: { runs: [{ status: "accepted" }] } });
+      } finally {
+        await composition.close();
+        await repository.close();
+      }
+    },
+    FULL_COMPOSITION_TIMEOUT_MS,
+  );
+
   it("lets an agent connect through standard OAuth: discovery, registration, iPhone approval, tokens, refresh and revocation", async () => {
     const paths = await fixture();
     const config = configuration(paths);
