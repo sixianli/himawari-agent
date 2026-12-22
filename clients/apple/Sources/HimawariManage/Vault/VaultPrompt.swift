@@ -16,7 +16,7 @@ struct VaultCodeSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            GroupedPage(M.vaultCodeTitle) {
                 Section {
                     Text(request.purpose)
                     TextField(M.vaultCodeField, text: $typed)
@@ -37,10 +37,6 @@ struct VaultCodeSheet: View {
                     }
                 }
             }
-            .navigationTitle(M.vaultCodeTitle)
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(M.vaultCodeDecline, action: decline).disabled(busy)

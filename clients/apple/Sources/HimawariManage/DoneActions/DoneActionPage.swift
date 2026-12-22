@@ -8,7 +8,7 @@ struct DoneActionPage: View {
     var now: () -> Date = Date.init
 
     var body: some View {
-        SettingsPage(title: store.entry(entryId).map { M.doneActionDetail($0.detail) } ?? M.doneActionsTitle, iconRows: false) {
+        SettingsPage(title: store.entry(entryId).map { M.doneActionDetail($0.detail) } ?? M.doneActionsTitle) {
             if let entry = store.entry(entryId) {
                 heading(entry)
                 facts(entry)

@@ -16,7 +16,7 @@ struct DeveloperPage: View {
     private var current: DeveloperRoute { chosen ?? route }
 
     var body: some View {
-        SettingsPage(title: title, iconRows: false) {
+        SettingsPage(title: title) {
             switch store.phase(current) {
             case .loading:
                 ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
