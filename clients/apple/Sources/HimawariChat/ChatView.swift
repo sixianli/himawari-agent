@@ -11,11 +11,12 @@ public struct ChatView: View {
     private let store: ChatStore
     private let openHerPage: (() -> Void)?
     private let threadId: String
-    @State private var draft = ""
+    @State private var draft: ComposerDraft
     @FocusState private var inputFocused: Bool
     @PuckSide private var puckSide: CGFloat
     @Environment(\.transcriptScrollsToTopAfter) private var scrollToTopAfter
     @Environment(\.chatVoice) private var voice
+    @Environment(\.chatStartsDictating) private var startsDictating
     @Environment(\.chatOpensAttachSheet) private var opensAttachSheet
     @Environment(\.chatReadsPhotoLibrary) private var readsPhotoLibrary
     @Environment(\.chatStartsWithAttachments) private var startsWithAttachments
@@ -34,13 +35,17 @@ public struct ChatView: View {
     @State private var liveOpening: BrowserLiveOpening?
     @State private var stopping = false
     @State private var stopWanted = false
-    @State private var attachments: [ChatAttachment] = []
     @State private var attachOpen = false
+    #if os(macOS)
     @State private var aboveComposerHeight: CGFloat = 0
+    #else
+    @State private var composerHeight: CGFloat = DesignTokens.Size.minTapTarget
+    @State private var keyboardUp = false
+    #endif
     @State private var attachProblem: String?
     @State private var attachProblemDetail: String?
-    @State private var sendRequestId = OutgoingMessage.newId()
     @State private var dictating = false
+    @State private var microphoneDenied = false
     @State private var dictation = DictationDraft()
     @State private var selecting: SelectableMessage?
     @State private var timeReveal = TimeReveal()
@@ -87,7 +92,7 @@ public struct ChatView: View {
         self.fileChanges = fileChanges
         self.openHerPage = openHerPage
         self.threadId = threadId
-        _draft = State(initialValue: draft)
+        _draft = State(initialValue: ComposerDraft(text: draft))
     }
 
     private static let transcriptEnd = "transcript.end"
@@ -119,6 +124,8 @@ public struct ChatView: View {
                 .ignoresSafeArea(.container, edges: .bottom)
             #if DEBUG
             E2ETimingProbe()
+                .allowsHitTesting(false)
+            TranscriptRebuildProbe()
                 .allowsHitTesting(false)
             #endif
             #if os(iOS)
@@ -160,7 +167,7 @@ public struct ChatView: View {
             if farFromLatest {
                 JumpToLatestButton { latestJumps += 1 }
                     .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.horizontal, DesignTokens.Size.composerInsetX)
+                    .padding(.horizontal, Self.edge)
                     .padding(.bottom, DesignTokens.Chat.listMarkerGap)
                     .transition(reduceMotion ? .identity : .opacity)
             }
@@ -169,51 +176,85 @@ public struct ChatView: View {
                     .padding(.bottom, DesignTokens.Chat.copiedToastLift)
                     .transition(reduceMotion ? .identity : .opacity)
             }
+            bottomBar
+        }
+    }
+
+    #if os(macOS)
+    private static let edge = DesignTokens.Size.composerInsetX
+
+    private var bottomBar: some View {
+        VStack(spacing: 0) {
             VStack(spacing: 0) {
-                #if os(iOS)
-                if !attachments.isEmpty {
-                    AttachmentChips(attachments: attachments) { id in
-                        attachments.removeAll { $0.id == id }
-                    }
-                        .padding(.bottom, DesignTokens.Chat.listMarkerGap)
-                }
-                #endif
-                if let held = store.held[threadId], !held.isEmpty {
-                    HeldActionsBar(entries: held, working: store.withdrawingHeld) { ids in
-                        Task { await store.withdrawHeld(ids, in: threadId) }
-                    }
-                    .padding(.horizontal, DesignTokens.Size.composerInsetX)
-                    .padding(.bottom, DesignTokens.Chat.listMarkerGap)
-                    .transition(reduceMotion ? .identity : .opacity)
-                }
+                heldBar
                 if let replyingTo {
                     ReplyComposerBar(quote: quote(of: replyingTo)) { self.replyingTo = nil }
-                        .padding(.horizontal, DesignTokens.Size.composerInsetX)
+                        .padding(.horizontal, Self.edge)
                         .padding(.bottom, DesignTokens.Chat.listMarkerGap)
                         .transition(reduceMotion ? .identity : .opacity)
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { aboveComposerHeight = $0 }
             composer
-                .padding(.horizontal, DesignTokens.Size.composerInsetX)
+                .padding(.horizontal, Self.edge)
                 .padding(.bottom, DesignTokens.Size.composerBottom)
                 .background(alignment: .bottom) { EdgeFade(.bottom, height: DesignTokens.Size.fadeComposer, solid: 0.4).ignoresSafeArea() }
+        }
+    }
+    #else
+    private static let edge = DesignTokens.Chat.inputInsetX
+
+    private var composerBottom: CGFloat {
+        keyboardUp ? DesignTokens.Chat.inputKeyboardGap : DesignTokens.Chat.inputBottom
+    }
+
+    private var bottomBar: some View {
+        VStack(spacing: 0) {
+            heldBar
+            composer
+                .padding(.horizontal, Self.edge)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
+        .padding(.bottom, composerBottom)
+        .background(alignment: .bottom) {
+            EdgeFade(.bottom, height: DesignTokens.Size.minTapTarget + composerBottom + DesignTokens.Chat.inputFadeRise, solid: 0.4)
+                .ignoresSafeArea()
+        }
+        .onKeyboardChange { up, seconds in
+            guard up != keyboardUp else { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: seconds)) { keyboardUp = up }
+        }
+    }
+    #endif
+
+    @ViewBuilder
+    private var heldBar: some View {
+        if let held = store.held[threadId], !held.isEmpty {
+            HeldActionsBar(entries: held, working: store.withdrawingHeld) { ids in
+                Task { await store.withdrawHeld(ids, in: threadId) }
+            }
+            .padding(.horizontal, Self.edge)
+            .padding(.bottom, DesignTokens.Chat.listMarkerGap)
+            .transition(reduceMotion ? .identity : .opacity)
         }
     }
 
     private var composer: some View {
         ChatInputBar(
-            text: $draft,
+            draft: draft,
             focused: $inputFocused,
             sending: store.isPreparing(in: threadId),
             answering: store.isAnswering(in: threadId),
-            hasAttachments: !attachments.isEmpty,
-            voice: voice != nil,
+            quote: replyingTo.map { quote(of: $0) },
+            voice: voice,
             dictating: dictating,
             offline: store.offlineShown,
             openAttach: attachAction,
             stop: stopAction,
-            toggleDictation: toggleDictation,
+            cancelQuote: { withAnimation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.composerSwapSeconds)) { replyingTo = nil } },
+            startDictation: startDictation,
+            finishDictation: { finishDictation() },
+            discardDictation: discardDictation,
             send: submit
         )
     }
@@ -223,7 +264,7 @@ public struct ChatView: View {
             line: store.latestProcessLine(in: threadId),
             offline: store.offlineShown,
             awaitingReply: store.awaitsReply(in: threadId),
-            composing: inputFocused && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            composing: inputFocused && draft.hasWords,
             ownerAwaited: ownerAwaited
         )
     }
@@ -255,10 +296,11 @@ public struct ChatView: View {
             }
             .onDisappear {
                 store.unwatch()
-                Task { await voice?.cancel() }
+                if dictating { finishDictation(thenType: false) } else { Task { await voice?.cancel() } }
             }
             .onAppear {
-                if attachments.isEmpty { attachments = startsWithAttachments }
+                if draft.attachments.isEmpty, !startsWithAttachments.isEmpty { draft.attachments = startsWithAttachments }
+                if startsDictating { startDictation() }
                 if opensAttachSheet, attachLimits != nil { attachOpen = true }
                 if showsCopied { copiedShown = true }
                 if let startsReplyTo { replyingTo = store.messages(in: threadId).first { $0.messageId == startsReplyTo } }
@@ -280,6 +322,12 @@ public struct ChatView: View {
                 if let attachProblemDetail { Text(attachProblemDetail) }
             }
             #if os(iOS)
+            .alert(L.text("chat.dictate.denied"), isPresented: $microphoneDenied) {
+                Button(L.text("attach.recent.settings")) {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+                Button(L.text("common.cancel"), role: .cancel) {}
+            }
             .sheet(isPresented: $attachOpen) { attachSheet }
             #endif
     }
@@ -288,14 +336,10 @@ public struct ChatView: View {
     @ViewBuilder
     private var attachSheet: some View {
         if let attachLimits {
-            AttachSheet(limits: attachLimits, chosen: attachments, readsPhotoLibrary: readsPhotoLibrary) { picked in
-                let known = Set(attachments.map(\.id))
-                let room = max(0, attachLimits.perMessage - attachments.count)
-                let fresh = picked.filter { !known.contains($0.id) }
-                attachments += fresh.prefix(room)
-                if fresh.count > room { attachProblem = L.format("attach.problem.tooMany", attachLimits.perMessage) }
+            AttachSheet(limits: attachLimits, chosen: draft.attachments, readsPhotoLibrary: readsPhotoLibrary) { picked in
+                if !draft.attach(picked, limit: attachLimits.perMessage) { attachProblem = L.format("attach.problem.tooMany", attachLimits.perMessage) }
             } remove: { id in
-                attachments.removeAll { $0.id == id }
+                draft.detach(id)
             } failed: { failure in
                 if case let .problem(problem) = failure { show(problem) } else { attachProblem = Self.describe(failure) }
             } close: {
@@ -307,15 +351,8 @@ public struct ChatView: View {
     }
     #endif
 
-    private var attachmentIds: [String] {
-        attachments.map(\.id)
-    }
-
     private var withFeed: some View {
         withAlerts
-            .onChange(of: attachmentIds) { _, _ in
-                sendRequestId = OutgoingMessage.newId()
-            }
             .onChange(of: store.workingRun(in: threadId)?.runId) { _, _ in stopOnceTheRunAppears() }
             .onChange(of: store.isAnswering(in: threadId)) { _, _ in stopOnceTheRunAppears() }
             .task(id: copiedCount) {
@@ -507,6 +544,9 @@ public struct ChatView: View {
 
     #if os(iOS)
     private var transcript: some View {
+        #if DEBUG
+        TranscriptRebuilds.count += 1
+        #endif
         let allRows = chatRows
         let window = transcriptWindow
         let rows = Array(window.shown(allRows))
@@ -521,7 +561,7 @@ public struct ChatView: View {
             models: models,
             actions: actions,
             topInset: headerHeight + DesignTokens.Chat.puckContentGap,
-            bottomInset: 110 + aboveComposerHeight,
+            bottomInset: composerHeight + composerBottom + DesignTokens.Chat.inputTranscriptGap,
             timeReveal: timeReveal,
             jump: transcriptJump,
             latestJumps: latestJumps,
@@ -866,48 +906,49 @@ public struct ChatView: View {
     private func submit() {
         guard dictating, let voice else {
             dictation.discardPending()
-            deliver(draft, clearDraft: true)
+            deliver(draft.text, clearDraft: true)
             return
         }
         dictating = false
-        let shown = draft
-        draft = ""
+        let shown = draft.text
+        draft.text = ""
         Task {
             let text = await dictation.submit(draft: shown) { await voice.finish() }
-            deliver(text, clearDraft: true)
+            if !deliver(text, clearDraft: true) { draft.putBack(text) }
         }
     }
 
-    private func deliver(_ text: String, clearDraft: Bool, messageId: String = OutgoingMessage.newId()) {
-        let carried = attachments
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !carried.isEmpty, !store.isPreparing(in: threadId) else { return }
+    @discardableResult
+    private func deliver(_ text: String, clearDraft: Bool, messageId: String = OutgoingMessage.newId()) -> Bool {
+        let carried = draft.attachments
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !carried.isEmpty, !store.isPreparing(in: threadId) else { return false }
         Haptics.shared.report(.messageSent)
         let written = text
         let replying = replyingTo
         let replyTo = clearDraft ? replyingTo?.messageId : nil
         if clearDraft { replyingTo = nil }
         let text = MessageReply.compose(replyingTo: replyTo, text: text)
-        if clearDraft { draft = "" }
+        if clearDraft { draft.text = "" }
         latestJumps += 1
         if carried.isEmpty {
             Task { await store.send(text, in: threadId, messageId: messageId) }
-            return
+            return true
         }
-        let requestId = sendRequestId
-        sendRequestId = OutgoingMessage.newId()
-        attachments.removeAll { item in carried.contains { $0.id == item.id } }
+        let requestId = draft.requestId
+        draft.detach(carried)
         Task {
             do {
                 try await store.send(text, attachments: carried, requestId: requestId, in: threadId, messageId: messageId)
             } catch {
-                attachments = carried + attachments.filter { item in !carried.contains { $0.id == item.id } }
-                if clearDraft, draft.isEmpty {
-                    draft = written
+                draft.putBack(carried)
+                if clearDraft, draft.text.isEmpty {
+                    draft.text = written
                     if replyingTo == nil { replyingTo = replying }
                 }
                 if let problem = error as? ChatAttachmentProblem { show(problem) }
             }
         }
+        return true
     }
 
     static func describe(_ problem: ChatAttachmentProblem) -> String {
@@ -949,31 +990,44 @@ public struct ChatView: View {
     }
     #endif
 
-    private func toggleDictation() {
-        guard let voice else { return }
-        if dictating {
-            stopDictation()
-            return
-        }
+    private func startDictation() {
+        guard let voice, !dictating else { return }
+        inputFocused = false
         dictating = true
-        dictation.begin(draft: draft)
+        dictation.begin(draft: draft.text)
         Task {
             do {
                 try await voice.start { text in
-                    if let shown = dictation.live(text) { draft = shown }
+                    if let shown = dictation.live(text) { draft.text = shown }
                 }
             } catch {
+                guard dictating else { return }
                 dictating = false
+                draft.text = dictation.discard()
+                if case ChatVoiceProblem.microphoneDenied = error {
+                    microphoneDenied = true
+                } else {
+                    attachProblem = L.text("chat.dictate.failed")
+                }
             }
         }
     }
 
-    private func stopDictation() {
+    private func finishDictation(thenType: Bool = true) {
         guard let voice, dictating else { return }
         dictating = false
+        if thenType { inputFocused = true }
+        let shown = draft.text
         Task {
-            if let said = await dictation.stop(finish: { await voice.finish() }) { draft = said }
+            if let said = await dictation.stop(finish: { await voice.finish() }), draft.text == shown { draft.text = said }
         }
+    }
+
+    private func discardDictation() {
+        guard let voice, dictating else { return }
+        dictating = false
+        draft.text = dictation.discard()
+        Task { await voice.cancel() }
     }
 }
 

@@ -1,4 +1,4 @@
-"chat.input.placeholder" = "Type, or tap the mic to talk";
+"chat.input.placeholder" = "Message";
 "chat.send" = "Send";
 "chat.queued.sending" = "Sending";
 "chat.queued.failed" = "Not sent";
@@ -38,6 +38,7 @@
 "chat.queued.retryNow" = "Resend now";
 "chat.herPage" = "Himawari";
 "common.close" = "Close";
+"common.cancel" = "Cancel";
 "attach.add" = "Show Himawari something";
 "attach.title" = "Add";
 "attach.camera" = "Camera";
@@ -62,6 +63,10 @@
 "attach.problem.location" = "Could not get your location. Check that Location is on";
 "chat.dictate" = "Dictate";
 "chat.dictate.stop" = "Stop dictating";
+"chat.dictate.discard" = "Discard dictation";
+"chat.dictate.listening" = "Listening";
+"chat.dictate.failed" = "Dictation didn’t start. Try again";
+"chat.dictate.denied" = "The microphone is off. Allow it in Settings";
 "chat.stop" = "Stop";
 "chat.stop.failed" = "Couldn’t stop it. Try again";
 "chat.option.chosen" = "You chose";

@@ -42,6 +42,27 @@
       ]
     },
     {
+      "feature": "聊天输入框照 ADR 0384：空着一行高、写了字麦克风换成发送、引用和附件装在框里、在忙一直能停、听写能丢掉能改",
+      "scenes": [
+        "next-21-composer-words",
+        "next-21-composer-lines",
+        "next-21-composer-dictating",
+        "next-21-composer-working",
+        "next-21-composer-full"
+      ],
+      "checks": "空框和一行字都不高过 44 点，每个按钮能点的范围至少 44×44；写了字麦克风消失、发送出现，删光再换回来，空着没有发送；字多了框变高、最多六行；引用和三个附件都在框的范围里，全去掉后回到一行高；在忙时空着有停止，写了字停止和发送都在、发送在最右；听写时有丢掉、停下来改、发送，没有麦克风，丢掉后框是空的，停下来字进输入框并弹键盘；最大字号下字在上、按钮在下；120 条的对话里已有一个字后再打 20 个字母，消息列表重算 0 次",
+      "tests": [
+        "HimawariUITests/ChatInputLayoutTests/testAnEmptyInputIsOneLineTallAndEveryButtonCanBeTouched",
+        "HimawariUITests/ChatInputLayoutTests/testWritingSwapsTheMicrophoneForSendAndDeletingSwapsItBack",
+        "HimawariUITests/ChatInputLayoutTests/testTheInputGrowsWithItsLinesAndStopsAtSix",
+        "HimawariUITests/ChatInputLayoutTests/testTheQuoteAndTheAttachmentsSitInsideTheInputBar",
+        "HimawariUITests/ChatInputLayoutTests/testStopStaysWhileItWorksWhetherOrNotSomethingIsWritten",
+        "HimawariUITests/ChatInputLayoutTests/testDictationCanBeDiscardedOrStoppedToEdit",
+        "HimawariUITests/ChatInputLayoutTests/testAtTheLargestTextSizeTheWordsSitAboveTheButtons",
+        "HimawariUITests/ChatInputLayoutTests/testTypingMoreLettersDoesNotRebuildTheMessages"
+      ]
+    },
+    {
       "feature": "对话：发消息后的进行中状态、空聊天、回答中、步骤",
       "scenes": [
         "next-2-main",
@@ -104,7 +125,7 @@
     {
       "feature": "消息菜单：回复、复制、选择文字",
       "scenes": ["next-5-chat-select-text", "next-5-chat-copied", "next-5-chat-replying"],
-      "checks": "长按回答出菜单：回复会在输入框上方显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选（不另开一页），从长按时手指下的那个词开始选，不整段全选，拷贝出来的是那个词；点别处结束选择",
+      "checks": "长按回答出菜单：回复会在输入框里显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选（不另开一页），从长按时手指下的那个词开始选，不整段全选，拷贝出来的是那个词；点别处结束选择",
       "tests": [
         "HimawariUITests/ChatMessageMenuTests/testReplyingQuotesTheAnswerAboveTheInputAndCancelTakesItAway",
         "HimawariUITests/ChatMessageMenuTests/testCopyingAnAnswerPutsItWhereYouCanPasteIt",
@@ -137,7 +158,7 @@
     {
       "feature": "发附件",
       "scenes": ["next-2-chat-attach"],
-      "checks": "附件面板列出所有照片、文件、我现在的位置；选了东西后右上角出现“添加 N 项”，点了面板关上、选的东西等在输入栏上方；全去掉后再打开就没有这个钮；关闭钮能关，点输入栏的“给 Himawari 看点东西”能再打开（演示里不真读照片、不真上传）",
+      "checks": "附件面板列出所有照片、文件、我现在的位置；选了东西后右上角出现“添加 N 项”，点了面板关上、选的东西等在输入框里；全去掉后再打开就没有这个钮；关闭钮能关，点输入栏的“给 Himawari 看点东西”能再打开（演示里不真读照片、不真上传）",
       "tests": [
         "HimawariUITests/AttachSheetTests/testTheAttachSheetOffersEachWayAndClosesAndOpensAgain",
         "HimawariUITests/AttachSheetTests/testWhatIsChosenIsCountedOnTheAddButtonAndWaitsAboveTheInputBar"
