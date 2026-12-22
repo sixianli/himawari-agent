@@ -139,6 +139,7 @@ enum DemoScene: String, CaseIterable {
     case chatReplied = "next-5-chat-replied"
     case chatReplying = "next-5-chat-replying"
     case chatOptions = "next-2-chat-options"
+    case chatOptionsUnreachable = "next-2-chat-options-unreachable"
     case chatOptionChosen = "next-2-chat-options-chosen"
     case chatAttach = "next-2-chat-attach"
     case composerWords = "next-21-composer-words"
@@ -354,6 +355,9 @@ struct DemoSceneView: View {
         case .chatOptions:
             chat(DemoChatFixtures.withOptions())
                 .environment(\.chatChooseOption, { _, _, _ in })
+        case .chatOptionsUnreachable:
+            chat(DemoChatFixtures.withOptions())
+                .environment(\.chatChooseOption, { _, _, _ in throw URLError(.notConnectedToInternet) })
         case .chatOptionChosen:
             chat(DemoChatFixtures.optionChosen())
                 .environment(\.chatChooseOption, { _, _, _ in })

@@ -150,10 +150,15 @@
     },
     {
       "feature": "消息里的选项：点选项、显示选了哪一个",
-      "scenes": ["next-2-chat-options", "next-2-chat-options-chosen"],
-      "checks": "点一个选项后整组选项收起；已经选过的回答显示“选了”，旧选项不再显示（演示里选了不会真发出去）",
+      "scenes": [
+        "next-2-chat-options",
+        "next-2-chat-options-chosen",
+        "next-2-chat-options-unreachable"
+      ],
+      "checks": "点一个选项后整组选项收起，不弹任何提示；没发到服务器时选项回来、还能再点，并弹出“连不上 Himawari，连上后再点一次”；已经选过的回答显示“选了”，旧选项不再显示（演示里选了不会真发出去）",
       "tests": [
         "HimawariUITests/ChatOptionsTests/testPickingAnOptionFoldsAllTheOptionsAway",
+        "HimawariUITests/ChatOptionsTests/testAPickThatCouldNotBeSentSaysWhyAndTheOptionsComeBack",
         "HimawariUITests/ChatOptionsTests/testAnAnsweredChoiceShowsWhatWasPickedAndNoLongerShowsTheOptions"
       ]
     },

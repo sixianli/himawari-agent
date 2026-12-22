@@ -77,6 +77,9 @@ struct AttachmentSendTests {
         #expect(MessageAttachments.shown(shown.first?.message.text ?? "").text == "报销这张")
         #expect(MessageAttachments.shown(shown.first?.message.text ?? "").attachments.map(\.ref) == ["local:P1"])
         #expect(await chat.attachmentImage("local:P1") == Data([9, 8, 7]))
+        chat.attachmentImages = ImageMemory()
+        #expect(await chat.attachmentImage("local:P1") == Data([9, 8, 7]))
+        #expect(await chat.attachmentImage("local:unknown") == nil)
         #expect(chat.isPreparing(in: "t"))
         exchange.release()
         try await sending.value

@@ -71,6 +71,9 @@
 "chat.stop" = "停下";
 "chat.stop.failed" = "没停下来，再试一次";
 "chat.option.chosen" = "选了";
+"chat.option.unreachable" = "连不上 Himawari，连上后再点一次";
+"chat.option.outdated" = "这一项过期了，直接打字告诉 Himawari";
+"chat.option.failed" = "没成功，再点一次";
 "chat.copyCode" = "复制代码";
 "chat.menu.reply" = "回复";
 "chat.menu.copy" = "复制";

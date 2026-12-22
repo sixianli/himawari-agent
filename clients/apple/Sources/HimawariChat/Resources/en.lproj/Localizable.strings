@@ -71,6 +71,9 @@
 "chat.stop" = "Stop";
 "chat.stop.failed" = "Couldn’t stop it. Try again";
 "chat.option.chosen" = "You chose";
+"chat.option.unreachable" = "Can’t reach Himawari. Tap again once connected";
+"chat.option.outdated" = "This choice has expired. Just type what you want";
+"chat.option.failed" = "That didn’t work. Tap again";
 "chat.copyCode" = "Copy code";
 "chat.menu.reply" = "Reply";
 "chat.menu.copy" = "Copy";

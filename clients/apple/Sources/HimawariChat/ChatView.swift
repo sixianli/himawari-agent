@@ -545,11 +545,29 @@ public struct ChatView: View {
         let chooseOption = chooseOption
         let launchOption = launchOption
         return { item in
-            if let launch = item.launch {
-                try await launchOption?(launch)
-            } else {
-                try await chooseOption?(threadId, message, item)
+            do {
+                if let launch = item.launch {
+                    try await launchOption?(launch)
+                } else {
+                    try await chooseOption?(threadId, message, item)
+                }
+            } catch {
+                guard let problem = await store.whyNotChosen(error, item: item, of: message.messageId, in: threadId) else { return }
+                if let reason = Self.describe(problem) {
+                    Haptics.shared.report(.taskFailed)
+                    attachProblem = reason
+                }
+                throw problem
             }
+        }
+    }
+
+    static func describe(_ problem: OptionProblem) -> String? {
+        switch problem {
+        case .turnedDown: nil
+        case .unreachable: L.text("chat.option.unreachable")
+        case .outdated: L.text("chat.option.outdated")
+        case .failed: L.text("chat.option.failed")
         }
     }
 

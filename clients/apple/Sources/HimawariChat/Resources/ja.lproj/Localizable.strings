@@ -71,6 +71,9 @@
 "chat.stop" = "止める";
 "chat.stop.failed" = "止められませんでした。もう一度お試しください";
 "chat.option.chosen" = "選んだ";
+"chat.option.unreachable" = "Himawari につながりません。つながったらもう一度押してください";
+"chat.option.outdated" = "この選択肢は期限切れです。そのまま入力して伝えてください";
+"chat.option.failed" = "できませんでした。もう一度押してください";
 "chat.copyCode" = "コードをコピー";
 "chat.menu.reply" = "返信";
 "chat.menu.copy" = "コピー";

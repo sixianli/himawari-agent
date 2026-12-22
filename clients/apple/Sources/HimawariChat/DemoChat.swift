@@ -93,7 +93,9 @@ extension ChatStore {
         store.roundSummaries = state.roundSummaries
         store.taskTrees = state.taskTrees
         if !state.held.isEmpty { store.heldActions = DemoHeldActions(state.held) }
-        for (ref, icon) in state.photos { store.attachmentImages[ref] = DemoPhoto.data(icon) }
+        for (ref, icon) in state.photos {
+            if let picture = DemoPhoto.data(icon) { store.attachmentImages.keep(picture, for: ref) }
+        }
         for file in state.keptSentFiles {
             _ = try? LocalFileName.write(Data(file.text.utf8), fileId: file.original, name: file.name, mediaType: "")
         }
