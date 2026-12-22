@@ -84,6 +84,7 @@ public struct ChatView: View {
         ZStack {
             ChatTranscript(store: store, threadId: threadId, state: transcriptState, approvals: approvals, actions: rowActions, doors: doors)
                 .equatable()
+                .chatTextSetting()
             if store.isEmptyChat(threadId) {
                 EmptyChatFlower()
                     .transition(.opacity.animation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.emptyFadeSeconds)))
@@ -156,6 +157,7 @@ public struct ChatView: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { transcriptState.bottomInset = Self.composerRoom + $0 }
             composer
+                .chatTextSetting()
                 .padding(.horizontal, Self.edge)
                 .padding(.bottom, DesignTokens.Size.composerBottom)
                 .background(alignment: .bottom) { EdgeFade(.bottom, height: DesignTokens.Size.fadeComposer, solid: 0.4).ignoresSafeArea() }
@@ -172,6 +174,7 @@ public struct ChatView: View {
         VStack(spacing: 0) {
             heldBar
             composer
+                .chatTextSetting()
                 .padding(.horizontal, Self.edge)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
@@ -997,6 +1000,8 @@ struct OwnerBubble: View {
     var selecting = false
     var endSelect: () -> Void = {}
     var sentAt: Date?
+    @Environment(\.chatFont) private var chatFont
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let shown = MessageAttachments.shown(text)
@@ -1033,7 +1038,7 @@ extension OwnerBubble {
             }
             if !shown.isEmpty {
                 if lifted {
-                    Text(shown).hmType(DesignTokens.TypeScale.bubble)
+                    Text(shown).chatType(DesignTokens.TypeScale.bubble, script: ChatScript.of(shown))
                 } else {
                     ownerText(shown)
                 }
@@ -1047,13 +1052,13 @@ extension OwnerBubble {
     fileprivate func ownerText(_ shown: String) -> some View {
         #if os(iOS)
         if selecting {
-            SelectableTextView(attributed: SelectableText.owner(shown, color: .hmOnBubbleOwner), end: endSelect)
+            SelectableTextView(attributed: SelectableText.owner(shown, color: .hmOnBubbleOwner, font: chatFont, textSize: dynamicTypeSize), end: endSelect)
         } else {
-            Text(shown).hmType(DesignTokens.TypeScale.bubble)
+            Text(shown).chatType(DesignTokens.TypeScale.bubble, script: ChatScript.of(shown))
         }
         #else
         Text(shown)
-            .hmType(DesignTokens.TypeScale.bubble)
+            .chatType(DesignTokens.TypeScale.bubble, script: ChatScript.of(shown))
             .textSelection(.enabled)
         #endif
     }

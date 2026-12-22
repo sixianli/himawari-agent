@@ -15,7 +15,7 @@ struct DictationWords: View {
     var body: some View {
         ScrollView {
             words
-                .hmType(DesignTokens.TypeScale.body)
+                .chatType(DesignTokens.TypeScale.body, script: ChatScript.of(text))
                 .foregroundStyle(Color.hmText)
                 .textRenderer(VoiceWaveRenderer(levels: levels))
                 .animation(.linear(duration: DesignTokens.Chat.inputWaveSeconds), value: levels)
