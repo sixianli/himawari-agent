@@ -46,6 +46,7 @@ public struct HerPage: View {
         case model
         case appearance
         case bubbleColor
+        case chatText
         case serverStatus
         case memoryBackground
         case developer
@@ -88,6 +89,7 @@ public struct HerPage: View {
             case .model: "model"
             case .appearance: "appearance"
             case .bubbleColor: "bubble-color"
+            case .chatText: "chat-text"
             case .serverStatus: "server-status"
             case .memoryBackground: "memory-background"
             case .developer: "developer"
@@ -444,6 +446,8 @@ public struct HerPage: View {
             AppearancePage()
         case .bubbleColor:
             BubbleColorPage()
+        case .chatText:
+            ChatTextPage()
         case .approvals:
             if let actions {
                 ApprovalsView(model: actions, openThread: { _ in close() }) { path.removeLast() }
