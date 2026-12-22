@@ -1,6 +1,6 @@
 {
   "schema": "himawari-prep-time-targets.v1",
-  "countRoundsFrom": "2026-12-22T00:00:00Z",
+  "countRoundsFrom": "2026-12-23T00:00:00Z",
   "windowHours": 72,
   "minimumRounds": 15,
   "groups": [
