@@ -89,29 +89,6 @@ public struct PerceptionEpisodeSnapshot: Codable, Sendable, Equatable {
     }
 }
 
-public struct HealthWorkoutView: Codable, Sendable, Equatable, Identifiable {
-    public let recordId: String
-    public let startAt: String?
-    public let endAt: String?
-    public let minutes: Double
-    public let workoutType: String?
-
-    public var id: String { recordId }
-}
-
-public struct HealthDayView: Codable, Sendable, Equatable, Identifiable {
-    public let day: String
-    public let recordIds: [String]
-    public let asleepMinutes: Int?
-    public let bedAt: String?
-    public let wakeAt: String?
-    public let steps: Int?
-    public let restingHeartRate: Int?
-    public let workouts: [HealthWorkoutView]
-
-    public var id: String { day }
-}
-
 public struct PerceptionUseView: Codable, Sendable, Equatable, Identifiable {
     public let runId: String
     public let threadId: String
@@ -130,18 +107,24 @@ public struct PerceptionUseView: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+public struct HealthFallbackView: Codable, Sendable, Equatable {
+    public let switchedOn: Bool
+    public let asOf: String?
+    public let keptDays: Int
+
+    public init(switchedOn: Bool, asOf: String?, keptDays: Int) {
+        self.switchedOn = switchedOn
+        self.asOf = asOf
+        self.keptDays = keptDays
+    }
+}
+
 public struct HealthOverviewSnapshot: Codable, Sendable, Equatable {
-    public let days: [HealthDayView]
-    public let shownDays: Int
-    public let latestDay: String?
-    public let sleepMissingDays: Int?
+    public let fallback: HealthFallbackView
     public let uses: [PerceptionUseView]
 
-    public init(days: [HealthDayView], shownDays: Int, latestDay: String?, sleepMissingDays: Int?, uses: [PerceptionUseView]) {
-        self.days = days
-        self.shownDays = shownDays
-        self.latestDay = latestDay
-        self.sleepMissingDays = sleepMissingDays
+    public init(fallback: HealthFallbackView, uses: [PerceptionUseView]) {
+        self.fallback = fallback
         self.uses = uses
     }
 }

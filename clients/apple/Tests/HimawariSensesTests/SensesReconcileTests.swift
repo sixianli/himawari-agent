@@ -45,7 +45,25 @@ final class RecordingSensesService: SensesService {
     func refreshServer() async { server = serverAfterRefresh }
     func setRetention(key: String, days: Int?, revision: Int, reason: String) async throws {}
     func deleteRecords(_ item: SenseItem, reason: String) async throws -> PerceptionDeletionSnapshot { throw SensesGatewayError.notInstalled }
-    func health() async throws -> HealthOverviewSnapshot { throw SensesGatewayError.notInstalled }
+    private(set) var healthReads: [[Int]] = []
+    var healthReading: HealthPhoneReading?
+    var healthProblem: HealthPhoneProblem?
+    private(set) var shared: [HealthPhoneReading] = []
+    private(set) var toldHealthOff = 0
+    private(set) var healthCopyDeleted = 0
+    var healthFallbackDays: Int? { 30 }
+    func health() async throws -> HealthOverviewSnapshot {
+        HealthOverviewSnapshot(fallback: HealthFallbackView(switchedOn: toldHealthOff == 0, asOf: nil, keptDays: 30), uses: [])
+    }
+    func readHealth(skipping skipped: Int, count: Int) async throws -> HealthPhoneReading {
+        healthReads.append([skipped, count])
+        if let healthProblem { throw healthProblem }
+        let days = (skipped ..< skipped + count).map { HealthDay(day: PerceptionTime.shift(day: "2026-12-22", by: -$0) ?? "", entries: []) }
+        return healthReading ?? HealthPhoneReading(readAt: Date(timeIntervalSince1970: Double(healthReads.count)), days: days, hasEarlier: skipped + count < 50)
+    }
+    func shareHealth(_ reading: HealthPhoneReading) async { shared.append(reading) }
+    func switchOffHealth() async { toldHealthOff += 1 }
+    func deleteHealthFallback() async throws { healthCopyDeleted += 1 }
     func dayPage(_ day: String?, cursor: String?) async throws -> PerceptionDaySnapshot { throw SensesGatewayError.notInstalled }
     func episode(_ episodeId: String, cursor: String?) async throws -> PerceptionEpisodeSnapshot { throw SensesGatewayError.notInstalled }
     func delete(_ target: PerceptionDeletionTarget, reason: String) async throws -> PerceptionDeletionSnapshot { throw SensesGatewayError.notInstalled }

@@ -20,6 +20,9 @@ import { PAIRED_DEVICE_KINDS, type PairedDeviceKind } from "../ports/paired-devi
 import type { DeviceMirrorKind, PerceptionSense } from "../ports/perception.js";
 import { WEB_PUSH_LOCALES } from "../ports/web-push.js";
 
+export const HEALTH_READ_STEPS = ["total", "day", "hour", "sample"] as const;
+export const HEALTH_READ_KINDS_MAXIMUM = 50;
+export const HEALTH_KIND_MAXIMUM = 64;
 export const DEVICE_ACTION_LOCALES = WEB_PUSH_LOCALES;
 export type DeviceActionLocale = (typeof DEVICE_ACTION_LOCALES)[number];
 export type DeviceActionDetail = Readonly<Record<DeviceActionLocale, string>>;
@@ -107,6 +110,7 @@ export interface DeviceActionRegistration {
   readonly undo?: DeviceActionUndo;
   readonly usage?: string;
   readonly readsSense?: PerceptionSense;
+  readonly answersWithoutDevice?: boolean;
   readonly title: DeviceActionDetail;
   readonly confirmLabel: DeviceActionDetail;
   readonly declineLabel: DeviceActionDetail;
@@ -348,6 +352,13 @@ const text = (maxLength: number, required = true) =>
   ({ type: "string", required, maxLength }) as const;
 const localTime = (required = true) =>
   ({ type: "string", required, maxLength: 16, format: "local_time" }) as const;
+const choice = (values: readonly string[], required = false) =>
+  ({
+    type: "string",
+    required,
+    maxLength: Math.max(...values.map((value) => value.length)),
+    values,
+  }) as const;
 const flag = () => ({ type: "boolean", required: false }) as const;
 const never = () => false;
 
@@ -539,7 +550,17 @@ export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = 
     name: "health.read",
     schemaVersion: 1,
     deviceKinds: ["iphone"],
-    parameters: { from: localTime(), to: localTime() },
+    parameters: {
+      from: localTime(),
+      to: localTime(),
+      kinds: {
+        type: "string_list",
+        required: false,
+        maxItems: HEALTH_READ_KINDS_MAXIMUM,
+        maxLength: HEALTH_KIND_MAXIMUM,
+      },
+      each: choice(HEALTH_READ_STEPS),
+    },
     target: null,
     actionKind: "READ",
     escalation: null,
@@ -551,7 +572,8 @@ export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = 
     reversible: true,
     usage: TOOL_RESULT_DEVICE_ACTION_USAGE_HEALTH_READ.text,
     readsSense: "body",
-    title: label("读取健康细节", "Read health details", "ヘルスケアの詳細を読む"),
+    answersWithoutDevice: true,
+    title: label("读取健康数据", "Read health data", "ヘルスケアのデータを読む"),
     confirmLabel: label("读取", "Read", "読み取る"),
     declineLabel: label("不读", "Don't read", "読まない"),
     detail: (args) =>

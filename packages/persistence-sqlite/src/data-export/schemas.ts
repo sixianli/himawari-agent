@@ -305,6 +305,16 @@ export const LIMIT_USAGE_SCHEMA: JsonSchema = objectOf(
   "某个上限在某一天的已用量；deviceId 有值的是设备自己报的数。只供查看，导入时不恢复。",
 );
 
+export const HEALTH_FALLBACK_DAY_SCHEMA: JsonSchema = objectOf(
+  {
+    day: text(10, 10),
+    asOf: nullable(timestamp),
+    figures: { type: "object", additionalProperties: true },
+  },
+  [],
+  "读不到手机时用的健康备用，每天一行，figures 里每种健康数据一个数；asOf 是手机最近一次读的时间。只供查看，导入时不恢复。",
+);
+
 export const DEVICE_POLICY_SCHEMA: JsonSchema = objectOf(
   {
     deviceId: text(1, 64),
@@ -600,6 +610,7 @@ export const MANIFEST_SCHEMA: JsonSchema = objectOf({
       trackPoints: integer(0),
       perceptionSettings: integer(0),
       limitUsage: integer(0),
+      healthFallbackDays: integer(0),
       devicePolicies: integer(0),
       deviceActions: integer(0),
       consolidations: integer(0),
@@ -628,6 +639,7 @@ export const MANIFEST_SCHEMA: JsonSchema = objectOf({
       "trackPoints",
       "perceptionSettings",
       "limitUsage",
+      "healthFallbackDays",
       "devicePolicies",
       "deviceActions",
       "consolidations",
@@ -672,6 +684,7 @@ export const SCHEMA_FILES: readonly { readonly path: string; readonly schema: Js
     { path: "schema/device-policies.schema.json", schema: DEVICE_POLICY_SCHEMA },
     { path: "schema/evidence.schema.json", schema: EVIDENCE_SCHEMA },
     { path: "schema/external-memory-proposals.schema.json", schema: EXTERNAL_PROPOSAL_SCHEMA },
+    { path: "schema/health-fallback-days.schema.json", schema: HEALTH_FALLBACK_DAY_SCHEMA },
     { path: "schema/import-batches.schema.json", schema: IMPORT_BATCH_SCHEMA },
     { path: "schema/limit-usage.schema.json", schema: LIMIT_USAGE_SCHEMA },
     { path: "schema/manifest.schema.json", schema: MANIFEST_SCHEMA },
@@ -696,6 +709,7 @@ export const DATA_FILES = Object.freeze({
   trackPoints: "data/track-points.jsonl",
   perceptionSettings: "data/perception-settings.jsonl",
   limitUsage: "data/limit-usage.jsonl",
+  healthFallbackDays: "data/health-fallback-days.jsonl",
   devicePolicies: "data/device-policies.jsonl",
   deviceActions: "data/device-actions.jsonl",
   consolidations: "data/consolidations.jsonl",
@@ -712,6 +726,7 @@ export const PERCEPTION_FILE_KEYS = [
   "trackPoints",
   "perceptionSettings",
   "limitUsage",
+  "healthFallbackDays",
   "devicePolicies",
   "deviceActions",
 ] as const;
@@ -725,6 +740,7 @@ export const PERCEPTION_FILE_SCHEMAS: Readonly<Record<PerceptionFileKey, JsonSch
     trackPoints: TRACK_POINT_SCHEMA,
     perceptionSettings: PERCEPTION_SETTINGS_SCHEMA,
     limitUsage: LIMIT_USAGE_SCHEMA,
+    healthFallbackDays: HEALTH_FALLBACK_DAY_SCHEMA,
     devicePolicies: DEVICE_POLICY_SCHEMA,
     deviceActions: DEVICE_ACTION_SCHEMA,
   });

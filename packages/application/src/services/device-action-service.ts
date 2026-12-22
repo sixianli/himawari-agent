@@ -132,6 +132,7 @@ export interface DeviceActionDescription {
   readonly parameters: Readonly<Record<string, unknown>>;
   readonly usage?: string;
   readonly readsSense?: PerceptionSense;
+  readonly answersWithoutDevice?: boolean;
 }
 
 export type DeviceActionRequestOutcome =
@@ -234,6 +235,9 @@ export class DeviceActionService {
         parameters: describeDeviceActionParameters(registration.parameters),
         ...(registration.usage === undefined ? {} : { usage: registration.usage }),
         ...(registration.readsSense === undefined ? {} : { readsSense: registration.readsSense }),
+        ...(registration.answersWithoutDevice === undefined
+          ? {}
+          : { answersWithoutDevice: registration.answersWithoutDevice }),
       });
     });
   }
@@ -545,7 +549,7 @@ export class DeviceActionService {
     const settled = (await this.#reachable(input.device))
       ? await this.#awaitResult(inserted.record)
       : inserted.record;
-    if (settled.state === "queued")
+    if (settled.state === "queued" && !registration.answersWithoutDevice)
       await this.#options.openRequests?.requestOpen({ record: settled, detail });
     return this.#outcome(settled);
   }
@@ -779,6 +783,7 @@ export class DeviceActionService {
     if (reported.kind === "recorded") {
       const late =
         registration?.actionKind === "READ" &&
+        !registration.answersWithoutDevice &&
         existing.state === "delivered" &&
         !this.#awaited.has(id);
       await this.#ledger(reported.record);

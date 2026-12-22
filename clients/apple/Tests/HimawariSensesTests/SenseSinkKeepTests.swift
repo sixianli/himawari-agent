@@ -23,8 +23,8 @@ struct RefusingTransport: PerceptionTransport, MirrorTransport {
         let store = MemoryLocalStore()
         let queue = PerceptionQueue(store: store, transport: RefusingTransport())
         let sink = SenseSink(queue: queue, mirror: MirrorSync(store: store, transport: RefusingTransport()), store: store, configuration: { nil })
-        let observation = SenseObservations.workout(minutes: 30, start: Date(timeIntervalSince1970: 0), end: Date(timeIntervalSince1970: 1800), workoutType: "running")
-        let kept = await sink.keep(observation, id: "health-workout-0")
+        let observation = SenseObservations.clipboard(text: "hello", sourceApp: nil, at: Date(timeIntervalSince1970: 0))
+        let kept = await sink.keep(observation, id: "clipboard-0")
         #expect(!kept)
         let pending = await queue.pendingRecords
         #expect(pending.isEmpty)

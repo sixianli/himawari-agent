@@ -80,7 +80,7 @@ public struct PerceptionDeletionView: View {
     }
 
     private var episodes: some View {
-        PerceptionDeletionList {
+        SenseList {
             switch model.groupsLoad {
             case .loading where model.groups.isEmpty:
                 PerceptionDeletionStatusRow(text: L.text("delete.loading"), busy: true)
@@ -96,7 +96,7 @@ public struct PerceptionDeletionView: View {
                             episodeRow(row)
                         }
                     } header: {
-                        PerceptionDeletionHeader(text: PerceptionDeletionText.dayTitle(group.day, today: model.today))
+                        SenseListHeader(text: PerceptionDeletionText.dayTitle(group.day, today: model.today))
                     }
                 }
             }
@@ -122,7 +122,7 @@ public struct PerceptionDeletionView: View {
     }
 
     private var days: some View {
-        PerceptionDeletionList {
+        SenseList {
             switch model.daysLoad {
             case .loading where model.days.isEmpty:
                 PerceptionDeletionStatusRow(text: L.text("delete.loading"), busy: true)
@@ -161,7 +161,7 @@ public struct PerceptionDeletionView: View {
     }
 
     private var kinds: some View {
-        PerceptionDeletionList {
+        SenseList {
             Section {
                 ForEach(SenseItem.allCases.filter { !$0.recordTypes.isEmpty }, id: \.self) { item in
                     Button {
@@ -200,7 +200,7 @@ struct PerceptionEpisodeDeletionView: View {
 
     var body: some View {
         SenseSheet(title: snapshot?.episode.map(PerceptionDeletionText.title) ?? L.text("delete.episode"), back: back) {
-            PerceptionDeletionList {
+            SenseList {
                 if let snapshot {
                     Section {
                         ForEach(snapshot.records) { record in
@@ -216,7 +216,7 @@ struct PerceptionEpisodeDeletionView: View {
                         }
                     } header: {
                         if let episode = snapshot.episode {
-                            PerceptionDeletionHeader(text: PerceptionDeletionText.detail(episode))
+                            SenseListHeader(text: PerceptionDeletionText.detail(episode))
                         }
                     }
                     if model.canDelete, snapshot.episode != nil {
@@ -269,7 +269,7 @@ struct PerceptionEpisodeDeletionView: View {
     }
 }
 
-struct PerceptionDeletionList<Content: View>: View {
+struct SenseList<Content: View>: View {
     let content: Content
 
     init(@ViewBuilder content: () -> Content) {
@@ -283,13 +283,13 @@ struct PerceptionDeletionList<Content: View>: View {
                 .listRowSeparatorTint(Color.hmSeparator)
         }
         .scrollContentBackground(.hidden)
-        .perceptionDeletionListStyle()
+        .senseListStyle()
     }
 }
 
 extension View {
     @ViewBuilder
-    func perceptionDeletionListStyle() -> some View {
+    func senseListStyle() -> some View {
         #if os(iOS)
         listStyle(.insetGrouped)
         #else
@@ -330,7 +330,7 @@ struct PerceptionDeletionRow: View {
     }
 }
 
-struct PerceptionDeletionHeader: View {
+struct SenseListHeader: View {
     let text: String
 
     var body: some View {

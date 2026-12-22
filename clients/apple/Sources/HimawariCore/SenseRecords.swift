@@ -121,29 +121,6 @@ public enum SenseObservations {
         return SenseObservation(type: "location.region", occurredAt: date, evidence: evidence)
     }
 
-    public static func workout(minutes: Double, start: Date, end: Date, workoutType: String?) -> SenseObservation {
-        var evidence: [String: JSONScalar] = [
-            "subtype": .string("workout"),
-            "value": .number(minutes),
-            "unit": .string("min"),
-            "startMs": SenseRecordBuilder.milliseconds(start),
-            "endMs": SenseRecordBuilder.milliseconds(end),
-        ]
-        if let workoutType, !workoutType.isEmpty { evidence["workoutType"] = .string(workoutType) }
-        return SenseObservation(type: "health.sample", occurredAt: end, evidence: evidence)
-    }
-
-    public static func healthDay(_ summary: HealthDaySummary) -> SenseObservation? {
-        var evidence: [String: JSONScalar] = [:]
-        if let asleep = summary.asleepMinutes { evidence["asleepMinutes"] = .number(Double(asleep)) }
-        if let bedAt = summary.bedAt { evidence["bedAtMs"] = SenseRecordBuilder.milliseconds(bedAt) }
-        if let wakeAt = summary.wakeAt { evidence["wakeAtMs"] = SenseRecordBuilder.milliseconds(wakeAt) }
-        if let steps = summary.steps { evidence["steps"] = .number(Double(steps)) }
-        if let resting = summary.restingHeartRate { evidence["restingHeartRate"] = .number(Double(resting)) }
-        guard !evidence.isEmpty else { return nil }
-        return SenseObservation(type: "health.day", occurredAt: summary.noon, evidence: evidence)
-    }
-
     public static func photo(assetId: String, screenshot: Bool, createdAt: Date, latitude: Double?, longitude: Double?) -> SenseObservation {
         var evidence: [String: JSONScalar] = ["assetId": .string(assetId)]
         if !screenshot, let latitude, let longitude {

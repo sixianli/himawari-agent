@@ -104,7 +104,7 @@ describe("drop raw body perception migration", () => {
       database,
       path.join(directory, "snapshot.sqlite"),
     );
-    applyMigrations(database, migrations, { snapshot });
+    applyMigrations(database, migrations.slice(0, sequence + 1), { snapshot });
 
     expect(
       database
