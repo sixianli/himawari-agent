@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
@@ -620,6 +621,69 @@ describe("iPhone 工作流", () => {
     ].map(([, name]) => name);
     expect(targets.length).toBeGreaterThan(3);
     expect(inScheme.sort()).toEqual(targets.sort());
+  });
+  describe("Mac 上编译一次、跑全部单元测试的脚本", () => {
+    const script = path.join(repositoryRoot, "clients/apple/scripts/mac-app-and-unit-tests.sh");
+    const targets = [
+      ...readFileSync(path.join(repositoryRoot, "clients/apple/Package.swift"), "utf8").matchAll(
+        /\.testTarget\(\s*name: "(\w+)"/gu,
+      ),
+    ].map(([, name]) => name);
+    const runScript = ({ built = targets, log }) => {
+      const root = mkdtempSync(path.join(tmpdir(), "mac-unit-tests-"));
+      const bin = path.join(root, "bin");
+      mkdirSync(bin);
+      writeFileSync(
+        path.join(bin, "xcodebuild"),
+        `#!/usr/bin/env bash
+set -eu
+products="${root}/derived/Build/Products"
+if [ "$1" = build-for-testing ]; then
+  mkdir -p "$products/Debug"
+  : > "$products/HimawariMac_macosx26.0-arm64.xctestrun"
+  for name in ${built.join(" ")}; do
+    mkdir "$products/Debug/$name.xctest"
+    echo "<string>__TESTROOT__/Debug/$name.xctest</string>" >> "$products/HimawariMac_macosx26.0-arm64.xctestrun"
+  done
+  exit 0
+fi
+case " $* " in *" -scheme "*)
+  echo "xcodebuild: error: Failed to build project Himawari with scheme HimawariMac.: There are no test bundles available to test."
+  exit 70 ;;
+esac
+cat <<'LOG'
+${log ?? targets.map((name) => `Test Suite '${name}.xctest' passed at now.`).join("\n")}
+LOG
+`,
+        { mode: 0o755 },
+      );
+      const result = spawnSync("bash", [script, repositoryRoot, path.join(root, "derived")], {
+        encoding: "utf8",
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+      });
+      rmSync(root, { recursive: true, force: true });
+      return result;
+    };
+
+    it("按编好的测试清单跑，不再按 scheme 找：scheme 里引用的是包里的测试，只测不编时 Xcode 找不到它们（运行 50943851762）", () => {
+      const result = runScript({});
+      expect(result.stderr).toBe("");
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain(`UNIT_TESTS_PASSED bundles=${targets.length} `);
+    });
+
+    it("少编了一个测试目标就失败，并说出是哪一个", () => {
+      const [dropped, ...built] = targets;
+      const result = runScript({ built });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(`UNIT_TESTS_NOT_BUILT: ${dropped}\n`);
+    });
+
+    it("一条都没跑到不算通过", () => {
+      const result = runScript({ log: "** TEST EXECUTE SUCCEEDED **" });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("UNIT_TESTS_NONE_RAN");
+    });
   });
   it("每个示例场景都跑苹果的无障碍审计，审计测试在 Himawari scheme 里，开跑前先把模拟器开机等它起来（I-132）", () => {
     const job = workflow.jobs["iphone-accessibility"];
