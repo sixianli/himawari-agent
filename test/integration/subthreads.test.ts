@@ -1674,7 +1674,7 @@ describe("subthreads opened by the main conversation", () => {
     expect(event).toContain("没影响：酒店前台通宵");
     expect(event).toContain(FLIGHT_BASIS);
     expect(event).toContain("这一轮你最后写的文字用户看不到");
-    expect(event).toContain("说过的，用户在等，把结果告诉用户");
+    expect(event).toContain("说过的，用户在等，调用 user_notify 把结果告诉用户");
     expect(event).not.toContain("这一轮你最后写的回答会直接显示给用户");
     await f.settle(judged);
     expect(visibility(f, judged.runId)).toBe(0);
