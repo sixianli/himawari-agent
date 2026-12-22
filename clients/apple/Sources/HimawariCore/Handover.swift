@@ -204,7 +204,7 @@ extension HandoverOutcome {
 }
 
 public enum HandoverAttachment: Sendable, Equatable {
-    case image(dataURL: String, name: String)
+    case image(Data, name: String)
     case file(Data, name: String)
 }
 
@@ -234,10 +234,9 @@ public enum HandoverPlanner {
         let name = displayName(handover)
         let text: String
         switch handover.content {
-        case let .image(data, mimeType, _):
-            let url = "data:\(mimeType);base64,\(data.base64EncodedString())"
-            guard url.utf16.count <= limits.imageCharacters else { throw HandoverPlanError.tooLarge }
-            return .conversation(.image(dataURL: url, name: name))
+        case let .image(data, _, _):
+            guard data.count <= ChatAttachmentPlanner.imageBudget(limits) else { throw HandoverPlanError.tooLarge }
+            return .conversation(.image(data, name: name))
         case let .page(url, title, body):
             let head = [title, url].compactMap { $0.flatMap { $0.isEmpty ? nil : $0 } }.joined(separator: "\n")
             text = body.flatMap { $0.isEmpty ? nil : $0 }.map { head + "\n\n" + $0 } ?? head
@@ -353,13 +352,9 @@ public final class HandoverCourier: Sendable {
         self.images = images
     }
 
-    static let widestDataURLPrefix = "data:image/jpeg;base64,".utf16.count
-
     static func imageBudget(_ handover: Handover, configuration: DeviceConfiguration) -> Int? {
         if handover.request != nil {
-            guard let limits = configuration.attachments else { return nil }
-            let prefix = widestDataURLPrefix
-            return max(0, (limits.imageCharacters - prefix) / 4 * 3)
+            return configuration.attachments.map(ChatAttachmentPlanner.imageBudget)
         }
         return configuration.limit("device.upload.file_bytes").map { Int(clamping: $0) }
     }
@@ -395,8 +390,8 @@ public final class HandoverCourier: Sendable {
                 let created = try await api.createThread(requestId: handover.threadRequestId, answerLocale: handover.answerLocale)
                 let tag: MessageAttachment
                 switch attachment {
-                case let .image(dataURL, name):
-                    let ref = try await api.uploadImage(requestId: handover.attachmentRequestId, dataURL: dataURL)
+                case let .image(data, name):
+                    let ref = try await api.uploadImage(data, name: name, requestId: handover.attachmentRequestId, threadId: created.threadId).ref
                     tag = try await withOriginal(of: original, ref: ref, name: name, threadId: created.threadId, configuration: configuration)
                 case let .file(data, name):
                     tag = try await api.uploadFile(ChatFileInMemory(data), name: name, requestId: handover.attachmentRequestId, threadId: created.threadId).attachment()
@@ -462,7 +457,7 @@ public final class HandoverCourier: Sendable {
             return .queued
         case let .server(status, code, _):
             if error.isRevoked || code == "DEVICE_NOT_PAIRED" { return .deviceRemoved }
-            if status == 413 || code == "DEVICE_UPLOAD_TOO_LARGE" { return .failed(.tooLarge) }
+            if code == "DEVICE_UPLOAD_TOO_LARGE" { return .failed(.tooLarge) }
             if status == 429 || status >= 500 || status == 408 { return .queued }
             if code == "DEVICE_SIGNATURE_CLOCK_SKEW" || error.isPending { return .queued }
             return .failed(.rejected)

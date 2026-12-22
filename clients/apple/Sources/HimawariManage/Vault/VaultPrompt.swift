@@ -76,10 +76,15 @@ struct VaultCodeSheet: View {
 
     private func decline() {
         busy = true
+        failure = nil
         Task {
             defer { busy = false }
-            _ = try? await transport.declineVaultCode(requestId: request.id)
-            done()
+            do {
+                _ = try await transport.declineVaultCode(requestId: request.id)
+                done()
+            } catch {
+                failure = M.vaultSaveFailed
+            }
         }
     }
 }

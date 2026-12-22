@@ -21,6 +21,21 @@ final class ChatOptionsTests: XCTestCase {
         for (label, option) in zip(labels, options) {
             XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !option.exists }, "the option \(label) is still shown after \(labels[1]) was picked")
         }
+        XCTAssertEqual(app.alerts.count, 0, "a pick that worked shows an alert")
+    }
+
+    func testAPickThatCouldNotBeSentSaysWhyAndTheOptionsComeBack() {
+        let app = DemoApp.launch("next-2-chat-options-unreachable")
+        let option = app.buttons["发售前一天提醒我"].firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 10), "the answer has no options")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(option, in: app), "could not scroll to the option")
+        option.tap()
+        let alert = app.alerts[SourceText.zh(module, "chat.option.unreachable")]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "nothing says why the pick was not sent")
+        alert.buttons.firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !alert.exists }, "the alert does not close")
+        XCTAssertTrue(option.waitForExistence(timeout: 5), "the options did not come back after the pick failed")
+        XCTAssertTrue(option.isEnabled, "the option cannot be tapped again after it failed")
     }
 
     func testAnAnsweredChoiceShowsWhatWasPickedAndNoLongerShowsTheOptions() {

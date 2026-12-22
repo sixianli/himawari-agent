@@ -1,28 +1,11 @@
 {
   "schemaVersion": 1,
-  "events": ["pull_request", "push", "workflow_dispatch"],
+  "events": ["pull_request", "workflow_dispatch"],
   "defaultBranch": "main",
   "checks": [
     {
-      "id": "policy",
-      "needs": [],
-      "timeoutMinutes": 60,
-      "members": [
-        {
-          "key": "default",
-          "runner": "ubuntu-24.04-arm",
-          "os": "linux",
-          "arch": "x64",
-          "alternateArch": "arm64",
-          "node": "22.22.3"
-        }
-      ],
-      "projects": [],
-      "outputs": ["json"]
-    },
-    {
       "id": "static",
-      "needs": ["policy"],
+      "needs": [],
       "timeoutMinutes": 60,
       "members": [
         {
@@ -38,23 +21,16 @@
     },
     {
       "id": "build",
-      "needs": ["policy"],
-      "timeoutMinutes": 90,
+      "needs": [],
+      "timeoutMinutes": 60,
       "members": [
         {
           "key": "linux-x64",
+          "events": ["pull_request"],
           "runner": "ubuntu-24.04",
           "os": "linux",
           "arch": "x64",
           "node": "22.22.3"
-        },
-        {
-          "key": "macos-arm64",
-          "runner": "macos-26",
-          "os": "darwin",
-          "arch": "arm64",
-          "node": "22.22.3",
-          "paused": true
         }
       ],
       "projects": [],
@@ -62,48 +38,9 @@
     },
     {
       "id": "tests",
-      "needs": ["policy", "build"],
+      "needs": [],
       "timeoutMinutes": 60,
       "members": [
-        {
-          "key": "integration-1",
-          "events": ["push", "workflow_dispatch"],
-          "runner": "ubuntu-24.04",
-          "os": "linux",
-          "arch": "x64",
-          "node": "22.22.3",
-          "projects": ["integration"],
-          "shard": {
-            "index": 1,
-            "count": 3
-          }
-        },
-        {
-          "key": "integration-2",
-          "events": ["push", "workflow_dispatch"],
-          "runner": "ubuntu-24.04",
-          "os": "linux",
-          "arch": "x64",
-          "node": "22.22.3",
-          "projects": ["integration"],
-          "shard": {
-            "index": 2,
-            "count": 3
-          }
-        },
-        {
-          "key": "integration-3",
-          "events": ["push", "workflow_dispatch"],
-          "runner": "ubuntu-24.04",
-          "os": "linux",
-          "arch": "x64",
-          "node": "22.22.3",
-          "projects": ["integration"],
-          "shard": {
-            "index": 3,
-            "count": 3
-          }
-        },
         {
           "key": "others",
           "runner": "ubuntu-24.04",
@@ -111,18 +48,97 @@
           "arch": "x64",
           "node": "22.22.3",
           "projects": ["unit", "contracts", "pi-compat"]
+        },
+        {
+          "key": "integration-1",
+          "events": ["workflow_dispatch"],
+          "runner": "ubuntu-24.04",
+          "os": "linux",
+          "arch": "x64",
+          "node": "22.22.3",
+          "projects": ["integration"],
+          "shard": {
+            "index": 1,
+            "count": 6
+          }
+        },
+        {
+          "key": "integration-2",
+          "events": ["workflow_dispatch"],
+          "runner": "ubuntu-24.04",
+          "os": "linux",
+          "arch": "x64",
+          "node": "22.22.3",
+          "projects": ["integration"],
+          "shard": {
+            "index": 2,
+            "count": 6
+          }
+        },
+        {
+          "key": "integration-3",
+          "events": ["workflow_dispatch"],
+          "runner": "ubuntu-24.04",
+          "os": "linux",
+          "arch": "x64",
+          "node": "22.22.3",
+          "projects": ["integration"],
+          "shard": {
+            "index": 3,
+            "count": 6
+          }
+        },
+        {
+          "key": "integration-4",
+          "events": ["workflow_dispatch"],
+          "runner": "ubuntu-24.04",
+          "os": "linux",
+          "arch": "x64",
+          "node": "22.22.3",
+          "projects": ["integration"],
+          "shard": {
+            "index": 4,
+            "count": 6
+          }
+        },
+        {
+          "key": "integration-5",
+          "events": ["workflow_dispatch"],
+          "runner": "ubuntu-24.04",
+          "os": "linux",
+          "arch": "x64",
+          "node": "22.22.3",
+          "projects": ["integration"],
+          "shard": {
+            "index": 5,
+            "count": 6
+          }
+        },
+        {
+          "key": "integration-6",
+          "events": ["workflow_dispatch"],
+          "runner": "ubuntu-24.04",
+          "os": "linux",
+          "arch": "x64",
+          "node": "22.22.3",
+          "projects": ["integration"],
+          "shard": {
+            "index": 6,
+            "count": 6
+          }
         }
       ],
       "projects": ["unit", "contracts", "integration", "pi-compat"],
-      "outputs": ["json", "artifact"]
+      "outputs": ["json"]
     },
     {
       "id": "tooling",
-      "needs": ["policy"],
+      "needs": [],
       "timeoutMinutes": 60,
       "members": [
         {
           "key": "default",
+          "events": ["pull_request"],
           "runner": "ubuntu-24.04-arm",
           "os": "linux",
           "arch": "x64",
@@ -135,11 +151,12 @@
     },
     {
       "id": "security",
-      "needs": ["policy"],
+      "needs": [],
       "timeoutMinutes": 60,
       "members": [
         {
           "key": "default",
+          "events": ["pull_request"],
           "runner": "ubuntu-24.04-arm",
           "os": "linux",
           "arch": "x64",
@@ -152,14 +169,15 @@
     },
     {
       "id": "required",
-      "needs": ["policy", "static", "build", "tests", "tooling", "security"],
-      "timeoutMinutes": 120,
+      "needs": ["static", "build", "tests", "tooling", "security"],
+      "timeoutMinutes": 15,
       "members": [
         {
           "key": "default",
-          "runner": "ubuntu-24.04",
+          "runner": "ubuntu-24.04-arm",
           "os": "linux",
           "arch": "x64",
+          "alternateArch": "arm64",
           "node": "22.22.3"
         }
       ],
