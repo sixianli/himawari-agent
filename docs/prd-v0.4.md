@@ -300,7 +300,7 @@ Andy 看重的：
 - Apple Watch：以后要做，排到下一版。
 - 生成图片的模型。
 - 规则带到别的 agent 里生效、按地点提醒、单独的“深度调研”功能（子线程已能做）。
-- 网页（已删，[ADR 0309](adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)）、微信和 Telegram、本地生成模型、插件市场、公开注册。
+- 网页（已删，[ADR 0309](adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)）、Telegram、微信和 LINE 的群聊（一对一要做，见 [ADR 0388](adr/0388-ask-himawari-one-to-one-from-wechat-and-line.md)）、本地生成模型、插件市场、公开注册。
 
 [↑ 回到目录](#contents)
 
