@@ -13,6 +13,7 @@ import {
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { ownMailFilePlacer } from "../../apps/agent-service/src/own-mail-files.ts";
+import { createProductionApprovalGateway } from "../../apps/agent-service/src/production-approval-gateway.ts";
 import { COMPUTER_PLACE_FILE_SCRIPT } from "../../apps/agent-service/src/production-computer-place-script.ts";
 import type {
   ProductionComputerPlacedFile,
@@ -503,11 +504,29 @@ describe("Himawari's own mailbox", () => {
         expiry: { read: async () => "2027-09-10T04:43:41.000Z" },
         clock: { now: () => built.clock.value },
       });
+      const app = createProductionApprovalGateway({
+        configuration: scope,
+        repository: built.repository,
+        authority: () => authority as never,
+        executionAuthority: () => authority as never,
+        clock: { now: () => built.clock.value },
+        access: { authorize: async () => ({ allowed: true, reasonCode: "TEST_OWNER" }) },
+        recentAuthentication: { assertRecentAuthentication: async () => ({}) as never },
+        mailboxControl: control,
+      });
+      const signedIn = {
+        ownerId: OWNER_ID,
+        subjectId: OWNER_ID,
+        deviceId: "device-1",
+        authenticatedAt: START,
+        authenticationRef: "auth-1",
+      };
+      const ask = (message: never) => app.request(signedIn as never, message);
       const read = async (type: string, payload: unknown = {}) => {
-        const snapshot = await control.query(envelope("query", type, payload));
+        const snapshot = await ask(envelope("query", type, payload));
         return gatewayV2MessageSchema.parse(snapshot).payload as Record<string, unknown>;
       };
-      return { ...built, control, read };
+      return { ...built, ask, control, read };
     }
 
     it("[ADR-0382] shows the address, whose mail counts as the owner's and when the domain runs out", async () => {
@@ -554,15 +573,15 @@ describe("Himawari's own mailbox", () => {
     });
 
     it("[ADR-0382] turning it off refuses new mail and keeps the old; turning it on takes mail again", async () => {
-      const { mailbox, control, read } = await page();
+      const { mailbox, ask, read } = await page();
       await mailbox.accept({ to: MAIN, raw: letter({ id: "a" }) });
-      await control.execute(envelope("command", "mailbox.change", { action: "pause" }));
+      await ask(envelope("command", "mailbox.change", { action: "pause" }));
       expect(await read("mailbox.read")).toMatchObject({ paused: true });
       expect(await mailbox.accept({ to: MAIN, raw: letter({ id: "b" }) })).toEqual({
         kind: "paused",
       });
       expect((await read("mailbox.mails.read", { before: null }))["mails"]).toHaveLength(1);
-      await control.execute(envelope("command", "mailbox.change", { action: "resume" }));
+      await ask(envelope("command", "mailbox.change", { action: "resume" }));
       expect(await mailbox.accept({ to: MAIN, raw: letter({ id: "b" }) })).toEqual({
         kind: "stored",
       });
