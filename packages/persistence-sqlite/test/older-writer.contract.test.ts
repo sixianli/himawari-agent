@@ -16,6 +16,7 @@ import {
   openQualifiedDatabase,
   type RehearsedMigrations,
   readMigrationLedger,
+  retiredNamesInUse,
   SQLITE_MIGRATION_ERROR_CODES,
   type SqliteDatabase,
   SqliteMigrationError,
@@ -225,6 +226,29 @@ describe("[I-261129-45rf] an older release on a newer database", () => {
     } finally {
       database.close();
     }
+  });
+
+  it("tells the deploy which retired names the running release still uses", () => {
+    const running = [
+      {
+        name: "apps/agent-service/dist/reader.js",
+        text: "SELECT note FROM demo_records ORDER BY id",
+      },
+      {
+        name: "apps/agent-service/dist/writer.js",
+        text: "INSERT INTO demo_items (id, slot) VALUES (?, ?) ON CONFLICT (slot, id) DO NOTHING",
+      },
+    ];
+
+    expect(
+      retiredNamesInUse(
+        ["demo_records", "demo_records.label", "demo_items(id,slot)", "demo_dropped"],
+        running,
+      ),
+    ).toEqual([
+      { retired: "demo_records", source: "apps/agent-service/dist/reader.js" },
+      { retired: "demo_items(id,slot)", source: "apps/agent-service/dist/writer.js" },
+    ]);
   });
 
   it("migrates without a snapshot when a copy of the database went through the same migrations", async () => {
