@@ -40,6 +40,9 @@ enum DemoScene: String, CaseIterable {
     case chatFruits = "next-17-chat-fruits"
     case chatLongAnswer = "next-17-chat-long-answer"
     case chatFileChanges = "next-18-chat-file-changes"
+    case chatAttachmentsTwo = "next-18-chat-attachments-2"
+    case chatAttachmentsFour = "next-18-chat-attachments-4"
+    case chatAttachmentsTen = "next-18-chat-attachments-10"
     case chatHeldFile = "next-19-chat-held-file"
     case herAbout = "next-6-her-about"
     case herTimers = "next-9-timers"
@@ -138,6 +141,11 @@ enum DemoScene: String, CaseIterable {
     case chatOptions = "next-2-chat-options"
     case chatOptionChosen = "next-2-chat-options-chosen"
     case chatAttach = "next-2-chat-attach"
+    case composerWords = "next-21-composer-words"
+    case composerLines = "next-21-composer-lines"
+    case composerDictating = "next-21-composer-dictating"
+    case composerWorking = "next-21-composer-working"
+    case composerFull = "next-21-composer-full"
     case sensesOverview = "19-senses-1-overview"
     case sensesIntro = "19-senses-2-intro"
     case sensesSystemPrompt = "19-senses-3-system-prompt"
@@ -197,12 +205,13 @@ enum DemoScene: String, CaseIterable {
 struct DemoSceneView: View {
     let scene: DemoScene
     @Environment(\.scenePhase) private var scenePhase
+    @State private var voice = DemoVoice(words: DemoChatFixtures.spokenWords)
 
     var body: some View {
         content
             .environment(\.listClock, DemoChatFixtures.now)
             .environment(\.stillFrames, !scene.rawValue.hasPrefix("motion-"))
-            .environment(\.chatVoice, DemoVoice())
+            .environment(\.chatVoice, voice)
             .preferredColorScheme(DemoScene.requestedColorScheme)
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
@@ -269,6 +278,12 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.longTrip())
         case .chatFileChanges:
             ChatView(store: .demo(DemoChatFixtures.changedFile()), threadId: DemoChatFixtures.osakaThreadId, fileChanges: ChatFileChangesLink.make(store: FileChangesDemo.store()))
+        case .chatAttachmentsTwo:
+            chat(DemoChatFixtures.attachments(photos: 0))
+        case .chatAttachmentsFour:
+            chat(DemoChatFixtures.attachments(photos: 2))
+        case .chatAttachmentsTen:
+            chat(DemoChatFixtures.attachments(photos: 8))
         case .chatHeldFile:
             DemoHeldFileChat()
         case .chatSending:
@@ -346,6 +361,20 @@ struct DemoSceneView: View {
                 .environment(\.chatOpensAttachSheet, true)
                 .environment(\.chatReadsPhotoLibrary, false)
                 .environment(\.chatStartsWithAttachments, DemoChatFixtures.chosenAttachments)
+        case .composerWords:
+            chat(DemoChatFixtures.answered(), draft: DemoChatFixtures.composerLine)
+        case .composerLines:
+            chat(DemoChatFixtures.answered(), draft: DemoChatFixtures.composerLines)
+        case .composerDictating:
+            chat(DemoChatFixtures.answered())
+                .environment(\.chatStartsDictating, true)
+        case .composerWorking:
+            chat(DemoChatFixtures.writingFile(), draft: DemoChatFixtures.composerLine)
+                .environment(\.chatStopRun, { _, _ in })
+        case .composerFull:
+            chat(DemoChatFixtures.answered(), draft: DemoChatFixtures.composerLine)
+                .environment(\.chatStartsReplyTo, "m2")
+                .environment(\.chatStartsWithAttachments, DemoChatFixtures.composerAttachments)
         case .chatSteps:
             chat(DemoChatFixtures.answered())
                 .environment(\.processStepsOpenAfter, 1)
@@ -429,8 +458,8 @@ struct DemoSceneView: View {
         }
     }
 
-    private func chat(_ state: DemoChatState) -> some View {
-        ChatView(store: .demo(state), threadId: DemoChatFixtures.osakaThreadId)
+    private func chat(_ state: DemoChatState, draft: String = "") -> some View {
+        ChatView(store: .demo(state), threadId: DemoChatFixtures.osakaThreadId, draft: draft)
             .environment(\.chatAttachLimits, AttachmentLimits(imageCharacters: 2_000_000, perMessage: 10, messageCharacters: 400_000, fileBytes: 209_715_200, chunkBytes: 786_048))
     }
 }

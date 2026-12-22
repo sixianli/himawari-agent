@@ -1,4 +1,4 @@
-"chat.input.placeholder" = "打字，或点麦克风说话";
+"chat.input.placeholder" = "发消息";
 "chat.send" = "发送";
 "chat.queued.sending" = "发送中";
 "chat.queued.failed" = "没发出去";
@@ -38,6 +38,7 @@
 "chat.queued.retryNow" = "现在重发";
 "chat.herPage" = "Himawari";
 "common.close" = "关闭";
+"common.cancel" = "取消";
 "attach.add" = "给 Himawari 看点东西";
 "attach.title" = "添加";
 "attach.camera" = "拍照";
@@ -63,6 +64,10 @@
 "attach.problem.location" = "没拿到位置，看看定位是否打开";
 "chat.dictate" = "听写";
 "chat.dictate.stop" = "停止听写";
+"chat.dictate.discard" = "不要这次听写";
+"chat.dictate.listening" = "在听";
+"chat.dictate.failed" = "听写没开起来，再试一次";
+"chat.dictate.denied" = "麦克风没打开，去系统设置里允许";
 "chat.stop" = "停下";
 "chat.stop.failed" = "没停下来，再试一次";
 "chat.option.chosen" = "选了";
@@ -117,10 +122,16 @@
 "background.readOnly" = "这里只能看。有话回主对话说，Himawari 会转过来。";
 "chat.bubble.her" = "Himawari 说";
 "chat.bubble.owner" = "你说";
+"chat.file.open" = "打开";
 "chat.file.openFailed" = "没能打开文件，再试一次";
 "chat.file.detail.play" = "%@ · 点开直接用";
 "place.title" = "我的位置";
 "place.open" = "在“地图”中打开";
+"chat.attachment.photo" = "照片";
+"chat.attachment.spoken" = "%@，第 %d 个，共 %d 个";
+"chat.attachment.counter" = "%d / %d";
+"chat.file.tile.unreadable" = "读不到";
+"chat.file.tile.paused" = "等联网";
 "tasks.title" = "任务";
 "tasks.empty" = "还没有交代过事";
 "tasks.round.asked" = "你说的";

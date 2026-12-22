@@ -153,6 +153,7 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "perception/deletions", signed: true },
   { method: "GET", path: "data-export/archive", signed: true },
   { method: "GET", path: "files/content/{fileId}", signed: true },
+  { method: "GET", path: "files/sent/{fileId}", signed: true },
   { method: "POST", path: "usage/report", signed: true },
   { method: "POST", path: "read-problems", signed: true },
   { method: "GET", path: "actions", signed: true },
@@ -528,6 +529,10 @@ export interface DeviceApiRouteOptions {
   readonly readFile?: (input: {
     readonly authentication: GatewayAuthenticationContext;
     readonly fileId: string;
+  }) => Promise<DeviceDownload>;
+  readonly readSentFile?: (input: {
+    readonly authentication: GatewayAuthenticationContext;
+    readonly ref: string;
   }) => Promise<DeviceDownload>;
   readonly readExecutionImage?: (input: {
     readonly authentication: GatewayAuthenticationContext;
@@ -1371,6 +1376,17 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         return sendDownload(
           reply,
           await readFile({ authentication: authenticated.authentication, fileId }),
+        );
+      });
+
+      device.get("/files/sent/:ref", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const readSentFile = options.readSentFile ?? options.rejectNotAllowed();
+        if (rawQuery(request) !== "") return options.rejectBody(400);
+        const ref = (request.params as { readonly ref: string }).ref;
+        return sendDownload(
+          reply,
+          await readSentFile({ authentication: authenticated.authentication, ref }),
         );
       });
 

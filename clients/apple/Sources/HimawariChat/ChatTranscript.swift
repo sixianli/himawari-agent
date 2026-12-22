@@ -44,6 +44,7 @@ struct ChatTranscript: View, @MainActor Equatable {
         .environment(\.writtenSoFar, { [store] itemId in store.written[itemId]?.text })
         .environment(\.chatAttachmentImage, { [store] ref in await store.attachmentImage(ref) })
         .environment(\.chatFileStatus, { [store] ref in store.fileStatus(ref) })
+        .environment(\.chatOpenSentFile, { [store] attachment in try await store.openSent(attachment) })
         .environment(\.chatPreparingProblem, { [store] messageId in store.preparingProblems[messageId].map { ChatView.describe($0) } })
         .environment(\.chatFilePreview, { [store] file in await store.previewCopy(of: file) })
         .environment(\.openURL, OpenURLAction { doors.openLink($0) })
@@ -113,10 +114,6 @@ struct TranscriptStage: View {
             + (store.offlineShown ? DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight : 0)
             + (store.shownBackgroundWork == nil ? 0 : DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight)
             + DesignTokens.Chat.puckContentGap
-    }
-
-    private var bottomInset: CGFloat {
-        110 + state.aboveComposer
     }
 
     private func farFromLatest(_ far: Bool) {
@@ -234,13 +231,14 @@ struct TranscriptStage: View {
 
 struct JumpToLatestSpot: View {
     let state: TranscriptState
+    let edge: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if state.farFromLatest {
             JumpToLatestButton { state.goToLatest() }
                 .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.horizontal, DesignTokens.Size.composerInsetX)
+                .padding(.horizontal, edge)
                 .padding(.bottom, DesignTokens.Chat.listMarkerGap)
                 .transition(reduceMotion ? .identity : .opacity)
         }

@@ -166,6 +166,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
                 .environment(\.timeRevealWidth, environment.timeRevealWidth)
                 .environment(\.chatAttachmentImage, environment.chatAttachmentImage)
                 .environment(\.chatFileStatus, environment.chatFileStatus)
+                .environment(\.chatOpenSentFile, environment.chatOpenSentFile)
                 .environment(\.chatPreparingProblem, environment.chatPreparingProblem)
                 .environment(\.chatFilePreview, environment.chatFilePreview)
                 .environment(\.fileViewerMarkdown, environment.fileViewerMarkdown)

@@ -10,7 +10,7 @@ struct TranscriptJump: Equatable {
 @MainActor
 @Observable
 final class TranscriptState {
-    var aboveComposer: CGFloat = 0
+    var bottomInset: CGFloat = 0
     var farFromLatest = false
     var flashing: String?
     var selecting: String?
