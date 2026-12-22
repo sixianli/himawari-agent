@@ -118,6 +118,7 @@ import {
   type BackgroundCommandLimits,
   ProductionBackgroundCommands,
 } from "./production-background-commands.js";
+import { BrowserFileError, type ProductionBrowserFiles } from "./production-browser-files.js";
 import {
   BROWSER_SITE_TARGET,
   BrowserToolError,
@@ -720,6 +721,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly vault?: Pick<ProductionVaultTools, "run">;
   readonly apps?: Pick<ProductionAppTools, "run">;
   readonly browser?: Pick<ProductionBrowserTools, "run">;
+  readonly browserFiles?: Pick<ProductionBrowserFiles, "save" | "read">;
   readonly settings?: Pick<ProductionSettingsTools, "run">;
   readonly skills?: Pick<ProductionSkillTools, "run">;
   readonly runSessionId?: (runId: RuntimeRequest["runId"]) => Promise<string | undefined>;
@@ -1337,6 +1339,24 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
               },
               markExternalContent: async () => {
                 await this.#options.externalContent?.mark(call.runId, BROWSER_EXTERNAL_ORIGIN);
+              },
+              saveDownload: async (download) => {
+                const key = digest([call.runId, call.toolCallId]);
+                const saveCopy = this.#options.fileRead
+                  ? this.#workflowContext(call, key, signal).saveCopy
+                  : undefined;
+                if (!this.#options.browserFiles || !saveCopy)
+                  throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
+                return this.#options.browserFiles.save({
+                  invocation: call,
+                  saveCopy,
+                  ...download,
+                });
+              },
+              readUpload: async (file) => {
+                if (!this.#options.browserFiles)
+                  throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
+                return this.#options.browserFiles.read(call, file);
               },
               ...(signal ? { signal } : {}),
             })
