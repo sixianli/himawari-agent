@@ -141,9 +141,11 @@ struct SkillDetailPage: View {
 
     private func switchSection(_ skill: OwnerSkill) -> some View {
         Section {
-            Toggle(M.skillEnabled, isOn: Binding(get: { skill.enabled }, set: { on in
-                change(skill, on ? .enable : .disable)
-            }))
+            ServerSwitch(isOn: skill.enabled) { on in
+                await change(skill, on ? .enable : .disable)
+            } label: {
+                Text(M.skillEnabled)
+            }
         } footer: {
             if skill.broken { Text(M.skillBrokenDetail).foregroundStyle(Color.hmMuted) }
         }
@@ -181,7 +183,7 @@ struct SkillDetailPage: View {
             Button(M.skillEdit) { talk(M.skillEditDraft(skill.title)) }
                 .foregroundStyle(Color.hmText)
             if skill.origin == .owner, detail?.hasBundled == true {
-                Button(M.skillReturn(.bundled)) { change(skill, .restore) }
+                Button(M.skillReturn(.bundled)) { Task { await change(skill, .restore) } }
                     .foregroundStyle(Color.hmText)
             }
         } footer: {
@@ -194,8 +196,8 @@ struct SkillDetailPage: View {
         Text(title).foregroundStyle(Color.hmMuted)
     }
 
-    private func change(_ skill: OwnerSkill, _ action: OwnerSkill.Action) {
-        Task { changeFailed = !(await store.change(name, action, reason: M.skillReason(action, skill.title))) }
+    private func change(_ skill: OwnerSkill, _ action: OwnerSkill.Action) async {
+        changeFailed = !(await store.change(name, action, reason: M.skillReason(action, skill.title)))
     }
 
     private func delete() {

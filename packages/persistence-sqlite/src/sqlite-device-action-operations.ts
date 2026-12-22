@@ -301,7 +301,8 @@ export class SqliteDeviceActionOperations {
       const queued = this.database
         .prepare(
           `SELECT id FROM device_actions
-            WHERE owner_id = ? AND agent_id = ? AND device_id = ? AND state = 'queued'
+            WHERE owner_id = ? AND agent_id = ? AND device_id = ?
+              AND (state = 'queued' OR (state = 'delivered' AND action_kind = 'READ'))
               AND expires_at > ?
             ORDER BY created_at, id LIMIT ?`,
         )

@@ -67,8 +67,7 @@ struct MacMainView: View {
     private func detail(chat: ChatStore) -> some View {
         switch main.selection ?? .chat {
         case .chat:
-            MainChatPane(model: main.app, chat: chat, draft: main.draft.text, openSkill: { main.openSkill($0) })
-                .id(main.draft.id)
+            MainChatPane(model: main.app, chat: chat, openSkill: { main.openSkill($0) })
                 .frame(maxWidth: DesignTokens.Mac.chatColumnMaxWidth)
                 .frame(maxWidth: .infinity)
                 .navigationTitle(L.text("sidebar.chat"))

@@ -7,24 +7,22 @@ import SwiftUI
 public struct MainChatPane: View {
     private let model: AppModel
     private let chat: ChatStore
-    private let draft: String
     private let openSkill: ((String) -> Void)?
     @State private var lookup: MainThreadLookup
     @State private var lookupAttempt = 0
     @Environment(\.scenePhase) private var scenePhase
 
-    public init(model: AppModel, chat: ChatStore, draft: String = "", openSkill: ((String) -> Void)? = nil) {
+    public init(model: AppModel, chat: ChatStore, openSkill: ((String) -> Void)? = nil) {
         self.openSkill = openSkill
         self.model = model
         self.chat = chat
-        self.draft = draft
         _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey), store: model.deviceStore))
     }
 
     public var body: some View {
         Group {
             if let mainThreadId = lookup.threadId {
-                ChatView(store: chat, threadId: mainThreadId, draft: draft)
+                ChatView(store: chat, threadId: mainThreadId)
                     .environment(\.chatStopRun, stopRun)
                     .environment(\.chatStopBackground, stopBackground)
                     .environment(\.chatChooseOption, chooseOption)

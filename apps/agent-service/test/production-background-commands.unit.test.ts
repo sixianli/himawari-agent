@@ -218,6 +218,64 @@ describe("ProductionBackgroundCommands", () => {
     expect(background.held(bash.runId)).toEqual([]);
   });
 
+  it("[ADR-0351] tells the round once that a running command is cut off by a release change", async () => {
+    const { background, receipt } = commands();
+    const work = controlled();
+    const notices: RuntimeBackgroundCommandNotice[] = [];
+    background.subscribe(bash.runId, (notice) => {
+      notices.push(notice);
+      return true;
+    });
+    const taskRef = taskRefOf(await background.run(bash, undefined, work.execute, receipt));
+    background.interruptRun(bash.runId);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({ taskRef });
+    expect(notices[0]?.modelContent).toContain("npm test");
+    expect(notices[0]?.modelContent).toContain("命令被中断，结果没有拿到");
+    expect(notices[0]?.modelContent).toContain("不要假装知道结果");
+    expect(work.signal()?.aborted).toBe(true);
+    await expect(background.settled(bash.runId)).resolves.toMatchObject([
+      { taskRef, outcome: "interrupted", delivered: true },
+    ]);
+    expect(notices).toHaveLength(1);
+  });
+
+  it("[ADR-0351] REVERSE: says nothing about a command that already ended", async () => {
+    const { background, receipt } = commands();
+    const work = controlled();
+    const notices: RuntimeBackgroundCommandNotice[] = [];
+    background.subscribe(bash.runId, (notice) => {
+      notices.push(notice);
+      return true;
+    });
+    await background.run(bash, undefined, work.execute, receipt);
+    work.resolve(finished("exit 0"));
+    await background.settled(bash.runId);
+    background.interruptRun(bash.runId);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.modelContent).toContain("exit 0");
+  });
+
+  it("[ADR-0351] REVERSE: leaves the commands of another round running", async () => {
+    const { background, receipt } = commands();
+    const mine = controlled();
+    const others = controlled();
+    const otherRun = { ...bash, runId: "run-other" } as RuntimeToolInvocation;
+    const notices: RuntimeBackgroundCommandNotice[] = [];
+    background.subscribe(otherRun.runId, (notice) => {
+      notices.push(notice);
+      return true;
+    });
+    await background.run(bash, undefined, mine.execute, receipt);
+    await background.run(otherRun, undefined, others.execute, receipt);
+    background.interruptRun(bash.runId);
+    expect(mine.signal()?.aborted).toBe(true);
+    expect(others.signal()?.aborted).toBe(false);
+    expect(background.running(otherRun.runId)).toBe(1);
+    expect(notices).toHaveLength(0);
+    await background.stopRun(otherRun.runId);
+  });
+
   it("[BG-2] keeps running after the caller's signal ends once the command is in the background", async () => {
     const { background, receipt } = commands();
     const command = controlled();

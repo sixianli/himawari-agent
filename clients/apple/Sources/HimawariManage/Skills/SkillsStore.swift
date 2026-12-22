@@ -104,17 +104,11 @@ public final class SkillsStore {
 
     public func change(_ name: String, _ action: OwnerSkill.Action, version: Int? = nil, reason: String) async -> Bool {
         guard !working.contains(name) else { return true }
-        let before = skills
         working.insert(name)
         defer { working.remove(name) }
-        if let index = skills.firstIndex(where: { $0.name == name }) {
-            if action == .enable { skills[index].enabled = true }
-            if action == .disable { skills[index].enabled = false }
-        }
         do {
             try await send(name, action, version, reason)
         } catch {
-            skills = before
             return false
         }
         await load()

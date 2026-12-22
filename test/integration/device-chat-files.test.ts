@@ -30,6 +30,17 @@ function memoryExport(): Buffer {
   return Buffer.from(`${lines.join("\n")}\n`);
 }
 
+function photoOriginal(length: number): Buffer {
+  const pieces: Buffer[] = [];
+  for (let index = 0; index * 32 < length; index++)
+    pieces.push(createHash("sha256").update(`photo:${index}`).digest());
+  return Buffer.concat(pieces).subarray(0, length);
+}
+
+function encodedByTheApp(body: Record<string, unknown>): string {
+  return JSON.stringify(body).replaceAll("/", "\\/");
+}
+
 async function withFiles() {
   const h = await harness({
     chatAttachments: { images: true },
@@ -159,6 +170,62 @@ describe("[ATTACH] 文件原样分块上传、能续传", () => {
     await h.repository.close();
   });
 
+  it.each([
+    ["照片原图", photoOriginal],
+    ["编码后全是斜杠的内容", (length: number) => Buffer.alloc(length, 0xff)],
+  ])(
+    "手机把 / 写成 \\/ 时，正好装满一块的%s也收下（事故 I-261222-lc2c）",
+    async (_name, content) => {
+      const { h, client } = await withFiles();
+      const { chunkBytes } = (await begin(h, client, Buffer.from("x"))).json() as {
+        chunkBytes: number;
+      };
+      const file = content(chunkBytes + 1000);
+      const started = await begin(h, client, file, { requestId: "CCCCCCCCCCCCCCCCCCCCCC" });
+      const { uploadId } = started.json() as { uploadId: string };
+      for (let offset = 0; offset < file.length; offset += chunkBytes) {
+        const body = encodedByTheApp({
+          uploadId,
+          offset,
+          data: file.subarray(offset, offset + chunkBytes).toString("base64"),
+        });
+        if (offset === 0)
+          expect(body.length).toBeGreaterThan(
+            h.configuration.current.limits["device.request.body_bytes"],
+          );
+        const sent = await send(
+          h,
+          signedRequest(h, client, {
+            method: "POST",
+            path: "/api/device/v1/files/chunk",
+            body,
+          }),
+        );
+        expect(sent.statusCode, sent.body).toBe(200);
+      }
+      const done = await post(h, client, "complete", { uploadId });
+      expect(done.statusCode, done.body).toBe(201);
+      expect(done.json()).toMatchObject({ bytes: file.length });
+      await h.repository.close();
+    },
+  );
+
+  it("反向：一块里的内容超过说好的大小，照样拒收", async () => {
+    const { h, client } = await withFiles();
+    const file = photoOriginal(1_000_000);
+    const { uploadId, chunkBytes } = (await begin(h, client, file)).json() as {
+      uploadId: string;
+      chunkBytes: number;
+    };
+    const sent = await post(h, client, "chunk", {
+      uploadId,
+      offset: 0,
+      data: file.subarray(0, chunkBytes + 3).toString("base64"),
+    });
+    expect(sent.statusCode).toBe(413);
+    await h.repository.close();
+  });
+
   it("反向：内容和开始时说的指纹对不上，不收下，要从头再传", async () => {
     const { h, client } = await withFiles();
     const file = Buffer.from("合同第一页\n");
@@ -174,6 +241,57 @@ describe("[ATTACH] 文件原样分块上传、能续传", () => {
       error: { code: "DEVICE_UPLOAD_DIGEST_MISMATCH", received: 0 },
     });
     expect((await begin(h, client, file)).json()).toMatchObject({ received: 0 });
+    await h.repository.close();
+  });
+
+  it("照片也分块传：断了从收到的地方接着传，传完存成模型能看的图片，内容一字节不差", async () => {
+    const { h, client } = await withFiles();
+    const photo = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), photoOriginal(700_000)]);
+    const asImage = { name: "photo.jpg", as: "image" };
+    const { uploadId } = (await begin(h, client, photo, asImage)).json() as { uploadId: string };
+    const piece = (offset: number, length: number) =>
+      post(h, client, "chunk", {
+        uploadId,
+        offset,
+        data: photo.subarray(offset, offset + length).toString("base64"),
+      });
+    expect((await piece(0, 200_000)).json()).toEqual({ received: 200_000 });
+    expect((await begin(h, client, photo, asImage)).json()).toMatchObject({
+      uploadId,
+      received: 200_000,
+    });
+    expect((await piece(200_000, photo.length)).statusCode).toBe(200);
+    const done = await post(h, client, "complete", { uploadId });
+    expect(done.statusCode, done.body).toBe(201);
+    const result = done.json() as Record<string, unknown>;
+    expect(result).toMatchObject({ kind: "image", original: null, bytes: photo.length });
+    const payload = await h.repository.payloadStore(ownerId, agentId).get(result["ref"] as never);
+    expect(payload?.contentType).toBe("text/x-himawari-image");
+    expect(await h.readText(result["ref"] as string)).toBe(
+      `data:image/jpeg;base64,${photo.toString("base64")}`,
+    );
+    expect((await post(h, client, "complete", { uploadId })).json()).toEqual(result);
+    await h.repository.close();
+  });
+
+  it("反向：不是图片的内容、超过图片上限的、写错用途的，都不当照片收下", async () => {
+    const { h, client } = await withFiles();
+    const text = Buffer.from("这不是照片\n");
+    const { uploadId } = (await begin(h, client, text, { as: "image" })).json() as {
+      uploadId: string;
+    };
+    await post(h, client, "chunk", { uploadId, offset: 0, data: text.toString("base64") });
+    const done = await post(h, client, "complete", { uploadId });
+    expect(done.statusCode).toBe(415);
+    expect(done.json()).toMatchObject({ error: { code: "DEVICE_FILE_IMAGE_UNREADABLE" } });
+    const config = await send(
+      h,
+      signedRequest(h, client, { method: "GET", path: "/api/device/v1/config" }),
+    );
+    const { imageCharacters } = config.json()["attachments"] as { imageCharacters: number };
+    const large = await begin(h, client, text, { as: "image", bytes: imageCharacters });
+    expect(large.statusCode).toBe(413);
+    expect((await begin(h, client, text, { as: "video" })).statusCode).toBe(400);
     await h.repository.close();
   });
 
