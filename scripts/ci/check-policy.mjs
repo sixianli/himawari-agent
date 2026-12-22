@@ -1480,6 +1480,16 @@ export function baseTrackedFiles(root, baseSha) {
 }
 
 export const VITEST_EXIT_TRACE = "scripts/ci/vitest-exit-trace.mjs";
+export const VITEST_MIGRATION_BUDGET = "scripts/ci/vitest-migration-budget.mjs";
+const migrationBudgetProjects = new Set([
+  "unit",
+  "contracts",
+  "e2e",
+  "pi-compat",
+  "admin-cli",
+  "node-services",
+  "workspace-scaffolds",
+]);
 
 export function validateVitestProjects(policy, config) {
   validatePolicy(policy);
@@ -1505,8 +1515,15 @@ export function validateVitestProjects(policy, config) {
     assert(
       !test.testNamePattern &&
         !test.only &&
-        (test.setupFiles ?? []).every((file) => file === VITEST_EXIT_TRACE),
+        (test.setupFiles ?? []).every((file) =>
+          [VITEST_EXIT_TRACE, VITEST_MIGRATION_BUDGET].includes(file),
+        ),
       `Unexpected test selection or setup: ${test.name}`,
+    );
+    assert(
+      (test.setupFiles ?? []).includes(VITEST_MIGRATION_BUDGET) ===
+        migrationBudgetProjects.has(test.name),
+      `TEST_MIGRATION_BUDGET_NOT_ENFORCED Vitest project must load ${VITEST_MIGRATION_BUDGET} exactly when its tests keep the 5 second limit: ${test.name}`,
     );
     projects.set(test.name, test);
   }
