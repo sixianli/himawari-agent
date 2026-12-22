@@ -1880,6 +1880,13 @@ export async function startTenantRuntime(
           code: stableErrorCode(error),
           ...siteField(error),
         });
+      const conversationEmbeddingSkipped = (error: unknown) =>
+        writeServiceDiagnostic(errorOutput, {
+          component: "agent-service",
+          event: "conversation-embedding.skipped",
+          code: stableErrorCode(error),
+          ...siteField(error),
+        });
       const turnProtector = protector;
       const conversationTurns = turnProtector
         ? new ConversationTurnService({
@@ -1896,7 +1903,7 @@ export async function startTenantRuntime(
             embeddableClassifications: memoryComposition.projection.embeddableClassifications,
             minimumSimilarity: memoryComposition.projection.minimumSimilarity,
             queryChunkChars: memoryComposition.profile.queryChunkChars,
-            onEmbeddingFailure: conversationTurnFailure,
+            onEmbeddingFailure: conversationEmbeddingSkipped,
             onIndexFailure: conversationTurnFailure,
             timeZone: ownerTimeZone,
             now: () => clock.now(),
