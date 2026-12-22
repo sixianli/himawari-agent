@@ -61,15 +61,15 @@ function argumentsOf(value: unknown): Readonly<Record<string, unknown>> {
 
 export function chatToolClient(options: {
   readonly session: string;
-  readonly system: string;
-  readonly tools: readonly RuntimeToolDescriptor[];
+  readonly system?: string;
+  readonly tools?: readonly RuntimeToolDescriptor[];
 }) {
   const gateway = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
   const model =
     process.env["EVAL_MODEL"]?.trim() ||
     process.env["EVAL_CHAT_MODEL"]?.trim() ||
     OPENCODE_GO_MODEL;
-  const tools = options.tools.map((tool) => {
+  const tools = (options.tools ?? []).map((tool) => {
     if (!("parameters" in tool) || !("description" in tool))
       throw new Error(`EVAL_TOOL_NOT_DESCRIBED ${tool.name}`);
     const { name, description, parameters } = tool;
@@ -111,9 +111,11 @@ export function chatToolClient(options: {
         model,
         temperature: 0,
         max_tokens: MAX_OUTPUT_TOKENS.chat,
-        tools: tools.map((tool) => ({ type: "function", function: tool })),
+        ...(tools.length > 0
+          ? { tools: tools.map((tool) => ({ type: "function", function: tool })) }
+          : {}),
         messages: [
-          { role: "system", content: options.system },
+          ...(options.system ? [{ role: "system", content: options.system }] : []),
           ...turns.map((turn) => {
             if ("raw" in turn) return turn.raw;
             return turn.role === "tool"
@@ -160,12 +162,22 @@ export function chatToolClient(options: {
         model,
         max_tokens: MAX_OUTPUT_TOKENS.messages,
         cache_control: { type: "ephemeral" },
-        system: [{ type: "text", text: options.system, cache_control: { type: "ephemeral" } }],
-        tools: tools.map(({ name, description, parameters }) => ({
-          name,
-          description,
-          input_schema: parameters,
-        })),
+        ...(options.system
+          ? {
+              system: [
+                { type: "text", text: options.system, cache_control: { type: "ephemeral" } },
+              ],
+            }
+          : {}),
+        ...(tools.length > 0
+          ? {
+              tools: tools.map(({ name, description, parameters }) => ({
+                name,
+                description,
+                input_schema: parameters,
+              })),
+            }
+          : {}),
         messages: sent,
       },
     );

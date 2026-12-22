@@ -1,6 +1,6 @@
 {
   "schema": "himawari-eval-suite.v1",
-  "title": "做梦：漏记的补上没有、过时的改了没有、重复的合并没有、不该动的有没有乱动",
+  "title": "做梦：漏记的补上没有、过时的改了没有、重复的合并没有、不该动的有没有乱动、记歪的有没有照原话改",
   "features": ["memory"],
   "set": "capability",
   "cost": "model",
@@ -21,5 +21,9 @@
     "trials": 3,
     "budgetUsd": 0.1
   },
-  "judges": ["scripts/evals/memory-dream-score.mjs", "scripts/evals/memory-dream-live.eval.ts"]
+  "judges": [
+    "scripts/evals/chat-tool-client.ts",
+    "scripts/evals/memory-dream-score.mjs",
+    "scripts/evals/memory-dream-live.eval.ts"
+  ]
 }

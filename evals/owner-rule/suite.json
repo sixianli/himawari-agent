@@ -31,7 +31,8 @@
   ],
   "judges": [
     "scripts/evals/owner-rule-live.eval.ts",
-    "scripts/evals/owner-rule-score.ts"
+    "scripts/evals/owner-rule-score.ts",
+    "scripts/evals/main-thread-eval.ts"
   ],
   "weekly": true,
   "run": {

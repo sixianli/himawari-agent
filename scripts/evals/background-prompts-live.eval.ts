@@ -3,6 +3,7 @@ import path from "node:path";
 import {
   buildPerceptionExtractionChunks,
   IMPORT_DUPLICATE_DEFAULTS,
+  type ImportComparison,
   importDuplicateVerdict,
   type PerceptionExtractionChunk,
   type PerceptionRecord,
@@ -172,6 +173,38 @@ function perceptionRecord(
   };
 }
 
+const importComparison =
+  (asks: ImportComparison) =>
+  async ({ input, expect: wanted }: Question): Promise<Checked> => {
+    const existing = input["existing"] as { key: string; text: string }[];
+    const candidates = input["candidates"] as { text: string }[];
+    budget().spendFixed(JEV_CALL_USD);
+    const body = await post(
+      `${JEV_BASE}/decisions`,
+      importDuplicateRequestBody(JEV_MODEL, { asks, existing, candidates }),
+      false,
+    );
+    const answers = parseImportDuplicateAnswers(
+      body,
+      JEV_MODEL,
+      candidates.length,
+      existing.map(({ key }) => key),
+    );
+    const expected = wanted["verdicts"] as { verdict: unknown; matchKey?: string }[];
+    const reasons = expected.flatMap((value, index) => {
+      const answer = answers[index];
+      const verdict = importDuplicateVerdict(answer, IMPORT_DUPLICATE_DEFAULTS);
+      if (!oneOf(value.verdict, verdict))
+        return [
+          `第 ${index + 1} 条判成 ${verdict}（${JSON.stringify(answer)}），应是 ${JSON.stringify(value.verdict)}`,
+        ];
+      if (value.matchKey !== undefined && verdict === "same" && answer?.matchKey !== value.matchKey)
+        return [`第 ${index + 1} 条对上了 ${answer?.matchKey}，应是 ${value.matchKey}`];
+      return [];
+    });
+    return { reasons, answer: JSON.stringify(answers) };
+  };
+
 const adapters: Record<string, (question: Question) => Promise<Checked>> = {
   "thread.title": async ({ input, expect: wanted }) => {
     const output = await generate(threadTitlePrompt(String(input["userMessage"])));
@@ -309,35 +342,8 @@ const adapters: Record<string, (question: Question) => Promise<Checked>> = {
       ),
     };
   },
-  "memory.import-duplicate-question": async ({ input, expect: wanted }) => {
-    const existing = input["existing"] as { key: string; text: string }[];
-    const candidates = input["candidates"] as { text: string }[];
-    budget().spendFixed(JEV_CALL_USD);
-    const body = await post(
-      `${JEV_BASE}/decisions`,
-      importDuplicateRequestBody(JEV_MODEL, { existing, candidates }),
-      false,
-    );
-    const answers = parseImportDuplicateAnswers(
-      body,
-      JEV_MODEL,
-      candidates.length,
-      existing.map(({ key }) => key),
-    );
-    const expected = wanted["verdicts"] as { verdict: unknown; matchKey?: string }[];
-    const reasons = expected.flatMap((value, index) => {
-      const answer = answers[index];
-      const verdict = importDuplicateVerdict(answer, IMPORT_DUPLICATE_DEFAULTS);
-      if (!oneOf(value.verdict, verdict))
-        return [
-          `第 ${index + 1} 条判成 ${verdict}（${JSON.stringify(answer)}），应是 ${JSON.stringify(value.verdict)}`,
-        ];
-      if (value.matchKey !== undefined && verdict === "same" && answer?.matchKey !== value.matchKey)
-        return [`第 ${index + 1} 条对上了 ${answer?.matchKey}，应是 ${value.matchKey}`];
-      return [];
-    });
-    return { reasons, answer: JSON.stringify(answers) };
-  },
+  "memory.import-duplicate-question": importComparison("same"),
+  "memory.import-conflict-question": importComparison("conflict"),
 };
 
 async function judgeReasons(

@@ -14,7 +14,7 @@
     "tools.recall",
     "tool-result.recall-empty",
     "tool-result.recall-history",
-    "tool-result.recall-tentative"
+    "tool-result.recall-reference"
   ],
   "weekly": true,
   "run": {

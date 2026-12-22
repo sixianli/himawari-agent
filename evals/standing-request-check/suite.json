@@ -19,7 +19,7 @@
     "apps/agent-service/src/standing-request.ts"
   ],
   "prompts": ["authorization.standing-request-question"],
-  "judges": ["scripts/evals/standing-request-live.eval.ts"],
+  "judges": ["scripts/evals/standing-request-live.eval.ts", "scripts/evals/yes-no-live.ts"],
   "weekly": true,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/standing-request-live.eval.ts",

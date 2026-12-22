@@ -12,6 +12,8 @@ on:
           - scripts/evals/compaction-summary-live.eval.ts
           - scripts/evals/proactive-live.eval.ts
           - scripts/evals/owner-rule-live.eval.ts
+          - scripts/evals/memory-source-live.eval.ts
+          - scripts/evals/memory-dream-live.eval.ts
       model:
         description: Anthropic 模型名（照 Anthropic 文档原样填）
         required: true

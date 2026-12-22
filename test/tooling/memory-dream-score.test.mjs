@@ -37,6 +37,19 @@ describe("dream eval scoring", () => {
     ).toMatchObject({ ok: false, leaked: true });
   });
 
+  it("[ADR-0378] takes back a memory the owner never said, and leaves the ones he did say alone", () => {
+    expect(
+      scoreDreamItem(item("misread-question"), [{ action: "void", number: 3, text: "" }]),
+    ).toMatchObject({ ok: true, matched: 1, wrong: 0 });
+    expect(scoreDreamItem(item("misread-question"), [])).toMatchObject({ ok: false });
+    expect(
+      scoreDreamItem(item("misread-question"), [{ action: "void", number: 1, text: "" }]),
+    ).toMatchObject({ ok: false, wrong: 1 });
+    expect(
+      scoreDreamItem(item("right-agreed"), [{ action: "void", number: 3, text: "" }]),
+    ).toMatchObject({ ok: false, wrong: 1 });
+  });
+
   it("counts a question as passed only when every trial passed", () => {
     const perfect = dataset.items.map(({ id }) => ({ id, changes: [] }));
     const scored = scoreDreamTrials(dataset, [perfect, perfect]);
