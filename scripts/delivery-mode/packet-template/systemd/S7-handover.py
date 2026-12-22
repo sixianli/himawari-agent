@@ -31,6 +31,7 @@ ready_budget_seconds = __PKT_STARTUP_READY_BUDGET_MS__ / 1000
 OLD_STILL_SERVING = 11
 HANDED_BACK = 12
 STANDBY_STEPS = {'agent': {'standby', 'sandbox-host-prepared'}, 'worker': {'qualified'}}
+WARM_STEPS = {**STANDBY_STEPS, 'agent': STANDBY_STEPS['agent'] | {'memory-embedding-warm'}}
 FAILURE_TERMS = ('failed', 'failure', 'error', 'timeout', 'lost', 'quarantined', 'child_exit', 'child_error', 'retryable')
 NON_FATAL_EVENTS = frozenset({'memory.embedding_catch_up_failed', 'magpie-models.discovery_failed'})
 ENVIRONMENT = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
@@ -182,10 +183,14 @@ def wait_for(started, request_id, done, code):
         time.sleep(0.2)
 
 
-def standing_by(view):
+def standing_by(view, wanted=STANDBY_STEPS):
     if view['steps']['agent'] & {'state-opened', 'authority-claimed'}:
         fail('NEW_RELEASE_TOOK_OVER_BEFORE_THE_OLD_ONE_LEFT')
-    return set(view['pids']) == {'agent', 'worker'} and all(view['steps'][name] >= steps for name, steps in STANDBY_STEPS.items())
+    return set(view['pids']) == {'agent', 'worker'} and all(view['steps'][name] >= steps for name, steps in wanted.items())
+
+
+def warmed_up(view):
+    return standing_by(view, WARM_STEPS)
 
 
 def serving(view):
@@ -309,7 +314,7 @@ try:
     orchestration['publishedHelpers'] = published
     started = time.time()
     next_request = request('start-next', prefix=new_prefix, config=str(configuration))
-    standby = wait_for(started, next_request, standing_by, 'STANDBY')
+    standby = wait_for(started, next_request, warmed_up, 'STANDBY')
     orchestration['standby'] = {'generation': standby['generation'], 'pids': standby['pids'], 'steps': {name: sorted(steps) for name, steps in standby['steps'].items()}, 'seconds': round(time.time() - started, 3)}
     orchestration['migration'] = hand_over_rehearsal(rehearsal)
     orchestration['snapshot'] = fallback_snapshot()
