@@ -111,6 +111,7 @@ import { SqliteModelRequestTextOperations } from "./sqlite-model-request-text-op
 import { SqliteModelRouteAlertOperations } from "./sqlite-model-route-alert-operations.ts";
 import { SqliteModelUsageOperations } from "./sqlite-model-usage-operations.ts";
 import { SqliteLedgerObservationOperations } from "./sqlite-observation-operations.ts";
+import { SqliteOwnMailboxOperations } from "./sqlite-own-mailbox-operations.ts";
 import { SqliteOwnerPreferencesOperations } from "./sqlite-owner-preferences-operations.ts";
 import { SqliteOwnerRuleOperations } from "./sqlite-owner-rule-operations.ts";
 import { SqliteOwnerTimeZoneOperations } from "./sqlite-owner-time-zone-operations.ts";
@@ -415,6 +416,7 @@ export class SqliteDurableOperations {
   private readonly ownerRules: SqliteOwnerRuleOperations;
   private readonly inbox: SqliteInboxOperations;
   private readonly mainThreadReviews: SqliteMainThreadReviewOperations;
+  private readonly ownMailbox: SqliteOwnMailboxOperations;
   private readonly subthreads: SqliteSubthreadOperations;
   private readonly correctionReview: SqliteCorrectionReviewOperations;
   private readonly memoryCaptureBacklog: SqliteMemoryCaptureBacklogOperations;
@@ -526,6 +528,7 @@ export class SqliteDurableOperations {
       fail,
       assertDiskHeadroom,
     );
+    this.ownMailbox = new SqliteOwnMailboxOperations(database, fail, assertDiskHeadroom);
     this.subthreads = new SqliteSubthreadOperations(database, fail, assertDiskHeadroom);
     this.correctionReview = new SqliteCorrectionReviewOperations(
       database,
@@ -778,6 +781,7 @@ export class SqliteDurableOperations {
       return this.developerMetrics.execute(operation, payload);
     if (operation.startsWith("ownerRule.")) return this.ownerRules.execute(operation, payload);
     if (operation.startsWith("inbox.")) return this.inbox.execute(operation, payload);
+    if (operation.startsWith("ownMailbox.")) return this.ownMailbox.execute(operation, payload);
     if (operation.startsWith("mainThreadReview."))
       return this.mainThreadReviews.execute(operation, payload);
     if (operation.startsWith("subthread.")) return this.subthreads.execute(operation, payload);

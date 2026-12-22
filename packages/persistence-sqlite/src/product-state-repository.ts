@@ -58,6 +58,7 @@ import type {
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
   OwnerTimeZoneStorePort,
+  OwnMailboxStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
@@ -698,6 +699,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   mainThreadReviews(): MainThreadReviewStorePort {
     return this.durable.mainThreadReviews();
+  }
+
+  ownMailbox(): OwnMailboxStorePort {
+    return this.durable.ownMailbox();
   }
 
   missedRecords(): MissedRecordStorePort {

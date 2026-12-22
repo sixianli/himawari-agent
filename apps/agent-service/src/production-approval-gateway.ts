@@ -54,6 +54,10 @@ import {
   type ProductionLoginDevicesControl,
 } from "./production-login-devices-control.js";
 import {
+  PRODUCTION_MAILBOX_OPERATIONS,
+  type ProductionMailboxControl,
+} from "./production-mailbox-control.js";
+import {
   PRODUCTION_MCP_CONNECTION_OPERATIONS,
   type ProductionMcpConnectionsControl,
 } from "./production-mcp-connections-control.js";
@@ -159,6 +163,7 @@ export function createProductionApprovalGateway(options: {
   readonly mcpConnectionsControl?: ProductionMcpConnectionsControl;
   readonly perceptionControl?: Pick<ProductionPerceptionControl, "query" | "execute">;
   readonly timerControl?: Pick<ProductionTimerControl, "query" | "execute">;
+  readonly mailboxControl?: Pick<ProductionMailboxControl, "query" | "execute">;
   readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
   readonly spokenControl?: Pick<ProductionSpokenDecisions, "query" | "execute">;
   readonly onApprovalResolved?: (approval: ApprovalRequest) => Promise<void>;
@@ -242,10 +247,13 @@ export function createProductionApprovalGateway(options: {
                                               : query.type.startsWith("timers.") &&
                                                   options.timerControl
                                                 ? options.timerControl.query(query)
-                                                : query.type.startsWith("actions.") &&
-                                                    options.actionControl
-                                                  ? options.actionControl.query(query)
-                                                  : searchAuthorization.query(query),
+                                                : query.type.startsWith("mailbox.") &&
+                                                    options.mailboxControl
+                                                  ? options.mailboxControl.query(query)
+                                                  : query.type.startsWith("actions.") &&
+                                                      options.actionControl
+                                                    ? options.actionControl.query(query)
+                                                    : searchAuthorization.query(query),
       async *subscribe({ authentication, signal }) {
         let previous: string | undefined;
         while (!signal?.aborted) {
@@ -386,6 +394,8 @@ export function createProductionApprovalGateway(options: {
           return options.spokenControl.execute(command);
         if (command.type.startsWith("timers.") && options.timerControl)
           return options.timerControl.execute(command);
+        if (command.type.startsWith("mailbox.") && options.mailboxControl)
+          return options.mailboxControl.execute(command);
         if (command.type.startsWith("actions.") && options.actionControl)
           return options.actionControl.execute(command, authentication);
         if (command.type.startsWith("app.") && options.appReportControl)
@@ -437,6 +447,7 @@ export function createProductionApprovalGateway(options: {
       ...(options.mcpConnectionsControl ? PRODUCTION_MCP_CONNECTION_OPERATIONS : []),
       ...(options.perceptionControl ? PRODUCTION_PERCEPTION_OPERATIONS : []),
       ...(options.timerControl ? PRODUCTION_TIMER_OPERATIONS : []),
+      ...(options.mailboxControl ? PRODUCTION_MAILBOX_OPERATIONS : []),
       ...(options.actionControl ? PRODUCTION_ACTION_OPERATIONS : []),
       ...(options.spokenControl ? PRODUCTION_SPOKEN_DECISION_OPERATIONS : []),
     ],

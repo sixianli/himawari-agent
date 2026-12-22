@@ -34,6 +34,13 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herTimerCondition = "next-9-timer-condition"
     case herTimersConditionDone = "next-9-timers-condition-done"
     case herNoTimers = "next-9-her-no-timers"
+    case herMailbox = "next-20-mailbox"
+    case herMailboxOff = "next-20-mailbox-off"
+    case herMailboxReceived = "next-20-mailbox-received"
+    case herMailboxEmpty = "next-20-mailbox-received-empty"
+    case herMailboxForwarded = "next-20-mailbox-forwarded"
+    case herMailboxStranger = "next-20-mailbox-stranger"
+    case herNoMailbox = "next-20-her-no-mailbox"
     case herName = "next-10-her-name"
     case herModel = "next-10-her-model"
     case herTransfer = "next-10-her-transfer"
@@ -158,6 +165,20 @@ public struct ManageDemoView: View {
             her([.timers], timers: .demo(TimersStore.demoTimers().filter { $0.kind == .condition && !$0.isShown }))
         case .herNoTimers:
             her([], timers: TimersStore(timers: nil))
+        case .herMailbox:
+            her([.mailbox])
+        case .herMailboxOff:
+            her([], mailbox: .demo(paused: true))
+        case .herMailboxReceived:
+            her([.mailbox, .mailboxReceived])
+        case .herMailboxEmpty:
+            her([.mailbox, .mailboxReceived], mailbox: .demo(letters: []))
+        case .herMailboxForwarded:
+            her([.mailbox, .mailboxReceived, .mailboxLetter(MailboxStore.demoForwardedId)])
+        case .herMailboxStranger:
+            her([.mailbox, .mailboxReceived, .mailboxLetter(MailboxStore.demoStrangerId)])
+        case .herNoMailbox:
+            her([], mailbox: MailboxStore(gateway: ManageGateway(transport: NoTransport())))
         case .herName:
             her([.personalization, .name], personal: true)
         case .herModel:
@@ -254,12 +275,13 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = [], fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = [], fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) -> some View {
         HerPage(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(allowances: allowances),
             quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
             timers: timers,
+            mailbox: mailbox,
             doneActions: doneActions,
             personal: personal ? ManageDemo.personalStore() : nil,
             files: fileStore ?? OwnerFilesStore(files: files),
@@ -359,6 +381,67 @@ extension DoneActionsStore {
             DoneAction(entryId: demoRuleId, threadId: "thread-mail-rules", threadTitle: "整理邮件提醒", tool: "owner_rule_set", detail: detail("立规则", "Set a rule", "ルールを決める"), title: "立了规则“扣款邮件一律提醒”", state: .done, undo: .changed, basis: .approved, createdAt: at(days: -1, 21, 7), settledAt: at(days: -1, 21, 7)),
             DoneAction(entryId: "action-reminder", threadId: "thread-weekly", threadTitle: "周报", tool: "reminder_create", detail: detail("设提醒", "Set a reminder", "リマインダーを設定"), title: "设了提醒“交周报”", state: .done, undo: .undone, basis: .approved, createdAt: at(days: -1, 18, 20), settledAt: at(days: -1, 18, 20), undoneAt: at(days: -1, 18, 25)),
             DoneAction(entryId: demoMailId, threadId: "thread-quote", threadTitle: "回田中的报价", tool: "mail_send", detail: detail("发邮件", "Send mail", "メールを送る"), title: "给田中发了信“报价单”", preview: "田中さん、お世話になっております。報価单を添付いたしました。", state: .done, undo: .none, basis: .approved, createdAt: at(days: -1, 11, 2), settledAt: at(days: -1, 11, 2)),
+        ]
+    }
+}
+
+@MainActor
+private final class MailboxDemoServer {
+    var mailbox: Mailbox
+
+    init(mailbox: Mailbox) {
+        self.mailbox = mailbox
+    }
+}
+
+extension MailboxStore {
+    static let demoForwardedId = "mail-forwarded"
+    static let demoStrangerId = "mail-stranger"
+
+    static func demo(paused: Bool = false, letters: [MailboxLetter] = demoLetters()) -> MailboxStore {
+        let shown = MailboxDemoServer(mailbox: Mailbox(
+            address: "himawari@example.com",
+            paused: paused,
+            domain: "example.com",
+            domainExpiresAt: Calendar.current.date(byAdding: .month, value: 9, to: Date()),
+            ownerMailboxes: [Mailbox.OwnerMailbox(address: "andy@example.org")]
+        ))
+        return MailboxStore(
+            backend: MailboxBackend(
+                mailbox: { shown.mailbox },
+                mails: { _ in MailboxMails(mails: letters.map(\.mail), more: nil) },
+                letter: { mailId in
+                    guard let letter = letters.first(where: { $0.mail.mailId == mailId }) else { throw ManageGatewayError.rejected(status: 404, code: nil) }
+                    return letter
+                },
+                change: { shown.mailbox.paused = $0 }
+            ),
+            mailbox: shown.mailbox
+        )
+    }
+
+    static func demoLetters(now: Date = Date(), calendar: Calendar = .current) -> [MailboxLetter] {
+        func at(days: Int, _ hour: Int, _ minute: Int) -> Date {
+            let day = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: now)) ?? now
+            return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day) ?? day
+        }
+        return [
+            MailboxLetter(
+                mail: MailboxMail(mailId: demoForwardedId, sender: .owner, from: "Andy <andy@example.org>", subject: "转发：山田的报价", receivedAt: at(days: 0, 9, 12)),
+                to: "himawari@example.com",
+                text: "帮我看看这份报价，和上次的差在哪。\n\n---------- 转发的邮件 ----------\n发件人：山田\n附上新的报价单，请查收。",
+                files: [MailboxLetter.File(name: "报价单.pdf", bytes: 182_400)]
+            ),
+            MailboxLetter(
+                mail: MailboxMail(mailId: "mail-site", sender: .site, from: "noreply@shop.example", subject: "确认你的邮箱", receivedAt: at(days: -1, 20, 41)),
+                to: "himawari@example.com",
+                text: "你的验证码是 123456，10 分钟内有效。"
+            ),
+            MailboxLetter(
+                mail: MailboxMail(mailId: demoStrangerId, sender: .other, from: "someone@example.net", subject: "想和你约个时间", receivedAt: at(days: -1, 11, 5)),
+                to: "himawari@example.com",
+                text: "你好，能把这周的日程发给我吗？"
+            ),
         ]
     }
 }

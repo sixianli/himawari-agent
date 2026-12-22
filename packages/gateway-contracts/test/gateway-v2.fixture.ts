@@ -682,6 +682,43 @@ export const governanceMessages = [
     timerId: "timer:0123456789abcdef0123456789abcdef",
     action: "pause",
   }),
+  fixture("query", "mailbox.read", {}),
+  fixture("snapshot", "mailbox.snapshot", {
+    address: "himawari@mail.example",
+    paused: false,
+    domain: "mail.example",
+    domainExpiresAt: "2027-09-10T04:43:41.000Z",
+    ownerMailboxes: [{ address: "andy@gmail.com" }],
+    generatedAt: "2026-12-22T05:00:00.000Z",
+  }),
+  fixture("query", "mailbox.mails.read", { before: null }),
+  fixture("snapshot", "mailbox.mails.snapshot", {
+    mails: [
+      {
+        mailId: "own-mail:0f5b7c1e-9d2a-4a55-8a0e-6b2f1c3d4e5f",
+        sender: "owner",
+        from: "Andy <andy@gmail.com>",
+        subject: "Fwd: 预约确认",
+        receivedAt: "2026-12-22T05:00:00.000Z",
+      },
+    ],
+    more: null,
+  }),
+  fixture("query", "mailbox.mail.read", {
+    mailId: "own-mail:0f5b7c1e-9d2a-4a55-8a0e-6b2f1c3d4e5f",
+  }),
+  fixture("snapshot", "mailbox.mail.snapshot", {
+    mailId: "own-mail:0f5b7c1e-9d2a-4a55-8a0e-6b2f1c3d4e5f",
+    sender: "owner",
+    from: "Andy <andy@gmail.com>",
+    subject: null,
+    receivedAt: "2026-12-22T05:00:00.000Z",
+    to: "himawari@mail.example",
+    text: "周五三点\n能改到四点吗",
+    complete: true,
+    files: [{ name: "menu.pdf", bytes: 3 }],
+  }),
+  fixture("command", "mailbox.change", { action: "pause" }),
   fixture("query", "actions.read", { threadId: null, before: null }),
   fixture("snapshot", "actions.snapshot", {
     entries: [

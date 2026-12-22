@@ -1117,6 +1117,30 @@ it("[ADR-0327] reads the operator switch only as a boolean and leaves it off whe
   }
 });
 
+it("[ADR-0382] reads the address of Himawari's own mailbox and refuses one that is not an address", () => {
+  const raw = config("/tmp/himawari-mailbox-config");
+  const policy = { version: "policy-v1", memoryLimit: 10 };
+  const mailbox = { name: "himawari", domain: "mail.example", incomingTokenSha256: "a".repeat(64) };
+  const parse = (value: unknown) => {
+    raw["runPolicy"] = { ...policy, mailbox: value };
+    return parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.mailbox;
+  };
+  expect(parse(mailbox)).toEqual(mailbox);
+  for (const [field, value] of [
+    ["name", "Himawari"],
+    ["name", "hima wari"],
+    ["domain", "mail"],
+    ["domain", "mail.example/path"],
+    ["incomingTokenSha256", "secret"],
+  ])
+    expect(() => parse({ ...mailbox, [field as string]: value })).toThrow(
+      expect.objectContaining({
+        details: expect.objectContaining({ field: `configuration.runPolicy.mailbox.${field}` }),
+      }),
+    );
+  expect(() => parse({ ...mailbox, token: "secret" })).toThrow();
+});
+
 it("[ADR-0327] reads the cache hit-rate alert lines in permille and rejects anything else", () => {
   const raw = config("/tmp/himawari-cache-alert-config");
   const policy = { version: "policy-v1", memoryLimit: 10 };

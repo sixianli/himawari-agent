@@ -1,0 +1,263 @@
+import HimawariCore
+import HimawariDesign
+import SwiftUI
+
+struct MailboxPage: View {
+    let store: MailboxStore
+    @State private var copied = false
+
+    var body: some View {
+        SettingsPage(title: M.mailboxTitle, iconRows: false) {
+            if let mailbox = store.mailbox {
+                address(mailbox)
+                lists(mailbox)
+                power(mailbox)
+            } else if store.phase == .failed {
+                Section {
+                    LoadFailedState(title: M.mailboxLoadFailed) { await store.load() }
+                }
+            }
+        }
+        .refreshable { await store.load() }
+        .task { await store.load() }
+        .alert(M.mailboxChangeFailed, isPresented: Binding(get: { store.failedChange }, set: { store.failedChange = $0 })) {}
+    }
+
+    private func address(_ mailbox: Mailbox) -> some View {
+        Section {
+            Text(mailbox.address)
+                .hmType(SL.rowValue)
+                .foregroundStyle(Color.hmText)
+                .textSelection(.enabled)
+                .accessibilityIdentifier("mailbox-address")
+            Button(copied ? M.mailboxCopied : M.mailboxCopy) { copy(mailbox.address) }
+                .accessibilityIdentifier("mailbox-copy")
+            #if os(iOS)
+            SaveMailboxContactRow(address: mailbox.address)
+            #endif
+        } footer: {
+            #if os(iOS)
+            Text(M.mailboxSaveContactNote).foregroundStyle(Color.hmMuted)
+            #endif
+        }
+    }
+
+    private func lists(_ mailbox: Mailbox) -> some View {
+        SettingsGroup(label: nil) {
+            NavigationLink(value: HerPage.Page.mailboxReceived) {
+                Text(M.mailboxReceived).foregroundStyle(Color.hmText)
+            }
+            NavigationLink(value: HerPage.Page.mailboxOwners) {
+                LabeledContent(M.mailboxOwners) {
+                    Text(mailbox.ownerMailboxes.count, format: .number).foregroundStyle(Color.hmMuted)
+                }
+            }
+            if let expires = mailbox.domainExpiresAt {
+                LabeledContent(M.mailboxDomainExpiry(mailbox.domain), value: SystemDate.day(expires))
+            }
+        }
+    }
+
+    private func power(_ mailbox: Mailbox) -> some View {
+        Section {
+            Button(role: mailbox.paused ? nil : .destructive) {
+                Task { await store.setPaused(!mailbox.paused) }
+            } label: {
+                Text(mailbox.paused ? M.mailboxTurnOn : M.mailboxTurnOff)
+                    .foregroundStyle(mailbox.paused ? Color.hmText : Color.hmDanger)
+                    .frame(maxWidth: .infinity)
+            }
+            .disabled(store.changing)
+            .accessibilityIdentifier("mailbox-power")
+        } footer: {
+            if mailbox.paused {
+                Text(M.mailboxPausedNote).foregroundStyle(Color.hmMuted)
+            }
+        }
+    }
+
+    private func copy(_ address: String) {
+        #if canImport(UIKit)
+        UIPasteboard.general.string = address
+        #elseif canImport(AppKit)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(address, forType: .string)
+        #endif
+        copied = true
+    }
+}
+
+struct MailboxReceivedPage: View {
+    let store: MailboxStore
+    var now: () -> Date = Date.init
+
+    var body: some View {
+        SettingsPage(title: M.mailboxReceived, iconRows: false) {
+            if store.mails.isEmpty {
+                empty
+            } else {
+                SettingsGroup(label: nil) {
+                    ForEach(store.mails) { row($0) }
+                }
+            }
+            if store.more != nil {
+                Section {
+                    Button(M.doneActionsLoadMore) { Task { await store.loadMoreMails() } }
+                        .frame(maxWidth: .infinity)
+                        .disabled(store.loadingMore)
+                }
+            }
+        }
+        .refreshable { await store.loadMails() }
+        .task { await store.loadMails() }
+    }
+
+    @ViewBuilder
+    private var empty: some View {
+        switch store.mailsPhase {
+        case .loading:
+            EmptyView()
+        case .failed, .unsupported:
+            Section {
+                LoadFailedState(title: M.mailboxLoadFailed) { await store.loadMails() }
+            }
+        case .loaded:
+            Section {
+                EmptyState(title: M.mailboxReceivedEmpty, systemImage: "envelope", detail: M.mailboxReceivedEmptyDetail)
+            }
+        }
+    }
+
+    private func row(_ mail: MailboxMail) -> some View {
+        NavigationLink(value: HerPage.Page.mailboxLetter(mail.mailId)) {
+            VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                Text(mail.subject ?? M.mailboxNoSubject)
+                    .hmType(SL.rowValue)
+                    .foregroundStyle(Color.hmText)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(M.mailboxSender(mail.sender) + " · " + M.dayAndTime(mail.receivedAt, now: now()))
+                    .hmType(DesignTokens.TypeScale.caption)
+                    .foregroundStyle(Color.hmMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, SL.rowTextGap)
+        }
+        .accessibilityIdentifier("mailbox-mail-\(mail.mailId)")
+    }
+}
+
+struct MailboxLetterPage: View {
+    let store: MailboxStore
+    let mailId: String
+    var now: () -> Date = Date.init
+
+    var body: some View {
+        SettingsPage(title: M.mailboxReceived, iconRows: false) {
+            switch store.letter(mailId) {
+            case .loading:
+                EmptyView()
+            case .failed:
+                Section {
+                    LoadFailedState(title: M.mailboxLetterFailed) { await store.loadLetter(mailId) }
+                }
+            case let .loaded(letter):
+                heading(letter)
+                facts(letter)
+                text(letter)
+                files(letter)
+            }
+        }
+        .task { await store.loadLetter(mailId) }
+    }
+
+    private func heading(_ letter: MailboxLetter) -> some View {
+        Text(letter.mail.subject ?? M.mailboxNoSubject)
+            .font(.title2.weight(.semibold))
+            .foregroundStyle(Color.hmText)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.horizontal, SL.groupLabelPadding)
+            .outsideRowCard()
+    }
+
+    private func facts(_ letter: MailboxLetter) -> some View {
+        SettingsGroup(label: nil) {
+            if let from = letter.mail.from {
+                LabeledContent(M.mailboxFrom, value: from)
+            }
+            LabeledContent(M.mailboxKnownAs, value: M.mailboxSender(letter.mail.sender))
+            LabeledContent(M.mailboxTo, value: letter.to)
+            LabeledContent(M.mailboxWhen, value: M.dayAndTime(letter.mail.receivedAt, now: now()))
+        }
+    }
+
+    private func text(_ letter: MailboxLetter) -> some View {
+        Section {
+            if let text = letter.text {
+                ForEach(Array(MailboxLetter.pieces(text).enumerated()), id: \.offset) { _, piece in
+                    Text(piece)
+                        .hmType(SL.rowValue)
+                        .foregroundStyle(Color.hmText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .listRowSeparator(.hidden)
+                }
+            } else {
+                Text(M.mailboxNoText).foregroundStyle(Color.hmMuted)
+            }
+        } footer: {
+            VStack(alignment: .leading, spacing: SL.groupGap) {
+                if !letter.complete { Text(M.mailboxIncomplete) }
+                if let note = Self.note(letter.mail.sender) { Text(note) }
+            }
+            .foregroundStyle(Color.hmMuted)
+        }
+    }
+
+    static func note(_ sender: MailboxMail.Sender) -> String? {
+        switch sender {
+        case .owner: M.mailboxApprovalNote
+        case .other: M.mailboxImagesNote
+        case .site, .himawari: nil
+        }
+    }
+
+    @ViewBuilder
+    private func files(_ letter: MailboxLetter) -> some View {
+        if !letter.files.isEmpty {
+            SettingsGroup(label: M.mailboxFiles) {
+                ForEach(Array(letter.files.enumerated()), id: \.offset) { _, file in
+                    LabeledContent(file.name, value: M.mailboxFileSize(file.bytes))
+                }
+            }
+        }
+    }
+}
+
+struct MailboxOwnersPage: View {
+    let store: MailboxStore
+
+    var body: some View {
+        SettingsPage(title: M.mailboxOwners, iconRows: false) {
+            if let owners = store.mailbox?.ownerMailboxes, !owners.isEmpty {
+                Section {
+                    ForEach(owners) { owner in
+                        VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                            Text(owner.address).foregroundStyle(Color.hmText)
+                            Text(M.mailboxOwnerConnected).font(.footnote).foregroundStyle(Color.hmMuted)
+                        }
+                    }
+                } footer: {
+                    Text(M.mailboxOwnersNote).foregroundStyle(Color.hmMuted)
+                }
+            } else {
+                Section {
+                    EmptyState(title: M.mailboxOwnersEmpty, systemImage: "envelope", detail: M.mailboxOwnersEmptyDetail)
+                } footer: {
+                    Text(M.mailboxOwnersNote).foregroundStyle(Color.hmMuted)
+                }
+            }
+        }
+    }
+}

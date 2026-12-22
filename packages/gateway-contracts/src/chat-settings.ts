@@ -169,6 +169,11 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     en: "Pause, resume or cancel a timer",
     ja: "タイマーの一時停止・再開・取消",
   }),
+  setting("mailbox.change", "mailbox.read", 2, {
+    zh: "停用或重新启用 Himawari 自己的邮箱",
+    en: "Turn Himawari's own mailbox off or back on",
+    ja: "Himawari のメールボックスの停止・再開",
+  }),
   setting(
     "actions.hold.set",
     { type: "actions.read", payload: { threadId: null, before: null } },
