@@ -391,7 +391,11 @@ struct DeveloperScatterView: View {
             let row = scatter.points[picked].row
             return [row.title, row.detail].compactMap { $0 }.joined(separator: "，")
         }
-        return M.developerScatterSpoken(count: scatter.points.count, slow: slow, seconds: Int(threshold))
+        return M.developerScatterSpoken(
+            range: M.developerTimelineRange(from: DeveloperFormat.stamp(scatter.from), to: DeveloperFormat.stamp(scatter.to)),
+            count: scatter.points.count,
+            slow: slow,
+            seconds: Int(threshold))
     }
 
     private func dot(_ point: DeveloperScatterPoint, picked: Bool) -> some View {

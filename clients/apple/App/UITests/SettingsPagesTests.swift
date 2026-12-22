@@ -587,7 +587,9 @@ final class SettingsPagesTests: XCTestCase {
         speed.tap()
         XCTAssertTrue(line("慢在用工具").waitForExistence(timeout: 10), "the speed tile does not open its page")
         XCTAssertFalse(app.descendants(matching: .any)["developer.scatter.picked"].firstMatch.exists, "a run is picked before any dot is tapped")
-        app.descendants(matching: .any)["developer.scatter"].firstMatch.tap()
+        let scatter = app.descendants(matching: .any)["developer.scatter"].firstMatch
+        XCTAssertTrue((scatter.value as? String ?? "").contains("39 轮，13 轮超过 10 秒"), "VoiceOver does not hear what the first-text chart shows")
+        scatter.tap()
         XCTAssertTrue(app.descendants(matching: .any)["developer.scatter.picked"].firstMatch.waitForExistence(timeout: 10), "tapping a dot does not show that run")
         app.navigationBars.buttons.firstMatch.tap()
         let failures = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "有轮次失败")).firstMatch

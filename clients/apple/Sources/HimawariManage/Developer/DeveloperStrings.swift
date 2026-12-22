@@ -79,11 +79,11 @@ extension M {
     }
     static var developerScatterTitle: String { text("你每说一句，多久开口", ja: "話しかけてから答え始めるまで", en: "Time to start answering") }
     static var developerScatterHint: String { text("点一个点看那一轮", ja: "点をタップするとその回を表示", en: "Tap a dot to see that run") }
-    static func developerScatterSpoken(count: Int, slow: Int, seconds: Int) -> String {
+    static func developerScatterSpoken(range: String, count: Int, slow: Int, seconds: Int) -> String {
         text(
-            "\(count) 轮，\(slow) 轮超过 \(seconds) 秒",
-            ja: "\(count) 回、\(seconds) 秒を超えたのは \(slow) 回",
-            en: "\(count) runs, \(slow) over \(seconds) s")
+            "\(range)，\(count) 轮，\(slow) 轮超过 \(seconds) 秒",
+            ja: "\(range)、\(count) 回、\(seconds) 秒超え \(slow) 回",
+            en: "\(range), \(count) runs, \(slow) over \(seconds) seconds")
     }
     static func developerSeconds(_ seconds: Int) -> String { text("\(seconds) 秒", ja: "\(seconds) 秒", en: "\(seconds) s") }
     static func developerRangeLine(from start: Date, to end: Date) -> String {
