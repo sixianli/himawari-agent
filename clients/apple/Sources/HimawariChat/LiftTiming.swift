@@ -12,7 +12,11 @@ final class LiftTiming: NSObject {
     static let identifier = "chat.lift.timing"
     private static let watched: CFTimeInterval = 0.6
 
+    static let movedIdentifier = "chat.lift.moved"
+
     private(set) var openings: [String] = []
+    private(set) var moves = 0
+    @ObservationIgnored private var wasReady = false
     @ObservationIgnored private var began: CFTimeInterval?
     @ObservationIgnored private var lastFrame: CFTimeInterval = 0
     @ObservationIgnored private var longestGap: CFTimeInterval = 0
@@ -31,6 +35,14 @@ final class LiftTiming: NSObject {
         self.link = link
     }
 
+    func raised(ready: Bool) {
+        wasReady = ready
+    }
+
+    func movedAway() {
+        if Self.enabled { moves += 1 }
+    }
+
     func chatRebuilt() {
         if began != nil { chatRebuilds += 1 }
     }
@@ -44,7 +56,7 @@ final class LiftTiming: NSObject {
         link?.invalidate()
         link = nil
         self.began = nil
-        openings.append("rebuilds=\(chatRebuilds) longest_ms=\(Int((longestGap * 1000).rounded()))")
+        openings.append("rebuilds=\(chatRebuilds) longest_ms=\(Int((longestGap * 1000).rounded())) ready=\(wasReady ? 1 : 0)")
     }
 }
 
@@ -56,6 +68,11 @@ struct LiftTimingProbe: View {
                 .accessibilityElement()
                 .accessibilityIdentifier(LiftTiming.identifier)
                 .accessibilityValue(LiftTiming.shared.openings.joined(separator: "\n"))
+            Color.clear
+                .frame(width: .zero, height: .zero)
+                .accessibilityElement()
+                .accessibilityIdentifier(LiftTiming.movedIdentifier)
+                .accessibilityValue(String(LiftTiming.shared.moves))
         }
     }
 }

@@ -176,7 +176,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
                 .environment(\.chatPreparingProblem, environment.chatPreparingProblem)
                 .environment(\.chatFilePreview, environment.chatFilePreview)
                 .environment(\.fileViewerMarkdown, environment.fileViewerMarkdown)
-                .environment(\.liftMessage, environment.liftMessage)
+                .environment(\.liftBoard, environment.liftBoard)
         }
         .margins(.all, 0)
         .minSize(height: .zero)

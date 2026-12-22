@@ -105,7 +105,7 @@ public struct ChatView: View {
                 .environment(\.chatPreparingProblem, { [store] messageId in store.preparingProblems[messageId].map { Self.describe($0) } })
                 .environment(\.chatFilePreview, { [store] file in await store.previewCopy(of: file) })
                 #if os(iOS)
-                .environment(\.liftMessage, { [lift] in lift.lifted = $0 })
+                .environment(\.liftBoard, lift)
                 #endif
             if showsEmptyFlower {
                 EmptyChatFlower()

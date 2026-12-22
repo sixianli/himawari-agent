@@ -50,16 +50,42 @@ struct LiftedMessage: Identifiable {
     let pressedY: CGFloat?
     let trailing: Bool
     let actions: MessageMenuActions
+    var radius: CGFloat = DesignTokens.Chat.bubbleRadius
 }
 
 extension EnvironmentValues {
-    @Entry var liftMessage: (@MainActor (LiftedMessage) -> Void)? = nil
+    @Entry var liftBoard: LiftBoard? = nil
 }
 
 @MainActor
 @Observable
 final class LiftBoard {
-    var lifted: LiftedMessage?
+    private(set) var lifted: LiftedMessage?
+    private(set) var raised = false
+
+    func ready(_ message: LiftedMessage) {
+        guard !raised else { return }
+        lifted = message
+    }
+
+    func raise(at frame: CGRect, _ message: () -> LiftedMessage) {
+        guard !raised else { return }
+        #if DEBUG
+        LiftTiming.shared.raised(ready: lifted?.frame == frame)
+        #endif
+        if lifted?.frame != frame { lifted = message() }
+        raised = true
+    }
+
+    func drop() {
+        guard !raised, lifted != nil else { return }
+        lifted = nil
+    }
+
+    func close() {
+        raised = false
+        lifted = nil
+    }
 }
 
 struct MessageLiftHost: View {
@@ -69,8 +95,8 @@ struct MessageLiftHost: View {
     var body: some View {
         ZStack {
             if let lifted = board.lifted {
-                MessageLiftLayer(lifted: lifted) {
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.liftCloseSeconds)) { board.lifted = nil }
+                MessageLiftLayer(lifted: lifted, raised: board.raised) {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.liftCloseSeconds)) { board.close() }
                 }
                 .id(lifted.id)
                 .transition(.asymmetric(insertion: .identity, removal: .opacity))
@@ -83,7 +109,7 @@ struct LiftsOnLongPress: ViewModifier {
     let actions: MessageMenuActions
     let bubble: AnyView
     let trailing: Bool
-    @Environment(\.liftMessage) private var lift
+    @Environment(\.liftBoard) private var board
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var frame: CGRect = .zero
     @State private var size: CGSize = .zero
@@ -100,36 +126,76 @@ struct LiftsOnLongPress: ViewModifier {
             .animation(pressAnimation, value: pressing)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
-            .gesture(MessageLiftPress(pressing: { pressing = $0 }, lift: start))
+            .gesture(MessageLiftPress(pressing: press, ready: ready, lift: lift))
     }
 
-    private func start() {
-        guard let lift else { return }
+    private func press(_ down: Bool) {
+        pressing = down
+        if !down { board?.drop() }
+    }
+
+    private func ready() {
+        board?.ready(message())
+    }
+
+    private func lift() {
+        guard let board else { return }
         #if DEBUG
         LiftTiming.shared.pressed()
         #endif
-        let pressed = PressedPoint.peek().map { $0.y - frame.minY }
         Haptics.shared.report(.messageLifted)
-        lift(LiftedMessage(bubble: bubble, frame: frame, pressedY: pressed, trailing: trailing, actions: actions))
+        board.raise(at: frame, message)
+    }
+
+    private func message() -> LiftedMessage {
+        let pressed = PressedPoint.peek().map { $0.y - frame.minY }
+        return LiftedMessage(bubble: bubble, frame: frame, pressedY: pressed, trailing: trailing, actions: actions)
     }
 }
 
 final class LiftPressRecognizer: UILongPressGestureRecognizer {
     var pressing: (Bool) -> Void = { _ in }
+    var ready: () -> Void = {}
+    private var held = false
+    private var readying: Task<Void, Never>?
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         super.touchesBegan(touches, with: event)
+        guard !held, state != .failed else { return }
+        held = true
         pressing(true)
+        readying = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Double(DesignTokens.Chat.liftReadySeconds)))
+            guard !Task.isCancelled else { return }
+            self?.ready()
+        }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesMoved(touches, with: event)
+        guard held, state == .failed else { return }
+        letGo()
+        #if DEBUG
+        LiftTiming.shared.movedAway()
+        #endif
     }
 
     override func reset() {
         super.reset()
+        if held { letGo() }
+    }
+
+    private func letGo() {
+        held = false
+        readying?.cancel()
+        readying = nil
         pressing(false)
     }
 }
 
 struct MessageLiftPress: UIGestureRecognizerRepresentable {
     let pressing: (Bool) -> Void
+    let ready: () -> Void
     let lift: () -> Void
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
@@ -139,6 +205,7 @@ struct MessageLiftPress: UIGestureRecognizerRepresentable {
     func makeUIGestureRecognizer(context: Context) -> LiftPressRecognizer {
         let press = LiftPressRecognizer()
         press.pressing = pressing
+        press.ready = ready
         press.minimumPressDuration = DesignTokens.Chat.liftPressSeconds
         press.cancelsTouchesInView = false
         press.delegate = context.coordinator
@@ -147,6 +214,7 @@ struct MessageLiftPress: UIGestureRecognizerRepresentable {
 
     func updateUIGestureRecognizer(_ recognizer: LiftPressRecognizer, context: Context) {
         recognizer.pressing = pressing
+        recognizer.ready = ready
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: LiftPressRecognizer, context: Context) {
@@ -177,6 +245,7 @@ struct MessageLiftPress: UIGestureRecognizerRepresentable {
 
 struct MessageLiftLayer: View {
     let lifted: LiftedMessage
+    let raised: Bool
     let dismiss: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var row = DesignTokens.Chat.liftMenuRow
@@ -208,10 +277,11 @@ struct MessageLiftLayer: View {
                     .scrollIndicators(place.visibleHeight < lifted.frame.height ? .visible : .hidden)
                     .scrollDisabled(place.visibleHeight >= lifted.frame.height)
                     .frame(width: lifted.frame.width, height: place.visibleHeight)
-                    .hmRaised(RoundedRectangle(cornerRadius: DesignTokens.Chat.bubbleRadius, style: .continuous), fill: Color.hmBubble, shadow: DesignTokens.Shadows.liftBig)
+                    .hmRaised(RoundedRectangle(cornerRadius: lifted.radius, style: .continuous), fill: Color.hmBubble, shadow: DesignTokens.Shadows.liftBig)
                     .accessibilityIdentifier("chat.lift.scroll")
                     .scaleEffect(shown || reduceMotion ? 1 : LiftPress.scale(of: lifted.frame.size, shrink: DesignTokens.Chat.liftPressShrink))
                     .offset(x: lifted.frame.minX - room.minX, y: (shown || reduceMotion ? place.bubbleTop : place.startTop(of: lifted.frame)) - room.minY)
+                    .opacity(raised ? 1 : 0)
                     .onAppear { position.scrollTo(y: place.scrollStart) }
                     menu
                         .scaleEffect(shown || reduceMotion ? 1 : 0.6, anchor: lifted.trailing ? .topTrailing : .topLeading)
@@ -220,9 +290,12 @@ struct MessageLiftLayer: View {
                 }
             }
         }
-        .accessibilityAddTraits(.isModal)
+        .allowsHitTesting(raised)
+        .accessibilityHidden(!raised)
+        .accessibilityAddTraits(raised ? .isModal : [])
         .accessibilityAction(.escape, dismiss)
-        .onAppear {
+        .onChange(of: raised, initial: true) {
+            guard raised else { return }
             withAnimation(reduceMotion ? nil : .spring(duration: DesignTokens.Chat.liftOpenSeconds, bounce: 0.15)) { shown = true }
         }
     }

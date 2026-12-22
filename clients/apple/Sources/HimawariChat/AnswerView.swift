@@ -138,7 +138,7 @@ final class AnswerView: UIView {
     var open: (URL) -> Void = { _ in }
     var copyCode: (String) -> Void = { _ in }
     var codeMenu: (String) -> MessageMenuActions? = { _ in nil }
-    var liftCode: @MainActor (LiftedMessage) -> Void = { _ in }
+    weak var liftBoard: LiftBoard?
     var ready: () -> Void = {}
 
     private(set) var shown: AnswerLayout?
@@ -246,7 +246,7 @@ final class AnswerView: UIView {
                 let view = AnswerCodeView(box: box, palette: palette, scale: scale, key: key)
                 view.copy = { [weak self] in self?.copyCode($0) }
                 view.menu = { [weak self] in self?.codeMenu($0) }
-                view.lift = { [weak self] in self?.liftCode($0) }
+                view.board = { [weak self] in self?.liftBoard }
                 addSubview(view)
                 blocks.append(view)
             case let .table(box):
@@ -355,7 +355,7 @@ final class AnswerView: UIView {
 final class AnswerCodeView: UIView, UIGestureRecognizerDelegate {
     var copy: (String) -> Void = { _ in }
     var menu: (String) -> MessageMenuActions? = { _ in nil }
-    var lift: @MainActor (LiftedMessage) -> Void = { _ in }
+    var board: () -> LiftBoard? = { nil }
 
     private let box: AnswerCodeBox
     private let button = UIButton(type: .system)
@@ -393,7 +393,11 @@ final class AnswerCodeView: UIView, UIGestureRecognizerDelegate {
         button.addTarget(self, action: #selector(copyTapped), for: .touchUpInside)
         addSubview(button)
         let press = LiftPressRecognizer(target: self, action: #selector(pressed(_:)))
-        press.pressing = { [weak self] in self?.shrink($0) }
+        press.pressing = { [weak self] in self?.press($0) }
+        press.ready = { [weak self, weak press] in
+            guard let self, let press, let actions = self.menu(self.box.source) else { return }
+            self.board()?.ready(self.lifted(by: press, actions))
+        }
         press.minimumPressDuration = DesignTokens.Chat.liftPressSeconds
         press.delegate = self
         addGestureRecognizer(press)
@@ -448,6 +452,11 @@ final class AnswerCodeView: UIView, UIGestureRecognizerDelegate {
         return superview?.convert(inParent, to: nil) ?? inParent
     }
 
+    private func press(_ down: Bool) {
+        shrink(down)
+        if !down { board()?.drop() }
+    }
+
     private func shrink(_ pressing: Bool) {
         guard !UIAccessibility.isReduceMotionEnabled else { return }
         let scale: CGFloat = pressing ? LiftPress.scale(of: bounds.size, shrink: DesignTokens.Chat.liftPressShrink) : 1
@@ -459,11 +468,15 @@ final class AnswerCodeView: UIView, UIGestureRecognizerDelegate {
     }
 
     @objc private func pressed(_ press: UILongPressGestureRecognizer) {
-        guard press.state == .began, let actions = menu(box.source) else { return }
+        guard press.state == .began, let board = self.board(), let actions = menu(box.source) else { return }
         #if DEBUG
         LiftTiming.shared.pressed()
         #endif
         Haptics.shared.report(.messageLifted)
+        board.raise(at: restingFrame) { lifted(by: press, actions) }
+    }
+
+    private func lifted(by press: UILongPressGestureRecognizer, _ actions: MessageMenuActions) -> LiftedMessage {
         let picture = UIGraphicsImageRenderer(bounds: bounds).image { _ in
             drawHierarchy(in: bounds, afterScreenUpdates: false)
         }
@@ -472,7 +485,7 @@ final class AnswerCodeView: UIView, UIGestureRecognizerDelegate {
             .resizable()
             .clipShape(shape)
             .accessibilityLabel(Text(box.source))
-        lift(LiftedMessage(bubble: AnyView(bubble), frame: restingFrame, pressedY: press.location(in: self).y, trailing: false, actions: actions))
+        return LiftedMessage(bubble: AnyView(bubble), frame: restingFrame, pressedY: press.location(in: self).y, trailing: false, actions: actions, radius: DesignTokens.Chat.codeRadius)
     }
 }
 
@@ -563,8 +576,7 @@ struct AnswerCanvas: UIViewRepresentable {
         view.open = { openURL($0) }
         view.copyCode = copyCode
         view.codeMenu = codeMenu
-        let lift = context.environment.liftMessage
-        view.liftCode = { lift?($0) }
+        view.liftBoard = context.environment.liftBoard
         view.ready = ready
     }
 

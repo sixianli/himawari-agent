@@ -414,6 +414,7 @@ public enum DesignTokens {
         public static let liftPressDelay: CGFloat = 0.08
         public static let liftPressSeconds: CGFloat = 0.35
         public static let liftPressShrink: CGFloat = 8
+        public static let liftReadySeconds: CGFloat = 0.15
         public static let listGap: CGFloat = 4
         public static let listIndent: CGFloat = 4
         public static let listMarkerGap: CGFloat = 6
