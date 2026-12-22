@@ -371,6 +371,7 @@ App 在后台时的提醒和审批走系统通知，震法由系统定，不归�
 | `GET threads`、`GET threads/{id}`         | 主对话的内容（原生聊天界面和离线缓存用）                                                   |
 | `GET data-export/archive?exportId=…` | 下载已做好的导出包（只读；导出包只能由已过面容的 `data.export.start` 产生）          |
 | `GET files/content/{fileId}`      | 下载主人自己的文件内容（只读，只认路径里的文件编号，不接受查询参数）                   |
+| `GET files/sent/{ref}`            | 下载主人在聊天里发出的文件原件（只读，只认 `payload:chat-file:` 加 64 位十六进制的原件编号，不接受查询参数；ADR 0358） |
 | `POST threads`                            | 新建一个对话；请求里带一个请求编号，同一个编号重发不会建出第二个。只有一个主对话以后 App 不调它（ADR 0285 决定第 1 条） |
 | `GET threads/{id}/execution-stream`       | 一个对话正在跑的那一轮的过程事件（过程行用）                                                 |
 | `GET threads/{id}/runs/{runId}/execution` | 读一次运行的每一步（“它做了什么”面板用）                                                     |

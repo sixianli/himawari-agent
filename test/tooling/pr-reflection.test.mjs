@@ -65,6 +65,7 @@ function check(api) {
       env: {
         ...process.env,
         GITHUB_API_URL: api,
+        INCIDENT_RUNS_RETRY_DELAYS_MS: "1,1,1,1",
         GITHUB_REPOSITORY: "owner/name",
         GITHUB_EVENT_PATH: event,
         PR_REFLECTION_AGGREGATE_JOB: "ci/required",
