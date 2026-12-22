@@ -54,13 +54,15 @@
       "--talker-initial-silence-patches",
       "0",
       "--talker-trim-lead-ms",
-      "320"
+      "320",
+      "--talker-cache-prefix"
     ]
   },
   "session": {
     "mode": "delegation",
     "prompt_language": "zh",
-    "voice": "serena"
+    "voice": "serena",
+    "decode": { "bias_window": [3, 38], "start_pad_bias": -4, "force_yield_after": 0.8 }
   },
   "link": [
     {

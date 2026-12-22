@@ -268,7 +268,8 @@ class VoiceFront:
         from call import run_call
 
         self.must_be_up()
-        session = {**FRONT["session"], **({"decode": case["decode"]} if "decode" in case else {})}
+        session = FRONT["session"]
+        session = {**session, "decode": {**session["decode"], **case.get("decode", {})}}
         return asyncio.run(run_call(f"ws://{ADDRESS}", session, case, speech, pace))
 
     @modal.method()

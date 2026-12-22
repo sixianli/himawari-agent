@@ -100,9 +100,9 @@
   },
   "tuning": {
     "settings": {
-      "bias4": { "bias_window": [3, 38], "start_pad_bias": -4 },
-      "bias6": { "bias_window": [3, 38], "start_pad_bias": -6 },
-      "bias8": { "bias_window": [3, 38], "start_pad_bias": -8 }
+      "bias5": { "bias_window": [3, 38], "start_pad_bias": -5 },
+      "bias55": { "bias_window": [3, 38], "start_pad_bias": -5.5 },
+      "late8": { "bias_window": [6, 38], "start_pad_bias": -8 }
     },
     "speakers": [3, 58, 33],
     "says": [
