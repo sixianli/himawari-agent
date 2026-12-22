@@ -41,7 +41,7 @@ struct HerAllowancesPage: View {
     @ViewBuilder private var nothingListed: some View {
         switch memory.phase {
         case .loading:
-            ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
+            LoadingState().fillsPage()
         case .failed:
             LoadFailedState(title: M.allowancesLoadFailed) { await memory.load() }
         case .loaded:

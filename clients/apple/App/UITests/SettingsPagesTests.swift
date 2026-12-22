@@ -482,6 +482,30 @@ final class SettingsPagesTests: XCTestCase {
         }
     }
 
+    func testTimersShowWhatComesNextFirstPausedOnesLastAndEveryActionSaysWhatItDoes() throws {
+        let app = DemoApp.launch("next-9-timers")
+        let page = app.collectionViews.firstMatch
+        let next = page.staticTexts["接下来"].firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 10), "the timers page does not start with what comes next")
+        let paused = page.staticTexts["暂停了"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(paused, in: app), "the paused timer has no group of its own")
+        if next.exists { XCTAssertLessThan(next.frame.minY, paused.frame.minY, "paused timers come before the next ones") }
+        app.terminate()
+
+        let one = DemoApp.launch("next-9-timer-paused")
+        let resume = one.buttons["继续"].firstMatch
+        let cancel = one.buttons["撤销"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(cancel, in: one), "a timer's own page has no take-back button")
+        XCTAssertTrue(resume.exists, "a paused timer cannot be resumed from its own page")
+        XCTAssertLessThan(resume.frame.maxY, cancel.frame.minY, "taking the timer back is not the last action")
+        XCTAssertTrue(one.staticTexts["撤销后不再到点，也不能恢复。"].firstMatch.exists, "the take-back button does not say what happens")
+        one.terminate()
+
+        let running = DemoApp.launch("next-9-timers-reminders")
+        XCTAssertTrue(running.staticTexts["接下来"].firstMatch.waitForExistence(timeout: 10), "the running reminders have no group")
+        XCTAssertFalse(running.staticTexts["暂停了"].firstMatch.exists, "a page without paused timers shows an empty paused group")
+    }
+
     func testALongMemoryShowsItsWholeTextAndTheButtonsBelowItAtEveryTextSize() throws {
         let lastSentence = "报销截止是每月二十五号，过了就要等下个月。"
         for size in [nil, DemoApp.largestText] {
@@ -500,9 +524,12 @@ final class SettingsPagesTests: XCTestCase {
 
     func testRecentTidyUpsOpenABatchWithItsUndoAndThePlainMemoryPageHasNone() {
         let app = DemoApp.launch("next-13-memory-tidy-ups")
-        XCTAssertTrue(app.staticTexts["最近的整理"].firstMatch.waitForExistence(timeout: 10), "the memory page has no recent tidy-ups group")
+        let tidyUps = app.buttons["最近的整理"].firstMatch
+        XCTAssertTrue(tidyUps.waitForExistence(timeout: 10), "the memory page has no recent tidy-ups row")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(tidyUps, in: app), "could not scroll to the recent tidy-ups row")
+        tidyUps.tap()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "顺带改了 2 条")).firstMatch
-        XCTAssertTrue(row.exists, "the cascade batch is not listed")
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the cascade batch is not listed")
         row.tap()
         let undo = app.buttons["撤回这一批"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(undo, in: app), "the batch page has no undo")
@@ -510,7 +537,9 @@ final class SettingsPagesTests: XCTestCase {
         app.terminate()
         let plain = DemoApp.launch("05-memory")
         XCTAssertTrue(plain.navigationBars.firstMatch.waitForExistence(timeout: 10), "the memory page did not show")
-        XCTAssertFalse(plain.staticTexts["最近的整理"].firstMatch.exists, "a memory page without batches shows the recent tidy-ups group")
+        for _ in 0..<4 { plain.swipeUp() }
+        XCTAssertTrue(plain.descendants(matching: .any)["记住新的事"].firstMatch.exists, "the memory page does not end with its settings")
+        XCTAssertFalse(plain.buttons["最近的整理"].firstMatch.exists, "a memory page without batches shows a recent tidy-ups row")
     }
 
     func testTheDeveloperAppPageComparesBuildsAndOpensAHangDownToItsFrames() {

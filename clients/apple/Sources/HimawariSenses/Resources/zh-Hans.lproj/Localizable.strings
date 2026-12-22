@@ -118,6 +118,7 @@
 "delete.confirmEpisode" = "删掉“%@”这段经历？";
 "delete.confirmThisEpisode" = "删掉这段经历？";
 "delete.confirmDay" = "删掉%@的全部感知记录？";
+"delete.confirmRecord" = "删掉“%@”这条记录？";
 "delete.reasonRecord" = "删掉一条感知记录";
 "delete.wholeEpisode" = "删掉整段经历";
 "delete.episode" = "一段经历";

@@ -9,7 +9,7 @@
     {
       "feature": "记忆的连带改动和夜里整理：对话里的一行提示、记忆页“最近的整理”、整批撤回",
       "scenes": ["next-13-chat-memory-notice", "next-13-memory-tidy-ups", "next-13-memory-batch"],
-      "checks": "改了记忆的回答下面有一行灰字（连带改动、整理作废各一行），普通回答没有；记忆页有“最近的整理”一组，点进去是那一批，有“撤回这一批”，拿不准的单独一组；没有批次的记忆页没有这一组（演示里撤回不会真发出去）",
+      "checks": "改了记忆的回答下面有一行灰字（连带改动、整理作废各一行），普通回答没有；记忆页最下面有“最近的整理”一行，点进去一批一行，再点进去是那一批，有“撤回这一批”，拿不准的单独一组；没有批次的记忆页没有这一行（演示里撤回不会真发出去）",
       "tests": [
         "HimawariUITests/ChatOptionsTests/testAReplyThatChangedMemoriesSaysSoInOneLineAndAnOrdinaryReplyDoesNot",
         "HimawariUITests/SettingsPagesTests/testRecentTidyUpsOpenABatchWithItsUndoAndThePlainMemoryPageHasNone"
@@ -246,8 +246,9 @@
         "next-9-timers-condition-done",
         "next-9-her-no-timers"
       ],
-      "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",
+      "checks": "先列接下来的、暂停的排最后，没有暂停的不出空组；一条自己的页面里，继续在撤销上面，撤销下面写着撤了会怎样；每一页都在最大字号下能滑到最后一行（真的暂停、撤销要连真实服务器，还没测）",
       "tests": [
+        "HimawariUITests/SettingsPagesTests/testTimersShowWhatComesNextFirstPausedOnesLastAndEveryActionSaysWhatItDoes",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
     },
@@ -490,10 +491,11 @@
         "next-7-delete-perception-days",
         "next-7-delete-perception-episode"
       ],
-      "checks": "左滑一段经历先问再删，取消不删、确认后报删了几条；按经历和按天能来回切；经历详情页删整段先问、确认后报删了几条",
+      "checks": "点一天或左滑一段经历都先问再删，取消不删、确认后报删了几条；按经历和按天能来回切；经历详情页删整段先问、确认后报删了几条",
       "tests": [
         "HimawariUITests/PerceptionDeletionTests/testSwipingAnEpisodeAsksFirstAndCancelKeepsIt",
         "HimawariUITests/PerceptionDeletionTests/testTheSegmentsSwitchBetweenEpisodesAndDays",
+        "HimawariUITests/PerceptionDeletionTests/testTappingADayAsksBeforeDeletingItAndCancelKeepsIt",
         "HimawariUITests/PerceptionDeletionTests/testDeletingAWholeEpisodeAsksFirst"
       ]
     },

@@ -311,14 +311,16 @@ struct YourDataPage: View {
 
     var body: some View {
         GroupedPage(M.yourDataTitle) {
-            Section {
+            SettingsGroup(label: M.takeAndBring) {
                 NavigationLink(value: HerPage.Page.exportData) {
                     HerLinkLabel(title: M.exportAction)
                 }
                 NavigationLink(value: HerPage.Page.importData) {
                     HerLinkLabel(title: M.importGroup)
                 }
-                if let openDeletion {
+            }
+            if let openDeletion {
+                SettingsGroup(label: M.removeData) {
                     Button(action: openDeletion) {
                         HerActionLabel(title: M.deleteRecords)
                     }

@@ -118,6 +118,7 @@
 "delete.confirmEpisode" = "Delete the episode “%@”?";
 "delete.confirmThisEpisode" = "Delete this episode?";
 "delete.confirmDay" = "Delete every perception record from %@?";
+"delete.confirmRecord" = "Delete the record “%@”?";
 "delete.reasonRecord" = "Delete one perception record";
 "delete.wholeEpisode" = "Delete the whole episode";
 "delete.episode" = "Episode";

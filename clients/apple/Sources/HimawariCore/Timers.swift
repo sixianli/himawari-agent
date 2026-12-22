@@ -130,18 +130,28 @@ public struct TimersSnapshot: Decodable, Sendable, Equatable {
 }
 
 public struct TimerGroup: Sendable, Equatable, Identifiable {
-    public let kind: OwnerTimer.Kind
+    public enum Stage: Sendable, CaseIterable {
+        case next
+        case waiting
+        case paused
+    }
+
+    public let stage: Stage
     public let timers: [OwnerTimer]
-    public var id: OwnerTimer.Kind { kind }
+    public var id: Stage { stage }
 }
 
 public enum TimerList {
     public static func groups(_ timers: [OwnerTimer]) -> [TimerGroup] {
-        OwnerTimer.Kind.allCases.compactMap { kind in
-            let shown = timers.filter { $0.kind == kind && $0.isShown }
-            guard !shown.isEmpty else { return nil }
-            return TimerGroup(kind: kind, timers: ordered(shown))
+        let staged = Dictionary(grouping: timers.filter(\.isShown), by: stage)
+        return TimerGroup.Stage.allCases.compactMap { stage in
+            staged[stage].map { TimerGroup(stage: stage, timers: ordered($0)) }
         }
+    }
+
+    private static func stage(_ timer: OwnerTimer) -> TimerGroup.Stage {
+        if timer.status == .paused { return .paused }
+        return timer.kind == .condition ? .waiting : .next
     }
 
     public static func ordered(_ timers: [OwnerTimer]) -> [OwnerTimer] {

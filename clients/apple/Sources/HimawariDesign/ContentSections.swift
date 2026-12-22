@@ -193,10 +193,7 @@ private struct JSONRowView: View {
                             .truncationMode(.middle)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "arrow.up.right")
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
-                        .accessibilityHidden(true)
+                    OutsideMark()
                 }
             }
         case .moment(let date):

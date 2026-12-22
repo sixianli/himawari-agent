@@ -8,7 +8,7 @@ struct DoneActionsPage: View {
     var now: () -> Date = Date.init
 
     var body: some View {
-        SettingsPage(title: M.doneActionsTitle) {
+        GroupedPage(M.doneActionsTitle) {
             ForEach(store.groups(now: now())) { group in
                 SettingsGroup(label: group.entries.first.map { SystemDate.day($0.createdAt, now: now()) }) {
                     ForEach(group.rows) { item in
@@ -22,22 +22,24 @@ struct DoneActionsPage: View {
             if store.more {
                 Section {
                     Button(M.doneActionsLoadMore) { Task { await store.loadMore() } }
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            if store.entries.isEmpty, store.phase == .failed || store.phase == .loaded {
-                Section {
-                    if store.phase == .failed {
-                        LoadFailedState(title: M.doneActionsLoadFailed) { await store.load() }
-                    } else {
-                        EmptyState(title: M.doneActionsEmpty, systemImage: "clock.arrow.circlepath")
-                    }
                 }
             }
         }
+        .overlay { emptyState }
         .refreshable { await store.load() }
         .task { await store.load() }
         .alert(M.doneActionChangeFailed, isPresented: Binding(get: { store.failedChange }, set: { store.failedChange = $0 })) {}
+    }
+
+    @ViewBuilder
+    private var emptyState: some View {
+        if store.entries.isEmpty {
+            switch store.phase {
+            case .loading: LoadingState()
+            case .loaded: EmptyState(title: M.doneActionsEmpty, systemImage: "clock.arrow.circlepath")
+            default: LoadFailedState(title: M.doneActionsLoadFailed) { await store.load() }
+            }
+        }
     }
 
     private func row(_ entry: DoneAction) -> some View {
@@ -55,32 +57,28 @@ struct DoneActionsPage: View {
     private func rowText(_ entry: DoneAction) -> some View {
         VStack(alignment: .leading, spacing: SL.rowTextGap) {
             Text(entry.title ?? M.doneActionDetail(entry.detail))
-                .hmType(SL.rowValue)
                 .foregroundStyle(Color.hmText)
                 .fixedSize(horizontal: false, vertical: true)
             Text([M.doneActionTime(entry.createdAt), M.doneActionRowState(entry)].compactMap { $0 }.joined(separator: " · "))
-                .hmType(DesignTokens.TypeScale.caption)
+                .font(.subheadline)
                 .foregroundStyle(entry.undo == .available ? Color.hmMuted : DoneActionTone.color(entry))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, SL.rowTextGap)
     }
 
     private func row(_ batch: DoneActionBatch) -> some View {
         NavigationLink(value: HerPage.Page.doneActionBatch(batch.runId)) {
             VStack(alignment: .leading, spacing: SL.rowTextGap) {
                 Text(M.doneActionBatchTitle(batch))
-                    .hmType(SL.rowValue)
-                    .foregroundStyle(Color.hmText)
+                        .foregroundStyle(Color.hmText)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(M.doneActionTime(batch.createdAt) + (batch.ask.map { " · " + M.doneActionAsked($0) } ?? ""))
-                    .hmType(DesignTokens.TypeScale.caption)
+                    .font(.subheadline)
                     .foregroundStyle(Color.hmMuted)
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, SL.rowTextGap)
         }
         .accessibilityIdentifier("done-action-batch-\(batch.runId)")
     }

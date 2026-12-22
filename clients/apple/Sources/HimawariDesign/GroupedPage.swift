@@ -26,6 +26,19 @@ public struct GroupedPage<Content: View>: View {
     }
 }
 
+public struct ReadingPage<Content: View>: View {
+    private let content: Content
+
+    public init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    public var body: some View {
+        ScrollView { content }
+            .background(Color.hmPageCard.ignoresSafeArea())
+    }
+}
+
 private struct PageTitle: ViewModifier {
     let title: String?
 

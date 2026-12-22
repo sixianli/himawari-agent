@@ -77,7 +77,7 @@ public struct PasskeySection: View {
                 Button(M.ok) {}
             }
         case .created:
-            Section(M.passkeyTitle) {
+            Section {
                 LabeledContent(M.passkeyTitle, value: M.passkeyCreated)
                     .accessibilityIdentifier("passkey.created")
             }

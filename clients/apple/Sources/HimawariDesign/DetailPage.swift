@@ -46,6 +46,26 @@ public struct DetailPage<Subject: View, Facts: View, Actions: View, Removal: Vie
     }
 }
 
+public struct DetailBlock<Content: View>: View {
+    private let caption: String
+    private let content: Content
+
+    public init(_ caption: String, @ViewBuilder content: () -> Content) {
+        self.caption = caption
+        self.content = content()
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: PageLayout.captionGap) {
+            Text(caption)
+                .font(.footnote)
+                .foregroundStyle(Color.hmMuted)
+            content
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 public struct DetailText: View {
     private let caption: String
     private let text: String
@@ -56,16 +76,12 @@ public struct DetailText: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: PageLayout.captionGap) {
-            Text(caption)
-                .font(.footnote)
-                .foregroundStyle(Color.hmMuted)
+        DetailBlock(caption) {
             Text(text)
                 .font(.body)
                 .foregroundStyle(Color.hmText)
                 .textSelection(.enabled)
         }
-        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
     }
 }
@@ -85,5 +101,16 @@ public struct DetailFact: View {
         } label: {
             Text(label).foregroundStyle(Color.hmText)
         }
+    }
+}
+
+public struct OutsideMark: View {
+    public init() {}
+
+    public var body: some View {
+        Image(systemName: "arrow.up.right")
+            .font(.footnote)
+            .foregroundStyle(Color.hmMuted)
+            .accessibilityHidden(true)
     }
 }

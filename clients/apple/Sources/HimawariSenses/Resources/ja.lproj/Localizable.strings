@@ -118,6 +118,7 @@
 "delete.confirmEpisode" = "「%@」の出来事を削除しますか？";
 "delete.confirmThisEpisode" = "この出来事を削除しますか？";
 "delete.confirmDay" = "%@の感知の記録をすべて削除しますか？";
+"delete.confirmRecord" = "「%@」の記録を削除しますか？";
 "delete.reasonRecord" = "感知の記録を1件削除";
 "delete.wholeEpisode" = "出来事ごと削除";
 "delete.episode" = "出来事";

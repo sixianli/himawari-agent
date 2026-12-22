@@ -8,20 +8,14 @@ struct MemoryTrashPage: View {
     @State private var failed = false
 
     var body: some View {
-        SettingsPage(title: M.trashTitle) {
-            if !store.trashed.isEmpty {
-                SettingsGroup(label: nil) {
-                    ForEach(store.trashed) { item in
-                        TrashRow(item: item, now: Date()) { recover(item) }
-                    }
+        GroupedPage(M.trashTitle) {
+            Section {
+                ForEach(store.trashed) { item in
+                    TrashRow(item: item, now: Date()) { recover(item) }
                 }
+            } footer: {
+                Text(M.trashFoot).foregroundStyle(Color.hmMuted)
             }
-            Text(M.trashFoot)
-                .hmType(DesignTokens.TypeScale.caption)
-                .foregroundStyle(Color.hmMuted)
-                .padding(.horizontal, DesignTokens.Allowance.footInset)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .outsideRowCard()
         }
         .alert(M.actionFailed, isPresented: $failed) {}
     }
@@ -44,22 +38,15 @@ struct TrashRow: View {
     let recover: () -> Void
 
     var body: some View {
-        HStack(spacing: SL.rowGap) {
-                VStack(alignment: .leading, spacing: DesignTokens.Her.rowSubtitleGap) {
-                    Text(item.text).hmType(SL.rowValue).foregroundStyle(Color.hmText)
-                    if let line = Self.line(item, now: now) {
-                        Text(line).hmType(DesignTokens.TypeScale.caption).foregroundStyle(Color.hmMuted)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Button(action: recover) {
-                    Text(M.recover)
-                        .hmType(DesignTokens.TypeScale.rowAction)
-                        .foregroundStyle(Color.hmText)
-                        .frame(minHeight: DesignTokens.Size.minTapTarget)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressable)
+        LabeledContent {
+            Button(M.recover, action: recover)
+                .buttonStyle(.bordered)
+                .foregroundStyle(Color.hmText)
+        } label: {
+            Text(item.text).foregroundStyle(Color.hmText)
+            if let line = Self.line(item, now: now) {
+                Text(line).foregroundStyle(Color.hmMuted)
+            }
         }
     }
 

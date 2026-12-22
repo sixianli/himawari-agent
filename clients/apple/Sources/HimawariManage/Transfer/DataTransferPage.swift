@@ -29,7 +29,7 @@ struct DataTransferPage: View {
 
     let export: DataExportStore
     let importer: MemoryImportStore
-    var part: Part? = nil
+    let part: Part
     let openPaste: () -> Void
     let openPreview: () -> Void
     let back: () -> Void
@@ -40,14 +40,15 @@ struct DataTransferPage: View {
 
     var body: some View {
         SettingsPage(title: title) {
-            if part != .importing {
-                SettingsGroup(label: part == nil ? M.exportGroup : nil) {
+            switch part {
+            case .export:
+                Section {
                     exportRows
+                } footer: {
+                    Text(M.exportNote).foregroundStyle(Color.hmMuted)
                 }
-                note(M.exportNote)
-            }
-            if part != .export {
-                SettingsGroup(label: part == nil ? M.importGroup : nil) {
+            case .importing:
+                SettingsGroup(label: M.importFrom) {
                     ForEach(MemoryImportSource.allCases, id: \.self) { source in
                         Button { choose(source) } label: {
                             SettingsRow(
@@ -91,7 +92,6 @@ struct DataTransferPage: View {
         switch part {
         case .export: M.exportAction
         case .importing: M.importGroup
-        case nil: M.transferTitle
         }
     }
 
@@ -126,7 +126,7 @@ struct DataTransferPage: View {
         switch export.phase {
         case .idle:
             Button { Task { await export.start(reason: M.confirmExport) } } label: {
-                SettingsRow(icon: nil, title: M.exportAction, chevron: true)
+                SettingsRow(icon: nil, title: M.exportAction)
             }
         case .running(let read, let total):
             HStack(spacing: SL.rowGap) {
@@ -143,20 +143,12 @@ struct DataTransferPage: View {
                 title: M.exportDone(memories: archive.memories, rules: archive.rules, withheld: archive.withheld)
             )
             Button { saving = true } label: {
-                SettingsRow(icon: nil, title: M.exportSave, value: saved ? M.exportSaved : nil, chevron: !saved)
+                SettingsRow(icon: nil, title: M.exportSave, value: saved ? M.exportSaved : nil)
             }
         case .failed:
             Button { Task { await export.start(reason: M.confirmExport) } } label: {
-                SettingsRow(icon: nil, title: M.exportAction, warning: M.exportFailed, chevron: true)
+                SettingsRow(icon: nil, title: M.exportAction, warning: M.exportFailed)
             }
         }
-    }
-
-    private func note(_ text: String) -> some View {
-        Text(text)
-            .hmType(DesignTokens.TypeScale.caption)
-            .foregroundStyle(Color.hmMuted)
-            .padding(.horizontal, SL.groupLabelPadding)
-            .outsideRowCard()
     }
 }

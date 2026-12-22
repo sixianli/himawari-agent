@@ -39,14 +39,10 @@ struct DevicePage: View {
                 if let actions, store.isThisDevice(device) {
                     DeviceAbilitiesSection(model: actions)
                 }
-                Section {
-                    if store.isThisDevice(device) {
-                        Button(M.signOut, role: .destructive) { signingOut = true }
-                            .frame(maxWidth: .infinity)
-                    } else {
-                        Button(M.removeDevice, role: .destructive) { removing = device }
-                            .frame(maxWidth: .infinity)
-                    }
+                if store.isThisDevice(device) {
+                    DestructiveRow(title: M.signOut, consequence: M.signOutExplain(device.kind, unsent: unsentMessages())) { signingOut = true }
+                } else {
+                    DestructiveRow(title: M.removeDevice, consequence: M.removeExplain) { removing = device }
                 }
             }
         }

@@ -3,13 +3,11 @@ import SwiftUI
 
 struct SenseSheet<Content: View>: View {
     let title: String
-    let closes: Bool
     let back: () -> Void
     let content: Content
 
-    init(title: String, closes: Bool = false, back: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+    init(title: String, back: @escaping () -> Void, @ViewBuilder content: () -> Content) {
         self.title = title
-        self.closes = closes
         self.back = back
         self.content = content()
     }
@@ -23,12 +21,5 @@ struct SenseSheet<Content: View>: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
-            .toolbar {
-                if closes {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(L.text("senses.close"), systemImage: "xmark", action: back)
-                    }
-                }
-            }
     }
 }

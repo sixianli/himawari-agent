@@ -17,7 +17,7 @@ struct MemoryDetailPage: View {
         GroupedPage(M.memoryTitle) {
             Section {
                 Text(item.text)
-                    .hmType(DesignTokens.TypeScale.body)
+                    .font(.body)
                     .foregroundStyle(Color.hmText)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
@@ -85,7 +85,6 @@ struct MemoryEditPage: View {
         GroupedPage(M.edit) {
             Section {
                 TextField("", text: $text, axis: .vertical)
-                    .hmType(DesignTokens.TypeScale.body)
                     .foregroundStyle(Color.hmText)
                     .focused($focused)
                     .accessibilityLabel(Text(M.edit))

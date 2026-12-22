@@ -8,10 +8,13 @@ struct DoneActionPage: View {
     var now: () -> Date = Date.init
 
     var body: some View {
-        SettingsPage(title: store.entry(entryId).map { M.doneActionDetail($0.detail) } ?? M.doneActionsTitle) {
+        GroupedPage(store.entry(entryId).map { M.doneActionDetail($0.detail) } ?? M.doneActionsTitle) {
             if let entry = store.entry(entryId) {
                 heading(entry)
                 facts(entry)
+                if let preview = entry.preview {
+                    ContentSections(M.doneActionContentLabel, text: preview)
+                }
                 buttons(entry)
             }
         }
@@ -35,39 +38,21 @@ struct DoneActionPage: View {
     }
 
     private func facts(_ entry: DoneAction) -> some View {
-        SettingsGroup(label: nil) {
+        Section {
             if let before = entry.target?.before {
-                TimerFact(label: M.doneActionBeforeLabel) {
-                    Text(before)
-                        .hmType(SL.rowValue)
-                        .foregroundStyle(Color.hmText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                DetailText(M.doneActionBeforeLabel, before)
             }
-            LabeledContent(entry.memoryChange.map(M.doneActionMemoryWhenLabel) ?? M.doneActionWhenLabel, value: M.doneActionWhen(entry.at, now: now()))
+            DetailFact(entry.memoryChange.map(M.doneActionMemoryWhenLabel) ?? M.doneActionWhenLabel, M.doneActionWhen(entry.at, now: now()))
             if entry.basisNote != nil {
-                TimerFact(label: M.doneActionBasisLabel) {
-                    Text(M.doneActionBasisText(entry))
-                        .hmType(SL.rowValue)
-                        .foregroundStyle(Color.hmText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                DetailText(M.doneActionBasisLabel, M.doneActionBasisText(entry))
             } else {
-                LabeledContent(M.doneActionBasisLabel, value: M.doneActionBasisText(entry))
+                DetailFact(M.doneActionBasisLabel, M.doneActionBasisText(entry))
             }
             if let task = entry.threadTitle {
-                LabeledContent(M.doneActionTaskLabel, value: task)
+                DetailFact(M.doneActionTaskLabel, task)
             }
             if let undoneAt = entry.undoneAt {
-                LabeledContent(M.doneActionUndoneLabel, value: M.doneActionWhen(undoneAt, now: now()))
-            }
-            if let preview = entry.preview {
-                TimerFact(label: M.doneActionContentLabel) {
-                    Text(preview)
-                        .hmType(SL.rowValue)
-                        .foregroundStyle(Color.hmText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                DetailFact(M.doneActionUndoneLabel, M.doneActionWhen(undoneAt, now: now()))
             }
         }
     }
@@ -80,12 +65,7 @@ struct DoneActionPage: View {
                 Button {
                     Task { await store.change(entry, entry.canWithdraw ? .withdraw : .undo) }
                 } label: {
-                    Label {
-                        Text(entry.canWithdraw ? M.doneActionUndo : M.doneActionUndoMemory(entry.memoryChange))
-                    } icon: {
-                        RowIcon(.arrowBackUp)
-                    }
-                    .frame(maxWidth: .infinity)
+                    Text(entry.canWithdraw ? M.doneActionUndo : M.doneActionUndoMemory(entry.memoryChange))
                 }
                 .accessibilityIdentifier("done-action-undo")
             }
@@ -95,10 +75,9 @@ struct DoneActionPage: View {
                 Button(M.doneActionTry) {
                     Task { await store.change(entry, .tryUndo) }
                 }
-                .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("done-action-try")
             } footer: {
-                TimersNote(text: M.doneActionTryNote)
+                Text(M.doneActionTryNote).foregroundStyle(Color.hmMuted)
             }
             .disabled(busy)
         }
@@ -112,7 +91,7 @@ struct DoneActionPage: View {
     private func noteSection(_ text: String) -> some View {
         Section {
         } footer: {
-            TimersNote(text: text)
+            Text(text).foregroundStyle(Color.hmMuted)
         }
     }
 }

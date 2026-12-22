@@ -210,7 +210,7 @@ struct FileChangesPage: View {
     }
 
     private func sideBySide(_ diff: OwnerFileDiff) -> some View {
-        ScrollView {
+        ReadingPage {
             if diff.after.kind == .image {
                 HStack(alignment: .top, spacing: 12) {
                     DiffImage(store: store, file: diff.before, label: M.diffBefore, tint: DiffPalette.removedText)
@@ -277,7 +277,7 @@ struct DiffLinesList: View {
                 ContentUnavailableView(M.diffNothing, systemImage: "equal")
                     .frame(maxHeight: .infinity)
             } else {
-                ScrollView {
+                ReadingPage {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(rows) { row in
                             switch row {

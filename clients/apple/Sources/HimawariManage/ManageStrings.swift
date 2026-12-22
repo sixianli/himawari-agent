@@ -71,8 +71,12 @@ enum M {
     static var dataAndAppsTitle: String { text("数据和应用", ja: "データとアプリ", en: "Data and Apps") }
     static var yourDataTitle: String { text("你的数据", ja: "あなたのデータ", en: "Your Data") }
     static var rememberNew: String { text("记住新的事", ja: "新しいことを覚える", en: "Remember new things") }
+    static var takeAndBring: String { text("带走和搬进来", ja: "持ち出しと取り込み", en: "Take Out and Bring In") }
+    static var removeData: String { text("删掉", ja: "削除", en: "Delete") }
     static var deleteRecords: String { text("删掉感知到的记录", ja: "感知した記録を削除", en: "Delete sensed records") }
-    static var alertsOffTitle: String { text("iPhone 的通知关着", ja: "iPhone の通知がオフです", en: "iPhone notifications are off") }
+    static var phoneAlerts: String { text("iPhone 的通知", ja: "iPhone の通知", en: "iPhone Notifications") }
+    static var phoneAlertsOn: String { text("开着", ja: "オン", en: "On") }
+    static var phoneAlertsOff: String { text("关着", ja: "オフ", en: "Off") }
     static var alertsOffDetail: String {
         text(
             "Himawari 的消息不会响，要你同意的事也收不到提醒。",
@@ -334,7 +338,7 @@ enum M {
     static var useThisVersion: String { text("用这版", ja: "この版にする", en: "Use this") }
     static var confirmRestoreVersion: String { text("把这条记忆改回以前的版本", ja: "この記憶を以前の版に戻す", en: "Change this memory back to an earlier version") }
     static var trashTitle: String { text("回收站", ja: "ごみ箱", en: "Trash") }
-    static func trashRow(_ count: Int) -> String { text("回收站 · \(count) 条", ja: "ごみ箱 · \(count) 件", en: "Trash · \(count)") }
+    static func memoryCount(_ count: Int) -> String { text("\(count) 条", ja: "\(count) 件", en: "\(count)") }
     static var recover: String { text("恢复", ja: "戻す", en: "Restore") }
     static var confirmRecover: String { text("恢复这条记忆", ja: "この記憶を戻す", en: "Restore this memory") }
     static func trashedLine(_ trashed: Date, daysLeft: Int) -> String {
