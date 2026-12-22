@@ -54,12 +54,14 @@ public struct ShownAttachment: Sendable, Equatable {
     public let kind: AttachmentKind
     public let ref: String
     public let bytes: Int?
+    public let original: String?
 
-    public init(name: String, kind: AttachmentKind, ref: String = "", bytes: Int? = nil) {
+    public init(name: String, kind: AttachmentKind, ref: String = "", bytes: Int? = nil, original: String? = nil) {
         self.name = name
         self.kind = kind
         self.ref = ref
         self.bytes = bytes
+        self.original = original.flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 
@@ -104,7 +106,7 @@ extension MessageAttachments {
               let name = fields["name"], fields["ref"] != nil,
               let kind = fields["kind"].flatMap(AttachmentKind.init(rawValue:))
         else { return nil }
-        return ShownAttachment(name: name, kind: kind, ref: fields["ref"] ?? "", bytes: fields["bytes"].flatMap { Int($0) })
+        return ShownAttachment(name: name, kind: kind, ref: fields["ref"] ?? "", bytes: fields["bytes"].flatMap { Int($0) }, original: fields["original"])
     }
 
     static func attributes(of element: String, in part: String) -> [String: String]? {

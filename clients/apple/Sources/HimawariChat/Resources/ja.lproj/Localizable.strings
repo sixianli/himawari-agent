@@ -1,4 +1,4 @@
-"chat.input.placeholder" = "入力するか、マイクをタップして話す";
+"chat.input.placeholder" = "メッセージ";
 "chat.send" = "送信";
 "chat.queued.sending" = "送信中";
 "chat.queued.failed" = "送信できませんでした";
@@ -38,6 +38,7 @@
 "chat.queued.retryNow" = "今すぐ送り直す";
 "chat.herPage" = "Himawari のページ";
 "common.close" = "閉じる";
+"common.cancel" = "キャンセル";
 "attach.add" = "見せたいものを追加";
 "attach.title" = "追加";
 "attach.camera" = "撮影";
@@ -63,9 +64,16 @@
 "attach.problem.location" = "位置を取得できませんでした。位置情報がオンか確認してください";
 "chat.dictate" = "音声入力";
 "chat.dictate.stop" = "音声入力を止める";
+"chat.dictate.discard" = "この音声入力をやめる";
+"chat.dictate.listening" = "聞いています";
+"chat.dictate.failed" = "音声入力を始められませんでした。もう一度お試しください";
+"chat.dictate.denied" = "マイクがオフです。設定で許可してください";
 "chat.stop" = "止める";
 "chat.stop.failed" = "止められませんでした。もう一度お試しください";
 "chat.option.chosen" = "選んだ";
+"chat.option.unreachable" = "Himawari につながりません。つながったらもう一度押してください";
+"chat.option.outdated" = "この選択肢は期限切れです。そのまま入力して伝えてください";
+"chat.option.failed" = "できませんでした。もう一度押してください";
 "chat.copyCode" = "コードをコピー";
 "chat.menu.reply" = "返信";
 "chat.menu.copy" = "コピー";
@@ -117,10 +125,16 @@
 "background.readOnly" = "ここは見るだけです。話があればメインの会話でどうぞ。Himawari が伝えます。";
 "chat.bubble.her" = "Himawari";
 "chat.bubble.owner" = "あなた";
+"chat.file.open" = "開く";
 "chat.file.openFailed" = "ファイルを開けませんでした。もう一度お試しください";
 "chat.file.detail.play" = "%@ · ここでそのまま開けます";
 "place.title" = "現在地";
 "place.open" = "“マップ”で開きます";
+"chat.attachment.photo" = "写真";
+"chat.attachment.spoken" = "%@、%d / %d 件目";
+"chat.attachment.counter" = "%d / %d";
+"chat.file.tile.unreadable" = "読めません";
+"chat.file.tile.paused" = "接続待ち";
 "tasks.title" = "タスク";
 "tasks.empty" = "まだ何も頼んでいません";
 "tasks.round.asked" = "あなたの言葉";

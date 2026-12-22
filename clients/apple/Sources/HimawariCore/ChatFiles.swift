@@ -141,6 +141,22 @@ public struct ChatFileShelf: Sendable {
         return ChatFileOnDisk(path: target.path, count: data.count)
     }
 
+    public func found(_ attachment: ChatAttachment) -> ChatAttachment {
+        switch attachment.content {
+        case let .file(file):
+            ChatAttachment(id: attachment.id, name: attachment.name, content: .file(moved(file, id: attachment.id)), originalBytes: attachment.originalBytes)
+        case let .image(data, mimeType, original?):
+            ChatAttachment(id: attachment.id, name: attachment.name, content: .image(data: data, mimeType: mimeType, original: moved(original, id: attachment.id)), originalBytes: attachment.originalBytes)
+        case .image, .place:
+            attachment
+        }
+    }
+
+    private func moved(_ file: ChatFileOnDisk, id: String) -> ChatFileOnDisk {
+        let here = directory.appendingPathComponent(Self.folderName(id), isDirectory: true).appendingPathComponent(URL(fileURLWithPath: file.path).lastPathComponent)
+        return FileManager.default.fileExists(atPath: here.path) ? ChatFileOnDisk(path: here.path, count: file.count) : file
+    }
+
     public func prune(keeping ids: Set<String>) {
         let wanted = Set(ids.map(Self.folderName))
         let fresh = Self.keptThisLaunch.withLock { $0 }

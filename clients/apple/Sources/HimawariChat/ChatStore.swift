@@ -62,7 +62,7 @@ public final class ChatStore {
     public private(set) var pendingReveal: MessageReveal?
 
     @ObservationIgnored private let api: DeviceAPI
-    @ObservationIgnored private var stepImages: [String: Data] = [:]
+    @ObservationIgnored private var stepImages = ImageMemory()
     @ObservationIgnored private var indexes: [String: TranscriptIndex] = [:]
     @ObservationIgnored private(set) var readings = RunReadings()
     @ObservationIgnored private let outbox: Outbox
@@ -93,7 +93,7 @@ public final class ChatStore {
     @ObservationIgnored private var watched: (threadId: String, stream: DeviceEventStream, task: Task<Void, Never>)?
     @ObservationIgnored private let answerLocale: AnswerLocale
     @ObservationIgnored private let images: ImageFitting?
-    @ObservationIgnored private var attachmentImages: [String: Data] = [:]
+    @ObservationIgnored var attachmentImages = ImageMemory()
     @ObservationIgnored private var preparingWork: [String: PreparedSend] = [:]
     @ObservationIgnored private var preparingTasks: [String: Task<String, Error>] = [:]
     @ObservationIgnored private var preparingWithdrawn: Set<String> = []
@@ -102,6 +102,7 @@ public final class ChatStore {
     @ObservationIgnored private var sentFileRefs: [String: String] = [:]
     @ObservationIgnored private let localStore: LocalStore
     @ObservationIgnored private let files: ChatFileShelf?
+    @ObservationIgnored public let drafts: DraftKeeper
     @ObservationIgnored private var wantedThreadId: String?
     @ObservationIgnored private var streamConnections: Int?
     @ObservationIgnored private var notice: OfflineNotice?
@@ -125,6 +126,7 @@ public final class ChatStore {
         self.api = api
         self.localStore = store
         self.files = files
+        drafts = DraftKeeper(store: store, files: files)
         self.images = images
         self.heartbeatSeconds = heartbeatSeconds
         self.answerLocale = answerLocale
@@ -276,6 +278,17 @@ public final class ChatStore {
 
     public func message(_ messageId: String, in threadId: String) -> ThreadMessage? {
         transcriptIndex(in: threadId).message(messageId)
+    }
+
+    func whyNotChosen(_ error: Error, item: MessageOptions.Item, of messageId: String, in threadId: String) async -> OptionProblem? {
+        let problem = OptionProblem(error)
+        guard problem != .turnedDown, item.launch == nil else { return problem }
+        await load(threadId)
+        guard let asked = message(messageId, in: threadId), let options = asked.options else { return problem }
+        let answers = details[threadId]?.messages.filter { $0.role == .owner && $0.sequence > asked.sequence } ?? []
+        let state = options.items.first { $0.optionId == item.optionId }?.state
+        if state == .chosen || answers.contains(where: { $0.chosenFrom?.setId == options.setId && $0.chosenFrom?.optionId == item.optionId }) { return nil }
+        return state == .open && answers.isEmpty ? problem : .outdated
     }
 
     public func canReveal(messageId: String, in threadId: String) -> Bool {
@@ -492,10 +505,10 @@ public final class ChatStore {
 
     public func stepImage(threadId: String, runId: String, sequence: Int) async -> StepImage {
         let key = "\(runId)#\(sequence)"
-        if let cached = stepImages[key] { return .shown(cached) }
+        if let cached = stepImages.image(key) { return .shown(cached) }
         do {
             let data = try await api.executionImage(threadId: threadId, runId: runId, sequence: sequence)
-            stepImages[key] = data
+            stepImages.keep(data, for: key)
             return .shown(data)
         } catch let DeviceAPIError.server(status, _, _, _) where status == 404 {
             return .gone
@@ -657,7 +670,7 @@ public final class ChatStore {
         onOwnerSent?()
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let early = MessageAttachments.provisional(text: trimmed, attachments: attachments)
-        for (ref, data) in early.images { attachmentImages[ref] = data }
+        for (ref, data) in early.images { attachmentImages.keep(data, for: ref) }
         let revision = latestRevision(of: threadId)
         let shown = OutgoingMessage(messageId: messageId, threadId: threadId, expectedRevision: revision, text: early.text, createdAt: Date(), spoken: spoken)
         preparingWork[messageId] = PreparedSend(text: trimmed, attachments: attachments, requestId: requestId, spoken: spoken)
@@ -707,7 +720,7 @@ public final class ChatStore {
             }
             let refs = MessageAttachments.shown(composed).attachments.filter { $0.kind == .image }.map(\.ref)
             if refs.count == sentImages.count {
-                for (ref, data) in zip(refs, sentImages) { attachmentImages[ref] = data }
+                for (ref, data) in zip(refs, sentImages) { attachmentImages.keep(data, for: ref) }
             }
             let uploaded = work.attachments.filter { $0.place == nil }
             let finalRefs = MessageAttachments.shown(composed).attachments.map(\.ref)
@@ -798,13 +811,13 @@ public final class ChatStore {
         for entry in saved where preparingWork[entry.item.id] == nil {
             var item = entry.item
             item.state = .failed
-            preparingWork[item.id] = entry.work
+            preparingWork[item.id] = files.map(entry.work.found) ?? entry.work
             preparing.append(item)
         }
     }
 
     private func pruneShelf() {
-        let kept = Set(preparingWork.values.flatMap { $0.attachments.map(\.id) })
+        let kept = drafts.attachmentIds.union(preparingWork.values.flatMap { $0.attachments.map(\.id) })
         files?.prune(keeping: kept)
     }
 
@@ -831,12 +844,20 @@ public final class ChatStore {
     }
 
     public func attachmentImage(_ ref: String) async -> Data? {
-        if let known = attachmentImages[ref] { return known }
-        guard let text = try? await api.texts(for: [ref])[ref], let comma = text.firstIndex(of: ","), text.hasPrefix("data:image/"),
-              let data = Data(base64Encoded: String(text[text.index(after: comma)...]))
-        else { return nil }
-        attachmentImages[ref] = data
+        if let known = attachmentImages.image(ref) { return known }
+        if ref.hasPrefix(MessageAttachments.localRefPrefix) { return waitingImage(ref) }
+        guard let text = try? await api.texts(for: [ref])[ref], let data = await Data.decodedImage(from: text) else { return nil }
+        attachmentImages.keep(data, for: ref)
         return data
+    }
+
+    private func waitingImage(_ ref: String) -> Data? {
+        for work in preparingWork.values {
+            for attachment in work.attachments where MessageAttachments.localRefPrefix + attachment.id == ref {
+                if case let .image(data, _, _) = attachment.content { return data }
+            }
+        }
+        return nil
     }
 
     public func retry(_ messageId: String) async {
@@ -1017,6 +1038,14 @@ public final class ChatStore {
         return try await localCopy(of: file)
     }
 
+    public func openSent(_ attachment: ShownAttachment) async throws -> URL {
+        guard let original = attachment.original else { throw ChatSentFileError.notKept }
+        let kept = LocalFileName.location(fileId: original, name: attachment.name, mediaType: "")
+        if FileManager.default.fileExists(atPath: kept.path) { return kept }
+        let data = try await api.http.send(DeviceRequest(method: "GET", path: "files/sent/\(original)"))
+        return try LocalFileName.write(data, fileId: original, name: attachment.name, mediaType: "")
+    }
+
     public func previewCopy(of file: MessageFile) async -> URL? {
         let kept = LocalFileName.location(fileId: file.fileId, name: file.name, mediaType: file.mediaType)
         if FileManager.default.fileExists(atPath: kept.path) { return kept }
@@ -1093,4 +1122,8 @@ struct PreparedSend: Codable {
     let attachments: [ChatAttachment]
     let requestId: String
     let spoken: Bool
+
+    func found(in files: ChatFileShelf) -> PreparedSend {
+        PreparedSend(text: text, attachments: attachments.map(files.found), requestId: requestId, spoken: spoken)
+    }
 }

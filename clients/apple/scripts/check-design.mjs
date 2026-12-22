@@ -399,7 +399,7 @@ export const MAIN_THREAD_DIRECTORIES = [
   "Sources/HimawariDesign",
 ];
 const READS_A_WHOLE_FILE =
-  /\bData\(contentsOf:|\.jpegData\(|\.pngData\(|\bImageDownsampling\.jpeg\(|\bapplicationSupport\(\)\.keep\(/u;
+  /\bData\(contentsOf:|\.jpegData\(|\.pngData\(|\bImageDownsampling\.jpeg\(|\bapplicationSupport\(\)\.keep\(|\bData\(base64Encoded:/u;
 const LEAVES_THE_MAIN_THREAD = /@concurrent\b|\bTask\.detached\b/u;
 
 export function findMainThreadReads(source, file) {
@@ -450,6 +450,35 @@ export function findSilentCopies(source, file) {
       ? []
       : [{ file, line: index + 1, code: "silent-copy", text: line.trim() }];
   });
+}
+
+const ONLY_A_BUZZ = /\.report\(\.taskFailed\)/u;
+const SAYS_WHAT_FAILED = /problem|failure|failed|alert|notice/iu;
+const LINES_AROUND_A_BUZZ = 4;
+
+export function findWordlessFailures(source, file) {
+  const lines = source.split("\n");
+  return lines.flatMap((line, index) => {
+    if (!ONLY_A_BUZZ.test(line)) return [];
+    const around = lines.slice(Math.max(0, index - LINES_AROUND_A_BUZZ), index);
+    around.push(...lines.slice(index + 1, index + 1 + LINES_AROUND_A_BUZZ));
+    return around.some((near) => SAYS_WHAT_FAILED.test(near))
+      ? []
+      : [{ file, line: index + 1, code: "only-a-buzz", text: line.trim() }];
+  });
+}
+
+const KEEPS_EVERY_PICTURE =
+  /\bvar\s+\w*(?:image|photo|picture|thumbnail)\w*\s*(?::\s*\[\w+:\s*(?:Data|UIImage|NSImage|CGImage|Image)\]|=\s*\[\w+:\s*(?:Data|UIImage|NSImage|CGImage|Image)\]\()/iu;
+
+export function findEndlessPictures(source, file) {
+  return source
+    .split("\n")
+    .flatMap((line, index) =>
+      KEEPS_EVERY_PICTURE.test(line)
+        ? [{ file, line: index + 1, code: "keeps-every-picture", text: line.trim() }]
+        : [],
+    );
 }
 
 export const CHAT_DIRECTORY = "Sources/HimawariChat";
@@ -679,6 +708,8 @@ export function checkDesign(root = appleRoot, repo = repositoryRoot) {
       const relative = path.relative(root, file);
       problems.push(...findViolations(source, relative));
       problems.push(...findSwallowedFailures(source, relative));
+      problems.push(...findWordlessFailures(source, relative));
+      problems.push(...findEndlessPictures(source, relative));
     }
   }
   for (const directory of MAIN_THREAD_DIRECTORIES) {
@@ -783,7 +814,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   if (problems.length) {
     process.stdout.write(
-      'APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) with .foregroundStyle(Color.hmDanger) for delete on a page (system red is only 3.57:1 on white), and set no .tint at the app root (the accent comes from AccentColor.colorset); no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .prominentButton(), .bordered, a toolbar Button(role: .close) or a List row instead of drawing a Capsule or Circle behind a button or a tap-sized label; prominent-button: write .prominentButton() (.glass, .bordered, .secondary or .secondaryOn(fill)) instead of .buttonStyle(.glassProminent/.borderedProminent), so every filled button sets a label color that reads on its fill; drill-in-button: a row that opens the next page is NavigationLink(value:), which draws the system disclosure arrow; blind-pop: path.leave(page) closes only the page that asked, path.removeLast() closes whatever is on top by then or crashes on an empty path; empty-before-loaded: say there is nothing only after the phase of the store is loaded, show ProgressView while loading and LoadFailedState when it failed; closes-on-failure: do { try await …; close() } catch { show why }, try? await followed by close() hides that nothing was sent; main-thread-read: reading a whole file or shrinking a picture freezes the screen, do it in an @concurrent func or Task.detached and show ProgressView meanwhile; switch-forgets-tap: ServerSwitch(isOn:change:) shows what was tapped until the server answers and goes back when it failed, a Toggle with its own Binding jumps back first; silent-copy: say that it was copied (toast, copied label or Haptics .copied); chat-list-rebuilt: the page around the chat list redraws on every key, so rows are built only inside ChatTranscript, which is followed by .equatable(), and closures the rows need go in through TranscriptDoors, because a new closure in .environment above the list redraws every bubble; fixed-font, color-literal, no-hand-drawn-button and no-theme-color can only be kept in the baseline for a demo scene or a developer tool ("only": "demo" or "developer-tool")\n',
+      'APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) with .foregroundStyle(Color.hmDanger) for delete on a page (system red is only 3.57:1 on white), and set no .tint at the app root (the accent comes from AccentColor.colorset); no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .prominentButton(), .bordered, a toolbar Button(role: .close) or a List row instead of drawing a Capsule or Circle behind a button or a tap-sized label; prominent-button: write .prominentButton() (.glass, .bordered, .secondary or .secondaryOn(fill)) instead of .buttonStyle(.glassProminent/.borderedProminent), so every filled button sets a label color that reads on its fill; drill-in-button: a row that opens the next page is NavigationLink(value:), which draws the system disclosure arrow; blind-pop: path.leave(page) closes only the page that asked, path.removeLast() closes whatever is on top by then or crashes on an empty path; empty-before-loaded: say there is nothing only after the phase of the store is loaded, show ProgressView while loading and LoadFailedState when it failed; closes-on-failure: do { try await …; close() } catch { show why }, try? await followed by close() hides that nothing was sent; main-thread-read: reading a whole file, shrinking a picture or decoding one from base64 freezes the screen, do it in an @concurrent func or Task.detached and show ProgressView meanwhile; switch-forgets-tap: ServerSwitch(isOn:change:) shows what was tapped until the server answers and goes back when it failed, a Toggle with its own Binding jumps back first; silent-copy: say that it was copied (toast, copied label or Haptics .copied); only-a-buzz: a failure that only vibrates looks like nothing happened, say why next to .taskFailed; keeps-every-picture: a dictionary of pictures grows until the system kills the app, keep them in ImageMemory; chat-list-rebuilt: the page around the chat list redraws on every key, so rows are built only inside ChatTranscript, which is followed by .equatable(), and closures the rows need go in through TranscriptDoors, because a new closure in .environment above the list redraws every bubble; fixed-font, color-literal, no-hand-drawn-button and no-theme-color can only be kept in the baseline for a demo scene or a developer tool ("only": "demo" or "developer-tool")\n',
     );
     process.exit(1);
   }
