@@ -1548,13 +1548,20 @@ function parseToolRefusals(value: unknown): ToolRefusalConfiguration {
 function parseOwnerIntentCheck(value: unknown): OwnerIntentCheckConfiguration {
   const field = "configuration.runPolicy.ownerIntentCheck";
   const input = record(value, field);
-  rejectUnknown(input, ["enabled", "minConfidence", "timeoutMs", "model", "secretRef"], field);
+  rejectUnknown(
+    input,
+    ["enabled", "minConfidence", "timeoutMs", "model", "secretRef", "baseUrl"],
+    field,
+  );
   return Object.freeze({
     enabled: boolean(input["enabled"], `${field}.enabled`),
     minConfidence: integer(input["minConfidence"], `${field}.minConfidence`, 500, 1000),
     timeoutMs: integer(input["timeoutMs"], `${field}.timeoutMs`, 500, 30000),
     model: safeReference(input["model"], `${field}.model`),
     secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
+    ...(input["baseUrl"] === undefined
+      ? {}
+      : { baseUrl: loopbackHttpUrl(input["baseUrl"], `${field}.baseUrl`) }),
   });
 }
 

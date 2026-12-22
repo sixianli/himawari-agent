@@ -435,6 +435,7 @@ export interface OwnerIntentCheckConfiguration {
   readonly timeoutMs: number;
   readonly model: string;
   readonly secretRef: string;
+  readonly baseUrl?: string;
 }
 
 export interface UserComputersConfiguration {

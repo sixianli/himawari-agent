@@ -2345,7 +2345,13 @@ it("[ADR-0257] reads the owner intent check settings and rejects values out of r
   expect(
     parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.ownerIntentCheck,
   ).toEqual(valid);
+  const onThisMachine = { ...valid, baseUrl: "http://127.0.0.1:4100/v1" };
+  raw["runPolicy"] = { ...policy, ownerIntentCheck: onThisMachine };
+  expect(
+    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.ownerIntentCheck,
+  ).toEqual(onThisMachine);
   for (const ownerIntentCheck of [
+    { ...valid, baseUrl: "https://elsewhere.example/v1" },
     { ...valid, minConfidence: 499 },
     { ...valid, timeoutMs: 100 },
     { ...valid, enabled: "yes" },
