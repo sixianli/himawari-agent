@@ -61,7 +61,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == browser-errands || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, browser-errands, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -1014,7 +1014,7 @@ const exec = async (ownerId, argv, { stdin, allowedDomains = [], runtime, comput
 };
 const browser = (allowedHosts, url) =>
   exec(owners.a, ["himawari-browser"], {
-    stdin: JSON.stringify({ action: "open", url, timeoutMs: 60000, maxTextChars: 2000 }),
+    stdin: JSON.stringify({ action: "open", url, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, settleMs: 500, maxTextChars: 2000 }),
     allowedDomains: allowedHosts.flatMap((host) => [`${host}:443`, `${host}:80`]),
     computer: "browser",
   }).then((result) => {
@@ -1030,6 +1030,7 @@ const verdict = (name, pass, detail) => {
   if (!pass) failed += 1;
   console.log(`OPS_PROBE ${name} ${pass ? "PASS" : "FAIL"} ${JSON.stringify(detail)}`);
 };
+const chromiumExperiment = "const { chromium } = await import(process.env.PW_CORE ?? \"/opt/himawari-browser/node_modules/playwright-core/index.mjs\");\nconst { readFileSync, rmSync } = await import(\"node:fs\");\nconst raw = process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || \"\";\nconst parsed = raw ? new URL(raw) : null;\nconst user = parsed ? decodeURIComponent(parsed.username) : \"\";\nconst secret = parsed ? decodeURIComponent(parsed.password) : \"\";\nconst proxy = parsed ? { server: `${parsed.protocol}//${parsed.host}`, ...(user ? { username: user } : {}), ...(secret ? { password: secret } : {}) } : undefined;\nconst variants = { default: [], small_hello: [\"--ssl-version-max=tls1.2\"], no_h2: [\"--disable-http2\"], plain_ua: [] };\nconst url = process.argv[2];\nfor (const name of process.argv[3].split(\",\")) {\n  const extra = variants[name];\n  const log = `/tmp/netlog-${name}.json`;\n  const started = Date.now();\n  let outcome;\n  let browser;\n  try {\n    browser = await chromium.launch({ headless: true, executablePath: process.env.HIMAWARI_BROWSER_EXECUTABLE || \"/usr/local/bin/himawari-chromium\", proxy, args: [\"--disable-dev-shm-usage\", `--log-net-log=${log}`, \"--net-log-capture-mode=Default\", ...extra] });\n    const agent = await (await browser.newPage()).evaluate(() => navigator.userAgent);\n    const page = await browser.newPage(name === \"plain_ua\" ? { userAgent: agent.replace(\"HeadlessChrome\", \"Chrome\") } : {});\n    const response = await page.goto(url, { waitUntil: \"commit\", timeout: 20000 });\n    outcome = `status=${response?.status()} ms=${Date.now() - started}`;\n  } catch (error) {\n    outcome = `error=${String(error?.message ?? error).split(\"\\n\")[0].slice(0, 120)} ms=${Date.now() - started}`;\n  }\n  await browser?.close().catch(() => {});\n  let summary = \"\";\n  try {\n    let text = readFileSync(log, \"utf8\").trim();\n    let data;\n    try { data = JSON.parse(text); } catch { data = JSON.parse(text.replace(/,\\s*$/, \"\") + \"]}\"); }\n    const types = Object.fromEntries(Object.entries(data.constants.logEventTypes).map(([k, v]) => [v, k]));\n    const errors = Object.fromEntries(Object.entries(data.constants.netError ?? {}).map(([k, v]) => [v, k]));\n    const stream = new Set();\n    const sockets = new Set();\n    const host = new URL(url).hostname;\n    for (const event of data.events ?? []) if (JSON.stringify(event.params ?? {}).includes(host)) stream.add(event.source.id);\n    for (const event of data.events ?? []) {\n      const id = event.params?.source_dependency?.id;\n      if (id !== undefined && stream.has(event.source.id)) sockets.add(id);\n    }\n    const base = Number(data.events?.[0]?.time ?? 0);\n    const steps = [];\n    for (const event of data.events ?? []) {\n      if (!stream.has(event.source.id) && !sockets.has(event.source.id)) continue;\n      const type = String(types[event.type] ?? event.type);\n      if (!/^(TCP_CONNECT$|HTTP_TRANSACTION_TUNNEL|HTTP_TRANSACTION_READ_(TUNNEL_RESPONSE_)?(RESPONSE_)?HEADERS|HTTP_TRANSACTION_SEND_REQUEST$|SSL_CONNECT$|SSL_HANDSHAKE_ERROR|HTTP2_SESSION_(SEND|RECV)_(HEADERS|GOAWAY|RST_STREAM|SETTINGS)|HTTP2_SESSION_CLOSE|HTTP2_SESSION_PING|SOCKET_BYTES_(SENT|RECEIVED)|SOCKET_CLOSED|FAILED)/.test(type)) continue;\n      const error = event.params?.net_error ?? event.params?.error_code;\n      const name = `${type.replace(\"HTTP_TRANSACTION_\", \"T_\").replace(\"HTTP2_SESSION_\", \"H2_\").replace(\"SOCKET_BYTES_\", \"B_\")}${event.phase === 1 ? \"+\" : event.phase === 2 ? \"-\" : \"\"}${error ? `(${errors[error] ?? error})` : \"\"}`;\n      const last = steps[steps.length - 1];\n      if (last?.name === name) { last.count += 1; last.bytes += event.params?.byte_count ?? 0; last.until = Number(event.time) - base; }\n      else steps.push({ name, count: 1, bytes: event.params?.byte_count ?? 0, at: Number(event.time) - base, until: null });\n    }\n    const shown = steps.map((step) => `${step.name}${step.count > 1 ? `x${step.count}` : \"\"}${step.bytes ? `=${step.bytes}B` : \"\"}@${step.at}${step.until === null ? \"\" : `..${step.until}`}`);\n    summary = shown.length > 60 ? [...shown.slice(0, 40), \"...\", ...shown.slice(-19)].join(\" \") : shown.join(\" \");\n  } catch (error) {\n    summary = `netlog_unreadable ${String(error?.message ?? error).slice(0, 80)}`;\n  }\n  rmSync(log, { force: true });\n  console.log(`${name} ${outcome} :: ${summary.slice(0, 2400)}`);\n}";
 const runnerTiming = "const { execFileSync } = require(\"node:child_process\");\nconst fs = require(\"node:fs\");\nconst root = \"/opt/himawari/node_modules/@himawari-agent\";\nconst runner = `${root}/agent-service/dist/capability-programs/container-pi-main.js`;\nif (!fs.existsSync(runner)) { console.log(\"runner_missing\"); process.exit(0); }\nconst cache = \"/tmp/ops-probe-compile-cache\";\nconst time = (name, args, env = {}) => {\n  const started = Date.now();\n  try { execFileSync(process.execPath, args, { env: { ...process.env, ...env }, stdio: \"ignore\", timeout: 60000 }); } catch {}\n  return `${name}=${Date.now() - started}`;\n};\nfs.mkdirSync(\"/home/himawari/workspace\", { recursive: true });\nconst listing = JSON.stringify({ schemaVersion: \"pi-container-runner.v1\", tool: \"ls\", toolCallId: \"ops-probe\", hostId: \"ops-probe\", canonicalRootId: \"ops-probe\", workspace: \"/home/himawari/workspace\", grantRef: \"ops-probe\", grantRevision: 1, authorizationRef: \"ops-probe\", access: \"read\", expiresAt: new Date(Date.now() + 600000).toISOString(), maxOutputBytes: 65536, parametersJson: \"{}\" });\nconst results = [\n  time(\"node\", [\"-e\", \"0\"]),\n  time(\"runner_ls\", [runner, listing]),\n  time(\"runner_ls\", [runner, listing]),\n  time(\"runner_imports\", [runner, \"{}\"]),\n  time(\"runner_imports\", [runner, \"{}\"]),\n  time(\"runtime_pi_import\", [\"--input-type=module\", \"-e\", `await import(\"${root}/runtime-pi/dist/index.js\")`]),\n  time(\"runner_compile_cache_cold\", [runner, \"{}\"], { NODE_COMPILE_CACHE: cache }),\n  time(\"runner_compile_cache_warm\", [runner, \"{}\"], { NODE_COMPILE_CACHE: cache }),\n];\nlet files = 0;\nconst readStarted = Date.now();\nconst walk = (dir) => { for (const entry of fs.readdirSync(dir, { withFileTypes: true })) { const full = `${dir}/${entry.name}`; if (entry.isDirectory()) walk(full); else if (entry.name.endsWith(\".js\") && files < 3000) { fs.readFileSync(full); files += 1; } } };\nwalk(\"/opt/himawari/node_modules\");\nresults.push(`read_${files}_js_files=${Date.now() - readStarted}`);\nfs.rmSync(cache, { recursive: true, force: true });\nconsole.log(results.join(\" \"));\n";
 const main = async () => {
   const write = await exec(owners.a, ["sh", "-c", 'printf %s "$1" > "$HOME/ops-probe.txt" && cat "$HOME/ops-probe.txt"', "sh", mark]);
@@ -1050,6 +1051,11 @@ const main = async () => {
     const big = await exec(owners.a, ["sh", "-c", `head -c 16384 /dev/zero > /tmp/ops-big && curl -sS -m 30 -o /dev/null --data-binary @/tmp/ops-big -w 'connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} total=%{time_total} code=%{http_code}' https://${host}/ 2>&1`], { allowedDomains: [`${host}:443`] });
     console.log(`OPS_PROBE_PROXY_BIG_UPLOAD ${host} ${String(big.stdout ?? big.error ?? "").replace(/\s+/g, " ").slice(0, 200)}`);
   }
+  for (const [url, variants] of [["https://www.google.com/", "default,small_hello,no_h2,plain_ua"], ["https://www.bing.com/", "default"]]) {
+    const tried = await exec(owners.a, ["node", "--input-type=module", "-", url, variants], { stdin: chromiumExperiment, allowedDomains: [`${new URL(url).hostname}:443`] });
+    for (const line of String(tried.stdout ?? "").trim().split("\n").filter(Boolean)) console.log(`OPS_PROBE_CHROMIUM ${new URL(url).hostname} ${line.slice(0, 2600)}`);
+    if (!String(tried.stdout ?? "").trim()) console.log(`OPS_PROBE_CHROMIUM ${new URL(url).hostname} none ${JSON.stringify({ exitCode: tried.exitCode, error: tried.error, stderr: String(tried.stderr ?? "").slice(0, 400) })}`);
+  }
   const allowed = await browser(["example.com"], "https://example.com/");
   verdict("browser_opens_allowed_site", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, blockedHosts: allowed.response?.blockedHosts, seconds: allowed.seconds });
   const blocked = await browser(["example.com"], "https://www.iana.org/");
@@ -1057,7 +1063,7 @@ const main = async () => {
   const publicSession = randomBytes(16).toString("hex");
   const publicBrowser = (url) =>
     exec(owners.a, ["himawari-browser"], {
-      stdin: JSON.stringify({ action: "open", url, profile: "public", session: publicSession, timeoutMs: 60000, maxTextChars: 2000 }),
+      stdin: JSON.stringify({ action: "open", url, profile: "public", session: publicSession, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, settleMs: 500, maxTextChars: 2000 }),
       allowedDomains: ["*"],
       computer: "browser",
     }).then((result) => {
@@ -1518,6 +1524,42 @@ fi
 
 if [[ "$action" == computers-probe ]]; then
   computers_probe
+  status=$?
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit "$status"
+fi
+
+browser_errands() {
+  [[ -x "$node_bin" ]] || refuse NODE_MISSING "$node_bin" 70
+  [[ -S "$computers_socket" ]] || refuse COMPUTERS_SOCKET_MISSING "$computers_socket" 70
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  git -C "$mirror" archive main scripts/operations/browser-errands.mjs scripts/operations/browser-errand-sites.json 2> /dev/null | tar -x -C "$work" 2> /dev/null \
+    || refuse BROWSER_ERRANDS_SCRIPT_MISSING "main in $mirror has no scripts/operations/browser-errands.mjs" 70
+  "$node_bin" -e '
+const { readFileSync, writeFileSync } = require("node:fs");
+const [configPath, sitesPath, socketPath, docker, planPath] = process.argv.slice(1);
+const browser = JSON.parse(readFileSync(configPath, "utf8")).runPolicy?.browser;
+const needed = ["maxOutputBytes", "maxTextChars", "stepImageQuality", "navigationTimeoutMs", "actionTimeoutMs", "settleMs"];
+const missing = needed.filter((name) => !Number.isInteger(browser?.[name]));
+if (missing.length > 0) {
+  console.error(`runPolicy.browser lacks ${missing.join(", ")}`);
+  process.exit(1);
+}
+writeFileSync(planPath, JSON.stringify({
+  socketPath,
+  ownerId: "ops-probe-a",
+  docker,
+  browser: Object.fromEntries(needed.map((name) => [name, browser[name]])),
+  sites: JSON.parse(readFileSync(sitesPath, "utf8")),
+}));
+' "$config" "$work/scripts/operations/browser-errand-sites.json" "$computers_socket" "$docker_bin" "$work/plan.json" 2> "$work/error" \
+    || refuse BROWSER_ERRANDS_CONFIG_INVALID "$(tail -1 "$work/error" | cut -c1-300)" 70
+  "$node_bin" "$work/scripts/operations/browser-errands.mjs" "$work/plan.json"
+}
+
+if [[ "$action" == browser-errands ]]; then
+  browser_errands
   status=$?
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit "$status"
