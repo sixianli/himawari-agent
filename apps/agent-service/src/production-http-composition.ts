@@ -458,6 +458,7 @@ export interface ProductionHttpComposition {
   readonly perception: Pick<PerceptionService, "reserveModelCost">;
   readonly ownerSettings: OwnerSettingsGatewayPort;
   listen(): Promise<string>;
+  stopInbox(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -2109,6 +2110,10 @@ export async function createProductionHttpComposition(
     if (request.method === "POST" && reply.statusCode < 300 && DEVICE_COMMAND_PATHS.has(path))
       searchIndexer.kick();
   });
+  const stopInbox = async () => {
+    await memoryInbox?.stop();
+    await inbox.loop?.stop();
+  };
   return Object.freeze({
     app,
     recentAuthentication,
@@ -2166,10 +2171,10 @@ export async function createProductionHttpComposition(
       chatDeletion?.start();
       return unixSocketPath;
     },
+    stopInbox,
     close: async () => {
       searchIndexer.stop();
-      await memoryInbox?.stop();
-      await inbox.loop?.stop();
+      await stopInbox();
       await threadDeletionRetry.stop();
       await dataExportJobs.close();
       await chatDeletion?.stop();
