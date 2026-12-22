@@ -582,9 +582,9 @@ describe("main-iphone.yml", () => {
   const workflow = parseDocument(text, { uniqueKeys: true }).toJS();
   const mac = Object.entries(workflow.jobs).filter(([, job]) => job["runs-on"] === "macos-26");
 
-  it("只在合并后跑，一次只跑一轮、排队只留最新，最多同时占两台 Mac", () => {
+  it("只在合并后跑，每次合并各看一眼要不要开新的一轮，最多同时占两台 Mac", () => {
     expect(workflow.on).toEqual({ push: { branches: ["main"] }, workflow_dispatch: null });
-    expect(workflow.concurrency.group).toMatch(/^main-iphone-\$\{\{ github\.ref \}\}$/u);
+    expect(workflow.concurrency.group).toMatch(/^main-iphone-\$\{\{ github\.ref \}\}/u);
     expect(workflow.concurrency["cancel-in-progress"]).toContain("github.ref != 'refs/heads/main'");
     expect(mac.map(([id]) => id)).toEqual(["build", "parts", "rerun", "locate"]);
     expect(workflow.jobs.parts.strategy).toMatchObject({ "max-parallel": 2, "fail-fast": false });

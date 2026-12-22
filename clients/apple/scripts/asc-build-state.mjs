@@ -3,8 +3,12 @@ import { pathToFileURL } from "node:url";
 import { ascClient, findApp } from "./asc-api.mjs";
 
 export const BUNDLE_ID = "win.siyi.himawari.app";
-const installable = new Set(["READY_FOR_BETA_TESTING", "IN_BETA_TESTING"]);
-const stillWorking = new Set(["PROCESSING", "IN_EXPORT_COMPLIANCE_REVIEW"]);
+const installable = new Set(["IN_BETA_TESTING"]);
+const stillWorking = new Set([
+  "PROCESSING",
+  "IN_EXPORT_COMPLIANCE_REVIEW",
+  "READY_FOR_BETA_TESTING",
+]);
 
 export function judgeBuild(build) {
   if (!build) return { state: "waiting", reason: "not-listed-yet" };

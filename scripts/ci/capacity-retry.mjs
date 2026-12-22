@@ -10,7 +10,7 @@ export const MAX_ATTEMPTS = 13;
 const RETRYABLE_CONCLUSIONS = new Set(["cancelled", "failure"]);
 export const LOOK_BACK_MS = 24 * 3600 * 1000;
 
-function ghApi(method, endpoint) {
+export function ghApi(method, endpoint) {
   const out = execFileSync("gh", ["api", "-X", method, endpoint], {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
@@ -26,11 +26,20 @@ export const SUITE_MAC_JOBS = [
 ];
 const suiteOrder = (name) => SUITE_MAC_JOBS.findIndex((prefix) => jobMatches(name, prefix));
 
-async function unsuccessfulJobs({ repo, runId, api }) {
+export async function jobsOf({ repo, runId, api = ghApi }) {
   const { jobs = [] } = await api(
     "GET",
     `repos/${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`,
   );
+  return jobs;
+}
+
+export const SUITE_PLAN_JOB = "main-iphone/plan";
+export const tookTheTurn = (jobs) =>
+  jobs.some(({ name, conclusion }) => name === SUITE_PLAN_JOB && conclusion !== "skipped");
+
+async function unsuccessfulJobs({ repo, runId, api }) {
+  const jobs = await jobsOf({ repo, runId, api });
   const detailed = [];
   for (const job of jobs.filter(({ conclusion }) => conclusion)) {
     if (["success", "skipped"].includes(job.conclusion)) continue;
@@ -66,20 +75,30 @@ export async function retryFor({ repo, workflow, run, api }) {
   return first ? { action: "rerun-job", job: first.id } : null;
 }
 
+async function supersededBy({ repo, workflow, run, api }) {
+  const sameEvent = workflow === SUITE_WORKFLOW ? "" : `event=${run.event}&`;
+  const { workflow_runs: siblings = [] } = await api(
+    "GET",
+    `repos/${repo}/actions/workflows/${workflow}/runs?${sameEvent}branch=${encodeURIComponent(run.head_branch)}&per_page=30`,
+  );
+  for (const other of siblings.filter(({ run_number }) => run_number > run.run_number)) {
+    if (workflow !== SUITE_WORKFLOW) return other;
+    if (tookTheTurn(await jobsOf({ repo, runId: other.id, api }))) return other;
+  }
+  return null;
+}
+
 export async function decide({ repo, workflow, run, api = ghApi }) {
   if (run.status !== "completed" || !RETRYABLE_CONCLUSIONS.has(run.conclusion))
     return { action: "none", why: `run=${run.status}/${run.conclusion}` };
   if (run.run_attempt >= MAX_ATTEMPTS) return { action: "none", why: "attempts-exhausted" };
   const retriedEvents = ["pull_request", "push", "schedule"];
-  if (workflow === TESTFLIGHT_WORKFLOW) retriedEvents.push("workflow_dispatch");
+  if ([TESTFLIGHT_WORKFLOW, SUITE_WORKFLOW].includes(workflow))
+    retriedEvents.push("workflow_dispatch");
   if (!retriedEvents.includes(run.event)) return { action: "none", why: `event=${run.event}` };
   const retry = await retryFor({ repo, workflow, run, api });
   if (!retry) return { action: "none", why: "not-a-capacity-cancel" };
-  const { workflow_runs: siblings = [] } = await api(
-    "GET",
-    `repos/${repo}/actions/workflows/${workflow}/runs?event=${run.event}&branch=${encodeURIComponent(run.head_branch)}&per_page=30`,
-  );
-  const newer = siblings.find((other) => other.run_number > run.run_number);
+  const newer = await supersededBy({ repo, workflow, run, api });
   if (newer) return { action: "none", why: `superseded-by=${newer.id}` };
   if (run.event === "pull_request") {
     const number = run.pull_requests?.[0]?.number;
