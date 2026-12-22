@@ -101,6 +101,18 @@ describe("合并前只跑这个 PR 新增或改动的界面测试（ADR 0373）"
     ).toEqual(["helper testA", "helper testB", "helper testC"]);
   });
 
+  it("公用文件里给审计写的自查不算到别的测试类头上，只挑真的存在的测试", () => {
+    const checks = `${UI_TESTS_DIR}ScreenContrastChecks.swift`;
+    expect([...membersOf(read(checks)).keys()].some((name) => name.startsWith("test"))).toBe(true);
+    const real = new Set(featureUiTests(files, read).map((test) => `ui:${test.id}`));
+    const invented = (file, was) =>
+      pick([file], { [file]: was })
+        .map((test) => test.unit)
+        .filter((unit) => unit.startsWith("ui:") && !real.has(unit));
+    expect(invented(checks, "")).toEqual([]);
+    expect(invented(support, read(support).replaceAll("{", "{ _ = 1;"))).toEqual([]);
+  });
+
   it("端到端用例也一样；无障碍审计的改动不在合并前跑", () => {
     const first = /func (test\w+)\(/u.exec(read(endToEnd))[1];
     const was = read(endToEnd).replace(`func ${first}(`, "func notHereYet(");

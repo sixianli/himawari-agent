@@ -152,9 +152,10 @@ export function changedTests({ changed, files, read, before }) {
   for (const file of testFiles) {
     if (!supportChanged && !touched.includes(file)) continue;
     const className = TEST_FILE.exec(file)[1];
-    const now = new Map([...sharedNow, ...membersOf(read(file))]);
+    const own = membersOf(read(file));
+    const now = new Map([...sharedNow, ...own]);
     const then = new Map([...sharedBefore, ...membersOf(before(file) ?? "")]);
-    for (const name of [...now.keys()].filter((each) => each.startsWith("test"))) {
+    for (const name of [...own.keys()].filter((each) => each.startsWith("test"))) {
       const unit = `${UNIT_PREFIX(className)}${UI_TEST_TARGET}/${className}/${name}`;
       if (!then.has(name)) found.push({ unit, why: "new" });
       else if (then.get(name).code !== now.get(name).code) found.push({ unit, why: "changed" });
