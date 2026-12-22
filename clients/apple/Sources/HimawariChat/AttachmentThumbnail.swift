@@ -54,6 +54,7 @@ struct SentAttachmentGrid: View {
     let width: CGFloat
     @Environment(\.chatFileStatus) private var status
     @State private var opened: OpenedAttachment?
+    @State private var attempt = 0
 
     var body: some View {
         let side = SentTiles.side(forWidth: width)
@@ -62,7 +63,7 @@ struct SentAttachmentGrid: View {
                 HStack(spacing: DesignTokens.Chat.sentTileGap) {
                     ForEach(row, id: \.self) { index in
                         TileButton { opened = OpenedAttachment(id: index) } label: {
-                            SentAttachmentTile(attachment: attachments[index], side: side)
+                            SentAttachmentTile(attachment: attachments[index], side: side, attempt: attempt)
                         }
                         .accessibilityLabel(Text(attachments[index].spoken(at: index, of: attachments.count)))
                         .accessibilityValue(Text(spokenStatus(attachments[index])))
@@ -73,6 +74,9 @@ struct SentAttachmentGrid: View {
         }
         .frame(maxWidth: width, alignment: .trailing)
         .sentAttachmentViewer(attachments, opened: $opened)
+        .onChange(of: opened == nil) { _, closed in
+            if closed { attempt += 1 }
+        }
     }
 
     private func spokenStatus(_ attachment: SentAttachment) -> String {
@@ -94,12 +98,14 @@ struct TileButton<Label: View>: View {
 struct SentAttachmentTile: View {
     let attachment: SentAttachment
     let side: CGFloat
+    var attempt = 0
 
     var body: some View {
         Group {
             switch attachment {
             case let .photo(photo):
-                AttachmentPhoto(attachment: photo, contentMode: .fill)
+                AttachmentPhoto(attachment: photo, side: side, attempt: attempt)
+                    .id(photo.ref)
             case let .place(place):
                 PlaceTile(place: place)
             case let .file(file):
@@ -115,40 +121,40 @@ struct SentAttachmentTile: View {
 
 struct AttachmentPhoto: View {
     let attachment: ShownAttachment
-    let contentMode: ContentMode
+    let side: CGFloat
+    let attempt: Int
     @Environment(\.chatAttachmentImage) private var load
-    @State private var data: Data?
-    @State private var failed = false
+    @Environment(\.displayScale) private var scale
+    @State private var photo: SentPhoto
+
+    init(attachment: ShownAttachment, side: CGFloat, attempt: Int) {
+        self.attachment = attachment
+        self.side = side
+        self.attempt = attempt
+        _photo = State(initialValue: SentPhoto(SentPhotoTiles.kept(attachment.ref, side: side)))
+    }
 
     var body: some View {
         Color.clear
             .overlay {
-                if let data, let image = Self.image(data) {
-                    image
+                switch photo.phase {
+                case let .shown(picture):
+                    Image(decorative: picture.image, scale: scale)
                         .resizable()
-                        .aspectRatio(contentMode: contentMode)
-                } else if failed || load == nil {
+                        .scaledToFill()
+                case .failed:
                     Icon(.photo, size: DesignTokens.Chat.attachRowIcon)
                         .foregroundStyle(Color.hmMuted)
-                } else {
+                case .loading:
                     Color.hmFill
                 }
             }
             .clipped()
-            .task(id: attachment.ref) {
-                guard let load else { return }
-                if let loaded = await load(attachment.ref) { data = loaded } else { failed = true }
+            .task(id: attempt) {
+                let pixels = Int((side * scale).rounded(.up))
+                await photo.load(attachment.ref, from: load) { ImageDownsampling.picture($0, coveringSide: pixels) }
+                if case let .shown(picture) = photo.phase { SentPhotoTiles.keep(picture, attachment.ref, side: side) }
             }
-    }
-
-    static func image(_ data: Data) -> Image? {
-        #if canImport(UIKit)
-        UIImage(data: data).map(Image.init(uiImage:))
-        #elseif canImport(AppKit)
-        NSImage(data: data).map(Image.init(nsImage:))
-        #else
-        nil
-        #endif
     }
 }
 
