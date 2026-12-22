@@ -24,6 +24,10 @@ public extension DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.heldFile, handled: [], recent: [], policy: nil, permissions: [])
     }
 
+    static func demoHandOver(runId: String) -> DeviceActionsModel {
+        DeviceActionsModel(pending: DeviceActionsDemo.handOver(runId: runId), handled: [], recent: [], policy: nil, permissions: [])
+    }
+
     static var demoPermission: PermissionState { DeviceActionsDemo.permissions[0] }
     static var demoDeniedPermission: PermissionState { DeviceActionsDemo.permissions[2] }
 }
@@ -70,6 +74,18 @@ enum DeviceActionsDemo {
        "declineLabel":{"zh-CN":"不要","en":"Don't","ja":"やめる"}}
     ]
     """)
+
+    static func handOver(runId: String) -> [PendingApproval] {
+        decode("""
+        [
+          {"approvalRequestId":"apr_demo_hand_over","revision":1,"status":"pending","semanticSnapshotHash":"h6","finalRisk":"low",
+           "recentAuthenticationRequired":false,"requestedAt":"2026-12-15T09:11:00.000Z","expiresAt":"2026-12-16T09:11:00.000Z","decidedAt":null,
+           "display":{"displayTitle":"请你接手浏览器","bodyPreview":"保险箱里没有这个网站，请你在手机上输入账号密码。","askedBecause":{"kind":"no_rule_allows"},
+                      "handOver":{"browser":"owner","signIn":{"host":"sign-in.example.com","fields":["username","password"]}}},
+           "intent":{"capabilityRef":"browser","operation":"hand_over","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)"}}
+        ]
+        """)
+    }
 
     static let handled: [PendingApproval] = decode("""
     [

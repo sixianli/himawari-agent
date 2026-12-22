@@ -460,10 +460,6 @@ public enum TranscriptLayout {
         return entries
     }
 
-    public static func awaitsReply(runs: [ThreadRunSummary], acceptedNotShown: Bool) -> Bool {
-        acceptedNotShown && !runs.contains { !ProcessLine.terminalRunStatuses.contains($0.status) }
-    }
-
     public static func resendableQuestion(of runId: String, in messages: [ThreadMessage]) -> ThreadMessage? {
         guard let question = messages.last(where: { $0.role == .owner }), question.runId == runId, question.files.isEmpty else { return nil }
         return question

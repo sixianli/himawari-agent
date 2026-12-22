@@ -6,9 +6,12 @@ import {
   applyBaseline,
   checkDesign,
   contrastRatio,
+  findChatListRebuilds,
   findContrastProblems,
+  findCutShortTimers,
   findDrillInViolations,
   findEmptyStateViolations,
+  findEndlessPictures,
   findFontViolations,
   findForgetfulSwitches,
   findMainThreadReads,
@@ -21,6 +24,7 @@ import {
   findViolations,
   findWebViolations,
   TEXT_CONTRAST,
+  findWordlessFailures,
 } from "../../clients/apple/scripts/check-design.mjs";
 import {
   generate,
@@ -831,6 +835,17 @@ it("catches the allowances page that said there were none before the list had lo
        case .loaded: EmptyState(title: M.allowancesEmptyTitle, systemImage: "checkmark.shield")
        }`;
   expect(findEmptyStateViolations(fixed, file)).toEqual([]);
+  const readOnce = `if let diff {
+            EmptyState(title: M.diffTooLarge, systemImage: "doc.text.magnifyingglass")
+        } else if failed {
+            ContentUnavailableView(M.diffLoadFailed, systemImage: "exclamationmark.triangle")
+        } else {
+            ProgressView()
+        }`;
+  expect(findEmptyStateViolations(readOnce, file)).toEqual([]);
+  expect(
+    findEmptyStateViolations(readOnce.replace("else if failed", "else if stale"), file),
+  ).toHaveLength(1);
 });
 
 it("catches the declined password request that closed even when the refusal was never sent", () => {
@@ -880,6 +895,87 @@ it("catches a picked photo shrunk and copied on the main thread", () => {
         let again = try? Data(contentsOf: url)
     }`;
   expect(findMainThreadReads(detached, file).map((v) => v.line)).toEqual([6]);
+  const demo = `#if DEBUG\n${shipped}\n#endif`;
+  expect(findMainThreadReads(demo, "Sources/HimawariShell/DemoHandOver.swift")).toEqual([]);
+  expect(findMainThreadReads(`import SwiftUI\n${demo}`, file)).toHaveLength(2);
+});
+
+it("catches a picture decoded from base64 on the main thread", () => {
+  const file = "Sources/HimawariChat/ChatStore.swift";
+  const shipped = `    public func attachmentImage(_ ref: String) async -> Data? {
+        guard let text = try? await api.texts(for: [ref])[ref],
+              let data = Data(base64Encoded: String(text))
+        else { return nil }
+        return data
+    }`;
+  expect(findMainThreadReads(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["main-thread-read", 3],
+  ]);
+});
+
+it("catches a failed option that only vibrates", () => {
+  const file = "Sources/HimawariChat/MessageOptionsView.swift";
+  const shipped = `            do {
+                try await choose(item)
+            } catch {
+                Haptics.shared.report(.taskFailed)
+                sending = nil
+                withAnimation(.easeOut(duration: 0.25)) { answered = false }
+            }`;
+  expect(findWordlessFailures(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["only-a-buzz", 4],
+  ]);
+  const fixed = `                if let reason = Self.describe(problem) {
+                    Haptics.shared.report(.taskFailed)
+                    attachProblem = reason
+                }`;
+  expect(findWordlessFailures(fixed, file)).toEqual([]);
+});
+
+it("catches chat pictures that stay in memory for as long as the app runs", () => {
+  const file = "Sources/HimawariChat/ChatStore.swift";
+  const shipped = `    @ObservationIgnored private var stepImages: [String: Data] = [:]
+    @ObservationIgnored var attachmentImages: [String: Data] = [:]
+    private var thumbnails = [URL: UIImage]()`;
+  expect(findEndlessPictures(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["keeps-every-picture", 1],
+    ["keeps-every-picture", 2],
+    ["keeps-every-picture", 3],
+  ]);
+  const fixed = `    @ObservationIgnored var attachmentImages = ImageMemory()
+    public internal(set) var texts: [String: String] = [:]
+    let images: [String: Data]`;
+  expect(findEndlessPictures(fixed, file)).toEqual([]);
+});
+
+it("catches a notice that the second tap puts away at once", () => {
+  const file = "Sources/HimawariChat/ChatView.swift";
+  const shipped = `            .task(id: copiedCount) {
+                guard copiedCount > 0 else { return }
+                try? await Task.sleep(for: .seconds(DesignTokens.Chat.copiedToastSeconds))
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { copiedShown = false }
+            }
+                .task(id: copied) {
+                    guard copied > 0 else { return }
+                    try? await Task.sleep(for: .seconds(1.5))
+                    showingCheck = false
+                }`;
+  expect(findCutShortTimers(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["cut-short-timer", 3],
+    ["cut-short-timer", 8],
+  ]);
+  const fixed = `            .task(id: copiedCount) {
+                guard copiedCount > 0 else { return }
+                try? await Task.sleep(for: .seconds(CopiedToast.seconds))
+                guard !Task.isCancelled else { return }
+                copiedShown = false
+            }
+            .task {
+                guard let openAfter else { return }
+                try? await Task.sleep(for: openAfter)
+                showingSteps = true
+            }`;
+  expect(findCutShortTimers(fixed, file)).toEqual([]);
 });
 
 it("catches a switch that jumps back until the server answers", () => {
@@ -913,6 +1009,26 @@ it("catches a copy button that says nothing", () => {
         withAnimation(.easeIn(duration: 0.15)) { copiedShown = true }`;
   expect(findSilentCopies(fixed, file)).toEqual([]);
   expect(findSilentCopies("let shared = UIPasteboard.general.string == nil", file)).toEqual([]);
+});
+
+it("catches a chat page that rebuilds the whole list on every key", () => {
+  const file = "Sources/HimawariChat/ChatView.swift";
+  const shipped = `            ChatTranscript(store: store, actions: rowActions)
+            .environment(\\.processOffline, store.offlineShown)
+            .environment(\\.writtenSoFar, { [store] itemId in store.written[itemId]?.text })
+            .environment(\\.openURL, OpenURLAction { url in .handled })
+        let models = store.rowModels(of: rows, in: threadId, look: look)`;
+  expect(findChatListRebuilds(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["chat-list-rebuilt", 1],
+    ["chat-list-rebuilt", 3],
+    ["chat-list-rebuilt", 4],
+    ["chat-list-rebuilt", 5],
+  ]);
+  const fixed = `            ChatTranscript(store: store, actions: rowActions)
+                .equatable()
+            .environment(\\.processOffline, store.offlineShown)`;
+  expect(findChatListRebuilds(fixed, file)).toEqual([]);
+  expect(findChatListRebuilds(shipped, "Sources/HimawariChat/ChatTranscript.swift")).toEqual([]);
 });
 
 it("catches the listening page's capsule built in a static func with a fixed font size", () => {

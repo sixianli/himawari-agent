@@ -4,10 +4,10 @@ import Observation
 
 public struct AppConnection: Decodable, Sendable, Equatable, Identifiable {
     public struct Logo: Decodable, Sendable, Equatable {
-        public let light: Data?
-        public let dark: Data?
+        public let light: String?
+        public let dark: String?
 
-        public init(light: Data?, dark: Data? = nil) {
+        public init(light: String?, dark: String? = nil) {
             self.light = light
             self.dark = dark
         }
@@ -18,9 +18,8 @@ public struct AppConnection: Decodable, Sendable, Equatable, Identifiable {
             dark = Self.picture(try container.decodeIfPresent(String.self, forKey: .dark))
         }
 
-        private static func picture(_ uri: String?) -> Data? {
-            guard let uri, uri.hasPrefix("data:image/"), let comma = uri.firstIndex(of: ",") else { return nil }
-            return Data(base64Encoded: String(uri[uri.index(after: comma)...]))
+        private static func picture(_ uri: String?) -> String? {
+            uri.flatMap { $0.hasPrefix("data:image/") ? $0 : nil }
         }
 
         private enum CodingKeys: String, CodingKey {

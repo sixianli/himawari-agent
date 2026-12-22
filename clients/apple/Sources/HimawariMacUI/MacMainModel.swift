@@ -12,16 +12,10 @@ public enum MacDestination: Hashable, Sendable {
     static let sidebarSections: [HerSection] = [.approvals, .memory, .timers, .personalization, .notifications, .passwords, .noMoreAsking]
 }
 
-struct ChatDraft: Equatable {
-    var text = ""
-    var id = UUID()
-}
-
 @MainActor
 @Observable
 public final class MacMainModel {
     public var selection: MacDestination? = .chat
-    private(set) var draft = ChatDraft()
     public private(set) var workspace: HerWorkspace?
     public private(set) var passkeys: PasskeyStore?
     @ObservationIgnored let app: AppModel
@@ -65,7 +59,7 @@ public final class MacMainModel {
     }
 
     func talk(_ text: String) {
-        draft = ChatDraft(text: text)
+        app.chat?.drafts.add(text, to: app.deviceStore.flatMap(MainThreadLookup.remembered))
         selection = .chat
     }
 

@@ -14,7 +14,7 @@ enum AttachFailure: Error, Equatable {
     case imagesUnsupported
 }
 
-enum AttachReader {
+public enum AttachReader {
     static let jpegQuality: CGFloat = 0.85
 
     @concurrent
@@ -24,7 +24,7 @@ enum AttachReader {
     }
 
     @concurrent
-    static func image(data: Data, name: String, id: String = OutgoingMessage.newId()) async -> ChatAttachment? {
+    public static func image(data: Data, name: String, id: String = OutgoingMessage.newId()) async -> ChatAttachment? {
         guard let jpeg = ImageDownsampling.jpeg(data, quality: jpegQuality) else { return nil }
         let original = try? ChatFileShelf.applicationSupport().keep(data, named: originalName(data, base: name), id: id)
         return ChatAttachment(id: id, name: name, content: .image(data: jpeg, mimeType: "image/jpeg", original: original), originalBytes: data.count)
