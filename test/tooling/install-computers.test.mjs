@@ -54,6 +54,7 @@ describe("每人一台电脑的生产安装", () => {
     expect(parsed.socket).toEqual({ path: settings.paths.socket, groupId: 998 });
     expect(parsed.disk).toEqual(settings.computer.disk);
     expect(parsed.idle).toEqual(settings.computer.idle);
+    expect(parsed.resources).toEqual(settings.computer.resources);
     expect(parsed.hostPaths).toEqual({
       runtimeRoots: settings.paths.runtimeRoots,
       seedRoots: settings.paths.seedRoots,

@@ -92,6 +92,7 @@ const RESERVED_VARIABLES = new Set([
   "all_proxy",
 ]);
 const CAPABILITIES = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "SETUID", "SETGID", "KILL"];
+const CPU_SHARES_BELOW_SERVICES = 256;
 const KILL_AFTER_SECONDS = 2;
 const CLIENT_GRACE_MS = 10_000;
 const BROWSER_STOP_SECONDS = 30;
@@ -248,6 +249,7 @@ export class UserComputerManager
           image: this.config.image.digest,
           runtime: this.config.runtime,
           resources: this.config.resources,
+          cpuShares: CPU_SHARES_BELOW_SERVICES,
           disk: this.config.disk.mode,
           home: COMPUTER_HOME,
         }),
@@ -1152,6 +1154,8 @@ export class UserComputerManager
       String(resources.memoryBytes),
       "--cpus",
       String(resources.cpus),
+      "--cpu-shares",
+      String(CPU_SHARES_BELOW_SERVICES),
       "--pids-limit",
       String(resources.maxProcesses),
       "--cap-drop",

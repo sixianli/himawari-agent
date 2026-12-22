@@ -3094,6 +3094,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         runtime: "runsc",
         image: { reference: null, digest: `sha256:${"a".repeat(64)}` },
         stateDirectory,
+        resources: { memoryBytes: 2147483648, cpus: 2, maxProcesses: 512 },
         disk: { kind: "loop", bytes: 10737418240 },
         idle: { stopAfterMs: 900000 },
       }),
@@ -3118,6 +3119,9 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     );
     expect(child.stdout).toContain('"maxTextChars":20000');
     expect(child.stdout).toContain(`"digest":"sha256:${"a".repeat(64)}"`);
+    expect(child.stdout).toContain(
+      '"resources":{"memoryBytes":2147483648,"cpus":2,"maxProcesses":512}',
+    );
     expect(child.stdout).toContain(
       'OPS_COMPUTERS_BROWSER_DATA abc123 {"mounted":false,"browserData":false,"profile":false}',
     );
