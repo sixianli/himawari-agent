@@ -10,7 +10,7 @@ export function refOf(answer, pattern) {
   throw new Error(`page ${answer.page?.url} has no ${pattern}`);
 }
 
-export function browserAt({ socketPath, ownerId, browser, session }) {
+export function browserAt({ socketPath, ownerId, browser, session, argv = ["himawari-browser"] }) {
   const stepMs = browser.navigationTimeoutMs * 2 + browser.actionTimeoutMs * 4;
   const liveWaitMs = browser.navigationTimeoutMs;
 
@@ -55,7 +55,7 @@ export function browserAt({ socketPath, ownerId, browser, session }) {
             method: "exec",
             params: {
               ownerId,
-              argv: ["himawari-browser"],
+              argv,
               stdin: Buffer.from(
                 JSON.stringify({
                   profile: "public",
