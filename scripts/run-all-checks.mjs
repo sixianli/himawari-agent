@@ -1,10 +1,16 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { availableParallelism, totalmem } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const FAILED_OUTPUT_BUDGET = 100;
 export const STEP_TAIL_BYTES = 64 * 1024;
+export const STEP_MEMORY_BYTES = 3 * 1024 ** 3;
+
+export function checkConcurrency({ cpus = availableParallelism(), memoryBytes = totalmem() } = {}) {
+  return Math.max(1, Math.min(cpus, Math.floor(memoryBytes / STEP_MEMORY_BYTES)));
+}
 
 export function stepNames(stepsCommand) {
   return stepsCommand.split(" && ").map((step) => {
@@ -20,13 +26,21 @@ export function lastLines(text, count) {
   return trimmed === "" ? [] : trimmed.split("\n").slice(-count);
 }
 
-export async function runAllChecks(names, run, log = console.log) {
-  const failures = [];
-  for (const name of names) {
-    const result = await run(name);
-    const { status, output = "" } = typeof result === "number" ? { status: result } : result;
-    if (status !== 0) failures.push({ name, status, output });
-  }
+export async function runAllChecks(names, run, log = console.log, { concurrency = 1 } = {}) {
+  const results = new Array(names.length);
+  const waiting = names.entries();
+  const worker = async () => {
+    for (const [position, name] of waiting) {
+      const result = await run(name);
+      results[position] = {
+        name,
+        output: "",
+        ...(typeof result === "number" ? { status: result } : result),
+      };
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, names.length) }, worker));
+  const failures = results.filter(({ status }) => status !== 0);
   if (failures.length === 0) {
     log(`CHECK_ALL_PASSED ${names.length} steps`);
     return 0;
@@ -44,21 +58,33 @@ export async function runAllChecks(names, run, log = console.log) {
   return 1;
 }
 
-export function runStep(
-  command,
-  args,
-  { cwd, write = (chunk) => process.stdout.write(chunk) } = {},
-) {
+export function prefixedLines(name, write) {
+  let rest = "";
+  const print = (lines) => {
+    if (lines.length) write(lines.map((line) => `[${name}] ${line}\n`).join(""));
+  };
+  return {
+    write(text) {
+      const lines = (rest + text).split("\n");
+      rest = lines.pop();
+      print(lines);
+    },
+    end() {
+      print(rest === "" ? [] : [rest]);
+      rest = "";
+    },
+  };
+}
+
+export function runStep(command, args, { cwd, write = (text) => process.stdout.write(text) } = {}) {
   return new Promise((resolve) => {
     let tail = "";
-    const keep = (chunk) => {
-      const text = chunk.toString("utf8");
+    const keep = (text) => {
       write(text);
       tail = (tail + text).slice(-STEP_TAIL_BYTES);
     };
     const child = spawn(command, args, { cwd, stdio: ["inherit", "pipe", "pipe"] });
-    child.stdout.on("data", keep);
-    child.stderr.on("data", keep);
+    for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", keep);
     child.on("error", (error) => resolve({ status: 1, output: `${tail}${error.message}\n` }));
     child.on("close", (code) => resolve({ status: code ?? 1, output: tail }));
   });
@@ -69,7 +95,20 @@ async function main() {
   const manifest = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
   const names = stepNames(manifest.scripts["check:steps"]);
   const npm = process.platform === "win32" ? "npm.cmd" : "npm";
-  return runAllChecks(names, (name) => runStep(npm, ["run", name], { cwd: root }));
+  return runAllChecks(
+    names,
+    async (name) => {
+      const lines = prefixedLines(name, (text) => process.stdout.write(text));
+      const result = await runStep(npm, ["run", "--silent", name], {
+        cwd: root,
+        write: lines.write,
+      });
+      lines.end();
+      return result;
+    },
+    console.log,
+    { concurrency: checkConcurrency() },
+  );
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
