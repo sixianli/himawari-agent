@@ -95,6 +95,15 @@ export function judgeTests(units, log, status) {
   return results;
 }
 
+export function judgePullRequestTests(units, log, { status, outOfTime }) {
+  const outcomes = testOutcomes(log);
+  return units.map((unit) => {
+    const outcome = outcomes.get(testId(unit));
+    if (outOfTime && (!outcome || outcome.why !== undefined)) return { unit, state: "left" };
+    return { unit, ...(outcome ?? judgeTests([unit], log, status)[0]) };
+  });
+}
+
 export function judgeEndToEnd(units, log, status) {
   const whole = units.includes(WHOLE_END_TO_END);
   const results = whole
@@ -160,10 +169,11 @@ const INTERESTING =
 
 export function stream(command, args, { cwd, env, logFile, limitMs }) {
   if (limitMs !== undefined && limitMs <= 0)
-    return Promise.resolve({ status: 1, log: "IPHONE_SUITE_NO_TIME_LEFT\n" });
+    return Promise.resolve({ status: 1, log: "IPHONE_SUITE_NO_TIME_LEFT\n", outOfTime: true });
   return new Promise((resolve) => {
     let log = "";
     let line = "";
+    let outOfTime = false;
     const started = [];
     const child = spawn(command, args, {
       cwd,
@@ -175,6 +185,7 @@ export function stream(command, args, { cwd, env, logFile, limitMs }) {
       limitMs === undefined
         ? null
         : setTimeout(() => {
+            outOfTime = true;
             process.stdout.write(`IPHONE_SUITE_OUT_OF_TIME ${command} ${args[0]}\n`);
             try {
               process.kill(-child.pid, "SIGKILL");
@@ -199,9 +210,26 @@ export function stream(command, args, { cwd, env, logFile, limitMs }) {
     child.on("close", (code) => {
       clearTimeout(alarm);
       if (logFile) writeFileSync(logFile, log);
-      resolve({ status: code ?? 1, log, started });
+      resolve({ status: code ?? 1, log, outOfTime, started });
     });
   });
+}
+
+export function sampleBusyApp({ root, work, platform = process.platform, start = spawn }) {
+  if (platform !== "darwin") return () => {};
+  const child = start(
+    "bash",
+    ["clients/apple/scripts/sample-busy-app.sh", path.join(work, "busy-samples")],
+    { cwd: root, stdio: "ignore", detached: true },
+  );
+  child.on("error", () => {});
+  return () => {
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch {
+      child.kill("SIGKILL");
+    }
+  };
 }
 
 export function xctestrunIn(products) {
@@ -244,10 +272,11 @@ export async function runUnits({
   work,
   run = stream,
   limitMs,
+  pullRequest = false,
   crashesSince = (since) => findCrashes(CRASH_REPORTS, since),
   crashReportWaitMs = CRASH_REPORT_WRITTEN_WITHIN_MS,
 }) {
-  const deadline = limitMs === undefined ? undefined : Date.now() + limitMs;
+  const deadline = limitMs === undefined ? undefined : Date.now() + limitMs - crashReportWaitMs;
   const left = () => (deadline === undefined ? undefined : deadline - Date.now());
   mkdirSync(work, { recursive: true });
   const products = path.join(derived, "Build/Products");
@@ -267,7 +296,8 @@ export async function runUnits({
   };
   const ui = units.filter((unit) => kindOf(unit) === "ui");
   if (ui.length > 0) {
-    const { status, log } = await watched(UI_PREFIX, ui[0], () =>
+    const stopSampling = sampleBusyApp({ root, work });
+    const { status, log, outOfTime } = await watched(UI_PREFIX, ui[0], () =>
       run(
         "xcodebuild",
         [
@@ -283,7 +313,12 @@ export async function runUnits({
         { cwd: root, logFile: path.join(work, "ui.log"), limitMs: left() },
       ),
     );
-    results.push(...judgeTests(ui, log, status));
+    stopSampling();
+    results.push(
+      ...(pullRequest
+        ? judgePullRequestTests(ui, log, { status, outOfTime })
+        : judgeTests(ui, log, status)),
+    );
     if (status !== 0)
       for (const message of failureMessages(path.join(work, "ui.xcresult")))
         process.stdout.write(`UI_TEST_FAILURE ${message}\n`);
@@ -310,7 +345,7 @@ export async function runUnits({
   const e2e = units.filter((unit) => kindOf(unit) === "e2e");
   if (e2e.length > 0) {
     const whole = e2e.includes(WHOLE_END_TO_END);
-    const { status, log } = await watched(END_TO_END_PREFIX, e2e[0], () =>
+    const { status, log, outOfTime } = await watched(END_TO_END_PREFIX, e2e[0], () =>
       run("bash", ["clients/apple/scripts/e2e.sh"], {
         cwd: root,
         env: {
@@ -324,7 +359,11 @@ export async function runUnits({
         limitMs: left(),
       }),
     );
-    results.push(...judgeEndToEnd(e2e, log, status));
+    results.push(
+      ...(pullRequest
+        ? judgePullRequestTests(e2e, log, { status, outOfTime })
+        : judgeEndToEnd(e2e, log, status)),
+    );
   }
   if (steps.length === 0) return results;
   await pause(Math.max(0, steps.at(-1).to + crashReportWaitMs - Date.now()));
@@ -332,7 +371,8 @@ export async function runUnits({
   if (crashes.length > 0) mkdirSync(path.join(work, "app-crashes"), { recursive: true });
   for (const { file, crash } of crashes) {
     copyFileSync(file, path.join(work, "app-crashes", path.basename(file)));
-    process.stdout.write(`${describeCrash(path.basename(file), crash).join("\n")}\n`);
+    const lines = describeCrash(path.basename(file), crash);
+    process.stdout.write(`${lines.join("\n")}\n::error title=App 闪退::${lines[0]}\n`);
   }
   return blameCrashes(results, steps, crashes);
 }
@@ -373,25 +413,34 @@ async function main() {
   const simulator = option("--simulator");
   if (units.length === 0 || !out || !derived || !simulator) {
     process.stderr.write(
-      "usage: iphone-suite.mjs --units <json> --derived <dir> --simulator <udid> --out <dir> [--known <json>] [--minutes <n>]\n",
+      "usage: iphone-suite.mjs --units <json> --derived <dir> --simulator <udid> --out <dir> [--known <json>] [--minutes <n>] [--pull-request-until <epoch seconds>]\n",
     );
     process.exit(64);
   }
   if (!existsSync(out)) mkdirSync(out, { recursive: true });
-  const minutes = Number(option("--minutes") ?? Number.NaN);
+  const until = option("--pull-request-until");
+  const limitMs =
+    until === undefined
+      ? Number(option("--minutes") ?? Number.NaN) * 60_000
+      : Number(until) * 1000 - Date.now();
   const results = await runUnits({
     units,
     root: process.cwd(),
     derived,
     simulator,
     work: out,
-    ...(Number.isFinite(minutes) ? { limitMs: minutes * 60_000 } : {}),
+    pullRequest: until !== undefined,
+    ...(Number.isFinite(limitMs) ? { limitMs } : {}),
   });
   writeFileSync(path.join(out, "results.json"), `${JSON.stringify(results, null, 2)}\n`);
   const failed = failing(results);
   for (const result of results.filter((each) => each.state === "failed"))
     process.stdout.write(
       `IPHONE_SUITE_FAILED ${result.unit} ${result.why ?? ""}${known.has(result.unit) ? "（已知，等修）" : ""}\n`,
+    );
+  for (const result of results.filter((each) => each.state === "left"))
+    process.stdout.write(
+      `::notice title=ui-test-left-for-main::UI_TEST_LEFT_FOR_MAIN ${result.unit} 时间不够没跑，合并后的整套测试会跑\n`,
     );
   process.stdout.write(
     `IPHONE_SUITE ran=${results.length} failed=${failed.length} known=${failed.filter((unit) => known.has(unit)).length}\n`,
