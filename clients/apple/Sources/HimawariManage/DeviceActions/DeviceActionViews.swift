@@ -110,6 +110,9 @@ struct HandOverCard: View {
             .disabled(busy)
         }
         .himawariCard(padding: EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))
+        .onAppear { PressTrace.note("card appeared busy=\(busy)") }
+        .onDisappear { PressTrace.note("card gone") }
+        .onChange(of: busy) { _, now in PressTrace.note("card busy=\(now)") }
     }
 }
 

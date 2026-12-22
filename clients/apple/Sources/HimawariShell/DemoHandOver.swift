@@ -191,7 +191,7 @@ final class DemoLiveChannel: BrowserLiveChannel, @unchecked Sendable {
 }
 
 #if os(iOS)
-private final class FingerRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate {
+final class FingerRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate {
     var changed: @MainActor (Bool) -> Void = { _ in }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -204,6 +204,7 @@ private final class FingerRecognizer: UIGestureRecognizer, UIGestureRecognizerDe
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        PressTrace.note("finger cancelled")
         changed(false)
         state = .failed
     }
@@ -215,7 +216,7 @@ private final class FingerRecognizer: UIGestureRecognizer, UIGestureRecognizerDe
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool { true }
 }
 
-private final class FingerHost: UIView {
+final class FingerHost: UIView {
     let recognizer = FingerRecognizer(target: nil, action: nil)
 
     override func didMoveToWindow() {
@@ -229,7 +230,7 @@ private final class FingerHost: UIView {
     }
 }
 
-private struct FingerWatch: UIViewRepresentable {
+struct FingerWatch: UIViewRepresentable {
     let changed: @MainActor (Bool) -> Void
 
     func makeUIView(context: Context) -> FingerHost {

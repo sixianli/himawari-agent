@@ -323,6 +323,9 @@ struct MainChat: View {
             .environment(\.chatVoice, dictation)
             #endif
             .modifier(BrowserSignInPresentation(model: actions, approval: $browserSignIn))
+            #if DEBUG && os(iOS)
+            .background { FingerWatch { down in PressTrace.note("finger \(down ? "down" : "up")") } }
+            #endif
     }
 
     private var browserHandBack: BrowserHandBack? {

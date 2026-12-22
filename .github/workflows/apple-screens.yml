@@ -28,7 +28,7 @@ jobs:
   screens:
     name: apple/screens
     runs-on: macos-26
-    timeout-minutes: 100
+    timeout-minutes: 150
     env:
       OLD: ${{ inputs.old }}
       NEW: ${{ inputs.new }}
@@ -37,69 +37,55 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - run: npm ci --no-audit --no-fund && npx playwright install chromium
       - run: xcodebuild -version && clients/apple/scripts/spotlight-off.sh
-      - name: 选一台最新系统的 iPhone 模拟器，编译期间先让它开机
-        id: simulator
-        run: |
-          udid="$(xcrun simctl list devices available --json | python3 -c '
-          import json, re, sys
-          runtimes = json.load(sys.stdin)["devices"]
-          def version(key):
-              return [int(part) for part in re.findall(r"\d+", key.rsplit(".", 1)[-1])]
-          ios = sorted((key for key in runtimes if ".SimRuntime.iOS-" in key), key=version)
-          phones = [device for device in runtimes[ios[-1]] if device["name"].startswith("iPhone")]
-          print(phones[0]["udid"])
-          ')"
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
-          clients/apple/scripts/block-trust-store-updates.sh
-          xcrun simctl boot "$udid"
-      - name: 写好编译和测试两条命令，旧代码和新代码用同一套
+      - name: 写好一轮的命令：编译、换干净的模拟器、反复跑真实登录那一条端到端
         run: |
           cat > "$RUNNER_TEMP/round.sh" <<'SH'
           set -uo pipefail
-          round="$1"; commit="$2"; udid="$3"
-          git checkout --quiet --detach "$NEW" || exit 90
+          round="$1"
+          git checkout --quiet --detach "$NEW" && git reset --quiet --hard "$NEW" || exit 90
           if [ "$round" = old ]; then
-            git checkout --quiet "$commit" -- clients/apple/Sources/HimawariChat/ChatView.swift clients/apple/Sources/HimawariCore/BubbleLayout.swift || exit 90
-          else
-            git reset --quiet --hard "$NEW" || exit 90
+            git checkout --quiet "$OLD" -- clients/apple/Sources/HimawariChat/ChatView.swift clients/apple/Sources/HimawariCore/BubbleLayout.swift || exit 90
           fi
+          sed -i '' 's|-only-testing:"$only" |-only-testing:"$only" -test-iterations 5 |' clients/apple/scripts/e2e.sh
+          grep -q 'test-iterations 5' clients/apple/scripts/e2e.sh || exit 92
           xcodebuild build-for-testing \
             -project clients/apple/App/Himawari.xcodeproj -scheme Himawari -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM= \
             PROVISIONING_PROFILE_SPECIFIER= HIMAWARI_APP_GROUP= HIMAWARI_ENTITLEMENTS_SUFFIX=.keychain-only -quiet || exit 91
-          xcrun simctl bootstatus "$udid" -b
-          clients/apple/scripts/wait-host-settled.sh || true
-          xcrun simctl io "$udid" recordVideo --codec h264 --force "$RUNNER_TEMP/out/$round.mp4" & recorder=$!
-          only=()
-          for test in TapNothing TapStall TapStallThenEverything PressStepRewritten PressApprovalsReloaded PressStepLeavesWaiting; do
-            only+=("-only-testing:HimawariUITests/ApprovalsTests/testTry$test")
-          done
-          xcodebuild test-without-building \
-            -project clients/apple/App/Himawari.xcodeproj -scheme Himawari -configuration Debug \
-            -destination "id=$udid" -derivedDataPath "$RUNNER_TEMP/dd" \
-            "${only[@]}" -test-iterations 3 \
-            -resultBundlePath "$RUNNER_TEMP/out/$round.xcresult" \
-            | tee "$RUNNER_TEMP/out/$round.log" | grep -E "error:|Test Case .* (passed|failed)|\*\* TEST"
+          xcrun simctl shutdown all || true
+          xcrun simctl erase all
+          export HIMAWARI_E2E_WORK="$RUNNER_TEMP/$round"
+          export HIMAWARI_E2E_DERIVED="$RUNNER_TEMP/dd"
+          export HIMAWARI_E2E_ONLY=HimawariUITests/EndToEndTests/testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver
+          (
+            until [ -f "$HIMAWARI_E2E_WORK/ios-e2e/test.log" ]; do sleep 1; done
+            yes > /dev/null & first=$!
+            yes > /dev/null & second=$!
+            trap 'kill "$first" "$second"; exit 0' TERM
+            wait
+          ) &
+          busy=$!
+          clients/apple/scripts/e2e.sh | grep -E "error:|Test Case .* (passed|failed)|IOS_E2E_(BUILD|BACKEND)_[A-Z]+"
           status=$?
-          kill -INT "$recorder" || true
-          for _ in $(seq 20); do kill -0 "$recorder" 2>/dev/null || break; sleep 1; done
-          kill -KILL "$recorder" 2>/dev/null || true
-          xcrun simctl spawn "$udid" log show --last 20m --style compact --predicate 'category == "browser-sign-in" OR category == "main-thread-stall"' > "$RUNNER_TEMP/out/$round-app.log" || true
-          exit "$status"
+          kill "$busy" || true
+          mkdir -p "$RUNNER_TEMP/out/$round"
+          cp -R "$HIMAWARI_E2E_WORK/ios-e2e/"*.log "$HIMAWARI_E2E_WORK/ios-e2e/EndToEnd.xcresult" "$RUNNER_TEMP/out/$round/"
+          grep -E "press-trace|browser-sign-in" "$RUNNER_TEMP/out/$round/app-own.log" | tail -400
+          echo "LOST_TAP_E2E round=$round exit=$status failed=$(grep -cE "Test Case .* failed" "$RUNNER_TEMP/out/$round/test.log")"
+          [ "$status" -lt 90 ]
           SH
           mkdir -p "$RUNNER_TEMP/out"
-      - name: 旧代码：六种条件各按三次，看哪种会丢
-        id: old
-        run: |
-          status=0
-          bash "$RUNNER_TEMP/round.sh" old "$OLD" "${{ steps.simulator.outputs.udid }}" || status=$?
-          echo "LOST_TAP_OLD exit=$status failed=$(grep -cE "Test Case .* failed" "$RUNNER_TEMP/out/old.log")"
-          [ "$status" -lt 90 ]
-      - name: 新代码：同样六种条件
+      - name: 旧排法：真实登录流程跑五次
+        run: bash "$RUNNER_TEMP/round.sh" old
+      - name: 新排法：真实登录流程跑五次
         if: ${{ !cancelled() }}
-        run: bash "$RUNNER_TEMP/round.sh" new "$NEW" "${{ steps.simulator.outputs.udid }}"
+        run: bash "$RUNNER_TEMP/round.sh" new
       - if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

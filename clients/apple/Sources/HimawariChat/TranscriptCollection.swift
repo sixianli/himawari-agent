@@ -211,6 +211,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         var newModels: [String: ChatRowModel] = [:]
         for model in transcript.models { newModels[model.row.id] = model }
         let changed = newOrder.filter { id in models[id].map { $0 != newModels[id] } ?? false }
+        if newOrder != order || !changed.isEmpty { PressTrace.note("list order=\(newOrder != order) changed=\(changed.count) last=\(changed.last ?? "none") tracking=\(view.isTracking)") }
         let prepended = !order.isEmpty && newOrder.count > order.count && Array(newOrder.suffix(order.count)) == order
         let stayPinned = pinned || !landed
         let anchor = landed && (prepended || !stayPinned) && (newOrder != order || !changed.isEmpty) ? readingAnchor(in: view, keeping: Set(newOrder)) : nil

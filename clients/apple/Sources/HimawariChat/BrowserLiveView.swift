@@ -251,7 +251,12 @@ struct BrowserLivePreview: View {
             model = preview
             await preview.run(size: BrowserLiveSize(width: DesignTokens.Chat.liveThumbWidth, height: DesignTokens.Chat.liveThumbHeight, scale: displayScale, quality: Int(DesignTokens.Chat.liveThumbQuality)))
         }
-        .onDisappear { model?.close() }
+        .onAppear { PressTrace.note("thumbnail appeared") }
+        .onChange(of: model?.frame == nil) { _, empty in PressTrace.note("thumbnail empty=\(empty)") }
+        .onDisappear {
+            PressTrace.note("thumbnail gone")
+            model?.close()
+        }
     }
 
     private var thumbnail: some View {
