@@ -1,12 +1,11 @@
 import UIKit
 import XCTest
 
-@MainActor
-final class ScreenContrastTests: XCTestCase {
+extension AccessibilityAuditTests {
     private static let passing = 4.5
     private var page: CGRect { Self.box(0, 0, 300, 60) }
-    private let white: CGFloat = 255
-    private let black: CGFloat = 0
+    private var white: CGFloat { 255 }
+    private var black: CGFloat { 0 }
 
     private static func box(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
         CGRect(origin: CGPoint(x: x, y: y), size: CGSize(width: width, height: height))
