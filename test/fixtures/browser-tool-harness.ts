@@ -24,6 +24,7 @@ import { afterAll, beforeAll, expect } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.js";
 import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.js";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
+import { BrowserFileError } from "../../apps/agent-service/src/production-browser-files.js";
 import {
   BROWSER_CAPABILITY_REF,
   BROWSER_SITE_TARGET,
@@ -239,6 +240,7 @@ export class ComputerOnThisMachine implements BrowserComputer {
 
 export type SavedDownload = Parameters<BrowserToolHooks["saveDownload"]>[0];
 export const savedDownloads: SavedDownload[] = [];
+export const computerFiles = new Map<string, Uint8Array>();
 
 export let resource: Awaited<ReturnType<typeof openRepository>>;
 export let computer: ComputerOnThisMachine;
@@ -413,6 +415,11 @@ export async function use(
     saveDownload: async (download) => {
       savedDownloads.push(download);
       return `saved ${download.name}`;
+    },
+    readUpload: async (file) => {
+      const bytes = computerFiles.get(file);
+      if (!bytes) throw new BrowserFileError("FILE_NOT_FOUND");
+      return { name: path.basename(file), bytes };
     },
     ...(signal ? { signal } : {}),
   });

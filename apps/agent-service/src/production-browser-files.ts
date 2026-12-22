@@ -1,17 +1,25 @@
 import { createHash } from "node:crypto";
-import type {
-  HostDirectoryGrant,
-  OwnerId,
-  RuntimeToolInvocation,
+import path from "node:path";
+import {
+  HOST_READ_ONLY_ERROR_CODES,
+  type HostDirectoryGrant,
+  HostReadOnlyError,
+  type OwnerId,
+  type RuntimeToolInvocation,
+  resolveHostFileReadPath,
 } from "@himawari-agent/application";
 import { chatFileName, renderChatFileCard } from "./production-chat-files.js";
-import type { ProductionComputerTools } from "./production-computer-tools.js";
+import {
+  computerWorkspaceTarget,
+  type ProductionComputerTools,
+} from "./production-computer-tools.js";
 import type { FileChangeRecording, ProductionFileChanges } from "./production-file-changes.js";
+import { THREAD_ARTIFACT_COPY_LIMIT_BYTES } from "./production-thread-artifacts.js";
 
 export const BROWSER_DOWNLOADS_DIRECTORY = "downloads";
 const RECORD_DEADLINE_MS = 60_000;
 
-export class BrowserDownloadError extends Error {
+export class BrowserFileError extends Error {
   readonly code: string;
   constructor(code: string) {
     super(code);
@@ -26,7 +34,12 @@ export interface BrowserDownload {
   readonly saveCopy: FileChangeRecording["saveCopy"];
 }
 
-export interface ProductionBrowserDownloadsOptions {
+export interface BrowserUpload {
+  readonly name: string;
+  readonly bytes: Uint8Array;
+}
+
+export interface ProductionBrowserFilesOptions {
   readonly ownerId: OwnerId;
   readonly computer: Pick<ProductionComputerTools, "placeFile" | "files">;
   readonly fileChanges: Pick<ProductionFileChanges, "holdFor" | "remember" | "record">;
@@ -35,10 +48,10 @@ export interface ProductionBrowserDownloadsOptions {
   readonly now: () => number;
 }
 
-export class ProductionBrowserDownloads {
-  readonly #options: ProductionBrowserDownloadsOptions;
+export class ProductionBrowserFiles {
+  readonly #options: ProductionBrowserFilesOptions;
 
-  constructor(options: ProductionBrowserDownloadsOptions) {
+  constructor(options: ProductionBrowserFilesOptions) {
     this.#options = options;
   }
 
@@ -48,9 +61,9 @@ export class ProductionBrowserDownloads {
     const threadId = invocation.context?.threadId;
     const files = computer.files;
     if (!computer.placeFile || !files || !threadId || !executionDeadlineAt)
-      throw new BrowserDownloadError("COMPUTER_NOT_CONFIGURED");
+      throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
     const grant = await this.#options.grant();
-    if (!grant) throw new BrowserDownloadError("WORKSPACE_GRANT_UNAVAILABLE");
+    if (!grant) throw new BrowserFileError("WORKSPACE_GRANT_UNAVAILABLE");
     const uploadId = createHash("sha256")
       .update(JSON.stringify([runId, toolCallId, name]))
       .update(bytes)
@@ -97,5 +110,34 @@ export class ProductionBrowserDownloads {
       files,
     });
     return renderChatFileCard({ grant, bytes: bytes.byteLength, placed });
+  }
+
+  async read(invocation: RuntimeToolInvocation, file: string): Promise<BrowserUpload> {
+    const { ownerId, computer } = this.#options;
+    const { runId, executionDeadlineAt } = invocation;
+    if (!computer.files || !executionDeadlineAt)
+      throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
+    const grant = await this.#options.grant();
+    if (!grant) throw new BrowserFileError("WORKSPACE_GRANT_UNAVAILABLE");
+    let relativePath: string;
+    try {
+      relativePath = resolveHostFileReadPath(grant, computerWorkspaceTarget(file));
+    } catch {
+      throw new BrowserFileError("FILE_OUTSIDE_WORKSPACE");
+    }
+    try {
+      const bytes = await computer.files
+        .reader(ownerId, executionDeadlineAt, runId)
+        .readFile({ grant, relativePath, maximumBytes: THREAD_ARTIFACT_COPY_LIMIT_BYTES });
+      return { name: path.posix.basename(relativePath), bytes };
+    } catch (error) {
+      if (error instanceof HostReadOnlyError)
+        throw new BrowserFileError(
+          error.code === HOST_READ_ONLY_ERROR_CODES.LENGTH_EXCEEDED
+            ? "FILE_TOO_LARGE"
+            : "FILE_NOT_FOUND",
+        );
+      throw error;
+    }
   }
 }

@@ -1274,6 +1274,21 @@
     "changedIn": "ADR 0161",
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
+  "tool-result.browser-file-not-read": {
+    "sha256": "2343cc545b2078fbae46a431d3ac796e59d2b5da571201b1916de7b55e2a9b68",
+    "changedIn": "事故 I-261220-qou7",
+    "reason": "事故 I-261220-qou7：网页要选文件时，说明这一步停在哪里、怎么接着做"
+  },
+  "tool-result.browser-file-on-mac": {
+    "sha256": "7409af0b0757f24385d95a512abeebd64fc75eee0bf934307f30e4393709dc9c",
+    "changedIn": "事故 I-261220-qou7",
+    "reason": "事故 I-261220-qou7：网页要选文件时，说明这一步停在哪里、怎么接着做"
+  },
+  "tool-result.browser-file-wanted": {
+    "sha256": "657ac3ccd798889ce35f112ffdc70c20762db134e97c31cf2afa940737c1ceaa",
+    "changedIn": "事故 I-261220-qou7",
+    "reason": "事故 I-261220-qou7：网页要选文件时，说明这一步停在哪里、怎么接着做"
+  },
   "tool-result.browser-files": {
     "sha256": "c0a7d40797d0574271e87fe66f5f5253b8d1edddd0f11665e4114e842a4ac172",
     "changedIn": "事故 I-261220-qou7",
@@ -1540,14 +1555,19 @@
     "reason": "公开浏览器改成按后果问：用户明说的输入和点按钮直接做，能打开所有公网网站；碰到人机验证直接请用户接手"
   },
   "tools.browser.action": {
-    "sha256": "3ca21d9b8d60cc641207fc316f8792b0572f225ba6ad1391de2faf8e9d02e69d",
+    "sha256": "af22b5236b6f8cad5633aa44d7218697673cc2a89d090967eb75c297d8cff50e",
     "changedIn": "事故 I-261220-qou7",
-    "reason": "事故 I-261220-qou7：告诉模型长网页能接着读，点下载链接或打开 PDF 时文件会存进电脑"
+    "reason": "事故 I-261220-qou7：告诉模型长网页能接着读、下载的文件会存进电脑、网页要选文件时用 file 把电脑里的文件交给它"
   },
   "tools.browser.fields": {
     "sha256": "c1566c8ca05a29f5cc337119e277c04dd0acefda2132cdc46543f7c010cacfd4",
     "changedIn": "ADR 0330",
     "reason": "ADR 0330 第 5 步：保险箱里没有的网站，接手卡上可以让你在手机上输入账号密码，直接填进云端浏览器"
+  },
+  "tools.browser.file": {
+    "sha256": "9145184463b83d3fa20b30119b3f0f98e1f4fc95c341547e95e1956a88b6062f",
+    "changedIn": "事故 I-261220-qou7",
+    "reason": "事故 I-261220-qou7：网页要选文件时能把电脑里的文件交给它"
   },
   "tools.browser.hosts": {
     "sha256": "402c5b8083493f854fec1160341489c424cb36d883509cd8521de094170c7976",

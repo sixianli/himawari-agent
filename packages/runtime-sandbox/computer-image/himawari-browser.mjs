@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { openSync } from "node:fs";
-import { mkdir, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { connect, createServer } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,6 +29,7 @@ const ACTIONS = new Set([
   "sites",
   "sign_out",
   "download",
+  "upload",
 ]);
 const SITE_ACTIONS = new Set(["sites", "sign_out"]);
 const SITE_STORAGE_TYPES =
@@ -47,6 +48,8 @@ const POP_UP_NOTICE_LIMIT = 8;
 const DOWNLOADS_FOLDER = "himawari-downloads";
 const DOWNLOAD_LOOK_MS = 100;
 const DOWNLOAD_ID_PATTERN = /^w[1-9][0-9]{0,5}$/;
+const UPLOADS_FOLDER = "himawari-uploads";
+const UPLOAD_ID_PATTERN = /^[a-f0-9]{32}$/;
 const PAGE_CONTENT_TYPES = new Set(["document", "script", "stylesheet", "xhr", "fetch"]);
 const SHOWN_SCRIPT = `!!document.body && (document.body.innerText.trim() !== "" || !!document.body.querySelector("a, button, canvas, embed, iframe, img, input, object, svg, video"))`;
 const EGRESS_DENIED_HEADER = "x-himawari-egress-error";
@@ -477,6 +480,37 @@ class Downloads {
   }
 }
 
+class Uploads {
+  #files = new Map();
+  #folder;
+
+  constructor(folder) {
+    this.#folder = folder;
+  }
+
+  async take({ id, name, offset, data }) {
+    const file = path.join(this.#folder, id, name);
+    if (offset === 0) {
+      await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+      await writeFile(file, Buffer.from(data, "base64"), { mode: 0o600 });
+    } else if (this.#files.get(id) !== file || (await stat(file)).size !== offset)
+      throw new BrowserError("BROWSER_UPLOAD_UNKNOWN", id);
+    else await appendFile(file, Buffer.from(data, "base64"));
+    this.#files.set(id, file);
+    return { ok: true, bytes: (await stat(file)).size };
+  }
+
+  pathFor(id, page) {
+    const file = this.#files.get(id);
+    if (!file) throw new BrowserError("BROWSER_UPLOAD_UNKNOWN", id);
+    page.once("close", () => {
+      this.#files.delete(id);
+      void rm(path.dirname(file), { recursive: true, force: true }).catch(() => undefined);
+    });
+    return file;
+  }
+}
+
 async function openPdfsAsFiles(directory) {
   const file = path.join(directory, "Default", "Preferences");
   let preferences = {};
@@ -601,10 +635,17 @@ function isPlace(place) {
   }
 }
 
-const launchAt = ({ locale, timeZone }) => ({
-  env: { ...process.env, LANGUAGE: locale, TZ: timeZone },
-  args: [`--accept-lang=${locale}`],
+const launchAt = (place) => ({
+  env: {
+    ...process.env,
+    LC_CTYPE: "C.UTF-8",
+    ...(place ? { LANGUAGE: place.locale, TZ: place.timeZone } : {}),
+  },
+  args: place ? [`--accept-lang=${place.locale}`] : [],
 });
+
+const isFileName = (name) =>
+  typeof name === "string" && name !== "" && !/[/\0]/.test(name) && ![".", ".."].includes(name);
 
 export function validateRequest(request) {
   if (!request || typeof request !== "object" || Array.isArray(request))
@@ -638,6 +679,21 @@ export function validateRequest(request) {
     )
   )
     throw new BrowserError("BROWSER_INPUT_INVALID", "download");
+  if (
+    action === "upload" &&
+    !(
+      UPLOAD_ID_PATTERN.test(String(request.id)) &&
+      isFileName(request.name) &&
+      wholeIn(request.offset, [0, Number.MAX_SAFE_INTEGER]) &&
+      typeof request.data === "string"
+    )
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "upload");
+  if (
+    request.upload !== undefined &&
+    (action !== "click" || !UPLOAD_ID_PATTERN.test(String(request.upload)) || request.linkOnly)
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "upload");
   if (action === "open") {
     let url;
     try {
@@ -674,6 +730,7 @@ export function validateRequest(request) {
   if (
     request.offset !== undefined &&
     action !== "download" &&
+    action !== "upload" &&
     (action !== "read" || !Number.isSafeInteger(request.offset) || request.offset < 0)
   )
     throw new BrowserError("BROWSER_INPUT_INVALID", "offset");
@@ -908,6 +965,7 @@ class BrowserSession {
   #unfinished = null;
   #popUps = null;
   #downloads = null;
+  #uploads = null;
   #place = null;
   #current = null;
   #seen = { url: "", title: "" };
@@ -954,12 +1012,14 @@ class BrowserSession {
     if (this.#context && this.#proxyKey === key && !moved) return;
     await this.close();
     this.#place = place;
-    const { env, args } = place ? launchAt(place) : { args: [] };
+    const { env, args } = launchAt(place);
     await mkdir(this.#directory, { recursive: true, mode: 0o700 });
     for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"])
       await rm(path.join(this.#directory, name), { force: true });
     const downloadsPath = path.join(this.#directory, DOWNLOADS_FOLDER);
-    await rm(downloadsPath, { recursive: true, force: true });
+    const uploadsPath = path.join(this.#directory, UPLOADS_FOLDER);
+    for (const folder of [downloadsPath, uploadsPath])
+      await rm(folder, { recursive: true, force: true });
     await openPdfsAsFiles(this.#directory);
     const executablePath = process.env["HIMAWARI_BROWSER_EXECUTABLE"] || undefined;
     this.#context = await chromium.launchPersistentContext(this.#directory, {
@@ -972,7 +1032,7 @@ class BrowserSession {
       ...(executablePath ? { executablePath } : {}),
       chromiumSandbox: process.env["HIMAWARI_BROWSER_CHROMIUM_SANDBOX"] === "1",
       proxy: effective,
-      ...(env ? { env } : {}),
+      env,
       args: [
         "--proxy-bypass-list=<-loopback>",
         "--disable-dev-shm-usage",
@@ -992,6 +1052,7 @@ class BrowserSession {
     this.#loading = new Loading(this.#context, () => this.#navigations.look());
     this.#popUps = new PopUps(this.#context, () => this.#controller !== null);
     this.#downloads = new Downloads(downloadsPath, () => this.#navigations.look());
+    this.#uploads = new Uploads(uploadsPath);
     const follow = (page) => {
       this.#navigations.follow(page);
       this.#downloads.follow(page);
@@ -1144,6 +1205,7 @@ class BrowserSession {
     if (request.action === "hand_back") return this.#handBack(validateRequest(request));
     if (SITE_ACTIONS.has(request.action)) return this.#siteAction(validateRequest(request), proxy);
     if (request.action === "download") return this.#handOverFile(validateRequest(request));
+    if (request.action === "upload") return this.#takeFile(validateRequest(request));
     if (this.#controller !== null) throw new BrowserError("BROWSER_USER_IN_CONTROL");
     this.#controlledMs = 0;
     const acting = this.#run(request, proxy);
@@ -1155,6 +1217,12 @@ class BrowserSession {
     if (!this.#downloads)
       return Promise.reject(new BrowserError("BROWSER_DOWNLOAD_UNKNOWN", request.id));
     return this.#downloads.read(request.id, request.offset, request.length);
+  }
+
+  #takeFile(request) {
+    if (!this.#uploads || !this.openPage())
+      return Promise.reject(new BrowserError("BROWSER_NO_PAGE"));
+    return this.#uploads.take(request);
   }
 
   async #siteAction(request, proxy) {
@@ -1357,18 +1425,11 @@ class BrowserSession {
       return answer;
     };
     if (request.action === "click") {
-      await this.#acting(page, request, async () => {
-        if ((await ask("press")).pressed) return;
-        await target
-          .click({ timeout: request.actionTimeoutMs, noWaitAfter: true })
-          .catch(async (error) => {
-            await within(ask("inTheWay"), request.actionTimeoutMs);
-            throw error;
-          });
-      });
+      await this.#click(page, request, target, ask);
       return this.#result(request, true);
     }
     const field = await ask("field");
+    if (field.chooses) throw new BrowserError("BROWSER_FILE_WANTED");
     await this.#acting(page, request, async () => {
       if (field.option !== undefined)
         await target.selectOption(
@@ -1390,6 +1451,39 @@ class BrowserSession {
         await target.press("Enter", { timeout: request.actionTimeoutMs, noWaitAfter: true });
     });
     return this.#result(request, true);
+  }
+
+  async #click(page, request, target, ask) {
+    const timeout = request.actionTimeoutMs;
+    const file = request.upload ? this.#uploads.pathFor(request.upload, page) : null;
+    let choice = null;
+    const heard = (chooser) => {
+      choice = chooser;
+      this.#navigations.look();
+    };
+    page.on("filechooser", heard);
+    try {
+      await this.#acting(page, request, async () => {
+        const { chooses, pressed } = await ask("press");
+        if (chooses && !file) throw new BrowserError("BROWSER_FILE_WANTED");
+        if (chooses) return target.setInputFiles(file, { timeout });
+        if (!pressed)
+          await target.click({ timeout, noWaitAfter: true }).catch(async (error) => {
+            await within(ask("inTheWay"), timeout);
+            throw error;
+          });
+        if (!file) return;
+        if (!(await this.#navigations.until(() => choice !== null, timeout)))
+          throw new BrowserError(
+            "BROWSER_ACTION_FAILED",
+            "it was pressed, but it did not ask for a file",
+          );
+        await choice.setFiles(file, { timeout });
+      });
+      if (choice && !file) throw new BrowserError("BROWSER_FILE_WANTED");
+    } finally {
+      page.off("filechooser", heard);
+    }
   }
 
   async #vaultCheck(request) {

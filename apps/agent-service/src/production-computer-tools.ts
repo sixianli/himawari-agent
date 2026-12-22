@@ -128,7 +128,11 @@ export interface ProductionComputerFiles {
   readChange(
     input: ProductionDraftPath & { readonly maxBytes: number },
   ): Promise<Uint8Array | null>;
-  reader(ownerId: string, deadlineAt: string): Pick<HostReadOnlyPort, "readFile" | "inspectEntry">;
+  reader(
+    ownerId: string,
+    deadlineAt: string,
+    draft?: string,
+  ): Pick<HostReadOnlyPort, "readFile" | "inspectEntry">;
   writer(ownerId: string, deadlineAt: string): ProductionComputerFileWriter;
 }
 
@@ -223,9 +227,11 @@ export function createProductionComputerFiles(options: {
     argv: readonly string[],
     maxOutputBytes: number,
     stdin?: Uint8Array,
+    draft?: string,
   ) =>
     options.computers.exec({
       ownerId,
+      ...(draft ? { draft } : {}),
       argv,
       ...(stdin ? { stdin } : {}),
       cwd: COMPUTER_WORKSPACE,
@@ -277,7 +283,7 @@ export function createProductionComputerFiles(options: {
       });
       return file.content === null || file.truncated ? null : Buffer.from(file.content, "base64");
     },
-    reader(ownerId, deadlineAt) {
+    reader(ownerId, deadlineAt, draft) {
       return {
         async readFile({ relativePath, maximumBytes }) {
           const executed = await run(
@@ -285,6 +291,8 @@ export function createProductionComputerFiles(options: {
             deadlineAt,
             ["cat", "--", relativePath],
             maximumBytes + 1,
+            undefined,
+            draft,
           );
           if (executed.truncated || executed.stdout.byteLength > maximumBytes)
             throw new HostReadOnlyError(HOST_READ_ONLY_ERROR_CODES.LENGTH_EXCEEDED);
@@ -304,6 +312,8 @@ export function createProductionComputerFiles(options: {
               relativePath,
             ],
             64,
+            undefined,
+            draft,
           );
           const kind = new TextDecoder().decode(executed.stdout).trim();
           return kind === "directory" || kind === "file" || kind === "other" ? kind : null;

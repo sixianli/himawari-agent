@@ -153,6 +153,9 @@ const hooks = {
   saveDownload: async (): Promise<never> => {
     throw new Error("UNEXPECTED_DOWNLOAD");
   },
+  readUpload: async (): Promise<never> => {
+    throw new Error("UNEXPECTED_UPLOAD");
+  },
 };
 
 async function use(args: Record<string, unknown>) {

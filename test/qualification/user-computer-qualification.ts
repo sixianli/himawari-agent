@@ -942,6 +942,9 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
         saveDownload: async (): Promise<never> => {
           throw new Error("UNEXPECTED_DOWNLOAD");
         },
+        readUpload: async (): Promise<never> => {
+          throw new Error("UNEXPECTED_UPLOAD");
+        },
       },
     );
 

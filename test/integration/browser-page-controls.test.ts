@@ -225,8 +225,7 @@ describe("Himawari sees and can use what a person sees on a page", () => {
       text = await press(text, /^button Check$/u);
       expect(text).toContain("Prefecture 26 / 1 / 2026-12-25 / 2 / true / true");
       await expect(press(text, /^file Photo$/u)).rejects.toMatchObject({
-        code: "BROWSER_ACTION_FAILED",
-        note: expect.stringContaining("file"),
+        code: "BROWSER_FILE_WANTED",
       });
     },
     CALL_MS,

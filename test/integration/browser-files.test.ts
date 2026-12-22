@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { HostDirectoryGrant, RuntimeToolInvocation } from "@himawari-agent/application";
@@ -15,7 +15,7 @@ import {
   type UserComputerWorkspaces,
 } from "@himawari-agent/runtime-sandbox/computers";
 import { afterEach, expect, it } from "vitest";
-import { ProductionBrowserDownloads } from "../../apps/agent-service/src/production-browser-downloads.js";
+import { ProductionBrowserFiles } from "../../apps/agent-service/src/production-browser-files.js";
 import { createProductionComputerTools } from "../../apps/agent-service/src/production-computer-tools.js";
 import { ProductionFileChanges } from "../../apps/agent-service/src/production-file-changes.js";
 import {
@@ -76,6 +76,7 @@ async function computerOnThisMachine() {
       };
       const stdout = collect(child.stdout);
       const stderr = collect(child.stderr);
+      child.stdin.on("error", () => undefined);
       child.stdin.end(input.stdin ?? new Uint8Array());
       const exitCode = await new Promise<number>((resolve) =>
         child.once("close", (code) => resolve(code ?? 1)),
@@ -107,10 +108,10 @@ async function computerOnThisMachine() {
     readDraftChange: unused,
   } as unknown as UserComputers & UserComputerWorkspaces & UserComputerDrafts;
   const workspace = path.join(lower, "workspace");
-  return { computers, workspace, placedIn, settles };
+  return { computers, workspace, draft: path.join(paths.view, "workspace"), placedIn, settles };
 }
 
-it("[I-261220-qou7] keeps a file a page gave in Himawari's own workspace, shows its words, and lists it with the user's files", async () => {
+async function filesOnThisMachine() {
   const resource = await openRepository();
   const { repository } = resource;
   cleanups.push(async () => {
@@ -128,7 +129,7 @@ it("[I-261220-qou7] keeps a file a page gave in Himawari's own workspace, shows 
     keys: new InMemoryDevelopmentSecretSource({ "download@v1": new Uint8Array(32).fill(7) }),
     activeKey: { keyRef: "download", kekVersion: "v1", dekVersion: "dek-v1" },
   });
-  const downloads = new ProductionBrowserDownloads({
+  const files = new ProductionBrowserFiles({
     ownerId: OWNER_ID,
     computer,
     fileChanges: new ProductionFileChanges({
@@ -142,15 +143,23 @@ it("[I-261220-qou7] keeps a file a page gave in Himawari's own workspace, shows 
     inlineTokens: async () => 1_000,
     now: () => Date.parse(T1),
   });
+  return { files, machine, repository, protector };
+}
+
+const invocation = (toolCallId: string) =>
+  ({
+    runId: RUN_ID,
+    toolCallId,
+    dataClassification: "private",
+    executionDeadlineAt: new Date(Date.parse(T1) + 60_000).toISOString(),
+    context: { threadId: THREAD_ID, modelRef: "model" },
+  }) as unknown as RuntimeToolInvocation;
+
+it("[I-261220-qou7] keeps a file a page gave in Himawari's own workspace, shows its words, and lists it with the user's files", async () => {
+  const { files, machine, repository, protector } = await filesOnThisMachine();
   const save = (toolCallId: string, name: string, text: string) =>
-    downloads.save({
-      invocation: {
-        runId: RUN_ID,
-        toolCallId,
-        dataClassification: "private",
-        executionDeadlineAt: new Date(Date.parse(T1) + 60_000).toISOString(),
-        context: { threadId: THREAD_ID, modelRef: "model" },
-      } as unknown as RuntimeToolInvocation,
+    files.save({
+      invocation: invocation(toolCallId),
       name,
       bytes: new TextEncoder().encode(text),
       saveCopy: async (key, bytes, mediaType) => {
@@ -194,4 +203,31 @@ it("[I-261220-qou7] keeps a file a page gave in Himawari's own workspace, shows 
     "downloads/_账单 2026.csv",
   ]);
   expect(listed.items.every((item) => item.copyRef !== null)).toBe(true);
+});
+
+it("[I-261220-qou7] reads a file this run just made, by the place Himawari knows it under, to give to a web page", async () => {
+  const { files, machine } = await filesOnThisMachine();
+  await mkdir(path.join(machine.draft, "out"));
+  await writeFile(path.join(machine.draft, "out/履历 2026.pdf"), "%PDF resume");
+  const read = (file: string) => files.read(invocation("call-3"), file);
+  for (const place of [
+    "out/履历 2026.pdf",
+    "/srv/work/out/履历 2026.pdf",
+    `${COMPUTER_WORKSPACE}/out/履历 2026.pdf`,
+  ])
+    expect(await read(place)).toEqual({
+      name: "履历 2026.pdf",
+      bytes: Buffer.from("%PDF resume"),
+    });
+
+  await writeFile(path.join(machine.draft, "huge.bin"), "");
+  await truncate(path.join(machine.draft, "huge.bin"), 33 * 1024 * 1024);
+  for (const [place, code] of [
+    ["out/none.pdf", "FILE_NOT_FOUND"],
+    ["out", "FILE_NOT_FOUND"],
+    ["../.ssh/id_ed25519", "FILE_OUTSIDE_WORKSPACE"],
+    ["/etc/passwd", "FILE_OUTSIDE_WORKSPACE"],
+    ["huge.bin", "FILE_TOO_LARGE"],
+  ] as const)
+    await expect(read(place)).rejects.toMatchObject({ code });
 });

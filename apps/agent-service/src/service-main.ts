@@ -145,7 +145,7 @@ import { ProductionApprovalBoard } from "./production-approval-board.js";
 import { createProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import { createProductionAutomaticReview } from "./production-automatic-review.js";
 import { backgroundCommandLimits } from "./production-background-commands.js";
-import { ProductionBrowserDownloads } from "./production-browser-downloads.js";
+import { ProductionBrowserFiles } from "./production-browser-files.js";
 import { createConfiguredBrowserTools } from "./production-browser-tools.js";
 import { createProductionCapabilityReactivationVerifier } from "./production-capability-reactivation.js";
 import { chatFileInlineTokens } from "./production-chat-files.js";
@@ -2483,9 +2483,9 @@ export async function startTenantRuntime(
               .read({ ownerId: configuration.ownerId, agentId: configuration.agentId })
           ).locale,
       });
-      const browserDownloads =
+      const browserFiles =
         browser && computer?.placeFile && fileReadServices.fileChanges
-          ? new ProductionBrowserDownloads({
+          ? new ProductionBrowserFiles({
               ownerId: configuration.ownerId,
               computer,
               fileChanges: fileReadServices.fileChanges,
@@ -2504,7 +2504,7 @@ export async function startTenantRuntime(
       const tools = new ProductionRuntimeTools({
         timeZone: ownerTimeZone,
         ...(browser ? { browser } : {}),
-        ...(browserDownloads ? { browserDownloads } : {}),
+        ...(browserFiles ? { browserFiles } : {}),
         steering,
         memoryRecall,
         tellOwner,

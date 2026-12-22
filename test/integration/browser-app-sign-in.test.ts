@@ -101,6 +101,9 @@ function hooks(owner: () => Promise<"taken" | "declined">) {
     saveDownload: async (): Promise<never> => {
       throw new Error("UNEXPECTED_DOWNLOAD");
     },
+    readUpload: async (): Promise<never> => {
+      throw new Error("UNEXPECTED_UPLOAD");
+    },
   };
 }
 

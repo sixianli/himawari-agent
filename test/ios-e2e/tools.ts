@@ -434,6 +434,9 @@ export function e2eTools(input: {
         saveDownload: async (): Promise<never> => {
           throw new Error("UNEXPECTED_DOWNLOAD");
         },
+        readUpload: async (): Promise<never> => {
+          throw new Error("UNEXPECTED_UPLOAD");
+        },
       });
       const shown = outcome.displayImages?.[0];
       const displayImageRef = shown ? await saveImage(invocation, shown) : null;

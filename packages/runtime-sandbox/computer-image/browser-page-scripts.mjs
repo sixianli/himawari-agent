@@ -230,6 +230,10 @@ export function snapshotScript({ attribute, prefix }) {
         parts.push(rangeOf(element));
       if (element.readOnly) parts.push("read-only");
     }
+    if (role === "file") {
+      const chosen = [...element.files].map((file) => `"${tidy(file.name)}"`).join(", ");
+      parts.push(chosen ? `chosen ${chosen}` : "no file chosen");
+    }
     if (TICKS.has(role))
       parts.push(
         element.checked || element.getAttribute("aria-checked") === "true"
@@ -379,7 +383,6 @@ export function onElement({ attribute, ref, step, text, option, before }) {
   const OPTIONS_CHARACTERS = 1200;
   const REFS_SHOWN = 8;
   const KEPT_AFTER_MS = 50;
-  const NO_FILE_CHOICE = "choosing a file for a web page is not possible here";
   const WRITTEN_AS = {
     date: "YYYY-MM-DD",
     time: "HH:MM",
@@ -440,7 +443,7 @@ export function onElement({ attribute, ref, step, text, option, before }) {
   };
   const steps = {
     field: () => {
-      if (type === "file") return { problem: NO_FILE_CHOICE };
+      if (type === "file") return { chooses: true };
       if (element.disabled) return { problem: "this field is disabled" };
       if (tag === "SELECT") return optionFor();
       const was = { before: secret ? "" : held() };
@@ -474,7 +477,7 @@ export function onElement({ attribute, ref, step, text, option, before }) {
       };
     },
     press: () => {
-      if (type === "file") return { problem: NO_FILE_CHOICE };
+      if (type === "file") return { chooses: true };
       if (type !== "checkbox" && type !== "radio") return {};
       const style = getComputedStyle(element);
       const box = element.getBoundingClientRect();

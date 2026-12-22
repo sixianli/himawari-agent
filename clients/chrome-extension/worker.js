@@ -351,6 +351,7 @@ async function ask(request, step, more = {}) {
   ]);
   if (!answer || answer.missing) throw new BrowserError("BROWSER_REF_UNKNOWN", request.ref);
   if (answer.problem) throw new BrowserError("BROWSER_ACTION_FAILED", answer.problem);
+  if (answer.chooses) throw new BrowserError("BROWSER_FILE_ON_MAC");
   return answer;
 }
 
