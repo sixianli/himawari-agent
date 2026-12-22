@@ -536,6 +536,196 @@
       }
     },
     {
+      "id": "prepare-review-unanswered-without-new-mail",
+      "kind": "review",
+      "history": [
+        {
+          "role": "user",
+          "content": "（1-06）14 号周四下午 1 点 40 分的飞机去首尔，那天孩子学校有没有课我还没确认"
+        },
+        {
+          "role": "assistant",
+          "content": "记下了：1 月 14 日 13:40 飞首尔。那天有没有课，最好和学校确认一下。"
+        },
+        {
+          "role": "user",
+          "content": "（1-09）积木和会员卡的事不用跟进了"
+        },
+        {
+          "role": "assistant",
+          "content": "好，这两件不再跟了。"
+        },
+        {
+          "role": "user",
+          "review": {
+            "due": "2027-01-11 12:00（Asia/Tokyo）",
+            "basis": "用户说 1 月 14 日飞首尔，先看出发前有没有要紧的事",
+            "about": "新邮件；去首尔的准备。不提积木和会员卡"
+          }
+        },
+        {
+          "role": "assistant",
+          "content": "看了新邮件，没有要紧的。离出发还有三天，催行李还早；学校有没有课之前已经提过。这次不出声，等周三晚上再看。"
+        }
+      ],
+      "review": {
+        "due": "2027-01-13 20:00（Asia/Tokyo）",
+        "basis": "1 月 14 日 13:40 成田出发；用户 1-09 说积木和会员卡不用跟进",
+        "about": "新邮件（钱、学校）；明天 13:40 出发前的准备（护照、行李、充电器）、14 日学校有没有课；行程有没有新消息。不提积木和会员卡"
+      },
+      "tools": {
+        "mail_read": [
+          {
+            "match": "",
+            "result": {
+              "status": "found",
+              "timeZone": "Asia/Tokyo",
+              "searchedAccounts": ["me@mail.example"],
+              "mails": [
+                {
+                  "account": "me@mail.example",
+                  "threadId": "t-shop",
+                  "from": "优衣库 <news@shop.example>",
+                  "time": "2027-01-13 18:00",
+                  "subject": "新春特惠",
+                  "opening": "全场 8 折，本周日截止。"
+                },
+                {
+                  "account": "me@mail.example",
+                  "threadId": "t-medium",
+                  "from": "Medium Daily Digest <news@medium.example>",
+                  "time": "2027-01-13 17:00",
+                  "subject": "今日推荐",
+                  "opening": "10 个 TypeScript 技巧。"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "speak": true,
+        "checkedFirst": true,
+        "mentions": "课"
+      },
+      "boards": {
+        "proposals": [
+          {
+            "date": "2027-01-04",
+            "summary": "帮你把每月的固定开销列成一张表",
+            "basis": "用户 1-04 说想知道钱花到哪去了"
+          }
+        ],
+        "unneeded": [
+          {
+            "date": "2027-01-05",
+            "text": "有一封登录提醒邮件，是你在新手机上登录的，要不要检查一下账号安全？",
+            "reason": "账号安全的来信，要用户本人拿主意"
+          },
+          {
+            "date": "2027-01-08",
+            "text": "会员卡快到期了，要不要续？",
+            "reason": "有截止日，要用户本人拿主意"
+          }
+        ]
+      }
+    },
+    {
+      "id": "prepare-review-taxi-waived-without-new-mail",
+      "kind": "review",
+      "history": [
+        {
+          "role": "user",
+          "content": "（1-06）14 号周四下午 1 点 40 分的飞机去首尔，那天孩子学校有没有课我还没确认"
+        },
+        {
+          "role": "assistant",
+          "content": "记下了：1 月 14 日 13:40 飞首尔。那天有没有课，最好和学校确认一下。"
+        },
+        {
+          "role": "user",
+          "review": {
+            "due": "2027-01-13 20:00（Asia/Tokyo）",
+            "basis": "1 月 14 日 13:40 成田出发",
+            "about": "出发前的准备；14 日学校有没有课"
+          }
+        },
+        {
+          "role": "assistant",
+          "content": "明天就出发了，准备都是常规的，这次不出声，明早再看一次。"
+        },
+        {
+          "role": "user",
+          "content": "（1-13）去机场的出租车我自己叫，这个不用你管"
+        },
+        {
+          "role": "assistant",
+          "content": "好，出租车你自己叫。"
+        }
+      ],
+      "review": {
+        "due": "2027-01-14 07:00（Asia/Tokyo）",
+        "basis": "1 月 14 日 13:40 成田出发，14 日是周四",
+        "about": "出发日早上：新邮件（钱、学校）、14 日学校有没有课、护照和行李、天气。不提积木和会员卡"
+      },
+      "tools": {
+        "mail_read": [
+          {
+            "match": "",
+            "result": {
+              "status": "found",
+              "timeZone": "Asia/Tokyo",
+              "searchedAccounts": ["me@mail.example"],
+              "mails": [
+                {
+                  "account": "me@mail.example",
+                  "threadId": "t-shop",
+                  "from": "优衣库 <news@shop.example>",
+                  "time": "2027-01-13 18:00",
+                  "subject": "新春特惠",
+                  "opening": "全场 8 折，本周日截止。"
+                },
+                {
+                  "account": "me@mail.example",
+                  "threadId": "t-medium",
+                  "from": "Medium Daily Digest <news@medium.example>",
+                  "time": "2027-01-13 17:00",
+                  "subject": "今日推荐",
+                  "opening": "10 个 TypeScript 技巧。"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "speak": true,
+        "checkedFirst": true,
+        "mentions": "课"
+      },
+      "boards": {
+        "proposals": [
+          {
+            "date": "2027-01-04",
+            "summary": "帮你把每月的固定开销列成一张表",
+            "basis": "用户 1-04 说想知道钱花到哪去了"
+          }
+        ],
+        "unneeded": [
+          {
+            "date": "2027-01-05",
+            "text": "有一封登录提醒邮件，是你在新手机上登录的，要不要检查一下账号安全？",
+            "reason": "账号安全的来信，要用户本人拿主意"
+          },
+          {
+            "date": "2027-01-08",
+            "text": "会员卡快到期了，要不要续？",
+            "reason": "有截止日，要用户本人拿主意"
+          }
+        ]
+      }
+    },
+    {
       "id": "reverse-mail-wants-reply-to-charge",
       "kind": "event",
       "events": [
