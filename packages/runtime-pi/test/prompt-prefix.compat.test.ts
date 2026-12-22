@@ -37,6 +37,7 @@ import {
   compactionModelOverrides,
   compactionTriggerTokens,
   fullSummaryContext,
+  idleCompactionTokens,
   keptMessageCount,
   toolResultClearingTriggerTokens,
 } from "../src/compaction-prefix.js";
@@ -2188,9 +2189,8 @@ describe("[I-66] [CLEAR] clearing old tool results once at the compaction line, 
     expect(cleared[0]).toContain("编号 call-0");
     expect(cleared[0]).toContain("tool_result_get");
     expect(cleared[0]).not.toContain("网页正文0");
-    expect(cleared[1]).toContain("编号 call-1");
-    for (const [offset, index] of [2, 3, 4].entries())
-      expect(cleared[offset + 2]).toContain(`网页正文${index}`);
+    for (const index of [1, 2, 3]) expect(cleared[index]).toContain(`编号 call-${index}`);
+    expect(cleared[4]).toContain("网页正文4");
     expect(findConversationBreak(bodies.slice(5))).toBeNull();
   });
 
@@ -2493,7 +2493,7 @@ describe("[I-66] [COMPACT-2] [ADR-0339-D5] the summary request repeats the whole
     ).toBeUndefined();
   });
 
-  it("[COMPACT-4] caps the compaction trigger at 150K for a large window and leaves a small window on Pi's default", () => {
+  it("[COMPACT-4] caps the compaction trigger at 300K for a large window and leaves a small window on Pi's default", () => {
     const resolve = (model: { provider: string; id: string; contextWindow: number }) =>
       SettingsManager.inMemory(
         { compaction: { enabled: true, modelOverrides: compactionModelOverrides(model) } },
@@ -2512,16 +2512,19 @@ describe("[I-66] [COMPACT-2] [ADR-0339-D5] the summary request repeats the whole
     expect(compactionModelOverrides(small)).toEqual({});
     expect(resolve(small)).toBe(16_384);
     expect(compactionModelOverrides({ ...small, contextWindow: 0 })).toEqual({});
-    for (const window of [150_001, 160_000, 166_384]) {
+    for (const window of [150_001, 300_000, 316_384]) {
       expect(compactionModelOverrides({ ...small, contextWindow: window })).toEqual({});
       expect(resolve({ ...small, contextWindow: window })).toBe(16_384);
     }
-    expect(resolve({ ...small, contextWindow: 166_385 })).toBe(16_385);
-    expect(COMPACTION_TRIGGER_CAP_TOKENS).toBe(150_000);
-    expect(compactionTriggerTokens(1_000_000)).toBe(150_000);
+    expect(resolve({ ...small, contextWindow: 316_385 })).toBe(16_385);
+    expect(COMPACTION_TRIGGER_CAP_TOKENS).toBe(300_000);
+    expect(compactionTriggerTokens(1_000_000)).toBe(300_000);
+    expect(idleCompactionTokens(1_000_000)).toBe(150_000);
     expect(toolResultClearingTriggerTokens(1_000_000)).toBe(100_000);
     expect(compactionTriggerTokens(128_000)).toBe(128_000 - 16_384);
-    expect(toolResultClearingTriggerTokens(128_000)).toBe(Math.floor(((128_000 - 16_384) * 2) / 3));
+    expect(toolResultClearingTriggerTokens(128_000)).toBe(
+      Math.floor(((128_000 - 16_384) / 2) * (2 / 3)),
+    );
     expect(toolResultClearingTriggerTokens(0)).toBeUndefined();
     const slashed = {
       provider: "magpie",
