@@ -80,6 +80,9 @@ struct AttachmentSendTests {
         #expect(MessageAttachments.shown(shown.first?.message.text ?? "").text == "报销这张")
         #expect(MessageAttachments.shown(shown.first?.message.text ?? "").attachments.map(\.ref) == ["local:P1"])
         #expect(await chat.attachmentImage("local:P1") == Data([9, 8, 7]))
+        chat.attachmentImages = ImageMemory()
+        #expect(await chat.attachmentImage("local:P1") == Data([9, 8, 7]))
+        #expect(await chat.attachmentImage("local:unknown") == nil)
         #expect(chat.isPreparing(in: "t"))
         exchange.release()
         try await sending.value
@@ -200,6 +203,49 @@ struct AttachmentSendTests {
         await until { after.fileStatus("payload:card")?.stage == .done(total: body.count, placed: true) }
         #expect(after.fileStatus("payload:card") == ChatFileStatus(stage: .done(total: body.count, placed: true), paused: false))
         #expect(!FileManager.default.fileExists(atPath: kept.path))
+    }
+
+    @Test func anUploadThatWaitedContinuesAfterAnUpdateMovedTheAppFolder() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("himawari-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: base) }
+        let old = ChatFileShelf(directory: base.appendingPathComponent("old", isDirectory: true))
+        let body = Data("第一行\n最后一行\n".utf8)
+        let file = ChatAttachment(id: "F3", name: "导出.md", content: .file(try old.keep(body, named: "导出.md", id: "F3")))
+        let local = MemoryLocalStore()
+        let server = FileServer(failFirstChunk: true)
+        let before = try store(server, local: local, shelf: old)
+        try await before.send("看一下", attachments: [file], requestId: "REQ", in: "t", messageId: "m-3")
+        before.stop()
+
+        let new = ChatFileShelf(directory: base.appendingPathComponent("new", isDirectory: true))
+        try FileManager.default.moveItem(at: old.directory, to: new.directory)
+        let after = try store(server, local: local, shelf: new)
+        await after.retry("m-3")
+        #expect(after.preparingProblems["m-3"] == nil)
+        #expect(server.stored == body)
+    }
+
+    @Test func aFileWaitingInTheInputSurvivesTheCleanupAtLaunchAndGoesOutAfterwards() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("himawari-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let id = UUID().uuidString
+        let left = folder.appendingPathComponent(id, isDirectory: true)
+        try FileManager.default.createDirectory(at: left, withIntermediateDirectories: true)
+        let body = Data("行程\n".utf8)
+        let path = left.appendingPathComponent("行程.txt")
+        try body.write(to: path)
+        let local = MemoryLocalStore()
+        let kept = try JSONEncoder().encode(ChatAttachment(id: id, name: "行程.txt", content: .file(ChatFileOnDisk(path: path.path, count: body.count))))
+        try local.write("draft-attachment-\(id).json", kept)
+        try local.write("drafts.json", Data(#"{"t":{"text":"照这个订","attachments":["\#(id)"]}}"#.utf8))
+
+        let server = FileServer(failFirstChunk: false)
+        let chat = try store(server, local: local, shelf: ChatFileShelf(directory: folder))
+        let draft = chat.drafts.draft(in: "t")
+        #expect(draft.text == "照这个订")
+        await until { !draft.attachments.isEmpty }
+        try await chat.send(draft.text, attachments: draft.attachments, requestId: draft.requestId, in: "t", messageId: "m-4")
+        #expect(server.stored == body)
     }
 
     @Test func theLineUnderAPhotoAddsUpEveryPhotoAndSaysWhyItStopped() {

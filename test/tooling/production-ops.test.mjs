@@ -1689,6 +1689,92 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
     );
   };
 
+  it("developer-numbers also sums each app build's crashes, hangs, launches and scroll hitches and names what the main thread was doing", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const symbols = path.join(directory, "app-symbols");
+    const uuid = "0A1B2C3D-0000-1111-2222-333344445555";
+    mkdirSync(symbols);
+    writeFileSync(path.join(symbols, `${uuid}.json.gz`), symbolTable(uuid));
+    const ago = (days) => new Date(Date.now() - days * 86400 * 1000).toISOString();
+    const frame = (binaryName, binaryUUID, offset, subFrames = []) => ({
+      binaryName,
+      binaryUUID,
+      offsetIntoBinaryTextSegment: offset,
+      sampleCount: 5,
+      subFrames,
+    });
+    const stack = JSON.stringify({
+      callStackTree: {
+        callStacks: [
+          { threadAttributed: false, callStackRootFrames: [frame("libdispatch.dylib", null, 1)] },
+          {
+            threadAttributed: true,
+            callStackRootFrames: [
+              frame("Himawari", uuid.toLowerCase(), 50, [
+                frame("SwiftUI", "FFFFFFFF-0000-1111-2222-333344445555", 9, [
+                  frame("SwiftUI", "FFFFFFFF-0000-1111-2222-333344445555", 8, [
+                    frame("Himawari", uuid, 20),
+                  ]),
+                ]),
+              ]),
+            ],
+          },
+        ],
+      },
+    });
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const [file, reports, scrolls] = [process.argv[1], JSON.parse(process.argv[2]), JSON.parse(process.argv[3])];
+const db = new DatabaseSync(file);
+db.exec("CREATE TABLE app_reports (owner_id TEXT, entry_id TEXT, kind TEXT, occurred_at TEXT, duration_ms INTEGER, platform TEXT, app_build TEXT, call_stack TEXT)");
+db.exec("CREATE TABLE app_scroll_hitches (owner_id TEXT, source TEXT, screen TEXT, period_end TEXT, scroll_ms INTEGER, hitch_ms INTEGER, hitch_ratio_ms_per_s REAL, platform TEXT, app_build TEXT)");
+for (const row of reports) db.prepare("INSERT INTO app_reports VALUES ('owner:a', 'dinner', ?, ?, ?, 'ios', ?, ?)").run(...row);
+for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'app', 'chat', ?, ?, ?, ?, 'ios', ?)").run(...row);`,
+        database,
+        JSON.stringify([
+          ["hang", ago(3), 600, "510", null],
+          ["hang", ago(2), 2400, "510", stack],
+          ["launch_to_usable", ago(1), 900, "511", null],
+          ["crash", ago(40), null, "400", stack],
+        ]),
+        JSON.stringify([
+          [ago(2), 4000, 100, 25, "510"],
+          [ago(1), 6000, 30, 5, "510"],
+          [ago(40), 6000, 30, 5, "400"],
+        ]),
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.stderr).toBe("");
+    const { child } = run("developer-numbers", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+      HIMAWARI_OPS_DEPLOY_BASE: path.join(directory, "deploy"),
+      HIMAWARI_OPS_APP_SYMBOLS: symbols,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toMatch(
+      /OPS_APP_REPORTS \{"platform":"ios","build":"510","kind":"hang","n":2,"p50_ms":2400,"p95_ms":2400,"first":"[^"]+","last":"[^"]+"\}/u,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_APP_REPORTS \{"platform":"ios","build":"511","kind":"launch_to_usable","n":1,"p50_ms":900,/u,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_APP_SCROLL \{"platform":"ios","build":"510","source":"app","screen":"chat","n":2,"scroll_ms":10000,"hitch_ms":130,"ratio_p50":25,"ratio_max":25,/u,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_APP_STUCK \{"at":"[^"]+","kind":"hang","build":"510","ms":2400,"frames":\["BubbleLayout\.place\(_:\)","SwiftUI","main"\]\}/u,
+    );
+    expect(child.stdout).toContain("OPS_APP_HEALTH reports=3 scrolls=2 symbol_tables=1/2");
+    expect(child.stdout).not.toContain('"build":"400"');
+    for (const leaked of ["dinner", "owner:a"]) expect(child.stdout).not.toContain(leaked);
+  });
+
   it("app-symbols keeps a TestFlight build's symbol table for the server, as the service account, and only the newest ones", () => {
     const directory = temporary();
     const symbols = path.join(directory, "state", "app-symbols");

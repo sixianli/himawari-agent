@@ -10,7 +10,11 @@ enum E2EAttachment {
     static let bytesVariable = "HIMAWARI_E2E_ATTACH_BYTES"
     static let nameVariable = "HIMAWARI_E2E_ATTACH_NAME"
     static let screenshotVariable = "HIMAWARI_E2E_SCREENSHOT_BYTES"
-    static let launched = requested() + requestedScreenshot()
+
+    @concurrent
+    static func launched() async -> [ChatAttachment] {
+        await requested() + requestedScreenshot()
+    }
 
     static func requested(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> [ChatAttachment] {
         guard let raw = environment[bytesVariable], let bytes = Int(raw), bytes > 0,
@@ -22,10 +26,10 @@ enum E2EAttachment {
         return [ChatAttachment(id: id, name: name, content: .file(kept), originalBytes: bytes)]
     }
 
-    static func requestedScreenshot(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> [ChatAttachment] {
+    static func requestedScreenshot(_ environment: [String: String] = ProcessInfo.processInfo.environment) async -> [ChatAttachment] {
         #if os(iOS)
         guard let bytes = environment[screenshotVariable].flatMap(Int.init), let data = screenshot(bytes: bytes),
-              let photo = AttachReader.image(data: data, name: "screenshot-e2e.png", id: "e2e-screenshot-\(bytes)")
+              let photo = await AttachReader.image(data: data, name: "screenshot-e2e.png", id: "e2e-screenshot-\(bytes)")
         else { return [] }
         return [photo]
         #else

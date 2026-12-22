@@ -104,7 +104,6 @@ struct MainShell: View {
     @State private var lookup: MainThreadLookup
     @State private var lookupAttempt = 0
     @Environment(\.scenePhase) private var scenePhase
-    @State private var draft = Draft()
     @State private var listening: ListeningController?
     @State private var herOpen: Bool
     @State private var herListenOpen = false
@@ -127,20 +126,13 @@ struct MainShell: View {
 
     private var actions: DeviceActionsModel? { actionsOverride ?? model.actions }
 
-    struct Draft: Equatable {
-        var text = ""
-        var nonce = UUID()
-    }
-
     var body: some View {
         Group {
             if let threadId = fixedThreadId ?? lookup.threadId {
                 #if os(iOS)
-                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, draft: draft.text, covered: herOpen, herOpen: $herOpen, memoryBatch: $herOpensMemoryBatch, dictation: dictation)
-                    .id(draft.nonce)
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, herOpen: $herOpen, memoryBatch: $herOpensMemoryBatch, dictation: dictation)
                 #else
-                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, draft: draft.text, covered: herOpen, herOpen: $herOpen, memoryBatch: $herOpensMemoryBatch)
-                    .id(draft.nonce)
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, herOpen: $herOpen, memoryBatch: $herOpensMemoryBatch)
                 #endif
             } else {
                 MainThreadConnecting()
@@ -247,7 +239,7 @@ struct MainShell: View {
             },
             talk: { text in
                 herOpen = false
-                draft = Draft(text: text)
+                chat.drafts.add(text, to: fixedThreadId ?? lookup.threadId)
             },
             close: { herOpen = false },
             removedThisDevice: {
@@ -290,7 +282,6 @@ struct MainChat: View {
     let chat: ChatStore
     let actions: DeviceActionsModel?
     let threadId: String
-    let draft: String
     let covered: Bool
     @Binding var herOpen: Bool
     @Binding var memoryBatch: [String]?
@@ -299,9 +290,10 @@ struct MainChat: View {
     #endif
     @State fileprivate var browserSignIn: PendingApproval?
     @State private var files: OwnerFilesStore?
+    @State private var launchAttachments: [ChatAttachment] = []
 
     var body: some View {
-        ChatView(store: chat, threadId: threadId, draft: draft, openHerPage: { herOpen = true }, explainSpoken: explainSpoken, fileChanges: files.map(ChatFileChangesLink.make))
+        ChatView(store: chat, threadId: threadId, openHerPage: { herOpen = true }, explainSpoken: explainSpoken, fileChanges: files.map(ChatFileChangesLink.make))
             .task { if files == nil { files = OwnerFilesStore(api: model.api, confirmKey: model.confirmKey) } }
             .environment(\.stillFrames, covered)
             .environment(\.chatStopRun, stopRun)
@@ -318,7 +310,8 @@ struct MainChat: View {
                 herOpen = true
             })
             .environment(\.chatAttachLimits, model.configuration?.attachments)
-            .environment(\.chatStartsWithAttachments, E2EAttachment.launched)
+            .environment(\.chatStartsWithAttachments, launchAttachments)
+            .task { launchAttachments = await E2EAttachment.launched() }
             #if os(iOS)
             .environment(\.chatVoice, dictation)
             .modifier(E2EShareSheet())

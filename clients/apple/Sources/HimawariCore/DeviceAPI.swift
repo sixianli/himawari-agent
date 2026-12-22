@@ -97,10 +97,10 @@ public final class DeviceAPI: Sendable {
         throw DeviceAPIError.invalidResponse
     }
 
-    public func fullThread(_ threadId: String) async throws -> ThreadDetail {
-        var page = try await thread(threadId)
+    public func fullThread(_ threadId: String, afterSequence start: Int = 0) async throws -> ThreadDetail {
+        var page = try await thread(threadId, afterSequence: start)
         var messages = page.messages
-        var after = 0
+        var after = start
         var pages = 1
         while let next = page.nextSequence {
             guard next > after, !page.messages.isEmpty, pages < Self.pageLimit else { throw DeviceAPIError.invalidResponse }
