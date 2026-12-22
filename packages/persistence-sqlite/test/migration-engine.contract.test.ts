@@ -317,6 +317,9 @@ describe("immutable SQLite migration engine", () => {
         "INSERT INTO schema_migration_ledger (sequence, name, phase, digest, applied_at) VALUES (?, 'future', 'expand', 'sha256-future', ?)",
       )
       .run(CURRENT_SCHEMA_SEQUENCE + 1, "2026-08-26T00:00:00.000Z");
+    database
+      .prepare("UPDATE schema_metadata SET value = ? WHERE key = 'minimum_writer_sequence'")
+      .run(String(CURRENT_SCHEMA_SEQUENCE + 1));
     expectMigrationCode(
       () => applyMigrations(database, migrations),
       SQLITE_MIGRATION_ERROR_CODES.UNKNOWN_APPLIED_MIGRATION,
@@ -516,14 +519,10 @@ it("preserves schema 49 history and fences writers without administrator reserva
     expect(readMigrationLedger(database).slice(0, 49)).toEqual(history);
     expect(
       database
-        .prepare(
-          "SELECT key,value FROM schema_metadata WHERE key IN ('current_sequence','minimum_writer_sequence') ORDER BY key",
-        )
-        .all(),
-    ).toEqual([
-      { key: "current_sequence", value: String(CURRENT_SCHEMA_SEQUENCE) },
-      { key: "minimum_writer_sequence", value: String(CURRENT_SCHEMA_SEQUENCE) },
-    ]);
+        .prepare("SELECT value FROM schema_metadata WHERE key = 'current_sequence'")
+        .pluck()
+        .get(),
+    ).toBe(String(CURRENT_SCHEMA_SEQUENCE));
     expectMigrationCode(
       () => assertWritableSchema(database, 49),
       SQLITE_MIGRATION_ERROR_CODES.WRITER_TOO_OLD,

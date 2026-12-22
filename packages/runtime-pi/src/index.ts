@@ -6,6 +6,7 @@ export {
 export {
   approximateTokens,
   compactionTriggerTokens,
+  idleCompactionTokens,
   toolResultClearingTriggerTokens,
 } from "./compaction-prefix.js";
 export {
@@ -56,6 +57,8 @@ export {
   type AuthorizedPiResources,
   type CacheWarmInput,
   type CacheWarmOutcome,
+  type IdleCompactionInput,
+  type IdleCompactionOutcome,
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
   type PiModelBinding,
