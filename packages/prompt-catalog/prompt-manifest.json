@@ -185,9 +185,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "f3a3d96c1ad9fd4689f33f63549b8c758484ceef39aa61f94b39e2adcdc90ddc",
-    "changedIn": "首字慢方案一",
-    "reason": "多步任务第一次调工具前先用一句话说打算怎么做"
+    "sha256": "4fc9244872501580bd9f6e965ae7cecde6e4b235db135e51a98930483696aae3",
+    "changedIn": "ADR 0390",
+    "reason": "用工具的回答 45 轮里 42 轮闷头查完才出第一个字，因为提示词写着一两次查询不用先说；改成动手前都先用一句真话说去做什么"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
