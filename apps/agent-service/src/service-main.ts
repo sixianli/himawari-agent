@@ -1499,6 +1499,7 @@ export async function startTenantRuntime(
       },
       now: () => clock.now(),
       redact: (text) => redactMachineSecrets(text),
+      onChanged: () => void modelRoute?.refresh(),
       onFailure: (error) =>
         writeServiceDiagnostic(errorOutput, {
           component: "agent-service",

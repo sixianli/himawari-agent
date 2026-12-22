@@ -255,6 +255,7 @@ async function world(answer: (model: string) => Answer) {
     },
     now: () => NOW,
     redact: (text) => redactMachineSecrets(text),
+    onChanged: () => undefined,
     onFailure: (error) => {
       throw error;
     },

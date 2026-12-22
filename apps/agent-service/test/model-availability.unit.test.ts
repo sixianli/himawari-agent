@@ -171,6 +171,7 @@ async function world(refuses: (model: string) => boolean, refusal = SUBSCRIPTION
     probe: (modelRef) => composition.checkModel(modelRef),
     now: () => NOW,
     redact: (text) => redactMachineSecrets(text),
+    onChanged: () => undefined,
     onFailure: (error) => {
       throw error;
     },

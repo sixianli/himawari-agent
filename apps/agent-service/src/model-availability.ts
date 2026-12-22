@@ -30,6 +30,7 @@ export interface ModelAvailabilityOptions {
   readonly probe: ModelProbe;
   readonly now: () => string;
   readonly redact: (text: string) => string;
+  readonly onChanged: () => void;
   readonly onFailure: (error: unknown) => void;
   readonly probeConcurrency?: number;
 }
@@ -119,6 +120,7 @@ export class ModelAvailability {
       if (!this.#known.has(answer.modelRef)) return;
       await store.clear({ ...scope, modelRef: answer.modelRef });
       this.#known.delete(answer.modelRef);
+      this.#options.onChanged();
       return;
     }
     const reason = answer.refusal?.reason ?? null;
@@ -135,6 +137,7 @@ export class ModelAvailability {
       at: this.#options.now(),
     });
     this.#known.set(answer.modelRef, recorded);
+    this.#options.onChanged();
     if (mayCheckProvider && !wasKnown && ACCOUNT_REASONS.has(reason))
       this.#checkProvider(provider, answer.modelRef);
   }

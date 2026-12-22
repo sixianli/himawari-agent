@@ -28,7 +28,7 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { RuntimeHealthModel } from "@himawari-agent/platform-node";
 import { ConfiguredPiModelBindingPort, PiAgentRuntimeAdapter } from "@himawari-agent/runtime-pi";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ModelAvailability } from "../../apps/agent-service/src/model-availability.ts";
 import {
   MODEL_ROUTE_ALERT_AFTER_MS,
@@ -161,7 +161,7 @@ async function productState() {
   return { repository, databasePath };
 }
 
-async function startHimawari() {
+async function startHimawari(beforeRefusalIsRecorded?: Promise<void>) {
   const server = await gateway();
   const { repository, databasePath } = await productState();
   const dispatch = repository.runDispatch(OWNER_ID, AGENT_ID, AUTHORITY, AUTHORITY_LEASE, "route");
@@ -226,13 +226,22 @@ async function startHimawari() {
     return monitor;
   };
   let monitor = startMonitor();
+  const refusalRecords = repository.modelAvailability();
   const availability = new ModelAvailability({
     scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
-    store: repository.modelAvailability(),
+    store: {
+      list: (scope) => refusalRecords.list(scope),
+      clear: (scope) => refusalRecords.clear(scope),
+      record: async (refusal) => {
+        await beforeRefusalIsRecorded;
+        return refusalRecords.record(refusal);
+      },
+    },
     catalog: () => [{ ref: "loopback-chat", provider: "claude-2" }],
     probe: async () => undefined,
     now: () => clock,
     redact: (words) => words,
+    onChanged: () => void monitor.refresh(),
     onFailure: (error) => failures.push(error),
   });
   let turn = 0;
@@ -299,6 +308,7 @@ async function startHimawari() {
     turn += 1;
     const events: RuntimeEvent[] = [];
     for await (const event of adapter.run(request)) events.push(event);
+    if (beforeRefusalIsRecorded === undefined) await availability.idle();
     await monitor.refresh();
     return events.find(
       (event) => event.type === "runtime.completed" || event.type === "runtime.failed",
@@ -441,6 +451,31 @@ describe("model status follows real model calls and pushes once on outage and re
       clock = later(60_000);
       expect(await himawari.chat()).toBe("runtime.failed");
       expect(himawari.modelStatus()).toMatchObject({ reasonCode: "MODEL_SERVICE_REFUSED_400" });
+      expect(himawari.failures).toEqual([]);
+    } finally {
+      await himawari.close();
+    }
+  });
+
+  it("[ADR-0363-D7] corrects the status by itself when the reason for the refusal is written down after the status was read", async () => {
+    let writeReasonDown = () => {};
+    const himawari = await startHimawari(
+      new Promise<void>((resolve) => {
+        writeReasonDown = resolve;
+      }),
+    );
+    try {
+      himawari.gateway.refuseWith = 400;
+      himawari.gateway.words =
+        "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.";
+      expect(await himawari.chat()).toBe("runtime.failed");
+      expect(himawari.modelStatus()).toMatchObject({ reasonCode: "MODEL_SERVICE_REFUSED_400" });
+      writeReasonDown();
+      await vi.waitFor(() =>
+        expect(himawari.modelStatus()).toMatchObject({
+          reasonCode: "MODEL_SERVICE_QUOTA_EXCEEDED",
+        }),
+      );
       expect(himawari.failures).toEqual([]);
     } finally {
       await himawari.close();

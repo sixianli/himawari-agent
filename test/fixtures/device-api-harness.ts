@@ -332,6 +332,7 @@ export async function harness(
         probe: chatModelOptions.probe ?? (async () => undefined),
         now: () => clock.now(),
         redact: (text) => text,
+        onChanged: () => undefined,
         onFailure: (error) => {
           throw error;
         },
