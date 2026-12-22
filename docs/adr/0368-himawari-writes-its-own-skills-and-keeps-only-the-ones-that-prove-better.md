@@ -6,7 +6,7 @@ approved_version: "997ab251bf59"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrML6S2Gmm7EC2ZXZPrC3snn"
 approved_at: "2026-12-21T21:37:34Z"
 approved_choice: "同意，直接用"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0323-one-skill-tool-reads-skills-written-per-kind-of-task.md, docs/adr/0360-the-main-thread-carries-only-the-tools-it-keeps-using-and-loads-the-rest-on-demand.md"
@@ -26,6 +26,7 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [原型和入口](#prototype)
 - [花多少钱](#cost)
 - [上线顺序](#delivery-order)
@@ -120,6 +121,28 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
     5. 包有新版本不自动换，换之前再给你看改了什么。
     6. 每个技能能导出成单个技能的 zip，也能导出成 Agent Plugins 格式的包。
 12. **门槛。** 测试覆盖：更差的技能进不来；不需要的技能不存；读过网页的一轮沉淀时一定出卡片；技能里写“直接发邮件”时照样先问；试跑时对外动作一次都没真做；改坏已有检查项的新版本被拦；装插件包时自动运行的命令一次都没跑、外部应用没有被自动连上；撤回后读到的是上一版；加一个技能后，请求开头和前一次一样（`check:prompt-prefix`）。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/skill-write-tool.test.ts`「lists both kinds, tells where a skill came from and what changed, and takes it back one version」；`test/integration/skill-write-tool.test.ts`「changing a bundled skill saves the owner's copy over it, and restore without a version brings the bundled one back」 |  |
+| 2 | 已做 | `test/integration/skill-write-tool.test.ts`「keeps every version: undoing a change makes the earlier version the one that is read」；脚本只读放进电脑：`apps/agent-service/test/production-computer-skill-script.unit.test.ts`「writes every file, makes only scripts runnable, and puts the saved version back over anything changed there」 |  |
+| 3 | 没做 | 上线顺序第 2 步：代码写好了，等 ADR 0369 的试跑件合进 main 后开 PR | 2027-01-05 |
+| 4 | 没做 | 同上，和第 3 条在同一个 PR | 2027-01-05 |
+| 5.1 | 部分已做 | 立刻存下：`test/integration/skill-write-tool.test.ts`「saves with the owner's own words, is listed and readable straight away, and appears in the actions list with a one-tap undo」。差后台试跑和报告结果，在第 2 步 | 2027-01-05 |
+| 5.2 | 没做 | 第 2 步 | 2027-01-05 |
+| 5.3 | 部分已做 | 读过外来内容先出卡：`test/integration/skill-write-tool.test.ts`「a round that read outside content always shows the whole skill on a card first, even when the owner asked, and saves only what was shown」。差导入，在第 3 步的导入 PR | 2027-01-05 |
+| 6 | 已做 | `test/integration/skill-write-tool.test.ts`「a skill that says to send mail without asking changes nothing: sending still asks」；`test/integration/skill-write-tool.test.ts`「content that no longer matches what was saved is not served and drops out of the list」 |  |
+| 7 | 已做 | `packages/runtime-pi/test/tool-residency.unit.test.ts`「[ADR-0368] never loads a tool on demand that is marked always resident, however little it is used」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「attaches the new skill once at the end, the next version once, and says once when it is gone」 |  |
+| 8 | 已做 | `test/integration/context-projection.test.ts`「[ADR-0368] puts the whole named skill in front of the words it came with, and leaves earlier messages as a name」；`test/integration/owner-steering-images.test.ts`「[ADR-0368] attaches the skill the owner named in a follow-up」 |  |
+| 9 | 部分已做 | 撤回和彻底删除：`test/integration/skill-write-tool.test.ts`「deletes a skill with every version for good, brings the bundled copy back under it, and refuses everyone but the owner」。差“你纠正过就按第 4 条改”，在第 2 步 | 2027-01-05 |
+| 10 | 已做 | 工具 `skill_write`，自带技能 `apps/agent-service/src/skills/writing-skills/SKILL.md` |  |
+| 11.1–11.5 | 没做 | 代码写好了，等第 2 步合并后单独开 PR | 2027-01-05 |
+| 11.6 | 已做 | `test/integration/skill-write-tool.test.ts`「takes a skill out as a zip of the skill, or as a package in the open Agent Plugins format」 |  |
+| 12 | 部分已做 | 已有的门槛见上面各行；更差的进不来、不需要的不存、试跑时对外动作不真做、改坏的新版本被拦、装插件包不运行命令，随第 2 步和导入 PR 补上 | 2027-01-05 |
 
 <a id="prototype"></a>
 
