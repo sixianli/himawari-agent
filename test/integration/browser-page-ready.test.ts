@@ -52,7 +52,7 @@ const PAGES: Readonly<Record<string, string>> = {
     listen();
   </script>`,
   "/leaving": `<title>leaving</title><p>leaving words</p><a href="/late">Next</a>
-    <iframe srcdoc="<script>setTimeout(() => fetch('/never', { method: 'POST', keepalive: true, body: 'inside' }), 50)<\/script>"></iframe><script>
+    <iframe srcdoc="<script>setTimeout(() => fetch('/never', { method: 'POST', keepalive: true, body: 'inside' }), 50)</script>"></iframe><script>
     addEventListener("beforeunload", () => fetch("/never", { method: "POST", keepalive: true, body: "left" }));
   </script>`,
   "/plain": "<title>plain</title><p>plain words</p>",
