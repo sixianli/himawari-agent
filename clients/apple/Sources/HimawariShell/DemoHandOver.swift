@@ -16,7 +16,7 @@ struct DemoHandOverChat: View {
 
     init() {
         let page = DemoLivePage()
-        let chat = ChatStore.demo(DemoChatFixtures.handOver())
+        let chat = ChatStore.demo(DemoDuringPress.launched == .stepLeavesWaiting ? DemoChatFixtures.handOver(runStatus: "running") : DemoChatFixtures.handOver())
         chat.demoBrowserLive = { _, _, _ in DemoLiveChannel(page: page) }
         _page = State(initialValue: page)
         _chat = State(initialValue: chat)
@@ -25,8 +25,66 @@ struct DemoHandOverChat: View {
     var body: some View {
         MainShell(model: .demo(.active), chat: chat, actions: actions, threadId: DemoChatFixtures.osakaThreadId)
             #if os(iOS)
-            .background { FingerWatch { [page] down in page.fingerChanged(down: down) } }
+            .background {
+                FingerWatch { [page, chat, actions] down in
+                    page.fingerChanged(down: down)
+                    if down { DemoDuringPress.launched?.start(chat: chat, actions: actions) }
+                }
+            }
             #endif
+    }
+}
+
+@MainActor
+enum DemoDuringPress: String {
+    case nothing
+    case stall
+    case stepRewritten
+    case approvalsReloaded
+    case stepLeavesWaiting
+    case stallThenEverything
+
+    static let launchKey = "HimawariDemoDuringPress"
+    static let stallLasts: TimeInterval = 0.6
+    static let afterTheHighlight: Duration = .milliseconds(40)
+    static let changes = 8
+
+    static var launched: DemoDuringPress? {
+        UserDefaults.standard.string(forKey: launchKey).flatMap(DemoDuringPress.init(rawValue:))
+    }
+
+    func start(chat: ChatStore, actions: DeviceActionsModel) {
+        Task { @MainActor in
+            try? await Task.sleep(for: Self.afterTheHighlight)
+            switch self {
+            case .nothing:
+                break
+            case .stall:
+                Self.blockMainThread()
+            case .stallThenEverything:
+                Self.blockMainThread()
+                DemoChatFixtures.rewriteTheWaitingStep(in: chat, change: 1)
+                actions.demoReloadPending()
+            case .stepRewritten, .approvalsReloaded, .stepLeavesWaiting:
+                for change in 1...Self.changes {
+                    try? await Task.sleep(for: DemoLiveChannel.interval)
+                    apply(change, chat: chat, actions: actions)
+                }
+            }
+        }
+    }
+
+    private func apply(_ change: Int, chat: ChatStore, actions: DeviceActionsModel) {
+        switch self {
+        case .stepRewritten: DemoChatFixtures.rewriteTheWaitingStep(in: chat, change: change)
+        case .stepLeavesWaiting: DemoChatFixtures.rewriteTheWaitingStep(in: chat, change: change, waiting: change.isMultiple(of: 2))
+        case .approvalsReloaded: actions.demoReloadPending()
+        case .nothing, .stall, .stallThenEverything: break
+        }
+    }
+
+    private static func blockMainThread() {
+        usleep(useconds_t(stallLasts * 1_000_000))
     }
 }
 

@@ -321,17 +321,24 @@ public enum DemoChatFixtures {
 
     public static let handOverRunId = "run:own:demo-hand-over"
 
-    public static func handOver() -> DemoChatState {
+    public static func handOver(runStatus: String = "awaiting_approval") -> DemoChatState {
         let start = todayAt(14, 48)
         var state = osaka(
             messages: [message("m1", 1, role: "owner", runId: handOverRunId, at: start)],
-            runs: [(handOverRunId, "awaiting_approval")],
+            runs: [(handOverRunId, runStatus)],
             texts: ["text:m1": "帮我登录这个网站，看看有没有新消息"]
         )
-        state.executions[handOverRunId] = [
-            ExecutionRecord(id: "h1", sequence: 1, itemId: "hand-over", kind: .tool, phase: .waiting, name: ProcessLine.browserToolName, occurredAt: start.addingTimeInterval(9), activity: "请你接手：在手机上输入账号密码", activityIcon: "hand-stop", input: #"{"action":"hand_over","browser":"owner"}"#),
-        ]
+        state.executions[handOverRunId] = [handOverStep(change: 0, waiting: true)]
         return state
+    }
+
+    private static func handOverStep(change: Int, waiting: Bool) -> ExecutionRecord {
+        ExecutionRecord(id: "h1", sequence: 1, itemId: "hand-over", kind: .tool, phase: waiting ? .waiting : .started, name: ProcessLine.browserToolName, occurredAt: todayAt(14, 48).addingTimeInterval(TimeInterval(9 + change)), activity: "请你接手：在手机上输入账号密码", activityIcon: "hand-stop", input: #"{"action":"hand_over","browser":"owner"}"#)
+    }
+
+    @MainActor
+    public static func rewriteTheWaitingStep(in store: ChatStore, change: Int, waiting: Bool = true) {
+        store.executions[handOverRunId] = [handOverStep(change: change, waiting: waiting)]
     }
 
     public static let browsingRunId = "run:own:demo-browsing"
