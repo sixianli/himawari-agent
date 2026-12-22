@@ -132,10 +132,26 @@ struct BrowserLivePhotoLibrary: UIViewControllerRepresentable {
         guard let type = provider.registeredContentTypes.first(where: { $0.conforms(to: .image) || $0.conforms(to: .movie) }) else {
             return .failure(.unreadable)
         }
-        return await withCheckedContinuation { continuation in
+        let kept: URL? = await withCheckedContinuation { continuation in
             _ = provider.loadFileRepresentation(for: type, openInPlace: false) { url, _, _ in
-                continuation.resume(returning: url.map { BrowserLiveFileReader.read($0, limit: limit) } ?? .failure(.unreadable))
+                continuation.resume(returning: url.flatMap(keep))
             }
+        }
+        guard let kept else { return .failure(.unreadable) }
+        defer { try? FileManager.default.removeItem(at: kept.deletingLastPathComponent()) }
+        return await BrowserLiveFileReader.read(kept, limit: limit)
+    }
+
+    private nonisolated static func keep(_ url: URL) -> URL? {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let kept = folder.appending(path: url.lastPathComponent)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: url, to: kept)
+            return kept
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            return nil
         }
     }
 }

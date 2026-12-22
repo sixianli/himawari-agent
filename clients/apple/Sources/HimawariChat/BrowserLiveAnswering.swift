@@ -197,7 +197,8 @@ struct BrowserLiveFileKinds: Equatable {
 }
 
 enum BrowserLiveFileReader {
-    static func read(_ url: URL, limit: Int) -> Result<BrowserLiveFile, BrowserLiveFileFailure> {
+    @concurrent
+    static func read(_ url: URL, limit: Int) async -> Result<BrowserLiveFile, BrowserLiveFileFailure> {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
@@ -205,6 +206,14 @@ enum BrowserLiveFileReader {
         guard let data = try? Data(contentsOf: url) else { return .failure(.unreadable) }
         return .success(BrowserLiveFile(name: url.lastPathComponent, data: data))
     }
+
+    #if os(iOS)
+    @concurrent
+    static func photo(_ image: UIImage, name: String) async -> Result<BrowserLiveFile, BrowserLiveFileFailure> {
+        guard let data = image.jpegData(compressionQuality: AttachReader.jpegQuality) else { return .failure(.unreadable) }
+        return .success(BrowserLiveFile(name: "\(name).jpeg", data: data))
+    }
+    #endif
 }
 
 enum BrowserLiveFileFailure: Error {
@@ -217,6 +226,7 @@ struct BrowserLiveFilePicker: View {
     let answer: ([BrowserLiveFile]) -> Void
     let failed: (BrowserLiveModel.Notice) -> Void
     @State private var filesOpen = false
+    @State private var reading = false
     #if os(iOS)
     @State private var libraryOpen = false
     @State private var cameraOpen = false
@@ -227,18 +237,32 @@ struct BrowserLiveFilePicker: View {
 
     var body: some View {
         opener
+            .overlay { if reading { ProgressView() } }
             .fileImporter(
                 isPresented: $filesOpen,
                 allowedContentTypes: kinds.types,
                 allowsMultipleSelection: wanted.multiple,
                 onCompletion: { result in
                     switch result {
-                    case let .success(urls): give(urls.map { BrowserLiveFileReader.read($0, limit: wanted.maxBytes) })
+                    case let .success(urls): take(urls) { url, limit in await BrowserLiveFileReader.read(url, limit: limit) }
                     case .failure: failed(.notFilled)
                     }
                 },
                 onCancellation: { answer([]) }
             )
+    }
+
+    private func take<Source>(
+        _ sources: [Source],
+        read: @escaping @MainActor (Source, Int) async -> Result<BrowserLiveFile, BrowserLiveFileFailure>
+    ) {
+        reading = true
+        Task {
+            var files: [Result<BrowserLiveFile, BrowserLiveFileFailure>] = []
+            for source in sources { files.append(await read(source, wanted.maxBytes)) }
+            reading = false
+            give(files)
+        }
     }
 
     private func give(_ files: [Result<BrowserLiveFile, BrowserLiveFileFailure>]) {
@@ -263,20 +287,17 @@ struct BrowserLiveFilePicker: View {
                         picked = !providers.isEmpty
                         libraryOpen = false
                         guard picked else { return }
-                        Task {
-                            var files: [Result<BrowserLiveFile, BrowserLiveFileFailure>] = []
-                            for provider in providers { files.append(await BrowserLivePhotoLibrary.read(provider, limit: wanted.maxBytes)) }
-                            give(files)
-                        }
+                        take(providers) { provider, limit in await BrowserLivePhotoLibrary.read(provider, limit: limit) }
                     }
                     .ignoresSafeArea()
                 }
                 .fullScreenCover(isPresented: $cameraOpen, onDismiss: { if !picked { answer([]) } }) {
                     CameraPicker { image in
-                        let photo = image?.jpegData(compressionQuality: AttachReader.jpegQuality)
-                        picked = photo != nil
+                        picked = image != nil
                         cameraOpen = false
-                        if let photo { answer([BrowserLiveFile(name: "\(L.text("attach.camera")).jpeg", data: photo)]) }
+                        guard let image else { return }
+                        let name = L.text("attach.camera")
+                        take([image]) { image, _ in await BrowserLiveFileReader.photo(image, name: name) }
                     }
                     .ignoresSafeArea()
                 }
