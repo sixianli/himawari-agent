@@ -265,3 +265,29 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/results"
           node scripts/ci/main-iphone-settle.mjs "$RUNNER_TEMP/results"
+  notes:
+    name: main-iphone/notes
+    needs: [plan, verdict]
+    if: ${{ always() && needs.plan.result == 'success' && needs.verdict.result != 'skipped' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: testflight
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 这一轮有了结论，就把最近几个 TestFlight 包测试内容的第一行改成现在的结果
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: node scripts/ci/refresh-package-notes.mjs
