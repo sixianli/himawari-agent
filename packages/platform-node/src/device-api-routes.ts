@@ -232,6 +232,8 @@ const MESSAGE_TEXT_MAXIMUM = PLAIN_TEXT_MAXIMUM_CHARACTERS;
 const ATTACHMENT_REQUEST_ID = /^[A-Za-z0-9_-]{16,96}$/u;
 const ATTACHMENT_ENVELOPE_BYTES = 1024;
 const BASE64_BODY = /^[A-Za-z0-9+/]+={0,2}$/u;
+const BASE64_CARRYING_PATHS = new Set(["attachments", "files/chunk"]);
+const ESCAPED_SLASH_CHARACTERS = 2;
 export type DeviceTextClassification = TextAdmissionClassification;
 const VOICE_KEYS = [
   "trigger",
@@ -931,15 +933,20 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
   app.register(
     async (device) => {
       device.addHook("onRoute", (route) => {
-        route.bodyLimit = DEVICE_HARD_LIMITS["device.request.body_bytes"].maximum;
+        route.bodyLimit =
+          DEVICE_HARD_LIMITS["device.request.body_bytes"].maximum * ESCAPED_SLASH_CHARACTERS;
       });
       const uploads = new WeakMap<
         FastifyRequest,
         { readonly authorized: AuthorizedUpload; readonly device: AuthenticatedDeviceRequest }
       >();
+      const requestBodyLimit = (request: FastifyRequest) => {
+        const limit = options.configuration().limits["device.request.body_bytes"];
+        const path = requestPath(request).slice(DEVICE_API_PREFIX.length + 1);
+        return BASE64_CARRYING_PATHS.has(path) ? limit * ESCAPED_SLASH_CHARACTERS : limit;
+      };
       const bodyLimit = (request: FastifyRequest) =>
-        uploads.get(request)?.authorized.grant.bytes ??
-        options.configuration().limits["device.request.body_bytes"];
+        uploads.get(request)?.authorized.grant.bytes ?? requestBodyLimit(request);
       const tooLarge = (request: FastifyRequest): Error => {
         const upload = uploads.get(request);
         if (upload)
@@ -1005,8 +1012,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         request: FastifyRequest,
       ): DeviceSignedRequest & { readonly body: Uint8Array } => {
         const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
-        if (body.length > options.configuration().limits["device.request.body_bytes"])
-          options.rejectBody(413);
+        if (body.length > requestBodyLimit(request)) options.rejectBody(413);
         return {
           method: request.method,
           authority: header(request, "host") ?? "",
