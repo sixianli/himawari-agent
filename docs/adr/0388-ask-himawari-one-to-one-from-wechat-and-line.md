@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "0af9c7eba4fd"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr2xVLaf8vSTjDxFcfDQo5ns"
+approved_at: "2026-12-22T06:12:58Z"
+approved_choice: "同意，微信和 LINE 都做一对一"
 implementation: in_progress
 supersedes: ""
 superseded_by: ""
