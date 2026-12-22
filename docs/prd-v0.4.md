@@ -111,7 +111,7 @@ flowchart TD
 - **长活转后台**（[ADR 0369](adr/0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md)）。正向：超过一轮时限的活做得完；中途问别的，马上有回答；说停就停。反向：问天气不转后台。
 - **写完整项目**（[ADR 0366](https://github.com/sixianli/himawari-agent/pull/1504)）。正向：从一句话做到主人手机上能打开；在主人的真实仓库里修好一个 bug。反向：做不到的写明没做到，不说做完。
 - **浏览器办事**。正向：走查清单里的真事都办成，有截图。反向：打不开就说原因，不说“办好了”。
-- **自己写技能**（[ADR 0368](https://github.com/sixianli/himawari-agent/pull/1502)）。正向：试过确实更好的做法留下来，下次用上。反向：更差的进不来；读过外来内容才写的，先问主人。
+- **自己写技能**（[ADR 0368](adr/0368-himawari-writes-its-own-skills-and-keeps-only-the-ones-that-prove-better.md)）。正向：试过确实更好的做法留下来，下次用上。反向：更差的进不来；读过外来内容才写的，先问主人。
 - **实时语音**（[ADR 0365](adr/0365-talk-with-himawari-in-full-duplex-voice-through-an-open-voice-front.md)）。正向：主人一插话它就停声，边说边办事。反向：外放时不被自己的声音打断。
 - **先办好一半**。正向：房东来信问续租，等它告诉主人时，两种回信都写好了。反向：发出去仍等主人点头；不值得说的不来打扰。
 

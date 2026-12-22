@@ -57,6 +57,9 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22.22.3
+      - name: 关掉 Spotlight 索引，和 apple.yml 一样赶在模拟器开机和编译之前：它会一直占 CPU 和磁盘，把端到端拖到超时（事故 I-261130-ltnr）
+        timeout-minutes: 1
+        run: clients/apple/scripts/spotlight-off.sh
       - name: 安装测试后端的依赖
         run: npm ci --no-audit --no-fund
       - name: 装 Chromium，接手浏览器的端到端测试要在这台机器上跑真浏览器
