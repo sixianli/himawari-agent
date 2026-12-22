@@ -9,7 +9,7 @@ approved_choice: "开源 9B，0 美元"
 implementation: in_progress
 supersedes: ""
 superseded_by: ""
-amends: "docs/adr/0229-native-apple-clients-and-device-api.md, docs/adr/0230-perception-records-and-memories-inferred-from-perception.md, docs/prd-v0.3.md"
+amends: "docs/adr/0229-native-apple-clients-and-device-api.md, docs/adr/0230-perception-records-and-memories-inferred-from-perception.md"
 date: "2026-12-22"
 covers: "clients/apple/Sources/HimawariListen/AudioCapture.swift, clients/apple/Sources/HimawariChat/ChatInputBar.swift, packages/platform-node/src/speech-synthesis.ts, packages/platform-node/src/device-api-routes.ts"
 verified_at: "d983b739"
@@ -47,7 +47,7 @@ verified_at: "d983b739"
 2. 只有一个大脑。[产品愿景](../product-vision.md)原则 5：“多接入、多感知都是同一个权威 Agent 的不同感官”。
 3. App 只连自己的服务器。[ADR 0296](0296-foundational-architecture-principles.md) 决定 3：“所有客户端只连产品自己的网关”。
 4. 你对 Himawari 说的话和打字同一套权限。[ADR 0230](0230-perception-records-and-memories-inferred-from-perception.md) 决定 4：“口头指令和打字走同一套权限：涉及钱、删除、对外发送的仍要确认”；原声不保留。
-5. 0230 决定 10 写着“不使用按量付费的实时语音模型”，[PRD](../prd-v0.3.md) 写着“实时语音对话要用贵模型，这一版不做”。本 ADR 改这两处：前台用开源模型，只付显卡租金。
+5. 0230 决定 10 写着“不使用按量付费的实时语音模型”，[PRD v0.3](https://github.com/sixianli/himawari-agent/blob/2f0f9f248a3a71295db329d8919a2e182c27e8a9/docs/prd-v0.3.md) 写着“实时语音对话要用贵模型，这一版不做”。本 ADR 改这两处：前台用开源模型，只付显卡租金。
 6. iPhone 现在录音没开回声消除：`AudioCapture.swift` 用的是 `mode: .default`。不改的话，外放时它会听见自己。
 7. 首选模型 AmphionLive-1.0（Apache 2.0，模型、数据、程序全开源，<https://github.com/AmphionTeam/AmphionLive>）每 80 毫秒决定一次听、说还是让，并且自带“把你的原话交给后台 agent、再把结果说回来”，已接好 Himawari 底层用的 Pi。它发布才两周，自述是研究预览。
 8. 9B 版要约 28 GiB 显存，4B 版约 20 GiB（<https://github.com/AmphionTeam/AmphionLive/blob/main/model_serving/README.md>）。东京生产机没有显卡，Andy 的 Mac 内存 8GB，都跑不了，只能租。
