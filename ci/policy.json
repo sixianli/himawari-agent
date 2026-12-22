@@ -174,9 +174,10 @@
       "members": [
         {
           "key": "default",
-          "runner": "ubuntu-24.04",
+          "runner": "ubuntu-24.04-arm",
           "os": "linux",
           "arch": "x64",
+          "alternateArch": "arm64",
           "node": "22.22.3"
         }
       ],

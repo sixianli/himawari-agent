@@ -361,7 +361,7 @@ jobs:
   required:
     name: ${{ github.event.pull_request.draft == true && 'ci/draft' || 'ci/required' }}
     if: always()
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     needs:
       - static
       - build
