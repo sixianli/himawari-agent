@@ -15,6 +15,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
 import {
   admitNewQualificationTests,
+  BUILD_SHARE,
+  BUILD_SHARE_COMMAND,
   chromiumInstall,
   DRAFT_SKIP_CONDITION,
   evaluateTestHygiene,
@@ -23,6 +25,8 @@ import {
   parseTestHygieneBaseline,
   planTestInventory,
   main as policyMain,
+  REPORT_AFTER_PUBLISH,
+  REPORT_COMMAND,
   REQUIRED_AFTER_ENTRY,
   REQUIRED_CANCELLED,
   REQUIRED_DRAFT,
@@ -31,7 +35,6 @@ import {
   resolvePolicySource,
   resolveTestHygieneBaseline,
   retireDeletedQualificationTests,
-  SHARE_AFTER_PUT,
   SHARE_ROOT_COMMAND,
   shareCacheKey,
   shareCachePrefix,
@@ -201,7 +204,6 @@ function policyFixtureRoot() {
     "package.json",
     "package-lock.json",
     ".github/workflows/ci.yml",
-    ".github/workflows/main.yml",
   ]) {
     mkdirSync(path.dirname(path.join(root, filename)), { recursive: true });
     copyFileSync(path.join(repositoryRoot, filename), path.join(root, filename));
@@ -230,44 +232,28 @@ it("[I-91] policy入口拒绝与 package-lock.json 不符的安装脚本审阅�
   );
 });
 
-const shareCommand = ".ci-output/tools/bin/node scripts/ci/run-share.mjs";
-const sharePut = (check) => ({
-  id: "share",
-  run: `${shareCommand} put --name "${check.id}-$CI_MATRIX" --from .ci-output/public/reports --output-key "$CI_MATRIX"`,
-});
+const reportStep = () => ({ id: "report", if: REPORT_AFTER_PUBLISH, run: REPORT_COMMAND });
+const buildShare = () => [
+  { id: "share", run: BUILD_SHARE_COMMAND },
+  {
+    uses: `actions/cache/save@${cacheAction.sha}`,
+    with: { path: sharePath(BUILD_SHARE), key: shareCacheKey(BUILD_SHARE) },
+  },
+];
 const buildFetch = () => ({
-  env: { CI_BUILD_DIGEST: githubExpression("needs.build.outputs.linux-x64") },
-  run: `${shareCommand} get --name build-linux-x64 --digest "$CI_BUILD_DIGEST" --to .ci-output/input`,
-});
-const shareCollect = () => ({
-  env: { CI_NEEDS: githubExpression("toJSON(needs)") },
-  run: `${shareCommand} collect --to .ci-output/reports`,
+  env: { CI_BUILD_DIGEST: githubExpression("needs.build.outputs.archive") },
+  run: `.ci-output/tools/bin/node scripts/ci/run-share.mjs get --name ${BUILD_SHARE} --digest "$CI_BUILD_DIGEST" --to .ci-output/input`,
 });
 const shareRoot = () => ({ run: SHARE_ROOT_COMMAND });
-const shareSave = (check) => ({
-  if: SHARE_AFTER_PUT,
-  uses: `actions/cache/save@${cacheAction.sha}`,
-  with: {
-    path: sharePath(`${check.id}-\${{ env.CI_MATRIX }}`),
-    key: shareCacheKey(`${check.id}-\${{ env.CI_MATRIX }}`),
-  },
-});
-const shareRestore = (name, extra = {}) => ({
+const buildRestore = () => ({
   uses: `actions/cache/restore@${cacheAction.sha}`,
   with: {
-    path: sharePath(name),
-    key: shareCacheKey(name),
-    "restore-keys": shareCachePrefix(name),
-    ...extra,
+    path: sharePath(BUILD_SHARE),
+    key: shareCacheKey(BUILD_SHARE),
+    "restore-keys": shareCachePrefix(BUILD_SHARE),
+    "fail-on-cache-miss": true,
   },
 });
-const buildRestore = () => shareRestore("build-linux-x64", { "fail-on-cache-miss": true });
-const reportRestores = () =>
-  policy.checks
-    .filter((check) => check.id !== "required")
-    .flatMap((check) =>
-      activeMembers(check).map((member) => shareRestore(`${check.id}-${member.key}`)),
-    );
 const gateStep = () => ({
   env: { CI_NEEDS: githubExpression("toJSON(needs)") },
   run: REQUIRED_GATE_COMMAND,
@@ -335,12 +321,17 @@ function workflow() {
           ...(check.id === "required"
             ? { name: "ci/required", if: githubExpression("always()") }
             : {
-                outputs: Object.fromEntries(
-                  activeMembers(check).map((member) => [
-                    member.key,
-                    githubExpression(`steps.share.outputs.${member.key}`),
-                  ]),
-                ),
+                outputs: {
+                  ...Object.fromEntries(
+                    activeMembers(check).map((member) => [
+                      member.key,
+                      githubExpression(`steps.report.outputs.${member.key}`),
+                    ]),
+                  ),
+                  ...(check.id === "build"
+                    ? { archive: githubExpression("steps.share.outputs.archive") }
+                    : {}),
+                },
               }),
           ...(check.id === "required" ? {} : { if: githubExpression(DRAFT_SKIP_CONDITION) }),
           steps: [
@@ -349,7 +340,7 @@ function workflow() {
               uses: `actions/checkout@${checkout.sha}`,
               with: { "persist-credentials": false },
             },
-            shareRoot(),
+            ...(["build", "tests"].includes(check.id) ? [shareRoot()] : []),
             ...(["static", "tests", "tooling"].includes(check.id)
               ? [{ run: chromiumInstall }]
               : []),
@@ -361,8 +352,12 @@ function workflow() {
             },
             ...(check.id === "tests" ? [buildRestore(), buildFetch()] : []),
             ...(check.id === "required"
-              ? [...reportRestores(), shareCollect(), gateStep()]
-              : [sharePut(check), shareSave(check), diagnosticSummary(check)]),
+              ? [gateStep()]
+              : [
+                  reportStep(),
+                  ...(check.id === "build" ? buildShare() : []),
+                  diagnosticSummary(check),
+                ]),
           ],
         },
       ]),
@@ -847,9 +842,10 @@ describe("CI policy contract", () => {
       },
     ],
     [
-      "required collecting reports after a failed entry check",
+      "required judging results after a failed entry check",
       (value) => {
-        value.jobs.required.steps.find((step) => step.run?.includes(" collect ")).if = "always()";
+        value.jobs.required.steps.find((step) => step.run === REQUIRED_GATE_COMMAND).if =
+          "always()";
       },
     ],
     [
@@ -949,7 +945,7 @@ describe("CI policy contract", () => {
       with: { name: "x", path: ".ci-output/gate/" },
     });
     expect(() => validateWorkflow(policy, stringify(value), lock)).toThrow(
-      `GitHub artifacts are not used; reports stay on the runner share and diagnostics go to the job summary: ${id}`,
+      `GitHub artifacts are not used; reports travel as job outputs and diagnostics go to the job summary: ${id}`,
     );
   });
   it("rejects artifact steps even when the actions are locked, and the repository no longer locks them", () => {
@@ -1865,22 +1861,11 @@ describe("CI policy contract", () => {
     value.jobs[id]["runs-on"] = label;
     expect(() => validateWorkflow(policy, stringify(value), lock)).toThrow();
   });
-  it("汇总作业还在用 ssh 从别的机器拉报告（--remote-jobs）就被拒", () => {
-    const value = workflow();
-    const collect = value.jobs.required.steps.find((step) =>
-      step.run?.includes("run-share.mjs collect"),
-    );
-    collect.run = `${collect.run} --remote-jobs ${armChecks.join(",")}`;
-    expect(() => validateWorkflow(policy, stringify(value), lock)).toThrow(
-      "Required must collect digest-checked reports from the run share",
-    );
-  });
-  it("[ADR-0287] 试跑工作流已删除，ci.yml 和 main.yml 里没有它的痕迹", () => {
+  it("[ADR-0287] 试跑工作流已删除，ci.yml 里没有它的痕迹", () => {
     const read = (name) =>
       readFileSync(path.join(repositoryRoot, ".github/workflows", name), "utf8");
     expect(existsSync(path.join(repositoryRoot, ".github/workflows/ci-arm-trial.yml"))).toBe(false);
     expect(read("ci.yml")).not.toContain("ci-arm-trial");
-    expect(read("main.yml")).not.toContain("ci-arm-trial");
   });
   it.each(["test", "node-floor"])("工作流里多出 %s 作业就被拒", (id) => {
     const value = workflow();
@@ -1905,7 +1890,6 @@ describe("CI policy contract", () => {
     );
     for (const file of [
       ".github/workflows/ci.yml",
-      ".github/workflows/main.yml",
       ".github/workflows/quality.yml",
       ".github/actionlint.yaml",
     ])
@@ -2045,52 +2029,74 @@ describe("CI policy contract", () => {
       `${id} must restore this attempt's Linux build from the run cache before taking it`,
     );
   });
-  it.each(["missing", "duplicated", "before put", "always", "wrong path", "wrong key"])(
-    "拒绝检查作业不把报告存进本次运行的缓存：%s",
+  it.each(["save in a check", "restore in required"])(
+    "[I-261222-lc80] 拒绝结果又改走会被清掉的缓存：%s",
     (fault) => {
       const value = workflow();
-      const steps = value.jobs.static.steps;
-      const save = steps.find((entry) => entry.uses?.startsWith("actions/cache/save@"));
-      const put = steps.find((entry) => entry.id === "share");
-      if (fault === "missing") steps.splice(steps.indexOf(save), 1);
-      if (fault === "duplicated") steps.push(structuredClone(save));
-      if (fault === "before put") {
-        steps.splice(steps.indexOf(save), 1);
-        steps.splice(steps.indexOf(put), 0, save);
-      }
-      if (fault === "always") save.if = githubExpression("always()");
-      if (fault === "wrong path") save.with.path = "/tmp/share";
-      if (fault === "wrong key") save.with.key = "ci-share-static";
+      const save = value.jobs.build.steps.find((entry) =>
+        entry.uses?.startsWith("actions/cache/save@"),
+      );
+      if (fault === "save in a check") value.jobs.static.steps.push(structuredClone(save));
+      else value.jobs.required.steps.push(structuredClone(save));
       expect(() => validateWorkflow(policy, stringify(value), lock)).toThrow(
-        "Job must save its shared reports to this run's cache exactly once: static",
+        "REPORTS_NEVER_TRAVEL_THROUGH_THE_CACHE",
       );
     },
   );
-  it.each(["missing", "conditional", "required to hit", "after collect", "no earlier attempt"])(
-    "拒绝汇总作业没在收齐前从缓存取回每个成员的报告：%s",
-    (fault) => {
-      const value = workflow();
-      const steps = value.jobs.required.steps;
-      const restore = steps.find(
-        (entry) =>
-          entry.uses?.startsWith("actions/cache/restore@") &&
-          entry.with.path.endsWith("/tests-integration-2"),
-      );
-      const collect = steps.find((entry) => entry.run?.includes("run-share.mjs collect"));
-      if (fault === "missing") steps.splice(steps.indexOf(restore), 1);
-      if (fault === "conditional") restore.if = REQUIRED_AFTER_ENTRY;
-      if (fault === "required to hit") restore.with["fail-on-cache-miss"] = true;
-      if (fault === "no earlier attempt") delete restore.with["restore-keys"];
-      if (fault === "after collect") {
-        steps.splice(steps.indexOf(restore), 1);
-        steps.splice(steps.indexOf(collect) + 1, 0, restore);
-      }
-      expect(() => validateWorkflow(policy, stringify(value), lock)).toThrow(
-        "Required must restore every member's reports from the run cache before collecting: tests-integration-2",
-      );
-    },
-  );
-  it.each(["policy", "required", "tests"])("拒绝作业没把共享目录指到本机临时目录：%s", (id) => {
+  it.each([
+    "missing report",
+    "second report",
+    "renamed id",
+    "conditional report",
+    "other key",
+    "missing output",
+    "extra output",
+    "wrong output",
+  ])("拒绝作业不把结果交给汇总作业：%s", (fault) => {
+    const value = workflow();
+    const job = value.jobs.tests;
+    const report = job.steps.find((entry) => entry.id === "report");
+    if (fault === "missing report") job.steps.splice(job.steps.indexOf(report), 1);
+    if (fault === "second report") job.steps.push({ ...report, id: "again" });
+    if (fault === "renamed id") report.id = "other";
+    if (fault === "conditional report") report.if = "success()";
+    if (fault === "other key") report.run = report.run.replace("$CI_MATRIX", "others");
+    if (fault === "missing output") delete job.outputs.others;
+    if (fault === "extra output") job.outputs["macos-arm64"] = "x";
+    if (fault === "wrong output")
+      job.outputs["integration-2"] = githubExpression("steps.other.outputs.integration-2");
+    expect(() => validateWorkflow(policy, stringify(value), lock)).toThrow(
+      /as a job output exactly once|one result per matrix member/u,
+    );
+  });
+  it.each([
+    "missing put",
+    "conditional put",
+    "wrong output",
+    "missing save",
+    "save before put",
+    "wrong path",
+    "wrong key",
+  ])("拒绝构建包没带着摘要交给测试作业：%s", (fault) => {
+    const value = workflow();
+    const job = value.jobs.build;
+    const put = job.steps.find((entry) => entry.id === "share");
+    const save = job.steps.find((entry) => entry.uses?.startsWith("actions/cache/save@"));
+    if (fault === "missing put") job.steps.splice(job.steps.indexOf(put), 1);
+    if (fault === "conditional put") put.if = githubExpression("always()");
+    if (fault === "wrong output") job.outputs.archive = "x";
+    if (fault === "missing save") job.steps.splice(job.steps.indexOf(save), 1);
+    if (fault === "save before put") {
+      job.steps.splice(job.steps.indexOf(save), 1);
+      job.steps.splice(job.steps.indexOf(put), 0, save);
+    }
+    if (fault === "wrong path") save.with.path = "/tmp/share";
+    if (fault === "wrong key") save.with.key = "ci-share-build";
+    expect(() => validateWorkflow(policy, stringify(value), lock)).toThrow(
+      /Build must|only the build archive is cached/u,
+    );
+  });
+  it.each(["build", "tests"])("拒绝作业没把共享目录指到本机临时目录：%s", (id) => {
     const value = workflow();
     const steps = value.jobs[id].steps;
     steps.splice(
@@ -2098,44 +2104,9 @@ describe("CI policy contract", () => {
       1,
     );
     expect(() => validateWorkflow(policy, stringify(value), lock)).toThrow(
-      `Job must point the run share at this runner's temporary directory exactly once: ${id}`,
+      `each pointing its share at this runner's temporary directory exactly once: ${id}`,
     );
   });
-  it.each([
-    "missing put",
-    "second put",
-    "renamed id",
-    "missing output",
-    "extra output",
-    "wrong output",
-  ])("拒绝报告不放 CI 服务器或摘要没交出去：%s", (fault) => {
-    const value = workflow();
-    const job = value.jobs.tests;
-    const put = job.steps.find((entry) => entry.id === "share");
-    if (fault === "missing put") job.steps.splice(job.steps.indexOf(put), 1);
-    if (fault === "second put") job.steps.push({ ...put, id: "again" });
-    if (fault === "renamed id") put.id = "other";
-    if (fault === "missing output") delete job.outputs.others;
-    if (fault === "extra output") job.outputs["macos-arm64"] = "x";
-    if (fault === "wrong output")
-      job.outputs["integration-2"] = githubExpression("steps.other.outputs.integration-2");
-    expect(() => validateWorkflow(policy, stringify(value), lock)).toThrow(
-      /runner share|report digest/u,
-    );
-  });
-  it.each(["missing collect", "conditional collect"])(
-    "拒绝汇总不从共享目录收齐报告：%s",
-    (fault) => {
-      const value = workflow();
-      const steps = value.jobs.required.steps;
-      const collect = steps.find((entry) => entry.run?.includes("run-share.mjs collect"));
-      if (fault === "missing collect") steps.splice(steps.indexOf(collect), 1);
-      if (fault === "conditional collect") collect.if = "success()";
-      expect(() => validateWorkflow(policy, stringify(value), lock)).toThrow(
-        "Required must collect digest-checked reports",
-      );
-    },
-  );
   it("keeps result schemas closed", () => {
     expect(() => validateRecord("Context", { surprise: true })).toThrow();
   });

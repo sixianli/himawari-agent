@@ -351,11 +351,10 @@ describe("受控检查与公开输出", () => {
 });
 
 describe("required 失败证据和平台 artifact ID", () => {
-  it("依赖全部失败或报告目录缺失仍有明确GateSummary", () => {
+  it("依赖全部失败、没有一份结果交上来，仍有明确GateSummary", () => {
     const { root, context } = fixture();
     const { context: gateContext, summary } = required({
       root,
-      reports: path.join(root, "missing"),
       output: ".ci-output/gate",
       base: context.baseSha,
       needs: { policy: { result: "failure" } },
@@ -365,9 +364,9 @@ describe("required 失败证据和平台 artifact ID", () => {
     expect(summary.missing).toHaveLength(9);
     expect(read(path.join(root, ".ci-output/gate/summary.json"))).toEqual(summary);
     expect(read(path.join(root, ".ci-output/gate/context.json"))).toEqual(gateContext);
-    expect(() =>
-      required({ root, reports: root, output: ".ci-output/gate", needs: {}, env: {} }),
-    ).toThrow("EXISTS");
+    expect(() => required({ root, output: ".ci-output/gate", needs: {}, env: {} })).toThrow(
+      "EXISTS",
+    );
   });
   it("计划中的schedule保持停用，保留期限和观察集合不能暗改", () => {
     const policy = read(path.join(repositoryRoot, "ci/quality-policy.json"));
