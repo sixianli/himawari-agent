@@ -1,7 +1,12 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "cc1d430c241e"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrGXVEFvkGUpSF1EyvZmfdNB"
+approved_at: "2026-12-22T05:40:37Z"
+approved_choice: "甲，全部照这套做"
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -25,7 +30,7 @@ verified_at: aa96d6e6
 - [放弃的做法](#options)
 - [后果](#consequences)
 
-“总页”指点聊天顶部的形象进去的那一页（`HerPage`）；“二级页”指从总页和聊天里点进去的每一页。“骨架”指一个共用的页面组件，底色、行高、间距、分组标题和分隔线只由它给。要 Andy 定的是可点原型：<https://claude.ai/artifact/U2c14uWAMpcq3aZHAWRuB1>。开发者下面的页面由另一个线程出原型，共用这里的骨架。
+“总页”指点聊天顶部的形象进去的那一页（`HerPage`）；“二级页”指从总页和聊天里点进去的每一页。“骨架”指一个共用的页面组件，底色、行高、间距、分组标题和分隔线只由它给。可点原型：<https://claude.ai/artifact/U2c14uWAMpcq3aZHAWRuB1>。开发者下面的页面由另一个线程出原型，共用这里的骨架。
 
 <a id="answers"></a>
 
