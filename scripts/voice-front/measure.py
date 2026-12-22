@@ -50,6 +50,20 @@ def deployed():
     return modal.Cls.from_name(plan.load("front.json")["app"], "VoiceFront")()
 
 
+def monthly_limit(environment_id):
+    from modal._utils.async_utils import synchronizer
+    from modal.client import _Client
+    from modal_proto import api_pb2
+
+    async def ask():
+        client = await _Client.from_env()
+        return await client._stub.EnvironmentGetBudget(
+            api_pb2.EnvironmentGetBudgetRequest(environment_id=environment_id)
+        )
+
+    return synchronizer.create_blocking(ask, name="ask")()
+
+
 def account(options):
     from modal import Workspace
     from modal.environments import list_environments
@@ -67,6 +81,10 @@ def account(options):
             "limitReached": place.spend_limit_reached,
         }
         print(json.dumps(facts, ensure_ascii=False), flush=True)
+        try:
+            print("budget", monthly_limit(place.environment_id), flush=True)
+        except Exception as error:
+            print("budget", type(error).__name__, error, flush=True)
     billing = Workspace.from_context().billing
     print(json.dumps({name: str(rate) for name, rate in billing.rates().items()}, indent=1))
     print(billing.summary())
