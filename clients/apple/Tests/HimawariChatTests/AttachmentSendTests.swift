@@ -24,7 +24,10 @@ struct AttachmentSendTests {
                 let limits = #"{"heartbeatSeconds":25,"connectionMaxSeconds":3600,"signatureToleranceSeconds":300,"limits":[],"streamConnections":2,"attachments":{"imageCharacters":100000,"perMessage":3,"messageCharacters":65536,"fileBytes":1000,"chunkBytes":4}}"#
                 return HTTPExchangeResponse(status: 200, body: Data(limits.utf8))
             }
-            if path.hasSuffix("/attachments") {
+            if path.hasSuffix("/files/begin") {
+                return HTTPExchangeResponse(status: 201, body: Data(#"{"uploadId":"\#(String(repeating: "d", count: 40))","received":3,"chunkBytes":4}"#.utf8))
+            }
+            if path.hasSuffix("/files/complete") {
                 return await withCheckedContinuation { continuation in
                     lock.withLock {
                         uploads += 1
@@ -67,7 +70,7 @@ struct AttachmentSendTests {
     private let photo = ChatAttachment(id: "P1", name: "收据", content: .image(data: Data([9, 8, 7]), mimeType: "image/png"))
 
     @Test func aMessageWithAPhotoShowsInTheChatBeforeThePhotoHasUploaded() async throws {
-        let exchange = HeldUploads(answers: [HTTPExchangeResponse(status: 201, body: Data(#"{"ref":"payload:receipt"}"#.utf8))])
+        let exchange = HeldUploads(answers: [HTTPExchangeResponse(status: 201, body: Data(#"{"ref":"payload:receipt","original":null,"name":"收据","bytes":3,"kind":"image","placed":false}"#.utf8))])
         let chat = try store(exchange)
         let sending = Task { try await chat.send("报销这张", attachments: [photo], requestId: "REQ", in: "t", messageId: "m-1") }
         await until { exchange.waiting() == 1 }
@@ -89,7 +92,7 @@ struct AttachmentSendTests {
     @Test func aPhotoThatFailsToUploadStaysInTheChatWithRetryInsteadOfVanishing() async throws {
         let exchange = HeldUploads(answers: [
             HTTPExchangeResponse(status: 500, body: Data()),
-            HTTPExchangeResponse(status: 201, body: Data(#"{"ref":"payload:receipt"}"#.utf8)),
+            HTTPExchangeResponse(status: 201, body: Data(#"{"ref":"payload:receipt","original":null,"name":"收据","bytes":3,"kind":"image","placed":false}"#.utf8)),
         ])
         let chat = try store(exchange)
         let sending = Task { try await chat.send("报销这张", attachments: [photo], requestId: "REQ", in: "t", messageId: "m-1") }
@@ -108,7 +111,7 @@ struct AttachmentSendTests {
     }
 
     @Test func stoppingAnUploadTakesTheMessageBackOutOfTheChat() async throws {
-        let exchange = HeldUploads(answers: [HTTPExchangeResponse(status: 201, body: Data(#"{"ref":"payload:receipt"}"#.utf8))])
+        let exchange = HeldUploads(answers: [HTTPExchangeResponse(status: 201, body: Data(#"{"ref":"payload:receipt","original":null,"name":"收据","bytes":3,"kind":"image","placed":false}"#.utf8))])
         let chat = try store(exchange)
         let sending = Task { try await chat.send("报销这张", attachments: [photo], requestId: "REQ", in: "t", messageId: "m-1") }
         await until { exchange.waiting() == 1 }

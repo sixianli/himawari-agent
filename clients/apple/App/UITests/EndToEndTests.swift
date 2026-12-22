@@ -847,6 +847,27 @@ final class EndToEndTests: XCTestCase {
         XCTAssertFalse(message.contains("truncated"), "the stored message still marks the file as cut off")
     }
 
+    func testAScreenshotIsSentWithItsOriginalWhole() async throws {
+        let bytes = 2_000_000
+        app.terminate()
+        app.launchEnvironment["HIMAWARI_E2E_ATTACH_BYTES"] = String(bytes)
+        app.launchEnvironment["HIMAWARI_E2E_ATTACH_NAME"] = "screenshot-e2e.png"
+        app.launch()
+        XCTAssertTrue(app.waitFor(60) { app.composer.exists }, "the main chat did not open after relaunching with a screenshot")
+        let text = "what is this \(UUID().uuidString.prefix(6))"
+        send(text)
+        _ = try await waitForStored(text, seconds: 120)
+        attachScreenshot("screenshot sent", app: app)
+        XCTAssertFalse(app.alerts.firstMatch.exists, "sending a screenshot showed an alert")
+        let stored = try await backend.messages().filter { $0.role != "agent" && $0.text.contains(text) }
+        XCTAssertEqual(stored.count, 1, "the server stored the message with the screenshot \(stored.count) times")
+        let message = try XCTUnwrap(stored.first).text
+        XCTAssertTrue(message.contains("kind=\"image\""), "the stored message has no picture: \(message)")
+        let kept = message.firstMatch(of: /bytes="(\d+)"/).flatMap { Int($0.1) } ?? 0
+        XCTAssertGreaterThan(kept, 1_500_000, "the original on the server is not the whole screenshot")
+        XCTAssertTrue(message.contains("original=\"payload:"), "the server kept no original of the screenshot")
+    }
+
     func testAFileOverTheServerLimitIsRefusedWithBothSizesAndNothingIsSent() async throws {
         let limit = try await backend.fileLimit()
         let bytes = limit + limit / 6

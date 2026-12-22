@@ -743,6 +743,7 @@ public final class ChatStore {
 
     private func showStage(_ stage: ChatFileStage, for attachmentId: String, messageId: String) {
         let local = MessageAttachments.localRefPrefix + attachmentId
+        if case let .uploading(before, _) = fileStages[local], case let .uploading(now, _) = stage, now > before { preparingFailures[messageId] = nil }
         fileStages[local] = stage
         if let sent = sentFileRefs[local] { fileStages[sent] = stage }
     }
