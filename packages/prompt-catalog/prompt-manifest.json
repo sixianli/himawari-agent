@@ -1355,9 +1355,9 @@
     "reason": "事故 I-261220-qou7：点不成、填不成时模型以前只看到“浏览器没有用成”，会当成浏览器坏了放弃；现在告诉它原因和怎么换个办法"
   },
   "tool-result.browser-unavailable": {
-    "sha256": "e9beec7dddfc729bfd851933dfbd12d00ff763c3c98214e3f8f42c2f9a9c4226",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "2913791832fe83c8b92872b9faa053b186c7bf89c433ae2b0384619470959f80",
+    "changedIn": "事故 I-261222-2kpb",
+    "reason": "事故 I-261222-2kpb 第 2 次：网页打开失败时，Himawari 又主动说用户手机上看不到浏览器；失败结果里直接写明能看到实时画面，不用等对话换新一代工具说明"
   },
   "tool-result.browser-unfinished": {
     "sha256": "00cfdcc2a5f3a07552e75006ede714b8855568523a7d5372c53e8cea65efac32",
@@ -1590,9 +1590,9 @@
     "reason": "事故 I-261220-qou7：长网页只给前两万字、后面读不到；现在 read 用 offset 接着读，和 web_fetch 的写法一样"
   },
   "tools.browser.profile": {
-    "sha256": "d37d22f4d280de507278f3b95810ca32ba52af20f1324e07696f926021eed4dc",
-    "changedIn": "work-step6",
-    "reason": "ADR 0330 第 6 步：工具说明加上 Mac 上 Chrome 的走法和三条结果提示"
+    "sha256": "9cfdad1b61b4e56f0c039fdffea40c6ea12e788620e53f87c46803e04b22642f",
+    "changedIn": "事故 I-261222-2kpb",
+    "reason": "事故 I-261222-2kpb 第 2 次：“手机上能看到实时画面”以前只写在请用户接手的条件里，打开失败时用不上；改成写在两个浏览器的说明里，任何时候都成立"
   },
   "tools.browser.purpose": {
     "sha256": "049bd7057669d8d2ff8b576ee826ec28fb0b93120fc4b5d1cea24e49586fb88a",
@@ -1600,9 +1600,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.browser.reason": {
-    "sha256": "9ff75cf16571d310ccf96c78e8357977b753252617e3c013ba8c365158670705",
-    "changedIn": "ADR 0330",
-    "reason": "ADR 0330 第 4 条：hand_over 的 reason 显示在用户手机的卡片和通知上"
+    "sha256": "f8b87900b45758b890a3fff2990ed46064e0111d1d59618c26c9ddbe039986b6",
+    "changedIn": "I-261222-2kpb",
+    "reason": "用户想自己看、自己点云端浏览器时用 hand_over 请用户在手机上接手；前面对话里说过手机上看不到、点不了的，改过来"
   },
   "tools.browser.ref": {
     "sha256": "6640f330198657f51932841a98594e43b35971cb496af65bde8ed46901c890ba",
