@@ -256,6 +256,26 @@ describe("ProductionBackgroundCommands", () => {
     expect(notices[0]?.modelContent).toContain("exit 0");
   });
 
+  it("[ADR-0351] REVERSE: leaves the commands of another round running", async () => {
+    const { background, receipt } = commands();
+    const mine = controlled();
+    const others = controlled();
+    const otherRun = { ...bash, runId: "run-other" } as RuntimeToolInvocation;
+    const notices: RuntimeBackgroundCommandNotice[] = [];
+    background.subscribe(otherRun.runId, (notice) => {
+      notices.push(notice);
+      return true;
+    });
+    await background.run(bash, undefined, mine.execute, receipt);
+    await background.run(otherRun, undefined, others.execute, receipt);
+    background.interruptRun(bash.runId);
+    expect(mine.signal()?.aborted).toBe(true);
+    expect(others.signal()?.aborted).toBe(false);
+    expect(background.running(otherRun.runId)).toBe(1);
+    expect(notices).toHaveLength(0);
+    await background.stopRun(otherRun.runId);
+  });
+
   it("[BG-2] keeps running after the caller's signal ends once the command is in the background", async () => {
     const { background, receipt } = commands();
     const command = controlled();
