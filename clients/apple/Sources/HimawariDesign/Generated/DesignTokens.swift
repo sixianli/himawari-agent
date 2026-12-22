@@ -242,6 +242,10 @@ public enum DesignTokens {
         public static let outcomeGap: CGFloat = 14
         public static let pageGap: CGFloat = 24
         public static let popupFieldMinHeight: CGFloat = 84
+        public static let previewGap: CGFloat = 8
+        public static let previewHeight: CGFloat = 340
+        public static let previewRadius: CGFloat = 12
+        public static let previewStripHeight: CGFloat = 180
         public static let sheetGap: CGFloat = 18
         public static let stepsGap: CGFloat = 18
         public static let stepsPadding: CGFloat = 20
