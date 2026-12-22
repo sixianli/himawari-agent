@@ -67,6 +67,12 @@ summary 每条只给开头一小段，适合先看有什么；full 给全文，�
 ----
 到什么时候为止，写法和 from 相同；只有日期时包含那一整天。
 
+== tools.result.device-action.awaiting-device ==
+用途：device_action 设备已经领走、还没回结果时的说明
+位置：tool-result　输出：free-text
+----
+设备在线，已经领走这件事，只是还没有回结果。读取类的结果一到，系统会自动送进这个对话，到时你接着回答。现在照实告诉用户还在等设备回结果；不要说设备不在线，不要让用户打开 App、点通知或检查网络，也不要承诺自己过一会儿再试。现在不能说已经做好了。
+
 == tools.result.device-action.describe ==
 用途：device_action describe 结果里的说明
 位置：tool-result　输出：free-text
@@ -98,10 +104,10 @@ devices 是现在可用的设备，每台列出它支持的动作；actions 是�
 没有可用设备：用户还没有配对设备，或者配对的设备都不支持这个动作。什么都没有做。照实告诉用户；能用别的办法（例如 Himawari 自己的提醒）达到同样目的时可以改用。
 
 == tools.result.device-action.queued ==
-用途：device_action 已交给设备、还没回报时的说明
+用途：device_action 设备没领走、动作还排着时的说明
 位置：tool-result　输出：free-text
 ----
-已经交给设备，还没有收到结果。设备不在线时要等用户点开通知才会做；过了有效期没送到就作废。现在不能说已经做好了。
+设备现在不在线，这件事先排着，等用户在设备上打开 Himawari 或点开通知才会做；过了有效期没送到就作废。读取类的结果到了，系统会自动送进这个对话。现在不能说已经做好了，也不要承诺自己过一会儿再试。
 
 == tools.result.device-action.rejected ==
 用途：device_action 被规则、范围或主人拒绝时的说明
