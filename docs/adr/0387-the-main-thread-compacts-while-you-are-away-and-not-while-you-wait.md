@@ -10,7 +10,7 @@ covers: "packages/runtime-pi/src/compaction-prefix.ts, packages/runtime-pi/src/t
 verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 ---
 
-# ADR 0385：你不在的时候整理旧对话，你等回答的时候不整理
+# ADR 0387：你不在的时候整理旧对话，你等回答的时候不整理
 
 <a id="contents"></a>
 
