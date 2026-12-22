@@ -25,7 +25,7 @@ final class PhotoUploadTests: XCTestCase {
 
     func testAChatWithoutAPhotoOnItsWayShowsNoUploadLine() {
         let app = DemoApp.launch("16-chat-states-4-offline")
-        XCTAssertTrue(app.buttons["chat.send"].waitForExistence(timeout: 10) || app.textViews.firstMatch.waitForExistence(timeout: 10), "the chat did not open")
+        XCTAssertTrue(app.descendants(matching: .any)["chat.input"].firstMatch.waitForExistence(timeout: 10), "the chat did not open")
         let sent = SourceText.zh(module, "chat.photo.sent").replacingOccurrences(of: "%@", with: "")
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", sent)).count, 0, "a chat with no photo on its way shows an upload line")
     }
