@@ -197,6 +197,46 @@ public enum AnswerFontBench {
 }
 #endif
 
+#if DEBUG
+public struct OwnerFontExperiment: ViewModifier {
+    let token: TypeToken
+    let script: ChatScript
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    public init(token: TypeToken, script: ChatScript) {
+        self.token = token
+        self.script = script
+    }
+
+    public func body(content: Content) -> some View {
+        let ratio = TextScale.ratio(for: dynamicTypeSize, style: .body)
+        let line = token.lineHeight.map { $0 * ratio }
+        let typesetting = Locale.Language(identifier: ChatFont.fullWidthPunctuationTypesetting)
+        switch FontExperiment.variant {
+        case "metrics":
+            content.font(Font(scaled as CTFont)).tracking(token.tracking).typesettingLanguage(typesetting).hmLineHeight(line)
+        case "nolang":
+            content.font(Font(ChatFont.make(size: token.size * ratio, semibold: false, script: script))).tracking(token.tracking).hmLineHeight(line)
+        case "syslang":
+            content.font(.system(size: token.size * ratio)).tracking(token.tracking).typesettingLanguage(typesetting).hmLineHeight(line)
+        case "owner":
+            content.hmType(token)
+        default:
+            content.chatType(token, script: script)
+        }
+    }
+
+    private var scaled: PlatformFont {
+        #if os(iOS)
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+        return UIFontMetrics(forTextStyle: .body).scaledFont(for: ChatFont.uiFont(size: token.size, semibold: false, choice: .system, script: script), compatibleWith: traits)
+        #else
+        return PlatformFont.systemFont(ofSize: token.size)
+        #endif
+    }
+}
+#endif
+
 struct ChatType: ViewModifier {
     let token: TypeToken
     let semibold: Bool

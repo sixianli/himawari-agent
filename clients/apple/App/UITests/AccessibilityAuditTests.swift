@@ -56,14 +56,23 @@ final class AccessibilityAuditTests: XCTestCase {
     func testFontExperiment() throws {
         guard ProcessInfo.processInfo.environment["HIMAWARI_AUDIT_ONLY"] == "next-5-chat-replying" else { return }
         let scene = "next-5-chat-replying"
-        let variants = ["asis", "cached", "owner", "plain", "nosetting", "mainlike"]
+        let textSize: XCUIAccessibilityAuditType = [.dynamicType, .textClipped]
+        let together: [XCUIAccessibilityAuditType] = [.all]
+        let apart: [XCUIAccessibilityAuditType] = [XCUIAccessibilityAuditType.all.subtracting(textSize), textSize]
+        let variants: [(name: String, passes: [XCUIAccessibilityAuditType])] = [
+            ("asis-together", together),
+            ("asis", apart),
+            ("metrics", apart),
+            ("nolang", apart),
+            ("syslang", apart),
+            ("owner", apart),
+        ]
         XCUIDevice.shared.appearance = .light
         for round in 0..<9 {
             for offset in variants.indices {
                 let variant = variants[(offset + round) % variants.count]
-                let log = NSTemporaryDirectory() + "font-experiment-\(variant)-\(round).log"
                 let app = XCUIApplication()
-                app.launchArguments = ["-HimawariDemoScene", scene, "-HimawariDemoAppearance", "light", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-HimawariFontExperiment", variant, "-HimawariFontExperimentLog", log]
+                app.launchArguments = ["-HimawariDemoScene", scene, "-HimawariDemoAppearance", "light", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-HimawariFontExperiment", variant.name]
                 app.launch()
                 _ = app.wait(for: .runningForeground, timeout: 20)
                 _ = app.windows.firstMatch.waitForExistence(timeout: 10)
@@ -72,23 +81,18 @@ final class AccessibilityAuditTests: XCTestCase {
                 var types: [String: Int] = [:]
                 let began = ProcessInfo.processInfo.systemUptime
                 do {
-                    try app.performAccessibilityAudit(for: .all) { issue in
-                        types[AuditFinding(scene: scene, mode: "light", issue: issue).key.type + (issue.element == nil ? "-none" : ""), default: 0] += 1
-                        return true
+                    for pass in variant.passes {
+                        try app.performAccessibilityAudit(for: pass) { issue in
+                            types[AuditFinding(scene: scene, mode: "light", issue: issue).key.type + (issue.element == nil ? "-none" : ""), default: 0] += 1
+                            return true
+                        }
                     }
                 } catch {
-                    print("A11Y_AUDIT_EXP_ERROR \(variant) \(round) \(error.localizedDescription)")
+                    print("A11Y_AUDIT_EXP_ERROR \(variant.name) \(round) \(error.localizedDescription)")
                 }
                 let ended = ProcessInfo.processInfo.systemUptime
                 app.terminate()
-                print("A11Y_AUDIT_EXP variant=\(variant) round=\(round) dynamicTypeNone=\(types["dynamicType-none"] ?? 0) seconds=\(String(format: "%.2f", ended - began)) all=\(types.sorted { $0.key < $1.key })")
-                let trace = ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "none").split(separator: "\n")
-                for line in trace {
-                    let parts = line.split(separator: " ", maxSplits: 1)
-                    guard parts.count == 2, let at = Double(parts[0]), at >= began - 0.5, at <= ended + 0.5 else { continue }
-                    print("A11Y_AUDIT_EXP_TRACE \(variant) \(round) \(String(format: "%.3f", at - began)) \(parts[1])")
-                }
-                if trace.count <= 1 { print("A11Y_AUDIT_EXP_TRACE \(variant) \(round) empty") }
+                print("A11Y_AUDIT_EXP variant=\(variant.name) round=\(round) dynamicTypeNone=\(types["dynamicType-none"] ?? 0) seconds=\(String(format: "%.2f", ended - began)) all=\(types.sorted { $0.key < $1.key })")
             }
         }
     }
