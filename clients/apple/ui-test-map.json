@@ -197,6 +197,16 @@
       ]
     },
     {
+      "feature": "发照片时的上传进度",
+      "scenes": ["next-19-chat-photo-sending", "next-19-chat-photo-offline"],
+      "checks": "正在传的照片下面写“已传多少 / 一共多少”；断网时写已传多少、连上接着传，只留“不发了”，没有“重发”；没有照片在传的对话里不出现这行字",
+      "tests": [
+        "HimawariUITests/PhotoUploadTests/testAPhotoBeingSentSaysHowMuchTheServerHas",
+        "HimawariUITests/PhotoUploadTests/testAPhotoCutOffByTheNetworkSaysItWillPickUpAndOffersNoResend",
+        "HimawariUITests/PhotoUploadTests/testAChatWithoutAPhotoOnItsWayShowsNoUploadLine"
+      ]
+    },
+    {
       "feature": "发附件",
       "scenes": ["next-2-chat-attach"],
       "checks": "附件面板列出所有照片、文件、我现在的位置；选了东西后右上角出现“添加 N 项”，点了面板关上、选的东西等在输入框里；全去掉后再打开就没有这个钮；关闭钮能关，点输入栏的“给 Himawari 看点东西”能再打开；要位置时那一行转圈、别的来源变灰，不给权限就在面板上写明没拿到、面板不关（演示里不真读照片、不真上传）；在输入框打字时聊天记录一次都不重建，开关附件面板也不重建",

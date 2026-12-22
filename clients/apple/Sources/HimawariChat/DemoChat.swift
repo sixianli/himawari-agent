@@ -18,8 +18,17 @@ public struct DemoChatState {
     public var taskTrees: [String: TaskTree] = [:]
     public var photos: [String: IconName] = [:]
     public var keptSentFiles: [(original: String, name: String, text: String)] = []
+    public var photoUpload: DemoPhotoUpload?
 
     public init() {}
+}
+
+public struct DemoPhotoUpload {
+    let text: String
+    let threadId: String
+    let received: Int
+    let total: Int
+    let paused: Bool
 }
 
 actor DemoHeldActions: HeldActionsSource {
@@ -92,6 +101,7 @@ extension ChatStore {
         store.held = state.held
         store.roundSummaries = state.roundSummaries
         store.taskTrees = state.taskTrees
+        if let upload = state.photoUpload { store.demoShow(upload) }
         if !state.held.isEmpty { store.heldActions = DemoHeldActions(state.held) }
         for (ref, icon) in state.photos {
             if let picture = DemoPhoto.data(icon) { store.attachmentImages.keep(picture, for: ref) }
@@ -563,6 +573,13 @@ public enum DemoChatFixtures {
             ChatAttachment(id: "demo-composer-place", name: "东京都丰岛区", content: .place(place)),
             ChatAttachment(id: "demo-composer-file", name: "大阪行程.txt", content: .file(ChatFileOnDisk(path: "/demo/大阪行程.txt", count: 41))),
         ].compactMap { $0 }
+    }
+
+    public static func sendingPhoto(offline: Bool) -> DemoChatState {
+        var state = DemoChatFixtures.offline()
+        state.connection = offline ? .offline : .online
+        state.photoUpload = DemoPhotoUpload(text: "这是什么", threadId: osakaThreadId, received: 1_258_291, total: 2_516_582, paused: offline)
+        return state
     }
 
     public static func offline() -> DemoChatState {

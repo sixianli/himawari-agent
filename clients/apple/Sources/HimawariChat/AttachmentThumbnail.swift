@@ -80,8 +80,11 @@ struct SentAttachmentGrid: View {
     }
 
     private func spokenStatus(_ attachment: SentAttachment) -> String {
-        guard case let .file(file) = attachment else { return "" }
-        return SentFileStatus.line(file, status?(file.ref)) ?? ""
+        switch attachment {
+        case let .photo(photo): PhotoUpload(status?(photo.ref))?.line(online: true) ?? ""
+        case .place: ""
+        case let .file(file): SentFileStatus.line(file, status?(file.ref)) ?? ""
+        }
     }
 }
 
@@ -124,6 +127,7 @@ struct AttachmentPhoto: View {
     let side: CGFloat
     let attempt: Int
     @Environment(\.chatAttachmentImage) private var load
+    @Environment(\.chatFileStatus) private var status
     @Environment(\.displayScale) private var scale
     @State private var photo: SentPhoto
 
@@ -149,6 +153,7 @@ struct AttachmentPhoto: View {
                     Color.hmFill
                 }
             }
+            .overlay { PhotoUploadVeil(upload: PhotoUpload(status?(attachment.ref))) }
             .clipped()
             .task(id: attempt) {
                 let pixels = Int((side * scale).rounded(.up))

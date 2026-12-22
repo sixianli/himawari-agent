@@ -24,7 +24,10 @@ struct AttachmentSendTests {
                 let limits = #"{"heartbeatSeconds":25,"connectionMaxSeconds":3600,"signatureToleranceSeconds":300,"limits":[],"streamConnections":2,"attachments":{"imageCharacters":100000,"perMessage":3,"messageCharacters":65536,"fileBytes":1000,"chunkBytes":4}}"#
                 return HTTPExchangeResponse(status: 200, body: Data(limits.utf8))
             }
-            if path.hasSuffix("/attachments") {
+            if path.hasSuffix("/files/begin") {
+                return HTTPExchangeResponse(status: 201, body: Data(#"{"uploadId":"\#(String(repeating: "d", count: 40))","received":3,"chunkBytes":4}"#.utf8))
+            }
+            if path.hasSuffix("/files/complete") {
                 return await withCheckedContinuation { continuation in
                     lock.withLock {
                         uploads += 1
@@ -67,7 +70,7 @@ struct AttachmentSendTests {
     private let photo = ChatAttachment(id: "P1", name: "收据", content: .image(data: Data([9, 8, 7]), mimeType: "image/png"))
 
     @Test func aMessageWithAPhotoShowsInTheChatBeforeThePhotoHasUploaded() async throws {
-        let exchange = HeldUploads(answers: [HTTPExchangeResponse(status: 201, body: Data(#"{"ref":"payload:receipt"}"#.utf8))])
+        let exchange = HeldUploads(answers: [HTTPExchangeResponse(status: 201, body: Data(#"{"ref":"payload:receipt","original":null,"name":"收据","bytes":3,"kind":"image","placed":false}"#.utf8))])
         let chat = try store(exchange)
         let sending = Task { try await chat.send("报销这张", attachments: [photo], requestId: "REQ", in: "t", messageId: "m-1") }
         await until { exchange.waiting() == 1 }
@@ -92,7 +95,7 @@ struct AttachmentSendTests {
     @Test func aPhotoThatFailsToUploadStaysInTheChatWithRetryInsteadOfVanishing() async throws {
         let exchange = HeldUploads(answers: [
             HTTPExchangeResponse(status: 500, body: Data()),
-            HTTPExchangeResponse(status: 201, body: Data(#"{"ref":"payload:receipt"}"#.utf8)),
+            HTTPExchangeResponse(status: 201, body: Data(#"{"ref":"payload:receipt","original":null,"name":"收据","bytes":3,"kind":"image","placed":false}"#.utf8)),
         ])
         let chat = try store(exchange)
         let sending = Task { try await chat.send("报销这张", attachments: [photo], requestId: "REQ", in: "t", messageId: "m-1") }
@@ -111,7 +114,7 @@ struct AttachmentSendTests {
     }
 
     @Test func stoppingAnUploadTakesTheMessageBackOutOfTheChat() async throws {
-        let exchange = HeldUploads(answers: [HTTPExchangeResponse(status: 201, body: Data(#"{"ref":"payload:receipt"}"#.utf8))])
+        let exchange = HeldUploads(answers: [HTTPExchangeResponse(status: 201, body: Data(#"{"ref":"payload:receipt","original":null,"name":"收据","bytes":3,"kind":"image","placed":false}"#.utf8))])
         let chat = try store(exchange)
         let sending = Task { try await chat.send("报销这张", attachments: [photo], requestId: "REQ", in: "t", messageId: "m-1") }
         await until { exchange.waiting() == 1 }
@@ -243,6 +246,23 @@ struct AttachmentSendTests {
         await until { !draft.attachments.isEmpty }
         try await chat.send(draft.text, attachments: draft.attachments, requestId: draft.requestId, in: "t", messageId: "m-4")
         #expect(server.stored == body)
+    }
+
+    @Test func theLineUnderAPhotoAddsUpEveryPhotoAndSaysWhyItStopped() {
+        let text = "看看\n\n<file name=\"一\" ref=\"local:A\" bytes=\"9\" kind=\"image\"/>\n\n<file name=\"二\" ref=\"local:B\" bytes=\"9\" kind=\"image\"/>"
+        let megabyte = 1024 * 1024
+        func upload(_ stages: [String: ChatFileStage], paused: Bool = false) -> PhotoUpload? {
+            PhotoUpload.all(in: text) { ref in ChatFileStatus(stage: stages[ref], paused: paused) }
+        }
+        let half = upload(["local:A": .done(total: megabyte, placed: true), "local:B": .uploading(received: megabyte, total: 3 * megabyte)])
+        #expect(half?.fraction == 0.5)
+        #expect(half?.line(online: true) == L.format("chat.photo.sent", "2 / 4 MB"))
+        let stopped = upload(["local:A": .uploading(received: megabyte, total: 2 * megabyte)], paused: true)
+        #expect(stopped?.line(online: false) == L.format("chat.photo.offline", "1 MB"))
+        #expect(stopped?.line(online: true) == L.format("chat.photo.paused", "1 MB"))
+        #expect(upload([:]) == nil)
+        #expect(upload(["local:A": .done(total: megabyte, placed: true), "local:B": .uploading(received: megabyte, total: megabyte)]) == nil)
+        #expect(PhotoUpload.all(in: "<file name=\"a.pdf\" ref=\"local:C\" bytes=\"9\" kind=\"pdf\"/>") { _ in ChatFileStatus(stage: .uploading(received: 1, total: 9), paused: false) } == nil)
     }
 
     @Test func aFileOverTheServerLimitIsTakenBackOutWithBothSizes() async throws {

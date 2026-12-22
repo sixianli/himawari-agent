@@ -152,6 +152,8 @@ enum DemoScene: String, CaseIterable {
     case composerWorking = "next-21-composer-working"
     case composerFull = "next-21-composer-full"
     case composerKept = "next-21-composer-kept"
+    case chatPhotoSending = "next-19-chat-photo-sending"
+    case chatPhotoOffline = "next-19-chat-photo-offline"
     case sensesOverview = "19-senses-1-overview"
     case sensesIntro = "19-senses-2-intro"
     case sensesSystemPrompt = "19-senses-3-system-prompt"
@@ -374,6 +376,10 @@ struct DemoSceneView: View {
         case .chatOptionChosen:
             chat(DemoChatFixtures.optionChosen())
                 .environment(\.chatChooseOption, { _, _, _ in })
+        case .chatPhotoSending:
+            chat(DemoChatFixtures.sendingPhoto(offline: false))
+        case .chatPhotoOffline:
+            chat(DemoChatFixtures.sendingPhoto(offline: true))
         case .chatAttach:
             chat(DemoChatFixtures.offline())
                 .environment(\.chatOpensAttachSheet, true)

@@ -260,8 +260,10 @@ public struct ChatView: View {
                 store.unwatch()
                 if dictating { finishDictation(thenType: false) } else { Task { await voice?.cancel() } }
             }
+            .onChange(of: startsWithAttachments, initial: true) { _, chosen in
+                if draft.attachments.isEmpty, !chosen.isEmpty { draft.attachments = chosen }
+            }
             .onAppear {
-                if draft.attachments.isEmpty, !startsWithAttachments.isEmpty { draft.attachments = startsWithAttachments }
                 if startsDictating { startDictation() }
                 if opensAttachSheet, attachLimits != nil { attachOpen = true }
                 if showsCopied { copiedShown = true }
@@ -1065,12 +1067,22 @@ struct QueuedMessageRow: View {
     let retry: () -> Void
     let discard: () -> Void
     @Environment(\.chatPreparingProblem) private var preparingProblem
+    @Environment(\.chatFileStatus) private var fileStatus
 
     var body: some View {
+        let upload = PhotoUpload.all(in: item.message.text) { fileStatus?($0) }
         VStack(alignment: .trailing, spacing: 6) {
             OwnerBubble(text: item.message.text, quote: quote, maxWidth: maxWidth)
             Group {
                 switch item.state {
+                case .failed where upload?.paused == true:
+                    HStack(spacing: 12) {
+                        Text(upload?.line(online: online) ?? "")
+                            .foregroundStyle(Color.hmDanger)
+                        Button(L.text("chat.queued.discard"), action: discard)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Color.hmText)
+                    }
                 case .failed:
                     HStack(spacing: 12) {
                         Text(preparingProblem?(item.id) ?? L.text("chat.queued.failed"))
@@ -1095,7 +1107,8 @@ struct QueuedMessageRow: View {
                         }
                     }
                 case .waiting, .sending:
-                    Text(L.text("chat.queued.sending"))
+                    Text(upload?.line(online: online) ?? L.text("chat.queued.sending"))
+                        .monospacedDigit()
                         .foregroundStyle(Color.hmMuted)
                 }
             }

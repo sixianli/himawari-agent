@@ -254,6 +254,7 @@ jobs:
           -only-testing:HimawariUITests/ChatInputLayoutTests
           -only-testing:HimawariUITests/ChatOptionsTests
           -only-testing:HimawariUITests/AttachSheetTests
+          -only-testing:HimawariUITests/PhotoUploadTests
           -only-testing:HimawariUITests/ApprovalsTests
           -only-testing:HimawariUITests/SignInTests
           $UI_TESTS_SKIP

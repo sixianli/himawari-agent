@@ -290,6 +290,7 @@ struct MainChat: View {
     #endif
     @State fileprivate var browserSignIn: PendingApproval?
     @State private var files: OwnerFilesStore?
+    @State private var launchAttachments: [ChatAttachment] = []
 
     var body: some View {
         ChatView(store: chat, threadId: threadId, openHerPage: { herOpen = true }, explainSpoken: explainSpoken, fileChanges: files.map(ChatFileChangesLink.make))
@@ -309,7 +310,8 @@ struct MainChat: View {
                 herOpen = true
             })
             .environment(\.chatAttachLimits, model.configuration?.attachments)
-            .environment(\.chatStartsWithAttachments, E2EAttachment.launched)
+            .environment(\.chatStartsWithAttachments, launchAttachments)
+            .task { launchAttachments = await E2EAttachment.launched() }
             #if os(iOS)
             .environment(\.chatVoice, dictation)
             #endif
