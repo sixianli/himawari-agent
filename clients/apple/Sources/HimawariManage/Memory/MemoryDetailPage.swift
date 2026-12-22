@@ -61,6 +61,7 @@ struct MemoryDetailPage: View {
     let delete: (MemoryItem) -> Void
     let save: (MemoryItem, String) async -> Bool
     @State private var editing = false
+    @State private var openFile: String?
 
     private var item: MemoryItem { store.memory(shown.memoryId) ?? shown }
 
@@ -79,6 +80,10 @@ struct MemoryDetailPage: View {
             Section {
                 LabeledContent(M.howKnown) {
                     Text(M.basis(store.basis(item))).foregroundStyle(Color.hmMuted)
+                }
+                if let batch = store.fileBatch(of: item), let fileName = batch.fileName {
+                    MemoryRow(text: fileName, detail: M.fileStored(batch.itemCount)) { openFile = batch.batchId }
+                        .accessibilityIdentifier("memory-file-batch")
                 }
                 LabeledContent(M.lastUsed) {
                     Text(M.lastUsed(item.lastUsedAt.flatMap(Timestamp.parse))).foregroundStyle(Color.hmMuted)
@@ -113,6 +118,9 @@ struct MemoryDetailPage: View {
         }
         .navigationDestination(isPresented: $editing) {
             MemoryEditPage(item: item, store: store) { text in await save(item, text) }
+        }
+        .navigationDestination(item: $openFile) { batchId in
+            MemoryFilePage(store: store, batchId: batchId)
         }
     }
 }

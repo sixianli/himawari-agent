@@ -88,6 +88,7 @@ final class ChatOptionsTests: XCTestCase {
         let app = DemoApp.launch("next-13-chat-memory-notice")
         XCTAssertTrue(app.buttons["顺带改了 2 条记忆，1 条可能要改"].firstMatch.waitForExistence(timeout: 10), "the reply does not say the cascade changed memories")
         XCTAssertTrue(app.buttons["整理时作废了 1 条记忆"].firstMatch.exists, "the reply does not say the tidy-up removed a memory")
+        XCTAssertTrue(app.buttons["存了 86 条记忆"].firstMatch.exists, "the reply does not say how many memories the file stored")
         app.terminate()
         let plain = DemoApp.launch("04-chat")
         XCTAssertTrue(plain.staticTexts.firstMatch.waitForExistence(timeout: 10), "the ordinary chat did not show")
