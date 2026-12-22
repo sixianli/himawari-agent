@@ -35,6 +35,7 @@ it("records status, retry hints, the answering provider, its words and only the 
       host: "provider.test:8443",
       provider: "opencode-go",
       detail: '{"error":{"message":"subscription has ended"}}',
+      refusal: { reason: "refused", words: "subscription has ended" },
     },
   ]);
 });
@@ -50,6 +51,25 @@ it("prefers retry-after-ms and cuts provider-controlled header text and words", 
   expect(seen[0]?.shouldRetry).toHaveLength(128);
   expect(seen[0]?.detail).toHaveLength(400);
   expect(seen[0]?.detail.startsWith("?y")).toBe(true);
+});
+
+it("reads the reason from the whole body, not from the part kept for the log", async () => {
+  const { seen } = await run(
+    new Response(
+      JSON.stringify({
+        error: {
+          type: "invalid_request_error",
+          message: `Your credit balance is too low${" ".repeat(500)}`,
+        },
+      }),
+      { status: 400 },
+    ),
+  );
+  expect(seen[0]?.detail).toHaveLength(400);
+  expect(seen[0]?.refusal).toEqual({
+    reason: "quota_exceeded",
+    words: "Your credit balance is too low",
+  });
 });
 
 it("reads the host from a request-like object", async () => {
@@ -69,6 +89,7 @@ it("REVERSE: a successful response is reported without reading its body and neve
       host: "provider.test:8443",
       provider: null,
       detail: "",
+      refusal: null,
     },
   ]);
   expect(await result.text()).toBe("streamed answer");

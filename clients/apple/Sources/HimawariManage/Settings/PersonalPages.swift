@@ -244,7 +244,7 @@ struct RefusedProviderRow: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(provider).font(.headline)
             if let refused = latest {
-                Text([M.refusalReason(refused.refusal), refused.foundDate.map(M.refusedAt)].compactMap { $0 }.joined(separator: " · "))
+                Text([M.refusalReason(refused.reason), refused.foundDate.map(M.refusedAt)].compactMap { $0 }.joined(separator: " · "))
                     .font(.footnote)
                     .foregroundStyle(Color.hmText)
                 if let checked = lastChecked {
@@ -255,6 +255,10 @@ struct RefusedProviderRow: View {
                 if let link = refused.link {
                     Link(M.fixAtProvider, destination: link)
                         .padding(.top, 2)
+                } else if refused.reason == .quotaExceeded {
+                    Text(M.topUpAtProvider(provider))
+                        .font(.footnote)
+                        .foregroundStyle(Color.hmText)
                 }
             }
         }

@@ -127,7 +127,7 @@ final class PersonalStoreTests: XCTestCase {
     }
 
     func testRecheckReplacesTheListWithTheServersAnswerSoARecoveredModelLeavesTheRefusedGroup() async throws {
-        let refused = ChatModel.Unavailable(provider: "magpie", httpStatus: 403, detail: "subscription has ended", foundAt: "2026-12-19T01:36:00Z", checkedAt: "2026-12-19T01:36:00Z")
+        let refused = ChatModel.Unavailable(provider: "magpie", reason: .refused, httpStatus: 403, detail: "subscription has ended", foundAt: "2026-12-19T01:36:00Z", checkedAt: "2026-12-19T01:36:00Z")
         let before = ChatModels(defaultRef: "main", options: [
             models.options[0],
             ChatModel(ref: "flash", name: "DeepSeek V4.1 Flash", provider: "magpie", thinkingLevels: ["off", "high"], unavailable: refused),

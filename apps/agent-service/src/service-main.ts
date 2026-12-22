@@ -3989,10 +3989,12 @@ export async function startTenantRuntime(
               ? undefined
               : {
                   provider: known.provider,
+                  reason: known.reason,
                   httpStatus: known.httpStatus,
                   detail: known.detail,
                 };
           },
+          recheck: (modelRef) => availability.recheck([modelRef]),
         },
         onModelResponse: (request, response) => {
           observeModelResponse(response);

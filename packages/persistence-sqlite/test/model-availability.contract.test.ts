@@ -50,24 +50,34 @@ describe("the record of models a provider refused", () => {
       ...scope,
       modelRef: "magpie:opencode-go/deepseek-v4.1-flash",
       provider: "opencode-go",
-      httpStatus: 403 as const,
+      reason: "refused" as const,
+      httpStatus: 403,
       detail: "The OpenCode Go subscription for this API key's workspace has ended.",
     };
     try {
       expect(await availability.list(scope)).toEqual([]);
       await availability.record({ ...refused, at: FOUND });
-      const again = await availability.record({ ...refused, httpStatus: 402, at: CHECKED });
+      const again = await availability.record({
+        ...refused,
+        reason: "quota_exceeded",
+        httpStatus: 400,
+        at: CHECKED,
+      });
       expect(again).toEqual({
         modelRef: refused.modelRef,
         provider: "opencode-go",
-        httpStatus: 402,
+        reason: "quota_exceeded",
+        httpStatus: 400,
         detail: refused.detail,
         foundAt: FOUND,
         checkedAt: CHECKED,
       });
       expect(await availability.list(scope)).toEqual([again]);
       await expect(
-        availability.record({ ...refused, httpStatus: 429 as never, at: FOUND }),
+        availability.record({ ...refused, httpStatus: 503, at: FOUND }),
+      ).rejects.toMatchObject({ code: "PORT_INVALID_OPERATION" });
+      await expect(
+        availability.record({ ...refused, reason: "busy" as never, at: FOUND }),
       ).rejects.toMatchObject({ code: "PORT_INVALID_OPERATION" });
       await expect(
         availability.record({ ...refused, detail: "x".repeat(401), at: FOUND }),

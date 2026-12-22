@@ -127,6 +127,13 @@ enum M {
         let time = date.formatted(.dateTime.hour().minute().locale(locale))
         return text("上次复查 \(time) · 还是不行", ja: "前回の確認 \(time)・まだ使えません", en: "Last checked \(time) · still refused")
     }
+    static func topUpAtProvider(_ provider: String) -> String {
+        text(
+            "去 \(provider) 那里充值或调高花费上限，也可以等它发下一期额度。",
+            ja: "\(provider) でチャージするか利用上限を上げてください。次の枠が付与されるのを待っても大丈夫です。",
+            en: "Add credit or raise the spend limit at \(provider), or wait for its next allowance."
+        )
+    }
     static var fixAtProvider: String { text("去处理", ja: "対処する", en: "Fix it") }
     static func refusedModels(_ count: Int) -> String {
         text("\(count) 个模型", ja: "\(count) 個のモデル", en: count == 1 ? "1 model" : "\(count) models")
@@ -141,9 +148,9 @@ enum M {
     static var refusedStatus: String { text("状态", ja: "状態", en: "Status") }
     static func refusedStatusValue(_ refused: ChatModel.Unavailable) -> String {
         text(
-            "用不了 · \(refused.provider) \(refusalShort(refused.refusal))（\(refused.httpStatus)）",
-            ja: "使えません・\(refused.provider) \(refusalShort(refused.refusal))（\(refused.httpStatus)）",
-            en: "Unavailable · \(refused.provider) \(refusalShort(refused.refusal)) (\(refused.httpStatus))"
+            "用不了 · \(refused.provider) \(refusalShort(refused.reason))（\(refused.httpStatus)）",
+            ja: "使えません・\(refused.provider) \(refusalShort(refused.reason))（\(refused.httpStatus)）",
+            en: "Unavailable · \(refused.provider) \(refusalShort(refused.reason)) (\(refused.httpStatus))"
         )
     }
     static var refusedFound: String { text("发现", ja: "確認", en: "Found") }

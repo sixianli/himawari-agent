@@ -31,7 +31,11 @@
 "process.refusal.refused" = "%@ が利用を拒否しました（よくあるのはプランの期限切れか未契約）";
 "process.refusal.gone" = "%@ がこのモデルはもうないと言っています";
 "process.refusal.words" = "提供元の原文";
-"process.refusal.open" = "提供元の原文を表示";
+"process.refusal.open" = "理由と対処方法を表示";
+"process.refusal.title" = "できなかった理由";
+"process.refusal.defaultAlso" = "%@。デフォルトのモデルも使えません";
+"process.refusal.fix" = "対処する";
+"process.refusal.topUp" = "%@ でチャージするか利用上限を上げてください。次の枠が付与されるのを待っても大丈夫です。使えるようになったら次のメッセージを送るだけで大丈夫です。";
 "process.failure.PI_CONTEXT_WINDOW_EXHAUSTED" = "会話が長すぎて、モデルが一度に読める量を超えました";
 "process.failure.PI_MODEL_ERROR" = "モデルがこのリクエストを受け付けませんでした";
 "process.failure.PI_TOOL_LOOP_DETECTED" = "同じ手順を繰り返したので止めました";

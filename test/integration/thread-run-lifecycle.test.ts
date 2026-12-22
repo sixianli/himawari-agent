@@ -3655,8 +3655,10 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         errorCode: "PI_MODEL_REFUSED",
         refusal: {
           provider: "opencode-go",
+          reason: "refused",
           httpStatus: 403,
           detail: "The OpenCode Go subscription has ended.",
+          defaultAlsoRefused: true,
         },
       },
     });
@@ -3664,8 +3666,10 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     expect(refused).toMatchObject({ phase: "failed", text: "PI_MODEL_REFUSED" });
     expect(JSON.parse(refused?.output ?? "")).toEqual({
       provider: "opencode-go",
+      reason: "refused",
       httpStatus: 403,
       detail: "The OpenCode Go subscription has ended.",
+      defaultAlsoRefused: true,
     });
     await setup.trace.record({
       ...scope,
@@ -3676,6 +3680,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         modelRef: "magpie:group/himawari-main",
         modelName: "自动",
         provider: "opencode-go",
+        reason: "refused",
         httpStatus: 403,
         thinkingLevel: "medium",
       },
@@ -3692,6 +3697,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       modelRef: "magpie:group/himawari-main",
       modelName: "自动",
       provider: "opencode-go",
+      reason: "refused",
       httpStatus: 403,
     });
     const callOnlyRef = await capture("call-only", {

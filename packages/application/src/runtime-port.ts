@@ -72,6 +72,7 @@ export type {
 } from "./ports/intelligence.js";
 export type { MemoryDates } from "./ports/memory-dates.js";
 export { memoryDateNote } from "./ports/memory-dates.js";
+export type { ModelRefusalReason } from "./ports/model-availability.js";
 export type {
   ModelInvocationAdmissionInput,
   ModelInvocationAdmissionPort,

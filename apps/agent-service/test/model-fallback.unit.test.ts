@@ -32,6 +32,7 @@ const NOW = "2026-12-19T03:00:00.000Z";
 const DEFAULT = "group/himawari-main";
 const CHOSEN = "opencode-go/deepseek-v4.1-flash";
 const WORKING = "claude-2/claude-sonnet-5-5";
+const CLAUDE = "claude-2/claude-opus-5-5";
 const ENDED = "The OpenCode Go subscription for this API key's workspace has ended.";
 const servers: Server[] = [];
 const directories: string[] = [];
@@ -53,21 +54,34 @@ const readBody = async (request: IncomingMessage) => {
 
 const sse = (data: unknown) => `data: ${JSON.stringify(data)}\n\n`;
 
-async function magpie(answer: (model: string) => number) {
+type Answer = number | { readonly status: number; readonly error: Record<string, unknown> };
+
+const CREDIT_USED_UP =
+  "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.";
+const OUT_OF_CREDIT: Answer = {
+  status: 400,
+  error: { type: "invalid_request_error", message: CREDIT_USED_UP },
+};
+
+async function magpie(answer: (model: string) => Answer) {
   const seen: { model: string; body: Record<string, unknown> }[] = [];
   const server = createServer(async (incoming, response) => {
     const body = JSON.parse(await readBody(incoming)) as Record<string, unknown>;
     const model = String(body["model"]);
     seen.push({ model, body });
     const provider = model.split("/")[0] ?? "magpie";
-    const status = answer(model);
+    const answered = answer(model);
+    const { status, error } =
+      typeof answered === "number"
+        ? { status: answered, error: { type: "permission_error", message: ENDED } }
+        : answered;
     if (status !== 200) {
       response.writeHead(status, {
         "content-type": "application/json",
         "x-magpie-provider": provider,
       });
       response.end(
-        JSON.stringify({ type: "error", error: { type: "permission_error", message: ENDED } }),
+        JSON.stringify({ type: "error", error, request_id: "req_011CSHoEeqs5C35K2UUqR7Fy" }),
       );
       return;
     }
@@ -198,7 +212,7 @@ function admission(scope: {
   };
 }
 
-async function world(answer: (model: string) => number) {
+async function world(answer: (model: string) => Answer) {
   const server = await magpie(answer);
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-model-fallback-"));
   directories.push(stateRoot);
@@ -215,18 +229,30 @@ async function world(answer: (model: string) => number) {
       descriptor(server.baseUrl, DEFAULT, 1, ["low", "medium"]),
       descriptor(server.baseUrl, CHOSEN, 2, ["low", "high"]),
       descriptor(server.baseUrl, WORKING, 3, []),
+      { ...descriptor(server.baseUrl, CLAUDE, 4, []), nativeApi: "anthropic-messages" },
     ],
     secretSource: { productionSuitable: true, resolve: async () => "loopback-fixture-key" },
   });
-  const availability = new ModelAvailability({
+  const probed: string[] = [];
+  const availability: ModelAvailability = new ModelAvailability({
     scope: { ownerId: "o", agentId: "a" },
     store: repository.modelAvailability(),
     catalog: () =>
-      [DEFAULT, CHOSEN, WORKING].map((model) => ({
+      [DEFAULT, CHOSEN, WORKING, CLAUDE].map((model) => ({
         ref: `magpie:${model}`,
         provider: model.startsWith("group/") ? null : (model.split("/")[0] ?? null),
       })),
-    probe: async () => undefined,
+    probe: async (modelRef) => {
+      const model = modelRef.slice("magpie:".length);
+      probed.push(model);
+      const answered = answer(model);
+      await availability.observe({
+        modelRef,
+        status: typeof answered === "number" ? answered : answered.status,
+        provider: null,
+        refusal: answered === 200 ? null : { reason: "refused", words: ENDED },
+      });
+    },
     now: () => NOW,
     redact: (text) => redactMachineSecrets(text),
     onFailure: (error) => {
@@ -254,11 +280,13 @@ async function world(answer: (model: string) => number) {
         return (
           known && {
             provider: known.provider,
+            reason: known.reason,
             httpStatus: known.httpStatus,
             detail: known.detail,
           }
         );
       },
+      recheck: (modelRef) => availability.recheck([modelRef]),
     },
   });
   let runs = 0;
@@ -287,6 +315,7 @@ async function world(answer: (model: string) => number) {
   };
   return {
     server,
+    probed,
     availability,
     turn,
     close: async () => {
@@ -375,15 +404,17 @@ describe("[ADR-0363-D6] a turn on a model the provider refuses is answered by th
         modelRef: `magpie:${DEFAULT}`,
         status: 403,
         provider: null,
-        detail: ENDED,
+        refusal: { reason: "refused", words: ENDED },
       });
       const events = await w.turn(CHOSEN, "high");
       expect(events.find(({ type }) => type === "runtime.failed")).toMatchObject({
         errorCode: "PI_MODEL_REFUSED",
         refusal: {
           provider: "opencode-go",
+          reason: "refused",
           httpStatus: 403,
-          detail: expect.stringContaining(ENDED),
+          detail: ENDED,
+          defaultAlsoRefused: true,
         },
       });
       expect(w.server.seen.map(({ model }) => model)).toEqual([CHOSEN]);
@@ -400,8 +431,128 @@ describe("[ADR-0363-D6] a turn on a model the provider refuses is answered by th
       expect(w.server.seen.map(({ model }) => model)).toEqual([CHOSEN, DEFAULT]);
       expect(events.find(({ type }) => type === "runtime.failed")).toMatchObject({
         errorCode: "PI_MODEL_QUOTA_EXCEEDED",
-        refusal: { provider: "group", httpStatus: 402, detail: expect.stringContaining(ENDED) },
+        refusal: {
+          provider: "group",
+          reason: "quota_exceeded",
+          httpStatus: 402,
+          detail: ENDED,
+          defaultAlsoRefused: true,
+        },
       });
+    } finally {
+      await w.close();
+    }
+  });
+
+  it.each([
+    ["over the Chat interface", WORKING],
+    ["over the Messages interface", CLAUDE],
+  ])(
+    "[ADR-0363-D1] switches when the chosen model's account is out of credit and answers 400 %s",
+    async (_name, chosen) => {
+      const w = await world((model) => (model === chosen ? OUT_OF_CREDIT : 200));
+      try {
+        const events = await w.turn(chosen, "off");
+        expect(events.at(-1)?.type, JSON.stringify(events)).toBe("runtime.completed");
+        expect(w.server.seen.map(({ model }) => model)).toEqual([chosen, DEFAULT]);
+        expect(substitutions(events)).toEqual([
+          expect.objectContaining({
+            chosenModelRef: `magpie:${chosen}`,
+            modelRef: `magpie:${DEFAULT}`,
+            provider: "claude-2",
+            reason: "quota_exceeded",
+            httpStatus: 400,
+          }),
+        ]);
+        expect(w.availability.unavailable(`magpie:${chosen}`)).toMatchObject({
+          reason: "quota_exceeded",
+          detail: CREDIT_USED_UP,
+        });
+      } finally {
+        await w.close();
+      }
+    },
+  );
+
+  it("[ADR-0363-D6] says both are out when the default model draws on the same spent account, and answers again once it is topped up", async () => {
+    let spent = true;
+    const w = await world(() => (spent ? OUT_OF_CREDIT : 200));
+    try {
+      const events = await w.turn(WORKING, "off");
+      expect(w.server.seen.map(({ model }) => model)).toEqual([WORKING, DEFAULT]);
+      expect(events.find(({ type }) => type === "runtime.failed")).toMatchObject({
+        errorCode: "PI_MODEL_QUOTA_EXCEEDED",
+        refusal: {
+          reason: "quota_exceeded",
+          httpStatus: 400,
+          detail: CREDIT_USED_UP,
+          defaultAlsoRefused: true,
+        },
+      });
+
+      const again = await w.turn(WORKING, "off");
+      expect(substitutions(again)).toEqual([]);
+      expect(again.find(({ type }) => type === "runtime.failed")).toMatchObject({
+        errorCode: "PI_MODEL_QUOTA_EXCEEDED",
+        refusal: { provider: "claude-2", defaultAlsoRefused: true },
+      });
+
+      spent = false;
+      w.server.seen.length = 0;
+      const recovered = await w.turn(WORKING, "off");
+      expect(recovered.at(-1)?.type).toBe("runtime.completed");
+      expect(w.server.seen.map(({ model }) => model)).toEqual([WORKING]);
+      expect(substitutions(recovered)).toEqual([]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("REVERSE: when the default model itself is the chosen one, the failure does not speak of a second model", async () => {
+    const w = await world(() => OUT_OF_CREDIT);
+    try {
+      const events = await w.turn(DEFAULT, "medium");
+      const failed = events.find(({ type }) => type === "runtime.failed");
+      expect(failed).toMatchObject({ refusal: { reason: "quota_exceeded" } });
+      expect((failed as { refusal?: object }).refusal).not.toHaveProperty("defaultAlsoRefused");
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("goes back to the chosen model by itself on the turn after its account works again", async () => {
+    let ended = true;
+    const w = await world((model) => (ended && model === CHOSEN ? 403 : 200));
+    try {
+      await w.turn(CHOSEN, "high");
+      ended = false;
+      const waiting = await w.turn(CHOSEN, "high");
+      expect(substitutions(waiting)).toHaveLength(1);
+      await w.availability.idle();
+      expect(w.probed).toEqual([CHOSEN]);
+      w.server.seen.length = 0;
+      const back = await w.turn(CHOSEN, "high");
+      expect(w.server.seen.map(({ model }) => model)).toEqual([CHOSEN]);
+      expect(substitutions(back)).toEqual([]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("asks a default model that was refused earlier once more before saying both are out", async () => {
+    const w = await world((model) => (model === CHOSEN ? 403 : 200));
+    try {
+      await w.availability.observe({
+        modelRef: `magpie:${DEFAULT}`,
+        status: 403,
+        provider: null,
+        refusal: { reason: "refused", words: ENDED },
+      });
+      const events = await w.turn(CHOSEN, "high");
+      expect(events.at(-1)?.type, JSON.stringify(events)).toBe("runtime.completed");
+      expect(w.probed).toContain(DEFAULT);
+      expect(w.server.seen.map(({ model }) => model)).toEqual([CHOSEN, DEFAULT]);
+      expect(substitutions(events)).toHaveLength(1);
     } finally {
       await w.close();
     }

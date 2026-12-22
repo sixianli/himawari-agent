@@ -28,7 +28,7 @@ struct ModelSubstitutionLine: View {
             "chat.model.substituted",
             substitution.chosenModelName,
             substitution.provider,
-            reason(substitution.refusal),
+            reason(substitution.reason),
             substitution.modelName
         )
     }

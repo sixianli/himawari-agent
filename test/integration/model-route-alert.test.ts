@@ -29,6 +29,7 @@ import {
 import { RuntimeHealthModel } from "@himawari-agent/platform-node";
 import { ConfiguredPiModelBindingPort, PiAgentRuntimeAdapter } from "@himawari-agent/runtime-pi";
 import { afterEach, describe, expect, it } from "vitest";
+import { ModelAvailability } from "../../apps/agent-service/src/model-availability.ts";
 import {
   MODEL_ROUTE_ALERT_AFTER_MS,
   type ModelRouteAnnouncement,
@@ -69,13 +70,15 @@ afterEach(async () => {
 const later = (milliseconds: number) => new Date(Date.parse(clock) + milliseconds).toISOString();
 
 async function gateway() {
-  const state = { refuseWith: 0, requests: 0 };
+  const state = { refuseWith: 0, words: "subscription ended", requests: 0 };
   const server = createServer(async (incoming, response) => {
     for await (const _chunk of incoming);
     state.requests += 1;
     if (state.refuseWith !== 0) {
       response.writeHead(state.refuseWith, { "content-type": "application/json" });
-      response.end(JSON.stringify({ error: { message: "subscription ended" } }));
+      response.end(
+        JSON.stringify({ error: { type: "invalid_request_error", message: state.words } }),
+      );
       return;
     }
     response.writeHead(200, { "content-type": "text/event-stream" });
@@ -223,6 +226,15 @@ async function startHimawari() {
     return monitor;
   };
   let monitor = startMonitor();
+  const availability = new ModelAvailability({
+    scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
+    store: repository.modelAvailability(),
+    catalog: () => [{ ref: "loopback-chat", provider: "claude-2" }],
+    probe: async () => undefined,
+    now: () => clock,
+    redact: (words) => words,
+    onFailure: (error) => failures.push(error),
+  });
   let turn = 0;
   const adapter = new PiAgentRuntimeAdapter({
     egress: testModelEgress(),
@@ -263,6 +275,9 @@ async function startHimawari() {
         registry: [{ ...descriptor, ...admissionCost }],
       }),
     logicalSlot: (_request, ordinal) => `turn-${turn}:${ordinal}`,
+    onModelResponse: (_request, response) => {
+      void availability.observe(response);
+    },
   });
   const request = {
     ownerId: OWNER_ID,
@@ -358,7 +373,7 @@ describe("model status follows real model calls and pushes once on outage and re
       const alertedAt = clock;
       await himawari.tick();
       expect(himawari.announcements).toEqual([
-        { state: "down", since: outageStartedAt, httpStatus: 403 },
+        { state: "down", since: outageStartedAt, httpStatus: 403, quotaExceeded: false },
       ]);
       expect(himawari.modelStatus()).toEqual({
         status: "unavailable",
@@ -398,6 +413,34 @@ describe("model status follows real model calls and pushes once on outage and re
       expect(himawari.alertRow()).toEqual([
         { state: "up", since: outageStartedAt, httpStatus: 403 },
       ]);
+      expect(himawari.failures).toEqual([]);
+    } finally {
+      await himawari.close();
+    }
+  });
+
+  it("[ADR-0363-D7] says in the status and the push that the quota is used up when the provider answers 400 for it", async () => {
+    const himawari = await startHimawari();
+    try {
+      himawari.gateway.refuseWith = 400;
+      himawari.gateway.words =
+        "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.";
+      const since = clock;
+      expect(await himawari.chat()).toBe("runtime.failed");
+      expect(himawari.modelStatus()).toMatchObject({ reasonCode: "MODEL_SERVICE_QUOTA_EXCEEDED" });
+      clock = later(MODEL_ROUTE_ALERT_AFTER_MS);
+      await himawari.tick();
+      expect(himawari.announcements).toEqual([
+        { state: "down", since, httpStatus: 400, quotaExceeded: true },
+      ]);
+
+      himawari.gateway.words = "messages.1.content.0.type: Input should be 'thinking'";
+      himawari.gateway.refuseWith = 0;
+      expect(await himawari.chat()).toBe("runtime.completed");
+      himawari.gateway.refuseWith = 400;
+      clock = later(60_000);
+      expect(await himawari.chat()).toBe("runtime.failed");
+      expect(himawari.modelStatus()).toMatchObject({ reasonCode: "MODEL_SERVICE_REFUSED_400" });
       expect(himawari.failures).toEqual([]);
     } finally {
       await himawari.close();

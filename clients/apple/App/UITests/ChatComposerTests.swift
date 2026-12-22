@@ -283,6 +283,8 @@ final class ChatComposerTests: XCTestCase {
         let words = app.descendants(matching: .any)["chat.process.providerWords"].firstMatch
         XCTAssertTrue(words.waitForExistence(timeout: 10), "tapping the refused turn does not open the provider's words")
         XCTAssertTrue(words.label.contains("subscription for this API key's workspace has ended"), "the page does not quote the provider: \(words.label)")
+        XCTAssertTrue(app.descendants(matching: .any)["chat.process.fix"].exists, "the provider's own link is not offered")
+        XCTAssertFalse(app.descendants(matching: .any)["chat.process.topUp"].exists, "a refusal that is not about the quota tells the owner to add credit")
         attachScreenshot("provider words", app: app)
 
         let plain = DemoApp.launch("16-chat-states-10-failed")
@@ -290,6 +292,19 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertTrue(failed.waitForExistence(timeout: 10), "the plain failed turn did not open")
         XCTAssertFalse(failed.isEnabled, "a failure without provider words or steps offers something to open")
         XCTAssertFalse(failed.label.contains("opencode-go"), "a failure without a refusal names a provider: \(failed.label)")
+    }
+
+    func testAUsedUpQuotaSaysSoAndWhereToFixItAndThatTheDefaultModelIsOutToo() {
+        let app = DemoApp.launch("next-19-chat-model-quota-used-up")
+        let line = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "claude-2 说要付费或额度用完，默认模型也用不了")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "a turn refused for a used-up quota does not say so, or hides that the default model is out too")
+        attachScreenshot("quota used up", app: app)
+        line.tap()
+        let topUp = app.descendants(matching: .any)["chat.process.topUp"].firstMatch
+        XCTAssertTrue(topUp.waitForExistence(timeout: 10), "the page does not say where to fix it")
+        XCTAssertTrue(topUp.label.contains("去 claude-2 那里充值或调高花费上限"), "the page does not name where to add credit: \(topUp.label)")
+        XCTAssertFalse(app.descendants(matching: .any)["chat.process.fix"].exists, "a link is offered although the provider gave none")
+        attachScreenshot("where to add credit", app: app)
     }
 
     func testAChangedFileOffersItsChangesWithCountsAndAFreshFileDoesNot() {

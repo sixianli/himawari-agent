@@ -1,8 +1,8 @@
 import {
-  isModelUnavailableStatus,
   MODEL_UNAVAILABLE_DETAIL_LIMIT,
   type ModelAvailabilityScope,
   type ModelAvailabilityStorePort,
+  type ModelRefusalReason,
   type ModelUnavailability,
 } from "@himawari-agent/application";
 
@@ -15,7 +15,10 @@ export interface ModelAnswer {
   readonly modelRef: string;
   readonly status: number;
   readonly provider: string | null;
-  readonly detail: string;
+  readonly refusal: {
+    readonly reason: ModelRefusalReason | null;
+    readonly words: string;
+  } | null;
 }
 
 export type ModelProbe = (modelRef: string) => Promise<void>;
@@ -32,7 +35,18 @@ export interface ModelAvailabilityOptions {
 }
 
 const GATEWAY_PROVIDER = "magpie";
-const ACCOUNT_STATUSES: ReadonlySet<number> = new Set([401, 402, 403]);
+const ACCOUNT_REASONS: ReadonlySet<ModelRefusalReason> = new Set([
+  "key_rejected",
+  "quota_exceeded",
+  "refused",
+]);
+
+function shortened(words: string): string {
+  if (words.length <= MODEL_UNAVAILABLE_DETAIL_LIMIT) return words;
+  const kept = words.slice(0, MODEL_UNAVAILABLE_DETAIL_LIMIT - 1);
+  const lastSpace = kept.search(/\s\S*$/u);
+  return `${(lastSpace > 0 ? kept.slice(0, lastSpace) : kept).trimEnd()}…`;
+}
 
 export class ModelAvailability {
   readonly #options: ModelAvailabilityOptions;
@@ -107,19 +121,21 @@ export class ModelAvailability {
       this.#known.delete(answer.modelRef);
       return;
     }
-    if (!isModelUnavailableStatus(answer.status)) return;
+    const reason = answer.refusal?.reason ?? null;
+    if (answer.refusal === null || reason === null) return;
     const wasKnown = this.#known.has(answer.modelRef);
     const provider = this.#providerOf(answer);
     const recorded = await store.record({
       ...scope,
       modelRef: answer.modelRef,
       provider,
+      reason,
       httpStatus: answer.status,
-      detail: this.#options.redact(answer.detail).slice(0, MODEL_UNAVAILABLE_DETAIL_LIMIT),
+      detail: shortened(this.#options.redact(answer.refusal.words)),
       at: this.#options.now(),
     });
     this.#known.set(answer.modelRef, recorded);
-    if (mayCheckProvider && !wasKnown && ACCOUNT_STATUSES.has(answer.status))
+    if (mayCheckProvider && !wasKnown && ACCOUNT_REASONS.has(reason))
       this.#checkProvider(provider, answer.modelRef);
   }
 

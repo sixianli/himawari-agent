@@ -31,7 +31,11 @@
 "process.refusal.refused" = "%@ refused (often an ended or missing plan)";
 "process.refusal.gone" = "%@ says this model is gone";
 "process.refusal.words" = "What the provider said";
-"process.refusal.open" = "Show what the provider said";
+"process.refusal.open" = "Show why and how to fix it";
+"process.refusal.title" = "Why it didn't finish";
+"process.refusal.defaultAlso" = "%@, and the default model is unavailable too";
+"process.refusal.fix" = "Fix it";
+"process.refusal.topUp" = "Add credit or raise the spend limit at %@, or wait for its next allowance. Once it's back, just send your next message.";
 "process.failure.PI_CONTEXT_WINDOW_EXHAUSTED" = "the conversation is longer than the model can read at once";
 "process.failure.PI_MODEL_ERROR" = "the model refused this request";
 "process.failure.PI_TOOL_LOOP_DETECTED" = "it kept repeating the same step, so it stopped";

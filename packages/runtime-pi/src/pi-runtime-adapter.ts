@@ -50,6 +50,7 @@ import type {
   ModelInvocationPermit,
   ModelInvocationPricing,
   ModelInvocationUsage,
+  ModelRefusalReason,
   ModelRequestTextKeeperPort,
   ModelUsageStorePort,
   OwnerTimeZoneReader,
@@ -141,6 +142,7 @@ import {
   type PiToolRefusalLimits,
 } from "./pi-tool-progress-guard.js";
 import { promptCatalogVersion } from "./prompt-catalog-version.js";
+import { readProviderRefusal } from "./provider-refusal.js";
 import {
   observeProviderAcceptance,
   observeProviderResponses,
@@ -252,6 +254,7 @@ export interface PiRuntimeResourcePort {
 export interface PiModelFallback {
   readonly fallbackRef: () => string | undefined;
   readonly unavailable: (modelRef: string) => Promise<RuntimeModelRefusal | undefined>;
+  readonly recheck: (modelRef: string) => Promise<void>;
 }
 
 export interface PiAgentRuntimeAdapterDependencies {
@@ -593,34 +596,63 @@ function providerStatusOf(errorMessage: string | undefined): string | undefined 
   );
 }
 
-function modelFailureCode(errorMessage: string | undefined): string {
+const MODEL_REFUSAL_CODES: Readonly<Record<ModelRefusalReason, string>> = {
+  key_rejected: "PI_MODEL_KEY_REJECTED",
+  quota_exceeded: "PI_MODEL_QUOTA_EXCEEDED",
+  refused: "PI_MODEL_REFUSED",
+  gone: "PI_MODEL_GONE",
+};
+const MODEL_REFUSAL_FAILURES: ReadonlySet<string> = new Set(Object.values(MODEL_REFUSAL_CODES));
+
+function modelRefusalOf(
+  errorMessage: string | undefined,
+  answered: ModelResponse | undefined,
+): ModelRefusalReason | null {
+  const status = providerStatusOf(errorMessage);
+  if (status === undefined) return null;
+  return answered?.refusal != null && String(answered.status) === status
+    ? answered.refusal.reason
+    : readProviderRefusal(Number(status), "").reason;
+}
+
+function modelFailureCode(
+  errorMessage: string | undefined,
+  answered: ModelResponse | undefined,
+): string {
   if (errorMessage === PI_CONTEXT_WINDOW_EXHAUSTED) return PI_CONTEXT_WINDOW_EXHAUSTED;
+  const refused = modelRefusalOf(errorMessage, answered);
+  if (refused !== null) return MODEL_REFUSAL_CODES[refused];
   const status = providerStatusOf(errorMessage);
   if (status === "429") return "PI_MODEL_RATE_LIMITED";
-  if (status === "401") return "PI_MODEL_KEY_REJECTED";
-  if (status === "402") return "PI_MODEL_QUOTA_EXCEEDED";
-  if (status === "403") return "PI_MODEL_REFUSED";
-  if (status === "404" || status === "410") return "PI_MODEL_GONE";
   if (status !== undefined && Number(status) >= 500 && Number(status) <= 599)
     return "PI_MODEL_UNAVAILABLE";
   return "PI_MODEL_ERROR";
 }
 
-const MODEL_REFUSAL_CODES: ReadonlySet<string> = new Set([
-  "PI_MODEL_KEY_REJECTED",
-  "PI_MODEL_QUOTA_EXCEEDED",
-  "PI_MODEL_REFUSED",
-  "PI_MODEL_GONE",
-]);
+async function stillUnavailable(fallback: PiModelFallback, modelRef: string): Promise<boolean> {
+  if ((await fallback.unavailable(modelRef)) === undefined) return false;
+  await fallback.recheck(modelRef);
+  return (await fallback.unavailable(modelRef)) !== undefined;
+}
 
 async function withProviderWords(
   event: RuntimeEvent,
   fallback: PiModelFallback | undefined,
-  modelRef: string,
+  chosenModelRef: string,
+  servingModelRef: string,
 ): Promise<RuntimeEvent> {
-  if (event.type !== "runtime.failed" || !MODEL_REFUSAL_CODES.has(event.errorCode)) return event;
-  const refusal = await fallback?.unavailable(modelRef);
-  return refusal === undefined ? event : { ...event, refusal };
+  if (event.type !== "runtime.failed" || !MODEL_REFUSAL_FAILURES.has(event.errorCode)) return event;
+  const refusal = await fallback?.unavailable(servingModelRef);
+  if (fallback === undefined || refusal === undefined) return event;
+  const defaultRef = fallback.fallbackRef();
+  const defaultAlsoRefused =
+    defaultRef !== undefined &&
+    defaultRef !== chosenModelRef &&
+    (defaultRef === servingModelRef || (await fallback.unavailable(defaultRef)) !== undefined);
+  return {
+    ...event,
+    refusal: defaultAlsoRefused ? { ...refusal, defaultAlsoRefused: true } : refusal,
+  };
 }
 
 function loggableModelFailure(errorMessage: string | undefined): string {
@@ -1038,8 +1070,6 @@ function deferredPiStream(
   return output;
 }
 
-const FALLBACK_STATUSES: ReadonlySet<string> = new Set(["401", "402", "403", "404", "410"]);
-
 async function fallbackAtStart(
   fallback: PiModelFallback | undefined,
   chosenModelRef: string,
@@ -1050,6 +1080,7 @@ async function fallbackAtStart(
   const fallbackRef = fallback.fallbackRef();
   if (fallbackRef === undefined || fallbackRef === chosenModelRef) return undefined;
   if ((await fallback.unavailable(fallbackRef)) !== undefined) return undefined;
+  void fallback.recheck(chosenModelRef).catch(() => undefined);
   return { modelRef: fallbackRef, refused };
 }
 
@@ -1095,6 +1126,7 @@ function forwardThrough(binding: PiModelBinding): PiStreamFunction {
 function withFallbackOnRefusal(
   first: AssistantMessageEventStream,
   model: Model<Api>,
+  refused: (errorMessage: string | undefined) => boolean,
   fallback: () => Promise<AssistantMessageEventStream | undefined>,
 ): AssistantMessageEventStream {
   const output = createAssistantMessageEventStream();
@@ -1112,10 +1144,7 @@ function withFallbackOnRefusal(
           continue;
         }
         deciding = false;
-        if (
-          event.type === "error" &&
-          FALLBACK_STATUSES.has(providerStatusOf(event.error.errorMessage) ?? "")
-        ) {
+        if (event.type === "error" && refused(event.error.errorMessage)) {
           const replacement = await fallback().catch(() => undefined);
           if (replacement !== undefined) {
             for await (const next of replacement) output.push(next);
@@ -1716,6 +1745,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     let turnIndex = 0;
     let messageSequence = 0;
     let servedModel: string | undefined;
+    let lastModelResponse: ModelResponse | undefined;
     const runLog: RunLogPointers = { assistantRef: undefined, toolEndedAt: new Map() };
     let finalAssistant: AssistantMessage | undefined;
     const answeredTexts: string[] = [];
@@ -1775,6 +1805,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             modelRef: startOn.modelRef,
             modelName: binding.model.name,
             provider: startOn.refused.provider,
+            reason: startOn.refused.reason,
             httpStatus: startOn.refused.httpStatus,
             thinkingLevel: request.thinkingLevel ?? "off",
             occurredAt: this.now(),
@@ -2269,7 +2300,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               this.#dependencies.usage,
               bundle?.redactionRuleset,
               summaryContext ? "compaction" : "chat",
-              this.#dependencies.onModelResponse,
+              (answeredRequest, response) => {
+                lastModelResponse = response;
+                this.#dependencies.onModelResponse?.(answeredRequest, response);
+              },
               () => this.#runsCancelledForGood.has(request.runId),
             );
           const replacement = substitute;
@@ -2282,14 +2316,16 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             );
           const first = await admit(binding, model, options, forward);
           if (fallback === undefined || startOn !== undefined) return first;
-          return withFallbackOnRefusal(first, model, async () => {
+          const refusedOnce = (errorMessage: string | undefined) =>
+            modelRefusalOf(errorMessage, lastModelResponse) !== null;
+          return withFallbackOnRefusal(first, model, refusedOnce, async () => {
             const refused = await fallback.unavailable(request.modelRef);
             const fallbackRef = fallback.fallbackRef();
             if (
               refused === undefined ||
               fallbackRef === undefined ||
               fallbackRef === request.modelRef ||
-              (await fallback.unavailable(fallbackRef)) !== undefined
+              (await stillUnavailable(fallback, fallbackRef))
             )
               return undefined;
             const target = await this.#dependencies.models.resolve(fallbackRef);
@@ -2304,6 +2340,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                 modelRef: fallbackRef,
                 modelName: target.model.name,
                 provider: refused.provider,
+                reason: refused.reason,
                 httpStatus: refused.httpStatus,
                 thinkingLevel: fittedThinkingLevel(target.model, request.thinkingLevel),
                 occurredAt: this.now(),
@@ -2599,6 +2636,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               servedModel = undefined;
               return answered;
             },
+            lastModelResponse,
             observed.occurredAt,
             runLog,
             observed.historyWrite,
@@ -2610,7 +2648,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               (mappedEvent.type === "runtime.failed" || mappedEvent.type === "runtime.cancelled")
             )
               continue;
-            await emit(await withProviderWords(mappedEvent, fallback, servingModelRef));
+            await emit(
+              await withProviderWords(mappedEvent, fallback, chosenModelRef, servingModelRef),
+            );
           }
           settled ||= mapped.settled;
           failed ||= mapped.failed;
@@ -3161,6 +3201,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     currentTurnIndex: () => number,
     nextMessageSequence: () => number,
     takeServedModel: () => string | undefined,
+    answered: ModelResponse | undefined,
     now: string,
     runLog: RunLogPointers,
     historyWrite: Promise<RuntimeHistoryReference | undefined> | undefined,
@@ -3238,7 +3279,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           occurredAt: now,
         });
         if (ended && role === "assistant" && event.message.stopReason === "error") {
-          const code = modelFailureCode(event.message.errorMessage);
+          const code = modelFailureCode(event.message.errorMessage, answered);
           this.#dependencies.onModelStreamFailed?.(request, {
             code,
             message: loggableModelFailure(event.message.errorMessage),

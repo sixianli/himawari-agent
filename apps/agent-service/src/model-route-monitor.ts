@@ -11,7 +11,12 @@ import type { ModelRouteHealth } from "./model-route-probe.js";
 export const MODEL_ROUTE_ALERT_AFTER_MS = 5 * 60_000;
 
 export type ModelRouteAnnouncement =
-  | { readonly state: "down"; readonly since: string; readonly httpStatus: number | null }
+  | {
+      readonly state: "down";
+      readonly since: string;
+      readonly httpStatus: number | null;
+      readonly quotaExceeded: boolean;
+    }
   | { readonly state: "up"; readonly since: string; readonly recoveredAt: string };
 
 export interface ModelRouteMonitorOptions {
@@ -32,15 +37,17 @@ const healthy: ModelRouteHealth = Object.freeze({
   reasonCode: null,
 });
 
+function refusalReasonCode({ httpStatus, quotaExceeded }: ModelRouteOutage): string {
+  if (quotaExceeded) return "MODEL_SERVICE_QUOTA_EXCEEDED";
+  return httpStatus === null ? "MODEL_SERVICE_REFUSED" : `MODEL_SERVICE_REFUSED_${httpStatus}`;
+}
+
 function rejectedHealth(outage: ModelRouteOutage, alert: ModelRouteAlert | null): ModelRouteHealth {
   return Object.freeze({
     name: "model-provider",
     required: false,
     status: "unavailable",
-    reasonCode:
-      outage.httpStatus === null
-        ? "MODEL_SERVICE_REFUSED"
-        : `MODEL_SERVICE_REFUSED_${outage.httpStatus}`,
+    reasonCode: refusalReasonCode(outage),
     since: outage.since,
     alertedAt: sameOutage(alert, outage.since) ? (alert?.notifiedAt ?? null) : null,
   });
@@ -129,7 +136,12 @@ export class ModelRouteMonitor {
       const now = Date.parse(this.#options.now());
       if (now < due) return this.#schedule(due, now);
       this.#cancelTimer();
-      await this.#announce({ state: "down", since: outage.since, httpStatus: outage.httpStatus });
+      await this.#announce({
+        state: "down",
+        since: outage.since,
+        httpStatus: outage.httpStatus,
+        quotaExceeded: outage.quotaExceeded,
+      });
       this.#alert = await store.recordAlert({
         ...scope,
         state: "down",

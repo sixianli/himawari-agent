@@ -31,7 +31,11 @@
 "process.refusal.refused" = "%@ 拒绝使用（常见是套餐到期或没开通）";
 "process.refusal.gone" = "%@ 说这个模型没了";
 "process.refusal.words" = "供应商原话";
-"process.refusal.open" = "点开看供应商原话";
+"process.refusal.open" = "点开看原因和怎么处理";
+"process.refusal.title" = "为什么没做成";
+"process.refusal.defaultAlso" = "%@，默认模型也用不了";
+"process.refusal.fix" = "去处理";
+"process.refusal.topUp" = "去 %@ 那里充值或调高花费上限，也可以等它发下一期额度。好了以后直接发下一条消息，不用改别的。";
 "process.failure.PI_CONTEXT_WINDOW_EXHAUSTED" = "对话太长，超出模型一次能读的长度";
 "process.failure.PI_MODEL_ERROR" = "模型拒绝了这次请求";
 "process.failure.PI_TOOL_LOOP_DETECTED" = "一直重复同一个步骤，停下了";

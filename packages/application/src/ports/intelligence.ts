@@ -2,6 +2,7 @@ import type { AgentId, OwnerId, RunId, SessionId, ThreadId, TurnId } from "@hima
 import type { CorrelationId, DataClassification, JsonObject, PayloadRef } from "./common.js";
 import type { ProductContextBlockKind } from "./context-projection.js";
 import type { MemoryDates } from "./memory-dates.js";
+import type { ModelRefusalReason } from "./model-availability.js";
 import type { RunExecutionLeaseClaim } from "./run-dispatch.js";
 import type { ToolResultOutcome } from "./run-observations.js";
 
@@ -192,8 +193,10 @@ export type RuntimeSuccessfulOutput =
 
 export interface RuntimeModelRefusal {
   readonly provider: string;
+  readonly reason: ModelRefusalReason;
   readonly httpStatus: number;
   readonly detail: string;
+  readonly defaultAlsoRefused?: true;
 }
 
 export type RuntimeEvent =
@@ -234,6 +237,7 @@ export type RuntimeEvent =
       readonly modelRef: string;
       readonly modelName: string;
       readonly provider: string;
+      readonly reason: ModelRefusalReason;
       readonly httpStatus: number;
       readonly thinkingLevel: string;
       readonly occurredAt: string;

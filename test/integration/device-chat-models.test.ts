@@ -210,7 +210,7 @@ describe("[MODELS] the model the owner picks on the phone", () => {
               modelRef,
               status: answers.get(modelRef) ?? 200,
               provider: null,
-              detail: REFUSAL,
+              refusal: answers.has(modelRef) ? { reason: "refused", words: REFUSAL } : null,
             });
           },
         },
@@ -224,7 +224,7 @@ describe("[MODELS] the model the owner picks on the phone", () => {
         modelRef: "deepseek-flash",
         status: 403,
         provider: "opencode-go",
-        detail: REFUSAL,
+        refusal: { reason: "refused", words: REFUSAL },
       });
       await availability.idle();
       expect(probed).toEqual(["public-only"]);
@@ -233,6 +233,7 @@ describe("[MODELS] the model the owner picks on the phone", () => {
       expect(unavailableRefs(listed)).toEqual(["deepseek-flash", "public-only"]);
       expect(listed.options.find(({ ref }) => ref === "deepseek-flash")?.unavailable).toEqual({
         provider: "opencode-go",
+        reason: "refused",
         httpStatus: 403,
         detail: REFUSAL,
         foundAt: "2026-11-12T00:00:00.000Z",
@@ -261,7 +262,7 @@ describe("[MODELS] the model the owner picks on the phone", () => {
         modelRef: "public-only",
         status: 200,
         provider: "opencode-go",
-        detail: "",
+        refusal: null,
       });
       expect(unavailableRefs(await models(h, client))).toEqual([]);
       expect(await h.repository.modelAvailability().list({ ownerId, agentId })).toEqual([]);
@@ -280,7 +281,7 @@ describe("[MODELS] the model the owner picks on the phone", () => {
               modelRef,
               status: 403,
               provider: null,
-              detail: REFUSAL,
+              refusal: { reason: "refused", words: REFUSAL },
             });
           },
         },
@@ -293,7 +294,10 @@ describe("[MODELS] the model the owner picks on the phone", () => {
           modelRef: "deepseek-flash",
           status,
           provider: "opencode-go",
-          detail: "messages.1.content.0.type: Input should be 'thinking'",
+          refusal: {
+            reason: null,
+            words: "messages.1.content.0.type: Input should be 'thinking'",
+          },
         });
       await availability.idle();
       expect(probed).toEqual([]);

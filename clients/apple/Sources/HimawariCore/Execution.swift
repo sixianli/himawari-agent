@@ -201,16 +201,20 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
 public struct RunFailure: Sendable, Equatable {
     public struct Refusal: Sendable, Equatable, Decodable {
         public let provider: String
+        public let reason: ModelRefusal
         public let httpStatus: Int
         public let detail: String
+        public let defaultAlsoRefused: Bool
 
-        public init(provider: String, httpStatus: Int, detail: String) {
+        public init(provider: String, reason: ModelRefusal, httpStatus: Int, detail: String, defaultAlsoRefused: Bool) {
             self.provider = provider
+            self.reason = reason
             self.httpStatus = httpStatus
             self.detail = detail
+            self.defaultAlsoRefused = defaultAlsoRefused
         }
 
-        public var reason: ModelRefusal { ModelRefusal(httpStatus: httpStatus) }
+        public var link: URL? { ModelRefusal.link(in: detail) }
     }
 
     public let code: String
@@ -243,20 +247,20 @@ public struct ModelSubstitution: Sendable, Equatable, Decodable {
     public let modelRef: String
     public let modelName: String
     public let provider: String
+    public let reason: ModelRefusal
     public let httpStatus: Int
 
-    public init(chosenModelRef: String, chosenModelName: String, modelRef: String, modelName: String, provider: String, httpStatus: Int) {
+    public init(chosenModelRef: String, chosenModelName: String, modelRef: String, modelName: String, provider: String, reason: ModelRefusal, httpStatus: Int) {
         self.chosenModelRef = chosenModelRef
         self.chosenModelName = chosenModelName
         self.modelRef = modelRef
         self.modelName = modelName
         self.provider = provider
+        self.reason = reason
         self.httpStatus = httpStatus
     }
 
     public static let recordName = "runtime.model_substituted"
-
-    public var refusal: ModelRefusal { ModelRefusal(httpStatus: httpStatus) }
 
     public static func last(in records: [ExecutionRecord]) -> ModelSubstitution? {
         records

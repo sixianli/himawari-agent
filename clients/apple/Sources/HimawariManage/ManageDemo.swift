@@ -433,7 +433,7 @@ enum ManageDemo {
 
     @MainActor static func personalStore(refused: Bool = false) -> PersonalStore {
         let ended = ChatModel.Unavailable(
-            provider: "opencode-go", httpStatus: 403,
+            provider: "opencode-go", reason: .refused, httpStatus: 403,
             detail: "Your subscription has ended. Renew at https://opencode.ai/console to keep using these models.",
             foundAt: "2026-11-26T07:27:00.000Z", checkedAt: "2026-11-26T07:58:00.000Z"
         )

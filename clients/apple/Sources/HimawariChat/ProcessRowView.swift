@@ -97,14 +97,14 @@ public struct ProcessRowView: View {
         case let .stopped(steps, _):
             summary(icon: .stop, text: L.text("process.stopped"), steps: steps)
         case let .failed(steps, _, failure):
-            summary(icon: .alertCircle, text: Self.failedText(failure), steps: steps, providerWords: failure?.refusal?.detail ?? "")
+            summary(icon: .alertCircle, text: Self.failedText(failure), steps: steps, refusal: failure?.refusal)
         case let .unconfirmed(steps):
             summary(icon: .alertCircle, text: L.text(steps.isEmpty ? "process.unconfirmed" : "process.unconfirmedWithSteps"), steps: steps)
         }
     }
 
-    private func summary(icon: IconName, text: String, steps: [ProcessStep], providerWords: String = "") -> some View {
-        let opens = !steps.isEmpty || !providerWords.isEmpty
+    private func summary(icon: IconName, text: String, steps: [ProcessStep], refusal: RunFailure.Refusal? = nil) -> some View {
+        let opens = !steps.isEmpty || refusal != nil
         return Button {
             showingSteps = true
         } label: {
@@ -124,7 +124,7 @@ public struct ProcessRowView: View {
         .disabled(!opens)
         .accessibilityHint(Text(L.text(steps.isEmpty ? "process.refusal.open" : "process.expand")))
         .sheet(isPresented: $showingSteps) {
-            ProcessStepsSheet(steps: steps, providerWords: providerWords) { showingSteps = false }
+            ProcessStepsSheet(steps: steps, refusal: refusal) { showingSteps = false }
                 .onAppear { Haptics.shared.report(.sheetSettled) }
                 .presentationDetents([.medium, .large])
                 .presentationCornerRadius(DesignTokens.Radius.sheetTop)
@@ -147,6 +147,11 @@ public struct ProcessRowView: View {
     }
 
     static func refusedText(_ refusal: RunFailure.Refusal) -> String {
+        let reason = refusedReason(refusal)
+        return refusal.defaultAlsoRefused ? L.format("process.refusal.defaultAlso", reason) : reason
+    }
+
+    private static func refusedReason(_ refusal: RunFailure.Refusal) -> String {
         switch refusal.reason {
         case .keyRejected: L.format("process.refusal.keyRejected", refusal.provider)
         case .quotaExceeded: L.format("process.refusal.quotaExceeded", refusal.provider)
@@ -162,21 +167,31 @@ public struct ProcessRowView: View {
 
 struct ProcessStepsSheet: View {
     let steps: [ProcessStep]
-    var providerWords: String = ""
+    var refusal: RunFailure.Refusal? = nil
     let close: () -> Void
 
     var body: some View {
         NavigationStack {
             List {
-                if !providerWords.isEmpty {
-                    Section {
-                        Text(providerWords)
-                            .foregroundStyle(Color.hmText)
-                            .textSelection(.enabled)
+                if let refusal {
+                    if let link = refusal.link {
+                        Link(L.text("process.refusal.fix"), destination: link)
                             .listRowBackground(Color.hmSurface)
-                            .accessibilityIdentifier("chat.process.providerWords")
-                    } header: {
-                        if !steps.isEmpty {
+                            .accessibilityIdentifier("chat.process.fix")
+                    } else if refusal.reason == .quotaExceeded {
+                        Text(L.format("process.refusal.topUp", refusal.provider))
+                            .foregroundStyle(Color.hmText)
+                            .listRowBackground(Color.hmSurface)
+                            .accessibilityIdentifier("chat.process.topUp")
+                    }
+                    if !refusal.detail.isEmpty {
+                        Section {
+                            Text(refusal.detail)
+                                .foregroundStyle(Color.hmText)
+                                .textSelection(.enabled)
+                                .listRowBackground(Color.hmSurface)
+                                .accessibilityIdentifier("chat.process.providerWords")
+                        } header: {
                             Text(L.text("process.refusal.words")).foregroundStyle(Color.hmText)
                         }
                     }
@@ -198,7 +213,7 @@ struct ProcessStepsSheet: View {
             .backgroundListStyle()
             .scrollContentBackground(.hidden)
             .background(Color.hmBackground)
-            .systemSheetBar(Text(L.text(steps.isEmpty ? "process.refusal.words" : "process.sheet.title")), close: close)
+            .systemSheetBar(Text(L.text(steps.isEmpty ? "process.refusal.title" : "process.sheet.title")), close: close)
         }
     }
 }

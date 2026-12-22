@@ -1,6 +1,7 @@
 import type {
   ModelAvailabilityScope,
   ModelAvailabilityStorePort,
+  ModelRefusalReason,
   ModelUnavailability,
 } from "@himawari-agent/application";
 import type Database from "better-sqlite3";
@@ -9,10 +10,15 @@ import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 type RecordInput = Parameters<ModelAvailabilityStorePort["record"]>[0];
 type ClearInput = Parameters<ModelAvailabilityStorePort["clear"]>[0];
 
-const COLUMNS = `model_ref AS modelRef, provider, http_status AS httpStatus, detail,
+const COLUMNS = `model_ref AS modelRef, provider, reason, http_status AS httpStatus, detail,
   found_at AS foundAt, checked_at AS checkedAt`;
 
-const UNAVAILABLE_STATUSES: readonly number[] = [401, 402, 403, 404, 410];
+const REASONS: Readonly<Record<ModelRefusalReason, true>> = {
+  key_rejected: true,
+  quota_exceeded: true,
+  refused: true,
+  gone: true,
+};
 const DETAIL_LIMIT = 400;
 
 function validTime(value: unknown): value is string {
@@ -71,7 +77,10 @@ export class SqliteModelAvailabilityOperations {
     if (
       !boundedText(input.modelRef, 200) ||
       !boundedText(input.provider, 128) ||
-      !UNAVAILABLE_STATUSES.includes(input.httpStatus) ||
+      !Object.hasOwn(REASONS, input.reason) ||
+      !Number.isInteger(input.httpStatus) ||
+      input.httpStatus < 400 ||
+      input.httpStatus > 499 ||
       typeof input.detail !== "string" ||
       input.detail.length > DETAIL_LIMIT ||
       !validTime(input.at)
@@ -80,10 +89,10 @@ export class SqliteModelAvailabilityOperations {
     this.database
       .prepare(
         `INSERT INTO model_unavailability
-           (owner_id, agent_id, model_ref, provider, http_status, detail, found_at, checked_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           (owner_id, agent_id, model_ref, provider, reason, http_status, detail, found_at, checked_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT (owner_id, agent_id, model_ref) DO UPDATE SET
-            provider = excluded.provider, http_status = excluded.http_status,
+            provider = excluded.provider, reason = excluded.reason, http_status = excluded.http_status,
             detail = excluded.detail, checked_at = excluded.checked_at`,
       )
       .run(
@@ -91,6 +100,7 @@ export class SqliteModelAvailabilityOperations {
         input.agentId,
         input.modelRef,
         input.provider,
+        input.reason,
         input.httpStatus,
         input.detail,
         input.at,

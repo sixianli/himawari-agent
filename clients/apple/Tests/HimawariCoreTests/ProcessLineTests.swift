@@ -295,12 +295,17 @@ import Testing
         #expect(twice == .failed(steps: [], seconds: 3, failure: RunFailure(code: "PI_CONTEXT_WINDOW_EXHAUSTED", retried: true)))
     }
 
-    @Test func aRefusedTurnCarriesTheProviderItsStatusAndItsOwnWords() {
-        let output = #"{"provider":"opencode-go","httpStatus":403,"detail":"The subscription has ended."}"#
+    @Test func aRefusedTurnCarriesTheProviderTheServersReasonAndItsOwnWords() throws {
+        let output = #"{"provider":"opencode-go","reason":"refused","httpStatus":403,"detail":"The subscription has ended.","defaultAlsoRefused":false}"#
         let refused = ProcessLine.make(records: [runFailure(1, "PI_MODEL_REFUSED", at: 0, output: output)], runStatus: "failed")
-        let refusal = RunFailure.Refusal(provider: "opencode-go", httpStatus: 403, detail: "The subscription has ended.")
+        let refusal = RunFailure.Refusal(provider: "opencode-go", reason: .refused, httpStatus: 403, detail: "The subscription has ended.", defaultAlsoRefused: false)
         #expect(refused == .failed(steps: [], seconds: 0, failure: RunFailure(code: "PI_MODEL_REFUSED", retried: false, refusal: refusal)))
-        #expect([401, 402, 403, 404, 410].map { RunFailure.Refusal(provider: "p", httpStatus: $0, detail: "").reason } == [.keyRejected, .quotaExceeded, .refused, .gone, .gone])
+
+        let quota = #"{"provider":"claude-2","reason":"quota_exceeded","httpStatus":400,"detail":"Your credit balance is too low to access the Anthropic API.","defaultAlsoRefused":true}"#
+        let failure = try #require(RunFailure.last(in: [runFailure(1, "PI_MODEL_QUOTA_EXCEEDED", at: 0, output: quota)]))
+        #expect(failure.refusal?.reason == .quotaExceeded)
+        #expect(failure.refusal?.defaultAlsoRefused == true)
+        #expect(failure.refusal?.link == nil)
     }
 
     @Test(arguments: [nil, "", "not json"] as [String?]) func aFailureWithoutProviderWordsClaimsNoRefusal(output: String?) {

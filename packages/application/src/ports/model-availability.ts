@@ -1,12 +1,6 @@
-export const MODEL_UNAVAILABLE_STATUSES = Object.freeze([401, 402, 403, 404, 410] as const);
-
-export type ModelUnavailableStatus = (typeof MODEL_UNAVAILABLE_STATUSES)[number];
-
 export const MODEL_UNAVAILABLE_DETAIL_LIMIT = 400;
 
-export function isModelUnavailableStatus(status: number): status is ModelUnavailableStatus {
-  return (MODEL_UNAVAILABLE_STATUSES as readonly number[]).includes(status);
-}
+export type ModelRefusalReason = "key_rejected" | "quota_exceeded" | "refused" | "gone";
 
 export interface ModelAvailabilityScope {
   readonly ownerId: string;
@@ -16,7 +10,8 @@ export interface ModelAvailabilityScope {
 export interface ModelUnavailability {
   readonly modelRef: string;
   readonly provider: string;
-  readonly httpStatus: ModelUnavailableStatus;
+  readonly reason: ModelRefusalReason;
+  readonly httpStatus: number;
   readonly detail: string;
   readonly foundAt: string;
   readonly checkedAt: string;

@@ -66,8 +66,10 @@ function modelRefusal(value: unknown): string {
   return typeof httpStatus === "number"
     ? JSON.stringify({
         provider: text(refusal["provider"]),
+        reason: text(refusal["reason"]),
         httpStatus,
         detail: text(refusal["detail"]),
+        defaultAlsoRefused: refusal["defaultAlsoRefused"] === true,
       })
     : "";
 }
@@ -631,6 +633,7 @@ export class ThreadExecutionProjection {
               modelRef: text(envelope["modelRef"]),
               modelName: text(envelope["modelName"]),
               provider: text(envelope["provider"]),
+              reason: text(envelope["reason"]),
               httpStatus: typeof httpStatus === "number" ? httpStatus : 0,
             }),
           });

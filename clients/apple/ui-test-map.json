@@ -88,9 +88,17 @@
     {
       "feature": "这一轮被供应商拒绝没做成时，写出哪家供应商、什么原因，点开看供应商原话（ADR 0363 第 7 条）",
       "scenes": ["next-19-chat-model-refused"],
-      "checks": "没做成那一行写“opencode-go 拒绝使用（常见是套餐到期或没开通）”，点开有供应商原话；不是供应商拒绝的失败不写供应商名字，也点不开",
+      "checks": "没做成那一行写“opencode-go 拒绝使用（常见是套餐到期或没开通）”，点开有供应商给的“去处理”链接和供应商原话，没有充值提示；不是供应商拒绝的失败不写供应商名字，也点不开",
       "tests": [
         "HimawariUITests/ChatComposerTests/testARefusedTurnNamesTheProviderAndOpensItsWordsAndAnotherFailureDoesNot"
+      ]
+    },
+    {
+      "feature": "供应商说额度用完时，写明额度用完、去哪充值；默认模型也用不了时一起说（ADR 0363 第 6、7 条）",
+      "scenes": ["next-19-chat-model-quota-used-up"],
+      "checks": "没做成那一行写“claude-2 说要付费或额度用完，默认模型也用不了”，点开有“去 claude-2 那里充值或调高花费上限，也可以等它发下一期额度”；供应商没给网址就没有“去处理”链接",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testAUsedUpQuotaSaysSoAndWhereToFixItAndThatTheDefaultModelIsOutToo"
       ]
     },
     {

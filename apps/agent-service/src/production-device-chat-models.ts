@@ -99,6 +99,7 @@ export function deviceChatModels(input: {
                 ...option,
                 unavailable: Object.freeze({
                   provider: entry.provider,
+                  reason: entry.reason,
                   httpStatus: entry.httpStatus,
                   detail: entry.detail,
                   foundAt: entry.foundAt,

@@ -19,7 +19,7 @@ const NO_CODE = "none";
 
 const CAUSES: Readonly<Record<string, { readonly name: string; readonly where: string }>> = {
   PI_MODEL_RATE_LIMITED: { name: "模型服务限流（429）", where: MODEL },
-  PI_MODEL_QUOTA_EXCEEDED: { name: "模型服务额度用完（402）", where: MODEL },
+  PI_MODEL_QUOTA_EXCEEDED: { name: "模型服务额度用完或要付费", where: MODEL },
   PI_MODEL_AUTH_FAILED: { name: "模型服务不认密钥（401/403）", where: MODEL },
   PI_MODEL_KEY_REJECTED: { name: "模型服务说密钥不对（401）", where: MODEL },
   PI_MODEL_REFUSED: { name: "模型服务拒绝使用（403，常见是套餐到期）", where: MODEL },

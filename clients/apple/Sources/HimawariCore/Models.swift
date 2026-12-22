@@ -122,20 +122,21 @@ public struct ChatModel: Codable, Sendable, Equatable, Identifiable {
 
     public struct Unavailable: Codable, Sendable, Equatable {
         public let provider: String
+        public let reason: ModelRefusal
         public let httpStatus: Int
         public let detail: String
         public let foundAt: String
         public let checkedAt: String
 
-        public init(provider: String, httpStatus: Int, detail: String, foundAt: String, checkedAt: String) {
+        public init(provider: String, reason: ModelRefusal, httpStatus: Int, detail: String, foundAt: String, checkedAt: String) {
             self.provider = provider
+            self.reason = reason
             self.httpStatus = httpStatus
             self.detail = detail
             self.foundAt = foundAt
             self.checkedAt = checkedAt
         }
 
-        public var refusal: ModelRefusal { ModelRefusal(httpStatus: httpStatus) }
         public var foundDate: Date? { ModelRefusal.date(foundAt) }
         public var checkedDate: Date? { ModelRefusal.date(checkedAt) }
         public var link: URL? { ModelRefusal.link(in: detail) }
@@ -193,19 +194,14 @@ public struct ChatModels: Codable, Sendable, Equatable {
     }
 }
 
-public enum ModelRefusal: Sendable, Equatable {
-    case keyRejected
-    case quotaExceeded
+public enum ModelRefusal: String, Codable, Sendable, Equatable {
+    case keyRejected = "key_rejected"
+    case quotaExceeded = "quota_exceeded"
     case refused
     case gone
 
-    public init(httpStatus: Int) {
-        switch httpStatus {
-        case 401: self = .keyRejected
-        case 402: self = .quotaExceeded
-        case 404, 410: self = .gone
-        default: self = .refused
-        }
+    public init(from decoder: any Decoder) throws {
+        self = ModelRefusal(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .refused
     }
 
     static func date(_ text: String) -> Date? {

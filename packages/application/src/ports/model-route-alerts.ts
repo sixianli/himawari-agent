@@ -7,6 +7,7 @@ export interface ModelRouteOutage {
   readonly since: string;
   readonly lastAt: string;
   readonly httpStatus: number | null;
+  readonly quotaExceeded: boolean;
 }
 
 export interface ModelRouteReading {

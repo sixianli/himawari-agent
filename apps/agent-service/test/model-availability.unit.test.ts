@@ -39,7 +39,17 @@ const readBody = async (request: IncomingMessage) => {
 
 const sse = (data: unknown) => `data: ${JSON.stringify(data)}\n\n`;
 
-async function magpie(refuses: (model: string) => boolean) {
+interface Refusal {
+  readonly status: number;
+  readonly error: Record<string, unknown>;
+}
+
+const SUBSCRIPTION_ENDED: Refusal = {
+  status: 403,
+  error: { type: "permission_error", message: `${ENDED} key ${LEAKED}` },
+};
+
+async function magpie(refuses: (model: string) => boolean, refusal: Refusal) {
   const seen: { model: string; body: Record<string, unknown>; authorization: string }[] = [];
   const server = createServer(async (incoming, response) => {
     const body = JSON.parse(await readBody(incoming)) as Record<string, unknown>;
@@ -47,14 +57,15 @@ async function magpie(refuses: (model: string) => boolean) {
     seen.push({ model, body, authorization: String(incoming.headers.authorization) });
     const provider = model.split("/")[0] ?? "magpie";
     if (refuses(model)) {
-      response.writeHead(403, {
+      response.writeHead(refusal.status, {
         "content-type": "application/json",
         "x-magpie-provider": provider,
       });
       response.end(
         JSON.stringify({
           type: "error",
-          error: { type: "permission_error", message: `${ENDED} key ${LEAKED}` },
+          error: refusal.error,
+          request_id: "req_011CSHoEeqs5C35K2UUqR7Fy",
         }),
       );
       return;
@@ -120,8 +131,8 @@ const MODELS = [
   "claude-2/claude-sonnet-5-5",
 ];
 
-async function world(refuses: (model: string) => boolean) {
-  const server = await magpie(refuses);
+async function world(refuses: (model: string) => boolean, refusal = SUBSCRIPTION_ENDED) {
+  const server = await magpie(refuses, refusal);
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-model-availability-"));
   directories.push(stateRoot);
   const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
@@ -185,7 +196,7 @@ describe("[ADR-0363] the record of models a provider refuses", () => {
         modelRef: "magpie:opencode-go/deepseek-v4.1-flash",
         status: 403,
         provider: "opencode-go",
-        detail: `${ENDED} key ${LEAKED}`,
+        refusal: { reason: "refused", words: `${ENDED} key ${LEAKED}` },
       });
       await w.availability.idle();
       expect(w.server.seen.map(({ model }) => model).sort()).toEqual([
@@ -216,7 +227,7 @@ describe("[ADR-0363] the record of models a provider refuses", () => {
         modelRef: "magpie:opencode-go/deepseek-v4.1-flash",
         status: 403,
         provider: "opencode-go",
-        detail: ENDED,
+        refusal: { reason: "refused", words: ENDED },
       });
       await w.availability.idle();
       expect(w.server.seen).toEqual([]);
@@ -245,14 +256,93 @@ describe("[ADR-0363] the record of models a provider refuses", () => {
         modelRef: "magpie:opencode-go/glm-5.3",
         status: 404,
         provider: null,
-        detail: "model not found",
+        refusal: { reason: "gone", words: "model not found" },
       });
       await w.availability.idle();
       expect(w.server.seen).toEqual([]);
       expect(w.availability.unavailable("magpie:opencode-go/glm-5.3")).toMatchObject({
         provider: "opencode-go",
+        reason: "gone",
         httpStatus: 404,
       });
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("records an account out of credit that answers 400 and checks the rest of that provider", async () => {
+    const words =
+      "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.";
+    const w = await world((model) => model.startsWith("claude-2/"), {
+      status: 400,
+      error: { type: "invalid_request_error", message: words },
+    });
+    try {
+      await w.availability.recheck(["magpie:claude-2/claude-sonnet-5-5"]);
+      await w.availability.idle();
+      expect(w.availability.list()).toEqual([
+        {
+          modelRef: "magpie:claude-2/claude-sonnet-5-5",
+          provider: "claude-2",
+          reason: "quota_exceeded",
+          httpStatus: 400,
+          detail: words,
+          foundAt: NOW,
+          checkedAt: NOW,
+        },
+      ]);
+
+      await w.availability.observe({
+        modelRef: "magpie:opencode-go/glm-5.3",
+        status: 400,
+        provider: "opencode-go",
+        refusal: { reason: "quota_exceeded", words },
+      });
+      await w.availability.idle();
+      expect(w.server.seen.map(({ model }) => model).sort()).toEqual([
+        "claude-2/claude-sonnet-5-5",
+        "opencode-go/deepseek-v4.1-flash",
+        "opencode-go/kimi-k3",
+      ]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("cuts long words at a space so a web address is never cut into another one", async () => {
+    const w = await world(() => false);
+    const filler = "word ".repeat(74);
+    try {
+      await w.availability.observe({
+        modelRef: "magpie:opencode-go/glm-5.3",
+        status: 403,
+        provider: "opencode-go",
+        refusal: {
+          reason: "refused",
+          words: `${filler}https://provider.test/a-billing-page-longer-than-what-is-left`,
+        },
+      });
+      await w.availability.idle();
+      const detail = w.availability.unavailable("magpie:opencode-go/glm-5.3")?.detail ?? "";
+      expect(detail).toBe(`${filler.trimEnd()}…`);
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("REVERSE: a 400 about the request itself is not recorded and nothing is checked", async () => {
+    const w = await world((model) => model.startsWith("claude-2/"), {
+      status: 400,
+      error: {
+        type: "invalid_request_error",
+        message: "messages.1.content.0.type: Input should be 'thinking'",
+      },
+    });
+    try {
+      await w.availability.recheck(["magpie:claude-2/claude-sonnet-5-5"]);
+      await w.availability.idle();
+      expect(w.server.seen).toHaveLength(1);
+      expect(w.availability.list()).toEqual([]);
     } finally {
       await w.close();
     }

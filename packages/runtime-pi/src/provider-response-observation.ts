@@ -1,4 +1,5 @@
 import type { FetchFunction } from "@earendil-works/pi-ai";
+import { type ProviderRefusal, readProviderRefusal } from "./provider-refusal.js";
 
 export interface ProviderResponse {
   readonly status: number;
@@ -7,6 +8,7 @@ export interface ProviderResponse {
   readonly host: string | null;
   readonly provider: string | null;
   readonly detail: string;
+  readonly refusal: ProviderRefusal | null;
 }
 
 const HEADER_LIMIT = 128;
@@ -39,6 +41,12 @@ export async function readProviderResponse(
   input: unknown,
   response: Response,
 ): Promise<ProviderResponse> {
+  const body = response.ok
+    ? ""
+    : await response
+        .clone()
+        .text()
+        .catch(() => "");
   return {
     status: response.status,
     retryAfter: headerText(
@@ -49,14 +57,8 @@ export async function readProviderResponse(
     shouldRetry: headerText(response.headers.get("x-should-retry")),
     host: hostOf(input),
     provider: headerText(response.headers.get("x-magpie-provider")),
-    detail: response.ok
-      ? ""
-      : providerDetail(
-          await response
-            .clone()
-            .text()
-            .catch(() => ""),
-        ),
+    detail: providerDetail(body),
+    refusal: response.ok ? null : readProviderRefusal(response.status, body),
   };
 }
 
