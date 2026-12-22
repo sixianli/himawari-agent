@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, request, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Worker } from "node:worker_threads";
 import { afterEach, describe, expect, it } from "vitest";
 import { openNetworkEgress } from "../src/network-egress.ts";
 import { parseUserComputerConfig } from "../src/user-computer/config.ts";
@@ -269,6 +270,24 @@ describe("模型请求从出口转给 Himawari", () => {
     expect((await send({}, false)).status).toBe(407);
     expect(seen).toHaveLength(1);
     expect(active()).toBe(0);
+  });
+
+  it("Himawari 回得再快也原样带回，不会变成“稍后重试”", async () => {
+    const socketPath = path.join(await directory(), "models.sock");
+    const service = new Worker(
+      `const { createServer } = require("node:http");
+       const { parentPort, workerData } = require("node:worker_threads");
+       createServer((incoming, response) => {
+         incoming.resume().once("end", () => response.end("answered"));
+       }).listen(workerData, () => parentPort.postMessage("listening"));`,
+      { eval: true, workerData: socketPath },
+    );
+    cleanups.push(() => service.terminate());
+    await new Promise((resolve) => service.once("message", resolve));
+    const { send } = await egress(socketPath);
+    const statuses: number[] = [];
+    for (let asked = 0; asked < 300; asked++) statuses.push((await send({})).status);
+    expect(statuses.filter((status) => status !== 200)).toEqual([]);
   });
 
   it("Himawari 正在换版本时回“稍后重试”，不是断开", async () => {

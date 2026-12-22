@@ -21,6 +21,7 @@ function forwardedHeaders(incoming: IncomingMessage["headers"], line: ProjectLin
   return {
     ...Object.fromEntries(Object.entries(incoming).filter(([name]) => !NOT_FORWARDED.has(name))),
     host: PROJECT_RELAY_HOST,
+    connection: "keep-alive",
     [PROJECT_LINE_HEADER]: encodeProjectLine(line),
   };
 }
