@@ -41,6 +41,7 @@ struct HerDevicesPage: View {
             if store.thisDevice != nil {
                 Section {
                     Button(M.signOut, role: .destructive) { signingOut = true }
+                        .foregroundStyle(Color.hmDanger)
                         .frame(maxWidth: .infinity)
                 }
             }

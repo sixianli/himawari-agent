@@ -130,6 +130,26 @@ it("rejects an empty page's explanation left in the system grey, which comes to 
   expect(codes("description: Text(a.detail(x)).foregroundStyle(Color.hmMuted)")).toEqual([]);
 });
 
+it("rejects a page button left in the system red, which measured 3.57:1 on the memory page (I-121)", () => {
+  const codes = (source) => findViolations(source, "X.swift").map((v) => v.code);
+  for (const source of [
+    "Section {\n    Button(M.delete, role: .destructive) { delete(item) }\n}\n",
+    "Section {\n    Button(role: .destructive, action: deny) {\n        Text(M.deny)\n    }\n}\n",
+    "private func remove() -> some View {\n    Button(role: .destructive) { go() } label: { Text(a) }\n}\nVStack {\n    remove()\n}\n",
+  ]) {
+    expect(codes(source)).toEqual(["system-destructive-red"]);
+  }
+  for (const source of [
+    "Section {\n    Button(M.delete, role: .destructive) { delete(item) }\n        .foregroundStyle(Color.hmDanger)\n}\n",
+    "Button(role: .destructive, action: deny) {\n    Text(M.deny)\n        .foregroundStyle(Color.hmDanger)\n}\n",
+    "row.swipeActions {\n    Button(M.remove, role: .destructive) { go() }\n}\n.contextMenu {\n    Button(M.remove, role: .destructive) { go() }\n}\n",
+    "confirmationDialog(\n    title,\n    isPresented: Binding(get: { a != nil }, set: { if !$0 { a = nil } }),\n    presenting: a\n) { device in\n    Button(M.remove, role: .destructive) {\n        go()\n    }\n}\n",
+    "private func remove() -> some View {\n    Button(role: .destructive) { go() } label: { Text(a) }\n}\nMenu {\n    remove()\n}\n",
+  ]) {
+    expect(codes(source)).toEqual([]);
+  }
+});
+
 it("rejects shadows on whole views, which also draw a halo around every word inside a card", () => {
   for (const line of [
     ".shadow(color: .black, radius: 4)",

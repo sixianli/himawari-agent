@@ -56,6 +56,7 @@ public struct SignInView: View {
                 Button(L.text("signIn.retry")) { model.retryReadingKeys() }
                     .prominentButton(.bordered)
                 Button(L.text("signIn.startOver"), role: .destructive) { confirmingStartOver = true }
+                    .foregroundStyle(Color.hmDanger)
             }
             .himawariScreenBackground()
             .confirmationDialog(L.text("signIn.startOver"), isPresented: $confirmingStartOver, titleVisibility: .visible) {
