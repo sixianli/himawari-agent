@@ -545,7 +545,8 @@ extension AnswerStyle {
             captionScale: TextScale.ratio(for: environment.dynamicTypeSize, style: DesignTokens.TypeScale.caption.textStyle),
             dark: environment.colorScheme == .dark,
             muted: muted,
-            displayScale: scale
+            displayScale: scale,
+            face: environment.chatFont
         )
     }
 
