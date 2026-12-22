@@ -1,6 +1,7 @@
 #if DEBUG
 import Foundation
 import HimawariCore
+import HimawariDesign
 
 public struct DemoChatState {
     public var threads: [ThreadSummary] = []
@@ -15,6 +16,8 @@ public struct DemoChatState {
     public var held: [String: [DoneAction]] = [:]
     public var roundSummaries: [String: RoundSummary] = [:]
     public var taskTrees: [String: TaskTree] = [:]
+    public var photos: [String: IconName] = [:]
+    public var keptSentFiles: [(original: String, name: String, text: String)] = []
 
     public init() {}
 }
@@ -90,6 +93,10 @@ extension ChatStore {
         store.roundSummaries = state.roundSummaries
         store.taskTrees = state.taskTrees
         if !state.held.isEmpty { store.heldActions = DemoHeldActions(state.held) }
+        for (ref, icon) in state.photos { store.attachmentImages[ref] = DemoPhoto.data(icon) }
+        for file in state.keptSentFiles {
+            _ = try? LocalFileName.write(Data(file.text.utf8), fileId: file.original, name: file.name, mediaType: "")
+        }
         return store
     }
 }
@@ -298,6 +305,25 @@ public enum DemoChatFixtures {
             runs: [],
             texts: ["text:m1": "把向日葵改成晶能塔，再加一个冰塔，顺便写份玩法说明", "text:m2": "改好了：向日葵换成了晶能塔，加了冰塔；玩法说明另写在 rules.md。"]
         )
+    }
+
+    static let photoIcons: [IconName] = [.cloud, .camera, .car, .compass, .bolt, .calendar, .mapPin, .folder]
+
+    public static func attachments(photos count: Int) -> DemoChatState {
+        let start = todayAt(10, 8)
+        let photos = (0..<count).map { index in
+            MessageAttachment(name: "IMG_\(4210 + index).jpg", ref: "demo-photo-\(index)", bytes: 2_400_000 + index * 1_000, kind: .image)
+        }
+        let original = "payload:chat-file:" + String(repeating: "a", count: 64)
+        let file = MessageAttachment(name: "AGENTS.md", ref: "demo-file-agents", bytes: 8_192, kind: .text, original: original)
+        let place = SharedPlace(latitude: 35.73157, longitude: 139.71088, accuracy: 30, address: "东京都丰岛区南池袋 1 丁目")
+        let text = MessageAttachments.compose(text: "今天拍的这些，帮我整理一下", attachments: photos + [file], places: [place])
+        var state = osaka(messages: [message("m1", 1, role: "owner", at: start)], runs: [], texts: ["text:m1": text])
+        for (index, photo) in photos.enumerated() {
+            state.photos[photo.ref] = photoIcons[index % photoIcons.count]
+        }
+        state.keptSentFiles = [(original: original, name: file.name, text: "# 项目规则\n\n先读项目说明，再动手。")]
+        return state
     }
 
     public static let heldFileRunId = "run:inbox:demo-wps"

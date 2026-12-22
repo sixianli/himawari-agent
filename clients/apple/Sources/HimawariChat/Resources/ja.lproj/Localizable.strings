@@ -116,10 +116,16 @@
 "background.readOnly" = "ここは見るだけです。話があればメインの会話でどうぞ。Himawari が伝えます。";
 "chat.bubble.her" = "Himawari";
 "chat.bubble.owner" = "あなた";
+"chat.file.open" = "開く";
 "chat.file.openFailed" = "ファイルを開けませんでした。もう一度お試しください";
 "chat.file.detail.play" = "%@ · ここでそのまま開けます";
 "place.title" = "現在地";
 "place.open" = "“マップ”で開きます";
+"chat.attachment.photo" = "写真";
+"chat.attachment.spoken" = "%@、%d / %d 件目";
+"chat.attachment.counter" = "%d / %d";
+"chat.file.tile.unreadable" = "読めません";
+"chat.file.tile.paused" = "接続待ち";
 "tasks.title" = "タスク";
 "tasks.empty" = "まだ何も頼んでいません";
 "tasks.round.asked" = "あなたの言葉";

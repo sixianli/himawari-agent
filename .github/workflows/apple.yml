@@ -250,6 +250,7 @@ jobs:
           -only-testing:HimawariUITests/BackgroundWorkTests
           -only-testing:HimawariUITests/ShareToHimawariTests
           -only-testing:HimawariUITests/ChatMessageMenuTests
+          -only-testing:HimawariUITests/ChatAttachmentsTests
           -only-testing:HimawariUITests/ChatOptionsTests
           -only-testing:HimawariUITests/AttachSheetTests
           -only-testing:HimawariUITests/ApprovalsTests

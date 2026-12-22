@@ -425,9 +425,7 @@ public enum DesignTokens {
         public static let liveThumbHeight: CGFloat = 44
         public static let liveThumbQuality: CGFloat = 40
         public static let liveThumbWidth: CGFloat = 64
-        public static let placeCardShare: CGFloat = 0.78
         public static let placeMapMeters: CGFloat = 600
-        public static let placeMapShare: CGFloat = 0.6
         public static let puckBannerGap: CGFloat = 8
         public static let puckContentGap: CGFloat = 12
         public static let puckLargestSize: CGFloat = 130
@@ -442,6 +440,14 @@ public enum DesignTokens {
         public static let replyFlashOpacity: CGFloat = 0.18
         public static let replyFlashSeconds: CGFloat = 0.6
         public static let replyQuoteGap: CGFloat = 8
+        public static let sentPageGap: CGFloat = 16
+        public static let sentPageIcon: CGFloat = 56
+        public static let sentStripBorder: CGFloat = 2
+        public static let sentStripGap: CGFloat = 4
+        public static let sentStripTile: CGFloat = 44
+        public static let sentTileColumns: CGFloat = 4
+        public static let sentTileGap: CGFloat = 6
+        public static let sentTileRadius: CGFloat = 14
         public static let stepFieldLines: CGFloat = 6
         public static let stepOutputLines: CGFloat = 12
         public static let stepThumbHeight: CGFloat = 40
