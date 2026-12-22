@@ -6,6 +6,7 @@ import {
   type PairedDevice,
   PERCEPTION_PRODUCED_SENSES,
   PERCEPTION_PRODUCED_TYPE_NAMES,
+  PERCEPTION_READABLE_TYPE_NAMES,
   PERCEPTION_RECORD_TYPE_NAMES,
   PERCEPTION_RECORD_TYPES,
   type PerceptionConfiguration,
@@ -275,11 +276,11 @@ export class ProductionPerceptionTools {
     if (!Array.isArray(raw) || raw.length === 0) return undefined;
     const types = new Set<PerceptionRecordType>();
     for (const kind of raw) {
-      if ((PERCEPTION_PRODUCED_TYPE_NAMES as readonly unknown[]).includes(kind))
+      if ((PERCEPTION_READABLE_TYPE_NAMES as readonly unknown[]).includes(kind))
         types.add(kind as PerceptionRecordType);
       else if ((PERCEPTION_PRODUCED_SENSES as readonly unknown[]).includes(kind)) {
         for (const type of perceptionTypesOfSense(kind as PerceptionSense))
-          if (PERCEPTION_PRODUCED_TYPE_NAMES.includes(type)) types.add(type);
+          if (PERCEPTION_READABLE_TYPE_NAMES.includes(type)) types.add(type);
       } else return undefined;
     }
     return PERCEPTION_RECORD_TYPE_NAMES.filter((type) => types.has(type));
