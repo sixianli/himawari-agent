@@ -155,7 +155,7 @@ describe("把用户发来的文件放进电脑（电脑里跑的放文件程序�
 describe("文件卡的大小上限和文件名", () => {
   it("够小就直接放全文的上限按模型现算：百万上下文的模型是 7,500 token，没有上下文窗口时一律给文件卡", () => {
     expect(chatFileInlineTokens(1_000_000)).toBe(7_500);
-    expect(chatFileInlineTokens(64_000)).toBe(Math.floor((64_000 - 16_384) / 20));
+    expect(chatFileInlineTokens(64_000)).toBe(Math.floor((64_000 - 16_384) / 2 / 20));
     expect(chatFileInlineTokens(undefined)).toBe(0);
   });
 

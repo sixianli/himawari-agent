@@ -177,22 +177,29 @@ public final class DeviceAPI: Sendable {
         return outcomes
     }
 
-    public func uploadMedia(_ data: Data, kind: String, batchId: String, contentType: String) async throws {
-        struct Begin: Encodable {
-            let purpose: String
-            let sha256: String
-            let bytes: Int
-            let batchId: String
-            let mediaKind: String
+    public func mainThread() async throws -> CreatedThread {
+        struct Query: Encodable {
+            struct Empty: Encodable {}
+            let gateway = "thread-v3"
+            let type = "thread.main"
+            let messageId: String
+            let payload = Empty()
         }
-        struct Granted: Decodable {
-            let grant: String
-            let path: String
-            let header: String
+        struct Snapshot: Decodable {
+            struct Payload: Decodable {
+                struct Thread: Decodable {
+                    let threadId: String
+                    let revision: Int
+                }
+                let thread: Thread
+            }
+            let type: String
+            let payload: Payload
         }
-        let begin = Begin(purpose: "media", sha256: Hashing.sha256(data).map { String(format: "%02x", $0) }.joined(), bytes: data.count, batchId: batchId, mediaKind: kind)
-        let granted = try decode(Granted.self, try await http.send(DeviceRequest(method: "POST", path: "uploads/begin", body: try JSONEncoder().encode(begin))))
-        _ = try await http.upload(path: granted.path, header: granted.header, grant: granted.grant, body: data, contentType: contentType)
+        let query = Query(messageId: "device-\(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased())")
+        let snapshot = try decode(Snapshot.self, try await http.send(DeviceRequest(method: "POST", path: "gateway", body: try JSONEncoder().encode(query))))
+        guard snapshot.type == "thread.main_snapshot" else { throw DeviceAPIError.invalidResponse }
+        return CreatedThread(threadId: snapshot.payload.thread.threadId, threadRevision: snapshot.payload.thread.revision)
     }
 
     func outcome(_ data: Data) throws -> CommandOutcome {

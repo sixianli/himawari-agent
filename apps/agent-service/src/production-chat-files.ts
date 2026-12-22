@@ -42,7 +42,7 @@ import {
   ATTACHED_FILE_WHOLE,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
-import { compactionTriggerTokens } from "@himawari-agent/runtime-pi";
+import { idleCompactionTokens } from "@himawari-agent/runtime-pi";
 import type {
   ProductionComputerPlacedFile,
   ProductionComputerTools,
@@ -55,7 +55,7 @@ import {
 export const CHAT_FILE_INLINE_SHARE_OF_COMPACTION = 20;
 
 export function chatFileInlineTokens(contextWindow: number | undefined): number {
-  const trigger = contextWindow === undefined ? undefined : compactionTriggerTokens(contextWindow);
+  const trigger = contextWindow === undefined ? undefined : idleCompactionTokens(contextWindow);
   return trigger === undefined ? 0 : Math.floor(trigger / CHAT_FILE_INLINE_SHARE_OF_COMPACTION);
 }
 
