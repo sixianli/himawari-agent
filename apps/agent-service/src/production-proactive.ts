@@ -68,6 +68,7 @@ import {
   type DeviceConnectionOutcome,
   deviceCallbackSchemeOf,
   deviceCallbackState,
+  GMAIL_COMPOSE_SCOPE,
   type GoogleOAuth,
 } from "@himawari-agent/platform-node";
 import type { ProactivePushSource } from "./production-web-push.js";
@@ -226,6 +227,8 @@ export interface ProactiveAppAuthorizationStart {
 }
 
 export const PROACTIVE_APP_CALLBACK_HOST = "gmail-authorization";
+const MAIL_ACCESS_TIMEOUT_MS = 4_000;
+
 export const GMAIL_CONNECTION_TITLE = "Gmail";
 
 interface PendingAuthorization {
@@ -647,6 +650,7 @@ export class ProductionProactive {
     readonly account: string | null;
     readonly connectedAt: string | null;
     readonly added: false;
+    readonly access: readonly ("read" | "send")[] | null;
   }> {
     const { scope, store, seal } = this.#options;
     const connections = await store.listConnections({ ...scope, source: GMAIL_SOURCE.name });
@@ -662,7 +666,31 @@ export class ProductionProactive {
       account,
       connectedAt: connection?.connectedAt ?? null,
       added: false,
+      access: await this.#mailAccess(connections),
     };
+  }
+
+  async #mailAccess(
+    connections: readonly ProactiveConnection[],
+  ): Promise<readonly ("read" | "send")[] | null> {
+    const { scope, seal, oauth } = this.#options;
+    const connected = connections.filter(({ status }) => status === "connected");
+    if (connected.length === 0) return null;
+    try {
+      const signal = AbortSignal.timeout(MAIL_ACCESS_TIMEOUT_MS);
+      const granted = await Promise.all(
+        connected.map(async ({ tokenRef }) => {
+          const token = await seal.open({ ...scope, ref: tokenRef });
+          return token === undefined ? undefined : await oauth.grantedScopes(token, signal);
+        }),
+      );
+      if (granted.some((scopes) => !scopes?.length)) return null;
+      return granted.every((scopes) => scopes?.includes(GMAIL_COMPOSE_SCOPE))
+        ? ["read", "send"]
+        : ["read"];
+    } catch {
+      return null;
+    }
   }
 
   async overview(): Promise<ProactiveOverview> {

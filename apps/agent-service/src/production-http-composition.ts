@@ -68,11 +68,13 @@ import {
   type ActionHoldHub,
   APP_CONNECTIONS_CALLBACK_PATH,
   APP_CONNECTIONS_CLIENT_METADATA_PATH,
+  type AppConnectionProfiles,
   assertProductionSecretSource,
   assertUnixSocketPathLength,
   BrowserTextPayloadReader,
   BrowserThreadFiles,
   buildHttpGatewayServer,
+  connectionMark,
   type DeviceActionHub,
   type DeviceConnectionsPort,
   type DeviceGatewayAuditFailure,
@@ -82,6 +84,7 @@ import {
   DeviceSignInService,
   EnvelopePayloadProtector,
   FileSetupCodeSource,
+  GMAIL_WEB_MANIFEST,
   type HostProviderSecretSource,
   type HostSecretMaterialSource,
   type HttpGatewayPayloadAdmissionPort,
@@ -95,6 +98,7 @@ import {
   type ProductionAppConnections,
   prepareUnixSocketPath,
   RuntimeHealthModel,
+  readWebManifestIcons,
   removeUnixSocketFile,
   ScopedThreadSearchTokenizer,
   sealUnixSocket,
@@ -400,6 +404,7 @@ export interface ProductionHttpCompositionOptions {
   };
   readonly proactive?: ProductionProactive;
   readonly appConnections?: ProductionAppConnections;
+  readonly appProfiles?: AppConnectionProfiles;
   readonly inbox?: {
     readonly delivery?: InboxDelivery;
     readonly mainThread?: {
@@ -692,10 +697,21 @@ function authorityForConfiguration(
 function deviceConnections(
   proactive: ProductionProactive | undefined,
   apps: ProductionAppConnections | undefined,
+  profiles: AppConnectionProfiles | undefined,
 ): DeviceConnectionsPort {
+  const gmail = async (source: ProductionProactive) => {
+    const [connection, known] = await Promise.all([source.connection(), profiles?.known()]);
+    const profile = known?.get(GMAIL_SOURCE.name);
+    if (connection.status === "connected")
+      profiles?.refresh(GMAIL_SOURCE.name, profile, async (fetchIcon) => ({
+        icons: await readWebManifestIcons(new URL(GMAIL_WEB_MANIFEST), fetchIcon),
+        canChange: null,
+      }));
+    return { ...connection, mark: connectionMark(profile) };
+  };
   return {
     list: async () => [
-      ...(proactive ? [await proactive.connection()] : []),
+      ...(proactive ? [await gmail(proactive)] : []),
       ...(apps ? await apps.list() : []),
     ],
     begin: async ({ connection, ...input }) =>
@@ -1968,7 +1984,7 @@ export async function createProductionHttpComposition(
         ? {
             connections: (scope: PairedDeviceScope) =>
               scope.ownerId === ownerId && scope.agentId === agentId
-                ? deviceConnections(options.proactive, options.appConnections)
+                ? deviceConnections(options.proactive, options.appConnections, options.appProfiles)
                 : undefined,
           }
         : {}),

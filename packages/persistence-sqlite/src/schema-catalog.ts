@@ -1630,6 +1630,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "removed with the app's tokens and client identity when the owner removes the app",
   ),
   entry(
+    "app_connection_profiles",
+    "AppConnectionStorePort",
+    "one row per connected app: the app's own logo for light and dark backgrounds as it publishes it, whether any of its tools can change something, and when Himawari last read this from the app",
+    "none",
+    "removed when the owner removes the app; read again after a week",
+  ),
+  entry(
     "app_connection_clients",
     "AppConnectionStorePort",
     "one row per app whose OAuth client identity Himawari holds (typed by the owner, a client ID metadata document or dynamic registration); the client ID, any secret and the issuer live only in a protected payload",

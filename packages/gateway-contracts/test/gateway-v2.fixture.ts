@@ -1100,6 +1100,7 @@ export const governanceMessages = [
   }),
   fixture("query", "mcp.connections.read", {}),
   fixture("snapshot", "mcp.connections.snapshot", {
+    address: "https://himawari.example/api/mcp/v1",
     connections: [
       {
         id: "conn-0123456789abcdef01234567",

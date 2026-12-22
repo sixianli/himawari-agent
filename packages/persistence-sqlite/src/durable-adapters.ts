@@ -1307,6 +1307,8 @@ export class SqliteDurableAdapters {
   }
   appConnections(): AppConnectionStorePort {
     return Object.freeze<AppConnectionStorePort>({
+      listProfiles: (input) => this.context.read("appConnections.listProfiles", input),
+      saveProfile: (input) => this.context.write("appConnections.saveProfile", input),
       read: (input) => this.context.read("appConnections.read", input),
       list: (input) => this.context.read("appConnections.list", input),
       save: (input) => this.context.write("appConnections.save", input),

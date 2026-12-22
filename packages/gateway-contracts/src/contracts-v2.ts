@@ -1804,6 +1804,7 @@ const mcpConnectionsQuerySchema = object({
 const mcpConnectionsSnapshotSchema = object({
   ...envelope("snapshot", "mcp.connections.snapshot"),
   payload: object({
+    address: boundedString(2048),
     connections: array(
       object({
         id: machineString,
