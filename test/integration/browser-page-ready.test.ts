@@ -16,6 +16,7 @@ const QUIET_MS = 500;
 const STEP_LIMIT_MS = 30_000;
 const CHECK_MS = 700;
 const ANSWER_MS = 1_200;
+const BUSY_MS = 1_000;
 
 let pageServer: Server;
 
@@ -32,6 +33,13 @@ const PAGES: Readonly<Record<string, string>> = {
   </script>`,
   "/chain": `<title>chain</title><p id="out">Loading</p><script>
     fetch("/answer").then(() => fetch("/answer")).then((r) => r.text()).then((t) => { document.querySelector("#out").textContent = "second " + t; });
+  </script>`,
+  "/busy": `<title>busy</title><p id="out">Loading</p><script>
+    setTimeout(() => {
+      const until = Date.now() + ${BUSY_MS};
+      while (Date.now() < until);
+      fetch("/answer").then((r) => r.text()).then((t) => { document.querySelector("#out").textContent = "after work " + t; });
+    }, 100);
   </script>`,
   "/app": `<title>app</title><button onclick="fetch('/answer').then((r) => r.text()).then((t) => { document.querySelector('#out').textContent = t; })">Search</button>
     <input aria-label="Words" onkeydown="if (event.key === 'Enter') fetch('/answer').then((r) => r.text()).then((t) => { document.querySelector('#out').textContent = 'typed ' + t; })">
@@ -133,6 +141,7 @@ describe("Himawari reads a page once it shows what a person would see", () => {
   it.each([
     ["/late", "the answer"],
     ["/chain", "second the answer"],
+    ["/busy", "after work the answer"],
   ])(
     "[I-261220-qou7] reads what %s asks its own server for",
     async (page, words) => {

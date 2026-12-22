@@ -52,6 +52,8 @@ const UPLOADS_FOLDER = "himawari-uploads";
 const UPLOAD_ID_PATTERN = /^[a-f0-9]{32}$/;
 const PAGE_CONTENT_TYPES = new Set(["document", "script", "stylesheet", "xhr", "fetch"]);
 const SHOWN_SCRIPT = `!!document.body && (document.body.innerText.trim() !== "" || !!document.body.querySelector("a, button, canvas, embed, iframe, img, input, object, svg, video"))`;
+const shownOnceIdle = (timeout) =>
+  `new Promise((idle) => requestIdleCallback(idle, { timeout: ${timeout} })).then(() => ${SHOWN_SCRIPT})`;
 const EGRESS_DENIED_HEADER = "x-himawari-egress-error";
 const KEY_PATTERN = /^[A-Za-z0-9+]{1,40}$/;
 const PROFILES = new Set(["owner", "public"]);
@@ -258,17 +260,26 @@ class Navigations {
 
 class Loading {
   #open = new Map();
+  #lastAsked = new WeakMap();
   #changed;
 
   constructor(context, changed) {
     this.#changed = changed;
     context.on("request", (request) => {
-      if (PAGE_CONTENT_TYPES.has(request.resourceType())) this.#open.set(request, Date.now());
+      if (!PAGE_CONTENT_TYPES.has(request.resourceType())) return;
+      const now = Date.now();
+      this.#open.set(request, now);
+      const page = frameOf(request)?.page();
+      if (page) this.#lastAsked.set(page, now);
     });
     for (const over of ["requestfinished", "requestfailed"])
       context.on(over, (request) => {
         if (this.#open.delete(request)) this.#changed();
       });
+  }
+
+  askedNothingSince(page, at) {
+    return (this.#lastAsked.get(page) ?? 0) < at;
   }
 
   since(page, at) {
@@ -1620,17 +1631,23 @@ class BrowserSession {
     for (;;) {
       if (await navigations.until(moved, request.settleMs)) return;
       const asked = this.#loading.since(page, since);
-      const left = showBy - Date.now();
+      const quietAt = Date.now();
+      const left = showBy - quietAt;
       if (left <= 0) return;
       if (asked.length > 0)
         await navigations.until(() => moved() || !this.#loading.anyOf(asked), left);
-      else if (moved() || (await this.#shows(page, left))) return;
+      else if (moved()) return;
+      else if (
+        (await this.#shows(page, request, left)) &&
+        this.#loading.askedNothingSince(page, quietAt)
+      )
+        return;
     }
   }
 
-  #shows(page, ms) {
+  #shows(page, request, ms) {
     return within(
-      page.evaluate(SHOWN_SCRIPT).catch(() => true),
+      page.evaluate(shownOnceIdle(request.settleMs)).catch(() => true),
       ms,
       true,
     );
