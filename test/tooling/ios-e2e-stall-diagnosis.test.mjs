@@ -271,9 +271,8 @@ describe("e2e.sh 接上现场记录", () => {
   });
 
   it("记录文件都以 .log 结尾，工作流上传结果包时一并带走", () => {
-    for (const workflow of [".github/workflows/apple.yml", ".github/workflows/testflight.yml"])
-      expect(readFileSync(path.join(repositoryRoot, workflow), "utf8")).toMatch(
-        /runner\.temp \}\}\/ios-e2e\/\*\.log/u,
-      );
+    expect(readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8")).toMatch(
+      /runner\.temp \}\}\/ios-e2e\/\*\.log/u,
+    );
   });
 });

@@ -174,7 +174,7 @@ flowchart LR
 
 ## 后果
 
-- 改了你 11-24 说的“开一个干净上下文的子线程”。[PRD v0.3 第 1 项](../prd-v0.3.md#conversation)（[原稿](https://claude.ai/artifact/WCCkPctmSLLatQJTgpFMVw)）和 [ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md) 决定 2 也这样写，做第 2 到 4 条的那次改动里一起改：干净的留给验收和分头查资料，其余用分身。你当时担心的“主对话太长会变差”仍然照顾到，因为做的过程不回主对话。
+- 改了你 11-24 说的“开一个干净上下文的子线程”。[PRD 第 1 项](../prd-v0.4.md#conversation)（[原稿](https://claude.ai/artifact/WCCkPctmSLLatQJTgpFMVw)）和 [ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md) 决定 2 也这样写，做第 2 到 4 条的那次改动里一起改：干净的留给验收和分头查资料，其余用分身。你当时担心的“主对话太长会变差”仍然照顾到，因为做的过程不回主对话。
 - 做项目的线也从空白开始，这一点由写代码方案 ADR 0366 的决定 4 定（[PR 1504](https://github.com/sixianli/himawari-agent/pull/1504)）：那台项目电脑能上公网，所以只给开工单，不带你和 Himawari 的聊天内容。它不在第 3 条的两种用途里，进度、叫停、花费和交回结果仍照第 1 条共用。
 - 分身开头就很长，做着做着会先碰到压缩线，压缩时要多等一次。对比题里专门有 3 道测这个。
 - 过程放在后台，主对话只记得交回的结果；要细节时用现有的查看工具取。
