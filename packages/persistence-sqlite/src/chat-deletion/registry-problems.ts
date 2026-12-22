@@ -44,6 +44,10 @@ export function chatContentRegistryProblems(
     if (entry.handling === "cleared")
       for (const column of Object.keys(entry.columns))
         if (!columns.has(column)) problems.push(`${table}: has no column ${column}`);
+    if (entry.handling === "dropped")
+      for (const column of entry.payloads)
+        if (!keys.some((key) => key.from === column && key.table === "payloads"))
+          problems.push(`${table}: ${column} does not point at encrypted text`);
     if (
       entry.handling === "follows" &&
       !keys.some((key) => key.table === entry.parent && key.on_delete === "CASCADE")

@@ -13,6 +13,7 @@ export type ChatContentHandling =
       readonly found: readonly RoundColumn[];
       readonly columns: Readonly<Record<string, "null" | "blank-payload" | "deleted-label">>;
     }
+  | { readonly handling: "dropped"; readonly payloads: readonly string[] }
   | { readonly handling: "rebuilt"; readonly from: "messages" | "memories" }
   | { readonly handling: "with-memory" }
   | { readonly handling: "with-files" }
@@ -104,6 +105,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     found: [run()],
     columns: { detail: "deleted-label", title: "null", preview: "null" },
   },
+  cache_keepalive_states: { handling: "dropped", payloads: ["payload_ref"] },
   ...all("conversation_turns conversation_turn_terms memory_episodes memory_episode_terms", {
     handling: "rebuilt",
     from: "messages",

@@ -308,6 +308,41 @@ describe("[ADR-0375] the deletion service", () => {
     expect(await everywhere("zyxquartz")).toEqual([]);
   });
 
+  it("throws away the prompt kept for the next model call when rounds go or come back", async () => {
+    const kept = repository.cacheKeepalive();
+    const message = await say("去 zyxquartz 开会", "好");
+    const keep = async (ref: string) =>
+      kept.remember({
+        ...scope,
+        threadId: TALK,
+        modelRef: "model",
+        provider: "provider",
+        model: "model",
+        retentionMs: 300_000,
+        promptTokens: 10,
+        sentAt: now,
+        nextAt: now,
+        rewriteCostMicros: 1,
+        payload: await protector.protect({
+          ...scope,
+          ref,
+          contentType: "application/json",
+          dataClassification: "private",
+          plaintext: new TextEncoder().encode('{"messages":["去 zyxquartz 开会"]}'),
+          createdAt: now,
+        }),
+      });
+    await keep("prompt-before");
+    expect(await kept.active(scope)).toHaveLength(1);
+    await remove(message);
+    expect(await kept.active(scope)).toEqual([]);
+    expect(await payloads().get("prompt-before")).toBeUndefined();
+    await keep("prompt-while-trashed");
+    await deletion.restore("deletion");
+    expect(await kept.active(scope)).toEqual([]);
+    expect(await payloads().get("prompt-while-trashed")).toBeUndefined();
+  });
+
   it("refuses a memory written after the deletion by work that had already read the words", async () => {
     const message = await say("我对 zyxquartz 过敏", "记下了");
     await say("我住在横滨", "记下了");
