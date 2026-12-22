@@ -289,7 +289,7 @@ App 在后台时的提醒和审批走系统通知，震法由系统定，不归�
 
 正文里除了方向还带一个“说的是哪一项”的键时，能力表的条目可以写两样：收紧值，和不参与比较的键。判断时先去掉正文里不参与比较的键，剩下的键必须和收紧值的键一个不多、一个不少，每个值完全相等并且是布尔值，才算“收紧”，否则按条目本来的档。例如关掉某一类通知：收紧值是 `enabled: false`，不参与比较的键是说明哪一类的那个键。这是第 11 批在 PR 426 里的写法，写这份文档时还没进 main，字段名以合并时的代码为准。
 
-正文里除了方向还带别的设置的类型，不能靠“正文恰好是什么”来分：`proactive.settings.set` 的正文是 `enabled`、`quietHours`、`importantSenders` 三项（`packages/gateway-contracts/src/contracts-v2.ts:1401` 起），只看 `enabled: false` 的话，同一次请求还能顺手删掉免打扰时段、加重要发件人。所以这种类型整个算“改”；“暂停系统主动提醒”另加一个只有方向、不带别的字段的消息类型 `proactive.pause`（正文是空的，服务器只把 `enabled` 改成 `false`，免打扰时段和重要发件人不动），登记成“收紧”；它和 ADR 0247 决定第 2 条里“关掉或暂停某一项感知”是同一个方向，只会让 Himawari 少打扰。
+`proactive.settings.set` 的正文只剩 `enabled` 一项（安静时段搬到 `quiet_hours.set`，重要发件人已删，[ADR 0374](../../adr/0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md)），开和关都走它，所以整个算“改”；“暂停系统主动提醒”另有一个只有方向、不带别的字段的消息类型 `proactive.pause`（正文是空的，服务器只把 `enabled` 改成 `false`），登记成“收紧”；它和 ADR 0247 决定第 2 条里“关掉或暂停某一项感知”是同一个方向，只会让 Himawari 少打扰。
 
 别的档也按正文分。一个类型里有几种动作的，能力表按动作各写一行，没写到的动作一律按“改”：`memory.mutate` 的 `action` 有 `correct`、`archive`、`delete`、`restore`、`confirm`、`recover`、`pin`、`unpin`、`restore_version`（`packages/gateway-contracts/src/contracts-v2.ts:2965` 起），全部是“改”，记忆没有“日常”这一档的动作；上表“日常”里的归档、恢复、移到废纸篓说的都是对话。`thread.delete_permanently` 是“改”。
 
