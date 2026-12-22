@@ -258,7 +258,7 @@ def independent_database(binding, schema, restored):
         db.execute('BEGIN')
         current = int(db.execute("SELECT value FROM schema_metadata WHERE key='current_sequence'").fetchone()[0])
         minimum = int(db.execute("SELECT value FROM schema_metadata WHERE key='minimum_writer_sequence'").fetchone()[0])
-        require(current == schema and minimum == schema, '__PKT_LABEL_UPPER___S9_INDEPENDENT_SCHEMA_CHANGED')
+        require(current == schema and 0 < minimum <= schema, '__PKT_LABEL_UPPER___S9_INDEPENDENT_SCHEMA_CHANGED')
         ledger = db.execute('SELECT sequence,name,phase,digest,applied_at FROM schema_migration_ledger ORDER BY sequence').fetchall()
         require([row[0] for row in ledger] == list(range(1, schema + 1)) and [list(row) for row in ledger] == [[row[key] for key in ('sequence', 'name', 'phase', 'digest', 'applied_at')] for row in after['ledger']], '__PKT_LABEL_UPPER___S9_INDEPENDENT_LEDGER_CHANGED')
         require(db.execute('PRAGMA integrity_check').fetchall() == [('ok',)] and db.execute('PRAGMA foreign_key_check').fetchall() == [], '__PKT_LABEL_UPPER___S9_INDEPENDENT_DATABASE_INTEGRITY_FAILED')

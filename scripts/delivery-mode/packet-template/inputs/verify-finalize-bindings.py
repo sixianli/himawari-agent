@@ -264,7 +264,9 @@ test('rejects authority belonging to another owner', edit('inputs/s0-db-readback
 test('rejects inactive authority', edit('inputs/s0-db-readback.json', lambda value: value['authority'].__setitem__('status', 'retired')), rejected=True)
 test('rejects extra authority field', edit('inputs/s0-db-readback.json', lambda value: value['authority'].__setitem__('extra', 'fixture:extra')), rejected=True)
 for field in s0['schema']:
-    test('rejects changed schema ' + field, edit('inputs/s0-db-readback.json', lambda value, key=field: value['schema'].__setitem__(key, 49)), rejected=True)
+    test('rejects changed schema ' + field, edit('inputs/s0-db-readback.json', lambda value, key=field: value['schema'].__setitem__(key, 1000000)), rejected=True)
+test('accepts a database that an older release may still write', edit('inputs/s0-db-readback.json', lambda value: value['schema'].__setitem__('minimumWriter', __PKT_PREVIOUS_SCHEMA__)))
+test('rejects a missing writer floor', edit('inputs/s0-db-readback.json', lambda value: value['schema'].pop('minimumWriter')), rejected=True)
 for value in [-1, '3', 3.5, True, None]:
     test('rejects malformed old historical gate count ' + repr(value), edit('inputs/s0-db-readback.json', lambda data, item=value: data['gate'].__setitem__('oldReservedCount', item)), rejected=True)
 test('rejects absent old historical gate count', edit('inputs/s0-db-readback.json', lambda value: value['gate'].pop('oldReservedCount')), rejected=True)
