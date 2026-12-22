@@ -23,6 +23,7 @@ import { chromium } from "@playwright/test";
 import { afterAll, beforeAll, expect } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.js";
 import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.js";
+import { OwnerIntentGate } from "../../apps/agent-service/src/owner-intent-gate.js";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
 import { BrowserFileError } from "../../apps/agent-service/src/production-browser-files.js";
 import {
@@ -286,8 +287,32 @@ export function installBrowserToolHarness(): void {
       authority: () => SERVICE_AUTHORITY.lease,
       clock,
     });
+    const ownerIntent = new OwnerIntentGate({
+      configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
+      settings: {
+        enabled: true,
+        minConfidence: 900,
+        timeoutMs: 10_000,
+        model: "browser-harness",
+        secretRef: "browser-harness",
+      },
+      check: {
+        check: async () => ({
+          verdict: "not_explicit",
+          confidence: 1000,
+          quote: null,
+          outsideEffect: { verdict: "none", confidence: 1000 },
+        }),
+      },
+      ownerWords: async () => ["用浏览器看看这个网页"],
+      state: repository,
+      audit: repository.auditLedger(),
+      authority: () => SERVICE_AUTHORITY.lease,
+      clock,
+    });
     ownerScope = new OwnerScopeAuthorization({
       externalContent,
+      ownerIntent,
       allowances,
       configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
       store,

@@ -1792,6 +1792,37 @@ it("[ADR-0285] a standing yes for a site in the owner's own browser covers looki
   }
 });
 
+it("[ADR-0285] handing a file to a site always asks, whatever the check says and even after a standing yes for that site", async () => {
+  for (const isPublic of [true, false]) {
+    const check = vi.fn(async () => ({ ...EXPLICIT, outsideEffect: HARMLESS }));
+    const s = await setup({ ownerIntent: { check } });
+    try {
+      const looking = await browserSteps(s, (row) =>
+        browserStepRow(row, { isPublic: false, givesFile: false }),
+      );
+      expect((await looking.step("call:look", 'button "下一页"')).decision).toBe("ASK");
+      const card = await looking.pending();
+      await approve(s, card);
+      await s.allowances.set({ approvalRequestId: card?.id ?? "", allowFor: "always", days: null });
+      const calls = check.mock.calls.length;
+      const giving = await browserSteps(s, (row) =>
+        browserStepRow(row, { isPublic, givesFile: true }),
+      );
+      expect((await giving.step("call:file", 'button "上传简历"')).decision).toBe("ASK");
+      const file = await giving.pending();
+      await expect(
+        s.allowances.set({ approvalRequestId: file?.id ?? "", allowFor: "always", days: null }),
+      ).rejects.toThrow();
+      await approve(s, file);
+      expect((await giving.step("call:file", 'button "上传简历"')).decision).toBe("ALLOW");
+      expect((await giving.step("call:file-again", 'button "上传简历"')).decision).toBe("ASK");
+      expect(check).toHaveBeenCalledTimes(calls);
+    } finally {
+      await s.close();
+    }
+  }
+});
+
 it("[ADR-0285] asks when nothing could tell whether a public browser step has an outside effect: no answer, an unsure answer, a failed check, or no check at all", async () => {
   const answers: readonly (readonly [string, (() => Promise<unknown>) | undefined])[] = [
     ["second answer missing", async () => EXPLICIT],
@@ -1809,30 +1840,6 @@ it("[ADR-0285] asks when nothing could tell whether a public browser step has an
     try {
       const browser = await browserSteps(s);
       expect((await browser.step("call:step", 'button "继续"')).decision, name).toBe("ASK");
-    } finally {
-      await s.close();
-    }
-  }
-});
-
-it("[ADR-0376] gives the public browser a file only when the owner asked for that, even if the step itself changes nothing yet", async () => {
-  const givesFile = (row: Parameters<typeof publicBrowserRow>[0]) =>
-    browserStepRow(row, { isPublic: true, givesFile: true });
-  const asked = vi.fn(async () => ({ ...EXPLICIT, outsideEffect: HARMLESS }));
-  const notAsked = vi.fn(async () => ({
-    ...EXPLICIT,
-    verdict: "not_explicit",
-    outsideEffect: HARMLESS,
-  }));
-  for (const [check, rowOf, decision] of [
-    [asked, givesFile, "ALLOW"],
-    [notAsked, givesFile, "ASK"],
-    [notAsked, publicBrowserRow, "ALLOW"],
-  ] as const) {
-    const s = await setup({ ownerIntent: { check } });
-    try {
-      const browser = await browserSteps(s, rowOf);
-      expect((await browser.step("call:file", 'file "简历"')).decision).toBe(decision);
     } finally {
       await s.close();
     }
@@ -1870,7 +1877,7 @@ it("[ADR-0285] no registered tool that spends, sends, deletes or cannot be undon
         !["READ", "CREATE_OR_UPDATE"].includes(row.actionKind) ||
         !row.reversible ||
         (row.actionKind !== "READ" && row.disclosure !== "none") ||
-        row.outsideEffectUnknown,
+        row.outsideEffect !== undefined,
     );
     expect(mustAsk.map(({ tool }) => tool)).toEqual(
       expect.arrayContaining(["mail_send", "app_action", "browser"]),

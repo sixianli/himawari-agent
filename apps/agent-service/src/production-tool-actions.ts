@@ -986,7 +986,7 @@ export function browserHandOverRow(row: ToolActionRow): ToolActionRow {
 }
 
 export function ownerBrowserStepRow(row: ToolActionRow): ToolActionRow {
-  return { ...row, outsideEffectUnknown: true };
+  return { ...row, outsideEffect: "judged" };
 }
 
 export function publicBrowserRow(row: ToolActionRow): ToolActionRow {
@@ -1008,8 +1008,8 @@ export function browserStepRow(
   step: { readonly isPublic: boolean; readonly givesFile: boolean } | undefined,
 ): ToolActionRow {
   if (!step) return row;
-  if (!step.isPublic) return ownerBrowserStepRow(row);
-  return step.givesFile ? { ...publicBrowserRow(row), givesFile: true } : publicBrowserRow(row);
+  const judged = step.isPublic ? publicBrowserRow(row) : ownerBrowserStepRow(row);
+  return step.givesFile ? { ...judged, outsideEffect: "certain" } : judged;
 }
 
 export function productionToolActionRegistry(
