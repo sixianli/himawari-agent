@@ -10,6 +10,7 @@ import {
   DEVICE_CONFIGURATION_DEFAULTS,
   type DeviceAbilityStandingPort,
   type DeviceActionAuthorizationPort,
+  type DeviceActionLateRead,
   type DeviceActionOpenRequestPort,
   type DeviceActionReadFailure,
   type DeviceActionRecord,
@@ -193,6 +194,7 @@ export interface Harness {
     readonly authorization: { current: DeviceActionAuthorizationPort | undefined };
     readonly standing: { current: DeviceAbilityStandingPort | undefined };
     readonly openRequests: DeviceActionRecord[];
+    readonly lateReads: DeviceActionLateRead[];
   };
   readonly vault: VaultService;
   readonly vaultNotified: string[];
@@ -532,7 +534,9 @@ export async function harness(
     protector,
     clock: () => clock.now(),
   });
-  const perceptionConfiguration = { current: PERCEPTION_CONFIGURATION_DEFAULTS };
+  const perceptionConfiguration = {
+    current: { ...PERCEPTION_CONFIGURATION_DEFAULTS, actionReconnectSeconds: 0 },
+  };
   const timeZone = await OwnerTimeZoneBook.open({
     store: repository.ownerTimeZones(),
     scope: { ownerId, agentId },
@@ -600,6 +604,7 @@ export async function harness(
     authority: () => authorityLease,
     clock,
   });
+  const lateReads: DeviceActionLateRead[] = [];
   const actionReadFailures: DeviceActionReadFailure[] = [];
   const actions = createProductionDeviceActions({
     scope: { ownerId, agentId },
@@ -617,6 +622,11 @@ export async function harness(
     standing: {
       active: async (ability) => (await standing.current?.active(ability)) ?? null,
       withdraw: async (ability) => standing.current?.withdraw(ability),
+    },
+    lateReads: {
+      arrived: async (late) => {
+        lateReads.push(late);
+      },
     },
     authorization: {
       authorize: async (intent) =>
@@ -869,7 +879,7 @@ export async function harness(
     limitWarnings,
     protector,
     externalContent,
-    actions: { ...actions, hub, authorization, standing, openRequests },
+    actions: { ...actions, hub, authorization, standing, openRequests, lateReads },
     vault,
     vaultNotified,
     notifications,

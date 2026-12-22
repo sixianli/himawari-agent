@@ -7,6 +7,7 @@ import {
   type DeviceActionAuthorizationPort,
   type DeviceActionContentPort,
   type DeviceActionDeliveryPort,
+  type DeviceActionLateReadPort,
   type DeviceActionOpenRequestPort,
   type DeviceActionReadFailure,
   type DeviceActionRegistry,
@@ -44,6 +45,7 @@ export interface ProductionDeviceActionsOptions {
   readonly authorization?: DeviceActionAuthorizationPort;
   readonly standing?: DeviceAbilityStandingPort;
   readonly openRequests?: DeviceActionOpenRequestPort;
+  readonly lateReads?: DeviceActionLateReadPort;
   readonly onReadFailed?: (failure: DeviceActionReadFailure) => void;
 }
 
@@ -97,6 +99,7 @@ export function createProductionDeviceActions(options: ProductionDeviceActionsOp
     delivery: options.delivery,
     ...(options.standing ? { standing: options.standing } : {}),
     ...(options.openRequests ? { openRequests: options.openRequests } : {}),
+    ...(options.lateReads ? { lateReads: options.lateReads } : {}),
     ledger: options.ledger,
     content: deviceActionContent(options),
     settings: () => {
@@ -105,6 +108,8 @@ export function createProductionDeviceActions(options: ProductionDeviceActionsOp
         expirySeconds: configuration.actionExpirySeconds,
         presenceExpirySeconds: configuration.actionPresenceExpirySeconds,
         waitMilliseconds: configuration.actionWaitSeconds * 1000,
+        reconnectMilliseconds: configuration.actionReconnectSeconds * 1000,
+        recentMilliseconds: configuration.actionRecentSeconds * 1000,
         claimBatch: configuration.actionClaimBatch,
       };
     },
@@ -134,6 +139,7 @@ export function createProductionDeviceActions(options: ProductionDeviceActionsOp
           );
         return {
           state: outcome.state === "delivered" ? "queued" : outcome.state,
+          awaitingDevice: outcome.state === "delivered",
           ...(outcome.reason === null ? {} : { reason: outcome.reason }),
           ...(outcome.evidence === null ? {} : { evidence: outcome.evidence }),
         };
