@@ -588,6 +588,26 @@
                   "minLength": 1,
                   "maxLength": 500
                 },
+                "owed": {
+                  "type": "object",
+                  "description": "问用户一件欠着的事还要不要时必填：item 是这件事的编号，because 是现在靠哪样本事能办，照抄本事清单里的编号（例如 app:notion、tool:web_fetch）。先确认真的能办再问。同一件事因为同一样本事只能问一次，问过的系统会拒绝。",
+                  "properties": {
+                    "item": {
+                      "type": "string",
+                      "pattern": "^o-[0-9a-f]{10}$"
+                    },
+                    "because": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300
+                    }
+                  },
+                  "required": [
+                    "item",
+                    "because"
+                  ],
+                  "additionalProperties": false
+                },
                 "action": {
                   "type": "object",
                   "properties": {
