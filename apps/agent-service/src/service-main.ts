@@ -2518,6 +2518,8 @@ export async function startTenantRuntime(
       const browser = createConfiguredBrowserTools(configuration, {
         ...(vault ? { vault: { scope: perceptionScope, service: vault } } : {}),
         ...(macChrome ? { macChrome } : {}),
+        onTrouble: (trouble) =>
+          writeServiceDiagnostic(errorOutput, { component: "agent-service", ...trouble }),
         now: () => Date.parse(clock.now()),
         timeZone: ownerTimeZone,
         acceptsImages: async (modelRef) => {

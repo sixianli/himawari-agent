@@ -449,6 +449,9 @@ export interface BrowserConfiguration {
   readonly navigationTimeoutMs: number;
   readonly actionTimeoutMs: number;
   readonly settleMs: number;
+  readonly slowAfterMs: number;
+  readonly reopenAfterMs: number;
+  readonly giveUpAfterMs: number;
   readonly handOver: BrowserHandOverConfiguration;
 }
 

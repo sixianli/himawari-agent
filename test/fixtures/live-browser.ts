@@ -1,5 +1,5 @@
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { type ChildProcessWithoutNullStreams, execFileSync, spawn } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer, type RequestListener, type Server } from "node:http";
 import path from "node:path";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
@@ -22,6 +22,7 @@ export type LiveMessage = {
   readonly secondsLeft?: number;
   readonly data?: string;
   readonly mimeType?: string;
+  readonly url?: string;
   readonly width?: number;
   readonly height?: number;
   readonly editable?: boolean;
@@ -37,6 +38,15 @@ export type LiveMessage = {
   readonly multiple?: boolean;
   readonly maxBytes?: number;
   readonly failed?: boolean;
+  readonly state?: {
+    readonly phase: string;
+    readonly site?: string;
+    readonly attempt?: number;
+    readonly ms?: number;
+    readonly slowMs?: number;
+    readonly driver?: string | null;
+    readonly loading?: { readonly site: string; readonly ms: number };
+  };
   readonly options?: readonly {
     readonly value: string;
     readonly label: string;
@@ -136,12 +146,38 @@ export class LiveBrowser {
     return this.#home;
   }
 
-  environment() {
+  log(): Promise<string> {
+    return readFile(path.join(this.#home, ".himawari", "browser", "daemon.log"), "utf8");
+  }
+
+  kill(part: "browser" | "renderer") {
+    const processes = execFileSync("ps", ["-eo", "pid=,ppid=,args="], { encoding: "utf8" })
+      .split("\n")
+      .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/u.exec(line))
+      .flatMap((found) =>
+        found ? [{ pid: found[1], parent: found[2], args: found[3] ?? "" }] : [],
+      );
+    const main = processes.find(
+      ({ args }) => args.includes(`--user-data-dir=${this.#home}`) && !args.includes("--type="),
+    );
+    const family = new Set([main?.pid]);
+    for (const { pid, parent } of processes) if (family.has(parent)) family.add(pid);
+    for (const { pid, args } of processes)
+      if (
+        part === "browser" ? pid === main?.pid : family.has(pid) && args.includes("--type=renderer")
+      )
+        process.kill(Number(pid), "SIGKILL");
+  }
+
+  environment(proxyPassword?: string) {
+    const proxy = proxyPassword
+      ? this.#proxy.replace("http://", `http://job:${proxyPassword}@`)
+      : this.#proxy;
     return {
       PATH: process.env["PATH"] ?? "",
       HOME: this.#home,
-      HTTP_PROXY: this.#proxy,
-      HTTPS_PROXY: this.#proxy,
+      HTTP_PROXY: proxy,
+      HTTPS_PROXY: proxy,
       ...chromiumEnv(),
     };
   }
@@ -150,10 +186,10 @@ export class LiveBrowser {
     return new Live(this.environment(), first);
   }
 
-  act(request: Record<string, unknown>): Promise<Record<string, unknown>> {
+  act(request: Record<string, unknown>, proxyPassword?: string): Promise<Record<string, unknown>> {
     return new Promise((resolve, reject) => {
       const child = spawn(process.execPath, [PROGRAM], {
-        env: this.environment(),
+        env: this.environment(proxyPassword),
         stdio: ["pipe", "pipe", "pipe"],
       });
       const chunks: Buffer[] = [];
@@ -168,6 +204,9 @@ export class LiveBrowser {
           navigationTimeoutMs: timeoutMs,
           actionTimeoutMs: Math.min(timeoutMs, 5_000),
           settleMs: Math.min(timeoutMs, 200),
+          slowAfterMs: timeoutMs,
+          reopenAfterMs: timeoutMs,
+          giveUpAfterMs: timeoutMs * 2,
           maxTextChars: 2000,
           ...request,
         }),
