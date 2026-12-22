@@ -21,6 +21,7 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { BudgetedModel } from "../../apps/agent-service/src/budgeted-model.js";
+import { ProductionChatDays } from "../../apps/agent-service/src/production-chat-days.js";
 import { ProductionChatDeletionControl } from "../../apps/agent-service/src/production-chat-deletion-control.js";
 import { ProductionChatMentions } from "../../apps/agent-service/src/production-chat-mentions.js";
 import { ChatDeletionStore } from "../../packages/persistence-sqlite/src/chat-deletion/chat-deletion-store.ts";
@@ -79,7 +80,7 @@ const readText = async ({ ref }: { readonly ref: string }) =>
   )?.toString("utf8");
 
 function addRound(index: number, word: string, day: string) {
-  const at = `${day}T0${index}:00:00.000Z`;
+  const at = `${day}T${String(index).padStart(2, "0")}:00:00.000Z`;
   putText(`ask-${index}`, `问${word}`);
   putText(`answer-${index}`, `答${word}`);
   sql((connection) => {
@@ -413,14 +414,26 @@ describe("[ADR-0375] finding later rounds about the same thing before deleting",
     const control = new ProductionChatDeletionControl({
       configuration: {} as never,
       deletion: {} as never,
+      days: new ProductionChatDays({
+        configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
+        store: repository.chatDeletions(),
+        timeZone: fixedTimeZone("Asia/Tokyo"),
+        clock: { now: () => NOW },
+      }),
       mentions: finder,
       clock: { now: () => NOW },
     });
-    const find = async (round: number) => {
+    const find = async (...rounds: readonly number[]) => {
       const answer = await control.query({
         type: "chat.deletion.mentions.read",
         kind: "query",
-        payload: { threadId: TALK, messageIds: [`owner-${round}`] },
+        payload: {
+          rounds: {
+            threadId: TALK,
+            messageIds: rounds.map((round) => `owner-${round}`),
+            days: null,
+          },
+        },
       } as never);
       if (answer.type !== "chat.deletion.mentions.snapshot") throw new Error(answer.type);
       return answer.payload.mentions;
@@ -477,5 +490,34 @@ describe("[ADR-0375] finding later rounds about the same thing before deleting",
     expect(await find(7)).toEqual([]);
     expect(await find(9)).toEqual([]);
     expect(asked).toHaveLength(1);
+  });
+
+  it("asks the model only once when the same rounds are looked up again", async () => {
+    await talkAboutPresent();
+    const { asked, find } = mentions((question) => [
+      { id: idOf(question, FOLLOW_UP), quote: "蓝色羊毛围巾很好看" },
+    ]);
+    const [first, second] = await Promise.all([find(7), find(7)]);
+    expect(first).toHaveLength(1);
+    expect(second).toEqual(first);
+    expect(await find(7)).toEqual(first);
+    expect(asked).toHaveLength(1);
+  });
+
+  it("asks about every chosen round when they do not fit in one question", async () => {
+    const chosen = [10, 11, 12, 13, 14, 15, 16, 17];
+    for (const round of chosen)
+      addRound(round, `第 ${round} 件礼物${"很长".repeat(500)}`, "2026-12-20");
+    addRound(18, "礼物都到了", "2026-12-20");
+    await indexAll();
+    const { asked, find } = mentions((question) => [
+      { id: idOf(question, "礼物都到了"), quote: "礼物都到了" },
+    ]);
+    expect((await find(...chosen)).map(({ messageIds }) => messageIds)).toEqual([["owner-18"]]);
+    const said = asked.flatMap(({ deleted }) => deleted);
+    expect(asked.length).toBeGreaterThan(1);
+    expect(chosen.every((round) => said.some((text) => text.includes(`第 ${round} 件`)))).toBe(
+      true,
+    );
   });
 });

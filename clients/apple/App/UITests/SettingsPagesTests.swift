@@ -115,6 +115,40 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(trashed.staticTexts["回收站是空的"].exists, "a trashed chat says the trash is empty")
     }
 
+    func testChosenDaysAreDeletedTogetherAndEndUpInTheTrash() {
+        let app = DemoApp.launch("next-21-her-chat-days")
+        let days = app.buttons.matching(identifier: "chat.days.day")
+        XCTAssertTrue(days.firstMatch.waitForExistence(timeout: 10), "the page lists no days")
+        let count = days.count
+        let delete = app.buttons["chat.days.delete"]
+        XCTAssertFalse(delete.isEnabled, "days can be deleted before any is chosen")
+        let all = app.buttons["chat.days.all"]
+        all.tap()
+        XCTAssertTrue(delete.label.contains("删除 \(count) 天"), "choosing all reads \(delete.label)")
+        all.tap()
+        XCTAssertFalse(delete.isEnabled, "nothing is chosen, yet it can be deleted")
+        let first = days.element(boundBy: 0)
+        let rounds = first.label
+        first.tap()
+        days.element(boundBy: 1).tap()
+        XCTAssertTrue(first.isSelected, "the tapped day is not marked, it reads \(rounds)")
+        delete.tap()
+        XCTAssertTrue(app.staticTexts["删除这 2 天的聊天"].firstMatch.waitForExistence(timeout: 5), "the sheet does not name the two days")
+        app.buttons["chat.deletion.confirm"].firstMatch.tap()
+        XCTAssertTrue(trashRow("13 轮", in: app).waitForExistence(timeout: 5), "the two days did not go to the trash as one deletion")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["删除聊天"].firstMatch.tap()
+        XCTAssertTrue(days.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(days.count, count - 2, "the deleted days are still offered")
+    }
+
+    func testNoDaysAreOfferedWhenThereIsNoChat() {
+        let app = DemoApp.launch("next-21-her-chat-days-empty")
+        XCTAssertTrue(app.staticTexts["没有聊天了"].firstMatch.waitForExistence(timeout: 10), "a page without chats does not say so")
+        XCTAssertFalse(app.buttons["chat.days.delete"].exists, "there is nothing to delete, yet the button is there")
+        XCTAssertFalse(app.buttons["chat.days.all"].exists)
+    }
+
     private func trashRow(_ text: String, in app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }

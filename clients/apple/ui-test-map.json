@@ -267,6 +267,8 @@
     {
       "feature": "我的数据里的回收站：列表、一次删除的详情、空的时候",
       "scenes": [
+        "next-21-her-chat-days",
+        "next-21-her-chat-days-empty",
         "next-21-her-chat-trash",
         "next-21-her-chat-trash-empty",
         "next-21-her-trashed-chat"

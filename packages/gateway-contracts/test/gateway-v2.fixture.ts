@@ -474,13 +474,27 @@ export const governanceMessages = [
     },
     generatedAt: "2026-11-12T00:00:03.000Z",
   }),
+  fixture("query", "chat.deletion.days.read", {}),
+  fixture("snapshot", "chat.deletion.days.snapshot", {
+    days: [
+      { date: "2026-12-22", rounds: 4 },
+      { date: "2026-12-20", rounds: 1 },
+    ],
+    timeZone: "Asia/Tokyo",
+    generatedAt: "2026-12-22T00:00:00.000Z",
+  }),
   fixture("query", "chat.deletion.preview.read", {
-    threadId: "thread-1",
-    messageIds: ["message-1"],
+    rounds: {
+      threadId: null,
+      messageIds: ["message-9"],
+      days: {
+        dates: ["2026-12-20"],
+        timeZone: "Asia/Tokyo",
+        until: "2026-12-22T00:00:00.000Z",
+      },
+    },
   }),
   fixture("snapshot", "chat.deletion.preview.snapshot", {
-    threadId: "thread-1",
-    messageIds: ["message-1"],
     rounds: 1,
     running: false,
     memories: [{ memoryId: "memory-1", text: "主人对花生过敏" }],
@@ -490,12 +504,9 @@ export const governanceMessages = [
     generatedAt: "2026-12-22T00:00:00.000Z",
   }),
   fixture("query", "chat.deletion.mentions.read", {
-    threadId: "thread-1",
-    messageIds: ["message-1"],
+    rounds: { threadId: "thread-1", messageIds: ["message-1"], days: null },
   }),
   fixture("snapshot", "chat.deletion.mentions.snapshot", {
-    threadId: "thread-1",
-    messageIds: ["message-1"],
     mentions: [
       {
         threadId: "thread-1",
@@ -525,8 +536,7 @@ export const governanceMessages = [
   }),
   fixture("command", "chat.deletion.delete", {
     deletionId: "chat-deletion:AAAAAAAAAAAAAAAAAAAAAA",
-    threadId: "thread-1",
-    messageIds: ["message-1"],
+    rounds: { threadId: "thread-1", messageIds: ["message-1"], days: null },
     forgetMemories: true,
     deleteFiles: true,
   }),

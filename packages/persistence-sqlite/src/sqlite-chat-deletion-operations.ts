@@ -42,6 +42,12 @@ export class SqliteChatDeletionOperations {
 
   private run(store: ChatDeletionStore, operation: string, payload: unknown): unknown {
     switch (operation) {
+      case "chatDeletion.rounds": {
+        const { ownerId, agentId, until } = payload as ChatDeletionScope & {
+          readonly until: string;
+        };
+        return store.rounds(ownerId, agentId, until);
+      }
       case "chatDeletion.evidence":
         return store.evidence(payload as ChatDeletionSelection);
       case "chatDeletion.collect":

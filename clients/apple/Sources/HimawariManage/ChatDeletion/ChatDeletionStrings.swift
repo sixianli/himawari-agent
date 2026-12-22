@@ -7,6 +7,23 @@ extension M {
             ? text("删除这一轮聊天", ja: "このやりとりを削除", en: "Delete This Exchange")
             : text("删除这 \(count) 轮聊天", ja: "この \(count) 件のやりとりを削除", en: "Delete These \(count) Exchanges")
     }
+    static func deleteDays(_ dates: [String]) -> String {
+        guard dates.count == 1, let day = dates.first.flatMap(ChatDaysStore.date) else {
+            return text("删除这 \(dates.count) 天的聊天", ja: "この \(dates.count) 日分のチャットを削除", en: "Delete These \(dates.count) Days of Chat")
+        }
+        let name = SystemDate.day(day)
+        return text("删除\(name)的聊天", ja: "\(name)のチャットを削除", en: "Delete Chat from \(name)")
+    }
+    static var deleteChatsTitle: String { text("删除聊天", ja: "チャットを削除", en: "Delete Chats") }
+    static func deleteDayCount(_ count: Int) -> String {
+        count == 0
+            ? deletionConfirm
+            : text("删除 \(count) 天", ja: "\(count) 日分を削除", en: "Delete \(count) \(count == 1 ? "Day" : "Days")")
+    }
+    static var chooseAllDays: String { text("全选", ja: "すべて選択", en: "Select All") }
+    static var chooseNoDays: String { text("取消全选", ja: "選択を解除", en: "Deselect All") }
+    static var noChatsLeft: String { text("没有聊天了", ja: "チャットはありません", en: "No chats left") }
+    static var chatDaysUnreachable: String { text("读不到聊天的日子", ja: "チャットの日付を読み込めません", en: "Can't load your chat days") }
     static func forgetToo(_ count: Int) -> String {
         text("一起忘掉 \(count) 条记忆", ja: "記憶 \(count) 件もいっしょに忘れる", en: "Also forget \(count) \(count == 1 ? "memory" : "memories")")
     }

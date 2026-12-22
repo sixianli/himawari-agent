@@ -40,6 +40,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herExport = "next-20-her-export"
     case herExportReady = "next-20-her-export-ready"
     case herExportFailed = "next-20-her-export-failed"
+    case herChatDays = "next-21-her-chat-days"
+    case herChatDaysEmpty = "next-21-her-chat-days-empty"
     case herChatTrash = "next-21-her-chat-trash"
     case herChatTrashEmpty = "next-21-her-chat-trash-empty"
     case herTrashedChat = "next-21-her-trashed-chat"
@@ -176,6 +178,10 @@ public struct ManageDemoView: View {
             her([.yourData, .exportData], dataExport: .ready)
         case .herExportFailed:
             her([.yourData, .exportData], dataExport: .failed)
+        case .herChatDays:
+            her([.yourData, .chatDays])
+        case .herChatDaysEmpty:
+            her([.yourData, .chatDays], chatDeletions: ManageDemoChatDeletions(trash: []))
         case .herChatTrash:
             her([.yourData, .chatTrash])
         case .herChatTrashEmpty:

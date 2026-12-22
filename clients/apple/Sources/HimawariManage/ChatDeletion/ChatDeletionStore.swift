@@ -24,7 +24,7 @@ final class ChatDeletionStore {
         case stillRunning
     }
 
-    let pick: ChatRoundPick
+    let pick: ChatDeletionPick
     var forgetsMemories = true
     var deletesFiles = true
     private(set) var phase: Phase = .loading
@@ -37,7 +37,7 @@ final class ChatDeletionStore {
     @ObservationIgnored private let client: ChatDeletionClient
     @ObservationIgnored private let wait: @Sendable () async throws -> Void
 
-    init(pick: ChatRoundPick, client: ChatDeletionClient, wait: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(2)) }) {
+    init(pick: ChatDeletionPick, client: ChatDeletionClient, wait: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(2)) }) {
         self.pick = pick
         self.client = client
         self.wait = wait
@@ -45,7 +45,10 @@ final class ChatDeletionStore {
 
     var rounds: Int {
         if case .ready(let preview) = phase { return preview.rounds }
-        return pick.messageIds.count
+        return switch pick {
+        case .rounds(let pick): pick.messageIds.count
+        case .days(let pick): pick.rounds
+        }
     }
 
     func load() async {
@@ -93,14 +96,14 @@ final class ChatDeletionStore {
         return mentions.filter { picked.contains($0.id) }
     }
 
-    func delete(reason: String) async -> DeletedRounds? {
+    func delete(reason: String) async -> Int? {
         guard case .ready(let preview) = phase, !deleting, !counting else { return nil }
         deleting = true
         defer { deleting = false }
         problem = nil
         do {
             try await client.delete(pick, with: pickedMentions, forgetMemories: forgetsMemories, deleteFiles: deletesFiles, reason: reason)
-            return DeletedRounds(pick: pick, rounds: preview.rounds)
+            return preview.rounds
         } catch ManageGatewayError.rejected(let status, _, _) where status == 404 {
             phase = .gone
         } catch ManageGatewayError.rejected(_, _, let reason) where reason == ChatDeletionClient.roundStillRunning {

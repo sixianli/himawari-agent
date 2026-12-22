@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   ApplicationPortError,
   CHAT_DELETION_ERROR_CODES,
@@ -25,6 +26,8 @@ const MESSAGES_PER_READ = 500;
 const OUTPUT_TOKENS_BASE = 300;
 const OUTPUT_TOKENS_PER_ROUND = 120;
 const EXCERPT_CHARACTERS = 80;
+const SEARCHES_AT_ONCE = 4;
+const ANSWER_KEPT_MS = 5 * 60_000;
 const RESPONSE_INVALID = "CHAT_MENTIONS_RESPONSE_INVALID";
 
 export interface ChatMention {
@@ -36,7 +39,7 @@ export interface ChatMention {
 
 export interface ProductionChatMentionsOptions {
   readonly configuration: Pick<ProductThreadMessage, "ownerId" | "agentId">;
-  readonly store: Pick<ChatDeletionStorePort, "evidence">;
+  readonly store: Pick<ChatDeletionStorePort, "evidence" | "rounds">;
   readonly threads: Pick<ThreadRepositoryPort, "listMessages">;
   readonly turns: Pick<ConversationTurnService, "search">;
   readonly readText: (ref: string) => Promise<string | undefined>;
@@ -50,6 +53,11 @@ export interface ProductionChatMentionsOptions {
 interface LaterRound {
   readonly id: string;
   readonly text: string;
+}
+
+interface SaidRound {
+  readonly text: string;
+  readonly at: string;
 }
 
 interface FoundRound extends LaterRound {
@@ -98,15 +106,32 @@ function clipped(text: string, maximum: number): string {
 
 export class ProductionChatMentions {
   readonly #options: ProductionChatMentionsOptions;
+  readonly #answers = new Map<string, Promise<readonly ChatMention[]>>();
 
   constructor(options: ProductionChatMentionsOptions) {
     this.#options = options;
   }
 
-  async find(threadId: string, messageIds: readonly string[]): Promise<readonly ChatMention[]> {
+  find(threadId: string | null, messageIds: readonly string[]): Promise<readonly ChatMention[]> {
+    const asked = createHash("sha256")
+      .update(JSON.stringify([threadId, [...messageIds].sort()]))
+      .digest("hex");
+    const known = this.#answers.get(asked);
+    if (known !== undefined) return known;
+    const answer = this.#find(threadId, messageIds);
+    this.#answers.set(asked, answer);
+    const forget = () => this.#answers.delete(asked);
+    answer.then(() => setTimeout(forget, ANSWER_KEPT_MS).unref(), forget);
+    return answer;
+  }
+
+  async #find(
+    threadId: string | null,
+    messageIds: readonly string[],
+  ): Promise<readonly ChatMention[]> {
     const { ownerId, agentId } = this.#options.configuration;
     const { scope } = await this.#options.store.evidence({ ownerId, agentId, messageIds });
-    if (scope.threadId !== threadId)
+    if (threadId !== null && scope.threadId !== threadId)
       throw new ApplicationPortError(
         PORT_ERROR_CODES.NOT_FOUND,
         CHAT_DELETION_ERROR_CODES.NOT_FOUND,
@@ -121,45 +146,56 @@ export class ProductionChatMentions {
         Math.max(...place.sequences),
       ))
         if (removed.has(message.id)) deleted.push(message);
-    const said: string[] = [];
+    const said: SaidRound[] = [];
     for (const round of byRound(deleted)) {
       const text = clipped(await this.#text(round), ROUND_CHARACTERS);
-      if (text !== "") said.push(text);
+      const [first] = round;
+      if (text !== "" && first !== undefined) said.push({ text, at: first.committedAt });
     }
-    if (said.length === 0) return [];
-    const from = deleted.map(({ committedAt }) => committedAt).reduce((a, b) => (a < b ? a : b));
-    const later = await this.#later(said, from, removed);
-    const found: ChatMention[] = [];
+    if (said.length === 0 || !(await this.#anythingAfter(earliest(said), removed))) return [];
+    const found = new Map<string, ChatMention>();
     const invocation = this.#options.newId();
-    for (const [index, batch] of batches(later).entries()) {
-      const quotes = await judgeWithModel({
-        ask: (attempt) =>
-          this.#options.model.ask(
-            chatMentionsPrompt(
-              within(said, DELETED_CHARACTERS),
-              batch.map(({ id, text }) => ({ id, text })),
+    await eachOf(batches(said, DELETED_CHARACTERS), SEARCHES_AT_ONCE, async (gone, group) => {
+      const later = batches(await this.#later(gone, removed), BATCH_CHARACTERS);
+      for (const [index, batch] of later.entries()) {
+        const quotes = await judgeWithModel({
+          ask: (attempt) =>
+            this.#options.model.ask(
+              chatMentionsPrompt(
+                gone.map(({ text }) => text),
+                batch.map(({ id, text }) => ({ id, text })),
+              ),
+              OUTPUT_TOKENS_BASE + batch.length * OUTPUT_TOKENS_PER_ROUND,
+              `${invocation}:${group}:${index}:${attempt}`,
             ),
-            OUTPUT_TOKENS_BASE + batch.length * OUTPUT_TOKENS_PER_ROUND,
-            `${invocation}:${index}:${attempt}`,
-          ),
-        parse: (output) => parseChatMentions(output, batch),
-      });
-      for (const { id, threadId, messageIds, saidAt } of batch) {
-        const quote = quotes.get(id);
-        if (quote !== undefined) found.push({ threadId, messageIds, saidAt, quote });
+          parse: (output) => parseChatMentions(output, batch),
+        });
+        for (const { id, threadId, messageIds, saidAt } of batch) {
+          const quote = quotes.get(id);
+          const [first] = messageIds;
+          if (quote !== undefined && first !== undefined && !found.has(first))
+            found.set(first, { threadId, messageIds, saidAt, quote });
+        }
       }
-    }
-    return found.sort((left, right) => (left.saidAt < right.saidAt ? -1 : 1));
+    });
+    return [...found.values()].sort((left, right) => (left.saidAt < right.saidAt ? -1 : 1));
+  }
+
+  async #anythingAfter(from: string, removed: ReadonlySet<string>): Promise<boolean> {
+    const { configuration, clock, store } = this.#options;
+    const { ownerId, agentId } = configuration;
+    const rounds = await store.rounds({ ownerId, agentId, until: clock.now() });
+    return rounds.some(({ messageId, saidAt }) => saidAt >= from && !removed.has(messageId));
   }
 
   async #later(
-    said: readonly string[],
-    from: string,
+    said: readonly SaidRound[],
     removed: ReadonlySet<string>,
   ): Promise<readonly FoundRound[]> {
     const { configuration, turns } = this.#options;
     const rounds = new Map<string, FoundRound>();
-    for (const query of said)
+    const from = earliest(said);
+    for (const { text: query } of said)
       for (const { turn } of await turns.search({
         ...configuration,
         query,
@@ -244,20 +280,32 @@ function byRound(messages: readonly ProductThreadMessage[]): readonly ProductThr
   return [...rounds.values()];
 }
 
-function within(texts: readonly string[], maximum: number): readonly string[] {
-  let left = maximum;
-  return texts.filter((text) => {
-    left -= [...text].length;
-    return left >= 0;
-  });
+function earliest(said: readonly SaidRound[]): string {
+  return said.map(({ at }) => at).reduce((left, right) => (left < right ? left : right));
 }
 
-function batches(rounds: readonly FoundRound[]): readonly (readonly FoundRound[])[] {
-  const all: FoundRound[][] = [];
+async function eachOf<T>(
+  items: readonly T[],
+  atOnce: number,
+  work: (item: T, index: number) => Promise<void>,
+): Promise<void> {
+  const waiting = items.entries();
+  await Promise.all(
+    Array.from({ length: atOnce }, async () => {
+      for (const [index, item] of waiting) await work(item, index);
+    }),
+  );
+}
+
+function batches<T extends { readonly text: string }>(
+  rounds: readonly T[],
+  maximum: number,
+): readonly (readonly T[])[] {
+  const all: T[][] = [];
   let size = Number.POSITIVE_INFINITY;
   for (const round of rounds) {
     const length = [...round.text].length;
-    if (size + length > BATCH_CHARACTERS) {
+    if (size + length > maximum) {
       all.push([]);
       size = 0;
     }

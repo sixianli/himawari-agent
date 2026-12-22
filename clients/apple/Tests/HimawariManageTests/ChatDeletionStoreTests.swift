@@ -48,9 +48,10 @@ private actor DeletionServer: DeviceTransport {
     }
 }
 
-private let previewed = #"{"payload":{"threadId":"t","messageIds":["m1","m2","m3"],"rounds":2,"running":false,"memories":[{"memoryId":"k1","text":"周五去大阪"}],"files":[{"name":"行程.pdf","kind":"document","sizeBytes":12}],"kept":[{"kind":"reminder","text":"交房租"}],"trashDays":7,"generatedAt":"2026-12-22T01:00:00.000Z"}}"#
+private let previewed = #"{"payload":{"rounds":2,"running":false,"memories":[{"memoryId":"k1","text":"周五去大阪"}],"files":[{"name":"行程.pdf","kind":"document","sizeBytes":12}],"kept":[{"kind":"reminder","text":"交房租"}],"trashDays":7,"generatedAt":"2026-12-22T01:00:00.000Z"}}"#
 private let recounted = previewed.replacingOccurrences(of: #""rounds":2"#, with: #""rounds":3"#)
-private let mentioned = #"{"payload":{"threadId":"t","messageIds":["m1","m3"],"mentions":[{"threadId":"t","messageIds":["m9"],"saidAt":"2026-12-21T03:00:00.000Z","quote":"大阪改成周六"},{"threadId":"other","messageIds":["x1"],"saidAt":"2026-12-21T04:00:00.000Z","quote":"酒店订好了"}],"generatedAt":"2026-12-22T01:00:00.000Z"}}"#
+private let mentioned = #"{"payload":{"mentions":[{"threadId":"t","messageIds":["m9"],"saidAt":"2026-12-21T03:00:00.000Z","quote":"大阪改成周六"},{"threadId":"other","messageIds":["x1"],"saidAt":"2026-12-21T04:00:00.000Z","quote":"酒店订好了"}],"generatedAt":"2026-12-22T01:00:00.000Z"}}"#
+private let listed = #"{"payload":{"days":[{"date":"2026-12-22","rounds":4},{"date":"2026-12-21","rounds":9},{"date":"2026-11-30","rounds":2}],"timeZone":"Asia/Tokyo","generatedAt":"2026-12-22T01:00:00.000Z"}}"#
 private let settled = #"{"resultRef":"chat-deletion:AAAAAAAAAAAAAAAAAAAAAA","replayed":false}"#
 
 private func trash(_ ids: [String]) -> String {
@@ -72,7 +73,50 @@ final class ChatDeletionStoreTests: XCTestCase {
     }
 
     private func sheet(_ server: DeletionServer) throws -> ChatDeletionStore {
-        ChatDeletionStore(pick: try pick(), client: client(server), wait: {})
+        ChatDeletionStore(pick: .rounds(try pick()), client: client(server), wait: {})
+    }
+
+    private func messageIds(_ payload: [String: JSONValue]) -> JSONValue? {
+        guard case .object(let rounds)? = payload["rounds"] else { return nil }
+        return rounds["messageIds"]
+    }
+
+    func testChosenDaysAreSentAsTheyWereListedAndATickedMentionGoesWithThem() async throws {
+        let server = DeletionServer(["chat.deletion.days.read": [.ok(listed)], "chat.deletion.preview.read": [.ok(previewed)], "chat.deletion.mentions.read": [.ok(mentioned)], "chat.deletion.delete": [.ok(settled)]])
+        let days = ChatDaysStore(client: client(server), wait: {})
+        XCTAssertNil(days.pick)
+        await days.load()
+        XCTAssertEqual(days.months.map(\.id), ["2026-12", "2026-11"])
+        XCTAssertNil(days.pick, "days were picked before the owner chose any")
+        days.toggleAll()
+        XCTAssertTrue(days.allPicked)
+        XCTAssertEqual(days.pick?.rounds, 15)
+        days.toggle(days.days[0])
+        XCTAssertFalse(days.allPicked)
+        let store = ChatDeletionStore(pick: .days(try XCTUnwrap(days.pick)), client: client(server), wait: {})
+        XCTAssertEqual(store.rounds, 11)
+        await store.load()
+        await store.findMentions()
+        guard case .found(let found) = store.mentions else { return XCTFail("no mentions: \(store.mentions)") }
+        await store.toggle(found[0])
+        _ = await store.delete(reason: "r")
+        let sent = await server.payloads("chat.deletion.delete").compactMap { $0["rounds"] }
+        XCTAssertEqual(sent, [.object([
+            "threadId": .null,
+            "messageIds": .array([.string("m9")]),
+            "days": .object([
+                "dates": .array([.string("2026-12-21"), .string("2026-11-30")]),
+                "timeZone": .string("Asia/Tokyo"),
+                "until": .string("2026-12-22T01:00:00.000Z"),
+            ]),
+        ])])
+    }
+
+    func testDaysThatCannotBeReadAreNotShownAsNoChats() async throws {
+        let server = DeletionServer(["chat.deletion.days.read": [.unreachable]])
+        let days = ChatDaysStore(client: client(server), wait: { throw CancellationError() })
+        await days.load()
+        XCTAssertEqual(days.phase, .unreachable)
     }
 
     func testTheSheetForgetsMemoriesAndDeletesFilesUnlessToldNotTo() async throws {
@@ -83,12 +127,11 @@ final class ChatDeletionStoreTests: XCTestCase {
         XCTAssertEqual(preview.memories.map(\.text), ["周五去大阪"])
         XCTAssertEqual(store.rounds, 2)
         let deleted = await store.delete(reason: "删除这 2 轮聊天")
-        XCTAssertEqual(deleted, DeletedRounds(pick: store.pick, rounds: 2))
+        XCTAssertEqual(deleted, 2)
         let sent = await server.payloads("chat.deletion.delete")
         XCTAssertEqual(sent, [[
             "deletionId": .string("chat-deletion:AAAAAAAAAAAAAAAAAAAAAA"),
-            "threadId": .string("t"),
-            "messageIds": .array([.string("m1"), .string("m3")]),
+            "rounds": .object(["threadId": .string("t"), "messageIds": .array([.string("m1"), .string("m3")]), "days": .null]),
             "forgetMemories": .bool(true),
             "deleteFiles": .bool(true),
         ]])
@@ -120,9 +163,9 @@ final class ChatDeletionStoreTests: XCTestCase {
         XCTAssertEqual(store.picked, ["x1"])
         XCTAssertEqual(store.rounds, 3)
         _ = await store.delete(reason: "r")
-        let asked = await server.payloads("chat.deletion.preview.read").compactMap { $0["messageIds"] }
+        let asked = await server.payloads("chat.deletion.preview.read").compactMap(messageIds)
         XCTAssertEqual(asked, [.array([.string("m1"), .string("m3")]), .array([.string("m1"), .string("m3"), .string("x1")])])
-        let sent = await server.payloads("chat.deletion.delete").compactMap { $0["messageIds"] }
+        let sent = await server.payloads("chat.deletion.delete").compactMap(messageIds)
         XCTAssertEqual(sent, [.array([.string("m1"), .string("m3"), .string("x1")])])
     }
 

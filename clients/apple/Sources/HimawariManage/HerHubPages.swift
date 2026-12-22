@@ -277,6 +277,9 @@ struct YourDataPage: View {
                 }
             }
             Section {
+                NavigationLink(value: HerPage.Page.chatDays) {
+                    HerLinkLabel(title: M.deleteChatsTitle)
+                }
                 if let openDeletion {
                     Button(action: openDeletion) {
                         HerActionLabel(title: M.deleteRecords)

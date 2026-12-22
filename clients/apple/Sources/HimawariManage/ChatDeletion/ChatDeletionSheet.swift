@@ -6,19 +6,32 @@ public struct ChatDeletionSheet: View {
     @State private var store: ChatDeletionStore
     private let chooseMore: (() -> Void)?
     private let close: () -> Void
-    private let deleted: (DeletedRounds) -> Void
+    private let deleted: (Int) -> Void
 
     public init(client: ChatDeletionClient, pick: ChatRoundPick, chooseMore: (() -> Void)?, close: @escaping () -> Void, deleted: @escaping (DeletedRounds) -> Void) {
-        _store = State(initialValue: ChatDeletionStore(pick: pick, client: client))
+        self.init(store: ChatDeletionStore(pick: .rounds(pick), client: client), chooseMore: chooseMore, close: close) {
+            deleted(DeletedRounds(pick: pick, rounds: $0))
+        }
+    }
+
+    init(store: ChatDeletionStore, chooseMore: (() -> Void)?, close: @escaping () -> Void, deleted: @escaping (Int) -> Void) {
+        _store = State(initialValue: store)
         self.chooseMore = chooseMore
         self.close = close
         self.deleted = deleted
     }
 
+    private var title: String {
+        switch store.pick {
+        case .rounds: M.deleteRounds(store.rounds)
+        case .days(let pick): M.deleteDays(pick.dates)
+        }
+    }
+
     public var body: some View {
         NavigationStack {
             List { content }
-                .herList(M.deleteRounds(store.rounds))
+                .herList(title)
                 .safeAreaInset(edge: .bottom, spacing: 0) { buttons }
         }
         .task { await store.load() }
@@ -131,7 +144,7 @@ public struct ChatDeletionSheet: View {
             .disabled(store.deleting)
             Button(role: .destructive) {
                 Task {
-                    if let gone = await store.delete(reason: M.deleteRounds(store.rounds)) { deleted(gone) }
+                    if let gone = await store.delete(reason: title) { deleted(gone) }
                 }
             } label: {
                 Group {

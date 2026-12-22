@@ -134,6 +134,7 @@ import {
   deviceBrowserLive,
   type ProductionBrowserTools,
 } from "./production-browser-tools.js";
+import { ProductionChatDays } from "./production-chat-days.js";
 import { ProductionChatDeletion } from "./production-chat-deletion.js";
 import {
   PRODUCTION_CHAT_DELETION_OPERATIONS,
@@ -1888,6 +1889,12 @@ export async function createProductionHttpComposition(
           chatDeletionControl: new ProductionChatDeletionControl({
             configuration,
             deletion: chatDeletion,
+            days: new ProductionChatDays({
+              configuration,
+              store: repository.chatDeletions(),
+              timeZone: options.ownerTimeZone,
+              clock: { now: clock },
+            }),
             ...(chatMentions ? { mentions: chatMentions } : {}),
             clock: { now: clock },
           }),

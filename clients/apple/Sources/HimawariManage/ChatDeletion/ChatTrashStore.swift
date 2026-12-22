@@ -16,7 +16,7 @@ final class ChatTrashStore {
     private(set) var working = false
     var failed = false
 
-    @ObservationIgnored private let client: ChatDeletionClient
+    @ObservationIgnored let client: ChatDeletionClient
     @ObservationIgnored private let wait: @Sendable () async throws -> Void
 
     init(client: ChatDeletionClient, wait: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(2)) }) {

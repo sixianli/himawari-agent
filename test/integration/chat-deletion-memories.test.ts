@@ -1,7 +1,12 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DurableMemoryService, type RuntimeToolInvocation } from "@himawari-agent/application";
+import {
+  DurableMemoryService,
+  fixedTimeZone,
+  type OwnerTimeZoneReader,
+  type RuntimeToolInvocation,
+} from "@himawari-agent/application";
 import {
   createAgentId,
   createMemoryId,
@@ -19,7 +24,9 @@ import {
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { chatDeletionListFile } from "../../apps/agent-service/src/chat-deletion-list-file.ts";
+import { ProductionChatDays } from "../../apps/agent-service/src/production-chat-days.ts";
 import { ProductionChatDeletion } from "../../apps/agent-service/src/production-chat-deletion.ts";
+import { ProductionChatDeletionControl } from "../../apps/agent-service/src/production-chat-deletion-control.ts";
 import {
   MEMORY_FORGET_CAPABILITY_REF,
   MEMORY_SAVE_CAPABILITY_REF,
@@ -498,5 +505,113 @@ describe("[ADR-0375] memories go and come back with the round they came from", (
     memory.trash = trash;
     await deletion.settleMemories();
     expect(await remembered()).toEqual([]);
+  });
+});
+
+describe("[ADR-0375] choosing whole days", () => {
+  const sayAt = async (at: string, owner: string) => {
+    now = new Date(Date.parse(at) - 60_000).toISOString();
+    return say(owner, "好");
+  };
+  const control = (timeZone: OwnerTimeZoneReader = fixedTimeZone("Asia/Tokyo")) =>
+    new ProductionChatDeletionControl({
+      configuration: scope,
+      deletion,
+      days: new ProductionChatDays({
+        configuration: scope,
+        store: repository.chatDeletions(),
+        timeZone,
+        clock: { now: () => now },
+      }),
+      clock: { now: () => now },
+    });
+  const ask = async (type: string, payload: unknown) =>
+    (await control().query({ type, kind: "query", payload } as never)).payload as never;
+  const chosen = (dates: readonly string[], until: string, messageIds: readonly string[] = []) => ({
+    threadId: null,
+    messageIds,
+    days: { dates, timeZone: "Asia/Tokyo", until },
+  });
+  const deleteRounds = (rounds: unknown) =>
+    control().execute({
+      type: "chat.deletion.delete",
+      actor: { actorType: "owner" },
+      scope,
+      payload: { deletionId: "deletion", rounds, forgetMemories: true, deleteFiles: true },
+    } as never);
+  const left = () =>
+    sql((connection) =>
+      connection.prepare("SELECT id FROM thread_messages ORDER BY sequence").pluck().all(),
+    );
+
+  it("lists the days as the owner lives them, newest first, and says how many rounds", async () => {
+    await sayAt("2026-12-20T14:59:00.000Z", "二十日深夜");
+    await sayAt("2026-12-20T15:00:00.000Z", "二十一日零点");
+    await sayAt("2026-12-21T03:00:00.000Z", "二十一日中午");
+    expect(await ask("chat.deletion.days.read", {})).toEqual({
+      days: [
+        { date: "2026-12-21", rounds: 2 },
+        { date: "2026-12-20", rounds: 1 },
+      ],
+      timeZone: "Asia/Tokyo",
+      generatedAt: now,
+    });
+    const abroad = await control(fixedTimeZone("America/New_York")).query({
+      type: "chat.deletion.days.read",
+      kind: "query",
+      payload: {},
+    } as never);
+    expect(abroad.payload).toMatchObject({ days: [{ date: "2026-12-20", rounds: 3 }] });
+  });
+
+  it("deletes the chosen day in one go, forgets with it, and puts all of it back", async () => {
+    await sayAt("2026-12-20T03:00:00.000Z", "我住在横滨");
+    await save({ text: "住在横滨", quote: "我住在横滨" });
+    await sayAt("2026-12-21T03:00:00.000Z", "我体检查出 zyxquartz 偏高");
+    await save({ text: "体检 zyxquartz 偏高", quote: "我体检查出 zyxquartz 偏高" });
+    await sayAt("2026-12-21T04:00:00.000Z", "明天几度");
+    const { generatedAt } = await ask("chat.deletion.days.read", {});
+    await sayAt("2026-12-21T05:00:00.000Z", "看单子的时候又说了一句");
+    const day = chosen(["2026-12-21"], generatedAt);
+    expect(await ask("chat.deletion.preview.read", { rounds: day })).toMatchObject({
+      rounds: 2,
+      memories: [{ text: "体检 zyxquartz 偏高" }],
+    });
+    const before = left();
+    await deleteRounds(day);
+    expect(left()).toEqual(["owner-1", "agent-1", "owner-4", "agent-4"]);
+    expect(await remembered()).toEqual(["住在横滨"]);
+    expect(await ask("chat.deletion.trash.read", {})).toMatchObject({
+      deletions: [{ rounds: 2, memories: 1 }],
+    });
+    await expect(ask("chat.deletion.preview.read", { rounds: day })).rejects.toThrow(
+      "CHAT_DELETION_NOT_FOUND",
+    );
+    await deletion.restore("deletion");
+    expect(left()).toEqual(before);
+  });
+
+  it("takes what was thought without being said too, so all days leave nothing", async () => {
+    await sayAt("2026-12-19T03:00:00.000Z", "zyxquartz");
+    await sayAt("2026-12-20T03:00:00.000Z", "想了一下 zyxquartz");
+    sql((connection) =>
+      connection.prepare("UPDATE thread_messages SET internal = 1 WHERE run_id = 'run-2'").run(),
+    );
+    await sayAt("2026-12-21T03:00:00.000Z", "zyxquartz 到了");
+    const { days, generatedAt } = await ask("chat.deletion.days.read", {});
+    const dates = (days as { date: string }[]).map(({ date }) => date);
+    expect(dates).toEqual(["2026-12-21", "2026-12-19"]);
+    await deleteRounds(chosen(dates, generatedAt));
+    await deletion.purge("deletion");
+    expect(left()).toEqual([]);
+    expect(await everywhere("zyxquartz")).toEqual([]);
+  });
+
+  it("adds a later round the owner ticked", async () => {
+    await sayAt("2026-12-20T03:00:00.000Z", "礼物订好了");
+    const later = await sayAt("2026-12-21T03:00:00.000Z", "礼物到了");
+    await sayAt("2026-12-21T04:00:00.000Z", "晚饭吃什么");
+    await deleteRounds(chosen(["2026-12-20"], now, [later]));
+    expect(left()).toEqual(["owner-3", "agent-3"]);
   });
 });

@@ -9,6 +9,7 @@ import type {
   GatewayV2Query,
   GatewayV2Snapshot,
 } from "@himawari-agent/gateway-contracts";
+import type { ProductionChatDays } from "./production-chat-days.js";
 import {
   CHAT_TRASH_RETENTION_DAYS,
   type ProductionChatDeletion,
@@ -16,6 +17,7 @@ import {
 import type { ProductionChatMentions } from "./production-chat-mentions.js";
 
 export const PRODUCTION_CHAT_DELETION_OPERATIONS = Object.freeze([
+  "chat.deletion.days.read",
   "chat.deletion.preview.read",
   "chat.deletion.mentions.read",
   "chat.deletion.trash.read",
@@ -30,6 +32,7 @@ export interface ProductionChatDeletionControlOptions {
     ProductionChatDeletion,
     "preview" | "trashed" | "delete" | "restore" | "purge"
   >;
+  readonly days: Pick<ProductionChatDays, "list" | "chosen">;
   readonly mentions?: Pick<ProductionChatMentions, "find">;
   readonly clock: ClockPort;
 }
@@ -42,15 +45,22 @@ export class ProductionChatDeletionControl {
   }
 
   async query(query: GatewayV2Query): Promise<GatewayV2Snapshot> {
-    const { deletion, clock } = this.#options;
+    const { deletion, days, clock } = this.#options;
     const answer = {
       kind: "snapshot",
       actor: { actorType: "system", actorId: "agent-service" },
     } as const;
+    if (query.type === "chat.deletion.days.read")
+      return {
+        ...query,
+        ...answer,
+        type: "chat.deletion.days.snapshot",
+        payload: await days.list(),
+      };
     if (query.type === "chat.deletion.preview.read") {
-      const { threadId, messageIds } = query.payload;
-      const preview = await deletion.preview(messageIds);
-      if (preview.threadId !== threadId)
+      const chosen = query.payload.rounds;
+      const preview = await deletion.preview(await days.chosen(chosen));
+      if (chosen.threadId !== null && preview.threadId !== chosen.threadId)
         throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "CHAT_DELETION_NOT_FOUND");
       const { rounds, running, memories, kept } = preview;
       return {
@@ -58,8 +68,6 @@ export class ProductionChatDeletionControl {
         ...answer,
         type: "chat.deletion.preview.snapshot",
         payload: {
-          threadId,
-          messageIds,
           rounds,
           running,
           memories,
@@ -71,7 +79,7 @@ export class ProductionChatDeletionControl {
       };
     }
     if (query.type === "chat.deletion.mentions.read") {
-      const { threadId, messageIds } = query.payload;
+      const { rounds } = query.payload;
       if (!this.#options.mentions)
         throw new ApplicationPortError(
           PORT_ERROR_CODES.OPERATION_NOT_INSTALLED,
@@ -82,9 +90,7 @@ export class ProductionChatDeletionControl {
         ...answer,
         type: "chat.deletion.mentions.snapshot",
         payload: {
-          threadId,
-          messageIds,
-          mentions: await this.#options.mentions.find(threadId, messageIds),
+          mentions: await this.#options.mentions.find(rounds.threadId, await days.chosen(rounds)),
           generatedAt: clock.now(),
         },
       };
@@ -133,7 +139,12 @@ export class ProductionChatDeletionControl {
     }
     if (command.type !== "chat.deletion.delete")
       throw new Error("CHAT_DELETION_OPERATION_NOT_INSTALLED");
-    const { id } = await deletion.delete(command.payload);
+    const { rounds, ...wanted } = command.payload;
+    const { id } = await deletion.delete({
+      ...wanted,
+      ...(rounds.threadId === null ? {} : { threadId: rounds.threadId }),
+      messageIds: await this.#options.days.chosen(rounds),
+    });
     return { resultRef: id, replayed: false };
   }
 }

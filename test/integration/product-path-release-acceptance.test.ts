@@ -521,7 +521,7 @@ productDescribe(
         const preview = await device.read<{ rounds: number; running: boolean }>(
           "v2",
           "chat.deletion.preview.read",
-          { threadId: mainThreadId, messageIds },
+          { rounds: { threadId: mainThreadId, messageIds, days: null } },
         );
         expect(preview).toMatchObject({ rounds: 1, running: false });
         const remove = async () => {
@@ -529,7 +529,11 @@ productDescribe(
           const choices = { forgetMemories: true, deleteFiles: true };
           await device.command(
             "chat.deletion.delete",
-            { deletionId, threadId: mainThreadId, messageIds, ...choices },
+            {
+              deletionId,
+              rounds: { threadId: mainThreadId, messageIds, days: null },
+              ...choices,
+            },
             "medium",
           );
           return deletionId;

@@ -63,6 +63,48 @@ public struct ChatRoundPick: Sendable, Equatable, Identifiable {
     }
 }
 
+public struct ChatDays: Decodable, Sendable, Equatable {
+    public struct Day: Decodable, Sendable, Equatable, Identifiable {
+        public let date: String
+        public let rounds: Int
+        public var id: String { date }
+    }
+
+    public let days: [Day]
+    public let timeZone: String
+    public let generatedAt: String
+}
+
+public struct ChatDayPick: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let dates: [String]
+    public let timeZone: String
+    public let until: String
+    public let rounds: Int
+
+    public init?(id: String = ChatRounds.newDeletionId(), dates: Set<String>, of list: ChatDays) {
+        let chosen = list.days.filter { dates.contains($0.date) }
+        guard !chosen.isEmpty else { return nil }
+        self.id = id
+        self.dates = chosen.map(\.date)
+        timeZone = list.timeZone
+        until = list.generatedAt
+        rounds = chosen.reduce(0) { $0 + $1.rounds }
+    }
+}
+
+public enum ChatDeletionPick: Sendable, Equatable {
+    case rounds(ChatRoundPick)
+    case days(ChatDayPick)
+
+    public var id: String {
+        switch self {
+        case .rounds(let pick): pick.id
+        case .days(let pick): pick.id
+        }
+    }
+}
+
 public struct DeletedRounds: Sendable, Equatable {
     public let pick: ChatRoundPick
     public let rounds: Int

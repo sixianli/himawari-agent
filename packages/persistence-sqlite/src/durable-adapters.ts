@@ -1640,6 +1640,7 @@ export class SqliteDurableAdapters {
 
   chatDeletions(): ChatDeletionStorePort {
     return Object.freeze<ChatDeletionStorePort>({
+      rounds: (input) => this.context.read("chatDeletion.rounds", input),
       evidence: (input) => this.context.read("chatDeletion.evidence", input),
       collect: (input) => this.context.read("chatDeletion.collect", input),
       trash: (input) => this.context.write("chatDeletion.trash", input),

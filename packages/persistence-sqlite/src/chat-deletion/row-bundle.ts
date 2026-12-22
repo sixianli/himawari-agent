@@ -123,30 +123,26 @@ export class RowBundleStore {
   collect(selections: readonly RowSelection[]): RowBundle {
     const taken = new Map<string, Map<string, StoredRow>>();
     const detached = new Map<string, DetachedReference>();
-    const pending: { readonly table: string; readonly row: StoredRow }[] = [];
+    const pending = new Map<string, StoredRow[]>();
     const take = (table: string, rows: readonly StoredRow[]) => {
       const shape = this.#shape(table);
       const known = taken.get(table) ?? new Map<string, StoredRow>();
       taken.set(table, known);
-      for (const row of rows) {
+      const added = rows.filter((row) => {
         const identity = this.#identity(shape, row);
-        if (known.has(identity)) continue;
+        if (known.has(identity)) return false;
         known.set(identity, row);
-        pending.push({ table, row });
-      }
+        return true;
+      });
+      if (added.length > 0) pending.set(table, [...(pending.get(table) ?? []), ...added]);
     };
     for (const { table, where, parameters } of selections)
       take(table, this.#rows(table, where, parameters));
     const referenced: { readonly key: ForeignKey; readonly rows: readonly StoredRow[] }[] = [];
-    for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-      for (const key of this.#children.get(next.table) ?? []) {
-        const values = key.to.map((column) => (next as { row: StoredRow }).row[column] ?? null);
-        if (values.some((value) => value === null)) continue;
-        const rows = this.#rows(
-          key.child,
-          key.from.map((column) => `${quoted(column)} = ?`).join(" AND "),
-          values.map(bound),
-        );
+    for (const [table, parents] of pending) {
+      pending.delete(table);
+      for (const key of this.#children.get(table) ?? []) {
+        const rows = this.#rowsUnder(key, parents);
         if (rows.length === 0) continue;
         if (key.onDelete === "CASCADE") take(key.child, rows);
         else referenced.push({ key, rows });
@@ -195,17 +191,21 @@ export class RowBundleStore {
   restore(bundle: RowBundle): void {
     this.#database.pragma("defer_foreign_keys = ON");
     const renumbered = this.#renumbered(bundle);
+    const prepared = new Map<string, Database.Statement>();
+    const prepare = (sql: string) => {
+      const statement = prepared.get(sql) ?? this.#database.prepare(sql);
+      prepared.set(sql, statement);
+      return statement;
+    };
     for (const { table, rows } of bundle.tables) {
       const shape = this.#shape(table);
       for (const original of rows) {
         const row = this.#withNewNumbers(table, original, renumbered);
         const columns = Object.keys(row).filter((column) => shape.columns.includes(column));
         try {
-          this.#database
-            .prepare(
-              `INSERT INTO ${quoted(table)} (${columns.map(quoted).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
-            )
-            .run(...columns.map((column) => bound(row[column] ?? null)));
+          prepare(
+            `INSERT INTO ${quoted(table)} (${columns.map(quoted).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+          ).run(...columns.map((column) => bound(row[column] ?? null)));
         } catch (error) {
           throw new RowBundleError(
             "ROW_BUNDLE_CONFLICT",
@@ -217,14 +217,12 @@ export class RowBundleStore {
     for (const { table, key, columns: before } of bundle.detached) {
       const columns = this.#withNewNumbers(table, before, renumbered);
       const names = Object.keys(columns);
-      this.#database
-        .prepare(
-          `UPDATE ${quoted(table)} SET ${names.map((name) => `${quoted(name)} = ?`).join(", ")}
-          WHERE ${Object.keys(key)
-            .map((name) => `${quoted(name)} IS ?`)
-            .join(" AND ")}`,
-        )
-        .run(...Object.values(columns).map(bound), ...Object.values(key).map(bound));
+      prepare(
+        `UPDATE ${quoted(table)} SET ${names.map((name) => `${quoted(name)} = ?`).join(", ")}
+        WHERE ${Object.keys(key)
+          .map((name) => `${quoted(name)} IS ?`)
+          .join(" AND ")}`,
+      ).run(...Object.values(columns).map(bound), ...Object.values(key).map(bound));
     }
   }
 
@@ -287,6 +285,19 @@ export class RowBundleStore {
 
   #identity(shape: TableShape, row: StoredRow): string {
     return JSON.stringify(shape.key.map((column) => row[column] ?? null));
+  }
+
+  #rowsUnder(key: ForeignKey, parents: readonly StoredRow[]): readonly StoredRow[] {
+    const wanted = parents
+      .map((row) => key.to.map((column) => row[column] ?? null))
+      .filter((values) => values.every((value) => value !== null));
+    if (wanted.length === 0) return [];
+    return this.#rows(
+      key.child,
+      `(${key.from.map(quoted).join(", ")}) IN (
+        SELECT ${key.from.map((_, index) => `value ->> ${index}`).join(", ")} FROM json_each(?))`,
+      [JSON.stringify(wanted)],
+    );
   }
 
   #rows(table: string, where: string, parameters: readonly unknown[]): readonly StoredRow[] {

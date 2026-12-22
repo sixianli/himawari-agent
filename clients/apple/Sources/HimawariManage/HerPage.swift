@@ -52,6 +52,7 @@ public struct HerPage: View {
         case developerScreen(DeveloperRoute)
         case yourData
         case exportData
+        case chatDays
         case chatTrash
         case trashedChat(TrashedChat)
         case importData
@@ -96,6 +97,7 @@ public struct HerPage: View {
             case .developerScreen: "developer-screen"
             case .yourData: "your-data"
             case .exportData: "export-data"
+            case .chatDays: "chat-days"
             case .chatTrash: "chat-trash"
             case .trashedChat: "trashed-chat"
             case .importData: "import-data"
@@ -433,6 +435,11 @@ public struct HerPage: View {
             MemoryBackgroundPage(store: serverStatus) { path.removeLast() }
         case .exportData:
             DataExportPage(store: dataExport)
+        case .chatDays:
+            ChatDaysPage(client: chatTrash.client) {
+                path.removeLast()
+                path.append(.chatTrash)
+            }
         case .chatTrash:
             ChatTrashPage(store: chatTrash)
         case .trashedChat(let chat):

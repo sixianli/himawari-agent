@@ -192,6 +192,8 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "data.export.cancel",
   "data.export.status.read",
   "data.export.status.snapshot",
+  "chat.deletion.days.read",
+  "chat.deletion.days.snapshot",
   "chat.deletion.preview.read",
   "chat.deletion.preview.snapshot",
   "chat.deletion.mentions.read",
@@ -1569,15 +1571,49 @@ const chatDeletionMessagesSchema: Schema<readonly string[]> = {
     return messageIds;
   },
 };
+const localDay = patternString(/^\d{4}-\d{2}-\d{2}$/u, "expected a calendar day");
+const chatDeletionDaysSchema = object({
+  dates: array(localDay),
+  timeZone: boundedString(64),
+  until: timestamp,
+});
+const chatDeletionRoundsShape = object({
+  threadId: nullable(machineString),
+  messageIds: array(machineString),
+  days: nullable(chatDeletionDaysSchema),
+});
+type ChatDeletionRounds = ReturnType<typeof chatDeletionRoundsShape.parse>;
+const chatDeletionRoundsSchema: Schema<ChatDeletionRounds> = {
+  describe: () => describeSchema(chatDeletionRoundsShape),
+  parse(input, path = "$") {
+    const rounds = chatDeletionRoundsShape.parse(input, path);
+    const { threadId, messageIds, days } = rounds;
+    if (new Set(messageIds).size !== messageIds.length)
+      throw new ContractValidationError(path, "expected each message named once");
+    if (days === null ? threadId === null || messageIds.length === 0 : days.dates.length === 0)
+      throw new ContractValidationError(path, "expected messages of one chat, or days");
+    return rounds;
+  },
+};
+const chatDeletionDaysQuerySchema = object({
+  ...envelope("query", "chat.deletion.days.read"),
+  payload: object({}),
+});
+const chatDeletionDaysSnapshotSchema = object({
+  ...envelope("snapshot", "chat.deletion.days.snapshot"),
+  payload: object({
+    days: array(object({ date: localDay, rounds: integer(1) })),
+    timeZone: boundedString(64),
+    generatedAt: timestamp,
+  }),
+});
 const chatDeletionPreviewQuerySchema = object({
   ...envelope("query", "chat.deletion.preview.read"),
-  payload: object({ threadId: machineString, messageIds: chatDeletionMessagesSchema }),
+  payload: object({ rounds: chatDeletionRoundsSchema }),
 });
 const chatDeletionPreviewSnapshotSchema = object({
   ...envelope("snapshot", "chat.deletion.preview.snapshot"),
   payload: object({
-    threadId: machineString,
-    messageIds: chatDeletionMessagesSchema,
     rounds: integer(1),
     running: booleanValue,
     memories: array(object({ memoryId: machineString, text: boundedString(65_536) })),
@@ -1597,13 +1633,11 @@ const chatDeletionPreviewSnapshotSchema = object({
 });
 const chatDeletionMentionsQuerySchema = object({
   ...envelope("query", "chat.deletion.mentions.read"),
-  payload: object({ threadId: machineString, messageIds: chatDeletionMessagesSchema }),
+  payload: object({ rounds: chatDeletionRoundsSchema }),
 });
 const chatDeletionMentionsSnapshotSchema = object({
   ...envelope("snapshot", "chat.deletion.mentions.snapshot"),
   payload: object({
-    threadId: machineString,
-    messageIds: chatDeletionMessagesSchema,
     mentions: array(
       object({
         threadId: machineString,
@@ -1642,8 +1676,7 @@ const chatDeletionDeleteCommandSchema = object({
   ...commandEnvelope("chat.deletion.delete"),
   payload: object({
     deletionId: chatDeletionIdSchema,
-    threadId: machineString,
-    messageIds: chatDeletionMessagesSchema,
+    rounds: chatDeletionRoundsSchema,
     forgetMemories: booleanValue,
     deleteFiles: booleanValue,
   }),
@@ -4217,6 +4250,8 @@ const schemasByType = {
   "data.export.cancel": dataExportCancelCommandSchema,
   "data.export.status.read": dataExportStatusQuerySchema,
   "data.export.status.snapshot": dataExportStatusSnapshotSchema,
+  "chat.deletion.days.read": chatDeletionDaysQuerySchema,
+  "chat.deletion.days.snapshot": chatDeletionDaysSnapshotSchema,
   "chat.deletion.preview.read": chatDeletionPreviewQuerySchema,
   "chat.deletion.preview.snapshot": chatDeletionPreviewSnapshotSchema,
   "chat.deletion.mentions.read": chatDeletionMentionsQuerySchema,

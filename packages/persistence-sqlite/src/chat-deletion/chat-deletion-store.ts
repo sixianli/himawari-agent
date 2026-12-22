@@ -8,6 +8,7 @@ import type {
   ChatDeletionScope,
   ChatDeletionSelection,
   ChatDeletionState,
+  ChatRoundStart,
   CollectedRounds,
   CollectRoundsInput,
   ComputerFileRemoval,
@@ -83,6 +84,23 @@ export class ChatDeletionStore {
     this.#rows = new RowBundleStore(database);
   }
 
+  rounds(ownerId: string, agentId: string, until: string): readonly ChatRoundStart[] {
+    const found = this.#database
+      .prepare(
+        `SELECT id AS messageId, committed_at AS saidAt, seen FROM (
+          SELECT id, committed_at,
+            ROW_NUMBER() OVER (round ORDER BY sequence) AS place,
+            MAX(internal = 0) OVER (round) AS seen
+          FROM thread_messages
+          WHERE owner_id = ? AND agent_id = ?
+            AND thread_id NOT IN (SELECT thread_id FROM subthreads)
+          WINDOW round AS (PARTITION BY thread_id, COALESCE(run_id, id))
+        ) WHERE place = 1 AND committed_at <= ? ORDER BY committed_at, id`,
+      )
+      .all(ownerId, agentId, until) as { messageId: string; saidAt: string; seen: number }[];
+    return found.map((round) => ({ ...round, seen: round.seen === 1 }));
+  }
+
   scope(input: ChatDeletionSelection): RoundScope {
     const scope = readRoundScope(this.#database, input);
     if (scope === undefined) throw new ChatDeletionError("CHAT_DELETION_NOT_FOUND");
@@ -101,6 +119,11 @@ export class ChatDeletionStore {
   }
 
   collect(input: CollectRoundsInput): CollectedRounds {
+    const { scope, bundle, digest } = this.#gather(input);
+    return { scope, bundle, digest };
+  }
+
+  #gather(input: CollectRoundsInput): CollectedRounds & { readonly sealed: SealedRounds } {
     return this.#database.transaction(() => {
       const scope = this.scope(input);
       if (scope.unfinishedRunIds.length > 0)
@@ -132,7 +155,7 @@ export class ChatDeletionStore {
         .update(bundle)
         .update(JSON.stringify([input.memories, input.files]))
         .digest("hex");
-      return { scope, bundle, digest };
+      return { scope, sealed, bundle, digest };
     })();
   }
 
@@ -140,9 +163,8 @@ export class ChatDeletionStore {
     return this.#database.transaction(() => {
       const existing = this.read(input.ownerId, input.agentId, input.deletionId);
       if (existing) return existing;
-      const { scope, bundle, digest } = this.collect(input);
+      const { scope, sealed, digest } = this.#gather(input);
       if (digest !== input.digest) throw new ChatDeletionError("CHAT_DELETION_CHANGED");
-      const sealed = JSON.parse(bundle) as SealedRounds;
       const said = this.#saidBetween(scope);
       this.#addPayload(input, input.bundle);
       this.#addPayload(input, input.emptyPayload);
@@ -200,8 +222,9 @@ export class ChatDeletionStore {
       const mark = this.#database.prepare(
         "UPDATE payloads SET lifecycle_state = 'trashed' WHERE ref = ?",
       );
+      const used = this.#stillUsed(mentioned);
       for (const ref of mentioned) {
-        if (this.#stillUsed(ref) || keptUploadUses(this.#database, ref)) continue;
+        if (used.has(ref) || keptUploadUses(this.#database, ref)) continue;
         hold.run(input.deletionId, ref);
         mark.run(ref);
       }
@@ -279,10 +302,9 @@ export class ChatDeletionStore {
         .run(input.deletionId);
       const remove = this.#database.prepare("DELETE FROM payloads WHERE ref = ?");
       for (const ref of held) remove.run(ref);
-      for (const ref of forgotten) {
-        this.#detach(ref);
-        if (!this.#stillUsed(ref)) remove.run(ref);
-      }
+      for (const ref of forgotten) this.#detach(ref);
+      const used = this.#stillUsed(forgotten);
+      for (const ref of forgotten) if (!used.has(ref)) remove.run(ref);
       return this.#required(input.ownerId, input.agentId, input.deletionId);
     })();
   }
@@ -496,7 +518,7 @@ export class ChatDeletionStore {
     }
     const unused =
       titleRef === null ? null : current?.source === "owner" ? titleRef : current?.titleRef;
-    if (unused && !this.#stillUsed(unused))
+    if (unused && !this.#stillUsed([unused]).has(unused))
       this.#database.prepare("DELETE FROM payloads WHERE ref = ?").run(unused);
   }
 
@@ -575,10 +597,9 @@ export class ChatDeletionStore {
       "UPDATE memory_change_batches SET output_ref = NULL WHERE output_ref = ?",
     );
     const remove = this.#database.prepare("DELETE FROM payloads WHERE ref = ?");
-    for (const ref of outputs) {
-      forget.run(ref);
-      if (!this.#stillUsed(ref)) remove.run(ref);
-    }
+    for (const ref of outputs) forget.run(ref);
+    const used = this.#stillUsed(outputs);
+    for (const ref of outputs) if (!used.has(ref)) remove.run(ref);
   }
 
   #purgeMemories(deletionId: string): readonly string[] {
@@ -818,7 +839,8 @@ export class ChatDeletionStore {
       )
       .all(...parameters) as SequenceRange[];
     const removePayload = this.#database.prepare("DELETE FROM payloads WHERE ref = ?");
-    for (const { ref } of summaries) if (!this.#stillUsed(ref)) removePayload.run(ref);
+    const used = this.#stillUsed(summaries.map(({ ref }) => ref));
+    for (const { ref } of summaries) if (!used.has(ref)) removePayload.run(ref);
     const summarized = joinedRanges([
       ...summaries.filter(({ source }) => source === "day_summary"),
       ...changed,
@@ -845,13 +867,31 @@ export class ChatDeletionStore {
       .all(JSON.stringify([...texts])) as string[];
   }
 
-  #stillUsed(ref: string): boolean {
-    return this.#referenceColumns().some(
-      ({ table, column }) =>
-        this.#database
-          .prepare(`SELECT 1 FROM ${quoted(table)} WHERE ${quoted(column)} = ? LIMIT 1`)
-          .get(ref) !== undefined,
-    );
+  #stillUsed(refs: readonly string[]): ReadonlySet<string> {
+    const used = new Set<string>();
+    if (refs.length === 0) return used;
+    const wanted = JSON.stringify(refs);
+    const sizes = new Map<string, number>();
+    for (const { table, column } of this.#referenceColumns()) {
+      const size =
+        sizes.get(table) ??
+        (this.#database
+          .prepare(`SELECT count(*) FROM ${quoted(table)}`)
+          .pluck()
+          .get() as number);
+      sizes.set(table, size);
+      if (size === 0) continue;
+      const compared = refs.length > size ? `+${quoted(column)}` : quoted(column);
+      const found = this.#database
+        .prepare(
+          `SELECT DISTINCT ${quoted(column)} FROM ${quoted(table)}
+          WHERE ${compared} IN (SELECT value FROM json_each(?))`,
+        )
+        .pluck()
+        .iterate(wanted) as IterableIterator<string>;
+      for (const ref of found) used.add(ref);
+    }
+    return used;
   }
 
   #columns:
