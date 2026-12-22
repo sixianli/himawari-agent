@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "290a91e89fd4"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrG8wEntPr8E9BTBD9VrgBc6"
+approved_at: "2026-12-22T04:15:36Z"
+approved_choice: "同意，留 30 天备用"
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0230-perception-records-and-memories-inferred-from-perception.md"
@@ -16,7 +20,7 @@ verified_at: "598b2ec9cdfc929f61814e18b0f889492e08c996"
 
 ## 阅读导航
 
-- [要 Andy 定什么](#ask)
+- [定了什么](#ask)
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [根因](#root-cause)
@@ -28,9 +32,9 @@ verified_at: "598b2ec9cdfc929f61814e18b0f889492e08c996"
 
 <a id="ask"></a>
 
-## 要 Andy 定什么
+## 定了什么
 
-同不同意把健康改成当场读手机，服务器只留一份备用。
+健康改成当场读手机，服务器只留一份备用（Andy 2026-12-22 同意）。可点原型：<https://claude.ai/artifact/73ERHSbJSEdeeg2miguCyx>
 
 ```mermaid
 flowchart LR
