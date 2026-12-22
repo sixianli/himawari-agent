@@ -1350,6 +1350,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner or Agent deletion",
   ),
   entry(
+    "owner_place_names",
+    "PerceptionStorePort",
+    "one row per place the Owner renamed: the spot and the name; read into the place name of every visit at that spot, and exported that way",
+    "metadata_only",
+    "removed once no visit at that spot is left; cascade with Owner or Agent deletion",
+  ),
+  entry(
     "perception_uses",
     "PerceptionStorePort",
     "one row each time a conversation round was shown perception records of a sense, so the sense's page can list where Himawari used it; only ids and the time, never the records; never exported",

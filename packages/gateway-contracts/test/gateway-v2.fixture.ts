@@ -580,6 +580,38 @@ export const governanceMessages = [
     ],
     generatedAt: "2026-11-12T03:06:30.000Z",
   }),
+  fixture("query", "perception.places.read", { day: null }),
+  fixture("snapshot", "perception.places.snapshot", {
+    day: "2026-11-12",
+    places: [
+      {
+        recordIds: ["perception:0123456789abcdefghij"],
+        name: "Office",
+        renamed: true,
+        latitude: 35.68,
+        longitude: 139.76,
+        accuracyMeters: 35.5,
+        arrivedAt: "2026-11-12T00:10:00.000Z",
+        departedAt: null,
+        timeZone: "Asia/Tokyo",
+      },
+    ],
+    route: [
+      { latitude: 35.68, longitude: 139.76 },
+      { latitude: 35.7, longitude: 139.77 },
+    ],
+    generatedAt: "2026-11-12T03:06:30.000Z",
+  }),
+  fixture("query", "perception.place_days.read", { before: null }),
+  fixture("snapshot", "perception.place_days.snapshot", {
+    days: [{ day: "2026-11-11", places: 3 }],
+    nextBefore: "2026-10-12",
+    generatedAt: "2026-11-12T03:06:30.000Z",
+  }),
+  fixture("command", "perception.place.name", {
+    recordIds: ["perception:0123456789abcdefghij"],
+    name: "Office",
+  }),
   fixture("query", "perception.usage.read", {}),
   fixture("snapshot", "perception.usage.snapshot", {
     day: "2026-11-12",
