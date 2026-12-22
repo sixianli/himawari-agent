@@ -11,6 +11,7 @@ import {
   codePointString,
   enumeration,
   gmailMessageId,
+  describeSchema,
   type InferSchema,
   integer,
   literal,
@@ -191,6 +192,13 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "data.export.cancel",
   "data.export.status.read",
   "data.export.status.snapshot",
+  "chat.deletion.preview.read",
+  "chat.deletion.preview.snapshot",
+  "chat.deletion.trash.read",
+  "chat.deletion.trash.snapshot",
+  "chat.deletion.delete",
+  "chat.deletion.restore",
+  "chat.deletion.purge",
   "files.list.read",
   "files.list.snapshot",
   "files.versions.read",
@@ -1547,6 +1555,85 @@ const fileListCursorSchema: Schema<string> = {
     return input;
   },
 };
+export const CHAT_DELETION_ID_PATTERN = /^chat-deletion:[A-Za-z0-9_-]{22}$/u;
+export const CHAT_DELETION_KEPT_KINDS = ["reminder", "rule", "timer"] as const;
+const chatDeletionIdSchema = patternString(CHAT_DELETION_ID_PATTERN, "expected a chat deletion id");
+const chatDeletionMessagesSchema: Schema<readonly string[]> = {
+  describe: () => describeSchema(array(machineString)),
+  parse(input, path = "$") {
+    const messageIds = array(machineString).parse(input, path);
+    if (messageIds.length === 0 || new Set(messageIds).size !== messageIds.length)
+      throw new ContractValidationError(path, "expected at least one message, each named once");
+    return messageIds;
+  },
+};
+const chatDeletionPreviewQuerySchema = object({
+  ...envelope("query", "chat.deletion.preview.read"),
+  payload: object({ threadId: machineString, messageIds: chatDeletionMessagesSchema }),
+});
+const chatDeletionPreviewSnapshotSchema = object({
+  ...envelope("snapshot", "chat.deletion.preview.snapshot"),
+  payload: object({
+    threadId: machineString,
+    messageIds: chatDeletionMessagesSchema,
+    rounds: integer(1),
+    running: booleanValue,
+    memories: array(object({ memoryId: machineString, text: boundedString(65_536) })),
+    files: array(
+      object({
+        name: boundedString(1024),
+        kind: enumeration(FILE_LIST_KINDS),
+        sizeBytes: integer(0),
+      }),
+    ),
+    kept: array(
+      object({ kind: enumeration(CHAT_DELETION_KEPT_KINDS), text: boundedString(65_536) }),
+    ),
+    trashDays: integer(1),
+    generatedAt: timestamp,
+  }),
+});
+const chatDeletionTrashQuerySchema = object({
+  ...envelope("query", "chat.deletion.trash.read"),
+  payload: object({}),
+});
+const chatDeletionTrashSnapshotSchema = object({
+  ...envelope("snapshot", "chat.deletion.trash.snapshot"),
+  payload: object({
+    deletions: array(
+      object({
+        deletionId: chatDeletionIdSchema,
+        threadId: machineString,
+        rounds: integer(1),
+        memories: integer(0),
+        files: integer(0),
+        saidFrom: timestamp,
+        saidUntil: timestamp,
+        deletedAt: timestamp,
+        purgeAt: timestamp,
+      }),
+    ),
+    generatedAt: timestamp,
+  }),
+});
+const chatDeletionDeleteCommandSchema = object({
+  ...commandEnvelope("chat.deletion.delete"),
+  payload: object({
+    deletionId: chatDeletionIdSchema,
+    threadId: machineString,
+    messageIds: chatDeletionMessagesSchema,
+    forgetMemories: booleanValue,
+    deleteFiles: booleanValue,
+  }),
+});
+const chatDeletionRestoreCommandSchema = object({
+  ...commandEnvelope("chat.deletion.restore"),
+  payload: object({ deletionId: chatDeletionIdSchema }),
+});
+const chatDeletionPurgeCommandSchema = object({
+  ...commandEnvelope("chat.deletion.purge"),
+  payload: object({ deletionId: chatDeletionIdSchema }),
+});
 const filesListQuerySchema = object({
   ...envelope("query", "files.list.read"),
   payload: object({
@@ -4105,6 +4192,13 @@ const schemasByType = {
   "data.export.cancel": dataExportCancelCommandSchema,
   "data.export.status.read": dataExportStatusQuerySchema,
   "data.export.status.snapshot": dataExportStatusSnapshotSchema,
+  "chat.deletion.preview.read": chatDeletionPreviewQuerySchema,
+  "chat.deletion.preview.snapshot": chatDeletionPreviewSnapshotSchema,
+  "chat.deletion.trash.read": chatDeletionTrashQuerySchema,
+  "chat.deletion.trash.snapshot": chatDeletionTrashSnapshotSchema,
+  "chat.deletion.delete": chatDeletionDeleteCommandSchema,
+  "chat.deletion.restore": chatDeletionRestoreCommandSchema,
+  "chat.deletion.purge": chatDeletionPurgeCommandSchema,
   "files.list.read": filesListQuerySchema,
   "files.list.snapshot": filesListSnapshotSchema,
   "files.versions.read": filesVersionsQuerySchema,

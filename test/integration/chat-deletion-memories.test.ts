@@ -1,8 +1,14 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DurableMemoryService, type RuntimeToolInvocation } from "@himawari-agent/application";
-import { createAgentId, createOwnerId, createRunId, createThreadId } from "@himawari-agent/domain";
+import {
+  createAgentId,
+  createMemoryId,
+  createOwnerId,
+  createRunId,
+  createThreadId,
+} from "@himawari-agent/domain";
 import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import {
   applyMigrations,
@@ -12,6 +18,7 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { chatDeletionListFile } from "../../apps/agent-service/src/chat-deletion-list-file.ts";
 import { ProductionChatDeletion } from "../../apps/agent-service/src/production-chat-deletion.ts";
 import {
   MEMORY_FORGET_CAPABILITY_REF,
@@ -37,6 +44,7 @@ let stateRoot: string;
 let now: string;
 let repository: SqliteProductStateRepository;
 let deletion: ProductionChatDeletion;
+let deletionOptions: ConstructorParameters<typeof ProductionChatDeletion>[0];
 let tools: ProductionMemoryWriteTools;
 let memory: DurableMemoryService;
 let rounds: number;
@@ -192,6 +200,10 @@ beforeEach(async () => {
       .run(TALK, OWNER_ID, AGENT_ID, now, now);
   });
   protector = createReferenceAdapterSet().payloadProtector;
+  await open();
+});
+
+async function open() {
   const clock = { now: () => now };
   repository = await SqliteProductStateRepository.open({
     stateRoot,
@@ -229,12 +241,14 @@ beforeEach(async () => {
       ledger: repository.decisionLedger(),
     }),
   });
-  deletion = new ProductionChatDeletion({
+  deletionOptions = {
     ...shared,
     store: repository.chatDeletions(),
+    authority: () => ({ deploymentId: "deployment", authorityEpoch: 1, fencingToken: 1 }) as never,
     uploads: { stored: async () => [], forget: async () => undefined },
-  });
-});
+  };
+  deletion = new ProductionChatDeletion(deletionOptions);
+}
 
 afterEach(async () => {
   await repository.close();
@@ -249,6 +263,127 @@ const remove = (messageId: string, forgetMemories = true) =>
     deleteFiles: true,
   });
 
+const listFile = () => path.join(stateRoot, "data", "chat-deletions.json");
+
+const service = (more: Partial<ConstructorParameters<typeof ProductionChatDeletion>[0]> = {}) =>
+  new ProductionChatDeletion({ ...deletionOptions, ...more });
+
+describe("[ADR-0375] the deletion service", () => {
+  it("stops a round that is still running before deleting it", async () => {
+    const message = await say("帮我查 zyxquartz", "在查");
+    sql((connection) =>
+      connection.prepare("UPDATE runs SET status = 'running' WHERE id = 'run-1'").run(),
+    );
+    expect((await deletion.preview([message])).running).toBe(true);
+    await expect(remove(message)).rejects.toThrow("CHAT_DELETION_ROUND_RUNNING");
+    const stopped: string[][] = [];
+    const running = service({
+      stops: {
+        run: async (runId, reasonRef) => {
+          stopped.push([runId, reasonRef]);
+          sql((connection) =>
+            connection.prepare("UPDATE runs SET status = 'cancelled' WHERE id = ?").run(runId),
+          );
+        },
+        tasks: async () => undefined,
+      },
+    });
+    await expect(
+      running.delete({
+        deletionId: "deletion",
+        messageIds: [message],
+        forgetMemories: true,
+        deleteFiles: true,
+      }),
+    ).resolves.toMatchObject({ state: "trashed" });
+    expect(stopped).toEqual([["run-1", "agent-1"]]);
+    await deletion.purge("deletion");
+    expect(await everywhere("zyxquartz")).toEqual([]);
+  });
+
+  it("refuses a memory written after the deletion by work that had already read the words", async () => {
+    const message = await say("我对 zyxquartz 过敏", "记下了");
+    await say("我住在横滨", "记下了");
+    await save({ text: "住在横滨", quote: "我住在横滨" });
+    const state = repository.productMemoryState();
+    const [home] = await state.listActive(OWNER_ID, AGENT_ID);
+    if (!home) throw new Error("MEMORY_NOT_SAVED");
+    const late = (id: string) =>
+      state.save(
+        {
+          ...home,
+          id: createMemoryId(id),
+          revision: 1,
+          providerRecordId: null,
+          sourceRefs: [message],
+          sourceTypes: {},
+        },
+        null,
+      );
+    await remove(message);
+    await expect(late("late-1")).rejects.toMatchObject({ code: "PORT_CONFLICT" });
+    await deletion.restore("deletion");
+    await expect(late("late-2")).resolves.toMatchObject({ sourceRefs: [message] });
+  });
+
+  it("deletes again after an older backup is put back, and purges what was already purged", async () => {
+    const list = chatDeletionListFile(listFile());
+    const purged = await say("我住在 zyxquartz", "好");
+    const trashed = await say("我爱吃 qwvolcano", "好");
+    const back = await say("我爱喝 jkmeadow", "好");
+    const database = path.join(stateRoot, "product.sqlite");
+    sql((connection) => connection.exec("PRAGMA wal_checkpoint(TRUNCATE)"));
+    const backup = await readFile(database);
+    const before = service({ list });
+    await before.sweep();
+    const options = { forgetMemories: true, deleteFiles: true };
+    await before.delete({ deletionId: "one", messageIds: [purged], ...options });
+    await before.purge("one");
+    await before.delete({ deletionId: "two", messageIds: [trashed], ...options });
+    await before.delete({ deletionId: "three", messageIds: [back], ...options });
+    await before.restore("three");
+    const times = sql((connection) =>
+      connection.prepare("SELECT purge_at FROM chat_deletions WHERE id = 'two'").pluck().get(),
+    );
+    const saved = await readFile(listFile(), "utf8");
+    for (const word of ["zyxquartz", "qwvolcano", "jkmeadow"]) expect(saved).not.toContain(word);
+
+    await repository.close();
+    for (const suffix of ["-wal", "-shm"]) await rm(`${database}${suffix}`, { force: true });
+    await writeFile(database, backup);
+    await open();
+    now = new Date(Date.parse(now) + 3_600_000).toISOString();
+    expect(await everywhere("zyxquartz")).not.toEqual([]);
+    await service({ list: chatDeletionListFile(listFile()) }).sweep();
+    const trashOnly = ["trash:agent-2", "trash:owner-2"];
+    expect(await everywhere("zyxquartz")).toEqual(trashOnly);
+    expect(await everywhere("qwvolcano")).toEqual(trashOnly);
+    expect(await everywhere("jkmeadow")).not.toEqual([]);
+    expect(
+      sql((connection) =>
+        connection
+          .prepare("SELECT id, state, purge_at AS purgeAt FROM chat_deletions ORDER BY id")
+          .all(),
+      ),
+    ).toEqual([
+      expect.objectContaining({ id: "one", state: "purged" }),
+      { id: "two", state: "trashed", purgeAt: times },
+    ]);
+  });
+
+  it("empties the trash by itself once the seven days are over", async () => {
+    const message = await say("我住在 zyxquartz", "好");
+    const running = service();
+    await remove(message);
+    await running.sweep();
+    expect(await running.trashed()).toHaveLength(1);
+    now = new Date(Date.parse(now) + 7 * 24 * 3_600_000).toISOString();
+    await running.sweep();
+    expect(await running.trashed()).toEqual([]);
+    expect(await everywhere("zyxquartz")).toEqual([]);
+  });
+});
+
 describe("[ADR-0375] memories go and come back with the round they came from", () => {
   it("shows what will be forgotten, forgets it, and puts it back", async () => {
     await say("我住在横滨", "记下了");
@@ -258,7 +393,7 @@ describe("[ADR-0375] memories go and come back with the round they came from", (
     expect(await deletion.preview([about])).toMatchObject({
       rounds: 1,
       memories: [{ text: "体检 zyxquartz 偏高" }],
-      stays: [],
+      kept: [],
     });
     await remove(about);
     expect(await remembered()).toEqual(["住在横滨"]);

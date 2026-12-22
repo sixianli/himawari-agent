@@ -855,6 +855,12 @@ export class SqliteMemoryOperations {
             WHERE id = ? AND owner_id = ? AND agent_id = ? AND status = 'active'`,
         )
         .pluck();
+      const deletedMessage = this.database
+        .prepare(
+          `SELECT 1 FROM chat_deletion_messages m JOIN chat_deletions d ON d.id = m.deletion_id
+            WHERE m.cited_as = ? AND d.owner_id = ? AND d.agent_id = ? AND d.state <> 'restored'`,
+        )
+        .pluck();
       const sourceTypes = input.memory.sourceTypes ?? {};
       for (const sourceRef of Object.keys(sourceTypes))
         if (!input.memory.sourceRefs.includes(sourceRef))
@@ -871,6 +877,11 @@ export class SqliteMemoryOperations {
           !perceptionRecord.get(sourceRef, input.memory.ownerId, input.memory.agentId)
         )
           this.fail("PORT_INVALID_OPERATION", "Perception memory source does not exist");
+        if (
+          deletedMessage.get(sourceRef, input.memory.ownerId, input.memory.agentId) &&
+          !recordedSource.get(input.memory.id, sourceType, sourceRef)
+        )
+          this.fail("PORT_CONFLICT", "Memory source is a message the owner deleted");
         insertSource.run(input.memory.id, sourceType, sourceRef);
       }
       return this.read(input.memory.id) as ProductMemoryRecord;

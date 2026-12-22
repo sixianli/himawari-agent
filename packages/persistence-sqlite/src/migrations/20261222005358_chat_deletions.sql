@@ -6,7 +6,13 @@ CREATE TABLE chat_deletions (
   state TEXT NOT NULL CHECK (length(state) BETWEEN 1 AND 32),
   round_count INTEGER NOT NULL CHECK (round_count >= 1),
   first_sequence INTEGER NOT NULL CHECK (first_sequence >= 1),
+  memory_count INTEGER NOT NULL CHECK (memory_count >= 0),
+  file_count INTEGER NOT NULL CHECK (file_count >= 0),
+  said_from TEXT NOT NULL CHECK (said_from GLOB '????-??-??T??:??:??.???Z'),
+  said_until TEXT NOT NULL CHECK (said_until GLOB '????-??-??T??:??:??.???Z'),
   bundle_ref TEXT REFERENCES payloads(ref) ON DELETE SET NULL,
+  forget_memories INTEGER NOT NULL CHECK (forget_memories IN (0, 1)),
+  delete_files INTEGER NOT NULL CHECK (delete_files IN (0, 1)),
   requested_at TEXT NOT NULL CHECK (requested_at GLOB '????-??-??T??:??:??.???Z'),
   purge_at TEXT NOT NULL CHECK (purge_at GLOB '????-??-??T??:??:??.???Z'),
   settled_at TEXT CHECK (settled_at IS NULL OR settled_at GLOB '????-??-??T??:??:??.???Z')
@@ -25,6 +31,15 @@ CREATE TABLE chat_deletion_rounds (
 ) STRICT;
 CREATE INDEX chat_deletion_rounds_run_index ON chat_deletion_rounds(owner_id, agent_id, run_id);
 CREATE INDEX chat_deletion_rounds_fk_agent_id ON chat_deletion_rounds(agent_id);
+
+CREATE TABLE chat_deletion_messages (
+  deletion_id TEXT NOT NULL REFERENCES chat_deletions(id) ON DELETE CASCADE,
+  message_id TEXT NOT NULL CHECK (length(message_id) BETWEEN 1 AND 256),
+  thread_id TEXT NOT NULL CHECK (length(thread_id) BETWEEN 1 AND 256),
+  cited_as TEXT NOT NULL CHECK (length(cited_as) BETWEEN 1 AND 512),
+  PRIMARY KEY (deletion_id, message_id)
+) STRICT;
+CREATE INDEX chat_deletion_messages_cited_index ON chat_deletion_messages(cited_as);
 
 CREATE TABLE chat_deletion_payloads (
   deletion_id TEXT NOT NULL REFERENCES chat_deletions(id) ON DELETE CASCADE,

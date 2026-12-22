@@ -4,6 +4,7 @@ import type {
   CollectRoundsInput,
   TrashRoundsInput,
 } from "@himawari-agent/application";
+import type { ProductAuthorityFence } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { ChatDeletionError, ChatDeletionStore } from "./chat-deletion/chat-deletion-store.ts";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
@@ -51,7 +52,11 @@ export class SqliteChatDeletionOperations {
       case "chatDeletion.restore":
         this.assertDiskHeadroom();
         return store.restore(
-          payload as Chosen & { readonly bundle: string; readonly settledAt: string },
+          payload as Chosen & {
+            readonly authority: ProductAuthorityFence;
+            readonly bundle: string;
+            readonly settledAt: string;
+          },
         );
       case "chatDeletion.purge":
         return store.purge(payload as Chosen & { readonly settledAt: string });
@@ -62,6 +67,12 @@ export class SqliteChatDeletionOperations {
       case "chatDeletion.trashed": {
         const { ownerId, agentId } = payload as ChatDeletionScope;
         return store.trashed(ownerId, agentId);
+      }
+      case "chatDeletion.present":
+        return store.present(payload as ChatDeletionSelection);
+      case "chatDeletion.list": {
+        const { ownerId, agentId } = payload as ChatDeletionScope;
+        return store.list(ownerId, agentId);
       }
       case "chatDeletion.due": {
         const { ownerId, agentId, at } = payload as ChatDeletionScope & { readonly at: string };

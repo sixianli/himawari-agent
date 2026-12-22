@@ -27,6 +27,7 @@ const AGENT_ID = createAgentId("agent-rebuild");
 const TALK = createThreadId("thread-rebuild");
 const SCOPE = { ownerId: OWNER_ID, agentId: AGENT_ID };
 const NOW = "2026-12-22T03:00:00.000Z";
+const AUTHORITY = { deploymentId: "d", authorityEpoch: 1, fencingToken: 1 } as never;
 const ROUNDS = [
   ["一", "2026-12-18"],
   ["二", "2026-12-18"],
@@ -156,6 +157,11 @@ function remove(...rounds: readonly number[]) {
       emptyPayload: sealed("deleted-content", ""),
       requestedAt: NOW,
       purgeAt: "2026-12-29T03:00:00.000Z",
+      authority: AUTHORITY,
+      forgetMemories: true,
+      deleteFiles: true,
+      memoryCount: 0,
+      fileCount: 0,
     });
   });
   return deletionId;
@@ -165,7 +171,13 @@ function putBack(deletionId: string) {
   const bundle = bundles.get(deletionId);
   if (bundle === undefined) throw new Error(deletionId);
   sql((connection) =>
-    new ChatDeletionStore(connection).restore({ ...SCOPE, deletionId, bundle, settledAt: NOW }),
+    new ChatDeletionStore(connection).restore({
+      ...SCOPE,
+      deletionId,
+      bundle,
+      authority: AUTHORITY,
+      settledAt: NOW,
+    }),
   );
 }
 

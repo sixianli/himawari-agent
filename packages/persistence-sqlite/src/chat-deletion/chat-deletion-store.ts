@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type {
   ChatDeletionErrorCode,
   ChatDeletionEvidence,
@@ -11,16 +11,19 @@ import type {
   ComputerFileRemoval,
   CollectedRounds,
   CollectRoundsInput,
+  ListedChatDeletion,
   PayloadRecord,
   RoundScope,
   TrashRoundsInput,
 } from "@himawari-agent/application";
+import { createThreadId, type ProductAuthorityFence } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import {
   CHAT_CONTENT_REGISTRY,
   type ChatContentHandling,
   type RoundColumn,
 } from "./chat-content-registry.ts";
+import { appendThreadGatewayEventInTransaction } from "../sqlite-thread-operations.ts";
 import { keptUploadUses, makeRoomForVersions, readFileEvidence } from "./file-evidence.ts";
 import { readMemoryEvidence } from "./memory-evidence.ts";
 import {
@@ -86,6 +89,7 @@ export class ChatDeletionStore {
       return {
         ...readMemoryEvidence(this.#database, input, scope),
         files: readFileEvidence(this.#database, input, scope),
+        standing: this.#standing(scope.standingThreadIds),
       };
     })();
   }
@@ -132,13 +136,15 @@ export class ChatDeletionStore {
       const { scope, bundle, digest } = this.collect(input);
       if (digest !== input.digest) throw new ChatDeletionError("CHAT_DELETION_CHANGED");
       const sealed = JSON.parse(bundle) as SealedRounds;
+      const said = this.#saidBetween(scope);
       this.#addPayload(input, input.bundle);
       this.#addPayload(input, input.emptyPayload);
       this.#database
         .prepare(
           `INSERT INTO chat_deletions (id, owner_id, agent_id, thread_id, state, round_count,
-            first_sequence, bundle_ref, requested_at, purge_at, settled_at)
-          VALUES (?, ?, ?, ?, 'trashed', ?, ?, ?, ?, ?, NULL)`,
+            first_sequence, memory_count, file_count, said_from, said_until, bundle_ref,
+            forget_memories, delete_files, requested_at, purge_at, settled_at)
+          VALUES (?, ?, ?, ?, 'trashed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
         )
         .run(
           input.deletionId,
@@ -147,7 +153,13 @@ export class ChatDeletionStore {
           scope.threadId,
           scope.roundCount,
           this.#firstSequence(scope),
+          input.memoryCount,
+          input.fileCount,
+          said.from,
+          said.until,
           input.bundle.ref,
+          input.forgetMemories ? 1 : 0,
+          input.deleteFiles ? 1 : 0,
           input.requestedAt,
           input.purgeAt,
         );
@@ -157,11 +169,18 @@ export class ChatDeletionStore {
       );
       for (const runId of scope.runIds)
         addRound.run(input.deletionId, runId, input.ownerId, input.agentId);
+      this.#database
+        .prepare(
+          `INSERT INTO chat_deletion_messages (deletion_id, message_id, thread_id, cited_as)
+          SELECT ?, id, thread_id, content_ref FROM thread_messages
+          WHERE id IN (SELECT value FROM json_each(?))`,
+        )
+        .run(input.deletionId, JSON.stringify(scope.messageIds));
       const mentioned = this.#payloadRefs(sealed, input.files.payloadRefs);
       this.#recordMemories(input);
       this.#recordFiles(input);
       this.#markSources(scope.messageIds, 1);
-      this.#dropBatchOutputs(input, this.#firstCommittedAt(scope));
+      this.#dropBatchOutputs(input, said.from);
       this.#rows.remove(sealed.rows);
       for (const { table, key, columns } of sealed.quotes) this.#clearQuote(table, key, columns);
       for (const { table, key } of sealed.cleared) this.#clear(table, key, input.emptyPayload.ref);
@@ -178,6 +197,12 @@ export class ChatDeletionStore {
         hold.run(input.deletionId, ref);
         mark.run(ref);
       }
+      this.#announce(
+        input,
+        "thread.rounds_deleted",
+        this.#places(scope).map(({ threadId }) => threadId),
+        input.requestedAt,
+      );
       return this.#required(input.ownerId, input.agentId, input.deletionId);
     })();
   }
@@ -185,6 +210,7 @@ export class ChatDeletionStore {
   restore(
     input: ChatDeletionScope & {
       readonly deletionId: string;
+      readonly authority: ProductAuthorityFence;
       readonly bundle: string;
       readonly settledAt: string;
     },
@@ -215,9 +241,11 @@ export class ChatDeletionStore {
       this.#database
         .prepare("UPDATE chat_deletion_files SET moved_at = NULL WHERE deletion_id = ?")
         .run(input.deletionId);
-      for (const [threadId, sequences] of this.#restoredSequences(sealed))
+      const restored = this.#restoredSequences(sealed);
+      for (const [threadId, sequences] of restored)
         this.#rebuildDerived({ ...input, threadId }, sequences);
       this.#settle(record, "restored", input.settledAt);
+      this.#announce(input, "thread.rounds_restored", [...restored.keys()], input.settledAt);
       return this.#required(input.ownerId, input.agentId, input.deletionId);
     })();
   }
@@ -256,6 +284,43 @@ export class ChatDeletionStore {
 
   trashed(ownerId: string, agentId: string): readonly ChatDeletionRecord[] {
     return this.#list("AND state = 'trashed'", ownerId, agentId);
+  }
+
+  list(ownerId: string, agentId: string): readonly ListedChatDeletion[] {
+    const messages = this.#database
+      .prepare(
+        `SELECT m.message_id FROM chat_deletion_messages m JOIN chat_deletions d
+          ON d.id = m.deletion_id AND d.thread_id = m.thread_id
+        WHERE m.deletion_id = ? ORDER BY m.message_id`,
+      )
+      .pluck();
+    return (
+      this.#database
+        .prepare(
+          `SELECT id, state, forget_memories AS forgetMemories, delete_files AS deleteFiles,
+            requested_at AS requestedAt, purge_at AS purgeAt
+          FROM chat_deletions WHERE owner_id = ? AND agent_id = ? ORDER BY requested_at, id`,
+        )
+        .all(ownerId, agentId) as (Omit<
+        ListedChatDeletion,
+        "messageIds" | "forgetMemories" | "deleteFiles"
+      > & { readonly forgetMemories: 0 | 1; readonly deleteFiles: 0 | 1 })[]
+    ).map(({ forgetMemories, deleteFiles, ...deletion }) => ({
+      ...deletion,
+      forgetMemories: forgetMemories === 1,
+      deleteFiles: deleteFiles === 1,
+      messageIds: messages.all(deletion.id) as string[],
+    }));
+  }
+
+  present(input: ChatDeletionSelection): readonly string[] {
+    return this.#database
+      .prepare(
+        `SELECT id FROM thread_messages WHERE owner_id = ? AND agent_id = ?
+          AND id IN (SELECT value FROM json_each(?)) ORDER BY id`,
+      )
+      .pluck()
+      .all(input.ownerId, input.agentId, JSON.stringify(input.messageIds)) as string[];
   }
 
   due(ownerId: string, agentId: string, at: string): readonly ChatDeletionRecord[] {
@@ -395,14 +460,47 @@ export class ChatDeletionStore {
       .run(deleted, JSON.stringify(messageIds));
   }
 
-  #firstCommittedAt(scope: RoundScope): string {
+  #saidBetween(scope: RoundScope): { readonly from: string; readonly until: string } {
     return this.#database
       .prepare(
-        `SELECT min(committed_at) FROM thread_messages
+        `SELECT min(committed_at) AS "from", max(committed_at) AS "until" FROM thread_messages
         WHERE id IN (SELECT value FROM json_each(?))`,
       )
-      .pluck()
-      .get(JSON.stringify(scope.messageIds)) as string;
+      .get(JSON.stringify(scope.messageIds)) as { from: string; until: string };
+  }
+
+  #standing(threadIds: readonly string[]): ChatDeletionEvidence["standing"] {
+    return this.#database
+      .prepare(
+        `SELECT thread_id AS threadId, matter FROM subthreads
+        WHERE thread_id IN (SELECT value FROM json_each(?)) ORDER BY created_at, thread_id`,
+      )
+      .all(JSON.stringify(threadIds)) as { threadId: string; matter: string }[];
+  }
+
+  #announce(
+    input: ChatDeletionScope & {
+      readonly deletionId: string;
+      readonly authority: ProductAuthorityFence;
+    },
+    eventType: string,
+    threadIds: readonly string[],
+    occurredAt: string,
+  ): void {
+    const revision = this.#database.prepare("SELECT revision FROM threads WHERE id = ?").pluck();
+    for (const threadId of threadIds)
+      appendThreadGatewayEventInTransaction(this.#database, {
+        ownerId: input.ownerId,
+        agentId: input.agentId,
+        authority: input.authority,
+        eventId: `thread-event:${randomUUID()}`,
+        threadId: createThreadId(threadId),
+        threadRevision: Number(revision.get(threadId)),
+        commandId: input.deletionId,
+        commandType: eventType,
+        resultRef: null,
+        committedAt: occurredAt,
+      });
   }
 
   #dropBatchOutputs(scope: ChatDeletionScope, since: string): void {
@@ -485,7 +583,8 @@ export class ChatDeletionStore {
     return this.#database
       .prepare(
         `SELECT id, thread_id AS threadId, state, round_count AS roundCount,
-          first_sequence AS firstSequence, bundle_ref AS bundleRef, requested_at AS requestedAt,
+          first_sequence AS firstSequence, memory_count AS memoryCount, file_count AS fileCount,
+          said_from AS saidFrom, said_until AS saidUntil, bundle_ref AS bundleRef, requested_at AS requestedAt,
           purge_at AS purgeAt, settled_at AS settledAt,
           (SELECT count(*) FROM chat_deletion_files f WHERE f.deletion_id = chat_deletions.id)
             AS computerFiles

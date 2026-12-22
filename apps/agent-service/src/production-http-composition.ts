@@ -135,6 +135,9 @@ import {
 } from "./production-browser-tools.js";
 import { productionChatFiles } from "./production-chat-files.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
+import { chatDeletionListFile } from "./chat-deletion-list-file.js";
+import { ProductionChatDeletion } from "./production-chat-deletion.js";
+import { ProductionChatDeletionControl } from "./production-chat-deletion-control.js";
 import {
   deviceExportArchive,
   PRODUCTION_DATA_EXPORT_OPERATIONS,
@@ -310,7 +313,7 @@ export interface ProductionHttpCompositionOptions {
   readonly messageOptions?: ThreadMessageOptionsPort;
   readonly capabilityReactivation?: CapabilityReactivationVerifierPort;
   readonly listenUnixSocketPath?: string;
-  readonly computer?: Pick<ProductionComputerTools, "placeFile" | "dataPack">;
+  readonly computer?: Pick<ProductionComputerTools, "placeFile" | "dataPack" | "files">;
   readonly modelCatalog?: readonly {
     ref: string;
     model: string;
@@ -377,6 +380,7 @@ export interface ProductionHttpCompositionOptions {
       | "delete"
       | "restore"
       | "restoreVersion"
+      | "withdrawWording"
       | "confirm"
       | "revise"
       | "trash"
@@ -832,6 +836,8 @@ function routeOptions(
     payloadRead,
   };
 }
+
+const CHAT_DELETION_COMPUTER_LIMIT_MS = 5 * 60_000;
 
 export async function createProductionHttpComposition(
   options: ProductionHttpCompositionOptions,
@@ -1562,6 +1568,54 @@ export async function createProductionHttpComposition(
       void options.webPush?.applePush?.announceDataExport(outcome);
     },
   });
+  const computerFiles = options.computer?.files;
+  const cancelRun = options.cancelRun;
+  const chatDeletion = options.memory
+    ? new ProductionChatDeletion({
+        configuration,
+        store: repository.chatDeletions(),
+        payloads: repository.payloadStore(ownerId, agentId),
+        protector: payloadProtector,
+        memory: options.memory.service,
+        state: repository.productMemoryState(),
+        book: repository.memoryBook(),
+        uploads: chatFiles,
+        ...(computerFiles
+          ? {
+              computer: () =>
+                computerFiles.trash(
+                  ownerId,
+                  new Date(now().getTime() + CHAT_DELETION_COMPUTER_LIMIT_MS).toISOString(),
+                ),
+            }
+          : {}),
+        authority: () => authorityForConfiguration(configuration, options.authority()),
+        ...(cancelRun
+          ? {
+              stops: {
+                run: (runId: string, reasonRef: string) =>
+                  cancelRun({
+                    runId: runId as never,
+                    command: {
+                      idempotencyKey: `chat-deletion-stop:${runId}` as never,
+                      commandFingerprint: createHash("sha256")
+                        .update(`chat-deletion-stop\0${runId}`)
+                        .digest("hex"),
+                      payloadRef: reasonRef as never,
+                    },
+                  }),
+                tasks: async (threadId: string) => {
+                  await subthreads?.stopTree(threadId);
+                },
+              },
+            }
+          : {}),
+        list: chatDeletionListFile(
+          path.join(configuration.stateRoot, "data", "chat-deletions.json"),
+        ),
+        clock: { now: clock },
+      })
+    : undefined;
   const perceptionConfiguration =
     configuration.runPolicy?.perception ?? PERCEPTION_CONFIGURATION_DEFAULTS;
   const proactiveConfiguration = configuration.runPolicy?.proactive;
@@ -1806,6 +1860,15 @@ export async function createProductionHttpComposition(
       jobs: dataExportJobs,
       clock: { now: clock },
     }),
+    ...(chatDeletion
+      ? {
+          chatDeletionControl: new ProductionChatDeletionControl({
+            configuration,
+            deletion: chatDeletion,
+            clock: { now: clock },
+          }),
+        }
+      : {}),
     filesControl: new ProductionFilesControl({
       configuration,
       store: repository.threadArtifacts(),
@@ -2043,6 +2106,7 @@ export async function createProductionHttpComposition(
         memoryInbox?.start();
         threadDeletionRetry.start();
         dataExportJobs.resume();
+        chatDeletion?.start();
         return address;
       }
       await prepareUnixSocketPath(unixSocketPath, { adoptExistingDirectory: false });
@@ -2060,6 +2124,7 @@ export async function createProductionHttpComposition(
       memoryInbox?.start();
       threadDeletionRetry.start();
       dataExportJobs.resume();
+      chatDeletion?.start();
       return unixSocketPath;
     },
     close: async () => {
@@ -2068,6 +2133,7 @@ export async function createProductionHttpComposition(
       await inbox.loop?.stop();
       await threadDeletionRetry.stop();
       await dataExportJobs.close();
+      await chatDeletion?.stop();
       try {
         await app.close();
       } finally {

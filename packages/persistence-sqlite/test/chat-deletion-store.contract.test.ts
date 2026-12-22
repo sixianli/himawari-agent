@@ -14,6 +14,7 @@ import { applyMigrations, loadBundledMigrations, openQualifiedDatabase } from ".
 
 const AT = "2026-12-22T00:00:00.000Z";
 const LATER = "2026-12-22T01:00:00.000Z";
+const AUTHORITY = { deploymentId: "d", authorityEpoch: 1, fencingToken: 1 } as never;
 const PURGE = "2026-12-29T00:00:00.000Z";
 const WORD = "zyxquartz";
 const SCOPE = { ownerId: createOwnerId("o"), agentId: createAgentId("a") };
@@ -230,6 +231,11 @@ function trash(messageIds: readonly string[], deletionId = "deletion-1") {
     emptyPayload: sealed("deleted-content", ""),
     requestedAt: AT,
     purgeAt: PURGE,
+    authority: AUTHORITY,
+    forgetMemories: true,
+    deleteFiles: true,
+    memoryCount: 0,
+    fileCount: 0,
   });
   return { ...collected, record };
 }
@@ -338,6 +344,8 @@ describe("[ADR-0375] deleting a round", () => {
       "chat_deletions",
       "chat_deletion_rounds",
       "chat_deletion_rebuilds",
+      "chat_deletion_messages",
+      "thread_gateway_events",
     ];
     const before = dump(rebuilt);
     const { bundle } = trash(["message-gone-owner"]);
@@ -345,6 +353,7 @@ describe("[ADR-0375] deleting a round", () => {
       ...SCOPE,
       deletionId: "deletion-1",
       bundle,
+      authority: AUTHORITY,
       settledAt: LATER,
     });
     expect(record).toMatchObject({ state: "restored", bundleRef: null });
@@ -356,8 +365,59 @@ describe("[ADR-0375] deleting a round", () => {
         .get(),
     ).toBe(0);
     expect(() =>
-      store.restore({ ...SCOPE, deletionId: "deletion-1", bundle, settledAt: LATER }),
+      store.restore({
+        ...SCOPE,
+        deletionId: "deletion-1",
+        bundle,
+        authority: AUTHORITY,
+        settledAt: LATER,
+      }),
     ).toThrow("CHAT_DELETION_NOT_IN_TRASH");
+  });
+
+  it("tells open phones that the chat changed, both when it goes and when it comes back", () => {
+    const { bundle } = trash(["message-gone-owner"]);
+    store.restore({
+      ...SCOPE,
+      deletionId: "deletion-1",
+      authority: AUTHORITY,
+      bundle,
+      settledAt: LATER,
+    });
+    expect(
+      database
+        .prepare(
+          `SELECT thread_id AS threadId, event_type AS type, payload_ref AS ref, occurred_at AS at
+          FROM thread_gateway_events ORDER BY cursor_sequence`,
+        )
+        .all(),
+    ).toEqual([
+      { threadId: "t", type: "thread.rounds_deleted", ref: null, at: AT },
+      { threadId: "t", type: "thread.rounds_restored", ref: null, at: LATER },
+      { threadId: "sub", type: "thread.rounds_restored", ref: null, at: LATER },
+    ]);
+  });
+
+  it("lists every deletion with the ids of the chat's own messages, so it can be done again", () => {
+    trash(["message-gone-owner"]);
+    expect(store.list("o", "a")).toEqual([
+      {
+        id: "deletion-1",
+        state: "trashed",
+        messageIds: ["message-gone-agent", "message-gone-owner"],
+        forgetMemories: true,
+        deleteFiles: true,
+        requestedAt: AT,
+        purgeAt: PURGE,
+      },
+    ]);
+    expect(
+      store.present({ ...SCOPE, messageIds: ["message-gone-owner", "message-after-owner"] }),
+    ).toEqual(["message-after-owner"]);
+    store.purge({ ...SCOPE, deletionId: "deletion-1", settledAt: PURGE });
+    expect(store.list("o", "a")).toEqual([
+      expect.objectContaining({ id: "deletion-1", state: "purged" }),
+    ]);
   });
 
   it("leaves nothing after purging, and cannot be put back", () => {
@@ -369,7 +429,13 @@ describe("[ADR-0375] deleting a round", () => {
     expect(placesHolding(Buffer.from(WORD).toString("base64").slice(0, 8), true)).toEqual([]);
     expect(store.trashed("o", "a")).toEqual([]);
     expect(() =>
-      store.restore({ ...SCOPE, deletionId: "deletion-1", bundle, settledAt: PURGE }),
+      store.restore({
+        ...SCOPE,
+        deletionId: "deletion-1",
+        bundle,
+        authority: AUTHORITY,
+        settledAt: PURGE,
+      }),
     ).toThrow("CHAT_DELETION_NOT_IN_TRASH");
   });
 
@@ -442,7 +508,13 @@ describe("[ADR-0375] deleting a round", () => {
     const { bundle } = trash(["message-report-agent"], "deletion-2");
     expect(placesHolding("umbrella")).toEqual([]);
     expect(placesHolding("kept-morning")).not.toEqual([]);
-    store.restore({ ...SCOPE, deletionId: "deletion-2", bundle, settledAt: PURGE });
+    store.restore({
+      ...SCOPE,
+      deletionId: "deletion-2",
+      bundle,
+      authority: AUTHORITY,
+      settledAt: PURGE,
+    });
     expect(placesHolding("umbrella")).not.toEqual([]);
   });
 
@@ -494,6 +566,11 @@ describe("[ADR-0375] deleting a round", () => {
         emptyPayload: sealed("deleted-content", ""),
         requestedAt: AT,
         purgeAt: PURGE,
+        authority: AUTHORITY,
+        forgetMemories: true,
+        deleteFiles: true,
+        memoryCount: 0,
+        fileCount: 0,
       }),
     ).toThrow("CHAT_DELETION_CHANGED");
     expect(() =>

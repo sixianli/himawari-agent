@@ -1,4 +1,4 @@
-import type { AgentId, OwnerId } from "@himawari-agent/domain";
+import type { AgentId, OwnerId, ProductAuthorityFence } from "@himawari-agent/domain";
 import type {
   ComputerFileRemoval,
   FileDeletionPlan,
@@ -27,11 +27,25 @@ export interface ChatDeletionRecord {
   readonly state: ChatDeletionState;
   readonly roundCount: number;
   readonly firstSequence: number;
+  readonly memoryCount: number;
+  readonly fileCount: number;
+  readonly saidFrom: string;
+  readonly saidUntil: string;
   readonly bundleRef: string | null;
   readonly requestedAt: string;
   readonly purgeAt: string;
   readonly settledAt: string | null;
   readonly computerFiles: number;
+}
+
+export interface ListedChatDeletion {
+  readonly id: string;
+  readonly state: ChatDeletionState;
+  readonly messageIds: readonly string[];
+  readonly forgetMemories: boolean;
+  readonly deleteFiles: boolean;
+  readonly requestedAt: string;
+  readonly purgeAt: string;
 }
 
 export interface ChatDeletionScope {
@@ -63,6 +77,7 @@ export interface ChatDeletionEvidence {
   readonly deletedMessageRefs: readonly string[];
   readonly memories: readonly MemoryDeletionEvidence[];
   readonly files: readonly FileVersionEvidence[];
+  readonly standing: readonly { readonly threadId: string; readonly matter: string }[];
 }
 
 export interface CollectRoundsInput extends ChatDeletionSelection {
@@ -78,6 +93,11 @@ export interface CollectedRounds {
 
 export interface TrashRoundsInput extends CollectRoundsInput {
   readonly deletionId: string;
+  readonly authority: ProductAuthorityFence;
+  readonly forgetMemories: boolean;
+  readonly deleteFiles: boolean;
+  readonly memoryCount: number;
+  readonly fileCount: number;
   readonly digest: string;
   readonly bundle: PayloadRecord;
   readonly emptyPayload: PayloadRecord;
@@ -110,6 +130,7 @@ export interface ChatDeletionStorePort {
   restore(
     input: ChatDeletionScope & {
       readonly deletionId: string;
+      readonly authority: ProductAuthorityFence;
       readonly bundle: string;
       readonly settledAt: string;
     },
@@ -121,6 +142,8 @@ export interface ChatDeletionStorePort {
     input: ChatDeletionScope & { readonly deletionId: string },
   ): Promise<ChatDeletionRecord | undefined>;
   trashed(input: ChatDeletionScope): Promise<readonly ChatDeletionRecord[]>;
+  present(input: ChatDeletionSelection): Promise<readonly string[]>;
+  list(input: ChatDeletionScope): Promise<readonly ListedChatDeletion[]>;
   due(input: ChatDeletionScope & { readonly at: string }): Promise<readonly ChatDeletionRecord[]>;
   memoryChanges(input: ChatDeletionScope): Promise<readonly ChatDeletionMemoryChange[]>;
   memoryChanged(input: {

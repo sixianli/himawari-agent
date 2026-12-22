@@ -1,6 +1,7 @@
 import {
   ApplicationPortError,
   type AttachedFileEvidence,
+  CHAT_DELETION_ERROR_CODES,
   type ChatDeletionErrorCode,
   type ChatDeletionEvidence,
   type ChatDeletionMemoryChange,
@@ -11,6 +12,7 @@ import {
   type DeletedFile,
   type DurableMemoryService,
   type FileDeletionPlan,
+  type ListedChatDeletion,
   type MemoryBookStorePort,
   type MemoryDeletionPlan,
   NO_FILE_CHANGES,
@@ -20,7 +22,8 @@ import {
   planFileDeletion,
   planMemoryDeletion,
 } from "@himawari-agent/application";
-import type { AgentId, MemoryId, OwnerId } from "@himawari-agent/domain";
+import type { AgentId, MemoryId, OwnerId, ProductAuthorityFence } from "@himawari-agent/domain";
+import type { ChatDeletionList } from "./chat-deletion-list-file.js";
 import { type ProductionChatFiles, placedPathsOfCard } from "./production-chat-files.js";
 import type { ProductionComputerTrash } from "./production-computer-tools.js";
 import { quoteFromOwnerMessage } from "./production-memory-candidates.js";
@@ -29,6 +32,15 @@ import { uploadedArtifact, uploadedFiles } from "./production-uploaded-files.js"
 export const CHAT_TRASH_RETENTION_DAYS = 7;
 const RETENTION_MS = CHAT_TRASH_RETENTION_DAYS * 24 * 3_600_000;
 const EMPTY_REF = "chat-deletion:deleted-content";
+const STOP_LIMIT_MS = 30_000;
+const STOP_POLL_MS = 200;
+const CHANGED_ATTEMPTS = 3;
+const SWEEP_INTERVAL_MS = 10 * 60_000;
+
+export interface ChatDeletionStops {
+  run(runId: string, reasonRef: string): Promise<void>;
+  tasks(threadId: string): Promise<void>;
+}
 
 export interface ProductionChatDeletionOptions {
   readonly configuration: { readonly ownerId: OwnerId; readonly agentId: AgentId };
@@ -40,19 +52,36 @@ export interface ProductionChatDeletionOptions {
   readonly book: Pick<MemoryBookStorePort, "directGeneration">;
   readonly uploads: Pick<ProductionChatFiles, "stored" | "forget">;
   readonly computer?: () => ProductionComputerTrash;
+  readonly authority: () => ProductAuthorityFence;
+  readonly stops?: ChatDeletionStops;
+  readonly list?: ChatDeletionList;
   readonly clock: ClockPort;
   readonly warn?: (event: Record<string, unknown>) => void;
 }
 
 export interface ChatDeletionPreview {
+  readonly threadId: string;
   readonly rounds: number;
+  readonly running: boolean;
   readonly memories: readonly { readonly memoryId: string; readonly text: string }[];
   readonly files: readonly DeletedFile[];
-  readonly stays: MemoryDeletionPlan["stays"];
+  readonly kept: readonly { readonly kind: "reminder" | "rule" | "timer"; readonly text: string }[];
+}
+
+export interface DeleteRoundsInput {
+  readonly deletionId: string;
+  readonly threadId?: string;
+  readonly messageIds: readonly string[];
+  readonly forgetMemories: boolean;
+  readonly deleteFiles: boolean;
 }
 
 export class ProductionChatDeletion {
   readonly #options: ProductionChatDeletionOptions;
+  #last: Promise<unknown> = Promise.resolve();
+  #timer: ReturnType<typeof setInterval> | undefined;
+  #sweeping: Promise<void> | undefined;
+  #listApplied = false;
 
   constructor(options: ProductionChatDeletionOptions) {
     this.#options = options;
@@ -63,59 +92,190 @@ export class ProductionChatDeletion {
       forgetMemories: true,
       deleteFiles: true,
     });
+    const refs = new Map(evidence.memories.map((memory) => [memory.memoryId, memory.contentRef]));
+    const textOf = async (memoryId: string) => {
+      const ref = refs.get(memoryId);
+      return ref === undefined ? undefined : this.#read(ref);
+    };
     const memories: { memoryId: string; text: string }[] = [];
-    for (const memoryId of [...plan.forget, ...plan.reword.map((item) => item.memoryId)]) {
-      const record = evidence.memories.find((memory) => memory.memoryId === memoryId);
-      const text = record ? await this.#read(record.contentRef) : undefined;
-      if (record && ["active", "archived"].includes(record.status) && text !== undefined)
-        memories.push({ memoryId, text });
+    for (const memoryId of shownMemories(evidence, plan)) {
+      const text = await textOf(memoryId);
+      if (text) memories.push({ memoryId, text });
     }
+    const kept: { kind: "reminder" | "rule" | "timer"; text: string }[] = [];
+    for (const { memoryId, as } of plan.stays) {
+      const text = await textOf(memoryId);
+      if (text) kept.push({ kind: as, text });
+    }
+    for (const { matter } of evidence.standing) kept.push({ kind: "timer", text: matter });
     return {
+      threadId: evidence.scope.threadId,
       rounds: evidence.scope.roundCount,
+      running: evidence.scope.unfinishedRunIds.length > 0,
       memories,
       files,
-      stays: plan.stays,
+      kept,
     };
   }
 
-  async delete(input: {
-    readonly deletionId: string;
-    readonly messageIds: readonly string[];
-    readonly forgetMemories: boolean;
-    readonly deleteFiles: boolean;
-  }): Promise<ChatDeletionRecord> {
+  delete(input: DeleteRoundsInput): Promise<ChatDeletionRecord> {
+    return this.#inTurn(() => this.#delete(input));
+  }
+
+  restore(deletionId: string): Promise<ChatDeletionRecord> {
+    return this.#inTurn(async () => {
+      const restored = await this.#restore(deletionId);
+      await this.#saveList();
+      return restored;
+    });
+  }
+
+  purge(deletionId: string): Promise<ChatDeletionRecord> {
+    return this.#inTurn(async () => {
+      const purged = await this.#purge(deletionId);
+      await this.#saveList();
+      return purged;
+    });
+  }
+
+  purgeDue(): Promise<number> {
+    return this.#inTurn(() => this.#purgeDue());
+  }
+
+  settle(): Promise<void> {
+    return this.#inTurn(() => this.#settle());
+  }
+
+  trashed(): Promise<readonly ChatDeletionRecord[]> {
+    return this.#options.store.trashed(this.#scope());
+  }
+
+  sweep(): Promise<void> {
+    return this.#inTurn(async () => {
+      await this.#applyList();
+      await this.#settle();
+      await this.#purgeDue();
+      await this.#saveList();
+    });
+  }
+
+  start(): void {
+    if (this.#timer) return;
+    const tick = () => {
+      this.#sweeping ??= this.sweep()
+        .catch((error: unknown) => this.#warn("chat.deletion.sweep_failed", null, error))
+        .finally(() => {
+          this.#sweeping = undefined;
+        });
+    };
+    tick();
+    this.#timer = setInterval(tick, SWEEP_INTERVAL_MS);
+    this.#timer.unref?.();
+  }
+
+  async stop(): Promise<void> {
+    if (this.#timer) clearInterval(this.#timer);
+    this.#timer = undefined;
+    await this.#sweeping;
+    await this.#last;
+  }
+
+  #inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const turn = this.#last.then(work);
+    this.#last = turn.catch(() => undefined);
+    return turn;
+  }
+
+  async #delete(
+    input: DeleteRoundsInput,
+    times?: Pick<ListedChatDeletion, "requestedAt" | "purgeAt">,
+  ): Promise<ChatDeletionRecord> {
     const scope = this.#scope();
-    const { deletionId, messageIds } = input;
-    const existing = await this.#options.store.read({ ...scope, deletionId });
-    if (existing === undefined) {
-      const { plan, filePlan, uploadRefs } = await this.#plan(messageIds, input);
-      const selection = { ...scope, messageIds, memories: plan, files: filePlan };
-      const { bundle, digest } = await this.#options.store.collect(selection);
-      const requestedAt = this.#options.clock.now();
-      await this.#options.uploads.forget(uploadRefs);
-      await this.#options.store.trash({
-        ...selection,
-        deletionId,
-        digest,
-        bundle: await this.#seal(`chat-deletion:${deletionId}`, bundle, requestedAt),
-        emptyPayload: await this.#seal(EMPTY_REF, "", requestedAt),
-        requestedAt,
-        purgeAt: new Date(Date.parse(requestedAt) + RETENTION_MS).toISOString(),
-      });
+    const { deletionId } = input;
+    if ((await this.#options.store.read({ ...scope, deletionId })) === undefined) {
+      await this.#stopRounds(input);
+      for (let attempt = 1; ; attempt += 1)
+        try {
+          await this.#moveToTrash(input, times);
+          break;
+        } catch (error) {
+          if (
+            attempt === CHANGED_ATTEMPTS ||
+            !(error instanceof ApplicationPortError) ||
+            error.message !== CHAT_DELETION_ERROR_CODES.CHANGED
+          )
+            throw error;
+        }
     }
-    await this.settle();
+    await this.#saveList();
+    await this.#settle();
     const saved = await this.#options.store.read({ ...scope, deletionId });
     if (saved === undefined) throw deletionFailure("CHAT_DELETION_NOT_FOUND");
     return saved;
   }
 
-  async restore(deletionId: string): Promise<ChatDeletionRecord> {
+  async #moveToTrash(
+    input: DeleteRoundsInput,
+    times?: Pick<ListedChatDeletion, "requestedAt" | "purgeAt">,
+  ): Promise<void> {
+    const { deletionId, messageIds, forgetMemories, deleteFiles } = input;
+    const { evidence, plan, files, filePlan, uploadRefs } = await this.#plan(messageIds, input);
+    const selection = { ...this.#scope(), messageIds, memories: plan, files: filePlan };
+    const { bundle, digest } = await this.#options.store.collect(selection);
+    const requestedAt = times?.requestedAt ?? this.#options.clock.now();
+    await this.#options.uploads.forget(uploadRefs);
+    await this.#options.store.trash({
+      ...selection,
+      deletionId,
+      authority: this.#options.authority(),
+      forgetMemories,
+      deleteFiles,
+      memoryCount: forgetMemories ? shownMemories(evidence, plan).length : 0,
+      fileCount: files.length,
+      digest,
+      bundle: await this.#seal(`chat-deletion:${deletionId}`, bundle, requestedAt),
+      emptyPayload: await this.#seal(EMPTY_REF, "", requestedAt),
+      requestedAt,
+      purgeAt: times?.purgeAt ?? new Date(Date.parse(requestedAt) + RETENTION_MS).toISOString(),
+    });
+  }
+
+  async #stopRounds({ messageIds, threadId }: DeleteRoundsInput): Promise<void> {
+    const { stops, store } = this.#options;
+    const until = Date.now() + STOP_LIMIT_MS;
+    const stopped = new Set<string>();
+    for (;;) {
+      const { scope, deletedMessageRefs } = await store.evidence({ ...this.#scope(), messageIds });
+      if (threadId !== undefined && scope.threadId !== threadId)
+        throw deletionFailure("CHAT_DELETION_NOT_FOUND");
+      if (scope.unfinishedRunIds.length === 0) return;
+      const [reasonRef] = deletedMessageRefs;
+      if (!stops || reasonRef === undefined || Date.now() >= until)
+        throw deletionFailure("CHAT_DELETION_ROUND_RUNNING");
+      const once = async (id: string, stop: () => Promise<void>) => {
+        if (stopped.has(id)) return;
+        try {
+          await stop();
+          stopped.add(id);
+        } catch (error) {
+          this.#warn("chat.deletion.stop_retries", null, error);
+        }
+      };
+      for (const threadId of scope.dispatchedThreadIds)
+        await once(threadId, () => stops.tasks(threadId));
+      for (const runId of scope.unfinishedRunIds)
+        await once(runId, () => stops.run(runId, reasonRef));
+      await new Promise((resolve) => setTimeout(resolve, STOP_POLL_MS));
+    }
+  }
+
+  async #restore(deletionId: string): Promise<ChatDeletionRecord> {
     const scope = this.#scope();
     const record = await this.#options.store.read({ ...scope, deletionId });
     if (record === undefined) throw deletionFailure("CHAT_DELETION_NOT_FOUND");
     if (record.state === "purged") throw deletionFailure("CHAT_DELETION_NOT_IN_TRASH");
     if (record.state === "restored") {
-      await this.settle();
+      await this.#settle();
       return record;
     }
     await this.settleMemories();
@@ -124,14 +284,15 @@ export class ProductionChatDeletion {
     const restored = await this.#options.store.restore({
       ...scope,
       deletionId,
+      authority: this.#options.authority(),
       bundle,
       settledAt: this.#options.clock.now(),
     });
-    await this.settle();
+    await this.#settle();
     return restored;
   }
 
-  async purge(deletionId: string): Promise<ChatDeletionRecord> {
+  async #purge(deletionId: string): Promise<ChatDeletionRecord> {
     const scope = this.#scope();
     const record = await this.#options.store.read({ ...scope, deletionId });
     if (record?.state !== "trashed") throw deletionFailure("CHAT_DELETION_NOT_IN_TRASH");
@@ -147,7 +308,7 @@ export class ProductionChatDeletion {
     });
   }
 
-  async purgeDue(): Promise<number> {
+  async #purgeDue(): Promise<number> {
     const due = await this.#options.store.due({
       ...this.#scope(),
       at: this.#options.clock.now(),
@@ -155,7 +316,7 @@ export class ProductionChatDeletion {
     let purged = 0;
     for (const { id } of due)
       try {
-        await this.purge(id);
+        await this.#purge(id);
         purged += 1;
       } catch (error) {
         this.#warn("chat.deletion.purge_waits", id, error);
@@ -163,11 +324,38 @@ export class ProductionChatDeletion {
     return purged;
   }
 
-  trashed(): Promise<readonly ChatDeletionRecord[]> {
-    return this.#options.store.trashed(this.#scope());
+  async #applyList(): Promise<void> {
+    if (this.#listApplied) return;
+    const scope = this.#scope();
+    const listed = (await this.#options.list?.read()) ?? [];
+    const here = new Map((await this.#options.store.list(scope)).map((item) => [item.id, item]));
+    for (const { id: deletionId, state, messageIds, ...wanted } of listed) {
+      if (here.get(deletionId)?.state === state) continue;
+      if (state === "restored") {
+        if (here.get(deletionId)?.state === "trashed") await this.#restore(deletionId);
+        continue;
+      }
+      if (!here.has(deletionId)) {
+        const present = await this.#options.store.present({ ...scope, messageIds });
+        if (present.length === 0) continue;
+        await this.#delete({ deletionId, messageIds: present, ...wanted }, wanted);
+      }
+      if (state === "purged" && here.get(deletionId)?.state !== "restored")
+        await this.#purge(deletionId);
+    }
+    this.#listApplied = true;
   }
 
-  async settle(): Promise<void> {
+  async #saveList(): Promise<void> {
+    if (!this.#options.list || !this.#listApplied) return;
+    try {
+      await this.#options.list.write(await this.#options.store.list(this.#scope()));
+    } catch (error) {
+      this.#warn("chat.deletion.list_waits", null, error);
+    }
+  }
+
+  async #settle(): Promise<void> {
     await this.settleMemories();
     try {
       await this.settleFiles();
@@ -327,6 +515,20 @@ export class ProductionChatDeletion {
       createdAt,
     });
   }
+}
+
+function shownMemories(
+  evidence: ChatDeletionEvidence,
+  plan: MemoryDeletionPlan,
+): readonly string[] {
+  const live = new Set(
+    evidence.memories
+      .filter(({ status }) => status === "active" || status === "archived")
+      .map(({ memoryId }) => memoryId),
+  );
+  return [...plan.forget, ...plan.reword.map(({ memoryId }) => memoryId)].filter((id) =>
+    live.has(id),
+  );
 }
 
 function deletionFailure(code: ChatDeletionErrorCode): ApplicationPortError {

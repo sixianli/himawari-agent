@@ -1647,6 +1647,8 @@ export class SqliteDurableAdapters {
       purge: (input) => this.context.write("chatDeletion.purge", input),
       read: (input) => this.context.read("chatDeletion.read", input),
       trashed: (input) => this.context.read("chatDeletion.trashed", input),
+      present: (input) => this.context.read("chatDeletion.present", input),
+      list: (input) => this.context.read("chatDeletion.list", input),
       due: (input) => this.context.read("chatDeletion.due", input),
       memoryChanges: (input) => this.context.read("chatDeletion.memoryChanges", input),
       memoryChanged: (input) => this.context.write("chatDeletion.memoryChanged", input),

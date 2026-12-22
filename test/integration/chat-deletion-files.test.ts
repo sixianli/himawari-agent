@@ -325,6 +325,7 @@ beforeEach(async () => {
   deletion = new ProductionChatDeletion({
     configuration: scope,
     store: repository.chatDeletions(),
+    authority: () => ({ deploymentId: "deployment", authorityEpoch: 1, fencingToken: 1 }) as never,
     payloads: payloads(),
     protector,
     memory: new DurableMemoryService({
