@@ -236,7 +236,7 @@ export interface UserComputerManagerOptions {
   readonly firewall?: ComputerFirewall;
 }
 
-function liveRequest(input: UserComputerLiveInput) {
+function liveRequest(input: UserComputerLiveInput): Omit<UserComputerLiveInput, "ownerId"> {
   if (typeof input.ownerId !== "string" || input.ownerId.trim() === "")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "ownerId");
   if (!LIVE_PROFILES.has(input.profile))
@@ -249,6 +249,7 @@ function liveRequest(input: UserComputerLiveInput) {
     "quality",
     "controlLimitMs",
     "controlWarnMs",
+    "maxFileBytes",
   ] as const)
     if (!Number.isSafeInteger(input[name]))
       throw new UserComputerError("COMPUTER_REQUEST_INVALID", name);
@@ -260,6 +261,7 @@ function liveRequest(input: UserComputerLiveInput) {
     quality: input.quality,
     controlLimitMs: input.controlLimitMs,
     controlWarnMs: input.controlWarnMs,
+    maxFileBytes: input.maxFileBytes,
   };
 }
 

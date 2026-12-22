@@ -565,6 +565,7 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
       quality: 50,
       controlLimitMs: 600_000,
       controlWarnMs: 0,
+      maxFileBytes: 1_000_000,
     });
     const messages: Record<string, unknown>[] = [];
     channel.onMessage((message) => messages.push({ ...message }));
@@ -1047,6 +1048,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       quality: 50,
       controlLimitMs: 600_000,
       controlWarnMs: 0,
+      maxFileBytes: 1_000_000,
     });
     const inbox: Record<string, unknown>[] = [];
     let closed = false;

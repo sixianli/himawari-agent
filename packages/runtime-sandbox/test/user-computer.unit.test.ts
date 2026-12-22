@@ -230,6 +230,7 @@ describe("浏览器电脑", () => {
         quality: 60,
         controlLimitMs: 600_000,
         controlWarnMs: 60_000,
+        maxFileBytes: 1_000_000,
       }),
     ).toEqual([{ type: "end", reason: "COMPUTER_UNAVAILABLE" }]);
   });
@@ -256,6 +257,7 @@ describe("浏览器电脑", () => {
         quality: 60,
         controlLimitMs: 600_000,
         controlWarnMs: 60_000,
+        maxFileBytes: 1_000_000,
       }),
     ).toEqual([{ type: "end", reason: "COMPUTER_REQUEST_INVALID" }]);
   });

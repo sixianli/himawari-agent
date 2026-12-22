@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { openSync } from "node:fs";
 import { appendFile, mkdir, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { connect, createServer } from "node:net";
@@ -8,8 +8,13 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import {
   describeVaultTarget,
+  elementAt,
+  holdPickers,
+  insideFrame,
   isPlainLink,
   onElement,
+  pickerOf,
+  releasePickers,
   snapshotScript,
   textWindow,
 } from "./browser-page-scripts.mjs";
@@ -64,6 +69,10 @@ const LIVE_SIZE_RANGE = [64, 4096];
 const LIVE_TEXT_LIMIT = 4096;
 const LIVE_PRESS_PHASES = new Set(["down", "move", "up"]);
 const LIVE_SPOT_TIMEOUT_MS = 2000;
+const LIVE_ANSWER_TIMEOUT_MS = 5000;
+const LIVE_ANSWER_LIMIT = 4096;
+const LIVE_FILES_LIMIT = 100;
+const LIVE_ASK_PATTERN = /^[a-f0-9-]{36}$/;
 const LIVE_FOCUS_SCRIPT = `(() => {
   const element = document.activeElement;
   const view = { width: innerWidth, height: innerHeight };
@@ -336,12 +345,14 @@ class PopUps {
   #notices = [];
   #waiting = new Set();
 
-  constructor(context, userInControl) {
+  constructor(context, controller) {
     context.on("dialog", (dialog) => {
       const type = dialog.type();
       const asks = type === "confirm" || type === "prompt";
-      if (asks && !userInControl()) {
+      const user = controller();
+      if (user ? user.answers && type !== "beforeunload" : asks) {
         this.#asking.push({ dialog, page: dialog.page(), typed: dialog.defaultValue() });
+        user?.askPopUp();
         const waiting = [...this.#waiting];
         this.#waiting.clear();
         for (const resolve of waiting) resolve(true);
@@ -368,8 +379,9 @@ class PopUps {
     return { met, stop: () => this.#waiting.delete(resolve) };
   }
 
-  async answer(yes) {
-    const { dialog, typed } = this.#asking.shift();
+  async answer(yes, asked = this.open) {
+    this.#asking = this.#asking.filter((other) => other !== asked);
+    const { dialog, typed } = asked;
     if (!yes) await dialog.dismiss();
     else await (dialog.type() === "prompt" ? dialog.accept(typed) : dialog.accept());
   }
@@ -378,6 +390,13 @@ class PopUps {
     while (this.open) {
       this.#note(this.open.dialog, why);
       await this.answer(false).catch(() => undefined);
+    }
+  }
+
+  async forHimawari() {
+    for (const asked of this.#asking.filter(({ dialog }) => dialog.type() === "alert")) {
+      this.#note(asked.dialog, "closed");
+      await this.answer(true, asked).catch(() => undefined);
     }
   }
 
@@ -548,6 +567,11 @@ class Uploads {
       void rm(path.dirname(file), { recursive: true, force: true }).catch(() => undefined);
     });
     return file;
+  }
+
+  async drop(id) {
+    this.#files.delete(id);
+    await rm(path.join(this.#folder, id), { recursive: true, force: true }).catch(() => undefined);
   }
 }
 
@@ -856,6 +880,8 @@ export function validateLiveRequest(live) {
     live.controlWarnMs >= live.controlLimitMs
   )
     throw new BrowserError("BROWSER_INPUT_INVALID", "controlWarnMs");
+  if (live.maxFileBytes !== undefined && !wholeIn(live.maxFileBytes, [1, Number.MAX_SAFE_INTEGER]))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "maxFileBytes");
   return live;
 }
 
@@ -889,6 +915,27 @@ export function validateLiveInput(message) {
         (message.mode !== "takeover" || !REF_PATTERN.test(String(message.spot)))
       )
         throw new BrowserError("BROWSER_INPUT_INVALID", "spot");
+      if (message.asks !== undefined && message.asks !== true)
+        throw new BrowserError("BROWSER_INPUT_INVALID", "asks");
+      return message;
+    case "answer":
+      if (!LIVE_ASK_PATTERN.test(String(message.id)))
+        throw new BrowserError("BROWSER_INPUT_INVALID", "id");
+      if (
+        message.value !== null &&
+        (typeof message.value !== "string" || message.value.length > LIVE_ANSWER_LIMIT)
+      )
+        throw new BrowserError("BROWSER_INPUT_INVALID", "value");
+      return message;
+    case "file":
+      if (!LIVE_ASK_PATTERN.test(String(message.id)))
+        throw new BrowserError("BROWSER_INPUT_INVALID", "id");
+      if (!wholeIn(message.file, [0, LIVE_FILES_LIMIT - 1]))
+        throw new BrowserError("BROWSER_INPUT_INVALID", "file");
+      if (!isFileName(message.name)) throw new BrowserError("BROWSER_INPUT_INVALID", "name");
+      if (!wholeIn(message.offset, [0, Number.MAX_SAFE_INTEGER]))
+        throw new BrowserError("BROWSER_INPUT_INVALID", "offset");
+      if (typeof message.data !== "string") throw new BrowserError("BROWSER_INPUT_INVALID", "data");
       return message;
     case "frame":
       validateLiveFrame(message);
@@ -1093,7 +1140,7 @@ class BrowserSession {
     });
     this.#navigations = new Navigations(this.#context);
     this.#loading = new Loading(this.#context, () => this.#navigations.look());
-    this.#popUps = new PopUps(this.#context, () => this.#controller !== null);
+    this.#popUps = new PopUps(this.#context, () => this.#controller);
     this.#downloads = new Downloads(downloadsPath, () => this.#navigations.look());
     this.#uploads = new Uploads(uploadsPath);
     const follow = (page) => {
@@ -1143,7 +1190,32 @@ class BrowserSession {
     this.#controller = watcher;
     if (previous !== null && previous !== watcher) previous.yieldControl("taken_elsewhere");
     await this.#busy;
-    await this.#popUps?.leave("answered Cancel because the user took over");
+    if (!watcher.answers) await this.#popUps?.leave("answered Cancel because the user took over");
+  }
+
+  get popUp() {
+    return this.#popUps?.open ?? null;
+  }
+
+  async answerPopUp(asked, value) {
+    if (value !== null) asked.typed = value;
+    await this.#popUps?.answer(value !== null, asked);
+  }
+
+  takeOwnerFile(part) {
+    return this.#uploads.take(part);
+  }
+
+  async giveOwnerFiles(chooser, ids, timeout) {
+    const page = chooser.page();
+    await chooser.setFiles(
+      ids.map((id) => this.#uploads.pathFor(id, page)),
+      { timeout },
+    );
+  }
+
+  async dropOwnerFiles(ids) {
+    for (const id of ids) await this.#uploads?.drop(id);
   }
 
   async spotBox(ref) {
@@ -1171,6 +1243,7 @@ class BrowserSession {
     if (this.#controller === null || this.#controller !== watcher) return;
     this.#controlledMs += Date.now() - this.#controlStartedAt;
     this.#controller = null;
+    void this.#popUps?.forHimawari();
     void this.#signIns?.remember(hostOfPage(this.#page)).catch(() => undefined);
     const released = this.#released;
     this.#released = [];
@@ -1934,17 +2007,24 @@ class LiveView {
   #size = null;
   #mode = "view";
   #pressed = null;
+  #pointed = null;
   #ended = false;
   #buffer = "";
   #inbox = Promise.resolve();
   #control;
   #controlTimers = [];
+  #answers = false;
+  #asked = null;
+  #popUpsSeen = 0;
+  #maxFileBytes;
+  #choosing = null;
 
   constructor(session, socket, frame) {
     this.#session = session;
     this.#socket = socket;
     this.#frame = { maxWidth: frame.maxWidth, maxHeight: frame.maxHeight, quality: frame.quality };
     this.#control = { limitMs: frame.controlLimitMs, warnMs: frame.controlWarnMs };
+    this.#maxFileBytes = frame.maxFileBytes ?? 0;
     socket.on("data", (chunk) => this.feed(chunk));
     socket.on("close", () => this.end("closed"));
   }
@@ -1966,9 +2046,172 @@ class LiveView {
       if (end < 0) return;
       const line = this.#buffer.slice(0, end);
       this.#buffer = this.#buffer.slice(end + 1);
-      if (!line.trim()) continue;
-      this.#inbox = this.#inbox.then(() => this.#handle(line)).catch(() => undefined);
+      if (line.trim()) this.#receive(line);
     }
+  }
+
+  #receive(line) {
+    let message;
+    try {
+      message = validateLiveInput(JSON.parse(line));
+    } catch (error) {
+      this.#send({ type: "refused", reason: error.code ?? "BROWSER_INPUT_INVALID" });
+      return;
+    }
+    const seen = this.#popUpsSeen;
+    const blocked = this.#session.popUp !== null;
+    if (blocked && (message.type === "answer" || message.type === "control")) {
+      void this.#handle(message).catch(() => undefined);
+      return;
+    }
+    this.#inbox = this.#inbox
+      .then(() => {
+        const pointsAt = message.type === "tap" || message.phase === "down";
+        const covered = blocked || seen !== this.#popUpsSeen;
+        return pointsAt && covered ? undefined : this.#handle(message);
+      })
+      .catch(() => undefined);
+  }
+
+  get answers() {
+    return this.#answers;
+  }
+
+  askPopUp() {
+    const popUp = this.#session.popUp;
+    if (!popUp || this.#asked?.popUp === popUp) return;
+    this.#popUpsSeen += 1;
+    const { dialog } = popUp;
+    this.#ask(
+      {
+        kind: dialog.type(),
+        host: hostOf(popUp.page?.url() ?? ""),
+        message: dialog.message(),
+        value: popUp.typed,
+      },
+      {
+        popUp,
+        page: popUp.page,
+        answer: (value) => this.#session.answerPopUp(popUp, value),
+      },
+    );
+  }
+
+  #ask(question, asked) {
+    this.#stopAsking();
+    const id = randomUUID();
+    this.#asked = { id, ...asked };
+    this.#send({ type: "ask", id, ...question });
+  }
+
+  #stopAsking() {
+    const asked = this.#asked;
+    if (!asked) return;
+    this.#asked = null;
+    this.#send({ type: "asked", id: asked.id });
+    void asked.leave?.();
+  }
+
+  async #answer({ id, value }) {
+    const asked = this.#asked;
+    if (!asked || asked.id !== id) return;
+    this.#asked = null;
+    let failed = false;
+    try {
+      await asked.answer(value);
+    } catch {
+      failed = true;
+      void asked.leave?.();
+    }
+    this.#send({ type: "asked", id, ...(failed ? { failed } : {}) });
+    if (this.#answers) this.askPopUp();
+  }
+
+  #askPicker(element, { kind, box, options, value, min, max }, offset) {
+    const around = { ...box, x: box.x + offset.x, y: box.y + offset.y };
+    this.#send({ type: "focus", editable: false });
+    this.#ask(
+      {
+        kind,
+        box: this.#share(around, this.#size),
+        ...(kind === "choose" ? { options } : { value, min, max }),
+      },
+      {
+        page: this.#page,
+        answer: async (chosen) => {
+          if (chosen === null) return;
+          const timeout = LIVE_ANSWER_TIMEOUT_MS;
+          if (kind !== "choose") await element.fill(chosen, { timeout });
+          else if (options.some((option) => option.selected && option.value === chosen)) return;
+          else await element.selectOption({ index: Number(chosen) }, { timeout });
+        },
+      },
+    );
+  }
+
+  #askFiles = (chooser) => {
+    void this.#askForFiles(chooser).catch(() => undefined);
+  };
+
+  async #askForFiles(chooser) {
+    const { x, y } = this.#pointed ?? { x: 0, y: 0 };
+    const accept = (await chooser.element().getAttribute("accept")) ?? "";
+    if (!this.#answers) return;
+    const ids = [];
+    this.#ask(
+      {
+        kind: "file",
+        box: this.#share({ x, y, width: 1, height: 1 }, this.#size),
+        accept,
+        multiple: chooser.isMultiple(),
+        maxBytes: this.#maxFileBytes,
+      },
+      {
+        page: chooser.page(),
+        take: async ({ file, name, offset, data }) => {
+          ids[file] ??= randomUUID().replaceAll("-", "");
+          const { bytes } = await this.#session.takeOwnerFile({
+            id: ids[file],
+            name,
+            offset,
+            data,
+          });
+          if (bytes > this.#maxFileBytes) throw new BrowserError("BROWSER_INPUT_INVALID", "data");
+        },
+        answer: async (value) => {
+          if (value === null) return this.#session.dropOwnerFiles(ids.filter(Boolean));
+          await this.#session.giveOwnerFiles(chooser, ids, LIVE_ANSWER_TIMEOUT_MS);
+        },
+        leave: () => this.#session.dropOwnerFiles(ids.filter(Boolean)),
+      },
+    );
+  }
+
+  async #takeFile(message) {
+    const asked = this.#asked;
+    if (!asked?.take || asked.id !== message.id) return;
+    try {
+      await asked.take(message);
+    } catch {
+      if (this.#asked !== asked) return;
+      this.#asked = null;
+      void asked.leave();
+      this.#send({ type: "asked", id: asked.id, failed: true });
+    }
+  }
+
+  #listen(page) {
+    const choosing = this.#answers && this.#maxFileBytes > 0 ? page : null;
+    if (choosing === this.#choosing) return;
+    this.#choosing?.off("filechooser", this.#askFiles);
+    choosing?.on("filechooser", this.#askFiles);
+    this.#choosing = choosing;
+  }
+
+  #setAnswers(answers) {
+    this.#answers = answers;
+    if (!answers) this.#stopAsking();
+    if (this.#page) this.#listen(this.#page);
   }
 
   follow(page) {
@@ -1990,6 +2233,7 @@ class LiveView {
 
   yieldControl(reason) {
     this.#clearControlTimers();
+    this.#setAnswers(false);
     this.#letGo();
     if (this.#mode === "view") return;
     this.#mode = "view";
@@ -2026,9 +2270,10 @@ class LiveView {
 
   end(reason) {
     if (this.#ended) return;
-    this.#ended = true;
     this.#clearControlTimers();
     this.#letGo();
+    this.#setAnswers(false);
+    this.#ended = true;
     this.#session.unwatch(this);
     const cdp = this.#cdp;
     this.#cdp = null;
@@ -2045,7 +2290,9 @@ class LiveView {
     this.#cdp = null;
     this.#unacked = null;
     if (previous) await previous.detach().catch(() => undefined);
+    if (page !== this.#page) this.#leftPage();
     this.#page = page;
+    this.#listen(page);
     const cdp = await page.context().newCDPSession(page);
     if (this.#ended) {
       await cdp.detach().catch(() => undefined);
@@ -2065,22 +2312,23 @@ class LiveView {
         url: page.url(),
       });
     });
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame() && cdp === this.#cdp) this.#leftPage();
+    });
     page.once("close", () => {
       if (page !== this.#page) return;
+      this.#stopAsking();
       const next = this.#session.openPage();
       if (next) this.follow(next);
     });
     await cdp.send("Page.startScreencast", { format: "jpeg", ...this.#frame });
   }
 
-  async #handle(line) {
-    let message;
-    try {
-      message = validateLiveInput(JSON.parse(line));
-    } catch (error) {
-      this.#send({ type: "refused", reason: error.code ?? "BROWSER_INPUT_INVALID" });
-      return;
-    }
+  #leftPage() {
+    if (this.#asked && !this.#asked.popUp) this.#stopAsking();
+  }
+
+  async #handle(message) {
     const cdp = this.#cdp;
     if (message.type === "ack") {
       const sessionId = this.#unacked;
@@ -2104,11 +2352,13 @@ class LiveView {
     }
     if (message.type === "control") {
       if (message.mode === "takeover") {
+        this.#setAnswers(message.asks === true);
         await this.#session.takeOver(this);
         this.#startControlTimers();
       } else {
         this.#clearControlTimers();
         this.#letGo();
+        this.#setAnswers(false);
         this.#session.giveBack(this);
       }
       this.#mode = message.mode;
@@ -2120,6 +2370,7 @@ class LiveView {
           : {}),
       });
       if (message.mode === "takeover") {
+        if (this.#answers) this.askPopUp();
         if (message.spot) await this.#reportSpot(message.spot);
         await this.#reportFocus(cdp);
       }
@@ -2129,25 +2380,18 @@ class LiveView {
       this.#send({ type: "refused", reason: "BROWSER_NOT_IN_CONTROL" });
       return;
     }
+    if (message.type === "answer") return this.#answer(message);
+    if (message.type === "file") return this.#takeFile(message);
     if (!cdp || !this.#size) return;
     const x = (message.x ?? 0) * this.#size.width;
     const y = (message.y ?? 0) * this.#size.height;
     if (message.type === "tap") {
-      await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
-      for (const type of ["mousePressed", "mouseReleased"])
-        await cdp.send("Input.dispatchMouseEvent", {
-          type,
-          x,
-          y,
-          button: "left",
-          clickCount: 1,
-        });
-      await this.#reportFocus(cdp);
+      await this.#press(cdp, "down", x, y);
+      await this.#press(cdp, "up", x, y);
       return;
     }
     if (message.type === "press") {
       await this.#press(cdp, message.phase, x, y);
-      if (message.phase === "up") await this.#reportFocus(cdp);
       return;
     }
     if (message.type === "scroll") {
@@ -2173,7 +2417,9 @@ class LiveView {
       if (this.#pressed)
         await this.#press(this.#pressed.cdp, "up", this.#pressed.x, this.#pressed.y);
       await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
-      this.#pressed = { cdp, x, y };
+      this.#pointed = { x, y };
+      const held = this.#answers ? await this.#holdPicker(x, y).catch(() => null) : null;
+      this.#pressed = { cdp, x, y, held };
       await cdp.send("Input.dispatchMouseEvent", {
         type: "mousePressed",
         x,
@@ -2186,7 +2432,7 @@ class LiveView {
     }
     if (!this.#pressed) return;
     if (phase === "move") {
-      this.#pressed = { cdp, x, y };
+      this.#pressed = { ...this.#pressed, cdp, x, y };
       await cdp.send("Input.dispatchMouseEvent", {
         type: "mouseMoved",
         x,
@@ -2196,6 +2442,7 @@ class LiveView {
       });
       return;
     }
+    const { held } = this.#pressed;
     this.#pressed = null;
     await cdp.send("Input.dispatchMouseEvent", {
       type: "mouseReleased",
@@ -2205,12 +2452,48 @@ class LiveView {
       buttons: 0,
       clickCount: 1,
     });
+    if (!(held && (await this.#openPicker(held, x, y).catch(() => false))))
+      await this.#reportFocus(cdp);
+  }
+
+  async #holdPicker(x, y) {
+    let frame = this.#page.mainFrame();
+    const offset = { x: 0, y: 0 };
+    for (;;) {
+      const point = { x: x - offset.x, y: y - offset.y };
+      const element = (await frame.evaluateHandle(elementAt, point)).asElement();
+      const inner = await element?.contentFrame();
+      if (inner) {
+        const corner = await element.evaluate(insideFrame);
+        offset.x += corner.x;
+        offset.y += corner.y;
+        frame = inner;
+        continue;
+      }
+      const picker = element && (await element.evaluate(pickerOf)) ? element : null;
+      return { picker, offset, hold: await frame.evaluateHandle(holdPickers, picker) };
+    }
+  }
+
+  async #openPicker({ picker, offset, hold }, x, y) {
+    const shown = (await hold.evaluateHandle(releasePickers)).asElement();
+    if (picker) await picker.evaluate((element) => element.focus({ preventScroll: true }));
+    const element = shown ?? picker;
+    const facts = await element?.evaluate(pickerOf);
+    if (!facts || !this.#answers) return false;
+    const { box } = facts;
+    const lifted = { x: x - offset.x - box.x, y: y - offset.y - box.y };
+    const onIt = lifted.x >= 0 && lifted.y >= 0 && lifted.x <= box.width && lifted.y <= box.height;
+    if (!shown && !onIt) return false;
+    this.#askPicker(element, facts, offset);
+    return true;
   }
 
   #letGo() {
     const pressed = this.#pressed;
     if (!pressed) return;
     this.#pressed = null;
+    pressed.held?.hold.evaluate(releasePickers).catch(() => undefined);
     pressed.cdp
       .send("Input.dispatchMouseEvent", {
         type: "mouseReleased",
