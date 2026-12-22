@@ -148,18 +148,14 @@ describe("端到端脚本", () => {
     }
   });
 
-  it("跑端到端的工作流里，模拟器第一次开机之前就挡掉信任库更新", () => {
-    const workflows = readdirSync(path.join(repositoryRoot, ".github/workflows"))
-      .map((name) => readFileSync(path.join(repositoryRoot, ".github/workflows", name), "utf8"))
-      .filter((text) => text.includes("clients/apple/scripts/e2e.sh"));
-    expect(workflows.length).toBeGreaterThan(0);
-    for (const text of workflows) {
-      const boot = text.indexOf("xcrun simctl boot");
-      if (boot === -1) continue;
-      const block = text.indexOf("clients/apple/scripts/block-trust-store-updates.sh");
-      expect(block).toBeGreaterThan(-1);
-      expect(block).toBeLessThan(boot);
-    }
+  it("跑端到端的机器在模拟器第一次开机之前就挡掉信任库更新", () => {
+    const ready = readFileSync(
+      path.join(repositoryRoot, "clients/apple/scripts/ready-simulator.sh"),
+      "utf8",
+    );
+    const block = ready.indexOf("block-trust-store-updates.sh");
+    expect(block).toBeGreaterThan(-1);
+    expect(block).toBeLessThan(ready.indexOf("xcrun simctl boot "));
   });
 
   it("跑测试之前先给 App 动作与健身权限，免得系统弹窗在打字时抢走输入框", () => {

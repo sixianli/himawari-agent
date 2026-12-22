@@ -74,6 +74,7 @@ interface UploadState {
   readonly name: string;
   readonly bytes: number;
   readonly sha256: string;
+  readonly image?: true;
   readonly done?: DeviceChatFile;
   readonly placedPaths?: readonly string[];
 }
@@ -95,6 +96,11 @@ export interface ProductionChatFilesOptions {
     readonly key: string;
     readonly content: string;
   }) => Promise<string>;
+  readonly protectImage: (input: {
+    readonly authentication: GatewayAuthenticationContext;
+    readonly idempotencyKey: string;
+    readonly content: string;
+  }) => Promise<string>;
   readonly saveOriginal: (input: {
     readonly ownerId: string;
     readonly key: string;
@@ -103,6 +109,32 @@ export interface ProductionChatFilesOptions {
   }) => Promise<string>;
   readonly now: () => Date;
   readonly warn?: (event: Record<string, unknown>) => void;
+}
+
+const IMAGE_SIGNATURES: readonly {
+  readonly mediaType: string;
+  readonly matches: (bytes: Buffer) => boolean;
+}[] = [
+  {
+    mediaType: "image/jpeg",
+    matches: (bytes) => bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])),
+  },
+  {
+    mediaType: "image/png",
+    matches: (bytes) => bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")),
+  },
+  {
+    mediaType: "image/gif",
+    matches: (bytes) => /^GIF8[79]a/u.test(bytes.toString("latin1", 0, 6)),
+  },
+  {
+    mediaType: "image/webp",
+    matches: (bytes) => /^RIFF.{4}WEBP$/su.test(bytes.toString("latin1", 0, 12)),
+  },
+];
+
+function chatImageMediaType(bytes: Buffer): string | undefined {
+  return IMAGE_SIGNATURES.find((signature) => signature.matches(bytes))?.mediaType;
 }
 
 export function chatFileName(name: string): string {
@@ -259,6 +291,7 @@ export class ProductionChatFiles implements DeviceChatFiles {
         name: chatFileName(input.name),
         bytes: input.bytes,
         sha256: input.sha256,
+        ...(input.image ? { image: true as const } : {}),
       };
       const existing = await this.#read(uploadId);
       if (
@@ -268,7 +301,8 @@ export class ProductionChatFiles implements DeviceChatFiles {
           existing.threadId !== wanted.threadId ||
           existing.name !== wanted.name ||
           existing.bytes !== wanted.bytes ||
-          existing.sha256 !== wanted.sha256)
+          existing.sha256 !== wanted.sha256 ||
+          existing.image !== wanted.image)
       )
         throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.FILE_UPLOAD_CONFLICT, 409);
       if (!existing) await this.#write(uploadId, wanted);
@@ -313,6 +347,7 @@ export class ProductionChatFiles implements DeviceChatFiles {
           received: 0,
         });
       }
+      if (state.image) return this.#completeImage(input, state, part);
       return this.#finish(input.uploadId, state, part, (content) =>
         this.#options.protectCard({
           authentication: input.authentication,
@@ -413,6 +448,35 @@ export class ProductionChatFiles implements DeviceChatFiles {
     return done;
   }
 
+  async #completeImage(
+    input: DeviceChatFileComplete,
+    state: UploadState,
+    part: string,
+  ): Promise<DeviceChatFile> {
+    const bytes = await readFile(part);
+    const mediaType = chatImageMediaType(bytes);
+    if (!mediaType) {
+      await rm(part, { force: true });
+      throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.FILE_IMAGE_UNREADABLE, 415);
+    }
+    const ref = await this.#options.protectImage({
+      authentication: input.authentication,
+      idempotencyKey: `device-image:${input.uploadId}`,
+      content: `data:${mediaType};base64,${bytes.toString("base64")}`,
+    });
+    const done: DeviceChatFile = {
+      ref,
+      original: null,
+      name: state.name,
+      bytes: state.bytes,
+      kind: "image",
+      placed: false,
+    };
+    await this.#write(input.uploadId, { ...state, done });
+    await rm(part, { force: true });
+    return done;
+  }
+
   async #place(
     uploadId: string,
     state: UploadState,
@@ -468,7 +532,7 @@ export function productionChatFiles(input: {
       readonly idempotencyKey: string;
       readonly content: string;
       readonly dataClassification: "private";
-      readonly contentType: "text/x-himawari-attachment";
+      readonly contentType: "text/x-himawari-attachment" | "text/x-himawari-image";
     }): Promise<{ readonly payloadRef: string }>;
   };
   readonly computer?: Pick<ProductionComputerTools, "placeFile" | "removePlacedFiles">;
@@ -496,6 +560,14 @@ export function productionChatFiles(input: {
           ...request,
           dataClassification: "private",
           contentType: "text/x-himawari-attachment",
+        })
+      ).payloadRef,
+    protectImage: async (request) =>
+      (
+        await input.admission.protect({
+          ...request,
+          dataClassification: "private",
+          contentType: "text/x-himawari-image",
         })
       ).payloadRef,
     protectOwnCard: async (request) => {

@@ -159,6 +159,7 @@ show("SENSES_DEVICES", all("SELECT id, kind, status, last_seen_at FROM paired_de
 show("SENSES_SUPPORTED_ACTIONS", all("SELECT id, supported_actions FROM paired_devices WHERE status = 'active' ORDER BY last_seen_at"));
 show("SENSES_DEVICE_POLICIES", all("SELECT device_id, blocked_actions, updated_at FROM device_policies"));
 show("SENSES_DEVICE_ACTIONS", all("SELECT action, state, reason_code, count(*) AS n, max(created_at) AS last_created FROM device_actions GROUP BY 1, 2, 3 ORDER BY 1, 2"));
+show("SENSES_RECENT_DEVICE_ACTIONS", all("SELECT action, state, reason_code, created_at, delivered_at, finished_at FROM device_actions ORDER BY created_at DESC LIMIT 30"));
 show("SENSES_SETTINGS", all("SELECT revision, disabled_senses, paused_from, paused_until, limit_overrides, updated_at FROM perception_settings"));
 show("SENSES_BY_DAY", all("SELECT local_day, device_id, type, json_extract(evidence, '$.subtype') AS subtype, capture_source, status, count(*) AS n, datetime(max(occurred_at_ms) / 1000, 'unixepoch') AS last_occurred, datetime(max(received_at_ms) / 1000, 'unixepoch') AS last_received FROM perception_records WHERE received_at_ms > ? OR occurred_at_ms > ? GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY 1, 3, 4", since, since));
 show("SENSES_RECEIVED_BY_HOUR", all("SELECT strftime('%Y-%m-%dT%H', received_at_ms / 1000, 'unixepoch') AS hour, device_id, count(*) AS n FROM perception_records WHERE received_at_ms > ? GROUP BY 1, 2 ORDER BY 1", since));
@@ -2899,6 +2900,97 @@ JS
   ) 2>&1 | cut -c1-4000
 }
 
+app_health_report() {
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_APP_HEALTH unavailable node=$node_bin database=$database"
+    return
+  fi
+  (cd /tmp && "$node_bin" --no-warnings - "$database" "$app_symbols_dir" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const { readFileSync } = require("node:fs");
+const { gunzipSync } = require("node:zlib");
+const database = new DatabaseSync(process.argv[2], { readOnly: true });
+const since = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
+const all = (sql) => {
+  try {
+    return database.prepare(sql).all(since);
+  } catch {
+    return [];
+  }
+};
+const quantile = (values, q) => {
+  const sorted = values.filter((value) => value !== null).sort((left, right) => left - right);
+  return sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] : null;
+};
+const grouped = (rows, keyOf) => {
+  const groups = new Map();
+  for (const row of rows) groups.set(keyOf(row), [...(groups.get(keyOf(row)) ?? []), row]);
+  return groups;
+};
+const reports = all("SELECT kind, occurred_at, duration_ms, platform, app_build, call_stack FROM app_reports WHERE occurred_at >= ? ORDER BY occurred_at");
+for (const rows of grouped(reports, (row) => `${row.platform}|${row.app_build}|${row.kind}`).values()) {
+  const durations = rows.map((row) => row.duration_ms);
+  console.log(`OPS_APP_REPORTS ${JSON.stringify({ platform: rows[0].platform, build: rows[0].app_build, kind: rows[0].kind, n: rows.length, p50_ms: quantile(durations, 0.5), p95_ms: quantile(durations, 0.95), first: rows[0].occurred_at, last: rows.at(-1).occurred_at })}`);
+}
+const scrolls = all("SELECT source, screen, period_end, scroll_ms, hitch_ms, hitch_ratio_ms_per_s AS ratio, platform, app_build FROM app_scroll_hitches WHERE period_end >= ? ORDER BY period_end");
+for (const rows of grouped(scrolls, (row) => `${row.platform}|${row.app_build}|${row.source}|${row.screen}`).values()) {
+  const ratios = rows.map((row) => row.ratio);
+  console.log(`OPS_APP_SCROLL ${JSON.stringify({ platform: rows[0].platform, build: rows[0].app_build, source: rows[0].source, screen: rows[0].screen, n: rows.length, scroll_ms: rows.reduce((sum, row) => sum + (row.scroll_ms ?? 0), 0), hitch_ms: rows.reduce((sum, row) => sum + (row.hitch_ms ?? 0), 0), ratio_p50: quantile(ratios, 0.5), ratio_max: quantile(ratios, 1), last: rows.at(-1).period_end })}`);
+}
+const tables = new Map();
+const words = (encoded) => {
+  const bytes = Buffer.from(encoded, "base64");
+  return Array.from({ length: bytes.length / 4 }, (_, index) => bytes.readUInt32LE(index * 4));
+};
+const summed = (values) => {
+  let total = 0;
+  return values.map((value) => (total += value));
+};
+const tableOf = (uuid) => {
+  if (!/^[0-9A-F-]{36}$/u.test(uuid)) return null;
+  if (!tables.has(uuid)) {
+    try {
+      const table = JSON.parse(gunzipSync(readFileSync(`${process.argv[3]}/${uuid}.json.gz`)).toString("utf8"));
+      tables.set(uuid, { names: table.names, starts: summed(words(table.functions.start)), named: words(table.functions.name) });
+    } catch {
+      tables.set(uuid, null);
+    }
+  }
+  return tables.get(uuid);
+};
+const nameOf = (frame, top) => {
+  const binary = String(frame.binaryName ?? "?").slice(0, 60);
+  const offset = frame.offsetIntoBinaryTextSegment;
+  const table = tableOf(String(frame.binaryUUID ?? "").toUpperCase());
+  if (!table || !Number.isSafeInteger(offset)) return binary;
+  const address = top || offset === 0 ? offset : offset - 1;
+  const at = table.starts.findLastIndex((start) => start <= address);
+  return at < 0 ? binary : String(table.names[table.named[at]]).slice(0, 160);
+};
+const heaviest = (frames) => (Array.isArray(frames) ? frames : []).reduce((best, frame) => (best === null || (frame?.sampleCount ?? 0) > (best.sampleCount ?? 0) ? frame : best), null);
+const mainThread = (text) => {
+  try {
+    const parsed = JSON.parse(text);
+    const stacks = (parsed.callStackTree ?? parsed).callStacks ?? [];
+    let frame = heaviest((stacks.find((stack) => stack.threadAttributed === true) ?? stacks[0])?.callStackRootFrames);
+    const names = [];
+    for (let depth = 0; frame && depth < 512; depth += 1) {
+      const name = nameOf(frame, depth === 0);
+      if (names.at(-1) !== name) names.push(name);
+      frame = heaviest(frame.subFrames);
+    }
+    return names;
+  } catch {
+    return [];
+  }
+};
+for (const row of reports.filter((report) => report.call_stack !== null).slice(-20))
+  console.log(`OPS_APP_STUCK ${JSON.stringify({ at: row.occurred_at, kind: row.kind, build: row.app_build, ms: row.duration_ms, frames: mainThread(row.call_stack).slice(0, 24) })}`);
+console.log(`OPS_APP_HEALTH reports=${reports.length} scrolls=${scrolls.length} symbol_tables=${[...tables.values()].filter(Boolean).length}/${tables.size}`);
+JS
+  ) 2>&1 | cut -c1-4000
+}
+
 if [[ "$action" == run-steps ]]; then
   run_steps_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -3079,6 +3171,7 @@ fi
 
 if [[ "$action" == developer-numbers ]]; then
   developer_numbers_report
+  app_health_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

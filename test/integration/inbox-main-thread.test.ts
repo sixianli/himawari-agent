@@ -24,6 +24,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { INBOX_DEVICE_LATE_READS_PREFACE } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -59,6 +60,7 @@ import {
   REVIEW_EVENT_KIND,
   ReviewInputError,
 } from "../../apps/agent-service/src/production-reviews.ts";
+import { ProductionDeviceLateReads } from "../../apps/agent-service/src/production-device-late-reads.ts";
 import {
   ProductionTellOwner,
   TellOwnerInputError,
@@ -454,6 +456,35 @@ describe("outside events in the main conversation", () => {
     });
     reviews.registerSource(inbox.sources);
     reviews.attach(inbox);
+    const readRuns = new Map<string, { threadId: string | null; sourceType: string }>();
+    const lateReads = new ProductionDeviceLateReads({
+      runs: { read: async (runId) => readRuns.get(runId) as never },
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      onFailure: (error) => {
+        throw error;
+      },
+    });
+    lateReads.registerSources(inbox.sources);
+    lateReads.attach({ inbox, mainThread: { read: async () => mainThread.ensure() } });
+    const lateRead = (
+      runId: string,
+      asked: { threadId: string | null; sourceType: string },
+      evidence: Record<string, unknown> | null = { done: { accuracyMeters: 30 } },
+      reason: string | null = null,
+    ) => {
+      readRuns.set(runId, asked);
+      return lateReads.arrived({
+        record: {
+          id: `device-action:${runId}`,
+          action: "location.current",
+          state: evidence ? "succeeded" : "failed",
+          runId,
+          createdAt: now(),
+        } as never,
+        evidence,
+        reason,
+      });
+    };
     const missed = new ProductionMissedRecords({
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
@@ -469,6 +500,7 @@ describe("outside events in the main conversation", () => {
     return {
       file,
       reviews,
+      lateRead,
       missed,
       rules,
       repository,
@@ -497,6 +529,65 @@ describe("outside events in the main conversation", () => {
       reminders,
     };
   }
+
+  it("answers the owner with a device reading that came back after the asking turn ended", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    await f.lateRead("run-asked", { threadId: main, sourceType: "user_message" });
+    await f.lateRead("run-asked", { threadId: main, sourceType: "user_message" });
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    expect(claim.entries).toHaveLength(1);
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    const eventRef = f.query<{ content_ref: string }>(
+      "SELECT content_ref FROM thread_messages WHERE run_id = ? AND role <> 'agent'",
+      runId,
+    )[0]?.content_ref;
+    const eventText = (await f.text(eventRef ?? "")) ?? "";
+    expect(eventText).toContain(INBOX_DEVICE_LATE_READS_PREFACE.text);
+    expect(eventText).toContain('"accuracyMeters":30');
+    await f.finish(runId, "你现在在车站附近");
+    expect((await handled).status).toBe("done");
+    const visible = await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20);
+    expect(await Promise.all(visible.map(({ contentRef }) => f.text(contentRef)))).toEqual([
+      "你现在在车站附近",
+    ]);
+    expect(await f.externalContent.readThread(main)).toEqual([]);
+  });
+
+  it("[reverse] a late device reading nobody asked for stays silent, and one asked in another conversation goes back there", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    await f.write("another-conversation-receipt", "{}");
+    const { thread } = await f.commands.create({
+      ...scope,
+      idempotencyKey: "another-conversation",
+      resultRef: "another-conversation-receipt" as never,
+    });
+    const other = thread.id;
+    await f.lateRead("run-unasked", { threadId: main, sourceType: "external_event" });
+    await f.lateRead(
+      "run-elsewhere",
+      { threadId: other, sourceType: "external_event" },
+      null,
+      "没有定位权限",
+    );
+    expect(f.query("SELECT source_kind, thread_id FROM inbox_events ORDER BY source_kind")).toEqual(
+      [
+        { source_kind: "device_late_read", thread_id: other },
+        { source_kind: "device_late_read_unasked", thread_id: null },
+      ],
+    );
+    f.query("DELETE FROM inbox_events WHERE thread_id IS NOT NULL RETURNING id");
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    await f.finish(runId, "用不着说");
+    expect((await handled).status).toBe("done");
+    expect(await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20)).toEqual([]);
+  });
 
   it("writes the event as a hidden system message, speaks with user_notify and records the decision", async () => {
     const f = await fixture();

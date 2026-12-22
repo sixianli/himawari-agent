@@ -14,6 +14,7 @@ import type {
 import { threadCommandFingerprint } from "@himawari-agent/application";
 import { chatAppProof, storedClassification } from "@himawari-agent/application/runtime-port";
 import {
+  INBOX_DEVICE_LATE_READS_PREFACE,
   INBOX_EVENT_ENTRY,
   INBOX_EVENTS_ASK_BATCH,
   INBOX_EVENTS_ASK_ONE,
@@ -28,6 +29,7 @@ import {
 } from "./context-external-content.js";
 import { putPayloadOnce } from "./payload-once.js";
 import { isApprovalAnswerEvent } from "./production-approval-answers.js";
+import { DEVICE_LATE_READ_EVENT_KIND } from "./production-device-late-reads.js";
 import type {
   InboxDelivery,
   InboxDeliveryEvent,
@@ -102,7 +104,20 @@ function batchKey(events: readonly InboxDeliveryEvent[]): string {
 }
 
 export function answersOwner(events: readonly InboxDeliveryEvent[]): boolean {
-  return events.some(({ entry }) => entry.sourceKind === SUBTHREAD_EVENT_KIND);
+  return events.some(
+    ({ entry }) => entry.sourceKind === SUBTHREAD_EVENT_KIND || isLateReadForOwner(entry),
+  );
+}
+
+function isLateReadForOwner({ sourceKind }: { readonly sourceKind: string }): boolean {
+  return sourceKind === DEVICE_LATE_READ_EVENT_KIND;
+}
+
+function eventsPreface(events: readonly InboxDeliveryEvent[], answering: boolean): string {
+  if (!answering) return INBOX_EVENTS_PREFACE.text;
+  return events.some(({ entry }) => entry.sourceKind === SUBTHREAD_EVENT_KIND)
+    ? INBOX_SUBTHREAD_RESULTS_PREFACE.text
+    : INBOX_DEVICE_LATE_READS_PREFACE.text;
 }
 
 export function inboxEventsMessage(
@@ -118,7 +133,7 @@ export function inboxEventsMessage(
         ? INBOX_EVENTS_ASK_ONE.text
         : undefined;
   return [
-    (answering ? INBOX_SUBTHREAD_RESULTS_PREFACE : INBOX_EVENTS_PREFACE).text,
+    eventsPreface(events, answering),
     ...(ask ? [ask] : []),
     ...events.map((event) =>
       renderPrompt(INBOX_EVENT_ENTRY, {
