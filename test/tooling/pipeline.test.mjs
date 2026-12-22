@@ -417,6 +417,29 @@ describe("five-project execution contract", () => {
       ["e2e", "pi-compat"],
     );
   });
+  it("runs projects that never touch the build without one, and tells them there is none", async () => {
+    const { artifact: _artifact, ...options } = await fixture();
+    const result = await runTests({ ...options, projects: ["unit", "e2e"] });
+    expect(result.exitCode).toBe(0);
+    expect(mocks.verify).not.toHaveBeenCalled();
+    for (const [, , settings] of mocks.execute.mock.calls)
+      expect(settings.env).not.toHaveProperty("HIMAWARI_TEST_ARTIFACT");
+    expect(result.reports.some(({ kind }) => kind === "artifact")).toBe(false);
+  });
+  it("refuses integration tests without the build they start, before running anything", async () => {
+    const { artifact: _artifact, ...options } = await fixture();
+    await expect(runTests({ ...options, projects: ["unit", "integration"] })).rejects.toThrow(
+      "CI_ARTIFACT_REQUIRED",
+    );
+    expect(mocks.execute).not.toHaveBeenCalled();
+  });
+  it("fails a share that has no file to run instead of reporting an empty success", async () => {
+    const { options } = await shardFixture();
+    await expect(
+      runTests({ ...options, projects: ["integration"], shard: { index: 6, count: 6 } }),
+    ).rejects.toThrow("CI_TEST_SHARD_EMPTY:integration");
+    expect(mocks.execute).not.toHaveBeenCalled();
+  });
   it("reports process termination before attempting to read a missing report", async () => {
     const options = await fixture();
     mocks.execute.mockResolvedValue({
@@ -437,7 +460,9 @@ describe("five-project execution contract", () => {
     for (const call of mocks.execute.mock.calls) {
       expect(call[1]).toContain("--retry");
       expect(call[2].env.NODE_PATH).toBe("");
-      expect(call[2].env.HIMAWARI_TEST_ARTIFACT).toBe(result.artifact.path);
+      expect(call[2].env.HIMAWARI_TEST_ARTIFACT).toBe(
+        path.join(options.root, options.output, path.basename(options.artifact)),
+      );
       expect(call[2].env.HIMAWARI_TEST_CONTEXT).toContain("context.json");
     }
     expect(result.reports.filter((entry) => entry.kind === "junit")).toHaveLength(5);

@@ -54,7 +54,7 @@ const run = (id, name = "Deploy production", extra = {}) => ({
   ...extra,
 });
 
-async function github(runs, details = {}, { failures = () => 0, pulls = {} } = {}) {
+async function github(runs, details = {}, { failures = () => 0, pulls = {}, suiteState } = {}) {
   const requests = [];
   const seen = new Map();
   const server = createServer((request, response) => {
@@ -79,6 +79,9 @@ async function github(runs, details = {}, { failures = () => 0, pulls = {} } = {
           ),
         }),
       );
+    } else if (suiteState && url.pathname === "/repos/owner/name/contents/state.json") {
+      const content = Buffer.from(JSON.stringify(suiteState)).toString("base64");
+      response.end(JSON.stringify({ content, ref: url.searchParams.get("ref") }));
     } else if (url.pathname === "/repos/owner/name/pulls") {
       response.end(
         JSON.stringify(Object.keys(pulls).map((number) => ({ number: Number(number) }))),
@@ -154,6 +157,24 @@ function check(root, api, { event = "", args = [] } = {}) {
 }
 
 describe("failed runs on the default branch are counted without anyone remembering to", () => {
+  it("合并后整套 iPhone 测试红了、程序已经处理过的运行不用人认领；程序自己没跑完的仍要认领", async () => {
+    const suite = { path: ".github/workflows/main-iphone.yml" };
+    const failed = [11, 12, 13].map((id) => run(id, "Main iPhone suite", suite));
+    const root = repository();
+    const handled = await github(failed, {}, { suiteState: { settledRuns: ["11", "12", "13"] } });
+    expect((await check(root, handled.api)).status).toBe(0);
+    const partly = await github(failed, {}, { suiteState: { settledRuns: ["11"] } });
+    expect((await check(root, partly.api)).stderr).toContain("failures=2 runs=12,13");
+    const never = await github(failed);
+    expect((await check(root, never.api)).stderr).toContain("failures=3 runs=11,12,13");
+    const other = await github(
+      [run(11), run(12)],
+      {},
+      { suiteState: { settledRuns: ["11", "12"] } },
+    );
+    expect((await check(root, other.api)).status).toBe(1);
+  });
+
   it("refuses two unclaimed failures of one workflow and asks only for runs since the rule", async () => {
     const root = repository();
     const { api, requests } = await github([run(11), run(12)]);
@@ -510,8 +531,12 @@ describe("failed runs on the default branch are counted without anyone rememberi
     expect(workflow).toContain(
       'run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then node scripts/check-incident-runs.mjs; fi',
     );
-    expect(workflow).toMatch(/name: ci\/required[\s\S]*?permissions:[\s\S]*?actions: read/);
-    expect(workflow).toMatch(/name: ci\/required[\s\S]*?permissions:[\s\S]*?pull-requests: read/);
+    expect(workflow).toMatch(
+      /name: .*'ci\/required' \}\}\n[\s\S]*?permissions:[\s\S]*?actions: read/,
+    );
+    expect(workflow).toMatch(
+      /name: .*'ci\/required' \}\}\n[\s\S]*?permissions:[\s\S]*?pull-requests: read/,
+    );
     const report = readFileSync(".github/workflows/incident-runs-report.yml", "utf8");
     expect(report).toMatch(/schedule:\n\s+- cron:/);
     expect(report).toContain("run: node scripts/check-incident-runs.mjs --report");
