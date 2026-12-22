@@ -682,6 +682,16 @@ describe("asking Himawari from LINE", () => {
     expect(Buffer.from(base64, "base64").readUInt32BE(16)).toBe(2000);
   });
 
+  it("REVERSE: a message that arrives while this version is stopping waits for the next one", async () => {
+    const f = await fixture();
+    await f.paired();
+    await f.chatApps.stop();
+    expect((await f.say("m1", "换版本的时候说的")).statusCode).toBe(200);
+    expect(f.query("SELECT external_id AS id, status FROM chat_app_messages")).toEqual([
+      { id: "m1", status: "waiting" },
+    ]);
+  });
+
   it("REVERSE: a file that LINE no longer has becomes one plain sentence, not a stuck queue", async () => {
     const f = await fixture();
     await f.paired();
