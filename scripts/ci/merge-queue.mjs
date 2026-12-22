@@ -37,17 +37,27 @@ export const holdLabel = "hold";
 export const nudgeMarker = "<!-- merge-queue-nudge -->";
 export const blockedMarker = (head) => `<!-- merge-queue-blocked:${head} -->`;
 export const requiredContexts = [
-  { name: requiredJobName, kind: "check", passOnSkipped: false },
-  { name: "apple/iphone", kind: "check", passOnSkipped: true },
+  { name: requiredJobName, kind: "check", passOnSkipped: false, workflow: "ci.yml" },
+  { name: "apple/iphone", kind: "check", passOnSkipped: true, workflow: "apple.yml" },
   { name: "eval-integrity", kind: "status", passOnSkipped: false },
   {
     name: "deploy-rehearsal/old-to-new",
     kind: "check",
     passOnSkipped: true,
     decidedBy: "deploy-rehearsal/scope",
+    workflow: "deploy-rehearsal.yml",
   },
 ];
 export const undecidedLimit = 3;
+
+export function supersededByNewerRun(check, run) {
+  if (!run || run.status === "completed") return false;
+  const fromThisRun = String(check.details_url ?? "").includes(`/actions/runs/${run.id}/`);
+  return !(
+    fromThisRun &&
+    Date.parse(check.completed_at) >= Date.parse(run.run_started_at ?? run.created_at)
+  );
+}
 const workflowFile = "ci.yml";
 const shaPattern = /^[a-f0-9]{40}$/u;
 const botIdentity = {
@@ -311,7 +321,8 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       const data = await get(`/commits/${sha}/check-runs?per_page=100`);
       const combined = await get(`/commits/${sha}/status?per_page=100`);
       const runs = (data.check_runs ?? []).filter((run) => run.head_sha === sha);
-      return requiredContexts.map(({ name, kind, passOnSkipped, decidedBy }) => {
+      const deciding = new Map();
+      const states = requiredContexts.map(({ name, kind, passOnSkipped, decidedBy }) => {
         if (kind === "status") {
           const status = (combined.statuses ?? []).find((entry) => entry.context === name);
           if (!status) return { name, state: "missing" };
@@ -335,7 +346,23 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
         if (latest.status !== "completed") return { name, state: "pending", url: latest.html_url };
         const passed =
           latest.conclusion === "success" || (passOnSkipped && latest.conclusion === "skipped");
+        deciding.set(name, latest);
         return { name, state: passed ? "success" : "failure", url: latest.html_url };
+      });
+      const failing = states.some((entry) => entry.state === "failure");
+      if (!failing && states.some((entry) => entry.state !== "success")) return states;
+      const { workflow_runs: started = [] } = await get(
+        `/actions/runs?head_sha=${sha}&event=pull_request&per_page=100`,
+      );
+      return states.map((entry, index) => {
+        const check = deciding.get(entry.name);
+        const file = `.github/workflows/${requiredContexts[index].workflow}`;
+        const newest = started
+          .filter((run) => run.path === file && run.head_sha === sha)
+          .reduce((a, b) => (a && a.id > b.id ? a : b), null);
+        return check && supersededByNewerRun(check, newest)
+          ? { name: entry.name, state: "pending", url: newest.html_url }
+          : entry;
       });
     },
     async listOpenPulls() {
