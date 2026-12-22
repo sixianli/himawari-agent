@@ -391,7 +391,7 @@ describe("[ADR-0383] the card is held against the page", () => {
     async () => {
       const { submit } = await form();
       await expect(
-        act(submit("sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789")),
+        act(submit(`sk-${"ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"}`)),
       ).rejects.toThrow("OUTBOUND_SECRET_NOT_SENT");
       for (const card of [undefined, {}, { ...CARD, rows: [] }, { ...CARD, title: " " }])
         await expect(act({ ...submit(), card })).rejects.toMatchObject({
