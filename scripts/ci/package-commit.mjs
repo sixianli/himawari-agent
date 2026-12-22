@@ -6,8 +6,8 @@ import { roundFor } from "./full-suite-status.mjs";
 import { getJson, getPages } from "./main-green.mjs";
 import { gitIn } from "./main-iphone.mjs";
 import { createStateStore } from "./main-iphone-state.mjs";
+import { PACKAGE_WORKFLOW } from "./package-first.mjs";
 
-export const PACKAGE_WORKFLOW = "testflight.yml";
 export const CHOOSING_JOB = "testflight/changes";
 export const PACKAGE_TITLE = "testflight-commit";
 const PACKAGE_MARK = /^TESTFLIGHT_COMMIT ([0-9a-f]{40})$/u;

@@ -40,6 +40,7 @@ import {
   recentFlaky,
   STATE_BRANCH,
 } from "../../scripts/ci/main-iphone-state.mjs";
+import { WAIT_LIMIT_MS } from "../../scripts/ci/package-first.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const made = [];
@@ -590,6 +591,22 @@ describe("main-iphone.yml", () => {
     expect(workflow.jobs.parts.needs).toContain("build");
     expect(workflow.jobs.rerun.needs).toContain("parts");
     expect(workflow.jobs.locate.needs).toContain("rerun");
+  });
+
+  it("要 Mac 之前先看有没有出包在等：编译之前、分到两台机器之前各看一次；这一步自己出错不拦测试（12-22 出包 513 和循环抢同一台 Mac）", () => {
+    const { plan, build, turn, parts } = workflow.jobs;
+    const gate = (job) => job.steps.at(-1);
+    for (const job of [plan, turn]) {
+      expect(gate(job).run).toBe("node scripts/ci/package-first.mjs");
+      expect(job.permissions).toEqual({ contents: "read", actions: "read" });
+      expect(job["runs-on"]).toBe("ubuntu-24.04-arm");
+      expect(job["timeout-minutes"] * 60_000).toBeGreaterThan(WAIT_LIMIT_MS + 10 * 60_000);
+    }
+    expect(gate(plan).if).toContain("steps.plan.outputs.run == 'true'");
+    expect(build.needs).toBe("plan");
+    expect(turn.needs).toBe("build");
+    expect(parts.needs).toContain("turn");
+    expect(parts.if).toContain("!cancelled() && needs.build.result == 'success'");
   });
 
   it("GitHub 没分到 Mac 时先不下结论，等自动重排；重排认得这里每一个占 Mac 的作业", async () => {
