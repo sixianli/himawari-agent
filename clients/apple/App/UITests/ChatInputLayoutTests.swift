@@ -130,6 +130,39 @@ final class ChatInputLayoutTests: XCTestCase {
         XCTAssertGreaterThan(field.frame.width, window.width * 0.7, "the words have only \(field.frame.width) points at the largest text size")
     }
 
+    func testWhatWasWrittenIsStillThereAfterTheAppIsKilledAndGoneOnceSent() {
+        let words = "周五去大阪，先订"
+        var app = DemoApp.launch("next-21-composer-kept")
+        clearInput(in: app)
+        element("chat.input", in: app).typeText(words)
+        attachScreenshot("composer-before-kill", app: app)
+        Thread.sleep(forTimeInterval: 1.5)
+        app.terminate()
+
+        app = DemoApp.launch("next-21-composer-kept")
+        let field = element("chat.input", in: app)
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the chat has no input")
+        XCTAssertTrue(app.waitFor(5) { (field.value as? String) == words }, "what was written is gone after the app was killed: \((field.value as? String) ?? "nothing")")
+        attachScreenshot("composer-after-kill", app: app)
+        app.buttons["chat.send"].firstMatch.tap()
+        XCTAssertTrue(app.waitFor(5) { !app.buttons["chat.send"].exists }, "sending did not empty the input")
+        Thread.sleep(forTimeInterval: 1.5)
+        app.terminate()
+
+        app = DemoApp.launch("next-21-composer-kept")
+        XCTAssertTrue(app.buttons["chat.microphone"].firstMatch.waitForExistence(timeout: 10), "an empty input has no microphone")
+        XCTAssertNotEqual(element("chat.input", in: app).value as? String, words, "what was already sent came back into the input")
+        XCTAssertFalse(app.buttons["chat.send"].exists, "what was already sent came back into the input")
+    }
+
+    private func clearInput(in app: XCUIApplication) {
+        let field = element("chat.input", in: app)
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the chat has no input")
+        field.tap()
+        guard app.buttons["chat.send"].exists, let left = field.value as? String else { return }
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: left.count))
+    }
+
     private func checkTouchSizes(_ ids: [String], in app: XCUIApplication) {
         for id in ids {
             let button = app.buttons[id].firstMatch

@@ -12,7 +12,7 @@ public struct ChatView: View {
     private let store: ChatStore
     private let openHerPage: (() -> Void)?
     private let threadId: String
-    @State private var draft: ComposerDraft
+    private let draft: ComposerDraft
     @State private var transcriptState = TranscriptState()
     @FocusState private var inputFocused: Bool
     @PuckSide private var puckSide: CGFloat
@@ -49,7 +49,6 @@ public struct ChatView: View {
     @State private var shownSteps: ShownSteps?
     @State private var copiedCount = 0
     @State private var copiedShown = false
-    @State private var replyingTo: ThreadMessage?
     @State private var backgroundOpen = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
@@ -65,7 +64,6 @@ public struct ChatView: View {
     public init(
         store: ChatStore,
         threadId: String,
-        draft: String = "",
         openHerPage: (() -> Void)? = nil,
         explainSpoken: ((ThreadMessage) -> AnyView)? = nil,
         fileChanges: ChatFileChanges? = nil
@@ -75,7 +73,7 @@ public struct ChatView: View {
         self.fileChanges = fileChanges
         self.openHerPage = openHerPage
         self.threadId = threadId
-        _draft = State(initialValue: ComposerDraft(text: draft))
+        draft = store.drafts.draft(in: threadId)
     }
 
     public var body: some View {
@@ -150,7 +148,7 @@ public struct ChatView: View {
             VStack(spacing: 0) {
                 heldBar
                 if let replyingTo {
-                    ReplyComposerBar(quote: store.quote(of: replyingTo)) { self.replyingTo = nil }
+                    ReplyComposerBar(quote: store.quote(of: replyingTo)) { draft.quoting = nil }
                         .padding(.horizontal, Self.edge)
                         .padding(.bottom, DesignTokens.Chat.listMarkerGap)
                         .transition(reduceMotion ? .identity : .opacity)
@@ -216,12 +214,16 @@ public struct ChatView: View {
             offline: store.offlineShown,
             openAttach: attachAction,
             stop: stopAction,
-            cancelQuote: { withAnimation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.composerSwapSeconds)) { replyingTo = nil } },
+            cancelQuote: { withAnimation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.composerSwapSeconds)) { draft.quoting = nil } },
             startDictation: startDictation,
             finishDictation: { finishDictation() },
             discardDictation: discardDictation,
             send: submit
         )
+    }
+
+    private var replyingTo: ThreadMessage? {
+        draft.quoting.flatMap { store.message($0, in: threadId) }
     }
 
     private var avatarMood: AvatarMood {
@@ -263,7 +265,7 @@ public struct ChatView: View {
                 if startsDictating { startDictation() }
                 if opensAttachSheet, attachLimits != nil { attachOpen = true }
                 if showsCopied { copiedShown = true }
-                if let startsReplyTo { replyingTo = store.message(startsReplyTo, in: threadId) }
+                if let startsReplyTo { draft.quoting = startsReplyTo }
                 if let opensSelectText { transcriptState.selecting = opensSelectText }
             }
     }
@@ -416,7 +418,7 @@ public struct ChatView: View {
     }
 
     private func startReply(to message: ThreadMessage) {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { replyingTo = message }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { draft.quoting = message.messageId }
         inputFocused = true
     }
 
@@ -592,7 +594,7 @@ public struct ChatView: View {
     private func submit() {
         guard dictating, let voice else {
             dictation.discardPending()
-            deliver(draft.text, clearDraft: true)
+            deliver(draft.text)
             return
         }
         dictating = false
@@ -600,36 +602,35 @@ public struct ChatView: View {
         draft.text = ""
         Task {
             let text = await dictation.submit(draft: shown) { await voice.finish() }
-            if !deliver(text, clearDraft: true) { draft.putBack(text) }
+            if !deliver(text) { draft.putBack(text) }
         }
     }
 
     @discardableResult
-    private func deliver(_ text: String, clearDraft: Bool, messageId: String = OutgoingMessage.newId()) -> Bool {
+    private func deliver(_ text: String) -> Bool {
         let carried = draft.attachments
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !carried.isEmpty, !store.isPreparing(in: threadId) else { return false }
         Haptics.shared.report(.messageSent)
         let written = text
-        let replying = replyingTo
-        let replyTo = clearDraft ? replyingTo?.messageId : nil
-        if clearDraft { replyingTo = nil }
+        let replyTo = replyingTo?.messageId
+        draft.quoting = nil
         let text = MessageReply.compose(replyingTo: replyTo, text: text)
-        if clearDraft { draft.text = "" }
+        draft.text = ""
         transcriptState.goToLatest()
         if carried.isEmpty {
-            Task { await store.send(text, in: threadId, messageId: messageId) }
+            Task { await store.send(text, in: threadId) }
             return true
         }
         let requestId = draft.requestId
         draft.detach(carried)
         Task {
             do {
-                try await store.send(text, attachments: carried, requestId: requestId, in: threadId, messageId: messageId)
+                try await store.send(text, attachments: carried, requestId: requestId, in: threadId)
             } catch {
                 draft.putBack(carried)
-                if clearDraft, draft.text.isEmpty {
+                if draft.text.isEmpty {
                     draft.text = written
-                    if replyingTo == nil { replyingTo = replying }
+                    if draft.quoting == nil { draft.quoting = replyTo }
                 }
                 if let problem = error as? ChatAttachmentProblem { show(problem) }
             }

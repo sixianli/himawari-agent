@@ -102,6 +102,7 @@ public final class ChatStore {
     @ObservationIgnored private var sentFileRefs: [String: String] = [:]
     @ObservationIgnored private let localStore: LocalStore
     @ObservationIgnored private let files: ChatFileShelf?
+    @ObservationIgnored public let drafts: DraftKeeper
     @ObservationIgnored private var wantedThreadId: String?
     @ObservationIgnored private var streamConnections: Int?
     @ObservationIgnored private var notice: OfflineNotice?
@@ -125,6 +126,7 @@ public final class ChatStore {
         self.api = api
         self.localStore = store
         self.files = files
+        drafts = DraftKeeper(store: store, files: files)
         self.images = images
         self.heartbeatSeconds = heartbeatSeconds
         self.answerLocale = answerLocale
@@ -798,13 +800,13 @@ public final class ChatStore {
         for entry in saved where preparingWork[entry.item.id] == nil {
             var item = entry.item
             item.state = .failed
-            preparingWork[item.id] = entry.work
+            preparingWork[item.id] = files.map(entry.work.found) ?? entry.work
             preparing.append(item)
         }
     }
 
     private func pruneShelf() {
-        let kept = Set(preparingWork.values.flatMap { $0.attachments.map(\.id) })
+        let kept = drafts.attachmentIds.union(preparingWork.values.flatMap { $0.attachments.map(\.id) })
         files?.prune(keeping: kept)
     }
 
@@ -1092,4 +1094,8 @@ struct PreparedSend: Codable {
     let attachments: [ChatAttachment]
     let requestId: String
     let spoken: Bool
+
+    func found(in files: ChatFileShelf) -> PreparedSend {
+        PreparedSend(text: text, attachments: attachments.map(files.found), requestId: requestId, spoken: spoken)
+    }
 }

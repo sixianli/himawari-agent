@@ -6,22 +6,31 @@ import Observation
 public final class ComposerDraft {
     public private(set) var hasWords: Bool
     @ObservationIgnored public private(set) var requestId = OutgoingMessage.newId()
+    @ObservationIgnored var changed: (() -> Void)?
 
     public var text: String {
         didSet {
             let now = Self.hasWords(text)
             if now != hasWords { hasWords = now }
+            if text != oldValue { changed?() }
         }
     }
 
     public var attachments: [ChatAttachment] = [] {
         didSet {
-            if attachments.map(\.id) != oldValue.map(\.id) { requestId = OutgoingMessage.newId() }
+            guard attachments.map(\.id) != oldValue.map(\.id) else { return }
+            requestId = OutgoingMessage.newId()
+            changed?()
         }
     }
 
-    public init(text: String = "") {
+    public var quoting: String? {
+        didSet { if quoting != oldValue { changed?() } }
+    }
+
+    public init(text: String = "", quoting: String? = nil) {
         self.text = text
+        self.quoting = quoting
         hasWords = Self.hasWords(text)
     }
 
@@ -52,6 +61,11 @@ public final class ComposerDraft {
     public func putBack(_ words: String) {
         guard Self.hasWords(words) else { return }
         text = hasWords ? words + " " + text : words
+    }
+
+    public func add(_ words: String) {
+        guard Self.hasWords(words) else { return }
+        text = hasWords ? text + "\n" + words : words
     }
 
     private static func hasWords(_ text: String) -> Bool {

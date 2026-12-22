@@ -146,6 +146,7 @@ enum DemoScene: String, CaseIterable {
     case composerDictating = "next-21-composer-dictating"
     case composerWorking = "next-21-composer-working"
     case composerFull = "next-21-composer-full"
+    case composerKept = "next-21-composer-kept"
     case sensesOverview = "19-senses-1-overview"
     case sensesIntro = "19-senses-2-intro"
     case sensesSystemPrompt = "19-senses-3-system-prompt"
@@ -240,7 +241,7 @@ struct DemoSceneView: View {
     private var other: some View {
         switch scene {
         case .main:
-            MainShell(model: .demo(.active), chat: .demo(DemoChatFixtures.answered()), actions: .demo(), threadId: DemoChatFixtures.osakaThreadId)
+            DemoMainPage()
         case .chatEmpty:
             chat(DemoChatState())
         case .actionsDetail:
@@ -375,6 +376,10 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.answered(), draft: DemoChatFixtures.composerLine)
                 .environment(\.chatStartsReplyTo, "m2")
                 .environment(\.chatStartsWithAttachments, DemoChatFixtures.composerAttachments)
+        case .composerKept:
+            if let kept = try? FileLocalStore.applicationSupport(named: "himawari-demo-kept") {
+                chat(DemoChatFixtures.answered(), keptIn: kept)
+            }
         case .chatSteps:
             chat(DemoChatFixtures.answered())
                 .environment(\.processStepsOpenAfter, 1)
@@ -458,18 +463,43 @@ struct DemoSceneView: View {
         }
     }
 
-    private func chat(_ state: DemoChatState, draft: String = "") -> some View {
-        ChatView(store: .demo(state), threadId: DemoChatFixtures.osakaThreadId, draft: draft)
+    private func chat(_ state: DemoChatState, draft: String = "", keptIn local: LocalStore = MemoryLocalStore()) -> some View {
+        DemoChatPage(state: state, draft: draft, keptIn: local)
             .environment(\.chatAttachLimits, AttachmentLimits(imageCharacters: 2_000_000, perMessage: 10, messageCharacters: 400_000, fileBytes: 209_715_200, chunkBytes: 786_048))
     }
 }
 
+struct DemoMainPage: View {
+    @State private var model = AppModel.demo(.active)
+    @State private var chat = ChatStore.demo(DemoChatFixtures.answered())
+    @State private var actions = DeviceActionsModel.demo()
+
+    var body: some View {
+        MainShell(model: model, chat: chat, actions: actions, threadId: DemoChatFixtures.osakaThreadId)
+    }
+}
+
+struct DemoChatPage: View {
+    @State private var store: ChatStore
+
+    init(state: DemoChatState, draft: String, keptIn local: LocalStore) {
+        let store = ChatStore.demo(state, keptIn: local)
+        store.drafts.add(draft, to: DemoChatFixtures.osakaThreadId)
+        _store = State(initialValue: store)
+    }
+
+    var body: some View {
+        ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId)
+    }
+}
+
 struct DemoHeldFileChat: View {
+    @State private var store = ChatStore.demo(DemoChatFixtures.heldFile())
     @State private var actions = DeviceActionsModel.demoHeldFile()
     @State private var files = FileChangesDemo.heldStore()
 
     var body: some View {
-        ChatView(store: .demo(DemoChatFixtures.heldFile()), threadId: DemoChatFixtures.osakaThreadId)
+        ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId)
             .environment(\.chatApprovalCard, { [actions] runId, openList in
                 AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
             })

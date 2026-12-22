@@ -48,9 +48,10 @@
         "next-21-composer-lines",
         "next-21-composer-dictating",
         "next-21-composer-working",
-        "next-21-composer-full"
+        "next-21-composer-full",
+        "next-21-composer-kept"
       ],
-      "checks": "空框和一行字都不高过 44 点，每个按钮能点的范围至少 44×44；写了字麦克风消失、发送出现，删光再换回来，空着没有发送；字多了框变高、最多六行；引用和三个附件都在框的范围里，全去掉后回到一行高；在忙时空着有停止，写了字停止和发送都在、发送在最右；听写时有丢掉、停下来改、发送，没有麦克风，丢掉后框是空的，停下来字进输入框并弹键盘；最大字号下字在上、按钮在下",
+      "checks": "空框和一行字都不高过 44 点，每个按钮能点的范围至少 44×44；写了字麦克风消失、发送出现，删光再换回来，空着没有发送；字多了框变高、最多六行；引用和三个附件都在框的范围里，全去掉后回到一行高；在忙时空着有停止，写了字停止和发送都在、发送在最右；听写时有丢掉、停下来改、发送，没有麦克风，丢掉后框是空的，停下来字进输入框并弹键盘；最大字号下字在上、按钮在下；写了字没发就关掉 App，再打开字还在；发出去以后再关掉重开，框是空的",
       "tests": [
         "HimawariUITests/ChatInputLayoutTests/testAnEmptyInputIsOneLineTallAndEveryButtonCanBeTouched",
         "HimawariUITests/ChatInputLayoutTests/testWritingSwapsTheMicrophoneForSendAndDeletingSwapsItBack",
@@ -58,7 +59,8 @@
         "HimawariUITests/ChatInputLayoutTests/testTheQuoteAndTheAttachmentsSitInsideTheInputBar",
         "HimawariUITests/ChatInputLayoutTests/testStopStaysWhileItWorksWhetherOrNotSomethingIsWritten",
         "HimawariUITests/ChatInputLayoutTests/testDictationCanBeDiscardedOrStoppedToEdit",
-        "HimawariUITests/ChatInputLayoutTests/testAtTheLargestTextSizeTheWordsSitAboveTheButtons"
+        "HimawariUITests/ChatInputLayoutTests/testAtTheLargestTextSizeTheWordsSitAboveTheButtons",
+        "HimawariUITests/ChatInputLayoutTests/testWhatWasWrittenIsStillThereAfterTheAppIsKilledAndGoneOnceSent"
       ]
     },
     {

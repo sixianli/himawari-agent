@@ -71,10 +71,10 @@ extension ChatStore {
         })
     }
 
-    public static func demo(_ state: DemoChatState) -> ChatStore {
+    public static func demo(_ state: DemoChatState, keptIn local: LocalStore = MemoryLocalStore()) -> ChatStore {
         let store = ChatStore(
             api: DeviceAPI(http: DeviceHTTPClient()),
-            store: MemoryLocalStore(),
+            store: local,
             heartbeatSeconds: { .infinity },
             onSessionInvalid: {}
         )
