@@ -100,6 +100,7 @@ export function judgePullRequestTests(units, log, { status, outOfTime }) {
   return units.map((unit) => {
     const outcome = outcomes.get(testId(unit));
     if (outOfTime && (!outcome || outcome.why !== undefined)) return { unit, state: "left" };
+    if (!outcome && status === 0) return { unit, state: "failed", why: "没有这条测试" };
     return { unit, ...(outcome ?? judgeTests([unit], log, status)[0]) };
   });
 }

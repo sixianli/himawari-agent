@@ -169,6 +169,13 @@ describe("合并前只跑本 PR 改到的几条", () => {
     expect(results.map((result) => result.state)).toEqual(["passed", "failed", "failed"]);
   });
 
+  it("挑出来的测试根本不存在时算红，不会什么都没测也显示通过", () => {
+    const log = line("ApprovalsTests testA", "passed", "9");
+    const results = judgePullRequestTests(asked.slice(0, 2), log, { status: 0, outOfTime: false });
+    expect(results.map((result) => result.state)).toEqual(["passed", "failed"]);
+    expect(results[1].why).toBe("没有这条测试");
+  });
+
   it("轮到它时已经没有时间，一条都不跑、全部留给合并后", async () => {
     const outcome = await stream("bash", ["-c", "exit 0"], { cwd: root, limitMs: 0 });
     expect(judgePullRequestTests(asked, outcome.log, outcome).map(({ state }) => state)).toEqual([
