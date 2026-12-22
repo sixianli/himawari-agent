@@ -47,12 +47,21 @@ jobs:
     timeout-minutes: 355
     env:
       OUT: ${{ github.workspace }}/.ci-output/voice-front
-      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
-      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
     steps:
-      - name: 没有 Modal 凭据就在这里停
+      - name: 没有 Modal 凭据就在这里停，有就去掉粘贴时带进来的空白
+        env:
+          PASTED_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          PASTED_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
         run: |
-          [ -n "$MODAL_TOKEN_ID" ] && [ -n "$MODAL_TOKEN_SECRET" ] || { echo "::error::仓库还没有 MODAL_TOKEN_ID 和 MODAL_TOKEN_SECRET 两个密钥"; exit 1; }
+          keep() {
+            local clean
+            clean="$(printf '%s' "$2" | tr -d '[:space:]')"
+            [ -n "$clean" ] || { echo "::error::仓库还没有密钥 $1"; exit 1; }
+            echo "::add-mask::$clean"
+            echo "$1=$clean" >> "$GITHUB_ENV"
+          }
+          keep MODAL_TOKEN_ID "$PASTED_ID"
+          keep MODAL_TOKEN_SECRET "$PASTED_SECRET"
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           fetch-depth: 1

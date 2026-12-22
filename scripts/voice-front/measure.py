@@ -69,6 +69,7 @@ def account(options):
         print(json.dumps(facts, ensure_ascii=False), flush=True)
     billing = Workspace.from_context().billing
     print(json.dumps({name: str(rate) for name, rate in billing.rates().items()}, indent=1))
+    print(billing.summary())
 
 
 def prepare(options):
