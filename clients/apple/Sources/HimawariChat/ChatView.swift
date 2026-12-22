@@ -716,7 +716,7 @@ public struct ChatView: View {
                 }
             }
         }
-        rows = ChatRow.placingApprovals(in: rows, runs: approvalRuns.filter { store.run($0, in: threadId) != nil })
+        rows = ChatRow.placingApprovals(in: rows, runs: approvalRuns.filter { store.run($0, in: threadId) != nil }, waitingRunsToo: approvalCard != nil)
         var shown = Set(rows.map(\.id))
         for message in store.acceptedMessages(in: threadId) where shown.insert(TranscriptItem.id(ofMessage: message.messageId)).inserted {
             rows.append(.sent(message))
@@ -1036,6 +1036,7 @@ struct ChatRowView: View, @MainActor Equatable {
         case .inGroup: DesignTokens.Chat.bubbleGroupGap
         case .newSpeaker: DesignTokens.Chat.bubbleSpeakerGap
         case .aroundStep: DesignTokens.Chat.bubbleStepGap
+        case .underItsStep: DesignTokens.Chat.bubbleUnderStepGap
         }
     }
 
@@ -1093,25 +1094,17 @@ struct ChatRowView: View, @MainActor Equatable {
 
     @ViewBuilder
     private func withPreview(runId: String, line: ProcessLine, @ViewBuilder _ row: () -> some View) -> some View {
-        if let browser = liveBrowser(line), let preview = actions.browserPreview {
-            HStack(spacing: DesignTokens.ProcessRow.gap) {
-                row()
+        HStack(spacing: DesignTokens.ProcessRow.gap) {
+            row()
+            if let browser = liveBrowser(line), let preview = actions.browserPreview {
                 preview(runId, browser)
             }
-        } else {
-            row()
         }
     }
 
     @ViewBuilder
     private func processRow(runId: String, line: ProcessLine, failed: Bool, since: Date?) -> some View {
-        if case .waiting = line, let card = actions.approvalCard {
-            VStack(alignment: .leading, spacing: 12) {
-                withPreview(runId: runId, line: line) { ProcessRowView(line: line, failed: failed) }
-                card(runId)
-            }
-            .task(id: runId) { await actions.showExecution(runId) }
-        } else if case .waiting = line, let open = actions.openApprovals {
+        if case .waiting = line, actions.approvalCard == nil, let open = actions.openApprovals {
             Button(action: open) {
                 ProcessRowView(line: line, failed: failed)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1171,10 +1164,10 @@ enum ChatRow: Identifiable, Equatable {
 
     static let lone = BubblePlacement(timeAbove: nil, gapAbove: .newSpeaker)
 
-    static func placingApprovals(in rows: [ChatRow], runs: Set<String>) -> [ChatRow] {
+    static func placingApprovals(in rows: [ChatRow], runs: Set<String>, waitingRunsToo: Bool) -> [ChatRow] {
+        let waiting = rows.compactMap { row -> String? in if case let .process(id, .waiting(_), _, _, _) = row { id } else { nil } }
         var placed = rows
-        for runId in runs.sorted() {
-            if placed.contains(where: { if case let .process(id, .waiting(_), _, _, _) = $0 { id == runId } else { false } }) { continue }
+        for runId in runs.union(waitingRunsToo ? waiting : []).sorted() {
             let last = placed.lastIndex { row in
                 switch row {
                 case let .message(message): message.role == .agent && message.runId == runId
@@ -1212,10 +1205,12 @@ enum ChatRow: Identifiable, Equatable {
         return answered
     }
 
+    private static func processId(_ runId: String) -> String { "process:\(runId)" }
+
     var id: String {
         switch self {
         case let .message(message): TranscriptItem.id(ofMessage: message.messageId)
-        case let .process(runId, _, _, _, _): "process:\(runId)"
+        case let .process(runId, _, _, _, _): Self.processId(runId)
         case .streaming: "streaming"
         case let .queued(item): TranscriptItem.id(ofMessage: item.id)
         case let .sent(message): TranscriptItem.id(ofMessage: message.messageId)
@@ -1233,8 +1228,10 @@ enum ChatRow: Identifiable, Equatable {
             case .system: .other
             }
             return BubbleEntry(id: id, speaker: speaker, at: BubbleDates.date(message.committedAt))
-        case .process, .awaiting, .approvals:
+        case .process, .awaiting:
             return .step(id: id)
+        case let .approvals(runId):
+            return .card(id: id, ofStep: Self.processId(runId))
         case .streaming:
             return BubbleEntry(id: id, speaker: .her, at: nil)
         case let .queued(item):
