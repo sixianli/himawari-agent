@@ -65,7 +65,7 @@ function verbatim(text: string): string | undefined {
   return [...trimmed].length <= VERBATIM_LIMIT ? trimmed : undefined;
 }
 
-function clip(text: string, maximum: number): string {
+export function clip(text: string, maximum: number): string {
   const characters = [...text.replace(/\s+/gu, " ").trim()];
   return characters.length <= maximum ? characters.join("") : characters.slice(0, maximum).join("");
 }

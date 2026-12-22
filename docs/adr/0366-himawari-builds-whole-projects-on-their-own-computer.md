@@ -6,7 +6,7 @@ approved_version: "1dcb3e0af6fc"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrRjkL7hczj6ekVQhUYRs51D"
 approved_at: "2026-12-21T21:54:18Z"
 approved_choice: "同意"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0298-where-tools-run.md, docs/adr/0320-subthreads-form-a-task-tree-that-stops-together.md, docs/adr/0338-himawari-asks-before-touching-your-files-it-was-not-asked-to.md"
@@ -273,7 +273,7 @@ Anthropic 自己做长任务的经验：代理爱夸自己做得好，要另设�
 - 社区扩展是个人维护的，可能停更或改得很快。所以锁版本、关在项目电脑里、留好退路；许可证是 MIT，需要时能自己接着维护。
 - 做项目的线也从空白开始，不带主对话，因为那台电脑能上公网。这一点由本 ADR 决定 4 定，ADR 0369 的后果里指到这里。
 - 项目文件没有进每小时备份（和你 12-17 定的“电脑工作目录不备份”一样），但代码随时推到 GitHub，丢的只会是装好的依赖；选了不放 GitHub 的项目没有这份保底。
-- 你要在 GitHub 上做一次：给你建的那个 GitHub App 补上读写代码、PR、检查和建仓库的权限，并选它能碰哪些仓库。我会准备好直达链接。
+- 你要在 GitHub 上做一次：另建一个只给写项目用的 GitHub App，开读写代码、PR、检查和建仓库的权限，并选它能碰哪些仓库。我会准备好直达链接。不给聊天用的那个 App 加权限，这样聊天那边拿到的凭据碰不到代码。
 - 项目电脑能把项目里的内容发到公网。你往项目里放私人资料时，这份资料就有这个风险，所以放你别的文件要先问。
 - 多一种电脑、一条打开程序的通道、一个收 GitHub 通知的入口、一张项目表要维护；旧的“一个文件一张卡”继续用于单个文件。
 
