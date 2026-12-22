@@ -45,6 +45,7 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herChatTrash = "next-21-her-chat-trash"
     case herChatTrashEmpty = "next-21-her-chat-trash-empty"
     case herTrashedChat = "next-21-her-trashed-chat"
+    case herDeleteAccount = "next-22-her-delete-account"
     case herImportPreview = "next-10-her-import-preview"
     case herServerStatus = "next-10-her-server-status"
     case herServerStatusModelDown = "next-10-her-server-status-model-down"
@@ -188,6 +189,8 @@ public struct ManageDemoView: View {
             her([.yourData, .chatTrash], chatDeletions: ManageDemoChatDeletions(trash: []))
         case .herTrashedChat:
             her([.yourData, .chatTrash, .trashedChat(ManageDemoChatDeletions.newest())])
+        case .herDeleteAccount:
+            her([.yourData, .deleteAccount])
         case .herImportPreview:
             her([.yourData, .importData, .importPreview], memoryImport: ManageDemo.previewedImport())
         case .herServerStatus:
@@ -292,6 +295,7 @@ public struct ManageDemoView: View {
             listening: DemoListening(),
             actions: .demo(),
             messageOpener: { _, _ in {} },
+            accountCloser: DemoAccountCloser(),
             path: path
         )
     }

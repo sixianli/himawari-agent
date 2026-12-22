@@ -1,3 +1,4 @@
+export * from "./account-deletion.js";
 export * from "./action-hold-hub.js";
 export * from "./app-connections.js";
 export * from "./apple-push-sender.js";
@@ -15,6 +16,7 @@ export * from "./device-notification-hub.js";
 export * from "./device-push.js";
 export * from "./device-request-signature.js";
 export * from "./device-sign-in.js";
+export { presentPairedDevice } from "./device-sign-in-routes.js";
 export * from "./ephemeral-secret-port.js";
 export * from "./exa-public-search.js";
 export * from "./execution-admission-uds-transport.js";

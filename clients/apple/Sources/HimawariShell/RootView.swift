@@ -262,6 +262,10 @@ struct MainShell: View {
                 herOpen = false
                 model.removedThisDevice()
             },
+            accountClosed: { eraseAt in
+                herOpen = false
+                model.accountClosed(eraseAt: eraseAt)
+            },
             unsentMessages: { model.unsentMessages },
             passkeyCeremony: model.passkeyCeremony,
             opensDevices: herOpensDevices,

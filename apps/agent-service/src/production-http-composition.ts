@@ -1,5 +1,4 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import { lstat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
@@ -65,6 +64,7 @@ import {
   type SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import {
+  type AccountDeletion,
   type ActionHoldHub,
   APP_CONNECTIONS_CALLBACK_PATH,
   APP_CONNECTIONS_CLIENT_METADATA_PATH,
@@ -93,14 +93,10 @@ import {
   type PerceptionLimitWarning,
   PerceptionService,
   type ProductionAppConnections,
-  prepareUnixSocketPath,
   RuntimeHealthModel,
-  removeUnixSocketFile,
   ScopedThreadSearchTokenizer,
-  sealUnixSocket,
   ThreadSearchBackgroundIndexer,
   ThreadSearchProjector,
-  type UnixSocketIdentity,
   type UtterancePrefetchPort,
 } from "@himawari-agent/platform-node";
 import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
@@ -109,6 +105,7 @@ import type { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { chatDeletionListFile } from "./chat-deletion-list-file.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import type { ContextExternalContent } from "./context-external-content.js";
+import { httpListener } from "./http-listener.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
 import { probeModelRoute } from "./model-route-probe.js";
 import type { OwnerAllowances } from "./owner-allowances.js";
@@ -317,6 +314,7 @@ export interface ProductionHttpCompositionSecretSources {
 }
 
 export interface ProductionHttpCompositionOptions {
+  readonly account?: AccountDeletion;
   readonly ownerTimeZone: OwnerTimeZoneBook;
   readonly messageOptions?: ThreadMessageOptionsPort;
   readonly capabilityReactivation?: CapabilityReactivationVerifierPort;
@@ -854,7 +852,6 @@ export async function createProductionHttpComposition(
 ): Promise<ProductionHttpComposition> {
   const { configuration, repository, secretSources } = options;
   const unixSocketPath = options.listenUnixSocketPath ?? configuration.http?.listenSocketPath;
-  let unixSocketIdentity: UnixSocketIdentity | undefined;
   if (unixSocketPath !== undefined) {
     if (!path.isAbsolute(unixSocketPath) || path.normalize(unixSocketPath) !== unixSocketPath)
       compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
@@ -1979,7 +1976,9 @@ export async function createProductionHttpComposition(
         onSignedIn: (device) => {
           void applePush?.announceSignedIn(device);
         },
+        ...(options.account ? { account: options.account } : {}),
       }),
+      ...(options.account ? { account: options.account } : {}),
       appleAppIds: () => {
         const apple = configuration.runPolicy?.applePush;
         return apple ? apple.topics.map((topic) => `${apple.teamId}.${topic}`) : [];
@@ -2102,6 +2101,12 @@ export async function createProductionHttpComposition(
     if (request.method === "POST" && reply.statusCode < 300 && DEVICE_COMMAND_PATHS.has(path))
       searchIndexer.kick();
   });
+  const listener = httpListener(
+    app,
+    unixSocketPath === undefined
+      ? { host: httpConfiguration.listenHost, port: httpConfiguration.listenPort }
+      : { path: unixSocketPath },
+  );
   return Object.freeze({
     app,
     recentAuthentication,
@@ -2125,31 +2130,9 @@ export async function createProductionHttpComposition(
     }),
     listen: async () => {
       await chatDeletion?.redoListed();
-      if (unixSocketPath === undefined) {
-        if (httpConfiguration.listenSocketPath !== undefined)
-          compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
-        const address = await app.listen({
-          host: httpConfiguration.listenHost,
-          port: httpConfiguration.listenPort,
-        });
-        searchIndexer.start();
-        await ensureMainThread();
-        inbox.loop?.start();
-        memoryInbox?.start();
-        threadDeletionRetry.start();
-        dataExportJobs.resume();
-        chatDeletion?.start();
-        return address;
-      }
-      await prepareUnixSocketPath(unixSocketPath, { adoptExistingDirectory: false });
-      await app.listen({ path: unixSocketPath });
-      try {
-        unixSocketIdentity = await sealUnixSocket(unixSocketPath);
-      } catch (error) {
-        await app.close().catch(() => undefined);
-        await removeUnixSocketFile(unixSocketPath).catch(() => undefined);
-        throw error;
-      }
+      if (unixSocketPath === undefined && httpConfiguration.listenSocketPath !== undefined)
+        compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
+      const address = await listener.listen();
       searchIndexer.start();
       await ensureMainThread();
       inbox.loop?.start();
@@ -2157,7 +2140,7 @@ export async function createProductionHttpComposition(
       threadDeletionRetry.start();
       dataExportJobs.resume();
       chatDeletion?.start();
-      return unixSocketPath;
+      return address;
     },
     close: async () => {
       searchIndexer.stop();
@@ -2166,17 +2149,7 @@ export async function createProductionHttpComposition(
       await threadDeletionRetry.stop();
       await dataExportJobs.close();
       await chatDeletion?.stop();
-      try {
-        await app.close();
-      } finally {
-        if (unixSocketPath !== undefined && unixSocketIdentity !== undefined) {
-          const identity = unixSocketIdentity;
-          unixSocketIdentity = undefined;
-          const current = await lstat(unixSocketPath).catch(() => undefined);
-          if (current && current.dev === identity.dev && current.ino === identity.ino)
-            await removeUnixSocketFile(unixSocketPath);
-        }
-      }
+      await listener.close();
     },
   });
 }

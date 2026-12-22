@@ -21,7 +21,7 @@ export function globPattern(glob) {
 
 export function readPathTable(root = repositoryRoot) {
   const table = JSON.parse(readFileSync(path.join(root, pathTableFile), "utf8"));
-  for (const key of ["rehearse", "replay"])
+  for (const key of ["rehearse", "replay", "erase"])
     if (!Array.isArray(table[key]) || table[key].length === 0)
       throw new Error(`REHEARSAL_PATH_TABLE_INVALID ${key}`);
   return table;
@@ -31,8 +31,9 @@ export const matchesAny = (file, globs) => globs.some((glob) => globPattern(glob
 
 export function rehearsalScope(files, table) {
   const replay = files.some((file) => matchesAny(file, table.replay));
-  const run = replay || files.some((file) => matchesAny(file, table.rehearse));
-  return { run, replay };
+  const erase = files.some((file) => matchesAny(file, table.erase));
+  const run = replay || erase || files.some((file) => matchesAny(file, table.rehearse));
+  return { run, replay, erase };
 }
 
 export function changedFiles(base, head, root = repositoryRoot) {
@@ -49,8 +50,14 @@ export function main(argv = process.argv.slice(2), env = process.env) {
   const files = changedFiles(base, head);
   const table = readPathTable();
   const scope = rehearsalScope(files, table);
-  const hits = files.filter((file) => matchesAny(file, [...table.rehearse, ...table.replay]));
-  const lines = [`run=${scope.run}`, `replay=${scope.replay ? 1 : 0}`];
+  const hits = files.filter((file) =>
+    matchesAny(file, [...table.rehearse, ...table.replay, ...table.erase]),
+  );
+  const lines = [
+    `run=${scope.run}`,
+    `replay=${scope.replay ? 1 : 0}`,
+    `erase=${scope.erase ? 1 : 0}`,
+  ];
   if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `${lines.join("\n")}\n`);
   process.stdout.write(`${lines.join(" ")} hits=${hits.length}\n`);
   for (const file of hits) process.stdout.write(`REHEARSAL_PATH_HIT ${file}\n`);

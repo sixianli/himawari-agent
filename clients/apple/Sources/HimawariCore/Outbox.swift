@@ -33,7 +33,7 @@ public enum OutboxSendResult: Sendable, Equatable {
     case rejected(messageId: String, code: String?)
 
     public var deviceRevoked: Bool {
-        if case .rejected(_, "DEVICE_REVOKED") = self { return true }
+        if case let .rejected(_, code) = self { return DeviceAPIError.endsSignIn(code) }
         return false
     }
 }

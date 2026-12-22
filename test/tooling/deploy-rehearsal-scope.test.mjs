@@ -37,7 +37,7 @@ describe("上线演练的路径表", () => {
   });
 
   it("路径表里每一条都至少对上一个仓库文件，删掉的文件不留在表里", () => {
-    const stale = [...table.rehearse, ...table.replay].filter(
+    const stale = [...table.rehearse, ...table.replay, ...table.erase].filter(
       (glob) => !tracked.some((file) => matchesAny(file, [glob])),
     );
     expect(stale).toEqual([]);
@@ -47,17 +47,27 @@ describe("上线演练的路径表", () => {
     expect(rehearsalScope(["clients/apple/Sources/HimawariDesign/Chat.swift"], table)).toEqual({
       run: false,
       replay: false,
+      erase: false,
     });
     expect(
       rehearsalScope(
         ["scripts/delivery-mode/packet-template/systemd/S7-switch-start-readback.py"],
         table,
       ),
-    ).toEqual({ run: true, replay: false });
+    ).toEqual({ run: true, replay: false, erase: false });
     expect(rehearsalScope(["scripts/delivery-mode/rehearsal/replay.json"], table)).toEqual({
       run: true,
       replay: true,
+      erase: false,
     });
+  });
+
+  it("改了到期清空账号的程序，就在一次性机器上真删一次，再上线一次", () => {
+    expect(rehearsalScope(["scripts/operations/account/himawari-account-erase.py"], table)).toEqual(
+      { run: true, replay: false, erase: true },
+    );
+    expect(workflow).toContain("needs.scope.outputs.erase == '1'");
+    expect(workflow).toContain("rehearse.sh erase-account");
   });
 
   it("匹配规则：* 不跨目录，** 跨目录", () => {

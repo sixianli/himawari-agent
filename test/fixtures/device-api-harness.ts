@@ -63,6 +63,7 @@ import {
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import {
+  AccountDeletion,
   ActionHoldHub,
   BrowserTextPayloadReader,
   buildHttpGatewayServer,
@@ -259,6 +260,7 @@ export async function harness(
     readonly browserTools?: Parameters<typeof deviceBrowser>[0]["tools"];
     readonly macChrome?: MacChromeBridge;
     readonly browserOwnerOnMac?: () => boolean;
+    readonly onAccountClosed?: () => void;
     readonly chatModels?: {
       readonly primaryRef: string;
       readonly catalog: readonly DeviceChatCatalogEntry[];
@@ -314,6 +316,9 @@ export async function harness(
     minimumFreeBytes: 0,
     now: () => clock.now(),
   });
+  const account = options.onAccountClosed
+    ? new AccountDeletion({ stateRoot, now, onClosed: options.onAccountClosed })
+    : undefined;
   const vaultNotified: string[] = [];
   const vault = new VaultService({
     store: repository.vault(),
@@ -701,7 +706,9 @@ export async function harness(
         setupCodes: new FileSetupCodeSource(stateRoot),
         now,
         onSignedIn: (device) => signedIn.push(device.id),
+        ...(account ? { account } : {}),
       }),
+      ...(account ? { account } : {}),
       appleAppIds: () =>
         options.applePush
           ? options.applePush.topics.map((topic) => `${options.applePush?.teamId}.${topic}`)

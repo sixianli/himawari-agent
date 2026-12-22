@@ -55,6 +55,7 @@ public struct HerPage: View {
         case chatDays
         case chatTrash
         case trashedChat(TrashedChat)
+        case deleteAccount
         case importData
         case importPaste
         case importPreview
@@ -100,6 +101,7 @@ public struct HerPage: View {
             case .chatDays: "chat-days"
             case .chatTrash: "chat-trash"
             case .trashedChat: "trashed-chat"
+            case .deleteAccount: "delete-account"
             case .importData: "import-data"
             case .importPaste: "import-paste"
             case .importPreview: "import-preview"
@@ -123,6 +125,7 @@ public struct HerPage: View {
     @State private var gmail: GmailStore
     @State private var dataExport: DataExportStore
     @State private var chatTrash: ChatTrashStore
+    @State private var accountDeletion: AccountDeletionStore
     @State private var memoryImport: MemoryImportStore
     @State private var serverStatus: ServerStatusStore
     @State private var developer: DeveloperStore
@@ -139,6 +142,7 @@ public struct HerPage: View {
     private let talk: (String) -> Void
     private let close: () -> Void
     private let removedThisDevice: () -> Void
+    private let accountClosed: (String) -> Void
     private let unsentMessages: () -> Int?
     private var highlightsDevice: String?
     private var memoryOpening: MemoryRootView.Opening?
@@ -161,6 +165,7 @@ public struct HerPage: View {
         talk: @escaping (String) -> Void,
         close: @escaping () -> Void,
         removedThisDevice: @escaping () -> Void,
+        accountClosed: @escaping (String) -> Void,
         unsentMessages: @escaping () -> Int? = { nil },
         passkeyCeremony: PasskeyCeremony? = nil,
         opensDevices: Bool = false,
@@ -188,6 +193,7 @@ public struct HerPage: View {
         _gmail = State(initialValue: GmailStore(gateway: gateway))
         _dataExport = State(initialValue: DataExportStore(gateway: gateway, downloader: DataExportDownloader { try await api.dataExportPart(exportId: $0, offset: $1, length: $2) }))
         _chatTrash = State(initialValue: ChatTrashStore(client: ChatDeletionClient(gateway: gateway)))
+        _accountDeletion = State(initialValue: AccountDeletionStore(closer: SignedAccountCloser(http: api.http, confirmKey: confirmKey)))
         _memoryImport = State(initialValue: MemoryImportStore(gateway: gateway))
         _serverStatus = State(initialValue: ServerStatusStore(gateway: gateway))
         _developer = State(initialValue: DeveloperStore(gateway: gateway))
@@ -201,6 +207,7 @@ public struct HerPage: View {
         self.talk = talk
         self.close = close
         self.removedThisDevice = removedThisDevice
+        self.accountClosed = accountClosed
         self.unsentMessages = unsentMessages
         self.tasks = tasks
         self.messageOpener = messageOpener
@@ -230,7 +237,7 @@ public struct HerPage: View {
         #endif
     }
 
-    init(settings: SettingsStore, memory: MemoryStore, quietHours: QuietHoursStore, timers: TimersStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), messageOpener: DeveloperMessageOpener? = nil, path: [Page] = []) {
+    init(settings: SettingsStore, memory: MemoryStore, quietHours: QuietHoursStore, timers: TimersStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), messageOpener: DeveloperMessageOpener? = nil, accountCloser: any AccountCloser, path: [Page] = []) {
         _settings = State(initialValue: settings)
         _memory = State(initialValue: memory)
         _quietHours = State(initialValue: quietHours)
@@ -244,6 +251,7 @@ public struct HerPage: View {
         _gmail = State(initialValue: gmail ?? GmailStore(overview: nil))
         _dataExport = State(initialValue: DataExportStore(gateway: demoGateway, downloader: DataExportDownloader { _, _, length in Data(count: length) }))
         _chatTrash = State(initialValue: ChatTrashStore(client: ChatDeletionClient(gateway: demoGateway)))
+        _accountDeletion = State(initialValue: AccountDeletionStore(closer: accountCloser))
         _memoryImport = State(initialValue: memoryImport ?? MemoryImportStore(gateway: demoGateway))
         _serverStatus = State(initialValue: ServerStatusStore(gateway: demoGateway))
         _developer = State(initialValue: DeveloperStore(gateway: demoGateway))
@@ -257,6 +265,7 @@ public struct HerPage: View {
         talk = { _ in }
         close = {}
         removedThisDevice = {}
+        accountClosed = { _ in }
         unsentMessages = { 0 }
         tasks = nil
         self.messageOpener = messageOpener
@@ -444,6 +453,8 @@ public struct HerPage: View {
             ChatTrashPage(store: chatTrash)
         case .trashedChat(let chat):
             TrashedChatPage(store: chatTrash, chat: chat) { path.removeLast() }
+        case .deleteAccount:
+            AccountDeletionPage(store: accountDeletion, closed: accountClosed)
         case .importData:
             MemoryImportSourcePage(
                 importer: memoryImport,

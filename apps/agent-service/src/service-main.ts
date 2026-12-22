@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
-import { realpath, rm, writeFile } from "node:fs/promises";
+import { realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
   ApprovalRequest,
@@ -61,14 +61,13 @@ import {
 import { ConversationTurnService, MemoryEpisodeService } from "@himawari-agent/memory-engine";
 import {
   inspectDeploymentAuthorityReadOnly,
-  SQLITE_PERSISTENCE_ERROR_CODES,
   type SqliteExtraReadThreadBudget,
   SqliteProductStateRepository,
   sqliteLibraryVersion,
 } from "@himawari-agent/persistence-sqlite";
 import {
+  AccountDeletion,
   ActionHoldHub,
-  APP_CONNECTION_CLIENT_SECRET_PURPOSE,
   APPLE_PUSH_SECRET_PURPOSE,
   agentServiceHandoverStopMarker,
   agentServiceStandbyMarker,
@@ -95,11 +94,12 @@ import {
   MacOsKeychainSecretSource,
   NodeVaultCrypto,
   PayloadUdsServer,
-  ProductionAppConnections,
+  type ProductionAppConnections,
   parseServiceArguments,
   portErrorSite,
   probeGmailMcp,
   RuntimeHealthModel,
+  readAccountDeletion,
   readAuthorityFile,
   readGmailAccount,
   readRestrictedExecutionTokenFile,
@@ -125,7 +125,9 @@ import { ActionUndoService, actionUndoHandlers } from "./action-undo.js";
 import { BudgetedModel } from "./budgeted-model.js";
 import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
+import { type ClosedAccountRuntime, startClosedAccountRuntime } from "./closed-account-runtime.js";
 import { COMMAND_SILENCE_CHECK_INTERVAL_MS, CommandSilenceWatch } from "./command-silence-watch.js";
+import { createConfiguredAppConnections } from "./configured-app-connections.js";
 import { ContextExternalContent } from "./context-external-content.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
@@ -304,6 +306,11 @@ import {
   type SandboxCommandInventory,
 } from "./sandbox-command-inventory.js";
 import {
+  STARTUP_RETRY_DELAY_MS,
+  takeOverStateRoot,
+  writeStartupStep,
+} from "./state-root-takeover.js";
+import {
   OFFLINE_CODING_NETWORK,
   WorkspaceAutoAuthorization,
 } from "./workspace-auto-authorization.js";
@@ -349,7 +356,6 @@ const HANDOVER_STEP_WINDOW_MS = 7 * 86_400_000;
 const HANDOVER_STEP_QUANTILE = 0.99;
 const MACHINE_SAMPLE_SWEEP_INTERVAL_MS = 3_600_000;
 const AUTHORITY_RENEWAL_INTERVAL_MS = 10_000;
-const STARTUP_RETRY_DELAY_MS = 50;
 const MAXIMUM_BODY_BYTES = 65_536;
 const MAXIMUM_PAYLOAD_BYTES = 48 * 1024;
 const FILE_CHANGE_UNDO_DEADLINE_MS = 120_000;
@@ -605,33 +611,6 @@ async function waitForWorkerBootBinding(input: {
   }
 }
 
-async function takeOverStateRoot(input: {
-  readonly repository: SqliteProductStateRepository;
-  readonly marker: string;
-  readonly output: NodeJS.WritableStream;
-}): Promise<void> {
-  let standing = false;
-  try {
-    for (;;) {
-      try {
-        await input.repository.promote();
-        return;
-      } catch (error) {
-        if (stableErrorCode(error) !== SQLITE_PERSISTENCE_ERROR_CODES.STATE_ROOT_LOCKED)
-          throw error;
-      }
-      if (!standing) {
-        standing = true;
-        await writeFile(input.marker, `${process.pid}\n`, { mode: 0o600 });
-        writeStartupStep(input.output, "standby");
-      }
-      await new Promise<void>((resolve) => setTimeout(resolve, STARTUP_RETRY_DELAY_MS));
-    }
-  } finally {
-    if (standing) await rm(input.marker, { force: true });
-  }
-}
-
 async function claimAuthorityWhenFree(
   lifecycle: ReturnType<typeof createProductionAuthorityLifecycle>,
 ): Promise<void> {
@@ -655,15 +634,6 @@ function lossCode(error: unknown): string {
 function failureReasonField(error: unknown): { reason?: string } {
   const reason = failureReason(error);
   return reason === undefined ? {} : { reason };
-}
-
-function writeStartupStep(output: NodeJS.WritableStream, step: string): void {
-  writeServiceDiagnostic(output, {
-    component: "agent-service",
-    event: "startup.step",
-    step,
-    elapsedMs: Math.round(performance.now()),
-  });
 }
 
 function retryableWorkerStartupError(error: unknown): boolean {
@@ -698,20 +668,24 @@ async function connectWorkerWithRetry(
   }
 }
 
-function waitForTerminationOrAuthorityLoss(
-  authorityLoss: Promise<void>,
-): Promise<
+type Termination =
   | { readonly kind: "signal"; readonly signal: "SIGINT" | "SIGTERM" }
   | { readonly kind: "authority-loss" }
-> {
+  | { readonly kind: "account-closed" | "account-restored" };
+
+const ACCOUNT_SWITCH_DELAY_MS = 1000;
+
+const TERMINATION_SIGNALS = {
+  "authority-loss": "AUTHORITY_LOST",
+  "account-closed": "ACCOUNT_CLOSED",
+  "account-restored": "ACCOUNT_RESTORED",
+} as const;
+
+function waitForTermination(ending: Promise<Termination>): Promise<Termination> {
   return new Promise((resolve) => {
     const keepAlive = setInterval(() => undefined, 60_000);
     let settled = false;
-    const settle = (
-      result:
-        | { readonly kind: "signal"; readonly signal: "SIGINT" | "SIGTERM" }
-        | { readonly kind: "authority-loss" },
-    ) => {
+    const settle = (result: Termination) => {
       if (settled) return;
       settled = true;
       clearInterval(keepAlive);
@@ -723,7 +697,7 @@ function waitForTerminationOrAuthorityLoss(
     const onTerminate = () => settle({ kind: "signal", signal: "SIGTERM" });
     process.once("SIGINT", onInterrupt);
     process.once("SIGTERM", onTerminate);
-    void authorityLoss.then(() => settle({ kind: "authority-loss" }));
+    void ending.then(settle);
   });
 }
 
@@ -753,6 +727,7 @@ export interface StartTenantRuntimeInput {
   readonly shared?: TenantRuntimeShared;
   readonly executionWorker?: TenantExecutionWorkerLauncher;
   readonly standby?: boolean;
+  readonly onAccountClosed?: () => void;
 }
 
 export interface TenantRuntimeHandle {
@@ -775,10 +750,44 @@ export async function runAgentService(
   dependencies: AgentServiceDependencies = {},
 ): Promise<number> {
   let handle: TenantRuntimeHandle | undefined;
+  let closed: ClosedAccountRuntime | undefined;
   try {
     const args = parseServiceArguments(arguments_);
     const loadedConfiguration = await new JsonFileConfigurationPort(args.configurationPath).load();
     const sources = dependencies.secretSources ?? hostModelSources(loadedConfiguration);
+    const account = await readAccountDeletion(loadedConfiguration.stateRoot);
+    let end: (termination: Termination) => void = () => undefined;
+    const ending = new Promise<Termination>((resolve) => {
+      end = resolve;
+    });
+    const switchAccount = (kind: "account-closed" | "account-restored") => () => {
+      setTimeout(() => end({ kind }), ACCOUNT_SWITCH_DELAY_MS);
+    };
+    if (account.closing) {
+      closed = await startClosedAccountRuntime({
+        configuration: loadedConfiguration,
+        protector: configuredPayloadProtector(loadedConfiguration, sources),
+        resolveSecret: (ref, version) => sources.provider.resolve(ref, version),
+        clock: productionClock(),
+        ids: productionIds(),
+        output,
+        errorOutput,
+        standby: process.env[AGENT_SERVICE_STANDBY_VARIABLE] === "1",
+        onRestored: switchAccount("account-restored"),
+      });
+      const termination = await waitForTermination(ending);
+      writeServiceDiagnostic(output, {
+        component: "agent-service",
+        event: "service.draining",
+        signal:
+          termination.kind === "signal"
+            ? termination.signal
+            : TERMINATION_SIGNALS[termination.kind],
+      });
+      await closed.stop();
+      writeServiceDiagnostic(output, { component: "agent-service", event: "service.stopped" });
+      return termination.kind === "signal" ? 0 : 1;
+    }
     const magpieModels = await expandConfigurationWithMagpieModels(loadedConfiguration, {
       resolveSecret: (secretRef, secretVersion) =>
         sources.provider.resolve(secretRef, secretVersion),
@@ -798,22 +807,22 @@ export async function runAgentService(
       errorOutput,
       dependencies,
       standby: process.env[AGENT_SERVICE_STANDBY_VARIABLE] === "1",
+      onAccountClosed: switchAccount("account-closed"),
     });
     handle = started;
     let lossError: unknown;
-    const authorityLoss = new Promise<void>((resolve) =>
-      started.onAuthorityLost((error) => {
-        lossError = error;
-        resolve();
-      }),
-    );
-    const termination = await waitForTerminationOrAuthorityLoss(authorityLoss);
-    const signal = termination.kind === "signal" ? termination.signal : "AUTHORITY_LOST";
+    started.onAuthorityLost((error) => {
+      lossError = error;
+      end({ kind: "authority-loss" });
+    });
+    const termination = await waitForTermination(ending);
+    const signal =
+      termination.kind === "signal" ? termination.signal : TERMINATION_SIGNALS[termination.kind];
     writeServiceDiagnostic(output, {
       component: "agent-service",
       event: "service.draining",
       signal,
-      ...(termination.kind === "signal" ? {} : { code: lossCode(lossError) }),
+      ...(termination.kind === "authority-loss" ? { code: lossCode(lossError) } : {}),
     });
     await started.stop();
     writeServiceDiagnostic(output, {
@@ -823,6 +832,7 @@ export async function runAgentService(
     return termination.kind === "signal" ? 0 : 1;
   } catch (error) {
     await handle?.stop().catch(() => undefined);
+    await closed?.stop().catch(() => undefined);
     writeServiceDiagnostic(errorOutput, {
       component: "agent-service",
       event: "service.failed",
@@ -2793,47 +2803,15 @@ export async function startTenantRuntime(
               ids,
             })
           : undefined;
-      const appConnectionConfigurations = configuration.runPolicy?.appConnections ?? [];
       if (protector) {
-        const definitions = [];
-        for (const entry of appConnectionConfigurations) {
-          const secret =
-            entry.clientSecretRef === undefined
-              ? undefined
-              : configuration.secretReferences.find(
-                  ({ ref, purpose }) =>
-                    ref === entry.clientSecretRef &&
-                    purpose === APP_CONNECTION_CLIENT_SECRET_PURPOSE,
-                );
-          if (entry.clientSecretRef !== undefined && !secret) continue;
-          definitions.push({
-            name: entry.name,
-            title: entry.title,
-            serverUrl: entry.serverUrl,
-            ...(entry.clientId === undefined ? {} : { clientId: entry.clientId }),
-            ...(secret === undefined
-              ? {}
-              : {
-                  clientSecret: await hostModelSources(configuration).provider.resolve(
-                    secret.ref,
-                    secret.version,
-                  ),
-                }),
-            trustsReadOnlyLabels: entry.trustsReadOnlyLabels,
-          });
-        }
-        appConnections = new ProductionAppConnections({
-          scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
-          store: repository.appConnections(),
-          pending: repository.pendingAuthorizations(),
-          seal: createProactiveSeal({
-            payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
-            protector,
-            ids,
-          }),
-          definitions,
-          publicOrigin: configuration.publicOrigin,
-          now: () => clock.now(),
+        appConnections = await createConfiguredAppConnections({
+          configuration,
+          repository,
+          protector,
+          ids,
+          clock,
+          resolveSecret: (ref, version) =>
+            hostModelSources(configuration).provider.resolve(ref, version),
           onFailure: (failure) =>
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
@@ -4546,6 +4524,10 @@ export async function startTenantRuntime(
         },
         configuration,
         repository,
+        account: new AccountDeletion({
+          stateRoot: configuration.stateRoot,
+          ...(input.onAccountClosed ? { onClosed: input.onAccountClosed } : {}),
+        }),
         authority: () => activeAuthority.authorityFence(),
         executionAuthority: () => activeAuthority.authorityLease(),
         secretSources: sources,

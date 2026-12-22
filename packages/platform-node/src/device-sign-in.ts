@@ -11,6 +11,7 @@ import {
   type PairedDeviceReleaseChannel,
   type PairedDeviceScope,
   type PairedDeviceStorePort,
+  type SignInDeviceResult,
 } from "@himawari-agent/application";
 import { normalizeDeviceName } from "@himawari-agent/gateway-contracts";
 import {
@@ -21,6 +22,7 @@ import {
   verifyAuthenticationResponse,
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
+import type { AccountDeletion } from "./account-deletion.js";
 import { publicKeyFromSpkiBase64 } from "./device-request-signature.js";
 import { PAIRED_DEVICE_ERROR_CODES, PairedDeviceError } from "./paired-device-service.js";
 
@@ -215,6 +217,7 @@ export interface DeviceSignInServiceOptions {
   readonly now?: () => Date;
   readonly randomBytes?: (size: number) => Buffer;
   readonly onSignedIn?: (device: PairedDevice) => void;
+  readonly account?: Pick<AccountDeletion, "publicStatus" | "signIn">;
 }
 
 function canonicalSpki(value: string): string {
@@ -287,8 +290,10 @@ export class DeviceSignInService {
     return this.#options.publicOrigin.hostname;
   }
 
-  publicInfo() {
+  async publicInfo() {
+    const account = await this.#options.account?.publicStatus();
     return {
+      ...(account ? { account } : {}),
       rpId: this.#rpId,
       setupCode: {
         length: SETUP_CODE_LENGTH,
@@ -412,6 +417,13 @@ export class DeviceSignInService {
     };
   }
 
+  #signIn(
+    input: Parameters<PairedDeviceStorePort["signInDevice"]>[0],
+  ): Promise<SignInDeviceResult> {
+    const accept = () => this.#options.store.signInDevice(input);
+    return this.#options.account ? this.#options.account.signIn(accept) : accept();
+  }
+
   async setupOptions(body: Record<string, unknown>) {
     only(body, ["setupCode", "device"]);
     const device = parseSignInDevice(body["device"]);
@@ -428,7 +440,7 @@ export class DeviceSignInService {
     if (!record || record.codeHash !== flow.codeHash)
       throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.SETUP_CODE_EXPIRED, 410);
     const created = await this.#verifiedRegistration(body["credential"], flow.challenge);
-    const result = await this.#options.store.signInDevice({
+    const result = await this.#signIn({
       ...this.#options.scope,
       now: this.#now().toISOString(),
       passkey: { kind: "created", setupCodeHash: record.codeHash, ...created },
@@ -495,7 +507,7 @@ export class DeviceSignInService {
     }
     if (!verification.verified)
       throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.PASSKEY_REJECTED, 401);
-    const result = await this.#options.store.signInDevice({
+    const result = await this.#signIn({
       ...this.#options.scope,
       now: this.#now().toISOString(),
       passkey: {

@@ -1,4 +1,5 @@
 import Foundation
+import HimawariCore
 
 struct Snapshot<Payload: Decodable>: Decodable {
     let payload: Payload
@@ -265,9 +266,7 @@ extension MemoryOrganizer {
 
 enum Timestamp {
     static func parse(_ value: String) -> Date? {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.date(from: value) ?? ISO8601DateFormatter().date(from: value)
+        ServerTime.parse(value)
     }
 }
 

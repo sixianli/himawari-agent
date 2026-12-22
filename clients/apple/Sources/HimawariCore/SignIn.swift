@@ -55,10 +55,12 @@ public enum SetupCodeEntry {
 public struct SignInInfo: Codable, Sendable, Equatable {
     public let rpId: String
     public let setupCode: SetupCodeRule
+    public let account: AccountState?
 
-    public init(rpId: String, setupCode: SetupCodeRule) {
+    public init(rpId: String, setupCode: SetupCodeRule, account: AccountState? = nil) {
         self.rpId = rpId
         self.setupCode = setupCode
+        self.account = account
     }
 }
 
