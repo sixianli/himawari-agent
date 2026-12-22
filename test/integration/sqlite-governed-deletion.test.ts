@@ -611,6 +611,42 @@ describe("SQLite governed deletion", () => {
       ).toBe(0);
   });
 
+  for (const objectType of ["thread", "run"] as const)
+    it(`[ADR-0339-D3] deleting a ${objectType} drops the kept-warm copy of its conversation and the encrypted request`, async () => {
+      const resource = await fixture();
+      const database = openQualifiedDatabase(resource.databasePath);
+      insertPayload(database, { ref: "payload-keepalive" });
+      database
+        .prepare(
+          `INSERT INTO cache_keepalive_states (
+            owner_id, agent_id, thread_id, model_ref, provider, model, payload_ref, retention_ms,
+            prompt_tokens, sent_at, next_at, rewrite_cost_micros
+          ) VALUES (?, ?, 'thread-delete', 'magpie:claude', 'magpie', 'claude',
+            'payload-keepalive', 3600000, 60000, ?, ?, 1000)`,
+        )
+        .run(OWNER_ID, AGENT_ID, T0, T1);
+      database
+        .prepare(
+          "UPDATE scheduled_jobs SET status = 'paused', revision = revision + 1 WHERE id = ?",
+        )
+        .run("task-delete");
+      database.close();
+
+      const deleted = await resource.adapter.deleteImmediately({
+        objectType,
+        objectId: objectType === "thread" ? "thread-delete" : "run-delete",
+      });
+      expect(deleted.lifecycle).toBe("deleted_verified");
+      expect(scalar(resource.databasePath, "SELECT COUNT(*) FROM cache_keepalive_states")).toBe(0);
+      expect(
+        scalar(
+          resource.databasePath,
+          "SELECT COUNT(*) FROM payloads WHERE ref = ?",
+          "payload-keepalive",
+        ),
+      ).toBe(0);
+    });
+
   it("[P4-5] deleting a Memory also removes its real eval questions and their sealed text", async () => {
     const resource = await fixture();
     const database = openQualifiedDatabase(resource.databasePath);

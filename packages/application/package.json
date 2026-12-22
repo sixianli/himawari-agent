@@ -17,6 +17,7 @@
     "./mcp-connections": "./src/ports/mcp-connections.ts",
     "./mcp-oauth": "./src/ports/mcp-oauth.ts",
     "./mcp-memory-sync": "./src/ports/mcp-memory-sync.ts",
+    "./cache-keepalive": "./src/ports/cache-keepalive.ts",
     "./model-usage": "./src/ports/model-usage.ts",
     "./real-eval": "./src/ports/real-eval.ts",
     "./decision-ledger": "./src/ports/decision-ledger.ts",
