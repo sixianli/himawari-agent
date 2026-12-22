@@ -1,6 +1,10 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { createServer, type Server } from "node:http";
-import { APPROVAL_HAND_OVER_TARGET, type GovernedActionIntent } from "@himawari-agent/application";
+import {
+  APPROVAL_HAND_OVER_TARGET,
+  fixedTimeZone,
+  type GovernedActionIntent,
+} from "@himawari-agent/application";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { allowanceNotOffered } from "../../apps/agent-service/src/owner-allowances.ts";
 import { ProductionBrowserTools } from "../../apps/agent-service/src/production-browser-tools.js";
@@ -226,6 +230,11 @@ describe("Himawari asks the owner to take over the browser", () => {
         maxTextChars: 20_000,
         responseReserveMs: 5_000,
         stepImageQuality: 50,
+        navigationTimeoutMs: 60_000,
+        actionTimeoutMs: 5_000,
+        timeZone: fixedTimeZone("Asia/Tokyo"),
+        settleMs: 200,
+        maxDownloadBytes: 1024 * 1024,
         handOverWaitMs: 1_000,
         acceptsImages: () => false,
         now: () => Date.now(),
