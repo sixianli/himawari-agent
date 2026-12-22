@@ -244,13 +244,12 @@ describe("five-project execution contract", () => {
   it("gives every project as many workers as the machine holds, integration within its own budget", async () => {
     const options = await fixture();
     const value = mocks.policy.getMockImplementation()().policy;
-    Object.assign(
-      value.testProjects.find((project) => project.id === "integration"),
-      {
-        fileParallelism: true,
-        workerLimits: { maximum: 3, cpusPerWorker: 1, memoryMiBPerWorker: 2048 },
-      },
-    );
+    for (const project of value.testProjects) project.fileParallelism = true;
+    value.testProjects.find((project) => project.id === "integration").workerLimits = {
+      maximum: 3,
+      cpusPerWorker: 1,
+      memoryMiBPerWorker: 2048,
+    };
     await runTests(options);
     const fitting = Math.max(
       1,
