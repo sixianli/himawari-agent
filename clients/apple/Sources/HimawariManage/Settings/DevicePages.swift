@@ -42,9 +42,11 @@ struct DevicePage: View {
                 Section {
                     if store.isThisDevice(device) {
                         Button(M.signOut, role: .destructive) { signingOut = true }
+                            .foregroundStyle(Color.hmDanger)
                             .frame(maxWidth: .infinity)
                     } else {
                         Button(M.removeDevice, role: .destructive) { removing = device }
+                            .foregroundStyle(Color.hmDanger)
                             .frame(maxWidth: .infinity)
                     }
                 }
