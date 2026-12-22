@@ -20,6 +20,7 @@ struct ChatInputBar: View {
     let send: () -> Void
 
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     var buttons: ComposerButtons {
         ComposerButtons(hasContent: draft.hasContent, answering: answering, dictating: dictating)
