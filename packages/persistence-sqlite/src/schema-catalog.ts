@@ -1413,13 +1413,6 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner or Agent deletion",
   ),
   entry(
-    "web_push_subscriptions",
-    "WebPushStorePort",
-    "one row per device push endpoint, active or paused by a rejected key; removed when the push service says it is gone",
-    "metadata_only",
-    "cascade with Owner or Agent deletion",
-  ),
-  entry(
     "web_push_account_kinds",
     "WebPushStorePort",
     "one row per owner and agent holding which kinds of push (reminder, approval, run) are on; shared by every device",
