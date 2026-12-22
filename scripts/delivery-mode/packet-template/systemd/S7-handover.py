@@ -163,15 +163,20 @@ def generation_view(entries, request_id):
     return view
 
 
+def granted_leaving_seconds(entries, generation):
+    return max((message['waitMs'] / 1000 for _, message in entries if message and message.get('component') == 'pair-supervisor' and message.get('event') == 'pair.retire_extended' and message.get('generation') != generation), default=0)
+
+
 def wait_for(started, request_id, done, code):
     deadline = time.monotonic() + ready_budget_seconds
     while True:
-        view = generation_view(journal_since(started), request_id)
+        entries = journal_since(started)
+        view = generation_view(entries, request_id)
         if view['failures']:
             fail(code + '_FAILED:' + json.dumps(view['failures'][:3], sort_keys=True)[:600])
         if done(view):
             return view
-        if time.monotonic() > deadline:
+        if time.monotonic() > deadline + granted_leaving_seconds(entries, view['generation']):
             fail(code + '_DEADLINE_EXCEEDED')
         time.sleep(0.2)
 
