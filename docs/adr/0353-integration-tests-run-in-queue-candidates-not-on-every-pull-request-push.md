@@ -93,7 +93,7 @@ covers: ".github/workflows/ci.yml, ci/policy.json, scripts/ci/check-policy.mjs, 
 和决定一节逐条对应（PR 1403）：
 
 1. `ci/policy.json` 里 `integration-1` 到 `-3` 写 `"events": ["push", "workflow_dispatch"]`（`ci/policy.schema.json` 新增成员字段 `events`，不写就是每种事件都跑）。`.github/workflows/ci.yml` 的 `tests` 矩阵是由策略生成的一条表达式 `fromJSON(github.event_name == 'pull_request' && '<只有 others>' || '<全部四台>')`，PR 上 GitHub 只起 `others` 一台，三片集成测试的作业根本不建，不占机器。
-2. `scripts/ci/contracts.mjs` 的 `expectedMembers(policy, event)` 按事件给出该等的成员，`deferredMembers` 给出留给候选的成员；`scripts/ci/aggregate.mjs` 按本次事件判，PR 上冒出集成测试的报告以 `Matrix member does not run on pull_request` 被拒；汇总多一项 `deferred`，`scripts/ci/required.mjs` 在作业摘要里写明哪几片留给了候选。`scripts/ci/main-evidence.mjs` 仍按全部成员核对，PR 的汇总少三片，以 `MAIN_COMPLETE_GATE_REQUIRED` 不当 main 的完整证据。
+2. `scripts/ci/contracts.mjs` 的 `expectedMembers(policy, event)` 按事件给出该等的成员，`deferredMembers` 给出留给候选的成员；`scripts/ci/aggregate.mjs` 按本次事件判，PR 上冒出集成测试的报告以 `Matrix member does not run on pull_request` 被拒；汇总多一项 `deferred`，`scripts/ci/required.mjs` 在作业摘要里写明哪几片留给了候选。上线只认合并队列候选那一次完整 CI（`scripts/delivery-mode/tested-commit.mjs`），PR 自己的运行少三片，不算数。
 3. `scripts/ci/merge-queue.mjs` 踢出单个 PR 时，留言列出没过的作业和它们的日志链接；没过的里有集成测试时，再说明集成测试只在候选上跑、怎么按需跑完整 CI。
 4. `.agents/instructions/delivery-mode.md` 新增“按需跑完整 CI”：在自己分支上手动触发 `ci.yml`，不加标签。
 5. `scripts/ci/check-policy.mjs` 的 `INTEGRATION_RUNS_IN_QUEUE_CANDIDATES_ONLY`：策略里集成测试成员的事件必须恰好是 push 和 workflow_dispatch、别的成员不许按事件挑；工作流里 `tests` 的矩阵必须一字不差等于 `eventMatrixInclude` 生成的表达式。用改动前的 `ci.yml`（矩阵写死四台）跑这道检查会失败，见 `test/tooling/policy.test.mjs` 的 `[ADR-0353]` 一组。基准 main 上还没写事件的策略由 `upgradeIntegrationInCandidates` 补上，所以本 PR 自己的 PR 检查就按新规则跑。

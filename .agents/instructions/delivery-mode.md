@@ -25,7 +25,7 @@
 <a id="production"></a>
 ### 上线和生产机
 
-- 合进 `main` 后 `Main confirmation` 成功就自动上线（`.github/workflows/deploy-production.yml`）；手动上线或指定起点用这个工作流的手动触发。上线包只用 `scripts/delivery-mode/make-packet.py prepare` 生成，不复制、不手改；要改上线做的事，改模板或实例文件。脚本拒绝时照它打印的原因处理。
+- 合进 `main` 就自动上线（`.github/workflows/deploy-production.yml`）：`main` 最新提交的内容和一个通过完整 CI 的合并队列候选一模一样时马上开始，没有重复确认和固定等待；对不上就以 `DEPLOY_UNTESTED` 失败，先查它是怎么进 `main` 的。手动上线或指定起点用这个工作流的手动触发。上线包只用 `scripts/delivery-mode/make-packet.py prepare` 生成，不复制、不手改；要改上线做的事，改模板或实例文件。脚本拒绝时照它打印的原因处理。
 - Andy 要求退回时运行 `bash scripts/delivery-mode/rollback.sh <同一个上线包目录>`；恢复点之后写入的数据会丢。
 - 登录生产机只为上线、回滚和诊断。破坏性步骤（停服务、改配置、删数据）之前先核对证据、先备份；出故障先恢复服务再调查；系统命令写绝对路径；绝不打印、复制出服务器或提交任何生产机密，绝不以生产账号跑测试，事后告诉 Andy 运行了什么。
 

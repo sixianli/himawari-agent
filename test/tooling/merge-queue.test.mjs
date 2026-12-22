@@ -590,6 +590,153 @@ describe("合并队列 [ADR-0268]", () => {
     expect(commentsFor(env.fake, 1)).toHaveLength(1);
   });
 
+  describe("[I-261205-2tn3] 草稿那一轮的结果不算数：同一提交上有更新的一轮还没跑完时，队列只等，不说失败，也不合并", () => {
+    const [draftRound, readyRound] = [50911633054, 50911714627];
+    const records = (sha, { ready, checks = [], apple = "completed" }) => ({
+      runs: [
+        { id: draftRound, path: ".github/workflows/ci.yml", status: "completed" },
+        { id: readyRound, path: ".github/workflows/ci.yml", status: ready },
+        { id: 50911633146, path: ".github/workflows/apple.yml", status: "completed" },
+        { id: 50911714718, path: ".github/workflows/apple.yml", status: apple },
+        { id: 50911714597, path: ".github/workflows/deploy-rehearsal.yml", status: "completed" },
+      ].map((run) => ({
+        ...run,
+        head_sha: sha,
+        run_started_at: run.id > 50911700000 ? "2026-12-21T22:12:51Z" : "2026-12-21T22:12:26Z",
+        html_url: `https://github.com/sixianli/himawari-agent/actions/runs/${run.id}`,
+      })),
+      checks: [
+        [157157538849, "ci/required", draftRound, "failure", "2026-12-21T22:18:37Z"],
+        [157157540889, "apple/iphone", 50911633146, "skipped", "2026-12-21T22:12:26Z"],
+        [157157822856, "deploy-rehearsal/scope", 50911714597, "success", "2026-12-21T22:17:47Z"],
+        [
+          157160980568,
+          "deploy-rehearsal/old-to-new",
+          50911714597,
+          "skipped",
+          "2026-12-21T22:17:48Z",
+        ],
+        ...checks,
+      ].map(([id, name, run, conclusion, completed_at]) => ({
+        id,
+        name,
+        status: "completed",
+        conclusion,
+        completed_at,
+        head_sha: sha,
+        details_url: `https://github.com/sixianli/himawari-agent/actions/runs/${run}/job/${id}`,
+        html_url: `https://github.com/sixianli/himawari-agent/actions/runs/${run}/job/${id}`,
+      })),
+    });
+    const real = (env, describeRecords) => {
+      const asked = [];
+      const github = createGithub({
+        token: "t",
+        repository,
+        sleep: async () => {},
+        request: async (url) => {
+          asked.push(url);
+          const { runs, checks } = describeRecords(env.prs.get(1).head.sha);
+          const body = url.includes("/check-runs")
+            ? { check_runs: checks }
+            : url.includes("/actions/runs?")
+              ? { workflow_runs: runs }
+              : { statuses: [{ context: "eval-integrity", state: "success" }] };
+          return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+        },
+      });
+      env.requiredStates = (sha) => github.requiredStates(sha);
+      return asked;
+    };
+    const comments = (env) => env.fake.calls.filter((call) => call[0] === "comment");
+    const dispatches = (env) => env.fake.calls.filter((call) => call[0] === "dispatch");
+    const appleReady = [
+      157165921048,
+      "apple/iphone",
+      50911714718,
+      "skipped",
+      "2026-12-21T22:25:31Z",
+    ];
+
+    it("真实那次（提交 90b919c44，12-22 07:47 JST 误报）：完整那一轮还在跑，不留言；跑绿以后照常进候选", async () => {
+      const env = setup();
+      env.fake.addPr(1, { "one.txt": "1\n" });
+      real(env.fake, (sha) => records(sha, { ready: "in_progress", checks: [appleReady] }));
+      const logs = [];
+      await step(env, { log: (line) => logs.push(line) });
+      expect(comments(env)).toEqual([]);
+      expect(dispatches(env)).toEqual([]);
+      expect(logs).toContain("MQ_WAIT_CHECKS #1 ci/required=pending");
+      real(env.fake, (sha) =>
+        records(sha, {
+          ready: "completed",
+          checks: [
+            appleReady,
+            [157193994402, "ci/required", readyRound, "success", "2026-12-21T23:20:01Z"],
+          ],
+        }),
+      );
+      await step(env);
+      expect(comments(env)).toEqual([]);
+      expect(dispatches(env)).toHaveLength(1);
+    });
+
+    it("反向：完整那一轮真的没过，照样留言，点名的是那一轮的结果", async () => {
+      const env = setup();
+      env.fake.addPr(1, { "one.txt": "1\n" });
+      real(env.fake, (sha) =>
+        records(sha, {
+          ready: "in_progress",
+          checks: [
+            appleReady,
+            [157193994402, "ci/required", readyRound, "failure", "2026-12-21T23:20:01Z"],
+          ],
+        }),
+      );
+      await step(env);
+      expect(comments(env)).toHaveLength(1);
+      expect(comments(env)[0][2]).toContain(`runs/${readyRound}/job/157193994402`);
+    });
+
+    it("草稿那轮跳过的 apple/iphone 不当成通过：正式那轮的 Mac 检查还没跑完就只等，不进候选", async () => {
+      const env = setup();
+      env.fake.addPr(1, { "one.txt": "1\n" });
+      const green = [157193994402, "ci/required", readyRound, "success", "2026-12-21T23:20:01Z"];
+      real(env.fake, (sha) =>
+        records(sha, { ready: "completed", apple: "queued", checks: [green] }),
+      );
+      const logs = [];
+      await step(env, { log: (line) => logs.push(line) });
+      expect(dispatches(env)).toEqual([]);
+      expect(logs).toContain("MQ_WAIT_CHECKS #1 apple/iphone=pending");
+    });
+
+    it("同一轮重跑还没出结果时，上一次的失败也不算数；没有失败、只是还没全过时不多问 GitHub 一次", async () => {
+      const env = setup();
+      env.fake.addPr(1, { "one.txt": "1\n" });
+      const failedBefore = [
+        157193994402,
+        "ci/required",
+        readyRound,
+        "failure",
+        "2026-12-21T23:20:01Z",
+      ];
+      real(env.fake, (sha) => {
+        const answer = records(sha, { ready: "queued", checks: [appleReady, failedBefore] });
+        answer.runs[1].run_started_at = "2026-12-21T23:30:00Z";
+        return answer;
+      });
+      await step(env);
+      expect(comments(env)).toEqual([]);
+      const asked = real(env.fake, (sha) => ({
+        runs: [],
+        checks: records(sha, { ready: "queued" }).checks.slice(1),
+      }));
+      await step(env);
+      expect(asked.some((url) => url.includes("/actions/runs?"))).toBe(false);
+    });
+  });
+
   it("和排在前面的 PR 冲突的 PR 移出队列，其余照常进候选", async () => {
     const env = setup();
     env.fake.addPr(1, { "a.txt": "one\n" });

@@ -110,34 +110,6 @@ export async function get({ root, run, name, digest, to }) {
   }
 }
 
-export function publishedMembers(needs) {
-  const members = [];
-  for (const [job, entry] of Object.entries(needs ?? {}).sort(([a], [b]) => a.localeCompare(b)))
-    for (const [member, digest] of Object.entries(entry?.outputs ?? {}).sort(([a], [b]) =>
-      a.localeCompare(b),
-    ))
-      if (DIGEST.test(digest)) members.push({ job, name: checkedName(`${job}-${member}`), digest });
-  return members;
-}
-
-export async function collect({ root, run, needs, to }) {
-  const members = publishedMembers(needs);
-  const missing = [];
-  for (const { name, digest } of members) {
-    try {
-      await get({ root, run, name, digest, to: path.join(to, name) });
-    } catch (error) {
-      missing.push(error.message);
-    }
-  }
-  mkdirSync(to, { recursive: true });
-  return { collected: members.length - missing.length, missing };
-}
-
-export function remove({ root, run }) {
-  rmSync(path.join(root, run), { recursive: true, force: true });
-}
-
 async function dispatch(argv, env) {
   const [command, ...rest] = argv;
   const args = parseArguments(rest, ["--name", "--from", "--to", "--digest", "--output-key"]);
@@ -155,22 +127,6 @@ async function dispatch(argv, env) {
     if (!args["--to"]) fail("GET_INPUT_REQUIRED");
     await get({ root, run, name: args["--name"], digest: args["--digest"], to: args["--to"] });
     return `CI_SHARE_GET ${args["--name"]} ${args["--digest"]}`;
-  }
-  if (command === "collect") {
-    if (!args["--to"] || !env.CI_NEEDS) fail("COLLECT_INPUT_REQUIRED");
-    const result = await collect({
-      root,
-      run,
-      needs: JSON.parse(env.CI_NEEDS),
-      to: args["--to"],
-    });
-    for (const reason of result.missing)
-      process.stderr.write(`CI_SHARE_COLLECT_MISSING ${reason}\n`);
-    return [`CI_SHARE_COLLECT ${result.collected}`, ...result.missing].join("\n");
-  }
-  if (command === "remove") {
-    remove({ root, run });
-    return `CI_SHARE_REMOVED ${run}`;
   }
   fail("COMMAND_INVALID");
 }

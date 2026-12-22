@@ -32,7 +32,7 @@ PRD v0.3 把“级联修改”列为长期记忆里 Andy 最看重的一项：�
 
 ## 前提
 
-1. PRD 的要求：`docs/prd-v0.3.md` 第 83 行“有推导记录的，自动改；只是相关、没有推导记录的，交给模型判断，有把握就改，没把握的列给主人”。
+1. PRD 的要求：[PRD v0.3](https://github.com/sixianli/himawari-agent/blob/2f0f9f248a3a71295db329d8919a2e182c27e8a9/docs/prd-v0.3.md#memory)“有推导记录的，自动改；只是相关、没有推导记录的，交给模型判断，有把握就改，没把握的列给主人”。
 2. 愿景：`docs/product-vision.md` 第 63 行“纠正应传播到受其影响的推断与行为。规则不是记忆，是硬性设定”；第 59 行“用户主权 > 边界与可逆性 > 记忆可靠性 > 主动性与效率”。
 3. 现有依据只来自归纳：迁移 `packages/persistence-sqlite/src/migrations/0095_correction_propagation.sql` 第 497 到 516 行的触发器只认 `change.action = 'reflect'`，依据表是 `memory_consolidation_change_basis`；标出的下游写进 `memory_review_items`，规则改成待重审（ADR 0300 “改了记忆，推出来的东西跟着重审”一节）。
 4. 存记忆将由主模型自己做：ADR 0286 第 1 条；它的第 3 步（实时存）在 2026-12-03 的 main 上还没有写记忆的工具。

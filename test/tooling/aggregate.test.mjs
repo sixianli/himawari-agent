@@ -1,8 +1,6 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { aggregate, readReportEnvelopes } from "../../scripts/ci/aggregate.mjs";
+import { describe, expect, it } from "vitest";
+import { aggregate } from "../../scripts/ci/aggregate.mjs";
 import {
   expectedMembers,
   readJson,
@@ -30,22 +28,6 @@ const context = {
 };
 const count = () => ({ files: 1, executed: 2, passed: 2, failed: 0, skipped: 0 });
 const archive = (platform) => Buffer.from(`verified ${platform} archive`);
-function writeEnvelopeFiles(folder, envelope) {
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(path.join(folder, "result.json"), JSON.stringify(envelope.result));
-  for (const report of envelope.result.reports) {
-    const platform = envelope.result.checkId === "tests" ? "linux-x64" : envelope.result.matrixKey;
-    writeFileSync(
-      path.join(folder, report.path),
-      report.kind === "artifact" ? archive(platform) : Buffer.from(`real ${report.kind} report`),
-    );
-  }
-}
-const directories = [];
-afterEach(() => {
-  for (const directory of directories.splice(0))
-    rmSync(directory, { recursive: true, force: true });
-});
 
 function positive(event = context.event) {
   const reports = expectedMembers(policy, event).map(({ check, member }) => {
@@ -98,11 +80,6 @@ function positive(event = context.event) {
         reports: outputs,
         artifacts,
       },
-      artifacts: outputs.map(({ path: pathname, sha256: digest, bytes }) => ({
-        path: pathname,
-        sha256: digest,
-        bytes,
-      })),
     };
   });
   return {
@@ -466,24 +443,6 @@ describe("complete-attempt gate", () => {
       },
     ],
     [
-      "missing evidence",
-      (input) => {
-        selected(input).artifacts = [];
-      },
-    ],
-    [
-      "byte modified",
-      (input) => {
-        selected(input).artifacts[0].sha256 = "f".repeat(64);
-      },
-    ],
-    [
-      "incorrect byte length",
-      (input) => {
-        selected(input).artifacts[0].bytes += 1;
-      },
-    ],
-    [
       "duplicate report",
       (input) => {
         selected(input).result.reports.push(selected(input).result.reports[0]);
@@ -494,7 +453,6 @@ describe("complete-attempt gate", () => {
       (input) => {
         const check = selected(input);
         check.result.reports = check.result.reports.filter((report) => report.kind !== "json");
-        check.artifacts = check.artifacts.filter((item) => item.path !== "report.json");
       },
     ],
     [
@@ -604,76 +562,15 @@ describe("complete-attempt gate", () => {
     const input = positive();
     const report = selected(input);
     const newBytes = Buffer.from("different valid archive");
-    for (const entry of [
+    Object.assign(
       report.result.reports.find((item) => item.kind === "artifact"),
-      report.artifacts.find((item) => item.path === "report.artifact"),
-    ]) {
-      entry.sha256 = sha256(newBytes);
-      entry.bytes = newBytes.length;
-    }
+      { sha256: sha256(newBytes), bytes: newBytes.length },
+    );
     report.result.artifacts[0].sha256 = sha256(newBytes);
     expect(
       aggregate(input).failures.some((failure) =>
         failure.reason.includes("Consumer artifact differs"),
       ),
     ).toBe(true);
-  });
-  it("measures actual report bytes and rejects tampering at the filesystem boundary", () => {
-    const input = positive();
-    const directory = mkdtempSync(path.join(os.tmpdir(), "ci-results-"));
-    directories.push(directory);
-    for (const envelope of input.reports) {
-      const folder = path.join(directory, envelope.result.checkId, envelope.result.matrixKey);
-      writeEnvelopeFiles(folder, envelope);
-    }
-    input.reports = readReportEnvelopes(directory);
-    expect(aggregate(input).status).toBe("passed");
-    writeFileSync(path.join(directory, "tests/others/report.json"), "tampered");
-    input.reports = readReportEnvelopes(directory);
-    expect(aggregate(input).status).toBe("failed");
-  });
-  it("检查证据目录里自带的 result.json 不当成检查结果，检查自己的 result.json 照常读", () => {
-    const input = positive();
-    const directory = mkdtempSync(path.join(os.tmpdir(), "ci-results-"));
-    directories.push(directory);
-    for (const envelope of input.reports) {
-      const folder = path.join(
-        directory,
-        `${envelope.result.checkId}-${envelope.result.matrixKey}`,
-      );
-      writeEnvelopeFiles(folder, envelope);
-    }
-    const ownerEnvelope = input.reports.find((envelope) => envelope.result.checkId === "tests");
-    const ownerFolder = `tests-${ownerEnvelope.result.matrixKey}`;
-    const evidence = path.join(directory, ownerFolder, "tests/reports/execution-chain");
-    mkdirSync(evidence, { recursive: true });
-    writeFileSync(
-      path.join(evidence, "result.json"),
-      JSON.stringify({ cases: [], scope: "fixture" }),
-    );
-    const ownerResultFile = path.join(directory, ownerFolder, "result.json");
-    const ownerResult = JSON.parse(readFileSync(ownerResultFile, "utf8"));
-    const nested = "tests/reports/execution-chain/result.json";
-    const nestedBytes = readFileSync(path.join(evidence, "result.json"));
-    const nestedReport = {
-      path: nested,
-      sha256: sha256(nestedBytes),
-      bytes: nestedBytes.length,
-      kind: "json",
-    };
-    ownerResult.reports.push(nestedReport);
-    writeFileSync(ownerResultFile, JSON.stringify(ownerResult));
-    ownerEnvelope.result.reports.push(nestedReport);
-    input.reports = readReportEnvelopes(directory);
-    expect(
-      input.reports.find((envelope) => envelope.source === path.join(ownerFolder, "result.json"))
-        .artifacts,
-    ).toContainEqual({ path: nested, sha256: sha256(nestedBytes), bytes: nestedBytes.length });
-    expect(input.reports.map((envelope) => envelope.source)).not.toContain(
-      path.join(ownerFolder, "tests/reports/execution-chain/result.json"),
-    );
-    expect(aggregate(input).status).toBe("passed");
-    symlinkSync("/etc/hostname", path.join(evidence, "linked.txt"));
-    expect(() => readReportEnvelopes(directory)).toThrow("Symbolic link in reports");
   });
 });

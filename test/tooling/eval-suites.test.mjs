@@ -67,7 +67,7 @@ function fixture({ suites = { recall: suite() }, files = {}, prd = PRD } = {}) {
     mkdirSync(dirname(join(root, relative)), { recursive: true });
     writeFileSync(join(root, relative), text);
   };
-  if (prd !== null) write("docs/prd-v0.3.md", prd);
+  if (prd !== null) write("docs/prd-v0.4.md", prd);
   write("evals/recall/questions.json", "[]");
   if (!("evals/budget.json" in files))
     write("evals/budget.json", JSON.stringify({ perRunUsd: 1, weeklyUsd: 4 }));
@@ -95,7 +95,7 @@ describe("PRD features", () => {
   it("takes the feature ids from the anchors under the core section only", () => {
     const root = fixture();
     expect(prdFeatures(root)).toEqual({
-      file: "docs/prd-v0.3.md",
+      file: "docs/prd-v0.4.md",
       features: ["conversation", "memory"],
     });
   });

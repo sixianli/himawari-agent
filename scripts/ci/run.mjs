@@ -298,7 +298,7 @@ export async function runCheck({
         "-shellcheck=",
         ".github/workflows/ci.yml",
         ".github/workflows/quality.yml",
-        ".github/workflows/main.yml",
+        ".github/workflows/deploy-production.yml",
         ".github/workflows/merge-queue.yml",
         ".github/workflows/pr-closed.yml",
         ".github/workflows/apple.yml",

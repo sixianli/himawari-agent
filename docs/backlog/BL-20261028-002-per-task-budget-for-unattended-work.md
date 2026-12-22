@@ -19,11 +19,11 @@ superseded_by: ""
 
 ## Summary
 
-愿景原则 8 要求无人值守推进受成本、资源与时间预算约束，超限即停。Andy 2026-10-28 定：保留成本上限，理由是后台任务无限期跑会耗光模型 token 额度和费用。做法是每个后台命令和无人值守任务各带自己的费用、token 和时间上限，超限即停并汇报；这不是 ADR 0076 删掉的全局累计上限。默认值待定，上线前问 Andy。
+愿景 v2.5 的原则 8 要求无人值守推进受成本、资源与时间预算约束，超限即停；v3.0（2026-12-22）留下的是花费上限：“一件活花到上限，停下来问你”，到时限不停、换一轮接着做（[ADR 0369](https://github.com/sixianli/himawari-agent/pull/1507)）。Andy 2026-10-28 定：保留成本上限，理由是后台任务无限期跑会耗光模型 token 额度和费用。做法是每个后台命令和无人值守任务各带自己的费用、token 和时间上限，超限即停并汇报；这不是 ADR 0076 删掉的全局累计上限。默认值待定，上线前问 Andy。
 
 ## Origin
 
-- 来自[产品愿景](../product-vision.md#principles)原则 8 的评审和 [ADR 0101](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0101-adopt-product-vision-v2-1.md#per-task-budget)。Andy 2026-10-28 14:11（日本时间）原话：“我的意思是，这里还是要加一个成本上限，不然的话，一个后台任务如果无限期跑的话，我的那个模型的 token 额度，还有模型 token 的这个费用，我可能接受不了。”
+- 来自[产品愿景 v2.5](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/docs/product-vision.md#principles)原则 8 的评审和 [ADR 0101](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0101-adopt-product-vision-v2-1.md#per-task-budget)。Andy 2026-10-28 14:11（日本时间）原话：“我的意思是，这里还是要加一个成本上限，不然的话，一个后台任务如果无限期跑的话，我的那个模型的 token 额度，还有模型 token 的这个费用，我可能接受不了。”
 
 ## Notes
 

@@ -171,13 +171,12 @@ def summarize(samples, grace):
         over.append('no-requests')
     if failed:
         over.append('failed-requests')
-    if waits and max(waits) >= grace:
-        over.append('request-wait')
     if not opens:
         over.append('stream-unmeasured')
     elif gaps and max(gaps) >= grace:
         over.append('stream-reconnect')
     summary['over'] = over
+    summary['recordedOnly'] = ['request-wait'] if waits and max(waits) >= grace else []
     return summary
 
 
@@ -187,7 +186,7 @@ def report(arguments):
     summary['enforced'] = arguments.enforce == 1
     print('HANDOFF_GAP ' + json.dumps(summary, sort_keys=True))
     if not summary['over']:
-        print('HANDOFF_GAP_WITHIN: nothing the app would notice; no failed request, every wait and stream reconnect under ' + str(grace) + 's')
+        print('HANDOFF_GAP_WITHIN: nothing the app would notice; no failed request and every stream reconnect under ' + str(grace) + 's' + (' (a request waited ' + str(summary['maxWaitSeconds']) + 's at the door; recorded only, the connection stayed up)' if summary['recordedOnly'] else ''))
         return 0
     reasons = ','.join(summary['over'])
     if arguments.enforce == 1:

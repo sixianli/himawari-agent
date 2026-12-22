@@ -1,0 +1,179 @@
+import argparse
+import json
+import time
+import wave
+from pathlib import Path
+
+import gates
+import plan
+
+HERE = Path(__file__).resolve().parent
+
+
+class Meter:
+    def __init__(self, minutes):
+        self.left = minutes * 60
+
+    def run(self, work, *inputs):
+        if self.left <= 0:
+            raise SystemExit("显卡时间到上限，停在这里")
+        began = time.monotonic()
+        try:
+            return work(*inputs)
+        finally:
+            self.left -= time.monotonic() - began
+
+
+def save(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+
+def deployed():
+    import modal
+
+    return modal.Cls.from_name(plan.load("front.json")["app"], "VoiceFront")()
+
+
+def prepare(options):
+    import modal
+
+    fetch = modal.Function.from_name(plan.load("front.json")["app"], "fetch_weights")
+    print(json.dumps(fetch.remote(), ensure_ascii=False))
+
+
+def wait_until_off(front, patience=600):
+    waited = time.monotonic()
+    while front.connect.get_current_stats().num_total_runners > 0:
+        if time.monotonic() - waited > patience:
+            raise SystemExit("上一台显卡一直没关，不能量冷启动")
+        time.sleep(2)
+
+
+def connect_once(front, startup_seconds):
+    import modal
+
+    with modal.Queue.ephemeral() as opened:
+        asked_at = time.time()
+        began = time.monotonic()
+        call = front.connect.spawn(opened)
+        try:
+            opened.get(timeout=startup_seconds)
+            seconds = time.monotonic() - began
+            facts = call.get(timeout=60)
+        except Exception as error:
+            call.cancel(terminate_containers=True)
+            return {"askedAt": asked_at, "error": repr(error)}
+    return {
+        "askedAt": asked_at,
+        "seconds": round(seconds, 3),
+        "madeSnapshot": facts["snapshot"]["takenAt"] > asked_at,
+        **facts,
+    }
+
+
+def connect(options):
+    front = deployed()
+    startup = plan.load("front.json")["machine"]["startupSeconds"]
+    path = options.out / "connect.json"
+    trials = read(path) or []
+    meter = Meter(options.gpu_minutes)
+    for index in range(options.trials):
+        if index:
+            time.sleep(options.gap_minutes * 60)
+        wait_until_off(front)
+        trial = meter.run(connect_once, front, startup)
+        trials.append(trial)
+        save(path, trials)
+        print(json.dumps(trial, ensure_ascii=False), flush=True)
+
+
+def store_call(folder, result):
+    stereo = result.pop("stereo")
+    save(folder / f"{result['case']}.json", result)
+    with wave.open(str(folder / f"{result['case']}.wav"), "wb") as track:
+        track.setnchannels(2)
+        track.setsampwidth(2)
+        track.setframerate(16000)
+        track.writeframes(stereo)
+
+
+def talk(options):
+    from speech import synthesize
+
+    cases = plan.load("cases.json")
+    calls = plan.with_speech_keys(plan.build_calls(cases))
+    wanted = set(options.only.split(",")) if options.only else None
+    calls = [call for call in calls if wanted is None or call["id"] in wanted]
+    speech = synthesize(plan.speech_needed(calls), options.cache)
+    front = deployed()
+    meter = Meter(options.gpu_minutes)
+    save(options.out / "front.json", meter.run(front.describe.remote))
+    for call in calls:
+        words = {step["say"]: speech[step["say"]] for step in call["steps"]}
+        result = meter.run(front.talk.remote, call, words, cases["pace"])
+        store_call(options.out / "calls", {**result, "kind": call["kind"]})
+        print(call["id"], len(result["utterances"]), result["sound"][:2], flush=True)
+
+
+def judge(options):
+    from judge import judge_call
+
+    questions = plan.load("judge-questions.json")
+    judged = [
+        judge_call(questions, call, call["kind"])
+        for call in saved_calls(options.out)
+        if call["kind"] in ("task", "chat")
+    ]
+    save(options.out / "judged.json", judged)
+
+
+def saved_calls(out):
+    return [read(path) for path in sorted((out / "calls").glob("*.json"))]
+
+
+def report(out):
+    limits = plan.load("gates.json")
+    calls = saved_calls(out)
+    front = read(out / "front.json") or {}
+    links = [target["seconds"] for target in front.get("links", [])]
+    link = max(links, default=0.0)
+    judged = read(out / "judged.json") or []
+    return {
+        "linkSecondsAdded": link,
+        "frontHungUp": gates.hung_up(calls),
+        "gates": [
+            gates.score_connect(read(out / "connect.json") or [], limits["connect"]),
+            gates.score_reply(calls, limits["reply"], link),
+            gates.score_interrupt(calls, limits["interrupt"], link),
+            gates.score_meaning(judged, limits["meaning"], read(out / "reviewed.json") or {}),
+            gates.score_handoff(judged, limits["handoff"]),
+        ],
+    }
+
+
+def score(options):
+    result = report(options.out)
+    print(json.dumps(result, ensure_ascii=False, indent=1))
+    save(options.out / "report.json", result)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("work", choices=["prepare", "connect", "talk", "judge", "score"])
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--cache", default="/tmp/voice-front-speech")
+    parser.add_argument("--gpu-minutes", type=float, default=60)
+    parser.add_argument("--trials", type=int, default=1)
+    parser.add_argument("--gap-minutes", type=float, default=0)
+    parser.add_argument("--only", default="")
+    options = parser.parse_args()
+    globals()[options.work](options)
+
+
+if __name__ == "__main__":
+    main()

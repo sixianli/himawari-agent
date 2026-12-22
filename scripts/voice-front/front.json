@@ -1,0 +1,66 @@
+{
+  "app": "himawari-voice-front",
+  "volume": "himawari-voice-front-weights",
+  "upstream": {
+    "repository": "https://github.com/AmphionTeam/AmphionLive",
+    "commit": "6b43961e2940af7b560a617159b0d342f2df7f7b"
+  },
+  "weights": {
+    "checkpoint": {
+      "repository": "AmphionLive/AmphionLive-1.0-9B",
+      "revision": "16d183e7e8d4d45f6e35b52343efc8d55fc02f2d"
+    },
+    "talker": {
+      "repository": "AmphionLive/AmphionLive-1.0-Talker",
+      "revision": "b7f7b77eeeef144090e1f2af59a219a538d3e6e2"
+    },
+    "encoder": {
+      "repository": "nvidia/nemotron-3.5-asr-streaming-0.6b",
+      "revision": "ea30d66debe3740a08b573244286791d423d6b3e",
+      "file": "nemotron-3.5-asr-streaming-0.6b.nemo"
+    }
+  },
+  "machine": {
+    "gpu": "L40S",
+    "cpu": 4,
+    "memoryMiB": 32768,
+    "region": "ap",
+    "scaledownSeconds": 120,
+    "startupSeconds": 1800,
+    "callSeconds": 900
+  },
+  "server": {
+    "port": 8765,
+    "flags": [
+      "--max-sessions",
+      "1",
+      "--max-slots",
+      "8192",
+      "--talker-procs",
+      "1",
+      "--talker-mode",
+      "thread",
+      "--batched-dots",
+      "--user-asr",
+      "--asr-language",
+      "zh-CN",
+      "--prompt-language",
+      "zh",
+      "--prompt-profile",
+      "9b_deployment",
+      "--no-greeting"
+    ]
+  },
+  "session": {
+    "mode": "delegation",
+    "prompt_language": "zh",
+    "voice": "serena"
+  },
+  "link": [
+    {
+      "name": "东京机房（Oracle ap-tokyo-1）",
+      "host": "objectstorage.ap-tokyo-1.oraclecloud.com",
+      "port": 443
+    }
+  ]
+}

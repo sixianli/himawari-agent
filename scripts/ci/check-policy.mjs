@@ -4,6 +4,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { parseDocument } from "yaml";
+import { validateCacheSaves } from "./cache-saves.mjs";
 import {
   activeMembers,
   armChecks,
@@ -25,7 +26,6 @@ import {
   validateRecord,
 } from "./contracts.mjs";
 import { coverageProjects, inCoverageScope } from "./coverage-model.mjs";
-import { validateCallerGrantsCalledPermissions, validateMainWorkflow } from "./main-workflow.mjs";
 import { validateQualityWorkflow } from "./quality-policy.mjs";
 import { integrationWorkerLimits, testWorkerCount } from "./test-concurrency.mjs";
 
@@ -52,17 +52,23 @@ export const sharePath = (name) =>
 export const shareCachePrefix = (name) => `ci-share-${runShareId}-${name}-`;
 export const shareCacheKey = (name) =>
   `${shareCachePrefix(name)}${githubExpression("github.run_attempt")}`;
-export const SHARE_AFTER_PUT = githubExpression("always() && steps.share.outcome == 'success'");
 const actionRepository = (uses) => uses.split("@")[0].split("/").slice(0, 2).join("/");
 const isCacheAction = (step, kind) =>
   typeof step.uses === "string" && step.uses.startsWith(`actions/cache/${kind}@`);
-const restoresShare = (step, name) =>
+export const BUILD_SHARE = "build-linux-x64";
+const restoresBuild = (step) =>
   isCacheAction(step, "restore") &&
-  step.with?.path === sharePath(name) &&
-  step.with?.key === shareCacheKey(name) &&
-  step.with?.["restore-keys"] === shareCachePrefix(name);
+  step.with?.path === sharePath(BUILD_SHARE) &&
+  step.with?.key === shareCacheKey(BUILD_SHARE) &&
+  step.with?.["restore-keys"] === shareCachePrefix(BUILD_SHARE);
+export const REPORT_AFTER_PUBLISH = githubExpression(
+  "always() && steps.publish.outcome == 'success'",
+);
+export const REPORT_COMMAND =
+  '.ci-output/tools/bin/node scripts/ci/member-report.mjs --from .ci-output/public/reports --output-key "$CI_MATRIX"';
+export const BUILD_SHARE_COMMAND = `.ci-output/tools/bin/node scripts/ci/run-share.mjs put --name ${BUILD_SHARE} --from .ci-output/public/reports --output-key archive`;
 export const REQUIRED_GATE_COMMAND =
-  '.ci-output/tools/bin/node scripts/ci/required.mjs --reports .ci-output/reports --output .ci-output/gate --base "$CI_BASE"';
+  '.ci-output/tools/bin/node scripts/ci/required.mjs --output .ci-output/gate --base "$CI_BASE"';
 const assert = (condition, message) => {
   if (!condition) throw new Error(message);
 };
@@ -834,7 +840,7 @@ export function validateWorkflow(policy, source, toolchain) {
     for (const step of job.steps) {
       assert(
         !/^actions\/(?:upload|download)-artifact@/u.test(step.uses ?? ""),
-        `GitHub artifacts are not used; reports stay on the runner share and diagnostics go to the job summary: ${check.id}`,
+        `GitHub artifacts are not used; reports travel as job outputs and diagnostics go to the job summary: ${check.id}`,
       );
       assert(
         step["continue-on-error"] === undefined || step["continue-on-error"] === false,
@@ -871,10 +877,18 @@ export function validateWorkflow(policy, source, toolchain) {
         `Chromium must install unconditionally before the checks run: ${check.id}`,
       );
     }
+    const carriesBuild = ["build", "tests"].includes(check.id);
     const shareRoots = job.steps.filter((step) => step.run === SHARE_ROOT_COMMAND);
     assert(
-      shareRoots.length === 1 && shareRoots[0].if === undefined && !shareRoots[0].env,
-      `Job must point the run share at this runner's temporary directory exactly once: ${check.id}`,
+      carriesBuild
+        ? shareRoots.length === 1 && shareRoots[0].if === undefined && !shareRoots[0].env
+        : shareRoots.length === 0,
+      `Only build and tests hand over the build, each pointing its share at this runner's temporary directory exactly once: ${check.id}`,
+    );
+    const saves = job.steps.filter((step) => isCacheAction(step, "save"));
+    assert(
+      saves.length === (check.id === "build" ? 1 : 0),
+      `REPORTS_NEVER_TRAVEL_THROUGH_THE_CACHE GitHub evicts the oldest cache entries at 10 GB while ci/required may still wait for a runner; only the build archive is cached for this run: ${check.id}`,
     );
     if (check.id === "required") {
       const [entry] = job.steps;
@@ -887,29 +901,6 @@ export function validateWorkflow(policy, source, toolchain) {
           entry.run === REQUIRED_ENTRY_SCRIPT,
         "Required must first fail draft and cancelled runs before installing anything",
       );
-      const collectIndex = job.steps.findIndex(
-        (step) =>
-          step.run ===
-            ".ci-output/tools/bin/node scripts/ci/run-share.mjs collect --to .ci-output/reports" &&
-          step.env?.CI_NEEDS === githubExpression("toJSON(needs)") &&
-          step.if === undefined,
-      );
-      assert(collectIndex > 0, "Required must collect digest-checked reports from the run share");
-      const reported = policy.checks
-        .filter((other) => other.id !== "required")
-        .flatMap((other) => activeMembers(other).map((member) => `${other.id}-${member.key}`));
-      for (const name of reported)
-        assert(
-          job.steps
-            .slice(0, collectIndex)
-            .some(
-              (step) =>
-                restoresShare(step, name) &&
-                step.if === undefined &&
-                step.with?.["fail-on-cache-miss"] === undefined,
-            ),
-          `Required must restore every member's reports from the run cache before collecting: ${name}`,
-        );
       assert(
         job.steps
           .slice(1)
@@ -926,23 +917,15 @@ export function validateWorkflow(policy, source, toolchain) {
         "Required must print its gate into the ci/required log, where main reads it",
       );
     } else {
-      const shares = job.steps.filter((step) => step.run?.includes("scripts/ci/run-share.mjs put"));
-      assert(
-        shares.length === 1 &&
-          shares[0].id === "share" &&
-          shares[0].run ===
-            `.ci-output/tools/bin/node scripts/ci/run-share.mjs put --name "${check.id}-$CI_MATRIX" --from .ci-output/public/reports --output-key "$CI_MATRIX"`,
-        `Job must put its reports on the runner share exactly once: ${check.id}`,
+      const reports = job.steps.filter((step) =>
+        step.run?.includes("scripts/ci/member-report.mjs"),
       );
-      const shareIndex = job.steps.findIndex((step) => step.id === "share");
-      const saves = job.steps.filter((step) => isCacheAction(step, "save"));
       assert(
-        saves.length === 1 &&
-          job.steps.indexOf(saves[0]) > shareIndex &&
-          saves[0].if === SHARE_AFTER_PUT &&
-          saves[0].with?.path === sharePath(`${check.id}-\${{ env.CI_MATRIX }}`) &&
-          saves[0].with?.key === shareCacheKey(`${check.id}-\${{ env.CI_MATRIX }}`),
-        `Job must save its shared reports to this run's cache exactly once: ${check.id}`,
+        reports.length === 1 &&
+          reports[0].id === "report" &&
+          reports[0].if === REPORT_AFTER_PUBLISH &&
+          reports[0].run === REPORT_COMMAND,
+        `Job must hand its result to ci/required as a job output exactly once: ${check.id}`,
       );
       const summaries = job.steps.filter((step) => step.run?.includes("scripts/ci/ci-summary.mjs"));
       assert(
@@ -956,11 +939,33 @@ export function validateWorkflow(policy, source, toolchain) {
         .map((member) => member.key)
         .sort();
       assert(
-        JSON.stringify(Object.keys(job.outputs ?? {}).sort()) === JSON.stringify(members) &&
+        sameSet(
+          Object.keys(job.outputs ?? {}),
+          check.id === "build" ? [...members, "archive"] : members,
+        ) &&
           members.every(
-            (member) => job.outputs[member] === githubExpression(`steps.share.outputs.${member}`),
+            (member) => job.outputs[member] === githubExpression(`steps.report.outputs.${member}`),
           ),
-        `Job must expose one report digest per matrix member: ${check.id}`,
+        `Job must expose one result per matrix member: ${check.id}`,
+      );
+    }
+    if (check.id === "build") {
+      const puts = job.steps.filter((step) => step.run?.includes("scripts/ci/run-share.mjs put"));
+      assert(
+        puts.length === 1 &&
+          puts[0].id === "share" &&
+          puts[0].if === undefined &&
+          puts[0].run === BUILD_SHARE_COMMAND &&
+          job.outputs.archive === githubExpression("steps.share.outputs.archive"),
+        "Build must publish its archive with a digest exactly once, only after it succeeded",
+      );
+      const [save] = saves;
+      assert(
+        job.steps.indexOf(save) > job.steps.indexOf(puts[0]) &&
+          save.if === undefined &&
+          save.with?.path === sharePath(BUILD_SHARE) &&
+          save.with?.key === shareCacheKey(BUILD_SHARE),
+        "Build must save its archive to this run's cache after publishing it",
       );
     }
     if (check.id === "tests") {
@@ -973,7 +978,7 @@ export function validateWorkflow(policy, source, toolchain) {
           .slice(0, fetchIndex)
           .some(
             (step) =>
-              restoresShare(step, "build-linux-x64") &&
+              restoresBuild(step) &&
               step.if === undefined &&
               step.with?.["fail-on-cache-miss"] === true,
           ),
@@ -982,9 +987,9 @@ export function validateWorkflow(policy, source, toolchain) {
       assert(
         fetches.length === 1 &&
           fetches[0].if === undefined &&
-          fetches[0].env?.CI_BUILD_DIGEST === githubExpression("needs.build.outputs.linux-x64") &&
+          fetches[0].env?.CI_BUILD_DIGEST === githubExpression("needs.build.outputs.archive") &&
           fetches[0].run ===
-            '.ci-output/tools/bin/node scripts/ci/run-share.mjs get --name build-linux-x64 --digest "$CI_BUILD_DIGEST" --to .ci-output/input',
+            `.ci-output/tools/bin/node scripts/ci/run-share.mjs get --name ${BUILD_SHARE} --digest "$CI_BUILD_DIGEST" --to .ci-output/input`,
         `${check.id} must take this attempt's Linux build from the runner share by digest`,
       );
     }
@@ -2141,9 +2146,6 @@ export function validateWorkflowsAgainstPolicy({ root, source, proposed }) {
   validateInstallScriptReviews(lock, readJson(path.join(root, "package-lock.json")));
   const workflow = readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
   validateWorkflow(proposed, workflow, lock);
-  const mainWorkflow = readFileSync(path.join(root, ".github/workflows/main.yml"), "utf8");
-  validateMainWorkflow(mainWorkflow, lock);
-  validateCallerGrantsCalledPermissions(mainWorkflow, workflow);
   validateWorkflow(source.policy, workflow, lock);
   validateQualityWorkflow(
     readJson(path.join(root, "ci/quality-policy.json")),
@@ -2171,6 +2173,7 @@ export function validateWorkflowsAgainstPolicy({ root, source, proposed }) {
   );
   validateHostedRunners(workflows);
   validateManualMacRunsSupersede(workflows);
+  validateCacheSaves(workflows);
 }
 
 export async function validateTestsAgainstPolicy({ root, source, proposed }) {

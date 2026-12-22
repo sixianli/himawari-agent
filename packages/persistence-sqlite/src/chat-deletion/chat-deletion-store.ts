@@ -210,6 +210,7 @@ export class ChatDeletionStore {
       this.#recordFiles(input);
       this.#markSources(scope.messageIds, 1);
       this.#dropBatchOutputs(input, said.from);
+      this.#dropWaitingPrompts(input);
       this.#rows.remove(sealed.rows);
       for (const { table, key, columns } of sealed.quotes) this.#clearQuote(table, key, columns);
       for (const title of sealed.titles) this.#setTitle({ ...title, titleRef: null });
@@ -273,6 +274,7 @@ export class ChatDeletionStore {
       this.#database
         .prepare("UPDATE chat_deletion_files SET moved_at = NULL WHERE deletion_id = ?")
         .run(input.deletionId);
+      this.#dropWaitingPrompts(input);
       const restored = this.#restoredSequences(sealed);
       for (const [threadId, sequences] of restored)
         this.#rebuildDerived({ ...input, threadId }, sequences);
@@ -296,6 +298,7 @@ export class ChatDeletionStore {
         .all(input.deletionId) as string[];
       const forgotten = this.#purgeMemories(input.deletionId);
       this.#dropBatchOutputs(input, record.requestedAt);
+      this.#dropWaitingPrompts(input);
       this.#settle(record, "purged", input.settledAt);
       this.#database
         .prepare("DELETE FROM chat_deletion_files WHERE deletion_id = ?")
@@ -600,6 +603,22 @@ export class ChatDeletionStore {
     for (const ref of outputs) forget.run(ref);
     const used = this.#stillUsed(outputs);
     for (const ref of outputs) if (!used.has(ref)) remove.run(ref);
+  }
+
+  #dropWaitingPrompts(scope: ChatDeletionScope): void {
+    const refs = Object.entries(this.#registry).flatMap(([table, entry]) => {
+      if (entry.handling !== "dropped") return [];
+      const rows = this.#database
+        .prepare(
+          `DELETE FROM ${quoted(table)} WHERE owner_id = ? AND agent_id = ?
+          RETURNING ${entry.payloads.map(quoted).join(", ")}`,
+        )
+        .all(scope.ownerId, scope.agentId) as Record<string, string | null>[];
+      return rows.flatMap((row) => Object.values(row).filter((ref) => ref !== null));
+    });
+    const used = this.#stillUsed(refs);
+    const remove = this.#database.prepare("DELETE FROM payloads WHERE ref = ?");
+    for (const ref of refs) if (!used.has(ref)) remove.run(ref);
   }
 
   #purgeMemories(deletionId: string): readonly string[] {

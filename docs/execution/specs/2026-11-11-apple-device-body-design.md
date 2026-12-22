@@ -101,7 +101,7 @@ implements: "docs/adr/0258-each-apple-device-plays-to-its-strength.md"
 不包括：
 
 - 自定义键盘（Andy 已定先不做）。
-- 按量付费的实时语音模型（和“禁用贵模型”冲突）。传输层留了位置。
+- 按 token 付费的实时语音模型（和“禁用贵模型”冲突）。语音对话另见 [ADR 0365](../../adr/0365-talk-with-himawari-in-full-duplex-voice-through-an-open-voice-front.md)。
 - 平台做不到的：iPhone 和手表在后台自己打开麦克风、通话录音、直接读别的 App 的通知和界面、不经主人确认发短信。绕路的办法见 `/mnt/project-files/ambient-sensing/integrated-plan.md` 第 10 节。
 - 多人的开通流程本身（由 [ADR 0234](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0234-one-program-per-person-database-file.md) 和“多人使用”线程管：一套程序、一个网址、每人一个数据库文件）；这里只保证设备接口能按设备找到是谁，见[设备身份和配对](#identity)。
 

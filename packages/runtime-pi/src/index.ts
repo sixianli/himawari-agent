@@ -1,4 +1,9 @@
 export {
+  type CacheKeepaliveSnapshot,
+  cacheKeepaliveDelayMs,
+  cacheKeepaliveLateAfterMs,
+} from "./cache-keepalive.js";
+export {
   compactionTriggerTokens,
   toolResultClearingTriggerTokens,
 } from "./compaction-prefix.js";
@@ -48,6 +53,8 @@ export {
 } from "./pi-model-transport.js";
 export {
   type AuthorizedPiResources,
+  type CacheWarmInput,
+  type CacheWarmOutcome,
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
   type PiModelBinding,

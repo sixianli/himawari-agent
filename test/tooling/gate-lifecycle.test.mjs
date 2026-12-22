@@ -130,7 +130,6 @@ vi.mock("../../scripts/ci/verify-artifact.mjs", () => ({
   verifyArtifact: async () => ({}),
 }));
 
-import { aggregate, readReportEnvelopes } from "../../scripts/ci/aggregate.mjs";
 import { createContext } from "../../scripts/ci/context.mjs";
 import {
   expectedMembers,
@@ -138,7 +137,7 @@ import {
   githubExpression,
   readJson,
 } from "../../scripts/ci/contracts.mjs";
-import { decodeGate } from "../../scripts/ci/gate-log.mjs";
+import { packResult } from "../../scripts/ci/member-report.mjs";
 import { publish, publishQuality } from "../../scripts/ci/publish.mjs";
 import { reportEntry } from "../../scripts/ci/run.mjs";
 
@@ -229,10 +228,13 @@ function gateFixture(event = "workflow_dispatch") {
   const policy = readJson(path.join(state.root, "ci/policy.json")),
     lock = readJson(path.join(state.root, "ci/toolchain-lock.json"));
   const identity = { ...context, event };
-  const reports = path.join(state.root, ".ci-output/reports"),
-    gate = path.join(state.root, ".ci-output/source-gate");
+  const needs = Object.fromEntries(
+    policy.checks
+      .filter((check) => check.id !== "required")
+      .map((check) => [check.id, { result: "success", outputs: {} }]),
+  );
   for (const { check, member } of expectedMembers(policy, event)) {
-    const output = path.join(reports, check.id, member.key),
+    const output = path.join(state.root, ".ci-output/members", check.id, member.key),
       projects = (member.projects ?? check.projects).map((id) => ({ id, counts: count() })),
       total = Math.max(1, projects.length),
       artifactPlatform = check.id === "tests" ? "linux-x64" : member.key;
@@ -247,7 +249,7 @@ function gateFixture(event = "workflow_dispatch") {
       return reportEntry(write(path.join(output, name), contents), kind, output);
     });
     const archive = items.find((item) => item.kind === "artifact");
-    write(path.join(output, "result.json"), {
+    needs[check.id].outputs[member.key] = packResult({
       schemaVersion: 1,
       checkId: check.id,
       matrixKey: member.key,
@@ -279,36 +281,7 @@ function gateFixture(event = "workflow_dispatch") {
         : [],
     });
   }
-  const needs = Object.fromEntries(
-    policy.checks
-      .filter((check) => check.id !== "required")
-      .map((check) => [check.id, { result: "success" }]),
-  );
-  const summary = aggregate({
-    policy,
-    context: identity,
-    needs,
-    reports: readReportEnvelopes(reports),
-    toolchainLock: lock,
-  });
-  expect(summary.status).toBe("passed");
-  write(path.join(gate, "context.json"), identity);
-  write(path.join(gate, "needs.json"), needs);
-  write(path.join(gate, "summary.json"), summary);
-  const metadata = {
-    id: Number(identity.runId),
-    run_attempt: identity.attempt,
-    head_sha: identity.testedSha,
-    head_branch: "main",
-    event: "push",
-    status: "completed",
-    conclusion: "success",
-    repository: { full_name: identity.repository },
-    path: ".github/workflows/ci.yml",
-    html_url: `https://github.com/${identity.repository}/actions/runs/${identity.runId}`,
-    created_at: new Date(Date.now() - 1000).toISOString(),
-  };
-  return { reports, gate, needs, identity, metadata };
+  return needs;
 }
 
 describe("publication admission is atomic and workflow-bound", { timeout: 30000 }, () => {
@@ -593,9 +566,6 @@ describe(
       ]);
       expect(process.exitCode).toBe(1);
       expect(existsSync(path.join(state.root, "tampered"))).toBe(false);
-      process.exitCode = 0;
-      await entry("run-share.mjs", ["remove"]);
-      expect(existsSync(path.join(share, "41"))).toBe(false);
     });
     it("run CLI builds once, verifies producer identity and rejects altered or ambiguous transfers", async () => {
       const common = ["--tools", path.join(state.root, "tools"), "--base", context.baseSha];
@@ -707,99 +677,45 @@ describe(
       await entry("run.mjs", []);
       expect(process.exitCode).toBe(1);
     });
-    it("required CLI writes a complete successful gate and rejects missing needs or failed jobs", async () => {
-      const f = gateFixture();
-      vi.stubEnv("CI_NEEDS", JSON.stringify(f.needs));
+    it("required CLI writes a complete successful gate and rejects missing needs, reports or failed jobs", async () => {
+      const needs = gateFixture();
+      vi.stubEnv("CI_NEEDS", JSON.stringify(needs));
       const stepSummary = path.join(state.root, "step-summary.md");
       vi.stubEnv("GITHUB_STEP_SUMMARY", stepSummary);
-      await entry("required.mjs", [
-        "--reports",
-        f.reports,
-        "--base",
-        context.baseSha,
-        "--output",
-        ".ci-output/gate",
-      ]);
+      await entry("required.mjs", ["--base", context.baseSha, "--output", ".ci-output/gate"]);
       expect(process.exitCode).toBe(0);
       expect(readJson(path.join(state.root, ".ci-output/gate/summary.json")).status).toBe("passed");
-      const printed = process.stdout.write.mock.calls.map(([text]) => String(text)).join("");
-      expect(decodeGate(printed)).toEqual({
-        context: readJson(path.join(state.root, ".ci-output/gate/context.json")),
-        summary: readJson(path.join(state.root, ".ci-output/gate/summary.json")),
-      });
+      const printed = () => process.stdout.write.mock.calls.map(([text]) => String(text)).join("");
+      expect(printed()).toMatch(/^passed: (\d+)\/\1 reports\n$/u);
       expect(readFileSync(stepSummary, "utf8")).toContain("### ci/required：通过");
       process.stdout.write.mockClear();
       const leaked = `ghp_${"C".repeat(36)}`;
       vi.stubEnv(
         "CI_NEEDS",
-        JSON.stringify({ ...f.needs, tests: { result: `cancelled ${leaked}` } }),
+        JSON.stringify({ ...needs, tests: { ...needs.tests, result: `cancelled ${leaked}` } }),
       );
-      await entry("required.mjs", ["--reports", f.reports, "--output", ".ci-output/cancelled"]);
+      await entry("required.mjs", ["--output", ".ci-output/cancelled"]);
       expect(process.exitCode).toBe(1);
-      const printedFailure = process.stdout.write.mock.calls.map(([text]) => String(text)).join("");
-      expect(JSON.stringify(decodeGate(printedFailure))).not.toContain(leaked);
+      expect(printed()).not.toContain(leaked);
       expect(readFileSync(stepSummary, "utf8")).not.toContain(leaked);
       expect(readJson(path.join(state.root, ".ci-output/cancelled/summary.json")).status).toBe(
         "failed",
       );
-      expect(
-        decodeGate(process.stdout.write.mock.calls.map(([text]) => String(text)).join("")).summary
-          .status,
-      ).toBe("failed");
+      expect(printed()).toMatch(/^failed: /u);
       expect(readFileSync(stepSummary, "utf8")).toContain("### ci/required：失败");
+      const { default: _handedOver, ...withoutStatic } = needs.static.outputs;
+      vi.stubEnv(
+        "CI_NEEDS",
+        JSON.stringify({ ...needs, static: { ...needs.static, outputs: withoutStatic } }),
+      );
+      await entry("required.mjs", ["--output", ".ci-output/missing-report"]);
+      expect(
+        readJson(path.join(state.root, ".ci-output/missing-report/summary.json")),
+      ).toMatchObject({ status: "failed", missing: ["static/default"] });
       vi.stubEnv("CI_NEEDS", "");
-      await entry("required.mjs", ["--reports", f.reports, "--output", ".ci-output/missing-needs"]);
+      await entry("required.mjs", ["--output", ".ci-output/missing-needs"]);
       expect(process.exitCode).toBe(1);
       expect(existsSync(path.join(state.root, ".ci-output/missing-needs"))).toBe(false);
-    });
-    it("export CLI revalidates a full default-branch run and metadata mode omits tokens", async () => {
-      const f = gateFixture("push"),
-        metadata = write(path.join(state.root, "metadata.json"), f.metadata);
-      await entry("export-evidence.mjs", [
-        "--metadata",
-        metadata,
-        "--reports",
-        f.reports,
-        "--gate",
-        f.gate,
-        "--output",
-        ".ci-output/handoff.json",
-      ]);
-      expect(readJson(path.join(state.root, ".ci-output/handoff.json"))).toMatchObject({
-        status: "ci_verified",
-        productQualification: "not_assessed",
-      });
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async () => ({
-          ok: true,
-          json: async () => ({ ...f.metadata, token: "must-not-persist" }),
-        })),
-      );
-      vi.stubEnv("GITHUB_REPOSITORY", f.identity.repository);
-      vi.stubEnv("GITHUB_TOKEN", "synthetic-token");
-      await entry("export-evidence.mjs", [
-        "--mode",
-        "metadata",
-        "--run-id",
-        f.identity.runId,
-        "--output",
-        ".ci-output/metadata.json",
-      ]);
-      expect(readFileSync(path.join(state.root, ".ci-output/metadata.json"), "utf8")).not.toContain(
-        "must-not-persist",
-      );
-      await entry("export-evidence.mjs", [
-        "--mode",
-        "unknown",
-        "--output",
-        ".ci-output/bad-export.json",
-      ]);
-      expect(process.exitCode).toBe(1);
-      await entry("export-evidence.mjs", []);
-      expect(process.exitCode).toBe(1);
-      await entry("export-evidence.mjs", ["--output", ".ci-output/missing-export-inputs"]);
-      expect(process.exitCode).toBe(1);
     });
   },
 );
