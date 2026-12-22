@@ -2249,11 +2249,11 @@ export async function startTenantRuntime(
         timeZone: ownerTimeZone,
         now: () => clock.now(),
         authorization: productionDeviceActionAuthorization({ ownerScope, registry: toolActions }),
-        openRequests: {
+        openRequests: deviceLateReads.opening({
           requestOpen: async (input) => {
             await applePush?.requestOpen(input);
           },
-        },
+        }),
         onReadFailed: (failure) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...failure }),
       });
