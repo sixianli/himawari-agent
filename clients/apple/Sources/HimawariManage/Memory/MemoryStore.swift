@@ -34,10 +34,14 @@ public final class MemoryStore {
             allowanceDays = book.allowanceDays
             phase = .loaded
         } catch let ManageGatewayError.rejected(_, code, _) {
-            phase = .failed(code)
+            refreshFailed(code)
         } catch {
-            phase = .failed(nil)
+            refreshFailed(nil)
         }
+    }
+
+    private func refreshFailed(_ code: String?) {
+        if phase != .loaded { phase = .failed(code) }
     }
 
     public func search(_ query: String) async throws -> [MemorySearchHit] {

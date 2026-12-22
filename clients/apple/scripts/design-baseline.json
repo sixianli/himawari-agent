@@ -328,5 +328,11 @@
     "code": "drill-in-button",
     "count": 1,
     "why": "钥匙串页面在 iPhone 和 Mac 上挂在两个不同的导航栈里，统一路由后再改"
+  },
+  {
+    "file": "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
+    "code": "empty-before-loaded",
+    "count": 2,
+    "why": "等你同意页正在 PR 1526 整页重写，读完才说“没有”由那个 PR 补上"
   }
 ]

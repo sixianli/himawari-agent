@@ -24,6 +24,9 @@ private actor UploadRecorder: DeviceTransport {
 
 private actor MemoryServer: DeviceTransport {
     private(set) var sent: [[String: JSONValue]] = []
+    private var refuses = false
+
+    func refuse(_ on: Bool) { refuses = on }
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
         if path == ManageGateway.challengePath {
@@ -31,6 +34,7 @@ private actor MemoryServer: DeviceTransport {
         }
         let body = try JSONDecoder().decode([String: JSONValue].self, from: json)
         await record(body)
+        if await refuses { return DeviceResponse(status: 503, body: Data(#"{"error":{"code":"BUSY"}}"#.utf8)) }
         switch body["type"] {
         case .string("memory.overview.read"):
             return DeviceResponse(status: 200, body: Data(Self.overview.utf8))
@@ -70,6 +74,27 @@ final class MemoryStoreTests: XCTestCase {
         let sent = await server.sent.last
         XCTAssertEqual(sent?["type"], .string("memory.search.read"))
         XCTAssertEqual(sent?["payload"], .object(["query": .string("我对什么过敏")]))
+    }
+
+    func testAFailedRefreshKeepsTheMemoriesAlreadyOnScreen() async {
+        let server = MemoryServer()
+        let store = MemoryStore(gateway: ManageGateway(transport: server, makeIdentifier: { "0123456789abcdef0123" }))
+        await store.load()
+        await server.refuse(true)
+        await store.load()
+        XCTAssertEqual(store.phase, .loaded)
+        XCTAssertEqual(store.summary(categoryLabel: { $0 }), MemorySummary(memories: 3))
+    }
+
+    func testAFirstReadThatFailsSaysSoUntilOneSucceeds() async {
+        let server = MemoryServer()
+        await server.refuse(true)
+        let store = MemoryStore(gateway: ManageGateway(transport: server, makeIdentifier: { "0123456789abcdef0123" }))
+        await store.load()
+        XCTAssertEqual(store.phase, .failed("BUSY"))
+        await server.refuse(false)
+        await store.load()
+        XCTAssertEqual(store.phase, .loaded)
     }
 
     func testBlankSearchNeverReachesTheServer() async throws {

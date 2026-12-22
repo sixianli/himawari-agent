@@ -8,6 +8,7 @@ import {
   contrastRatio,
   findContrastProblems,
   findDrillInViolations,
+  findEmptyStateViolations,
   findFontViolations,
   findPronounViolations,
   findStructureViolations,
@@ -747,6 +748,22 @@ it("catches a back action that pops whatever page is on top", () => {
   ])
     expect(findViolations(line, file).map((v) => v.code)).toEqual(["blind-pop"]);
   expect(findViolations("AppConnectionPage(name: name) { path.leave(page) }", file)).toEqual([]);
+});
+
+it("catches the allowances page that said there were none before the list had loaded", () => {
+  const file = "Sources/HimawariManage/HerAllowancesPage.swift";
+  const shipped = `                if memory.allowances.isEmpty {
+                    EmptyState(title: M.allowancesEmptyTitle, systemImage: "checkmark.shield")
+                }`;
+  expect(findEmptyStateViolations(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["empty-before-loaded", 2],
+  ]);
+  const fixed = `switch memory.phase {
+       case .loading: ProgressView()
+       case .failed: LoadFailedState(title: M.allowancesLoadFailed) { await memory.load() }
+       case .loaded: EmptyState(title: M.allowancesEmptyTitle, systemImage: "checkmark.shield")
+       }`;
+  expect(findEmptyStateViolations(fixed, file)).toEqual([]);
 });
 
 it("catches the listening page's capsule built in a static func with a fixed font size", () => {
