@@ -35,7 +35,7 @@ import {
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import { DeterministicPayloadProtector, testModelEgress } from "@himawari-agent/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProductionConversationRecall } from "../../apps/agent-service/src/production-conversation-recall.ts";
 import {
   createProductionRunMemory,
@@ -59,6 +59,7 @@ const AUTHORITY: ProductAuthorityFence = {
   fencingToken: 1,
 };
 const PROFILE = JINA_V5_SMALL_INT8_PROFILE;
+const AUTOMATIC_LOOKUP_MS = 3_000;
 const DIMENSIONS = PROFILE.dimensions[0] ?? 0;
 const FIRST = "星期四晚上在横滨陶艺教室做花瓶。";
 const LAST = "驹泽公园的跑步活动改到周日早上。";
@@ -80,6 +81,7 @@ describe("embedding one automatic lookup through the real invocation records", (
   const directories: string[] = [];
   const closers: (() => Promise<void>)[] = [];
   afterEach(async () => {
+    vi.restoreAllMocks();
     await Promise.all(closers.splice(0).map((close) => close()));
     await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
   });
@@ -415,23 +417,29 @@ describe("embedding one automatic lookup through the real invocation records", (
 
   it("[ADR-0389] stops embedding after three seconds in total and still uses the parts already done", async () => {
     let stuck = false;
+    let nowMs = 0;
+    const allowances: { readonly ms: number; readonly controller: AbortController }[] = [];
     const f = await fixture(async (input, signal) => {
       if (!stuck) return;
       if (input.endsWith(FIRST)) {
-        await new Promise((resolve) => setTimeout(resolve, 1_500));
+        nowMs += 1_500;
         return;
       }
-      await new Promise((_resolve, reject) => {
-        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-      });
+      nowMs += allowances.at(-1)?.ms ?? 0;
+      for (const { controller } of allowances)
+        controller.abort(new DOMException("allowance used up", "TimeoutError"));
+      signal.throwIfAborted();
+    });
+    vi.spyOn(performance, "now").mockImplementation(() => nowMs);
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const controller = new AbortController();
+      if (ms <= AUTOMATIC_LOOKUP_MS) allowances.push({ ms, controller });
+      return controller.signal;
     });
     stuck = true;
-    const started = performance.now();
     expect(await f.search()).toEqual(["pottery"]);
     expect(await f.recall()).toEqual([]);
-    const waited = performance.now() - started;
-    expect(waited).toBeGreaterThanOrEqual(2_900);
-    expect(waited).toBeLessThan(4_300);
+    expect([...new Set(allowances.map(({ ms }) => ms))]).toEqual([AUTOMATIC_LOOKUP_MS, 1_500]);
     expect(f.asked).toHaveLength(2);
-  }, 15_000);
+  });
 });
