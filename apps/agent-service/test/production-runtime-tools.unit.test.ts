@@ -18,6 +18,7 @@ import type {
 } from "../src/production-computer-tools.js";
 import { ConversationToolInputError } from "../src/production-conversation-tools.js";
 import { MemoryOpenInputError } from "../src/production-memory-open.js";
+import { MemoryWriteError } from "../src/production-memory-write.js";
 import { ReminderInputError } from "../src/production-reminder-writer.js";
 import {
   type ProductionRuntimeSandbox,
@@ -1724,6 +1725,50 @@ it("offers reminder tools last, runs them once per call and tells the model why 
   run.mockRejectedValueOnce(new Error("SQLITE_BUSY"));
   const broken = await tools.execute({ ...call, toolCallId: "reminder-broken" });
   expect(broken).toMatchObject({ outcome: "failed", errorCode: "REMINDER_UNAVAILABLE" });
+});
+
+it("[ADR-0374] tells the model to ask on the spot when a standing request is not confirmed, and to quote a whole sentence when the quote is cut", async () => {
+  const f = fixture();
+  const run = vi.fn();
+  const tools = new ProductionRuntimeTools({
+    ...f.options,
+    memoryWrite: {
+      tools: { run },
+      limits: { maximumWritesPerRun: 5, maximumCharacters: 500 },
+    },
+    ownerScope: { authorize: async () => OWNER_SCOPE_ALLOW },
+  });
+  await tools.listAuthorized(invocation.runId, [invocation.capabilityHandleRef]);
+  const refusal = async (code: ConstructorParameters<typeof MemoryWriteError>[0]) => {
+    run.mockRejectedValueOnce(new MemoryWriteError(code));
+    const result = await tools.execute({
+      ...invocation,
+      capabilityRef: "memory.save",
+      capabilityHandleRef: null,
+      toolCallId: `rule-${code}`,
+      arguments: { text: "以后邮件一律不推", kind: "rule", quote: "以后邮件一律不推" },
+    });
+    expect(result).toMatchObject({ outcome: "failed", errorCode: code });
+    return String(result.modelContent);
+  };
+  for (const code of [
+    "MEMORY_WRITE_RULE_NOT_CONFIRMED",
+    "MEMORY_WRITE_RULE_CHECK_UNANSWERED",
+  ] as const) {
+    const note = await refusal(code);
+    expect(note).toContain("规矩还没有动");
+    expect(note).toContain("问");
+    expect(note).not.toContain("quote 要抄");
+  }
+  for (const code of [
+    "MEMORY_WRITE_RULE_QUOTE_NOT_WHOLE",
+    "MEMORY_WRITE_RULE_NEEDS_OWNER_WORDS",
+  ] as const) {
+    const note = await refusal(code);
+    expect(note).toContain("规矩还没有动");
+    expect(note).toContain("quote 要抄用户最近消息里完整的一句");
+  }
+  expect(await refusal("MEMORY_WRITE_RUN_LIMIT")).not.toContain("规矩还没有动");
 });
 
 it("[iOS-5] offers the two perception tools last, marks outside content on read and sends only non-read device actions through the owner-scope exit", async () => {
