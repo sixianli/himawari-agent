@@ -186,6 +186,13 @@ function fakeComputers(directory, { leak = false, browserDataInMain = false } = 
       const visible = leak ? [...files.values()].includes(argv[4]) : files.has(ownerId);
       return reply({ exitCode: visible ? 1 : 0 });
     }
+    if (argv[0] === "node" && argv[1] === "--input-type=module" && stdin)
+      return reply({
+        stdout: argv[4]
+          .split(",")
+          .map((variant) => `${variant} status=200 ms=500 :: TCP_CONNECT+ SSL_CONNECT+`)
+          .join("\n"),
+      });
     if (argv[0] === "node" && argv[1] === "-e" && runtime)
       return reply({ stdout: spawnSync(process.execPath, argv.slice(1)).stdout.toString("utf8") });
     if (argv[0] === "sh" && script.includes("curl"))
@@ -3886,9 +3893,21 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
           .filter((call) => call.argv[0] !== "himawari-browser")
           .filter((call) => !call.argv.join(" ").includes("http=%{http_code}"))
           .filter((call) => !call.argv.join(" ").includes("connect=%{time_connect}"))
+          .filter((call) => call.argv[1] !== "--input-type=module")
           .filter((call) => !call.allowedDomains.includes("*"))
           .every((call) => call.allowedDomains.length === 0),
       ).toBe(true);
+      expect(
+        seen
+          .filter((call) => call.argv[1] === "--input-type=module")
+          .map((call) => [call.argv[3], call.argv[4], call.allowedDomains]),
+      ).toEqual([
+        ["https://www.google.com/", "default,small_hello,no_h2,plain_ua", ["www.google.com:443"]],
+        ["https://www.bing.com/", "default", ["www.bing.com:443"]],
+      ]);
+      for (const variant of ["default", "small_hello", "no_h2", "plain_ua"])
+        expect(child.stdout).toContain(`OPS_PROBE_CHROMIUM www.google.com ${variant} status=200`);
+      expect(child.stdout).toContain("OPS_PROBE_CHROMIUM www.bing.com default status=200");
     } finally {
       server.close();
     }
