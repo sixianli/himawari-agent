@@ -115,6 +115,9 @@ enum DemoScene: String, CaseIterable {
     case taskRounds = "next-8-tasks"
     case taskRoundSplit = "next-8-tasks-round-split"
     case taskRoundPlain = "next-8-tasks-round-plain"
+    case stepJSON = "next-8-step-json"
+    case stepWords = "next-8-step-words"
+    case stepFailed = "next-8-step-failed"
     case deletePerception = "next-7-delete-perception"
     case deletePerceptionDays = "next-7-delete-perception-days"
     case deletePerceptionEpisode = "next-7-delete-perception-episode"
@@ -139,6 +142,7 @@ enum DemoScene: String, CaseIterable {
     case chatFormat = "next-2-chat-format"
     case chatFormatStreaming = "next-2-chat-format-streaming"
     case chatRich = "next-5-chat-rich"
+    case chatJSON = "next-5-chat-json"
     case chatSelectText = "next-5-chat-select-text"
     case chatCopied = "next-5-chat-copied"
     case chatReplied = "next-5-chat-replied"
@@ -338,6 +342,14 @@ struct DemoSceneView: View {
             NavigationStack {
                 RoundPage(store: .demo(DemoChatFixtures.taskRounds()), threadId: DemoChatFixtures.osakaThreadId, runId: DemoChatFixtures.plainRunId)
             }
+        case .stepJSON:
+            DemoStepPage(.page)
+        case .stepWords:
+            DemoStepPage(.words)
+        case .stepFailed:
+            DemoStepPage(.failed)
+        case .chatJSON:
+            chat(DemoChatFixtures.json())
         case .chatReplied:
             chat(DemoChatFixtures.replied())
         case .chatReplying:

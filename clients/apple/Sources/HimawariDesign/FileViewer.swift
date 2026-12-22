@@ -160,7 +160,7 @@ public struct FileViewer: View {
                 } label: {
                     Label(FileViewerText.text("find"), systemImage: "magnifyingglass")
                 }
-                .disabled(currentURL == nil || !(current.kind.findsInPlace || current.kind == .markdown))
+                .disabled(currentURL == nil || !(current.kind.findsInPlace || current.kind.findsInSource))
                 Button {
                     copyAll()
                 } label: {
@@ -181,7 +181,7 @@ public struct FileViewer: View {
 
     @ViewBuilder
     private var modePicker: some View {
-        if current.kind.hasSourceToggle, currentURL != nil, !chromeHidden {
+        if current.kind.hasSourceToggle || (current.kind == .json && showsSource), currentURL != nil, !chromeHidden {
             Picker(FileViewerText.text("viewMode"), selection: Binding(
                 get: { showsSource },
                 set: { setsSource in
@@ -200,7 +200,7 @@ public struct FileViewer: View {
 
     private func startFind() {
         let id = current.id
-        if current.kind == .markdown, !sourceIDs.contains(id) {
+        if current.kind.findsInSource, !sourceIDs.contains(id) {
             sourceIDs.insert(id)
             Task {
                 try? await Task.sleep(for: .milliseconds(350))

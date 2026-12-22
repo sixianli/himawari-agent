@@ -66,6 +66,7 @@
 "chat.stop" = "Stop";
 "chat.stop.failed" = "Couldn’t stop it. Try again";
 "chat.option.chosen" = "You chose";
+"chat.openCode" = "Open";
 "chat.copyCode" = "Copy code";
 "chat.menu.reply" = "Reply";
 "chat.menu.copy" = "Copy";
@@ -143,8 +144,6 @@
 "tasks.step.running" = "Still working";
 "tasks.step.done" = "Done";
 "tasks.step.took" = "Took %@";
-"tasks.step.more" = "Show All";
-"tasks.step.less" = "Show Less";
 "chat.memory.cascade.changed" = "Also updated %d memories";
 "chat.memory.cascade.unsure" = "unsure about %d";
 "chat.memory.cascade.unsureOnly" = "Unsure whether to change %d memories";

@@ -316,7 +316,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(step.waitForExistence(timeout: 10), "the step of the round that used a tool cannot be opened")
         step.tap()
         XCTAssertTrue(app.texts(containing: AppStrings.text("tasks.step.output")).firstMatch.waitForExistence(timeout: 10), "the opened step does not show what came back")
-        XCTAssertTrue(app.texts(containing: AppStrings.text("tasks.step.input")).firstMatch.exists, "the opened step does not show what the tool was given")
+        XCTAssertTrue(app.texts(containing: AppStrings.text("tasks.step.input")).firstMatch.waitForExistence(timeout: 5), "the opened step does not show what the tool was given")
         attachScreenshot("one step opened", app: app)
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(step.waitForExistence(timeout: 10), "going back from a step did not return to the round")

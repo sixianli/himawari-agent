@@ -204,7 +204,7 @@ struct FileChangesPage: View {
     private func expand(_ id: Int, diff: OwnerFileDiff) async {
         if afterLines == nil {
             guard let data = try? await store.content(of: diff.after) else { return }
-            afterLines = String(decoding: data, as: UTF8.self).components(separatedBy: "\n")
+            afterLines = OwnerFileDiff.lines(of: String(decoding: data, as: UTF8.self), count: diff.afterLineCount)
         }
         expanded.insert(id)
     }

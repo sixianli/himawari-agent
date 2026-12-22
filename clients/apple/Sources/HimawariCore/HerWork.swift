@@ -432,6 +432,12 @@ public struct OwnerFileDiff: Decodable, Sendable, Equatable {
         try gatewayPayload(OwnerFileDiff.self, from: data)
     }
 
+    public static func lines(of text: String, count: Int) -> [String]? {
+        [text, JSONNode.laidOut(text)].lazy.compactMap { $0?.components(separatedBy: "\n") }.first {
+            $0.count - ($0.last == "" ? 1 : 0) == count
+        }
+    }
+
     public func rows(expanded: Set<Int>, afterLines: [String]?) -> [Row] {
         guard kind == .lines else { return [] }
         return Self.rows(hunks: hunks, beforeLineCount: beforeLineCount, afterLineCount: afterLineCount, expanded: expanded) { _, newNumber in

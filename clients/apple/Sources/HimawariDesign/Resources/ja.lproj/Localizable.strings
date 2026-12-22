@@ -32,3 +32,16 @@
 "accessState.systemDenied" = "iOS で未許可";
 "accessState.paused" = "一時停止中";
 "accessState.unsupported" = "サーバーが未対応";
+"content.look" = "表示方法";
+"content.readable" = "読みやすく";
+"content.raw" = "元のデータ";
+"content.origin" = "取得元の情報";
+"content.yes" = "はい";
+"content.no" = "いいえ";
+"content.item" = "%d 件目";
+"content.count" = "%d 件";
+"content.copy" = "コピー";
+"content.copied" = "コピーしました";
+"content.cut" = "長すぎるため、最初の部分だけを表示しています。";
+"content.more" = "すべて表示";
+"content.less" = "閉じる";

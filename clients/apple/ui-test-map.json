@@ -465,6 +465,16 @@
       "uncovered": "只显示没有往来记录的子线程，没有可操作的东西；子线程的点开和往来记录由上面一行的测试操作"
     },
     {
+      "feature": "步骤页和聊天里的 JSON：先给看得懂的，再给能折叠的原始数据（ADR 0385）",
+      "scenes": ["next-8-step-json", "next-8-step-words", "next-8-step-failed", "next-5-chat-json"],
+      "checks": "网页步骤先出正文、作者、喜欢，“从哪来的”单独一组，给模型看的提醒和分页字段、花括号都不出现；切到“原始数据”后字段一个不少，套在字符串里的 JSON 也拆开了，点“复制”变成“已复制”；结果只是几个字的步骤没有“原始数据”；聊天里挤成一行的 JSON 自动分行，能点开看两种样子，不是 JSON 的代码块没有这个按钮",
+      "tests": [
+        "HimawariUITests/BackgroundWorkTests/testAStepShowsTheContentFirstAndTheRawDataAsATreeThatFolds",
+        "HimawariUITests/BackgroundWorkTests/testAStepWhoseResultIsPlainWordsOffersNoRawData",
+        "HimawariUITests/ChatMessageMenuTests/testJSONInAnAnswerIsLaidOutAndOpensInTheSameTwoLooks"
+      ]
+    },
+    {
       "feature": "任务列表和每一轮的过程、子任务树（ADR 0337）",
       "scenes": ["next-8-tasks", "next-8-tasks-round-split", "next-8-tasks-round-plain"],
       "checks": "任务列表每轮用模型起的标题，没起好的用原话开头，开过子任务的轮写“拆成 N 个子任务”、没开的不写；开过子任务的轮按“这一轮的步骤”和“收到…交回后”分段，子任务挂在开它的那一步下面、点进去是子任务页；没开子任务的轮只有步骤，没有子任务行和交回段",

@@ -189,4 +189,12 @@ import Testing
             #expect(diff.rows(expanded: [0], afterLines: []).isEmpty)
         }
     }
+
+    @Test func theUnchangedLinesOfAPackedJSONFileAreTheOnesTheServerCompared() {
+        let packed = #"{"a":1,"b":[2,3]}"#
+        #expect(OwnerFileDiff.lines(of: packed, count: 7)?[1] == "  \"a\": 1,")
+        #expect(OwnerFileDiff.lines(of: packed, count: 1) == [packed])
+        #expect(OwnerFileDiff.lines(of: "一\n二\n", count: 2) == ["一", "二", ""])
+        #expect(OwnerFileDiff.lines(of: packed, count: 3) == nil)
+    }
 }
