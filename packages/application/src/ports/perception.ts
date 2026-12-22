@@ -240,7 +240,12 @@ export function perceptionSearchEvidenceText(
 export const PERCEPTION_RECORD_TYPE_NAMES = Object.freeze(
   Object.keys(PERCEPTION_RECORD_TYPES) as PerceptionRecordType[],
 );
+export const PERCEPTION_RETIRED_TYPES: readonly PerceptionRecordType[] = Object.freeze([
+  "share.item",
+  "web.page",
+]);
 export const PERCEPTION_UNPRODUCED_TYPES: readonly PerceptionRecordType[] = Object.freeze([
+  ...PERCEPTION_RETIRED_TYPES,
   "camera.capture",
   "screen.text",
   "context.now_playing",
@@ -253,6 +258,12 @@ export const PERCEPTION_UNPRODUCED_TYPES: readonly PerceptionRecordType[] = Obje
 ]);
 export const PERCEPTION_PRODUCED_TYPE_NAMES: readonly PerceptionRecordType[] = Object.freeze(
   PERCEPTION_RECORD_TYPE_NAMES.filter((type) => !PERCEPTION_UNPRODUCED_TYPES.includes(type)),
+);
+export const PERCEPTION_READABLE_TYPE_NAMES: readonly PerceptionRecordType[] = Object.freeze(
+  PERCEPTION_RECORD_TYPE_NAMES.filter(
+    (type) =>
+      PERCEPTION_PRODUCED_TYPE_NAMES.includes(type) || PERCEPTION_RETIRED_TYPES.includes(type),
+  ),
 );
 export const PERCEPTION_PRODUCED_SENSES: readonly PerceptionSense[] = Object.freeze(
   PERCEPTION_SENSES.filter((sense) =>
@@ -431,6 +442,8 @@ export interface PerceptionConfiguration {
   readonly actionExpirySeconds: number;
   readonly actionPresenceExpirySeconds: number;
   readonly actionWaitSeconds: number;
+  readonly actionReconnectSeconds: number;
+  readonly actionRecentSeconds: number;
   readonly actionClaimBatch: number;
   readonly healthBackfillDays: number;
   readonly healthSettleHours: number;
@@ -470,6 +483,8 @@ export const PERCEPTION_CONFIGURATION_DEFAULTS: PerceptionConfiguration = Object
   actionExpirySeconds: 600,
   actionPresenceExpirySeconds: 120,
   actionWaitSeconds: 20,
+  actionReconnectSeconds: 10,
+  actionRecentSeconds: 60,
   actionClaimBatch: 20,
   healthBackfillDays: 30,
   healthSettleHours: 6,
@@ -511,6 +526,8 @@ export const PERCEPTION_CONFIGURATION_RANGES: Readonly<
   actionExpirySeconds: [30, 86_400],
   actionPresenceExpirySeconds: [30, 3600],
   actionWaitSeconds: [0, 120],
+  actionReconnectSeconds: [0, 60],
+  actionRecentSeconds: [0, 3600],
   actionClaimBatch: [1, 200],
   healthBackfillDays: [1, 366],
   healthSettleHours: [0, 48],

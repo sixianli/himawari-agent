@@ -120,9 +120,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "chat.capabilities.runtime-environment": {
-    "sha256": "e19369c7beaa718687345ef47b24aa539af4d932e3fb6346574aa4b5d6dd594b",
-    "changedIn": "ADR 0323",
-    "reason": "通用技能机制：技能全文改由 skill 工具读，不再让模型 cat 文档技能目录"
+    "sha256": "923ea5b7c73bc6bdb896ed19dd35ccb9b52805c79e5d075632e1add1970e44c4",
+    "changedIn": "ADR 0387",
+    "reason": "运行环境说明只附有变化的小节：写明整份什么时候附、每个小节以最近附上的为准"
   },
   "chat.capabilities.sandbox-commands": {
     "sha256": "f2f7b0ff50516e08b90ac64ee75acf95febe5043cc10d00e5e5bb3d0b7bbaf2f",
@@ -339,6 +339,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "chat.turn.runtime-environment-changes-marker": {
+    "sha256": "633e250bcb3e549ac67de4424588f6e1a98bd0d449ba360728ecb3cd44723f4c",
+    "changedIn": "ADR 0387",
+    "reason": "只附变了的小节时用的标记，说明没附上的小节照旧有效"
+  },
   "chat.turn.runtime-environment-marker": {
     "sha256": "8d774f874e6bda6716390596c778e1d8e7c160d0c4656ce69ca3a822bb786510",
     "changedIn": "ADR 0166",
@@ -469,6 +474,11 @@
     "changedIn": "ADR 0322 第 5 步",
     "reason": "新增“试着撤回”送进主对话的事件正文"
   },
+  "inbox.device-late-read": {
+    "sha256": "3407a1df4efaec31490d78f63d7aeeab593c343f30206acfd2c090d68e031ec0",
+    "changedIn": "I-261222-gmc4",
+    "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
+  },
   "inbox.events.ask.batch": {
     "sha256": "8ef72794e2ce6d6da2f748d97b62ab539ad88d94212283713af535f02cc32b1c",
     "changedIn": "ADR 0341 决定 5",
@@ -488,6 +498,11 @@
     "sha256": "8e5874ff6a33e92e1558199e2b57674d475df199cbf939e1484dbb4876e10ba0",
     "changedIn": "ADR 0341 决定 5",
     "reason": "外来事件轮问的是结合对用户的整体了解有没有该知道、该拿主意或能替他办的；一批事问这一批里有没有要紧的，不按整批值不值得打扰"
+  },
+  "inbox.events.preface.device-late-reads": {
+    "sha256": "19791ed26814de5a285fa50f949e49b82f3212505191a2ead643c1f7b42ea836",
+    "changedIn": "I-261222-gmc4",
+    "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
   },
   "inbox.events.preface.subthread-results": {
     "sha256": "0d06c42f51f8e2627b61ae1b8df5c0c89932c49e82ca26dca8a05e66dfb8bebe",
@@ -1083,6 +1098,11 @@
     "sha256": "0a3800ba4c99be818a5053c7e274b0b47e0851f7384a93e6aeafe9022a19935b",
     "changedIn": "提示词改版 PR③",
     "reason": "子线程有了自己的系统提示（subthreads.identity，照 Claude Code 子 agent），做事规矩从任务说明挪进去；压缩摘要按个人助理的需要重写"
+  },
+  "runtime.recalled-conversations-cleared.placeholder": {
+    "sha256": "20ff23ba263bcebfa0dc8d4c9b651f93e7f372918a282a9929044def32da96d9",
+    "changedIn": "ADR 0361",
+    "reason": "旧轮自动找回的以前对话随清理旧工具结果一起换成短条，写明是哪几段、怎么再打开"
   },
   "runtime.tool-result-cleared.placeholder": {
     "sha256": "9a68225a2df2938fcf35e9a5238129724cd67019370ac663414c724c39865311",
@@ -1954,6 +1974,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.result.device-action.awaiting-device": {
+    "sha256": "a387533eb0d1442406e9a08ceddee8a7d6a36e7473d3bb0493aa4b814b1fab03",
+    "changedIn": "I-261222-gmc4",
+    "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
+  },
   "tools.result.device-action.describe": {
     "sha256": "3806576f41cfb38ec9842f289f28f26120ab4d52e169027df05cbb94d4e1ac0c",
     "changedIn": "提示词改版 PR②",
@@ -1980,9 +2005,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.queued": {
-    "sha256": "82e81641acf7faff33a8855d1f3fbd044b4d98482b8e4acb4ad8c93f0f71c652",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "332f94a6fc3ba1c8bdf653ac5cc96f1e498585653125ddd8b7a2a7f434cde689",
+    "changedIn": "I-261222-gmc4",
+    "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
   },
   "tools.result.device-action.reason.approval-not-connected": {
     "sha256": "f0351475fddbd9067191a4d74ddf0978032d1d9bb672765be8983e41a752a9fb",
@@ -2130,9 +2155,9 @@
     "reason": "新增：提醒事项、闹钟、家庭的读动作用法，以及标成完成、控制家居时编号从哪来"
   },
   "tools.result.device-action.usage.location-current": {
-    "sha256": "6ac26c6957c6c41a3de3a2e2af03df9fbd71ac08fabee7c2de557b17651b5be0",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "522472c6e66882c2164aa7dccd03bc4094724e511c1a13ba5f8ca67d067dfddd",
+    "changedIn": "I-261222-gmc4",
+    "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
   },
   "tools.result.device-action.waiting-owner": {
     "sha256": "c22cdde8beb14daa8c158e308cde9f63623a2134cebd410cbb7a6afe84918090",
