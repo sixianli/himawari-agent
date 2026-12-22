@@ -108,8 +108,7 @@ public struct OutsideMark: View {
     public init() {}
 
     public var body: some View {
-        Image(systemName: "arrow.up.right")
-            .font(.footnote)
+        Icon(.arrowUpRight, size: DesignTokens.IconSize.chevron)
             .foregroundStyle(Color.hmMuted)
             .accessibilityHidden(true)
     }

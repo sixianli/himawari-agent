@@ -688,7 +688,9 @@ export const threadExecutionRecordSchema = object({
   output: displayText,
   activity: displayText,
   activityIcon: displayText,
-  fields: array(object({ key: displayText, label: displayText, role: enumeration(STEP_FIELD_ROLES) })),
+  fields: array(
+    object({ key: displayText, label: displayText, role: enumeration(STEP_FIELD_ROLES) }),
+  ),
   occurredAt: timestamp,
 });
 export type ThreadExecutionRecord = InferSchema<typeof threadExecutionRecordSchema>;
