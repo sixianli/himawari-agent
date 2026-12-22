@@ -9,6 +9,8 @@ import {
   runAllChecks,
   runStep,
   STEP_TAIL_BYTES,
+  slowestSteps,
+  stepEnvironment,
   stepNames,
 } from "../../scripts/run-all-checks.mjs";
 
@@ -141,6 +143,37 @@ describe("npm run check", () => {
       "CHECK_FAILED quick exit=1",
       "CHECK_FAILED last exit=1",
     ]);
+  });
+
+  it.each([
+    ["GitHub's free Linux machine", 4, 16, 1],
+    ["an 8 GB Mac", 8, 8, 2],
+    ["a small container", 4, 2, 1],
+    ["a machine with one core", 1, 16, 1],
+  ])(
+    "steps running side by side share the cores of %s instead of each taking all of them",
+    async (_name, cpus, gib, expected) => {
+      const memoryBytes = gib * 1024 ** 3;
+      const concurrency = checkConcurrency({ cpus, memoryBytes });
+      const env = stepEnvironment(concurrency, { cpus, memoryBytes, environment: { KEPT: "yes" } });
+      expect(env).toEqual({ KEPT: "yes", VITEST_MAX_WORKERS: String(expected) });
+      expect(concurrency * Number(env.VITEST_MAX_WORKERS)).toBeLessThanOrEqual(cpus);
+      const seen = await runStep(
+        process.execPath,
+        ["-e", "process.stdout.write(process.env.VITEST_MAX_WORKERS)"],
+        { env, write: () => {} },
+      );
+      expect(seen).toEqual({ status: 0, output: String(expected) });
+    },
+  );
+
+  it("names the steps that took longest, slowest first", () => {
+    const seconds = new Map([
+      ["lint", 12.4],
+      ["check:rule-registry", 98.6],
+      ["typecheck", 40],
+    ]);
+    expect(slowestSteps(seconds, 2)).toBe("check:rule-registry=99s typecheck=40s");
   });
 
   it.each([

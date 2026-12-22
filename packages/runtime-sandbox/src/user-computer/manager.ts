@@ -11,16 +11,17 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
+import { availableParallelism } from "node:os";
 import path from "node:path";
 import { REJECTED_PATH_COMPONENT_PREFIX } from "@himawari-agent/execution-contracts";
-import { type DockerCommand, dockerCli } from "./docker-command.ts";
-import type { UserComputerConfig } from "./config.ts";
+import type { ProjectComputersConfig, UserComputerConfig } from "./config.ts";
 import {
   type ComputerDisk,
   computerDiskPaths,
   prepareComputerDisk,
   removeComputerDisk,
 } from "./disk.ts";
+import { type DockerCommand, dockerCli } from "./docker-command.ts";
 import {
   applyPendingChange,
   type DraftPaths,
@@ -41,11 +42,27 @@ import {
 import {
   ANY_PUBLIC_SITE,
   type ComputerEgress,
+  newEgressToken,
   normalizeAllowedDomains,
   openComputerEgress,
 } from "./egress.ts";
 import type { ComputerFirewall } from "./firewall.ts";
 import { computerMemoryBytes, decideAdmission, hostAvailableMemoryBytes } from "./memory.ts";
+import {
+  copyDisk,
+  copyFrozenDisk,
+  diskRoomBytes,
+  dropUnusedProjectSystems,
+  mountProjectSystem,
+  type ProjectMount,
+  prepareProjectSystem,
+  projectHome,
+  thawProjectDisk,
+  unmountProjectSystem,
+} from "./project-disk.ts";
+import { isProjectLine, type ProjectLine, projectKey, projectLineKey } from "./project-line.ts";
+import { type ProjectSubnet, projectSubnets } from "./project-network.ts";
+import { projectRelay } from "./project-relay.ts";
 import {
   BROWSER_DATA_DIRECTORY,
   BROWSER_PROFILE_DIRECTORY,
@@ -66,6 +83,7 @@ import {
   type UserComputerLiveInput,
   type UserComputerLiveStream,
   type UserComputerLiveViews,
+  type UserComputerProjects,
   type UserComputerSeedInput,
   type UserComputerSeedResult,
   type UserComputerStatus,
@@ -90,12 +108,20 @@ const RESERVED_VARIABLES = new Set([
   "no_proxy",
   "ALL_PROXY",
   "all_proxy",
+  "NODE_USE_ENV_PROXY",
 ]);
 const CAPABILITIES = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "SETUID", "SETGID", "KILL"];
 const KILL_AFTER_SECONDS = 2;
 const CLIENT_GRACE_MS = 10_000;
 const BROWSER_STOP_SECONDS = 30;
 const LIVE_LINE_LIMIT = 64 * 1024;
+const SYSTEM_COPY_MS = 10 * 60 * 1000;
+const LOCAL_ADDRESSES = "localhost,127.0.0.1,::1";
+const LINE_ENVIRONMENT = Object.freeze({
+  NO_PROXY: LOCAL_ADDRESSES,
+  no_proxy: LOCAL_ADDRESSES,
+  NODE_USE_ENV_PROXY: "1",
+});
 const LIVE_PROFILES = new Set(["owner", "public"]);
 
 async function dropHostReservedEntries(workspace: string): Promise<void> {
@@ -113,6 +139,10 @@ export function computerKey(ownerId: string, kind: UserComputerKind = "main"): s
   return kind === "main" ? ownerKey : `${ownerKey}-${kind}`;
 }
 
+const isLineKey = (key: string) => key.includes("-project-");
+
+const mebibytes = (bytes: number) => Math.max(0, Math.floor(bytes / (1024 * 1024)));
+
 async function present(file: string) {
   return lstat(file).then(
     () => true,
@@ -128,6 +158,21 @@ interface ComputerTarget {
   readonly key: string;
   readonly networkKey: string;
   readonly home: string | null;
+  readonly line: ProjectLine | null;
+}
+
+interface ComputerProfile {
+  readonly image: UserComputerConfig["image"];
+  readonly policy: string;
+  readonly limits: readonly string[];
+  readonly mounts: readonly ProjectMount[];
+  readonly command: readonly string[];
+  readonly startBytes: number;
+}
+
+interface PreparedLine {
+  readonly home: string;
+  readonly profile: ComputerProfile;
 }
 
 export function computerNames(ownerKey: string) {
@@ -152,6 +197,18 @@ interface ComputerState {
   readonly lastActivityAt: string | null;
   readonly seededFrom?: string | null;
   readonly seededAt?: string | null;
+  readonly project?: ProjectState;
+}
+
+interface ProjectState {
+  readonly line: ProjectLine;
+  readonly image: UserComputerConfig["image"];
+  readonly egressToken: string;
+}
+
+interface ProjectBase {
+  readonly image: UserComputerConfig["image"];
+  readonly keptAt: string;
 }
 
 async function resolveUnder(roots: readonly string[], candidate: string): Promise<string | null> {
@@ -217,7 +274,12 @@ function controlMode(line: string): "takeover" | "view" | null {
 }
 
 export class UserComputerManager
-  implements UserComputers, UserComputerWorkspaces, UserComputerLiveViews, UserComputerDrafts
+  implements
+    UserComputers,
+    UserComputerWorkspaces,
+    UserComputerLiveViews,
+    UserComputerDrafts,
+    UserComputerProjects
 {
   private readonly config: UserComputerConfig;
   private readonly docker: DockerCommand;
@@ -226,6 +288,7 @@ export class UserComputerManager
   private readonly availableMemoryBytes: () => Promise<number>;
   private readonly entries = new Map<string, Entry>();
   private admission: Promise<unknown> = Promise.resolve();
+  private systems: Promise<unknown> = Promise.resolve();
   private idleTimer: NodeJS.Timeout | null = null;
   private idleCheck: Promise<void> | null = null;
   private closed = false;
@@ -287,18 +350,7 @@ export class UserComputerManager
     if (input.runtime !== undefined && !runtime)
       throw new UserComputerError("COMPUTER_REQUEST_INVALID", "runtime");
     const kind = input.computer ?? "main";
-    const target: ComputerTarget =
-      input.draft === undefined
-        ? {
-            key: computerKey(input.ownerId, kind),
-            networkKey: computerKey(input.ownerId, kind),
-            home: null,
-          }
-        : {
-            key: computerDraftKey(input.ownerId, input.draft),
-            networkKey: computerOwnerKey(input.ownerId),
-            home: null,
-          };
+    const target = this.target(input, kind);
     const ownerKey = target.key;
     const entry = this.entry(ownerKey);
     entry.activeCalls++;
@@ -319,7 +371,7 @@ export class UserComputerManager
       const egress = this.entry(target.networkKey).egress;
       if (!egress) throw new UserComputerError("COMPUTER_UNAVAILABLE", "出口代理没有准备好");
       if (input.signal?.aborted) throw new UserComputerError("COMPUTER_CANCELLED");
-      const release = egress.allowlist.open(request.targets);
+      const release = target.line ? () => {} : egress.allowlist.open(request.targets);
       try {
         return await this.run(running.containerId, egress.proxyUrl, input, request);
       } finally {
@@ -332,6 +384,27 @@ export class UserComputerManager
         () => undefined,
       );
     }
+  }
+
+  private target(input: UserComputerExecInput, kind: UserComputerKind): ComputerTarget {
+    if (input.project) {
+      const line = { ownerId: input.ownerId, ...input.project };
+      return this.lineTarget(line);
+    }
+    if (input.draft !== undefined)
+      return {
+        key: computerDraftKey(input.ownerId, input.draft),
+        networkKey: computerOwnerKey(input.ownerId),
+        home: null,
+        line: null,
+      };
+    const key = computerKey(input.ownerId, kind);
+    return { key, networkKey: key, home: null, line: null };
+  }
+
+  private lineTarget(line: ProjectLine): ComputerTarget {
+    const key = projectLineKey(computerOwnerKey(line.ownerId), line.project, line.line);
+    return { key, networkKey: key, home: null, line };
   }
 
   async live(input: UserComputerLiveInput, stream: UserComputerLiveStream): Promise<void> {
@@ -348,7 +421,7 @@ export class UserComputerManager
         const container = await this.inspect(names.container);
         if (!container?.State.Running) return null;
         return this.ensureRunning(
-          { key: ownerKey, networkKey: ownerKey, home: null },
+          { key: ownerKey, networkKey: ownerKey, home: null, line: null },
           entry,
           this.now() + this.config.commandTimeoutMs,
           null,
@@ -709,6 +782,242 @@ export class UserComputerManager
     return discarded;
   }
 
+  private get projects(): ProjectComputersConfig {
+    if (!this.config.projects)
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "这台机器没有配置项目电脑");
+    return this.config.projects;
+  }
+
+  private projectLine(line: ProjectLine): ComputerTarget {
+    if (this.closed) throw new UserComputerError("COMPUTER_UNAVAILABLE", "电脑管理已关闭");
+    void this.projects;
+    if (!isProjectLine(line)) throw new UserComputerError("COMPUTER_REQUEST_INVALID", "project");
+    return this.lineTarget(line);
+  }
+
+  async resumeProjects(): Promise<readonly string[]> {
+    if (!this.config.projects) return [];
+    const resumed: string[] = [];
+    for (const container of await this.listComputers()) {
+      const key = container.Config.Labels?.[LABEL] ?? "";
+      const project = (await this.readState(key))?.project;
+      if (!project) continue;
+      await thawProjectDisk(
+        computerDiskPaths(this.config.stateDirectory, key),
+        this.config.commandTimeoutMs,
+      );
+      if (!container.State.Running) continue;
+      const entry = this.entry(key);
+      await this.withLock(entry, async () => {
+        const { gateway, subnet } = await this.ensureNetwork(
+          key,
+          computerNames(key).network,
+          project.line,
+        );
+        await this.ensureEgress(key, entry, gateway, subnet, project.line);
+      });
+      resumed.push(key);
+    }
+    await this.dropUnusedSystems();
+    return resumed;
+  }
+
+  private async dropUnusedSystems(): Promise<void> {
+    const keep = new Set<string>([this.projects.image.digest]);
+    const computers = path.join(this.config.stateDirectory, "computers");
+    for (const key of await readdir(computers).catch(() => [] as string[])) {
+      const image = (await this.readState(key))?.project?.image;
+      if (image) keep.add(image.digest);
+    }
+    const bases = path.join(this.config.stateDirectory, "projects");
+    for (const key of await readdir(bases).catch(() => [] as string[])) {
+      const base = await this.readBase(key);
+      if (base) keep.add(base.image.digest);
+    }
+    await dropUnusedProjectSystems({
+      stateDirectory: this.config.stateDirectory,
+      keep,
+      docker: (args, timeoutMs) => this.command(args, timeoutMs),
+    });
+  }
+
+  async keepProjectLine(line: ProjectLine): Promise<{ readonly kept: boolean }> {
+    const target = this.projectLine(line);
+    const entry = this.entry(target.key);
+    return this.withLock(entry, async () => {
+      const state = (await this.readState(target.key))?.project;
+      if (!state) return { kept: false };
+      if (this.config.disk.mode !== "loop")
+        throw new UserComputerError("COMPUTER_REQUEST_INVALID", "只有独立磁盘的电脑能留作起点");
+      const disk = await this.prepareDisk(target.key, this.projects.disk.sizeBytes);
+      const base = this.baseFiles(projectKey(computerOwnerKey(line.ownerId), line.project));
+      await copyFrozenDisk({
+        mountpoint: disk.home,
+        image: disk.image,
+        target: base.disk,
+        timeoutMs: this.config.admission.waitMs,
+      });
+      await writeFile(
+        base.state,
+        `${JSON.stringify({ image: state.image, keptAt: new Date(this.now()).toISOString() } satisfies ProjectBase)}\n`,
+        { mode: 0o600 },
+      );
+      return { kept: true };
+    });
+  }
+
+  async closeProjectLine(line: ProjectLine): Promise<{ readonly closed: boolean }> {
+    const target = this.projectLine(line);
+    if (!(await this.readState(target.key))) return { closed: false };
+    await this.deleteOne(target.key);
+    await this.dropUnusedSystems();
+    return { closed: true };
+  }
+
+  async closeProject(
+    project: Pick<ProjectLine, "ownerId" | "project">,
+  ): Promise<{ readonly closed: number }> {
+    this.projectLine({ ...project, line: "all" });
+    const key = projectKey(computerOwnerKey(project.ownerId), project.project);
+    const closed = await this.closeLinesUnder(key);
+    await rm(path.dirname(this.baseFiles(key).disk), { recursive: true, force: true });
+    await this.dropUnusedSystems();
+    return { closed };
+  }
+
+  private async closeLinesUnder(prefix: string): Promise<number> {
+    let closed = 0;
+    const computers = path.join(this.config.stateDirectory, "computers");
+    for (const key of await readdir(computers).catch(() => [] as string[])) {
+      if (!key.startsWith(`${prefix}-`)) continue;
+      await this.deleteOne(key);
+      closed++;
+    }
+    return closed;
+  }
+
+  private baseFiles(key: string) {
+    const root = path.join(this.config.stateDirectory, "projects", key);
+    return { disk: path.join(root, "disk.img"), state: path.join(root, "state.json") };
+  }
+
+  private async readBase(key: string): Promise<ProjectBase | null> {
+    const text = await readFile(this.baseFiles(key).state, "utf8").catch(() => null);
+    return text === null ? null : (JSON.parse(text) as ProjectBase);
+  }
+
+  private projectSystem(image: UserComputerConfig["image"]) {
+    const work = this.systems
+      .catch(() => undefined)
+      .then(async () => {
+        await this.ensureImage(image);
+        return prepareProjectSystem({
+          stateDirectory: this.config.stateDirectory,
+          image: image.digest,
+          imageRef: this.imageRef(image),
+          docker: (args, timeoutMs) => this.command(args, timeoutMs),
+          timeoutMs: SYSTEM_COPY_MS,
+        });
+      });
+    this.systems = work;
+    return work;
+  }
+
+  private async prepareLine(target: ComputerTarget & { readonly line: ProjectLine }) {
+    const { line, key } = target;
+    const settings = this.projects;
+    const files = computerDiskPaths(this.config.stateDirectory, key);
+    let state = (await this.readState(key))?.project;
+    try {
+      if (!state) {
+        const baseKey = projectKey(computerOwnerKey(line.ownerId), line.project);
+        const base = this.config.disk.mode === "loop" ? await this.readBase(baseKey) : null;
+        if (this.config.disk.mode === "loop") {
+          const room = await diskRoomBytes(this.config.stateDirectory);
+          if (room - settings.disk.reserveBytes < settings.disk.sizeBytes)
+            throw new UserComputerError(
+              "COMPUTER_WAITING_FOR_DISK",
+              `等磁盘：开一台项目电脑要 ${mebibytes(settings.disk.sizeBytes)} MiB，现在能用 ${mebibytes(room - settings.disk.reserveBytes)} MiB`,
+            );
+          await mkdir(path.dirname(files.image), { recursive: true, mode: 0o700 });
+          if (base) {
+            const partial = `${files.image}.base-partial`;
+            await copyDisk(this.baseFiles(baseKey).disk, partial, this.config.admission.waitMs);
+            await rename(partial, files.image);
+          }
+        }
+        state = {
+          line,
+          image: base?.image ?? settings.image,
+          egressToken: newEgressToken(),
+        };
+        await this.writeState(key, { project: state });
+      }
+      const disk = await this.prepareDisk(key, settings.disk.sizeBytes);
+      const system = await this.projectSystem(state.image);
+      const mounts = await mountProjectSystem({
+        disk,
+        system,
+        timeoutMs: this.config.commandTimeoutMs,
+      });
+      return {
+        home: projectHome(disk),
+        profile: this.projectProfile(state.image, mounts),
+      } satisfies PreparedLine;
+    } catch (cause) {
+      if (cause instanceof UserComputerError) throw cause;
+      throw new UserComputerError(
+        "COMPUTER_START_FAILED",
+        `准备项目电脑的磁盘失败：${cause instanceof Error ? cause.message : String(cause)}`,
+      );
+    }
+  }
+
+  private projectProfile(
+    image: UserComputerConfig["image"],
+    mounts: readonly ProjectMount[],
+  ): ComputerProfile {
+    const { resources } = this.projects;
+    const limits = [
+      "--memory",
+      String(resources.memoryBytes),
+      "--memory-swap",
+      String(resources.memoryBytes),
+      "--cpus",
+      String(availableParallelism()),
+      "--cpu-shares",
+      String(resources.cpuShares),
+      "--pids-limit",
+      String(resources.maxProcesses),
+      "--oom-score-adj",
+      String(resources.oomScoreAdjust),
+      "--shm-size",
+      String(resources.sharedMemoryBytes),
+      "--read-only",
+      "--tmpfs",
+      `/run:rw,size=${resources.runBytes},mode=0755`,
+    ];
+    const command = ["tini", "--", "sleep", "infinity"];
+    return {
+      image,
+      policy: createHash("sha256")
+        .update(
+          JSON.stringify({
+            image: image.digest,
+            runtime: this.config.runtime,
+            limits,
+            mounts: mounts.map((mount) => mount.target),
+            command,
+          }),
+        )
+        .digest("hex"),
+      limits,
+      mounts,
+      command,
+      startBytes: resources.memoryBytes,
+    };
+  }
+
   async status(): Promise<readonly UserComputerStatus[]> {
     const containers = await this.listComputers();
     const states = await Promise.all(
@@ -759,6 +1068,11 @@ export class UserComputerManager
       ownerKey,
       timeoutMs: this.config.commandTimeoutMs,
     });
+    await this.closeLinesUnder(`${ownerKey}-project`);
+    const bases = path.join(this.config.stateDirectory, "projects");
+    for (const key of await readdir(bases).catch(() => [] as string[]))
+      if (key.startsWith(`${ownerKey}-project-`))
+        await rm(path.join(bases, key), { recursive: true, force: true });
     for (const kind of USER_COMPUTER_KINDS) await this.deleteOne(computerKey(ownerId, kind));
   }
 
@@ -773,6 +1087,10 @@ export class UserComputerManager
       entry.egressHost = null;
       await this.command(["container", "rm", "--force", names.container]);
       await this.command(["network", "rm", names.network]);
+      await unmountProjectSystem(
+        computerDiskPaths(this.config.stateDirectory, ownerKey),
+        this.config.commandTimeoutMs,
+      );
       await removeComputerDisk({
         stateDirectory: this.config.stateDirectory,
         ownerKey,
@@ -867,7 +1185,19 @@ export class UserComputerManager
         error instanceof Error ? error.message : "allowedDomains",
       );
     }
-    if (targets.includes(ANY_PUBLIC_SITE) && input.computer !== "browser")
+    if (input.project !== undefined) {
+      if (!this.config.projects)
+        throw new UserComputerError("COMPUTER_REQUEST_INVALID", "这台机器没有配置项目电脑");
+      if (
+        !isProjectLine({ ownerId: input.ownerId, ...input.project }) ||
+        input.computer !== undefined ||
+        input.draft !== undefined ||
+        input.runtime !== undefined
+      )
+        throw new UserComputerError("COMPUTER_REQUEST_INVALID", "project");
+      if (targets.length !== 1 || targets[0] !== ANY_PUBLIC_SITE)
+        throw new UserComputerError("COMPUTER_REQUEST_INVALID", "allowedDomains");
+    } else if (targets.includes(ANY_PUBLIC_SITE) && input.computer !== "browser")
       throw new UserComputerError("COMPUTER_REQUEST_INVALID", "allowedDomains");
     return { deadlineMs, targets };
   }
@@ -959,12 +1289,15 @@ export class UserComputerManager
     await this.stopComputer(mainKey, main);
   }
 
-  private prepareDisk(ownerKey: string): Promise<ComputerDisk> {
+  private prepareDisk(
+    ownerKey: string,
+    sizeBytes = this.config.disk.sizeBytes,
+  ): Promise<ComputerDisk> {
     return prepareComputerDisk({
       stateDirectory: this.config.stateDirectory,
       ownerKey,
       mode: this.config.disk.mode,
-      sizeBytes: this.config.disk.sizeBytes,
+      sizeBytes,
       timeoutMs: this.config.commandTimeoutMs,
     }).catch((cause: unknown) => {
       throw new UserComputerError(
@@ -985,8 +1318,18 @@ export class UserComputerManager
       container: computerNames(ownerKey).container,
       network: computerNames(target.networkKey).network,
     };
-    const home = target.home ?? (await this.prepareDisk(ownerKey)).home;
-    const { gateway, subnet } = await this.ensureNetwork(target.networkKey, names.network);
+    const prepared = target.line
+      ? await this.prepareLine({ ...target, line: target.line })
+      : {
+          home: target.home ?? (await this.prepareDisk(ownerKey)).home,
+          profile: this.ownerProfile(),
+        };
+    const { home, profile } = prepared;
+    const { gateway, subnet } = await this.ensureNetwork(
+      target.networkKey,
+      names.network,
+      target.line,
+    );
     let container = await this.inspect(names.container);
     const labels = container?.Config.Labels ?? {};
     const mountedRuntime = labels[RUNTIME_LABEL] ?? null;
@@ -996,10 +1339,7 @@ export class UserComputerManager
         : await resolveUnder(this.config.hostPaths.runtimeRoots, mountedRuntime);
     const runtimeGone = mountedRuntime !== null && keptRuntime !== mountedRuntime;
     const runtimeChanged = runtime !== null && mountedRuntime !== runtime;
-    if (
-      container &&
-      (labels[POLICY_LABEL] !== this.policyDigest || runtimeChanged || runtimeGone)
-    ) {
+    if (container && (labels[POLICY_LABEL] !== profile.policy || runtimeChanged || runtimeGone)) {
       if (container.State.Running && entry.activeCalls > 1) {
         if (runtimeChanged)
           throw new UserComputerError(
@@ -1013,11 +1353,11 @@ export class UserComputerManager
       container = null;
     }
     if (!container) {
-      await this.ensureImage();
+      await this.ensureImage(profile.image);
       const created = await this.command([
         "container",
         "create",
-        ...this.createArguments(ownerKey, names, home, runtime ?? keptRuntime),
+        ...this.createArguments(ownerKey, names, home, runtime ?? keptRuntime, profile),
       ]);
       if (created.exitCode !== 0)
         throw new UserComputerError("COMPUTER_START_FAILED", created.stderr.trim().slice(0, 500));
@@ -1025,29 +1365,104 @@ export class UserComputerManager
       if (!container) throw new UserComputerError("COMPUTER_START_FAILED", "创建后找不到电脑");
     }
     if (!container.State.Running) {
-      await this.admit(ownerKey, deadlineMs);
+      await this.admit(ownerKey, deadlineMs, target.line ? profile.startBytes : null);
       const started = await this.command(["container", "start", container.Id]);
       if (started.exitCode !== 0)
         throw new UserComputerError("COMPUTER_START_FAILED", started.stderr.trim().slice(0, 500));
       await this.writeState(ownerKey, { lastStartedAt: new Date(this.now()) });
     }
-    const network = this.entry(target.networkKey);
-    if (!network.egress || network.egressHost !== gateway) {
-      await network.egress?.close();
-      network.egress = await openComputerEgress(gateway, subnet, this.firewall).catch(
-        (cause: unknown) => {
-          throw new UserComputerError(
-            "COMPUTER_START_FAILED",
-            `出口代理没开起来：${cause instanceof Error ? cause.message : String(cause)}`,
-          );
-        },
-      );
-      network.egressHost = gateway;
-    }
+    await this.ensureEgress(
+      target.networkKey,
+      this.entry(target.networkKey),
+      gateway,
+      subnet,
+      target.line,
+    );
     return { containerId: container.Id, gateway };
   }
 
-  private async admit(ownerKey: string, deadlineMs: number): Promise<void> {
+  private async ensureEgress(
+    key: string,
+    entry: Entry,
+    gateway: string,
+    subnet: string,
+    line: ProjectLine | null,
+  ): Promise<void> {
+    if (entry.egress && entry.egressHost === gateway) return;
+    await entry.egress?.close();
+    entry.egress = null;
+    const identity = line ? await this.projectEgress(key, entry, line) : null;
+    entry.egress = await openComputerEgress(gateway, subnet, this.firewall, identity).catch(
+      (cause: unknown) => {
+        throw new UserComputerError(
+          "COMPUTER_START_FAILED",
+          `出口代理没开起来：${cause instanceof Error ? cause.message : String(cause)}`,
+        );
+      },
+    );
+    entry.egressHost = gateway;
+    if (line) entry.egress.allowlist.open([ANY_PUBLIC_SITE]);
+  }
+
+  private async projectEgress(key: string, entry: Entry, line: ProjectLine) {
+    const token = (await this.readState(key))?.project?.egressToken;
+    if (!token) throw new UserComputerError("COMPUTER_START_FAILED", "项目电脑没有出口凭据");
+    return {
+      port: this.projects.network.proxyPort,
+      token,
+      relay: projectRelay({
+        line,
+        socketPath: this.projects.relaySocket,
+        onRequest: () => {
+          entry.activeCalls++;
+          entry.lastActivityMs = this.now();
+          return () => {
+            entry.activeCalls--;
+            entry.lastActivityMs = this.now();
+          };
+        },
+      }),
+    };
+  }
+
+  private ownerProfile(): ComputerProfile {
+    const { resources } = this.config;
+    return {
+      image: this.config.image,
+      policy: this.policyDigest,
+      limits: [
+        "--memory",
+        String(resources.memoryBytes),
+        "--memory-swap",
+        String(resources.memoryBytes),
+        "--cpus",
+        String(resources.cpus),
+        "--pids-limit",
+        String(resources.maxProcesses),
+        "--init",
+      ],
+      mounts: [],
+      command: ["sleep", "infinity"],
+      startBytes: this.config.admission.startBytes,
+    };
+  }
+
+  private async promisedToLines(running: readonly Inspected[]): Promise<number> {
+    let promised = 0;
+    for (const container of running) {
+      const key = container.Config.Labels?.[LABEL] ?? "";
+      if (!isLineKey(key)) continue;
+      const used = (await computerMemoryBytes(container.Id)) ?? 0;
+      promised += Math.max(0, this.projects.resources.memoryBytes - used);
+    }
+    return promised;
+  }
+
+  private async admit(
+    ownerKey: string,
+    deadlineMs: number,
+    lineBytes: number | null,
+  ): Promise<void> {
     const previous = this.admission;
     let release = () => {};
     this.admission = new Promise<void>((resolve) => {
@@ -1057,10 +1472,15 @@ export class UserComputerManager
     try {
       const attempts = Math.ceil(this.config.admission.waitMs / this.config.admission.pollMs);
       for (let attempt = 0; ; attempt++) {
-        const running = (await this.listComputers())
-          .filter((container) => container.State.Running)
+        const started = (await this.listComputers()).filter((container) => container.State.Running);
+        const running = started
           .map((container) => container.Config.Labels?.[LABEL] ?? "")
           .filter((key) => key && key !== ownerKey)
+          .filter(
+            (key) =>
+              !isLineKey(key) ||
+              this.now() - this.entry(key).lastActivityMs >= this.projects.keepAfterUseMs,
+          )
           .map((key) => {
             const entry = this.entry(key);
             return {
@@ -1071,8 +1491,9 @@ export class UserComputerManager
           });
         const decision = decideAdmission({
           availableBytes: await this.availableMemoryBytes(),
-          startBytes: this.config.admission.startBytes,
+          startBytes: lineBytes ?? this.config.admission.startBytes,
           reserveBytes: this.config.admission.reserveBytes,
+          promisedBytes: lineBytes === null ? 0 : await this.promisedToLines(started),
           running,
         });
         if (decision.kind === "start") return;
@@ -1094,7 +1515,7 @@ export class UserComputerManager
 
   private async stopComputer(ownerKey: string, entry: Entry) {
     const names = computerNames(ownerKey);
-    const hook = this.config.beforeStop;
+    const hook = isLineKey(ownerKey) ? null : this.config.beforeStop;
     if (hook)
       await this.command(
         [
@@ -1131,29 +1552,22 @@ export class UserComputerManager
     names: { readonly container: string; readonly network: string },
     home: string,
     runtime: string | null,
+    profile: ComputerProfile,
   ): string[] {
-    const { resources } = this.config;
     return [
       "--name",
       names.container,
       "--label",
       `${LABEL}=${ownerKey}`,
       "--label",
-      `${POLICY_LABEL}=${this.policyDigest}`,
+      `${POLICY_LABEL}=${profile.policy}`,
       "--runtime",
       this.config.runtime,
       "--network",
       names.network,
       "--hostname",
       "himawari",
-      "--memory",
-      String(resources.memoryBytes),
-      "--memory-swap",
-      String(resources.memoryBytes),
-      "--cpus",
-      String(resources.cpus),
-      "--pids-limit",
-      String(resources.maxProcesses),
+      ...profile.limits,
       "--cap-drop",
       "ALL",
       ...CAPABILITIES.flatMap((capability) => ["--cap-add", capability]),
@@ -1161,6 +1575,10 @@ export class UserComputerManager
       "no-new-privileges",
       "--mount",
       `type=bind,source=${home},target=${COMPUTER_HOME}`,
+      ...profile.mounts.flatMap((mount) => [
+        "--mount",
+        `type=bind,source=${mount.source},target=${mount.target}`,
+      ]),
       ...(runtime
         ? [
             "--label",
@@ -1173,30 +1591,27 @@ export class UserComputerManager
       `HOME=${COMPUTER_HOME}`,
       "--workdir",
       COMPUTER_HOME,
-      "--init",
-      this.imageRef(),
-      "sleep",
-      "infinity",
+      this.imageRef(profile.image),
+      ...profile.command,
     ];
   }
 
-  private imageRef() {
-    const { reference, digest } = this.config.image;
+  private imageRef({ reference, digest }: UserComputerConfig["image"]) {
     return reference === null ? digest : `${reference}@${digest}`;
   }
 
-  private async ensureImage() {
+  private async ensureImage(image: UserComputerConfig["image"]) {
     const present = await this.command([
       "image",
       "inspect",
       "--format",
       "{{.Id}}",
-      this.imageRef(),
+      this.imageRef(image),
     ]);
     if (present.exitCode === 0) return;
-    if (this.config.image.reference === null)
+    if (image.reference === null)
       throw new UserComputerError("COMPUTER_START_FAILED", "本机没有这个镜像，先在服务器上构建");
-    const pulled = await this.command(["image", "pull", this.imageRef()], 30 * 60 * 1000);
+    const pulled = await this.command(["image", "pull", this.imageRef(image)], 30 * 60 * 1000);
     if (pulled.exitCode !== 0)
       throw new UserComputerError("COMPUTER_START_FAILED", `拉镜像失败：${pulled.stderr.trim()}`);
   }
@@ -1204,21 +1619,33 @@ export class UserComputerManager
   private async ensureNetwork(
     ownerKey: string,
     network: string,
+    line: ProjectLine | null = null,
   ): Promise<{ readonly gateway: string; readonly subnet: string }> {
     let address = await this.networkAddress(network);
     if (address) return address;
-    const created = await this.command([
-      "network",
-      "create",
-      "--internal",
-      "--driver",
-      "bridge",
-      "--label",
-      `${LABEL}=${ownerKey}`,
-      network,
-    ]);
-    if (created.exitCode !== 0 && !/already exists/i.test(created.stderr))
-      throw new UserComputerError("COMPUTER_START_FAILED", created.stderr.trim().slice(0, 500));
+    const create = (chosen: ProjectSubnet | null) =>
+      this.command([
+        "network",
+        "create",
+        "--internal",
+        "--driver",
+        "bridge",
+        "--label",
+        `${LABEL}=${ownerKey}`,
+        ...(chosen ? ["--subnet", chosen.subnet, "--gateway", chosen.gateway] : []),
+        network,
+      ]);
+    let created = line === null ? await create(null) : null;
+    if (line)
+      for (const chosen of projectSubnets(this.projects.network.pool, ownerKey)) {
+        created = await create(chosen);
+        if (!/overlaps/iu.test(created.stderr)) break;
+      }
+    if (!created || (created.exitCode !== 0 && !/already exists/i.test(created.stderr)))
+      throw new UserComputerError(
+        "COMPUTER_START_FAILED",
+        (created?.stderr ?? "没有空闲的网段").trim().slice(0, 500),
+      );
     address = await this.networkAddress(network);
     if (!address) throw new UserComputerError("COMPUTER_START_FAILED", "网络没有网关地址");
     return address;
@@ -1304,8 +1731,7 @@ export class UserComputerManager
       HTTPS_PROXY: proxyUrl,
       http_proxy: proxyUrl,
       https_proxy: proxyUrl,
-      NO_PROXY: "",
-      no_proxy: "",
+      ...(input.project ? LINE_ENVIRONMENT : { NO_PROXY: "", no_proxy: "" }),
     };
     const args = [
       ...(this.config.docker.host ? ["--host", this.config.docker.host] : []),
@@ -1411,6 +1837,7 @@ export class UserComputerManager
       readonly lastActivityAt?: Date;
       readonly seededFrom?: string;
       readonly seededAt?: Date;
+      readonly project?: ProjectState;
     },
   ) {
     const current = await this.readState(ownerKey);
@@ -1420,6 +1847,9 @@ export class UserComputerManager
       lastActivityAt: change.lastActivityAt?.toISOString() ?? current?.lastActivityAt ?? null,
       seededFrom: change.seededFrom ?? current?.seededFrom ?? null,
       seededAt: change.seededAt?.toISOString() ?? current?.seededAt ?? null,
+      ...(change.project || current?.project
+        ? { project: change.project ?? (current?.project as ProjectState) }
+        : {}),
     };
     const file = this.stateFile(ownerKey);
     await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });

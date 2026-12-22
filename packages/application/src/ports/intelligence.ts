@@ -560,6 +560,7 @@ export interface RuntimeToolPort {
     runId: RunId,
     listener: (notice: RuntimeBackgroundCommandNotice) => boolean,
   ): () => void;
+  interruptBackground?(runId: RunId): void;
   listAuthorized(
     runId: RunId,
     capabilityHandleRefs: readonly string[],

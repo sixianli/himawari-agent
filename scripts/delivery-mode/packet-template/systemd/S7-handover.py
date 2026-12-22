@@ -32,6 +32,7 @@ NOT_ELIGIBLE = 10
 OLD_STILL_SERVING = 11
 HANDED_BACK = 12
 STANDBY_STEPS = {'agent': {'standby'}, 'worker': {'qualified'}}
+WARM_STEPS = {**STANDBY_STEPS, 'agent': STANDBY_STEPS['agent'] | {'memory-embedding-warm'}}
 FAILURE_TERMS = ('failed', 'failure', 'error', 'timeout', 'lost', 'quarantined', 'child_exit', 'child_error', 'retryable')
 NON_FATAL_EVENTS = frozenset({'memory.embedding_catch_up_failed', 'magpie-models.discovery_failed'})
 ENVIRONMENT = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
@@ -163,23 +164,32 @@ def generation_view(entries, request_id):
     return view
 
 
+def granted_leaving_seconds(entries, generation):
+    return max((message['waitMs'] / 1000 for _, message in entries if message and message.get('component') == 'pair-supervisor' and message.get('event') == 'pair.retire_extended' and message.get('generation') != generation), default=0)
+
+
 def wait_for(started, request_id, done, code):
     deadline = time.monotonic() + ready_budget_seconds
     while True:
-        view = generation_view(journal_since(started), request_id)
+        entries = journal_since(started)
+        view = generation_view(entries, request_id)
         if view['failures']:
             fail(code + '_FAILED:' + json.dumps(view['failures'][:3], sort_keys=True)[:600])
         if done(view):
             return view
-        if time.monotonic() > deadline:
+        if time.monotonic() > deadline + granted_leaving_seconds(entries, view['generation']):
             fail(code + '_DEADLINE_EXCEEDED')
         time.sleep(0.2)
 
 
-def standing_by(view):
+def standing_by(view, wanted=STANDBY_STEPS):
     if view['steps']['agent'] & {'state-opened', 'authority-claimed'}:
         fail('NEW_RELEASE_TOOK_OVER_BEFORE_THE_OLD_ONE_LEFT')
-    return set(view['pids']) == {'agent', 'worker'} and all(view['steps'][name] >= steps for name, steps in STANDBY_STEPS.items())
+    return set(view['pids']) == {'agent', 'worker'} and all(view['steps'][name] >= steps for name, steps in wanted.items())
+
+
+def warmed_up(view):
+    return standing_by(view, WARM_STEPS)
 
 
 def serving(view):
@@ -288,7 +298,7 @@ try:
     orchestration['publishedHelpers'] = published
     started = time.time()
     next_request = request('start-next', prefix=new_prefix, config=str(configuration))
-    standby = wait_for(started, next_request, standing_by, 'STANDBY')
+    standby = wait_for(started, next_request, warmed_up, 'STANDBY')
     orchestration['standby'] = {'generation': standby['generation'], 'pids': standby['pids'], 'steps': {name: sorted(steps) for name, steps in standby['steps'].items()}, 'seconds': round(time.time() - started, 3)}
     orchestration['snapshot'] = fallback_snapshot()
     orchestration['retireRequested'] = True

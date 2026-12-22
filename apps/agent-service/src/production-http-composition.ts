@@ -151,6 +151,7 @@ import {
   PRODUCTION_DEVICE_OPERATIONS,
   ProductionDeviceControl,
 } from "./production-device-control.js";
+import type { ProductionDeviceLateReads } from "./production-device-late-reads.js";
 import { PRODUCTION_FILES_OPERATIONS, ProductionFilesControl } from "./production-files-control.js";
 import { PRODUCTION_HOME_OPERATIONS, ProductionHomeControl } from "./production-home.js";
 import { productionInbox } from "./production-inbox-composition.js";
@@ -331,6 +332,7 @@ export interface ProductionHttpCompositionOptions {
   readonly deviceActions?: {
     readonly service: DeviceActionService;
     readonly hub: DeviceActionHub;
+    readonly lateReads?: Pick<ProductionDeviceLateReads, "registerSources" | "attach">;
   };
   readonly heldFiles?: (approval: ApprovalRequest) => Promise<void>;
   readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
@@ -434,6 +436,7 @@ export interface ProductionHttpComposition {
   readonly perception: Pick<PerceptionService, "reserveModelCost">;
   readonly ownerSettings: OwnerSettingsGatewayPort;
   listen(): Promise<string>;
+  stopInbox(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -1202,6 +1205,11 @@ export async function createProductionHttpComposition(
     approvalAnswers.registerSource(inbox.inbox.sources);
     approvalAnswers.attach(inbox.inbox);
   }
+  const lateReads = options.deviceActions?.lateReads;
+  if (mainThreadInbox && lateReads) {
+    lateReads.registerSources(inbox.inbox.sources);
+    lateReads.attach({ inbox: inbox.inbox, mainThread });
+  }
   if (mainThreadInbox && options.actionTryUndo) {
     options.actionTryUndo.registerSource(inbox.inbox.sources);
     options.actionTryUndo.attach(inbox.inbox);
@@ -1967,6 +1975,10 @@ export async function createProductionHttpComposition(
     if (request.method === "POST" && reply.statusCode < 300 && DEVICE_COMMAND_PATHS.has(path))
       searchIndexer.kick();
   });
+  const stopInbox = async () => {
+    await memoryInbox?.stop();
+    await inbox.loop?.stop();
+  };
   return Object.freeze({
     app,
     recentAuthentication,
@@ -2019,10 +2031,10 @@ export async function createProductionHttpComposition(
       threadDeletionRetry.start();
       return unixSocketPath;
     },
+    stopInbox,
     close: async () => {
       searchIndexer.stop();
-      await memoryInbox?.stop();
-      await inbox.loop?.stop();
+      await stopInbox();
       await threadDeletionRetry.stop();
       try {
         await app.close();
