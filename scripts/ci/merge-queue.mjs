@@ -77,6 +77,14 @@ export function draftRounds(checks) {
   );
 }
 
+export function newestSuiteCheck(checks, name) {
+  const newer = (a, b) => (b.check_suite?.id ?? 0) - (a.check_suite?.id ?? 0) || b.id - a.id;
+  return checks.filter((check) => check.name === name).sort(newer)[0];
+}
+
+const passesOnGithub = (check) =>
+  check.status !== "completed" || ["success", "skipped", "neutral"].includes(check.conclusion);
+
 export function supersededByNewerRun(check, run) {
   if (!run || run.status === "completed") return false;
   return !(
@@ -417,6 +425,9 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
         const passed =
           latest.conclusion === "success" || (passOnSkipped && latest.conclusion === "skipped");
         deciding.set(name, latest);
+        const seen = newestSuiteCheck(runs, name);
+        if (passed && !passesOnGithub(seen))
+          return { name, state: "failure", url: seen.html_url, hidden: true };
         return { name, state: passed ? "success" : "failure", url: latest.html_url };
       });
       const failing = states.some((entry) => entry.state === "failure");
@@ -588,6 +599,13 @@ export function blockingChecks(states) {
 
 export const describeChecks = (states) =>
   states.map((entry) => `${entry.name}=${entry.state}`).join(",");
+
+const describeHidden = (failing) => {
+  const names = failing.filter((entry) => entry.hidden).map((entry) => `\`${entry.name}\``);
+  return names.length === 0
+    ? ""
+    : `其中 ${names.join("、")} 真正那一轮已经过了，但同一个提交上更晚建的另一轮是红的（多半是草稿那一轮）；GitHub 只认最晚建的，进了候选也会被它拒绝合并。合一次最新 main 再推，换一个提交就好。`;
+};
 
 export function describeRefusal({ status, message }, evidence) {
   const lines = [`GitHub 回的原话（HTTP ${status}）：${message || "（没有内容）"}`];
@@ -805,7 +823,7 @@ export async function processQueue({
       if (failing.length > 0 && !(await github.hasComment(number, blockedMarker(head)))) {
         await github.comment(
           number,
-          `${blockedMarker(head)}\n合并队列在等这个提交上的 ${failing.map((entry) => `\`${entry.name}\`（${entry.url}）`).join("、")}，但它们的结果是失败，队列在它们变成功之前不会往下走。\`apple/iphone\` 因为 Mac 机器容量不够、排队超时被取消的，系统会自动重跑，不用处理；测试真的失败，请修好后重新推送；\`eval-integrity\` 要有人在 PR 里回复 \`/eval-ok\`。这条提示每个提交只发一次。`,
+          `${blockedMarker(head)}\n合并队列在等这个提交上的 ${failing.map((entry) => `\`${entry.name}\`（${entry.url}）`).join("、")}，但它们的结果是失败，队列在它们变成功之前不会往下走。\`apple/iphone\` 因为 Mac 机器容量不够、排队超时被取消的，系统会自动重跑，不用处理；测试真的失败，请修好后重新推送；\`eval-integrity\` 要有人在 PR 里回复 \`/eval-ok\`。${describeHidden(failing)}这条提示每个提交只发一次。`,
         );
       }
       return { skip: true };

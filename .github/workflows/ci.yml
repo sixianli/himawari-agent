@@ -367,7 +367,7 @@ jobs:
         if: ${{ always() && steps.publish.outcome == 'success' }}
         run: .ci-output/tools/bin/node scripts/ci/ci-summary.mjs --title "security/$CI_MATRIX 失败诊断" --from .ci-output/public/diagnostics --failed-logs .ci-output/public/reports
   required:
-    name: ci/required
+    name: ${{ github.event.pull_request.draft == true && 'ci/draft' || 'ci/required' }}
     if: always()
     runs-on: ubuntu-24.04
     needs:
