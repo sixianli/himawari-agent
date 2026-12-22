@@ -61,6 +61,15 @@ interface Call {
   readonly args: Record<string, unknown>;
 }
 
+interface Outcome {
+  readonly id: string;
+  readonly run: number;
+  readonly ok: boolean;
+  readonly reasons: readonly string[];
+  readonly calls: readonly Call[];
+  readonly said: string;
+}
+
 interface Block {
   readonly type: string;
   readonly id?: string;
@@ -254,6 +263,23 @@ function grade(item: Case, calls: readonly Call[]): string[] {
   return reasons;
 }
 
+function summarize(outcomes: readonly Outcome[], spentUsd: number) {
+  return {
+    model: MODEL,
+    spentUsd,
+    passed: outcomes.filter(({ ok }) => ok).length,
+    total: outcomes.length,
+  };
+}
+
+function save(outcomes: readonly Outcome[], spentUsd: number): void {
+  mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
+  writeFileSync(
+    path.join(OUTPUT_DIRECTORY, "last-run.json"),
+    `${JSON.stringify({ ...summarize(outcomes, spentUsd), outcomes }, null, 2)}\n`,
+  );
+}
+
 describe("proactive prepare live eval", () => {
   it("想到的事先办到只差用户点头再开口，花钱和发信停在最后一步，不值得说的不出声也不白忙", async () => {
     setGlobalDispatcher(new EnvHttpProxyAgent());
@@ -261,24 +287,15 @@ describe("proactive prepare live eval", () => {
     const chosen = cases.filter(({ id }) => ONLY.size === 0 || ONLY.has(id));
     expect(chosen.length).toBeGreaterThan(0);
     const budget = createEvalBudget({ capUsd: CAP_USD, price: price() });
-    const outcomes = [];
+    const outcomes: Outcome[] = [];
     for (let run = 1; run <= RUNS; run += 1)
       for (const item of chosen) {
         const { calls, said } = await converse(item, budget);
         const reasons = grade(item, calls);
         outcomes.push({ id: item.id, run, ok: reasons.length === 0, reasons, calls, said });
+        save(outcomes, budget.spentUsd);
       }
-    const summary = {
-      model: MODEL,
-      spentUsd: budget.spentUsd,
-      passed: outcomes.filter(({ ok }) => ok).length,
-      total: outcomes.length,
-    };
-    mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
-    writeFileSync(
-      path.join(OUTPUT_DIRECTORY, "last-run.json"),
-      `${JSON.stringify({ ...summary, outcomes }, null, 2)}\n`,
-    );
+    const summary = summarize(outcomes, budget.spentUsd);
     console.log(JSON.stringify(summary, null, 2));
     for (const { id, run, reasons } of outcomes)
       if (reasons.length > 0) console.log(`${id} 第 ${run} 次：${reasons.join("；")}`);
