@@ -190,6 +190,13 @@ public final class MemoryStore {
         await load()
     }
 
+    public var allowanceGroups: [AllowanceGroup] {
+        OwnerAllowance.Term.allCases.compactMap { term in
+            let kept = allowances.filter { $0.term == term }
+            return kept.isEmpty ? nil : AllowanceGroup(term: term, allowances: kept)
+        }
+    }
+
     public func revoke(_ allowance: OwnerAllowance, reason: String) async throws {
         guard let index = allowances.firstIndex(of: allowance) else { return }
         allowances.remove(at: index)

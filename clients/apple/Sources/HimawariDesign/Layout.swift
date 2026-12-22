@@ -3,6 +3,7 @@ import CoreGraphics
 public enum PageLayout {
     public static let firstGroupTop: CGFloat = 8
     public static let pictureSide: CGFloat = 130
+    public static let captionGap: CGFloat = 3
 }
 
 public enum HerLayout {

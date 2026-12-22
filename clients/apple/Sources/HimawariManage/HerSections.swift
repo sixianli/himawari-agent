@@ -46,6 +46,7 @@ public final class HerWorkspace {
     let memory: MemoryStore
     let quietHours: QuietHoursStore
     let timers: TimersStore
+    let doneActions: DoneActionsStore
     let personal: PersonalStore
     let serverStatus: ServerStatusStore
     let developer: DeveloperStore
@@ -63,6 +64,7 @@ public final class HerWorkspace {
         memory = MemoryStore(gateway: gateway)
         quietHours = QuietHoursStore(gateway: gateway)
         timers = TimersStore(gateway: gateway)
+        doneActions = DoneActionsStore(gateway: gateway)
         personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels })
         serverStatus = ServerStatusStore(gateway: gateway)
         developer = DeveloperStore(gateway: gateway)
@@ -183,7 +185,7 @@ public struct HerSectionView: View {
             VaultRootView(api: workspace.api, confirmKey: workspace.confirmKey, close: openChat)
             #endif
         case .noMoreAsking:
-            HerAllowancesPage(memory: workspace.memory, back: openChat)
+            HerAllowancesPage(memory: workspace.memory, waiting: workspace.doneActions)
         case .about:
             AboutPage(server: workspace.server, status: workspace.serverStatus, showsChangelog: true, back: openChat)
         case .developer:
@@ -209,6 +211,8 @@ public struct HerSectionView: View {
             memoryPage
         case .timers:
             TimersPage(store: workspace.timers)
+        case .allowance(let id):
+            AllowancePage(memory: workspace.memory, allowanceId: id) { path.leave(page) }
         case .notifications:
             NotificationsPage(store: workspace.quietHours) { path.leave(page) }
         case .timer(let id):

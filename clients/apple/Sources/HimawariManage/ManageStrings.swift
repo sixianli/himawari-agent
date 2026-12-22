@@ -161,34 +161,48 @@ enum M {
     static var allowancesEmpty: String {
         text("同意时选“几天内”或“以后都行”，会列在这里", ja: "承認で「数日間」や「今後ずっと」を選ぶとここに並びます", en: "Choose “a few days” or “always” when you approve")
     }
-    static var allowanceDaysTitle: String { text("“几天内都行”是几天", ja: "「数日間」は何日", en: "How many days \"a few days\" lasts") }
+    static var allowanceDaysTitle: String { text("“几天内都行”按几天算", ja: "「数日間」は何日", en: "How many days \"a few days\" lasts") }
     static func allowanceDaysValue(_ days: Int) -> String { text("\(days) 天", ja: "\(days)日", en: days == 1 ? "1 day" : "\(days) days") }
     static var allowanceDaysFailed: String { text("没改成，再试一次", ja: "変更できませんでした。もう一度試してください", en: "Couldn't change it. Try again") }
-    static var revoke: String { text("撤销", ja: "取り消す", en: "Revoke") }
     static var revokeFailed: String { text("没撤掉，再试一次", ja: "取り消せませんでした。もう一度試してください", en: "Couldn't revoke. Try again") }
     static var allowancesFoot: String {
         text("读过网页或邮件后、要花钱时，照样先问你。", ja: "ウェブやメールを読んだ後とお金を使う時は、毎回確認します。", en: "Himawari still asks after reading a web page or email, and before spending.")
     }
-    static func allowanceScope(_ allowance: OwnerAllowance) -> String {
-        let created = Timestamp.parse(allowance.createdAt)
-        let chose = created.map(pairedDay) ?? ""
-        switch allowance.allowFor {
-        case "always":
-            return text("以后都行 · \(chose)你点的", ja: "今後ずっと · \(chose)に選択", en: "Always · you chose on \(chose)")
-        case "days":
-            guard let created, let expires = allowance.expiresAt.flatMap(Timestamp.parse) else { break }
-            let days = Int((expires.timeIntervalSince(created) / 86_400).rounded())
-            let until = pairedDay(expires)
-            return text("\(days) 天内都行 · 到 \(until)", ja: "\(days)日間 · \(until)まで", en: "\(days) days · until \(until)")
-        case "this_task":
-            if let title = allowance.threadTitle {
-                return text("这件事里都行 · \(title)", ja: "この件の間 · \(title)", en: "This task · \(title)")
+    static var allowancesBeforeActing: String { text("动手前等不等你", ja: "実行前に待つか", en: "Before Acting") }
+    static var allowanceSubject: String { text("不用问你就能", ja: "聞かずにできること", en: "Can Do Without Asking") }
+    static var allowanceHowLong: String { text("管多久", ja: "いつまで", en: "Lasts") }
+    static var allowanceTask: String { text("哪件事", ja: "どの件", en: "Task") }
+    static var allowanceChosen: String { text("你点的", ja: "選択した日", en: "You chose it") }
+    static var allowanceAskAgain: String { text("以后先问我", ja: "今後は先に聞く", en: "Ask Me First From Now On") }
+    static func allowanceTerm(_ term: OwnerAllowance.Term) -> String? {
+        switch term {
+        case .always: text("以后都行", ja: "今後ずっと", en: "Always")
+        case .days: text("几天内都行", ja: "数日間", en: "For a Few Days")
+        case .thisTask: text("这件事里都行", ja: "この件の間", en: "During This Task")
+        case .other: nil
+        }
+    }
+    static func allowanceChosenOn(_ allowance: OwnerAllowance) -> String? {
+        Timestamp.parse(allowance.createdAt).map(pairedDay)
+    }
+    static func allowanceNote(_ allowance: OwnerAllowance) -> String? {
+        switch allowance.term {
+        case .days:
+            if let until = allowance.expiresAt.flatMap(Timestamp.parse).map(pairedDay) {
+                return text("到 \(until)", ja: "\(until)まで", en: "Until \(until)")
             }
-            return text("这件事里都行 · \(chose)你点的", ja: "この件の間 · \(chose)に選択", en: "This task · you chose on \(chose)")
-        default:
+        case .thisTask:
+            if let title = allowance.threadTitle { return title }
+        case .always, .other:
             break
         }
-        return text("\(chose)你点的", ja: "\(chose)に選択", en: "You chose on \(chose)")
+        return allowanceChosenOn(allowance).map { text("\($0)你点的", ja: "\($0)に選択", en: "You chose on \($0)") }
+    }
+    static func allowanceLasts(_ allowance: OwnerAllowance) -> String {
+        if allowance.term == .days, let note = allowance.expiresAt.flatMap(Timestamp.parse).map(pairedDay) {
+            return text("到 \(note)", ja: "\(note)まで", en: "Until \(note)")
+        }
+        return allowanceTerm(allowance.term) ?? allowance.allowFor
     }
 
     static func approvalsWaiting(_ count: Int) -> String {

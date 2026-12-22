@@ -225,10 +225,11 @@
       ]
     },
     {
-      "feature": "额度：每天能用多少、按天查看",
-      "scenes": ["next-3-her-allowances", "next-3-her-allowances-empty"],
-      "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",
+      "feature": "不用再问：按管多久分组、点进去收回、动手前等不等你",
+      "scenes": ["next-3-her-allowances", "next-3-her-allowances-empty", "next-3-her-allowance"],
+      "checks": "按“以后都行”“几天内都行”“这件事里都行”分组，行里没有撤销按钮；点进一条才有“以后先问我”，点了回到清单、只少这一条、空了的组不留标题；“发出前等几秒”在这一页，写着现在的秒数；没有时写“还没有”，不出空组；最大字号下能滑到最后一行（改天数和秒数要连真实服务器，还没测）",
       "tests": [
+        "HimawariUITests/SettingsPagesTests/testAllowancesAreGroupedByHowLongTheyLastAndTakenBackFromTheirOwnPage",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
     },
@@ -406,7 +407,7 @@
       ]
     },
     {
-      "feature": "做过的事：清单、撤回、试着撤回、发出前等几秒",
+      "feature": "做过的事：清单、撤回、试着撤回",
       "scenes": [
         "next-16-done-actions",
         "next-16-done-actions-empty",
@@ -418,7 +419,7 @@
         "next-16-done-action-memory",
         "next-18-done-action-file"
       ],
-      "checks": "清单每行写撤回状态，最下面有发出前等几秒；能撤的点撤回变成已撤回；发出的信和之后改过的规则没有撤回钮；空清单说没有；试着撤回后说交给 Himawari 并收起按钮；同一次交代改的记忆只占一行，写数量和主人原话，别的事仍各占一行；点进去列出每条记忆原文，单条能恢复、能全部恢复，写明为什么没先问，不再写“照你立的规则”；改过的记忆写改前原文；改过的文件右边写加删行数，点开看改了哪些行，“撤回这个文件”一点就撤回（改等待秒数要连真实服务器，还没测）",
+      "checks": "能直接撤的行不重复写“可以撤回”，撤不回、改过的才写；“发出前等几秒”不在这一页；能撤的点撤回变成已撤回；发出的信和之后改过的规则没有撤回钮；空清单说没有；试着撤回后说交给 Himawari 并收起按钮；同一次交代改的记忆只占一行，写数量和主人原话，别的事仍各占一行；点进去列出每条记忆原文，单条能恢复、能全部恢复，写明为什么没先问，不再写“照你立的规则”；改过的记忆写改前原文；改过的文件右边写加删行数，点开看改了哪些行，“撤回这个文件”一点就撤回",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testDoneActionsListEachThingWithItsUndoStateAndOneTapUndoesIt",
         "HimawariUITests/SettingsPagesTests/testDoneActionsShowOneRowPerRequestNamingEachMemoryAndRestoreOneOrAll",

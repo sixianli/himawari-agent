@@ -21,6 +21,7 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herNotifications = "next-3-her-notifications"
     case herAllowances = "next-3-her-allowances"
     case herAllowancesEmpty = "next-3-her-allowances-empty"
+    case herAllowance = "next-3-her-allowance"
     case memoryVersions = "next-4-memory-versions"
     case memoryTrash = "next-4-memory-trash"
     case memoryTidyUps = "next-13-memory-tidy-ups"
@@ -133,6 +134,8 @@ public struct ManageDemoView: View {
             her([.about])
         case .herAllowancesEmpty:
             her([.allowances], allowances: false)
+        case .herAllowance:
+            her([.allowances, .allowance("allowance:a3")])
         case .memoryVersions:
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(), opening: .memory("m5")) }
         case .memoryTrash:

@@ -34,9 +34,6 @@ struct DoneActionsPage: View {
                     }
                 }
             }
-            if !store.holdChoices.isEmpty {
-                hold
-            }
         }
         .refreshable { await store.load() }
         .task { await store.load() }
@@ -61,9 +58,9 @@ struct DoneActionsPage: View {
                 .hmType(SL.rowValue)
                 .foregroundStyle(Color.hmText)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(M.doneActionTime(entry.createdAt) + " · " + M.doneActionState(entry))
+            Text([M.doneActionTime(entry.createdAt), M.doneActionRowState(entry)].compactMap { $0 }.joined(separator: " · "))
                 .hmType(DesignTokens.TypeScale.caption)
-                .foregroundStyle(DoneActionTone.color(entry))
+                .foregroundStyle(entry.undo == .available ? Color.hmMuted : DoneActionTone.color(entry))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -86,28 +83,6 @@ struct DoneActionsPage: View {
             .padding(.vertical, SL.rowTextGap)
         }
         .accessibilityIdentifier("done-action-batch-\(batch.runId)")
-    }
-
-    private func chooseHold(_ seconds: Int) {
-        Task { @MainActor in
-            await store.setHold(seconds)
-        }
-    }
-
-    private var hold: some View {
-        Section {
-            LabeledContent(M.doneActionsHoldLabel) {
-                Text(M.doneActionsSeconds(store.holdSeconds)).foregroundStyle(Color.hmMuted)
-            }
-            SegmentPicker(
-                selection: Binding<Int>(get: { store.holdSeconds }, set: { chooseHold($0) }),
-                options: store.holdChoices.map { ($0, M.doneActionsSeconds($0)) }
-            )
-            .disabled(store.savingHold)
-            .accessibilityIdentifier("done-actions-hold")
-        } header: {
-            Text(M.doneActionsHoldGroup).foregroundStyle(Color.hmMuted)
-        }
     }
 }
 

@@ -47,6 +47,7 @@ public struct HerPage: View {
         case device(String)
         case approvals
         case allowances
+        case allowance(String)
         case timers
         case timer(String)
         case doneActions
@@ -90,6 +91,7 @@ public struct HerPage: View {
             case .device: "device"
             case .approvals: "approvals"
             case .allowances: "allowances"
+            case .allowance: "allowance"
             case .timers: "timers"
             case .timer: "timer"
             case .doneActions: "done-actions"
@@ -437,7 +439,9 @@ public struct HerPage: View {
         case .device(let id):
             DevicePage(store: settings, deviceId: id, actions: actions, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice) { path.leave(page) }
         case .allowances:
-            HerAllowancesPage(memory: memory) { path.leave(page) }
+            HerAllowancesPage(memory: memory, waiting: doneActions)
+        case .allowance(let id):
+            AllowancePage(memory: memory, allowanceId: id) { path.leave(page) }
         case .timers:
             TimersPage(store: timers)
         case .timer(let id):

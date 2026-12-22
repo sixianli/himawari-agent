@@ -193,16 +193,12 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the done-actions page has no list")
         let calendar = page.buttons["done-action-action-calendar"]
         XCTAssertTrue(calendar.waitForExistence(timeout: 5), "the calendar event has no row")
-        XCTAssertTrue(calendar.label.contains("可以撤回"), "the calendar row does not say it can be undone: \(calendar.label)")
+        XCTAssertFalse(calendar.label.contains("可以撤回"), "every row repeats that it can be undone: \(calendar.label)")
         let mail = page.buttons["done-action-action-mail"]
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(mail, in: app, swipes: 6), "the sent mail has no row")
         XCTAssertTrue(mail.label.contains("撤不回"), "the sent mail row does not say it can't be undone: \(mail.label)")
-        let longer = app.buttons["20 秒"]
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(longer, in: app, swipes: 10), "the page has no wait-before-sending choice at the bottom")
-        let holdLabel = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "发出前等几秒")).firstMatch
-        XCTAssertTrue(holdLabel.exists, "the wait-before-sending choice has no label")
-        XCTAssertTrue(app.buttons["10 秒"].isSelected, "the wait does not show the current 10 seconds")
-        XCTAssertFalse(longer.isSelected, "a wait that was not chosen shows as chosen")
+        for _ in 0..<3 { app.swipeUp() }
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "发出前等几秒")).firstMatch.exists, "the wait-before-sending setting is still at the bottom of what was done")
 
         let undo = DemoApp.launch("next-16-done-action-undo")
         let button = undo.buttons["done-action-undo"]
@@ -210,6 +206,37 @@ final class SettingsPagesTests: XCTestCase {
         button.tap()
         XCTAssertTrue(undo.staticTexts["已撤回"].waitForExistence(timeout: 5), "tapping undo did not mark the entry undone")
         XCTAssertFalse(undo.buttons["done-action-undo"].exists, "the undo button stays after undoing")
+    }
+
+    func testAllowancesAreGroupedByHowLongTheyLastAndTakenBackFromTheirOwnPage() throws {
+        let app = DemoApp.launch("next-3-her-allowances")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the page of things not asked again has no list")
+        for heading in ["以后都行", "几天内都行", "这件事里都行"] {
+            XCTAssertTrue(page.staticTexts[heading].firstMatch.waitForExistence(timeout: 5), "no group says \(heading)")
+        }
+        XCTAssertFalse(app.buttons["撤销"].exists, "a list row still carries a take-back button that is easy to hit by accident")
+        let hold = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "发出前等几秒")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(hold, in: app), "the wait before sending is not on this page")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "10 秒", "10 秒")).firstMatch.exists, "the wait does not show the current 10 seconds")
+        app.swipeDown()
+
+        let hotel = page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "在酒店网站上填入住信息")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(hotel, in: app), "the hotel task has no row")
+        XCTAssertTrue(hotel.label.contains("订酒店"), "the row does not say which task it is for: \(hotel.label)")
+        hotel.tap()
+        let ask = app.buttons["以后先问我"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 5), "an allowance cannot be taken back from its own page")
+        ask.tap()
+        XCTAssertTrue(ask.waitForNonExistence(timeout: 5), "taking an allowance back does not return to the list")
+        XCTAssertFalse(hotel.exists, "an allowance that was taken back is still listed")
+        XCTAssertFalse(page.staticTexts["这件事里都行"].exists, "an empty group keeps its heading")
+        XCTAssertTrue(page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "给 田中 发邮件")).firstMatch.exists, "taking one back removed another one")
+        app.terminate()
+
+        let empty = DemoApp.launch("next-3-her-allowances-empty")
+        XCTAssertTrue(empty.staticTexts["还没有不用再问的事"].waitForExistence(timeout: 10), "the empty page does not say there is nothing")
+        XCTAssertFalse(empty.staticTexts["以后都行"].exists, "the empty page shows a group")
     }
 
     func testDoneActionsShowOneRowPerRequestNamingEachMemoryAndRestoreOneOrAll() throws {

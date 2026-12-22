@@ -8,7 +8,6 @@ extension M {
     static var doneActionsEmpty: String { text("还没有做过的事", ja: "まだ記録はありません", en: "Nothing Yet") }
     static var doneActionsLoadMore: String { text("再往前看", ja: "さらに前を見る", en: "Show earlier") }
 
-    static var doneActionsHoldGroup: String { text("撤回", ja: "取り消し", en: "Undo") }
     static var doneActionsHoldLabel: String { text("发出前等几秒", ja: "送る前に待つ秒数", en: "Wait before sending") }
     static func doneActionsSeconds(_ seconds: Int) -> String { text("\(seconds) 秒", ja: "\(seconds) 秒", en: "\(seconds)s") }
 
@@ -22,6 +21,10 @@ extension M {
         case .withdraw: text("取消 \(count) 件还没做的事", ja: "まだの \(count) 件をやめる", en: "Stop \(count) before it happens")
         case .tryUndo: text("试着撤回 \(count) 件做过的事", ja: "\(count) 件の取り消しを試す", en: "Try to undo \(count)")
         }
+    }
+
+    static func doneActionRowState(_ entry: DoneAction) -> String? {
+        entry.undo == .available ? nil : doneActionState(entry)
     }
 
     static func doneActionState(_ entry: DoneAction) -> String {
@@ -54,7 +57,7 @@ extension M {
         case .failed:
             return text("撤回时出了错，原来的样子没动。可以过一会儿再试，或者在主对话里让 Himawari 处理。", ja: "取り消し中にエラーが起き、元の状態は変わっていません。少し待って再試行するか、メインの会話で Himawari に頼んでください。", en: "Something went wrong while undoing, and nothing was changed. Try again later, or ask Himawari in the main chat.")
         case .none where entry.state == .done:
-            return text("这件事做了就收不回来。下次想留反悔的时间，可以在“做过的事”最下面调长发出前等的秒数。", ja: "これは実行すると元に戻せません。考え直す時間がほしいときは、「やったこと」のいちばん下で送る前に待つ秒数を長くできます。", en: "Once done, this can't be taken back. To leave time to change your mind, raise the wait before sending at the bottom of this list.")
+            return text("这件事做了就收不回来。下次想留反悔的时间，可以在“设置”的“不用再问”里调长发出前等的秒数。", ja: "これは実行すると元に戻せません。考え直す時間がほしいときは、「設定」の「もう聞かないこと」で送る前に待つ秒数を長くできます。", en: "Once done, this can't be taken back. To leave time to change your mind, raise the wait before sending under Don't Ask Again in Settings.")
         default:
             return nil
         }
