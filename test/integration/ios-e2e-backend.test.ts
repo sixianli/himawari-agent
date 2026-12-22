@@ -29,7 +29,6 @@ import {
   HAND_OVER_REASON,
   HAND_OVER_REQUEST,
   HANDED_BACK,
-  LONG_REQUEST,
   NOT_FILLED,
   NOT_SENT,
   OWNER_EMAIL,
@@ -41,6 +40,7 @@ import {
   SPLIT_ACTIVITY,
   SPLIT_REQUEST,
   SPLIT_TITLE,
+  STOP_REQUEST,
   TOOL_ACTIVITY,
   TOOL_REQUEST,
   VAULT_ACTIVITY,
@@ -268,7 +268,7 @@ describe("iPhone end-to-end backend", () => {
   it("stops a long answer when the phone taps stop while it is still arriving", async () => {
     const device = await signIn();
     const thread = await mainThread(device);
-    const request = `${LONG_REQUEST} stop`;
+    const request = `${STOP_REQUEST} e2e`;
     let arriving = "";
     const shownByRun = new Map<string, Map<string, string>>();
     const stream = signed(
@@ -289,7 +289,7 @@ describe("iPhone end-to-end backend", () => {
           items.set(itemId, (items.get(itemId) ?? "").slice(0, offset) + text);
           shownByRun.set(runId, items);
         }
-      return arriving.includes(request);
+      return arriving.includes(`${ANSWER_OPENING}“${request}”`);
     });
     const message = signed(device, "POST", "/api/device/v1/messages", {
       messageId: "device-message-e2e-stop",

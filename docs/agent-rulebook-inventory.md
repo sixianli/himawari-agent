@@ -99,7 +99,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 | S-12 | 资料里没有的以前的信息，用 recall 查；查不到就说不记得，不编造 | 同上 | `chat.identity` | 软 | 尚无 | 无 |
 | S-13 | 本轮主人说的和记忆冲突，以本轮为准 | 同上 | `chat.identity` | 软 | 尚无 | 无 |
 | S-14 | 设提醒必须用 reminder_create，失败时不说“已设好”，没有这个工具时请主人去提醒页新建；写进文件不算设了提醒 | 仓库内无记载；立这条规矩的那次对话无出处（Andy 2026-11-10 说想不起来） | `chat.identity`、`tools.reminder-set`、`tool-result.reminder-*` | 软（工具返回的失败说明是程序给的） | 尚无 | 无 |
-| S-15 | “主动”：想到和主人安排、目标、偏好有关的机会、冲突、风险、下一步，先动手办到只差主人点头再开口，说清凭什么、做好了什么、还差哪一下；花钱、发给别人、删改主人已有的和外面的东西准备到最后一步就停；查不到依据的不做也不提；不值得主人操心的做完不出声 | [产品愿景](product-vision.md) 的主动原则 | `chat.identity` | 软 | 尚无 | 无 |
+| S-15 | “主动”：想到和主人安排、目标、偏好有关的机会、冲突、风险、下一步，先动手办到只差主人点头再开口，说清凭什么、做好了什么、还差哪一下；花钱、发给别人、删改主人已有的和外面的东西准备到最后一步就停；查不到依据的不做也不提；不值得主人操心的做完不出声 | [产品愿景](product-vision.md) v3.0：“等你知道时，它已经办好了一半” | `chat.identity` | 软 | 尚无 | 无 |
 | S-16 | 需要批准的操作照常调用，不要先口头问，不要绕过审批；被拒绝后不要换工具或换说法再做同一件事 | 仓库内无记载；立这条规矩的那次对话无出处（Andy 2026-11-10 说想不起来） | `chat.identity`“做事”一节；真正的拦截是程序（见 [E](#product-policy)） | 硬+软 | 尚无 | 审批相关集成测试覆盖程序部分 |
 | S-17 | 批准只对主人看到的那个动作和内容有效，改了要重新给他看 | 同上 | `chat.identity`；程序里是 `approval_hash_mismatch` | 硬+软 | 尚无 | 同上 |
 | S-18 | 没真正执行的操作不说完成，没查到的信息不说成事实；说“有结果告诉你”之前要有真会回报的机制 | 同上 | `chat.identity` | 软 | 尚无 | 无 |
@@ -126,8 +126,8 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 | 编号 | 原文 | 出处 | 生效位置 | 硬/软 | 规则类型（暂称） | 测试 |
 | --- | --- | --- | --- | --- | --- | --- |
 | M-1 | 产生：每条主人消息之后，由模型判断有没有“对 Himawari 的要求”，有就写成 `rule` 类候选。主人明确说“以后都这样”才标明确；只是这一次的纠正，或模型自己从对话里看出的习惯，标不明确，“先作为待确认的规矩，再出现一次或主人确认后才生效” | [ADR 0301](adr/0301-the-owners-rule-book.md) 背景；愿景 v2.2 附录第 10 条 | `memory.capture` 提示词；转正逻辑在 `durable-memory-service.ts`（重复出现或 `confirm` 时 `tentative` 改为 false） | 软（是否判成规则由模型决定；转正是程序） | 尚无 | `tentative-memory-capture.unit.test.ts` |
-| M-2 | 注入：每轮把有效的 `rule` 记忆放进“主人的要求”资料块，标记为“回答时照做；主人本轮另有说法时以本轮为准” | [愿景](product-vision.md) 附录第 10 条记着这条的缺口 | `owner-profile-service.ts` 的 `compose`；标记在 `chat.turn.owner-rules-marker` | 软（块是程序放的，模型是否照做是概率） | 尚无 | `owner-profile-service.unit.test.ts` |
-| M-3 | 预算：规则和档案共用 2000 字。主人打开“每次对话都带上”的记忆先占字数、永不挤掉（它们本身就超过上限时照放，并在记忆页提示）；其余的规则在前、档案在后，放不下的挤掉。被挤掉的规则那一轮模型看不到；档案记忆自 [ADR 0286](adr/0286-the-main-model-reads-and-writes-memory-itself.md) 起不再单独成块，都列在记忆清单里（清单另按 `snapshotCharacterBudget` 计字数，表头、类别行、“你还能查到的”和省略行都算在内），所以被挤掉的档案记忆模型照样能在清单里看到，挤掉它们只影响记忆页的用量提示和下面的记录。有条目被挤掉时写一条“上下文截断”决策记录（只写编号），同一组被挤掉只记一次 | 同 M-2（愿景附录第 10 条原话：“与档案共用的 2000 字预算有没有超”）、[ADR 0302](adr/0302-decision-records-and-calibration.md) | `owner-profile-service.ts` 的 `OWNER_PROFILE_CHARACTER_BUDGET` 和 `#select`；`context-formation-service.ts` 写记录 | 硬（程序会丢） | 尚无 | `owner-profile-service.unit.test.ts` 的“stays within the character budget”和 `[P2-5]`；`decision-ledger.test.ts` 的 `[P2-5]` |
+| M-2 | 注入：每轮把有效的 `rule` 记忆放进“主人的要求”资料块，标记为“回答时照做；主人本轮另有说法时以本轮为准” | [愿景 v2.5](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/docs/product-vision.md) 附录第 10 条记着这条的缺口 | `owner-profile-service.ts` 的 `compose`；标记在 `chat.turn.owner-rules-marker` | 软（块是程序放的，模型是否照做是概率） | 尚无 | `owner-profile-service.unit.test.ts` |
+| M-3 | 预算：规则和档案共用 2000 字。主人打开“每次对话都带上”的记忆先占字数、永不挤掉（它们本身就超过上限时照放，并在记忆页提示）；其余的规则在前、档案在后，放不下的挤掉。被挤掉的规则那一轮模型看不到；档案记忆自 [ADR 0286](adr/0286-the-main-model-reads-and-writes-memory-itself.md) 起不再单独成块，都列在记忆清单里（清单另按 `snapshotCharacterBudget` 计字数，表头、类别行、“你还能查到的”和省略行都算在内），所以被挤掉的档案记忆模型照样能在清单里看到，挤掉它们只影响记忆页的用量提示和下面的记录。有条目被挤掉时写一条“上下文截断”决策记录（只写编号），同一组被挤掉只记一次 | 同 M-2（愿景 v2.5 附录第 10 条原话：“与档案共用的 2000 字预算有没有超”）、[ADR 0302](adr/0302-decision-records-and-calibration.md) | `owner-profile-service.ts` 的 `OWNER_PROFILE_CHARACTER_BUDGET` 和 `#select`；`context-formation-service.ts` 写记录 | 硬（程序会丢） | 尚无 | `owner-profile-service.unit.test.ts` 的“stays within the character budget”和 `[P2-5]`；`decision-ledger.test.ts` 的 `[P2-5]` |
 | M-4 | 资格：只有状态有效、当前有效、不是待确认、没被取代的记忆才进规则块；分类不得高于本次请求的上限，也不得高于模型可见上限（[ADR 0300](adr/0300-how-memory-works-now.md) 起是敏感：公开、私有、敏感的规则会注入，受限的不会） | [ADR 0300](adr/0300-how-memory-works-now.md)（模型可见上限）、[ADR 0185](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0185-mark-passwords-and-keys-sensitive-instead-of-dropping-them.md)（密码、密钥标敏感）、[ADR 0300](adr/0300-how-memory-works-now.md)（档案挑选规则） | `owner-profile-service.ts` 的 `#select`（用 `CLASSIFICATION_RANK` 和 `model-visibility.ts` 的 `modelVisibleCeiling`） | 硬 | 尚无 | PA-2（待确认不进档案）、PA-2b（被取代、过期、非生效状态不进）、PA-2c（敏感规则只在请求上限允许时进，受限的不进） |
 | M-5 | 主人在记忆页可以手动“每次对话都带”或“不带”某条记忆，覆盖自动选择 | [ADR 0122](adr/0122-every-owner-setting-on-the-server-with-revision.md) 盘点表 | `owner-profile-service.ts` 的 `pinned`、`choices` | 硬 | 尚无 | MEM-PIN |
 
@@ -182,7 +182,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 下面都是读代码得到的事实，没有改任何行为。
 
 1. **同一条规则两处各写一份，其中 1 处不一致（已随删除消失）。** 盘点时 H-1 到 H-2 的地板规则在 `mail.judgment` 里有文字版（S-8、S-9 等），提示词写“日本官方机构（go.jp、lg.jp 等）”，程序里是四个后缀。2026-11-25 两边都已删除。
-2. **“主人定的要求”靠模型判断才存成规则，再靠预算才能被看到。** 一句话能不能变成 `rule` 记忆由模型决定（M-1），变成之后能不能进模型的视野还要过 2000 字预算（M-3）。这就是愿景附录第 10 条说的“产品承诺确定性，实现是概率性”。
+2. **“主人定的要求”靠模型判断才存成规则，再靠预算才能被看到。** 一句话能不能变成 `rule` 记忆由模型决定（M-1），变成之后能不能进模型的视野还要过 2000 字预算（M-3）。这就是愿景 v2.5 附录第 10 条说的“产品承诺确定性，实现是概率性”。
 3. **除 Gmail 外，没有一条聊天里的规矩是硬的。** S-11 到 S-24 全靠模型自觉，没有程序检查，也没有记录到决策记录里。
 4. **系统主动提醒的主人设置没有历史（迁移 0086 之前）。** 静默时段、重要发件人原先存在 `proactive_settings`，改了就覆盖。迁移 0086 起它们是规则手册里的规则，有修订号和只追加的历史；迁移之前的修改没有记录，所以 H-1 的名单内容和 H-8 的时段设置仍没有逐项出处。
 5. **地板规则的名单有两种存法。** 重要发件人名单存在数据库，主人能改；公共机构后缀现在是规则手册里的内置规则，写在代码的数据文件里，主人仍改不了也看不到，要等后续步骤的规则页。
