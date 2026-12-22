@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { pullRequestScope } from "../../scripts/ci/apple-scope.mjs";
+import { REQUIRED_NAME } from "../../scripts/ci/check-policy.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 
 const workflow = parse(
@@ -141,7 +142,7 @@ describe("合并由 GitHub 同时卡 ci/required 和 apple/iphone，ci/required 
   const read = (file) => readFileSync(path.join(repositoryRoot, file), "utf8");
   const ci = parse(read(".github/workflows/ci.yml"));
   const ruleset = read("scripts/delivery-mode/github-ruleset.sh");
-  const requiredJob = Object.values(ci.jobs).find((job) => job.name === "ci/required");
+  const requiredJob = Object.values(ci.jobs).find((job) => job.name === REQUIRED_NAME);
   const evalIntegrity = parse(read(".github/workflows/eval-integrity.yml"));
   const rehearsal = parse(read(".github/workflows/deploy-rehearsal.yml"));
   it("两种交付模式的规则集都要求这两个检查，名字和工作流里的作业名一致", () => {
@@ -152,7 +153,7 @@ describe("合并由 GitHub 同时卡 ci/required 和 apple/iphone，ci/required 
       );
       const contexts = [...block.matchAll(/"context": "([^"]+)"/gu)].map((match) => match[1]);
       expect(contexts).toEqual([
-        requiredJob.name,
+        /\|\| '([^']+)' \}\}$/u.exec(requiredJob.name)[1],
         workflow.jobs.iphone.name,
         evalIntegrity.jobs.check.name,
         rehearsal.jobs.rehearse.name,
