@@ -1,0 +1,71 @@
+import { createServer, request as send } from "node:http";
+import { connect } from "node:net";
+
+const LOOPBACK = "127.0.0.1";
+const HTTP_PORT = 80;
+
+export async function openProxyWithoutPassword({ server, username, password = "" }) {
+  const { hostname, port } = new URL(server);
+  const upstream = { host: hostname, port: Number(port) || HTTP_PORT };
+  const authorization = `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`;
+  const sockets = new Set();
+
+  const relay = createServer({ requestTimeout: 0 }, (incoming, answer) => {
+    const onward = send({
+      ...upstream,
+      agent: false,
+      method: incoming.method,
+      path: incoming.url,
+      headers: [...incoming.rawHeaders, "Proxy-Authorization", authorization],
+    });
+    onward.on("response", (response) => {
+      answer.writeHead(response.statusCode, response.statusMessage, response.rawHeaders);
+      response.on("error", () => answer.destroy());
+      response.pipe(answer);
+    });
+    onward.on("error", () => answer.destroy());
+    incoming.on("error", () => onward.destroy());
+    answer.on("close", () => onward.destroy());
+    incoming.pipe(onward);
+  });
+
+  relay.on("connection", (socket) => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
+  });
+
+  relay.on("connect", (incoming, client, head) => {
+    let reached = false;
+    const onward = connect({ ...upstream, allowHalfOpen: true, noDelay: true }, () => {
+      reached = true;
+      onward.write(
+        `CONNECT ${incoming.url} HTTP/1.1\r\nHost: ${incoming.url}\r\nProxy-Authorization: ${authorization}\r\n\r\n`,
+      );
+      onward.write(head);
+      onward.pipe(client);
+      client.pipe(onward);
+    });
+    onward.on("error", () => {
+      if (reached) client.destroy();
+      else client.end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n");
+    });
+    onward.on("close", () => {
+      if (reached) client.destroy();
+    });
+    client.on("error", () => onward.destroy());
+    client.on("close", () => onward.destroy());
+  });
+
+  await new Promise((resolve, reject) => {
+    relay.once("error", reject);
+    relay.listen(0, LOOPBACK, resolve);
+  });
+  return {
+    server: `http://${LOOPBACK}:${relay.address().port}`,
+    close: async () => {
+      const closed = new Promise((resolve) => relay.close(resolve));
+      for (const socket of sockets) socket.destroy();
+      await closed;
+    },
+  };
+}
