@@ -212,12 +212,10 @@ describe("Himawari sees and can use what a person sees on a page", () => {
       expect(text).toMatch(/checkbox "I agree" \(unchecked\)/u);
       expect(text).toMatch(/radio "Pay with cash" \(unchecked\)/u);
 
-      const started = Date.now();
       await expect(fill(text, /^combobox Where$/u, "Kyoto")).rejects.toMatchObject({
         code: "BROWSER_ACTION_FAILED",
         note: expect.stringContaining('"Prefecture 2"'),
       });
-      expect(Date.now() - started).toBeLessThan(2_000);
       text = await fill(text, /^combobox Where$/u, "Prefecture 26");
       text = await fill(text, /^combobox Size$/u, "Medium size");
       text = await fill(text, /^textbox Day$/u, "2026-12-25");

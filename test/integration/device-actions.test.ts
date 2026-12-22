@@ -25,6 +25,8 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { createDataExportTextPolicy } from "@himawari-agent/platform-node";
 import {
+  TOOL_RESULT_DEVICE_ACTION_AWAITING_DEVICE,
+  TOOL_RESULT_DEVICE_ACTION_QUEUED,
   TOOL_RESULT_DEVICE_ACTION_REASON_APPROVAL_NOT_CONNECTED,
   TOOL_RESULT_DEVICE_ACTION_REASON_DEVICE_LOST_RECORD,
   TOOL_RESULT_DEVICE_ACTION_REASON_DEVICE_POLICY,
@@ -221,6 +223,7 @@ function noWaiting(h: Harness) {
   h.perceptionConfiguration.current = {
     ...PERCEPTION_CONFIGURATION_DEFAULTS,
     actionWaitSeconds: 0,
+    actionReconnectSeconds: 0,
   };
 }
 
@@ -1048,6 +1051,7 @@ describe("[iOS-9A] review round 2: replays, failed reports and reopening stay bo
     h.perceptionConfiguration.current = {
       ...PERCEPTION_CONFIGURATION_DEFAULTS,
       actionWaitSeconds: 0,
+      actionReconnectSeconds: 0,
       actionClaimBatch: 2,
     };
     const first = await devicePost(h, client, "actions/open", {});
@@ -1074,6 +1078,7 @@ describe("[iOS-9A] review round 3: actions nobody can verify do not block the qu
     h.perceptionConfiguration.current = {
       ...PERCEPTION_CONFIGURATION_DEFAULTS,
       actionWaitSeconds: 0,
+      actionReconnectSeconds: 0,
       actionClaimBatch: 2,
     };
     const { act } = setup(h);
@@ -2619,4 +2624,148 @@ describe("[I-130] every device read goes through to the device and back, and wha
       await h.repository.close();
     },
   );
+});
+
+describe("[I-261222-gmc4] a read the device answers slowly or across a short disconnect still reaches the owner", () => {
+  const PLACE = { done: { place: "车站", accuracyMeters: 30 } };
+  const answered = () => ({ outcome: "succeeded", readBack: false, evidence: PLACE });
+
+  async function phone(waitSeconds = 1) {
+    const h = await harness();
+    h.perceptionConfiguration.current = {
+      ...PERCEPTION_CONFIGURATION_DEFAULTS,
+      actionWaitSeconds: waitSeconds,
+      actionReconnectSeconds: 3,
+    };
+    const client = await pairAndConfirm(h);
+    await supports(h, client, ["location.current", "device_reminder.create"]);
+    await addRun(h, "run-1");
+    return { h, client, ...setup(h) };
+  }
+  const where = { action: "location.current", arguments: {} };
+
+  it("waits for a phone that dropped a moment ago to come back, instead of pushing and giving up", async () => {
+    const { h, client, act } = await phone();
+    h.clock.advance(120_000);
+    h.actions.hub.listen(client.deviceId).close();
+    expect(h.actions.hub.connected(client.deviceId)).toBe(false);
+    const asking = act("run-1", where);
+    await until(async () => (await rows(h)).length === 1);
+    const back = await connectDevice(h, client, answered);
+    expect(await asking).toMatchObject({ done: true, state: "succeeded", evidence: PLACE });
+    expect(h.actions.openRequests).toEqual([]);
+    expect(h.actions.lateReads).toEqual([]);
+    await back.close();
+    await h.repository.close();
+  });
+
+  it("[reverse] a phone gone for longer than a moment is notified at once and described as offline", async () => {
+    const { h, client, act } = await phone();
+    h.clock.advance(120_000);
+    const startedAt = performance.now();
+    expect(await act("run-1", where)).toMatchObject({
+      done: false,
+      state: "queued",
+      note: TOOL_RESULT_DEVICE_ACTION_QUEUED.text,
+    });
+    expect(performance.now() - startedAt).toBeLessThan(2000);
+    expect(h.actions.openRequests.map(({ deviceId }) => deviceId)).toEqual([client.deviceId]);
+    await h.repository.close();
+  });
+
+  it("a phone that is online but slow is never described as offline, and its late answer is passed on once", async () => {
+    const { h, client, act } = await phone();
+    const device = await connectDevice(h, client);
+    expect(await act("run-1", where)).toMatchObject({
+      done: false,
+      state: "queued",
+      note: TOOL_RESULT_DEVICE_ACTION_AWAITING_DEVICE.text,
+    });
+    expect(h.actions.openRequests).toEqual([]);
+    await until(() => device.claimed.length === 1);
+    const report = () =>
+      devicePost(h, client, "actions/result", { id: device.claimed[0]?.["id"], ...answered() });
+    expect((await report()).body).toEqual({ state: "succeeded", replayed: false });
+    expect((await report()).body).toEqual({ state: "succeeded", replayed: true });
+    expect(h.actions.lateReads).toMatchObject([
+      { record: { action: "location.current", runId: "run-1" }, evidence: PLACE, reason: null },
+    ]);
+    await device.close();
+    await h.repository.close();
+  });
+
+  it("[reverse] a phone whose connection looks open but never takes the action is notified and described as offline", async () => {
+    const { h, client, act } = await phone();
+    const silent = h.actions.hub.listen(client.deviceId);
+    expect(await act("run-1", where)).toMatchObject({
+      done: false,
+      state: "queued",
+      note: TOOL_RESULT_DEVICE_ACTION_QUEUED.text,
+    });
+    expect(h.actions.openRequests.map(({ deviceId }) => deviceId)).toEqual([client.deviceId]);
+    silent.close();
+    await h.repository.close();
+  });
+
+  it("[reverse] an answer that arrives while it is still awaited, and the late answer of a change, are not passed on", async () => {
+    const { h, client, act } = await phone(5);
+    const device = await connectDevice(h, client, (delivery) =>
+      delivery["action"] === "location.current" ? answered() : undefined,
+    );
+    expect(await act("run-1", where)).toMatchObject({ done: true });
+    h.actions.authorization.current = ownerAllows(false);
+    noWaiting(h);
+    await act("run-1", { action: "device_reminder.create", arguments: { title: "买牛奶" } });
+    await until(() => device.claimed.length === 2);
+    await devicePost(h, client, "actions/result", {
+      id: device.claimed[1]?.["id"],
+      outcome: "succeeded",
+      readBack: true,
+      evidence: { reminderId: "r-1" },
+    });
+    expect(h.actions.lateReads).toEqual([]);
+    await device.close();
+    await h.repository.close();
+  });
+
+  it("asking again joins the read that is still running and waits for its answer", async () => {
+    const { h, client, act } = await phone(0);
+    const device = await connectDevice(h, client);
+    await act("run-1", where);
+    await until(() => device.claimed.length === 1);
+    h.perceptionConfiguration.current = {
+      ...h.perceptionConfiguration.current,
+      actionWaitSeconds: 5,
+    };
+    const again = act("run-1", where);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await devicePost(h, client, "actions/result", { id: device.claimed[0]?.["id"], ...answered() });
+    expect(await again).toMatchObject({ done: true, state: "succeeded", evidence: PLACE });
+    expect(await rows(h)).toHaveLength(1);
+    expect(h.actions.lateReads).toEqual([]);
+    await device.close();
+    await h.repository.close();
+  });
+
+  it("hands a read out again when the phone never got the first hand-out, and never a change", async () => {
+    const { h, client, act } = await phone(0);
+    noWaiting(h);
+    h.actions.authorization.current = ownerAllows(false);
+    await act("run-1", where);
+    await act("run-1", { action: "device_reminder.create", arguments: { title: "买牛奶" } });
+    const claim = async () =>
+      (
+        (await devicePost(h, client, "actions/claim", {})).body["actions"] as Record<
+          string,
+          unknown
+        >[]
+      )
+        .map(({ action, mode }) => `${action}:${mode}`)
+        .sort();
+    expect(await claim()).toEqual(["device_reminder.create:perform", "location.current:perform"]);
+    expect(await claim()).toEqual(["location.current:perform"]);
+    h.clock.advance(601_000);
+    expect(await claim()).not.toContain("location.current:perform");
+    await h.repository.close();
+  });
 });

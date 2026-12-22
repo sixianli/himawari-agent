@@ -258,20 +258,28 @@ describe("模拟器的推送服务 apsd 不停重连，把证书校验服务占�
     expect(booting).toEqual(
       expect.arrayContaining(["e2e.sh", "ui-review.sh", "scroll-bench.sh", "send-bench.sh"]),
     );
-    for (const name of booting.filter((name) => name !== "e2e.sh")) {
+    for (const name of booting.filter((name) => !["e2e.sh", "suite-machine.sh"].includes(name))) {
       expect(readFileSync(path.join(scripts, name), "utf8"), name).not.toContain(
         "pause-simulator-push-daemon",
       );
     }
   });
 
-  it("Apple 工作流里每次等模拟器开机完成后都暂停 apsd", () => {
-    const text = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
-    const waits = [
-      ...text.matchAll(
+  it("工作流和整套测试的机器每次等模拟器开机完成后都暂停 apsd", () => {
+    const read = (name) => readFileSync(path.join(repositoryRoot, name), "utf8");
+    for (const [name, pattern] of [
+      [
+        ".github/workflows/apple.yml",
         /xcrun simctl bootstatus "([^"]+)" -b\n\s*clients\/apple\/scripts\/pause-simulator-push-daemon\.sh "\1"/gu,
-      ),
-    ];
-    expect(waits.length).toBe(text.match(/xcrun simctl bootstatus/gu).length);
+      ],
+      [
+        "clients/apple/scripts/suite-machine.sh",
+        /xcrun simctl bootstatus "([^"]+)" -b\n"\$here\/pause-simulator-push-daemon\.sh" "\1"/gu,
+      ],
+    ]) {
+      const text = read(name);
+      const booted = text.match(/xcrun simctl bootstatus/gu).length;
+      expect([...text.matchAll(pattern)].length, name).toBe(booted);
+    }
   });
 });

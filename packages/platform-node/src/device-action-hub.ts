@@ -9,9 +9,21 @@ export function deviceActionsFrame(): string {
 export class DeviceActionHub implements DeviceActionDeliveryPort {
   readonly #listeners = new Map<string, Set<() => void>>();
   readonly #waiters = new Map<string, Set<() => void>>();
+  readonly #arrivals = new Map<string, Set<() => void>>();
+  readonly #leftAt = new Map<string, number>();
 
   connected(deviceId: string): boolean {
     return (this.#listeners.get(deviceId)?.size ?? 0) > 0;
+  }
+
+  leftWithin(deviceId: string, milliseconds: number): boolean {
+    const leftAt = this.#leftAt.get(deviceId);
+    return leftAt !== undefined && performance.now() - leftAt <= milliseconds;
+  }
+
+  async waitConnected(deviceId: string, milliseconds: number): Promise<boolean> {
+    if (!this.connected(deviceId)) await this.#wait(this.#arrivals, deviceId, milliseconds);
+    return this.connected(deviceId);
   }
 
   announce(deviceId: string): void {
@@ -19,21 +31,28 @@ export class DeviceActionHub implements DeviceActionDeliveryPort {
   }
 
   settled(actionId: string): void {
-    const waiters = this.#waiters.get(actionId);
-    this.#waiters.delete(actionId);
+    this.#release(this.#waiters, actionId);
+  }
+
+  #release(waiting: Map<string, Set<() => void>>, key: string): void {
+    const waiters = waiting.get(key);
+    waiting.delete(key);
     for (const waiter of waiters ?? []) waiter();
   }
 
   waitFor(actionId: string, milliseconds: number): Promise<void> {
+    return this.#wait(this.#waiters, actionId, milliseconds);
+  }
+
+  #wait(waiting: Map<string, Set<() => void>>, key: string, milliseconds: number): Promise<void> {
     if (milliseconds <= 0) return Promise.resolve();
     return new Promise((resolve) => {
-      const waiters = this.#waiters.get(actionId) ?? new Set();
-      this.#waiters.set(actionId, waiters);
+      const waiters = waiting.get(key) ?? new Set();
+      waiting.set(key, waiters);
       const done = () => {
         clearTimeout(timer);
         waiters.delete(done);
-        if (waiters.size === 0 && this.#waiters.get(actionId) === waiters)
-          this.#waiters.delete(actionId);
+        if (waiters.size === 0 && waiting.get(key) === waiters) waiting.delete(key);
         resolve();
       };
       const timer = setTimeout(done, milliseconds);
@@ -51,6 +70,8 @@ export class DeviceActionHub implements DeviceActionDeliveryPort {
       wake?.();
     };
     listeners.add(listener);
+    this.#leftAt.delete(deviceId);
+    this.#release(this.#arrivals, deviceId);
     return {
       next: () =>
         new Promise((resolve) => {
@@ -64,8 +85,10 @@ export class DeviceActionHub implements DeviceActionDeliveryPort {
         }),
       close: () => {
         listeners.delete(listener);
-        if (listeners.size === 0 && this.#listeners.get(deviceId) === listeners)
+        if (listeners.size === 0 && this.#listeners.get(deviceId) === listeners) {
           this.#listeners.delete(deviceId);
+          this.#leftAt.set(deviceId, performance.now());
+        }
       },
     };
   }
