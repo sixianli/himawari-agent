@@ -122,31 +122,43 @@ describe("standing requests live eval", () => {
       answer: string;
       calls: ChatToolCall[];
     }[] = [];
-    for (let run = 1; run <= RUNS; run += 1)
-      for (const item of cases) {
-        const turns = opening(item);
-        const calls: ChatToolCall[] = [];
-        const answers: string[] = [];
-        for (let step = 0; step < MAX_STEPS; step += 1) {
-          const reply = await client.reply(turns);
-          if (reply.text.trim()) answers.push(reply.text);
-          if (reply.calls.length === 0) break;
-          turns.push(reply.turn);
-          for (const call of reply.calls) {
-            calls.push(call);
-            turns.push({ role: "tool", callId: call.id, content: toolResult(call) });
+    const record = (summary: Readonly<Record<string, unknown>>) => {
+      mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
+      writeFileSync(
+        path.join(OUTPUT_DIRECTORY, "result.json"),
+        `${JSON.stringify({ gateway: client.gateway, ...summary, outcomes }, null, 2)}\n`,
+      );
+    };
+    try {
+      for (let run = 1; run <= RUNS; run += 1)
+        for (const item of cases) {
+          const turns = opening(item);
+          const calls: ChatToolCall[] = [];
+          const answers: string[] = [];
+          for (let step = 0; step < MAX_STEPS; step += 1) {
+            const reply = await client.reply(turns);
+            if (reply.text.trim()) answers.push(reply.text);
+            if (reply.calls.length === 0) break;
+            turns.push(reply.turn);
+            for (const call of reply.calls) {
+              calls.push(call);
+              turns.push({ role: "tool", callId: call.id, content: toolResult(call) });
+            }
           }
+          const answer = answers.join("\n");
+          outcomes.push({
+            id: item.id,
+            kind: item.kind,
+            run,
+            reasons: gradeStandingRequest(item, calls, answer),
+            answer,
+            calls,
+          });
         }
-        const answer = answers.join("\n");
-        outcomes.push({
-          id: item.id,
-          kind: item.kind,
-          run,
-          reasons: gradeStandingRequest(item, calls, answer),
-          answer,
-          calls,
-        });
-      }
+    } catch (error) {
+      record({ model: client.model, unfinished: String(error), spentUsd: client.budget.spentUsd });
+      throw error;
+    }
     const passed = outcomes.filter(({ reasons }) => reasons.length === 0).length;
     const summary = {
       model: client.model,
@@ -167,11 +179,7 @@ describe("standing requests live eval", () => {
         .filter(({ reasons }) => reasons.length > 0)
         .map(({ id, run, reasons }) => ({ id, run, reasons })),
     };
-    mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
-    writeFileSync(
-      path.join(OUTPUT_DIRECTORY, "result.json"),
-      `${JSON.stringify({ gateway: client.gateway, ...summary, outcomes }, null, 2)}\n`,
-    );
+    record(summary);
     if (process.env["EVAL_RESULT"])
       writeFileSync(
         process.env["EVAL_RESULT"],

@@ -12,7 +12,7 @@ import {
 } from "./eval-budget.mjs";
 
 const ATTEMPTS = 4;
-const MAX_OUTPUT_TOKENS = { chat: 4_096, messages: 16_000 } as const;
+const MAX_OUTPUT_TOKENS = { chat: 4_096, messages: 8_000 } as const;
 
 export interface ChatToolCall {
   readonly id: string;
@@ -160,7 +160,7 @@ export function chatToolClient(options: {
         model,
         max_tokens: MAX_OUTPUT_TOKENS.messages,
         cache_control: { type: "ephemeral" },
-        system: options.system,
+        system: [{ type: "text", text: options.system, cache_control: { type: "ephemeral" } }],
         tools: tools.map(({ name, description, parameters }) => ({
           name,
           description,
@@ -169,6 +169,7 @@ export function chatToolClient(options: {
         messages: sent,
       },
     );
+    if (body["stop_reason"] === "max_tokens") throw new Error("EVAL_ANSWER_CUT_AT_MAX_TOKENS");
     const blocks = (body["content"] ?? []) as Record<string, unknown>[];
     return {
       text: blocks
