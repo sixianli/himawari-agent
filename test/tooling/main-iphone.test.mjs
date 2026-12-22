@@ -13,6 +13,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseDocument } from "yaml";
 import { checkCommitMessage, checkIncidentGates } from "../../scripts/check-incident-gates.mjs";
+import { SUITE_MAC_JOBS } from "../../scripts/ci/capacity-retry.mjs";
 import {
   concludeRound,
   gitIn,
@@ -30,6 +31,7 @@ import {
   prepareRevert,
   roundSummary,
   settleRound,
+  waitingForMacs,
   whyNotReverted,
 } from "../../scripts/ci/main-iphone-settle.mjs";
 import {
@@ -588,6 +590,23 @@ describe("main-iphone.yml", () => {
     expect(workflow.jobs.parts.needs).toContain("build");
     expect(workflow.jobs.rerun.needs).toContain("parts");
     expect(workflow.jobs.locate.needs).toContain("rerun");
+  });
+
+  it("GitHub 没分到 Mac 时先不下结论，等自动重排；重排认得这里每一个占 Mac 的作业", async () => {
+    expect(mac.map(([, job]) => job.name.replace(/ \$\{\{.*/u, ""))).toEqual(SUITE_MAC_JOBS);
+    expect(workflow.jobs.verdict.permissions).toMatchObject({ actions: "read", checks: "read" });
+    const jobs = [
+      { id: 1, name: "main-iphone/part 1", conclusion: "cancelled" },
+      { id: 2, name: "main-iphone/part 2", conclusion: "success" },
+      { id: 3, name: "main-iphone/verdict", conclusion: null },
+    ];
+    const api = (message) => async (_method, endpoint) =>
+      endpoint.includes("/annotations") ? [{ message }] : { jobs };
+    const lost = "The job was not acquired by Runner of type hosted even after multiple attempts";
+    expect(await waitingForMacs({ repo: "o/r", runId: 1, api: api(lost) })).toContain(
+      "取消了 `main-iphone/part 1`，",
+    );
+    expect(await waitingForMacs({ repo: "o/r", runId: 1, api: api("被人取消") })).toBe(null);
   });
 
   it("每台开模拟器的机器都先关 Spotlight、等安静，跑端到端的装好真浏览器", () => {

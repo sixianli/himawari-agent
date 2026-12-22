@@ -8,6 +8,7 @@ import {
 } from "../../clients/apple/scripts/changelog-fragment-files.mjs";
 import { INCIDENT_DIRECTORY, readIncidentsAt } from "../check-incident-gates.mjs";
 import { addIncident, jstDate } from "../new-incident.mjs";
+import { jobsWithoutMachine } from "./capacity-retry.mjs";
 import { getJson, gh } from "./main-green.mjs";
 import {
   concludeRound,
@@ -407,6 +408,13 @@ export function rehearsedActions(log) {
   };
 }
 
+export async function waitingForMacs({ repo, runId, api }) {
+  const jobs = await jobsWithoutMachine({ repo, runId, api });
+  if (jobs.length === 0) return null;
+  return `### 整套 iPhone 测试：在等 Mac，这一轮先不下结论
+GitHub 没分到机器就取消了 ${jobs.map((job) => `\`${job.name}\``).join("、")}，\`capacity-retry\` 会自动重排这几个作业，跑完再下结论。`;
+}
+
 async function main() {
   const plan = JSON.parse(process.env.PLAN);
   const directory = process.argv[2];
@@ -419,6 +427,16 @@ async function main() {
     url: `${process.env.GITHUB_SERVER_URL}/${repo}/actions/runs/${process.env.GITHUB_RUN_ID}`,
     startedAt: process.env.ROUND_STARTED_AT || now.toISOString(),
   };
+  const write = (text, mark) => {
+    process.stdout.write(`${text}\n${mark}\n`);
+    if (process.env.GITHUB_STEP_SUMMARY)
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
+  };
+  const waiting = await waitingForMacs({ repo, runId: run.id });
+  if (waiting) {
+    write(waiting, "MAIN_IPHONE_WAITING_FOR_MACS");
+    return;
+  }
   const result = concludeRound({
     plan,
     parts: partResults(plan, directory),
@@ -440,8 +458,7 @@ async function main() {
   if (real) stateStore.save(settled.next, parent);
   const minutes = Math.round((now.getTime() - Date.parse(run.startedAt)) / 60_000);
   const text = roundSummary({ plan, result, minutes, ...settled });
-  process.stdout.write(`${text}\nMAIN_IPHONE_ROUND ${result.state} minutes=${minutes}\n`);
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
+  write(text, `MAIN_IPHONE_ROUND ${result.state} minutes=${minutes}`);
   for (const unit of result.flaky)
     process.stdout.write(`::warning title=iPhone 测试时好时坏::${readable(unit)}\n`);
   process.exitCode = result.state === "green" && settled.errors.length === 0 ? 0 : 1;
