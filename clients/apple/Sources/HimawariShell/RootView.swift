@@ -324,6 +324,7 @@ struct MainChat: View {
             .task { launchAttachments = await E2EAttachment.launched() }
             #if os(iOS)
             .environment(\.chatVoice, dictation)
+            .modifier(E2EShareSheet())
             #endif
             .modifier(BrowserSignInPresentation(model: actions, approval: $browserSignIn))
     }
