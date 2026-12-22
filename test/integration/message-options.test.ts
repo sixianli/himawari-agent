@@ -548,6 +548,19 @@ describe("options under her messages", () => {
     expect((await f.detail()).every((item) => item["chosenFrom"] === null)).toBe(true);
   });
 
+  it("[OPTIONS-9] sends a plain option once when the phone lost the answer and tapped again with the same key", async () => {
+    const f = await fixture();
+    const run = await f.ownerSays("新 iPhone 什么时候发售");
+    const offered = await f.offer(run, [{ label: "查哪家最便宜" }]);
+    await f.answer(run, "9 月 19 日发售。");
+    const message = await f.agentMessage(run);
+    const tap = () => f.choose(message.messageId, offered.setId, "o1", "device-option-same");
+    expect((await tap()).kind).toBe("result");
+    expect((await tap()).kind).toBe("result");
+    expect((await f.detail()).filter((item) => item["chosenFrom"] !== null)).toHaveLength(1);
+    expect(f.query("SELECT 1 FROM runs WHERE id LIKE 'run:option:%'")).toHaveLength(1);
+  });
+
   it("[OPTIONS-3] labels an action from its real arguments, runs it once for two taps, and lets exactly those arguments through", async () => {
     const f = await fixture();
     const run = await f.ownerSays("工作日晚上别推送了");
