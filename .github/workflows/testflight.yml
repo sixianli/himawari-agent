@@ -46,7 +46,7 @@ jobs:
     needs: changes
     if: ${{ !inputs.daily || needs.changes.outputs.client == 'true' }}
     runs-on: macos-26
-    timeout-minutes: 120
+    timeout-minutes: 30
     environment: testflight
     outputs:
       symbols: ${{ steps.symbols.outputs.ready }}
@@ -54,29 +54,6 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: 22.22.3
-      - name: 关掉 Spotlight 索引，和 apple.yml 一样赶在模拟器开机和编译之前：它会一直占 CPU 和磁盘，把端到端拖到超时（事故 I-261130-ltnr）
-        timeout-minutes: 1
-        run: clients/apple/scripts/spotlight-off.sh
-      - name: 安装测试后端的依赖
-        run: npm ci --no-audit --no-fund
-      - name: 装 Chromium，接手浏览器的端到端测试要在这台机器上跑真浏览器
-        timeout-minutes: 5
-        run: npx playwright install chromium
-      - name: 上传前先在模拟器上跑端到端测试，不过就不上传
-        run: clients/apple/scripts/e2e.sh
-      - name: 保存测试结果包和后端日志
-        if: ${{ failure() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: testflight-e2e
-          path: |
-            ${{ runner.temp }}/ios-e2e/EndToEnd.xcresult
-            ${{ runner.temp }}/ios-e2e/*.log
-          retention-days: 7
-          if-no-files-found: ignore
       - name: 检查签名密钥是否已填
         id: keys
         env:
@@ -181,12 +158,13 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: 写这次的测试内容（上一个成功出包以来改了 App 的 PR）
+      - name: 写这次的测试内容：整套 iPhone 测试在这个提交上过没过，和上一个成功出包以来改了 App 的 PR
         env:
           GH_TOKEN: ${{ github.token }}
           PREVIOUS_BUILD_SHA: ${{ needs.changes.outputs.previous }}
         run: |
           node clients/apple/scripts/testflight-notes.mjs "$PREVIOUS_BUILD_SHA" "$GITHUB_SHA" "$HIMAWARI_BUILD_NUMBER" --json-out "$RUNNER_TEMP/changes.json" > "$RUNNER_TEMP/whats-new.txt"
+          node scripts/ci/full-suite-status.mjs "$GITHUB_SHA" "$RUNNER_TEMP/whats-new.txt"
           cat "$RUNNER_TEMP/whats-new.txt"
           { echo '```json'; cat "$RUNNER_TEMP/changes.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: 读回苹果那边这个 build 能不能装（处理完、没过期、出口合规齐），能装后写上测试内容

@@ -717,10 +717,7 @@ describe("跑 iPhone 端到端的作业", () => {
       .filter(([, steps]) =>
         steps.some((step) => (step.run ?? "").includes("clients/apple/scripts/e2e.sh")),
       );
-    expect(jobs.map(([name]) => name).sort()).toEqual([
-      "apple.yml#iphone",
-      "testflight.yml#upload",
-    ]);
+    expect(jobs.map(([name]) => name).sort()).toEqual(["apple.yml#iphone"]);
     for (const [name, steps] of jobs) {
       const runs = steps.map((step) => step.run ?? "");
       const install = runs.indexOf("npx playwright install chromium");
@@ -738,17 +735,24 @@ describe("TestFlight 工作流", () => {
   const workflow = parse(
     readFileSync(path.join(repositoryRoot, ".github/workflows/testflight.yml"), "utf8"),
   );
-  it("端到端测试和上传在同一台 Mac 上先后跑，测试不过就不上传，上传不用再排一次队", () => {
+  it("出包只归档和上传：不跑测试、不装依赖，只占一台 Mac，30 分钟内必须结束（ADR 0373）", () => {
     const macJobs = Object.values(workflow.jobs).filter((job) => job["runs-on"] === "macos-26");
     expect(macJobs).toEqual([workflow.jobs.upload]);
+    expect(workflow.jobs.upload["timeout-minutes"]).toBeLessThanOrEqual(30);
     const runs = workflow.jobs.upload.steps.map((step) => step.run ?? "");
-    const e2e = runs.indexOf("clients/apple/scripts/e2e.sh");
-    const upload = runs.indexOf("clients/apple/scripts/testflight.sh upload");
-    expect(e2e).toBeGreaterThanOrEqual(0);
-    expect(upload).toBeGreaterThan(e2e);
-    expect(workflow.jobs.upload.steps[upload].if).not.toMatch(
-      /always\(\)|failure\(\)|!cancelled\(\)/u,
+    expect(runs).toContain("clients/apple/scripts/testflight.sh upload");
+    expect(runs.join("\n")).not.toMatch(/e2e\.sh|npm ci|playwright|simctl|xcodebuild test/u);
+  });
+  it("测试内容第一行写明整套 iPhone 测试在这个提交上过没过", () => {
+    const run = workflow.jobs.installable.steps.map((step) => step.run ?? "").join("\n");
+    const notes = run.indexOf("clients/apple/scripts/testflight-notes.mjs");
+    const status = run.indexOf(
+      'node scripts/ci/full-suite-status.mjs "$GITHUB_SHA" "$RUNNER_TEMP/whats-new.txt"',
     );
+    expect(notes).toBeGreaterThanOrEqual(0);
+    expect(status).toBeGreaterThan(notes);
+    expect(run.indexOf("asc-build-state.mjs")).toBeGreaterThan(status);
+    expect(workflow.jobs.installable.permissions.actions).toBe("read");
   });
 });
 
