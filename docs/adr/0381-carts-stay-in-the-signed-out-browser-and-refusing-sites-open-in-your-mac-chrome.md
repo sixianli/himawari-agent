@@ -1,7 +1,12 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "4d82a0b7bf1f"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrJMiBXoVVteUdVaL8kobJg4"
+approved_at: "2026-12-22T04:44:48Z"
+approved_choice: "同意，两样都做"
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0350-the-signed-out-browser-asks-only-before-actions-with-consequences.md, docs/adr/0330-watch-himawaris-browser-live-and-take-over-when-it-is-stuck.md"
