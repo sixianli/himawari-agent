@@ -414,6 +414,7 @@ describe("[ADR-0375] deleting a round", () => {
       "chat_deletions",
       "chat_deletion_rounds",
       "chat_deletion_rebuilds",
+      "chat_deletion_marks",
       "chat_deletion_messages",
       "thread_gateway_events",
     ];
@@ -422,11 +423,15 @@ describe("[ADR-0375] deleting a round", () => {
       threads: (tables["threads"] ?? []).map((row) => ({
         ...JSON.parse(row),
         revision: null,
-        removal_revision: null,
       })),
     });
     const revision = () =>
-      database.prepare("SELECT revision, removal_revision FROM threads WHERE id = 't'").raw().get();
+      database
+        .prepare(
+          "SELECT revision, COALESCE((SELECT m.revision FROM chat_deletion_marks m WHERE m.thread_id = threads.id), 0) FROM threads WHERE id = 't'",
+        )
+        .raw()
+        .get();
     const before = dump(rebuilt);
     const shown = [revision()];
     const { bundle } = trash(["message-gone-owner"]);

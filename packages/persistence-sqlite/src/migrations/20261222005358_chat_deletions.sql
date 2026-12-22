@@ -22,8 +22,10 @@ CREATE INDEX chat_deletions_fk_agent_id ON chat_deletions(agent_id);
 CREATE INDEX chat_deletions_fk_thread_id ON chat_deletions(thread_id);
 CREATE INDEX chat_deletions_fk_bundle_ref ON chat_deletions(bundle_ref);
 
-ALTER TABLE threads ADD COLUMN removal_revision INTEGER NOT NULL DEFAULT 0
-  CHECK (removal_revision >= 0);
+CREATE TABLE chat_deletion_marks (
+  thread_id TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL CHECK (revision >= 1)
+) STRICT;
 
 CREATE TABLE chat_deletion_rounds (
   deletion_id TEXT NOT NULL REFERENCES chat_deletions(id) ON DELETE CASCADE,

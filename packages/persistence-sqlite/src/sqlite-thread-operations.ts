@@ -156,7 +156,9 @@ interface ThreadGatewayEventRow {
 const THREAD_SELECT = `SELECT id, owner_id AS ownerId, agent_id AS agentId, revision, status,
   title_ref AS titleRef, title_source AS titleSource, title_revision AS titleRevision,
   pin_order AS pinOrder, answer_locale AS answerLocale,
-  message_watermark AS messageWatermark, removal_revision AS removalRevision,
+  message_watermark AS messageWatermark,
+  COALESCE((SELECT marks.revision FROM chat_deletion_marks AS marks
+    WHERE marks.thread_id = threads.id), 0) AS removalRevision,
   archived_at AS archivedAt, origin,
   created_at AS createdAt, updated_at AS updatedAt FROM threads`;
 
