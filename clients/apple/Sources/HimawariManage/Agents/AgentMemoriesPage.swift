@@ -63,6 +63,7 @@ struct AgentMemoriesPage: View {
             }
             if batch.memories.count == batch.size {
                 Button(M.undoSavedBatch, role: .destructive) { undoing = batch }
+                    .foregroundStyle(Color.hmDanger)
                     .disabled(store.working)
                     .accessibilityIdentifier("agent-batch-undo")
             }
