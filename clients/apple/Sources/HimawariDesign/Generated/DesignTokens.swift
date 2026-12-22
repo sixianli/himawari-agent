@@ -425,6 +425,7 @@ public enum DesignTokens {
         public static let launchFadeSeconds: CGFloat = 0.25
         public static let launchSeconds: CGFloat = 0.6
         public static let launchSize: CGFloat = 160
+        public static let liftCloseSeconds: CGFloat = 0.15
         public static let liftGap: CGFloat = 12
         public static let liftIconGap: CGFloat = 14
         public static let liftMargin: CGFloat = 16
@@ -432,7 +433,11 @@ public enum DesignTokens {
         public static let liftMenuRadius: CGFloat = 22
         public static let liftMenuRow: CGFloat = 44
         public static let liftMenuWidth: CGFloat = 250
-        public static let liftPressSeconds: CGFloat = 0.5
+        public static let liftOpenSeconds: CGFloat = 0.25
+        public static let liftPressDelay: CGFloat = 0.08
+        public static let liftPressSeconds: CGFloat = 0.35
+        public static let liftPressShrink: CGFloat = 8
+        public static let liftReadySeconds: CGFloat = 0.15
         public static let listGap: CGFloat = 4
         public static let listIndent: CGFloat = 4
         public static let listMarkerGap: CGFloat = 6

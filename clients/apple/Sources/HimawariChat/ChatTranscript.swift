@@ -6,7 +6,7 @@ struct TranscriptDoors {
     let openLink: @MainActor (URL) -> OpenURLAction.Result
     let openBrowser: @MainActor (BrowserLiveOpening) -> Void
     #if os(iOS)
-    let lift: @MainActor (LiftedMessage) -> Void
+    let lift: LiftBoard
     #endif
 }
 
@@ -50,7 +50,7 @@ struct ChatTranscript: View, @MainActor Equatable {
         .environment(\.openURL, OpenURLAction { doors.openLink($0) })
         .environment(\.openBrowserLive, doors.openBrowser)
         #if os(iOS)
-        .environment(\.liftMessage, doors.lift)
+        .environment(\.liftBoard, doors.lift)
         #endif
         .onChange(of: store.revealRequest) { _, request in
             if let request { reveal(request) }

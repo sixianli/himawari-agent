@@ -54,7 +54,7 @@ public struct ChatView: View {
     #if os(iOS)
     @State private var safari: SafariLink?
     @State private var viewing: FileViewerSession?
-    @State private var lifted: LiftedMessage?
+    @State private var lift = LiftBoard()
     #endif
 
     private let explainSpoken: ((ThreadMessage) -> AnyView)?
@@ -99,12 +99,12 @@ public struct ChatView: View {
             TranscriptBuildsProbe()
                 .allowsHitTesting(false)
             #endif
+            #if DEBUG && os(iOS)
+            LiftTimingProbe()
+                .allowsHitTesting(false)
+            #endif
             #if os(iOS)
-            if let lifted {
-                MessageLiftLayer(lifted: lifted) { self.lifted = nil }
-                    .id(lifted.id)
-                    .transition(.opacity)
-            }
+            MessageLiftHost(board: lift)
             #endif
         }
         #if os(iOS)
@@ -470,7 +470,7 @@ public struct ChatView: View {
                 return .handled
             },
             openBrowser: { liveOpening = $0 },
-            lift: { lifted = $0 }
+            lift: lift
         )
         #else
         TranscriptDoors(openLink: { _ in .systemAction }, openBrowser: { liveOpening = $0 })
