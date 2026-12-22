@@ -241,7 +241,7 @@ describe("build process contract", () => {
 });
 
 describe("five-project execution contract", () => {
-  it("passes the integration resource budget to Vitest while retaining other project limits", async () => {
+  it("gives every project as many workers as the machine holds, integration within its own budget", async () => {
     const options = await fixture();
     const value = mocks.policy.getMockImplementation()().policy;
     Object.assign(
@@ -252,14 +252,14 @@ describe("five-project execution contract", () => {
       },
     );
     await runTests(options);
-    const expected = Math.max(
+    const fitting = Math.max(
       1,
-      Math.min(3, os.availableParallelism(), Math.floor(os.totalmem() / (2 * 1024 ** 3))),
+      Math.min(os.availableParallelism(), Math.floor(os.totalmem() / (2 * 1024 ** 3))),
     );
     for (const [, args] of mocks.execute.mock.calls) {
       const project = args[args.indexOf("--project") + 1];
       expect(args[args.indexOf("--maxWorkers") + 1]).toBe(
-        String(project === "integration" ? expected : 1),
+        String(project === "integration" ? Math.min(3, fitting) : fitting),
       );
     }
   });

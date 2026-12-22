@@ -6,12 +6,18 @@ export const integrationWorkerLimits = Object.freeze({
   memoryMiBPerWorker: 2048,
 });
 
+export const sharedWorkerLimits = Object.freeze({ cpusPerWorker: 1, memoryMiBPerWorker: 2048 });
+
 export function testWorkerCount(
   project,
   { availableCpus = availableParallelism(), memoryBytes = totalmem() } = {},
 ) {
-  if (!project.fileParallelism || !project.workerLimits) return 1;
-  const { maximum, cpusPerWorker, memoryMiBPerWorker } = project.workerLimits;
+  if (!project.fileParallelism) return 1;
+  const {
+    maximum = availableCpus,
+    cpusPerWorker,
+    memoryMiBPerWorker,
+  } = project.workerLimits ?? sharedWorkerLimits;
   if (
     ![maximum, cpusPerWorker, memoryMiBPerWorker, availableCpus, memoryBytes].every(
       (value) => Number.isSafeInteger(value) && value > 0,

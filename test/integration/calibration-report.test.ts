@@ -3,11 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-} from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import type Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -32,8 +28,7 @@ describe("[P0-7] calibration report", () => {
     const root = await mkdtemp(path.join(tmpdir(), "himawari-calibration-"));
     directories.push(root);
     const databasePath = path.join(root, "product.sqlite");
-    const database = openQualifiedDatabase(databasePath);
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(databasePath);
     database.prepare("INSERT INTO owners (id, revision) VALUES ('o', 0)").run();
     database.prepare("INSERT INTO agents (id, owner_id, revision) VALUES ('a', 'o', 0)").run();
     return { root, databasePath, database };

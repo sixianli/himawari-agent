@@ -36,6 +36,7 @@ import { artifactPlatformKey, hostArch, hostOs } from "./platforms.mjs";
 import { observeResources } from "./resources.mjs";
 import { redactText } from "./security-redaction.mjs";
 import { runTests } from "./test.mjs";
+import { testWorkerCount } from "./test-concurrency.mjs";
 import { planTestScope, zeroCounts } from "./test-scope.mjs";
 import { readDurations } from "./test-shards.mjs";
 import { cacheEnvironment } from "./verified-download.mjs";
@@ -253,7 +254,7 @@ export async function runCheck({
           "--project",
           id,
           "--maxWorkers",
-          "2",
+          String(testWorkerCount(source.policy.testProjects.find((project) => project.id === id))),
           "--reporter=json",
           "--reporter=junit",
           `--reporter=${unhandledErrorsReporter}`,

@@ -1,10 +1,11 @@
 export interface TestWorkerLimits {
-  readonly maximum: number;
+  readonly maximum?: number;
   readonly cpusPerWorker: number;
   readonly memoryMiBPerWorker: number;
 }
 
 export const integrationWorkerLimits: Readonly<TestWorkerLimits>;
+export const sharedWorkerLimits: Readonly<TestWorkerLimits>;
 
 export function testWorkerCount(
   project: {
