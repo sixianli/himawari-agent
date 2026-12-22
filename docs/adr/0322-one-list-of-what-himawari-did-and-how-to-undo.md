@@ -53,7 +53,7 @@ implementation: in_progress
 10. Code Mode 里每次调用单独一张确认卡，拒绝时不撤销之前做过的调用（`docs/adr/0313-app-code-mode.md` 第 76、83 行）。
 11. 预先授权、“这几天都行”的授权被用到时已写审计记录 `authorization.owner_allowance.used`（`apps/agent-service/src/owner-scope-authorization.ts` 第 350–362 行）。
 12. MCP 工具规范对标注只写了“Optional properties describing tool behavior”，并要求“clients MUST consider tool annotations to be untrusted unless they come from trusted servers”，没有任何撤回字段（<https://modelcontextprotocol.io/specification/2025-11-25/server/tools>）。
-13. PRD 要求：“做过的事清单：Himawari 替主人发过的信、改过的日历、建过的任务、用过的权限都列在一处，能撤回的有一键撤回”；验收“只读过的东西不进清单”（`docs/prd-v0.3.md` 第 124、131 行）。愿景：“能可逆、先验证的，不直接做成不可逆”（`docs/product-vision.md` 第 62 行）。
+13. PRD 要求：“做过的事清单：Himawari 替主人发过的信、改过的日历、建过的任务、用过的权限都列在一处，能撤回的有一键撤回”；验收“只读过的东西不进清单”（[PRD v0.3](https://github.com/sixianli/himawari-agent/blob/2f0f9f248a3a71295db329d8919a2e182c27e8a9/docs/prd-v0.3.md#apps)）。愿景：“能可逆、先验证的，不直接做成不可逆”（`docs/product-vision.md` 第 62 行）。
 
 <a id="decision"></a>
 
@@ -88,7 +88,7 @@ implementation: in_progress
 6. **等几秒再发**照 Gmail（前提 4）：放行之后先排队，窗口到了才真正执行；窗口长度是设置项，起始值 10 秒（Gmail 可选 5 到 30 秒，10 秒够在手机上看到再点），主人可改。设成 0 只对他刚点了同意或选项的那一次有效；靠以前给的长期同意放行、这次没有问他的，至少等 5 秒（[ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md#spend-send-delete) 决定 7）。排队期间服务重启不丢，重启后照常到点执行。
 7. **一键撤回前先核对现状**：目标在那之后被别人改过（例如日历事件又被你手动改了），不盲目覆盖，停下告诉主人。撤回本身也是一条有后果的动作，同样过出口、同样记账，并标明撤的是哪一条。
 8. 不信应用自己的说法：MCP 没有撤回字段，标注也不可信（前提 12），所以连接应用的写操作一律按上表第二、三行处理，不因为应用自称“可撤销”就给一键撤回。
-9. 停任务（[ADR 0320](0320-subthreads-form-a-task-tree-that-stops-together.md)）时从账里读出这棵任务树做过的事，还在窗口里的直接取消，其余照实说“已做了哪些、哪些撤不回”（`docs/prd-v0.3.md` 第 58 行）。
+9. 停任务（[ADR 0320](0320-subthreads-form-a-task-tree-that-stops-together.md)）时从账里读出这棵任务树做过的事，还在窗口里的直接取消，其余照实说“已做了哪些、哪些撤不回”（[PRD v0.3](https://github.com/sixianli/himawari-agent/blob/2f0f9f248a3a71295db329d8919a2e182c27e8a9/docs/prd-v0.3.md#conversation)）。
 
 <a id="batch"></a>
 
