@@ -22,6 +22,7 @@ import type {
   CommandResultRecord,
   CommitStateAndEventsInput,
   CommitStateAndEventsResult,
+  ChatDeletionStorePort,
   ConversationTurnStorePort,
   DecisionLedgerPort,
   DeploymentAuthorityStatePort,
@@ -677,6 +678,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   memoryIndex(): MemoryIndexStorePort {
     return this.durable.memoryIndex();
+  }
+
+  chatDeletions(): ChatDeletionStorePort {
+    return this.durable.chatDeletions();
   }
 
   conversationTurns(): ConversationTurnStorePort {

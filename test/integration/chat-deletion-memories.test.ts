@@ -1,0 +1,353 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { DurableMemoryService, type RuntimeToolInvocation } from "@himawari-agent/application";
+import { createAgentId, createOwnerId, createRunId, createThreadId } from "@himawari-agent/domain";
+import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
+import {
+  applyMigrations,
+  loadBundledMigrations,
+  openQualifiedDatabase,
+  SqliteProductStateRepository,
+} from "@himawari-agent/persistence-sqlite";
+import { createReferenceAdapterSet } from "@himawari-agent/testing";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ProductionChatDeletion } from "../../apps/agent-service/src/production-chat-deletion.ts";
+import {
+  MEMORY_FORGET_CAPABILITY_REF,
+  MEMORY_SAVE_CAPABILITY_REF,
+  MEMORY_UPDATE_CAPABILITY_REF,
+  ProductionMemoryWriter,
+  ProductionMemoryWriteTools,
+} from "../../apps/agent-service/src/production-memory-write.ts";
+
+const OWNER_ID = createOwnerId("owner-chat-deletion");
+const AGENT_ID = createAgentId("agent-chat-deletion");
+const TALK = createThreadId("thread-chat-deletion");
+const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
+
+const embedder: Embedder = {
+  model: "fixture-embedding",
+  dimensions: 2,
+  embedQuery: async () => new Float32Array([1, 0]),
+  embedDocument: async () => new Float32Array([1, 0]),
+};
+
+let stateRoot: string;
+let now: string;
+let repository: SqliteProductStateRepository;
+let deletion: ProductionChatDeletion;
+let tools: ProductionMemoryWriteTools;
+let memory: DurableMemoryService;
+let rounds: number;
+let protector: ReturnType<typeof createReferenceAdapterSet>["payloadProtector"];
+
+function sql<T>(work: (connection: ReturnType<typeof openQualifiedDatabase>) => T): T {
+  const connection = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
+  try {
+    return work(connection);
+  } finally {
+    connection.close();
+  }
+}
+
+const payloads = () => repository.payloadStore(OWNER_ID, AGENT_ID);
+
+async function read(ref: string): Promise<string | undefined> {
+  const payload = await payloads().get(ref);
+  if (!payload) return undefined;
+  return new TextDecoder().decode(await protector.unprotect({ ...scope, payload }));
+}
+
+async function say(owner: string, agent: string): Promise<string> {
+  rounds += 1;
+  now = new Date(Date.parse(now) + 60_000).toISOString();
+  const run = `run-${rounds}`;
+  for (const [role, text] of [
+    ["owner", owner],
+    ["agent", agent],
+  ] as const)
+    await payloads().put(
+      await protector.protect({
+        ...scope,
+        ref: `${role}-${rounds}`,
+        contentType: "text/plain",
+        dataClassification: "private",
+        plaintext: new TextEncoder().encode(text),
+        createdAt: now,
+      }),
+    );
+  sql((connection) => {
+    connection
+      .prepare(
+        `INSERT INTO triggers (id, owner_id, agent_id, thread_id, idempotency_key, source_type,
+          source_id, payload_ref, source_proof_ref, occurred_at)
+        VALUES (?, ?, ?, ?, ?, 'user_message', ?, ?, 'proof', ?)`,
+      )
+      .run(`trigger-${run}`, OWNER_ID, AGENT_ID, TALK, run, run, `owner-${rounds}`, now);
+    connection
+      .prepare(
+        `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
+          status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, 'session', ?, 1, 'completed', ?, ?)`,
+      )
+      .run(run, OWNER_ID, AGENT_ID, TALK, `trigger-${run}`, now, now);
+    for (const [offset, role] of ["owner", "agent"].entries())
+      connection
+        .prepare(
+          `INSERT INTO thread_messages (id, owner_id, agent_id, thread_id, revision, sequence,
+            role, content_ref, classification, committed_at, run_id)
+          VALUES (?, ?, ?, ?, 1, ?, ?, ?, 'private', ?, ?)`,
+        )
+        .run(
+          `${role}-${rounds}`,
+          OWNER_ID,
+          AGENT_ID,
+          TALK,
+          rounds * 2 - 1 + offset,
+          role,
+          `${role}-${rounds}`,
+          now,
+          run,
+        );
+    connection
+      .prepare("UPDATE threads SET message_watermark = ? WHERE id = ?")
+      .run(rounds * 2, TALK);
+  });
+  return `owner-${rounds}`;
+}
+
+let calls = 0;
+
+async function call(capabilityRef: string, given: Record<string, unknown>): Promise<number> {
+  calls += 1;
+  const args =
+    capabilityRef === MEMORY_FORGET_CAPABILITY_REF
+      ? given
+      : { ...given, source: given["quote"] === undefined ? "inferred" : "owner_said" };
+  const result = (await tools.run({
+    runId: createRunId(`run-${rounds}`),
+    toolCallId: `call-${calls}`,
+    capabilityRef,
+    capabilityHandleRef: null,
+    arguments: args,
+    dataClassification: "private",
+    context: { threadId: TALK },
+  } as unknown as RuntimeToolInvocation)) as { number: number };
+  return result.number;
+}
+
+const save = (given: Record<string, unknown>) => call(MEMORY_SAVE_CAPABILITY_REF, given);
+
+async function remembered(): Promise<readonly string[]> {
+  const active = await repository.productMemoryState().listActive(OWNER_ID, AGENT_ID);
+  const texts = await Promise.all(active.map(({ contentRef }) => read(contentRef)));
+  return texts.map(String).sort();
+}
+
+async function everywhere(word: string): Promise<readonly string[]> {
+  const rows = sql(
+    (connection) =>
+      connection.prepare("SELECT ref FROM payloads ORDER BY ref").pluck().all() as string[],
+  );
+  const places: string[] = [];
+  for (const ref of rows) {
+    const state = sql((connection) =>
+      connection.prepare("SELECT lifecycle_state FROM payloads WHERE ref = ?").pluck().get(ref),
+    );
+    if (state !== "active") {
+      places.push(`trash:${ref}`);
+      continue;
+    }
+    if ((await read(ref))?.includes(word)) places.push(ref);
+  }
+  const plain = sql((connection) => {
+    const tables = connection
+      .prepare("SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table'")
+      .pluck()
+      .all() as string[];
+    return tables.filter((table) =>
+      JSON.stringify(connection.prepare(`SELECT * FROM "${table}"`).all()).includes(word),
+    );
+  });
+  return [...places, ...plain.map((table) => `table:${table}`)];
+}
+
+beforeEach(async () => {
+  now = "2026-12-22T00:00:00.000Z";
+  rounds = 0;
+  stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-chat-deletion-memories-"));
+  const migrations = await loadBundledMigrations();
+  sql((connection) => {
+    applyMigrations(connection, migrations);
+    connection.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
+    connection
+      .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
+      .run(AGENT_ID, OWNER_ID);
+    connection
+      .prepare(
+        `INSERT INTO threads (id, owner_id, agent_id, revision, status, created_at, updated_at)
+        VALUES (?, ?, ?, 1, 'open', ?, ?)`,
+      )
+      .run(TALK, OWNER_ID, AGENT_ID, now, now);
+  });
+  protector = createReferenceAdapterSet().payloadProtector;
+  const clock = { now: () => now };
+  repository = await SqliteProductStateRepository.open({
+    stateRoot,
+    minimumFreeBytes: 0,
+    now: clock.now,
+  });
+  memory = new DurableMemoryService({
+    state: repository.productMemoryState(),
+    jobs: repository.memoryProjectionJobs(),
+    provider: new HybridMemoryProvider({
+      index: repository.memoryIndex(),
+      embedder,
+      embeddableClassifications: ["public", "private", "sensitive"],
+      minimumSimilarity: 0.3,
+      now: clock.now,
+    }),
+    content: { readText: async (ref) => (await read(ref)) ?? "" },
+    workerId: "chat-deletion-worker",
+    now: clock.now,
+  });
+  const shared = {
+    configuration: scope,
+    memory,
+    state: repository.productMemoryState(),
+    book: repository.memoryBook(),
+    payloads: payloads(),
+    protector,
+    clock,
+  };
+  tools = new ProductionMemoryWriteTools({
+    writer: new ProductionMemoryWriter({
+      ...shared,
+      threads: repository.threadRepository(),
+      limits: { maximumCharacters: 300, maximumWritesPerRun: 50 },
+      ledger: repository.decisionLedger(),
+    }),
+  });
+  deletion = new ProductionChatDeletion({ ...shared, store: repository.chatDeletions() });
+});
+
+afterEach(async () => {
+  await repository.close();
+  await rm(stateRoot, { recursive: true });
+});
+
+const remove = (messageId: string, forgetMemories = true) =>
+  deletion.delete({ deletionId: "deletion", messageIds: [messageId], forgetMemories });
+
+describe("[ADR-0375] memories go and come back with the round they came from", () => {
+  it("shows what will be forgotten, forgets it, and puts it back", async () => {
+    await say("我住在横滨", "记下了");
+    await save({ text: "住在横滨", quote: "我住在横滨" });
+    const about = await say("我体检查出 zyxquartz 偏高", "注意休息");
+    await save({ text: "体检 zyxquartz 偏高", quote: "我体检查出 zyxquartz 偏高" });
+    expect(await deletion.preview([about])).toMatchObject({
+      rounds: 1,
+      memories: [{ text: "体检 zyxquartz 偏高" }],
+      stays: [],
+    });
+    await remove(about);
+    expect(await remembered()).toEqual(["住在横滨"]);
+    expect(
+      await repository
+        .memoryBook()
+        .listInactive({ ...scope, trashedAfter: "2026-12-01T00:00:00.000Z", limit: 10 }),
+    ).toEqual([]);
+    await deletion.restore("deletion");
+    expect(await remembered()).toEqual(["住在横滨", "体检 zyxquartz 偏高"].sort());
+    expect(await read(about)).toContain("zyxquartz");
+  });
+
+  it("leaves the word nowhere once it is purged", async () => {
+    await say("我住在横滨", "记下了");
+    await save({ text: "住在横滨", quote: "我住在横滨" });
+    const about = await say("我体检查出 zyxquartz 偏高", "zyxquartz 要复查");
+    await save({
+      text: "体检 zyxquartz 偏高",
+      quote: "我体检查出 zyxquartz 偏高",
+      people: [{ name: "zyxquartz医生" }],
+    });
+    await remove(about);
+    now = "2026-12-28T00:00:00.000Z";
+    expect(await deletion.purgeDue()).toBe(0);
+    now = "2026-12-30T00:00:00.000Z";
+    expect(await deletion.purgeDue()).toBe(1);
+    expect(await everywhere("zyxquartz")).toEqual([]);
+    expect(await remembered()).toEqual(["住在横滨"]);
+    expect(await deletion.trashed()).toEqual([]);
+    await expect(deletion.restore("deletion")).rejects.toThrow("CHAT_DELETION_NOT_IN_TRASH");
+  });
+
+  it("goes back to what was known before when only the change came from the deleted round", async () => {
+    await say("我住在横滨", "记下了");
+    const number = await save({ text: "住在横滨", quote: "我住在横滨" });
+    const about = await say("下个月我搬去 zyxquartz 小区", "好的");
+    await call(MEMORY_UPDATE_CAPABILITY_REF, {
+      number,
+      text: "下个月起住 zyxquartz 小区",
+      quote: "下个月我搬去 zyxquartz 小区",
+    });
+    expect(await remembered()).toEqual(["下个月起住 zyxquartz 小区"]);
+    await remove(about);
+    expect(await remembered()).toEqual(["住在横滨"]);
+    await deletion.restore("deletion");
+    expect(await remembered()).toEqual(["下个月起住 zyxquartz 小区"]);
+  });
+
+  it("clears the replaced wording as well when that change is purged", async () => {
+    await say("我住在横滨", "记下了");
+    const number = await save({ text: "住在横滨", quote: "我住在横滨" });
+    const about = await say("下个月我搬去 zyxquartz 小区", "好的");
+    await call(MEMORY_UPDATE_CAPABILITY_REF, {
+      number,
+      text: "下个月起住 zyxquartz 小区",
+      quote: "下个月我搬去 zyxquartz 小区",
+    });
+    await remove(about);
+    await deletion.purge("deletion");
+    expect(await everywhere("zyxquartz")).toEqual([]);
+    expect(await remembered()).toEqual(["住在横滨"]);
+  });
+
+  it("keeps the memory when the owner turns the switch off, without the quoted words", async () => {
+    const about = await say("我体检查出血脂偏高，医生叫 zyxquartz", "注意休息");
+    await save({ text: "血脂偏高", quote: "我体检查出血脂偏高，医生叫 zyxquartz" });
+    await remove(about, false);
+    expect(await remembered()).toEqual(["血脂偏高"]);
+    await deletion.purge("deletion");
+    expect(await everywhere("zyxquartz")).toEqual([]);
+    expect(await remembered()).toEqual(["血脂偏高"]);
+  });
+
+  it("also clears a memory the owner had already thrown away, and does not bring it back", async () => {
+    const about = await say("我体检查出 zyxquartz 偏高", "注意休息");
+    const number = await save({ text: "zyxquartz 偏高", quote: "我体检查出 zyxquartz 偏高" });
+    await call(MEMORY_FORGET_CAPABILITY_REF, { number });
+    expect((await deletion.preview([about])).memories).toEqual([]);
+    await remove(about);
+    await deletion.restore("deletion");
+    expect(await remembered()).toEqual([]);
+    await deletion.delete({ deletionId: "again", messageIds: [about], forgetMemories: true });
+    await deletion.purge("again");
+    expect(await everywhere("zyxquartz")).toEqual([]);
+  });
+
+  it("finishes forgetting after being cut off between the two steps", async () => {
+    const about = await say("我体检查出 zyxquartz 偏高", "注意休息");
+    await save({ text: "zyxquartz 偏高", quote: "我体检查出 zyxquartz 偏高" });
+    const trash = memory.trash.bind(memory);
+    memory.trash = async () => {
+      throw new Error("cut off");
+    };
+    await expect(remove(about)).rejects.toThrow("cut off");
+    expect(await remembered()).toEqual(["zyxquartz 偏高"]);
+    memory.trash = trash;
+    await deletion.settleMemories();
+    expect(await remembered()).toEqual([]);
+  });
+});

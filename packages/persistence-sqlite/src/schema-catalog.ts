@@ -42,6 +42,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "kept with its deletion so that a restored backup can be cleaned again",
   ),
   entry(
+    "chat_deletion_memories",
+    "ChatDeletionStorePort",
+    "memories forgotten or put back to an earlier wording together with a deletion",
+    "metadata_only",
+    "cascade with its deletion or its memory",
+  ),
+  entry(
     "chat_deletion_rebuilds",
     "ChatDeletionStorePort",
     "message ranges whose summary or search index is worked out again after a deletion or a restore",

@@ -45,6 +45,22 @@ CREATE TABLE chat_deletion_rebuilds (
 CREATE INDEX chat_deletion_rebuilds_scope_index ON chat_deletion_rebuilds(owner_id, agent_id, target);
 CREATE INDEX chat_deletion_rebuilds_fk_agent_id ON chat_deletion_rebuilds(agent_id);
 
+CREATE TABLE chat_deletion_memories (
+  deletion_id TEXT NOT NULL REFERENCES chat_deletions(id) ON DELETE CASCADE,
+  memory_id TEXT NOT NULL REFERENCES memory_records(id) ON DELETE CASCADE,
+  change TEXT NOT NULL CHECK (length(change) BETWEEN 1 AND 32),
+  before_status TEXT NOT NULL CHECK (length(before_status) BETWEEN 1 AND 32),
+  before_content_ref TEXT NOT NULL REFERENCES payloads(ref) ON DELETE RESTRICT,
+  before_stance TEXT CHECK (before_stance IS NULL OR length(before_stance) BETWEEN 1 AND 16),
+  after_content_ref TEXT NOT NULL REFERENCES payloads(ref) ON DELETE RESTRICT,
+  after_stance TEXT CHECK (after_stance IS NULL OR length(after_stance) BETWEEN 1 AND 16),
+  applied_at TEXT CHECK (applied_at IS NULL OR applied_at GLOB '????-??-??T??:??:??.???Z'),
+  PRIMARY KEY (deletion_id, memory_id)
+) STRICT;
+CREATE INDEX chat_deletion_memories_fk_memory_id ON chat_deletion_memories(memory_id);
+CREATE INDEX chat_deletion_memories_fk_before_content_ref ON chat_deletion_memories(before_content_ref);
+CREATE INDEX chat_deletion_memories_fk_after_content_ref ON chat_deletion_memories(after_content_ref);
+
 DROP TRIGGER action_ledger_only_moves_forward;
 CREATE TRIGGER action_ledger_only_moves_forward BEFORE UPDATE ON action_ledger
 WHEN NOT (

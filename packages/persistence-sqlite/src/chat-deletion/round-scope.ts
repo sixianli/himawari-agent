@@ -1,25 +1,11 @@
+import type { ChatDeletionSelection, RoundScope } from "@himawari-agent/application";
 import type Database from "better-sqlite3";
-
-export interface RoundScope {
-  readonly threadId: string;
-  readonly runIds: readonly string[];
-  readonly messageIds: readonly string[];
-  readonly dispatchedThreadIds: readonly string[];
-  readonly sequences: readonly number[];
-  readonly unfinishedRunIds: readonly string[];
-}
-
-export interface RoundScopeInput {
-  readonly ownerId: string;
-  readonly agentId: string;
-  readonly messageIds: readonly string[];
-}
 
 const FINISHED = new Set(["completed", "failed", "cancelled"]);
 
 export function readRoundScope(
   database: Database.Database,
-  input: RoundScopeInput,
+  input: ChatDeletionSelection,
 ): RoundScope | undefined {
   const listed = (sql: string, values: readonly string[]) =>
     database.prepare(sql).all({
@@ -89,6 +75,13 @@ export function readRoundScope(
       AND id IN (SELECT value FROM json_each(@values))`,
     [...runs],
   ) as { id: string; status: string }[];
+  const visible = database
+    .prepare(
+      `SELECT COUNT(DISTINCT COALESCE(run_id, id)) FROM thread_messages
+      WHERE thread_id = ? AND internal = 0 AND id IN (SELECT value FROM json_each(?))`,
+    )
+    .pluck()
+    .get(first.threadId, JSON.stringify([...messageIds])) as number;
   return {
     threadId: first.threadId,
     runIds: [...runs].sort(),
@@ -99,5 +92,6 @@ export function readRoundScope(
       .filter(({ status }) => !FINISHED.has(status))
       .map(({ id }) => id)
       .sort(),
+    roundCount: Math.max(visible, 1),
   };
 }

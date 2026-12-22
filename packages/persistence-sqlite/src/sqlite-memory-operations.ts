@@ -34,6 +34,7 @@ import {
   storedValuesAtMost,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
+import { NOT_IN_CHAT_TRASH } from "./chat-deletion/memory-evidence.ts";
 import {
   countedMessages,
   nextRebuildRange,
@@ -1055,6 +1056,7 @@ export class SqliteMemoryOperations {
       .prepare(
         `${memorySelect} WHERE owner_id = ? AND agent_id = ?
           AND (status = 'archived' OR (status = 'trashed' AND updated_at > ?))
+          AND ${NOT_IN_CHAT_TRASH}
         ORDER BY updated_at DESC, id LIMIT ?`,
       )
       .all(input.ownerId, input.agentId, input.trashedAfter, input.limit) as MemoryRow[];

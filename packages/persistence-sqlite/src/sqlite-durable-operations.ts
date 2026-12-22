@@ -85,6 +85,7 @@ import {
 } from "./sqlite-authorization-reservations.ts";
 import { SqliteAutomaticActionReview } from "./sqlite-automatic-action-review.ts";
 import { SqliteCapabilityInvocationOperations } from "./sqlite-capability-invocation-operations.ts";
+import { SqliteChatDeletionOperations } from "./sqlite-chat-deletion-operations.ts";
 import { SqliteConversationTurnOperations } from "./sqlite-conversation-turn-operations.ts";
 import { SqliteCorrectionReviewOperations } from "./sqlite-correction-review-operations.ts";
 import { SqliteDecisionLedgerOperations } from "./sqlite-decision-ledger-operations.ts";
@@ -408,6 +409,7 @@ export class SqliteDurableOperations {
   private readonly assertDiskHeadroom: () => void;
   private readonly capabilityInvocations: SqliteCapabilityInvocationOperations;
   private readonly memory: SqliteMemoryOperations;
+  private readonly chatDeletions: SqliteChatDeletionOperations;
   private readonly conversationTurns: SqliteConversationTurnOperations;
   private readonly memoryBasis: SqliteMemoryBasisOperations;
   private readonly memoryReminders: SqliteMemoryReminderOperations;
@@ -509,6 +511,7 @@ export class SqliteDurableOperations {
       this.modelBudget,
     );
     this.memory = new SqliteMemoryOperations(database, fail, assertDiskHeadroom, vectorEngine);
+    this.chatDeletions = new SqliteChatDeletionOperations(database, fail, assertDiskHeadroom);
     this.conversationTurns = new SqliteConversationTurnOperations(
       database,
       fail,
@@ -744,6 +747,8 @@ export class SqliteDurableOperations {
     ) {
       return this.memory.execute(operation, payload);
     }
+    if (operation.startsWith("chatDeletion."))
+      return this.chatDeletions.execute(operation, payload);
     if (operation.startsWith("conversationTurn."))
       return this.conversationTurns.execute(operation, payload);
     if (operation.startsWith("memoryBasis.")) return this.memoryBasis.execute(operation, payload);

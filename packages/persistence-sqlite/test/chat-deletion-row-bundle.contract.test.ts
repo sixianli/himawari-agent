@@ -182,6 +182,35 @@ describe("[ADR-0375] rows of a deleted round", () => {
     expect(dump()).toEqual(before);
   });
 
+  it("gives a row a new number when a later row took its place, and its children follow", () => {
+    database.exec(`
+      CREATE TABLE numbered (id INTEGER PRIMARY KEY, word TEXT NOT NULL) STRICT;
+      CREATE TABLE follower (
+        name TEXT PRIMARY KEY,
+        numbered_id INTEGER REFERENCES numbered(id) ON DELETE CASCADE
+      ) STRICT;
+      INSERT INTO numbered (word) VALUES ('first'), ('gone');
+      INSERT INTO follower VALUES ('of first', 1), ('of gone', 2);`);
+    const store = new RowBundleStore(database);
+    const bundle = store.collect([{ table: "numbered", where: "word = ?", parameters: ["gone"] }]);
+    database.transaction(() => store.remove(bundle))();
+    database.exec("INSERT INTO numbered (word) VALUES ('later')");
+    database.transaction(() => store.restore(bundle))();
+    expect(
+      database
+        .prepare(
+          `SELECT n.id, n.word, f.name FROM numbered n
+          LEFT JOIN follower f ON f.numbered_id = n.id ORDER BY n.id`,
+        )
+        .raw()
+        .all(),
+    ).toEqual([
+      [1, "first", "of first"],
+      [2, "later", null],
+      [3, "gone", "of gone"],
+    ]);
+  });
+
   it("remembers references that deletion empties and fills them again", () => {
     insert("scheduled_jobs", {
       id: "job",

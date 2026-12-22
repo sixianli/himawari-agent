@@ -1,0 +1,112 @@
+import type { AgentId, OwnerId } from "@himawari-agent/domain";
+import type {
+  MemoryDeletionEvidence,
+  MemoryDeletionPlan,
+} from "../services/chat-deletion-memories.js";
+import type { PayloadRecord } from "./observability.js";
+
+export const CHAT_DELETION_ERROR_CODES = Object.freeze({
+  NOT_FOUND: "CHAT_DELETION_NOT_FOUND",
+  ROUND_RUNNING: "CHAT_DELETION_ROUND_RUNNING",
+  CHANGED: "CHAT_DELETION_CHANGED",
+  NOT_IN_TRASH: "CHAT_DELETION_NOT_IN_TRASH",
+} as const);
+export type ChatDeletionErrorCode =
+  (typeof CHAT_DELETION_ERROR_CODES)[keyof typeof CHAT_DELETION_ERROR_CODES];
+
+export type ChatDeletionState = "trashed" | "restored" | "purged";
+
+export interface ChatDeletionRecord {
+  readonly id: string;
+  readonly threadId: string;
+  readonly state: ChatDeletionState;
+  readonly roundCount: number;
+  readonly firstSequence: number;
+  readonly bundleRef: string | null;
+  readonly requestedAt: string;
+  readonly purgeAt: string;
+  readonly settledAt: string | null;
+}
+
+export interface ChatDeletionScope {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+}
+
+export interface ChatDeletionSelection extends ChatDeletionScope {
+  readonly messageIds: readonly string[];
+}
+
+export interface RoundScope {
+  readonly threadId: string;
+  readonly runIds: readonly string[];
+  readonly messageIds: readonly string[];
+  readonly dispatchedThreadIds: readonly string[];
+  readonly sequences: readonly number[];
+  readonly unfinishedRunIds: readonly string[];
+  readonly roundCount: number;
+}
+
+export interface ChatDeletionEvidence {
+  readonly scope: RoundScope;
+  readonly deletedMessageRefs: readonly string[];
+  readonly memories: readonly MemoryDeletionEvidence[];
+}
+
+export interface CollectRoundsInput extends ChatDeletionSelection {
+  readonly memories: MemoryDeletionPlan;
+}
+
+export interface CollectedRounds {
+  readonly scope: RoundScope;
+  readonly bundle: string;
+  readonly digest: string;
+}
+
+export interface TrashRoundsInput extends CollectRoundsInput {
+  readonly deletionId: string;
+  readonly digest: string;
+  readonly bundle: PayloadRecord;
+  readonly emptyPayload: PayloadRecord;
+  readonly requestedAt: string;
+  readonly purgeAt: string;
+}
+
+export interface ChatDeletionMemoryChange {
+  readonly deletionId: string;
+  readonly memoryId: string;
+  readonly change: "forgotten" | "reworded";
+  readonly direction: "delete" | "put-back";
+  readonly beforeStatus: string;
+  readonly beforeContentRef: string;
+  readonly beforeStance: string | null;
+  readonly afterContentRef: string;
+  readonly afterStance: string | null;
+}
+
+export interface ChatDeletionStorePort {
+  evidence(input: ChatDeletionSelection): Promise<ChatDeletionEvidence>;
+  collect(input: CollectRoundsInput): Promise<CollectedRounds>;
+  trash(input: TrashRoundsInput): Promise<ChatDeletionRecord>;
+  restore(
+    input: ChatDeletionScope & {
+      readonly deletionId: string;
+      readonly bundle: string;
+      readonly settledAt: string;
+    },
+  ): Promise<ChatDeletionRecord>;
+  purge(
+    input: ChatDeletionScope & { readonly deletionId: string; readonly settledAt: string },
+  ): Promise<ChatDeletionRecord>;
+  read(
+    input: ChatDeletionScope & { readonly deletionId: string },
+  ): Promise<ChatDeletionRecord | undefined>;
+  trashed(input: ChatDeletionScope): Promise<readonly ChatDeletionRecord[]>;
+  due(input: ChatDeletionScope & { readonly at: string }): Promise<readonly ChatDeletionRecord[]>;
+  memoryChanges(input: ChatDeletionScope): Promise<readonly ChatDeletionMemoryChange[]>;
+  memoryChanged(input: {
+    readonly deletionId: string;
+    readonly memoryId: string;
+    readonly appliedAt: string;
+  }): Promise<void>;
+}

@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fixedTimeZone, type PayloadRecord } from "@himawari-agent/application";
+import { fixedTimeZone, NO_MEMORY_CHANGES, type PayloadRecord } from "@himawari-agent/application";
 import { createAgentId, createOwnerId, createThreadId } from "@himawari-agent/domain";
 import {
   ConversationTurnService,
@@ -133,10 +133,11 @@ function remove(...rounds: readonly number[]) {
   const messageIds = rounds.map((round) => `owner-${round}`);
   sql((connection) => {
     const store = new ChatDeletionStore(connection);
-    const { bundle, digest } = store.collect({ ...SCOPE, messageIds });
+    const { bundle, digest } = store.collect({ ...SCOPE, messageIds, memories: NO_MEMORY_CHANGES });
     bundles.set(deletionId, bundle);
     store.trash({
       ...SCOPE,
+      memories: NO_MEMORY_CHANGES,
       messageIds,
       deletionId,
       digest,

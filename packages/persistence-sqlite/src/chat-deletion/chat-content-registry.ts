@@ -129,7 +129,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   scheduled_jobs: { handling: "kept", because: "done-for-the-owner" },
   ...kept(
     "deletion-record",
-    "chat_deletions chat_deletion_rounds chat_deletion_payloads chat_deletion_rebuilds",
+    "chat_deletions chat_deletion_rounds chat_deletion_payloads chat_deletion_rebuilds chat_deletion_memories",
   ),
   ...kept(
     "ids-and-numbers",

@@ -46,6 +46,7 @@ interface TableShape {
   readonly name: string;
   readonly columns: readonly string[];
   readonly key: readonly string[];
+  readonly numbered: boolean;
 }
 
 const INTERNAL_TABLE = /^sqlite_|_(?:config|data|docsize|idx|content)$/u;
@@ -79,13 +80,16 @@ export class RowBundleStore {
     for (const name of names.filter((candidate) => !INTERNAL_TABLE.test(candidate))) {
       const info = database.prepare(`PRAGMA table_info(${quoted(name)})`).all() as {
         name: string;
+        type: string;
         pk: number;
       }[];
-      const key = info
-        .filter(({ pk }) => pk > 0)
-        .sort((left, right) => left.pk - right.pk)
-        .map((column) => column.name);
-      tables.set(name, { name, columns: info.map((column) => column.name), key });
+      const keyColumns = info.filter(({ pk }) => pk > 0).sort((left, right) => left.pk - right.pk);
+      tables.set(name, {
+        name,
+        columns: info.map((column) => column.name),
+        key: keyColumns.map((column) => column.name),
+        numbered: keyColumns.length === 1 && keyColumns[0]?.type === "INTEGER",
+      });
     }
     const children = new Map<string, ForeignKey[]>();
     for (const child of tables.keys()) {
@@ -190,9 +194,11 @@ export class RowBundleStore {
 
   restore(bundle: RowBundle): void {
     this.#database.pragma("defer_foreign_keys = ON");
+    const renumbered = this.#renumbered(bundle);
     for (const { table, rows } of bundle.tables) {
       const shape = this.#shape(table);
-      for (const row of rows) {
+      for (const original of rows) {
+        const row = this.#withNewNumbers(table, original, renumbered);
         const columns = Object.keys(row).filter((column) => shape.columns.includes(column));
         try {
           this.#database
@@ -208,7 +214,8 @@ export class RowBundleStore {
         }
       }
     }
-    for (const { table, key, columns } of bundle.detached) {
+    for (const { table, key, columns: before } of bundle.detached) {
+      const columns = this.#withNewNumbers(table, before, renumbered);
       const names = Object.keys(columns);
       this.#database
         .prepare(
@@ -219,6 +226,56 @@ export class RowBundleStore {
         )
         .run(...Object.values(columns).map(bound), ...Object.values(key).map(bound));
     }
+  }
+
+  #renumbered(bundle: RowBundle): ReadonlyMap<string, ReadonlyMap<StoredValue, number>> {
+    const changed = new Map<string, Map<StoredValue, number>>();
+    for (const { table, rows } of bundle.tables) {
+      const shape = this.#shape(table);
+      const [key] = shape.key;
+      if (!shape.numbered || key === undefined) continue;
+      const ids = rows.map((row) => Number(row[key]));
+      const taken = this.#database
+        .prepare(
+          `SELECT ${quoted(key)} FROM ${quoted(table)}
+          WHERE ${quoted(key)} IN (SELECT value FROM json_each(?))`,
+        )
+        .pluck()
+        .all(JSON.stringify(ids)) as number[];
+      if (taken.length === 0) continue;
+      const highest = this.#database
+        .prepare(`SELECT max(${quoted(key)}) FROM ${quoted(table)}`)
+        .pluck()
+        .get() as number;
+      let next = Math.max(highest, ...ids);
+      const numbers = new Map<StoredValue, number>();
+      for (const id of taken) {
+        next += 1;
+        numbers.set(id, next);
+      }
+      changed.set(table, numbers);
+    }
+    return changed;
+  }
+
+  #withNewNumbers(
+    table: string,
+    row: StoredRow,
+    renumbered: ReadonlyMap<string, ReadonlyMap<StoredValue, number>>,
+  ): StoredRow {
+    if (renumbered.size === 0) return row;
+    const changed: Record<string, StoredValue> = { ...row };
+    const [key] = this.#shape(table).key;
+    if (key !== undefined && key in row)
+      changed[key] = renumbered.get(table)?.get(row[key] ?? null) ?? row[key] ?? null;
+    for (const [parent, numbers] of renumbered)
+      for (const { child, from, to } of this.#children.get(parent) ?? []) {
+        const [column] = from;
+        if (child !== table || column === undefined || from.length > 1) continue;
+        if (to[0] !== this.#shape(parent).key[0] || !(column in row)) continue;
+        changed[column] = numbers.get(row[column] ?? null) ?? row[column] ?? null;
+      }
+    return changed;
   }
 
   #shape(table: string): TableShape {

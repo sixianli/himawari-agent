@@ -1,7 +1,8 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { PayloadRecord } from "@himawari-agent/application";
+import { NO_MEMORY_CHANGES, type PayloadRecord } from "@himawari-agent/application";
+import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ChatDeletionStore } from "../src/chat-deletion/chat-deletion-store.ts";
@@ -11,7 +12,7 @@ const AT = "2026-12-22T00:00:00.000Z";
 const LATER = "2026-12-22T01:00:00.000Z";
 const PURGE = "2026-12-29T00:00:00.000Z";
 const WORD = "zyxquartz";
-const SCOPE = { ownerId: "o", agentId: "a" };
+const SCOPE = { ownerId: createOwnerId("o"), agentId: createAgentId("a") };
 let directory: string;
 let database: Database.Database;
 let store: ChatDeletionStore;
@@ -208,9 +209,10 @@ function placesHolding(word: string, includeTrash = false) {
 }
 
 function trash(messageIds: readonly string[], deletionId = "deletion-1") {
-  const collected = store.collect({ ...SCOPE, messageIds });
+  const collected = store.collect({ ...SCOPE, messageIds, memories: NO_MEMORY_CHANGES });
   const record = store.trash({
     ...SCOPE,
+    memories: NO_MEMORY_CHANGES,
     messageIds,
     deletionId,
     digest: collected.digest,
@@ -364,12 +366,13 @@ describe("[ADR-0375] deleting a round", () => {
   it("does not touch a round that is still running, or one that changed after the sheet was shown", () => {
     round("live", "t", 7, "live", "running");
     const before = dump();
-    expect(() => store.collect({ ...SCOPE, messageIds: ["message-live-owner"] })).toThrow(
-      "CHAT_DELETION_ROUND_RUNNING",
-    );
+    expect(() =>
+      store.collect({ ...SCOPE, memories: NO_MEMORY_CHANGES, messageIds: ["message-live-owner"] }),
+    ).toThrow("CHAT_DELETION_ROUND_RUNNING");
     expect(() =>
       store.trash({
         ...SCOPE,
+        memories: NO_MEMORY_CHANGES,
         messageIds: ["message-gone-owner"],
         deletionId: "stale",
         digest: "stale",
@@ -379,9 +382,9 @@ describe("[ADR-0375] deleting a round", () => {
         purgeAt: PURGE,
       }),
     ).toThrow("CHAT_DELETION_CHANGED");
-    expect(() => store.collect({ ...SCOPE, messageIds: ["message-unknown"] })).toThrow(
-      "CHAT_DELETION_NOT_FOUND",
-    );
+    expect(() =>
+      store.collect({ ...SCOPE, memories: NO_MEMORY_CHANGES, messageIds: ["message-unknown"] }),
+    ).toThrow("CHAT_DELETION_NOT_FOUND");
     expect(dump()).toEqual(before);
   });
 
