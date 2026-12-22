@@ -668,11 +668,18 @@
       "uncovered": "要真麦克风录声纹和收听，演示场景里的按钮不做事，等端到端测试接上真服务器后补"
     },
     {
-      "feature": "分享给 Himawari：分享面板、交过之后、入口开关",
-      "scenes": ["19-senses-6-share-sheet", "19-senses-6b-share-answered", "19-senses-share-entry"],
-      "checks": "分享面板里能接着打字、交之前有“交给 Himawari”钮；交过之后不能再改、钮没了；“让别的 App 能交给 Himawari”开关能关能开（演示里点“交给 Himawari”不会真交出去）",
+      "feature": "分享给 Himawari：发送面板、选太多、语言跟 App、入口开关",
+      "scenes": [
+        "19-senses-6-share-sheet",
+        "19-senses-6b-share-too-many",
+        "19-senses-6g-share-app-language",
+        "19-senses-share-entry"
+      ],
+      "checks": "发送面板显示截图、键盘自己弹出、不写字也能点发送、没有“只当资料看”说明；选的比服务器允许的多时说清上限和选了几个、发送钮不能点；面板文字跟 App 存下的语言走；“让别的 App 能交给 Himawari”开关能关能开（演示里点发送不会真发出去，真发送由端到端测试 testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot 覆盖）",
       "tests": [
-        "HimawariUITests/ShareToHimawariTests/testTheShareSheetTakesWhatYouTypeAndLocksOnceHandedOver",
+        "HimawariUITests/ShareToHimawariTests/testTheShareSheetShowsThePictureOpensTheKeyboardAndCanSendWithoutWords",
+        "HimawariUITests/ShareToHimawariTests/testMoreItemsThanTheServerAllowsSaysHowManyAndCannotBeSent",
+        "HimawariUITests/ShareToHimawariTests/testTheSheetSpeaksTheLanguageTheAppUsesNotTheSystemOne",
         "HimawariUITests/ShareToHimawariTests/testTheShareSwitchTurnsOffAndBackOn"
       ]
     },
