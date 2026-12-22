@@ -44,7 +44,7 @@ flowchart LR
   O["别人"] -.->|"发什么都没反应"| X["不进主对话"]
 ```
 
-可点原型：待发布。
+可点原型：[在微信和 LINE 里找 Himawari](https://claude.ai/artifact/SQ34stP99ozmtNAfFYbUy7)。
 
 有三处和现在的规矩不同，同意就一起改：
 
