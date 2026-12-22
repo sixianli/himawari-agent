@@ -232,6 +232,10 @@ jobs:
     if: ${{ always() && needs.plan.result == 'success' && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     env:
       PLAN: ${{ needs.plan.outputs.plan }}
     steps:

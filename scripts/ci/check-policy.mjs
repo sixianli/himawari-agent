@@ -31,10 +31,12 @@ const sorted = (values) => [...values].sort();
 const sameSet = (left, right) => JSON.stringify(sorted(left)) === JSON.stringify(sorted(right));
 export const DRAFT_SKIP_CONDITION =
   "github.event_name != 'pull_request' || github.event.pull_request.draft != true";
+export const PULL_REQUEST_ONLY_CONDITION =
+  "github.event_name == 'pull_request' && github.event.pull_request.draft != true";
 export function jobCondition(policy, check) {
   return policy.events.every((event) => membersForEvent(check, event).length > 0)
     ? DRAFT_SKIP_CONDITION
-    : "github.event_name == 'pull_request' && github.event.pull_request.draft != true";
+    : PULL_REQUEST_ONLY_CONDITION;
 }
 export const REQUIRED_DRAFT =
   "github.event_name == 'pull_request' && github.event.pull_request.draft == true";
