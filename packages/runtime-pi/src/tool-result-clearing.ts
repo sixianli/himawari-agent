@@ -152,12 +152,13 @@ function recallKey(index: number): string {
   return `recalled-conversations:${index}`;
 }
 
-export function clearedContextKeys(
+function clearAlong(
   messages: readonly ClearableMessage[],
   settings: ToolResultClearingSettings,
-): ReadonlySet<string> {
+): { readonly cleared: ReadonlySet<string>; readonly measuredTokens: number | undefined } {
   const cleared = new Set<string>();
   const seen: Clearable[] = [];
+  let readByModel = 0;
   let toolResults = 0;
   let latestRecall: Clearable | undefined;
   let measured: number | undefined;
@@ -189,18 +190,19 @@ export function clearedContextKeys(
       turnStartedAt - lastCall.at > lastCall.retentionMs
     );
   };
+  const estimate = () => (measured ?? 0) + sinceMeasured - clearedSinceMeasured;
   const evaluate = (next: { provider: string | undefined; model: string | undefined }) => {
     if (measured === undefined) return;
-    const estimate = () => (measured ?? 0) + sinceMeasured - clearedSinceMeasured;
     if (estimate() > settings.triggerTokens && cacheExpired(next)) {
       let older = toolResults - settings.keepToolUses;
       for (const item of seen)
         if ((item.toolName === undefined || older-- > 0) && eligible(item)) clear(item);
     }
     if (estimate() <= settings.compactionTokens) return;
+    const read = seen.slice(0, readByModel);
     const ordered = [
-      ...seen.filter((item) => item.turn !== turn),
-      ...seen.filter((item) => item.turn === turn),
+      ...read.filter((item) => item.turn !== turn),
+      ...read.filter((item) => item.turn === turn),
     ];
     for (const item of ordered) {
       if (estimate() <= settings.triggerTokens) break;
@@ -211,6 +213,7 @@ export function clearedContextKeys(
     if (message.role === "assistant") {
       const call = modelCall(message, lastCall);
       evaluate(call);
+      readByModel = seen.length;
       requestsThisTurn++;
       lastCall = call;
     } else if (
@@ -261,8 +264,27 @@ export function clearedContextKeys(
     };
     seen.push(latestRecall);
   }
+  const measuredTokens = measured === undefined ? undefined : estimate();
   evaluate({ provider: settings.model.provider, model: settings.model.id });
-  return cleared;
+  return { cleared, measuredTokens };
+}
+
+export function clearedContextKeys(
+  messages: readonly ClearableMessage[],
+  settings: ToolResultClearingSettings,
+): ReadonlySet<string> {
+  return clearAlong(messages, settings).cleared;
+}
+
+export function sentContextTokens(
+  messages: readonly ClearableMessage[],
+  settings: ToolResultClearingSettings,
+  headTokens: number,
+): number {
+  return (
+    clearAlong(messages, settings).measuredTokens ??
+    messages.reduce((total, message) => total + messageTokens(message), headTokens)
+  );
 }
 
 export function clearedToolResultPlaceholder(message: ToolResultMessage): ToolResultMessage {

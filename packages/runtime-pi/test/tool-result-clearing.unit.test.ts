@@ -4,6 +4,7 @@ import {
   clearedContextKeys,
   clearOldContext,
   recallToolResult,
+  sentContextTokens,
   type ToolResultClearingSettings,
 } from "../src/tool-result-clearing.js";
 import { materialToAttach, sentMaterial } from "../src/turn-material.js";
@@ -164,11 +165,38 @@ describe("[ADR-0339-D4] clearing old tool results only when the cache is gone or
       ...turn("old", 60_000, [10_000, 10_000], { oneHour: 2_000 }),
       user("接着做", clock + MINUTE),
       assistant(140_000, { oneHour: 1_000, written: 1_000 }),
-      result("now-0", 20_000),
-      assistant(20_000, { oneHour: 1_000, written: 1_000 }),
-      result("now-1", 30_000),
+      result("now-0", 5_000),
+      assistant(145_000, { oneHour: 1_000, written: 1_000 }),
+      result("now-1", 20_000),
     ];
     expect([...clearedContextKeys(messages, settings)]).toEqual(["old-0", "old-1", "now-0"]);
+  });
+
+  it("REVERSE: never clears a result the model has not read yet, even past the compaction line with nothing older to clear", () => {
+    const messages = [
+      user("今天推特上有什么新闻"),
+      assistant(128_282, { oneHour: 1_000, written: 1_000 }),
+      result("search-0", 11_000, "web_search"),
+      result("search-1", 15_000, "web_search"),
+    ];
+    expect(clearedContextKeys(messages, settings).size).toBe(0);
+    const read = [
+      ...messages,
+      assistant(154_000, { oneHour: 1_000, written: 1_000 }),
+      result("page-0", 2_000),
+    ];
+    expect([...clearedContextKeys(read, settings)]).toEqual(["search-0", "search-1"]);
+    expect(sent(read).at(-1)).toEqual(read.at(-1));
+  });
+
+  it("measures the context at the size it was sent, and adds up the messages when nothing was measured yet", () => {
+    const messages = [
+      user("主动性"),
+      assistant(90_307, { oneHour: 1_000, written: 1_000 }),
+      result("settings", 20_000, "settings_list"),
+    ];
+    expect(sentContextTokens(messages, settings, 44_500)).toBe(111_307);
+    expect(sentContextTokens([result("only", 5_000)], settings, 40_000)).toBe(45_000);
   });
 
   it("REVERSE: never clears a tool that asks to keep its results", () => {
@@ -343,8 +371,10 @@ describe("[ADR-0361-D4] old recalled conversations shrink together with old tool
       asked([same]),
       answered(110_000),
       asked([], clock + 61 * MINUTE),
-      assistant(145_000, { oneHour: 1_000, written: 1_000 }),
+      assistant(115_000, { oneHour: 1_000, written: 1_000 }),
       result("now-0", 30_000),
+      assistant(145_000, { oneHour: 1_000, written: 1_000 }),
+      result("now-1", 10_000),
     ];
     expect(materialToAttach([same], messages.slice(0, 2), TIME_ZONE)).toEqual([]);
     expect([...clearedContextKeys(messages, settings)]).toEqual(["now-0"]);

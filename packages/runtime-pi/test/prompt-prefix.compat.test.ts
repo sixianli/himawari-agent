@@ -2235,6 +2235,42 @@ describe("[I-66] [CLEAR] clearing old tool results once at the compaction line, 
     expect(findConversationBreak(bodies.slice(6))).toBeNull();
   });
 
+  it("[CLEAR-9] REVERSE: a search result that crosses the compaction line reaches the model before anything clears it", async () => {
+    const { bodies } = await conversation(
+      [{ prompt: "今天推特上有什么新闻" }],
+      (index, body) => {
+        PROMPT_TOKENS = index === 0 ? 75_000 : 20_000;
+        if (index === 0) return { tool: "web_search", input: JSON.stringify({ query: "推特" }) };
+        return { text: body.includes("网页正文0") ? "看到了。" : "没能拿到。" };
+      },
+      () => undefined,
+      { tools: new PageTools(4_500) },
+    );
+    expect(bodies.length).toBeGreaterThan(1);
+    expect(toolContents(bodies.at(-1) ?? "").join("")).toContain("网页正文0");
+  });
+
+  it("[CLEAR-10] REVERSE: a tool result cut to its cap does not trigger a summary by its full length", async () => {
+    const { bodies, turnEvents } = await conversation(
+      [{ prompt: "主动性" }],
+      (index) => {
+        PROMPT_TOKENS = 40_000;
+        return index === 0
+          ? { tool: "web_search", input: JSON.stringify({ query: "设置" }) }
+          : { text: "这是现有设置。" };
+      },
+      () => undefined,
+      { tools: new PageTools(40_000) },
+    );
+    expect(bodies).toHaveLength(2);
+    const [seen] = toolContents(bodies[1] ?? "");
+    expect(seen).toContain("网页正文0");
+    expect((seen ?? "").length).toBeLessThan(100_000);
+    expect(turnEvents.flat().map((event) => event.type)).not.toContain(
+      "runtime.compaction_proposed",
+    );
+  });
+
   it("[CLEAR-4] REVERSE: never clears the results of a tool that asks to stay in the context", async () => {
     const { bodies } = await readingConversation(new PageTools(4_500, true));
     expect(findConversationBreak(bodies)).toBeNull();

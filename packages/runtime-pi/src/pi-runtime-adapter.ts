@@ -169,6 +169,7 @@ import {
   clearOldContext,
   DEFAULT_KEEP_TOOL_USES,
   recallToolResult,
+  sentContextTokens,
   TOOL_RESULT_RECALL_TOOL_NAME,
 } from "./tool-result-clearing.js";
 import { capToolResults } from "./tool-result-segments.js";
@@ -1829,6 +1830,17 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               pi.on("session_before_compact", async (event) => {
                 if (event.reason === "overflow") return undefined;
                 const session = this.#activeSessions.get(request.runId);
+                if (event.reason === "threshold" && clearing && session) {
+                  const sent = capToolResults(session.messages, resultCapTokens);
+                  const headTokens =
+                    approximateTokens(lastRequest?.context.systemPrompt ?? "") +
+                    approximateTokens(JSON.stringify(lastRequest?.context.tools ?? []));
+                  if (
+                    sentContextTokens(sent ?? session.messages, clearing, headTokens) <=
+                    clearing.compactionTokens
+                  )
+                    return { cancel: true };
+                }
                 let context: Context | undefined;
                 try {
                   const since = (session?.messages ?? []).slice(lastRequest?.messageCount ?? 0);
