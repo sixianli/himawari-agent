@@ -42,12 +42,9 @@ public enum DocumentPDF {
         let readable: URL
         switch kind {
         case .markdown:
-            guard let data = try? Data(contentsOf: source), let text = String(data: data, encoding: .utf8) else {
-                throw DocumentPDFError.unreadable
-            }
             page = folder.appendingPathComponent("page.html")
             let title = ((name as NSString).lastPathComponent as NSString).deletingPathExtension
-            try Data(MarkdownHTML.document(text, title: title).utf8).write(to: page)
+            try await writeHTML(from: source, title: title, to: page)
             readable = folder
         case .html:
             page = source
@@ -61,6 +58,14 @@ public enum DocumentPDF {
         try await PagePrinter.print(view, to: output)
         guard FileManager.default.fileExists(atPath: output.path) else { throw DocumentPDFError.notRendered }
         return output
+    }
+
+    @concurrent
+    private static func writeHTML(from source: URL, title: String, to page: URL) async throws {
+        guard let data = try? Data(contentsOf: source), let text = String(data: data, encoding: .utf8) else {
+            throw DocumentPDFError.unreadable
+        }
+        try Data(MarkdownHTML.document(text, title: title).utf8).write(to: page)
     }
 }
 
