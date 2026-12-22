@@ -121,10 +121,11 @@
     {
       "feature": "发附件",
       "scenes": ["next-2-chat-attach"],
-      "checks": "附件面板列出所有照片、文件、我现在的位置；选了东西后右上角出现“添加 N 项”，点了面板关上、选的东西等在输入栏上方；全去掉后再打开就没有这个钮；关闭钮能关，点输入栏的“给 Himawari 看点东西”能再打开（演示里不真读照片、不真上传）",
+      "checks": "附件面板列出所有照片、文件、我现在的位置；选了东西后右上角出现“添加 N 项”，点了面板关上、选的东西等在输入栏上方；全去掉后再打开就没有这个钮；关闭钮能关，点输入栏的“给 Himawari 看点东西”能再打开；要位置时那一行转圈、别的来源变灰，不给权限就在面板上写明没拿到、面板不关（演示里不真读照片、不真上传）",
       "tests": [
         "HimawariUITests/AttachSheetTests/testTheAttachSheetOffersEachWayAndClosesAndOpensAgain",
-        "HimawariUITests/AttachSheetTests/testWhatIsChosenIsCountedOnTheAddButtonAndWaitsAboveTheInputBar"
+        "HimawariUITests/AttachSheetTests/testWhatIsChosenIsCountedOnTheAddButtonAndWaitsAboveTheInputBar",
+        "HimawariUITests/AttachSheetTests/testALocationThatCannotBeReadShowsItIsTryingAndThenSaysWhyWithoutClosingTheSheet"
       ]
     },
     {

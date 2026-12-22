@@ -10,6 +10,7 @@ import {
   findDrillInViolations,
   findEmptyStateViolations,
   findFontViolations,
+  findMainThreadReads,
   findPronounViolations,
   findStructureViolations,
   findSwallowedFailures,
@@ -787,6 +788,33 @@ it("catches the declined password request that closed even when the refusal was 
   expect(findSwallowedFailures("try? await Task.sleep(for: .seconds(1))\nreload()", file)).toEqual(
     [],
   );
+});
+
+it("catches a picked photo shrunk and copied on the main thread", () => {
+  const file = "Sources/HimawariChat/Attach/AttachSources.swift";
+  const shipped = `enum AttachReader {
+    static func image(data: Data, name: String) -> ChatAttachment? {
+        guard let jpeg = ImageDownsampling.jpeg(data, quality: jpegQuality) else { return nil }
+        let original = try? ChatFileShelf.applicationSupport().keep(data, named: name, id: id)
+        return ChatAttachment(name: "{\\(name)", content: .image(data: jpeg, original: original))
+    }
+}`;
+  expect(findMainThreadReads(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["main-thread-read", 3],
+    ["main-thread-read", 4],
+  ]);
+  const fixed = shipped
+    .replace("    static func", "    @concurrent\n    static func")
+    .replace(") -> ChatAttachment?", ") async -> ChatAttachment?");
+  expect(findMainThreadReads(fixed, file)).toEqual([]);
+  const detached = `    private static func photoImage(_ url: URL) async -> UIImage? {
+        let data = await Task.detached(priority: .utility) { () -> Data? in
+            guard let original = try? Data(contentsOf: url) else { return nil }
+            return ImageDownsampling.jpeg(original, maxPixels: pixels, quality: 0.8)
+        }.value
+        let again = try? Data(contentsOf: url)
+    }`;
+  expect(findMainThreadReads(detached, file).map((v) => v.line)).toEqual([6]);
 });
 
 it("catches the listening page's capsule built in a static func with a fixed font size", () => {

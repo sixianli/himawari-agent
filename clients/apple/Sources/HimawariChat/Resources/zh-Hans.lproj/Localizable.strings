@@ -43,6 +43,7 @@
 "attach.camera" = "拍照";
 "attach.photos" = "照片";
 "attach.library" = "所有照片";
+"attach.reading" = "正在读取";
 "attach.done" = "添加 %d 项";
 "attach.files" = "文件";
 "attach.location" = "我现在的位置";

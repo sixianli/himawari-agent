@@ -332,6 +332,39 @@ export function findSwallowedFailures(source, file) {
   );
 }
 
+export const MAIN_THREAD_DIRECTORIES = [
+  "Sources/HimawariChat",
+  "Sources/HimawariShell",
+  "Sources/HimawariManage",
+  "Sources/HimawariSenses",
+  "Sources/HimawariDesign",
+];
+const READS_A_WHOLE_FILE =
+  /\bData\(contentsOf:|\.jpegData\(|\.pngData\(|\bImageDownsampling\.jpeg\(|\bapplicationSupport\(\)\.keep\(/u;
+const LEAVES_THE_MAIN_THREAD = /@concurrent\b|\bTask\.detached\b/u;
+
+export function findMainThreadReads(source, file) {
+  const violations = [];
+  const scopes = [];
+  let header = "";
+  source.split("\n").forEach((line, index) => {
+    header += ` ${line}`;
+    const inside = scopes.some(Boolean) || LEAVES_THE_MAIN_THREAD.test(header);
+    if (READS_A_WHOLE_FILE.test(line) && !inside)
+      violations.push({ file, line: index + 1, code: "main-thread-read", text: line.trim() });
+    for (const character of line.replaceAll(/"(?:\\.|[^"\\])*"/gu, '""')) {
+      if (character === "{") {
+        scopes.push(LEAVES_THE_MAIN_THREAD.test(header));
+        header = "";
+      } else if (character === "}") {
+        scopes.pop();
+        header = "";
+      }
+    }
+  });
+  return violations;
+}
+
 export const EMPTY_STATE_DIRECTORIES = ["Sources/HimawariManage", "Sources/HimawariSenses"];
 const EMPTY_STATE = /\bEmptyState(?:View)?\(/u;
 
@@ -528,6 +561,11 @@ export function checkDesign(root = appleRoot, repo = repositoryRoot) {
       problems.push(...findSwallowedFailures(source, relative));
     }
   }
+  for (const directory of MAIN_THREAD_DIRECTORIES) {
+    for (const file of swiftFiles(path.join(root, directory))) {
+      problems.push(...findMainThreadReads(readFileSync(file, "utf8"), path.relative(root, file)));
+    }
+  }
   for (const directory of FONT_DIRECTORIES) {
     for (const file of swiftFiles(path.join(root, directory))) {
       problems.push(...findFontViolations(readFileSync(file, "utf8"), path.relative(root, file)));
@@ -612,7 +650,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   if (problems.length) {
     process.stdout.write(
-      'APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) for delete, and set no .tint at the app root (the accent comes from AccentColor.colorset); no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .prominentButton(), .bordered, a toolbar Button(role: .close) or a List row instead of drawing a Capsule or Circle behind a button or a tap-sized label; prominent-button: write .prominentButton() (.glass, .bordered, .secondary or .secondaryOn(fill)) instead of .buttonStyle(.glassProminent/.borderedProminent), so every filled button sets a label color that reads on its fill; drill-in-button: a row that opens the next page is NavigationLink(value:), which draws the system disclosure arrow; blind-pop: path.leave(page) closes only the page that asked, path.removeLast() closes whatever is on top by then or crashes on an empty path; empty-before-loaded: say there is nothing only after the phase of the store is loaded, show ProgressView while loading and LoadFailedState when it failed; closes-on-failure: do { try await …; close() } catch { show why }, try? await followed by close() hides that nothing was sent; fixed-font, color-literal, no-hand-drawn-button and no-theme-color can only be kept in the baseline for a demo scene or a developer tool ("only": "demo" or "developer-tool")\n',
+      'APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) for delete, and set no .tint at the app root (the accent comes from AccentColor.colorset); no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .prominentButton(), .bordered, a toolbar Button(role: .close) or a List row instead of drawing a Capsule or Circle behind a button or a tap-sized label; prominent-button: write .prominentButton() (.glass, .bordered, .secondary or .secondaryOn(fill)) instead of .buttonStyle(.glassProminent/.borderedProminent), so every filled button sets a label color that reads on its fill; drill-in-button: a row that opens the next page is NavigationLink(value:), which draws the system disclosure arrow; blind-pop: path.leave(page) closes only the page that asked, path.removeLast() closes whatever is on top by then or crashes on an empty path; empty-before-loaded: say there is nothing only after the phase of the store is loaded, show ProgressView while loading and LoadFailedState when it failed; closes-on-failure: do { try await …; close() } catch { show why }, try? await followed by close() hides that nothing was sent; main-thread-read: reading a whole file or shrinking a picture freezes the screen, do it in an @concurrent func or Task.detached and show ProgressView meanwhile; fixed-font, color-literal, no-hand-drawn-button and no-theme-color can only be kept in the baseline for a demo scene or a developer tool ("only": "demo" or "developer-tool")\n',
     );
     process.exit(1);
   }

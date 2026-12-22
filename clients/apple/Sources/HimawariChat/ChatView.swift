@@ -295,8 +295,6 @@ public struct ChatView: View {
                 if fresh.count > room { attachProblem = L.format("attach.problem.tooMany", attachLimits.perMessage) }
             } remove: { id in
                 attachments.removeAll { $0.id == id }
-            } failed: { failure in
-                if case let .problem(problem) = failure { show(problem) } else { attachProblem = Self.describe(failure) }
             } close: {
                 attachOpen = false
             }
