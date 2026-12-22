@@ -30,7 +30,7 @@
 "process.failure.PI_FINAL_ANSWER_INCOMPLETE" = "the answer was cut off";
 "process.failure.OTHER" = "something went wrong on the server";
 "process.stopped" = "Stopped";
-"process.stoppedAt" = "Stopped at “%@”. Say the word to pick it up again.";
+"process.stoppedAt" = "Stopped at “%@”";
 "process.sheet.title" = "What it did";
 "process.sheet.close" = "Close";
 "chat.offline" = "Not connected. What you write will be sent once connected";
