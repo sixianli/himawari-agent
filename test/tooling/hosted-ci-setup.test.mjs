@@ -759,15 +759,17 @@ describe("TestFlight 工作流", () => {
     expect(runs.join("\n")).not.toMatch(/e2e\.sh|npm ci|playwright|simctl|xcodebuild test/u);
   });
   it("测试内容第一行写明整套 iPhone 测试在这个提交上过没过", () => {
-    const run = workflow.jobs.installable.steps.map((step) => step.run ?? "").join("\n");
-    const notes = run.indexOf("clients/apple/scripts/testflight-notes.mjs");
-    const status = run.indexOf(
-      'node scripts/ci/full-suite-status.mjs "$GITHUB_SHA" "$RUNNER_TEMP/whats-new.txt"',
-    );
-    expect(notes).toBeGreaterThanOrEqual(0);
-    expect(status).toBeGreaterThan(notes);
-    expect(run.indexOf("asc-build-state.mjs")).toBeGreaterThan(status);
-    expect(workflow.jobs.installable.permissions.actions).toBe("read");
+    for (const job of [workflow.jobs.upload, workflow.jobs.installable]) {
+      const run = job.steps.map((step) => step.run ?? "").join("\n");
+      const notes = run.indexOf("clients/apple/scripts/testflight-notes.mjs");
+      const status = run.indexOf(
+        'node scripts/ci/full-suite-status.mjs "$COMMIT" "$RUNNER_TEMP/whats-new.txt"',
+      );
+      expect(notes).toBeGreaterThanOrEqual(0);
+      expect(status).toBeGreaterThan(notes);
+      expect(run.indexOf("asc-build-state.mjs")).toBeGreaterThan(status);
+      expect(job.permissions.actions).toBe("read");
+    }
   });
 });
 
@@ -785,7 +787,9 @@ describe("TestFlight 工作流", () => {
       "claim",
     ]);
     expect(workflow.jobs.changes.if).toContain("github.ref == 'refs/heads/main'");
-    expect(workflow.jobs.changes.steps.at(-1).run).toContain("--changed-since-last-build");
+    const choose = workflow.jobs.changes.steps.at(-1);
+    expect(choose.run).toBe("node scripts/ci/package-commit.mjs");
+    expect(choose.env.DAILY).toBe(githubExpression("inputs.daily"));
     expect(workflow.jobs.upload.needs).toBe("changes");
     expect(workflow.jobs.upload.if).toContain("!inputs.daily");
     expect(workflow.jobs.upload.if).toContain("needs.changes.outputs.client == 'true'");
@@ -850,7 +854,27 @@ describe("TestFlight 工作流", () => {
     expect(job.steps.at(-1).run).toBe("rm -rf ~/.ssh");
     expect(job.steps.at(-1).if).toContain("always()");
   });
-  it("上传成功后在 Linux 机器上读回苹果那边的处理状态，装不了或一直处理不完就判失败", () => {
+  it("归档、写测试内容、等苹果处理完都用选定的那个提交，不用触发时的最新提交", () => {
+    for (const job of [workflow.jobs.upload, workflow.jobs.installable]) {
+      expect(job.steps[0].with.ref).toBe(githubExpression("needs.changes.outputs.commit"));
+      expect(job.env.COMMIT).toBe(githubExpression("needs.changes.outputs.commit"));
+      expect(JSON.stringify(job.steps)).not.toContain("GITHUB_SHA");
+    }
+  });
+  it("上传完就在这台 Mac 上等苹果处理，不另排一台机器；没等到也不算失败，交给 Linux 作业接着等", () => {
+    const { steps, outputs } = workflow.jobs.upload;
+    const confirm = steps.at(-1);
+    expect(steps.findIndex((step) => step.run?.endsWith("testflight.sh upload"))).toBeLessThan(
+      steps.indexOf(confirm),
+    );
+    expect(confirm["continue-on-error"]).toBe(true);
+    const minutes = Number(/--wait-minutes (\d+)/u.exec(confirm.run)[1]);
+    expect(minutes).toBeLessThan(confirm["timeout-minutes"]);
+    expect(confirm["timeout-minutes"]).toBeLessThanOrEqual(10);
+    expect(outputs.installable).toBe(githubExpression(`steps.${confirm.id}.outcome == 'success'`));
+    expect(workflow.jobs.installable.if).toContain("needs.upload.outputs.installable != 'true'");
+  });
+  it("Mac 上没等到时在 Linux 机器上读回苹果那边的处理状态，装不了或一直处理不完就判失败", () => {
     const job = workflow.jobs.installable;
     expect(job.needs).toEqual(["changes", "upload"]);
     expect(job["runs-on"]).toMatch(/^ubuntu-/u);
