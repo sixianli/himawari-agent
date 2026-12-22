@@ -243,6 +243,8 @@ function freezeClaim(input: RunExecutionLeaseClaim): RunExecutionLeaseClaim {
   return Object.freeze({ ...input });
 }
 
+export const ONE_HOUR_CACHE_WRITE_INPUT_MULTIPLIER = 2;
+
 function assertUsage(usage: ModelInvocationUsage): void {
   const inputTokens = safeNonNegativeInteger(usage.inputTokens, "usage.inputTokens");
   const outputTokens = safeNonNegativeInteger(usage.outputTokens, "usage.outputTokens");
@@ -250,6 +252,12 @@ function assertUsage(usage: ModelInvocationUsage): void {
   const cacheWriteTokens = safeNonNegativeInteger(usage.cacheWriteTokens, "usage.cacheWriteTokens");
   if (cacheReadTokens > inputTokens || cacheWriteTokens > inputTokens - cacheReadTokens) {
     throw invalid("Cached token counts exceed total input tokens");
+  }
+  if (
+    safeNonNegativeInteger(usage.cacheWriteOneHourTokens ?? 0, "usage.cacheWriteOneHourTokens") >
+    cacheWriteTokens
+  ) {
+    throw invalid("One-hour cache write tokens exceed all cache write tokens");
   }
   if (outputTokens > MAX_SAFE_INTEGER) {
     throw invalid("usage.outputTokens exceeds the safe integer limit");
@@ -293,9 +301,19 @@ function actualCost(
     multiplyCost(usage.cacheReadTokens, pricing.cacheRead, "cache read cost"),
     "total cost",
   );
+  const oneHourTokens = usage.cacheWriteOneHourTokens ?? 0;
   total = addCost(
     total,
-    multiplyCost(usage.cacheWriteTokens, pricing.cacheWrite, "cache write cost"),
+    multiplyCost(usage.cacheWriteTokens - oneHourTokens, pricing.cacheWrite, "cache write cost"),
+    "total cost",
+  );
+  total = addCost(
+    total,
+    multiplyCost(
+      oneHourTokens,
+      pricing.input * ONE_HOUR_CACHE_WRITE_INPUT_MULTIPLIER,
+      "one-hour cache write cost",
+    ),
     "total cost",
   );
   const rounded = Math.ceil(total);

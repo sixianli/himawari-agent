@@ -154,6 +154,13 @@ export function mailInboxSummary(
     .join("\n");
 }
 
+export function mailInboxHeadline(
+  summary: string,
+): { readonly from: string; readonly subject: string } | null {
+  const found = /^邮件 \S+（邮件串 .*?发件人：(.*?)\s标题：(.*?)\s收到：/su.exec(summary);
+  return found ? { from: (found[1] ?? "").trim(), subject: (found[2] ?? "").trim() } : null;
+}
+
 export type FlatMailFetchResult =
   | {
       readonly kind: "items";

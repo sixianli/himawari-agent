@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { openNetworkEgress } from "../network-egress.ts";
+import { type EgressRelay, openNetworkEgress } from "../network-egress.ts";
 import type { ComputerFirewall } from "./firewall.ts";
 import { ANY_PUBLIC_SITE } from "./types.ts";
 
@@ -55,16 +55,26 @@ export interface ComputerEgress {
   close(): Promise<void>;
 }
 
+export interface ComputerEgressIdentity {
+  readonly port: number;
+  readonly token: string;
+  readonly relay: EgressRelay;
+}
+
+export const newEgressToken = () => randomBytes(32).toString("hex");
+
 export async function openComputerEgress(
   host: string,
   subnet: string,
   firewall: ComputerFirewall | null,
+  fixed: ComputerEgressIdentity | null = null,
 ): Promise<ComputerEgress> {
   const allowlist = new CallAllowlist();
   const egress = await openNetworkEgress(
     (target) => allowlist.allows(target),
     async () => {},
-    { host, port: 0, token: randomBytes(32).toString("hex") },
+    { host, port: fixed?.port ?? 0, token: fixed?.token ?? newEgressToken() },
+    fixed?.relay ?? null,
   );
   let release: (() => Promise<void>) | null = null;
   if (firewall) {

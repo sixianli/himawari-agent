@@ -1,3 +1,4 @@
+import { ONE_HOUR_CACHE_WRITE_INPUT_MULTIPLIER } from "@himawari-agent/application";
 import type { DeveloperCallFact } from "@himawari-agent/application/developer-metrics";
 import { type CacheCall, cacheCalls, type ScreenContext, within } from "./context.js";
 
@@ -38,8 +39,6 @@ const CAUSE_KINDS: Readonly<Record<string, MissKind>> = {
   expired_or_short: "expired",
 };
 
-const ONE_HOUR_WRITE_MULTIPLIER = 2;
-
 export interface MissShare {
   readonly call: DeveloperCallFact & { readonly at: number };
   readonly previous: DeveloperCallFact | null;
@@ -70,7 +69,7 @@ export function retentionOf(call: DeveloperCallFact): number | null {
 function writeRate(call: DeveloperCallFact, fallback: DeveloperCallFact | null): number {
   const input = call.inputPrice ?? 0;
   const short = call.cacheWritePrice ?? input;
-  const long = input * ONE_HOUR_WRITE_MULTIPLIER;
+  const long = input * ONE_HOUR_CACHE_WRITE_INPUT_MULTIPLIER;
   const own = written(call);
   const tiers = own && own.short + own.long > 0 ? own : fallback ? written(fallback) : null;
   if (!tiers || tiers.short + tiers.long === 0) return short;

@@ -2,6 +2,7 @@ import type { DeveloperRow } from "@himawari-agent/gateway-contracts";
 
 export const HOUR_MS = 3_600_000;
 export const DAY_MS = 24 * HOUR_MS;
+const LINE_CHARACTERS = 80;
 
 export function percent(value: number | null): string {
   return value === null ? "—" : `${Math.round(value * 100)}%`;
@@ -63,4 +64,16 @@ export function row(input: Partial<DeveloperRow> & { title: string }): Developer
     open: input.open ?? null,
     reveal: input.reveal ?? null,
   };
+}
+
+export function firstLine(text: string): string | null {
+  const line = text
+    .split("\n")
+    .map((part) => part.trim())
+    .find((part) => part.length > 0);
+  if (!line) return null;
+  const characters = [...line];
+  return characters.length > LINE_CHARACTERS
+    ? `${characters.slice(0, LINE_CHARACTERS).join("")}…`
+    : line;
 }

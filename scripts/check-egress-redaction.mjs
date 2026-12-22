@@ -17,6 +17,14 @@ export const REQUIRED_REDACTION_CALLS = Object.freeze([
   { file: "packages/runtime-pi/src/pi-runtime-adapter.ts", required: "restoreModelStream(" },
   { file: "packages/runtime-pi/src/pi-model-transport.ts", required: "exchange.wrapFetch(" },
   { file: "packages/memory-engine/src/embedding.ts", required: "exchange.wrapFetch(" },
+  {
+    file: "apps/agent-service/src/production-project-model-relay.ts",
+    required: "exchange.wrapFetch(",
+  },
+  {
+    file: "apps/agent-service/src/production-project-model-relay.ts",
+    required: "new ProjectModelStreamRestorer(exchange)",
+  },
 ]);
 
 export const REDACTOR_ONLY_FILES = Object.freeze([
@@ -67,6 +75,7 @@ export const ALLOWED_EGRESS_FILES = Object.freeze(
   new Map([
     ["packages/runtime-pi/src/pi-model-transport.ts", ["model stream call"]],
     ["packages/memory-engine/src/embedding.ts", ["embeddings request"]],
+    ["apps/agent-service/src/production-project-model-relay.ts", ["chat completions request"]],
     ["packages/platform-node/src/local-onnx-embedding.ts", ["embeddings request"]],
     [
       "packages/application/src/services/model-egress.ts",

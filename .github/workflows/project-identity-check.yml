@@ -1,0 +1,54 @@
+name: Project identity check
+on:
+  workflow_dispatch:
+    inputs:
+      app_id:
+        description: 写项目用的 GitHub 身份的 App ID，不填就只看私钥在不在
+        required: false
+        type: string
+        default: ""
+      test_repository:
+        description: 应该能碰到的测试仓库（所有者/名字）
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: project-identity-check
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  repository-secret:
+    name: project-identity/repository-secret
+    if: ${{ github.repository == 'sixianli/himawari-agent' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: 私钥没有放在所有分支都读得到的仓库级密钥里
+        env:
+          PRESENT: ${{ secrets.HIMAWARI_PROJECTS_APP_KEY != '' }}
+        run: |
+          echo "PROJECT_IDENTITY repository_level_key_present=$PRESENT"
+          [[ "$PRESENT" == false ]]
+  identity:
+    name: project-identity/production
+    if: ${{ github.repository == 'sixianli/himawari-agent' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: production
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 只读核对身份、权限、Webhook 和装在哪些仓库，不打印私钥和仓库名单
+        env:
+          PROJECTS_APP_ID: ${{ inputs.app_id }}
+          PROJECTS_APP_KEY: ${{ secrets.HIMAWARI_PROJECTS_APP_KEY }}
+          FORBIDDEN_REPOSITORY: ${{ github.repository }}
+          TEST_REPOSITORY: ${{ inputs.test_repository }}
+        run: node scripts/projects/github-identity.mjs

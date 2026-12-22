@@ -17,6 +17,7 @@ import type {
 import type { PiModelBinding, PiModelBindingPort } from "./pi-runtime-adapter.js";
 
 const AI_GATEWAY_BASE_URL = "https://ai-gateway.vercel.sh/v1";
+const PI_CLAUDE_PROVIDER = "anthropic";
 
 const MODEL_THINKING_LEVEL_MAPS: Readonly<Record<string, ThinkingLevelMap>> = Object.freeze({
   "deepseek/deepseek-v4.1-flash": Object.freeze({
@@ -270,7 +271,24 @@ function messagesOrigin(baseUrl: string): string {
   return baseUrl.replace(/\/+$/u, "").replace(/\/v1$/u, "");
 }
 
-function providerModel(descriptor: ConfiguredPiModelDescriptor, baseUrl: string): Model<Api> {
+type BuiltInClaude = (vendorModel: string) => Model<Api> | undefined;
+
+function vendorModelOf(descriptor: ConfiguredPiModelDescriptor): string {
+  return descriptor.model.slice(descriptor.model.indexOf("/") + 1);
+}
+
+function thinkingModeOf(builtIn: Model<Api> | undefined): { forceAdaptiveThinking?: true } {
+  return (builtIn?.compat as { readonly forceAdaptiveThinking?: unknown } | undefined)
+    ?.forceAdaptiveThinking === true
+    ? { forceAdaptiveThinking: true }
+    : {};
+}
+
+function providerModel(
+  descriptor: ConfiguredPiModelDescriptor,
+  baseUrl: string,
+  builtInClaude: BuiltInClaude,
+): Model<Api> {
   const levelMap = thinkingLevelMap(descriptor);
   const common = {
     id: descriptor.model,
@@ -289,6 +307,7 @@ function providerModel(descriptor: ConfiguredPiModelDescriptor, baseUrl: string)
       api: "anthropic-messages",
       baseUrl: messagesOrigin(baseUrl),
       compat: {
+        ...thinkingModeOf(builtInClaude(vendorModelOf(descriptor))),
         supportsLongCacheRetention: true,
         supportsMidConvoSystemMessages: true,
         supportsMidConvoToolChanges: true,
@@ -411,7 +430,11 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort {
           name: first.provider === "magpie" ? "Himawari Magpie" : "Himawari AI Gateway",
           baseUrl,
           auth: { apiKey: hostAuth },
-          models: this.#descriptors.map((descriptor) => providerModel(descriptor, baseUrl)),
+          models: this.#descriptors.map((descriptor) =>
+            providerModel(descriptor, baseUrl, (vendorModel) =>
+              runtime.getModel(PI_CLAUDE_PROVIDER, vendorModel),
+            ),
+          ),
           api: {
             "openai-completions": openAICompletionsApi(),
             "anthropic-messages": anthropicMessagesApi(),

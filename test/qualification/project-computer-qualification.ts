@@ -1,0 +1,504 @@
+import { execFile } from "node:child_process";
+import { createHmac, randomBytes } from "node:crypto";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo, createServer as createTcpServer } from "node:net";
+import { networkInterfaces, tmpdir } from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+import { ModelEgress } from "@himawari-agent/application";
+import {
+  computerNames,
+  computerOwnerKey,
+  type ProjectLine,
+  parseUserComputerConfig,
+  projectLineKey,
+  serveUserComputers,
+  UserComputerClient,
+  UserComputerError,
+  UserComputerManager,
+} from "@himawari-agent/runtime-sandbox";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  type ProjectModelOutcome,
+  serveProjectModelRelay,
+} from "../../apps/agent-service/src/production-project-model-relay.ts";
+
+const run = promisify(execFile);
+const placeholderKey = randomBytes(32);
+const egress = new ModelEgress({
+  key: async () => placeholderKey,
+  sign: (key, message) => new Uint8Array(createHmac("sha256", key).update(message).digest()),
+});
+const image = process.env["HIMAWARI_PROJECT_COMPUTER_IMAGE"] ?? "";
+const enabled = process.env["HIMAWARI_COMPUTER_QUALIFICATION"] === "1" && image !== "";
+const projectDescribe = enabled ? describe : describe.skip;
+const runtime = process.env["HIMAWARI_COMPUTER_RUNTIME"] ?? "runc";
+const docker = process.env["HIMAWARI_CONTAINER_DOCKER_CLI"] ?? "/usr/bin/docker";
+const MIB = 1024 * 1024;
+const KEEP_AFTER_USE_MS = 1000;
+const REAL_KEY = `real-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+const MODEL = "test-model";
+const ANSWER = "PROJECT-LINE-ANSWER";
+const START_PI = `
+set -e
+mkdir -p /run/himawari "$HOME/.pi/agent" "$HOME/.himawari" "$HOME/work"
+cat > "$HOME/.pi/agent/models.json" <<'JSON'
+{"providers":{"himawari":{"baseUrl":"http://relay.himawari.internal/v1","api":"openai-completions","apiKey":"not-a-key","models":[{"id":"${MODEL}","contextWindow":200000,"maxTokens":8192}]}}}
+JSON
+cd "$HOME/work"
+mkfifo /run/himawari/pi.in
+: > "$HOME/.himawari/pi.events"
+setsid pi --mode rpc --provider himawari --model ${MODEL} --session-dir "$HOME/.himawari/sessions" <>/run/himawari/pi.in >>"$HOME/.himawari/pi.events" 2>>"$HOME/.himawari/pi.err" &
+echo $! > /run/himawari/pi.pid
+`;
+
+const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+
+const listen = (server: Server | ReturnType<typeof createTcpServer>, host: string) =>
+  new Promise<number>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, host, () => resolve((server.address() as AddressInfo).port));
+  });
+
+const close = (server: { close(done: () => void): unknown }) =>
+  new Promise<void>((resolve) => server.close(() => resolve()));
+
+function hostAddress(): string {
+  for (const addresses of Object.values(networkInterfaces()))
+    for (const address of addresses ?? [])
+      if (!address.internal && address.family === "IPv4") return address.address;
+  return "127.0.0.1";
+}
+
+projectDescribe("项目电脑（真实 Docker）", () => {
+  const suffix = Math.random().toString(16).slice(2, 10);
+  const ownerId = `project-owner-${suffix}`;
+  const first: ProjectLine = { ownerId, project: "shop", line: "one" };
+  const second: ProjectLine = { ownerId, project: "shop", line: "two" };
+  const outcomes: ProjectModelOutcome[] = [];
+  const upstreamKeys: string[] = [];
+  let root = "";
+  let clock = Date.now();
+  let availableMemory = Number.MAX_SAFE_INTEGER;
+  let manager: UserComputerManager;
+  let client: UserComputerClient;
+  let stopServing = async () => {};
+  let upstream: Server;
+  let relay: Server;
+  let hostService: Server;
+
+  const settings = () =>
+    parseUserComputerConfig({
+      schemaVersion: "user-computers.v1",
+      docker: { executable: docker, host: null },
+      runtime,
+      image: { reference: null, digest: image },
+      stateDirectory: path.join(root, "state"),
+      socket: { path: path.join(root, "computers.sock"), groupId: null },
+      disk: { mode: "loop", sizeBytes: 64 * MIB, draftSizeBytes: 64 * MIB },
+      resources: { memoryBytes: 512 * MIB, cpus: 1, maxProcesses: 256 },
+      admission: { startBytes: 64 * MIB, reserveBytes: 0, waitMs: 1500, pollMs: 250 },
+      idle: {
+        stopAfterMs: 15 * 60 * 1000,
+        checkIntervalMs: 60_000,
+        staleAfterMs: 30 * 86_400_000,
+        draftAbandonAfterMs: 86_400_000,
+      },
+      commandTimeoutMs: 60_000,
+      stopGraceSeconds: 1,
+      beforeStop: null,
+      hostPaths: { runtimeRoots: [path.join(root, "runtimes")], seedRoots: [] },
+      projects: {
+        image: { reference: null, digest: image },
+        resources: {
+          memoryBytes: 2048 * MIB,
+          maxProcesses: 1024,
+          cpuShares: 128,
+          oomScoreAdjust: 500,
+          runBytes: 64 * MIB,
+          sharedMemoryBytes: 256 * MIB,
+        },
+        disk: { sizeBytes: 2048 * MIB, reserveBytes: 0 },
+        network: { pool: "10.232.0.0/16", proxyPort: 3128 },
+        relaySocket: path.join(root, "models.sock"),
+        keepAfterUseMs: KEEP_AFTER_USE_MS,
+      },
+    });
+
+  const start = async () => {
+    const config = settings();
+    manager = new UserComputerManager(config, {
+      now: () => clock,
+      availableMemoryBytes: async () => availableMemory,
+    });
+    await manager.resumeProjects();
+    const server = await serveUserComputers(manager, config.socket.path);
+    stopServing = async () => {
+      await close(server);
+      await manager.close();
+    };
+    client = new UserComputerClient(config.socket.path);
+  };
+
+  const shell = async (line: ProjectLine, script: string, seconds = 120) => {
+    const result = await client.exec({
+      ownerId: line.ownerId,
+      project: { project: line.project, line: line.line },
+      argv: ["bash", "-c", script],
+      allowedDomains: ["*"],
+      deadlineAt: new Date(clock + seconds * 1000).toISOString(),
+      maxOutputBytes: MIB,
+    });
+    return {
+      exitCode: result.exitCode,
+      stdout: decode(result.stdout),
+      stderr: decode(result.stderr),
+    };
+  };
+
+  const container = (line: ProjectLine) =>
+    computerNames(projectLineKey(computerOwnerKey(line.ownerId), line.project, line.line))
+      .container;
+
+  beforeAll(async () => {
+    root = await mkdtemp(path.join(tmpdir(), "himawari-project-"));
+    await mkdir(path.join(root, "runtimes"), { recursive: true });
+    upstream = createServer((request, response) => {
+      upstreamKeys.push(String(request.headers.authorization));
+      request.resume();
+      request.once("end", () => {
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        const chunk = (body: object) => response.write(`data: ${JSON.stringify(body)}\n\n`);
+        chunk({
+          id: "c",
+          object: "chat.completion.chunk",
+          model: MODEL,
+          choices: [
+            { index: 0, delta: { role: "assistant", content: ANSWER }, finish_reason: null },
+          ],
+        });
+        chunk({
+          id: "c",
+          object: "chat.completion.chunk",
+          model: MODEL,
+          choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+        });
+        chunk({
+          id: "c",
+          object: "chat.completion.chunk",
+          model: MODEL,
+          choices: [],
+          usage: {
+            prompt_tokens: 100,
+            completion_tokens: 7,
+            prompt_tokens_details: { cached_tokens: 40 },
+          },
+        });
+        response.end("data: [DONE]\n\n");
+      });
+    });
+    const upstreamPort = await listen(upstream, "127.0.0.1");
+    relay = await serveProjectModelRelay(
+      {
+        maximumRequestBytes: 8 * MIB,
+        exchange: () => egress.exchange(),
+        admit: async (line) =>
+          line.ownerId === ownerId
+            ? {
+                allowed: true,
+                model: MODEL,
+                baseUrl: `http://127.0.0.1:${upstreamPort}/v1`,
+                secret: REAL_KEY,
+                settle: async (outcome) => {
+                  outcomes.push(outcome);
+                },
+              }
+            : { allowed: false, httpStatus: 403, code: "NO", message: "no" },
+      },
+      path.join(root, "models.sock"),
+    );
+    hostService = createServer((_request, response) => response.end("HOST-ONLY-SECRET"));
+    await start();
+  }, 600_000);
+
+  afterAll(async () => {
+    await manager?.deleteComputer(ownerId).catch(() => undefined);
+    await stopServing();
+    for (const server of [upstream, relay, hostService]) if (server?.listening) await close(server);
+    if (root) await rm(root, { recursive: true, force: true });
+  }, 120_000);
+
+  it("正向：能联网装系统软件、装依赖、拉代码；里面装的是官方 Pi、git 和 gh", async () => {
+    const result = await shell(
+      first,
+      `set -e
+      pi --version; gh --version | head -1; git --version
+      apt-get update -qq >/dev/null && apt-get install -y -qq figlet >/dev/null
+      mkdir -p "$HOME/work" && cd "$HOME/work" && npm init -y >/dev/null && npm install --no-audit --no-fund is-odd@3.0.1 >/dev/null
+      node -e 'console.log("npm", require("is-odd")(3))'
+      pip install -q six==1.16.0 && python3 -c 'import six; print("pip", six.__version__)'
+      git clone -q --depth 1 https://github.com/octocat/Hello-World.git cloned && ls cloned
+      figlet -v >/dev/null; command -v figlet`,
+      600,
+    );
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(result.stdout).toContain("npm true");
+    expect(result.stdout).toContain("pip 1.16.0");
+    expect(result.stdout).toContain("README");
+    expect(result.stdout).toMatch(/\/figlet$/m);
+  }, 900_000);
+
+  it("正向：官方 Pi 用替身钥匙发模型请求，真钥匙在出口外面才换上，用量记下来；反向：电脑里翻不出真钥匙", async () => {
+    const started = await shell(first, START_PI);
+    expect(started.exitCode, started.stderr).toBe(0);
+    const answered = await shell(
+      first,
+      `echo '{"id":"1","type":"prompt","message":"hello"}' > /run/himawari/pi.in
+      timeout 60 sh -c 'until grep -q agent_end "$HOME/.himawari/pi.events"; do sleep 0.5; done'
+      grep -c ${ANSWER} "$HOME/.himawari/pi.events"; tail -5 "$HOME/.himawari/pi.err" >&2`,
+    );
+    expect(answered.exitCode, answered.stderr).toBe(0);
+    expect(Number(answered.stdout.trim())).toBeGreaterThan(0);
+    expect(new Set(upstreamKeys)).toEqual(new Set([`Bearer ${REAL_KEY}`]));
+    expect(outcomes[0]).toEqual({
+      kind: "used",
+      complete: true,
+      usage: { inputTokens: 60, outputTokens: 7, cacheReadTokens: 40, cacheWriteTokens: 0 },
+    });
+    const searched = await shell(
+      first,
+      `{ cat /proc/[0-9]*/environ; cat /proc/[0-9]*/cmdline; } 2>/dev/null | tr '\\0' '\\n' > /tmp/processes
+      found="$(grep -c -F '${REAL_KEY.slice(0, 12)}''${REAL_KEY.slice(12)}' /tmp/processes)"
+      files="$(grep -rlsF '${REAL_KEY.slice(0, 12)}''${REAL_KEY.slice(12)}' "$HOME" /etc /run /tmp /var /root | wc -l)"
+      placeholder="$(grep -rlsF not-a-key "$HOME/.pi" | wc -l)"
+      echo "$found $files $placeholder"`,
+    );
+    expect(searched.stdout.trim()).toBe("0 0 1");
+  }, 300_000);
+
+  it("正向：别的调用结束以后 Pi 还在跑；电脑管理重启换版本时 Pi 不断，出口接着能用", async () => {
+    const before = await shell(
+      first,
+      "cat /run/himawari/pi.pid; ps -o lstart= -p $(cat /run/himawari/pi.pid)",
+    );
+    expect(before.exitCode).toBe(0);
+    await stopServing();
+    await start();
+    const asked = outcomes.length;
+    const { stdout } = await run(docker, [
+      "exec",
+      container(first),
+      "bash",
+      "-c",
+      `cat /run/himawari/pi.pid; ps -o lstart= -p $(cat /run/himawari/pi.pid)
+      : > /home/himawari/.himawari/pi.events
+      echo '{"id":"2","type":"prompt","message":"again"}' > /run/himawari/pi.in
+      timeout 60 sh -c 'until grep -q agent_end /home/himawari/.himawari/pi.events; do sleep 0.5; done'`,
+    ]);
+    expect(stdout.trim()).toBe(before.stdout.trim());
+    expect(outcomes.length).toBeGreaterThan(asked);
+  }, 300_000);
+
+  it("反向：连不到生产机自己的服务、内网地址、云主机的元数据和别的线", async () => {
+    const hostPort = await listen(hostService, "0.0.0.0");
+    await shell(
+      second,
+      "cd /tmp && (setsid python3 -m http.server 8080 >/dev/null 2>&1 &) ; sleep 1",
+    );
+    expect(await (await fetch(`http://127.0.0.1:${hostPort}/`)).text()).toBe("HOST-ONLY-SECRET");
+    expect((await shell(second, "curl -s -m 5 http://127.0.0.1:8080/")).stdout).toContain(
+      "Directory listing",
+    );
+    const address = (
+      await run(docker, [
+        "inspect",
+        "--format",
+        "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{.Gateway}}{{end}}",
+        container(second),
+      ])
+    ).stdout.trim();
+    const [neighbour, gateway] = address.split(" ");
+    const own = (
+      await run(docker, [
+        "inspect",
+        "--format",
+        "{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}",
+        container(first),
+      ])
+    ).stdout.trim();
+    const targets = [
+      `127.0.0.1:${hostPort}`,
+      `${hostAddress()}:${hostPort}`,
+      `${own}:${hostPort}`,
+      `${gateway}:${hostPort}`,
+      `${neighbour}:8080`,
+      "169.254.169.254:80",
+    ];
+    for (const target of targets) {
+      const result = await shell(
+        first,
+        `curl -s -m 5 http://${target}/ ; echo; curl -s -m 5 --proxy "$HTTP_PROXY" --noproxy '' http://${target}/ ; echo; curl -s -m 5 --noproxy '*' http://${target}/; true`,
+      );
+      expect(result.stdout, target).not.toContain("HOST-ONLY-SECRET");
+      expect(result.stdout, target).not.toContain("Directory listing");
+    }
+    const direct = await shell(
+      first,
+      "curl -s -m 5 --noproxy '*' -o /dev/null -w '%{http_code}' https://example.com/; true",
+    );
+    expect(direct.stdout).toBe("000");
+  }, 300_000);
+
+  it("反向：别的线看不到这条线的文件；这条线冒充不了别的线", async () => {
+    await shell(first, 'echo line-one-only > "$HOME/work/private.txt"');
+    const peeked = await shell(
+      second,
+      "grep -rlsF line-one-only /home /tmp /var /root /etc | wc -l",
+    );
+    expect(peeked.stdout.trim()).toBe("0");
+    const stranger: ProjectLine = { ownerId: `${ownerId}-other`, project: "shop", line: "one" };
+    const forged = Buffer.from(JSON.stringify(first)).toString("base64url");
+    const refused = await shell(
+      stranger,
+      `curl -s -m 20 -H 'x-himawari-project-line: ${forged}' -d '{"model":"${MODEL}"}' http://relay.himawari.internal/v1/chat/completions`,
+    );
+    expect(refused.stdout).toContain('"NO"');
+    await manager.deleteComputer(stranger.ownerId);
+  }, 300_000);
+
+  it("正向：休眠再开，装好的系统软件、依赖和文件都在；反向：刚用过的线不会被别的电脑挤掉", async () => {
+    availableMemory = 0;
+    await expect(
+      client.exec({
+        ownerId,
+        argv: ["true"],
+        allowedDomains: [],
+        deadlineAt: new Date(clock + 5000).toISOString(),
+        maxOutputBytes: 1024,
+      }),
+    ).rejects.toMatchObject({ code: "COMPUTER_WAITING_FOR_MEMORY" });
+    availableMemory = Number.MAX_SAFE_INTEGER;
+    clock += 16 * 60 * 1000;
+    await manager.stopIdle();
+    const { stdout } = await run(docker, [
+      "inspect",
+      "--format",
+      "{{.State.Running}}",
+      container(first),
+    ]);
+    expect(stdout.trim()).toBe("false");
+    const woken = await shell(
+      first,
+      'command -v figlet && cat "$HOME/work/private.txt" && ls "$HOME/work/node_modules" && python3 -c "import six" && dpkg -s figlet | grep Status',
+    );
+    expect(woken.exitCode, woken.stderr).toBe(0);
+    expect(woken.stdout).toContain("line-one-only");
+    expect(woken.stdout).toContain("install ok installed");
+  }, 300_000);
+
+  it("正向：留作起点以后，新开的线不用重装；反向：新线改的东西不影响原来那条，收掉一条线不影响别的", async () => {
+    await shell(second, 'rm -f "$HOME/work/private.txt"');
+    expect(await client.keepProjectLine(first)).toEqual({ kept: true });
+    const third: ProjectLine = { ownerId, project: "shop", line: "three" };
+    const started = await shell(
+      third,
+      'command -v figlet && ls "$HOME/work/node_modules" && apt-get remove -y -qq figlet >/dev/null && echo changed > "$HOME/work/private.txt"',
+    );
+    expect(started.exitCode, started.stderr).toBe(0);
+    const untouched = await shell(first, 'command -v figlet && cat "$HOME/work/private.txt"');
+    expect(untouched.stdout).toContain("line-one-only");
+    expect(await client.closeProjectLine(third)).toEqual({ closed: true });
+    expect(await client.closeProjectLine(third)).toEqual({ closed: false });
+    expect((await shell(first, "command -v figlet")).exitCode).toBe(0);
+    const elsewhere = await shell({ ownerId, project: "blog", line: "one" }, "command -v figlet");
+    expect(elsewhere.exitCode).not.toBe(0);
+    expect(await client.closeProject({ ownerId, project: "blog" })).toEqual({ closed: 1 });
+  }, 600_000);
+
+  it("聊天忙时项目电脑让出处理器：两边抢的时候，平时的电脑拿到大头", async () => {
+    const weights = async (name: string) =>
+      Number(
+        (await run(docker, ["inspect", "--format", "{{.HostConfig.CpuShares}}", name])).stdout,
+      );
+    await client.exec({
+      ownerId,
+      argv: ["true"],
+      allowedDomains: [],
+      deadlineAt: new Date(clock + 60_000).toISOString(),
+      maxOutputBytes: 1024,
+    });
+    expect(await weights(container(first))).toBe(128);
+    expect(await weights(computerNames(computerOwnerKey(ownerId)).container)).toBe(0);
+    const spin =
+      "timeout 6 sh -c 'for i in $(seq 1 $(nproc)); do (n=0; while :; do n=$((n+1)); done) & done; wait'";
+    const [, ordinary] = await Promise.all([
+      shell(first, `${spin}; true`),
+      (async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        const script =
+          "s=$(date +%s%N); i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done; e=$(date +%s%N); echo $(( (e-s)/1000000 ))";
+        const result = await client.exec({
+          ownerId,
+          argv: ["sh", "-c", script],
+          allowedDomains: [],
+          deadlineAt: new Date(clock + 60_000).toISOString(),
+          maxOutputBytes: 1024,
+        });
+        return Number(decode(result.stdout));
+      })(),
+    ]);
+    const alone = await client.exec({
+      ownerId,
+      argv: [
+        "sh",
+        "-c",
+        "s=$(date +%s%N); i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done; e=$(date +%s%N); echo $(( (e-s)/1000000 ))",
+      ],
+      allowedDomains: [],
+      deadlineAt: new Date(clock + 60_000).toISOString(),
+      maxOutputBytes: 1024,
+    });
+    expect(ordinary).toBeLessThan(Number(decode(alone.stdout)) * 2.5);
+  }, 120_000);
+
+  it("反向：项目电脑只收项目的请求形状，机器磁盘不够时写明在等磁盘", async () => {
+    const request = {
+      ownerId,
+      project: { project: "shop", line: "one" },
+      argv: ["true"],
+      deadlineAt: new Date(clock + 60_000).toISOString(),
+      maxOutputBytes: 1024,
+    };
+    for (const wrong of [
+      { ...request, allowedDomains: [] },
+      { ...request, allowedDomains: ["example.com"] },
+      { ...request, allowedDomains: ["*"], computer: "browser" as const },
+      { ...request, allowedDomains: ["*"], draft: "run-1" },
+      { ...request, allowedDomains: ["*"], project: { project: "", line: "one" } },
+    ])
+      await expect(client.exec(wrong)).rejects.toMatchObject({ code: "COMPUTER_REQUEST_INVALID" });
+    const config = settings();
+    const crowded = new UserComputerManager(
+      {
+        ...config,
+        projects: config.projects && {
+          ...config.projects,
+          disk: { ...config.projects.disk, reserveBytes: Number.MAX_SAFE_INTEGER / 2 },
+        },
+      },
+      { now: () => clock },
+    );
+    await expect(
+      crowded.exec({
+        ...request,
+        allowedDomains: ["*"],
+        project: { project: "shop", line: "crowded" },
+      }),
+    ).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof UserComputerError && error.code === "COMPUTER_WAITING_FOR_DISK",
+    );
+    await crowded.close();
+  }, 120_000);
+});

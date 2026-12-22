@@ -13,13 +13,17 @@ import {
 } from "@himawari-agent/application";
 import {
   LOCAL_ONNX_MANIFEST_SCHEMA,
+  type LocalOnnxLoader,
   loadOnnxRuntimeModel,
   localOnnxArtifactDirectory,
   parseProductConfiguration,
 } from "@himawari-agent/platform-node";
 import { inMemoryMemoryIndex, testModelEgress } from "@himawari-agent/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createProductionMemoryCompositionFromConfiguration } from "../src/production-memory-composition.js";
+import {
+  createProductionLocalEmbeddingRuntime,
+  createProductionMemoryCompositionFromConfiguration,
+} from "../src/production-memory-composition.js";
 import { embeddingAdmissionDescriptor } from "../src/production-run-memory.js";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -172,6 +176,12 @@ function memory(config: ProductConfiguration, id: string): ProductMemoryRecord {
   } as never;
 }
 
+function localRuntimeWith(config: ProductConfiguration, load: LocalOnnxLoader) {
+  const runtime = createProductionLocalEmbeddingRuntime(config, load);
+  if (!runtime) throw new Error("LOCAL_RUNTIME_REQUIRED");
+  return runtime;
+}
+
 describe("local ONNX memory embedding", () => {
   it("[P3-1] finds a Memory by vector with the network cut off, and the model only sees redacted text", async () => {
     const network = vi.fn(async () => {
@@ -189,7 +199,7 @@ describe("local ONNX memory embedding", () => {
       onVectorFailure: (error) => {
         throw error;
       },
-      localLoader: async (input) => {
+      localRuntime: localRuntimeWith(config, async (input) => {
         const model = await loadOnnxRuntimeModel(input);
         return {
           ...model,
@@ -198,7 +208,7 @@ describe("local ONNX memory embedding", () => {
             return model.tokenize(text);
           },
         };
-      },
+      }),
     });
     composition.bindEmbeddingBoundary((_request, send) => send(), 1000);
     expect(composition.identity).toBe(
@@ -319,11 +329,11 @@ describe("local ONNX memory embedding", () => {
       secretSource,
       index,
       onVectorFailure: (error) => failures.push(error),
-      localLoader: async (input) => {
+      localRuntime: localRuntimeWith(config, async (input) => {
         await gate;
         await loaded();
         return loadOnnxRuntimeModel(input);
-      },
+      }),
     });
     after.bindEmbeddingBoundary((_request, send) => send(), 1000);
     const starting = after.localRuntime?.start();

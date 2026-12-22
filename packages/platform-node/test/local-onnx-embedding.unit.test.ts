@@ -131,6 +131,45 @@ describe("local ONNX embedding runtime", () => {
     expect(response.status).toBe(503);
   });
 
+  it("[I-261213-lj31] warming up loads the model and runs it once, so the first real request finds it ready", async () => {
+    let runs = 0;
+    const runtime = runtimeFor(await installFixture(), {
+      load: async () => ({
+        tokenize: (text) => [...text].map((character) => character.codePointAt(0) ?? 0),
+        run: async () => {
+          runs += 1;
+          return new Float32Array(1024).fill(1);
+        },
+        close: async () => {},
+      }),
+    });
+    await runtime.warmUp();
+    expect(runtime.state).toBe("ready");
+    expect(runs).toBe(1);
+    expect(runtime.pending).toBe(0);
+    await runtime.start();
+    expect(runs).toBe(1);
+    await runtime.close();
+  });
+
+  it("[I-261213-lj31] REVERSE: warming up fails with the reason when the model cannot load or cannot compute", async () => {
+    const corrupt = runtimeFor(await installFixture({ corrupt: true }));
+    await expect(corrupt.warmUp()).rejects.toMatchObject({
+      message: "EMBEDDING_ARTIFACT_DIGEST_MISMATCH",
+    });
+    const broken = runtimeFor(await installFixture(), {
+      load: async () => ({
+        tokenize: (text) => [...text].map((character) => character.codePointAt(0) ?? 0),
+        run: async () => {
+          throw new Error("MODEL_RUN_FAILED");
+        },
+        close: async () => {},
+      }),
+    });
+    await expect(broken.warmUp()).rejects.toThrow("MODEL_RUN_FAILED");
+    await broken.close();
+  });
+
   it("[P3-1] REVERSE: refuses a manifest whose digest is not the configured one, or that names another model", async () => {
     const installed = await installFixture();
     const wrongDigest = runtimeFor({ ...installed, artifactSha256: "b".repeat(64) });

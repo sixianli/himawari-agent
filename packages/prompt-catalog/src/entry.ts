@@ -56,6 +56,27 @@ export function renderPrompt(
     .join("");
 }
 
+export function readPrompt(
+  entry: Pick<PromptEntry, "segments">,
+  rendered: string,
+): Readonly<Record<string, string>> | null {
+  const values: Record<string, string> = {};
+  let rest = rendered;
+  for (const [index, segment] of entry.segments.entries()) {
+    if (segment.kind === "text") {
+      if (!rest.startsWith(segment.text)) return null;
+      rest = rest.slice(segment.text.length);
+      continue;
+    }
+    const following = entry.segments[index + 1];
+    const end = following?.kind === "text" ? rest.indexOf(following.text) : -1;
+    values[segment.name] = end < 0 ? rest : rest.slice(0, end);
+    if (end < 0) break;
+    rest = rest.slice(end);
+  }
+  return Object.freeze(values);
+}
+
 export const TRUSTED_TEXT_MINIMUM_LENGTH = 24;
 
 export function trustedPromptTexts(entries: readonly unknown[]): readonly string[] {

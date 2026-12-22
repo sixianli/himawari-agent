@@ -84,9 +84,13 @@ const providerRequests: Array<{
   body?: Readonly<Record<string, unknown>>;
   raw?: string;
 }> = [];
-type ChatReply = { readonly text: string } | { readonly tool: string; readonly input: object };
+type ChatReply = (
+  | { readonly text: string }
+  | { readonly tool: string; readonly input: object; readonly text?: string }
+) & { readonly sentenceMs?: number };
 let chatReply: ((input: Readonly<Record<string, unknown>>) => ChatReply) | undefined;
 let chatGate: Promise<void> | undefined;
+let sentencesSent = 0;
 const answerFailedRead = (response: ServerResponse) => () => {
   if (response.destroyed || response.writableEnded) return;
   if (!response.headersSent) response.writeHead(500);
@@ -262,37 +266,35 @@ async function listenProvider(certificatePath: string, keyPath: string): Promise
           if (isAgentRequest({ path: requestPath, body: input })) await chatGate;
           const reply = chatReply?.(input) ?? { text: "安装后的持久回答" };
           response.writeHead(200, { "content-type": "text/event-stream" });
-          response.write(
-            `data: ${JSON.stringify({
-              id: "completion-installed",
-              object: "chat.completion.chunk",
-              created: Math.floor(Date.now() / 1000),
-              model: input.model,
-              choices: [
+          const send = (delta: object) =>
+            response.write(
+              `data: ${JSON.stringify({
+                id: "completion-installed",
+                object: "chat.completion.chunk",
+                created: Math.floor(Date.now() / 1000),
+                model: input.model,
+                choices: [{ index: 0, delta, finish_reason: null }],
+              })}\n\n`,
+            );
+          if (reply.sentenceMs !== undefined)
+            for (const sentence of reply.text?.split(/(?<=。)/u) ?? []) {
+              send({ role: "assistant", content: sentence });
+              sentencesSent += 1;
+              await new Promise((resolve) => setTimeout(resolve, reply.sentenceMs));
+            }
+          else if (reply.text !== undefined) send({ role: "assistant", content: reply.text });
+          if ("tool" in reply)
+            send({
+              role: "assistant",
+              tool_calls: [
                 {
                   index: 0,
-                  delta:
-                    "tool" in reply
-                      ? {
-                          role: "assistant",
-                          tool_calls: [
-                            {
-                              index: 0,
-                              id: `call-${providerRequests.length}`,
-                              type: "function",
-                              function: {
-                                name: reply.tool,
-                                arguments: JSON.stringify(reply.input),
-                              },
-                            },
-                          ],
-                        }
-                      : { role: "assistant", content: reply.text },
-                  finish_reason: null,
+                  id: `call-${providerRequests.length}`,
+                  type: "function",
+                  function: { name: reply.tool, arguments: JSON.stringify(reply.input) },
                 },
               ],
-            })}\n\n`,
-          );
+            });
           response.write(
             `data: ${JSON.stringify({
               id: "completion-installed",
@@ -924,8 +926,125 @@ async function writeServiceCapabilitySnapshot() {
 const WORKSPACE_GRANT_ID = "directory-installed";
 const WORKSPACE_PATH = "/srv/himawari/workspace-installed";
 
+type ServiceEvent = Readonly<Record<string, unknown>> & { readonly event: string };
+
+async function writeRelease(name: string): Promise<string> {
+  const prefix = path.join(testRoot, "releases", name);
+  await mkdir(path.join(prefix, "bin"), { recursive: true });
+  const launch = async (entry: string, command: readonly string[]) =>
+    writeFile(
+      path.join(prefix, "bin", entry),
+      `#!/bin/sh\nexec ${command.map((part) => `'${part}'`).join(" ")} "$@"\n`,
+      { mode: 0o755 },
+    );
+  await launch("himawari-agent-service", [
+    process.execPath,
+    "--no-global-search-paths",
+    path.join(repositoryRoot, "test/fixtures/production-service-main-child.mjs"),
+  ]);
+  await launch("himawari-execution-worker", [
+    path.join(runtimePrefix, "bin/himawari-execution-worker"),
+  ]);
+  return prefix;
+}
+
+async function startSupervisedPair(tokenPath: string, env: NodeJS.ProcessEnv) {
+  const handoverFile = path.join(testRoot, "handover.json");
+  const supervisor = spawn(
+    process.execPath,
+    [
+      path.join(
+        repositoryRoot,
+        "scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs",
+      ),
+      ...["--prefix", await writeRelease("serving")],
+      ...["--config", configurationPath],
+      ...["--worker-token-file", tokenPath],
+      ...["--handover-file", handoverFile],
+    ],
+    { cwd: testRoot, stdio: ["pipe", "pipe", "pipe"], env },
+  );
+  children.add(supervisor);
+  const events: ServiceEvent[] = [];
+  const addresses: string[] = [];
+  for (const stream of [supervisor.stdout, supervisor.stderr]) {
+    let pending = "";
+    stream.on("data", (chunk: Buffer) => {
+      process.stderr.write(`[installed-pair] ${chunk.toString("utf8")}`);
+      const lines = (pending + chunk.toString("utf8")).split("\n");
+      pending = lines.pop() ?? "";
+      for (const line of lines) {
+        if (line.startsWith("HIMAWARI_PRODUCTION_HTTP_READY "))
+          addresses.push(
+            JSON.parse(line.slice("HIMAWARI_PRODUCTION_HTTP_READY ".length)).address as string,
+          );
+        else if (line.startsWith("{")) events.push(JSON.parse(line) as ServiceEvent);
+      }
+    });
+  }
+  const waitForEvent = async (event: string, fields: Readonly<Record<string, unknown>> = {}) => {
+    let found: ServiceEvent | undefined;
+    await expect
+      .poll(
+        () => {
+          found = events.find(
+            (candidate) =>
+              candidate.event === event &&
+              Object.entries(fields).every(([name, value]) => candidate[name] === value),
+          );
+          return found?.event;
+        },
+        { timeout: 60_000, interval: 50 },
+      )
+      .toBe(event);
+    return found as ServiceEvent;
+  };
+  const request = async (action: string, fields: Readonly<Record<string, string>> = {}) => {
+    await writeFile(handoverFile, JSON.stringify({ requestId: action, action, ...fields }), {
+      mode: 0o644,
+    });
+    supervisor.kill("SIGUSR2");
+  };
+  await expect
+    .poll(() => addresses.length, { timeout: 60_000, interval: 50 })
+    .toBeGreaterThanOrEqual(1);
+  return {
+    supervisor,
+    events,
+    waitForEvent,
+    address: () => addresses.at(-1) as string,
+    standBy: async (runPolicy: Readonly<Record<string, unknown>> = {}) => {
+      const configuration = path.join(testRoot, "configuration-next.json");
+      const serving = JSON.parse(await readFile(configurationPath, "utf8"));
+      await writeFile(
+        configuration,
+        JSON.stringify({
+          ...serving,
+          runtimeDirectory: path.join(stateRoot, "runtime", "next"),
+          runPolicy: { ...serving.runPolicy, ...runPolicy },
+        }),
+        { mode: 0o600 },
+      );
+      await request("start-next", {
+        prefix: await writeRelease("next"),
+        config: configuration,
+      });
+      await waitForEvent("startup.step", { step: "standby" });
+    },
+    retire: () => request("retire-current"),
+    waitForNext: async () => {
+      await waitForEvent("pair.retired");
+      await expect.poll(() => addresses.length, { timeout: 60_000, interval: 50 }).toBe(2);
+    },
+  };
+}
+
 async function openInstalledMain(
-  options: { readonly coding?: boolean; readonly runPolicy?: Record<string, unknown> } = {},
+  options: {
+    readonly coding?: boolean;
+    readonly runPolicy?: Record<string, unknown>;
+    readonly supervised?: boolean;
+  } = {},
 ) {
   stateRoot = await mkdtemp(`${testTemporaryRoot()}/hma-main-state-`);
   cleanupRoots.push(stateRoot);
@@ -1046,17 +1165,17 @@ async function openInstalledMain(
     "--profile",
     "production",
   ];
+  const env = {
+    ...process.env,
+    NODE_PATH: "",
+    NODE_OPTIONS: "",
+    NODE_EXTRA_CA_CERTS: caCertificatePath,
+    HIMAWARI_TEST_RUNTIME_ROOT: path.join(runtimePrefix, "lib/himawari-agent"),
+    HIMAWARI_TEST_CONFIGURATION: configurationPath,
+    HIMAWARI_TEST_SECRET_DIRECTORY: secretDirectory,
+    HIMAWARI_TEST_MODEL_URL: `https://127.0.0.1:${providerPort}/v1`,
+  };
   const start = async () => {
-    const env = {
-      ...process.env,
-      NODE_PATH: "",
-      NODE_OPTIONS: "",
-      NODE_EXTRA_CA_CERTS: caCertificatePath,
-      HIMAWARI_TEST_RUNTIME_ROOT: path.join(runtimePrefix, "lib/himawari-agent"),
-      HIMAWARI_TEST_CONFIGURATION: configurationPath,
-      HIMAWARI_TEST_SECRET_DIRECTORY: secretDirectory,
-      HIMAWARI_TEST_MODEL_URL: `https://127.0.0.1:${providerPort}/v1`,
-    };
     const main = spawn(
       process.execPath,
       [
@@ -1091,8 +1210,19 @@ async function openInstalledMain(
     });
     return { main, worker, address: ready.address };
   };
-  let running = await start();
-  const device = await installedDevice(() => running.address);
+  const pair = options.supervised ? await startSupervisedPair(tokenPath, env) : undefined;
+  let running = pair ? undefined : await start();
+  const stop = async () => {
+    if (pair) return stopChild(pair.supervisor);
+    if (!running) return;
+    await stopChild(running.main);
+    await stopChild(running.worker);
+  };
+  const serving = () => {
+    if (!running) throw new Error("SUPERVISED_PAIR_HAS_NO_SEPARATE_PROCESSES");
+    return running;
+  };
+  const device = await installedDevice(() => pair?.address() ?? serving().address);
   const upload = async (name: string, content: string) => {
     const response = await device.post("payloads/text/new", {
       idempotencyKey: deviceKey(name),
@@ -1156,16 +1286,13 @@ async function openInstalledMain(
     query,
     readAnswer,
     submit,
-    running: () => running,
+    pair,
+    running: serving,
     restart: async () => {
-      await stopChild(running.main);
-      await stopChild(running.worker);
+      await stop();
       running = await start();
     },
-    stop: async () => {
-      await stopChild(running.main);
-      await stopChild(running.worker);
-    },
+    stop,
   };
 }
 
@@ -2827,3 +2954,204 @@ it("[ADR-0285] answers three owner messages sent back to back in one run that se
     await service.stop();
   }
 }, 120_000);
+
+function longAnswer(opening: string): string {
+  return Array.from(
+    { length: 40 },
+    (_, index) => `${opening}第 ${index + 1} 句，把这一步说清楚再往下写。`,
+  ).join("");
+}
+
+async function answerWhileTheReleaseChanges(input: {
+  readonly name: string;
+  readonly say: string;
+  readonly replies: readonly ChatReply[];
+  readonly beforeRetiring?: string;
+  readonly whileRetiring?: string;
+  readonly nextRunPolicy?: Readonly<Record<string, unknown>>;
+}) {
+  const service = await openInstalledMain({ supervised: true });
+  const pair = service.pair;
+  if (!pair) throw new Error("SUPERVISED_PAIR_MISSING");
+  const threadId = `thread-${input.name}`;
+  const replies = [...input.replies];
+  chatReply = (request) =>
+    isAgentRequest({ path: "/v1/chat/completions", body: request })
+      ? (replies.shift() ?? { text: "这一轮不该再问模型" })
+      : answerPlainly();
+  const read = () => service.query("thread.detail", { threadId, afterSequence: 0, limit: 100 });
+  const say = async (name: string, content: string) =>
+    service.submit({
+      threadId,
+      expectedRevision: await threadRevision(service, threadId),
+      name: `${input.name}-${name}`,
+      content,
+    });
+  try {
+    await service.command("thread.create", `${input.name}-create`, {
+      threadId,
+      answerLocale: "zh-CN",
+      resultRef: await service.upload(`${input.name}-create-payload`, "create"),
+    });
+    await pair.standBy(input.nextRunPolicy);
+    const start = providerRequests.length;
+    sentencesSent = 0;
+    const runIds = [await say("say", input.say)];
+    await expect.poll(() => sentencesSent, { timeout: 20_000, interval: 10 }).toBeGreaterThan(5);
+    if (input.beforeRetiring !== undefined) {
+      const followUp = await say("before", input.beforeRetiring);
+      runIds.push(followUp);
+      await expect
+        .poll(() => ownerMessageOutcome(followUp), { timeout: 10_000, interval: 20 })
+        .toBe("steered");
+    }
+    const sentencesWhenRetired = sentencesSent;
+    await pair.retire();
+    await pair.waitForEvent("pair.retiring");
+    if (input.whileRetiring !== undefined) runIds.push(await say("while", input.whileRetiring));
+    const refused: string[] = [];
+    let answered = 0;
+    while (sentencesSent < 40) {
+      const outcome = await read().then(
+        ({ status }) => (status === 200 ? undefined : `HTTP ${status}`),
+        (error: Error) => error.message,
+      );
+      if (sentencesSent >= 40) break;
+      if (outcome === undefined) answered += 1;
+      else refused.push(outcome);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    await pair.waitForNext();
+    const statuses: (string | undefined)[] = [];
+    for (const runId of runIds)
+      statuses.push((await waitForRunToLeaveExecution(service, threadId, runId)).run?.status);
+    const { messages } = (
+      (await read()).body as {
+        payload: { messages: Array<{ role: string; contentRef: string }> };
+      }
+    ).payload;
+    const refs = messages
+      .filter(({ role }) => role === "agent")
+      .map(({ contentRef }) => contentRef);
+    const texts =
+      refs.length > 0 ? await service.device.post("payloads/text", { refs }) : undefined;
+    const items = (texts?.body as { items?: Record<string, { text: string }> } | undefined)?.items;
+    return {
+      statuses,
+      answers: refs.map((ref) => items?.[ref]?.text),
+      requests: agentRequests(start),
+      sentencesWhenRetired,
+      whileRetiring: { answered, refused },
+      paused: pair.events.find(({ event }) => event === "runs.handover_pause"),
+    };
+  } finally {
+    chatReply = undefined;
+    await service.stop();
+  }
+}
+
+function ownerMessageOutcome(runId: string): string | undefined {
+  const database = openQualifiedDatabase(databasePath);
+  try {
+    return (
+      (
+        database
+          .prepare(
+            "SELECT entry.outcome FROM inbox_events entry JOIN thread_messages message ON message.id = entry.source_ref WHERE entry.source_kind = 'owner_message' AND message.run_id = ?",
+          )
+          .get(runId) as { outcome: string | null } | undefined
+      )?.outcome ?? undefined
+    );
+  } finally {
+    database.close();
+  }
+}
+
+function reminderReply(said: string): ChatReply {
+  return {
+    text: said,
+    sentenceMs: 50,
+    tool: "reminder_create",
+    input: {
+      text: "交房租",
+      due: `${new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10)}T09:00`,
+    },
+  };
+}
+
+it("[ADR-0351] a release change in the middle of a round keeps that round and lets the new release run its tool once", async () => {
+  const said = longAnswer("先记下来，");
+  const concluded = longAnswer("都办好了，");
+  const outcome = await answerWhileTheReleaseChanges({
+    name: "handover-round",
+    say: "提醒我三天后上午 9 点交房租，再详细说说你怎么安排的",
+    replies: [reminderReply(said), { text: concluded }],
+  });
+  expect(outcome.sentencesWhenRetired).toBeLessThan(40);
+  expect(outcome.paused).toMatchObject({ paused: 1, unsettled: 0 });
+  expect(outcome.statuses).toEqual(["completed"]);
+  expect(outcome.requests).toHaveLength(2);
+  const [asked, continued] = outcome.requests as [
+    (typeof outcome.requests)[number],
+    (typeof outcome.requests)[number],
+  ];
+  expectAppendOnly(asked, continued);
+  expect(continued.raw.split(said)).toHaveLength(2);
+  const results = continued.body.messages.filter(({ role }) => role === "tool");
+  expect(results).toHaveLength(1);
+  expect(JSON.parse(String(results[0]?.content))).toMatchObject({ created: true });
+  expect(outcome.answers).toEqual([`${said}\n\n${concluded}`]);
+}, 180_000);
+
+it("[ADR-0351] a new release with one more tool still continues the round it took over", async () => {
+  const said = longAnswer("先记下来，");
+  const outcome = await answerWhileTheReleaseChanges({
+    name: "handover-new-tool",
+    say: "提醒我三天后上午 9 点交房租，再详细说说你怎么安排的",
+    replies: [reminderReply(said), { text: "都办好了。" }],
+    nextRunPolicy: {
+      publicSearch: {
+        hostId: "host-installed",
+        workerInstanceId: "worker-installed",
+        capabilityRef: "installed.search",
+        capabilityVersion: "1.0.0",
+        maximumBytes: 4096,
+        scopeSource: "private_temp",
+      },
+    },
+  });
+  expect(outcome.paused).toMatchObject({ paused: 1, unsettled: 0 });
+  expect(outcome.statuses).toEqual(["completed"]);
+  expect(outcome.requests).toHaveLength(2);
+  expect(outcome.answers).toEqual([`${said}\n\n都办好了。`]);
+}, 180_000);
+
+it("[ADR-0351] a message the owner adds during the round still reaches the model after the release change", async () => {
+  const outcome = await answerWhileTheReleaseChanges({
+    name: "handover-follow-up",
+    say: "提醒我三天后上午 9 点交房租，再详细说说你怎么安排的",
+    beforeRetiring: "再加一句：房租从 9 万涨到 10 万了",
+    replies: [reminderReply(longAnswer("先记下来，")), { text: "两件事都办好了。" }],
+  });
+  expect(outcome.sentencesWhenRetired).toBeLessThan(40);
+  expect(outcome.paused).toMatchObject({ paused: 1, unsettled: 0 });
+  expect(outcome.requests).toHaveLength(2);
+  expect(outcome.requests.at(-1)?.raw.split("房租从 9 万涨到 10 万了")).toHaveLength(2);
+}, 180_000);
+
+it("[ADR-0351] the old release keeps answering the App while it finishes writing, and a message sent meanwhile is answered by the new release", async () => {
+  const answer = longAnswer("回答，");
+  const outcome = await answerWhileTheReleaseChanges({
+    name: "handover-answer",
+    say: "详细说说怎么安排搬家",
+    whileRetiring: "搬完以后再提醒我退押金",
+    replies: [{ text: answer, sentenceMs: 100 }, { text: "好，押金也记着。" }],
+  });
+  expect(outcome.sentencesWhenRetired).toBeLessThan(40);
+  expect(outcome.whileRetiring.refused).toEqual([]);
+  expect(outcome.whileRetiring.answered).toBeGreaterThan(5);
+  expect(outcome.statuses).toEqual(["completed", "completed"]);
+  expect(outcome.requests).toHaveLength(2);
+  expect(outcome.requests.at(-1)?.raw).toContain("搬完以后再提醒我退押金");
+  expect(outcome.answers).toEqual([answer, "好，押金也记着。"]);
+}, 180_000);

@@ -177,12 +177,47 @@ export async function backendImportsChange(
   }
 }
 
+const CODE_DIRECTORIES = ["apps", "packages", "test", "scripts"];
+const NO_MATCH = 1;
+
+export function findPathReaders(root, files) {
+  if (files.length === 0) return [];
+  try {
+    const patterns = files.flatMap((file) => ["-e", file]);
+    return String(
+      execFileSync("git", ["grep", "-l", "-F", ...patterns, "--", ...CODE_DIRECTORIES], {
+        cwd: root,
+        maxBuffer: 64 * 1024 * 1024,
+      }),
+    )
+      .split("\n")
+      .filter((file) => SOURCE.test(file));
+  } catch (error) {
+    if (error.status === NO_MATCH) return [];
+    throw error;
+  }
+}
+
 export async function decideEndToEnd(
   files,
-  { workspaces = workspaceRoots(), reaches = backendImportsChange } = {},
+  {
+    workspaces = workspaceRoots(),
+    reaches = backendImportsChange,
+    mentionedBy = (sources) => findPathReaders(process.cwd(), sources),
+  } = {},
 ) {
   const plan = endToEndPlan(files, workspaces);
-  return plan === "graph" ? reaches(files) : plan === "run";
+  if (plan !== "graph") return plan === "run";
+  if (await reaches(files)) return true;
+  const sources = files.filter((file) => SOURCE.test(file));
+  let readers;
+  try {
+    readers = sources.length === 0 ? [] : mentionedBy(sources);
+  } catch {
+    return true;
+  }
+  const mentioners = readers.filter((file) => !files.includes(file));
+  return mentioners.length > 0 && reaches(mentioners);
 }
 
 export async function appleScope(files, { isInput = appleInputFilter(), ...options } = {}) {

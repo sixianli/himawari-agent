@@ -31,7 +31,10 @@ export const BACKGROUND_NOTICE_TASK = templatePrompt({
 export const BACKGROUND_NOTICE_INTERRUPTED = fixedPrompt({
   id: "background.notice.interrupted",
   purpose: "命令因重启被中断时，提醒模型不要假装知道结果",
-  usedBy: ["apps/agent-service/src/production-background-runs.ts"],
+  usedBy: [
+    "apps/agent-service/src/production-background-runs.ts",
+    "apps/agent-service/src/production-background-commands.ts",
+  ],
   layer: "appended-message",
   output: "free-text",
   text: "不要假装知道结果；它可能只执行了一部分，重新执行前先核实已经产生的效果。",
@@ -76,7 +79,10 @@ export const BACKGROUND_OUTCOME_TIMED_OUT = fixedPrompt({
 export const BACKGROUND_OUTCOME_INTERRUPTED = fixedPrompt({
   id: "background.outcome.interrupted",
   purpose: "后台命令结果通知里“interrupted”这种结局的说法",
-  usedBy: ["apps/agent-service/src/production-background-runs.ts"],
+  usedBy: [
+    "apps/agent-service/src/production-background-runs.ts",
+    "apps/agent-service/src/production-background-commands.ts",
+  ],
   layer: "appended-message",
   output: "free-text",
   text: "Himawari 重启，命令被中断，结果没有拿到",

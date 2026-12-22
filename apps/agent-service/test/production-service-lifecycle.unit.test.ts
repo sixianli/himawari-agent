@@ -8,8 +8,11 @@ describe("production service lifecycle", () => {
     for (const name of ["repository", "worker", "http"])
       lifecycle.register({
         name,
+        settle: () => {
+          events.push(`${name}:settle:${lifecycle.serving}`);
+        },
         stopAccepting: () => {
-          events.push(`${name}:stop`);
+          events.push(`${name}:stop:${lifecycle.serving}`);
         },
         drain: () => {
           events.push(`${name}:drain`);
@@ -24,9 +27,12 @@ describe("production service lifecycle", () => {
     expect(lifecycle.shutdown()).toBe(first);
     await first;
     expect(events).toEqual([
-      "http:stop",
-      "worker:stop",
-      "repository:stop",
+      "http:settle:true",
+      "worker:settle:true",
+      "repository:settle:true",
+      "http:stop:false",
+      "worker:stop:false",
+      "repository:stop:false",
       "http:drain",
       "worker:drain",
       "repository:drain",

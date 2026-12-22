@@ -4,7 +4,10 @@ export default defineConfig({
   test: {
     name: "qualification-user-computer",
     environment: "node",
-    include: ["test/qualification/user-computer-qualification.ts"],
+    include: [
+      "test/qualification/user-computer-qualification.ts",
+      "test/qualification/project-computer-qualification.ts",
+    ],
     fileParallelism: false,
     allowOnly: false,
     passWithNoTests: false,

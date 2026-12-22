@@ -1,6 +1,22 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
+export interface ProjectComputersConfig {
+  readonly image: UserComputerConfig["image"];
+  readonly resources: {
+    readonly memoryBytes: number;
+    readonly maxProcesses: number;
+    readonly cpuShares: number;
+    readonly oomScoreAdjust: number;
+    readonly runBytes: number;
+    readonly sharedMemoryBytes: number;
+  };
+  readonly disk: { readonly sizeBytes: number; readonly reserveBytes: number };
+  readonly network: { readonly pool: string; readonly proxyPort: number };
+  readonly relaySocket: string;
+  readonly keepAfterUseMs: number;
+}
+
 export interface UserComputerConfig {
   readonly schemaVersion: "user-computers.v1";
   readonly docker: { readonly executable: string; readonly host: string | null };
@@ -37,6 +53,7 @@ export interface UserComputerConfig {
     readonly runtimeRoots: readonly string[];
     readonly seedRoots: readonly string[];
   };
+  readonly projects: ProjectComputersConfig | null;
 }
 
 function fail(field: string): never {
@@ -72,8 +89,69 @@ function absolute(value: unknown, field: string): string {
   return candidate;
 }
 
+function lockedImage(value: unknown, field: string): UserComputerConfig["image"] {
+  const image = record(value, field, ["reference", "digest"]);
+  const digest = text(image["digest"], `${field}.digest`);
+  if (!/^sha256:[a-f0-9]{64}$/.test(digest)) fail(`${field}.digest`);
+  return Object.freeze({
+    reference: image["reference"] === null ? null : text(image["reference"], `${field}.reference`),
+    digest,
+  });
+}
+
+function parseProjects(value: unknown): ProjectComputersConfig | null {
+  if (value === undefined || value === null) return null;
+  const projects = record(value, "projects", [
+    "image",
+    "resources",
+    "disk",
+    "network",
+    "relaySocket",
+    "keepAfterUseMs",
+  ]);
+  const resources = record(projects["resources"], "projects.resources", [
+    "memoryBytes",
+    "maxProcesses",
+    "cpuShares",
+    "oomScoreAdjust",
+    "runBytes",
+    "sharedMemoryBytes",
+  ]);
+  const disk = record(projects["disk"], "projects.disk", ["sizeBytes", "reserveBytes"]);
+  const network = record(projects["network"], "projects.network", ["pool", "proxyPort"]);
+  const pool = text(network["pool"], "projects.network.pool");
+  if (!/^10\.\d{1,3}\.0\.0\/16$/.test(pool)) fail("projects.network.pool");
+  const count = (field: string) =>
+    positive(whole(resources[field], `projects.resources.${field}`), `projects.resources.${field}`);
+  return Object.freeze({
+    image: lockedImage(projects["image"], "projects.image"),
+    resources: Object.freeze({
+      memoryBytes: count("memoryBytes"),
+      maxProcesses: count("maxProcesses"),
+      cpuShares: count("cpuShares"),
+      oomScoreAdjust: whole(resources["oomScoreAdjust"], "projects.resources.oomScoreAdjust"),
+      runBytes: count("runBytes"),
+      sharedMemoryBytes: count("sharedMemoryBytes"),
+    }),
+    disk: Object.freeze({
+      sizeBytes: positive(disk["sizeBytes"], "projects.disk.sizeBytes"),
+      reserveBytes: whole(disk["reserveBytes"], "projects.disk.reserveBytes"),
+    }),
+    network: Object.freeze({
+      pool,
+      proxyPort: positive(network["proxyPort"], "projects.network.proxyPort"),
+    }),
+    relaySocket: absolute(projects["relaySocket"], "projects.relaySocket"),
+    keepAfterUseMs: positive(projects["keepAfterUseMs"], "projects.keepAfterUseMs"),
+  });
+}
+
 export function parseUserComputerConfig(input: unknown): UserComputerConfig {
-  const root = record(input, "config", [
+  const known =
+    input && typeof input === "object" && !Array.isArray(input) && !("projects" in input)
+      ? { ...input, projects: null }
+      : input;
+  const root = record(known, "config", [
     "schemaVersion",
     "docker",
     "runtime",
@@ -88,10 +166,10 @@ export function parseUserComputerConfig(input: unknown): UserComputerConfig {
     "stopGraceSeconds",
     "beforeStop",
     "hostPaths",
+    "projects",
   ]);
   if (root["schemaVersion"] !== "user-computers.v1") fail("schemaVersion");
   const docker = record(root["docker"], "docker", ["executable", "host"]);
-  const image = record(root["image"], "image", ["reference", "digest"]);
   const socket = record(root["socket"], "socket", ["path", "groupId"]);
   const disk = record(root["disk"], "disk", ["mode", "sizeBytes", "draftSizeBytes"]);
   const resources = record(root["resources"], "resources", ["memoryBytes", "cpus", "maxProcesses"]);
@@ -107,8 +185,6 @@ export function parseUserComputerConfig(input: unknown): UserComputerConfig {
     "staleAfterMs",
     "draftAbandonAfterMs",
   ]);
-  const digest = text(image["digest"], "image.digest");
-  if (!/^sha256:[a-f0-9]{64}$/.test(digest)) fail("image.digest");
   const runtime = text(root["runtime"], "runtime");
   if (!/^[a-z][a-z0-9._-]*$/.test(runtime)) fail("runtime");
   if (disk["mode"] !== "loop" && disk["mode"] !== "directory") fail("disk.mode");
@@ -138,10 +214,7 @@ export function parseUserComputerConfig(input: unknown): UserComputerConfig {
       host: host === null ? null : text(host, "docker.host"),
     }),
     runtime,
-    image: Object.freeze({
-      reference: image["reference"] === null ? null : text(image["reference"], "image.reference"),
-      digest,
-    }),
+    image: lockedImage(root["image"], "image"),
     stateDirectory: absolute(root["stateDirectory"], "stateDirectory"),
     socket: Object.freeze({
       path: absolute(socket["path"], "socket.path"),
@@ -176,6 +249,7 @@ export function parseUserComputerConfig(input: unknown): UserComputerConfig {
       runtimeRoots: roots(hostPaths["runtimeRoots"], "hostPaths.runtimeRoots"),
       seedRoots: roots(hostPaths["seedRoots"], "hostPaths.seedRoots"),
     }),
+    projects: parseProjects(root["projects"]),
   });
 }
 

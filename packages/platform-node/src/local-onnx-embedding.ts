@@ -31,6 +31,7 @@ export const LOCAL_ONNX_REQUIRED_FILES = Object.freeze([
 const OPTIONAL_FILES = Object.freeze(["model.onnx_data"]);
 const MAXIMUM_INPUT_TOKENS = 8192;
 const DEFAULT_MAXIMUM_PENDING = 64;
+const WARM_UP_INPUT = "Himawari";
 
 export interface LocalOnnxManifest {
   readonly schema: typeof LOCAL_ONNX_MANIFEST_SCHEMA;
@@ -360,6 +361,12 @@ export class LocalOnnxEmbeddingRuntime {
   start(): Promise<void> {
     this.#loading ??= this.#load();
     return this.#loading;
+  }
+
+  async warmUp(): Promise<void> {
+    await this.start();
+    if (this.#state !== "ready") throw failure(this.#reasonCode ?? "EMBEDDING_LOCAL_NOT_READY");
+    await this.#enqueue(WARM_UP_INPUT, "interactive", undefined);
   }
 
   assertAccepting(priority: EmbeddingPriority): void {

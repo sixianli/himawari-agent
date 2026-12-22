@@ -47,7 +47,7 @@ export interface ProductionMemoryCompositionOptions {
   readonly index: MemoryIndexStorePort;
   readonly fetch?: typeof fetch;
   readonly onVectorFailure: NonNullable<HybridMemoryProviderOptions["onVectorFailure"]>;
-  readonly localLoader?: LocalOnnxLoader;
+  readonly localRuntime?: LocalOnnxEmbeddingRuntime;
   readonly onRelevanceUnknown?: HybridMemoryProviderOptions["onRelevanceUnknown"];
 }
 
@@ -106,6 +106,25 @@ function embeddingDescriptor(
   return descriptor;
 }
 
+export function createProductionLocalEmbeddingRuntime(
+  configuration: ProductConfiguration,
+  load?: LocalOnnxLoader,
+): LocalOnnxEmbeddingRuntime | null {
+  const embedding = embeddingDescriptor(configuration);
+  if (embedding.provider !== LOCAL_ONNX_EMBEDDING_PROVIDER) return null;
+  if (embedding.disclosure !== "local_only" || embedding.secretRef !== null)
+    throw new TypeError("MEMORY_LOCAL_EMBEDDING_POLICY");
+  if (embedding.artifactSha256 === undefined)
+    throw new TypeError("MEMORY_LOCAL_EMBEDDING_ARTIFACT_REQUIRED");
+  return new LocalOnnxEmbeddingRuntime({
+    stateRoot: configuration.stateRoot,
+    profile: embeddingProfileFor(embedding),
+    dimensions: embedding.dimensions,
+    artifactSha256: embedding.artifactSha256,
+    ...(load === undefined ? {} : { load }),
+  });
+}
+
 export async function createProductionMemoryCompositionFromConfiguration(
   options: ProductionMemoryCompositionOptions,
 ): Promise<ProductionMemoryComposition> {
@@ -124,22 +143,10 @@ export async function createProductionMemoryCompositionFromConfiguration(
     source: "embedding" as const,
     purpose: null,
   };
-  let localRuntime: LocalOnnxEmbeddingRuntime | null = null;
+  const localRuntime =
+    options.localRuntime ?? createProductionLocalEmbeddingRuntime(options.configuration);
   let embedder: EgressEmbedder;
-  if (embedding.provider === LOCAL_ONNX_EMBEDDING_PROVIDER) {
-    if (embedding.disclosure !== "local_only" || embedding.secretRef !== null)
-      throw new TypeError("MEMORY_LOCAL_EMBEDDING_POLICY");
-    const artifactSha256 = embedding.artifactSha256;
-    if (artifactSha256 === undefined)
-      throw new TypeError("MEMORY_LOCAL_EMBEDDING_ARTIFACT_REQUIRED");
-    const runtime = new LocalOnnxEmbeddingRuntime({
-      stateRoot: options.configuration.stateRoot,
-      profile,
-      dimensions: embedding.dimensions,
-      artifactSha256,
-      ...(options.localLoader === undefined ? {} : { load: options.localLoader }),
-    });
-    localRuntime = runtime;
+  if (localRuntime) {
     embedder = new EgressEmbedder({
       egress: options.egress,
       egressContext,
@@ -147,8 +154,8 @@ export async function createProductionMemoryCompositionFromConfiguration(
       profile,
       identity,
       dimensions: embedding.dimensions,
-      fetch: runtime.fetch as typeof fetch,
-      admit: (priority) => runtime.assertAccepting(priority),
+      fetch: localRuntime.fetch as typeof fetch,
+      admit: (priority) => localRuntime.assertAccepting(priority),
     });
   } else if (embedding.provider === GATEWAY_EMBEDDING_PROVIDER) {
     const secret = resolveConfiguredSecretRequirement(options.configuration, embedding.secretRef);

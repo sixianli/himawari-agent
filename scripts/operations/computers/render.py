@@ -4,7 +4,7 @@ import sys
 
 
 def main():
-    settings_path, release, digest, group_id, config_out, unit_out = sys.argv[1:7]
+    settings_path, release, digest, project_digest, group_id, config_out, unit_out = sys.argv[1:8]
     settings = json.load(open(settings_path))
     paths = settings["paths"]
     computer = settings["computer"]
@@ -12,8 +12,9 @@ def main():
         raise SystemExit("COMPUTERS_RELEASE_INVALID " + release)
     if not any(release.startswith(root + "/") for root in paths["runtimeRoots"]):
         raise SystemExit("COMPUTERS_RELEASE_OUTSIDE_RUNTIME_ROOTS " + release)
-    if not digest.startswith("sha256:") or len(digest) != 71:
-        raise SystemExit("COMPUTERS_IMAGE_DIGEST_INVALID " + digest)
+    for image in (digest, project_digest):
+        if not image.startswith("sha256:") or len(image) != 71:
+            raise SystemExit("COMPUTERS_IMAGE_DIGEST_INVALID " + image)
     config = {
         "schemaVersion": "user-computers.v1",
         "docker": {"executable": paths["docker"], "host": None},
@@ -29,6 +30,11 @@ def main():
         "stopGraceSeconds": computer["stopGraceSeconds"],
         "beforeStop": computer["beforeStop"],
         "hostPaths": {"runtimeRoots": paths["runtimeRoots"], "seedRoots": paths["seedRoots"]},
+        "projects": {
+            "image": {"reference": None, "digest": project_digest},
+            "relaySocket": paths["projectRelaySocket"],
+            **computer["projects"],
+        },
     }
     host_main = release + "/lib/himawari-agent/node_modules/@himawari-agent/runtime-sandbox/dist/user-computer/host-main.js"
     unit = "\n".join([

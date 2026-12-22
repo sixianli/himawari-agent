@@ -23,6 +23,16 @@ await rm(config.socket.path, { force: true });
 const firewall = iptablesFirewall();
 await firewall.purge();
 const manager = new UserComputerManager(config, { firewall });
+const resumed = await manager.resumeProjects().catch((error: unknown) => {
+  process.stderr.write(
+    `${JSON.stringify({ component: "user-computers", event: "project_lines.resume_failed", detail: error instanceof Error ? error.message : String(error) })}\n`,
+  );
+  return [];
+});
+if (resumed.length > 0)
+  process.stderr.write(
+    `${JSON.stringify({ component: "user-computers", event: "project_lines.resumed", lines: resumed.length })}\n`,
+  );
 const server = await serveUserComputers(manager, config.socket.path);
 if (config.socket.groupId !== null) await chown(config.socket.path, 0, config.socket.groupId);
 await chmod(config.socket.path, config.socket.groupId === null ? 0o600 : 0o660);

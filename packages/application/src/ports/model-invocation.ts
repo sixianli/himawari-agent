@@ -40,6 +40,7 @@ export interface ModelInvocationUsage {
   readonly outputTokens: number;
   readonly cacheReadTokens: number;
   readonly cacheWriteTokens: number;
+  readonly cacheWriteOneHourTokens?: number;
   readonly reportedCostMicros?: number;
 }
 

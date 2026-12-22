@@ -6,6 +6,8 @@ on:
       - packages/runtime-sandbox/src/user-computer/**
       - packages/runtime-sandbox/src/network-egress.ts
       - test/qualification/user-computer-qualification.ts
+      - test/qualification/project-computer-qualification.ts
+      - apps/agent-service/src/production-project-model-relay.ts
       - test/qualification/vitest.user-computer.config.ts
       - apps/agent-service/src/production-computer-tools.ts
       - apps/agent-service/src/production-computer-place-script.ts
@@ -24,6 +26,8 @@ on:
       - packages/runtime-sandbox/src/user-computer/**
       - packages/runtime-sandbox/src/network-egress.ts
       - test/qualification/user-computer-qualification.ts
+      - test/qualification/project-computer-qualification.ts
+      - apps/agent-service/src/production-project-model-relay.ts
       - test/qualification/vitest.user-computer.config.ts
       - apps/agent-service/src/production-computer-tools.ts
       - apps/agent-service/src/production-computer-place-script.ts
@@ -72,8 +76,10 @@ jobs:
           runsc --version
       - name: 构建电脑镜像（arm64）
         run: |
-          docker build --pull=false -t himawari-computer:ci packages/runtime-sandbox/computer-image
+          docker build --pull=false --target computer -t himawari-computer:ci packages/runtime-sandbox/computer-image
           echo "HIMAWARI_COMPUTER_IMAGE_ID=$(docker image inspect --format '{{.Id}}' himawari-computer:ci)" >> "$GITHUB_ENV"
+          docker build --pull=false --target project -t himawari-project-computer:ci packages/runtime-sandbox/computer-image
+          echo "HIMAWARI_PROJECT_COMPUTER_IMAGE_ID=$(docker image inspect --format '{{.Id}}' himawari-project-computer:ci)" >> "$GITHUB_ENV"
       - name: 在 gVisor 里检查镜像里的工具
         run: |
           docker run --rm --runtime=runsc --network none "$HIMAWARI_COMPUTER_IMAGE_ID" sh -c '
@@ -108,5 +114,6 @@ jobs:
             HIMAWARI_COMPUTER_QUALIFICATION=1 \
             HIMAWARI_COMPUTER_RUNTIME=runsc \
             HIMAWARI_COMPUTER_TOOLS_IMAGE="$HIMAWARI_COMPUTER_IMAGE_ID" \
+            HIMAWARI_PROJECT_COMPUTER_IMAGE="$HIMAWARI_PROJECT_COMPUTER_IMAGE_ID" \
             HIMAWARI_CONTAINER_DOCKER_CLI=/usr/bin/docker \
             npx vitest run --config test/qualification/vitest.user-computer.config.ts

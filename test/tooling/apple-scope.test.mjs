@@ -189,6 +189,41 @@ describe("iPhone 端到端测试只在改动碰得到 App 或它的后端时才�
     expect(endToEndPlan(files, workspaces)).toBe("graph");
     expect(await decideEndToEnd(files, { workspaces })).toBe(true);
   });
+  it("2026-12-19 的 PR 1464 改了端到端后台当程序起的浏览器程序，没人 import 它也照跑", async () => {
+    const files = [
+      "docs/incidents/I-261218-m2at.md",
+      "packages/runtime-sandbox/computer-image/himawari-browser.mjs",
+      "test/integration/browser-live.test.ts",
+    ];
+    expect(endToEndPlan(files, workspaces)).toBe("graph");
+    expect(await backendImportsChange(files)).toBe(false);
+    expect(await decideEndToEnd(files, { workspaces })).toBe(true);
+  });
+  it("按路径提到改动文件的代码，只有它本身在端到端引用链上才算", async () => {
+    const reached = [];
+    const reaches = async (files) => {
+      reached.push(files);
+      return files.includes("test/fixtures/runner.ts");
+    };
+    const mentionedBy = (files) =>
+      files.includes("tools/run.mjs") ? ["test/fixtures/runner.ts"] : [];
+    expect(await decideEndToEnd(["tools/run.mjs"], { workspaces, reaches, mentionedBy })).toBe(
+      true,
+    );
+    expect(reached).toEqual([["tools/run.mjs"], ["test/fixtures/runner.ts"]]);
+    expect(await decideEndToEnd(["tools/other.mjs"], { workspaces, reaches, mentionedBy })).toBe(
+      false,
+    );
+    expect(
+      await decideEndToEnd(["tools/run.mjs"], {
+        workspaces,
+        reaches: async () => false,
+        mentionedBy: () => {
+          throw new Error("git grep failed");
+        },
+      }),
+    ).toBe(true);
+  });
   it("后端引用链深处的文件也认得出", async () => {
     expect(await backendImportsChange(["packages/persistence-sqlite/src/state-root-lock.ts"])).toBe(
       true,

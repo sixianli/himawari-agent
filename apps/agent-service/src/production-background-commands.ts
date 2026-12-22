@@ -22,6 +22,8 @@ import {
   BACKGROUND_HANDOFF_QUEUED,
   BACKGROUND_HANDOFF_STARTED,
   BACKGROUND_HANDOFF_TASK,
+  BACKGROUND_NOTICE_INTERRUPTED,
+  BACKGROUND_OUTCOME_INTERRUPTED,
   BACKGROUND_RESULT_UNKNOWN,
   BACKGROUND_STOP_REQUESTED,
   BACKGROUND_STOP_RUN_ENDED,
@@ -88,7 +90,7 @@ interface BackgroundCommand {
   readonly controller: AbortController;
   readonly settled: Promise<void>;
   state: CommandState;
-  stopReason: "requested" | "run_ended" | null;
+  stopReason: "requested" | "run_ended" | "interrupted" | null;
   result: RuntimeToolExecutionResult | null;
   endedAt: number | null;
   delivered: boolean;
@@ -356,11 +358,24 @@ export class ProductionBackgroundCommands {
     this.#listeners.delete(runId);
   }
 
+  interruptRun(runId: string): void {
+    for (const task of this.#commands.values())
+      if (task.runId === runId && task.state === "running") {
+        task.stopReason = "interrupted";
+        task.delivered =
+          this.#listeners.get(runId)?.({
+            taskRef: task.taskRef,
+            modelContent: this.#interruptedNotice(task),
+          }) ?? false;
+        task.controller.abort();
+      }
+  }
+
   #finish(task: BackgroundCommand, result: RuntimeToolExecutionResult | null) {
     task.result = result;
     task.endedAt = Date.parse(this.#now());
     task.state = task.stopReason ? "stopped" : "finished";
-    if (task.stopReason !== "run_ended") {
+    if (task.stopReason !== "run_ended" && task.stopReason !== "interrupted") {
       const listener = this.#listeners.get(task.runId);
       task.delivered =
         listener?.({ taskRef: task.taskRef, modelContent: this.#notice(task) }) ?? false;
@@ -375,6 +390,17 @@ export class ProductionBackgroundCommands {
     const finished = [...this.#commands.values()].filter((task) => task.state !== "running");
     for (const task of finished.slice(0, Math.max(0, finished.length - KEPT_FINISHED_COMMANDS)))
       this.#commands.delete(task.taskRef);
+  }
+
+  #interruptedNotice(task: BackgroundCommand): string {
+    return [
+      renderPrompt(BACKGROUND_DONE_TITLE, { taskRef: task.taskRef }),
+      renderPrompt(BACKGROUND_DONE_COMMAND, {
+        command: task.command.slice(0, COMMAND_PREVIEW_CHARACTERS),
+      }),
+      renderPrompt(BACKGROUND_DONE_RESULT, { outcome: BACKGROUND_OUTCOME_INTERRUPTED.text }),
+      BACKGROUND_NOTICE_INTERRUPTED.text,
+    ].join("\n");
   }
 
   #notice(task: BackgroundCommand): string {
@@ -469,6 +495,7 @@ function outputTail(content: string): string {
 }
 
 function backgroundOutcome(task: BackgroundCommand): RunBackgroundOutcome {
+  if (task.stopReason === "interrupted") return "interrupted";
   if (task.stopReason !== null) return "stopped";
   const result = task.result;
   if (result?.outcome === "succeeded") return "completed";
@@ -479,6 +506,7 @@ function backgroundOutcome(task: BackgroundCommand): RunBackgroundOutcome {
 function outcomeText(task: BackgroundCommand): string {
   if (task.stopReason === "requested") return BACKGROUND_STOP_REQUESTED.text;
   if (task.stopReason === "run_ended") return BACKGROUND_STOP_RUN_ENDED.text;
+  if (task.stopReason === "interrupted") return BACKGROUND_OUTCOME_INTERRUPTED.text;
   const result = task.result;
   if (!result || result.outcome === "result_unknown")
     return renderPrompt(BACKGROUND_RESULT_UNKNOWN, {

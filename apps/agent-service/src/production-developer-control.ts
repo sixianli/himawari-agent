@@ -63,6 +63,7 @@ import {
   textTitle,
 } from "./developer-screens/run.js";
 import { runView } from "./developer-screens/run-spans.js";
+import { runQuestion, runTopic } from "./developer-screens/run-titles.js";
 import { runsScreen } from "./developer-screens/runs.js";
 import {
   machineBucketMinutes,
@@ -83,7 +84,6 @@ export const DEFAULT_CACHE_ALERT: CacheAlertConfiguration = Object.freeze({
 export const DEFAULT_DAILY_SPEND_BUDGET_MICROS = 5_000_000;
 export const DEVELOPER_DEFAULT_RANGE_MS = 7 * DAY_MS;
 const RANGE_LIMIT_MS = 400 * DAY_MS;
-const QUESTION_CHARACTERS = 80;
 
 const SCREENS: Readonly<
   Record<
@@ -153,18 +153,6 @@ export interface ProductionDeveloperControlOptions {
   readonly symbols?: (uuids: readonly string[]) => Promise<FrameResolver>;
   readonly requestText?: (digest: string) => Promise<string | null>;
   readonly contextLimits: (provider: string, model: string) => ContextLimits;
-}
-
-export function firstLine(text: string): string | null {
-  const line = text
-    .split("\n")
-    .map((part) => part.trim())
-    .find((part) => part.length > 0);
-  if (!line) return null;
-  const characters = [...line];
-  return characters.length > QUESTION_CHARACTERS
-    ? `${characters.slice(0, QUESTION_CHARACTERS).join("")}…`
-    : line;
 }
 
 export const BUILT_DEVELOPER_SCREENS: ReadonlySet<DeveloperScreenName> = new Set(
@@ -371,7 +359,7 @@ export class ProductionDeveloperControl {
     return {
       view,
       fact,
-      question,
+      question: fact && question !== null ? runQuestion(fact, question) : question,
       answer,
       texts: new Map(
         texts.filter((entry): entry is readonly [string, string] => entry[1] !== null),
@@ -398,7 +386,7 @@ export class ProductionDeveloperControl {
     const lines = await Promise.all(
       runs.map(async (run) => {
         const text = await read(run.questionRef as string).catch(() => null);
-        return [run.id, text === null ? null : firstLine(text)] as const;
+        return [run.id, runTopic(run, text)] as const;
       }),
     );
     return new Map(lines.filter((line): line is readonly [string, string] => line[1] !== null));
