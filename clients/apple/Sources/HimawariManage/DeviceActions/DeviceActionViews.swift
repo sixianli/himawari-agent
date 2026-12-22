@@ -504,7 +504,7 @@ public struct DeviceAbilitiesSection: View {
     public var body: some View {
         Group {
             if !model.permissions.isEmpty {
-                Section(L.text("abilities.allowedBySystem")) {
+                Section {
                     ForEach(model.permissions, id: \.id) { permission in
                         NavigationLink {
                             PermissionAbilitiesPage(model: model, permissionId: permission.id)
@@ -516,13 +516,17 @@ public struct DeviceAbilitiesSection: View {
                             }
                         }
                     }
+                } header: {
+                    Text(L.text("abilities.allowedBySystem")).foregroundStyle(Color.hmMuted)
                 }
             }
             if !unmatchedActions.isEmpty {
-                Section(L.text("abilities.title")) {
+                Section {
                     ForEach(unmatchedActions, id: \.id) { entry in
                         AbilityToggle(model: model, entry: entry)
                     }
+                } header: {
+                    Text(L.text("abilities.title")).foregroundStyle(Color.hmMuted)
                 }
             }
             if let problem = model.problem {
@@ -559,10 +563,12 @@ struct PermissionAbilitiesPage: View {
                     }
                 }
                 if !entries.isEmpty {
-                    Section(L.text("abilities.title")) {
+                    Section {
                         ForEach(entries, id: \.id) { entry in
                             AbilityToggle(model: model, entry: entry)
                         }
+                    } header: {
+                        Text(L.text("abilities.title")).foregroundStyle(Color.hmMuted)
                     }
                 }
                 if let problem = model.problem {

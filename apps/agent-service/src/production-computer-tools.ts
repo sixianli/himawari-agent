@@ -72,7 +72,8 @@ export interface ProductionComputerPlaceInput {
   readonly uploadId: string;
   readonly directory: string;
   readonly name: string;
-  readonly source: string;
+  readonly source: string | Uint8Array;
+  readonly draft?: string;
   readonly inlineTokens: number;
   readonly deadlineAt: string;
 }
@@ -132,7 +133,11 @@ export interface ProductionComputerFiles {
   readChange(
     input: ProductionDraftPath & { readonly maxBytes: number },
   ): Promise<Uint8Array | null>;
-  reader(ownerId: string, deadlineAt: string): Pick<HostReadOnlyPort, "readFile" | "inspectEntry">;
+  reader(
+    ownerId: string,
+    deadlineAt: string,
+    draft?: string,
+  ): Pick<HostReadOnlyPort, "readFile" | "inspectEntry">;
   writer(ownerId: string, deadlineAt: string): ProductionComputerFileWriter;
 }
 
@@ -175,6 +180,31 @@ export class ComputerPlaceError extends Error {
   readonly code = "COMPUTER_PLACE_FAILED";
 }
 
+async function* placeChunks(source: string | Uint8Array): AsyncGenerator<Uint8Array> {
+  if (typeof source !== "string") {
+    let offset = 0;
+    do {
+      yield source.subarray(offset, offset + PLACE_CHUNK_BYTES);
+      offset += PLACE_CHUNK_BYTES;
+    } while (offset < source.byteLength);
+    return;
+  }
+  const handle = await open(source, "r");
+  try {
+    const buffer = Buffer.alloc(PLACE_CHUNK_BYTES);
+    let first = true;
+    for (;;) {
+      const { bytesRead } = await handle.read(buffer, 0, PLACE_CHUNK_BYTES, null);
+      if (bytesRead === 0 && !first) return;
+      yield buffer.subarray(0, bytesRead);
+      first = false;
+      if (bytesRead < PLACE_CHUNK_BYTES) return;
+    }
+  } finally {
+    await handle.close();
+  }
+}
+
 function placeFailure(stderr: Uint8Array): ComputerPlaceError {
   return new ComputerPlaceError(new TextDecoder().decode(stderr).trim().slice(-300));
 }
@@ -202,9 +232,11 @@ export function createProductionComputerFiles(options: {
     argv: readonly string[],
     maxOutputBytes: number,
     stdin?: Uint8Array,
+    draft?: string,
   ) =>
     options.computers.exec({
       ownerId,
+      ...(draft ? { draft } : {}),
       argv,
       ...(stdin ? { stdin } : {}),
       cwd: COMPUTER_WORKSPACE,
@@ -256,7 +288,7 @@ export function createProductionComputerFiles(options: {
       });
       return file.content === null || file.truncated ? null : Buffer.from(file.content, "base64");
     },
-    reader(ownerId, deadlineAt) {
+    reader(ownerId, deadlineAt, draft) {
       return {
         async readFile({ relativePath, maximumBytes }) {
           const executed = await run(
@@ -264,6 +296,8 @@ export function createProductionComputerFiles(options: {
             deadlineAt,
             ["cat", "--", relativePath],
             maximumBytes + 1,
+            undefined,
+            draft,
           );
           if (executed.truncated || executed.stdout.byteLength > maximumBytes)
             throw new HostReadOnlyError(HOST_READ_ONLY_ERROR_CODES.LENGTH_EXCEEDED);
@@ -283,6 +317,8 @@ export function createProductionComputerFiles(options: {
               relativePath,
             ],
             64,
+            undefined,
+            draft,
           );
           const kind = new TextDecoder().decode(executed.stdout).trim();
           return kind === "directory" || kind === "file" || kind === "other" ? kind : null;
@@ -407,6 +443,7 @@ export function createProductionComputerTools(options: {
       const exec = (argv: readonly string[], stdin?: Uint8Array, maxOutputBytes = 4096) =>
         options.computers.exec({
           ownerId: input.ownerId,
+          ...(input.draft ? { draft: input.draft } : {}),
           argv,
           ...(stdin ? { stdin } : {}),
           cwd: COMPUTER_WORKSPACE,
@@ -414,29 +451,20 @@ export function createProductionComputerTools(options: {
           deadlineAt: input.deadlineAt,
           maxOutputBytes,
         });
-      const handle = await open(input.source, "r");
-      try {
-        const buffer = Buffer.alloc(PLACE_CHUNK_BYTES);
-        let first = true;
-        for (;;) {
-          const { bytesRead } = await handle.read(buffer, 0, PLACE_CHUNK_BYTES, null);
-          if (bytesRead === 0 && !first) break;
-          const appended = await exec(
-            [
-              "sh",
-              "-c",
-              first ? 'mkdir -p "$(dirname "$1")" && cat > "$1"' : 'cat >> "$1"',
-              "himawari-place",
-              part,
-            ],
-            buffer.subarray(0, bytesRead),
-          );
-          if (appended.exitCode !== 0) throw placeFailure(appended.stderr);
-          first = false;
-          if (bytesRead < PLACE_CHUNK_BYTES) break;
-        }
-      } finally {
-        await handle.close();
+      let first = true;
+      for await (const chunk of placeChunks(input.source)) {
+        const appended = await exec(
+          [
+            "sh",
+            "-c",
+            first ? 'mkdir -p "$(dirname "$1")" && cat > "$1"' : 'cat >> "$1"',
+            "himawari-place",
+            part,
+          ],
+          chunk,
+        );
+        if (appended.exitCode !== 0) throw placeFailure(appended.stderr);
+        first = false;
       }
       const card = Math.max(1, Math.floor(input.inlineTokens / PLACE_CARD_SHARE));
       const placed = await exec(
