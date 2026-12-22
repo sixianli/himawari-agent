@@ -80,7 +80,7 @@ export function ownerIntentEligible(input: {
     | "ownerPresenceRequired"
     | "standingRuleChange"
     | "targetType"
-    | "outsideEffectUnknown"
+    | "outsideEffect"
   >;
   readonly finalRisk: GovernedActionIntent["finalRisk"];
   readonly externalSources: readonly string[];
@@ -88,11 +88,12 @@ export function ownerIntentEligible(input: {
   const { source, row, finalRisk, externalSources } = input;
   return (
     source.sourceType === "user_message" &&
-    (externalSources.length > 0 || row.outsideEffectUnknown === true) &&
+    (externalSources.length > 0 || row.outsideEffect === "judged") &&
     row.actionKind === "CREATE_OR_UPDATE" &&
     finalRisk === "MEDIUM" &&
     row.reversible &&
     row.disclosure === "none" &&
+    row.outsideEffect !== "certain" &&
     row.targetType !== "managed-task" &&
     !row.ownerPresenceRequired &&
     !row.standingRuleChange
@@ -115,7 +116,7 @@ export class OwnerIntentGate {
       finalRisk: input.intent.finalRisk,
       externalSources: input.externalSources,
     });
-    if (!eligible && !input.row.outsideEffectUnknown) return NOTHING_CONFIRMED;
+    if (!eligible && input.row.outsideEffect !== "judged") return NOTHING_CONFIRMED;
     const key = ownerIntentCheckKey(input.intent.id);
     const recorded = await state.readScopedState(configuration.ownerId, configuration.agentId, key);
     if (recorded) return this.#confirmation(recorded.value);
@@ -140,7 +141,7 @@ export class OwnerIntentGate {
       quote: null,
       noOutsideEffect: false,
     });
-    const outsideEffectUnknown = input.row.outsideEffectUnknown === true;
+    const outsideEffectUnknown = input.row.outsideEffect === "judged";
     let words: readonly string[];
     try {
       words = (await ownerWords(input.source)).filter((text) => text.trim().length > 0);

@@ -148,6 +148,7 @@ function browserStepOf(
 ): BrowserStep {
   return {
     isPublic,
+    givesFile: upload !== undefined,
     parameters: {
       ...args,
       ...(last ? { page: { url: last.page.url, title: last.page.title } } : {}),
@@ -194,6 +195,7 @@ export function browserHandOverOutcome(
 
 export interface BrowserStep {
   readonly isPublic: boolean;
+  readonly givesFile: boolean;
   readonly parameters: Readonly<Record<string, unknown>>;
 }
 
