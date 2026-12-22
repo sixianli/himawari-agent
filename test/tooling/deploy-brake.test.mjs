@@ -185,7 +185,7 @@ describe("失败后自动上线刹车", () => {
     const deployAt = names.indexOf(DEPLOY_STEP);
     expect(brakeAt).toBeGreaterThanOrEqual(0);
     expect(deployAt).toBeGreaterThan(brakeAt);
-    expect(job.steps[brakeAt].if).toContain("github.event_name == 'workflow_run'");
+    expect(job.steps[brakeAt].if).toContain("github.event_name == 'push'");
     for (const step of job.steps.slice(deployAt))
       if (step.name !== "写运行摘要" && step.name !== "保存部署日志" && step.name !== "清掉钥匙")
         expect(step.if, step.name).toContain("steps.brake.outputs.braked != 'true'");
