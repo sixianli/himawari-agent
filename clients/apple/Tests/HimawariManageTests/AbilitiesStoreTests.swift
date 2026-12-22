@@ -6,19 +6,45 @@ private actor AbilitiesServer: DeviceTransport {
     private(set) var chosen: [JSONValue] = []
     private(set) var confirmed = 0
     private var choice = "do"
+    private var held: [CheckedContinuation<Void, Never>] = []
+    private var holding = false
+    private var arrived: CheckedContinuation<Void, Never>?
     private let status: Int
 
     init(status: Int = 200) { self.status = status }
+
+    func hold() { holding = true }
+
+    func release() {
+        holding = false
+        held.forEach { $0.resume() }
+        held = []
+    }
+
+    func waitForHeldChoice() async {
+        guard held.isEmpty else { return }
+        await withCheckedContinuation { arrived = $0 }
+    }
+
+    private func pass() async {
+        guard holding else { return }
+        await withCheckedContinuation { continuation in
+            held.append(continuation)
+            arrived?.resume()
+            arrived = nil
+        }
+    }
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
         await answer(path, try JSONDecoder().decode([String: JSONValue].self, from: json), asked: confirm != nil)
     }
 
-    private func answer(_ path: String, _ body: [String: JSONValue], asked: Bool) -> DeviceResponse {
+    private func answer(_ path: String, _ body: [String: JSONValue], asked: Bool) async -> DeviceResponse {
         if path == ManageGateway.challengePath {
             return DeviceResponse(status: 200, body: Data(#"{"challenge":"nonce-1"}"#.utf8))
         }
         if body["type"] == "device.ability.set", let payload = body["payload"] {
+            await pass()
             if asked { confirmed += 1 }
             chosen.append(payload)
             if status == 200, case .object(let fields) = payload, case .string(let wanted)? = fields["choice"] { choice = wanted }
@@ -66,6 +92,26 @@ final class AbilitiesStoreTests: XCTestCase {
         await store.choose(ability, .never)
         XCTAssertEqual(store.abilities?.first?.choice, .act)
         XCTAssertEqual(store.problem, DeviceActionsText.changed)
+    }
+
+    func testTheNewAnswerShowsWhileItIsBeingSentAndGoesBackOnlyWhenRefused() async throws {
+        for (status, after) in [(200, DeviceAbilityChoice.never), (409, .act)] {
+            let server = AbilitiesServer(status: status)
+            let (store, ability) = try await loaded(server)
+            await server.hold()
+            let sending = Task { await store.choose(ability, .never) }
+            await server.waitForHeldChoice()
+            XCTAssertEqual(store.shownChoice(ability), .never, "the old answer came back while the new one was being sent")
+            XCTAssertEqual(store.choosing, [ability.id: .never])
+            await store.choose(ability, .ask)
+            await server.release()
+            await sending.value
+            XCTAssertEqual(store.choosing, [:])
+            XCTAssertEqual(store.abilities?.first?.choice, after)
+            XCTAssertEqual(store.problem, status == 200 ? nil : DeviceActionsText.changed)
+            let chosen = await server.chosen
+            XCTAssertEqual(chosen.count, 1, "a second choice for the same ability was sent before the first one finished")
+        }
     }
 
     func testChoosingTheSameAnswerSendsNothing() async throws {

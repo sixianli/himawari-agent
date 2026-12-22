@@ -9,7 +9,7 @@ struct AbilityPicker<Label: View>: View {
 
     var body: some View {
         Picker(selection: Binding(
-            get: { ability.choice },
+            get: { model.abilityStore.shownChoice(ability) },
             set: { choice in Task { await model.choose(ability, choice) } }
         )) {
             ForEach(ability.choices, id: \.self) { choice in
@@ -19,7 +19,7 @@ struct AbilityPicker<Label: View>: View {
             label
         }
         .pickerStyle(.menu)
-        .disabled(model.abilityStore.busy.contains(ability.id))
+        .disabled(model.abilityStore.choosing[ability.id] != nil)
         .accessibilityIdentifier("ability-\(ability.action)")
     }
 }

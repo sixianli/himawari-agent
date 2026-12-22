@@ -33,6 +33,69 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertTrue(firstCard(in: app).exists, "the alarm request is gone from the waiting list after going back")
     }
 
+    func testAnAnswerThatCannotBeSentStaysInTheListAndSaysWhy() {
+        let app = DemoApp.launch("next-20-her-approvals-offline")
+        let card = firstCard(in: app)
+        let confirm = app.buttons["定好"].firstMatch
+        let notice = app.staticTexts["answer-not-done"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "the card has no button to agree")
+        XCTAssertFalse(notice.exists, "a failure shows before anything was answered")
+        confirm.tap()
+        XCTAssertTrue(notice.waitForExistence(timeout: 5), "the list does not say that the answer was not sent")
+        XCTAssertEqual(notice.label, SourceText.zh(module, "actions.notSent"))
+        XCTAssertTrue(card.exists, "a request whose answer was not sent left the list")
+    }
+
+    func testAnAnswerThatCannotBeSentKeepsTheRequestPageOpen() {
+        let app = DemoApp.launch("next-20-her-approvals-offline")
+        firstCard(in: app).tap()
+        let confirm = app.buttons["定好"].firstMatch
+        let notice = app.staticTexts["answer-not-done"].firstMatch
+        let why = app.staticTexts[SourceText.zh(module, "approval.why")].firstMatch
+        XCTAssertTrue(why.waitForExistence(timeout: 5), "the request did not open")
+        XCTAssertFalse(notice.exists, "a failure shows before anything was answered")
+        confirm.tap()
+        XCTAssertTrue(notice.waitForExistence(timeout: 5), "the request page does not say that the answer was not sent")
+        XCTAssertTrue(why.exists, "the page closed although the answer was not sent")
+        XCTAssertTrue(confirm.isEnabled, "the answer can't be tried again")
+    }
+
+    func testAListThatCouldNotBeReadSaysSoInsteadOfNothingWaiting() {
+        let app = DemoApp.launch("next-20-her-approvals-unread")
+        let retry = app.buttons["再试一次"].firstMatch
+        XCTAssertTrue(app.staticTexts[SourceText.zh(module, "approval.unread")].firstMatch.waitForExistence(timeout: 10), "the page does not say that it could not be read")
+        XCTAssertTrue(retry.exists, "there is no way to try again")
+        XCTAssertFalse(app.staticTexts[SourceText.zh(module, "approval.empty")].exists, "a list that was not read is called empty")
+        handledSegment(in: app).tap()
+        XCTAssertTrue(retry.waitForExistence(timeout: 5), "the handled list does not say that it could not be read")
+        XCTAssertFalse(app.staticTexts[SourceText.zh(module, "approval.handled.empty")].exists, "a handled list that was not read is called empty")
+    }
+
+    func testAnAnswerThatWasSentClosesThePageAndTakesTheCardAway() throws {
+        let app = DemoApp.launch("next-3-her-approvals")
+        let card = firstCard(in: app)
+        let before = try waitingCount(in: app)
+        card.tap()
+        XCTAssertTrue(app.staticTexts[SourceText.zh(module, "approval.why")].firstMatch.waitForExistence(timeout: 5), "the request did not open")
+        app.buttons["定好"].firstMatch.tap()
+        XCTAssertTrue(waitingSegment(in: app).waitForExistence(timeout: 5), "the page did not close after the answer was sent")
+        XCTAssertTrue(card.waitForNonExistence(timeout: 5), "the answered request is still waiting")
+        XCTAssertEqual(try waitingCount(in: app), before - 1, "answering did not lower the number by one")
+        XCTAssertFalse(app.staticTexts["answer-not-done"].exists, "a failure shows although the answer was sent")
+    }
+
+    func testANotificationOpensTheRequestItIsAboutAndGoingBackStaysOnTheList() {
+        let app = DemoApp.launch("next-20-her-approval-from-push")
+        let title = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "牙医复诊")).firstMatch
+        let why = app.staticTexts[SourceText.zh(module, "approval.why")].firstMatch
+        XCTAssertTrue(why.waitForExistence(timeout: 10), "the notification did not lead to a request")
+        XCTAssertTrue(title.exists, "the notification led to another request than its own")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(waitingSegment(in: app).waitForExistence(timeout: 5), "going back did not show the waiting list")
+        XCTAssertTrue(firstCard(in: app).exists, "the waiting list is empty after going back")
+        XCTAssertFalse(why.waitForExistence(timeout: 3), "the request opened again by itself after going back")
+    }
+
     func testAnAgentsMemoriesAreOneCardThatCanBeSavedInPartAndAskedAgain() throws {
         let app = DemoApp.launch("next-15-her-waiting")
         let card = button(startingWith: agentCardTitle, in: app)

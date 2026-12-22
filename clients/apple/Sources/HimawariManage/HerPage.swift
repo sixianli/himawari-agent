@@ -141,8 +141,7 @@ public struct HerPage: View {
     private let close: () -> Void
     private let removedThisDevice: () -> Void
     private let unsentMessages: () -> Int?
-    private var highlightsDevice: String?
-    private var memoryOpening: MemoryRootView.Opening?
+    private let opening: HerOpening?
     private let countVault: () async -> HerVaultCount
     private let vault: ((VaultRoute, VaultNav) -> AnyView)?
     private let tasks: (() -> AnyView)?
@@ -163,15 +162,12 @@ public struct HerPage: View {
         removedThisDevice: @escaping () -> Void,
         unsentMessages: @escaping () -> Int? = { nil },
         passkeyCeremony: PasskeyCeremony? = nil,
-        opensDevices: Bool = false,
-        highlightsDevice: String? = nil,
-        opensMemoryBatch: [String]? = nil,
+        opening: HerOpening? = nil,
         tasks: (() -> AnyView)? = nil,
         messageOpener: DeveloperMessageOpener? = nil
     ) {
-        _path = State(initialValue: opensDevices ? [.devices] : opensMemoryBatch != nil ? [.memory] : [])
-        self.highlightsDevice = highlightsDevice
-        memoryOpening = opensMemoryBatch.map { .batch($0) }
+        _path = State(initialValue: opening.map { [$0.page] } ?? [])
+        self.opening = opening
         let gateway = ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey))
         server = api.http.currentCredentials?.origin.absoluteString
         _settings = State(initialValue: SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey)))
@@ -227,7 +223,7 @@ public struct HerPage: View {
         #endif
     }
 
-    init(settings: SettingsStore, memory: MemoryStore, quietHours: QuietHoursStore, timers: TimersStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), messageOpener: DeveloperMessageOpener? = nil, path: [Page] = []) {
+    init(settings: SettingsStore, memory: MemoryStore, quietHours: QuietHoursStore, timers: TimersStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), messageOpener: DeveloperMessageOpener? = nil, path: [Page] = [], opening: HerOpening? = nil) {
         _settings = State(initialValue: settings)
         _memory = State(initialValue: memory)
         _quietHours = State(initialValue: quietHours)
@@ -243,7 +239,8 @@ public struct HerPage: View {
         _memoryImport = State(initialValue: memoryImport ?? MemoryImportStore(gateway: demoGateway))
         _serverStatus = State(initialValue: ServerStatusStore(gateway: demoGateway))
         _developer = State(initialValue: DeveloperStore(gateway: demoGateway))
-        _path = State(initialValue: path)
+        _path = State(initialValue: opening.map { [$0.page] } ?? path)
+        self.opening = opening
         self.listening = listening
         self.actions = actions
         openListening = {}
@@ -299,6 +296,9 @@ public struct HerPage: View {
         .task { await load() }
         .sheet(isPresented: $deletionOpen) {
             perceptionDeletion?({ deletionOpen = false })
+        }
+        .onChange(of: opening) { _, asked in
+            if let asked { path = [asked.page] }
         }
         .onChange(of: path.isEmpty) { _, atRoot in
             if atRoot { Task { vaultCount = await countVault() } }
@@ -375,7 +375,7 @@ public struct HerPage: View {
         case .memory:
             MemoryRootView(
                 store: memory,
-                opening: memoryOpening,
+                opening: opening?.memoryOpening,
                 rulesShownElsewhere: Set(quietHours.hours?.rules.map(\.ruleId) ?? []),
                 talk: talk
             )
@@ -398,7 +398,7 @@ public struct HerPage: View {
                 path.append(.app(connection.name))
             }) { path.removeLast() }
         case .devices:
-            HerDevicesPage(store: settings, passkeys: passkeys, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice, highlighted: highlightsDevice)
+            HerDevicesPage(store: settings, passkeys: passkeys, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice, highlighted: opening?.highlightedDevice)
         case .device(let id):
             DevicePage(store: settings, deviceId: id, actions: actions, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice) { path.removeLast() }
         case .allowances:
@@ -458,7 +458,7 @@ public struct HerPage: View {
             BubbleColorPage()
         case .approvals:
             if let actions {
-                ApprovalsView(model: actions, openThread: { _ in close() }) { path.removeLast() }
+                ApprovalsView(model: actions, opening: opening, openThread: { _ in close() }) { path.removeLast() }
                     .environment(\.heldFileStore, files)
             }
         case .waitingAgent(let agent):

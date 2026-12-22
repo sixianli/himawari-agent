@@ -3,7 +3,7 @@ import Foundation
 import HimawariCore
 
 public extension DeviceActionsModel {
-    static func demo(empty: Bool = false, calendarAllowed: Bool = false) -> DeviceActionsModel {
+    static func demo(empty: Bool = false, calendarAllowed: Bool = false, offline: Bool = false) -> DeviceActionsModel {
         guard !empty else {
             return DeviceActionsModel(pending: [], handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
         }
@@ -15,7 +15,11 @@ public extension DeviceActionsModel {
             permissions: DeviceActionsDemo.permissions(calendar: calendarAllowed ? .authorized : .notDetermined),
             sourceNames: DeviceActionsDemo.sourceNames,
             permissionOfAction: DeviceActionsDemo.permissionOfAction,
-            allowanceDays: 7
+            allowanceDays: 7,
+            send: { _, approved, _, _ in
+                if offline { throw URLError(.notConnectedToInternet) }
+                return .recorded(status: approved ? "approved" : "denied")
+            }
         )
     }
 

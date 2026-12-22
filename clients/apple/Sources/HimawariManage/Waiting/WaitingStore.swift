@@ -1,3 +1,4 @@
+import Accessibility
 import Foundation
 import Observation
 
@@ -7,10 +8,14 @@ public final class WaitingStore {
     public private(set) var snapshot: WaitingSnapshot?
     public private(set) var handled: WaitingHandled?
     public private(set) var busy: Set<String> = []
-    public private(set) var problem: String?
+    public private(set) var notices: [String: String] = [:]
+    public private(set) var phase = ReadPhase.loading
+    public private(set) var handledPhase = ReadPhase.loading
 
     @ObservationIgnored private let gateway: ManageGateway?
     @ObservationIgnored private var samples: Samples?
+    @ObservationIgnored private(set) var reading: Task<Void, Never>?
+    @ObservationIgnored private var changes = 0
 
     struct Samples {
         var agents: [String: WaitingAgentPage] = [:]
@@ -26,20 +31,45 @@ public final class WaitingStore {
         self.snapshot = snapshot
         self.handled = handled
         self.samples = samples
+        phase = .loaded
+        handledPhase = .loaded
+    }
+
+    func tryAgain() {
+        phase.tryAgain()
+        handledPhase.tryAgain()
     }
 
     public var count: Int? { snapshot?.count }
     public var agents: [WaitingAgent] { snapshot?.agents ?? [] }
     public var projects: [WaitingProject] { snapshot?.projects ?? [] }
 
+    var noticesWithoutCard: [String] {
+        let shown = Set(agents.map(\.id) + projects.map(\.id))
+        return notices.filter { !shown.contains($0.key) }.sorted { $0.key < $1.key }.map(\.value)
+    }
+
+    func oneFewer() {
+        changes += 1
+        snapshot = snapshot.map { WaitingSnapshot(count: max(0, $0.count - 1), agents: $0.agents, projects: $0.projects) }
+    }
+
     public func load() async {
         guard let gateway else { return }
-        if let read: WaitingSnapshot = try? await Self.read(gateway, "waiting.read") { snapshot = read }
+        let started = changes
+        let read = try? await Self.read(gateway, "waiting.read") as WaitingSnapshot
+        guard started == changes else { return }
+        if let read { snapshot = read }
+        phase.finish(read != nil)
     }
 
     public func loadHandled() async {
         guard let gateway else { return }
-        if let read: WaitingHandled = try? await Self.read(gateway, "waiting.handled.read") { handled = read }
+        let started = changes
+        let read = try? await Self.read(gateway, "waiting.handled.read") as WaitingHandled
+        guard started == changes else { return }
+        if let read { handled = read }
+        handledPhase.finish(read != nil)
     }
 
     func items(from agent: WaitingAgent) async throws -> [WaitingAgentPage.Item] {
@@ -117,20 +147,38 @@ public final class WaitingStore {
     private func send(_ id: String, _ type: String, _ payload: JSONValue, reason: String) async -> Bool {
         guard let gateway, !busy.contains(id) else { return false }
         busy.insert(id)
-        defer { busy.remove(id) }
-        problem = nil
-        var done = false
+        let shown = Set(agents.map(\.id) + projects.map(\.id))
+        notices = notices.filter { $0.key != id && shown.contains($0.key) }
+        var notice: String?
         do {
             _ = try await gateway.command(.v2, type, payload: payload, options: ManageCommandOptions(confirmReason: reason))
-            done = true
+            remove(id)
         } catch ManageGatewayError.rejected(let status, _, _) where status == 404 || status == 409 {
-            problem = DeviceActionsText.changed
+            notice = DeviceActionsText.changed
         } catch {
-            problem = DeviceActionsText.notSent
+            notice = DeviceActionsText.notSent
         }
-        await load()
-        await loadHandled()
-        return done
+        if let notice {
+            notices[id] = notice
+            AccessibilityNotification.Announcement(AttributedString(notice)).post()
+        }
+        busy.remove(id)
+        reading = Task {
+            await load()
+            await loadHandled()
+        }
+        return notice == nil
+    }
+
+    private func remove(_ id: String) {
+        changes += 1
+        snapshot = snapshot.map { shown in
+            let agents = shown.agents.filter { $0.id != id }
+            let projects = shown.projects.filter { $0.id != id }
+            let gone = shown.agents.count - agents.count + shown.projects.count - projects.count
+            return WaitingSnapshot(count: max(0, shown.count - gone), agents: agents, projects: projects)
+        }
+        handled = handled.map { WaitingHandled(batches: $0.batches.filter { $0.id != id }, projects: $0.projects) }
     }
 
     private static func read<Payload: Decodable>(_ gateway: ManageGateway, _ type: String, _ payload: JSONValue = [:]) async throws -> Payload {

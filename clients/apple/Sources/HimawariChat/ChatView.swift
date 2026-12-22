@@ -10,6 +10,7 @@ import AppKit
 public struct ChatView: View {
     private let store: ChatStore
     private let openHerPage: (() -> Void)?
+    private let openApprovals: (() -> Void)?
     private let threadId: String
     @State private var draft = ""
     @FocusState private var inputFocused: Bool
@@ -79,6 +80,7 @@ public struct ChatView: View {
         threadId: String,
         draft: String = "",
         openHerPage: (() -> Void)? = nil,
+        openApprovals: (() -> Void)? = nil,
         explainSpoken: ((ThreadMessage) -> AnyView)? = nil,
         fileChanges: ChatFileChanges? = nil
     ) {
@@ -86,6 +88,7 @@ public struct ChatView: View {
         self.explainSpoken = explainSpoken
         self.fileChanges = fileChanges
         self.openHerPage = openHerPage
+        self.openApprovals = openApprovals ?? openHerPage
         self.threadId = threadId
         _draft = State(initialValue: draft)
     }
@@ -772,8 +775,8 @@ public struct ChatView: View {
             openFile: { openFile($0, in: $1) },
             fileChanges: fileChanges.map { changes in changes.counts },
             openFileChanges: fileChanges == nil ? nil : { changing = $0 },
-            openApprovals: openHerPage,
-            approvalCard: approvalCard.map { make in { runId in make(runId) { openHerPage?() } } },
+            openApprovals: openApprovals,
+            approvalCard: approvalCard.map { make in { runId in make(runId) { openApprovals?() } } },
             browserPreview: { [store, threadId] runId, browser in
                 AnyView(BrowserLivePreview(opening: BrowserLiveOpening(threadId: threadId, runId: runId, browser: browser, takeOver: false), connect: store.browserLiveConnect) {
                     liveOpening = BrowserLiveOpening(threadId: threadId, runId: runId, browser: browser, takeOver: false, waitsForBrowser: true)

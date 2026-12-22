@@ -866,6 +866,27 @@ describe("[IOS-4] push channels", () => {
     expect(stored.map(({ approvalId }) => approvalId)).toEqual(["plain", "plain"]);
   });
 
+  it("[ADR 0370] says which request an approval alert is about, so tapping it opens that one, and nothing on other alerts", async () => {
+    const context = await setup();
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    context.reminder("r1");
+    context.approval("plain", false);
+    context.approval("present", true);
+    await context.push.tick();
+    await context.push.tick();
+    const named = context.apns
+      .ofType("alert")
+      .map((alert) => alert.json["himawari"] as { kind: string; approvalRequestId?: string })
+      .map(({ kind, approvalRequestId }) => [kind, approvalRequestId]);
+    expect(named.sort((left, right) => String(left[1]).localeCompare(String(right[1])))).toEqual([
+      ["approval", "plain"],
+      ["approval", "present"],
+      ["reminder", undefined],
+    ]);
+  });
+
   it("[IOS-4] falls back to web push when no iPhone can take the alert, and never targets a watch or a revoked phone", async () => {
     const context = await setup();
     context.device(IPHONE, "iphone");

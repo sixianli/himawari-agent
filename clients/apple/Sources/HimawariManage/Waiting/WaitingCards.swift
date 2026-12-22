@@ -9,6 +9,7 @@ struct ConsentChoice {
 
 struct ConsentCard<Heading: View, Extra: View>: View {
     let busy: Bool
+    let notice: String?
     let decline: ConsentChoice
     let confirm: ConsentChoice
     @ViewBuilder let heading: Heading
@@ -18,6 +19,7 @@ struct ConsentCard<Heading: View, Extra: View>: View {
         VStack(alignment: .leading, spacing: 14) {
             heading
             extra
+            if let notice { FailureNote(notice) }
             HStack(spacing: 8) {
                 Button(decline.label, action: decline.action)
                     .buttonStyle(.glass)
@@ -71,6 +73,7 @@ struct WaitingAgentCard: View {
     var body: some View {
         ConsentCard(
             busy: store.busy.contains(agent.id),
+            notice: store.notices[agent.id],
             decline: ConsentChoice(label: M.declineMemories) { Task { await store.answer(agent, keep: false) } },
             confirm: ConsentChoice(label: M.saveMemories) { Task { await store.answer(agent, keep: true) } }
         ) {
@@ -90,6 +93,7 @@ struct WaitingProjectCard: View {
     var body: some View {
         ConsentCard(
             busy: store.busy.contains(project.id),
+            notice: store.notices[project.id],
             decline: ConsentChoice(label: M.declineProject) { Task { await store.answer(project, approve: false) } },
             confirm: ConsentChoice(label: M.approveProject) { Task { await store.answer(project, approve: true) } }
         ) {
