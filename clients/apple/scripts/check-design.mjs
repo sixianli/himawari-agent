@@ -365,6 +365,34 @@ export function findMainThreadReads(source, file) {
   return violations;
 }
 
+export const SWITCH_DIRECTORIES = ["Sources/HimawariManage", "Sources/HimawariSenses"];
+const HAND_WRITTEN_SWITCH = /\bToggle\([^{]*\bisOn:\s*Binding\(/u;
+
+export function findForgetfulSwitches(source, file) {
+  return source
+    .split("\n")
+    .flatMap((line, index) =>
+      HAND_WRITTEN_SWITCH.test(line)
+        ? [{ file, line: index + 1, code: "switch-forgets-tap", text: line.trim() }]
+        : [],
+    );
+}
+
+const COPIES = /\bUIPasteboard\.general\.string\s*=(?!=)/u;
+const SAYS_COPIED = /copied/iu;
+const LINES_AFTER_A_COPY = 8;
+
+export function findSilentCopies(source, file) {
+  const lines = source.split("\n");
+  return lines.flatMap((line, index) => {
+    if (!COPIES.test(line)) return [];
+    const after = lines.slice(index, index + LINES_AFTER_A_COPY + 1);
+    return after.some((next) => SAYS_COPIED.test(next))
+      ? []
+      : [{ file, line: index + 1, code: "silent-copy", text: line.trim() }];
+  });
+}
+
 export const EMPTY_STATE_DIRECTORIES = ["Sources/HimawariManage", "Sources/HimawariSenses"];
 const EMPTY_STATE = /\bEmptyState(?:View)?\(/u;
 
@@ -563,7 +591,17 @@ export function checkDesign(root = appleRoot, repo = repositoryRoot) {
   }
   for (const directory of MAIN_THREAD_DIRECTORIES) {
     for (const file of swiftFiles(path.join(root, directory))) {
-      problems.push(...findMainThreadReads(readFileSync(file, "utf8"), path.relative(root, file)));
+      const source = readFileSync(file, "utf8");
+      const relative = path.relative(root, file);
+      problems.push(...findMainThreadReads(source, relative));
+      problems.push(...findSilentCopies(source, relative));
+    }
+  }
+  for (const directory of SWITCH_DIRECTORIES) {
+    for (const file of swiftFiles(path.join(root, directory))) {
+      problems.push(
+        ...findForgetfulSwitches(readFileSync(file, "utf8"), path.relative(root, file)),
+      );
     }
   }
   for (const directory of FONT_DIRECTORIES) {
@@ -650,7 +688,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   if (problems.length) {
     process.stdout.write(
-      'APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) for delete, and set no .tint at the app root (the accent comes from AccentColor.colorset); no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .prominentButton(), .bordered, a toolbar Button(role: .close) or a List row instead of drawing a Capsule or Circle behind a button or a tap-sized label; prominent-button: write .prominentButton() (.glass, .bordered, .secondary or .secondaryOn(fill)) instead of .buttonStyle(.glassProminent/.borderedProminent), so every filled button sets a label color that reads on its fill; drill-in-button: a row that opens the next page is NavigationLink(value:), which draws the system disclosure arrow; blind-pop: path.leave(page) closes only the page that asked, path.removeLast() closes whatever is on top by then or crashes on an empty path; empty-before-loaded: say there is nothing only after the phase of the store is loaded, show ProgressView while loading and LoadFailedState when it failed; closes-on-failure: do { try await …; close() } catch { show why }, try? await followed by close() hides that nothing was sent; main-thread-read: reading a whole file or shrinking a picture freezes the screen, do it in an @concurrent func or Task.detached and show ProgressView meanwhile; fixed-font, color-literal, no-hand-drawn-button and no-theme-color can only be kept in the baseline for a demo scene or a developer tool ("only": "demo" or "developer-tool")\n',
+      'APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) for delete, and set no .tint at the app root (the accent comes from AccentColor.colorset); no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .prominentButton(), .bordered, a toolbar Button(role: .close) or a List row instead of drawing a Capsule or Circle behind a button or a tap-sized label; prominent-button: write .prominentButton() (.glass, .bordered, .secondary or .secondaryOn(fill)) instead of .buttonStyle(.glassProminent/.borderedProminent), so every filled button sets a label color that reads on its fill; drill-in-button: a row that opens the next page is NavigationLink(value:), which draws the system disclosure arrow; blind-pop: path.leave(page) closes only the page that asked, path.removeLast() closes whatever is on top by then or crashes on an empty path; empty-before-loaded: say there is nothing only after the phase of the store is loaded, show ProgressView while loading and LoadFailedState when it failed; closes-on-failure: do { try await …; close() } catch { show why }, try? await followed by close() hides that nothing was sent; main-thread-read: reading a whole file or shrinking a picture freezes the screen, do it in an @concurrent func or Task.detached and show ProgressView meanwhile; switch-forgets-tap: ServerSwitch(isOn:change:) shows what was tapped until the server answers and goes back when it failed, a Toggle with its own Binding jumps back first; silent-copy: say that it was copied (toast, copied label or Haptics .copied); fixed-font, color-literal, no-hand-drawn-button and no-theme-color can only be kept in the baseline for a demo scene or a developer tool ("only": "demo" or "developer-tool")\n',
     );
     process.exit(1);
   }

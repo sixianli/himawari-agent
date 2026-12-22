@@ -341,5 +341,11 @@
     "count": 1,
     "why": "只给演示画面画一张假照片，不在真实使用里跑",
     "only": "demo"
+  },
+  {
+    "file": "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
+    "code": "switch-forgets-tap",
+    "count": 1,
+    "why": "这个开关由 ADR 0370 的后一个 PR 整个换成三选一，换掉时删这条登记"
   }
 ]

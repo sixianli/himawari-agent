@@ -59,7 +59,7 @@ struct MemoryDetailPage: View {
         }
         .herList(M.memoryTitle)
         .navigationDestination(isPresented: $editing) {
-            MemoryEditPage(original: item.text) { text in await save(item, text) }
+            MemoryEditPage(item: item, store: store) { text in await save(item, text) }
         }
     }
 }
@@ -69,10 +69,14 @@ struct MemoryEditPage: View {
     @State private var saving = false
     @FocusState private var focused: Bool
     @Environment(\.dismiss) private var dismiss
+    let item: MemoryItem
+    let store: MemoryStore
     let save: (String) async -> Bool
 
-    init(original: String, save: @escaping (String) async -> Bool) {
-        _text = State(initialValue: original)
+    init(item: MemoryItem, store: MemoryStore, save: @escaping (String) async -> Bool) {
+        _text = State(initialValue: store.unsavedText(of: item) ?? item.text)
+        self.item = item
+        self.store = store
         self.save = save
     }
 
@@ -97,7 +101,10 @@ struct MemoryEditPage: View {
                     Button(M.save) {
                         saving = true
                         Task {
-                            if await save(trimmed) { dismiss() }
+                            if await save(trimmed) {
+                                store.forgetUnsaved(item)
+                                dismiss()
+                            }
                             saving = false
                         }
                     }
@@ -106,5 +113,6 @@ struct MemoryEditPage: View {
             }
         }
         .onAppear { focused = true }
+        .onChange(of: text) { _, edited in store.keepUnsaved(edited, of: item) }
     }
 }

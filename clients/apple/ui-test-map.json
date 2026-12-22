@@ -104,9 +104,10 @@
         "next-5-chat-rich",
         "next-5-chat-replied"
       ],
-      "checks": "一条带列表和表格的长回答是一个完整气泡：气泡后面有底色，列表和表格之间没有透出页面底色的缝；长按表格那一段打开的是这条回答的菜单，截图里浮起的是整条回答的不透明气泡",
+      "checks": "一条带列表和表格的长回答是一个完整气泡：气泡后面有底色，列表和表格之间没有透出页面底色的缝；长按表格那一段打开的是这条回答的菜单，截图里浮起的是整条回答的不透明气泡；点代码块上的复制钮会出现“已复制”，点之前没有",
       "tests": [
-        "HimawariUITests/ChatMessageMenuTests/testALongAnswerIsOneBubbleWithNoSeamAndLongPressingItsTableOpensTheAnswersMenu"
+        "HimawariUITests/ChatMessageMenuTests/testALongAnswerIsOneBubbleWithNoSeamAndLongPressingItsTableOpensTheAnswersMenu",
+        "HimawariUITests/ChatMessageMenuTests/testTheCopyButtonOnACodeBlockSaysItWasCopied"
       ]
     },
     {
@@ -137,9 +138,10 @@
         "next-4-memory-versions",
         "next-4-memory-trash"
       ],
-      "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",
+      "checks": "每一页都在最大字号下能滑到最后一行；改一条记忆时没存就退出去，记忆本身不变，再点改一改，刚打的字还在（删除等操作还没测）",
       "tests": [
-        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize",
+        "HimawariUITests/SettingsPagesTests/testWhatYouTypedIntoAMemoryIsStillThereAfterGoingBackWithoutSaving"
       ]
     },
     {

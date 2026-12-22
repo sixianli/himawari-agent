@@ -181,6 +181,18 @@ final class ChatMessageMenuTests: XCTestCase {
         rich.terminate()
     }
 
+    func testTheCopyButtonOnACodeBlockSaysItWasCopied() {
+        let app = DemoApp.launch("next-5-chat-rich")
+        let copy = app.buttons[SourceText.zh("HimawariChat", "chat.copyCode")].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 10), "the code block has no copy button")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(copy, in: app), "could not scroll to the copy button of the code block")
+        let copied = app.staticTexts[SourceText.zh("HimawariChat", "chat.copied")].firstMatch
+        XCTAssertFalse(copied.exists, "the chat says something was copied before the button was tapped")
+        copy.tap()
+        XCTAssertTrue(copied.waitForExistence(timeout: 3), "copying the code says nothing")
+        app.terminate()
+    }
+
     func testATapOnAMessageDoesNotLiftIt() {
         let app = DemoApp.launch("04-chat")
         let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门")).firstMatch

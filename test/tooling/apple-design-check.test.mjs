@@ -10,8 +10,10 @@ import {
   findDrillInViolations,
   findEmptyStateViolations,
   findFontViolations,
+  findForgetfulSwitches,
   findMainThreadReads,
   findPronounViolations,
+  findSilentCopies,
   findStructureViolations,
   findSwallowedFailures,
   findThemeViolations,
@@ -815,6 +817,39 @@ it("catches a picked photo shrunk and copied on the main thread", () => {
         let again = try? Data(contentsOf: url)
     }`;
   expect(findMainThreadReads(detached, file).map((v) => v.line)).toEqual([6]);
+});
+
+it("catches a switch that jumps back until the server answers", () => {
+  const file = "Sources/HimawariManage/MemoryRootView.swift";
+  const shipped = `                Toggle(isOn: Binding(get: { !overview.capturePaused }, set: { setRemembering($0) })) {
+                    Text(M.rememberNew)
+                }
+                        Toggle(M.agentPaused, isOn: Binding(
+                            get: { agent.status == .paused },`;
+  expect(findForgetfulSwitches(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["switch-forgets-tap", 1],
+    ["switch-forgets-tap", 4],
+  ]);
+  const fixed = `                ServerSwitch(isOn: !overview.capturePaused, change: setRemembering) {
+                    Text(M.rememberNew)
+                }
+                Toggle(M.agentGrantWrite, isOn: $choice.write)`;
+  expect(findForgetfulSwitches(fixed, file)).toEqual([]);
+});
+
+it("catches a copy button that says nothing", () => {
+  const file = "Sources/HimawariChat/ChatView.swift";
+  const shipped = `    private func copyCode(_ code: String) {
+        UIPasteboard.general.string = code
+    }`;
+  expect(findSilentCopies(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["silent-copy", 2],
+  ]);
+  const fixed = `        UIPasteboard.general.string = text
+        #endif
+        withAnimation(.easeIn(duration: 0.15)) { copiedShown = true }`;
+  expect(findSilentCopies(fixed, file)).toEqual([]);
+  expect(findSilentCopies("let shared = UIPasteboard.general.string == nil", file)).toEqual([]);
 });
 
 it("catches the listening page's capsule built in a static func with a fixed font size", () => {

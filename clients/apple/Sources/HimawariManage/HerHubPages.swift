@@ -117,9 +117,9 @@ struct VoicePage: View {
     var body: some View {
         List {
             Section {
-                Toggle(isOn: Binding(get: { listening.isListening }, set: { on in
+                ServerSwitch(isOn: listening.isListening) { on in
                     if on { openListening() } else { listening.stop() }
-                })) {
+                } label: {
                     Text(M.listenAlways).foregroundStyle(Color.hmText)
                 }
                 Button {

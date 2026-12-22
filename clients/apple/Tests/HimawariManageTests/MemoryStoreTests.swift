@@ -123,9 +123,28 @@ final class MemoryStoreTests: XCTestCase {
         XCTAssertTrue(sent.contains { $0["type"] == .string("memory.overview.read") })
     }
 
-    private func item(classification: String) throws -> MemoryItem {
-        let body = #"{"memoryId":"memory-1","revision":2,"text":"对花生过敏","dataClassification":"\#(classification)","inference":false,"sourceThreadId":null,"sourceRefs":[],"category":"health","subCategory":null,"status":"active","recordedAt":"2026-10-21T03:00:00.000Z","lastUsedAt":null,"importBatchId":null,"history":[]}"#
+    private func item(classification: String, text: String = "对花生过敏") throws -> MemoryItem {
+        let body = #"{"memoryId":"memory-1","revision":2,"text":"\#(text)","dataClassification":"\#(classification)","inference":false,"sourceThreadId":null,"sourceRefs":[],"category":"health","subCategory":null,"status":"active","recordedAt":"2026-10-21T03:00:00.000Z","lastUsedAt":null,"importBatchId":null,"history":[]}"#
         return try JSONDecoder().decode(MemoryItem.self, from: Data(body.utf8))
+    }
+
+    func testWhatWasTypedIsStillThereWhenTheEditPageIsLeftWithoutSaving() async throws {
+        let store = MemoryStore(gateway: ManageGateway(transport: MemoryServer(), makeIdentifier: { "0123456789abcdef0123" }))
+        let peanuts = try item(classification: "private")
+        XCTAssertNil(store.unsavedText(of: peanuts))
+        store.keepUnsaved("对花生和腰果过敏", of: peanuts)
+        XCTAssertEqual(store.unsavedText(of: peanuts), "对花生和腰果过敏")
+        store.forgetUnsaved(peanuts)
+        XCTAssertNil(store.unsavedText(of: peanuts))
+    }
+
+    func testNothingIsKeptWhenTheTextIsBackToWhatItWasOrTheMemoryChangedMeanwhile() async throws {
+        let store = MemoryStore(gateway: ManageGateway(transport: MemoryServer(), makeIdentifier: { "0123456789abcdef0123" }))
+        let peanuts = try item(classification: "private")
+        store.keepUnsaved("对花生和腰果过敏", of: peanuts)
+        XCTAssertNil(store.unsavedText(of: try item(classification: "private", text: "不再对花生过敏")))
+        store.keepUnsaved(peanuts.text, of: peanuts)
+        XCTAssertNil(store.unsavedText(of: peanuts))
     }
 
     func testCorrectingAMemoryUploadsTheNewTextWithTheMemorysOwnClassification() async throws {

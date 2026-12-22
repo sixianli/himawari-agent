@@ -672,4 +672,26 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["健康页重做，每天只给一条摘要"].firstMatch, in: app), "a bundled note is not shown")
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'feat' OR label BEGINSWITH 'fix'")).firstMatch.exists, "a commit-style line reached the what's-new page")
     }
+
+    func testWhatYouTypedIntoAMemoryIsStillThereAfterGoingBackWithoutSaving() {
+        let original = "坐新干线喜欢靠窗"
+        let app = DemoApp.launch("18-memory-more-1-edit")
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND value BEGINSWITH %@", "改一改", original)).firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the edit page does not start with the memory's own text")
+        XCTAssertEqual(field.value as? String, original, "the edit page adds something nobody typed")
+        field.tap()
+        field.typeText("2026")
+        let typed = field.value as? String ?? ""
+        XCTAssertTrue(typed.contains("2026"), "typing did not reach the text field")
+        app.navigationBars.buttons.firstMatch.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", original)).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "going back did not show the memory with its own text")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "2026")).firstMatch.exists, "the memory itself changed although nothing was saved")
+        row.tap()
+        let edit = app.buttons["改一改"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(edit, in: app), "the memory has no edit button")
+        edit.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the edit page did not open again")
+        XCTAssertEqual(field.value as? String, typed, "what was typed is gone after going back")
+    }
 }
