@@ -293,7 +293,11 @@
     },
     {
       "feature": "要你同意：Himawari 页里的待同意列表",
-      "scenes": ["next-3-her-approvals", "next-20-her-approvals-offline", "next-20-her-approvals-unread"],
+      "scenes": [
+        "next-3-her-approvals",
+        "next-20-her-approvals-offline",
+        "next-20-her-approvals-unread"
+      ],
       "checks": "在最大字号下能滑到最后一行；点开一件事，同意发出去后页面关掉、卡没了、数字减一；没发出去时卡和页面都留着，写明没送出去，按钮还能再点；没答过时不显示失败；读不到时写明没读出来、能再试一次，不说“没有”",
       "tests": [
         "HimawariUITests/ApprovalsTests/testAnAnswerThatCannotBeSentStaysInTheListAndSaysWhy",
@@ -307,7 +311,9 @@
       "feature": "点“等你同意”的通知，直接打开那一件事",
       "scenes": ["next-20-her-approval-from-push"],
       "checks": "带着那件事的编号打开 Himawari 页，直接到那件事的详情；返回后停在“等你同意”列表，不会自己又弹开",
-      "tests": ["HimawariUITests/ApprovalsTests/testANotificationOpensTheRequestItIsAboutAndGoingBackStaysOnTheList"]
+      "tests": [
+        "HimawariUITests/ApprovalsTests/testANotificationOpensTheRequestItIsAboutAndGoingBackStaysOnTheList"
+      ]
     },
     {
       "feature": "点通知：点横幅打开 App 不闪退",
