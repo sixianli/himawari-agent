@@ -6,12 +6,12 @@ approved_version: "b97ba1b52865"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr6C5aQT9AZdpy3t98r4pmkV"
 approved_at: "2026-12-22T06:20:25Z"
 approved_choice: "同意，照这版做"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0327-a-developer-entry-in-the-apps-for-the-operator.md"
 date: "2026-12-22"
-covers: "apps/agent-service/src/developer-screens/home.ts, apps/agent-service/src/developer-screens/money.ts, apps/agent-service/src/developer-screens/features.ts, apps/agent-service/src/developer-screens/run.ts, packages/gateway-contracts/src/developer-screens.ts, packages/persistence-sqlite/src/sqlite-developer-metrics-operations.ts"
+covers: "apps/agent-service/src/developer-screens/home.ts, apps/agent-service/src/developer-screens/money.ts, apps/agent-service/src/developer-screens/proactive.ts, apps/agent-service/src/developer-screens/errands.ts, apps/agent-service/src/developer-screens/jobs.ts, apps/agent-service/src/developer-screens/judge.ts, apps/agent-service/src/developer-screens/run.ts, packages/gateway-contracts/src/developer-screens.ts, packages/persistence-sqlite/src/sqlite-developer-metrics-operations.ts"
 verified_at: "aa96d6e6"
 ---
 
@@ -28,6 +28,7 @@ verified_at: "aa96d6e6"
 - [每一页](#pages)
 - [那三页原来的每个数去哪了](#old-numbers)
 - [2026-12-09 定的，哪些照旧](#kept)
+- [实现对照](#implementation)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -49,7 +50,7 @@ verified_at: "aa96d6e6"
 2. Andy 同日语音原话：“每一轮发给模型的模型的上下文，我都要能看到”“我要在 APP 的哪里看到呢？”这份内容现在已经有，但排在一轮详情页的最底下：`apps/agent-service/src/developer-screens/run.ts` 的 `runScreen` 和 `contextBlock`。
 3. Andy 同日看过上一稿（写的是删掉主动、接应用办事、拆任务三页）后的原话：“你认真评估一下那三项是不是一定要删掉？现在是因为没有数据，不是说它没有用”。
 4. `.claude/rules/owner-standing-rules.md`“界面上的数字和验收”一节：“界面给 Andy 看的每个数字和判断词都要有可验证的定义和门槛，没有就不显示。”
-5. 现在的页面清单是 `packages/gateway-contracts/src/developer-screens.ts` 第 16 行的 `DEVELOPER_SCREENS`，共 26 项；功能模块页在 `apps/agent-service/src/developer-screens/features.ts`。
+5. 写这份方案时，页面清单是 `packages/gateway-contracts/src/developer-screens.ts` 第 16 行的 `DEVELOPER_SCREENS`，共 26 项；功能模块页在[当时的 `features.ts`](https://github.com/sixianli/himawari-agent/blob/aa96d6e6/apps/agent-service/src/developer-screens/features.ts)，编码时已删。
 6. 服务器按页算好内容，App 只按块显示；判断好坏的程序因此只写在服务器一处。来源：`apps/agent-service/src/production-developer-control.ts` 第 105 行起的页面表。
 7. **“主动”页数错了东西。** 它只数编号以 `proposal:p-` 开头的记录（带选项按钮的提案）和条件触发的任务，来源 `packages/persistence-sqlite/src/sqlite-developer-metrics-operations.ts` 第 412 行。每件事处理完说没说话，记在 `inbox_events` 表的 `outcome`；自己定的回顾记在 `main_thread_reviews` 表；这两处它都没读。生产上 12 月 15 日到 21 日它看了 75 件事，开口 13 次，页面显示 0。
 8. **“接应用办事”页也数错了东西。** “你拒绝的批准”读 `approval_requests` 表（同上第 378 行），表里混着系统按已有规则自动放行的记录（`owner-policy-authorization.ts` 写入）；“工具调用失败率”把搜网页、跑命令也算进去。真正替人做过的事记在 `action_ledger` 表，每件有做成没有、凭什么做的（`basis`，`approved` 是当面问过并同意的）。生产上 12 月 4 日到 21 日做成 21 件，当面问过 5 次、都同意，页面显示“0/110”。另有 2 次撤回没撤成。
@@ -164,6 +165,26 @@ verified_at: "aa96d6e6"
 照旧：红色只标问题；一件事只在一个地方；每一行点进去就是那几次本身；比例不用柱子画；不写凭空想的建议；缓存两条红线都留；发给模型的内容照 Claude Code 的样子列；本月花费画累计、预计和上限。
 
 改掉：第一块加一句结论（决定 5）；每页一整行的时间范围收成一个按钮（决定 11）。
+
+<a id="implementation"></a>
+
+## 实现对照
+
+服务器部分已写好；App 部分等 ADR 0385 的共用页面组件合进 main 后再合。
+
+| 决定 | 代码 | 测试 |
+| --- | --- | --- |
+| 1、8：十一种页，第一块是结论 | `apps/agent-service/src/production-developer-control.ts` 的页面表、`apps/agent-service/src/developer-screens/say.ts` | `apps/agent-service/test/developer-pages.unit.test.ts` |
+| 2、5：主动，三种 0 | `apps/agent-service/src/developer-screens/proactive.ts`、`apps/agent-service/src/developer-screens/wakes.ts` | `apps/agent-service/test/developer-pages.unit.test.ts`、`apps/agent-service/test/developer-screens-gate.unit.test.ts` |
+| 3：接应用办事 | `apps/agent-service/src/developer-screens/errands.ts` | `apps/agent-service/test/developer-pages.unit.test.ts` |
+| 4：后台的活 | `apps/agent-service/src/developer-screens/jobs.ts` | `apps/agent-service/test/developer-pages.unit.test.ts` |
+| 6、7：记忆和评测 | `apps/agent-service/src/developer-screens/evals.ts`、`scripts/memory-retrieval-eval/result.mjs` | `apps/agent-service/test/developer-pages.unit.test.ts`、`test/tooling/memory-retrieval-result.test.mjs` |
+| 9、10：花费，没确认的单独一行 | `apps/agent-service/src/developer-screens/money.ts`、`packages/persistence-sqlite/src/sqlite-developer-metrics-operations.ts` | `packages/persistence-sqlite/test/developer-metrics.unit.test.ts` |
+| 11：从哪天起变了 | `apps/agent-service/src/developer-screens/changes.ts`、`apps/agent-service/src/developer-screens/judge.ts` | `apps/agent-service/test/developer-judge.unit.test.ts` |
+| 12、13：每一轮和发给模型的内容 | `apps/agent-service/src/developer-screens/run.ts`、`apps/agent-service/src/developer-screens/run-titles.ts` | `apps/agent-service/test/developer-run-screens.unit.test.ts`、`apps/agent-service/test/developer-run-titles.unit.test.ts` |
+| 15：门槛在运行配置里 | `packages/application/src/ports/configuration.ts`、`packages/platform-node/src/strict-configuration.ts` | `packages/platform-node/test/startup-configuration.unit.test.ts` |
+
+决定 17 的核对做于 2026-12-23，用生产 12 月 15 日到 21 日的原始记录（运维命令 `developer-facts`，[运行 51105590981](https://github.com/sixianli/himawari-agent/actions/runs/51105590981)）。开口 13 次、当面问过 5 次、做成 21 件、撤回没撤成 2 次都一致。“看了”页面算出 74 件，不是 75：12 月 17 日有一个定时任务在后台子对话里自己跑，方案把它那一轮和结果交回主对话的那一轮各数了一次，页面只数主对话看的那一次。
 
 <a id="options"></a>
 
