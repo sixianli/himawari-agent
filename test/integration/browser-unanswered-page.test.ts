@@ -6,10 +6,10 @@ import {
   call,
   computer,
   installBrowserToolHarness,
+  pending,
   refOf,
   respond,
   Stopped,
-  pending,
   use,
 } from "../fixtures/browser-tool-harness.ts";
 
@@ -33,6 +33,7 @@ const PAGES: Readonly<Record<string, string>> = {
     <form method="post" action="/order"><input aria-label="Note"></form>
     <form method="post" action="/sign-in"><input aria-label="Account"></form>`,
   "/framed": `<title>framed</title><p>outer words</p><iframe src="/never"></iframe>`,
+  "/dead-script": `<title>dead script</title><p>what the page says</p><button>Order</button><script src="/never"></script>`,
   "/slow": "<title>slow</title><p>slow words</p>",
   "/fine": "<title>fine</title><p>fine words</p>",
 };
@@ -191,6 +192,24 @@ describe("a page that answers late or never", () => {
   );
 
   it(
+    "[I-261220-qou7] shows what a page already says when one of its scripts never answers",
+    async () => {
+      const opened = await step({ action: "open", url: `${SITE}/dead-script` });
+      expect(opened).toMatchObject({ ok: true, page: { title: "dead script" } });
+      expect(opened.text).toMatch(/what the page says/);
+      expect(opened.text).toMatch(/button "Order"/);
+      expect(opened.text).toMatch(
+        /has not finished loading \(waiting for errands\.invalid script\)/,
+      );
+      expect(opened.unfinished).toBeUndefined();
+      const fine = await step({ action: "open", url: `${SITE}/fine` });
+      expect(fine).toMatchObject({ ok: true, page: { title: "fine" } });
+      expect(fine.text).not.toMatch(/has not finished loading/);
+    },
+    CALL_MS,
+  );
+
+  it(
     "[I-261220-qou7] reads a page although a frame inside it never answers",
     async () => {
       const opened = await step({ action: "open", url: `${SITE}/framed` });
@@ -259,6 +278,21 @@ describe("a page that answers late or never", () => {
       expect(pressed.value).toMatchObject({
         unfinished: expect.stringMatching(/errands\.invalid no response/),
         note: expect.stringMatching(/不要重做/),
+      });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261222-2kpb] tells the model the phone still shows the browser when a page never opened",
+    async () => {
+      const failure = await use(
+        call("call:never-opened", { action: "open", url: `${SITE}/never` }),
+        browserTools({ navigationTimeoutMs: PAGE_WAIT_MS }),
+      ).catch((error: unknown) => error);
+      expect(failure).toMatchObject({
+        code: "BROWSER_NAVIGATION_FAILED",
+        note: expect.stringContaining("用户在手机上的 Himawari 里能看到它的实时画面"),
       });
     },
     CALL_MS,

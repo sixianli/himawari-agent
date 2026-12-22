@@ -67,7 +67,7 @@ public struct ChatView: View {
     @State private var transcriptJump: TranscriptJump?
     @State private var safari: SafariLink?
     @State private var viewing: FileViewerSession?
-    @State private var lifted: LiftedMessage?
+    @State private var lift = LiftBoard()
     #endif
 
     private let explainSpoken: ((ThreadMessage) -> AnyView)?
@@ -100,12 +100,13 @@ public struct ChatView: View {
     private var layers: some View {
         ZStack {
             transcript
+                .chatTextSetting()
                 .environment(\.chatAttachmentImage, { [store] ref in await store.attachmentImage(ref) })
                 .environment(\.chatFileStatus, { [store] ref in store.fileStatus(ref) })
                 .environment(\.chatPreparingProblem, { [store] messageId in store.preparingProblems[messageId].map { Self.describe($0) } })
                 .environment(\.chatFilePreview, { [store] file in await store.previewCopy(of: file) })
                 #if os(iOS)
-                .environment(\.liftMessage, { lifted = $0 })
+                .environment(\.liftBoard, lift)
                 #endif
             if showsEmptyFlower {
                 EmptyChatFlower()
@@ -120,12 +121,12 @@ public struct ChatView: View {
             E2ETimingProbe()
                 .allowsHitTesting(false)
             #endif
+            #if DEBUG && os(iOS)
+            LiftTimingProbe()
+                .allowsHitTesting(false)
+            #endif
             #if os(iOS)
-            if let lifted {
-                MessageLiftLayer(lifted: lifted) { self.lifted = nil }
-                    .id(lifted.id)
-                    .transition(.opacity)
-            }
+            MessageLiftHost(board: lift)
             #endif
         }
         #if os(iOS)
@@ -194,6 +195,7 @@ public struct ChatView: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { aboveComposerHeight = $0 }
             composer
+                .chatTextSetting()
                 .padding(.horizontal, DesignTokens.Size.composerInsetX)
                 .padding(.bottom, DesignTokens.Size.composerBottom)
                 .background(alignment: .bottom) { EdgeFade(.bottom, height: DesignTokens.Size.fadeComposer, solid: 0.4).ignoresSafeArea() }
@@ -1319,6 +1321,8 @@ struct OwnerBubble: View {
     var selecting = false
     var endSelect: () -> Void = {}
     var sentAt: Date?
+    @Environment(\.chatFont) private var chatFont
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let shown = MessageAttachments.shown(text)
@@ -1365,7 +1369,7 @@ extension OwnerBubble {
             }
             if !shown.isEmpty {
                 if lifted {
-                    Text(shown).hmType(DesignTokens.TypeScale.bubble)
+                    Text(shown).chatType(DesignTokens.TypeScale.bubble, script: ChatScript.of(shown))
                 } else {
                     ownerText(shown)
                 }
@@ -1379,13 +1383,13 @@ extension OwnerBubble {
     fileprivate func ownerText(_ shown: String) -> some View {
         #if os(iOS)
         if selecting {
-            SelectableTextView(attributed: SelectableText.owner(shown, color: .hmOnBubbleOwner), end: endSelect)
+            SelectableTextView(attributed: SelectableText.owner(shown, color: .hmOnBubbleOwner, font: chatFont, textSize: dynamicTypeSize), end: endSelect)
         } else {
-            Text(shown).hmType(DesignTokens.TypeScale.bubble)
+            Text(shown).chatType(DesignTokens.TypeScale.bubble, script: ChatScript.of(shown))
         }
         #else
         Text(shown)
-            .hmType(DesignTokens.TypeScale.bubble)
+            .chatType(DesignTokens.TypeScale.bubble, script: ChatScript.of(shown))
             .textSelection(.enabled)
         #endif
     }
