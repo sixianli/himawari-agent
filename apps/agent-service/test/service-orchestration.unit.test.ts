@@ -972,6 +972,7 @@ function web() {
       stop: vi.fn(async () => ({ drained: true })),
     },
     titles: { stop: vi.fn() },
+    cacheKeepalive: { start: vi.fn(async () => undefined), stop: vi.fn(async () => undefined) },
   };
   boundary.runs.mockReturnValue(runs);
   const http = {
@@ -1078,6 +1079,8 @@ describe("web service composition and readiness", () => {
     await settle();
     expect(await exit).toBe(1);
     expect(f.runs.titles.stop).toHaveBeenCalledOnce();
+    expect(f.runs.cacheKeepalive.start).toHaveBeenCalledOnce();
+    expect(f.runs.cacheKeepalive.stop).toHaveBeenCalled();
     expect(repository.close).toHaveBeenCalledOnce();
     expect(f.model.composition.close).toHaveBeenCalledOnce();
   });
@@ -1104,13 +1107,17 @@ describe("web service composition and readiness", () => {
           if (handingOver)
             await writeFile(path.join(runtime, "agent-service.handover-stop"), "r2\n");
           signal?.();
-          for (let step = 0; step < 20; step += 1) {
+          let stopped = false;
+          void exit?.finally(() => {
+            stopped = true;
+          });
+          let plan: Record<string, unknown> | undefined;
+          while (!stopped || (handingOver && plan === undefined)) {
             await vi.advanceTimersByTimeAsync(50);
-            await lstat(runtime);
+            plan = await readFile(path.join(runtime, "agent-service.stop-plan.json"), "utf8")
+              .then((text) => JSON.parse(text) as Record<string, unknown>)
+              .catch(() => undefined);
           }
-          const plan = await readFile(path.join(runtime, "agent-service.stop-plan.json"), "utf8")
-            .then((text) => JSON.parse(text) as Record<string, unknown>)
-            .catch(() => undefined);
           if (handingOver) {
             expect(f.runs.coordinator.pauseAllForHandover).toHaveBeenCalledWith(4_000);
             expect(plan).toMatchObject({ waitMs: 4_000 });

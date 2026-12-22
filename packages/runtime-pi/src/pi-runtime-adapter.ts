@@ -109,6 +109,19 @@ import {
   TOOL_SEARCH_QUERY,
 } from "@himawari-agent/prompt-catalog";
 import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
+import {
+  CACHE_KEEPALIVE_REQUEST_VERSION,
+  type CacheKeepaliveSnapshot,
+  cacheKeepaliveDelayMs,
+  cacheKeepaliveModelIdentity,
+  cacheKeepaliveReplayable,
+  cacheKeepaliveSpentMicros,
+  cacheRetentionFromReceipt,
+  cacheRewriteCostMicros,
+  parseCacheKeepaliveRequest,
+  replayableOptions,
+  sameCacheKeepaliveModel,
+} from "./cache-keepalive.js";
 import { observeCacheFields } from "./cache-usage-observation.js";
 import { residentToolNames, TOOL_SEARCH_TOOL_NAME, toolPurpose } from "./tool-residency.js";
 import {
@@ -210,6 +223,33 @@ function previousFileConflict(
 }
 
 type RuntimeTurnId = Extract<RuntimeEvent, { readonly type: "runtime.turn_completed" }>["turnId"];
+interface KeptRequest {
+  readonly context: Context;
+  readonly options: SimpleStreamOptions | undefined;
+  readonly usage: AssistantMessage["usage"];
+  readonly sentAt: string;
+}
+
+export interface CacheWarmInput {
+  readonly ownerId: RuntimeRequest["ownerId"];
+  readonly agentId: RuntimeRequest["agentId"];
+  readonly threadId: NonNullable<RuntimeRequest["threadId"]>;
+  readonly runId: RuntimeRequest["runId"];
+  readonly executionLease: RuntimeRequest["executionLease"];
+  readonly dataClassification: DataClassification;
+  readonly modelRef: string;
+  readonly request: unknown;
+  readonly admission: ModelInvocationAdmissionResolver;
+}
+
+export type CacheWarmOutcome =
+  | { readonly outcome: "warmed"; readonly costMicros: number }
+  | {
+      readonly outcome: "stop";
+      readonly reason: "model_changed" | "cannot_replay" | "failed" | "not_read_from_cache";
+      readonly costMicros?: number;
+    };
+
 type PiStreamFunction = (
   model: Model<Api>,
   context: TranscriptContext,
@@ -288,6 +328,10 @@ export interface PiAgentRuntimeAdapterDependencies {
     summary: { readonly sharedHead: boolean },
   ) => void;
   readonly cacheRetention?: (request: RuntimeRequest) => Promise<CacheRetention | undefined>;
+  readonly cacheKeepalive?: {
+    readonly remember: (request: RuntimeRequest, snapshot: CacheKeepaliveSnapshot) => Promise<void>;
+    readonly onFailure: (error: unknown) => void;
+  };
   readonly onModelStreamFailed?: (
     request: RuntimeRequest,
     failure: { readonly code: string; readonly message: string },
@@ -1178,8 +1222,13 @@ function relayAdmittedPiStream(
   return output;
 }
 
-async function admitPiStream(
-  request: RuntimeRequest,
+type AdmittedRequest = Pick<
+  RuntimeRequest,
+  "ownerId" | "agentId" | "runId" | "executionLease" | "threadId" | "dataClassification"
+>;
+
+async function admitPiStream<R extends AdmittedRequest>(
+  request: R,
   binding: PiModelBinding,
   resolver: ModelInvocationAdmissionResolver | undefined,
   model: Model<Api>,
@@ -1187,13 +1236,15 @@ async function admitPiStream(
   options: SimpleStreamOptions | undefined,
   ordinal: number,
   original: PiStreamFunction,
-  logicalSlotFor: (request: RuntimeRequest, ordinal: number) => string,
+  logicalSlotFor: (request: R, ordinal: number) => string,
   egress: ModelEgress,
-  onAdmissionFailed: PiAgentRuntimeAdapterDependencies["onModelAdmissionFailed"],
+  onAdmissionFailed:
+    | ((request: R, failure: { readonly code: string; readonly reason: string | null }) => void)
+    | undefined,
   usageRecording: PiAgentRuntimeAdapterDependencies["usage"],
   redactionRuleset: number | undefined,
-  usagePurpose: "chat" | "compaction",
-  onRequestRejected: PiAgentRuntimeAdapterDependencies["onModelRequestRejected"],
+  usagePurpose: "chat" | "compaction" | "cache-keepalive",
+  onRequestRejected: ((request: R, rejection: ProviderRejection) => void) | undefined,
   runCancelled: () => boolean,
 ): Promise<AssistantMessageEventStream> {
   let permit: ModelInvocationPermit | undefined;
@@ -1294,7 +1345,7 @@ async function admitPiStream(
       agentId: request.agentId,
       threadId: request.threadId,
       source: "chat",
-      purpose: "chat",
+      purpose: usagePurpose === "cache-keepalive" ? "cache-keepalive" : "chat",
       ...(redactionRuleset === undefined ? {} : { redactionRuleset }),
     });
     const requestShape = observeRequestShape(options?.fetch ?? globalThis.fetch);
@@ -1348,7 +1399,7 @@ async function admitPiStream(
       await original(model, transcript, {
         ...withoutAmbientApiKey,
         ...(secret === undefined ? {} : { apiKey: secret }),
-        maxRetries: MODEL_REQUEST_MAX_RETRIES,
+        maxRetries: usagePurpose === "cache-keepalive" ? 0 : MODEL_REQUEST_MAX_RETRIES,
         maxRetryDelayMs: MODEL_REQUEST_MAX_RETRY_DELAY_MS,
       }),
       exchange,
@@ -1484,8 +1535,101 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     Promise<RuntimeHistoryReference | undefined>
   >();
 
+  readonly #keptRetention = new Map<string, number>();
+
   constructor(dependencies: PiAgentRuntimeAdapterDependencies) {
     this.#dependencies = dependencies;
+  }
+
+  async #rememberKeptRequest(
+    request: RuntimeRequest,
+    binding: PiModelBinding,
+    kept: KeptRequest,
+    redactionRuleset: number | undefined,
+  ): Promise<void> {
+    const keepalive = this.#dependencies.cacheKeepalive;
+    if (keepalive === undefined || request.threadId === null || binding.descriptor === undefined)
+      return;
+    const retentionMs = cacheRetentionFromReceipt(
+      kept.usage,
+      this.#keptRetention.get(request.threadId),
+    );
+    if (retentionMs === undefined) return;
+    this.#keptRetention.set(request.threadId, retentionMs);
+    const delayMs = cacheKeepaliveDelayMs(retentionMs);
+    const promptTokens = kept.usage.input + kept.usage.cacheRead + kept.usage.cacheWrite;
+    if (
+      delayMs === undefined ||
+      promptTokens < 1 ||
+      !cacheKeepaliveReplayable(binding.model, kept.options)
+    )
+      return;
+    try {
+      await keepalive.remember(request, {
+        modelRef: binding.descriptor.ref,
+        provider: binding.descriptor.provider,
+        model: binding.descriptor.model,
+        retentionMs,
+        promptTokens,
+        sentAt: kept.sentAt,
+        nextAt: new Date(Date.parse(kept.sentAt) + delayMs).toISOString(),
+        rewriteCostMicros: cacheRewriteCostMicros(binding.model, promptTokens, retentionMs),
+        request: {
+          version: CACHE_KEEPALIVE_REQUEST_VERSION,
+          model: cacheKeepaliveModelIdentity(binding.model),
+          context: JSON.parse(JSON.stringify(kept.context)) as Context,
+          options: replayableOptions(kept.options),
+          redactionRuleset: redactionRuleset ?? null,
+        },
+      });
+    } catch (error) {
+      keepalive.onFailure(error);
+    }
+  }
+
+  async warmCache(input: CacheWarmInput): Promise<CacheWarmOutcome> {
+    const request = parseCacheKeepaliveRequest(input.request);
+    const binding = await this.#dependencies.models.resolve(input.modelRef);
+    if (
+      binding.descriptor?.ref !== input.modelRef ||
+      !sameCacheKeepaliveModel(request.model, binding.model)
+    )
+      return { outcome: "stop", reason: "model_changed" };
+    if (!cacheKeepaliveReplayable(binding.model, request.options))
+      return { outcome: "stop", reason: "cannot_replay" };
+    const admitted: AdmittedRequest = {
+      ownerId: input.ownerId,
+      agentId: input.agentId,
+      runId: input.runId,
+      executionLease: input.executionLease,
+      threadId: input.threadId,
+      dataClassification: input.dataClassification,
+    };
+    const stream = await admitPiStream(
+      admitted,
+      binding,
+      input.admission,
+      binding.model,
+      request.context,
+      { ...request.options, maxTokens: 1 },
+      1,
+      (model, context, options) => binding.modelRuntime.streamSimple(model, context, options),
+      () => "cache-keepalive:1",
+      this.#dependencies.egress,
+      undefined,
+      this.#dependencies.usage,
+      request.redactionRuleset ?? undefined,
+      "cache-keepalive",
+      undefined,
+      () => false,
+    );
+    const message = await stream.result();
+    if (message.stopReason === "error" || message.stopReason === "aborted")
+      return { outcome: "stop", reason: "failed" };
+    const costMicros = cacheKeepaliveSpentMicros(binding.model, message.usage);
+    if (message.usage.cacheRead < 1 || message.usage.cacheWrite > 0)
+      return { outcome: "stop", reason: "not_read_from_cache", costMicros };
+    return { outcome: "warmed", costMicros };
   }
 
   async *run(request: RuntimeRequest): AsyncIterable<RuntimeEvent> {
@@ -1626,27 +1770,22 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       this.#assertModelVisible(projection.contentClassification ?? request.dataClassification);
       const timeZone = this.#dependencies.timeZone.current();
       const authorizedFrozen = authorized.filter((descriptor) => !isHandleTool(descriptor));
+      const authorizedDefinitions = authorizedFrozen.map((descriptor) =>
+        this.toolDefinition(descriptor),
+      );
       const residentNames = await this.#residentToolNames(
         request,
         binding.model,
         authorizedFrozen,
-        authorizedFrozen.map((descriptor) => this.toolDefinition(descriptor)),
+        authorizedDefinitions,
       );
-      const descriptors = residentNames?.has(TOOL_SEARCH_TOOL_NAME)
-        ? authorized
-        : authorized.filter(({ definition }) => definition !== "tool-search");
-      const frozenDescriptors = descriptors.filter((descriptor) => !isHandleTool(descriptor));
-      const handleDescriptors = descriptors.filter(isHandleTool);
-      const frozenDefinitions = frozenDescriptors.map((descriptor) =>
-        this.toolDefinition(descriptor),
-      );
-      const residentDefinitions = frozenDefinitions.filter(
-        ({ name }) => residentNames === undefined || residentNames.has(name),
+      const residentDefinitions = authorizedDefinitions.filter(({ name }) =>
+        residentNames === undefined ? name !== TOOL_SEARCH_TOOL_NAME : residentNames.has(name),
       );
       const bundle = await this.#dependencies.promptBundles?.resolve({
         request,
         identity: {
-          toolNames: frozenDescriptors.map(({ name }) => name),
+          toolNames: authorizedFrozen.map(({ name }) => name),
           modelRef: request.modelRef,
           thinkingLevel: request.thinkingLevel ?? "off",
           answerLocale: projection.answerLocaleRef ?? null,
@@ -1659,12 +1798,29 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           systemPrompt: productSystemPrompt(
             projection.systemInstruction,
             residentDefinitions,
-            frozenDefinitions.filter((definition) => !residentDefinitions.includes(definition)),
+            authorizedDefinitions.filter(
+              (definition) =>
+                definition.name !== TOOL_SEARCH_TOOL_NAME &&
+                !residentDefinitions.includes(definition),
+            ),
           ),
           tools: JSON.stringify(residentDefinitions.map(frozenToolText)),
         },
         hasHistory: projection.nativeHistory !== undefined || projection.history.length > 0,
       });
+      const searchOffered =
+        bundle !== undefined &&
+        (JSON.parse(bundle.tools) as { readonly name: string }[]).some(
+          ({ name }) => name === TOOL_SEARCH_TOOL_NAME,
+        );
+      const descriptors = searchOffered
+        ? authorized
+        : authorized.filter(({ definition }) => definition !== "tool-search");
+      const frozenDescriptors = descriptors.filter((descriptor) => !isHandleTool(descriptor));
+      const handleDescriptors = descriptors.filter(isHandleTool);
+      const frozenDefinitions = frozenDescriptors.map((descriptor) =>
+        this.toolDefinition(descriptor),
+      );
       const handleToolsCarryActivity =
         !bundle ||
         (JSON.parse(bundle.tools) as { readonly parameters: unknown }[]).some(({ parameters }) =>
@@ -2048,6 +2204,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       let loopSummaryAttempted = false;
       let compacting = false;
       const ownSummaryRequests = new WeakSet<object>();
+      let keptRequest: KeptRequest | undefined;
       let lastRequest:
         | {
             readonly context: Context;
@@ -2062,9 +2219,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           const summaryContext =
             shared ?? (compacting ? himawariSummaryContext(requested) : undefined);
           const context = summaryContext ?? himawariRequestContext(requested, head);
+          let keepWarm = false;
           if (!summaryContext) {
             const retention = await this.#dependencies.cacheRetention?.(request);
-            if (retention !== undefined) options = { ...options, cacheRetention: retention };
+            if (retention !== undefined) {
+              options = { ...options, cacheRetention: retention };
+              keepWarm = this.#dependencies.cacheKeepalive !== undefined;
+            }
           }
           await this.#historyWrites.get(request.runId);
           const replay = restored?.takeReplay();
@@ -2086,7 +2247,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             this.#dependencies.onCompactionSummaryRequest?.(request, {
               sharedHead: shared !== undefined,
             });
-          return admitPiStream(
+          const sentAt = this.now();
+          const sentOptions = options;
+          const stream = await admitPiStream(
             { ...request, dataClassification: this.#visibleOf(request) },
             binding,
             this.#dependencies.admission,
@@ -2104,6 +2267,20 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             this.#dependencies.onModelRequestRejected,
             () => this.#runsCancelledForGood.has(request.runId),
           );
+          if (keepWarm)
+            void stream.result().then(
+              (message) => {
+                if (message.stopReason === "error" || message.stopReason === "aborted") return;
+                keptRequest = {
+                  context,
+                  options: sentOptions,
+                  usage: message.usage,
+                  sentAt,
+                };
+              },
+              () => undefined,
+            );
+          return stream;
         },
       );
       const created = await sessionFactory({
@@ -2444,6 +2621,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         this.#activeSessions.delete(request.runId);
         this.#historyWrites.delete(request.runId);
       }
+      if (keptRequest !== undefined)
+        await this.#rememberKeptRequest(request, binding, keptRequest, bundle?.redactionRuleset);
 
       if (suspended && !this.#cancelledRuns.has(request.runId)) {
         emit(suspended);
