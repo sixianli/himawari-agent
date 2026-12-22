@@ -229,7 +229,11 @@ beforeEach(async () => {
       ledger: repository.decisionLedger(),
     }),
   });
-  deletion = new ProductionChatDeletion({ ...shared, store: repository.chatDeletions() });
+  deletion = new ProductionChatDeletion({
+    ...shared,
+    store: repository.chatDeletions(),
+    uploads: { stored: async () => [], forget: async () => undefined },
+  });
 });
 
 afterEach(async () => {
@@ -238,7 +242,12 @@ afterEach(async () => {
 });
 
 const remove = (messageId: string, forgetMemories = true) =>
-  deletion.delete({ deletionId: "deletion", messageIds: [messageId], forgetMemories });
+  deletion.delete({
+    deletionId: "deletion",
+    messageIds: [messageId],
+    forgetMemories,
+    deleteFiles: true,
+  });
 
 describe("[ADR-0375] memories go and come back with the round they came from", () => {
   it("shows what will be forgotten, forgets it, and puts it back", async () => {
@@ -332,7 +341,12 @@ describe("[ADR-0375] memories go and come back with the round they came from", (
     await remove(about);
     await deletion.restore("deletion");
     expect(await remembered()).toEqual([]);
-    await deletion.delete({ deletionId: "again", messageIds: [about], forgetMemories: true });
+    await deletion.delete({
+      deletionId: "again",
+      messageIds: [about],
+      forgetMemories: true,
+      deleteFiles: true,
+    });
     await deletion.purge("again");
     expect(await everywhere("zyxquartz")).toEqual([]);
   });

@@ -79,6 +79,14 @@ export class SqliteChatDeletionOperations {
             readonly appliedAt: string;
           },
         );
+      case "chatDeletion.fileMoves": {
+        const { ownerId, agentId } = payload as ChatDeletionScope;
+        return store.fileMoves(ownerId, agentId);
+      }
+      case "chatDeletion.filesMoved":
+        return store.filesMoved(
+          payload as { readonly deletionId: string; readonly movedAt: string },
+        );
       default:
         return this.fail("PORT_INVALID_OPERATION", `Unknown chat deletion operation ${operation}`);
     }

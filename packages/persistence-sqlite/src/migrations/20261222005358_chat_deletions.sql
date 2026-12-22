@@ -61,6 +61,15 @@ CREATE INDEX chat_deletion_memories_fk_memory_id ON chat_deletion_memories(memor
 CREATE INDEX chat_deletion_memories_fk_before_content_ref ON chat_deletion_memories(before_content_ref);
 CREATE INDEX chat_deletion_memories_fk_after_content_ref ON chat_deletion_memories(after_content_ref);
 
+CREATE TABLE chat_deletion_files (
+  deletion_id TEXT NOT NULL REFERENCES chat_deletions(id) ON DELETE CASCADE,
+  path TEXT NOT NULL CHECK (length(path) BETWEEN 1 AND 1024),
+  sha256 TEXT CHECK (sha256 IS NULL OR length(sha256) = 64),
+  size_bytes INTEGER CHECK (size_bytes IS NULL OR size_bytes >= 0),
+  moved_at TEXT CHECK (moved_at IS NULL OR moved_at GLOB '????-??-??T??:??:??.???Z'),
+  PRIMARY KEY (deletion_id, path)
+) STRICT;
+
 DROP TRIGGER action_ledger_only_moves_forward;
 CREATE TRIGGER action_ledger_only_moves_forward BEFORE UPDATE ON action_ledger
 WHEN NOT (

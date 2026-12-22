@@ -1,7 +1,11 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { NO_MEMORY_CHANGES, type PayloadRecord } from "@himawari-agent/application";
+import {
+  NO_FILE_CHANGES,
+  NO_MEMORY_CHANGES,
+  type PayloadRecord,
+} from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -209,10 +213,16 @@ function placesHolding(word: string, includeTrash = false) {
 }
 
 function trash(messageIds: readonly string[], deletionId = "deletion-1") {
-  const collected = store.collect({ ...SCOPE, messageIds, memories: NO_MEMORY_CHANGES });
+  const collected = store.collect({
+    ...SCOPE,
+    messageIds,
+    memories: NO_MEMORY_CHANGES,
+    files: NO_FILE_CHANGES,
+  });
   const record = store.trash({
     ...SCOPE,
     memories: NO_MEMORY_CHANGES,
+    files: NO_FILE_CHANGES,
     messageIds,
     deletionId,
     digest: collected.digest,
@@ -367,12 +377,18 @@ describe("[ADR-0375] deleting a round", () => {
     round("live", "t", 7, "live", "running");
     const before = dump();
     expect(() =>
-      store.collect({ ...SCOPE, memories: NO_MEMORY_CHANGES, messageIds: ["message-live-owner"] }),
+      store.collect({
+        ...SCOPE,
+        memories: NO_MEMORY_CHANGES,
+        files: NO_FILE_CHANGES,
+        messageIds: ["message-live-owner"],
+      }),
     ).toThrow("CHAT_DELETION_ROUND_RUNNING");
     expect(() =>
       store.trash({
         ...SCOPE,
         memories: NO_MEMORY_CHANGES,
+        files: NO_FILE_CHANGES,
         messageIds: ["message-gone-owner"],
         deletionId: "stale",
         digest: "stale",
@@ -383,7 +399,12 @@ describe("[ADR-0375] deleting a round", () => {
       }),
     ).toThrow("CHAT_DELETION_CHANGED");
     expect(() =>
-      store.collect({ ...SCOPE, memories: NO_MEMORY_CHANGES, messageIds: ["message-unknown"] }),
+      store.collect({
+        ...SCOPE,
+        memories: NO_MEMORY_CHANGES,
+        files: NO_FILE_CHANGES,
+        messageIds: ["message-unknown"],
+      }),
     ).toThrow("CHAT_DELETION_NOT_FOUND");
     expect(dump()).toEqual(before);
   });

@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { open } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  type ComputerFileRemoval,
   HOST_READ_ONLY_ERROR_CODES,
   type HostDirectoryGrant,
   HostReadOnlyError,
@@ -28,6 +30,7 @@ import {
 } from "@himawari-agent/runtime-sandbox/computers";
 import { createDataPackComputer, type DataPackComputer } from "./data-pack/pack-computer.js";
 import { COMPUTER_PLACE_FILE_SCRIPT } from "./production-computer-place-script.js";
+import { COMPUTER_TRASH_SCRIPT } from "./production-computer-trash-script.js";
 import {
   THREAD_ARTIFACT_COPY_LIMIT_BYTES,
   THREAD_ARTIFACT_SKIPPED_DIRECTORIES,
@@ -131,6 +134,13 @@ export interface ProductionComputerFiles {
   ): Promise<Uint8Array | null>;
   reader(ownerId: string, deadlineAt: string): Pick<HostReadOnlyPort, "readFile" | "inspectEntry">;
   writer(ownerId: string, deadlineAt: string): ProductionComputerFileWriter;
+  trash(ownerId: string, deadlineAt: string): ProductionComputerTrash;
+}
+
+export interface ProductionComputerTrash {
+  hold(key: string, files: readonly ComputerFileRemoval[]): Promise<readonly string[]>;
+  putBack(key: string): Promise<void>;
+  purge(key: string): Promise<void>;
 }
 
 export interface ProductionComputerFileWriter {
@@ -152,6 +162,8 @@ const draftReport = Object.freeze({
 
 export const DRAFT_RUN_END_CALL = DRAFT_CLOSE_SETTLE_ID;
 
+const TRASH_ROOT = path.posix.join(COMPUTER_HOME, ".himawari", "chat-trash");
+const TRASH_OUTPUT_BYTES = 4 * 1024 * 1024;
 const PLACE_CHUNK_BYTES = 4 * 1024 * 1024;
 const PLACE_CARD_SHARE = 4;
 const PLACE_OUTPUT_BYTES_PER_TOKEN = 12;
@@ -209,7 +221,42 @@ export function createProductionComputerFiles(options: {
       deadlineAt,
       maxOutputBytes,
     });
+  const trashed = async (
+    ownerId: string,
+    deadlineAt: string,
+    action: "hold" | "put-back" | "purge",
+    key: string,
+    files: readonly ComputerFileRemoval[],
+  ): Promise<readonly string[]> => {
+    const folder = createHash("sha256").update(key).digest("hex").slice(0, 32);
+    const executed = await run(
+      ownerId,
+      deadlineAt,
+      [
+        "python3",
+        "-I",
+        "-c",
+        COMPUTER_TRASH_SCRIPT,
+        action,
+        COMPUTER_WORKSPACE,
+        path.posix.join(TRASH_ROOT, folder),
+      ],
+      TRASH_OUTPUT_BYTES,
+      Buffer.from(JSON.stringify({ files, generated: THREAD_ARTIFACT_SKIPPED_DIRECTORIES })),
+    );
+    if (executed.exitCode !== 0 || executed.truncated) throw placeFailure(executed.stderr);
+    return (JSON.parse(new TextDecoder().decode(executed.stdout)) as { changed: string[] }).changed;
+  };
   return {
+    trash: (ownerId, deadlineAt) => ({
+      hold: (key, files) => trashed(ownerId, deadlineAt, "hold", key, files),
+      async putBack(key) {
+        await trashed(ownerId, deadlineAt, "put-back", key, []);
+      },
+      async purge(key) {
+        await trashed(ownerId, deadlineAt, "purge", key, []);
+      },
+    }),
     settle: (input) =>
       options.computers.settleDraft({
         ownerId: input.ownerId,

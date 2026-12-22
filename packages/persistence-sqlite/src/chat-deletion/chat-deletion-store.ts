@@ -2,11 +2,13 @@ import { createHash } from "node:crypto";
 import type {
   ChatDeletionErrorCode,
   ChatDeletionEvidence,
+  ChatDeletionFileMove,
   ChatDeletionMemoryChange,
   ChatDeletionRecord,
   ChatDeletionScope,
   ChatDeletionSelection,
   ChatDeletionState,
+  ComputerFileRemoval,
   CollectedRounds,
   CollectRoundsInput,
   PayloadRecord,
@@ -19,6 +21,7 @@ import {
   type ChatContentHandling,
   type RoundColumn,
 } from "./chat-content-registry.ts";
+import { keptUploadUses, makeRoomForVersions, readFileEvidence } from "./file-evidence.ts";
 import { readMemoryEvidence } from "./memory-evidence.ts";
 import {
   dropEmptyRebuilds,
@@ -78,9 +81,13 @@ export class ChatDeletionStore {
   }
 
   evidence(input: ChatDeletionSelection): ChatDeletionEvidence {
-    return this.#database.transaction(() =>
-      readMemoryEvidence(this.#database, input, this.scope(input)),
-    )();
+    return this.#database.transaction(() => {
+      const scope = this.scope(input);
+      return {
+        ...readMemoryEvidence(this.#database, input, scope),
+        files: readFileEvidence(this.#database, input, scope),
+      };
+    })();
   }
 
   collect(input: CollectRoundsInput): CollectedRounds {
@@ -97,6 +104,11 @@ export class ChatDeletionStore {
             where: "rowid IN (SELECT value FROM json_each(?))",
             parameters: [JSON.stringify(input.memories.dropEventIds)],
           },
+          {
+            table: "thread_artifacts",
+            where: "owner_id = ? AND agent_id = ? AND id IN (SELECT value FROM json_each(?))",
+            parameters: [input.ownerId, input.agentId, JSON.stringify(input.files.artifactIds)],
+          },
         ]),
         cleared: this.#clearedColumns(input, scope),
         quotes: this.#quotes(input.memories.clearQuoteEventIds),
@@ -104,7 +116,7 @@ export class ChatDeletionStore {
       const bundle = JSON.stringify(sealed);
       const digest = createHash("sha256")
         .update(bundle)
-        .update(JSON.stringify(input.memories))
+        .update(JSON.stringify([input.memories, input.files]))
         .digest("hex");
       return { scope, bundle, digest };
     })();
@@ -142,8 +154,9 @@ export class ChatDeletionStore {
       );
       for (const runId of scope.runIds)
         addRound.run(input.deletionId, runId, input.ownerId, input.agentId);
-      const mentioned = this.#payloadRefs(sealed);
+      const mentioned = this.#payloadRefs(sealed, input.files.payloadRefs);
       this.#recordMemories(input);
+      this.#recordFiles(input);
       this.#markSources(scope.messageIds, 1);
       this.#dropBatchOutputs(input, this.#firstCommittedAt(scope));
       this.#rows.remove(sealed.rows);
@@ -160,7 +173,7 @@ export class ChatDeletionStore {
         "UPDATE payloads SET lifecycle_state = 'trashed' WHERE ref = ?",
       );
       for (const ref of mentioned) {
-        if (this.#stillUsed(ref)) continue;
+        if (this.#stillUsed(ref) || keptUploadUses(this.#database, ref)) continue;
         hold.run(input.deletionId, ref);
         mark.run(ref);
       }
@@ -184,6 +197,12 @@ export class ChatDeletionStore {
             SELECT payload_ref FROM chat_deletion_payloads WHERE deletion_id = ?)`,
         )
         .run(input.deletionId);
+      makeRoomForVersions(
+        this.#database,
+        sealed.rows.tables
+          .filter(({ table }) => table === "thread_artifacts")
+          .flatMap(({ rows }) => rows),
+      );
       this.#rows.restore({
         tables: sealed.rows.tables,
         detached: [...sealed.rows.detached, ...sealed.cleared, ...sealed.quotes],
@@ -191,6 +210,9 @@ export class ChatDeletionStore {
       this.#markSources(this.#restoredMessageIds(sealed), 0);
       this.#database
         .prepare("UPDATE chat_deletion_memories SET applied_at = NULL WHERE deletion_id = ?")
+        .run(input.deletionId);
+      this.#database
+        .prepare("UPDATE chat_deletion_files SET moved_at = NULL WHERE deletion_id = ?")
         .run(input.deletionId);
       this.#rebuildDerived(
         { ...input, threadId: record.threadId },
@@ -216,6 +238,9 @@ export class ChatDeletionStore {
       const forgotten = this.#purgeMemories(input.deletionId);
       this.#dropBatchOutputs(input, record.requestedAt);
       this.#settle(record, "purged", input.settledAt);
+      this.#database
+        .prepare("DELETE FROM chat_deletion_files WHERE deletion_id = ?")
+        .run(input.deletionId);
       const remove = this.#database.prepare("DELETE FROM payloads WHERE ref = ?");
       for (const ref of held) remove.run(ref);
       for (const ref of forgotten) {
@@ -264,6 +289,51 @@ export class ChatDeletionStore {
         WHERE deletion_id = ? AND memory_id = ? AND applied_at IS NULL`,
       )
       .run(input.appliedAt, input.deletionId, input.memoryId);
+  }
+
+  fileMoves(ownerId: string, agentId: string): readonly ChatDeletionFileMove[] {
+    const waiting = this.#database
+      .prepare(
+        `SELECT DISTINCT d.id AS deletionId,
+          CASE d.state WHEN 'trashed' THEN 'delete' ELSE 'put-back' END AS direction
+        FROM chat_deletion_files f JOIN chat_deletions d ON d.id = f.deletion_id
+        WHERE d.owner_id = ? AND d.agent_id = ? AND f.moved_at IS NULL
+        ORDER BY d.requested_at, d.id`,
+      )
+      .all(ownerId, agentId) as Omit<ChatDeletionFileMove, "files">[];
+    const files = this.#database.prepare(
+      `SELECT path, sha256, size_bytes AS sizeBytes FROM chat_deletion_files
+      WHERE deletion_id = ? AND moved_at IS NULL ORDER BY path`,
+    );
+    return waiting.map((move) => ({
+      ...move,
+      files: files.all(move.deletionId) as ComputerFileRemoval[],
+    }));
+  }
+
+  filesMoved(input: { readonly deletionId: string; readonly movedAt: string }): void {
+    this.#database.transaction(() => {
+      this.#database
+        .prepare(
+          `DELETE FROM chat_deletion_files WHERE deletion_id = @deletionId AND EXISTS (
+            SELECT 1 FROM chat_deletions WHERE id = @deletionId AND state = 'restored')`,
+        )
+        .run({ deletionId: input.deletionId });
+      this.#database
+        .prepare(
+          "UPDATE chat_deletion_files SET moved_at = ? WHERE deletion_id = ? AND moved_at IS NULL",
+        )
+        .run(input.movedAt, input.deletionId);
+    })();
+  }
+
+  #recordFiles({ deletionId, files }: TrashRoundsInput): void {
+    const add = this.#database.prepare(
+      `INSERT OR IGNORE INTO chat_deletion_files (deletion_id, path, sha256, size_bytes, moved_at)
+      VALUES (?, ?, ?, ?, NULL)`,
+    );
+    for (const { path, sha256, sizeBytes } of files.removals)
+      add.run(deletionId, path, sha256, sizeBytes);
   }
 
   #recordMemories({ deletionId, memories }: TrashRoundsInput): void {
@@ -395,7 +465,9 @@ export class ChatDeletionStore {
       .prepare(
         `SELECT id, thread_id AS threadId, state, round_count AS roundCount,
           first_sequence AS firstSequence, bundle_ref AS bundleRef, requested_at AS requestedAt,
-          purge_at AS purgeAt, settled_at AS settledAt
+          purge_at AS purgeAt, settled_at AS settledAt,
+          (SELECT count(*) FROM chat_deletion_files f WHERE f.deletion_id = chat_deletions.id)
+            AS computerFiles
         FROM chat_deletions WHERE owner_id = ? AND agent_id = ? ${condition}
         ORDER BY requested_at DESC, id`,
       )
@@ -560,8 +632,8 @@ export class ChatDeletionStore {
     requestRebuild(this.#database, place, "index", joinedRanges([...turns, ...changed]));
   }
 
-  #payloadRefs(sealed: SealedRounds): readonly string[] {
-    const texts = new Set<string>();
+  #payloadRefs(sealed: SealedRounds, others: readonly string[] = []): readonly string[] {
+    const texts = new Set(others);
     const add = (row: StoredRow) => {
       for (const value of Object.values(row)) if (typeof value === "string") texts.add(value);
     };

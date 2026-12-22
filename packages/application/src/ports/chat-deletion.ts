@@ -1,5 +1,10 @@
 import type { AgentId, OwnerId } from "@himawari-agent/domain";
 import type {
+  ComputerFileRemoval,
+  FileDeletionPlan,
+  FileVersionEvidence,
+} from "../services/chat-deletion-files.js";
+import type {
   MemoryDeletionEvidence,
   MemoryDeletionPlan,
 } from "../services/chat-deletion-memories.js";
@@ -26,6 +31,7 @@ export interface ChatDeletionRecord {
   readonly requestedAt: string;
   readonly purgeAt: string;
   readonly settledAt: string | null;
+  readonly computerFiles: number;
 }
 
 export interface ChatDeletionScope {
@@ -51,10 +57,12 @@ export interface ChatDeletionEvidence {
   readonly scope: RoundScope;
   readonly deletedMessageRefs: readonly string[];
   readonly memories: readonly MemoryDeletionEvidence[];
+  readonly files: readonly FileVersionEvidence[];
 }
 
 export interface CollectRoundsInput extends ChatDeletionSelection {
   readonly memories: MemoryDeletionPlan;
+  readonly files: FileDeletionPlan;
 }
 
 export interface CollectedRounds {
@@ -84,6 +92,12 @@ export interface ChatDeletionMemoryChange {
   readonly afterStance: string | null;
 }
 
+export interface ChatDeletionFileMove {
+  readonly deletionId: string;
+  readonly direction: "delete" | "put-back";
+  readonly files: readonly ComputerFileRemoval[];
+}
+
 export interface ChatDeletionStorePort {
   evidence(input: ChatDeletionSelection): Promise<ChatDeletionEvidence>;
   collect(input: CollectRoundsInput): Promise<CollectedRounds>;
@@ -109,4 +123,6 @@ export interface ChatDeletionStorePort {
     readonly memoryId: string;
     readonly appliedAt: string;
   }): Promise<void>;
+  fileMoves(input: ChatDeletionScope): Promise<readonly ChatDeletionFileMove[]>;
+  filesMoved(input: { readonly deletionId: string; readonly movedAt: string }): Promise<void>;
 }

@@ -1650,6 +1650,8 @@ export class SqliteDurableAdapters {
       due: (input) => this.context.read("chatDeletion.due", input),
       memoryChanges: (input) => this.context.read("chatDeletion.memoryChanges", input),
       memoryChanged: (input) => this.context.write("chatDeletion.memoryChanged", input),
+      fileMoves: (input) => this.context.read("chatDeletion.fileMoves", input),
+      filesMoved: (input) => this.context.write("chatDeletion.filesMoved", input),
     });
   }
 
