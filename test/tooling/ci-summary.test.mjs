@@ -522,7 +522,7 @@ describe("ci/required 的作业摘要表", () => {
     expect(rows[0].split("|")).toHaveLength(5);
     expect(text).not.toContain("| forged |");
   });
-  it("[ADR-0353] PR 上的汇总写明哪几片集成测试留给合并队列候选；候选和 main 上不写", () => {
+  it("[ADR-0373] 汇总写明哪几项不在这里跑、留给另一种运行；没有留下的就不写", () => {
     const base = {
       status: "passed",
       observed: ["tests/others"],
@@ -532,11 +532,11 @@ describe("ci/required 的作业摘要表", () => {
     };
     const deferred = ["tests/integration-1", "tests/integration-2", "tests/integration-3"];
     expect(gateSummaryMarkdown({ ...base, event: "pull_request", deferred })).toContain(
-      "这次是 pull_request，tests/integration-1、tests/integration-2、tests/integration-3 不在这里跑，留给合并队列候选跑完整 CI（ADR 0353）。",
+      "这次是 pull_request，tests/integration-1、tests/integration-2、tests/integration-3 不在这里跑：PR 上跑静态检查、编译、安全、工具测试和单元测试，合并队列候选跑静态检查、单元测试和集成测试（ADR 0373）。",
     );
     expect(
       gateSummaryMarkdown({ ...base, event: "workflow_dispatch", deferred: [] }),
-    ).not.toContain("ADR 0353");
-    expect(gateSummaryMarkdown(base)).not.toContain("ADR 0353");
+    ).not.toContain("ADR 0373");
+    expect(gateSummaryMarkdown(base)).not.toContain("ADR 0373");
   });
 });
