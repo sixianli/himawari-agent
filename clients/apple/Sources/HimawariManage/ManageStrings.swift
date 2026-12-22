@@ -85,6 +85,17 @@ enum M {
     static var onThisIPhone: String { text("这台 iPhone 上的", ja: "この iPhone", en: "On This iPhone") }
     static var accountsAndApps: String { text("账号和应用", ja: "アカウントとアプリ", en: "Accounts and Apps") }
     static var otherAgents: String { text("其他 agent", ja: "ほかの agent", en: "Other Agents") }
+    static var accessReads: String { text("只能看", ja: "見るだけ", en: "Can view") }
+    static var accessReadsAndChanges: String { text("能看能改", ja: "見る・変更", en: "Can view and change") }
+    static var accessReadsAndSends: String { text("能看、能发", ja: "見る・送信", en: "Can view and send") }
+    static var accessChanges: String { text("只能改", ja: "変更だけ", en: "Can change") }
+    static func access(_ access: OwnerAccess) -> String? {
+        if access.reads && access.sends { return accessReadsAndSends }
+        if access.reads && access.changes { return accessReadsAndChanges }
+        if access.reads { return accessReads }
+        return access.changes ? accessChanges : nil
+    }
+    static var handItOver: String { text("把东西交给 Himawari", ja: "Himawari に渡す", en: "Hand Things to Himawari") }
     static var devicesTitle: String { text("设备", ja: "デバイス", en: "Devices") }
     static var passkeyTitle: String { text("通行密钥", ja: "パスキー", en: "Passkey") }
     static var passkeyCreate: String { text("创建通行密钥", ja: "パスキーを作成", en: "Create Passkey") }
@@ -528,7 +539,6 @@ enum M {
         SystemDate.dayAndTime(date, now: now, calendar: calendar)
     }
     static var gmailTitle: String { "Gmail" }
-    static var gmailConnectTitle: String { text("连接 Gmail，让 Himawari 帮你盯收件箱", ja: "Gmail を接続して受信箱を見てもらう", en: "Connect Gmail so Himawari keeps an eye on your inbox") }
     static var gmailConnectBody: String {
         text(
             "每 15 分钟看一次新邮件，要你处理的事和快到期的事由 Himawari 告诉你；只有要紧又快到期的才推送。你让它写信时，每封发出前都会先问你。",
@@ -538,7 +548,6 @@ enum M {
     }
     static var gmailNotConnected: String { text("没连接", ja: "未接続", en: "Not connected") }
     static var gmailConnect: String { text("连接 Gmail", ja: "Gmail を接続", en: "Connect Gmail") }
-    static var gmailSend: String { text("发邮件", ja: "メールの送信", en: "Sending email") }
     static var gmailSendDetail: String {
         text(
             "让 Himawari 替你写信、回信，每封发出前都先问你。以前连接的需要授权一次发信权限。",
@@ -570,6 +579,9 @@ enum M {
     static var gmailWatchStart: String { text("开始盯着新邮件", ja: "新着メールの見張りを始める", en: "Start watching new mail") }
     static var gmailWatchStop: String { text("不再盯着新邮件", ja: "新着メールの見張りをやめる", en: "Stop watching new mail") }
     static var connectionConnected: String { text("已连接", ja: "接続済み", en: "Connected") }
+    static var connectionState: String { text("状态", ja: "状態", en: "Status") }
+    static var connectionAccount: String { text("账号", ja: "アカウント", en: "Account") }
+    static var connectionSince: String { text("连接于", ja: "接続した日", en: "Connected on") }
     static var connectionExpired: String { text("授权失效，要重新连接", ja: "許可が切れました。再接続してください", en: "Access expired. Reconnect") }
     static func connectionConnect(_ title: String) -> String { text("连接 \(title)", ja: "\(title) を接続", en: "Connect \(title)") }
     static func connectionAbout(_ title: String) -> String {

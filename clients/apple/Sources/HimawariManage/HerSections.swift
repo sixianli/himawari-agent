@@ -187,7 +187,7 @@ public struct HerSectionView: View {
         case .noMoreAsking:
             HerAllowancesPage(memory: workspace.memory, waiting: workspace.doneActions)
         case .about:
-            AboutPage(server: workspace.server, status: workspace.serverStatus, showsChangelog: true, back: openChat)
+            AboutPage(server: workspace.server, status: workspace.serverStatus)
         case .developer:
             DeveloperPage(
                 store: workspace.developer,
@@ -225,6 +225,8 @@ public struct HerSectionView: View {
             MemoryBackgroundPage(store: workspace.serverStatus) { path.leave(page) }
         case .changelog:
             ChangelogPage()
+        case .licenses:
+            LicensesPage()
         case .developerScreen(let route):
             DeveloperPage(store: workspace.developer, route: route, messageOpener: messageOpener)
         default:

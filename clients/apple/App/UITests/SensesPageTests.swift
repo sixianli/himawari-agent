@@ -7,12 +7,28 @@ final class SensesPageTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testEveryRowOnTheSensesPageOpensAPageYouCanGoBackFrom() throws {
+    func testEveryRowOnDataAndAppsWithTheSensesOpensAPageYouCanGoBackFrom() throws {
         let app = DemoApp.launch("19-senses-1-overview")
         let page = app.collectionViews.firstMatch
-        XCTAssertTrue(page.waitForExistence(timeout: 10), "the senses page has no list")
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "Data and Apps has no list")
         Thread.sleep(forTimeInterval: 1)
-        try DemoApp.openEveryRow(in: page, of: app, named: "the senses page", atLeast: 4)
+        try DemoApp.openEveryRow(in: page, of: app, named: "Data and Apps", atLeast: 10)
+    }
+
+    func testSharingAndSafariAreUnderAbout() {
+        let app = DemoApp.launch("19-senses-1-overview")
+        let back = app.navigationBars.buttons.firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "Data and Apps has no way back")
+        let about = app.buttons["关于"].firstMatch
+        back.tap()
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(about, in: app), "the settings page has no about entry")
+        about.tap()
+        XCTAssertTrue(app.staticTexts["把东西交给 Himawari"].firstMatch.waitForExistence(timeout: 10), "the about page does not list the ways to hand things over")
+        let share = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "分享")).firstMatch
+        XCTAssertTrue(share.exists, "sharing is not under about")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Safari")).firstMatch.exists, "Safari is not under about")
+        let toggle = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", SourceText.zh("HimawariShare", "share.toggle"))).firstMatch
+        XCTAssertTrue(DemoApp.tap(share, until: toggle), "the sharing row opens no page")
     }
 
     private func openLocationPage() -> (app: XCUIApplication, page: XCUIElement) {

@@ -512,11 +512,20 @@
       ]
     },
     {
-      "feature": "感知：总览",
-      "scenes": ["19-senses-1-overview"],
-      "checks": "感知页每一行点开都有页面、能回来",
+      "feature": "数据和应用：每一行写 Himawari 能看还是能改，接入一个 agent，Gmail 和外部应用的页面",
+      "scenes": [
+        "19-senses-1-overview",
+        "next-3-her-connect-agent",
+        "next-3-her-gmail",
+        "next-3-her-app"
+      ],
+      "checks": "日历、提醒事项、健康、位置、Gmail、GitHub 各写能看、能改、能发里实际给了的；没给权限或关着的通讯录、照片、剪贴板不写能看能改；授权失效的写要重新连接；每一行点开都有页面、能回来；分享和 Safari 不在这一页，在“关于”里，点得开；接入 agent 的页面有地址和三步，点复制才变成“已复制”；已经能发邮件的 Gmail 不再要发信授权，断开先问；自带的应用没有“移除”（真的去应用网站登录、断开要连真实服务器，演示里测不了）",
       "tests": [
-        "HimawariUITests/SensesPageTests/testEveryRowOnTheSensesPageOpensAPageYouCanGoBackFrom"
+        "HimawariUITests/SensesPageTests/testEveryRowOnDataAndAppsWithTheSensesOpensAPageYouCanGoBackFrom",
+        "HimawariUITests/SensesPageTests/testSharingAndSafariAreUnderAbout",
+        "HimawariUITests/SettingsPagesTests/testDataAndAppsSaysOnEveryRowWhatHimawariMayDoWithIt",
+        "HimawariUITests/SettingsPagesTests/testConnectingAnAgentShowsTheAddressAndSaysWhenItWasCopied",
+        "HimawariUITests/SettingsPagesTests/testTheAppPagesNeverOfferWhatIsAlreadyGrantedAndSayWhatDisconnectingDoes"
       ]
     },
     {

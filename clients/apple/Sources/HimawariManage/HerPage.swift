@@ -40,6 +40,8 @@ public struct HerPage: View {
         case dataAndApps
         case sense(SenseItem)
         case agent(String)
+        case connectAgent
+        case licenses
         case gmail
         case app(String)
         case addApp
@@ -84,6 +86,8 @@ public struct HerPage: View {
             case .dataAndApps: "data-and-apps"
             case .sense: "sense"
             case .agent: "agent"
+            case .connectAgent: "connect-agent"
+            case .licenses: "licenses"
             case .gmail: "gmail"
             case .app: "app"
             case .addApp: "add-app"
@@ -389,7 +393,7 @@ public struct HerPage: View {
         case .timers: timers.phase != .unsupported
         case .doneActions: doneActions.phase != .unsupported
         case .voice: listening != nil
-        case .dataAndApps: connections.phase != .unsupported || agents.phase != .unsupported || actions != nil || senses != nil
+        case .dataAndApps: connections.phase != .unavailable || agents.phase != .unavailable || actions != nil || senses != nil
         case .passwords: vault != nil && vaultCount != .unsupported
         case .developer: developer.confirmed
         }
@@ -427,8 +431,14 @@ public struct HerPage: View {
             NotificationsPage(store: quietHours) { path.leave(page) }
         case .agent(let id):
             AgentPage(store: agents, agentId: id) { path.leave(page) }
+        case .connectAgent:
+            if let address = agents.address {
+                ConnectAgentPage(address: address)
+            }
+        case .licenses:
+            LicensesPage()
         case .gmail:
-            GmailPage(store: gmail) { path.leave(page) }
+            GmailPage(store: gmail, access: connections.connection(named: GmailStore.source)?.access) { await connections.load() }
                 .onDisappear { Task { await connections.load() } }
         case .app(let name):
             AppConnectionPage(store: connections, name: name) { path.leave(page) }
@@ -455,7 +465,7 @@ public struct HerPage: View {
         case .doneActionFile(let id):
             DoneActionFilePage(store: doneActions, files: files, entryId: id)
         case .about:
-            AboutPage(server: server, status: serverStatus, showsChangelog: true) { path.leave(page) }
+            AboutPage(server: server, status: serverStatus, handover: senses?.handover)
         case .changelog:
             ChangelogPage()
         case .developer:

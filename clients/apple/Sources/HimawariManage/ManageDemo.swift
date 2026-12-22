@@ -16,6 +16,9 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herPersonalization = "next-3-her-personalization"
     case herVoice = "next-3-her-voice"
     case herDataAndApps = "next-3-her-data"
+    case herConnectAgent = "next-3-her-connect-agent"
+    case herGmail = "next-3-her-gmail"
+    case herApp = "next-3-her-app"
     case herYourData = "next-3-her-your-data"
     case herDevices = "next-3-her-devices"
     case herNotifications = "next-3-her-notifications"
@@ -93,9 +96,19 @@ public enum ManageDemoMemoryBackground: Sendable {
 
 public struct ManageDemoView: View {
     let screen: ManageDemoScreen
+    let senses: HerSenses?
+    let opening: SenseItem?
 
     public init(_ screen: ManageDemoScreen) {
         self.screen = screen
+        senses = nil
+        opening = nil
+    }
+
+    public init(senses: HerSenses, opening: SenseItem?) {
+        screen = .herDataAndApps
+        self.senses = senses
+        self.opening = opening
     }
 
     public var body: some View {
@@ -121,7 +134,13 @@ public struct ManageDemoView: View {
         case .herVoice:
             her([.voice])
         case .herDataAndApps:
-            her([.dataAndApps])
+            her([.dataAndApps] + (opening.map { [.sense($0)] } ?? []))
+        case .herConnectAgent:
+            her([.dataAndApps, .connectAgent])
+        case .herGmail:
+            her([.dataAndApps, .gmail])
+        case .herApp:
+            her([.dataAndApps, .app("github")])
         case .herYourData:
             her([.yourData])
         case .herDevices:
@@ -267,12 +286,16 @@ public struct ManageDemoView: View {
             quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
             timers: timers,
             doneActions: doneActions,
+            connections: ConnectionsDemo.store(),
+            agents: ConnectionsDemo.agents(),
+            gmail: ConnectionsDemo.gmail(),
             personal: personal ? ManageDemo.personalStore() : nil,
             files: fileStore ?? OwnerFilesStore(files: files),
             gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown, skippedMessages: skippedMessages, memoryBackground: memoryBackground),
             memoryImport: memoryImport,
             listening: DemoListening(),
             actions: .demo(),
+            senses: senses,
             tasks: tasks,
             doing: doing,
             messageOpener: { _, _ in {} },
@@ -976,6 +999,13 @@ public enum FileChangesDemo {
             .padding(DesignTokens.Size.pagePaddingX * (sun ? 2 : 5))
             .background(sun ? DesignTokens.Colors.fill2.color : DesignTokens.Colors.successRing.color)
             .frame(width: DesignTokens.Size.bubbleMaxWidth, height: DesignTokens.Size.bubbleMaxWidth)
+        return DemoPicture.png(view)
+    }
+}
+
+@MainActor
+enum DemoPicture {
+    static func png(_ view: some View) -> Data {
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         #if os(iOS)
@@ -986,5 +1016,4 @@ public enum FileChangesDemo {
         #endif
     }
 }
-
 #endif

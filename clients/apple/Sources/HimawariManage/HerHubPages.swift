@@ -5,7 +5,8 @@ import SwiftUI
 public struct HerSenses {
     let items: [SenseItem]
     let opens: @MainActor (SenseItem) -> Bool
-    let label: @MainActor (SenseItem) -> AnyView
+    let state: @MainActor (SenseItem) -> SenseState
+    let label: @MainActor (SenseItem, String?) -> AnyView
     let screen: @MainActor (SenseItem, @escaping () -> Void) -> AnyView
     let refresh: @MainActor () async -> Void
     let handover: AnyView?
@@ -13,13 +14,15 @@ public struct HerSenses {
     public init(
         items: [SenseItem],
         opens: @escaping @MainActor (SenseItem) -> Bool,
-        label: @escaping @MainActor (SenseItem) -> AnyView,
+        state: @escaping @MainActor (SenseItem) -> SenseState,
+        label: @escaping @MainActor (SenseItem, String?) -> AnyView,
         screen: @escaping @MainActor (SenseItem, @escaping () -> Void) -> AnyView,
         refresh: @escaping @MainActor () async -> Void,
         handover: AnyView? = nil
     ) {
         self.items = items
         self.opens = opens
+        self.state = state
         self.label = label
         self.screen = screen
         self.refresh = refresh
@@ -146,14 +149,11 @@ struct DataAndAppsPage: View {
                     Text(M.onThisIPhone).foregroundStyle(Color.hmMuted)
                 }
             }
-            if let handover = senses?.handover {
-                handover
-            }
             if connections.phase == .loaded {
                 Section {
                     ForEach(connections.shown) { connection in
                         NavigationLink(value: connection.name == GmailStore.source ? HerPage.Page.gmail : HerPage.Page.app(connection.name)) {
-                            HerLinkLabel(title: connection.title, icon: connection.name == GmailStore.source ? .mail : .apps, value: Self.summary(connection))
+                            ConnectionLabel(connection: connection)
                         }
                     }
                     NavigationLink(value: HerPage.Page.addApp) {
@@ -163,18 +163,23 @@ struct DataAndAppsPage: View {
                     Text(M.accountsAndApps).foregroundStyle(Color.hmMuted)
                 }
             }
-            if agents.phase == .loaded {
+            if agents.phase == .loaded, !agents.shown.isEmpty || agents.address != nil {
                 Section {
                     ForEach(agents.shown) { agent in
                         NavigationLink(value: HerPage.Page.agent(agent.id)) {
-                            HerLinkLabel(title: agent.name, icon: .affiliate)
+                            HerLinkLabel(title: agent.name, icon: .affiliate, value: agent.status == .paused ? M.agentStatus(.paused) : nil)
+                        }
+                    }
+                    if agents.address != nil {
+                        NavigationLink(value: HerPage.Page.connectAgent) {
+                            HerLinkLabel(title: M.agentConnect, icon: agents.shown.isEmpty ? .affiliate : .plus)
                         }
                     }
                 } header: {
                     Text(M.otherAgents).foregroundStyle(Color.hmMuted)
                 } footer: {
-                    if agents.shown.isEmpty {
-                        Text(M.agentsEmpty).foregroundStyle(Color.hmMuted)
+                    if agents.address != nil {
+                        Text(M.agentConnectNote).foregroundStyle(Color.hmMuted)
                     }
                 }
             }
@@ -189,17 +194,45 @@ struct DataAndAppsPage: View {
         case .sense(let item):
             if let senses {
                 if senses.opens(item) {
-                    NavigationLink(value: HerPage.Page.sense(item)) { senses.label(item) }
+                    NavigationLink(value: HerPage.Page.sense(item)) { senses.label(item, access(item)) }
                 } else {
-                    senses.label(item)
+                    senses.label(item, access(item))
                 }
             }
         case .permission(let id):
             if let permission = permissions.first(where: { $0.id == id }) {
                 NavigationLink(value: HerPage.Page.permission(id)) {
-                    HerLinkLabel(title: permission.name, icon: Self.icon(id), value: actions?.accessState(permission)?.label)
+                    HerLinkLabel(title: permission.name, icon: Self.icon(id), value: access(permission, sense: nil) ?? actions?.accessState(permission)?.label)
                 }
             }
+        }
+    }
+
+    private func access(_ item: SenseItem) -> String? {
+        let state = senses?.state(item)
+        guard state == .on || state == .off else { return nil }
+        let id = Self.permissionId(item)
+        guard let permission = permissions.first(where: { $0.id == id }) else {
+            return state == .on ? M.accessReads : nil
+        }
+        return access(permission, sense: state)
+    }
+
+    private func access(_ permission: PermissionState, sense: SenseState?) -> String? {
+        guard let actions else { return sense == .on ? M.accessReads : nil }
+        return M.access(.onDevice(
+            sense: sense,
+            permission: permission.status,
+            allowedActions: actions.policy?.actions.filter { $0.allowed && actions.permissionOfAction[$0.name] == permission.id }.map(\.name) ?? [],
+            readOnlyActions: actions.readOnlyActions
+        ))
+    }
+
+    private static func permissionId(_ item: SenseItem) -> String? {
+        switch item {
+        case .calendar: "calendar"
+        case .contacts: "contacts"
+        default: nil
         }
     }
 
@@ -214,8 +247,7 @@ struct DataAndAppsPage: View {
             switch entry {
             case .sense(let item):
                 if let senses { return senses.items.contains(item) ? entry : nil }
-                let fallback = item == .calendar ? "calendar" : item == .contacts ? "contacts" : nil
-                guard let fallback, permissions.contains(where: { $0.id == fallback }) else { return nil }
+                guard let fallback = Self.permissionId(item), permissions.contains(where: { $0.id == fallback }) else { return nil }
                 return .permission(fallback)
             case .permission(let id):
                 return permissions.contains { $0.id == id } ? entry : nil
@@ -238,10 +270,36 @@ struct DataAndAppsPage: View {
         default: .addressBook
         }
     }
+}
 
-    static func summary(_ connection: AppConnection) -> String {
+private struct ConnectionLabel: View {
+    let connection: AppConnection
+
+    var body: some View {
+        LabeledContent {
+            Text(value).foregroundStyle(Color.hmMuted)
+        } label: {
+            Label {
+                VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                    Text(connection.title).foregroundStyle(Color.hmText)
+                    if let account = connection.account {
+                        Text(account).font(.footnote).foregroundStyle(Color.hmMuted)
+                    }
+                }
+            } icon: {
+                AppLogo(
+                    light: connection.logo?.light,
+                    dark: connection.logo?.dark,
+                    fallback: connection.name == GmailStore.source ? .mail : .apps
+                )
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var value: String {
         switch connection.status {
-        case "connected": connection.account ?? M.connectionConnected
+        case "connected": connection.access.flatMap(M.access) ?? M.connectionConnected
         case "needs_reconnect": M.connectionExpired
         default: M.gmailNotConnected
         }

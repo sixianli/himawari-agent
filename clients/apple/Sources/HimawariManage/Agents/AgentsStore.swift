@@ -67,6 +67,7 @@ public final class AgentsStore {
 
     public private(set) var phase: Phase = .loading
     public private(set) var agents: [ConnectedAgent] = []
+    public private(set) var address: String?
     public private(set) var grants: [AgentGrant] = []
     public private(set) var defaults = AgentGrantDefaults(pushPolicy: .ask)
     public private(set) var working = false
@@ -77,8 +78,9 @@ public final class AgentsStore {
         self.gateway = gateway
     }
 
-    init(agents: [ConnectedAgent]?, grants: [AgentGrant] = []) {
+    init(agents: [ConnectedAgent]?, grants: [AgentGrant] = [], address: String? = nil) {
         gateway = nil
+        self.address = address
         self.agents = agents ?? []
         self.grants = grants
         phase = agents == nil ? .unavailable : .loaded
@@ -95,11 +97,16 @@ public final class AgentsStore {
     public func load() async {
         guard let gateway else { return }
         struct Snapshot: Decodable {
-            struct Payload: Decodable { let connections: [ConnectedAgent] }
+            struct Payload: Decodable {
+                let connections: [ConnectedAgent]
+                let address: String?
+            }
             let payload: Payload
         }
         do {
-            agents = try JSONDecoder().decode(Snapshot.self, from: try await gateway.read(.v2, "mcp.connections.read")).payload.connections
+            let payload = try JSONDecoder().decode(Snapshot.self, from: try await gateway.read(.v2, "mcp.connections.read")).payload
+            agents = payload.connections
+            address = payload.address
             phase = .loaded
         } catch {
             if phase != .loaded { phase = .unavailable }

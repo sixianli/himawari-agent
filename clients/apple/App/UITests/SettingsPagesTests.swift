@@ -60,7 +60,7 @@ final class SettingsPagesTests: XCTestCase {
         let pages: [(scene: String, name: String, atLeast: Int)] = [
             ("next-3-her-settings", "Settings", 8),
             ("next-3-her-personalization", "Personalization", 4),
-            ("next-3-her-data", "Data and Apps", 2),
+            ("next-3-her-data", "Data and Apps", 7),
             ("next-3-her-your-data", "Your Data", 2),
         ]
         for entry in pages {
@@ -71,6 +71,55 @@ final class SettingsPagesTests: XCTestCase {
             try DemoApp.openEveryRow(in: page, of: app, named: entry.name, atLeast: entry.atLeast)
             app.terminate()
         }
+    }
+
+    func testDataAndAppsSaysOnEveryRowWhatHimawariMayDoWithIt() throws {
+        let app = DemoApp.launch("19-senses-1-overview")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "Data and Apps has no list")
+        let expected = [
+            ("日历", "只能看"), ("提醒事项", "能看能改"), ("健康", "只能看"), ("位置", "只能看"),
+            ("Gmail", "能看、能发"), ("GitHub", "能看能改"), ("Linear", "授权失效，要重新连接"),
+        ]
+        for (name, access) in expected {
+            let row = page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+            XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "\(name) is not listed")
+            XCTAssertTrue(row.label.contains(access), "\(name) does not say \(access): \(row.label)")
+        }
+        for name in ["通讯录", "照片", "剪贴板"] {
+            let row = page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+            XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "\(name) is not listed")
+            XCTAssertFalse(row.label.contains("能看") || row.label.contains("能改"), "\(name) is off or refused by iPhone but says Himawari may use it: \(row.label)")
+        }
+        for moved in ["分享", "Safari"] {
+            XCTAssertFalse(page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", moved)).firstMatch.exists, "\(moved) is still on Data and Apps")
+        }
+    }
+
+    func testConnectingAnAgentShowsTheAddressAndSaysWhenItWasCopied() throws {
+        let app = DemoApp.launch("next-3-her-connect-agent")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "https://himawari.example/api/mcp/v1")).firstMatch.waitForExistence(timeout: 10), "the page shows no address to copy")
+        for step in ["第 1 步", "第 2 步", "第 3 步"] {
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", step)).firstMatch.exists, "\(step) is missing")
+        }
+        XCTAssertFalse(app.buttons["已复制"].exists, "the page says copied before anything was copied")
+        app.buttons["复制"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["已复制"].firstMatch.waitForExistence(timeout: 5), "copying the address shows nothing")
+    }
+
+    func testTheAppPagesNeverOfferWhatIsAlreadyGrantedAndSayWhatDisconnectingDoes() throws {
+        let gmail = DemoApp.launch("next-3-her-gmail")
+        let disconnect = gmail.buttons["断开 Gmail"].firstMatch
+        XCTAssertTrue(disconnect.waitForExistence(timeout: 10), "the Gmail page has no way to disconnect")
+        XCTAssertTrue(gmail.buttons["添加邮箱账号"].firstMatch.exists, "the Gmail page has no way to add an account")
+        XCTAssertFalse(gmail.buttons["授权发邮件"].exists, "the Gmail page asks for sending although sending is already granted")
+        disconnect.tap()
+        XCTAssertTrue(gmail.sheets.firstMatch.waitForExistence(timeout: 5) || gmail.popovers.firstMatch.exists, "disconnecting does not ask first")
+        gmail.terminate()
+
+        let app = DemoApp.launch("next-3-her-app")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "能看能改")).firstMatch.waitForExistence(timeout: 10), "the app page does not say what Himawari may do")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "移除")).firstMatch.exists, "a built-in app offers to be removed")
     }
 
     func testTheAppearanceChoiceStartsOnSystemAndOnlyTheTappedChoiceIsSelected() throws {
