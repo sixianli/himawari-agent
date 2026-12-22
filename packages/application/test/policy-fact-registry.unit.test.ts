@@ -412,8 +412,7 @@ describe("tool action registry", () => {
       1,
     );
     expect(
-      () =>
-        new ToolActionRegistry([{ ...row, himawariSideOnly: true, outsideEffectUnknown: true }]),
+      () => new ToolActionRegistry([{ ...row, himawariSideOnly: true, outsideEffect: "judged" }]),
     ).toThrow(ToolActionRegistryError);
   });
 

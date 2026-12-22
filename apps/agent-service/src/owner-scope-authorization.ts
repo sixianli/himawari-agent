@@ -382,12 +382,11 @@ export class OwnerScopeAuthorization {
         ...(extras.intentParameters ? { parameters: extras.intentParameters } : {}),
       });
       if (confirmation?.confirmed) factCodes.push(POLICY_FACT_CODES.ownerIntentConfirmed);
-      const fileNotAskedFor = row.givesFile === true && !confirmation?.confirmed;
       const outsideEffect = confirmation?.outsideEffect ?? "not_judged";
       if (row.asksWithCard && outsideEffect === "possible") return CARD_WANTED_DECISION;
-      if (row.outsideEffectUnknown && !fileNotAskedFor && outsideEffect === "none")
+      if (row.outsideEffect && outsideEffect === "none")
         factCodes.push(POLICY_FACT_CODES.outsideEffectNone);
-      else if (row.outsideEffectUnknown) {
+      else if (row.outsideEffect) {
         factCodes.push(POLICY_FACT_CODES.outsideEffectUnknown);
         id = idWith(ALWAYS_ASK_INTENT_PREFIX);
       }
