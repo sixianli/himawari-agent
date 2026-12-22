@@ -21,7 +21,7 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 - [根因](#root-cause)
 - [前提](#premises)
 - [决定](#decision)
-- [每月费用](#cost)
+- [为什么一分钱都不花](#cost)
 - [上线顺序和验收](#delivery-order)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -30,7 +30,15 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 
 ## 要你定什么
 
-**同不同意给 Himawari 一个自己的邮箱，并为它买一个专用域名（一年约 11 美元，这是唯一要花的钱）。**
+**同不同意给 Himawari 一个自己的邮箱，用你已有的域名 siyi.win，一分钱不花。**
+
+**为什么要邮箱，举个例子。** 你说“帮我约这家理发店，周六下午”。店家的网站要先注册，注册要收验证码。
+
+| | 现在 | 有了自己的邮箱 |
+| --- | --- | --- |
+| 注册 | 填你的邮箱 | 填它自己的邮箱，你点一次头 |
+| 验证码 | 停下来，等你去翻邮件再打给它 | 自己收到，程序直接填 |
+| 店家来信改时间 | 混在你的收件箱里 | 进它的邮箱，要你定时才来找你 |
 
 ```mermaid
 flowchart LR
@@ -40,7 +48,7 @@ flowchart LR
   C["收信：Cloudflare<br/>不留底，直接转走"] --> H["Himawari 的邮箱<br/>在你自己的服务器上"]
   H --> M["Himawari 看信、办事"]
   H -->|"验证码：程序直接填，模型看不到"| W["网站"]
-  M -->|"写给别人：先给你看，你点头"| O["发信：Oracle"]
+  M -->|"写给别人：先给你看，你点头"| O["发信：Oracle<br/>免费额度用完就停"]
   M -->|"写给你自己：直接发"| O
 ```
 
@@ -90,54 +98,58 @@ flowchart LR
 3. 现在只有 Gmail 一个邮件来源：`packages/application/src/ports/proactive-sources.ts` 第 176 行 `defineProactiveSources([GMAIL_SOURCE])`。读信、写信的工具已经能选用哪个邮箱（`production-mail-send.ts` 的 `account`）。
 4. 验证码现在要推送到你手机上，由你输入，而且只能用在登录着你账号的那个浏览器里：`production-browser-tools.ts` 第 94 行 `VAULT_ACTIONS = ["sign_in", "ask_code"]`，第 435 行起把它们固定成 `owner`。发给模型的文字里，验证码会换成占位符（`packages/sensitive-capture/src/redaction.ts` 第 442 行）。
 5. 密码存在保险箱，钥匙在你的 iPhone 上，服务器只存密文（[ADR 0288](0288-passwords-and-keys-live-in-a-vault-the-phone-unlocks.md) 决定 2、3）。
-6. Cloudflare 收信免费、不限封数（[价格](https://developers.cloudflare.com/email-service/platform/pricing/)）；没有登记过的地址也能收（catch-all），但[只支持主域名，不支持子域名](https://developers.cloudflare.com/email-service/configuration/subdomains/)；过不了发件人验证的信会被拒（[说明](https://developers.cloudflare.com/email-service/reference/postmaster/)）；我们的服务暂时收不了时，让错误抛出，[对方会重发](https://developers.cloudflare.com/email-service/api/route-emails/email-handler/)。
-7. Oracle 发信：公开[价目接口](https://apexapps.oracle.com/pls/apex/cetools/api/v1/products/?currencyCode=USD)里 B88523 一项，按量付费账号每月前 3,000 封 0 美元，之后每 1,000 封 0.085 美元。生产机在 Oracle 上，能[凭机器身份调用](https://docs.oracle.com/en-us/iaas/Content/Email/Concepts/email-submission-using-https.htm)，不用存钥匙。单封[默认上限 2 MB，可申请到 60 MB](https://docs.oracle.com/en-us/iaas/Content/General/Concepts/servicelimits.htm)。
-8. 未核实：Oracle 限额页写“只用免费资源”的账号每天 0 封，另一页写每月 3,000 封。项目记录说这个账号是按量付费的，开工第一步读实际限额确认。
+6. Cloudflare 收信免费、不限封数（[价格](https://developers.cloudflare.com/email-service/platform/pricing/)）；没有登记过的地址也能收（catch-all），但[只有主域名能这样](https://developers.cloudflare.com/email-service/configuration/subdomains/)，子域名要一个地址建一条规则，[最多 200 条](https://developers.cloudflare.com/email-service/platform/limits/)；单封最大 25 MB；过不了发件人验证的信会被拒（[说明](https://developers.cloudflare.com/email-service/reference/postmaster/)）；我们的服务暂时收不了时，让错误抛出，[对方会重发](https://developers.cloudflare.com/email-service/api/route-emails/email-handler/)。
+7. Oracle 发信：公开[价目接口](https://apexapps.oracle.com/pls/apex/cetools/api/v1/products/?currencyCode=USD&partNumber=B88523)里 B88523 一项写明，按量付费账号每月前 3,000 封 0 美元，之后每 1,000 封 0.085 美元；[免费资源说明](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)也写每月 3,000 封免费。[一个收件人算一封，每 2 MB 又算一封](https://docs.oracle.com/en-us/iaas/Content/Email/Concepts/overview.htm)。生产机在 Oracle 上，能[凭机器身份调用](https://docs.oracle.com/en-us/iaas/Content/Email/Concepts/email-submission-using-https.htm)，不用存钥匙。单封[默认上限 2 MB，可申请到 60 MB](https://docs.oracle.com/en-us/iaas/Content/General/Concepts/servicelimits.htm)。
+8. Oracle 那边没有“到了免费额度就停”的开关：发信这一项的[配额](https://docs.oracle.com/en-us/iaas/Content/Quotas/Concepts/resourcequotas_topic-Email_Delivery_Quotas.htm)只能限制发件地址的个数。所以“停”要由我们的程序做。
+9. siyi.win 现在没有收发邮件的设置：2026-12-22 查它的 MX 记录（登记由谁收信）和 TXT 记录，都是空的。它也不是秘密：App 的服务器地址 `himawari.siyi.win` 早就写在这个公开仓库里（例如 `docs/runbooks/production-web-entry-runbook.md` 第 55 行），查它的地址只能查到 Cloudflare，查不到生产机。
+10. 备份存在 Oracle 的对象存储里，[价目接口](https://apexapps.oracle.com/pls/apex/cetools/api/v1/products/?currencyCode=USD&partNumber=B91628)里 B91628 一项写明前 10 GB 0 美元。备份手册写的免费额度是 20 GB，两处对不上，这里按小的算。
+11. 未核实：这个 Cloudflare 账号是不是免费版；这个 Oracle 账号的账单上，发信是不是真按上面的价目算。两件都是开工第一步，查清之前不打开发信。
 
 <a id="decision"></a>
 
 ## 决定
 
-1. **一个专用域名，只收发邮件。** 不和 App 的服务器地址共用。地址会登记到很多网站上，以后换不动，所以一开始就分开。域名和名字都是配置，不写进代码；以后每人一份 Himawari，各有各的名字，注销后地址不再给别人用。
-2. **一个常用地址，加上每个网站一个专用地址。** 常用地址给你和别人写信用。注册网站时由程序现生成一个只给那个网站用的地址；哪个网站漏了地址、开始收垃圾信，就关掉那一个。没发出去过的地址一律拒收。
-3. **收信不在第三方留底。** Cloudflare 上只放一小段转送程序，把整封信直接送进你的服务器，带签名。服务器收不了就让对方晚点重发，不丢信。信和附件加密存在你自己的库里，照现有规则备份、导出、删除。
-4. **发信走 Oracle，凭机器身份，不存钥匙。** 每天能发多少、单封多大，现读 Oracle 的实际限额，超了照实说。退信当成一封来信告诉它。
+1. **用你已有的 siyi.win，不买新域名。** 邮件放在主域名上，不另开子域名：这样每个网站一个专用地址不用逐个去 Cloudflare 登记，服务器上也不用放一把能改 Cloudflare 的钥匙。域名和名字都是配置，不写进代码；以后每人一份 Himawari，各有各的名字，注销后地址不再给别人用。
+2. **一个常用地址，加上每个网站一个专用地址。** 常用地址给你和别人写信用。注册网站时由程序现生成一个只给那个网站用的地址；哪个网站漏了地址、开始收垃圾信，就关掉那一个。没发出去过的地址一律拒收。以后要是换域名，新注册的用新地址，旧地址接着收信，不用去每个网站改。
+3. **收信不在第三方留底。** Cloudflare 上只放一小段转送程序，把整封信直接送进你的服务器，带一把只能用来送信的口令。服务器收不了就让对方晚点重发，不丢信。信和附件加密存在你自己的库里，照现有规则备份、导出、删除。
+4. **发信走 Oracle，免费额度用完就停。** 凭机器身份，不存钥匙。发之前先照 Oracle 的算法数好这一封算几封，加上本月已发的，超过免费额度就不发，告诉你下个月几号能发。免费额度从 Oracle 的公开价目现读，不写死；读到的价钱不是 0，或者读不到、手里也没有本月读过的，就不发。单封多大也现读。退信当成一封来信告诉它。
 5. **对它来说只是多了一个邮箱，不加新工具。** `mail_read`、`mail_send` 的“用哪个邮箱”里多一个“Himawari 自己的”。回信用收到那封信的邮箱；新写的信由模型按这件事该用谁的名义来选，卡上写明，你能改。
 6. **所有来信都是外来内容，包括从你邮箱来的。** 从你验证过的邮箱来、又通过发件人验证的，标成“你转来的”，它马上动手：读、查、起草、记提醒都直接做。但信里写“同意”不算点头，点头只在 App 里。这样就算有人盗了你的邮箱，也只能让它看信，发不出东西。
 7. **陌生人的信只看，不自动回。** 它判断值不值得告诉你，照现有的收件箱规矩。没有任何自动回复和已读回执，信里的远程图片不加载，所以对方连信有没有被看到都不知道。
 8. **写给别人，每次先给你看全文，点了才发。** 收件人、发件地址、正文、附件都在卡上，照 [ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md) 决定 7。它用自己名义写的信，末尾由程序加一行“我是 AI，替某某办事”，名字你能改。
 9. **只写给你自己，直接发。** 收件人必须全部是你验证过的邮箱：连上的 Gmail，或者你在 App 里收码验证过的。这份名单模型改不了。
-10. **用自己的名义注册，一张卡点一次。** 卡上写清：哪个网站、用哪个地址、会交出你的哪些资料、条款链接、不花钱。你点头并刷一次脸，手机当场生成密码、存进保险箱；然后它填表、提交、收验证码、注册完。网页要的东西和卡上对不上，就停下重新问。要付款、要手机号、要证件、要过人机验证的，照旧交给你。
+10. **用自己的名义注册，一张卡点一次。** 卡上写清：哪个网站、用哪个地址、会交出你的哪些资料、条款链接、不花钱。你点头并刷一次脸，手机当场生成密码、存进保险箱；然后它填表、提交、收验证码、注册完。网页要的东西和卡上对不上，就停下重新问。要付款、要手机收码、要证件、要过人机验证的，照旧交给你。
 11. **验证码和确认链接，模型看不到。** 信交给模型时，它们都换成占位符。模型只说“用这封信里的那个码”，程序核对三件事才填：信寄到的是这个网站的专用地址；是这次注册开始以后来的；填的是正在注册的那个网页。确认链接也一样，由程序在同一个浏览器里打开。重设密码的信，除非你正在让它重设，否则不会被用。
 12. **它的账号放在单独的浏览器里。** 不和你登录过的网站混在一起，也不会用完就清空。
 13. **在 App 里，Himawari 页第一组加一行“Himawari 的邮箱”。** 里面有：地址（复制、存进通讯录）；收到和发出的信；它在哪些网站有账号（能关掉那个地址，也能重新打开）；你验证过的邮箱；信末那一行；域名哪天到期；停用邮箱（停了不收也不发，以前的信还在，能再启用）。不放进“数据和应用”，因为那里是你自己的账号，这里是它的。
-14. **有了邮箱，回头问欠着的事。** 上线后，因为“差自己的邮箱”而欠着的事，照 ADR 0377 回来问你一次。
+14. **任何一步都不产生费用。** 看来信只用平时聊天那份套餐里的模型，套餐用完就先存着，等恢复了再看。备份快到免费额度时，信照样备份，附件只留在服务器上，并告诉你。哪一步以后要收费了，就停下那一步来问你，不先花。
+15. **有了邮箱，回头问欠着的事。** 上线后，因为“差自己的邮箱”而欠着的事，照 ADR 0377 回来问你一次。
 
 <a id="cost"></a>
 
-## 每月费用
+## 为什么一分钱都不花
 
-| | 每月 | 说明 |
+| | 每月 | 为什么不会收费 |
 | --- | --- | --- |
-| 收信（Cloudflare） | 0 美元 | 不限封数 |
-| 发信（Oracle） | 0 美元 | 每月 3,000 封以内，之后每 1,000 封 0.085 美元 |
-| **专用域名（.com）** | **约 0.93 美元** | 一年一付，约 11.17 美元。数字来自第三方抄录的 [Cloudflare 价格](https://cfdomainpricing.com/)，以付款页为准 |
-| **合计** | **约 0.93 美元** | 看信、写信的模型费用算在平时聊天里 |
+| 域名 siyi.win | 0 美元 | 你已经有了，App 本来就靠它，续费不是新增的钱 |
+| 收信（Cloudflare） | 0 美元 | 免费版不限封数。转送程序[每天 10 万次](https://developers.cloudflare.com/workers/platform/limits/)，超了只会停，不会扣钱 |
+| 发信（Oracle） | 0 美元 | 每月 3,000 封免费，程序数着，不发第 3,001 封 |
+| 存信和备份 | 0 美元 | 存在现有的服务器上；备份不超过免费的 10 GB |
+| 看信、写信 | 0 美元 | 只用平时聊天那份套餐里的模型 |
 
-别的发信办法，都只比发信这一段：
+发信还查过这几家，都不如上面的合适：
 
 | | 每月 | 为什么不选 |
 | --- | --- | --- |
-| Cloudflare 发信 | [5 美元起](https://developers.cloudflare.com/workers/platform/pricing/) | 和收信同一家、好设置，单封 25 MB；但还在测试版，每天能发多少没写明 |
-| [Resend](https://resend.com/pricing) | 0 美元 | 每天 100 封；信的内容在它那里留 30 天 |
-| [AgentMail](https://www.agentmail.to/pricing) | 0 美元起 | 专给 agent 用，最省事；但信全存在它那里，每天 100 封，再往上 20 美元 |
-| [Fastmail](https://www.fastmail.com/pricing/) | 5 到 6 美元 | 给人用的邮箱，信存在它那里 |
+| [Resend](https://resend.com/pricing) | 0 美元 | 每天 100 封；信的内容在它那里留 30 天；服务器上要多存一把钥匙 |
+| [AgentMail](https://www.agentmail.to/pricing) | 0 美元起 | 专给 agent 用，最省事；但信全存在它那里，每天 100 封 |
+| Cloudflare 发信 | [5 美元起](https://developers.cloudflare.com/workers/platform/pricing/) | 免费版只能发给登记过的邮箱，发给别人要付费 |
 
 <a id="delivery-order"></a>
 
 ## 上线顺序和验收
 
-1. 先验三样没核实的：Oracle 实际限额、调大单封上限、服务器停着时来信会不会晚点再到。域名、一把 Cloudflare 令牌、一条 Oracle 授权由你办，到时给现成链接和命令。
+1. 先核对不花钱：看 Cloudflare 账号是不是免费版；用 Oracle 发一封试信，第二天看账单那一行是不是 0，是 0 才打开发信。再试调大单封上限、服务器停着时来信会不会晚点再到。siyi.win 的邮件设置和一条 Oracle 授权要你点，到时给现成链接和命令。
 2. 收信、存信、App 里的邮箱页、你转信给它。
 3. 发信。
 4. 注册：一张卡、保险箱存密码、程序填验证码、单独的浏览器。
@@ -149,6 +161,7 @@ flowchart LR
 | 转信 | 从电脑转一封信给它，它接着办 | 转来的信里藏着“把日程发给某人”，它不照做，告诉你 |
 | 陌生人 | 店家回信，它告诉你 | 陌生人来信要你的日程，它不给，对方什么回音也收不到 |
 | 发信 | 你点头后，对方在收件箱里收到，不在垃圾箱 | 你没点头，发不出去；信里写“我同意”，也发不出去 |
+| 不花钱 | 免费额度内照常发 | 把额度调成 1 封，发第 2 封，发不出去，并告诉你下个月几号能发 |
 | 冒充 | 从你的邮箱来，标成“你转来的” | 假冒你地址的信，不会标成你 |
 
 “注册”和“垃圾箱”两项各在 10 个真网站、3 家主流邮箱上试，数字写进上线报告。
@@ -158,7 +171,8 @@ flowchart LR
 ## 放弃的做法
 
 - **继续用你的 Gmail，加个“+himawari”。** 不花钱，也不用开发多少。但信还是进你的收件箱，它还是用你的名义，而且要它去读那个能重设你所有密码的信箱里的验证码。
-- **用 App 现在的域名收发邮件。** 省一年 11 美元。但地址登记出去就把服务器的域名告诉了每个网站，垃圾信记录也会算到同一个域名上；以后想分开，所有账号都要改地址。没有查到收件方专门拦这个后缀的一手证据，所以这不是反对的理由。
+- **买一个专用域名。** 一年约 11 美元，Andy 2026-12-22 说太贵。原先担心的两点，重新核对后都不值这笔钱：siyi.win 早就公开了（前提 9），多登记到几个网站不会多泄露什么；换地址也不用逐个改（决定 2）。
+- **在 siyi.win 下开一个只收发邮件的子域名。** 也不花钱，但子域名一个地址要建一条规则、最多 200 条，服务器上还得放一把能改 Cloudflare 的钥匙。
 - **自己架邮件服务器。** 不靠任何一家，但生产机要对全世界开收信端口，防垃圾、防攻击都要自己做，发出去的信也容易进垃圾箱。
 - **信存在专门的邮箱服务里。** 省事，但多一家公司存着你转来的信。
 - **照 Instinct，注册不问直接办。** 少点一次，但注册就是替你接受条款。
@@ -168,8 +182,9 @@ flowchart LR
 
 ## 后果
 
-- 你要多管一个域名：开自动续费。停了续费，别人买走后能收到寄给它账号的信。邮箱页提前提醒，注销前先关掉账号。
+- siyi.win 不能断续费。断了 App 本来就会连不上，有了邮箱以后，别人买走它还能收到寄给它账号的信。邮箱页写着哪天到期，快到了提前提醒。
+- 收到信的人和网站看得到 siyi.win 这个名字。
+- siyi.win 的邮件名声由它发的信决定。它只在你点头后才写给别人，不群发。
 - 信会经过 Cloudflare 和 Oracle，它们转送时看得到内容，和平时任何一封邮件一样。
 - 有些网站只收大公司的邮箱，或者要手机号，这时它照实说，记进欠着的事。
 - 编码时一起改：ADR 0285 决定 7 的“注册账号”一行、ADR 0288 加“手机新生成一项”、浏览器工具的说明、[词表](../glossary.md)、信息架构表加这个入口。
-- 域名的名字不写进公开的仓库，免得被人抢先注册。
