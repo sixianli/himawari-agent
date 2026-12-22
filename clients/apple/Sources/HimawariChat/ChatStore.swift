@@ -95,7 +95,7 @@ public final class ChatStore {
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var retryFailures = 0
     @ObservationIgnored private var createdRevisions: [String: Int] = [:]
-    @ObservationIgnored private var pendingTextRefs: Set<String> = []
+    @ObservationIgnored private var textLoads: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var executionLoads = ReloadGate<String>()
     @ObservationIgnored private var executionShownThrough: [String: Int] = [:]
     @ObservationIgnored private var executionsLoadedAfterEnd: Set<String> = []
@@ -1001,12 +1001,21 @@ public final class ChatStore {
     }
 
     private func loadTexts(_ refs: [String]) async {
-        let missing = Array(Set(refs).subtracting(texts.keys).subtracting(pendingTextRefs)).sorted()
-        guard !missing.isEmpty else { return }
-        pendingTextRefs.formUnion(missing)
-        defer { pendingTextRefs.subtract(missing) }
+        let wanted = Set(refs).subtracting(texts.keys)
+        let underway = wanted.compactMap { textLoads[$0] }
+        let missing = wanted.filter { textLoads[$0] == nil }.sorted()
+        if !missing.isEmpty {
+            let load = Task { await fetchTexts(missing) }
+            for ref in missing { textLoads[ref] = load }
+            await load.value
+        }
+        for load in Set(underway) { await load.value }
+    }
+
+    private func fetchTexts(_ refs: [String]) async {
+        defer { for ref in refs { textLoads[ref] = nil } }
         do {
-            let resolved = try await api.texts(for: missing)
+            let resolved = try await api.texts(for: refs)
             if resolved.contains(where: { texts[$0.key] != $0.value }) {
                 await AnswerText.prepare(Array(resolved.values))
                 texts.merge(resolved) { _, new in new }

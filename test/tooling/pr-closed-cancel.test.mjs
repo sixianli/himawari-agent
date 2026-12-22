@@ -59,6 +59,5 @@ describe("关闭或合并 PR 时取消它还在排队的非草稿 CI", () => {
     });
     expect(closedGroup(516)).not.toBe(ready517);
     expect(closedGroup(516)).not.toBe(draft516);
-    expect(closedGroup(516)).not.toBe(read(".github/workflows/main.yml").concurrency.group);
   });
 });

@@ -225,6 +225,9 @@ struct DeveloperBlocks: View {
             LabeledContent(pair.key) {
                 Text(pair.value).foregroundStyle(pair.valueTone.color)
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(Text(pair.key))
+            .accessibilityValue(Text(pair.value))
         case .scatter(let scatter):
             DeveloperScatterView(scatter: scatter)
         case .stack(let stack):
@@ -852,8 +855,38 @@ struct DeveloperScatterView: View {
             }
         }
         .frame(height: DesignTokens.Size.chartHeight)
-        .accessibilityLabel(M.developerScatterHint)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(M.developerScatterTitle))
+        .accessibilityValue(Text(spoken))
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: step(by: 2 * half)
+            case .decrement: step(by: -2 * half)
+            @unknown default: break
+            }
+        }
         .accessibilityIdentifier("developer.scatter")
+    }
+
+    private var spoken: String {
+        if let picked { return span(around: picked) }
+        return M.developerScatterSpoken(
+            range: M.developerTimelineRange(from: DeveloperFormat.stamp(scatter.from), to: DeveloperFormat.stamp(scatter.to)),
+            count: scatter.points.count,
+            slow: scatter.points.filter { $0.ms > scatter.thresholdMs }.count,
+            seconds: Int(threshold))
+    }
+
+    private func span(around picked: Int64) -> String {
+        M.developerScatterSpan(
+            from: DeveloperFormat.stamp(max(scatter.from, picked - half)),
+            to: DeveloperFormat.stamp(min(scatter.to, picked + half)),
+            count: hits.count)
+    }
+
+    private func step(by change: Int64) {
+        let next = picked.map { $0 + change } ?? (change > 0 ? scatter.from + half : scatter.to - half)
+        picked = min(scatter.to - half, max(scatter.from + half, next))
     }
 
     private func pick(_ location: CGPoint, proxy: ChartProxy, box: GeometryProxy) {
@@ -874,10 +907,7 @@ struct DeveloperScatterView: View {
     private func summary(around picked: Int64) -> some View {
         let hits = hits
         HStack {
-            Text(M.developerScatterSpan(
-                from: DeveloperFormat.stamp(max(scatter.from, picked - half)),
-                to: DeveloperFormat.stamp(min(scatter.to, picked + half)),
-                count: hits.count))
+            Text(span(around: picked))
             Spacer()
             Button(M.developerScatterClear) { self.picked = nil }
                 .buttonStyle(.pressable)
@@ -1157,7 +1187,7 @@ struct DeveloperInstantField: View {
     @Binding var date: Date
 
     var body: some View {
-        Section(title) {
+        Section {
             DatePicker(title, selection: $date, displayedComponents: [.date, .hourAndMinute])
                 .labelsHidden()
             Picker(M.developerRangeSecond, selection: Binding(
@@ -1169,6 +1199,8 @@ struct DeveloperInstantField: View {
             )) {
                 ForEach(0..<60, id: \.self) { Text(String(format: "%02d", $0)).tag($0) }
             }
+        } header: {
+            Text(title).foregroundStyle(Color.hmMuted)
         }
     }
 }
@@ -1316,15 +1348,17 @@ struct DeveloperContextRows: View {
         }
         .accessibilityElement(children: .combine)
         ForEach(Array(context.parts.enumerated()), id: \.offset) { index, part in
+            let row = DeveloperContextRow(
+                swatch: part.swatch, name: part.name, count: part.count, mark: part.mark,
+                tokens: part.tokens, share: part.share,
+                chevron: .chevronDown, flipped: expanded.contains(index))
             Button {
                 if expanded.contains(index) { expanded.remove(index) } else { expanded.insert(index) }
             } label: {
-                DeveloperContextRow(
-                    swatch: part.swatch, name: part.name, count: part.count, mark: part.mark,
-                    tokens: part.tokens, share: part.share,
-                    chevron: .chevronDown, flipped: expanded.contains(index))
+                row
             }
-            .accessibilityValue(expanded.contains(index) ? M.developerExpanded : M.developerCollapsed)
+            .accessibilityLabel(Text(row.spokenName))
+            .accessibilityValue(Text(row.spokenState))
             if expanded.contains(index) {
                 if let facts = part.facts {
                     ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
@@ -1342,16 +1376,18 @@ struct DeveloperContextRows: View {
                     if item.items.isEmpty {
                         DeveloperContextItemRow(item: item, swatch: part.swatch, depth: 1)
                     } else {
+                        let row = DeveloperContextRow(
+                            swatch: nil, name: item.name, count: nil, note: item.note, mark: item.mark,
+                            tokens: item.tokens, share: item.share,
+                            chevron: .chevronDown, flipped: expandedItems.contains(key),
+                            depth: 1, width: item.width, barSwatch: part.swatch)
                         Button {
                             if expandedItems.contains(key) { expandedItems.remove(key) } else { expandedItems.insert(key) }
                         } label: {
-                            DeveloperContextRow(
-                                swatch: nil, name: item.name, count: nil, note: item.note, mark: item.mark,
-                                tokens: item.tokens, share: item.share,
-                                chevron: .chevronDown, flipped: expandedItems.contains(key),
-                                depth: 1, width: item.width, barSwatch: part.swatch)
+                            row
                         }
-                        .accessibilityValue(expandedItems.contains(key) ? M.developerExpanded : M.developerCollapsed)
+                        .accessibilityLabel(Text(row.spokenName))
+                        .accessibilityValue(Text(row.spokenState))
                         if expandedItems.contains(key) {
                             ForEach(Array(item.items.enumerated()), id: \.offset) { _, child in
                                 DeveloperContextItemRow(item: child, swatch: part.swatch, depth: 2)
@@ -1408,6 +1444,12 @@ struct DeveloperContextRow: View {
     var width: Double? = nil
     var barSwatch: String? = nil
 
+    var spokenName: String { M.spokenList([name, count, note]) }
+    var spokenNumbers: String {
+        M.spokenList([mark.map(M.developerContextMark), M.developerContextTokens(tokens), M.developerContextShare(share)])
+    }
+    var spokenState: String { M.spokenList([spokenNumbers, flipped ? M.developerExpanded : M.developerCollapsed]) }
+
     var body: some View {
         HStack(spacing: SL.rowGap) {
             if let swatch {
@@ -1463,6 +1505,8 @@ struct DeveloperContextRow: View {
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(spokenName))
+        .accessibilityValue(Text(spokenNumbers))
     }
 
     @ViewBuilder private func title(_ count: String) -> some View {

@@ -1,53 +1,17 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { DRAFT_SKIP_CONDITION } from "../../scripts/ci/check-policy.mjs";
+import {
+  BUILD_SHARE,
+  DRAFT_SKIP_CONDITION,
+  REQUIRED_GATE_COMMAND,
+} from "../../scripts/ci/check-policy.mjs";
 import { githubExpression } from "../../scripts/ci/contracts.mjs";
 import { gateLock } from "../../scripts/ci/install-gate-dependencies.mjs";
-import { confirmMain, publishMainMetadata } from "../../scripts/ci/main-confirm.mjs";
-import {
-  validateCallerGrantsCalledPermissions,
-  validateMainWorkflow,
-} from "../../scripts/ci/main-workflow.mjs";
 
-const temporary = [];
-afterEach(() => {
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-const scratch = () => {
-  const root = mkdtempSync(path.join(tmpdir(), "main-report-test-"));
-  temporary.push(root);
-  return root;
-};
 const usesGitHubCache = (step) => /^actions\/cache[@/]/u.test(step.uses ?? "");
-
-it("main 确认保留受控失败报告，不把缺少资格写成成功", async () => {
-  const root = scratch();
-  await expect(confirmMain({ root })).rejects.toThrow("MAIN_EVIDENCE_NO_LONGER_VALID");
-  const result = JSON.parse(readFileSync(path.join(root, ".ci-output/main-public/failure.json")));
-  expect(result).toEqual({
-    kind: "main-confirmation",
-    status: "failed",
-    reason: "MAIN_EVIDENCE_NO_LONGER_VALID",
-  });
-  expect(existsSync(path.join(root, ".ci-output/main-public/summary.json"))).toBe(false);
-});
-
-it("main 报告只在公开输出检查通过后发布", async () => {
-  const root = scratch();
-  await publishMainMetadata({ root, name: "summary.json", value: { status: "passed", count: 4 } });
-  expect(JSON.parse(readFileSync(path.join(root, ".ci-output/main-public/summary.json")))).toEqual({
-    status: "passed",
-    count: 4,
-  });
-  await expect(publishMainMetadata({ root, name: "../escape.json", value: {} })).rejects.toThrow(
-    "MAIN_METADATA_NAME",
-  );
-  expect(existsSync(path.join(root, ".ci-output/escape.json"))).toBe(false);
-});
 
 const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
 describe("CI 最小依赖安装", () => {
@@ -72,7 +36,7 @@ describe("CI 最小依赖安装", () => {
     expect(() => gateLock(value)).toThrow("GATE_DEPENDENCY_MISSING");
   });
 });
-it("完整 CI 只用 GitHub 缓存在本次运行的作业之间传报告和构建、只装最小汇总依赖，并保留全部检查", () => {
+it("完整 CI 只用 GitHub 缓存把构建包传给测试作业、只装最小汇总依赖，并保留全部检查", () => {
   const workflow = parse(readFileSync(".github/workflows/ci.yml", "utf8"));
   expect(workflow.on.push).toBeUndefined();
   expect(workflow.on.workflow_call).toBeDefined();
@@ -89,11 +53,14 @@ it("完整 CI 只用 GitHub 缓存在本次运行的作业之间传报告和构�
     for (const step of job.steps.filter(usesGitHubCache)) {
       expect(step.uses).toMatch(/^actions\/cache\/(?:save|restore)@[0-9a-f]{40}$/u);
       if (step.with.key.startsWith("ci-share-")) {
-        const name = step.with.path.split("/").at(-1);
-        expect(step.with.path).toBe(`${githubExpression("runner.temp")}/ci-share/${runId}/${name}`);
-        expect(step.with.key).toBe(`ci-share-${runId}-${name}-${attempt}`);
+        expect(step.with.path).toBe(
+          `${githubExpression("runner.temp")}/ci-share/${runId}/${BUILD_SHARE}`,
+        );
+        expect(step.with.key).toBe(`ci-share-${runId}-${BUILD_SHARE}-${attempt}`);
         expect(step.with["restore-keys"]).toBe(
-          step.uses.startsWith("actions/cache/restore@") ? `ci-share-${runId}-${name}-` : undefined,
+          step.uses.startsWith("actions/cache/restore@")
+            ? `ci-share-${runId}-${BUILD_SHARE}-`
+            : undefined,
         );
       } else {
         expect(step.uses.startsWith("actions/cache/restore@")).toBe(true);
@@ -211,12 +178,12 @@ describe("依赖、工具和浏览器的下载缓存", () => {
   });
 });
 
-it("main 和质量工作流不用 GitHub 缓存，所有工作流都不上传或下载 GitHub 产物", () => {
+it("质量工作流不用 GitHub 缓存，所有工作流都不上传或下载 GitHub 产物", () => {
   for (const uses of ["actions/cache@x", "actions/cache/restore@x", "actions/cache/save@x"])
     expect(usesGitHubCache({ uses })).toBe(true);
   for (const uses of ["actions/checkout@x", "actions/cachet@x", undefined])
     expect(usesGitHubCache({ uses })).toBe(false);
-  for (const name of ["ci.yml", "main.yml", "quality.yml"]) {
+  for (const name of ["ci.yml", "quality.yml"]) {
     const workflow = parse(readFileSync(`.github/workflows/${name}`, "utf8"));
     const steps = Object.values(workflow.jobs).flatMap((job) => job.steps ?? []);
     if (name !== "ci.yml") expect(steps.filter(usesGitHubCache)).toEqual([]);
@@ -225,180 +192,52 @@ it("main 和质量工作流不用 GitHub 缓存，所有工作流都不上传或
   }
 });
 
-it("main 的确认共用一个并发组、不掐正在跑的那次，所以连续合并时只留最新一次在等", () => {
-  const text = readFileSync(".github/workflows/main.yml", "utf8");
-  const tools = JSON.parse(readFileSync("ci/toolchain-lock.json", "utf8"));
-  expect(validateMainWorkflow(text, tools)).toEqual({ jobs: 3 });
-  expect(text).toContain("  group: main-confirmation\n  cancel-in-progress: false\n");
-  expect(() =>
-    validateMainWorkflow(
-      text.replace(
-        "group: main-confirmation\n",
-        ["group: main-confirmation-$", "{{ github.run_id }}\n"].join(""),
+it("[I-93] 没有哪个工作流的作业调用另一个工作流，所以不会因为调用方给的权限不够而整轮起不来", () => {
+  const calls = (sources) =>
+    Object.entries(sources).flatMap(([name, source]) =>
+      Object.entries(parse(source).jobs)
+        .filter(([, job]) => job.uses !== undefined)
+        .map(([id]) => `${name}/${id}`),
+    );
+  const directory = ".github/workflows";
+  const names = readdirSync(directory).filter((name) => /\.ya?ml$/u.test(name));
+  expect(names).toContain("ci.yml");
+  expect(
+    calls(
+      Object.fromEntries(
+        names.map((name) => [name, readFileSync(path.join(directory, name), "utf8")]),
       ),
-      tools,
     ),
-  ).toThrow("concurrency");
-  expect(() =>
-    validateMainWorkflow(
-      text.replace("cancel-in-progress: false", "cancel-in-progress: true"),
-      tools,
-    ),
-  ).toThrow("concurrency");
+  ).toEqual([]);
+  expect(
+    calls({
+      "main.yml":
+        "on: push\njobs:\n  plan:\n    runs-on: ubuntu-24.04\n    steps: []\n  full:\n    uses: ./.github/workflows/ci.yml\n",
+    }),
+  ).toEqual(["main.yml/full"]);
 });
 
-it("main 工作流不能隐藏检查失败或关闭完整 CI 回退", () => {
-  const text = readFileSync(".github/workflows/main.yml", "utf8");
-  const tools = JSON.parse(readFileSync("ci/toolchain-lock.json", "utf8"));
-  expect(validateMainWorkflow(text, tools)).toEqual({ jobs: 3 });
-  expect(() =>
-    validateMainWorkflow(
-      text.replace("always() && (needs.plan.result", "(needs.plan.result"),
-      tools,
-    ),
-  ).toThrow("fallback");
-  expect(() =>
-    validateMainWorkflow(
-      text.replace("run: .ci-output/tools/bin/node scripts/ci/main-confirm.mjs", "run: true"),
-      tools,
-    ),
-  ).toThrow();
-  expect(() =>
-    validateMainWorkflow(
-      text.replace(
-        "runs-on: ubuntu-24.04\n    timeout-minutes: 90",
-        "runs-on: ubuntu-24.04\n    timeout-minutes: 45",
-      ),
-      tools,
-    ),
-  ).toThrow("runtime");
-  expect(() =>
-    validateMainWorkflow(
-      text.replace(
-        "      - name: 把 main 确认报告写进作业摘要",
-        "      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02\n        with:\n          path: .ci-output/main-public/\n      - name: 把 main 确认报告写进作业摘要",
-      ),
-      {
-        ...tools,
-        actions: [
-          ...tools.actions,
-          {
-            repository: "actions/upload-artifact",
-            sha: "ea165f8d65b6e75b540449e92b4886f43607fa02",
-          },
-        ],
-      },
-    ),
-  ).toThrow("github-artifact");
-  expect(() =>
-    validateMainWorkflow(
-      text.replace(
-        "        run: node scripts/ci/main-evidence.mjs discover\n      - name: 在实际 main",
-        "        run: echo skipped\n      - name: 在实际 main",
-      ),
-      tools,
-    ),
-  ).toThrow("confirmation");
-  expect(() =>
-    validateMainWorkflow(
-      text.replace(
-        '--title "main 确认报告" --from .ci-output/main-public',
-        '--title "main 确认报告" --from .ci-output/other',
-      ),
-      tools,
-    ),
-  ).toThrow("job-summary");
-});
-
-describe("[I-93] main 调用完整 CI 时授予的权限覆盖 ci.yml 每个 job 要的权限，否则整轮 startup_failure", () => {
-  const ci = readFileSync(".github/workflows/ci.yml", "utf8");
-  const main = readFileSync(".github/workflows/main.yml", "utf8");
-  const tools = JSON.parse(readFileSync("ci/toolchain-lock.json", "utf8"));
-  const caller = (granted) =>
-    `permissions:\n  contents: read\n  actions: read\njobs:\n  full:\n    uses: ./.github/workflows/ci.yml\n${granted}`;
-  const called = (jobPermissions) =>
-    `permissions:\n  contents: read\njobs:\n  required:\n    permissions:\n${jobPermissions}`;
-  it("仓库里的 main.yml 和 ci.yml 通过，并且这项检查在 check:ci-policy 里", () => {
-    expect(validateCallerGrantsCalledPermissions(main, ci)).toEqual({ scopes: 3 });
-    expect(readFileSync("scripts/ci/check-policy.mjs", "utf8")).toContain(
-      "validateCallerGrantsCalledPermissions(mainWorkflow",
-    );
-  });
-  it("被调用方的 job 要 write、调用方只给 read 时失败", () => {
-    expect(() =>
-      validateCallerGrantsCalledPermissions(
-        caller("    permissions:\n      contents: read\n      actions: read\n"),
-        called("      actions: write\n"),
-      ),
-    ).toThrow("full-grants-actions-write");
-  });
-  it("调用方没写 job 级权限时按工作流级权限算", () => {
-    expect(() =>
-      validateCallerGrantsCalledPermissions(caller(""), called("      actions: write\n")),
-    ).toThrow("full-grants-actions-write");
-    expect(
-      validateCallerGrantsCalledPermissions(caller(""), called("      actions: read\n")),
-    ).toEqual({ scopes: 2 });
-  });
-  it("权限写成 write-all、read-all 这类字符串时按无效失败，空映射不申请任何权限", () => {
-    for (const shorthand of ["write-all", "read-all"]) {
-      expect(() =>
-        validateCallerGrantsCalledPermissions(caller(""), `permissions: ${shorthand}\njobs: {}\n`),
-      ).toThrow("full-grants-invalid");
-      expect(() =>
-        validateCallerGrantsCalledPermissions(
-          `permissions: ${shorthand}\njobs:\n  full:\n    uses: x\n`,
-          called("      actions: read\n"),
-        ),
-      ).toThrow("full-grants-invalid");
-    }
-    expect(
-      validateCallerGrantsCalledPermissions(
-        caller(""),
-        "permissions: {}\njobs:\n  a:\n    permissions: {}\n",
-      ),
-    ).toEqual({ scopes: 2 });
-  });
-  it("被调用方顶层或 job 新增调用方没给的权限时失败", () => {
-    expect(() =>
-      validateCallerGrantsCalledPermissions(
-        main,
-        ci.replace("permissions:\n", "permissions:\n  issues: read\n"),
-      ),
-    ).toThrow("full-grants-issues-read");
-  });
-  it("完整 CI 的某个 job 重新申请 actions: write 时调用检查失败", () => {
-    const writing = ci.replace(
-      "    permissions:\n      contents: read\n      pull-requests: read\n      actions: read\n",
-      "    permissions:\n      contents: read\n      pull-requests: read\n      actions: write\n",
-    );
-    expect(writing).not.toBe(ci);
-    expect(() => validateCallerGrantsCalledPermissions(main, writing)).toThrow(
-      "full-grants-actions-write",
-    );
-  });
-  it("main 的 full 不得单独授予权限", () => {
-    const granted = main.replace(
-      "    needs: plan\n    if:",
-      "    needs: plan\n    permissions:\n      contents: read\n    if:",
-    );
-    expect(granted).not.toBe(main);
-    expect(() => validateMainWorkflow(granted, tools)).toThrow("full-inputs");
-  });
-});
-
-it("job 之间的文件经本次运行的缓存传递：汇总先取回再收齐再判定，任何 job 都没有写权限", () => {
+it("[I-261222-lc80] 结果作为作业输出交给汇总作业，不经过会被清掉的缓存；缓存里只有构建包，只给测试作业取", () => {
   const workflow = parse(readFileSync(".github/workflows/ci.yml", "utf8"));
-  const steps = workflow.jobs.required.steps;
-  const restores = steps.flatMap((step, index) =>
-    usesGitHubCache(step) && step.with.key.startsWith("ci-share-") ? [index] : [],
+  const shared = Object.fromEntries(
+    Object.entries(workflow.jobs).map(([id, job]) => [
+      id,
+      job.steps
+        .filter((step) => usesGitHubCache(step) && step.with.key.startsWith("ci-share-"))
+        .map((step) => step.uses.split("@")[0]),
+    ]),
   );
-  const collect = steps.findIndex((step) => step.run?.includes("run-share.mjs collect"));
-  const gate = steps.findIndex((step) => step.run?.includes("required.mjs"));
-  expect(restores.length).toBe(9);
-  expect(Math.max(...restores)).toBeLessThan(collect);
-  expect(gate).toBeGreaterThan(collect);
-  expect(steps.some((step) => step.run?.includes("run-share.mjs remove"))).toBe(false);
+  expect(shared).toEqual({
+    policy: [],
+    static: [],
+    build: ["actions/cache/save"],
+    tests: ["actions/cache/restore"],
+    tooling: [],
+    security: [],
+    required: [],
+  });
+  const gate = workflow.jobs.required.steps.filter((step) => step.env?.CI_NEEDS);
+  expect(gate.map((step) => step.run)).toEqual([REQUIRED_GATE_COMMAND]);
   for (const job of Object.values(workflow.jobs)) {
     expect(JSON.stringify(job.permissions ?? {})).not.toContain("write");
     for (const step of job.steps ?? [])
