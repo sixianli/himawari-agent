@@ -5904,6 +5904,223 @@ it("[ADR-0351] stops before the next tool when the service hands over, and the n
   expect(resumed.at(-1)?.type).toBe("runtime.completed");
 });
 
+it.each([
+  ["hands over", "runtime.handover_paused"],
+  ["waits for the owner's approval", "runtime.suspended"],
+] as const)(
+  "[ADR-0351] keeps the owner's added words when the round stops before a tool because the service %s",
+  async (reason, stoppedType) => {
+    const model = await createFauxModelFixture("只找周六开门的", {
+      name: "restaurant_search",
+      id: "follow-up-call",
+      arguments: { query: "牙科诊所" },
+    });
+    const tools = new SteeringRuntimeTools();
+    const saved: string[] = [];
+    let approved = false;
+    tools.execute.mockImplementation(async () => {
+      if (reason !== "hands over" && !approved)
+        return {
+          outcome: "awaiting_approval" as const,
+          approval: {
+            approvalRequestId: "approval:follow-up",
+            semanticSnapshotHash: "frozen:follow-up",
+            expiresAt: "2999-01-01T00:00:00Z",
+          },
+          resultRef: null,
+          errorCode: null,
+          externalActionId: null,
+          modelContent: "",
+        };
+      return {
+        outcome: "succeeded" as const,
+        resultRef: "payload-clinics",
+        errorCode: null,
+        externalActionId: null,
+        modelContent: "三家诊所",
+      };
+    });
+    const projection = new HistoryRecordingProjection({ ...DEFAULT_CONTEXT, history: [] });
+    const create = (onSave: () => void) =>
+      new PiAgentRuntimeAdapter({
+        timeZone: fixedTimeZone("UTC"),
+        egress: testModelEgress(),
+        projection,
+        tools,
+        models: model.models,
+        cwd: process.cwd(),
+        now: () => NOW,
+        admission: async (scope) => allowAdmission(scope),
+        logicalSlot: (_request, ordinal) => `follow-up:${ordinal}`,
+        continuations: {
+          save: async (_request, value) => {
+            onSave();
+            saved.push(JSON.stringify(value));
+            return `continuation:${saved.length - 1}`;
+          },
+          load: async (_request, ref) => JSON.parse(saved[Number(ref.split(":")[1])] ?? "null"),
+        },
+      });
+    const stopping = create(() => {
+      if (saved.length === 0)
+        tools.say('<owner-message id="m2">\n只要周六开门的\n</owner-message>');
+    });
+    if (reason === "hands over") stopping.pauseForHandover();
+    const input = { ...request, modelRef: model.descriptor.ref };
+    const stopped = (await collect(stopping.run(input))).at(-1);
+    expect(stopped?.type).toBe(stoppedType);
+    if (!stopped || !("continuationRef" in stopped) || !stopped.continuationRef)
+      throw new Error("Expected a saved round");
+    expect(tools.delivered).toEqual([true]);
+    expect(model.observed).toHaveLength(1);
+
+    approved = true;
+    const resumed = await collect(
+      create(() => {}).run({ ...input, continuationRef: stopped.continuationRef }),
+    );
+    expect(resumed.at(-1)).toMatchObject({ type: "runtime.completed" });
+    expect(model.observed).toHaveLength(2);
+    expect(messageText(model.observed.at(-1)).split("只要周六开门的")).toHaveLength(2);
+  },
+);
+
+it("[ADR-0351] tells the next service's model that a background command was cut off by the handover", async () => {
+  const model = await createFauxModelFixture(
+    "测试被打断了，我重新核实",
+    { name: "restaurant_search", id: "long-test", arguments: { query: "run tests" } },
+    [[{ name: "restaurant_search", id: "after-test", arguments: { query: "next step" } }]],
+  );
+  const interrupted: string[] = [];
+  class InterruptibleRuntimeTools extends BackgroundRuntimeTools {
+    interruptBackground(runId: string) {
+      interrupted.push(runId);
+      this.finish("后台命令被中断，结果没有拿到");
+    }
+  }
+  const tools = new InterruptibleRuntimeTools();
+  const snapshots: string[] = [];
+  const projection = new HistoryRecordingProjection({ ...DEFAULT_CONTEXT, history: [] });
+  const create = () =>
+    new PiAgentRuntimeAdapter({
+      timeZone: fixedTimeZone("UTC"),
+      egress: testModelEgress(),
+      projection,
+      tools,
+      models: model.models,
+      cwd: process.cwd(),
+      now: () => NOW,
+      admission: async (scope) => allowAdmission(scope),
+      logicalSlot: (_request, ordinal) => `interrupted:${ordinal}`,
+      continuations: {
+        save: async (_request, value) => {
+          snapshots.push(JSON.stringify(value));
+          return `continuation:${snapshots.length - 1}`;
+        },
+        load: async (_request, ref) => JSON.parse(snapshots[Number(ref.split(":")[1])] ?? "null"),
+      },
+    });
+  const stopping = create();
+  tools.execute.mockImplementationOnce(async () => {
+    stopping.pauseForHandover();
+    return movedToBackground();
+  });
+  const input = { ...request, modelRef: model.descriptor.ref };
+  const paused = (await collect(stopping.run(input))).at(-1);
+  if (paused?.type !== "runtime.handover_paused") throw new Error("Expected a handover pause");
+  expect(paused.toolCallId).toBe("after-test");
+  expect(interrupted).toEqual([request.runId]);
+  expect(tools.delivered).toEqual([true]);
+
+  const resumed = await collect(
+    create().run({ ...input, continuationRef: paused.continuationRef }),
+  );
+  expect(resumed.at(-1)?.type).toBe("runtime.completed");
+  expect(messageText(model.observed.at(-1)).split("后台命令被中断，结果没有拿到")).toHaveLength(2);
+  expect(interrupted).toHaveLength(1);
+});
+
+it.each([
+  { offered: "one more tool", pinned: true, end: "runtime.completed" },
+  { offered: "one more tool", pinned: false, end: "runtime.failed" },
+  { offered: "no waiting tool", pinned: true, end: "runtime.failed" },
+  { offered: "another model", pinned: true, end: "runtime.failed" },
+])(
+  "[ADR-0351] a round paused with its prompt pinned ($pinned) resumes on a release that offers $offered: $end",
+  async ({ offered, pinned, end }) => {
+    const model = await createFauxModelFixture("完成", {
+      name: "restaurant_search",
+      id: "changed-tools-call",
+      arguments: { query: "test" },
+    });
+    const tools = new RecordingRuntimeTools();
+    const [restaurant] = await tools.listAuthorized();
+    if (!restaurant) throw new Error("missing restaurant tool");
+    const other = {
+      ...restaurant,
+      capabilityRef: "diary-note",
+      capabilityHandleRef: "handle-diary-note",
+      name: "diary_note",
+    } as RuntimeToolDescriptor;
+    const snapshots: string[] = [];
+    const projection = new HistoryRecordingProjection({ ...DEFAULT_CONTEXT, history: [] });
+    let bundle: { readonly generation: number } | undefined;
+    const create = (models = model.models) =>
+      new PiAgentRuntimeAdapter({
+        timeZone: fixedTimeZone("UTC"),
+        egress: testModelEgress(),
+        projection,
+        tools,
+        models,
+        cwd: process.cwd(),
+        now: () => NOW,
+        admission: async (scope) => allowAdmission(scope),
+        logicalSlot: (_request, ordinal) => `changed-tools:${ordinal}`,
+        ...(pinned
+          ? {
+              promptBundles: {
+                resolve: async ({ candidate }) => {
+                  bundle ??= { generation: 1, ...candidate };
+                  return bundle as { generation: number } & typeof candidate;
+                },
+              },
+            }
+          : {}),
+        continuations: {
+          save: async (_request, value) => {
+            snapshots.push(JSON.stringify(value));
+            return `continuation:${snapshots.length - 1}`;
+          },
+          load: async (_request, ref) => JSON.parse(snapshots[Number(ref.split(":")[1])] ?? "null"),
+        },
+      });
+    const stopping = create();
+    stopping.pauseForHandover();
+    const input = { ...request, modelRef: model.descriptor.ref };
+    const paused = (await collect(stopping.run(input))).at(-1);
+    if (paused?.type !== "runtime.handover_paused") throw new Error("Expected a handover pause");
+    if (offered === "one more tool") tools.listAuthorized = async () => [restaurant, other];
+    if (offered === "no waiting tool") tools.listAuthorized = async () => [other];
+    const next: PiModelBindingPort = {
+      resolve: async (...asked) => {
+        const binding = await model.models.resolve(...asked);
+        return {
+          ...binding,
+          descriptor: { ...model.descriptor, version: "another" } as ModelDescriptor,
+        };
+      },
+    };
+    const resumed = await collect(
+      create(offered === "another model" ? next : undefined).run({
+        ...input,
+        continuationRef: paused.continuationRef,
+      }),
+    );
+    expect(resumed.at(-1)?.type).toBe(end);
+    if (end === "runtime.failed") expect(resumed).toHaveLength(1);
+    expect(tools.execute).toHaveBeenCalledTimes(end === "runtime.completed" ? 1 : 0);
+  },
+);
+
 it("[ADR-0351] lets a run without a tool call finish its answer while the service hands over", async () => {
   const model = await createFauxModelFixture("只回答，不用工具");
   const adapter = new PiAgentRuntimeAdapter({
