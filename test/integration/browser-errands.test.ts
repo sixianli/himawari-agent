@@ -75,11 +75,10 @@ beforeAll(async () => {
       response.end(fileIsBroken ? "<p>not here</p>" : "%PDF-1.4\n%%EOF\n");
       return;
     }
-    let body = "";
-    request.on("data", (chunk) => {
-      body += String(chunk);
-    });
+    const parts: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => parts.push(chunk));
     request.on("end", () => {
+      const body = Buffer.concat(parts).toString("utf8");
       const sent = new URLSearchParams(body);
       if (pathname === "/times")
         return html(
