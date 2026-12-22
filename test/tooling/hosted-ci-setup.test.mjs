@@ -930,7 +930,7 @@ describe("TestFlight 工作流", () => {
     expect(job["runs-on"]).toMatch(/^ubuntu-/u);
     expect(job.if).toContain("needs.upload.result == 'success'");
     expect(job.steps.at(-1).run).toBe(
-      'node clients/apple/scripts/asc-build-state.mjs --version "$HIMAWARI_BUILD_NUMBER" --wait-minutes 40 --whats-new-file "$RUNNER_TEMP/whats-new.txt"',
+      'node clients/apple/scripts/asc-build-state.mjs --version "$HIMAWARI_BUILD_NUMBER" --wait-minutes 90 --whats-new-file "$RUNNER_TEMP/whats-new.txt"',
     );
     expect(job.steps.map((step) => step.run ?? "").join("\n")).toContain(
       "clients/apple/scripts/testflight-notes.mjs",
