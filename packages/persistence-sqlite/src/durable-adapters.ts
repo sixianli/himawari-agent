@@ -17,6 +17,7 @@ import type {
   DeviceActionStorePort,
   ExecutionEnvironmentStorePort,
   ExternalMemoryProposalStorePort,
+  FileLabelStorePort,
   GatewayReadModelPort,
   GitHubIntegrationStatePort,
   GovernanceMutationReceiptStorePort,
@@ -1625,6 +1626,14 @@ export class SqliteDurableAdapters {
       get: (input) => this.context.read("threadPromptBundle.get", input),
       create: (input) => this.context.write("threadPromptBundle.create", input),
       requestRebuild: (input) => this.context.write("threadPromptBundle.requestRebuild", input),
+    });
+  }
+
+  fileLabels(): FileLabelStorePort {
+    return Object.freeze<FileLabelStorePort>({
+      unlabeled: (input) => this.context.read("fileLabel.unlabeled", input),
+      record: (input) => this.context.write("fileLabel.record", input),
+      labels: (input) => this.context.read("fileLabel.labels", input),
     });
   }
 

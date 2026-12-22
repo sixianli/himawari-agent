@@ -197,7 +197,9 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "data.export.status.read",
   "data.export.status.snapshot",
   "files.list.read",
+  "files.section.read",
   "files.list.snapshot",
+  "files.section.snapshot",
   "files.versions.read",
   "files.versions.snapshot",
   "files.diff.read",
@@ -1575,6 +1577,8 @@ export const FILE_LIST_KINDS = [
   "other",
 ] as const;
 export const FILE_LIST_ORIGINS = ["uploaded", "generated"] as const;
+export const FILE_LIST_SECTIONS = ["finished", "photos", "files", "working"] as const;
+export const FILE_ITEM_SECTIONS = ["photos", "files", "working"] as const;
 export const FILE_LIST_PAGE_LIMIT = 100;
 const fileListCursorSchema: Schema<string> = {
   parse(input, path = "$") {
@@ -1593,11 +1597,22 @@ const filesListQuerySchema = object({
     search: nullable(boundedString(200)),
   }),
 });
+const filesSectionQuerySchema = object({
+  ...envelope("query", "files.section.read"),
+  payload: object({
+    section: nullable(enumeration(FILE_LIST_SECTIONS)),
+    before: nullable(fileListCursorSchema),
+    limit: integer(1, FILE_LIST_PAGE_LIMIT),
+    search: nullable(boundedString(200)),
+  }),
+});
 const fileListItemSchema = object({
   fileId: machineString,
   threadId: machineString,
   threadTitle: nullable(boundedString(256)),
   name: boundedString(256),
+  title: nullable(boundedString(256)),
+  section: enumeration(FILE_ITEM_SECTIONS),
   kind: enumeration(FILE_LIST_KINDS),
   origin: enumeration(FILE_LIST_ORIGINS),
   mediaType: boundedString(128),
@@ -1609,6 +1624,14 @@ const fileListItemSchema = object({
 });
 const filesListSnapshotSchema = object({
   ...envelope("snapshot", "files.list.snapshot"),
+  payload: object({
+    files: array(fileListItemSchema),
+    nextCursor: nullable(fileListCursorSchema),
+    generatedAt: timestamp,
+  }),
+});
+const filesSectionSnapshotSchema = object({
+  ...envelope("snapshot", "files.section.snapshot"),
   payload: object({
     files: array(fileListItemSchema),
     nextCursor: nullable(fileListCursorSchema),
@@ -4148,7 +4171,9 @@ const schemasByType = {
   "data.export.status.read": dataExportStatusQuerySchema,
   "data.export.status.snapshot": dataExportStatusSnapshotSchema,
   "files.list.read": filesListQuerySchema,
+  "files.section.read": filesSectionQuerySchema,
   "files.list.snapshot": filesListSnapshotSchema,
+  "files.section.snapshot": filesSectionSnapshotSchema,
   "files.versions.read": filesVersionsQuerySchema,
   "files.versions.snapshot": filesVersionsSnapshotSchema,
   "files.diff.read": filesDiffQuerySchema,

@@ -6,6 +6,7 @@ describe("ProductionFilesControl", () => {
     const file = { id: "f1", threadId: "t1", path: `n/\u202E${"n".repeat(300)}`, kind: "document" };
     const control = new ProductionFilesControl({
       configuration: { ownerId: "o1", agentId: "a1" } as never,
+      labels: { labels: async () => [] },
       store: {
         list: async () => ({
           items: [{ ...file, source: "bash", mediaType: `t/${"x".repeat(200)}`, sizeBytes: 1 }],
@@ -41,6 +42,7 @@ describe("ProductionFilesControl", () => {
     });
     const control = new ProductionFilesControl({
       configuration: { ownerId: "o1", agentId: "a1" } as never,
+      labels: { labels: async () => [] },
       store: {
         list: async () => ({
           items: [item("f1", "t-ok"), item("f2", "t-bad"), item("f3", "t-ok")],
@@ -71,6 +73,7 @@ describe("ProductionFilesControl", () => {
     const seen: unknown[] = [];
     const control = new ProductionFilesControl({
       configuration: { ownerId: "o1", agentId: "a1" } as never,
+      labels: { labels: async () => [] },
       store: {
         list: async (input: { search: string | null; threadId: string | null }) => {
           seen.push([input.search, input.threadId]);
@@ -138,6 +141,7 @@ describe("ProductionFilesControl", () => {
       const unprotected: string[] = [];
       const control = new ProductionFilesControl({
         configuration: { ownerId: "o1", agentId: "a1" } as never,
+        labels: { labels: async () => [] },
         store: {
           list: async (input: { search: string | null }) => ({
             items:
@@ -210,6 +214,7 @@ describe("ProductionFilesControl", () => {
     };
     const control = new ProductionFilesControl({
       configuration: { ownerId: "o1", agentId: "a1" } as never,
+      labels: { labels: async () => [] },
       store: {
         list: async () => ({
           items: [upload("place", 64), upload("note", 30)],

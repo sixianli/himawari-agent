@@ -3962,6 +3962,9 @@ export async function startTenantRuntime(
         ...(modelComposition.composition.generateTitle
           ? { generateTitle: modelComposition.composition.generateTitle }
           : {}),
+        ...(modelComposition.composition.generateFileLabels
+          ? { generateFileLabels: modelComposition.composition.generateFileLabels }
+          : {}),
         onTitleFailure: (error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",

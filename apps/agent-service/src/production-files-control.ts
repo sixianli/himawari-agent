@@ -2,6 +2,8 @@ import {
   ApplicationPortError,
   type ClockPort,
   FILE_DIFF_CONFIGURATION_DEFAULTS,
+  type FileLabel,
+  type FileLabelStorePort,
   type GatewayV2QueryContext,
   type PayloadProtectorPort,
   type PayloadStorePort,
@@ -22,6 +24,7 @@ import { type FileLineDiff, lineDiff } from "./file-diff.js";
 
 export const PRODUCTION_FILES_OPERATIONS = Object.freeze([
   "files.list.read",
+  "files.section.read",
   "files.versions.read",
   "files.diff.read",
   "files.held.read",
@@ -55,15 +58,30 @@ export interface ProductionFilesControlOptions {
   };
   readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId" | "runPolicy">;
   readonly store: ThreadArtifactStorePort;
+  readonly labels: Pick<FileLabelStorePort, "labels">;
   readonly threadTitle: (threadId: string) => Promise<string | null>;
   readonly clock: ClockPort;
 }
 
-const entry = (artifact: ThreadArtifact, threadTitle: string | null) => ({
+const sectionOf = (artifact: ThreadArtifact, label: FileLabel | undefined) =>
+  label?.role === "working"
+    ? ("working" as const)
+    : artifact.kind === "image"
+      ? ("photos" as const)
+      : ("files" as const);
+
+const entry = (
+  artifact: ThreadArtifact,
+  threadTitle: string | null,
+  title: string | null,
+  label: FileLabel | undefined,
+) => ({
   fileId: artifact.id,
   threadId: artifact.threadId,
   threadTitle,
   name: displayText(artifact.path.split("/").at(-1) || artifact.path),
+  title,
+  section: sectionOf(artifact, label),
   kind: artifact.kind,
   origin: artifact.source === "upload" ? ("uploaded" as const) : ("generated" as const),
   mediaType: displayText(artifact.mediaType, 128),
@@ -82,6 +100,55 @@ export class ProductionFilesControl {
 
   constructor(options: ProductionFilesControlOptions) {
     this.#options = options;
+  }
+
+  async #labels(artifacts: readonly ThreadArtifact[]): Promise<ReadonlyMap<string, FileLabel>> {
+    const { ownerId, agentId } = this.#options.configuration;
+    const labels = new Map<string, FileLabel>();
+    for (let start = 0; start < artifacts.length; start += THREAD_ARTIFACT_LIST_LIMIT)
+      for (const label of await this.#options.labels.labels({
+        ownerId,
+        agentId,
+        artifactIds: artifacts
+          .slice(start, start + THREAD_ARTIFACT_LIST_LIMIT)
+          .map((artifact) => artifact.id),
+      }))
+        labels.set(label.artifactId, label);
+    return labels;
+  }
+
+  async #title(label: FileLabel | undefined): Promise<string | null> {
+    const contentSearch = this.#options.contentSearch;
+    if (!contentSearch || !label?.titleRef) return null;
+    const { ownerId, agentId } = this.#options.configuration;
+    try {
+      const payload = await contentSearch.payloads().get(label.titleRef);
+      if (!payload) return null;
+      const bytes = await contentSearch.protector.unprotect({ ownerId, agentId, payload });
+      return displayText(new TextDecoder().decode(bytes));
+    } catch {
+      return null;
+    }
+  }
+
+  async #entries(artifacts: readonly ThreadArtifact[]) {
+    const labels = await this.#labels(artifacts);
+    const threadTitles = new Map<string, string | null>();
+    for (const threadId of new Set(artifacts.map((artifact) => artifact.threadId))) {
+      const title = await this.#options.threadTitle(threadId).catch(() => null);
+      threadTitles.set(threadId, title === null ? null : displayText(title));
+    }
+    return Promise.all(
+      artifacts.map(async (artifact) => {
+        const label = labels.get(artifact.id);
+        return entry(
+          artifact,
+          threadTitles.get(artifact.threadId) ?? null,
+          await this.#title(label),
+          label,
+        );
+      }),
+    );
   }
 
   async #searchNamesAndContents(
@@ -105,7 +172,11 @@ export class ProductionFilesControl {
       let before: string | null = null;
       scan: for (;;) {
         const page = await listed(before, THREAD_ARTIFACT_LIST_LIMIT, null);
+        const labels = await this.#labels(page.items);
         for (const artifact of page.items) {
+          if (found.has(artifact.id)) continue;
+          const title = await this.#title(labels.get(artifact.id));
+          if (title?.toLocaleLowerCase().includes(needle)) found.set(artifact.id, artifact);
           if (
             found.has(artifact.id) ||
             artifact.deletedAt !== null ||
@@ -200,10 +271,9 @@ export class ProductionFilesControl {
         "payload.baseFileId",
         "is not another version of this file",
       );
-    const threadTitle = await this.#options
-      .threadTitle(after.threadId)
-      .then((title) => (title === null ? null : displayText(title)))
-      .catch(() => null);
+    const [afterEntry, beforeEntry] = await this.#entries(
+      before === null ? [after] : [after, before],
+    );
     const lines = await this.#lines(
       [after, before].map((side) => side?.sizeBytes ?? 0),
       () =>
@@ -214,8 +284,8 @@ export class ProductionFilesControl {
     );
     return {
       fileId,
-      after: entry(after, threadTitle),
-      before: before === null ? null : entry(before, threadTitle),
+      after: afterEntry as NonNullable<typeof afterEntry>,
+      before: beforeEntry ?? null,
       ...lines,
     };
   }
@@ -263,13 +333,6 @@ export class ProductionFilesControl {
       held.beforeArtifactId === null
         ? null
         : await this.#options.store.get({ ownerId, agentId, id: held.beforeArtifactId });
-    const threadTitle =
-      current === null
-        ? null
-        : await this.#options
-            .threadTitle(current.threadId)
-            .then((title) => (title === null ? null : displayText(title)))
-            .catch(() => null);
     const proposed = async (): Promise<Uint8Array | null> => {
       if (held.kind === "deleted") return new Uint8Array();
       const contentSearch = this.#options.contentSearch;
@@ -291,7 +354,7 @@ export class ProductionFilesControl {
         Date.parse(held.expiresAt) <= Date.parse(this.#options.clock.now())
           ? "expired"
           : held.state,
-      current: current === null ? null : entry(current, threadTitle),
+      current: current === null ? null : ((await this.#entries([current]))[0] ?? null),
       proposedSizeBytes: held.sizeBytes,
       expiresAt: held.expiresAt,
       ...lines,
@@ -301,6 +364,7 @@ export class ProductionFilesControl {
   async query(query: GatewayV2Query, context?: GatewayV2QueryContext): Promise<GatewayV2Snapshot> {
     if (
       query.type !== "files.list.read" &&
+      query.type !== "files.section.read" &&
       query.type !== "files.versions.read" &&
       query.type !== "files.diff.read" &&
       query.type !== "files.held.read"
@@ -345,10 +409,6 @@ export class ProductionFilesControl {
         threadId: found.threadId,
         path: found.path,
       });
-      const threadTitle = await this.#options
-        .threadTitle(found.threadId)
-        .then((title) => (title === null ? null : displayText(title)))
-        .catch(() => null);
       return {
         ...query,
         kind: "snapshot",
@@ -356,21 +416,24 @@ export class ProductionFilesControl {
         actor: { actorType: "system", actorId: "agent-service" },
         payload: {
           fileId,
-          versions: [...lineage]
-            .sort((left, right) => right.version - left.version)
-            .map((artifact) => entry(artifact, threadTitle)),
+          versions: await this.#entries(
+            [...lineage].sort((left, right) => right.version - left.version),
+          ),
           generatedAt: this.#options.clock.now(),
         },
       };
     }
+    const filter =
+      query.type === "files.section.read"
+        ? { kind: null, section: query.payload.section }
+        : { kind: query.payload.kind, origin: query.payload.origin };
     const search = query.payload.search?.trim() ?? "";
     const listed = (before: string | null, limit: number, text: string | null) =>
       this.#options.store.list({
         ownerId,
         agentId,
         threadId: null,
-        kind: query.payload.kind,
-        origin: query.payload.origin,
+        ...filter,
         search: text,
         before,
         limit,
@@ -390,21 +453,14 @@ export class ProductionFilesControl {
     const items: ThreadArtifact[] = [];
     for (const artifact of page.items)
       if (!(await this.#isLegacyPlace(artifact))) items.push(artifact);
-    const titles = new Map<string, string | null>();
-    for (const threadId of new Set(items.map((artifact) => artifact.threadId))) {
-      const title = await this.#options.threadTitle(threadId).catch(() => null);
-      titles.set(threadId, title === null ? null : displayText(title));
-    }
-    return {
-      ...query,
-      kind: "snapshot",
-      type: "files.list.snapshot",
-      actor: { actorType: "system", actorId: "agent-service" },
-      payload: {
-        files: items.map((artifact) => entry(artifact, titles.get(artifact.threadId) ?? null)),
-        nextCursor: page.nextCursor,
-        generatedAt: this.#options.clock.now(),
-      },
+    const payload = {
+      files: await this.#entries(items),
+      nextCursor: page.nextCursor,
+      generatedAt: this.#options.clock.now(),
     };
+    const actor = { actorType: "system", actorId: "agent-service" } as const;
+    return query.type === "files.section.read"
+      ? { ...query, kind: "snapshot", type: "files.section.snapshot", actor, payload }
+      : { ...query, kind: "snapshot", type: "files.list.snapshot", actor, payload };
   }
 }

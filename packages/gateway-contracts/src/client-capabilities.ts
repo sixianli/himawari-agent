@@ -228,6 +228,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   change("v2", "mcp.grant.approve"),
   tighten("v2", "mcp.grant.deny"),
   query("v2", "files.list.read"),
+  query("v2", "files.section.read"),
   query("v2", "files.versions.read"),
   query("v2", "files.diff.read"),
   query("v2", "files.held.read"),

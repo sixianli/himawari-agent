@@ -1818,6 +1818,7 @@ export async function createProductionHttpComposition(
     filesControl: new ProductionFilesControl({
       configuration,
       store: repository.threadArtifacts(),
+      labels: repository.fileLabels(),
       contentSearch: {
         payloads: () => repository.payloadStore(ownerId, agentId),
         protector: payloadProtector,

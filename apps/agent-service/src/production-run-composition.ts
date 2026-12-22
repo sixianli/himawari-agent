@@ -53,6 +53,7 @@ import type { ProductionAuthorityLifecycle } from "./production-authority-lifecy
 import type { ProductionBackgroundCommands } from "./production-background-commands.js";
 import { ProductionBackgroundRuns } from "./production-background-runs.js";
 import type { FailureSource } from "./production-failure-isolation.js";
+import { ProductionFileLabels } from "./production-file-labels.js";
 import {
   DEFAULT_MEMORY_BACKGROUND_SETTINGS,
   type MemoryBackgroundSettings,
@@ -119,6 +120,12 @@ export interface ProductionRunCompositionOptions {
     request: MemoryWorkRequest,
     prompt: string,
     admission: TrustedModelAdmissionGate,
+  ) => Promise<string>;
+  readonly generateFileLabels?: (
+    request: MemoryWorkRequest,
+    prompt: string,
+    admission: TrustedModelAdmissionGate,
+    files: number,
   ) => Promise<string>;
   readonly onTitleFailure?: (error: unknown) => void;
   readonly memoryCapture?: {
@@ -807,8 +814,9 @@ export function createProductionRunComposition(options: ProductionRunComposition
         })
       : undefined;
   const generateTitle = options.generateTitle;
+  const generateFileLabels = options.generateFileLabels;
   const roundTitleBackground = generateTitle
-    ? new ProductionMemoryBackground({
+    ? new ProductionMemoryBackground<"round-titles" | "file-labels">({
         work: [
           new ProductionRoundTitles({
             threads: repository.threadRepository(),
@@ -839,6 +847,40 @@ export function createProductionRunComposition(options: ProductionRunComposition
                 ),
               ),
           }),
+          ...(generateFileLabels
+            ? [
+                new ProductionFileLabels({
+                  labels: repository.fileLabels(),
+                  payloads,
+                  protector,
+                  clock,
+                  assertActive: () => authority.assertActive(),
+                  externalTag: () => options.egress.externalTag(),
+                  generate: (request, prompt, call) =>
+                    generateFileLabels(
+                      {
+                        ...request,
+                        threadId: call.threadId as MemoryWorkRequest["threadId"],
+                        runId: `file-labels:${call.runId}` as MemoryWorkRequest["runId"],
+                      },
+                      prompt,
+                      backgroundModelAdmission(
+                        {
+                          ownerId,
+                          agentId,
+                          budget: memoryBudget,
+                          assertActive: () => authority.assertActive(),
+                          now: () => clock.now(),
+                        },
+                        { kind: "round-titles", threadId: call.threadId, claimedBy: claimant() },
+                        `round-titles:${call.threadId}`,
+                        "FILE_LABEL_MODEL_CALLS_EXHAUSTED",
+                      ),
+                      call.files,
+                    ),
+                }),
+              ]
+            : []),
         ],
         settings: () => DEFAULT_MEMORY_BACKGROUND_SETTINGS,
         clock,

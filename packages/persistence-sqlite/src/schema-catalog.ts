@@ -1196,6 +1196,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Run deletion",
   ),
   entry(
+    "file_labels",
+    "FileLabelStorePort",
+    "one row per file version that has been looked at once: whether it is a finished result or a working file left behind on the way, and a pointer to the protected payload holding the title shown in the file list",
+    "payload_reference",
+    "cascade with Owner, Agent, the Run or the file version",
+  ),
+  entry(
     "thread_artifact_sources",
     "ThreadArtifactStorePort",
     "reference list of how a file version came about (a tool, an upload, or an undo); a new source is one inserted row",
