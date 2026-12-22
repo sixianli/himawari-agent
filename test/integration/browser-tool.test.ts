@@ -268,4 +268,10 @@ describe("browser tool in the owner's own computer", () => {
     expect(whole).toContain("前面对话里你说过用户看不到、点不了的，以这里为准");
     expect(whole).toContain("替用户操作时，不要请用户接手");
   });
+
+  it("[I-261222-2kpb] tells the model the phone shows the browser even when a page would not open", () => {
+    const whole = JSON.stringify(browserToolDescriptors());
+    expect(whole).toContain("用户在手机上的 Himawari 里都能看到实时画面");
+    expect(whole).toContain("包括网页没打开、打开失败时，不要说用户在手机上看不到它");
+  });
 });
