@@ -475,7 +475,7 @@ final class ChatComposerTests: XCTestCase {
         let send = sendButton(in: app)
         XCTAssertTrue(send.waitForExistence(timeout: 5), "typing did not bring up the send button")
         send.tap()
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.3)).tap()
+        closeKeyboardBelowTheWorkingRow(in: app)
         var seen: String?
         let deadline = Date().addingTimeInterval(20)
         while Date() < deadline {
@@ -489,6 +489,7 @@ final class ChatComposerTests: XCTestCase {
             if line == LiveChatShot.lines, frame.minY >= shot.window.minY, frame.maxY <= shot.input.minY + 1 { break }
         }
         attachScreenshot("long-chat-answer-end", app: app)
+        XCTAssertFalse(app.navigationBars[SourceText.zh("HimawariChat", "process.sheet.title")].exists, "closing the keyboard opened this round's steps, which cover the answer")
         let shot = LiveChatShot(app)
         let end = shot.latestLine()
         XCTAssertEqual(end?.0, LiveChatShot.lines, "the finished answer's last line is not on screen in a long chat after sending and closing the keyboard; last look: \(seen ?? "none")")
@@ -523,6 +524,14 @@ final class ChatComposerTests: XCTestCase {
         field.typeText("顺便看看奈良")
         XCTAssertTrue(sendButton(in: app).waitForExistence(timeout: 5), "typing did not bring up send")
         XCTAssertTrue(app.descendants(matching: .any)["chat.stopBesideSend"].firstMatch.exists, "typing while it works hid the stop button")
+    }
+
+    private func closeKeyboardBelowTheWorkingRow(in app: XCUIApplication) {
+        let row = app.descendants(matching: .any)["chat.process.inProgress"].firstMatch
+        let field = input(in: app)
+        var y = app.frame.minY + app.frame.height * 0.3
+        if row.waitForExistence(timeout: 5) { y = min(row.frame.maxY + 40, field.frame.minY - 30) }
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.97, dy: y)).tap()
     }
 
     private func labelled(_ text: String, in app: XCUIApplication) -> XCUIElement {

@@ -69,7 +69,7 @@ swift test
 
 测试覆盖：配对；回答在推流途中就显示；连点两下发送只存一条、只显示一条；空闲 20 秒不误报“没连上”；断网时写的话恢复后发出且只发一次；长按消息出菜单；长对话能滚回开头；她的页面每一行点右侧都有反应、能从屏幕左边缘右滑返回；记忆页的搜索框能输入。界面上的文字从 `Sources/*/Resources/zh-Hans.lproj/Localizable.strings` 和 `ManageStrings.swift` 动态读，改了文案不用改测试。
 
-只在 CI 上跑：`apple.yml` 的 `apple/iphone-e2e` 作业（只改文档的 PR 跳过），以及 `testflight.yml` 的 `testflight/upload`，它在同一台机器上先跑端到端测试，通过了才上传 TestFlight。两处都调用 `clients/apple/scripts/e2e.sh`：先编译，再起后端、把测试用的根证书装进模拟器，然后只跑 `EndToEndTests`，没找到后端导致全部跳过也判失败。按[测试主机规则](../../.agents/instructions/test-and-production-hosts.md)，这个脚本会起服务器端的进程，不在 Andy 的 Mac 上运行。后端本身另有 `test/integration/ios-e2e-backend.test.ts` 在 Linux 上验证。调试端到端测试时，可以手动触发 `apple.yml` 并把输入 `only` 选成 `iphone-e2e`，只占一台 Mac 机器，不跑编译和无障碍审计作业。
+只在 CI 上跑：合并后 `main-iphone.yml` 跑全部，合并前 `apple.yml` 的 `apple/iphone` 只跑这个 PR 新增或改动的几条，出包不再跑它（[ADR 0373](../../docs/adr/0373-the-full-iphone-suite-runs-after-merge-and-packages-no-longer-wait-for-it.md)）。都调用 `clients/apple/scripts/e2e.sh`：用编好的 App，起后端、把测试用的根证书装进模拟器，然后只跑 `EndToEndTests`，没找到后端导致全部跳过也判失败。两处的测试跑完后都读系统写的崩溃报告（`clients/apple/scripts/app-crashes.mjs`）：测试期间 App 自己闪退过，就点名“App 闪退”、打印当时各线程在跑的代码，把那一刻在跑的测试记成红，报告存进产物的 `app-crashes`。按[测试主机规则](../../.agents/instructions/test-and-production-hosts.md)，这个脚本会起服务器端的进程，不在 Andy 的 Mac 上运行。后端本身另有 `test/integration/ios-e2e-backend.test.ts` 在 Linux 上验证。要在合并前跑某一条端到端测试，改它一下就会被挑中；要在自己的分支上跑整套，在 GitHub 的 Actions 页面对这个分支手动运行 `Main iPhone suite`。
 
 修好一个用户看得见的 iPhone 问题，就在这里补一条会在旧代码上失败的测试。
 
