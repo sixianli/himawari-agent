@@ -490,9 +490,9 @@
     "reason": "Always On 第 1 步：外来的事进主对话（内部的系统消息、最后写的话主人看不到），她用 tell_owner 开口并自己决定推不推"
   },
   "inbox.events.preface": {
-    "sha256": "b78e7218469122941d9f886c4ebd72af3165619243c1bf8613996ca50a453b9a",
+    "sha256": "2c8da35ecb91f4ecade3654c6baea0c8e3542249a8d39a95f3d2c383bcc6a9ff",
     "changedIn": "ADR 0379",
-    "reason": "Himawari 自己想到的事也能在后台先办好：当场开到后台，不问用户要不要；真模型评测里，事情要紧时它选了先告诉用户，就没有去开，所以写清要紧的开了以后照样先说、不急的先不出声"
+    "reason": "Himawari 自己想到的事也能在后台先办好：要查很多的当场开到后台、不问用户要不要，要紧的开了以后照样先说、不急的先不出声；同时并入 ADR 0372 的“没着落又快来不及时再说一次”"
   },
   "inbox.events.preface.subthread-results": {
     "sha256": "0d06c42f51f8e2627b61ae1b8df5c0c89932c49e82ca26dca8a05e66dfb8bebe",
@@ -520,9 +520,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "inbox.review-due": {
-    "sha256": "c0937ca915cb4e1a2322d3499d5ff86ea375542aba085910ff3357d26ba369a7",
+    "sha256": "19dd2f78e9352ffaf13fdc8b657e94d96355e96ff951f3a3e9b401f53a1ac450",
     "changedIn": "ADR 0379",
-    "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
+    "reason": "Himawari 自己想到的事也能在后台先办好：回顾里要查很多的开到后台办；同时并入 ADR 0372 的“没有新邮件、新消息也不算结果”"
   },
   "inbox.review-due.about": {
     "sha256": "41b271d8a077d968dd2c45ed28a462501cb28b9058b46abf0d301211a790f6dc",

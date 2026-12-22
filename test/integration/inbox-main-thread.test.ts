@@ -1192,7 +1192,8 @@ describe("outside events in the main conversation", () => {
     expect(eventText).toContain("这次专门看：火车票今天开售，提醒用户去抢");
     expect(eventText).toContain("- 夜里 23 点到早上 7 点别推送");
     expect(eventText).toContain("这次专门看的每件事都要有个结果");
-    expect(eventText).toContain("没查过就推到下一次不算结果");
+    expect(eventText).toContain("没查过就推到下一次不算结果，没有新邮件、新消息也不算结果");
+    expect(eventText).toContain("说过一次、用户没回，不等于已经办好");
     expect(eventText).toContain("结束前用 review_schedule 定下一次回顾");
     const source = await f.repository.runExecutionSource(OWNER_ID, AGENT_ID).read(runId);
     expect(source?.sourceType).toBe("schedule");
