@@ -84,6 +84,41 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(app.buttons["存到文件"].exists, "a failed export offers a file")
     }
 
+    func testATrashedChatCanBePutBackOrDeletedForGoodAndLeavesTheList() {
+        for action in ["放回", "现在彻底删除"] {
+            let app = DemoApp.launch("next-21-her-chat-trash")
+            let first = trashRow("2 轮", in: app)
+            let second = trashRow("5 轮", in: app)
+            XCTAssertTrue(first.waitForExistence(timeout: 10), "the trash does not list the newest deletion")
+            XCTAssertTrue(second.exists, "the trash does not list the older deletion")
+            XCTAssertTrue(first.label.contains("还剩 7 天"), "the row does not say how long is left, it reads \(first.label)")
+            first.tap()
+            let button = app.buttons[action].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 5), "\(action) is not offered")
+            for detail in ["2 轮", "2 条", "1 个", "7 天后彻底删除。"] {
+                XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", detail)).firstMatch.exists || trashRow(detail, in: app).exists, "the page does not show \(detail)")
+            }
+            button.tap()
+            XCTAssertTrue(second.waitForExistence(timeout: 5), "\(action) did not go back to the list")
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !first.exists }, "\(action) left the deletion in the list")
+            app.terminate()
+        }
+    }
+
+    func testAnEmptyTrashSaysSoAndOffersNothingToPutBack() {
+        let app = DemoApp.launch("next-21-her-chat-trash-empty")
+        XCTAssertTrue(app.staticTexts["回收站是空的"].firstMatch.waitForExistence(timeout: 10), "an empty trash does not say so")
+        XCTAssertFalse(trashRow("轮", in: app).exists, "an empty trash lists something")
+        app.terminate()
+        let trashed = DemoApp.launch("next-21-her-trashed-chat")
+        XCTAssertTrue(trashed.buttons["放回"].firstMatch.waitForExistence(timeout: 10), "a trashed chat cannot be put back")
+        XCTAssertFalse(trashed.staticTexts["回收站是空的"].exists, "a trashed chat says the trash is empty")
+    }
+
+    private func trashRow(_ text: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
     func testTheAppearanceChoiceStartsOnSystemAndOnlyTheTappedChoiceIsSelected() throws {
         let app = DemoApp.launch("next-14-her-appearance")
         let page = app.collectionViews.firstMatch

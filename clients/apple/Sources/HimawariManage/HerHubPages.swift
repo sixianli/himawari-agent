@@ -263,6 +263,7 @@ struct DataAndAppsPage: View {
 }
 
 struct YourDataPage: View {
+    let trash: ChatTrashStore
     let openDeletion: (() -> Void)?
 
     var body: some View {
@@ -275,14 +276,18 @@ struct YourDataPage: View {
                     HerLinkLabel(title: M.importGroup)
                 }
             }
-            if let openDeletion {
-                Section {
+            Section {
+                if let openDeletion {
                     Button(action: openDeletion) {
                         HerActionLabel(title: M.deleteRecords)
                     }
                 }
+                NavigationLink(value: HerPage.Page.chatTrash) {
+                    HerLinkLabel(title: M.trashTitle, value: trash.deletions.isEmpty ? nil : "\(trash.deletions.count)")
+                }
             }
         }
         .herList(M.yourDataTitle)
+        .task { await trash.load() }
     }
 }

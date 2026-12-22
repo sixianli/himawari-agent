@@ -68,6 +68,14 @@ extension ChatStore {
         })
     }
 
+    public func demoRead(_ state: DemoChatState) async {
+        for (threadId, detail) in state.details {
+            await take(detail, in: threadId, acceptedBefore: []) { refs in
+                for ref in refs { texts[ref] = state.texts[ref] }
+            }
+        }
+    }
+
     public static func demo(_ state: DemoChatState) -> ChatStore {
         let store = ChatStore(
             api: DeviceAPI(http: DeviceHTTPClient()),
@@ -281,6 +289,33 @@ public enum DemoChatFixtures {
             runs: [],
             texts: ["text:m1": "这周买哪些水果", "text:m2": "这周的水果：\n\n" + fruits.map { "- \($0)" }.joined(separator: "\n")]
         )
+    }
+
+    public static let middleRunId = "run:fruits"
+
+    public static func severalRounds(revision: Int = 3, without gone: Set<String> = []) -> DemoChatState {
+        let start = todayAt(14, 30)
+        let said: [(run: String, asked: String, answered: String)] = [
+            ("run:osaka", question, answer),
+            (middleRunId, "这周买哪些水果", "这周买苹果、葡萄和橘子，都是当季的。"),
+            ("run:rain", "明天会下雨吗", "明天不下雨，最高 18 度。"),
+        ]
+        var messages: [[String: Any]] = []
+        var texts: [String: String] = ["title:\(osakaThreadId)": "周五去大阪"]
+        for (index, round) in said.enumerated() where !gone.contains(round.run) {
+            let at = start.addingTimeInterval(Double(index) * 300)
+            for (place, line) in [("owner", round.asked), ("agent", round.answered)].enumerated() {
+                let sequence = index * 2 + place + 1
+                messages.append(message("m\(sequence)", sequence, role: line.0, runId: round.run, at: at.addingTimeInterval(Double(place) * 13)))
+                texts["text:m\(sequence)"] = line.1
+            }
+        }
+        var state = DemoChatState()
+        let base = thread(osakaThreadId, title: "周五去大阪", updated: todayAt(14, 50), revision: revision)
+        state.threads = [decode(base)]
+        state.details[osakaThreadId] = detail(base, messages: messages, runs: said.filter { !gone.contains($0.run) }.map { ($0.run, "completed") })
+        state.texts = texts
+        return state
     }
 
     public static let changedFileId = "garden-3"

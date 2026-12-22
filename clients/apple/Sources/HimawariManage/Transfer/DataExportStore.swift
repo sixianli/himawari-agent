@@ -119,7 +119,7 @@ public final class DataExportStore {
             saving = .none
             phase = .running(nil)
             round += 1
-        } catch where Self.reachedServer(error) {
+        } catch where ManageGateway.wasAsked(error) {
             problem = .start
         } catch {}
     }
@@ -195,9 +195,5 @@ public final class DataExportStore {
         default:
             phase = .idle
         }
-    }
-
-    private static func reachedServer(_ error: Error) -> Bool {
-        error is ManageGatewayError || error is DeviceAPIError || error is URLError || error is HTTPExchangeError || error is DecodingError
     }
 }

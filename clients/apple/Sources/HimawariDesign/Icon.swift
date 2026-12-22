@@ -381,6 +381,7 @@ public enum MenuGlyph: String, CaseIterable, Sendable {
     case select = "text.cursor"
     case why = "questionmark.circle"
     case steps = "list.bullet"
+    case delete = "trash"
 
     public var symbol: Image { Image(systemName: rawValue) }
 }

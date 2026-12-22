@@ -317,6 +317,7 @@ struct MainChat: View {
             .environment(\.chatStopRun, stopRun)
             .environment(\.chatStopBackground, stopBackground)
             .environment(\.chatChooseOption, chooseOption)
+            .environment(\.chatRoundDeletion, ChatRoundDeletionLink.make(client: ChatDeletionClient(api: model.api, confirmKey: model.confirmKey)))
             .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
             .environment(\.chatOwnerAwaited, (actions?.waitingCount ?? 0) > 0)
             .environment(\.chatApprovalCard, approvalCard)

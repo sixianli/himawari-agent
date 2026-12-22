@@ -1778,7 +1778,10 @@ const loginDevicesSnapshotSchema = object({
     generatedAt: timestamp,
   }),
 });
-export const GATEWAY_ERROR_REASON_CODES = Object.freeze(["LOGIN_DEVICES_STILL_CHANGING"] as const);
+export const GATEWAY_ERROR_REASON_CODES = Object.freeze([
+  "LOGIN_DEVICES_STILL_CHANGING",
+  "CHAT_DELETION_ROUND_RUNNING",
+] as const);
 export type GatewayErrorReasonCode = (typeof GATEWAY_ERROR_REASON_CODES)[number];
 export const isGatewayErrorReasonCode = (value: string): value is GatewayErrorReasonCode =>
   (GATEWAY_ERROR_REASON_CODES as readonly string[]).includes(value);

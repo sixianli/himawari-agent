@@ -1,4 +1,5 @@
 import Foundation
+import HimawariCore
 
 public enum ManageGatewayError: Error, Equatable, Sendable {
     case unknownType(ClientGateway, String)
@@ -185,5 +186,11 @@ public actor ManageGateway {
             )
         }
         return response.body
+    }
+}
+
+extension ManageGateway {
+    static func wasAsked(_ error: Error) -> Bool {
+        error is ManageGatewayError || error is DeviceAPIError || error is URLError || error is HTTPExchangeError || error is DecodingError
     }
 }

@@ -347,8 +347,16 @@ describe("[ADR-0375] deleting a round", () => {
       "chat_deletion_messages",
       "thread_gateway_events",
     ];
+    const unnumbered = (tables: Record<string, string[]>) => ({
+      ...tables,
+      threads: (tables["threads"] ?? []).map((row) => ({ ...JSON.parse(row), revision: null })),
+    });
+    const revision = () =>
+      Number(database.prepare("SELECT revision FROM threads WHERE id = 't'").pluck().get());
     const before = dump(rebuilt);
+    const shown = [revision()];
     const { bundle } = trash(["message-gone-owner"]);
+    shown.push(revision());
     const record = store.restore({
       ...SCOPE,
       deletionId: "deletion-1",
@@ -357,7 +365,9 @@ describe("[ADR-0375] deleting a round", () => {
       settledAt: LATER,
     });
     expect(record).toMatchObject({ state: "restored", bundleRef: null });
-    expect(dump(rebuilt)).toEqual(before);
+    shown.push(revision());
+    expect(shown).toEqual([1, 2, 3]);
+    expect(unnumbered(dump(rebuilt))).toEqual(unnumbered(before));
     expect(
       database
         .prepare("SELECT COUNT(*) FROM payloads WHERE lifecycle_state != 'active'")

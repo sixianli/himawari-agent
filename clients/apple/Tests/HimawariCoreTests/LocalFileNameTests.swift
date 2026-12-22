@@ -41,4 +41,17 @@ struct LocalFileNameTests {
         #expect(first.lastPathComponent == "a.html")
         #expect(first.deletingLastPathComponent().lastPathComponent == "thread-artifact:1")
     }
+
+    @Test("删掉一个文件的本机副本，别的文件不动")
+    func removesOnlyThatFile() throws {
+        let gone = "thread-artifact:\(UUID().uuidString)"
+        let kept = "thread-artifact:\(UUID().uuidString)"
+        let goneAt = try LocalFileName.write(Data([1]), fileId: gone, name: "a.html", mediaType: "text/html")
+        let keptAt = try LocalFileName.write(Data([2]), fileId: kept, name: "a.html", mediaType: "text/html")
+        LocalFileName.remove(fileId: gone)
+        #expect(!FileManager.default.fileExists(atPath: goneAt.path))
+        #expect(try Data(contentsOf: keptAt) == Data([2]))
+        LocalFileName.remove(fileId: gone)
+        LocalFileName.remove(fileId: kept)
+    }
 }

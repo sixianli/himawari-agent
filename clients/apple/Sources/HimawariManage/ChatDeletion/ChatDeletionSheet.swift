@@ -1,0 +1,135 @@
+import HimawariCore
+import HimawariDesign
+import SwiftUI
+
+public struct ChatDeletionSheet: View {
+    @State private var store: ChatDeletionStore
+    private let chooseMore: (() -> Void)?
+    private let close: () -> Void
+    private let deleted: (DeletedRounds) -> Void
+
+    public init(client: ChatDeletionClient, pick: ChatRoundPick, chooseMore: (() -> Void)?, close: @escaping () -> Void, deleted: @escaping (DeletedRounds) -> Void) {
+        _store = State(initialValue: ChatDeletionStore(pick: pick, client: client))
+        self.chooseMore = chooseMore
+        self.close = close
+        self.deleted = deleted
+    }
+
+    public var body: some View {
+        NavigationStack {
+            List { content }
+                .herList(M.deleteRounds(store.rounds))
+                .safeAreaInset(edge: .bottom, spacing: 0) { buttons }
+        }
+        .task { await store.load() }
+        .alert(M.deletionFailed, isPresented: shows(.failed)) {}
+        .alert(M.deletionStillRunning, isPresented: shows(.stillRunning)) {}
+        .interactiveDismissDisabled(store.deleting)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch store.phase {
+        case .loading:
+            ProgressView()
+                .frame(maxWidth: .infinity)
+                .outsideRowCard()
+        case .unreachable:
+            LoadFailedState(title: M.deletionUnreachable) { await store.load() }
+                .outsideRowCard()
+        case .gone:
+            ContentUnavailableView(M.deletionGone, systemImage: IconName.trash.symbol)
+                .outsideRowCard()
+        case .ready(let preview):
+            if !preview.memories.isEmpty || !preview.files.isEmpty {
+                Section {
+                    if !preview.memories.isEmpty {
+                        ChatDeletionChoice(title: M.forgetToo(preview.memories.count), isOn: $store.forgetsMemories, lines: preview.memories.map(\.text))
+                    }
+                    if !preview.files.isEmpty {
+                        ChatDeletionChoice(title: M.deleteFilesToo(preview.files.count), isOn: $store.deletesFiles, lines: preview.files.map(\.name))
+                    }
+                }
+            }
+            Text(footer(preview))
+                .hmType(DesignTokens.TypeScale.caption)
+                .foregroundStyle(Color.hmMuted)
+                .padding(.horizontal, SL.groupLabelPadding)
+                .outsideRowCard()
+                .accessibilityIdentifier("chat.deletion.footer")
+        }
+    }
+
+    private func footer(_ preview: ChatDeletionPreview) -> String {
+        [preview.running ? M.deletionStopsFirst : nil, M.deletionKeeps(preview.kept), M.deletionRestorable(preview.trashDays)]
+            .compactMap { $0 }
+            .joined(separator: M.sentenceGap)
+    }
+
+    private var ready: Bool {
+        if case .ready = store.phase { return true }
+        return false
+    }
+
+    private var buttons: some View {
+        HStack(spacing: SL.rowGap) {
+            Button {
+                close()
+                chooseMore?()
+            } label: {
+                Text(chooseMore == nil ? M.deletionCancel : M.deletionChooseMore)
+                    .foregroundStyle(Color.hmText)
+                    .frame(maxWidth: .infinity)
+            }
+            .disabled(store.deleting)
+            Button(role: .destructive) {
+                Task {
+                    if let gone = await store.delete(reason: M.deleteRounds(store.rounds)) { deleted(gone) }
+                }
+            } label: {
+                Group {
+                    if store.deleting {
+                        ProgressView()
+                    } else {
+                        Text(M.deletionConfirm).fontWeight(.semibold).foregroundStyle(Color.hmDanger)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .disabled(!ready || store.deleting)
+            .accessibilityLabel(Text(M.deletionConfirm))
+            .accessibilityIdentifier("chat.deletion.confirm")
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .padding(.horizontal, SL.groupLabelPadding)
+        .padding(.vertical, SL.rowGap)
+    }
+
+    private func shows(_ problem: ChatDeletionStore.Problem) -> Binding<Bool> {
+        Binding(get: { store.problem == problem }, set: { if !$0 { store.problem = nil } })
+    }
+}
+
+private struct ChatDeletionChoice: View {
+    let title: String
+    @Binding var isOn: Bool
+    let lines: [String]
+    @State private var expanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(line)
+                    .hmType(DesignTokens.TypeScale.caption)
+                    .foregroundStyle(Color.hmMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } label: {
+            Toggle(title, isOn: $isOn)
+                .foregroundStyle(Color.hmText)
+        }
+    }
+}

@@ -487,7 +487,9 @@ export class ChatDeletionStore {
     threadIds: readonly string[],
     occurredAt: string,
   ): void {
-    const revision = this.#database.prepare("SELECT revision FROM threads WHERE id = ?").pluck();
+    const revision = this.#database
+      .prepare("UPDATE threads SET revision = revision + 1 WHERE id = ? RETURNING revision")
+      .pluck();
     for (const threadId of threadIds)
       appendThreadGatewayEventInTransaction(this.#database, {
         ownerId: input.ownerId,

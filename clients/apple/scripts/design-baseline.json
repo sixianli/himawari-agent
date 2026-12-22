@@ -164,6 +164,12 @@
     "why": "图标圆钮，大小和底色照规范画，系统没有同样大小的圆形图标按钮（ADR 0352 清单 D5）"
   },
   {
+    "file": "Sources/HimawariChat/RoundDeletion.swift",
+    "code": "pressable-button",
+    "count": 1,
+    "why": "多选时整行聊天（圆圈加气泡）当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
+  },
+  {
     "file": "Sources/HimawariChat/StepPage.swift",
     "code": "pressable-button",
     "count": 1,

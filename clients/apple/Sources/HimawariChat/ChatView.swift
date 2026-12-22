@@ -24,6 +24,8 @@ public struct ChatView: View {
     @Environment(\.chatStartsReplyTo) private var startsReplyTo
     @Environment(\.chatAttachLimits) private var attachLimits
     @Environment(\.chatStopRun) private var stopRun
+    @Environment(\.chatRoundDeletion) private var roundDeletion
+    @Environment(\.chatStartsPicking) private var startsPicking
     @Environment(\.chatChooseOption) private var chooseOption
     @Environment(\.chatLaunchOption) private var launchOption
     @State private var shownWhy: ShownWhy?
@@ -52,6 +54,10 @@ public struct ChatView: View {
     @State private var copiedShown = false
     @State private var replyingTo: ThreadMessage?
     @State private var flashing: String?
+    @State private var picking: RoundPicking?
+    @State private var askingToDelete: ChatRoundPick?
+    @State private var deletedRounds: DeletedRounds?
+    @State private var puttingBack = false
     @State private var backgroundOpen = false
     @State private var screenWidth: CGFloat = 0
     @State private var screenHeight: CGFloat = 1000
@@ -154,7 +160,12 @@ public struct ChatView: View {
 
     private var chrome: some View {
         VStack(spacing: 0) {
-            header
+            if let picking {
+                RoundPickHeader(count: picking.rounds.count) { stopPicking() }
+                    .padding(.top, DesignTokens.Chat.puckTop)
+            } else {
+                header
+            }
             Spacer(minLength: 0)
             if farFromLatest {
                 JumpToLatestButton { latestJumps += 1 }
@@ -168,36 +179,48 @@ public struct ChatView: View {
                     .padding(.bottom, DesignTokens.Chat.copiedToastLift)
                     .transition(reduceMotion ? .identity : .opacity)
             }
-            VStack(spacing: 0) {
-                #if os(iOS)
-                if !attachments.isEmpty {
-                    AttachmentChips(attachments: attachments) { id in
-                        attachments.removeAll { $0.id == id }
-                    }
-                        .padding(.bottom, DesignTokens.Chat.listMarkerGap)
+            if let picking {
+                RoundPickBar(count: picking.rounds.count) { askToDelete(picking.rounds) }
+                    .padding(.horizontal, DesignTokens.Size.composerInsetX)
+                    .padding(.bottom, DesignTokens.Size.composerBottom)
+                    .background(alignment: .bottom) { EdgeFade(.bottom, height: DesignTokens.Size.fadeComposer, solid: 0.4).ignoresSafeArea() }
+            } else {
+                writing
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var writing: some View {
+        VStack(spacing: 0) {
+            #if os(iOS)
+            if !attachments.isEmpty {
+                AttachmentChips(attachments: attachments) { id in
+                    attachments.removeAll { $0.id == id }
                 }
-                #endif
-                if let held = store.held[threadId], !held.isEmpty {
-                    HeldActionsBar(entries: held, working: store.withdrawingHeld) { ids in
-                        Task { await store.withdrawHeld(ids, in: threadId) }
-                    }
+                    .padding(.bottom, DesignTokens.Chat.listMarkerGap)
+            }
+            #endif
+            if let held = store.held[threadId], !held.isEmpty {
+                HeldActionsBar(entries: held, working: store.withdrawingHeld) { ids in
+                    Task { await store.withdrawHeld(ids, in: threadId) }
+                }
+                .padding(.horizontal, DesignTokens.Size.composerInsetX)
+                .padding(.bottom, DesignTokens.Chat.listMarkerGap)
+                .transition(reduceMotion ? .identity : .opacity)
+            }
+            if let replyingTo {
+                ReplyComposerBar(quote: quote(of: replyingTo)) { self.replyingTo = nil }
                     .padding(.horizontal, DesignTokens.Size.composerInsetX)
                     .padding(.bottom, DesignTokens.Chat.listMarkerGap)
                     .transition(reduceMotion ? .identity : .opacity)
-                }
-                if let replyingTo {
-                    ReplyComposerBar(quote: quote(of: replyingTo)) { self.replyingTo = nil }
-                        .padding(.horizontal, DesignTokens.Size.composerInsetX)
-                        .padding(.bottom, DesignTokens.Chat.listMarkerGap)
-                        .transition(reduceMotion ? .identity : .opacity)
-                }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { aboveComposerHeight = $0 }
-            composer
-                .padding(.horizontal, DesignTokens.Size.composerInsetX)
-                .padding(.bottom, DesignTokens.Size.composerBottom)
-                .background(alignment: .bottom) { EdgeFade(.bottom, height: DesignTokens.Size.fadeComposer, solid: 0.4).ignoresSafeArea() }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { aboveComposerHeight = $0 }
+        composer
+            .padding(.horizontal, DesignTokens.Size.composerInsetX)
+            .padding(.bottom, DesignTokens.Size.composerBottom)
+            .background(alignment: .bottom) { EdgeFade(.bottom, height: DesignTokens.Size.fadeComposer, solid: 0.4).ignoresSafeArea() }
     }
 
     private var composer: some View {
@@ -247,6 +270,8 @@ public struct ChatView: View {
                 showsWholeHistory = false
                 userHasScrolled = false
                 landedOnLatest = false
+                deletedRounds = nil
+                picking = startsPicking.map { RoundPicking(rounds: $0) }
                 MainThreadWatch.start()
                 store.watch(threadId)
                 await store.load(threadId)
@@ -254,6 +279,7 @@ public struct ChatView: View {
             }
             .onDisappear {
                 store.unwatch()
+                deletedRounds = nil
                 Task { await voice?.cancel() }
             }
             .onAppear {
@@ -281,6 +307,7 @@ public struct ChatView: View {
             #if os(iOS)
             .sheet(isPresented: $attachOpen) { attachSheet }
             #endif
+            .sheet(item: $askingToDelete) { deletionSheet($0) }
     }
 
     #if os(iOS)
@@ -314,6 +341,9 @@ public struct ChatView: View {
         withAlerts
             .onChange(of: attachmentIds) { _, _ in
                 sendRequestId = OutgoingMessage.newId()
+            }
+            .onChange(of: store.messages(in: threadId).count) { _, _ in
+                picking?.keep(Set(store.messages(in: threadId).map(ChatRounds.id)))
             }
             .onChange(of: store.workingRun(in: threadId)?.runId) { _, _ in stopOnceTheRunAppears() }
             .onChange(of: store.isAnswering(in: threadId)) { _, _ in stopOnceTheRunAppears() }
@@ -393,8 +423,52 @@ public struct ChatView: View {
             select: { selecting = SelectableMessage(id: message.messageId, text: raw, fromAgent: fromAgent) },
             why: explains(message) ? { shownWhy = ShownWhy(message: message, spoken: explainsSpoken(message)) } : nil,
             steps: stepsAction(for: message),
+            delete: roundDeletion == nil ? nil : { askToDelete([ChatRounds.id(of: message)]) },
             sentAt: BubbleDates.date(message.committedAt)
         )
+    }
+
+    private func askToDelete(_ rounds: Set<String>) {
+        inputFocused = false
+        askingToDelete = ChatRoundPick(threadId: threadId, rounds: rounds, messages: store.messages(in: threadId))
+    }
+
+    private func startPicking(_ pick: ChatRoundPick) {
+        let chosen = Set(pick.messageIds)
+        selecting = nil
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+            picking = RoundPicking(rounds: Set(store.messages(in: threadId).filter { chosen.contains($0.messageId) }.map(ChatRounds.id)))
+        }
+    }
+
+    private func stopPicking() {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { picking = nil }
+    }
+
+    @ViewBuilder
+    private func deletionSheet(_ pick: ChatRoundPick) -> some View {
+        if let roundDeletion {
+            roundDeletion.sheet(pick, picking == nil ? { startPicking(pick) } : nil, { askingToDelete = nil }) { deleted in
+                askingToDelete = nil
+                stopPicking()
+                deletedRounds = deleted
+                Task { await store.load(threadId) }
+            }
+        }
+    }
+
+    private func putBack() {
+        guard let roundDeletion, let deletedRounds, !puttingBack else { return }
+        puttingBack = true
+        Task {
+            defer { puttingBack = false }
+            do {
+                try await roundDeletion.putBack(deletedRounds.pick.id)
+                await store.load(threadId)
+            } catch {
+                attachProblem = L.text("chat.deleted.putBackFailed")
+            }
+        }
     }
 
     private func stepsAction(for message: ThreadMessage) -> (() -> Void)? {
@@ -458,7 +532,7 @@ public struct ChatView: View {
         let whole = menu(for: message)
         return { code in
             guard let whole else { return nil }
-            return MessageMenuActions(reply: whole.reply, copy: { copyToPasteboard(code) }, select: whole.select, why: whole.why, steps: whole.steps)
+            return MessageMenuActions(reply: whole.reply, copy: { copyToPasteboard(code) }, select: whole.select, why: whole.why, steps: whole.steps, delete: whole.delete)
         }
     }
 
@@ -513,7 +587,8 @@ public struct ChatView: View {
         let placed = BubbleLayout.place(rows.map(\.entry))
         let answered = ChatRow.answeredOptions(in: allRows)
         let actions = rowActions(jump: { jumpInCollection(to: $0, shown: rows) })
-        let models = rows.map { model(of: $0, placed: placed[$0.id] ?? ChatRow.lone, answered: answered) }
+        let marks = RoundMark.marks(in: rows, picking: picking)
+        let models = rows.map { model(of: $0, placed: placed[$0.id] ?? ChatRow.lone, answered: answered, mark: marks[$0.id]) }
         let hidesOlder = window.hidesRows(of: allRows.count)
         return TranscriptCollection(
             threadId: threadId,
@@ -647,11 +722,12 @@ public struct ChatView: View {
         let placed = BubbleLayout.place(rows.map(\.entry))
         let answered = ChatRow.answeredOptions(in: allRows)
         let actions = rowActions(jump: jump)
+        let marks = RoundMark.marks(in: rows, picking: picking)
         return ScrollView {
             VStack(spacing: 0) {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(rows) { row in
-                        ChatRowView(model: model(of: row, placed: placed[row.id] ?? ChatRow.lone, answered: answered), actions: actions)
+                        ChatRowView(model: model(of: row, placed: placed[row.id] ?? ChatRow.lone, answered: answered, mark: marks[row.id]), actions: actions)
                             .equatable()
                     }
                 }
@@ -726,18 +802,25 @@ public struct ChatView: View {
         for item in store.queuedMessages(in: threadId) where shown.insert(TranscriptItem.id(ofMessage: item.id)).inserted {
             rows.append(.queued(item))
         }
+        if let deletedRounds, deletedRounds.isGone(from: store.messages(in: threadId)) {
+            rows = ChatRow.placing(deletedRounds, in: rows)
+        }
         return rows
     }
 
+    private var rowWidth: CGFloat {
+        picking == nil ? screenWidth : screenWidth - RoundMarkedRow<EmptyView>.column
+    }
+
     private var herWidth: CGFloat {
-        screenWidth > 0 ? screenWidth - 2 * DesignTokens.Chat.bubbleEdge : .infinity
+        screenWidth > 0 ? rowWidth - 2 * DesignTokens.Chat.bubbleEdge : .infinity
     }
 
     private var ownerWidth: CGFloat {
-        screenWidth > 0 ? screenWidth * DesignTokens.Chat.bubbleOwnerShare : DesignTokens.Size.bubbleMaxWidth
+        screenWidth > 0 ? rowWidth * DesignTokens.Chat.bubbleOwnerShare : DesignTokens.Size.bubbleMaxWidth
     }
 
-    private func model(of row: ChatRow, placed: BubblePlacement, answered: Set<String>) -> ChatRowModel {
+    private func model(of row: ChatRow, placed: BubblePlacement, answered: Set<String>, mark: RoundMark?) -> ChatRowModel {
         var text: String?
         var quote: BubbleQuote?
         var flashes = false
@@ -755,7 +838,7 @@ public struct ChatView: View {
         default:
             break
         }
-        return ChatRowModel(row: row, text: text, quote: quote, placement: placed, herWidth: herWidth, ownerWidth: ownerWidth, flashing: flashes, online: store.connection == .online, hasSteps: hasSteps, optionsAnswered: row.messageId.map(answered.contains) ?? false, selecting: row.messageId != nil && row.messageId == selecting?.id)
+        return ChatRowModel(row: row, text: text, quote: quote, placement: placed, herWidth: herWidth, ownerWidth: ownerWidth, flashing: flashes, online: store.connection == .online, hasSteps: hasSteps, optionsAnswered: row.messageId.map(answered.contains) ?? false, selecting: row.messageId != nil && row.messageId == selecting?.id, mark: mark, puttingBack: puttingBack)
     }
 
     private func rowActions(jump: @escaping (String) -> Void) -> ChatRowActions {
@@ -781,7 +864,9 @@ public struct ChatView: View {
             },
             openSteps: { runId in shownSteps = ShownSteps(id: runId, runId: runId) },
             streamingBubble: { [store, threadId] width in AnyView(StreamingBubble(store: store, threadId: threadId, maxWidth: width)) },
-            endSelect: { selecting = nil }
+            endSelect: { selecting = nil },
+            pick: { picking?.toggle($0) },
+            putBack: putBack
         )
     }
 
@@ -988,6 +1073,8 @@ struct ChatRowModel: Equatable {
     let hasSteps: Bool
     var optionsAnswered = false
     var selecting = false
+    var mark: RoundMark? = nil
+    var puttingBack = false
 }
 
 struct ChatRowActions {
@@ -1009,6 +1096,8 @@ struct ChatRowActions {
     let openSteps: (String) -> Void
     let streamingBubble: (CGFloat) -> AnyView
     let endSelect: () -> Void
+    let pick: (String) -> Void
+    let putBack: () -> Void
 }
 
 struct ChatRowView: View, @MainActor Equatable {
@@ -1025,7 +1114,11 @@ struct ChatRowView: View, @MainActor Equatable {
             if let time = model.placement.timeAbove {
                 BubbleTimeLine(date: time)
             }
-            content
+            if let mark = model.mark {
+                RoundMarkedRow(mark: mark, pick: actions.pick) { content }
+            } else {
+                content
+            }
         }
         .padding(.top, Self.gap(model.placement.gapAbove))
     }
@@ -1068,6 +1161,8 @@ struct ChatRowView: View, @MainActor Equatable {
             OwnerBubble(text: message.text, quote: model.quote, maxWidth: model.ownerWidth)
         case .awaiting:
             ProcessRowView(line: .preparing, failed: false)
+        case let .deleted(rounds):
+            DeletedRoundsLine(rounds: rounds, working: model.puttingBack, putBack: actions.putBack)
         case let .approvals(runId):
             if let card = actions.approvalCard {
                 card(runId)
@@ -1168,6 +1263,7 @@ enum ChatRow: Identifiable, Equatable {
     case sent(OutgoingMessage)
     case awaiting
     case approvals(runId: String)
+    case deleted(Int)
 
     static let lone = BubblePlacement(timeAbove: nil, gapAbove: .newSpeaker)
 
@@ -1221,6 +1317,7 @@ enum ChatRow: Identifiable, Equatable {
         case let .sent(message): TranscriptItem.id(ofMessage: message.messageId)
         case .awaiting: "awaiting"
         case let .approvals(runId): "approvals:\(runId)"
+        case .deleted: "deleted"
         }
     }
 
@@ -1233,7 +1330,7 @@ enum ChatRow: Identifiable, Equatable {
             case .system: .other
             }
             return BubbleEntry(id: id, speaker: speaker, at: BubbleDates.date(message.committedAt))
-        case .process, .awaiting, .approvals:
+        case .process, .awaiting, .approvals, .deleted:
             return .step(id: id)
         case .streaming:
             return BubbleEntry(id: id, speaker: .her, at: nil)
