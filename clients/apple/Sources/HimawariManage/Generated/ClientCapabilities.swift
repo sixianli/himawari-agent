@@ -242,7 +242,7 @@ public enum ClientCapabilities {
     public static let referencePlaceholder = "device"
     public static let serverFilledReferences = ["authorizationRef", "recentAuthenticationRef"]
     public static let allowanceDays: ClosedRange<Int> = 1...90
-    public static let memoryTrashDays = 7
+    public static let memoryTrashDays = 1
     public static let memoryImportFilesMaximum = 10
     public static let memoryImportPasteMaximum = 50000
     public static let memoryImportFileNameMaximum = 128
