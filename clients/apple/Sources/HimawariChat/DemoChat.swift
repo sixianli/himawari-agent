@@ -505,6 +505,7 @@ public enum DemoChatFixtures {
     public static let composerLines = "周五去大阪见田中，九点半的新干线。帮我把下午空出来，订一家离车站近的店，四个人，晚上七点。对了，田中不吃生的，还有把票的截图也存一份"
     public static let spokenWords = "明天下午三点提醒我给田中打电话"
 
+    @MainActor
     public static var composerAttachments: [ChatAttachment] {
         let photo = DemoPhoto.data(.camera).map { ChatAttachment(id: "demo-composer-photo", name: "IMG_4210.jpg", content: .image(data: $0, mimeType: "image/jpeg")) }
         let place = SharedPlace(latitude: 35.73157, longitude: 139.71088, accuracy: 30, address: "东京都丰岛区南池袋 1 丁目")

@@ -139,6 +139,7 @@ struct ComposerAttachments: View {
 
     var body: some View {
         let pixels = Int(side * displayScale * 2)
+        let quality = Self.previewQuality
         ScrollView(.horizontal) {
             HStack(spacing: DesignTokens.Chat.inputTileGap) {
                 ForEach(attachments) { attachment in
@@ -159,10 +160,10 @@ struct ComposerAttachments: View {
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .padding(.top, DesignTokens.Chat.inputTileInset)
-        .environment(\.chatAttachmentImage) { ref in
+        .environment(\.chatAttachmentImage, { ref in
             guard case let .image(data, _, _)? = attachments.first(where: { $0.id == ref })?.content else { return nil }
-            return await Task.detached { ImageDownsampling.jpeg(data, maxPixels: pixels, quality: Self.previewQuality) }.value
-        }
+            return await Task.detached { ImageDownsampling.jpeg(data, maxPixels: pixels, quality: quality) }.value
+        })
         .accessibilityIdentifier("chat.composer.attachments")
     }
 
