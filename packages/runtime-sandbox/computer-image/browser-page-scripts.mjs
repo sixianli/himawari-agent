@@ -59,6 +59,7 @@ export function snapshotScript({ attribute, prefix }) {
     week: "YYYY-Www",
     color: "#rrggbb",
   };
+  const TAKES_NO_ROOM = /[\u00ad\u200b\u2060]/g;
   const NAME_CHARACTERS = 300;
   const TITLE_CHARACTERS = 60;
   const OPTIONS_SHOWN = 60;
@@ -76,12 +77,13 @@ export function snapshotScript({ attribute, prefix }) {
     if (old.hasAttribute(attribute)) old.removeAttribute(attribute);
 
   const flush = () => {
-    const text = current.replace(/\s+/g, " ").trim();
+    const text = current.replace(TAKES_NO_ROOM, "").replace(/\s+/g, " ").trim();
     if (text) lines.push(text);
     current = "";
   };
   const tidy = (words) =>
     (words ?? "")
+      .replace(TAKES_NO_ROOM, "")
       .replace(/\s+/g, " ")
       .trim()
       .replaceAll('"', "'")
@@ -383,6 +385,8 @@ export function onElement({ attribute, ref, step, text, option, before }) {
   const OPTIONS_CHARACTERS = 1200;
   const REFS_SHOWN = 8;
   const KEPT_AFTER_MS = 50;
+  const SAME_PLACE_PX = 8;
+  const TAKES_NO_ROOM = /[\u00ad\u200b\u2060]/g;
   const WRITTEN_AS = {
     date: "YYYY-MM-DD",
     time: "HH:MM",
@@ -391,7 +395,7 @@ export function onElement({ attribute, ref, step, text, option, before }) {
     week: "YYYY-Www",
     color: "#rrggbb",
   };
-  const tidy = (words) => (words ?? "").replace(/\s+/g, " ").trim();
+  const tidy = (words) => (words ?? "").replace(TAKES_NO_ROOM, "").replace(/\s+/g, " ").trim();
   const find = (root) => {
     for (const candidate of root.querySelectorAll("*")) {
       if (candidate.getAttribute(attribute) === ref) return candidate;
@@ -422,6 +426,30 @@ export function onElement({ attribute, ref, step, text, option, before }) {
     element.scrollIntoView({ block: "center", inline: "center" });
     const box = element.getBoundingClientRect();
     return { x: box.left + box.width / 2, y: box.top + box.height / 2, box };
+  };
+  const pressedThrough = (cover) => {
+    if (getComputedStyle(cover).cursor !== "pointer") return false;
+    let both = cover;
+    while (both && !holds(both, element)) both = above(both);
+    if (!both) return false;
+    const whole = both.getBoundingClientRect();
+    const own = element.getBoundingClientRect();
+    return (
+      whole.left >= own.left - SAME_PLACE_PX &&
+      whole.top >= own.top - SAME_PLACE_PX &&
+      whole.right <= own.right + SAME_PLACE_PX &&
+      whole.bottom <= own.bottom + SAME_PLACE_PX
+    );
+  };
+  const underItsOwnRow = () => {
+    const box = element.getBoundingClientRect();
+    const x = box.left + box.width / 2;
+    const y = box.top + box.height / 2;
+    const inView = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight;
+    const at = inView ? { x, y } : middle();
+    const cover = shownAt(at.x, at.y);
+    if (!cover || holds(element, cover) || holds(cover, element)) return {};
+    return pressedThrough(cover) ? { behind: true } : {};
   };
   const changed = () => {
     element.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
@@ -478,7 +506,7 @@ export function onElement({ attribute, ref, step, text, option, before }) {
     },
     press: () => {
       if (type === "file") return { chooses: true };
-      if (type !== "checkbox" && type !== "radio") return {};
+      if (type !== "checkbox" && type !== "radio") return underItsOwnRow();
       const style = getComputedStyle(element);
       const box = element.getBoundingClientRect();
       if (
@@ -501,6 +529,7 @@ export function onElement({ attribute, ref, step, text, option, before }) {
       const top = shownAt(x, y);
       if (!top) return { problem: "it is outside the part of the page that can be shown" };
       if (holds(element, top) || holds(top, element)) return {};
+      if (pressedThrough(top)) return { behind: true };
       const wholeOf = (part) => {
         let whole = part;
         while (above(whole) && !holds(above(whole), element)) whole = above(whole);

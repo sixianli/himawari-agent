@@ -95,16 +95,31 @@ describe("the steps Himawari's Chrome extension does inside the owner's page", (
   );
 
   it(
+    "says that a link lies under its own row, also when it has to be scrolled to first",
+    async () => {
+      const text = await show(`
+        <style>li { position: relative; width: 600px } [role=link] { position: absolute; inset: 0 } p { position: relative; cursor: pointer }</style>
+        <ul><li><div role="link" aria-label="Near"></div><p>near row</p></li></ul><div style="height:3000px"></div>
+        <ul><li><div role="link" aria-label="Far"></div><p>far row</p></li></ul>`);
+      for (const name of ["Near", "Far"]) {
+        expect(await on(refIn(text, name), "press")).toEqual({ behind: true });
+        expect(await on(refIn(text, name), "inTheWay")).toEqual({ behind: true });
+      }
+    },
+    RUN_MS,
+  );
+
+  it(
     "[reverse] says so when the thing is gone, off or covered, instead of pressing something else",
     async () => {
       const text = await show(`
         <button>Pay</button><button disabled>Later</button><button id="old">Old</button>
-        <div style="position:fixed;inset:0;background:#fff">Please wait</div>`);
+        <div style="position:fixed;inset:0;background:#fff;cursor:pointer">Please wait</div>`);
       await page.evaluate("document.querySelector('#old').remove()");
       expect(await on(refIn(text, "Old"), "press")).toEqual({ missing: true });
       expect(await on(refIn(text, "Later"), "inTheWay")).toEqual({ problem: "it is disabled" });
       expect(await on(refIn(text, "Pay"), "inTheWay")).toEqual({
-        problem: 'something is on top of it: "Please wait"',
+        problem: expect.stringContaining('something is on top of it: "Please wait"'),
       });
     },
     RUN_MS,
