@@ -152,7 +152,7 @@ struct DeveloperTileChartView: View {
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
         .chartLegend(.hidden)
-        .frame(height: DeveloperLayout.tileChartHeight)
+        .frame(height: DeveloperLayout.tileSparkHeight)
         .accessibilityHidden(true)
     }
 }
@@ -219,17 +219,6 @@ struct DeveloperColumnsView: View {
                 }
             }
         }
-        .chartXAxis {
-            AxisMarks(values: columns.columns.indices.filter { columns.columns[$0].label != nil }.map(String.init)) { value in
-                AxisValueLabel {
-                    if let index = value.as(String.self).flatMap(Int.init), let label = columns.columns[index].label {
-                        Text(label)
-                            .fontWeight(columns.columns[index].selected ? .semibold : .regular)
-                            .foregroundStyle(columns.columns[index].selected ? Color.hmText : Color.hmMuted)
-                    }
-                }
-            }
-        }
         .chartLegend(.hidden)
         .chartOverlay { proxy in
             GeometryReader { box in
@@ -239,7 +228,18 @@ struct DeveloperColumnsView: View {
                     .gesture(SpatialTapGesture().onEnded { tap in choose(at: tap.location, proxy: proxy, box: box) })
             }
         }
-        .frame(height: DeveloperLayout.columnsHeight)
+        .modifier(DeveloperChartHeight(height: DeveloperLayout.columnsChartHeight))
+        .modifier(DeveloperChartSpan(from: columns.columns.compactMap(\.label).first ?? "", to: columns.columns.compactMap(\.label).last ?? "") {
+            AxisMarks(values: columns.columns.indices.filter { columns.columns[$0].label != nil }.map(String.init)) { value in
+                AxisValueLabel {
+                    if let index = value.as(String.self).flatMap(Int.init), let label = columns.columns[index].label {
+                        Text(label)
+                            .fontWeight(columns.columns[index].selected ? .semibold : .regular)
+                            .foregroundStyle(columns.columns[index].selected ? Color.hmText : Color.hmMuted)
+                    }
+                }
+            }
+        })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text([columns.title, columns.hint].compactMap { $0 }.joined(separator: "，")))
         .accessibilityValue(Text(spokenIndex.map { columns.columns[$0].spoken } ?? ""))
@@ -357,15 +357,6 @@ struct DeveloperScatterView: View {
                 }
             }
         }
-        .chartXAxis {
-            AxisMarks(values: [Date(millis: scatter.from), Date(millis: scatter.to)]) { value in
-                AxisValueLabel(anchor: value.index == 0 ? .topLeading : .topTrailing) {
-                    if let date = value.as(Date.self) {
-                        Text(DeveloperFormat.stamp(Int64(date.timeIntervalSince1970 * 1000)))
-                    }
-                }
-            }
-        }
         .chartOverlay { proxy in
             GeometryReader { box in
                 Rectangle()
@@ -374,7 +365,16 @@ struct DeveloperScatterView: View {
                     .modifier(DeveloperChartPick { location in pick(location, proxy: proxy, box: box) })
             }
         }
-        .frame(height: DeveloperLayout.scatterHeight)
+        .modifier(DeveloperChartHeight(height: DeveloperLayout.scatterChartHeight))
+        .modifier(DeveloperChartSpan(from: DeveloperFormat.stamp(scatter.from), to: DeveloperFormat.stamp(scatter.to)) {
+            AxisMarks(values: [Date(millis: scatter.from), Date(millis: scatter.to)]) { value in
+                AxisValueLabel(anchor: value.index == 0 ? .topLeading : .topTrailing) {
+                    if let date = value.as(Date.self) {
+                        Text(DeveloperFormat.stamp(Int64(date.timeIntervalSince1970 * 1000)))
+                    }
+                }
+            }
+        })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(M.developerScatterTitle))
         .accessibilityValue(Text(spoken))

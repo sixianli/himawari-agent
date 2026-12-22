@@ -169,9 +169,13 @@ struct DeveloperBlocks: View {
 
 struct DeveloperHeadlineView: View {
     let items: [DeveloperHeadline]
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: SL.rowGap) {
+        let columns = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SL.rowGap))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: SL.rowGap))
+        columns {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 VStack(alignment: .leading, spacing: SL.rowTextGap) {
                     ViewThatFits(in: .horizontal) {
@@ -204,7 +208,10 @@ struct DeveloperHeadlineView: View {
     }
 
     private func label(_ item: DeveloperHeadline) -> some View {
-        Text(item.label).font(.footnote).foregroundStyle(Color.hmMuted)
+        Text(item.label)
+            .font(.footnote)
+            .foregroundStyle(Color.hmMuted)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -312,7 +319,8 @@ struct DeveloperTimelineView: View {
                 }
             }
         }
-        .chartXAxis {
+        .modifier(DeveloperChartHeight(height: DesignTokens.Size.barChartHeight))
+        .modifier(DeveloperChartSpan(from: DeveloperFormat.stamp(timeline.from), to: DeveloperFormat.stamp(timeline.to)) {
             AxisMarks(values: [Date(millis: timeline.from), Date(millis: timeline.to)]) { value in
                 AxisValueLabel(anchor: value.index == 0 ? .topLeading : .topTrailing) {
                     if let date = value.as(Date.self) {
@@ -320,8 +328,7 @@ struct DeveloperTimelineView: View {
                     }
                 }
             }
-        }
-        .frame(height: DesignTokens.Size.barChartHeight)
+        })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(timeline.title ?? M.developerTimelineTitle))
         .accessibilityValue(Text(spoken))
@@ -530,15 +537,6 @@ struct DeveloperBudgetView: View {
         }
         .chartXScale(domain: 0...max(budget.days, 1))
         .chartYScale(domain: 0...max(top, 1))
-        .chartXAxis {
-            AxisMarks(values: budget.labels.map(\.day)) { value in
-                AxisValueLabel {
-                    if let day = value.as(Int.self), let label = budget.labels.first(where: { $0.day == day }) {
-                        Text(label.label)
-                    }
-                }
-            }
-        }
         .chartYAxis {
             AxisMarks(position: .leading) { value in
                 AxisGridLine()
@@ -547,7 +545,16 @@ struct DeveloperBudgetView: View {
                 }
             }
         }
-        .frame(height: DesignTokens.Size.budgetChartHeight)
+        .modifier(DeveloperChartHeight(height: DesignTokens.Size.budgetChartHeight))
+        .modifier(DeveloperChartSpan(from: budget.labels.first?.label ?? "", to: budget.labels.last?.label ?? "") {
+            AxisMarks(values: budget.labels.map(\.day)) { value in
+                AxisValueLabel {
+                    if let day = value.as(Int.self), let label = budget.labels.first(where: { $0.day == day }) {
+                        Text(label.label)
+                    }
+                }
+            }
+        })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(M.developerBudgetSpoken(
             spent: DeveloperFormat.text(Double(budget.actual.last?.micros ?? 0), "usd"),
