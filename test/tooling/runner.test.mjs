@@ -13,7 +13,12 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createContext } from "../../scripts/ci/context.mjs";
-import { fileSha256, repositoryRoot, validateRecord } from "../../scripts/ci/contracts.mjs";
+import {
+  expectedMembers,
+  fileSha256,
+  repositoryRoot,
+  validateRecord,
+} from "../../scripts/ci/contracts.mjs";
 import { execute, sumCounts, vitestCounts } from "../../scripts/ci/execute.mjs";
 import { publish, publishQuality, redactReport } from "../../scripts/ci/publish.mjs";
 import { validateQualityPolicy } from "../../scripts/ci/quality-policy.mjs";
@@ -118,14 +123,11 @@ describe("JSON公开报告的原始字节与脱敏", () => {
   it("候选中的原报告摘要可直接核验发布后的覆盖率JSON字节", async () => {
     const { root, context } = fixture(),
       input = path.join(root, ".ci-output/input");
-    const archive = path.join(root, "synthetic.tar.gz");
-    write(archive, "synthetic unavailable-toolchain input");
     const result = await runCheck({
       root,
       context,
       checkId: "tests",
       matrixKey: "others",
-      artifact: archive,
       output: input,
       toolsDirectory: path.join(root, "missing"),
     });
@@ -252,7 +254,7 @@ describe("受控子进程与真实报告", () => {
 describe("受控检查与公开输出", () => {
   it("拒绝未知检查、平台和不安全报告路径", () => {
     const policy = read(path.join(repositoryRoot, "ci/policy.json"));
-    expect(selectCheck(policy, "policy").member.key).toBe("default");
+    expect(selectCheck(policy, "static").member.key).toBe("default");
     expect(() => selectCheck(policy, "required")).toThrow("UNSUPPORTED");
     expect(() => selectCheck(policy, "build", "windows")).toThrow("UNSUPPORTED");
     expect(() => selectCheck(policy, "build", "linux-arm64")).toThrow("CI_MATRIX_UNSUPPORTED");
@@ -274,7 +276,7 @@ describe("受控检查与公开输出", () => {
     const options = {
       root,
       context,
-      checkId: "policy",
+      checkId: "static",
       output: ".ci-output/result",
       toolsDirectory: path.join(root, "missing"),
     };
@@ -284,9 +286,6 @@ describe("受控检查与公开输出", () => {
     validateRecord("CheckResult", result);
     expect(read(path.join(root, ".ci-output/result/result.json"))).toEqual(result);
     await expect(runCheck(options)).rejects.toThrow("EXISTS");
-    await expect(
-      runCheck({ ...options, checkId: "tests", matrixKey: "others", output: ".ci-output/tests" }),
-    ).rejects.toThrow("ARTIFACT_REQUIRED");
     await expect(
       runCheck({ ...options, artifact: path.join(root, "missing"), output: ".ci-output/bad" }),
     ).rejects.toThrow("ARTIFACT_INVALID");
@@ -298,7 +297,7 @@ describe("受控检查与公开输出", () => {
     const result = await runCheck({
       root,
       context,
-      checkId: "policy",
+      checkId: "static",
       output: input,
       toolsDirectory: path.join(root, "missing"),
     });
@@ -351,23 +350,23 @@ describe("受控检查与公开输出", () => {
 });
 
 describe("required 失败证据和平台 artifact ID", () => {
-  it("依赖全部失败或报告目录缺失仍有明确GateSummary", () => {
+  it("依赖全部失败、没有一份结果交上来，仍有明确GateSummary", () => {
     const { root, context } = fixture();
     const { context: gateContext, summary } = required({
       root,
-      reports: path.join(root, "missing"),
       output: ".ci-output/gate",
       base: context.baseSha,
-      needs: { policy: { result: "failure" } },
+      needs: { static: { result: "failure" } },
       env: {},
     });
     expect(summary.status).toBe("failed");
-    expect(summary.missing).toHaveLength(9);
+    const policy = read(path.join(root, "ci/policy.json"));
+    expect(summary.missing).toEqual(expectedMembers(policy, gateContext.event).map(({ id }) => id));
     expect(read(path.join(root, ".ci-output/gate/summary.json"))).toEqual(summary);
     expect(read(path.join(root, ".ci-output/gate/context.json"))).toEqual(gateContext);
-    expect(() =>
-      required({ root, reports: root, output: ".ci-output/gate", needs: {}, env: {} }),
-    ).toThrow("EXISTS");
+    expect(() => required({ root, output: ".ci-output/gate", needs: {}, env: {} })).toThrow(
+      "EXISTS",
+    );
   });
   it("计划中的schedule保持停用，保留期限和观察集合不能暗改", () => {
     const policy = read(path.join(repositoryRoot, "ci/quality-policy.json"));
@@ -386,16 +385,16 @@ describe("required 失败证据和平台 artifact ID", () => {
   });
 });
 
-it("[ADR-0287] ARM 上的三项检查在 ARM 或应急退回的 x64 runner 上都能跑，别的检查只在 x64 上跑", () => {
+it("[ADR-0287] 放在 ARM 上的检查在 ARM 或应急退回的 x64 runner 上都能跑，别的检查只在 x64 上跑", () => {
   const policy = JSON.parse(readFileSync(path.join(repositoryRoot, "ci/policy.json"), "utf8"));
   const member = (id) => policy.checks.find((check) => check.id === id).members[0];
-  for (const id of ["policy", "tooling", "security"]) {
+  for (const id of ["tooling", "security", "required"]) {
     expect(memberRunsOnHost(member(id), "linux", "arm64")).toBe(true);
     expect(memberRunsOnHost(member(id), "linux", "x64")).toBe(true);
     expect(memberRunsOnHost(member(id), "darwin", "arm64")).toBe(false);
     expect(memberRunsOnHost(member(id), "linux", "ia32")).toBe(false);
   }
-  for (const id of ["static", "build", "tests", "required"]) {
+  for (const id of ["static", "build", "tests"]) {
     expect(memberRunsOnHost(member(id), "linux", "x64")).toBe(true);
     expect(memberRunsOnHost(member(id), "linux", "arm64")).toBe(false);
   }

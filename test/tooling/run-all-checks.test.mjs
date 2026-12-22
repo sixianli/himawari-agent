@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
+  checkConcurrency,
   FAILED_OUTPUT_BUDGET,
+  prefixedLines,
   runAllChecks,
   runStep,
   STEP_TAIL_BYTES,
@@ -107,6 +109,60 @@ describe("npm run check", () => {
       else expect(repeated).toEqual([]);
     },
   );
+
+  it("runs as many steps at once as the machine can hold, and reports failures in the listed order", async () => {
+    const lines = [];
+    const finish = new Map();
+    let running = 0;
+    let most = 0;
+    const pending = runAllChecks(
+      ["slow", "quick", "last"],
+      (name) => {
+        most = Math.max(most, ++running);
+        return new Promise((resolve) =>
+          finish.set(name, () => {
+            running -= 1;
+            resolve({ status: 1, output: "" });
+          }),
+        );
+      },
+      (line) => lines.push(line),
+      { concurrency: 2 },
+    );
+    expect([...finish.keys()]).toEqual(["slow", "quick"]);
+    finish.get("quick")();
+    await vi.waitFor(() => expect([...finish.keys()]).toEqual(["slow", "quick", "last"]));
+    finish.get("last")();
+    finish.get("slow")();
+    expect(await pending).toBe(1);
+    expect(most).toBe(2);
+    expect(lines.slice(0, 3)).toEqual([
+      "CHECK_FAILED slow exit=1",
+      "CHECK_FAILED quick exit=1",
+      "CHECK_FAILED last exit=1",
+    ]);
+  });
+
+  it.each([
+    ["GitHub's free Linux machine", 4, 16, 4],
+    ["an 8 GB Mac", 8, 8, 2],
+    ["a small container", 4, 2, 1],
+  ])("starts no more steps at once than fit in memory on %s", (_name, cpus, gib, expected) => {
+    expect(checkConcurrency({ cpus, memoryBytes: gib * 1024 ** 3 })).toBe(expected);
+  });
+
+  it("names the step on every line, because steps that run together share one log", () => {
+    const written = [];
+    const lines = prefixedLines("lint", (text) => written.push(text));
+    lines.write("Checked 3 fi");
+    expect(written).toEqual([]);
+    lines.write("les\n\nFound no");
+    lines.write("thing");
+    expect(written.join("")).toBe("[lint] Checked 3 files\n[lint] \n");
+    lines.end();
+    lines.end();
+    expect(written.join("")).toBe("[lint] Checked 3 files\n[lint] \n[lint] Found nothing\n");
+  });
 
   it("prints no repeated block for a failed step that wrote nothing", async () => {
     const lines = [];
