@@ -5,7 +5,7 @@ public struct TranscriptIndex: Sendable {
 
     public let entries: [TranscriptLayout.Entry]
     public let workingRun: ThreadRunSummary?
-    public let hasOpenRun: Bool
+    public let openRuns: [String]
     private let messages: [ThreadMessage]
     private let runs: [ThreadRunSummary]
     private let runsById: [String: ThreadRunSummary]
@@ -17,7 +17,7 @@ public struct TranscriptIndex: Sendable {
         self.runs = runs
         entries = TranscriptLayout.entries(messages: messages, runs: runs)
         workingRun = runs.last(where: \.isWorking)
-        hasOpenRun = runs.contains { !ProcessLine.terminalRunStatuses.contains($0.status) }
+        openRuns = runs.filter { !ProcessLine.terminalRunStatuses.contains($0.status) }.map(\.runId)
         runsById = Dictionary(runs.map { ($0.runId, $0) }, uniquingKeysWith: { first, _ in first })
         var positions: [String: Int] = [:]
         positions.reserveCapacity(messages.count)
@@ -34,6 +34,8 @@ public struct TranscriptIndex: Sendable {
         entryOfMessage = positions
         lastEntryOfRun = lastOfRun
     }
+
+    public var hasOpenRun: Bool { !openRuns.isEmpty }
 
     public func covers(messages: [ThreadMessage], runs: [ThreadRunSummary]) -> Bool {
         self.messages == messages && self.runs == runs

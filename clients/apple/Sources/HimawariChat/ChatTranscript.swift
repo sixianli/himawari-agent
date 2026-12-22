@@ -14,7 +14,7 @@ struct ChatTranscript: View, @MainActor Equatable {
     let store: ChatStore
     let threadId: String
     let state: TranscriptState
-    let approvalRuns: Set<String>
+    let approvals: ApprovalCards
     let actions: ChatRowActions
     let doors: TranscriptDoors
     @ScaledMetric(relativeTo: .body) private var minRowHeight: CGFloat = 40
@@ -22,12 +22,12 @@ struct ChatTranscript: View, @MainActor Equatable {
 
     static func == (lhs: ChatTranscript, rhs: ChatTranscript) -> Bool {
         lhs.store === rhs.store && lhs.threadId == rhs.threadId && lhs.state === rhs.state
-            && lhs.approvalRuns == rhs.approvalRuns && lhs.actions.offers == rhs.actions.offers
+            && lhs.approvals == rhs.approvals && lhs.actions.offers == rhs.actions.offers
     }
 
     var body: some View {
         let window = state.window(minRowHeight: minRowHeight)
-        let page = store.rowPage(in: threadId, approvalRuns: approvalRuns, limit: window.rowLimit)
+        let page = store.rowPage(in: threadId, approvals: approvals, limit: window.rowLimit)
         MainThreadWatch.setContext("rows=\(page.rows.count)/\(store.messages(in: threadId).count)")
         #if DEBUG
         TranscriptBuilds.shared.built()

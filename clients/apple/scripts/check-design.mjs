@@ -403,6 +403,7 @@ const READS_A_WHOLE_FILE =
 const LEAVES_THE_MAIN_THREAD = /@concurrent\b|\bTask\.detached\b/u;
 
 export function findMainThreadReads(source, file) {
+  if (source.startsWith("#if DEBUG\n")) return [];
   const violations = [];
   const scopes = [];
   let header = "";

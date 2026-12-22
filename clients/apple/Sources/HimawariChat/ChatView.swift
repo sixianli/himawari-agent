@@ -82,7 +82,7 @@ public struct ChatView: View {
 
     private var layers: some View {
         ZStack {
-            ChatTranscript(store: store, threadId: threadId, state: transcriptState, approvalRuns: approvalRuns, actions: rowActions, doors: doors)
+            ChatTranscript(store: store, threadId: threadId, state: transcriptState, approvals: approvals, actions: rowActions, doors: doors)
                 .equatable()
             if store.isEmptyChat(threadId) {
                 EmptyChatFlower()
@@ -477,8 +477,12 @@ public struct ChatView: View {
         #endif
     }
 
+    private var approvals: ApprovalCards {
+        ApprovalCards(pending: approvalRuns, shown: approvalCard != nil)
+    }
+
     private func jump(to messageId: String) {
-        guard let rows = store.rowsFromEnd(ofMessage: messageId, in: threadId, approvalRuns: approvalRuns) else { return }
+        guard let rows = store.rowsFromEnd(ofMessage: messageId, in: threadId, approvals: approvals) else { return }
         transcriptState.jump(to: messageId, rowsFromEnd: rows)
     }
 
@@ -800,6 +804,7 @@ struct ChatRowView: View, @MainActor Equatable {
         case .inGroup: DesignTokens.Chat.bubbleGroupGap
         case .newSpeaker: DesignTokens.Chat.bubbleSpeakerGap
         case .aroundStep: DesignTokens.Chat.bubbleStepGap
+        case .underItsStep: DesignTokens.Chat.bubbleUnderStepGap
         }
     }
 
@@ -857,25 +862,17 @@ struct ChatRowView: View, @MainActor Equatable {
 
     @ViewBuilder
     private func withPreview(runId: String, line: ProcessLine, @ViewBuilder _ row: () -> some View) -> some View {
-        if let browser = liveBrowser(line), let preview = actions.browserPreview {
-            HStack(spacing: DesignTokens.ProcessRow.gap) {
-                row()
+        HStack(spacing: DesignTokens.ProcessRow.gap) {
+            row()
+            if let browser = liveBrowser(line), let preview = actions.browserPreview {
                 preview(runId, browser)
             }
-        } else {
-            row()
         }
     }
 
     @ViewBuilder
     private func processRow(runId: String, line: ProcessLine, failed: Bool, since: Date?) -> some View {
-        if case .waiting = line, let card = actions.approvalCard {
-            VStack(alignment: .leading, spacing: 12) {
-                withPreview(runId: runId, line: line) { ProcessRowView(line: line, failed: failed) }
-                card(runId)
-            }
-            .task(id: runId) { await actions.showExecution(runId) }
-        } else if case .waiting = line, let open = actions.openApprovals {
+        if case .waiting = line, actions.approvalCard == nil, let open = actions.openApprovals {
             Button(action: open) {
                 ProcessRowView(line: line, failed: failed)
                     .frame(maxWidth: .infinity, alignment: .leading)

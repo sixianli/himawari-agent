@@ -886,6 +886,9 @@ it("catches a picked photo shrunk and copied on the main thread", () => {
         let again = try? Data(contentsOf: url)
     }`;
   expect(findMainThreadReads(detached, file).map((v) => v.line)).toEqual([6]);
+  const demo = `#if DEBUG\n${shipped}\n#endif`;
+  expect(findMainThreadReads(demo, "Sources/HimawariShell/DemoHandOver.swift")).toEqual([]);
+  expect(findMainThreadReads(`import SwiftUI\n${demo}`, file)).toHaveLength(2);
 });
 
 it("catches a picture decoded from base64 on the main thread", () => {

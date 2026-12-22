@@ -16,6 +16,10 @@ enum ChatRow: Identifiable, Equatable {
         "message:\(messageId)"
     }
 
+    private static func id(ofProcess runId: String) -> String {
+        "process:\(runId)"
+    }
+
     var messageId: String? {
         if case let .message(message) = self { message.messageId } else { nil }
     }
@@ -44,7 +48,7 @@ enum ChatRow: Identifiable, Equatable {
     var id: String {
         switch self {
         case let .message(message): Self.id(ofMessage: message.messageId)
-        case let .process(runId, _, _, _, _): "process:\(runId)"
+        case let .process(runId, _, _, _, _): Self.id(ofProcess: runId)
         case .streaming: "streaming"
         case let .queued(item): Self.id(ofMessage: item.id)
         case let .sent(message): Self.id(ofMessage: message.messageId)
@@ -62,8 +66,10 @@ enum ChatRow: Identifiable, Equatable {
             case .system: .other
             }
             return BubbleEntry(id: id, speaker: speaker, at: BubbleDates.date(message.committedAt))
-        case .process, .awaiting, .approvals:
+        case .process, .awaiting:
             return .step(id: id)
+        case let .approvals(runId):
+            return .card(id: id, ofStep: Self.id(ofProcess: runId))
         case .streaming:
             return BubbleEntry(id: id, speaker: .her, at: nil)
         case let .queued(item):
@@ -126,6 +132,11 @@ struct ChatRowLook: Equatable {
     var selecting: String?
 }
 
+struct ApprovalCards: Equatable {
+    var pending: Set<String> = []
+    var shown = true
+}
+
 private struct ApprovalSpots {
     var below: [Int: String] = [:]
     var last: [String] = []
@@ -136,20 +147,20 @@ extension ChatStore {
         transcriptIndex(in: threadId).entries.isEmpty && queuedMessages(in: threadId).isEmpty && !showsStreaming(in: threadId)
     }
 
-    func rowPage(in threadId: String, approvalRuns: Set<String>, limit: Int) -> ChatRowPage {
-        let rows = newestRows(in: threadId, approvalRuns: approvalRuns) { $0.count > limit }
+    func rowPage(in threadId: String, approvals: ApprovalCards, limit: Int) -> ChatRowPage {
+        let rows = newestRows(in: threadId, approvals: approvals) { $0.count > limit }
         return ChatRowPage(rows: rows.prefix(limit).reversed(), hidesOlder: rows.count > limit)
     }
 
-    func rowsFromEnd(ofMessage messageId: String, in threadId: String, approvalRuns: Set<String>) -> Int? {
+    func rowsFromEnd(ofMessage messageId: String, in threadId: String, approvals: ApprovalCards) -> Int? {
         let wanted = ChatRow.id(ofMessage: messageId)
-        let rows = newestRows(in: threadId, approvalRuns: approvalRuns) { $0.last?.id == wanted }
+        let rows = newestRows(in: threadId, approvals: approvals) { $0.last?.id == wanted }
         return rows.lastIndex { $0.id == wanted }.map { $0 + 1 }
     }
 
-    private func newestRows(in threadId: String, approvalRuns: Set<String>, until enough: ([ChatRow]) -> Bool) -> [ChatRow] {
+    private func newestRows(in threadId: String, approvals: ApprovalCards, until enough: ([ChatRow]) -> Bool) -> [ChatRow] {
         let index = transcriptIndex(in: threadId)
-        let spots = approvalSpots(for: approvalRuns, in: threadId, index: index)
+        let spots = approvalSpots(for: approvals, in: threadId, index: index)
         var shown = Set<String>()
         let sent = acceptedMessages(in: threadId).filter { index.message($0.messageId) == nil && shown.insert($0.messageId).inserted }
         let queued = queuedMessages(in: threadId).filter { index.message($0.id) == nil && shown.insert($0.id).inserted }
@@ -240,16 +251,20 @@ extension ChatStore {
         )
     }
 
-    private func approvalSpots(for runs: Set<String>, in threadId: String, index: TranscriptIndex) -> ApprovalSpots {
+    private func isWaiting(_ runId: String, in threadId: String) -> Bool {
+        if case .waiting = processLine(for: runId, in: threadId) { true } else { false }
+    }
+
+    private func approvalSpots(for approvals: ApprovalCards, in threadId: String, index: TranscriptIndex) -> ApprovalSpots {
         var spots = ApprovalSpots()
-        for runId in runs.sorted() where index.run(runId) != nil {
+        guard approvals.shown else { return spots }
+        let waiting = index.openRuns.filter { isWaiting($0, in: threadId) }
+        for runId in approvals.pending.union(waiting).sorted() where index.run(runId) != nil {
             guard let position = index.lastEntry(ofRun: runId) else {
                 spots.last.append(runId)
                 continue
             }
-            let process = processRow(runId, in: threadId)
-            if case .process(_, .waiting, _, _, _) = process { continue }
-            if case .process = index.entries[position], process == nil {
+            if case .process = index.entries[position], processRow(runId, in: threadId) == nil {
                 spots.last.append(runId)
             } else {
                 spots.below[position] = runId

@@ -77,6 +77,7 @@ public final class ChatStore {
     @ObservationIgnored var frozen = false
     #if DEBUG
     @ObservationIgnored public var demoSend: (@MainActor (String) async -> Void)?
+    @ObservationIgnored public var demoBrowserLive: BrowserLiveConnect?
     #endif
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var retryFailures = 0
@@ -499,6 +500,9 @@ public final class ChatStore {
     }
 
     public var browserLiveConnect: BrowserLiveConnect {
+        #if DEBUG
+        if let demoBrowserLive { return demoBrowserLive }
+        #endif
         let api = api
         return { threadId, browser, size in try await api.browserLive(threadId: threadId, browser: browser, size: size) }
     }

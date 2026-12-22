@@ -330,20 +330,6 @@
     "why": "等你同意页正在 PR 1526 整页重写，读完才说“没有”由那个 PR 补上"
   },
   {
-    "file": "Sources/HimawariChat/DemoPhoto.swift",
-    "code": "main-thread-read",
-    "count": 1,
-    "why": "只给演示画面画一张假照片，不在真实使用里跑",
-    "only": "demo"
-  },
-  {
-    "file": "Sources/HimawariManage/ManageDemo.swift",
-    "code": "main-thread-read",
-    "count": 1,
-    "why": "只给演示画面画一张假照片，不在真实使用里跑",
-    "only": "demo"
-  },
-  {
     "file": "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
     "code": "switch-forgets-tap",
     "count": 1,

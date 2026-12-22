@@ -347,6 +347,53 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static let handOverRunId = "run:own:demo-hand-over"
+
+    public static func handOver(runStatus: String = "awaiting_approval") -> DemoChatState {
+        let start = todayAt(14, 48)
+        var state = osaka(
+            messages: [message("m1", 1, role: "owner", runId: handOverRunId, at: start)],
+            runs: [(handOverRunId, runStatus)],
+            texts: ["text:m1": "帮我登录这个网站，看看有没有新消息"]
+        )
+        state.executions[handOverRunId] = [handOverStep(waiting: true)]
+        return state
+    }
+
+    private static func handOverStep(waiting: Bool) -> ExecutionRecord {
+        ExecutionRecord(id: "h1", sequence: 1, itemId: "hand-over", kind: .tool, phase: waiting ? .waiting : .started, name: ProcessLine.browserToolName, occurredAt: todayAt(14, 48).addingTimeInterval(9), activity: "请你接手：在手机上输入账号密码", activityIcon: "hand-stop", input: #"{"action":"hand_over","browser":"owner"}"#)
+    }
+
+    @MainActor
+    public static func setHandOverStep(waiting: Bool, in store: ChatStore) {
+        store.executions[handOverRunId] = [handOverStep(waiting: waiting)]
+    }
+
+    public static let browsingRunId = "run:own:demo-browsing"
+
+    public static func beforeTheBrowserStarts() -> DemoChatState {
+        let start = todayAt(14, 48)
+        var state = osaka(
+            messages: [message("m1", 1, role: "owner", runId: browsingRunId, at: start)],
+            runs: [(browsingRunId, "running")],
+            texts: ["text:m1": "查一下周五去大阪的车票"]
+        )
+        state.executions[browsingRunId] = [
+            ExecutionRecord(id: "b1", sequence: 1, itemId: "calendar", kind: .tool, phase: .started, name: "calendar", occurredAt: start, activity: "在看日历", activityIcon: "calendar"),
+        ]
+        return state
+    }
+
+    @MainActor
+    public static func startTheBrowser(in store: ChatStore) {
+        let start = todayAt(14, 48)
+        store.executions[browsingRunId] = [
+            ExecutionRecord(id: "b1", sequence: 1, itemId: "calendar", kind: .tool, phase: .started, name: "calendar", occurredAt: start, activity: "在看日历", activityIcon: "calendar"),
+            ExecutionRecord(id: "b2", sequence: 2, itemId: "calendar", kind: .tool, phase: .completed, name: "calendar", occurredAt: start.addingTimeInterval(2), activity: "看了日历", activityIcon: "calendar"),
+            ExecutionRecord(id: "b3", sequence: 3, itemId: "page", kind: .tool, phase: .started, name: ProcessLine.browserToolName, occurredAt: start.addingTimeInterval(3), activity: "在看车票网页", activityIcon: "world-search", input: #"{"action":"open","browser":"public"}"#),
+        ]
+    }
+
     static let longTripLines = 40
 
     public static func longTrip() -> DemoChatState {

@@ -54,11 +54,11 @@ struct ChatRowsTests {
     }
 
     private func draw(_ store: ChatStore, limit: Int, approvalRuns: Set<String> = []) -> [ChatRowModel] {
-        store.rowModels(of: store.rowPage(in: threadId, approvalRuns: approvalRuns, limit: limit).rows, in: threadId, look: look)
+        store.rowModels(of: store.rowPage(in: threadId, approvals: ApprovalCards(pending: approvalRuns), limit: limit).rows, in: threadId, look: look)
     }
 
-    private func ids(_ store: ChatStore, approvalRuns: Set<String> = [], limit: Int = 60) -> [String] {
-        store.rowPage(in: threadId, approvalRuns: approvalRuns, limit: limit).rows.map(\.id)
+    private func ids(_ store: ChatStore, approvalRuns: Set<String> = [], cardsShown: Bool = true, limit: Int = 60) -> [String] {
+        store.rowPage(in: threadId, approvals: ApprovalCards(pending: approvalRuns, shown: cardsShown), limit: limit).rows.map(\.id)
     }
 
     @Test func drawingALongChatOnlyReadsTheRunsThatAreShownHoweverLongTheChatIs() throws {
@@ -85,8 +85,8 @@ struct ChatRowsTests {
     @Test func aPageShowsTheNewestRowsAndSaysWhetherOlderOnesAreHidden() throws {
         let store = try store()
         try talk(store, rounds: 3)
-        #expect(store.rowPage(in: threadId, approvalRuns: [], limit: 4) == ChatRowPage(rows: [.message(message("q1", 3, .owner, run: "r1")), .message(message("a1", 4, .agent, run: "r1")), .message(message("q2", 5, .owner, run: "r2")), .message(message("a2", 6, .agent, run: "r2"))], hidesOlder: true))
-        #expect(!store.rowPage(in: threadId, approvalRuns: [], limit: 6).hidesOlder)
+        #expect(store.rowPage(in: threadId, approvals: ApprovalCards(), limit: 4) == ChatRowPage(rows: [.message(message("q1", 3, .owner, run: "r1")), .message(message("a1", 4, .agent, run: "r1")), .message(message("q2", 5, .owner, run: "r2")), .message(message("a2", 6, .agent, run: "r2"))], hidesOlder: true))
+        #expect(!store.rowPage(in: threadId, approvals: ApprovalCards(), limit: 6).hidesOlder)
         #expect(ids(store) == ["message:q0", "message:a0", "message:q1", "message:a1", "message:q2", "message:a2"])
     }
 
@@ -104,7 +104,7 @@ struct ChatRowsTests {
     @Test func pickingARowToSelectOrFlashChangesOnlyThatRow() throws {
         let store = try store()
         try talk(store, rounds: 5)
-        let rows = store.rowPage(in: threadId, approvalRuns: [], limit: screenful).rows
+        let rows = store.rowPage(in: threadId, approvals: ApprovalCards(), limit: screenful).rows
         let before = store.rowModels(of: rows, in: threadId, look: look)
         var picked = look
         picked.selecting = "a2"
@@ -126,10 +126,10 @@ struct ChatRowsTests {
         let store = try store()
         try talk(store, rounds: 200)
         store.accepted = [outgoing("m-9")]
-        let needed = try #require(store.rowsFromEnd(ofMessage: "q3", in: threadId, approvalRuns: []))
+        let needed = try #require(store.rowsFromEnd(ofMessage: "q3", in: threadId, approvals: ApprovalCards()))
         #expect(ids(store, limit: needed).first == "message:q3")
-        #expect(store.rowsFromEnd(ofMessage: "m-9", in: threadId, approvalRuns: []) == 2)
-        #expect(store.rowsFromEnd(ofMessage: "gone", in: threadId, approvalRuns: []) == nil)
+        #expect(store.rowsFromEnd(ofMessage: "m-9", in: threadId, approvals: ApprovalCards()) == 2)
+        #expect(store.rowsFromEnd(ofMessage: "gone", in: threadId, approvals: ApprovalCards()) == nil)
     }
 
     @Test func aCardForAFinishedRunSitsRightUnderWhatThatRunSaidEvenWhenOlderRowsAreHidden() throws {
@@ -148,11 +148,32 @@ struct ChatRowsTests {
         #expect(ids(store, approvalRuns: ["run-silent"]) == ["message:wps", "approvals:run-silent"])
     }
 
-    @Test func aRunAlreadyShownAsWaitingGetsNoSecondCard() throws {
+    private func askingForALogin(_ phase: ExecutionPhase, runStatus: String = "waiting_for_owner") throws -> ChatStore {
         let store = try store()
-        try fill(store, messages: [message("q", 1, .owner, run: "r")], runs: [ThreadRunSummary(runId: "r", revision: 1, status: "waiting_for_owner")])
-        store.executions["r"] = [step("r", 1, .waiting)]
-        #expect(ids(store, approvalRuns: ["r"]) == ["message:q", "process:r"])
+        try fill(store, messages: [message("q", 1, .owner, run: "r")], runs: [ThreadRunSummary(runId: "r", revision: 1, status: runStatus)])
+        store.executions["r"] = [step("r", 1, phase)]
+        return store
+    }
+
+    @Test func aWaitingRunKeepsItsCardInOneRowOfItsOwnSoTheLivePictureCannotRedrawTheButtons() throws {
+        #expect(ids(try askingForALogin(.waiting), approvalRuns: ["r"]) == ["message:q", "process:r", "approvals:r"])
+    }
+
+    @Test func aCardStaysInTheSameRowWhenItsRunStartsOrStopsWaitingAndWhenThePendingListArrives() throws {
+        let kept = ["message:q", "process:r", "approvals:r"]
+        #expect(ids(try askingForALogin(.started, runStatus: "running"), approvalRuns: ["r"]) == kept)
+        #expect(ids(try askingForALogin(.waiting), approvalRuns: ["r"]) == kept)
+        #expect(ids(try askingForALogin(.waiting)) == kept)
+        #expect(ids(try askingForALogin(.started, runStatus: "running")) == ["message:q", "process:r"])
+    }
+
+    @Test func theCardSitsAsFarUnderTheWaitingLineAsWhenBothSharedOneRow() throws {
+        let rows = draw(try askingForALogin(.waiting), limit: screenful)
+        #expect(rows.first { $0.row.id == "approvals:r" }?.placement.gapAbove == .underItsStep)
+    }
+
+    @Test func aWaitingRunGetsNoCardRowWhereTheChatCannotShowCards() throws {
+        #expect(ids(try askingForALogin(.waiting), approvalRuns: ["r"], cardsShown: false) == ["message:q", "process:r"])
     }
 
     @Test func aMessageTheServerAcceptedShowsThinkingUntilItsRunIsListed() throws {

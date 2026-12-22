@@ -44,6 +44,9 @@ enum DemoScene: String, CaseIterable {
     case chatAttachmentsFour = "next-18-chat-attachments-4"
     case chatAttachmentsTen = "next-18-chat-attachments-10"
     case chatHeldFile = "next-19-chat-held-file"
+    case chatHandOverLive = "next-20-chat-hand-over-live"
+    case chatHandOverStepMoves = "next-20-chat-hand-over-step-moves"
+    case chatBrowserStarts = "next-20-chat-browser-starts"
     case herAbout = "next-6-her-about"
     case herTimers = "next-9-timers"
     case herTimersEmpty = "next-9-timers-empty"
@@ -289,6 +292,12 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.attachments(photos: 8))
         case .chatHeldFile:
             DemoHeldFileChat()
+        case .chatHandOverLive:
+            DemoHandOverChat()
+        case .chatHandOverStepMoves:
+            DemoHandOverChat(stepLeavesWaiting: true)
+        case .chatBrowserStarts:
+            DemoBrowserStartsChat()
         case .chatSending:
             chat(DemoChatFixtures.sending())
         case .chatOffline:
