@@ -39,6 +39,10 @@ export function jobCondition(policy, check) {
 }
 export const REQUIRED_DRAFT =
   "github.event_name == 'pull_request' && github.event.pull_request.draft == true";
+export const DRAFT_JOB_NAME = "ci/draft";
+export const REQUIRED_NAME = githubExpression(
+  `github.event.pull_request.draft == true && '${DRAFT_JOB_NAME}' || 'ci/required'`,
+);
 export const REQUIRED_CANCELLED = "contains(needs.*.result, 'cancelled')";
 export const REQUIRED_ENTRY_SCRIPT = [
   'if [ "$CI_DRAFT" != false ]; then echo "CI_DRAFT_UNVERIFIED 草稿 PR 不跑 CI，标成准备合并后才跑完整检查"; exit 1; fi',
@@ -317,8 +321,8 @@ export function validateWorkflow(policy, source, toolchain) {
     if (job.permissions) requireReadPermissions(job.permissions, check.id);
     if (check.id === "required")
       assert(
-        job.name === "ci/required" && ["always()", githubExpression("always()")].includes(job.if),
-        "required must use always() and ci/required",
+        job.name === REQUIRED_NAME && ["always()", githubExpression("always()")].includes(job.if),
+        "required must use always() and be called ci/required, except on a draft round: GitHub only looks at the newest round that carries the name",
       );
     else
       assert(
