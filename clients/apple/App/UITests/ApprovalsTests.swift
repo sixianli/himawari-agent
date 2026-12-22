@@ -38,8 +38,7 @@ final class ApprovalsTests: XCTestCase {
         let username = app.textFields["browserSignIn.username"].firstMatch
         XCTAssertFalse(username.exists, "the login form is open before anyone pressed the button")
         attachScreenshot("hand-over card before pressing", app: app)
-        signIn.press(forDuration: Self.pressLongerThanTheFirstPicture)
-        XCTAssertTrue(username.waitForExistence(timeout: 10), "the live picture changed under the finger and the press was lost")
+        XCTAssertTrue(onePress(on: signIn, opens: username), "the live picture changed under the finger and the press was lost")
         attachScreenshot("login form opened by a press during live pictures", app: app)
     }
 
@@ -47,8 +46,7 @@ final class ApprovalsTests: XCTestCase {
         let app = DemoApp.launch("next-20-chat-hand-over-step-moves")
         let signIn = app.buttons["handOver.signIn"].firstMatch
         XCTAssertTrue(signIn.waitForExistence(timeout: 10), "the chat shows no hand-over card offering to type the login")
-        signIn.press(forDuration: Self.pressLongerThanTheFirstPicture)
-        XCTAssertTrue(app.textFields["browserSignIn.username"].firstMatch.waitForExistence(timeout: 10), "the step left waiting under the finger and the press was lost")
+        XCTAssertTrue(onePress(on: signIn, opens: app.textFields["browserSignIn.username"].firstMatch), "the step left waiting under the finger and the press was lost")
     }
 
     func testPressingTakeOverWhileTheLivePictureChangesOpensTheLiveBrowser() {
@@ -67,19 +65,20 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10), "the working row cannot be tapped")
         let picture = app.buttons["browser.live.preview"].firstMatch
         XCTAssertFalse(picture.exists, "the browser picture is there before the browser started")
-        row.press(forDuration: Self.pressLongerThanTheFirstPicture)
         let steps = app.navigationBars[SourceText.zh("HimawariChat", "process.sheet.title")]
-        XCTAssertTrue(steps.waitForExistence(timeout: 10), "the live picture appeared under the finger and the press was lost")
+        XCTAssertTrue(onePress(on: row, opens: steps), "the live picture appeared under the finger and the press was lost")
     }
 
-    private static let pressLongerThanTheFirstPicture: TimeInterval = 0.6
+    private func onePress(on target: XCUIElement, opens page: XCUIElement) -> Bool {
+        let longerThanTheFirstPicture: TimeInterval = 0.6
+        return DemoApp.singlePressSeconds(target, for: longerThanTheFirstPicture, until: page, patience: 10) != nil
+    }
 
     private func openLiveBrowser(in app: XCUIApplication, pressing target: XCUIElement) {
         XCTAssertTrue(target.waitForExistence(timeout: 10), "the chat does not show \(target)")
         let close = app.buttons["browser.live.close"].firstMatch
         XCTAssertFalse(close.exists, "the live browser is open before anyone pressed")
-        target.press(forDuration: Self.pressLongerThanTheFirstPicture)
-        XCTAssertTrue(close.waitForExistence(timeout: 10), "the live picture changed under the finger and the press was lost")
+        XCTAssertTrue(onePress(on: target, opens: close), "the live picture changed under the finger and the press was lost")
     }
 
     private func firstCard(in app: XCUIApplication) -> XCUIElement {
