@@ -5,10 +5,22 @@ import HimawariCore
 @MainActor
 public enum WaitingDemo {
     static let agentId = "conn-demo-claude-code"
+    private static let server = WaitingDemoServer(approvals: DeviceActionsDemo.pending.count)
     static let gateway = ManageGateway(
-        transport: WaitingDemoServer(approvals: DeviceActionsDemo.pending.count),
+        transport: server,
         makeIdentifier: { UUID().uuidString }
     )
+
+    static func unreadable() -> DeviceActionsModel {
+        DeviceActionsModel(
+            pending: [],
+            handled: [],
+            recent: [],
+            policy: nil,
+            permissions: [],
+            waiting: WaitingStore(gateway: ManageGateway(transport: UnreachableServer()))
+        )
+    }
 
     public static func actions() -> DeviceActionsModel {
         DeviceActionsModel(
@@ -19,8 +31,18 @@ public enum WaitingDemo {
             permissions: DeviceActionsDemo.permissions,
             sourceNames: DeviceActionsDemo.sourceNames,
             allowanceDays: 7,
-            waiting: WaitingStore(gateway: gateway)
+            waiting: WaitingStore(gateway: gateway),
+            send: { _, approved, _, _ in
+                await server.approvalAnswered()
+                return .recorded(status: approved ? "approved" : "denied")
+            }
         )
+    }
+}
+
+private struct UnreachableServer: DeviceTransport {
+    func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
+        throw URLError(.notConnectedToInternet)
     }
 }
 
@@ -44,7 +66,7 @@ actor WaitingDemoServer: DeviceTransport {
 
     private static let name = "Claude Code"
     private static let receivedAt = "2026-11-13T06:20:00.000Z"
-    private let approvals: Int
+    private var approvals: Int
     private var policy = "ask"
     private var status = "active"
     private var decisions = 0
@@ -64,6 +86,8 @@ actor WaitingDemoServer: DeviceTransport {
     init(approvals: Int) {
         self.approvals = approvals
     }
+
+    func approvalAnswered() { approvals -= 1 }
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
         if path == ManageGateway.challengePath {

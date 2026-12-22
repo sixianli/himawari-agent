@@ -21,7 +21,7 @@ struct WaitingAgentItemsPage: View {
                         ChoiceRow(text: item.text, chosen: !left.contains(item.id)) { toggle(item) }
                     }
                 } footer: {
-                    if let problem = store.problem {
+                    if let problem = store.notices[agent.id] {
                         Text(problem).foregroundStyle(Color.hmDanger)
                     }
                 }

@@ -9,6 +9,7 @@ struct ApprovalCard: View {
     let approval: PendingApproval
     let allowanceDays: Int?
     let busy: Bool
+    let notice: String?
     let open: () -> Void
     let respond: (Bool, ApprovalAllowFor) -> Void
     @State private var allowFor: ApprovalAllowFor = .once
@@ -17,6 +18,7 @@ struct ApprovalCard: View {
     var body: some View {
         ConsentCard(
             busy: busy,
+            notice: notice,
             decline: ConsentChoice(label: ApprovalWords.decline(approval)) { respond(false, .once) },
             confirm: ConsentChoice(label: ApprovalWords.confirm(approval)) { respond(true, allowFor) }
         ) {
@@ -37,6 +39,7 @@ struct ApprovalCard: View {
 struct HandOverCard: View {
     let approval: PendingApproval
     let busy: Bool
+    let notice: String?
     var signIn: (() -> Void)? = nil
     let takeOver: () -> Void
     let decline: () -> Void
@@ -53,6 +56,7 @@ struct HandOverCard: View {
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            if let notice { FailureNote(notice) }
             VStack(spacing: 10) {
                 if let signIn {
                     Button(L.text("handOver.signIn"), action: signIn)
@@ -87,6 +91,23 @@ struct HandOverCard: View {
     }
 }
 
+struct FailureNote: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Text(text)
+            .hmType(DesignTokens.TypeScale.caption)
+            .foregroundStyle(Color.hmDanger)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("answer-not-done")
+    }
+}
+
 enum ApprovalWords {
     static func confirm(_ approval: PendingApproval) -> String {
         let label = approval.confirmLabel?.localized() ?? ""
@@ -110,13 +131,16 @@ struct NavigationHeader: View {
 
 public struct ApprovalsView: View {
     let model: DeviceActionsModel
+    let opening: HerOpening?
     let openThread: ((String) -> Void)?
     let close: () -> Void
     @State private var segment = 0
     @State private var opened: PendingApproval?
+    @State private var revealed: HerOpening?
 
-    public init(model: DeviceActionsModel, openThread: ((String) -> Void)? = nil, close: @escaping () -> Void) {
+    public init(model: DeviceActionsModel, opening: HerOpening? = nil, openThread: ((String) -> Void)? = nil, close: @escaping () -> Void) {
         self.model = model
+        self.opening = opening
         self.openThread = openThread
         self.close = close
     }
@@ -130,10 +154,23 @@ public struct ApprovalsView: View {
                         .himawariScreenBackground()
                 }
             }
-        .task {
-            await model.refresh()
+        .task(id: opening) {
+            let reading = model.readAgain()
+            reveal(in: model.pending)
+            await reading.value
+            guard !Task.isCancelled else { return }
+            reveal(in: model.pending)
             await model.loadHandled()
+            reveal(in: model.handled)
         }
+    }
+
+    private func reveal(in approvals: [PendingApproval]) {
+        guard let approvalId = opening?.approvalId, revealed != opening, !Task.isCancelled,
+              let found = approvals.first(where: { $0.id == approvalId })
+        else { return }
+        revealed = opening
+        opened = found
     }
 
     private var list: some View {
@@ -147,12 +184,9 @@ public struct ApprovalsView: View {
             ScrollView {
                 VStack(spacing: 12) {
                     if segment == 0 {
-                        if nothingWaiting {
-                            EmptyStateView(Text(L.text("approval.empty")))
-                                .frame(minHeight: DesignTokens.Size.emptyMinHeight)
-                        }
+                        readState(model.pendingPhase, empty: nothingWaiting ? "approval.empty" : nil)
                         ForEach(model.pending) { approval in
-                            ApprovalCard(approval: approval, allowanceDays: model.allowanceDays, busy: model.busy.contains(approval.id), open: { open(approval) }) { approved, allowFor in
+                            ApprovalCard(approval: approval, allowanceDays: model.allowanceDays, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, open: { open(approval) }) { approved, allowFor in
                                 Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
                             }
                         }
@@ -165,11 +199,7 @@ public struct ApprovalsView: View {
                     } else {
                         handled
                     }
-                    if let problem = model.problem ?? model.waiting.problem {
-                        Text(problem)
-                            .hmType(DesignTokens.TypeScale.caption)
-                            .foregroundStyle(Color.hmDanger)
-                    }
+                    ForEach(leftovers, id: \.self) { FailureNote($0) }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 40)
@@ -182,17 +212,38 @@ public struct ApprovalsView: View {
         }
     }
 
+    private var leftovers: [String] {
+        let texts = [model.problem].compactMap { $0 } + model.noticesWithoutRequest() + model.waiting.noticesWithoutCard
+        return Set(texts).sorted()
+    }
+
     private var nothingWaiting: Bool {
         model.pending.isEmpty && model.waiting.agents.isEmpty && model.waiting.projects.isEmpty
     }
 
     @ViewBuilder
+    private func readState(_ phase: ReadPhase, empty: String?) -> some View {
+        switch phase {
+        case .failed:
+            LoadFailedState(title: L.text(empty == nil ? "approval.partlyUnread" : "approval.unread")) { await model.tryAgain() }
+        case .loading where empty != nil:
+            ProgressView()
+                .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
+        case .loaded:
+            if let empty {
+                EmptyStateView(Text(L.text(empty)))
+                    .frame(minHeight: DesignTokens.Size.emptyMinHeight)
+            }
+        case .loading:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
     private var handled: some View {
         let entries = HandledEntry.merged(approvals: model.handled, handled: model.waiting.handled)
-        if entries.isEmpty {
-            EmptyStateView(Text(L.text("approval.handled.empty")))
-                .frame(minHeight: DesignTokens.Size.emptyMinHeight)
-        } else {
+        readState(model.handledPhase, empty: entries.isEmpty ? "approval.handled.empty" : nil)
+        if !entries.isEmpty {
             VStack(spacing: 0) {
                 ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                     handledRow(entry)
@@ -253,7 +304,7 @@ public struct InlineApprovalCard: View {
     public var body: some View {
         Group {
             if let approval = model.pending.first(where: { $0.intent.runId == runId }), let handOver = approval.display?.handOver, let openBrowserLive {
-                HandOverCard(approval: approval, busy: model.busy.contains(approval.id), signIn: signInAction(approval)) {
+                HandOverCard(approval: approval, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, signIn: signInAction(approval)) {
                     openBrowserLive(BrowserLiveOpening(threadId: approval.intent.threadId, runId: runId, browser: handOver.browser, takeOver: true, spot: handOver.spot))
                 } decline: {
                     Task { await model.respond(approval, approved: false) }
@@ -265,6 +316,7 @@ public struct InlineApprovalCard: View {
                             approval: approval,
                             allowanceDays: model.allowanceDays,
                             busy: model.busy.contains(approval.id),
+                            notice: model.notices[approval.id]?.text,
                             open: { detail = approval }
                         ) { approved, allowFor in
                             Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
@@ -272,8 +324,11 @@ public struct InlineApprovalCard: View {
                     }
                 }
             } else {
-                Button(L.text("approval.openList"), action: openList)
-                    .buttonStyle(.bordered)
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(model.noticesWithoutRequest(in: runId), id: \.self) { FailureNote($0) }
+                    Button(L.text("approval.openList"), action: openList)
+                        .buttonStyle(.bordered)
+                }
             }
         }
         .task { await model.refresh() }
@@ -312,7 +367,7 @@ public struct BrowserSignInPresentation: ViewModifier {
 
 public struct ApprovalDetailView: View {
     let model: DeviceActionsModel
-    let approval: PendingApproval
+    private let shown: PendingApproval
     let openThread: ((String) -> Void)?
     let back: () -> Void
     @State private var allowFor: ApprovalAllowFor = .once
@@ -321,10 +376,12 @@ public struct ApprovalDetailView: View {
 
     public init(model: DeviceActionsModel, approval: PendingApproval, openThread: ((String) -> Void)? = nil, back: @escaping () -> Void) {
         self.model = model
-        self.approval = approval
+        shown = approval
         self.openThread = openThread
         self.back = back
     }
+
+    private var approval: PendingApproval { model.pending.first { $0.id == shown.id } ?? shown }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -351,6 +408,10 @@ public struct ApprovalDetailView: View {
                 .padding(.horizontal, 16)
             }
             .scrollIndicators(.hidden)
+            if let notice = model.notices[approval.id] {
+                FailureNote(notice.text)
+                    .padding(.horizontal, 20)
+            }
             if approval.status == ApprovalStatus.pending.rawValue && model.pending.contains(where: { $0.id == approval.id }) {
                 VStack(spacing: DesignTokens.Allowance.actionsGap) {
                     if approval.display?.handOver == nil {
@@ -458,8 +519,7 @@ public struct ApprovalDetailView: View {
 
     private func decide(_ approved: Bool) {
         Task {
-            await model.respond(approval, approved: approved, allowFor: approved ? allowFor : .once)
-            back()
+            if await model.respond(approval, approved: approved, allowFor: approved ? allowFor : .once) { back() }
         }
     }
 }

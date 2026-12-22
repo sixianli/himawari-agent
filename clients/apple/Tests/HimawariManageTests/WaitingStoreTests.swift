@@ -5,9 +5,12 @@ import XCTest
 private actor WaitingServer: DeviceTransport {
     private(set) var sent: [[String: JSONValue]] = []
     private(set) var confirmed: [String] = []
-    var status = 200
+    private var status = 200
+    private var readStatus = 200
 
     func answerCommands(with status: Int) { self.status = status }
+
+    func stopReading() { readStatus = 503 }
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
         await answer(path, try JSONDecoder().decode([String: JSONValue].self, from: json), confirmed: confirm != nil)
@@ -33,7 +36,7 @@ private actor WaitingServer: DeviceTransport {
             "{}"
         }
         let reads = type.hasSuffix(".read")
-        return DeviceResponse(status: reads ? 200 : status, body: Data(#"{"payload":\#(payload)}"#.utf8))
+        return DeviceResponse(status: reads ? readStatus : status, body: Data(#"{"payload":\#(payload)}"#.utf8))
     }
 
     private static func after(_ payload: JSONValue) -> Double {
@@ -79,7 +82,7 @@ final class WaitingStoreTests: XCTestCase {
         ]))
         let confirmed = await server.confirmed
         XCTAssertEqual(confirmed, ["memory.external.respond"])
-        XCTAssertNil(waiting.problem)
+        XCTAssertTrue(waiting.notices.isEmpty)
     }
 
     func testDecliningABatchOrAProjectNeedsNoFaceID() async {
@@ -111,10 +114,39 @@ final class WaitingStoreTests: XCTestCase {
         await waiting.load()
         let done = await waiting.answer(waiting.agents[0], keep: true)
         XCTAssertFalse(done)
-        XCTAssertEqual(waiting.problem, DeviceActionsText.changed)
+        XCTAssertEqual(waiting.notices["c1"], DeviceActionsText.changed)
+        XCTAssertEqual(waiting.agents.count, 1)
+        await waiting.reading?.value
         let reads = await server.sent.filter { $0["type"] == .string("waiting.read") }.count
         XCTAssertEqual(reads, 2)
         XCTAssertTrue(waiting.busy.isEmpty)
+    }
+
+    func testAnAnsweredCardLeavesAtOnceWithoutWaitingForTheListsToBeReadAgain() async {
+        let server = WaitingServer()
+        let waiting = store(server)
+        await waiting.load()
+        await server.stopReading()
+        let done = await waiting.answer(waiting.agents[0], keep: true)
+        XCTAssertTrue(done)
+        XCTAssertTrue(waiting.busy.isEmpty)
+        XCTAssertEqual(waiting.agents, [])
+        XCTAssertEqual(waiting.projects.count, 1, "answering one card took another one away")
+        XCTAssertEqual(waiting.count, 2)
+        await waiting.reading?.value
+        XCTAssertEqual(waiting.count, 2)
+    }
+
+    func testAnAnswerThatWasNotSentStaysOnItsOwnCard() async {
+        let server = WaitingServer()
+        await server.answerCommands(with: 500)
+        let waiting = store(server)
+        await waiting.load()
+        let done = await waiting.answer(waiting.projects[0], approve: true)
+        XCTAssertFalse(done)
+        XCTAssertEqual(waiting.notices, ["c1:p1": DeviceActionsText.notSent])
+        XCTAssertEqual(waiting.count, 3)
+        XCTAssertEqual(waiting.noticesWithoutCard, [])
     }
 
     func testHandledListsEverythingNewestFirst() async {

@@ -13,6 +13,9 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case her = "next-3-her"
     case herApprovals = "next-3-her-approvals"
     case herWaiting = "next-15-her-waiting"
+    case herApprovalFromPush = "next-20-her-approval-from-push"
+    case herApprovalsOffline = "next-20-her-approvals-offline"
+    case herApprovalsUnread = "next-20-her-approvals-unread"
     case herAgent = "next-15-her-agent"
     case herAgentMemories = "next-15-her-agent-memories"
     case herPersonalization = "next-3-her-personalization"
@@ -117,6 +120,12 @@ public struct ManageDemoView: View {
             her([.approvals])
         case .herWaiting:
             her([.approvals], agents: AgentsStore(gateway: WaitingDemo.gateway), actions: WaitingDemo.actions())
+        case .herApprovalFromPush:
+            her([], opening: HerOpening(.approvals(approvalId: DeviceActionsDemo.pending[1].id)))
+        case .herApprovalsOffline:
+            her([.approvals], actions: .demo(offline: true))
+        case .herApprovalsUnread:
+            her([.approvals], actions: WaitingDemo.unreadable())
         case .herAgent:
             her([.dataAndApps, .agent(WaitingDemo.agentId)], agents: AgentsStore(gateway: WaitingDemo.gateway), actions: WaitingDemo.actions())
         case .herAgentMemories:
@@ -263,7 +272,7 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = [], fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo()) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = [], fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), opening: HerOpening? = nil) -> some View {
         HerPage(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(allowances: allowances),
@@ -278,7 +287,8 @@ public struct ManageDemoView: View {
             listening: DemoListening(),
             actions: actions,
             messageOpener: { _, _ in {} },
-            path: path
+            path: path,
+            opening: opening
         )
     }
 }

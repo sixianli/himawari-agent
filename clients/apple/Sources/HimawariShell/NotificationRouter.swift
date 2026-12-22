@@ -1,6 +1,7 @@
 #if os(iOS)
 import HimawariCore
 import HimawariListen
+import HimawariManage
 import Observation
 @preconcurrency import UserNotifications
 
@@ -12,9 +13,7 @@ public final class NotificationRouter: NSObject, UNUserNotificationCenterDelegat
     @ObservationIgnored var transport: DeviceAPI?
     @ObservationIgnored var mainChatOnScreen = false
     @ObservationIgnored var waitingCountChanged: (() -> Void)?
-    var approvalsRequested = false
-    var devicesRequested = false
-    var signedInDeviceId: String?
+    var opening: HerOpening?
     var agentGrantRequested = false
     var vaultRequested = false
 
@@ -124,20 +123,21 @@ public final class NotificationRouter: NSObject, UNUserNotificationCenterDelegat
     private func handle(push: HimawariPush, actionIdentifier: String) async {
         guard let kind = HimawariPush.ActionKind(rawValue: actionIdentifier) else {
             if push.kind == HimawariPush.vaultApprovalKind || push.kind == HimawariPush.vaultCodeKind { vaultRequested = true }
-            if push.kind == HimawariPush.approvalKind { approvalsRequested = true }
-            if push.kind == HimawariPush.deviceSignedInKind {
-                signedInDeviceId = push.deviceId
-                devicesRequested = true
-            }
+            if push.kind == HimawariPush.approvalKind { opening = Self.approvals(push) }
+            if push.kind == HimawariPush.deviceSignedInKind { opening = HerOpening(.devices(highlighted: push.deviceId)) }
             if push.kind == HimawariPush.agentGrantKind { agentGrantRequested = true }
             return
         }
         guard let transport else {
-            approvalsRequested = true
+            opening = Self.approvals(push)
             return
         }
         let outcome = (try? await ApprovalPushReply(transport: transport).tap(kind, in: push)) ?? .openApp
-        if outcome == .openApp { approvalsRequested = true }
+        if outcome == .openApp { opening = Self.approvals(push) }
+    }
+
+    private static func approvals(_ push: HimawariPush) -> HerOpening {
+        HerOpening(.approvals(approvalId: push.approvalRequestId))
     }
 }
 #endif

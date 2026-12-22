@@ -216,6 +216,7 @@ export function applePushAlertPayload(input: {
   readonly navigate: string;
   readonly tag: string;
   readonly kind: WebPushOutboxItem["kind"];
+  readonly approvalRequestId?: string | undefined;
   readonly badge?: number | undefined;
   readonly actions: readonly ApplePushAction[];
   readonly urgency?: MessageUrgency | undefined;
@@ -242,6 +243,9 @@ export function applePushAlertPayload(input: {
         tag: input.tag,
         kind: input.kind,
         navigate: input.navigate,
+        ...(input.approvalRequestId === undefined
+          ? {}
+          : { approvalRequestId: input.approvalRequestId }),
         actions: input.actions,
       },
     });
@@ -1001,6 +1005,7 @@ export class ProductionApplePush implements PushCompanionChannel {
           : "/",
         tag,
         kind: item.kind,
+        approvalRequestId: approval?.id,
         badge,
         urgency,
         actions: await this.#actions(entry, now, locale, approval),

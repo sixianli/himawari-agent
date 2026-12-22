@@ -20,7 +20,7 @@ struct HandledBatchItemsPage: View {
                         .disabled(store.busy.contains(batch.id))
                         .accessibilityIdentifier("handled-batch-reopen")
                 } footer: {
-                    if let problem = store.problem {
+                    if let problem = store.notices[batch.id] {
                         Text(problem).foregroundStyle(Color.hmDanger)
                     }
                 }

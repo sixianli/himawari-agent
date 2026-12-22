@@ -117,9 +117,7 @@ struct MainShell: View {
     @State private var listening: ListeningController?
     @State private var herOpen: Bool
     @State private var herListenOpen = false
-    @State private var herOpensDevices = false
-    @State private var herOpensMemoryBatch: [String]?
-    @State private var herHighlightsDevice: String?
+    @State private var herOpening: HerOpening?
     @State private var herVoiceprintOpen = false
     #if os(iOS)
     @State private var dictation = ChatDictation()
@@ -145,10 +143,10 @@ struct MainShell: View {
         Group {
             if let threadId = fixedThreadId ?? lookup.threadId {
                 #if os(iOS)
-                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, draft: draft.text, covered: herOpen, herOpen: $herOpen, memoryBatch: $herOpensMemoryBatch, dictation: dictation)
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, draft: draft.text, covered: herOpen, herOpen: $herOpen, herOpening: $herOpening, dictation: dictation)
                     .id(draft.nonce)
                 #else
-                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, draft: draft.text, covered: herOpen, herOpen: $herOpen, memoryBatch: $herOpensMemoryBatch)
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, draft: draft.text, covered: herOpen, herOpen: $herOpen, herOpening: $herOpening)
                     .id(draft.nonce)
                 #endif
             } else {
@@ -190,17 +188,10 @@ struct MainShell: View {
         .onChange(of: chat.revealRequest) { _, request in
             if request != nil { herOpen = false }
         }
-        .onChange(of: NotificationRouter.shared.approvalsRequested, initial: true) { _, requested in
-            guard requested else { return }
-            NotificationRouter.shared.approvalsRequested = false
-            herOpen = true
-        }
-        .onChange(of: NotificationRouter.shared.devicesRequested, initial: true) { _, requested in
-            guard requested else { return }
-            NotificationRouter.shared.devicesRequested = false
-            herHighlightsDevice = NotificationRouter.shared.signedInDeviceId
-            NotificationRouter.shared.signedInDeviceId = nil
-            herOpensDevices = true
+        .onChange(of: NotificationRouter.shared.opening, initial: true) { _, asked in
+            guard let asked else { return }
+            NotificationRouter.shared.opening = nil
+            herOpening = asked
             herOpen = true
         }
         .agentGrantPrompt(
@@ -226,9 +217,7 @@ struct MainShell: View {
             actions: actions.map(ObjectIdentifier.init),
             senses: model.senses.map(ObjectIdentifier.init),
             passkeys: model.passkeyCeremony != nil,
-            opensDevices: herOpensDevices,
-            highlightsDevice: herHighlightsDevice,
-            opensMemoryBatch: herOpensMemoryBatch,
+            opening: herOpening,
             threadId: fixedThreadId ?? lookup.threadId
         )
     }
@@ -265,9 +254,7 @@ struct MainShell: View {
             },
             unsentMessages: { model.unsentMessages },
             passkeyCeremony: model.passkeyCeremony,
-            opensDevices: herOpensDevices,
-            highlightsDevice: herHighlightsDevice,
-            opensMemoryBatch: herOpensMemoryBatch,
+            opening: herOpening,
             tasks: (fixedThreadId ?? lookup.threadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } },
             messageOpener: { [chat] threadId, messageId in
                 guard chat.canReveal(messageId: messageId, in: threadId) else { return nil }
@@ -275,9 +262,7 @@ struct MainShell: View {
             }
         )
         .onDisappear {
-            herOpensDevices = false
-            herHighlightsDevice = nil
-            herOpensMemoryBatch = nil
+            herOpening = nil
         }
         .sheet(isPresented: $herListenOpen) {
             if let listening {
@@ -302,7 +287,7 @@ struct MainChat: View {
     let draft: String
     let covered: Bool
     @Binding var herOpen: Bool
-    @Binding var memoryBatch: [String]?
+    @Binding var herOpening: HerOpening?
     #if os(iOS)
     let dictation: ChatDictation
     #endif
@@ -310,7 +295,7 @@ struct MainChat: View {
     @State private var files: OwnerFilesStore?
 
     var body: some View {
-        ChatView(store: chat, threadId: threadId, draft: draft, openHerPage: { herOpen = true }, explainSpoken: explainSpoken, fileChanges: files.map(ChatFileChangesLink.make))
+        ChatView(store: chat, threadId: threadId, draft: draft, openHerPage: { herOpen = true }, openApprovals: openApprovals, explainSpoken: explainSpoken, fileChanges: files.map(ChatFileChangesLink.make))
             .task { if files == nil { files = OwnerFilesStore(api: model.api, confirmKey: model.confirmKey) } }
             .environment(\.stillFrames, covered)
             .environment(\.chatStopRun, stopRun)
@@ -320,10 +305,10 @@ struct MainChat: View {
             .environment(\.chatOwnerAwaited, (actions?.waitingCount ?? 0) > 0)
             .environment(\.chatApprovalCard, approvalCard)
             .environment(\.heldFileStore, files)
-            .environment(\.chatApprovalRuns, Set(actions?.pending.map(\.intent.runId) ?? []))
+            .environment(\.chatApprovalRuns, actions?.runsToShow ?? [])
             .environment(\.chatBrowserHandBack, browserHandBack)
             .environment(\.chatOpensMemoryBatch, { batchIds in
-                memoryBatch = batchIds
+                herOpening = HerOpening(.memoryBatch(batchIds))
                 herOpen = true
             })
             .environment(\.chatAttachLimits, model.configuration?.attachments)
@@ -332,6 +317,11 @@ struct MainChat: View {
             .environment(\.chatVoice, dictation)
             #endif
             .modifier(BrowserSignInPresentation(model: actions, approval: $browserSignIn))
+    }
+
+    private func openApprovals() {
+        herOpening = HerOpening(.approvals(approvalId: nil))
+        herOpen = true
     }
 
     private var browserHandBack: BrowserHandBack? {
