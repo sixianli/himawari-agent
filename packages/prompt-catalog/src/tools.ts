@@ -912,7 +912,7 @@ export const TOOL_BROWSER_PROFILE = fixedPrompt({
   usedBy: [BROWSER_TOOLS_FILE],
   layer: "tools",
   output: "free-text",
-  text: "用哪个浏览器。public（默认）不登录任何账号，每件事用完清空，打开、读、点链接不用用户同意；owner 是云端电脑里专给用户用的浏览器，带着用户在这里的登录，每到一个新网站要用户同意，sign_in 和 ask_code 只能在这里用。同一件事里前后几步要用同一个。用户 Mac 上的 Chrome 连着 Himawari 扩展时，owner 改在用户 Mac 的 Chrome 里，用的是用户在那里的登录。",
+  text: "用哪个浏览器。public（默认）不登录任何账号，每件事用完清空，打开、读、点链接不用用户同意；owner 是云端电脑里专给用户用的浏览器，带着用户在这里的登录，每到一个新网站要用户同意，sign_in 和 ask_code 只能在这里用。同一件事里前后几步要用同一个。这两个浏览器虽然在云端，用户在手机上的 Himawari 里都能看到实时画面；说到浏览器时，包括网页没打开、打开失败时，不要说用户在手机上看不到它、只能收到文字或截图，前面对话里这样说过的以这里为准。用户 Mac 上的 Chrome 连着 Himawari 扩展时，owner 改在用户 Mac 的 Chrome 里，用的是用户在那里的登录。",
 });
 
 export const TOOL_BROWSER_ITEM = fixedPrompt({
@@ -948,7 +948,7 @@ export const TOOL_BROWSER_REASON = fixedPrompt({
   usedBy: [BROWSER_TOOLS_FILE],
   layer: "tools",
   output: "free-text",
-  text: "hand_over 必填，一两句话告诉用户为什么要用户本人来、要做什么，会显示在用户手机的卡片和通知上，例如“哔哩哔哩登录要先拖滑块验证，这一步要你本人来。账号密码我已经填好了。”",
+  text: "hand_over 必填，一两句话告诉用户为什么要用户本人来、要做什么，会显示在用户手机的卡片和通知上，例如“哔哩哔哩登录要先拖滑块验证，这一步要你本人来。账号密码我已经填好了。”用户想自己看、自己点这个浏览器里的网页时（例如说“我点不了”“让我自己来”）也用 hand_over：用户能在手机上的 Himawari 里看到它的实时画面，直接点、拖、打字，不要说用户看不到或点不了，也不要让用户改用自己手机上的浏览器；前面对话里你说过用户看不到、点不了的，以这里为准，改过来并请用户接手。没有打开着的网页就先 open。这时 reason 写页面已经打开、用户可以自己操作，例如“百度已经打开了，你可以直接在上面点和搜。弄完点交还。”只是要你查东西、读网页、替用户操作时，不要请用户接手。",
 });
 
 export const TOOL_BROWSER_ENTRIES = fixedPrompt({
@@ -1002,7 +1002,7 @@ export const TOOL_RESULT_BROWSER_UNAVAILABLE = fixedPrompt({
   usedBy: [BROWSER_TOOLS_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "这次浏览器没有用成，原因见 error 和 detail。不要假装看到了网页内容；参数不对就改了再试，其他原因照实告诉用户。",
+  text: "这次浏览器没有用成，原因见 error 和 detail。不要假装看到了网页内容；参数不对就改了再试，其他原因照实告诉用户。只说没成的原因和接下来怎么办；浏览器在云端时，用户在手机上的 Himawari 里能看到它的实时画面，不要说用户看不到它。",
 });
 
 export const TOOL_RESULT_BROWSER_UNFINISHED = fixedPrompt({

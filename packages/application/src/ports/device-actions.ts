@@ -234,9 +234,21 @@ export interface DeviceActionAuthorizationPort {
 
 export interface DeviceActionDeliveryPort {
   connected(deviceId: string): boolean;
+  leftWithin(deviceId: string, milliseconds: number): boolean;
+  waitConnected(deviceId: string, milliseconds: number): Promise<boolean>;
   announce(deviceId: string): void;
   settled(actionId: string): void;
   waitFor(actionId: string, milliseconds: number): Promise<void>;
+}
+
+export interface DeviceActionLateRead {
+  readonly record: DeviceActionRecord;
+  readonly evidence: Readonly<Record<string, unknown>> | null;
+  readonly reason: string | null;
+}
+
+export interface DeviceActionLateReadPort {
+  arrived(input: DeviceActionLateRead): Promise<void>;
 }
 
 export interface DeviceActionOpenRequestPort {
