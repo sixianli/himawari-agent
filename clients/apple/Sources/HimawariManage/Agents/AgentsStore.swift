@@ -96,15 +96,12 @@ public final class AgentsStore {
 
     public func load() async {
         guard let gateway else { return }
-        struct Snapshot: Decodable {
-            struct Payload: Decodable {
-                let connections: [ConnectedAgent]
-                let address: String?
-            }
-            let payload: Payload
+        struct Listed: Decodable {
+            let connections: [ConnectedAgent]
+            let address: String?
         }
         do {
-            let payload = try JSONDecoder().decode(Snapshot.self, from: try await gateway.read(.v2, "mcp.connections.read")).payload
+            let payload = try await gateway.snapshot(.v2, "mcp.connections.read", as: Listed.self)
             agents = payload.connections
             address = payload.address
             phase = .loaded
@@ -115,17 +112,14 @@ public final class AgentsStore {
 
     public func loadGrants() async {
         guard let gateway else { return }
-        struct Snapshot: Decodable {
-            struct Payload: Decodable {
-                let grants: [AgentGrant]
-                let defaults: AgentGrantDefaults
-            }
-            let payload: Payload
+        struct Asked: Decodable {
+            let grants: [AgentGrant]
+            let defaults: AgentGrantDefaults
         }
         do {
-            let snapshot = try JSONDecoder().decode(Snapshot.self, from: try await gateway.read(.v2, "mcp.grants.read"))
-            grants = snapshot.payload.grants
-            defaults = snapshot.payload.defaults
+            let asked = try await gateway.snapshot(.v2, "mcp.grants.read", as: Asked.self)
+            grants = asked.grants
+            defaults = asked.defaults
         } catch {
             return
         }

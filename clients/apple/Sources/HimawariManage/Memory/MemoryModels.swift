@@ -279,10 +279,11 @@ extension MemoryOrganizer {
 }
 
 enum Timestamp {
+    private static let precise = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private static let whole = Date.ISO8601FormatStyle()
+
     static func parse(_ value: String) -> Date? {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.date(from: value) ?? ISO8601DateFormatter().date(from: value)
+        (try? precise.parse(value)) ?? (try? whole.parse(value))
     }
 }
 

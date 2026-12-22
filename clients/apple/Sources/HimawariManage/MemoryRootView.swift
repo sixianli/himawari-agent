@@ -276,14 +276,21 @@ struct RememberedList: View {
         }
         ForEach(groups) { group in
             Section {
-                ForEach(group.items) { row($0) }
+                ForEach(group.items) { MemoryEntryRow(entry: $0, store: store, openRule: openRule, open: open) }
             } header: {
                 Text(group.label).foregroundStyle(Color.hmMuted)
             }
         }
     }
+}
 
-    @ViewBuilder private func row(_ entry: MemoryEntry) -> some View {
+struct MemoryEntryRow: View {
+    let entry: MemoryEntry
+    let store: MemoryStore
+    let openRule: (RuleSummary) -> Void
+    let open: (MemoryItem) -> Void
+
+    var body: some View {
         switch entry {
         case .memory(let item):
             MemoryRow(text: item.text, detail: detail(store.provenance(item))) { open(item) }

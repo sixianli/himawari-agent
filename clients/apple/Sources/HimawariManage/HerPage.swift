@@ -284,7 +284,7 @@ public struct HerPage: View {
         NavigationStack(path: $path) {
             GroupedPage(closeSections: true) {
                 Section {
-                    HerPortrait(mood: doing.mood())
+                    HerPortrait(mood: doing.mood)
                 }
                 if let actions, actions.waitingCount > 0 {
                     Section {
@@ -304,6 +304,7 @@ public struct HerPage: View {
                 }
             }
             .measuresScrollHitches(Self.screen)
+            .pausesAvatarWhileScrolling()
             .navigationDestination(for: Page.self) { page in
                 destination(page)
                     .measuresScrollHitches(page.screen)
@@ -341,7 +342,7 @@ public struct HerPage: View {
     private func row(_ entry: HerEntry) -> some View {
         let page = page(entry)
         return NavigationLink(value: page) {
-            HerLinkLabel(title: entry.title, icon: entry.icon, value: value(entry))
+            HerEntryLabel(entry: entry) { value(entry) }
         }
         .listRowSeparator(entry == .files && showsLatestFiles ? .hidden : .automatic, edges: .bottom)
     }

@@ -159,8 +159,7 @@ public final class ConnectionsStore {
             let connections: [AppConnection]
         }
         do {
-            let data = try await gateway.post(Self.listPath, body: [:])
-            connections = try JSONDecoder().decode(Listed.self, from: data).connections
+            connections = try await gateway.answer(Self.listPath, body: [:], as: Listed.self).connections
             phase = .loaded
         } catch {
             if phase != .loaded { phase = .unavailable }

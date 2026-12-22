@@ -129,12 +129,12 @@ public final class MemoryImportStore {
                 let contentRef = try await gateway.uploadText(file.text)
                 sent.append(["name": .string(String(file.name.prefix(ClientCapabilities.memoryImportFileNameMaximum))), "contentRef": .string(contentRef)])
             }
-            let data = try await gateway.read(
+            let preview = try await gateway.snapshot(
                 .v2,
                 "memory.import.preview.read",
-                payload: ["source": .string(source.rawValue), "files": .array(sent)]
+                payload: ["source": .string(source.rawValue), "files": .array(sent)],
+                as: Preview.self
             )
-            let preview = try JSONDecoder().decode(Snapshot<Preview>.self, from: data).payload
             items = preview.items
             found = preview.found
             files = preview.files
@@ -190,8 +190,7 @@ public final class MemoryImportStore {
                 payload: ["batchId": .string(batchId), "text": .string(text)],
                 options: ManageCommandOptions(risk: "medium", confirmReason: reason)
             )
-            let data = try await gateway.read(.v2, "memory.overview.read")
-            let imported = try JSONDecoder().decode(Snapshot<ImportedBatches>.self, from: data).payload
+            let imported = try await gateway.snapshot(.v2, "memory.overview.read", as: ImportedBatches.self)
             let count = imported.imports.first { $0.batchId == batchId }?.itemCount ?? 0
             phase = count > 0 ? .done(count) : .problem(.nothingFound)
         } catch let ManageGatewayError.rejected(_, code, _) {

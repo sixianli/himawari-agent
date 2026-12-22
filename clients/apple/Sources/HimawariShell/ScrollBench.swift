@@ -185,6 +185,12 @@ private struct ChatScrollBench: View {
     }
 }
 
+@MainActor
+@Observable
+private final class BenchWork {
+    var rounds = 1
+}
+
 private struct SheetScrollBench: View {
     let page: ScrollBench.SheetPage
     let overChat: Bool
@@ -193,6 +199,7 @@ private struct SheetScrollBench: View {
     @State private var store = ChatStore.demo(DemoChatFixtures.scrollLoad(.realistic))
     @State private var open = false
     @State private var redraws = 0
+    @State private var work = BenchWork()
 
     var body: some View {
         let redraw = redraws
@@ -219,6 +226,7 @@ private struct SheetScrollBench: View {
                 while redrawing, !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(ScrollBench.parentRedrawSeconds))
                     redraws += 1
+                    work.rounds += 1
                 }
             }
             let report = await ScrollDriver(speed: ScrollBench.speed, inSheet: true).run()
@@ -231,7 +239,7 @@ private struct SheetScrollBench: View {
         switch page {
         case .memory: ManageBench.memoryPage(count: ScrollBench.sheetMemories)
         case .models: ManageBench.modelPage(count: ScrollBench.sheetModels)
-        case .her: ManageBench.herPage()
+        case .her: ManageBench.herPage { [work] in work.rounds }
         case .list:
             List(0..<ScrollBench.baselineRows, id: \.self) { row in
                 Text("Row \(row)")

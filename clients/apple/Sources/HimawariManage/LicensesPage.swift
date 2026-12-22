@@ -3,14 +3,22 @@ import HimawariDesign
 import SwiftUI
 
 struct LicensesPage: View {
+    private struct Linked: Identifiable {
+        let item: ThirdPartyLicense
+        let url: URL
+        var id: String { item.id }
+    }
+
+    private static let linked = ThirdPartyLicenses.all.compactMap { item in
+        URL(string: item.repository).map { Linked(item: item, url: $0) }
+    }
+
     var body: some View {
         GroupedPage(M.aboutLicenses) {
             Section {
-                ForEach(ThirdPartyLicenses.all) { item in
-                    if let url = URL(string: item.repository) {
-                        Link(destination: url) {
-                            HerLinkLabel(title: item.name, value: item.license)
-                        }
+                ForEach(Self.linked) { license in
+                    Link(destination: license.url) {
+                        HerLinkLabel(title: license.item.name, value: license.item.license)
                     }
                 }
             }

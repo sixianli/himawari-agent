@@ -50,7 +50,7 @@ public final class DoneActionsStore {
                 "threadId": page.threadId.map { .string($0) } ?? .null,
                 "before": before,
             ]
-            return try DoneActionsSnapshot.decode(try await gateway.read(.v2, "actions.read", payload: payload))
+            return try await gateway.read(.v2, "actions.read", payload: payload, decode: DoneActionsSnapshot.decode)
         }
         send = { ids, change in
             _ = try await gateway.command(

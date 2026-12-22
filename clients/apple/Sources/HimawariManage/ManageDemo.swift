@@ -101,11 +101,17 @@ public struct ManageDemoView: View {
     let screen: ManageDemoScreen
     let senses: HerSenses?
     let opening: SenseItem?
+    var doing = HerNow(mood: { .working }, runningRounds: { 1 })
 
     public init(_ screen: ManageDemoScreen) {
         self.screen = screen
         senses = nil
         opening = nil
+    }
+
+    init(_ screen: ManageDemoScreen, doing: HerNow) {
+        self.init(screen)
+        self.doing = doing
     }
 
     public init(senses: HerSenses, opening: SenseItem?) {
@@ -127,7 +133,7 @@ public struct ManageDemoView: View {
         case .deviceAbilities:
             her([.devices, .device(ManageDemo.phoneId)])
         case .her:
-            her([], fileStore: ManageDemo.latestFileStore(), tasks: AnyView(GroupedPage(M.tasksTitle) {}), doing: HerNow(mood: { .working }, runningRounds: { 1 }))
+            her([], fileStore: ManageDemo.latestFileStore(), tasks: AnyView(GroupedPage(M.tasksTitle) {}), doing: doing)
         case .herSettings:
             her([.settings])
         case .herApprovals:
@@ -339,8 +345,8 @@ public enum ManageBench {
         )
     }
 
-    public static func herPage() -> some View {
-        ManageDemoView(.her)
+    public static func herPage(busy: @escaping @MainActor @Sendable () -> Int) -> some View {
+        ManageDemoView(.her, doing: HerNow(mood: { busy().isMultiple(of: 2) ? .thinking : .working }, runningRounds: busy))
     }
 }
 

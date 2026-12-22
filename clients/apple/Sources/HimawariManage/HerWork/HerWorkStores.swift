@@ -33,7 +33,7 @@ public final class SpokenExplanationStore {
     public init(gateway: ManageGateway, messageId: String) {
         self.messageId = messageId
         read = { id in
-            try SpokenExplanation.decode(try await gateway.read(.v2, "decision.spoken.read", payload: ["messageId": .string(id)]))
+            try await gateway.read(.v2, "decision.spoken.read", payload: ["messageId": .string(id)], decode: SpokenExplanation.decode)
         }
         send = { id, rating in
             _ = try await gateway.command(
@@ -108,15 +108,15 @@ public final class OwnerFilesStore {
     public init(gateway: ManageGateway, api: DeviceAPI) {
         readHeld = { approvalId in
             let payload: JSONValue = ["approvalRequestId": .string(approvalId)]
-            return try HeldFileChange.decode(try await gateway.read(.v2, "files.held.read", payload: payload))
+            return try await gateway.read(.v2, "files.held.read", payload: payload, decode: HeldFileChange.decode)
         }
         readDiff = { fileId, baseId in
             let payload: JSONValue = ["fileId": .string(fileId), "baseFileId": baseId.map { .string($0) } ?? .null]
-            return try OwnerFileDiff.decode(try await gateway.read(.v2, "files.diff.read", payload: payload))
+            return try await gateway.read(.v2, "files.diff.read", payload: payload, decode: OwnerFileDiff.decode)
         }
         readVersions = { fileId in
             let payload: JSONValue = ["fileId": .string(fileId)]
-            return try OwnerFileVersions.decode(try await gateway.read(.v2, "files.versions.read", payload: payload)).versions
+            return try await gateway.read(.v2, "files.versions.read", payload: payload, decode: OwnerFileVersions.decode).versions
         }
         read = { query, cursor, limit in
             let payload: JSONValue = [
@@ -125,7 +125,7 @@ public final class OwnerFilesStore {
                 "limit": .number(Double(limit)),
                 "search": query.payload.search.map { .string($0) } ?? .null,
             ]
-            return try OwnerFilePage.decode(try await gateway.read(.v2, "files.section.read", payload: payload))
+            return try await gateway.read(.v2, "files.section.read", payload: payload, decode: OwnerFilePage.decode)
         }
         fetch = { file in
             try await api.http.send(DeviceRequest(method: "GET", path: "files/content/\(file.fileId)"))

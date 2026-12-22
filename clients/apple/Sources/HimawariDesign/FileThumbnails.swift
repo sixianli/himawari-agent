@@ -23,7 +23,7 @@ public enum FileThumbnails {
     @concurrent
     private static func keptPage(_ sidecar: URL) async -> UIImage? {
         guard let kept = try? Data(contentsOf: sidecar) else { return nil }
-        return UIImage(data: kept)
+        return UIImage(data: kept)?.preparingForDisplay()
     }
 
     @concurrent

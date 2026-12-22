@@ -85,8 +85,7 @@ public final class DataExportStore {
                 return
             }
             while true {
-                let data = try await gateway.read(.v2, "data.export.status.read", payload: ["exportId": .string(exportId)])
-                let status = try JSONDecoder().decode(Snapshot<Status>.self, from: data).payload
+                let status = try await gateway.snapshot(.v2, "data.export.status.read", payload: ["exportId": .string(exportId)], as: Status.self)
                 switch status.state {
                 case "running":
                     phase = .running(read: status.progress?.textsRead, total: status.progress?.textsTotal)

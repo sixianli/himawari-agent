@@ -22,7 +22,7 @@ public final class TimersStore {
 
     public init(gateway: ManageGateway) {
         read = {
-            try TimersSnapshot.decode(try await gateway.read(.v2, "timers.read"))
+            try await gateway.read(.v2, "timers.read", decode: TimersSnapshot.decode)
         }
         send = { timerId, action, reason in
             _ = try await gateway.command(

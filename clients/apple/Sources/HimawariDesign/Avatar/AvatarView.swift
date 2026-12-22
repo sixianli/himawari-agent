@@ -8,6 +8,7 @@ public struct AvatarView: View {
     private let side: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.stillFrames) private var stillFrames
+    @Environment(\.scrolling) private var scrolling
     @Environment(\.displayScale) private var displayScale
 
     public init(mood: AvatarMood, side: CGFloat) {
@@ -16,7 +17,7 @@ public struct AvatarView: View {
     }
 
     public var body: some View {
-        AvatarCanvas(mood: mood, still: reduceMotion || stillFrames, pixels: Int((side * displayScale).rounded()))
+        AvatarCanvas(mood: mood, still: reduceMotion || stillFrames, paused: scrolling, pixels: Int((side * displayScale).rounded()))
             .frame(width: side, height: side)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -166,6 +167,7 @@ final class AvatarSurface: SCNView {
 struct AvatarCanvas: UIViewRepresentable {
     let mood: AvatarMood
     let still: Bool
+    var paused = false
     let pixels: Int
 
     func makeCoordinator() -> AvatarDriver {
@@ -180,7 +182,7 @@ struct AvatarCanvas: UIViewRepresentable {
         view.isUserInteractionEnabled = false
         view.onWindow = { [weak view] shown in
             guard let view else { return }
-            AvatarPlayback.run(view, driver: context.coordinator, still: still, shown: shown)
+            AvatarPlayback.run(view, driver: context.coordinator, still: still, shown: shown && !paused)
         }
         return view
     }
@@ -189,9 +191,9 @@ struct AvatarCanvas: UIViewRepresentable {
         context.coordinator.want(mood)
         view.onWindow = { [weak view] shown in
             guard let view else { return }
-            AvatarPlayback.run(view, driver: context.coordinator, still: still, shown: shown)
+            AvatarPlayback.run(view, driver: context.coordinator, still: still, shown: shown && !paused)
         }
-        AvatarPlayback.run(view, driver: context.coordinator, still: still, shown: view.window != nil)
+        AvatarPlayback.run(view, driver: context.coordinator, still: still, shown: view.window != nil && !paused)
     }
 
     static func dismantleUIView(_ view: AvatarSurface, coordinator: AvatarDriver) {
@@ -216,6 +218,7 @@ final class AvatarSurface: SCNView {
 struct AvatarCanvas: NSViewRepresentable {
     let mood: AvatarMood
     let still: Bool
+    var paused = false
     let pixels: Int
 
     func makeCoordinator() -> AvatarDriver {
@@ -228,7 +231,7 @@ struct AvatarCanvas: NSViewRepresentable {
         view.backgroundColor = .clear
         view.onWindow = { [weak view] shown in
             guard let view else { return }
-            AvatarPlayback.run(view, driver: context.coordinator, still: still, shown: shown)
+            AvatarPlayback.run(view, driver: context.coordinator, still: still, shown: shown && !paused)
         }
         return view
     }
@@ -237,9 +240,9 @@ struct AvatarCanvas: NSViewRepresentable {
         context.coordinator.want(mood)
         view.onWindow = { [weak view] shown in
             guard let view else { return }
-            AvatarPlayback.run(view, driver: context.coordinator, still: still, shown: shown)
+            AvatarPlayback.run(view, driver: context.coordinator, still: still, shown: shown && !paused)
         }
-        AvatarPlayback.run(view, driver: context.coordinator, still: still, shown: view.window != nil)
+        AvatarPlayback.run(view, driver: context.coordinator, still: still, shown: view.window != nil && !paused)
     }
 
     static func dismantleNSView(_ view: AvatarSurface, coordinator: AvatarDriver) {

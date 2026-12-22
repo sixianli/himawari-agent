@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 enum SystemDate {
     static let weekdayRange = 7
@@ -31,15 +32,28 @@ enum SystemDate {
 
     private static func named(_ date: Date, now: Date, calendar: Calendar, locale: Locale, withTime: Bool) -> String? {
         guard abs(daysBetween(now, date, calendar)) <= 1 else { return nil }
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.doesRelativeDateFormatting = true
-        formatter.dateStyle = .medium
-        formatter.timeStyle = withTime ? .short : .none
         let today = Date()
         let shifted = calendar.date(byAdding: .day, value: daysBetween(now, today, calendar), to: date) ?? date
-        return formatter.string(from: shifted)
+        let wanted = Naming(locale: locale, calendar: calendar, withTime: withTime)
+        return namers.withLock { namers in
+            if let namer = namers[wanted] { return namer.string(from: shifted) }
+            let namer = DateFormatter()
+            namer.locale = locale
+            namer.calendar = calendar
+            namer.timeZone = calendar.timeZone
+            namer.doesRelativeDateFormatting = true
+            namer.dateStyle = .medium
+            namer.timeStyle = withTime ? .short : .none
+            namers[wanted] = namer
+            return namer.string(from: shifted)
+        }
     }
+
+    private struct Naming: Hashable {
+        let locale: Locale
+        let calendar: Calendar
+        let withTime: Bool
+    }
+
+    private static let namers = Mutex<[Naming: DateFormatter]>([:])
 }

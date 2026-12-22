@@ -2,10 +2,11 @@ import HimawariDesign
 import SwiftUI
 
 struct HerPortrait: View {
-    let mood: AvatarMood
+    let mood: @MainActor () -> AvatarMood
     @PuckSide private var side: CGFloat
 
     var body: some View {
+        let mood = mood()
         VStack(spacing: HerLayout.portraitGap) {
             #if os(iOS) || os(macOS)
             GlassAvatar(side: side, mood: mood)

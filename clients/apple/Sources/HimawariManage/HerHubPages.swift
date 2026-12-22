@@ -55,6 +55,15 @@ struct HerLinkLabel: View {
     }
 }
 
+struct HerEntryLabel: View {
+    let entry: HerEntry
+    let value: @MainActor () -> String?
+
+    var body: some View {
+        HerLinkLabel(title: entry.title, icon: entry.icon, value: value())
+    }
+}
+
 struct HerActionLabel: View {
     let title: String
     var icon: IconName? = nil
