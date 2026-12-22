@@ -25,6 +25,7 @@ import {
 import {
   addRun,
   connectDevice,
+  deviceGet,
   devicePost,
   perceptionScope,
   saveHealth,
@@ -166,6 +167,14 @@ describe("[ADR-0380] the health copy the server keeps for when the phone cannot 
       expect(result.status, JSON.stringify(body)).toBe(400);
     }
     expect((await kept(h)).days).toEqual([]);
+  });
+
+  it("tells the App how many days to send under a new name, so an App installed before this still reads its settings", async () => {
+    const h = await harness();
+    const { body } = await deviceGet(h, await pairAndConfirm(h), "config");
+    const { perception } = body as { perception: Record<string, unknown> };
+    expect(perception).toMatchObject({ healthFallbackDays: 30 });
+    expect(perception).not.toHaveProperty("health");
   });
 
   it("leaves no other way to read health: perception records hold no health type", () => {

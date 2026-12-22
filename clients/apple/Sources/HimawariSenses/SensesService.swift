@@ -110,7 +110,7 @@ public final class LiveSensesService: SensesService {
         self.operations = operations
     }
 
-    public var healthFallbackDays: Int? { configuration()?.perception?.health?.fallbackDays }
+    public var healthFallbackDays: Int? { configuration()?.perception?.healthFallbackDays }
 
     public var server: SenseServerView? { SenseServerView.from(configuration()) }
 

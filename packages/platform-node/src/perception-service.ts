@@ -236,13 +236,13 @@ export class PerceptionService {
     );
   }
 
-  healthConfiguration(): { readonly fallbackDays: number } {
-    return { fallbackDays: this.#options.configuration().healthFallbackDays };
+  healthFallbackDays(): number {
+    return this.#options.configuration().healthFallbackDays;
   }
 
   #healthFromDay(now: Date): string {
     const today = ownerLocalDay(now.getTime(), this.#options.timeZone.current());
-    const kept = this.#options.configuration().healthFallbackDays - 1;
+    const kept = this.healthFallbackDays() - 1;
     return new Date(Date.parse(today) - kept * 86_400_000).toISOString().slice(0, 10);
   }
 

@@ -47,7 +47,7 @@ public final class SenseSink {
 
     public var healthFallbackDays: Int? {
         guard let perception = configuration()?.perception, perception.state != "paused" else { return nil }
-        return perception.health?.fallbackDays
+        return perception.healthFallbackDays
     }
 
     public func record(_ observation: SenseObservation, id: String? = nil, captureSource: String = SenseRecordBuilder.captureSource) {
