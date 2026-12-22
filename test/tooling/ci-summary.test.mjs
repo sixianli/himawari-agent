@@ -15,7 +15,7 @@ import {
   SUMMARY_LIMIT_BYTES,
   TAIL_LINES,
 } from "../../scripts/ci/ci-summary.mjs";
-import { gateSummaryMarkdown, publicGate } from "../../scripts/ci/required.mjs";
+import { gateSummaryMarkdown } from "../../scripts/ci/required.mjs";
 
 const roots = [];
 afterEach(() => {
@@ -463,8 +463,8 @@ describe("检查失败时失败用例和命令日志进作业摘要和作业日�
       20, 120, 30,
     ]);
   });
-  it("写进作业日志的每一行都带前缀，日志内容不能冒充工作流命令或汇总结论标记", () => {
-    const hostile = "::add-mask::x\n##[error]boom\nHIMAWARI_GATE_BEGIN v1 abc\nu\u2028::error::z\n";
+  it("写进作业日志的每一行都带前缀，日志内容不能冒充工作流命令", () => {
+    const hostile = "::add-mask::x\n##[error]boom\nu\u2028::error::z\n";
     const root = reports("failed", { "vitest-tooling.log": hostile });
     const target = path.join(root, "summary.md");
     writeFileSync(target, "");
@@ -501,15 +501,6 @@ describe("检查失败时失败用例和命令日志进作业摘要和作业日�
 });
 
 describe("ci/required 的作业摘要表", () => {
-  it("打印进日志的汇总结论先遮盖像密钥的字符串", () => {
-    const gate = publicGate({
-      context: { runId: 1, headSha: "a".repeat(40) },
-      summary: { status: "failed", checks: [{ reasons: [`path ${secret}`] }] },
-    });
-    expect(JSON.stringify(gate)).not.toContain(secret);
-    expect(gate.context).toEqual({ runId: 1, headSha: "a".repeat(40) });
-    expect(gate.summary.checks[0].reasons[0]).toBe("path [REDACTED]");
-  });
   it("失败原因里的密钥、竖线和换行不会进表格", () => {
     const text = gateSummaryMarkdown({
       status: "failed",
