@@ -58,7 +58,8 @@ describe("托管机器的准备脚本", () => {
   });
   it("装沙箱测试要的包、只放宽 bwrap 的 AppArmor 限制，并装三种浏览器的系统依赖", () => {
     const text = readFileSync(script, "utf8");
-    expect(text).toMatch(/apt-get install .*\bbubblewrap socat ripgrep apparmor-utils\b/u);
+    expect(text).toMatch(/^sandbox_packages=\(bubblewrap socat ripgrep apparmor-utils restic\)$/mu);
+    expect(text).toMatch(/apt-get install .*"\$\{sandbox_packages\[@\]\}"/u);
     expect(text).toContain("profile bwrap /usr/bin/bwrap flags=(unconfined) {");
     expect(text).toContain("install-deps chromium");
   });

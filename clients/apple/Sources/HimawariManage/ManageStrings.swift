@@ -50,6 +50,38 @@ enum M {
         }
     }
     static var bubbleColorTitle: String { text("气泡颜色", ja: "吹き出しの色", en: "Bubble Color") }
+    static var chatTextTitle: String { text("聊天文字", ja: "チャットの文字", en: "Chat Text") }
+    static var chatFontSection: String { text("字体", ja: "フォント", en: "Font") }
+    static var chatSizeSection: String { text("字号", ja: "文字サイズ", en: "Text Size") }
+    static var chatFontSystem: String { text("系统", ja: "システム", en: "System") }
+    static var chatFontSerif: String { text("衬线", ja: "明朝体", en: "Serif") }
+    static var chatFontSystemDetail: String { text("SF Pro · 苹方 · 冬青黑体", ja: "SF Pro・苹方・ヒラギノ角ゴ", en: "SF Pro · PingFang · Hiragino Sans") }
+    static var chatFontSerifDetail: String { text("New York · 思源宋体 · 思源明朝", ja: "New York・Noto Serif SC・Noto Serif JP", en: "New York · Noto Serif SC · Noto Serif JP") }
+    static var chatFontDefaultMark: String { text("（默认）", ja: "（デフォルト）", en: " (Default)") }
+    static var chatFontOther: String { text("其他字体", ja: "その他のフォント", en: "Other Fonts") }
+    static var chatFontOtherDetail: String { text("中文、日文用系统字补上", ja: "中国語と日本語はシステムフォントで表示", en: "Chinese and Japanese use the system font") }
+    static func chatFontName(_ choice: ChatFontChoice) -> String {
+        switch choice {
+        case .system: chatFontSystem
+        case .serif: chatFontSerif
+        case let .family(name): name
+        }
+    }
+    static func chatSizeName(_ step: Int) -> String {
+        switch step {
+        case 0: text("和系统一样", ja: "システムと同じ", en: "Same as System")
+        case ..<0: text("小 \(-step) 档", ja: "\(-step) 段階小さく", en: "\(-step) Smaller")
+        default: text("大 \(step) 档", ja: "\(step) 段階大きく", en: "\(step) Larger")
+        }
+    }
+    static func chatTextValue(_ choice: ChatFontChoice, step: Int) -> String {
+        "\(chatFontName(choice)) · \(chatSizeName(step))"
+    }
+    static var chatSizeCompared: String { text("比 iPhone 系统字号", ja: "iPhone のシステム文字サイズより", en: "Compared with iPhone text size") }
+    static var chatSizeFooter: String { text("滑杆的填色从默认大小那一档起算。每换一档轻震一下，回到默认震得重一点。在 iPhone“设置 → 显示与亮度 → 文字大小”的基础上调，系统字号变了，聊天也跟着变。", ja: "塗りの起点がデフォルトの大きさです。1 段階ごとに軽く振動し、デフォルトに戻ると少し強く振動します。iPhone の「設定 → 画面表示と明るさ → テキストサイズ」を基準に調整するので、システムの文字サイズを変えるとチャットも変わります。", en: "The fill starts at the default size. Each step gives a light tap, and returning to the default gives a firmer one. It adjusts on top of iPhone Settings → Display & Brightness → Text Size, so the chat still follows the system size.") }
+    static var chatPreviewZh: String { "明天下午 3 点左右开始下雨，傍晚 6 点前停。出门记得带伞。" }
+    static var chatPreviewJa: String { "雨を避けるなら、14時半に出発すれば間に合います。" }
+    static var chatPreviewEn: String { "Hi Ken, running about 10 minutes behind. See you soon!" }
     static var bubbleColorDefault: String { text("默认", ja: "デフォルト", en: "Default") }
     static func bubbleColorValue(_ preset: BubbleOwnerPreset?) -> String {
         preset.map(bubblePresetTitle) ?? bubbleColorDefault
