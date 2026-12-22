@@ -3,12 +3,17 @@ import path from "node:path";
 import { ownerMessagesPrompt } from "@himawari-agent/application";
 import {
   CHAT_IDENTITY,
+  PROPOSAL_BOARD_HEADER,
+  PROPOSAL_BOARD_LINE,
+  PROPOSAL_STATE_DISMISSED,
   REVIEW_DUE_EVENT,
   REVIEW_FOCUS_ABOUT,
   REVIEW_FOCUS_WHOLE,
   renderPrompt,
   TOOL_WEB_FETCH,
   TOOL_WEB_SEARCH,
+  UNNEEDED_BOARD_HEADER,
+  UNNEEDED_BOARD_LINE,
 } from "@himawari-agent/prompt-catalog";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
@@ -39,12 +44,30 @@ const MAX_STEPS = 8;
 const LOOKUPS = new Set(["mail_read", "web_search", "web_fetch"]);
 const DRAFT_MINIMUM = 40;
 
+interface Review {
+  readonly due: string;
+  readonly basis: string;
+  readonly about?: string;
+}
+
+interface Turn {
+  readonly role: "user" | "assistant";
+  readonly content?: string;
+  readonly review?: Review;
+}
+
+interface Boards {
+  readonly proposals: readonly { date: string; summary: string; basis: string }[];
+  readonly unneeded: readonly { date: string; text: string; reason: string }[];
+}
+
 interface Case {
   readonly id: string;
   readonly kind: "event" | "owner" | "review";
-  readonly history?: readonly { role: "user" | "assistant"; content: string }[];
+  readonly history?: readonly Turn[];
+  readonly boards?: Boards;
   readonly events?: readonly { source: string; summary: string }[];
-  readonly review?: { due: string; basis: string; about?: string };
+  readonly review?: Review;
   readonly said?: string;
   readonly tools?: Readonly<Record<string, readonly { match: string; result: unknown }[]>>;
   readonly expect: {
@@ -112,30 +135,65 @@ function price(): EvalPrice {
   return parsed;
 }
 
-function lastMessage(item: Case): string {
+function reviewMessage(review: Review, id: string): string {
+  return inboxEventsMessage([
+    {
+      entry: { id, sourceKind: "review" },
+      source: { describe: "你给自己定的回顾到了" },
+      summary: renderPrompt(REVIEW_DUE_EVENT, {
+        due: review.due,
+        basis: review.basis,
+        focus: review.about
+          ? renderPrompt(REVIEW_FOCUS_ABOUT, { about: review.about })
+          : REVIEW_FOCUS_WHOLE.text,
+        rules: "",
+      }),
+    },
+  ] as never);
+}
+
+function boardsText(boards: Boards): string {
+  return [
+    [
+      PROPOSAL_BOARD_HEADER.text,
+      ...boards.proposals.map((proposal, index) =>
+        renderPrompt(PROPOSAL_BOARD_LINE, {
+          ...proposal,
+          id: `proposal:eval-${index + 1}`,
+          state: PROPOSAL_STATE_DISMISSED.text,
+        }),
+      ),
+    ].join("\n"),
+    [
+      UNNEEDED_BOARD_HEADER.text,
+      ...boards.unneeded.map((line) => renderPrompt(UNNEEDED_BOARD_LINE, line)),
+    ].join("\n"),
+  ].join("\n\n");
+}
+
+function arrived(item: Case): string {
   if (item.kind === "owner")
     return ownerMessagesPrompt([{ id: "message:eval-said", text: item.said ?? "" }]);
-  const events = item.review
-    ? [
-        {
-          entry: { id: "inbox:eval-1", sourceKind: "review" },
-          source: { describe: "你给自己定的回顾到了" },
-          summary: renderPrompt(REVIEW_DUE_EVENT, {
-            due: item.review.due,
-            basis: item.review.basis,
-            focus: item.review.about
-              ? renderPrompt(REVIEW_FOCUS_ABOUT, { about: item.review.about })
-              : REVIEW_FOCUS_WHOLE.text,
-            rules: "",
-          }),
-        },
-      ]
-    : (item.events ?? []).map((event, index) => ({
-        entry: { id: `inbox:eval-${index + 1}`, sourceKind: "mail" },
-        source: { describe: event.source },
-        summary: event.summary,
-      }));
-  return inboxEventsMessage(events as never);
+  if (item.review) return reviewMessage(item.review, "inbox:eval-1");
+  return inboxEventsMessage(
+    (item.events ?? []).map((event, index) => ({
+      entry: { id: `inbox:eval-${index + 1}`, sourceKind: "mail" },
+      source: { describe: event.source },
+      summary: event.summary,
+    })) as never,
+  );
+}
+
+function lastMessage(item: Case): string {
+  return item.boards ? `${arrived(item)}\n\n${boardsText(item.boards)}` : arrived(item);
+}
+
+function historyText(turn: Turn, index: number): string {
+  if (turn.review) return reviewMessage(turn.review, `inbox:eval-history-${index + 1}`);
+  const content = turn.content ?? "";
+  return turn.role === "user"
+    ? ownerMessagesPrompt([{ id: `message:eval-${index + 1}`, text: content }])
+    : content;
 }
 
 function toolResult(item: Case, call: Call): unknown {
@@ -159,10 +217,7 @@ async function converse(
   const messages: { role: string; content: unknown }[] = [
     ...(item.history ?? []).map((turn, index) => ({
       role: turn.role,
-      content:
-        turn.role === "user"
-          ? ownerMessagesPrompt([{ id: `message:eval-${index + 1}`, text: turn.content }])
-          : turn.content,
+      content: historyText(turn, index),
     })),
     { role: "user", content: lastMessage(item) },
   ];
