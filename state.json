@@ -2,38 +2,38 @@
   "version": 1,
   "stopped": null,
   "candidate": {
-    "branch": "mq/51084761296-1",
-    "sha": "81880f77f88d9de2bab3600e0349d2ac157be027",
+    "branch": "mq/51089891591-1",
+    "sha": "5780c87506c62d777268908c4bb0021e3faf5cd8",
     "base": "8d5c5e3d2b37c0186160210e369c95228a8c9ac0",
     "prs": [
       {
-        "number": 1492,
-        "head": "56c1d4a11b6e43a9436c1b0c606c1a5c5bb634ee",
-        "tree": "99f78f0b9b5b872254a48c2fc268fe2baa0262f5"
+        "number": 1541,
+        "head": "e718f3bf46c5e6a639dccf9ababaeb3724733059",
+        "tree": "d6afe1e8ab0d59d8a02b84f30a36297918627826"
       },
       {
-        "number": 1523,
-        "head": "3cd087a7adc3f18096d10f7096a65f55d7b25029",
-        "tree": "5b534fc830a342e6b24447aba086dd8b23195296"
+        "number": 1570,
+        "head": "62221f7dcca6724fd964a8bd322434339cd6c830",
+        "tree": "dff5283ae14f66f5dcd1f619e43ff81a2bbe2b44"
       },
       {
-        "number": 1561,
-        "head": "6ab641f84571b3638c023c32f6feee2848dbec38",
-        "tree": "81fccb11257086c3104098268dd1ebbc782ce50d"
+        "number": 1562,
+        "head": "1e59f5ff3e2dff55c6f11b3e4eb49a069717df8a",
+        "tree": "8ebe70eab902728a4a5c4306b285471507748cf8"
       },
       {
-        "number": 1560,
-        "head": "388611fd7c1481e5ccd328fe63910cf7d967a9d8",
-        "tree": "89880b2dab8e87687d7d48206d31437013c6443c"
+        "number": 1563,
+        "head": "7b5b86e751e5580462d5f6df31ef9b588bd9d575",
+        "tree": "1248e9db801120bbbeba2c2992eed7dfcb14ea6e"
       },
       {
-        "number": 1568,
-        "head": "79ada47dcf3be62814b8e61745a664cb2666c906",
-        "tree": "c577939668aa74e4e57e9e3caf521b6b90689a91"
+        "number": 1569,
+        "head": "70abe335500afe5a443a43e15c6e48e4463f330d",
+        "tree": "b04e934a7b2c50807a5be75bc3833628bcde5e6b"
       }
     ],
-    "createdAt": "2026-12-22T14:41:18.237Z",
-    "runId": 51085290466,
+    "createdAt": "2026-12-22T15:05:52.701Z",
+    "runId": null,
     "fromGroup": false
   },
   "groups": [],
