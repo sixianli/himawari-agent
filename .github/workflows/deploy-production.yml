@@ -1,8 +1,6 @@
 name: Deploy production
 on:
-  workflow_run:
-    workflows: ["Main confirmation"]
-    types: [completed]
+  push:
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -30,7 +28,7 @@ defaults:
 jobs:
   deploy:
     name: deploy/production
-    if: ${{ github.repository == 'sixianli/himawari-agent' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') }}
+    if: ${{ github.repository == 'sixianli/himawari-agent' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     environment: production
@@ -44,28 +42,39 @@ jobs:
         id: target
         env:
           EVENT_NAME: ${{ github.event_name }}
-          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
           INPUT_COMMIT: ${{ inputs.commit }}
           GITHUB_TOKEN: ${{ github.token }}
-          DEPLOY_DEBOUNCE_SECONDS: ${{ github.event_name == 'workflow_run' && '600' || '0' }}
         run: |
+          fetch_main() {
+            local wait out
+            for wait in ${DEPLOY_FETCH_RETRY_SECONDS:-5 10 20} done; do
+              if out="$(git fetch --quiet origin main 2>&1)"; then return 0; fi
+              printf '%s\n' "$out" >&2
+              case "$out" in *"unable to access '"*) ;; *) return 1 ;; esac
+              [ "$wait" != done ] || return 1
+              echo "DEPLOY_FETCH_RETRY in ${wait}s: GitHub was unreachable"
+              sleep "$wait"
+            done
+          }
           main_tip="$(git rev-parse HEAD)"
           if [ "$EVENT_NAME" = workflow_dispatch ]; then
             commit="${INPUT_COMMIT:-$main_tip}"
           else
-            commit="$RUN_SHA"
-            if [ "${DEPLOY_DEBOUNCE_SECONDS:-0}" -gt 0 ]; then
-              sleep "$DEPLOY_DEBOUNCE_SECONDS"
-              git fetch --quiet origin main
+            commit=""
+            for pause in ${DEPLOY_BATCH_WAIT_SECONDS:-60} done; do
+              fetch_main
               git checkout --quiet --detach origin/main
               main_tip="$(git rev-parse HEAD)"
-              if node scripts/delivery-mode/deploy-batch.mjs > batch.out; then
-                cat batch.out
-                newest="$(sed -n 's/^DEPLOY_BATCH_TARGET \([0-9a-f]\{40\}\) .*/\1/p' batch.out)"
-                [ -z "$newest" ] || commit="$newest"
-              else
-                echo "DEPLOY_BATCH_UNAVAILABLE: 读不到各提交的确认结果，改上线刚确认通过的提交 $commit"
-              fi
+              tested="$(node scripts/delivery-mode/tested-commit.mjs)"
+              echo "$tested"
+              case "$tested" in "DEPLOY_TESTED $main_tip "*) commit="$main_tip"; break ;; esac
+              [ "$pause" != done ] || break
+              echo "DEPLOY_BATCH_WAIT ${pause}s: the merge queue may still be merging the rest of this batch"
+              sleep "$pause"
+            done
+            if [ -z "$commit" ]; then
+              echo "::error title=DEPLOY_UNTESTED::main 最新提交 $main_tip 的内容，没有一个合并队列候选用一模一样的内容通过 CI，所以不自动上线。先查它是怎么进 main 的，确认没问题后手动上线（workflow_dispatch）"
+              exit 1
             fi
           fi
           if ! printf '%s' "$commit" | grep -Eq '^[0-9a-f]{40}$'; then
@@ -120,7 +129,7 @@ jobs:
           chmod 600 ~/.ssh/config
       - name: 上一次上线失败时，自动上线不跑
         id: brake
-        if: ${{ steps.keys.outputs.ready == 'true' && github.event_name == 'workflow_run' }}
+        if: ${{ steps.keys.outputs.ready == 'true' && github.event_name == 'push' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
           DEPLOY_WORKFLOW_FILE: deploy-production.yml

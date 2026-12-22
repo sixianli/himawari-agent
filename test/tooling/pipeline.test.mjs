@@ -241,25 +241,24 @@ describe("build process contract", () => {
 });
 
 describe("five-project execution contract", () => {
-  it("passes the integration resource budget to Vitest while retaining other project limits", async () => {
+  it("gives every project as many workers as the machine holds, integration within its own budget", async () => {
     const options = await fixture();
     const value = mocks.policy.getMockImplementation()().policy;
-    Object.assign(
-      value.testProjects.find((project) => project.id === "integration"),
-      {
-        fileParallelism: true,
-        workerLimits: { maximum: 3, cpusPerWorker: 1, memoryMiBPerWorker: 2048 },
-      },
-    );
+    for (const project of value.testProjects) project.fileParallelism = true;
+    value.testProjects.find((project) => project.id === "integration").workerLimits = {
+      maximum: 3,
+      cpusPerWorker: 1,
+      memoryMiBPerWorker: 2048,
+    };
     await runTests(options);
-    const expected = Math.max(
+    const fitting = Math.max(
       1,
-      Math.min(3, os.availableParallelism(), Math.floor(os.totalmem() / (2 * 1024 ** 3))),
+      Math.min(os.availableParallelism(), Math.floor(os.totalmem() / (2 * 1024 ** 3))),
     );
     for (const [, args] of mocks.execute.mock.calls) {
       const project = args[args.indexOf("--project") + 1];
       expect(args[args.indexOf("--maxWorkers") + 1]).toBe(
-        String(project === "integration" ? expected : 1),
+        String(project === "integration" ? Math.min(3, fitting) : fitting),
       );
     }
   });
@@ -417,6 +416,29 @@ describe("five-project execution contract", () => {
       ["e2e", "pi-compat"],
     );
   });
+  it("runs projects that never touch the build without one, and tells them there is none", async () => {
+    const { artifact: _artifact, ...options } = await fixture();
+    const result = await runTests({ ...options, projects: ["unit", "e2e"] });
+    expect(result.exitCode).toBe(0);
+    expect(mocks.verify).not.toHaveBeenCalled();
+    for (const [, , settings] of mocks.execute.mock.calls)
+      expect(settings.env).not.toHaveProperty("HIMAWARI_TEST_ARTIFACT");
+    expect(result.reports.some(({ kind }) => kind === "artifact")).toBe(false);
+  });
+  it("refuses integration tests without the build they start, before running anything", async () => {
+    const { artifact: _artifact, ...options } = await fixture();
+    await expect(runTests({ ...options, projects: ["unit", "integration"] })).rejects.toThrow(
+      "CI_ARTIFACT_REQUIRED",
+    );
+    expect(mocks.execute).not.toHaveBeenCalled();
+  });
+  it("fails a share that has no file to run instead of reporting an empty success", async () => {
+    const { options } = await shardFixture();
+    await expect(
+      runTests({ ...options, projects: ["integration"], shard: { index: 6, count: 6 } }),
+    ).rejects.toThrow("CI_TEST_SHARD_EMPTY:integration");
+    expect(mocks.execute).not.toHaveBeenCalled();
+  });
   it("reports process termination before attempting to read a missing report", async () => {
     const options = await fixture();
     mocks.execute.mockResolvedValue({
@@ -437,7 +459,9 @@ describe("five-project execution contract", () => {
     for (const call of mocks.execute.mock.calls) {
       expect(call[1]).toContain("--retry");
       expect(call[2].env.NODE_PATH).toBe("");
-      expect(call[2].env.HIMAWARI_TEST_ARTIFACT).toBe(result.artifact.path);
+      expect(call[2].env.HIMAWARI_TEST_ARTIFACT).toBe(
+        path.join(options.root, options.output, path.basename(options.artifact)),
+      );
       expect(call[2].env.HIMAWARI_TEST_CONTEXT).toContain("context.json");
     }
     expect(result.reports.filter((entry) => entry.kind === "junit")).toHaveLength(5);

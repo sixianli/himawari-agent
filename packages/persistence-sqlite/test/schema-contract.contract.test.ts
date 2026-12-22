@@ -2,13 +2,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-
 import {
   applyMigrations,
   loadBundledMigrations,
   openQualifiedDatabase,
   schemaCatalog,
 } from "../src/index.ts";
+import { openMigratedDatabase } from "./support/migrated-database.ts";
 
 const temporaryDirectories: string[] = [];
 
@@ -158,8 +158,7 @@ describe("SQLite product schema contract", () => {
   it("enforces command idempotency, authority fence, outbox, Payload ownership and tombstones", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-sqlite-schema-"));
     temporaryDirectories.push(directory);
-    const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(path.join(directory, "product.sqlite"));
 
     database.prepare("INSERT INTO owners (id, revision) VALUES ('owner-01', 0)").run();
     database

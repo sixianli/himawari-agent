@@ -7,12 +7,8 @@ import {
   type GatewayV2Query,
   gatewayV2MessageSchema,
 } from "@himawari-agent/gateway-contracts";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebPushPresence, webPushTopic } from "../../apps/agent-service/src/production-web-push.ts";
 import {
@@ -70,8 +66,7 @@ describe("[WP-5] web push gateway control", () => {
   async function setup(configured: boolean) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-web-push-control-"));
     directories.push(stateRoot);
-    const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

@@ -3,11 +3,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterEach, describe, expect, it } from "vitest";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -33,8 +32,7 @@ describe.each(["worker", "direct"] as const)("ledger observation store through %
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-observation-"));
     directories.push(stateRoot);
     const file = path.join(stateRoot, "product.sqlite");
-    const database = openQualifiedDatabase(file);
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(file);
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -419,9 +417,8 @@ describe("[P0-8] observation rows when the Agent or the whole account is deleted
   ] as const)("removes every observation row when %s is deleted", async (_label, sql, id) => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-observation-cascade-"));
     try {
-      const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+      const database = await openMigratedDatabase(path.join(directory, "product.sqlite"));
       try {
-        applyMigrations(database, await loadBundledMigrations());
         database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
         database
           .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
