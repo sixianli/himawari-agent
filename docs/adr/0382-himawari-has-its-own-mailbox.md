@@ -1,7 +1,12 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+implementation: in_progress
+approved_version: "2bc7d11e6e45"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrGwrsm3Kd4NGju6Vur8Wd72"
+approved_at: "2026-12-22T04:55:16Z"
+approved_choice: "同意，就用 siyi.win"
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0288-passwords-and-keys-live-in-a-vault-the-phone-unlocks.md, docs/adr/0350-the-signed-out-browser-asks-only-before-actions-with-consequences.md"
@@ -16,7 +21,7 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 
 ## 阅读导航
 
-- [要你定什么](#ask)
+- [定了什么](#ask)
 - [两个问题的回答](#answers)
 - [根因](#root-cause)
 - [前提](#premises)
@@ -28,9 +33,9 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 
 <a id="ask"></a>
 
-## 要你定什么
+## 定了什么
 
-**同不同意给 Himawari 一个自己的邮箱，用你已有的域名 siyi.win，一分钱不花。**
+**给 Himawari 一个自己的邮箱，用你已有的域名 siyi.win，一分钱不花。** Andy 2026-12-22 13:55 JST 在卡上同意。
 
 **为什么要邮箱，举个例子。** 你说“帮我约这家理发店，周六下午”。店家的网站要先注册，注册要收验证码。
 
@@ -54,7 +59,7 @@ flowchart LR
 
 可点原型：[Himawari 自己的邮箱](https://claude.ai/artifact/HaxQRUMUkhBcVbX94QywHK)。
 
-有两处和现在的规矩不同，同意方案就是同意它们：
+有两处和现在的规矩不同，这次一起同意了：
 
 1. **注册账号，你点一次头就行。** 只限用它自己的地址、不花钱的注册。现在的规矩是注册一律由你自己点（[PR 1510](https://github.com/sixianli/himawari-agent/pull/1510)）。
 2. **只发给你自己的信，不用你点头。** 抄送里多一个别人，就照旧先问。
