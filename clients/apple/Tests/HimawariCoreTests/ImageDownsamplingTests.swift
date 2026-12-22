@@ -39,8 +39,28 @@ import UniformTypeIdentifiers
         #expect(size.height == 200)
     }
 
+    @Test func aPhotoForASmallSquareIsDecodedJustLargeEnoughToCoverIt() throws {
+        let picture = try #require(ImageDownsampling.picture(try png(width: 4000, height: 3000), coveringSide: 216))
+        #expect(picture.image.width == 288)
+        #expect(picture.image.height == 216)
+    }
+
+    @Test func aPhotoSmallerThanTheSquareKeepsItsSize() throws {
+        let picture = try #require(ImageDownsampling.picture(try png(width: 100, height: 50), coveringSide: 216))
+        #expect(picture.image.width == 100)
+        #expect(picture.image.height == 50)
+    }
+
+    @Test func aPhotoForFullScreenIsDecodedNoLargerThanTheCap() throws {
+        let picture = try #require(ImageDownsampling.picture(try png(width: 8000, height: 2000), maxPixels: 1000))
+        #expect(picture.image.width == 1000)
+        #expect(picture.image.height == 250)
+    }
+
     @Test func dataThatIsNotAnImageIsRefused() {
         #expect(ImageDownsampling.jpeg(Data("not an image".utf8), quality: 0.85) == nil)
+        #expect(ImageDownsampling.picture(Data("not an image".utf8)) == nil)
+        #expect(ImageDownsampling.picture(Data("not an image".utf8), coveringSide: 216) == nil)
     }
 }
 #endif

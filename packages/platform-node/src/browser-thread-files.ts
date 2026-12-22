@@ -12,6 +12,7 @@ import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 
 const UPLOADED_IMAGE_CONTENT_TYPE = "text/x-himawari-image";
 const UPLOADED_IMAGE = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/;
+const SENT_FILE_ORIGINAL_REF = /^payload:chat-file:[0-9a-f]{64}$/;
 
 export interface BrowserThreadFileContent {
   readonly bytes: Uint8Array;
@@ -24,6 +25,11 @@ export interface HttpGatewayFilesPort {
     readonly authentication: GatewayAuthenticationContext;
     readonly agentId: string;
     readonly fileId: string;
+  }): Promise<BrowserThreadFileContent>;
+  sentOriginal(input: {
+    readonly authentication: GatewayAuthenticationContext;
+    readonly agentId: string;
+    readonly ref: string;
   }): Promise<BrowserThreadFileContent>;
 }
 
@@ -68,6 +74,18 @@ export class BrowserThreadFiles implements HttpGatewayFilesPort {
       bytes,
       mediaType,
       fileName: fileName(artifact.path),
+    });
+  }
+
+  async sentOriginal(input: Parameters<HttpGatewayFilesPort["sentOriginal"]>[0]) {
+    const scope = this.#scope(input.authentication, input.agentId);
+    if (!SENT_FILE_ORIGINAL_REF.test(input.ref)) notFound();
+    const payload = (await this.#options.payloads().get(input.ref)) ?? notFound();
+    const bytes = await this.#options.protector.unprotect({ ...scope, payload });
+    return Object.freeze({
+      bytes,
+      mediaType: payload.contentType,
+      fileName: input.ref.slice(input.ref.lastIndexOf(":") + 1),
     });
   }
 
