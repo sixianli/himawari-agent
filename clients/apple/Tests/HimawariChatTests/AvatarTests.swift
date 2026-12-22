@@ -3,6 +3,7 @@ import Foundation
 @testable import HimawariCore
 import SceneKit
 import Synchronization
+import SwiftUI
 import Testing
 @testable import HimawariChat
 @testable import HimawariDesign
@@ -282,6 +283,52 @@ struct AvatarPlaybackTests {
         Self.draw(last + 1 ..< last + 10, with: driver)
         #expect(try shapes(in: view) == still)
     }
+
+    #if os(macOS)
+    private func surface(in view: NSView) -> SCNView? {
+        (view as? SCNView) ?? view.subviews.lazy.compactMap { surface(in: $0) }.first
+    }
+
+    private func waitUntil(_ reached: () throws -> Bool) async throws -> Bool {
+        let deadline = ContinuousClock.now + .seconds(20)
+        while ContinuousClock.now < deadline {
+            if try reached() { return true }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        return try reached()
+    }
+
+    @Test func onScreenTheFlowerStopsWhenPagesCoverItAndMovesAgainWhenTheyClose() async throws {
+        _ = NSApplication.shared
+        let host = NSHostingView(rootView: AvatarCanvas(mood: .thinking, still: false, pixels: 174))
+        host.frame = NSRect(x: 0, y: 0, width: 87, height: 87)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        let view = try #require(surface(in: host))
+
+        for _ in 0 ..< 3 {
+            host.rootView = AvatarCanvas(mood: .thinking, still: false, pixels: 174)
+            var last = try shapes(in: view)
+            var moves = 0
+            let moving = try await waitUntil {
+                let now = try shapes(in: view)
+                if now != last { moves += 1 }
+                last = now
+                return moves >= 20
+            }
+            #expect(moving, "the flower on screen does not move")
+            #expect(view.isPlaying)
+
+            host.rootView = AvatarCanvas(mood: .thinking, still: true, pixels: 174)
+            let stopped = try await waitUntil { !view.isPlaying && !view.rendersContinuously }
+            #expect(stopped, "a covered flower keeps being drawn")
+        }
+    }
+    #endif
 }
 
 private final class FrameCount: Sendable {
