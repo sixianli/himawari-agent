@@ -1625,9 +1625,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.create-condition-task": {
-    "sha256": "97a8080f9833cdc50c9ed50db0e57dc7122b4ff9052dcfd7df8ae6abcb804544",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "f8332842a5a20e00cfd8444e685c85046e25670d9433b1a7e9e4ba8aa5c7d937",
+    "changedIn": "claude/project-thread-o9ogz3",
+    "reason": "条件任务说明直接写清 created_by 三个值的意思：PR 1376 删了 scheduled_task_create 对 self 的解释，这里原来指过去"
   },
   "tools.device-action": {
     "sha256": "ae051ba87239e9cc8d8a1a84f7efbdfaad40e45f811df92a71fb968d0ea29b9d",
