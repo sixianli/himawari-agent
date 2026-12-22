@@ -23,7 +23,7 @@ struct ChatAppPage: View {
                     disconnectSection(detail)
                 }
             } else if store.unreadable.contains(name) {
-                EmptyStateView(Text(M.loadFailed)).frame(minHeight: DesignTokens.Size.emptyMinHeight)
+                LoadFailedState(title: M.loadFailed) { await store.read(name) }
             } else {
                 ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
             }
