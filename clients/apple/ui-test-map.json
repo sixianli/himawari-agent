@@ -501,11 +501,14 @@
       ]
     },
     {
-      "feature": "感知：位置详情的“一直允许”开关",
+      "feature": "感知：位置页的地图、今天去过的地方、以前的日子、一个地方的改名和删除",
       "scenes": ["19-senses-4-detail"],
-      "checks": "开关能点、采集位置时不是灰的；系统没给一直允许时不会自己变成开（真系统授权弹窗在演示里测不了）",
+      "checks": "有地图；标题写的个数和列出的行数一样，每个地方只有一行，写当地时间；没记到离开的那一次写明，记到的不写；一个地方的页面有地址，改名后页面和列表都换成新名字，删掉一次先问、删完回列表、个数跟着减、别的地方还在；以前的日子只列有记录的，写的个数和点进去的一样；“不打开 App 也记”写系统实际给没给，系统没给时点了也不会变成始终允许（真系统授权弹窗和跳去“设置”“地图”在演示里测不了）",
       "tests": [
-        "HimawariUITests/SensesPageTests/testTheLocationAlwaysAllowSwitchCanBeTappedAndFollowsTheSystemAnswer"
+        "HimawariUITests/SensesPageTests/testTheLocationPageShowsTheMapAndEveryPlaceOfTheDayOnceWithTheLocalTime",
+        "HimawariUITests/SensesPageTests/testAPlaceIsRenamedAndDeletedFromItsOwnPage",
+        "HimawariUITests/SensesPageTests/testEarlierDaysCountWhatTheirPagesList",
+        "HimawariUITests/SensesPageTests/testRecordingWhenTheAppIsClosedFollowsTheSystemAnswer"
       ]
     },
     {

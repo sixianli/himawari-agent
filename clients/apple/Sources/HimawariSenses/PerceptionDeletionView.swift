@@ -165,7 +165,11 @@ public struct PerceptionDeletionView: View {
                     Button {
                         if model.canDelete { confirmingKind = item }
                     } label: {
-                        SenseRow(icon: item.icon, title: item.name, detail: item.text("records"), status: "", showsChevron: false)
+                        Label {
+                            PerceptionDeletionRow(title: item.name, detail: item.text("records"))
+                        } icon: {
+                            RowIcon(item.icon)
+                        }
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         deleteButton { confirmingKind = item }

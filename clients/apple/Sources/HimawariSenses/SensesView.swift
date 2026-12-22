@@ -30,76 +30,29 @@ public struct SensesView<Handover: View>: View {
     }
 
     private var overview: some View {
-        SenseSheet(title: L.text("senses.title"), closes: true, back: { if let close { close() } else { dismiss() } }) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: DesignTokens.Senses.listGap) {
-                    GroupedSection(Text(L.text("senses.thisDevice"))) {
-                        ForEach(Array(model.items.enumerated()), id: \.element) { index, item in
-                            if index > 0 { RowSeparator() }
-                            row(item)
-                        }
-                    }
-                    GroupedSection(Text(L.text("senses.handedOver"))) {
-                        handover
+        GroupedPage(L.text("senses.title")) {
+            Section {
+                ForEach(model.items, id: \.self) { item in
+                    if model.opens(item) {
+                        NavigationLink(value: item) { SenseEntryLabel(model: model, item: item) }
+                    } else {
+                        SenseEntryLabel(model: model, item: item)
                     }
                 }
-                .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
+            } header: {
+                Text(L.text("senses.thisDevice")).foregroundStyle(Color.hmMuted)
             }
-            .scrollIndicators(.hidden)
-        }
-    }
-
-    @ViewBuilder
-    private func row(_ item: SenseItem) -> some View {
-        let state = model.state(item)
-        let content = SenseRow(icon: item.icon, title: item.name, detail: item.text("detail"), status: state.label, showsChevron: state != .serverUnsupported)
-        if state == .serverUnsupported {
-            content
-        } else {
-            NavigationLink(value: item) { content }
-                .buttonStyle(.pressable)
-        }
-    }
-}
-
-public struct SenseRow: View {
-    let icon: IconName
-    let title: String
-    let detail: String
-    let status: String
-    let showsChevron: Bool
-
-    public init(icon: IconName, title: String, detail: String, status: String, showsChevron: Bool = true) {
-        self.icon = icon
-        self.title = title
-        self.detail = detail
-        self.status = status
-        self.showsChevron = showsChevron
-    }
-
-    public var body: some View {
-        HStack(spacing: DesignTokens.Size.rowGap) {
-            RowIcon(icon)
-            VStack(alignment: .leading, spacing: DesignTokens.Senses.factLabelGap) {
-                Text(title)
-                    .hmType(DesignTokens.TypeScale.body)
-                    .foregroundStyle(Color.hmText)
-                Text(detail)
-                    .hmType(DesignTokens.TypeScale.caption)
-                    .foregroundStyle(Color.hmMuted)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Text(status)
-                .hmType(DesignTokens.TypeScale.secondary)
-                .foregroundStyle(Color.hmMuted)
-            if showsChevron {
-                Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
-                    .foregroundStyle(Color.hmMuted)
+            Section {
+                handover
+            } header: {
+                Text(L.text("senses.handedOver")).foregroundStyle(Color.hmMuted)
             }
         }
-        .frame(minHeight: DesignTokens.Size.rowMinHeight)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button(L.text("senses.close"), systemImage: "xmark") { if let close { close() } else { dismiss() } }
+            }
+        }
     }
 }
 

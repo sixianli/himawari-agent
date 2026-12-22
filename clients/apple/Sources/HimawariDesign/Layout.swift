@@ -4,6 +4,12 @@ public enum PageLayout {
     public static let firstGroupTop: CGFloat = 8
     public static let pictureSide: CGFloat = 130
     public static let captionGap: CGFloat = 3
+    public static let dayMapHeight: CGFloat = 200
+    public static let placeMapHeight: CGFloat = 130
+    public static let placeMapMeters: Double = 400
+    public static let routeWidth: CGFloat = 4
+    public static let timeColumn: CGFloat = 48
+    public static let timeGap: CGFloat = 8
 }
 
 public enum HerLayout {

@@ -239,7 +239,7 @@ struct MainShell: View {
                     label: { AnyView(SenseEntryLabel(model: senses, item: $0)) },
                     screen: { item, back in AnyView(SenseEntryScreen(model: senses, item: item, back: back)) },
                     refresh: { await senses.refresh() },
-                    handover: AnyView(SenseHandoverSection { HandoverEntryRows(separated: false) })
+                    handover: AnyView(SenseHandoverSection { HandoverEntryRows() })
                 )
             },
             perceptionDeletion: model.senses.map { senses in

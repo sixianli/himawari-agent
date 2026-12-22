@@ -276,3 +276,27 @@ enum HealthText {
         return parts.joined(separator: " · ")
     }
 }
+
+struct SenseValueRow: View {
+    let title: String
+    let value: String
+    let showsChevron: Bool
+
+    var body: some View {
+        HStack(spacing: DesignTokens.Size.rowGap) {
+            Text(title)
+                .hmType(DesignTokens.TypeScale.body)
+                .foregroundStyle(Color.hmText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(value)
+                .hmType(DesignTokens.TypeScale.secondary)
+                .foregroundStyle(Color.hmMuted)
+            if showsChevron {
+                Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
+                    .foregroundStyle(Color.hmMuted)
+            }
+        }
+        .frame(minHeight: DesignTokens.Size.rowMinHeight)
+        .contentShape(Rectangle())
+    }
+}
