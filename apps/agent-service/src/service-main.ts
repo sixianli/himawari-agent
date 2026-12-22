@@ -992,38 +992,34 @@ export async function startTenantRuntime(
   });
   lifecycle.register({
     name: "runs",
+    settle: async () => {
+      const coordinator = runs?.coordinator;
+      const waitMs = coordinator ? await readHandoverWaitMs().catch(() => 0) : 0;
+      if (!coordinator || waitMs <= 0) return;
+      await announceHandoverWait(waitMs).catch(() => undefined);
+      runs?.dispatcher.stopAccepting();
+      const [, { paused, unsettled }] = await Promise.all([
+        stopWithin(http?.stopInbox(), waitMs),
+        coordinator.pauseAllForHandover(waitMs),
+      ]);
+      if (paused + unsettled > 0)
+        writeServiceDiagnostic(errorOutput, {
+          component: "agent-service",
+          event: "runs.handover_pause",
+          waitMs,
+          paused,
+          unsettled,
+        });
+    },
     stopAccepting: () => {
       health?.setAuthorityActive(false);
       runs?.dispatcher.stopAccepting();
       runs?.memoryBackgroundStatus?.close();
       void runs?.memoryBackground?.stop().catch(() => undefined);
       void runs?.roundTitleBackground?.stop().catch(() => undefined);
-      const waiting = readHandoverWaitMs().catch(() => 0);
-      void waiting.then((waitMs) =>
-        waitMs > 0 ? announceHandoverWait(waitMs).catch(() => undefined) : undefined,
-      );
-      const loop = runs?.loop;
-      runDrain = loop ? waiting.then((waitMs) => loop.stop(runStopTimeoutMs + waitMs)) : undefined;
+      runDrain = runs?.loop?.stop(runStopTimeoutMs);
       void runDrain?.catch(() => undefined);
-      const coordinator = runs?.coordinator;
-      runInterruption = coordinator
-        ? (async () => {
-            const waitMs = await waiting;
-            const handover =
-              waitMs > 0
-                ? await coordinator.pauseAllForHandover(waitMs)
-                : { paused: 0, unsettled: 0 };
-            if (handover.paused + handover.unsettled > 0)
-              writeServiceDiagnostic(errorOutput, {
-                component: "agent-service",
-                event: "runs.handover_pause",
-                waitMs,
-                paused: handover.paused,
-                unsettled: handover.unsettled,
-              });
-            await coordinator.interruptAllExecutions("SERVICE_STOPPING");
-          })()
-        : undefined;
+      runInterruption = runs?.coordinator?.interruptAllExecutions("SERVICE_STOPPING");
       void runInterruption?.catch(() => undefined);
     },
     drain: async () => {
@@ -4570,7 +4566,7 @@ export async function startTenantRuntime(
         }
         if (request.url.startsWith("/health/")) return;
         if (
-          lifecycle.state !== "ready" ||
+          !lifecycle.serving ||
           !activeAuthority.isAccepting() ||
           !worker?.isReady() ||
           runs?.loop.state !== "running"
