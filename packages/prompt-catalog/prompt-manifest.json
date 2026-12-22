@@ -485,9 +485,9 @@
     "reason": "Always On 第 1 步：外来的事进主对话（内部的系统消息、最后写的话主人看不到），她用 tell_owner 开口并自己决定推不推"
   },
   "inbox.events.preface": {
-    "sha256": "145b9ed83359ec0499009b5ea49f46367a00810d8d86a10fa1899f90482382c0",
+    "sha256": "65e4f703f169cd0dee5816084a8adef4fa309ded4f7b2e881cc2ca7ca9bb02ac",
     "changedIn": "ADR 0372",
-    "reason": "评测里要发的信直接调了 mail_send 或做成“帮我写回信”；改成先告诉用户，再给写好全文、带 action 的选项"
+    "reason": "生产回顾没有新邮件就当没事收工；写明没着落又快来不及时要再说一次"
   },
   "inbox.events.preface.subthread-results": {
     "sha256": "0d06c42f51f8e2627b61ae1b8df5c0c89932c49e82ca26dca8a05e66dfb8bebe",
@@ -510,9 +510,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "inbox.review-due": {
-    "sha256": "0bc93983f308d06e6156e824d7b04bcd61139cd9f015e11deb9d594438cb58df",
+    "sha256": "1e2ceae242de12b0b6d9f389cf216070acf2f349e0672dcc5799a9f9c54d4565",
     "changedIn": "ADR 0372",
-    "reason": "照新愿景改：想到的事先办到只差用户点头再开口，不再写“主动是提醒和建议”；花钱、发给别人、删改仍停下等用户点头；回顾专门看的事要有结果，不许没查过就推到下一次"
+    "reason": "生产回顾没有新邮件就当没事收工；写明没着落又快来不及时要再说一次"
   },
   "inbox.review-due.about": {
     "sha256": "41b271d8a077d968dd2c45ed28a462501cb28b9058b46abf0d301211a790f6dc",
