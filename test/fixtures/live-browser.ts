@@ -108,6 +108,7 @@ export class Live {
   }
 
   close(): Promise<void> {
+    if (this.child.exitCode !== null) return Promise.resolve();
     return new Promise((resolve) => {
       this.child.once("close", () => resolve());
       this.child.stdin.end();

@@ -54,6 +54,8 @@ const POP_UP_REFS = { yes: "d1", no: "d2", words: "d3" };
 const POP_UP_LABEL_LIMIT = 120;
 const POP_UP_NOTICE_LIMIT = 8;
 const DOWNLOADS_FOLDER = "himawari-downloads";
+const ATTACH_WITHIN_MS = 5_000;
+const ATTACH_AGAIN_MS = 50;
 const DOWNLOAD_LOOK_MS = 100;
 const DOWNLOAD_ID_PATTERN = /^w[1-9][0-9]{0,5}$/;
 const UPLOADS_FOLDER = "himawari-uploads";
@@ -2202,7 +2204,7 @@ class LiveView {
 
   async start() {
     const page = this.#session.watch(this);
-    if (page) await this.#attach(page);
+    if (page) await this.#attachOnceActive(page);
     this.#send({ type: "ready", mode: this.#mode, page: { url: page?.url() ?? "" } });
     this.tell(this.#session.sight.report());
   }
@@ -2403,19 +2405,29 @@ class LiveView {
 
   follow(page) {
     if (this.#ended || page === this.#page) return;
-    this.#attach(page).catch(() => this.#attachOnceSettled(page));
+    void this.#attachOnceActive(page);
   }
 
-  async #attachOnceSettled(page) {
-    if (this.#ended || page !== this.#page) return;
-    if (page.isClosed()) {
-      const next = this.#session.openPage();
-      if (next && next !== page) this.follow(next);
-      return;
-    }
-    await page.waitForLoadState("domcontentloaded").catch(() => undefined);
-    if (this.#ended || page !== this.#page || page.isClosed()) return;
-    await this.#attach(page).catch(() => this.end("page_lost"));
+  async #attachOnceActive(page) {
+    const until = Date.now() + ATTACH_WITHIN_MS;
+    do {
+      const failed = await this.#attach(page).then(
+        () => null,
+        (error) => error,
+      );
+      if (!failed || this.#ended || page !== this.#page) return;
+      if (page.isClosed()) {
+        const next = this.#session.openPage();
+        if (next && next !== page) this.follow(next);
+        return;
+      }
+      if (Date.now() > until) {
+        trace("live.lost", { why: firstLine(failed) });
+        this.end("page_lost");
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, ATTACH_AGAIN_MS));
+    } while (!this.#ended && page === this.#page);
   }
 
   yieldControl(reason) {
@@ -2508,6 +2520,7 @@ class LiveView {
       this.#kept = { document: sight.document, message };
       cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => undefined);
     });
+    await this.#showPictures(cdp);
     page.on("framenavigated", (frame) => {
       if (frame === page.mainFrame() && cdp === this.#cdp) this.#leftPage();
     });
@@ -2517,7 +2530,6 @@ class LiveView {
       const next = this.#session.openPage();
       if (next) this.follow(next);
     });
-    await this.#showPictures(cdp);
   }
 
   #showPictures(cdp) {
