@@ -317,7 +317,7 @@ try:
     request('retire-current')
     live = wait_for(started, next_request, serving, 'TAKEOVER')
     ready_at = max(live['readyAt'].values())
-    orchestration['takeover'] = {'seconds': round(time.time() - retire_started, 3), 'oldReleaseLeftToNewReadyMs': round((ready_at - live['retiringAt']) * 1000) if live['retiringAt'] else None, 'migrated': live['migrated']}
+    orchestration['takeover'] = {'seconds': round(time.time() - retire_started, 3), 'oldReleaseAskedToLeaveToNewReadyMs': round((ready_at - live['retiringAt']) * 1000) if live['retiringAt'] else None, 'migrated': live['migrated']}
     after = show()
     if after['MainPID'] != before['MainPID'] or after['InvocationID'] != before['InvocationID'] or after['ActiveState'] != 'active':
         fail('SUPERVISOR_CHANGED_DURING_HANDOVER')
