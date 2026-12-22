@@ -67,7 +67,7 @@ final class RecentPhotos: NSObject {
             }
         }
         guard let data else { return nil }
-        return AttachReader.image(data: data, name: name, id: Self.id(of: asset))
+        return await AttachReader.image(data: data, name: name, id: Self.id(of: asset))
     }
 
     func chooseMore() {
