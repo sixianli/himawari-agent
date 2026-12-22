@@ -43,6 +43,7 @@ const PAGES: Readonly<Record<string, string>> = {
     <h2 id="title">Kyoto Station</h2><a href="/station" aria-labelledby="title"><i style="display:inline-block;width:20px;height:20px"></i></a>
     <a href="/tokyo/A1301?lid=9"><i style="display:inline-block;width:20px;height:20px"></i></a>
     <a href="/hotel">${LONG_CARD}</a>
+    <a href="/stay">Ha&#8288;ko&#8203;ne in&shy;n</a><p>From&#8288; 18,000 yen 👩‍🍳</p>
     <img alt="4.5 out of 5 stars" width="80" height="16">`,
   "/form": `<!doctype html><title>form</title>
     <label>Where <select id="where">${PREFECTURES.map((name) => `<option>${name}</option>`).join("")}</select></label>
@@ -58,6 +59,12 @@ const PAGES: Readonly<Record<string, string>> = {
   "/covered": `<!doctype html><title>covered</title>
     <button onclick="out.textContent = 'ordered'">Order now</button><p id="out">not ordered</p>
     <div id="cookies" style="position:fixed;inset:0;background:#fff9"><p>We use cookies on this site</p><button onclick="cookies.remove()">Accept all</button></div>`,
+  "/flights": `<!doctype html><title>flights</title>
+    <style>li { position: relative; width: 900px } [role=link] { position: absolute; inset: 1px } .row { position: relative; padding: 24px }</style>
+    <ul><li><div role="link" tabindex="0" aria-label="From 509 dollars, select this flight"></div>
+        <div class="row" style="cursor:pointer" onclick="out.textContent = 'picked the 22:20'">22:20 – 1:10 <span>Jetstar</span> $509</div></li>
+      <li><div role="link" tabindex="0" aria-label="From 647 dollars, select this flight"></div>
+        <div class="row">Sold out a minute ago</div></li></ul><p id="out"></p>`,
   "/signup": `<!doctype html><title>signup</title>
     <label>City <input oninput="if (document.querySelector('#offer')) this.value = ''; out.textContent = 'going to ' + this.value"></label>
     <button>Search</button><p id="out"></p>
@@ -174,6 +181,8 @@ describe("Himawari sees and can use what a person sees on a page", () => {
       expect(text).toMatch(/link "" \(to \/tokyo\/A1301\)/u);
       expect(text).toContain("total 12,800 yen");
       expect(text).toContain("4.5 out of 5 stars");
+      expect(text).toMatch(/link "Hakone inn"/u);
+      expect(text).toContain("From 18,000 yen 👩‍🍳");
     },
     CALL_MS,
   );
@@ -243,6 +252,19 @@ describe("Himawari sees and can use what a person sees on a page", () => {
       expect((blocked as { note: string }).note).toContain(refOf(text, /^button Accept all$/u));
       const cleared = await press(text, /^button Accept all$/u);
       expect(await press(cleared, /^button Order now$/u)).toContain("ordered");
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261220-qou7] presses a row whose link lies under its own words, as a person does",
+    async () => {
+      const text = await open("/flights");
+      expect(await press(text, /^link From 509 dollars/u)).toContain("picked the 22:20");
+      await expect(press(text, /^link From 647 dollars/u)).rejects.toMatchObject({
+        code: "BROWSER_ACTION_FAILED",
+        note: expect.stringContaining("Sold out a minute ago"),
+      });
     },
     CALL_MS,
   );

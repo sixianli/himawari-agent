@@ -337,7 +337,7 @@ describe("browser asks the owner for a code the vault does not hold", () => {
       const request = codeRequests.at(-1);
       expect(request).toMatchObject({ origin: SITE, purpose: "测试站发到你手机的短信验证码" });
       expect(filled.filled).toEqual(["code"]);
-      expect(filled.text).toContain(`[${field} textbox "" (value "[hidden]")]`);
+      expect(filled.text).toContain(`[${field} textbox "" (value "[hidden]", number)]`);
       expect(filled.text).not.toContain("482910");
       expect(service.pendingCodes(scope)).toEqual([]);
     },
@@ -355,7 +355,7 @@ describe("browser asks the owner for a code the vault does not hold", () => {
       );
       expect(error.code).toBe("VAULT_CODE_DECLINED");
       const after = await use({ action: "read" });
-      expect(after.text).toContain(`[${field} textbox "" (empty)]`);
+      expect(after.text).toContain(`[${field} textbox "" (empty, number)]`);
     },
     CALL_MS,
   );

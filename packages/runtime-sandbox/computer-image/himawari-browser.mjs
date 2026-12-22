@@ -1464,14 +1464,16 @@ class BrowserSession {
     page.on("filechooser", heard);
     try {
       await this.#acting(page, request, async () => {
-        const { chooses, pressed } = await ask("press");
+        const { chooses, pressed, behind } = await ask("press");
         if (chooses && !file) throw new BrowserError("BROWSER_FILE_WANTED");
         if (chooses) return target.setInputFiles(file, { timeout });
         if (!pressed)
-          await target.click({ timeout, noWaitAfter: true }).catch(async (error) => {
-            await within(ask("inTheWay"), timeout);
-            throw error;
-          });
+          await target
+            .click({ timeout, noWaitAfter: true, force: Boolean(behind) })
+            .catch(async (error) => {
+              await within(ask("inTheWay"), timeout);
+              throw error;
+            });
         if (!file) return;
         if (!(await this.#navigations.until(() => choice !== null, timeout)))
           throw new BrowserError(
