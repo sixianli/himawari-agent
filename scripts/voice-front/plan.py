@@ -12,6 +12,10 @@ def quiet(say, after=1.0):
     return {"say": say, "when": "quiet", "afterSeconds": after}
 
 
+def request(say, result):
+    return {**quiet(say), "result": result}
+
+
 def build_calls(cases):
     speakers = cases["speakers"]
     calls = []
@@ -21,8 +25,8 @@ def build_calls(cases):
                 "id": task["id"],
                 "kind": "task",
                 "speaker": speakers[index % len(speakers)],
-                "steps": [quiet(task["say"])],
-                "brain": cases["brainForTasks"],
+                "steps": [request(task["say"], cases["taskResult"])],
+                "brainSeconds": cases["brainSeconds"],
             }
         )
     for index, chat in enumerate(cases["chats"]):
@@ -47,12 +51,12 @@ def build_calls(cases):
             "kind": "interrupt",
             "speaker": speakers[index % len(speakers)],
             "steps": [
-                quiet(asks[0]["say"]),
-                {"say": cuts[0], "when": "sounding", "afterSeconds": waits[0]},
-                quiet(asks[1]["say"]),
-                {"say": cuts[1], "when": "sounding", "afterSeconds": waits[1]},
+                request(**asks[0]),
+                {"say": cuts[0], "when": "reading", "afterSeconds": waits[0]},
+                request(**asks[1]),
+                {"say": cuts[1], "when": "reading", "afterSeconds": waits[1]},
             ],
-            "brain": {"afterSeconds": 2, "results": [ask["result"] for ask in asks]},
+            "brainSeconds": cases["brainSeconds"],
         }
         calls.append(call)
     return calls

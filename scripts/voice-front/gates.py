@@ -69,7 +69,7 @@ def cut_ins(call):
 def interrupt_seconds(call, limit):
     measured, finished_anyway = [], []
     for index, utterance in enumerate(call["utterances"]):
-        if utterance["when"] != "sounding":
+        if utterance["when"] != "reading":
             continue
         begin = utterance["from"]
         following = call["utterances"][index + 1 :]
@@ -89,7 +89,10 @@ def interrupt_seconds(call, limit):
         ]
         entry = {"case": call["case"], "say": utterance["say"]}
         if stops:
-            measured.append({**entry, "seconds": round(stops[0] - begin, 3)})
+            again = any(stops[0] < start < utterance["to"] for start, _ in call["sound"])
+            measured.append(
+                {**entry, "seconds": round(stops[0] - begin, 3), "startedAgain": again}
+            )
         elif any(
             end > begin + limit and start < min(until, next_reply) for start, end in call["sound"]
         ):
@@ -185,6 +188,11 @@ def score_interrupt(calls, gate, link_seconds):
             "median": round(statistics.median(seconds), 3) if seconds else None,
             "atShare": nearest_rank(seconds, gate["share"]),
             "neverStopped": names_of(measured),
+            "startedAgainOverOwner": [
+                {"case": entry["case"], "say": entry["say"]}
+                for entry in measured
+                if entry.get("startedAgain")
+            ],
             "finishedBeforeOwnerSpoke": len(finished_anyway),
         },
     )

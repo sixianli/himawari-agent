@@ -54,7 +54,7 @@
       "--talker-initial-silence-patches",
       "0",
       "--talker-trim-lead-ms",
-      "160"
+      "320"
     ]
   },
   "session": {

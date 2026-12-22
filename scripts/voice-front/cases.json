@@ -6,7 +6,6 @@
     "stepSeconds": 40,
     "noReplySeconds": 8,
     "tailSeconds": 2.5,
-    "pauseInsideReplySeconds": 0.8,
     "roomNoiseDbfs": -62,
     "loudDbfs": -45,
     "bridgeSeconds": 0.3
@@ -44,7 +43,8 @@
     { "id": "t29", "say": "看看我十月份在便利店一共花了多少钱。" },
     { "id": "t30", "say": "查一下镰仓高校前那个路口怎么去，从品川出发。" }
   ],
-  "brainForTasks": { "afterSeconds": 3, "results": ["办好了。"] },
+  "brainSeconds": 2,
+  "taskResult": "办好了。",
   "chats": [
     {
       "id": "c01",
@@ -100,13 +100,11 @@
   },
   "tuning": {
     "settings": {
-      "a": {},
-      "b": { "bias_window": [7, 38] },
-      "c": { "bias_window": [5, 38] },
-      "d": { "bias_window": [3, 38] },
-      "e": { "bias_window": [5, 38], "start_pad_bias": -2.5 }
+      "bias4": { "bias_window": [3, 38], "start_pad_bias": -4 },
+      "bias6": { "bias_window": [3, 38], "start_pad_bias": -6 },
+      "bias8": { "bias_window": [3, 38], "start_pad_bias": -8 }
     },
-    "speakers": [3, 58],
+    "speakers": [3, 58, 33],
     "says": [
       "你好，听得见我说话吗？",
       "我昨天晚上……没怎么睡好。",

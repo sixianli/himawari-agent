@@ -123,9 +123,9 @@ async def run_call(url, session, case, speech, pace):
 
         events = []
         spoken = []
-        brain = case.get("brain", {"results": []})
-        unasked = list(brain["results"])
+        asked = {}
         answers = []
+        reading = {"next": False, "since": None}
 
         async def listen():
             async for message in socket:
@@ -137,15 +137,19 @@ async def run_call(url, session, case, speech, pace):
                 if event["type"] == "yield":
                     event["cut_seconds"] = round(player.queued(now), 3)
                     player.cut(now)
-                if event["type"] == "tool_call" and unasked:
-                    answers.append((now + brain["afterSeconds"], unasked.pop(0)))
+                if event["type"] == "input.read":
+                    reading["next"] = True
+                if event["type"] == "reply.started":
+                    reading["since"] = now if reading["next"] else None
+                    reading["next"] = False
+                if event["type"] == "tool_call" and asked:
+                    answers.append((now + case["brainSeconds"], asked.pop("result")))
                 events.append({"t": round(now, 3), **event})
 
         listener = asyncio.create_task(listen())
         steps = list(case["steps"])
         speaking_until = 0.0
         last_sound = 0.0
-        sounding_since = None
         tick = 0
         while True:
             tick += 1
@@ -158,17 +162,15 @@ async def run_call(url, session, case, speech, pace):
             sounding = player.queued(now) > 0
             if sounding:
                 last_sound = now
-                if sounding_since is None:
-                    sounding_since = now
-            elif now - last_sound > pace["pauseInsideReplySeconds"]:
-                sounding_since = None
             quiet_for = now - max(last_sound, speaking_until)
             talking = now < speaking_until
             if steps and not talking:
                 step = steps[0]
-                if step["when"] == "sounding":
+                if step["when"] == "reading":
                     ready_to_speak = (
-                        sounding_since is not None and now - sounding_since >= step["afterSeconds"]
+                        sounding
+                        and reading["since"] is not None
+                        and now - reading["since"] >= step["afterSeconds"]
                     )
                 else:
                     answered = last_sound > speaking_until or not spoken
@@ -178,6 +180,9 @@ async def run_call(url, session, case, speech, pace):
                 expired = now - speaking_until > pace["stepSeconds"]
                 if ready_to_speak:
                     steps.pop(0)
+                    asked.clear()
+                    if "result" in step:
+                        asked["result"] = step["result"]
                     samples = np.frombuffer(speech[step["say"]], dtype="<i2")
                     spans = loud_spans(samples, MIC_RATE, pace["loudDbfs"], pace["bridgeSeconds"])
                     begins = (tick - 1) * FRAME_SECONDS

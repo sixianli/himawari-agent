@@ -51,7 +51,6 @@ WARM_PACE = {
     "stepSeconds": 30,
     "noReplySeconds": 8,
     "tailSeconds": 1,
-    "pauseInsideReplySeconds": 0.8,
     "roomNoiseDbfs": -62,
     "loudDbfs": -45,
     "bridgeSeconds": 0.3,

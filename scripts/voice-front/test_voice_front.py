@@ -60,7 +60,7 @@ class CutIns(unittest.TestCase):
 
 class InterruptTime(unittest.TestCase):
     def setUp(self):
-        self.cut = utterance(10.0, 11.0, when="sounding")
+        self.cut = utterance(10.0, 11.0, when="reading")
 
     def test_counts_from_the_owners_first_sound_to_the_cut(self):
         measured, finished = gates.interrupt_seconds(
@@ -68,6 +68,12 @@ class InterruptTime(unittest.TestCase):
         )
         self.assertEqual([entry["seconds"] for entry in measured], [1.2])
         self.assertEqual(finished, [])
+
+    def test_a_stop_that_starts_again_over_the_owner_is_named(self):
+        cut = [{"t": 10.6, "type": "yield"}]
+        again, _ = gates.interrupt_seconds(call([self.cut], [(6.0, 10.6), (10.8, 13.0)], cut), 1.5)
+        quiet, _ = gates.interrupt_seconds(call([self.cut], [(6.0, 10.6), (11.9, 13.0)], cut), 1.5)
+        self.assertEqual([again[0]["startedAgain"], quiet[0]["startedAgain"]], [True, False])
 
     def test_talking_on_over_the_owner_is_never(self):
         measured, _ = gates.interrupt_seconds(call([self.cut], [(6.0, 19.0)]), 1.5)
@@ -161,7 +167,7 @@ class Plan(unittest.TestCase):
             sum(step["when"] == "quiet" for step in steps), LIMITS["reply"]["minimumSamples"]
         )
         self.assertGreaterEqual(
-            sum(step["when"] == "sounding" for step in steps),
+            sum(step["when"] == "reading" for step in steps),
             LIMITS["interrupt"]["minimumSamples"],
         )
         self.assertGreaterEqual(
@@ -171,8 +177,9 @@ class Plan(unittest.TestCase):
     def test_every_interruption_has_something_long_to_interrupt(self):
         for item in self.calls:
             if item["kind"] == "interrupt":
-                asked = sum(step["when"] == "quiet" for step in item["steps"])
-                self.assertEqual(len(item["brain"]["results"]), asked)
+                for asked, cut in zip(item["steps"][::2], item["steps"][1::2], strict=True):
+                    self.assertGreater(len(asked["result"]), 100)
+                    self.assertEqual(cut["when"], "reading")
 
     def test_settings_are_compared_on_words_the_gates_never_use(self):
         tuned = plan.speech_needed(plan.build_tuning(plan.load("cases.json")))
