@@ -21,7 +21,7 @@
 
 | 读取内容 | 怎样比较 |
 | --- | --- |
-| Schema | 所有步骤（`S3_COPY51`、`S7_DB_STATUS`、`S7_CONFIG_APPLY`、`S8_READBACK`）都要求 `current` 和 `minimumWriter` 是 56，不满足就以 `__PKT_LABEL_UPPER___MAINTENANCE_EXPECTED56` 停止。迁移记录连续，逐项与安装里自带的迁移的序号、名称、阶段、摘要一致；`integrity_check` 为 ok，`foreign_key_check` 为空。 |
+| Schema | 所有步骤（`S3_COPY51`、`S7_DB_STATUS`、`S7_CONFIG_APPLY`、`S8_READBACK`）都要求 `current` 是 56、`minimumWriter`（还能写这个库的最老版本认得的迁移数）不大于它，不满足就以 `__PKT_LABEL_UPPER___MAINTENANCE_EXPECTED56` 停止。迁移记录连续，逐项与安装里自带的迁移的序号、名称、阶段、摘要一致；`integrity_check` 为 ok，`foreign_key_check` 为空。 |
 | 部署身份和租约 | 部署编号、属主、Agent 与 S0 一致；epoch（租约代数）不变；服务启动前读回时 fencing token（防止旧进程继续写的递增编号）等于 S0 绑定的值；S8 要求严格大于 S0，并等于启动报告和两份启动绑定里的值。S9 回退前读回只要求 epoch 不变、token 不小于 S0。 |
 | 升级门 | 未解决的沙箱预约数必须是 0。 |
 | 未结束的 Run | 状态不是 completed、failed、cancelled 的 Run（一次对话运行）数。S0 在服务运行时读取，只记录；`S3_COPY51`、`S7_DB_STATUS`、`S7_CONFIG_APPLY` 和 `S8_READBACK` 要求为 0。 |
