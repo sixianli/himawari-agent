@@ -23,6 +23,17 @@ class Meter:
         finally:
             self.left -= time.monotonic() - began
 
+    def ask(self, method, *inputs):
+        return self.run(self.answer, method, *inputs)
+
+    def answer(self, method, *inputs):
+        call = method.spawn(*inputs)
+        try:
+            return call.get(timeout=self.left)
+        except BaseException:
+            call.cancel(terminate_containers=True)
+            raise
+
 
 def save(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -37,6 +48,27 @@ def deployed():
     import modal
 
     return modal.Cls.from_name(plan.load("front.json")["app"], "VoiceFront")()
+
+
+def account(options):
+    from modal import Workspace
+    from modal.environments import list_environments
+    from modal_proto import api_pb2
+
+    for place in list_environments():
+        facts = {
+            "environment": place.name,
+            "role": api_pb2.EnvironmentRole.Name(place.effective_role),
+            "monthlyBudgetUsd": place.cycle_budget_dollars
+            if place.HasField("cycle_budget_dollars")
+            else None,
+            "monthlyLimitUsd": place.effective_cycle_spend_limit,
+            "usedThisMonthUsd": place.current_cycle_usage,
+            "limitReached": place.spend_limit_reached,
+        }
+        print(json.dumps(facts, ensure_ascii=False), flush=True)
+    billing = Workspace.from_context().billing
+    print(json.dumps({name: str(rate) for name, rate in billing.rates().items()}, indent=1))
 
 
 def prepare(options):
@@ -86,7 +118,7 @@ def connect(options):
         if index:
             time.sleep(options.gap_minutes * 60)
         wait_until_off(front)
-        trial = meter.run(connect_once, front, startup)
+        trial = meter.run(connect_once, front, min(startup, max(meter.left, 1)))
         trials.append(trial)
         save(path, trials)
         print(json.dumps(trial, ensure_ascii=False), flush=True)
@@ -112,10 +144,10 @@ def talk(options):
     speech = synthesize(plan.speech_needed(calls), options.cache)
     front = deployed()
     meter = Meter(options.gpu_minutes)
-    save(options.out / "front.json", meter.run(front.describe.remote))
+    save(options.out / "front.json", meter.ask(front.describe))
     for call in calls:
         words = {step["say"]: speech[step["say"]] for step in call["steps"]}
-        result = meter.run(front.talk.remote, call, words, cases["pace"])
+        result = meter.ask(front.talk, call, words, cases["pace"])
         store_call(options.out / "calls", {**result, "kind": call["kind"]})
         print(call["id"], len(result["utterances"]), result["sound"][:2], flush=True)
 
@@ -164,7 +196,7 @@ def score(options):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("work", choices=["prepare", "connect", "talk", "judge", "score"])
+    parser.add_argument("work", choices=["account", "prepare", "connect", "talk", "judge", "score"])
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--cache", default="/tmp/voice-front-speech")
     parser.add_argument("--gpu-minutes", type=float, default=60)

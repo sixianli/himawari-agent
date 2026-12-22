@@ -3,16 +3,19 @@ on:
   workflow_dispatch:
     inputs:
       work:
-        description: connect 只量接通要多久；talk 打全部测试电话
+        description: account 只查账号；prepare 只部署和下载模型（都不开显卡）；connect 量接通要多久；talk 打测试电话
         required: true
         type: choice
         options:
+          - account
+          - prepare
           - connect
           - talk
       gpu_minutes:
         description: 这一次最多用多少分钟显卡（到了就停）
         required: true
         type: string
+        default: "0"
       trials:
         description: connect 量几次
         required: false
@@ -63,12 +66,17 @@ jobs:
         run: |
           python scripts/voice-front/test_voice_front.py
           python scripts/voice-front/test_call.py
+      - name: 查账号：权限、每月上限、本月已用
+        working-directory: scripts/voice-front
+        run: python measure.py account --out "$OUT"
       - name: 部署，并把模型放进 Modal 的存储（只用处理器）
+        if: ${{ inputs.work != 'account' }}
         working-directory: scripts/voice-front
         run: |
           modal deploy front_app.py
           python measure.py prepare --out "$OUT"
       - name: 用显卡量
+        if: ${{ inputs.work == 'connect' || inputs.work == 'talk' }}
         working-directory: scripts/voice-front
         env:
           WORK: ${{ inputs.work }}
@@ -79,12 +87,17 @@ jobs:
         run: |
           python measure.py "$WORK" --out "$OUT" --cache "$RUNNER_TEMP/speech" \
             --gpu-minutes "$GPU_MINUTES" --trials "$TRIALS" --gap-minutes "$GAP_MINUTES" --only "$ONLY"
+      - name: 没跑完就关掉显卡机器
+        if: ${{ (failure() || cancelled()) && inputs.work != 'account' }}
+        run: |
+          modal app logs himawari-voice-front --tail 400 || true
+          modal app stop himawari-voice-front --yes || true
       - name: 算分
-        if: ${{ always() }}
+        if: ${{ always() && (inputs.work == 'connect' || inputs.work == 'talk') }}
         working-directory: scripts/voice-front
         run: python measure.py score --out "$OUT" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: 留下成绩和录音（只有合成语音，没有用户数据）
-        if: ${{ always() }}
+        if: ${{ always() && (inputs.work == 'connect' || inputs.work == 'talk') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: voice-front-${{ github.run_id }}
