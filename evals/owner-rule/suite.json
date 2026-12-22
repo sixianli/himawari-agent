@@ -8,6 +8,7 @@
   "cost": "model",
   "judge": "program",
   "questions": [
+    "scripts/evals/owner-rule-live.eval.ts",
     {
       "file": "test/fixtures/owner-rule-eval/dataset.json",
       "list": "cases",
