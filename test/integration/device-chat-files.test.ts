@@ -30,6 +30,17 @@ function memoryExport(): Buffer {
   return Buffer.from(`${lines.join("\n")}\n`);
 }
 
+function photoOriginal(length: number): Buffer {
+  const pieces: Buffer[] = [];
+  for (let index = 0; index * 32 < length; index++)
+    pieces.push(createHash("sha256").update(`photo:${index}`).digest());
+  return Buffer.concat(pieces).subarray(0, length);
+}
+
+function encodedByTheApp(body: Record<string, unknown>): string {
+  return JSON.stringify(body).replaceAll("/", "\\/");
+}
+
 async function withFiles() {
   const h = await harness({
     chatAttachments: { images: true },
@@ -156,6 +167,62 @@ describe("[ATTACH] 文件原样分块上传、能续传", () => {
     expect(await readdir(path.join(h.stateRoot, "data", "chat-uploads"))).toEqual([
       `${uploadId}.json`,
     ]);
+    await h.repository.close();
+  });
+
+  it.each([
+    ["照片原图", photoOriginal],
+    ["编码后全是斜杠的内容", (length: number) => Buffer.alloc(length, 0xff)],
+  ])(
+    "手机把 / 写成 \\/ 时，正好装满一块的%s也收下（事故 I-261222-lc2c）",
+    async (_name, content) => {
+      const { h, client } = await withFiles();
+      const { chunkBytes } = (await begin(h, client, Buffer.from("x"))).json() as {
+        chunkBytes: number;
+      };
+      const file = content(chunkBytes + 1000);
+      const started = await begin(h, client, file, { requestId: "CCCCCCCCCCCCCCCCCCCCCC" });
+      const { uploadId } = started.json() as { uploadId: string };
+      for (let offset = 0; offset < file.length; offset += chunkBytes) {
+        const body = encodedByTheApp({
+          uploadId,
+          offset,
+          data: file.subarray(offset, offset + chunkBytes).toString("base64"),
+        });
+        if (offset === 0)
+          expect(body.length).toBeGreaterThan(
+            h.configuration.current.limits["device.request.body_bytes"],
+          );
+        const sent = await send(
+          h,
+          signedRequest(h, client, {
+            method: "POST",
+            path: "/api/device/v1/files/chunk",
+            body,
+          }),
+        );
+        expect(sent.statusCode, sent.body).toBe(200);
+      }
+      const done = await post(h, client, "complete", { uploadId });
+      expect(done.statusCode, done.body).toBe(201);
+      expect(done.json()).toMatchObject({ bytes: file.length });
+      await h.repository.close();
+    },
+  );
+
+  it("反向：一块里的内容超过说好的大小，照样拒收", async () => {
+    const { h, client } = await withFiles();
+    const file = photoOriginal(1_000_000);
+    const { uploadId, chunkBytes } = (await begin(h, client, file)).json() as {
+      uploadId: string;
+      chunkBytes: number;
+    };
+    const sent = await post(h, client, "chunk", {
+      uploadId,
+      offset: 0,
+      data: file.subarray(0, chunkBytes + 3).toString("base64"),
+    });
+    expect(sent.statusCode).toBe(413);
     await h.repository.close();
   });
 

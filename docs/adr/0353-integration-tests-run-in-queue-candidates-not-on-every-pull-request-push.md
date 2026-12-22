@@ -47,12 +47,12 @@ covers: ".github/workflows/ci.yml, ci/policy.json, scripts/ci/check-policy.mjs, 
 ## 前提
 
 1. PR 每次推送都跑整套 CI，包括三片集成测试：`.github/workflows/ci.yml:3-8`，原文 `pull_request:` / `types:` / `- opened` / `- synchronize` / `- reopened` / `- ready_for_review`；`tests` 作业在 PR 上只有草稿才跳过，`.github/workflows/ci.yml:236`，原文 `if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft != true }}`。
-2. PR 上本来有“只跑相关测试”的规则，但几乎总是退回整套：`scripts/ci/test-scope.mjs:92`，原文 `if (changes.full)`，只要改了 `apps/`、`packages/`、`test/` 以外的文件（脚本、配置、JSON 等）就整套；只改源码时用 Vitest 按引用关系挑，核心包被大多数集成测试引用到，挑出来也接近整套。实测 12-17 晚 10 个 PR 的集成测试片每片 15 到 38 分钟，和候选上整套的时长一样（我从 GitHub Actions 接口取的作业时长）。
+2. PR 上本来有“只跑相关测试”的规则，但几乎总是退回整套：[test-scope.mjs 第 92 行](https://github.com/sixianli/himawari-agent/blob/2f0f9f248a3a71295db329d8919a2e182c27e8a9/scripts/ci/test-scope.mjs#L92)，原文 `if (changes.full)`，只要改了 `apps/`、`packages/`、`test/` 以外的文件（脚本、配置、JSON 等）就整套；只改源码时用 Vitest 按引用关系挑，核心包被大多数集成测试引用到，挑出来也接近整套。实测 12-17 晚 10 个 PR 的集成测试片每片 15 到 38 分钟，和候选上整套的时长一样（我从 GitHub Actions 接口取的作业时长）。
 3. 免费账号最多同时 20 个作业（[GitHub 文档：Actions limits](https://docs.github.com/en/actions/reference/limits)），GitHub 不给排队的作业分优先级，候选的作业和 PR 检查一起排队。实测（同一接口）：12-18 01:25 JST 那轮候选（运行 50100587817）整轮 72 分钟，其中编译等机器 13 分钟、三片集成测试等机器 28 到 33 分钟；它的前一轮（50090270344）整轮 40 分钟，最后的 `ci/required` 等机器 14 分钟；12-17 晚 12:10Z、14:01Z 两轮分别等了 12、10 分钟。那几段时间同时在跑的 15 到 20 个作业，大半是 6 到 7 个线程的 PR 检查。
 4. 机器时间的去向（12-17 14:40Z 到 17:40Z 全部工作流的作业时长，共约 2550 机器分钟）：PR 检查 48%，其中 PR 上的三片集成测试 24%，平均同时占 3.5 个作业；PR 的 `Apple` 16%；候选 11%；PR 的 `Deploy rehearsal` 11%；main 合入后的确认 7%（这一块由 PR 1402 修掉重复，另说）。
 5. PR 上集成测试很少拦下东西：12-14 以来 136 次跑了集成测试的 PR 检查里，集成测试红的只有 4 次（3%），另有 73 次被同一个 PR 的新推送取消、白跑一部分。
 6. 队列进门只看 PR 最新提交上必需检查都过：`scripts/ci/merge-queue.mjs:632`，原文 `const waiting = blockingChecks(await github.requiredStates(head));`；候选红了，单个 PR 的候选直接踢出并留评论，多个的对半拆开重测：同一文件第 578 到 588 行，原文 `await eject(candidate.prs[0].number, \`它和当前 main 合在一起后完整 CI 没过：${run.url}\`)` 和 `splitGroups(numbers, rest)`。候选一次最多 5 个 PR：同一文件第 20 行 `export const batchLimit = 5;`。
-7. 候选跑的是整套 CI，包括三片集成测试（`workflow_dispatch` 事件不按改动挑测试：`scripts/ci/test-scope.mjs:89`，原文 `if (context.event !== "pull_request") return { related, reason: "full-event" };`），合并只认候选的结果，合并后 main 的树和候选一致（ADR 0292“合并队列”一节）。
+7. 候选跑的是整套 CI，包括三片集成测试（`workflow_dispatch` 事件不按改动挑测试：[test-scope.mjs 第 89 行](https://github.com/sixianli/himawari-agent/blob/2f0f9f248a3a71295db329d8919a2e182c27e8a9/scripts/ci/test-scope.mjs#L89)，原文 `if (context.event !== "pull_request") return { related, reason: "full-event" };`），合并只认候选的结果，合并后 main 的树和候选一致（ADR 0292“合并队列”一节）。
 
 <a id="decision"></a>
 
@@ -90,11 +90,11 @@ covers: ".github/workflows/ci.yml, ci/policy.json, scripts/ci/check-policy.mjs, 
 
 ## 实现
 
-和决定一节逐条对应（PR 1403）：
+和决定一节逐条对应（PR 1403）。2026-12-22 照 [ADR 0373](https://github.com/sixianli/himawari-agent/pull/1521) 又改了四处，下面写的是改后的样子：集成测试从三片改成六片；合进 `main` 后不再重测，所以成员的事件只剩候选那一种；静态检查和 `tests / others` 在 PR 和候选上都跑，编译、工具测试、安全检查只在 PR 上跑；所有检查作业同时开跑，不再等一个 `policy` 作业。
 
-1. `ci/policy.json` 里 `integration-1` 到 `-3` 写 `"events": ["push", "workflow_dispatch"]`（`ci/policy.schema.json` 新增成员字段 `events`，不写就是每种事件都跑）。`.github/workflows/ci.yml` 的 `tests` 矩阵是由策略生成的一条表达式 `fromJSON(github.event_name == 'pull_request' && '<只有 others>' || '<全部四台>')`，PR 上 GitHub 只起 `others` 一台，三片集成测试的作业根本不建，不占机器。
-2. `scripts/ci/contracts.mjs` 的 `expectedMembers(policy, event)` 按事件给出该等的成员，`deferredMembers` 给出留给候选的成员；`scripts/ci/aggregate.mjs` 按本次事件判，PR 上冒出集成测试的报告以 `Matrix member does not run on pull_request` 被拒；汇总多一项 `deferred`，`scripts/ci/required.mjs` 在作业摘要里写明哪几片留给了候选。上线只认合并队列候选那一次完整 CI（`scripts/delivery-mode/tested-commit.mjs`），PR 自己的运行少三片，不算数。
-3. `scripts/ci/merge-queue.mjs` 踢出单个 PR 时，留言列出没过的作业和它们的日志链接；没过的里有集成测试时，再说明集成测试只在候选上跑、怎么按需跑完整 CI。
-4. `.agents/instructions/delivery-mode.md` 新增“按需跑完整 CI”：在自己分支上手动触发 `ci.yml`，不加标签。
-5. `scripts/ci/check-policy.mjs` 的 `INTEGRATION_RUNS_IN_QUEUE_CANDIDATES_ONLY`：策略里集成测试成员的事件必须恰好是 push 和 workflow_dispatch、别的成员不许按事件挑；工作流里 `tests` 的矩阵必须一字不差等于 `eventMatrixInclude` 生成的表达式。用改动前的 `ci.yml`（矩阵写死四台）跑这道检查会失败，见 `test/tooling/policy.test.mjs` 的 `[ADR-0353]` 一组。基准 main 上还没写事件的策略由 `upgradeIntegrationInCandidates` 补上，所以本 PR 自己的 PR 检查就按新规则跑。
+1. `ci/policy.json` 里 `integration-1` 到 `-6` 写 `"events": ["workflow_dispatch"]`（`ci/policy.schema.json` 新增成员字段 `events`，不写就是每种事件都跑）。`.github/workflows/ci.yml` 的 `tests` 矩阵是由策略生成的一条表达式 `fromJSON(github.event_name == 'pull_request' && '<只有 others>' || '<全部七台>')`，PR 上 GitHub 只起 `others` 一台，六片集成测试的作业根本不建，不占机器。
+2. `scripts/ci/contracts.mjs` 的 `expectedMembers(policy, event)` 按事件给出该等的成员，`deferredMembers` 给出留给候选的成员；`scripts/ci/aggregate.mjs` 按本次事件判，PR 上冒出集成测试的报告以 `Matrix member does not run on pull_request` 被拒；汇总多一项 `deferred`，`scripts/ci/required.mjs` 在作业摘要里写明哪几片留给了候选。上线只认合并队列候选那一次 CI（`scripts/delivery-mode/tested-commit.mjs`），PR 自己的运行没有集成测试，不算数。
+3. `scripts/ci/merge-queue.mjs` 踢出单个 PR 时，留言列出没过的作业和它们的日志链接；没过的里有集成测试时，再说明集成测试只在候选上跑、怎么按需先跑一次。
+4. `.agents/instructions/delivery-mode.md` 新增“按需跑集成测试”：在自己分支上手动触发 `ci.yml`，不加标签。
+5. `scripts/ci/check-policy.mjs`：`TEST_PROJECT_RUNS_ON_THE_WRONG_EVENT` 核对每个测试项目在 PR 和候选上该跑的都跑、不该跑的都不跑，集成测试出现在 PR 上或候选上漏了都失败；`INTEGRATION_RUNS_IN_QUEUE_CANDIDATES_ONLY` 要求工作流里 `tests` 的矩阵一字不差等于 `eventMatrixInclude` 生成的表达式，矩阵写死的写法会失败，见 `test/tooling/policy.test.mjs` 的 `[ADR-0353]` 和 `[ADR-0373]` 两组。
 6. 验收（20 轮候选的等机器时间、整轮用时、每天因集成测试踢出的次数）在合入后量，量完把本文的 `implementation` 改成 `implemented`。
