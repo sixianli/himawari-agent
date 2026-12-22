@@ -13,7 +13,7 @@ permissions:
   pull-requests: read
   actions: read
 concurrency:
-  group: pr-paperwork-${{ github.event.pull_request.number }}
+  group: pr-paperwork-${{ github.event.pull_request.number }}-${{ github.event.pull_request.draft == true && 'draft' || 'ready' }}
   cancel-in-progress: true
 defaults:
   run:

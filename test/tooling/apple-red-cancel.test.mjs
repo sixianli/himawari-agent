@@ -3,13 +3,14 @@ import { describe, expect, it } from "vitest";
 import { applyDecision, decide } from "../../scripts/ci/apple-red-cancel.mjs";
 
 const SHA = "a".repeat(40);
-function fake({ state = "open", head = SHA, runs = [], ciRuns = [] } = {}) {
+function fake({ state = "open", head = SHA, runs = [], ciRuns = [], ciJobs = [] } = {}) {
   const calls = [];
   const api = async (method, endpoint) => {
     calls.push(`${method} ${endpoint}`);
     if (endpoint.includes("/pulls/")) return { state, head: { sha: head, ref: "br" } };
     if (endpoint.includes("/workflows/apple.yml/runs")) return { workflow_runs: runs };
     if (endpoint.includes("/workflows/ci.yml/runs")) return { workflow_runs: ciRuns };
+    if (endpoint.includes("/jobs?")) return { jobs: ciJobs };
     return {};
   };
   return { api, calls };
@@ -97,6 +98,21 @@ describe("只按这一提交最新的一次 CI 的结果动 Mac 运行（事故 
     expect(await decide({ ...input(api, "failure"), ciRun: 100 })).toEqual({
       action: "none",
       why: "stale-ci-run",
+    });
+  });
+
+  it("草稿那一轮后到、成了最新一轮时也不算数：它的检查全跳过，红的只是汇总（PR 1516 的提交 bac0f7481）", async () => {
+    const { api } = fake({
+      runs: [run({ id: 50931811109, run_number: 1, status: "in_progress" })],
+      ciRuns: [ci({ id: 50931811035, run_number: 1 }), ci({ id: 50931813895, run_number: 2 })],
+      ciJobs: [
+        { name: "policy", conclusion: "skipped" },
+        { name: "ci/required", conclusion: "failure" },
+      ],
+    });
+    expect(await decide({ ...input(api, "failure"), ciRun: 50931813895 })).toEqual({
+      action: "none",
+      why: "draft-round",
     });
   });
 

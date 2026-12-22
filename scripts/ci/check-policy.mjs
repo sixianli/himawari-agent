@@ -26,6 +26,7 @@ import {
   validateRecord,
 } from "./contracts.mjs";
 import { coverageProjects, inCoverageScope } from "./coverage-model.mjs";
+import { validateDraftRounds } from "./draft-rounds.mjs";
 import { validateQualityWorkflow } from "./quality-policy.mjs";
 import { integrationWorkerLimits, testWorkerCount } from "./test-concurrency.mjs";
 
@@ -2174,6 +2175,7 @@ export function validateWorkflowsAgainstPolicy({ root, source, proposed }) {
   validateHostedRunners(workflows);
   validateManualMacRunsSupersede(workflows);
   validateCacheSaves(workflows);
+  validateDraftRounds(workflows);
 }
 
 export async function validateTestsAgainstPolicy({ root, source, proposed }) {

@@ -37,24 +37,47 @@ export const holdLabel = "hold";
 export const nudgeMarker = "<!-- merge-queue-nudge -->";
 export const blockedMarker = (head) => `<!-- merge-queue-blocked:${head} -->`;
 export const requiredContexts = [
-  { name: requiredJobName, kind: "check", passOnSkipped: false, workflow: "ci.yml" },
-  { name: "apple/iphone", kind: "check", passOnSkipped: true, workflow: "apple.yml" },
+  {
+    name: requiredJobName,
+    kind: "check",
+    passOnSkipped: false,
+    workflow: "ci.yml",
+    entryJob: "policy",
+  },
+  {
+    name: "apple/iphone",
+    kind: "check",
+    passOnSkipped: true,
+    workflow: "apple.yml",
+    entryJob: "apple/changes",
+  },
   { name: "eval-integrity", kind: "status", passOnSkipped: false },
   {
     name: "deploy-rehearsal/old-to-new",
     kind: "check",
     passOnSkipped: true,
-    decidedBy: "deploy-rehearsal/scope",
+    optional: true,
     workflow: "deploy-rehearsal.yml",
+    entryJob: "deploy-rehearsal/scope",
   },
 ];
 export const undecidedLimit = 3;
 
+const runOf = (check) => Number(/\/actions\/runs\/(\d+)\//u.exec(check.details_url ?? "")?.[1]);
+
+export function draftRounds(checks) {
+  const entryJobs = new Set(requiredContexts.map(({ entryJob }) => entryJob));
+  return new Set(
+    checks
+      .filter((check) => entryJobs.has(check.name) && check.conclusion === "skipped")
+      .map(runOf),
+  );
+}
+
 export function supersededByNewerRun(check, run) {
   if (!run || run.status === "completed") return false;
-  const fromThisRun = String(check.details_url ?? "").includes(`/actions/runs/${run.id}/`);
   return !(
-    fromThisRun &&
+    runOf(check) === run.id &&
     Date.parse(check.completed_at) >= Date.parse(run.run_started_at ?? run.created_at)
   );
 }
@@ -321,8 +344,9 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       const data = await get(`/commits/${sha}/check-runs?per_page=100`);
       const combined = await get(`/commits/${sha}/status?per_page=100`);
       const runs = (data.check_runs ?? []).filter((run) => run.head_sha === sha);
+      const drafts = draftRounds(runs);
       const deciding = new Map();
-      const states = requiredContexts.map(({ name, kind, passOnSkipped, decidedBy }) => {
+      const states = requiredContexts.map(({ name, kind, passOnSkipped, optional, entryJob }) => {
         if (kind === "status") {
           const status = (combined.statuses ?? []).find((entry) => entry.context === name);
           if (!status) return { name, state: "missing" };
@@ -333,10 +357,10 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
             url: status.target_url,
           };
         }
-        const named = runs.filter((run) => run.name === name);
-        if (named.length === 0 && decidedBy && !runs.some((run) => run.name === decidedBy))
-          return { name, state: "success", note: `no ${decidedBy} run on this commit` };
-        if (named.length === 0) return { name, state: decidedBy ? "pending" : "missing" };
+        const named = runs.filter((run) => run.name === name && !drafts.has(runOf(run)));
+        if (named.length === 0 && optional && !runs.some((run) => run.name === entryJob))
+          return { name, state: "success", note: `no ${entryJob} run on this commit` };
+        if (named.length === 0) return { name, state: optional ? "pending" : "missing" };
         const newest = (list) => list.reduce((a, b) => (b.id > a.id ? b : a));
         const decided = named.filter(
           (run) => run.status === "completed" && !["skipped", "cancelled"].includes(run.conclusion),
@@ -358,7 +382,7 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
         const check = deciding.get(entry.name);
         const file = `.github/workflows/${requiredContexts[index].workflow}`;
         const newest = started
-          .filter((run) => run.path === file && run.head_sha === sha)
+          .filter((run) => run.path === file && run.head_sha === sha && !drafts.has(run.id))
           .reduce((a, b) => (a && a.id > b.id ? a : b), null);
         return check && supersededByNewerRun(check, newest)
           ? { name: entry.name, state: "pending", url: newest.html_url }

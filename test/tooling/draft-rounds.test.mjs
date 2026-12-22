@@ -1,0 +1,76 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { DRAFT_SKIP_CONDITION } from "../../scripts/ci/check-policy.mjs";
+import { githubExpression, repositoryRoot } from "../../scripts/ci/contracts.mjs";
+import {
+  DRAFT_GROUP,
+  draftRoundProblems,
+  validateDraftRounds,
+} from "../../scripts/ci/draft-rounds.mjs";
+import { requiredContexts } from "../../scripts/ci/merge-queue.mjs";
+
+const directory = path.join(repositoryRoot, ".github/workflows");
+const workflows = Object.fromEntries(
+  readdirSync(directory)
+    .filter((name) => /\.ya?ml$/u.test(name))
+    .map((name) => [name, readFileSync(path.join(directory, name), "utf8")]),
+);
+const number = githubExpression("github.event.pull_request.number");
+const workflow = ({
+  trigger = "pull_request",
+  group = `apple-${number}`,
+  cancels = true,
+  condition = githubExpression(DRAFT_SKIP_CONDITION),
+}) => `
+on:
+  ${trigger}:
+concurrency:
+  group: ${group}
+  cancel-in-progress: ${cancels}
+jobs:
+  changes:
+    if: ${condition}
+    runs-on: ubuntu-24.04
+    steps: []
+`;
+
+describe("草稿那一轮不顶掉准备合并那一轮 [I-261205-2tn3]", () => {
+  it("现有的工作流都分开了", () => {
+    expect(draftRoundProblems(workflows)).toEqual([]);
+  });
+
+  it("草稿会跳过检查、又和准备合并同组时拦下，这正是 PR 1516 那次把 Mac 检查顶掉的写法", () => {
+    expect(() => validateDraftRounds({ "apple.yml": workflow({}) })).toThrow(
+      "DRAFT_ROUND_CANCELS_READY\napple.yml",
+    );
+    expect(
+      draftRoundProblems({ "apple.yml": workflow({ group: `apple-${number}-${DRAFT_GROUP}` }) }),
+    ).toEqual([]);
+  });
+
+  it("不看草稿、不互相取消、或者不在 PR 上跑的工作流不管", () => {
+    expect(
+      draftRoundProblems({
+        "a.yml": workflow({ condition: githubExpression("always()") }),
+        "b.yml": workflow({ cancels: false }),
+        "c.yml": workflow({ trigger: "workflow_dispatch" }),
+      }),
+    ).toEqual([]);
+  });
+
+  it("合并队列靠第一个作业认出草稿那一轮：它在草稿上跳过，必需的检查都排在它后面", () => {
+    const contexts = requiredContexts.filter(({ kind }) => kind === "check");
+    expect(contexts.length).toBeGreaterThan(0);
+    for (const { name, workflow: file, entryJob } of contexts) {
+      const { jobs } = parse(workflows[file]);
+      const named = (label) => Object.entries(jobs).find(([id, job]) => (job.name ?? id) === label);
+      const [entryId, entry] = named(entryJob);
+      expect([file, entry.if]).toEqual([file, githubExpression(DRAFT_SKIP_CONDITION)]);
+      const upstream = (id) =>
+        [jobs[id].needs ?? []].flat().flatMap((need) => [need, ...upstream(need)]);
+      expect(upstream(named(name)[0])).toContain(entryId);
+    }
+  });
+});

@@ -711,6 +711,94 @@ describe("合并队列 [ADR-0268]", () => {
       expect(logs).toContain("MQ_WAIT_CHECKS #1 apple/iphone=pending");
     });
 
+    describe("草稿那一轮后到：推送后几秒就标成准备合并（PR 1516 的提交 bac0f7481）", () => {
+      const [ready, draft] = [50931811109, 50931813952];
+      const [readyCi, draftCi] = [50931811035, 50931813895];
+      const at = "2026-12-22T00:07:13Z";
+      const lateDraft = ({ iphone = [], changes = "success", ci = [] }) => ({
+        runs: [
+          [readyCi, "ci.yml", ci.length > 0 ? "completed" : "queued"],
+          [draftCi, "ci.yml", "completed"],
+          [ready, "apple.yml", iphone.length > 0 ? "completed" : "in_progress"],
+          [draft, "apple.yml", "completed"],
+        ],
+        checks: [
+          [157225804157, "policy", draftCi, "skipped", at],
+          [157225803997, "ci/required", draftCi, "failure", "2026-12-22T00:21:27Z"],
+          [157225817692, "apple/changes", draft, "skipped", at],
+          [157225817990, "apple/iphone", draft, "skipped", at],
+          [157225791741, "apple/changes", ready, changes, at],
+          ...iphone,
+          ...ci,
+        ],
+      });
+      const answer = (describeRound) => (sha) => {
+        const { runs, checks } = describeRound;
+        const page = (run) => `https://github.com/sixianli/himawari-agent/actions/runs/${run}`;
+        return {
+          runs: runs.map(([id, file, status]) => ({
+            id,
+            path: `.github/workflows/${file}`,
+            status,
+            head_sha: sha,
+            run_started_at: "2026-12-22T00:07:10Z",
+            html_url: page(id),
+          })),
+          checks: checks.map(([id, name, run, conclusion, completed_at]) => ({
+            id,
+            name,
+            status: "completed",
+            conclusion,
+            completed_at,
+            head_sha: sha,
+            details_url: `${page(run)}/job/${id}`,
+            html_url: `${page(run)}/job/${id}`,
+          })),
+        };
+      };
+      const green = [157300000001, "ci/required", readyCi, "success", "2026-12-22T01:00:00Z"];
+      const iphone = (conclusion, id = 157300000002) => [
+        [id, "apple/iphone", ready, conclusion, "2026-12-22T03:00:00Z"],
+      ];
+      const decideOn = async (round) => {
+        const env = setup();
+        env.fake.addPr(1, { "one.txt": "1\n" });
+        real(env.fake, answer(lateDraft(round)));
+        await step(env);
+        return { comments: comments(env).length, candidates: dispatches(env).length };
+      };
+
+      it("真正那一轮还在跑：不把草稿那轮的失败说成没过，也不把它跳过的 iPhone 检查当成通过", async () => {
+        expect(await decideOn({})).toEqual({ comments: 0, candidates: 0 });
+        expect(await decideOn({ ci: [green] })).toEqual({ comments: 0, candidates: 0 });
+      });
+
+      it("真正那一轮被顶掉、只剩草稿那轮跳过的：不进候选", async () => {
+        expect(
+          await decideOn({
+            ci: [green],
+            changes: "cancelled",
+            iphone: iphone("cancelled", 157225808642),
+          }),
+        ).toMatchObject({ candidates: 0 });
+      });
+
+      it("真正那一轮有结果了就按它的算：过了或按改动跳过就进候选，没过就留言", async () => {
+        expect(await decideOn({ ci: [green], iphone: iphone("success") })).toEqual({
+          comments: 0,
+          candidates: 1,
+        });
+        expect(await decideOn({ ci: [green], iphone: iphone("skipped") })).toEqual({
+          comments: 0,
+          candidates: 1,
+        });
+        expect(await decideOn({ ci: [green], iphone: iphone("failure") })).toEqual({
+          comments: 1,
+          candidates: 0,
+        });
+      });
+    });
+
     it("同一轮重跑还没出结果时，上一次的失败也不算数；没有失败、只是还没全过时不多问 GitHub 一次", async () => {
       const env = setup();
       env.fake.addPr(1, { "one.txt": "1\n" });
