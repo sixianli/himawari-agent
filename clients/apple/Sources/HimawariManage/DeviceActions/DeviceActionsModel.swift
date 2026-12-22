@@ -44,9 +44,9 @@ public final class DeviceActionsModel {
     @ObservationIgnored private let confirm: DeviceKeySigner?
     @ObservationIgnored private let store: LocalStore?
     @ObservationIgnored private var sources: [String: DevicePermission] = [:]
-    @ObservationIgnored private var running: Task<Void, Never>?
     @ObservationIgnored private(set) var reading: Task<Void, Never>?
     @ObservationIgnored private var answered: Set<String> = []
+    @ObservationIgnored private var runner: DeviceActionRunner?
 
     static let recentWindow: TimeInterval = 24 * 3600
 
@@ -59,6 +59,7 @@ public final class DeviceActionsModel {
             try await api.respond(to: approval, approved: approved, allowFor: allowFor, days: days, confirm: confirm, reason: approval.title)
         }
         waiting = WaitingStore(gateway: ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirm)))
+        runner = DeviceActionRunner(executor: executor) { [weak self] in await self?.refresh() }
     }
 
     init(pending: [PendingApproval], handled: [PendingApproval], recent: [DeviceActionView], policy: DevicePolicyView?, permissions: [PermissionState], sourceNames: [String: String] = [:], allowanceDays: Int? = nil, waiting: WaitingStore? = nil, send: Send? = nil) {
@@ -106,12 +107,7 @@ public final class DeviceActionsModel {
     }
 
     public func deviceActionsChanged() {
-        guard let executor else { return }
-        running?.cancel()
-        running = Task { [weak self] in
-            await executor.run()
-            await self?.refresh()
-        }
+        runner?.signal()
     }
 
     @discardableResult
