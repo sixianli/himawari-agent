@@ -52,8 +52,10 @@ public struct SenseHandoverSection<Rows: View>: View {
     }
 
     public var body: some View {
-        Section(L.text("senses.handedOver")) {
+        Section {
             rows
+        } header: {
+            Text(L.text("senses.handedOver")).foregroundStyle(Color.hmMuted)
         }
     }
 }

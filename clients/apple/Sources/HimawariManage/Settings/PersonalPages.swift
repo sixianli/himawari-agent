@@ -296,23 +296,29 @@ struct RefusedModelPage: View {
             if let model = store.model(modelRef) {
                 if let refused = model.unavailable {
                     Section {
-                        LabeledContent(M.refusedStatus, value: M.refusedStatusValue(refused))
+                        LabeledContent(M.refusedStatus) {
+                            Text(M.refusedStatusValue(refused)).foregroundStyle(Color.hmMuted)
+                        }
                         if let found = refused.foundDate {
-                            LabeledContent(M.refusedFound, value: M.clockTime(found))
+                            LabeledContent(M.refusedFound) {
+                                Text(M.clockTime(found)).foregroundStyle(Color.hmMuted)
+                            }
                         }
                         LabeledContent(M.refusedChecked) {
                             if store.rechecking.contains(modelRef) {
-                                Text(M.refusedChecking)
+                                Text(M.refusedChecking).foregroundStyle(Color.hmMuted)
                             } else if let checked = refused.checkedDate {
-                                Text(M.clockTime(checked))
+                                Text(M.clockTime(checked)).foregroundStyle(Color.hmMuted)
                             }
                         }
                     }
                     if !refused.detail.isEmpty {
-                        Section(M.providerWords) {
+                        Section {
                             Text(refused.detail)
                                 .font(.footnote)
                                 .textSelection(.enabled)
+                        } header: {
+                            Text(M.providerWords).foregroundStyle(Color.hmText)
                         }
                     }
                 } else {
