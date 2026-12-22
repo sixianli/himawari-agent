@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
 import {
+  fixedTimeZone,
   type RuntimeToolInvocation,
   type VaultCodeRequestRecord,
   VaultService,
@@ -91,6 +92,11 @@ beforeAll(async () => {
     maxTextChars: 20_000,
     responseReserveMs: 5_000,
     stepImageQuality: 50,
+    navigationTimeoutMs: 60_000,
+    actionTimeoutMs: 5_000,
+    timeZone: fixedTimeZone("Asia/Tokyo"),
+    settleMs: 200,
+    maxDownloadBytes: 1024 * 1024,
     handOverWaitMs: 60_000,
     acceptsImages: () => false,
     now: () => Date.now(),
@@ -139,6 +145,12 @@ const hooks = {
     throw new Error("BROWSER_HAND_OVER_NOT_EXPECTED");
   },
   markExternalContent: async () => undefined,
+  saveDownload: async (): Promise<never> => {
+    throw new Error("UNEXPECTED_DOWNLOAD");
+  },
+  readUpload: async (): Promise<never> => {
+    throw new Error("UNEXPECTED_UPLOAD");
+  },
 };
 
 async function use(args: Record<string, unknown>) {
@@ -319,7 +331,7 @@ describe("browser asks the owner for a code the vault does not hold", () => {
       const request = codeRequests.at(-1);
       expect(request).toMatchObject({ origin: SITE, purpose: "测试站发到你手机的短信验证码" });
       expect(filled.filled).toEqual(["code"]);
-      expect(filled.text).toContain(`[${field} textbox "" (value "[hidden]")]`);
+      expect(filled.text).toContain(`[${field} textbox "" (value "[hidden]", number)]`);
       expect(filled.text).not.toContain("482910");
       expect(service.pendingCodes(scope)).toEqual([]);
     },
@@ -337,7 +349,7 @@ describe("browser asks the owner for a code the vault does not hold", () => {
       );
       expect(error.code).toBe("VAULT_CODE_DECLINED");
       const after = await use({ action: "read" });
-      expect(after.text).toContain(`[${field} textbox "" (empty)]`);
+      expect(after.text).toContain(`[${field} textbox "" (empty, number)]`);
     },
     CALL_MS,
   );

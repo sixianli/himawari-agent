@@ -1,7 +1,7 @@
 name: Capacity retry
 on:
   workflow_run:
-    workflows: [Apple, TestFlight]
+    workflows: [Apple, Main iPhone suite, TestFlight]
     types: [completed]
   schedule:
     - cron: "*/20 * * * *"

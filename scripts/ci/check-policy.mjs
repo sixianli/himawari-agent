@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
@@ -22,6 +22,7 @@ import {
 } from "./contracts.mjs";
 import { inCoverageScope } from "./coverage-model.mjs";
 import { validateDraftRounds } from "./draft-rounds.mjs";
+import { validateJobPackages } from "./job-packages.mjs";
 import { validateQualityWorkflow } from "./quality-policy.mjs";
 import { testWorkerCount } from "./test-concurrency.mjs";
 
@@ -524,13 +525,16 @@ export function validateHostedRunners(workflows) {
   }
 }
 
+const skipsPullRequests = (job) => String(job?.if).includes("github.event_name != 'pull_request'");
+const onlyForPullRequests = (job) =>
+  String(job?.if).includes("github.event_name == 'pull_request' && ");
+
 export function validateAppleMacSlots(text) {
   const jobs = parseDocument(text, { uniqueKeys: true }).toJS()?.jobs ?? {};
-  const mac = Object.entries(jobs).filter(([, job]) => job["runs-on"] === macRunnerLabel);
+  const everyMac = Object.entries(jobs).filter(([, job]) => job["runs-on"] === macRunnerLabel);
+  const onPullRequest = everyMac.filter(([, job]) => !skipsPullRequests(job));
+  const mac = everyMac.filter(([, job]) => !onlyForPullRequests(job));
   const macIds = new Set(mac.map(([id]) => id));
-  const onPullRequest = mac.filter(
-    ([, job]) => !String(job.if).includes("github.event_name != 'pull_request'"),
-  );
   assert(
     onPullRequest.length <= 1 && onPullRequest.every(([, job]) => job.strategy === undefined),
     `APPLE_MAC_SLOTS a pull request starts ${onPullRequest.length} Mac jobs; it may use one`,
@@ -562,36 +566,36 @@ export function validateAppleMacSlots(text) {
   }
 }
 
+export const pullRequestMacMinutes = 30;
+
 export function validateAppleStepBudgets(text) {
   const jobs = parseDocument(text, { uniqueKeys: true }).toJS()?.jobs ?? {};
   const onPullRequest = Object.entries(jobs).filter(
-    ([, job]) =>
-      job["runs-on"] === macRunnerLabel &&
-      !String(job.if).includes("github.event_name != 'pull_request'"),
+    ([, job]) => job["runs-on"] === macRunnerLabel && !skipsPullRequests(job),
   );
   for (const [id, job] of onPullRequest) {
     const limit = job["timeout-minutes"];
     assert(
-      Number.isInteger(limit) && limit > 0,
-      `APPLE_STEP_BUDGET ${id} has no timeout-minutes of its own`,
+      Number.isInteger(limit) && limit > 0 && limit <= pullRequestMacMinutes,
+      `APPLE_STEP_BUDGET ${id} may hold a Mac for ${limit ?? "any number of"} minutes on a pull request; it must stop within ${pullRequestMacMinutes} (ADR 0373). Move slow tests to .github/workflows/main-iphone.yml instead of raising it`,
     );
-    let total = 0;
     for (const step of job.steps ?? []) {
       const minutes = step["timeout-minutes"];
       assert(
-        Number.isInteger(minutes) && minutes > 0,
-        `APPLE_STEP_BUDGET ${id} step "${step.name ?? step.uses}" has no timeout-minutes; give it the longest it may take`,
+        Number.isInteger(minutes) && minutes > 0 && minutes < limit,
+        `APPLE_STEP_BUDGET ${id} step "${step.name ?? step.uses}" needs its own timeout-minutes below the job's ${limit}; give it the longest it may take`,
       );
-      total += minutes;
     }
+    const wrapUp = (job.steps ?? [])
+      .map((step) => /TESTS_UNTIL=\$\(\(\$\(date \+%s\) \+ (\d+) \* 60\)\)/u.exec(String(step.run)))
+      .find(Boolean);
     assert(
-      total <= limit,
-      `APPLE_STEP_BUDGET ${id} steps may take ${total} minutes but the job stops at ${limit}; raise the job's timeout-minutes to at least ${total} or make a step shorter`,
+      wrapUp && Number(wrapUp[1]) < limit,
+      `APPLE_STEP_BUDGET ${id} must stop its tests (TESTS_UNTIL) before GitHub cancels the job at ${limit} minutes, so tests that did not fit are left for main instead of turning the pull request red`,
     );
   }
 }
 
-export const e2eStepName = "起真后端，在同一台模拟器上跑端到端测试（真登录、真发消息、真审批）";
 export const e2eBudgetShare = 0.85;
 
 export function e2eWorstMinutes(measured, testCount) {
@@ -606,9 +610,16 @@ export function e2eWorstMinutes(measured, testCount) {
 
 export function validateAppleE2eBudget(workflowText, swiftText, measured) {
   const jobs = parseDocument(workflowText, { uniqueKeys: true }).toJS()?.jobs ?? {};
-  const step = (jobs.iphone?.steps ?? []).find((entry) => entry.name === e2eStepName);
-  assert(step, `APPLE_E2E_BUDGET apple.yml has no step named "${e2eStepName}"`);
-  const limit = step["timeout-minutes"];
+  const limits = Object.values(jobs)
+    .flatMap((job) => job.steps ?? [])
+    .map((step) => /iphone-suite\.mjs .*--minutes (\d+)/u.exec(String(step.run))?.[1])
+    .filter(Boolean)
+    .map(Number);
+  assert(
+    limits.length > 0,
+    "APPLE_E2E_BUDGET main-iphone.yml runs iphone-suite.mjs without --minutes",
+  );
+  const limit = Math.min(...limits);
   const testCount = (swiftText.match(/^ {4}func test\w+\(/gmu) ?? []).length;
   assert(testCount > 0, "APPLE_E2E_BUDGET found no end-to-end test cases");
   for (const run of measured.runs)
@@ -620,7 +631,7 @@ export function validateAppleE2eBudget(workflowText, swiftText, measured) {
   const worst = e2eWorstMinutes(measured, testCount);
   assert(
     worst.minutes <= limit * e2eBudgetShare,
-    `APPLE_E2E_BUDGET ${testCount} end-to-end cases on the slowest runner measured so far (${Math.round(worst.secondsPerTest)} s per case, ${measured.fixedMinutes} min fixed) need ${Math.ceil(worst.minutes)} minutes, more than ${Math.round(e2eBudgetShare * 100)}% of the step's ${limit}-minute limit; measure again and raise timeout-minutes in .github/workflows/apple.yml with the new numbers in test/tooling/fixtures/apple-e2e-step-minutes.json, or split the cases into parallel jobs, before adding more`,
+    `APPLE_E2E_BUDGET ${testCount} end-to-end cases on the slowest runner measured so far (${Math.round(worst.secondsPerTest)} s per case, ${measured.fixedMinutes} min fixed) need ${Math.ceil(worst.minutes)} minutes, more than ${Math.round(e2eBudgetShare * 100)}% of the step's ${limit}-minute limit; measure again and raise --minutes in .github/workflows/main-iphone.yml with the new numbers in test/tooling/fixtures/apple-e2e-step-minutes.json, or split the cases into parallel jobs, before adding more`,
   );
 }
 
@@ -688,8 +699,10 @@ export function validateAppleAuditSchedule(text) {
     );
   }
   assert(
-    String(workflow.jobs?.changes?.steps?.at(-1)?.env?.BASE).includes(
-      "github.event_name == 'schedule' && '--since-audit'",
+    (workflow.jobs?.changes?.steps ?? []).some((step) =>
+      /^\s*schedule\) node scripts\/ci\/apple-scope\.mjs --since-audit "\$GITHUB_SHA"/mu.test(
+        String(step.run),
+      ),
     ),
     "APPLE_AUDIT_SCHEDULE the nightly run must skip when nothing changed since the last audit (--since-audit)",
   );
@@ -699,50 +712,38 @@ export function validateAppleAuditSchedule(text) {
   );
 }
 
-export function validateAppleIphoneDaily(text) {
-  const workflow = parseDocument(text, { uniqueKeys: true }).toJS() ?? {};
-  assert(
-    workflow.on?.push === undefined,
-    "APPLE_IPHONE_DAILY the iPhone checks run once a day, not on every push to main (ADR 0336)",
-  );
-  const iphone = String(workflow.jobs?.iphone?.if);
-  assert(
-    (workflow.on?.schedule ?? []).length > 0 &&
-      !iphone.includes("github.event_name != 'schedule'") &&
-      !iphone.includes("github.event_name == 'pull_request'"),
-    "APPLE_IPHONE_DAILY apple/iphone must run on the daily schedule (ADR 0336)",
-  );
-  assert(
-    String(workflow.jobs?.changes?.steps?.at(-1)?.run).includes(
-      'apple-scope.mjs --since-green "$GITHUB_SHA"',
-    ),
-    "APPLE_IPHONE_DAILY the daily iPhone run must count changes since its last green daily run (--since-green)",
-  );
-  assert(
-    String(workflow.jobs?.claim?.if).includes("github.event_name == 'schedule'") &&
-      / apple apple\/iphone /u.test(String(workflow.jobs?.claim?.steps?.at(-1)?.run)),
-    "APPLE_IPHONE_DAILY a failed daily apple/iphone must be claimed",
-  );
-}
+const wholeSuiteWork = /AccessibilityAuditTests|scroll-bench\.sh|\be2e\.sh|-only-testing:/u;
 
-export const applePrStopsAfterRed =
-  "(github.event_name == 'pull_request' && success() || github.event_name != 'pull_request' && !cancelled())";
-
-const appleSimulatorWork = /xcodebuild|scroll-bench\.sh|e2e\.sh|wait-host-settled\.sh/u;
-
-export function validateApplePrStopsAfterFirstRed(text) {
-  const steps = parseDocument(text, { uniqueKeys: true }).toJS()?.jobs?.iphone?.steps ?? [];
-  const heavy = steps.filter(
-    (step) => appleSimulatorWork.test(String(step.run)) && !/^xcodebuild -version/u.test(step.run),
+export function validateApplePullRequestPath(appleText, mainSuiteText) {
+  const apple = parseDocument(appleText, { uniqueKeys: true }).toJS() ?? {};
+  const suite = parseDocument(mainSuiteText, { uniqueKeys: true }).toJS() ?? {};
+  assert(
+    apple.on?.push === undefined,
+    "APPLE_PULL_REQUEST_PATH apple.yml must not run on pushes to main; main-iphone.yml tests merged code (ADR 0373)",
   );
-  assert(heavy.length > 0, "APPLE_PR_STOPS_AFTER_FIRST_RED apple/iphone has no simulator steps");
-  for (const step of heavy) {
-    const rest = String(step.if ?? "").replace(applePrStopsAfterRed, "");
+  const iphone = apple.jobs?.iphone;
+  assert(
+    onlyForPullRequests(iphone),
+    "APPLE_PULL_REQUEST_PATH apple/iphone is the check in front of a merge and runs only on pull requests (ADR 0373)",
+  );
+  for (const step of iphone.steps ?? []) {
     assert(
-      !/\b(always|cancelled|failure)\(\)/u.test(rest),
-      `APPLE_PR_STOPS_AFTER_FIRST_RED apple/iphone step "${step.name}" still runs on a pull request after an earlier step failed; start its if with ${applePrStopsAfterRed} (ADR 0354)`,
+      !wholeSuiteWork.test(String(step.run)),
+      `APPLE_PULL_REQUEST_PATH apple/iphone step "${step.name}" runs part of the whole iPhone suite before the merge; before a merge only the tests a pull request adds or changes run, through iphone-suite.mjs --units (ADR 0373)`,
+    );
+    assert(
+      !/\b(?:always|cancelled)\(\)/u.test(String(step.if ?? "")) &&
+        (!/\bfailure\(\)/u.test(String(step.if ?? "")) || step.uses !== undefined),
+      `APPLE_PULL_REQUEST_PATH apple/iphone step "${step.name}" still runs after an earlier step failed; only uploads may (ADR 0373)`,
     );
   }
+  assert(
+    (suite.on?.push?.branches ?? []).includes("main") &&
+      Object.values(suite.jobs ?? {}).some((job) =>
+        (job.steps ?? []).some((step) => /iphone-suite\.mjs/u.test(String(step.run))),
+      ),
+    "APPLE_PULL_REQUEST_PATH nothing runs the whole iPhone suite: pull requests skip it, so main-iphone.yml must run it on every push to main (ADR 0373)",
+  );
 }
 
 export function inspectTestSource(source, filename) {
@@ -1599,14 +1600,14 @@ export function validateWorkflowsAgainstPolicy({ root, source, proposed }) {
   const appleWorkflow = readFileSync(path.join(workflowDirectory, "apple.yml"), "utf8");
   validateAppleMacSlots(appleWorkflow);
   validateAppleStepBudgets(appleWorkflow);
+  const mainSuiteWorkflow = readFileSync(path.join(workflowDirectory, "main-iphone.yml"), "utf8");
   validateAppleE2eBudget(
-    appleWorkflow,
+    mainSuiteWorkflow,
     readFileSync(path.join(root, "clients/apple/App/UITests/EndToEndTests.swift"), "utf8"),
     readJson(path.join(root, "test/tooling/fixtures/apple-e2e-step-minutes.json")),
   );
   validateAppleAuditSchedule(appleWorkflow);
-  validateAppleIphoneDaily(appleWorkflow);
-  validateApplePrStopsAfterFirstRed(appleWorkflow);
+  validateApplePullRequestPath(appleWorkflow, mainSuiteWorkflow);
   validateMacReleaseNightly(readFileSync(path.join(workflowDirectory, "mac-release.yml"), "utf8"));
   const workflows = Object.fromEntries(
     readdirSync(workflowDirectory)
@@ -1616,6 +1617,10 @@ export function validateWorkflowsAgainstPolicy({ root, source, proposed }) {
   );
   validateHostedRunners(workflows);
   validateManualMacRunsSupersede(workflows);
+  validateJobPackages(workflows, (file) => {
+    const absolute = path.join(root, file);
+    return existsSync(absolute) ? readFileSync(absolute, "utf8") : undefined;
+  });
   validateCacheSaves(workflows);
   validateDraftRounds(workflows);
 }
