@@ -85,18 +85,27 @@ describe("iPhone 检查里 App 自己闪退要点名", () => {
     expect(waited).toBe(1);
   });
 
-  it("apple/iphone 在所有测试之后跑它，前面红了也照样跑，报告存成产物", () => {
-    const { steps } = parse(
-      readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8"),
-    ).jobs.iphone;
-    const at = (part) => steps.findIndex((step) => step.run?.includes(part));
-    const looking = steps[at("app-crashes.mjs")];
+  it("合并前和合并后跑 App 测试的每台机器都走 iphone-suite.mjs，它会看崩溃报告；红了报告存成产物", () => {
+    const jobs = ["apple.yml", "main-iphone.yml"].flatMap((file) =>
+      Object.values(
+        parse(readFileSync(path.join(repositoryRoot, ".github/workflows", file), "utf8")).jobs,
+      ),
+    );
+    const suites = jobs.flatMap(({ steps = [] }) => {
+      const at = steps.findIndex((step) => step.run?.includes("iphone-suite.mjs --units"));
+      return at < 0 ? [] : [{ step: steps[at], after: steps.slice(at + 1) }];
+    });
 
-    expect(at("app-crashes.mjs")).toBeGreaterThan(at("clients/apple/scripts/e2e.sh"));
-    expect(looking.if).toContain("!cancelled()");
-    expect(looking["continue-on-error"]).toBeUndefined();
-    const kept = steps.find((step) => step.with?.name === "app-crashes");
-    expect(kept.with.path).toContain("app-crashes");
-    expect(kept.if).toContain("failure()");
+    expect(suites).toHaveLength(3);
+    for (const { step, after } of suites) {
+      const [, out] = /--out "([^"]+)"/u.exec(step.run);
+      const folder = path.posix.basename(out);
+      expect(step["continue-on-error"]).toBeUndefined();
+      expect(
+        after
+          .filter((each) => path.posix.basename(each.with?.path ?? "") === folder)
+          .map((each) => each.if),
+      ).toEqual([expect.stringMatching(/failure\(\)|always\(\)/u)]);
+    }
   });
 });
