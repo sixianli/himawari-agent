@@ -20,6 +20,7 @@ export const REVIEW_DUE_EVENT = templatePrompt({
     text(
       "\n有用户现在该知道、该拿主意、或你有把握能替他办的，先把能做的准备做完（查清楚、写好草稿、你自己这边能撤回的先做），再用 user_notify 说，带上为什么现在说，下一步用 reply_options_create 做成点一下就办；没有就不出声，最后写一句你这次看了什么、为什么不说。宁可闭嘴：拿不准、不要紧的不出声。\n结束前用 review_schedule 定下一次回顾，定在什么时候、看什么，按接下来的安排判断；正在跟的事各自定在该看的时刻。",
     ),
+    slot("owed"),
     slot("rules"),
   ],
 });

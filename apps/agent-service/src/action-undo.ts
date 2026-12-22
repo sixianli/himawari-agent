@@ -15,6 +15,7 @@ import {
   MEMORY_SAVE_CAPABILITY_REF,
   MEMORY_UPDATE_CAPABILITY_REF,
 } from "./production-memory-write.js";
+import { OWED_RECORD_CAPABILITY_REF, OWED_UPDATE_CAPABILITY_REF } from "./production-owed.js";
 import {
   RULE_SET_CAPABILITY_REF,
   RULE_UNDO_CAPABILITY_REF,
@@ -168,6 +169,8 @@ export const ONE_TAP_UNDO_CAPABILITY_REFS: ReadonlySet<string> = new Set([
   SETTINGS_CHANGE_CAPABILITY_REF,
   SETTINGS_UNDO_CAPABILITY_REF,
   FILE_CHANGE_CAPABILITY_REF,
+  OWED_RECORD_CAPABILITY_REF,
+  OWED_UPDATE_CAPABILITY_REF,
 ]);
 
 export function actionUndoHandlers(options: {
@@ -208,9 +211,15 @@ export function actionUndoHandlers(options: {
   readonly files?: {
     undo(entry: ActionLedgerEntry, undoId: string): Promise<ActionUndoResult>;
   };
+  readonly owed?: {
+    undo(runId: string, toolCallId: string): Promise<ActionUndoResult>;
+  };
 }): ReadonlyMap<string, ActionUndoHandler> {
   const handlers = new Map<string, ActionUndoHandler>();
-  const { memory, reminders, rules, tasks, devices, settings, files } = options;
+  const { memory, reminders, rules, tasks, devices, settings, files, owed } = options;
+  if (owed)
+    for (const ref of [OWED_RECORD_CAPABILITY_REF, OWED_UPDATE_CAPABILITY_REF])
+      handlers.set(ref, async ({ entry }) => owed.undo(entry.runId, entry.toolCallId));
   if (files)
     handlers.set(FILE_CHANGE_CAPABILITY_REF, async ({ entry }) =>
       files.undo(entry, undoEntryId(entry.id)),

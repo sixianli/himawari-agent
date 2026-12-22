@@ -2339,6 +2339,8 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "memory_delete",
     "memory_update",
     "missed_record",
+    "owed_record",
+    "owed_update",
     "plan_item_create",
     "plan_item_update",
     "proposal_outcome_record",
@@ -2360,7 +2362,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "user_notify",
     "workspace_file_apply",
   ]);
-  expect(builtin).toHaveLength(49);
+  expect(builtin).toHaveLength(51);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without user_notify", async () => {
@@ -2376,6 +2378,7 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
     ...f.options,
     tellOwner: { run: vi.fn() },
     reviews,
+    owed: { run: vi.fn() },
     messageOptions: { offer: vi.fn(), offerLaunch: vi.fn(), recordProposalOutcome: vi.fn() },
     subthreads: {
       run: vi.fn(),
@@ -2406,6 +2409,8 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
       "result_board_read",
       "review_schedule",
       "missed_record",
+      "owed_record",
+      "owed_update",
       ...plan,
     ]),
   );
@@ -2440,11 +2445,15 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
     "result_board_read",
     "review_schedule",
     "missed_record",
+    "owed_record",
+    "owed_update",
     ...plan,
   ])
     expect(other).not.toContain(name);
   expect(sub).not.toContain("review_schedule");
   expect(sub).not.toContain("missed_record");
+  expect(sub).not.toContain("owed_record");
+  expect((await tools.mainConversationTools()).map(({ name }) => name)).toEqual(main);
   expect(other).toContain("user_notify");
   expect(await names("run:main")).toEqual(main);
   expect(mid).toEqual(

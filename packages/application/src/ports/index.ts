@@ -53,6 +53,7 @@ export * from "./model-invocation.js";
 export * from "./model-route-alerts.js";
 export * from "./model-usage.js";
 export * from "./observability.js";
+export * from "./owed-things.js";
 export * from "./owner-intent-check.js";
 export * from "./owner-preferences.js";
 export * from "./owner-rules.js";

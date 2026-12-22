@@ -43,6 +43,7 @@ import type {
   ModelRequestTextIndexPort,
   ModelRouteAlertPort,
   ModelUsageStorePort,
+  OwedStorePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
   OwnerTimeZoneStorePort,
@@ -1173,6 +1174,26 @@ export class SqliteDurableAdapters {
     return Object.freeze<MissedRecordStorePort>({
       create: (input) => this.context.write("mainThreadReview.missed.create", input),
       latest: (input) => this.context.read("mainThreadReview.missed.latest", input),
+    });
+  }
+
+  owed(): OwedStorePort {
+    return Object.freeze<OwedStorePort>({
+      syncAbilities: (input) => this.context.write("owed.syncAbilities", input),
+      record: (input) => this.context.write("owed.record", input),
+      change: (input) => this.context.write("owed.change", input),
+      undo: (input) => this.context.write("owed.undo", input),
+      read: (input) => this.context.read("owed.read", input),
+      list: (input) => this.context.read("owed.list", input),
+      requests: (input) => this.context.read("owed.requests", input),
+      asks: (input) => this.context.read("owed.asks", input),
+      ask: (input) => this.context.write("owed.ask", input),
+      askedInRun: (input) => this.context.read("owed.askedInRun", input),
+      releaseUnsaid: (input) => this.context.write("owed.releaseUnsaid", input),
+      chose: (input) => this.context.write("owed.chose", input),
+      markSeen: (input) => this.context.write("owed.markSeen", input),
+      readReview: (input) => this.context.read("owed.readReview", input),
+      noteReviewed: (input) => this.context.write("owed.noteReviewed", input),
     });
   }
 

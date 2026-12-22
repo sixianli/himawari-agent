@@ -19,7 +19,6 @@ import {
   webProviderChain,
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
-import { COMPUTER_WORKSPACE } from "@himawari-agent/runtime-sandbox/computers";
 import {
   CHAT_CAPABILITIES_HEADER,
   CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT,
@@ -44,6 +43,7 @@ import {
   renderPrompt,
   SUBTHREAD_IDENTITY,
 } from "@himawari-agent/prompt-catalog";
+import { COMPUTER_WORKSPACE } from "@himawari-agent/runtime-sandbox/computers";
 import { type SkillCatalogEntry, skillIndexText } from "./production-skills.js";
 import type { SandboxCommandInventory } from "./sandbox-command-inventory.js";
 
@@ -70,6 +70,7 @@ export function createProductionRunPolicy(options: {
   readonly unhandledBoard?: (threadId: string) => Promise<string | undefined>;
   readonly missedBoard?: (threadId: string) => Promise<string | undefined>;
   readonly reviewBoard?: (threadId: string) => Promise<string | undefined>;
+  readonly owedBoard?: (threadId: string) => Promise<string | undefined>;
   readonly skills?: readonly SkillCatalogEntry[];
   readonly runsInSubthread?: (runId: RunExecutionSource["runId"]) => Promise<boolean>;
 }): (source: RunExecutionSource) => Promise<RunExecutionPolicy> {
@@ -158,6 +159,8 @@ export function createProductionRunPolicy(options: {
       source.threadId && options.reviewBoard
         ? await options.reviewBoard(source.threadId)
         : undefined;
+    const owed =
+      source.threadId && options.owedBoard ? await options.owedBoard(source.threadId) : undefined;
     const environment = [
       notice,
       board,
@@ -166,6 +169,7 @@ export function createProductionRunPolicy(options: {
       missed,
       conditions,
       reviews,
+      owed,
       approvals,
       unhandled,
     ]
@@ -232,6 +236,22 @@ export function createProductionRunPolicy(options: {
       capabilityHandleRefs: handles.map(({ ref }) => ref),
       memoryLimit: policy.memoryLimit,
     });
+  };
+}
+
+type RunPolicy = ReturnType<typeof createProductionRunPolicy>;
+
+export function observingRunPolicy(
+  policy: RunPolicy,
+  observe: (
+    source: Parameters<RunPolicy>[0],
+    decided: Awaited<ReturnType<RunPolicy>>,
+  ) => Promise<void>,
+): RunPolicy {
+  return async (source) => {
+    const decided = await policy(source);
+    await observe(source, decided);
+    return decided;
   };
 }
 

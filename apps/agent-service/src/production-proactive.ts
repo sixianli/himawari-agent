@@ -323,6 +323,10 @@ export class ProductionProactive {
     return this.#mail.searchMail(query, limit, signal, account, pageToken);
   }
 
+  mailAccounts() {
+    return this.#mail.accounts();
+  }
+
   senderAccount(account?: string) {
     return this.#mail.senderAccount(account);
   }

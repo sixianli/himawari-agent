@@ -54,6 +54,7 @@ import type {
   ModelRequestTextIndexPort,
   ModelRouteAlertPort,
   ModelUsageStorePort,
+  OwedStorePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
   OwnerTimeZoneStorePort,
@@ -701,6 +702,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   missedRecords(): MissedRecordStorePort {
     return this.durable.missedRecords();
+  }
+
+  owed(): OwedStorePort {
+    return this.durable.owed();
   }
 
   inbox(): InboxStorePort {

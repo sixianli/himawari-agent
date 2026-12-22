@@ -34,6 +34,7 @@ import type {
   InboxDeliveryResult,
 } from "./production-inbox-worker.js";
 import type { ProductionMainThread } from "./production-main-thread.js";
+import { OWED_EVENT_KIND } from "./production-owed.js";
 import { isOwnerMessageEvent, type ProductionOwnerMessages } from "./production-owner-messages.js";
 import { isReminderEvent, type ProductionReminderInbox } from "./production-reminder-inbox.js";
 import { REVIEW_EVENT_KIND } from "./production-reviews.js";
@@ -46,6 +47,7 @@ type ThreadId = Admission["threadId"];
 type RunId = NonNullable<Admission["runId"]>;
 
 const TERMINAL = new Set(["completed", "failed", "cancelled"]);
+const OWN_QUESTION_KINDS: ReadonlySet<string> = new Set([REVIEW_EVENT_KIND, OWED_EVENT_KIND]);
 const POLL_MS = 1_000;
 const ADMIT_ATTEMPTS = 3;
 const DAY_MS = 86_400_000;
@@ -109,7 +111,7 @@ export function inboxEventsMessage(
   events: readonly InboxDeliveryEvent[],
   answering = false,
 ): string {
-  const outside = events.filter(({ entry }) => entry.sourceKind !== REVIEW_EVENT_KIND);
+  const outside = events.filter(({ entry }) => !OWN_QUESTION_KINDS.has(entry.sourceKind));
   const ask = answering
     ? undefined
     : outside.length > 1

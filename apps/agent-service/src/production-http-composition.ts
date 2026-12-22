@@ -196,6 +196,7 @@ import {
   PRODUCTION_OBSERVATION_OPERATIONS,
   type ProductionObservation,
 } from "./production-observation.js";
+import type { ProductionOwed } from "./production-owed.js";
 import {
   ProductionOwnerMessages,
   registerOwnerMessageSource,
@@ -408,6 +409,7 @@ export interface ProductionHttpCompositionOptions {
       readonly subthreads?: ProductionSubthreads;
       readonly reminders?: ProductionReminderInbox;
       readonly reviews?: ProductionReviews;
+      readonly owed?: ProductionOwed;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
       readonly steering?: Pick<ProductionOwnerSteering, "listening" | "deliver">;
@@ -1220,6 +1222,12 @@ export async function createProductionHttpComposition(
     reviews.registerSource(inbox.inbox.sources);
     reviews.attach(inbox.inbox);
     reviews.start();
+  }
+  const owed = mainThreadInbox?.owed;
+  if (owed) {
+    owed.registerSource(inbox.inbox.sources);
+    owed.attach(inbox.inbox);
+    owed.start();
   }
   const approvalRuns = repository.runLifecycle(ownerId, agentId, authority);
   const approvalAnswers = mainThreadInbox

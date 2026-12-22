@@ -28,9 +28,11 @@ import {
   OPTION_DISMISS_LABEL,
   OPTION_LAUNCH_CONNECT_GMAIL_LABEL,
   TOOL_OFFER_OPTIONS,
+  TOOL_OWED_OPTION,
 } from "@himawari-agent/prompt-catalog";
 import { isConflict } from "./context-external-content.js";
 import { parameterFingerprint } from "./parameter-fingerprint.js";
+import { OWED_ID_PATTERN, type OwedOption, type ProductionOwed } from "./production-owed.js";
 import {
   ProductionProposals,
   parseProposal,
@@ -50,6 +52,7 @@ export const OPTION_CHOICE_MESSAGE_PREFIX = "message:option:";
 const LABEL_LIMIT = 200;
 const REASON_LIMIT = 500;
 const SUMMARY_LIMIT = 1000;
+const BECAUSE_LIMIT = 300;
 type MessageOptionLaunch = (typeof MESSAGE_OPTION_LAUNCHES)[number];
 
 const OPTION_LAUNCH_LABELS: Readonly<Record<MessageOptionLaunch, { readonly text: string }>> = {
@@ -107,6 +110,16 @@ export function offerOptionsDescriptor(): RuntimeToolDescriptor {
             properties: {
               label: { type: "string", minLength: 1, maxLength: LABEL_LIMIT },
               reason: { type: "string", minLength: 1, maxLength: REASON_LIMIT },
+              owed: {
+                type: "object",
+                description: TOOL_OWED_OPTION.text,
+                properties: {
+                  item: { type: "string", pattern: OWED_ID_PATTERN.source },
+                  because: { type: "string", minLength: 1, maxLength: BECAUSE_LIMIT },
+                },
+                required: ["item", "because"],
+                additionalProperties: false,
+              },
               action: {
                 type: "object",
                 properties: {
@@ -141,6 +154,7 @@ interface StoredItem {
   readonly reason: string | null;
   readonly action: StoredAction | null;
   readonly launch?: MessageOptionLaunch;
+  readonly owed?: OwedOption;
 }
 
 interface StoredSet {
@@ -185,6 +199,7 @@ export interface ProductionMessageOptionsOptions {
   readonly clock: ClockPort;
   readonly mainThread: { readonly read: () => Promise<string | undefined> };
   readonly timeZone: OwnerTimeZoneReader;
+  readonly owed?: () => Pick<ProductionOwed, "ask" | "chose" | "awaitingAnswer"> | undefined;
 }
 
 function clip(text: string, limit: number): string {
@@ -267,6 +282,12 @@ export class ProductionMessageOptions {
     const items = listed.map((entry, index) => this.#item(entry, index));
     const proposal = parseProposal(args["proposal"]);
     const setId = `set:${digest([invocation.runId, invocation.toolCallId], 24)}`;
+    const asks = items.flatMap(({ optionId, owed }) => (owed ? [{ ...owed, optionId }] : []));
+    if (asks.length > 0) {
+      const owed = this.#options.owed?.();
+      if (!owed) throw new OfferOptionsInputError("OFFER_OPTIONS_INPUT_INVALID");
+      await owed.ask({ runId: invocation.runId, setId, asks });
+    }
     const value: StoredSet = {
       setId,
       threadId,
@@ -327,7 +348,7 @@ export class ProductionMessageOptions {
   #item(entry: unknown, index: number): StoredItem {
     const invalid = () => new OfferOptionsInputError("OFFER_OPTIONS_INPUT_INVALID");
     if (!plainObject(entry)) throw invalid();
-    if (Object.keys(entry).some((name) => !["label", "reason", "action"].includes(name)))
+    if (Object.keys(entry).some((name) => !["label", "reason", "action", "owed"].includes(name)))
       throw invalid();
     const label = entry["label"];
     const reason = entry["reason"];
@@ -336,9 +357,11 @@ export class ProductionMessageOptions {
     if (reason !== undefined && (typeof reason !== "string" || reason.trim().length === 0))
       throw invalid();
     const optionId = `o${index + 1}`;
+    const owed = this.#owedOption(entry["owed"]);
     const base = {
       optionId,
       reason: typeof reason === "string" ? clip(reason, REASON_LIMIT) : null,
+      ...(owed ? { owed } : {}),
     };
     if (action === undefined) return { ...base, label: clip(label, LABEL_LIMIT), action: null };
     if (
@@ -366,6 +389,23 @@ export class ProductionMessageOptions {
         summary: clip([detail, ...lines].join("\n"), SUMMARY_LIMIT),
       },
     };
+  }
+
+  #owedOption(value: unknown): OwedOption | undefined {
+    if (value === undefined) return undefined;
+    const item = plainObject(value) ? value["item"] : undefined;
+    const because = plainObject(value) ? value["because"] : undefined;
+    if (
+      !plainObject(value) ||
+      Object.keys(value).some((name) => !["item", "because"].includes(name)) ||
+      typeof item !== "string" ||
+      !OWED_ID_PATTERN.test(item) ||
+      typeof because !== "string" ||
+      because.length === 0 ||
+      because.length > BECAUSE_LIMIT
+    )
+      throw new OfferOptionsInputError("OFFER_OPTIONS_INPUT_INVALID");
+    return { item, because };
   }
 
   async decorate(input: {
@@ -425,7 +465,9 @@ export class ProductionMessageOptions {
       ? undefined
       : set.items.find(({ optionId }) => optionId === input.optionId);
     if (!dismiss && !item) notFound("OPTION_NOT_FOUND");
-    const action = item?.action ?? null;
+    let action = item?.action ?? null;
+    if (action && item?.owed && !(await this.#actionOpen(set, message, input.optionId)))
+      action = null;
     if (
       action &&
       !input.authentication.recentAuthenticationEvidence &&
@@ -440,12 +482,12 @@ export class ProductionMessageOptions {
       : digest(["say", set.setId, input.optionId, input.idempotencyKey]);
     const ownerMessageId = `${OPTION_CHOICE_MESSAGE_PREFIX}${key}`;
     const runId = `run:option:${key}`;
-    if (action && !(await this.#choice(ownerMessageId))) {
-      const current = await this.#setForRun(set.runId);
-      if (current?.setId !== set.setId) stale();
-      const states = await this.#states(set, message);
-      if (states.get(input.optionId) !== "open") stale();
-    }
+    if (
+      action &&
+      !(await this.#choice(ownerMessageId)) &&
+      !(await this.#actionOpen(set, message, input.optionId))
+    )
+      stale();
     const label = item ? item.label : OPTION_DISMISS_LABEL.text;
     const contentRef = `option-content:${key}`;
     const resultRef = `option-result:${key}`;
@@ -461,6 +503,12 @@ export class ProductionMessageOptions {
       accepted: action !== null,
       label,
     });
+    if (set.items.some(({ owed }) => owed))
+      await this.#options.owed?.()?.chose({
+        setId: set.setId,
+        optionId: dismiss ? null : input.optionId,
+        key,
+      });
     if (action)
       await this.#writeOnce(`${GRANT_PREFIX}${runId}`, {
         tool: action.tool,
@@ -499,6 +547,15 @@ export class ProductionMessageOptions {
     throw lastError;
   }
 
+  async #actionOpen(
+    set: StoredSet,
+    message: ProductThreadMessage,
+    optionId: string,
+  ): Promise<boolean> {
+    if ((await this.#setForRun(set.runId))?.setId !== set.setId) return false;
+    return (await this.#states(set, message)).get(optionId) === "open";
+  }
+
   async ownerChose(invocation: RuntimeToolInvocation, tool: string): Promise<boolean> {
     const record = await this.#read(`${GRANT_PREFIX}${invocation.runId}`);
     const grant = record?.value as Partial<StoredGrant> | undefined;
@@ -535,9 +592,17 @@ export class ProductionMessageOptions {
   }
 
   async #view(set: StoredSet, message: ProductThreadMessage): Promise<MessageOptionsV3> {
-    const states = set.items.some(({ action }) => action)
-      ? await this.#states(set, message)
-      : new Map<string, "open" | "chosen" | "stale">();
+    const states = new Map(
+      set.items.some(({ action }) => action) ? await this.#states(set, message) : [],
+    );
+    for (const { optionId, action, owed } of set.items)
+      if (
+        action &&
+        owed &&
+        states.get(optionId) === "stale" &&
+        (await this.#options.owed?.()?.awaitingAnswer(owed.item))
+      )
+        states.set(optionId, "open");
     return {
       setId: set.setId,
       items: [

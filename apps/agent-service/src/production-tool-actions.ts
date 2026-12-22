@@ -20,6 +20,7 @@ import {
   CONVERSATION_OPEN_CAPABILITY_REF,
   CONVERSATION_SEARCH_CAPABILITY_REF,
 } from "./production-conversation-tools.js";
+import { FILE_APPLY_CAPABILITY_REF } from "./production-file-changes.js";
 import { MAIL_READ_CAPABILITY_REF } from "./production-mail-read.js";
 import { MAIL_SEND_CAPABILITY_REF } from "./production-mail-send.js";
 import { MANAGED_TASK_ACTIONS } from "./production-managed-tasks.js";
@@ -32,6 +33,7 @@ import {
 } from "./production-memory-write.js";
 import { OFFER_OPTIONS_CAPABILITY_REF } from "./production-message-options.js";
 import { MISSED_RECORD_CAPABILITY_REF } from "./production-missed-records.js";
+import { OWED_RECORD_CAPABILITY_REF, OWED_UPDATE_CAPABILITY_REF } from "./production-owed.js";
 import {
   RULE_LIST_CAPABILITY_REF,
   RULE_SET_CAPABILITY_REF,
@@ -41,7 +43,6 @@ import {
   DEVICE_ACTION_CAPABILITY_REF,
   PERCEPTION_READ_CAPABILITY_REF,
 } from "./production-perception-tools.js";
-import { FILE_APPLY_CAPABILITY_REF } from "./production-file-changes.js";
 import { RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF } from "./production-proposals.js";
 import {
   REMINDER_CANCEL_CAPABILITY_REF,
@@ -390,6 +391,38 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
         ja: "早く言うべきだったことを記録",
       },
       "what",
+    ),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "owed_record",
+    undo: "program",
+    himawariSideOnly: true,
+    capabilityRef: OWED_RECORD_CAPABILITY_REF,
+    operation: "record",
+    targetType: "owner-owed",
+    standingRuleChange: false,
+    detail: detail(
+      { zh: "记下欠着的事", en: "Note something it still owes you", ja: "できなかったことを記録" },
+      "what",
+    ),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "owed_update",
+    undo: "program",
+    himawariSideOnly: true,
+    capabilityRef: OWED_UPDATE_CAPABILITY_REF,
+    operation: "update",
+    targetType: "owner-owed",
+    standingRuleChange: false,
+    detail: detail(
+      {
+        zh: "更新欠着的事",
+        en: "Update something it still owes you",
+        ja: "できなかったことを更新",
+      },
+      "note",
     ),
   },
   {
