@@ -1,7 +1,7 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { RuntimeRequest } from "@himawari-agent/application";
+import type { RuntimeHistoryReference, RuntimeRequest } from "@himawari-agent/application";
 import {
   applyMigrations,
   loadBundledMigrations,
@@ -16,15 +16,45 @@ import type {
   CacheKeepaliveSnapshot,
   CacheWarmInput,
   CacheWarmOutcome,
+  IdleCompactionInput,
+  IdleCompactionOutcome,
 } from "@himawari-agent/runtime-pi";
-import { afterEach, describe, expect, it } from "vitest";
-import { ProductionCacheKeepalive } from "../src/production-cache-keepalive.js";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import {
+  type IdleCompactionObservation,
+  ProductionCacheKeepalive,
+} from "../src/production-cache-keepalive.js";
 
 const OWNER = "owner-cache-keepalive" as RuntimeRequest["ownerId"];
 const AGENT = "agent-cache-keepalive" as RuntimeRequest["agentId"];
 const MAIN = "thread-main";
 const SENT = "2026-12-17T00:00:00.000Z";
 const cleanups: (() => Promise<void>)[] = [];
+
+let templateRoot: string;
+
+beforeAll(async () => {
+  templateRoot = await mkdtemp(path.join(tmpdir(), "himawari-cache-keepalive-template-"));
+  const database = openQualifiedDatabase(path.join(templateRoot, "product.sqlite"));
+  applyMigrations(database, await loadBundledMigrations());
+  database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER);
+  database
+    .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
+    .run(AGENT, OWNER);
+  for (const thread of [MAIN, "thread-other"])
+    database
+      .prepare(
+        `INSERT INTO threads (id, owner_id, agent_id, revision, status, created_at, updated_at)
+         VALUES (?, ?, ?, 0, 'open', ?, ?)`,
+      )
+      .run(thread, OWNER, AGENT, SENT, SENT);
+  database.pragma("wal_checkpoint(TRUNCATE)");
+  database.close();
+});
+
+afterAll(async () => {
+  await rm(templateRoot, { recursive: true });
+});
 
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -61,22 +91,23 @@ function snapshot(overrides: Partial<CacheKeepaliveSnapshot> = {}): CacheKeepali
   };
 }
 
-async function fixture(outcomes: CacheWarmOutcome[]) {
+const HISTORY = [{ role: "user", content: "明天要带伞吗" }];
+const COMPACTED = [{ role: "compactionSummary", summary: "聊过天气。" }];
+const HEAD: RuntimeHistoryReference = {
+  runId: "run-latest" as RuntimeRequest["runId"],
+  segmentId: "segment-latest",
+  length: 1,
+  dataClassification: "private",
+};
+
+interface IdleSteps {
+  readonly compact?: (input: IdleCompactionInput) => Promise<IdleCompactionOutcome>;
+  readonly cache?: () => Promise<CacheKeepaliveSnapshot | undefined>;
+}
+
+async function fixture(outcomes: CacheWarmOutcome[], idle: IdleSteps = {}) {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-cache-keepalive-"));
-  const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
-  database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER);
-  database
-    .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
-    .run(AGENT, OWNER);
-  for (const thread of [MAIN, "thread-other"])
-    database
-      .prepare(
-        `INSERT INTO threads (id, owner_id, agent_id, revision, status, created_at, updated_at)
-         VALUES (?, ?, ?, 0, 'open', ?, ?)`,
-      )
-      .run(thread, OWNER, AGENT, SENT, SENT);
-  database.close();
+  await copyFile(path.join(templateRoot, "product.sqlite"), path.join(stateRoot, "product.sqlite"));
   const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
   cleanups.push(async () => {
     await repository.close();
@@ -87,6 +118,9 @@ async function fixture(outcomes: CacheWarmOutcome[]) {
   const timers: { run: () => Promise<void>; delayMs: number; cancelled: boolean }[] = [];
   const warms: CacheWarmInput[] = [];
   const failures: unknown[] = [];
+  const compactions: IdleCompactionInput[] = [];
+  const saved: { base: RuntimeHistoryReference; messages: readonly unknown[] }[] = [];
+  const observed: IdleCompactionObservation[] = [];
   const store = repository.cacheKeepalive();
   const create = () =>
     new ProductionCacheKeepalive({
@@ -124,6 +158,18 @@ async function fixture(outcomes: CacheWarmOutcome[]) {
         if (outcome === undefined) throw new Error("unexpected warm-up");
         return outcome;
       },
+      idleCompaction: {
+        history: async () => ({ messages: HISTORY, coveredRunIds: [], reference: HEAD }),
+        compact: async (input) => {
+          compactions.push(input);
+          return idle.compact ? idle.compact(input) : { outcome: "not_needed" };
+        },
+        save: async (base, messages) => {
+          saved.push({ base, messages });
+        },
+        cache: async () => idle.cache?.(),
+        onOutcome: (observation) => observed.push(observation),
+      },
       onFailure: (error) => failures.push(error),
       setTimer: (run, delayMs) => {
         const timer = { run, delayMs, cancelled: false };
@@ -151,7 +197,19 @@ async function fixture(outcomes: CacheWarmOutcome[]) {
     clock.now = at;
     await next.run();
   };
-  return { create, store, warms, failures, request, due, fire, clock };
+  return {
+    create,
+    store,
+    warms,
+    failures,
+    request,
+    due,
+    fire,
+    clock,
+    compactions,
+    saved,
+    observed,
+  };
 }
 
 const scope = { ownerId: OWNER, agentId: AGENT };
@@ -249,6 +307,125 @@ describe("[ADR-0339-D3] keeping the main thread's cache warm between turns", () 
     await keepalive.remember(request("thread-other"), snapshot());
     expect((await store.active(scope)).map(({ threadId }) => threadId)).toEqual(["thread-other"]);
     expect(due()).toHaveLength(1);
+    await keepalive.stop();
+  });
+});
+
+describe("[ADR-0387-D1] the main thread compacts while you are away", () => {
+  const smaller = () =>
+    snapshot({
+      promptTokens: 70_000,
+      sentAt: minutesAfter(SENT, 55),
+      nextAt: minutesAfter(SENT, 109),
+    });
+
+  it("compacts instead of the first warm-up, saves the shorter history and keeps that one warm", async () => {
+    const f = await fixture([{ outcome: "warmed", costMicros: 7 }], {
+      compact: async () => ({ outcome: "compacted", messages: COMPACTED }),
+      cache: async () => smaller(),
+    });
+    const keepalive = f.create();
+    await keepalive.start();
+    await keepalive.remember(f.request(MAIN), snapshot({ promptTokens: 160_000 }));
+    await f.fire(minutesAfter(SENT, 54));
+    expect(f.compactions).toHaveLength(1);
+    expect(f.compactions[0]).toMatchObject({
+      threadId: MAIN,
+      history: HISTORY,
+      promptTokens: 160_000,
+      request: replayed,
+    });
+    expect(f.warms).toEqual([]);
+    expect(f.saved).toEqual([{ base: HEAD, messages: COMPACTED }]);
+    expect(f.observed).toMatchObject([
+      { outcome: "compacted", promptTokens: 160_000, promptTokensAfter: 70_000 },
+    ]);
+    expect(await f.store.active(scope)).toMatchObject([
+      { promptTokens: 70_000, warmCount: 0, nextAt: minutesAfter(SENT, 109) },
+    ]);
+    expect(f.due()).toHaveLength(1);
+    expect(f.failures).toEqual([]);
+    await keepalive.stop();
+  });
+
+  it("REVERSE: a conversation that does not need it is only warmed, and is not asked again", async () => {
+    const warmed = { outcome: "warmed", costMicros: 7 } as const;
+    const f = await fixture([warmed, warmed]);
+    const keepalive = f.create();
+    await keepalive.start();
+    await keepalive.remember(f.request(MAIN), snapshot());
+    await f.fire(minutesAfter(SENT, 54));
+    await f.fire(minutesAfter(SENT, 108));
+    expect(f.compactions).toHaveLength(1);
+    expect(f.warms).toHaveLength(2);
+    expect(f.saved).toEqual([]);
+    await keepalive.stop();
+  });
+
+  it("gives up the moment a new turn starts and leaves the history as it was", async () => {
+    let started: () => void = () => undefined;
+    const running = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const f = await fixture([], {
+      compact: (input) =>
+        new Promise((resolve) => {
+          input.signal?.addEventListener("abort", () => resolve({ outcome: "abandoned" }));
+          started();
+        }),
+    });
+    const keepalive = f.create();
+    await keepalive.start();
+    await keepalive.remember(f.request(MAIN), snapshot({ promptTokens: 160_000 }));
+    const firing = f.fire(minutesAfter(SENT, 54));
+    await running;
+    const ended = keepalive.turnStarted(f.request(MAIN));
+    await firing;
+    ended();
+    expect(f.saved).toEqual([]);
+    expect(f.warms).toEqual([]);
+    expect(f.observed).toMatchObject([{ outcome: "abandoned" }]);
+    expect(f.failures).toEqual([]);
+    await keepalive.stop();
+  });
+
+  it("REVERSE: does not compact while a turn is still running", async () => {
+    const f = await fixture([{ outcome: "warmed", costMicros: 7 }]);
+    const keepalive = f.create();
+    await keepalive.start();
+    await keepalive.remember(f.request(MAIN), snapshot({ promptTokens: 160_000 }));
+    keepalive.turnStarted(f.request(MAIN));
+    await f.fire(minutesAfter(SENT, 54));
+    expect(f.compactions).toEqual([]);
+    expect(f.warms).toHaveLength(1);
+    await keepalive.stop();
+  });
+
+  it("still warms the old conversation when the summary fails", async () => {
+    const f = await fixture([{ outcome: "warmed", costMicros: 7 }], {
+      compact: async () => ({ outcome: "failed", reason: "summary_empty" }),
+    });
+    const keepalive = f.create();
+    await keepalive.start();
+    await keepalive.remember(f.request(MAIN), snapshot({ promptTokens: 160_000 }));
+    await f.fire(minutesAfter(SENT, 54));
+    expect(f.saved).toEqual([]);
+    expect(f.warms).toHaveLength(1);
+    expect(f.observed).toMatchObject([{ outcome: "failed", reason: "summary_empty" }]);
+    await keepalive.stop();
+  });
+
+  it("stops replaying the old conversation when the shorter one could not be cached", async () => {
+    const f = await fixture([], {
+      compact: async () => ({ outcome: "compacted", messages: COMPACTED }),
+    });
+    const keepalive = f.create();
+    await keepalive.start();
+    await keepalive.remember(f.request(MAIN), snapshot({ promptTokens: 160_000 }));
+    await f.fire(minutesAfter(SENT, 54));
+    expect(f.saved).toHaveLength(1);
+    expect(await f.store.active(scope)).toEqual([]);
+    expect(f.warms).toEqual([]);
     await keepalive.stop();
   });
 });
