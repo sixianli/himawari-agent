@@ -160,6 +160,7 @@ import {
 import { retrievalDegradeRecorder } from "./production-decision-ledger.js";
 import { productionDeviceActionAuthorization } from "./production-device-action-authorization.js";
 import { createProductionDeviceActions } from "./production-device-actions.js";
+import { ProductionDeviceLateReads } from "./production-device-late-reads.js";
 import { ProductionExecutionAdmissionHandler } from "./production-execution-admission-handler.js";
 import { AgentServiceExecutionClient } from "./production-execution-client.js";
 import { strictModeUnavailableTools } from "./production-execution-environment.js";
@@ -866,6 +867,7 @@ export async function startTenantRuntime(
     nowMilliseconds: () => Date.parse(productionClock().now()),
   });
   let deviceActions: ReturnType<typeof createProductionDeviceActions> | undefined;
+  let deviceLateReads: ProductionDeviceLateReads | undefined;
   let vault: VaultService | undefined;
   let runs: ReturnType<typeof createProductionRunComposition> | undefined;
   let runDrain: ReturnType<ProductionRunDispatchLoop["stop"]> | undefined;
@@ -2192,7 +2194,18 @@ export async function startTenantRuntime(
         now: () => new Date(clock.now()),
       });
       const activeVault = vault;
+      deviceLateReads = new ProductionDeviceLateReads({
+        runs: repository.runExecutionSource(configuration.ownerId, configuration.agentId),
+        timeZone: ownerTimeZone,
+        onFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "device_action.late_read_failed",
+            error: error instanceof Error ? error.message.slice(0, 120) : "unknown",
+          }),
+      });
       deviceActions = createProductionDeviceActions({
+        lateReads: deviceLateReads,
         scope: perceptionScope,
         store: repository.deviceActions(),
         perception: repository.perception(),
@@ -4377,7 +4390,13 @@ export async function startTenantRuntime(
           ...(applePush ? { applePush } : {}),
         },
         ...(deviceActions
-          ? { deviceActions: { service: deviceActions.service, hub: deviceActionHub } }
+          ? {
+              deviceActions: {
+                service: deviceActions.service,
+                hub: deviceActionHub,
+                ...(deviceLateReads ? { lateReads: deviceLateReads } : {}),
+              },
+            }
           : {}),
         ...(computer?.files && fileReadServices.fileChanges
           ? {
