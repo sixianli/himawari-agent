@@ -186,6 +186,7 @@ async function fixture(outcomes: CacheWarmOutcome[], idle: IdleSteps = {}) {
       ownerId: OWNER,
       agentId: AGENT,
       threadId,
+      runId: "run-later",
       dataClassification: "private",
     }) as unknown as RuntimeRequest;
   const due = () => timers.filter(({ cancelled }) => !cancelled);
@@ -386,6 +387,48 @@ describe("[ADR-0387-D1] the main thread compacts while you are away", () => {
     expect(f.warms).toEqual([]);
     expect(f.observed).toMatchObject([{ outcome: "abandoned" }]);
     expect(f.failures).toEqual([]);
+    await keepalive.stop();
+  });
+
+  it("[ADR-0375-D6] stops for a deletion, says when nothing is being written, and compacts again after", async () => {
+    let started: () => void = () => undefined;
+    const running = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let giveUp: () => void = () => undefined;
+    const f = await fixture([{ outcome: "stop", reason: "failed", costMicros: 1 }], {
+      compact: () =>
+        new Promise((resolve) => {
+          giveUp = () => resolve({ outcome: "compacted", messages: COMPACTED });
+          started();
+        }),
+    });
+    const keepalive = f.create();
+    await keepalive.start();
+    await keepalive.remember(f.request(MAIN), snapshot({ promptTokens: 160_000 }));
+    const firing = f.fire(minutesAfter(SENT, 54));
+    await running;
+    const pause = keepalive.pauseCompaction();
+    expect(pause.stillWriting([])).toBe(true);
+    giveUp();
+    await firing;
+    expect(pause.stillWriting([])).toBe(false);
+    expect(f.saved).toEqual([]);
+    const ended = keepalive.turnStarted(f.request(MAIN));
+    expect(pause.stillWriting(["run-later"])).toBe(true);
+    expect(pause.stillWriting(["run-elsewhere"])).toBe(false);
+    ended();
+    expect(pause.stillWriting(["run-later"])).toBe(false);
+    await keepalive.remember(f.request(MAIN), snapshot({ promptTokens: 160_000 }));
+    await f.fire(minutesAfter(SENT, 54));
+    expect(f.compactions).toHaveLength(1);
+    pause.end();
+    await keepalive.remember(f.request(MAIN), snapshot({ promptTokens: 160_000 }));
+    const again = f.fire(minutesAfter(SENT, 54));
+    await Promise.resolve();
+    await expect.poll(() => f.compactions.length).toBe(2);
+    giveUp();
+    await again;
     await keepalive.stop();
   });
 

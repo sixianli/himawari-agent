@@ -4625,6 +4625,11 @@ export async function startTenantRuntime(
             component: "agent-service",
             ...warning,
           }),
+        pauseCompaction: () =>
+          runs?.cacheKeepalive.pauseCompaction() ?? {
+            stillWriting: () => false,
+            end: () => undefined,
+          },
         cancelRun: async (input) => {
           if (!runs) throw new Error("RUN_COORDINATOR_UNAVAILABLE");
           if (await runs.background?.cancel(input.runId)) return;

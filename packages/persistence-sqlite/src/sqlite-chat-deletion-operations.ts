@@ -50,6 +50,8 @@ export class SqliteChatDeletionOperations {
       }
       case "chatDeletion.evidence":
         return store.evidence(payload as ChatDeletionSelection);
+      case "chatDeletion.possibleCopies":
+        return store.possibleCopies(payload as ChatDeletionSelection);
       case "chatDeletion.collect":
         return store.collect(payload as CollectRoundsInput);
       case "chatDeletion.trash":

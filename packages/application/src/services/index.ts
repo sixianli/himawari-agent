@@ -12,6 +12,7 @@ export * from "./capability-handle-service.js";
 export * from "./capability-lifecycle-service.js";
 export * from "./capability-registry-service.js";
 export * from "./capability-runner-upgrade.js";
+export * from "./chat-deletion-copies.js";
 export * from "./chat-deletion-files.js";
 export * from "./chat-deletion-memories.js";
 export * from "./command-execution-service.js";

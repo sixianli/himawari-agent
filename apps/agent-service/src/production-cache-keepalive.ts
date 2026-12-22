@@ -84,11 +84,24 @@ function defaultTimer(run: () => Promise<void>, delayMs: number): { cancel(): vo
   return { cancel: () => clearTimeout(timer) };
 }
 
+export interface CompactionPause {
+  stillWriting(runIds: readonly string[]): boolean;
+  end(): void;
+}
+
+function count(counts: Map<string, number>, key: string, change: 1 | -1): void {
+  const next = (counts.get(key) ?? 0) + change;
+  if (next > 0) counts.set(key, next);
+  else counts.delete(key);
+}
+
 export class ProductionCacheKeepalive {
   readonly #options: ProductionCacheKeepaliveOptions;
   readonly #timers = new Map<string, { cancel(): void }>();
   readonly #turnsRunning = new Map<string, number>();
+  readonly #runsInTurn = new Map<string, number>();
   readonly #compacting = new Map<string, AbortController>();
+  #pauses = 0;
   readonly #setTimer: NonNullable<ProductionCacheKeepaliveOptions["setTimer"]>;
   #started = false;
   #stopped = false;
@@ -99,15 +112,27 @@ export class ProductionCacheKeepalive {
     this.#setTimer = options.setTimer ?? defaultTimer;
   }
 
-  turnStarted(request: Pick<RuntimeRequest, "threadId">): () => void {
-    const threadId = request.threadId;
+  turnStarted(request: Pick<RuntimeRequest, "threadId" | "runId">): () => void {
+    const { threadId, runId } = request;
     if (threadId === null) return () => undefined;
-    this.#turnsRunning.set(threadId, (this.#turnsRunning.get(threadId) ?? 0) + 1);
+    count(this.#turnsRunning, threadId, 1);
+    count(this.#runsInTurn, runId, 1);
     this.#compacting.get(threadId)?.abort();
     return () => {
-      const left = (this.#turnsRunning.get(threadId) ?? 1) - 1;
-      if (left > 0) this.#turnsRunning.set(threadId, left);
-      else this.#turnsRunning.delete(threadId);
+      count(this.#turnsRunning, threadId, -1);
+      count(this.#runsInTurn, runId, -1);
+    };
+  }
+
+  pauseCompaction(): CompactionPause {
+    this.#pauses += 1;
+    for (const compacting of this.#compacting.values()) compacting.abort();
+    return {
+      stillWriting: (runIds) =>
+        this.#compacting.size > 0 || runIds.some((runId) => this.#runsInTurn.has(runId)),
+      end: () => {
+        this.#pauses -= 1;
+      },
     };
   }
 
@@ -222,7 +247,7 @@ export class ProductionCacheKeepalive {
       ),
     ) as unknown;
     const threadId = state.threadId as ThreadId;
-    if (state.warmCount === 0 && !this.#turnsRunning.has(threadId)) {
+    if (state.warmCount === 0 && this.#pauses === 0 && !this.#turnsRunning.has(threadId)) {
       const settled = await this.#compact(
         state,
         stored.dataClassification as DataClassification,
