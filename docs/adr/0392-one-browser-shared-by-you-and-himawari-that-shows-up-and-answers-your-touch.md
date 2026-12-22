@@ -1,13 +1,18 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "61028db3f5aa"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrVkbQkcX2pBCZnxtydJS6qX"
+approved_at: "2026-12-22T11:30:50Z"
+approved_choice: "同意，照原型做"
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0330-watch-himawaris-browser-live-and-take-over-when-it-is-stuck.md, docs/adr/0350-the-signed-out-browser-asks-only-before-actions-with-consequences.md"
 date: "2026-12-22"
 covers: "packages/runtime-sandbox/computer-image/himawari-browser.mjs, apps/agent-service/src/production-browser-tools.ts, packages/platform-node/src/device-browser-live.ts, clients/apple/Sources/HimawariChat/BrowserLiveView.swift, clients/apple/Sources/HimawariChat/BrowserLiveModel.swift, scripts/operations/browser-errand-sites.json, scripts/operations/computers/settings.json"
 verified_at: "fafe056a4602b5050a4172e997847eea2b2cabee"
+implementation: in_progress
 ---
 
 # ADR 0392：浏览器是你和 Himawari 共用的一个，打开就在你手机上，碰到就归你
@@ -16,7 +21,7 @@ verified_at: "fafe056a4602b5050a4172e997847eea2b2cabee"
 
 ## 阅读导航
 
-- [要 Andy 定什么](#ask)
+- [定了什么](#ask)
 - [两个问题的回答](#answers)
 - [出过的问题和根因](#root-cause)
 - [前提](#premises)
@@ -32,9 +37,9 @@ verified_at: "fafe056a4602b5050a4172e997847eea2b2cabee"
 
 <a id="ask"></a>
 
-## 要 Andy 定什么
+## 定了什么
 
-同不同意把云端浏览器从“Himawari 的一件工具，你隔着小窗看”改成“你们俩共用的一个浏览器”。说“打开百度”，网页就出现在你手机上，能直接点。它办事时你碰一下，它就停手。进不去的网站照实说，一点就换成手机自己打开。
+Andy 2026-12-22 20:30 JST 同意，照原型做：把云端浏览器从“Himawari 的一件工具，你隔着小窗看”改成“你们俩共用的一个浏览器”。说“打开百度”，网页就出现在你手机上，能直接点。它办事时你碰一下，它就停手。进不去的网站照实说，一点就换成手机自己打开。
 
 可点原型：<https://claude.ai/artifact/DnMiL1j2vFkzXT3o4QoezE>
 
