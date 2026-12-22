@@ -131,6 +131,7 @@ import {
   deviceBrowserLive,
   type ProductionBrowserTools,
 } from "./production-browser-tools.js";
+import type { CompactionPause } from "./production-cache-keepalive.js";
 import { ProductionChatDays } from "./production-chat-days.js";
 import { ProductionChatDeletion } from "./production-chat-deletion.js";
 import {
@@ -339,6 +340,7 @@ export interface ProductionHttpCompositionOptions {
   readonly cancelRun?: (
     input: Pick<CancelCoordinatedRunInput, "runId" | "command">,
   ) => Promise<void>;
+  readonly pauseCompaction?: () => CompactionPause;
   readonly onCommandAccepted?: (path: string) => void;
   readonly onSlowRequest?: (request: HttpGatewaySlowRequest) => void;
   readonly onDeviceAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
@@ -1585,6 +1587,7 @@ export async function createProductionHttpComposition(
   });
   const computerFiles = options.computer?.files;
   const cancelRun = options.cancelRun;
+  const pauseCompaction = options.pauseCompaction;
   const chatDeletion = options.memory
     ? new ProductionChatDeletion({
         configuration,
@@ -1605,9 +1608,10 @@ export async function createProductionHttpComposition(
             }
           : {}),
         authority: () => authorityForConfiguration(configuration, options.authority()),
-        ...(cancelRun
+        ...(cancelRun && pauseCompaction
           ? {
               stops: {
+                pause: pauseCompaction,
                 run: (runId: string, reasonRef: string) =>
                   cancelRun({
                     runId: runId as never,

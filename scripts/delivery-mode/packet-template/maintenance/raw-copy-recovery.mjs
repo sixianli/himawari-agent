@@ -171,7 +171,7 @@ function verifyDatabase(filename, options) {
     database.exec("BEGIN");
     const schema = Number(database.prepare("SELECT value FROM schema_metadata WHERE key='current_sequence'").get()?.value);
     const minimum = Number(database.prepare("SELECT value FROM schema_metadata WHERE key='minimum_writer_sequence'").get()?.value);
-    assert(schema === options.schema && minimum === schema, "__PKT_LABEL_UPPER___RAW_COPY_SCHEMA_CHANGED");
+    assert(schema === options.schema && minimum > 0 && minimum <= schema, "__PKT_LABEL_UPPER___RAW_COPY_SCHEMA_CHANGED");
     const ledger = database.prepare("SELECT sequence,name,phase,digest,applied_at FROM schema_migration_ledger ORDER BY sequence").all();
     assert(ledger.length === schema && ledger.every((row, index) => row.sequence === index + 1), "__PKT_LABEL_UPPER___RAW_COPY_LEDGER_SEQUENCE_INVALID");
     assert.deepEqual(ledger, options.expectedLedger, "__PKT_LABEL_UPPER___RAW_COPY_LEDGER_CHANGED");

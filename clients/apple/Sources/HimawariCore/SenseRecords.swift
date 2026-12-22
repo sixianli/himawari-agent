@@ -56,7 +56,7 @@ public enum SenseRecordBuilder {
             id: id,
             type: observation.type,
             captureSource: captureSource,
-            occurredAt: HandoverPlanner.timestamp(observation.occurredAt),
+            occurredAt: PerceptionRecordUpload.timestamp(observation.occurredAt),
             confidence: max(0, min(1000, observation.confidence)),
             text: text,
             evidence: fitted

@@ -9,6 +9,8 @@ import {
   type ModelInvocationIdentity,
   type PayloadProtectorPort,
   type PayloadStorePort,
+  type RuntimeHistoryReference,
+  type RuntimeHistoryState,
   type RuntimeRequest,
 } from "@himawari-agent/application";
 import {
@@ -17,6 +19,8 @@ import {
   type CacheWarmOutcome,
   cacheKeepaliveDelayMs,
   cacheKeepaliveLateAfterMs,
+  type IdleCompactionInput,
+  type IdleCompactionOutcome,
 } from "@himawari-agent/runtime-pi";
 
 type OwnerId = RuntimeRequest["ownerId"];
@@ -35,6 +39,14 @@ const UNMETERED_PERMIT = Object.freeze({
   markUnknown: async () => undefined,
 });
 
+export interface IdleCompactionObservation {
+  readonly runId: string;
+  readonly outcome: "compacted" | "abandoned" | "failed";
+  readonly promptTokens: number;
+  readonly promptTokensAfter?: number;
+  readonly reason?: string;
+}
+
 export interface ProductionCacheKeepaliveOptions {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
@@ -50,6 +62,18 @@ export interface ProductionCacheKeepaliveOptions {
     readonly lease: AuthorityFence;
   };
   readonly warm: (input: CacheWarmInput) => Promise<CacheWarmOutcome>;
+  readonly idleCompaction: {
+    readonly history: (threadId: ThreadId) => Promise<RuntimeHistoryState | undefined>;
+    readonly compact: (input: IdleCompactionInput) => Promise<IdleCompactionOutcome>;
+    readonly save: (
+      base: RuntimeHistoryReference,
+      messages: readonly unknown[],
+    ) => Promise<unknown>;
+    readonly cache: (
+      input: CacheWarmInput & { readonly history: readonly unknown[] },
+    ) => Promise<CacheKeepaliveSnapshot | undefined>;
+    readonly onOutcome: (observation: IdleCompactionObservation) => void;
+  };
   readonly onFailure: (error: unknown) => void;
   readonly setTimer?: (run: () => Promise<void>, delayMs: number) => { cancel(): void };
 }
@@ -60,9 +84,24 @@ function defaultTimer(run: () => Promise<void>, delayMs: number): { cancel(): vo
   return { cancel: () => clearTimeout(timer) };
 }
 
+export interface CompactionPause {
+  stillWriting(runIds: readonly string[]): boolean;
+  end(): void;
+}
+
+function count(counts: Map<string, number>, key: string, change: 1 | -1): void {
+  const next = (counts.get(key) ?? 0) + change;
+  if (next > 0) counts.set(key, next);
+  else counts.delete(key);
+}
+
 export class ProductionCacheKeepalive {
   readonly #options: ProductionCacheKeepaliveOptions;
   readonly #timers = new Map<string, { cancel(): void }>();
+  readonly #turnsRunning = new Map<string, number>();
+  readonly #runsInTurn = new Map<string, number>();
+  readonly #compacting = new Map<string, AbortController>();
+  #pauses = 0;
   readonly #setTimer: NonNullable<ProductionCacheKeepaliveOptions["setTimer"]>;
   #started = false;
   #stopped = false;
@@ -73,7 +112,34 @@ export class ProductionCacheKeepalive {
     this.#setTimer = options.setTimer ?? defaultTimer;
   }
 
-  async remember(request: RuntimeRequest, snapshot: CacheKeepaliveSnapshot): Promise<void> {
+  turnStarted(request: Pick<RuntimeRequest, "threadId" | "runId">): () => void {
+    const { threadId, runId } = request;
+    if (threadId === null) return () => undefined;
+    count(this.#turnsRunning, threadId, 1);
+    count(this.#runsInTurn, runId, 1);
+    this.#compacting.get(threadId)?.abort();
+    return () => {
+      count(this.#turnsRunning, threadId, -1);
+      count(this.#runsInTurn, runId, -1);
+    };
+  }
+
+  pauseCompaction(): CompactionPause {
+    this.#pauses += 1;
+    for (const compacting of this.#compacting.values()) compacting.abort();
+    return {
+      stillWriting: (runIds) =>
+        this.#compacting.size > 0 || runIds.some((runId) => this.#runsInTurn.has(runId)),
+      end: () => {
+        this.#pauses -= 1;
+      },
+    };
+  }
+
+  async remember(
+    request: Pick<RuntimeRequest, "ownerId" | "agentId" | "threadId" | "dataClassification">,
+    snapshot: CacheKeepaliveSnapshot,
+  ): Promise<void> {
     if (request.threadId === null) return;
     const { ownerId, agentId } = this.#options;
     if (request.ownerId !== ownerId || request.agentId !== agentId) return;
@@ -113,6 +179,7 @@ export class ProductionCacheKeepalive {
     this.#stopped = true;
     for (const timer of this.#timers.values()) timer.cancel();
     this.#timers.clear();
+    for (const compacting of this.#compacting.values()) compacting.abort();
     await Promise.allSettled([...this.#pending]);
   }
 
@@ -180,60 +247,25 @@ export class ProductionCacheKeepalive {
       ),
     ) as unknown;
     const threadId = state.threadId as ThreadId;
-    const runId = `cache-keepalive:${this.#options.ids.next("cache-keepalive")}` as RunId;
-    const executionLease = this.#options.executionLease(threadId);
-    const { fence, lease } = this.#options.authority();
-    const admission: ModelInvocationAdmissionResolver = (scope) => ({
-      context: { ownerId: scope.ownerId, agentId: scope.agentId, runId, executionLease },
-      begin: async (input) => ({
-        disposition: "fresh" as const,
-        identity: Object.freeze<ModelInvocationIdentity>({
-          ownerId: scope.ownerId,
-          agentId: scope.agentId,
-          runId,
-          logicalSlot: input.logicalSlot,
-          sequence: 1,
-          invocationId: runId,
-          modelRef: input.modelRef,
-          provider: input.provider,
-          model: input.model,
-          modelVersion: input.modelVersion,
-          dataClassification: input.dataClassification,
-          source: input.source,
-          ordinal: input.ordinal,
-          pricing: input.pricing,
-          pricingFingerprint: "",
-          estimatedCostMicros: input.estimatedCostMicros,
-          budgetAccountId: "cache-keepalive",
-          budgetOperationKey: runId,
-          authority: fence,
-          authorityLease: lease,
-          executionLease,
-          status: "reserved",
-          reservedAt: this.#options.now(),
-          startedAt: null,
-          observedAt: null,
-          settledAt: null,
-          releasedAt: null,
-          actualCostMicros: null,
-          reasonCode: null,
-        }),
-        permit: UNMETERED_PERMIT,
-      }),
-    });
+    if (state.warmCount === 0 && this.#pauses === 0 && !this.#turnsRunning.has(threadId)) {
+      const settled = await this.#compact(
+        state,
+        stored.dataClassification as DataClassification,
+        request,
+        () => stop("superseded"),
+      );
+      if (settled) return;
+    }
     let outcome: CacheWarmOutcome;
     try {
-      outcome = await this.#options.warm({
-        ownerId: this.#options.ownerId,
-        agentId: this.#options.agentId,
-        threadId,
-        runId,
-        executionLease,
-        dataClassification: stored.dataClassification as DataClassification,
-        modelRef: state.modelRef,
-        request,
-        admission,
-      });
+      outcome = await this.#options.warm(
+        this.#idleRequest(
+          "cache-keepalive",
+          state,
+          stored.dataClassification as DataClassification,
+          request,
+        ),
+      );
     } catch (error) {
       await stop("failed");
       throw error;
@@ -257,5 +289,127 @@ export class ProductionCacheKeepalive {
       return;
     }
     if (!this.#stopped) await this.#reschedule();
+  }
+
+  async #compact(
+    state: CacheKeepaliveState,
+    dataClassification: DataClassification,
+    request: unknown,
+    stopKeeping: () => Promise<boolean>,
+  ): Promise<boolean> {
+    const threadId = state.threadId as ThreadId;
+    const { history, compact, save, cache, onOutcome } = this.#options.idleCompaction;
+    const abort = new AbortController();
+    this.#compacting.set(threadId, abort);
+    try {
+      const saved = await history(threadId);
+      if (saved?.reference === undefined) return false;
+      const input = this.#idleRequest("idle-compaction", state, dataClassification, request);
+      const observed = (
+        outcome: IdleCompactionObservation["outcome"],
+        details: Pick<IdleCompactionObservation, "promptTokensAfter" | "reason"> = {},
+      ) => onOutcome({ runId: input.runId, outcome, promptTokens: state.promptTokens, ...details });
+      const result = await compact({
+        ...input,
+        signal: abort.signal,
+        history: saved.messages,
+        promptTokens: state.promptTokens,
+      });
+      if (result.outcome === "not_needed") return false;
+      if (result.outcome === "failed") {
+        observed("failed", { reason: result.reason });
+        return false;
+      }
+      if (result.outcome !== "compacted" || abort.signal.aborted) {
+        observed("abandoned");
+        return true;
+      }
+      await this.#options.assertActive();
+      await save(saved.reference, result.messages);
+      const next = abort.signal.aborted
+        ? undefined
+        : await cache({
+            ...this.#idleRequest("cache-keepalive", state, dataClassification, request),
+            signal: abort.signal,
+            history: result.messages,
+          });
+      observed("compacted", next ? { promptTokensAfter: next.promptTokens } : {});
+      if (abort.signal.aborted) return true;
+      if (next === undefined) await stopKeeping();
+      else
+        await this.remember(
+          {
+            ownerId: this.#options.ownerId,
+            agentId: this.#options.agentId,
+            threadId,
+            dataClassification,
+          },
+          next,
+        );
+      return true;
+    } finally {
+      if (this.#compacting.get(threadId) === abort) this.#compacting.delete(threadId);
+    }
+  }
+
+  #idleRequest(
+    purpose: "cache-keepalive" | "idle-compaction",
+    state: CacheKeepaliveState,
+    dataClassification: DataClassification,
+    request: unknown,
+  ): CacheWarmInput {
+    const threadId = state.threadId as ThreadId;
+    const runId = `${purpose}:${this.#options.ids.next(purpose)}` as RunId;
+    const executionLease = this.#options.executionLease(threadId);
+    const { fence, lease } = this.#options.authority();
+    const admission: ModelInvocationAdmissionResolver = (scope) => ({
+      context: { ownerId: scope.ownerId, agentId: scope.agentId, runId, executionLease },
+      begin: async (input) => ({
+        disposition: "fresh" as const,
+        identity: Object.freeze<ModelInvocationIdentity>({
+          ownerId: scope.ownerId,
+          agentId: scope.agentId,
+          runId,
+          logicalSlot: input.logicalSlot,
+          sequence: 1,
+          invocationId: runId,
+          modelRef: input.modelRef,
+          provider: input.provider,
+          model: input.model,
+          modelVersion: input.modelVersion,
+          dataClassification: input.dataClassification,
+          source: input.source,
+          ordinal: input.ordinal,
+          pricing: input.pricing,
+          pricingFingerprint: "",
+          estimatedCostMicros: input.estimatedCostMicros,
+          budgetAccountId: purpose,
+          budgetOperationKey: runId,
+          authority: fence,
+          authorityLease: lease,
+          executionLease,
+          status: "reserved",
+          reservedAt: this.#options.now(),
+          startedAt: null,
+          observedAt: null,
+          settledAt: null,
+          releasedAt: null,
+          actualCostMicros: null,
+          reasonCode: null,
+        }),
+        permit: UNMETERED_PERMIT,
+      }),
+    });
+    return {
+      ownerId: this.#options.ownerId,
+      agentId: this.#options.agentId,
+      threadId,
+      runId,
+      executionLease,
+      dataClassification,
+      modelRef: state.modelRef,
+      request,
+      admission,
+    };
   }
 }

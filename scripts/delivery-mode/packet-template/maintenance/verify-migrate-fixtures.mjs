@@ -137,7 +137,8 @@ try {
     const before = content(value.databasePath);
     const migrated = await common.migrateDatabase(migrateOptions(value, { runMigrate: async () => runCli(value, configurationPath) }));
     const after = migrated.after;
-    assert.deepEqual([after.schema.current, after.schema.minimumWriter, after.ledger.length], [to, to, to], "MIGRATE_FIXTURE_M1_STATE_CHANGED");
+    assert.deepEqual([after.schema.current, after.ledger.length], [to, to], "MIGRATE_FIXTURE_M1_STATE_CHANGED");
+    assert(after.schema.minimumWriter >= from && after.schema.minimumWriter <= to, "MIGRATE_FIXTURE_M1_WRITER_FLOOR_INVALID");
     assert.deepEqual(after.ledger.slice(0, from), before.ledger, "MIGRATE_FIXTURE_M1_LEDGER_PREFIX_CHANGED");
     assert.deepEqual(after.ledger.slice(from).map(({ sequence, name, phase }) => ({ sequence, name, phase })), common.migrationExpectedLedger.map((row) => ({ ...row })), "MIGRATE_FIXTURE_M1_LEDGER_CHANGED");
     for (const section of common.migrationComparedSections) assert.deepEqual(after[section], before[section], `MIGRATE_FIXTURE_M1_SECTION_CHANGED:${section}`);

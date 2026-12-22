@@ -165,7 +165,6 @@ async function main(action) {
       verifyHistoryUnchanged(preswitch, applied);
       report.after = retain("s7-config-apply-after__PKT_TARGET_SCHEMA__.json", applied);
     } else if (action === "S7_CONFIG_STAGE") {
-      assert.equal(targetSchema, currentSchema, "__PKT_LABEL_UPPER___MAINTENANCE_HANDOVER_SCHEMA_CHANGES");
       const preupgrade = readLiveUpgradeAuthorization(binding);
       report.preupgradeAuthorization = retain("s7-preupgrade-authorization.json", preupgrade);
       report.authorizationVerification = { passed: true, configurationSha256: preupgrade.configurationSha256, authorizationSha256: report.preupgradeAuthorization.sha256, checkedAt: preupgrade.checkedAt };

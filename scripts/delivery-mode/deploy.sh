@@ -107,8 +107,8 @@ if [[ -z "$from_step" ]]; then
 fi
 
 stopped=0
-legacy=(S1_COPY_CHECK S2_STOP S3_COPY51 S7_CONFIG_APPLY S7_SWITCH_START)
-actions=(S1_TRANSPORT S1_INSTALL S6_COMPUTER_CHECK S7_HANDOVER)
+legacy=(S2_STOP S3_COPY51 S7_CONFIG_APPLY S7_SWITCH_START)
+actions=(S1_TRANSPORT S1_INSTALL S6_COMPUTER_CHECK S1_COPY_CHECK S7_HANDOVER)
 if [[ "$acceptance_after_stop" == 1 ]]; then
   actions=(S1_TRANSPORT S1_INSTALL S1_COPY_CHECK S2_STOP S3_COPY51 S6_COMPUTER_CHECK S7_CONFIG_APPLY S7_SWITCH_START)
 fi
@@ -125,7 +125,7 @@ while [[ "$index" -lt "${#actions[@]}" ]]; do
   /bin/bash "$packet/steps/run-user-step.sh" "$action"
   code=$?
   if [[ "$action" == S7_HANDOVER && "$code" -eq 10 ]]; then
-    echo "DEPLOY_HANDOVER_NOT_ELIGIBLE: the running release cannot hand over or the database schema changes; stopping the old release for this deploy"
+    echo "DEPLOY_HANDOVER_NOT_ELIGIBLE: the running release cannot hand over, or cannot say whether it keeps working on the new database schema; stopping the old release for this deploy"
     actions=("${actions[@]}" "${legacy[@]}")
     continue
   fi

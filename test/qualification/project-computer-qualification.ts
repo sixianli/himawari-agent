@@ -428,8 +428,11 @@ projectDescribe("项目电脑（真实 Docker）", () => {
       deadlineAt: new Date(clock + 60_000).toISOString(),
       maxOutputBytes: 1024,
     });
-    expect(await weights(container(first))).toBe(128);
-    expect(await weights(computerNames(computerOwnerKey(ownerId)).container)).toBe(0);
+    const project = await weights(container(first));
+    expect(project).toBe(128);
+    expect(
+      await weights(computerNames(computerOwnerKey(ownerId)).container),
+    ).toBeGreaterThanOrEqual(project * 4);
     const spin =
       "timeout 6 sh -c 'for i in $(seq 1 $(nproc)); do (n=0; while :; do n=$((n+1)); done) & done; wait'";
     const [, ordinary] = await Promise.all([

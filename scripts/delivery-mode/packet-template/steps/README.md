@@ -10,9 +10,9 @@
 
 整套自动流程由 Andy 在 Mac 的仓库根目录运行 `bash scripts/delivery-mode/deploy.sh <操作包目录>`，它依次运行下面各步，遇到第一个失败就停，并打印 `DEPLOY_STOPPED_AT <步骤名> exit=<退出码>`：
 
-`S1_TRANSPORT` → `S1_INSTALL` → `S6_COMPUTER_CHECK` → `S1_COPY_CHECK` → `S2_STOP` → `S3_COPY51` → `S7_CONFIG_APPLY` → `S7_SWITCH_START`
+`S1_TRANSPORT` → `S1_INSTALL` → `S6_COMPUTER_CHECK` → `S1_COPY_CHECK` → `S7_HANDOVER`
 
-电脑检查在停服前做，旧版本照常服务；停服后只剩备份（`S3_COPY51`）、换配置和迁移（`S7_CONFIG_APPLY`）、切换启动并检查健康（`S7_SWITCH_START`）三步。原先停服后的服务环境读一次（S6_READ）、数据库状态（S7_DB_STATUS）和启动后读回（S8_READBACK）已删掉，前两步的读取并进 `S7_CONFIG_APPLY`；2026-12-12 删沙箱编程路线时，沙箱验收、签名、运行目录保护和能力升级（S6_ACCEPTANCE、S6_PUBLISH_MATERIALS、S6_FINALIZE_BINDINGS、S6_SIGN、S6_RUNTIME_PROTECTION、S7_CATALOG_UPGRADE）也一起删掉。
+前四步旧版本照常服务，`S7_HANDOVER` 不停服地换到新版本。它以退出码 10 说这次不能交接时，`deploy.sh` 接着走停服的旧步骤 `S2_STOP` → `S3_COPY51` → `S7_CONFIG_APPLY` → `S7_SWITCH_START`：停服后只剩备份（`S3_COPY51`）、换配置和迁移（`S7_CONFIG_APPLY`）、切换启动并检查健康（`S7_SWITCH_START`）三步。原先停服后的服务环境读一次（S6_READ）、数据库状态（S7_DB_STATUS）和启动后读回（S8_READBACK）已删掉，前两步的读取并进 `S7_CONFIG_APPLY`；2026-12-12 删沙箱编程路线时，沙箱验收、签名、运行目录保护和能力升级（S6_ACCEPTANCE、S6_PUBLISH_MATERIALS、S6_FINALIZE_BINDINGS、S6_SIGN、S6_RUNTIME_PROTECTION、S7_CATALOG_UPGRADE）也一起删掉。
 
 需要单独运行一步时（例如某一步被拒绝后重试），在仓库根目录逐步运行，每次一个动作：
 
@@ -34,7 +34,7 @@ S1 之后的动作都由 [run-step.py](run-step.py) 在服务器上以 root 执�
 - 运输目录 `/var/tmp/himawari-__PKT_LABEL__-__PKT_DATE_COMPACT__/packet` 的冻结清单 SHA 与参数相同，清单内每个文件字节不变，批准引用是 `round2/R2-L13/__PKT_LABEL__-__PKT_DATE_COMPACT__/reviewed`。
 - 操作目录 `/opt/himawari/operations/__PKT_LABEL__-__PKT_DATE_COMPACT__` 里由 S1 发布的每个文件仍与冻结包一致。
 - S1 报告 `s1-result.json` 存在且 passed。
-- 除 `S1_COPY_CHECK`、`S2_STOP` 和 `S6_COMPUTER_CHECK` 外，服务必须是 inactive（systemd 报告的“未运行”状态）、MainPID 0（主进程号为 0，即没有主进程）。
+- 除 `S1_COPY_CHECK`、`S2_STOP`、`S6_COMPUTER_CHECK` 和 `S7_HANDOVER` 外，服务必须是 inactive（systemd 报告的“未运行”状态）、MainPID 0（主进程号为 0，即没有主进程）。
 
 每次执行在证据根 `/var/lib/himawari/__PKT_LABEL__-__PKT_DATE_COMPACT__-evidence` 独占写入 `step-<动作>-<时间>-started.json`、标准输出、标准错误和 `-result.json`。共用的文件检查函数在 [packet-common.py](packet-common.py)。维护类动作（`S3_COPY51`、`S7_CONFIG_APPLY`、`S9_SIDECAR_TIDY`、`S9_RAW_RESTORE51`）以生产账号 `himawari-prod` 运行 `maintenance/run-maintenance.mjs`。
 
@@ -59,12 +59,14 @@ S1 之后的动作都由 [run-step.py](run-step.py) 在服务器上以 root 执�
 
 ## 动作表
 
-表里的动作除 `S2_INSPECT` 和各个 `S9_*` 外都在 `deploy.sh` 里，顺序见[用户入口](#用户入口)；`S1_COPY_CHECK` 在停服前核对数据副本能被新版本读通，`S2_INSPECT` 和各个 `S9_*` 只在需要时单独运行。
+表里的动作除 `S2_INSPECT` 和各个 `S9_*` 外都在 `deploy.sh` 里，顺序见[用户入口](#用户入口)；`S2_INSPECT` 和各个 `S9_*` 只在需要时单独运行。
 
 | 动作 | 效果 |
 | --- | --- |
 | `S1_TRANSPORT` | 传输整个冻结包到独占上传目录并读回。 |
 | `S1_INSTALL` | 发布运输目录、操作目录和证据根，安装新版本。 |
+| `S1_COPY_CHECK` | 旧版本照常服务时，在数据库副本上跑这次的迁移，核对内容没变、新版本能打开，并核对正在服务的旧版本能继续用迁移后的库；没有迁移就跳过。见 [copy-check.mjs](../maintenance/copy-check.mjs)，结果是 `s1-copy-check.json`。 |
+| `S7_HANDOVER` | 新版本热身待命，再从旧版本手里接过数据库并开始服务，见 [S7-handover.py](../systemd/S7-handover.py)。退出码：0 换好了；10 这次不能交接，走停服的旧步骤；11 没换，旧版本还在服务；12 新版本不健康，已交回旧版本。 |
 | `S2_STOP` | 保存原配置、unit（systemd 系统服务定义文件）、快照和启动证明，停止第十一次部署的服务，确认没有残留的服务进程。 |
 | `S3_COPY51` | 以生产账号持锁原样复制 Schema 56 数据库和加密 Payload（加密保存的对话内容文件），作为唯一恢复点 `__PKT_LABEL__-__PKT_DATE_COMPACT__-raw-schema56`；证据是 `s3-copy-before56.json` 和 `s3-copy-after56.json`。 |
 | `S6_COMPUTER_CHECK` | 以 root 运行 [S6-computer-check.mjs](../acceptance/S6-computer-check.mjs)：经正在运行的每人一台电脑服务，用两台检查专用的电脑核对能跑命令、跑在 gVisor 里、文件在两次调用之间保留、两台电脑互相看不到文件、没给可访问网站时上不了网，再把新版本目录挂进电脑，用新版本的编程工具程序写读一个文件。合并前 `.github/workflows/user-computer.yml` 在真 Docker 和 gVisor 上跑同一个脚本。 |

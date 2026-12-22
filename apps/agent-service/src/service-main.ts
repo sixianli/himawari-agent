@@ -103,6 +103,7 @@ import {
   readAccountDeletion,
   readAuthorityFile,
   readGmailAccount,
+  readMigrationRehearsal,
   readRestrictedExecutionTokenFile,
   readRestrictedPrivateKeyPem,
   readWorkerServiceBootBinding,
@@ -1168,6 +1169,14 @@ export async function startTenantRuntime(
       standby: input.standby === true,
       stateRoot: configuration.stateRoot,
       databasePath: path.join(layout.data, "product.sqlite"),
+      migrationRehearsal: () => readMigrationRehearsal(layout),
+      onMigrated: (applied) =>
+        writeServiceDiagnostic(output, {
+          component: "agent-service",
+          event: "startup.migrated",
+          migrations: applied.map(({ id }) => id),
+          runMs: Math.round(applied.reduce((sum, { milliseconds }) => sum + milliseconds, 0)),
+        }),
       ...(input.shared?.extraReadThreadBudget
         ? { extraReadThreadBudget: input.shared.extraReadThreadBudget }
         : {}),
@@ -4015,6 +4024,12 @@ export async function startTenantRuntime(
         ...(modelComposition.composition.generateTitle
           ? { generateTitle: modelComposition.composition.generateTitle }
           : {}),
+        onIdleCompaction: (observation) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "compaction.idle",
+            ...observation,
+          }),
         onCacheKeepaliveFailure: (error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -4588,6 +4603,11 @@ export async function startTenantRuntime(
             component: "agent-service",
             ...warning,
           }),
+        pauseCompaction: () =>
+          runs?.cacheKeepalive.pauseCompaction() ?? {
+            stillWriting: () => false,
+            end: () => undefined,
+          },
         cancelRun: async (input) => {
           if (!runs) throw new Error("RUN_COORDINATOR_UNAVAILABLE");
           if (await runs.background?.cancel(input.runId)) return;

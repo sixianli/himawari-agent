@@ -8,7 +8,7 @@
 ## 一、请求怎样排
 
 1. 顺序是工具定义 → 系统提示 → 历史 → 最后一条用户消息，固定的在前、会变的在后。
-2. 每轮会变的值（时间、本轮记忆、本轮资料、工具状态、运行环境说明）只放在最后一条用户消息里；系统提示和工具定义里不出现时间、路径、服务商名、额度、版本号、哈希这类值。时间每轮都附；其余每种资料在这一代（两次压缩之间）里附过、内容没变就不再附，说明这条规矩的文字放在系统提示里，不在每轮的资料块里重复（[ADR 0361](../../docs/adr/0361-each-round-attaches-only-new-or-changed-material-and-old-recalled-conversations-shrink-at-clearing.md)）。
+2. 每轮会变的值（时间、本轮记忆、本轮资料、工具状态、运行环境说明）只放在最后一条用户消息里；系统提示和工具定义里不出现时间、路径、服务商名、额度、版本号、哈希这类值。时间每轮都附；其余每种资料在这一代（两次压缩之间）里附过、内容没变就不再附（运行环境说明按【】小节比，只附变了的小节），说明这条规矩的文字放在系统提示里，不在每轮的资料块里重复（[ADR 0361](../../docs/adr/0361-each-round-attaches-only-new-or-changed-material-and-old-recalled-conversations-shrink-at-clearing.md)）。
 3. 要告诉模型新情况，追加一条消息，不改系统提示。设备感知到的内容只作为 `perception_read` 的工具结果追加在末尾。
 
 <a id="rules"></a>
@@ -36,7 +36,7 @@
 
 11. 必须缩短历史时集中做、少做，并在 ADR 里写明；值不值得压缩比较总输入费用，不只看命中率。
 12. 压缩请求沿用原对话的系统提示和工具，只在末尾追加总结指令。
-13. 清理旧工具结果要成批、少做、能取回原文。
+13. 清理旧工具结果要成批、少做、能取回原文；旧轮自动找回的以前对话随同一次清理换成短条，不单独清（[ADR 0361](../../docs/adr/0361-each-round-attaches-only-new-or-changed-material-and-old-recalled-conversations-shrink-at-clearing.md)）。模型还没读过的结果不清。
 
 <a id="side-calls"></a>
 ## 六、后台调用

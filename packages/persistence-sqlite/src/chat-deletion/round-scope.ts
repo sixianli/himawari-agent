@@ -7,7 +7,7 @@ export function readRoundScope(
   database: Database.Database,
   input: ChatDeletionSelection,
 ): RoundScope | undefined {
-  const listed = (sql: string, values: readonly string[]) =>
+  const listed = (sql: string, values: readonly unknown[]) =>
     database.prepare(sql).all({
       ownerId: input.ownerId,
       agentId: input.agentId,
@@ -111,10 +111,38 @@ export function readRoundScope(
   ) as { threadId: string; sequence: number }[])
     if (!removed.has(threadId))
       sequences.set(threadId, [...(sequences.get(threadId) ?? []), Number(sequence)]);
+  const quotedIn = listed(
+    `SELECT copy.run_id AS runId, message.thread_id AS threadId, min(message.sequence) AS first
+    FROM run_payload_artifacts copy LEFT JOIN thread_messages message ON message.run_id = copy.run_id
+    WHERE copy.owner_id = @ownerId AND copy.agent_id = @agentId
+      AND copy.purpose = 'runtime_history'
+      AND copy.payload_ref IN (SELECT value FROM json_each(@values))
+    GROUP BY copy.run_id, message.thread_id`,
+    input.copyRefs ?? [],
+  ) as { runId: string; threadId: string | null; first: number | null }[];
+  const historyFrom = new Map<string, number>();
+  for (const { threadId, first } of [
+    ...[...sequences].map(([threadId, found]) => ({ threadId, first: Math.min(...found) })),
+    ...quotedIn.flatMap(({ threadId, first }) =>
+      threadId === null || first === null || removed.has(threadId) ? [] : [{ threadId, first }],
+    ),
+  ])
+    historyFrom.set(threadId, Math.min(first, historyFrom.get(threadId) ?? first));
+  const laterInThreads = listed(
+    `SELECT DISTINCT message.run_id AS id FROM json_each(@values) place JOIN thread_messages message
+      ON message.thread_id = place.value ->> 'threadId'
+        AND message.sequence >= place.value ->> 'first'
+    WHERE message.owner_id = @ownerId AND message.agent_id = @agentId
+      AND message.run_id IS NOT NULL`,
+    [...historyFrom].map(([threadId, from]) => ({ threadId, first: from })),
+  ) as { id: string }[];
+  const laterRunIds = [
+    ...new Set([...laterInThreads.map(({ id }) => id), ...quotedIn.map(({ runId }) => runId)]),
+  ].filter((id) => !runs.has(id));
   const states = listed(
     `SELECT id, status FROM runs WHERE owner_id = @ownerId AND agent_id = @agentId
       AND id IN (SELECT value FROM json_each(@values))`,
-    [...runs],
+    [...runs, ...laterRunIds],
   ) as { id: string; status: string }[];
   const visible = database
     .prepare(
@@ -137,6 +165,7 @@ export function readRoundScope(
     elsewhere: [...sequences]
       .filter(([threadId]) => threadId !== first.threadId)
       .map(([threadId, found]) => ({ threadId, sequences: found })),
+    laterRunIds: laterRunIds.sort(),
     unfinishedRunIds: states
       .filter(({ status }) => !FINISHED.has(status))
       .map(({ id }) => id)

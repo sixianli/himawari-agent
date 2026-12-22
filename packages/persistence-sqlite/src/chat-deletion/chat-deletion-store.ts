@@ -36,6 +36,7 @@ import {
 } from "./rebuild-ranges.ts";
 import { readRoundScope } from "./round-scope.ts";
 import {
+  type BundledRows,
   type DetachedReference,
   type RowBundle,
   RowBundleStore,
@@ -70,6 +71,15 @@ const DELETED_LABEL = JSON.stringify({
   en: "Content deleted with the chat",
   ja: "内容はチャットと一緒に削除されました",
 });
+
+const COPY_TABLES = new Set(["run_payload_artifacts", "trace_events"]);
+
+const HISTORY_TABLES = new Set([
+  "conversation_heads",
+  "conversation_segments",
+  "conversation_items",
+  "conversation_covered_runs",
+]);
 
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
@@ -123,6 +133,36 @@ export class ChatDeletionStore {
     return { scope, bundle, digest };
   }
 
+  possibleCopies(input: ChatDeletionSelection): readonly string[] {
+    return this.#database.transaction(() => {
+      const scope = this.scope(input);
+      return this.#database
+        .prepare(
+          `SELECT ref FROM (
+            SELECT payload_ref AS ref, run_id AS runId FROM run_payload_artifacts
+            WHERE owner_id = @ownerId AND agent_id = @agentId AND created_at >= @since
+              AND (purpose IN ('trace', 'worker_result') OR (purpose = 'runtime_history'
+                AND run_id NOT IN (SELECT value FROM json_each(@later))))
+            UNION SELECT payload_ref, run_id FROM trace_events
+            WHERE owner_id = @ownerId AND agent_id = @agentId AND recorded_at >= @since
+              AND payload_ref IS NOT NULL
+          ) WHERE runId NOT IN (SELECT value FROM json_each(@deleted))
+          UNION SELECT ref FROM payloads
+          WHERE owner_id = @ownerId AND agent_id = @agentId AND created_at >= @since
+            AND ref >= 'conversation-recall:' AND ref < 'conversation-recall;'
+          ORDER BY ref`,
+        )
+        .pluck()
+        .all({
+          ownerId: input.ownerId,
+          agentId: input.agentId,
+          since: this.#saidBetween(scope).from,
+          later: JSON.stringify(scope.laterRunIds),
+          deleted: JSON.stringify(scope.runIds),
+        }) as string[];
+    })();
+  }
+
   #gather(input: CollectRoundsInput): CollectedRounds & { readonly sealed: SealedRounds } {
     return this.#database.transaction(() => {
       const scope = this.scope(input);
@@ -153,7 +193,7 @@ export class ChatDeletionStore {
       const bundle = JSON.stringify(sealed);
       const digest = createHash("sha256")
         .update(bundle)
-        .update(JSON.stringify([input.memories, input.files]))
+        .update(JSON.stringify([input.memories, input.files, input.copyRefs ?? []]))
         .digest("hex");
       return { scope, sealed, bundle, digest };
     })();
@@ -205,7 +245,8 @@ export class ChatDeletionStore {
           WHERE id IN (SELECT value FROM json_each(?))`,
         )
         .run(input.deletionId, JSON.stringify(scope.messageIds));
-      const mentioned = this.#payloadRefs(sealed, input.files.payloadRefs);
+      const copies = this.#copiesOf(input, scope);
+      const mentioned = this.#payloadRefs(sealed, [...input.files.payloadRefs, ...copies]);
       this.#recordMemories(input);
       this.#recordFiles(input);
       this.#markSources(scope.messageIds, 1);
@@ -223,7 +264,7 @@ export class ChatDeletionStore {
       const mark = this.#database.prepare(
         "UPDATE payloads SET lifecycle_state = 'trashed' WHERE ref = ?",
       );
-      const used = this.#stillUsed(mentioned);
+      const used = this.#stillUsed(mentioned, new Set(copies));
       for (const ref of mentioned) {
         if (used.has(ref) || keptUploadUses(this.#database, ref)) continue;
         hold.run(input.deletionId, ref);
@@ -253,17 +294,21 @@ export class ChatDeletionStore {
       this.#database
         .prepare(
           `UPDATE payloads SET lifecycle_state = 'active' WHERE ref IN (
-            SELECT payload_ref FROM chat_deletion_payloads WHERE deletion_id = ?)`,
+            SELECT payload_ref FROM chat_deletion_payloads WHERE deletion_id = @deletionId
+            EXCEPT SELECT payload_ref FROM chat_deletion_payloads WHERE deletion_id <> @deletionId)`,
         )
-        .run(input.deletionId);
+        .run({ deletionId: input.deletionId });
       makeRoomForVersions(
         this.#database,
         sealed.rows.tables
           .filter(({ table }) => table === "thread_artifacts")
           .flatMap(({ rows }) => rows),
       );
+      const historyIsWhole = !this.#overlapped(record, input);
       this.#rows.restore({
-        tables: sealed.rows.tables,
+        tables: sealed.rows.tables
+          .filter(({ table }) => historyIsWhole || !HISTORY_TABLES.has(table))
+          .map((bundled) => this.#withoutPurgedCopies(bundled)),
         detached: [...sealed.rows.detached, ...sealed.cleared, ...sealed.quotes],
       });
       for (const title of sealed.titles) this.#setTitle(title);
@@ -304,6 +349,7 @@ export class ChatDeletionStore {
         .prepare("DELETE FROM chat_deletion_files WHERE deletion_id = ?")
         .run(input.deletionId);
       const remove = this.#database.prepare("DELETE FROM payloads WHERE ref = ?");
+      this.#letGoOfCopies(held);
       for (const ref of held) remove.run(ref);
       for (const ref of forgotten) this.#detach(ref);
       const used = this.#stillUsed(forgotten);
@@ -668,6 +714,47 @@ export class ChatDeletionStore {
     return [...refs];
   }
 
+  #withoutPurgedCopies({ table, rows }: BundledRows): BundledRows {
+    if (!COPY_TABLES.has(table)) return { table, rows };
+    const here = new Set(
+      this.#database
+        .prepare("SELECT ref FROM payloads WHERE ref IN (SELECT value FROM json_each(?))")
+        .pluck()
+        .all(JSON.stringify(rows.map((row) => row["payload_ref"]))) as string[],
+    );
+    const gone = (row: StoredRow) =>
+      row["payload_ref"] !== null && !here.has(String(row["payload_ref"]));
+    return {
+      table,
+      rows:
+        table === "trace_events"
+          ? rows.map((row) => (gone(row) ? { ...row, payload_ref: null } : row))
+          : rows.filter((row) => !gone(row)),
+    };
+  }
+
+  #letGoOfCopies(refs: readonly string[]): void {
+    const wanted = JSON.stringify(refs);
+    this.#database
+      .prepare(
+        `DELETE FROM chat_deletion_payloads
+        WHERE payload_ref IN (SELECT value FROM json_each(?))`,
+      )
+      .run(wanted);
+    this.#database
+      .prepare(
+        `DELETE FROM run_payload_artifacts
+        WHERE payload_ref IN (SELECT value FROM json_each(?))`,
+      )
+      .run(wanted);
+    this.#database
+      .prepare(
+        `UPDATE trace_events SET payload_ref = NULL
+        WHERE payload_ref IN (SELECT value FROM json_each(?))`,
+      )
+      .run(wanted);
+  }
+
   #detach(ref: string): void {
     for (const { table, column, required } of this.#referenceColumns()) {
       if (required === 1) continue;
@@ -782,23 +869,32 @@ export class ChatDeletionStore {
   #laterHistory(input: ChatDeletionSelection, scope: RoundScope, table: string): RowSelection {
     return {
       table,
-      where: `owner_id = ? AND agent_id = ? AND run_id IN (
-        SELECT message.run_id FROM json_each(?) place JOIN thread_messages message
-          ON message.thread_id = place.value ->> 'threadId'
-            AND message.sequence >= place.value ->> 'first'
-        WHERE message.run_id IS NOT NULL
-      )`,
-      parameters: [
-        input.ownerId,
-        input.agentId,
-        JSON.stringify(
-          this.#places(scope).map(({ threadId, sequences }) => ({
-            threadId,
-            first: Math.min(...sequences),
-          })),
-        ),
-      ],
+      where: `owner_id = ? AND agent_id = ? AND run_id IN (SELECT value FROM json_each(?))`,
+      parameters: [input.ownerId, input.agentId, JSON.stringify(scope.laterRunIds)],
     };
+  }
+
+  #overlapped(record: ChatDeletionRecord, scope: ChatDeletionScope): boolean {
+    return (
+      this.#database
+        .prepare(
+          `SELECT 1 FROM chat_deletions WHERE owner_id = ? AND agent_id = ? AND id <> ?
+            AND (state = 'trashed' OR (state = 'purged' AND settled_at >= ?)) LIMIT 1`,
+        )
+        .get(scope.ownerId, scope.agentId, record.id, record.requestedAt) !== undefined
+    );
+  }
+
+  #copiesOf(input: ChatDeletionSelection, scope: RoundScope): readonly string[] {
+    const inLaterHistory = this.#database
+      .prepare(
+        `SELECT payload_ref FROM run_payload_artifacts
+        WHERE owner_id = ? AND agent_id = ? AND run_id IN (SELECT value FROM json_each(?))
+          AND (purpose = 'runtime_history' OR operation_key LIKE 'compaction:%')`,
+      )
+      .pluck()
+      .all(input.ownerId, input.agentId, JSON.stringify(scope.laterRunIds)) as string[];
+    return [...new Set([...inLaterHistory, ...(input.copyRefs ?? [])])];
   }
 
   #clearedColumns(input: ChatDeletionSelection, scope: RoundScope): readonly DetachedReference[] {
@@ -893,7 +989,10 @@ export class ChatDeletionStore {
       .all(JSON.stringify([...texts])) as string[];
   }
 
-  #stillUsed(refs: readonly string[]): ReadonlySet<string> {
+  #stillUsed(
+    refs: readonly string[],
+    copies: ReadonlySet<string> = new Set(),
+  ): ReadonlySet<string> {
     const used = new Set<string>();
     if (refs.length === 0) return used;
     const wanted = JSON.stringify(refs);
@@ -915,7 +1014,8 @@ export class ChatDeletionStore {
         )
         .pluck()
         .iterate(wanted) as IterableIterator<string>;
-      for (const ref of found) used.add(ref);
+      const holdsCopies = COPY_TABLES.has(table);
+      for (const ref of found) if (!holdsCopies || !copies.has(ref)) used.add(ref);
     }
     return used;
   }

@@ -8,7 +8,10 @@ import {
   CHAT_CONTEXT_MATERIAL_MARKER,
   CHAT_MATERIAL_NOW_EMPTY,
   CHAT_OWNER_RULES_MARKER,
+  CONVERSATION_RECALL_TURN,
   type PromptEntry,
+  RECALLED_CONVERSATIONS_CLEARED,
+  renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import { CONTEXT_MARKER_PREFIXES, contextBlockMarker } from "./runtime-environment-block.js";
 
@@ -16,20 +19,23 @@ type ContextBlock = RuntimeProjection["contextBlocks"][number];
 
 const CONTEXT_OPEN = "<himawari-context>\n";
 const CONTEXT_CLOSE = "\n</himawari-context>\n";
+const RECALLED_KIND: ContextBlock["kind"] = "conversation-recall";
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function textOf(item: unknown): string | undefined {
+  return record(item) && item["type"] === "text" && typeof item["text"] === "string"
+    ? item["text"]
+    : undefined;
 }
 
 function userTexts(message: Record<string, unknown>): string[] {
   const content = message["content"];
   if (typeof content === "string") return [content];
   if (!Array.isArray(content)) return [];
-  return content.flatMap((item) =>
-    record(item) && item["type"] === "text" && typeof item["text"] === "string"
-      ? [item["text"]]
-      : [],
-  );
+  return content.flatMap((item) => textOf(item) ?? []);
 }
 
 function generationStart(messages: readonly unknown[]): number {
@@ -132,4 +138,74 @@ export function materialToAttach(
     return last === notice ? [] : [notice];
   });
   return [...sent.filter((text) => attached.get(identityOf(text)) !== text), ...emptied];
+}
+
+function recalledTurnHeads(block: string): string[] {
+  const literals = CONVERSATION_RECALL_TURN.segments.flatMap((segment) =>
+    segment.kind === "text" ? [segment.text] : [],
+  );
+  const [open = "", ...rest] = literals;
+  const close = rest.at(-1) ?? "";
+  return block.split("\n").flatMap((line) => {
+    if (!line.startsWith(open) || !line.endsWith(close)) return [];
+    let from = open.length;
+    for (const literal of rest) {
+      const at = line.indexOf(literal, from + 1);
+      if (at < 0) return [];
+      from = at + literal.length;
+    }
+    return from === line.length ? [line.slice(open.length, line.length - close.length)] : [];
+  });
+}
+
+export interface RecalledConversations {
+  readonly sent: string;
+  readonly note: string;
+}
+
+function recalledIn(text: string): RecalledConversations | undefined {
+  const segment = contextSegment(text);
+  if (segment === undefined) return undefined;
+  for (const sent of blocksIn(segment)) {
+    const identity = identityOf(sent);
+    if (kindOf(identity) !== RECALLED_KIND) continue;
+    const heads = recalledTurnHeads(sent);
+    if (heads.length === 0) return undefined;
+    const turns = heads.join("；");
+    return {
+      sent,
+      note: `${identity}\n${renderPrompt(RECALLED_CONVERSATIONS_CLEARED, { turns })}`,
+    };
+  }
+  return undefined;
+}
+
+export function recalledConversations(message: unknown): RecalledConversations | undefined {
+  if (!record(message) || message["role"] !== "user") return undefined;
+  for (const text of userTexts(message)) {
+    const recalled = recalledIn(text);
+    if (recalled) return recalled;
+  }
+  return undefined;
+}
+
+function withRecallNote(text: string): string {
+  const recalled = recalledIn(text);
+  if (!recalled) return text;
+  const at = text.indexOf(recalled.sent);
+  return `${text.slice(0, at)}${recalled.note}${text.slice(at + recalled.sent.length)}`;
+}
+
+export function clearRecalledConversations<T>(message: T): T {
+  if (!record(message)) return message;
+  const content = message["content"];
+  if (typeof content === "string") return { ...message, content: withRecallNote(content) };
+  if (!Array.isArray(content)) return message;
+  return {
+    ...message,
+    content: content.map((item) => {
+      const text = textOf(item);
+      return text === undefined ? item : { ...item, text: withRecallNote(text) };
+    }),
+  };
 }

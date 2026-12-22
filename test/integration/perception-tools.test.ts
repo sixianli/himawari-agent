@@ -343,6 +343,25 @@ describe("[iOS-5] perception_read reads what the devices recorded", () => {
       expect(unproduced.value.availableKinds).toContain("location.visit");
     }
   });
+
+  it("still reads what was shared before sharing went to the chat, by its kind and by its sense, without offering that kind", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    const shared = page(h, "以前分享的网页正文", 60);
+    await ingest(h, client, [shared]);
+    await addRun(h, "run-owner", "user_message");
+    const { read } = setup(h);
+    for (const kinds of [["web.page"], ["reading"], undefined]) {
+      const result = await read("run-owner", { ...DAY, ...(kinds ? { kinds } : {}) });
+      expect(result.value.records.map(({ id, kind }) => ({ id, kind }))).toEqual([
+        { id: shared.id, kind: "web.page" },
+      ]);
+    }
+    const { availableKinds } = (await read("run-owner", { ...DAY, kinds: ["smell"] })).value;
+    expect(availableKinds).toContain("message.text");
+    expect(availableKinds).not.toContain("web.page");
+    expect(availableKinds).not.toContain("share.item");
+  });
 });
 
 describe("[iOS-5] device_action describes what is possible and refuses what is not", () => {

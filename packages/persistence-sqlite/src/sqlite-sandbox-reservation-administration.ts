@@ -19,10 +19,10 @@ import {
 } from "@himawari-agent/execution-contracts";
 import BetterSqlite3 from "better-sqlite3";
 import {
-  bundledSchemaFingerprint,
+  assertWritableSchema,
+  bundledMigrationIdentities,
   LATEST_MIGRATION_SEQUENCE,
   readMigrationLedger,
-  readSchemaIdentity,
 } from "./migration-engine.ts";
 import { RUN_RESOURCES_RELEASED_SQL } from "./sqlite-run-resource-guard.ts";
 import { appendThreadGatewayEventInTransaction } from "./sqlite-thread-operations.ts";
@@ -307,15 +307,18 @@ export class SqliteSandboxReservationAdministration {
     const minimum = Number(metadata.find((row) => row.key === "minimum_writer_sequence")?.value);
     if (
       current < SANDBOX_RESERVATION_ADMIN_FIRST_SCHEMA ||
-      current > LATEST_MIGRATION_SEQUENCE ||
       ledger.length !== current ||
       ledger.some((row, index) => row.sequence !== index + 1) ||
       declared !== current ||
-      minimum !== current ||
-      (writing && current !== LATEST_MIGRATION_SEQUENCE) ||
-      (writing && readSchemaIdentity(database).fingerprint !== bundledSchemaFingerprint())
+      !(minimum >= 1 && minimum <= Math.min(current, LATEST_MIGRATION_SEQUENCE))
     )
       fail(SANDBOX_RESERVATION_ADMIN_ERROR_CODES.SCHEMA_UNSUPPORTED);
+    if (writing)
+      try {
+        assertWritableSchema(database, LATEST_MIGRATION_SEQUENCE, bundledMigrationIdentities());
+      } catch {
+        fail(SANDBOX_RESERVATION_ADMIN_ERROR_CODES.SCHEMA_UNSUPPORTED);
+      }
     return current;
   }
 

@@ -603,8 +603,7 @@ export function migrationContentState(database) {
   return { ...collectTidyState(database), releaseReceipts: rows(database, "SELECT environment_id AS environmentId,basis,stop_fence AS stopFence,accepted_at AS acceptedAt,proof_json AS proofJson,authority_json AS authorityJson FROM execution_environment_release_receipts ORDER BY environment_id", []) };
 }
 
-export function readMigrationContent(prefix = newPrefix, database = fixed.database) {
-  const opened = openRecoveryReadonly(prefix, database, fixed.uid);
+function migrationContentOf(opened) {
   try {
     opened.exec("BEGIN");
     const state = migrationContentState(opened);
@@ -615,9 +614,17 @@ export function readMigrationContent(prefix = newPrefix, database = fixed.databa
   }
 }
 
+export function readMigrationContent(prefix = newPrefix, database = fixed.database) {
+  return migrationContentOf(openRecoveryReadonly(prefix, database, fixed.uid));
+}
+
+export function readCopiedMigrationContent(database) {
+  return migrationContentOf(openLenientReadonly(database, fixed.uid));
+}
+
 export function verifyMigrationTransition(before, after) {
   const changed = (detail) => failTidy("__PKT_LABEL_UPPER___MAINTENANCE_MIGRATION_CONTENT_CHANGED", detail);
-  if (after.schema.current !== targetSchema || after.schema.minimumWriter !== targetSchema) changed({ section: "schema", before: before.schema, after: after.schema });
+  if (after.schema.current !== targetSchema || !(after.schema.minimumWriter >= before.schema.minimumWriter && after.schema.minimumWriter <= targetSchema)) changed({ section: "schema", before: before.schema, after: after.schema });
   if (after.ledger.length !== before.ledger.length + migrationExpectedLedger.length) changed({ section: "ledgerLength", beforeLength: before.ledger.length, afterLength: after.ledger.length });
   for (let index = 0; index < before.ledger.length; index += 1) if (canonicalJson(after.ledger[index]) !== canonicalJson(before.ledger[index])) changed({ section: "ledgerRow", sequence: index + 1, before: before.ledger[index], after: after.ledger[index] });
   const applied = after.ledger.slice(before.ledger.length);
@@ -646,7 +653,7 @@ export async function migrateDatabase(options) {
   options.requireStopped();
   for (const suffix of ["-wal", "-shm", "-journal"]) if (present(`${database}${suffix}`)) failTidy("__PKT_LABEL_UPPER___MAINTENANCE_MIGRATE_SIDECAR_PRESENT", { path: `${database}${suffix}` });
   const before = options.collectContent();
-  if (before.schema.current !== currentSchema || before.schema.minimumWriter !== currentSchema || before.ledger.length !== currentSchema) failTidy("__PKT_LABEL_UPPER___MAINTENANCE_MIGRATION_SCHEMA_INVALID", { schema: before.schema, ledgerLength: before.ledger.length });
+  if (before.schema.current !== currentSchema || !(before.schema.minimumWriter > 0 && before.schema.minimumWriter <= currentSchema) || before.ledger.length !== currentSchema) failTidy("__PKT_LABEL_UPPER___MAINTENANCE_MIGRATION_SCHEMA_INVALID", { schema: before.schema, ledgerLength: before.ledger.length });
   const migrate = await options.runMigrate();
   const result = migrate?.result;
   if (result?.currentSequence !== targetSchema) failTidy("__PKT_LABEL_UPPER___MAINTENANCE_MIGRATION_SCHEMA_INVALID", { result });

@@ -780,10 +780,17 @@ describe("[R2-L4][prod-sandbox-D2-admin] offline reservation administration", ()
       expect(
         database.prepare("SELECT max(sequence) FROM schema_migration_ledger").pluck().get(),
       ).toBe(LATEST_MIGRATION_SEQUENCE);
-      expect(database.prepare("SELECT key,value FROM schema_metadata ORDER BY key").all()).toEqual([
-        { key: "current_sequence", value: String(LATEST_MIGRATION_SEQUENCE) },
-        { key: "minimum_writer_sequence", value: String(LATEST_MIGRATION_SEQUENCE) },
-      ]);
+      const metadata = Object.fromEntries(
+        (
+          database.prepare("SELECT key,value FROM schema_metadata ORDER BY key").all() as {
+            key: string;
+            value: string;
+          }[]
+        ).map(({ key, value }) => [key, Number(value)]),
+      );
+      expect(Object.keys(metadata)).toEqual(["current_sequence", "minimum_writer_sequence"]);
+      expect(metadata["current_sequence"]).toBe(LATEST_MIGRATION_SEQUENCE);
+      expect(metadata["minimum_writer_sequence"]).toBeGreaterThan(49);
     });
     const listed = await inspect(f);
     const confirmed = await cli(confirmArgs(f, listed.digest));

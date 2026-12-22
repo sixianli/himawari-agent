@@ -21,8 +21,12 @@ export const CHAT_TURN_MATERIAL_RULES = fixedPrompt({
 
 export const CHAT_MATERIAL_NOW_EMPTY = fixedPrompt({
   id: "chat.turn.material-now-empty",
-  purpose: "一种常驻资料（用户的要求、近期安排等）这一轮已经没有了：说明之前附上的那份作废",
-  usedBy: ["packages/runtime-pi/src/turn-material.ts"],
+  purpose:
+    "一种常驻资料（用户的要求、近期安排、运行环境说明的一个小节等）这一轮已经没有了：说明之前附上的那份作废",
+  usedBy: [
+    "packages/runtime-pi/src/runtime-environment-block.ts",
+    "packages/runtime-pi/src/turn-material.ts",
+  ],
   layer: "last-user-message",
   output: "free-text",
   text: "（这一项现在已经没有内容，之前附上的那份已作废）",
@@ -78,6 +82,16 @@ export const CHAT_RUNTIME_ENVIRONMENT_MARKER = fixedPrompt({
   layer: "last-user-message",
   output: "free-text",
   text: "[Himawari 运行环境说明：由本系统生成，在附上新的一份之前约束本轮的工具使用]",
+});
+
+export const CHAT_RUNTIME_ENVIRONMENT_CHANGES_MARKER = fixedPrompt({
+  id: "chat.turn.runtime-environment-changes-marker",
+  purpose:
+    "只附运行环境说明里变了的小节时，前面的标记：说明没附上的小节照旧有效（ADR 0387 决定 5）",
+  usedBy: ["packages/runtime-pi/src/runtime-environment-block.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "[Himawari 运行环境说明的变化：由本系统生成，只附有变化的小节，约束本轮的工具使用；没附上的小节照最近附上的那份]",
 });
 
 export const CHAT_MEMORY_SNAPSHOT_MARKER = fixedPrompt({
@@ -381,6 +395,20 @@ export const TOOL_RESULT_CLEARED_PLACEHOLDER = templatePrompt({
     text(" 的结果已从上下文清理，编号 "),
     slot("toolCallId"),
     text("。需要原文时用 tool_result_get 按这个编号取回]"),
+  ],
+});
+
+export const RECALLED_CONVERSATIONS_CLEARED = templatePrompt({
+  id: "runtime.recalled-conversations-cleared.placeholder",
+  purpose:
+    "清理较早的工具结果时，旧轮自动找回的以前对话原话一起换成这一行：写明当时找回了哪几段，按对话编号和序号用 conversation_open 再打开（ADR 0361 决定 4）",
+  usedBy: ["packages/runtime-pi/src/turn-material.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("[这一轮自动找回的以前对话原话已从上下文清理，当时找回的是："),
+    slot("turns"),
+    text("。需要原话时用 conversation_open 传对话编号和序号再打开]"),
   ],
 });
 

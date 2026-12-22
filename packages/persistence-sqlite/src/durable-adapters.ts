@@ -1651,6 +1651,7 @@ export class SqliteDurableAdapters {
     return Object.freeze<ChatDeletionStorePort>({
       rounds: (input) => this.context.read("chatDeletion.rounds", input),
       evidence: (input) => this.context.read("chatDeletion.evidence", input),
+      possibleCopies: (input) => this.context.read("chatDeletion.possibleCopies", input),
       collect: (input) => this.context.read("chatDeletion.collect", input),
       trash: (input) => this.context.write("chatDeletion.trash", input),
       restore: (input) => this.context.write("chatDeletion.restore", input),
@@ -1728,6 +1729,8 @@ export class SqliteDurableAdapters {
           limit,
         }),
       readContextSnapshot: (query) => this.context.read("thread.readContextSnapshot", { query }),
+      readLatestRuntimeHistory: (ownerId, agentId, threadId) =>
+        this.context.read("thread.readLatestRuntimeHistory", { ownerId, agentId, threadId }),
       readCommittedMessagesByIds: (query) =>
         this.context.read("thread.readCommittedMessagesByIds", { query }),
       listRunAnswers: (query) => this.context.read("thread.listRunAnswers", { query }),

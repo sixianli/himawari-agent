@@ -55,6 +55,7 @@ export interface ChatDeletionScope {
 
 export interface ChatDeletionSelection extends ChatDeletionScope {
   readonly messageIds: readonly string[];
+  readonly copyRefs?: readonly string[];
 }
 
 export interface ChatRoundStart {
@@ -74,6 +75,7 @@ export interface RoundScope {
     readonly threadId: string;
     readonly sequences: readonly number[];
   }[];
+  readonly laterRunIds: readonly string[];
   readonly unfinishedRunIds: readonly string[];
   readonly roundCount: number;
 }
@@ -132,6 +134,7 @@ export interface ChatDeletionFileMove {
 export interface ChatDeletionStorePort {
   rounds(input: ChatDeletionScope & { readonly until: string }): Promise<readonly ChatRoundStart[]>;
   evidence(input: ChatDeletionSelection): Promise<ChatDeletionEvidence>;
+  possibleCopies(input: ChatDeletionSelection): Promise<readonly string[]>;
   collect(input: CollectRoundsInput): Promise<CollectedRounds>;
   trash(input: TrashRoundsInput): Promise<ChatDeletionRecord>;
   restore(

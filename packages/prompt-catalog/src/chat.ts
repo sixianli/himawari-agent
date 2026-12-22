@@ -173,11 +173,15 @@ export const CHAT_CAPABILITIES_SANDBOX_OFFLINE = fixedPrompt({
 
 export const CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT = fixedPrompt({
   id: "chat.capabilities.runtime-environment",
-  purpose: "告诉模型工作目录、可用命令、联网能力在最后一条消息的运行环境说明里，并且同样有约束力",
-  usedBy: ["apps/agent-service/src/production-run-policy.ts"],
+  purpose:
+    "告诉模型工作目录、可用命令、联网能力在最后一条消息的运行环境说明里、同样有约束力，变了只附变了的小节（ADR 0387 决定 5）；冻结的系统提示里有这一条，程序才按小节附",
+  usedBy: [
+    "apps/agent-service/src/production-run-policy.ts",
+    "packages/runtime-pi/src/pi-runtime-adapter.ts",
+  ],
   layer: "system",
   output: "free-text",
-  text: "- 工作目录、可用命令、联网能力见最近附上的运行环境说明（附在某一轮最后一条消息里，内容没变时不重复附上）。那份说明由本系统生成，和本规则一样约束本轮的工具使用。它只在对话第一轮、内容有变化时和压缩之后附上，最近附上的那份一直有效。",
+  text: "- 工作目录、可用命令、联网能力见运行环境说明（附在某一轮最后一条消息里）。它由本系统生成，和本规则一样约束本轮的工具使用。对话第一轮和压缩之后整份附上，之后只附有变化的小节：小节用开头【】里的名字区分，开头没有【】的那一节写工作目录、可用命令和联网能力。每个小节以最近附上的为准，没再附就是没变，一直有效。",
 });
 
 export const CHAT_CAPABILITIES_SANDBOX_COMMANDS = fixedPrompt({

@@ -9,6 +9,7 @@ import {
   TIMESTAMP_FILE,
   analyzeMigrations,
   checkAgainstApplied,
+  olderReleaseProblems,
   replayAll,
 } from "./migration-conflicts/analyze.mjs";
 
@@ -198,6 +199,35 @@ export function loadEntriesFromCommit(commit) {
   };
 }
 
+export function releaseSourcesMentioning(ref, names, repository = root) {
+  if (names.length === 0) return [];
+  const run = (args) =>
+    execFileSync("git", args, { cwd: repository, encoding: "utf8", maxBuffer: 1 << 28 });
+  const patterns = names.flatMap((name) => ["-e", /^[a-z0-9_]+/u.exec(name)[0]]);
+  let listing;
+  try {
+    listing = run([
+      "grep",
+      "-lwz",
+      ...patterns,
+      ref,
+      "--",
+      ":(glob)apps/*/src/**",
+      ":(glob)packages/*/src/**",
+    ]);
+  } catch (error) {
+    if (error.status === 1) return [];
+    throw error;
+  }
+  return listing
+    .split("\0")
+    .filter(Boolean)
+    .map((object) => ({
+      name: object.slice(object.indexOf(":") + 1),
+      text: run(["show", object]),
+    }));
+}
+
 function main() {
   const commitFlag = process.argv.indexOf("--commit");
   if (commitFlag !== -1) {
@@ -245,7 +275,17 @@ function main() {
   const known = baseFileNames(ref);
   const base = [...legacy, ...stamped.filter((entry) => known.has(entry.file))];
   const added = stamped.filter((entry) => !known.has(entry.file));
-  problems.push(...analyzeMigrations({ base, added, meta: loadMeta(added) }));
+  const meta = loadMeta(added);
+  problems.push(...analyzeMigrations({ base, added, meta }));
+  if (problems.length === 0)
+    problems.push(
+      ...olderReleaseProblems({
+        base,
+        added,
+        meta,
+        sourcesMentioning: (names) => releaseSourcesMentioning(ref, names),
+      }),
+    );
   if (problems.length > 0) {
     for (const problem of problems) console.error(`MIGRATION_CONFLICT ${problem}`);
     process.exit(1);

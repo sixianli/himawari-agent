@@ -29,25 +29,37 @@ public struct UIKitImageFitter: ImageFitting {
     }
 }
 
+public struct SharedItems: Sendable {
+    public let contents: [HandoverContent]
+    public let count: Int
+}
+
 public enum SharedItemReader {
-    public static func read(_ items: [NSExtensionItem]) async -> HandoverContent? {
+    public static func read(_ items: [NSExtensionItem], keepingAtMost limit: Int?) async -> SharedItems {
         let providers = items.flatMap { $0.attachments ?? [] }
         let caption = items.compactMap { $0.attributedContentText?.string }.first { !$0.isEmpty }
-        if let page = await firstPage(providers) { return page }
+        if let page = await firstPage(providers) { return SharedItems(contents: [page], count: 1) }
         if let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }),
            let url = await load(URL.self, from: provider, type: .url), !url.isFileURL {
-            return .link(url: url.absoluteString, title: caption)
+            return SharedItems(contents: [.link(url: url.absoluteString, title: caption)], count: 1)
         }
-        if let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }),
-           let image = await imageData(provider) {
-            return .image(data: image.data, mimeType: image.mimeType, name: provider.suggestedName)
+        let pictures = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
+        if !pictures.isEmpty {
+            let kept = limit.map { Array(pictures.prefix($0)) } ?? pictures
+            var images: [HandoverContent] = []
+            for provider in kept {
+                if let image = await imageData(provider) {
+                    images.append(.image(data: image.data, mimeType: image.mimeType, name: provider.suggestedName))
+                }
+            }
+            return SharedItems(contents: images, count: images.count + pictures.count - kept.count)
         }
         if let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) }),
            let text = await load(String.self, from: provider, type: .plainText), !text.isEmpty {
-            return .text(text)
+            return SharedItems(contents: [.text(text)], count: 1)
         }
-        if let caption { return .text(caption) }
-        return nil
+        if let caption { return SharedItems(contents: [.text(caption)], count: 1) }
+        return SharedItems(contents: [], count: 0)
     }
 
     static func firstPage(_ providers: [NSItemProvider]) async -> HandoverContent? {
@@ -123,14 +135,16 @@ open class HandoverHostController: UIViewController {
 
     override open func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .clear
+        view.backgroundColor = .systemBackground
         Task { await load() }
     }
 
     private func load() async {
         nonisolated(unsafe) let items = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
-        let content = await SharedItemReader.read(items)
-        let model = HandoverSheetModel(entry: entry, content: content, sourceApp: nil, desk: HandoverExtension.desk())
+        let desk = HandoverExtension.desk()
+        let limit = await desk?.limits()?.perMessage
+        let shared = await SharedItemReader.read(items, keepingAtMost: limit)
+        let model = HandoverSheetModel(entry: entry, contents: shared.contents, count: shared.count, limit: limit, desk: desk)
         model.onClose = { [weak self] in self?.finish() }
         model.onOpen = { [weak self] url in
             guard let self else { return }
@@ -138,8 +152,7 @@ open class HandoverHostController: UIViewController {
             finish()
         }
         self.model = model
-        let host = UIHostingController(rootView: HandoverSheetScene(model: model).tint(Color.hmText))
-        host.view.backgroundColor = .clear
+        let host = UIHostingController(rootView: HandoverSheet(model: model).tint(Color.hmText))
         addChild(host)
         host.view.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(host.view)

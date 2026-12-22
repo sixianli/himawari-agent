@@ -1,4 +1,4 @@
-import type { Context, Message } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Context, Message } from "@earendil-works/pi-ai";
 import { buildSessionProjection, convertToLlm } from "@earendil-works/pi-coding-agent";
 import {
   COMPACTION_SUMMARY_INSTRUCTION,
@@ -57,9 +57,25 @@ export function fullSummaryContext(input: {
   };
 }
 
-export const COMPACTION_TRIGGER_CAP_TOKENS = 150_000;
+export function summaryReply(
+  reply: AssistantMessage,
+): { readonly summary: string } | { readonly failure: string } {
+  if (reply.stopReason === "error" || reply.stopReason === "aborted")
+    return { failure: reply.errorMessage ?? reply.stopReason };
+  if (reply.stopReason === "length") return { failure: "summary_hit_token_cap" };
+  if (reply.content.some((block) => block.type === "toolCall"))
+    return { failure: "summary_called_a_tool" };
+  const summary = reply.content
+    .flatMap((block) => (block.type === "text" ? [block.text] : []))
+    .join("")
+    .trim();
+  return summary.length === 0 ? { failure: "summary_empty" } : { summary };
+}
+
+export const COMPACTION_TRIGGER_CAP_TOKENS = 300_000;
 const PI_DEFAULT_RESERVE_TOKENS = 16_384;
-const CLEARING_TO_COMPACTION_RATIO = 2 / 3;
+const IDLE_TO_MID_CHAT_RATIO = 1 / 2;
+const CLEARING_TO_IDLE_RATIO = 2 / 3;
 
 export function compactionTriggerTokens(contextWindow: number): number | undefined {
   if (!Number.isSafeInteger(contextWindow) || contextWindow <= PI_DEFAULT_RESERVE_TOKENS)
@@ -67,11 +83,14 @@ export function compactionTriggerTokens(contextWindow: number): number | undefin
   return Math.min(COMPACTION_TRIGGER_CAP_TOKENS, contextWindow - PI_DEFAULT_RESERVE_TOKENS);
 }
 
+export function idleCompactionTokens(contextWindow: number): number | undefined {
+  const midChat = compactionTriggerTokens(contextWindow);
+  return midChat === undefined ? undefined : Math.floor(midChat * IDLE_TO_MID_CHAT_RATIO);
+}
+
 export function toolResultClearingTriggerTokens(contextWindow: number): number | undefined {
-  const compaction = compactionTriggerTokens(contextWindow);
-  return compaction === undefined
-    ? undefined
-    : Math.floor(compaction * CLEARING_TO_COMPACTION_RATIO);
+  const idle = idleCompactionTokens(contextWindow);
+  return idle === undefined ? undefined : Math.floor(idle * CLEARING_TO_IDLE_RATIO);
 }
 
 export function compactionModelOverrides(model: {

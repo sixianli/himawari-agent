@@ -611,7 +611,7 @@ class DeployFlowTest(DeployHarness):
     def test_full_run_passes_and_keeps_a_log(self):
         code, result, calls = self.deploy()
         self.assertEqual((code, result['result']), (0, 'passed'))
-        self.assertEqual(calls, ['S1_TRANSPORT', 'S1_INSTALL', 'S6_COMPUTER_CHECK', 'S7_HANDOVER', 'S1_COPY_CHECK', 'S2_STOP', 'S3_COPY51', 'S7_CONFIG_APPLY', 'S7_SWITCH_START'])
+        self.assertEqual(calls, ['S1_TRANSPORT', 'S1_INSTALL', 'S6_COMPUTER_CHECK', 'S1_COPY_CHECK', 'S7_HANDOVER', 'S2_STOP', 'S3_COPY51', 'S7_CONFIG_APPLY', 'S7_SWITCH_START'])
         self.assertIn('DEPLOY_PASSED', Path(result['log']).read_text())
 
     def test_successful_deploy_prunes_rebuildable_files_of_old_packets(self):
@@ -877,7 +877,7 @@ class DeployOrderTest(DeployHarness):
         code, result, calls = self.deploy()
         self.assertEqual((code, result['result']), (0, 'passed'))
         self.assertLess(calls.index('S6_COMPUTER_CHECK'), calls.index('S2_STOP'))
-        self.assertEqual(calls[:6], ['S1_TRANSPORT', 'S1_INSTALL', 'S6_COMPUTER_CHECK', 'S7_HANDOVER', 'S1_COPY_CHECK', 'S2_STOP'])
+        self.assertEqual(calls[:6], ['S1_TRANSPORT', 'S1_INSTALL', 'S6_COMPUTER_CHECK', 'S1_COPY_CHECK', 'S7_HANDOVER', 'S2_STOP'])
 
     def test_a_failed_computer_check_leaves_the_old_release_running(self):
         code, result, calls = self.deploy(FAKE_FAIL_AT='S6_COMPUTER_CHECK')
@@ -912,13 +912,13 @@ class HandoverStepTest(DeployHarness):
     def test_a_deploy_the_running_release_can_take_hands_over_without_stopping_it(self):
         code, result, calls = self.deploy(FAKE_HANDOVER_EXIT='0')
         self.assertEqual((code, result['result']), (0, 'passed'))
-        self.assertEqual(calls, ['S1_TRANSPORT', 'S1_INSTALL', 'S6_COMPUTER_CHECK', 'S7_HANDOVER'])
+        self.assertEqual(calls, ['S1_TRANSPORT', 'S1_INSTALL', 'S6_COMPUTER_CHECK', 'S1_COPY_CHECK', 'S7_HANDOVER'])
         self.assertNotIn('rollback', calls)
 
     def test_a_running_release_that_cannot_hand_over_falls_back_to_the_stop_and_switch_steps(self):
         code, result, calls = self.deploy()
         self.assertEqual((code, result['result']), (0, 'passed'))
-        self.assertEqual(calls[calls.index('S7_HANDOVER'):], ['S7_HANDOVER', 'S1_COPY_CHECK', 'S2_STOP', 'S3_COPY51', 'S7_CONFIG_APPLY', 'S7_SWITCH_START'])
+        self.assertEqual(calls[calls.index('S7_HANDOVER'):], ['S7_HANDOVER', 'S2_STOP', 'S3_COPY51', 'S7_CONFIG_APPLY', 'S7_SWITCH_START'])
         self.assertIn('DEPLOY_HANDOVER_NOT_ELIGIBLE', Path(result['log']).read_text())
 
     def test_a_handover_that_gave_up_before_the_old_release_left_needs_no_rollback(self):
@@ -942,17 +942,17 @@ class HandoverStepTest(DeployHarness):
 
 
 class CopyCheckStepTest(DeployHarness):
-    def test_I120_a_failed_copy_check_stops_before_the_service_stop(self):
+    def test_I120_a_failed_copy_check_stops_before_the_running_release_is_touched(self):
         code, result, calls = self.deploy(FAKE_FAIL_AT='S1_COPY_CHECK')
         self.assertEqual((result['result'], result['stoppedAt']), ('stopped-before-service-stop', 'S1_COPY_CHECK'))
         self.assertNotEqual(code, 0)
-        self.assertEqual(calls, ['S1_TRANSPORT', 'S1_INSTALL', 'S6_COMPUTER_CHECK', 'S7_HANDOVER', 'S1_COPY_CHECK'])
+        self.assertEqual(calls, ['S1_TRANSPORT', 'S1_INSTALL', 'S6_COMPUTER_CHECK', 'S1_COPY_CHECK'])
         self.assertIn('DEPLOY_SERVICE_UNTOUCHED', Path(result['log']).read_text())
 
-    def test_the_copy_check_runs_on_every_deploy_right_before_the_stop(self):
+    def test_the_copy_check_runs_right_before_the_handover_that_relies_on_it(self):
         code, result, calls = self.deploy()
         self.assertEqual((code, result['result']), (0, 'passed'))
-        self.assertEqual(calls[2:6], ['S6_COMPUTER_CHECK', 'S7_HANDOVER', 'S1_COPY_CHECK', 'S2_STOP'])
+        self.assertEqual(calls[2:6], ['S6_COMPUTER_CHECK', 'S1_COPY_CHECK', 'S7_HANDOVER', 'S2_STOP'])
 
     def test_no_shadow_or_rehearsal_switch_changes_the_steps(self):
         code, result, calls = self.deploy(HIMAWARI_DEPLOY_SHADOW_REHEARSAL='1', HIMAWARI_DEPLOY_REHEARSE_ONLY='1')

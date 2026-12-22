@@ -9,6 +9,7 @@ import {
   type ChatDeletionStorePort,
   type ClockPort,
   type ComputerFileRemoval,
+  copyFinder,
   type DeletedFile,
   type DurableMemoryService,
   type FileDeletionPlan,
@@ -36,9 +37,15 @@ const EMPTY_REF = "chat-deletion:deleted-content";
 const STOP_LIMIT_MS = 30_000;
 const STOP_POLL_MS = 200;
 const CHANGED_ATTEMPTS = 3;
+const CHANGED_MEANWHILE: ReadonlySet<string> = new Set([
+  CHAT_DELETION_ERROR_CODES.CHANGED,
+  CHAT_DELETION_ERROR_CODES.ROUND_RUNNING,
+]);
+const COPIES_READ_AT_ONCE = 32;
 const SWEEP_INTERVAL_MS = 10 * 60_000;
 
 export interface ChatDeletionStops {
+  pause(): { stillWriting(runIds: readonly string[]): boolean; end(): void };
   run(runId: string, reasonRef: string): Promise<void>;
   tasks(threadId: string): Promise<void>;
 }
@@ -76,6 +83,8 @@ export interface DeleteRoundsInput {
   readonly forgetMemories: boolean;
   readonly deleteFiles: boolean;
 }
+
+type SelectedRounds = DeleteRoundsInput & { readonly copyRefs: readonly string[] };
 
 export class ProductionChatDeletion {
   readonly #options: ProductionChatDeletionOptions;
@@ -200,19 +209,27 @@ export class ProductionChatDeletion {
     const scope = this.#scope();
     const { deletionId } = input;
     if ((await this.#options.store.read({ ...scope, deletionId })) === undefined) {
-      await this.#stopRounds(input);
-      for (let attempt = 1; ; attempt += 1)
-        try {
-          await this.#moveToTrash(input, times);
-          break;
-        } catch (error) {
-          if (
-            attempt === CHANGED_ATTEMPTS ||
-            !(error instanceof ApplicationPortError) ||
-            error.message !== CHAT_DELETION_ERROR_CODES.CHANGED
-          )
-            throw error;
-        }
+      const until = Date.now() + STOP_LIMIT_MS;
+      const pause = this.#options.stops?.pause();
+      try {
+        for (let attempt = 1; ; attempt += 1)
+          try {
+            const selected = { ...input, copyRefs: await this.#copies(input) };
+            await this.#stopRounds(selected, until, pause?.stillWriting);
+            await this.#moveToTrash(selected, times);
+            break;
+          } catch (error) {
+            if (
+              attempt === CHANGED_ATTEMPTS ||
+              Date.now() >= until ||
+              !(error instanceof ApplicationPortError) ||
+              !CHANGED_MEANWHILE.has(error.message)
+            )
+              throw error;
+          }
+      } finally {
+        pause?.end();
+      }
     }
     await this.#saveList();
     await this.#settle();
@@ -221,13 +238,55 @@ export class ProductionChatDeletion {
     return saved;
   }
 
+  async #copies(input: DeleteRoundsInput): Promise<readonly string[]> {
+    const { store } = this.#options;
+    const selection = { ...this.#scope(), messageIds: input.messageIds };
+    const { evidence, plan, deletedMessages } = await this.#plan(input.messageIds, input);
+    const { threadId, elsewhere, dispatchedThreadIds } = evidence.scope;
+    const reworded = new Map(
+      plan.reword.map(({ memoryId, contentRef }) => [memoryId, contentRef] as const),
+    );
+    const forgotten = new Set(plan.forget);
+    const memories = evidence.memories.filter(({ memoryId, contentRef }) =>
+      reworded.has(memoryId) ? reworded.get(memoryId) !== contentRef : forgotten.has(memoryId),
+    );
+    const isCopy = copyFinder({
+      threadIds: [threadId, ...elsewhere.map((place) => place.threadId), ...dispatchedThreadIds],
+      messages: deletedMessages,
+      memories: (
+        await Promise.all(memories.map(({ contentRef }) => this.#read(contentRef)))
+      ).filter((text) => text !== undefined),
+    });
+    const possible = await store.possibleCopies(selection);
+    const copies: string[] = [];
+    for (let at = 0; at < possible.length; at += COPIES_READ_AT_ONCE) {
+      const refs = possible.slice(at, at + COPIES_READ_AT_ONCE);
+      const texts = await Promise.all(
+        refs.map((ref) =>
+          this.#read(ref).catch((error: unknown) => {
+            this.#warn("chat.deletion.copy_unreadable", input.deletionId, error);
+            return undefined;
+          }),
+        ),
+      );
+      copies.push(...refs.filter((_, index) => isCopy(texts[index] ?? "")));
+    }
+    return copies;
+  }
+
   async #moveToTrash(
-    input: DeleteRoundsInput,
+    input: SelectedRounds,
     times?: Pick<ListedChatDeletion, "requestedAt" | "purgeAt">,
   ): Promise<void> {
-    const { deletionId, messageIds, forgetMemories, deleteFiles } = input;
+    const { deletionId, messageIds, copyRefs, forgetMemories, deleteFiles } = input;
     const { evidence, plan, files, filePlan, uploadRefs } = await this.#plan(messageIds, input);
-    const selection = { ...this.#scope(), messageIds, memories: plan, files: filePlan };
+    const selection = {
+      ...this.#scope(),
+      messageIds,
+      copyRefs,
+      memories: plan,
+      files: filePlan,
+    };
     const { bundle, digest } = await this.#options.store.collect(selection);
     const requestedAt = times?.requestedAt ?? this.#options.clock.now();
     await this.#options.uploads.forget(uploadRefs);
@@ -247,15 +306,26 @@ export class ProductionChatDeletion {
     });
   }
 
-  async #stopRounds({ messageIds, threadId }: DeleteRoundsInput): Promise<void> {
+  async #stopRounds(
+    { messageIds, copyRefs, threadId }: SelectedRounds,
+    until: number,
+    stillWriting: (runIds: readonly string[]) => boolean = () => false,
+  ): Promise<void> {
     const { stops, store } = this.#options;
-    const until = Date.now() + STOP_LIMIT_MS;
     const stopped = new Set<string>();
     for (;;) {
-      const { scope, deletedMessageRefs } = await store.evidence({ ...this.#scope(), messageIds });
+      const { scope, deletedMessageRefs } = await store.evidence({
+        ...this.#scope(),
+        messageIds,
+        copyRefs,
+      });
       if (threadId !== undefined && scope.threadId !== threadId)
         throw deletionFailure("CHAT_DELETION_NOT_FOUND");
-      if (scope.unfinishedRunIds.length === 0) return;
+      if (
+        scope.unfinishedRunIds.length === 0 &&
+        !stillWriting([...scope.runIds, ...scope.laterRunIds])
+      )
+        return;
       const [reasonRef] = deletedMessageRefs;
       if (!stops || reasonRef === undefined || Date.now() >= until)
         throw deletionFailure("CHAT_DELETION_ROUND_RUNNING");
@@ -449,6 +519,7 @@ export class ProductionChatDeletion {
   ): Promise<{
     readonly evidence: ChatDeletionEvidence;
     readonly plan: MemoryDeletionPlan;
+    readonly deletedMessages: readonly string[];
     readonly files: readonly DeletedFile[];
     readonly filePlan: FileDeletionPlan;
     readonly uploadRefs: readonly string[];
@@ -477,12 +548,20 @@ export class ProductionChatDeletion {
       wanted.forgetMemories,
     );
     if (!wanted.deleteFiles)
-      return { evidence, plan, files: [], filePlan: NO_FILE_CHANGES, uploadRefs: [] };
+      return {
+        evidence,
+        plan,
+        deletedMessages,
+        files: [],
+        filePlan: NO_FILE_CHANGES,
+        uploadRefs: [],
+      };
     const taken = planFileDeletion(evidence.files, deletedMessages.flatMap(attachedFiles));
     const removals = [...taken.plan.removals, ...(await this.#placedUploads(taken.uploadRefs))];
     return {
       evidence,
       plan,
+      deletedMessages,
       files: taken.files,
       filePlan: { ...taken.plan, removals: this.#options.computer ? removals : [] },
       uploadRefs: taken.uploadRefs,

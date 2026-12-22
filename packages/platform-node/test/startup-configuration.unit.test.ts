@@ -14,6 +14,7 @@ import {
 import { createAgentId, createDeploymentId, createOwnerId } from "@himawari-agent/domain";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  agentServiceMigrationRehearsal,
   CONFIGURATION_ERROR_CODES,
   CONFIGURATION_SCHEMA_VERSION,
   DRAIN_PHASES,
@@ -23,6 +24,7 @@ import {
   RuntimeHealthModel,
   readAgentServiceBootBinding,
   readAuthorityFile,
+  readMigrationRehearsal,
   ServiceLifecycleError,
   STARTUP_PHASES,
   STATE_ROOT_ERROR_CODES,
@@ -976,6 +978,30 @@ describe("state-root lifecycle", () => {
     await expect(readAuthorityFile(layout)).rejects.toMatchObject({
       code: STATE_ROOT_ERROR_CODES.AUTHORITY_INVALID,
     });
+  });
+
+  it("reads the deploy's record of rehearsed migrations only when it is private and complete", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "himawari-r0-rehearsal-"));
+    roots.push(root);
+    const layout = await initializeStateRoot(path.join(root, "state"));
+    const file = agentServiceMigrationRehearsal(layout);
+    await expect(readMigrationRehearsal(layout)).resolves.toBeUndefined();
+
+    const rehearsal = { migrationIds: ["20261221000000_add_a_column"], schemaFingerprint: "abc" };
+    await writeFile(file, JSON.stringify(rehearsal), { mode: 0o600 });
+    await expect(readMigrationRehearsal(layout)).resolves.toEqual(rehearsal);
+
+    const refused = { code: STATE_ROOT_ERROR_CODES.MIGRATION_REHEARSAL_INVALID };
+    await chmod(file, 0o644);
+    await expect(readMigrationRehearsal(layout)).rejects.toMatchObject(refused);
+    await chmod(file, 0o600);
+    for (const damaged of ["", "null", "{}", '{"migrationIds":[1],"schemaFingerprint":"abc"}']) {
+      await writeFile(file, damaged);
+      await expect(readMigrationRehearsal(layout)).rejects.toMatchObject(refused);
+    }
+    await rm(file);
+    await symlink(path.join(root, "elsewhere"), file);
+    await expect(readMigrationRehearsal(layout)).rejects.toMatchObject(refused);
   });
 });
 

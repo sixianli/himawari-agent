@@ -214,10 +214,15 @@ function placesHolding(word: string, includeTrash = false) {
   return [...places].sort();
 }
 
-function trash(messageIds: readonly string[], deletionId = "deletion-1") {
+function trash(
+  messageIds: readonly string[],
+  deletionId = "deletion-1",
+  copyRefs: readonly string[] = [],
+) {
   const collected = store.collect({
     ...SCOPE,
     messageIds,
+    copyRefs,
     memories: NO_MEMORY_CHANGES,
     files: NO_FILE_CHANGES,
   });
@@ -226,6 +231,7 @@ function trash(messageIds: readonly string[], deletionId = "deletion-1") {
     memories: NO_MEMORY_CHANGES,
     files: NO_FILE_CHANGES,
     messageIds,
+    copyRefs,
     deletionId,
     digest: collected.digest,
     bundle: sealed(`bundle-${deletionId}`, collected.bundle),
@@ -647,6 +653,7 @@ describe("[ADR-0375] deleting a round", () => {
         messageIds: ["message-live-owner"],
       }),
     ).toThrow("CHAT_DELETION_ROUND_RUNNING");
+    database.prepare("UPDATE runs SET status = 'completed' WHERE id = 'run-live'").run();
     expect(() =>
       store.trash({
         ...SCOPE,
@@ -674,6 +681,7 @@ describe("[ADR-0375] deleting a round", () => {
         messageIds: ["message-unknown"],
       }),
     ).toThrow("CHAT_DELETION_NOT_FOUND");
+    database.prepare("UPDATE runs SET status = 'running' WHERE id = 'run-live'").run();
     expect(dump()).toEqual(before);
   });
 
@@ -682,5 +690,159 @@ describe("[ADR-0375] deleting a round", () => {
     expect(() =>
       database.prepare("UPDATE action_ledger SET title = 'x' WHERE run_id = 'run-after'").run(),
     ).toThrow("ACTION_LEDGER_APPEND_ONLY");
+  });
+});
+
+function laterText(run: string, purpose: string, key: string, text: string) {
+  const ref = payload(`p-${run}-${purpose}-${key}`, text);
+  insert("run_payload_artifacts", {
+    run_id: run,
+    purpose,
+    operation_key: key,
+    payload_ref: ref,
+    content_digest: "d",
+    content_type: "application/json",
+    classification: "private",
+    created_at: AT,
+  });
+  return ref;
+}
+
+const LEFT_BY_A_DELETION = [
+  "memory_episodes",
+  "conversation_turns",
+  "threads",
+  "payloads",
+  "chat_deletions",
+  "chat_deletion_rounds",
+  "chat_deletion_rebuilds",
+  "chat_deletion_marks",
+  "chat_deletion_messages",
+  "thread_gateway_events",
+];
+
+function restore({ record, bundle }: ReturnType<typeof trash>) {
+  return store.restore({
+    ...SCOPE,
+    deletionId: record.id,
+    bundle,
+    authority: AUTHORITY,
+    settledAt: LATER,
+  });
+}
+
+function carryHistory(from: string, to: string) {
+  insert("conversation_items", {
+    segment_id: `segment-${to}`,
+    position: 2,
+    owner_id: "o",
+    agent_id: "a",
+    message_run_id: `run-${from}`,
+    operation_key: "message:1",
+  });
+}
+
+describe("[ADR-0375-D6] copies that later rounds made of a deleted one", () => {
+  it("takes a later round's shortened history with it, gives it back, and purges it", () => {
+    laterText("run-after", "runtime_history", "message:short", `summary of ${WORD}`);
+    laterText("run-after", "context", "compaction:run-after:1", `summary of ${WORD}`);
+    laterText("run-before", "runtime_history", "message:own", "own words");
+    const before = dump(LEFT_BY_A_DELETION);
+    const deleted = trash(["message-gone-owner"]);
+    expect(placesHolding(WORD)).toEqual([]);
+    expect(placesHolding("own words")).toEqual(["payloads.ciphertext"]);
+    restore(deleted);
+    expect(dump(LEFT_BY_A_DELETION)).toEqual(before);
+    trash(["message-gone-owner"], "deletion-2");
+    store.purge({ ...SCOPE, deletionId: "deletion-2", settledAt: AT });
+    expect(placesHolding(WORD, true)).toEqual([]);
+  });
+
+  it("hides what another chat had looked up, and restarts that chat's history from there", () => {
+    thread("other", "owner");
+    database.prepare("UPDATE payloads SET ciphertext = CAST('x' AS BLOB) WHERE ref = 'p-title-other'").run();
+    round("other-before", "other", 1, "other-before");
+    round("other-quotes", "other", 3, "other-quotes");
+    round("other-after", "other", 5, "other-after");
+    const copies = [
+      payload("conversation-recall:1", `looked up ${WORD}`),
+      laterText("run-other-quotes", "runtime_history", "message:quote", `quoted ${WORD}`),
+      laterText("run-after", "trace", "runtime-tool-output:1", `found ${WORD}`),
+    ].sort();
+    const step = payload("p-step", `step ${WORD}`);
+    insert("trace_events", {
+      id: "step",
+      session_id: "s",
+      thread_id: "other",
+      run_id: "run-other-quotes",
+      sequence: 1,
+      event_type: "context.conversations_used",
+      classification: "private",
+      payload_ref: step,
+      occurred_at: AT,
+      recorded_at: AT,
+    });
+    const possible = store.possibleCopies({ ...SCOPE, messageIds: ["message-gone-owner"] });
+    expect(possible).toEqual(expect.arrayContaining([...copies, step]));
+    expect(possible).not.toContain("p-gone-history");
+    expect(possible).not.toContain("p-after-answer");
+    const before = dump(LEFT_BY_A_DELETION);
+    const deleted = trash(["message-gone-owner"], "deletion-1", [...copies, step]);
+    expect(placesHolding(WORD)).toEqual([]);
+    expect(
+      database.prepare("SELECT run_id FROM conversation_heads ORDER BY run_id").pluck().all(),
+    ).toEqual(["run-before", "run-other-before"]);
+    expect(database.prepare("SELECT id FROM trace_events").pluck().all()).toEqual(["step"]);
+    restore(deleted);
+    expect(dump(LEFT_BY_A_DELETION)).toEqual(before);
+    trash(["message-gone-owner"], "deletion-2", [...copies, step]);
+    store.purge({ ...SCOPE, deletionId: "deletion-2", settledAt: AT });
+    expect(placesHolding(WORD, true)).toEqual([]);
+    expect(database.prepare("SELECT id FROM trace_events").pluck().all()).toEqual(["step"]);
+    expect(database.pragma("foreign_key_check")).toEqual([]);
+  });
+
+  it("does not bring back a history that still holds another deleted round", () => {
+    carryHistory("before", "after");
+    round("last", "t", 7, "last");
+    carryHistory("after", "last");
+    laterText("run-last", "runtime_history", "message:short", `summary of ${WORD} and kept-before`);
+    const second = trash(["message-gone-owner"], "deletion-1");
+    const first = trash(["message-before-owner"], "deletion-2");
+    restore(first);
+    expect(placesHolding(WORD)).toEqual([]);
+    expect(database.prepare("SELECT run_id FROM conversation_heads").pluck().all()).toEqual([]);
+    restore(second);
+    expect(database.prepare("SELECT run_id FROM conversation_heads").pluck().all().length).toBe(4);
+    expect(placesHolding(`summary of ${WORD}`)).toEqual(["payloads.ciphertext"]);
+    expect(database.pragma("foreign_key_check")).toEqual([]);
+  });
+
+  it("puts a later deletion back after an earlier one was purged", () => {
+    carryHistory("gone", "after");
+    laterText("run-after", "runtime_history", "message:short", `summary of ${WORD}`);
+    trash(["message-gone-owner"], "deletion-1");
+    const second = trash(["message-after-owner"], "deletion-2");
+    store.purge({ ...SCOPE, deletionId: "deletion-1", settledAt: LATER });
+    expect(placesHolding(WORD, true)).toEqual([]);
+    restore(second);
+    expect(database.prepare("SELECT id FROM thread_messages ORDER BY id").pluck().all()).toEqual([
+      "message-after-agent",
+      "message-after-owner",
+      "message-before-agent",
+      "message-before-owner",
+    ]);
+    expect(database.pragma("foreign_key_check")).toEqual([]);
+  });
+
+  it("waits for a later round that is still being answered, and not for an earlier one", () => {
+    const evidence = (messageId: string) =>
+      store.evidence({ ...SCOPE, messageIds: [messageId] }).scope.unfinishedRunIds;
+    round("live", "t", 7, "live", "running");
+    expect(evidence("message-gone-owner")).toEqual(["run-live"]);
+    expect(() => trash(["message-gone-owner"])).toThrow("CHAT_DELETION_ROUND_RUNNING");
+    database.prepare("UPDATE runs SET status = 'completed' WHERE id = 'run-live'").run();
+    database.prepare("UPDATE runs SET status = 'running' WHERE id = 'run-before'").run();
+    expect(evidence("message-gone-owner")).toEqual([]);
   });
 });

@@ -5,6 +5,7 @@ import {
   DurableMemoryService,
   fixedTimeZone,
   type OwnerTimeZoneReader,
+  RuntimeHistoryService,
   type RuntimeToolInvocation,
 } from "@himawari-agent/application";
 import {
@@ -286,6 +287,7 @@ describe("[ADR-0375] the deletion service", () => {
     const stopped: string[][] = [];
     const running = service({
       stops: {
+        pause: () => ({ stillWriting: () => false, end: () => undefined }),
         run: async (runId, reasonRef) => {
           stopped.push([runId, reasonRef]);
           sql((connection) =>
@@ -540,6 +542,114 @@ describe("[ADR-0375] memories go and come back with the round they came from", (
     memory.trash = trash;
     await deletion.settleMemories();
     expect(await remembered()).toEqual([]);
+  });
+});
+
+describe("[ADR-0375-D6] what later rounds kept of a deleted one", () => {
+  beforeEach(() => {
+    sql((connection) => {
+      connection
+        .prepare(
+          `INSERT INTO deployments (id, owner_id, agent_id, revision, status, authority_epoch,
+            fencing_token)
+          VALUES ('deployment', ?, ?, 0, 'active', 1, 1)`,
+        )
+        .run(OWNER_ID, AGENT_ID);
+      connection
+        .prepare(
+          `INSERT INTO authority_leases (id, owner_id, agent_id, deployment_id, holder_id,
+            authority_epoch, fencing_token, acquired_at, expires_at)
+          VALUES ('lease', ?, ?, 'deployment', 'holder', 1, 1, ?, '2027-12-22T00:00:00.000Z')`,
+        )
+        .run(OWNER_ID, AGENT_ID, now);
+    });
+  });
+
+  const history = () => {
+    let next = 0;
+    return new RuntimeHistoryService({
+      ...scope,
+      clock: { now: () => now },
+      ids: { next: (kind: string) => `${kind}-${rounds}-${(next += 1)}` },
+      artifacts: repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, {
+        product: { deploymentId: "deployment", authorityEpoch: 1, fencingToken: 1 },
+        lease: { leaseId: "lease", fencingToken: 1 },
+      } as never),
+      payloads: payloads(),
+      protector,
+    });
+  };
+
+  it("leaves nothing of it in a shortened history, a lookup or a step, and puts it all back", async () => {
+    const message = await say("暗号是 zyxquartz，记一下", "记住了：zyxquartz");
+    await say("今天天气", "晴");
+    const words = [{ role: "compactionSummary", summary: "他说过暗号 zyxquartz。" }];
+    const saved = await history().save({
+      runId: createRunId("run-2"),
+      dataClassification: "private",
+      messages: words,
+    });
+    const copies = {
+      "conversation-recall:1": `以前的对话\n【2026-12-22 ${TALK} 1】\n用户：暗号是 zyxquartz，记一下`,
+      "conversation-recall:2": `以前的对话\n【2026-12-22 ${TALK} 3】\n用户：今天天气`,
+    };
+    for (const [ref, text] of Object.entries(copies))
+      await payloads().put(
+        await protector.protect({
+          ...scope,
+          ref,
+          contentType: "text/plain",
+          dataClassification: "private",
+          plaintext: new TextEncoder().encode(text),
+          createdAt: now,
+        }),
+      );
+    await remove(message);
+    expect((await everywhere("zyxquartz")).filter((place) => !place.startsWith("trash:"))).toEqual(
+      [],
+    );
+    expect(await read("conversation-recall:2")).toContain("今天天气");
+    await deletion.restore("deletion");
+    expect(await read("conversation-recall:1")).toContain("zyxquartz");
+    expect((await history().load(saved, "private")).messages).toEqual(words);
+  });
+
+  it("waits for a history that is being shortened, then takes that too", async () => {
+    const message = await say("暗号是 zyxquartz", "好");
+    let writing = true;
+    let paused = 0;
+    const held = service({
+      stops: {
+        pause: () => {
+          paused += 1;
+          setTimeout(() => {
+            void history()
+              .save({
+                runId: createRunId("run-1"),
+                dataClassification: "private",
+                messages: [{ summary: "暗号 zyxquartz" }],
+              })
+              .then(() => {
+                writing = false;
+              });
+          }, 50);
+          return { stillWriting: () => writing, end: () => (paused -= 1) };
+        },
+        run: async () => undefined,
+        tasks: async () => undefined,
+      },
+    });
+    await held.delete({
+      deletionId: "deletion",
+      messageIds: [message],
+      forgetMemories: true,
+      deleteFiles: true,
+    });
+    expect(writing).toBe(false);
+    expect(paused).toBe(0);
+    expect((await everywhere("zyxquartz")).filter((place) => !place.startsWith("trash:"))).toEqual(
+      [],
+    );
   });
 });
 

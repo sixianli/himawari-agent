@@ -11,8 +11,7 @@ public enum SafariBridge {
     public static func reply(
         to message: [String: Any],
         desk: HandoverDesk?,
-        now: () -> Date = Date.init,
-        locale: AnswerLocale = AnswerLocale.matching(preferredLanguages: Locale.preferredLanguages)
+        now: () -> Date = Date.init
     ) async -> [String: Any] {
         guard message["kind"] as? String == "hand" else {
             var reply = describe(desk == nil ? .unpaired : .editing)
@@ -21,21 +20,14 @@ public enum SafariBridge {
         }
         guard let desk else { return describe(.unpaired) }
         guard let content = (message["page"] as? [String: Any]).flatMap(HandoverContent.page(from:)) else { return describe(.unreadable) }
-        let handover = Handover(
-            entry: .safari,
-            content: content,
-            request: message["request"] as? String,
-            sourceApp: nil,
-            createdAt: now(),
-            answerLocale: locale
-        )
+        let handover = Handover(entry: .safari, contents: [content], request: message["request"] as? String, createdAt: now())
         return describe(.finished(await desk.hand(handover)))
     }
 
     static func describe(_ phase: HandoverSheetPhase) -> [String: Any] {
         var reply: [String: Any] = ["phase": name(phase), "done": phase.isDone]
         if case let .finished(outcome) = phase { reply["kept"] = outcome.keepsWhatWasRead }
-        if let line = phase.line { reply["line"] = line }
+        if let line = phase.line ?? (phase.isDone ? L.text("outcome.answered") : nil) { reply["line"] = line }
         if let title = phase.followUpTitle, let url = phase.followUpURL(.safari) {
             reply["button"] = title
             reply["link"] = url.absoluteString
