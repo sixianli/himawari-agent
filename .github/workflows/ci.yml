@@ -27,7 +27,7 @@ jobs:
     name: static
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft != true }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 12
     outputs:
       default: ${{ steps.report.outputs.default }}
     env:
@@ -88,7 +88,7 @@ jobs:
     name: build / linux-x64
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 12
     env:
       CI_NODE: 22.22.3
       CI_MATRIX: linux-x64
@@ -145,7 +145,7 @@ jobs:
     name: tests / ${{ matrix.key }}
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft != true }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 12
     outputs:
       integration-1: ${{ steps.report.outputs.integration-1 }}
       integration-2: ${{ steps.report.outputs.integration-2 }}
@@ -233,7 +233,7 @@ jobs:
     name: tooling
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
+    timeout-minutes: 12
     outputs:
       default: ${{ steps.report.outputs.default }}
     env:
@@ -303,7 +303,7 @@ jobs:
     name: security
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
+    timeout-minutes: 12
     outputs:
       default: ${{ steps.report.outputs.default }}
     env:
@@ -368,7 +368,7 @@ jobs:
       - tests
       - tooling
       - security
-    timeout-minutes: 15
+    timeout-minutes: 12
     permissions:
       contents: read
       pull-requests: read
