@@ -485,9 +485,9 @@
     "reason": "Always On 第 1 步：外来的事进主对话（内部的系统消息、最后写的话主人看不到），她用 tell_owner 开口并自己决定推不推"
   },
   "inbox.events.preface": {
-    "sha256": "aa250ba23666a496ececbf7530452ddba028b93cca847feb1ff7b40efb0f72a9",
+    "sha256": "145b9ed83359ec0499009b5ea49f46367a00810d8d86a10fa1899f90482382c0",
     "changedIn": "ADR 0372",
-    "reason": "照新愿景改：想到的事先办到只差用户点头再开口，不再写“主动是提醒和建议”；花钱、发给别人、删改仍停下等用户点头"
+    "reason": "评测里要发的信直接调了 mail_send 或做成“帮我写回信”；改成先告诉用户，再给写好全文、带 action 的选项"
   },
   "inbox.events.preface.subthread-results": {
     "sha256": "0d06c42f51f8e2627b61ae1b8df5c0c89932c49e82ca26dca8a05e66dfb8bebe",
@@ -1740,9 +1740,9 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "tools.offer-options": {
-    "sha256": "0c83c9d026a09df1abca9acdd2b32a2d07a065b6e1670dfe6db8ae7019ed2f9d",
+    "sha256": "323345644c6545afec6f96cea22b0bbd44fae9c0dbc93ba965f5d0747bb827a8",
     "changedIn": "ADR 0372",
-    "reason": "照新愿景改：想到的事先办到只差用户点头再开口，不再写“主动是提醒和建议”；花钱、发给别人、删改仍停下等用户点头"
+    "reason": "评测里要发的信直接调了 mail_send 或做成“帮我写回信”；改成先告诉用户，再给写好全文、带 action 的选项"
   },
   "tools.open-nested-subthread": {
     "sha256": "4f741041dcd374fd08cfa615f116d643aab3963743001405503ec7b98fbcf4d2",
