@@ -14,13 +14,10 @@ afterEach(async () => {
 async function stub(status: number, body: unknown) {
   const received: string[] = [];
   const server = createServer((request, response) => {
-    let text = "";
-    request.setEncoding("utf8");
-    request.on("data", (chunk: string) => {
-      text += chunk;
-    });
+    const chunks: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
-      received.push(text);
+      received.push(Buffer.concat(chunks).toString("utf8"));
       response.writeHead(status, { "content-type": "application/json" });
       response.end(JSON.stringify(body));
     });
