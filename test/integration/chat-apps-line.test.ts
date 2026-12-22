@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { crc32, deflateSync } from "node:zlib";
 import { createProactiveSeal, ThreadCommandService } from "@himawari-agent/application";
 import {
   createAgentId,
@@ -34,6 +35,7 @@ import { WITHDRAWN_TEXT } from "../../apps/agent-service/src/production-chat-app
 import { ProductionChatApps } from "../../apps/agent-service/src/production-chat-apps.ts";
 import { productionChatFiles } from "../../apps/agent-service/src/production-chat-files.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
+import { schemaCatalog } from "../../packages/persistence-sqlite/src/schema-catalog.ts";
 import {
   LINE_CHANNEL_ID,
   LINE_CHANNEL_SECRET,
@@ -54,6 +56,27 @@ const STRANGER = "U0000000000000000000000000000dead";
 const FIELDS = { channelId: LINE_CHANNEL_ID, channelSecret: LINE_CHANNEL_SECRET };
 
 const SPEECH_FIXTURE = fileURLToPath(new URL("../fixtures/speech", import.meta.url));
+
+function blackPng(width: number, height: number): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const checksum = Buffer.alloc(4);
+    checksum.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, checksum]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  return Buffer.concat([
+    Buffer.from("89504e470d0a1a0a", "hex"),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(Buffer.alloc((width + 1) * height))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 
 async function toneSpeech(stateRoot: string): Promise<LocalSpeech> {
   const files: Record<string, { sha256: string; bytes: number }> = {};
@@ -483,6 +506,44 @@ describe("asking Himawari from LINE", () => {
     expect(await queue("mail", "mail", `reminder:memory:reminder:${runId}:call-1`)).toBe(undefined);
   });
 
+  it("[ADR-0388] sends no App notification for a round that LINE already heard about", async () => {
+    const f = await fixture();
+    await f.paired();
+    await f.say("m1", "一");
+    const answered = await f.admitted("m1");
+    await f.answer(answered, "好。");
+    await f.closed(answered);
+    await f.say("m2", "二");
+    const failed = await f.admitted("m2");
+    f.setRun(failed, "failed");
+    await f.closed(failed);
+    const announced = async () =>
+      (
+        await f.repository.webPush().listFinishedRuns({
+          ...scope,
+          afterCursor: "2026-12-21T00:00:00.000Z",
+          limit: 10,
+        })
+      ).map(({ runId }) => runId);
+    expect(await announced()).toEqual([]);
+    f.query("DELETE FROM chat_app_turns WHERE run_id = ? RETURNING run_id", answered);
+    expect(await announced()).toEqual([answered]);
+  });
+
+  it("names every table that keeps something from a chat app in the list of what is stored", async () => {
+    const f = await fixture();
+    const kept = f.query<{ name: string }>(
+      "SELECT name FROM sqlite_schema WHERE type = 'table' AND name GLOB 'chat_app_*' ORDER BY name",
+    );
+    expect(kept.length).toBeGreaterThan(0);
+    expect(
+      schemaCatalog
+        .filter(({ table }) => table.startsWith("chat_app_"))
+        .map(({ table }) => table)
+        .toSorted(),
+    ).toEqual(kept.map(({ name }) => name));
+  });
+
   it("REVERSE: LINE sending the same event twice makes one message", async () => {
     const f = await fixture();
     await f.paired();
@@ -603,6 +664,22 @@ describe("asking Himawari from LINE", () => {
     await f.admitted("voice");
     expect((await f.messages())[0]?.text).toBe("[语音] 低 高");
     expect(f.diagnostics).toEqual([]);
+  });
+
+  it("[ADR-0388] keeps a photo as a picture the model can open, made smaller when it is large", async () => {
+    const f = await fixture();
+    f.line.contents.set("photo", { bytes: blackPng(2400, 40), type: "image/png" });
+    await f.paired();
+    await f.post([f.event("photo", { type: "image", contentProvider: { type: "line" } })]);
+    await f.admitted("photo");
+    const text = (await f.messages())[0]?.text ?? "";
+    expect(text).toMatch(
+      /^<file name="[^"]+" ref="payload:chat-app-image:[0-9a-f]{64}" .*kind="image"\/>$/u,
+    );
+    const kept = (await f.read(/ref="([^"]+)"/u.exec(text)?.[1] ?? "")) ?? "";
+    const [prefix, base64 = ""] = kept.split(",");
+    expect(prefix).toBe("data:image/png;base64");
+    expect(Buffer.from(base64, "base64").readUInt32BE(16)).toBe(2000);
   });
 
   it("REVERSE: a file that LINE no longer has becomes one plain sentence, not a stuck queue", async () => {

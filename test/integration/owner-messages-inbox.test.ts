@@ -25,7 +25,7 @@ import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
-import { CHAT_OWNER_SPOKEN_TURN } from "@himawari-agent/prompt-catalog";
+import { CHAT_OWNER_SPOKEN_TURN, CHAT_TASK_BOUNDARY } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
@@ -418,6 +418,9 @@ describe("the owner's messages go through the inbox", () => {
       `<owner-message id="${lineAgain.message.id}" source="chat-app" app="line">\n在 LINE 里接着问`,
     );
     expect(both.text).not.toContain("在 App 里问的");
+    const source =
+      /<owner-message id="[^"]+" (source="[^"]+")/u.exec(both.text ?? "")?.[1] ?? "none";
+    expect(CHAT_TASK_BOUNDARY.text).toContain(`<owner-message> 带 ${source} 的`);
   });
 
   it("REVERSE: a message from LINE is not slipped into an answer that goes to the App", async () => {
