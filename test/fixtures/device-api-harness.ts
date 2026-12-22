@@ -216,6 +216,11 @@ export async function harness(
       readonly repository: SqliteProductStateRepository;
       readonly clock: ManualClock;
     }) => NonNullable<Parameters<typeof createProductionApprovalGateway>[0]["actionControl"]>;
+    readonly chatDeletionControl?: (input: {
+      readonly repository: SqliteProductStateRepository;
+      readonly protector: EnvelopePayloadProtector;
+      readonly clock: ManualClock;
+    }) => NonNullable<Parameters<typeof createProductionApprovalGateway>[0]["chatDeletionControl"]>;
     readonly files?: (input: {
       readonly repository: SqliteProductStateRepository;
       readonly protector: EnvelopePayloadProtector;
@@ -470,6 +475,9 @@ export async function harness(
     ...(options.memorySearch ? { memorySearchControl: options.memorySearch({ repository }) } : {}),
     ...(options.actionControl
       ? { actionControl: options.actionControl({ repository, clock }) }
+      : {}),
+    ...(options.chatDeletionControl
+      ? { chatDeletionControl: options.chatDeletionControl({ repository, protector, clock }) }
       : {}),
     sensitiveInterceptionsControl: new ProductionSensitiveInterceptionsControl({
       configuration: { ownerId, agentId },
