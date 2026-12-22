@@ -1,7 +1,12 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "45f88cdc36f0"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrSYj9rtkdHhrffTo7b1ZB3a"
+approved_at: "2026-12-22T05:27:42Z"
+approved_choice: "同意，照第 1 版改"
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -30,7 +35,7 @@ verified_at: aa96d6e6381865341c04149b711415e566fedc9a
 
 ## 要 Andy 定什么
 
-输入框照原型改，行不行。取舍有两处：写了字以后不再有麦克风；听写和回答同时进行时，先看不到停止回答的按钮。
+Andy 2026-12-22 14:27 JST 已在语音里同意（原话：“输入框那个设计原型我同意”），照原型第 1 版改。连带同意的取舍有两处：写了字以后不再有麦克风；听写和回答同时进行时，先看不到停止回答的按钮。
 
 <a id="answers"></a>
 
