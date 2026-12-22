@@ -11,7 +11,7 @@ superseded_by: ""
 amends: "docs/adr/0304-data-and-chat-export.md"
 date: "2026-12-22"
 covers: "apps/agent-service/src/production-data-export.ts, packages/persistence-sqlite/src/data-export/**, packages/persistence-sqlite/src/sqlite-governed-deletion.ts, packages/persistence-sqlite/src/sqlite-thread-operations.ts, clients/apple/Sources/HimawariManage/Transfer/**, clients/apple/Sources/HimawariManage/HerHubPages.swift, clients/apple/Sources/HimawariChat/MessageActions.swift, scripts/operations/backup/pins.json"
-verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
+verified_at: "598b2ec9cdfc929f61814e18b0f889492e08c996"
 ---
 
 # ADR 0375：点一下全部带走；删掉的聊天翻不出来；账号也能删
@@ -78,7 +78,7 @@ flowchart LR
 6. 备份：每小时 24 份、每天 7 份、每周 4 份；上线前和手动的各留最近 5 份，按份数不按天数（`scripts/operations/backup/pins.json`）。
 7. “做过的事”只许追加、不许删（[ADR 0322](0322-one-list-of-what-himawari-did-and-how-to-undo.md) 决定 4）。
 8. 记忆的回收站已经是 7 天（`packages/gateway-contracts/src/contracts-v2.ts` 的 `MEMORY_TRASH_RETENTION_DAYS`）。
-9. 技能：和做 [ADR 0368](https://github.com/sixianli/himawari-agent/pull/1502) 的线程说好，“一个技能变成标准文件夹”的函数由它做，整包由这里做。技能的依据里存着你的原话，加密成一整段，要逐个解开才能去掉。
+9. 技能：和做 [ADR 0368](0368-himawari-writes-its-own-skills-and-keeps-only-the-ones-that-prove-better.md) 的线程说好，“一个技能变成标准文件夹”的函数由它做，整包由这里做。技能的依据里存着你的原话，加密成一整段，要逐个解开才能去掉。
 
 <a id="architecture"></a>
 
