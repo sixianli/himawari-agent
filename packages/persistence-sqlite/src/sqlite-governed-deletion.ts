@@ -961,6 +961,7 @@ export class SqliteGovernedDeletionAdapter {
       if (!run && !retry) this.#failNotFound(objectType, objectId);
       if (run) {
         payloadRefs.push(...this.#runPayloadRefs(database, [objectId], [run.triggerId]));
+        payloadRefs.push(...this.#removeCacheKeepalive(database, [objectId]));
         database
           .prepare("UPDATE memory_provenance SET source_deleted = 1 WHERE source_id = ?")
           .run(objectId);
@@ -994,6 +995,7 @@ export class SqliteGovernedDeletionAdapter {
               );
         objectRefs = unique([objectId, ...runIds]);
         payloadRefs.push(job.definitionRef, ...this.#runPayloadRefs(database, runIds, triggerIds));
+        payloadRefs.push(...this.#removeCacheKeepalive(database, runIds));
         if (runIds.length > 0) {
           database
             .prepare(
@@ -1207,9 +1209,32 @@ export class SqliteGovernedDeletionAdapter {
       ...this.#values(database, "SELECT tools_ref FROM thread_prompt_bundles WHERE thread_id = ?", [
         threadId,
       ]),
+      ...this.#values(
+        database,
+        "SELECT payload_ref FROM cache_keepalive_states WHERE thread_id = ? AND payload_ref IS NOT NULL",
+        [threadId],
+      ),
     ];
     refs.push(...this.#runPayloadRefs(database, runIds, triggerIds));
     return unique(refs);
+  }
+
+  #removeCacheKeepalive(
+    database: InstanceType<typeof BetterSqlite3>,
+    runIds: readonly string[],
+  ): string[] {
+    if (runIds.length === 0) return [];
+    const scope = `SELECT thread_id FROM runs WHERE id IN (${placeholders(runIds)}) AND thread_id IS NOT NULL`;
+    const refs = this.#values(
+      database,
+      `SELECT payload_ref FROM cache_keepalive_states
+        WHERE thread_id IN (${scope}) AND payload_ref IS NOT NULL`,
+      [...runIds],
+    );
+    database
+      .prepare(`DELETE FROM cache_keepalive_states WHERE thread_id IN (${scope})`)
+      .run(...runIds);
+    return refs;
   }
 
   #detachThreadTasks(database: InstanceType<typeof BetterSqlite3>, threadId: string): void {
