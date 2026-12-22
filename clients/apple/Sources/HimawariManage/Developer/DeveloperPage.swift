@@ -699,7 +699,7 @@ struct DeveloperRangeMenu: View {
 
     var body: some View {
         Menu {
-            Section(M.developerRangeLine(from: Date(millis: range.from), to: Date(millis: range.to))) {
+            Section {
                 Picker(M.developerRangeTitle, selection: Binding(get: { shown }, set: { store.choose($0) })) {
                     ForEach(DeveloperPreset.allCases.filter { $0 != .custom }, id: \.self) { preset in
                         Text(M.developerPreset(preset)).tag(preset)
@@ -708,6 +708,9 @@ struct DeveloperRangeMenu: View {
                 .pickerStyle(.inline)
                 .labelsHidden()
                 Button(M.developerRangeCustom, action: chooseCustom)
+            } header: {
+                Text(M.developerRangeLine(from: Date(millis: range.from), to: Date(millis: range.to)))
+                    .foregroundStyle(Color.hmMuted)
             }
         } label: {
             Text(M.developerPreset(shown))
