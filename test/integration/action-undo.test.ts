@@ -853,7 +853,7 @@ it("[I-261222-b3b8] an undo that broke off can be tapped again, and one that wen
         basisRef: null,
         holdUntil: null,
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow("ACTION_LEDGER_UNDO_ALREADY_STANDS");
   } finally {
     await s.close();
   }
