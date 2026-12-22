@@ -609,8 +609,14 @@ describe("main-iphone.yml", () => {
 
   it("签名参数和 PR 上那一步一样，测的是同一种 App", () => {
     const build = readFileSync(path.join(root, "clients/apple/scripts/suite-build.sh"), "utf8");
+    expect(build).toContain('ARCHS="$(uname -m)"');
+    expect(build).toContain("ONLY_ACTIVE_ARCH=YES");
     const apple = readFileSync(path.join(root, ".github/workflows/apple.yml"), "utf8");
-    const settings = build.match(/^ {4}[A-Z_]+=\S*/gmu).map((each) => each.trim());
+    const oneMachineOnly = /^(?:ARCHS|ONLY_ACTIVE_ARCH|COMPILER_INDEX_STORE_ENABLE)=/u;
+    const settings = build
+      .match(/^ {4}[A-Z_]+=\S*/gmu)
+      .map((each) => each.trim())
+      .filter((each) => !oneMachineOnly.test(each));
     expect(settings.length).toBe(7);
     for (const setting of settings) expect(apple).toContain(setting);
   });

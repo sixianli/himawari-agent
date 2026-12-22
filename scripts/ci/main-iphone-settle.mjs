@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import {
   CHANGES_DIRECTORY,
   NO_CHANGE,
-} from "../../clients/apple/scripts/check-changelog-fragments.mjs";
+} from "../../clients/apple/scripts/changelog-fragment-files.mjs";
 import { INCIDENT_DIRECTORY, readIncidentsAt } from "../check-incident-gates.mjs";
 import { addIncident, jstDate } from "../new-incident.mjs";
 import { getJson, gh } from "./main-green.mjs";

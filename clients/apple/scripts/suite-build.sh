@@ -9,6 +9,9 @@ for attempt in 1 2; do
     -configuration Debug \
     -destination 'generic/platform=iOS Simulator' \
     -derivedDataPath "$2" \
+    ARCHS="$(uname -m)" \
+    ONLY_ACTIVE_ARCH=YES \
+    COMPILER_INDEX_STORE_ENABLE=NO \
     CODE_SIGN_STYLE=Manual \
     CODE_SIGN_IDENTITY=- \
     AD_HOC_CODE_SIGNING_ALLOWED=YES \
