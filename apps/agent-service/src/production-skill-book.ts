@@ -40,6 +40,10 @@ export interface SkillEvidence {
   readonly before: SkillState | null;
 }
 
+export function parseSkillEvidence(stored: string): SkillEvidence {
+  return JSON.parse(stored) as SkillEvidence;
+}
+
 export interface SkillListing {
   readonly name: string;
   readonly title: string;
@@ -129,7 +133,7 @@ export class ProductionSkillBook {
 
   async evidence(version: OwnerSkillVersion): Promise<SkillEvidence | undefined> {
     const stored = await this.#plaintext(version.evidenceRef);
-    return stored === undefined ? undefined : (JSON.parse(stored) as SkillEvidence);
+    return stored === undefined ? undefined : parseSkillEvidence(stored);
   }
 
   async #headline(skill: OwnerSkill, version: number) {
