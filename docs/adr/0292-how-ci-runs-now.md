@@ -104,7 +104,7 @@ CI（持续集成，每次推送和开 PR 时自动跑检查和测试的那套�
 ### 草稿 PR 和触发
 
 - 草稿 PR 不跑任何检查：PR 和候选都跑的作业（`static`、`tests`）带 `github.event_name != 'pull_request' || github.event.pull_request.draft != true`，只在 PR 上跑的作业（`build`、`tooling`、`security`）带 `github.event_name == 'pull_request' && github.event.pull_request.draft != true`。
-- 汇总作业仍带 `always()`，第一步是一段不依赖任何安装的 bash：草稿 PR 打印 `CI_DRAFT_UNVERIFIED` 并失败，任何上游作业被取消时打印 `CI_UPSTREAM_CANCELLED` 并失败。草稿那一轮的汇总作业叫 `ci/draft`，不叫 `ci/required`（2026-12-22）：同一个提交上有几轮都带 `ci/required` 时，GitHub 只认最晚建的那一轮。推送后马上标成准备合并，草稿那一轮可能反而建得更晚，它的失败就让 GitHub 在候选跑完以后拒绝合并，白跑一个候选（I-261211-8fk6 第 2 次，PR 1533）。名字由 `check-policy.mjs` 的 `REQUIRED_NAME` 核对；改名之前推的提交，合并队列在建候选之前自己认出来并留言。
+- 汇总作业仍带 `always()`，第一步是一段不依赖任何安装的 bash：任何上游作业被取消时打印 `CI_UPSTREAM_CANCELLED` 并失败；草稿 PR 打印 `CI_DRAFT_SKIPPED`，后面的步骤全部跳过，不红也不算通过（没有任何问题的改动，全程不该有红，ADR 0373 的反向验收）。草稿那一轮的汇总作业叫 `ci/draft`，不叫 `ci/required`（2026-12-22）：同一个提交上有几轮都带 `ci/required` 时，GitHub 只认最晚建的那一轮。推送后马上标成准备合并，草稿那一轮可能反而建得更晚，它的失败就让 GitHub 在候选跑完以后拒绝合并，白跑一个候选（I-261211-8fk6 第 2 次，PR 1533）。名字由 `check-policy.mjs` 的 `REQUIRED_NAME` 核对；改名之前推的提交，合并队列在建候选之前自己认出来并留言。
 - `pull_request` 只在 `opened`、`synchronize`、`reopened`、`ready_for_review` 时触发；只改 PR 标题或正文不跑 CI。改了 PR 的目标分支后，要推一个新提交才会重跑。
 - 草稿那一轮不算数，也不许顶掉准备合并那一轮（2026-12-22）：刚推送就标成准备合并时，GitHub 可能先发“准备合并”、后发还带着草稿标记的推送。所以凡是在草稿上跳过检查的工作流（`ci.yml`、`apple.yml`、`pr-paperwork.yml`、`deploy-rehearsal.yml`），并发组末尾都分开 `draft` 和 `ready`，`scripts/ci/draft-rounds.mjs` 拦下不分的写法（`DRAFT_ROUND_CANCELS_READY`）；合并队列看到一轮里 `tooling` 被跳过，就知道那是草稿那一轮（或者在分支上手动触发的一轮，它不跑 `tooling`，不能顶替 PR 自己的检查），整轮不看。上线演练从此也不在草稿上跑。起因是 I-261205-2tn3 第 3 次。
 - `check-policy.mjs` 把前三条写成硬规则，`test/tooling/policy.test.mjs` 有反向用例，`test/tooling/ci-optimization.test.mjs` 实际执行入口那段 bash。
