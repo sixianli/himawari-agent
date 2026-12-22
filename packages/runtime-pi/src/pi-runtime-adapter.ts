@@ -1626,6 +1626,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       "cache-keepalive",
       undefined,
       () => false,
+      () => undefined,
     );
     const message = await stream.result();
     if (message.stopReason === "error" || message.stopReason === "aborted")
