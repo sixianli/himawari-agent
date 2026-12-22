@@ -187,6 +187,7 @@ struct ServerStatusPage: View {
                     Label(M.statusFailureTitle(failure), systemImage: Self.failureSymbol(failure))
                 } description: {
                     Text(M.statusFailureDetail(failure, since: store.unreachableSince, retrySeconds: ServerStatusStore.retryAfterFailureSeconds))
+                        .foregroundStyle(Color.hmMuted)
                 } actions: {
                     Button(M.tryAgain) { Task { await store.load() } }
                         .buttonStyle(.bordered)

@@ -56,6 +56,7 @@ struct AgentPage: View {
                     }
                     Section {
                         Button(M.agentRevoke, role: .destructive) { revoking = true }
+                            .foregroundStyle(Color.hmDanger)
                             .disabled(store.working)
                             .accessibilityIdentifier("agent-revoke")
                     }

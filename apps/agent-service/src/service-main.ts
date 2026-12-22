@@ -144,8 +144,10 @@ import { ProductionApprovalBoard } from "./production-approval-board.js";
 import { createProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import { createProductionAutomaticReview } from "./production-automatic-review.js";
 import { backgroundCommandLimits } from "./production-background-commands.js";
+import { ProductionBrowserFiles } from "./production-browser-files.js";
 import { createConfiguredBrowserTools } from "./production-browser-tools.js";
 import { createProductionCapabilityReactivationVerifier } from "./production-capability-reactivation.js";
+import { chatFileInlineTokens } from "./production-chat-files.js";
 import { createConfiguredComputerTools } from "./production-computer-tools.js";
 import { ProductionConversationRecall } from "./production-conversation-recall.js";
 import {
@@ -270,7 +272,11 @@ import {
   createProductionRunMemory,
   embeddingAdmissionDescriptor,
 } from "./production-run-memory.js";
-import { configuredWorkspaceRoot, createProductionRunPolicy } from "./production-run-policy.js";
+import {
+  configuredWorkspaceGrant,
+  configuredWorkspaceRoot,
+  createProductionRunPolicy,
+} from "./production-run-policy.js";
 import { recordInCurrentRun } from "./production-run-timing.js";
 import { ProductionRuntimeTools, recordedToolOutput } from "./production-runtime-tools.js";
 import {
@@ -996,6 +1002,7 @@ export async function startTenantRuntime(
       runs?.memoryBackgroundStatus?.close();
       void runs?.memoryBackground?.stop().catch(() => undefined);
       void runs?.roundTitleBackground?.stop().catch(() => undefined);
+      void runs?.cacheKeepalive.stop().catch(() => undefined);
       const waiting = readHandoverWaitMs().catch(() => 0);
       void waiting.then((waitMs) =>
         waitMs > 0 ? announceHandoverWait(waitMs).catch(() => undefined) : undefined,
@@ -1038,6 +1045,7 @@ export async function startTenantRuntime(
         runs?.memoryBackgroundStatus?.close();
         await stopWithin(runs?.memoryBackground?.stop(), runStopTimeoutMs);
         await stopWithin(runs?.roundTitleBackground?.stop(), runStopTimeoutMs);
+        await stopWithin(runs?.cacheKeepalive.stop(), runStopTimeoutMs);
         await webPush?.stop();
         modelRoute?.close();
         applePushSender?.close();
@@ -2468,6 +2476,7 @@ export async function startTenantRuntime(
         ...(vault ? { vault: { scope: perceptionScope, service: vault } } : {}),
         ...(macChrome ? { macChrome } : {}),
         now: () => Date.parse(clock.now()),
+        timeZone: ownerTimeZone,
         acceptsImages: async (modelRef) => {
           const models = modelComposition?.composition.piModels;
           if (!models || modelRef.length === 0) return false;
@@ -2480,9 +2489,28 @@ export async function startTenantRuntime(
               .read({ ownerId: configuration.ownerId, agentId: configuration.agentId })
           ).locale,
       });
+      const browserFiles =
+        browser && computer?.placeFile && fileReadServices.fileChanges
+          ? new ProductionBrowserFiles({
+              ownerId: configuration.ownerId,
+              computer,
+              fileChanges: fileReadServices.fileChanges,
+              grant: configuredWorkspaceGrant(configuration, requireValue(repository), clock),
+              inlineTokens: async (modelRef) => {
+                const models = modelComposition?.composition.piModels;
+                return chatFileInlineTokens(
+                  models && modelRef.length > 0
+                    ? (await models.resolve(modelRef)).model.contextWindow
+                    : undefined,
+                );
+              },
+              now: () => Date.parse(clock.now()),
+            })
+          : undefined;
       const tools = new ProductionRuntimeTools({
         timeZone: ownerTimeZone,
         ...(browser ? { browser } : {}),
+        ...(browserFiles ? { browserFiles } : {}),
         steering,
         memoryRecall,
         tellOwner,
@@ -3956,6 +3984,13 @@ export async function startTenantRuntime(
         ...(modelComposition.composition.generateTitle
           ? { generateTitle: modelComposition.composition.generateTitle }
           : {}),
+        onCacheKeepaliveFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "cache-keepalive.failed",
+            code: stableErrorCode(error),
+            ...siteField(error),
+          }),
         onTitleFailure: (error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -4600,6 +4635,14 @@ export async function startTenantRuntime(
       runs.memoryBackground?.start();
       runs.roundTitleBackground?.start();
       runs.memoryBackgroundStatus?.start();
+      void runs.cacheKeepalive.start().catch((error: unknown) =>
+        writeServiceDiagnostic(errorOutput, {
+          component: "agent-service",
+          event: "cache-keepalive.failed",
+          code: stableErrorCode(error),
+          ...siteField(error),
+        }),
+      );
       if (authorityLost) throw authorityLossError;
       await http.listen();
       const listenSocketPath =

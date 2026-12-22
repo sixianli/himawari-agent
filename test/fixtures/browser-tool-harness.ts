@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import {
   ApprovalService,
+  fixedTimeZone,
   type GovernedActionIntent,
   type GovernedApprovalRequest,
   GrantService,
@@ -23,14 +24,17 @@ import { afterAll, beforeAll, expect } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.js";
 import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.js";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
+import { BrowserFileError } from "../../apps/agent-service/src/production-browser-files.js";
 import {
   BROWSER_CAPABILITY_REF,
   BROWSER_SITE_TARGET,
   type BrowserComputer,
   type BrowserComputerExecInput,
   type BrowserComputerExecResult,
+  type BrowserToolHooks,
   browserHandOverOutcome,
   ProductionBrowserTools,
+  type ProductionBrowserToolsOptions,
 } from "../../apps/agent-service/src/production-browser-tools.js";
 import {
   browserHandOverRow,
@@ -234,6 +238,10 @@ export class ComputerOnThisMachine implements BrowserComputer {
   }
 }
 
+export type SavedDownload = Parameters<BrowserToolHooks["saveDownload"]>[0];
+export const savedDownloads: SavedDownload[] = [];
+export const computerFiles = new Map<string, Uint8Array>();
+
 export let resource: Awaited<ReturnType<typeof openRepository>>;
 export let computer: ComputerOnThisMachine;
 export let ownerScope: OwnerScopeAuthorization;
@@ -295,23 +303,7 @@ export function installBrowserToolHarness(): void {
     });
     home = await mkdtemp(path.join(testTemporaryRoot(), "browser-home-"));
     computer = new ComputerOnThisMachine(home, await freePort());
-    tools = new ProductionBrowserTools({
-      ownerId: OWNER_ID,
-      computer,
-      maxOutputBytes: 8 * 1024 * 1024,
-      maxTextChars: 20_000,
-      responseReserveMs: RESERVE_MS,
-      stepImageQuality: 50,
-      handOverWaitMs: 60_000,
-      acceptsImages: (modelRef) => modelRef === "model-with-images",
-      now: () => Date.now(),
-      readLocale: async () =>
-        (
-          await resource.repository
-            .ownerPreferences()
-            .read({ ownerId: OWNER_ID, agentId: AGENT_ID })
-        ).locale,
-    });
+    tools = browserTools();
   }, CALL_MS);
 
   afterAll(async () => {
@@ -320,6 +312,31 @@ export function installBrowserToolHarness(): void {
     if (resource) await rm(resource.stateRoot, { recursive: true, force: true });
     if (home) await rm(home, { recursive: true, force: true });
   }, CALL_MS);
+}
+
+export function browserTools(
+  overrides: Partial<ProductionBrowserToolsOptions> = {},
+): ProductionBrowserTools {
+  return new ProductionBrowserTools({
+    ownerId: OWNER_ID,
+    computer,
+    maxOutputBytes: 8 * 1024 * 1024,
+    maxTextChars: 20_000,
+    responseReserveMs: RESERVE_MS,
+    stepImageQuality: 50,
+    navigationTimeoutMs: 60_000,
+    actionTimeoutMs: 5_000,
+    timeZone: fixedTimeZone("Asia/Tokyo"),
+    settleMs: 200,
+    maxDownloadBytes: 8 * 1024 * 1024,
+    handOverWaitMs: 60_000,
+    acceptsImages: (modelRef) => modelRef === "model-with-images",
+    now: () => Date.now(),
+    readLocale: async () =>
+      (await resource.repository.ownerPreferences().read({ ownerId: OWNER_ID, agentId: AGENT_ID }))
+        .locale,
+    ...overrides,
+  });
 }
 
 export function call(
@@ -394,6 +411,15 @@ export async function use(
     },
     markExternalContent: async () => {
       await externalContent.mark(invocation.runId, "browser_page");
+    },
+    saveDownload: async (download) => {
+      savedDownloads.push(download);
+      return `saved ${download.name}`;
+    },
+    readUpload: async (file) => {
+      const bytes = computerFiles.get(file);
+      if (!bytes) throw new BrowserFileError("FILE_NOT_FOUND");
+      return { name: path.basename(file), bytes };
     },
     ...(signal ? { signal } : {}),
   });

@@ -534,7 +534,7 @@ public struct DeviceAbilitiesSection: View {
     public var body: some View {
         Group {
             if !model.permissions.isEmpty {
-                Section(L.text("abilities.allowedBySystem")) {
+                Section {
                     ForEach(model.permissions, id: \.id) { permission in
                         NavigationLink {
                             PermissionAbilitiesPage(model: model, permissionId: permission.id)
@@ -546,6 +546,8 @@ public struct DeviceAbilitiesSection: View {
                             }
                         }
                     }
+                } header: {
+                    Text(L.text("abilities.allowedBySystem")).foregroundStyle(Color.hmMuted)
                 }
             }
             AbilitiesListSection(model: model, abilities: model.abilitiesWithoutPermission)
