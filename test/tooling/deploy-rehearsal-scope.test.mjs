@@ -72,7 +72,11 @@ describe("上线演练的路径表", () => {
     const entry = requiredContexts.find(
       (context) => context.name === "deploy-rehearsal/old-to-new",
     );
-    expect(entry).toMatchObject({ passOnSkipped: true, decidedBy: "deploy-rehearsal/scope" });
+    expect(entry).toMatchObject({
+      passOnSkipped: true,
+      optional: true,
+      entryJob: "deploy-rehearsal/scope",
+    });
     expect(workflow).toContain("name: deploy-rehearsal/old-to-new");
     expect(workflow).toContain("name: deploy-rehearsal/scope");
     expect(workflow).not.toMatch(/^\s+paths:/mu);

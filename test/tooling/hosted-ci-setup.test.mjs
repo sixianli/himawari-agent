@@ -14,6 +14,7 @@ import {
   validateManualMacRunsSupersede,
 } from "../../scripts/ci/check-policy.mjs";
 import {
+  armRunnerLabel,
   githubExpression,
   linuxRunnerLabel,
   macRunnerLabel,
@@ -57,7 +58,8 @@ describe("托管机器的准备脚本", () => {
   });
   it("装沙箱测试要的包、只放宽 bwrap 的 AppArmor 限制，并装三种浏览器的系统依赖", () => {
     const text = readFileSync(script, "utf8");
-    expect(text).toMatch(/apt-get install .*\bbubblewrap socat ripgrep apparmor-utils\b/u);
+    expect(text).toMatch(/^sandbox_packages=\(bubblewrap socat ripgrep apparmor-utils restic\)$/mu);
+    expect(text).toMatch(/apt-get install .*"\$\{sandbox_packages\[@\]\}"/u);
     expect(text).toContain("profile bwrap /usr/bin/bwrap flags=(unconfined) {");
     expect(text).toContain("install-deps chromium");
   });
@@ -263,8 +265,8 @@ describe("iPhone 工作流", () => {
       "claim",
     ]);
     const { changes, claim, ...macJobs } = workflow.jobs;
-    expect(claim["runs-on"]).toBe("ubuntu-24.04");
-    expect(changes["runs-on"]).toBe("ubuntu-24.04");
+    expect(claim["runs-on"]).toBe(armRunnerLabel);
+    expect(changes["runs-on"]).toBe(armRunnerLabel);
     expect(changes.if).toContain("github.event.pull_request.draft != true");
     expect(changes.steps.at(-1).run).toContain("scripts/ci/apple-scope.mjs");
     for (const [, job] of Object.entries(macJobs)) {
@@ -303,7 +305,7 @@ describe("iPhone 工作流", () => {
 
   it("每天定时那次的 iPhone 全套、审计、测速或编译失败时，自动在改了苹果客户端的 PR 上留言请它的线程认领", () => {
     const claim = workflow.jobs.claim;
-    expect(claim["runs-on"]).toBe("ubuntu-24.04");
+    expect(claim["runs-on"]).toBe(armRunnerLabel);
     expect(claim.needs).toEqual([
       "iphone",
       "iphone-accessibility-build",
