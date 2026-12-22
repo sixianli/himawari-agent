@@ -570,24 +570,28 @@ export class ChatDeletionStore {
     occurredAt: string,
   ): void {
     const revision = this.#database
-      .prepare(
-        `UPDATE threads SET revision = revision + 1, removal_revision = revision + 1
-        WHERE id = ? RETURNING revision`,
-      )
+      .prepare("UPDATE threads SET revision = revision + 1 WHERE id = ? RETURNING revision")
       .pluck();
-    for (const threadId of threadIds)
+    const mark = this.#database.prepare(
+      `INSERT INTO chat_deletion_marks (thread_id, revision) VALUES (?, ?)
+      ON CONFLICT (thread_id) DO UPDATE SET revision = excluded.revision`,
+    );
+    for (const threadId of threadIds) {
+      const threadRevision = Number(revision.get(threadId));
+      mark.run(threadId, threadRevision);
       appendThreadGatewayEventInTransaction(this.#database, {
         ownerId: input.ownerId,
         agentId: input.agentId,
         authority: input.authority,
         eventId: `thread-event:${randomUUID()}`,
         threadId: createThreadId(threadId),
-        threadRevision: Number(revision.get(threadId)),
+        threadRevision,
         commandId: input.deletionId,
         commandType: eventType,
         resultRef: null,
         committedAt: occurredAt,
       });
+    }
   }
 
   #dropBatchOutputs(scope: ChatDeletionScope, since: string): void {
