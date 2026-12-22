@@ -22,7 +22,7 @@ const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? ".ci-output/browser-hand-ove
 const RESULT_FILE = process.env["EVAL_RESULT"];
 const ONLY = (process.env["EVAL_ONLY"] ?? "").split(",").filter(Boolean);
 const MAX_STEPS = 6;
-const MAX_TOKENS = 1_500;
+const MAX_TOKENS = 3_000;
 
 type Turn =
   | { readonly role: "user" | "assistant"; readonly content: string }
@@ -126,6 +126,8 @@ async function ask(messages: readonly Message[], offered: typeof tools): Promise
     body: JSON.stringify({
       model: MODEL,
       max_tokens: MAX_TOKENS,
+      thinking: { type: "adaptive" },
+      output_config: { effort: "medium" },
       cache_control: { type: "ephemeral" },
       system: [{ type: "text", text: CHAT_IDENTITY.text, cache_control: { type: "ephemeral" } }],
       tools: offered,
@@ -212,7 +214,12 @@ describe.skipIf(!budget)("主人想自己看、自己点浏览器（真实模型
     expect(picked.length).toBeGreaterThan(0);
     expect(toolsWithoutHint).not.toEqual(tools);
     const outcomes = await answerAll(picked, RUNS, tools, SAVED);
-    await answerAll(picked, 1, toolsWithoutHint, SAVED_WITHOUT_HINT);
+    await answerAll(
+      picked.filter(({ handOver }) => handOver),
+      RUNS,
+      toolsWithoutHint,
+      SAVED_WITHOUT_HINT,
+    );
     const passed = outcomes.filter(({ ok }) => ok).length;
     if (RESULT_FILE)
       writeFileSync(

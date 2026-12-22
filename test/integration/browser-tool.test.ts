@@ -265,6 +265,7 @@ describe("browser tool in the owner's own computer", () => {
     expect(whole).toContain("用户想自己看、自己点这个浏览器里的网页时");
     expect(whole).toContain("用户能在手机上的 Himawari 里看到它的实时画面");
     expect(whole).toContain("不要说用户看不到或点不了");
+    expect(whole).toContain("前面对话里你说过用户看不到、点不了的，以这里为准");
     expect(whole).toContain("替用户操作时，不要请用户接手");
   });
 });
