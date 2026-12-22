@@ -479,20 +479,30 @@
     "changedIn": "ADR 0341 决定 5",
     "reason": "外来事件轮问的是结合对用户的整体了解有没有该知道、该拿主意或能替他办的；一批事问这一批里有没有要紧的，不按整批值不值得打扰"
   },
+  "inbox.events.ask.own-work": {
+    "sha256": "0252e89682539db4355a5dc7b407f4e166c029e48aa27948c921981627807c5a",
+    "changedIn": "ADR 0379",
+    "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
+  },
   "inbox.events.entry": {
     "sha256": "fdc03a3f74c899b3acf556a65a32d0bbb93a6c3dab1e1579f568ec09c5241d94",
     "changedIn": "ADR 0285",
     "reason": "Always On 第 1 步：外来的事进主对话（内部的系统消息、最后写的话主人看不到），她用 tell_owner 开口并自己决定推不推"
   },
   "inbox.events.preface": {
-    "sha256": "145b9ed83359ec0499009b5ea49f46367a00810d8d86a10fa1899f90482382c0",
-    "changedIn": "ADR 0372",
-    "reason": "评测里要发的信直接调了 mail_send 或做成“帮我写回信”；改成先告诉用户，再给写好全文、带 action 的选项"
+    "sha256": "813f4755a07a56e5f1308b487e9afeebdabc09cb50c911a45376087b404a0f86",
+    "changedIn": "ADR 0379",
+    "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
   },
   "inbox.events.preface.subthread-results": {
     "sha256": "0d06c42f51f8e2627b61ae1b8df5c0c89932c49e82ca26dca8a05e66dfb8bebe",
     "changedIn": "子线程交回后主对话的回答直接显示",
     "reason": "I-261207 广西 PDF 做好了却存成内部消息：子线程交回结果是用户交代的事的后续，这一轮最后写的回答和文件直接交给用户"
+  },
+  "inbox.events.source.own-work": {
+    "sha256": "9a00a640d103d60b77c139ccbf1c4a2d7394b3881fddb8c726b2d1489f8ae3ba",
+    "changedIn": "ADR 0379",
+    "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
   },
   "inbox.memory-saved": {
     "sha256": "b63b3b41e6091b41e7f07570bed40e8168d7bf53740f6faacc712a735b2b6449",
@@ -510,9 +520,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "inbox.review-due": {
-    "sha256": "0bc93983f308d06e6156e824d7b04bcd61139cd9f015e11deb9d594438cb58df",
-    "changedIn": "ADR 0372",
-    "reason": "照新愿景改：想到的事先办到只差用户点头再开口，不再写“主动是提醒和建议”；花钱、发给别人、删改仍停下等用户点头；回顾专门看的事要有结果，不许没查过就推到下一次"
+    "sha256": "c0937ca915cb4e1a2322d3499d5ff86ea375542aba085910ff3357d26ba369a7",
+    "changedIn": "ADR 0379",
+    "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
   },
   "inbox.review-due.about": {
     "sha256": "41b271d8a077d968dd2c45ed28a462501cb28b9058b46abf0d301211a790f6dc",
@@ -1164,6 +1174,21 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "subthreads.now-owners": {
+    "sha256": "03c54745e2889549bfc09f53666b1bdf6f928c078a9831912d23f5cb4f2f06c0",
+    "changedIn": "ADR 0379",
+    "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
+  },
+  "subthreads.own-work": {
+    "sha256": "b10fc43a8527ada993c773c1d82c73bee15973861089e80dec09ff2070b2ce26",
+    "changedIn": "ADR 0379",
+    "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
+  },
+  "subthreads.own-work-words": {
+    "sha256": "c126c23a0a135c0fe7abb5ad9e0f95150940c815978fbfe41c521f409cd3831b",
+    "changedIn": "ADR 0379",
+    "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
+  },
   "subthreads.result-board.changed": {
     "sha256": "c29c18c9b197ed45964f41550412aa446984110aa60e43682f927dbf9cecbf8e",
     "changedIn": "提示词改版 PR②",
@@ -1195,9 +1220,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "subthreads.status-board.header": {
-    "sha256": "011b5393ce4f3c3b158819bbc543bbd8cf31e586c42621e55b87863fd7758239",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "b8a0fa4bc56043362c5910e60bb8771919dbd759e60fe321abcb66d4801ca960",
+    "changedIn": "ADR 0379",
+    "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
   },
   "subthreads.stopped-by-owner": {
     "sha256": "d61219a9524231a054ac23cbb07287bdf688e4e24dea803a9eeb5a9682c94710",
@@ -1750,9 +1775,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.open-subthread": {
-    "sha256": "db5c8aeef82ef25a59778b11bc26dc0b64f28634bf833c61928eaf334bec2262",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "fdc33185ac641a009bac483d40bf813faac305b7d15ffde1ab2643a4df361589",
+    "changedIn": "ADR 0379",
+    "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
   },
   "tools.perception-read": {
     "sha256": "e708612764ba069df94a80691312095cb4c70436c267be1320fa86c6d05ee3fa",
@@ -2270,9 +2295,9 @@
     "reason": "提醒和每天的定时分跟着用户走和钉在某地两种，模型按用户原话判断填不填时区"
   },
   "tools.send-to-subthread": {
-    "sha256": "3f8d0a7ee9dbae4df2786f6c5712b405f33fede3cae733f70dd011266c9f5ea9",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "146e263f8c9a3712485d97c878cb92a1a971fbe693046ecc03902a6cff9f19e0",
+    "changedIn": "ADR 0379",
+    "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
   },
   "tools.settings-change": {
     "sha256": "4e6273af6e03ed92ceae2b5917323d36e3b318512a393e0fe1477e767e892aaa",

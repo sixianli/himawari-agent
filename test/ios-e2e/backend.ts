@@ -1226,6 +1226,7 @@ function backgroundRuns(h: Harness, clock: LiveClock) {
                   fromOwner: false,
                   priority: 0,
                   threadId: null,
+                  subthreadId: null,
                   summaryRef: null,
                   status: "running",
                   outcome: null,

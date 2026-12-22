@@ -1416,6 +1416,7 @@ describe("outside events in the main conversation", () => {
     expect(await f.reviews.tick()).toBe(1);
     const text = await eventMessage(f);
     expect(text).toContain("回顾功能上线后的第一次回顾");
+    expect(text).toContain("用 subthread_open 开到后台办，started_by 填 self");
     expect(text).not.toContain("这件事来了");
     expect(text).not.toContain("这一批事来了");
   });

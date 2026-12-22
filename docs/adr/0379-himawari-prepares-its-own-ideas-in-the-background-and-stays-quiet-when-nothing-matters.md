@@ -12,7 +12,7 @@ amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/034
 date: "2026-12-22"
 covers: "apps/agent-service/src/production-subthreads.ts, apps/agent-service/src/production-inbox-delivery.ts, packages/prompt-catalog/src/subthreads.ts, packages/prompt-catalog/src/inbox.ts, packages/persistence-sqlite/src/migrations/**, clients/apple/Sources/HimawariChat/BackgroundWorkView.swift"
 verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
-implementation: not_started
+implementation: in_progress
 ---
 
 # ADR 0379：Himawari 自己想到的事，也能在后台先办好；不值得说的，办完不出声
