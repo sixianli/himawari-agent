@@ -54,6 +54,8 @@ function expectMigrationCode(action: () => unknown, code: string) {
   }
 }
 
+const TABLES_AWAITING_DROP = ["web_push_subscriptions"];
+
 describe("immutable SQLite migration engine", () => {
   it("creates the complete normalized schema with qualified pragmas and catalog coverage", async () => {
     const { databasePath } = await temporaryDatabase();
@@ -77,7 +79,9 @@ describe("immutable SQLite migration engine", () => {
       .all()
       .map((row) => (row as { name: string }).name)
       .sort();
-    expect(tables).toEqual(schemaCatalog.map(({ table }) => table).sort());
+    expect(tables).toEqual(
+      [...schemaCatalog.map(({ table }) => table), ...TABLES_AWAITING_DROP].sort(),
+    );
     expect(database.pragma("foreign_key_check")).toEqual([]);
     expect(() =>
       database
