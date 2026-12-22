@@ -26,7 +26,7 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 - [根因](#root-cause)
 - [前提](#premises)
 - [决定](#decision)
-- [为什么一分钱都不花](#cost)
+- [每月费用](#cost)
 - [上线顺序和验收](#delivery-order)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -107,8 +107,8 @@ flowchart LR
 7. Oracle 发信：公开[价目接口](https://apexapps.oracle.com/pls/apex/cetools/api/v1/products/?currencyCode=USD&partNumber=B88523)里 B88523 一项写明，按量付费账号每月前 3,000 封 0 美元，之后每 1,000 封 0.085 美元；[免费资源说明](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)也写每月 3,000 封免费。[一个收件人算一封，每 2 MB 又算一封](https://docs.oracle.com/en-us/iaas/Content/Email/Concepts/overview.htm)。生产机在 Oracle 上，能[凭机器身份调用](https://docs.oracle.com/en-us/iaas/Content/Email/Concepts/email-submission-using-https.htm)，不用存钥匙。单封[默认上限 2 MB，可申请到 60 MB](https://docs.oracle.com/en-us/iaas/Content/General/Concepts/servicelimits.htm)。
 8. Oracle 那边没有“到了免费额度就停”的开关：发信这一项的[配额](https://docs.oracle.com/en-us/iaas/Content/Quotas/Concepts/resourcequotas_topic-Email_Delivery_Quotas.htm)只能限制发件地址的个数。所以“停”要由我们的程序做。
 9. siyi.win 现在没有收发邮件的设置：2026-12-22 查它的 MX 记录（登记由谁收信）和 TXT 记录，都是空的。它也不是秘密：App 的服务器地址 `himawari.siyi.win` 早就写在这个公开仓库里（例如 `docs/runbooks/production-web-entry-runbook.md` 第 55 行），查它的地址只能查到 Cloudflare，查不到生产机。
-10. 备份存在 Oracle 的对象存储里，[价目接口](https://apexapps.oracle.com/pls/apex/cetools/api/v1/products/?currencyCode=USD&partNumber=B91628)里 B91628 一项写明前 10 GB 0 美元。备份手册写的免费额度是 20 GB，两处对不上，这里按小的算。
-11. 未核实：这个 Cloudflare 账号是不是免费版；这个 Oracle 账号的账单上，发信是不是真按上面的价目算。两件都是开工第一步，查清之前不打开发信。
+10. 备份存在 Oracle 的对象存储里，[价目接口](https://apexapps.oracle.com/pls/apex/cetools/api/v1/products/?currencyCode=USD&partNumber=B91628)里 B91628 一项写明前 10 GB 0 美元。备份手册写的免费额度是 20 GB，两处对不上，这里按小的算。管备份的线程 2026-12-22 只读查到，备份已经约占 13 GB，超过了 10 GB；这和邮箱无关，邮箱还没上线。
+11. 未核实：这个 Cloudflare 账号是不是免费版；这个 Oracle 账号的账单上，发信是不是真按上面的价目算，备份超出 10 GB 的部分有没有收费（按价目每 GB 每月 0.0255 美元）。都是开工第一步，查清之前不打开发信。
 
 <a id="decision"></a>
 
@@ -132,14 +132,15 @@ flowchart LR
 
 <a id="cost"></a>
 
-## 为什么一分钱都不花
+## 每月费用
 
 | | 每月 | 为什么不会收费 |
 | --- | --- | --- |
 | 域名 siyi.win | 0 美元 | 你已经有了，App 本来就靠它，续费不是新增的钱 |
 | 收信（Cloudflare） | 0 美元 | 免费版不限封数。转送程序[每天 10 万次](https://developers.cloudflare.com/workers/platform/limits/)，超了只会停，不会扣钱 |
 | 发信（Oracle） | 0 美元 | 每月 3,000 封免费，程序数着，不发第 3,001 封 |
-| 存信和备份 | 0 美元 | 存在现有的服务器上；备份不超过免费的 10 GB |
+| 存信 | 0 美元 | 存在现有的服务器上 |
+| 备份 | 待核实 | 备份在有邮箱之前就已经约 13 GB，超过免费的 10 GB，按价目每月约 0.08 美元。信会让它再多一点，查过账单后在这里写真实数字 |
 | 看信、写信 | 0 美元 | 只用平时聊天那份套餐里的模型 |
 
 发信还查过这几家，都不如上面的合适：
