@@ -108,3 +108,84 @@ import Testing
         #expect(try JSONDecoder().decode(Sites.self, from: Data(body.utf8)).sites == [BrowserSignedInSite(host: "www.bilibili.com", signedInAt: "2026-12-13T00:12:00.000Z")])
     }
 }
+
+@Suite struct BrowserLiveAskTests {
+    private func ask(_ json: String) throws -> BrowserLiveAsk {
+        guard case let .ask(ask) = try #require(BrowserLiveEvent.decode(Data(json.utf8))) else {
+            throw CocoaError(.coderInvalidValue)
+        }
+        return ask
+    }
+
+    private func object(_ command: BrowserLiveCommand) throws -> [String: Any] {
+        try #require(try JSONSerialization.jsonObject(with: command.encoded()) as? [String: Any])
+    }
+
+    @Test func readsWhatADropDownOffersAndWhereItIs() throws {
+        let menu = try ask(#"{"type":"ask","id":"a","kind":"choose","box":{"x":0.1,"y":0.2,"width":0.3,"height":0.1},"options":[{"value":"0","label":"1 人","disabled":false,"selected":true},{"value":"2","label":"3 人","group":"家庭房","disabled":true,"selected":false}]}"#)
+        #expect(menu.box == BrowserLiveBox(x: 0.1, y: 0.2, width: 0.3, height: 0.1))
+        #expect(menu.question == .choose([
+            .init(value: "0", label: "1 人", group: nil, disabled: false, selected: true),
+            .init(value: "2", label: "3 人", group: "家庭房", disabled: true, selected: false),
+        ]))
+        #expect(!menu.isDialog)
+        #expect(BrowserLiveEvent.decode(Data(#"{"type":"ask","id":"a","kind":"color"}"#.utf8)) == nil)
+    }
+
+    @Test func readsWhatThePageAsksAndWhichFilesItTakes() throws {
+        let sure = try ask(#"{"type":"ask","id":"b","kind":"confirm","host":"hotel.example","message":"取消？","value":""}"#)
+        #expect(sure.host == "hotel.example")
+        #expect(sure.question == .confirm("取消？"))
+        #expect(sure.isDialog)
+        #expect(try ask(#"{"type":"ask","id":"c","kind":"prompt","host":"h","message":"贵姓","value":"王"}"#).question == .prompt("贵姓", typed: "王"))
+        #expect(try ask(#"{"type":"ask","id":"d","kind":"file","accept":" image/*, .PDF,","multiple":true,"maxBytes":10}"#).question == .files(.init(accept: ["image/*", ".pdf"], multiple: true, maxBytes: 10)))
+        #expect(BrowserLiveEvent.decode(Data(#"{"type":"asked","id":"d","failed":true}"#.utf8)) == .asked(id: "d", failed: true))
+        #expect(BrowserLiveEvent.decode(Data(#"{"type":"asked","id":"d"}"#.utf8)) == .asked(id: "d", failed: false))
+    }
+
+    @Test func aDayGoesBackToThePageInThePagesOwnWordsWhateverTheTimeZone() throws {
+        let day = BrowserLiveMoment(kind: .date, value: "2027-01-03", min: "2027-01-01", max: "2027-01-31")
+        #expect(try day.text(#require(day.chosen)) == "2027-01-03")
+        let range = try #require(day.range)
+        #expect(day.text(range.lowerBound) == "2027-01-01")
+        #expect(day.text(range.upperBound) == "2027-01-31")
+        #expect(BrowserLiveMoment(kind: .time, value: "18:30:15", min: "", max: "").chosen.map(BrowserLiveMoment(kind: .time, value: "", min: "", max: "").text) == "18:30")
+        let both = BrowserLiveMoment(kind: .dateTime, value: "2027-02-28T09:05", min: "", max: "")
+        #expect(try both.text(#require(both.chosen)) == "2027-02-28T09:05")
+        let month = BrowserLiveMoment(kind: .month, value: "2027-02", min: "", max: "2027-03")
+        #expect(try month.text(#require(month.chosen)) == "2027-02")
+        #expect(try month.text(#require(month.range).upperBound) == "2027-03")
+    }
+
+    @Test func anEmptyDayStartsAtTheOwnersTodayKeptInsideWhatThePageAllows() throws {
+        let tokyo = try #require(TimeZone(identifier: "Asia/Tokyo"))
+        let late = Date(timeIntervalSince1970: 1_798_729_200)
+        let free = BrowserLiveMoment(kind: .date, value: "", min: "", max: "")
+        #expect(free.range == nil)
+        #expect(free.text(free.start(now: late, in: tokyo)) == "2027-01-01")
+        let later = BrowserLiveMoment(kind: .date, value: "", min: "2027-03-01", max: "")
+        #expect(later.text(later.start(now: late, in: tokyo)) == "2027-03-01")
+        #expect(BrowserLiveMoment(kind: .time, value: "", min: "22:00", max: "06:00").range == nil)
+        #expect(BrowserLiveMoment(kind: .date, value: "someday", min: "", max: "").chosen == nil)
+    }
+
+    @Test func takingOverSaysThePhoneCanAnswerAndAnswersCarryNothingWhenTheOwnerBacksOut() throws {
+        #expect(try object(.control(.takeover))["asks"] as? Bool == true)
+        #expect(try object(.takeOver(spot: "e3"))["asks"] as? Bool == true)
+        #expect(try object(.control(.view))["asks"] == nil)
+        #expect(try object(.answer(id: "a", value: "2"))["value"] as? String == "2")
+        #expect(try object(.answer(id: "a", value: nil))["value"] is NSNull)
+    }
+
+    @Test func aFileTravelsInPartsThatFitOneMessageAndAddUpToTheWholeFile() throws {
+        let photo = Data((0..<100_000).map { UInt8($0 % 251) })
+        let parts = BrowserLiveFile(name: "photo.jpeg", data: photo).parts()
+        #expect(parts.map(\.offset) == [0, 32_768, 65_536, 98_304])
+        #expect(parts.reduce(Data()) { $0 + $1.data } == photo)
+        for part in parts {
+            let command = BrowserLiveCommand.file(id: UUID().uuidString, index: 0, name: "photo.jpeg", offset: part.offset, data: part.data)
+            #expect(try command.encoded().count < 64 * 1024)
+        }
+        #expect(BrowserLiveFile(name: "empty.txt", data: Data()).parts().count == 1)
+    }
+}

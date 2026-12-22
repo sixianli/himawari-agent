@@ -53,6 +53,8 @@ import {
 import { startSignInSite } from "../fixtures/sign-in-site.ts";
 import {
   APPROVAL_TOOL,
+  BOOKING_PAGE,
+  BOOKING_PAGE_URL,
   BROWSE_PAGE_JPEG,
   BROWSE_TOOL,
   FILE_BODY,
@@ -143,6 +145,7 @@ function followDaemonLog(file: string) {
 function pageFor(url: string): string {
   if (url.startsWith(SEARCH_PAGE_URL)) return SEARCH_PAGE;
   if (url.startsWith(FILL_PAGE_URL)) return FILL_PAGE;
+  if (url.startsWith(BOOKING_PAGE_URL)) return BOOKING_PAGE;
   return HAND_OVER_PAGE;
 }
 

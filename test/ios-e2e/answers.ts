@@ -52,6 +52,34 @@ addEventListener("mouseup", (event) => {
 </script>
 </body></html>`;
 export const HANDED_BACK = "你交还了，我接着办。页面标题：";
+export const BOOKING_REQUEST = "请帮我订位，最后几格我自己填";
+export const BOOKING_PAGE_URL = "http://booking-e2e.invalid/";
+export const BOOKING_REASON = "人数和日期要你自己选。";
+export const BOOKING_PARTY = "4 人";
+export const BOOKING_DAY = "2027-03-10";
+export const BOOKING_QUESTION = `确认预约 ${BOOKING_PARTY}，${BOOKING_DAY}？`;
+export const BOOKING_PAGE = `<!doctype html><html><head><title>booking</title><style>
+body { margin: 0; width: 1280px; height: 720px; font-size: 28px }
+body > * { position: absolute; left: 640px; width: 600px; height: 60px; box-sizing: border-box; margin: 0; font-size: 28px }
+h1 { top: 130px }
+select { top: 330px }
+#day { top: 430px }
+#papers { top: 530px }
+button { top: 630px }
+</style></head><body>
+<h1>向日葵餐厅</h1>
+<select aria-label="人数"><option>请选择</option><option>2 人</option><option>${BOOKING_PARTY}</option></select>
+<input id="day" type="date" aria-label="日期" min="${BOOKING_DAY}" max="2027-03-20">
+<input id="papers" type="file" aria-label="附件" accept="image/*,.pdf">
+<button>预约</button>
+<script>
+document.querySelector("button").addEventListener("click", () => {
+  const party = document.querySelector("select").value;
+  const day = document.getElementById("day").value;
+  document.title = confirm("确认预约 " + party + "，" + day + "？") ? "booked " + party + " " + day : "not booked";
+});
+</script>
+</body></html>`;
 export const SEARCH_REQUEST = "请在测试网站上搜索";
 export const SEARCH_WORD = "向日葵";
 export const SEARCH_PAGE_URL = "http://search-e2e.invalid/";
@@ -108,6 +136,7 @@ export function e2eAnswer(ownerText: string, tool: ToolOutcome = "none", result 
     return `${ANSWER_OPENING}“${text}”。${tool === "succeeded" ? FILLED : NOT_FILLED}${ANSWER_ENDING}`;
   if (
     text.startsWith(HAND_OVER_REQUEST) ||
+    text.startsWith(BOOKING_REQUEST) ||
     text.startsWith(OWNER_HAND_OVER_REQUEST) ||
     text.startsWith(APP_SIGN_IN_REQUEST)
   )

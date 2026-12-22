@@ -56,6 +56,12 @@ import {
   APP_SIGN_IN_SITE,
   APPROVAL_REQUEST,
   APPROVAL_TOOL,
+  BOOKING_DAY,
+  BOOKING_PAGE_URL,
+  BOOKING_PARTY,
+  BOOKING_QUESTION,
+  BOOKING_REASON,
+  BOOKING_REQUEST,
   BROWSE_ACTIVITY,
   BROWSE_REQUEST,
   BROWSE_TOOL,
@@ -64,20 +70,14 @@ import {
   FILE_BODY,
   FILE_REQUEST,
   FILE_TOOL,
+  FILL_PAGE_URL,
+  FILL_REQUEST,
+  FILLED,
   fileNameFor,
   HAND_OVER_DECLINED,
   HAND_OVER_PAGE_URL,
   HAND_OVER_REASON,
   HAND_OVER_REQUEST,
-  FILL_PAGE_URL,
-  FILL_REQUEST,
-  FILLED,
-  NOT_FILLED,
-  OWNER_EMAIL,
-  SEARCH_DONE,
-  SEARCH_PAGE_URL,
-  SEARCH_REQUEST,
-  SEARCH_WORD,
   HANDED_BACK,
   LONG_ANSWER_LINES,
   LONG_REQUEST,
@@ -85,8 +85,14 @@ import {
   MAC_CHROME_REQUEST,
   MAC_CHROME_SIGN_IN_REASON,
   MAC_CHROME_STOP_REQUEST,
+  NOT_FILLED,
   NOT_SENT,
+  OWNER_EMAIL,
   OWNER_HAND_OVER_REQUEST,
+  SEARCH_DONE,
+  SEARCH_PAGE_URL,
+  SEARCH_REQUEST,
+  SEARCH_WORD,
   SENT,
   SIGNED_IN_FROM_APP,
   SIGNED_IN_HOST,
@@ -389,15 +395,16 @@ function handOverCalls(
   owner: string,
   results: readonly { content?: unknown }[],
 ): { name: string; input: Record<string, unknown> }[] {
-  if (owner.startsWith(HAND_OVER_REQUEST) || owner.startsWith(OWNER_HAND_OVER_REQUEST)) {
+  const booking = owner.startsWith(BOOKING_REQUEST);
+  if (booking || owner.startsWith(HAND_OVER_REQUEST) || owner.startsWith(OWNER_HAND_OVER_REQUEST)) {
     const browser = owner.startsWith(OWNER_HAND_OVER_REQUEST) ? "owner" : "public";
     const open = {
       name: BROWSER_TOOL,
-      input: { action: "open", browser, url: HAND_OVER_PAGE_URL },
+      input: { action: "open", browser, url: booking ? BOOKING_PAGE_URL : HAND_OVER_PAGE_URL },
     };
     const opened = results[0]?.content;
     if (opened === undefined) return [open];
-    const spot = refOf(contentText(opened), /^slider /u);
+    const spot = refOf(contentText(opened), booking ? /^combobox /u : /^slider /u);
     return [
       open,
       {
@@ -405,7 +412,7 @@ function handOverCalls(
         input: {
           action: "hand_over",
           browser,
-          reason: HAND_OVER_REASON,
+          reason: booking ? BOOKING_REASON : HAND_OVER_REASON,
           ...(spot ? { ref: spot } : {}),
         },
       },
@@ -1065,6 +1072,10 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
           handOverRequest: HAND_OVER_REQUEST,
           handedBack: HANDED_BACK,
           handOverDeclined: HAND_OVER_DECLINED,
+          bookingRequest: BOOKING_REQUEST,
+          bookingParty: BOOKING_PARTY,
+          bookingDay: BOOKING_DAY,
+          bookingQuestion: BOOKING_QUESTION,
           ownerHandOverRequest: OWNER_HAND_OVER_REQUEST,
           signedInHost: SIGNED_IN_HOST,
           appSignInRequest: APP_SIGN_IN_REQUEST,
