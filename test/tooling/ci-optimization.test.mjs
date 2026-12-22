@@ -3,7 +3,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { DRAFT_SKIP_CONDITION } from "../../scripts/ci/check-policy.mjs";
+import {
+  BUILD_SHARE,
+  DRAFT_SKIP_CONDITION,
+  REQUIRED_GATE_COMMAND,
+} from "../../scripts/ci/check-policy.mjs";
 import { githubExpression } from "../../scripts/ci/contracts.mjs";
 import { gateLock } from "../../scripts/ci/install-gate-dependencies.mjs";
 
@@ -32,7 +36,7 @@ describe("CI 最小依赖安装", () => {
     expect(() => gateLock(value)).toThrow("GATE_DEPENDENCY_MISSING");
   });
 });
-it("完整 CI 只用 GitHub 缓存在本次运行的作业之间传报告和构建、只装最小汇总依赖，并保留全部检查", () => {
+it("完整 CI 只用 GitHub 缓存把构建包传给测试作业、只装最小汇总依赖，并保留全部检查", () => {
   const workflow = parse(readFileSync(".github/workflows/ci.yml", "utf8"));
   expect(workflow.on.push).toBeUndefined();
   expect(workflow.on.workflow_call).toBeDefined();
@@ -49,11 +53,14 @@ it("完整 CI 只用 GitHub 缓存在本次运行的作业之间传报告和构�
     for (const step of job.steps.filter(usesGitHubCache)) {
       expect(step.uses).toMatch(/^actions\/cache\/(?:save|restore)@[0-9a-f]{40}$/u);
       if (step.with.key.startsWith("ci-share-")) {
-        const name = step.with.path.split("/").at(-1);
-        expect(step.with.path).toBe(`${githubExpression("runner.temp")}/ci-share/${runId}/${name}`);
-        expect(step.with.key).toBe(`ci-share-${runId}-${name}-${attempt}`);
+        expect(step.with.path).toBe(
+          `${githubExpression("runner.temp")}/ci-share/${runId}/${BUILD_SHARE}`,
+        );
+        expect(step.with.key).toBe(`ci-share-${runId}-${BUILD_SHARE}-${attempt}`);
         expect(step.with["restore-keys"]).toBe(
-          step.uses.startsWith("actions/cache/restore@") ? `ci-share-${runId}-${name}-` : undefined,
+          step.uses.startsWith("actions/cache/restore@")
+            ? `ci-share-${runId}-${BUILD_SHARE}-`
+            : undefined,
         );
       } else {
         expect(step.uses.startsWith("actions/cache/restore@")).toBe(true);
@@ -210,18 +217,27 @@ it("[I-93] 没有哪个工作流的作业调用另一个工作流，所以不会
   ).toEqual(["main.yml/full"]);
 });
 
-it("job 之间的文件经本次运行的缓存传递：汇总先取回再收齐再判定，任何 job 都没有写权限", () => {
+it("[I-261222-lc80] 结果作为作业输出交给汇总作业，不经过会被清掉的缓存；缓存里只有构建包，只给测试作业取", () => {
   const workflow = parse(readFileSync(".github/workflows/ci.yml", "utf8"));
-  const steps = workflow.jobs.required.steps;
-  const restores = steps.flatMap((step, index) =>
-    usesGitHubCache(step) && step.with.key.startsWith("ci-share-") ? [index] : [],
+  const shared = Object.fromEntries(
+    Object.entries(workflow.jobs).map(([id, job]) => [
+      id,
+      job.steps
+        .filter((step) => usesGitHubCache(step) && step.with.key.startsWith("ci-share-"))
+        .map((step) => step.uses.split("@")[0]),
+    ]),
   );
-  const collect = steps.findIndex((step) => step.run?.includes("run-share.mjs collect"));
-  const gate = steps.findIndex((step) => step.run?.includes("required.mjs"));
-  expect(restores.length).toBe(9);
-  expect(Math.max(...restores)).toBeLessThan(collect);
-  expect(gate).toBeGreaterThan(collect);
-  expect(steps.some((step) => step.run?.includes("run-share.mjs remove"))).toBe(false);
+  expect(shared).toEqual({
+    policy: [],
+    static: [],
+    build: ["actions/cache/save"],
+    tests: ["actions/cache/restore"],
+    tooling: [],
+    security: [],
+    required: [],
+  });
+  const gate = workflow.jobs.required.steps.filter((step) => step.env?.CI_NEEDS);
+  expect(gate.map((step) => step.run)).toEqual([REQUIRED_GATE_COMMAND]);
   for (const job of Object.values(workflow.jobs)) {
     expect(JSON.stringify(job.permissions ?? {})).not.toContain("write");
     for (const step of job.steps ?? [])

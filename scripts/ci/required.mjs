@@ -1,20 +1,14 @@
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { aggregate, readReportEnvelopes } from "./aggregate.mjs";
+import { aggregate } from "./aggregate.mjs";
 import { resolvePolicySource } from "./check-policy.mjs";
 import { createContext, outputPath } from "./context.mjs";
 import { parseArguments, readJson, repositoryRoot } from "./contracts.mjs";
+import { reportsFromNeeds } from "./member-report.mjs";
 import { redactText } from "./redact-text.mjs";
 
-export function required({
-  reports,
-  output,
-  base,
-  needs,
-  env = process.env,
-  root = repositoryRoot,
-}) {
+export function required({ output, base, needs, env = process.env, root = repositoryRoot }) {
   const directory = outputPath(output, root);
   if (existsSync(directory)) throw new Error("CI_GATE_OUTPUT_EXISTS");
   const context = createContext({ root, base: base || undefined, env });
@@ -23,7 +17,7 @@ export function required({
     policy: source.policy,
     context,
     needs,
-    reports: existsSync(reports) ? readReportEnvelopes(reports) : [],
+    reports: reportsFromNeeds(needs, source.policy),
     toolchainLock: readJson(path.join(root, "ci/toolchain-lock.json")),
   });
   mkdirSync(directory, { recursive: true });
@@ -64,11 +58,9 @@ export function main(
   argv = process.argv.slice(2),
   { env = process.env, write = (text) => process.stdout.write(text) } = {},
 ) {
-  const args = parseArguments(argv, ["--reports", "--output", "--base"]);
-  if (!args["--reports"] || !args["--output"] || !env.CI_NEEDS)
-    throw new Error("CI_GATE_INPUT_REQUIRED");
+  const args = parseArguments(argv, ["--output", "--base"]);
+  if (!args["--output"] || !env.CI_NEEDS) throw new Error("CI_GATE_INPUT_REQUIRED");
   const { summary } = required({
-    reports: args["--reports"],
     output: args["--output"],
     base: args["--base"],
     needs: JSON.parse(env.CI_NEEDS),
