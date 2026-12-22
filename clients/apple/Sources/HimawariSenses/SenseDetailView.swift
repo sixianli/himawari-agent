@@ -26,8 +26,10 @@ struct SenseDetailView: View {
             }
             if !item.isMirror, collecting || !lines.isEmpty { todaySection }
             if !item.isMirror {
-                Section(L.text("detail.keepSection")) {
+                Section {
                     DetailFact(L.text("detail.kept"), L.text("intro.keepUntilDeleted"))
+                } header: {
+                    Text(L.text("detail.keepSection")).foregroundStyle(Color.hmMuted)
                 }
             }
             if item.isMirror ? model.serverCopyRemovable(item) : model.canDelete {

@@ -101,6 +101,7 @@ struct AppConnectionPage: View {
         if connection?.added == true {
             Section {
                 Button(M.connectionRemove(title), role: .destructive) { removing = true }
+                    .foregroundStyle(Color.hmDanger)
                     .disabled(store.connecting != nil)
             } footer: {
                 Text(M.connectionRemoveDetail).foregroundStyle(Color.hmMuted)
@@ -111,6 +112,7 @@ struct AppConnectionPage: View {
     private func disconnectSection(_ title: String) -> some View {
         Section {
             Button(M.connectionDisconnect(title), role: .destructive) { disconnecting = true }
+                .foregroundStyle(Color.hmDanger)
                 .disabled(store.connecting != nil)
         } footer: {
             Text(M.connectionDisconnectDetail).foregroundStyle(Color.hmMuted)

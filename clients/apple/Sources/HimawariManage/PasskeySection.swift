@@ -80,6 +80,8 @@ public struct PasskeySection: View {
             Section {
                 LabeledContent(M.passkeyTitle, value: M.passkeyCreated)
                     .accessibilityIdentifier("passkey.created")
+            } header: {
+                Text(M.passkeyTitle).foregroundStyle(Color.hmMuted)
             }
         }
     }

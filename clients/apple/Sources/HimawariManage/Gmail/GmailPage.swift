@@ -145,6 +145,7 @@ struct GmailPage: View {
         if store.accounts.count <= 1 {
             Section {
                 Button(M.gmailDisconnect, role: .destructive) { disconnecting = true }
+                    .foregroundStyle(Color.hmDanger)
                     .disabled(store.connecting)
             } footer: {
                 Text(M.gmailDisconnectDetail).foregroundStyle(Color.hmMuted)

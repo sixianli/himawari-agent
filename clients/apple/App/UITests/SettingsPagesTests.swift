@@ -602,6 +602,8 @@ final class SettingsPagesTests: XCTestCase {
         let app = DemoApp.launch("next-14-her-developer-step-materials")
         let environment = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "运行环境说明")).firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(environment, in: app), "earlier material does not list its kinds")
+        XCTAssertEqual(environment.label, "运行环境说明", "VoiceOver reads the numbers of a context row as part of its name")
+        XCTAssertEqual(environment.value as? String, "部分命中，856 token，占 0.7%", "VoiceOver reads the numbers of a context row without saying what they are")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "时间")).firstMatch, in: app), "earlier material leaves a kind out")
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "web_search")).firstMatch.exists, "a part that was not opened shows its items")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(environment, in: app), "the environment row scrolls away")
@@ -722,7 +724,9 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(line("对话里 10 秒内出第一个字").waitForExistence(timeout: 10), "the first-text line does not open its page")
         XCTAssertTrue(line("在图上拖选一段看轮次").exists, "the first-text page does not say the chart can be dragged")
         XCTAssertFalse(app.buttons["清除"].exists, "the first-text page lists runs before any span is picked")
-        app.descendants(matching: .any)["developer.scatter"].firstMatch.tap()
+        let scatter = app.descendants(matching: .any)["developer.scatter"].firstMatch
+        XCTAssertTrue((scatter.value as? String ?? "").contains("20 轮，16 轮超过 10 秒"), "VoiceOver does not hear what the first-text chart shows")
+        scatter.tap()
         XCTAssertTrue(app.buttons["清除"].firstMatch.waitForExistence(timeout: 10), "tapping the chart does not pick a span")
         XCTAssertTrue(line("· 对话").exists, "the picked span lists no runs")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["慢在哪"].firstMatch, in: app), "the first-text page does not split where the time went")

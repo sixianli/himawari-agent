@@ -6,6 +6,7 @@ struct DoneActionsPage: View {
     let store: DoneActionsStore
     let files: OwnerFilesStore
     var now: () -> Date = Date.init
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         GroupedPage(M.doneActionsTitle) {
@@ -76,7 +77,7 @@ struct DoneActionsPage: View {
                 Text(M.doneActionTime(batch.createdAt) + (batch.ask.map { " · " + M.doneActionAsked($0) } ?? ""))
                     .font(.subheadline)
                     .foregroundStyle(Color.hmMuted)
-                    .lineLimit(1)
+                    .lineLimit(textSize > .large ? nil : 1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

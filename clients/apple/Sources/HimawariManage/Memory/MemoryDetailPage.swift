@@ -55,6 +55,7 @@ struct MemoryDetailPage: View {
             }
             Section {
                 Button(M.delete, role: .destructive) { delete(item) }
+                    .foregroundStyle(Color.hmDanger)
             }
         }
         .navigationDestination(isPresented: $editing) {

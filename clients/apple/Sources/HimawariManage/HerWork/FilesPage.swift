@@ -80,7 +80,7 @@ struct FilesPage: View {
         if searching {
             ContentUnavailableView.search(text: store.search)
         } else {
-            ContentUnavailableView(M.filesEmpty(store.section), systemImage: store.section == .photos ? "photo.on.rectangle" : "folder", description: Text(M.filesEmptyDetail(store.section)))
+            EmptyState(title: M.filesEmpty(store.section), systemImage: store.section == .photos ? "photo.on.rectangle" : "folder", detail: M.filesEmptyDetail(store.section))
         }
     }
 

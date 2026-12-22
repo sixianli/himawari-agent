@@ -137,18 +137,22 @@ public struct BackgroundWorkSheet: View {
                     Section {
                         MatterRow(matter: matter)
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                stopButton(matter)
+                                stopButton(threadId, matter: matter.matter, open: matter.isOpen)
                             }
-                            .contextMenu { stopButton(matter) }
+                            .contextMenu {
+                                stopButton(threadId, matter: matter.matter, open: matter.isOpen)
+                            }
                         ForEach(matter.subthreads) { subthread in
                             NavigationLink(value: SubthreadRoute(matter: matter.matter, subthreadId: subthread.subthreadId)) {
                                 SubthreadRow(subthread: subthread, icon: icon(for: subthread))
                                     .padding(.leading, CGFloat(matter.depth(of: subthread)) * DesignTokens.Chat.backgroundLayerIndent)
                             }
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                stopButton(subthread)
+                                stopButton(subthread.subthreadId, open: subthread.status == .open)
                             }
-                            .contextMenu { stopButton(subthread) }
+                            .contextMenu {
+                                stopButton(subthread.subthreadId, open: subthread.status == .open)
+                            }
                             .task(id: subthread.runsNewestFirst.first?.runId) {
                                 guard let run = subthread.runsNewestFirst.first else { return }
                                 await store.loadExecution(run.runId, in: subthread.subthreadId)
@@ -174,21 +178,13 @@ public struct BackgroundWorkSheet: View {
         store.backgroundWork?.visibleMatters(now: Date(), calendar: calendar) ?? []
     }
 
-    @ViewBuilder private func stopButton(_ matter: BackgroundWork.Matter) -> some View {
-        if matter.isOpen, let threadId, stopBackground != nil {
-            stopButton { stop(threadId, matter: matter.matter) }
-        }
-    }
-
-    @ViewBuilder private func stopButton(_ subthread: BackgroundWork.Subthread) -> some View {
-        if subthread.status == .open, stopBackground != nil {
-            stopButton { stop(subthread.subthreadId, matter: nil) }
-        }
-    }
-
-    private func stopButton(_ action: @escaping () -> Void) -> some View {
-        Button(role: .destructive, action: action) {
-            Label(L.text("background.stop"), systemImage: "stop.circle")
+    @ViewBuilder private func stopButton(_ threadId: String?, matter: String? = nil, open: Bool) -> some View {
+        if open, let threadId, stopBackground != nil {
+            Button(role: .destructive) {
+                stop(threadId, matter: matter)
+            } label: {
+                Label(L.text("background.stop"), systemImage: "stop.circle")
+            }
         }
     }
 
