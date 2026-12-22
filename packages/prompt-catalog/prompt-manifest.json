@@ -120,9 +120,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "chat.capabilities.runtime-environment": {
-    "sha256": "e19369c7beaa718687345ef47b24aa539af4d932e3fb6346574aa4b5d6dd594b",
-    "changedIn": "ADR 0323",
-    "reason": "通用技能机制：技能全文改由 skill 工具读，不再让模型 cat 文档技能目录"
+    "sha256": "923ea5b7c73bc6bdb896ed19dd35ccb9b52805c79e5d075632e1add1970e44c4",
+    "changedIn": "ADR 0387",
+    "reason": "运行环境说明只附有变化的小节：写明整份什么时候附、每个小节以最近附上的为准"
   },
   "chat.capabilities.sandbox-commands": {
     "sha256": "f2f7b0ff50516e08b90ac64ee75acf95febe5043cc10d00e5e5bb3d0b7bbaf2f",
@@ -338,6 +338,11 @@
     "sha256": "a10f54ca53b75e2c9386e66ccfbe3a9959620e4acb0124a58f2132b72ebbe347",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "chat.turn.runtime-environment-changes-marker": {
+    "sha256": "633e250bcb3e549ac67de4424588f6e1a98bd0d449ba360728ecb3cd44723f4c",
+    "changedIn": "ADR 0387",
+    "reason": "只附变了的小节时用的标记，说明没附上的小节照旧有效"
   },
   "chat.turn.runtime-environment-marker": {
     "sha256": "8d774f874e6bda6716390596c778e1d8e7c160d0c4656ce69ca3a822bb786510",

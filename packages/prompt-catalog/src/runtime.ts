@@ -21,8 +21,12 @@ export const CHAT_TURN_MATERIAL_RULES = fixedPrompt({
 
 export const CHAT_MATERIAL_NOW_EMPTY = fixedPrompt({
   id: "chat.turn.material-now-empty",
-  purpose: "一种常驻资料（用户的要求、近期安排等）这一轮已经没有了：说明之前附上的那份作废",
-  usedBy: ["packages/runtime-pi/src/turn-material.ts"],
+  purpose:
+    "一种常驻资料（用户的要求、近期安排、运行环境说明的一个小节等）这一轮已经没有了：说明之前附上的那份作废",
+  usedBy: [
+    "packages/runtime-pi/src/runtime-environment-block.ts",
+    "packages/runtime-pi/src/turn-material.ts",
+  ],
   layer: "last-user-message",
   output: "free-text",
   text: "（这一项现在已经没有内容，之前附上的那份已作废）",
@@ -78,6 +82,16 @@ export const CHAT_RUNTIME_ENVIRONMENT_MARKER = fixedPrompt({
   layer: "last-user-message",
   output: "free-text",
   text: "[Himawari 运行环境说明：由本系统生成，在附上新的一份之前约束本轮的工具使用]",
+});
+
+export const CHAT_RUNTIME_ENVIRONMENT_CHANGES_MARKER = fixedPrompt({
+  id: "chat.turn.runtime-environment-changes-marker",
+  purpose:
+    "只附运行环境说明里变了的小节时，前面的标记：说明没附上的小节照旧有效（ADR 0387 决定 5）",
+  usedBy: ["packages/runtime-pi/src/runtime-environment-block.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "[Himawari 运行环境说明的变化：由本系统生成，只附有变化的小节，约束本轮的工具使用；没附上的小节照最近附上的那份]",
 });
 
 export const CHAT_MEMORY_SNAPSHOT_MARKER = fixedPrompt({

@@ -82,6 +82,7 @@ import {
   toolResultOutcome,
 } from "@himawari-agent/application/runtime-port";
 import {
+  CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT,
   CHAT_DEFERRED_TOOLS_HEADER,
   CHAT_TOOL_GUIDELINES_HEADER,
   CHAT_TOOL_LOOP_REJECTED,
@@ -148,6 +149,7 @@ import {
 } from "./provider-rejection-observation.js";
 import { observeRequestShape } from "./request-shape-observation.js";
 import {
+  type RuntimeEnvironmentSending,
   runtimeEnvironmentAfterCompaction,
   splitRuntimeEnvironment,
 } from "./runtime-environment-block.js";
@@ -766,8 +768,18 @@ function localWeekday(occurredAt: string, timeZone: string): string {
   );
 }
 
+function environmentSending(systemPrompt: string, timeZone: string): RuntimeEnvironmentSending {
+  return {
+    timeZone,
+    bySection: systemPrompt.includes(CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT.text),
+  };
+}
+
 function turnPrompt(projection: RuntimeProjection, timeZone: string, systemPrompt: string): string {
-  const { blocks: withoutEnvironment, environment } = splitRuntimeEnvironment(projection, timeZone);
+  const { blocks: withoutEnvironment, environment } = splitRuntimeEnvironment(
+    projection,
+    environmentSending(systemPrompt, timeZone),
+  );
   const { blocks, snapshot, changes } = splitMemorySnapshot({
     ...projection,
     contextBlocks: withoutEnvironment,
@@ -787,7 +799,7 @@ function turnPrompt(projection: RuntimeProjection, timeZone: string, systemPromp
     ...(snapshot ? [sentMaterial(snapshot, timeZone)] : []),
     ...material,
     ...(changes ? [sentMaterial(changes, timeZone)] : []),
-    ...(environment ? [sentMaterial(environment, timeZone)] : []),
+    ...(environment ? [environment] : []),
     "</himawari-context>",
     "",
     ...(projection.prompt.from === "outside"
@@ -2310,7 +2322,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           const environment = runtimeEnvironmentAfterCompaction(
             session.messages,
             projection,
-            timeZone,
+            environmentSending(systemPrompt, timeZone),
           );
           if (environment)
             void session

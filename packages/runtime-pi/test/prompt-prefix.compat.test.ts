@@ -22,10 +22,12 @@ import {
   type ModelUsageObservation,
 } from "@himawari-agent/application/runtime-port";
 import {
+  CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT,
   CHAT_MATERIAL_NOW_EMPTY,
   CHAT_TURN_CONTEXT_PREFACE,
   CHAT_TURN_MATERIAL_RULES,
   CONVERSATION_RECALL_TURN,
+  REVIEW_BOARD_HEADER,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
@@ -1011,6 +1013,46 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(last[0]).toContain("最近一次 2026-12-11T21:38:12+09:00");
     expect(last[1]).not.toContain("工作目录：");
     expect(last[2]).not.toContain("工作目录：");
+  });
+
+  describe("[ADR-0387] a change in one section of the runtime environment does not send the rest again", () => {
+    const environment = (review: string): RuntimeProjectionContextBlock => ({
+      authority: "non-authoritative",
+      kind: "runtime-environment",
+      ref: "runtime-environment",
+      content: `运行环境说明：\n- 工作目录：/home/andy/demo。\n\n${REVIEW_BOARD_HEADER.text}\n- ${review}`,
+      dataClassification: "private",
+    });
+    const turnsWith = (systemInstruction?: string): readonly Turn[] =>
+      ["9 点看天气", "9 点看天气", "10 点看邮件"].map((review, index) => ({
+        prompt: `第${index}轮`,
+        blocks: [environment(review)],
+        ...(systemInstruction === undefined ? {} : { systemInstruction }),
+      }));
+    const lastMessages = async (turns: readonly Turn[]) => {
+      const { bodies } = await conversation(turns, (index) => ({ text: `回答${index}` }));
+      expect(findConversationBreak(bodies)).toBeNull();
+      return bodies.map((body) =>
+        JSON.stringify((JSON.parse(body) as { messages: unknown[] }).messages.at(-1)),
+      );
+    };
+
+    it("sends the whole note once, nothing while it is unchanged, then only the changed section", async () => {
+      const last = await lastMessages(turnsWith(CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT.text));
+      expect(last[0]).toContain("工作目录：");
+      expect(last[0]).toContain("9 点看天气");
+      expect(last[1]).not.toContain("运行环境说明");
+      expect(last[1]).not.toContain("看天气");
+      expect(last[2]).toContain("10 点看邮件");
+      expect(last[2]).not.toContain("工作目录：");
+    });
+
+    it("REVERSE: a conversation frozen before the rule was written sends the whole note on a change", async () => {
+      const last = await lastMessages(turnsWith());
+      expect(last[1]).not.toContain("看天气");
+      expect(last[2]).toContain("10 点看邮件");
+      expect(last[2]).toContain("工作目录：");
+    });
   });
 
   describe("[ADR-0361] material that has not changed since it was last sent is not sent again", () => {
