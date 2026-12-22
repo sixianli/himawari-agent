@@ -40,6 +40,7 @@ const boundary = vi.hoisted(() => ({
   key: vi.fn(),
   modelComposition: vi.fn(),
   memoryComposition: vi.fn(),
+  localEmbedding: vi.fn(),
   http: vi.fn(),
   runs: vi.fn(),
   memoryWorker: vi.fn(),
@@ -113,6 +114,7 @@ vi.mock("../src/production-model-composition.js", () => ({
   createProductionModelCompositionFromConfiguration: boundary.modelComposition,
 }));
 vi.mock("../src/production-memory-composition.js", () => ({
+  createProductionLocalEmbeddingRuntime: boundary.localEmbedding,
   createProductionMemoryCompositionFromConfiguration: boundary.memoryComposition,
 }));
 vi.mock("../src/production-http-composition.js", () => ({
@@ -508,7 +510,8 @@ describe("agent service startup ownership", () => {
         .split("\n")
         .filter((line) => line.includes('"startup.step"'))
         .map((line) => (JSON.parse(line) as Record<string, unknown>)["step"]);
-      expect(steps.filter((step) => step !== "sandbox-host-prepared").slice(0, 3)).toEqual([
+      expect(steps.filter((step) => step !== "sandbox-host-prepared").slice(0, 4)).toEqual([
+        "memory-embedding-warm",
         "standby",
         "state-opened",
         "authority-claimed",
@@ -518,6 +521,116 @@ describe("agent service startup ownership", () => {
     } finally {
       await rm(runtime, { recursive: true, force: true });
     }
+  });
+
+  const startupSteps = () =>
+    stdout
+      .split("\n")
+      .filter((line) => line.includes('"startup.step"'))
+      .map((line) => (JSON.parse(line) as { step: string }).step);
+
+  const standbyRuntimes: string[] = [];
+  afterEach(async () => {
+    await Promise.all(
+      standbyRuntimes
+        .splice(0)
+        .map((directory) => rm(directory, { recursive: true, force: true, maxRetries: 3 })),
+    );
+  });
+
+  async function standbyWithLocalEmbedding() {
+    vi.stubEnv("HIMAWARI_AGENT_STANDBY", "1");
+    const f = web();
+    const runtime = await mkdtemp(path.join(tmpdir(), "himawari-standby-"));
+    standbyRuntimes.push(runtime);
+    boundary.initialize.mockResolvedValue({ data: "/fixture-state/data", runtime });
+    let warmed: () => void = () => {};
+    let refused: (error: Error) => void = () => {};
+    const warmUp = new Promise<void>((resolve, reject) => {
+      warmed = resolve;
+      refused = reject;
+    });
+    const embedding = { warmUp: vi.fn(() => warmUp), close: vi.fn(async () => {}) };
+    boundary.localEmbedding.mockReturnValue(embedding);
+    let held = true;
+    repository.promote.mockImplementation(async () => {
+      if (held) throw Object.assign(new Error("held"), { code: "SQLITE_STATE_ROOT_LOCKED" });
+    });
+    const letGo = () => {
+      held = false;
+    };
+    const until = async (reached: () => boolean) => {
+      for (let turn = 0; turn < 100 && !reached(); turn += 1) {
+        await vi.advanceTimersByTimeAsync(50);
+        await lstat(runtime);
+      }
+      expect(reached()).toBe(true);
+    };
+    const attemptsAgain = () => {
+      const before = repository.promote.mock.calls.length;
+      return until(() => repository.promote.mock.calls.length > before + 1);
+    };
+    const serving = () => stdout.includes('"service.ready"');
+    return { ...f, embedding, warmed, refused, letGo, until, attemptsAgain, serving };
+  }
+
+  it("[I-261213-lj31] the next release loads its embedding model while the running one still serves, says so only once a vector came out, and serves with that same model", async () => {
+    const f = await standbyWithLocalEmbedding();
+    start();
+    await f.until(() => startupSteps().includes("standby"));
+    await f.attemptsAgain();
+    expect(f.embedding.warmUp).toHaveBeenCalledOnce();
+    expect(startupSteps()).not.toContain("memory-embedding-warm");
+    f.warmed();
+    await f.until(() => startupSteps().includes("memory-embedding-warm"));
+    await f.attemptsAgain();
+    expect(startupSteps()).not.toContain("state-opened");
+    expect(boundary.memoryComposition).not.toHaveBeenCalled();
+    f.letGo();
+    await f.until(f.serving);
+    expect(boundary.localEmbedding).toHaveBeenCalledOnce();
+    expect(boundary.memoryComposition.mock.calls[0]?.[0].localRuntime).toBe(f.embedding);
+  });
+
+  it("[I-261213-lj31] REVERSE: when the running release goes away before the model is loaded, the next one takes over at once instead of waiting for it", async () => {
+    const f = await standbyWithLocalEmbedding();
+    start();
+    await f.until(() => startupSteps().includes("standby"));
+    f.letGo();
+    await f.until(f.serving);
+    expect(startupSteps()).not.toContain("memory-embedding-warm");
+    f.warmed();
+    await settle();
+  });
+
+  it("[I-261213-lj31] REVERSE: a model that cannot compute a vector is reported and never called warm", async () => {
+    const f = await standbyWithLocalEmbedding();
+    start();
+    await f.until(() => startupSteps().includes("standby"));
+    f.refused(
+      Object.assign(new Error("EMBEDDING_ARTIFACT_DIGEST_MISMATCH"), {
+        code: "EMBEDDING_ARTIFACT_DIGEST_MISMATCH",
+      }),
+    );
+    await f.until(() => stderr.includes("memory.embedding_warm_up_failed"));
+    expect(stderr).toContain("EMBEDDING_ARTIFACT_DIGEST_MISMATCH");
+    await f.attemptsAgain();
+    expect(startupSteps()).not.toContain("memory-embedding-warm");
+    expect(startupSteps()).not.toContain("state-opened");
+    f.letGo();
+    await f.until(f.serving);
+  });
+
+  it("[I-261213-lj31] a model loaded while standing by is closed when the release fails before memory takes it over", async () => {
+    const f = await standbyWithLocalEmbedding();
+    f.warmed();
+    f.letGo();
+    boundary.modelComposition.mockRejectedValue(new Error("MODEL_FIXTURE_FAILURE"));
+    start();
+    await f.until(() => stderr.includes('"service.failed"'));
+    expect(await exit).toBe(1);
+    expect(boundary.memoryComposition).not.toHaveBeenCalled();
+    expect(f.embedding.close).toHaveBeenCalledOnce();
   });
 
   it("[ADR 0351] does not wait on a state root it cannot open for another reason", async () => {
@@ -962,7 +1075,10 @@ function web() {
     coordinator: {
       cancel: vi.fn(),
       interruptAllExecutions: vi.fn(),
-      pauseAllForHandover: vi.fn(async () => ({ paused: 0, unsettled: 0 })),
+      pauseAllForHandover: vi.fn(async (_limitMs: number) => {
+        boundary.events.push("runs.pause");
+        return { paused: 0, unsettled: 0 };
+      }),
     },
     loop: {
       state: "running",
@@ -980,6 +1096,9 @@ function web() {
     listen: vi.fn(async () => {
       boundary.events.push("http.listen");
       return `http://127.0.0.1:${mockListenPort}`;
+    }),
+    stopInbox: vi.fn(async () => {
+      boundary.events.push("inbox.stop");
     }),
     close: vi.fn(async () => {
       boundary.events.push("http.close");
@@ -1086,7 +1205,7 @@ describe("web service composition and readiness", () => {
   });
 
   it.each([[false], [true]])(
-    "[ADR 0351] pauses Runs for the step-time P99 only when the supervisor marked a handover stop (handover %s)",
+    "[ADR 0351] pauses Runs for the step-time P99 before it stops serving, only when the supervisor marked a handover stop (handover %s)",
     async (handingOver) => {
       {
         const runtime = await mkdtemp(path.join(tmpdir(), "himawari-handover-stop-"));
@@ -1107,13 +1226,17 @@ describe("web service composition and readiness", () => {
           if (handingOver)
             await writeFile(path.join(runtime, "agent-service.handover-stop"), "r2\n");
           signal?.();
-          for (let step = 0; step < 20; step += 1) {
+          let stopped = false;
+          void exit?.finally(() => {
+            stopped = true;
+          });
+          let plan: Record<string, unknown> | undefined;
+          while (!stopped || (handingOver && plan === undefined)) {
             await vi.advanceTimersByTimeAsync(50);
-            await lstat(runtime);
+            plan = await readFile(path.join(runtime, "agent-service.stop-plan.json"), "utf8")
+              .then((text) => JSON.parse(text) as Record<string, unknown>)
+              .catch(() => undefined);
           }
-          const plan = await readFile(path.join(runtime, "agent-service.stop-plan.json"), "utf8")
-            .then((text) => JSON.parse(text) as Record<string, unknown>)
-            .catch(() => undefined);
           if (handingOver) {
             expect(f.runs.coordinator.pauseAllForHandover).toHaveBeenCalledWith(4_000);
             expect(plan).toMatchObject({ waitMs: 4_000 });
@@ -1126,6 +1249,11 @@ describe("web service composition and readiness", () => {
             expect(plan).toBeUndefined();
           }
           expect(f.runs.coordinator.interruptAllExecutions).toHaveBeenCalled();
+          expect(
+            boundary.events.filter((event) =>
+              ["inbox.stop", "runs.pause", "http.close"].includes(event),
+            ),
+          ).toEqual(handingOver ? ["inbox.stop", "runs.pause", "http.close"] : ["http.close"]);
           expect(await exit).toBe(0);
         } finally {
           await rm(runtime, { recursive: true, force: true });

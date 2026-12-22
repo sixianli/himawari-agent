@@ -1,5 +1,6 @@
 export interface ProductionServiceResource {
   readonly name: string;
+  settle?(): void | Promise<void>;
   stopAccepting?(): void | Promise<void>;
   drain?(): void | Promise<void>;
   close(): void | Promise<void>;
@@ -8,10 +9,14 @@ export interface ProductionServiceResource {
 export class ProductionServiceLifecycle {
   readonly #resources: ProductionServiceResource[] = [];
   #shutdown: Promise<void> | undefined;
-  #state: "starting" | "ready" | "stopping" | "stopped" = "starting";
+  #state: "starting" | "ready" | "settling" | "stopping" | "stopped" = "starting";
 
   get state() {
     return this.#state;
+  }
+
+  get serving() {
+    return this.#state === "ready" || this.#state === "settling";
   }
 
   register(resource: ProductionServiceResource): void {
@@ -28,7 +33,7 @@ export class ProductionServiceLifecycle {
 
   shutdown(): Promise<void> {
     if (this.#shutdown) return this.#shutdown;
-    this.#state = "stopping";
+    this.#state = this.#state === "ready" ? "settling" : "stopping";
     this.#shutdown = Promise.resolve().then(() => this.#stop());
     return this.#shutdown;
   }
@@ -36,7 +41,8 @@ export class ProductionServiceLifecycle {
   async #stop(): Promise<void> {
     const failures: unknown[] = [];
     const resources = [...this.#resources].reverse();
-    for (const phase of ["stopAccepting", "drain", "close"] as const) {
+    for (const phase of ["settle", "stopAccepting", "drain", "close"] as const) {
+      if (phase !== "settle") this.#state = "stopping";
       for (const resource of resources) {
         try {
           await resource[phase]?.();

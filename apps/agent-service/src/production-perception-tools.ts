@@ -33,6 +33,7 @@ import {
   TOOL_PERCEPTION_READ_KINDS,
   TOOL_PERCEPTION_READ_QUERY,
   TOOL_PERCEPTION_READ_TO,
+  TOOL_RESULT_DEVICE_ACTION_AWAITING_DEVICE,
   TOOL_RESULT_DEVICE_ACTION_DESCRIBE,
   TOOL_RESULT_DEVICE_ACTION_EXPIRED,
   TOOL_RESULT_DEVICE_ACTION_FAILED,
@@ -93,8 +94,10 @@ const DEVICE_ACTION_NOTES: Readonly<Record<DeviceActionState, string>> = Object.
   waiting_owner: TOOL_RESULT_DEVICE_ACTION_WAITING_OWNER.text,
 });
 
-export function deviceActionNote(state: DeviceActionState): string {
-  return DEVICE_ACTION_NOTES[state];
+export function deviceActionNote(state: DeviceActionState, awaitingDevice = false): string {
+  return state === "queued" && awaitingDevice
+    ? TOOL_RESULT_DEVICE_ACTION_AWAITING_DEVICE.text
+    : DEVICE_ACTION_NOTES[state];
 }
 
 export function perceptionToolDescriptors(): readonly RuntimeToolDescriptor[] {
@@ -162,6 +165,7 @@ export interface DeviceActionRequest {
 
 export interface DeviceActionOutcome {
   readonly state: DeviceActionState;
+  readonly awaitingDevice?: boolean;
   readonly reason?: string;
   readonly evidence?: Readonly<Record<string, unknown>>;
 }
@@ -596,7 +600,7 @@ export class ProductionPerceptionTools {
         device: target.id,
         ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
         ...(outcome.evidence === undefined ? {} : { evidence: outcome.evidence }),
-        note: deviceActionNote(outcome.state),
+        note: deviceActionNote(outcome.state, outcome.awaitingDevice),
       },
     };
   }
