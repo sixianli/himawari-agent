@@ -156,6 +156,7 @@ enum M {
     static var aboutNotConnected: String { text("没有连着", ja: "未接続", en: "Not connected") }
     static var tryAgain: String { text("再试一次", ja: "もう一度", en: "Try again") }
     static var allowancesTitle: String { text("不用再问", ja: "もう聞かないこと", en: "Don't Ask Again") }
+    static var allowancesLoadFailed: String { text("读不到不用再问的事", ja: "読み込めません", en: "Couldn't Load This List") }
     static var allowancesEmptyTitle: String { text("还没有不用再问的事", ja: "まだありません", en: "Nothing Yet") }
     static var allowancesEmpty: String {
         text("同意时选“几天内”或“以后都行”，会列在这里", ja: "承認で「数日間」や「今後ずっと」を選ぶとここに並びます", en: "Choose “a few days” or “always” when you approve")

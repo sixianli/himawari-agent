@@ -86,13 +86,6 @@ struct CopiedToast: View {
 }
 
 #if os(iOS)
-enum Pasteboard {
-    @MainActor
-    static func copy(_ text: String) {
-        UIPasteboard.general.string = text
-    }
-}
-
 struct SafariView: UIViewControllerRepresentable {
     let url: URL
 

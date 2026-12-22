@@ -8,10 +8,15 @@ import {
   contrastRatio,
   findContrastProblems,
   findDrillInViolations,
+  findEmptyStateViolations,
   findFontViolations,
+  findForgetfulSwitches,
+  findMainThreadReads,
   findPageSkeletonViolations,
   findPronounViolations,
+  findSilentCopies,
   findStructureViolations,
+  findSwallowedFailures,
   findThemeViolations,
   findViolations,
   findWebViolations,
@@ -744,6 +749,115 @@ it("catches the timer row that opened its page from a plain button and showed no
       "Sources/HimawariManage/AboutPage.swift",
     ),
   ).toEqual([]);
+});
+
+it("catches a back action that pops whatever page is on top", () => {
+  const file = "Sources/HimawariManage/HerPage.swift";
+  for (const line of [
+    "AppConnectionPage(store: connections, name: name) { path.removeLast() }",
+    "if !path.isEmpty { path.removeLast() }",
+    "_ = path.popLast()",
+  ])
+    expect(findViolations(line, file).map((v) => v.code)).toEqual(["blind-pop"]);
+  expect(findViolations("AppConnectionPage(name: name) { path.leave(page) }", file)).toEqual([]);
+});
+
+it("catches the allowances page that said there were none before the list had loaded", () => {
+  const file = "Sources/HimawariManage/HerAllowancesPage.swift";
+  const shipped = `                if memory.allowances.isEmpty {
+                    EmptyState(title: M.allowancesEmptyTitle, systemImage: "checkmark.shield")
+                }`;
+  expect(findEmptyStateViolations(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["empty-before-loaded", 2],
+  ]);
+  const fixed = `switch memory.phase {
+       case .loading: ProgressView()
+       case .failed: LoadFailedState(title: M.allowancesLoadFailed) { await memory.load() }
+       case .loaded: EmptyState(title: M.allowancesEmptyTitle, systemImage: "checkmark.shield")
+       }`;
+  expect(findEmptyStateViolations(fixed, file)).toEqual([]);
+});
+
+it("catches the declined password request that closed even when the refusal was never sent", () => {
+  const file = "Sources/HimawariManage/Vault/VaultPages.swift";
+  const shipped = `        Task {
+            defer { busy = false }
+            try? await model.deny(request)
+            close()
+        }`;
+  expect(findSwallowedFailures(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["closes-on-failure", 3],
+  ]);
+  const fixed = `            do {
+                try await model.deny(request)
+                close()
+            } catch {
+                failure = VaultAssembly.message(error)
+            }`;
+  expect(findSwallowedFailures(fixed, file)).toEqual([]);
+  expect(findSwallowedFailures("try? await Task.sleep(for: .seconds(1))\nreload()", file)).toEqual(
+    [],
+  );
+});
+
+it("catches a picked photo shrunk and copied on the main thread", () => {
+  const file = "Sources/HimawariChat/Attach/AttachSources.swift";
+  const shipped = `enum AttachReader {
+    static func image(data: Data, name: String) -> ChatAttachment? {
+        guard let jpeg = ImageDownsampling.jpeg(data, quality: jpegQuality) else { return nil }
+        let original = try? ChatFileShelf.applicationSupport().keep(data, named: name, id: id)
+        return ChatAttachment(name: "{\\(name)", content: .image(data: jpeg, original: original))
+    }
+}`;
+  expect(findMainThreadReads(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["main-thread-read", 3],
+    ["main-thread-read", 4],
+  ]);
+  const fixed = shipped
+    .replace("    static func", "    @concurrent\n    static func")
+    .replace(") -> ChatAttachment?", ") async -> ChatAttachment?");
+  expect(findMainThreadReads(fixed, file)).toEqual([]);
+  const detached = `    private static func photoImage(_ url: URL) async -> UIImage? {
+        let data = await Task.detached(priority: .utility) { () -> Data? in
+            guard let original = try? Data(contentsOf: url) else { return nil }
+            return ImageDownsampling.jpeg(original, maxPixels: pixels, quality: 0.8)
+        }.value
+        let again = try? Data(contentsOf: url)
+    }`;
+  expect(findMainThreadReads(detached, file).map((v) => v.line)).toEqual([6]);
+});
+
+it("catches a switch that jumps back until the server answers", () => {
+  const file = "Sources/HimawariManage/MemoryRootView.swift";
+  const shipped = `                Toggle(isOn: Binding(get: { !overview.capturePaused }, set: { setRemembering($0) })) {
+                    Text(M.rememberNew)
+                }
+                        Toggle(M.agentPaused, isOn: Binding(
+                            get: { agent.status == .paused },`;
+  expect(findForgetfulSwitches(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["switch-forgets-tap", 1],
+    ["switch-forgets-tap", 4],
+  ]);
+  const fixed = `                ServerSwitch(isOn: !overview.capturePaused, change: setRemembering) {
+                    Text(M.rememberNew)
+                }
+                Toggle(M.agentGrantWrite, isOn: $choice.write)`;
+  expect(findForgetfulSwitches(fixed, file)).toEqual([]);
+});
+
+it("catches a copy button that says nothing", () => {
+  const file = "Sources/HimawariChat/ChatView.swift";
+  const shipped = `    private func copyCode(_ code: String) {
+        UIPasteboard.general.string = code
+    }`;
+  expect(findSilentCopies(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["silent-copy", 2],
+  ]);
+  const fixed = `        UIPasteboard.general.string = text
+        #endif
+        withAnimation(.easeIn(duration: 0.15)) { copiedShown = true }`;
+  expect(findSilentCopies(fixed, file)).toEqual([]);
+  expect(findSilentCopies("let shared = UIPasteboard.general.string == nil", file)).toEqual([]);
 });
 
 it("catches the listening page's capsule built in a static func with a fixed font size", () => {

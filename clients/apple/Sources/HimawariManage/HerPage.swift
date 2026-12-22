@@ -6,7 +6,7 @@ import SwiftUI
 public protocol HerListening: AnyObject, Sendable {
     var hasVoiceprint: Bool { get }
     var isListening: Bool { get }
-    func deleteVoiceprint()
+    func deleteVoiceprint() throws
     func stop()
 }
 
@@ -410,7 +410,7 @@ public struct HerPage: View {
             DataAndAppsPage(connections: connections, agents: agents, actions: actions, senses: senses)
         case .sense(let item):
             if let senses {
-                senses.screen(item) { path.removeLast() }
+                senses.screen(item) { path.leave(page) }
             }
         case .yourData:
             YourDataPage(openDeletion: perceptionDeletion == nil ? nil : { deletionOpen = true })
@@ -422,29 +422,26 @@ public struct HerPage: View {
                 talk: talk
             )
         case .notifications:
-            NotificationsPage(store: quietHours) { path.removeLast() }
+            NotificationsPage(store: quietHours) { path.leave(page) }
         case .agent(let id):
-            AgentPage(store: agents, agentId: id) { path.removeLast() }
+            AgentPage(store: agents, agentId: id) { path.leave(page) }
         case .gmail:
-            GmailPage(store: gmail) { path.removeLast() }
+            GmailPage(store: gmail) { path.leave(page) }
                 .onDisappear { Task { await connections.load() } }
         case .app(let name):
-            AppConnectionPage(store: connections, name: name) { path.removeLast() }
+            AppConnectionPage(store: connections, name: name) { path.leave(page) }
         case .addApp:
-            AddAppConnectionPage(store: connections, added: { connection in
-                path.removeLast()
-                path.append(.app(connection.name))
-            }) { path.removeLast() }
+            AddAppConnectionPage(store: connections, added: { path.replace(page, with: .app($0.name)) }) { path.leave(page) }
         case .devices:
             HerDevicesPage(store: settings, passkeys: passkeys, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice, highlighted: highlightsDevice)
         case .device(let id):
-            DevicePage(store: settings, deviceId: id, actions: actions, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice) { path.removeLast() }
+            DevicePage(store: settings, deviceId: id, actions: actions, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice) { path.leave(page) }
         case .allowances:
-            HerAllowancesPage(memory: memory) { path.removeLast() }
+            HerAllowancesPage(memory: memory) { path.leave(page) }
         case .timers:
             TimersPage(store: timers)
         case .timer(let id):
-            TimerDetailPage(store: timers, timerId: id) { path.removeLast() }
+            TimerDetailPage(store: timers, timerId: id) { path.leave(page) }
         case .doneActions:
             DoneActionsPage(store: doneActions, files: files)
         case .doneAction(let id):
@@ -454,7 +451,7 @@ public struct HerPage: View {
         case .doneActionFile(let id):
             DoneActionFilePage(store: doneActions, files: files, entryId: id)
         case .about:
-            AboutPage(server: server, status: serverStatus, showsChangelog: true) { path.removeLast() }
+            AboutPage(server: server, status: serverStatus, showsChangelog: true) { path.leave(page) }
         case .changelog:
             ChangelogPage()
         case .developer:
@@ -465,11 +462,11 @@ public struct HerPage: View {
         case .developerScreen(let route):
             DeveloperPage(store: developer, route: route, messageOpener: messageOpener)
         case .serverStatus:
-            ServerStatusPage(store: serverStatus, opensMemoryBackground: true) { path.removeLast() }
+            ServerStatusPage(store: serverStatus, opensMemoryBackground: true) { path.leave(page) }
         case .memoryBackground:
-            MemoryBackgroundPage(store: serverStatus) { path.removeLast() }
+            MemoryBackgroundPage(store: serverStatus) { path.leave(page) }
         case .exportData:
-            DataTransferPage(export: dataExport, importer: memoryImport, part: .export, openPaste: {}, openPreview: {}) { path.removeLast() }
+            DataTransferPage(export: dataExport, importer: memoryImport, part: .export, openPaste: {}, openPreview: {}) { path.leave(page) }
         case .importData:
             DataTransferPage(
                 export: dataExport,
@@ -477,26 +474,26 @@ public struct HerPage: View {
                 part: .importing,
                 openPaste: { path.append(.importPaste) },
                 openPreview: { path.append(.importPreview) }
-            ) { path.removeLast() }
+            ) { path.leave(page) }
         case .importPaste:
-            MemoryImportPastePage(store: memoryImport, openPreview: { path.append(.importPreview) }) { path.removeLast() }
+            MemoryImportPastePage(store: memoryImport, openPreview: { path.append(.importPreview) }) { path.leave(page) }
         case .importPreview:
-            MemoryImportPreviewPage(store: memoryImport, finish: finishImport) { path.removeLast() }
+            MemoryImportPreviewPage(store: memoryImport, finish: finishImport) { path.leave(page) }
         case .files:
             FilesPage(store: files)
         case .tasks:
             tasks?()
         case .name:
-            NamePage(store: personal) { path.removeLast() }
+            NamePage(store: personal) { path.leave(page) }
         case .model:
-            ModelPage(store: personal) { path.removeLast() }
+            ModelPage(store: personal) { path.leave(page) }
         case .appearance:
             AppearancePage()
         case .bubbleColor:
             BubbleColorPage()
         case .approvals:
             if let actions {
-                ApprovalsView(model: actions, openThread: { _ in close() }) { path.removeLast() }
+                ApprovalsView(model: actions, openThread: { _ in close() }) { path.leave(page) }
                     .environment(\.heldFileStore, files)
             }
         case .permission(let id):
@@ -506,8 +503,8 @@ public struct HerPage: View {
         case .vault(let route):
             vault?(route, VaultNav(
                 push: { path.append(.vault($0)) },
-                pop: { path.removeLast() },
-                backToList: { path.removeAll { if case .vault(let r) = $0 { r != .list } else { false } } }))
+                pop: { path.leave(page) },
+                backToList: { if path.last == page { path.removeAll { if case .vault(let r) = $0 { r != .list } else { false } } } }))
         }
     }
 

@@ -57,11 +57,12 @@ struct SettingsRow: View {
     var warning: String? = nil
     var value: String? = nil
     var chevron = false
-    var switchState: Binding<Bool>? = nil
+    var isOn: Bool? = nil
+    var change: @MainActor (Bool) async -> Void = { _ in }
 
     var body: some View {
-        if let switchState {
-            Toggle(isOn: switchState) { label }
+        if let isOn {
+            ServerSwitch(isOn: isOn, change: change) { label }
         } else {
             HStack(spacing: SL.rowGap) {
                 LabeledContent {

@@ -104,9 +104,10 @@
         "next-5-chat-rich",
         "next-5-chat-replied"
       ],
-      "checks": "一条带列表和表格的长回答是一个完整气泡：气泡后面有底色，列表和表格之间没有透出页面底色的缝；长按表格那一段打开的是这条回答的菜单，截图里浮起的是整条回答的不透明气泡",
+      "checks": "一条带列表和表格的长回答是一个完整气泡：气泡后面有底色，列表和表格之间没有透出页面底色的缝；长按表格那一段打开的是这条回答的菜单，截图里浮起的是整条回答的不透明气泡；点代码块上的复制钮会出现“已复制”，点之前没有",
       "tests": [
-        "HimawariUITests/ChatMessageMenuTests/testALongAnswerIsOneBubbleWithNoSeamAndLongPressingItsTableOpensTheAnswersMenu"
+        "HimawariUITests/ChatMessageMenuTests/testALongAnswerIsOneBubbleWithNoSeamAndLongPressingItsTableOpensTheAnswersMenu",
+        "HimawariUITests/ChatMessageMenuTests/testTheCopyButtonOnACodeBlockSaysItWasCopied"
       ]
     },
     {
@@ -121,10 +122,11 @@
     {
       "feature": "发附件",
       "scenes": ["next-2-chat-attach"],
-      "checks": "附件面板列出所有照片、文件、我现在的位置；选了东西后右上角出现“添加 N 项”，点了面板关上、选的东西等在输入栏上方；全去掉后再打开就没有这个钮；关闭钮能关，点输入栏的“给 Himawari 看点东西”能再打开（演示里不真读照片、不真上传）",
+      "checks": "附件面板列出所有照片、文件、我现在的位置；选了东西后右上角出现“添加 N 项”，点了面板关上、选的东西等在输入栏上方；全去掉后再打开就没有这个钮；关闭钮能关，点输入栏的“给 Himawari 看点东西”能再打开；要位置时那一行转圈、别的来源变灰，不给权限就在面板上写明没拿到、面板不关（演示里不真读照片、不真上传）",
       "tests": [
         "HimawariUITests/AttachSheetTests/testTheAttachSheetOffersEachWayAndClosesAndOpensAgain",
-        "HimawariUITests/AttachSheetTests/testWhatIsChosenIsCountedOnTheAddButtonAndWaitsAboveTheInputBar"
+        "HimawariUITests/AttachSheetTests/testWhatIsChosenIsCountedOnTheAddButtonAndWaitsAboveTheInputBar",
+        "HimawariUITests/AttachSheetTests/testALocationThatCannotBeReadShowsItIsTryingAndThenSaysWhyWithoutClosingTheSheet"
       ]
     },
     {
@@ -136,9 +138,10 @@
         "next-4-memory-versions",
         "next-4-memory-trash"
       ],
-      "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",
+      "checks": "每一页都在最大字号下能滑到最后一行；改一条记忆时没存就退出去，记忆本身不变，再点改一改，刚打的字还在（删除等操作还没测）",
       "tests": [
-        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize",
+        "HimawariUITests/SettingsPagesTests/testWhatYouTypedIntoAMemoryIsStillThereAfterGoingBackWithoutSaving"
       ]
     },
     {
@@ -556,9 +559,16 @@
       "uncovered": "“允许”要系统弹权限框、“去设置”会跳出 App，演示场景里按钮不做事"
     },
     {
-      "feature": "一直听着：介绍、录声纹、收听、被打断、来电、提问、停止",
+      "feature": "一直听着：点“开始听”没开成时说原因",
+      "scenes": ["23-listen-1", "23-listen-1b"],
+      "checks": "没给麦克风权限时，“开始听”上面写着打不开麦克风和怎么办，并有“打开设置”；还没点过的介绍页没有这段话，第二个按钮是“以后再说”",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testListeningThatCouldNotStartSaysWhyAndTheUntouchedIntroDoesNot"
+      ]
+    },
+    {
+      "feature": "一直听着：录声纹、收听、被打断、来电、提问、停止",
       "scenes": [
-        "23-listen-1",
         "23-listen-2",
         "23-listen-3",
         "23-listen-3b",

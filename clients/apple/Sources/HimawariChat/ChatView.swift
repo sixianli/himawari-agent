@@ -3,6 +3,7 @@ import HimawariDesign
 import SwiftUI
 #if os(iOS)
 import QuickLook
+import UIKit
 #elseif os(macOS)
 import AppKit
 #endif
@@ -295,8 +296,6 @@ public struct ChatView: View {
                 if fresh.count > room { attachProblem = L.format("attach.problem.tooMany", attachLimits.perMessage) }
             } remove: { id in
                 attachments.removeAll { $0.id == id }
-            } failed: { failure in
-                if case let .problem(problem) = failure { show(problem) } else { attachProblem = Self.describe(failure) }
             } close: {
                 attachOpen = false
             }
@@ -377,7 +376,7 @@ public struct ChatView: View {
 
     private func copyToPasteboard(_ text: String) {
         #if os(iOS)
-        Pasteboard.copy(text)
+        UIPasteboard.general.string = text
         #endif
         withAnimation(reduceMotion ? nil : .easeIn(duration: 0.15)) { copiedShown = true }
         Haptics.shared.report(.copied)
@@ -762,7 +761,7 @@ public struct ChatView: View {
         ChatRowActions(
             menu: { menu(for: $0) },
             codeMenu: { codeMenu(for: $0) },
-            copyCode: copyCode,
+            copyCode: copyToPasteboard,
             choose: { choose(for: $0) },
             jump: jump,
             retry: { id in Task { await store.retry(id) } },
@@ -801,12 +800,6 @@ public struct ChatView: View {
                 attachProblem = L.text("chat.file.openFailed")
             }
         }
-        #endif
-    }
-
-    private func copyCode(_ code: String) {
-        #if os(iOS)
-        Pasteboard.copy(code)
         #endif
     }
 
