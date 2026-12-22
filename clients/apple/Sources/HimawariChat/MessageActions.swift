@@ -68,6 +68,8 @@ struct JumpToLatestButton: View {
 }
 
 struct CopiedToast: View {
+    static let seconds = max(Double(DesignTokens.Chat.copiedToastSeconds), UserDefaults.standard.double(forKey: "himawari.chat.copiedSeconds"))
+
     var body: some View {
         Text(L.text("chat.copied"))
             .hmType(DesignTokens.TypeScale.caption)
