@@ -9,6 +9,7 @@ private actor MailboxServer: DeviceTransport {
     private var installed = true
     private var refusesChanges = false
     private var letterFailures = 0
+    private var signedFor = "Andy"
 
     func set(installed: Bool = true, refusesChanges: Bool = false, letterFailures: Int = 0) {
         self.installed = installed
@@ -34,9 +35,11 @@ private actor MailboxServer: DeviceTransport {
         guard installed else { return DeviceResponse(status: 501, body: Data("{}".utf8)) }
         switch body["type"] {
         case .string("mailbox.read"):
-            return payload(#"{"address":"himawari@siyi.win","paused":\#(paused),"domain":"siyi.win","domainExpiresAt":null,"ownerMailboxes":[{"address":"andy@example.com"}],"generatedAt":"2026-12-22T06:00:00.000Z"}"#)
+            return payload(#"{"address":"himawari@siyi.win","paused":\#(paused),"domain":"siyi.win","domainExpiresAt":null,"ownerMailboxes":[{"address":"andy@example.com"}],"signature":{"onBehalfOf":"\#(signedFor)","line":"line for \#(signedFor)"},"generatedAt":"2026-12-22T06:00:00.000Z"}"#)
         case .string("mailbox.mails.read"):
-            guard case let .object(asked)? = body["payload"], asked["before"] == .string("m-2") else {
+            guard case let .object(asked)? = body["payload"] else { return payload("{}") }
+            if asked["direction"] == .string("sent") { return payload(#"{"mails":[\#(mail("s-1"))],"more":null}"#) }
+            guard asked["before"] == .string("m-2") else {
                 return payload(#"{"mails":[\#(mail("m-3")),\#(mail("m-2"))],"more":"m-2"}"#)
             }
             return payload(#"{"mails":[\#(mail("m-2")),\#(mail("m-1"))],"more":null}"#)
@@ -50,13 +53,17 @@ private actor MailboxServer: DeviceTransport {
             if refusesChanges { return DeviceResponse(status: 409, body: Data("{}".utf8)) }
             if case let .object(asked)? = body["payload"] { paused = asked["action"] == .string("pause") }
             return DeviceResponse(status: 200, body: Data(#"{"type":"command.accepted"}"#.utf8))
+        case .string("mailbox.signature.change"):
+            if refusesChanges { return DeviceResponse(status: 409, body: Data("{}".utf8)) }
+            if case let .object(asked)? = body["payload"], case let .string(name)? = asked["onBehalfOf"] { signedFor = name } else { signedFor = "Andy" }
+            return DeviceResponse(status: 200, body: Data(#"{"type":"command.accepted"}"#.utf8))
         default:
             return DeviceResponse(status: 400, body: Data("{}".utf8))
         }
     }
 
     private func mail(_ id: String) -> String {
-        #"{"mailId":"\#(id)","sender":"site","from":null,"subject":"\#(id)","receivedAt":"2026-12-21T05:00:00.000Z"}"#
+        #"{"mailId":"\#(id)","sender":"site","from":null,"to":"himawari@siyi.win","subject":"\#(id)","receivedAt":"2026-12-21T05:00:00.000Z"}"#
     }
 
     private func payload(_ json: String) -> DeviceResponse {
@@ -106,12 +113,45 @@ final class MailboxStoreTests: XCTestCase {
 
     func testEarlierMailIsAddedOnceBelowWhatIsShown() async {
         let mailbox = store(MailboxServer())
-        await mailbox.loadMails()
-        XCTAssertEqual(mailbox.mails.map(\.mailId), ["m-3", "m-2"])
-        XCTAssertEqual(mailbox.more, "m-2")
-        await mailbox.loadMoreMails()
-        XCTAssertEqual(mailbox.mails.map(\.mailId), ["m-3", "m-2", "m-1"])
-        XCTAssertNil(mailbox.more)
+        await mailbox.loadMails(.received)
+        XCTAssertEqual(mailbox.listing(.received).mails.map(\.mailId), ["m-3", "m-2"])
+        XCTAssertEqual(mailbox.listing(.received).more, "m-2")
+        await mailbox.loadMoreMails(.received)
+        XCTAssertEqual(mailbox.listing(.received).mails.map(\.mailId), ["m-3", "m-2", "m-1"])
+        XCTAssertNil(mailbox.listing(.received).more)
+    }
+
+    func testSentAndReceivedMailAreKeptApart() async {
+        let mailbox = store(MailboxServer())
+        await mailbox.loadMails(.received)
+        await mailbox.loadMails(.sent)
+        XCTAssertEqual(mailbox.listing(.sent).mails.map(\.mailId), ["s-1"])
+        XCTAssertEqual(mailbox.listing(.received).mails.map(\.mailId), ["m-3", "m-2"])
+    }
+
+    func testTheNameUnderAMailChangesAndAnEmptyOneGoesBackToTheUsualName() async throws {
+        let server = MailboxServer()
+        let mailbox = store(server)
+        await mailbox.load()
+        XCTAssertEqual(mailbox.mailbox?.signature?.onBehalfOf, "Andy")
+        try await mailbox.setOnBehalfOf(" A. Li ")
+        XCTAssertEqual(mailbox.mailbox?.signature?.onBehalfOf, "A. Li")
+        try await mailbox.setOnBehalfOf("  ")
+        XCTAssertEqual(mailbox.mailbox?.signature?.onBehalfOf, "Andy")
+        let changes = await server.payloads(of: "mailbox.signature.change")
+        XCTAssertEqual(changes, [["onBehalfOf": "A. Li"], ["onBehalfOf": .null]])
+    }
+
+    func testARefusedNameKeepsTheOldOne() async {
+        let server = MailboxServer()
+        let mailbox = store(server)
+        await mailbox.load()
+        await server.set(refusesChanges: true)
+        do {
+            try await mailbox.setOnBehalfOf("A. Li")
+            XCTFail("a refused name was taken")
+        } catch {}
+        XCTAssertEqual(mailbox.mailbox?.signature?.onBehalfOf, "Andy")
     }
 
     func testALetterThatFailedToOpenCanBeTriedAgain() async {

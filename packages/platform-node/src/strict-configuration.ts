@@ -1047,7 +1047,7 @@ const MAILBOX_DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$
 function parseMailbox(value: unknown): NonNullable<RunPolicyConfiguration["mailbox"]> {
   const field = "configuration.runPolicy.mailbox";
   const input = record(value, field);
-  rejectUnknown(input, ["name", "domain", "incomingTokenSha256"], field);
+  rejectUnknown(input, ["name", "domain", "incomingTokenSha256", "sendingService"], field);
   const name = string(input["name"], `${field}.name`);
   if (!MAILBOX_NAME.test(name)) throw invalid(`${field}.name`, "must be a lowercase mailbox name");
   const domain = string(input["domain"], `${field}.domain`);
@@ -1056,7 +1056,15 @@ function parseMailbox(value: unknown): NonNullable<RunPolicyConfiguration["mailb
   const incomingTokenSha256 = string(input["incomingTokenSha256"], `${field}.incomingTokenSha256`);
   if (!/^[0-9a-f]{64}$/u.test(incomingTokenSha256))
     throw invalid(`${field}.incomingTokenSha256`, "must be a SHA-256 digest");
-  return Object.freeze({ name, domain, incomingTokenSha256 });
+  const sendingService = input["sendingService"];
+  if (sendingService !== undefined && sendingService !== "oracle")
+    throw invalid(`${field}.sendingService`, "must be oracle");
+  return Object.freeze({
+    name,
+    domain,
+    incomingTokenSha256,
+    ...(sendingService === undefined ? {} : { sendingService }),
+  });
 }
 
 function parseProactive(value: unknown): NonNullable<RunPolicyConfiguration["proactive"]> {

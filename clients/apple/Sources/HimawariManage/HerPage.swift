@@ -38,6 +38,8 @@ public struct HerPage: View {
         case timer(String)
         case mailbox
         case mailboxReceived
+        case mailboxSent
+        case mailboxSignature
         case mailboxLetter(String)
         case mailboxOwners
         case doneActions
@@ -84,6 +86,8 @@ public struct HerPage: View {
             case .timer: "timer"
             case .mailbox: "mailbox"
             case .mailboxReceived: "mailbox-received"
+            case .mailboxSent: "mailbox-sent"
+            case .mailboxSignature: "mailbox-signature"
             case .mailboxLetter: "mailbox-letter"
             case .mailboxOwners: "mailbox-owners"
             case .doneActions: "done-actions"
@@ -412,7 +416,11 @@ public struct HerPage: View {
         case .mailbox:
             MailboxPage(store: mailbox)
         case .mailboxReceived:
-            MailboxReceivedPage(store: mailbox)
+            MailboxListPage(store: mailbox, direction: .received)
+        case .mailboxSent:
+            MailboxListPage(store: mailbox, direction: .sent)
+        case .mailboxSignature:
+            MailboxSignaturePage(store: mailbox)
         case .mailboxLetter(let id):
             MailboxLetterPage(store: mailbox, mailId: id)
         case .mailboxOwners:

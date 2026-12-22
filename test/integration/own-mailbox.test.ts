@@ -496,12 +496,20 @@ describe("Himawari's own mailbox", () => {
         payload,
       }) as never;
 
-    async function page() {
+    async function page(sending = false) {
       const built = await fixture();
       const control = new ProductionMailboxControl({
         scope,
         mailbox: built.mailbox,
         expiry: { read: async () => "2027-09-10T04:43:41.000Z" },
+        ...(sending
+          ? {
+              signature: async () => ({
+                onBehalfOf: await built.mailbox.onBehalfOf(),
+                line: "我是 AI",
+              }),
+            }
+          : {}),
         clock: { now: () => built.clock.value },
       });
       const app = createProductionApprovalGateway({
@@ -537,8 +545,37 @@ describe("Himawari's own mailbox", () => {
         domain: "mail.example",
         domainExpiresAt: "2027-09-10T04:43:41.000Z",
         ownerMailboxes: [{ address: "andy@gmail.com" }],
+        signature: null,
         generatedAt: START,
       });
+    });
+
+    it("[ADR-0382] the owner changes whose name ends a mail, and takes it back by leaving it empty", async () => {
+      const { ask, read } = await page(true);
+      expect(await read("mailbox.read")).toMatchObject({
+        signature: { onBehalfOf: null, line: "我是 AI" },
+      });
+      await ask(envelope("command", "mailbox.signature.change", { onBehalfOf: "李先力" }));
+      await ask(envelope("command", "mailbox.signature.change", { onBehalfOf: " Andy Li " }));
+      expect(await read("mailbox.read")).toMatchObject({ signature: { onBehalfOf: "Andy Li" } });
+      await ask(envelope("command", "mailbox.signature.change", { onBehalfOf: "  " }));
+      expect(await read("mailbox.read")).toMatchObject({ signature: { onBehalfOf: null } });
+    });
+
+    it("[ADR-0382] REVERSE: another owner cannot change the name, and a name cannot smuggle in a second line", async () => {
+      const { control, ask, mailbox } = await page(true);
+      await expect(
+        control.execute(
+          envelope("command", "mailbox.signature.change", { onBehalfOf: "X" }, "owner-else"),
+        ),
+      ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
+      expect(await mailbox.onBehalfOf()).toBeNull();
+      const twoLines = { onBehalfOf: "Andy\nBcc: x@y" };
+      expect(() =>
+        gatewayV2MessageSchema.parse(envelope("command", "mailbox.signature.change", twoLines)),
+      ).toThrow();
+      await ask(envelope("command", "mailbox.signature.change", twoLines));
+      expect(await mailbox.onBehalfOf()).toBe("Andy Bcc: x@y");
     });
 
     it("[ADR-0382] lists received mail newest first and shows the owner the whole letter, links included", async () => {
@@ -553,7 +590,10 @@ describe("Himawari's own mailbox", () => {
           body: "Open https://salon.example/confirm?token=8f3kd92jf83jd02k now",
         }),
       });
-      const { mails, more } = await read("mailbox.mails.read", { before: null });
+      const { mails, more } = await read("mailbox.mails.read", {
+        direction: "received",
+        before: null,
+      });
       expect(more).toBeNull();
       expect(mails).toMatchObject([
         { subject: "second", sender: "other", from: "Salon <shop@salon.example>" },
@@ -568,7 +608,7 @@ describe("Himawari's own mailbox", () => {
     it("[ADR-0382] a mail without a title or a sender still opens", async () => {
       const { mailbox, read } = await page();
       await mailbox.accept({ to: MAIN, raw: raw(["Message-ID: <x@y.example>", "", "hello"]) });
-      const { mails } = await read("mailbox.mails.read", { before: null });
+      const { mails } = await read("mailbox.mails.read", { direction: "received", before: null });
       expect(mails).toMatchObject([{ subject: null, from: null }]);
     });
 
@@ -580,7 +620,9 @@ describe("Himawari's own mailbox", () => {
       expect(await mailbox.accept({ to: MAIN, raw: letter({ id: "b" }) })).toEqual({
         kind: "paused",
       });
-      expect((await read("mailbox.mails.read", { before: null }))["mails"]).toHaveLength(1);
+      expect(
+        (await read("mailbox.mails.read", { direction: "received", before: null }))["mails"],
+      ).toHaveLength(1);
       await ask(envelope("command", "mailbox.change", { action: "resume" }));
       expect(await mailbox.accept({ to: MAIN, raw: letter({ id: "b" }) })).toEqual({
         kind: "stored",

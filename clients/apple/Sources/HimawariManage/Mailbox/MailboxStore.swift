@@ -18,23 +18,29 @@ public final class MailboxStore {
         case failed
     }
 
+    public struct Listing: Equatable {
+        public fileprivate(set) var phase: Phase = .loading
+        public fileprivate(set) var mails: [MailboxMail] = []
+        public fileprivate(set) var more: String?
+        public fileprivate(set) var loadingMore = false
+    }
+
     public private(set) var phase: Phase = .loading
     public private(set) var mailbox: Mailbox?
-    public private(set) var mailsPhase: Phase = .loading
-    public private(set) var mails: [MailboxMail] = []
-    public private(set) var more: String?
+    public private(set) var listings: [MailboxDirection: Listing] = [:]
     public private(set) var letters: [String: LetterPhase] = [:]
     public private(set) var changing = false
-    public private(set) var loadingMore = false
     public var failedChange = false
+
+    public nonisolated static let nameLimit = 60
 
     @ObservationIgnored private let backend: MailboxBackend
 
     public init(gateway: ManageGateway) {
         backend = MailboxBackend(
             mailbox: { try Mailbox.decode(try await gateway.read(.v2, "mailbox.read")) },
-            mails: { before in
-                try MailboxMails.decode(try await gateway.read(.v2, "mailbox.mails.read", payload: ["before": before.map { .string($0) } ?? .null]))
+            mails: { direction, before in
+                try MailboxMails.decode(try await gateway.read(.v2, "mailbox.mails.read", payload: ["direction": .string(direction.rawValue), "before": before.map { .string($0) } ?? .null]))
             },
             letter: { mailId in
                 try MailboxLetter.decode(try await gateway.read(.v2, "mailbox.mail.read", payload: ["mailId": .string(mailId)]))
@@ -45,6 +51,14 @@ public final class MailboxStore {
                     "mailbox.change",
                     payload: ["action": .string(pause ? "pause" : "resume")],
                     options: ManageCommandOptions(confirmReason: M.mailboxReason(pause: pause))
+                )
+            },
+            sign: { name in
+                _ = try await gateway.command(
+                    .v2,
+                    "mailbox.signature.change",
+                    payload: ["onBehalfOf": name.map { .string($0) } ?? .null],
+                    options: ManageCommandOptions(confirmReason: M.mailboxSignature)
                 )
             }
         )
@@ -67,25 +81,33 @@ public final class MailboxStore {
         }
     }
 
-    public func loadMails() async {
+    public func listing(_ direction: MailboxDirection) -> Listing { listings[direction] ?? Listing() }
+
+    public func loadMails(_ direction: MailboxDirection) async {
         do {
-            let page = try await backend.mails(nil)
-            mails = page.mails
-            more = page.more
-            mailsPhase = .loaded
+            let page = try await backend.mails(direction, nil)
+            listings[direction, default: Listing()].mails = page.mails
+            listings[direction, default: Listing()].more = page.more
+            listings[direction, default: Listing()].phase = .loaded
         } catch {
-            if mailsPhase != .loaded { mailsPhase = .failed }
+            if listing(direction).phase != .loaded { listings[direction, default: Listing()].phase = .failed }
         }
     }
 
-    public func loadMoreMails() async {
-        guard let before = more, !loadingMore else { return }
-        loadingMore = true
-        defer { loadingMore = false }
-        guard let page = try? await backend.mails(before), more == before else { return }
-        let shown = Set(mails.map(\.mailId))
-        mails += page.mails.filter { !shown.contains($0.mailId) }
-        more = page.more
+    public func loadMoreMails(_ direction: MailboxDirection) async {
+        guard let before = listing(direction).more, !listing(direction).loadingMore else { return }
+        listings[direction]?.loadingMore = true
+        defer { listings[direction]?.loadingMore = false }
+        guard let page = try? await backend.mails(direction, before), listing(direction).more == before else { return }
+        let shown = Set(listing(direction).mails.map(\.mailId))
+        listings[direction]?.mails += page.mails.filter { !shown.contains($0.mailId) }
+        listings[direction]?.more = page.more
+    }
+
+    public func setOnBehalfOf(_ text: String) async throws {
+        let name = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.nameLimit))
+        try await backend.sign(name.isEmpty ? nil : name)
+        await load()
     }
 
     public func letter(_ mailId: String) -> LetterPhase { letters[mailId] ?? .loading }
@@ -118,7 +140,8 @@ public final class MailboxStore {
 
 struct MailboxBackend {
     var mailbox: @MainActor () async throws -> Mailbox
-    var mails: @MainActor (String?) async throws -> MailboxMails
+    var mails: @MainActor (MailboxDirection, String?) async throws -> MailboxMails
     var letter: @MainActor (String) async throws -> MailboxLetter
     var change: @MainActor (Bool) async throws -> Void
+    var sign: @MainActor (String?) async throws -> Void
 }

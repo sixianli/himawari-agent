@@ -529,9 +529,10 @@ MAILBOX_TARGET_SHAPE = {
 def mailbox_target(target):
     if target is None:
         return None
-    if not isinstance(target, dict) or set(target) != set(MAILBOX_TARGET_SHAPE) or not all(isinstance(target[key], str) and shape.fullmatch(target[key]) for key, shape in MAILBOX_TARGET_SHAPE.items()):
+    sending = {} if not isinstance(target, dict) or 'sendingService' not in target else {'sendingService': target['sendingService']}
+    if not isinstance(target, dict) or set(target) - set(sending) != set(MAILBOX_TARGET_SHAPE) or sending.get('sendingService', 'oracle') != 'oracle' or not all(isinstance(target[key], str) and shape.fullmatch(target[key]) for key, shape in MAILBOX_TARGET_SHAPE.items()):
         refuse('PACKET_MAILBOX_TARGET_INVALID', target)
-    return {key: target[key] for key in MAILBOX_TARGET_SHAPE}
+    return {**{key: target[key] for key in MAILBOX_TARGET_SHAPE}, **sending}
 
 
 def run_policy_target(target, app_connections=None, apple_push=None, operator=None, mailbox=None):

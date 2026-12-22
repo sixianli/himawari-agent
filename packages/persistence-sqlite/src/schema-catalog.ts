@@ -1091,6 +1091,27 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with the mail",
   ),
   entry(
+    "own_mail_names",
+    "OwnMailboxStorePort",
+    "present when the owner chose the name that ends a mail Himawari writes, instead of the name it already calls the owner by",
+    "metadata_only",
+    "cascade with Owner or Agent; removed when the owner clears the name",
+  ),
+  entry(
+    "own_mail_months",
+    "MailAllowanceStorePort",
+    "one row per calendar month (UTC): how many mails the sending service's public price list gave for free when it was last read",
+    "none",
+    "kept as the record of why mails were or were not sent",
+  ),
+  entry(
+    "own_mail_submissions",
+    "MailAllowanceStorePort",
+    "one row per mail handed to the sending service: the month it is billed in and how many mails it counts as",
+    "metadata_only",
+    "removed when the service refuses the mail; the row loses its Owner and Agent when they are deleted because the bill is shared",
+  ),
+  entry(
     "missed_records",
     "MissedRecordStorePort",
     "one row per thing Himawari noticed she should have told the owner earlier: the run that noted it, how many of the owner's messages and memories it cites, and when; what the thing was, the cited words and memory numbers, and when she should have said it stay in one protected payload the row points to",

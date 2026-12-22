@@ -24,6 +24,7 @@ import {
   enforceableOwnerRule,
   type IdGeneratorPort,
   LegacyRunStorageConversion,
+  MailAllowance,
   MemoryCheckupService,
   MODEL_REQUEST_TEXT_RETENTION_DAYS,
   modelUsagePurpose,
@@ -74,10 +75,13 @@ import {
   agentServiceStandbyMarker,
   agentServiceStopPlan,
   assertProductionSecretSource,
+  connectOracleCloud,
   createApplePushSender,
   createGmailReader,
   createGmailSender,
   createGoogleOAuth,
+  createOracleMail,
+  createOracleMailPrice,
   createWebPushSender,
   DeviceActionHub,
   DeviceNotificationHub,
@@ -94,6 +98,7 @@ import {
   MacOsKeychainProviderSecretSource,
   MacOsKeychainSecretSource,
   NodeVaultCrypto,
+  type OracleMail,
   PayloadUdsServer,
   ProductionAppConnections,
   parseServiceArguments,
@@ -129,7 +134,7 @@ import { ContextExternalContent } from "./context-external-content.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
-import { readEveryMailbox } from "./mailboxes.js";
+import { readEveryMailbox, sendFromEveryMailbox } from "./mailboxes.js";
 import { ModelRouteMonitor } from "./model-route-monitor.js";
 import { ownMailFilePlacer } from "./own-mail-files.js";
 import { OwnerAllowances } from "./owner-allowances.js";
@@ -243,6 +248,7 @@ import {
 } from "./production-model-egress.js";
 import { ProductionModelRequestTexts } from "./production-model-request-texts.js";
 import { ProductionObservation, readServiceRevision } from "./production-observation.js";
+import { OWN_MAIL_NAME, ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import { productionOwnerIntentGate } from "./production-owner-intent.js";
 import { ProductionOwnerRuleTools, ProductionOwnerRuleWriter } from "./production-owner-rules.js";
@@ -900,6 +906,7 @@ export async function startTenantRuntime(
   let proactive: ProductionProactive | undefined;
   let appConnections: ProductionAppConnections | undefined;
   let ownMailbox: ProductionOwnMailbox | undefined;
+  let ownMailSending: ProductionOwnMailSending | undefined;
   let memoryClassifier: ProductionMemoryClassifier | undefined;
   let memoryImportDuplicates: ReturnType<typeof productionImportDuplicateChecker>;
   let mcpRead: ProductionMcpRead | undefined;
@@ -1058,6 +1065,7 @@ export async function startTenantRuntime(
         modelRoute?.close();
         applePushSender?.close();
         await proactive?.stop();
+        ownMailSending?.stop();
         await realEval?.stop();
         await perceptionExtraction?.stop();
         await observation?.stop();
@@ -2536,7 +2544,7 @@ export async function startTenantRuntime(
           ownerTimeZone,
         ),
         mailSend: new ProductionMailSend(
-          () => proactive,
+          () => sendFromEveryMailbox(proactive, ownMailSending),
           productionMailAttachmentFiles({
             ownerId: configuration.ownerId,
             agentId: configuration.agentId,
@@ -2857,6 +2865,34 @@ export async function startTenantRuntime(
           });
           await mailbox.prepare();
           ownMailbox = mailbox;
+          const mailScope = { ownerId: configuration.ownerId, agentId: configuration.agentId };
+          const preferences = repository.ownerPreferences();
+          let oracle: Promise<OracleMail> | undefined;
+          ownMailSending = new ProductionOwnMailSending({
+            scope: mailScope,
+            name: OWN_MAIL_NAME,
+            mailbox,
+            allowance: new MailAllowance({
+              store: repository.mailAllowance(),
+              clock,
+              readFreeMails: createOracleMailPrice().freeMails,
+            }),
+            service:
+              mailboxConfiguration.sendingService === "oracle"
+                ? () => {
+                    const connecting = oracle ?? connectOracleCloud().then(createOracleMail);
+                    oracle = connecting;
+                    connecting.catch(() => {
+                      if (oracle === connecting) oracle = undefined;
+                    });
+                    return connecting;
+                  }
+                : undefined,
+            ownerName: async () => (await preferences.read(mailScope)).name,
+            clock,
+            newId: () => randomUUID(),
+            onFailure: mailboxFailed,
+          });
         } catch (error) {
           mailboxFailed("prepare", error);
         }
@@ -3762,6 +3798,7 @@ export async function startTenantRuntime(
         });
       }
       proactive?.start();
+      ownMailSending?.start();
       realEval?.start();
       perceptionExtraction?.start();
       observation = new ProductionObservation({
@@ -4465,6 +4502,7 @@ export async function startTenantRuntime(
           ? {
               ownMailbox: {
                 mailbox: ownMailbox,
+                ...(ownMailSending ? { sending: ownMailSending } : {}),
                 incomingTokenSha256: configuration.runPolicy.mailbox.incomingTokenSha256,
               },
             }

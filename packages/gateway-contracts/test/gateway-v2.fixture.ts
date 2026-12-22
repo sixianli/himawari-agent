@@ -689,15 +689,17 @@ export const governanceMessages = [
     domain: "mail.example",
     domainExpiresAt: "2027-09-10T04:43:41.000Z",
     ownerMailboxes: [{ address: "andy@gmail.com" }],
+    signature: { onBehalfOf: "Andy", line: "我是 AI，替Andy办事。" },
     generatedAt: "2026-12-22T05:00:00.000Z",
   }),
-  fixture("query", "mailbox.mails.read", { before: null }),
+  fixture("query", "mailbox.mails.read", { direction: "sent", before: null }),
   fixture("snapshot", "mailbox.mails.snapshot", {
     mails: [
       {
         mailId: "own-mail:0f5b7c1e-9d2a-4a55-8a0e-6b2f1c3d4e5f",
         sender: "owner",
         from: "Andy <andy@gmail.com>",
+        to: "himawari@mail.example",
         subject: "Fwd: 预约确认",
         receivedAt: "2026-12-22T05:00:00.000Z",
       },
@@ -719,6 +721,7 @@ export const governanceMessages = [
     files: [{ name: "menu.pdf", bytes: 3 }],
   }),
   fixture("command", "mailbox.change", { action: "pause" }),
+  fixture("command", "mailbox.signature.change", { onBehalfOf: null }),
   fixture("query", "actions.read", { threadId: null, before: null }),
   fixture("snapshot", "actions.snapshot", {
     entries: [

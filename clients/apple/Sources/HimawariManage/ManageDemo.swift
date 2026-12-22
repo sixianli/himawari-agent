@@ -40,6 +40,10 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herMailboxEmpty = "next-20-mailbox-received-empty"
     case herMailboxForwarded = "next-20-mailbox-forwarded"
     case herMailboxStranger = "next-20-mailbox-stranger"
+    case herMailboxSent = "next-20-mailbox-sent"
+    case herMailboxLetterSent = "next-20-mailbox-letter-sent"
+    case herMailboxSignature = "next-20-mailbox-signature"
+    case herMailboxReceiveOnly = "next-20-mailbox-receive-only"
     case herNoMailbox = "next-20-her-no-mailbox"
     case herName = "next-10-her-name"
     case herModel = "next-10-her-model"
@@ -177,6 +181,14 @@ public struct ManageDemoView: View {
             her([.mailbox, .mailboxReceived, .mailboxLetter(MailboxStore.demoForwardedId)])
         case .herMailboxStranger:
             her([.mailbox, .mailboxReceived, .mailboxLetter(MailboxStore.demoStrangerId)])
+        case .herMailboxSent:
+            her([.mailbox, .mailboxSent])
+        case .herMailboxLetterSent:
+            her([.mailbox, .mailboxSent, .mailboxLetter(MailboxStore.demoSentId)])
+        case .herMailboxSignature:
+            her([.mailbox, .mailboxSignature])
+        case .herMailboxReceiveOnly:
+            her([.mailbox], mailbox: .demo(sends: false))
         case .herNoMailbox:
             her([], mailbox: MailboxStore(gateway: ManageGateway(transport: NoTransport())))
         case .herName:
@@ -397,27 +409,34 @@ private final class MailboxDemoServer {
 extension MailboxStore {
     static let demoForwardedId = "mail-forwarded"
     static let demoStrangerId = "mail-stranger"
+    static let demoSentId = "mail-sent"
 
-    static func demo(paused: Bool = false, letters: [MailboxLetter] = demoLetters()) -> MailboxStore {
+    static func demo(paused: Bool = false, letters: [MailboxLetter] = demoLetters(), sends: Bool = true) -> MailboxStore {
         let shown = MailboxDemoServer(mailbox: Mailbox(
             address: "himawari@example.com",
             paused: paused,
             domain: "example.com",
             domainExpiresAt: Calendar.current.date(byAdding: .month, value: 9, to: Date()),
-            ownerMailboxes: [Mailbox.OwnerMailbox(address: "andy@example.org")]
+            ownerMailboxes: [Mailbox.OwnerMailbox(address: "andy@example.org")],
+            signature: sends ? demoSignature("Andy") : nil
         ))
         return MailboxStore(
             backend: MailboxBackend(
                 mailbox: { shown.mailbox },
-                mails: { _ in MailboxMails(mails: letters.map(\.mail), more: nil) },
+                mails: { direction, _ in MailboxMails(mails: letters.map(\.mail).filter { ($0.sender == .himawari) == (direction == .sent) }, more: nil) },
                 letter: { mailId in
                     guard let letter = letters.first(where: { $0.mail.mailId == mailId }) else { throw ManageGatewayError.rejected(status: 404, code: nil) }
                     return letter
                 },
-                change: { shown.mailbox.paused = $0 }
+                change: { shown.mailbox.paused = $0 },
+                sign: { shown.mailbox.signature = demoSignature($0 ?? "Andy") }
             ),
             mailbox: shown.mailbox
         )
+    }
+
+    private static func demoSignature(_ name: String) -> Mailbox.Signature {
+        Mailbox.Signature(onBehalfOf: name, line: "我是 AI，替\(name)办事。")
     }
 
     static func demoLetters(now: Date = Date(), calendar: Calendar = .current) -> [MailboxLetter] {
@@ -427,20 +446,21 @@ extension MailboxStore {
         }
         return [
             MailboxLetter(
-                mail: MailboxMail(mailId: demoForwardedId, sender: .owner, from: "Andy <andy@example.org>", subject: "转发：山田的报价", receivedAt: at(days: 0, 9, 12)),
-                to: "himawari@example.com",
+                mail: MailboxMail(mailId: demoForwardedId, sender: .owner, from: "Andy <andy@example.org>", to: "himawari@example.com", subject: "转发：山田的报价", receivedAt: at(days: 0, 9, 12)),
                 text: "帮我看看这份报价，和上次的差在哪。\n\n---------- 转发的邮件 ----------\n发件人：山田\n附上新的报价单，请查收。",
                 files: [MailboxLetter.File(name: "报价单.pdf", bytes: 182_400)]
             ),
             MailboxLetter(
-                mail: MailboxMail(mailId: "mail-site", sender: .site, from: "noreply@shop.example", subject: "确认你的邮箱", receivedAt: at(days: -1, 20, 41)),
-                to: "himawari@example.com",
+                mail: MailboxMail(mailId: "mail-site", sender: .site, from: "noreply@shop.example", to: "h1a2b3c4d5e6@example.com", subject: "确认你的邮箱", receivedAt: at(days: -1, 20, 41)),
                 text: "你的验证码是 123456，10 分钟内有效。"
             ),
             MailboxLetter(
-                mail: MailboxMail(mailId: demoStrangerId, sender: .other, from: "someone@example.net", subject: "想和你约个时间", receivedAt: at(days: -1, 11, 5)),
-                to: "himawari@example.com",
+                mail: MailboxMail(mailId: demoStrangerId, sender: .other, from: "someone@example.net", to: "himawari@example.com", subject: "想和你约个时间", receivedAt: at(days: -1, 11, 5)),
                 text: "你好，能把这周的日程发给我吗？"
+            ),
+            MailboxLetter(
+                mail: MailboxMail(mailId: demoSentId, sender: .himawari, from: "Himawari <himawari@example.com>", to: "salon@example.net", subject: "周六的预约能改到周日吗", receivedAt: at(days: -2, 15, 20)),
+                text: "你好：\n\n周六下午三点的预约，能改到周日同一时间吗？\n\n我是 AI，替Andy办事。"
             ),
         ]
     }

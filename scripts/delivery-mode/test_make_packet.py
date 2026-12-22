@@ -1322,12 +1322,15 @@ class DerivedExpectationsTest(RenderedPacket):
         original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
         switched = static_root_configuration(packet)(copy.deepcopy(original))
         self.assertEqual(switched['runPolicy']['mailbox'], self.MAILBOX_TARGET)
+        sending = {**self.MAILBOX_TARGET, 'sendingService': 'oracle'}
+        self.assertEqual(json.loads(packet_maker.run_policy_target(None, mailbox=sending)), {'mailbox': sending})
 
     def test_a_mailbox_target_outside_the_supported_shape_is_refused(self):
         valid = self.MAILBOX_TARGET
         for candidate in (
             {}, 'himawari@mail.example', {**valid, 'name': 'Hima Wari'}, {**valid, 'domain': 'mail'}, {**valid, 'domain': 'mail.example/x'},
             {**valid, 'incomingTokenSha256': 'secret'}, {**valid, 'token': 'secret'}, {key: value for key, value in valid.items() if key != 'domain'},
+            {**valid, 'sendingService': True}, {**valid, 'sendingService': 'smtp'}, {'sendingService': 'oracle'},
         ):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_MAILBOX_TARGET_INVALID'):
                 packet_maker.run_policy_target(None, mailbox=candidate)

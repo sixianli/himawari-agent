@@ -261,6 +261,7 @@ export interface MailboxConfiguration {
   readonly name: string;
   readonly domain: string;
   readonly incomingTokenSha256: string;
+  readonly sendingService?: "oracle";
 }
 
 export interface ProactiveGmailConfiguration {

@@ -9,6 +9,7 @@ import {
   ownerLocalTimestamp,
   type PayloadProtectorPort,
   type PayloadStorePort,
+  type ProactiveMailOutgoing,
   windowMailBody,
 } from "@himawari-agent/application";
 import { hideMailLinks, parseRawMail, type RawMail } from "@himawari-agent/platform-node";
@@ -39,6 +40,8 @@ const CONVERSATION_LIMIT = 200;
 const SEARCH_BATCH = 100;
 const UNTOLD_BATCH = 100;
 const ADDRESS_ATTEMPTS = 5;
+const SENT_LIMIT = 1000;
+const UNDELIVERED_FROM = "发信服务";
 
 type Scope = Parameters<OwnMailboxStorePort["listAddresses"]>[0];
 
@@ -64,6 +67,20 @@ export interface OwnMailFileContent {
   readonly filename: string;
   readonly mimeType: string;
   readonly bytes: Uint8Array;
+}
+
+export interface OwnMailSent {
+  readonly sentAt: string;
+  readonly messageId: string | null;
+  readonly subject: string;
+  readonly recipients: readonly string[];
+}
+
+export interface OwnMailToAnswer {
+  readonly conversation: string;
+  readonly address: string;
+  readonly messageId: string | null;
+  readonly earlier: readonly string[];
 }
 
 export interface OwnMailShown {
@@ -109,6 +126,16 @@ function digest(text: string): string {
 function shownSender(from: RawMail["from"]): string {
   if (!from) return "";
   return from.name.length > 0 ? `${from.name} <${from.address}>` : from.address;
+}
+
+function undeliveredText(input: { readonly address: string; readonly reason: string }): string {
+  const why =
+    input.reason === "HARDBOUNCE"
+      ? "对方的邮件服务器说这个地址收不了信"
+      : input.reason === "COMPLAINT"
+        ? "收件人把信标成了垃圾邮件"
+        : `发信服务没能送到（${input.reason}）`;
+  return `写给 ${input.address} 的信没送到：${why}。以后写给这个地址的信，发信服务也不会再送。`;
 }
 
 export function isOwnMailId(id: string): boolean {
@@ -321,6 +348,156 @@ export class ProductionOwnMailbox implements MailThreadReader {
     return { kind: "stored" };
   }
 
+  async toAnswer(conversation: string): Promise<OwnMailToAnswer | undefined> {
+    const { store, scope } = this.#options;
+    const mails = await store.listConversation({
+      ...scope,
+      conversation,
+      limit: CONVERSATION_LIMIT,
+    });
+    const received = mails.find(({ sender }) => sender !== "himawari") ?? mails[0];
+    if (!received) return undefined;
+    const ids: string[] = [];
+    for (const mail of [...mails].reverse()) {
+      const id = (await this.#content(mail))?.messageId;
+      if (id && mail.id !== received.id) ids.push(id);
+    }
+    return {
+      conversation,
+      address: received.address,
+      messageId: (await this.#content(received))?.messageId ?? null,
+      earlier: ids,
+    };
+  }
+
+  async keepSent(input: {
+    readonly id: string;
+    readonly mail: ProactiveMailOutgoing;
+    readonly messageId: string;
+    readonly answers: readonly string[];
+    readonly bytes: number;
+  }): Promise<OwnMail> {
+    const { store, scope, clock } = this.#options;
+    const at = clock.now();
+    const files = input.mail.attachments ?? [];
+    const content: StoredMail = {
+      from: this.address,
+      fromAddress: this.address,
+      to: input.mail.to,
+      cc: input.mail.cc,
+      subject: input.mail.subject,
+      text: input.mail.body,
+      truncated: false,
+      messageId: input.messageId,
+      files: files.map(({ name, mediaType, bytes }) => ({
+        filename: name,
+        mimeType: mediaType,
+        size: bytes.byteLength,
+      })),
+    };
+    const written: string[] = [];
+    const put = async (ref: string, type: string, bytes: Uint8Array) => {
+      await this.#put(ref, type, bytes, at);
+      written.push(ref);
+      return ref;
+    };
+    try {
+      const kept: { contentRef: string; bytes: number }[] = [];
+      for (const [index, file] of files.entries())
+        kept.push({
+          contentRef: await put(`${input.id}:file:${index + 1}`, FILE_CONTENT_TYPE, file.bytes),
+          bytes: file.bytes.byteLength,
+        });
+      const { mail } = await store.addMail({
+        ...scope,
+        id: input.id,
+        address: this.address,
+        sender: "himawari",
+        messageKey: digest(input.messageId),
+        answers: input.answers.map(digest),
+        identity: digest(input.messageId),
+        contentRef: await put(
+          input.id,
+          CONTENT_TYPE,
+          new TextEncoder().encode(JSON.stringify(content)),
+        ),
+        files: kept,
+        bytes: input.bytes,
+        receivedAt: at,
+        told: true,
+      });
+      return mail;
+    } catch (error) {
+      if (!(await store.readMail({ ...scope, id: input.id }))) await this.#discard(written);
+      throw error;
+    }
+  }
+
+  async sentSince(since: string): Promise<readonly OwnMailSent[]> {
+    const { store, scope } = this.#options;
+    const mails = await store.listMails({
+      ...scope,
+      direction: "sent",
+      before: null,
+      limit: SENT_LIMIT,
+    });
+    const sent: OwnMailSent[] = [];
+    for (const mail of mails) {
+      if (mail.receivedAt < since) break;
+      const content = await this.#content(mail);
+      if (!content) continue;
+      sent.push({
+        sentAt: mail.receivedAt,
+        messageId: content.messageId,
+        subject: content.subject,
+        recipients: [...content.to, ...content.cc].map((address) => address.toLowerCase()),
+      });
+    }
+    return sent;
+  }
+
+  async keepUndelivered(input: {
+    readonly sent: OwnMailSent;
+    readonly address: string;
+    readonly reason: string;
+    readonly at: string;
+  }): Promise<void> {
+    const { store, scope, clock } = this.#options;
+    const id = `${OWN_MAIL_ID_PREFIX}${this.#options.newId()}`;
+    const now = clock.now();
+    const text = undeliveredText(input);
+    const bytes = new TextEncoder().encode(
+      JSON.stringify({
+        from: UNDELIVERED_FROM,
+        fromAddress: "",
+        to: [this.address],
+        cc: [],
+        subject: `没送到：${input.sent.subject}`,
+        text,
+        truncated: false,
+        messageId: null,
+        files: [],
+      } satisfies StoredMail),
+    );
+    await this.#put(id, CONTENT_TYPE, bytes, now);
+    const { outcome } = await store.addMail({
+      ...scope,
+      id,
+      address: this.address,
+      sender: "delivery",
+      messageKey: null,
+      answers: input.sent.messageId === null ? [] : [digest(input.sent.messageId)],
+      identity: digest(JSON.stringify([input.address, input.at, input.sent.messageId])),
+      contentRef: id,
+      files: [],
+      bytes: bytes.byteLength,
+      receivedAt: now,
+      told: false,
+    });
+    if (outcome === "duplicate") await this.#discard([id]);
+    else await this.tellInbox();
+  }
+
   async #discard(refs: readonly string[]): Promise<void> {
     for (const ref of refs) await this.#options.payloads.delete(ref as never);
   }
@@ -508,7 +685,8 @@ export class ProductionOwnMailbox implements MailThreadReader {
     return store.setAddressClosed({ ...scope, address, closed, now: clock.now() });
   }
 
-  async received(
+  async listed(
+    direction: "received" | "sent",
     before: string | null,
     limit: number,
   ): Promise<{ readonly mails: readonly OwnMailShown[]; readonly more: string | null }> {
@@ -516,7 +694,7 @@ export class ProductionOwnMailbox implements MailThreadReader {
     const start = before === null ? undefined : await store.readMail({ ...scope, id: before });
     const found = await store.listMails({
       ...scope,
-      direction: "received",
+      direction,
       before: start ? { receivedAt: start.receivedAt, id: start.id } : null,
       limit: limit + 1,
     });
@@ -538,13 +716,25 @@ export class ProductionOwnMailbox implements MailThreadReader {
       id: mail.id,
       sender: mail.sender,
       from: content?.from ?? "",
-      to: mail.address,
+      to:
+        mail.sender === "himawari" && content
+          ? [...content.to, ...content.cc].join(", ")
+          : mail.address,
       subject: content?.subject ?? "",
       receivedAt: mail.receivedAt,
       text: content?.text ?? null,
       complete: content !== undefined && !content.truncated,
       files: (content?.files ?? []).map(({ filename, size }) => ({ filename, size })),
     };
+  }
+
+  async onBehalfOf(): Promise<string | null> {
+    return this.#options.store.onBehalfOf(this.#options.scope);
+  }
+
+  async setOnBehalfOf(name: string | null): Promise<void> {
+    const { store, scope, clock } = this.#options;
+    await store.setOnBehalfOf({ ...scope, name, now: clock.now() });
   }
 
   async paused(): Promise<boolean> {

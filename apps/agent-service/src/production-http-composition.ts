@@ -203,6 +203,7 @@ import {
   PRODUCTION_OBSERVATION_OPERATIONS,
   type ProductionObservation,
 } from "./production-observation.js";
+import type { ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import type { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import {
   ProductionOwnerMessages,
@@ -411,6 +412,7 @@ export interface ProductionHttpCompositionOptions {
   readonly appConnections?: ProductionAppConnections;
   readonly ownMailbox?: {
     readonly mailbox: ProductionOwnMailbox;
+    readonly sending?: Pick<ProductionOwnMailSending, "signature">;
     readonly incomingTokenSha256: string;
   };
   readonly inbox?: {
@@ -1706,6 +1708,10 @@ export async function createProductionHttpComposition(
           mailboxControl: new ProductionMailboxControl({
             scope: { ownerId, agentId },
             mailbox: ownMailbox,
+            signature: async () => {
+              const { locale } = await repository.ownerPreferences().read({ ownerId, agentId });
+              return (await options.ownMailbox?.sending?.signature(locale ?? "zh-CN")) ?? null;
+            },
             expiry: new DomainExpiry({
               domain: ownMailbox.domain,
               now: () => Date.parse(clock()),

@@ -179,6 +179,7 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "mailbox.mail.read",
   "mailbox.mail.snapshot",
   "mailbox.change",
+  "mailbox.signature.change",
   "actions.read",
   "actions.snapshot",
   "actions.change",
@@ -1023,6 +1024,7 @@ const timersChangeCommandSchema = object({
 });
 export const MAILBOX_LIST_LIMIT = 50;
 export const MAILBOX_TEXT_LIMIT = 200_000;
+export const MAILBOX_NAME_LIMIT = 60;
 const mailboxQuerySchema = object({
   ...envelope("query", "mailbox.read"),
   payload: object({}),
@@ -1035,19 +1037,29 @@ const mailboxSnapshotSchema = object({
     domain: codePointString(253),
     domainExpiresAt: nullable(timestamp),
     ownerMailboxes: array(object({ address: codePointString(320) })),
+    signature: nullable(
+      object({
+        onBehalfOf: nullable(codePointString(MAILBOX_NAME_LIMIT)),
+        line: codePointString(300),
+      }),
+    ),
     generatedAt: timestamp,
   }),
 });
 const mailboxMailSummary = {
   mailId: machineString,
-  sender: enumeration(["owner", "site", "other", "himawari"]),
+  sender: enumeration(["owner", "site", "other", "himawari", "delivery"]),
   from: nullable(codePointString(1000)),
+  to: codePointString(4000),
   subject: nullable(codePointString(2000)),
   receivedAt: timestamp,
 };
 const mailboxMailsQuerySchema = object({
   ...envelope("query", "mailbox.mails.read"),
-  payload: object({ before: nullable(machineString) }),
+  payload: object({
+    direction: enumeration(["received", "sent"]),
+    before: nullable(machineString),
+  }),
 });
 const mailboxMailsSnapshotSchema = object({
   ...envelope("snapshot", "mailbox.mails.snapshot"),
@@ -1064,7 +1076,6 @@ const mailboxMailSnapshotSchema = object({
   ...envelope("snapshot", "mailbox.mail.snapshot"),
   payload: object({
     ...mailboxMailSummary,
-    to: codePointString(320),
     text: nullable(codePointString(MAILBOX_TEXT_LIMIT, { allowLineBreaks: true })),
     complete: booleanValue,
     files: array(object({ name: codePointString(1000), bytes: integer(0) })),
@@ -1073,6 +1084,10 @@ const mailboxMailSnapshotSchema = object({
 const mailboxChangeCommandSchema = object({
   ...commandEnvelope("mailbox.change"),
   payload: object({ action: enumeration(["pause", "resume"]) }),
+});
+const mailboxSignatureChangeCommandSchema = object({
+  ...commandEnvelope("mailbox.signature.change"),
+  payload: object({ onBehalfOf: nullable(codePointString(MAILBOX_NAME_LIMIT)) }),
 });
 export const ACTION_LIST_LIMIT = 50;
 export const ACTION_ENTRY_STATES = [
@@ -4135,6 +4150,7 @@ const schemasByType = {
   "mailbox.mail.read": mailboxMailQuerySchema,
   "mailbox.mail.snapshot": mailboxMailSnapshotSchema,
   "mailbox.change": mailboxChangeCommandSchema,
+  "mailbox.signature.change": mailboxSignatureChangeCommandSchema,
   "actions.read": actionsQuerySchema,
   "actions.snapshot": actionsSnapshotSchema,
   "actions.change": actionsChangeCommandSchema,

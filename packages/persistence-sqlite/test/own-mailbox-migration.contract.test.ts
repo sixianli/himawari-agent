@@ -25,6 +25,9 @@ describe("[ADR-0382] the tables behind Himawari's own mailbox", () => {
         INSERT INTO own_mail_addresses VALUES
           ('himawari@mail.example', 'owner-mail', 'agent-mail', NULL, NULL, '${NOW}');
         INSERT INTO own_mail_pauses VALUES ('owner-mail', 'agent-mail', '${NOW}');
+        INSERT INTO own_mail_names VALUES ('owner-mail', 'agent-mail', 'Andy', '${NOW}');
+        INSERT INTO own_mail_submissions VALUES
+          ('mail-1', 'owner-mail', 'agent-mail', '2026-12', 2, '${NOW}');
       `);
       database.prepare("DELETE FROM agents WHERE id = 'agent-mail'").run();
       database.prepare("DELETE FROM owners WHERE id = 'owner-mail'").run();
@@ -32,6 +35,10 @@ describe("[ADR-0382] the tables behind Himawari's own mailbox", () => {
         database.prepare("SELECT address, owner_id, agent_id FROM own_mail_addresses").all(),
       ).toEqual([{ address: "himawari@mail.example", owner_id: null, agent_id: null }]);
       expect(database.prepare("SELECT * FROM own_mail_pauses").all()).toEqual([]);
+      expect(database.prepare("SELECT * FROM own_mail_names").all()).toEqual([]);
+      expect(
+        database.prepare("SELECT owner_id, agent_id, mails FROM own_mail_submissions").all(),
+      ).toEqual([{ owner_id: null, agent_id: null, mails: 2 }]);
     } finally {
       database.close();
     }
@@ -47,6 +54,9 @@ describe("[ADR-0382] the tables behind Himawari's own mailbox", () => {
       ["own_mail_pauses", "none"],
       ["own_mails", "payload_reference"],
       ["own_mail_files", "payload_reference"],
+      ["own_mail_names", "metadata_only"],
+      ["own_mail_months", "none"],
+      ["own_mail_submissions", "metadata_only"],
     ]);
   });
 });

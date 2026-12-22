@@ -95,6 +95,10 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
    3. 把这个 SHA-256 写进 `scripts/delivery-mode/instances/andy-production.json` 的 `configTargets.mailbox.incomingTokenSha256`，同一段写上邮箱名和域名，走正常上线。
    4. `open`：先确认服务对没带口令的请求回 401、域名上没有别家的收信记录，再把整个域名的来信交给转送程序。
    5. 停止收信用 `close`，立刻生效，已收到的信不动。换口令用 `forwarder-new-token`，接着重做第 3 步；新旧口令交替的这段时间，来信会由寄信方的服务器稍后再送。
+4. **打开或停止 Himawari 邮箱的发信**：信由 Oracle Email Delivery（Oracle 的发信服务）发出，服务器凭自己这台机器的身份调用，没有存密钥。默认关着，没打开时写信工具只会回“还没有开通发信”。
+   1. 先确认不花钱：账号是按量付费版（Always Free 账号每天能发 0 封），并且试发一封以后账单是 0。拿不准就不开，先问 Andy。
+   2. 在 `scripts/delivery-mode/instances/andy-production.json` 的 `configTargets.mailbox` 里加 `"sendingService": "oracle"`，走正常上线。
+   3. 停止发信就去掉这个字段再上线。每月的免费封数由程序从 Oracle 公开价目现读，用完就停到下个月（按 UTC 算），不用人管。
 
 [返回导航](#阅读导航)
 

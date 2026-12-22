@@ -1,4 +1,6 @@
 import type { MailSearch, MailThreadRead, MailThreadReader } from "./production-mail-read.js";
+import type { MailSender } from "./production-mail-send.js";
+import type { ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import { isOwnMailId, type ProductionOwnMailbox } from "./production-own-mailbox.js";
 
 export type OwnMailReader = Pick<
@@ -45,6 +47,37 @@ export function readEveryMailbox(
         unavailableAccounts: [...theirs.unavailableAccounts, ...mine.unavailableAccounts],
         more: [...theirs.more, ...mine.more],
       };
+    },
+  };
+}
+
+export type OwnMailSender = Pick<
+  ProductionOwnMailSending,
+  "address" | "owns" | "prepareMail" | "sendMail" | "senderAccount"
+>;
+
+export function sendFromEveryMailbox(
+  owners: MailSender | undefined,
+  own: OwnMailSender | undefined,
+): MailSender | undefined {
+  if (!own) return owners;
+  return {
+    async senderAccount(account, threadId) {
+      if (account !== undefined ? own.owns(account) : isOwnMailId(threadId ?? "") || !owners)
+        return own.senderAccount();
+      if (!owners) return { kind: "unknown_account", available: [own.address] };
+      const found = await owners.senderAccount(account, threadId);
+      return found.kind === "unknown_account"
+        ? { ...found, available: [...found.available, own.address] }
+        : found;
+    },
+    async prepareMail(mail, signal, account) {
+      if (own.owns(account)) return own.prepareMail(mail, signal);
+      return (await owners?.prepareMail?.(mail, signal, account)) ?? { kind: "ready", mail };
+    },
+    async sendMail(mail, signal, account) {
+      if (account !== undefined && own.owns(account)) return own.sendMail(mail, signal);
+      return owners ? owners.sendMail(mail, signal, account) : { kind: "not_connected" };
     },
   };
 }

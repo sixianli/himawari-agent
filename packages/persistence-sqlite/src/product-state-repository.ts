@@ -35,6 +35,7 @@ import type {
   InboxStorePort,
   LedgerObservationPort,
   LegacyRunStoragePort,
+  MailAllowanceStorePort,
   MainThreadReviewStorePort,
   McpConnectionStorePort,
   McpMemorySyncStorePort,
@@ -699,6 +700,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   mainThreadReviews(): MainThreadReviewStorePort {
     return this.durable.mainThreadReviews();
+  }
+
+  mailAllowance(): MailAllowanceStorePort {
+    return this.durable.mailAllowance();
   }
 
   ownMailbox(): OwnMailboxStorePort {

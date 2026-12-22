@@ -170,7 +170,7 @@ final class SettingsPagesTests: XCTestCase {
         let power = app.buttons["mailbox-power"]
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(power, in: app), "the mailbox page has no off button")
         XCTAssertEqual(power.label, "停用邮箱")
-        XCTAssertFalse(app.staticTexts["停用以后不收信。以前的信都还在。"].exists, "a mailbox that is on says it is off")
+        XCTAssertFalse(app.staticTexts["停用以后不收也不发。以前的信都还在。"].exists, "a mailbox that is on says it is off")
         power.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { power.label == "重新启用" }, "turning the mailbox off did not offer turning it on")
         power.tap()
@@ -205,6 +205,37 @@ final class SettingsPagesTests: XCTestCase {
         let empty = DemoApp.launch("next-20-mailbox-received-empty")
         XCTAssertTrue(empty.staticTexts["还没有信"].waitForExistence(timeout: 10), "an empty mailbox says nothing")
         XCTAssertFalse(empty.buttons["mailbox-mail-mail-forwarded"].exists, "an empty mailbox lists a mail")
+    }
+
+    func testSentMailIsListedByWhoItWentToAndOpensWithItsLastLine() throws {
+        let app = DemoApp.launch("next-20-mailbox-sent")
+        let sent = app.buttons["mailbox-mail-mail-sent"]
+        XCTAssertTrue(sent.waitForExistence(timeout: 10), "the sent mail has no row")
+        XCTAssertTrue(sent.label.contains("salon@example.net"), "the row does not say who the mail went to: \(sent.label)")
+        XCTAssertFalse(app.buttons["mailbox-mail-mail-forwarded"].exists, "received mail is listed as sent")
+        sent.tap()
+        let text = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "我是 AI，替Andy办事。")).firstMatch
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { DemoApp.scrollUntilOnScreen(text, in: app) }, "the sent mail does not show its last line")
+    }
+
+    func testTheNameInTheLastLineChangesAndIsHiddenWhereNothingIsSent() throws {
+        let app = DemoApp.launch("next-20-mailbox-signature")
+        let line = app.staticTexts["mailbox-signature-line"]
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "the page has no last line")
+        XCTAssertEqual(line.label, "我是 AI，替Andy办事。")
+        XCTAssertFalse(app.buttons["完成"].exists, "there is something to save before anything changed")
+        let name = app.textFields["mailbox-signature-name"]
+        name.tap()
+        name.typeText(" Li")
+        app.buttons["完成"].firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { line.label != "我是 AI，替Andy办事。" }, "the last line kept the old name")
+        XCTAssertTrue(line.label.contains("Li"), "the last line does not have the new name: \(line.label)")
+        app.terminate()
+
+        let receiveOnly = DemoApp.launch("next-20-mailbox-receive-only")
+        XCTAssertTrue(receiveOnly.buttons["收到的信"].waitForExistence(timeout: 10), "the mailbox page did not load")
+        XCTAssertFalse(receiveOnly.buttons["发出的信"].exists, "a mailbox that cannot send lists sent mail")
+        XCTAssertFalse(receiveOnly.buttons["信末那一行"].exists, "a mailbox that cannot send offers a last line")
     }
 
     func testDoneActionsListEachThingWithItsUndoStateAndOneTapUndoesIt() throws {

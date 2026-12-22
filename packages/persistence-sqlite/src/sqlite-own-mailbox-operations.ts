@@ -19,6 +19,7 @@ const SENDERS: readonly string[] = [
   "site",
   "other",
   "himawari",
+  "delivery",
 ] satisfies readonly OwnMailSender[];
 
 const addressColumns = "address, site, closed_at AS closedAt, created_at AS createdAt";
@@ -61,6 +62,10 @@ export class SqliteOwnMailboxOperations {
         return this.pausedAt(payload as Input<"pausedAt">);
       case "ownMailbox.setPaused":
         return this.setPaused(payload as Input<"setPaused">);
+      case "ownMailbox.onBehalfOf":
+        return this.onBehalfOf(payload as Input<"onBehalfOf">);
+      case "ownMailbox.setOnBehalfOf":
+        return this.setOnBehalfOf(payload as Input<"setOnBehalfOf">);
       case "ownMailbox.addMail":
         return this.addMail(payload as Input<"addMail">);
       case "ownMailbox.readMail":
@@ -204,6 +209,29 @@ export class SqliteOwnMailboxOperations {
       this.database
         .prepare("DELETE FROM own_mail_pauses WHERE owner_id = ? AND agent_id = ?")
         .run(input.ownerId, input.agentId);
+  }
+
+  private onBehalfOf(input: Input<"onBehalfOf">): string | null {
+    const row = this.database
+      .prepare("SELECT name FROM own_mail_names WHERE owner_id = ? AND agent_id = ?")
+      .get(input.ownerId, input.agentId) as { readonly name: string } | undefined;
+    return row?.name ?? null;
+  }
+
+  private setOnBehalfOf(input: Input<"setOnBehalfOf">): void {
+    const now = this.time(input.now);
+    if (input.name === null)
+      this.database
+        .prepare("DELETE FROM own_mail_names WHERE owner_id = ? AND agent_id = ?")
+        .run(input.ownerId, input.agentId);
+    else
+      this.database
+        .prepare(
+          `INSERT INTO own_mail_names (owner_id, agent_id, name, updated_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT (owner_id, agent_id)
+           DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at`,
+        )
+        .run(input.ownerId, input.agentId, this.text(input.name, 240, "name"), now);
   }
 
   private addMail(input: Input<"addMail">): {

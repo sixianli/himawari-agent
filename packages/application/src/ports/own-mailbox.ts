@@ -1,6 +1,6 @@
 import type { OwnerRuleScope } from "./owner-rules.js";
 
-export const OWN_MAIL_SENDERS = ["owner", "site", "other", "himawari"] as const;
+export const OWN_MAIL_SENDERS = ["owner", "site", "other", "himawari", "delivery"] as const;
 
 export type OwnMailSender = (typeof OWN_MAIL_SENDERS)[number];
 
@@ -50,6 +50,10 @@ export interface OwnMailboxStorePort {
   pausedAt(input: OwnerRuleScope): Promise<string | null>;
   setPaused(
     input: OwnerRuleScope & { readonly paused: boolean; readonly now: string },
+  ): Promise<void>;
+  onBehalfOf(input: OwnerRuleScope): Promise<string | null>;
+  setOnBehalfOf(
+    input: OwnerRuleScope & { readonly name: string | null; readonly now: string },
   ): Promise<void>;
   addMail(
     input: OwnerRuleScope & {

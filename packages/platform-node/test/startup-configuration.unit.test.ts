@@ -1139,6 +1139,12 @@ it("[ADR-0382] reads the address of Himawari's own mailbox and refuses one that 
       }),
     );
   expect(() => parse({ ...mailbox, token: "secret" })).toThrow();
+  expect(parse({ ...mailbox, sendingService: "oracle" })).toEqual({
+    ...mailbox,
+    sendingService: "oracle",
+  });
+  for (const sendingService of [true, "", "smtp", null])
+    expect(() => parse({ ...mailbox, sendingService })).toThrow();
 });
 
 it("[ADR-0327] reads the cache hit-rate alert lines in permille and rejects anything else", () => {

@@ -24,6 +24,7 @@ import type {
   InboxStorePort,
   LedgerObservationPort,
   LegacyRunStoragePort,
+  MailAllowanceStorePort,
   MainThreadReviewStorePort,
   McpConnectionStorePort,
   McpMemorySyncStorePort,
@@ -1171,6 +1172,16 @@ export class SqliteDurableAdapters {
     });
   }
 
+  mailAllowance(): MailAllowanceStorePort {
+    return Object.freeze<MailAllowanceStorePort>({
+      rememberFree: (input) => this.context.write("mailAllowance.rememberFree", input),
+      freeIn: (input) => this.context.read("mailAllowance.freeIn", input),
+      reserve: (input) => this.context.write("mailAllowance.reserve", input),
+      used: (input) => this.context.read("mailAllowance.used", input),
+      release: (input) => this.context.write("mailAllowance.release", input),
+    });
+  }
+
   ownMailbox(): OwnMailboxStorePort {
     return Object.freeze<OwnMailboxStorePort>({
       addAddress: (input) => this.context.write("ownMailbox.addAddress", input),
@@ -1179,6 +1190,8 @@ export class SqliteDurableAdapters {
       setAddressClosed: (input) => this.context.write("ownMailbox.setAddressClosed", input),
       pausedAt: (input) => this.context.read("ownMailbox.pausedAt", input),
       setPaused: (input) => this.context.write("ownMailbox.setPaused", input),
+      onBehalfOf: (input) => this.context.read("ownMailbox.onBehalfOf", input),
+      setOnBehalfOf: (input) => this.context.write("ownMailbox.setOnBehalfOf", input),
       addMail: (input) => this.context.write("ownMailbox.addMail", input),
       readMail: (input) => this.context.read("ownMailbox.readMail", input),
       listMails: (input) => this.context.read("ownMailbox.listMails", input),

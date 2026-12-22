@@ -20,18 +20,30 @@ public struct Mailbox: Decodable, Sendable, Equatable {
         }
     }
 
+    public struct Signature: Decodable, Sendable, Equatable {
+        public let onBehalfOf: String?
+        public let line: String
+
+        public init(onBehalfOf: String?, line: String) {
+            self.onBehalfOf = onBehalfOf
+            self.line = line
+        }
+    }
+
     public let address: String
     public var paused: Bool
     public let domain: String
     public let domainExpiresAt: Date?
     public let ownerMailboxes: [OwnerMailbox]
+    public var signature: Signature?
 
-    public init(address: String, paused: Bool, domain: String, domainExpiresAt: Date?, ownerMailboxes: [OwnerMailbox]) {
+    public init(address: String, paused: Bool, domain: String, domainExpiresAt: Date?, ownerMailboxes: [OwnerMailbox], signature: Signature? = nil) {
         self.address = address
         self.paused = paused
         self.domain = domain
         self.domainExpiresAt = domainExpiresAt
         self.ownerMailboxes = ownerMailboxes
+        self.signature = signature
     }
 
     public static func decode(_ data: Data) throws -> Mailbox { try mailboxPayload(data) }
@@ -39,7 +51,7 @@ public struct Mailbox: Decodable, Sendable, Equatable {
 
 public struct MailboxMail: Decodable, Sendable, Equatable, Identifiable {
     public enum Sender: String, Decodable, Sendable {
-        case owner, site, other, himawari
+        case owner, site, other, himawari, delivery
 
         public init(from decoder: Decoder) throws {
             self = Sender(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .other
@@ -49,17 +61,23 @@ public struct MailboxMail: Decodable, Sendable, Equatable, Identifiable {
     public let mailId: String
     public let sender: Sender
     public let from: String?
+    public let to: String
     public let subject: String?
     public let receivedAt: Date
     public var id: String { mailId }
 
-    public init(mailId: String, sender: Sender, from: String?, subject: String?, receivedAt: Date) {
+    public init(mailId: String, sender: Sender, from: String?, to: String, subject: String?, receivedAt: Date) {
         self.mailId = mailId
         self.sender = sender
         self.from = from
+        self.to = to
         self.subject = subject
         self.receivedAt = receivedAt
     }
+}
+
+public enum MailboxDirection: String, Sendable, Hashable {
+    case received, sent
 }
 
 public struct MailboxMails: Decodable, Sendable, Equatable {
@@ -88,27 +106,24 @@ public struct MailboxLetter: Decodable, Sendable, Equatable {
     public static let pieceLimit = 2000
 
     public let mail: MailboxMail
-    public let to: String
     public let text: String?
     public let complete: Bool
     public let files: [File]
 
     private enum CodingKeys: String, CodingKey {
-        case to, text, complete, files
+        case text, complete, files
     }
 
     public init(from decoder: Decoder) throws {
         mail = try MailboxMail(from: decoder)
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        to = try values.decode(String.self, forKey: .to)
         text = try values.decodeIfPresent(String.self, forKey: .text)
         complete = try values.decode(Bool.self, forKey: .complete)
         files = try values.decode([File].self, forKey: .files)
     }
 
-    public init(mail: MailboxMail, to: String, text: String?, complete: Bool = true, files: [File] = []) {
+    public init(mail: MailboxMail, text: String?, complete: Bool = true, files: [File] = []) {
         self.mail = mail
-        self.to = to
         self.text = text
         self.complete = complete
         self.files = files

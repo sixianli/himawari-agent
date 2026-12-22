@@ -15,6 +15,24 @@ extension M {
     }
     static var mailboxOpenSettings: String { text("打开系统设置", ja: "設定を開く", en: "Open Settings") }
     static var mailboxReceived: String { text("收到的信", ja: "受信したメール", en: "Received") }
+    static var mailboxSent: String { text("发出的信", ja: "送信したメール", en: "Sent") }
+    static func mailboxList(_ direction: MailboxDirection) -> String {
+        switch direction {
+        case .received: mailboxReceived
+        case .sent: mailboxSent
+        }
+    }
+    static var mailboxSentEmpty: String { text("还没有发过信", ja: "送信したメールはまだありません", en: "Nothing Sent Yet") }
+    static var mailboxSentEmptyDetail: String {
+        text("它用自己的邮箱写的信，你点头发出去以后都在这里", ja: "自分のアドレスから書いたメールは、あなたが承認して送信するとここに並びます", en: "Mail it writes from its own address shows up here once you approve it")
+    }
+    static var mailboxSentTo: String { text("写给", ja: "宛先", en: "To") }
+    static var mailboxSentFrom: String { text("从哪发", ja: "送信元", en: "Sent From") }
+    static var mailboxSignature: String { text("信末那一行", ja: "メール末尾の一行", en: "Last Line") }
+    static var mailboxOnBehalfOf: String { text("替谁", ja: "誰の代わり", en: "On Behalf Of") }
+    static var mailboxSignatureNote: String {
+        text("名字你能改，清空就用平时叫你的名字。写外文信时，这一行换成那种语言。这一行由程序加，Himawari 去不掉。", ja: "名前は変更できます。空にすると、いつもの呼び名を使います。外国語のメールでは、その言語で書きます。この一行はプログラムが付けるので、Himawari には消せません。", en: "You can change the name; leave it empty to use the name it calls you. The line follows the language of the mail. The program adds it, so Himawari can't remove it.")
+    }
     static var mailboxReceivedEmpty: String { text("还没有信", ja: "メールはまだありません", en: "No Mail Yet") }
     static var mailboxReceivedEmptyDetail: String {
         text("把信转到它的地址，它看完会在主对话里告诉你", ja: "このアドレスにメールを転送すると、読んでメインの会話で知らせます", en: "Forward an email to its address and it tells you about it in the main chat")
@@ -34,6 +52,7 @@ extension M {
     static var mailboxTurnOff: String { text("停用邮箱", ja: "メールを停止", en: "Turn Off Mailbox") }
     static var mailboxTurnOn: String { text("重新启用", ja: "再開", en: "Turn On Again") }
     static var mailboxPausedNote: String { text("停用以后不收信。以前的信都还在。", ja: "停止中はメールを受け取りません。以前のメールは残っています。", en: "It doesn't receive mail while it's off. Earlier mail is still here.") }
+    static var mailboxPausedBothNote: String { text("停用以后不收也不发。以前的信都还在。", ja: "停止中は受信も送信もしません。以前のメールは残っています。", en: "It doesn't receive or send mail while it's off. Earlier mail is still here.") }
     static var mailboxChangeFailed: String { text("没改成，再试一次", ja: "変更できませんでした。もう一度", en: "That didn't go through. Try again") }
 
     static func mailboxReason(pause: Bool) -> String {
@@ -48,6 +67,7 @@ extension M {
         case .site: text("网站", ja: "サイト", en: "Website")
         case .other: text("不认识的人", ja: "知らない人", en: "Someone unknown")
         case .himawari: "Himawari"
+        case .delivery: text("信没送到", ja: "届かなかったメール", en: "Not delivered")
         }
     }
 
