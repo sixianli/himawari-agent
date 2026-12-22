@@ -33,7 +33,6 @@ struct EndToEndBackend: Sendable {
         let handOverRequest: String
         let handedBack: String
         let handOverDeclined: String
-        let bookingRequest: String
         let bookingParty: String
         let bookingDay: String
         let bookingQuestion: String

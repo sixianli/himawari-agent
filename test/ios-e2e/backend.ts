@@ -57,11 +57,8 @@ import {
   APPROVAL_REQUEST,
   APPROVAL_TOOL,
   BOOKING_DAY,
-  BOOKING_PAGE_URL,
   BOOKING_PARTY,
   BOOKING_QUESTION,
-  BOOKING_REASON,
-  BOOKING_REQUEST,
   BROWSE_ACTIVITY,
   BROWSE_REQUEST,
   BROWSE_TOOL,
@@ -395,16 +392,15 @@ function handOverCalls(
   owner: string,
   results: readonly { content?: unknown }[],
 ): { name: string; input: Record<string, unknown> }[] {
-  const booking = owner.startsWith(BOOKING_REQUEST);
-  if (booking || owner.startsWith(HAND_OVER_REQUEST) || owner.startsWith(OWNER_HAND_OVER_REQUEST)) {
+  if (owner.startsWith(HAND_OVER_REQUEST) || owner.startsWith(OWNER_HAND_OVER_REQUEST)) {
     const browser = owner.startsWith(OWNER_HAND_OVER_REQUEST) ? "owner" : "public";
     const open = {
       name: BROWSER_TOOL,
-      input: { action: "open", browser, url: booking ? BOOKING_PAGE_URL : HAND_OVER_PAGE_URL },
+      input: { action: "open", browser, url: HAND_OVER_PAGE_URL },
     };
     const opened = results[0]?.content;
     if (opened === undefined) return [open];
-    const spot = refOf(contentText(opened), booking ? /^combobox /u : /^slider /u);
+    const spot = refOf(contentText(opened), /^slider /u);
     return [
       open,
       {
@@ -412,7 +408,7 @@ function handOverCalls(
         input: {
           action: "hand_over",
           browser,
-          reason: booking ? BOOKING_REASON : HAND_OVER_REASON,
+          reason: HAND_OVER_REASON,
           ...(spot ? { ref: spot } : {}),
         },
       },
@@ -1072,7 +1068,6 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
           handOverRequest: HAND_OVER_REQUEST,
           handedBack: HANDED_BACK,
           handOverDeclined: HAND_OVER_DECLINED,
-          bookingRequest: BOOKING_REQUEST,
           bookingParty: BOOKING_PARTY,
           bookingDay: BOOKING_DAY,
           bookingQuestion: BOOKING_QUESTION,
