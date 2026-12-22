@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "a42cd665ca84"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr5k3dWwctekFnuykNYU2otv"
+approved_at: "2026-12-22T03:32:36Z"
+approved_choice: "同意，先办好再决定说不说（Andy 在项目聊天回“6 同意”，6 是协调者清单里的这张卡）"
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0341-himawari-reviews-your-whole-situation-on-times-she-sets-herself.md"
@@ -32,6 +36,8 @@ implementation: not_started
 <a id="ask"></a>
 
 ## 要你定什么
+
+Andy 12-22 12:32（日本时间）同意。当时问的是：
 
 让不让 Himawari 为自己想到的事，在后台先花时间准备。同意以后，你会看到：
 
@@ -115,7 +121,7 @@ implementation: not_started
 
 ## 上线顺序和验收
 
-1. 决定 1–5 一个 PR。和 ADR 0369 的分身改同一个工具说明，两边合成一次改。
+1. 决定 1–5 一个 PR。先于 ADR 0369 的分身合并，分身还要先做对比，接在它后面改同一个工具说明。
 2. 决定 6 一个 PR，照上面的原型。
 
 - 正向：来信说航班改了，后台查好衔接、写好给酒店的草稿，然后只来说一次；准备到一半你问别的，马上回答，准备不丢。
