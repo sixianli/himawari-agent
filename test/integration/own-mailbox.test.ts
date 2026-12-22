@@ -336,6 +336,60 @@ describe("Himawari's own mailbox", () => {
     await expect(retiredMailAddresses(directory)).rejects.toThrow("RETIRED_MAIL_ADDRESSES_INVALID");
   });
 
+  describe("what a website sent for one registration", () => {
+    async function registering() {
+      const built = await fixture();
+      const { mailbox, clock } = built;
+      const site = await mailbox.addressForSite("shop.example");
+      const other = await mailbox.addressForSite("other.example");
+      clock.value = "2026-12-22T01:00:00.000Z";
+      const got = async (to: string, body: string, id: string) => {
+        await mailbox.accept({ to, raw: letter({ id, subject: "Finish signing up", body }) });
+        const [newest] = (await mailbox.listed("received", null, 1)).mails;
+        return newest?.id ?? "";
+      };
+      return { ...built, site, other, got };
+    }
+    const BODY = `Your code is 482913.\r\nOr open https://shop.example/confirm?token=${SECRET}`;
+    const wanted = { site: "shop.example", since: START };
+
+    it("[ADR-0382] the program gets the code and the link by number; the model sees neither", async () => {
+      const { mailbox, site, got } = await registering();
+      const mailId = await got(site, BODY, "a");
+      expect(await mailbox.siteSecret({ ...wanted, mailId, kind: "code", number: 1 })).toEqual({
+        kind: "found",
+        value: "482913",
+      });
+      expect(await mailbox.siteSecret({ ...wanted, mailId, kind: "link", number: 1 })).toEqual({
+        kind: "found",
+        value: `https://shop.example/confirm?token=${SECRET}`,
+      });
+      const given = JSON.stringify([
+        await mailbox.searchMail("signing", 20, signal),
+        await mailbox.readMailThread(mailId, signal),
+      ]);
+      expect(given).toContain("[验证码 1]");
+      expect(given).not.toContain("482913");
+      expect(given).not.toContain(SECRET);
+    });
+
+    it("[ADR-0382] REVERSE: another site's mail, one from before, one to the main address and a number that is not there give nothing", async () => {
+      const { mailbox, site, other, got } = await registering();
+      const ask = (mailId: string, more = {}) =>
+        mailbox.siteSecret({ ...wanted, mailId, kind: "code", number: 1, ...more });
+      expect(await ask(await got(other, BODY, "o"))).toEqual({ kind: "another_site" });
+      expect(await ask(await got(MAIN, BODY, "m"))).toEqual({ kind: "another_site" });
+      const mine = await got(site, BODY, "s");
+      expect(await ask(mine, { since: "2026-12-22T01:00:00.001Z" })).toEqual({
+        kind: "before_registration",
+      });
+      expect(await ask(mine, { number: 2 })).toEqual({ kind: "not_there" });
+      expect(await ask("own-mail:none")).toEqual({ kind: "not_there" });
+      await mailbox.setAddressClosed(site, true);
+      expect(await ask(mine)).toEqual({ kind: "address_closed" });
+    });
+  });
+
   it("[ADR-0382] links that carry a secret never reach the model, and none do from a website's own address", async () => {
     const { mailbox, attach, events } = await fixture();
     await attach();
