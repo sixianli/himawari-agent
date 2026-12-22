@@ -1,7 +1,10 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { describeCrash, findCrashes } from "../../clients/apple/scripts/app-crashes.mjs";
 import { APPLE_ROOT } from "./apple-audit-scenes.mjs";
 import { featureUiTests, functionsOf, UI_TEST_TARGET } from "./apple-ui-tests.mjs";
 
@@ -141,6 +144,26 @@ export const SCROLL_ARGUMENTS = [
   "realistic.answerLayoutsBuiltWhileShowing=0,realistic.mostSizingsOfOneRow=1,sheet-memory.cellConfigures=0,sheet-memory.cellSizings=0",
 ];
 
+const CRASH_REPORTS = path.join(homedir(), "Library/Logs/DiagnosticReports");
+const CRASH_REPORT_WRITTEN_WITHIN_MS = 60_000;
+
+export function blameCrashes(results, steps, crashes) {
+  const blamed = results.map((result) => ({ ...result }));
+  for (const { file, crash } of crashes) {
+    const at = Date.parse(crash.at);
+    const step = steps.findLast((each) => each.from <= at) ?? steps[0];
+    const test = step.started.findLast((each) => each.at <= at) ?? step.started[0];
+    const unit = test ? `${step.prefix}${test.id}` : step.unit;
+    const why = `App 闪退：${crash.exception}（${path.basename(file)}）`;
+    const known = blamed.find((result) => result.unit === unit);
+    if (known) Object.assign(known, { state: "failed", why });
+    else blamed.push({ unit, state: "failed", why });
+  }
+  return blamed;
+}
+
+const STARTED = /Test Case '-\[(\w+)\.(\w+) (\w+)\]' started/u;
+
 const INTERESTING =
   /UI_|error:|Test Case .* (?:passed|failed)|\*\* TEST|IOS_E2E|SCROLL_|E2E_[A-Z_]+_MS/u;
 
@@ -151,6 +174,7 @@ export function stream(command, args, { cwd, env, logFile, limitMs }) {
     let log = "";
     let line = "";
     let outOfTime = false;
+    const started = [];
     const child = spawn(command, args, {
       cwd,
       env: { ...process.env, ...env },
@@ -174,15 +198,19 @@ export function stream(command, args, { cwd, env, logFile, limitMs }) {
       log += text;
       const lines = (line + text).split("\n");
       line = lines.pop();
-      for (const each of lines) if (INTERESTING.test(each)) process.stdout.write(`${each}\n`);
+      for (const each of lines) {
+        const test = STARTED.exec(each);
+        if (test) started.push({ id: test.slice(1).join("/"), at: Date.now() });
+        if (INTERESTING.test(each)) process.stdout.write(`${each}\n`);
+      }
     };
     child.stdout.on("data", take);
     child.stderr.on("data", take);
-    child.on("error", (error) => resolve({ status: 1, log: `${log}${error.message}\n` }));
+    child.on("error", (error) => resolve({ status: 1, log: `${log}${error.message}\n`, started }));
     child.on("close", (code) => {
       clearTimeout(alarm);
       if (logFile) writeFileSync(logFile, log);
-      resolve({ status: code ?? 1, log, outOfTime });
+      resolve({ status: code ?? 1, log, outOfTime, started });
     });
   });
 }
@@ -245,13 +273,22 @@ export async function runUnits({
   run = stream,
   limitMs,
   pullRequest = false,
+  crashesSince = (since) => findCrashes(CRASH_REPORTS, since),
+  crashReportWaitMs = CRASH_REPORT_WRITTEN_WITHIN_MS,
 }) {
-  const deadline = limitMs === undefined ? undefined : Date.now() + limitMs;
+  const deadline = limitMs === undefined ? undefined : Date.now() + limitMs - crashReportWaitMs;
   const left = () => (deadline === undefined ? undefined : deadline - Date.now());
   mkdirSync(work, { recursive: true });
   const products = path.join(derived, "Build/Products");
   const xctestrun = xctestrunIn(products);
   const results = [];
+  const steps = [];
+  const watched = async (prefix, unit, go) => {
+    const from = Date.now();
+    const outcome = await go();
+    steps.push({ prefix, unit, from, to: Date.now(), started: outcome.started ?? [] });
+    return outcome;
+  };
   const timed = async (go) => {
     const started = Date.now();
     const outcome = await go();
@@ -260,19 +297,21 @@ export async function runUnits({
   const ui = units.filter((unit) => kindOf(unit) === "ui");
   if (ui.length > 0) {
     const stopSampling = sampleBusyApp({ root, work });
-    const { status, log, outOfTime } = await run(
-      "xcodebuild",
-      [
-        "test-without-building",
-        "-xctestrun",
-        xctestrun,
-        "-destination",
-        `id=${simulator}`,
-        ...ui.map((unit) => `-only-testing:${testId(unit)}`),
-        "-resultBundlePath",
-        path.join(work, "ui.xcresult"),
-      ],
-      { cwd: root, logFile: path.join(work, "ui.log"), limitMs: left() },
+    const { status, log, outOfTime } = await watched(UI_PREFIX, ui[0], () =>
+      run(
+        "xcodebuild",
+        [
+          "test-without-building",
+          "-xctestrun",
+          xctestrun,
+          "-destination",
+          `id=${simulator}`,
+          ...ui.map((unit) => `-only-testing:${testId(unit)}`),
+          "-resultBundlePath",
+          path.join(work, "ui.xcresult"),
+        ],
+        { cwd: root, logFile: path.join(work, "ui.log"), limitMs: left() },
+      ),
     );
     stopSampling();
     results.push(
@@ -286,17 +325,19 @@ export async function runUnits({
   }
   if (units.includes(SCROLL_UNIT)) {
     const { status, seconds } = await timed(() =>
-      run(
-        "bash",
-        [
-          "clients/apple/scripts/scroll-bench.sh",
-          "--app",
-          path.join(products, "Debug-iphonesimulator/Himawari.app"),
-          ...SCROLL_ARGUMENTS,
-          "--out",
-          path.join(work, "scroll"),
-        ],
-        { cwd: root, logFile: path.join(work, "scroll.log"), limitMs: left() },
+      watched("", SCROLL_UNIT, () =>
+        run(
+          "bash",
+          [
+            "clients/apple/scripts/scroll-bench.sh",
+            "--app",
+            path.join(products, "Debug-iphonesimulator/Himawari.app"),
+            ...SCROLL_ARGUMENTS,
+            "--out",
+            path.join(work, "scroll"),
+          ],
+          { cwd: root, logFile: path.join(work, "scroll.log"), limitMs: left() },
+        ),
       ),
     );
     results.push({ unit: SCROLL_UNIT, state: status === 0 ? "passed" : "failed", seconds });
@@ -304,25 +345,36 @@ export async function runUnits({
   const e2e = units.filter((unit) => kindOf(unit) === "e2e");
   if (e2e.length > 0) {
     const whole = e2e.includes(WHOLE_END_TO_END);
-    const { status, log, outOfTime } = await run("bash", ["clients/apple/scripts/e2e.sh"], {
-      cwd: root,
-      env: {
-        HIMAWARI_E2E_SIMULATOR: simulator,
-        HIMAWARI_E2E_DERIVED: derived,
-        HIMAWARI_E2E_XCTESTRUN: xctestrun,
-        HIMAWARI_E2E_WORK: work,
-        ...(whole ? {} : { HIMAWARI_E2E_ONLY: e2e.map(testId).join(" ") }),
-      },
-      logFile: path.join(work, "e2e.log"),
-      limitMs: left(),
-    });
+    const { status, log, outOfTime } = await watched(END_TO_END_PREFIX, e2e[0], () =>
+      run("bash", ["clients/apple/scripts/e2e.sh"], {
+        cwd: root,
+        env: {
+          HIMAWARI_E2E_SIMULATOR: simulator,
+          HIMAWARI_E2E_DERIVED: derived,
+          HIMAWARI_E2E_XCTESTRUN: xctestrun,
+          HIMAWARI_E2E_WORK: work,
+          ...(whole ? {} : { HIMAWARI_E2E_ONLY: e2e.map(testId).join(" ") }),
+        },
+        logFile: path.join(work, "e2e.log"),
+        limitMs: left(),
+      }),
+    );
     results.push(
       ...(pullRequest
         ? judgePullRequestTests(e2e, log, { status, outOfTime })
         : judgeEndToEnd(e2e, log, status)),
     );
   }
-  return results;
+  if (steps.length === 0) return results;
+  await pause(Math.max(0, steps.at(-1).to + crashReportWaitMs - Date.now()));
+  const crashes = crashesSince(steps[0].from);
+  if (crashes.length > 0) mkdirSync(path.join(work, "app-crashes"), { recursive: true });
+  for (const { file, crash } of crashes) {
+    copyFileSync(file, path.join(work, "app-crashes", path.basename(file)));
+    const lines = describeCrash(path.basename(file), crash);
+    process.stdout.write(`${lines.join("\n")}\n::error title=App 闪退::${lines[0]}\n`);
+  }
+  return blameCrashes(results, steps, crashes);
 }
 
 export const failing = (results) =>
