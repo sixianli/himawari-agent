@@ -8,7 +8,7 @@ struct DoneActionsPage: View {
     var now: () -> Date = Date.init
 
     var body: some View {
-        SettingsPage(title: M.doneActionsTitle, iconRows: false) {
+        SettingsPage(title: M.doneActionsTitle) {
             ForEach(store.groups(now: now())) { group in
                 SettingsGroup(label: group.entries.first.map { SystemDate.day($0.createdAt, now: now()) }) {
                     ForEach(group.rows) { item in

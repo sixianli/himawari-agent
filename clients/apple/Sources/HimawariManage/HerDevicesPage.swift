@@ -14,7 +14,7 @@ struct HerDevicesPage: View {
     @State private var failure: String?
 
     var body: some View {
-        List {
+        GroupedPage(M.devicesTitle) {
             if let device = store.thisDevice {
                 Section(M.thisDevice(device.kind)) {
                     NavigationLink(value: HerPage.Page.device(device.id)) {
@@ -45,8 +45,6 @@ struct HerDevicesPage: View {
                 }
             }
         }
-        .deviceListStyle()
-        .navigationTitle(M.devicesTitle)
         .refreshable {
             await store.reloadDevices()
             await passkeys?.load()
@@ -110,15 +108,6 @@ struct DeviceKindIcon: View {
 }
 
 extension View {
-    @ViewBuilder
-    func deviceListStyle() -> some View {
-        #if os(iOS)
-        listStyle(.insetGrouped)
-        #else
-        listStyle(.inset)
-        #endif
-    }
-
     func removeDeviceDialog(store: SettingsStore, removing: Binding<PairedDevice?>, failure: Binding<String?>, removed: @escaping () -> Void = {}) -> some View {
         confirmationDialog(
             removing.wrappedValue.map { M.removeQuestion($0.name) } ?? "",

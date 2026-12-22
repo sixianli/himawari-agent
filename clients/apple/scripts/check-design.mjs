@@ -30,6 +30,15 @@ export const TEXT_CONTRAST = {
   minimum: 4.5,
   foregrounds: ["text", "muted", "danger", "success"],
   backgrounds: ["bg", "surface"],
+  systemBackgrounds: {
+    light: { systemGroupedBackground: "#f2f2f7", secondarySystemGroupedBackground: "#ffffff" },
+    dark: {
+      systemGroupedBackground: "#000000",
+      secondarySystemGroupedBackground: "#1c1c1e",
+      systemGroupedBackgroundInSheet: "#1c1c1e",
+      secondarySystemGroupedBackgroundInSheet: "#2c2c2e",
+    },
+  },
   pairs: [
     ["onText", "text"],
     ["text", "diffAddedWord"],
@@ -316,6 +325,25 @@ export function findDrillInViolations(source, file) {
   return violations;
 }
 
+export const PAGE_SKELETON_DIRECTORIES = [
+  "Sources/HimawariManage",
+  "Sources/HimawariSenses",
+  "Sources/HimawariChat",
+];
+const CHAT_PAGE_FILE = /(?:Pages?|TasksView|BackgroundWorkView|ProcessRowView)\.swift$/u;
+const OWN_PAGE_LAYOUT =
+  /\bList\s*(?:\([^)]*\)\s*)?\{|\bForm\s*\{|\bScrollView\s*(?:\(\s*(?!\.horizontal\s*[,)])[^)]*\)\s*)?\{|\.listStyle\(|\bhimawariCard\b|\bGroupedSection\b|\.hmRaised\(|\bdefaultMinListRowHeight\b|\browMinHeight\b|\bhimawariScreenBackground\b/u;
+
+export function findPageSkeletonViolations(source, file) {
+  if (file.includes("HimawariChat/") && !CHAT_PAGE_FILE.test(file)) return [];
+  const violations = [];
+  source.split("\n").forEach((line, index) => {
+    if (OWN_PAGE_LAYOUT.test(line))
+      violations.push({ file, line: index + 1, code: "page-skeleton", text: line.trim() });
+  });
+  return violations;
+}
+
 function helpers(lines, taken) {
   const names = new Set([...taken.join("\n").matchAll(/\b([A-Z]\w+)\s*[({]/gu)].map((m) => m[1]));
   return lines.flatMap((line, index) => {
@@ -435,6 +463,14 @@ export function findContrastProblems(tokens, rule = TEXT_CONTRAST) {
       const ratio = contrastRatio(solid(fg), solid(bg));
       if (ratio < rule.minimum) problems.push({ appearance, fg, bg, ratio });
     }
+    for (const [bg, value] of Object.entries(rule.systemBackgrounds?.[appearance] ?? {})) {
+      const page = parseColor(value).slice(0, 3);
+      for (const fg of rule.foregrounds) {
+        if (palette[fg] === undefined) continue;
+        const ratio = contrastRatio(over(parseColor(palette[fg]), page), page);
+        if (ratio < rule.minimum) problems.push({ appearance, fg, bg, ratio });
+      }
+    }
   }
   return problems;
 }
@@ -515,6 +551,13 @@ export function checkDesign(root = appleRoot, repo = repositoryRoot) {
       );
     }
   }
+  for (const directory of PAGE_SKELETON_DIRECTORIES) {
+    for (const file of swiftFiles(path.join(root, directory))) {
+      problems.push(
+        ...findPageSkeletonViolations(readFileSync(file, "utf8"), path.relative(root, file)),
+      );
+    }
+  }
   for (const directory of PRONOUN_DIRECTORIES) {
     for (const file of pronounFiles(path.join(root, directory))) {
       problems.push(
@@ -572,7 +615,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   if (problems.length) {
     process.stdout.write(
-      'APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) for delete, and set no .tint at the app root (the accent comes from AccentColor.colorset); no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .prominentButton(), .bordered, a toolbar Button(role: .close) or a List row instead of drawing a Capsule or Circle behind a button or a tap-sized label; prominent-button: write .prominentButton() (.glass, .bordered, .secondary or .secondaryOn(fill)) instead of .buttonStyle(.glassProminent/.borderedProminent), so every filled button sets a label color that reads on its fill; drill-in-button: a row that opens the next page is NavigationLink(value:), which draws the system disclosure arrow; fixed-font, color-literal, no-hand-drawn-button and no-theme-color can only be kept in the baseline for a demo scene or a developer tool ("only": "demo" or "developer-tool")\n',
+      'APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) for delete, and set no .tint at the app root (the accent comes from AccentColor.colorset); no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .prominentButton(), .bordered, a toolbar Button(role: .close) or a List row instead of drawing a Capsule or Circle behind a button or a tap-sized label; prominent-button: write .prominentButton() (.glass, .bordered, .secondary or .secondaryOn(fill)) instead of .buttonStyle(.glassProminent/.borderedProminent), so every filled button sets a label color that reads on its fill; drill-in-button: a row that opens the next page is NavigationLink(value:), which draws the system disclosure arrow; page-skeleton: every page under the main screen (ADR 0385) is GroupedPage(title) { Section { ... } } from HimawariDesign, which owns the list style, page color, row height and spacing, so do not write List, Form, ScrollView, .listStyle, a card or a minimum row height in the page; fixed-font, color-literal, no-hand-drawn-button and no-theme-color can only be kept in the baseline for a demo scene or a developer tool ("only": "demo" or "developer-tool")\n',
     );
     process.exit(1);
   }
