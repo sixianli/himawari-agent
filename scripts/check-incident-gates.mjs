@@ -87,20 +87,56 @@ function combineIncidents(table, files) {
   return { incidents, errors };
 }
 
+const blobTexts = new Map();
+
+function readBlobs(root, objects) {
+  const missing = [...new Set(objects)].filter((object) => !blobTexts.has(object));
+  if (missing.length > 0) {
+    const answer = execFileSync("git", ["cat-file", "--batch"], {
+      cwd: root,
+      input: `${missing.join("\n")}\n`,
+      stdio: ["pipe", "pipe", "pipe"],
+      maxBuffer: 256 * 1024 * 1024,
+    });
+    let at = 0;
+    for (const object of missing) {
+      const lineEnd = answer.indexOf(10, at);
+      const [found, type, size] = answer.toString("utf8", at, lineEnd).split(" ");
+      if (found !== object || type !== "blob")
+        throw new Error(`INCIDENT_BLOB_UNREADABLE ${object}`);
+      const end = lineEnd + 1 + Number(size);
+      blobTexts.set(object, answer.toString("utf8", lineEnd + 1, end));
+      at = end + 1;
+    }
+  }
+  return objects.map((object) => blobTexts.get(object));
+}
+
 export function readIncidentsAt(root, ref) {
-  const table = readIncidents(git(root, ["show", `${ref}:${INCIDENT_LIST}`]));
-  let names = [];
-  try {
-    names = git(root, ["ls-tree", "--name-only", ref, `${INCIDENT_DIRECTORY}/`])
-      .split("\n")
-      .filter((name) => name.endsWith(".md"))
-      .map((name) => path.posix.basename(name));
-  } catch {}
-  const files = names.map((name) => ({
-    name,
-    text: git(root, ["show", `${ref}:${INCIDENT_DIRECTORY}/${name}`]),
-  }));
-  return combineIncidents(table, files);
+  const entries = git(root, ["ls-tree", "-z", ref, INCIDENT_LIST, `${INCIDENT_DIRECTORY}/`])
+    .split("\0")
+    .filter(Boolean)
+    .map((entry) => {
+      const [description, name] = entry.split("\t");
+      const [, type, object] = description.split(" ");
+      return { type, object, name };
+    });
+  const list = entries.find((entry) => entry.name === INCIDENT_LIST);
+  if (!list) throw new Error(`INCIDENT_LIST_MISSING ${ref}`);
+  const files = entries.filter(
+    (entry) => entry !== list && entry.type === "blob" && entry.name.endsWith(".md"),
+  );
+  const [table, ...texts] = readBlobs(
+    root,
+    [list, ...files].map((entry) => entry.object),
+  );
+  return combineIncidents(
+    readIncidents(table),
+    files.map((entry, index) => ({
+      name: path.posix.basename(entry.name),
+      text: texts[index],
+    })),
+  );
 }
 
 function readIncidentFiles(root) {
