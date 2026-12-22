@@ -31,6 +31,49 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertTrue(firstCard(in: app).exists, "the alarm request is gone from the waiting list after going back")
     }
 
+    func testPressingTheLoginButtonWhileTheLivePictureChangesOpensTheLoginForm() {
+        let app = DemoApp.launch("next-20-chat-hand-over-live")
+        let signIn = app.buttons["handOver.signIn"].firstMatch
+        XCTAssertTrue(signIn.waitForExistence(timeout: 10), "the chat shows no hand-over card offering to type the login")
+        let username = app.textFields["browserSignIn.username"].firstMatch
+        XCTAssertFalse(username.exists, "the login form is open before anyone pressed the button")
+        attachScreenshot("hand-over card before pressing", app: app)
+        signIn.press(forDuration: Self.pressLongerThanTheFirstPicture)
+        XCTAssertTrue(username.waitForExistence(timeout: 10), "the live picture changed under the finger and the press was lost")
+        attachScreenshot("login form opened by a press during live pictures", app: app)
+    }
+
+    func testPressingTakeOverWhileTheLivePictureChangesOpensTheLiveBrowser() {
+        let app = DemoApp.launch("next-20-chat-hand-over-live")
+        openLiveBrowser(in: app, pressing: app.buttons["handOver.takeOver"].firstMatch)
+    }
+
+    func testPressingTheLivePictureWhileItChangesOpensTheLiveBrowser() {
+        let app = DemoApp.launch("next-20-chat-hand-over-live")
+        openLiveBrowser(in: app, pressing: app.buttons["browser.live.preview"].firstMatch)
+    }
+
+    func testPressingTheWorkingRowWhileItsLivePictureAppearsOpensThisRoundsSteps() {
+        let app = DemoApp.launch("next-20-chat-browser-starts")
+        let row = app.descendants(matching: .any)["chat.process.inProgress"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the working row cannot be tapped")
+        let picture = app.buttons["browser.live.preview"].firstMatch
+        XCTAssertFalse(picture.exists, "the browser picture is there before the browser started")
+        row.press(forDuration: Self.pressLongerThanTheFirstPicture)
+        let steps = app.navigationBars[SourceText.zh("HimawariChat", "process.sheet.title")]
+        XCTAssertTrue(steps.waitForExistence(timeout: 10), "the live picture appeared under the finger and the press was lost")
+    }
+
+    private static let pressLongerThanTheFirstPicture: TimeInterval = 0.6
+
+    private func openLiveBrowser(in app: XCUIApplication, pressing target: XCUIElement) {
+        XCTAssertTrue(target.waitForExistence(timeout: 10), "the chat does not show \(target)")
+        let close = app.buttons["browser.live.close"].firstMatch
+        XCTAssertFalse(close.exists, "the live browser is open before anyone pressed")
+        target.press(forDuration: Self.pressLongerThanTheFirstPicture)
+        XCTAssertTrue(close.waitForExistence(timeout: 10), "the live picture changed under the finger and the press was lost")
+    }
+
     private func firstCard(in app: XCUIApplication) -> XCUIElement {
         let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "用 Himawari 的闹钟")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 10), "the waiting list does not show the alarm request")
