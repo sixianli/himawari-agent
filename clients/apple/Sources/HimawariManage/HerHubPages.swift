@@ -112,6 +112,7 @@ struct VoicePage: View {
     let openListening: () -> Void
     let openVoiceprint: () -> Void
     @State private var forgetVoiceprint = false
+    @State private var forgetFailed = false
 
     var body: some View {
         List {
@@ -130,10 +131,13 @@ struct VoicePage: View {
         }
         .herList(M.voiceTitle)
         .confirmationDialog(M.forgetVoiceprint, isPresented: $forgetVoiceprint, titleVisibility: .visible) {
-            Button(M.forgetVoiceprintConfirm, role: .destructive) { listening.deleteVoiceprint() }
+            Button(M.forgetVoiceprintConfirm, role: .destructive) {
+                do { try listening.deleteVoiceprint() } catch { forgetFailed = true }
+            }
         } message: {
             Text(M.forgetVoiceprintDetail)
         }
+        .alert(M.actionFailed, isPresented: $forgetFailed) {}
     }
 }
 

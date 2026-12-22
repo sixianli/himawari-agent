@@ -153,6 +153,7 @@ enum DemoScene: String, CaseIterable {
     case actionsPrimer = "19-settings-more-2-permission-primer"
     case actionsPrimerDenied = "19-settings-more-3-permission-denied"
     case listenIntro = "23-listen-1"
+    case listenIntroDenied = "23-listen-1b"
     case listenEnroll = "23-listen-2"
     case listenLive = "23-listen-3"
     case listenInterrupted = "23-listen-3b"
@@ -410,7 +411,7 @@ struct DemoSceneView: View {
             DemoPerceptionDeletionHost(segment: .days, episode: nil)
         case .deletePerceptionEpisode:
             DemoPerceptionDeletionHost(segment: .episodes, episode: "episode:00000000000000000000000000000002")
-        case .listenIntro, .listenEnroll, .listenLive, .listenInterrupted, .listenCalling, .listenAsking, .listenStopped:
+        case .listenIntro, .listenIntroDenied, .listenEnroll, .listenLive, .listenInterrupted, .listenCalling, .listenAsking, .listenStopped:
             ListenDemoScene(scene: scene)
         case .memory, .memoryDetail, .memoryEdit, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperCacheClean, .herDeveloperMiss, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperEvals, .herDeveloperFeature, .herName, .herModel, .herFiles, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile:
             EmptyView()
@@ -538,6 +539,11 @@ struct ListenDemoScene: View {
         case .listenIntro:
             ListenSheetChrome {
                 ListenIntroView(onStart: {}, onLater: {})
+            }
+            .background(Color.hmBackground)
+        case .listenIntroDenied:
+            ListenSheetChrome {
+                ListenIntroView(failure: .microphone, onStart: {}, onLater: {})
             }
             .background(Color.hmBackground)
         case .listenEnroll:

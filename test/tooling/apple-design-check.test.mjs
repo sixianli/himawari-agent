@@ -12,6 +12,7 @@ import {
   findFontViolations,
   findPronounViolations,
   findStructureViolations,
+  findSwallowedFailures,
   findThemeViolations,
   findViolations,
   findWebViolations,
@@ -764,6 +765,28 @@ it("catches the allowances page that said there were none before the list had lo
        case .loaded: EmptyState(title: M.allowancesEmptyTitle, systemImage: "checkmark.shield")
        }`;
   expect(findEmptyStateViolations(fixed, file)).toEqual([]);
+});
+
+it("catches the declined password request that closed even when the refusal was never sent", () => {
+  const file = "Sources/HimawariManage/Vault/VaultPages.swift";
+  const shipped = `        Task {
+            defer { busy = false }
+            try? await model.deny(request)
+            close()
+        }`;
+  expect(findSwallowedFailures(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["closes-on-failure", 3],
+  ]);
+  const fixed = `            do {
+                try await model.deny(request)
+                close()
+            } catch {
+                failure = VaultAssembly.message(error)
+            }`;
+  expect(findSwallowedFailures(fixed, file)).toEqual([]);
+  expect(findSwallowedFailures("try? await Task.sleep(for: .seconds(1))\nreload()", file)).toEqual(
+    [],
+  );
 });
 
 it("catches the listening page's capsule built in a static func with a fixed font size", () => {

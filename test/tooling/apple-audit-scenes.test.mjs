@@ -89,7 +89,7 @@ describe("PR 上的无障碍审计只跑改动碰到的页面场景", () => {
       "clients/apple/Sources/HimawariListenUI/ListenLiveViews.swift",
     ]);
     expect(reason).toBe("affected:fixed-sample");
-    expect(scenes.filter((scene) => scene.startsWith("23-listen"))).toHaveLength(7);
+    expect(scenes.filter((scene) => scene.startsWith("23-listen"))).toHaveLength(8);
     expect(scenes).not.toContain("04-chat");
   });
 

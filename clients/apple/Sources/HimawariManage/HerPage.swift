@@ -6,7 +6,7 @@ import SwiftUI
 public protocol HerListening: AnyObject, Sendable {
     var hasVoiceprint: Bool { get }
     var isListening: Bool { get }
-    func deleteVoiceprint()
+    func deleteVoiceprint() throws
     func stop()
 }
 

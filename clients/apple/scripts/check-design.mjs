@@ -320,6 +320,18 @@ export function findDrillInViolations(source, file) {
   return violations;
 }
 
+const SWALLOWED_FAILURE = /\btry\?\s+await\b/u;
+const CLOSES_THE_PAGE = /^\s*(?:close|back|done|dismiss|deleted)\(\)/u;
+
+export function findSwallowedFailures(source, file) {
+  const lines = source.split("\n");
+  return lines.flatMap((line, index) =>
+    SWALLOWED_FAILURE.test(line) && CLOSES_THE_PAGE.test(lines[index + 1] ?? "")
+      ? [{ file, line: index + 1, code: "closes-on-failure", text: line.trim() }]
+      : [],
+  );
+}
+
 export const EMPTY_STATE_DIRECTORIES = ["Sources/HimawariManage", "Sources/HimawariSenses"];
 const EMPTY_STATE = /\bEmptyState(?:View)?\(/u;
 
@@ -510,7 +522,10 @@ export function checkDesign(root = appleRoot, repo = repositoryRoot) {
   const problems = [];
   for (const directory of PAGE_DIRECTORIES) {
     for (const file of swiftFiles(path.join(root, directory))) {
-      problems.push(...findViolations(readFileSync(file, "utf8"), path.relative(root, file)));
+      const source = readFileSync(file, "utf8");
+      const relative = path.relative(root, file);
+      problems.push(...findViolations(source, relative));
+      problems.push(...findSwallowedFailures(source, relative));
     }
   }
   for (const directory of FONT_DIRECTORIES) {
@@ -597,7 +612,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   if (problems.length) {
     process.stdout.write(
-      'APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) for delete, and set no .tint at the app root (the accent comes from AccentColor.colorset); no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .prominentButton(), .bordered, a toolbar Button(role: .close) or a List row instead of drawing a Capsule or Circle behind a button or a tap-sized label; prominent-button: write .prominentButton() (.glass, .bordered, .secondary or .secondaryOn(fill)) instead of .buttonStyle(.glassProminent/.borderedProminent), so every filled button sets a label color that reads on its fill; drill-in-button: a row that opens the next page is NavigationLink(value:), which draws the system disclosure arrow; blind-pop: path.leave(page) closes only the page that asked, path.removeLast() closes whatever is on top by then or crashes on an empty path; empty-before-loaded: say there is nothing only after the phase of the store is loaded, show ProgressView while loading and LoadFailedState when it failed; fixed-font, color-literal, no-hand-drawn-button and no-theme-color can only be kept in the baseline for a demo scene or a developer tool ("only": "demo" or "developer-tool")\n',
+      'APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) for delete, and set no .tint at the app root (the accent comes from AccentColor.colorset); no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .prominentButton(), .bordered, a toolbar Button(role: .close) or a List row instead of drawing a Capsule or Circle behind a button or a tap-sized label; prominent-button: write .prominentButton() (.glass, .bordered, .secondary or .secondaryOn(fill)) instead of .buttonStyle(.glassProminent/.borderedProminent), so every filled button sets a label color that reads on its fill; drill-in-button: a row that opens the next page is NavigationLink(value:), which draws the system disclosure arrow; blind-pop: path.leave(page) closes only the page that asked, path.removeLast() closes whatever is on top by then or crashes on an empty path; empty-before-loaded: say there is nothing only after the phase of the store is loaded, show ProgressView while loading and LoadFailedState when it failed; closes-on-failure: do { try await …; close() } catch { show why }, try? await followed by close() hides that nothing was sent; fixed-font, color-literal, no-hand-drawn-button and no-theme-color can only be kept in the baseline for a demo scene or a developer tool ("only": "demo" or "developer-tool")\n',
     );
     process.exit(1);
   }

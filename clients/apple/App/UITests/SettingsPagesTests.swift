@@ -296,6 +296,22 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["删掉我的声纹？"].waitForExistence(timeout: 5), "tapping a recorded voiceprint did not ask before deleting it")
     }
 
+    func testListeningThatCouldNotStartSaysWhyAndTheUntouchedIntroDoesNot() {
+        let start = SourceText.zh("HimawariListenUI", "intro.start")
+        let settings = SourceText.zh("HimawariListenUI", "enroll.openSettings")
+        let denied = DemoApp.launch("23-listen-1b")
+        XCTAssertTrue(denied.buttons[start].waitForExistence(timeout: 10), "the listening page has no \(start) button")
+        let reason = denied.staticTexts["listen.start.failure"].firstMatch
+        XCTAssertTrue(reason.exists, "listening did not start and the page does not say why")
+        XCTAssertEqual(reason.label, SourceText.zh("HimawariListenUI", "enroll.failed.microphone"))
+        XCTAssertTrue(denied.buttons[settings].isHittable, "the page asks for microphone access without a way to \(settings)")
+        denied.terminate()
+        let untouched = DemoApp.launch("23-listen-1")
+        XCTAssertTrue(untouched.buttons[start].waitForExistence(timeout: 10), "the listening page has no \(start) button")
+        XCTAssertFalse(untouched.staticTexts["listen.start.failure"].exists, "the page reports a failure before anyone started listening")
+        XCTAssertFalse(untouched.buttons[settings].exists)
+    }
+
     func testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize() throws {
         let scenes = try SourceText.cases(of: "ManageDemoScreen", in: "Sources/HimawariManage/ManageDemo.swift")
         XCTAssertGreaterThan(scenes.count, 10, "found only \(scenes.count) settings pages in ManageDemo.swift")
