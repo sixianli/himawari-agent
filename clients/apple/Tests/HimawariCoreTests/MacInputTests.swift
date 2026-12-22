@@ -332,10 +332,13 @@ import Testing
     }
 
     @Test func aRefThatWouldBreakTheTagIsRefused() async throws {
-        let exchange = RecordingExchange([HTTPExchangeResponse(status: 200, body: Data(#"{"ref":"a\" kind=\"image"}"#.utf8))])
+        let exchange = RecordingExchange([
+            HTTPExchangeResponse(status: 201, body: Data(#"{"uploadId":"u","received":1,"chunkBytes":8}"#.utf8)),
+            HTTPExchangeResponse(status: 201, body: Data(#"{"ref":"a\" kind=\"image","original":null,"name":"x","bytes":1,"kind":"image","placed":false}"#.utf8)),
+        ])
         let http = try uploadClient(exchange)
         await #expect(throws: DeviceAPIError.invalidResponse) {
-            _ = try await DeviceAPI(http: http).uploadImage(requestId: "r", dataURL: "x")
+            _ = try await DeviceAPI(http: http).uploadImage(Data([1]), name: "x", requestId: "r", threadId: "t")
         }
     }
 }
