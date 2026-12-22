@@ -2460,3 +2460,49 @@ describe("[CACHE-DIAG] every model request records the shape the cache diagnosis
     expect(requestShapeOf("not json")).toBeUndefined();
   });
 });
+
+describe("[ADR-0376] web tools are told what the conversation already showed and sent", () => {
+  it("carries an address from an earlier turn's search result to the next turn's web call, and tells no other tool", async () => {
+    const shown = "https://weather.example/osaka";
+    const asked: { capabilityRef: string; shown: boolean | undefined; sent: number }[] = [];
+    class WebTools extends SearchTools {
+      override async execute(
+        invocation: { readonly capabilityRef: string },
+        options: Parameters<RuntimeToolPort["execute"]>[1] = {},
+      ) {
+        const { webHistory } = options;
+        asked.push({
+          capabilityRef: invocation.capabilityRef,
+          shown: webHistory?.shown(shown),
+          sent: webHistory?.sent().length ?? -1,
+        });
+        return { ...(await super.execute(invocation)), modelContent: `{"url":"${shown}"}` };
+      }
+
+      override async listAuthorized(): Promise<readonly RuntimeToolDescriptor[]> {
+        return (await super.listAuthorized()).map((descriptor) =>
+          descriptor.definition === undefined && descriptor.name === "web_search"
+            ? { ...descriptor, showsWebPages: true as const }
+            : descriptor,
+        );
+      }
+    }
+    await conversation(
+      THREE_TURNS,
+      (index, body) => {
+        const lastRole = (JSON.parse(body).messages as { role: string }[]).at(-1)?.role;
+        if (lastRole === "tool") return { text: `回答${index}` };
+        return index === 4
+          ? { tool: "reminder_create", input: JSON.stringify({ text: "带伞", due: "明天" }) }
+          : { tool: "web_search", input: JSON.stringify({ query: "天气" }) };
+      },
+      () => undefined,
+      { tools: new WebTools() },
+    );
+    expect(asked).toEqual([
+      { capabilityRef: "web-search", shown: false, sent: 0 },
+      { capabilityRef: "web-search", shown: true, sent: 1 },
+      { capabilityRef: "reminder.set", shown: undefined, sent: -1 },
+    ]);
+  });
+});

@@ -361,6 +361,7 @@ export async function use(
 ) {
   if (!row) throw new Error("browser row missing");
   return browserTools.run(invocation, {
+    sendOut: async () => ({ approved: false }),
     authorizeSites: async (sites, display, step) => {
       const decision = await ownerScope.authorize(
         invocation,

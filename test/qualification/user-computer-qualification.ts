@@ -934,6 +934,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
         context: { threadId: "thread-browser-qualification", modelRef },
       } as never,
       {
+        sendOut: async () => ({ approved: false }),
         authorizeSites: async (sites) => {
           authorized.push([...sites]);
         },

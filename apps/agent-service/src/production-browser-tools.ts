@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import {
   ApplicationPortError,
   type ApprovalDisplayInput,
+  type OutgoingContent,
   PORT_ERROR_CODES,
   type ProductConfiguration,
   type ReleasedVaultSecrets,
@@ -137,6 +138,28 @@ function browserStepOf(
   };
 }
 
+function outgoingOf(
+  action: ModelAction,
+  args: RuntimeToolInvocation["arguments"],
+  sites: readonly string[],
+): OutgoingContent | undefined {
+  const url = args["url"];
+  if (action === "open" && typeof url === "string")
+    return { kind: "web_address", to: new URL(url).hostname, content: url };
+  const written =
+    action === "type" ? args["text"] : action === "press" ? characterOf(args["key"]) : undefined;
+  const to = sites[0];
+  return typeof written === "string" && written.trim().length > 0 && to !== undefined
+    ? { kind: "typed_text", to, content: written }
+    : undefined;
+}
+
+function characterOf(key: unknown): string | undefined {
+  if (typeof key !== "string") return undefined;
+  const pressed = key.split("+").findLast((part) => part.length > 0) ?? key;
+  return Array.from(pressed).length === 1 ? pressed : undefined;
+}
+
 export type BrowserLocale = "zh-CN" | "en" | "ja";
 
 export interface BrowserComputerExecInput {
@@ -178,6 +201,7 @@ export interface BrowserStep {
 }
 
 export interface BrowserToolHooks {
+  readonly sendOut: (outgoing: OutgoingContent) => Promise<{ readonly approved: boolean }>;
   readonly authorizeSites: (
     sites: readonly string[],
     display: () => Promise<ApprovalDisplayInput>,
@@ -246,6 +270,7 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
   return [
     {
       name: "browser",
+      showsWebPages: true,
       capabilityRef: BROWSER_CAPABILITY_REF,
       capabilityHandleRef: null,
       description: TOOL_BROWSER.text,
@@ -649,7 +674,9 @@ export class ProductionBrowserTools {
     const step = VAULT_ACTIONS.includes(action)
       ? undefined
       : browserStepOf(isPublic, args, this.#lastPages.get(siteKey), element);
-    if (sites.length > 0 && !readOnly && !linkOnly)
+    const outgoing = isPublic ? outgoingOf(action, args, sites) : undefined;
+    const sent = outgoing ? await hooks.sendOut(outgoing) : undefined;
+    if (sites.length > 0 && !readOnly && !linkOnly && !sent?.approved)
       await hooks.authorizeSites(sites, this.#display(action, sites, onMac, element), step);
     if (VAULT_ACTIONS.includes(action)) {
       if (sites.length === 0)

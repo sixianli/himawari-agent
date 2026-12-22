@@ -395,6 +395,7 @@ export function e2eTools(input: {
   ): Promise<RuntimeToolExecutionResult> => {
     try {
       const outcome = await browserTools.run(invocation, {
+        sendOut: async () => ({ approved: false }),
         authorizeSites: async (sites, display, step) => {
           const decision = await ownerScope.authorize(
             invocation,

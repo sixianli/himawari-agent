@@ -67,6 +67,7 @@ export type {
   RuntimeToolInvocation,
   RuntimeToolPort,
   RuntimeToolPreflightDecision,
+  RuntimeWebHistory,
   RuntimeWorkerResultReference,
 } from "./ports/intelligence.js";
 export type { MemoryDates } from "./ports/memory-dates.js";
@@ -128,6 +129,7 @@ export type {
   RuntimePromptBundleResolveInput,
   ThreadPromptBundleIdentity,
 } from "./ports/thread-prompt-bundles.js";
+export { addressAppearsIn, addressWrittenIn } from "./services/address-appearance.js";
 export {
   EGRESS_PLACEHOLDER_LEGEND,
   EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE,

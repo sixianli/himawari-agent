@@ -87,6 +87,7 @@ export interface OwnerScopeIntentExtras {
   readonly handOver?: OwnerScopeHandOver;
   readonly intentParameters?: Readonly<Record<string, unknown>>;
   readonly askUntil?: string;
+  readonly alwaysAsk?: true;
 }
 
 export interface OwnerScopeHandOver {
@@ -325,9 +326,8 @@ export class OwnerScopeAuthorization {
         : new Date(Date.parse(askUntil)).toISOString();
     const inputDigest = digest(invocation.arguments);
     const idWith = (prefix: string) => intentIdFor(invocation, extras.step, prefix);
-    let id = idWith(
-      askUntil === undefined ? APPROVAL_ALLOWANCE_INTENT_PREFIX : ALWAYS_ASK_INTENT_PREFIX,
-    );
+    const alwaysAsk = extras.alwaysAsk === true || askUntil !== undefined;
+    let id = idWith(alwaysAsk ? ALWAYS_ASK_INTENT_PREFIX : APPROVAL_ALLOWANCE_INTENT_PREFIX);
     const externalSources = await this.#externalSources(invocation, source);
     const factCodes: PolicyFactCode[] = [RUN_SOURCE_FACT[source.sourceType]];
     if (externalSources.length > 0) factCodes.push(POLICY_FACT_CODES.contextExternalContent);
@@ -380,7 +380,7 @@ export class OwnerScopeAuthorization {
       };
     };
     let proposed = build(factCodes);
-    if (!handOver && askUntil === undefined) {
+    if (!handOver && !alwaysAsk) {
       const confirmation = await this.#options.ownerIntent?.confirm({
         intent: proposed,
         source,
@@ -417,7 +417,7 @@ export class OwnerScopeAuthorization {
       externalSources,
       ...(handOver ? { display: handOverDisplay(extras.display, handOver), handOver: true } : {}),
       ...(!handOver && extras.display ? { display: extras.display } : {}),
-      ...(askUntil === undefined ? {} : { alwaysAsk: true }),
+      ...(alwaysAsk ? { alwaysAsk } : {}),
     });
     if (extras.covers !== undefined) {
       if (permission.decision === "ALLOW")
