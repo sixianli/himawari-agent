@@ -55,6 +55,7 @@ struct MemoryDetailPage: View {
             }
             Section {
                 Button(M.delete, role: .destructive) { delete(item) }
+                    .foregroundStyle(Color.hmDanger)
             }
         }
         .herList(M.memoryTitle)

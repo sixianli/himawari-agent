@@ -51,6 +51,7 @@ extension M {
     }
 
     static var fileVersionsAndChanges: String { text("版本和改动", ja: "バージョンと変更", en: "Versions and Changes") }
+    static func fileVersionsOf(_ name: String) -> String { text("\(name) 的各个版本", ja: "\(name) の各バージョン", en: "Versions of \(name)") }
     static var fileVersionsHint: String { text("点一个版本，看它比上一版改了什么", ja: "バージョンをタップすると、前の版からの変更が見られます", en: "Tap a version to see what changed from the one before") }
     static var fileVersionFirst: String { text("最早的版本", ja: "最初の版", en: "First Version") }
     static var fileVersionsLoadFailed: String { text("没读到版本，稍后再试", ja: "バージョンを読み込めませんでした。あとでもう一度", en: "Couldn't load versions. Try again later") }

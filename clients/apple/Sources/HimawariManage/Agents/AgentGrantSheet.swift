@@ -58,9 +58,11 @@ struct AgentGrantSheet: View {
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
                     Button(role: .destructive, action: deny) {
-                        Text(M.agentGrantDeny).frame(maxWidth: .infinity, minHeight: DesignTokens.Size.pill)
+                        Text(M.agentGrantDeny)
+                            .foregroundStyle(Color.hmDanger)
+                            .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.pill)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.glass)
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
                 }

@@ -11,6 +11,7 @@ struct EmptyState: View {
         } description: {
             if let detail {
                 Text(detail)
+                    .foregroundStyle(Color.hmMuted)
             }
         }
     }

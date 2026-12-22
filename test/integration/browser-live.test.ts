@@ -101,8 +101,17 @@ function act(request: Record<string, unknown>): Promise<Record<string, unknown>>
     child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
     child.once("error", reject);
     child.once("close", () => resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))));
+    const timeoutMs = typeof request["timeoutMs"] === "number" ? request["timeoutMs"] : 30_000;
     child.stdin.end(
-      JSON.stringify({ profile: "owner", timeoutMs: 30_000, maxTextChars: 2000, ...request }),
+      JSON.stringify({
+        profile: "owner",
+        timeoutMs,
+        navigationTimeoutMs: timeoutMs,
+        actionTimeoutMs: Math.min(timeoutMs, 5_000),
+        settleMs: Math.min(timeoutMs, 200),
+        maxTextChars: 2000,
+        ...request,
+      }),
     );
   });
 }

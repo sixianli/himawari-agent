@@ -1,0 +1,143 @@
+import { createHash } from "node:crypto";
+import path from "node:path";
+import {
+  HOST_READ_ONLY_ERROR_CODES,
+  type HostDirectoryGrant,
+  HostReadOnlyError,
+  type OwnerId,
+  type RuntimeToolInvocation,
+  resolveHostFileReadPath,
+} from "@himawari-agent/application";
+import { chatFileName, renderChatFileCard } from "./production-chat-files.js";
+import {
+  computerWorkspaceTarget,
+  type ProductionComputerTools,
+} from "./production-computer-tools.js";
+import type { FileChangeRecording, ProductionFileChanges } from "./production-file-changes.js";
+import { THREAD_ARTIFACT_COPY_LIMIT_BYTES } from "./production-thread-artifacts.js";
+
+export const BROWSER_DOWNLOADS_DIRECTORY = "downloads";
+const RECORD_DEADLINE_MS = 60_000;
+
+export class BrowserFileError extends Error {
+  readonly code: string;
+  constructor(code: string) {
+    super(code);
+    this.code = code;
+  }
+}
+
+export interface BrowserDownload {
+  readonly invocation: RuntimeToolInvocation;
+  readonly name: string;
+  readonly bytes: Uint8Array;
+  readonly saveCopy: FileChangeRecording["saveCopy"];
+}
+
+export interface BrowserUpload {
+  readonly name: string;
+  readonly bytes: Uint8Array;
+}
+
+export interface ProductionBrowserFilesOptions {
+  readonly ownerId: OwnerId;
+  readonly computer: Pick<ProductionComputerTools, "placeFile" | "files">;
+  readonly fileChanges: Pick<ProductionFileChanges, "holdFor" | "remember" | "record">;
+  readonly grant: () => Promise<HostDirectoryGrant | null>;
+  readonly inlineTokens: (modelRef: string) => Promise<number>;
+  readonly now: () => number;
+}
+
+export class ProductionBrowserFiles {
+  readonly #options: ProductionBrowserFilesOptions;
+
+  constructor(options: ProductionBrowserFilesOptions) {
+    this.#options = options;
+  }
+
+  async save({ invocation, name, bytes, saveCopy }: BrowserDownload): Promise<string> {
+    const { ownerId, computer, fileChanges } = this.#options;
+    const { runId, toolCallId, executionDeadlineAt } = invocation;
+    const threadId = invocation.context?.threadId;
+    const files = computer.files;
+    if (!computer.placeFile || !files || !threadId || !executionDeadlineAt)
+      throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
+    const grant = await this.#options.grant();
+    if (!grant) throw new BrowserFileError("WORKSPACE_GRANT_UNAVAILABLE");
+    const uploadId = createHash("sha256")
+      .update(JSON.stringify([runId, toolCallId, name]))
+      .update(bytes)
+      .digest("hex")
+      .slice(0, 32);
+    const placed = await computer.placeFile({
+      ownerId,
+      draft: runId,
+      grant,
+      uploadId,
+      directory: BROWSER_DOWNLOADS_DIRECTORY,
+      name: chatFileName(name),
+      source: bytes,
+      inlineTokens: await this.#options.inlineTokens(invocation.context?.modelRef ?? ""),
+      deadlineAt: executionDeadlineAt,
+    });
+    const hold = await fileChanges.holdFor(runId);
+    const settled = await files.settle({
+      ownerId,
+      runId,
+      settleId: `${toolCallId}:${uploadId}`,
+      ...(hold ? { hold } : {}),
+    });
+    const source = "bash";
+    fileChanges.remember(runId, {
+      threadId,
+      grant,
+      source,
+      saveCopy,
+      dataClassification: invocation.dataClassification,
+    });
+    await fileChanges.record({
+      threadId,
+      runId,
+      toolCallId,
+      source,
+      grant,
+      settled,
+      reader: files.reader(
+        ownerId,
+        new Date(this.#options.now() + RECORD_DEADLINE_MS).toISOString(),
+      ),
+      saveCopy,
+      files,
+    });
+    return renderChatFileCard({ grant, bytes: bytes.byteLength, placed });
+  }
+
+  async read(invocation: RuntimeToolInvocation, file: string): Promise<BrowserUpload> {
+    const { ownerId, computer } = this.#options;
+    const { runId, executionDeadlineAt } = invocation;
+    if (!computer.files || !executionDeadlineAt)
+      throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
+    const grant = await this.#options.grant();
+    if (!grant) throw new BrowserFileError("WORKSPACE_GRANT_UNAVAILABLE");
+    let relativePath: string;
+    try {
+      relativePath = resolveHostFileReadPath(grant, computerWorkspaceTarget(file));
+    } catch {
+      throw new BrowserFileError("FILE_OUTSIDE_WORKSPACE");
+    }
+    try {
+      const bytes = await computer.files
+        .reader(ownerId, executionDeadlineAt, runId)
+        .readFile({ grant, relativePath, maximumBytes: THREAD_ARTIFACT_COPY_LIMIT_BYTES });
+      return { name: path.posix.basename(relativePath), bytes };
+    } catch (error) {
+      if (error instanceof HostReadOnlyError)
+        throw new BrowserFileError(
+          error.code === HOST_READ_ONLY_ERROR_CODES.LENGTH_EXCEEDED
+            ? "FILE_TOO_LARGE"
+            : "FILE_NOT_FOUND",
+        );
+      throw error;
+    }
+  }
+}

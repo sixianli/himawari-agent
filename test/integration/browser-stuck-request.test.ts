@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { UserComputerLiveMessage } from "@himawari-agent/runtime-sandbox/computers";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  browserTools,
   CALL_MS,
   call,
   chromiumEnv,
@@ -156,6 +157,24 @@ describe("a browser step that never finishes", () => {
       expect(String((failed as { detail?: unknown }).detail)).toMatch(
         /stuck-site\.invalid document no response from \d+ms/,
       );
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261220-qou7] gives up on a page that never answers after the configured page wait, not at the end of the run",
+    async () => {
+      const started = Date.now();
+      const failed = await use(
+        {
+          ...call("call:stuck-page-wait", { action: "open", url: `${STUCK_URL}page-wait` }),
+          executionDeadlineAt: new Date(Date.now() + RUN_MS).toISOString(),
+        },
+        browserTools({ navigationTimeoutMs: 3_000 }),
+      ).catch((error: unknown) => error);
+      expect(failed).toMatchObject({ code: "BROWSER_NAVIGATION_FAILED" });
+      expect(String((failed as { detail?: unknown }).detail)).toMatch(/stuck-site\.invalid/);
+      expect(Date.now() - started).toBeLessThan(ANSWER_MS);
     },
     CALL_MS,
   );

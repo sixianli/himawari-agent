@@ -1,4 +1,4 @@
-import { snapshotScript } from "./browser-page-scripts.mjs";
+import { onElement, snapshotScript, textWindow } from "./browser-page-scripts.mjs";
 
 const HOST = "win.siyi.himawari.chrome";
 const PROTOCOL = "himawari.chrome.v1";
@@ -158,7 +158,7 @@ async function handle(message) {
           ...(error instanceof BrowserError
             ? error.detail === undefined
               ? {}
-              : { detail: String(error.detail).slice(0, 300) }
+              : { detail: String(error.detail).slice(0, 1500) }
             : {
                 detail: String(error?.message ?? error)
                   .split("\n")[0]
@@ -328,13 +328,10 @@ async function result(request, withText) {
     session.frames = frames;
     text = parts.join("\n");
   }
-  const truncated = text.length > request.maxTextChars;
   return {
     ok: true,
     page: { url: tab.url ?? "", title: tab.title ?? "" },
-    ...(withText
-      ? { text: truncated ? text.slice(0, request.maxTextChars) : text, truncated }
-      : {}),
+    ...(withText ? textWindow(text, request.offset ?? 0, request.maxTextChars) : {}),
     blockedHosts: [...session.blocked].sort(),
   };
 }
@@ -348,45 +345,14 @@ function locate(ref) {
   return frameId;
 }
 
-function pointOf(attribute, ref) {
-  const found = document.querySelectorAll(`[${attribute}="${ref}"]`);
-  if (found.length !== 1) return null;
-  const element = found[0];
-  element.scrollIntoView({ block: "center", inline: "center" });
-  const box = element.getBoundingClientRect();
-  return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-}
-
-function clickIn(attribute, ref) {
-  const found = document.querySelectorAll(`[${attribute}="${ref}"]`);
-  if (found.length !== 1) return false;
-  found[0].click();
-  return true;
-}
-
-function focusIn(attribute, ref, text) {
-  const found = document.querySelectorAll(`[${attribute}="${ref}"]`);
-  if (found.length !== 1) return { found: false };
-  const element = found[0];
-  element.scrollIntoView({ block: "center", inline: "center" });
-  if (element.tagName === "SELECT") {
-    const index = [...element.options].findIndex((option) => option.text.trim() === text.trim());
-    if (index < 0) return { found: true, select: true, chosen: false };
-    element.selectedIndex = index;
-    element.dispatchEvent(new Event("input", { bubbles: true }));
-    element.dispatchEvent(new Event("change", { bubbles: true }));
-    return { found: true, select: true, chosen: true };
-  }
-  element.focus();
-  if (element.tagName === "INPUT" || element.tagName === "TEXTAREA") element.select();
-  else if (element.isContentEditable) {
-    const range = document.createRange();
-    range.selectNodeContents(element);
-    const selection = getSelection();
-    selection.removeAllRanges();
-    selection.addRange(range);
-  }
-  return { found: true, select: false };
+async function ask(request, step, more = {}) {
+  const answer = await inFrame(locate(request.ref), onElement, [
+    { attribute: REF_ATTRIBUTE, ref: request.ref, text: request.text, step, ...more },
+  ]);
+  if (!answer || answer.missing) throw new BrowserError("BROWSER_REF_UNKNOWN", request.ref);
+  if (answer.problem) throw new BrowserError("BROWSER_ACTION_FAILED", answer.problem);
+  if (answer.chooses) throw new BrowserError("BROWSER_FILE_ON_MAC");
+  return answer;
 }
 
 function keyEvents(key) {
@@ -430,6 +396,11 @@ async function press(key) {
   for (const event of keyEvents(key)) await command("Input.dispatchKeyEvent", event);
 }
 
+async function pressCharacter(character) {
+  await command("Input.dispatchKeyEvent", { type: "keyDown", key: character, text: character });
+  await command("Input.dispatchKeyEvent", { type: "keyUp", key: character });
+}
+
 async function stepImage(request, response) {
   if (request.stepImageQuality === undefined || session.tabId === null) return response;
   const shot = await withTimeout(
@@ -446,6 +417,11 @@ function validate(request) {
     throw new BrowserError("BROWSER_INPUT_INVALID", "timeoutMs");
   if (!Number.isSafeInteger(request.maxTextChars) || request.maxTextChars < 1)
     throw new BrowserError("BROWSER_INPUT_INVALID", "maxTextChars");
+  if (
+    request.offset !== undefined &&
+    (request.action !== "read" || !Number.isSafeInteger(request.offset) || request.offset < 0)
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "offset");
 }
 
 async function act(request) {
@@ -514,34 +490,40 @@ async function act(request) {
     return stepImage(request, await result(request, true));
   }
   if (request.action === "click") {
-    const frameId = locate(request.ref);
-    if (frameId === 0) {
-      const point = await inFrame(0, pointOf, [REF_ATTRIBUTE, request.ref]);
-      if (!point) throw new BrowserError("BROWSER_REF_UNKNOWN", request.ref);
-      await acting(async () => {
-        const at = { x: point.x, y: point.y, button: "left", clickCount: 1 };
-        await command("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
-        await command("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
-        await command("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
-      });
-    } else {
-      const clicked = await acting(() => inFrame(frameId, clickIn, [REF_ATTRIBUTE, request.ref]));
-      if (!clicked) throw new BrowserError("BROWSER_REF_UNKNOWN", request.ref);
-    }
+    const inMainFrame = locate(request.ref) === 0;
+    await acting(async () => {
+      if ((await ask(request, "press")).pressed) return;
+      await ask(request, "inTheWay");
+      if (!inMainFrame) {
+        await ask(request, "click");
+        return;
+      }
+      const { x, y } = await ask(request, "point");
+      const at = { x, y, button: "left", clickCount: 1 };
+      await command("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+      await command("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
+      await command("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
+    });
     await afterAction(request.timeoutMs);
     return stepImage(request, await result(request, true));
   }
   if (request.action === "type") {
     if (typeof request.text !== "string") throw new BrowserError("BROWSER_INPUT_INVALID", "text");
-    const frameId = locate(request.ref);
     await acting(async () => {
-      const focused = await inFrame(frameId, focusIn, [REF_ATTRIBUTE, request.ref, request.text]);
-      if (!focused?.found) throw new BrowserError("BROWSER_REF_UNKNOWN", request.ref);
-      if (focused.select && !focused.chosen)
-        throw new BrowserError("BROWSER_ACTION_FAILED", "option");
-      if (!focused.select) {
+      const { option, exact, before } = await ask(request, "field");
+      if (option !== undefined) await ask(request, "choose", { option });
+      else if (exact) await ask(request, "write");
+      else {
+        await ask(request, "focus");
         if (request.text === "") await press("Backspace");
         else await command("Input.insertText", { text: request.text });
+        let kept = await ask(request, "kept", { before });
+        if (kept.lost && !kept.covered) {
+          await ask(request, "focus");
+          for (const character of request.text) await pressCharacter(character);
+          kept = await ask(request, "kept", { before });
+        }
+        if (kept.lost) throw new BrowserError("BROWSER_ACTION_FAILED", kept.lost);
       }
       if (request.submit === true) await press("Enter");
     });

@@ -44,6 +44,16 @@ struct FileVersionsPage: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text(file.name)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .accessibilityLabel(M.fileVersionsOf(file.name))
+                    .accessibilityAddTraits(.isHeader)
+            }
+        }
         .task {
             do {
                 versions = try await store.versions(of: file).sorted { $0.version > $1.version }
@@ -229,11 +239,7 @@ struct FileChangesPage: View {
 
     private func unavailable(_ diff: OwnerFileDiff, title: String, detail: String?) -> some View {
         VStack(spacing: 16) {
-            ContentUnavailableView {
-                Label(title, systemImage: "doc.text.magnifyingglass")
-            } description: {
-                if let detail { Text(detail) }
-            }
+            EmptyState(title: title, systemImage: "doc.text.magnifyingglass", detail: detail)
             if diff.kind != .unavailable {
                 HStack(spacing: 12) {
                     if let before = diff.before, before.canOpen {
@@ -294,6 +300,7 @@ struct DiffLinesList: View {
                                     Text(M.diffFolded(count))
                                         .font(.footnote)
                                         .foregroundStyle(Color.hmMuted)
+                                        .padding(.vertical, SL.groupGap)
                                         .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget)
                                         .background(Color.hmFill)
                                         .contentShape(Rectangle())
@@ -329,6 +336,8 @@ private struct DiffLineRow: View {
         .background(background)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(M.diffLineSpoken(line))
+        .accessibilityAddTraits(.isStaticText)
+        .accessibilityRespondsToUserInteraction(false)
     }
 
     private func number(_ value: Int?) -> some View {

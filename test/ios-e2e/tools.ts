@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   type ClockPort,
+  fixedTimeZone,
   type HostDirectoryGrant,
   type OwnerIntentCheckPort,
   type RuntimeToolDescriptor,
@@ -23,12 +24,12 @@ import {
   ProductionBrowserTools,
 } from "../../apps/agent-service/src/production-browser-tools.ts";
 import { MacChromeBridge } from "../../apps/agent-service/src/production-mac-chrome.ts";
+import { collectOwnerWords } from "../../apps/agent-service/src/production-owner-intent.ts";
 import {
   mainSubthreadDescriptors,
   type ProductionSubthreads,
   SUBTHREAD_CAPABILITY_PREFIX,
 } from "../../apps/agent-service/src/production-subthreads.ts";
-import { collectOwnerWords } from "../../apps/agent-service/src/production-owner-intent.ts";
 import { ProductionThreadArtifacts } from "../../apps/agent-service/src/production-thread-artifacts.ts";
 import {
   browserHandOverRow,
@@ -181,6 +182,11 @@ export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
     maxTextChars: 20_000,
     responseReserveMs: 5_000,
     stepImageQuality: 50,
+    navigationTimeoutMs: 60_000,
+    actionTimeoutMs: 5_000,
+    timeZone: fixedTimeZone("Asia/Tokyo"),
+    settleMs: 200,
+    maxDownloadBytes: 1024 * 1024,
     handOverWaitMs: E2E_HAND_OVER_WAIT_MS,
     acceptsImages: () => false,
     now: () => Date.parse(clock.now()),
@@ -424,6 +430,12 @@ export function e2eTools(input: {
         },
         markExternalContent: async () => {
           await externalContent.mark(invocation.runId, "browser_page");
+        },
+        saveDownload: async (): Promise<never> => {
+          throw new Error("UNEXPECTED_DOWNLOAD");
+        },
+        readUpload: async (): Promise<never> => {
+          throw new Error("UNEXPECTED_UPLOAD");
         },
       });
       const shown = outcome.displayImages?.[0];

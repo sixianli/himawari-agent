@@ -35,8 +35,7 @@ struct HeldFileChangeLink: View {
             .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.bordered)
-        .tint(Color.hmText)
+        .buttonStyle(.glass)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("approval.heldFile.changes")
         .task(id: approvalId) {
