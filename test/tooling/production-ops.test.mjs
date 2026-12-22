@@ -186,6 +186,13 @@ function fakeComputers(directory, { leak = false, browserDataInMain = false } = 
       const visible = leak ? [...files.values()].includes(argv[4]) : files.has(ownerId);
       return reply({ exitCode: visible ? 1 : 0 });
     }
+    if (argv[0] === "node" && argv[1] === "--input-type=module" && stdin)
+      return reply({
+        stdout: argv[4]
+          .split(",")
+          .map((variant) => `${variant} status=200 ms=500 :: TCP_CONNECT+ SSL_CONNECT+`)
+          .join("\n"),
+      });
     if (argv[0] === "node" && argv[1] === "-e" && runtime)
       return reply({ stdout: spawnSync(process.execPath, argv.slice(1)).stdout.toString("utf8") });
     if (argv[0] === "sh" && script.includes("curl"))
@@ -985,6 +992,57 @@ db.exec("INSERT INTO memory_reminders VALUES ('reminder:memory:reminder:run-osak
     );
     expect(child.stdout).toContain("OPS_DONE");
     for (const leaked of ["Osaka", "secret-thread", "owner:a", "run-osaka", "OPS_SEALED"])
+      expect(child.stdout).not.toContain(leaked);
+  });
+
+  it("memory-tentative says where each unconfirmed memory came from, without its text", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE memory_records (id TEXT, category TEXT, status TEXT, tentative INTEGER, inference INTEGER, evidence_verified INTEGER, confidence_permille INTEGER, policy_version TEXT, revision INTEGER, recorded_at TEXT, updated_at TEXT, superseded_by TEXT, last_used_at TEXT, source_thread_id TEXT)");
+db.exec("CREATE TABLE memory_provenance (memory_id TEXT, source_type TEXT, source_id TEXT)");
+db.exec("CREATE TABLE memory_history_events (memory_id TEXT, kind TEXT, quote_ref TEXT, occurred_at TEXT)");
+db.exec("CREATE TABLE threads (id TEXT, origin TEXT, status TEXT)");
+db.exec("CREATE TABLE product_state_records (key TEXT, value_json TEXT)");
+db.exec("CREATE TABLE memory_change_batches (id TEXT, kind TEXT, status TEXT, attempts INTEGER, error_code TEXT, started_at TEXT, finished_at TEXT, source_through_at TEXT, output_ref TEXT)");
+db.exec("INSERT INTO threads VALUES ('secret-thread', 'owner', 'open')");
+db.exec("INSERT INTO memory_records VALUES ('memory:chat:abc', 'project', 'active', 1, 0, 0, 1000, 'memory-write:v1', 1, '2026-12-13T13:40:57.000Z', '2026-12-13T13:40:57.000Z', NULL, NULL, 'secret-thread')");
+db.exec("INSERT INTO memory_records VALUES ('memory:chat:def', 'identity', 'active', 0, 0, 1, 1000, 'memory-write:v1', 1, '2026-12-13T13:40:57.000Z', '2026-12-13T13:40:57.000Z', NULL, NULL, 'secret-thread')");
+db.exec("INSERT INTO memory_provenance VALUES ('memory:chat:abc', 'source', 'external-content:memory:chat:abc|web_fetch')");
+db.exec("INSERT INTO memory_provenance VALUES ('memory:chat:abc', 'source', 'external-content:memory:chat:abc|https://osaka.example/a?b')");
+db.exec("INSERT INTO memory_history_events VALUES ('memory:chat:abc', 'created', 'quote-ref', '2026-12-13T13:40:57.000Z')");
+db.exec("INSERT INTO product_state_records VALUES ('context-external-content:thread:secret-thread', '{\\"sources\\":[{\\"origin\\":\\"web_fetch\\",\\"firstRunId\\":\\"run-osaka\\",\\"firstSeenAt\\":\\"2026-12-05T00:00:00.000Z\\"}]}')");
+db.exec("INSERT INTO memory_change_batches VALUES ('dream:0123456789abcdef', 'dream', 'completed', 1, NULL, '2026-12-13T15:00:00.000Z', '2026-12-13T15:01:00.000Z', '2026-12-13T14:00:00.000Z', 'out')");`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.stderr).toBe("");
+    const { child } = run("memory-tentative", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout.match(/OPS_MEMTENT_RECORD/gu)).toHaveLength(1);
+    expect(child.stdout).toContain('"id_kind":"memory:chat","category":"project"');
+    expect(child.stdout).toContain('"external_origins":["other","web_fetch"]');
+    expect(child.stdout).toContain(
+      '"history":[{"kind":"created","occurred_at":"2026-12-13T13:40:57.000Z","quoted":1}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_MEMTENT_MARK {"thread_origin":"owner","sources":[{"origin":"web_fetch","first":"2026-12-05T00:00:00.000Z"}]}',
+    );
+    expect(child.stdout).toContain(
+      'OPS_MEMTENT_DREAMS [{"id":"dream:01234567","status":"completed"',
+    );
+    expect(child.stdout).toContain("OPS_DONE");
+    for (const leaked of ["osaka", "secret-thread", "memory:chat:abc", "quote-ref"])
       expect(child.stdout).not.toContain(leaked);
   });
 
@@ -3693,9 +3751,21 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
           .filter((call) => call.argv[0] !== "himawari-browser")
           .filter((call) => !call.argv.join(" ").includes("http=%{http_code}"))
           .filter((call) => !call.argv.join(" ").includes("connect=%{time_connect}"))
+          .filter((call) => call.argv[1] !== "--input-type=module")
           .filter((call) => !call.allowedDomains.includes("*"))
           .every((call) => call.allowedDomains.length === 0),
       ).toBe(true);
+      expect(
+        seen
+          .filter((call) => call.argv[1] === "--input-type=module")
+          .map((call) => [call.argv[3], call.argv[4], call.allowedDomains]),
+      ).toEqual([
+        ["https://www.google.com/", "default,small_hello,no_h2,plain_ua", ["www.google.com:443"]],
+        ["https://www.bing.com/", "default", ["www.bing.com:443"]],
+      ]);
+      for (const variant of ["default", "small_hello", "no_h2", "plain_ua"])
+        expect(child.stdout).toContain(`OPS_PROBE_CHROMIUM www.google.com ${variant} status=200`);
+      expect(child.stdout).toContain("OPS_PROBE_CHROMIUM www.bing.com default status=200");
     } finally {
       server.close();
     }
