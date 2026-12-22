@@ -217,6 +217,7 @@ export interface ProductionRunCompositionOptions {
   ) => void;
   readonly workers?: WorkerRunPort;
   readonly policy: (source: RunExecutionSource) => Promise<RunExecutionPolicy>;
+  readonly searchText?: (source: RunExecutionSource) => string | undefined;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
   readonly instanceId: string;
@@ -956,6 +957,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ids,
     dispatch,
     policy: options.policy,
+    ...(options.searchText ? { searchText: options.searchText } : {}),
     folds: repository.threadRepository(),
   });
   const describeSettledRun = (result: {

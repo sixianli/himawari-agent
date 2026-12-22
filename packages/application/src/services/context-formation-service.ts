@@ -97,6 +97,7 @@ export interface ContextFormationRequest {
   readonly policyVersion: string;
   readonly maxThreadMessages?: number;
   readonly memoryQueryRef: PayloadRef;
+  readonly memoryQueryText?: string;
   readonly memoryQueryTerms: readonly string[];
   readonly memoryLimit: number;
   readonly capabilities: readonly ContextCapabilitySummary[];
@@ -130,6 +131,7 @@ export interface ContextConversationRecallRequest {
   readonly threadId: ThreadId | null;
   readonly threadInContextSince: string | null;
   readonly queryRef: PayloadRef;
+  readonly queryText?: string;
   readonly dataClassification: DataClassification;
   readonly executionLease?: import("../ports/run-dispatch.js").RunExecutionLeaseClaim;
   readonly signal?: AbortSignal;
@@ -270,6 +272,7 @@ export class ContextFormationService implements ContextFormationPort {
       ownerId: request.ownerId,
       agentId: request.agentId,
       queryRef: request.memoryQueryRef,
+      ...(request.memoryQueryText === undefined ? {} : { queryText: request.memoryQueryText }),
       queryTerms: request.memoryQueryTerms,
       limit: request.memoryLimit,
     });
@@ -522,6 +525,7 @@ export class ContextFormationService implements ContextFormationPort {
         threadId: request.threadId,
         threadInContextSince,
         queryRef: request.memoryQueryRef,
+        ...(request.memoryQueryText === undefined ? {} : { queryText: request.memoryQueryText }),
         dataClassification: request.dataClassification,
         ...(request.executionLease ? { executionLease: request.executionLease } : {}),
         ...(request.signal ? { signal: request.signal } : {}),

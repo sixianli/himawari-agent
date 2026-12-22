@@ -1247,7 +1247,7 @@ it("drops the automatic memory lookup for the turn when its embedding takes over
   expect(send).toHaveBeenCalledTimes(1);
   expect(vectorFailures).toHaveLength(1);
   expect(begin.mock.calls.map(([input]) => input.logicalSlot)).toEqual([
-    "context-memory-search:v1",
+    expect.stringMatching(/^context-memory-search:v1:[0-9a-f]{16}$/u),
   ]);
   expect(permits[0]?.markUnknown).not.toHaveBeenCalled();
   expect(permits[0]?.settle).toHaveBeenCalledWith(
@@ -1365,10 +1365,9 @@ it("gives a slow recall-tool embedding three seconds, then asks once more under 
   expect(performance.now() - started).toBeGreaterThanOrEqual(2900);
   expect(send).toHaveBeenCalledTimes(2);
   expect(begin.mock.calls.map(([input]) => input.ordinal)).toEqual([1, 2]);
-  expect(begin.mock.calls.map(([input]) => input.logicalSlot)).toEqual([
-    "memory-recall:call-1",
-    "memory-recall:call-1:attempt:2",
-  ]);
+  const firstSlot = begin.mock.calls[0]?.[0].logicalSlot;
+  expect(firstSlot).toMatch(/^memory-recall:call-1:[0-9a-f]{16}$/u);
+  expect(begin.mock.calls[1]?.[0].logicalSlot).toBe(`${firstSlot}:attempt:2`);
   expect(permits[0]?.markUnknown).not.toHaveBeenCalled();
   expect(permits[0]?.settle).toHaveBeenCalledWith(
     expect.objectContaining({ reportedCostMicros: 164, outputTokens: 0 }),

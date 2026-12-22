@@ -81,6 +81,10 @@ export class InboxRunRegistry {
   }
 }
 
+function searchTextOf(events: readonly InboxDeliveryEvent[]): string {
+  return events.map(({ summary }) => summary).join("\n\n");
+}
+
 export function spokenDecisionId(entryId: string): string {
   return `inbox:${entryId}`.slice(0, 128);
 }
@@ -140,6 +144,7 @@ export interface InboxDeliveryOptions {
   readonly ledger: Pick<DecisionLedgerPort, "recordSpoken">;
   readonly externalContent: Pick<ContextExternalContent, "mark">;
   readonly registry: InboxRunRegistry;
+  readonly searchTexts: Pick<Map<string, string>, "set" | "delete">;
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
@@ -247,6 +252,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
     };
     const answering = answersOwner(events) || input.fromOwner;
     this.#options.registry.open(run);
+    this.#options.searchTexts.set(runId, searchTextOf(events));
     try {
       const classification = await this.#writeMessage(
         contentRef,
@@ -287,6 +293,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
       };
     } finally {
       this.#options.registry.close(runId);
+      this.#options.searchTexts.delete(runId);
     }
   }
 
@@ -332,10 +339,16 @@ export class ProductionInboxDelivery implements InboxDelivery {
         })),
       ),
     );
-    await this.#admit(threadId, key, events, runId, contentRef, classification, false, false);
-    await this.#markOutside(runId, events);
-    this.#options.wakeRuns();
-    const status = await this.#await(threadId, runId, contentRef, signal, false, true);
+    this.#options.searchTexts.set(runId, searchTextOf(events));
+    let status: string;
+    try {
+      await this.#admit(threadId, key, events, runId, contentRef, classification, false, false);
+      await this.#markOutside(runId, events);
+      this.#options.wakeRuns();
+      status = await this.#await(threadId, runId, contentRef, signal, false, true);
+    } finally {
+      this.#options.searchTexts.delete(runId);
+    }
     if (status === "awaiting_approval") {
       await subthreads.awaitingApproval({ threadId, runId });
       return {

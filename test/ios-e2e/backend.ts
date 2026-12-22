@@ -1175,6 +1175,7 @@ function backgroundRuns(h: Harness, clock: LiveClock, wakeRuns: () => void) {
     ledger: h.repository.decisionLedger(),
     externalContent: h.externalContent,
     registry: new InboxRunRegistry(),
+    searchTexts: new Map(),
     payloads: h.repository.payloadStore(ownerId, agentId),
     protector: h.protector,
     clock,

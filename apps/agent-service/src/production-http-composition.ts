@@ -404,6 +404,7 @@ export interface ProductionHttpCompositionOptions {
     readonly delivery?: InboxDelivery;
     readonly mainThread?: {
       readonly registry: InboxRunRegistry;
+      readonly searchTexts: Map<string, string>;
       readonly externalContent: Pick<ContextExternalContent, "mark">;
       readonly subthreads?: ProductionSubthreads;
       readonly reminders?: ProductionReminderInbox;
@@ -1182,6 +1183,7 @@ export async function createProductionHttpComposition(
         ledger: repository.decisionLedger(),
         externalContent: mainThreadInbox.externalContent,
         registry: mainThreadInbox.registry,
+        searchTexts: mainThreadInbox.searchTexts,
         payloads: repository.payloadStore(ownerId, agentId),
         protector: payloadProtector,
         clock: { now: clock },

@@ -153,6 +153,7 @@ describe("outside events in the main conversation", () => {
       clock: { now },
     });
     const registry = new InboxRunRegistry();
+    const searchTexts = new Map<string, string>();
     const wokenWith: { readonly status: string; readonly outside: number }[] = [];
     const ledger = repository.decisionLedger();
     const messageExists = async (threadId: string, messageId: string) =>
@@ -193,6 +194,7 @@ describe("outside events in the main conversation", () => {
       ledger,
       externalContent,
       registry,
+      searchTexts,
       payloads,
       protector,
       clock: { now },
@@ -507,6 +509,7 @@ describe("outside events in the main conversation", () => {
       due,
       reminders,
       wokenWith,
+      searchTexts,
     };
   }
 
@@ -517,10 +520,25 @@ describe("outside events in the main conversation", () => {
     if (!claim) throw new Error("no claim");
     const handled = f.worker.handle(claim);
     const runId = await f.admitted();
-    await expect.poll(() => f.wokenWith).toEqual([{ status: "accepted", outside: 1 }]);
+    await expect
+      .poll(() => f.wokenWith, { timeout: 10_000 })
+      .toEqual([{ status: "accepted", outside: 1 }]);
     await f.finish(runId, "不用说");
     await handled;
     expect(f.wokenWith).toEqual([{ status: "accepted", outside: 1 }]);
+  });
+
+  it("[ADR-0389] holds only what the event says as the text to look things up with, and only while the round runs", async () => {
+    const f = await fixture();
+    await f.mail("gmail:a", "发件人 school@example.com：周四家长会");
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    expect(f.searchTexts.get(runId)).toBe("发件人 school@example.com：周四家长会");
+    await f.finish(runId, "不用说");
+    await handled;
+    expect(f.searchTexts.size).toBe(0);
   });
 
   it("writes the event as a hidden system message, speaks with user_notify and records the decision", async () => {

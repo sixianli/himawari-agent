@@ -1887,6 +1887,7 @@ export async function startTenantRuntime(
             embedder: memoryComposition.conversationEmbedder,
             embeddableClassifications: memoryComposition.projection.embeddableClassifications,
             minimumSimilarity: memoryComposition.projection.minimumSimilarity,
+            queryChunkChars: memoryComposition.profile.queryChunkChars,
             onEmbeddingFailure: conversationTurnFailure,
             onIndexFailure: conversationTurnFailure,
             timeZone: ownerTimeZone,
@@ -2232,6 +2233,7 @@ export async function startTenantRuntime(
         configuration.agentId,
       );
       const inboxRuns = new InboxRunRegistry();
+      const inboxSearchTexts = new Map<string, string>();
       const mainMessageExists = async (threadId: string, messageId: string) =>
         (
           await requireValue(repository)
@@ -3835,6 +3837,7 @@ export async function startTenantRuntime(
       runLogSweepTimer.unref();
       runtimeTimers.add(runLogSweepTimer);
       runs = createProductionRunComposition({
+        searchText: ({ runId }) => inboxSearchTexts.get(runId),
         modelRoute,
         ...(modelOutage ? { modelOutage } : {}),
         memorySnapshotCharacters,
@@ -4363,6 +4366,7 @@ export async function startTenantRuntime(
         inbox: {
           mainThread: {
             registry: inboxRuns,
+            searchTexts: inboxSearchTexts,
             externalContent,
             subthreads,
             ...(reminderInbox ? { reminders: reminderInbox } : {}),

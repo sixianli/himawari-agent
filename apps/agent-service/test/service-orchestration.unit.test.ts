@@ -932,6 +932,7 @@ function web() {
   }));
   const memory = {
     projection: {},
+    profile: { queryChunkChars: 320 },
     dedupeSameSource: false,
     bindEmbeddingBoundary: vi.fn(),
     descriptor: configuration.modelDescriptors[1],
