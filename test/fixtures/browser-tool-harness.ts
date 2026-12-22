@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import {
   ApprovalService,
+  fixedTimeZone,
   type GovernedActionIntent,
   type GovernedApprovalRequest,
   GrantService,
@@ -23,12 +24,14 @@ import { afterAll, beforeAll, expect } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.js";
 import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.js";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
+import { BrowserFileError } from "../../apps/agent-service/src/production-browser-files.js";
 import {
   BROWSER_CAPABILITY_REF,
   BROWSER_SITE_TARGET,
   type BrowserComputer,
   type BrowserComputerExecInput,
   type BrowserComputerExecResult,
+  type BrowserToolHooks,
   browserHandOverOutcome,
   ProductionBrowserTools,
   type ProductionBrowserToolsOptions,
@@ -235,6 +238,10 @@ export class ComputerOnThisMachine implements BrowserComputer {
   }
 }
 
+export type SavedDownload = Parameters<BrowserToolHooks["saveDownload"]>[0];
+export const savedDownloads: SavedDownload[] = [];
+export const computerFiles = new Map<string, Uint8Array>();
+
 export let resource: Awaited<ReturnType<typeof openRepository>>;
 export let computer: ComputerOnThisMachine;
 export let ownerScope: OwnerScopeAuthorization;
@@ -319,6 +326,9 @@ export function browserTools(
     stepImageQuality: 50,
     navigationTimeoutMs: 60_000,
     actionTimeoutMs: 5_000,
+    timeZone: fixedTimeZone("Asia/Tokyo"),
+    settleMs: 200,
+    maxDownloadBytes: 8 * 1024 * 1024,
     handOverWaitMs: 60_000,
     acceptsImages: (modelRef) => modelRef === "model-with-images",
     now: () => Date.now(),
@@ -402,6 +412,15 @@ export async function use(
     },
     markExternalContent: async () => {
       await externalContent.mark(invocation.runId, "browser_page");
+    },
+    saveDownload: async (download) => {
+      savedDownloads.push(download);
+      return `saved ${download.name}`;
+    },
+    readUpload: async (file) => {
+      const bytes = computerFiles.get(file);
+      if (!bytes) throw new BrowserFileError("FILE_NOT_FOUND");
+      return { name: path.basename(file), bytes };
     },
     ...(signal ? { signal } : {}),
   });

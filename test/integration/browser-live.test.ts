@@ -108,6 +108,7 @@ function act(request: Record<string, unknown>): Promise<Record<string, unknown>>
         timeoutMs,
         navigationTimeoutMs: timeoutMs,
         actionTimeoutMs: Math.min(timeoutMs, 5_000),
+        settleMs: Math.min(timeoutMs, 200),
         maxTextChars: 2000,
         ...request,
       }),

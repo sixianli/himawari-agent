@@ -61,7 +61,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, tool-context, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == browser-errands || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, browser-errands, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, tool-context, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -1014,7 +1014,7 @@ const exec = async (ownerId, argv, { stdin, allowedDomains = [], runtime, comput
 };
 const browser = (allowedHosts, url) =>
   exec(owners.a, ["himawari-browser"], {
-    stdin: JSON.stringify({ action: "open", url, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, maxTextChars: 2000 }),
+    stdin: JSON.stringify({ action: "open", url, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, settleMs: 500, maxTextChars: 2000 }),
     allowedDomains: allowedHosts.flatMap((host) => [`${host}:443`, `${host}:80`]),
     computer: "browser",
   }).then((result) => {
@@ -1063,7 +1063,7 @@ const main = async () => {
   const publicSession = randomBytes(16).toString("hex");
   const publicBrowser = (url) =>
     exec(owners.a, ["himawari-browser"], {
-      stdin: JSON.stringify({ action: "open", url, profile: "public", session: publicSession, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, maxTextChars: 2000 }),
+      stdin: JSON.stringify({ action: "open", url, profile: "public", session: publicSession, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, settleMs: 500, maxTextChars: 2000 }),
       allowedDomains: ["*"],
       computer: "browser",
     }).then((result) => {
@@ -1524,6 +1524,42 @@ fi
 
 if [[ "$action" == computers-probe ]]; then
   computers_probe
+  status=$?
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit "$status"
+fi
+
+browser_errands() {
+  [[ -x "$node_bin" ]] || refuse NODE_MISSING "$node_bin" 70
+  [[ -S "$computers_socket" ]] || refuse COMPUTERS_SOCKET_MISSING "$computers_socket" 70
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  git -C "$mirror" archive main scripts/operations/browser-errands.mjs scripts/operations/browser-errand-sites.json 2> /dev/null | tar -x -C "$work" 2> /dev/null \
+    || refuse BROWSER_ERRANDS_SCRIPT_MISSING "main in $mirror has no scripts/operations/browser-errands.mjs" 70
+  "$node_bin" -e '
+const { readFileSync, writeFileSync } = require("node:fs");
+const [configPath, sitesPath, socketPath, docker, planPath] = process.argv.slice(1);
+const browser = JSON.parse(readFileSync(configPath, "utf8")).runPolicy?.browser;
+const needed = ["maxOutputBytes", "maxTextChars", "stepImageQuality", "navigationTimeoutMs", "actionTimeoutMs", "settleMs"];
+const missing = needed.filter((name) => !Number.isInteger(browser?.[name]));
+if (missing.length > 0) {
+  console.error(`runPolicy.browser lacks ${missing.join(", ")}`);
+  process.exit(1);
+}
+writeFileSync(planPath, JSON.stringify({
+  socketPath,
+  ownerId: "ops-probe-a",
+  docker,
+  browser: Object.fromEntries(needed.map((name) => [name, browser[name]])),
+  sites: JSON.parse(readFileSync(sitesPath, "utf8")),
+}));
+' "$config" "$work/scripts/operations/browser-errand-sites.json" "$computers_socket" "$docker_bin" "$work/plan.json" 2> "$work/error" \
+    || refuse BROWSER_ERRANDS_CONFIG_INVALID "$(tail -1 "$work/error" | cut -c1-300)" 70
+  "$node_bin" "$work/scripts/operations/browser-errands.mjs" "$work/plan.json"
+}
+
+if [[ "$action" == browser-errands ]]; then
+  browser_errands
   status=$?
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit "$status"

@@ -54,6 +54,7 @@
         "stepImageQuality": 50,
         "navigationTimeoutMs": 60000,
         "actionTimeoutMs": 5000,
+        "settleMs": 500,
         "handOver": {
           "waitSeconds": 600,
           "controlSeconds": 600,

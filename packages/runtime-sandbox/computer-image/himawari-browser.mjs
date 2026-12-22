@@ -1,12 +1,18 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { openSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { connect, createServer } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
-import { describeVaultTarget, isPlainLink, snapshotScript } from "./browser-page-scripts.mjs";
+import {
+  describeVaultTarget,
+  isPlainLink,
+  onElement,
+  snapshotScript,
+  textWindow,
+} from "./browser-page-scripts.mjs";
 
 const ACTIONS = new Set([
   "open",
@@ -22,6 +28,8 @@ const ACTIONS = new Set([
   "vault_fill",
   "sites",
   "sign_out",
+  "download",
+  "upload",
 ]);
 const SITE_ACTIONS = new Set(["sites", "sign_out"]);
 const SITE_STORAGE_TYPES =
@@ -34,6 +42,16 @@ const TEXT_INPUT_TYPES = new Set(["", "text", "email", "tel", "number", "search"
 const HIDDEN_MARK = "[hidden]";
 const REF_ATTRIBUTE = "data-himawari-ref";
 const REF_PATTERN = /^(?:f([1-9][0-9]{0,2}))?e([1-9][0-9]{0,5})$/;
+const POP_UP_REFS = { yes: "d1", no: "d2", words: "d3" };
+const POP_UP_LABEL_LIMIT = 120;
+const POP_UP_NOTICE_LIMIT = 8;
+const DOWNLOADS_FOLDER = "himawari-downloads";
+const DOWNLOAD_LOOK_MS = 100;
+const DOWNLOAD_ID_PATTERN = /^w[1-9][0-9]{0,5}$/;
+const UPLOADS_FOLDER = "himawari-uploads";
+const UPLOAD_ID_PATTERN = /^[a-f0-9]{32}$/;
+const PAGE_CONTENT_TYPES = new Set(["document", "script", "stylesheet", "xhr", "fetch"]);
+const SHOWN_SCRIPT = `!!document.body && (document.body.innerText.trim() !== "" || !!document.body.querySelector("a, button, canvas, embed, iframe, img, input, object, svg, video"))`;
 const EGRESS_DENIED_HEADER = "x-himawari-egress-error";
 const KEY_PATTERN = /^[A-Za-z0-9+]{1,40}$/;
 const PROFILES = new Set(["owner", "public"]);
@@ -68,6 +86,10 @@ const BLOCKED_ERRORS = [
   "net::ERR_PROXY_CONNECTION_FAILED",
   "net::ERR_PROXY_AUTH_UNSUPPORTED",
 ];
+
+const INTERRUPTED_ERRORS = ["net::ERR_ABORTED", "is interrupted by another navigation"];
+
+const DOWNLOAD_ERRORS = ["Download is starting", "net::ERR_ABORTED"];
 
 const REQUEST_SUMMARY_LIMIT = 8;
 
@@ -115,14 +137,22 @@ class Navigations {
   #open = new Map();
   #waiting = new Set();
   #arrivals = [];
+  #begun = [];
+  #tabs = new Map();
+  #context;
 
   constructor(context) {
+    this.#context = context;
     context.on("request", (request) => {
       if (!request.isNavigationRequest()) return;
       const from = request.redirectedFrom();
+      const entry = { request, at: Date.now(), status: null, finished: false };
+      const earlier = from ? this.#begun.findIndex((known) => known.request === from) : -1;
       if (from) this.#open.delete(from);
-      this.#open.set(request, { at: Date.now(), status: null, finished: false });
-      this.#changed();
+      if (earlier >= 0) this.#begun[earlier] = entry;
+      else this.#begun.push(entry);
+      this.#open.set(request, entry);
+      this.look();
     });
     context.on("response", (response) => {
       const entry = this.#open.get(response.request());
@@ -138,20 +168,30 @@ class Navigations {
   }
 
   follow(page) {
+    this.watchTabs(page);
     page.on("framenavigated", (frame) => {
       for (const [request, entry] of [...this.#open])
         if (entry.status !== null && frameOf(request) === frame) this.#close(request);
     });
     page.on("close", () => {
+      this.#tabs.delete(page);
       for (const request of [...this.#open.keys()])
         if (frameOf(request)?.page() === page) this.#close(request);
-      this.#changed();
+      this.look();
     });
     for (const [request, entry] of [...this.#open])
       if (frameOf(request) === page.mainFrame() && (entry.finished || page.url() === request.url()))
         this.#close(request);
     this.#arrivals.push(Date.now());
-    this.#changed();
+    this.look();
+  }
+
+  startOver() {
+    this.#begun = [];
+  }
+
+  begun(frame) {
+    return this.#begun.filter(({ request }) => frameOf(request) === frame);
   }
 
   arrivedSince(at) {
@@ -175,6 +215,26 @@ class Navigations {
       .join("; ");
   }
 
+  watchTabs(page) {
+    const asked = [];
+    const ready = this.#context
+      .newCDPSession(page)
+      .then((channel) => {
+        channel.on("Page.windowOpen", () => asked.push(Date.now()));
+        return channel.send("Page.enable");
+      })
+      .catch(() => undefined);
+    this.#tabs.set(page, { asked, ready });
+  }
+
+  tabsWatched(page) {
+    return this.#tabs.get(page)?.ready ?? Promise.resolve();
+  }
+
+  tabAskedSince(page, at) {
+    return (this.#tabs.get(page)?.asked ?? []).some((asked) => asked >= at);
+  }
+
   until(check, ms) {
     if (check()) return Promise.resolve(true);
     let look;
@@ -188,12 +248,280 @@ class Navigations {
   }
 
   #close(request) {
-    if (this.#open.delete(request)) this.#changed();
+    if (this.#open.delete(request)) this.look();
   }
 
-  #changed() {
+  look() {
     for (const look of [...this.#waiting]) look();
   }
+}
+
+class Loading {
+  #open = new Map();
+  #changed;
+
+  constructor(context, changed) {
+    this.#changed = changed;
+    context.on("request", (request) => {
+      if (PAGE_CONTENT_TYPES.has(request.resourceType())) this.#open.set(request, Date.now());
+    });
+    for (const over of ["requestfinished", "requestfailed"])
+      context.on(over, (request) => {
+        if (this.#open.delete(request)) this.#changed();
+      });
+  }
+
+  since(page, at) {
+    return [...this.#open]
+      .filter(([request, started]) => started >= at && frameOf(request)?.page() === page)
+      .map(([request]) => request);
+  }
+
+  anyOf(requests) {
+    return requests.some((request) => this.#open.has(request));
+  }
+}
+
+function oneLine(words) {
+  return words.replace(/\s+/g, " ").trim();
+}
+
+function popUpLabel(words) {
+  const label = oneLine(words).replaceAll("[", "(").replaceAll("]", ")").replaceAll('"', "'");
+  return label.length > POP_UP_LABEL_LIMIT ? `${label.slice(0, POP_UP_LABEL_LIMIT)}…` : label;
+}
+
+class PopUps {
+  #asking = [];
+  #notices = [];
+  #waiting = new Set();
+
+  constructor(context, userInControl) {
+    context.on("dialog", (dialog) => {
+      const type = dialog.type();
+      const asks = type === "confirm" || type === "prompt";
+      if (asks && !userInControl()) {
+        this.#asking.push({ dialog, page: dialog.page(), typed: dialog.defaultValue() });
+        const waiting = [...this.#waiting];
+        this.#waiting.clear();
+        for (const resolve of waiting) resolve(true);
+        return;
+      }
+      if (type !== "beforeunload")
+        this.#note(dialog, asks ? "answered Cancel while the user was in control" : "closed");
+      void (asks ? dialog.dismiss() : dialog.accept()).catch(() => undefined);
+    });
+  }
+
+  get open() {
+    this.#asking = this.#asking.filter(({ page }) => !page?.isClosed());
+    return this.#asking[0] ?? null;
+  }
+
+  opened() {
+    if (this.open) return { met: Promise.resolve(true), stop: () => undefined };
+    let resolve;
+    const met = new Promise((done) => {
+      resolve = done;
+    });
+    this.#waiting.add(resolve);
+    return { met, stop: () => this.#waiting.delete(resolve) };
+  }
+
+  async answer(yes) {
+    const { dialog, typed } = this.#asking.shift();
+    if (!yes) await dialog.dismiss();
+    else await (dialog.type() === "prompt" ? dialog.accept(typed) : dialog.accept());
+  }
+
+  async leave(why) {
+    while (this.open) {
+      this.#note(this.open.dialog, why);
+      await this.answer(false).catch(() => undefined);
+    }
+  }
+
+  describe() {
+    const { dialog, typed } = this.open;
+    const label = popUpLabel(dialog.message());
+    const { yes, no, words } = POP_UP_REFS;
+    const box =
+      dialog.type() === "prompt" ? `[${words} textbox "${label}" (value "${typed}")] ` : "";
+    return [
+      `pop-up ${dialog.type()} from ${hostOf(this.open.page?.url() ?? "")}: ${dialog.message()}`,
+      `${box}[${yes} button "OK: ${label}"] [${no} button "Cancel: ${label}"]`,
+    ].join("\n");
+  }
+
+  takeNotices() {
+    const notices = this.#notices;
+    this.#notices = [];
+    return notices;
+  }
+
+  #note(dialog, what) {
+    this.#notices.push(`pop-up ${dialog.type()} (${what}): ${dialog.message()}`);
+    this.#notices = this.#notices.slice(-POP_UP_NOTICE_LIMIT);
+  }
+}
+
+async function folderBytes(folder) {
+  const names = await readdir(folder).catch(() => []);
+  const sizes = await Promise.all(
+    names.map((name) =>
+      stat(path.join(folder, name)).then(
+        ({ size }) => size,
+        () => 0,
+      ),
+    ),
+  );
+  return sizes.reduce((total, size) => total + size, 0);
+}
+
+class Downloads {
+  #files = new Map();
+  #folder;
+  #changed;
+  #count = 0;
+
+  constructor(folder, changed) {
+    this.#folder = folder;
+    this.#changed = changed;
+  }
+
+  follow(page) {
+    page.on("download", (download) => {
+      this.#count += 1;
+      const file = {
+        id: `w${this.#count}`,
+        name: download.suggestedFilename(),
+        at: Date.now(),
+        download,
+        path: null,
+        bytes: 0,
+        problem: null,
+        told: false,
+      };
+      this.#files.set(file.id, file);
+      file.arriving = download
+        .path()
+        .then(async (saved) => {
+          file.bytes = (await stat(saved)).size;
+          file.path = saved;
+        })
+        .catch(() => {
+          file.problem ??= "failed";
+        })
+        .finally(this.#changed);
+      this.#changed();
+    });
+  }
+
+  since(at) {
+    return [...this.#files.values()].some((file) => file.at >= at);
+  }
+
+  async settle(limitBytes, ms) {
+    const giveUpAt = Date.now() + ms;
+    for (;;) {
+      const going = [...this.#files.values()].filter((file) => !file.path && !file.problem);
+      if (going.length === 0) return;
+      const late = Date.now() >= giveUpAt;
+      const problem =
+        (await folderBytes(this.#folder)) > limitBytes ? "too large" : late ? "not finished" : null;
+      if (!problem) {
+        await within(Promise.all(going.map(({ arriving }) => arriving)), DOWNLOAD_LOOK_MS);
+        continue;
+      }
+      for (const file of going) {
+        file.problem = problem;
+        await file.download.cancel().catch(() => undefined);
+      }
+    }
+  }
+
+  async forgetTold() {
+    for (const file of [...this.#files.values()]) if (file.told) await this.#drop(file);
+  }
+
+  async tell(limitBytes) {
+    const news = [...this.#files.values()].filter(
+      (file) => !file.told && (file.path || file.problem),
+    );
+    for (const file of news) {
+      file.told = true;
+      if (!file.problem && file.bytes > limitBytes) file.problem = "too large";
+      if (file.problem) await this.#drop(file);
+    }
+    return news.map(({ id, name, bytes, problem }) =>
+      problem ? { name, problem } : { id, name, bytes },
+    );
+  }
+
+  async read(id, offset, length) {
+    const file = this.#files.get(id);
+    if (!file?.path) throw new BrowserError("BROWSER_DOWNLOAD_UNKNOWN", id);
+    const handle = await open(file.path, "r");
+    let data;
+    try {
+      const buffer = Buffer.alloc(Math.min(length, Math.max(0, file.bytes - offset)));
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset);
+      data = buffer.subarray(0, bytesRead);
+    } finally {
+      await handle.close();
+    }
+    if (offset + data.length >= file.bytes) await this.#drop(file);
+    return { ok: true, data: data.toString("base64"), bytes: file.bytes };
+  }
+
+  async #drop(file) {
+    this.#files.delete(file.id);
+    await file.download.delete().catch(() => undefined);
+  }
+}
+
+class Uploads {
+  #files = new Map();
+  #folder;
+
+  constructor(folder) {
+    this.#folder = folder;
+  }
+
+  async take({ id, name, offset, data }) {
+    const file = path.join(this.#folder, id, name);
+    if (offset === 0) {
+      await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+      await writeFile(file, Buffer.from(data, "base64"), { mode: 0o600 });
+    } else if (this.#files.get(id) !== file || (await stat(file)).size !== offset)
+      throw new BrowserError("BROWSER_UPLOAD_UNKNOWN", id);
+    else await appendFile(file, Buffer.from(data, "base64"));
+    this.#files.set(id, file);
+    return { ok: true, bytes: (await stat(file)).size };
+  }
+
+  pathFor(id, page) {
+    const file = this.#files.get(id);
+    if (!file) throw new BrowserError("BROWSER_UPLOAD_UNKNOWN", id);
+    page.once("close", () => {
+      this.#files.delete(id);
+      void rm(path.dirname(file), { recursive: true, force: true }).catch(() => undefined);
+    });
+    return file;
+  }
+}
+
+async function openPdfsAsFiles(directory) {
+  const file = path.join(directory, "Default", "Preferences");
+  let preferences = {};
+  try {
+    preferences = JSON.parse(await readFile(file, "utf8"));
+  } catch {
+    await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  }
+  if (preferences.plugins?.always_open_pdf_externally === true) return;
+  preferences.plugins = { ...preferences.plugins, always_open_pdf_externally: true };
+  await writeFile(file, JSON.stringify(preferences), { mode: 0o600 });
 }
 
 function watchRequests(context) {
@@ -297,6 +625,28 @@ function proxyFromEnvironment(environment) {
 
 const CLOSED_PROXY = { server: "http://127.0.0.1:9" };
 
+function isPlace(place) {
+  if (typeof place?.locale !== "string" || typeof place.timeZone !== "string") return false;
+  try {
+    new Intl.DateTimeFormat(place.locale, { timeZone: place.timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const launchAt = (place) => ({
+  env: {
+    ...process.env,
+    LC_CTYPE: "C.UTF-8",
+    ...(place ? { LANGUAGE: place.locale, TZ: place.timeZone } : {}),
+  },
+  args: place ? [`--accept-lang=${place.locale}`] : [],
+});
+
+const isFileName = (name) =>
+  typeof name === "string" && name !== "" && !/[/\0]/.test(name) && ![".", ".."].includes(name);
+
 export function validateRequest(request) {
   if (!request || typeof request !== "object" || Array.isArray(request))
     throw new BrowserError("BROWSER_INPUT_INVALID");
@@ -304,7 +654,7 @@ export function validateRequest(request) {
   if (!ACTIONS.has(action)) throw new BrowserError("BROWSER_INPUT_INVALID", "action");
   if (!Number.isSafeInteger(request.timeoutMs) || request.timeoutMs < 1)
     throw new BrowserError("BROWSER_INPUT_INVALID", "timeoutMs");
-  for (const name of ["navigationTimeoutMs", "actionTimeoutMs"])
+  for (const name of ["navigationTimeoutMs", "actionTimeoutMs", "settleMs"])
     if (
       !Number.isSafeInteger(request[name]) ||
       request[name] < 1 ||
@@ -313,6 +663,37 @@ export function validateRequest(request) {
       throw new BrowserError("BROWSER_INPUT_INVALID", name);
   if (!Number.isSafeInteger(request.maxTextChars) || request.maxTextChars < 1)
     throw new BrowserError("BROWSER_INPUT_INVALID", "maxTextChars");
+  if (
+    request.maxDownloadBytes !== undefined &&
+    (!Number.isSafeInteger(request.maxDownloadBytes) || request.maxDownloadBytes < 0)
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "maxDownloadBytes");
+  if (request.place !== undefined && !isPlace(request.place))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "place");
+  if (
+    action === "download" &&
+    !(
+      DOWNLOAD_ID_PATTERN.test(String(request.id)) &&
+      wholeIn(request.offset, [0, Number.MAX_SAFE_INTEGER]) &&
+      wholeIn(request.length, [1, Number.MAX_SAFE_INTEGER])
+    )
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "download");
+  if (
+    action === "upload" &&
+    !(
+      UPLOAD_ID_PATTERN.test(String(request.id)) &&
+      isFileName(request.name) &&
+      wholeIn(request.offset, [0, Number.MAX_SAFE_INTEGER]) &&
+      typeof request.data === "string"
+    )
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "upload");
+  if (
+    request.upload !== undefined &&
+    (action !== "click" || !UPLOAD_ID_PATTERN.test(String(request.upload)) || request.linkOnly)
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "upload");
   if (action === "open") {
     let url;
     try {
@@ -323,7 +704,11 @@ export function validateRequest(request) {
     if (url.protocol !== "https:" && url.protocol !== "http:")
       throw new BrowserError("BROWSER_INPUT_INVALID", "url");
   }
-  if ((action === "click" || action === "type") && !REF_PATTERN.test(String(request.ref)))
+  if (
+    (action === "click" || action === "type") &&
+    !REF_PATTERN.test(String(request.ref)) &&
+    !Object.values(POP_UP_REFS).includes(request.ref)
+  )
     throw new BrowserError("BROWSER_INPUT_INVALID", "ref");
   if (action === "type" && typeof request.text !== "string")
     throw new BrowserError("BROWSER_INPUT_INVALID", "text");
@@ -342,6 +727,13 @@ export function validateRequest(request) {
     throw new BrowserError("BROWSER_INPUT_INVALID", "profile");
   if (action === "sign_out" && !HOST_PATTERN.test(String(request.host)))
     throw new BrowserError("BROWSER_INPUT_INVALID", "host");
+  if (
+    request.offset !== undefined &&
+    action !== "download" &&
+    action !== "upload" &&
+    (action !== "read" || !Number.isSafeInteger(request.offset) || request.offset < 0)
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "offset");
   if (request.linkOnly !== undefined && (action !== "click" || request.linkOnly !== true))
     throw new BrowserError("BROWSER_INPUT_INVALID", "linkOnly");
   if (
@@ -569,7 +961,14 @@ class BrowserSession {
   #context = null;
   #proxyKey = null;
   #navigations = null;
+  #loading = null;
   #unfinished = null;
+  #popUps = null;
+  #downloads = null;
+  #uploads = null;
+  #place = null;
+  #current = null;
+  #seen = { url: "", title: "" };
   #page = null;
   #blocked = new Set();
   #deniedNavigation = null;
@@ -606,25 +1005,40 @@ class BrowserSession {
     this.#signIns = signIns;
   }
 
-  async ensure(proxy) {
+  async ensure(proxy, { place = this.#place, action }) {
     const effective = proxy ?? CLOSED_PROXY;
     const key = JSON.stringify(effective);
-    if (this.#context && this.#proxyKey === key) return;
+    const moved = action === "open" && JSON.stringify(place) !== JSON.stringify(this.#place);
+    if (this.#context && this.#proxyKey === key && !moved) return;
     await this.close();
+    this.#place = place;
+    const { env, args } = launchAt(place);
     await mkdir(this.#directory, { recursive: true, mode: 0o700 });
     for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"])
       await rm(path.join(this.#directory, name), { force: true });
+    const downloadsPath = path.join(this.#directory, DOWNLOADS_FOLDER);
+    const uploadsPath = path.join(this.#directory, UPLOADS_FOLDER);
+    for (const folder of [downloadsPath, uploadsPath])
+      await rm(folder, { recursive: true, force: true });
+    await openPdfsAsFiles(this.#directory);
     const executablePath = process.env["HIMAWARI_BROWSER_EXECUTABLE"] || undefined;
     this.#context = await chromium.launchPersistentContext(this.#directory, {
       headless: true,
-      ...(this.#ephemeral ? { acceptDownloads: false } : {}),
+      acceptDownloads: true,
+      downloadsPath,
       handleSIGINT: false,
       handleSIGTERM: false,
       handleSIGHUP: false,
       ...(executablePath ? { executablePath } : {}),
       chromiumSandbox: process.env["HIMAWARI_BROWSER_CHROMIUM_SANDBOX"] === "1",
       proxy: effective,
-      args: ["--proxy-bypass-list=<-loopback>", "--disable-dev-shm-usage", ...trustedSpkiArgs()],
+      env,
+      args: [
+        "--proxy-bypass-list=<-loopback>",
+        "--disable-dev-shm-usage",
+        ...args,
+        ...trustedSpkiArgs(),
+      ],
     });
     this.#proxyKey = key;
     this.#context.on("requestfailed", (request) => {
@@ -635,9 +1049,17 @@ class BrowserSession {
       if (response.headers()[EGRESS_DENIED_HEADER]) this.#deny(response.request());
     });
     this.#navigations = new Navigations(this.#context);
-    for (const page of this.#context.pages()) this.#navigations.follow(page);
-    this.#context.on("page", (page) => {
+    this.#loading = new Loading(this.#context, () => this.#navigations.look());
+    this.#popUps = new PopUps(this.#context, () => this.#controller !== null);
+    this.#downloads = new Downloads(downloadsPath, () => this.#navigations.look());
+    this.#uploads = new Uploads(uploadsPath);
+    const follow = (page) => {
       this.#navigations.follow(page);
+      this.#downloads.follow(page);
+    };
+    for (const page of this.#context.pages()) follow(page);
+    this.#context.on("page", (page) => {
+      follow(page);
       this.#page = page;
       for (const watcher of this.#watchers) watcher.follow(page);
     });
@@ -675,6 +1097,7 @@ class BrowserSession {
     this.#controller = watcher;
     if (previous !== null && previous !== watcher) previous.yieldControl("taken_elsewhere");
     await this.#busy;
+    await this.#popUps?.leave("answered Cancel because the user took over");
   }
 
   async spotBox(ref) {
@@ -740,7 +1163,7 @@ class BrowserSession {
       ok: true,
       inControl,
       operatedSeconds,
-      ...(page ? { page: { url: page.url(), title: await titleOf(page, request) } } : {}),
+      ...(page ? { page: await this.#facts(page, request) } : {}),
     };
   }
 
@@ -781,6 +1204,8 @@ class BrowserSession {
   #dispatch(request, proxy) {
     if (request.action === "hand_back") return this.#handBack(validateRequest(request));
     if (SITE_ACTIONS.has(request.action)) return this.#siteAction(validateRequest(request), proxy);
+    if (request.action === "download") return this.#handOverFile(validateRequest(request));
+    if (request.action === "upload") return this.#takeFile(validateRequest(request));
     if (this.#controller !== null) throw new BrowserError("BROWSER_USER_IN_CONTROL");
     this.#controlledMs = 0;
     const acting = this.#run(request, proxy);
@@ -788,9 +1213,21 @@ class BrowserSession {
     return acting;
   }
 
+  #handOverFile(request) {
+    if (!this.#downloads)
+      return Promise.reject(new BrowserError("BROWSER_DOWNLOAD_UNKNOWN", request.id));
+    return this.#downloads.read(request.id, request.offset, request.length);
+  }
+
+  #takeFile(request) {
+    if (!this.#uploads || !this.openPage())
+      return Promise.reject(new BrowserError("BROWSER_NO_PAGE"));
+    return this.#uploads.take(request);
+  }
+
   async #siteAction(request, proxy) {
     if (!this.#signIns) throw new BrowserError("BROWSER_INPUT_INVALID", "profile");
-    if (!this.#context) await this.ensure(proxy);
+    if (!this.#context) await this.ensure(proxy, request);
     const context = this.#context;
     if (request.action === "sign_out") await this.#signOut(context, request.host);
     return { ok: true, sites: await this.#sites(context) };
@@ -854,7 +1291,7 @@ class BrowserSession {
     const result = await this.#act(request, proxy);
     if (request.stepImageQuality === undefined) return result;
     const page = this.#page;
-    if (!page || page.isClosed()) return result;
+    if (!page || page.isClosed() || this.#popUps.open) return result;
     const image = await page
       .screenshot({
         type: "jpeg",
@@ -868,32 +1305,89 @@ class BrowserSession {
 
   async #act(request, proxy) {
     validateRequest(request);
-    await this.ensure(proxy);
+    await this.ensure(proxy, request);
     this.#blocked = new Set();
     this.#deniedNavigation = null;
     this.#unfinished = null;
+    if (request.action === "status") return this.#result(request, false);
+    await this.#downloads.forgetTold();
+    const popUps = this.#popUps;
+    const leaving = request.action === "open" || request.action === "back";
+    if (leaving) await this.#leavePopUps(request);
+    else if (popUps.open && request.action === "read") return this.#result(request, true);
+    this.#current = request;
+    const asked = popUps.open;
+    const work = asked ? this.#answer(request, asked) : this.#perform(request);
+    if (asked && popUps.open === asked) return work;
+    const opened = popUps.opened();
+    const interrupted = await Promise.race([
+      work.then(
+        () => false,
+        () => false,
+      ),
+      opened.met,
+    ]);
+    opened.stop();
+    if (!interrupted) return work;
+    this.#current = null;
+    return this.#result(request, true);
+  }
+
+  async #leavePopUps(request) {
+    const popUps = this.#popUps;
+    const asked = popUps.open;
+    if (!asked) return;
+    await popUps.leave("answered Cancel to leave the page");
+    const opened = popUps.opened();
+    const again = await within(opened.met, request.settleMs, false);
+    opened.stop();
+    if (again) await asked.page?.close({ runBeforeUnload: false }).catch(() => undefined);
+  }
+
+  #answer(request, asked) {
+    const { yes, no, words } = POP_UP_REFS;
+    const { action, ref } = request;
+    const typing = action === "type" && ref === words && asked.dialog.type() === "prompt";
+    const agreeing = action === "click" && ref === yes;
+    if (!typing && !agreeing && !(action === "click" && ref === no))
+      return Promise.reject(new BrowserError("BROWSER_POP_UP_OPEN", asked.dialog.message()));
+    if (agreeing && request.linkOnly)
+      return Promise.reject(new BrowserError("BROWSER_CLICK_NEEDS_APPROVAL", ref));
+    if (typing) {
+      asked.typed = request.text;
+      if (!request.submit) return this.#result(request, true);
+    }
+    const page = asked.page ?? this.page();
+    return this.#acting(page, request, () => this.#popUps.answer(typing || agreeing)).then(() =>
+      this.#result(request, true),
+    );
+  }
+
+  #hold(request) {
+    if (this.#current !== request) throw new BrowserError("BROWSER_STEP_LEFT");
+  }
+
+  async #perform(request) {
     if (request.action === "open") {
       const page =
         this.#page && !this.#page.isClosed() ? this.#page : await this.#context.newPage();
       this.#page = page;
-      await this.#navigate(page, () =>
-        page.goto(request.url, {
-          waitUntil: "domcontentloaded",
-          timeout: request.navigationTimeoutMs,
-        }),
+      await this.#navigate(page, request, (timeout) =>
+        page.goto(request.url, { waitUntil: "domcontentloaded", timeout }),
       );
       return this.#result(request, true);
     }
-    if (request.action !== "status" && request.action !== "back")
-      await this.#settle(this.page(), request);
+    if (request.action !== "back") await this.#settle(this.page(), request);
     if (request.action === "vault_check") {
       const checked = await this.#vaultCheck(request);
       return { ...(await this.#result(request, false)), ...checked };
     }
     if (request.action === "vault_fill") return this.#vaultFill(request);
-    if (request.action === "read") return this.#result(request, true);
+    if (request.action === "read") {
+      await this.#ready(request, Date.now());
+      return this.#result(request, true);
+    }
 
-    if (request.action === "status") return this.#result(request, false);
     if (request.action === "screenshot") {
       const page = this.page();
       const image = await page.screenshot({ type: "png", timeout: request.navigationTimeoutMs });
@@ -904,8 +1398,8 @@ class BrowserSession {
     }
     if (request.action === "back") {
       const page = this.page();
-      await this.#navigate(page, () =>
-        page.goBack({ waitUntil: "domcontentloaded", timeout: request.navigationTimeoutMs }),
+      await this.#navigate(page, request, (timeout) =>
+        page.goBack({ waitUntil: "domcontentloaded", timeout }),
       );
       return this.#result(request, true);
     }
@@ -918,24 +1412,78 @@ class BrowserSession {
     const target = await this.#locate(page, request.ref, request);
     if (request.linkOnly && !(await target.evaluate(isPlainLink)))
       throw new BrowserError("BROWSER_CLICK_NEEDS_APPROVAL", request.ref);
-    if (request.action === "click") {
-      await this.#acting(page, request, () =>
-        target.click({ timeout: request.actionTimeoutMs, noWaitAfter: true }),
+    const frame = this.#frameOf(page, request.ref);
+    const ask = async (step, more = {}) => {
+      const { attribute, ref, text } = { attribute: REF_ATTRIBUTE, ...request };
+      const answer = await within(
+        frame.evaluate(onElement, { attribute, ref, text, step, ...more }),
+        request.actionTimeoutMs,
+        { problem: "the page is not responding" },
       );
+      if (answer.missing) throw new BrowserError("BROWSER_REF_UNKNOWN", ref);
+      if (answer.problem) throw new BrowserError("BROWSER_ACTION_FAILED", answer.problem);
+      return answer;
+    };
+    if (request.action === "click") {
+      await this.#click(page, request, target, ask);
       return this.#result(request, true);
     }
-    const tag = await target.evaluate((element) => element.tagName);
+    const field = await ask("field");
+    if (field.chooses) throw new BrowserError("BROWSER_FILE_WANTED");
     await this.#acting(page, request, async () => {
-      if (tag === "SELECT")
+      if (field.option !== undefined)
         await target.selectOption(
-          { label: request.text },
+          { index: field.option },
           { timeout: request.actionTimeoutMs, noWaitAfter: true },
         );
-      else await target.fill(request.text, { timeout: request.actionTimeoutMs });
+      else {
+        const timeout = request.actionTimeoutMs;
+        await target.fill(request.text, { timeout });
+        let kept = await ask("kept", field);
+        if (kept.lost && !kept.covered) {
+          await target.press("ControlOrMeta+a", { timeout });
+          await target.pressSequentially(request.text, { timeout });
+          kept = await ask("kept", field);
+        }
+        if (kept.lost) throw new BrowserError("BROWSER_ACTION_FAILED", kept.lost);
+      }
       if (request.submit)
         await target.press("Enter", { timeout: request.actionTimeoutMs, noWaitAfter: true });
     });
     return this.#result(request, true);
+  }
+
+  async #click(page, request, target, ask) {
+    const timeout = request.actionTimeoutMs;
+    const file = request.upload ? this.#uploads.pathFor(request.upload, page) : null;
+    let choice = null;
+    const heard = (chooser) => {
+      choice = chooser;
+      this.#navigations.look();
+    };
+    page.on("filechooser", heard);
+    try {
+      await this.#acting(page, request, async () => {
+        const { chooses, pressed } = await ask("press");
+        if (chooses && !file) throw new BrowserError("BROWSER_FILE_WANTED");
+        if (chooses) return target.setInputFiles(file, { timeout });
+        if (!pressed)
+          await target.click({ timeout, noWaitAfter: true }).catch(async (error) => {
+            await within(ask("inTheWay"), timeout);
+            throw error;
+          });
+        if (!file) return;
+        if (!(await this.#navigations.until(() => choice !== null, timeout)))
+          throw new BrowserError(
+            "BROWSER_ACTION_FAILED",
+            "it was pressed, but it did not ask for a file",
+          );
+        await choice.setFiles(file, { timeout });
+      });
+      if (choice && !file) throw new BrowserError("BROWSER_FILE_WANTED");
+    } finally {
+      page.off("filechooser", heard);
+    }
   }
 
   async #vaultCheck(request) {
@@ -1018,11 +1566,16 @@ class BrowserSession {
     };
   }
 
-  async #locate(page, ref, request) {
+  #frameOf(page, ref) {
     const match = REF_PATTERN.exec(ref);
     const frameIndex = match?.[1] ? Number(match[1]) : 0;
     const frame = frameIndex === 0 ? page.mainFrame() : page.frames()[frameIndex];
     if (!frame) throw new BrowserError("BROWSER_REF_UNKNOWN", ref);
+    return frame;
+  }
+
+  async #locate(page, ref, request) {
+    const frame = this.#frameOf(page, ref);
     const locator = frame.locator(`[${REF_ATTRIBUTE}="${ref}"]`);
     if ((await within(locator.count(), request.actionTimeoutMs, 0)) !== 1)
       throw new BrowserError("BROWSER_REF_UNKNOWN", ref);
@@ -1034,9 +1587,51 @@ class BrowserSession {
     const main = page.mainFrame();
     const waiting = () =>
       page.isClosed() ? [] : [...navigations.of(main), ...navigations.newTabsSince(since)];
-    if (await navigations.until(() => waiting().length === 0, request.navigationTimeoutMs)) return;
+    const done = await navigations.until(() => waiting().length === 0, request.navigationTimeoutMs);
+    this.#hold(request);
+    if (done) return;
     this.#unfinished = navigations.describe(waiting());
     if (navigations.of(main).length > 0) await this.#stopLoading(page);
+  }
+
+  async #ready(request, since) {
+    const navigations = this.#navigations;
+    const giveUpAt = Date.now() + request.navigationTimeoutMs;
+    for (;;) {
+      const page = this.openPage();
+      if (!page) return;
+      const main = page.mainFrame();
+      const moved = () =>
+        page.isClosed() || this.openPage() !== page || navigations.of(main).length > 0;
+      await this.#calm(page, request, since, moved);
+      this.#hold(request);
+      if (!moved()) return;
+      const latest = this.openPage();
+      if (latest) await this.#settle(latest, request, since);
+      if (this.#unfinished || Date.now() >= giveUpAt) return;
+    }
+  }
+
+  async #calm(page, request, since, moved) {
+    const navigations = this.#navigations;
+    const showBy = Date.now() + request.actionTimeoutMs;
+    for (;;) {
+      if (await navigations.until(moved, request.settleMs)) return;
+      const asked = this.#loading.since(page, since);
+      const left = showBy - Date.now();
+      if (left <= 0) return;
+      if (asked.length > 0)
+        await navigations.until(() => moved() || !this.#loading.anyOf(asked), left);
+      else if (moved() || (await this.#shows(page, left))) return;
+    }
+  }
+
+  #shows(page, ms) {
+    return within(
+      page.evaluate(SHOWN_SCRIPT).catch(() => true),
+      ms,
+      true,
+    );
   }
 
   async #stopLoading(page) {
@@ -1046,20 +1641,7 @@ class BrowserSession {
     await channel?.detach().catch(() => undefined);
   }
 
-  async #watchNewTabs(page) {
-    const channel = await this.#context.newCDPSession(page);
-    let opened = false;
-    channel.on("Page.windowOpen", () => {
-      opened = true;
-    });
-    await channel.send("Page.enable");
-    return {
-      opened: () => opened,
-      stop: () => channel.detach().catch(() => undefined),
-    };
-  }
-
-  async #afterwards(page, request, since, tabs) {
+  async #afterwards(page, request, since) {
     const navigations = this.#navigations;
     const main = page.mainFrame();
     const moving = () => page.isClosed() || navigations.of(main).length > 0;
@@ -1074,7 +1656,9 @@ class BrowserSession {
         .catch(() => undefined),
       navigations.until(moving, request.actionTimeoutMs),
     ]);
-    if (tabs.opened()) await navigations.until(tabbing, request.actionTimeoutMs);
+    this.#hold(request);
+    if (navigations.tabAskedSince(page, since))
+      await navigations.until(tabbing, request.actionTimeoutMs);
     await this.#settle(page, request, since);
     const latest = this.openPage();
     if (latest && latest !== page) await this.#settle(latest, request, since);
@@ -1082,31 +1666,34 @@ class BrowserSession {
 
   async #acting(page, request, act) {
     const before = page.url();
-    const tabs = await this.#watchNewTabs(page);
+    if (!this.#popUps.open)
+      await within(this.#navigations.tabsWatched(page), request.actionTimeoutMs);
     const since = Date.now();
     try {
       await act();
-      await this.#afterwards(page, request, since, tabs);
+      await this.#afterwards(page, request, since);
     } catch (error) {
       if (error instanceof BrowserError) throw error;
       throw new BrowserError("BROWSER_ACTION_FAILED", firstLine(error));
-    } finally {
-      await tabs.stop();
     }
     const settle = request.actionTimeoutMs;
     await page.waitForLoadState("domcontentloaded", { timeout: settle }).catch(() => undefined);
     const latest = this.page();
     if (latest !== page || latest.url() !== before)
       await latest.waitForLoadState("domcontentloaded", { timeout: settle }).catch(() => undefined);
+    await this.#ready(request, since);
     this.#throwIfDenied();
   }
 
-  async #navigate(page, go) {
+  async #navigate(page, request, go) {
     const watch = watchRequests(this.#context);
+    const since = Date.now();
     try {
-      await go();
+      await this.#goPast(page, request, go);
+      await this.#ready(request, since);
     } catch (error) {
       const summary = watch.summary();
+      this.#hold(request);
       await this.#stopLoading(page);
       this.#throwIfDenied();
       throw new BrowserError("BROWSER_NAVIGATION_FAILED", `${firstLine(error)}${summary}`);
@@ -1116,26 +1703,69 @@ class BrowserSession {
     this.#throwIfDenied();
   }
 
+  async #goPast(page, request, go) {
+    const navigations = this.#navigations;
+    const main = page.mainFrame();
+    const giveUpAt = Date.now() + request.navigationTimeoutMs;
+    const left = () => Math.max(1, giveUpAt - Date.now());
+    const asked = () => navigations.begun(main)[0];
+    const onItsWay = () => navigations.of(main).some(([other]) => other === asked()?.request);
+    const overtaken = () => navigations.begun(main).length > 1;
+    for (;;) {
+      navigations.startOver();
+      const since = Date.now();
+      const brought = () => this.#downloads.since(since);
+      try {
+        await go(left());
+        return;
+      } catch (error) {
+        this.#hold(request);
+        if (DOWNLOAD_ERRORS.some((words) => error?.message?.includes(words)))
+          if (await navigations.until(brought, request.actionTimeoutMs)) return;
+        if (!INTERRUPTED_ERRORS.some((words) => error?.message?.includes(words))) throw error;
+        await navigations.until(() => !onItsWay(), left());
+        if (Number.isInteger(asked()?.status)) return;
+        if (!(await navigations.until(overtaken, request.settleMs))) throw error;
+        if (Date.now() >= giveUpAt) throw error;
+      }
+    }
+  }
+
+  async #facts(page, request) {
+    const url = page.url();
+    if (this.#popUps.open?.page === page)
+      return { url, title: this.#seen.url === url ? this.#seen.title : "" };
+    this.#seen = { url, title: await titleOf(page, request) };
+    return this.#seen;
+  }
+
   async #result(request, withText) {
     const page = this.page();
-    const frames = page.frames();
+    const popUps = this.#popUps;
+    const asking = popUps.open !== null;
     let text = "";
+    let downloads = [];
     if (withText) {
-      const parts = [];
-      for (const [index, frame] of frames.entries()) {
-        const content = await this.#snapshot(frame, index, request);
-        if (content)
-          parts.push(index === 0 ? content : `[frame f${index} ${frame.url()}]\n${content}`);
-      }
+      const limitBytes = request.maxDownloadBytes ?? 0;
+      if (!asking) await this.#downloads.settle(limitBytes, request.navigationTimeoutMs);
+      downloads = await this.#downloads.tell(limitBytes);
+      const parts = popUps.takeNotices();
+      if (asking) parts.push(popUps.describe());
+      else
+        for (const [index, frame] of page.frames().entries()) {
+          this.#hold(request);
+          const content = await this.#snapshot(frame, index, request);
+          if (content)
+            parts.push(index === 0 ? content : `[frame f${index} ${frame.url()}]\n${content}`);
+        }
       text = parts.join("\n");
     }
-    const truncated = text.length > request.maxTextChars;
     return {
       ok: true,
-      page: { url: page.url(), title: await titleOf(page, request) },
-      ...(withText
-        ? { text: truncated ? text.slice(0, request.maxTextChars) : text, truncated }
-        : {}),
+      page: await this.#facts(page, request),
+      ...(withText ? textWindow(text, request.offset ?? 0, request.maxTextChars) : {}),
+      ...(asking ? { popUp: true } : {}),
+      ...(downloads.length > 0 ? { downloads } : {}),
       ...(this.#unfinished ? { unfinished: this.#unfinished } : {}),
       blockedHosts: [...this.#blocked].sort(),
     };

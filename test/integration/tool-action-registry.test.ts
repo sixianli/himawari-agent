@@ -42,6 +42,7 @@ import { ProductionApprovalBoard } from "../../apps/agent-service/src/production
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.js";
 import {
   browserHandOverRow,
+  browserStepRow,
   ownerBrowserStepRow,
   PRODUCTION_TOOL_ACTION_ROWS,
   productionToolActionRegistry,
@@ -1808,6 +1809,30 @@ it("[ADR-0285] asks when nothing could tell whether a public browser step has an
     try {
       const browser = await browserSteps(s);
       expect((await browser.step("call:step", 'button "继续"')).decision, name).toBe("ASK");
+    } finally {
+      await s.close();
+    }
+  }
+});
+
+it("[ADR-0376] gives the public browser a file only when the owner asked for that, even if the step itself changes nothing yet", async () => {
+  const givesFile = (row: Parameters<typeof publicBrowserRow>[0]) =>
+    browserStepRow(row, { isPublic: true, givesFile: true });
+  const asked = vi.fn(async () => ({ ...EXPLICIT, outsideEffect: HARMLESS }));
+  const notAsked = vi.fn(async () => ({
+    ...EXPLICIT,
+    verdict: "not_explicit",
+    outsideEffect: HARMLESS,
+  }));
+  for (const [check, rowOf, decision] of [
+    [asked, givesFile, "ALLOW"],
+    [notAsked, givesFile, "ASK"],
+    [notAsked, publicBrowserRow, "ALLOW"],
+  ] as const) {
+    const s = await setup({ ownerIntent: { check } });
+    try {
+      const browser = await browserSteps(s, rowOf);
+      expect((await browser.step("call:file", 'file "简历"')).decision).toBe(decision);
     } finally {
       await s.close();
     }

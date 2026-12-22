@@ -390,7 +390,8 @@ export class OwnerScopeAuthorization {
         ...(extras.intentParameters ? { parameters: extras.intentParameters } : {}),
       });
       if (confirmation?.confirmed) factCodes.push(POLICY_FACT_CODES.ownerIntentConfirmed);
-      if (row.outsideEffectUnknown && !confirmation?.noOutsideEffect) {
+      const fileNotAskedFor = row.givesFile === true && !confirmation?.confirmed;
+      if (row.outsideEffectUnknown && (fileNotAskedFor || !confirmation?.noOutsideEffect)) {
         factCodes.push(POLICY_FACT_CODES.outsideEffectUnknown);
         id = idWith(ALWAYS_ASK_INTENT_PREFIX);
       }

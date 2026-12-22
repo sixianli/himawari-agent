@@ -1,9 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   ApplicationPortError,
   type ApprovalDisplayInput,
   type OutgoingContent,
+  type OwnerTimeZoneReader,
   PORT_ERROR_CODES,
   type ProductConfiguration,
   type ReleasedVaultSecrets,
@@ -19,9 +20,11 @@ import {
   TOOL_BROWSER,
   TOOL_BROWSER_ACTION,
   TOOL_BROWSER_FIELDS,
+  TOOL_BROWSER_FILE,
   TOOL_BROWSER_HOSTS,
   TOOL_BROWSER_ITEM,
   TOOL_BROWSER_KEY,
+  TOOL_BROWSER_OFFSET,
   TOOL_BROWSER_PROFILE,
   TOOL_BROWSER_PURPOSE,
   TOOL_BROWSER_REASON,
@@ -29,6 +32,10 @@ import {
   TOOL_BROWSER_SUBMIT,
   TOOL_BROWSER_TEXT,
   TOOL_BROWSER_URL,
+  TOOL_RESULT_BROWSER_FILE_NOT_READ,
+  TOOL_RESULT_BROWSER_FILE_ON_MAC,
+  TOOL_RESULT_BROWSER_FILE_WANTED,
+  TOOL_RESULT_BROWSER_FILES,
   TOOL_RESULT_BROWSER_HAND_OVER_DECLINED,
   TOOL_RESULT_BROWSER_HAND_OVER_NOT_TAKEN,
   TOOL_RESULT_BROWSER_HANDED_BACK,
@@ -36,9 +43,11 @@ import {
   TOOL_RESULT_BROWSER_MAC_SIGN_IN,
   TOOL_RESULT_BROWSER_MAC_STOPPED,
   TOOL_RESULT_BROWSER_NO_PAGE,
+  TOOL_RESULT_BROWSER_POP_UP,
   TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY,
   TOOL_RESULT_BROWSER_SIGNED_IN_FROM_APP,
   TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED,
+  TOOL_RESULT_BROWSER_STEP_FAILED,
   TOOL_RESULT_BROWSER_UNAVAILABLE,
   TOOL_RESULT_BROWSER_UNFINISHED,
   TOOL_RESULT_BROWSER_USER_IN_CONTROL,
@@ -48,14 +57,17 @@ import {
 import {
   ANY_PUBLIC_SITE,
   BROWSER_PROGRAM,
+  USER_COMPUTER_REQUEST_BYTES,
   UserComputerClient,
   type UserComputerLiveChannel,
 } from "@himawari-agent/runtime-sandbox/computers";
+import { BrowserFileError, type BrowserUpload } from "./production-browser-files.js";
 import {
   type MacChromeBridge,
   MacChromeError,
   type MacChromeStatus,
 } from "./production-mac-chrome.js";
+import { THREAD_ARTIFACT_COPY_LIMIT_BYTES } from "./production-thread-artifacts.js";
 
 export const BROWSER_CAPABILITY_REF = "browser.use";
 export const BROWSER_SITE_TARGET = "browser-site";
@@ -79,8 +91,8 @@ const BROWSER_PROFILES = ["public", "owner"] as const;
 type BrowserProfile = (typeof BROWSER_PROFILES)[number];
 const ARGUMENTS: Readonly<Record<ModelAction, readonly string[]>> = Object.freeze({
   open: ["action", "browser", "url", "hosts"],
-  read: ["action", "browser"],
-  click: ["action", "browser", "ref"],
+  read: ["action", "browser", "offset"],
+  click: ["action", "browser", "ref", "file"],
   type: ["action", "browser", "ref", "text", "submit"],
   press: ["action", "browser", "key"],
   back: ["action", "browser"],
@@ -109,6 +121,7 @@ const MAC_CHROME_ACTIONS = new Set([
 const VAULT_FIELD_NAMES = ["username", "password", "code"] as const;
 type VaultFieldName = (typeof VAULT_FIELD_NAMES)[number];
 const REF = /^(?:f[1-9][0-9]{0,2})?e[1-9][0-9]{0,5}$/u;
+const POP_UP_REF = /^d[1-3]$/u;
 const HIDDEN_MARK = "[hidden]";
 const DEFAULT_TOTP_PERIOD_SECONDS = 30;
 const HOST_NAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
@@ -116,6 +129,11 @@ const DEFAULT_PORTS = ["443", "80"] as const;
 const CLICK_NEEDS_APPROVAL = "BROWSER_CLICK_NEEDS_APPROVAL";
 const ELEMENT_CHARACTERS = 200;
 const LAST_PAGES_LIMIT = 64;
+const DETAIL_CHARACTERS = 1_500;
+const STEP_FAILURES = new Set(["BROWSER_ACTION_FAILED", "BROWSER_REF_UNKNOWN"]);
+const FILE_ENVELOPE_BYTES = 4096;
+const FILE_PATH_CHARACTERS = 1_024;
+const BASE64_SHARE = 3 / 4;
 
 interface LastPage {
   readonly page: { readonly url: string; readonly title: string };
@@ -127,13 +145,16 @@ function browserStepOf(
   args: RuntimeToolInvocation["arguments"],
   last: LastPage | undefined,
   element: string | undefined,
+  upload: BrowserUpload | undefined,
 ): BrowserStep {
   return {
     isPublic,
+    givesFile: upload !== undefined,
     parameters: {
       ...args,
       ...(last ? { page: { url: last.page.url, title: last.page.title } } : {}),
       ...(element ? { element } : {}),
+      ...(upload ? { upload: { name: upload.name, bytes: upload.bytes.byteLength } } : {}),
     },
   };
 }
@@ -197,6 +218,7 @@ export function browserHandOverOutcome(
 
 export interface BrowserStep {
   readonly isPublic: boolean;
+  readonly givesFile: boolean;
   readonly parameters: Readonly<Record<string, unknown>>;
 }
 
@@ -220,6 +242,11 @@ export interface BrowserToolHooks {
     display: () => Promise<ApprovalDisplayInput>,
   ) => Promise<BrowserHandOverOutcome>;
   readonly markExternalContent: () => Promise<void>;
+  readonly saveDownload: (download: {
+    readonly name: string;
+    readonly bytes: Uint8Array;
+  }) => Promise<string>;
+  readonly readUpload: (file: string) => Promise<BrowserUpload>;
   readonly signal?: AbortSignal;
 }
 
@@ -243,10 +270,13 @@ export interface ProductionBrowserToolsOptions {
   readonly stepImageQuality: number;
   readonly navigationTimeoutMs: number;
   readonly actionTimeoutMs: number;
+  readonly settleMs: number;
+  readonly maxDownloadBytes: number;
   readonly handOverWaitMs: number;
   readonly acceptsImages: (modelRef: string) => boolean | Promise<boolean>;
   readonly now: () => number;
   readonly readLocale?: () => Promise<BrowserLocale | null>;
+  readonly timeZone: Pick<OwnerTimeZoneReader, "current">;
   readonly vault?: BrowserVault;
   readonly macChrome?: Pick<MacChromeBridge, "connected" | "exec" | "release">;
 }
@@ -259,7 +289,7 @@ export class BrowserToolError extends Error {
     super(code);
     this.code = code;
     this.detail = detail;
-    this.note = detail ? `${note}（${detail.slice(0, 200)}）` : note;
+    this.note = detail ? `${note}（${detail.slice(0, DETAIL_CHARACTERS)}）` : note;
   }
 }
 
@@ -292,6 +322,8 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
           text: { type: "string", description: TOOL_BROWSER_TEXT.text },
           submit: { type: "boolean", description: TOOL_BROWSER_SUBMIT.text },
           key: { type: "string", description: TOOL_BROWSER_KEY.text },
+          offset: { type: "integer", minimum: 0, description: TOOL_BROWSER_OFFSET.text },
+          file: { type: "string", description: TOOL_BROWSER_FILE.text },
           hosts: {
             type: "array",
             items: { type: "string" },
@@ -373,17 +405,34 @@ const BODIES: Readonly<Record<ModelAction, Readonly<Record<BrowserLocale, string
     hand_over: { "zh-CN": "请你接手", en: "Take over", ja: "代わって操作" },
   });
 
+const UPLOAD_BODY: Readonly<Record<BrowserLocale, string>> = Object.freeze({
+  "zh-CN": "把文件交给网页",
+  en: "Give the page a file",
+  ja: "ファイルをページに渡す",
+});
+
 const HAND_OVER_TITLES: Readonly<Record<BrowserLocale, string>> = Object.freeze({
   "zh-CN": "需要你来一下",
   en: "Himawari needs you for a moment",
   ja: "少し代わってほしい",
 });
 
+interface ProgramDownload {
+  readonly id?: string;
+  readonly name: string;
+  readonly bytes?: number;
+  readonly problem?: string;
+}
+
 interface ProgramResponse {
   readonly ok: boolean;
   readonly page?: { readonly url: string; readonly title: string };
   readonly text?: string;
   readonly truncated?: boolean;
+  readonly nextOffset?: number;
+  readonly popUp?: boolean;
+  readonly downloads?: readonly ProgramDownload[];
+  readonly data?: string;
   readonly unfinished?: string;
   readonly blockedHosts?: readonly string[];
   readonly screenshot?: { readonly mimeType: string; readonly data: string };
@@ -583,10 +632,25 @@ function targetFields(target: BrowserTarget): Record<string, unknown> {
   return target.profile === "owner" ? {} : { profile: target.profile, session: target.session };
 }
 
-function unfinishedNote(response: ProgramResponse): Record<string, unknown> {
-  return response.unfinished
-    ? { unfinished: response.unfinished, note: TOOL_RESULT_BROWSER_UNFINISHED.text }
-    : {};
+function noteOf(response: ProgramResponse): Record<string, unknown> {
+  const notes = [
+    ...(response.popUp ? [TOOL_RESULT_BROWSER_POP_UP.text] : []),
+    ...(response.unfinished ? [TOOL_RESULT_BROWSER_UNFINISHED.text] : []),
+    ...(response.downloads?.length ? [TOOL_RESULT_BROWSER_FILES.text] : []),
+  ];
+  return {
+    ...(response.unfinished ? { unfinished: response.unfinished } : {}),
+    ...(notes.length > 0 ? { note: notes.join("\n") } : {}),
+  };
+}
+
+function textOf(response: ProgramResponse): Record<string, unknown> {
+  if (response.text === undefined) return {};
+  return {
+    text: response.text,
+    truncated: response.truncated,
+    ...(response.nextOffset === undefined ? {} : { nextOffset: response.nextOffset }),
+  };
 }
 
 export class ProductionBrowserTools {
@@ -614,6 +678,10 @@ export class ProductionBrowserTools {
       options.navigationTimeoutMs < 1 ||
       !Number.isSafeInteger(options.actionTimeoutMs) ||
       options.actionTimeoutMs < 1 ||
+      !Number.isSafeInteger(options.settleMs) ||
+      options.settleMs < 1 ||
+      !Number.isSafeInteger(options.maxDownloadBytes) ||
+      options.maxDownloadBytes < 1 ||
       !Number.isSafeInteger(options.handOverWaitMs) ||
       options.handOverWaitMs < 1
     )
@@ -669,15 +737,19 @@ export class ProductionBrowserTools {
     if (action === "hand_over") return this.#handOver(invocation, target, sites, hooks);
     const isPublic = target.profile === "public";
     const readOnly = isPublic && PUBLIC_READ_ACTIONS.includes(action);
-    const linkOnly = isPublic && action === "click";
+    const file = args["file"] as string | undefined;
+    if (file !== undefined && onMac)
+      throw new BrowserToolError("BROWSER_FILE_ON_MAC", TOOL_RESULT_BROWSER_FILE_ON_MAC.text);
+    const upload = file === undefined ? undefined : await this.#readUpload(file, hooks);
+    const linkOnly = isPublic && action === "click" && !upload;
     const element = this.#elementOf(siteKey, args["ref"]);
     const step = VAULT_ACTIONS.includes(action)
       ? undefined
-      : browserStepOf(isPublic, args, this.#lastPages.get(siteKey), element);
+      : browserStepOf(isPublic, args, this.#lastPages.get(siteKey), element, upload);
     const outgoing = isPublic ? outgoingOf(action, args, sites) : undefined;
-    const sent = outgoing ? await hooks.sendOut(outgoing) : undefined;
-    if (sites.length > 0 && !readOnly && !linkOnly && !sent?.approved)
-      await hooks.authorizeSites(sites, this.#display(action, sites, onMac, element), step);
+    const sentOut = outgoing ? await hooks.sendOut(outgoing) : undefined;
+    if (sites.length > 0 && !readOnly && !linkOnly && !sentOut?.approved)
+      await hooks.authorizeSites(sites, this.#display(action, sites, onMac, element, upload), step);
     if (VAULT_ACTIONS.includes(action)) {
       if (sites.length === 0)
         throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
@@ -690,18 +762,21 @@ export class ProductionBrowserTools {
       ...this.#stepLimits(remaining),
       ...(onMac ? { timeoutMs: Math.min(remaining, this.#options.navigationTimeoutMs) } : {}),
       maxTextChars: this.#options.maxTextChars,
+      maxDownloadBytes: this.#options.maxDownloadBytes,
       stepImageQuality: this.#options.stepImageQuality,
     };
     const domains =
       isPublic && !OFFLINE_ACTIONS.includes(action)
         ? [ANY_PUBLIC_SITE]
         : browserAllowedDomains(sites, extraPorts);
+    const sent = upload ? await this.#sendFile(upload, target, deadline) : undefined;
     let response: ProgramResponse;
     try {
       response = await this.#exec(
         {
           ...request,
           ...limits,
+          ...(sent ? { upload: sent } : {}),
           ...(linkOnly ? { linkOnly: true } : {}),
           ...(onMac ? { run: invocation.runId, allowedHosts: sites } : {}),
         },
@@ -717,6 +792,7 @@ export class ProductionBrowserTools {
         {
           ...request,
           ...this.#limits(deadline),
+          maxDownloadBytes: this.#options.maxDownloadBytes,
           stepImageQuality: this.#options.stepImageQuality,
         },
         domains,
@@ -724,15 +800,16 @@ export class ProductionBrowserTools {
       );
     }
     if (response.page) this.#sites.set(siteKey, siteOf(response.page.url)?.host ?? null);
-    if (response.page) this.#rememberPage(siteKey, response.page, response.text);
+    if (response.page)
+      this.#rememberPage(siteKey, response.page, response.text, args["offset"] !== undefined);
     if (response.text !== undefined) await hooks.markExternalContent();
+    const files = await this.#bringFiles(response.downloads ?? [], target, deadline, hooks);
     const value: Record<string, unknown> = {
       page: response.page,
-      ...(response.text === undefined
-        ? {}
-        : { text: response.text, truncated: response.truncated }),
+      ...textOf(response),
+      ...(files.length > 0 ? { files } : {}),
       blockedHosts: response.blockedHosts ?? [],
-      ...unfinishedNote(response),
+      ...noteOf(response),
       ...(onMac ? { where: MAC_CHROME } : {}),
     };
     const shown = response.stepImage
@@ -756,6 +833,114 @@ export class ProductionBrowserTools {
       images: [{ mimeType: response.screenshot.mimeType, data: response.screenshot.data }],
       ...shown,
     };
+  }
+
+  async #bringFiles(
+    downloads: readonly ProgramDownload[],
+    target: BrowserTarget,
+    deadline: string,
+    hooks: BrowserToolHooks,
+  ): Promise<readonly Record<string, string>[]> {
+    const files: Record<string, string>[] = [];
+    for (const { id, name, bytes, problem } of downloads) {
+      if (problem || id === undefined || bytes === undefined) {
+        files.push({ name, problem: problem ?? "failed" });
+        continue;
+      }
+      try {
+        const content = await this.#bringFile(id, bytes, target, deadline);
+        files.push({ name, saved: await hooks.saveDownload({ name, bytes: content }) });
+      } catch (error) {
+        this.#stopping.getStore()?.throwIfAborted();
+        const code =
+          error instanceof Error && "code" in error && typeof error.code === "string"
+            ? error.code
+            : "BROWSER_DOWNLOAD_FAILED";
+        files.push({ name, problem: `not saved: ${code}` });
+      }
+    }
+    return files;
+  }
+
+  async #bringFile(
+    id: string,
+    size: number,
+    target: BrowserTarget,
+    deadline: string,
+  ): Promise<Uint8Array> {
+    const content = Buffer.alloc(size);
+    const length = Math.floor(this.#options.maxOutputBytes * BASE64_SHARE) - FILE_ENVELOPE_BYTES;
+    let offset = 0;
+    do {
+      const part = await this.#exec(
+        {
+          action: "download",
+          id,
+          offset,
+          length,
+          ...targetFields(target),
+          ...this.#limits(deadline),
+        },
+        [],
+        deadline,
+      );
+      const data = Buffer.from(part.data ?? "", "base64");
+      if (data.length === 0 && offset < size)
+        throw new BrowserToolError(
+          "BROWSER_DOWNLOAD_INCOMPLETE",
+          TOOL_RESULT_BROWSER_UNAVAILABLE.text,
+        );
+      data.copy(content, offset);
+      offset += data.length;
+    } while (offset < size);
+    return content;
+  }
+
+  async #readUpload(file: string, hooks: BrowserToolHooks): Promise<BrowserUpload> {
+    try {
+      return await hooks.readUpload(file);
+    } catch (error) {
+      if (!(error instanceof BrowserFileError)) throw error;
+      throw new BrowserToolError(
+        "BROWSER_FILE_NOT_READ",
+        TOOL_RESULT_BROWSER_FILE_NOT_READ.text,
+        `${error.code}: ${file}`,
+      );
+    }
+  }
+
+  async #sendFile(
+    { name, bytes }: BrowserUpload,
+    target: BrowserTarget,
+    deadline: string,
+  ): Promise<string> {
+    const id = randomUUID().replaceAll("-", "");
+    const length =
+      Math.floor(
+        Math.min(
+          this.#options.maxOutputBytes * BASE64_SHARE,
+          USER_COMPUTER_REQUEST_BYTES * BASE64_SHARE * BASE64_SHARE,
+        ),
+      ) - FILE_ENVELOPE_BYTES;
+    let offset = 0;
+    do {
+      const data = Buffer.from(bytes.subarray(offset, offset + length)).toString("base64");
+      await this.#exec(
+        {
+          action: "upload",
+          id,
+          name,
+          offset,
+          data,
+          ...targetFields(target),
+          ...this.#limits(deadline),
+        },
+        [],
+        deadline,
+      );
+      offset += length;
+    } while (offset < bytes.byteLength);
+    return id;
   }
 
   async #handOver(
@@ -821,7 +1006,7 @@ export class ProductionBrowserTools {
           : {}),
       },
       async () => {
-        const locale = (await this.#options.readLocale?.()) ?? "zh-CN";
+        const locale = await this.#locale();
         return { displayTitle: HAND_OVER_TITLES[locale], bodyPreview: reason, origin: null };
       },
     );
@@ -991,12 +1176,21 @@ export class ProductionBrowserTools {
     const text = args["text"];
     const submit = args["submit"];
     const key = args["key"];
+    const offset = args["offset"];
     switch (action) {
       case "open":
         if (typeof args["url"] !== "string") throw invalid("url");
         return { action, url: args["url"] };
       case "click":
         if (typeof ref !== "string") throw invalid("ref");
+        if (
+          args["file"] !== undefined &&
+          (typeof args["file"] !== "string" ||
+            args["file"].trim() === "" ||
+            args["file"].length > FILE_PATH_CHARACTERS ||
+            !REF.test(ref))
+        )
+          throw invalid("file");
         return { action, ref };
       case "type":
         if (typeof ref !== "string" || typeof text !== "string") throw invalid("ref/text");
@@ -1005,6 +1199,10 @@ export class ProductionBrowserTools {
       case "press":
         if (typeof key !== "string") throw invalid("key");
         return { action, key };
+      case "read":
+        if (offset === undefined) return { action };
+        if (!Number.isSafeInteger(offset) || (offset as number) < 0) throw invalid("offset");
+        return { action, offset };
       case "sign_in":
       case "ask_code":
         return { action };
@@ -1208,9 +1406,9 @@ export class ProductionBrowserTools {
         filled: response.filled ?? Object.keys(fields),
         ...(response.text === undefined
           ? {}
-          : { text: maskValues(response.text, secrets), truncated: response.truncated }),
+          : textOf({ ...response, text: maskValues(response.text, secrets) })),
         blockedHosts: response.blockedHosts ?? [],
-        ...unfinishedNote(response),
+        ...noteOf(response),
       },
     };
   }
@@ -1227,6 +1425,7 @@ export class ProductionBrowserTools {
       timeoutMs: remaining,
       navigationTimeoutMs: Math.min(remaining, this.#options.navigationTimeoutMs),
       actionTimeoutMs: Math.min(remaining, this.#options.actionTimeoutMs),
+      settleMs: Math.min(remaining, this.#options.settleMs),
     };
   }
 
@@ -1286,14 +1485,20 @@ export class ProductionBrowserTools {
     this.#options.macChrome?.release(runId, status === "completed");
   }
 
-  #display(action: ModelAction, sites: readonly string[], onMac = false, element?: string) {
+  #display(
+    action: ModelAction,
+    sites: readonly string[],
+    onMac = false,
+    element?: string,
+    upload?: BrowserUpload,
+  ) {
     return async (): Promise<ApprovalDisplayInput> => {
-      const locale = (await this.#options.readLocale?.()) ?? "zh-CN";
+      const locale = await this.#locale();
+      const body = (upload ? UPLOAD_BODY : BODIES[action])[locale];
+      const about = upload?.name ?? element;
       return {
         displayTitle: (onMac ? MAC_TITLES : TITLES)[locale](sites.join("、")),
-        bodyPreview: element
-          ? `${BODIES[action][locale]}${locale === "en" ? ": " : "："}${element}`
-          : BODIES[action][locale],
+        bodyPreview: about ? `${body}${locale === "en" ? ": " : "："}${about}` : body,
         origin: null,
       };
     };
@@ -1302,23 +1507,37 @@ export class ProductionBrowserTools {
     siteKey: string,
     page: { readonly url: string; readonly title: string },
     text: string | undefined,
+    further = false,
   ) {
     const earlier = this.#lastPages.get(siteKey);
+    const known = earlier?.text ?? "";
     this.#lastPages.delete(siteKey);
-    this.#lastPages.set(siteKey, { page, text: text ?? earlier?.text ?? "" });
+    this.#lastPages.set(siteKey, {
+      page,
+      text:
+        text === undefined
+          ? known
+          : further && earlier?.page.url === page.url
+            ? `${text}\n${known}`
+            : text,
+    });
     for (const key of this.#lastPages.keys()) {
       if (this.#lastPages.size <= LAST_PAGES_LIMIT) break;
       this.#lastPages.delete(key);
     }
   }
   #elementOf(siteKey: string, ref: unknown): string | undefined {
-    if (typeof ref !== "string" || !REF.test(ref)) return undefined;
+    if (typeof ref !== "string" || !(REF.test(ref) || POP_UP_REF.test(ref))) return undefined;
     const text = this.#lastPages.get(siteKey)?.text ?? "";
     const found = text.indexOf(`[${ref} `);
     if (found < 0) return undefined;
     const end = text.indexOf("]", found);
     if (end < 0) return undefined;
     return text.slice(found + ref.length + 2, Math.min(end, found + ELEMENT_CHARACTERS));
+  }
+
+  async #locale(): Promise<BrowserLocale> {
+    return (await this.#options.readLocale?.()) ?? "zh-CN";
   }
 
   async #exec(
@@ -1331,12 +1550,16 @@ export class ProductionBrowserTools {
       return this.#execMac(request, deadlineAt);
     const signal = this.#stopping.getStore();
     signal?.throwIfAborted();
+    const place = {
+      locale: await this.#locale(),
+      timeZone: this.#options.timeZone.current(),
+    };
     let result: BrowserComputerExecResult;
     try {
       result = await this.#options.computer.exec({
         ownerId: this.#options.ownerId,
         argv: [BROWSER_PROGRAM],
-        stdin: new TextEncoder().encode(JSON.stringify(request)),
+        stdin: new TextEncoder().encode(JSON.stringify({ ...request, place })),
         allowedDomains,
         deadlineAt,
         maxOutputBytes: this.#options.maxOutputBytes,
@@ -1393,6 +1616,14 @@ export class ProductionBrowserTools {
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED.text, detail);
     if (code === "BROWSER_NO_PAGE")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_NO_PAGE.text);
+    if (code === "BROWSER_POP_UP_OPEN")
+      throw new BrowserToolError(code, TOOL_RESULT_BROWSER_POP_UP.text, detail);
+    if (code === "BROWSER_FILE_WANTED")
+      throw new BrowserToolError(code, TOOL_RESULT_BROWSER_FILE_WANTED.text);
+    if (code === "BROWSER_FILE_ON_MAC")
+      throw new BrowserToolError(code, TOOL_RESULT_BROWSER_FILE_ON_MAC.text);
+    if (STEP_FAILURES.has(code))
+      throw new BrowserToolError(code, TOOL_RESULT_BROWSER_STEP_FAILED.text, detail);
     if (code === "BROWSER_OWNER_STOPPED")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_MAC_STOPPED.text);
     if (code === "BROWSER_USER_IN_CONTROL")
@@ -1405,7 +1636,7 @@ export function createConfiguredBrowserTools(
   configuration: Pick<ProductConfiguration, "ownerId" | "runPolicy">,
   options: Pick<
     ProductionBrowserToolsOptions,
-    "acceptsImages" | "now" | "readLocale" | "vault" | "macChrome"
+    "acceptsImages" | "now" | "readLocale" | "timeZone" | "vault" | "macChrome"
   >,
 ): ProductionBrowserTools | undefined {
   const computers = configuration.runPolicy?.userComputers;
@@ -1420,6 +1651,8 @@ export function createConfiguredBrowserTools(
     stepImageQuality: browser.stepImageQuality,
     navigationTimeoutMs: browser.navigationTimeoutMs,
     actionTimeoutMs: browser.actionTimeoutMs,
+    settleMs: browser.settleMs,
+    maxDownloadBytes: THREAD_ARTIFACT_COPY_LIMIT_BYTES,
     handOverWaitMs: browser.handOver.waitSeconds * 1000,
     ...options,
   });

@@ -1005,10 +1005,11 @@ export function publicBrowserRow(row: ToolActionRow): ToolActionRow {
 
 export function browserStepRow(
   row: ToolActionRow,
-  step: { readonly isPublic: boolean } | undefined,
+  step: { readonly isPublic: boolean; readonly givesFile: boolean } | undefined,
 ): ToolActionRow {
   if (!step) return row;
-  return step.isPublic ? publicBrowserRow(row) : ownerBrowserStepRow(row);
+  if (!step.isPublic) return ownerBrowserStepRow(row);
+  return step.givesFile ? { ...publicBrowserRow(row), givesFile: true } : publicBrowserRow(row);
 }
 
 export function productionToolActionRegistry(

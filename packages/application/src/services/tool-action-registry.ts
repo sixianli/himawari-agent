@@ -50,6 +50,7 @@ export interface ToolActionRow {
   readonly standingRuleChange: boolean;
   readonly himawariSideOnly?: true;
   readonly outsideEffectUnknown?: true;
+  readonly givesFile?: true;
   readonly resultOrigin: ToolContentOrigin;
   readonly mayFollowExternalContent: boolean;
   readonly authorization: ToolAuthorizationPath;

@@ -1634,6 +1634,7 @@ describe("每人一台电脑的配置", () => {
       stepImageQuality: 50,
       navigationTimeoutMs: 60_000,
       actionTimeoutMs: 5_000,
+      settleMs: 500,
       handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
     };
     const raw = withComputers({ socketPath: "/run/computers.sock" });
@@ -1657,6 +1658,7 @@ describe("每人一台电脑的配置", () => {
         stepImageQuality: 50,
         navigationTimeoutMs: 60_000,
         actionTimeoutMs: 5_000,
+        settleMs: 500,
         handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
         extra: 1,
       },
@@ -1681,6 +1683,7 @@ describe("每人一台电脑的配置", () => {
         responseReserveMs: 0,
         stepImageQuality: 50,
         actionTimeoutMs: 5_000,
+        settleMs: 500,
         handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
       },
     ],
@@ -1693,6 +1696,7 @@ describe("每人一台电脑的配置", () => {
         stepImageQuality: 50,
         navigationTimeoutMs: 60_000,
         actionTimeoutMs: 0,
+        settleMs: 500,
         handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
       },
     ],
