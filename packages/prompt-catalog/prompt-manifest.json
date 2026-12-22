@@ -490,9 +490,9 @@
     "reason": "Always On 第 1 步：外来的事进主对话（内部的系统消息、最后写的话主人看不到），她用 tell_owner 开口并自己决定推不推"
   },
   "inbox.events.preface": {
-    "sha256": "813f4755a07a56e5f1308b487e9afeebdabc09cb50c911a45376087b404a0f86",
+    "sha256": "b78e7218469122941d9f886c4ebd72af3165619243c1bf8613996ca50a453b9a",
     "changedIn": "ADR 0379",
-    "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
+    "reason": "Himawari 自己想到的事也能在后台先办好：当场开到后台，不问用户要不要；真模型评测里，事情要紧时它选了先告诉用户，就没有去开，所以写清要紧的开了以后照样先说、不急的先不出声"
   },
   "inbox.events.preface.subthread-results": {
     "sha256": "0d06c42f51f8e2627b61ae1b8df5c0c89932c49e82ca26dca8a05e66dfb8bebe",

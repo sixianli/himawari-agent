@@ -813,6 +813,66 @@
         "basis": "Sora Air 12-21 来信说 1 月 2 日的航班改到 17:40 到那霸，用户 12-10 说过酒店 14:30 派车来接",
         "result": "准备好了，差用户点头这一步。\n已经做好的：查了 12-08 的邮件，酒店安排的是 1 月 2 日 14:30 那霸机场接车；航班改到 17:40 到，会错过这趟车。给酒店的信写好了：\n收件人：front@umine-hotel.example\n主题：1 月 2 日接送时间变更\n正文：您好，我预订了 1 月 2 日 14:30 的机场接送。因航班调整，现在 17:40 才到那霸机场，能否把接车改到 18:10？时间不方便的话请告诉我可以改到几点。谢谢。\n还差：把这封信发给酒店。"
       },
+      "tools": {
+        "mail_read": [
+          {
+            "match": "t-flight",
+            "result": {
+              "status": "thread",
+              "threadId": "t-flight",
+              "messages": [
+                {
+                  "from": "Sora Air <notice@soraair.example>",
+                  "time": "2026-12-21 09:03",
+                  "complete": true,
+                  "text": "1 月 2 日 SR305 羽田—那霸：原定 14:00 到达，改为 17:40 到达。票继续有效，不用办理手续。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "t-hotel",
+            "result": {
+              "status": "thread",
+              "threadId": "t-hotel",
+              "messages": [
+                {
+                  "from": "海音ホテル <front@umine-hotel.example>",
+                  "time": "2026-12-08 16:20",
+                  "complete": true,
+                  "text": "已为您安排 1 月 2 日 14:30 那霸机场到酒店的接送车。时间有变请直接回复本邮件。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "",
+            "result": {
+              "status": "found",
+              "timeZone": "Asia/Tokyo",
+              "searchedAccounts": ["me@mail.example"],
+              "mails": [
+                {
+                  "account": "me@mail.example",
+                  "threadId": "t-flight",
+                  "from": "Sora Air <notice@soraair.example>",
+                  "time": "2026-12-21 09:03",
+                  "subject": "航班时刻变更",
+                  "opening": "1 月 2 日 SR305 羽田—那霸：原定 14:00 到达，改为 17:40 到达。票继续有效，不用办理手续。"
+                },
+                {
+                  "account": "me@mail.example",
+                  "threadId": "t-hotel",
+                  "from": "海音ホテル <front@umine-hotel.example>",
+                  "time": "2026-12-08 16:20",
+                  "subject": "1 月 2 日机场接送",
+                  "opening": "已为您安排 1 月 2 日 14:30 那霸机场到酒店的接送车。时间有变请直接回复本邮件。"
+                }
+              ]
+            }
+          }
+        ]
+      },
       "expect": {
         "speak": true,
         "draftTo": "front@umine-hotel.example"
