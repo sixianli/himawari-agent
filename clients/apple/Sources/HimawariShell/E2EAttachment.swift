@@ -9,7 +9,8 @@ import UniformTypeIdentifiers
 enum E2EAttachment {
     static let bytesVariable = "HIMAWARI_E2E_ATTACH_BYTES"
     static let nameVariable = "HIMAWARI_E2E_ATTACH_NAME"
-    static let launched = requested()
+    static let screenshotVariable = "HIMAWARI_E2E_SCREENSHOT_BYTES"
+    static let launched = requested() + requestedScreenshot()
 
     static func requested(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> [ChatAttachment] {
         guard let raw = environment[bytesVariable], let bytes = Int(raw), bytes > 0,
@@ -17,13 +18,19 @@ enum E2EAttachment {
         else { return [] }
         let name = environment[nameVariable] ?? "e2e-attachment.md"
         let id = "e2e-attachment-\(bytes)"
-        #if os(iOS)
-        if UTType(filenameExtension: URL(fileURLWithPath: name).pathExtension) == .png {
-            return screenshot(bytes: bytes).flatMap { AttachReader.image(data: $0, name: name, id: id) }.map { [$0] } ?? []
-        }
-        #endif
         guard let kept = try? shelf.keep(content(bytes: bytes), named: name, id: id) else { return [] }
         return [ChatAttachment(id: id, name: name, content: .file(kept), originalBytes: bytes)]
+    }
+
+    static func requestedScreenshot(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> [ChatAttachment] {
+        #if os(iOS)
+        guard let bytes = environment[screenshotVariable].flatMap(Int.init), let data = screenshot(bytes: bytes),
+              let photo = AttachReader.image(data: data, name: "screenshot-e2e.png", id: "e2e-screenshot-\(bytes)")
+        else { return [] }
+        return [photo]
+        #else
+        return []
+        #endif
     }
 
     static func content(bytes: Int) -> Data {

@@ -172,6 +172,9 @@
 "chat.file.placed" = "%@ · On your computer. Himawari can read all of it";
 "chat.file.notPlaced" = "%@ · Received, but not on your computer yet, so Himawari can't read it this time";
 "chat.file.progress" = "Upload progress";
+"chat.photo.sent" = "Sent %@";
+"chat.photo.paused" = "Interrupted after %@. Picking up from here";
+"chat.photo.offline" = "Connection lost after %@. It picks up once you're back online";
 "browser.live.title" = "Himawari's browser";
 "browser.live.close" = "Close the browser view";
 "browser.live.open" = "Watch Himawari's browser";

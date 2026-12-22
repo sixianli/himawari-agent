@@ -299,7 +299,7 @@ import Testing
             threadId: "T",
             images: Shrinker()
         ) { id, stage in stages.add(id, stage) }
-        #expect(stages.all == [.uploading(received: 0, total: 15), .uploading(received: 3, total: 15), .uploading(received: 3, total: 15), .uploading(received: 15, total: 15), .done(total: 15, placed: true)])
+        #expect(stages.all == [.uploading(received: 0, total: 15), .uploading(received: 0, total: 15), .uploading(received: 3, total: 15), .uploading(received: 3, total: 15), .uploading(received: 15, total: 15), .done(total: 15, placed: true)])
         #expect(composed == "<file name=\"照片\" ref=\"payload:img\" bytes=\"12\" kind=\"image\" original=\"payload:heic\"/>")
         let begin = try JSONSerialization.jsonObject(with: try #require(exchange.requests[4].httpBody)) as? [String: Any]
         #expect(begin?["requestId"] as? String == "R-0-original")
@@ -390,6 +390,9 @@ import Testing
     @Test func sizesReadLikeTheServerCardAndThePrototype() {
         #expect(ChatFileSize.text(209_715_200) == "200 MB")
         #expect(ChatFileSize.text(2_537_652).hasPrefix("2.4"))
+        #expect(ChatFileSize.pair(1_258_291, of: 2_516_582) == "1.2 / 2.4 MB")
+        #expect(ChatFileSize.pair(0, of: 2_516_582) == "0 / 2.4 MB")
+        #expect(ChatFileSize.pair(131_072, of: 524_288) == "128 / 512 KB")
     }
 
     @Test func aPhotoWithoutAKnownOriginalSizeReportsTheBytesItWasPickedWith() async throws {

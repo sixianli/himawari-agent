@@ -449,6 +449,10 @@ public enum DesignTokens {
         public static let tableCellPaddingVertical: CGFloat = 10
         public static let tableCellPaddingHorizontal: CGFloat = 14
         public static let tableFontSize: CGFloat = 15
+        public static let uploadRingSize: CGFloat = 38
+        public static let uploadRingStroke: CGFloat = 3
+        public static let uploadTrackOpacity: CGFloat = 0.35
+        public static let uploadVeilOpacity: CGFloat = 0.42
         public static let whyCardRadius: CGFloat = 12
         public static let whyCollapseDelayMs: CGFloat = 450
     }

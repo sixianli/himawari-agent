@@ -97,6 +97,18 @@ public enum ChatFileSize {
         formatter.allowedUnits = [.useKB, .useMB, .useGB]
         return formatter.string(fromByteCount: Int64(bytes))
     }
+
+    public static func pair(_ part: Int, of whole: Int) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .binary
+        formatter.allowedUnits = whole < megabyte ? .useKB : .useMB
+        formatter.allowsNonnumericFormatting = false
+        let size = formatter.string(fromByteCount: Int64(whole))
+        formatter.includesUnit = false
+        return "\(formatter.string(fromByteCount: Int64(part))) / \(size)"
+    }
+
+    private static let megabyte = 1024 * 1024
 }
 
 public struct ChatFileShelf: Sendable {

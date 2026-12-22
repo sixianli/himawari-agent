@@ -193,21 +193,27 @@ extension DeviceAPI {
         for file in attachments.compactMap(\.file) {
             if let problem = ChatAttachmentPlanner.fileProblem(bytes: file.count, limits: limits) { throw problem }
         }
+        var pictures: [Int: PreparedPicture] = [:]
+        for (index, attachment) in attachments.enumerated() {
+            guard case let .image(data, _, original) = attachment.content else { continue }
+            let picture = try Self.prepare(data, original: original, limits: limits, images: images)
+            pictures[index] = picture
+            progress(attachment.id, .uploading(received: 0, total: picture.total))
+        }
         var tags: [MessageAttachment] = []
         for (index, attachment) in attachments.enumerated() {
             let fileRequestId = Self.attachmentRequestId(requestId, index: index)
             do {
                 switch attachment.content {
-                case let .image(data, _, original):
+                case let .image(data, _, _):
+                    guard let picture = pictures[index] else { continue }
                     let id = attachment.id
                     tags.append(try await composeImage(
                         attachment,
-                        data: data,
-                        original: original,
+                        picture: picture,
+                        pickedBytes: attachment.originalBytes ?? data.count,
                         requestId: fileRequestId,
-                        threadId: threadId,
-                        limits: limits,
-                        images: images
+                        threadId: threadId
                     ) { stage in
                         progress(id, stage)
                     })
@@ -244,38 +250,43 @@ extension DeviceAPI {
         (400..<500).contains(status) && status != 408 && status != 429
     }
 
+    private struct PreparedPicture {
+        let shown: Data
+        let original: ChatFileOnDisk?
+        var total: Int { shown.count + (original?.count ?? 0) }
+    }
+
+    private static func prepare(_ data: Data, original: ChatFileOnDisk?, limits: AttachmentLimits, images: ImageFitting?) throws -> PreparedPicture {
+        guard let limit = limits.fileBytes else { throw ChatAttachmentProblem.serverOutdated }
+        let kept = original.flatMap { $0.count <= limit ? $0 : nil }
+        let budget = ChatAttachmentPlanner.imageBudget(limits)
+        if data.count <= budget { return PreparedPicture(shown: data, original: kept) }
+        guard let fitted = images?.fit(data, maxBytes: budget), fitted.data.count <= budget else { throw ChatAttachmentProblem.tooLarge }
+        return PreparedPicture(shown: fitted.data, original: kept)
+    }
+
     private func composeImage(
         _ attachment: ChatAttachment,
-        data: Data,
-        original: ChatFileOnDisk?,
+        picture: PreparedPicture,
+        pickedBytes: Int,
         requestId: String,
         threadId: String,
-        limits: AttachmentLimits,
-        images: ImageFitting?,
         progress: @Sendable (ChatFileStage) -> Void
     ) async throws -> MessageAttachment {
-        guard let limit = limits.fileBytes else { throw ChatAttachmentProblem.serverOutdated }
-        var payload = data
-        let budget = ChatAttachmentPlanner.imageBudget(limits)
-        if data.count > budget {
-            guard let fitted = images?.fit(data, maxBytes: budget), fitted.data.count <= budget else { throw ChatAttachmentProblem.tooLarge }
-            payload = fitted.data
-        }
-        let kept = original.flatMap { $0.count <= limit ? $0 : nil }
-        let seen = payload.count
-        let total = seen + (kept?.count ?? 0)
-        let shown = try await uploadImage(payload, name: attachment.name, requestId: requestId, threadId: threadId) { stage in
+        let seen = picture.shown.count
+        let total = picture.total
+        let shown = try await uploadImage(picture.shown, name: attachment.name, requestId: requestId, threadId: threadId) { stage in
             if case let .uploading(received, _) = stage { progress(.uploading(received: received, total: total)) }
         }
-        guard let kept else {
+        guard let original = picture.original else {
             progress(.done(total: total, placed: true))
-            return MessageAttachment(name: attachment.name, ref: shown.ref, bytes: attachment.originalBytes ?? data.count, kind: .image)
+            return MessageAttachment(name: attachment.name, ref: shown.ref, bytes: pickedBytes, kind: .image)
         }
-        let name = URL(fileURLWithPath: kept.path).lastPathComponent
-        let saved = try await uploadFile(kept, name: name, requestId: "\(requestId)-original", threadId: threadId) { stage in
+        let name = URL(fileURLWithPath: original.path).lastPathComponent
+        let saved = try await uploadFile(original, name: name, requestId: "\(requestId)-original", threadId: threadId) { stage in
             if case let .uploading(received, _) = stage { progress(.uploading(received: seen + received, total: total)) }
         }
         progress(.done(total: total, placed: true))
-        return MessageAttachment(name: attachment.name, ref: shown.ref, bytes: kept.count, kind: .image, original: saved.original)
+        return MessageAttachment(name: attachment.name, ref: shown.ref, bytes: original.count, kind: .image, original: saved.original)
     }
 }

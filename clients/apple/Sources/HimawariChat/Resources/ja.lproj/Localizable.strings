@@ -172,6 +172,9 @@
 "chat.file.placed" = "%@ · あなたのコンピュータに置きました。Himawari が全部読めます";
 "chat.file.notPlaced" = "%@ · 受け取りましたが、まだコンピュータに置けていないため今回は読めません";
 "chat.file.progress" = "アップロードの進み具合";
+"chat.photo.sent" = "%@ 送信済み";
+"chat.photo.paused" = "途中で止まりました（%@ 送信済み）。すぐ続きを送ります";
+"chat.photo.offline" = "接続が切れました（%@ 送信済み）。つながったら続きを送ります";
 "browser.live.title" = "Himawari のブラウザ";
 "browser.live.close" = "画面を閉じる";
 "browser.live.open" = "Himawari のブラウザ画面を見る";

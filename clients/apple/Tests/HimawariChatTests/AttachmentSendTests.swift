@@ -202,6 +202,23 @@ struct AttachmentSendTests {
         #expect(!FileManager.default.fileExists(atPath: kept.path))
     }
 
+    @Test func theLineUnderAPhotoAddsUpEveryPhotoAndSaysWhyItStopped() {
+        let text = "看看\n\n<file name=\"一\" ref=\"local:A\" bytes=\"9\" kind=\"image\"/>\n\n<file name=\"二\" ref=\"local:B\" bytes=\"9\" kind=\"image\"/>"
+        let megabyte = 1024 * 1024
+        func upload(_ stages: [String: ChatFileStage], paused: Bool = false) -> PhotoUpload? {
+            PhotoUpload.all(in: text) { ref in ChatFileStatus(stage: stages[ref], paused: paused) }
+        }
+        let half = upload(["local:A": .done(total: megabyte, placed: true), "local:B": .uploading(received: megabyte, total: 3 * megabyte)])
+        #expect(half?.fraction == 0.5)
+        #expect(half?.line(online: true) == L.format("chat.photo.sent", "2 / 4 MB"))
+        let stopped = upload(["local:A": .uploading(received: megabyte, total: 2 * megabyte)], paused: true)
+        #expect(stopped?.line(online: false) == L.format("chat.photo.offline", "1 MB"))
+        #expect(stopped?.line(online: true) == L.format("chat.photo.paused", "1 MB"))
+        #expect(upload([:]) == nil)
+        #expect(upload(["local:A": .done(total: megabyte, placed: true), "local:B": .uploading(received: megabyte, total: megabyte)]) == nil)
+        #expect(PhotoUpload.all(in: "<file name=\"a.pdf\" ref=\"local:C\" bytes=\"9\" kind=\"pdf\"/>") { _ in ChatFileStatus(stage: .uploading(received: 1, total: 9), paused: false) } == nil)
+    }
+
     @Test func aFileOverTheServerLimitIsTakenBackOutWithBothSizes() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("himawari-\(UUID().uuidString)")
         let shelf = ChatFileShelf(directory: folder)
