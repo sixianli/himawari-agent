@@ -115,9 +115,21 @@ public enum ChatFont {
     #endif
 
     static func platform(size: CGFloat, semibold: Bool, choice: ChatFontChoice, script: ChatScript) -> PlatformFont {
-        let key = "\(size)|\(semibold)|\(choice.stored)|\(script.rawValue)"
+        cached("\(size)|\(semibold)|\(choice.stored)|\(script.rawValue)") {
+            build(size: size, semibold: semibold, choice: choice, script: script, styled: nil)
+        }
+    }
+
+    @MainActor
+    static func platform(size: CGFloat, semibold: Bool, choice: ChatFontChoice, script: ChatScript, following style: ChatTextStyle) -> PlatformFont {
+        cached("\(size)|\(semibold)|\(choice.stored)|\(script.rawValue)|\(style.style)|\(style.textSize)|\(style.boldText)") {
+            build(size: size, semibold: semibold, choice: choice, script: script, styled: style.descriptor(semibold: semibold))
+        }
+    }
+
+    private static func cached(_ key: String, _ build: () -> PlatformFont) -> PlatformFont {
         if let font = madeLock.withLock({ made[key] }) { return font }
-        let font = build(size: size, semibold: semibold, choice: choice, script: script)
+        let font = build()
         madeLock.withLock { made[key] = font }
         return font
     }
@@ -134,34 +146,37 @@ public enum ChatFont {
         return !descriptor.matchingFontDescriptors(withMandatoryKeys: [.family]).isEmpty
     }
 
-    private static func build(size: CGFloat, semibold: Bool, choice: ChatFontChoice, script: ChatScript) -> PlatformFont {
+    private static func build(size: CGFloat, semibold: Bool, choice: ChatFontChoice, script: ChatScript, styled: PlatformFontDescriptor?) -> PlatformFont {
         let weight: PlatformFont.Weight = semibold ? .semibold : .regular
         let system = PlatformFont.systemFont(ofSize: size, weight: weight)
         #if DEBUG && canImport(UIKit)
         if AnswerFontBench.systemFont { return system }
         #endif
+        let systemDescriptor = styled ?? system.fontDescriptor
+        var drawnSize = styled == nil ? size : 0
         let latin: PlatformFontDescriptor
         var cascade: [Any] = []
         switch choice {
         case .system:
-            latin = system.fontDescriptor
+            latin = systemDescriptor
         case .serif:
             _ = registered
-            latin = system.fontDescriptor.withDesign(.serif) ?? system.fontDescriptor
+            latin = systemDescriptor.withDesign(.serif) ?? systemDescriptor
             cascade.append(PlatformFontDescriptor(name: serifName(for: script, semibold: semibold), size: size))
         case let .family(name):
             if familyExists(name) {
                 latin = PlatformFontDescriptor(fontAttributes: [.family: name, .traits: [PlatformFontDescriptor.TraitKey.weight: weight.rawValue]])
+                drawnSize = size
             } else {
-                latin = system.fontDescriptor
+                latin = systemDescriptor
             }
         }
         cascade += systemCascade(for: system, script: script)
         let descriptor = latin.addingAttributes([.cascadeList: cascade])
         #if canImport(UIKit)
-        return UIFont(descriptor: descriptor, size: size)
+        return UIFont(descriptor: descriptor, size: drawnSize)
         #else
-        return NSFont(descriptor: descriptor, size: size) ?? system
+        return NSFont(descriptor: descriptor, size: drawnSize) ?? system
         #endif
     }
 
@@ -176,20 +191,55 @@ public enum AnswerFontBench {
 }
 #endif
 
+struct ChatTextStyle {
+    let style: Font.TextStyle
+    let textSize: DynamicTypeSize
+    let boldText: Bool
+
+    init?(_ token: TypeToken, textSize: DynamicTypeSize, boldText: Bool) {
+        guard let style = token.textStyle else { return nil }
+        self.style = style
+        self.textSize = textSize
+        self.boldText = boldText
+    }
+
+    @MainActor
+    func descriptor(semibold: Bool) -> PlatformFontDescriptor? {
+        #if os(iOS)
+        let traits = UITraitCollection { traits in
+            traits.preferredContentSizeCategory = UIContentSizeCategory(textSize)
+            traits.legibilityWeight = boldText ? .bold : .regular
+        }
+        let regular = UIFontDescriptor.preferredFontDescriptor(withTextStyle: TextScale.uiStyle(style), compatibleWith: traits)
+        return semibold ? regular.withSymbolicTraits(.traitBold) : regular
+        #else
+        return nil
+        #endif
+    }
+}
+
 struct ChatType: ViewModifier {
     let token: TypeToken
     let semibold: Bool
     let script: ChatScript
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.legibilityWeight) private var legibilityWeight
     @Environment(\.chatFont) private var choice
 
     func body(content: Content) -> some View {
-        let ratio = TextScale.ratio(for: dynamicTypeSize, style: .body)
+        let ratio = TextScale.ratio(for: dynamicTypeSize, style: token.textStyle)
         content
-            .font(Font(ChatFont.make(size: token.size * ratio, semibold: semibold, choice: choice, script: script)))
+            .font(Font(font(size: token.size * ratio) as CTFont))
             .tracking(token.tracking)
             .typesettingLanguage(Locale.Language(identifier: ChatFont.fullWidthPunctuationTypesetting))
             .hmLineHeight(token.lineHeight.map { $0 * ratio })
+    }
+
+    private func font(size: CGFloat) -> PlatformFont {
+        guard let style = ChatTextStyle(token, textSize: dynamicTypeSize, boldText: legibilityWeight == .bold) else {
+            return ChatFont.platform(size: size, semibold: semibold, choice: choice, script: script)
+        }
+        return ChatFont.platform(size: size, semibold: semibold, choice: choice, script: script, following: style)
     }
 }
 
