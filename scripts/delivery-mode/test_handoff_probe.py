@@ -195,7 +195,14 @@ class SlowestWaitTest(unittest.TestCase):
         samples = [{'kind': 'stream', 'event': 'open', 'at': 0.0}, {'kind': 'request', 'start': 1.0, 'end': 1.1, 'ok': True}, {'kind': 'request', 'start': 5.0, 'end': 5.0 + grace + 0.5, 'ok': True}, {'kind': 'request', 'start': 6.0, 'end': 6.0 + grace, 'ok': True}, {'kind': 'probe', 'event': 'stop', 'at': 20.0}]
         summary = probe.summarize(samples, grace)
         self.assertEqual((summary['slowestWaitStartedAt'], summary['waitsOverGrace']), (5.0, 2))
-        self.assertIn('request-wait', summary['over'])
+        self.assertEqual((summary['over'], summary['recordedOnly']), ([], ['request-wait']))
+
+    def test_run_50551794656_a_handover_that_held_one_request_for_3_58_seconds_does_not_block_the_deploy(self):
+        grace = app_grace()
+        samples = [{'kind': 'stream', 'event': 'open', 'at': 0.0}, {'kind': 'request', 'start': 1.0, 'end': 4.58, 'ok': True}, {'kind': 'request', 'start': 5.0, 'end': 5.01, 'ok': True}, {'kind': 'probe', 'event': 'stop', 'at': 10.0}]
+        summary = probe.summarize(samples, grace)
+        self.assertEqual(summary['over'], [])
+        self.assertEqual(summary['maxWaitSeconds'], 3.58)
 
 
 class RealDeployTest(unittest.TestCase):
