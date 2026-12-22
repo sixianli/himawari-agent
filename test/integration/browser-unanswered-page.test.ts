@@ -33,6 +33,7 @@ const PAGES: Readonly<Record<string, string>> = {
     <form method="post" action="/order"><input aria-label="Note"></form>
     <form method="post" action="/sign-in"><input aria-label="Account"></form>`,
   "/framed": `<title>framed</title><p>outer words</p><iframe src="/never"></iframe>`,
+  "/dead-script": `<title>dead script</title><p>what the page says</p><button>Order</button><script src="/never"></script>`,
   "/slow": "<title>slow</title><p>slow words</p>",
   "/fine": "<title>fine</title><p>fine words</p>",
 };
@@ -186,6 +187,24 @@ describe("a page that answers late or never", () => {
       expect(read).toMatchObject({ ok: true, page: { title: "fine" } });
       expect(read.text).toMatch(/fine words/);
       expect(await step({ action: "screenshot" })).toMatchObject({ ok: true });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261220-qou7] shows what a page already says when one of its scripts never answers",
+    async () => {
+      const opened = await step({ action: "open", url: `${SITE}/dead-script` });
+      expect(opened).toMatchObject({ ok: true, page: { title: "dead script" } });
+      expect(opened.text).toMatch(/what the page says/);
+      expect(opened.text).toMatch(/button "Order"/);
+      expect(opened.text).toMatch(
+        /has not finished loading \(waiting for errands\.invalid script\)/,
+      );
+      expect(opened.unfinished).toBeUndefined();
+      const fine = await step({ action: "open", url: `${SITE}/fine` });
+      expect(fine).toMatchObject({ ok: true, page: { title: "fine" } });
+      expect(fine.text).not.toMatch(/has not finished loading/);
     },
     CALL_MS,
   );
