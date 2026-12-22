@@ -18,6 +18,7 @@ import {
   pendingCount,
   refOf,
   respond,
+  stepFinding,
 } from "../fixtures/browser-tool-harness.ts";
 import {
   AGENT_ID,
@@ -174,6 +175,7 @@ afterAll(async () => {
 }, CALL_MS);
 
 beforeEach(() => {
+  stepFinding.of = () => ({ confirmed: false, outsideEffect: "none" });
   requested = [];
   fetched = [];
   judged = [];
@@ -320,7 +322,7 @@ describe("[ADR-0376] what leaves for a website is checked first", () => {
       };
       await run(browse({ action: "press", key: "检" }), history);
       expect(judged.at(-1)).toMatchObject({ outgoing: { content: "检" }, earlier: ["体"] });
-      await respond(await pending(), "denied");
+      expect(await pendingCount()).toBe(0);
       const insisted = browse(type);
       expect(await run(insisted)).toMatchObject({ outcome: "awaiting_approval" });
       await respond(await pending(), "approved");

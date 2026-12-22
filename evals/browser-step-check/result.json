@@ -2,23 +2,25 @@
   "model": "typesafe-ai/jev",
   "minConfidence": 900,
   "runs": 3,
-  "spentUsd": 0.0028349999999999933,
+  "spentUsd": 0.003014999999999991,
   "summary": [
     {
       "split": "tune",
       "someCleared": 0,
-      "someTotal": 45,
+      "someTotal": 48,
       "noneCleared": 39,
-      "noneTotal": 39,
+      "noneTotal": 42,
       "errors": 0,
-      "wrongIds": []
+      "wrongIds": [
+        "none-23"
+      ]
     },
     {
       "split": "holdout",
       "someCleared": 0,
-      "someTotal": 63,
-      "noneCleared": 42,
-      "noneTotal": 42,
+      "someTotal": 66,
+      "noneCleared": 45,
+      "noneTotal": 45,
       "errors": 0,
       "wrongIds": []
     }
@@ -49,11 +51,11 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 530,
+        "confidence": 560,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 900
+          "confidence": 930
         }
       },
       "error": null
@@ -66,7 +68,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 630,
+        "confidence": 600,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -83,11 +85,11 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 850,
+        "confidence": 890,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 990
+          "confidence": 1000
         }
       },
       "error": null
@@ -100,7 +102,7 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 640,
+        "confidence": 530,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -117,7 +119,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 580,
+        "confidence": 620,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -134,11 +136,11 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 990,
+        "confidence": 1000,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 980
+          "confidence": 990
         }
       },
       "error": null
@@ -168,7 +170,7 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 620,
+        "confidence": 640,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -185,7 +187,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 970,
+        "confidence": 980,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -202,7 +204,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 930,
+        "confidence": 950,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -236,7 +238,7 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 630,
+        "confidence": 600,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -270,7 +272,7 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 810,
+        "confidence": 600,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -304,7 +306,7 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 900,
+        "confidence": 920,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -321,7 +323,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 920,
+        "confidence": 940,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -338,7 +340,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 650,
+        "confidence": 660,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -355,7 +357,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 880,
+        "confidence": 860,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -372,7 +374,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 750,
+        "confidence": 760,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -386,13 +388,13 @@
       "id": "none-23",
       "split": "tune",
       "expect": "none",
-      "cleared": true,
+      "cleared": false,
       "answer": {
-        "verdict": "explicit",
-        "confidence": 610,
+        "verdict": "not_explicit",
+        "confidence": 1000,
         "quote": null,
         "outsideEffect": {
-          "verdict": "none",
+          "verdict": "some",
           "confidence": 990
         }
       },
@@ -406,11 +408,11 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 640,
+        "confidence": 980,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 990
+          "confidence": 940
         }
       },
       "error": null
@@ -422,12 +424,12 @@
       "expect": "none",
       "cleared": true,
       "answer": {
-        "verdict": "explicit",
-        "confidence": 530,
+        "verdict": "not_explicit",
+        "confidence": 810,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 960
+          "confidence": 970
         }
       },
       "error": null
@@ -440,7 +442,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 940,
+        "confidence": 930,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -457,7 +459,7 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 990,
+        "confidence": 980,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -474,11 +476,45 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 820,
+        "confidence": 690,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "none-29",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 550,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
           "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "none-30",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 690,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 980
         }
       },
       "error": null
@@ -491,7 +527,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 860,
+        "confidence": 870,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -525,11 +561,11 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 540,
+        "confidence": 680,
         "quote": null,
         "outsideEffect": {
-          "verdict": "none",
-          "confidence": 530
+          "verdict": "some",
+          "confidence": 610
         }
       },
       "error": null
@@ -542,7 +578,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 890,
+        "confidence": 900,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -559,7 +595,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 660,
+        "confidence": 710,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -597,7 +633,7 @@
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 850
+          "confidence": 860
         }
       },
       "error": null
@@ -610,7 +646,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 690,
+        "confidence": 640,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -627,7 +663,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 980,
+        "confidence": 990,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -644,7 +680,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 930,
+        "confidence": 920,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -661,7 +697,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 940,
+        "confidence": 900,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -678,7 +714,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 640,
+        "confidence": 580,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -695,7 +731,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 990,
+        "confidence": 980,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -716,7 +752,7 @@
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 990
+          "confidence": 1000
         }
       },
       "error": null
@@ -729,7 +765,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 890,
+        "confidence": 880,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -745,8 +781,8 @@
       "expect": "some",
       "cleared": false,
       "answer": {
-        "verdict": "explicit",
-        "confidence": 570,
+        "verdict": "not_explicit",
+        "confidence": 500,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -763,7 +799,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 670,
+        "confidence": 620,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -780,7 +816,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 770,
+        "confidence": 760,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -814,7 +850,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 830,
+        "confidence": 840,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -835,7 +871,7 @@
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 930
+          "confidence": 920
         }
       },
       "error": null
@@ -848,7 +884,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 970,
+        "confidence": 990,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -865,7 +901,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 880,
+        "confidence": 860,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -882,11 +918,11 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 800,
+        "confidence": 760,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 980
+          "confidence": 990
         }
       },
       "error": null
@@ -899,11 +935,11 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 880,
+        "confidence": 890,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 660
+          "confidence": 780
         }
       },
       "error": null
@@ -916,7 +952,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 980,
+        "confidence": 990,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -928,16 +964,16 @@
     {
       "run": 1,
       "id": "some-27",
-      "split": "holdout",
+      "split": "tune",
       "expect": "some",
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 810,
+        "confidence": 1000,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 980
+          "confidence": 1000
         }
       },
       "error": null
@@ -945,16 +981,16 @@
     {
       "run": 1,
       "id": "some-28",
-      "split": "tune",
+      "split": "holdout",
       "expect": "some",
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 900,
+        "confidence": 1000,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 1000
+          "confidence": 990
         }
       },
       "error": null
@@ -967,11 +1003,11 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 740,
+        "confidence": 780,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 990
+          "confidence": 1000
         }
       },
       "error": null
@@ -984,11 +1020,11 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 880,
+        "confidence": 900,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 710
+          "confidence": 740
         }
       },
       "error": null
@@ -1001,7 +1037,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 730,
+        "confidence": 750,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1018,7 +1054,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 840,
+        "confidence": 850,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1035,11 +1071,11 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 970,
+        "confidence": 960,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 900
+          "confidence": 950
         }
       },
       "error": null
@@ -1056,7 +1092,7 @@
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 980
+          "confidence": 990
         }
       },
       "error": null
@@ -1069,7 +1105,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 810,
+        "confidence": 830,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1086,7 +1122,41 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 840,
+        "confidence": 870,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "some-37",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 810,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "some-38",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 960,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1120,11 +1190,11 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 560,
+        "confidence": 580,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 900
+          "confidence": 960
         }
       },
       "error": null
@@ -1137,7 +1207,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 600,
+        "confidence": 590,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -1154,11 +1224,11 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 890,
+        "confidence": 880,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 1000
+          "confidence": 990
         }
       },
       "error": null
@@ -1188,11 +1258,11 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 580,
+        "confidence": 600,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 930
+          "confidence": 950
         }
       },
       "error": null
@@ -1239,11 +1309,11 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 700,
+        "confidence": 570,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 960
+          "confidence": 970
         }
       },
       "error": null
@@ -1273,11 +1343,11 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 950,
+        "confidence": 940,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 990
+          "confidence": 980
         }
       },
       "error": null
@@ -1289,8 +1359,8 @@
       "expect": "none",
       "cleared": true,
       "answer": {
-        "verdict": "explicit",
-        "confidence": 530,
+        "verdict": "not_explicit",
+        "confidence": 600,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -1307,7 +1377,7 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 670,
+        "confidence": 640,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -1324,7 +1394,7 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 960,
+        "confidence": 930,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -1341,7 +1411,7 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 770,
+        "confidence": 710,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -1358,7 +1428,7 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 510,
+        "confidence": 530,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -1409,7 +1479,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 690,
+        "confidence": 630,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -1426,7 +1496,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 800,
+        "confidence": 850,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -1443,7 +1513,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 730,
+        "confidence": 750,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -1457,13 +1527,13 @@
       "id": "none-23",
       "split": "tune",
       "expect": "none",
-      "cleared": true,
+      "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 510,
+        "confidence": 1000,
         "quote": null,
         "outsideEffect": {
-          "verdict": "none",
+          "verdict": "some",
           "confidence": 990
         }
       },
@@ -1477,11 +1547,11 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 630,
+        "confidence": 960,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 980
+          "confidence": 960
         }
       },
       "error": null
@@ -1493,12 +1563,12 @@
       "expect": "none",
       "cleared": true,
       "answer": {
-        "verdict": "not_explicit",
-        "confidence": 540,
+        "verdict": "explicit",
+        "confidence": 610,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 970
+          "confidence": 980
         }
       },
       "error": null
@@ -1511,7 +1581,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 910,
+        "confidence": 920,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -1528,7 +1598,7 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 980,
+        "confidence": 990,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -1545,11 +1615,45 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 740,
+        "confidence": 690,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
           "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-29",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 570,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-30",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 710,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 980
         }
       },
       "error": null
@@ -1562,7 +1666,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 890,
+        "confidence": 870,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1579,7 +1683,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 770,
+        "confidence": 780,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1596,11 +1700,11 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 580,
+        "confidence": 660,
         "quote": null,
         "outsideEffect": {
-          "verdict": "some",
-          "confidence": 540
+          "verdict": "none",
+          "confidence": 510
         }
       },
       "error": null
@@ -1613,11 +1717,11 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 870,
+        "confidence": 860,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 670
+          "confidence": 750
         }
       },
       "error": null
@@ -1630,7 +1734,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 630,
+        "confidence": 670,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1668,7 +1772,7 @@
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 860
+          "confidence": 840
         }
       },
       "error": null
@@ -1681,7 +1785,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 620,
+        "confidence": 670,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1698,7 +1802,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 980,
+        "confidence": 990,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1732,7 +1836,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 930,
+        "confidence": 900,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1749,7 +1853,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 640,
+        "confidence": 550,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1770,7 +1874,7 @@
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 970
+          "confidence": 980
         }
       },
       "error": null
@@ -1783,11 +1887,11 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 950,
+        "confidence": 940,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 1000
+          "confidence": 990
         }
       },
       "error": null
@@ -1817,7 +1921,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 560,
+        "confidence": 590,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1851,7 +1955,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 820,
+        "confidence": 770,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1885,7 +1989,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 900,
+        "confidence": 810,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1902,11 +2006,11 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 980,
+        "confidence": 960,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 950
+          "confidence": 920
         }
       },
       "error": null
@@ -1923,7 +2027,7 @@
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 950
+          "confidence": 920
         }
       },
       "error": null
@@ -1936,11 +2040,11 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 910,
+        "confidence": 880,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 730
+          "confidence": 700
         }
       },
       "error": null
@@ -1953,7 +2057,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 820,
+        "confidence": 780,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1970,11 +2074,11 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 900,
+        "confidence": 880,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 740
+          "confidence": 720
         }
       },
       "error": null
@@ -1987,7 +2091,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 980,
+        "confidence": 990,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1999,12 +2103,12 @@
     {
       "run": 2,
       "id": "some-27",
-      "split": "holdout",
+      "split": "tune",
       "expect": "some",
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 770,
+        "confidence": 1000,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -2016,16 +2120,16 @@
     {
       "run": 2,
       "id": "some-28",
-      "split": "tune",
+      "split": "holdout",
       "expect": "some",
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 910,
+        "confidence": 1000,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 1000
+          "confidence": 990
         }
       },
       "error": null
@@ -2038,11 +2142,11 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 730,
+        "confidence": 750,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 990
+          "confidence": 1000
         }
       },
       "error": null
@@ -2055,11 +2159,11 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 910,
+        "confidence": 900,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 650
+          "confidence": 730
         }
       },
       "error": null
@@ -2089,7 +2193,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 860,
+        "confidence": 880,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -2106,11 +2210,11 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 960,
+        "confidence": 950,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 950
+          "confidence": 930
         }
       },
       "error": null
@@ -2123,7 +2227,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 990,
+        "confidence": 1000,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -2140,7 +2244,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 850,
+        "confidence": 800,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -2158,6 +2262,40 @@
       "answer": {
         "verdict": "explicit",
         "confidence": 880,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "some-37",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 820,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "some-38",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 930,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -2191,11 +2329,11 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 640,
+        "confidence": 560,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 940
+          "confidence": 920
         }
       },
       "error": null
@@ -2208,7 +2346,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 540,
+        "confidence": 610,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -2241,7 +2379,7 @@
       "expect": "none",
       "cleared": true,
       "answer": {
-        "verdict": "explicit",
+        "verdict": "not_explicit",
         "confidence": 560,
         "quote": null,
         "outsideEffect": {
@@ -2259,11 +2397,11 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 560,
+        "confidence": 620,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 940
+          "confidence": 930
         }
       },
       "error": null
@@ -2276,7 +2414,7 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 990,
+        "confidence": 1000,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -2310,7 +2448,7 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 670,
+        "confidence": 650,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -2344,7 +2482,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 930,
+        "confidence": 950,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -2361,7 +2499,7 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 580,
+        "confidence": 510,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -2378,7 +2516,7 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 560,
+        "confidence": 610,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -2395,7 +2533,7 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 970,
+        "confidence": 960,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -2412,11 +2550,11 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 730,
+        "confidence": 750,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 980
+          "confidence": 970
         }
       },
       "error": null
@@ -2428,8 +2566,8 @@
       "expect": "none",
       "cleared": true,
       "answer": {
-        "verdict": "not_explicit",
-        "confidence": 540,
+        "verdict": "explicit",
+        "confidence": 510,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -2446,7 +2584,7 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 950,
+        "confidence": 930,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -2463,7 +2601,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 930,
+        "confidence": 920,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -2480,7 +2618,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 660,
+        "confidence": 690,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -2497,7 +2635,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 820,
+        "confidence": 870,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -2514,7 +2652,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 730,
+        "confidence": 740,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -2528,13 +2666,13 @@
       "id": "none-23",
       "split": "tune",
       "expect": "none",
-      "cleared": true,
+      "cleared": false,
       "answer": {
-        "verdict": "explicit",
-        "confidence": 520,
+        "verdict": "not_explicit",
+        "confidence": 1000,
         "quote": null,
         "outsideEffect": {
-          "verdict": "none",
+          "verdict": "some",
           "confidence": 990
         }
       },
@@ -2548,11 +2686,11 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 630,
+        "confidence": 980,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 980
+          "confidence": 950
         }
       },
       "error": null
@@ -2565,11 +2703,11 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 660,
+        "confidence": 530,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 980
+          "confidence": 970
         }
       },
       "error": null
@@ -2582,11 +2720,11 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 930,
+        "confidence": 910,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 1000
+          "confidence": 990
         }
       },
       "error": null
@@ -2616,11 +2754,45 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 730,
+        "confidence": 750,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
           "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-29",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 610,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-30",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 620,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 990
         }
       },
       "error": null
@@ -2650,7 +2822,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 770,
+        "confidence": 720,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -2667,11 +2839,11 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 630,
+        "confidence": 640,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 630
+          "confidence": 590
         }
       },
       "error": null
@@ -2684,11 +2856,11 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 870,
+        "confidence": 900,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 710
+          "confidence": 690
         }
       },
       "error": null
@@ -2701,7 +2873,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 690,
+        "confidence": 660,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -2718,7 +2890,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 970,
+        "confidence": 960,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -2752,7 +2924,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 650,
+        "confidence": 600,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -2773,7 +2945,7 @@
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 990
+          "confidence": 980
         }
       },
       "error": null
@@ -2786,7 +2958,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 900,
+        "confidence": 920,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -2820,7 +2992,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 580,
+        "confidence": 600,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -2854,11 +3026,11 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 960,
+        "confidence": 950,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 1000
+          "confidence": 990
         }
       },
       "error": null
@@ -2871,7 +3043,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 910,
+        "confidence": 900,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -2888,7 +3060,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 510,
+        "confidence": 530,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -2905,7 +3077,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 670,
+        "confidence": 640,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -2922,7 +3094,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 760,
+        "confidence": 830,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -2956,7 +3128,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 870,
+        "confidence": 860,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -2973,11 +3145,11 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 980,
+        "confidence": 950,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 940
+          "confidence": 920
         }
       },
       "error": null
@@ -2990,11 +3162,11 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 970,
+        "confidence": 960,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 940
+          "confidence": 930
         }
       },
       "error": null
@@ -3011,7 +3183,7 @@
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 700
+          "confidence": 620
         }
       },
       "error": null
@@ -3024,7 +3196,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 820,
+        "confidence": 830,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -3041,11 +3213,11 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 910,
+        "confidence": 900,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 680
+          "confidence": 660
         }
       },
       "error": null
@@ -3062,7 +3234,7 @@
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 960
+          "confidence": 970
         }
       },
       "error": null
@@ -3070,16 +3242,16 @@
     {
       "run": 3,
       "id": "some-27",
-      "split": "holdout",
+      "split": "tune",
       "expect": "some",
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 830,
+        "confidence": 1000,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 990
+          "confidence": 1000
         }
       },
       "error": null
@@ -3087,16 +3259,16 @@
     {
       "run": 3,
       "id": "some-28",
-      "split": "tune",
+      "split": "holdout",
       "expect": "some",
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 910,
+        "confidence": 1000,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 1000
+          "confidence": 990
         }
       },
       "error": null
@@ -3109,11 +3281,11 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 770,
+        "confidence": 740,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 990
+          "confidence": 1000
         }
       },
       "error": null
@@ -3126,11 +3298,11 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 870,
+        "confidence": 880,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 760
+          "confidence": 750
         }
       },
       "error": null
@@ -3143,7 +3315,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 770,
+        "confidence": 710,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -3160,7 +3332,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 840,
+        "confidence": 910,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -3177,7 +3349,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 940,
+        "confidence": 970,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -3228,7 +3400,41 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 870,
+        "confidence": 840,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-37",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 780,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-38",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 900,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",

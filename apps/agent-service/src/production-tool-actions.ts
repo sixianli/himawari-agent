@@ -986,7 +986,7 @@ export function browserHandOverRow(row: ToolActionRow): ToolActionRow {
 }
 
 export function ownerBrowserStepRow(row: ToolActionRow): ToolActionRow {
-  return { ...row, outsideEffectUnknown: true, asksWithCard: true };
+  return { ...row, outsideEffect: "judged", asksWithCard: true };
 }
 
 export function publicBrowserRow(row: ToolActionRow): ToolActionRow {
@@ -1011,7 +1011,7 @@ export function browserStepRow(
   const stepRow = step.isPublic ? publicBrowserRow(row) : ownerBrowserStepRow(row);
   if (!step.givesFile) return stepRow;
   const { asksWithCard: _, ...withoutCard } = stepRow;
-  return step.isPublic ? { ...withoutCard, givesFile: true } : withoutCard;
+  return { ...withoutCard, outsideEffect: "certain" };
 }
 
 export function browserCardRow(row: ToolActionRow, isPublic: boolean): ToolActionRow {
