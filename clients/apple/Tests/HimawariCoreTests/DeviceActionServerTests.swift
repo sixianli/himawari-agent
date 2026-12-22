@@ -58,6 +58,21 @@ final class NoteFileActions: DeviceActionHandler, @unchecked Sendable {
     }
 }
 
+final class SlowPlace: DeviceActionHandler, @unchecked Sendable {
+    let names = ["location.current"]
+    let readOnly: Set<String> = ["location.current"]
+    let permission: DevicePermission = AlwaysAllowed()
+
+    func snapshot(_ delivery: DeviceActionDelivery) async throws -> JSONObject? { [:] }
+
+    func perform(_ delivery: DeviceActionDelivery) async throws -> JSONObject {
+        try await Task.sleep(for: .milliseconds(600))
+        return ["accuracyMeters": .number(30)]
+    }
+
+    func readBack(_ delivery: DeviceActionDelivery, made: JSONObject?) async throws -> DeviceActionReading { .unreadable }
+}
+
 struct Control {
     let base: URL
 
@@ -115,6 +130,13 @@ struct DeviceActionServerTests {
         var body: [String: Any] = ["deviceId": setup.deviceId, "action": "test.note.append", "arguments": ["text": text], "toolCallId": call]
         if let runId { body["runId"] = runId }
         return try await setup.control.call("request", body)
+    }
+
+    func place(_ setup: Setup, runId: String? = nil) async throws -> (runId: String?, state: String?) {
+        var body: [String: Any] = ["deviceId": setup.deviceId, "action": "location.current", "toolCallId": "call-place"]
+        if let runId { body["runId"] = runId }
+        let reply = try await setup.control.call("request", body)
+        return (reply["runId"] as? String, reply["state"] as? String)
     }
 
     func advance(_ setup: Setup, seconds: Int) async throws {
@@ -201,6 +223,28 @@ struct DeviceActionServerTests {
         #expect(after["state"] as? String == "succeeded")
         #expect((after["evidence"] as? [String: Any])?["note"] as? String == "earlier")
         #expect(try journal.entry(delivery.id) == nil)
+    }
+
+    @MainActor
+    @Test func aNewSignalWhileReadingDoesNotCutTheReadingOff() async throws {
+        let setup = try await setUp()
+        let journal = DeviceActionJournal(store: try FileLocalStore(directory: setup.directory.appendingPathComponent("signals")))
+        let executor = DeviceActionExecutor(transport: setup.api, journal: journal, handlers: [SlowPlace()], locale: .chinese, now: { setup.clock.now })
+        await executor.run()
+        let asked = try await place(setup)
+        #expect(asked.state == "queued")
+        let runner = DeviceActionRunner(executor: executor) {}
+        runner.signal()
+        for _ in 0 ..< 8 {
+            try await Task.sleep(for: .milliseconds(150))
+            runner.signal()
+        }
+        var state: String?
+        for _ in 0 ..< 40 where state != "succeeded" {
+            try await Task.sleep(for: .milliseconds(100))
+            state = try await place(setup, runId: asked.runId).state
+        }
+        #expect(state == "succeeded")
     }
 
     @Test func aReportTheServerRefusesIsKeptSoTheActionIsNeverRedone() async throws {

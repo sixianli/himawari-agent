@@ -242,7 +242,7 @@ export const FONT_DIRECTORIES = ["Sources", "App"];
 const CUSTOM_FONT =
   /(?:Font)?\.custom\([^)]*\b(?:size|fixedSize):|\b(?:UIFont|NSFont)\(\s*name:|\bCTFontCreateWithName\b/u;
 const SERIF_FONT = /design:\s*\.serif\b|\.withDesign\(\s*\.serif\s*\)/u;
-export const SERIF_ALLOWED = ["Sources/HimawariChat/AnswerFont.swift"];
+export const SERIF_ALLOWED = ["Sources/HimawariDesign/ChatFont.swift"];
 
 const PRONOUN_DIRECTORIES = ["Sources", "App"];
 const PRONOUN_FILE = /\.(?:swift|strings|plist)$/u;
