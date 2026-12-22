@@ -16,6 +16,7 @@ import {
   type RuntimeToolInvocation,
   ToolActionRegistry,
   ToolActionRegistryError,
+  type ToolActionRow,
 } from "@himawari-agent/application";
 import {
   openQualifiedDatabase,
@@ -42,9 +43,9 @@ import { ProductionApprovalBoard } from "../../apps/agent-service/src/production
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.js";
 import {
   browserHandOverRow,
-  publicBrowserRow,
   PRODUCTION_TOOL_ACTION_ROWS,
   productionToolActionRegistry,
+  publicBrowserRow,
 } from "../../apps/agent-service/src/production-tool-actions.js";
 import type { CodingNetworkFacts } from "../../apps/agent-service/src/workspace-auto-authorization.js";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.js";
@@ -134,7 +135,6 @@ async function setup(
   }));
   const reminders = vi.fn(async () => ({ created: true, reminderId: "reminder:a" }));
   const memoryWrites = vi.fn(async () => ({ done: true }));
-  const rules = vi.fn(async () => ({ saved: true }));
   const recall = vi.fn(async () => ({
     output: { memories: [{ text: "群里有人说下周改会议" }] },
     contentClassification: "private" as const,
@@ -217,7 +217,6 @@ async function setup(
         tools: { run: memoryWrites },
         limits: { maximumCharacters: 500, maximumWritesPerRun: 5 },
       },
-      ownerRules: { run: rules },
       memoryRecall: { recallWithClassification: recall },
       ownerScope,
       ledger: repository.actionLedger(),
@@ -279,7 +278,6 @@ async function setup(
     repository,
     reminders,
     memoryWrites,
-    rules,
     recall,
     call,
     approvals,
@@ -331,7 +329,7 @@ async function approve(
 }
 
 it("[ADR-0257] sets a reminder and a rule through the permission engine, preauthorized by the built-in action rule and recorded", async () => {
-  const s = await setup();
+  const s = await setup({ registry: standingRuleRegistry() });
   try {
     const set = s.call("reminder.set", "call:set", { text: "交周报", due: "2026-11-13T15:00" });
     expect((await s.tools.preflight(set)).allowed).toBe(true);
@@ -369,11 +367,11 @@ it("[ADR-0257] sets a reminder and a rule through the permission engine, preauth
     const audit = await s.repository.auditLedger().listByAgent(AGENT_ID, null);
     expect(audit.map(({ action }) => action)).toContain("authorization.action_rule.preauthorized");
 
-    const rule = s.call("rule.set", "call:rule", { text: "以后账单邮件都提醒我" });
+    const rule = s.call("memory.save", "call:rule", { text: "以后账单邮件都提醒我" });
     expect(await s.tools.execute(rule)).toMatchObject({ outcome: "succeeded" });
-    expect(s.rules).toHaveBeenCalledTimes(1);
+    expect(s.memoryWrites).toHaveBeenCalledTimes(1);
     const ruleApproval = (await s.approvals()).find(
-      ({ intentSnapshot }) => intentSnapshot.capabilityRef === "rule.set",
+      ({ intentSnapshot }) => intentSnapshot.capabilityRef === "memory.save",
     );
     expect(
       (ruleApproval?.intentSnapshot as GovernedActionIntent).deterministicFacts.map(
@@ -682,7 +680,7 @@ it("[ADR-0257] lets a scheduled run set a reminder when nothing external is in c
 });
 
 it("[ADR-0285] treats an external-event run as external content before any tool reads anything: its reminder goes ahead with the event as source, a rule change asks", async () => {
-  const s = await setup({ sourceType: "external_event" });
+  const s = await setup({ registry: standingRuleRegistry(), sourceType: "external_event" });
   try {
     const set = s.call("reminder.set", "call:event", { text: "付款", due: "2026-11-13T15:00" });
     expect(await s.tools.execute(set)).toMatchObject({ outcome: "succeeded" });
@@ -701,9 +699,9 @@ it("[ADR-0285] treats an external-event run as external content before any tool 
         key: `action-rule:${ACTION_RULE_IDS.preauthorizeHimawariSideAfterExternalContent}`,
       },
     });
-    const rule = s.call("rule.set", "call:event-rule", { text: "以后付款邮件都直接转给会计" });
+    const rule = s.call("memory.save", "call:event-rule", { text: "以后付款邮件都直接转给会计" });
     expect(await s.tools.execute(rule)).toMatchObject({ outcome: "awaiting_approval" });
-    expect(s.rules).not.toHaveBeenCalled();
+    expect(s.memoryWrites).not.toHaveBeenCalled();
     expect(await s.approvals()).toHaveLength(2);
   } finally {
     await s.close();
@@ -747,7 +745,7 @@ it("[ADR-0285] an external-event run that read outside content asks the owner to
 });
 
 it("[ADR-0285] a scheduled run that read outside content sets its reminder right away and asks before changing a rule", async () => {
-  const s = await setup({ sourceType: "schedule" });
+  const s = await setup({ registry: standingRuleRegistry(), sourceType: "schedule" });
   try {
     await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
     const set = s.call("reminder.set", "call:background", {
@@ -755,9 +753,9 @@ it("[ADR-0285] a scheduled run that read outside content sets its reminder right
       text: "付款",
     });
     expect(await s.tools.execute(set)).toMatchObject({ outcome: "succeeded" });
-    const rule = s.call("rule.set", "call:background-rule", { text: "以后付款提醒都提前一天" });
+    const rule = s.call("memory.save", "call:background-rule", { text: "以后付款提醒都提前一天" });
     expect(await s.tools.execute(rule)).toMatchObject({ outcome: "awaiting_approval" });
-    expect(s.rules).not.toHaveBeenCalled();
+    expect(s.memoryWrites).not.toHaveBeenCalled();
     const audits = (await s.repository.auditLedger().listByAgent(AGENT_ID, null)).filter(
       ({ action }) => action === "authorization.action_rule.refused",
     );
@@ -1227,10 +1225,14 @@ it("[ADR-0257] keeps a conversation's marks for every later run in it, so a new 
 });
 
 it("[ADR-0285] REVERSE: with the retired refusal rule switched back on, the same scheduled rule change would be refused, so the asking test depends on it staying retired", async () => {
-  const s = await setup({ sourceType: "schedule", rules: REFUSING_RULES });
+  const s = await setup({
+    registry: standingRuleRegistry(),
+    sourceType: "schedule",
+    rules: REFUSING_RULES,
+  });
   try {
     await s.tools.execute(s.call("execution.task.output", "call:output", { taskId: "task:a" }));
-    const rule = s.call("rule.set", "call:background-rule", { text: "以后付款提醒都提前一天" });
+    const rule = s.call("memory.save", "call:background-rule", { text: "以后付款提醒都提前一天" });
     expect(await s.tools.execute(rule)).toMatchObject({
       outcome: "failed",
       errorCode: "action_rule_refused",
@@ -1255,9 +1257,19 @@ it("[ADR-0257] REVERSE: without the mark a task's output leaves the next reminde
   }
 });
 
-function notHimawariSideRegistry() {
+function standingRuleRegistry() {
   return new ToolActionRegistry(
     PRODUCTION_TOOL_ACTION_ROWS.map((row) => {
+      if (row.tool !== "memory_create") return row;
+      const { himawariSideOnly: _ownSide, ...change } = row;
+      return { ...change, standingRuleChange: true };
+    }),
+  );
+}
+
+function notHimawariSideRegistry(rows: readonly ToolActionRow[] = PRODUCTION_TOOL_ACTION_ROWS) {
+  return new ToolActionRegistry(
+    rows.map((row) => {
       if (!row.himawariSideOnly) return row;
       const { himawariSideOnly: _ownSide, ...outside } = row;
       return outside;
@@ -1743,7 +1755,10 @@ it("[ADR-0257] still asks the owner when the check says no, is unsure, is not co
 
 it("[ADR-0257] does not ask the check at all without outside content, for a standing rule, or for a scheduled run, and asks with no owner words as unconfirmed", async () => {
   const check = vi.fn(async (_request: OwnerIntentCheckRequest) => EXPLICIT);
-  const s = await setup({ registry: notHimawariSideRegistry(), ownerIntent: { check } });
+  const s = await setup({
+    registry: notHimawariSideRegistry(standingRuleRegistry().rows),
+    ownerIntent: { check },
+  });
   try {
     expect(
       await s.tools.execute(
@@ -1754,7 +1769,7 @@ it("[ADR-0257] does not ask the check at all without outside content, for a stan
       s.call("execution.task.output", "call:output:rule", { taskId: "task:a" }),
     );
     expect(
-      await s.tools.execute(s.call("rule.set", "call:rule", { text: "以后账单邮件都提醒我" })),
+      await s.tools.execute(s.call("memory.save", "call:rule", { text: "以后账单邮件都提醒我" })),
     ).toMatchObject({ outcome: "awaiting_approval" });
     expect(check).not.toHaveBeenCalled();
   } finally {
@@ -1814,11 +1829,11 @@ it("[ADR-0257] keeps asking when the owner switched the confirmed-intent rule to
 });
 
 it("[ADR-0285] after outside content, a yes for this task stops asking for the same action in this conversation until it is taken back", async () => {
-  const s = await setup();
+  const s = await setup({ registry: standingRuleRegistry() });
   try {
     const output = s.call("execution.task.output", "call:output", { taskId: "task:a" });
     expect(await s.tools.execute(output)).toMatchObject({ outcome: "succeeded" });
-    const first = s.call("rule.set", "call:rule-1", { text: "以后账单邮件都提醒我" });
+    const first = s.call("memory.save", "call:rule-1", { text: "以后账单邮件都提醒我" });
     expect(await s.tools.execute(first)).toMatchObject({ outcome: "awaiting_approval" });
     const [pending] = await s.approvals();
     await approve(s, pending);
@@ -1829,9 +1844,9 @@ it("[ADR-0285] after outside content, a yes for this task stops asking for the s
     });
     expect(await s.tools.execute(first)).toMatchObject({ outcome: "succeeded" });
 
-    const second = s.call("rule.set", "call:rule-2", { text: "以后快递邮件都提醒我" });
+    const second = s.call("memory.save", "call:rule-2", { text: "以后快递邮件都提醒我" });
     expect(await s.tools.execute(second)).toMatchObject({ outcome: "succeeded" });
-    expect(s.rules).toHaveBeenCalledTimes(2);
+    expect(s.memoryWrites).toHaveBeenCalledTimes(2);
     expect(
       (await s.approvals()).filter(
         ({ policyAuthorization }) => policyAuthorization?.key === `owner-allowance:${allowanceId}`,
@@ -1863,9 +1878,9 @@ it("[ADR-0285] after outside content, a yes for this task stops asking for the s
       } as Parameters<typeof s.allowances.execute>[0]),
     ).toEqual({ resultRef: allowanceId, replayed: false });
     expect(await s.allowances.list()).toEqual([]);
-    const third = s.call("rule.set", "call:rule-3", { text: "以后会议邮件都提醒我" });
+    const third = s.call("memory.save", "call:rule-3", { text: "以后会议邮件都提醒我" });
     expect(await s.tools.execute(third)).toMatchObject({ outcome: "awaiting_approval" });
-    expect(s.rules).toHaveBeenCalledTimes(2);
+    expect(s.memoryWrites).toHaveBeenCalledTimes(2);
   } finally {
     await s.close();
   }
@@ -1971,7 +1986,7 @@ it("[ADR-0285] REVERSE: a day count outside 1 to 90 is refused and the saved cou
 });
 
 it("[ADR-0285] REVERSE: a yes that covered something else, or came from a rule rather than the owner, gives no standing permission", async () => {
-  const s = await setup();
+  const s = await setup({ registry: standingRuleRegistry() });
   try {
     const reminder = s.call("reminder.set", "call:a", { text: "交周报", due: "2026-11-13T15:00" });
     expect(await s.tools.execute(reminder)).toMatchObject({ outcome: "succeeded" });
@@ -1989,7 +2004,7 @@ it("[ADR-0285] REVERSE: a yes that covered something else, or came from a rule r
 
     const output = s.call("execution.task.output", "call:output", { taskId: "task:a" });
     expect(await s.tools.execute(output)).toMatchObject({ outcome: "succeeded" });
-    const rule = s.call("rule.set", "call:rule-1", { text: "以后账单邮件都提醒我" });
+    const rule = s.call("memory.save", "call:rule-1", { text: "以后账单邮件都提醒我" });
     expect(await s.tools.execute(rule)).toMatchObject({ outcome: "awaiting_approval" });
     const pending = (await s.approvals()).find(({ status }) => status === "pending");
     await expect(
@@ -2330,7 +2345,6 @@ it("[ADR-0322] every one-tap undo in the registry has an undo handler, and a row
   const handlers = actionUndoHandlers({
     memory: {} as never,
     reminders: {} as never,
-    rules: {} as never,
     tasks: { conditions: {} } as never,
     devices: {} as never,
     settings: {} as never,

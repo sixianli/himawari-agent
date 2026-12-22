@@ -11,7 +11,6 @@ export interface StoredOwnerRule {
   readonly revision: number;
   readonly status: RuleStatus;
   readonly source: string;
-  readonly sourceMemoryId: string | null;
   readonly parameters: unknown;
   readonly updatedAt: string;
 }
@@ -28,7 +27,6 @@ export interface OwnerRuleStorePort {
       readonly ruleId: string;
       readonly parameters: Readonly<Record<string, unknown>>;
       readonly source: string;
-      readonly sourceMemoryId: string;
       readonly now: string;
     },
   ): Promise<OwnerRuleWriteOutcome>;

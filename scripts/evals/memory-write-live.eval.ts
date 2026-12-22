@@ -8,7 +8,6 @@ import {
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
 import { memoryWriteToolDescriptors } from "../../apps/agent-service/src/production-memory-write.ts";
-import { ownerRuleToolDescriptors } from "../../apps/agent-service/src/production-owner-rules.ts";
 import {
   budgetedFetch,
   createEvalBudget,
@@ -66,10 +65,10 @@ const items =
     ? dataset.items.filter((_, index) => index % Math.ceil(dataset.items.length / LIMIT) === 0)
     : dataset.items;
 const subset = { ...dataset, items };
-const tools = [
-  ...memoryWriteToolDescriptors({ maximumCharacters: 300, maximumWritesPerRun: 50 }),
-  ...ownerRuleToolDescriptors(),
-].map((descriptor) => ({
+const tools = memoryWriteToolDescriptors({
+  maximumCharacters: 300,
+  maximumWritesPerRun: 50,
+}).map((descriptor) => ({
   type: "function",
   function: {
     name: descriptor.name,
@@ -148,7 +147,7 @@ async function writesFor(item: Item): Promise<Write[]> {
   const writes: Write[] = [];
   for (const call of calls) {
     const tool = String(call.function?.name ?? "");
-    if (!tool.startsWith("memory_") && tool !== "rule_create") continue;
+    if (!tool.startsWith("memory_")) continue;
     try {
       const args = JSON.parse(call.function.arguments);
       writes.push({

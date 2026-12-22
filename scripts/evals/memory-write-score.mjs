@@ -24,9 +24,7 @@ function numberOf(item, existingMemoryId) {
 function satisfied(item, expected, writes) {
   if (expected.decision === "create")
     return writes.some(
-      ({ tool, text }) =>
-        (tool === "memory_create" || tool === "rule_create") &&
-        containsAll(text, expected.keyFacts),
+      ({ tool, text }) => tool === "memory_create" && containsAll(text, expected.keyFacts),
     );
   const number = numberOf(item, expected.existingMemoryId);
   if (expected.decision === "unchanged")

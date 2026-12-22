@@ -3,8 +3,8 @@ status: active
 supersedes: ""
 superseded_by: ""
 date: "2026-11-13"
-covers: "apps/agent-service/src/production-owner-rules.ts, packages/application/src/services/thread-prompt-bundle-service.ts, packages/memory-engine/src/segmentation.ts, packages/sensitive-capture/src/external.ts, packages/sensitive-capture/src/identifiers.ts, packages/sensitive-capture/src/machine-secrets.ts, packages/sensitive-capture/src/redaction.ts, packages/sensitive-capture/src/secret-like.ts, scripts/check-meaning-word-lists.mjs"
-verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
+covers: "packages/application/src/services/thread-prompt-bundle-service.ts, packages/memory-engine/src/segmentation.ts, packages/sensitive-capture/src/external.ts, packages/sensitive-capture/src/identifiers.ts, packages/sensitive-capture/src/machine-secrets.ts, packages/sensitive-capture/src/redaction.ts, packages/sensitive-capture/src/secret-like.ts, scripts/check-meaning-word-lists.mjs"
+verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
 ---
 
 # 词表登记表

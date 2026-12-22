@@ -17,9 +17,6 @@ import {
   listDailyReviewSubjects,
   type MailInboxPort,
   type MemoryCheckupService,
-  OwnerRuleReplay,
-  type OwnerRuleReplayResult,
-  type OwnerRuleStorePort,
   PORT_ERROR_CODES,
   PROACTIVE_SOURCE_LIMIT_ON_REACH,
   PROACTIVE_SOURCES,
@@ -48,9 +45,6 @@ import {
   proactiveSourceLimitsValid,
   ReviewPrereviewService,
   type ReviewPrereviewStorePort,
-  type RuleRecord,
-  type RuleReviewReport,
-  type RuleReviewService,
   readDailyReview,
   readProactiveOverview,
   readProactiveSourceSettings,
@@ -93,7 +87,6 @@ export const PRODUCTION_PROACTIVE_OPERATIONS = Object.freeze([
 export const PROACTIVE_GOOGLE_CALLBACK_PATH = "/api/proactive/v1/google/callback";
 export const PROACTIVE_MAX_OUTPUT_TOKENS = 4096;
 export const PREREVIEW_MAX_OUTPUT_TOKENS = 1024;
-export const RULE_REVIEW_MAX_OUTPUT_TOKENS = 2048;
 
 const STATE_TTL_MS = 10 * 60_000;
 const MAX_PENDING_STATES = 20;
@@ -126,10 +119,6 @@ function clean(text: string, limit: number): string {
     clipped += character;
   }
   return clipped;
-}
-
-function normalizeSender(sender: string): string {
-  return sender.trim().toLowerCase();
 }
 
 export function createProactivePushSource(options: {
@@ -182,7 +171,6 @@ export interface ProductionProactiveOptions {
   readonly configuration: ProactiveConfiguration;
   readonly timeZone: OwnerTimeZoneReader;
   readonly store: ProactiveStorePort;
-  readonly ownerRules?: Pick<OwnerRuleStorePort, "list">;
   readonly seal: ProactiveSealPort;
   readonly oauth: GoogleOAuth;
   readonly pending?: PendingAuthorizationStorePort;
@@ -204,8 +192,6 @@ export interface ProductionProactiveOptions {
     readonly estimateCostMicros: (prompt: string) => number;
   };
   readonly onPrereview?: (result: PrereviewRunResult) => void;
-  readonly ruleReview?: Pick<RuleReviewService, "run">;
-  readonly onRuleReview?: (reports: readonly RuleReviewReport[]) => void;
   readonly checkup?: Pick<MemoryCheckupService, "week" | "act" | "undo">;
   readonly estimateCostMicros: (prompt: string) => number;
   readonly feedback: (sentFrom: string) => Promise<readonly WebPushFeedback[]>;
@@ -271,7 +257,6 @@ export class ProductionProactive {
       },
       perCheckMs: options.configuration.perCheckMs,
       timeZone: options.timeZone,
-      ...(options.ownerRules ? { ownerRuleStore: options.ownerRules } : {}),
       clock: options.clock,
       ids: options.ids,
       ...(options.onReadFailed ? { onReadFailed: options.onReadFailed } : {}),
@@ -361,7 +346,7 @@ export class ProductionProactive {
   }
 
   tick(): Promise<void> {
-    this.#running ??= this.#reviewRulesThenRunSources()
+    this.#running ??= this.#runSources()
       .catch(this.#options.onFailure)
       .then(async () => {
         await this.prereview();
@@ -370,11 +355,6 @@ export class ProductionProactive {
         this.#running = undefined;
       });
     return this.#running;
-  }
-
-  async #reviewRulesThenRunSources(): Promise<void> {
-    await this.reviewRules();
-    await this.#runSources();
   }
 
   async #runSources(): Promise<void> {
@@ -417,18 +397,6 @@ export class ProductionProactive {
     );
   }
 
-  async reviewRules(): Promise<readonly RuleReviewReport[]> {
-    if (!this.#options.ruleReview) return [];
-    try {
-      const reports = await this.#options.ruleReview.run();
-      if (reports.length > 0) this.#options.onRuleReview?.(reports);
-      return reports;
-    } catch (error) {
-      this.#options.onFailure(error);
-      return [];
-    }
-  }
-
   async prereview(): Promise<PrereviewRunResult | undefined> {
     if (!this.#prereview) return undefined;
     try {
@@ -439,18 +407,6 @@ export class ProductionProactive {
       this.#options.onFailure(error);
       return undefined;
     }
-  }
-
-  async replayRule(rule: RuleRecord): Promise<OwnerRuleReplayResult> {
-    return new OwnerRuleReplay({
-      scope: this.#options.scope,
-      store: this.#options.store,
-      seal: this.#options.seal,
-      readModelInput: (ref) => this.#options.model.readOutput(ref),
-      clock: this.#options.clock,
-      days: this.#options.configuration.ruleReplayDays,
-      mailsPerOutcome: this.#options.configuration.ruleReplayMailsPerOutcome,
-    }).replay(rule);
   }
 
   async readDecisionModelIo(
@@ -629,8 +585,7 @@ export class ProductionProactive {
       });
       if (released.length > 0) await seal.release({ ...scope, refs: released });
       if (connections.length === 0) {
-        const settings = await store.readSettings(scope);
-        await store.writeSettings({ ...scope, ...settings, enabled: true, now });
+        await store.setEnabled({ ...scope, enabled: true, now });
       }
       void this.tick();
       return "connected";
@@ -803,12 +758,6 @@ export class ProductionProactive {
           connectedAt: entry.connectedAt,
         })),
         enabled: overview.enabled,
-        quietHours: overview.quietHours.map((period) => ({
-          days: [...period.days],
-          start: period.start,
-          end: period.end,
-        })),
-        importantSenders: [...overview.importantSenders],
         dailyLimitReached: overview.dailyLimitReached,
         insights: overview.insights.map((insight) => ({
           id: insight.id,
@@ -871,17 +820,7 @@ export class ProductionProactive {
       new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "PROACTIVE_RECORD_NOT_FOUND");
     switch (command.type) {
       case "proactive.settings.set": {
-        await store.writeSettings({
-          ...scope,
-          enabled: command.payload.enabled,
-          quietHours: command.payload.quietHours.map((period) => ({
-            days: [...new Set(period.days)].sort(),
-            start: period.start,
-            end: period.end,
-          })),
-          importantSenders: [...new Set(command.payload.importantSenders.map(normalizeSender))],
-          now,
-        });
+        await store.setEnabled({ ...scope, enabled: command.payload.enabled, now });
         return { resultRef: "proactive-settings", replayed: false };
       }
       case "proactive.pause": {

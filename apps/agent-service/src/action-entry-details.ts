@@ -46,7 +46,6 @@ export interface ActionEntryDetailsOptions {
   };
   readonly output: (runId: string, toolCallId: string) => Promise<unknown>;
   readonly ask: (runId: string) => Promise<string | null>;
-  readonly ruleSummary: (ruleId: string) => Promise<string | null>;
   readonly files?: {
     readonly scope: ThreadArtifactScope;
     readonly store: Pick<ThreadArtifactStorePort, "versions">;
@@ -96,12 +95,6 @@ const BUILT_IN_RULE_NOTES: ReadonlyMap<string, Wording> = new Map([
     },
   ],
 ]);
-
-const OWNER_RULE_NOTE: Wording = {
-  zh: "照你立的规则：",
-  en: "By a rule you set: ",
-  ja: "あなたが決めたルールどおり：",
-};
 
 function clip(text: string, limit: number): string {
   const characters = Array.from(
@@ -208,18 +201,9 @@ export class ActionEntryDescriber {
     return { text, before: before && before.length > 0 ? before : null };
   }
 
-  async #basisNote(entry: ActionLedgerEntry): Promise<Wording | null> {
+  #basisNote(entry: ActionLedgerEntry): Wording | null {
     if (entry.basis !== "rule" || entry.basisRef === null) return null;
-    const builtIn = BUILT_IN_RULE_NOTES.get(entry.basisRef);
-    if (builtIn) return builtIn;
-    const summary = await this.#options.ruleSummary(entry.basisRef).catch(() => null);
-    if (summary === null || summary.trim().length === 0) return null;
-    const kept = clip(summary, ACTION_ASK_CHARACTERS);
-    return {
-      zh: `${OWNER_RULE_NOTE.zh}${kept}`,
-      en: `${OWNER_RULE_NOTE.en}${kept}`,
-      ja: `${OWNER_RULE_NOTE.ja}${kept}`,
-    };
+    return BUILT_IN_RULE_NOTES.get(entry.basisRef) ?? null;
   }
 }
 

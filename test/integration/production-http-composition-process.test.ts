@@ -1869,9 +1869,7 @@ it("[P5-3] serves the MCP entry only to an OAuth access token and points a bare 
     expect(served.status).toBe(200);
     expect(served.raw).toContain(String(new Date().getUTCFullYear()));
     const names = await installedMcpToolNames(service.running().address, token);
-    expect(names).toEqual(
-      expect.arrayContaining(["today_context", "propose_memory", "propose_rule"]),
-    );
+    expect(names).toEqual(expect.arrayContaining(["today_context", "propose_memory"]));
   } finally {
     await service.stop();
   }

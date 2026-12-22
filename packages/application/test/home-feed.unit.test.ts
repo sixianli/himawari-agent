@@ -224,13 +224,13 @@ describe("home feed count", () => {
     const feed = service([
       fixed("mail", true, awaiting),
       {
-        name: "rules",
+        name: "reminders",
         awaitsOwner: true,
         read: async () => ({ items: [], unread: 0, incomplete: true }),
       },
     ]);
     const read = await feed.read({ locale: "en" });
-    expect(read.incompleteSources).toEqual(["rules"]);
+    expect(read.incompleteSources).toEqual(["reminders"]);
     expect(read.awaitingCount).toBe(3);
     expect(await feed.awaitingCount()).toBeUndefined();
   });

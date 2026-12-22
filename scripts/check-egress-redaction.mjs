@@ -93,7 +93,7 @@ export const ALLOWED_EXTERNAL_EGRESS_FILES = Object.freeze(
       "packages/platform-node/src/memory-import-duplicate-decision.ts",
       ["AI Gateway decision request"],
     ],
-    ["packages/platform-node/src/owner-intent-decision.ts", ["AI Gateway decision request"]],
+    ["packages/platform-node/src/decision-gateway.ts", ["AI Gateway decision request"]],
   ]),
 );
 
@@ -106,7 +106,7 @@ export const REQUIRED_EXTERNAL_REDACTION_CALLS = Object.freeze(
   new Map([
     ["packages/platform-node/src/typesafe-jev-transport.ts", ["redactForExternalText"]],
     ["packages/platform-node/src/memory-import-duplicate-decision.ts", ["redactForExternalText"]],
-    ["packages/platform-node/src/owner-intent-decision.ts", ["redactForExternalText"]],
+    ["packages/platform-node/src/decision-gateway.ts", ["redactForExternalText"]],
     [
       "packages/platform-node/src/exa-public-search.ts",
       ["redactForExternalText", "redactForExternalUrl"],

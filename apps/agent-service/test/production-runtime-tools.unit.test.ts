@@ -2137,7 +2137,6 @@ function everyToolOptions(f: ReturnType<typeof fixture>) {
       }),
     },
     reminders: { run: vi.fn(async () => ({})) },
-    ownerRules: { run: vi.fn(async () => ({})) },
     conversations: {
       run: async () => ({
         output: {},
@@ -2313,7 +2312,6 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "plan_item_list",
     "plan_item_get",
     "reminder_list",
-    "rule_list",
     "tool_result_get",
     "tool_search",
     "perception_read",
@@ -2348,8 +2346,6 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "result_board_post",
     "result_board_wait",
     "review_schedule",
-    "rule_create",
-    "rule_revoke",
     "scheduled_task_create",
     "settings_change",
     "settings_undo",
@@ -2360,7 +2356,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "user_notify",
     "workspace_file_apply",
   ]);
-  expect(builtin).toHaveLength(49);
+  expect(builtin).toHaveLength(46);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without user_notify", async () => {
@@ -2482,7 +2478,6 @@ it("[ADR-0257] runs a tool with consequences only after the exit allows it, and 
   const tools = new ProductionRuntimeTools({
     ...f.options,
     reminders: { run },
-    ownerRules: { run },
     ownerScope: { authorize } as unknown as NonNullable<
       ProductionRuntimeToolsOptions["ownerScope"]
     >,
@@ -2490,9 +2485,9 @@ it("[ADR-0257] runs a tool with consequences only after the exit allows it, and 
   await tools.listAuthorized(invocation.runId, [invocation.capabilityHandleRef]);
   const call = {
     ...invocation,
-    capabilityRef: "rule.set",
+    capabilityRef: "reminder.set",
     capabilityHandleRef: null,
-    arguments: { text: "以后账单邮件都提醒我" },
+    arguments: { text: "交账单", remindAt: "2026-12-30T09:00:00+09:00" },
   };
   expect(await tools.execute(call)).toMatchObject({
     outcome: "failed",
@@ -2511,8 +2506,13 @@ it("[ADR-0257] runs a tool with consequences only after the exit allows it, and 
   expect(authorize).toHaveBeenCalledTimes(3);
   expect(
     (authorize.mock.calls as unknown as readonly (readonly unknown[])[])[0]?.[1],
-  ).toMatchObject({ tool: "rule_create", standingRuleChange: true });
-  await tools.execute({ ...call, capabilityRef: "rule.list", toolCallId: "list", arguments: {} });
+  ).toMatchObject({ tool: "reminder_create" });
+  await tools.execute({
+    ...call,
+    capabilityRef: "reminder.list",
+    toolCallId: "list",
+    arguments: {},
+  });
   expect(authorize).toHaveBeenCalledTimes(3);
 });
 
@@ -2535,9 +2535,6 @@ const EVERY_TOOL_NAMES = [
   "reminder_create",
   "reminder_list",
   "reminder_cancel",
-  "rule_create",
-  "rule_list",
-  "rule_revoke",
   "tool_result_get",
   "tool_search",
   "conversation_search",
@@ -2545,11 +2542,11 @@ const EVERY_TOOL_NAMES = [
   "memory_open",
 ];
 const EVERY_TOOL_DEFINITIONS_SHA256 =
-  "ba3dbd97cc429a257230419b8bd3d5fb77cdd79986b3e4a26d655a792156bb98";
+  "dcb192df1ebdb82e552f83735786dc8a31ee30be5bb21ebef930a4b49060c5fd";
 const TOOL_DEFINITIONS_BEFORE_MEMORY_OPEN_SHA256 =
-  "859ea5ea9378a6b651f0575ea53a1e919cf9557aa95dcedf32094a15687a0295";
+  "13ed218b44090f07014fdf276986fb268a0309a01b2d9977c1d6aef6b210c9a6";
 const TOOL_DEFINITIONS_BEFORE_CONVERSATIONS_SHA256 =
-  "724d90c21b363bf4b493ca3e4bf5b6ac0faa630f02c85fa45f029444e90da98e";
+  "4dfe8d58f402471abc9f30593c082e4450be68fa658e6cc612d677bdda83866b";
 
 describe("[ADR-0323] the skill tool lists and reads skills without the authorization exit", () => {
   const skillTools = (commandPath: (directory: string) => Promise<string | null>) =>

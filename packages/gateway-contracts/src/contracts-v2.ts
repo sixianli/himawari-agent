@@ -9,6 +9,7 @@ import {
   boundedString,
   ContractValidationError,
   codePointString,
+  describeSchema,
   enumeration,
   gmailMessageId,
   type InferSchema,
@@ -447,6 +448,13 @@ const proactiveClockSchema: Schema<string> = {
   },
 };
 const proactiveDaysSchema: Schema<readonly number[]> = {
+  describe: () => ({
+    type: "array",
+    items: { type: "integer", minimum: 0, maximum: 6 },
+    minItems: 1,
+    uniqueItems: true,
+    description: "0=Sunday … 6=Saturday",
+  }),
   parse(input, path = "$") {
     const days = array(integer(0, 6)).parse(input, path);
     if (days.length < 1 || new Set(days).size !== days.length)
@@ -454,35 +462,25 @@ const proactiveDaysSchema: Schema<readonly number[]> = {
     return days;
   },
 };
-const proactiveQuietPeriodSchema = object({
+const quietPeriodSchema = object({
   days: proactiveDaysSchema,
   start: proactiveClockSchema,
   end: proactiveClockSchema,
 });
-const proactiveQuietHoursSchema: Schema<readonly InferSchema<typeof proactiveQuietPeriodSchema>[]> =
-  {
-    parse(input, path = "$") {
-      const periods = array(proactiveQuietPeriodSchema).parse(input, path);
-      if (periods.length > 8) throw new ContractValidationError(path, "expected at most 8 periods");
-      if (periods.some(({ start, end }) => start === end))
-        throw new ContractValidationError(path, "expected a period with different start and end");
-      return periods;
-    },
-  };
-const proactiveSendersSchema: Schema<readonly string[]> = {
+const QUIET_PERIOD_LIMIT = 8;
+const quietPeriodsSchema: Schema<readonly InferSchema<typeof quietPeriodSchema>[]> = {
+  describe: () => ({
+    type: "array",
+    items: describeSchema(quietPeriodSchema),
+    maxItems: QUIET_PERIOD_LIMIT,
+  }),
   parse(input, path = "$") {
-    const senders = array(boundedString(320)).parse(input, path);
-    if (
-      senders.length > 200 ||
-      senders.some(
-        (sender) =>
-          sender.length > 254 ||
-          /\p{Surrogate}/u.test(sender) ||
-          !/^@?[^\s@]*@?[a-z0-9.-]+\.[a-z]{2,}$/i.test(sender),
-      )
-    )
-      throw new ContractValidationError(path, "expected at most 200 addresses or domains");
-    return senders;
+    const periods = array(quietPeriodSchema).parse(input, path);
+    if (periods.length > QUIET_PERIOD_LIMIT)
+      throw new ContractValidationError(path, `expected at most ${QUIET_PERIOD_LIMIT} periods`);
+    if (periods.some(({ start, end }) => start === end))
+      throw new ContractValidationError(path, "expected a period with different start and end");
+    return periods;
   },
 };
 const proactiveRatingSchema = enumeration(["useful", "unneeded", "missed"]);
@@ -520,8 +518,6 @@ const proactiveOverviewSnapshotSchema = object({
       }),
     ),
     enabled: booleanValue,
-    quietHours: proactiveQuietHoursSchema,
-    importantSenders: proactiveSendersSchema,
     dailyLimitReached: booleanValue,
     insights: array(
       object({
@@ -623,18 +619,42 @@ const quietHoursSnapshotSchema = object({
     enabled: booleanValue,
     start: nullable(quietClock),
     end: nullable(quietClock),
+    periods: quietPeriodsSchema,
     classes: array(machineString),
     rules: array(object({ ruleId: boundedString(64), summary: boundedString(2000) })),
   }),
 });
+const quietHoursSetPayloadSchema = object({
+  expectedVersion: boundedString(64),
+  enabled: booleanValue,
+  periods: quietPeriodsSchema,
+});
+const sameHoursEveryDayPayloadSchema = object({
+  expectedVersion: boundedString(64),
+  enabled: booleanValue,
+  start: quietClock,
+  end: quietClock,
+});
+const EVERY_WEEKDAY = Object.freeze([0, 1, 2, 3, 4, 5, 6]);
+const quietHoursChangeSchema: Schema<InferSchema<typeof quietHoursSetPayloadSchema>> = {
+  describe: () => describeSchema(quietHoursSetPayloadSchema),
+  parse(input, path = "$") {
+    const sameEveryDay =
+      typeof input === "object" && input !== null && Object.hasOwn(input, "start");
+    if (!sameEveryDay) return quietHoursSetPayloadSchema.parse(input, path);
+    const { expectedVersion, enabled, start, end } = sameHoursEveryDayPayloadSchema.parse(
+      input,
+      path,
+    );
+    return quietHoursSetPayloadSchema.parse(
+      { expectedVersion, enabled, periods: [{ days: EVERY_WEEKDAY, start, end }] },
+      path,
+    );
+  },
+};
 const quietHoursSetCommandSchema = object({
   ...commandEnvelope("quiet_hours.set"),
-  payload: object({
-    expectedVersion: boundedString(64),
-    enabled: booleanValue,
-    start: quietClock,
-    end: quietClock,
-  }),
+  payload: quietHoursChangeSchema,
 });
 export const DEVICE_KINDS = ["iphone", "watch", "mac"] as const;
 export const DEVICE_STATUSES = ["pending", "active", "revoked"] as const;
@@ -1136,23 +1156,14 @@ export const HOME_TARGET_TYPES = [
   "thread",
   "approval",
   "external_proposal",
-  "rule",
   "connection",
 ] as const;
-export const HOME_ORIGIN_TYPES = [
-  "mail",
-  "memory",
-  "conversation",
-  "agent",
-  "rule",
-  "connection",
-] as const;
+export const HOME_ORIGIN_TYPES = ["mail", "memory", "conversation", "agent", "connection"] as const;
 export const HOME_SOURCE_NAMES = [
   "mail",
   "reminders",
   "approvals",
   "external_proposals",
-  "rules",
   "done",
   "runs",
   "upcoming",
@@ -1168,8 +1179,6 @@ export const HOME_ACTIONS = [
   "denied",
   "keep",
   "reject",
-  "reconfirm",
-  "undo",
   "reconnect",
 ] as const;
 export const HOME_LABEL_BASES = ["catalog"] as const;
@@ -1836,11 +1845,7 @@ const mcpGrantDenyCommandSchema = object({
 });
 const proactiveSettingsSetCommandSchema = object({
   ...commandEnvelope("proactive.settings.set"),
-  payload: object({
-    enabled: booleanValue,
-    quietHours: proactiveQuietHoursSchema,
-    importantSenders: proactiveSendersSchema,
-  }),
+  payload: object({ enabled: booleanValue }),
 });
 const proactivePauseCommandSchema = object({
   ...commandEnvelope("proactive.pause"),
@@ -2294,7 +2299,6 @@ const proactiveWeeklySnapshotSchema = object({
           agreed: integer(0),
           missed: integer(0),
           openMemories: integer(0),
-          openRules: integer(0),
           agreement: calibrationRateSchema,
         }),
       ),
@@ -2339,8 +2343,6 @@ export const MEMORY_CHANGE_BATCH_ITEM_ACTIONS = [
   "stale",
   "unsure",
 ] as const;
-
-export const MEMORY_CHANGE_BATCH_RULE_ACTIONS = ["updated", "suspended", "unsure"] as const;
 
 export const MEMORY_HISTORY_KIND_NAMES = [
   "created",
@@ -2541,31 +2543,14 @@ const decisionChainSnapshotSchema = object({
           ruleId: boundedString(256),
           revision: nullable(integer(0)),
           current: booleanValue,
-          kind: enumeration([
-            "important_sender",
-            "public_domain",
-            "money_words",
-            "quiet_hours",
-            "amount_threshold",
-            "mail_must_notify",
-            "mail_read_whole_thread",
-            "push_quiet_hours",
-            "unknown",
-          ]),
+          kind: enumeration(["push_quiet_hours", "unknown"]),
           origin: nullable(enumeration(["owner_setting", "built_in"])),
           source: nullable(boundedString(256)),
           status: nullable(enumeration(["active", "needs_review", "suspended", "retired"])),
           changedAt: nullable(timestamp),
-          memory: nullable(
-            object({
-              memoryId: machineString,
-              state: enumeration(["visible", "hidden", "missing"]),
-              text: nullable(boundedString(2000)),
-            }),
-          ),
           wording: nullable(
             object({
-              values: array(boundedString(256)),
+              summary: boundedString(200),
               quietHours: array(
                 object({
                   days: array(integer(0)),
@@ -2573,7 +2558,6 @@ const decisionChainSnapshotSchema = object({
                   end: boundedString(5),
                 }),
               ),
-              amount: nullable(object({ currency: boundedString(3), minor: integer(0) })),
             }),
           ),
           tests: object({
@@ -2788,15 +2772,6 @@ const memoryOverviewSnapshotSchema = object({
             undone: booleanValue,
           }),
         ),
-        rules: array(
-          object({
-            ruleId: machineString,
-            action: enumeration(MEMORY_CHANGE_BATCH_RULE_ACTIONS),
-            summary: boundedString(200),
-            beforeSummary: nullable(boundedString(200)),
-            undone: booleanValue,
-          }),
-        ),
       }),
     ),
     reminders: array(
@@ -2957,13 +2932,7 @@ const memoryReminderCreateCommandSchema = object({
     repeat: enumeration(["none", "yearly"]),
   }),
 });
-export const OWNER_RULE_ACTIONS = [
-  "undo",
-  "confirm",
-  "reconfirm",
-  "ask_first",
-  "allow_directly",
-] as const;
+export const OWNER_RULE_ACTIONS = ["ask_first", "allow_directly"] as const;
 export const BUILT_IN_ACTION_RULE_OUTCOMES = [
   "allow_preauthorized",
   "ask_owner",
@@ -2982,7 +2951,6 @@ const memorySearchSnapshotSchema = object({
       object({
         kind: enumeration(MEMORY_SEARCH_RESULT_KINDS),
         memoryId: machineString,
-        ruleId: nullable(machineString),
         text: boundedString(2000),
         category: enumeration(MEMORY_CATEGORY_NAMES),
         tentative: booleanValue,
@@ -3059,19 +3027,7 @@ export const MEMORY_REVIEW_REASONS = [
   "memory_reclassified",
   "owner_reported",
 ] as const;
-export const RULE_SUSPEND_REASONS = [
-  "source_removed",
-  "no_longer_standing",
-  "parameters_changed",
-] as const;
-export const RULE_CONDITION_FIELDS = [
-  "senderDomains",
-  "senderAddresses",
-  "phrases",
-  "words",
-  "excludePhrases",
-] as const;
-export const MEMORY_REVIEW_ACTIONS = ["dismiss", "adopt", "confirm_suspended", "restore"] as const;
+export const MEMORY_REVIEW_ACTIONS = ["dismiss"] as const;
 const memoryReviewQuerySchema = object({
   ...envelope("query", "memory.review.read"),
   payload: object({}),
@@ -3091,31 +3047,11 @@ const memoryReviewSnapshotSchema = object({
         flaggedAt: timestamp,
       }),
     ),
-    rules: array(
-      object({
-        ruleId: machineString,
-        revision: integer(1),
-        status: enumeration(["needs_review", "suspended"]),
-        summary: boundedString(200),
-        suggestion: nullable(boundedString(200)),
-        suggestionConditions: array(
-          object({
-            field: enumeration(RULE_CONDITION_FIELDS),
-            values: array(boundedString(200)),
-          }),
-        ),
-        suspendReason: nullable(enumeration(RULE_SUSPEND_REASONS)),
-        rechecking: booleanValue,
-        sourceMemoryId: nullable(machineString),
-        updatedAt: timestamp,
-      }),
-    ),
     agreement: object({
       handled: integer(0),
       agreed: integer(0),
       missed: integer(0),
       openMemories: integer(0),
-      openRules: integer(0),
     }),
     generatedAt: timestamp,
   }),
@@ -3125,7 +3061,6 @@ const memoryReviewRespondCommandSchema = object({
   payload: object({
     target: machineString,
     action: enumeration(MEMORY_REVIEW_ACTIONS),
-    expectedRevision: nullable(integer(1)),
   }),
 });
 const memoryReviewReportMissedCommandSchema = object({

@@ -5,8 +5,8 @@ decision_status: accepted
 supersedes: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0219-read-only-mcp-entry-with-static-token.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0225-external-agents-propose-memory-with-in-client-confirmation.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0226-external-agents-propose-rules-through-the-rule-proposal-flow.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0227-mcp-entry-checks-cloudflare-access-sign-in.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0228-external-memory-proposals-wait-for-owner-confirmation.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0242-external-agents-join-the-memory-hub-through-one-entry.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0246-external-proposals-join-the-data-export-and-web.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0261-external-proposals-follow-restricted-deletion-and-expiry.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0281-memory-from-outside-agents-saves-directly-when-the-owner-turns-it-on.md"
 superseded_by: ""
 date: "2026-11-26"
-covers: "apps/agent-service/src/production-mcp-read.ts, apps/agent-service/src/production-mcp-authorization.ts, apps/agent-service/src/production-mcp-authorization-routes.ts, apps/agent-service/src/production-mcp-client-metadata.ts, apps/agent-service/src/production-mcp-memory-writer.ts, apps/agent-service/src/production-mcp-rule-writer.ts, apps/agent-service/src/production-mcp-sync.ts, apps/agent-service/src/production-mcp-connections-control.ts, packages/persistence-sqlite/src/sqlite-mcp-oauth-operations.ts, packages/persistence-sqlite/src/sqlite-external-memory-proposal-operations.ts, packages/persistence-sqlite/src/sqlite-mcp-memory-sync-operations.ts, packages/persistence-sqlite/src/external-proposal-text.ts"
-verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
+covers: "apps/agent-service/src/production-mcp-read.ts, apps/agent-service/src/production-mcp-authorization.ts, apps/agent-service/src/production-mcp-authorization-routes.ts, apps/agent-service/src/production-mcp-client-metadata.ts, apps/agent-service/src/production-mcp-memory-writer.ts, apps/agent-service/src/production-mcp-sync.ts, apps/agent-service/src/production-mcp-connections-control.ts, packages/persistence-sqlite/src/sqlite-mcp-oauth-operations.ts, packages/persistence-sqlite/src/sqlite-external-memory-proposal-operations.ts, packages/persistence-sqlite/src/sqlite-mcp-memory-sync-operations.ts, packages/persistence-sqlite/src/external-proposal-text.ts"
+verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
 ---
 
 # ADR 0307：外部 agent 经一个 MCP 入口读写 Himawari 的记忆
@@ -22,7 +22,7 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
   - [读](#read)
   - [推送记忆](#push)
   - [待确认和保存](#pending)
-  - [提议规则](#rules)
+  - [规矩不收提议](#rules)
   - [项目笔记](#projects)
   - [怎样触发读和推](#triggers)
   - [用量和上限](#usage)
@@ -74,11 +74,10 @@ Andy 要 Himawari 当他的记忆中心：别的 AI agent（Claude Code、Codex�
 
 ### 读
 
-10. 只读工具在一处登记（`MCP_READ_TOOLS`），每个都必须写明读哪些数据源，没写的登记不上（`MCP_READ_TOOL_CEILING_MISSING`）。现有四个，列出时顺序固定，都标为只读：
-    - `start_here`：一次返回主人概况和习惯（`OwnerProfileService`，2000 字预算，带内容摘要当版本号）、正在执行的主人规则摘要（每条一句话、不带参数，1200 字预算）、今天的情况；固定的在前，会变的在后，键顺序固定。
+10. 只读工具在一处登记（`MCP_READ_TOOLS`），每个都必须写明读哪些数据源，没写的登记不上（`MCP_READ_TOOL_CEILING_MISSING`）。现有三个，列出时顺序固定，都标为只读：
+    - `start_here`：一次返回主人概况和习惯（`OwnerProfileService`，2000 字预算，带内容摘要当版本号）、用户立的全部规矩（`requirements`，一条不截，不占那 2000 字）、今天的情况；固定的在前，会变的在后，键顺序固定。
     - `find_memories`：调用聊天里 `memory_search` 用的同一套检索。可选参数 `project` 只搜某个项目的笔记；`auto` 给钩子用，最多 3 条（`AUTO_FIND_LIMIT`），相关度不够就返回空，不带“没找到”这类文字。
     - `today_context`：主人时区的今天日期和时间、48 小时内的提醒、今天和昨天的对话摘要（最多 8 段，只读已生成的，不补生成）；摘要读失败不挡提醒，标 `recentDaysComplete: false`。
-    - `rule_book`：内置规则和主人立的生效中、待重新确认的规则，带编号、版本、作用在哪一步、结果、来源、状态；不给表达式。内置规则带哪些参数由规则自己声明（`RuleRecord.sharedParameters`），主人规则只在出处记忆找得到、而且不是 restricted 时列出。
 11. 所有接入读到的范围一样：健康等以前存成 sensitive 的内容和普通记忆一样给，只有 restricted（密码、密钥）永远不给，提醒正文、对话摘要也一样（Andy 2026-11-28 定，I-129；原先每个接入有自己的读取上限，默认 `private`，已删掉。数据库里的 `read_ceiling` 列不再读写，新建的接入写 `private`（2026-12-16 起，ADR 0331），等以后一次迁移删掉）。
 12. 返回之前把全部文字一起交给 `maskSensitiveTexts` 遮盖（机器密钥、密码、验证码、银行卡号、证件号），一次返回里点名过的密码在别处单独出现也遮；占位符只写类别不带序号，所以同一段文字的遮法不随同批其他内容变。外部 agent 会把内容转给它自己的模型，这一段不经 Himawari 的出口，所以在这里先遮。
 13. 每次交出了内容的读取写一条 `external_read` 决策记录：`reasonCode` 是工具名，`subjectRef` 是接入编号，`inputs.memoryIds` 只写返回了正文的记忆编号，`costMicros` 是算问题向量的钱。决策记录写不进去，这次读取按失败处理，不交出内容。钩子自动搜索空手而归的只在按天统计表里计数，不写决策记录。
@@ -114,12 +113,9 @@ Andy 要 Himawari 当他的记忆中心：别的 AI agent（Claude Code、Codex�
 
 <a id="rules"></a>
 
-### 提议规则
+### 规矩不收提议
 
-27. `propose_rule` 只能提登记表里声明了外部可提、带测试的规则类型，现在是 `mail_must_notify` 和 `mail_read_whole_thread`（`EXTERNAL_RULE_TYPES`）；参数用 `parseOwnerRuleParameters` 校验，`reason` 1 到 200 字。对不上的按偏好类记忆提。
-28. 规则提议不看 `pushPolicy`，一定要主人点头才生效（ADR 0213：“模型推断出来的只生成提议，主人点头才生效”）。第一次调用只校验、试算近 30 天的回放，不写；主人同意后走规则提议的建立和确认流程，规则来源写 `mcp:<客户端名>`，同一组参数已有规则时复用那一条。
-29. 同一个提议只生效一次：进程内存记下已生效和已拒绝的提议编号（保留到确认状态过期），生效后在载荷库写加密标记 `rule-decision:mcp:<提议编号>`；同一提议按编号排队，同时收到生效和拒绝只算先到的那个。
-30. 每个接入的规则提议单独限频，每次到达 `propose_rule` 的调用都计数，超了直接拒，不试算。
+27. 别的 agent 读得到用户的规矩，不能替用户立规矩（[ADR 0374](0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md)）。它推来的像规矩的话按偏好类记忆进待确认，用户确认了也只是一条普通记忆。原来的规则提议（第 27 到 30 条）已删，后面的编号不重排。
 
 <a id="projects"></a>
 
@@ -143,7 +139,7 @@ Andy 要 Himawari 当他的记忆中心：别的 AI agent（Claude Code、Codex�
 
 34. 第一档的助手程序装在主人电脑上，被钩子调用：直接读对方的记忆目录（只读，不改不删），只推有变化的；和其他客户端一样经 OAuth 接入、主人同意，令牌存在主人电脑上；每次限时很短，超时就放行。它怎样和模型所在的客户端区分开（第 16 条只认它报的删除），等它做出来时再定。
 
-35. 规则带到别的 agent 那里只是文字要求：`start_here` 和页面上写明，这些在 Himawari 里必定执行，在别的 agent 里做不到。
+35. 规矩带到别的 agent 那里，和在 Himawari 里一样，都是请模型照做的文字要求；`start_here` 和页面都不说成必定执行。
 
 <a id="usage"></a>
 
@@ -164,7 +160,7 @@ Andy 要 Himawari 当他的记忆中心：别的 AI agent（Claude Code、Codex�
 
 这些是已经定下、代码里还没有的部分，按 2026-11-26 的 main 核对：
 
-- 确认统一到 Himawari 里做：现在 `propose_memory` 和 `propose_rule` 在支持确认框的客户端里仍会弹框（`elicitationSupported`）；目标是去掉客户端里的确认框，规则提议也到 Himawari 的待确认页确认。
+- 确认统一到 Himawari 里做：现在 `propose_memory` 在支持确认框的客户端里仍会弹框（`elicitationSupported`）；目标是去掉客户端里的确认框。
 - 第一档的助手程序和 Claude Code 插件不在本仓库里。
 - 网页上的“接入一个 agent”向导、待确认页的“先帮我筛一遍”（由低价模型给建议，要另出 ADR 定发给哪些模型、怎样遮盖）、第四档的“关于我”文本生成。
 - Himawari 自己的日志、错误和指标里不出现令牌的自动检查。

@@ -15,11 +15,6 @@ import {
   MEMORY_SAVE_CAPABILITY_REF,
   MEMORY_UPDATE_CAPABILITY_REF,
 } from "./production-memory-write.js";
-import {
-  RULE_SET_CAPABILITY_REF,
-  RULE_UNDO_CAPABILITY_REF,
-  ruleKeyFor,
-} from "./production-owner-rules.js";
 import { DEVICE_ACTION_CAPABILITY_REF } from "./production-perception-tools.js";
 import {
   REMINDER_CANCEL_CAPABILITY_REF,
@@ -158,8 +153,6 @@ export const ONE_TAP_UNDO_CAPABILITY_REFS: ReadonlySet<string> = new Set([
   MEMORY_FORGET_CAPABILITY_REF,
   REMINDER_SET_CAPABILITY_REF,
   REMINDER_CANCEL_CAPABILITY_REF,
-  RULE_SET_CAPABILITY_REF,
-  RULE_UNDO_CAPABILITY_REF,
   `${SUBTHREAD_CAPABILITY_PREFIX}scheduled_task_create`,
   `${SUBTHREAD_CAPABILITY_PREFIX}condition_task_create`,
   `${SUBTHREAD_CAPABILITY_PREFIX}condition_task_update`,
@@ -179,10 +172,6 @@ export function actionUndoHandlers(options: {
   readonly reminders?: {
     undoCreate(reminderId: string, settledAt: string): Promise<ActionUndoResult>;
     undoCancel(reminderId: string, settledAt: string): Promise<ActionUndoResult>;
-  };
-  readonly rules?: {
-    undoCreate(key: string, settledAt: string): Promise<ActionUndoResult>;
-    undoRevoke(ruleId: string, settledAt: string): Promise<ActionUndoResult>;
   };
   readonly tasks?: {
     undoSchedule(runId: string, toolCallId: string): Promise<ActionUndoResult>;
@@ -210,7 +199,7 @@ export function actionUndoHandlers(options: {
   };
 }): ReadonlyMap<string, ActionUndoHandler> {
   const handlers = new Map<string, ActionUndoHandler>();
-  const { memory, reminders, rules, tasks, devices, settings, files } = options;
+  const { memory, reminders, tasks, devices, settings, files } = options;
   if (files)
     handlers.set(FILE_CHANGE_CAPABILITY_REF, async ({ entry }) =>
       files.undo(entry, undoEntryId(entry.id)),
@@ -247,19 +236,6 @@ export function actionUndoHandlers(options: {
       REMINDER_CANCEL_CAPABILITY_REF,
       reminder((id, at) => reminders.undoCancel(id, at)),
     );
-  }
-  if (rules) {
-    handlers.set(RULE_SET_CAPABILITY_REF, async ({ entry }) =>
-      entry.settledAt === null
-        ? "gone"
-        : rules.undoCreate(ruleKeyFor(entry.runId, entry.toolCallId), entry.settledAt),
-    );
-    handlers.set(RULE_UNDO_CAPABILITY_REF, async ({ entry, output }) => {
-      const ruleId = field(field(await output(), "undone"), "ruleId");
-      return typeof ruleId === "string" && entry.settledAt !== null
-        ? rules.undoRevoke(ruleId, entry.settledAt)
-        : "gone";
-    });
   }
   if (tasks) {
     handlers.set(`${SUBTHREAD_CAPABILITY_PREFIX}scheduled_task_create`, async ({ entry }) =>

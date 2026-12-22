@@ -15,7 +15,7 @@ import { createDataExportTextPolicy } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   openSide,
-  ownerRuleParameters,
+  quietRuleParameters,
   RULE_SECRET_PHRASE,
   type Side,
   seedEverything,
@@ -191,9 +191,8 @@ describe("data export: the rule book travels with the memories", () => {
     expect(manifest.counts.rules).toBe(6);
     const markdown = decoder.decode(files.get("RULES.md"));
     const line = markdown.split("\n").find((text) => text.includes("〔r:owner:night-push〕"));
-    expect(line).toContain("静默延后");
+    expect(line).toContain("安静时段");
     expect(line).toContain("夜里别推任务结果");
-    expect(line).toContain("推送类别 任务完成、她的话）");
     const target = await side("push-rule-target");
     const report = await importInto(target, files, PASSPHRASE);
     expect(report.imported.rules).toBe(6);
@@ -212,21 +211,20 @@ describe("data export: the rule book travels with the memories", () => {
     const markdown = decoder.decode(files.get("RULES.md"));
     const ids = [...markdown.matchAll(/^- 〔r:([^〕]+)〕 /gmu)].map((match) => match[1]);
     expect(ids.sort()).toEqual([
-      "floor_important_sender",
       "owner:build-key",
-      "owner:refund-thread",
-      "owner:subscription",
-      "quiet_hours",
+      "owner:every-night",
+      "owner:holiday",
+      "owner:said-once",
+      "owner:weekend",
     ]);
     const line = (id: string) => markdown.split("\n").find((text) => text.includes(`〔r:${id}〕`));
-    expect(line("owner:refund-thread")).toContain("涉及退款的邮件先读完整个邮件串");
-    expect(line("owner:refund-thread")).toContain("〔m:m-plain〕");
-    expect(line("owner:subscription")).toContain("已撤销");
-    expect(line("floor_important_sender")).toContain("boss@example.com");
-    expect(line("floor_important_sender")).toContain("第 2 版");
-    expect(line("quiet_hours")).toContain("23:00–07:00");
+    expect(line("owner:said-once")).toContain("我睡觉的时候别推送");
+    expect(line("owner:said-once")).toContain("〔m:m-plain〕");
+    expect(line("owner:holiday")).toContain("已撤销");
+    expect(line("owner:weekend")).toContain("周日、周六 22:30–07:00");
+    expect(line("owner:weekend")).toContain("第 2 版");
+    expect(line("owner:every-night")).toContain("23:00–07:00");
     expect(markdown).toContain("共 5 条存下来的规则，其中 4 条正在执行");
-    expect(markdown).toContain("内置 floor_public_domain");
   });
 
   it("[P1-6] a rule whose source memory was not exported keeps the rule and drops the link", async () => {
@@ -235,7 +233,7 @@ describe("data export: the rule book travels with the memories", () => {
     const line = decoder
       .decode(files.get("data/rules.jsonl"))
       .split("\n")
-      .find((text) => text.includes('"owner:subscription"'));
+      .find((text) => text.includes('"owner:holiday"'));
     expect(JSON.parse(line ?? "{}").sourceMemoryId).toBeNull();
     expect(
       manifest.omitted.find(({ what }) => what === "规则出处里指向未导出记忆的链接")?.count,
@@ -263,7 +261,7 @@ describe("data export: the rule book travels with the memories", () => {
         .pluck()
         .get(),
     );
-    expect(JSON.parse(stored).params.phrases).toEqual([RULE_SECRET_PHRASE]);
+    expect(JSON.parse(stored).summary).toContain(RULE_SECRET_PHRASE);
   });
 
   it("[P1-6] without the passphrase the withheld rule is skipped and counted, the others are imported", async () => {
@@ -281,47 +279,6 @@ describe("data export: the rule book travels with the memories", () => {
     ).toBe(0);
   });
 
-  it("[P1-6] a rule put on review by its memory keeps that state and reason after the round trip", async () => {
-    const source = await side("rules-review");
-    await seedMemory(source, {
-      id: "m-rule-visa",
-      text: "入管局的邮件以后必须通知我",
-      category: "rule",
-    });
-    writeRuleVersion(source, {
-      ruleId: "owner:immigration",
-      parameters: ownerRuleParameters(
-        "mail_must_notify",
-        { senderDomains: ["moj.go.jp"] },
-        "入管局的邮件一定提醒",
-      ),
-      source: "ADR 0213；主人在对话里说的一句话",
-      sourceMemoryId: "m-rule-visa",
-      reason: "owner_sentence",
-      at: "2026-11-03T04:00:00.000Z",
-    });
-    source.database
-      .prepare("UPDATE memory_records SET status = 'archived', updated_at = ? WHERE id = ?")
-      .run("2026-11-04T00:00:00.000Z", "m-rule-visa");
-    const { files } = await exportOf(source);
-    const target = await side("rules-review-target");
-    await importInto(target, files, PASSPHRASE);
-    expect(ruleRows(target)).toEqual(ruleRows(source));
-    expect(
-      target.database
-        .prepare("SELECT status, revision FROM rule_book_rules WHERE rule_id = 'owner:immigration'")
-        .get(),
-    ).toEqual({ status: "needs_review", revision: 2 });
-    expect(
-      target.database
-        .prepare(
-          "SELECT change_reason FROM rule_book_history WHERE rule_id = 'owner:immigration' AND revision = 2",
-        )
-        .pluck()
-        .get(),
-    ).toBe("memory_removed");
-  });
-
   it("[P4-1] a paused rule and the owner's review clicks survive the round trip, the suggestion and open review marks stay behind", async () => {
     const source = await side("rules-suspended");
     await seedMemory(source, {
@@ -332,11 +289,7 @@ describe("data export: the rule book travels with the memories", () => {
     await seedMemory(source, { id: "m-visa-plan", text: "Andy 每周一看入管局的邮件" });
     writeRuleVersion(source, {
       ruleId: "owner:immigration",
-      parameters: ownerRuleParameters(
-        "mail_must_notify",
-        { senderDomains: ["moj.go.jp"] },
-        "入管局的邮件一定提醒",
-      ),
+      parameters: quietRuleParameters("去入管局那天别推送"),
       source: "ADR 0213；主人在对话里说的一句话",
       sourceMemoryId: "m-rule-visa",
       reason: "owner_sentence",
@@ -348,13 +301,7 @@ describe("data export: the rule book travels with the memories", () => {
          suggestion = ?, revision = revision + 1, updated_at = ?
        WHERE rule_id = 'owner:immigration'`,
     ).run(
-      JSON.stringify(
-        ownerRuleParameters(
-          "mail_must_notify",
-          { senderDomains: ["moj.go.jp", "isa.go.jp"] },
-          "入管局和出入国在留管理厅的邮件一定提醒",
-        ),
-      ),
+      JSON.stringify(quietRuleParameters("去入管局和区役所那天别推送")),
       "2026-11-04T00:00:00.000Z",
     );
     db.prepare(
@@ -397,7 +344,7 @@ describe("data export: the rule book travels with the memories", () => {
       .find(({ ruleId }) => ruleId === "owner:immigration");
     expect(exportedRule?.["status"]).toBe("suspended");
     expect(exportedRule?.["suspendReason"]).toBe("parameters_changed");
-    expect(readable(files)).not.toContain("isa.go.jp");
+    expect(readable(files)).not.toContain("区役所");
     const notExported = new Map(
       (manifest.omitted as readonly { what: string; count: number | null }[]).map(
         ({ what, count }) => [what, count],
@@ -434,6 +381,46 @@ describe("data export: the rule book travels with the memories", () => {
     );
   });
 
+  it("[P1-6][ADR-0374] an export made before the old settings and one-sentence mail rules were removed still imports, without them", async () => {
+    const source = await seeded();
+    const { files } = await exportOf(source);
+    const became =
+      (ruleId: string, parameters: Record<string, unknown>) => (rule: Record<string, unknown>) => {
+        rule["ruleId"] = ruleId;
+        rule["parameters"] = JSON.stringify(parameters);
+        for (const version of rule["history"] as Record<string, unknown>[])
+          version["parameters"] = rule["parameters"];
+      };
+    const older = rehash(
+      editRuleLine(
+        editRuleLine(
+          files,
+          "owner:every-night",
+          became("floor_important_sender", { senders: ["bank.example"] }),
+        ),
+        "owner:weekend",
+        became("owner:bank-mail", {
+          type: "mail_must_notify",
+          params: { senderDomains: ["bank.example"] },
+          summary: "银行的邮件一律提醒",
+        }),
+      ),
+      (path, text) =>
+        path === "RULES.md"
+          ? text
+              .replace("〔r:owner:every-night〕", "〔r:floor_important_sender〕")
+              .replace("〔r:owner:weekend〕", "〔r:owner:bank-mail〕")
+          : text,
+    );
+    const target = await side("rules-older");
+    const report = await importInto(target, older, PASSPHRASE);
+    expect(report.skipped.obsoleteRules).toBe(2);
+    expect(report.imported.rules).toBe(3);
+    expect(
+      target.database.prepare("SELECT rule_id FROM rule_book_rules ORDER BY rule_id").pluck().all(),
+    ).toEqual(["owner:build-key", "owner:holiday", "owner:said-once"]);
+  });
+
   it("[P1-6] an instance without any stored rule still exports and imports, with zero rules", async () => {
     const source = await side("rules-empty");
     await seedMemory(source, { id: "m-only", text: "喜欢喝茶" });
@@ -446,47 +433,25 @@ describe("data export: the rule book travels with the memories", () => {
     expect(report.imported.rules).toBe(0);
   });
 
-  it("[P1-6] the largest important-sender list the settings accept still round-trips byte for byte", async () => {
-    const source = await side("rules-large");
-    await seedMemory(source, { id: "m-only", text: "喜欢喝茶" });
-    const senders = Array.from(
-      { length: 200 },
-      (_, index) =>
-        `${"a".repeat(60)}.${"b".repeat(60)}.${"c".repeat(60)}.sender${index}.example.com`,
-    );
-    writeRuleVersion(source, {
-      ruleId: "floor_important_sender",
-      parameters: { senders },
-      source: "ADR 0106；主人的设置“重要发件人”",
-      at: "2026-11-01T00:00:00.000Z",
-    });
-    const stored = source.database
-      .prepare("SELECT parameters FROM rule_book_rules WHERE rule_id = 'floor_important_sender'")
-      .pluck()
-      .get() as string;
-    expect(stored.length).toBeGreaterThan(40_000);
-    const { files } = await exportOf(source);
-    const target = await side("rules-large-target");
-    await importInto(target, files, PASSPHRASE);
-    expect(ruleRows(target)).toEqual(ruleRows(source));
-  });
-
   it("[P1-6] stored parameters that are not in the writers' own JSON form travel only in the sealed file", async () => {
     const source = await side("rules-uneven");
     await seedMemory(source, { id: "m-only", text: "喜欢喝茶" });
     writeRuleVersion(source, {
-      ruleId: "floor_important_sender",
-      parameters: { senders: ["bank.example"] },
-      source: "ADR 0106；主人的设置“重要发件人”",
+      ruleId: "owner:every-night",
+      parameters: quietRuleParameters("每天夜里不推送"),
+      source: "ADR 0244；主人在通知页设的安静时段",
       at: "2026-11-01T00:00:00.000Z",
     });
-    const uneven = '{"senders":["hidden.example"],"senders":["bank.example"]}';
+    const uneven = JSON.stringify(quietRuleParameters("每天夜里不推送")).replace(
+      '"summary":',
+      '"summary":"藏着的字","summary":',
+    );
     source.database.exec("DROP TRIGGER rule_book_history_no_update");
     source.database.prepare("UPDATE rule_book_rules SET parameters = ?").run(uneven);
     source.database.prepare("UPDATE rule_book_history SET parameters = ?").run(uneven);
     const { files, manifest } = await exportOf(source);
     expect(manifest.withheld.rules).toBe(1);
-    expect(decoder.decode(files.get("data/rules.jsonl"))).not.toContain("hidden.example");
+    expect(decoder.decode(files.get("data/rules.jsonl"))).not.toContain("藏着的字");
     const target = await side("rules-uneven-target");
     await importInto(target, files, PASSPHRASE);
     expect(ruleRows(target)).toEqual(ruleRows(source));
@@ -498,11 +463,11 @@ describe("data export: a tampered rule book is refused before anything is writte
     [
       "rule parameters the rule type does not accept",
       (files) =>
-        editRuleLine(files, "owner:refund-thread", (rule) => {
+        editRuleLine(files, "owner:said-once", (rule) => {
           const parameters = JSON.parse(String(rule["parameters"])) as {
-            params: { phrases: string[] };
+            params: { periods: { start: string }[] };
           };
-          parameters.params.phrases = ["退"];
+          for (const period of parameters.params.periods) period.start = "25:00";
           rule["parameters"] = JSON.stringify(parameters);
           const history = rule["history"] as { parameters: unknown }[];
           const last = history.at(-1);
@@ -513,7 +478,7 @@ describe("data export: a tampered rule book is refused before anything is writte
     [
       "a history without the current version",
       (files) =>
-        editRuleLine(files, "floor_important_sender", (rule) => {
+        editRuleLine(files, "owner:weekend", (rule) => {
           (rule["history"] as unknown[]).pop();
         }),
       DATA_EXPORT_ERROR_CODES.REFERENCE_BROKEN,
@@ -521,7 +486,7 @@ describe("data export: a tampered rule book is refused before anything is writte
     [
       "a source memory that is not in the export",
       (files) =>
-        editRuleLine(files, "owner:refund-thread", (rule) => {
+        editRuleLine(files, "owner:said-once", (rule) => {
           rule["sourceMemoryId"] = "m-missing";
           const history = rule["history"] as { sourceMemoryId: unknown }[];
           const last = history.at(-1);
@@ -532,8 +497,8 @@ describe("data export: a tampered rule book is refused before anything is writte
     [
       "a built-in rule smuggled into the data",
       (files) =>
-        editRuleLine(files, "quiet_hours", (rule) => {
-          rule["ruleId"] = "floor_public_domain";
+        editRuleLine(files, "owner:every-night", (rule) => {
+          rule["ruleId"] = "action_preauthorize_owner_data";
         }),
       DATA_EXPORT_ERROR_CODES.LINE_INVALID,
     ],
@@ -544,7 +509,7 @@ describe("data export: a tampered rule book is refused before anything is writte
           path === "RULES.md"
             ? text
                 .split("\n")
-                .filter((line) => !line.includes("〔r:quiet_hours〕"))
+                .filter((line) => !line.includes("〔r:owner:every-night〕"))
                 .join("\n")
             : text,
         ),
@@ -561,7 +526,7 @@ describe("data export: a tampered rule book is refused before anything is writte
     [
       "rule parameters that are not in the form the writers produce",
       (files) =>
-        editRuleLine(files, "quiet_hours", (rule) => {
+        editRuleLine(files, "owner:every-night", (rule) => {
           rule["parameters"] = ` ${String(rule["parameters"])}`;
           const history = rule["history"] as { parameters: unknown }[];
           const last = history.at(-1);
@@ -572,7 +537,7 @@ describe("data export: a tampered rule book is refused before anything is writte
     [
       "rule parameters that are not JSON",
       (files) =>
-        editRuleLine(files, "quiet_hours", (rule) => {
+        editRuleLine(files, "owner:every-night", (rule) => {
           rule["parameters"] = "{not json";
           const history = rule["history"] as { parameters: unknown }[];
           const last = history.at(-1);
@@ -583,15 +548,15 @@ describe("data export: a tampered rule book is refused before anything is writte
     [
       "a rule id with characters that would break the sealed keys",
       (files) =>
-        editRuleLine(files, "quiet_hours", (rule) => {
-          rule["ruleId"] = "quiet_hours/history/1";
+        editRuleLine(files, "owner:every-night", (rule) => {
+          rule["ruleId"] = "owner:every-night/history/1";
         }),
       DATA_EXPORT_ERROR_CODES.LINE_INVALID,
     ],
     [
       "a source memory id with brackets",
       (files) =>
-        editRuleLine(files, "owner:refund-thread", (rule) => {
+        editRuleLine(files, "owner:said-once", (rule) => {
           rule["sourceMemoryId"] = "m-〔x〕";
           const history = rule["history"] as { sourceMemoryId: unknown }[];
           const last = history.at(-1);
@@ -631,22 +596,14 @@ describe("data export: a tampered rule book is refused before anything is writte
     await seedMemory(source, { id: "m-plain", text: "退款的邮件都要提醒我" });
     writeRuleVersion(source, {
       ruleId: "owner:marker-linked",
-      parameters: ownerRuleParameters(
-        "mail_must_notify",
-        { phrases: ["退款"] },
-        "写着〔m:m-other〕的退款邮件一定提醒",
-      ),
+      parameters: quietRuleParameters("写着〔m:m-other〕的退款邮件一定提醒"),
       source: "mcp:〔m:m-elsewhere〕",
       sourceMemoryId: "m-plain",
       at: "2026-11-01T00:00:00.000Z",
     });
     writeRuleVersion(source, {
       ruleId: "owner:marker-alone",
-      parameters: ownerRuleParameters(
-        "mail_must_notify",
-        { phrases: ["发票"] },
-        "〔r:x〕〔m:y〕发票",
-      ),
+      parameters: quietRuleParameters("〔r:x〕〔m:y〕发票"),
       source: "ADR 0213；主人在对话里说的一句话",
       at: "2026-11-01T00:00:00.000Z",
     });
@@ -719,7 +676,7 @@ describe("data export: a tampered rule book is refused before anything is writte
       originals: Record<string, string>;
     };
     sealed.originals["rule/owner:build-key/parameters"] = JSON.stringify(
-      ownerRuleParameters("mail_must_notify", { phrases: ["发票"] }, "发票一定提醒"),
+      quietRuleParameters("发票一定提醒"),
     );
     const resealed = await sealJson(PASSPHRASE, sealed);
     const manifest = JSON.parse(decoder.decode(files.get(MANIFEST_FILE))) as {

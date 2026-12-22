@@ -21,6 +21,6 @@ export interface RuleBookVersion {
   readonly revision: number;
   readonly parameters: Readonly<Record<string, unknown>>;
   readonly status: "active" | "needs_review" | "suspended" | "retired";
-  readonly sourceMemoryId: string | null;
+  readonly source: string;
   readonly changedAt: string | null;
 }

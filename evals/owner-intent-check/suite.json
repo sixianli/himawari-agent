@@ -6,7 +6,10 @@
   "cost": "model",
   "judge": "program",
   "questions": ["scripts/evals/owner-intent-live.eval.ts"],
-  "watch": ["packages/platform-node/src/owner-intent-decision.ts"],
+  "watch": [
+    "packages/platform-node/src/owner-intent-decision.ts",
+    "packages/platform-node/src/decision-gateway.ts"
+  ],
   "prompts": ["authorization.owner-intent-question"],
   "weekly": true,
   "run": {

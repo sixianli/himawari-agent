@@ -107,49 +107,31 @@ export async function readDecisionChain(
         describeRuleVersion(parseRuleRef(ref), found.ruleVersions?.[ref]),
       )
     : [];
-  const ruleMemoryIds = sortedUnique(
-    ruleViews.flatMap(({ sourceMemoryId }) => (sourceMemoryId ? [sourceMemoryId] : [])),
-  );
-  const ruleMemoryTexts =
-    ruleMemoryIds.length > 0 ? await dependencies.texts(ruleMemoryIds) : new Map();
   const rules: ChainPayload["rules"] = rulesRecorded
     ? {
         state: sectionState(fields, "ruleIds", inputs.ruleIds),
-        items: ruleViews.map((view) => {
-          const memoryText = view.sourceMemoryId
-            ? ruleMemoryTexts.get(view.sourceMemoryId)
-            : undefined;
-          return {
-            ruleId: displayRuleId(view.ruleId),
-            revision: view.revision,
-            current: view.current,
-            kind: view.kind,
-            origin: view.origin,
-            source: view.source,
-            status: view.status,
-            changedAt: view.changedAt,
-            memory: view.sourceMemoryId
-              ? {
-                  memoryId: view.sourceMemoryId,
-                  state: !memoryText ? "missing" : memoryText.hidden ? "hidden" : "visible",
-                  text: memoryText?.text?.slice(0, NODE_TEXT_LIMIT) ?? null,
-                }
-              : null,
-            wording: view.wording
-              ? {
-                  values: view.wording.values.map((value) => displayRuleId(value).slice(0, 256)),
-                  quietHours: view.wording.quietHours.map(({ days, start, end }) => ({
-                    days: [...days],
-                    start,
-                    end,
-                  })),
-                  amount: view.wording.amount,
-                }
-              : null,
-            tests: view.tests,
-            mailCount: ruleMailCounts.get(view.ruleId) ?? 0,
-          };
-        }),
+        items: ruleViews.map((view) => ({
+          ruleId: displayRuleId(view.ruleId),
+          revision: view.revision,
+          current: view.current,
+          kind: view.kind,
+          origin: view.origin,
+          source: view.source,
+          status: view.status,
+          changedAt: view.changedAt,
+          wording: view.wording
+            ? {
+                summary: view.wording.summary,
+                quietHours: view.wording.quietHours.map(({ days, start, end }) => ({
+                  days: [...days],
+                  start,
+                  end,
+                })),
+              }
+            : null,
+          tests: view.tests,
+          mailCount: ruleMailCounts.get(view.ruleId) ?? 0,
+        })),
       }
     : { state: "not_applicable", items: [] };
 

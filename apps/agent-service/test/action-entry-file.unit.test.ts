@@ -55,7 +55,6 @@ function describer(versions: ThreadArtifact[]) {
   return new ActionEntryDescriber({
     output: async () => null,
     ask: async () => null,
-    ruleSummary: async () => null,
     files: { scope, store: { versions: async () => versions } },
   });
 }

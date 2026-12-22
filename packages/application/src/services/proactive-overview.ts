@@ -5,22 +5,15 @@ import {
   type ProactiveCounts,
   type ProactiveInsight,
   type ProactiveInsightContent,
-  type ProactiveQuietPeriod,
   type ProactiveRating,
   type ProactiveScope,
   type ProactiveSealPort,
   type ProactiveStorePort,
   type ProactiveVerdict,
 } from "../ports/proactive-checks.js";
-import type { ProactiveMail, ProactiveSource } from "../ports/proactive-sources.js";
+import type { ProactiveSource } from "../ports/proactive-sources.js";
 import type { WebPushFeedback } from "../ports/web-push.js";
-import { ruleBookFor } from "../rules/rule-book.js";
-import {
-  floorHitIds,
-  fromAddressOf,
-  isReminderWorthy,
-  startOfZonedDay,
-} from "./proactive-rules.js";
+import { isReminderWorthy, startOfZonedDay } from "./proactive-rules.js";
 
 const AUDIT_DAYS = 7;
 const METRIC_DAYS = 30;
@@ -85,8 +78,6 @@ export interface ProactiveOverview {
     readonly connectedAt: string;
   }[];
   readonly enabled: boolean;
-  readonly quietHours: readonly ProactiveQuietPeriod[];
-  readonly importantSenders: readonly string[];
   readonly dailyLimitReached: boolean;
   readonly insights: readonly ProactiveOverviewInsight[];
   readonly insightsCapped: boolean;
@@ -127,7 +118,6 @@ export async function readProactiveOverview(options: {
 }): Promise<ProactiveOverview> {
   const { scope, store, seal, now } = options;
   const settings = await store.readSettings(scope);
-  const rules = ruleBookFor(settings);
   const connections = await store.listConnections({ ...scope, source: options.source });
   const connection =
     connections.find(({ status }) => status === "needs_reconnect") ?? connections[0];
@@ -170,17 +160,7 @@ export async function readProactiveOverview(options: {
   }
   for (const insight of storedInsights) {
     const content = parse<ProactiveInsightContent>(await open(insight.contentRef));
-    const floor =
-      insight.floorRaised ||
-      (content.floorHit ??
-        floorHitIds(
-          {
-            fromAddress: fromAddressOf(content.from ?? ""),
-            subject: content.subject ?? "",
-            snippet: content.summary ?? "",
-          } as ProactiveMail,
-          rules,
-        ).length > 0);
+    const floor = insight.floorRaised || content.floorHit === true;
     if (!isReminderWorthy(insight.result, insight.priority, floor)) {
       if (insight.updatedAt >= auditSince)
         filteredInsights.push(
@@ -308,8 +288,6 @@ export async function readProactiveOverview(options: {
     }),
     accounts: Object.freeze(accounts),
     enabled: settings.enabled,
-    quietHours: settings.quietHours,
-    importantSenders: settings.importantSenders,
     dailyLimitReached,
     insights: Object.freeze(insights),
     insightsCapped,

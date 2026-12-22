@@ -5,8 +5,7 @@ export type HomeCommandType =
   | "approval.respond"
   | "proactive.insight.respond"
   | "memory.reminder.respond"
-  | "memory.external.respond"
-  | "memory.rule.respond";
+  | "memory.external.respond";
 
 export interface HomeCommand {
   readonly type: HomeCommandType;
@@ -19,7 +18,6 @@ const COMMAND_TYPES: ReadonlySet<string> = new Set<HomeCommandType>([
   "proactive.insight.respond",
   "memory.reminder.respond",
   "memory.external.respond",
-  "memory.rule.respond",
 ]);
 
 export function encodeHomeBinding(command: HomeCommand): string | null {
@@ -59,11 +57,6 @@ export const reminderCommand = (
 export const externalCommand = (proposalId: string, decision: "keep" | "reject"): HomeCommand => ({
   type: "memory.external.respond",
   payload: { items: [{ proposalId, decision, editedText: null }] },
-});
-
-export const ruleCommand = (target: string, action: "reconfirm" | "undo"): HomeCommand => ({
-  type: "memory.rule.respond",
-  payload: { target, action },
 });
 
 export const approvalCommand = (

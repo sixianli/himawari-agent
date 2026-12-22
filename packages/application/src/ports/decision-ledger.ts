@@ -246,13 +246,6 @@ export interface MailTrace {
   readonly processed: MailTraceProcessed | null;
 }
 
-export interface RuleLastUse {
-  readonly ruleId: string;
-  readonly decisionId: string;
-  readonly kind: DecisionKind;
-  readonly decidedAt: string;
-}
-
 export interface DecisionLedgerScope {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
@@ -371,8 +364,5 @@ export interface DecisionLedgerPort {
     readonly start: string;
     readonly end: string;
   }): Promise<CalibrationRowsSnapshot>;
-  lastRuleUses(
-    input: DecisionLedgerScope & { readonly ruleIds: readonly string[] },
-  ): Promise<readonly RuleLastUse[]>;
   readMailTrace(input: DecisionLedgerScope & { readonly messageId: string }): Promise<MailTrace>;
 }

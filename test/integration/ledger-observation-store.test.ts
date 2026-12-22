@@ -126,15 +126,14 @@ describe.each(["worker", "direct"] as const)("ledger observation store through %
     const { repository, observation } = await fixture();
     try {
       const proactive = repository.proactive();
-      const settings = { ...scope, quietHours: [], importantSenders: [] };
       await observation.ensureSnapshot({ ...scope, at: T0 });
-      await proactive.writeSettings({
-        ...settings,
+      await proactive.setEnabled({
+        ...scope,
         enabled: true,
         now: "2026-11-05T16:00:00.000Z",
       });
-      await proactive.writeSettings({
-        ...settings,
+      await proactive.setEnabled({
+        ...scope,
         enabled: true,
         now: "2026-11-05T16:10:00.000Z",
       });
@@ -347,11 +346,10 @@ describe.each(["worker", "direct"] as const)("ledger observation store through %
         database.close();
       }
       await observation.ensureSnapshot({ ...scope, at: "2026-11-05T15:01:00.000Z" });
-      const settings = { ...scope, quietHours: [], importantSenders: [] };
       const same = "2026-11-05T16:00:00.000Z";
       for (let index = 0; index < 10; index += 1) {
-        await repository.proactive().writeSettings({ ...settings, enabled: true, now: same });
-        await repository.proactive().writeSettings({ ...settings, enabled: false, now: same });
+        await repository.proactive().setEnabled({ ...scope, enabled: true, now: same });
+        await repository.proactive().setEnabled({ ...scope, enabled: false, now: same });
       }
       const kinds = (
         await observation.listEvents({ ...scope, since: "1970-01-01T00:00:00.000Z" })

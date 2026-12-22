@@ -141,7 +141,7 @@ describe("developer screen contract", () => {
             mark: "hit",
             items: [
               {
-                name: "rule_create",
+                name: "memory_create",
                 tokens: "1,707",
                 share: "1.1%",
                 width: 0.11,

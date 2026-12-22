@@ -165,8 +165,6 @@ const proactiveConfiguration = (budgetSeconds: number): ProactiveConfiguration =
   reviewSilentSharePermille: 500,
   reviewMemoryUnusedDays: 90,
   reviewPrereview: DEFAULT_REVIEW_PREREVIEW,
-  ruleReplayDays: 30,
-  ruleReplayMailsPerOutcome: 300,
 });
 
 function command(payload: unknown): GatewayV2Command {

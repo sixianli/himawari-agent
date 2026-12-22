@@ -5,6 +5,7 @@ export default defineConfig({
     environment: "node",
     include: [
       "scripts/evals/owner-rule-live.eval.ts",
+      "scripts/evals/standing-request-live.eval.ts",
       "scripts/evals/owner-intent-live.eval.ts",
       "scripts/evals/memory-time-scope-live.eval.ts",
       "scripts/evals/proactive-live.eval.ts",

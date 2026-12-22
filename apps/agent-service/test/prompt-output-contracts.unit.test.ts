@@ -52,7 +52,7 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parseLeakVerdict: application.parseLeakVerdict,
   parsePrereview: application.parsePrereview,
   parsePerceptionExtraction: application.parsePerceptionExtraction,
-  parseRuleReviewAnswer: application.parseRuleReviewAnswer,
+  parseStandingRequestDecision: application.parseStandingRequestDecision,
 };
 
 describe("[PROMPT-CONTRACT] background prompts and the parsers that read their answers", () => {
@@ -70,12 +70,12 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
     expect(structured.map(({ id }) => id).sort()).toEqual(
       [
         "authorization.owner-intent-question",
+        "authorization.standing-request-question",
         "eval.real-memory.judge",
         "eval.real-memory.leak-judge",
         "eval.real-memory.question",
         "memory.cascade",
         "memory.cascade.imported",
-        "memory.cascade.rules",
         "perception.extract",
         "memory.classification",
         "memory.confirmation-judge",
@@ -84,7 +84,6 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "memory.import.split",
         "review.prereview",
         "review.typesafe-questions",
-        "rule.review",
       ].sort(),
     );
   });
@@ -156,55 +155,6 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         ...sets,
       }),
     ).toMatchObject({ changes: [{ number: 9, action: "stale" }], invalid: 5 });
-  });
-
-  it("[ADR-0318-rules] cascade: reads the rule items the rules section shows, only for rules it was given, once each", () => {
-    const shown = catalog.MEMORY_CASCADE_RULES.text.match(
-      /(\{"rule":"R1".*?\}) 或 (\{"rule":"R2".*?\})。/u,
-    );
-    expect(shown).not.toBeNull();
-    const update = {
-      rule: "R1",
-      action: "update",
-      type: "mail_must_notify",
-      params: { senderDomains: ["new.example"] },
-      summary: "新公司的来信要提醒我",
-    };
-    const parsed = cascade.parseCascade({
-      output: JSON.stringify({
-        changes: [
-          update,
-          JSON.parse(shown?.[2] ?? "{}"),
-          { rule: "R3", action: "unsure" },
-          { rule: "R1", action: "unsure" },
-          { rule: "R2", action: "stale" },
-        ],
-      }),
-      derived: new Set(),
-      related: new Set(),
-      rules: new Set(["R1", "R2"]),
-      restore: (text) => text.replace("new.example", "tokyo.example"),
-    });
-    expect(parsed.rules).toEqual([
-      {
-        action: "update",
-        rule: "R1",
-        proposal: {
-          type: "mail_must_notify",
-          params: { senderDomains: ["tokyo.example"] },
-          summary: "新公司的来信要提醒我",
-        },
-      },
-      { action: "unsure", rule: "R2" },
-    ]);
-    expect(parsed.invalid).toBe(3);
-    expect(
-      cascade.parseCascade({
-        output: JSON.stringify({ changes: [update] }),
-        derived: new Set(),
-        related: new Set(),
-      }),
-    ).toMatchObject({ rules: [], invalid: 1 });
   });
 
   it("memory capture: accepts the JSON the prompt asks for, also inside a Markdown fence", () => {
