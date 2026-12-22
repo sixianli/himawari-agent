@@ -1,11 +1,12 @@
 import type {
+  MemoryEvidenceQuestion,
   ProductConfiguration,
   StandingRequestConfirmation,
-  StandingRequestDecisionPort,
   StandingRequestQuestion,
 } from "@himawari-agent/application";
 import {
   type HostProviderSecretSource,
+  MemoryEvidenceDecision,
   StandingRequestDecision,
 } from "@himawari-agent/platform-node";
 import { resolveConfiguredSecretRequirement } from "./production-model-composition.js";
@@ -35,11 +36,15 @@ export function quotesPartOfSentence(message: string, quote: string): boolean {
   return quoted.length > 0 && sentencesOf(message).join("").includes(quoted);
 }
 
-export function standingRequestConfirmer(options: {
-  readonly decision: StandingRequestDecisionPort;
+interface YesNoDecision<Question> {
+  yesPermille(question: Question, signal: AbortSignal): Promise<number>;
+}
+
+export function yesNoConfirmer<Question>(options: {
+  readonly decision: YesNoDecision<Question>;
   readonly minConfidence: number;
   readonly timeoutMs: number;
-}): (question: StandingRequestQuestion) => Promise<StandingRequestConfirmation> {
+}): (question: Question) => Promise<StandingRequestConfirmation> {
   return async (question) => {
     try {
       const yes = await options.decision.yesPermille(
@@ -53,26 +58,47 @@ export function standingRequestConfirmer(options: {
   };
 }
 
-export function productionStandingRequestCheck(options: {
+interface OwnerIntentCheckOptions {
   readonly configuration: ProductConfiguration;
   readonly secretSource: HostProviderSecretSource;
   readonly fetch?: typeof globalThis.fetch;
   readonly baseUrl?: string;
-}): ((question: StandingRequestQuestion) => Promise<StandingRequestConfirmation>) | undefined {
+}
+
+type DecisionOptions = ConstructorParameters<typeof StandingRequestDecision>[0];
+
+function productionCheck<Question>(
+  options: OwnerIntentCheckOptions,
+  decision: (gateway: DecisionOptions) => YesNoDecision<Question>,
+): ((question: Question) => Promise<StandingRequestConfirmation>) | undefined {
   const { configuration, secretSource } = options;
   const settings = configuration.runPolicy?.ownerIntentCheck;
   if (!settings?.enabled) return undefined;
   const secret = resolveConfiguredSecretRequirement(configuration, settings.secretRef);
   if (!secret) throw new Error("OWNER_INTENT_SECRET_REQUIRED");
   if (!secretSource.productionSuitable) throw new TypeError("OWNER_INTENT_UNSAFE_SECRET_SOURCE");
-  return standingRequestConfirmer({
+  return yesNoConfirmer({
     minConfidence: settings.minConfidence,
     timeoutMs: settings.timeoutMs,
-    decision: new StandingRequestDecision({
+    decision: decision({
       model: settings.model,
       apiKey: () => secretSource.resolve(secret.secretRef, secret.secretVersion),
       ...(options.fetch ? { fetch: options.fetch } : {}),
       ...(options.baseUrl ? { baseUrl: options.baseUrl } : {}),
     }),
   });
+}
+
+export function productionStandingRequestCheck(options: OwnerIntentCheckOptions) {
+  return productionCheck<StandingRequestQuestion>(
+    options,
+    (gateway) => new StandingRequestDecision(gateway),
+  );
+}
+
+export function productionMemoryEvidenceCheck(options: OwnerIntentCheckOptions) {
+  return productionCheck<MemoryEvidenceQuestion>(
+    options,
+    (gateway) => new MemoryEvidenceDecision(gateway),
+  );
 }

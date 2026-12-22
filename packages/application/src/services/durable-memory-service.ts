@@ -5,6 +5,7 @@ import type {
   OwnerId,
   RecordedClassification,
 } from "@himawari-agent/domain";
+import { isReferenceOrigin, type MemoryOriginName } from "@himawari-agent/gateway-contracts";
 import {
   ApplicationPortError,
   DEFAULT_MEMORY_ATTRIBUTES,
@@ -108,21 +109,6 @@ export class DurableMemoryService {
     ledger?: DecisionLedgerWrite,
     derivation?: MemoryDerivationWrite,
   ): Promise<ProductMemoryRecord> {
-    if (proposal.decision === "unchanged") {
-      const current = requireRecord(
-        await this.options.state.read(proposal.memoryId),
-        proposal.memoryId,
-      );
-      if (current.status === "active" && (current.attributes?.supersededBy ?? null) === null)
-        await this.options.state.appendHistory({
-          memoryId: current.id,
-          note: historyNote("reaffirmed", proposal),
-          occurredAt: this.options.now(),
-        });
-      return current.status === "active" && current.attributes?.tentative === true
-        ? this.confirm(current.id, generationId)
-        : current;
-    }
     const updatedAt = this.options.now();
     if (proposal.decision === "create") {
       const existing = await this.options.state.read(proposal.memory.id);
@@ -195,14 +181,7 @@ export class DurableMemoryService {
           inference: proposal.inference,
           confidencePermille: proposal.confidencePermille,
           policyVersion: proposal.policyVersion,
-          ...(proposal.attributes || current.attributes?.tentative
-            ? {
-                attributes: {
-                  ...(proposal.attributes ?? current.attributes ?? DEFAULT_MEMORY_ATTRIBUTES),
-                  tentative: false,
-                },
-              }
-            : {}),
+          ...(proposal.attributes ? { attributes: proposal.attributes } : {}),
         },
         updatedAt,
       ),
@@ -237,6 +216,10 @@ export class DurableMemoryService {
           sourceRefs: [...new Set([...current.sourceRefs, input.sourceRef])].sort(),
           inference: false,
           confidencePermille: 1000,
+          attributes: {
+            ...(current.attributes ?? DEFAULT_MEMORY_ATTRIBUTES),
+            origin: "owner",
+          },
         },
         this.options.now(),
       ),
@@ -280,6 +263,7 @@ export class DurableMemoryService {
     readonly expectedRevision: number;
     readonly contentRef: string;
     readonly stance: string | null;
+    readonly origin: MemoryOriginName | null;
     readonly generationId: MemoryGenerationId;
   }): Promise<ProductMemoryRecord> {
     const current = requireRecord(await this.options.state.read(input.memoryId), input.memoryId);
@@ -295,14 +279,15 @@ export class DurableMemoryService {
         PORT_ERROR_CODES.INVALID_OPERATION,
         `Memory ${input.memoryId} is not the current wording`,
       );
+    const origin = input.origin ?? attributes.origin;
     return this.saveWithProjection(
       nextRecord(
         current,
         {
           contentRef: input.contentRef,
-          inference: false,
+          inference: origin === "inferred" || (origin === attributes.origin && current.inference),
           confidencePermille: 1000,
-          attributes: { ...attributes, stance: input.stance },
+          attributes: { ...attributes, stance: input.stance, origin },
         },
         this.options.now(),
       ),
@@ -313,20 +298,56 @@ export class DurableMemoryService {
     );
   }
 
+  async settleOrigin(input: {
+    readonly memoryId: MemoryId;
+    readonly expectedRevision: number;
+    readonly origin: MemoryOriginName;
+    readonly quoteRef: string | null;
+    readonly generationId: MemoryGenerationId;
+  }): Promise<ProductMemoryRecord> {
+    const current = requireRecord(await this.options.state.read(input.memoryId), input.memoryId);
+    if (current.revision !== input.expectedRevision || current.status !== "active")
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.CONFLICT,
+        `Memory ${input.memoryId} changed since it was read`,
+        { memoryId: input.memoryId },
+      );
+    const counts = !isReferenceOrigin(input.origin);
+    return this.saveWithProjection(
+      nextRecord(
+        current,
+        {
+          inference: counts ? false : current.inference,
+          attributes: {
+            ...(current.attributes ?? DEFAULT_MEMORY_ATTRIBUTES),
+            origin: input.origin,
+            evidenceVerified: counts,
+          },
+        },
+        this.options.now(),
+      ),
+      current.revision,
+      "upsert",
+      input.generationId,
+      input.quoteRef === null ? undefined : { kind: "reaffirmed", quoteRef: input.quoteRef },
+    );
+  }
+
   async confirm(
     memoryId: MemoryId,
     generationId: MemoryGenerationId,
   ): Promise<ProductMemoryRecord> {
     const current = requireRecord(await this.options.state.read(memoryId), memoryId);
-    if (current.status !== "active" || current.attributes?.tentative !== true)
+    const attributes = current.attributes;
+    if (current.status !== "active" || !attributes || !isReferenceOrigin(attributes.origin))
       throw new ApplicationPortError(
         PORT_ERROR_CODES.INVALID_OPERATION,
-        `Memory ${memoryId} is not waiting for confirmation`,
+        `Memory ${memoryId} already counts as a fact`,
       );
     return this.saveWithProjection(
       nextRecord(
         current,
-        { attributes: { ...current.attributes, tentative: false } },
+        { inference: false, attributes: { ...attributes, origin: "owner" } },
         this.options.now(),
       ),
       current.revision,
@@ -420,7 +441,7 @@ export class DurableMemoryService {
     readonly minimumSimilarity?: number;
     readonly recordUse?: boolean;
     readonly excludeCategories?: readonly MemoryCategory[];
-    readonly includeTentative?: boolean;
+    readonly includeReference?: boolean;
   }): Promise<readonly ProductMemorySearchResult[]> {
     const query = input.queryText ?? (await this.options.content.readText(input.queryRef));
     const providerHits = await this.options.provider.search({
@@ -433,7 +454,7 @@ export class DurableMemoryService {
         ? {}
         : { minimumSimilarity: input.minimumSimilarity }),
       relevanceCutoff: true,
-      ...(input.includeTentative === true ? { includeTentative: true } : {}),
+      ...(input.includeReference === true ? { includeReference: true } : {}),
     });
     const productRecords = await this.options.state.readMany({
       ownerId: input.ownerId,

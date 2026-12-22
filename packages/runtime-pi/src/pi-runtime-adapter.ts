@@ -110,7 +110,6 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import { observeCacheFields } from "./cache-usage-observation.js";
-import { residentToolNames, TOOL_SEARCH_TOOL_NAME, toolPurpose } from "./tool-residency.js";
 import {
   approximateTokens,
   compactionModelOverrides,
@@ -147,6 +146,7 @@ import {
   type ProviderAcceptance,
   type ProviderRejection,
 } from "./provider-rejection-observation.js";
+import { quotedToolResults } from "./quoted-tool-results.js";
 import { observeRequestShape } from "./request-shape-observation.js";
 import {
   runtimeEnvironmentAfterCompaction,
@@ -165,6 +165,7 @@ import {
   toolsDeclaredSinceCompaction,
   withoutRequestHead,
 } from "./tool-loadout.js";
+import { residentToolNames, TOOL_SEARCH_TOOL_NAME, toolPurpose } from "./tool-residency.js";
 import {
   clearToolResults,
   DEFAULT_KEEP_TOOL_USES,
@@ -2719,8 +2720,16 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               (parameters as Record<string, unknown>)["path"],
             )
           : undefined;
+      const quotedFrom =
+        "quoteArgument" in descriptor && descriptor.quoteArgument !== undefined
+          ? quotedToolResults(
+              this.#activeSessions.get(request.runId)?.messages ?? [],
+              (parameters as Record<string, unknown>)[descriptor.quoteArgument],
+            )
+          : [];
       let invocation: RuntimeToolInvocation = {
         ...(conflictOf ? { fileConflictOf: conflictOf } : {}),
+        ...(quotedFrom.length > 0 ? { quotedFrom } : {}),
         runId: request.runId,
         context: {
           threadId: request.threadId,

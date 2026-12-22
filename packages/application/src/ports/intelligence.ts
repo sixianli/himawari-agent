@@ -494,9 +494,17 @@ export interface RuntimeCustomToolDescriptor {
   readonly executionMode?: "parallel";
   readonly handleBound?: true;
   readonly contextRetention?: "keep";
+  readonly quoteArgument?: string;
+}
+
+export interface RuntimeQuotedToolResult {
+  readonly toolName: string;
+  readonly toolCallId: string;
+  readonly arguments: JsonObject;
 }
 
 export interface RuntimeToolInvocation {
+  readonly quotedFrom?: readonly RuntimeQuotedToolResult[];
   readonly fileConflictOf?: string;
   readonly context?: Pick<
     RuntimeRequest,

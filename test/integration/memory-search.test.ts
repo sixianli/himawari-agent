@@ -156,7 +156,7 @@ describe("[ADR-0286] phone memory search: one hybrid search over remembered fact
             inference: false,
             confidencePermille: 1000,
             policyVersion: "memory-policy-v1",
-            attributes: { ...DEFAULT_MEMORY_ATTRIBUTES, category, validTo: null },
+            attributes: { ...DEFAULT_MEMORY_ATTRIBUTES, origin: "owner", category, validTo: null },
           },
         },
         GENERATION_ID,
@@ -199,6 +199,7 @@ describe("[ADR-0286] phone memory search: one hybrid search over remembered fact
         text: "我吃花生会过敏，起疹子",
         category: "preference",
         tentative: false,
+        origin: "owner",
         updatedAt: NOW,
       },
     ]);

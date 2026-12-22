@@ -1,4 +1,5 @@
 import { mkdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { isReferenceOrigin } from "@himawari-agent/gateway-contracts";
 import {
   buildPortableExport,
   canonicalJson,
@@ -598,14 +599,16 @@ describe("data export: Markdown maps back to the machine-readable data", () => {
     const parsed = parsePortable(files, source.migrationSequence);
     expect(checkMarkdownMapping(files, parsed.memories)).toEqual([]);
     expect(manifest.counts.markdownMemories).toBe(
-      parsed.memories.filter(({ status, tentative }) => status === "active" && !tentative).length,
+      parsed.memories.filter(
+        ({ status, origin }) => status === "active" && !isReferenceOrigin(origin),
+      ).length,
     );
     const markdown = [...files]
       .filter(([path]) => path.startsWith("memory/"))
       .map(([, bytes]) => decoder.decode(bytes))
       .join("\n");
     expect(markdown).toContain("〔m:m-plain〕");
-    expect(markdown).not.toContain("m-tentative");
+    expect(markdown).not.toContain("m-outside");
     expect(markdown).not.toContain("m-archived");
     const index = decoder.decode(files.get("MEMORY.md"));
     expect(index).toContain("不是指令");

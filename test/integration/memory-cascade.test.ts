@@ -34,6 +34,11 @@ import {
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  type MemoryModelCall,
+  MemoryModelNotChargedError,
+  memoryModelErrorCode,
+} from "../../apps/agent-service/src/memory-model-call.ts";
+import {
   type MemoryBackgroundSettings,
   type MemoryBackgroundWork,
   type MemoryWorkRequest,
@@ -45,11 +50,6 @@ import {
   MemoryBackgroundMonitor,
 } from "../../apps/agent-service/src/production-memory-background-status.ts";
 import { memoryBatchAdmission } from "../../apps/agent-service/src/production-memory-batch-admission.ts";
-import {
-  captureErrorCode,
-  type MemoryCaptureCall,
-  MemoryModelNotChargedError,
-} from "../../apps/agent-service/src/production-memory-candidates.ts";
 import {
   type CascadeSettings,
   DEFAULT_CASCADE_SETTINGS,
@@ -196,6 +196,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       now: () => NOW,
     });
     const writer = new ProductionMemoryWriter({
+      timeZone: fixedTimeZone(TIME_ZONE),
       configuration: scope,
       memory,
       state,
@@ -215,7 +216,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     let reportFailures = false;
     let searchHits: ProductMemoryRecord["id"][] = [];
     let admitThrough:
-      | ((call: MemoryCaptureCall, request: MemoryWorkRequest) => Promise<void>)
+      | ((call: MemoryModelCall, request: MemoryWorkRequest) => Promise<void>)
       | undefined;
     const store = repository.memoryChangeBatches();
     const cascade = new ProductionMemoryCascade({
@@ -275,7 +276,25 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
         direct.close();
       }
     };
-    const seed = { runId: "run-seed", threadId: THREAD_ID, ownerTexts: [OLD_WORDS, NEW_WORDS] };
+    const seed = {
+      runId: "run-seed",
+      threadId: THREAD_ID,
+      ownerWords: [
+        { text: NEW_WORDS, saidAt: NOW, ref: "message-seed", before: null },
+        {
+          text: "我一直住在大阪的天王寺区，周末常去大阪城公园跑步",
+          saidAt: NOW,
+          ref: "message-seed-home",
+          before: null,
+        },
+        {
+          text: "我女儿在大阪的小学上二年级",
+          saidAt: NOW,
+          ref: "message-seed-school",
+          before: null,
+        },
+      ],
+    };
     const osaka = await writer.save({
       ...seed,
       key: "seed-osaka",
@@ -361,7 +380,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
         now = value;
       },
       admitThrough: (
-        through: (call: MemoryCaptureCall, request: MemoryWorkRequest) => Promise<void>,
+        through: (call: MemoryModelCall, request: MemoryWorkRequest) => Promise<void>,
       ) => {
         admitThrough = through;
       },
@@ -528,7 +547,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     await world.writer.update({
       runId: "run-seed",
       threadId: THREAD_ID,
-      ownerTexts: [OLD_WORDS, NEW_WORDS],
+      ownerWords: [{ text: NEW_WORDS, saidAt: NOW, ref: "message-seed", before: null }],
       key: "owner-park",
       number: park.number,
       text: "主人搬到东京后不再去大阪城公园跑步",
@@ -538,7 +557,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     expect(first?.batchId).toBeTruthy();
     expect(second?.batchId).toBeTruthy();
     expect(second?.batchId).not.toBe(first?.batchId);
-    const notices = memoryNoticesReader(world.store);
+    const notices = memoryNoticesReader(world.store, world.book);
     const shown = await notices.notices({
       ...scope,
       messages: [{ id: "reply", role: "agent", runId: "run-cascade" }],
@@ -581,7 +600,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       { id: "last-reply", role: "agent", runId: "run-cascade" },
       { id: "other-reply", role: "agent", runId: "run-without-memory-changes" },
     ];
-    const notices = memoryNoticesReader(world.store);
+    const notices = memoryNoticesReader(world.store, world.book);
     const shown = await notices.notices({ ...scope, messages } as never);
     expect([...shown.keys()]).toEqual(["last-reply"]);
     expect(shown.get("last-reply")).toEqual([
@@ -589,6 +608,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
         batchId,
         batchIds: [batchId],
         kind: "cascade",
+        stored: 0,
         changed: 2,
         trashed: 0,
         unsure: 1,
@@ -770,7 +790,11 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     const world = await fixture();
     const claim = await claimedRun(world);
     const { park, route } = world.memories;
-    const seed = { runId: "run-owner", threadId: THREAD_ID, ownerTexts: [OLD_WORDS, NEW_WORDS] };
+    const seed = {
+      runId: "run-owner",
+      threadId: THREAD_ID,
+      ownerWords: [{ text: NEW_WORDS, saidAt: NOW, ref: "message-seed", before: null }],
+    };
     await world.moveToTokyo();
     await world.writer.update({
       ...seed,
@@ -1092,11 +1116,11 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     splitAnswers.push(
       JSON.stringify({
         memories: [
-          { text: "主人住在东京", category: "identity" },
-          { text: "主人周末常去大阪城公园跑步", category: "preference" },
-          { text: "主人住在东京", category: "identity" },
-          { text: "主人喜欢喝抹茶拿铁", category: "preference" },
-          { text: "主人的密码是 Tr0ub4dor&3xyz", category: "other" },
+          { text: "主人住在东京", category: "identity", lines: [1] },
+          { text: "主人周末常去大阪城公园跑步", category: "preference", lines: [2] },
+          { text: "主人住在东京", category: "identity", lines: [1] },
+          { text: "主人喜欢喝抹茶拿铁", category: "preference", lines: [3] },
+          { text: "主人的密码是 Tr0ub4dor&3xyz", category: "other", lines: [3] },
         ],
       }),
     );
@@ -1174,7 +1198,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
 
     splitAnswers.push(
       JSON.stringify({
-        memories: [{ text: "主人周末常去大阪城公园跑步", category: "preference" }],
+        memories: [{ text: "主人周末常去大阪城公园跑步", category: "preference", lines: [1] }],
       }),
     );
     expect(
@@ -1223,7 +1247,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       context: async () => world.request,
       onFailure: () => undefined,
       describeFailure: (error) => ({
-        code: captureErrorCode(error),
+        code: memoryModelErrorCode(error),
         charged: !(error instanceof MemoryModelNotChargedError),
       }),
       setTimer,

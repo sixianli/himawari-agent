@@ -38,6 +38,7 @@ describe("[A4] memory import duplicate decision", () => {
   it("asks one choice question per candidate with zero data retention and no raw secrets", () => {
     const body = JSON.parse(
       importDuplicateRequestBody("typesafe-ai/jev", {
+        asks: "same",
         existing: [{ key: "m0", text: "我的银行卡密码是 Qz7mWx42Lp" }, existing[1] as never],
         candidates: [{ text: "喝不了牛奶" }, { text: "在上海工作" }],
       }),
@@ -55,6 +56,21 @@ describe("[A4] memory import duplicate decision", () => {
     ]);
     expect(body.questions[0]?.choices.map(({ value }) => value)).toEqual(["m0", "m1", "none"]);
     expect(JSON.stringify(body.input)).not.toContain("Qz7mWx42Lp");
+  });
+
+  it("asks which memory cannot be true together with the candidate when it looks for conflicts, and which one says the same thing when it looks for duplicates", () => {
+    const instructions = (asks: "same" | "conflict") =>
+      (
+        JSON.parse(
+          importDuplicateRequestBody("typesafe-ai/jev", {
+            asks,
+            existing,
+            candidates: [{ text: "住在大阪" }],
+          }),
+        ) as { questions: { instructions: string }[] }
+      ).questions[0]?.instructions;
+    expect(instructions("conflict")).toContain("不能同时是真的");
+    expect(instructions("same")).not.toContain("不能同时是真的");
   });
 
   it("sends the key as a bearer token and returns the parsed answers", async () => {
@@ -82,6 +98,7 @@ describe("[A4] memory import duplicate decision", () => {
       baseUrl,
     });
     const answers = await decision.decide({
+      asks: "same",
       existing,
       candidates: [{ text: "喝不了牛奶" }],
       signal: AbortSignal.timeout(5000),
@@ -99,6 +116,7 @@ describe("[A4] memory import duplicate decision", () => {
         baseUrl,
       });
       return decision.decide({
+        asks: "same",
         existing,
         candidates: [{ text: "x" }],
         signal: AbortSignal.timeout(5000),
@@ -123,6 +141,7 @@ describe("[A4] memory import duplicate decision", () => {
         baseUrl: `http://127.0.0.1:${(server?.address() as AddressInfo).port}/v1`,
       });
       return decision.decide({
+        asks: "same",
         existing,
         candidates: [{ text: "x" }],
         signal: AbortSignal.timeout(5000),
@@ -135,7 +154,12 @@ describe("[A4] memory import duplicate decision", () => {
         new Response("{}", { status: 200, headers: { "content-length": String(2 * 1024 * 1024) } }),
     });
     await expect(
-      declared.decide({ existing, candidates: [{ text: "x" }], signal: AbortSignal.timeout(5000) }),
+      declared.decide({
+        asks: "same",
+        existing,
+        candidates: [{ text: "x" }],
+        signal: AbortSignal.timeout(5000),
+      }),
     ).rejects.toThrow("IMPORT_DUPLICATE_RESPONSE_TOO_LARGE");
     await expect(
       decideAgainst((response) => {

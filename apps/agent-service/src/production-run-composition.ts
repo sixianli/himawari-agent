@@ -8,7 +8,6 @@ import {
   ContextProjectionService,
   type ExecutionLiveFeed,
   type IdGeneratorPort,
-  type IncrementalMemoryProductPort,
   type MemoryPort,
   type ModelEgress,
   type ModelInvocationAdmissionDescriptor,
@@ -45,7 +44,13 @@ import {
 import {
   type ContextExternalContent,
   markRecalledExternalRecords,
+  OWNER_ATTACHMENT_ORIGIN,
 } from "./context-external-content.js";
+import {
+  type MemoryModelCall,
+  MemoryModelNotChargedError,
+  memoryModelErrorCode,
+} from "./memory-model-call.js";
 import { watchModelCharge } from "./model-charge-watch.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
 import { putPayloadOnce } from "./payload-once.js";
@@ -71,11 +76,6 @@ import {
   memoryBatchAdmission,
 } from "./production-memory-batch-admission.js";
 import {
-  captureErrorCode,
-  type MemoryCaptureCall,
-  MemoryModelNotChargedError,
-} from "./production-memory-candidates.js";
-import {
   ProductionMemoryCascade,
   type ProductionMemoryCascadeOptions,
 } from "./production-memory-cascade.js";
@@ -87,6 +87,10 @@ import {
   ProductionMemoryEpisodes,
   type ProductionMemoryEpisodesOptions,
 } from "./production-memory-episodes.js";
+import {
+  ProductionMemoryRecheck,
+  type ProductionMemoryRecheckOptions,
+} from "./production-memory-recheck.js";
 import type { ModelUsageRecording } from "./production-model-composition.js";
 import { ProductionRecallCitations } from "./production-recall-citations.js";
 import { ProductionRoundTitles } from "./production-round-titles.js";
@@ -122,14 +126,13 @@ export interface ProductionRunCompositionOptions {
   ) => Promise<string>;
   readonly onTitleFailure?: (error: unknown) => void;
   readonly memoryCapture?: {
-    readonly product: IncrementalMemoryProductPort;
     readonly timeZone: OwnerTimeZoneReader;
     readonly generate: (
       request: MemoryWorkRequest,
       prompt: string,
       admission: TrustedModelAdmissionGate,
       purpose?: string,
-      call?: MemoryCaptureCall,
+      call?: MemoryModelCall,
     ) => Promise<string>;
     readonly episodes?: Pick<
       ProductionMemoryEpisodesOptions,
@@ -137,11 +140,21 @@ export interface ProductionRunCompositionOptions {
     >;
     readonly dream?: Pick<
       ProductionMemoryDreamOptions,
-      "settings" | "contextWindow" | "writer" | "memory" | "search" | "onResult" | "onFailure"
+      | "settings"
+      | "contextWindow"
+      | "writer"
+      | "externalOrigins"
+      | "search"
+      | "onResult"
+      | "onFailure"
     >;
     readonly cascade?: Pick<
       ProductionMemoryCascadeOptions,
       "settings" | "writer" | "search" | "onResult" | "onFailure"
+    >;
+    readonly recheck?: Pick<
+      ProductionMemoryRecheckOptions,
+      "memory" | "writer" | "evidence" | "originOfMark" | "onResult"
     >;
     readonly background?: {
       readonly settings: () => MemoryBackgroundSettings;
@@ -418,7 +431,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
               await externalContent.markRunSource(request.runId);
               const resolved = await resolvedProjection.resolveProjection(request);
               if (resolved.ownerAttachments)
-                await externalContent.mark(request.runId, "owner_attachment");
+                await externalContent.mark(request.runId, OWNER_ATTACHMENT_ORIGIN);
               return resolved;
             },
           }
@@ -704,6 +717,21 @@ export function createProductionRunComposition(options: ProductionRunComposition
             backgroundMemoryGeneration(request, prompt, "memory-consolidation", call),
         })
       : undefined;
+  const recheckOptions = memoryCaptureOptions?.recheck;
+  const memoryRecheck = recheckOptions
+    ? new ProductionMemoryRecheck({
+        ...recheckOptions,
+        configuration: options.configuration,
+        state: repository.productMemoryState(),
+        store: memoryBatchStore,
+        book: repository.memoryBook(),
+        payloads,
+        protector,
+        clock,
+        claimant,
+        assertActive: () => authority.assertActive(),
+      })
+    : undefined;
   const memoryPaused = () =>
     repository
       .memoryBook()
@@ -713,7 +741,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     request: MemoryWorkRequest,
     prompt: string,
     purpose: string,
-    call: MemoryCaptureCall,
+    call: MemoryModelCall,
   ): Promise<string> {
     if (!memoryCaptureOptions) throw new Error("MEMORY_CAPTURE_MODEL_UNAVAILABLE");
     if (!call.batchId) throw new Error("MEMORY_BATCH_REQUIRED");
@@ -770,6 +798,16 @@ export function createProductionRunComposition(options: ProductionRunComposition
           } satisfies MemoryBackgroundWork,
         ]
       : []),
+    ...(memoryRecheck
+      ? [
+          {
+            name: "memory-recheck",
+            run: (request: MemoryWorkRequest) => memoryRecheck.runDue(request),
+            backlog: (scope: MemoryWorkScope) => memoryRecheck.backlog(scope),
+            stop: () => memoryRecheck.stop(),
+          } satisfies MemoryBackgroundWork,
+        ]
+      : []),
   ];
   const memoryBackground =
     memoryCaptureOptions && memoryWork.length > 0
@@ -783,7 +821,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
           onFailure: (name, error) => memoryCaptureOptions.onBackgroundFailure?.(name, error),
           ...(options.modelOutage ? { model: options.modelOutage } : {}),
           describeFailure: (error) => ({
-            code: captureErrorCode(error),
+            code: memoryModelErrorCode(error),
             charged: !(error instanceof MemoryModelNotChargedError),
           }),
         })
@@ -845,7 +883,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
         context: (latest) => memoryBackgroundContext(latest),
         onFailure: (_name, error) => options.onTitleFailure?.(error),
         ...(options.modelOutage ? { model: options.modelOutage } : {}),
-        describeFailure: (error) => ({ code: captureErrorCode(error), charged: true }),
+        describeFailure: (error) => ({ code: memoryModelErrorCode(error), charged: true }),
       })
     : undefined;
   async function memoryBackgroundContext(

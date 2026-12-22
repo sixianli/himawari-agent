@@ -12,6 +12,7 @@ import {
 import { FILE_CHANGE_CAPABILITY_REF } from "./production-file-changes.js";
 import {
   MEMORY_FORGET_CAPABILITY_REF,
+  MEMORY_IMPORT_CAPABILITY_REF,
   MEMORY_SAVE_CAPABILITY_REF,
   MEMORY_UPDATE_CAPABILITY_REF,
 } from "./production-memory-write.js";
@@ -151,6 +152,7 @@ export const ONE_TAP_UNDO_CAPABILITY_REFS: ReadonlySet<string> = new Set([
   MEMORY_SAVE_CAPABILITY_REF,
   MEMORY_UPDATE_CAPABILITY_REF,
   MEMORY_FORGET_CAPABILITY_REF,
+  MEMORY_IMPORT_CAPABILITY_REF,
   REMINDER_SET_CAPABILITY_REF,
   REMINDER_CANCEL_CAPABILITY_REF,
   `${SUBTHREAD_CAPABILITY_PREFIX}scheduled_task_create`,
@@ -169,6 +171,7 @@ export function actionUndoHandlers(options: {
     undoUpdate(key: string, number: number): Promise<ActionUndoResult>;
     undoForget(number: number): Promise<ActionUndoResult>;
   };
+  readonly memoryImports?: { undo(batchId: string): Promise<ActionUndoResult> };
   readonly reminders?: {
     undoCreate(reminderId: string, settledAt: string): Promise<ActionUndoResult>;
     undoCancel(reminderId: string, settledAt: string): Promise<ActionUndoResult>;
@@ -199,7 +202,7 @@ export function actionUndoHandlers(options: {
   };
 }): ReadonlyMap<string, ActionUndoHandler> {
   const handlers = new Map<string, ActionUndoHandler>();
-  const { memory, reminders, tasks, devices, settings, files } = options;
+  const { memory, memoryImports, reminders, tasks, devices, settings, files } = options;
   if (files)
     handlers.set(FILE_CHANGE_CAPABILITY_REF, async ({ entry }) =>
       files.undo(entry, undoEntryId(entry.id)),
@@ -219,6 +222,11 @@ export function actionUndoHandlers(options: {
       return number === undefined ? "gone" : memory.undoForget(number);
     });
   }
+  if (memoryImports)
+    handlers.set(MEMORY_IMPORT_CAPABILITY_REF, async ({ output }) => {
+      const batch = field(await output(), "batch");
+      return typeof batch === "string" ? memoryImports.undo(batch) : "gone";
+    });
   if (reminders) {
     const reminder =
       (undo: (id: string, settledAt: string) => Promise<ActionUndoResult>): ActionUndoHandler =>

@@ -1,5 +1,6 @@
 import type { ProductConfiguration } from "@himawari-agent/application";
 import {
+  type ImportComparison,
   type ImportDuplicateAnswer,
   type ImportDuplicateConfiguration,
   type ImportDuplicateDecisionPort,
@@ -115,6 +116,7 @@ export class ProductionImportDuplicateChecker {
     candidates: readonly string[],
     existing: readonly ImportDuplicateExisting[],
     scan: ImportDuplicateExistingScan = { complete: true },
+    asks: ImportComparison = "same",
   ): Promise<readonly ImportDuplicateResult[]> {
     const results: ImportDuplicateResult[] = candidates.map(() => SKIPPED);
     const asked: number[] = [];
@@ -140,6 +142,7 @@ export class ProductionImportDuplicateChecker {
     const run = async (job: (typeof jobs)[number]) => {
       try {
         const answers = await this.#decision.decide({
+          asks,
           existing: job.chunk,
           candidates: job.group.map((index) => ({
             text: [...(candidates[index] ?? "")].slice(0, MAXIMUM_CANDIDATE_CHARACTERS).join(""),

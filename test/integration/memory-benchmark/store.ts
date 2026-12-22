@@ -24,13 +24,13 @@ import {
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
+import type { MemoryModelCall } from "../../../apps/agent-service/src/memory-model-call.ts";
 import {
   conversationToolDescriptors,
   DEFAULT_TOOL_RESULT_SHARE,
   ProductionConversationTools,
   toolResultCharacters,
 } from "../../../apps/agent-service/src/production-conversation-tools.ts";
-import type { MemoryCaptureCall } from "../../../apps/agent-service/src/production-memory-candidates.ts";
 import {
   DEFAULT_DREAM_SETTINGS,
   ProductionMemoryDream,
@@ -51,7 +51,7 @@ export interface ConversationToolOutcome {
   readonly sessionIds: readonly string[];
 }
 
-export type CaptureModel = (prompt: string, call: MemoryCaptureCall) => Promise<string>;
+export type CaptureModel = (prompt: string, call: MemoryModelCall) => Promise<string>;
 
 export interface RelatedMemory {
   readonly id: string;
@@ -232,6 +232,7 @@ export async function ingestStore(input: {
       if ((await memory.runProjectionBatch(50)).length === 0) return;
   };
   const writer = new ProductionMemoryWriter({
+    timeZone: fixedTimeZone(BENCHMARK_TIME_ZONE),
     configuration: { ownerId, agentId },
     memory,
     state: repository.productMemoryState(),
@@ -252,7 +253,7 @@ export async function ingestStore(input: {
     store: repository.memoryChangeBatches(),
     state: repository.productMemoryState(),
     writer,
-    memory,
+    externalOrigins: async () => [],
     search: async (_request, query, limit) =>
       (await search(query)).slice(0, limit).map(({ memory: found }) => ({
         productMemoryId: found.id,

@@ -28,12 +28,12 @@ import {
   placeholderTable,
   restorePlaceholders,
 } from "@himawari-agent/sensitive-capture";
-import type { MemoryWorkRequest } from "./production-memory-background.js";
 import {
-  captureErrorCode,
-  type MemoryCaptureCall,
+  type MemoryModelCall,
   MemoryModelNotChargedError,
-} from "./production-memory-candidates.js";
+  memoryModelErrorCode,
+} from "./memory-model-call.js";
+import type { MemoryWorkRequest } from "./production-memory-background.js";
 import type { ProductionMemoryWriter } from "./production-memory-write.js";
 
 type MemoryId = ProductMemoryRecord["id"];
@@ -188,7 +188,7 @@ export interface ProductionMemoryCascadeOptions {
   readonly generate: (
     request: MemoryWorkRequest,
     prompt: string,
-    call: MemoryCaptureCall,
+    call: MemoryModelCall,
   ) => Promise<string>;
   readonly onResult?: (result: CascadeResult) => void;
   readonly onFailure: (error: unknown) => void;
@@ -323,7 +323,7 @@ export class ProductionMemoryCascade {
       await this.#finish(
         batch,
         gaveUp ? "gave_up" : "failed",
-        captureErrorCode(error),
+        memoryModelErrorCode(error),
         charged,
       ).catch(this.#options.onFailure);
       if (gaveUp) await done("skipped").catch(this.#options.onFailure);
@@ -577,7 +577,7 @@ export class ProductionMemoryCascade {
         const flag = await this.#apply(plan, batch, ordinal, change, candidate, derived);
         counts[flag] += 1;
       } catch (error) {
-        const code = captureErrorCode(error);
+        const code = memoryModelErrorCode(error);
         skipped[code] = (skipped[code] ?? 0) + 1;
       }
     }
@@ -665,6 +665,7 @@ export class ProductionMemoryCascade {
       beforeRevision: before.revision,
       beforeContentRef: before.contentRef,
       beforeStance: before.attributes?.stance ?? null,
+      beforeOrigin: before.attributes?.origin ?? null,
       afterRevision: after.revision,
     });
     return "updated";

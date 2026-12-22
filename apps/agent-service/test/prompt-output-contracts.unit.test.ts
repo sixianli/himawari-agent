@@ -1,35 +1,10 @@
 import * as application from "@himawari-agent/application";
-import { fixedTimeZone } from "@himawari-agent/application";
 import type { PromptEntry } from "@himawari-agent/prompt-catalog";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
-import * as capture from "../src/production-memory-candidates.js";
 import * as cascade from "../src/production-memory-cascade.js";
 import * as classification from "../src/production-memory-classification.js";
 import * as dream from "../src/production-memory-dream.js";
-
-const message = "我下周三要去大阪出差，记得提醒我前一天订酒店。";
-const memory = {
-  kind: "commitment",
-  decision: "create",
-  text: "主人下周三去大阪出差，前一天要订酒店",
-  classification: "private",
-  confidence: 950,
-  category: "plan",
-  importance: 600,
-  entities: ["大阪"],
-  quote: "我下周三要去大阪出差",
-};
-
-const captured = (output: string) =>
-  capture.parseMemoryCandidates({
-    timeZone: fixedTimeZone("UTC"),
-    output,
-    sourceRef: "payload-source",
-    sourceClassification: "private",
-    existingIds: new Set(),
-    ownerMessage: message,
-  });
 
 const isEntry = (value: unknown): value is PromptEntry =>
   typeof value === "object" &&
@@ -38,8 +13,6 @@ const isEntry = (value: unknown): value is PromptEntry =>
   Array.isArray((value as { segments?: unknown }).segments);
 
 const PARSERS: Readonly<Record<string, unknown>> = {
-  parseMemoryCandidates: capture.parseMemoryCandidates,
-  parseSupportVerdict: capture.parseSupportVerdict,
   parseMemoryClassifications: classification.parseMemoryClassifications,
   parseImportSplit: classification.parseImportSplit,
   parseCascade: cascade.parseCascade,
@@ -53,6 +26,7 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parsePrereview: application.parsePrereview,
   parsePerceptionExtraction: application.parsePerceptionExtraction,
   parseStandingRequestDecision: application.parseStandingRequestDecision,
+  parseMemoryEvidenceDecision: application.parseMemoryEvidenceDecision,
 };
 
 describe("[PROMPT-CONTRACT] background prompts and the parsers that read their answers", () => {
@@ -69,6 +43,9 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
     expect(problems).toEqual([]);
     expect(structured.map(({ id }) => id).sort()).toEqual(
       [
+        "authorization.memory-meaning-question",
+        "authorization.memory-passage-question",
+        "authorization.memory-store-file-question",
         "authorization.owner-intent-question",
         "authorization.standing-request-question",
         "eval.real-memory.judge",
@@ -78,8 +55,8 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "memory.cascade.imported",
         "perception.extract",
         "memory.classification",
-        "memory.confirmation-judge",
         "memory.dream",
+        "memory.import-conflict-question",
         "memory.import-duplicate-question",
         "memory.import.split",
         "review.prereview",
@@ -93,11 +70,11 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
     expect(example).toBeDefined();
     const shown = { numbers: new Set([3, 5, 7]), checks: new Set([7]) };
     const parsed = dream.parseDream({ output: example ?? "", ...shown });
-    expect(parsed.changes.map(({ action }) => action)).toEqual([
-      "check",
-      "save",
-      "update",
-      "forget",
+    expect(parsed.changes.map(({ action, ordinal }) => [action, ordinal])).toEqual([
+      ["save", 0],
+      ["update", 1],
+      ["void", 3],
+      ["forget", 2],
     ]);
     expect(parsed.invalid).toBe(0);
     expect(
@@ -105,7 +82,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
     ).toHaveLength(4);
     expect(
       dream.parseDream({
-        output: JSON.stringify({ changes: [{ action: "check", number: 3, supported: true }] }),
+        output: JSON.stringify({ changes: [{ action: "void", number: 3 }] }),
         ...shown,
       }),
     ).toMatchObject({ changes: [], invalid: 1 });
@@ -157,25 +134,6 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
     ).toMatchObject({ changes: [{ number: 9, action: "stale" }], invalid: 5 });
   });
 
-  it("memory capture: accepts the JSON the prompt asks for, also inside a Markdown fence", () => {
-    expect(captured(JSON.stringify({ memories: [memory] })).candidates).toHaveLength(1);
-    expect(
-      captured(`\`\`\`json\n${JSON.stringify({ memories: [memory] })}\n\`\`\``).candidates,
-    ).toHaveLength(1);
-    expect(captured(JSON.stringify({ memories: [] })).returnedNone).toBe(true);
-  });
-
-  it("memory capture: rejects a renamed top-level key, a missing field and plain text", () => {
-    expect(() => captured(JSON.stringify({ items: [memory] }))).toThrow(
-      "MEMORY_CAPTURE_RESPONSE_INVALID",
-    );
-    const { text: _text, ...withoutText } = memory;
-    const missing = captured(JSON.stringify({ memories: [withoutText] }));
-    expect(missing.candidates).toHaveLength(0);
-    expect(missing.invalidCandidates).toBe(1);
-    expect(() => captured("好的，我记下了。")).toThrow("MEMORY_CAPTURE_RESPONSE_INVALID");
-  });
-
   it("memory classification: accepts the items JSON the prompt asks for and rejects anything else", () => {
     const example = JSON.stringify({
       items: [{ id: "0", category: "preference" }],
@@ -208,30 +166,38 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
     ).toBe(0);
   });
 
-  it("[ADR-0318-import] import split: reads the memories JSON the prompt shows, drops empty or overlong items, files unknown kinds as other, and rejects plain text", () => {
+  it("[ADR-0318-import] import split: reads the memories JSON the prompt shows, takes the words it came from out of the text by line number, drops empty, overlong or unplaced items, files unknown kinds as other, and rejects plain text", () => {
     const example = catalog.MEMORY_IMPORT_SPLIT.text.match(/(\{"memories":\[\{.*?\}\]\})。/u)?.[1];
     expect(example).toBeDefined();
-    expect(classification.parseImportSplit(example ?? "")).toEqual([
-      { text: "...", category: "identity" },
+    expect(classification.parseImportSplit(example ?? "", "原文第一行")).toEqual([
+      { text: "...", category: "identity", passage: "原文第一行" },
     ]);
     const answer = JSON.stringify({
       memories: [
-        { text: " 主人住在东京 ", category: "identity" },
-        { text: "主人喜欢抹茶", category: "favorite-drink" },
-        { text: "", category: "preference" },
-        { text: "长".repeat(classification.IMPORT_SPLIT_TEXT_MAXIMUM + 1), category: "other" },
+        { text: " 主人住在东京 ", category: "identity", lines: [1] },
+        { text: "主人喜欢抹茶", category: "favorite-drink", lines: [3, 4] },
+        { text: "", category: "preference", lines: [1] },
+        {
+          text: "长".repeat(classification.IMPORT_SPLIT_TEXT_MAXIMUM + 1),
+          category: "other",
+          lines: [1],
+        },
+        { text: "主人养狗", category: "other" },
+        { text: "主人会滑雪", category: "other", lines: [5] },
+        { text: "主人会潜水", category: "other", lines: [2] },
         "主人养猫",
       ],
     });
-    expect(classification.parseImportSplit(`\`\`\`json\n${answer}\n\`\`\``)).toEqual([
-      { text: "主人住在东京", category: "identity" },
-      { text: "主人喜欢抹茶", category: "other" },
+    const source = "- 现住东京\n\n- 饮料：抹茶\n  （每天一杯）";
+    expect(classification.parseImportSplit(`\`\`\`json\n${answer}\n\`\`\``, source)).toEqual([
+      { text: "主人住在东京", category: "identity", passage: "- 现住东京" },
+      { text: "主人喜欢抹茶", category: "other", passage: "- 饮料：抹茶\n（每天一杯）" },
     ]);
-    expect(classification.parseImportSplit('{"memories":[]}')).toEqual([]);
-    expect(() => classification.parseImportSplit("好的")).toThrow(
+    expect(classification.parseImportSplit('{"memories":[]}', source)).toEqual([]);
+    expect(() => classification.parseImportSplit("好的", source)).toThrow(
       "MEMORY_IMPORT_SPLIT_RESPONSE_INVALID",
     );
-    expect(() => classification.parseImportSplit('{"items":[]}')).toThrow(
+    expect(() => classification.parseImportSplit('{"items":[]}', source)).toThrow(
       "MEMORY_IMPORT_SPLIT_RESPONSE_INVALID",
     );
   });

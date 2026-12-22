@@ -1,7 +1,8 @@
 import type { AgentId, MemoryId, OwnerId, ThreadId } from "@himawari-agent/domain";
+import type { MemoryOriginName } from "@himawari-agent/gateway-contracts";
 import type { DataClassification } from "./common.js";
 
-export type MemoryChangeBatchKind = "dream" | "cascade" | "episode";
+export type MemoryChangeBatchKind = "dream" | "cascade" | "episode" | "recheck";
 
 export type MemoryChangeFlag = "stale" | "unsure";
 
@@ -48,6 +49,7 @@ export interface MemoryChangeBatchItem {
   readonly beforeRevision: number | null;
   readonly beforeContentRef: string | null;
   readonly beforeStance: string | null;
+  readonly beforeOrigin: MemoryOriginName | null;
   readonly afterRevision: number;
   readonly undoneRevision: number | null;
 }

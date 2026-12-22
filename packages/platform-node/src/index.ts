@@ -31,6 +31,7 @@ export * from "./host-secret-source.js";
 export * from "./http-gateway-server.js";
 export * from "./legacy-shared-places.js";
 export * from "./local-onnx-embedding.js";
+export * from "./memory-evidence-decision.js";
 export * from "./memory-import-duplicate-decision.js";
 export * from "./owner-intent-decision.js";
 export * from "./paired-device-service.js";

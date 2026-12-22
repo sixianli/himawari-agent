@@ -1166,6 +1166,7 @@ export const governanceMessages = [
         text: "我吃花生会过敏",
         category: "preference",
         tentative: false,
+        origin: "owner",
         updatedAt: "2026-11-20T03:00:00.000Z",
       },
       {
@@ -1174,6 +1175,7 @@ export const governanceMessages = [
         text: "点外卖时避开含花生的菜",
         category: "rule",
         tentative: false,
+        origin: "owner",
         updatedAt: "2026-11-21T03:00:00.000Z",
       },
     ],
@@ -1369,6 +1371,7 @@ export const governanceMessages = [
           status: "active",
           inference: true,
           tentative: false,
+          origin: "owner",
           usedByModel: true,
           changedSinceDecision: false,
           supersededBy: null,
@@ -1494,6 +1497,7 @@ export const governanceMessages = [
         supersededBy: null,
         validTo: null,
         tentative: false,
+        origin: "owner",
         category: "preference",
         subCategory: "颜色",
         status: "active",
@@ -1509,6 +1513,7 @@ export const governanceMessages = [
             kind: "created",
             text: "主人最喜欢的颜色是蓝色",
             stance: "喜欢蓝色",
+            origin: "owner",
             quote: "我最喜欢蓝色",
             sourceThreadId: "thread-01",
             sourceDeleted: false,
@@ -1589,6 +1594,14 @@ export const governanceMessages = [
         },
       ],
     },
+    sourceRechecks: [
+      {
+        batchId: "recheck:1",
+        finishedAt: "2026-12-22T18:00:00.000Z",
+        undone: false,
+        items: [{ memoryId: "memory-01", text: "主人最喜欢的颜色是蓝色", origin: "file" }],
+      },
+    ],
     changeBatches: [
       {
         batchId: "cascade:7",
@@ -1664,6 +1677,7 @@ export const governanceMessages = [
       {
         batchId: "memory-import-01",
         source: "codex",
+        fileName: "别家记忆.md",
         itemCount: 3,
         createdAt: "2026-09-11T00:00:00.000Z",
         undone: false,

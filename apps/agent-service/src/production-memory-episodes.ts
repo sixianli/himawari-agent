@@ -1,4 +1,3 @@
-import type { MemoryWorkBacklog, MemoryWorkRequest } from "./production-memory-background.js";
 import type {
   ClockPort,
   MemoryChangeBatchStorePort,
@@ -12,10 +11,11 @@ import type {
   MemoryEpisodeService,
 } from "@himawari-agent/memory-engine";
 import {
-  captureErrorCode,
-  type MemoryCaptureCall,
+  type MemoryModelCall,
   MemoryModelNotChargedError,
-} from "./production-memory-candidates.js";
+  memoryModelErrorCode,
+} from "./memory-model-call.js";
+import type { MemoryWorkBacklog, MemoryWorkRequest } from "./production-memory-background.js";
 
 export const EPISODE_KIND = "episode" as const;
 
@@ -40,7 +40,7 @@ export interface ProductionMemoryEpisodesOptions {
     request: MemoryWorkRequest,
     prompt: string,
     purpose: string,
-    call: MemoryCaptureCall,
+    call: MemoryModelCall,
   ) => Promise<string>;
   readonly embedWithin?: <T>(
     request: MemoryWorkRequest,
@@ -187,7 +187,7 @@ export class ProductionMemoryEpisodes {
           id: batch.id,
           status: "failed",
           sourceThrough: null,
-          errorCode: captureErrorCode(error),
+          errorCode: memoryModelErrorCode(error),
           finishedAt: this.#options.clock.now(),
           charged: !(error instanceof MemoryModelNotChargedError) && !this.#stopping,
         })

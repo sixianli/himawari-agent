@@ -17,7 +17,8 @@ function reminder(row: ReminderRow): MemoryReminder {
 }
 
 const liveMemory = `JOIN memory_records m ON m.id = r.memory_id AND m.status = 'active'
-  AND m.superseded_by IS NULL AND m.tentative = 0`;
+  AND m.superseded_by IS NULL
+  AND m.origin IN (SELECT origin FROM memory_origins WHERE reference_only = 0)`;
 
 function valid(value: string): boolean {
   const parsed = Date.parse(value);

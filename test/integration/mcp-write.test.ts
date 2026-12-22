@@ -1011,7 +1011,6 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       externalProposals: f.writer,
       mcpSync: f.repository.mcpMemorySync(),
       unitOfWork: f.repository.unitOfWork(),
-      onAudit: () => {},
     });
     return {
       command: (type: string, payload: unknown, key: string) =>

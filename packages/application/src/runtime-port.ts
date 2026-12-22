@@ -59,6 +59,7 @@ export type {
   RuntimeProjectionMessage,
   RuntimeProjectionPort,
   RuntimeProjectionRequest,
+  RuntimeQuotedToolResult,
   RuntimeRequest,
   RuntimeSteerNote,
   RuntimeSuccessfulOutput,
@@ -155,3 +156,4 @@ export {
 } from "./services/model-visibility.js";
 export { localizeUtcInstants, ownerLocalTimestamp } from "./services/owner-day.js";
 export { fixedTimeZone } from "./services/owner-time-zone-book.js";
+export { textHoldsQuote } from "./services/quoted-words.js";

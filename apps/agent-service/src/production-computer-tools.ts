@@ -127,8 +127,16 @@ export interface ProductionComputerFiles {
   readChange(
     input: ProductionDraftPath & { readonly maxBytes: number },
   ): Promise<Uint8Array | null>;
-  reader(ownerId: string, deadlineAt: string): Pick<HostReadOnlyPort, "readFile" | "inspectEntry">;
+  reader(ownerId: string, deadlineAt: string): ProductionComputerFileReader;
   writer(ownerId: string, deadlineAt: string): ProductionComputerFileWriter;
+}
+
+export interface ProductionComputerFileReader {
+  readFile(input: {
+    readonly relativePath: string;
+    readonly maximumBytes: number;
+  }): Promise<Uint8Array>;
+  inspectEntry: HostReadOnlyPort["inspectEntry"];
 }
 
 export interface ProductionComputerFileWriter {

@@ -63,7 +63,7 @@
         "correction_delete_no_resurrection"
       ],
       "testSources": [
-        "test/integration/automatic-memory-golden.test.ts",
+        "test/integration/memory-write-tools.test.ts",
         "test/integration/durable-memory-projection.test.ts",
         "test/integration/context-formation.test.ts",
         "test/e2e/beef-restaurant.test.ts"

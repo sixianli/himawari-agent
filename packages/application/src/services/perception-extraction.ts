@@ -464,7 +464,7 @@ export interface PerceptionExtractionReport {
   readonly waitingBudget: number;
   readonly failed: number;
   readonly memories: number;
-  readonly tentative: number;
+  readonly reference: number;
   readonly proposals: number;
   readonly discarded: number;
   readonly costMicros: number;
@@ -472,7 +472,7 @@ export interface PerceptionExtractionReport {
 
 interface Tally {
   memories: number;
-  tentative: number;
+  reference: number;
   proposals: number;
   discarded: number;
 }
@@ -504,7 +504,7 @@ export class PerceptionExtractionService {
       waitingBudget: 0,
       failed: 0,
       memories: 0,
-      tentative: 0,
+      reference: 0,
       proposals: 0,
       discarded: 0,
       costMicros: 0,
@@ -518,7 +518,7 @@ export class PerceptionExtractionService {
           : (outcome.status as "done" | "retry" | "failed")
       ] += 1;
       report.costMicros += outcome.costMicros;
-      for (const key of ["memories", "tentative", "proposals", "discarded"] as const)
+      for (const key of ["memories", "reference", "proposals", "discarded"] as const)
         report[key] += outcome.tally[key];
       if (outcome.status === "waiting_budget") break;
     }
@@ -579,7 +579,7 @@ export class PerceptionExtractionService {
       now: startedAt,
     });
     if (!begun) return null;
-    const tally: Tally = { memories: 0, tentative: 0, proposals: 0, discarded: 0 };
+    const tally: Tally = { memories: 0, reference: 0, proposals: 0, discarded: 0 };
     const decisions: DecisionLedgerWrite[] = [];
     let costMicros = 0;
     const settle = async (
@@ -819,7 +819,8 @@ export class PerceptionExtractionService {
             ...DEFAULT_MEMORY_ATTRIBUTES,
             category: candidate.category,
             entities: contact === null ? [] : [contact],
-            ...(formal ? {} : { tentative: true }),
+            origin: formal ? "owner" : "perception",
+            evidenceVerified: formal,
           },
         },
         quoteRef,
@@ -833,7 +834,7 @@ export class PerceptionExtractionService {
         confidence: candidate.confidence,
       }),
     );
-    tally[formal ? "memories" : "tentative"] += 1;
+    tally[formal ? "memories" : "reference"] += 1;
   }
 
   #proposal(

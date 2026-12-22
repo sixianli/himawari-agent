@@ -7,7 +7,7 @@ superseded_by: ""
 amended_by: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md"
 amends: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0179-keep-low-confidence-memory-candidates-as-tentative.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0106-proactive-loop-v1-gmail-read-only.md"
 date: "2026-11-11"
-covers: "apps/agent-service/src/production-memory-candidates.ts, packages/application/src/ports/proactive-checks.ts, packages/gateway-contracts/src/contracts.ts, packages/persistence-sqlite/src/data-export/schemas.ts, packages/persistence-sqlite/src/migrations/0062_proactive_checks.sql, packages/persistence-sqlite/src/sqlite-governed-deletion.ts, packages/persistence-sqlite/src/sqlite-proactive-operations.ts"
+covers: "packages/application/src/ports/proactive-checks.ts, packages/gateway-contracts/src/contracts.ts, packages/persistence-sqlite/src/data-export/schemas.ts, packages/persistence-sqlite/src/migrations/0062_proactive_checks.sql, packages/persistence-sqlite/src/sqlite-governed-deletion.ts, packages/persistence-sqlite/src/sqlite-proactive-operations.ts"
 verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 ---
 
@@ -104,7 +104,7 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
    - 按“一段经历”攒批，用单独的提示词在后台抽取；固定指令在前，这批数据在后，日历表和当前时间在最后（前提 12）。不改现有的每轮抽取。
    - 每条候选必须能在这批感知记录里逐字核对到原话，核对不到就丢。
    - 标记是“主人本人说的”、原话核对得上、分数过门槛的：直接成为正式记忆，带出处，可一键撤销。ADR 0179 第 6 条“转正必须有主人自己的原话”保留，“主人自己的原话”的范围从“主人打字的消息”扩大到“声纹认出是主人亲口说的、在转写里逐字核对得到的话”。
-   - 其余的存成待确认记忆，回答里要说明“这是我听到的，你没确认过”；主人点确认或亲口对 Himawari 说过后转正。几种感官互相印证可以提高把握，但“其他”的记录再多也不能单独转正。
+   - 其余的存成待确认记忆，回答里要说明“这是我听到的，你没确认过”；主人点确认或亲口对 Himawari 说过后转正（2026-12-22 起由 [ADR 0378](0378-a-memory-counts-by-who-said-it-not-by-what-the-chat-has-read.md) 取代：不再有“待确认”，这类记忆写明“来自感知记录”，只当资料，用到时说出处）。几种感官互相印证可以提高把握，但“其他”的记录再多也不能单独转正。
    - 谁说的记成谁的：主人说自己的事记成主人的；已认出的熟人说他自己的事记到这个人名下；没认出的人不建档。
    - 每周体检列出这一周由感知新增的正式记忆，方便撤销错的。
 6. **听到的约定和待办。**（[ADR 0258](0258-each-apple-device-plays-to-its-strength.md) 决定 4 改写了这一条：感知抽取不自己建提醒或日历事件，新知道的事进收件箱，要动 Andy 的东西时她在主对话里给选项，Andy 点了才建。）

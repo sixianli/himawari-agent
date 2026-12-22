@@ -2,6 +2,7 @@ import {
   type DataClassification,
   highestClassification,
   type MemoryHistoryEvent,
+  memoryOriginLabel,
   modelVisibleClassifications,
   type PayloadRef,
   type ProductMemoryRecord,
@@ -128,7 +129,6 @@ function status(memory: ProductMemoryRecord, now: string): string {
   const attributes = memory.attributes;
   if (attributes?.supersededBy) return "corrected";
   if (attributes?.validTo && attributes.validTo <= now) return "ended";
-  if (attributes?.tentative === true) return "tentative";
   return "current";
 }
 
@@ -206,6 +206,7 @@ export class ProductionMemoryOpen {
       found: true,
       category: attributes?.category ?? null,
       status: status(memory, this.#options.now()),
+      source: memoryOriginLabel(attributes?.origin ?? "unchecked"),
       recordedAt: memory.recordedAt ?? memory.updatedAt,
       validFrom: attributes?.validFrom ?? null,
       validTo: attributes?.validTo ?? null,
@@ -221,6 +222,7 @@ export class ProductionMemoryOpen {
       ...("text" in shown ? { text: shown.text } : {}),
       category: meta.category,
       status: meta.status,
+      source: meta.source,
       recordedAt: meta.recordedAt,
       validFrom: meta.validFrom,
       validTo: meta.validTo,
@@ -277,7 +279,7 @@ export class ProductionMemoryOpen {
         ...(pageClassifications[page - 1] ?? []),
       ]),
       memoryIds: [memory.id],
-      externalContent: carriesExternalContent(memory.sourceRefs),
+      externalContent: carriesExternalContent(memory),
     };
   }
 }

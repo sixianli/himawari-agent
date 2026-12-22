@@ -6,6 +6,7 @@ import type {
 import {
   type GatewayV2Query,
   type GatewayV2Snapshot,
+  isReferenceOrigin,
   MEMORY_CATEGORY_NAMES,
 } from "@himawari-agent/gateway-contracts";
 import type { MailEmbeddingContext } from "./production-run-memory.js";
@@ -92,7 +93,7 @@ export class ProductionMemorySearch {
           query: asked,
           limit: MEMORY_SEARCH_DEPTH,
           relevanceCutoff: true,
-          includeTentative: true,
+          includeReference: true,
         }),
     );
     if (hits.length === 0) return [];
@@ -123,7 +124,8 @@ export class ProductionMemorySearch {
         memoryId: memory.id,
         text: clip(text),
         category,
-        tentative: memory.attributes?.tentative === true,
+        tentative: isReferenceOrigin(memory.attributes?.origin ?? "unchecked"),
+        origin: memory.attributes?.origin ?? "unchecked",
         updatedAt: memory.updatedAt,
       });
     }

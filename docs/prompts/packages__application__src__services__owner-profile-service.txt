@@ -80,8 +80,8 @@
 ----
 你还能查到的：
 
-== memory.snapshot.tentative ==
-用途：记忆清单里还没经主人确认的那一类的类别名
+== memory.snapshot.reference ==
+用途：记忆清单里不是主人说的、从邮件网页文件等看来的那一类的类别名
 位置：last-user-message　输出：free-text
 ----
-待确认（用户还没确认过）
+资料（不是用户说的，用到时说出处）

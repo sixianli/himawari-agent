@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { DataClassification, OwnerTimeZoneReader } from "@himawari-agent/application";
 import { MEMORY_CATEGORY_NAMES } from "@himawari-agent/gateway-contracts";
 import { MEMORY_CLASSIFICATION, MEMORY_IMPORT_SPLIT } from "@himawari-agent/prompt-catalog";
@@ -102,17 +103,47 @@ export function parseMemoryClassifications(
 
 export const IMPORT_SPLIT_TEXT_MAXIMUM = 500;
 const IMPORT_SPLIT_OUTPUT_TOKENS_MAXIMUM = 8000;
+const IMPORT_SPLIT_CONCURRENCY = 4;
+export const DAILY_LIMIT_REACHED = "MEMORY_CLASSIFICATION_DAILY_LIMIT";
 
 export interface ImportSplitItem {
   readonly text: string;
   readonly category: MemoryClassificationCategory;
+  readonly passage: string;
+}
+
+export interface ImportSplitCache {
+  read(key: string): Promise<string | undefined>;
+  write(key: string, output: string): Promise<void>;
+}
+
+export interface ImportSplitResult {
+  readonly items: readonly ImportSplitItem[];
+  readonly chunks: number;
+  readonly failedChunks: number;
+  readonly pendingChunks: number;
+  readonly refusedLines: number;
+  readonly failure: string | null;
 }
 
 export function importSplitPrompt(text: string): string {
-  return [MEMORY_IMPORT_SPLIT.text, JSON.stringify({ text })].join("\n");
+  const numbered = text.split("\n").map((line, index) => `${index + 1}| ${line}`);
+  return [MEMORY_IMPORT_SPLIT.text, JSON.stringify({ text: numbered.join("\n") })].join("\n");
 }
 
-export function parseImportSplit(output: string): readonly ImportSplitItem[] {
+function passageOf(value: unknown, lines: readonly string[]): string | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const passage: string[] = [];
+  for (const number of value as readonly unknown[]) {
+    const line =
+      typeof number === "number" && Number.isSafeInteger(number) ? lines[number - 1] : undefined;
+    if (line === undefined || line.trim().length === 0) return undefined;
+    passage.push(line.trim());
+  }
+  return passage.join("\n");
+}
+
+export function parseImportSplit(output: string, text: string): readonly ImportSplitItem[] {
   let parsed: unknown;
   try {
     parsed = jsonObject(output);
@@ -124,18 +155,21 @@ export function parseImportSplit(output: string): readonly ImportSplitItem[] {
       ? (parsed as { memories?: unknown }).memories
       : undefined;
   if (!Array.isArray(entries)) throw new Error("MEMORY_IMPORT_SPLIT_RESPONSE_INVALID");
+  const lines = text.split("\n");
   const items: ImportSplitItem[] = [];
   for (const entry of entries) {
     if (typeof entry !== "object" || entry === null) continue;
     const value = entry as Record<string, unknown>;
-    const text = typeof value["text"] === "string" ? value["text"].trim() : "";
-    if (!text || [...text].length > IMPORT_SPLIT_TEXT_MAXIMUM) continue;
+    const memory = typeof value["text"] === "string" ? value["text"].trim() : "";
+    const passage = passageOf(value["lines"], lines);
+    if (!memory || passage === undefined || [...memory].length > IMPORT_SPLIT_TEXT_MAXIMUM)
+      continue;
     const category = (
       typeof value["category"] === "string" && CATEGORIES.has(value["category"])
         ? value["category"]
         : "other"
     ) as MemoryClassificationCategory;
-    items.push({ text, category });
+    items.push({ text: memory, category, passage });
   }
   return items;
 }
@@ -226,7 +260,7 @@ export class ProductionMemoryClassifier {
     const prompt = memoryClassificationPrompt(batch);
     const maxOutputTokens = OUTPUT_TOKENS_BASE + batch.length * this.#options.outputTokensPerItem;
     const estimate = this.#options.model.estimateMicros(prompt, maxOutputTokens);
-    if (!this.#reserve(estimate)) throw new Error("MEMORY_CLASSIFICATION_DAILY_LIMIT");
+    if (!this.#reserve(estimate)) throw new Error(DAILY_LIMIT_REACHED);
     let cost = estimate;
     try {
       const result = await this.#options.model.generate({
@@ -242,31 +276,55 @@ export class ProductionMemoryClassifier {
     }
   }
 
-  async split(text: string): Promise<{
-    readonly items: readonly ImportSplitItem[];
-    readonly failedChunks: number;
-    readonly refusedLines: number;
-  }> {
+  async split(
+    text: string,
+    options: { readonly cache?: ImportSplitCache; readonly stopStartingAt?: string } = {},
+  ): Promise<ImportSplitResult> {
     const lines = text.split(/\r?\n/u);
     const sendable = lines.filter((line) => !looksLikeCredential(line));
-    const items: ImportSplitItem[] = [];
-    let failedChunks = 0;
-    const invocation = this.#options.newId();
     const chunks = importSplitChunks(sendable.join("\n"), this.#options.batchCharacters);
-    for (const [index, chunk] of chunks.entries()) {
-      try {
-        items.push(
-          ...(await judgeWithModel({
+    const answers: (readonly ImportSplitItem[] | undefined)[] = chunks.map(() => undefined);
+    const invocation = this.#options.newId();
+    let next = 0;
+    let failedChunks = 0;
+    let failure: string | null = null;
+    const work = async () => {
+      while (next < chunks.length && failure !== DAILY_LIMIT_REACHED) {
+        const index = next;
+        next += 1;
+        const chunk = chunks[index] ?? "";
+        const key = createHash("sha256").update(importSplitPrompt(chunk)).digest("base64url");
+        try {
+          const known = await options.cache?.read(key);
+          if (known !== undefined) {
+            answers[index] = parseImportSplit(known, chunk);
+            continue;
+          }
+          if (options.stopStartingAt !== undefined && this.#options.now() >= options.stopStartingAt)
+            continue;
+          const { output, items } = await judgeWithModel({
             ask: (attempt) => this.#askSplit(chunk, `${invocation}:${index}`, attempt),
-            parse: parseImportSplit,
-          })),
-        );
-      } catch (error) {
-        failedChunks += 1;
-        this.#options.onFailure(error);
+            parse: (output) => ({ output, items: parseImportSplit(output, chunk) }),
+          });
+          await options.cache?.write(key, output);
+          answers[index] = items;
+        } catch (error) {
+          failedChunks += 1;
+          failure = memoryClassificationFailureCode(error);
+          this.#options.onFailure(error);
+        }
       }
-    }
-    return { items, failedChunks, refusedLines: lines.length - sendable.length };
+    };
+    await Promise.all(Array.from({ length: IMPORT_SPLIT_CONCURRENCY }, work));
+    const answered = answers.filter((items) => items !== undefined);
+    return {
+      items: answered.flat(),
+      chunks: chunks.length,
+      failedChunks,
+      pendingChunks: chunks.length - answered.length - failedChunks,
+      refusedLines: lines.length - sendable.length,
+      failure,
+    };
   }
 
   async #askSplit(chunk: string, invocationId: string, attempt: number): Promise<string> {
@@ -276,7 +334,7 @@ export class ProductionMemoryClassifier {
       OUTPUT_TOKENS_BASE + 2 * [...chunk].length,
     );
     const estimate = this.#options.model.estimateMicros(prompt, maxOutputTokens);
-    if (!this.#reserve(estimate)) throw new Error("MEMORY_CLASSIFICATION_DAILY_LIMIT");
+    if (!this.#reserve(estimate)) throw new Error(DAILY_LIMIT_REACHED);
     let cost = estimate;
     try {
       const result = await this.#options.model.generate({

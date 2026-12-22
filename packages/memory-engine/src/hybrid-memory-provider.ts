@@ -133,8 +133,8 @@ export class HybridMemoryProvider implements MemoryProviderProjectionPort {
     readonly scope?: MemoryTimeScope;
     readonly minimumSimilarity?: number;
     readonly relevanceCutoff?: boolean;
-    readonly includeTentative?: boolean;
-    readonly tentativeOnly?: boolean;
+    readonly includeReference?: boolean;
+    readonly referenceOnly?: boolean;
     readonly lexicalOnly?: boolean;
   }): Promise<readonly MemoryProviderHit[]> {
     const chunkChars = this.#options.queryChunkChars;
@@ -163,8 +163,8 @@ export class HybridMemoryProvider implements MemoryProviderProjectionPort {
     readonly scope?: MemoryTimeScope;
     readonly minimumSimilarity?: number;
     readonly relevanceCutoff?: boolean;
-    readonly includeTentative?: boolean;
-    readonly tentativeOnly?: boolean;
+    readonly includeReference?: boolean;
+    readonly referenceOnly?: boolean;
     readonly lexicalOnly?: boolean;
   }): Promise<readonly MemoryProviderHit[]> {
     if (input.query.trim().length === 0)
@@ -200,8 +200,8 @@ export class HybridMemoryProvider implements MemoryProviderProjectionPort {
       minimumSimilarity,
       now,
       includeHistory: input.scope?.includeHistory === true,
-      ...(input.includeTentative === true ? { includeTentative: true } : {}),
-      ...(input.tentativeOnly === true ? { tentativeOnly: true } : {}),
+      ...(input.includeReference === true ? { includeReference: true } : {}),
+      ...(input.referenceOnly === true ? { referenceOnly: true } : {}),
     });
     return fuseCandidates(result, {
       now,

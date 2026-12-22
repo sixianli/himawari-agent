@@ -19,8 +19,11 @@ export class ImportDuplicateDecisionFailure extends Error {
   }
 }
 
+export type ImportComparison = "same" | "conflict";
+
 export interface ImportDuplicateDecisionPort {
   decide(input: {
+    readonly asks: ImportComparison;
     readonly existing: readonly { readonly key: string; readonly text: string }[];
     readonly candidates: readonly { readonly text: string }[];
     readonly signal: AbortSignal;

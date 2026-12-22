@@ -6,7 +6,6 @@ import type {
   CancelCoordinatedRunInput,
   CapabilityReactivationVerifierPort,
   DurableMemoryService,
-  MemoryExtractionAuditRecord,
   OwnerTimeZoneBook,
   PayloadProtectionRequest,
   ThreadCreateInput,
@@ -391,7 +390,6 @@ export interface ProductionHttpCompositionOptions {
     readonly importDuplicates?: NonNullable<
       ConstructorParameters<typeof ProductionMemoryControl>[0]["importDuplicates"]
     >;
-    readonly onAudit: (record: MemoryExtractionAuditRecord) => void;
   };
   readonly webPush?: {
     readonly presence: WebPushPresence;
@@ -979,7 +977,7 @@ export async function createProductionHttpComposition(
       : {}),
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
-    memoryNotices: memoryNoticesReader(repository.memoryChangeBatches()),
+    memoryNotices: memoryNoticesReader(repository.memoryChangeBatches(), repository.memoryBook()),
     messageFiles: threadMessageFilesReader(repository.threadArtifacts(), threads),
     validateModelSelection: (selection, classification) => {
       const model = options.modelCatalog?.find((entry) => entry.ref === selection.modelRef);
@@ -1380,7 +1378,6 @@ export async function createProductionHttpComposition(
         ...(options.memory.importDuplicates
           ? { importDuplicates: options.memory.importDuplicates }
           : {}),
-        onAudit: options.memory.onAudit,
       })
     : undefined;
   const pairedDevices = new PairedDeviceService({

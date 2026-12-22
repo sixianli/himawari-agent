@@ -891,6 +891,7 @@ function web() {
     "payloadStore",
     "productMemoryState",
     "memoryBook",
+    "unitOfWork",
     "memoryReminders",
     "ownerRules",
     "ruleReviews",

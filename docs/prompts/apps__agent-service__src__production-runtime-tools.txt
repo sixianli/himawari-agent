@@ -35,13 +35,76 @@
 用途：存、改、作废记忆被拒绝时工具结果里的说明
 位置：tool-result　输出：free-text
 ----
-这次没有存成，原因见 error。不要对用户说已经记下或已经改了：内容太长就拆短或换个说法再存，原话对不上就照用户原话重抄，含密码密钥的不要存。用户没问起就不用提这次失败。
+这次没有存成，原因见 error。不要对用户说已经记下或已经改了：内容太长就拆短或换个说法再存，用户原话对不上就照用户原话重抄，含密码密钥的不要存。用户没问起就不用提这次失败。
 
 == tool-result.memory-write-unavailable ==
 用途：记忆暂时写不进去时工具结果里的说明
 位置：tool-result　输出：free-text
 ----
 现在存不了记忆。不要对用户说已经记下；用户没问起就不用提，每晚整理时会从原话里补上。
+
+== tool-result.memory-write.file-daily-limit ==
+用途：整份存文件时，今天整理记忆的额度用完了：告诉用户没存、明天可以接着读
+位置：tool-result　输出：free-text
+运行时填入：parts、partsRead（下面用 ⟦名字⟧ 标出）
+----
+还没存：分成 ⟦parts⟧ 部分，读好了 ⟦partsRead⟧ 部分，今天整理记忆的额度用完了。今天不要再试。告诉用户读到哪、一条都还没存、明天说一声就能接着读，读过的不用重来。
+
+== tool-result.memory-write.file-not-asked ==
+用途：按“用户给的文件”存记忆时，核对下来用户没有要求存这份文件
+位置：tool-result　输出：free-text
+----
+这次没有存：核对下来，用户没有说要把这份文件记住。不要对用户说已经记下。用户只是让你看文件时，不用存；你认为用户是想存的，就在这次回答里问一句，等用户说了再存。
+
+== tool-result.memory-write.file-not-checked ==
+用途：按“用户给的文件”存记忆时核对没有答上来：告诉 Himawari 没存、可以过一会儿再试
+位置：tool-result　输出：free-text
+----
+这次没有存：核对暂时没有结果。可以再试一次；还是不行就告诉用户这份文件还没存，过一会儿再说一声就行。不要说已经记下。
+
+== tool-result.memory-write.file-not-found ==
+用途：整份存文件时，path 对不上用户最近发来的任何一份文件
+位置：tool-result　输出：free-text
+----
+这次没有存：path 对不上用户最近发来的文件。照附件卡上写的路径原样填，再试一次；附件卡已经不在眼前就请用户再发一次这份文件。不要说已经存好。
+
+== tool-result.memory-write.file-split-failed ==
+用途：整份存文件时，有几部分模型没读成：可以再试一次，不行就照实说
+位置：tool-result　输出：free-text
+运行时填入：parts、partsRead（下面用 ⟦名字⟧ 标出）
+----
+还没存：分成 ⟦parts⟧ 部分，读好了 ⟦partsRead⟧ 部分，其余的这次没读成。用同一个 path 再试一次，读过的部分不会重读；还是不行就告诉用户读到哪、一条都还没存。
+
+== tool-result.memory-write.file-unfinished ==
+用途：整份存文件时，这一次的时间用完了还没读完：让 Himawari 再调用一次接着读
+位置：tool-result　输出：free-text
+运行时填入：parts、partsRead（下面用 ⟦名字⟧ 标出）
+----
+还没读完：分成 ⟦parts⟧ 部分，读好了 ⟦partsRead⟧ 部分，现在一条都还没存。用同一个 path 再调用一次 memory_import 接着读，读过的部分不会重读；全部读完才会一次存好。
+
+== tool-result.memory-write.file-unreadable ==
+用途：整份存文件时，文件读不出文字
+位置：tool-result　输出：free-text
+----
+这次没有存：这个路径读不出文字。附件卡上写了文字版的路径就改填那个，再试一次；没有文字版就告诉用户这份文件读不出文字，还没存。不要说已经存好。
+
+== tool-result.memory-write.meaning-not-confirmed ==
+用途：存、改记忆时，核对下来 text 和用户原话的意思对不上：告诉 Himawari 改对再存，拿不准就问一句
+位置：tool-result　输出：free-text
+----
+这次没有存：核对下来，text 写的不是用户那句话的意思，或者用户没有认可它。不要对用户说已经记下。照用户原话把 text 改对再存一次；不是用户说的，就把 source 改成真正的来源。改过还是没过，或者你也拿不准，就在这次回答的末尾问用户一句，等用户说了再存。
+
+== tool-result.memory-write.not-checked ==
+用途：存、改记忆时核对没有答上来：告诉 Himawari 没存、不用告诉用户、每晚整理会补
+位置：tool-result　输出：free-text
+----
+这次没有存：核对暂时没有结果。不用再试，也不用告诉用户，每晚整理时会从用户的原话里补上；不要对用户说已经记下，用户问起就照实说还没记下、今晚会补。
+
+== tool-result.memory-write.quote-not-found ==
+用途：存、改记忆时，在写明的来源里找不到 quote 这句
+位置：tool-result　输出：free-text
+----
+这次没有存：在 source 说的来源里找不到 quote 这句。owner_file 只在用户最近发来的文件里找，outside 只在这个对话里你读过的网页、邮件、应用和文件里找。照那份内容原样重抄，或者把 source 改对，再存一次；内容已经不在眼前就先重新读一遍；确实没有这句就不要存。不要对用户说已经记下。
 
 == tool-result.memory-write.rule-ask-owner ==
 用途：记、改、撤规矩时，对话里读过外来内容而判断模型没点头或没答上来：告诉 Himawari 还没动，当场问用户一句

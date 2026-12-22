@@ -1,16 +1,25 @@
 import {
   IMPORT_DUPLICATE_NONE,
+  type ImportComparison,
   type ImportDuplicateAnswer,
   ImportDuplicateDecisionFailure,
   type ImportDuplicateDecisionPort,
   importDuplicateCandidateName,
   parseImportDuplicateAnswers,
 } from "@himawari-agent/application";
-import { MEMORY_IMPORT_DUPLICATE_QUESTION, renderPrompt } from "@himawari-agent/prompt-catalog";
+import {
+  MEMORY_IMPORT_CONFLICT_QUESTION,
+  MEMORY_IMPORT_DUPLICATE_QUESTION,
+  renderPrompt,
+} from "@himawari-agent/prompt-catalog";
 import { redactForExternalText, sequentialPlaceholderTag } from "@himawari-agent/sensitive-capture";
 
 export const IMPORT_DUPLICATE_GATEWAY_BASE_URL = "https://ai-gateway.vercel.sh/v1";
 const MAX_RESPONSE_BYTES = 1_048_576;
+const QUESTIONS = {
+  same: MEMORY_IMPORT_DUPLICATE_QUESTION,
+  conflict: MEMORY_IMPORT_CONFLICT_QUESTION,
+} as const;
 
 export interface MemoryImportDuplicateDecisionOptions {
   readonly model: string;
@@ -22,6 +31,7 @@ export interface MemoryImportDuplicateDecisionOptions {
 export function importDuplicateRequestBody(
   model: string,
   input: {
+    readonly asks: ImportComparison;
     readonly existing: readonly { readonly key: string; readonly text: string }[];
     readonly candidates: readonly { readonly text: string }[];
   },
@@ -36,7 +46,7 @@ export function importDuplicateRequestBody(
     questions: input.candidates.map((_, index) => ({
       type: "choice",
       name: importDuplicateCandidateName(index),
-      instructions: renderPrompt(MEMORY_IMPORT_DUPLICATE_QUESTION, {
+      instructions: renderPrompt(QUESTIONS[input.asks], {
         candidateId: importDuplicateCandidateName(index),
       }),
       choices,
@@ -73,6 +83,7 @@ export class MemoryImportDuplicateDecision implements ImportDuplicateDecisionPor
   }
 
   async decide(input: {
+    readonly asks: ImportComparison;
     readonly existing: readonly { readonly key: string; readonly text: string }[];
     readonly candidates: readonly { readonly text: string }[];
     readonly signal: AbortSignal;

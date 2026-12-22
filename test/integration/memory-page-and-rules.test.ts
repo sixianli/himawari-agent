@@ -7,7 +7,6 @@ import {
   fixedTimeZone,
   IMPORT_DUPLICATE_DEFAULTS,
   type ImportDuplicateAnswer,
-  type MemoryExtractionAuditRecord,
   type MemoryProviderProjectionPort,
   OwnerProfileService,
   type ProductMemoryRecord,
@@ -169,9 +168,9 @@ describe("memory page, reminders and rules", () => {
       workerId: "memory-capture-test",
       now: () => T0,
     });
-    const audits: MemoryExtractionAuditRecord[] = [];
     const writes: MemoryWriteAuditRecord[] = [];
     const writer = new ProductionMemoryWriter({
+      timeZone: fixedTimeZone("Asia/Shanghai"),
       configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
       memory,
       state: repository.productMemoryState(),
@@ -185,7 +184,13 @@ describe("memory page, reminders and rules", () => {
     });
     const writeTools = new ProductionMemoryWriteTools({
       writer,
+      files: {
+        import: async () => {
+          throw new Error("no file is imported here");
+        },
+      },
       onAudit: (record) => writes.push(record),
+      outsideOrigin: () => undefined,
     });
     let toolCalls = 0;
     const tool =
@@ -365,7 +370,6 @@ describe("memory page, reminders and rules", () => {
       protector: adapters.payloadProtector,
       clock: { now: () => clock.value },
       timeZone: fixedTimeZone("Asia/Shanghai"),
-      onAudit: (record) => audits.push(record),
     });
     const reminderTools = new ProductionReminderTools({
       writer: new ProductionReminderWriter({
@@ -447,7 +451,6 @@ describe("memory page, reminders and rules", () => {
       request: requestFor("run-memory-capture"),
       requestFor,
       turn,
-      audits,
       classifyOutputs,
       classifyPrompts,
       classifyFailures,
@@ -2497,6 +2500,7 @@ describe("memory page, reminders and rules", () => {
       {
         batchId: "memory-import-codex-1",
         source: "codex",
+        fileName: null,
         itemCount: 2,
         createdAt: T0,
         undone: false,

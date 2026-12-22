@@ -9,10 +9,11 @@ import type {
 } from "@himawari-agent/application";
 import { isModelVisible, modelVisibleClassifications } from "@himawari-agent/application";
 import type { RecordedClassification } from "@himawari-agent/application/runtime-port";
-import type {
-  GatewayV2Query,
-  GatewayV2Snapshot,
-  HOME_LOCALES,
+import {
+  type GatewayV2Query,
+  type GatewayV2Snapshot,
+  type HOME_LOCALES,
+  isReferenceOrigin,
 } from "@himawari-agent/gateway-contracts";
 import { queryTerms } from "@himawari-agent/memory-engine";
 
@@ -136,7 +137,11 @@ interface Candidate {
 
 function currentlyShown(memory: ProductMemoryRecord, now: string): boolean {
   const attributes = memory.attributes;
-  if ((attributes?.supersededBy ?? null) !== null || attributes?.tentative === true) return false;
+  if (
+    (attributes?.supersededBy ?? null) !== null ||
+    isReferenceOrigin(attributes?.origin ?? "unchecked")
+  )
+    return false;
   const validTo = attributes?.validTo ?? null;
   if (validTo !== null && validTo <= now) return false;
   return isModelVisible(memory.dataClassification);

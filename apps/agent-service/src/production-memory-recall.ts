@@ -1,24 +1,26 @@
-import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   classificationRank,
   type DataClassification,
   highestClassification,
   type MemoryProviderProjectionPort,
   type MemoryTimeScope,
+  memoryOriginLabel,
   modelVisibleClassifications,
   nearDuplicateText,
+  type OwnerTimeZoneReader,
   type ProductMemoryRecord,
   type ProductMemoryStatePort,
   type RuntimeRequest,
   type RuntimeToolDescriptor,
   type RuntimeToolInvocation,
 } from "@himawari-agent/application";
+import { isReferenceOrigin } from "@himawari-agent/gateway-contracts";
 import { type MemoryEpisodeService, requestedTimeScope } from "@himawari-agent/memory-engine";
 import {
   TOOL_RECALL,
   TOOL_RESULT_RECALL_EMPTY,
   TOOL_RESULT_RECALL_HISTORY,
-  TOOL_RESULT_RECALL_TENTATIVE,
+  TOOL_RESULT_RECALL_REFERENCE,
 } from "@himawari-agent/prompt-catalog";
 import { carriesExternalContent } from "./context-external-content.js";
 
@@ -149,8 +151,8 @@ export class ProductionMemoryRecall {
     const shown: DataClassification[] = [];
     const shownIds: string[] = [];
     let externalContent = false;
-    const tentativeLimit = Math.floor(input.limit / 2);
-    const [confirmed, tentativeHits] = await Promise.all([
+    const referenceLimit = Math.floor(input.limit / 2);
+    const [facts, referenceHits] = await Promise.all([
       within("memory-recall", () =>
         this.#options.provider.search({
           ownerId: this.#options.ownerId,
@@ -164,9 +166,9 @@ export class ProductionMemoryRecall {
         (value) => ({ status: "fulfilled" as const, value }),
         (reason: unknown) => ({ status: "rejected" as const, reason }),
       ),
-      tentativeLimit === 0
+      referenceLimit === 0
         ? Promise.resolve([])
-        : within("memory-recall-tentative", () =>
+        : within("memory-recall-reference", () =>
             this.#options.provider.search({
               ownerId: this.#options.ownerId,
               agentId: this.#options.agentId,
@@ -174,26 +176,26 @@ export class ProductionMemoryRecall {
               limit: input.limit * 3,
               scope,
               relevanceCutoff: true,
-              includeTentative: true,
-              tentativeOnly: true,
+              includeReference: true,
+              referenceOnly: true,
             }),
           ).catch(() => []),
     ]);
-    if (confirmed.status === "rejected") throw confirmed.reason;
-    const hits = confirmed.value;
+    if (facts.status === "rejected") throw facts.reason;
+    const hits = facts.value;
     const records = new Map(
       (
         await this.#options.state.readMany({
           ownerId: this.#options.ownerId,
           agentId: this.#options.agentId,
-          memoryIds: [...hits, ...tentativeHits].map(({ productMemoryId }) => productMemoryId),
+          memoryIds: [...hits, ...referenceHits].map(({ productMemoryId }) => productMemoryId),
         })
       ).map((record) => [record.id, record]),
     );
     type Shown = {
       readonly memory: ProductMemoryRecord;
       readonly text: string;
-      readonly wanted: "confirmed" | "tentative";
+      readonly wanted: "fact" | "reference";
     };
     const dedupe = this.#options.dedupeSameSource !== false;
     const duplicateOf = (
@@ -210,7 +212,7 @@ export class ProductionMemoryRecall {
         : undefined;
     const eligible = async (
       hit: (typeof hits)[number],
-      wanted: "confirmed" | "tentative",
+      wanted: "fact" | "reference",
     ): Promise<Shown | undefined> => {
       const memory = records.get(hit.productMemoryId);
       if (
@@ -218,66 +220,67 @@ export class ProductionMemoryRecall {
         memory.status !== "active" ||
         memory.providerRecordId !== hit.providerRecordId ||
         !allowed.includes(memory.dataClassification) ||
-        (memory.attributes?.tentative === true) !== (wanted === "tentative")
+        isReferenceOrigin(memory.attributes?.origin ?? "unchecked") !== (wanted === "reference")
       )
         return undefined;
       const text = await this.#options.readText(memory).catch(() => undefined);
       return text ? { memory, text, wanted } : undefined;
     };
-    const tentativeKept: Shown[] = [];
-    let nextTentative = 0;
-    const fillTentative = async (): Promise<void> => {
+    const referenceKept: Shown[] = [];
+    let nextReference = 0;
+    const fillReference = async (): Promise<void> => {
       while (
-        nextTentative < tentativeHits.length &&
-        tentativeKept.length < tentativeLimit &&
-        tentativeKept.length + confirmedKept.length < input.limit
+        nextReference < referenceHits.length &&
+        referenceKept.length < referenceLimit &&
+        referenceKept.length + factsKept.length < input.limit
       ) {
-        const hit = tentativeHits[nextTentative] as (typeof tentativeHits)[number];
-        nextTentative += 1;
-        const shownHit = await eligible(hit, "tentative");
+        const hit = referenceHits[nextReference] as (typeof referenceHits)[number];
+        nextReference += 1;
+        const shownHit = await eligible(hit, "reference");
         if (
           shownHit &&
-          !duplicateOf(tentativeKept, shownHit.memory, shownHit.text) &&
-          !duplicateOf(confirmedKept, shownHit.memory, shownHit.text)
+          !duplicateOf(referenceKept, shownHit.memory, shownHit.text) &&
+          !duplicateOf(factsKept, shownHit.memory, shownHit.text)
         )
-          tentativeKept.push(shownHit);
+          referenceKept.push(shownHit);
       }
     };
-    const confirmedKept: Shown[] = [];
-    await fillTentative();
+    const factsKept: Shown[] = [];
+    await fillReference();
     let replaced = false;
     for (const hit of hits) {
-      const room = input.limit - tentativeKept.length - confirmedKept.length;
-      if (room <= 0 && (!dedupe || tentativeKept.length === 0)) break;
-      const shownHit = await eligible(hit, "confirmed");
-      if (!shownHit || duplicateOf(confirmedKept, shownHit.memory, shownHit.text)) continue;
-      const twin = duplicateOf(tentativeKept, shownHit.memory, shownHit.text);
+      const room = input.limit - referenceKept.length - factsKept.length;
+      if (room <= 0 && (!dedupe || referenceKept.length === 0)) break;
+      const shownHit = await eligible(hit, "fact");
+      if (!shownHit || duplicateOf(factsKept, shownHit.memory, shownHit.text)) continue;
+      const twin = duplicateOf(referenceKept, shownHit.memory, shownHit.text);
       if (twin) {
-        tentativeKept.splice(tentativeKept.indexOf(twin), 1);
+        referenceKept.splice(referenceKept.indexOf(twin), 1);
         replaced = true;
       } else if (room <= 0) continue;
-      confirmedKept.push(shownHit);
+      factsKept.push(shownHit);
     }
-    if (replaced) await fillTentative();
+    if (replaced) await fillReference();
     const numbers = new Map(
       (
         await this.#options.state.numbers({
           ownerId: this.#options.ownerId,
           agentId: this.#options.agentId,
-          memoryIds: [...confirmedKept, ...tentativeKept].map(({ memory }) => memory.id),
+          memoryIds: [...factsKept, ...referenceKept].map(({ memory }) => memory.id),
         })
       ).map(({ memoryId, number }) => [memoryId as string, number]),
     );
     const present = ({ memory, text, wanted }: Shown): Record<string, unknown> => {
       shown.push(memory.dataClassification);
       shownIds.push(memory.id);
-      if (carriesExternalContent(memory.sourceRefs)) externalContent = true;
+      if (carriesExternalContent(memory)) externalContent = true;
       const attributes = memory.attributes;
       const validTo = attributes?.validTo ?? null;
       return {
         number: numbers.get(memory.id) ?? null,
         text,
-        ...(wanted === "tentative" ? { tentative: true } : {}),
+        source: memoryOriginLabel(attributes?.origin ?? "unchecked"),
+        ...(wanted === "reference" ? { reference: true } : {}),
         current: validTo === null || validTo > now,
         ...(attributes?.supersededBy ? { correctedLater: true } : {}),
         recordedAt: memory.recordedAt ?? memory.updatedAt,
@@ -285,10 +288,10 @@ export class ProductionMemoryRecall {
         validTo,
       };
     };
-    const confirmedMemories = confirmedKept.map(present);
-    const tentativeMemories = tentativeKept.map(present);
-    const memories = [...confirmedMemories, ...tentativeMemories];
-    const tentativeCount = tentativeMemories.length;
+    const factMemories = factsKept.map(present);
+    const referenceMemories = referenceKept.map(present);
+    const memories = [...factMemories, ...referenceMemories];
+    const referenceCount = referenceMemories.length;
     const episodes = this.#options.episodes
       ? await within("memory-recall-episodes", () =>
           (this.#options.episodes as Pick<MemoryEpisodeService, "search">).search({
@@ -318,7 +321,7 @@ export class ProductionMemoryRecall {
         memories.length === 0 && episodes.length === 0
           ? TOOL_RESULT_RECALL_EMPTY.text
           : TOOL_RESULT_RECALL_HISTORY.text,
-      ...(tentativeCount > 0 ? { tentativeNote: TOOL_RESULT_RECALL_TENTATIVE.text } : {}),
+      ...(referenceCount > 0 ? { referenceNote: TOOL_RESULT_RECALL_REFERENCE.text } : {}),
     };
     return {
       output,
