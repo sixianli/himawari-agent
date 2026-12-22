@@ -140,6 +140,7 @@ describe("subthreads opened by the main conversation", () => {
       readonly layers?: { current: number };
       readonly treeBudgetDollars?: { current: number };
       readonly forks?: true;
+      readonly approvalWaitMs?: number;
     } = {},
   ) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-subthreads-"));
@@ -256,6 +257,15 @@ describe("subthreads opened by the main conversation", () => {
         handle.close();
       }
     };
+    const stopped: string[] = [];
+    const setRunStatus = (runId: string, status: string) => {
+      const handle = openQualifiedDatabase(file);
+      try {
+        handle.prepare("UPDATE runs SET status = ? WHERE id = ?").run(status, runId);
+      } finally {
+        handle.close();
+      }
+    };
     const delivery = new ProductionInboxDelivery({
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
@@ -272,6 +282,11 @@ describe("subthreads opened by the main conversation", () => {
       pollMs: 5,
       subthreads,
       checkpoints: repository.runCheckpointStore(OWNER_ID, AGENT_ID, authority),
+      approvalWaitMs: options.approvalWaitMs ?? 60_000,
+      cancelRun: async ({ runId }) => {
+        stopped.push(runId);
+        setRunStatus(runId, "cancelled");
+      },
     });
     const inboxStore = repository.inbox();
     const inbox = new ProductionInbox({
@@ -313,16 +328,17 @@ describe("subthreads opened by the main conversation", () => {
         })(threadId, reasonRef);
       },
     });
-    const worker = new ProductionInboxWorker({
-      scope,
-      inbox,
-      store: inboxStore,
-      payloads,
-      protector,
-      clock: { now },
-      delivery,
-      runTimeoutMs: 60_000,
-    });
+    const newWorker = () =>
+      new ProductionInboxWorker({
+        scope,
+        inbox,
+        store: inboxStore,
+        payloads,
+        protector,
+        clock: { now },
+        delivery,
+      });
+    const worker = newWorker();
     const text = async (ref: string) => {
       const payload = await payloads.get(ref as never);
       if (!payload) return undefined;
@@ -405,11 +421,11 @@ describe("subthreads opened by the main conversation", () => {
       }
       throw new Error("no run admitted");
     };
-    const deliverOne = async () => {
+    const deliverOne = async (signal?: AbortSignal) => {
       const claim = await worker.claim();
       if (!claim) throw new Error("nothing queued");
       const target = claim.threadId ?? (await mainThread.ensure());
-      const handled = worker.handle(claim);
+      const handled = worker.handle(claim, signal);
       const runId = await admittedOn(target, handled);
       return { claim, handled, runId, threadId: target };
     };
@@ -441,9 +457,9 @@ describe("subthreads opened by the main conversation", () => {
       })) as { value: { subthread: string } };
       return { ...said, subthread: opened.value.subthread };
     };
-    const started = async (threadId: string) => {
+    const started = async (threadId: string, signal?: AbortSignal) => {
       for (let attempt = 0; attempt < 5; attempt += 1) {
-        const delivered = await deliverOne().catch((error: unknown) => {
+        const delivered = await deliverOne(signal).catch((error: unknown) => {
           if (error instanceof Error && error.message.startsWith("delivery ended early"))
             return undefined;
           throw error;
@@ -639,6 +655,9 @@ describe("subthreads opened by the main conversation", () => {
       lastMessage,
       cancelled,
       cancelFailures,
+      stopped,
+      setRunStatus,
+      newWorker,
       setNow,
     };
   }
@@ -2444,6 +2463,146 @@ describe("subthreads opened by the main conversation", () => {
     expect(
       f.query("SELECT COUNT(*) AS n FROM inbox_events WHERE source_ref LIKE 'budget:%'"),
     ).toEqual([{ n: 1 }]);
+  });
+
+  const briefRows = (f: Awaited<ReturnType<typeof fixture>>, threadId: string) =>
+    f.query<{ status: string; outcome: string | null; run_id: string | null; failures: number }>(
+      "SELECT status, outcome, run_id, failures FROM inbox_events WHERE thread_id = ? AND source_ref LIKE 'brief:%'",
+      threadId,
+    );
+  const inboxRuns = (f: Awaited<ReturnType<typeof fixture>>, threadId: string) =>
+    f.query<{ id: string; status: string }>(
+      "SELECT id, status FROM runs WHERE thread_id = ? AND id LIKE 'run:inbox:%'",
+      threadId,
+    );
+
+  it("[ADR-0369] lets a subthread's run go on for as long as it needs, however long it has been queued or running", async () => {
+    const f = await fixture({ approvalWaitMs: 40 });
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const first = await f.started(opened.subthread);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    f.setRunStatus(first.runId, "running");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(f.stopped).toEqual([]);
+    expect(inboxRuns(f, opened.subthread)).toEqual([{ id: first.runId, status: "running" }]);
+    f.setRunStatus(first.runId, "accepted");
+    await f.finish(opened.subthread, first.runId);
+    expect(await first.handled).toMatchObject({ status: "done", result: "handled" });
+    expect(briefRows(f, opened.subthread)).toEqual([
+      { status: "done", outcome: "delivered", run_id: first.runId, failures: 0 },
+    ]);
+  });
+
+  it("[ADR-0369] leaves a subthread's run alone when the service stops, and the next process waits for that same run instead of starting over", async () => {
+    const f = await fixture();
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const service = new AbortController();
+    const first = await f.started(opened.subthread, service.signal);
+    f.setRunStatus(first.runId, "running");
+    service.abort();
+    expect(await first.handled).toMatchObject({ status: "aborted" });
+    expect(f.stopped).toEqual([]);
+    expect(briefRows(f, opened.subthread)).toEqual([
+      { status: "queued", outcome: null, run_id: first.runId, failures: 0 },
+    ]);
+    const next = f.newWorker();
+    const claim = await next.claim();
+    expect(claim?.threadId).toBe(opened.subthread);
+    const handled = next.handle(claim as never);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(inboxRuns(f, opened.subthread)).toEqual([{ id: first.runId, status: "running" }]);
+    f.setRunStatus(first.runId, "accepted");
+    await f.finish(opened.subthread, first.runId);
+    expect(await handled).toMatchObject({ status: "done", result: "handled" });
+    expect(inboxRuns(f, opened.subthread)).toEqual([{ id: first.runId, status: "completed" }]);
+    expect(briefRows(f, opened.subthread)).toEqual([
+      { status: "done", outcome: "delivered", run_id: first.runId, failures: 0 },
+    ]);
+  });
+
+  it("[ADR-0369] takes back at once a subthread's run the old process was killed on, and carries on from its ending even when it ended while nobody was waiting", async () => {
+    const f = await fixture();
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const killed = new AbortController();
+    const first = await f.started(opened.subthread, killed.signal);
+    await f.call(first.runId, "plan_item_create", {
+      subject: "查第三家",
+      description: "第三家的价格还没查",
+      active_form: "正在查第三家",
+    });
+    killed.abort();
+    await first.handled;
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      handle
+        .prepare("UPDATE inbox_events SET status = 'running' WHERE run_id = ?")
+        .run(first.runId);
+    } finally {
+      handle.close();
+    }
+    await f.finish(opened.subthread, first.runId);
+    const next = f.newWorker();
+    const claim = await next.claim();
+    expect(claim?.entries.map((entry) => entry.runId)).toEqual([first.runId]);
+    expect(await next.handle(claim as never)).toMatchObject({ status: "done", result: "handled" });
+    expect(inboxRuns(f, opened.subthread)).toEqual([{ id: first.runId, status: "completed" }]);
+    expect(briefRows(f, opened.subthread)).toEqual([
+      { status: "done", outcome: "continued", run_id: first.runId, failures: 0 },
+    ]);
+  });
+
+  it("[ADR-0369] after the owner answers, only the wait for the run to pick up again has a limit, not the work that follows", async () => {
+    const f = await fixture({ approvalWaitMs: 60 });
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const first = await f.started(opened.subthread);
+    f.setRunStatus(first.runId, "awaiting_approval");
+    await first.handled;
+    const answers = new ProductionApprovalAnswers({
+      threadOf: async () => opened.subthread,
+      mainThread: f.mainThread,
+    });
+    answers.registerSource(f.inbox.sources);
+    answers.attach(f.inbox);
+    await answers.answered({
+      id: "approval-long",
+      runId: first.runId,
+      status: "approved",
+    } as never);
+    const answerRow = () =>
+      f.query<{ status: string; failures: number }>(
+        "SELECT status, failures FROM inbox_events WHERE source_kind = 'approval_answer'",
+      );
+    const unanswered = await f.worker.claim();
+    expect(unanswered?.fromOwner).toBe(true);
+    expect(await f.worker.handle(unanswered as never)).toMatchObject({ result: "retry" });
+    expect(answerRow()).toEqual([{ status: "queued", failures: 1 }]);
+    f.setNow("2026-11-25T12:00:00.000Z");
+    const claim = await f.worker.claim();
+    expect(claim?.fromOwner).toBe(true);
+    f.setRunStatus(first.runId, "running");
+    const handled = f.worker.handle(claim as never);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(answerRow()).toEqual([{ status: "running", failures: 1 }]);
+    f.setRunStatus(first.runId, "accepted");
+    await f.finish(opened.subthread, first.runId);
+    expect(await handled).toMatchObject({ status: "done", result: "handled" });
+    expect(f.stopped).toEqual([]);
+  });
+
+  it("REVERSE: a subthread's run that failed is not waited for again, and its next try is a new run", async () => {
+    const f = await fixture();
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const first = await f.started(opened.subthread);
+    f.setRunStatus(first.runId, "failed");
+    expect(await first.handled).toMatchObject({ status: "done", result: "retry" });
+    expect(briefRows(f, opened.subthread)).toEqual([
+      { status: "queued", outcome: null, run_id: null, failures: 1 },
+    ]);
   });
 
   it("[ADR-0285] parks a subthread run that waits for the owner's approval, tells the main conversation, and carries on once the approved run ends", async () => {

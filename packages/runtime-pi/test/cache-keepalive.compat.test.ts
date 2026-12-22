@@ -1,0 +1,394 @@
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import type {
+  ModelUsageObservation,
+  RuntimeEvent,
+  RuntimeProjection,
+  RuntimeProjectionPort,
+  RuntimeRequest,
+  RuntimeToolDescriptor,
+  RuntimeToolPort,
+} from "@himawari-agent/application/runtime-port";
+import { fixedTimeZone } from "@himawari-agent/application/runtime-port";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  type CacheKeepaliveSnapshot,
+  ConfiguredPiModelBindingPort,
+  PiAgentRuntimeAdapter,
+} from "../src/index.js";
+import { allowAdmission, fixtureExecutionLease } from "./helpers/admission.js";
+import { testModelEgress } from "./helpers/model-egress.js";
+
+const NOW = "2026-12-17T00:00:00.000Z";
+const MAIN_THREAD = "thread-main";
+const OWNER_THINKING_LEVEL = "medium";
+const servers: Server[] = [];
+
+afterEach(async () => {
+  await Promise.all(
+    servers
+      .splice(0)
+      .map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
+  );
+});
+
+interface Seen {
+  readonly path: string;
+  readonly body: Record<string, unknown>;
+}
+
+async function readBody(incoming: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of incoming) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+interface Receipt {
+  readonly read: number;
+  readonly write5m: number;
+  readonly write1h: number;
+}
+
+const WRITE_1H: Receipt = { read: 0, write5m: 0, write1h: 3000 };
+const READ: Receipt = { read: 3000, write5m: 0, write1h: 0 };
+
+async function magpie(receipts: Receipt[]) {
+  const seen: Seen[] = [];
+  const server = createServer(async (incoming, response) => {
+    const body = JSON.parse(await readBody(incoming)) as Record<string, unknown>;
+    const path = new URL(incoming.url ?? "/", "http://127.0.0.1").pathname;
+    seen.push({
+      path,
+      body,
+    });
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    if (path === "/v1/messages") {
+      const event = (type: string, data: Record<string, unknown>) =>
+        `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+      response.write(
+        event("message_start", {
+          message: {
+            id: `msg-${seen.length}`,
+            type: "message",
+            role: "assistant",
+            model: String(body["model"]),
+            content: [],
+            stop_reason: null,
+            usage: (() => {
+              const receipt = receipts[Math.min(seen.length - 1, receipts.length - 1)] ?? WRITE_1H;
+              return {
+                input_tokens: 12,
+                output_tokens: 0,
+                cache_read_input_tokens: receipt.read,
+                cache_creation_input_tokens: receipt.write5m + receipt.write1h,
+                cache_creation: {
+                  ephemeral_5m_input_tokens: receipt.write5m,
+                  ephemeral_1h_input_tokens: receipt.write1h,
+                },
+              };
+            })(),
+          },
+        }),
+      );
+      response.write(
+        event("content_block_start", { index: 0, content_block: { type: "text", text: "" } }),
+      );
+      response.write(
+        event("content_block_delta", { index: 0, delta: { type: "text_delta", text: "好的" } }),
+      );
+      response.write(event("content_block_stop", { index: 0 }));
+      response.write(
+        event("message_delta", {
+          delta: { stop_reason: body["max_tokens"] === 1 ? "max_tokens" : "end_turn" },
+          usage: { output_tokens: body["max_tokens"] === 1 ? 1 : 2 },
+        }),
+      );
+      response.end(event("message_stop", {}));
+      return;
+    }
+    const frame = (delta: Record<string, unknown>, finish?: string) =>
+      `data: ${JSON.stringify({
+        id: "chatcmpl",
+        model: String(body["model"]),
+        choices: [{ index: 0, delta, ...(finish ? { finish_reason: finish } : {}) }],
+        ...(finish
+          ? {
+              usage: {
+                prompt_tokens: 20,
+                completion_tokens: 2,
+                prompt_tokens_details: { cached_tokens: 0 },
+              },
+            }
+          : {}),
+      })}\n\n`;
+    response.write(frame({ role: "assistant", content: "好的" }));
+    response.write(frame({}, "stop"));
+    response.end("data: [DONE]\n\n");
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return { baseUrl: `http://127.0.0.1:${port}/v1`, seen };
+}
+
+class Projection implements RuntimeProjectionPort {
+  async resolveProjection(): Promise<RuntimeProjection> {
+    return {
+      systemInstruction: "你是 Himawari，主人的个人助手。",
+      history: [],
+      prompt: { id: "prompt", content: "明天要带伞吗", occurredAt: NOW },
+      contextBlocks: [],
+    };
+  }
+
+  async captureHistory(input: { runId: RuntimeRequest["runId"] }) {
+    return {
+      runId: input.runId,
+      operationKey: `snapshot:${input.runId}`,
+      payloadRef: `native-${input.runId}`,
+      dataClassification: "private" as const,
+    };
+  }
+
+  async capture(): Promise<string> {
+    return "captured";
+  }
+
+  async captureFinalAnswer(): Promise<string> {
+    return "final-answer";
+  }
+
+  async proposeCompaction(): Promise<string> {
+    return "compaction";
+  }
+}
+
+class Tools implements RuntimeToolPort {
+  async preflight() {
+    return { allowed: true, permissionDecisionRef: "permission", reasonCode: "grant_allows" };
+  }
+
+  async execute() {
+    return {
+      outcome: "succeeded" as const,
+      resultRef: "payload-tool-result",
+      errorCode: null,
+      externalActionId: null,
+      modelContent: "搜索结果：晴。",
+    };
+  }
+
+  async listAuthorized(): Promise<readonly RuntimeToolDescriptor[]> {
+    return [
+      {
+        capabilityRef: "web-search",
+        capabilityHandleRef: "handle-web-search",
+        name: "web_search",
+        description: "Search the web",
+        parameters: {
+          type: "object",
+          properties: { query: { type: "string" } },
+          required: ["query"],
+          additionalProperties: false,
+        },
+      },
+    ];
+  }
+}
+
+const descriptor = (baseUrl: string, model: string, nativeApi: boolean) => ({
+  ref: `magpie:${model}`,
+  routingClass: "primary" as const,
+  priority: 1,
+  provider: "magpie" as const,
+  model,
+  version: "v1",
+  name: model,
+  api: "openai-completions" as const,
+  ...(nativeApi ? { nativeApi: "anthropic-messages" as const } : {}),
+  baseUrl,
+  reasoning: nativeApi,
+  ...(nativeApi ? { thinkingLevels: ["low", "medium", "high"] } : {}),
+  input: ["text" as const],
+  cost: { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
+  contextWindow: 200_000,
+  maxTokens: 4096,
+  capabilities: ["text", "tool_calling"],
+  disclosure: "external_remote" as const,
+  secretRequirement: { secretRef: "k", secretVersion: "v1", purpose: "model-provider-auth" },
+});
+
+async function setup(
+  model: string,
+  threadId: string,
+  receipts: Receipt[],
+  thinkingLevel = OWNER_THINKING_LEVEL,
+) {
+  const server = await magpie(receipts);
+  const usages: ModelUsageObservation[] = [];
+  const remembered: CacheKeepaliveSnapshot[] = [];
+  const models = new ConfiguredPiModelBindingPort({
+    descriptors: [
+      descriptor(server.baseUrl, "claude-2/claude-sonnet-5-5", true),
+      descriptor(server.baseUrl, "claude-2/claude-haiku-4-5", true),
+      descriptor(server.baseUrl, "opencode-go/deepseek-v4.1-flash", false),
+    ],
+    secretSource: { productionSuitable: true, resolve: async () => "loopback-fixture-key" },
+  });
+  const adapter = new PiAgentRuntimeAdapter({
+    egress: testModelEgress(),
+    projection: new Projection(),
+    tools: new Tools(),
+    models,
+    cwd: process.cwd(),
+    timeZone: fixedTimeZone("Asia/Tokyo"),
+    now: () => NOW,
+    admission: async (scope) => allowAdmission(scope),
+    logicalSlot: (run, ordinal) => `${run.runId}:cache:${ordinal}`,
+    cacheRetention: async (request) => (request.threadId === MAIN_THREAD ? "long" : undefined),
+    cacheKeepalive: {
+      remember: async (_request, snapshot) => {
+        remembered.push(JSON.parse(JSON.stringify(snapshot)) as CacheKeepaliveSnapshot);
+      },
+      onFailure: (error) => {
+        throw error;
+      },
+    },
+    usage: {
+      store: {
+        record: async (observation) => {
+          usages.push(observation);
+        },
+      },
+      onFailure: () => undefined,
+    },
+  });
+  const events: RuntimeEvent[] = [];
+  for await (const event of adapter.run({
+    ownerId: "owner-cache",
+    agentId: "agent-cache",
+    runId: "run-cache-1",
+    executionLease: fixtureExecutionLease(),
+    sessionId: "session-cache",
+    threadId,
+    modelRef: `magpie:${model}`,
+    systemInstructionRef: "payload-system",
+    contextEnvelopeRef: "payload-context",
+    workerResultRefs: [],
+    capabilityHandleRefs: ["handle-web-search"],
+    budget: { maxTurns: 4 },
+    correlationId: "correlation-cache",
+    dataClassification: "private",
+    thinkingLevel,
+  } as unknown as RuntimeRequest))
+    events.push(event);
+  expect(events.at(-1)?.type, JSON.stringify(events)).toBe("runtime.completed");
+  const warm = (snapshot: CacheKeepaliveSnapshot, modelRef = snapshot.modelRef) =>
+    adapter.warmCache({
+      ownerId: "owner-cache" as RuntimeRequest["ownerId"],
+      agentId: "agent-cache" as RuntimeRequest["agentId"],
+      threadId: threadId as NonNullable<RuntimeRequest["threadId"]>,
+      runId: "cache-keepalive:1" as RuntimeRequest["runId"],
+      executionLease: fixtureExecutionLease(),
+      dataClassification: "private",
+      modelRef,
+      request: snapshot.request,
+      admission: async (scope) => allowAdmission(scope),
+    });
+  return { seen: server.seen, usages, remembered, warm };
+}
+
+describe("[ADR-0339-D3] the main thread's last request is kept warm between turns", () => {
+  it("remembers the last main-thread request with the retention, refresh time and rewrite cost read from the receipt and the catalog", async () => {
+    const { remembered } = await setup("claude-2/claude-sonnet-5-5", MAIN_THREAD, [WRITE_1H]);
+    expect(remembered).toHaveLength(1);
+    expect(remembered[0]).toMatchObject({
+      modelRef: "magpie:claude-2/claude-sonnet-5-5",
+      retentionMs: 3_600_000,
+      promptTokens: 3012,
+      sentAt: NOW,
+      nextAt: "2026-12-17T00:54:00.000Z",
+      rewriteCostMicros: 11_446,
+    });
+  });
+
+  it("replays the stored request byte for byte apart from the output limit, records it as keepalive and charges what was read", async () => {
+    const { seen, usages, remembered, warm } = await setup(
+      "claude-2/claude-sonnet-5-5",
+      MAIN_THREAD,
+      [WRITE_1H, READ],
+    );
+    const snapshot = remembered[0];
+    if (snapshot === undefined) throw new Error("nothing remembered");
+    expect(await warm(snapshot)).toEqual({ outcome: "warmed", costMicros: 634 });
+    expect(seen).toHaveLength(2);
+    const [real, replay] = seen;
+    expect(replay?.path).toBe("/v1/messages");
+    expect(replay?.body["max_tokens"]).toBe(1);
+    const { max_tokens: _real, ...realRest } = real?.body ?? {};
+    const { max_tokens: _replay, ...replayRest } = replay?.body ?? {};
+    expect(JSON.stringify(replayRest)).toBe(JSON.stringify(realRest));
+    expect(usages.map(({ purpose }) => purpose)).toEqual(["chat", "cache-keepalive"]);
+  });
+
+  it("[I-261216-3h52] asks a Claude that thinks only adaptively for adaptive thinking at the owner's level, so the main chat with thinking on is kept warm", async () => {
+    const { seen, remembered, warm } = await setup(
+      "claude-2/claude-sonnet-5-5",
+      MAIN_THREAD,
+      [WRITE_1H, READ],
+      "medium",
+    );
+    expect(seen[0]?.body["thinking"]).toEqual({ type: "adaptive", display: "summarized" });
+    expect(seen[0]?.body["output_config"]).toEqual({ effort: "medium" });
+    expect(remembered).toHaveLength(1);
+    const snapshot = remembered[0];
+    if (snapshot === undefined) throw new Error("nothing remembered");
+    expect(await warm(snapshot)).toEqual({ outcome: "warmed", costMicros: 634 });
+    expect(seen[1]?.body["thinking"]).toEqual(seen[0]?.body["thinking"]);
+    expect(seen[1]?.body["output_config"]).toEqual(seen[0]?.body["output_config"]);
+  });
+
+  it("REVERSE: a Claude that thinks on a token budget, with thinking on, is not kept warm because the replay's output limit would change the budget", async () => {
+    const { seen, remembered } = await setup("claude-2/claude-haiku-4-5", MAIN_THREAD, [WRITE_1H]);
+    expect(seen[0]?.body["thinking"]).toMatchObject({ type: "enabled" });
+    expect(remembered).toEqual([]);
+  });
+
+  it("stops when the replay wrote the cache again instead of reading it", async () => {
+    const { remembered, warm } = await setup("claude-2/claude-sonnet-5-5", MAIN_THREAD, [
+      WRITE_1H,
+      WRITE_1H,
+    ]);
+    const snapshot = remembered[0];
+    if (snapshot === undefined) throw new Error("nothing remembered");
+    expect(await warm(snapshot)).toMatchObject({ outcome: "stop", reason: "not_read_from_cache" });
+  });
+
+  it("stops without sending when the model behind the reference is no longer the one that wrote the cache", async () => {
+    const { seen, remembered, warm } = await setup("claude-2/claude-sonnet-5-5", MAIN_THREAD, [
+      WRITE_1H,
+    ]);
+    const snapshot = remembered[0];
+    if (snapshot === undefined) throw new Error("nothing remembered");
+    expect(await warm(snapshot, "magpie:opencode-go/deepseek-v4.1-flash")).toEqual({
+      outcome: "stop",
+      reason: "model_changed",
+    });
+    expect(seen).toHaveLength(1);
+  });
+
+  it("REVERSE: a model whose receipt does not say how long the cache is kept is not kept warm", async () => {
+    const { remembered } = await setup(
+      "opencode-go/deepseek-v4.1-flash",
+      MAIN_THREAD,
+      [WRITE_1H],
+      "off",
+    );
+    expect(remembered).toEqual([]);
+  });
+
+  it("REVERSE: a conversation that is not the main thread is not kept warm", async () => {
+    const { remembered } = await setup("claude-2/claude-sonnet-5-5", "thread-subtask", [WRITE_1H]);
+    expect(remembered).toEqual([]);
+  });
+});

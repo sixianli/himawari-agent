@@ -154,4 +154,40 @@ final class ScriptedSender: MessageSender, @unchecked Sendable {
         #expect(await reopened.pending.map(\.state) == [.waiting])
         #expect(await reopened.pending.first?.message.text == "你好")
     }
+
+    @Test func messagesWaitingBehindADeliveredOneGoOutWithItsRevision() async {
+        let outbox = Outbox(store: MemoryLocalStore())
+        await outbox.enqueue(message("一", revision: 4))
+        await outbox.enqueue(message("二", revision: 4))
+        let sender = ScriptedSender([.success(.accepted(threadRevision: 5, replayed: false)), .success(.accepted(threadRevision: 6, replayed: false))])
+        _ = await outbox.flush(using: sender) { _ in nil }
+        #expect(sender.sent.map(\.expectedRevision) == [4, 5])
+    }
+
+    @Test func everyDeliveryIsReportedBeforeTheNextMessageLeaves() async {
+        let outbox = Outbox(store: MemoryLocalStore())
+        let first = await outbox.enqueue(message("一"))
+        await outbox.enqueue(message("二"))
+        let sender = ScriptedSender([.success(.accepted(threadRevision: 2, replayed: false)), .success(.accepted(threadRevision: 3, replayed: false))])
+        let reports = SettledReports()
+        _ = await outbox.flush(using: sender, latestRevision: { _ in nil }, settled: { result in
+            await reports.add(result, sentSoFar: sender.sent.count, stillQueued: outbox.pending.contains { $0.id == first.id })
+        })
+        #expect(await reports.first == .delivered(messageId: first.id, threadRevision: 2))
+        #expect(await reports.sentAtFirst == 1)
+        #expect(await reports.queuedAtFirst)
+    }
+}
+
+private actor SettledReports {
+    private(set) var first: OutboxSendResult?
+    private(set) var sentAtFirst = 0
+    private(set) var queuedAtFirst = false
+
+    func add(_ result: OutboxSendResult, sentSoFar: Int, stillQueued: Bool) {
+        guard first == nil else { return }
+        first = result
+        sentAtFirst = sentSoFar
+        queuedAtFirst = stillQueued
+    }
 }

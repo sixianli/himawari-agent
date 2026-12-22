@@ -24,6 +24,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { INBOX_DEVICE_LATE_READS_PREFACE } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -59,6 +60,7 @@ import {
   REVIEW_EVENT_KIND,
   ReviewInputError,
 } from "../../apps/agent-service/src/production-reviews.ts";
+import { ProductionDeviceLateReads } from "../../apps/agent-service/src/production-device-late-reads.ts";
 import {
   ProductionTellOwner,
   TellOwnerInputError,
@@ -90,7 +92,11 @@ describe("outside events in the main conversation", () => {
   });
 
   async function fixture(
-    options: { readonly reminderGraceMs?: number; readonly modelOutage?: boolean } = {},
+    options: {
+      readonly reminderGraceMs?: number;
+      readonly approvalWaitMs?: number;
+      readonly modelOutage?: boolean;
+    } = {},
   ) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-inbox-main-"));
     directories.push(stateRoot);
@@ -200,6 +206,7 @@ describe("outside events in the main conversation", () => {
       ...(options.reminderGraceMs !== undefined
         ? { reminderGraceMs: options.reminderGraceMs }
         : {}),
+      ...(options.approvalWaitMs !== undefined ? { approvalWaitMs: options.approvalWaitMs } : {}),
       cancelRun: async ({ runId }) => {
         const handle = openQualifiedDatabase(file);
         try {
@@ -259,18 +266,19 @@ describe("outside events in the main conversation", () => {
       random: () => 0,
     });
     monitor.subscribe((outage) => modelOutage.observe(outage));
-    const worker = new ProductionInboxWorker({
-      scope,
-      inbox,
-      store,
-      payloads,
-      protector,
-      clock: { now },
-      delivery,
-      runTimeoutMs: 60_000,
-      random: () => 0,
-      ...(options.modelOutage ? { model: modelOutage } : {}),
-    });
+    const newWorker = () =>
+      new ProductionInboxWorker({
+        scope,
+        inbox,
+        store,
+        payloads,
+        protector,
+        clock: { now },
+        delivery,
+        random: () => 0,
+        ...(options.modelOutage ? { model: modelOutage } : {}),
+      });
+    const worker = newWorker();
     const identities = repository.modelInvocationIdentityPort(OWNER_ID, AGENT_ID, authority, {
       leaseId: LEASE_ID,
       fencingToken: 1,
@@ -325,14 +333,15 @@ describe("outside events in the main conversation", () => {
       else await identities.settle({ ...transition, actualCostMicros: answer.costMicros });
       await monitor.refresh();
     };
-    const failRun = (runId: ReturnType<typeof createRunId>) => {
+    const setRunStatus = (runId: ReturnType<typeof createRunId>, status: string) => {
       const handle = openQualifiedDatabase(file);
       try {
-        handle.prepare("UPDATE runs SET status = 'failed' WHERE id = ?").run(runId);
+        handle.prepare("UPDATE runs SET status = ? WHERE id = ?").run(status, runId);
       } finally {
         handle.close();
       }
     };
+    const failRun = (runId: ReturnType<typeof createRunId>) => setRunStatus(runId, "failed");
     const unhandledBoard = new ProductionInboxUnhandledBoard({
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
@@ -452,6 +461,35 @@ describe("outside events in the main conversation", () => {
     });
     reviews.registerSource(inbox.sources);
     reviews.attach(inbox);
+    const readRuns = new Map<string, { threadId: string | null; sourceType: string }>();
+    const lateReads = new ProductionDeviceLateReads({
+      runs: { read: async (runId) => readRuns.get(runId) as never },
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      onFailure: (error) => {
+        throw error;
+      },
+    });
+    lateReads.registerSources(inbox.sources);
+    lateReads.attach({ inbox, mainThread: { read: async () => mainThread.ensure() } });
+    const lateRead = (
+      runId: string,
+      asked: { threadId: string | null; sourceType: string },
+      evidence: Record<string, unknown> | null = { done: { accuracyMeters: 30 } },
+      reason: string | null = null,
+    ) => {
+      readRuns.set(runId, asked);
+      return lateReads.arrived({
+        record: {
+          id: `device-action:${runId}`,
+          action: "location.current",
+          state: evidence ? "succeeded" : "failed",
+          runId,
+          createdAt: now(),
+        } as never,
+        evidence,
+        reason,
+      });
+    };
     const missed = new ProductionMissedRecords({
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
@@ -467,11 +505,14 @@ describe("outside events in the main conversation", () => {
     return {
       file,
       reviews,
+      lateRead,
       missed,
       rules,
       repository,
       callModel,
       failRun,
+      setRunStatus,
+      newWorker,
       unhandledBoard,
       memories,
       remember,
@@ -495,6 +536,65 @@ describe("outside events in the main conversation", () => {
       reminders,
     };
   }
+
+  it("answers the owner with a device reading that came back after the asking turn ended", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    await f.lateRead("run-asked", { threadId: main, sourceType: "user_message" });
+    await f.lateRead("run-asked", { threadId: main, sourceType: "user_message" });
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    expect(claim.entries).toHaveLength(1);
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    const eventRef = f.query<{ content_ref: string }>(
+      "SELECT content_ref FROM thread_messages WHERE run_id = ? AND role <> 'agent'",
+      runId,
+    )[0]?.content_ref;
+    const eventText = (await f.text(eventRef ?? "")) ?? "";
+    expect(eventText).toContain(INBOX_DEVICE_LATE_READS_PREFACE.text);
+    expect(eventText).toContain('"accuracyMeters":30');
+    await f.finish(runId, "你现在在车站附近");
+    expect((await handled).status).toBe("done");
+    const visible = await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20);
+    expect(await Promise.all(visible.map(({ contentRef }) => f.text(contentRef)))).toEqual([
+      "你现在在车站附近",
+    ]);
+    expect(await f.externalContent.readThread(main)).toEqual([]);
+  });
+
+  it("[reverse] a late device reading nobody asked for stays silent, and one asked in another conversation goes back there", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    await f.write("another-conversation-receipt", "{}");
+    const { thread } = await f.commands.create({
+      ...scope,
+      idempotencyKey: "another-conversation",
+      resultRef: "another-conversation-receipt" as never,
+    });
+    const other = thread.id;
+    await f.lateRead("run-unasked", { threadId: main, sourceType: "external_event" });
+    await f.lateRead(
+      "run-elsewhere",
+      { threadId: other, sourceType: "external_event" },
+      null,
+      "没有定位权限",
+    );
+    expect(f.query("SELECT source_kind, thread_id FROM inbox_events ORDER BY source_kind")).toEqual(
+      [
+        { source_kind: "device_late_read", thread_id: other },
+        { source_kind: "device_late_read_unasked", thread_id: null },
+      ],
+    );
+    f.query("DELETE FROM inbox_events WHERE thread_id IS NOT NULL RETURNING id");
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    await f.finish(runId, "用不着说");
+    expect((await handled).status).toBe("done");
+    expect(await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20)).toEqual([]);
+  });
 
   it("writes the event as a hidden system message, speaks with user_notify and records the decision", async () => {
     const f = await fixture();
@@ -869,6 +969,101 @@ describe("outside events in the main conversation", () => {
     ]);
     await f.finish(runId, "不用管");
     expect(await handled).toMatchObject({ status: "done", result: "handled" });
+  });
+
+  it("[ADR-0369] keeps an outside event's run through a restart, lets her still speak in it, and records it once", async () => {
+    const f = await fixture();
+    await f.mail("gmail:restart", "牙医把预约改到了周四");
+    const service = new AbortController();
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim, service.signal);
+    const runId = await f.admitted();
+    f.setRunStatus(runId, "running");
+    service.abort();
+    expect(await handled).toMatchObject({ status: "aborted" });
+    expect(f.query("SELECT id, status FROM runs WHERE id LIKE 'run:inbox:%'")).toEqual([
+      { id: runId, status: "running" },
+    ]);
+    const next = f.newWorker();
+    const again = await next.claim();
+    if (!again) throw new Error("no claim after the restart");
+    const resumed = next.handle(again);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    await f.tellOwner.run({
+      runId,
+      toolCallId: "call-after-restart",
+      capabilityRef: "owner.tell",
+      capabilityHandleRef: null,
+      arguments: { text: "牙医改到周四了", push: true, urgency: "normal", reason: "时间变了" },
+    } as never);
+    f.setRunStatus(runId, "accepted");
+    await f.finish(runId, "已经告诉用户");
+    expect(await resumed).toMatchObject({ status: "done", result: "handled" });
+    expect(f.query("SELECT id, status FROM runs WHERE id LIKE 'run:inbox:%'")).toEqual([
+      { id: runId, status: "completed" },
+    ]);
+    expect(f.query("SELECT status, outcome, run_id, failures FROM inbox_events")).toEqual([
+      { status: "done", outcome: "told", run_id: runId, failures: 0 },
+    ]);
+  });
+
+  it("[ADR-0369] still stops an outside event's run for the owner when the owner spoke during the restart", async () => {
+    const f = await fixture();
+    await f.mail("gmail:restart-owner", "一封要慢慢看的邮件");
+    const service = new AbortController();
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim, service.signal);
+    const runId = await f.admitted();
+    f.setRunStatus(runId, "running");
+    service.abort();
+    await handled;
+    const main = await f.mainThread.ensure();
+    const thread = await f.threads.read(OWNER_ID, AGENT_ID, main);
+    await f.write("owner-restart", "帮我设个闹钟");
+    await f.commands.admitOwnerMessage({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      threadId: main,
+      expectedThreadRevision: thread?.revision ?? 0,
+      sessionId: createSessionId("session-owner-restart"),
+      idempotencyKey: "owner-restart",
+      contentRef: "owner-restart" as never,
+      sourceProofRef: "owner-proof",
+      dataClassification: "private",
+      resultRef: "owner-restart" as never,
+    });
+    const next = f.newWorker();
+    const again = await next.claim();
+    if (!again) throw new Error("no claim after the restart");
+    expect(await next.handle(again)).toMatchObject({ status: "done", result: "yield" });
+    expect(f.query("SELECT status FROM runs WHERE id = ?", runId)).toEqual([
+      { status: "cancelled" },
+    ]);
+    expect(f.query("SELECT status, run_id, failures FROM inbox_events")).toEqual([
+      { status: "queued", run_id: null, failures: 0 },
+    ]);
+  });
+
+  it("REVERSE: an outside event's run that waits for the owner's approval past the limit is still stopped and tried again, and only the wait counts", async () => {
+    const f = await fixture({ approvalWaitMs: 60 });
+    await f.mail("gmail:approval", "要先问的事");
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    f.setRunStatus(runId, "running");
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(f.query("SELECT status FROM runs WHERE id = ?", runId)).toEqual([{ status: "running" }]);
+    f.setRunStatus(runId, "awaiting_approval");
+    expect(await handled).toMatchObject({ status: "done", result: "retry" });
+    expect(f.query("SELECT status FROM runs WHERE id = ?", runId)).toEqual([
+      { status: "cancelled" },
+    ]);
+    expect(f.query("SELECT status, run_id, failures FROM inbox_events")).toEqual([
+      { status: "queued", run_id: null, failures: 1 },
+    ]);
   });
 
   it("[ADR-0285] hands your 试着撤回 tap to her as its own run that answers you, never batched with a card answer", async () => {
