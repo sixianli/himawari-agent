@@ -176,7 +176,7 @@
         "next-5-chat-rich",
         "next-5-chat-replied"
       ],
-      "checks": "一条带列表和表格的长回答是一个完整气泡：气泡后面有底色，列表和表格之间没有透出页面底色的缝；长按表格那一段打开的是这条回答的菜单，截图里浮起的是整条回答的不透明气泡；点代码块上的复制钮会出现“已复制”，点之前没有",
+      "checks": "一条带列表和表格的长回答是一个完整气泡：气泡后面有底色，列表和表格之间没有透出页面底色的缝；长按表格那一段打开的是这条回答的菜单，截图里浮起的是整条回答的不透明气泡；点代码块上的复制钮会出现“已复制”，点之前没有；还在显示时再复制一次，它不会立刻消失",
       "tests": [
         "HimawariUITests/ChatMessageMenuTests/testALongAnswerIsOneBubbleWithNoSeamAndLongPressingItsTableOpensTheAnswersMenu",
         "HimawariUITests/ChatMessageMenuTests/testTheCopyButtonOnACodeBlockSaysItWasCopied"

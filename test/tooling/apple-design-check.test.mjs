@@ -8,6 +8,7 @@ import {
   contrastRatio,
   findChatListRebuilds,
   findContrastProblems,
+  findCutShortTimers,
   findDrillInViolations,
   findEmptyStateViolations,
   findEndlessPictures,
@@ -937,6 +938,36 @@ it("catches chat pictures that stay in memory for as long as the app runs", () =
     public internal(set) var texts: [String: String] = [:]
     let images: [String: Data]`;
   expect(findEndlessPictures(fixed, file)).toEqual([]);
+});
+
+it("catches a notice that the second tap puts away at once", () => {
+  const file = "Sources/HimawariChat/ChatView.swift";
+  const shipped = `            .task(id: copiedCount) {
+                guard copiedCount > 0 else { return }
+                try? await Task.sleep(for: .seconds(DesignTokens.Chat.copiedToastSeconds))
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { copiedShown = false }
+            }
+                .task(id: copied) {
+                    guard copied > 0 else { return }
+                    try? await Task.sleep(for: .seconds(1.5))
+                    showingCheck = false
+                }`;
+  expect(findCutShortTimers(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["cut-short-timer", 3],
+    ["cut-short-timer", 8],
+  ]);
+  const fixed = `            .task(id: copiedCount) {
+                guard copiedCount > 0 else { return }
+                try? await Task.sleep(for: .seconds(CopiedToast.seconds))
+                guard !Task.isCancelled else { return }
+                copiedShown = false
+            }
+            .task {
+                guard let openAfter else { return }
+                try? await Task.sleep(for: openAfter)
+                showingSteps = true
+            }`;
+  expect(findCutShortTimers(fixed, file)).toEqual([]);
 });
 
 it("catches a switch that jumps back until the server answers", () => {

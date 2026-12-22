@@ -320,7 +320,8 @@ public struct ChatView: View {
             .onChange(of: store.isAnswering(in: threadId)) { _, _ in stopOnceTheRunAppears() }
             .task(id: copiedCount) {
                 guard copiedCount > 0 else { return }
-                try? await Task.sleep(for: .seconds(DesignTokens.Chat.copiedToastSeconds))
+                try? await Task.sleep(for: .seconds(CopiedToast.seconds))
+                guard !Task.isCancelled else { return }
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { copiedShown = false }
             }
             .sheet(item: $shownWhy) { shown in
