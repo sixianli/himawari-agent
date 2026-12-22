@@ -513,15 +513,10 @@ final class EndToEndTests: XCTestCase {
         let himawariPage = AppStrings.text("chat.herPage")
         app.buttons[himawariPage].firstMatch.tap()
         XCTAssertTrue(app.navigationBars[himawariPage].waitForExistence(timeout: 10))
-        let personalization = app.himawariPageList.buttons.matching(
-            NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("personalizationTitle"))
-        ).firstMatch
-        XCTAssertTrue(personalization.waitForExistence(timeout: 10), "the Himawari page has no personalization row")
-        personalization.tap()
-        let memory = app.collectionViews.buttons.matching(
+        let memory = app.himawariPageList.buttons.matching(
             NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("memoryTitle"))
         ).firstMatch
-        XCTAssertTrue(memory.waitForExistence(timeout: 10), "the personalization page has no memory row")
+        XCTAssertTrue(memory.waitForExistence(timeout: 10), "the Himawari page has no memory row")
         memory.tap()
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10), "the memory page has no search field")
@@ -744,10 +739,15 @@ final class EndToEndTests: XCTestCase {
         let himawariPage = AppStrings.text("chat.herPage")
         app.buttons[himawariPage].firstMatch.tap()
         XCTAssertTrue(app.navigationBars[himawariPage].waitForExistence(timeout: 10))
-        let passwords = app.himawariPageList.buttons.matching(
+        let settings = app.himawariPageList.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("settingsTitle"))
+        ).firstMatch
+        guard settings.waitForExistence(timeout: 10) else { return XCTFail("the Himawari page has no settings row") }
+        settings.tap()
+        let passwords = app.collectionViews.buttons.matching(
             NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("vaultTitle"))
         ).firstMatch
-        guard passwords.waitForExistence(timeout: 10) else { return XCTFail("the Himawari page has no passwords row") }
+        guard passwords.waitForExistence(timeout: 10) else { return XCTFail("the settings page has no passwords row") }
         passwords.tap()
         let site = app.texts(containing: answers.signedInHost).firstMatch
         guard app.waitFor(20, { reveal(site) }) else {
