@@ -1,0 +1,8 @@
+{
+  "accountId": "341855223c647728540929c55d92ccc8",
+  "zoneId": "b94608b666d43ee024b95a21a337fdd8",
+  "domain": "siyi.win",
+  "worker": "himawari-incoming-mail",
+  "incomingUrl": "https://himawari.siyi.win/api/mail/v1/incoming",
+  "compatibilityDate": "2026-12-01"
+}
