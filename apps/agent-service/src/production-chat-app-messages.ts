@@ -65,11 +65,11 @@ export interface ProductionChatAppMessagesOptions {
   readonly protector: PayloadProtectorPort;
   readonly files: Pick<ProductionChatFiles, "keep">;
   readonly fileBytes: () => number;
-  readonly transcribe?: (input: {
+  readonly transcribe: (input: {
     readonly bytes: Uint8Array;
-    readonly mediaType: string;
     readonly signal: AbortSignal;
   }) => Promise<string | null>;
+  readonly transcribeFailed: (error: unknown) => void;
   readonly now: () => string;
 }
 
@@ -147,9 +147,12 @@ export class ProductionChatAppMessages {
     const key = chatAppFileKey(input.key, position);
     if (attachment.kind === "voice") {
       const said = await this.#options
-        .transcribe?.({ ...file, signal: input.signal })
-        .catch(() => null);
-      if (said?.trim()) return said.trim();
+        .transcribe({ bytes: file.bytes, signal: input.signal })
+        .catch((error: unknown) => {
+          this.#options.transcribeFailed(error);
+          return null;
+        });
+      if (said?.trim()) return `[语音] ${said.trim()}`;
     }
     if (attachment.kind === "image") {
       const tag = await this.#image(key, name, file);

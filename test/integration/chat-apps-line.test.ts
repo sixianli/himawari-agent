@@ -1,5 +1,7 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createProactiveSeal, ThreadCommandService } from "@himawari-agent/application";
 import {
   createAgentId,
@@ -15,6 +17,7 @@ import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
   LineChatApp,
+  LocalSpeech,
 } from "@himawari-agent/platform-node";
 import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
@@ -49,6 +52,22 @@ const signal = new AbortController().signal;
 const WEBHOOK = "/api/chat-apps/v1/line/webhook";
 const STRANGER = "U0000000000000000000000000000dead";
 const FIELDS = { channelId: LINE_CHANNEL_ID, channelSecret: LINE_CHANNEL_SECRET };
+
+const SPEECH_FIXTURE = fileURLToPath(new URL("../fixtures/speech", import.meta.url));
+
+async function toneSpeech(stateRoot: string): Promise<LocalSpeech> {
+  const files: Record<string, { sha256: string; bytes: number }> = {};
+  for (const name of ["model.int8.onnx", "tokens.txt"]) {
+    const bytes = await readFile(path.join(SPEECH_FIXTURE, name));
+    files[name] = { sha256: createHash("sha256").update(bytes).digest("hex"), bytes: bytes.length };
+  }
+  return new LocalSpeech({
+    stateRoot,
+    source: { name: "tones", baseUrl: "https://models.example", files },
+    fetch: async (url) =>
+      new Response(await readFile(path.join(SPEECH_FIXTURE, path.basename(url)))),
+  });
+}
 
 describe("asking Himawari from LINE", () => {
   useSqliteContractExecution("direct");
@@ -128,6 +147,7 @@ describe("asking Himawari from LINE", () => {
       now: () => new Date(clock.now()),
     });
     const approvals: { id: string; runId: string }[] = [];
+    const speech = await toneSpeech(stateRoot);
     const chatApps = new ProductionChatApps({
       scope,
       adapters: [
@@ -147,7 +167,11 @@ describe("asking Himawari from LINE", () => {
       payloads,
       protector,
       push: repository.webPush(),
-      attachments: { files, fileBytes: () => 1024 * 1024 },
+      attachments: {
+        files,
+        fileBytes: () => 1024 * 1024,
+        transcribe: (recording) => speech.transcribe(recording),
+      },
       intake: {
         threads,
         mainThread: async () => main,
@@ -566,6 +590,19 @@ describe("asking Himawari from LINE", () => {
     const [doc, voice] = await f.messages();
     expect(doc?.text).toMatch(/^<file name="预算\.txt" ref="payload:chat-file-card:/u);
     expect(voice?.text).toMatch(/^\[语音 4 秒，没能转成文字\]\n<file name="语音\.m4a"/u);
+  });
+
+  it("[ADR-0388] turns a voice message into text and keeps no copy of the sound", async () => {
+    const f = await fixture();
+    const bytes = await readFile(path.join(SPEECH_FIXTURE, "low-then-high.m4a"));
+    f.line.contents.set("voice", { bytes, type: "audio/x-m4a" });
+    await f.paired();
+    await f.post([
+      f.event("voice", { type: "audio", duration: 3700, contentProvider: { type: "line" } }),
+    ]);
+    await f.admitted("voice");
+    expect((await f.messages())[0]?.text).toBe("[语音] 低 高");
+    expect(f.diagnostics).toEqual([]);
   });
 
   it("REVERSE: a file that LINE no longer has becomes one plain sentence, not a stuck queue", async () => {

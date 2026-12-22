@@ -143,6 +143,12 @@ export class ProductionChatApps {
         ...options.attachments,
         payloads,
         protector,
+        transcribeFailed: (error) =>
+          onDiagnostic({
+            event: "chat_app.voice_failed",
+            app: "all",
+            code: diagnosticCode(error),
+          }),
         now,
       }),
       admitted: () => {

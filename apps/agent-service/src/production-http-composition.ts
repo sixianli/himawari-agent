@@ -406,6 +406,7 @@ export interface ProductionHttpCompositionOptions {
   readonly appConnections?: ProductionAppConnections;
   readonly chatApps?: {
     readonly adapters: readonly ChatAppAdapter[];
+    readonly transcribe: ProductionChatAppsOptions["attachments"]["transcribe"];
     readonly seal: ProactiveSealPort;
     readonly onDiagnostic: ProductionChatAppsOptions["onDiagnostic"];
   };
@@ -1248,6 +1249,7 @@ export async function createProductionHttpComposition(
           attachments: {
             files: chatFiles,
             fileBytes: () => deviceConfiguration.limits["device.upload.file_bytes"],
+            transcribe: options.chatApps.transcribe,
           },
           intake: {
             threads,

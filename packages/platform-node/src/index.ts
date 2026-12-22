@@ -40,6 +40,7 @@ export * from "./perception-service.js";
 export * from "./public-web-egress.js";
 export * from "./runtime-health.js";
 export * from "./service-runtime.js";
+export * from "./speech/local-speech.js";
 export * from "./speech-synthesis.js";
 export * from "./startup-coordinator.js";
 export * from "./state-root-layout.js";

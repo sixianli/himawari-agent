@@ -92,6 +92,7 @@ import {
   initializeStateRoot,
   JsonFileConfigurationPort,
   LineChatApp,
+  LocalSpeech,
   MacOsKeychainProviderSecretSource,
   MacOsKeychainSecretSource,
   NodeVaultCrypto,
@@ -4330,6 +4331,7 @@ export async function startTenantRuntime(
         },
         clock,
       });
+      const speech = new LocalSpeech({ stateRoot: configuration.stateRoot });
       http = await createProductionHttpComposition({
         ownerTimeZone,
         actionControl,
@@ -4377,6 +4379,7 @@ export async function startTenantRuntime(
           ? {
               chatApps: {
                 adapters: [new LineChatApp()],
+                transcribe: (recording) => speech.transcribe(recording),
                 seal: createProactiveSeal({
                   payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
                   protector,
