@@ -1,9 +1,11 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { findCrashes } from "../../clients/apple/scripts/app-crashes.mjs";
 import {
   allUnits,
+  blameCrashes,
   failing,
   judgeEndToEnd,
   judgePullRequestTests,
@@ -221,6 +223,7 @@ describe("在一台机器上跑一份", () => {
       derived: prepared(),
       simulator: "SIM",
       work: scratch(),
+      crashReportWaitMs: 0,
       run: async (command, args, options) => {
         calls.push({ command, args, env: options.env });
         if (command === "xcodebuild")
@@ -252,6 +255,80 @@ describe("在一台机器上跑一份", () => {
     expect(status).not.toBe(0);
     expect(Date.now() - started).toBeLessThan(10_000);
     expect((await stream("bash", ["-c", "true"], { cwd: root, limitMs: 0 })).status).toBe(1);
+  });
+});
+
+describe("App 闪退算到当时在跑的那一条头上 [I-261222-m73d]", () => {
+  const [recorded] = findCrashes(path.join(root, "test/tooling/fixtures/app-crashes"));
+  const at = Date.parse(recorded.crash.at);
+  const steps = [
+    {
+      prefix: "ui:",
+      unit: "ui:HimawariUITests/ATests/testA",
+      from: at - 9000,
+      started: [
+        { id: "HimawariUITests/ATests/testA", at: at - 8000 },
+        { id: "HimawariUITests/ATests/testB", at: at - 1000 },
+        { id: "HimawariUITests/ATests/testC", at: at + 1000 },
+      ],
+    },
+    { prefix: "", unit: "scroll", from: at + 5000, started: [] },
+  ];
+  const passed = ["testA", "testB", "testC"].map((name) => ({
+    unit: `ui:HimawariUITests/ATests/${name}`,
+    state: "passed",
+  }));
+  const moved = (ms) => ({
+    ...recorded,
+    crash: { ...recorded.crash, at: new Date(at + ms).toISOString() },
+  });
+
+  it("用例自己报通过，闪退时在跑的那条也记红，写明是闪退；别的不受牵连", () => {
+    const blamed = blameCrashes(passed, steps, [recorded]);
+    expect(failing(blamed)).toEqual(["ui:HimawariUITests/ATests/testB"]);
+    expect(blamed[1].why).toContain("App 闪退：EXC_BAD_ACCESS SIGSEGV");
+  });
+
+  it("滚动测速时闪退算滚动测速红；开测前就闪退算第一条红，不会没人认", () => {
+    const scroll = [...passed, { unit: "scroll", state: "passed" }];
+    expect(failing(blameCrashes(scroll, steps, [moved(6000)]))).toEqual(["scroll"]);
+    expect(failing(blameCrashes(passed, steps, [moved(-8500)]))).toEqual([
+      "ui:HimawariUITests/ATests/testA",
+    ]);
+  });
+
+  it("没有闪退时结果原样不动", () => {
+    expect(blameCrashes(passed, steps, [])).toEqual(passed);
+  });
+
+  it("真跑一遍：读输出记下每条几点开始，闪退报告留进产物", async () => {
+    const work = scratch();
+    const derived = scratch();
+    mkdirSync(path.join(derived, "Build/Products"), { recursive: true });
+    writeFileSync(path.join(derived, "Build/Products/Himawari_x.xctestrun"), "");
+    const script = [
+      `echo "${line("ATests testA", "started")}"; sleep 0.4`,
+      `echo "${line("ATests testA", "passed", "1")}"; echo "${line("ATests testB", "started")}"; sleep 0.4`,
+      `echo "${line("ATests testB", "passed", "1")}"`,
+    ].join("; ");
+    let since;
+    const results = await runUnits({
+      units: ["ui:HimawariUITests/ATests/testA", "ui:HimawariUITests/ATests/testB"],
+      root,
+      derived,
+      simulator: "SIM",
+      work,
+      run: (_command, _args, options) => stream("bash", ["-c", script], options),
+      crashReportWaitMs: 0,
+      crashesSince: (from) => {
+        since = from;
+        const during = new Date(from + 200).toISOString();
+        return [{ ...recorded, crash: { ...recorded.crash, at: during } }];
+      },
+    });
+    expect(Date.now() - since).toBeGreaterThan(700);
+    expect(failing(results)).toEqual(["ui:HimawariUITests/ATests/testA"]);
+    expect(readdirSync(path.join(work, "app-crashes"))).toEqual([path.basename(recorded.file)]);
   });
 });
 
