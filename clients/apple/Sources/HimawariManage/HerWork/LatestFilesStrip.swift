@@ -27,26 +27,23 @@ struct LatestFilesStrip: View {
     }
 
     private func tile(_ file: OwnerFile) -> some View {
-        Button {
+        PictureButton {
             #if os(iOS)
             viewing = viewerSession(store.latest, opening: file, store: store)
             #endif
         } label: {
             VStack(alignment: .leading, spacing: HerLayout.latestFileNameGap) {
-                FilePicture(id: file.fileId, name: file.name, mediaType: file.mediaType, playsInWebView: file.kind == .web) {
-                    try? await store.openCopy(file)
-                }
-                .frame(height: HerLayout.latestFileHeight)
-                .clipShape(RoundedRectangle(cornerRadius: HerLayout.latestFileRadius, style: .continuous))
-                Text(file.name)
+                OwnerFilePicture(store: store, file: file)
+                    .frame(height: HerLayout.latestFileHeight)
+                    .clipShape(RoundedRectangle(cornerRadius: HerLayout.latestFileRadius, style: .continuous))
+                Text(file.shownName)
                     .font(.footnote)
                     .foregroundStyle(Color.hmMuted)
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.pressable)
-        .accessibilityLabel(file.name)
+        .accessibilityLabel(file.shownName)
         .accessibilityIdentifier("her.latestFile")
     }
 }

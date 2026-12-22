@@ -346,7 +346,7 @@ public struct HerPage: View {
 
     private var showsLatestFiles: Bool {
         #if os(iOS)
-        !files.latest.isEmpty || files.phase == .loading
+        !files.latest.isEmpty || files.latestPhase == .loading
         #else
         false
         #endif
@@ -387,7 +387,7 @@ public struct HerPage: View {
 
     private func isAvailable(_ entry: HerEntry) -> Bool {
         switch entry {
-        case .files: files.phase != .unsupported
+        case .files: files.available
         case .tasks: tasks != nil
         case .memory, .settings, .personalization, .notifications, .noMoreAsking, .yourData, .devices, .about: true
         case .timers: timers.phase != .unsupported
@@ -534,7 +534,7 @@ public struct HerPage: View {
         async let quietLoaded: Void = quietHours.load()
         async let timersLoaded: Void = timers.load()
         async let doneActionsLoaded: Void = doneActions.load()
-        async let filesLoaded: Void = files.load()
+        async let filesLoaded: Void = files.loadLatest()
         async let personalLoaded: Void = personal.load()
         async let connectionsLoaded: Void = connections.load()
         async let agentsLoaded: Void = agents.load()

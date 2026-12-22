@@ -10,7 +10,7 @@ struct FileVersionsPage: View {
     @State private var failed = false
 
     var body: some View {
-        GroupedPage(file.name) {
+        GroupedPage(file.shownName) {
             if let versions {
                 Section {
                     ForEach(Array(versions.enumerated()), id: \.element.fileId) { index, version in
@@ -135,14 +135,14 @@ struct FileChangesPage: View {
             }
             content
         }
-        .navigationTitle(file.name)
+        .navigationTitle(file.shownName)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
-                    Text(file.name)
+                    Text(file.shownName)
                         .font(.headline)
                         .lineLimit(1)
                         .truncationMode(.middle)

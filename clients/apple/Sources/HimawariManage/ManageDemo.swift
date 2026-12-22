@@ -67,6 +67,9 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herAppearance = "next-14-her-appearance"
     case herBubbleColor = "next-14-her-bubble-color"
     case herFiles = "next-15-her-files"
+    case herFilesPhotos = "next-15-her-files-photos"
+    case herFilesWorking = "next-15-her-files-working"
+    case herFileInfo = "next-15-her-file-info"
     case herDoneActions = "next-16-done-actions"
     case herDoneActionsEmpty = "next-16-done-actions-empty"
     case herDoneActionUndo = "next-16-done-action-undo"
@@ -249,7 +252,14 @@ public struct ManageDemoView: View {
         case .herBubbleColor:
             her([.personalization, .bubbleColor], personal: true)
         case .herFiles:
-            her([.files], files: ManageDemo.latestFiles())
+            her([.files], fileStore: ManageDemo.latestFileStore())
+        case .herFilesPhotos:
+            her([.files], fileStore: ManageDemo.latestFileStore(showing: .photos))
+        case .herFilesWorking:
+            her([.files], fileStore: ManageDemo.latestFileStore(showing: .working))
+        case .herFileInfo:
+            NavigationStack { FileInfoPage(store: ManageDemo.latestFileStore(), file: ManageDemo.latestFiles()[0]) }
+                .environment(\.findsFileInChat) { _ in {} }
         case .herDoneActions:
             her([.doneActions], fileStore: FileChangesDemo.store())
         case .herDoneActionsEmpty:
@@ -428,22 +438,34 @@ extension TimersStore {
 enum ManageDemo {
     static func latestFiles() -> [OwnerFile] {
         let now = Date(timeIntervalSince1970: 1_796_000_000)
-        func file(_ id: String, _ name: String, _ kind: OwnerFile.Kind, _ type: String, version: Int, minutesAgo: Double) -> OwnerFile {
-            OwnerFile(fileId: id, threadId: "thread-demo", threadTitle: nil, name: name, kind: kind, origin: .generated, mediaType: type, sizeBytes: 2048, version: version, createdAt: now.addingTimeInterval(-minutesAgo * 60))
+        func file(_ id: String, _ name: String, _ title: String?, _ section: OwnerFile.Section, _ kind: OwnerFile.Kind, _ type: String, origin: OwnerFile.Origin = .generated, version: Int = 1, minutesAgo: Double) -> OwnerFile {
+            OwnerFile(fileId: id, threadId: "thread-demo", threadTitle: nil, name: name, title: title, section: section, kind: kind, origin: origin, mediaType: type, sizeBytes: 2048, version: version, createdAt: now.addingTimeInterval(-minutesAgo * 60))
         }
         return [
-            file("f-peashooter-2", "peashooter.html", .web, "text/html", version: 2, minutesAgo: 5),
-            file("f-beihai-6", "beihai_pdf_v2.py", .code, "text/x-python", version: 6, minutesAgo: 40),
-            file("f-notes-1", "notes.txt", .document, "text/plain", version: 1, minutesAgo: 90),
+            file("f-peashooter-2", "peashooter.html", "豌豆射手", .files, .web, "text/html", version: 2, minutesAgo: 5),
+            file("f-beihai-6", "beihai_pdf_v2.py", nil, .working, .code, "text/x-python", version: 6, minutesAgo: 40),
+            file("f-photo-1", "IMG_0412.png", "窗边的花", .photos, .image, "image/png", origin: .uploaded, minutesAgo: 60),
+            file("f-notes-1", "notes.txt", "去北海带的东西", .files, .document, "text/plain", minutesAgo: 90),
+            file("f-photo-2", "IMG_0411.png", nil, .photos, .image, "image/png", origin: .uploaded, minutesAgo: 120),
+            file("f-photo-3", "sunset.png", "傍晚", .photos, .image, "image/png", minutesAgo: 60 * 26),
+            file("f-photo-4", "sketch.png", "草图", .photos, .image, "image/png", minutesAgo: 60 * 30),
+            file("f-photo-5", "IMG_0398.png", nil, .photos, .image, "image/png", origin: .uploaded, minutesAgo: 60 * 24 * 40),
         ]
     }
 
-    @MainActor static func latestFileStore() -> OwnerFilesStore {
-        OwnerFilesStore(files: latestFiles(), contents: [
+    @MainActor static func latestFileStore(showing section: OwnerFile.Section = .files) -> OwnerFilesStore {
+        let store = OwnerFilesStore(files: latestFiles(), contents: [
             "f-peashooter-2": Data("<!doctype html><meta name=viewport content='width=device-width'><body style='margin:0;background:#bfe3a8;font:700 44px sans-serif;padding:40px'>豌豆射手</body>".utf8),
             "f-beihai-6": Data("from pathlib import Path\n\nfor page in sorted(Path('pages').glob('*.png')):\n    print(page.name)\n".utf8),
             "f-notes-1": Data("去北海带的东西\n- 防晒霜\n- 充电宝\n- 雨衣\n".utf8),
+            "f-photo-1": FileChangesDemo.picture(sun: true),
+            "f-photo-2": FileChangesDemo.picture(sun: false),
+            "f-photo-3": FileChangesDemo.picture(sun: false),
+            "f-photo-4": FileChangesDemo.picture(sun: true),
+            "f-photo-5": FileChangesDemo.picture(sun: false),
         ])
+        store.section = section
+        return store
     }
 
     static let phoneId = "dev_demoPhone000000000000"
@@ -993,7 +1015,7 @@ public enum FileChangesDemo {
         )
     }
 
-    private static func picture(sun: Bool) -> Data {
+    static func picture(sun: Bool) -> Data {
         let view = Circle()
             .fill(sun ? DesignTokens.Colors.muted.color : DesignTokens.Colors.success.color)
             .padding(DesignTokens.Size.pagePaddingX * (sun ? 2 : 5))

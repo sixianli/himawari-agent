@@ -4,6 +4,9 @@ public enum PageLayout {
     public static let firstGroupTop: CGFloat = 8
     public static let pictureSide: CGFloat = 130
     public static let captionGap: CGFloat = 3
+    public static let photoGap: CGFloat = 2
+    public static let fileThumbnail: CGFloat = 44
+    public static let fileThumbnailRadius: CGFloat = 8
     public static let dayMapHeight: CGFloat = 200
     public static let placeMapHeight: CGFloat = 130
     public static let placeMapMeters: Double = 400

@@ -14,13 +14,29 @@ struct FilesPage: View {
     #endif
     @State private var opening: String?
     @State private var openFailed = false
-    @State private var versionsOf: OwnerFile?
+    @State private var infoOf: OwnerFile?
 
     var body: some View {
         GroupedPage(M.filesTitle) {
-            ForEach(store.files) { file in
-                row(file)
+            if !searching {
+                Section {
+                    Picker(M.filesTitle, selection: $store.section) {
+                        ForEach(OwnerFile.Section.allCases) { section in
+                            Text(M.fileSection(section)).tag(section)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                } footer: {
+                    if store.section == .working {
+                        Text(M.filesWorkingNote)
+                            .foregroundStyle(Color.hmMuted)
+                    }
+                }
             }
+            listing
             if store.hasMore {
                 Button {
                     Task { await store.loadMore() }
@@ -35,32 +51,14 @@ struct FilesPage: View {
                 switch store.phase {
                 case .loading: ProgressView()
                 case .failed: LoadFailedState(title: M.filesLoadFailed) { await store.load() }
-                default:
-                    if store.search.trimmingCharacters(in: .whitespaces).isEmpty {
-                        ContentUnavailableView(M.filesEmpty, systemImage: "folder", description: Text(M.filesEmptyDetail))
-                    } else {
-                        ContentUnavailableView.search(text: store.search)
-                    }
+                default: nothing
                 }
             }
         }
         .searchable(text: $store.search, prompt: M.filesSearch)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    Picker(M.filesFilter, selection: $store.filter) {
-                        ForEach(OwnerFileFilter.choices) { filter in
-                            Text(M.fileFilter(filter)).tag(filter)
-                        }
-                    }
-                } label: {
-                    Label(M.filesFilter, systemImage: store.filter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
-                }
-            }
-        }
         .refreshable { await store.load() }
-        .task(id: QueryKey(filter: store.filter, search: store.search)) {
-            if !store.search.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
+        .task(id: store.query) {
+            if searching { try? await Task.sleep(for: .milliseconds(300)) }
             guard !Task.isCancelled else { return }
             await store.load()
         }
@@ -68,28 +66,104 @@ struct FilesPage: View {
         .fileViewer($viewing)
         #endif
         .alert(M.filesOpenFailed, isPresented: $openFailed) {}
-        .navigationDestination(item: $versionsOf) { file in
-            FileVersionsPage(store: store, file: file)
+        .navigationDestination(item: $infoOf) { file in
+            FileInfoPage(store: store, file: file)
         }
     }
 
-    private struct QueryKey: Equatable {
-        let filter: OwnerFileFilter
-        let search: String
+    private var searching: Bool {
+        if case .search = store.query { true } else { false }
     }
 
-    private func row(_ file: OwnerFile) -> some View {
+    @ViewBuilder
+    private var nothing: some View {
+        if searching {
+            ContentUnavailableView.search(text: store.search)
+        } else {
+            ContentUnavailableView(M.filesEmpty(store.section), systemImage: store.section == .photos ? "photo.on.rectangle" : "folder", description: Text(M.filesEmptyDetail(store.section)))
+        }
+    }
+
+    @ViewBuilder
+    private var listing: some View {
+        if searching {
+            if !store.files.isEmpty {
+                Section {
+                    ForEach(store.files) { file in
+                        row(file, says: [M.fileKind(file), SystemDate.dayAndTime(file.createdAt), file.section == .working ? M.fileSection(.working) : nil])
+                    }
+                } header: {
+                    header(M.filesFound(store.files.count))
+                }
+            }
+        } else if store.section == .photos {
+            ForEach(OwnerFileGroup.grouping(store.files, by: .month)) { month in
+                Section {
+                    ForEach(PhotoRow.rows(of: month.files)) { row in
+                        photos(row, isLast: row.photos.last == month.files.last)
+                    }
+                } header: {
+                    header(SystemDate.month(month.date))
+                }
+            }
+        } else {
+            ForEach(OwnerFileGroup.grouping(store.files, by: .day)) { day in
+                Section {
+                    ForEach(day.files) { file in
+                        row(file, says: [M.fileKind(file), file.createdAt.formatted(date: .omitted, time: .shortened)])
+                    }
+                } header: {
+                    header(SystemDate.day(day.date))
+                }
+            }
+        }
+    }
+
+    private func header(_ text: String) -> some View {
+        Text(text).foregroundStyle(Color.hmMuted)
+    }
+
+    private func photos(_ row: PhotoRow, isLast: Bool) -> some View {
+        HStack(spacing: PageLayout.photoGap) {
+            ForEach(row.photos) { photo in
+                PictureButton {
+                    show(photo)
+                } label: {
+                    OwnerFilePicture(store: store, file: photo)
+                        .aspectRatio(1, contentMode: .fit)
+                }
+                .disabled(!photo.canOpen)
+                .contextMenu { menu(photo) }
+                .accessibilityLabel(M.photoSpoken(photo))
+                .accessibilityIdentifier("files.photo")
+            }
+            ForEach(row.photos.count..<PhotoRow.across, id: \.self) { _ in
+                Color.clear.aspectRatio(1, contentMode: .fit)
+            }
+        }
+        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: isLast ? 0 : PageLayout.photoGap, trailing: 0))
+        .listRowSeparator(.hidden)
+    }
+
+    private func row(_ file: OwnerFile, says details: [String?]) -> some View {
         Button {
             show(file)
         } label: {
             HStack(spacing: 12) {
-                FileTypeTile(name: file.name, mimeType: file.mediaType)
+                if file.section == .working {
+                    FileTypeTile(name: file.name, mimeType: file.mediaType)
+                } else {
+                    OwnerFilePicture(store: store, file: file)
+                        .frame(width: PageLayout.fileThumbnail, height: PageLayout.fileThumbnail)
+                        .clipShape(RoundedRectangle(cornerRadius: PageLayout.fileThumbnailRadius, style: .continuous))
+                }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(file.name)
+                    Text(file.shownName)
                         .font(.body)
                         .foregroundStyle(file.canOpen ? Color.primary : Color.secondary)
                         .lineLimit(2)
-                    Text(file.deleted ? M.filesDeleted : M.filesSubtitle(file.createdAt, version: file.version))
+                        .truncationMode(.middle)
+                    Text((details + [file.deleted ? M.filesDeleted : nil]).compactMap { $0 }.joined(separator: " · "))
                         .font(.subheadline)
                         .foregroundStyle(Color.hmMuted)
                 }
@@ -109,18 +183,16 @@ struct FilesPage: View {
                 .tint(.accentColor)
             }
         }
-        .contextMenu {
-            if file.canOpen {
-                Button(M.filesShare, systemImage: "square.and.arrow.up") {
-                    share(file)
-                }
-            }
-            if file.version > 1 {
-                Button(M.fileVersionsAndChanges, systemImage: "plus.forwardslash.minus") {
-                    versionsOf = file
-                }
-            }
+        .contextMenu { menu(file) }
+        .accessibilityIdentifier("files.row")
+    }
+
+    @ViewBuilder
+    private func menu(_ file: OwnerFile) -> some View {
+        if file.canOpen {
+            Button(M.filesShare, systemImage: "square.and.arrow.up") { share(file) }
         }
+        Button(M.fileInfo, systemImage: "info.circle") { infoOf = file }
     }
 
     private func share(_ file: OwnerFile) {
@@ -141,11 +213,22 @@ struct FilesPage: View {
         Task {
             defer { opening = nil }
             do {
-                show(try await store.localCopy(file))
+                show(try await store.openCopy(file))
             } catch {
                 openFailed = true
             }
         }
+    }
+}
+
+struct PhotoRow: Identifiable, Equatable {
+    static let across = 3
+
+    let photos: [OwnerFile]
+    var id: String { photos.first?.fileId ?? "" }
+
+    static func rows(of photos: [OwnerFile]) -> [PhotoRow] {
+        stride(from: 0, to: photos.count, by: across).map { PhotoRow(photos: Array(photos[$0..<min($0 + across, photos.count)])) }
     }
 }
 
@@ -175,22 +258,18 @@ private func makeViewerItem(_ member: OwnerFile, store: OwnerFilesStore, version
     let load: @MainActor @Sendable () async throws -> URL = {
         try await store.openCopy(member)
     }
-    let changes: (@MainActor @Sendable () -> AnyView)?
-    if versions, member.version > 1 {
-        changes = { AnyView(FileVersionsPage(store: store, file: member)) }
-    } else {
-        changes = nil
-    }
+    let info: (@MainActor @Sendable () -> AnyView)? = versions ? { AnyView(FileInfoPage(store: store, file: member)) } : nil
     return FileViewerItem(
         id: member.fileId,
         name: member.name,
+        title: member.title,
         mediaType: member.mediaType,
         sizeBytes: member.sizeBytes,
         ownerKind: member.kind,
         deleted: !member.canOpen,
         version: member.version,
         loadVersions: loadVersions,
-        changes: changes,
+        info: info,
         load: load
     )
 }

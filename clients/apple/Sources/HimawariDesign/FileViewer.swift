@@ -17,7 +17,7 @@ public struct FileViewer: View {
     @State private var opener = OpenInHandle()
     @State private var chosen: [String: FileViewerItem] = [:]
     @State private var lineages: [String: [FileViewerVersion]] = [:]
-    @State private var showingChanges = false
+    @State private var showingInfo = false
 
     public init(session: FileViewerSession) {
         self.session = session
@@ -48,13 +48,13 @@ public struct FileViewer: View {
                 .safeAreaInset(edge: .bottom) { modePicker.pinnedBar("file.mode") }
                 .animation(.default, value: chromeHidden)
         }
-        .sheet(isPresented: $showingChanges) {
-            if let changes = slot.changes {
+        .sheet(isPresented: $showingInfo) {
+            if let info = slot.info {
                 NavigationStack {
-                    changes()
+                    info()
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
-                                Button(FileViewerText.text("close")) { showingChanges = false }
+                                Button(FileViewerText.text("close")) { showingInfo = false }
                             }
                         }
                 }
@@ -107,7 +107,7 @@ public struct FileViewer: View {
         }
         ToolbarItem(placement: .principal) {
             VStack(spacing: 0) {
-                Text(current.name)
+                Text(current.title)
                     .font(.headline)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -132,11 +132,11 @@ public struct FileViewer: View {
                 .disabled(true)
             }
             Menu {
-                if slot.changes != nil, currentVersions.count > 1 {
+                if slot.info != nil {
                     Button {
-                        showingChanges = true
+                        showingInfo = true
                     } label: {
-                        Label(FileViewerText.text("changes"), systemImage: "plus.forwardslash.minus")
+                        Label(FileViewerText.text("info"), systemImage: "info.circle")
                     }
                 }
                 if currentVersions.count > 1 {

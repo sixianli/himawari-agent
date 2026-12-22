@@ -154,27 +154,64 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(standard.isSelected, "tapping Default did not select it again")
     }
 
-    func testTheFilesListShowsOneRowPerFileWithItsVersionOnlyWhenThereAreSeveral() throws {
+    func testTheFilesPageNamesFilesByTheirTitleAndKeepsWorkingFilesApart() throws {
         let app = DemoApp.launch("next-15-her-files")
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the files page has no list")
-        for name in ["beihai_pdf_v2.py", "peashooter.html", "notes.txt"] {
-            let rows = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", name))
-            XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5), "\(name) has no row")
-            XCTAssertEqual(rows.count, 1, "\(name) takes \(rows.count) rows")
+        func rows(_ name: String) -> XCUIElementQuery {
+            page.buttons.matching(identifier: "files.row").matching(NSPredicate(format: "label CONTAINS %@", name))
         }
-        let several = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "beihai_pdf_v2.py")).firstMatch
-        XCTAssertTrue(several.label.contains("第 6 版"), "the six-version file does not say which version it shows: \(several.label)")
-        let single = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "notes.txt")).firstMatch
-        XCTAssertFalse(single.label.contains("第"), "a one-version file shows a version number: \(single.label)")
+        for title in ["豌豆射手", "去北海带的东西"] {
+            XCTAssertTrue(rows(title).firstMatch.waitForExistence(timeout: 5), "\(title) has no row")
+            XCTAssertEqual(rows(title).count, 1, "\(title) takes \(rows(title).count) rows")
+        }
+        for hidden in ["peashooter.html", "beihai_pdf_v2.py", "窗边的花"] {
+            XCTAssertFalse(rows(hidden).firstMatch.exists, "\(hidden) shows among the finished files")
+        }
+        app.buttons["过程文件"].firstMatch.tap()
+        XCTAssertTrue(rows("beihai_pdf_v2.py").firstMatch.waitForExistence(timeout: 5), "the script is not among the working files")
+        XCTAssertFalse(rows("豌豆射手").firstMatch.exists, "a finished file shows among the working files")
+        app.buttons["照片"].firstMatch.tap()
+        XCTAssertTrue(page.buttons["files.photo"].firstMatch.waitForExistence(timeout: 5), "the photos have no grid")
+        XCTAssertEqual(page.buttons.matching(identifier: "files.photo").count, 5, "not every photo is in the grid")
+        XCTAssertFalse(rows("豌豆射手").firstMatch.exists, "a web page shows among the photos")
+    }
+
+    func testSearchingFilesLooksInEverySectionAndSaysHowManyWereFound() throws {
+        let app = DemoApp.launch("next-15-her-files-photos")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the files page has no list")
+        let field = app.searchFields.firstMatch
+        if !field.exists { page.swipeDown() }
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the files page cannot be searched")
+        field.tap()
+        field.typeText("beihai")
+        XCTAssertTrue(app.staticTexts["找到 1 个"].firstMatch.waitForExistence(timeout: 5), "the search does not say how many files it found")
+        let found = page.buttons.matching(identifier: "files.row").firstMatch
+        XCTAssertTrue(found.label.contains("过程文件"), "a found working file does not say where it lives: \(found.label)")
+        field.typeText("zzz")
+        XCTAssertTrue(page.buttons["files.row"].firstMatch.waitForNonExistence(timeout: 5), "a search without results still shows a file")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "找到")).firstMatch.exists, "a search without results says it found something")
+    }
+
+    func testFileInfoHoldsTheFileNameTheVersionAndTheWayBackToTheConversation() throws {
+        let app = DemoApp.launch("next-15-her-file-info")
+        let any = app.descendants(matching: .any)
+        XCTAssertTrue(any.matching(NSPredicate(format: "label CONTAINS %@", "peashooter.html")).firstMatch.waitForExistence(timeout: 10), "the file info does not show the file name")
+        XCTAssertTrue(app.buttons["在对话里找到它"].firstMatch.exists, "the file info has no way back to the conversation")
+        XCTAssertTrue(app.buttons["分享"].firstMatch.exists, "the file info cannot share the file")
+        let versions = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "版本和改动")).firstMatch
+        XCTAssertTrue(versions.label.contains("第 2 版"), "the file info does not say which version this is: \(versions.label)")
+        versions.tap()
+        XCTAssertTrue(app.staticTexts["点一个版本，看它比上一版改了什么"].firstMatch.waitForExistence(timeout: 5), "the versions page did not open")
     }
 
     func testSharingAFileOpensTheSystemShareSheetAndClosingItReturnsToTheList() throws {
         let app = DemoApp.launch("next-15-her-files")
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the files page has no list")
-        let row = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "notes.txt")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5), "notes.txt has no row")
+        let row = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "去北海带的东西")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the notes have no row")
         let share = app.buttons["分享"]
         XCTAssertTrue(DemoApp.longPress(row, for: 1.0, until: share), "the row menu has no share")
         share.tap()

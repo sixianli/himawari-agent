@@ -429,11 +429,18 @@
       ]
     },
     {
-      "feature": "照片和文件：同一个文件只占一行，显示最新版和“第 N 版”",
-      "scenes": ["next-15-her-files"],
-      "checks": "三个文件各一行，多版本的文件副标题写“第 N 版”，只有一版的不写；点进去能打开、能回来；长按分享弹出系统分享面板、面板里有可点的项、关掉后列表还能用（旧版本的切换要连真实服务器，还没测）",
+      "feature": "照片和文件：分照片、文件、过程文件三段，用文件自己的标题，能搜，文件名和版本收进“文件信息”（ADR 0385）",
+      "scenes": [
+        "next-15-her-files",
+        "next-15-her-files-photos",
+        "next-15-her-files-working",
+        "next-15-her-file-info"
+      ],
+      "checks": "“文件”一段每个文件一行、写标题不写文件名，脚本和照片都不在里面；“过程文件”里有脚本、没有成品；“照片”里五张都在；从照片一段搜脚本名也能找到、写“找到 1 个”和它是过程文件，搜不到时不写“找到”；文件信息有原始文件名、第几版、回到对话和分享，点版本能打开；长按分享弹出系统分享面板、面板里有可点的项、关掉后列表还能用（旧版本的切换和真的跳回对话要连真实服务器，还没测）",
       "tests": [
-        "HimawariUITests/SettingsPagesTests/testTheFilesListShowsOneRowPerFileWithItsVersionOnlyWhenThereAreSeveral",
+        "HimawariUITests/SettingsPagesTests/testTheFilesPageNamesFilesByTheirTitleAndKeepsWorkingFilesApart",
+        "HimawariUITests/SettingsPagesTests/testSearchingFilesLooksInEverySectionAndSaysHowManyWereFound",
+        "HimawariUITests/SettingsPagesTests/testFileInfoHoldsTheFileNameTheVersionAndTheWayBackToTheConversation",
         "HimawariUITests/SettingsPagesTests/testSharingAFileOpensTheSystemShareSheetAndClosingItReturnsToTheList"
       ]
     },

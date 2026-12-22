@@ -8,6 +8,11 @@ enum SystemDate {
         return date.formatted(style(date, now: now, calendar: calendar, locale: locale))
     }
 
+    static func month(_ date: Date, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .autoupdatingCurrent) -> String {
+        let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).month(.wide)
+        return date.formatted(calendar.isDate(date, equalTo: now, toGranularity: .year) ? style : style.year())
+    }
+
     static func dayAndTime(_ date: Date, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .autoupdatingCurrent) -> String {
         if let named = named(date, now: now, calendar: calendar, locale: locale, withTime: true) { return named }
         var style = style(date, now: now, calendar: calendar, locale: locale)

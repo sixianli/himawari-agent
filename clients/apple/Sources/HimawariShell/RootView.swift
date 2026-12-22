@@ -262,6 +262,10 @@ struct MainShell: View {
                 return { chat.reveal(messageId: messageId, in: threadId) }
             }
         )
+        .environment(\.findsFileInChat) { [chat] file in
+            guard let messageId = chat.messageId(showingFile: file.fileId, in: file.threadId) else { return nil }
+            return { chat.reveal(messageId: messageId, in: file.threadId) }
+        }
         .onDisappear {
             herOpensDevices = false
             herHighlightsDevice = nil
