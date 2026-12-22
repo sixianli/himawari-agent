@@ -128,7 +128,7 @@ struct TranscriptStage: View {
             models: models,
             actions: actions,
             topInset: topInset,
-            bottomInset: bottomInset,
+            bottomInset: state.bottomInset,
             timeReveal: timeReveal,
             jump: state.jump,
             latestJumps: state.latestJumps,
@@ -186,7 +186,7 @@ struct TranscriptStage: View {
                 }
                 .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
                 .padding(.top, topInset)
-                .padding(.bottom, bottomInset)
+                .padding(.bottom, state.bottomInset)
                 Color.clear
                     .frame(height: .zero)
                     .id(Self.end)
