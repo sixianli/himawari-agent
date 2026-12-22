@@ -53,47 +53,6 @@ final class AccessibilityAuditTests: XCTestCase {
         try judge(found)
     }
 
-    func testFontExperiment() throws {
-        guard ProcessInfo.processInfo.environment["HIMAWARI_AUDIT_ONLY"] == "next-5-chat-replying" else { return }
-        let scene = "next-5-chat-replying"
-        let textSize: XCUIAccessibilityAuditType = [.dynamicType, .textClipped]
-        let apart: [XCUIAccessibilityAuditType] = [XCUIAccessibilityAuditType.all.subtracting(textSize), textSize]
-        let variants: [(name: String, passes: [XCUIAccessibilityAuditType])] = [
-            ("asis", apart),
-            ("styled", apart),
-            ("stylelang", apart),
-            ("stylelocale", apart),
-        ]
-        XCUIDevice.shared.appearance = .light
-        for round in 0..<12 {
-            for offset in variants.indices {
-                let variant = variants[(offset + round) % variants.count]
-                let app = XCUIApplication()
-                app.launchArguments = ["-HimawariDemoScene", scene, "-HimawariDemoAppearance", "light", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-HimawariFontExperiment", variant.name]
-                app.launch()
-                _ = app.wait(for: .runningForeground, timeout: 20)
-                _ = app.windows.firstMatch.waitForExistence(timeout: 10)
-                Thread.sleep(forTimeInterval: 1)
-                Self.settleTheChat(app, scene: scene)
-                var types: [String: Int] = [:]
-                let began = ProcessInfo.processInfo.systemUptime
-                do {
-                    for pass in variant.passes {
-                        try app.performAccessibilityAudit(for: pass) { issue in
-                            types[AuditFinding(scene: scene, mode: "light", issue: issue).key.type + (issue.element == nil ? "-none" : ""), default: 0] += 1
-                            return true
-                        }
-                    }
-                } catch {
-                    print("A11Y_AUDIT_EXP_ERROR \(variant.name) \(round) \(error.localizedDescription)")
-                }
-                let ended = ProcessInfo.processInfo.systemUptime
-                app.terminate()
-                print("A11Y_AUDIT_EXP variant=\(variant.name) round=\(round) dynamicTypeNone=\(types["dynamicType-none"] ?? 0) seconds=\(String(format: "%.2f", ended - began)) all=\(types.sorted { $0.key < $1.key })")
-            }
-        }
-    }
-
     private func launch(_ scene: String, appearance: String) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-HimawariDemoScene", scene, "-HimawariDemoAppearance", appearance, "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]

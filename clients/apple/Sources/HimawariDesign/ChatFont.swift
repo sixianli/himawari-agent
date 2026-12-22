@@ -117,10 +117,6 @@ public enum ChatFont {
     static func platform(size: CGFloat, semibold: Bool, choice: ChatFontChoice, script: ChatScript) -> PlatformFont {
         let key = "\(size)|\(semibold)|\(choice.stored)|\(script.rawValue)"
         if let font = madeLock.withLock({ made[key] }) { return font }
-        #if DEBUG
-        let began = FontExperiment.now()
-        defer { FontExperiment.log("font \(key) ms=\(Int((FontExperiment.now() - began) * 10000)) x0.1") }
-        #endif
         let font = build(size: size, semibold: semibold, choice: choice, script: script)
         madeLock.withLock { made[key] = font }
         return font
@@ -142,7 +138,7 @@ public enum ChatFont {
         let weight: PlatformFont.Weight = semibold ? .semibold : .regular
         let system = PlatformFont.systemFont(ofSize: size, weight: weight)
         #if DEBUG && canImport(UIKit)
-        if AnswerFontBench.systemFont || FontExperiment.plainFonts { return system }
+        if AnswerFontBench.systemFont { return system }
         #endif
         let latin: PlatformFontDescriptor
         var cascade: [Any] = []
@@ -169,24 +165,7 @@ public enum ChatFont {
         #endif
     }
 
-    #if DEBUG
-    nonisolated(unsafe) private static var cascades: [String: [Any]] = [:]
-    #endif
-
-    fileprivate static func systemCascade(for system: PlatformFont, script: ChatScript) -> [Any] {
-        #if DEBUG
-        if FontExperiment.cachesCascade {
-            let key = "\(script.rawValue)|\(system.fontName)"
-            if let known = madeLock.withLock({ cascades[key] }) { return known }
-            let fresh: [Any] = (CTFontCopyDefaultCascadeListForLanguages(system as CTFont, [script.language] as CFArray) as? [CTFontDescriptor]) ?? []
-            madeLock.withLock { cascades[key] = fresh }
-            return fresh
-        }
-        #endif
-        return defaultCascade(for: system, script: script)
-    }
-
-    private static func defaultCascade(for system: PlatformFont, script: ChatScript) -> [Any] {
+    private static func systemCascade(for system: PlatformFont, script: ChatScript) -> [Any] {
         (CTFontCopyDefaultCascadeListForLanguages(system as CTFont, [script.language] as CFArray) as? [CTFontDescriptor]) ?? []
     }
 }
@@ -194,48 +173,6 @@ public enum ChatFont {
 #if DEBUG
 public enum AnswerFontBench {
     nonisolated(unsafe) public static var systemFont = false
-}
-#endif
-
-#if DEBUG
-public struct OwnerFontExperiment: ViewModifier {
-    let token: TypeToken
-    let script: ChatScript
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    public init(token: TypeToken, script: ChatScript) {
-        self.token = token
-        self.script = script
-    }
-
-    public func body(content: Content) -> some View {
-        let ratio = TextScale.ratio(for: dynamicTypeSize, style: .body)
-        let line = token.lineHeight.map { $0 * ratio }
-        let typesetting = Locale.Language(identifier: ChatFont.fullWidthPunctuationTypesetting)
-        switch FontExperiment.variant {
-        case "styled":
-            content.font(Font(styled as CTFont)).tracking(token.tracking).typesettingLanguage(typesetting).hmLineHeight(line)
-        case "stylelang":
-            content.font(.system(.body)).tracking(token.tracking).typesettingLanguage(typesetting).hmLineHeight(line)
-        case "stylelocale":
-            content.font(.system(.body)).tracking(token.tracking).typesettingLanguage(typesetting).hmLineHeight(line).environment(\.locale, Locale(identifier: script.language))
-        case "owner":
-            content.hmType(token)
-        default:
-            content.chatType(token, script: script)
-        }
-    }
-
-    private var styled: PlatformFont {
-        #if os(iOS)
-        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
-        let body = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .body, compatibleWith: traits)
-        let cascade = ChatFont.systemCascade(for: UIFont(descriptor: body, size: 0), script: script)
-        return UIFont(descriptor: body.addingAttributes([.cascadeList: cascade]), size: 0)
-        #else
-        return PlatformFont.systemFont(ofSize: token.size)
-        #endif
-    }
 }
 #endif
 
