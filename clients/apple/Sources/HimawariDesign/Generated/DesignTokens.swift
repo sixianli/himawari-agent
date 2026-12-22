@@ -381,7 +381,6 @@ public enum DesignTokens {
         public static let bubbleSpeakerGap: CGFloat = 14
         public static let bubbleStepGap: CGFloat = 6
         public static let bubbleTimePaddingY: CGFloat = 6
-        public static let bubbleUnderStepGap: CGFloat = 12
         public static let codeHeaderPaddingTop: CGFloat = 8
         public static let codePadding: CGFloat = 12
         public static let codeRadius: CGFloat = 12
