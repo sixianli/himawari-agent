@@ -40,7 +40,13 @@ enum DemoScene: String, CaseIterable {
     case chatFruits = "next-17-chat-fruits"
     case chatLongAnswer = "next-17-chat-long-answer"
     case chatFileChanges = "next-18-chat-file-changes"
+    case chatAttachmentsTwo = "next-18-chat-attachments-2"
+    case chatAttachmentsFour = "next-18-chat-attachments-4"
+    case chatAttachmentsTen = "next-18-chat-attachments-10"
     case chatHeldFile = "next-19-chat-held-file"
+    case chatHandOverLive = "next-20-chat-hand-over-live"
+    case chatHandOverStepMoves = "next-20-chat-hand-over-step-moves"
+    case chatBrowserStarts = "next-20-chat-browser-starts"
     case herAbout = "next-6-her-about"
     case herTimers = "next-9-timers"
     case herTimersEmpty = "next-9-timers-empty"
@@ -133,11 +139,21 @@ enum DemoScene: String, CaseIterable {
     case chatRich = "next-5-chat-rich"
     case chatSelectText = "next-5-chat-select-text"
     case chatCopied = "next-5-chat-copied"
+    case chatSentTimes = "next-5-chat-sent-times"
     case chatReplied = "next-5-chat-replied"
     case chatReplying = "next-5-chat-replying"
     case chatOptions = "next-2-chat-options"
+    case chatOptionsUnreachable = "next-2-chat-options-unreachable"
     case chatOptionChosen = "next-2-chat-options-chosen"
     case chatAttach = "next-2-chat-attach"
+    case composerWords = "next-21-composer-words"
+    case composerLines = "next-21-composer-lines"
+    case composerDictating = "next-21-composer-dictating"
+    case composerWorking = "next-21-composer-working"
+    case composerFull = "next-21-composer-full"
+    case composerKept = "next-21-composer-kept"
+    case chatPhotoSending = "next-19-chat-photo-sending"
+    case chatPhotoOffline = "next-19-chat-photo-offline"
     case sensesOverview = "19-senses-1-overview"
     case sensesIntro = "19-senses-2-intro"
     case sensesSystemPrompt = "19-senses-3-system-prompt"
@@ -153,6 +169,7 @@ enum DemoScene: String, CaseIterable {
     case actionsPrimer = "19-settings-more-2-permission-primer"
     case actionsPrimerDenied = "19-settings-more-3-permission-denied"
     case listenIntro = "23-listen-1"
+    case listenIntroDenied = "23-listen-1b"
     case listenEnroll = "23-listen-2"
     case listenLive = "23-listen-3"
     case listenInterrupted = "23-listen-3b"
@@ -196,12 +213,13 @@ enum DemoScene: String, CaseIterable {
 struct DemoSceneView: View {
     let scene: DemoScene
     @Environment(\.scenePhase) private var scenePhase
+    @State private var voice = DemoVoice(words: DemoChatFixtures.spokenWords)
 
     var body: some View {
         content
             .environment(\.listClock, DemoChatFixtures.now)
             .environment(\.stillFrames, !scene.rawValue.hasPrefix("motion-"))
-            .environment(\.chatVoice, DemoVoice())
+            .environment(\.chatVoice, voice)
             .preferredColorScheme(DemoScene.requestedColorScheme)
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
@@ -230,7 +248,7 @@ struct DemoSceneView: View {
     private var other: some View {
         switch scene {
         case .main:
-            MainShell(model: .demo(.active), chat: .demo(DemoChatFixtures.answered()), actions: .demo(), threadId: DemoChatFixtures.osakaThreadId)
+            DemoMainPage()
         case .chatEmpty:
             chat(DemoChatState())
         case .actionsDetail:
@@ -268,8 +286,20 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.longTrip())
         case .chatFileChanges:
             ChatView(store: .demo(DemoChatFixtures.changedFile()), threadId: DemoChatFixtures.osakaThreadId, fileChanges: ChatFileChangesLink.make(store: FileChangesDemo.store()))
+        case .chatAttachmentsTwo:
+            chat(DemoChatFixtures.attachments(photos: 0))
+        case .chatAttachmentsFour:
+            chat(DemoChatFixtures.attachments(photos: 2))
+        case .chatAttachmentsTen:
+            chat(DemoChatFixtures.attachments(photos: 8))
         case .chatHeldFile:
             DemoHeldFileChat()
+        case .chatHandOverLive:
+            DemoHandOverChat()
+        case .chatHandOverStepMoves:
+            DemoHandOverChat(stepLeavesWaiting: true)
+        case .chatBrowserStarts:
+            DemoBrowserStartsChat()
         case .chatSending:
             chat(DemoChatFixtures.sending())
         case .chatOffline:
@@ -301,6 +331,9 @@ struct DemoSceneView: View {
         case .chatCopied:
             chat(DemoChatFixtures.rich())
                 .environment(\.chatShowsCopied, true)
+        case .chatSentTimes:
+            chat(DemoChatFixtures.answered())
+                .environment(\.chatShowsSentTimes, true)
         case .chatEmptyFlower:
             chat(DemoChatFixtures.empty())
         case .backgroundEntry:
@@ -337,14 +370,39 @@ struct DemoSceneView: View {
         case .chatOptions:
             chat(DemoChatFixtures.withOptions())
                 .environment(\.chatChooseOption, { _, _, _ in })
+        case .chatOptionsUnreachable:
+            chat(DemoChatFixtures.withOptions())
+                .environment(\.chatChooseOption, { _, _, _ in throw URLError(.notConnectedToInternet) })
         case .chatOptionChosen:
             chat(DemoChatFixtures.optionChosen())
                 .environment(\.chatChooseOption, { _, _, _ in })
+        case .chatPhotoSending:
+            chat(DemoChatFixtures.sendingPhoto(offline: false))
+        case .chatPhotoOffline:
+            chat(DemoChatFixtures.sendingPhoto(offline: true))
         case .chatAttach:
             chat(DemoChatFixtures.offline())
                 .environment(\.chatOpensAttachSheet, true)
                 .environment(\.chatReadsPhotoLibrary, false)
                 .environment(\.chatStartsWithAttachments, DemoChatFixtures.chosenAttachments)
+        case .composerWords:
+            chat(DemoChatFixtures.answered(), draft: DemoChatFixtures.composerLine)
+        case .composerLines:
+            chat(DemoChatFixtures.answered(), draft: DemoChatFixtures.composerLines)
+        case .composerDictating:
+            chat(DemoChatFixtures.answered())
+                .environment(\.chatStartsDictating, true)
+        case .composerWorking:
+            chat(DemoChatFixtures.writingFile(), draft: DemoChatFixtures.composerLine)
+                .environment(\.chatStopRun, { _, _ in })
+        case .composerFull:
+            chat(DemoChatFixtures.answered(), draft: DemoChatFixtures.composerLine)
+                .environment(\.chatStartsReplyTo, "m2")
+                .environment(\.chatStartsWithAttachments, DemoChatFixtures.composerAttachments)
+        case .composerKept:
+            if let kept = try? FileLocalStore.applicationSupport(named: "himawari-demo-kept") {
+                chat(DemoChatFixtures.answered(), keptIn: kept)
+            }
         case .chatSteps:
             chat(DemoChatFixtures.answered())
                 .environment(\.processStepsOpenAfter, 1)
@@ -410,7 +468,7 @@ struct DemoSceneView: View {
             DemoPerceptionDeletionHost(segment: .days, episode: nil)
         case .deletePerceptionEpisode:
             DemoPerceptionDeletionHost(segment: .episodes, episode: "episode:00000000000000000000000000000002")
-        case .listenIntro, .listenEnroll, .listenLive, .listenInterrupted, .listenCalling, .listenAsking, .listenStopped:
+        case .listenIntro, .listenIntroDenied, .listenEnroll, .listenLive, .listenInterrupted, .listenCalling, .listenAsking, .listenStopped:
             ListenDemoScene(scene: scene)
         case .memory, .memoryDetail, .memoryEdit, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperCacheClean, .herDeveloperMiss, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperEvals, .herDeveloperFeature, .herName, .herModel, .herFiles, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile:
             EmptyView()
@@ -428,18 +486,43 @@ struct DemoSceneView: View {
         }
     }
 
-    private func chat(_ state: DemoChatState) -> some View {
-        ChatView(store: .demo(state), threadId: DemoChatFixtures.osakaThreadId)
+    private func chat(_ state: DemoChatState, draft: String = "", keptIn local: LocalStore = MemoryLocalStore()) -> some View {
+        DemoChatPage(state: state, draft: draft, keptIn: local)
             .environment(\.chatAttachLimits, AttachmentLimits(imageCharacters: 2_000_000, perMessage: 10, messageCharacters: 400_000, fileBytes: 209_715_200, chunkBytes: 786_048))
     }
 }
 
+struct DemoMainPage: View {
+    @State private var model = AppModel.demo(.active)
+    @State private var chat = ChatStore.demo(DemoChatFixtures.answered())
+    @State private var actions = DeviceActionsModel.demo()
+
+    var body: some View {
+        MainShell(model: model, chat: chat, actions: actions, threadId: DemoChatFixtures.osakaThreadId)
+    }
+}
+
+struct DemoChatPage: View {
+    @State private var store: ChatStore
+
+    init(state: DemoChatState, draft: String, keptIn local: LocalStore) {
+        let store = ChatStore.demo(state, keptIn: local)
+        store.drafts.add(draft, to: DemoChatFixtures.osakaThreadId)
+        _store = State(initialValue: store)
+    }
+
+    var body: some View {
+        ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId)
+    }
+}
+
 struct DemoHeldFileChat: View {
+    @State private var store = ChatStore.demo(DemoChatFixtures.heldFile())
     @State private var actions = DeviceActionsModel.demoHeldFile()
     @State private var files = FileChangesDemo.heldStore()
 
     var body: some View {
-        ChatView(store: .demo(DemoChatFixtures.heldFile()), threadId: DemoChatFixtures.osakaThreadId)
+        ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId)
             .environment(\.chatApprovalCard, { [actions] runId, openList in
                 AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
             })
@@ -538,6 +621,11 @@ struct ListenDemoScene: View {
         case .listenIntro:
             ListenSheetChrome {
                 ListenIntroView(onStart: {}, onLater: {})
+            }
+            .background(Color.hmBackground)
+        case .listenIntroDenied:
+            ListenSheetChrome {
+                ListenIntroView(failure: .microphone, onStart: {}, onLater: {})
             }
             .background(Color.hmBackground)
         case .listenEnroll:

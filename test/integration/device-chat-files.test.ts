@@ -244,6 +244,57 @@ describe("[ATTACH] 文件原样分块上传、能续传", () => {
     await h.repository.close();
   });
 
+  it("照片也分块传：断了从收到的地方接着传，传完存成模型能看的图片，内容一字节不差", async () => {
+    const { h, client } = await withFiles();
+    const photo = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), photoOriginal(700_000)]);
+    const asImage = { name: "photo.jpg", as: "image" };
+    const { uploadId } = (await begin(h, client, photo, asImage)).json() as { uploadId: string };
+    const piece = (offset: number, length: number) =>
+      post(h, client, "chunk", {
+        uploadId,
+        offset,
+        data: photo.subarray(offset, offset + length).toString("base64"),
+      });
+    expect((await piece(0, 200_000)).json()).toEqual({ received: 200_000 });
+    expect((await begin(h, client, photo, asImage)).json()).toMatchObject({
+      uploadId,
+      received: 200_000,
+    });
+    expect((await piece(200_000, photo.length)).statusCode).toBe(200);
+    const done = await post(h, client, "complete", { uploadId });
+    expect(done.statusCode, done.body).toBe(201);
+    const result = done.json() as Record<string, unknown>;
+    expect(result).toMatchObject({ kind: "image", original: null, bytes: photo.length });
+    const payload = await h.repository.payloadStore(ownerId, agentId).get(result["ref"] as never);
+    expect(payload?.contentType).toBe("text/x-himawari-image");
+    expect(await h.readText(result["ref"] as string)).toBe(
+      `data:image/jpeg;base64,${photo.toString("base64")}`,
+    );
+    expect((await post(h, client, "complete", { uploadId })).json()).toEqual(result);
+    await h.repository.close();
+  });
+
+  it("反向：不是图片的内容、超过图片上限的、写错用途的，都不当照片收下", async () => {
+    const { h, client } = await withFiles();
+    const text = Buffer.from("这不是照片\n");
+    const { uploadId } = (await begin(h, client, text, { as: "image" })).json() as {
+      uploadId: string;
+    };
+    await post(h, client, "chunk", { uploadId, offset: 0, data: text.toString("base64") });
+    const done = await post(h, client, "complete", { uploadId });
+    expect(done.statusCode).toBe(415);
+    expect(done.json()).toMatchObject({ error: { code: "DEVICE_FILE_IMAGE_UNREADABLE" } });
+    const config = await send(
+      h,
+      signedRequest(h, client, { method: "GET", path: "/api/device/v1/config" }),
+    );
+    const { imageCharacters } = config.json()["attachments"] as { imageCharacters: number };
+    const large = await begin(h, client, text, { as: "image", bytes: imageCharacters });
+    expect(large.statusCode).toBe(413);
+    expect((await begin(h, client, text, { as: "video" })).statusCode).toBe(400);
+    await h.repository.close();
+  });
+
   it("没有这个功能的服务器不提供上传接口", async () => {
     const h = await harness({ chatAttachments: { images: true } });
     const client = await pairAndConfirm(h);
