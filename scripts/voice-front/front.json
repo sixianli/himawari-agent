@@ -62,7 +62,7 @@
     "mode": "delegation",
     "prompt_language": "zh",
     "voice": "serena",
-    "decode": { "bias_window": [3, 38], "start_pad_bias": -5.5, "force_yield_after": 0.8 }
+    "decode": { "force_yield_after": 0.8 }
   },
   "link": [
     {

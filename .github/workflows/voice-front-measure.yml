@@ -103,7 +103,7 @@ jobs:
         if: ${{ always() && inputs.work != 'account' }}
         run: |
           mkdir -p "$OUT"
-          modal app logs himawari-voice-front --tail 1000 > "$OUT/front.log" || true
+          modal app logs himawari-voice-front --tail 1000 --timestamps > "$OUT/front.log" || true
           tail -60 "$OUT/front.log"
       - name: 没跑完就关掉显卡机器
         if: ${{ (failure() || cancelled()) && inputs.work != 'account' }}
