@@ -6,7 +6,7 @@ public struct HerSenses {
     let items: [SenseItem]
     let opens: @MainActor (SenseItem) -> Bool
     let label: @MainActor (SenseItem) -> AnyView
-    let screen: @MainActor (SenseItem, @escaping () -> Void) -> AnyView
+    let screen: @MainActor (SenseItem, AnyView?, @escaping () -> Void) -> AnyView
     let refresh: @MainActor () async -> Void
     let handover: AnyView?
 
@@ -14,7 +14,7 @@ public struct HerSenses {
         items: [SenseItem],
         opens: @escaping @MainActor (SenseItem) -> Bool,
         label: @escaping @MainActor (SenseItem) -> AnyView,
-        screen: @escaping @MainActor (SenseItem, @escaping () -> Void) -> AnyView,
+        screen: @escaping @MainActor (SenseItem, AnyView?, @escaping () -> Void) -> AnyView,
         refresh: @escaping @MainActor () async -> Void,
         handover: AnyView? = nil
     ) {
@@ -24,6 +24,16 @@ public struct HerSenses {
         self.screen = screen
         self.refresh = refresh
         self.handover = handover
+    }
+}
+
+extension SenseItem {
+    var permissionId: String? {
+        switch self {
+        case .calendar: "calendar"
+        case .contacts: "contacts"
+        default: nil
+        }
     }
 }
 
@@ -228,8 +238,7 @@ struct DataAndAppsPage: View {
             switch entry {
             case .sense(let item):
                 if let senses { return senses.items.contains(item) ? entry : nil }
-                let fallback = item == .calendar ? "calendar" : item == .contacts ? "contacts" : nil
-                guard let fallback, permissions.contains(where: { $0.id == fallback }) else { return nil }
+                guard let fallback = item.permissionId, permissions.contains(where: { $0.id == fallback }) else { return nil }
                 return .permission(fallback)
             case .permission(let id):
                 return permissions.contains { $0.id == id } ? entry : nil

@@ -23,7 +23,7 @@ export interface PortableCounts {
   trackPoints: number;
   perceptionSettings: number;
   limitUsage: number;
-  devicePolicies: number;
+  deviceAbilities: number;
   deviceActions: number;
   consolidations: number;
   consolidationChanges: number;

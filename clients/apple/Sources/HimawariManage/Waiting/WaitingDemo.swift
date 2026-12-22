@@ -15,9 +15,10 @@ public enum WaitingDemo {
             pending: DeviceActionsDemo.pending,
             handled: DeviceActionsDemo.handled,
             recent: [],
-            policy: DeviceActionsDemo.policy,
-            permissions: DeviceActionsDemo.permissions,
+            abilityStore: AbilitiesDemoServer.store(DeviceActionsDemo.abilities),
+            permissions: DeviceActionsDemo.permissions(),
             sourceNames: DeviceActionsDemo.sourceNames,
+            permissionOfAction: DeviceActionsDemo.permissionOfAction,
             allowanceDays: 7,
             waiting: WaitingStore(gateway: gateway)
         )

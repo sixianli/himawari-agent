@@ -47,7 +47,6 @@ import {
   RULE_CONDITION_FIELDS,
 } from "@himawari-agent/gateway-contracts";
 import { containsCredential } from "@himawari-agent/sensitive-capture";
-import type { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import {
   capImportCandidates,
   type ImportDuplicateVerdict,
@@ -292,7 +291,6 @@ export class ProductionMemoryControl {
       | "moveFloating"
     >;
     readonly ownerRules?: OwnerRuleControl;
-    readonly actionRules?: Pick<BuiltInActionRuleSwitches, "list" | "setAskFirst">;
     readonly allowances?: Pick<OwnerAllowances, "list" | "days">;
     readonly reviews?: {
       readonly memories: MemoryReviewStorePort;
@@ -946,7 +944,6 @@ export class ProductionMemoryControl {
       type: "memory.rules.snapshot",
       payload: {
         rules,
-        builtIn: [...((await this.options.actionRules?.list()) ?? [])],
         allowances: [...((await this.options.allowances?.list()) ?? [])],
         allowanceDays: (await this.options.allowances?.days()) ?? APPROVAL_ALLOWANCE_DAYS_DEFAULT,
         generatedAt: this.options.clock.now(),
@@ -1872,19 +1869,6 @@ export class ProductionMemoryControl {
           throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, error.code);
         throw error;
       }
-    }
-    if (
-      command.type === "memory.rule.respond" &&
-      (command.payload.action === "ask_first" || command.payload.action === "allow_directly")
-    ) {
-      const switches = this.options.actionRules;
-      if (!switches)
-        throw new ApplicationPortError(
-          PORT_ERROR_CODES.INVALID_OPERATION,
-          "MEMORY_OPERATION_NOT_INSTALLED",
-        );
-      await switches.setAskFirst(command.payload.target, command.payload.action === "ask_first");
-      return { resultRef: command.payload.target, replayed: false };
     }
     if (command.type === "memory.review.respond") {
       const { reviews } = this.#reviews();

@@ -17,7 +17,6 @@ public final class DeviceActionsModel {
     public internal(set) var pending: [PendingApproval] = []
     public internal(set) var handled: [PendingApproval] = []
     public internal(set) var recent: [DeviceActionView] = []
-    public internal(set) var policy: DevicePolicyView?
     public internal(set) var permissions: [PermissionState] = []
     public internal(set) var sourceNames: [String: String] = [:]
     public internal(set) var permissionOfAction: [String: String] = [:]
@@ -26,6 +25,7 @@ public final class DeviceActionsModel {
     public internal(set) var busy: Set<String> = []
     public internal(set) var problem: String?
     public let waiting: WaitingStore
+    public let abilityStore: AbilitiesStore
 
     @ObservationIgnored private let api: DeviceAPI?
     @ObservationIgnored private let executor: DeviceActionExecutor?
@@ -41,10 +41,12 @@ public final class DeviceActionsModel {
         self.executor = executor
         self.confirm = confirm
         self.store = store
-        waiting = WaitingStore(gateway: ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirm)))
+        let gateway = ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirm))
+        waiting = WaitingStore(gateway: gateway)
+        abilityStore = AbilitiesStore(gateway: gateway) { api.http.currentCredentials?.deviceId }
     }
 
-    init(pending: [PendingApproval], handled: [PendingApproval], recent: [DeviceActionView], policy: DevicePolicyView?, permissions: [PermissionState], sourceNames: [String: String] = [:], allowanceDays: Int? = nil, waiting: WaitingStore? = nil) {
+    init(pending: [PendingApproval], handled: [PendingApproval], recent: [DeviceActionView], abilityStore: AbilitiesStore, permissions: [PermissionState], sourceNames: [String: String] = [:], permissionOfAction: [String: String] = [:], allowanceDays: Int? = nil, waiting: WaitingStore? = nil) {
         api = nil
         executor = nil
         confirm = nil
@@ -52,9 +54,10 @@ public final class DeviceActionsModel {
         self.pending = pending
         self.handled = handled
         self.recent = recent
-        self.policy = policy
+        self.abilityStore = abilityStore
         self.permissions = permissions
         self.sourceNames = sourceNames
+        self.permissionOfAction = permissionOfAction
         self.allowanceDays = allowanceDays
         self.waiting = waiting ?? WaitingStore(snapshot: nil)
     }
@@ -76,6 +79,7 @@ public final class DeviceActionsModel {
 
     public func refresh() async {
         await waiting.load()
+        await abilityStore.load()
         guard let api else { return }
         await refreshPermissions()
         do {
@@ -87,14 +91,27 @@ public final class DeviceActionsModel {
         if let views = try? await api.actionViews(finishedSince: api.http.correctedNow.addingTimeInterval(-Self.recentWindow)) {
             recent = views.sorted { $0.updatedAt > $1.updatedAt }
         }
-        if let policy = try? await api.actionPolicy() { self.policy = policy }
         allowanceDays = try? await api.allowanceDays()
     }
 
     public func accessState(_ permission: PermissionState) -> SenseState? {
-        guard let policy else { return nil }
-        let anyAllowed = policy.actions.contains { $0.allowed && permissionOfAction[$0.name] == permission.id }
+        guard abilityStore.abilities != nil else { return nil }
+        let anyAllowed = abilities(under: permission.id).contains { $0.choice != .never }
         return SenseStateRule.state(permission: permission.status, anyAbilityAllowed: anyAllowed)
+    }
+
+    func abilities(under permissionId: String) -> [DeviceAbility] {
+        (abilityStore.abilities ?? []).filter { permissionOfAction[$0.action] == permissionId }
+    }
+
+    var abilitiesWithoutPermission: [DeviceAbility] {
+        let known = Set(permissions.map(\.id))
+        return (abilityStore.abilities ?? []).filter { ability in permissionOfAction[ability.action].map { !known.contains($0) } ?? true }
+    }
+
+    func usableAbilities(under permissionId: String) -> [DeviceAbility] {
+        guard permissions.first(where: { $0.id == permissionId })?.status == .authorized else { return [] }
+        return abilities(under: permissionId)
     }
 
     public func loadHandled() async {
@@ -202,26 +219,8 @@ public final class DeviceActionsModel {
         await refresh()
     }
 
-    public func setAllowed(_ name: String, allowed: Bool) async {
-        guard let api, let confirm, let policy else { return }
-        var blocked = policy.blocked
-        if allowed { blocked.remove(name) } else { blocked.insert(name) }
-        problem = nil
-        do {
-            switch try await api.changeActionPolicy(expectedRevision: policy.revision, blocked: Array(blocked), confirm: confirm, reason: DeviceActionsText.policyReason) {
-            case let .written(updated):
-                self.policy = updated
-                Haptics.shared.report(.faceIDSucceeded)
-            case let .conflict(latest):
-                self.policy = latest
-                problem = DeviceActionsText.changed
-            case .ownerPresenceRequired:
-                problem = DeviceActionsText.needsFace
-            }
-        } catch {
-            Haptics.shared.report(.faceIDFailed)
-            problem = DeviceActionsText.notSent
-        }
+    func choose(_ ability: DeviceAbility, _ choice: DeviceAbilityChoice) async {
+        await abilityStore.choose(ability, choice)
         deviceActionsChanged()
     }
 }

@@ -15,6 +15,7 @@ struct SenseDetailView: View {
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "himawari", category: "senses")
     let model: SensesModel
     let item: SenseItem
+    var abilities: AnyView? = nil
     let back: () -> Void
     @State private var confirming = false
     @State private var stopping = false
@@ -26,6 +27,7 @@ struct SenseDetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: DesignTokens.Senses.listGap) {
                     switchCard
+                    if let abilities { abilities }
                     if !item.isMirror, collecting || hasLines { todaySection }
                     keepSection
                     dangerLink

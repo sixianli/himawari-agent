@@ -15,6 +15,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herWaiting = "next-15-her-waiting"
     case herAgent = "next-15-her-agent"
     case herAgentMemories = "next-15-her-agent-memories"
+    case herCalendar = "next-15-her-calendar"
+    case herReminders = "next-15-her-reminders"
     case herPersonalization = "next-3-her-personalization"
     case herVoice = "next-3-her-voice"
     case herDataAndApps = "next-3-her-data"
@@ -94,9 +96,11 @@ public enum ManageDemoMemoryBackground: Sendable {
 
 public struct ManageDemoView: View {
     let screen: ManageDemoScreen
+    let senses: HerSenses?
 
-    public init(_ screen: ManageDemoScreen) {
+    public init(_ screen: ManageDemoScreen, senses: HerSenses? = nil) {
         self.screen = screen
+        self.senses = senses
     }
 
     public var body: some View {
@@ -121,6 +125,11 @@ public struct ManageDemoView: View {
             her([.dataAndApps, .agent(WaitingDemo.agentId)], agents: AgentsStore(gateway: WaitingDemo.gateway), actions: WaitingDemo.actions())
         case .herAgentMemories:
             her([.dataAndApps, .agent(WaitingDemo.agentId), .agentMemories(WaitingDemo.agentId)], agents: AgentsStore(gateway: WaitingDemo.gateway), actions: WaitingDemo.actions())
+        case .herCalendar:
+            her([.dataAndApps, .sense(.calendar)], actions: .demo(calendarAllowed: true), senses: senses)
+                .task { await senses?.refresh() }
+        case .herReminders:
+            her([.dataAndApps, .permission("reminders")])
         case .herPersonalization:
             her([.personalization], personal: true)
         case .herVoice:
@@ -263,7 +272,7 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = [], fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo()) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = [], fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), senses: HerSenses? = nil) -> some View {
         HerPage(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(allowances: allowances),
@@ -277,6 +286,7 @@ public struct ManageDemoView: View {
             memoryImport: memoryImport,
             listening: DemoListening(),
             actions: actions,
+            senses: senses,
             messageOpener: { _, _ in {} },
             path: path
         )

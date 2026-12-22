@@ -368,7 +368,7 @@ public struct HerPage: View {
             DataAndAppsPage(connections: connections, agents: agents, actions: actions, senses: senses)
         case .sense(let item):
             if let senses {
-                senses.screen(item) { path.removeLast() }
+                senses.screen(item, abilities(of: item)) { path.removeLast() }
             }
         case .yourData:
             YourDataPage(openDeletion: perceptionDeletion == nil ? nil : { deletionOpen = true })
@@ -479,6 +479,12 @@ public struct HerPage: View {
                 pop: { path.removeLast() },
                 backToList: { path.removeAll { if case .vault(let r) = $0 { r != .list } else { false } } }))
         }
+    }
+
+    private func abilities(of item: SenseItem) -> AnyView? {
+        guard let actions, let permissionId = item.permissionId else { return nil }
+        let abilities = actions.usableAbilities(under: permissionId)
+        return abilities.isEmpty ? nil : AnyView(AbilitiesCard(model: actions, abilities: abilities))
     }
 
     private func finishImport() {

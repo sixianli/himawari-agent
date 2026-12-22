@@ -24,16 +24,19 @@ public struct ClientCapability: Sendable, Hashable {
     public let type: String
     public let kind: ClientRequestKind
     public let tier: ClientCapabilityTier
-    public let tightenPayload: [String: Bool]?
+    public let tightenPayload: [String: [JSONValue]]?
     public let tightenOpenKeys: [String]
 
     public func requiredTier(payload: JSONValue) -> ClientCapabilityTier {
         guard
             let tightenPayload,
             Set(tightenOpenKeys).isSubset(of: payload.keys),
-            let flags = payload.flags(ignoring: tightenOpenKeys)
+            case let .object(fields) = payload
         else { return tier }
-        return flags == tightenPayload ? .tighten : tier
+        let fixed = fields.filter { !tightenOpenKeys.contains($0.key) }
+        let tightens = fixed.count == tightenPayload.count
+            && fixed.allSatisfy { tightenPayload[$0.key]?.contains($0.value) == true }
+        return tightens ? .tighten : tier
     }
 }
 
@@ -63,7 +66,7 @@ public enum ClientCapabilities {
         ClientCapability(gateway: .v2, type: "search.authorization.set", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "search.authorization.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "push.subscription.set", kind: .command, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "push.kind.set", kind: .command, tier: .change, tightenPayload: ["enabled": false], tightenOpenKeys: ["kind"]),
+        ClientCapability(gateway: .v2, type: "push.kind.set", kind: .command, tier: .change, tightenPayload: ["enabled": [.bool(false)]], tightenOpenKeys: ["kind"]),
         ClientCapability(gateway: .v2, type: "push.test", kind: .command, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "presence.heartbeat", kind: .command, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "push.feedback.record", kind: .command, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
@@ -118,12 +121,12 @@ public enum ClientCapabilities {
         ClientCapability(gateway: .v2, type: "memory.rule.respond", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.create", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.category.set", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "memory.settings.set", kind: .command, tier: .change, tightenPayload: ["capturePaused": true], tightenOpenKeys: []),
+        ClientCapability(gateway: .v2, type: "memory.settings.set", kind: .command, tier: .change, tightenPayload: ["capturePaused": [.bool(true)]], tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.page.viewed", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.person.respond", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "memory.external.respond", kind: .command, tier: .change, tightenPayload: ["keep": false], tightenOpenKeys: ["connectionId", "through", "total", "except"]),
+        ClientCapability(gateway: .v2, type: "memory.external.respond", kind: .command, tier: .change, tightenPayload: ["keep": [.bool(false)]], tightenOpenKeys: ["connectionId", "through", "total", "except"]),
         ClientCapability(gateway: .v2, type: "memory.external.undo", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "memory.mcpSync.projectDecide", kind: .command, tier: .change, tightenPayload: ["approve": false], tightenOpenKeys: ["connectionId", "projectId"]),
+        ClientCapability(gateway: .v2, type: "memory.mcpSync.projectDecide", kind: .command, tier: .change, tightenPayload: ["approve": [.bool(false)]], tightenOpenKeys: ["connectionId", "projectId"]),
         ClientCapability(gateway: .v2, type: "memory.mcpSync.attentionResolve", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.batch.undo", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.review.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
@@ -136,6 +139,8 @@ public enum ClientCapabilities {
         ClientCapability(gateway: .v2, type: "device.list.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "device.rename", kind: .command, tier: .tighten, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "device.revoke", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
+        ClientCapability(gateway: .v2, type: "device.abilities.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
+        ClientCapability(gateway: .v2, type: "device.ability.set", kind: .command, tier: .change, tightenPayload: ["choice": [.string("ask"), .string("never")]], tightenOpenKeys: ["abilityId"]),
         ClientCapability(gateway: .v2, type: "server.status.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "developer.screen.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "app.report.submit", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),

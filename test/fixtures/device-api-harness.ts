@@ -8,6 +8,7 @@ import {
   DEFAULT_HOME_FEED,
   DEFAULT_VOICE_GATES,
   DEVICE_CONFIGURATION_DEFAULTS,
+  type DeviceAbilityStandingPort,
   type DeviceActionAuthorizationPort,
   type DeviceActionOpenRequestPort,
   type DeviceActionReadFailure,
@@ -106,6 +107,7 @@ import {
   type DeviceChatCatalogEntry,
   deviceChatModels,
 } from "../../apps/agent-service/src/production-device-chat-models.ts";
+import { ProductionDeviceControl } from "../../apps/agent-service/src/production-device-control.ts";
 import { ProductionHomeControl } from "../../apps/agent-service/src/production-home.ts";
 import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import {
@@ -189,6 +191,7 @@ export interface Harness {
   readonly actions: ReturnType<typeof createProductionDeviceActions> & {
     readonly hub: DeviceActionHub;
     readonly authorization: { current: DeviceActionAuthorizationPort | undefined };
+    readonly standing: { current: DeviceAbilityStandingPort | undefined };
     readonly openRequests: DeviceActionRecord[];
   };
   readonly vault: VaultService;
@@ -468,6 +471,20 @@ export async function harness(
     },
     homeControl: home,
     waitingControl: waiting,
+    deviceControl: new ProductionDeviceControl({
+      configuration: { ownerId, agentId },
+      devices: {
+        list: (scope) => pairedDevices.list(scope),
+        rename: (input) => pairedDevices.rename(input),
+        revoke: (input) => pairedDevices.revoke(input),
+      },
+      deviceConfiguration: () => configuration.current,
+      abilities: {
+        abilities: () => actions.service.abilities(),
+        chooseAbility: (input) => actions.service.chooseAbility(input),
+      },
+      clock,
+    }),
     configuration: { ownerId, agentId },
     repository,
     access: threadAccess,
@@ -569,6 +586,7 @@ export async function harness(
   const authorization: { current: DeviceActionAuthorizationPort | undefined } = {
     current: undefined,
   };
+  const standing: Harness["actions"]["standing"] = { current: undefined };
   const openRequests: DeviceActionRecord[] = [];
   const requestOpen: DeviceActionOpenRequestPort = {
     requestOpen: async ({ record }) => {
@@ -596,6 +614,10 @@ export async function harness(
     timeZone,
     now: () => clock.now(),
     openRequests: requestOpen,
+    standing: {
+      active: async (ability) => (await standing.current?.active(ability)) ?? null,
+      withdraw: async (ability) => standing.current?.withdraw(ability),
+    },
     authorization: {
       authorize: async (intent) =>
         (authorization.current ?? new ReadOnlyDeviceActionAuthorization()).authorize(intent),
@@ -622,6 +644,27 @@ export async function harness(
     embedDocument: async (text) => new Float32Array([[...text].length, 0]),
   };
   const queryEmbedder = prefetchingEmbedder(fixtureEmbedder, prefetch);
+  const pairedDevices = new PairedDeviceService({
+    store: repository.pairedDevices(),
+    sessions,
+    configuration: () => configuration.current,
+    ownerActive: async (scope) =>
+      ownerActive.current && scope.ownerId === ownerId && scope.agentId === agentId,
+    ownerSubject: async (scope) =>
+      scope.ownerId === ownerId
+        ? (await identityState.readByOwner(ownerId))?.externalSubjectRef
+        : undefined,
+    now,
+    onWarning: (warning) => warnings.push(warning),
+    prepareRevoke: async (deviceId) => {
+      revoking.push(deviceId);
+      if (options.revokeHookFails === "prepare") throw new Error("PREPARE_WIPE_FAILED");
+      return async () => {
+        if (options.revokeHookFails === "wipe") throw new Error("WIPE_FAILED");
+        wiped.push(deviceId);
+      };
+    },
+  });
   const app = buildHttpGatewayServer({
     publicOrigin,
     threadGateway,
@@ -664,27 +707,7 @@ export async function harness(
         if (authentication.ownerId !== ownerId) throw new Error("EXECUTION_IMAGE_SCOPE_MISMATCH");
         return execution.readToolImage({ ownerId, agentId, threadId, runId, sequence });
       },
-      service: new PairedDeviceService({
-        store: repository.pairedDevices(),
-        sessions,
-        configuration: () => configuration.current,
-        ownerActive: async (scope) =>
-          ownerActive.current && scope.ownerId === ownerId && scope.agentId === agentId,
-        ownerSubject: async (scope) =>
-          scope.ownerId === ownerId
-            ? (await identityState.readByOwner(ownerId))?.externalSubjectRef
-            : undefined,
-        now,
-        onWarning: (warning) => warnings.push(warning),
-        prepareRevoke: async (deviceId) => {
-          revoking.push(deviceId);
-          if (options.revokeHookFails === "prepare") throw new Error("PREPARE_WIPE_FAILED");
-          return async () => {
-            if (options.revokeHookFails === "wipe") throw new Error("WIPE_FAILED");
-            wiped.push(deviceId);
-          };
-        },
-      }),
+      service: pairedDevices,
       configuration: () => configuration.current,
       audit: repository.auditLedger(),
       push: new DevicePushService({
@@ -846,7 +869,7 @@ export async function harness(
     limitWarnings,
     protector,
     externalContent,
-    actions: { ...actions, hub, authorization, openRequests },
+    actions: { ...actions, hub, authorization, standing, openRequests },
     vault,
     vaultNotified,
     notifications,

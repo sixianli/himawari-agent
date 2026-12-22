@@ -189,9 +189,9 @@ export function readSnapshot(
           `SELECT key, period_start, device_id, used
           FROM limit_usage WHERE ${scoped} ORDER BY period_start, key, device_id`,
         ),
-        devicePolicies: all(
-          `SELECT device_id, blocked_actions, updated_at
-          FROM device_policies WHERE ${scoped} ORDER BY device_id`,
+        deviceAbilities: all(
+          `SELECT device_id, action, choice, updated_at
+          FROM device_ability_choices WHERE ${scoped} ORDER BY device_id, action`,
         ),
         deviceActions: all(
           `SELECT id, device_id, action, schema_version, action_kind, risk, owner_presence,

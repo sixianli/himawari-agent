@@ -8,14 +8,15 @@ import UIKit
 struct SenseItemScreen: View {
     let model: SensesModel
     let item: SenseItem
+    var abilities: AnyView? = nil
     let back: () -> Void
 
     var body: some View {
         switch model.screen(item) {
-        case .intro: SenseIntroView(model: model, item: item, back: back)
+        case .intro: SenseIntroView(model: model, item: item, abilities: abilities, back: back)
         case .denied: SenseDeniedView(item: item, back: back)
         case .detail where item == .health: HealthDetailView(model: model, back: back)
-        case .detail: SenseDetailView(model: model, item: item, back: back)
+        case .detail: SenseDetailView(model: model, item: item, abilities: abilities, back: back)
         }
     }
 }
@@ -23,6 +24,7 @@ struct SenseItemScreen: View {
 struct SenseIntroView: View {
     let model: SensesModel
     let item: SenseItem
+    var abilities: AnyView? = nil
     let back: () -> Void
     @Environment(\.senseOpensAutomatically) private var opensAutomatically
 
@@ -51,6 +53,7 @@ struct SenseIntroView: View {
                         bottom: DesignTokens.Senses.factPadding,
                         trailing: DesignTokens.Senses.factPadding
                     ))
+                    if let abilities { abilities }
                 }
             }
             .scrollIndicators(.hidden)

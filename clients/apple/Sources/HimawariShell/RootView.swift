@@ -241,16 +241,7 @@ struct MainShell: View {
             actions: actions,
             openListening: { herListenOpen = true },
             openVoiceprint: { herVoiceprintOpen = true },
-            senses: model.senses.map { senses in
-                HerSenses(
-                    items: senses.items,
-                    opens: { senses.opens($0) },
-                    label: { AnyView(SenseEntryLabel(model: senses, item: $0)) },
-                    screen: { item, back in AnyView(SenseEntryScreen(model: senses, item: item, back: back)) },
-                    refresh: { await senses.refresh() },
-                    handover: AnyView(SenseHandoverSection { HandoverEntryRows(separated: false) })
-                )
-            },
+            senses: model.senses.map { HerSenses($0) },
             perceptionDeletion: model.senses.map { senses in
                 { (close: @escaping () -> Void) -> AnyView in AnyView(PerceptionDeletionView(model: PerceptionDeletionModel(senses: senses), close: close)) }
             },

@@ -30,7 +30,7 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { TOOL_RESULT_RULE_ASK_OWNER } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet, legacyClassification } from "@himawari-agent/testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { ProductionMemoryClassifier } from "../../apps/agent-service/src/production-memory-classification.ts";
 import { ProductionMemoryControl } from "../../apps/agent-service/src/production-memory-control.ts";
 import { ProductionImportDuplicateChecker } from "../../apps/agent-service/src/production-memory-import-duplicates.ts";
@@ -304,19 +304,6 @@ describe("memory page, reminders and rules", () => {
       protector: adapters.payloadProtector,
       clock: { now: () => clock.value },
     });
-    const actionRules = {
-      list: vi.fn(async () => [
-        {
-          ruleId: "action_preauthorize_owner_data",
-          revision: 1,
-          outcome: "allow_preauthorized" as const,
-          examplesHit: 2,
-          examplesMiss: 6,
-          askFirst: false,
-        },
-      ]),
-      setAskFirst: vi.fn(async () => undefined),
-    };
     const classifyOutputs: string[] = [];
     const classifyPrompts: string[] = [];
     const classifyFailures: unknown[] = [];
@@ -360,7 +347,6 @@ describe("memory page, reminders and rules", () => {
       configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
       state: repository.productMemoryState(),
       jobs: repository.memoryProjectionJobs(),
-      actionRules,
       unitOfWork: repository.unitOfWork(),
       memory,
       reminders: repository.memoryReminders(),
@@ -460,7 +446,6 @@ describe("memory page, reminders and rules", () => {
       numberOf,
       memoryIdOf,
       control,
-      actionRules,
       reminderTools,
       ruleTools: new ProductionOwnerRuleTools(ruleWriter, async () => ownerChose.value),
       ruleWriter,
@@ -1812,45 +1797,18 @@ describe("memory page, reminders and rules", () => {
     expect(longSource?.endsWith(`|chat:${THREAD_ID}`)).toBe(true);
   });
 
-  it("[ADR-0257] shows the built-in action rules on the rule list and switches one through the rule command", async () => {
+  it("[ADR-0370] the rule command no longer takes the per-rule ask-every-time switch", async () => {
     const context = await setup("请记住，我最喜欢的颜色是蓝色。");
-    const snapshot = await context.control.query({
-      ...envelope,
-      kind: "query",
-      type: "memory.rules.read",
-      payload: {},
-    } as never);
-    if (snapshot.type !== "memory.rules.snapshot") throw new Error("snapshot");
-    const { idempotencyKey: _, ...parsable } = snapshot as Record<string, unknown>;
-    gatewayV2MessageSchema.parse(parsable);
-    expect(snapshot.payload.builtIn).toEqual([
-      expect.objectContaining({ ruleId: "action_preauthorize_owner_data", askFirst: false }),
-    ]);
-    await command(
-      context.control,
-      "memory.rule.respond",
-      { target: "action_preauthorize_owner_data", action: "ask_first" },
-      "ask-first",
-    );
-    await command(
-      context.control,
-      "memory.rule.respond",
-      { target: "action_preauthorize_owner_data", action: "allow_directly" },
-      "allow-directly",
-    );
-    expect(context.actionRules.setAskFirst.mock.calls).toEqual([
-      ["action_preauthorize_owner_data", true],
-      ["action_preauthorize_owner_data", false],
-    ]);
-    await expect(
-      command(
-        context.control,
-        "memory.rule.respond",
-        { target: "action_preauthorize_owner_data", action: "future_action" },
-        "unknown-action",
-      ),
-    ).rejects.toThrow("MEMORY_RULE_ACTION_UNSUPPORTED");
-    expect(context.actionRules.setAskFirst).toHaveBeenCalledTimes(2);
+    for (const action of ["ask_first", "allow_directly", "future_action"])
+      await expect(
+        command(
+          context.control,
+          "memory.rule.respond",
+          { target: "action_preauthorize_owner_data", action },
+          `switch-${action}`,
+        ),
+        action,
+      ).rejects.toThrow("MEMORY_RULE_ACTION_UNSUPPORTED");
   });
 
   it("[P2-3] turns the owner's standing sentence into an enforced rule, asks the owner about inferred ones, enforces one the owner chose, and undoes one from the page", async () => {
