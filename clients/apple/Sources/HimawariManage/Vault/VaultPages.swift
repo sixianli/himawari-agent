@@ -55,18 +55,21 @@ public struct VaultRootView: View {
     }
 
     public var body: some View {
-        let nav = VaultNav(
-            push: { path.append($0) },
-            pop: { if !path.isEmpty { path.removeLast() } },
-            backToList: { path = [] })
         NavigationStack(path: $path) {
-            VaultRouteView(route: .list, model: model, sites: sites, settings: settings, nav: nav, close: close)
+            VaultRouteView(route: .list, model: model, sites: sites, settings: settings, nav: nav(.list), close: close)
                 .navigationDestination(for: VaultRoute.self) { route in
-                    VaultRouteView(route: route, model: model, sites: sites, settings: settings, nav: nav, close: nil)
+                    VaultRouteView(route: route, model: model, sites: sites, settings: settings, nav: nav(route), close: nil)
                 }
         }
         .task { await model.load() }
         .task { await sites.load() }
+    }
+
+    private func nav(_ route: VaultRoute) -> VaultNav {
+        VaultNav(
+            push: { path.append($0) },
+            pop: { path.leave(route) },
+            backToList: { if path.last == route { path = [] } })
     }
 }
 

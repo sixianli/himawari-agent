@@ -738,6 +738,17 @@ it("catches the timer row that opened its page from a plain button and showed no
   ).toEqual([]);
 });
 
+it("catches a back action that pops whatever page is on top", () => {
+  const file = "Sources/HimawariManage/HerPage.swift";
+  for (const line of [
+    "AppConnectionPage(store: connections, name: name) { path.removeLast() }",
+    "if !path.isEmpty { path.removeLast() }",
+    "_ = path.popLast()",
+  ])
+    expect(findViolations(line, file).map((v) => v.code)).toEqual(["blind-pop"]);
+  expect(findViolations("AppConnectionPage(name: name) { path.leave(page) }", file)).toEqual([]);
+});
+
 it("catches the listening page's capsule built in a static func with a fixed font size", () => {
   const file = "Sources/HimawariListenUI/ListenLiveViews.swift";
   expect(findViolations(shippedListenCapsule, file).map((v) => v.code)).toContain("fixed-font");
