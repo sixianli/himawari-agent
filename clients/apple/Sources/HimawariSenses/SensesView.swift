@@ -20,9 +20,7 @@ public struct SensesView<Handover: View>: View {
         NavigationStack(path: $path) {
             overview
                 .navigationDestination(for: SenseItem.self) { item in
-                    SenseItemScreen(model: model, item: item) {
-                        if !path.isEmpty { path.removeLast() }
-                    }
+                    SenseItemScreen(model: model, item: item) { path.leave(item) }
                 }
         }
         .task { await model.refresh() }

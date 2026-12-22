@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { chmod, lstat, mkdtemp, readFile } from "node:fs/promises";
 import path from "node:path";
 import {
+  type AppliedMigration,
   applyMigrations,
   bundledSchemaFingerprint,
   compactProductDatabase,
@@ -11,8 +12,10 @@ import {
   loadBundledMigrations,
   openQualifiedDatabase,
   readMigrationLedger,
+  readSchemaIdentity,
   SqliteAuthorityTransferAdapter,
   SqliteGovernedDeletionAdapter,
+  SqliteProductStateRepository,
   SqliteRecoveryPointAdapter,
 } from "@himawari-agent/persistence-sqlite";
 import {
@@ -52,6 +55,7 @@ export const ADMIN_CLI_ERROR_CODES = Object.freeze({
   ARGUMENT_INVALID: "ADMIN_ARGUMENT_INVALID",
   CONFIRMATION_REQUIRED: "ADMIN_CONFIRMATION_REQUIRED",
   TARGET_NOT_STOPPED: "ADMIN_TARGET_NOT_STOPPED",
+  DEPLOYMENT_MISSING: "ADMIN_DEPLOYMENT_MISSING",
 } as const);
 
 interface ParsedAdminCommand {
@@ -60,6 +64,7 @@ interface ParsedAdminCommand {
     | "db.status"
     | "db.migrate"
     | "db.compact"
+    | "db.open-check"
     | "backup.create"
     | "backup.verify"
     | "backup.restore"
@@ -113,6 +118,9 @@ function parseArguments(arguments_: readonly string[]): ParsedAdminCommand {
     offset = 2;
   } else if (arguments_[0] === "db" && arguments_[1] === "compact") {
     command = "db.compact";
+    offset = 2;
+  } else if (arguments_[0] === "db" && arguments_[1] === "open-check") {
+    command = "db.open-check";
     offset = 2;
   } else if (arguments_[0] === "backup" && arguments_[1] === "create") {
     command = "backup.create";
@@ -324,6 +332,28 @@ async function databaseStatus(configurationPath: string) {
   });
 }
 
+async function openCheck(configurationPath: string) {
+  const configuration = await new JsonFileConfigurationPort(configurationPath).load();
+  const databasePath = path.join(configuration.stateRoot, "data", "product.sqlite");
+  const repository = await SqliteProductStateRepository.open({
+    stateRoot: configuration.stateRoot,
+    databasePath,
+  });
+  try {
+    if (!(await repository.deploymentAuthorityPort().read(configuration.deploymentId)))
+      throw new Error(ADMIN_CLI_ERROR_CODES.DEPLOYMENT_MISSING);
+    await repository.readAuthorityRevision();
+  } finally {
+    await repository.close();
+  }
+  return Object.freeze({
+    schemaVersion: 1,
+    command: "db.open-check",
+    deploymentId: configuration.deploymentId,
+    ...inspectSqliteDatabaseReadOnly(databasePath),
+  });
+}
+
 async function migrate(
   configurationPath: string,
   confirmation: string | null,
@@ -360,13 +390,19 @@ async function migrate(
         );
         await chmod(snapshot.snapshotPath, 0o600);
       }
-      const result = applyMigrations(database, migrations, snapshot ? { snapshot } : {});
+      const applied: AppliedMigration[] = [];
+      const result = applyMigrations(database, migrations, {
+        onApplied: (migration) => applied.push(migration),
+        ...(snapshot ? { snapshot } : {}),
+      });
       return Object.freeze({
         schemaVersion: 1,
         command: "db.migrate",
         deploymentId: configuration.deploymentId,
         currentSequence: result.currentSequence,
         appliedSequences: result.appliedSequences,
+        applied,
+        schemaFingerprint: readSchemaIdentity(database).fingerprint,
         snapshotPath: snapshot?.snapshotPath ?? null,
       });
     } finally {
@@ -848,9 +884,11 @@ export async function runAdminCli(
             ? await doctor(parsed.configurationPath)
             : parsed.command === "db.status"
               ? await databaseStatus(parsed.configurationPath)
-              : parsed.command === "db.compact"
-                ? await compact(parsed.configurationPath, parsed.confirmation, output)
-                : await migrate(parsed.configurationPath, parsed.confirmation, output);
+              : parsed.command === "db.open-check"
+                ? await openCheck(parsed.configurationPath)
+                : parsed.command === "db.compact"
+                  ? await compact(parsed.configurationPath, parsed.confirmation, output)
+                  : await migrate(parsed.configurationPath, parsed.confirmation, output);
     output.write(`${JSON.stringify(result)}\n`);
     return 0;
   } catch (error) {

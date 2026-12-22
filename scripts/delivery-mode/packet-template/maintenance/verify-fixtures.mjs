@@ -242,7 +242,7 @@ count("nonTerminalRunsCounted");
 throwsCode(() => readS0State(full, { ...expectedIdentity, deploymentId: "deployment:other" }), "__PKT_LABEL_UPPER___DB_EXPECTED_ONE_ROW", "unknown deployment");
 for (const [name, code, statement, undo] of [
   ["schema __PKT_PREVIOUS_SCHEMA__", "__PKT_LABEL_UPPER___DB_SCHEMA_UNSUPPORTED", "UPDATE schema_metadata SET value='__PKT_PREVIOUS_SCHEMA__' WHERE key='current_sequence'", "UPDATE schema_metadata SET value='__PKT_CURRENT_SCHEMA__' WHERE key='current_sequence'"],
-  ["writer floor __PKT_PREVIOUS_SCHEMA__", "__PKT_LABEL_UPPER___DB_SCHEMA_UNSUPPORTED", "UPDATE schema_metadata SET value='__PKT_PREVIOUS_SCHEMA__' WHERE key='minimum_writer_sequence'", "UPDATE schema_metadata SET value='__PKT_CURRENT_SCHEMA__' WHERE key='minimum_writer_sequence'"],
+  ["writer floor above the schema", "__PKT_LABEL_UPPER___DB_SCHEMA_UNSUPPORTED", "UPDATE schema_metadata SET value='1000000' WHERE key='minimum_writer_sequence'", "UPDATE schema_metadata SET value='__PKT_CURRENT_SCHEMA__' WHERE key='minimum_writer_sequence'"],
   ["ledger gap", "__PKT_LABEL_UPPER___DB_LEDGER_INVALID", "UPDATE schema_migration_ledger SET sequence=1000000 WHERE sequence=10", "UPDATE schema_migration_ledger SET sequence=10 WHERE sequence=1000000"],
   ["deployment retired", "__PKT_LABEL_UPPER___DB_DEPLOYMENT_NOT_ACTIVE", "UPDATE deployments SET status='retired'", "UPDATE deployments SET status='active'"],
   ["fencing token zero", "__PKT_LABEL_UPPER___DB_AUTHORITY_INVALID", "UPDATE deployments SET fencing_token=0", "UPDATE deployments SET fencing_token=7"],
@@ -253,6 +253,10 @@ for (const [name, code, statement, undo] of [
   withWrites(() => full.exec(undo));
   count("s0Rejections");
 }
+withWrites(() => full.exec("UPDATE schema_metadata SET value='__PKT_PREVIOUS_SCHEMA__' WHERE key='minimum_writer_sequence'"));
+assert.equal(readS0State(full, expectedIdentity).schema.minimumWriter, __PKT_PREVIOUS_SCHEMA__);
+withWrites(() => full.exec("UPDATE schema_metadata SET value='__PKT_CURRENT_SCHEMA__' WHERE key='minimum_writer_sequence'"));
+count("olderWriterFloorAccepted");
 verifyHistoryUnchanged(clear, readS0State(full, expectedIdentity));
 
 withWrites(() => {

@@ -53,7 +53,7 @@ import { errandScreen, errandsScreen } from "./developer-screens/errands.js";
 import { type EvalRound, readEvalRounds } from "./developer-screens/eval-rounds.js";
 import { recallScreen, suiteName, suiteScreen } from "./developer-screens/evals.js";
 import { causeScreen, failedScreen } from "./developer-screens/failed.js";
-import { DAY_MS } from "./developer-screens/format.js";
+import { DAY_MS, firstLine } from "./developer-screens/format.js";
 import { machineScreen } from "./developer-screens/health.js";
 import { homeScreen } from "./developer-screens/home.js";
 import { jobsScreen } from "./developer-screens/jobs.js";
@@ -74,6 +74,7 @@ import {
   textTitle,
 } from "./developer-screens/run.js";
 import { runView } from "./developer-screens/run-spans.js";
+import { runQuestion, runTopic } from "./developer-screens/run-titles.js";
 import { runsScreen } from "./developer-screens/runs.js";
 import {
   machineBucketMinutes,
@@ -94,7 +95,6 @@ export const DEFAULT_CACHE_ALERT: CacheAlertConfiguration = Object.freeze({
 export const DEFAULT_DAILY_SPEND_BUDGET_MICROS = 5_000_000;
 export const DEVELOPER_DEFAULT_RANGE_MS = 7 * DAY_MS;
 const RANGE_LIMIT_MS = 400 * DAY_MS;
-const QUESTION_CHARACTERS = 80;
 
 const ERRAND_RANGE_MS = 30 * DAY_MS;
 
@@ -175,18 +175,6 @@ export interface ProductionDeveloperControlOptions {
   readonly symbols?: (uuids: readonly string[]) => Promise<FrameResolver>;
   readonly requestText?: (digest: string) => Promise<string | null>;
   readonly contextLimits: (provider: string, model: string) => ContextLimits;
-}
-
-export function firstLine(text: string): string | null {
-  const line = text
-    .split("\n")
-    .map((part) => part.trim())
-    .find((part) => part.length > 0);
-  if (!line) return null;
-  const characters = [...line];
-  return characters.length > QUESTION_CHARACTERS
-    ? `${characters.slice(0, QUESTION_CHARACTERS).join("")}…`
-    : line;
 }
 
 export const BUILT_DEVELOPER_SCREENS: ReadonlySet<DeveloperScreenName> = new Set(
@@ -390,7 +378,7 @@ export class ProductionDeveloperControl {
     return {
       view,
       fact,
-      question,
+      question: fact && question !== null ? runQuestion(fact, question) : question,
       answer,
       texts: new Map(
         texts.filter((entry): entry is readonly [string, string] => entry[1] !== null),
@@ -411,14 +399,18 @@ export class ProductionDeveloperControl {
   }
 
   async #lines(
-    entries: readonly { readonly key: string; readonly ref: string }[],
+    entries: readonly {
+      readonly key: string;
+      readonly ref: string;
+      readonly title: (text: string | null) => string | null;
+    }[],
   ): Promise<ReadonlyMap<string, string>> {
     const read = this.#options.question;
     if (!read) return new Map();
     const lines = await Promise.all(
-      entries.map(async ({ key, ref }) => {
+      entries.map(async ({ key, ref, title }) => {
         const text = await read(ref).catch(() => null);
-        return [key, text === null ? null : firstLine(text)] as const;
+        return [key, title(text)] as const;
       }),
     );
     return new Map(lines.filter((line): line is readonly [string, string] => line[1] !== null));
@@ -428,7 +420,9 @@ export class ProductionDeveloperControl {
     const before = earlierContext(context);
     return this.#lines(
       [...(before ? runsIn(before) : []), ...runsIn(context)].flatMap((run) =>
-        run.questionRef === null ? [] : [{ key: run.id, ref: run.questionRef }],
+        run.questionRef === null
+          ? []
+          : [{ key: run.id, ref: run.questionRef, title: (text) => runTopic(run, text) }],
       ),
     );
   }
@@ -437,7 +431,11 @@ export class ProductionDeveloperControl {
     return this.#lines(
       facts.usage.jobs
         .filter((job) => job.title === null)
-        .map((job) => ({ key: job.threadId, ref: job.briefRef })),
+        .map((job) => ({
+          key: job.threadId,
+          ref: job.briefRef,
+          title: (text) => (text === null ? null : firstLine(text)),
+        })),
     );
   }
 }
