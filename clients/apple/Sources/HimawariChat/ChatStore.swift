@@ -528,7 +528,6 @@ public final class ChatStore {
 
     func apply(_ push: ExecutionPush) async {
         guard !frozen, details[push.threadId] != nil || executions[push.runId] != nil else { return }
-        PressTrace.note("push status=\(push.runStatus) revision=\(push.runRevision) sequence=\(push.traceSequence)")
         if let merged = ExecutionMerge.appending(push, to: executions[push.runId], shownThrough: executionShownThrough[push.runId]) {
             if executions[push.runId] != merged { executions[push.runId] = merged }
         } else {

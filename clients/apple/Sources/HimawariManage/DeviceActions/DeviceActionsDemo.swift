@@ -26,11 +26,6 @@ public extension DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.handOver(runId: runId), handled: [], recent: [], policy: nil, permissions: [])
     }
 
-    func demoReloadPending() {
-        let reloaded = pending
-        pending = reloaded
-    }
-
     static var demoPermission: PermissionState { DeviceActionsDemo.permissions[0] }
     static var demoDeniedPermission: PermissionState { DeviceActionsDemo.permissions[2] }
 }

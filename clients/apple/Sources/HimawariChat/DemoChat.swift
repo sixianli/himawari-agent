@@ -328,17 +328,17 @@ public enum DemoChatFixtures {
             runs: [(handOverRunId, runStatus)],
             texts: ["text:m1": "帮我登录这个网站，看看有没有新消息"]
         )
-        state.executions[handOverRunId] = [handOverStep(change: 0, waiting: true)]
+        state.executions[handOverRunId] = [handOverStep(waiting: true)]
         return state
     }
 
-    private static func handOverStep(change: Int, waiting: Bool) -> ExecutionRecord {
-        ExecutionRecord(id: "h1", sequence: 1, itemId: "hand-over", kind: .tool, phase: waiting ? .waiting : .started, name: ProcessLine.browserToolName, occurredAt: todayAt(14, 48).addingTimeInterval(TimeInterval(9 + change)), activity: "请你接手：在手机上输入账号密码", activityIcon: "hand-stop", input: #"{"action":"hand_over","browser":"owner"}"#)
+    private static func handOverStep(waiting: Bool) -> ExecutionRecord {
+        ExecutionRecord(id: "h1", sequence: 1, itemId: "hand-over", kind: .tool, phase: waiting ? .waiting : .started, name: ProcessLine.browserToolName, occurredAt: todayAt(14, 48).addingTimeInterval(9), activity: "请你接手：在手机上输入账号密码", activityIcon: "hand-stop", input: #"{"action":"hand_over","browser":"owner"}"#)
     }
 
     @MainActor
-    public static func rewriteTheWaitingStep(in store: ChatStore, change: Int, waiting: Bool = true) {
-        store.executions[handOverRunId] = [handOverStep(change: change, waiting: waiting)]
+    public static func setHandOverStep(waiting: Bool, in store: ChatStore) {
+        store.executions[handOverRunId] = [handOverStep(waiting: waiting)]
     }
 
     public static let browsingRunId = "run:own:demo-browsing"

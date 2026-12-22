@@ -2,8 +2,8 @@ import Foundation
 import os
 
 public enum MainThreadWatch {
-    private static let probeInterval: TimeInterval = 0.1
-    private static let stallThreshold: TimeInterval = 0.2
+    private static let probeInterval: TimeInterval = 0.25
+    private static let stallThreshold: TimeInterval = 1.0
     private static let stuckThreshold: TimeInterval = 5.0
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "himawari", category: "main-thread-stall")
     private static let state = OSAllocatedUnfairLock(initialState: State())

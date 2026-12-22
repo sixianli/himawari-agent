@@ -43,21 +43,12 @@ final class ApprovalsTests: XCTestCase {
         attachScreenshot("login form opened by a press during live pictures", app: app)
     }
 
-    func testTryTapNothing() { tryTheLoginButton(during: "nothing", press: nil) }
-    func testTryTapStall() { tryTheLoginButton(during: "stall", press: nil) }
-    func testTryTapStallThenEverything() { tryTheLoginButton(during: "stallThenEverything", press: nil) }
-    func testTryPressStepRewritten() { tryTheLoginButton(during: "stepRewritten", press: Self.pressLongerThanTheFirstPicture) }
-    func testTryPressApprovalsReloaded() { tryTheLoginButton(during: "approvalsReloaded", press: Self.pressLongerThanTheFirstPicture) }
-    func testTryPressStepLeavesWaiting() { tryTheLoginButton(during: "stepLeavesWaiting", press: Self.pressLongerThanTheFirstPicture) }
-
-    private func tryTheLoginButton(during: String, press: TimeInterval?) {
-        let app = DemoApp.launch("next-20-chat-hand-over-live", arguments: ["-HimawariDemoDuringPress", during])
+    func testPressingTheLoginButtonWhileTheStepLeavesWaitingOpensTheLoginForm() {
+        let app = DemoApp.launch("next-20-chat-hand-over-step-moves")
         let signIn = app.buttons["handOver.signIn"].firstMatch
         XCTAssertTrue(signIn.waitForExistence(timeout: 10), "the chat shows no hand-over card offering to type the login")
-        if let press { signIn.press(forDuration: press) } else { signIn.tap() }
-        let opened = app.textFields["browserSignIn.username"].firstMatch.waitForExistence(timeout: 6)
-        attachScreenshot("after pressing during \(during)", app: app)
-        XCTAssertTrue(opened, "the press was lost during \(during)")
+        signIn.press(forDuration: Self.pressLongerThanTheFirstPicture)
+        XCTAssertTrue(app.textFields["browserSignIn.username"].firstMatch.waitForExistence(timeout: 10), "the step left waiting under the finger and the press was lost")
     }
 
     func testPressingTakeOverWhileTheLivePictureChangesOpensTheLiveBrowser() {

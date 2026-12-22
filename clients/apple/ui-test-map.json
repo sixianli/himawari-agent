@@ -96,6 +96,14 @@
       ]
     },
     {
+      "feature": "聊天里请你接手的卡：手指按着按钮时，上面那一行刚好离开“等你”又回来，这一下也算数",
+      "scenes": ["next-20-chat-hand-over-step-moves"],
+      "checks": "手指按住“输入账号密码”0.6 秒，按下 0.2 秒后那一步离开“等你”，再过 0.2 秒回到“等你”，松手后登录表单打开",
+      "tests": [
+        "HimawariUITests/ApprovalsTests/testPressingTheLoginButtonWhileTheStepLeavesWaitingOpensTheLoginForm"
+      ]
+    },
+    {
       "feature": "聊天里正在办事的一行：手指按着时浏览器刚好打开、旁边冒出网页小图，这一下也算数",
       "scenes": ["next-20-chat-browser-starts"],
       "checks": "打开时那一行没有小图；手指按住那一行 0.6 秒，按下 0.2 秒后小图出现，松手后这一轮的步骤页打开",
