@@ -2,10 +2,10 @@ import type {
   OwnerPreferenceAccent,
   OwnerPreferenceLocale,
   OwnerPreferences,
-  OwnerPreferenceTheme,
-  OwnerPreferenceThinkingLevel,
   OwnerPreferencesScope,
   OwnerPreferencesStorePort,
+  OwnerPreferenceTheme,
+  OwnerPreferenceThinkingLevel,
 } from "@himawari-agent/application";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";

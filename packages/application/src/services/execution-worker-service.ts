@@ -12,8 +12,8 @@ import {
 import type { AuthorizationStorePort } from "../ports/authorization.js";
 import type {
   CapabilityExecutionHandle,
-  CapabilityInvocationAuthorityPort,
   CapabilityExecutionHandleStorePort,
+  CapabilityInvocationAuthorityPort,
   CapabilityPort,
   CapabilityRegistryStorePort,
   CapabilityResourceCeiling,

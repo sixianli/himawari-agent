@@ -122,7 +122,12 @@ async function threadDetail(h: Harness, client: PairedClient, threadId: string) 
     }),
   );
   expect(response.statusCode, response.body).toBe(200);
-  return response.json() as { payload: { thread: { pinOrder: number | null; revision: number } } };
+  return response.json() as {
+    payload: {
+      thread: { pinOrder: number | null; revision: number; removalRevision: number };
+      messages: { messageId: string }[];
+    };
+  };
 }
 
 async function pin(
@@ -877,8 +882,15 @@ describe("[ADR-0375] 手机删聊天经设备通道", () => {
     await say(h, "message-1", "周五去大阪");
     expect((await read(h, client, "chat.deletion.days.read")).days).toMatchObject([{ rounds: 1 }]);
 
+    const shown = async () => {
+      const { thread, messages } = (await threadDetail(h, client, TALK)).payload;
+      return { removal: thread.removalRevision, said: messages.map((each) => each.messageId) };
+    };
+    expect(await shown()).toEqual({ removal: 0, said: ["message-1"] });
+
     expect((await gateway(h, client, remove())).statusCode).toBe(403);
     expect((await read(h, client, "chat.deletion.trash.read")).deletions).toEqual([]);
+    expect((await shown()).removal).toBe(0);
 
     const { challenge: nonce } = await challenge(h, client);
     const removed = await gateway(h, client, remove(), { nonce });
@@ -887,6 +899,9 @@ describe("[ADR-0375] 手机删聊天经设备通道", () => {
     expect((await read(h, client, "chat.deletion.trash.read")).deletions).toMatchObject([
       { deletionId: DELETION, threadId: TALK, rounds: 1 },
     ]);
+    const afterRemoval = await shown();
+    expect(afterRemoval).toEqual({ removal: expect.any(Number), said: [] });
+    expect(afterRemoval.removal).toBeGreaterThan(0);
 
     const restored = await gateway(
       h,
@@ -900,6 +915,15 @@ describe("[ADR-0375] 手机删聊天经设备通道", () => {
     expect(restored.statusCode, restored.body).toBe(200);
     expect((await read(h, client, "chat.deletion.trash.read")).deletions).toEqual([]);
     expect((await read(h, client, "chat.deletion.days.read")).days).toMatchObject([{ rounds: 1 }]);
+    const afterPutBack = await shown();
+    expect(afterPutBack.said).toEqual(["message-1"]);
+    expect(afterPutBack.removal).toBeGreaterThan(afterRemoval.removal);
+    const unpinned = (await threadDetail(h, client, TALK)).payload.thread;
+    const pinned = await gateway(h, client, await pin(h, client, TALK, unpinned.revision, 0));
+    expect(pinned.statusCode, pinned.body).toBe(200);
+    const moved = (await threadDetail(h, client, TALK)).payload.thread;
+    expect(moved.revision).toBeGreaterThan(unpinned.revision);
+    expect(moved.removalRevision).toBe(unpinned.removalRevision);
   });
 
   it("没有装配删聊天时这个操作不可用，不返回空的回收站", async () => {

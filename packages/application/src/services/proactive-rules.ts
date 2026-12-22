@@ -1,14 +1,13 @@
-import type { MailAmount, MoneyState } from "../rules/amount.js";
-import { RULE_IDS, type RuleRecord } from "../rules/rule-book.js";
-import { mailItemFacts } from "../rules/rule-book.js";
-import { RuleJudge } from "../rules/rule-judge.js";
-import { ruleRef } from "../rules/rule-ref.js";
 import type {
   ProactivePriority,
   ProactiveQuietPeriod,
   ProactiveResult,
 } from "../ports/proactive-checks.js";
 import type { ProactiveMail } from "../ports/proactive-sources.js";
+import type { MailAmount, MoneyState } from "../rules/amount.js";
+import { mailItemFacts, RULE_IDS, type RuleRecord } from "../rules/rule-book.js";
+import { RuleJudge } from "../rules/rule-judge.js";
+import { ruleRef } from "../rules/rule-ref.js";
 
 const JUDGE = new RuleJudge();
 

@@ -2,7 +2,9 @@ import {
   actionIntentFingerprint,
   actionIntentFingerprintMatches,
 } from "./action-intent-snapshot.js";
+
 export { actionIntentFingerprint } from "./action-intent-snapshot.js";
+
 import type {
   ActionIntent,
   ApprovalRequest,
@@ -14,7 +16,7 @@ import type {
   PermissionPolicy,
   PermissionPolicyRule,
 } from "../ports/authorization.js";
-import { PORT_ERROR_CODES, ApplicationPortError } from "../ports/common.js";
+import { ApplicationPortError, PORT_ERROR_CODES } from "../ports/common.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
 import { classificationRank } from "./model-visibility.js";
 

@@ -1,11 +1,11 @@
 import {
   ApplicationPortError,
-  PORT_ERROR_CODES,
   type CommandObservation,
   type CommandOutputPort,
   type CommandProfile,
   type CommandSandboxPort,
   type CommandSecretBinding,
+  PORT_ERROR_CODES,
 } from "../ports/index.js";
 import type { ClockPort } from "../ports/system.js";
 import type { CommandProfileService } from "./command-profile-service.js";

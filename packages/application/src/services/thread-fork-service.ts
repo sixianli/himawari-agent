@@ -1,8 +1,8 @@
 import {
+  type AgentId,
   createIdempotencyKey,
   createProductThread,
   createThreadId,
-  type AgentId,
   type OwnerId,
   type ProductAuthorityFence,
   type ThreadId,
@@ -10,8 +10,8 @@ import {
 } from "@himawari-agent/domain";
 import type { PayloadRef } from "../ports/common.js";
 import { ApplicationPortError, PORT_ERROR_CODES } from "../ports/common.js";
-import type { ThreadRepositoryPort } from "../ports/threads.js";
 import type { ClockPort } from "../ports/system.js";
+import type { ThreadRepositoryPort } from "../ports/threads.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
 
 export class ThreadForkService {

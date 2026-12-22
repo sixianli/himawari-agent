@@ -1,5 +1,5 @@
-import { DOMAIN_ERROR_CODES, DomainError } from "./errors.ts";
 import type { Agent } from "./entities.ts";
+import { DOMAIN_ERROR_CODES, DomainError } from "./errors.ts";
 import type { AgentId, AuthorityHolderId, AuthorityLeaseId, OwnerId } from "./identifiers.ts";
 
 export interface AgentAuthorityLease {

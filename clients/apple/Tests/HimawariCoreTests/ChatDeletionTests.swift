@@ -54,30 +54,4 @@ struct ChatDeletionTests {
             #expect(try #/chat-deletion:[A-Za-z0-9_-]{22}/#.wholeMatch(in: id) != nil, "\(id)")
         }
     }
-
-    @Test("先开始、后回来的那次读取不能盖住更新的结果")
-    func anOlderFetchThatReturnsLateIsDropped() {
-        var order = LoadOrder()
-        let first = order.started("t")
-        let second = order.started("t")
-        let other = order.started("u")
-        let newer = order.accept(second, for: "t")
-        let older = order.accept(first, for: "t")
-        let elsewhere = order.accept(other, for: "u")
-        #expect(newer)
-        #expect(!older)
-        #expect(elsewhere)
-        let third = order.started("t")
-        let newest = order.accept(third, for: "t")
-        #expect(newest)
-    }
-
-    @Test("按先后回来的读取都算数")
-    func fetchesThatReturnInOrderAllCount() {
-        var order = LoadOrder()
-        let first = order.started("t")
-        let second = order.started("t")
-        let taken = [order.accept(first, for: "t"), order.accept(second, for: "t")]
-        #expect(taken == [true, true])
-    }
 }

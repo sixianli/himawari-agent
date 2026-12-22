@@ -1,13 +1,13 @@
 import {
   ApplicationPortError,
   HOST_FILE_ERROR_CODES,
-  PORT_ERROR_CODES,
+  type HostDirectoryGrant,
   type HostFileDisclosurePort,
   type HostFilePlatformPort,
   type HostFileStatePort,
-  type HostDirectoryGrant,
-  type ResolvedHostFileReadTarget,
   type PayloadRef,
+  PORT_ERROR_CODES,
+  type ResolvedHostFileReadTarget,
 } from "../ports/index.js";
 import type { ClockPort } from "../ports/system.js";
 import { normalizeRelativePath } from "./file-operation-service.js";

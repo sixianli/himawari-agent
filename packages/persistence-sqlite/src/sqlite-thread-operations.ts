@@ -71,6 +71,7 @@ interface ThreadRow {
   readonly pinOrder: number | null;
   readonly answerLocale: ProductThread["answerLocale"];
   readonly messageWatermark: number;
+  readonly removalRevision: number;
   readonly archivedAt: string | null;
   readonly origin: string;
   readonly createdAt: string;
@@ -155,7 +156,8 @@ interface ThreadGatewayEventRow {
 const THREAD_SELECT = `SELECT id, owner_id AS ownerId, agent_id AS agentId, revision, status,
   title_ref AS titleRef, title_source AS titleSource, title_revision AS titleRevision,
   pin_order AS pinOrder, answer_locale AS answerLocale,
-  message_watermark AS messageWatermark, archived_at AS archivedAt, origin,
+  message_watermark AS messageWatermark, removal_revision AS removalRevision,
+  archived_at AS archivedAt, origin,
   created_at AS createdAt, updated_at AS updatedAt FROM threads`;
 
 const MESSAGE_SELECT = `SELECT id, owner_id AS ownerId, agent_id AS agentId,
@@ -406,6 +408,7 @@ export class SqliteThreadOperations {
       pinOrder: row.pinOrder,
       answerLocale: row.answerLocale,
       messageWatermark: row.messageWatermark,
+      ...(row.removalRevision > 0 ? { removalRevision: row.removalRevision } : {}),
       lineage: this.lineage(row.id),
       ...(row.origin === "think" ? { origin: "think" as const } : {}),
       createdAt: row.createdAt,

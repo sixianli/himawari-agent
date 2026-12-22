@@ -1,15 +1,15 @@
 import {
-  createIdempotencyKey,
   type AgentId,
+  createIdempotencyKey,
   type OwnerId,
   type ProductAuthorityFence,
   type ThreadId,
 } from "@himawari-agent/domain";
-import { ApplicationPortError, PORT_ERROR_CODES, type PayloadRef } from "../ports/common.js";
+import { ApplicationPortError, type PayloadRef, PORT_ERROR_CODES } from "../ports/common.js";
 import type { GatewayAuthenticationContext } from "../ports/gateway.js";
 import type { RecentAuthenticationGuardPort } from "../ports/recent-authentication.js";
-import type { ThreadRepositoryPort, ThreadTaskResolution } from "../ports/threads.js";
 import type { ClockPort } from "../ports/system.js";
+import type { ThreadRepositoryPort, ThreadTaskResolution } from "../ports/threads.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
 
 export interface ThreadDeletionCoordinationServiceDependencies {

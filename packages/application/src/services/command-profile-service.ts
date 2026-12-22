@@ -1,4 +1,4 @@
-import { ApplicationPortError, PORT_ERROR_CODES, type CommandProfile } from "../ports/index.js";
+import { ApplicationPortError, type CommandProfile, PORT_ERROR_CODES } from "../ports/index.js";
 
 const ALLOWED_EXECUTABLES = new Set(["git", "node", "npm"]);
 const READ_ONLY_GIT_SUBCOMMANDS = new Set(["diff", "log", "rev-parse", "show", "status"]);

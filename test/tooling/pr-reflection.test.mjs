@@ -65,6 +65,7 @@ function check(api) {
       env: {
         ...process.env,
         GITHUB_API_URL: api,
+        INCIDENT_RUNS_RETRY_DELAYS_MS: "1,1,1,1",
         GITHUB_REPOSITORY: "owner/name",
         GITHUB_EVENT_PATH: event,
         PR_REFLECTION_AGGREGATE_JOB: "ci/required",
@@ -139,10 +140,10 @@ describe("a PR whose CI went red twice needs a written reflection before it merg
     expect(result.stderr).not.toContain("PR_REFLECTION_RUN_MISSING");
   });
 
-  it("passes one red run, and does not count runs where only ci/required failed", async () => {
+  it("passes one red run, and does not count draft rounds or runs where only ci/required failed", async () => {
     const { api } = await github({
       body: "",
-      runs: [red(21), red(23, ["ci/required"]), red(24, ["ci/required"])],
+      runs: [red(21), red(23, ["ci/required"]), red(24, ["ci/draft"]), red(25, ["ci/draft"])],
     });
     const result = await check(api);
     expect(result.status).toBe(0);
@@ -162,8 +163,9 @@ describe("a PR whose CI went red twice needs a written reflection before it merg
 
   it("CI runs it in ci/required on pull requests, skipping the job by its real name", () => {
     const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
-    const job = workflow.match(/\n {4}name: (ci\/required)\n/)?.[1];
-    expect(job).toBe("ci/required");
+    const [, draft, job] =
+      workflow.match(/\n {4}name: \$\{\{ .*draft == true && '([^']+)' \|\| '([^']+)' \}\}\n/) ?? [];
+    expect([draft, job]).toEqual(["ci/draft", "ci/required"]);
     expect(workflow).toContain(`PR_REFLECTION_AGGREGATE_JOB: ${job}`);
     expect(workflow).toContain(
       'run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then node scripts/check-pr-reflection.mjs; fi',

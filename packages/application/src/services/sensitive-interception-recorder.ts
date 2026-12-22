@@ -128,9 +128,7 @@ export class SensitiveInterceptionRecorder {
         } catch (error) {
           try {
             this.#options.onWriteFailed?.(error);
-          } catch {
-            continue;
-          }
+          } catch {}
         }
       }
     }

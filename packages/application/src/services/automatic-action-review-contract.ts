@@ -1,7 +1,7 @@
 import type {
   AutomaticReviewDecision,
-  AutomaticReviewRequest,
   AutomaticReviewDelegation,
+  AutomaticReviewRequest,
 } from "../ports/automatic-action-review.js";
 export function automaticReviewDelegationCovers(
   delegation: AutomaticReviewDelegation,

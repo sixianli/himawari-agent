@@ -1,8 +1,8 @@
 import {
   ApplicationPortError,
   PORT_ERROR_CODES,
-  type WorkspaceFileObservation,
   type WorkspaceControlledWrite,
+  type WorkspaceFileObservation,
   type WorkspacePlatformPort,
   type WorkspaceSnapshot,
   type WorkspaceStatePort,
