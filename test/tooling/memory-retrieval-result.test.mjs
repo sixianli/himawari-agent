@@ -6,12 +6,12 @@ const dataset = {
   queries: [
     { id: "r01", text: "林峰是谁？", expected: ["colleague-lin"], kind: "direct" },
     { id: "r02", text: "周岚是我什么人", expected: ["colleague-zhou"], kind: "direct" },
-    { id: "n01", text: "今天天气怎么样", expected: [], kind: "none" },
+    { id: "n01", text: "今天天气怎么样", expected: [], kind: "unrelated" },
   ],
 };
 
 describe("记忆检索题集交出的每题结果", () => {
-  it("每题带上问句当说明，没找对的写明该找哪条、实际找回了什么", () => {
+  it("每题带上问句当说明和它属于哪一种，没找对的写明该找哪条、实际找回了什么", () => {
     const questions = retrievalQuestions(
       {
         questions: [
@@ -36,12 +36,14 @@ describe("记忆检索题集交出的每题结果", () => {
         sha256: questionSha256(dataset.queries[0]),
         ok: true,
         title: "林峰是谁？",
+        kind: "direct",
       },
       {
         id: "evals/memory-retrieval/dataset.json#r02",
         sha256: questionSha256(dataset.queries[1]),
         ok: false,
         title: "周岚是我什么人",
+        kind: "direct",
         reason: "该找回 colleague-zhou，实际找回 colleague-lin、trip-osaka",
       },
       {
@@ -49,6 +51,7 @@ describe("记忆检索题集交出的每题结果", () => {
         sha256: questionSha256(dataset.queries[2]),
         ok: false,
         title: "今天天气怎么样",
+        kind: "unrelated",
         reason: "不该找回任何记忆，实际找回 trip-osaka",
       },
     ]);
