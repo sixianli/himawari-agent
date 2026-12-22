@@ -392,7 +392,8 @@ final class AnswerCodeView: UIView, UIGestureRecognizerDelegate {
         button.accessibilityLabel = L.text("chat.copyCode")
         button.addTarget(self, action: #selector(copyTapped), for: .touchUpInside)
         addSubview(button)
-        let press = UILongPressGestureRecognizer(target: self, action: #selector(pressed(_:)))
+        let press = LiftPressRecognizer(target: self, action: #selector(pressed(_:)))
+        press.pressing = { [weak self] in self?.shrink($0) }
         press.minimumPressDuration = DesignTokens.Chat.liftPressSeconds
         press.delegate = self
         addGestureRecognizer(press)
@@ -442,11 +443,27 @@ final class AnswerCodeView: UIView, UIGestureRecognizerDelegate {
         return true
     }
 
+    private var restingFrame: CGRect {
+        let inParent = CGRect(x: center.x - bounds.width / 2, y: center.y - bounds.height / 2, width: bounds.width, height: bounds.height)
+        return superview?.convert(inParent, to: nil) ?? inParent
+    }
+
+    private func shrink(_ pressing: Bool) {
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        let scale: CGFloat = pressing ? LiftPress.scale(of: bounds.size, shrink: DesignTokens.Chat.liftPressShrink) : 1
+        let seconds: CGFloat = pressing ? DesignTokens.Chat.liftPressSeconds - DesignTokens.Chat.liftPressDelay : DesignTokens.Chat.liftCloseSeconds
+        let delay: CGFloat = pressing ? DesignTokens.Chat.liftPressDelay : 0
+        UIView.animate(withDuration: TimeInterval(seconds), delay: TimeInterval(delay), options: [.curveEaseOut, .allowUserInteraction, .beginFromCurrentState]) {
+            self.transform = CGAffineTransform(scaleX: scale, y: scale)
+        }
+    }
+
     @objc private func pressed(_ press: UILongPressGestureRecognizer) {
         guard press.state == .began, let actions = menu(box.source) else { return }
         #if DEBUG
         LiftTiming.shared.pressed()
         #endif
+        Haptics.shared.report(.messageLifted)
         let picture = UIGraphicsImageRenderer(bounds: bounds).image { _ in
             drawHierarchy(in: bounds, afterScreenUpdates: false)
         }
@@ -455,8 +472,7 @@ final class AnswerCodeView: UIView, UIGestureRecognizerDelegate {
             .resizable()
             .clipShape(shape)
             .accessibilityLabel(Text(box.source))
-        Haptics.shared.report(.messageLifted)
-        lift(LiftedMessage(bubble: AnyView(bubble), frame: convert(bounds, to: nil), pressedY: press.location(in: self).y, trailing: false, actions: actions))
+        lift(LiftedMessage(bubble: AnyView(bubble), frame: restingFrame, pressedY: press.location(in: self).y, trailing: false, actions: actions))
     }
 }
 
