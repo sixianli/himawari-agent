@@ -191,21 +191,6 @@ describe("a page that answers late or never", () => {
   );
 
   it(
-    "[I-261222-2kpb] tells the model the phone still shows the browser when a page never opened",
-    async () => {
-      const failure = await use(
-        call("call:never-opened", { action: "open", url: `${SITE}/never` }),
-        browserTools({ navigationTimeoutMs: PAGE_WAIT_MS }),
-      ).catch((error: unknown) => error);
-      expect(failure).toMatchObject({
-        code: "BROWSER_NAVIGATION_FAILED",
-        note: expect.stringContaining("用户在手机上的 Himawari 里能看到它的实时画面"),
-      });
-    },
-    CALL_MS,
-  );
-
-  it(
     "[I-261220-qou7] reads a page although a frame inside it never answers",
     async () => {
       const opened = await step({ action: "open", url: `${SITE}/framed` });
@@ -274,6 +259,21 @@ describe("a page that answers late or never", () => {
       expect(pressed.value).toMatchObject({
         unfinished: expect.stringMatching(/errands\.invalid no response/),
         note: expect.stringMatching(/不要重做/),
+      });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261222-2kpb] tells the model the phone still shows the browser when a page never opened",
+    async () => {
+      const failure = await use(
+        call("call:never-opened", { action: "open", url: `${SITE}/never` }),
+        browserTools({ navigationTimeoutMs: PAGE_WAIT_MS }),
+      ).catch((error: unknown) => error);
+      expect(failure).toMatchObject({
+        code: "BROWSER_NAVIGATION_FAILED",
+        note: expect.stringContaining("用户在手机上的 Himawari 里能看到它的实时画面"),
       });
     },
     CALL_MS,
