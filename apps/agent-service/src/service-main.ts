@@ -4029,6 +4029,12 @@ export async function startTenantRuntime(
         ...(modelComposition.composition.generateTitle
           ? { generateTitle: modelComposition.composition.generateTitle }
           : {}),
+        onIdleCompaction: (observation) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "compaction.idle",
+            ...observation,
+          }),
         onCacheKeepaliveFailure: (error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
