@@ -1,5 +1,12 @@
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -264,6 +271,34 @@ describe("开机前关掉 Spotlight 索引", () => {
   });
 });
 
+describe("[I-261130-ltnr] 每个跑 e2e.sh 的 Mac 作业都先关 Spotlight 索引", () => {
+  const directory = path.join(repositoryRoot, ".github/workflows");
+  const jobs = readdirSync(directory)
+    .filter((name) => /\.ya?ml$/u.test(name))
+    .flatMap((name) => {
+      const workflow = parseDocument(readFileSync(path.join(directory, name), "utf8")).toJS();
+      return Object.entries(workflow.jobs ?? {}).map(([id, job]) => ({
+        job: `${name}#${id}`,
+        runs: (job.steps ?? []).map((step) => String(step.run ?? "")),
+      }));
+    })
+    .filter(({ runs }) => runs.some((run) => run.includes("clients/apple/scripts/e2e.sh")));
+
+  it("覆盖到合并前检查和出包两条路", () => {
+    expect(jobs.map(({ job }) => job)).toEqual(expect.arrayContaining(["apple.yml#iphone"]));
+  });
+
+  it.each(jobs)(
+    "$job 关索引排在开模拟器和编译之前（出包运行 50676124171、50888864233 漏了这一步）",
+    ({ runs }) => {
+      const off = runs.findIndex((run) => run === "clients/apple/scripts/spotlight-off.sh");
+      const busy = runs.findIndex((run) => /simctl boot|xcodebuild build|e2e\.sh/u.test(run));
+      expect(off).toBeGreaterThanOrEqual(0);
+      expect(off).toBeLessThan(busy);
+    },
+  );
+});
+
 describe("apple.yml 在模拟器上开测之前先等机器安静", () => {
   const workflow = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
   const steps = parseDocument(workflow).toJS().jobs.iphone.steps;
@@ -345,11 +380,8 @@ describe("卡顿同一时段金丝雀有没有变慢", () => {
   });
 });
 
-describe("e2e.sh 起好后端（含浏览器）以后、开测之前等机器安静，出包工作流也走这一步", () => {
+describe("e2e.sh 起好后端（含浏览器）以后、开测之前等机器安静", () => {
   const e2e = readFileSync(path.join(scripts, "e2e.sh"), "utf8");
-  const testflight = parseDocument(
-    readFileSync(path.join(repositoryRoot, ".github/workflows/testflight.yml"), "utf8"),
-  ).toJS().jobs.upload.steps;
 
   it("[I-261216-t02m] 在编译和后端就绪之后、test-without-building 之前，不分谁编的 App 都等一次", () => {
     const settles = e2e.split('"$here/wait-host-settled.sh"').length - 1;
@@ -360,9 +392,5 @@ describe("e2e.sh 起好后端（含浏览器）以后、开测之前等机器安
     expect(settle).toBeLessThan(e2e.indexOf("test-without-building"));
     const lineStart = e2e.lastIndexOf("\n", settle) + 1;
     expect(e2e.slice(lineStart, settle)).toBe("");
-  });
-
-  it("出包工作流的 Mac 作业跑的就是这个 e2e.sh", () => {
-    expect(testflight.some((each) => each.run === "clients/apple/scripts/e2e.sh")).toBe(true);
   });
 });

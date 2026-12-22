@@ -1,0 +1,94 @@
+name: Voice front measure
+on:
+  workflow_dispatch:
+    inputs:
+      work:
+        description: connect 只量接通要多久；talk 打全部测试电话
+        required: true
+        type: choice
+        options:
+          - connect
+          - talk
+      gpu_minutes:
+        description: 这一次最多用多少分钟显卡（到了就停）
+        required: true
+        type: string
+      trials:
+        description: connect 量几次
+        required: false
+        type: string
+        default: "1"
+      gap_minutes:
+        description: connect 每两次之间隔几分钟
+        required: false
+        type: string
+        default: "0"
+      only:
+        description: talk 只打这些电话（逗号分隔的编号，留空打全部）
+        required: false
+        type: string
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: voice-front-measure
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  measure:
+    name: voice-front/measure
+    if: ${{ github.repository == 'sixianli/himawari-agent' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    env:
+      OUT: ${{ github.workspace }}/.ci-output/voice-front
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - name: 没有 Modal 凭据就在这里停
+        run: |
+          [ -n "$MODAL_TOKEN_ID" ] && [ -n "$MODAL_TOKEN_SECRET" ] || { echo "::error::仓库还没有 MODAL_TOKEN_ID 和 MODAL_TOKEN_SECRET 两个密钥"; exit 1; }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: 安装固定版本的工具
+        run: |
+          python3 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/pip" install --quiet -r scripts/voice-front/requirements.txt
+          echo "$RUNNER_TEMP/python/bin" >> "$GITHUB_PATH"
+      - name: 不花钱的自检
+        run: |
+          python scripts/voice-front/test_voice_front.py
+          python scripts/voice-front/test_call.py
+      - name: 部署，并把模型放进 Modal 的存储（只用处理器）
+        working-directory: scripts/voice-front
+        run: |
+          modal deploy front_app.py
+          python measure.py prepare --out "$OUT"
+      - name: 用显卡量
+        working-directory: scripts/voice-front
+        env:
+          WORK: ${{ inputs.work }}
+          GPU_MINUTES: ${{ inputs.gpu_minutes }}
+          TRIALS: ${{ inputs.trials }}
+          GAP_MINUTES: ${{ inputs.gap_minutes }}
+          ONLY: ${{ inputs.only }}
+        run: |
+          python measure.py "$WORK" --out "$OUT" --cache "$RUNNER_TEMP/speech" \
+            --gpu-minutes "$GPU_MINUTES" --trials "$TRIALS" --gap-minutes "$GAP_MINUTES" --only "$ONLY"
+      - name: 算分
+        if: ${{ always() }}
+        working-directory: scripts/voice-front
+        run: python measure.py score --out "$OUT" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: 留下成绩和录音（只有合成语音，没有用户数据）
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: voice-front-${{ github.run_id }}
+          path: .ci-output/voice-front
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
