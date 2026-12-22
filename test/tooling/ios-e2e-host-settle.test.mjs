@@ -280,6 +280,9 @@ describe("[I-261130-ltnr] 每个跑 e2e.sh 的 Mac 作业都先关 Spotlight 索
       return Object.entries(workflow.jobs ?? {}).map(([id, job]) => ({
         job: `${name}#${id}`,
         runs: (job.steps ?? []).map((step) => String(step.run ?? "")),
+        spotlightLimits: (job.steps ?? [])
+          .filter((step) => String(step.run ?? "").includes("spotlight-off.sh"))
+          .map((step) => step["timeout-minutes"] ?? Number.POSITIVE_INFINITY),
       }));
     })
     .filter(({ runs }) => runs.some((run) => run.includes("clients/apple/scripts/e2e.sh")));
@@ -295,6 +298,14 @@ describe("[I-261130-ltnr] 每个跑 e2e.sh 的 Mac 作业都先关 Spotlight 索
       const busy = runs.findIndex((run) => /simctl boot|xcodebuild build|e2e\.sh/u.test(run));
       expect(off).toBeGreaterThanOrEqual(0);
       expect(off).toBeLessThan(busy);
+    },
+  );
+
+  it.each(jobs)(
+    "$job 给关索引至少 5 分钟（运行 50980166039 关了 61 秒，1 分钟的时限把已经关成功的作业判失败）",
+    ({ spotlightLimits }) => {
+      expect(spotlightLimits.length).toBeGreaterThan(0);
+      for (const limit of spotlightLimits) expect(limit).toBeGreaterThanOrEqual(5);
     },
   );
 });
