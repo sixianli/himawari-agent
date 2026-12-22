@@ -647,10 +647,11 @@
     {
       "feature": "长按任何消息都浮起到同一层、出同一个菜单：长回答原大浮起、能滑到底；短回答、你自己的话、代码框同样浮起；点一下不浮起",
       "scenes": ["next-17-chat-long-answer"],
-      "checks": "40 行的回答长按第 20 行，浮起后字高不小于原来的 0.98 倍，往上滑能看到第 40 行完整地在菜单上方，点空白处放下；短回答、你的问题、代码框长按都出 chat.lift.menu 和 chat.lift.bubble，菜单不盖住消息，短消息原地浮起；点一下回答不出菜单；弹菜单时后面的聊天列表一次都不重算；从消息上滑走时手指没抬起消息就先松开",
+      "checks": "40 行的回答长按第 20 行，浮起后字高不小于原来的 0.98 倍，往上滑能看到第 40 行完整地在菜单上方，点空白处放下；短回答、你的问题、代码框长按都出 chat.lift.menu 和 chat.lift.bubble，菜单不盖住消息，短消息原地浮起；点一下回答不出菜单；弹菜单时后面的聊天列表一次都不重算；从消息上滑走时手指没抬起消息就先松开；聊天文字选了衬线、调大两档时，长按回答，浮起后宽高和原来相差不超过 1 点（字体、字号都没变回默认）；长按你自己的话，浮起的字比默认字号时高 1.1 倍以上，并且不超出原来的气泡",
       "tests": [
         "HimawariUITests/ChatMessageMenuTests/testLongPressingAVeryLongAnswerLiftsItAtFullSizeAndItScrollsToTheEnd",
         "HimawariUITests/ChatMessageMenuTests/testAShortAnswerYourOwnMessageAndACodeBlockAllLiftIntoTheSameLayerAndMenu",
+        "HimawariUITests/ChatMessageMenuTests/testALiftedMessageKeepsTheChatFontAndSizeYouChose",
         "HimawariUITests/ChatMessageMenuTests/testATapOnAMessageDoesNotLiftIt",
         "HimawariUITests/ChatMessageMenuTests/testOpeningTheLongPressMenuNeverRebuildsTheChatBehindIt",
         "HimawariUITests/ChatMessageMenuTests/testAFingerThatMovesAwayLetsTheMessageGoWhileItIsStillDown"

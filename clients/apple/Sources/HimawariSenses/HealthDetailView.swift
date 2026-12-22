@@ -369,6 +369,7 @@ struct HealthFallbackPage: View {
                 if fallback.asOf != nil {
                     Section {
                         Button(L.text("health.copyDelete"), role: .destructive) { confirming = true }
+                            .foregroundStyle(Color.hmDanger)
                             .disabled(model.working == .health)
                             .accessibilityIdentifier("health.copyDelete")
                     } footer: {

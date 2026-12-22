@@ -98,6 +98,6 @@ Andy 2026-12-22 14:27 JST 已在语音里同意（原话：“输入框那个设
 ## 后果
 
 - 写到一半想改用嘴说，要用键盘自带的听写；第三方键盘有没有、在哪，由那个键盘决定。
-- 声波要按真实音量动，`ChatVoiceInput` 要多给一个音量读数，声波要跟着最后一个字，输入框可能要从系统的 `TextField` 换成能读出光标位置的 `UITextView`。
+- 声波要按真实音量动，`ChatVoiceInput` 多给了一个音量读数。输入框仍是系统的 `TextField`；听写时上面盖一层只读的字，四根竖条画在最后一个字后面（`clients/apple/Sources/HimawariChat/DictationWords.swift`）。
 - 编码时一起改 ADR 0352 第 7 条、[界面设计规范](../ui-ux-design-guide.md)里输入条的说法和 `tokens.json` 的尺寸；字体改动 PR 1456 也碰输入框，编码前先看它合没合。
-- Mac 的输入条不在这次范围里。
+- Mac 菜单栏的快速输入条和 Mac 主窗口的聊天输入框都不在这次范围里，样子不变；提示语和 iPhone 共用一句，会跟着变成“发消息”。
