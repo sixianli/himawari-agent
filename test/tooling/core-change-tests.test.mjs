@@ -254,10 +254,10 @@ describe("importGraph", () => {
       put("packages/a/src/unused.ts", "export const g = 2;\n");
       put("test/a.test.ts", 'import { f } from "@x/a";\nimport "vitest";\n');
       const reached = importGraph(root)("test/a.test.ts");
-      expect([...reached].sort()).toEqual([
-        "packages/a/src/f.ts",
-        "packages/a/src/index.ts",
-        "test/a.test.ts",
+      expect([...reached]).toEqual([
+        ["test/a.test.ts", 0],
+        ["packages/a/src/index.ts", 1],
+        ["packages/a/src/f.ts", 2],
       ]);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -279,7 +279,7 @@ describe("judgeCoreChanges narrowing", () => {
       ],
       tests: ["t/a.test.ts", "t/b.test.ts"],
       declared: new Map(),
-      reaches: (test, file) => test === "t/a.test.ts" && file === "src/x.ts",
+      reach: (test) => new Map([[test === "t/a.test.ts" ? "src/x.ts" : "src/z.ts", 1]]),
       runTests: (files, options) => {
         runs.push([files, options?.stopAtFirstFailure === true]);
         return passed;
@@ -315,6 +315,50 @@ describe("judgeCoreChanges narrowing", () => {
     );
     const green = judge(baseline);
     expect(green.errors).toEqual([
+      "CORE_CHANGE_UNTESTED src/x.ts reverted, yet every test this PR changed still passes",
+    ]);
+  });
+
+  const far = Array.from({ length: 20 }, (_, index) => `t/far-${index}.test.ts`);
+  const reachOf = (test) =>
+    new Map([
+      ["src/x.ts", test === "t/near.test.ts" ? 1 : 3],
+      ...Array.from({ length: test === "t/small.test.ts" ? 1 : 5 }, (_, n) => [`src/${n}.ts`, 2]),
+    ]);
+  const judgeMany = (red) => {
+    const runs = [];
+    const tests = [...far, "t/small.test.ts", "t/near.test.ts"];
+    const outcomes = (failing) =>
+      new Map(tests.map((test) => [`${test}::works`, failing(test) ? "failed" : "passed"]));
+    const result = judgeCoreChanges({
+      changes: [{ file: "src/x.ts", before: "export const x = 1;", after: "export const x = 2;" }],
+      tests,
+      declared: new Map(),
+      reach: reachOf,
+      runTests: (files, options) => {
+        if (!options?.stopAtFirstFailure) return outcomes(() => false);
+        runs.push(files);
+        return outcomes((test) => files.includes(test) && test === red);
+      },
+      swap: (_change, run) => run(),
+    });
+    return { runs, tests, result };
+  };
+
+  it("asks the tests closest to the undone file first and stops once one turns red", () => {
+    const { runs, result } = judgeMany("t/near.test.ts");
+    expect(runs).toHaveLength(1);
+    expect(runs[0].slice(0, 2)).toEqual(["t/near.test.ts", "t/small.test.ts"]);
+    expect(result.errors).toEqual([]);
+  });
+
+  it("REVERSE: still reaches a far test that turns red, and calls the file untested only after every related test ran", () => {
+    const last = judgeMany("t/far-19.test.ts");
+    expect(last.runs.length).toBeGreaterThan(1);
+    expect(last.result.errors).toEqual([]);
+    const none = judgeMany(undefined);
+    expect(none.runs.flat().sort()).toEqual([...none.tests].sort());
+    expect(none.result.errors).toEqual([
       "CORE_CHANGE_UNTESTED src/x.ts reverted, yet every test this PR changed still passes",
     ]);
   });
