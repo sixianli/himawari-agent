@@ -68,7 +68,7 @@ public struct ChatView: View {
     @State private var transcriptJump: TranscriptJump?
     @State private var safari: SafariLink?
     @State private var viewing: FileViewerSession?
-    @State private var lifted: LiftedMessage?
+    @State private var lift = LiftBoard()
     #endif
 
     private let explainSpoken: ((ThreadMessage) -> AnyView)?
@@ -106,7 +106,7 @@ public struct ChatView: View {
                 .environment(\.chatPreparingProblem, { [store] messageId in store.preparingProblems[messageId].map { Self.describe($0) } })
                 .environment(\.chatFilePreview, { [store] file in await store.previewCopy(of: file) })
                 #if os(iOS)
-                .environment(\.liftMessage, { lifted = $0 })
+                .environment(\.liftBoard, lift)
                 #endif
             if showsEmptyFlower {
                 EmptyChatFlower()
@@ -121,12 +121,12 @@ public struct ChatView: View {
             E2ETimingProbe()
                 .allowsHitTesting(false)
             #endif
+            #if DEBUG && os(iOS)
+            LiftTimingProbe()
+                .allowsHitTesting(false)
+            #endif
             #if os(iOS)
-            if let lifted {
-                MessageLiftLayer(lifted: lifted) { self.lifted = nil }
-                    .id(lifted.id)
-                    .transition(.opacity)
-            }
+            MessageLiftHost(board: lift)
             #endif
         }
         #if os(iOS)

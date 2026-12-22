@@ -193,6 +193,44 @@ final class ChatMessageMenuTests: XCTestCase {
         app.terminate()
     }
 
+    func testOpeningTheLongPressMenuNeverRebuildsTheChatBehindIt() {
+        for (scene, text) in [("04-chat", "8:50 出门"), ("next-17-chat-long-answer", "第20站")] {
+            let app = DemoApp.launch(scene, arguments: ["-himawari.lift.timing", "1"])
+            let target = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+            XCTAssertTrue(target.waitForExistence(timeout: 10), "\(text) is not on screen in \(scene)")
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { target.isHittable }, "\(text) cannot be touched in \(scene)")
+            let menu = app.descendants(matching: .any)["chat.lift.menu"].firstMatch
+            let probe = app.descendants(matching: .any)["chat.lift.timing"].firstMatch
+            var openings: [String] = []
+            for count in 1...3 {
+                XCTAssertTrue(DemoApp.longPress(target, for: 1, until: menu), "press \(count) on \(text) in \(scene) did not open its menu")
+                XCTAssertTrue(DemoApp.waitUntil(timeout: 5) {
+                    openings = ((probe.value as? String) ?? "").split(separator: "\n").map(String.init)
+                    return openings.count >= count
+                }, "press \(count) in \(scene) was not timed: \(openings)")
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)).tap()
+                XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !menu.exists }, "the menu in \(scene) did not close")
+            }
+            print("UI_LIFT_OPENING \(scene) \(openings.joined(separator: "; "))")
+            XCTAssertTrue(openings.allSatisfy { $0.hasPrefix("rebuilds=0 ") }, "opening the long-press menu rebuilt the chat behind it in \(scene), which holds up the haptic and the first frame: \(openings)")
+            app.terminate()
+        }
+    }
+
+    func testAFingerThatMovesAwayLetsTheMessageGoWhileItIsStillDown() {
+        let app = DemoApp.launch("04-chat", arguments: ["-himawari.lift.timing", "1"])
+        let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门")).firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 10), "the short answer is not on screen")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { answer.isHittable }, "the short answer cannot be touched")
+        let moved = app.descendants(matching: .any)["chat.lift.moved"].firstMatch
+        XCTAssertEqual(moved.value as? String, "0")
+        let start = answer.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 60)), withVelocity: .slow, thenHoldForDuration: 1)
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { moved.value as? String == "1" }, "a finger that scrolled away kept the message pressed until it left the screen")
+        XCTAssertFalse(app.descendants(matching: .any)["chat.lift.menu"].firstMatch.exists, "scrolling from a message opened its long-press menu")
+        app.terminate()
+    }
+
     func testATapOnAMessageDoesNotLiftIt() {
         let app = DemoApp.launch("04-chat")
         let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门")).firstMatch
