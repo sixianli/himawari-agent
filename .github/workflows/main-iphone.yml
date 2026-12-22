@@ -6,14 +6,39 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: main-iphone-${{ github.ref }}
+  group: main-iphone-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
 defaults:
   run:
     shell: bash
 jobs:
+  start:
+    name: main-iphone/start
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    outputs:
+      go: ${{ steps.turn.outputs.go }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 前面有一轮还没跑完（包括在等 GitHub 补 Mac 的）就不开新的一轮，它跑完会接着测最新的 main
+        id: turn
+        if: ${{ github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/main-iphone-turns.mjs start
   plan:
     name: main-iphone/plan
+    needs: start
+    if: ${{ !cancelled() && needs.start.outputs.go != 'false' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     outputs:
@@ -236,6 +261,8 @@ jobs:
       contents: read
       actions: read
       checks: read
+    outputs:
+      waiting: ${{ steps.settle.outputs.waiting }}
     env:
       PLAN: ${{ needs.plan.outputs.plan }}
     steps:
@@ -259,9 +286,30 @@ jobs:
           path: ${{ runner.temp }}/results
           pattern: "{part-*,rerun,located}"
       - name: 记下这一轮：全绿、时好时坏还是真坏；真坏且只改了 App 的自动开撤回 PR，并在弄坏它的 PR 上留言
+        id: settle
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           ROUND_STARTED_AT: ${{ needs.plan.outputs.started }}
         run: |
           mkdir -p "$RUNNER_TEMP/results"
           node scripts/ci/main-iphone-settle.mjs "$RUNNER_TEMP/results"
+  next:
+    name: main-iphone/next
+    needs: [start, plan, build, parts, rerun, locate, verdict]
+    if: ${{ always() && github.ref == 'refs/heads/main' && needs.start.outputs.go != 'false' && needs.verdict.outputs.waiting != 'true' && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 这一轮期间又有合并，就接着测最新的 main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/main-iphone-turns.mjs next

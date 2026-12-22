@@ -26,7 +26,7 @@ async function run({
   subscriptions = [],
   refuse = [],
   tokenStatus = "active",
-  extra = [],
+  lists = {},
   accountToken = false,
   mode = "check",
   scripts = [],
@@ -37,7 +37,7 @@ async function run({
   const seen = [];
   const sent = {};
   const state = { routing, rule: { enabled: false, actions: [{ type: "drop" }] } };
-  const allowed = new Set([...NEEDED, ...extra]);
+  const allowed = new Set(NEEDED);
   const server = createServer(async (request, response) => {
     const route = new URL(request.url, "http://x").pathname.replace("/client/v4", "");
     const chunks = [];
@@ -85,7 +85,7 @@ async function run({
       state.rule = JSON.parse(body.toString());
       return reply(200, state.rule);
     }
-    return allowed.has(route) ? reply(200, []) : reply(403, null);
+    return route in lists ? reply(200, lists[route]) : reply(403, null);
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   cleanups.push(() => new Promise((done) => server.close(done)));
@@ -166,9 +166,31 @@ describe("checking that Himawari's mail costs nothing on Cloudflare", () => {
     expect(code).toBe(1);
   });
 
-  it("[ADR-0382] REVERSE: refuses a token that reaches more than the mailbox needs", async () => {
-    const { code, out } = await run({ extra: [`/accounts/${account}/access/apps`] });
-    expect(out).toContain("MAIL_RESULT failed PERMISSION_TOO_WIDE Access");
+  it("[ADR-0382] REVERSE: refuses a token that reaches more than the mailbox needs, after reading the subscriptions", async () => {
+    const { code, out } = await run({
+      lists: { [`/accounts/${account}/access/apps`]: [{ id: "a" }, { id: "b" }] },
+      subscriptions: [paid],
+    });
+    expect(out).toContain("MAIL_CHECK_BEYOND Access items=2");
+    expect(out).toContain("MAIL_CHECK_BEYOND Tunnels refused 403");
+    expect(out).toContain("MAIL_CHECK_SUBSCRIPTION workers_paid price=5 USD state=Paid");
+    expect(out).toContain("MAIL_RESULT failed PAID_SUBSCRIPTION; PERMISSION_TOO_WIDE Access");
+    expect(code).toBe(1);
+  });
+
+  it("[ADR-0382] an allowed list with nothing in it is not a wide token: Cloudflare filters lists by what the token may read", async () => {
+    const { code, out } = await run({
+      lists: { [`/accounts/${account}/access/apps`]: [], [`/accounts/${account}/cfd_tunnel`]: [] },
+    });
+    expect(out).toContain("MAIL_CHECK_BEYOND Tunnels items=0");
+    expect(out).toContain("MAIL_RESULT passed");
+    expect(code).toBe(0);
+  });
+
+  it("[ADR-0382] REVERSE: an answer that is not a list is not taken for an empty one", async () => {
+    const { code, out } = await run({ lists: { [`/accounts/${account}/members`]: null } });
+    expect(out).toContain("MAIL_CHECK_BEYOND Members unreadable");
+    expect(out).toContain("MAIL_RESULT failed PERMISSION_TOO_WIDE Members");
     expect(code).toBe(1);
   });
 
