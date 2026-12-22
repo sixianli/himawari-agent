@@ -34,8 +34,8 @@ import {
 } from "../../apps/agent-service/src/production-browser-tools.js";
 import {
   browserHandOverRow,
+  browserStepRow,
   productionToolActionRegistry,
-  publicBrowserRow,
 } from "../../apps/agent-service/src/production-tool-actions.js";
 import { openNetworkEgress } from "../../packages/runtime-sandbox/src/network-egress.ts";
 import {
@@ -354,10 +354,10 @@ export async function use(
 ) {
   if (!row) throw new Error("browser row missing");
   return browserTools.run(invocation, {
-    authorizeSites: async (sites, display, publicStep) => {
+    authorizeSites: async (sites, display, step) => {
       const decision = await ownerScope.authorize(
         invocation,
-        publicStep ? publicBrowserRow(row) : row,
+        browserStepRow(row, step),
         async (key, value) => {
           if (!frozen.has(key)) frozen.set(key, value);
           return frozen.get(key);
@@ -366,7 +366,7 @@ export async function use(
         {
           targets: sites.map((ref) => ({ type: BROWSER_SITE_TARGET, ref })),
           display,
-          ...(publicStep ? { intentParameters: publicStep.parameters } : {}),
+          ...(step ? { intentParameters: step.parameters } : {}),
         },
       );
       if (decision.decision !== "ALLOW") throw new Stopped(JSON.stringify(decision).slice(0, 300));

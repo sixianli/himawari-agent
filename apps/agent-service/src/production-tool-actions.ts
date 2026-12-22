@@ -20,6 +20,7 @@ import {
   CONVERSATION_OPEN_CAPABILITY_REF,
   CONVERSATION_SEARCH_CAPABILITY_REF,
 } from "./production-conversation-tools.js";
+import { FILE_APPLY_CAPABILITY_REF } from "./production-file-changes.js";
 import { MAIL_READ_CAPABILITY_REF } from "./production-mail-read.js";
 import { MAIL_SEND_CAPABILITY_REF } from "./production-mail-send.js";
 import { MANAGED_TASK_ACTIONS } from "./production-managed-tasks.js";
@@ -41,7 +42,6 @@ import {
   DEVICE_ACTION_CAPABILITY_REF,
   PERCEPTION_READ_CAPABILITY_REF,
 } from "./production-perception-tools.js";
-import { FILE_APPLY_CAPABILITY_REF } from "./production-file-changes.js";
 import { RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF } from "./production-proposals.js";
 import {
   REMINDER_CANCEL_CAPABILITY_REF,
@@ -967,9 +967,13 @@ export function browserHandOverRow(row: ToolActionRow): ToolActionRow {
   };
 }
 
+export function ownerBrowserStepRow(row: ToolActionRow): ToolActionRow {
+  return { ...row, outsideEffectUnknown: true };
+}
+
 export function publicBrowserRow(row: ToolActionRow): ToolActionRow {
   return {
-    ...row,
+    ...ownerBrowserStepRow(row),
     reversible: true,
     sideEffect: "none",
     undo: "not_listed",
@@ -979,6 +983,14 @@ export function publicBrowserRow(row: ToolActionRow): ToolActionRow {
       ja: "公開ブラウザでページを操作する",
     }),
   };
+}
+
+export function browserStepRow(
+  row: ToolActionRow,
+  step: { readonly isPublic: boolean } | undefined,
+): ToolActionRow {
+  if (!step) return row;
+  return step.isPublic ? publicBrowserRow(row) : ownerBrowserStepRow(row);
 }
 
 export function productionToolActionRegistry(
