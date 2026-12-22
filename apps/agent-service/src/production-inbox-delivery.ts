@@ -160,6 +160,7 @@ export interface InboxDeliveryOptions {
   readonly reminders?: Pick<ProductionReminderInbox, "ensureTold">;
   readonly reminderGraceMs?: number;
   readonly ownerMessages?: Pick<ProductionOwnerMessages, "deliver">;
+  readonly wakeRuns: () => void;
   readonly pollMs?: number;
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
@@ -253,6 +254,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
       );
       await this.#admit(main, key, events, runId, contentRef, classification, true, answering);
       await this.#markOutside(runId, events);
+      this.#options.wakeRuns();
       let status: string;
       try {
         status = await this.#await(main, runId, contentRef, signal, true, false, () =>
@@ -332,6 +334,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
     );
     await this.#admit(threadId, key, events, runId, contentRef, classification, false, false);
     await this.#markOutside(runId, events);
+    this.#options.wakeRuns();
     const status = await this.#await(threadId, runId, contentRef, signal, false, true);
     if (status === "awaiting_approval") {
       await subthreads.awaitingApproval({ threadId, runId });

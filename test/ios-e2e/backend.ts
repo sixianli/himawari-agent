@@ -64,20 +64,14 @@ import {
   FILE_BODY,
   FILE_REQUEST,
   FILE_TOOL,
+  FILL_PAGE_URL,
+  FILL_REQUEST,
+  FILLED,
   fileNameFor,
   HAND_OVER_DECLINED,
   HAND_OVER_PAGE_URL,
   HAND_OVER_REASON,
   HAND_OVER_REQUEST,
-  FILL_PAGE_URL,
-  FILL_REQUEST,
-  FILLED,
-  NOT_FILLED,
-  OWNER_EMAIL,
-  SEARCH_DONE,
-  SEARCH_PAGE_URL,
-  SEARCH_REQUEST,
-  SEARCH_WORD,
   HANDED_BACK,
   LONG_ANSWER_LINES,
   LONG_REQUEST,
@@ -85,8 +79,14 @@ import {
   MAC_CHROME_REQUEST,
   MAC_CHROME_SIGN_IN_REASON,
   MAC_CHROME_STOP_REQUEST,
+  NOT_FILLED,
   NOT_SENT,
+  OWNER_EMAIL,
   OWNER_HAND_OVER_REQUEST,
+  SEARCH_DONE,
+  SEARCH_PAGE_URL,
+  SEARCH_REQUEST,
+  SEARCH_WORD,
   SENT,
   SIGNED_IN_FROM_APP,
   SIGNED_IN_HOST,
@@ -1021,7 +1021,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
   });
   stoppable = runs;
   void runs.loop.start();
-  const background = backgroundRuns(h, clock);
+  const background = backgroundRuns(h, clock, () => runs.loop.wakeup());
   const front = new SwitchableFront(frontPort, appPort, tls);
   await front.start();
   const control = createHttpServer((request, response) => {
@@ -1149,7 +1149,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
 
 const BACKGROUND_WAIT_MS = 200_000;
 
-function backgroundRuns(h: Harness, clock: LiveClock) {
+function backgroundRuns(h: Harness, clock: LiveClock, wakeRuns: () => void) {
   const threads = h.repository.threadRepository();
   const commands = new ThreadCommandService({
     repository: threads,
@@ -1179,6 +1179,7 @@ function backgroundRuns(h: Harness, clock: LiveClock) {
     protector: h.protector,
     clock,
     checkpoints: h.repository.runCheckpointStore(ownerId, agentId, authority),
+    wakeRuns,
   });
   type Entry = {
     result: InboxDeliveryResult | null;

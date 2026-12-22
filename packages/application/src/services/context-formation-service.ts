@@ -160,6 +160,7 @@ export interface ContextFormationServiceDependencies {
   readonly memory: Pick<MemoryPort, "search">;
   readonly conversations?: ContextConversationRecallPort;
   readonly runtimeHistoryKeptSince?: (messages: readonly unknown[]) => string | null;
+  readonly history?: RuntimeHistoryService;
   readonly trace: SessionTraceRecorder;
   readonly artifacts: RunPayloadArtifactPort;
   readonly payloads: Pick<PayloadStorePort, "get">;
@@ -484,16 +485,22 @@ export class ContextFormationService implements ContextFormationPort {
     const keptSince = this.dependencies.runtimeHistoryKeptSince;
     if (snapshot?.runtimeHistory) {
       if (!keptSince) return null;
-      const history = new RuntimeHistoryService({
-        ownerId: request.ownerId,
-        agentId: request.agentId,
-        clock: this.dependencies.clock,
-        ids: this.dependencies.ids,
-        artifacts: this.dependencies.artifacts,
-        payloads: this.dependencies.payloads,
-        protector: this.dependencies.protector,
-      });
-      const state = await history.load(snapshot.runtimeHistory.reference, modelVisibleCeiling());
+      const history =
+        this.dependencies.history ??
+        new RuntimeHistoryService({
+          ownerId: request.ownerId,
+          agentId: request.agentId,
+          clock: this.dependencies.clock,
+          ids: this.dependencies.ids,
+          artifacts: this.dependencies.artifacts,
+          payloads: this.dependencies.payloads,
+          protector: this.dependencies.protector,
+        });
+      const state = await history.prepare(
+        request.runId,
+        snapshot.runtimeHistory.reference,
+        modelVisibleCeiling(),
+      );
       return keptSince(state.messages);
     }
     if (!snapshot || selectedHistory.length >= eligibleHistory.length) return null;

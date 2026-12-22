@@ -153,6 +153,7 @@ describe("outside events in the main conversation", () => {
       clock: { now },
     });
     const registry = new InboxRunRegistry();
+    const wokenWith: { readonly status: string; readonly outside: number }[] = [];
     const ledger = repository.decisionLedger();
     const messageExists = async (threadId: string, messageId: string) =>
       (
@@ -197,6 +198,18 @@ describe("outside events in the main conversation", () => {
       clock: { now },
       pollMs: 5,
       reminders,
+      wakeRuns: () => {
+        const run = query<{ id: string; status: string }>(
+          "SELECT id, status FROM runs WHERE id LIKE 'run:inbox:%' ORDER BY created_at DESC, id",
+        )[0];
+        wokenWith.push({
+          status: run?.status ?? "missing",
+          outside: query(
+            "SELECT 1 FROM product_state_records WHERE value_json LIKE ? AND value_json LIKE '%external_event:mail%'",
+            `%${run?.id ?? "missing"}%`,
+          ).length,
+        });
+      },
       ...(options.reminderGraceMs !== undefined
         ? { reminderGraceMs: options.reminderGraceMs }
         : {}),
@@ -493,8 +506,22 @@ describe("outside events in the main conversation", () => {
       clock,
       due,
       reminders,
+      wokenWith,
     };
   }
+
+  it("starts the round as soon as an outside event is let in, with its outside mark already written", async () => {
+    const f = await fixture();
+    await f.mail("gmail:wake", "发件人 shop@example.com：快递改到周五");
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    await expect.poll(() => f.wokenWith).toEqual([{ status: "accepted", outside: 1 }]);
+    await f.finish(runId, "不用说");
+    await handled;
+    expect(f.wokenWith).toEqual([{ status: "accepted", outside: 1 }]);
+  });
 
   it("writes the event as a hidden system message, speaks with user_notify and records the decision", async () => {
     const f = await fixture();

@@ -22,6 +22,7 @@ import {
   type RunExecutionPolicy,
   type RunExecutionSource,
   RuntimeContinuationService,
+  RuntimeHistoryService,
   type RuntimeProjectionRequest,
   type RuntimeRequest,
   type RuntimeToolPort,
@@ -357,8 +358,18 @@ export function createProductionRunComposition(options: ProductionRunComposition
       : {}),
     timeZone: options.timeZone,
   });
+  const history = new RuntimeHistoryService({
+    ownerId,
+    agentId,
+    clock,
+    ids,
+    artifacts,
+    payloads,
+    protector,
+  });
   const context = timings.methods(
     new ContextFormationService({
+      history,
       profile,
       memory,
       ...(options.conversationRecall
@@ -380,6 +391,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
   );
   const resolvedProjection = timings.methods(
     new ContextProjectionService({
+      history,
       ownerId,
       agentId,
       threads: repository.threadRepository(),

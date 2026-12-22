@@ -264,6 +264,7 @@ describe("subthreads opened by the main conversation", () => {
       clock: { now },
       pollMs: 5,
       subthreads,
+      wakeRuns: () => undefined,
       checkpoints: repository.runCheckpointStore(OWNER_ID, AGENT_ID, authority),
     });
     const inboxStore = repository.inbox();
