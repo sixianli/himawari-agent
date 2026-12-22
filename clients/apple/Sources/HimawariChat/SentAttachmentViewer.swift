@@ -74,13 +74,13 @@ struct SentAttachmentViewer: View {
         #if os(iOS)
         TabView(selection: $current) {
             ForEach(attachments.indices, id: \.self) { index in
-                SentAttachmentPage(attachment: attachments[index])
+                SentAttachmentPage(attachment: attachments[index], isNear: abs(index - current) <= 1)
                     .tag(index)
             }
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
         #else
-        SentAttachmentPage(attachment: attachments[current])
+        SentAttachmentPage(attachment: attachments[current], isNear: true)
             .id(current)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         #endif
@@ -116,11 +116,13 @@ struct SentAttachmentViewer: View {
 
 struct SentAttachmentPage: View {
     let attachment: SentAttachment
+    let isNear: Bool
 
     var body: some View {
         switch attachment {
         case let .photo(photo):
-            PhotoPage(attachment: photo)
+            PhotoPage(attachment: photo, isNear: isNear)
+                .id(photo.ref)
         case let .place(place):
             PlacePage(place: place)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -133,42 +135,59 @@ struct SentAttachmentPage: View {
 
 struct PhotoPage: View {
     let attachment: ShownAttachment
+    let isNear: Bool
     @Environment(\.chatAttachmentImage) private var load
-    @State private var data: Data?
-    @State private var failed = false
+    @State private var photo = SentPhoto()
+    @State private var attempt = 0
+
+    private struct Request: Equatable {
+        let isNear: Bool
+        let attempt: Int
+    }
 
     var body: some View {
         Group {
-            if let data {
+            switch photo.phase {
+            case let .shown(picture):
                 #if os(iOS)
-                ZoomablePhoto(data: data)
+                ZoomablePhoto(picture: picture)
                     .accessibilityLabel(Text(L.text("chat.attachment.photo")))
                 #else
-                AttachmentPhoto(attachment: attachment, contentMode: .fit)
+                Image(picture.image, scale: 1, label: Text(L.text("chat.attachment.photo")))
+                    .resizable()
+                    .scaledToFit()
                 #endif
-            } else if failed || load == nil {
-                Icon(.photo, size: DesignTokens.Chat.sentPageIcon)
-                    .foregroundStyle(Color.hmMuted)
-            } else {
+            case .failed:
+                VStack(spacing: DesignTokens.Chat.sentPageGap) {
+                    Icon(.photo, size: DesignTokens.Chat.sentPageIcon)
+                        .foregroundStyle(Color.hmMuted)
+                    Button(L.text("process.retry")) { attempt += 1 }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("chat.attachment.retry")
+                }
+            case .loading:
                 ProgressView()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: attachment.ref) {
-            guard let load else { return }
-            if let loaded = await load(attachment.ref) { data = loaded } else { failed = true }
+        .task(id: Request(isNear: isNear, attempt: attempt)) {
+            guard isNear else {
+                photo.release()
+                return
+            }
+            await photo.load(attachment.ref, from: load) { ImageDownsampling.picture($0) }
         }
     }
 }
 
 #if os(iOS)
 struct ZoomablePhoto: UIViewRepresentable {
-    let data: Data
+    let picture: DecodedPicture
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> PhotoScrollView {
-        let scroll = PhotoScrollView(image: UIImage(data: data))
+        let scroll = PhotoScrollView(image: UIImage(cgImage: picture.image))
         scroll.delegate = context.coordinator
         let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.toggleZoom(_:)))
         doubleTap.numberOfTapsRequired = 2
