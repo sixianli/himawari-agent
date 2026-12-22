@@ -2,9 +2,11 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
+import { generatedFilesMarker } from "../../scripts/ci/generated-files.mjs";
 import {
   blockedMarker,
   candidateTimeoutMs,
@@ -17,6 +19,7 @@ import {
   nudgeMarker,
   processQueue,
   queueLabel,
+  regenerationLimit,
   requiredContexts,
   runGraceMs,
   splitGroups,
@@ -124,7 +127,7 @@ class FakeGithub {
       state: "open",
       draft: false,
       base: { ref: "main", repo: { full_name: repository } },
-      head: { sha: head, repo: { full_name: repository } },
+      head: { sha: head, ref: `pr-${number}`, repo: { full_name: repository } },
       labels: label ? [{ name: queueLabel }] : [],
       labeledAt: `2026-11-14T00:00:${String(this.clock).padStart(2, "0")}Z`,
     });
@@ -190,6 +193,9 @@ class FakeGithub {
   }
   async failedJobs(run) {
     return this.runs.find((r) => r.id === run.id).failedJobs ?? [];
+  }
+  async failedLogs(run) {
+    return this.runs.find((r) => r.id === run.id).failedLogs ?? [];
   }
   async cancel(runId) {
     this.calls.push(["cancel", runId]);
@@ -483,6 +489,158 @@ describe("合并队列 [ADR-0268]", () => {
       expect(env.fake.prs.get(number).state).toBe("closed");
       expect(commentsFor(env.fake, number).some((c) => c.includes("工作流"))).toBe(false);
     }
+  });
+
+  describe("[ADR-0373] 自动生成的文件由队列重新生成", () => {
+    const generators = [{ paths: ["docs/prompts/"] }];
+    const logOf = (files) =>
+      `2026-12-22T00:00:00Z ${generatedFilesMarker}${gzipSync(JSON.stringify(files)).toString("base64")}\n`;
+    const failed = (env, ...logs) => {
+      env.fake.finish("failure");
+      env.fake.runs.at(-1).failedLogs = logs;
+    };
+    const onePullRequest = () => {
+      const env = setup();
+      const head = env.fake.addPr(1, {
+        "docs/prompts/a.txt": "PR 里的旧内容\n",
+        "docs/prompts/gone.txt": "多\n",
+      });
+      git(env.scratch, ["push", "--quiet", "origin", `${head}:refs/heads/pr-1`]);
+      return { env, head };
+    };
+    const adoptPush = (env, number, ref) => {
+      const sha = git(env.origin, ["rev-parse", `refs/heads/${ref}`]);
+      git(env.origin, ["update-ref", `refs/pull/${number}/head`, sha]);
+      env.fake.prs.get(number).head.sha = sha;
+      return sha;
+    };
+    const greenAgain = (env, sha) => {
+      env.fake.checks.set(sha, "success");
+      env.fake.others.set(sha, { apple: "success", evaluation: "success" });
+    };
+    const fresh = [
+      logOf([{ file: "docs/prompts/a.txt", content: "合在一起后的内容\n" }]),
+      logOf([{ file: "docs/prompts/gone.txt", content: null }]),
+    ];
+
+    it("文件过期的 PR 不踢：把最新 main 和重新生成的内容推回它的分支，检查过了自动再排，合入后 main 上就是新内容", async () => {
+      const { env, head } = onePullRequest();
+      const first = (await step(env, { generators })).candidate;
+      failed(env, ...fresh);
+      const waiting = await step(env, { generators });
+      expect(waiting.candidate).toBeNull();
+      expect(remoteBranches(env.origin)).not.toContain(`refs/heads/${first.branch}`);
+      expect(mainSha(env.origin)).toBe(first.base);
+      const pushed = adoptPush(env, 1, "pr-1");
+      expect(git(env.origin, ["show", "-s", "--format=%P", pushed])).toBe(`${head} ${first.base}`);
+      expect(git(env.origin, ["diff", "--name-status", first.sha, pushed])).toBe(
+        "M\tdocs/prompts/a.txt\nD\tdocs/prompts/gone.txt",
+      );
+      expect(env.fake.calls.filter(([name]) => name === "removeLabel")).toEqual([]);
+      expect(env.fake.calls.find(([name]) => name === "comment")[2]).toContain(
+        "docs/prompts/gone.txt",
+      );
+
+      expect((await step(env, { generators })).candidate).toBeNull();
+      greenAgain(env, pushed);
+      expect((await step(env, { generators })).candidate.prs.map((pr) => pr.head)).toEqual([
+        pushed,
+      ]);
+      env.fake.finish("success");
+      await step(env, { generators });
+      expect(env.fake.prs.get(1).state).toBe("closed");
+      expect(git(env.origin, ["show", "main:docs/prompts/a.txt"])).toBe("合在一起后的内容");
+      expect(git(env.origin, ["log", "--first-parent", "--format=%s", "-1", "main"])).toBe(
+        "Merge pull request #1",
+      );
+    });
+
+    it("几个 PR 一起时先照旧拆开，单独那个还过期才换它的文件", async () => {
+      const { env } = onePullRequest();
+      env.fake.addPr(2, { "b.txt": "2\n" });
+      await step(env, { generators });
+      failed(env, ...fresh);
+      const state = await step(env, { generators });
+      expect(state.groups).toEqual([[1], [2]]);
+      expect(state.candidate.prs.map((pr) => pr.number)).toEqual([1]);
+      failed(env, ...fresh);
+      expect((await step(env, { generators })).candidate.prs.map((pr) => pr.number)).toEqual([2]);
+      expect(env.fake.calls.filter(([name]) => name === "addLabel")).toEqual([]);
+    });
+
+    it(`同一个 PR 换过 ${regenerationLimit} 次还过期就照平常的失败处理，不会一直换`, async () => {
+      const { env } = onePullRequest();
+      for (let round = 1; round <= regenerationLimit; round += 1) {
+        await step(env, { generators });
+        failed(env, logOf([{ file: "docs/prompts/a.txt", content: `第 ${round} 次\n` }]));
+        await step(env, { generators });
+        greenAgain(env, adoptPush(env, 1, "pr-1"));
+      }
+      expect(env.fake.calls.filter(([name]) => name === "addLabel")).toEqual([]);
+      await step(env, { generators });
+      failed(env, logOf([{ file: "docs/prompts/a.txt", content: "又变\n" }]));
+      await step(env, { generators });
+      expect(env.fake.calls.filter(([name]) => name === "addLabel")).toEqual([
+        ["addLabel", 1, failedLabel],
+      ]);
+    });
+
+    it("反向：想改登记范围外的文件、内容读不出来、作者刚推了新提交，都不推，照平常的失败处理，队列不停", async () => {
+      const marker = generatedFilesMarker;
+      for (const log of [
+        logOf([{ file: "scripts/ci/merge-queue.mjs", content: "坏\n" }]),
+        logOf([{ file: "docs/prompts/../../a.txt", content: "坏\n" }]),
+        `${marker}不是压缩过的内容\n`,
+      ]) {
+        const { env, head } = onePullRequest();
+        await step(env, { generators });
+        failed(env, log);
+        await step(env, { generators });
+        expect(git(env.origin, ["rev-parse", "refs/heads/pr-1"])).toBe(head);
+        expect(env.fake.calls.filter(([name]) => name === "addLabel")).toEqual([
+          ["addLabel", 1, failedLabel],
+        ]);
+      }
+      const { env } = onePullRequest();
+      await step(env, { generators });
+      git(env.scratch, ["commit", "--quiet", "--allow-empty", "-m", "作者的新提交"]);
+      git(env.scratch, ["push", "--quiet", "origin", "HEAD:refs/heads/pr-1"]);
+      const newer = git(env.origin, ["rev-parse", "refs/heads/pr-1"]);
+      failed(env, ...fresh);
+      await step(env, { generators });
+      expect(git(env.origin, ["rev-parse", "refs/heads/pr-1"])).toBe(newer);
+    });
+
+    it("反向：别的原因没过、日志里没有要补的内容，照旧移出队列", async () => {
+      const { env, head } = onePullRequest();
+      await step(env, { generators });
+      failed(env, "只是测试没过\n");
+      await step(env, { generators });
+      expect(git(env.origin, ["rev-parse", "refs/heads/pr-1"])).toBe(head);
+      expect(env.fake.calls.filter(([name]) => name === "addLabel")).toHaveLength(1);
+    });
+
+    it("GitHub 接口：只取没过的作业的日志，不取 ci/required 的", async () => {
+      const asked = [];
+      const github = createGithub({
+        token: "t",
+        repository,
+        request: async (url) => {
+          asked.push(url.split(repository)[1]);
+          return url.includes("/logs")
+            ? new Response("日志")
+            : Response.json({
+                jobs: [
+                  { id: 1, name: "static", conclusion: "failure" },
+                  { id: 2, name: "tooling", conclusion: "success" },
+                  { id: 3, name: "ci/required", conclusion: "failure" },
+                ],
+              });
+        },
+      });
+      expect(await github.failedLogs({ id: 9, attempt: 1 })).toEqual(["日志"]);
+      expect(asked.slice(1)).toEqual(["/actions/jobs/1/logs"]);
+    });
   });
 
   it("只改别的 CI 脚本和配置的 PR 照常进候选，由候选的 CI 在最新 main 上测", async () => {

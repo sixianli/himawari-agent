@@ -3,6 +3,12 @@ import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import {
+  generatedCommitMessage,
+  generatedCommitSubject,
+  generatedFromLogs,
+  loadGenerators,
+} from "./generated-files.mjs";
 
 export const queueLabel = "merge-queue";
 export const failedLabel = "merge-queue-failed";
@@ -11,6 +17,8 @@ export const candidatePrefix = "mq/";
 export const queueGateFiles = [
   ".github/workflows/merge-queue.yml",
   "scripts/ci/merge-queue.mjs",
+  "scripts/ci/generated-files.mjs",
+  "ci/generated-files.json",
   "ci/policy.json",
   "ci/policy.schema.json",
   "scripts/ci/check-policy.mjs",
@@ -62,6 +70,7 @@ export const requiredContexts = [
   },
 ];
 export const undecidedLimit = 3;
+export const regenerationLimit = 3;
 
 const runOf = (check) => Number(/\/actions\/runs\/(\d+)\//u.exec(check.details_url ?? "")?.[1]);
 
@@ -159,13 +168,13 @@ const GIT_RETRY_WAITS_MS = [5000, 10000, 20000];
 const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 export function createRepo({ cwd, remote = "origin", env = process.env, sleep = sleepSync }) {
-  const run = (args, { allowFail = false, input, dir = cwd } = {}) => {
+  const run = (args, { allowFail = false, input, dir = cwd, variables = {} } = {}) => {
     const once = () =>
       spawnSync("git", args, {
         cwd: dir,
         encoding: "utf8",
         input,
-        env: { ...env, ...botIdentity, GIT_TERMINAL_PROMPT: "0" },
+        env: { ...env, ...botIdentity, ...variables, GIT_TERMINAL_PROMPT: "0" },
         maxBuffer: 64 * 1024 * 1024,
       });
     let result = once();
@@ -232,6 +241,39 @@ export function createRepo({ cwd, remote = "origin", env = process.env, sleep = 
         rmSync(dir, { recursive: true, force: true });
       }
     },
+    fetchCandidate: (branch) => fetchRef(`refs/heads/${branch}`, "refs/mq/candidate"),
+    timesRegenerated: (base, head) =>
+      run(["log", "--format=%s", `${base}..${head}`])
+        .split("\n")
+        .filter((subject) => subject === generatedCommitSubject).length,
+    commitFiles(tested, files, parents, message) {
+      const dir = mkdtempSync(path.join(tmpdir(), "mq-generated-"));
+      const variables = { GIT_INDEX_FILE: path.join(dir, "index") };
+      try {
+        run(["read-tree", tested], { variables });
+        for (const [file, content] of files) {
+          const change =
+            content === null
+              ? ["--force-remove", "--", file]
+              : [
+                  "--add",
+                  "--cacheinfo",
+                  `100644,${run(["hash-object", "-w", "--stdin"], { input: content })},${file}`,
+                ];
+          run(["update-index", ...change], { variables });
+        }
+        const tree = run(["write-tree"], { variables });
+        if (tree === run(["rev-parse", `${tested}^{tree}`])) return null;
+        return run(["commit-tree", tree, ...parents.flatMap((parent) => ["-p", parent])], {
+          input: message,
+        });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    pushToPull: (sha, ref) =>
+      run(["push", "--quiet", remote, `${sha}:refs/heads/${ref}`], { allowFail: true }).status ===
+      0,
     candidateBranches: () =>
       run(["ls-remote", "--heads", remote, `refs/heads/${candidatePrefix}*`])
         .split("\n")
@@ -327,6 +369,17 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
     }
   };
   const get = (route) => retrying(async () => (await call("GET", route)).data);
+  const text = (route) =>
+    retrying(async () => {
+      const response = await request(`https://api.github.com/repos/${repository}${route}`, {
+        headers: { Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28" },
+      });
+      if (!response.ok)
+        throw Object.assign(new Error(`MQ_GITHUB_${response.status} GET ${route}`), {
+          status: response.status,
+        });
+      return response.text();
+    });
   const send = (method, route, body, options) => retrying(() => call(method, route, body, options));
   return {
     repository,
@@ -456,6 +509,14 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
         .filter((job) => job.conclusion === "failure" && job.name !== requiredJobName)
         .map((job) => ({ name: job.name, url: job.html_url }));
     },
+    async failedLogs(run) {
+      const data = await get(`/actions/runs/${run.id}/attempts/${run.attempt}/jobs?per_page=100`);
+      return Promise.all(
+        (data.jobs ?? [])
+          .filter((job) => job.conclusion === "failure" && job.name !== requiredJobName)
+          .map((job) => text(`/actions/jobs/${job.id}/logs`)),
+      );
+    },
     async refusalEvidence(number, head) {
       const pull = await get(`/pulls/${number}`);
       const names = requiredContexts.filter((entry) => entry.kind !== "status").map((e) => e.name);
@@ -582,6 +643,7 @@ export async function processQueue({
   repo,
   runTag,
   resume = false,
+  generators = loadGenerators(),
   now = () => Date.now(),
   log = () => {},
 }) {
@@ -589,6 +651,7 @@ export async function processQueue({
   const original = JSON.stringify(loaded.state);
   let state = loaded.state;
   const at = () => new Date(now()).toISOString();
+  const handedBack = new Set();
 
   const eject = async (number, reason) => {
     log(`MQ_EJECT #${number} ${reason.split("\n")[0]}`);
@@ -680,6 +743,44 @@ export async function processQueue({
     state = { ...state, candidate: null, groups: remainingGroups(candidate) };
   };
 
+  const regeneratedFiles = async (run) => {
+    try {
+      return generatedFromLogs(await github.failedLogs(run), generators);
+    } catch (error) {
+      if (!String(error?.message).startsWith("GENERATED_FILES_")) throw error;
+      log(`MQ_GENERATED_REFUSED ${error.message}`);
+      return new Map();
+    }
+  };
+
+  const regenerate = async (candidate, run) => {
+    if (candidate.prs.length > 1) return false;
+    const [pr] = candidate.prs;
+    const files = await regeneratedFiles(run);
+    if (files.size === 0) return false;
+    const live = await github.pull(pr.number);
+    if (livePrProblem(live, github.repository, pr.head)) return false;
+    if (repo.timesRegenerated(candidate.base, repo.fetchPull(pr.number)) >= regenerationLimit)
+      return false;
+    if (repo.fetchCandidate(candidate.branch) !== candidate.sha) return false;
+    const sha = repo.commitFiles(
+      candidate.sha,
+      files,
+      [pr.head, candidate.base],
+      generatedCommitMessage(files),
+    );
+    if (!sha || !repo.pushToPull(sha, live.head.ref)) return false;
+    handedBack.add(pr.number);
+    repo.deleteBranch(candidate.branch);
+    state = { ...state, candidate: null, groups: remainingGroups(candidate) };
+    log(`MQ_GENERATED #${pr.number} ${sha} files=${[...files.keys()].join(",")}`);
+    await github.comment(
+      pr.number,
+      `和最新 main 合在一起以后，这几个自动生成的文件过期了：${[...files.keys()].map((file) => `\`${file}\``).join("、")}。合并队列已经把最新 main 合进来、换成重新生成的内容，推到了这个分支（${sha}）。不用做什么：它的检查通过后会自动再排队。要接着改这个分支，先把它拉下来。`,
+    );
+    return true;
+  };
+
   const failCandidate = async (candidate, run) => {
     repo.deleteBranch(candidate.branch);
     const rest = remainingGroups(candidate);
@@ -722,6 +823,7 @@ export async function processQueue({
       return undecidedDrop(`ci-not-judged run=${run.conclusion} required=${required} ${run.url}`);
     state = { ...state, undecided: 0 };
     if (passed) return mergeCandidate(state.candidate, run, main);
+    if (main === candidate.base && (await regenerate(state.candidate, run))) return;
     return failCandidate(state.candidate, run);
   };
 
@@ -751,7 +853,7 @@ export async function processQueue({
 
   const start = async () => {
     const main = repo.fetchMain();
-    const queued = await github.listQueued();
+    const queued = (await github.listQueued()).filter((number) => !handedBack.has(number));
     const queuedSet = new Set(queued);
     const groups = state.groups
       .map((group) => group.filter((n) => queuedSet.has(n)))

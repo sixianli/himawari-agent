@@ -22,6 +22,8 @@ concurrency:
 defaults:
   run:
     shell: bash
+env:
+  HIMAWARI_GENERATED_FILES: ${{ github.event_name == 'pull_request' && 'left-to-queue' || 'sent-to-queue' }}
 jobs:
   static:
     name: static
@@ -77,6 +79,9 @@ jobs:
         run: .ci-output/tools/bin/node node_modules/playwright/cli.js install chromium
       - name: 执行共享检查
         run: .ci-output/tools/bin/node scripts/ci/run.mjs --check static --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check
+      - name: 自动生成的文件对不上时，把该有的内容打进日志，由合并队列补上再测一次
+        if: ${{ failure() && github.event_name == 'workflow_dispatch' }}
+        run: node scripts/ci/generated-files.mjs
       - name: 核验公开输出白名单
         env:
           HIMAWARI_CI_GITHUB_TOKEN: ${{ github.token }}
@@ -228,6 +233,9 @@ jobs:
       - name: 把这一片集成测试每个文件的用时打进日志，供之后的运行分片
         if: ${{ success() && startsWith(matrix.key, 'integration') }}
         run: .ci-output/tools/bin/node scripts/ci/test-shards.mjs durations --from .ci-output/check --project integration
+      - name: 自动生成的文件对不上时，把该有的内容打进日志，由合并队列补上再测一次
+        if: ${{ failure() && github.event_name == 'workflow_dispatch' }}
+        run: node scripts/ci/generated-files.mjs
       - name: 核验公开输出白名单
         env:
           HIMAWARI_CI_GITHUB_TOKEN: ${{ github.token }}
