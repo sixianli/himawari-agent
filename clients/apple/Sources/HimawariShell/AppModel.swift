@@ -354,6 +354,7 @@ public final class AppModel {
         senses?.suspend()
         senses = nil
         actions = nil
+        try? HandoverPhrases(store: vault.handoverStore()).forget()
         do {
             try (store ?? FileLocalStore.applicationSupport(named: "himawari-device")).retire()
             return true
