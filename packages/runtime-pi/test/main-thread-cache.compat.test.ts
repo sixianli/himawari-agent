@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type {
+  ModelInvocationUsage,
   ModelUsageObservation,
   RuntimeEvent,
   RuntimeProjection,
@@ -197,6 +198,7 @@ const descriptor = (baseUrl: string, model: string, nativeApi: boolean) => ({
 async function turn(model: string, threadId: string) {
   const server = await magpie();
   const usages: ModelUsageObservation[] = [];
+  const settled: ModelInvocationUsage[] = [];
   const models = new ConfiguredPiModelBindingPort({
     descriptors: [
       descriptor(server.baseUrl, "claude-2/claude-sonnet-5-5", true),
@@ -212,7 +214,26 @@ async function turn(model: string, threadId: string) {
     cwd: process.cwd(),
     timeZone: fixedTimeZone("Asia/Tokyo"),
     now: () => NOW,
-    admission: async (scope) => allowAdmission(scope),
+    admission: async (scope) => {
+      const gate = allowAdmission(scope);
+      return {
+        ...gate,
+        begin: async (input) => {
+          const result = await gate.begin(input);
+          if (result.disposition !== "fresh") return result;
+          return {
+            ...result,
+            permit: {
+              ...result.permit,
+              settle: async (usage) => {
+                settled.push(usage);
+                await result.permit.settle(usage);
+              },
+            },
+          };
+        },
+      };
+    },
     logicalSlot: (run, ordinal) => `${run.runId}:cache:${ordinal}`,
     cacheRetention: async (request) => (request.threadId === MAIN_THREAD ? "long" : undefined),
     usage: {
@@ -243,7 +264,7 @@ async function turn(model: string, threadId: string) {
   } as unknown as RuntimeRequest))
     events.push(event);
   expect(events.at(-1)?.type, JSON.stringify(events)).toBe("runtime.completed");
-  return { seen: server.seen, usages };
+  return { seen: server.seen, usages, settled };
 }
 
 function marks(body: Record<string, unknown>): unknown[] {
@@ -263,7 +284,7 @@ function marks(body: Record<string, unknown>): unknown[] {
 
 describe("[ADR-0339-D1-D2] the main thread asks for the long cache on the model's own API", () => {
   it("sends a Claude model of the main thread to Magpie's Messages endpoint with one-hour marks on tools, system and the last message, and keeps the one-hour write it is told", async () => {
-    const { seen, usages } = await turn("claude-2/claude-sonnet-5-5", MAIN_THREAD);
+    const { seen, usages, settled } = await turn("claude-2/claude-sonnet-5-5", MAIN_THREAD);
     expect(seen).toHaveLength(1);
     const [request] = seen;
     expect(request?.path).toBe("/v1/messages");
@@ -280,6 +301,7 @@ describe("[ADR-0339-D1-D2] the main thread asks for the long cache on the model'
     expect(usages).toHaveLength(1);
     expect(usages[0]?.purpose).toBe("chat");
     expect(usages[0]?.cacheWriteTiers).toEqual({ fiveMinuteTokens: 0, oneHourTokens: 3000 });
+    expect(settled).toMatchObject([{ cacheWriteTokens: 3000, cacheWriteOneHourTokens: 3000 }]);
   });
 
   it("REVERSE: a run outside the main thread on the same model marks the default lifetime only", async () => {
@@ -291,11 +313,13 @@ describe("[ADR-0339-D1-D2] the main thread asks for the long cache on the model'
   });
 
   it("REVERSE: a model Magpie's catalog does not mark for the Messages endpoint stays on Chat Completions with no retention fields", async () => {
-    const { seen, usages } = await turn("opencode-go/deepseek-v4.1-flash", MAIN_THREAD);
+    const { seen, usages, settled } = await turn("opencode-go/deepseek-v4.1-flash", MAIN_THREAD);
     expect(seen[0]?.path).toBe("/v1/chat/completions");
     const body = seen[0]?.body ?? {};
     expect(body["prompt_cache_retention"]).toBeUndefined();
     expect(marks(body)).toEqual([]);
     expect(usages[0]?.cacheWriteTiers).toBeUndefined();
+    expect(settled).toHaveLength(1);
+    expect(settled[0]).not.toHaveProperty("cacheWriteOneHourTokens");
   });
 });

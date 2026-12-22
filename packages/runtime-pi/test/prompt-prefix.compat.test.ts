@@ -1921,6 +1921,50 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(bodies.flatMap(toolChanges)).toEqual([]);
   });
 
+  it("[ADR-0360] the tool list chosen when a generation starts stays for its later turns, even when the usage records change in between", async () => {
+    let stats = {
+      runs: 0,
+      modelCalls: 0,
+      inputTokens: 0,
+      compactions: 0,
+      compactionInputTokens: 0,
+      compactionOutputTokens: 0,
+      toolRuns: {} as Record<string, number>,
+    };
+    const { bodies, requestsPerTurn } = await conversation(
+      THREE_TURNS,
+      (index) => {
+        stats = {
+          ...stats,
+          runs: 100,
+          modelCalls: 220,
+          inputTokens: 220 * 100_000,
+          toolRuns: { reminder_create: 60 },
+        };
+        return { text: `回答${index}` };
+      },
+      () => undefined,
+      {
+        tools: new SearchableTools(),
+        promptBundles: new FrozenPromptBundles(),
+        usage: {
+          store: { record: async () => undefined, toolUsageStats: async () => stats },
+          onFailure: () => undefined,
+        },
+      },
+      true,
+      "anthropic-messages",
+    );
+    expect(requestsPerTurn).toEqual([1, 1, 1]);
+    expect(findConversationBreak(bodies)).toBeNull();
+    for (const body of bodies)
+      expect(requestTools(body)).toEqual([
+        "reminder_create",
+        "calendar_read",
+        "__pi_deferred_placeholder__",
+      ]);
+  });
+
   it("[ADR-0360] REVERSE: the check fails when a tool change is sent as a system message with text", () => {
     const body = (messages: unknown[]) => JSON.stringify({ model: "m", messages, stream: true });
     const a = { role: "user", content: "a" };

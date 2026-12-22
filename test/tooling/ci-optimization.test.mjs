@@ -51,6 +51,7 @@ it("CI 只从 GitHub 缓存取下载好的东西、只装最小汇总依赖，�
 const downloadCaches = {
   "ci-tools": "~/.cache/himawari-ci/downloads",
   "ci-deps": "~/.cache/himawari-ci/npm\n~/.cache/himawari-ci/native\n.ci-output/browsers\n",
+  "ci-apt": "~/.cache/himawari-ci/apt",
   "embedding-model": ".ci-output/embedding-state",
 };
 
@@ -61,18 +62,25 @@ describe("依赖、工具和浏览器的下载缓存", () => {
     job.steps.filter((step) => step.uses?.startsWith("actions/cache/restore@"));
   const cacheKind = (step) => step.with.key.split("-v1-")[0];
 
-  it("PR 上的作业只读不写：装工具的作业都先取工具缓存，装依赖的作业再取依赖缓存", () => {
+  it("PR 上的作业只读不写：装工具的作业都先取工具缓存，装依赖的作业再取依赖缓存，装 Ubuntu 软件包的作业再取软件包缓存", () => {
     for (const [id, job] of Object.entries(ci.jobs)) {
       const runs = job.steps.map((step) => step.run ?? "");
       const kinds = restores(job).map(cacheKind);
       const installsTools = runs.some((run) => run.includes("install-tools.mjs"));
       const installsDependencies = runs.some((run) => run.includes("install-dependencies.mjs"));
+      const installsPackages = runs.some((run) =>
+        run.includes(
+          'prepare-hosted.sh "$PWD/.ci-output/tools/bin/node" "$HOME/.cache/himawari-ci/apt"',
+        ),
+      );
+      expect(installsPackages, id).toBe(runs.some((run) => run.includes("prepare-hosted.sh")));
       const buildsEmbeddingModel = runs.some((run) => run.includes("ensure-model.sh"));
       expect([id, kinds]).toEqual([
         id,
         [
           ...(installsTools ? ["ci-tools"] : []),
           ...(installsDependencies ? ["ci-deps"] : []),
+          ...(installsPackages ? ["ci-apt"] : []),
           ...(buildsEmbeddingModel ? ["embedding-model"] : []),
         ],
       ]);
@@ -96,10 +104,19 @@ describe("依赖、工具和浏览器的下载缓存", () => {
     const saves = warm.jobs.warm.steps.filter((step) =>
       step.uses?.startsWith("actions/cache/save@"),
     );
-    expect(saves.map(cacheKind).sort()).toEqual(["ci-deps", "ci-tools", "embedding-model"]);
+    expect(saves.map(cacheKind).sort()).toEqual([
+      "ci-apt",
+      "ci-deps",
+      "ci-tools",
+      "embedding-model",
+    ]);
     for (const save of saves.filter((step) => cacheKind(step) !== "embedding-model")) {
       expect(save.with.path).toBe(downloadCaches[cacheKind(save)]);
-      expect(save.with.key).toMatch(/hashFiles\([^)]*'ci\/toolchain-lock\.json'[^)]*\)/u);
+      expect(save.with.key).toMatch(
+        cacheKind(save) === "ci-apt"
+          ? /hashFiles\('scripts\/ci\/prepare-hosted\.sh', 'scripts\/ci\/saved-packages\.sh'\)/u
+          : /hashFiles\([^)]*'ci\/toolchain-lock\.json'[^)]*\)/u,
+      );
       expect(save.with.key.endsWith(githubExpression("steps.week.outputs.week"))).toBe(true);
       for (const job of Object.values(ci.jobs))
         for (const restore of restores(job).filter((step) => cacheKind(step) === cacheKind(save))) {
