@@ -1,5 +1,12 @@
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -262,6 +269,36 @@ describe("开机前关掉 Spotlight 索引", () => {
     expect(off).toBeGreaterThanOrEqual(0);
     expect(off).toBeLessThan(boot);
   });
+});
+
+describe("[I-261130-ltnr] 每个跑 e2e.sh 的 Mac 作业都先关 Spotlight 索引", () => {
+  const directory = path.join(repositoryRoot, ".github/workflows");
+  const jobs = readdirSync(directory)
+    .filter((name) => /\.ya?ml$/u.test(name))
+    .flatMap((name) => {
+      const workflow = parseDocument(readFileSync(path.join(directory, name), "utf8")).toJS();
+      return Object.entries(workflow.jobs ?? {}).map(([id, job]) => ({
+        job: `${name}#${id}`,
+        runs: (job.steps ?? []).map((step) => String(step.run ?? "")),
+      }));
+    })
+    .filter(({ runs }) => runs.some((run) => run.includes("clients/apple/scripts/e2e.sh")));
+
+  it("覆盖到合并前检查和出包两条路", () => {
+    expect(jobs.map(({ job }) => job)).toEqual(
+      expect.arrayContaining(["apple.yml#iphone", "testflight.yml#upload"]),
+    );
+  });
+
+  it.each(jobs)(
+    "$job 关索引排在开模拟器和编译之前（出包运行 50676124171、50888864233 漏了这一步）",
+    ({ runs }) => {
+      const off = runs.findIndex((run) => run === "clients/apple/scripts/spotlight-off.sh");
+      const busy = runs.findIndex((run) => /simctl boot|xcodebuild build|e2e\.sh/u.test(run));
+      expect(off).toBeGreaterThanOrEqual(0);
+      expect(off).toBeLessThan(busy);
+    },
+  );
 });
 
 describe("apple.yml 在模拟器上开测之前先等机器安静", () => {
