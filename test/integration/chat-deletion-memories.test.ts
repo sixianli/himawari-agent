@@ -570,7 +570,12 @@ describe("[ADR-0375-D6] what later rounds kept of a deleted one", () => {
     return new RuntimeHistoryService({
       ...scope,
       clock: { now: () => now },
-      ids: { next: (kind: string) => `${kind}-${rounds}-${(next += 1)}` },
+      ids: {
+        next: (kind: string) => {
+          next += 1;
+          return `${kind}-${rounds}-${next}`;
+        },
+      },
       artifacts: repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, {
         product: { deploymentId: "deployment", authorityEpoch: 1, fencingToken: 1 },
         lease: { leaseId: "lease", fencingToken: 1 },
@@ -633,7 +638,12 @@ describe("[ADR-0375-D6] what later rounds kept of a deleted one", () => {
                 writing = false;
               });
           }, 50);
-          return { stillWriting: () => writing, end: () => (paused -= 1) };
+          return {
+            stillWriting: () => writing,
+            end: () => {
+              paused -= 1;
+            },
+          };
         },
         run: async () => undefined,
         tasks: async () => undefined,

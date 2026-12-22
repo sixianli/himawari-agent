@@ -760,7 +760,9 @@ describe("[ADR-0375-D6] copies that later rounds made of a deleted one", () => {
 
   it("hides what another chat had looked up, and restarts that chat's history from there", () => {
     thread("other", "owner");
-    database.prepare("UPDATE payloads SET ciphertext = CAST('x' AS BLOB) WHERE ref = 'p-title-other'").run();
+    database
+      .prepare("UPDATE payloads SET ciphertext = CAST('x' AS BLOB) WHERE ref = 'p-title-other'")
+      .run();
     round("other-before", "other", 1, "other-before");
     round("other-quotes", "other", 3, "other-quotes");
     round("other-after", "other", 5, "other-after");
