@@ -1016,6 +1016,7 @@ export async function startTenantRuntime(
       runs?.memoryBackgroundStatus?.close();
       void runs?.memoryBackground?.stop().catch(() => undefined);
       void runs?.roundTitleBackground?.stop().catch(() => undefined);
+      void runs?.cacheKeepalive.stop().catch(() => undefined);
       runDrain = runs?.loop?.stop(runStopTimeoutMs);
       void runDrain?.catch(() => undefined);
       runInterruption = runs?.coordinator?.interruptAllExecutions("SERVICE_STOPPING");
@@ -1035,6 +1036,7 @@ export async function startTenantRuntime(
         runs?.memoryBackgroundStatus?.close();
         await stopWithin(runs?.memoryBackground?.stop(), runStopTimeoutMs);
         await stopWithin(runs?.roundTitleBackground?.stop(), runStopTimeoutMs);
+        await stopWithin(runs?.cacheKeepalive.stop(), runStopTimeoutMs);
         await webPush?.stop();
         modelRoute?.close();
         applePushSender?.close();
@@ -3941,6 +3943,13 @@ export async function startTenantRuntime(
         ...(modelComposition.composition.generateTitle
           ? { generateTitle: modelComposition.composition.generateTitle }
           : {}),
+        onCacheKeepaliveFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "cache-keepalive.failed",
+            code: stableErrorCode(error),
+            ...siteField(error),
+          }),
         onTitleFailure: (error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -4591,6 +4600,14 @@ export async function startTenantRuntime(
       runs.memoryBackground?.start();
       runs.roundTitleBackground?.start();
       runs.memoryBackgroundStatus?.start();
+      void runs.cacheKeepalive.start().catch((error: unknown) =>
+        writeServiceDiagnostic(errorOutput, {
+          component: "agent-service",
+          event: "cache-keepalive.failed",
+          code: stableErrorCode(error),
+          ...siteField(error),
+        }),
+      );
       if (authorityLost) throw authorityLossError;
       await http.listen();
       const listenSocketPath =
