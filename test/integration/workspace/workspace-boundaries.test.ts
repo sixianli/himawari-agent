@@ -127,6 +127,7 @@ it("lets the Agent reach each owner's computer only through the computer client"
     "COMPUTER_HOME",
     "COMPUTER_RUNTIME",
     "COMPUTER_WORKSPACE",
+    "USER_COMPUTER_REQUEST_BYTES",
     "UserComputerClient",
     "UserComputerError",
     "readLine",
