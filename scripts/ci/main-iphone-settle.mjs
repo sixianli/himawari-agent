@@ -435,6 +435,7 @@ async function main() {
   const waiting = await waitingForMacs({ repo, runId: run.id });
   if (waiting) {
     write(waiting, "MAIN_IPHONE_WAITING_FOR_MACS");
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, "waiting=true\n");
     return;
   }
   const result = concludeRound({
