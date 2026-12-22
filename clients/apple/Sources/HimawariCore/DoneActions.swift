@@ -264,6 +264,17 @@ public struct DoneActionsSnapshot: Decodable, Sendable, Equatable {
         self.generatedAt = generatedAt
     }
 
+    public func followed(by older: DoneActionsSnapshot) -> DoneActionsSnapshot {
+        let known = Set(entries.map(\.entryId))
+        return DoneActionsSnapshot(
+            entries: entries + older.entries.filter { !known.contains($0.entryId) },
+            more: older.more,
+            holdSeconds: holdSeconds,
+            holdChoices: holdChoices,
+            generatedAt: generatedAt
+        )
+    }
+
     public static func decode(_ data: Data) throws -> DoneActionsSnapshot {
         struct Envelope: Decodable { let payload: DoneActionsSnapshot }
         let decoder = JSONDecoder()

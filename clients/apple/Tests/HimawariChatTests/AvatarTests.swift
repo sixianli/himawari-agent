@@ -1,6 +1,9 @@
 import CoreGraphics
 import Foundation
 @testable import HimawariCore
+import SceneKit
+import Synchronization
+import SwiftUI
 import Testing
 @testable import HimawariChat
 @testable import HimawariDesign
@@ -170,4 +173,171 @@ struct AvatarTests {
         #expect(AvatarMood.chat(line: .stopped(steps: [], seconds: 3), offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .idle)
         #expect(AvatarMood.chat(line: nil, offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .idle)
     }
+}
+
+@MainActor
+struct AvatarPlaybackTests {
+    private struct Shape: Equatable {
+        let position: SIMD3<Float>
+        let angles: SIMD3<Float>
+        let scale: SIMD3<Float>
+        let hidden: Bool
+    }
+
+    private func shapes(_ node: SCNNode) -> [Shape] {
+        [Shape(position: node.simdPosition, angles: node.simdEulerAngles, scale: node.simdScale, hidden: node.isHidden)]
+            + node.childNodes.flatMap(shapes)
+    }
+
+    private func shapes(in view: SCNView) throws -> [Shape] {
+        shapes(try #require(view.scene).rootNode)
+    }
+
+    private nonisolated static func draw(_ frames: Range<Int>, with driver: AvatarDriver) {
+        let renderer = SCNRenderer(device: nil, options: nil)
+        let scene = SCNScene()
+        let delegate: any SCNSceneRendererDelegate = driver
+        for frame in frames {
+            let time = Double(frame) / Double(AvatarMotion.framesPerSecond)
+            delegate.renderer?(renderer, updateAtTime: time)
+            delegate.renderer?(renderer, didRenderScene: scene, atTime: time)
+        }
+    }
+
+    private func flower(_ mood: AvatarMood) -> (view: SCNView, driver: AvatarDriver) {
+        let view = SCNView(frame: CGRect(x: 0, y: 0, width: 87, height: 87), options: nil)
+        let driver = AvatarDriver(mood: mood, pixels: 174)
+        AvatarPlayback.prepare(view, driver: driver)
+        return (view, driver)
+    }
+
+    @Test func askingForAStillFlowerLeavesTheMovingToTheNextDrawnFrame() throws {
+        let (view, driver) = flower(.thinking)
+        AvatarPlayback.run(view, driver: driver, still: false, shown: true)
+        Self.draw(0 ..< 45, with: driver)
+        let moving = try shapes(in: view)
+
+        AvatarPlayback.run(view, driver: driver, still: true, shown: true)
+        #expect(try shapes(in: view) == moving, "the main thread moved the flower while the rendering thread may be drawing it")
+
+        Self.draw(45 ..< 46, with: driver)
+        let still = try shapes(in: view)
+        #expect(still != moving, "the flower never settled into its still pose")
+
+        Self.draw(46 ..< 76, with: driver)
+        #expect(try shapes(in: view) == still, "a still flower kept moving")
+    }
+
+    @Test func drawingStopsOnlyAfterTheStillFrameIsOnScreen() async throws {
+        let (view, driver) = flower(.thinking)
+        AvatarPlayback.run(view, driver: driver, still: true, shown: true)
+        #expect(view.isPlaying, "drawing stopped before the still frame was drawn")
+
+        Self.draw(0 ..< 1, with: driver)
+        for _ in 0 ..< 100 where view.isPlaying { await Task.yield() }
+        #expect(!view.isPlaying, "a still flower keeps being drawn")
+        #expect(!view.rendersContinuously, "a still flower keeps being drawn")
+
+        AvatarPlayback.run(view, driver: driver, still: false, shown: true)
+        Self.draw(1 ..< 10, with: driver)
+        for _ in 0 ..< 100 { await Task.yield() }
+        #expect(view.isPlaying, "the flower did not start moving again")
+    }
+
+    @Test func aStillFlowerShowsANewMood() throws {
+        let (view, driver) = flower(.idle)
+        AvatarPlayback.run(view, driver: driver, still: true, shown: true)
+        Self.draw(0 ..< 2, with: driver)
+        let idle = try shapes(in: view)
+
+        driver.want(.offline)
+        AvatarPlayback.run(view, driver: driver, still: true, shown: true)
+        Self.draw(2 ..< 3, with: driver)
+        #expect(try shapes(in: view) != idle, "a still flower kept showing the old mood")
+    }
+
+    @Test func openingAndClosingPagesWhileTheFlowerIsDrawnDoesNotCrash() async throws {
+        let (view, driver) = flower(.answering)
+        let frames = FrameCount()
+        let enough = 600
+        let drawing = Task.detached {
+            while !frames.isStopped {
+                let frame = frames.next()
+                Self.draw(frame ..< frame + 1, with: driver)
+            }
+        }
+        var turn = 0
+        while frames.drawn < enough || turn < enough {
+            driver.want(AvatarMood.allCases[turn % AvatarMood.allCases.count])
+            AvatarPlayback.run(view, driver: driver, still: turn.isMultiple(of: 2), shown: true)
+            turn += 1
+            await Task.yield()
+        }
+        frames.stop()
+        await drawing.value
+
+        AvatarPlayback.run(view, driver: driver, still: true, shown: true)
+        let last = frames.drawn
+        Self.draw(last ..< last + 1, with: driver)
+        let still = try shapes(in: view)
+        Self.draw(last + 1 ..< last + 10, with: driver)
+        #expect(try shapes(in: view) == still)
+    }
+
+    #if os(macOS)
+    private func surface(in view: NSView) -> SCNView? {
+        (view as? SCNView) ?? view.subviews.lazy.compactMap { surface(in: $0) }.first
+    }
+
+    private func waitUntil(_ reached: () throws -> Bool) async throws -> Bool {
+        let deadline = ContinuousClock.now + .seconds(20)
+        while ContinuousClock.now < deadline {
+            if try reached() { return true }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        return try reached()
+    }
+
+    @Test func onScreenTheFlowerStopsWhenPagesCoverItAndMovesAgainWhenTheyClose() async throws {
+        _ = NSApplication.shared
+        let host = NSHostingView(rootView: AvatarCanvas(mood: .thinking, still: false, pixels: 174))
+        host.frame = NSRect(x: 0, y: 0, width: 87, height: 87)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        let view = try #require(surface(in: host))
+
+        for _ in 0 ..< 3 {
+            host.rootView = AvatarCanvas(mood: .thinking, still: false, pixels: 174)
+            var last = try shapes(in: view)
+            var moves = 0
+            let moving = try await waitUntil {
+                let now = try shapes(in: view)
+                if now != last { moves += 1 }
+                last = now
+                return moves >= 20
+            }
+            #expect(moving, "the flower on screen does not move")
+            #expect(view.isPlaying)
+
+            host.rootView = AvatarCanvas(mood: .thinking, still: true, pixels: 174)
+            let stopped = try await waitUntil { !view.isPlaying && !view.rendersContinuously }
+            #expect(stopped, "a covered flower keeps being drawn")
+        }
+    }
+    #endif
+}
+
+private final class FrameCount: Sendable {
+    private let count = Atomic(0)
+    private let stopped = Atomic(false)
+
+    var drawn: Int { count.load(ordering: .relaxed) }
+    var isStopped: Bool { stopped.load(ordering: .relaxed) }
+
+    func next() -> Int { count.wrappingAdd(1, ordering: .relaxed).oldValue }
+    func stop() { stopped.store(true, ordering: .relaxed) }
 }
