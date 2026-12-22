@@ -3,12 +3,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Writable } from "node:stream";
 import {
-  applyMigrations,
   compactProductDatabase,
   inspectSqliteDatabaseReadOnly,
-  loadBundledMigrations,
   openQualifiedDatabase,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterEach, expect, it } from "vitest";
 import { runAdminCli } from "../src/index.js";
 
@@ -45,8 +44,7 @@ async function deployment() {
     { mode: 0o600 },
   );
   const databasePath = path.join(stateRoot, "data", "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, ?)").run("kept-owner", 3);
   database.close();
   return { configuration, databasePath };
