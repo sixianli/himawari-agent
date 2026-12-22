@@ -30,6 +30,7 @@ import {
   REQUIRED_DRAFT,
   REQUIRED_ENTRY_SCRIPT,
   REQUIRED_GATE_COMMAND,
+  REQUIRED_NAME,
   resolvePolicySource,
   resolveTestHygieneBaseline,
   retireDeletedQualificationTests,
@@ -182,7 +183,7 @@ function workflow() {
               }
             : {}),
           ...(check.id === "required"
-            ? { name: "ci/required", if: githubExpression("always()") }
+            ? { name: REQUIRED_NAME, if: githubExpression("always()") }
             : {
                 if: githubExpression(jobCondition(policy, check)),
                 outputs: Object.fromEntries(
