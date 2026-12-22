@@ -269,7 +269,7 @@ const commentsFor = (fake, number) =>
   fake.calls.filter((c) => c[0] === "comment" && c[1] === number).map((c) => c[2]);
 
 describe("合并队列 [ADR-0268]", () => {
-  it("把就绪的 PR 按加标签顺序合成候选，推到唯一的 mq 分支并以当前 main 为基线触发完整 CI", async () => {
+  it("把就绪的 PR 按加标签顺序合成候选，推到唯一的 mq 分支并以当前 main 为基线触发 CI", async () => {
     const env = setup();
     const head2 = env.fake.addPr(2, { "c.txt": "c\n" });
     const head1 = env.fake.addPr(1, { "d.txt": "d\n" });
@@ -286,7 +286,7 @@ describe("合并队列 [ADR-0268]", () => {
     expect(git(env.origin, ["show", `${state.candidate.sha}:c.txt`])).toBe("c");
   });
 
-  it("候选的完整 CI 通过后逐个合并，每次合并后核对 main 的树和候选一致，去掉标签并删掉候选分支", async () => {
+  it("候选的 CI 通过后逐个合并，每次合并后核对 main 的树和候选一致，去掉标签并删掉候选分支", async () => {
     const env = setup();
     env.fake.addPr(1, { "c.txt": "c\n" });
     env.fake.addPr(2, { "d.txt": "d\n" });
@@ -325,7 +325,7 @@ describe("合并队列 [ADR-0268]", () => {
     env.fake.finish("failure");
     state = await step(env);
     expect(env.fake.prs.get(1).labels.map((l) => l.name)).toEqual([failedLabel]);
-    expect(commentsFor(env.fake, 1)[0]).toContain("完整 CI 没过");
+    expect(commentsFor(env.fake, 1)[0]).toContain("CI 没过");
     expect(state.groups).toEqual([[2], [3]]);
     expect(state.candidate.prs.map((pr) => pr.number)).toEqual([2]);
 
@@ -349,12 +349,12 @@ describe("合并队列 [ADR-0268]", () => {
     ];
     await step(env);
     const [comment] = commentsFor(env.fake, 1);
-    expect(comment).toContain("完整 CI 没过");
+    expect(comment).toContain("CI 没过");
     expect(comment).toContain(
       "没过的作业：`tests / integration-2`（https://github.com/x/actions/runs/9/job/2）",
     );
     expect(comment).toContain("集成测试只在合并队列候选上跑、PR 推送不跑（ADR 0353）");
-    expect(comment).toContain("按需跑完整 CI");
+    expect(comment).toContain("按需跑集成测试");
   });
 
   it("[ADR-0353] 反向：没过的不是集成测试时，留言只点名作业，不提集成测试", async () => {
@@ -485,7 +485,7 @@ describe("合并队列 [ADR-0268]", () => {
     }
   });
 
-  it("只改别的 CI 脚本和配置的 PR 照常进候选，由候选的完整 CI 在最新 main 上测", async () => {
+  it("只改别的 CI 脚本和配置的 PR 照常进候选，由候选的 CI 在最新 main 上测", async () => {
     const env = setup();
     env.fake.addPr(1, { "scripts/ci/run.mjs": "x\n" });
     env.fake.addPr(2, { "ci/other.json": "{}\n", "scripts/ci/more.mjs": "y\n" });
@@ -529,7 +529,7 @@ describe("合并队列 [ADR-0268]", () => {
     expect(next.candidate.prs.map((pr) => pr.number)).toEqual([4]);
   });
 
-  it("早贴标签：apple/iphone 几小时后才变绿，期间队列不建候选、不跑完整 CI（2026-12-07 PR 1065 绿了 3 小时 51 分才有人贴标签）", async () => {
+  it("早贴标签：apple/iphone 几小时后才变绿，期间队列不建候选、不跑 CI（2026-12-07 PR 1065 绿了 3 小时 51 分才有人贴标签）", async () => {
     const env = setup();
     const head = env.fake.addPr(1, { "c.txt": "c\n" }, { apple: "pending" });
     for (let round = 0; round < 3; round += 1) {
@@ -723,7 +723,7 @@ describe("合并队列 [ADR-0268]", () => {
           [draft, "apple.yml", "completed"],
         ],
         checks: [
-          [157225804157, "policy", draftCi, "skipped", at],
+          [157225804157, "tooling", draftCi, "skipped", at],
           [157225803997, "ci/required", draftCi, "failure", "2026-12-22T00:21:27Z"],
           [157225817692, "apple/changes", draft, "skipped", at],
           [157225817990, "apple/iphone", draft, "skipped", at],
@@ -933,7 +933,7 @@ describe("合并队列 [ADR-0268]", () => {
     },
   );
 
-  it("候选的完整 CI 连续 3 次没有结论时停下队列，人工恢复后从零计数", async () => {
+  it("候选的 CI 连续 3 次没有结论时停下队列，人工恢复后从零计数", async () => {
     const env = setup();
     env.fake.addPr(1, { "c.txt": "c\n" });
     await step(env);

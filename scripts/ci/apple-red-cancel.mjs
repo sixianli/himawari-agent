@@ -30,7 +30,7 @@ export async function decide({ repo, pull, sha, result, ciRun, api = ghApi }) {
   }
   if (ciRun !== undefined && result === "failure") {
     const { jobs = [] } = await api("GET", `repos/${repo}/actions/runs/${ciRun}/jobs?per_page=100`);
-    if (jobs.some((job) => job.name === "policy" && job.conclusion === "skipped"))
+    if (jobs.some((job) => job.name === "tooling" && job.conclusion === "skipped"))
       return { action: "none", why: "draft-round" };
   }
   const { workflow_runs: runs = [] } = await api(

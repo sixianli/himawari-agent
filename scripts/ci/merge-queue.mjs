@@ -24,12 +24,12 @@ export const requiredJobName = "ci/required";
 export const integrationJobPrefix = "tests / integration-";
 
 export function candidateFailure(run, failed) {
-  const lines = [`它和当前 main 合在一起后完整 CI 没过：${run.url}`];
+  const lines = [`它和当前 main 合在一起后 CI 没过：${run.url}`];
   if (failed.length > 0)
     lines.push(`没过的作业：${failed.map((job) => `\`${job.name}\`（${job.url}）`).join("、")}`);
   if (failed.some((job) => job.name.startsWith(integrationJobPrefix)))
     lines.push(
-      "集成测试只在合并队列候选上跑、PR 推送不跑（ADR 0353），所以这是这个 PR 第一次跑集成测试，日志在上面的作业链接里。修好后可以先在分支上手动跑一次完整 CI（三片集成测试都会跑）再重新排队，做法见 `.agents/instructions/delivery-mode.md` 的“按需跑完整 CI”。",
+      "集成测试只在合并队列候选上跑、PR 推送不跑（ADR 0353），所以这是这个 PR 第一次跑集成测试，日志在上面的作业链接里。修好后可以先在分支上手动跑一次候选那套检查（含全部集成测试）再重新排队，做法见 `.agents/instructions/delivery-mode.md` 的“按需跑集成测试”。",
     );
   return lines.join("\n");
 }
@@ -42,7 +42,7 @@ export const requiredContexts = [
     kind: "check",
     passOnSkipped: false,
     workflow: "ci.yml",
-    entryJob: "policy",
+    entryJob: "tooling",
   },
   {
     name: "apple/iphone",
@@ -596,7 +596,7 @@ export async function processQueue({
     state = { ...state, undecided };
     if (undecided >= undecidedLimit)
       stop(
-        `候选的完整 CI 连续 ${undecided} 次没有给出成功或失败的结论（最近一次：${reason}），像是 CI 本身出了问题`,
+        `候选的 CI 连续 ${undecided} 次没有给出成功或失败的结论（最近一次：${reason}），像是 CI 本身出了问题`,
       );
   };
   const remainingGroups = (candidate) =>
@@ -627,7 +627,7 @@ export async function processQueue({
           const evidence = await github.refusalEvidence(pr.number, pr.head);
           await eject(
             pr.number,
-            `GitHub 在候选的完整 CI 通过后仍拒绝合并这个 PR，队列不会再自己重试（重试只会再被拒一次）。\n\n${describeRefusal(result, evidence)}`,
+            `GitHub 在候选的 CI 通过后仍拒绝合并这个 PR，队列不会再自己重试（重试只会再被拒一次）。\n\n${describeRefusal(result, evidence)}`,
           );
         }
         return drop(`merge-refused #${pr.number} status=${result.status} message=${message}`);
@@ -643,7 +643,7 @@ export async function processQueue({
         stop(`main ${after} 和候选 ${candidate.sha} 里 #${pr.number} 合入后的树不一致`);
         await github.comment(
           pr.number,
-          `合并队列已合入这个 PR，但 main ${after} 的内容和完整 CI 测过的候选不一致，队列已停下，等人工检查。完整 CI：${run.url}`,
+          `合并队列已合入这个 PR，但 main ${after} 的内容和CI 测过的候选不一致，队列已停下，等人工检查。CI：${run.url}`,
         );
         state = { ...state, candidate: null };
         return;
@@ -653,7 +653,7 @@ export async function processQueue({
       await github.removeLabel(pr.number, queueLabel);
       await github.comment(
         pr.number,
-        `合并队列已合入 main（${after}）。这次合入的内容和完整 CI 测过的候选 ${candidate.sha} 一致：${run.url}`,
+        `合并队列已合入 main（${after}）。这次合入的内容和CI 测过的候选 ${candidate.sha} 一致：${run.url}`,
       );
       expected = after;
     }

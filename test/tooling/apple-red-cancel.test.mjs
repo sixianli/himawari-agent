@@ -106,7 +106,7 @@ describe("只按这一提交最新的一次 CI 的结果动 Mac 运行（事故 
       runs: [run({ id: 50931811109, run_number: 1, status: "in_progress" })],
       ciRuns: [ci({ id: 50931811035, run_number: 1 }), ci({ id: 50931813895, run_number: 2 })],
       ciJobs: [
-        { name: "policy", conclusion: "skipped" },
+        { name: "tooling", conclusion: "skipped" },
         { name: "ci/required", conclusion: "failure" },
       ],
     });
