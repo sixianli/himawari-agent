@@ -1,4 +1,11 @@
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -6,7 +13,7 @@ import {
   CHANGES_DIRECTORY,
   NO_CHANGE,
 } from "../../clients/apple/scripts/changelog-fragment-files.mjs";
-import { INCIDENT_DIRECTORY, readIncidentsAt } from "../check-incident-gates.mjs";
+import { INCIDENT_DIRECTORY, INCIDENT_LIST, readIncidentsAt } from "../check-incident-gates.mjs";
 import { addIncident, jstDate } from "../new-incident.mjs";
 import { jobsWithoutMachine } from "./capacity-retry.mjs";
 import { getJson, gh } from "./main-green.mjs";
@@ -23,6 +30,7 @@ import { createStateStore, recentFlaky, trimmedState } from "./main-iphone-state
 import { queueLabel } from "./merge-queue.mjs";
 
 const SUITE_GATE = "`.github/workflows/main-iphone.yml`";
+const SUITE_RUNNER = "`scripts/ci/iphone-suite.mjs`";
 const FLAKY_LIMIT = 2;
 const IDENTITY = {
   name: "himawari-main-iphone",
@@ -58,7 +66,7 @@ export function whyNotReverted({ merge, later, reverts }) {
   if (!merge.pull) return "这次合并不是从 PR 来的";
   if (reverts.includes(merge.pull)) return "它自己就是一次自动撤回，再撤会来回打转";
   if (!revertsByProgram(merge.files))
-    return "它连着 App 以外的代码一起改，撤掉可能和已经上线的服务器对不上";
+    return "它连着 App 以外的东西一起改，撤掉可能和已经上线的服务器对不上";
   const touchedAgain = later.find((other) =>
     other.files.some((file) => !isDocumentation(file) && merge.files.includes(file)),
   );
@@ -116,15 +124,50 @@ export function fillIncident(root, id, changes) {
   writeFileSync(file, `${lines.join("\n")}\n`);
 }
 
+const INCIDENT_RECORDS = [/^docs\/incidents\//u, /^docs\/incidents-and-gates\.md$/u];
+const INCIDENT_CELLS = 9;
+const GATE_CELL = 6;
+const isIncidentRecord = (file) => INCIDENT_RECORDS.some((pattern) => pattern.test(file));
+
+function repointLostGates({ directory, git, gone, pull }) {
+  const records = git(["ls-files", "--", INCIDENT_LIST, INCIDENT_DIRECTORY]).split("\n");
+  for (const file of records.filter((name) => name.endsWith(".md"))) {
+    const full = path.join(directory, file);
+    const text = readFileSync(full, "utf8");
+    const lines = text.split("\n").map((line) => {
+      const cells = line.split("|");
+      if (cells.length !== INCIDENT_CELLS) return line;
+      const lost = gone.filter((name) => cells[GATE_CELL].includes(`\`${name}\``));
+      if (lost.length === 0) return line;
+      for (const name of lost)
+        cells[GATE_CELL] = cells[GATE_CELL].replaceAll(
+          `\`${name}\``,
+          `${name}（随 #${pull} 撤回）`,
+        );
+      cells[GATE_CELL] =
+        `${cells[GATE_CELL].trimEnd()}；#${pull} 重新合入前先由 ${SUITE_RUNNER} 跑的整套测试看着 `;
+      return cells.join("|");
+    });
+    const next = lines.join("\n");
+    if (next !== text) writeFileSync(full, next);
+  }
+}
+
 export function prepareRevert({ merge, units, runUrl, now }) {
   return (directory, git) => {
     const reverted = git(["revert", "--no-commit", "-m", "1", merge.sha], { allowFail: true });
-    if (reverted.status !== 0) return null;
-    for (const file of merge.files.filter(isDocumentation)) {
+    const conflicts = git(["diff", "--name-only", "--diff-filter=U", "-z"])
+      .split("\0")
+      .filter(Boolean);
+    if (conflicts.some((file) => !file.endsWith(".md"))) return null;
+    if (reverted.status !== 0 && conflicts.length === 0) return null;
+    for (const file of new Set([...merge.files.filter(isIncidentRecord), ...conflicts])) {
       const kept = git(["checkout", "HEAD", "--", file], { allowFail: true });
       if (kept.status !== 0) git(["rm", "--quiet", "--force", "--ignore-unmatch", "--", file]);
     }
     git(["revert", "--quit"], { allowFail: true });
+    const gone = merge.files.filter((file) => !existsSync(path.join(directory, file)));
+    repointLostGates({ directory, git, gone, pull: merge.pull });
     const symptom = `合并 #${merge.pull} 后整套 iPhone 测试变红，重跑两次仍红：${readableList(units)}`;
     const id = addIncident(symptom, { root: directory, now });
     fillIncident(directory, id, {
@@ -140,7 +183,7 @@ export function prepareRevert({ merge, units, runUrl, now }) {
 
 变红的测试：${units.join("、")}
 程序在新机器上重跑两次仍红，再从上次全绿逐个合并重编重跑，定位到 ${merge.sha}。
-只撤代码，文档和事故记录留着。测试：${runUrl}
+代码和说明它的文档一起退回合并前，事故记录留着。测试：${runUrl}
 
 Incident: ${id}
 Layer-0-tests: none
@@ -369,7 +412,7 @@ export function liveActions({
       return openPull(
         branch,
         `revert(apple): 撤回 #${merge.pull}，它合进 main 后整套 iPhone 测试变红`,
-        `#${merge.pull} 合进 main 后，整套 iPhone 测试里这些没过：${readableList(units)}。\n\n程序在新机器上重跑两次仍红，再从上次全绿逐个合并重编重跑，定位到 ${merge.sha}；前一个合并上这几条都过。运行：${runUrl}\n\n这个 PR 由 \`scripts/ci/main-iphone-settle.mjs\` 自动开（ADR 0373 决定 3），只撤代码，文档和事故记录留着。原 PR 的线程修好后重新开 PR。`,
+        `#${merge.pull} 合进 main 后，整套 iPhone 测试里这些没过：${readableList(units)}。\n\n程序在新机器上重跑两次仍红，再从上次全绿逐个合并重编重跑，定位到 ${merge.sha}；前一个合并上这几条都过。运行：${runUrl}\n\n这个 PR 由 \`scripts/ci/main-iphone-settle.mjs\` 自动开（ADR 0373 决定 3），代码和说明它的文档一起退回合并前，事故记录留着。原 PR 的线程修好后重新开 PR。`,
       );
     },
     comment: (number, body) => post(`repos/${repo}/issues/${number}/comments`, { body }),
