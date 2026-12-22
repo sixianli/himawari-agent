@@ -28,6 +28,19 @@
   "file": {
     "url": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf"
   },
+  "upload": {
+    "url": "https://the-internet.herokuapp.com/upload",
+    "name": "向日葵.txt",
+    "words": "A sunflower turns to the sun.",
+    "choose": "^file ",
+    "send": "^button Upload$",
+    "sent": { "url": "/upload$", "text": "File Uploaded![\\s\\S]*向日葵\\.txt" }
+  },
+  "train": {
+    "url": "https://transit.yahoo.co.jp/",
+    "fields": [["^textbox from$", "新宿"], ["^textbox to$", "京都"]],
+    "found": { "url": "/search/result", "text": "新宿[\\s\\S]*京都[\\s\\S]*円" }
+  },
   "signIn": {
     "url": "https://the-internet.herokuapp.com/login",
     "account": "Username",

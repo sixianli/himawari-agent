@@ -39,6 +39,8 @@ const PAGES: Readonly<Record<string, string>> = {
   "/opened": "<title>opened</title><p>a new tab</p>",
   "/login": `<title>login</title><p>Enter someone for the username and opensesame! for the password.</p><form action="/session" method="post"><input name="name" aria-label="Username"><input name="word" type="password" aria-label="Password"><button>Login</button></form>`,
   "/ask": `<title>ask</title><p id="out">asked nothing</p><button onclick="document.querySelector('#out').textContent = confirm('Sure?') ? 'said yes' : 'said no'">Ask me</button>`,
+  "/upload": `<title>upload</title><form action="/taken" method="post" enctype="multipart/form-data"><input type="file" name="paper" aria-label="Paper"><button>Hand it in</button></form>`,
+  "/train": `<title>train</title><form action="/times"><input name="from"><input name="to"><button>Go</button></form>`,
   "/plain": "<title>plain</title><p>plain words</p>",
 };
 
@@ -66,7 +68,7 @@ beforeAll(async () => {
       response.end();
       return;
     }
-    const { pathname } = new URL(request.url ?? "/", SITE);
+    const { pathname, searchParams } = new URL(request.url ?? "/", SITE);
     if (pathname === "/stuck") return;
     if (pathname === "/paper.pdf") {
       response.writeHead(200, { "content-type": "application/pdf" });
@@ -79,6 +81,16 @@ beforeAll(async () => {
     });
     request.on("end", () => {
       const sent = new URLSearchParams(body);
+      if (pathname === "/times")
+        return html(
+          response,
+          `<title>times</title><p>${searchParams.get("from")} to ${searchParams.get("to")}, 14,370 yen</p>`,
+        );
+      if (pathname === "/taken")
+        return html(
+          response,
+          `<title>taken</title><p>${/filename="([^"]+)"/u.exec(body)?.[1]} says ${/sunflowers/u.exec(body)?.[0]}</p>`,
+        );
       if (pathname === "/sent")
         return html(
           response,
@@ -152,6 +164,22 @@ const SITES = {
   tab: { url: `${SITE}/tab`, link: "link Open it", opened: { url: "/opened$" } },
   popUp: { url: `${SITE}/ask`, button: "button Ask me", answered: { text: "said yes" } },
   file: { url: `${SITE}/paper.pdf` },
+  upload: {
+    url: `${SITE}/upload`,
+    name: "向日葵.txt",
+    words: "sunflowers",
+    choose: "^file Paper",
+    send: "button Hand it in",
+    sent: { url: "/taken$", text: "向日葵\\.txt says sunflowers" },
+  },
+  train: {
+    url: `${SITE}/train`,
+    fields: [
+      ["^textbox from$", "新宿"],
+      ["^textbox to$", "京都"],
+    ],
+    found: { url: "/times", text: "新宿 to 京都, 14,370 yen" },
+  },
   signIn: {
     url: `${SITE}/login`,
     account: "Username",
@@ -240,6 +268,8 @@ describe("the browser errands an operator walks in production", () => {
         "open_a_link_in_a_new_tab",
         "answer_a_question_the_page_pops_up",
         "bring_back_a_pdf",
+        "hand_a_file_to_a_page",
+        "look_up_a_train",
         "sign_in_by_taking_over",
         "stop_a_stuck_page_then_open_another",
         "picture_comes_back_after_the_app_was_away",

@@ -236,6 +236,31 @@ const errands = {
       throw new Error(`${file.name} is not a PDF`);
     return opened;
   },
+  async hand_a_file_to_a_page() {
+    const page = await step({ action: "open", url: sites.upload.url });
+    const id = randomBytes(16).toString("hex");
+    const data = Buffer.from(sites.upload.words).toString("base64");
+    await step({ action: "upload", id, name: sites.upload.name, offset: 0, data });
+    const chosen = await step({
+      action: "click",
+      ref: refOf(page, sites.upload.choose),
+      upload: id,
+    });
+    expectPage(chosen, { text: `chosen "${sites.upload.name}"` });
+    const sent = await step({ action: "click", ref: refOf(chosen, sites.upload.send) });
+    return expectPage(sent, sites.upload.sent);
+  },
+  async look_up_a_train() {
+    let last = await step({ action: "open", url: sites.train.url });
+    for (const [at, [field, text]] of sites.train.fields.entries())
+      last = await step({
+        action: "type",
+        ref: refOf(last, field),
+        text,
+        submit: at === sites.train.fields.length - 1,
+      });
+    return expectPage(last, sites.train.found);
+  },
   async sign_in_by_taking_over() {
     const page = await step({ action: "open", url: sites.signIn.url });
     const shown = new RegExp(sites.signIn.shown, "u").exec(page.text ?? "")?.groups;
