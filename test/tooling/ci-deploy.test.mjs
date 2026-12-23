@@ -149,16 +149,16 @@ function failedPacket(repo, name, { rollbackPassed = false, result = "recovery-f
   mkdirSync(path.join(packet, "run-logs"), { recursive: true });
   writeFileSync(
     path.join(packet, "run-logs/deploy-20261213T031702Z.log"),
-    `DEPLOY_STOPPED_AT S7_CONFIG_APPLY exit=1\nDEPLOY_RESULT {"result":"${result}","stoppedAt":"S7_CONFIG_APPLY","exit":1,"log":"x"}\n`,
+    `DEPLOY_STOPPED_AT S7_HANDOVER exit=1\nDEPLOY_RESULT {"result":"${result}","stoppedAt":"S7_HANDOVER","exit":1,"log":"x"}\n`,
   );
   writeFileSync(
     path.join(packet, "run-logs/rollback-20261213T032215Z.log"),
-    "ROLLBACK_STOPPED STEP_FAILED:S2_INSPECT exit=1\n",
+    "ROLLBACK_STOPPED REMOTE_PREPARE_FAILED\n",
   );
   if (rollbackPassed)
     writeFileSync(
       path.join(packet, "run-logs/rollback-20261213T041000Z.log"),
-      "ROLLBACK_PASSED route=restore release=/opt/himawari/releases/old\n",
+      "ROLLBACK_PASSED route=originals-put-back release=/opt/himawari/releases/old\n",
     );
   return packet;
 }
