@@ -1,10 +1,10 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
 } from "node:fs";
@@ -12,6 +12,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { macRunnerLabel } from "../../scripts/ci/contracts.mjs";
+import { NIGHTLY_RUN_TITLE } from "../../scripts/ci/main-green.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const installer = path.join(
@@ -64,8 +66,45 @@ describe("每天 TestFlight 出包不靠 GitHub 定时触发（I-261205-eiit）"
   });
 });
 
+describe("要占 Mac 的定时工作不能压在白天（I-261205-eiit 第 3 次：审计定在 03:00，实际 06:21、09:18、07:53 才开始，一台 Mac 占 5 小时）", () => {
+  const started = JSON.parse(
+    execFileSync(
+      "python3",
+      [
+        "-I",
+        "-c",
+        "import importlib.util,json,sys;s=importlib.util.spec_from_file_location('d',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);print(json.dumps(m.NIGHTLY))",
+        path.join(root, "scripts/operations/testflight-daily/himawari-testflight-daily.py"),
+      ],
+      { encoding: "utf8" },
+    ),
+  );
+  const usesMac = (workflow) =>
+    Object.values(workflow.jobs).some((job) => job["runs-on"] === macRunnerLabel);
+  it("每个用 schedule 又占 Mac 的工作流，都由生产机半夜准点触发，GitHub 的定时只兜底", () => {
+    const scheduled = workflows
+      .filter(([, workflow]) => workflow.on?.schedule && usesMac(workflow))
+      .map(([name]) => name);
+    expect(scheduled.length).toBeGreaterThan(0);
+    expect(started.map(([name]) => name).sort()).toEqual(scheduled.sort());
+  });
+  it("生产机带的参数，那些工作流都认得，而且认得出这是每晚那次", () => {
+    for (const [name, inputs] of started) {
+      const workflow = workflows.find(([file]) => file === name)[1];
+      for (const [input, value] of Object.entries(inputs)) {
+        const declared = workflow.on.workflow_dispatch.inputs[input];
+        expect(declared, `${name} ${input}`).toBeDefined();
+        if (declared.type === "choice") expect(declared.options).toContain(value);
+        else expect([declared.type, value]).toEqual(["boolean", "true"]);
+        expect(workflow["run-name"]).toContain(`inputs.${input}`);
+      }
+      expect(workflow["run-name"]).toContain(`'${NIGHTLY_RUN_TITLE}'`);
+    }
+  });
+});
+
 describe("install-testflight-daily.sh", () => {
-  it("令牌只放在 root 才能读的文件里，装两个准点定时器：05:30 触发、07:50 自查（JST）", () => {
+  it("令牌只放在 root 才能读的文件里，装三个准点定时器：05:30 触发、07:50 自查、00:30 每晚的审计和 Mac 安装包（JST）", () => {
     const { prefix, result } = install(`${token}\n`);
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
@@ -80,6 +119,12 @@ describe("install-testflight-daily.sh", () => {
     );
     expect(read("himawari-testflight-daily-verify.timer")).toContain(
       "OnCalendar=*-*-* 07:50:00 Asia/Tokyo",
+    );
+    expect(read("himawari-testflight-daily-nightly.timer")).toContain(
+      "OnCalendar=*-*-* 00:30:00 Asia/Tokyo",
+    );
+    expect(read("himawari-testflight-daily-nightly.service")).toContain(
+      "himawari-testflight-daily nightly --token-file /etc/himawari-testflight-daily/github-token",
     );
     expect(read("himawari-testflight-daily-trigger.timer")).toContain("Persistent=true");
     expect(read("himawari-testflight-daily-trigger.service")).toContain(
