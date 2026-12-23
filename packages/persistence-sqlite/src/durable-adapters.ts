@@ -19,10 +19,8 @@ import type {
   ExecutionEnvironmentStorePort,
   ExternalMemoryProposalStorePort,
   GatewayReadModelPort,
-  GitHubIntegrationStatePort,
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
-  LedgerObservationPort,
   LegacyRunStoragePort,
   MainThreadReviewStorePort,
   McpConnectionStorePort,
@@ -1414,25 +1412,9 @@ export class SqliteDurableAdapters {
       listReviewPool: (input) => this.context.read("decisionLedger.listReviewPool", input),
       rateMany: (input) => this.context.write("decisionLedger.rateMany", input),
       lastRuleUses: (input) => this.context.read("decisionLedger.lastRuleUses", input),
-      listSignals: (input) => this.context.read("decisionLedger.listSignals", input),
       readCalibrationRows: (input) =>
         this.context.read("decisionLedger.readCalibrationRows", input),
       readMailTrace: (input) => this.context.read("decisionLedger.readMailTrace", input),
-    });
-  }
-
-  ledgerObservation(): LedgerObservationPort {
-    return Object.freeze<LedgerObservationPort>({
-      readStart: (input) => this.context.read("ledgerObservation.readStart", input),
-      setStart: (input) => this.context.write("ledgerObservation.setStart", input),
-      beat: (input) => this.context.write("ledgerObservation.beat", input),
-      firstHeartbeat: (input) => this.context.read("ledgerObservation.firstHeartbeat", input),
-      ensureSnapshot: (input) => this.context.write("ledgerObservation.ensureSnapshot", input),
-      readDayFacts: (input) => this.context.read("ledgerObservation.readDayFacts", input),
-      countDays: (input) => this.context.read("ledgerObservation.countDays", input),
-      appendCheck: (input) => this.context.write("ledgerObservation.appendCheck", input),
-      listChecks: (input) => this.context.read("ledgerObservation.listChecks", input),
-      listEvents: (input) => this.context.read("ledgerObservation.listEvents", input),
     });
   }
 
@@ -1612,8 +1594,6 @@ export class SqliteDurableAdapters {
       enqueue: (input) => this.context.write("webPush.enqueue", input),
       listRecent: (input) => this.context.read("webPush.listRecent", input),
       deferItem: (input) => this.context.write("webPush.deferItem", input),
-      recordReactions: (input) => this.context.write("webPush.recordReactions", input),
-      listFeedback: (input) => this.context.read("webPush.listFeedback", input),
       listFinishedRuns: (input) => this.context.read("webPush.listFinishedRuns", input),
       prune: (input) => this.context.write("webPush.prune", input),
     });
@@ -1746,25 +1726,6 @@ export class SqliteDurableAdapters {
       claimMain: (input) => this.context.write("thread.claimMain", { input }),
       postAgentMessage: (input) => this.context.write("thread.postAgentMessage", { input }),
       readRunThought: (input) => this.context.read("thread.readRunThought", input),
-    });
-  }
-
-  githubIntegrationState(): GitHubIntegrationStatePort {
-    return Object.freeze<GitHubIntegrationStatePort>({
-      readInstallation: (installationRef) =>
-        this.context.read("github.installation.read", { installationRef }),
-      saveInstallation: (record) => this.context.write("github.installation.save", { record }),
-      readMonitor: (monitorId) => this.context.read("github.monitor.read", { monitorId }),
-      saveMonitor: (monitor, expectedRevision) =>
-        this.context.write("github.monitor.save", { monitor, expectedRevision }),
-      recordReceipt: (receipt) => this.context.write("github.receipt.record", { receipt }),
-      findReceipt: (providerDeliveryId) =>
-        this.context.read("github.receipt.find", { providerDeliveryId }),
-      readOccurrence: (occurrenceId) =>
-        this.context.read("background.readOccurrence", { occurrenceId }),
-      admitWebhook: (input) => this.context.write("github.webhook.admit", input),
-      saveCoverageGap: (gap) => this.context.write("github.coverage.save", { gap }),
-      listCoverageGaps: (monitorId) => this.context.read("github.coverage.list", { monitorId }),
     });
   }
 
