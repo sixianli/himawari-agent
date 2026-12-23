@@ -12,7 +12,6 @@ import {
   PROACTIVE_INSIGHT_LIST_MAXIMUM,
   type ProductMemoryRecord,
   readProactiveOverview,
-  type WebPushSendRequest,
 } from "@himawari-agent/application";
 import {
   createAgentId,
@@ -44,6 +43,7 @@ import {
   ProductionWebPush,
   WebPushPresence,
 } from "../../apps/agent-service/src/production-web-push.ts";
+import { startApnsCompanion } from "../fixtures/apns-companion.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-home-feed");
@@ -500,18 +500,20 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
         updatedAt: START,
       });
     };
-    const sender = {
-      publicKey: "public-key",
-      requests: [] as WebPushSendRequest[],
-      async send(request: WebPushSendRequest) {
-        this.requests.push(request);
-        return { kind: "sent" as const };
-      },
-    };
+    const apple = await startApnsCompanion({
+      repository,
+      databaseFile: file,
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      now: clock.now,
+      publicOrigin: "https://himawari.example",
+      onFailure: (error) => failures.push(error),
+    });
+    closers.push(() => apple.close());
     const push = new ProductionWebPush({
       ...scope,
       store: repository.webPush(),
-      sender,
+      companion: apple.applePush,
       presence: new WebPushPresence(),
       reminders: repository.memoryReminders(),
       memories: repository.productMemoryState(),
@@ -560,7 +562,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
       memory,
       control,
       push,
-      sender,
+      apple,
       failures,
       setNow: (value: string) => {
         now = value;
@@ -969,21 +971,13 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     expect(snapshot.awaitingCount).toBe(2);
     expect(await f.home.awaitingCount()).toBeUndefined();
 
-    await f.repository.webPush().saveSubscription({
-      ...scope,
-      id: "phone",
-      endpoint: "https://push.example/phone",
-      p256dh: "key-phone",
-      auth: "auth-phone",
-      locale: "zh-CN",
-      deviceLabel: "phone",
-      now: NOW,
-    });
-    await f.repository.webPush().writeKinds({ ...scope, kinds: ["approval"], now: NOW });
+    await f.apple.pairIphone("dev_phone00000000000000000");
+    await f.repository.webPush().setKind({ ...scope, kind: "reminder", enabled: false, now: NOW });
+    await f.repository.webPush().setKind({ ...scope, kind: "run", enabled: false, now: NOW });
     await f.push.tick();
     await f.push.tick();
-    expect(f.sender.requests).toHaveLength(1);
-    expect(f.sender.requests[0]?.payload).not.toContain("app_badge");
+    expect(f.apple.alerts()).toHaveLength(1);
+    expect(f.apple.alerts()[0]?.badge).toBeUndefined();
   });
 
   it("[ADR 0331] reads a mail insight and an upcoming reminder's memory stored as sensitive before as private", async () => {
@@ -1120,21 +1114,9 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     expect(await f.home.awaitingCount()).toBeUndefined();
   });
 
-  it("puts the same number on the web push badge as the home count", async () => {
+  it("puts the same number on the iPhone badge as the home count", async () => {
     const f = await fixture();
-    await f.repository.webPush().saveSubscription({
-      ...scope,
-      id: "phone",
-      endpoint: "https://push.example/phone",
-      p256dh: "key-phone",
-      auth: "auth-phone",
-      locale: "zh-CN",
-      deviceLabel: "phone",
-      now: NOW,
-    });
-    await f.repository
-      .webPush()
-      .writeKinds({ ...scope, kinds: ["reminder", "approval", "run"], now: NOW });
+    await f.apple.pairIphone("dev_phone00000000000000000");
     await f.createApproval("approval-1", { expiresAt: at(60) });
     await f.recordMail([{ id: "plain", summary: "普通邮件" }]);
     await f.remind("reminder-old", "七小时前到点的提醒", at(-7 * 60), at(-6 * 60));
@@ -1145,10 +1127,6 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     await f.push.tick();
     await f.push.tick();
     expect(f.failures).toEqual([]);
-    const badges = f.sender.requests.map(
-      ({ payload }) =>
-        (JSON.parse(payload) as { notification: Record<string, string> }).notification["app_badge"],
-    );
-    expect(badges).toEqual(["3"]);
+    expect(f.apple.alerts().map(({ badge }) => badge)).toEqual([3]);
   });
 });

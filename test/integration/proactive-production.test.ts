@@ -11,7 +11,6 @@ import {
   type ModelDescriptor,
   type ProactiveSource,
   type ProactiveSourceRegistry,
-  type WebPushSendRequest,
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import {
@@ -49,6 +48,7 @@ import {
   ProductionWebPush,
   WebPushPresence,
 } from "../../apps/agent-service/src/production-web-push.ts";
+import { startApnsCompanion } from "../fixtures/apns-companion.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-proactive-production");
@@ -306,18 +306,21 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
         return { accepted: true };
       },
     });
-    const sent: WebPushSendRequest[] = [];
+    const apple = await startApnsCompanion({
+      repository,
+      databaseFile: path.join(stateRoot, "product.sqlite"),
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      now: () => clock.now(),
+      publicOrigin: ORIGIN,
+      onFailure: (error) => failures.push(error),
+    });
+    closers.push(() => apple.close());
     const presence = new WebPushPresence();
     const push = new ProductionWebPush({
       ...scope,
       store: webPushStore,
-      sender: {
-        publicKey: "public-key",
-        send: async (request) => {
-          sent.push(request);
-          return { kind: "sent" };
-        },
-      },
+      companion: apple.applePush,
       presence,
       reminders: { listDue: async () => [], read: async () => undefined },
       memories: { readMany: async () => [] },
@@ -333,17 +336,11 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       now: () => clock.now(),
       onFailure: (error) => failures.push(error),
     });
-    await webPushStore.saveSubscription({
-      ...scope,
-      id: "iphone",
-      endpoint: "https://web.push.apple.com/iphone",
-      p256dh: "key-iphone",
-      auth: "auth-iphone",
-      locale: "zh-CN",
-      deviceLabel: "iPhone",
-      now: clock.now(),
-    });
-    await webPushStore.writeKinds({ ...scope, kinds: ["reminder"], now: clock.now() });
+    if (!options.resume) {
+      await apple.pairIphone("dev_iphone0000000000000000");
+      for (const kind of ["approval", "run"] as const)
+        await webPushStore.setKind({ ...scope, kind, enabled: false, now: clock.now() });
+    }
     const app = Fastify();
     closers.push(() => app.close());
     registerProactiveRoutes(app, proactive);
@@ -384,7 +381,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       push,
       submitted,
       seal,
-      sent,
+      alerts: () => apple.alerts(),
       store,
       stateRoot,
       close,
@@ -664,7 +661,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
 
     await h.push.tick();
     await h.push.tick();
-    expect(h.sent).toEqual([]);
+    expect(h.alerts()).toEqual([]);
     expect(
       h.google.calls.filter(
         ({ url, method }) => url.startsWith("https://gmail.googleapis.com/") && method !== "GET",
@@ -902,7 +899,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     expect((await h.overview()).enabled).toBe(true);
 
     await h.push.tick();
-    expect(h.sent).toEqual([]);
+    expect(h.alerts()).toEqual([]);
     await expect(
       h.command("proactive.insight.respond", {
         insightId: "missing-insight",
