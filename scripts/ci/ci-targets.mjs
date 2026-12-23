@@ -26,6 +26,7 @@ const HOUR = 3600 * 1000;
 const DAY = 24 * HOUR;
 const MINUTE = 60 * 1000;
 const FIRST_LOOK_BACK = 2 * DAY;
+const REHEARSAL_LOOK_BACK = 3 * HOUR;
 const OVERLAP = DAY;
 const RUNS_REMEMBERED_FOR = 4 * DAY;
 const EVALUATE_EVERY = 7 * DAY - 6 * HOUR;
@@ -206,28 +207,51 @@ const SOURCES = [
 ];
 
 const runKey = (run) => `${run.id}.${run.run_attempt}`;
+const ranJobs = (run) => run.conclusion !== "skipped";
 
-async function loadOfTheDay({ state, now, api, ordinaryJobsAtMost }) {
+function jobLists(api) {
+  const read = new Map();
+  return (runs) =>
+    pool(runs, REQUESTS_AT_ONCE, (run) => {
+      if (!read.has(run.id)) read.set(run.id, api.jobs(run.id));
+      return read.get(run.id);
+    });
+}
+
+async function loadOfTheDay({ state, now, api, jobsOf, ordinaryJobsAtMost }) {
   const [from, to] = loadSlice(now);
   if (state.load.some((entry) => entry.at === iso(to))) return [];
   const runs = (await api.allRuns(from - LONGEST_RUN, to)).filter(
-    (run) => time(run.updated_at) >= from,
+    (run) => ranJobs(run) && time(run.updated_at) >= from,
   );
-  const jobs = await pool(runs, REQUESTS_AT_ONCE, (run) => api.jobs(run.id));
+  const jobs = await jobsOf(runs);
   return [{ at: iso(to), ...crowding(jobs.flat(), from, to, ordinaryJobsAtMost) }];
 }
 
-export async function collect({ state, now, api, git, isInput, ordinaryJobsAtMost }) {
-  const since = Math.max(
-    now - RUNS_REMEMBERED_FOR + HOUR,
-    state.collectedUntil ? time(state.collectedUntil) - OVERLAP : now - FIRST_LOOK_BACK,
-  );
+export async function collect({
+  state,
+  now,
+  api,
+  git,
+  isInput,
+  ordinaryJobsAtMost,
+  rehearsal = false,
+}) {
+  const since = rehearsal
+    ? now - REHEARSAL_LOOK_BACK
+    : Math.max(
+        now - RUNS_REMEMBERED_FOR + HOUR,
+        state.collectedUntil ? time(state.collectedUntil) - OVERLAP : now - FIRST_LOOK_BACK,
+      );
+  const jobsOf = jobLists(api);
   const next = structuredClone(state);
   const seen = new Set(next.seen.map((entry) => entry.run));
   for (const { workflow, query, reads } of SOURCES) {
     const listed = await api.runs(workflow, `${query}&created=>=${iso(since).slice(0, 19)}Z`);
-    const unread = listed.filter((run) => run.status === "completed" && !seen.has(runKey(run)));
-    const jobs = await pool(unread, REQUESTS_AT_ONCE, (run) => api.jobs(run.id));
+    const unread = listed.filter(
+      (run) => run.status === "completed" && ranJobs(run) && !seen.has(runKey(run)),
+    );
+    const jobs = await jobsOf(unread);
     for (const [list, read] of Object.entries(reads)) {
       const known = new Set(next[list].map((entry) => entry.job));
       const found = unread.flatMap((run, index) => read(run, jobs[index]));
@@ -269,7 +293,8 @@ export async function collect({ state, now, api, git, isInput, ordinaryJobsAtMos
       inOrder.find(
         (deploy) => time(deploy.at) > time(pull.mergedAt) && contains(deploy, pull.merge),
       )?.at ?? null;
-  next.load.push(...(await loadOfTheDay({ state, now, api, ordinaryJobsAtMost })));
+  if (!rehearsal)
+    next.load.push(...(await loadOfTheDay({ state, now, api, jobsOf, ordinaryJobsAtMost })));
   next.collectedUntil = iso(now);
   return next;
 }
@@ -440,6 +465,7 @@ async function main() {
       git: gitIn(root),
       isInput: appleInputFilter({ root }),
       ordinaryJobsAtMost: weekly.ordinaryJobsAtMost,
+      rehearsal: !real,
     }),
     now,
     weekly,

@@ -147,6 +147,7 @@ describe("每天收数据", () => {
             head_sha: "f".repeat(40),
             jobs: [job("apple/iphone", "failure", ago(9), ago(8))],
           },
+          { id: 14, head_sha: app.commits[1], conclusion: "skipped", jobs: [] },
         ],
         "deploy-production.yml": [
           {
@@ -215,6 +216,10 @@ describe("每天收数据", () => {
     expect(values("otherDeploy")).toEqual([70]);
     expect(values("iphoneUnrelatedRed")).toEqual([0, 1, 0]);
     expect(api.asked[0]).toContain("apple.yml&event=pull_request&created=>=2026-12-27T00:00:00Z");
+    const jobLists = api.asked.filter((what) => what.startsWith("jobs"));
+    expect(jobLists.sort(), "一个作业都没跑的运行不读，同一个运行也不读两遍").toEqual(
+      [11, 12, 13, 21, 22, 23].map((id) => `jobs ${id}`),
+    );
 
     api.asked.length = 0;
     const again = await collect({ state, ...options });
@@ -222,6 +227,17 @@ describe("每天收数据", () => {
     expect(again.iphone).toEqual(state.iphone);
     expect(again.load).toEqual(state.load);
     expect(api.asked.filter((what) => /^(?:jobs|all)/u.test(what))).toEqual([]);
+
+    api.asked.length = 0;
+    await collect({ state: emptyTargets(now), ...options, rehearsal: true });
+    expect(
+      api.asked.filter((what) => !what.startsWith("jobs")),
+      "分支上试跑用的是全仓库共用的那份次数，只看最近 3 小时，不扫全部运行",
+    ).toEqual(
+      ["apple.yml&event=pull_request", "deploy-production.yml", "testflight.yml"].map(
+        (source) => `${source}&created=>=2026-12-28T21:00:00Z`,
+      ),
+    );
   });
 
   it("跟着别的 PR 一起进 main 的，按它自己的提交算；检出代码以后才合入的留到下一天", async () => {
