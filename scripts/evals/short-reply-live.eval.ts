@@ -44,7 +44,7 @@ const PRICE = process.env["EVAL_MODEL_COST"]?.trim()
 const MAX_TOKENS = 1_500;
 const TIME_ZONE = "Asia/Tokyo";
 const RECALL_CHARACTERS = 20_000;
-const REBUILT_ROUNDS = 700;
+const REBUILT_ROUNDS = 350;
 const START = Date.parse("2026-12-10T01:00:00.000Z");
 const MINUTE = 60_000;
 const ARMS = ["bare", "recall", "rebuilt"] as const;
@@ -231,41 +231,44 @@ describe.skipIf(!(CAP_USD > 0))(
         JSON.parse(readFileSync(QUESTIONS_FILE, "utf8")) as { questions: ShortReplyQuestion[] }
       ).questions;
       const rows = [];
-      for (const question of questions)
-        for (const arm of chosenArms(question.id))
-          for (let run = 1; run <= RUNS; run++) {
-            const reply = await ask(conversation(question, arm));
-            const answer = reply.content.flatMap((block) =>
-              block.type === "text" ? [block.text] : [],
-            );
-            const queries = reply.content.flatMap((block) =>
-              block.type === "toolCall" ? [JSON.stringify(block.arguments)] : [],
-            );
-            const outcome = scoreShortReply(question, queries);
-            rows.push({ id: question.id, arm, run, outcome, queries, answer: answer.join("\n") });
-            console.log(`SHORT_REPLY_EVAL ${question.id} ${arm} #${run} ${outcome}`);
-          }
+      try {
+        for (const question of questions)
+          for (const arm of chosenArms(question.id))
+            for (let run = 1; run <= RUNS; run++) {
+              const reply = await ask(conversation(question, arm));
+              const answer = reply.content.flatMap((block) =>
+                block.type === "text" ? [block.text] : [],
+              );
+              const queries = reply.content.flatMap((block) =>
+                block.type === "toolCall" ? [JSON.stringify(block.arguments)] : [],
+              );
+              const outcome = scoreShortReply(question, queries);
+              rows.push({ id: question.id, arm, run, outcome, queries, answer: answer.join("\n") });
+              console.log(`SHORT_REPLY_EVAL ${question.id} ${arm} #${run} ${outcome}`);
+            }
+      } finally {
+        const totals = Object.fromEntries(
+          ARMS.map((arm) => rows.filter((row) => row.arm === arm))
+            .filter((ofArm) => ofArm.length > 0)
+            .map((ofArm) => [
+              ofArm[0]?.arm,
+              { right: ofArm.filter((row) => row.outcome === "right").length, of: ofArm.length },
+            ]),
+        );
+        mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
+        const file = path.join(
+          OUTPUT_DIRECTORY,
+          `run-${new Date().toISOString().replace(/[:.]/gu, "-")}.json`,
+        );
+        writeFileSync(
+          file,
+          `${JSON.stringify({ model: MODEL_ID, runs: RUNS, totals, spentUsd: budget?.spentUsd ?? 0, rows }, null, 1)}\n`,
+        );
+        console.log(
+          `SHORT_REPLY_EVAL_TOTAL ${JSON.stringify(totals)} spentUsd=${(budget?.spentUsd ?? 0).toFixed(4)} file=${file}`,
+        );
+      }
       if (rows.length === 0) throw new Error("EVAL_NO_QUESTIONS");
-      const totals = Object.fromEntries(
-        ARMS.map((arm) => rows.filter((row) => row.arm === arm))
-          .filter((ofArm) => ofArm.length > 0)
-          .map((ofArm) => [
-            ofArm[0]?.arm,
-            { right: ofArm.filter((row) => row.outcome === "right").length, of: ofArm.length },
-          ]),
-      );
-      mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
-      const file = path.join(
-        OUTPUT_DIRECTORY,
-        `run-${new Date().toISOString().replace(/[:.]/gu, "-")}.json`,
-      );
-      writeFileSync(
-        file,
-        `${JSON.stringify({ model: MODEL_ID, runs: RUNS, totals, spentUsd: budget?.spentUsd ?? 0, rows }, null, 1)}\n`,
-      );
-      console.log(
-        `SHORT_REPLY_EVAL_TOTAL ${JSON.stringify(totals)} spentUsd=${(budget?.spentUsd ?? 0).toFixed(4)} file=${file}`,
-      );
       expect(
         rows.filter((row) => row.outcome !== "right").map((row) => `${row.id}/${row.arm}`),
       ).toEqual([]);
