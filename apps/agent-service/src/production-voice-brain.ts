@@ -9,6 +9,7 @@ import type { ProductionVoiceThread } from "./production-voice-thread.js";
 
 const MESSAGE_PAGE = 100;
 const WATCH_AGAIN_MS = 1_000;
+const LOOK_FOR_ANSWERS_MS = 1_000;
 
 type ThreadPlace = Parameters<ThreadRepositoryPort["read"]>;
 type Records = Extract<ThreadExecutionStreamEvent, { type: "thread.execution_records" }>["payload"];
@@ -18,7 +19,7 @@ export interface ProductionVoiceBrainOptions {
   readonly agentId: ThreadPlace[1];
   readonly threadId: ThreadPlace[2];
   readonly thread: Pick<ProductionVoiceThread, "ask">;
-  readonly threads: Pick<ThreadRepositoryPort, "read" | "listMessages">;
+  readonly threads: Pick<ThreadRepositoryPort, "read" | "listMessages" | "listRuns">;
   readonly wake: () => void;
   readonly watch: (signal: AbortSignal) => AsyncIterable<ThreadExecutionStreamEvent>;
   readonly readText: (contentRef: string) => Promise<string>;
@@ -43,15 +44,35 @@ function mayWaitForOwner({ runStatus, records }: Records): boolean {
   );
 }
 
+function tellUnanswered(
+  runId: string,
+  status: string,
+  over: Set<string>,
+  tell: (news: VoiceBrainNews) => void,
+): void {
+  if (over.has(runId)) return;
+  over.add(runId);
+  tell({
+    type: "answered",
+    runId,
+    messageId: null,
+    answer: { outcome: status === "failed" ? "failed" : "stopped", text: "" },
+  });
+}
+
 export class ProductionVoiceBrain implements VoiceBrainPort {
   readonly #options: ProductionVoiceBrainOptions;
+  readonly #waitingFor = new Set<string>();
+  #heardSoFar: Promise<void> = Promise.resolve();
 
   constructor(options: ProductionVoiceBrainOptions) {
     this.#options = options;
   }
 
   async ask(input: Parameters<VoiceBrainPort["ask"]>[0]): Promise<{ readonly messageId: string }> {
-    const { messageId } = await this.#options.thread.ask(input);
+    await this.#heardSoFar;
+    const { messageId, runId } = await this.#options.thread.ask(input);
+    this.#waitingFor.add(runId);
     this.#options.wake();
     return { messageId };
   }
@@ -63,41 +84,77 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
   }
 
   async #listen(listener: (news: VoiceBrainNews) => void, signal: AbortSignal): Promise<void> {
-    const { ownerId, agentId, threadId, threads, watch, onFailure } = this.#options;
-    let heardThrough: number | null = null;
+    const { watch, onFailure } = this.#options;
     const over = new Set<string>();
     const tell = (news: VoiceBrainNews) => {
       if (!signal.aborted) listener(news);
     };
-    while (!signal.aborted) {
-      try {
-        heardThrough ??= (await threads.read(ownerId, agentId, threadId))?.messageWatermark ?? 0;
-        heardThrough = await this.#tellAnswers(heardThrough, over, tell);
+    const report = (error: unknown) => {
+      if (!signal.aborted) onFailure(error);
+    };
+    let heardThrough: number | null = null;
+    let looking: Promise<void> = Promise.resolve();
+    const look = () => {
+      looking = looking
+        .then(async () => {
+          heardThrough = await this.#tellSettled(heardThrough, over, tell);
+        })
+        .catch(report);
+      return looking;
+    };
+    const again = async (milliseconds: number, work: () => Promise<void>) => {
+      while (!signal.aborted) {
+        await work().catch(report);
+        await delay(milliseconds, undefined, { signal }).catch(() => undefined);
+      }
+    };
+    this.#heardSoFar = look();
+    await Promise.all([
+      again(LOOK_FOR_ANSWERS_MS, async () => {
+        if (this.#waitingFor.size > 0) await look();
+      }),
+      again(WATCH_AGAIN_MS, async () => {
+        await look();
         for await (const event of watch(signal)) {
           if (event.type !== "thread.execution_records") continue;
           const { runId, runStatus } = event.payload;
-          heardThrough = await this.#tellAnswers(heardThrough, over, tell);
+          await look();
           if (mayWaitForOwner(event.payload)) await this.#tellApprovals(tell);
           if (over.has(runId)) continue;
           if (runStatus === "failed" || runStatus === "cancelled") {
-            over.add(runId);
-            tell({
-              type: "answered",
-              runId,
-              messageId: null,
-              answer: { outcome: runStatus === "failed" ? "failed" : "stopped", text: "" },
-            });
+            tellUnanswered(runId, runStatus, over, tell);
             continue;
           }
           const said = doing(event.payload);
           if (said) tell({ type: "doing", text: said });
         }
-      } catch (error) {
-        if (signal.aborted) return;
-        onFailure(error);
-      }
-      await delay(WATCH_AGAIN_MS, undefined, { signal }).catch(() => undefined);
+      }),
+    ]);
+  }
+
+  async #tellSettled(
+    after: number | null,
+    over: Set<string>,
+    tell: (news: VoiceBrainNews) => void,
+  ): Promise<number> {
+    const { ownerId, agentId, threadId, threads } = this.#options;
+    if (after === null)
+      return (await threads.read(ownerId, agentId, threadId))?.messageWatermark ?? 0;
+    const asked = new Set(this.#waitingFor);
+    const settled =
+      asked.size === 0
+        ? []
+        : (await threads.listRuns(ownerId, agentId, threadId)).filter(
+            ({ runId, status }) =>
+              asked.has(runId) &&
+              (status === "completed" || status === "failed" || status === "cancelled"),
+          );
+    const through = await this.#tellAnswers(after, over, tell);
+    for (const { runId, status } of settled) {
+      this.#waitingFor.delete(runId);
+      if (status !== "completed") tellUnanswered(runId, status, over, tell);
     }
+    return through;
   }
 
   async #tellAnswers(
