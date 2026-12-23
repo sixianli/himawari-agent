@@ -629,8 +629,9 @@ final class EndToEndTests: XCTestCase {
         let approvalsWhileDriving = try await backend.approvals().filter { !before.contains($0.id) }
         XCTAssertEqual(approvalsWhileDriving.map(\.status), ["pending"], "taking over approved the card before the owner gave the browser back")
         let row = page.coordinate(withNormalizedOffset: .zero)
-        let knob = row.withOffset(CGVector(dx: page.frame.width * 0.05 + 30, dy: 130))
-        let end = row.withOffset(CGVector(dx: page.frame.width * 0.9, dy: 130))
+        let width = try page.snapshot().frame.width
+        let knob = row.withOffset(CGVector(dx: width * 0.05 + 30, dy: 130))
+        let end = row.withOffset(CGVector(dx: width * 0.9, dy: 130))
         knob.press(forDuration: 0.2, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         try await Task.sleep(for: .seconds(2))
         attachScreenshot("the slider dragged across", app: app)

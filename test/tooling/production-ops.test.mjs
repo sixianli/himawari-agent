@@ -23,6 +23,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { validateLiveRequest } from "../../packages/runtime-sandbox/computer-image/himawari-browser.mjs";
 import { liveRequest } from "../../packages/runtime-sandbox/src/user-computer/manager.ts";
+import { ITS_PICTURE } from "../../scripts/operations/browser-walk/browser-at.mjs";
 
 const operations = path.resolve(import.meta.dirname, "../../scripts/operations");
 const script = path.join(operations, "production-ops.sh");
@@ -4514,6 +4515,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         publicSession: "a".repeat(32),
         session: "a".repeat(32),
         browser: { stepImageQuality: 50 },
+        ITS_PICTURE,
       });
       expect(() => validateLiveRequest(liveRequest(request)), file).not.toThrow();
     }

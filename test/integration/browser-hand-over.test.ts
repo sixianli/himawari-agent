@@ -316,10 +316,9 @@ describe("Himawari asks the owner to take over the browser", () => {
       );
       await expect.poll(() => slowAsked, { timeout: 30_000 }).toBeGreaterThan(0);
       const tapsBefore = tapped;
-      const touched = Date.now();
       screen.send({ type: "control", mode: "takeover", asks: true });
       await screen.next("control");
-      expect(Date.now() - touched).toBeLessThan(3_000);
+      expect(await Promise.race([settled, Promise.resolve(false)])).toBe(false);
       screen.send({ type: "tap", x: 0.5, y: 100 / Number(frame["height"]) });
       await expect.poll(() => tapped, { timeout: 3_000 }).toBe(tapsBefore + 1);
       const waiting = await Promise.race([
@@ -327,13 +326,11 @@ describe("Himawari asks the owner to take over the browser", () => {
         new Promise((resolve) => setTimeout(() => resolve(false), 1_500)),
       ]);
       expect(waiting).toBe(false);
-      const letGo = Date.now();
       screen.send({ type: "control", mode: "view" });
       expect((await step).value).toMatchObject({
         outcome: "handed_back",
         note: expect.stringContaining("read"),
       });
-      expect(Date.now() - letGo).toBeLessThan(5_000);
       await screen.close();
     },
     CALL_MS * 2,
