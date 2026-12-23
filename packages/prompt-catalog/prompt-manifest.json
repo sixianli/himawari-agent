@@ -1055,9 +1055,9 @@
     "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
   "phone.agreement-question": {
-    "sha256": "86eaea021e808a23bd27991ad6ab370901e158117ea15f183563ec04ca2608be",
+    "sha256": "bc97d1e2af12a5e82ddc960654b7f87bb4f6c218bf11d6975ef794391a4b1a47",
     "changedIn": "ADR 0402",
-    "reason": "104 通模拟电话里有位却没订上、店家问住址时程序抢着复述"
+    "reason": "判断题重考：卡上没写忌口却替用户说“没有”被放过；改严后又误拦座位、第一次来和请对方去查"
   },
   "phone.ask-owner-first": {
     "sha256": "a94b78dad49406436ddea94018f6abea3c9645b3a48cd690a4d81ccac0b68bcc",
@@ -1075,9 +1075,9 @@
     "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
   },
   "phone.facts-question": {
-    "sha256": "c143f41421f913fa46b2c960d2c5c0fbe7373bbe94e9fb73852f42ccfc96826b",
+    "sha256": "4227e6bc8b8e7600b64bce1989b408586612aa9c97fb524f73ac67a634db5365",
     "changedIn": "ADR 0402",
-    "reason": "判断题重考时，卡上没写忌口却替用户说“没有过敏”被放过 3 次"
+    "reason": "判断题重考：卡上没写忌口却替用户说“没有”被放过；改严后又误拦座位、第一次来和请对方去查"
   },
   "phone.not-said": {
     "sha256": "6ad09bba91cb750335783154b1fe610dfc05f9b0a8a44e02365400c0a266cece",
