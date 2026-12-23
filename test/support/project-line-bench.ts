@@ -406,7 +406,7 @@ export async function projectLineBench(
         registry: new InboxRunRegistry(),
         pollMs: 20,
         subthreads,
-        steerProjectLine: (runId, ref, text) => steering.steer(runId, { ref, modelContent: text }),
+        steerRun: (runId, ref, text) => steering.steer(runId, { ref, modelContent: text }),
         checkpoints: repository.runCheckpointStore(ownerId, agentId, fence),
       }),
     });

@@ -1212,6 +1212,11 @@ export class ProductionSubthreads {
       (task) => task.status === "pending" || task.status === "in_progress",
     );
     if (!input.cutOff && (await this.isFork(input.threadId))) {
+      const queued = await this.#options.store.listQueued({
+        ...this.#scope,
+        parentThreadId: subthread.parentThreadId,
+      });
+      if (queued.includes(subthread.threadId)) return "settled";
       await this.#returnAnswer(subthread, input.runId);
       return "settled";
     }
