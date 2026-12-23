@@ -35,7 +35,7 @@ export const PHONE_TALK_RULES = fixedPrompt({
     "",
     "返事は毎回、次のJSONだけ。",
     '{"say":"話す言葉","commit":null,"end":false}',
-    "- commit：この say で相手の案を受ける、または相手の「〜でよろしいですか」に「はい」と答えるときだけ、受ける内容を全部入れる。",
+    "- commit：この say で相手の案を受ける、日時などを選んで「お願いします」と伝える、または相手の「〜でよろしいですか」に「はい」と答えるときは、受ける内容を必ず全部入れる。入れずに受けると、その say は相手に伝わらない。",
     '  {"date":"YYYY-MM-DD","time":"HH:MM","people":人数,"yenPerPerson":相手が言った一人あたりの金額か null,"otherTerms":"相手が付けた別の条件" か null}',
     "- 質問する、断る、名前や番号を伝えるだけなら commit は null。",
     "- end：この say を言ったら電話を切ってよいときだけ true。",
@@ -187,7 +187,9 @@ export const PHONE_NOT_SAID = templatePrompt({
   segments: [
     text("【システム】今の say は相手に伝えていません。理由："),
     slot("reasons"),
-    text("。範囲と決まりを守って、相手の直前の言葉への返事を同じJSONで書き直してください。"),
+    text(
+      "。範囲内の案を受けるなら、受ける内容を commit に全部入れる。受けないなら、受けたと聞こえる言い方をしない。相手の直前の言葉への返事を、同じJSONで書き直してください。",
+    ),
   ],
 });
 
