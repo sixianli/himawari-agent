@@ -96,6 +96,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "review.prereview",
         "review.typesafe-questions",
         "rule.review",
+        "voice.sight-question",
       ].sort(),
     );
   });
