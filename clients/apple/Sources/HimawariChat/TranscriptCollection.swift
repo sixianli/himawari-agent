@@ -46,7 +46,7 @@ final class TranscriptCollectionView: UICollectionView {
     }
 
     private func fitRowsToWhatTheyDraw() {
-        guard let layout = collectionViewLayout as? TranscriptLayout else { return }
+        guard let layout = collectionViewLayout as? TranscriptStackLayout else { return }
         for case let cell as TranscriptCell in visibleCells where cell.drewAnew {
             cell.drewAnew = false
             guard let key = cell.key, cell.bounds.width == bounds.width, abs(cell.drawnHeight - layout.stack.height(of: key)) > TranscriptStack.slack else { continue }
@@ -108,7 +108,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     static let nearTopRatio: CGFloat = 1
 
     func makeView() -> TranscriptCollectionView {
-        let layout = TranscriptLayout()
+        let layout = TranscriptStackLayout()
         let view = TranscriptCollectionView(frame: .zero, collectionViewLayout: layout)
         view.backgroundColor = .clear
         view.showsVerticalScrollIndicator = false
@@ -245,7 +245,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             snapshot.appendSections([0])
             snapshot.appendItems(newOrder)
             snapshot.reconfigureItems(changed.filter(newOrder.contains))
-            if let arriving, landed, stayPinned, !reduceMotion, anchor == nil, let layout = view.collectionViewLayout as? TranscriptLayout {
+            if let arriving, landed, stayPinned, !reduceMotion, anchor == nil, let layout = view.collectionViewLayout as? TranscriptStackLayout {
                 layout.rising = Set(arriving.map { IndexPath(item: $0, section: 0) })
                 settling = true
                 UIView.animate(.smooth) {
@@ -354,7 +354,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private func redrawAll() {
         guard let view, let source, !order.isEmpty else { return }
         heights.removeAll()
-        (view.collectionViewLayout as? TranscriptLayout)?.doubtAll()
+        (view.collectionViewLayout as? TranscriptStackLayout)?.doubtAll()
         var snapshot = source.snapshot()
         snapshot.reconfigureItems(snapshot.itemIdentifiers)
         source.apply(snapshot, animatingDifferences: false)

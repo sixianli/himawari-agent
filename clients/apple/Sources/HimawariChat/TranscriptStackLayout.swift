@@ -1,7 +1,7 @@
 #if os(iOS)
 import UIKit
 
-final class TranscriptLayout: UICollectionViewLayout {
+final class TranscriptStackLayout: UICollectionViewLayout {
     var rising: Set<IndexPath> = []
     var rows: () -> [String] = { [] }
     private(set) var stack = TranscriptStack()
