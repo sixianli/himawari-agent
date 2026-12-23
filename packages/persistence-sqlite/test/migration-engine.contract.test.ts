@@ -18,6 +18,7 @@ import {
   schemaCatalog,
 } from "../src/index.ts";
 import { databaseBuiltOnce, migratedDatabaseBuiltOnce } from "./support/database-built-once.ts";
+import { openMigratedDatabase } from "./support/migrated-database.ts";
 
 const temporaryDirectories: string[] = [];
 const CURRENT_SCHEMA_SEQUENCE = LATEST_MIGRATION_SEQUENCE;
@@ -403,4 +404,25 @@ describe("schemas 39 to 49 upgrade one migration at a time", () => {
       database.close();
     }
   });
+});
+
+it("[ADR-0329] a new product database gives freed pages back to the disk without being rewritten", async () => {
+  const { databasePath } = await temporaryDatabase();
+  const database = await openMigratedDatabase(databasePath);
+  try {
+    const insert = database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)");
+    database.transaction(() => {
+      for (let index = 0; index < 300; index += 1)
+        insert.run(`expired-${index}-${"x".repeat(3000)}`);
+    })();
+    const full = Number(database.pragma("page_count", { simple: true }));
+    database.prepare("DELETE FROM owners WHERE id LIKE 'expired-%'").run();
+    const free = Number(database.pragma("freelist_count", { simple: true }));
+    expect(free).toBeGreaterThan(300);
+    database.pragma("incremental_vacuum(65536)");
+    expect(database.pragma("freelist_count", { simple: true })).toBe(0);
+    expect(database.pragma("page_count", { simple: true })).toBeLessThanOrEqual(full - free);
+  } finally {
+    database.close();
+  }
 });
