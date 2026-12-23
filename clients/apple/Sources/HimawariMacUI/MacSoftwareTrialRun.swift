@@ -146,11 +146,18 @@ final class MacSoftwareTrialRun {
             let answer = try await self.save(driver, window)
             return (answer, try await self.isWritten(before, in: file))
         }
-        for round in 1...Self.repeatedSaves {
-            try await step(driver, app, "change and save again \(round)") {
+        for (round, gap) in [(0.0, 0.0), (6.0, 0.0), (0.0, 3.0), (0.0, 1.0), (6.0, 0.0)].enumerated() {
+            try await step(driver, app, "change and save again \(round + 1), \(gap.0) s after the save, \(gap.1) s after the key") {
+                try await Task.sleep(for: .seconds(gap.0))
                 _ = try await driver.call("press_key", Self.aim(window, try await self.textArea(driver, window), ["key": .string(Self.pressedKeys[0])]))
+                self.watch.mark("key")
                 let now = try await self.text(driver, window).trimmingCharacters(in: .newlines)
-                let answer = try await self.save(driver, window)
+                try await Task.sleep(for: .seconds(gap.1))
+                var answer = try await self.save(driver, window)
+                for _ in 0..<4 where (try? String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .newlines)) != now {
+                    self.watch.mark("not written, again")
+                    answer = try await self.save(driver, window)
+                }
                 return (answer, try await self.isWritten(now, in: file))
             }
         }

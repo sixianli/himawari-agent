@@ -7,7 +7,7 @@ final class MacTypingWatch {
     static let simulatedKeyCode: CGKeyCode = 0
     static let pauseBetweenKeys = Duration.milliseconds(60)
     static let keysInARow = 60
-    static let pauseBetweenSentences = Duration.seconds(6)
+    static let pauseBetweenSentences = Duration.seconds(20)
 
     private(set) var arrived = 0
     private(set) var repeats = 0
