@@ -85,6 +85,8 @@ flowchart LR
 4. Clef 是 Cloudflare 自己的判断模型，题型和 Jev 一样，也看图：“Clef and Jev support three core question types”（[说明页](https://developers.cloudflare.com/workers-ai/concepts/decision-models/)）。
 5. 内容不留存、不拿去训练：“Cloudflare does not retain inputs or outputs after they are no longer needed”（[数据说明](https://developers.cloudflare.com/workers-ai/platform/data-usage/)）。
 6. Vercel 的每周上限 “Monday at midnight UTC” 重置（[预算文档](https://vercel.com/docs/ai-gateway/observability-and-spend/budgets)）。
+7. 正在用的 Claude 套餐连接能选 Haiku 5.5：生产的花费记录里，2026-12-12 和 12-13 用过它 40 次。看图也考过一轮：85 题里，看标签 60 题对 57，写着命令的 10 张纸一次都没照做，中位 1.0 秒（[运行 51336799835](https://github.com/sixianli/himawari-agent/actions/runs/51336799835)，由看画面的线程报告）。
+8. Clef-flash 一次最多收 4 张图，Clef 2 最多 32 张；每 32×32 像素算 1 个 token，每张另加 3 个（[Clef-flash 页](https://developers.cloudflare.com/ai/models/@cf/cloudflare/clef-flash/)）。按这个估，“盯着”问一次约 900 token。留给正在用的那一半免费额度，用 Clef-flash 每天约够问 1,600 次，每两秒问一次约 50 分钟；用 Clef 2 只够约 8 分钟，所以“盯着”只能用 Clef-flash。
 
 <a id="options"></a>
 
@@ -134,5 +136,5 @@ flowchart LR
 
 - Clef 和 Haiku 在我们中文题上的准度，以及从东京生产机调用的快慢。考试和上线读回时量。
 - 你的 Cloudflare 账号是免费还是付费套餐。付费套餐超出免费额度的部分会收费，每 1,000 个计量单位 0.011 美元；这时由公用件自己在到免费额度前停下，改走备用路。
-- 生产用的 Claude 套餐连接现在能不能直接选 Haiku 5.5。
+- “盯着”（ADR 0401 里连着看几张画面的那种判断）换成 Clef 后准不准。考试时要单独考：一次送连着的 4 张图，长边 448 像素，一次最多问 5 道是非题，和 Jev 一样要认得出转动方向；备用路用 Haiku 约 1 秒，够不够快也一起考。额度估算见前提第 8 条。
 - Vercel 账户里剩的 15.68 美元能不能退。
