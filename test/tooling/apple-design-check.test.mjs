@@ -14,10 +14,10 @@ import {
   findEmptyStateViolations,
   findEndlessPictures,
   findFontViolations,
-  findForgetfulSwitches,
-  findMainThreadReads,
   findPageSkeletonViolations,
   findPasteboardWrites,
+  findForgetfulSwitches,
+  findMainThreadReads,
   findPronounViolations,
   findSilentCopies,
   findSqueezedTiles,
@@ -26,8 +26,8 @@ import {
   findThemeViolations,
   findViolations,
   findWebViolations,
-  findWordlessFailures,
   TEXT_CONTRAST,
+  findWordlessFailures,
 } from "../../clients/apple/scripts/check-design.mjs";
 import {
   generate,

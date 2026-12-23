@@ -8,8 +8,8 @@ import {
   runAdminCli,
   runBackupPush,
   runOutagePush,
-  runTestflightPush,
   runTestPush,
+  runTestflightPush,
 } from "../../apps/admin-cli/src/index.ts";
 import { type ApnsStub, startApnsStub } from "../fixtures/apns-stub.ts";
 

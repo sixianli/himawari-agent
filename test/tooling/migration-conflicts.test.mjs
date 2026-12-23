@@ -3,13 +3,13 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
 import {
   changedExistingFiles,
   loadEntries,
   loadMeta,
   releaseSourcesMentioning,
 } from "../../scripts/check-migration-conflicts.mjs";
+import { describe, expect, it } from "vitest";
 import {
   analyzeMigrations,
   checkAgainstApplied,

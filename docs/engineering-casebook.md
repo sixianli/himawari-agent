@@ -2049,7 +2049,7 @@ Andy 在卡片上选了“加一个看图模型”。动手前我先查现有的
 
 **后续（2026-10-27 12:51–13:16）：第二次切换成功，补上邮箱验证码**
 
-- 按 BL-20261027-008 改了切换脚本再上：停服前先用程序自己的配置检查 `parseProductConfiguration` 验新配置，`publicMode` 一起改成 `true`；停服后先把数据库和 `authority.json` 拍成同一时刻的快照；回滚分两级，先只撤回配置和绑定那一行，起不来再把快照里的数据库和镜像文件成对换回。仍然没有先在 Hermes 测试机上试：那台机器上的服务从约 10 月 13 日起一直启动失败、反复重启，修它要 sudo（记为 [BL-20261027-010](backlog/BL-20261027-010-hermes-test-service-restart-loop.md)）。
+- 按 BL-20261027-008 改了切换脚本再上：停服前先用程序自己的配置检查 `parseProductConfiguration` 验新配置，`publicMode` 一起改成 `true`；停服后先把数据库和 `authority.json` 拍成同一时刻的快照；回滚分两级，先只撤回配置和绑定那一行，起不来再把快照里的数据库和镜像文件成对换回。仍然没有先在 Hermes 测试机上试：那台机器上的服务从约 10 月 13 日起一直启动失败、反复重启，修它要 sudo（Hermes 后来不再当测试机，这件事没有再做）。
 - 12:51:11 第一次停服：改绑定那一步要用服务账号 `himawari-prod` 运行放在 `/root` 下的脚本，这个账号读不了 `/root`，脚本按设计换回快照，12:52:22 恢复（约 1 分 11 秒）。改成从标准输入把脚本喂进去后，12:52:52 再停服，12:54:11 以 `cloudflare-access` 就绪（约 1 分 19 秒），就绪日志里有 `"listenPort":8400`。两次都没有再出现授权编号不一致。
 - 当天三次停服合计约 11 分 23 秒（8 分 53 秒、1 分 11 秒、1 分 19 秒）。
 - 13:02 Andy 同意后在 Access 加了 One-time PIN（邮箱验证码登录方式；原来只有“用 Cloudflare 账号登录”一种）。Andy 先填了另一个邮箱，一直收不到码：Access 只给策略允许的那一个邮箱发码。换成允许的邮箱后 13:13 登录成功，13:16 iPhone 收到测试通知，推送入口可用。
@@ -2642,7 +2642,7 @@ Andy 说自己的愿景可能过时，要连愿景一起重新评估。做法是
 
 **相关 ADR/PR**
 
-[ADR 0103](adr/0103-jarvis-test-live-evaluation-and-two-tier-judge.md)、[ADR 0101](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0101-adopt-product-vision-v2-1.md)、[BL-20261028-003](backlog/BL-20261028-003-jarvis-test-eval-first-three.md)、[BL-20261028-005](https://github.com/sixianli/himawari-agent/blob/bd353ae3b7c62538a9b4de4e40519e9a62d8d934/docs/backlog/BL-20261028-005-jarvis-test-remaining-seven.md)、[BL-20261028-006](backlog/BL-20261028-006-jarvis-test-memory-correction-negative-cases.md)；PR [#69](https://github.com/sixianli/himawari-agent/pull/69)（确定性层），第二个 PR 见分支 `claude/project-thread-knrv1x`。
+[ADR 0103](adr/0103-jarvis-test-live-evaluation-and-two-tier-judge.md)、[ADR 0101](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0101-adopt-product-vision-v2-1.md)、[BL-20261028-005](https://github.com/sixianli/himawari-agent/blob/bd353ae3b7c62538a9b4de4e40519e9a62d8d934/docs/backlog/BL-20261028-005-jarvis-test-remaining-seven.md)、[BL-20261028-006](backlog/BL-20261028-006-jarvis-test-memory-correction-negative-cases.md)；PR [#69](https://github.com/sixianli/himawari-agent/pull/69)（确定性层），第二个 PR 见分支 `claude/project-thread-knrv1x`。
 
 **面试 30 秒版**
 

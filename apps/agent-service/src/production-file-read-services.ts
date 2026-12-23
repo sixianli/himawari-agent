@@ -22,7 +22,6 @@ import type { ExternalRedactionOptions } from "@himawari-agent/sensitive-capture
 import { externalEventOrigin } from "./context-external-content.js";
 import { createApprovalDisplayBuilder } from "./production-approval-display.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
-import type { ProductionFileChangeNotes } from "./production-file-change-notes.js";
 import { type FileChangeAsker, ProductionFileChanges } from "./production-file-changes.js";
 import type {
   ProductionFileReadServices,
@@ -31,6 +30,7 @@ import type {
 import type { ProductionHostWeb } from "./production-host-web.js";
 import { configuredModelDisclosureIdentity } from "./production-model-disclosure.js";
 import { configuredRouteCapabilityFacts } from "./production-tool-actions.js";
+import type { ProductionFileChangeNotes } from "./production-file-change-notes.js";
 import { PublicSearchAuthorization } from "./public-search-authorization.js";
 import { WebToolMemory } from "./web-tool-memory.js";
 import type { WorkspaceAutoAuthorization } from "./workspace-auto-authorization.js";

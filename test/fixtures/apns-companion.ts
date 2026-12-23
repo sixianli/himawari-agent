@@ -11,8 +11,8 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { createApplePushSender } from "@himawari-agent/platform-node";
 import {
-  ProductionApplePush,
   type ProductionApplePushOptions,
+  ProductionApplePush,
 } from "../../apps/agent-service/src/production-apple-push.ts";
 import { type ApnsStub, startApnsStub } from "./apns-stub.ts";
 
