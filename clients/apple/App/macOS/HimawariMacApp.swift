@@ -5,6 +5,7 @@ import SwiftUI
 enum HimawariMacEntry {
     @MainActor static func main() {
         MacChromeNativeHost.runIfCalled()
+        MacSoftwareTrial.runIfCalled()
         HimawariMacApp.main()
     }
 }
