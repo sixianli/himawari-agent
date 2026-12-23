@@ -6,7 +6,7 @@ approved_version: "1dcb3e0af6fc"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrRjkL7hczj6ekVQhUYRs51D"
 approved_at: "2026-12-21T21:54:18Z"
 approved_choice: "同意"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0298-where-tools-run.md, docs/adr/0320-subthreads-form-a-task-tree-that-stops-together.md, docs/adr/0338-himawari-asks-before-touching-your-files-it-was-not-asked-to.md"
@@ -146,7 +146,7 @@ Anthropic 自己做长任务的经验：代理爱夸自己做得好，要另设�
 5. 编程电脑不能联网：`apps/agent-service/src/production-computer-tools.ts` 每次调用都传 `allowedDomains: []`；命令能自动放行，也以离线为条件（`apps/agent-service/src/workspace-auto-authorization.ts` 的 `bashIsOffline`）。
 6. 出网代理已经能按调用放行公网、拒绝内网地址，公开浏览器在用（[ADR 0350](0350-the-signed-out-browser-asks-only-before-actions-with-consequences.md) 决定 3）；电脑管理现在只许浏览器电脑用“所有公网网站”（`packages/runtime-sandbox/src/user-computer/manager.ts` 的 `validate`）。
 7. 每轮一台草稿电脑，轮结束就关：[ADR 0338](0338-himawari-asks-before-touching-your-files-it-was-not-asked-to.md) 决定 1、`packages/runtime-sandbox/src/user-computer/drafts.ts`。
-8. 每台电脑 1 核、2 GB 内存、10 GB 磁盘：`scripts/operations/computers/settings.json`。生产机可用内存约 20 GB、磁盘剩 96 GB（运维运行 50890494769 等）。
+8. 每台电脑 2 核（写方案时是 1 核，2026-12-22 改成 2 核，处理器不够分时让 Himawari 服务先用）、2 GB 内存、10 GB 磁盘：`scripts/operations/computers/settings.json`。生产机可用内存约 20 GB、磁盘剩 96 GB（运维运行 50890494769 等）。
 9. 单轮上限 5 分钟：`scripts/delivery-mode/packet-template/maintenance/production-shape-config-template.json` 第 129 行 `"runMs": 300000`。生产当前值没有直接读回（未核实）。
 10. “走到下一步之前停、下次接着走”已经有了：[ADR 0351](0351-deploys-hand-over-to-the-new-version-without-the-app-noticing.md) 上线交接用的 `pauseForHandover`。
 11. 一棵任务树默认上限 1 美元：[ADR 0320](0320-subthreads-form-a-task-tree-that-stops-together.md) 决定 6。生产上一次模型调用记账约 0.02 到 0.36 美元（运维运行 50436362179），1 美元只够几次到几十次调用。Anthropic 公布的例子：一个代理单做 20 分钟 9 美元，带验收做 6 小时 200 美元。
@@ -273,7 +273,7 @@ Anthropic 自己做长任务的经验：代理爱夸自己做得好，要另设�
 - 社区扩展是个人维护的，可能停更或改得很快。所以锁版本、关在项目电脑里、留好退路；许可证是 MIT，需要时能自己接着维护。
 - 做项目的线也从空白开始，不带主对话，因为那台电脑能上公网。这一点由本 ADR 决定 4 定，ADR 0369 的后果里指到这里。
 - 项目文件没有进每小时备份（和你 12-17 定的“电脑工作目录不备份”一样），但代码随时推到 GitHub，丢的只会是装好的依赖；选了不放 GitHub 的项目没有这份保底。
-- 你要在 GitHub 上做一次：给你建的那个 GitHub App 补上读写代码、PR、检查和建仓库的权限，并选它能碰哪些仓库。我会准备好直达链接。
+- 你要在 GitHub 上做一次：另建一个只给写项目用的 GitHub App，开读写代码、PR、检查和建仓库的权限，并选它能碰哪些仓库。我会准备好直达链接。不给聊天用的那个 App 加权限，这样聊天那边拿到的凭据碰不到代码。
 - 项目电脑能把项目里的内容发到公网。你往项目里放私人资料时，这份资料就有这个风险，所以放你别的文件要先问。
 - 多一种电脑、一条打开程序的通道、一个收 GitHub 通知的入口、一张项目表要维护；旧的“一个文件一张卡”继续用于单个文件。
 

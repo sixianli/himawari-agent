@@ -67,6 +67,11 @@ function workspace() {
     path.join(source, "instances/andy-production.json"),
     path.join(repo, "scripts/delivery-mode/instances/andy-production.json"),
   );
+  const graceSource = JSON.parse(
+    readFileSync(path.join(source, "instances/andy-production.json"), "utf8"),
+  ).handoffProbe.appGraceSource;
+  mkdirSync(path.dirname(path.join(repo, graceSource)), { recursive: true });
+  cpSync(path.resolve(source, "../..", graceSource), path.join(repo, graceSource));
   mkdirSync(path.join(repo, "packages/runtime-sandbox/computer-image"), { recursive: true });
   cpSync(
     path.join(computerImageSource, "document-python-requirements.txt"),
@@ -106,6 +111,37 @@ function workspace() {
   );
   chmodSync(fakeSsh, 0o755);
   return { repo, first, fakeSsh };
+}
+
+const UNNOTICED_SWITCH = [
+  { kind: "stream", event: "open", at: 0 },
+  { kind: "request", start: 0, end: 0.02, ok: true },
+  { kind: "probe", event: "stop", at: 1 },
+];
+
+function deployMeasuredBy(scripts, deployScript, samples) {
+  writeFileSync(
+    path.join(scripts, "handoff_probe.py"),
+    samples === null
+      ? "import sys\nsys.exit(1)\n"
+      : [
+          "import os, pathlib, runpy, sys",
+          "if sys.argv[1] == 'run':",
+          "    samples = pathlib.Path(sys.argv[sys.argv.index('--samples') + 1])",
+          "    samples.parent.mkdir(parents=True, exist_ok=True)",
+          "    draft = samples.with_suffix('.draft')",
+          `    draft.write_text(${JSON.stringify(samples.map((sample) => `${JSON.stringify(sample)}\n`).join(""))})`,
+          "    os.replace(draft, samples)",
+          "else:",
+          `    runpy.run_path(${JSON.stringify(path.join(source, "handoff_probe.py"))}, run_name='__main__')`,
+          "",
+        ].join("\n"),
+  );
+  const measured =
+    samples === null
+      ? ""
+      : 'until ls "$1"/run-logs/handoff-probe-*.jsonl > /dev/null 2>&1; do sleep 0.05; done\n';
+  writeFileSync(path.join(scripts, "deploy.sh"), measured + deployScript);
 }
 
 function failedPacket(repo, name, { rollbackPassed = false, result = "recovery-failed" } = {}) {
@@ -629,7 +665,7 @@ describe("ci-deploy.sh", () => {
       path.join(scripts, "make-packet.py"),
       `import json\nprint("PACKET_READY " + json.dumps({"packet": ${JSON.stringify(packet)}}))\n`,
     );
-    writeFileSync(path.join(scripts, "deploy.sh"), "exit 0\n");
+    deployMeasuredBy(scripts, "exit 0\n", UNNOTICED_SWITCH);
     mkdirSync(packet, { recursive: true });
     writeFileSync(
       path.join(packet, "packet-parameters.json"),
@@ -685,10 +721,9 @@ describe("ci-deploy.sh", () => {
     expect(next.stderr).not.toContain("RUNNING_");
   });
 
-  function packetDeploy(deployScript, extra = {}, prepare = () => {}) {
+  function packetDeploy(deployScript, extra = {}, samples = UNNOTICED_SWITCH) {
     const { repo, first } = workspace();
     const scripts = path.join(repo, "scripts/delivery-mode");
-    prepare(scripts);
     const packet = path.join(repo, "built-packet");
     const outputRoot = `${repo}-production-output`;
     const log = `${repo}-computers-remote.log`;
@@ -698,7 +733,7 @@ describe("ci-deploy.sh", () => {
       path.join(scripts, "make-packet.py"),
       `import json\nprint("PACKET_READY " + json.dumps({"packet": ${JSON.stringify(packet)}}))\n`,
     );
-    writeFileSync(path.join(scripts, "deploy.sh"), deployScript(log));
+    deployMeasuredBy(scripts, deployScript(log), samples);
     mkdirSync(packet, { recursive: true });
     writeFileSync(
       path.join(packet, "packet-parameters.json"),
@@ -714,6 +749,7 @@ describe("ci-deploy.sh", () => {
         'case "$command" in',
         '  *"systemctl is-active"*) echo active ;;',
         '  *"grep -o -m1 -E"*) echo /opt/himawari/releases/2026-11-29-first ;;',
+        `  "/usr/bin/python3 -I - '/etc/himawari/config.json'") exit "\${FAKE_PUBLIC_ORIGIN_EXIT:-0}" ;;`,
         "esac",
         "",
       ].join("\n"),
@@ -741,32 +777,23 @@ describe("ci-deploy.sh", () => {
     expect(ensure).toBeGreaterThan(deploy);
   });
 
-  it("[I-261129-45rf] while the handoff gate only records, a probe that cannot report does not fail a deploy that succeeded", () => {
-    const { child } = packetDeploy(
-      () => "exit 0\n",
-      {},
-      (scripts) => rmSync(path.join(scripts, "handoff_probe.py")),
-    );
-    expect(child.status, child.stderr).toBe(0);
-    expect(child.stderr).toContain("CI_DEPLOY_HANDOFF_PROBE_UNREADABLE");
-    expect(child.stderr).not.toContain("CI_DEPLOY_REFUSED");
+  it("[I-261129-45rf] a deploy the app would notice, or one the probe could not measure, is a failed deploy even though the new release runs", () => {
+    const refused = { kind: "request", start: 0.5, end: 0.6, ok: false };
+    for (const samples of [[...UNNOTICED_SWITCH, refused], null]) {
+      const { child } = packetDeploy(() => "exit 0\n", {}, samples);
+      expect(child.stdout).toContain("CI_DEPLOY_READY");
+      expect(child.status).toBe(9);
+      expect(child.stderr).toContain("CI_DEPLOY_REFUSED HANDOFF_GAP_OVER");
+    }
   });
 
-  it("[I-261129-45rf] REVERSE: once the handoff gate blocks, a probe that cannot report fails the deploy", () => {
-    const { child } = packetDeploy(
-      () => "exit 0\n",
-      {},
-      (scripts) => {
-        rmSync(path.join(scripts, "handoff_probe.py"));
-        const instance = path.join(scripts, "instances/andy-production.json");
-        const parsed = JSON.parse(readFileSync(instance, "utf8"));
-        parsed.handoffProbe.enforce = true;
-        writeFileSync(instance, JSON.stringify(parsed));
-      },
-    );
-    expect(child.status).toBe(9);
-    expect(child.stderr).toContain("CI_DEPLOY_REFUSED HANDOFF_GAP_OVER");
-    expect(child.stderr).not.toContain("CI_DEPLOY_HANDOFF_PROBE_UNREADABLE");
+  it("[I-261129-45rf] does not start a deploy it could not measure", () => {
+    const { child, lines } = packetDeploy((log) => `echo DEPLOY_SH_RAN >> '${log}'\nexit 0\n`, {
+      FAKE_PUBLIC_ORIGIN_EXIT: "1",
+    });
+    expect(child.status).toBe(3);
+    expect(child.stderr).toContain("CI_DEPLOY_REFUSED HANDOFF_PROBE_NOT_STARTED");
+    expect(lines).not.toContain("DEPLOY_SH_RAN");
   });
 
   it("[I-120] a deploy that fails and rolls back starts the computers again on the release that runs afterwards", () => {
