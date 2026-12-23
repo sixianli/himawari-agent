@@ -5,6 +5,15 @@ export function leastThinkingLevel(model: Model<Api>) {
   return getSupportedThinkingLevels(model)[0] ?? "off";
 }
 
+export const LEVEL_SENT_WITH_EACH_MESSAGE = "each-message";
+
+export function levelHeldByRequestHead(model: Model<Api>, level: string): string {
+  const compat = (model.compat ?? {}) as { readonly supportsMidConvoEffort?: boolean };
+  return level !== "off" && compat.supportsMidConvoEffort === true
+    ? LEVEL_SENT_WITH_EACH_MESSAGE
+    : level;
+}
+
 export function getPiModelPresentation(binding: PiModelBinding) {
   if (!binding.descriptor) throw new Error("MODEL_DESCRIPTOR_REQUIRED");
   return {

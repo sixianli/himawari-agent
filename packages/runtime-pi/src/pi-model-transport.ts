@@ -141,6 +141,11 @@ export interface PiModelTransportObservation {
 
 const THINKING_TOKENS = 4_096;
 
+function askedOnce(model: Model<Api>): Model<Api> {
+  if (model.api !== "anthropic-messages") return model;
+  return { ...model, compat: { ...model.compat, supportsMidConvoEffort: false } } as Model<Api>;
+}
+
 export function leastThinking(model: Model<Api>): Record<string, unknown> {
   if (model.api === "anthropic-messages") {
     const least = leastThinkingLevel(model);
@@ -461,7 +466,7 @@ export class PiModelTransport {
     };
     try {
       request.signal?.throwIfAborted();
-      const stream = binding.modelRuntime.stream(binding.model, context, {
+      const stream = binding.modelRuntime.stream(askedOnce(binding.model), context, {
         apiKey: secret,
         fetch: cacheFields.fetch,
         sessionId: request.runId,

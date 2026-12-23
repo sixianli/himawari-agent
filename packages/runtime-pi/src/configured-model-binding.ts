@@ -248,6 +248,7 @@ function vendorModelOf(descriptor: ConfiguredPiModelDescriptor): string {
 interface ClaudeRequestTraits {
   readonly forceAdaptiveThinking?: boolean;
   readonly supportsTemperature?: boolean;
+  readonly supportsMidConvoEffort?: boolean;
 }
 
 function requestTraitsOf(builtIn: Model<Api> | undefined): ClaudeRequestTraits {
@@ -259,6 +260,9 @@ function requestTraitsOf(builtIn: Model<Api> | undefined): ClaudeRequestTraits {
     ...(compat.supportsTemperature === undefined
       ? {}
       : { supportsTemperature: compat.supportsTemperature }),
+    ...(compat.supportsMidConvoEffort === undefined
+      ? {}
+      : { supportsMidConvoEffort: compat.supportsMidConvoEffort }),
   };
 }
 
