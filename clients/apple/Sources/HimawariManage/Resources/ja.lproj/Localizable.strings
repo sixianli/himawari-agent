@@ -14,6 +14,7 @@
 "approval.openList" = "承認リストで見る";
 "approval.confirm" = "承認";
 "approval.why" = "確認する理由";
+"approval.fields" = "ページに入力する内容";
 "approval.why.rule" = "ルール：%@";
 "approval.why.noRule" = "自分で行ってよいルールがまだありません";
 "approval.from" = "どこから";

@@ -22,6 +22,7 @@ import {
   SqliteMigrationError,
   SqliteProductStateRepository,
 } from "../src/index.ts";
+import { databaseBuiltOnce } from "./support/database-built-once.ts";
 
 const directories: string[] = [];
 
@@ -69,13 +70,17 @@ CREATE UNIQUE INDEX sample_body ON sample (body);
 CREATE UNIQUE INDEX sample_note ON sample (note) WHERE kind = 'a';
 CREATE TABLE paired (id TEXT PRIMARY KEY, note TEXT) STRICT;`;
 
-async function waiting(statements: readonly Change[]) {
-  const directory = await temporaryDirectory();
-  const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
-  const legacy = (await loadBundledMigrations()).slice(0, LEGACY_MIGRATION_COUNT);
-  const older = following(legacy, [baseTable]);
-  const newer = following(legacy, [baseTable, ...statements]);
+const openOlderDatabase = databaseBuiltOnce("older-writer", async ({ database }) => {
+  const older = following((await loadBundledMigrations()).slice(0, LEGACY_MIGRATION_COUNT), [
+    baseTable,
+  ]);
   applyMigrations(database, older);
+  return older;
+});
+
+async function waiting(statements: readonly Change[]) {
+  const { directory, database, built: older } = await openOlderDatabase();
+  const newer = following(older.slice(0, LEGACY_MIGRATION_COUNT), [baseTable, ...statements]);
   return { directory, database, older, newer };
 }
 

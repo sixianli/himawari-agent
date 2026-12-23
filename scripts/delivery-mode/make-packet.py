@@ -425,7 +425,7 @@ def speech_target(target):
     return json.dumps(target, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 
-BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs', 'stepImageQuality', 'navigationTimeoutMs', 'actionTimeoutMs', 'settleMs', 'handOver'}
+BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs', 'stepImageQuality', 'navigationTimeoutMs', 'actionTimeoutMs', 'settleMs', 'slowAfterMs', 'reopenAfterMs', 'giveUpAfterMs', 'handOver'}
 BROWSER_HAND_OVER_KEYS = {'waitSeconds', 'controlSeconds', 'warnSeconds'}
 COMPUTERS_SETTINGS = REPO / 'scripts/operations/computers/settings.json'
 
@@ -508,19 +508,36 @@ def operator_target(target):
     return True
 
 
-def run_policy_target(target, app_connections=None, apple_push=None, operator=None):
-    connections = app_connections_target(app_connections)[0]
-    push = apple_push_target(apple_push)[0]
-    is_operator = operator_target(operator)
+MAILBOX_TARGET_SHAPE = {
+    'name': re.compile(r'[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?'),
+    'domain': re.compile(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}'),
+    'incomingTokenSha256': re.compile(r'[0-9a-f]{64}'),
+}
+
+
+def mailbox_target(target):
     if target is None:
-        additions = {}
-        if connections is not None:
-            additions['appConnections'] = connections
-        if push is not None:
-            additions['applePush'] = push
-        if is_operator:
-            additions['operator'] = True
-        return json.dumps(additions, separators=(',', ':'), ensure_ascii=False) if additions else '{}'
+        return None
+    sending = {} if not isinstance(target, dict) or 'sendingService' not in target else {'sendingService': target['sendingService']}
+    if not isinstance(target, dict) or set(target) - set(sending) != set(MAILBOX_TARGET_SHAPE) or sending.get('sendingService', 'oracle') != 'oracle' or not all(isinstance(target[key], str) and shape.fullmatch(target[key]) for key, shape in MAILBOX_TARGET_SHAPE.items()):
+        refuse('PACKET_MAILBOX_TARGET_INVALID', target)
+    return {**{key: target[key] for key in MAILBOX_TARGET_SHAPE}, **sending}
+
+
+def run_policy_target(target, app_connections=None, apple_push=None, operator=None, mailbox=None):
+    optional = {
+        'appConnections': app_connections_target(app_connections)[0],
+        'applePush': apple_push_target(apple_push)[0],
+        'operator': operator_target(operator),
+        'mailbox': mailbox_target(mailbox),
+    }
+    additions = {**computers_target(target), **{key: value for key, value in optional.items() if value is not None}}
+    return json.dumps(additions, separators=(',', ':'), ensure_ascii=False)
+
+
+def computers_target(target):
+    if target is None:
+        return {}
     if not isinstance(target, dict) or set(target) != {'browser'}:
         refuse('PACKET_COMPUTERS_TARGET_INVALID', target)
     browser = target['browser']
@@ -534,14 +551,7 @@ def run_policy_target(target, app_connections=None, apple_push=None, operator=No
     for socket_path in computers.values():
         if not isinstance(socket_path, str) or not socket_path.startswith('/'):
             refuse('PACKET_COMPUTERS_SOCKET_INVALID', socket_path)
-    additions = {'userComputers': computers, 'browser': {key: browser[key] for key in sorted(BROWSER_TARGET_KEYS)}}
-    if connections is not None:
-        additions['appConnections'] = connections
-    if push is not None:
-        additions['applePush'] = push
-    if is_operator:
-        additions['operator'] = True
-    return json.dumps(additions, separators=(',', ':'), ensure_ascii=False)
+    return {'userComputers': computers, 'browser': {key: browser[key] for key in sorted(BROWSER_TARGET_KEYS)}}
 
 
 def embedding_target(target):
@@ -619,7 +629,7 @@ def base_parameters(instance, commit, date, discovered):
         'TARGET_PUBLIC_FETCH_BYTES': targets['publicFetchMaximumBytes'],
         'TARGET_EMBEDDING_JSON': embedding_target(targets.get('embedding')),
         'TARGET_SPEECH_JSON': speech_target(targets.get('speech')),
-        'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator')),
+        'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator'), targets.get('mailbox')),
         'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush')),
         'TARGET_HTTP_SOCKET_JSON': json.dumps((instance.get('door') or {}).get('socket')),
         'TARGET_RUNTIME_DIRECTORY_JSON': json.dumps('/var/lib/himawari/state/runtime/' + label + '-' + date.replace('-', '') if (instance.get('door') or {}).get('socket') else None),
