@@ -27,7 +27,7 @@ public enum HealthTypes {
         case .quantity: return HKObjectType.quantityType(forIdentifier: HKQuantityTypeIdentifier(rawValue: kind.identifier))
         case .category: return HKObjectType.categoryType(forIdentifier: HKCategoryTypeIdentifier(rawValue: kind.identifier))
         case .characteristic: return HKObjectType.characteristicType(forIdentifier: HKCharacteristicTypeIdentifier(rawValue: kind.identifier))
-        case .assessment: return HKObjectType.scoredAssessmentType(forIdentifier: HKScoredAssessmentTypeIdentifier(rawValue: kind.identifier))
+        case .assessment: return HKScoredAssessmentType(HKScoredAssessmentTypeIdentifier(rawValue: kind.identifier))
         case let .special(special): return type(of: special)
         }
     }
