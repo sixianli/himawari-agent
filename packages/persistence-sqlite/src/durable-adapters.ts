@@ -1,4 +1,5 @@
 import type {
+  AcceptanceStorePort,
   ActionLedgerStorePort,
   AppConnectionStorePort,
   ApplePushStorePort,
@@ -19,7 +20,6 @@ import type {
   ExecutionEnvironmentStorePort,
   ExternalMemoryProposalStorePort,
   GatewayReadModelPort,
-  GitHubIntegrationStatePort,
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
   LegacyRunStoragePort,
@@ -1113,8 +1113,25 @@ export class SqliteDurableAdapters {
     });
   }
 
+  acceptance(): AcceptanceStorePort {
+    return Object.freeze<AcceptanceStorePort>({
+      begin: (input) => this.context.write("acceptance.begin", input),
+      addRun: (input) => this.context.write("acceptance.addRun", input),
+      report: (input) => this.context.write("acceptance.report", input),
+      finish: (input) => this.context.write("acceptance.finish", input),
+      read: (input) => this.context.read("acceptance.read", input),
+      list: (input) => this.context.read("acceptance.list", input),
+    });
+  }
+
   projects(): ProjectStorePort {
     return Object.freeze<ProjectStorePort>({
+      placeOrder: (input) => this.context.write("project.placeOrder", input),
+      read: (input) => this.context.read("project.read", input),
+      list: (input) => this.context.read("project.list", input),
+      setRequirements: (input) => this.context.write("project.setRequirements", input),
+      setReminders: (input) => this.context.write("project.setReminders", input),
+      addVersion: (input) => this.context.write("project.addVersion", input),
       openLine: (input) => this.context.write("project.openLine", input),
       readLine: (input) => this.context.read("project.readLine", input),
       resumeLine: (input) => this.context.write("project.resumeLine", input),
@@ -1760,25 +1777,6 @@ export class SqliteDurableAdapters {
       claimMain: (input) => this.context.write("thread.claimMain", { input }),
       postAgentMessage: (input) => this.context.write("thread.postAgentMessage", { input }),
       readRunThought: (input) => this.context.read("thread.readRunThought", input),
-    });
-  }
-
-  githubIntegrationState(): GitHubIntegrationStatePort {
-    return Object.freeze<GitHubIntegrationStatePort>({
-      readInstallation: (installationRef) =>
-        this.context.read("github.installation.read", { installationRef }),
-      saveInstallation: (record) => this.context.write("github.installation.save", { record }),
-      readMonitor: (monitorId) => this.context.read("github.monitor.read", { monitorId }),
-      saveMonitor: (monitor, expectedRevision) =>
-        this.context.write("github.monitor.save", { monitor, expectedRevision }),
-      recordReceipt: (receipt) => this.context.write("github.receipt.record", { receipt }),
-      findReceipt: (providerDeliveryId) =>
-        this.context.read("github.receipt.find", { providerDeliveryId }),
-      readOccurrence: (occurrenceId) =>
-        this.context.read("background.readOccurrence", { occurrenceId }),
-      admitWebhook: (input) => this.context.write("github.webhook.admit", input),
-      saveCoverageGap: (gap) => this.context.write("github.coverage.save", { gap }),
-      listCoverageGaps: (monitorId) => this.context.read("github.coverage.list", { monitorId }),
     });
   }
 

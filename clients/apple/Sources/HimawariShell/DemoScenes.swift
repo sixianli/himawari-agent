@@ -193,6 +193,8 @@ enum DemoScene: String, CaseIterable {
     case browserOpening = "next-21-browser-opening"
     case browserUnanswered = "next-21-browser-unanswered"
     case browserRefused = "next-21-browser-refused"
+    case chatOnYourMac = "next-22-chat-on-your-mac"
+    case chatOrdinaryStep = "next-22-chat-ordinary-step"
     case handoverTyping = "19-senses-6-share-sheet"
     case handoverTooMany = "19-senses-6b-share-too-many"
     case handoverQueued = "19-senses-6c-share-queued"
@@ -200,6 +202,8 @@ enum DemoScene: String, CaseIterable {
     case handoverRemoved = "19-senses-6e-share-removed"
     case handoverUnpaired = "19-senses-6f-share-unpaired"
     case handoverAppLanguage = "19-senses-6g-share-app-language"
+    case handoverSaidBefore = "19-senses-6h-share-said-before"
+    case handoverFirstTimeOnASite = "19-senses-6i-share-first-time-on-a-site"
     case safariGuide = "22-gaps-1-safari-guide"
     case safariOn = "22-gaps-1b-safari-on"
     case shareEntry = "19-senses-share-entry"
@@ -334,6 +338,10 @@ struct DemoSceneView: View {
         case .chatWritingFile:
             chat(DemoChatFixtures.writingFile())
                 .environment(\.chatStopRun, { _, _ in })
+        case .chatOnYourMac:
+            chat(DemoChatFixtures.bookingOnYourMac())
+        case .chatOrdinaryStep:
+            chat(DemoChatFixtures.ordinaryStep())
         case .chatAnsweringOffline:
             chat(DemoChatFixtures.answeringOffline())
         case .chatResultUnconfirmed:
@@ -469,6 +477,10 @@ struct DemoSceneView: View {
             HandoverDemo.sheet(.unpaired)
         case .handoverAppLanguage:
             HandoverDemo.sheet(.appLanguage)
+        case .handoverSaidBefore:
+            HandoverDemo.sheet(.saidBefore)
+        case .handoverFirstTimeOnASite:
+            HandoverDemo.sheet(.firstTimeOnASite)
         case .safariGuide:
             HandoverDemo.entry(.safariGuide)
         case .safariOn:

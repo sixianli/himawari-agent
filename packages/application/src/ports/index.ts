@@ -1,3 +1,4 @@
+export * from "./acceptance.js";
 export * from "./action-ledger.js";
 export * from "./app-connections.js";
 export * from "./apple-push.js";
@@ -25,7 +26,6 @@ export * from "./execution-backend.js";
 export * from "./execution-environment.js";
 export * from "./external-memory-proposals.js";
 export * from "./gateway.js";
-export * from "./github.js";
 export * from "./governance.js";
 export * from "./health.js";
 export * from "./host-files.js";
@@ -95,4 +95,3 @@ export * from "./vault.js";
 export * from "./web.js";
 export * from "./web-providers.js";
 export * from "./web-push.js";
-export * from "./workspaces.js";

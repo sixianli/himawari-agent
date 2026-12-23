@@ -25,7 +25,9 @@ export interface ProductPathConfigurationInput {
   readonly webSearch?: boolean | undefined;
   readonly modelCatalogUrl?: string | undefined;
   readonly primaryModel?: ProductPathPrimaryModel | undefined;
-  readonly userComputers?: { readonly socketPath: string } | undefined;
+  readonly userComputers?:
+    | { readonly socketPath: string; readonly projectModelSocketPath?: string }
+    | undefined;
 }
 
 export interface ProductPathPrimaryModel {
@@ -169,9 +171,7 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
             publicFetch: webRoute("himawari.public-fetch", 102400),
           }
         : {}),
-      ...(input.userComputers
-        ? { userComputers: { socketPath: input.userComputers.socketPath } }
-        : {}),
+      ...(input.userComputers ? { userComputers: input.userComputers } : {}),
     },
   };
 }

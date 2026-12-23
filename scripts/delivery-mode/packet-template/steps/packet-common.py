@@ -4,7 +4,6 @@ import os
 from pathlib import Path
 import re
 import stat
-import subprocess
 import sys
 
 sys.dont_write_bytecode = True
@@ -126,10 +125,3 @@ def sync_directory(path):
         os.fsync(descriptor)
     finally:
         os.close(descriptor)
-
-
-def service_state():
-    output = subprocess.check_output(['/usr/bin/systemctl', 'show', 'himawari-prod.service', '--no-pager', '--property=ActiveState,MainPID'], text=True, timeout=15, env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'})
-    state = dict(line.split('=', 1) for line in output.splitlines() if '=' in line)
-    require(state == {'MainPID': '0', 'ActiveState': 'inactive'}, '__PKT_LABEL_UPPER___PACKET_SERVICE_MUST_REMAIN_STOPPED')
-    return state

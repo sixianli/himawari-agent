@@ -54,5 +54,6 @@
 "compose.send" = "送信";
 "compose.sending" = "送信中";
 "compose.placeholder" = "Himawari にしてほしいこと（書かなくても大丈夫）";
+"compose.said" = "前に頼んだこと";
 "sheet.tooMany" = "一度に送れるのは %1$d 件までです（%2$d 件選択中）";
 "outcome.tooMany" = "一度に送る数が多すぎます";

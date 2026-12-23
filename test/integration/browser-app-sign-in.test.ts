@@ -106,6 +106,7 @@ function hooks(owner: () => Promise<"taken" | "declined">) {
       return owner();
     },
     markExternalContent: async () => undefined,
+    markPlace: async () => undefined,
     saveDownload: async (): Promise<never> => {
       throw new Error("UNEXPECTED_DOWNLOAD");
     },

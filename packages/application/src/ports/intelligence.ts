@@ -32,6 +32,7 @@ export interface MemorySearchRequest {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
   readonly queryRef: PayloadRef;
+  readonly queryText?: string;
   readonly queryTerms: readonly string[];
   readonly limit: number;
 }
@@ -504,10 +505,12 @@ export interface RuntimeCustomToolDescriptor {
   readonly handleBound?: true;
   readonly contextRetention?: "keep";
   readonly showsWebPages?: true;
+  readonly usedEveryRun?: true;
 }
 
 export interface RuntimeToolInvocation {
   readonly fileConflictOf?: string;
+  readonly toolBatchRef?: string;
   readonly context?: Pick<
     RuntimeRequest,
     "threadId" | "modelRef" | "executionLease" | "continuationRef"

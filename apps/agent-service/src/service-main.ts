@@ -142,6 +142,7 @@ import { ownMailFilePlacer } from "./own-mail-files.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { putPayloadOnce } from "./payload-once.js";
+import { ProductionAcceptance } from "./production-acceptance.js";
 import {
   announcingHolds,
   ownerActionHold,
@@ -275,6 +276,8 @@ import {
   RULE_REVIEW_MAX_OUTPUT_TOKENS,
 } from "./production-proactive.js";
 import { serveProjectModelRelay } from "./production-project-model-relay.js";
+import { ProjectRepository } from "./production-project-repository.js";
+import { ProductionProjectWork } from "./production-project-work.js";
 import { ProductionProjects } from "./production-projects.js";
 import { ProductionProposals } from "./production-proposals.js";
 import {
@@ -888,7 +891,14 @@ export async function startTenantRuntime(
 ): Promise<TenantRuntimeHandle> {
   const { output, errorOutput, sources, magpieModels, configuration } = input;
   const dependencies = input.dependencies ?? {};
-  const lifecycle = new ProductionServiceLifecycle();
+  const lifecycle = new ProductionServiceLifecycle({
+    onStuck: (step) =>
+      writeServiceDiagnostic(errorOutput, {
+        component: "agent-service",
+        event: "service.stop_step_stuck",
+        ...step,
+      }),
+  });
   let repository: SqliteProductStateRepository | undefined;
   let authorityLifecycle: ReturnType<typeof createProductionAuthorityLifecycle> | undefined;
   let worker: AgentServiceExecutionClient | undefined;
@@ -1073,7 +1083,6 @@ export async function startTenantRuntime(
         });
     },
     stopAccepting: () => {
-      health?.setAuthorityActive(false);
       runs?.dispatcher.stopAccepting();
       runs?.memoryBackgroundStatus?.close();
       void runs?.memoryBackground?.stop().catch(() => undefined);
@@ -1125,14 +1134,18 @@ export async function startTenantRuntime(
   });
   lifecycle.register({
     name: "http",
-    stopAccepting: async () => {
-      health?.setAuthorityActive(false);
+    stopAccepting: () => {
       httpClosing = http?.close();
       void httpClosing?.catch(() => undefined);
     },
-    close: async () => {
-      await (httpClosing ?? http?.close());
+    drain: async () => {
+      try {
+        await httpClosing;
+      } finally {
+        health?.setAuthorityActive(false);
+      }
     },
+    close: () => undefined,
   });
   try {
     const webEnabled =
@@ -1293,7 +1306,13 @@ export async function startTenantRuntime(
         until,
         quantile: HANDOVER_STEP_QUANTILE,
       });
-      return Math.min(step.quantileMs ?? runStopTimeoutMs, runStopTimeoutMs);
+      const waitMs = Math.min(step.quantileMs ?? runStopTimeoutMs, runStopTimeoutMs);
+      writeServiceDiagnostic(errorOutput, {
+        component: "agent-service",
+        event: "runs.handover_settling",
+        waitMs,
+      });
+      return waitMs;
     };
     await recordReleaseStart({
       metrics: activeRepository.developerMetrics(),
@@ -1959,6 +1978,13 @@ export async function startTenantRuntime(
           code: stableErrorCode(error),
           ...siteField(error),
         });
+      const conversationEmbeddingSkipped = (error: unknown) =>
+        writeServiceDiagnostic(errorOutput, {
+          component: "agent-service",
+          event: "conversation-embedding.skipped",
+          code: stableErrorCode(error),
+          ...siteField(error),
+        });
       const turnProtector = protector;
       const conversationTurns = turnProtector
         ? new ConversationTurnService({
@@ -1974,7 +2000,8 @@ export async function startTenantRuntime(
             embedder: memoryComposition.conversationEmbedder,
             embeddableClassifications: memoryComposition.projection.embeddableClassifications,
             minimumSimilarity: memoryComposition.projection.minimumSimilarity,
-            onEmbeddingFailure: conversationTurnFailure,
+            queryChunkChars: memoryComposition.profile.queryChunkChars,
+            onEmbeddingFailure: conversationEmbeddingSkipped,
             onIndexFailure: conversationTurnFailure,
             timeZone: ownerTimeZone,
             now: () => clock.now(),
@@ -2330,6 +2357,7 @@ export async function startTenantRuntime(
         configuration.agentId,
       );
       const inboxRuns = new InboxRunRegistry();
+      const inboxSearchTexts = new Map<string, string>();
       const mainMessageExists = async (threadId: string, messageId: string) =>
         (
           await requireValue(repository)
@@ -2550,6 +2578,44 @@ export async function startTenantRuntime(
           }),
       });
       timerSubthreads = subthreads;
+      const projectComputers = configuration.runPolicy?.userComputers;
+      const projectParts = projectComputers?.projectModelSocketPath
+        ? {
+            computers: new UserComputerClient(projectComputers.socketPath),
+            acceptance: new ProductionAcceptance({
+              ownerId: configuration.ownerId,
+              agentId: configuration.agentId,
+              store: repository.acceptance(),
+              payloads,
+              protector,
+              clock: { now: () => clock.now() },
+            }),
+          }
+        : undefined;
+      const projectWork = projectParts
+        ? new ProductionProjectWork({
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            store: repository.projects(),
+            desk: subthreads.projectDesk,
+            acceptance: projectParts.acceptance,
+            repository: new ProjectRepository({
+              ownerId: configuration.ownerId,
+              computers: projectParts.computers,
+              now: () => clock.now(),
+            }),
+            payloads,
+            protector,
+            clock: { now: () => clock.now() },
+            onFailure: (event, error) =>
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: `project.${event.toLowerCase()}`,
+                code: stableErrorCode(error),
+              }),
+          })
+        : undefined;
+      if (projectWork) subthreads.attachProjects(projectWork);
       void followOwnerTimeZone(
         ownerTimeZone,
         [() => reminderWriter.followOwnerTimeZone(), () => subthreads.followOwnerTimeZone()],
@@ -2647,11 +2713,16 @@ export async function startTenantRuntime(
           readLocale,
         }),
         ...(browserFiles ? { browserFiles } : {}),
+        markToolPlace: async (mark) => requireValue(runs).markToolPlace(mark),
         steering,
         memoryRecall,
         tellOwner,
         reviews: { schedule: reviews, missed: missedRecords },
         subthreads,
+        ...(projectWork ? { projects: projectWork } : {}),
+        ...(configuration.deadlines.approvalWaitMs
+          ? { approvalWaitMs: configuration.deadlines.approvalWaitMs }
+          : {}),
         threadTasks,
         mailRead: new ProductionMailRead(
           () => readEveryMailbox(proactive, ownMailbox),
@@ -4016,15 +4087,24 @@ export async function startTenantRuntime(
       const userComputers = configuration.runPolicy?.userComputers;
       const projectModelSocketPath = userComputers?.projectModelSocketPath;
       const projects =
-        userComputers && projectModelSocketPath
+        projectParts && projectModelSocketPath
           ? new ProductionProjects({
               ownerId: configuration.ownerId,
               agentId: configuration.agentId,
               store: activeRepository.projects(),
-              computers: new UserComputerClient(userComputers.socketPath),
+              computers: projectParts.computers,
+              acceptance: projectParts.acceptance,
+              onReportRefused: (threadId, code) =>
+                writeServiceDiagnostic(errorOutput, {
+                  component: "agent-service",
+                  event: "project-check.report_refused",
+                  threadId,
+                  code,
+                }),
               models: modelComposition.composition.piModels,
               egress: modelEgress,
               remainingMicros: (threadId) => subthreads.remainingMicros(threadId),
+              onRunEnded: () => subthreads.projectRunEnded(),
               usage: {
                 store: activeRepository.modelUsage(),
                 onFailure: (error) =>
@@ -4045,6 +4125,7 @@ export async function startTenantRuntime(
             })
           : undefined;
       runs = createProductionRunComposition({
+        searchText: ({ runId }) => inboxSearchTexts.get(runId),
         ...(projects
           ? {
               projects,
@@ -4640,6 +4721,7 @@ export async function startTenantRuntime(
         inbox: {
           mainThread: {
             registry: inboxRuns,
+            searchTexts: inboxSearchTexts,
             externalContent,
             subthreads,
             ...(reminderInbox ? { reminders: reminderInbox } : {}),

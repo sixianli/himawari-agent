@@ -907,6 +907,7 @@ final class EndToEndTests: XCTestCase {
         attachScreenshot("big file and screenshot received whole", app: app)
         XCTAssertFalse(app.alerts.firstMatch.exists, "sending a file with a screenshot showed an alert")
         _ = try await waitForStored(text, seconds: 60)
+        XCTAssertTrue(app.texts(containing: text).firstMatch.exists, "the message went blank once the server listed it")
         let stored = try await backend.messages().filter { $0.role != "agent" && $0.text.contains(text) }
         XCTAssertEqual(stored.count, 1, "the server stored the message with the file \(stored.count) times")
         let message = try XCTUnwrap(stored.first).text
@@ -970,7 +971,7 @@ final class EndToEndTests: XCTestCase {
         let bareMessage = try await storedShare(bare)
         XCTAssertTrue(bareMessage.contains("kind=\"image\""), "the main conversation has the share but not as a picture: \(bareMessage)")
         XCTAssertTrue(bareMessage.hasPrefix("<file "), "a share without words carries text: \(bareMessage)")
-        XCTAssertTrue(app.waitFor(60) { app.buttons[bare].firstMatch.exists }, "the main chat does not show the shared picture")
+        XCTAssertTrue(app.waitFor(60) { lastPictureIsAnswered(by: bare) }, "the main chat does not show the shared picture right above its answer")
         attachScreenshot("shared picture in the main chat", app: app)
 
         let worded = "share-\(UUID().uuidString.prefix(6)).png"
@@ -983,6 +984,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(wordedMessage.hasPrefix(words), "what was written is not the text of the message: \(wordedMessage)")
         XCTAssertTrue(wordedMessage.contains("kind=\"image\""), "the picture is not in the same message as the words: \(wordedMessage)")
         XCTAssertTrue(app.waitFor(60) { app.texts(containing: words).firstMatch.exists }, "the main chat does not show what was written")
+        XCTAssertTrue(app.waitFor(60) { lastPictureIsAnswered(by: worded) }, "the main chat does not show the picture shared with words")
 
         let cancelled = "share-\(UUID().uuidString.prefix(6)).png"
         _ = relaunch(sharing: cancelled)
@@ -991,7 +993,8 @@ final class EndToEndTests: XCTestCase {
         try await Task.sleep(for: .seconds(5))
         let cancelledStored = try await backend.messages().filter { $0.text.contains(cancelled) }
         XCTAssertTrue(cancelledStored.isEmpty, "a cancelled share still reached the main conversation")
-        XCTAssertFalse(app.buttons[cancelled].exists, "a cancelled share shows up in the main chat")
+        XCTAssertFalse(app.texts(containing: cancelled).firstMatch.exists, "a cancelled share was answered in the main chat")
+        XCTAssertTrue(app.waitFor(20) { lastPictureIsAnswered(by: worded) }, "a cancelled share left a picture in the main chat")
         attachScreenshot("main chat after cancelling a share", app: app)
     }
 
@@ -1003,6 +1006,15 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.waitFor(60) { send.exists && send.isEnabled }, "the share sheet did not open over the main chat")
         app.launchEnvironment["HIMAWARI_E2E_SHARE_NAME"] = nil
         return send
+    }
+
+    private func lastPictureIsAnswered(by name: String) -> Bool {
+        let pictures = app.buttons.matching(identifier: "chat.attachment.tile").allElementsBoundByIndex
+        guard let answer = try? app.texts(containing: name).firstMatch.snapshot().frame,
+            let bottoms = try? pictures.map({ try $0.snapshot().frame.maxY }),
+            let last = bottoms.max()
+        else { return false }
+        return last <= answer.minY
     }
 
     private func storedShare(_ name: String) async throws -> String {
@@ -1040,13 +1052,32 @@ final class EndToEndTests: XCTestCase {
 
     private func dismissKeyboard() {
         if app.keyboards.firstMatch.exists {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.3)).tap()
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: heightFarthestFromButtons())).tap()
         }
         if !app.waitFor(3, { !app.keyboards.firstMatch.exists }) {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)))
         }
         XCTAssertTrue(app.waitFor(5) { !app.keyboards.firstMatch.exists }, "the keyboard did not go away")
+    }
+
+    private func heightFarthestFromButtons() -> CGFloat {
+        guard let screen = try? app.snapshot(), screen.area.height > 0 else { return 0.3 }
+        var buttons: [CGRect] = []
+        var bottom = screen.area.maxY
+        var pending: [XCUIElementSnapshot] = [screen]
+        while let element = pending.popLast() {
+            if element.elementType == .button { buttons.append(element.area) }
+            if element.elementType == .keyboard || element.identifier == "chat.input" { bottom = min(bottom, element.area.minY) }
+            pending.append(contentsOf: element.children)
+        }
+        let heights = stride(from: screen.area.height * 0.2, to: bottom, by: 12)
+        let clearest = heights.max { room(around: $0, buttons, bottom) < room(around: $1, buttons, bottom) }
+        return (clearest ?? screen.area.height * 0.3) / screen.area.height
+    }
+
+    private func room(around height: CGFloat, _ buttons: [CGRect], _ bottom: CGFloat) -> CGFloat {
+        buttons.reduce(bottom - height) { min($0, max($1.minY - height, height - $1.maxY, 0)) }
     }
 
     private func pressWhenStill(_ bubble: XCUIElement, until menuItem: XCUIElement) -> Bool {

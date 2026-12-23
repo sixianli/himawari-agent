@@ -20,6 +20,7 @@ implementation: in_progress
 - [背景](#context)
 - [决定](#decision)
 - [放弃的做法](#options)
+- [实现对照](#implementation-map)
 - [后果](#consequences)
 - [出处](#links)
 
@@ -77,6 +78,21 @@ Andy 2026-11-24（JST）在设计线程里定了方向，原话包括：“我�
 - **按评测定压缩和清理的时机**：Andy 要求直接用 Anthropic 的默认值。
 - **先查再写防重复推送**：两次运行同时查会漏，改由数据库主键拒绝。
 - **按“谁想到的”分权限**：Muse 不这样分，且自己想到的事被一律拒绝，等于做不了。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/main-thread.test.ts`「claims one main conversation per agent and keeps the first claim」 | |
+| 2 | 已做 | `apps/agent-service/test/production-runtime-tools.unit.test.ts`「[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without user_notify」；`test/integration/subthreads.test.ts`「[I-261210-simu] keeps a plan, refuses to hand back while a to-do is open, then wakes the main conversation and shows its answer to the owner」；`test/integration/subthreads.test.ts`「[ADR-0285] stops a subthread at its budget, tells the main conversation once, and lets it carry on only when the main conversation raises the budget」 | |
+| 3 | 已做 | 主人的消息 2026-12-17 由 PR 1379 补上：`test/integration/owner-messages-inbox.test.ts`「[ADR-0285] writes the message and its inbox row together, and her run waits for the inbox」；`test/integration/inbox-main-thread.test.ts`「[ADR-0285] hands your 试着撤回 tap to her as its own run that answers you, never batched with a card answer」；每天计数删掉：不再出现「THINK_DAILY_LIMIT、ThinkInboxStorePort」 | |
+| 4 | 已做 | 首页打分、自动降频、推送延后、“值不值得想”、语音判断和感知分来源检查：不再出现「HomeUrgencyStorePort、ProactiveBackoffClass、ProductionDeliveryTimingControl、ThinkWorthDecision、VoiceAddresseeConfiguration、buildPerceptionSourceCheckPrompt、parsePerceptionSourceCheck」；邮件推送公式：`test/integration/proactive-production.test.ts`「[PG-12] connects Gmail through Google, checks the inbox and hands the new mail to her without pushing anything itself」；感知整段进收件箱：`test/integration/perception-extraction.test.ts`「puts the episode in the inbox once, with its id, time and kinds but none of what was heard」 | |
+| 5 | 已做 | `test/integration/main-thread.test.ts`「keeps internal messages out of the owner's view but in the model's context」；`test/integration/message-options.test.ts`「[OPTIONS-3] labels an action from its real arguments, runs it once for two taps, and lets exactly those arguments through」；`test/integration/production-web-push.test.ts`「[I-261210-simu] pushes the main conversation's answer after a subthread hands its result back, as her own words, and nothing when that run failed」 | |
+| 6 | 已做 | `test/integration/production-web-push.test.ts`「[SAID-1] pushes her reply to the owner's message as her own words, once, and never the canned done line」；`test/integration/production-web-push.test.ts`「[SAID-2] holds her words through the owner's quiet hours by default and sends them once when the hours end」；`test/integration/inbox-main-thread.test.ts`「REVERSE: writes the reminder's own words into the main conversation and pushes them when her run fails」；`test/integration/push-channels.test.ts`「[ADR-0285] rings her words on the iPhone at the urgency she chose, and leaves words without one at the plain level」 | |
+| 7 | 没做 | 读过外来内容才问的部分已做（`test/integration/tool-action-registry.test.ts`「[ADR-0285] an external-event run that read outside content asks the owner too, instead of being refused」）；2026-12-21 加的“花钱、发给别人、删外部数据一律先问或等几秒可撤回”没做，交给线程“花钱发信删数据一律先问”（ADR 0364 决定 1） | 2027-01-04 |
+| 8 | 已做 | `packages/runtime-pi/test/runtime-event-contract.unit.test.ts`「[COMPACT-4] gives the Pi session a compaction trigger of 300K for a 1M window, using the bound model's provider/id key」；`packages/runtime-pi/test/cache-keepalive.compat.test.ts`「summarizes from the cached conversation, and the next turn reads exactly what was cached afterwards」；`packages/runtime-pi/test/tool-result-clearing.unit.test.ts`「REVERSE: clears the older results at the start of a turn once the one-hour cache has expired」 | |
 
 <a id="consequences"></a>
 
