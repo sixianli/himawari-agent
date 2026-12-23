@@ -265,11 +265,11 @@ describe("Magpie model discovery", () => {
 
   it("leaves non-Magpie configurations alone without any request", async () => {
     calls.length = 0;
-    const gateway = configuration() as { modelDescriptors: { provider: string }[] };
+    const direct = configuration() as { modelDescriptors: { provider: string }[] };
     const original = {
-      ...gateway,
-      modelDescriptors: gateway.modelDescriptors.map((descriptor, index) =>
-        index === 0 ? { ...descriptor, provider: "vercel-ai-gateway" } : descriptor,
+      ...direct,
+      modelDescriptors: direct.modelDescriptors.map((descriptor, index) =>
+        index === 0 ? { ...descriptor, provider: "other-provider" } : descriptor,
       ),
     } as never;
     const expansion = await expandConfigurationWithMagpieModels(original, {

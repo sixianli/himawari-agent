@@ -2,15 +2,27 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
-import { beforeAll, describe, expect, it } from "vitest";
+import { EnvHttpProxyAgent, fetch as proxiedFetch } from "undici";
+import { describe, expect, it } from "vitest";
 import { appendHistory } from "../../../scripts/answer-eval/history.mjs";
+import { createEvalBudget } from "../../../scripts/evals/eval-budget.mjs";
+import {
+  API_KEY,
+  EVAL_MODEL,
+  EVAL_UPSTREAM,
+  evalModelCost,
+} from "../../../scripts/evals/eval-model.ts";
+import {
+  createMagpieLiveConfiguration,
+  LIVE_CATALOG_VERSION,
+} from "../fixtures/openrouter-live-configuration.ts";
 import { useSqliteContractExecution } from "../sqlite-contract-execution.fixture.ts";
+import { type RelayJudgeUsage, relayReasoningJudge } from "../tool-use/judge.ts";
+import { startModelRelay } from "../tool-use/relay.ts";
 import { type AnswerCase, loadCalibration, loadDataset } from "./cases.ts";
-import { gatewayDecisionJudge, gatewayReasoningJudge, type JudgeUsage } from "./gateway-judges.ts";
 import { gradeTrial, type TrialGrade } from "./grade.ts";
-import { calibrateDecisionJudge, calibrateReasoningJudge, type RuleVerdict } from "./judge.ts";
-import { runTrial, SUBJECT_MODEL, type TrialResult, type TrialUsage } from "./live-harness.ts";
+import { calibrateReasoningJudge } from "./judge.ts";
+import { liveConfiguration, runTrial, type TrialResult, type TrialUsage } from "./live-harness.ts";
 
 interface LiveEnvironment {
   readonly HIMAWARI_ANSWER_EVAL_LIVE?: string;
@@ -21,7 +33,7 @@ interface LiveEnvironment {
   readonly HIMAWARI_ANSWER_EVAL_RECORD?: string;
   readonly HIMAWARI_ANSWER_EVAL_OUTPUT?: string;
   readonly HIMAWARI_ANSWER_EVAL_COST_LIMIT_MICROS?: string;
-  readonly AI_GATEWAY_API_KEY?: string;
+  readonly EVAL_JUDGE_MODEL?: string;
 }
 
 const environment = process.env as unknown as LiveEnvironment;
@@ -29,7 +41,7 @@ const LIVE = environment.HIMAWARI_ANSWER_EVAL_LIVE === "1";
 const DEFAULT_TOKEN_LIMIT = 2_500_000;
 const PARALLEL_CASES = 3;
 const ROUND_TIMEOUT_MS = 3 * 60 * 60 * 1000;
-const PROXY_INJECTED_KEY = "proxy-injected";
+const DEFAULT_MAX_OUTPUT_TOKENS = 32_000;
 
 interface CaseOutcome {
   readonly item: AnswerCase;
@@ -38,17 +50,6 @@ interface CaseOutcome {
     readonly grade: TrialGrade | null;
     readonly durationMs: number | null;
   }[];
-}
-
-function judgeTier(verdicts: readonly RuleVerdict[], judged: boolean) {
-  if (!judged) return "code_only" as const;
-  if (verdicts.some(({ tier }) => tier === "reasoning_only")) return "reasoning_only" as const;
-  if (verdicts.some(({ tier }) => tier === "escalated")) return "escalated" as const;
-  return "decision" as const;
-}
-
-function mean(values: readonly number[]): number | null {
-  return values.length === 0 ? null : values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
 async function inBatches<T, R>(
@@ -64,11 +65,6 @@ async function inBatches<T, R>(
 
 describe.skipIf(!LIVE)("Answer eval live round", () => {
   useSqliteContractExecution("worker");
-  beforeAll(() => {
-    if (process.env["HTTPS_PROXY"] || process.env["https_proxy"])
-      setGlobalDispatcher(new EnvHttpProxyAgent());
-  });
-
   it(
     "runs every case against the real model and records the round",
     async () => {
@@ -83,20 +79,13 @@ describe.skipIf(!LIVE)("Answer eval live round", () => {
         environment.HIMAWARI_ANSWER_EVAL_TOKEN_LIMIT ?? DEFAULT_TOKEN_LIMIT,
       );
       const fullRound = !selected && trials === 3;
-      const key = environment.AI_GATEWAY_API_KEY?.trim();
-      const secret = async () => (key && key.length > 0 ? key : PROXY_INJECTED_KEY);
       const startedAt = new Date().toISOString();
       const output =
         environment.HIMAWARI_ANSWER_EVAL_OUTPUT ??
         path.resolve(".ci-output/answer-eval", startedAt.replace(/[:.]/gu, "-"));
       await mkdir(output, { recursive: true });
-      const subjectUsage: TrialUsage = {
-        inputTokens: 0,
-        outputTokens: 0,
-        costMicros: 0,
-        costReported: false,
-      };
-      const judgeUsage: JudgeUsage = { inputTokens: 0, outputTokens: 0, costMicros: 0 };
+      const subjectUsage: TrialUsage = { inputTokens: 0, outputTokens: 0, costMicros: 0 };
+      const judgeUsage: RelayJudgeUsage = { inputTokens: 0, outputTokens: 0 };
       const spent = () =>
         subjectUsage.inputTokens +
         subjectUsage.outputTokens +
@@ -104,25 +93,54 @@ describe.skipIf(!LIVE)("Answer eval live round", () => {
         judgeUsage.outputTokens;
       const costLimitMicros = Number(environment.HIMAWARI_ANSWER_EVAL_COST_LIMIT_MICROS);
       expect(costLimitMicros).toBeGreaterThan(0);
-      const costSpent = () => subjectUsage.costMicros + judgeUsage.costMicros;
-      const overLimit = () => spent() >= tokenLimit || costSpent() >= costLimitMicros;
-
-      const reasoning = gatewayReasoningJudge({ secret, usage: judgeUsage });
-      const decisionCandidate = gatewayDecisionJudge({ secret, usage: judgeUsage });
-      const decisionCalibration = await calibrateDecisionJudge(
-        decisionCandidate,
-        dataset.judgeRules,
-        calibration.samples,
+      const judgeModel = environment.EVAL_JUDGE_MODEL?.trim() ?? "";
+      expect(judgeModel, "裁判要和被测的模型不同").not.toBe("");
+      expect(judgeModel, "裁判要和被测的模型不同").not.toBe(EVAL_MODEL.model);
+      const budget = createEvalBudget({
+        capUsd: costLimitMicros / 1_000_000,
+        price: EVAL_MODEL.cost,
+      });
+      const dispatcher =
+        process.env["HTTPS_PROXY"] || process.env["https_proxy"]
+          ? new EnvHttpProxyAgent()
+          : undefined;
+      const relayWith = (price: typeof EVAL_MODEL.cost) =>
+        startModelRelay({
+          upstream: EVAL_UPSTREAM,
+          apiKey: API_KEY,
+          budget,
+          price,
+          defaultMaxOutputTokens: DEFAULT_MAX_OUTPUT_TOKENS,
+          fetch: (url, init) =>
+            proxiedFetch(
+              url,
+              Object.assign({ ...init }, dispatcher ? { dispatcher } : {}) as never,
+            ) as never,
+        });
+      const subjectRelay = await relayWith(EVAL_MODEL.cost);
+      const judgeRelay = await relayWith(
+        evalModelCost(process.env, "EVAL_JUDGE_COST", EVAL_MODEL.cost),
       );
+      const overLimit = () =>
+        spent() >= tokenLimit ||
+        subjectRelay.refusedOverBudget !== undefined ||
+        judgeRelay.refusedOverBudget !== undefined;
+
+      const reasoning = relayReasoningJudge({
+        baseUrl: judgeRelay.baseUrl,
+        model: judgeModel,
+        fetch: (url, init) => fetch(url, init),
+        usage: judgeUsage,
+        temperature: EVAL_MODEL.messagesEndpoint ? null : 0,
+      });
       const reasoningCalibration = await calibrateReasoningJudge(
         reasoning,
         dataset.judgeRules,
         calibration.samples,
       );
-      const decision = decisionCalibration.qualified ? decisionCandidate : null;
       await writeFile(
         path.join(output, "calibration.json"),
-        `${JSON.stringify({ decision: decisionCalibration, reasoning: reasoningCalibration }, null, 2)}\n`,
+        `${JSON.stringify({ reasoning: reasoningCalibration }, null, 2)}\n`,
       );
 
       const scratch = await mkdtemp(path.join(tmpdir(), "himawari-answer-eval-live-"));
@@ -142,9 +160,13 @@ describe.skipIf(!LIVE)("Answer eval live round", () => {
               item,
               root: scratch,
               trial,
-              secret,
+              secret: async () => "relay",
               usage: subjectUsage,
               overLimit,
+              configuration: (stateRoot) =>
+                liveConfiguration(
+                  createMagpieLiveConfiguration(stateRoot, subjectRelay.baseUrl, EVAL_MODEL),
+                ),
             });
             const durationMs = Math.round(performance.now() - trialStartedAt);
             if (result.outcome === "stopped_by_limit") stoppedByLimit = true;
@@ -154,7 +176,11 @@ describe.skipIf(!LIVE)("Answer eval live round", () => {
               transcript: result.transcript,
               context: result.context,
               workspaceRoot: result.workspaceRoot,
-              judges: { decision, reasoning },
+              judges: { decision: null, reasoning },
+            }).catch((error: unknown) => {
+              if (judgeRelay.refusedOverBudget === undefined) throw error;
+              stoppedByLimit = true;
+              return null;
             });
             await writeFile(
               path.join(output, `${item.id}-trial-${trial}.json`),
@@ -175,33 +201,28 @@ describe.skipIf(!LIVE)("Answer eval live round", () => {
             environment.HIMAWARI_ANSWER_EVAL_CALIBRATED === "1" && reasoningCalibration.qualified,
           trials,
           models: {
-            subject: SUBJECT_MODEL,
-            decisionJudge: decision ? decision.identity : null,
+            subject: { id: EVAL_MODEL.model, version: LIVE_CATALOG_VERSION },
+            decisionJudge: null,
             reasoningJudge: reasoning.identity,
           },
-          judgeMode: decision ? "two_tier" : "reasoning_only",
+          judgeMode: "reasoning_only",
           tokens: {
             subject: subjectUsage.inputTokens + subjectUsage.outputTokens,
             judge: judgeUsage.inputTokens + judgeUsage.outputTokens,
           },
           tokenLimit,
           costLimitMicros,
-          costMicros: subjectUsage.costReported
-            ? subjectUsage.costMicros + judgeUsage.costMicros
-            : null,
-          subjectCostMicros: subjectUsage.costReported ? subjectUsage.costMicros : null,
-          stoppedByLimit,
+          costMicros: Math.round(budget.spentUsd * 1_000_000),
+          subjectCostMicros: subjectUsage.costMicros,
+          stoppedByLimit: stoppedByLimit || overLimit(),
           cases: outcomes.map(({ item, trials: runs }) => {
-            const verdicts = runs.flatMap(({ grade }) => grade?.verdicts ?? []);
             return {
               id: item.id,
               scenario: item.scenario,
               ...(item.shouldPropose === undefined ? {} : { shouldPropose: item.shouldPropose }),
               trials: runs.map(({ grade }) => grade?.passed === true),
-              jev_probability: mean(
-                verdicts.flatMap(({ probability }) => (probability === null ? [] : [probability])),
-              ),
-              judge_tier: judgeTier(verdicts, item.judgeRules.length > 0),
+              jev_probability: null,
+              judge_tier: item.judgeRules.length > 0 ? "reasoning_only" : "code_only",
               durationsMs: runs.map(({ durationMs }) => durationMs),
             };
           }),
@@ -212,6 +233,8 @@ describe.skipIf(!LIVE)("Answer eval live round", () => {
         expect(record.cases).toHaveLength(cases.length);
       } finally {
         await rm(scratch, { recursive: true, force: true });
+        await subjectRelay.close();
+        await judgeRelay.close();
       }
     },
     ROUND_TIMEOUT_MS,

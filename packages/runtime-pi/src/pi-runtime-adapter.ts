@@ -139,7 +139,6 @@ import {
   toolResultClearingTriggerTokens,
 } from "./compaction-prefix.js";
 import { restoreModelStream, withPlaceholderLegend } from "./egress-context.js";
-import { gatewayPayload, observeGatewayFetch } from "./gateway-observation.js";
 import { createGovernedPiCodingTools } from "./governed-coding-tools.js";
 import { createPiOperationsFromGovernedHostPort } from "./governed-host-operations.js";
 import { lastSummaryId } from "./history-kept-since.js";
@@ -1242,7 +1241,6 @@ function relayAdmittedPiStream(
   permit: ModelInvocationPermit,
   model: Model<Api>,
   signal: AbortSignal | undefined,
-  gateway: ReturnType<typeof observeGatewayFetch> | undefined,
   recordUsage: (
     usage: ModelInvocationUsage,
     cacheReported: boolean,
@@ -1258,7 +1256,7 @@ function relayAdmittedPiStream(
   let partial: AssistantMessage | undefined;
   let firstChunkAt: string | undefined;
   const settleCancelled = async (): Promise<boolean> => {
-    if (gateway !== undefined || !signal?.aborted || !runCancelled()) return false;
+    if (!signal?.aborted || !runCancelled()) return false;
     try {
       await permit.settle(cancelledRunUsage(transcript, partial));
       accounted = true;
@@ -1296,24 +1294,6 @@ function relayAdmittedPiStream(
           firstChunkAt = new Date().toISOString();
         if (event.type === "done") {
           let usage = safePiUsage(event.message);
-          if (gateway !== undefined && usage !== undefined) {
-            const observation = await gateway.result();
-            if (signal?.aborted || observation.status !== "verified") {
-              const accountedUnknown = await markUnknown(
-                signal?.aborted ? "cancel_unresolved" : "provider_unresolved",
-              );
-              output.push(
-                piErrorEvent(
-                  model,
-                  accountedUnknown
-                    ? "Model provider billing is unavailable"
-                    : "Model budget accounting is unavailable",
-                ),
-              );
-              return;
-            }
-            usage = { ...usage, reportedCostMicros: observation.billing.costMicros };
-          }
           if (usage !== undefined) {
             const oneHourTokens = (await cacheFields.writeTiers())?.oneHourTokens ?? 0;
             if (oneHourTokens > 0)
@@ -1466,16 +1446,6 @@ async function admitPiStream<R extends AdmittedRequest>(
     if (model !== binding.model) {
       return failedPiStream(model, "Model invocation binding mismatch");
     }
-    const isGateway = binding.descriptor.provider === "vercel-ai-gateway";
-    if (
-      isGateway &&
-      (binding.descriptor.providerRouting === undefined ||
-        (options?.maxTokens !== undefined &&
-          (!Number.isSafeInteger(options.maxTokens) ||
-            options.maxTokens < 1 ||
-            options.maxTokens > Math.min(model.maxTokens, 32768))))
-    )
-      return failedPiStream(model, "Model invocation gateway options are invalid");
     const logicalSlot = logicalSlotFor(request, ordinal);
     if (typeof logicalSlot !== "string" || logicalSlot.trim().length === 0) {
       return failedPiStream(model, "Model invocation logical slot is unavailable");
@@ -1533,17 +1503,6 @@ async function admitPiStream<R extends AdmittedRequest>(
       ),
     );
     withoutAmbientApiKey.fetch = cacheFields.fetch;
-    const gateway = isGateway ? observeGatewayFetch(cacheFields.fetch, model.id) : undefined;
-    if (gateway !== undefined) {
-      withoutAmbientApiKey.fetch = gateway.fetch;
-      withoutAmbientApiKey.onPayload = async (payload, chosenModel) => {
-        const replacement = await options?.onPayload?.(payload, chosenModel);
-        return gatewayPayload(
-          replacement === undefined ? payload : replacement,
-          binding.descriptor?.providerRouting,
-        );
-      };
-    }
     const secret = binding.resolveSecret ? await binding.resolveSecret() : undefined;
     await permit.assertActive();
     if (options?.signal?.aborted) {
@@ -1556,7 +1515,7 @@ async function admitPiStream<R extends AdmittedRequest>(
     await permit.markStarted();
     started = true;
     if (options?.signal?.aborted) {
-      if (gateway === undefined && runCancelled())
+      if (runCancelled())
         await permit.settle({
           inputTokens: 0,
           outputTokens: 0,
@@ -1627,7 +1586,6 @@ async function admitPiStream<R extends AdmittedRequest>(
       permit,
       model,
       options?.signal,
-      gateway,
       recordUsage,
       cacheFields,
       transcript,
