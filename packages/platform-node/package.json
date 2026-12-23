@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./export-text-policy": "./src/export-text-policy.ts",
-    "./legacy-shared-places": "./src/legacy-shared-places.ts"
+    "./legacy-shared-places": "./src/legacy-shared-places.ts",
+    "./raw-mail": "./src/raw-mail.ts"
   },
   "dependencies": {
     "@fastify/cookie": "11.1.2",

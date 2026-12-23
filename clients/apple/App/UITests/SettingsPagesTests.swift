@@ -56,7 +56,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(app.buttons["存到文件"].exists, "an unfinished package can be saved")
         let save = app.buttons["存到文件"].firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: 15), "a finished package cannot be saved")
-        for name in ["打开看.html", "聊天", "照片和文件", "做过的事", "记忆和规则", "没放进去的"] {
+        for name in ["打开看.html", "聊天", "照片和文件", "做过的事", "Himawari 的邮箱", "记忆和规则", "没放进去的"] {
             XCTAssertTrue(app.staticTexts[name].firstMatch.exists, "\(name) is not listed in the package")
         }
         let remove = app.buttons["现在就从服务器删掉"].firstMatch
