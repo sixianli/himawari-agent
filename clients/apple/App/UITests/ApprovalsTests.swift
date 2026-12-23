@@ -69,6 +69,10 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertTrue(app.buttons["chat.stopBesideSend"].firstMatch.isHittable, "typing to Himawari took the stop away")
         XCTAssertTrue((input.value as? String)?.contains("13:00") == true, "the owner cannot type while watching the browser")
         attachScreenshot("the page above the words the owner types", app: app)
+        let page = app.descendants(matching: .any)["browser.live.page"].firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 5), "the page the owner watches is not there to touch")
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        XCTAssertTrue(app.descendants(matching: .any)["browser.live.driving"].firstMatch.waitForExistence(timeout: 5), "a finger on the page in the chat did not reach it")
         app.buttons["browser.live.close"].firstMatch.tap()
         XCTAssertTrue(app.buttons["browser.live.close"].firstMatch.waitForNonExistence(timeout: 5), "putting the page away left it open")
         XCTAssertTrue((input.value as? String)?.contains("13:00") == true, "putting the page away lost what the owner typed")

@@ -89,6 +89,7 @@ const LIVE_SIZE_RANGE = [64, 4096];
 const LIVE_TEXT_LIMIT = 4096;
 const LIVE_PRESS_PHASES = new Set(["down", "move", "up"]);
 const LIVE_SPOT_TIMEOUT_MS = 2000;
+const LIVE_STUCK_MS = 3_000;
 const LIVE_ANSWER_TIMEOUT_MS = 5000;
 const LIVE_ANSWER_LIMIT = 4096;
 const LIVE_FILES_LIMIT = 100;
@@ -693,6 +694,23 @@ function watchRequests(context) {
 
 function trace(event, fields = {}) {
   process.stderr.write(`${JSON.stringify({ at: new Date().toISOString(), event, ...fields })}\n`);
+}
+
+export async function traceTouch({ type, phase }, work, { stuckAfterMs, tell = trace }) {
+  const started = Date.now();
+  const action = phase ? `${type}.${phase}` : type;
+  const note = (step, more) =>
+    tell("live.touch", { action, step, ms: Date.now() - started, ...more });
+  const stuck = setTimeout(() => note("stuck"), stuckAfterMs);
+  try {
+    await work();
+    if (type === "tap" || phase === "down" || phase === "up") note("done");
+  } catch (error) {
+    note("failed", { code: error?.code ?? /\((\w+\.\w+)\)/u.exec(error?.message)?.[1] ?? "" });
+    throw error;
+  } finally {
+    clearTimeout(stuck);
+  }
 }
 
 async function timed(step, work) {
@@ -2508,7 +2526,9 @@ class LiveView {
     try {
       message = validateLiveInput(JSON.parse(line));
     } catch (error) {
-      this.#send({ type: "refused", reason: error.code ?? "BROWSER_INPUT_INVALID" });
+      const code = error.code ?? "BROWSER_INPUT_INVALID";
+      trace("live.refused", { code });
+      this.#send({ type: "refused", reason: code });
       return;
     }
     const seen = this.#popUpsSeen;
@@ -2521,7 +2541,8 @@ class LiveView {
       .then(() => {
         const pointsAt = message.type === "tap" || message.phase === "down";
         const covered = blocked || seen !== this.#popUpsSeen;
-        return pointsAt && covered ? undefined : this.#handle(message);
+        if (pointsAt && covered) return trace("live.refused", { code: "BROWSER_POP_UP" });
+        return traceTouch(message, () => this.#handle(message), { stuckAfterMs: LIVE_STUCK_MS });
       })
       .catch(() => undefined);
   }
@@ -2839,6 +2860,7 @@ class LiveView {
       return;
     }
     if (this.#mode !== "takeover") {
+      trace("live.refused", { action: message.type, code: "BROWSER_NOT_IN_CONTROL" });
       this.#send({ type: "refused", reason: "BROWSER_NOT_IN_CONTROL" });
       return;
     }
