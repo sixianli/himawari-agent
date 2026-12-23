@@ -175,26 +175,6 @@ describe("external egress registration", () => {
     );
   });
 
-  it("holds every file that calls the shared decision sender to masking, and the sender itself to nothing else", () => {
-    const sender = "packages/platform-node/src/decision-gateway.ts";
-    const root = fixture({
-      [sender]: 'export async function postDecision() { fetch(base + "/decisions"); }',
-      "packages/platform-node/src/outbound-content-decision.ts": "await postDecision(body);",
-      "apps/agent-service/src/new-judge.ts":
-        'import { postDecision as send } from "../decision-gateway.js"; await send(body);',
-    });
-    const report = findEgressViolations(root).join("\n");
-    expect(report).toContain(
-      "packages/platform-node/src/outbound-content-decision.ts: 发往外部服务（AI Gateway decision request）前要先遮敏感值，缺少 redactForExternalText(…) 调用",
-    );
-    expect(report).toContain(
-      "apps/agent-service/src/new-judge.ts: 出现了没有登记的外部出口（AI Gateway decision request）",
-    );
-    expect(report).not.toContain(sender);
-    const other = fixture({ [sender]: 'fetch("https://mcp.exa.ai/mcp");' });
-    expect(findEgressViolations(other).join("\n")).toContain(sender);
-  });
-
   it("names the masking call for every registered external service file", () => {
     for (const file of ALLOWED_EXTERNAL_EGRESS_FILES.keys())
       expect(REQUIRED_EXTERNAL_REDACTION_CALLS.get(file)?.length ?? 0).toBeGreaterThan(0);
