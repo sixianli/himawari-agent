@@ -3,11 +3,14 @@ import HimawariDesign
 import SwiftUI
 
 struct BrowserSightClock<Content: View>: View {
+    @Environment(\.stillFrames) private var stillFrames
     let model: BrowserLiveModel
     @ViewBuilder let content: (BrowserSightWords?) -> Content
 
     var body: some View {
-        if let since = model.waitingSince {
+        if stillFrames {
+            content(model.words(at: model.sightAt ?? .now))
+        } else if let since = model.waitingSince {
             TimelineView(.periodic(from: since, by: 1)) { context in
                 content(model.words(at: context.date))
             }
