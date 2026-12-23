@@ -248,7 +248,7 @@ export interface UserComputerManagerOptions {
   readonly firewall?: ComputerFirewall;
 }
 
-function liveRequest(input: UserComputerLiveInput): Omit<UserComputerLiveInput, "ownerId"> {
+export function liveRequest(input: UserComputerLiveInput): Omit<UserComputerLiveInput, "ownerId"> {
   if (typeof input.ownerId !== "string" || input.ownerId.trim() === "")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "ownerId");
   if (!LIVE_PROFILES.has(input.profile))

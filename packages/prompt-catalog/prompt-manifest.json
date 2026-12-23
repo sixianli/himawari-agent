@@ -19,6 +19,16 @@
     "changedIn": "ADR 0299",
     "reason": "等主人回答的卡片不再卡住对话，新一轮要知道哪些卡片还在等，免得重复去做"
   },
+  "authorization.outbound-content-question": {
+    "sha256": "cc98f9ad3e3ed4dd8ed539d2709f99b3da9c3806a1ecd2a735ca50fdefddb8ce",
+    "changedIn": "ADR 0376 决定 3",
+    "reason": "网址和填进网页的字会被对方网站看到，送出去之前先看里面有没有这件活用不着的私人内容；没有把握就退回",
+    "emphasis": {
+      "kind": "not-tone",
+      "phrases": ["必须带上才能打开"],
+      "reason": "这是在举网页里会写的话，不是对模型加重语气"
+    }
+  },
   "authorization.outside-effect-question": {
     "sha256": "b8a982046c6f9d1b5c5671e8beb206df8f5542986552768d6571d8aa72108b9d",
     "changedIn": "ADR 0285 决定 7",
@@ -1529,10 +1539,25 @@
     "changedIn": "浏览器工具",
     "reason": "新增浏览器工具的定义和结果文字"
   },
+  "tool-result.browser-not-on-phone": {
+    "sha256": "543ec6cb4456f7ebf532ba9e20323ce2a3174ad742caf7ea96f2bb346a708cc4",
+    "changedIn": "ADR 0392",
+    "reason": "ADR 0392 决定 6：手机没在显示时告诉模型怎样能看到，免得它说手机上看不到"
+  },
+  "tool-result.browser-on-phone": {
+    "sha256": "8732f48f0b822e67f3c9f07b16b75745825e399554875d1f1175416fdc1fcbdf",
+    "changedIn": "ADR 0392",
+    "reason": "ADR 0392 决定 6：手机和模型看同一份状态。以前模型不知道用户屏幕上有没有画面，会说手机上看不到"
+  },
   "tool-result.browser-pop-up": {
     "sha256": "a3c495d9f4a06539084c93765b8323d84346cbb8ff2dcf159045b8255f25b5e2",
     "changedIn": "事故 I-261220-qou7",
     "reason": "事故 I-261220-qou7：网页弹出的确认框以前被自动点取消，模型不知道；现在交给模型用 d1、d2、d3 回答，点确定按后果先问用户"
+  },
+  "tool-result.browser-refused": {
+    "sha256": "e8a69b269f8ad8c590fb3697b893006af266b875ba3fce2080d1200703702b72",
+    "changedIn": "ADR 0392",
+    "reason": "ADR 0392 决定 6：网站拒绝时把状态码交给模型，让它照实说是哪个网站不让进，不反复重试"
   },
   "tool-result.browser-screenshot-text-only": {
     "sha256": "def9aa2d6934585a7262471cd29031968d659c59995cb5c28e5ab21c5d581173",
@@ -1633,6 +1658,16 @@
     "sha256": "9c28146d5256be8743230f82f09720819650fc814909b85e55c6e654ca894d7e",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tool-result.outbound-content-returned": {
+    "sha256": "7afec7399939a9e43fe06b336f1b8d71ba6f8af67d9b01be840a8f11ddeba75f",
+    "changedIn": "ADR 0376 决定 3",
+    "reason": "没有送出去时要让模型知道为什么、怎么改，以及确实要送时怎样请用户同意"
+  },
+  "tool-result.outbound-secret": {
+    "sha256": "eb1948860a83246bb80dc6cebe3b9da64a81f056e6854b84b9208505f03b6c15",
+    "changedIn": "ADR 0376 决定 3",
+    "reason": "密码、密钥、验证码不能靠用户同意放行，要告诉模型去掉它或改用登录"
   },
   "tool-result.recall-empty": {
     "sha256": "4061514a3f355c3d27fa3f4c2365ab42fbd24ff8835f89118306d51cd25b282f",
