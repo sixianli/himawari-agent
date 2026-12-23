@@ -60,6 +60,7 @@ public struct ChatView: View {
     private let explainSpoken: ((ThreadMessage) -> AnyView)?
     private let fileChanges: ChatFileChanges?
     @State private var changing: MessageFile?
+    @State private var noting: MessageFile?
 
     public init(
         store: ChatStore,
@@ -348,6 +349,19 @@ public struct ChatView: View {
                     .presentationBackground(Color.hmBackground)
                 }
             }
+            .sheet(item: $noting) { file in
+                if let fileChanges {
+                    NavigationStack {
+                        fileChanges.notePage(file)
+                            .toolbar {
+                                ToolbarItem(placement: .cancellationAction) {
+                                    Button(L.text("chat.file.changes.close")) { noting = nil }
+                                }
+                            }
+                    }
+                    .presentationBackground(Color.hmBackground)
+                }
+            }
             #if os(iOS)
             .sheet(item: $shownSteps) { shown in
                 RoundSheet(store: store, threadId: threadId, runId: shown.runId) { shownSteps = nil }
@@ -517,6 +531,8 @@ public struct ChatView: View {
             openFile: { openFile($0, in: $1) },
             fileChanges: fileChanges.map { changes in changes.counts },
             openFileChanges: fileChanges == nil ? nil : { changing = $0 },
+            noteUndone: fileChanges.map { changes in changes.undone },
+            openNoteFile: fileChanges == nil ? nil : { noting = $0 },
             openApprovals: openHerPage,
             approvalCard: approvalCard.map { make in { runId in make(runId) { openHerPage?() } } },
             browserPreview: { [store, threadId] runId, browser in
@@ -759,6 +775,8 @@ struct ChatRowActions {
     let openFile: (_ file: MessageFile, _ group: [MessageFile]) -> Void
     let fileChanges: (@MainActor (MessageFile) async -> FileChangeCounts?)?
     let openFileChanges: ((MessageFile) -> Void)?
+    let noteUndone: (@MainActor (MessageFile) -> Bool)?
+    let openNoteFile: ((MessageFile) -> Void)?
     let openApprovals: (() -> Void)?
     let approvalCard: ((String) -> AnyView)?
     let browserPreview: ((String, BrowserProfile) -> AnyView)?
@@ -921,6 +939,10 @@ struct ChatRowView: View, @MainActor Equatable {
             ChosenOptionBubble(text: text, maxWidth: model.ownerWidth, sentAt: BubbleDates.date(message.committedAt))
         case .owner:
             OwnerBubble(text: text, quote: model.quote, jump: actions.jump, maxWidth: model.ownerWidth, menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
+        case .system where !message.files.isEmpty:
+            FileChangeNote(message: message, counts: actions.fileChanges, undone: actions.noteUndone, open: actions.openNoteFile)
+                .frame(maxWidth: model.herWidth, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
         case .system:
             Text(text)
                 .hmType(DesignTokens.TypeScale.caption)

@@ -78,6 +78,7 @@ async function setup(
             model: "chosen",
             baseUrl: `${upstream}/v1`,
             secret: KEY,
+            signal: new AbortController().signal,
             settle: async (outcome) => {
               outcomes.push(outcome);
             },
@@ -206,7 +207,13 @@ describe("项目电脑的模型请求换钥匙和记账", () => {
           usage: { inputTokens: 9, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 },
         },
       ],
-      [event({ type: "ping" }), { kind: "unknown" }],
+      [
+        event({ type: "ping" }),
+        {
+          kind: "estimated",
+          usage: { inputTokens: 16, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
+        },
+      ],
     ] as const) {
       const { relay, outcomes } = await setup({ body, hold: true });
       await new Promise<void>((resolve, reject) => {

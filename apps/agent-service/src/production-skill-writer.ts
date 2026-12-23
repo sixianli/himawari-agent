@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  type ActionUndoResult,
+  type ActionUndoPlan,
   ApplicationPortError,
   type ClockPort,
   type PayloadProtectorPort,
@@ -544,7 +544,7 @@ export class ProductionSkillWriter {
     }
   }
 
-  async undo(output: unknown): Promise<ActionUndoResult> {
+  async planUndo(output: unknown): Promise<ActionUndoPlan> {
     const result = (output ?? {}) as RecordedSkillChange;
     if (typeof result.skill !== "string" || !result.after || result.before === undefined)
       return "gone";
@@ -553,18 +553,22 @@ export class ProductionSkillWriter {
     if (listing.version !== result.after.version || listing.enabled !== result.after.enabled)
       return "changed";
     const target = result.before ?? { version: result.after.version, enabled: false };
-    try {
-      await this.#options.book.set({
-        listing,
-        currentVersion: target.version,
-        enabled: target.enabled,
-        now: this.#options.clock.now(),
-      });
-      return "undone";
-    } catch (error) {
-      if (error instanceof ApplicationPortError && error.code === PORT_ERROR_CODES.CONFLICT)
-        return "changed";
-      throw error;
-    }
+    return {
+      apply: async () => {
+        try {
+          await this.#options.book.set({
+            listing,
+            currentVersion: target.version,
+            enabled: target.enabled,
+            now: this.#options.clock.now(),
+          });
+          return "undone";
+        } catch (error) {
+          if (error instanceof ApplicationPortError && error.code === PORT_ERROR_CODES.CONFLICT)
+            return "changed";
+          throw error;
+        }
+      },
+    };
   }
 }

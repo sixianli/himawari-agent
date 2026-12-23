@@ -267,6 +267,14 @@ async function setup(limits?: { readonly maximumBytes: number }) {
       },
     });
   };
+  const recorded = async (toolCallId: string) => {
+    const entry = (await ledger.list({ ...scope, limit: 50 })).find(
+      (item) => item.toolCallId === toolCallId && item.undoOf === null,
+    );
+    if (!entry) throw new Error(`no ledger entry for ${toolCallId}`);
+    return entry;
+  };
+
   return {
     offered,
     write: (toolCallId: string, args: Record<string, unknown>) =>
@@ -304,11 +312,9 @@ async function setup(limits?: { readonly maximumBytes: number }) {
     advance,
     sent,
     problems,
+    undoStatus: async (toolCallId: string) => (await undo.status(await recorded(toolCallId))).undo,
     undo: async (toolCallId: string) => {
-      const entry = (await ledger.list({ ...scope, limit: 50 })).find(
-        (item) => item.toolCallId === toolCallId && item.undoOf === null,
-      );
-      if (!entry) throw new Error(`no ledger entry for ${toolCallId}`);
+      const entry = await recorded(toolCallId);
       return { entry, result: await undo.undo(entry.id) };
     },
     database: () => openQualifiedDatabase(databasePath),
@@ -395,7 +401,12 @@ describe("[ADR-0368] a skill the owner asked for is saved at once and can be tak
     const second = parsed(await s.read("call:read-2", "expense-report"));
     expect(second).toMatchObject({ version: 2, title: "做报销表", files: ["scripts/total.py"] });
     expect(second["content"]).toContain("改过的做法");
+    expect(await s.undoStatus("call:create")).toBe("changed");
+    expect(await s.undoStatus("call:change")).toBe("available");
+    expect(parsed(await s.read("call:read-3", "expense-report"))).toMatchObject({ version: 2 });
     expect((await s.undo("call:change")).result).toMatchObject({ entry: { state: "done" } });
+    expect(await s.undoStatus("call:change")).toBe("undone");
+    expect(await s.undoStatus("call:create")).toBe("available");
     const first = parsed(await s.read("call:read-1", "expense-report"));
     expect(first).toMatchObject({ version: 1 });
     expect(first["content"]).toContain("日期写成 2026/12/22 这种格式。");

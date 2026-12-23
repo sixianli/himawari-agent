@@ -257,7 +257,10 @@ export function createProductionApprovalGateway(options: {
                                                   ? options.mailboxControl.query(query)
                                                   : query.type.startsWith("actions.") &&
                                                       options.actionControl
-                                                    ? options.actionControl.query(query)
+                                                    ? options.actionControl.query(
+                                                        query,
+                                                        context?.authentication,
+                                                      )
                                                     : query.type.startsWith("skills.") &&
                                                         options.skillControl
                                                       ? options.skillControl.query(query)
