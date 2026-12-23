@@ -1063,7 +1063,30 @@ final class EndToEndTests: XCTestCase {
     }
 
     private func heightFarthestFromButtons() -> CGFloat {
-        guard let screen = try? app.snapshot(), screen.area.height > 0 else { return 0.3 }
+        guard let still = stillButtonLayout() else { return 0.3 }
+        let heights = stride(from: still.height * 0.2, to: still.bottom, by: 12)
+        let clearest = heights.max { room(around: $0, still.buttons, still.bottom) < room(around: $1, still.buttons, still.bottom) }
+        return (clearest ?? still.height * 0.3) / still.height
+    }
+
+    private func stillButtonLayout() -> ButtonLayout? {
+        var latest = buttonLayout()
+        _ = app.waitFor(5) {
+            let previous = latest
+            latest = buttonLayout()
+            return latest == previous
+        }
+        return latest
+    }
+
+    private struct ButtonLayout: Equatable {
+        let height: CGFloat
+        let bottom: CGFloat
+        let buttons: [CGRect]
+    }
+
+    private func buttonLayout() -> ButtonLayout? {
+        guard let screen = try? app.snapshot(), screen.area.height > 0 else { return nil }
         var buttons: [CGRect] = []
         var bottom = screen.area.maxY
         var pending: [XCUIElementSnapshot] = [screen]
@@ -1072,9 +1095,7 @@ final class EndToEndTests: XCTestCase {
             if element.elementType == .keyboard || element.identifier == "chat.input" { bottom = min(bottom, element.area.minY) }
             pending.append(contentsOf: element.children)
         }
-        let heights = stride(from: screen.area.height * 0.2, to: bottom, by: 12)
-        let clearest = heights.max { room(around: $0, buttons, bottom) < room(around: $1, buttons, bottom) }
-        return (clearest ?? screen.area.height * 0.3) / screen.area.height
+        return ButtonLayout(height: screen.area.height, bottom: bottom, buttons: buttons)
     }
 
     private func room(around height: CGFloat, _ buttons: [CGRect], _ bottom: CGFloat) -> CGFloat {

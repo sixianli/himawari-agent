@@ -10,6 +10,7 @@ import { createServer as createTlsServer, type TLSSocket, connect as tlsConnect 
 import {
   ExecutionLiveFeed,
   fixedTimeZone,
+  type OwnerScreenBook,
   type RunExecutionSourcePort,
   ThreadCommandService,
   type ThreadGatewayRequestMessage,
@@ -901,10 +902,15 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
       reasonCode: "OWNER_REQUESTED_STOP",
     });
   };
-  const browser = await startE2eBrowser(clock, async (replaced) => {
-    if (!waitingCards) throw new Error("WAITING_CARDS_UNAVAILABLE");
-    return replaceWaitingCard({ ...waitingCards, cancelRun: stopRun }, replaced);
-  });
+  let screens: Pick<OwnerScreenBook, "current"> | undefined;
+  const browser = await startE2eBrowser(
+    clock,
+    async (replaced) => {
+      if (!waitingCards) throw new Error("WAITING_CARDS_UNAVAILABLE");
+      return replaceWaitingCard({ ...waitingCards, cancelRun: stopRun }, replaced);
+    },
+    { current: () => screens?.current() },
+  );
   let subthreads: ProductionSubthreads | undefined;
   const h = await harness({
     backgroundWork: ({ repository, protector, commands }) => {
@@ -1015,6 +1021,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
       });
     },
   });
+  screens = h.screens;
   const arrivals = new Map<string, { text: string; steps: { at: number; length: number }[] }>();
   live.subscribe((event) => {
     if (event.kind !== "text") return;
