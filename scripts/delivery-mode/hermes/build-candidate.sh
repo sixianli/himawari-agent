@@ -26,6 +26,13 @@ for required in "$here/install-dependencies-if-changed.sh" "$(helper gitModesChe
   [[ -f "$required" ]] || fail "HELPER_MISSING $required" 2
 done
 [[ ! -e "$out" && ! -e "$capture" ]] || fail "RUN_ID_ALREADY_USED $run" 2
+since=$SECONDS
+mark() {
+  echo "BUILD_STEP $1 $((SECONDS - since))s" >> "$out/summary"
+  since=$SECONDS
+}
+collecting=
+trap '[[ -z "$collecting" ]] || { pkill -TERM -P "$collecting"; kill "$collecting"; wait "$collecting"; } 2> /dev/null' EXIT
 mkdir -p "$out/report" "$out/materials"
 echo "start=$(date -Is) free-data=$(df --output=avail -B1 "$out" | tail -n 1) free-root=$(df --output=avail -B1 / | tail -n 1)" > "$out/summary"
 cd "$source" || fail SOURCE_MISSING 3
@@ -35,13 +42,24 @@ git fetch -q "$bundle" HEAD || fail BUNDLE_FETCH_FAILED 4
 git checkout -q --detach "$revision" || fail CHECKOUT_FAILED 4
 bash "$(helper gitModesCheck)" . >> "$out/summary" || fail GIT_MODES_GATE_FAILED 6
 bash "$here/install-dependencies-if-changed.sh" "$source" "$tools" "$(setting evidenceRoot)/install-$run" >> "$out/summary" || fail DEPENDENCY_INSTALL_FAILED 5
+mark dependencies
+arch=$(setting arch)
+sed -e "s/__PKT_COMMIT__/$revision/" -e "s/__PKT_NODE_ARCH__/$arch/" "$(helper installerDependencyCollector)" > "$out/collect-installer-dependencies.mjs"
+! grep -q "__PKT_" "$out/collect-installer-dependencies.mjs" || fail HELPER_PLACEHOLDER_LEFT 2
+(
+  began=$SECONDS
+  node "$out/collect-installer-dependencies.mjs" --source-root "$source" --modules-root "$source/node_modules" --output "$out/installer-dependencies" --npm-cli "$tools/npm/package/bin/npm-cli.js" > "$out/collect.stdout" 2> "$out/collect.stderr"
+  code=$?
+  echo "$((SECONDS - began))" > "$out/collect.seconds"
+  exit "$code"
+) 9>&- &
+collecting=$!
 scratch=$(mktemp -d /tmp/hXXXX)
 chmod 700 "$scratch"
 TMPDIR=$scratch HIMAWARI_TEST_TEMP_ROOT=$scratch node scripts/ci/local.mjs --check build --tools "$tools" --output ".ci-output/$run" > "$out/build.log" 2>&1
 echo "build-rc=$? end=$(date -Is)" >> "$out/summary"
 cp -r ".ci-output/$run/." "$out/report/"
 rm -rf "$scratch" ".ci-output/$run"
-arch=$(setting arch)
 report=$out/report/build-linux-$arch
 /usr/bin/python3 -I "$here/layer3-verdict.py" "$out/report/local-summary.json" "$revision" build >> "$out/summary" || fail BUILD_NOT_PASSED 8
 mapfile -t artifacts < <(ls "$report"/linux-"$arch"-abi[0-9]*-"$revision"-*-1.tar.gz 2>/dev/null)
@@ -61,6 +79,7 @@ assert json.load(open(context))["testedSha"] == sys.argv[4]
 print(build["manifest"]["sourceTreeSha256"])
 EOF
 ) || fail BUILD_RECORD_MISMATCH 8
+mark build
 mkdir -m 700 "$capture"
 module_sha() { git -C "$source" show "$revision:$1" | sha256sum | cut -d' ' -f1; }
 verify_artifact_sha=$(module_sha scripts/ci/verify-artifact.mjs)
@@ -68,11 +87,14 @@ source_inputs_sha=$(module_sha scripts/ci/source-inputs.mjs)
 [[ "$verify_artifact_sha" =~ ^[0-9a-f]{64}$ && "$source_inputs_sha" =~ ^[0-9a-f]{64}$ ]] || fail MODULE_HASH_UNAVAILABLE 2
 sed -e "s/__EXPECTED_DIGEST__/$digest/" -e "s/__REVISION__/$revision/" -e "s|/sixth-source-inputs-01|/sixth-source-inputs-$run|g" -e "s|__BUILDER_SOURCE__|$source|g" -e "s|__BUILDER_EVIDENCE_ROOT__|$(setting evidenceRoot)|g" -e "s|__BUILDER_HOME__|$HOME|g" -e "s/__BUILDER_UID__/$(id -u)/g" -e "s/__BUILDER_ARCH__/$arch/g" -e "s/__BUILDER_HOSTNAME__/$(setting hostname)/g" -e "s/__BUILDER_VERIFY_ARTIFACT_SHA256__/$verify_artifact_sha/g" -e "s/__BUILDER_SOURCE_INPUTS_SHA256__/$source_inputs_sha/g" "$(helper captureTemplate)" > "$capture/capture-build-source-inputs.mjs"
 grep -q "const tool = \"$capture/capture-build-source-inputs.mjs\";" "$capture/capture-build-source-inputs.mjs" || fail CAPTURE_TOOL_PATH_MISMATCH 2
-sed -e "s/__PKT_COMMIT__/$revision/" -e "s/__PKT_NODE_ARCH__/$arch/" "$(helper installerDependencyCollector)" > "$out/collect-installer-dependencies.mjs"
-! grep -q "__REVISION__\|__EXPECTED_DIGEST__\|__BUILDER_\|__PKT_\|sixth-source-inputs-01" "$capture/capture-build-source-inputs.mjs" "$out/collect-installer-dependencies.mjs" || fail HELPER_PLACEHOLDER_LEFT 2
+! grep -q "__REVISION__\|__EXPECTED_DIGEST__\|__BUILDER_\|__PKT_\|sixth-source-inputs-01" "$capture/capture-build-source-inputs.mjs" || fail HELPER_PLACEHOLDER_LEFT 2
 (cd / && node "$capture/capture-build-source-inputs.mjs" > "$capture/capture.stdout" 2> "$capture/capture.stderr") || fail CAPTURE_FAILED 3
+mark source-inputs
 cp "$capture/source-build-inputs.json" "$out/materials/source-build-inputs.json"
-node "$out/collect-installer-dependencies.mjs" --source-root "$source" --modules-root "$source/node_modules" --output "$out/installer-dependencies" --npm-cli "$tools/npm/package/bin/npm-cli.js" > "$out/collect.stdout" 2> "$out/collect.stderr" || fail COLLECT_FAILED 4
+wait "$collecting" || fail COLLECT_FAILED 4
+collecting=
+echo "BUILD_STEP installed-dependencies-in-parallel $(<"$out/collect.seconds")s" >> "$out/summary"
+mark waited-for-dependencies
 for name in node-modules.tar.gz node-modules.json npm-ls.json; do
   cp "$out/installer-dependencies/$name" "$out/materials/$name"
 done
@@ -81,5 +103,6 @@ locked_python=$(/usr/bin/python3 -I -c 'import json, sys; print(json.load(open(s
 cp "$(setting pythonMaterial)" "$out/materials/python-$locked_python.tar.gz"
 find "$out/report" -name '*.tar.gz' -delete
 (cd "$out/materials" && sha256sum -- * > ../SHA256SUMS)
+mark materials
 echo "end=$(date -Is) free-data=$(df --output=avail -B1 "$out" | tail -n 1) free-root=$(df --output=avail -B1 / | tail -n 1)" >> "$out/summary"
 echo "HERMES_BUILD_OK $out"
