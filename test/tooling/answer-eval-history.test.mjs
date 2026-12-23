@@ -152,7 +152,7 @@ describe("Answer eval score history", () => {
     for (const round of rounds) expect(output).toContain(`提交 ${round.commit.slice(0, 7)}`);
   });
 
-  it("refuses a live round when no gateway key can reach the request", () => {
+  it("refuses a live round when no evaluation key can reach the request", () => {
     const environment = { PATH: process.env.PATH ?? "" };
     const result = spawnSync(
       process.execPath,
@@ -170,7 +170,7 @@ describe("Answer eval score history", () => {
   });
 
   it("refuses a live round until a spending cap is confirmed", () => {
-    const environment = { PATH: process.env.PATH ?? "", AI_GATEWAY_API_KEY: "unused" };
+    const environment = { PATH: process.env.PATH ?? "", EVAL_API_KEY: "unused" };
     for (const options of [[], ["--confirm-cost=0"], ["--confirm-cost=abc"], ["--trials=1"]]) {
       const result = spawnSync(process.execPath, ["scripts/answer-eval/live.mjs", ...options], {
         encoding: "utf8",
@@ -179,6 +179,25 @@ describe("Answer eval score history", () => {
       expect(result.status).toBe(2);
       expect(result.stderr).toContain("ANSWER_EVAL_LIVE_COST_APPROVAL_REQUIRED");
       expect(result.stderr).toContain("美元");
+    }
+  });
+
+  it("refuses a live round unless a judge other than the tested model is named", () => {
+    for (const models of [
+      {},
+      { EVAL_MODEL: "subject" },
+      { EVAL_MODEL: "subject", EVAL_JUDGE_MODEL: "subject" },
+    ]) {
+      const result = spawnSync(
+        process.execPath,
+        ["scripts/answer-eval/live.mjs", "--confirm-cost=1"],
+        {
+          encoding: "utf8",
+          env: { PATH: process.env.PATH ?? "", EVAL_API_KEY: "unused", ...models },
+        },
+      );
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain("ANSWER_EVAL_LIVE_MODELS_REQUIRED");
     }
   });
 
@@ -203,8 +222,10 @@ describe("Answer eval score history", () => {
           {
             env: {
               PATH: process.env.PATH ?? "",
-              AI_GATEWAY_API_KEY: "unused",
-              HIMAWARI_ANSWER_EVAL_PREFLIGHT_URL: `http://127.0.0.1:${port}/v1`,
+              EVAL_API_KEY: "unused",
+              EVAL_MODEL: "subject",
+              EVAL_JUDGE_MODEL: "judge",
+              EVAL_BASE_URL: `http://127.0.0.1:${port}/v1`,
             },
           },
         );

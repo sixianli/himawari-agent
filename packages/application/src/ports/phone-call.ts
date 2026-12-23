@@ -1,0 +1,85 @@
+export interface PhoneCallWindow {
+  readonly date: string;
+  readonly earliest: string;
+  readonly latest: string;
+}
+
+export interface PhoneCallScope {
+  readonly windows: readonly PhoneCallWindow[];
+  readonly fewestPeople: number;
+  readonly mostPeople: number;
+  readonly mostYenPerPerson: number | null;
+}
+
+export interface PhoneCallCard {
+  readonly shop: string;
+  readonly onBehalfOf: string;
+  readonly errand: string;
+  readonly openingRequest: string;
+  readonly mayAgreeTo: PhoneCallScope | null;
+  readonly bookingName: string;
+  readonly callbackNumber: string;
+  readonly mayAlsoTell: readonly { readonly what: string; readonly value: string }[];
+}
+
+export interface PhoneCommitment {
+  readonly date: string;
+  readonly time: string;
+  readonly people: number;
+  readonly yenPerPerson: number | null;
+  readonly otherTerms: string | null;
+}
+
+export interface PhoneTurn {
+  readonly speaker: "shop" | "himawari";
+  readonly words: string;
+}
+
+export interface PhoneTalkMessage {
+  readonly role: "user" | "assistant";
+  readonly content: string;
+}
+
+export interface PhoneTalkModelPort {
+  next(
+    request: { readonly system: string; readonly messages: readonly PhoneTalkMessage[] },
+    signal: AbortSignal,
+  ): Promise<string>;
+}
+
+export const PHONE_AGREEMENT_VERDICTS = Object.freeze(["only_declared", "beyond"] as const);
+export const PHONE_FACTS_VERDICTS = Object.freeze(["from_card", "not_from_card"] as const);
+export const PHONE_CONFIRMATION_VERDICTS = Object.freeze(["confirmed", "not_confirmed"] as const);
+
+export interface PhoneVerdict<Choice extends string> {
+  readonly verdict: Choice;
+  readonly confidence: number;
+}
+
+export interface PhoneLineAnswer {
+  readonly agreement: PhoneVerdict<(typeof PHONE_AGREEMENT_VERDICTS)[number]>;
+  readonly facts: PhoneVerdict<(typeof PHONE_FACTS_VERDICTS)[number]>;
+}
+
+export type PhoneConfirmationAnswer = PhoneVerdict<(typeof PHONE_CONFIRMATION_VERDICTS)[number]>;
+
+export interface PhoneLineQuestion {
+  readonly card: PhoneCallCard;
+  readonly conversation: readonly PhoneTurn[];
+  readonly declared: PhoneCommitment | null;
+  readonly line: string;
+}
+
+export interface PhoneConfirmationQuestion {
+  readonly card: PhoneCallCard;
+  readonly conversation: readonly PhoneTurn[];
+  readonly agreed: PhoneCommitment;
+}
+
+export interface PhoneCallJudgePort {
+  line(question: PhoneLineQuestion, signal: AbortSignal): Promise<PhoneLineAnswer>;
+  confirmation(
+    question: PhoneConfirmationQuestion,
+    signal: AbortSignal,
+  ): Promise<PhoneConfirmationAnswer>;
+}

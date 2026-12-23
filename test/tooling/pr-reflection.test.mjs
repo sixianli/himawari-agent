@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import { reflectionSection } from "../../scripts/check-pr-reflection.mjs";
 
 const roots = [];
@@ -163,10 +164,8 @@ describe("a PR whose CI went red twice needs a written reflection before it merg
 
   it("CI runs it in ci/required on pull requests, skipping the job by its real name", () => {
     const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
-    const [, draft, job] =
-      workflow.match(/\n {4}name: \$\{\{ .*draft == true && '([^']+)' \|\| '([^']+)' \}\}\n/) ?? [];
-    expect([draft, job]).toEqual(["ci/draft", "ci/required"]);
-    expect(workflow).toContain(`PR_REFLECTION_AGGREGATE_JOB: ${job}`);
+    const { name } = parse(workflow).jobs.required;
+    expect(workflow).toContain(`PR_REFLECTION_AGGREGATE_JOB: ${name}\n`);
     expect(workflow).toContain(
       'run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then node scripts/check-pr-reflection.mjs; fi',
     );

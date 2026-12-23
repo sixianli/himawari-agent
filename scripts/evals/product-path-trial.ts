@@ -30,23 +30,23 @@ import {
   readComputerWorkspace,
   requireEvalComputers,
 } from "./eval-computer.ts";
-import { evalModel } from "./eval-model.ts";
+import { API_KEY, EVAL_MODEL, EVAL_UPSTREAM } from "./eval-model.ts";
 import { type ProjectOutcome, readProjects, unsettledLineEndings } from "./eval-projects.ts";
+import type { OwnerAnswer, OwnerAtHand } from "./owner-at-hand.ts";
 import { settleState } from "./task-tree-score.mjs";
 
-const UPSTREAM = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
 const MESSAGES_ENDPOINT = "/v1/messages";
-const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
 const SETTLE_TIMEOUT_MS = Number(process.env["EVAL_SETTLE_MS"] ?? "480000");
 const QUIET_MS = 8_000;
 const CONTEXT_WINDOW = 1_048_576;
 const MAX_TOKENS = 32_768;
+const OWNER_LOOKS_EVERY_MS = 1_000;
 const WORKSPACE_FILE_LIMIT = 200;
 const WORKSPACE_BYTES_LIMIT = 64 * 1024;
 
-export const PRODUCT_PATH_UPSTREAM = UPSTREAM;
+export const PRODUCT_PATH_UPSTREAM = EVAL_UPSTREAM;
 
-export const PRODUCT_PATH_MODEL = evalModel(process.env);
+export const PRODUCT_PATH_MODEL = EVAL_MODEL;
 
 export interface Turn {
   readonly afterOpened?: number;
@@ -70,6 +70,7 @@ export interface TrialInput {
   readonly settleMs?: number;
   readonly stopWhen?: (progress: Pick<TrialOutcome, "interjections" | "modelCalls">) => boolean;
   readonly inspect?: (made: MadeProjects) => Promise<unknown>;
+  readonly ownerAtHand?: OwnerAtHand;
 }
 
 export interface MadeProjects {
@@ -98,6 +99,7 @@ export interface TrialOutcome {
   readonly receiptsUsd: number;
   readonly toolSteps: readonly {
     readonly runId: string;
+    readonly itemId: string;
     readonly name: string;
     readonly phase: string;
     readonly input: string;
@@ -118,6 +120,7 @@ export interface TrialOutcome {
   readonly approvalsGiven: readonly string[];
   readonly projects: readonly ProjectOutcome[];
   readonly inspected: unknown;
+  readonly asked: readonly OwnerAnswer[];
 }
 
 const FINISHED_RUNS = ["completed", "failed", "cancelled"];
@@ -206,6 +209,7 @@ async function settle(
   databasePath: string,
   timeoutMs: number,
   answerApprovals: () => Promise<boolean>,
+  ownerAnswers = false,
   stopNow: () => boolean = () => false,
 ): Promise<{ readonly ending: Ending; readonly calmAt: number }> {
   let calm: { state: Exclude<Ending, "timeout">; since: number } | null = null;
@@ -224,7 +228,7 @@ async function settle(
       awaitingApprovalRuns: counts.awaitingApproval,
       pendingInbox: counts.inbox + counts.lineEndings,
     });
-    if (state === "busy") {
+    if (state === "busy" || (ownerAnswers && state === "waiting_owner")) {
       calm = null;
       return false;
     }
@@ -235,6 +239,33 @@ async function settle(
   return done && last
     ? { ending: last.state, calmAt: last.since }
     : { ending: "timeout", calmAt: Date.now() };
+}
+
+function attend(
+  device: ProductPathDevice,
+  threadId: string,
+  ownerAtHand: OwnerAtHand,
+  asked: OwnerAnswer[],
+): { stop(): Promise<void> } {
+  const seen = new Set<string>();
+  let present = true;
+  const watching = (async () => {
+    while (present) {
+      for (const approval of await device.approvals()) {
+        if (seen.has(approval.approvalRequestId)) continue;
+        seen.add(approval.approvalRequestId);
+        asked.push(await ownerAtHand(device, threadId, approval));
+      }
+      await new Promise((resolve) => setTimeout(resolve, OWNER_LOOKS_EVERY_MS));
+    }
+  })();
+  watching.catch(() => undefined);
+  return {
+    stop: () => {
+      present = false;
+      return watching;
+    },
+  };
 }
 
 function pendingApprovals(databasePath: string): string[] {
@@ -296,6 +327,7 @@ export async function openProductPathBench(build: {
   readonly context: string;
   readonly capUsd: number;
   readonly projectModelSocketPath?: string;
+  readonly browser?: Readonly<Record<string, unknown>>;
 }): Promise<ProductPathBench> {
   const computers = new UserComputerClient(requireEvalComputers());
   const budget = createEvalBudget({ capUsd: build.capUsd, price: PRODUCT_PATH_MODEL.cost });
@@ -309,7 +341,7 @@ export async function openProductPathBench(build: {
   let requestCount = 0;
   let modelCalls: RelayExchange[] = [];
   const relay = await startModelRelay({
-    upstream: UPSTREAM,
+    upstream: EVAL_UPSTREAM,
     apiKey: API_KEY,
     budget,
     defaultMaxOutputTokens: MAX_TOKENS,
@@ -389,6 +421,7 @@ export async function openProductPathBench(build: {
           ? { projectModelSocketPath: build.projectModelSocketPath }
           : {}),
       },
+      ...(build.browser ? { browser: build.browser } : {}),
     });
     let summary: unknown;
     let ending: Ending = "timeout";
@@ -406,6 +439,8 @@ export async function openProductPathBench(build: {
     let projects: readonly ProjectOutcome[] = [];
     let inspected: unknown = null;
     const settleMs = input.settleMs ?? SETTLE_TIMEOUT_MS;
+    const asked: OwnerAnswer[] = [];
+    let attending: ReturnType<typeof attend> | null = null;
     try {
       for (const file of input.files ?? []) {
         const target = path.join(installation.workspace, file.path);
@@ -449,6 +484,7 @@ export async function openProductPathBench(build: {
           installation.databasePath,
           settleMs,
           answerApprovals,
+          attending !== null,
           () => input.stopWhen?.({ interjections, modelCalls }) ?? false,
         );
         measures.push({
@@ -460,6 +496,7 @@ export async function openProductPathBench(build: {
         return settled.ending;
       };
       const { runIdsBefore } = await device.send(main, input.message);
+      if (input.ownerAtHand) attending = attend(device, main, input.ownerAtHand, asked);
       let mainRunId: string | undefined;
       for (let attempt = 0; attempt < 120 && !mainRunId; attempt += 1) {
         mainRunId = (await device.thread(main)).runs.find(
@@ -511,6 +548,7 @@ export async function openProductPathBench(build: {
         turnsSent += 1;
       }
       ending = await settleTurn();
+      await attending?.stop();
       runs = runTimes(installation.databasePath);
       const replies = (await device.thread(main)).messages.filter(
         (message) => message.role === "agent",
@@ -522,6 +560,7 @@ export async function openProductPathBench(build: {
           if (record.kind === "tool")
             toolSteps.push({
               runId: run.runId,
+              itemId: record.itemId,
               name: record.name,
               phase: record.phase,
               input: record.input.slice(0, 400),
@@ -542,6 +581,7 @@ export async function openProductPathBench(build: {
       await installation.stop();
       summary = await installation.taskTreeSummary(mainRunId);
     } finally {
+      await attending?.stop().catch(() => undefined);
       for (const { id } of projects)
         await computers.closeProject({ ownerId: installation.ownerId, project: id });
       await installation.close();
@@ -565,6 +605,7 @@ export async function openProductPathBench(build: {
       approvalsGiven,
       projects,
       inspected,
+      asked,
     };
   }
 
