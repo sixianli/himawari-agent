@@ -2,38 +2,38 @@
   "version": 1,
   "stopped": null,
   "candidate": {
-    "branch": "mq/51432622967-1",
-    "sha": "32fecc9b0435094b551e06f7bf881ad3726aea43",
-    "base": "1a21093765353c75e7d754d5c5eb457a6c71ed3d",
+    "branch": "mq/51436549262-1",
+    "sha": "7a530b420a659ccce86a06df54ab5d98238ea34a",
+    "base": "81e1a2890693a82784d994db0a176ff8762c8a9a",
     "prs": [
       {
-        "number": 1728,
-        "head": "558be9490bc810bd2abf5db5f3a89197095033cf",
-        "tree": "0cb9d26224f79f150ad2ad068869c8c31d5c844e"
+        "number": 1733,
+        "head": "c0fcc07c6d781a63ab2c584cd045897eb358462f",
+        "tree": "6d7f6135065a14f15fa6cda3cd5da77d4351e83d"
       },
       {
-        "number": 1681,
-        "head": "d853b97fd9fc318a0f036214eb26b584bde13a30",
-        "tree": "3584885fb3b5e5262360f7040ce0a93999583730"
+        "number": 1646,
+        "head": "04d446dac56db4d58cf396b2b1dcc9c6bd0080f9",
+        "tree": "f18c05c8644f4f061ab143ff8d56289f08116551"
       },
       {
-        "number": 1678,
-        "head": "db303bfe5367d8b0be13f6071538b319d7e37e62",
-        "tree": "92ff58e966bc91d931372e5ea5cb2b985a57a596"
+        "number": 1717,
+        "head": "80db45b9a2b84d9a4e7b2017f99804f9160c481a",
+        "tree": "b55f92b23bbc76b1b2592ff69cf32aa61b8f9108"
       },
       {
-        "number": 1674,
-        "head": "579523d3cf620a9c3b2ab5ea40371ba32f075369",
-        "tree": "bcecc458aaba0e000a57d662c0acabc442f6596c"
+        "number": 1679,
+        "head": "49ea3c7893d73e6915faa89fd8ecdcf10a20b6f1",
+        "tree": "04d2973520becdea69fc5219b4a4b8afcf4fe53e"
       },
       {
-        "number": 1676,
-        "head": "0fecd2b583f15b70260a4d0153ed0db1e0cb8449",
-        "tree": "a13306b577ac44ee257db30177999a909160851e"
+        "number": 1665,
+        "head": "bea3cc839ce085c7c7f2aba59c3e707b9e470455",
+        "tree": "7ce5ec794accfeafaa8d087fe6673b5b9dde4002"
       }
     ],
-    "createdAt": "2026-12-23T20:38:12.286Z",
-    "runId": 51432771727,
+    "createdAt": "2026-12-23T20:59:32.801Z",
+    "runId": null,
     "fromGroup": false,
     "rehearse": true
   },
