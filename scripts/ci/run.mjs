@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   statSync,
@@ -474,6 +475,7 @@ export async function runCheck({
           }),
         );
         result.projects.push(...outcome.projects);
+        details.slowestCases.push(...outcome.slowestCases);
         result.counts = sumCounts(result.projects);
         for (const report of outcome.reports) if (report.kind !== "artifact") files.push(report);
         if (outcome.exitCode !== 0) {
@@ -597,6 +599,16 @@ export function failureLines(result, details) {
   ].map((line) => redactText(line));
 }
 
+export function slowestStepsLine(directory) {
+  const log = path.join(directory, "check.log");
+  if (!existsSync(log)) return [];
+  return readFileSync(log, "utf8")
+    .split("\n")
+    .filter((line) => line.startsWith("CHECK_SLOWEST "))
+    .slice(-1)
+    .map((line) => redactText(line));
+}
+
 export function slowestCaseLines(details) {
   return (details?.slowestCases ?? []).map(({ project, milliseconds, file, title }) =>
     redactText(`CI_TEST_SLOWEST ${project} ${milliseconds}ms ${file}::${title}`),
@@ -643,9 +655,14 @@ export async function main(argv = process.argv.slice(2)) {
   process.stdout.write(
     `${result.checkId}/${result.matrixKey}: ${result.status} (${result.counts.passed} passed, ${result.counts.failed} failed)\n`,
   );
-  const detailsPath = path.join(outputPath(args["--output"]), "details.json");
+  const directory = outputPath(args["--output"]);
+  const detailsPath = path.join(directory, "details.json");
   const details = existsSync(detailsPath) ? readJson(detailsPath) : null;
-  for (const line of [...slowestCaseLines(details), ...failureLines(result, details)])
+  for (const line of [
+    ...slowestStepsLine(directory),
+    ...slowestCaseLines(details),
+    ...failureLines(result, details),
+  ])
     process.stdout.write(`${line}\n`);
   process.exitCode = result.exitCode;
   return result;
