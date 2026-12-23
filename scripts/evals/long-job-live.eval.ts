@@ -40,8 +40,11 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
   () => {
     it("每题每种办法各装一份干净的 Himawari，比办成没有、用时、花费和主对话长了多少", async () => {
       const dataset = JSON.parse(readFileSync(path.join(repositoryRoot, QUESTIONS_FILE), "utf8"));
-      const questions = (dataset.questions as LongJobQuestion[]).filter(
-        (question) => !ONLY || ONLY.includes(question.id),
+      const wanted = (dataset.questions as LongJobQuestion[]).flatMap((question) =>
+        WAYS.filter(
+          (way) =>
+            !ONLY || ONLY.includes(question.id) || ONLY.includes(`${question.id}:${way.key}`),
+        ).map((way) => ({ question, way })),
       );
       const bench = await openProductPathBench({
         artifact: ARTIFACT as string,
@@ -62,7 +65,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
       let spent = 0;
       let costliest = 0;
       const plan = Array.from({ length: RUNS }, (_, index) =>
-        questions.flatMap((question) => WAYS.map((way) => ({ trial: index + 1, question, way }))),
+        wanted.map((cell) => ({ trial: index + 1, ...cell })),
       ).flat();
       try {
         for (const { trial, question, way } of plan) {

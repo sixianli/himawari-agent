@@ -18,7 +18,7 @@ import {
   OPENCODE_GO_COST,
   OPENCODE_GO_MODEL,
 } from "../../test/integration/fixtures/openrouter-live-configuration.ts";
-import { startModelRelay } from "../../test/integration/tool-use/relay.ts";
+import { type RelayExchange, startModelRelay } from "../../test/integration/tool-use/relay.ts";
 import { createEvalBudget, type EvalBudgetExceeded } from "./eval-budget.mjs";
 import {
   assertToolsReachedComputer,
@@ -105,6 +105,7 @@ export interface TrialOutcome {
   readonly workspace: Readonly<Record<string, string>>;
   readonly approvalsPending: readonly string[];
   readonly measures: readonly TurnMeasure[];
+  readonly modelCalls: readonly RelayExchange[];
   readonly runs: readonly {
     readonly runId: string;
     readonly threadId: string;
@@ -290,6 +291,7 @@ export async function openProductPathBench(build: {
   const requestRoot = process.env["EVAL_REQUEST_DIR"]?.trim() || null;
   let requestDirectory: string | null = null;
   let requestCount = 0;
+  let modelCalls: RelayExchange[] = [];
   const relay = await startModelRelay({
     upstream: UPSTREAM,
     apiKey: API_KEY,
@@ -310,6 +312,9 @@ export async function openProductPathBench(build: {
       };
       for (const tool of body.tools ?? [])
         if (tool.function?.name) offeredTools.add(tool.function.name);
+    },
+    answered: (exchange) => {
+      modelCalls.push(exchange);
     },
     catalog: {
       object: "list",
@@ -338,6 +343,7 @@ export async function openProductPathBench(build: {
 
   async function run(input: TrialInput): Promise<TrialOutcome> {
     requestCount = 0;
+    modelCalls = [];
     requestDirectory = requestRoot
       ? path.join(requestRoot, `${input.id.replace(/\W/gu, "-")}-${input.trial}`)
       : null;
@@ -479,6 +485,7 @@ export async function openProductPathBench(build: {
       workspace,
       approvalsPending,
       measures,
+      modelCalls,
       runs,
     };
   }

@@ -5,6 +5,7 @@ import {
   type EvalAdmission,
   type EvalBudget,
   EvalBudgetExceeded,
+  type EvalUsage,
   usageFromResponseText,
 } from "../../../scripts/evals/eval-budget.mjs";
 
@@ -13,6 +14,13 @@ export interface ModelRelay {
   readonly requests: number;
   readonly refusedOverBudget: EvalBudgetExceeded | undefined;
   close(): Promise<void>;
+}
+
+export interface RelayExchange {
+  readonly session: string;
+  readonly sentAt: number;
+  readonly answeredAt: number;
+  readonly usage: EvalUsage | undefined;
 }
 
 export type RelayFetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -59,6 +67,7 @@ export async function startModelRelay(input: {
   readonly fetch: RelayFetch;
   readonly catalog?: unknown;
   readonly observe?: (body: Buffer) => void;
+  readonly answered?: (exchange: RelayExchange) => void;
   readonly budget?: EvalBudget;
   readonly defaultMaxOutputTokens?: number;
 }): Promise<ModelRelay> {
@@ -101,6 +110,7 @@ export async function startModelRelay(input: {
         return;
       }
     }
+    const sentAt = Date.now();
     try {
       const forwarded = await input.fetch(`${upstream}/${url.slice("/v1/".length)}`, {
         method: "POST",
@@ -128,7 +138,14 @@ export async function startModelRelay(input: {
       const ok = forwarded.ok;
       settling = new Response(toBudget).text().then(
         (text) => {
-          settled.settle(ok ? usageFromResponseText(text) : {});
+          const usage = ok ? usageFromResponseText(text) : {};
+          settled.settle(usage);
+          input.answered?.({
+            session: sessionOf(request),
+            sentAt,
+            answeredAt: Date.now(),
+            usage,
+          });
         },
         () => {
           settled.settle(undefined);

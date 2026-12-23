@@ -9,7 +9,7 @@ import { createEvalBudget } from "../../../scripts/evals/eval-budget.mjs";
 import { LIVE_SYSTEM_INSTRUCTION } from "../answer-eval/live-harness.ts";
 import { relayReasoningJudge } from "./judge.ts";
 import { loadJudgeCalibration, loadToolUseQuestions, type ToolUseQuestion } from "./questions.ts";
-import { startModelRelay } from "./relay.ts";
+import { type RelayExchange, startModelRelay } from "./relay.ts";
 import { runToolUseTrial } from "./trial.ts";
 
 type Reply =
@@ -959,17 +959,19 @@ describe("中转按评测预算放行模型请求", () => {
       capUsd: 0.05,
       price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
     });
+    const answered: RelayExchange[] = [];
     const relay = await startModelRelay({
       upstream: `http://127.0.0.1:${port}/v1`,
       apiKey: "relay-key",
       fetch: (url, init) => fetch(url, init),
       budget,
+      answered: (exchange) => answered.push(exchange),
     });
     closers.push(() => relay.close());
     const send = () =>
       fetch(`${relay.baseUrl}/messages`, {
         method: "POST",
-        headers: { "x-api-key": "product-key" },
+        headers: { "x-api-key": "product-key", "x-session-affinity": "run-one" },
         body: JSON.stringify({
           max_tokens: 1_000,
           messages: [{ role: "user", content: "x".repeat(4_000) }],
@@ -987,5 +989,11 @@ describe("中转按评测预算放行模型请求", () => {
     expect(relay.refusedOverBudget?.message).toMatch(/^EVAL_BUDGET_WOULD_EXCEED/u);
     expect(budget.spentUsd).toBeLessThanOrEqual(0.05);
     expect(budget.spentUsd).toBeCloseTo(forwarded * ((1_000 * 2 + 500 * 10) / 1_000_000), 10);
+    expect(answered).toHaveLength(forwarded);
+    expect(answered[0]).toMatchObject({
+      session: "run-one",
+      usage: { input: 1_000, output: 500, cacheRead: 0, cacheWrite: 0 },
+    });
+    expect(answered[0]?.answeredAt).toBeGreaterThanOrEqual(answered[0]?.sentAt as number);
   });
 });
