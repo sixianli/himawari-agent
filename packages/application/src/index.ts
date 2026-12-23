@@ -18,3 +18,10 @@ export {
   type ThreadExecutionObservation,
   ThreadExecutionProjection,
 } from "./services/thread-execution-projection.js";
+export {
+  OWN_COMPUTER_PLACE,
+  OWNER_MAC_PLACE,
+  type ToolPlace,
+  type ToolPlaceMark,
+  toolPlaceRecorder,
+} from "./services/tool-place.js";

@@ -25,11 +25,10 @@ import {
   requestedTimeScope,
 } from "@himawari-agent/memory-engine";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterAll, describe, expect, it } from "vitest";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -270,8 +269,7 @@ describe("memory retrieval evaluation", () => {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-memory-evaluation-"));
     directories.push(stateRoot);
     const databasePath = path.join(stateRoot, "product.sqlite");
-    const database = openQualifiedDatabase(databasePath);
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(databasePath);
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

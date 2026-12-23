@@ -19,11 +19,10 @@ import {
   gatewayV2MessageSchema,
 } from "@himawari-agent/gateway-contracts";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   createGmailReader,
   createGoogleOAuth,
@@ -189,8 +188,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       (await mkdtemp(path.join(tmpdir(), "himawari-proactive-production-")));
     if (!options.resume) {
       directories.push(stateRoot);
-      const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-      applyMigrations(database, await loadBundledMigrations());
+      const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
       database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
       database
         .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -470,6 +468,29 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       account: "andy@example.com",
     });
     expect(h.failures).toEqual([]);
+  });
+
+  it("[ADR-0382] counts only the mailboxes that are connected right now as the owner's own", async () => {
+    const h = await setup();
+    expect(await h.proactive.connectedMailAddresses()).toEqual([]);
+    await storeConnectedGmail(h);
+    const now = h.clock.now();
+    await h.store.saveConnection({
+      ...scope,
+      connection: {
+        source: GMAIL_SOURCE.name,
+        accountKey: "work1",
+        accountRef: await h.seal.seal({ ...scope, text: "andy@work.example", at: now }),
+        tokenRef: await h.seal.seal({ ...scope, text: "refresh-work", at: now }),
+        cursor: null,
+        status: "needs_reconnect",
+        connectedAt: now,
+        updatedAt: now,
+      },
+    });
+    expect(await h.proactive.connectedMailAddresses()).toEqual(["andy@example.com"]);
+    await h.command("proactive.source.manage", { source: "gmail", action: "disconnect" });
+    expect(await h.proactive.connectedMailAddresses()).toEqual([]);
   });
 
   it("[iOS-7] lists registered sources with their switch and caps, and a source switched off is not checked", async () => {

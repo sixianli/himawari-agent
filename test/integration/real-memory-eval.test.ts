@@ -18,11 +18,10 @@ import {
 } from "@himawari-agent/domain";
 import { type Embedder, HybridMemoryProvider, indexTerms } from "@himawari-agent/memory-engine";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   REAL_EVAL_ANSWER,
   REAL_EVAL_JUDGE,
@@ -117,8 +116,7 @@ describe.each(["worker", "direct"] as const)("[P4-5] real memory eval through %s
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-real-eval-"));
     directories.push(stateRoot);
     const databasePath = path.join(stateRoot, "product.sqlite");
-    const database = openQualifiedDatabase(databasePath);
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(databasePath);
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

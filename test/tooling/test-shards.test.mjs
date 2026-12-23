@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { parse } from "yaml";
 import {
   durationsFromLog,
   durationsMarker,
@@ -15,9 +16,11 @@ import {
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const script = join(repositoryRoot, "scripts/ci/test-shards.mjs");
+const ciWorkflow = parse(readFileSync(join(repositoryRoot, ".github/workflows/ci.yml"), "utf8"));
 
 const roots = [];
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -162,14 +165,10 @@ describe("integration shards split by measured time", () => {
     const fetcher = async (url) => {
       const endpoint = url.replace("https://api.github.com", "");
       calls.push(endpoint);
-      if (!(endpoint in routes)) return { ok: false, status: 404 };
-      const body = routes[endpoint];
-      return {
-        ok: true,
-        status: 200,
-        json: async () => body,
-        text: async () => body,
-      };
+      const answer = Array.isArray(routes[endpoint]) ? routes[endpoint].shift() : routes[endpoint];
+      if (answer === undefined) return new Response("{}", { status: 404 });
+      if (answer instanceof Response) return answer;
+      return new Response(typeof answer === "string" ? answer : JSON.stringify(answer));
     };
     return { fetcher, calls };
   };
@@ -248,7 +247,42 @@ describe("integration shards split by measured time", () => {
   it("an unreachable GitHub fails the step instead of letting one shard fall back alone", async () => {
     const { fetcher } = fakeGitHub({});
     await expect(
-      fetchDurations({ repository: "o/r", runId: 900, token: "t", fetcher, retryDelayMs: 0 }),
-    ).rejects.toThrow("CI_TEST_DURATIONS_API 404");
+      fetchDurations({ repository: "o/r", runId: 900, token: "t", fetcher }),
+    ).rejects.toThrow("CI_TEST_DURATIONS_UNAVAILABLE /repos/o/r/actions/runs/900 status=404");
+  });
+
+  it("[I-261223-zero] 读取次数用完时等到恢复再读完整份时长表，不失败，也不自己换一种分法", async () => {
+    const wait = ciWorkflow.jobs.tests.steps.find(({ run }) =>
+      run?.includes("test-shards.mjs fetch"),
+    ).env.GITHUB_LIMIT_WAIT_MINUTES;
+    vi.stubEnv("GITHUB_LIMIT_WAIT_MINUTES", String(wait));
+    const usedUp = () =>
+      new Response(JSON.stringify({ message: "API rate limit exceeded for installation." }), {
+        status: 403,
+        headers: {
+          "x-ratelimit-remaining": "0",
+          "x-ratelimit-reset": String(Math.floor(Date.now() / 1000)),
+        },
+      });
+    const finished = {
+      id: 10,
+      head_branch: "mq/1-1",
+      conclusion: "success",
+      updated_at: "2026-12-17T09:40:00Z",
+    };
+    const { fetcher, calls } = fakeGitHub({
+      [`${R}/actions/runs/900`]: { created_at: "2026-12-17T10:00:00Z" },
+      [`${R}/actions/workflows/ci.yml/runs?event=workflow_dispatch&status=success&per_page=30`]:
+        runs([finished]),
+      [`${R}/actions/runs/10/jobs?per_page=100`]: {
+        jobs: [{ id: 101, name: "tests / integration-1", conclusion: "success" }],
+      },
+      [`${R}/actions/jobs/101/logs`]: [usedUp(), line({ "test/integration/a.test.ts": 5 })],
+    });
+    expect(await fetchDurations({ repository: "o/r", runId: 900, token: "t", fetcher })).toEqual({
+      source: 10,
+      durations: new Map([["test/integration/a.test.ts", 5]]),
+    });
+    expect(calls.filter((call) => call.endsWith("/logs"))).toHaveLength(2);
   });
 });

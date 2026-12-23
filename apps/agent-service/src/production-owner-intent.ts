@@ -7,6 +7,7 @@ import type {
   PayloadStorePort,
   ProductConfiguration,
   RunExecutionSource,
+  RunExecutionSourcePort,
   ThreadRepositoryPort,
 } from "@himawari-agent/application";
 import { isModelVisible } from "@himawari-agent/application";
@@ -14,8 +15,16 @@ import type { SqliteProductStateRepository } from "@himawari-agent/persistence-s
 import {
   type DecisionGatewayOptions,
   type HostProviderSecretSource,
+  OutboundContentDecision,
   OwnerIntentDecision,
+  SubmissionDecision,
 } from "@himawari-agent/platform-node";
+import type { BrowserSubmissionCheck } from "./browser-submission.js";
+import {
+  OutboundContentGate,
+  type OutboundContentGateOptions,
+  type OutboundContext,
+} from "./outbound-content-gate.js";
 import { OwnerIntentGate } from "./owner-intent-gate.js";
 import { looksLikeCredential } from "./production-memory-classification.js";
 import { resolveConfiguredSecretRequirement } from "./production-model-composition.js";
@@ -54,7 +63,7 @@ function wireBytes(text: string): number {
   return Buffer.byteLength(JSON.stringify(text), "utf8") - 2;
 }
 
-export function withinBytes(text: string, limit: number): string {
+function withinBytes(text: string, limit: number): string {
   let bytes = 0;
   let kept = "";
   for (const character of text) {
@@ -69,7 +78,7 @@ type StartingMessage = Awaited<
   ReturnType<OwnerWordsDependencies["threads"]["readCommittedMessagesByIds"]>
 >[number];
 
-export async function startingMessage(
+async function startingMessage(
   { ownerId, agentId, threads }: OwnerWordsDependencies,
   source: RunExecutionSource,
 ): Promise<StartingMessage | undefined> {
@@ -91,6 +100,21 @@ export async function collectOwnerWords(
 ): Promise<readonly string[]> {
   const current = await startingMessage(dependencies, source);
   return current && current.internal !== true ? ownerWordsUpTo(dependencies, source, current) : [];
+}
+
+export async function readOutboundContext(
+  dependencies: OwnerWordsDependencies,
+  source: RunExecutionSource,
+): Promise<OutboundContext> {
+  const current = await startingMessage(dependencies, source);
+  const assigned = current ? current.internal === true : source.sourceType === "schedule";
+  const task = assigned
+    ? (await dependencies.readText(source.payloadRef).catch(() => undefined))?.trim()
+    : undefined;
+  return {
+    ownerWords: current ? await ownerWordsUpTo(dependencies, source, current) : [],
+    task: task ? withinBytes(task.slice(0, MAXIMUM_WORDS_CHARACTERS), MAXIMUM_WORDS_BYTES) : null,
+  };
 }
 
 async function ownerWordsUpTo(
@@ -143,7 +167,7 @@ async function ownerWordsUpTo(
   return words;
 }
 
-export function ownerWordsDependencies(
+function ownerWordsDependencies(
   options: Pick<
     ProductionOwnerIntentOptions,
     "configuration" | "threads" | "payloads" | "protector"
@@ -164,7 +188,7 @@ export function ownerWordsDependencies(
   };
 }
 
-export function configuredDecision(
+function configuredDecision(
   options: Pick<
     ProductionOwnerIntentOptions,
     "configuration" | "secretSource" | "fetch" | "baseUrl"
@@ -202,6 +226,44 @@ export function configuredDecision(
       ...(baseUrl ? { baseUrl } : {}),
     },
   };
+}
+
+export function productionOutboundContentGate(
+  options: Omit<ProductionOwnerIntentOptions, "state" | "audit" | "authority" | "clock"> & {
+    readonly source: RunExecutionSourcePort;
+    readonly readLocale: OutboundContentGateOptions["readLocale"];
+  },
+): OutboundContentGate {
+  const judge = configuredDecision(options);
+  const words = ownerWordsDependencies(options);
+  return new OutboundContentGate({
+    ...(judge
+      ? {
+          judge: {
+            check: new OutboundContentDecision(judge.decision),
+            minConfidence: judge.settings.minConfidence,
+            timeoutMs: judge.settings.timeoutMs,
+          },
+        }
+      : {}),
+    context: async (runId) => {
+      const source = await options.source.read(runId);
+      return source ? readOutboundContext(words, source) : { ownerWords: [], task: null };
+    },
+    readLocale: options.readLocale,
+  });
+}
+
+export function productionSubmissionCheck(
+  options: Pick<
+    ProductionOwnerIntentOptions,
+    "configuration" | "secretSource" | "fetch" | "baseUrl"
+  >,
+): BrowserSubmissionCheck | undefined {
+  const judge = configuredDecision(options);
+  if (!judge) return undefined;
+  const { minConfidence, timeoutMs } = judge.settings;
+  return { check: new SubmissionDecision(judge.decision), minConfidence, timeoutMs };
 }
 
 export function productionOwnerIntentGate(

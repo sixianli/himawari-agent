@@ -33,19 +33,60 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22.22.3
+      - name: GitHub 读取次数剩得不多时不做这份提前提醒，留给 ci/required 里真正拦人的那一遍
+        id: allowance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          allowance="$(gh api rate_limit --jq '.resources.core | [.remaining, .limit, .reset] | @tsv')" || exit 0
+          read -r remaining limit reset <<< "$allowance"
+          echo "GITHUB_ALLOWANCE remaining=$remaining/$limit"
+          if [ "$((remaining * 5))" -lt "$limit" ]; then
+            echo "::notice title=PR_PAPERWORK_LEFT_TO_REQUIRED::GitHub 每小时的读取次数只剩 ${remaining}/${limit}，$(date -u -d "@$reset" +%H:%M) UTC 恢复；这次不提前查，ci/required 会查同样的几项"
+            echo "enough=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: main 上失败的运行满两次必须认领到事故清单（ci/required 里同一项检查的提前提醒）
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.allowance.outputs.enough != 'false' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/check-incident-runs.mjs
       - name: PR 的 CI 红过两次必须在说明里写复盘（ci/required 里同一项检查的提前提醒）
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.allowance.outputs.enough != 'false' }}
         env:
           GH_TOKEN: ${{ github.token }}
           PR_REFLECTION_AGGREGATE_JOB: ci/required
         run: node scripts/check-pr-reflection.mjs
       - name: 改核心目录的 PR 必须写安全依据并点名 CI 会跑的测试（ci/required 里同一项检查的提前提醒）
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.allowance.outputs.enough != 'false' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/check-pr-safety.mjs
+  adr-numbers:
+    name: adr-numbers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: GitHub 读取次数剩得不多时不做这项提前提醒，留给 ci/required 里真正拦人的那一遍
+        id: allowance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          allowance="$(gh api rate_limit --jq '.resources.core | [.remaining, .limit, .reset] | @tsv')" || exit 0
+          read -r remaining limit reset <<< "$allowance"
+          echo "GITHUB_ALLOWANCE remaining=$remaining/$limit"
+          if [ "$((remaining * 5))" -lt "$limit" ]; then
+            echo "::notice title=PR_PAPERWORK_LEFT_TO_REQUIRED::GitHub 每小时的读取次数只剩 ${remaining}/${limit}，$(date -u -d "@$reset" +%H:%M) UTC 恢复；这次不提前查，ci/required 会查同一项"
+            echo "enough=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: 新加的 ADR 编号不许和 main 或先开的 PR 撞号（草稿 PR 也查；ci/required 里同一项检查的提前提醒）
+        if: ${{ steps.allowance.outputs.enough != 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/adr-number-claims.mjs

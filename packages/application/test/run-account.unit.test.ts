@@ -56,6 +56,21 @@ describe("[I-261223-74o2] the account of one run: what was said and what is stil
     expect(accountOf(reply(1, [call("a", "tool_search")]), result("a")).mustTellFirst).toBe(false);
   });
 
+  it("[reverse] does not count a step handed back undone, to be asked again with a card or other words, as a result", () => {
+    const told = [reply(1, [call("a")]), result("a"), reply(2, [text("没货"), call("b")])];
+    const refused = { ...result("b", "OUTBOUND_CONTENT_RETURNED") };
+    expect(accountOf(...told, result("b", "BROWSER_CARD_WANTED")).mustTellFirst).toBe(false);
+    expect(
+      accountOf(...told, { ...refused, details: { ...refused.details, refused: true } })
+        .mustTellFirst,
+    ).toBe(false);
+    expect(
+      accountOf(reply(1, [call("a"), call("b")]), result("a"), result("b", "BROWSER_CARD_WANTED"))
+        .mustTellFirst,
+    ).toBe(true);
+    expect(accountOf(...told, result("b", "BROWSER_TIMEOUT")).mustTellFirst).toBe(true);
+  });
+
   it("counts a subthread's word to the main conversation as told", () => {
     expect(
       accountOf(

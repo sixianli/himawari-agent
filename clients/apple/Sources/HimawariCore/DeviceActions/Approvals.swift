@@ -44,6 +44,20 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
         public let askedBecause: AskedBecause
         public let origin: Origin?
         public var handOver: HandOver? = nil
+        public var card: Card? = nil
+    }
+
+    public struct Card: Codable, Sendable, Equatable {
+        public let rows: [Row]
+        public let warnings: [String]
+        public let fields: [Row]
+        public let confirm: String
+        public let decline: String
+
+        public struct Row: Codable, Sendable, Equatable {
+            public let label: String
+            public let value: String
+        }
     }
 
     public struct Intent: Codable, Sendable, Equatable {

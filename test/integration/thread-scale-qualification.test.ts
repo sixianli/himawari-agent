@@ -16,11 +16,10 @@ import {
   type ProductAuthorityFence,
 } from "@himawari-agent/domain";
 import {
-  SqliteProductStateRepository,
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
+  SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { ManualClock } from "@himawari-agent/testing";
 import { describe, expect, it } from "vitest";
 
@@ -160,8 +159,7 @@ async function qualifyThreadScale() {
   const stateRoot = await mkdtemp(path.join(os.tmpdir(), "himawari-thread-scale-"));
   const databasePath = path.join(stateRoot, "product.sqlite");
   const startedAt = new Date().toISOString();
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   try {
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database

@@ -21,6 +21,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
@@ -38,7 +39,6 @@ import {
   createScriptedModelFixture,
   type ScriptedReply,
 } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
-import { copyMigratedDatabase } from "./sqlite-migrated-template.ts";
 
 interface FauxToolCall {
   readonly name: string;

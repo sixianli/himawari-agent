@@ -5,6 +5,8 @@ import { testWorkerCount } from "./scripts/ci/test-concurrency.mjs";
 
 const typeStrippingHook = new URL("./scripts/ci/ts-load-register.mjs", import.meta.url).href;
 const execArgv = ["--import", typeStrippingHook];
+const exitTrace = "scripts/ci/vitest-exit-trace.mjs";
+const migrationBudget = "scripts/ci/vitest-migration-budget.mjs";
 
 const toolingEnvironment = {
   ...Object.fromEntries(
@@ -22,6 +24,7 @@ export default defineConfig({
     allowOnly: false,
     passWithNoTests: false,
     retry: 0,
+    globalSetup: ["scripts/ci/vitest-sqlite-worker.mjs"],
     coverage: {
       provider: "v8",
       include: coveragePolicy.include,
@@ -40,7 +43,9 @@ export default defineConfig({
           exclude: project.exclude,
           fileParallelism: project.fileParallelism,
           retry: 0,
-          setupFiles: ["scripts/ci/vitest-exit-trace.mjs"],
+          setupFiles: ["integration", "tooling"].includes(project.id)
+            ? [exitTrace]
+            : [exitTrace, migrationBudget],
           ...(project.id === "integration"
             ? {
                 testTimeout: 30_000,
@@ -71,6 +76,7 @@ export default defineConfig({
           execArgv,
           include: ["apps/admin-cli/**/*.unit.test.ts"],
           name: "admin-cli",
+          setupFiles: [migrationBudget],
         },
       },
       {
@@ -82,6 +88,7 @@ export default defineConfig({
             "apps/execution-worker/**/*.{unit,contract}.test.ts",
           ],
           name: "node-services",
+          setupFiles: [migrationBudget],
         },
       },
       {
@@ -90,6 +97,7 @@ export default defineConfig({
           execArgv,
           include: ["packages/persistence-sqlite/**/*.unit.test.ts"],
           name: "workspace-scaffolds",
+          setupFiles: [migrationBudget],
         },
       },
     ],

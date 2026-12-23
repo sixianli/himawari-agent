@@ -6,7 +6,11 @@ import {
   createThreadId,
   storedClassification,
 } from "@himawari-agent/domain";
-import { processStep, type ThreadExecutionRecord } from "@himawari-agent/gateway-contracts";
+import {
+  processStep,
+  processStepOnOwnerMac,
+  type ThreadExecutionRecord,
+} from "@himawari-agent/gateway-contracts";
 import {
   PROCESS_ACTIVITY_FALLBACK_ICON,
   PROCESS_ACTIVITY_ICONS,
@@ -53,6 +57,7 @@ import {
   readThreadExecutionResources,
 } from "./thread-execution-resources.js";
 import { projectThreadExecutionState, SAFE_TOOL_REASON_CODES } from "./thread-execution-state.js";
+import { isToolPlaceEvent, OWNER_MAC_TITLE_RECORD_NAME } from "./tool-place.js";
 
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -136,6 +141,12 @@ function toldFirstStep(toolName: string, locale: string) {
     activity: step?.text ?? "",
     activityIcon: step?.icon ?? "",
   };
+}
+
+function ownTitleOnOwnerMac(value: unknown, toolName: string, locale: string): string | undefined {
+  return modelToolActivity(value, toolName).text
+    ? undefined
+    : processStepOnOwnerMac(toolName, locale, object(value));
 }
 
 export const DEVICE_VOICE_TIMING_EVENT = "device.voice_timing";
@@ -305,6 +316,14 @@ export class ThreadExecutionProjection {
         records.push({
           ...base,
           itemId: identifier(event.causationId, event.id, "review"),
+          phase: "updated",
+        });
+        continue;
+      }
+      if (isToolPlaceEvent(event.eventType) && event.causationId) {
+        records.push({
+          ...base,
+          itemId: executionToolItemId(event.causationId),
           phase: "updated",
         });
         continue;
@@ -638,6 +657,18 @@ export class ThreadExecutionProjection {
               kind: "status",
               phase: "updated",
               name: TOOL_IMAGE_RECORD_NAME,
+            });
+          const titleOnOwnerMac = ended
+            ? undefined
+            : ownTitleOnOwnerMac(tool.arguments, tool.toolName, thread.answerLocale);
+          if (titleOnOwnerMac)
+            records.push({
+              ...base,
+              id: `${event.id}:title:mac`,
+              itemId: identifier(tool.toolCallId, event.id),
+              phase: "updated",
+              name: OWNER_MAC_TITLE_RECORD_NAME,
+              text: titleOnOwnerMac,
             });
           records.push({
             ...base,
