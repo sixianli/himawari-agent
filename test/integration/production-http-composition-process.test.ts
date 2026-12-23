@@ -42,6 +42,7 @@ import { settleGenerated } from "@himawari-agent/testing/generated-files";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { WebSocket } from "ws";
 import { serveUserComputers } from "../../packages/runtime-sandbox/src/user-computer/protocol.ts";
 import { computerCommandUnknown } from "../../packages/runtime-sandbox/src/user-computer/types.ts";
 import { isAgentRequest } from "../fixtures/agent-request.ts";
@@ -1054,6 +1055,7 @@ async function openInstalledMain(
     readonly runPolicy?: Record<string, unknown>;
     readonly supervised?: boolean;
     readonly computerSocket?: string;
+    readonly deviceKind?: InstalledDeviceKind;
   } = {},
 ) {
   const coding = options.coding || options.computerSocket !== undefined;
@@ -1239,7 +1241,10 @@ async function openInstalledMain(
     if (!running) throw new Error("SUPERVISED_PAIR_HAS_NO_SEPARATE_PROCESSES");
     return running;
   };
-  const device = await installedDevice(() => pair?.address() ?? serving().address);
+  const device = await installedDevice(
+    () => pair?.address() ?? serving().address,
+    options.deviceKind,
+  );
   const upload = async (name: string, content: string) => {
     const response = await device.post("payloads/text/new", {
       idempotencyKey: deviceKey(name),
@@ -2240,6 +2245,8 @@ const turnTime = /本轮请求时间：[^（]+（用户时区 (\S+)），[^。]+
 const withoutTurnTime = (raw: string) =>
   raw.replace(turnTime, "本轮请求时间：<time>（用户时区 $1）。");
 
+type InstalledDeviceKind = "iphone" | "mac";
+
 interface InstalledDevice {
   readonly deviceId: string;
   request(
@@ -2263,7 +2270,10 @@ function deviceRunId(deviceId: string, messageId: string): string {
   return `run:${createHash("sha256").update(`${deviceId}\n${messageId}`).digest("hex").slice(0, 40)}`;
 }
 
-async function installedDevice(address: () => string): Promise<InstalledDevice> {
+async function installedDevice(
+  address: () => string,
+  kind: InstalledDeviceKind = "iphone",
+): Promise<InstalledDevice> {
   const setupCode = generateSetupCode();
   await writeSetupCode({
     stateRoot,
@@ -2283,8 +2293,8 @@ async function installedDevice(address: () => string): Promise<InstalledDevice> 
   const options = await signIn("setup/options", {
     setupCode,
     device: {
-      kind: "iphone",
-      name: "Andy iPhone",
+      kind,
+      name: `Andy ${kind}`,
       releaseChannel: "direct",
       devicePublicKey: keys.publicKeySpkiBase64,
       confirmPublicKey: confirmKeys.publicKeySpkiBase64,
@@ -3383,5 +3393,56 @@ it("[ADR-0369] a round the old release could not hand over in time has its comma
     expect(computer.followed).toEqual([]);
   } finally {
     await session.close();
+  }
+}, 180_000);
+
+it("[I-261223-a0mi] the old release leaves by itself while the Mac's Chrome stays connected", async () => {
+  const service = await openInstalledMain({
+    supervised: true,
+    deviceKind: "mac",
+    runPolicy: {
+      userComputers: {
+        socketPath: path.join(testRoot, "computers.sock"),
+        projectModelSocketPath: path.join(testRoot, "project-models.sock"),
+      },
+      browser: {
+        maxOutputBytes: 8_388_608,
+        maxTextChars: 20_000,
+        responseReserveMs: 5_000,
+        stepImageQuality: 50,
+        navigationTimeoutMs: 60_000,
+        actionTimeoutMs: 5_000,
+        settleMs: 500,
+        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+      },
+    },
+  });
+  const pair = service.pair;
+  if (!pair) throw new Error("SUPERVISED_PAIR_MISSING");
+  try {
+    const issued = await service.device.post("browser/chrome/token", {});
+    expect(issued.status, issued.raw).toBe(200);
+    const url = new URL("/api/device/v1/browser/chrome/socket", pair.address());
+    url.protocol = "ws:";
+    const chrome = new WebSocket(
+      url,
+      ["himawari.chrome.v1", `token.${(issued.body as { token: string }).token}`],
+      { headers: { host: new URL(publicOrigin).host } },
+    );
+    await new Promise<void>((resolve, reject) => {
+      chrome.once("open", () => resolve());
+      chrome.once("error", reject);
+    });
+    const closed = new Promise<number>((resolve) => chrome.once("close", resolve));
+    await pair.standBy();
+    await pair.retire();
+    await pair.waitForNext();
+    const events = pair.events.map(({ event }) => event);
+    expect(events).not.toContain("pair.retire_timeout");
+    expect(events).not.toContain("service.stop_step_stuck");
+    expect(events).toContain("service.stopped");
+    expect(await closed).toBe(1012);
+  } finally {
+    await service.stop();
   }
 }, 180_000);

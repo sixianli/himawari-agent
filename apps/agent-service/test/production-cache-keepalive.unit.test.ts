@@ -250,6 +250,30 @@ describe("[ADR-0339-D3] keeping the main thread's cache warm between turns", () 
     await keepalive.stop();
   });
 
+  it("[I-261216-3h52] tells the next turn the cache stays warm until one retention after the last replay", async () => {
+    const { create, request, fire } = await fixture([{ outcome: "warmed", costMicros: 400 }]);
+    const keepalive = create();
+    await keepalive.start();
+    await keepalive.remember(request(MAIN), snapshot());
+    expect(await keepalive.keptWarmUntil(request(MAIN))).toBe(Date.parse(minutesAfter(SENT, 60)));
+    await fire(minutesAfter(SENT, 54));
+    expect(await keepalive.keptWarmUntil(request(MAIN))).toBe(Date.parse(minutesAfter(SENT, 114)));
+    await keepalive.stop();
+  });
+
+  it("REVERSE: says nothing is kept warm once the keepalive stopped, or for a thread it never kept", async () => {
+    const { create, request, fire } = await fixture([
+      { outcome: "stop", reason: "not_read_from_cache", costMicros: 700 },
+    ]);
+    const keepalive = create();
+    await keepalive.start();
+    await keepalive.remember(request(MAIN), snapshot());
+    expect(await keepalive.keptWarmUntil(request("thread-other"))).toBeUndefined();
+    await fire(minutesAfter(SENT, 54));
+    expect(await keepalive.keptWarmUntil(request(MAIN))).toBeUndefined();
+    await keepalive.stop();
+  });
+
   it("after a restart resumes at the recorded time, but does not pay for a cache that already expired", async () => {
     const { create, warms, request, due, fire, store } = await fixture([
       { outcome: "warmed", costMicros: 400 },

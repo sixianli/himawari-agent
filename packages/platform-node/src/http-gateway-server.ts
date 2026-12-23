@@ -1,4 +1,4 @@
-import type { ServerResponse } from "node:http";
+import type { Socket } from "node:net";
 import { Readable } from "node:stream";
 import {
   type AgentGatewayPort,
@@ -168,6 +168,7 @@ export interface HttpGatewayPayloadReadPort {
 const SSE_CONTENT_TYPE = "text/event-stream; charset=utf-8";
 const DEFAULT_BODY_LIMIT = 256 * 1024;
 const DEFAULT_HEARTBEAT_MILLISECONDS = 15_000;
+const CLOSING_MILLISECONDS = 2_000;
 const SLOW_REQUEST_MILLISECONDS = 2_000;
 const STREAM_PATH = /\/(?:execution-)?events$/;
 const UNMATCHED_ROUTE = "(no route)";
@@ -403,31 +404,33 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
     logger: false,
     trustProxy: false,
     forceCloseConnections: true,
+    return503OnClosing: false,
   });
   const handover = new AbortController();
-  const openStreams = new Set<ServerResponse>();
+  const openConnections = new Set<Socket>();
+  app.server.on("connection", (socket) => {
+    openConnections.add(socket);
+    socket.once("close", () => openConnections.delete(socket));
+  });
   app.addHook("onSend", async (_request, reply, payload) => {
-    const type = reply.getHeader("content-type");
-    if (typeof type === "string" && type.startsWith("text/event-stream")) {
-      const raw = reply.raw;
-      openStreams.add(raw);
-      raw.once("close", () => openStreams.delete(raw));
-    }
+    if (handover.signal.aborted) reply.header("connection", "close");
     return payload;
   });
   app.addHook("preClose", async () => {
+    app.server.close();
     handover.abort();
-    const ended = [...openStreams].map(
-      (raw) => new Promise<void>((resolve) => raw.once("close", () => resolve())),
+    const ended = [...openConnections].map(
+      (socket) => new Promise<void>((resolve) => socket.once("close", () => resolve())),
     );
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([
       Promise.all(ended),
       new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, heartbeatMilliseconds);
+        timer = setTimeout(resolve, CLOSING_MILLISECONDS);
       }),
     ]);
     if (timer) clearTimeout(timer);
+    for (const socket of openConnections) socket.destroy();
   });
 
   const onSlowRequest = options.onSlowRequest;
@@ -604,6 +607,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
     if (options.devices.openBrowserLive || options.devices.openBrowserChrome)
       attachDeviceBrowserLive(app.server, {
         publicOrigin,
+        closing: handover.signal,
         devices: options.devices.service,
         ...(options.devices.openBrowserLive ? { open: options.devices.openBrowserLive } : {}),
         ...(options.devices.openBrowserChrome && chromeTokens

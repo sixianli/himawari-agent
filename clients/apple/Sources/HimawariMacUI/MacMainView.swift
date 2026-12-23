@@ -37,7 +37,7 @@ struct MacMainView: View {
     }
 
     private var sidebar: some View {
-        List(selection: $main.selection) {
+        List(selection: $main.sidebarSelection) {
             row(.chat)
             let groups = main.herGroups
             ForEach(groups.indices, id: \.self) { index in
@@ -67,7 +67,13 @@ struct MacMainView: View {
     private func detail(chat: ChatStore) -> some View {
         switch main.selection ?? .chat {
         case .chat:
-            MainChatPane(model: main.app, chat: chat)
+            MainChatPane(
+                model: main.app,
+                chat: chat,
+                openApprovals: { main.openApprovals() },
+                openMemoryBatch: { main.openMemoryBatch($0) },
+                openDoneActions: { main.openDoneActions() }
+            )
                 .frame(maxWidth: DesignTokens.Mac.chatColumnMaxWidth)
                 .frame(maxWidth: .infinity)
                 .navigationTitle(L.text("sidebar.chat"))
@@ -78,7 +84,8 @@ struct MacMainView: View {
                     section: section,
                     workspace: workspace,
                     talk: { main.talk($0) },
-                    openChat: { main.selection = .chat }
+                    openChat: { main.selection = .chat },
+                    opensMemoryBatch: main.openedMemoryBatch
                 )
             }
         }
