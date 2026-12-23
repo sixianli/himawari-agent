@@ -103,6 +103,7 @@ export class BrowserPlace {
   #launch;
   #keepsVisits;
   #context = null;
+  #shapes = null;
   #key = null;
   #where = null;
   #tabs = new Set();
@@ -125,19 +126,23 @@ export class BrowserPlace {
     return this.#context;
   }
 
+  get shapes() {
+    return this.#shapes;
+  }
+
   enter(tabs, proxy, request, lost) {
     const entered = this.#entering.then(() => this.#enter(tabs, proxy, request, lost));
     this.#entering = entered.catch(() => undefined);
     return entered;
   }
 
-  async #enter(tabs, proxy, { place = this.#where, action }, lost) {
+  async #enter(tabs, proxy, { place = this.#where, action, screen }, lost) {
     const key = JSON.stringify(proxy);
     const moved = action === "open" && JSON.stringify(place) !== JSON.stringify(this.#where);
     const alone = [...this.#tabs].every((other) => other === tabs);
     if (!this.#context || this.#key !== key || (moved && alone)) {
       await this.close();
-      await this.start(proxy, place);
+      await this.start(proxy, place, screen);
     }
     if (tabs && this.#tabs.has(tabs)) return tabs;
     const entered = new Tabs(this.#context, () => {
@@ -148,14 +153,15 @@ export class BrowserPlace {
     return entered;
   }
 
-  async start(proxy, place = this.#where) {
+  async start(proxy, place = this.#where, screen) {
     await mkdir(this.#directory, { recursive: true, mode: 0o700 });
-    const context = await this.#launch(this.#directory, proxy, place);
+    const { context, shapes } = await this.#launch(this.#directory, proxy, place, screen);
     this.#key = JSON.stringify(proxy);
     this.#where = place;
     const { cookies } = await this.kept();
     for (const cookie of cookies) await context.addCookies([cookie]).catch(() => undefined);
     this.#context = context;
+    this.#shapes = shapes;
     context.once("close", () => {
       if (this.#context === context) this.#left();
     });

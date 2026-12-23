@@ -32,6 +32,10 @@ final class TranscriptHeights {
         entries[key] = Entry(model: model, fit: fit, height: height)
     }
 
+    func forget(_ key: String) {
+        entries[key] = nil
+    }
+
     func removeAll() {
         entries.removeAll()
     }
@@ -44,7 +48,7 @@ final class TranscriptHeights {
             true
         case let .process(_, line, _, since, _):
             if case .waiting = line { false } else { since == nil }
-        case .streaming, .awaiting, .approvals:
+        case .streaming, .awaiting, .approvals, .browser:
             false
         }
     }

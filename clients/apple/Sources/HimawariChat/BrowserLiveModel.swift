@@ -33,9 +33,9 @@ public final class BrowserLiveModel {
     public private(set) var url: String?
     public private(set) var zoom: Zoom?
     public private(set) var typing = false
-    public private(set) var takenAt: String?
     public private(set) var ask: BrowserLiveAsk?
     public private(set) var sending: Sending?
+    public private(set) var lacksPage = false
 
     public struct Sending: Equatable {
         public let id: String
@@ -56,6 +56,7 @@ public final class BrowserLiveModel {
     @ObservationIgnored private var wantsTakeOver: Bool
     @ObservationIgnored private var spot: String?
     @ObservationIgnored private var size: BrowserLiveSize?
+    @ObservationIgnored private var lastTouch: Task<Void, Never>?
 
     public init(
         opening: BrowserLiveOpening,
@@ -85,6 +86,10 @@ public final class BrowserLiveModel {
         url.flatMap { URL(string: $0)?.host }
     }
 
+    public func himawariStands(aside standing: BrowserLiveStanding) -> Bool {
+        mode == .takeover && (opening.takeOver || sight?.himawariWaits == true || standing.isUnderWay)
+    }
+
     public var waitingSince: Date? {
         guard let sight, let sightAt else { return nil }
         switch sight.phase {
@@ -99,10 +104,6 @@ public final class BrowserLiveModel {
         return BrowserSightWords(sight, waited: waitingSince.map { max(0, date.timeIntervalSince($0)) } ?? sight.waited)
     }
 
-    public var pageMoved: Bool {
-        mode == .takeover && takenAt != nil && url != takenAt
-    }
-
     public func run(size: BrowserLiveSize) async {
         self.size = size
         var failures = 0
@@ -112,6 +113,7 @@ public final class BrowserLiveModel {
             case .over:
                 return
             case let .lost(reason, wasLive):
+                lacksPage = reason == Self.noPageReason
                 guard Self.reconnects(after: reason) || (opening.waitsForBrowser && reason == Self.noPageReason) else {
                     finish(reason)
                     return
@@ -163,6 +165,7 @@ public final class BrowserLiveModel {
 
     public static let noPageReason = "BROWSER_NO_PAGE"
     static let busyReason = "BROWSER_BUSY"
+    static let notInControlReason = "BROWSER_NOT_IN_CONTROL"
     static let closedReason = "closed"
     static let connectionFailedReason = "CONNECTION_FAILED"
 
@@ -176,6 +179,7 @@ public final class BrowserLiveModel {
         switch event {
         case let .ready(mode, url):
             phase = .live
+            lacksPage = false
             self.mode = mode
             self.url = url ?? self.url
             if wantsTakeOver {
@@ -196,9 +200,7 @@ public final class BrowserLiveModel {
             if !sight.hasPicture { frame = nil }
             if notice == .busy { notice = nil }
         case let .control(mode, _, reason):
-            let wasDriving = self.mode == .takeover
             self.mode = mode
-            if mode == .takeover, !wasDriving { takenAt = url }
             if mode == .view { leaveDriving() }
             await askForFrames(on: channel)
             switch reason {
@@ -226,6 +228,10 @@ public final class BrowserLiveModel {
         case let .controlEnding(seconds):
             notice = .controlEnding(seconds)
         case let .refused(reason):
+            if mode == .takeover, reason == Self.notInControlReason {
+                mode = .view
+                leaveDriving()
+            }
             notice = reason == Self.busyReason ? .busy : .refused(reason)
         case let .ended(reason):
             finish(reason)
@@ -237,29 +243,59 @@ public final class BrowserLiveModel {
         try? await channel?.send(.control(.takeover))
     }
 
+    private func drive() async -> BrowserLiveChannel? {
+        guard let channel else { return nil }
+        if mode == .takeover { return channel }
+        guard phase == .live, frame != nil, sight?.hasPicture != false else { return nil }
+        notice = nil
+        mode = .takeover
+        do {
+            try await channel.send(.control(.takeover))
+            return channel
+        } catch {
+            mode = .view
+            leaveDriving()
+            return nil
+        }
+    }
+
+    @discardableResult
+    func inOrder(_ touch: @escaping @MainActor (BrowserLiveModel) async -> Void) -> Task<Void, Never> {
+        let earlier = lastTouch
+        let task = Task { [self] in
+            await earlier?.value
+            await touch(self)
+        }
+        lastTouch = task
+        return task
+    }
+
+    public func reshape(_ screen: OwnerScreen, desk: Bool) async {
+        guard let channel = await drive() else { return }
+        try? await channel.send(.shape(screen, desk: desk))
+    }
+
     public func openAgain() async {
         notice = nil
-        try? await channel?.send(.openAgain)
+        let chosen = sight?.hasPicture == true ? await drive() : channel
+        try? await chosen?.send(.openAgain)
     }
 
     public func giveBack() async {
-        await letGo()
-        await returnToHimawari()
-    }
-
-    public func letGo() async {
         guard mode == .takeover else { return }
-        try? await channel?.send(.control(.view))
         mode = .view
         leaveDriving()
-        if let channel { await askForFrames(on: channel) }
+        if let channel {
+            try? await channel.send(.control(.view))
+            await askForFrames(on: channel)
+        }
+        await returnToHimawari()
     }
 
     private func leaveDriving() {
         typing = false
         ask = nil
         sending = nil
-        takenAt = nil
     }
 
     private func aim(at box: BrowserLiveBox) {
@@ -325,19 +361,19 @@ public final class BrowserLiveModel {
     }
 
     public func tap(x: Double, y: Double) async {
-        guard mode == .takeover else { return }
+        guard let channel = await drive() else { return }
         forgetSmallNotice()
-        try? await channel?.send(.tap(x: x, y: y))
+        try? await channel.send(.tap(x: x, y: y))
     }
 
     public func press(_ phase: BrowserLivePress, x: Double, y: Double) async {
-        guard mode == .takeover else { return }
-        try? await channel?.send(.press(phase, x: x, y: y))
+        guard phase == .down || mode == .takeover, let channel = await drive() else { return }
+        try? await channel.send(.press(phase, x: x, y: y))
     }
 
     public func scroll(x: Double, y: Double, dx: Double, dy: Double) async {
-        guard mode == .takeover else { return }
-        try? await channel?.send(.scroll(x: x, y: y, dx: dx, dy: dy))
+        guard let channel = await drive() else { return }
+        try? await channel.send(.scroll(x: x, y: y, dx: dx, dy: dy))
     }
 
     public func type(_ text: String) async {

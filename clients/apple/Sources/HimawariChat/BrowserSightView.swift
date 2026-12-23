@@ -22,6 +22,7 @@ struct BrowserSightClock<Content: View>: View {
 
 struct BrowserSightView: View {
     let model: BrowserLiveModel
+    var offersAnotherTry = true
 
     var body: some View {
         BrowserSightClock(model: model) { words in
@@ -33,10 +34,26 @@ struct BrowserSightView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("browser.sight.\(model.sight?.phase.rawValue ?? "")")
-            } else if !model.ended {
+            } else if let ending {
+                Text(ending)
+                    .hmType(DesignTokens.TypeScale.body)
+                    .foregroundStyle(Color.hmText)
+                    .multilineTextAlignment(.center)
+                    .padding(24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("browser.live.ended")
+            } else {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+        }
+    }
+
+    private var ending: String? {
+        switch model.phase {
+        case .connecting, .live: nil
+        case .ended(BrowserLiveModel.noPageReason), .ended(BrowserLiveModel.onMacReason): L.text("browser.live.noPage")
+        case .ended: L.text("browser.live.ended")
         }
     }
 
@@ -51,7 +68,7 @@ struct BrowserSightView: View {
                     .foregroundStyle(Color.hmMuted)
                     .monospacedDigit()
             }
-            if words.offersAnotherTry {
+            if offersAnotherTry, words.offersAnotherTry {
                 Button(L.text("browser.sight.again")) { Task { await model.openAgain() } }
                     .prominentButton()
                     .fixedSize()

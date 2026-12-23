@@ -7,6 +7,7 @@ import type {
   CapabilityReactivationVerifierPort,
   DurableMemoryService,
   MemoryExtractionAuditRecord,
+  OwnerScreenBook,
   OwnerTimeZoneBook,
   PayloadProtectionRequest,
   ThreadCreateInput,
@@ -78,6 +79,7 @@ import {
   type DeviceGatewayAuditFailure,
   type DeviceNotificationHub,
   type DevicePresence,
+  type DeviceProgramPort,
   DevicePushService,
   DeviceSignInService,
   EnvelopePayloadProtector,
@@ -318,6 +320,7 @@ export interface ProductionHttpCompositionSecretSources {
 
 export interface ProductionHttpCompositionOptions {
   readonly ownerTimeZone: OwnerTimeZoneBook;
+  readonly ownerScreens?: OwnerScreenBook;
   readonly messageOptions?: ThreadMessageOptionsPort;
   readonly capabilityReactivation?: CapabilityReactivationVerifierPort;
   readonly listenUnixSocketPath?: string;
@@ -369,6 +372,7 @@ export interface ProductionHttpCompositionOptions {
     | "shownSession"
   >;
   readonly macChrome?: Pick<MacChromeBridge, "open" | "status">;
+  readonly projectProgram?: DeviceProgramPort;
   readonly deviceNotifications?: {
     readonly hub: DeviceNotificationHub;
     readonly presence: DevicePresence;
@@ -2015,6 +2019,7 @@ export async function createProductionHttpComposition(
         : {}),
       perception,
       timeZones: options.ownerTimeZone,
+      ...(options.ownerScreens ? { screens: options.ownerScreens } : {}),
       ...(options.deviceNotifications
         ? {
             notifications: {
@@ -2045,6 +2050,7 @@ export async function createProductionHttpComposition(
               scope.ownerId === ownerId && scope.agentId === agentId ? options.vault : undefined,
           }
         : {}),
+      ...(options.projectProgram ? { program: options.projectProgram } : {}),
       ...(options.browserTools
         ? (() => {
             const port = deviceBrowser({

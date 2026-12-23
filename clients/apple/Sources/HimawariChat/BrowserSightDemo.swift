@@ -11,6 +11,7 @@ public enum BrowserSightDemo {
         case opening
         case unanswered
         case refused
+        case working
     }
 
     static let site = "fruit.example"
@@ -18,18 +19,22 @@ public enum BrowserSightDemo {
 
     @MainActor
     public static func view(_ scene: Scene) -> some View {
-        GeometryReader { proxy in
-            BrowserLiveView(
-                opening: BrowserLiveOpening(threadId: "demo", runId: nil, browser: .public, takeOver: false),
-                connect: { _, size in
-                    BrowserSightDemoChannel(scene: scene, page: size, picture: await drawn(scene == .refused ? "403" : "🍎 🍐 🍑", size))
-                },
-                handBack: nil,
-                standing: .working,
-                room: proxy.size,
-                stop: nil,
-                close: {}
-            )
+        DemoPage(model: BrowserLiveModel(
+            opening: BrowserLiveOpening(threadId: "demo", runId: nil, browser: .public, takeOver: false),
+            connect: { _, size in
+                BrowserSightDemoChannel(scene: scene, page: size, picture: await drawn(scene == .refused ? "403" : "🍎 🍐 🍑", size))
+            },
+            handBack: nil
+        ), standing: scene == .working ? .working : .idle)
+    }
+
+    struct DemoPage: View {
+        @State var model: BrowserLiveModel
+        let standing: BrowserLiveStanding
+
+        var body: some View {
+            BrowserLiveView(model: model, standing: standing, saying: nil, bottomInset: DesignTokens.Size.composerBottom, close: {}, resume: nil, card: nil)
+                .ignoresSafeArea(.container, edges: .bottom)
         }
     }
 
@@ -40,8 +45,13 @@ public enum BrowserSightDemo {
             .foregroundStyle(Color.hmText)
             .frame(width: CGFloat(size.maxWidth / pixelsPerPoint), height: CGFloat(size.maxHeight / pixelsPerPoint))
             .background(Color.hmSurface)
+        return jpeg(view, scale: CGFloat(pixelsPerPoint))
+    }
+
+    @MainActor
+    static func jpeg(_ view: some View, scale: CGFloat) -> Data {
         let renderer = ImageRenderer(content: view)
-        renderer.scale = CGFloat(pixelsPerPoint)
+        renderer.scale = scale
         let data = NSMutableData()
         guard let image = renderer.cgImage,
               let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)
@@ -68,7 +78,10 @@ private actor BrowserSightDemoChannel: BrowserLiveChannel {
         case .unanswered:
             feed.yield(.sight(BrowserSight(phase: .unanswered, site: BrowserSightDemo.site, waited: 30, attempt: 2)))
         case .refused:
-            feed.yield(.sight(BrowserSight(phase: .refused, site: BrowserSightDemo.site)))
+            feed.yield(.sight(BrowserSight(phase: .refused, site: BrowserSightDemo.site, shape: .phone)))
+            show()
+        case .working:
+            feed.yield(.sight(BrowserSight(phase: .shown, site: BrowserSightDemo.site, shape: .phone)))
             show()
         }
     }
@@ -79,11 +92,20 @@ private actor BrowserSightDemoChannel: BrowserLiveChannel {
     }
 
     func send(_ command: BrowserLiveCommand) async throws {
-        guard command == .openAgain else { return }
-        feed.yield(.sight(BrowserSight(phase: .opening, site: BrowserSightDemo.site, slowAfter: 8)))
-        try await Task.sleep(for: .seconds(2))
-        feed.yield(.sight(BrowserSight(phase: .shown, site: BrowserSightDemo.site)))
-        show()
+        switch command {
+        case let .control(mode):
+            feed.yield(.control(mode: mode, secondsLeft: nil, reason: nil))
+            feed.yield(.sight(BrowserSight(phase: .shown, site: BrowserSightDemo.site, shape: .phone, himawariWaits: mode == .takeover)))
+        case let .shape(_, desk):
+            feed.yield(.sight(BrowserSight(phase: .shown, site: BrowserSightDemo.site, shape: desk ? .desk : .phone)))
+        case .openAgain:
+            feed.yield(.sight(BrowserSight(phase: .opening, site: BrowserSightDemo.site, slowAfter: 8)))
+            try await Task.sleep(for: .seconds(2))
+            feed.yield(.sight(BrowserSight(phase: .shown, site: BrowserSightDemo.site, shape: .phone)))
+            show()
+        default:
+            break
+        }
     }
 
     func receive() async throws -> BrowserLiveEvent? {

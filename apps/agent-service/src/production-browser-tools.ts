@@ -9,6 +9,7 @@ import {
   type OutgoingContent,
   OWN_COMPUTER_PLACE,
   OWNER_MAC_PLACE,
+  type OwnerScreenBook,
   type OwnerTimeZoneReader,
   ownerLocalTimestamp,
   PORT_ERROR_CODES,
@@ -38,6 +39,7 @@ import {
   TOOL_BROWSER_PURPOSE,
   TOOL_BROWSER_REASON,
   TOOL_BROWSER_REF,
+  TOOL_BROWSER_SHOW,
   TOOL_BROWSER_SUBMIT,
   TOOL_BROWSER_TEXT,
   TOOL_BROWSER_URL,
@@ -60,6 +62,7 @@ import {
   TOOL_RESULT_BROWSER_ON_PHONE,
   TOOL_RESULT_BROWSER_PAGE_REOPENED,
   TOOL_RESULT_BROWSER_PAGE_TAKEN,
+  TOOL_RESULT_BROWSER_OWNER_CAME,
   TOOL_RESULT_BROWSER_POP_UP,
   TOOL_RESULT_BROWSER_REFUSED,
   TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY,
@@ -143,8 +146,8 @@ const PUBLIC_READ_ACTIONS: readonly ModelAction[] = ["open", "read", "screenshot
 const BROWSER_PROFILES = ["public", "owner"] as const;
 type BrowserProfile = (typeof BROWSER_PROFILES)[number];
 const ARGUMENTS: Readonly<Record<ModelAction, readonly string[]>> = Object.freeze({
-  open: ["action", "browser", "url", "hosts"],
-  read: ["action", "browser", "offset"],
+  open: ["action", "browser", "url", "hosts", "show"],
+  read: ["action", "browser", "offset", "show"],
   click: ["action", "browser", "ref", "file"],
   type: ["action", "browser", "ref", "text", "submit"],
   fill: ["action", "browser", "entries", "card"],
@@ -184,6 +187,7 @@ const DEFAULT_TOTP_PERIOD_SECONDS = 30;
 const HOST_NAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
 const DEFAULT_PORTS = ["443", "80"] as const;
 const CLICK_NEEDS_APPROVAL = "BROWSER_CLICK_NEEDS_APPROVAL";
+const OWNER_IN_CONTROL = "BROWSER_USER_IN_CONTROL";
 const ELEMENT_CHARACTERS = 200;
 const LAST_PAGES_LIMIT = 64;
 const DETAIL_CHARACTERS = 1_500;
@@ -392,6 +396,7 @@ export interface ProductionBrowserToolsOptions {
   readonly now: () => number;
   readonly readLocale?: () => Promise<BrowserLocale | null>;
   readonly timeZone: Pick<OwnerTimeZoneReader, "current">;
+  readonly screen: Pick<OwnerScreenBook, "current">;
   readonly memory?: BrowserMemory;
   readonly vault?: BrowserVault;
   readonly macChrome?: Pick<MacChromeBridge, "connected" | "exec" | "release">;
@@ -484,6 +489,7 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
             description: TOOL_BROWSER_CARD.text,
           },
           key: { type: "string", description: TOOL_BROWSER_KEY.text },
+          show: { type: "boolean", description: TOOL_BROWSER_SHOW.text },
           offset: { type: "integer", minimum: 0, description: TOOL_BROWSER_OFFSET.text },
           file: { type: "string", description: TOOL_BROWSER_FILE.text },
           hosts: {
@@ -999,7 +1005,48 @@ export class ProductionBrowserTools {
   }
 
   run(invocation: RuntimeToolInvocation, hooks: BrowserToolHooks): Promise<BrowserToolResult> {
-    return this.#stopping.run(hooks.signal, () => this.#run(invocation, hooks));
+    return this.#stopping.run(hooks.signal, () =>
+      this.#run(invocation, hooks).catch((error: unknown) => {
+        if (
+          !(error instanceof BrowserToolError) ||
+          error.code !== OWNER_IN_CONTROL ||
+          invocation.arguments["action"] === "hand_over"
+        )
+          throw error;
+        return this.#afterOwner(invocation, error);
+      }),
+    );
+  }
+
+  async #afterOwner(
+    invocation: RuntimeToolInvocation,
+    refused: BrowserToolError,
+  ): Promise<BrowserToolResult> {
+    const target = await this.sessionOf(
+      invocation,
+      browserProfile(invocation, invocation.arguments["action"] as ModelAction),
+      false,
+    ).catch(() => {
+      throw refused;
+    });
+    const deadline = invocation.executionDeadlineAt as string;
+    const response = await this.#exec(
+      { action: "hand_back", ...targetFields(target), ...this.#limits(deadline) },
+      [],
+      deadline,
+    );
+    if (response.inControl || !response.page) throw refused;
+    const key = `${target.profile}:${target.session ?? ""}`;
+    this.#sites.set(key, siteOf(response.page.url)?.host ?? null);
+    this.#rememberPage(key, response.page, "");
+    return {
+      value: {
+        outcome: "handed_back",
+        operatedSeconds: response.operatedSeconds ?? 0,
+        page: response.page,
+        note: TOOL_RESULT_BROWSER_OWNER_CAME.text,
+      },
+    };
   }
 
   async #run(
@@ -1038,6 +1085,7 @@ export class ProductionBrowserTools {
     const request = { ...asked, ...targetFields(target) };
     let sites: readonly string[] = [];
     let extraPorts: readonly string[] = [];
+    if (args["show"] !== undefined && typeof args["show"] !== "boolean") throw invalid("show");
     if (action === "open") {
       const target = siteOf(args["url"]);
       if (!target) throw invalid("url");
@@ -1498,7 +1546,11 @@ export class ProductionBrowserTools {
   }
 
   async #place() {
-    return { locale: await this.#locale(), timeZone: this.#options.timeZone.current() };
+    return {
+      locale: await this.#locale(),
+      timeZone: this.#options.timeZone.current(),
+      screen: this.#options.screen.current(),
+    };
   }
 
   #localTime(at: string): string {
@@ -2227,7 +2279,7 @@ export class ProductionBrowserTools {
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_STEP_FAILED.text, detail, state);
     if (code === "BROWSER_OWNER_STOPPED")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_MAC_STOPPED.text);
-    if (code === "BROWSER_USER_IN_CONTROL")
+    if (code === OWNER_IN_CONTROL)
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_USER_IN_CONTROL.text);
     throw new BrowserToolError(code, TOOL_RESULT_BROWSER_UNAVAILABLE.text, detail, state);
   }
@@ -2242,6 +2294,7 @@ export function createConfiguredBrowserTools(
     | "now"
     | "readLocale"
     | "timeZone"
+    | "screen"
     | "vault"
     | "macChrome"
     | "submissionCheck"

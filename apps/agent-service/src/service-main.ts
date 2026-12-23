@@ -30,6 +30,7 @@ import {
   modelUsagePurpose,
   modelVisibleClassifications,
   OwnerProfileService,
+  OwnerScreenBook,
   OwnerTimeZoneBook,
   type PayloadRef,
   PERCEPTION_CONFIGURATION_DEFAULTS,
@@ -278,6 +279,7 @@ import {
   RULE_REVIEW_MAX_OUTPUT_TOKENS,
 } from "./production-proactive.js";
 import { serveProjectModelRelay } from "./production-project-model-relay.js";
+import { ProductionProjectProgram } from "./production-project-program.js";
 import { ProjectRepository } from "./production-project-repository.js";
 import { ProductionProjectWork } from "./production-project-work.js";
 import { ProductionProjects } from "./production-projects.js";
@@ -1436,6 +1438,7 @@ export async function startTenantRuntime(
     ) {
       throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_MISMATCH);
     }
+    const ownerScreens = new OwnerScreenBook();
     const ownerTimeZone = await OwnerTimeZoneBook.open({
       store: activeRepository.ownerTimeZones(),
       scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
@@ -2693,6 +2696,7 @@ export async function startTenantRuntime(
         onTrouble: (trouble) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...trouble }),
         now: () => Date.parse(clock.now()),
+        screen: ownerScreens,
         timeZone: ownerTimeZone,
         acceptsImages: async (modelRef) => {
           const models = modelComposition?.composition.piModels;
@@ -4679,6 +4683,7 @@ export async function startTenantRuntime(
         clock,
       });
       http = await createProductionHttpComposition({
+        ownerScreens,
         ownerTimeZone,
         actionControl,
         ...(computer?.placeFile ? { computer } : {}),
@@ -4719,6 +4724,16 @@ export async function startTenantRuntime(
         ...(vault ? { vault } : {}),
         ...(browser ? { browserTools: browser } : {}),
         ...(browser && macChrome ? { macChrome } : {}),
+        ...(projects && projectParts
+          ? {
+              projectProgram: new ProductionProjectProgram({
+                ownerId: configuration.ownerId,
+                projects,
+                computers: projectParts.computers,
+                now: () => Date.parse(clock.now()),
+              }),
+            }
+          : {}),
         deviceNotifications: {
           hub: deviceNotificationHub,
           presence: devicePresence,

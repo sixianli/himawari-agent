@@ -37,6 +37,14 @@ import Testing
         #expect(try sent(request) == ["timeZone": "Europe/London", "usedAt": "2027-01-15T08:00:00.250Z"])
     }
 
+    @Test func theReportCarriesTheScreenThePagesWillBeShownOn() async throws {
+        let exchange = RecordingExchange([answer])
+        let reporter = DeviceTimeZoneReporter(api: try api(exchange), inForeground: { true }, zone: { "Europe/London" }, screen: { OwnerScreen(width: 402, height: 688.4, scale: 3, mobile: true) })
+        await reporter.ownerUsedNow().value
+        let body = try JSONSerialization.jsonObject(with: try #require(exchange.requests.first?.httpBody)) as? NSDictionary
+        #expect(body?["screen"] as? NSDictionary == ["width": 402, "height": 688, "scale": 3, "mobile": true])
+    }
+
     @Test func aZoneChangeWhileTheAppIsOpenIsReportedFromTheSystemNotification() async throws {
         let exchange = RecordingExchange([answer])
         let center = NotificationCenter()

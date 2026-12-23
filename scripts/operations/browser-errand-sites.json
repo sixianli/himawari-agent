@@ -2,8 +2,8 @@
   "search": {
     "url": "https://www.wikipedia.org/",
     "box": "^\\S+ Search",
-    "words": "why sunflowers turn to the sun",
-    "result": "^link (Sunflower|Common sunflower|Helianthus|Heliotropism)$"
+    "words": "向日葵花盘",
+    "result": "^link 向日葵$"
   },
   "form": {
     "url": "https://www.selenium.dev/selenium/web/web-form.html",
@@ -38,7 +38,10 @@
   },
   "train": {
     "url": "https://transit.yahoo.co.jp/",
-    "fields": [["^textbox from$", "新宿"], ["^textbox to$", "京都"]],
+    "fields": [
+      ["^textbox 駅、バス停、住所、施設$", "新宿"],
+      ["^textbox 駅、バス停、住所、施設$", "京都", 1]
+    ],
     "found": { "url": "/search/result", "text": "新宿[\\s\\S]*京都[\\s\\S]*円" }
   },
   "signIn": {
@@ -47,6 +50,19 @@
     "shown": "Enter (?<name>\\S+) for the username and (?<word>\\S+) for the password",
     "done": { "url": "/secure$", "text": "Secure Area" }
   },
+  "slider": {
+    "url": "https://jqueryui.com/resources/demos/slider/range.html",
+    "handle": "^clickable $",
+    "value": "value \"\\$(\\d+)",
+    "across": 0.3,
+    "least": 100
+  },
+  "tick": {
+    "url": "https://the-internet.herokuapp.com/checkboxes",
+    "box": "^checkbox $",
+    "ticked": "checkbox \"\" \\(checked\\)\\] checkbox 1"
+  },
+  "long": { "url": "https://the-internet.herokuapp.com/infinite_scroll" },
   "stuck": { "url": "https://the-internet.herokuapp.com/slow_external" },
   "plain": { "url": "https://www.wikipedia.org/", "text": "Wikipedia" }
 }

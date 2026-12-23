@@ -601,7 +601,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(approvals.map(\.status), ["denied"], "the server did not record exactly one denied approval for this step")
     }
 
-    func testTakingOverFromTheHandOverCardZoomsToTheSliderLetsTheOwnerDragItAndHimawariGoesOnAfterGivingItBack() async throws {
+    func testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack() async throws {
         let known = try await backend.approvals()
         let before = Set(known.map(\.id))
         let text = "\(answers.handOverRequest) \(UUID().uuidString.prefix(6))"
@@ -625,11 +625,12 @@ final class EndToEndTests: XCTestCase {
         let page = app.descendants(matching: .any).matching(identifier: "browser.live.page").firstMatch
         guard page.waitForExistence(timeout: 60) else { return XCTFail("the live browser shows no page") }
         try await Task.sleep(for: .seconds(2))
-        attachScreenshot("the live browser zoomed to the slider Himawari pointed at", app: app)
+        attachScreenshot("the live browser with the slider Himawari pointed at", app: app)
         let approvalsWhileDriving = try await backend.approvals().filter { !before.contains($0.id) }
         XCTAssertEqual(approvalsWhileDriving.map(\.status), ["pending"], "taking over approved the card before the owner gave the browser back")
-        let knob = page.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5))
-        let end = page.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5))
+        let row = page.coordinate(withNormalizedOffset: .zero)
+        let knob = row.withOffset(CGVector(dx: page.frame.width * 0.05 + 30, dy: 130))
+        let end = row.withOffset(CGVector(dx: page.frame.width * 0.9, dy: 130))
         knob.press(forDuration: 0.2, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         try await Task.sleep(for: .seconds(2))
         attachScreenshot("the slider dragged across", app: app)
@@ -647,37 +648,36 @@ final class EndToEndTests: XCTestCase {
     }
 
     private func answerWhatThePageOpens(on page: XCUIElement) async throws {
-        let pointsPerPixel = try (page.snapshot().frame.width - 24) / 600
         func tapPage(atRow row: CGFloat) {
-            page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: (row - 450) * pointsPerPixel)).tap()
+            page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: row)).tap()
         }
         let party = app.buttons[answers.bookingParty].firstMatch
         let done = app.buttons.matching(identifier: "browser.live.ask.done").firstMatch
-        tapPage(atRow: 200)
+        tapPage(atRow: 50)
         try await Task.sleep(for: .seconds(3))
         attachScreenshot("nothing opened after a tap on the page's plain text", app: app)
         XCTAssertFalse(party.exists || done.exists || app.alerts.firstMatch.exists, "a tap on plain text opened a menu, a calendar or an alert")
-        tapPage(atRow: 330)
+        tapPage(atRow: 210)
         guard party.waitForExistence(timeout: 20) else { return XCTFail("the page's drop-down did not open as a system menu") }
         try await Task.sleep(for: .seconds(1))
         attachScreenshot("the page's drop-down as a system menu", app: app)
         party.tap()
         XCTAssertTrue(party.waitForNonExistence(timeout: 10), "the menu stayed after a choice")
         try await Task.sleep(for: .seconds(1))
-        tapPage(atRow: 530)
+        tapPage(atRow: 290)
         guard done.waitForExistence(timeout: 20) else { return XCTFail("the page's date box did not open the system calendar") }
         attachScreenshot("the page's date box as the system calendar", app: app)
         done.tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 10), "the calendar stayed after done")
-        tapPage(atRow: 610)
+        tapPage(atRow: 370)
         let library = app.buttons[AppStrings.text("browser.live.ask.library")].firstMatch
         guard library.waitForExistence(timeout: 20) else { return XCTFail("the page's file button did not offer the photo library") }
         XCTAssertTrue(app.buttons[AppStrings.text("browser.live.ask.files")].firstMatch.exists, "the page's file button did not offer Files")
         attachScreenshot("the page's file button as a system menu", app: app)
-        tapPage(atRow: 200)
+        tapPage(atRow: 50)
         XCTAssertTrue(library.waitForNonExistence(timeout: 10), "a tap outside did not close the file menu")
         try await Task.sleep(for: .seconds(1))
-        tapPage(atRow: 680)
+        tapPage(atRow: 450)
         let question = app.alerts.firstMatch
         guard question.waitForExistence(timeout: 20) else { return XCTFail("the page's confirm box did not open as a system alert") }
         XCTAssertTrue(question.staticTexts[answers.bookingQuestion].exists, "the alert does not show what the page asked, with the party and the day the owner chose")

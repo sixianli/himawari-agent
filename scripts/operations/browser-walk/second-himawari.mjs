@@ -9,7 +9,7 @@ const ORIGIN = "https://browser-walk.invalid";
 const WORKER_TOKEN = "worker-process-token";
 const READY = /^(?=.*"component":"agent-service").*"event":"service\.ready".*\}$/mu;
 const STOP_WITHIN_MS = 30_000;
-const KEPT_POLICY = ["version", "memoryLimit", "userComputers", "browser", "freezeThreadPrompts"];
+const KEPT_POLICY = ["version", "memoryLimit", "browser", "freezeThreadPrompts"];
 
 export function walkConfiguration(
   live,
@@ -50,7 +50,7 @@ export function walkConfiguration(
     deadlines: live.deadlines,
     runPolicy: {
       ...kept,
-      userComputers: { ...kept.userComputers, socketPath },
+      userComputers: { socketPath },
       ...(ownerIntentCheck
         ? {
             ownerIntentCheck: {

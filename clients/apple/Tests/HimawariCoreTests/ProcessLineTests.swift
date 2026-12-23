@@ -72,36 +72,29 @@ import Testing
         #expect(ProcessLine.make(records: [step], runStatus: "running").stoppedInBrowser == nil)
     }
 
-    private func browsing(as profile: String, on place: BrowserPlace?) -> [ExecutionRecord] {
-        let at = Date(timeIntervalSince1970: 1_800_000_002)
-        return [
-            ExecutionRecord(id: "o", sequence: 2, itemId: "o", kind: .tool, phase: .started, name: ProcessLine.browserToolName, occurredAt: at, activity: "登上账号", input: #"{"browser":"\#(profile)"}"#),
-            ExecutionRecord(id: "t", sequence: 2, itemId: "o", kind: .status, phase: .updated, name: BrowserPlace.titleRecordName, text: "在你 Mac 上打开 a.jp", occurredAt: at),
+    private func owned(_ phase: ExecutionPhase, place: BrowserPlace?, profile: String = "owner") -> ProcessStep? {
+        let records = [
+            ExecutionRecord(id: "o", sequence: 2, itemId: "o", kind: .tool, phase: phase, name: ProcessLine.browserToolName, occurredAt: Date(timeIntervalSince1970: 1_800_000_002), activity: "登上账号", input: #"{"browser":"\#(profile)","show":true}"#),
+            ExecutionRecord(id: "t", sequence: 2, itemId: "o", kind: .status, phase: .updated, name: BrowserPlace.titleRecordName, text: "在你 Mac 上打开 a.jp", occurredAt: Date(timeIntervalSince1970: 1_800_000_002)),
         ] + [place].compactMap { $0 }.map {
-            ExecutionRecord(id: "p", sequence: 3, itemId: "o", kind: .status, phase: .updated, name: $0.recordName, occurredAt: at)
+            ExecutionRecord(id: "p", sequence: 3, itemId: "o", kind: .status, phase: .updated, name: $0.recordName, occurredAt: Date(timeIntervalSince1970: 1_800_000_003))
         }
+        return ProcessLine.steps(from: records).first
     }
 
-    @Test func aStepOnTheOwnersMacSaysSo() {
-        let step = ProcessLine.steps(from: browsing(as: "owner", on: .ownerMac)).first
-        #expect(step?.isOnOwnerMac == true)
-        #expect(step?.titleOnOwnerMac == "在你 Mac 上打开 a.jp")
-        #expect(ProcessLine.steps(from: browsing(as: "owner", on: .ownComputer)).first?.isOnOwnerMac == false)
+    @Test func aStepOnTheOwnersMacSaysSoAndHasNoPageOnHimawarisComputer() {
+        #expect(owned(.started, place: .ownerMac)?.isOnOwnerMac == true)
+        #expect(owned(.started, place: .ownerMac)?.titleOnOwnerMac == "在你 Mac 上打开 a.jp")
+        #expect(owned(.started, place: .ownerMac)?.hasPageOnHimawarisComputer == false)
+        #expect(owned(.completed, place: .ownerMac)?.hasPageOnHimawarisComputer == false)
     }
 
-    @Test(arguments: ["running", "awaiting_approval"])
-    func thereIsAPageToWatchOnlyOnHimawarisOwnComputer(status: String) {
-        func watched(as profile: String, on place: BrowserPlace?) -> BrowserProfile? {
-            var records = browsing(as: profile, on: place)
-            if status == "awaiting_approval" {
-                records.append(ExecutionRecord(id: "w", sequence: 4, itemId: "o", kind: .tool, phase: .waiting, name: ProcessLine.browserToolName, occurredAt: Date(timeIntervalSince1970: 1_800_000_004), input: #"{"browser":"\#(profile)"}"#))
-            }
-            return ProcessLine.make(records: records, runStatus: status).watchableBrowser
-        }
-        #expect(watched(as: "owner", on: .ownerMac) == nil)
-        #expect(watched(as: "owner", on: nil) == nil)
-        #expect(watched(as: "owner", on: .ownComputer) == .owner)
-        #expect(watched(as: "public", on: nil) == .public)
+    @Test func aStepAsTheOwnerShowsItsPageOnlyOnceItsComputerIsKnown() {
+        #expect(owned(.started, place: nil)?.hasPageOnHimawarisComputer == false)
+        #expect(owned(.started, place: .ownComputer)?.hasPageOnHimawarisComputer == true)
+        #expect(owned(.started, place: .ownComputer)?.isOnOwnerMac == false)
+        #expect(owned(.completed, place: nil)?.hasPageOnHimawarisComputer == true)
+        #expect(owned(.started, place: nil, profile: "public")?.hasPageOnHimawarisComputer == true)
     }
 
     @Test func waitingForAnAnswerKeepsWhichComputerTheStepIsOn() {
