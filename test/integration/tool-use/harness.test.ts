@@ -142,7 +142,7 @@ async function trial(
   const root = await mkdtemp(path.join(tmpdir(), "tool-use-"));
   closers.push(() => rm(root, { recursive: true, force: true }));
   const file = loadToolUseQuestions();
-  const usage = { inputTokens: 0, outputTokens: 0, costMicros: 0, costReported: false };
+  const usage = { inputTokens: 0, outputTokens: 0, costMicros: 0 };
   const result = await runToolUseTrial({
     file,
     question,

@@ -42,7 +42,6 @@ export type {
   ModelDescriptor,
   ModelInvocationEvent,
   ModelInvocationRequest,
-  ModelProviderRouting,
   ModelSecretRequirement,
   RuntimeApprovalWait,
   RuntimeBackgroundCommandNotice,
@@ -153,7 +152,6 @@ export {
   parseJudgment,
   parseJudgmentOfEach,
 } from "./services/judgment-answer.js";
-export { usdCostsEqual, usdCostToMicros } from "./services/model-cost.js";
 export {
   ModelEgress,
   type ModelEgressContext,
