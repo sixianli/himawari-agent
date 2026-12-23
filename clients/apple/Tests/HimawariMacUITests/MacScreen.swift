@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import Foundation
 import SwiftUI
 import Testing
 import Vision
@@ -59,22 +60,7 @@ struct MacScreen {
     }
 
     func words() throws -> [Words] {
-        host.layoutSubtreeIfNeeded()
-        let bitmap = try #require(NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: Int(host.bounds.width) * 2,
-            pixelsHigh: Int(host.bounds.height) * 2,
-            bitsPerSample: 8,
-            samplesPerPixel: 4,
-            hasAlpha: true,
-            isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bytesPerRow: 0,
-            bitsPerPixel: 0
-        ))
-        bitmap.size = host.bounds.size
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        let picture = try #require(bitmap.cgImage)
+        let (picture, shown) = try picture()
         let reading = VNRecognizeTextRequest()
         reading.recognitionLevel = .accurate
         reading.recognitionLanguages = ["en-US", "zh-Hans"]
@@ -83,9 +69,30 @@ struct MacScreen {
         return (reading.results ?? []).compactMap { found in
             guard let text = found.topCandidates(1).first?.string else { return nil }
             let box = found.boundingBox
-            let y = box.midY * host.bounds.height
-            return Words(text: text, center: NSPoint(x: box.midX * host.bounds.width, y: y), start: NSPoint(x: box.minX * host.bounds.width + box.height * host.bounds.height, y: y))
+            let y = box.midY * shown.height
+            return Words(text: text, center: NSPoint(x: box.midX * shown.width, y: y), start: NSPoint(x: box.minX * shown.width + box.height * shown.height, y: y))
         }
+    }
+
+    private func picture() throws -> (CGImage, NSSize) {
+        host.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        if let onScreen = try photographed() { return (onScreen, window.frame.size) }
+        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        return (try #require(bitmap.cgImage), host.bounds.size)
+    }
+
+    private func photographed() throws -> CGImage? {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("mac-screen-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let camera = Process()
+        camera.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        camera.arguments = ["-x", "-o", "-l\(window.windowNumber)", file.path]
+        try camera.run()
+        camera.waitUntilExit()
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        return NSBitmapImageRep(data: data)?.cgImage
     }
 
     func click(_ point: NSPoint) throws {
@@ -147,6 +154,9 @@ struct MacScreen {
     }
 
     func seen() -> String {
+        if let shown = try? picture().0, let png = NSBitmapImageRep(cgImage: shown).representation(using: .png, properties: [:]) {
+            Attachment.record(png, named: "screen.png")
+        }
         let read = ((try? words()) ?? []).map { "\($0.text) (\(Int($0.center.x)), \(Int($0.center.y)))" }
         return (["read from the picture:"] + read + ["named for accessibility:"] + names(under: host, depth: 0)).joined(separator: "\n")
     }
