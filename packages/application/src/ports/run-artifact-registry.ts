@@ -45,6 +45,14 @@ export const RUN_ARTIFACT_KINDS = {
     reader: "等工具时挂起的轮次续跑（runtime-continuation-service）",
     onlyWhileRunning: true,
   },
+  "run-carried-authority": {
+    purpose: "trace",
+    prefix: "run-carried-authority:",
+    retention: "run_log",
+    reader:
+      "停下等人的轮次被新版本接手时记下的上一任执行者（runtime-continuation-service 写，production-runtime-tools 读）",
+    onlyWhileRunning: true,
+  },
   "runtime-tool-intent": {
     purpose: "trace",
     prefix: "runtime-tool-intent:",
@@ -137,6 +145,12 @@ export const RUN_ARTIFACT_KINDS = {
     prefix: "app-code-batch:",
     retention: "run_log",
     reader: "同一轮的应用代码批次计划和放行（apps/agent-service/src/production-app-tools.ts）",
+  },
+  "outbound-content-check": {
+    purpose: "trace",
+    prefix: "outbound-content-check:",
+    retention: "run_log",
+    reader: "同一轮再送出同样的内容时（apps/agent-service/src/production-runtime-tools.ts）",
   },
   "owner-scope-intent": {
     purpose: "trace",

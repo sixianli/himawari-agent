@@ -2,17 +2,14 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
-import {
-  LATEST_MIGRATION_SEQUENCE,
-  openQualifiedDatabase,
-} from "@himawari-agent/persistence-sqlite";
+import { LATEST_MIGRATION_SEQUENCE } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
 import { legacyClassification } from "@himawari-agent/testing";
 import type Database from "better-sqlite3";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 
 export const T0 = "2026-11-01T00:00:00.000Z";
 export const SECRET_BANK_CARD = "6222021234567890123";
@@ -41,9 +38,7 @@ export function newProtector(): EnvelopePayloadProtector {
 
 export async function openSide(suffix: string): Promise<Side> {
   const directory = await mkdtemp(path.join(tmpdir(), "himawari-data-export-"));
-  const databasePath = path.join(directory, "product.sqlite");
-  await copyMigratedDatabase(databasePath);
-  const database = openQualifiedDatabase(databasePath);
+  const database = await openMigratedDatabase(path.join(directory, "product.sqlite"));
   const ownerId = createOwnerId(`owner-export-${suffix}`);
   const agentId = createAgentId(`agent-export-${suffix}`);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);

@@ -43,6 +43,7 @@ import { describe, expect, it } from "vitest";
 import { ProductionPayloadBrokerHandler } from "../../apps/agent-service/src/production-payload-broker-handler.js";
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.js";
 import { createProductionWorkerParentBindingRegistry } from "../../apps/agent-service/src/production-worker-parent-binding-registry.js";
+import { outboundContentGate } from "../../apps/agent-service/test/outbound-content.fixture.js";
 import { createBrokerSandboxExecution } from "../../apps/execution-worker/src/broker-sandbox-execution.js";
 import {
   AGENT_ID,
@@ -289,6 +290,7 @@ describe("SQLite capability invocation authority", () => {
       const results = repository.capabilityInvocationResultPort(OWNER_ID, AGENT_ID);
       return new ProductionRuntimeTools({
         timeZone: fixedTimeZone("UTC"),
+        outboundContent: outboundContentGate(),
         ownerId: OWNER_ID,
         agentId: AGENT_ID,
         capabilities,
@@ -488,6 +490,7 @@ describe("SQLite capability invocation authority", () => {
       const create = () =>
         new ProductionRuntimeTools({
           timeZone: fixedTimeZone("UTC"),
+          outboundContent: outboundContentGate(),
           ownerId: OWNER_ID,
           agentId: AGENT_ID,
           capabilities: registry,

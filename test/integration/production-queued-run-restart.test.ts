@@ -23,6 +23,7 @@ import { expect, it, vi } from "vitest";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.ts";
 import { createProductionWorkerParentBindingRegistry } from "../../apps/agent-service/src/production-worker-parent-binding-registry.ts";
+import { outboundContentGate } from "../../apps/agent-service/test/outbound-content.fixture.ts";
 import { createFauxModelFixture } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
 import { productionSandboxScope } from "../fixtures/production-sandbox-scope.ts";
 import {
@@ -333,6 +334,7 @@ it.each([{ coding: false, scenario: "resume" }])(
       };
       const tools = new ProductionRuntimeTools({
         timeZone: fixedTimeZone("UTC"),
+        outboundContent: outboundContentGate(),
         ...(coding
           ? {
               coding: {

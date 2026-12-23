@@ -149,6 +149,10 @@ class DispatchStub implements RunDispatchPort {
     return this.result;
   }
 
+  async listSetAside() {
+    return [];
+  }
+
   async listClaimable(
     _input: Parameters<RunDispatchPort["listClaimable"]>[0],
   ): ReturnType<RunDispatchPort["listClaimable"]> {

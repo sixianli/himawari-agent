@@ -22,6 +22,7 @@ import {
   SQLITE_MIGRATION_ERROR_CODES,
   SqliteMigrationError,
 } from "../src/index.ts";
+import { databaseBuiltOnce } from "./support/database-built-once.ts";
 
 const temporaryDirectories: string[] = [];
 
@@ -31,13 +32,10 @@ afterEach(async () => {
   );
 });
 
-async function temporaryDatabase() {
+async function openEmptyDatabase() {
   const directory = await mkdtemp(path.join(tmpdir(), "himawari-migration-ids-"));
   temporaryDirectories.push(directory);
-  return {
-    databasePath: path.join(directory, "product.sqlite"),
-    snapshotPath: path.join(directory, "pre-migration.sqlite"),
-  };
+  return openQualifiedDatabase(path.join(directory, "product.sqlite"));
 }
 
 function timestamped(id: string, name: string, sql: string, position: number): MigrationDefinition {
@@ -87,6 +85,17 @@ const second = {
   sql: "CREATE TABLE second_table (id TEXT PRIMARY KEY) STRICT;",
 };
 
+const openWithLegacyMigrations = databaseBuiltOnce("legacy-migrations", async ({ database }) => {
+  const legacy = (await loadBundledMigrations()).slice(0, LEGACY_MIGRATION_COUNT);
+  applyMigrations(database, legacy);
+  return legacy;
+});
+
+async function openLegacyDatabase() {
+  const { database, directory, built: legacy } = await openWithLegacyMigrations();
+  return { database, legacy, snapshotPath: path.join(directory, "pre-migration.sqlite") };
+}
+
 describe("[MIGRATION-IDS] timestamped migrations", () => {
   it("loads the legacy list first and every timestamped file after it", async () => {
     const migrations = await loadBundledMigrations();
@@ -102,11 +111,8 @@ describe("[MIGRATION-IDS] timestamped migrations", () => {
   });
 
   it("records new migrations by id and keeps the legacy rows unchanged", async () => {
-    const { databasePath, snapshotPath } = await temporaryDatabase();
-    const database = openQualifiedDatabase(databasePath);
+    const { database, legacy, snapshotPath } = await openLegacyDatabase();
     try {
-      const legacy = (await loadBundledMigrations()).slice(0, LEGACY_MIGRATION_COUNT);
-      applyMigrations(database, legacy);
       expect(
         database
           .prepare(
@@ -140,11 +146,8 @@ describe("[MIGRATION-IDS] timestamped migrations", () => {
   });
 
   it("refuses a snapshot taken from a different set of migrations", async () => {
-    const { databasePath, snapshotPath } = await temporaryDatabase();
-    const database = openQualifiedDatabase(databasePath);
+    const { database, legacy, snapshotPath } = await openLegacyDatabase();
     try {
-      const legacy = (await loadBundledMigrations()).slice(0, LEGACY_MIGRATION_COUNT);
-      applyMigrations(database, legacy);
       const snapshot = await createVerifiedMigrationSnapshot(database, snapshotPath);
       expect(snapshot.schemaFingerprint).toBe(readSchemaIdentity(database).fingerprint);
       expectMigrationCode(
@@ -163,11 +166,8 @@ describe("[MIGRATION-IDS] timestamped migrations", () => {
   });
 
   it("runs a migration that merges late with a smaller id and reaches the same set", async () => {
-    const { databasePath, snapshotPath } = await temporaryDatabase();
-    const database = openQualifiedDatabase(databasePath);
+    const { database, legacy, snapshotPath } = await openLegacyDatabase();
     try {
-      const legacy = (await loadBundledMigrations()).slice(0, LEGACY_MIGRATION_COUNT);
-      applyMigrations(database, legacy);
       const snapshotOne = await createVerifiedMigrationSnapshot(database, snapshotPath);
       applyMigrations(database, withNew(legacy, [second]), { snapshot: snapshotOne });
       const lateSet = withNew(legacy, [first, second]);
@@ -201,11 +201,8 @@ describe("[MIGRATION-IDS] timestamped migrations", () => {
   });
 
   it("refuses a database that holds a migration this binary does not know", async () => {
-    const { databasePath, snapshotPath } = await temporaryDatabase();
-    const database = openQualifiedDatabase(databasePath);
+    const { database, legacy, snapshotPath } = await openLegacyDatabase();
     try {
-      const legacy = (await loadBundledMigrations()).slice(0, LEGACY_MIGRATION_COUNT);
-      applyMigrations(database, legacy);
       const snapshot = await createVerifiedMigrationSnapshot(database, snapshotPath);
       applyMigrations(database, withNew(legacy, [first, second]), { snapshot });
       database
@@ -221,11 +218,8 @@ describe("[MIGRATION-IDS] timestamped migrations", () => {
   });
 
   it("refuses a writer whose count matches but whose migration set differs", async () => {
-    const { databasePath, snapshotPath } = await temporaryDatabase();
-    const database = openQualifiedDatabase(databasePath);
+    const { database, legacy, snapshotPath } = await openLegacyDatabase();
     try {
-      const legacy = (await loadBundledMigrations()).slice(0, LEGACY_MIGRATION_COUNT);
-      applyMigrations(database, legacy);
       const snapshot = await createVerifiedMigrationSnapshot(database, snapshotPath);
       const applied = withNew(legacy, [first]);
       applyMigrations(database, applied, { snapshot });
@@ -238,8 +232,7 @@ describe("[MIGRATION-IDS] timestamped migrations", () => {
   });
 
   it("rejects duplicate or out-of-order timestamped definitions", async () => {
-    const { databasePath } = await temporaryDatabase();
-    const database = openQualifiedDatabase(databasePath);
+    const database = await openEmptyDatabase();
     try {
       const legacy = (await loadBundledMigrations()).slice(0, LEGACY_MIGRATION_COUNT);
       const duplicate = [
@@ -292,21 +285,18 @@ describe("[MIGRATION-IDS] timestamped migrations", () => {
   });
 
   it("writes nothing when the snapshot is missing and a new migration is waiting", async () => {
-    const { databasePath } = await temporaryDatabase();
-    const database = openQualifiedDatabase(databasePath);
+    const { database, legacy } = await openLegacyDatabase();
     try {
-      const legacy = (await loadBundledMigrations()).slice(0, LEGACY_MIGRATION_COUNT);
-      applyMigrations(database, legacy);
       database.exec("DROP INDEX schema_migration_ledger_migration_id");
       database.exec("ALTER TABLE schema_migration_ledger DROP COLUMN migration_id");
       database.pragma("wal_checkpoint(TRUNCATE)");
-      const before = await readFile(databasePath);
+      const before = await readFile(database.name);
       expectMigrationCode(
         () => applyMigrations(database, withNew(legacy, [first])),
         SQLITE_MIGRATION_ERROR_CODES.SNAPSHOT_REQUIRED,
       );
       database.pragma("wal_checkpoint(TRUNCATE)");
-      expect((await readFile(databasePath)).equals(before)).toBe(true);
+      expect((await readFile(database.name)).equals(before)).toBe(true);
       expect(
         database
           .prepare(
@@ -320,21 +310,18 @@ describe("[MIGRATION-IDS] timestamped migrations", () => {
   });
 
   it("does not add the id column to an old database while nothing is waiting", async () => {
-    const { databasePath } = await temporaryDatabase();
-    const database = openQualifiedDatabase(databasePath);
+    const { database, legacy } = await openLegacyDatabase();
     try {
-      const legacy = (await loadBundledMigrations()).slice(0, LEGACY_MIGRATION_COUNT);
-      applyMigrations(database, legacy);
       database.exec("DROP INDEX schema_migration_ledger_migration_id");
       database.exec("ALTER TABLE schema_migration_ledger DROP COLUMN migration_id");
       database.pragma("wal_checkpoint(TRUNCATE)");
-      const before = await readFile(databasePath);
+      const before = await readFile(database.name);
       expect(applyMigrations(database, legacy)).toEqual({
         appliedSequences: [],
         currentSequence: LEGACY_MIGRATION_COUNT,
       });
       database.pragma("wal_checkpoint(TRUNCATE)");
-      expect((await readFile(databasePath)).equals(before)).toBe(true);
+      expect((await readFile(database.name)).equals(before)).toBe(true);
       expect(readSchemaIdentity(database).ids.at(-1)).toBe(
         String(LEGACY_MIGRATION_COUNT).padStart(4, "0"),
       );

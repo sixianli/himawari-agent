@@ -1,0 +1,39 @@
+import XCTest
+
+@MainActor
+final class ChatRowHeightTests: XCTestCase {
+    override func setUp() async throws {
+        continueAfterFailure = true
+    }
+
+    func testNoRowCoversAnotherWhileAnswersAreWrittenRoundAfterRound() {
+        rounds("plain") { _, _ in }
+    }
+
+    func testNoRowCoversAnotherWhileTheListIsDraggedDuringAnswers() {
+        rounds("dragged") { app, turn in
+            let list = app.collectionViews["chat.transcript"].firstMatch
+            if turn % 3 == 2 { list.swipeDown(velocity: .slow) } else { list.swipeUp(velocity: .fast) }
+        }
+    }
+
+    private func rounds(_ name: String, disturb: (XCUIApplication, Int) -> Void) {
+        let app = DemoApp.launch("motion-chat-rounds", arguments: ["-himawari.chat.heights", "1"])
+        let probe = app.descendants(matching: .any)["chat.transcript.heights"].firstMatch
+        XCTAssertTrue(probe.waitForExistence(timeout: 15), "the chat does not report its row heights")
+        let end = Date().addingTimeInterval(45)
+        var turn = 0
+        var report = ""
+        while Date() < end, !report.contains("STUCK") {
+            Thread.sleep(forTimeInterval: 3)
+            disturb(app, turn)
+            turn += 1
+            report = (probe.value as? String) ?? ""
+        }
+        attachScreenshot("rows-\(name)", app: app)
+        print("UI_ROW_HEIGHTS \(name) \(report.replacingOccurrences(of: "\n", with: " | "))")
+        XCTAssertFalse(report.contains("STUCK"), "a row stayed shorter than what it draws, or over another row: \(report.prefix(6000))")
+        let changes = report.components(separatedBy: "changes=").last.flatMap { Int($0.prefix { $0.isNumber }) } ?? 0
+        XCTAssertGreaterThan(changes, 12, "too few rounds were played to say anything: \(report.prefix(300))")
+    }
+}

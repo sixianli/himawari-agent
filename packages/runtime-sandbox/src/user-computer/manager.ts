@@ -13,6 +13,7 @@ import {
 } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import path from "node:path";
+import type { Duplex } from "node:stream";
 import { REJECTED_PATH_COMPONENT_PREFIX } from "@himawari-agent/execution-contracts";
 import { type DockerCommand, dockerCli } from "../execution-backend/docker-command.ts";
 import type { ProjectComputersConfig, UserComputerConfig } from "./config.ts";
@@ -29,6 +30,7 @@ import {
   hostFreeDiskBytes,
   returnFreedSpace,
 } from "./disk-room.ts";
+import { connectToProgram, join } from "./door.ts";
 import {
   applyPendingChange,
   type DraftPaths,
@@ -93,6 +95,8 @@ import {
   type UserComputerAttachInput,
   type UserComputerCommandRef,
   type UserComputerCommands,
+  type UserComputerDoorInput,
+  type UserComputerDoors,
   type UserComputerDraftApplyResult,
   type UserComputerDraftFile,
   type UserComputerDraftInput,
@@ -145,11 +149,11 @@ const DRAFT_KEY_MARK = "-draft-";
 const WATCH_LIMIT_MS = 86_400_000;
 const SYSTEM_COPY_MS = 10 * 60 * 1000;
 const LOCAL_ADDRESSES = "localhost,127.0.0.1,::1";
-const LINE_ENVIRONMENT = Object.freeze({
+const DIRECT_ENVIRONMENT = Object.freeze({
   NO_PROXY: LOCAL_ADDRESSES,
   no_proxy: LOCAL_ADDRESSES,
-  NODE_USE_ENV_PROXY: "1",
 });
+const LINE_ENVIRONMENT = Object.freeze({ NODE_USE_ENV_PROXY: "1" });
 const LIVE_PROFILES = new Set(["owner", "public"]);
 
 async function dropHostReservedEntries(workspace: string): Promise<void> {
@@ -256,6 +260,9 @@ interface Inspected {
   readonly Id: string;
   readonly State: { readonly Running: boolean };
   readonly Config: { readonly Labels: Record<string, string> | null };
+  readonly NetworkSettings?: {
+    readonly Networks?: Record<string, { readonly IPAddress?: string }>;
+  };
 }
 
 export interface UserComputerManagerOptions {
@@ -265,7 +272,7 @@ export interface UserComputerManagerOptions {
   readonly firewall?: ComputerFirewall;
 }
 
-function liveRequest(input: UserComputerLiveInput): Omit<UserComputerLiveInput, "ownerId"> {
+export function liveRequest(input: UserComputerLiveInput): Omit<UserComputerLiveInput, "ownerId"> {
   if (typeof input.ownerId !== "string" || input.ownerId.trim() === "")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "ownerId");
   if (!LIVE_PROFILES.has(input.profile))
@@ -328,7 +335,8 @@ export class UserComputerManager
     UserComputerLiveViews,
     UserComputerDrafts,
     UserComputerCommands,
-    UserComputerProjects
+    UserComputerProjects,
+    UserComputerDoors
 {
   private readonly config: UserComputerConfig;
   private readonly docker: DockerCommand;
@@ -596,6 +604,41 @@ export class UserComputerManager
   private lineTarget(line: ProjectLine): ComputerTarget {
     const key = projectLineKey(computerOwnerKey(line.ownerId), line.project, line.line);
     return { key, networkKey: key, home: null, line };
+  }
+
+  async door(input: UserComputerDoorInput, stream: Duplex): Promise<void> {
+    if (this.closed) throw new UserComputerError("COMPUTER_UNAVAILABLE", "电脑管理已关闭");
+    const { ownerId, project, line, port } = input;
+    const target = this.projectLine({ ownerId, project, line });
+    if (!Number.isInteger(port) || port < 1 || port > 65_535)
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "port");
+    const names = computerNames(target.key);
+    const entry = this.entry(target.key);
+    entry.activeCalls++;
+    entry.lastActivityMs = this.now();
+    try {
+      const container = await this.inspect(names.container);
+      if (!container?.State.Running)
+        throw new UserComputerError("COMPUTER_PROGRAM_NOT_RUNNING", "电脑在休眠");
+      if (!entry.egress)
+        await this.withLock(entry, () =>
+          this.ensureRunning(target, entry, this.now() + this.config.commandTimeoutMs, null),
+        );
+      const address = Object.values(container.NetworkSettings?.Networks ?? {})
+        .map(({ IPAddress }) => IPAddress)
+        .find(Boolean);
+      if (!address) throw new UserComputerError("COMPUTER_UNAVAILABLE", "电脑没有网络地址");
+      const program = await connectToProgram(address, port, this.config.commandTimeoutMs);
+      if (stream.destroyed) {
+        program.destroy();
+        return;
+      }
+      stream.write(`${JSON.stringify({ ok: true, result: {} })}\n`);
+      await join(stream, program);
+    } finally {
+      entry.activeCalls--;
+      entry.lastActivityMs = this.now();
+    }
   }
 
   async live(input: UserComputerLiveInput, stream: UserComputerLiveStream): Promise<void> {
@@ -2054,7 +2097,8 @@ export class UserComputerManager
         HTTPS_PROXY: proxyUrl,
         http_proxy: proxyUrl,
         https_proxy: proxyUrl,
-        ...(input.project ? LINE_ENVIRONMENT : { NO_PROXY: "", no_proxy: "" }),
+        ...DIRECT_ENVIRONMENT,
+        ...(input.project ? LINE_ENVIRONMENT : {}),
       },
       argv: keptId
         ? startKeptCommand({

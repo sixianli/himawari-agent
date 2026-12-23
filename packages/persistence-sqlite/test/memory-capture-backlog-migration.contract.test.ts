@@ -1,24 +1,18 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   applyMigrations,
   createVerifiedMigrationSnapshot,
   loadBundledMigrations,
-  openQualifiedDatabase,
+  type openQualifiedDatabase,
 } from "../src/index.ts";
+import { databaseBuiltOnce } from "./support/database-built-once.ts";
 
-const directories: string[] = [];
 const T0 = "2026-11-01T00:00:00.000Z";
 const T1 = "2026-11-02T00:00:00.000Z";
 const OWNER = "owner-capture-backlog";
 const AGENT = "agent-capture-backlog";
-
-afterEach(async () => {
-  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
-});
 
 const LEDGER_TABLES = [
   "decision_ledger",
@@ -90,10 +84,7 @@ function seedLedger(database: Database) {
     .run();
 }
 
-async function openMigrated() {
-  const directory = await mkdtemp(path.join(tmpdir(), "himawari-capture-backlog-"));
-  directories.push(directory);
-  const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+const openTemplate = databaseBuiltOnce("capture-backlog", async ({ database, directory }) => {
   const migrations = await loadBundledMigrations();
   const sequence = migrations.findIndex(({ name }) => name === "memory_capture_backlog");
   expect(sequence).toBeGreaterThan(0);
@@ -124,7 +115,12 @@ async function openMigrated() {
       path.join(directory, "later-snapshot.sqlite"),
     ),
   });
-  return { database, before, afterRebuild };
+  return { before, afterRebuild };
+});
+
+async function openMigrated() {
+  const { database, built } = await openTemplate();
+  return { database, ...built };
 }
 
 function insertCaptureDecision(database: Database, id: string, outcome: string) {

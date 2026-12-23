@@ -59,6 +59,7 @@ import {
   SqliteGovernedDeletionAdapter,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   BrowserTextPayloadReader,
   EnvelopePayloadProtector,
@@ -79,7 +80,6 @@ import type { MemoryWorkRequest } from "../../apps/agent-service/src/production-
 import { ProductionRecallCitations } from "../../apps/agent-service/src/production-recall-citations.js";
 import { ProductionRunDispatcher } from "../../apps/agent-service/src/production-run-dispatcher.js";
 import { createProductionRunReconciler } from "../../apps/agent-service/src/production-run-reconciler.js";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", (execution) => {
@@ -652,11 +652,12 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     const wrapDispatch = (dispatch: RunDispatchPort): RunDispatchPort => ({
       listClaimable: async (input) => {
         const candidates = await dispatch.listClaimable(input);
-        listed += 1;
+        if (input.needsRoom) listed += 1;
         if (listed === 2) releaseLists();
         await listsReady;
         return candidates;
       },
+      listSetAside: (input) => dispatch.listSetAside(input),
       listReconciliationRequired: (input) => dispatch.listReconciliationRequired(input),
       claim: (input) => dispatch.claim(input),
       renew: (input) => dispatch.renew(input),

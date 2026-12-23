@@ -2031,6 +2031,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       type: "runtime.failed",
       runId: request.runId,
       errorCode: "PI_RUNTIME_ERROR",
+      causeCode: "RUNTIME_PROJECTION_INVALID_USER_CONTENT",
       occurredAt: NOW,
     });
   });
@@ -2441,6 +2442,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       type: "runtime.failed",
       runId: request.runId,
       errorCode: "PI_UNKNOWN_EVENT_TYPE",
+      causeCode: "PI_UNKNOWN_EVENT_TYPE",
       occurredAt: NOW,
     });
   });
@@ -5702,6 +5704,103 @@ it("puts the owner's added words into the running answer before its next model c
   expect(tools.delivered).toEqual([true, false]);
 });
 
+class StepEndRuntimeTools extends RecordingRuntimeTools {
+  readonly waiting: string[] = [];
+  readonly answering: boolean[] = [];
+  closed = 0;
+
+  followStepEnds() {
+    return {
+      take: async () =>
+        this.waiting
+          .splice(0)
+          .map((modelContent, index) => ({ ref: `owner-follow-up:${index}`, modelContent })),
+      answering: (now: boolean) => {
+        this.answering.push(now);
+      },
+      close: () => {
+        this.closed += 1;
+      },
+    };
+  }
+}
+
+async function runWithStepEnds(
+  model: Awaited<ReturnType<typeof createFauxModelFixture>>,
+  tools: StepEndRuntimeTools,
+) {
+  const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
+    egress: testModelEgress(),
+    projection: new RecordingProjection(),
+    tools,
+    models: model.models,
+    cwd: process.cwd(),
+    now: () => new Date().toISOString(),
+    admission: async (scope) => allowAdmission(scope),
+    logicalSlot: (_request, ordinal) => `step-end:${ordinal}`,
+  });
+  return collect(
+    adapter.run({
+      ...request,
+      modelRef: model.descriptor.ref,
+      executionDeadlineAt: new Date(Date.now() + 60_000).toISOString(),
+    }),
+  );
+}
+
+it("[ADR-0395] picks up what the owner said during a tool step when that step ends, before the next model call", async () => {
+  const model = await createFauxModelFixture("只找周六开门的", {
+    name: "restaurant_search",
+    id: "clinic-step-end",
+    arguments: { query: "牙科诊所" },
+  });
+  const tools = new StepEndRuntimeTools();
+  tools.execute.mockImplementation(async () => {
+    tools.waiting.push("只要周六开门的");
+    return {
+      outcome: "succeeded" as const,
+      resultRef: "payload-clinics",
+      errorCode: null,
+      externalActionId: null,
+      modelContent: "三家诊所",
+    };
+  });
+  const events = await runWithStepEnds(model, tools);
+  expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
+  expect(tools.execute).toHaveBeenCalledTimes(1);
+  expect(model.observed).toHaveLength(2);
+  expect(messageText(model.observed.at(0))).not.toContain("只要周六开门的");
+  expect(messageText(model.observed.at(-1))).toContain("只要周六开门的");
+  expect(tools.waiting).toEqual([]);
+  expect(tools.answering.at(-1)).toBe(false);
+  expect(tools.closed).toBe(1);
+});
+
+it("[ADR-0395] says it is writing the answer while it does, and answers what the owner added right after", async () => {
+  const tools = new StepEndRuntimeTools();
+  const model = await createFauxModelFixture("三家诊所里……", undefined, [], ["周六开门的是第二家"]);
+  const note = tools.answering.push.bind(tools.answering);
+  tools.answering.push = (now) => {
+    if (now && !tools.answering.includes(true)) tools.waiting.push("只要周六开门的");
+    return note(now);
+  };
+  const events = await runWithStepEnds(model, tools);
+  expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
+  expect(tools.answering).toContain(true);
+  expect(model.observed).toHaveLength(2);
+  expect(messageText(model.observed.at(-1))).toContain("三家诊所里");
+  expect(messageText(model.observed.at(-1))).toContain("只要周六开门的");
+  expect(tools.closed).toBe(1);
+});
+
+it("REVERSE: [ADR-0395] a round nobody adds to makes no extra model call", async () => {
+  const model = await createFauxModelFixture("好的");
+  const tools = new StepEndRuntimeTools();
+  await runWithStepEnds(model, tools);
+  expect(model.observed).toHaveLength(1);
+});
+
 it("hands a photo the owner adds while the answer is running to the next model call as an image", async () => {
   const model = await createFauxModelFixture("这是东京", {
     name: "restaurant_search",
@@ -6061,7 +6160,9 @@ it.each([
   { offered: "one more tool", pinned: true, end: "runtime.completed" },
   { offered: "one more tool", pinned: false, end: "runtime.failed" },
   { offered: "no waiting tool", pinned: true, end: "runtime.failed" },
+  { offered: "another price list", pinned: true, end: "runtime.completed" },
   { offered: "another model", pinned: true, end: "runtime.failed" },
+  { offered: "another disclosure", pinned: true, end: "runtime.failed" },
 ])(
   "[ADR-0351] a round paused with its prompt pinned ($pinned) resumes on a release that offers $offered: $end",
   async ({ offered, pinned, end }) => {
@@ -6123,18 +6224,24 @@ it.each([
         const binding = await model.models.resolve(...asked);
         return {
           ...binding,
-          descriptor: { ...model.descriptor, version: "another" } as ModelDescriptor,
+          descriptor: {
+            ...model.descriptor,
+            ...(offered === "another model" ? { model: "another" } : {}),
+            ...(offered === "another price list" ? { version: "another", priority: 99 } : {}),
+            ...(offered === "another disclosure" ? { disclosure: "external_remote" } : {}),
+          } as ModelDescriptor,
         };
       },
     };
     const resumed = await collect(
-      create(offered === "another model" ? next : undefined).run({
+      create(offered.startsWith("another") ? next : undefined).run({
         ...input,
         continuationRef: paused.continuationRef,
       }),
     );
     expect(resumed.at(-1)?.type).toBe(end);
-    if (end === "runtime.failed") expect(resumed).toHaveLength(1);
+    if (end === "runtime.failed")
+      expect(resumed).toMatchObject([{ causeCode: "RUNTIME_CONTINUATION_BINDING_CHANGED" }]);
     expect(tools.execute).toHaveBeenCalledTimes(end === "runtime.completed" ? 1 : 0);
   },
 );

@@ -208,6 +208,7 @@ extension Color {
     public static var hmFill: Color { DesignTokens.Colors.fill.color }
     public static var hmFillStrong: Color { DesignTokens.Colors.fill2.color }
     public static var hmDanger: Color { DesignTokens.Colors.danger.color }
+    public static var hmCaution: Color { DesignTokens.Colors.caution.color }
     public static var hmWarning: Color { .orange }
     public static var hmSeparator: Color { DesignTokens.Colors.separator.color }
     public static var hmGlow: Color { DesignTokens.Colors.glow.color }

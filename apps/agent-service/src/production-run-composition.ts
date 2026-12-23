@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type AgentRuntimePort,
-  activeHandoverPause,
   type ClockPort,
   type ContextConversationRecallPort,
   ContextFormationService,
@@ -10,6 +9,8 @@ import {
   type ExecutionLiveFeed,
   type IdGeneratorPort,
   type IncrementalMemoryProductPort,
+  isEarlierAuthority,
+  latestRunStop,
   type MemoryPort,
   type ModelEgress,
   type ModelInvocationAdmissionDescriptor,
@@ -33,6 +34,7 @@ import {
   ThreadPromptBundleService,
   type ToolRefusalConfiguration,
   type TraceStorePort,
+  toolPlaceRecorder,
   type WorkerRunPort,
 } from "@himawari-agent/application";
 import { canonicalAuthorizationSnapshot } from "@himawari-agent/application/action-intent-snapshot";
@@ -330,6 +332,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
     { record: "trace.record" },
   );
   const recallCitations = new ProductionRecallCitations((input) => trace.record(input));
+  const markToolPlace = toolPlaceRecorder({
+    trace: repository.traceStore(),
+    record: (input) => trace.record(input),
+  });
   const memory: Pick<MemoryPort, "search"> = {
     search: async (request) => {
       const found = await timings.measure(request.runId, "memory.search", () =>
@@ -504,14 +510,17 @@ export function createProductionRunComposition(options: ProductionRunComposition
         );
       }
       const saved = await checkpoints.read(request.runId);
-      const pause = activeHandoverPause(saved?.checkpoint);
-      if (pause)
-        return (
-          pause.continuationRef === ref &&
-          canonicalAuthorizationSnapshot(previousAuthority) ===
-            canonicalAuthorizationSnapshot(pause.authority)
-        );
       const recovery = saved?.queuedToolBatch;
+      const stop = latestRunStop(saved?.checkpoint);
+      if (stop && (stop.kind === "runtime.handover_paused" || !recovery))
+        return (
+          stop.continuationRef === ref &&
+          (stop.authority === null
+            ? previousAuthority.deploymentId === request.executionLease.deploymentId &&
+              isEarlierAuthority(previousAuthority, request.executionLease)
+            : canonicalAuthorizationSnapshot(previousAuthority) ===
+              canonicalAuthorizationSnapshot(stop.authority))
+        );
       if (
         !recovery ||
         recovery.continuationRef !== ref ||
@@ -679,7 +688,12 @@ export function createProductionRunComposition(options: ProductionRunComposition
     cacheKeepalive: {
       turnStarted: (request) => cacheKeepalive.turnStarted(request),
       keptWarmUntil: (request) => cacheKeepalive.keptWarmUntil(request),
-      remember: (request, snapshot): Promise<void> => cacheKeepalive.remember(request, snapshot),
+      remember: async (request, snapshot): Promise<void> => {
+        const { ownerId, agentId, runId } = request;
+        const threads = repository.threadRepository();
+        const aside = await threads.listSetAside({ ownerId, agentId, runIds: [runId] });
+        if (aside.length === 0) await cacheKeepalive.remember(request, snapshot);
+      },
       onFailure: cacheKeepaliveFailure,
     },
     ...(options.onCompactionSummaryRequest
@@ -1153,7 +1167,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
     clock,
     executionLeaseDurationMs: 30_000,
     maximumRunsPerPump: configuration.concurrency.totalRuns,
-    ...(options.projects ? { projectLinesHaveOwnRoom: true } : {}),
     onCapacityFreed: () => {
       loopRef?.wakeup();
     },
@@ -1194,5 +1207,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
     background,
     cacheKeepalive,
     inspectToolResultRecovery,
+    markToolPlace,
   });
 }

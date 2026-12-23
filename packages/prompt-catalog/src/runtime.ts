@@ -143,6 +143,66 @@ export const CHAT_MEMORY_CHANGE_REMOVED = templatePrompt({
   ],
 });
 
+export const BACKGROUND_JOBS_HEADER = fixedPrompt({
+  id: "chat.turn.background-jobs-header",
+  purpose: "还在后台做的事的清单开头：说明它们自己会做完，别重做（ADR 0395 决定 5）",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "下面几件事让到了后台，自己接着做，做完结果会自己回到这个对话里。别重做，也别当成没做成；上文里它们没有结果的那一步，正在后台继续。用户问起时照这里说。",
+});
+
+export const BACKGROUND_JOB_WORKING = templatePrompt({
+  id: "chat.turn.background-job-working",
+  purpose: "后台清单里还在做的一件",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("- 还在做："), slot("question")],
+});
+
+export const BACKGROUND_JOB_WAITING = templatePrompt({
+  id: "chat.turn.background-job-waiting",
+  purpose: "后台清单里停下来等用户同意的一件",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("- 停在等用户同意那一步："), slot("question")],
+});
+
+export const BACKGROUND_JOB_FAILED = templatePrompt({
+  id: "chat.turn.background-job-failed",
+  purpose: "后台清单里没做成的一件",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("- 没做成，已经停了："), slot("question")],
+});
+
+export const BACKGROUND_JOB_WITHOUT_QUESTION = fixedPrompt({
+  id: "chat.turn.background-job-without-question",
+  purpose: "后台那件不是用户一句话引起的时候，代替原话的说法",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "（自动来的事，例如邮件或到点的提醒，不是用户说的话）",
+});
+
+export const BACKGROUND_JOB_RESULT = templatePrompt({
+  id: "chat.background-job-result",
+  purpose: "让到后台的事做完以后，把结果和用户当时的原话加在历史最后（ADR 0395 决定 7）",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  segments: [
+    text("<background_result>用户当时说："),
+    slot("question"),
+    text("\n这件事让到后台做，后来做完了，你已经把下面的结果告诉用户：\n"),
+    slot("result"),
+    text("</background_result>"),
+  ],
+});
+
 export const CHAT_TURN_ABORTED = fixedPrompt({
   id: "chat.turn-aborted",
   purpose: "上一轮被主人打断时追加的说明",
@@ -452,6 +512,20 @@ export const RECALLED_CONVERSATIONS_CLEARED = templatePrompt({
     text("[这一轮自动找回的以前对话原话已从上下文清理，当时找回的是："),
     slot("turns"),
     text("。需要原话时用 conversation_open 传对话编号和序号再打开]"),
+  ],
+});
+
+export const RECALLED_LINES_ALREADY_ATTACHED = templatePrompt({
+  id: "runtime.recalled-lines-already-attached.note",
+  purpose:
+    "自动找回的以前对话里，有几句前面几轮已经附过、还留在上下文里时，用这一行代替原话：写明在同一个对话的哪一段里（ADR 0361 决定 1）",
+  usedBy: ["packages/runtime-pi/src/turn-material.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("[这里的原话前面已经附过，在同一对话编号的“序号 "),
+    slot("sequence"),
+    text("”那段，不再重复]"),
   ],
 });
 

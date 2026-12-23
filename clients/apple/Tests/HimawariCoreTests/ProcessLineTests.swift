@@ -55,6 +55,75 @@ import Testing
         }
     }
 
+    private func browsing(_ activity: String, tool: String = ProcessLine.browserToolName) -> ExecutionRecord {
+        ExecutionRecord(id: "b", sequence: 2, itemId: "b", kind: .tool, phase: .started, name: tool, occurredAt: Date(timeIntervalSince1970: 1_800_000_002), activity: activity, input: #"{"browser":"public"}"#)
+    }
+
+    @Test func aStopInTheBrowserKeepsTheStepItStoppedAt() {
+        let looked = record(1, "a", .completed, at: 0, activity: "正在看日历", icon: "calendar")
+        #expect(ProcessLine.make(records: [looked, browsing("选 12 月 29 日")], runStatus: "cancelled").stoppedInBrowser?.title == "选 12 月 29 日")
+    }
+
+    @Test func aStopOutsideTheBrowserOrAnotherEndingNamesNoBrowserStep() {
+        let step = browsing("选 12 月 29 日")
+        #expect(ProcessLine.make(records: [browsing("写文件", tool: "write")], runStatus: "cancelled").stoppedInBrowser == nil)
+        #expect(ProcessLine.make(records: [], runStatus: "cancelled").stoppedInBrowser == nil)
+        #expect(ProcessLine.make(records: [step], runStatus: "completed").stoppedInBrowser == nil)
+        #expect(ProcessLine.make(records: [step], runStatus: "running").stoppedInBrowser == nil)
+    }
+
+    private func browsing(as profile: String, on place: BrowserPlace?) -> [ExecutionRecord] {
+        let at = Date(timeIntervalSince1970: 1_800_000_002)
+        return [
+            ExecutionRecord(id: "o", sequence: 2, itemId: "o", kind: .tool, phase: .started, name: ProcessLine.browserToolName, occurredAt: at, activity: "登上账号", input: #"{"browser":"\#(profile)"}"#),
+            ExecutionRecord(id: "t", sequence: 2, itemId: "o", kind: .status, phase: .updated, name: BrowserPlace.titleRecordName, text: "在你 Mac 上打开 a.jp", occurredAt: at),
+        ] + [place].compactMap { $0 }.map {
+            ExecutionRecord(id: "p", sequence: 3, itemId: "o", kind: .status, phase: .updated, name: $0.recordName, occurredAt: at)
+        }
+    }
+
+    @Test func aStepOnTheOwnersMacSaysSo() {
+        let step = ProcessLine.steps(from: browsing(as: "owner", on: .ownerMac)).first
+        #expect(step?.isOnOwnerMac == true)
+        #expect(step?.titleOnOwnerMac == "在你 Mac 上打开 a.jp")
+        #expect(ProcessLine.steps(from: browsing(as: "owner", on: .ownComputer)).first?.isOnOwnerMac == false)
+    }
+
+    @Test(arguments: ["running", "awaiting_approval"])
+    func thereIsAPageToWatchOnlyOnHimawarisOwnComputer(status: String) {
+        func watched(as profile: String, on place: BrowserPlace?) -> BrowserProfile? {
+            var records = browsing(as: profile, on: place)
+            if status == "awaiting_approval" {
+                records.append(ExecutionRecord(id: "w", sequence: 4, itemId: "o", kind: .tool, phase: .waiting, name: ProcessLine.browserToolName, occurredAt: Date(timeIntervalSince1970: 1_800_000_004), input: #"{"browser":"\#(profile)"}"#))
+            }
+            return ProcessLine.make(records: records, runStatus: status).watchableBrowser
+        }
+        #expect(watched(as: "owner", on: .ownerMac) == nil)
+        #expect(watched(as: "owner", on: nil) == nil)
+        #expect(watched(as: "owner", on: .ownComputer) == .owner)
+        #expect(watched(as: "public", on: nil) == .public)
+    }
+
+    @Test func waitingForAnAnswerKeepsWhichComputerTheStepIsOn() {
+        let records = [
+            ExecutionRecord(id: "o", sequence: 1, itemId: "o", kind: .tool, phase: .started, name: ProcessLine.browserToolName, occurredAt: Date(timeIntervalSince1970: 1_800_000_002), activity: "登上账号", input: #"{"browser":"owner"}"#),
+            marker(2, BrowserPlace.ownerMac.recordName),
+            ExecutionRecord(id: "w", sequence: 3, itemId: "w", kind: .status, phase: .waiting, name: "runtime.suspended", occurredAt: Date(timeIntervalSince1970: 1_800_000_004)),
+        ]
+        guard case let .waiting(step) = ProcessLine.make(records: records, runStatus: "awaiting_approval") else {
+            Issue.record("the step is not waiting")
+            return
+        }
+        #expect(step.title == "登上账号")
+        #expect(step.isOnOwnerMac == false)
+        let mine = records.map { $0.kind == .status && $0.phase == .updated ? ExecutionRecord(id: $0.id, sequence: $0.sequence, itemId: "o", kind: $0.kind, phase: $0.phase, name: $0.name, occurredAt: $0.occurredAt) : $0 }
+        guard case let .waiting(onMac) = ProcessLine.make(records: mine, runStatus: "awaiting_approval") else {
+            Issue.record("the step is not waiting")
+            return
+        }
+        #expect(onMac.isOnOwnerMac)
+    }
+
     private func marker(_ sequence: Int, _ name: String, phase: ExecutionPhase = .updated) -> ExecutionRecord {
         ExecutionRecord(id: "m\(sequence)", sequence: sequence, itemId: "m\(sequence)", kind: .status, phase: phase, name: name, occurredAt: Date(timeIntervalSince1970: 1_800_000_000 + Double(sequence)))
     }
