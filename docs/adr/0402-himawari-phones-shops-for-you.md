@@ -10,6 +10,7 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md"
 date: "2026-12-23"
+implementation: not_started
 covers: "packages/platform-node/src/speech-synthesis.ts, clients/apple/Sources/HimawariManage/HerEntry.swift, clients/apple/information-architecture.json"
 verified_at: "6a434e45f0a6556339913a4563f6b4b6b410cf1f"
 ---
@@ -25,6 +26,7 @@ verified_at: "6a434e45f0a6556339913a4563f6b4b6b410cf1f"
 - [前提](#premises)
 - [试出来的](#facts)
 - [决定](#decision)
+- [实现对照](#implementation)
 - [线路和费用](#cost)
 - [先后和验收](#delivery-order)
 - [没核实的事](#unverified)
@@ -112,6 +114,29 @@ flowchart TD
 12. **钱有顶。** 语音机器只用 Modal 每月送的额度，用完就不拨。话费按月封顶，默认 1,500 日元，你能改；拨之前算好这一通会超，就先问你。
 13. **在 App 里，Himawari 页加一行“Himawari 的电话”。** 里面有号码、每通电话的文字、不接 AI 电话的店、本月话费、停用。
 14. **能打电话以后，回头问欠着的事。** 因为“差电话”而欠着的，照 ADR 0377 回来问你一次。
+
+<a id="implementation"></a>
+
+## 实现对照
+
+2026-12-23 同意时都还没做。到期日先照 [ADR 0349](0349-every-adr-decision-is-mapped-to-code-or-a-dated-gap.md) 决定 3 写同意那天加 14 天，来不及的由编码线程在到期前改日期并写明为什么。
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 没有代码。Asterisk 和 Pipecat 接到一起是[先后](#delivery-order)第 2 步，由编码线程做 | 2027-01-06 |
+| 2 | 没做 | 号码没办。差考试全过和 Brastel 的书面答复；两件都成立才请 Andy 办，由编码线程跟 | 2027-01-06 |
+| 3 | 没做 | 拨前的卡没有代码。App 里的卡由编码线程做 | 2027-01-06 |
+| 4 | 没做 | 没有代码。由程序放的开场白、对方不想和 AI 说就挂断并记住这家，和线路一起由编码线程做 | 2027-01-06 |
+| 5 | 没做 | 核对范围、查漏报的承诺写在 [PR 1683](https://github.com/sixianli/himawari-agent/pull/1683)，还没合并，也还没接到真的通话上 | 2027-01-06 |
+| 6 | 没做 | 没有代码。当场问你的小卡、等 20 秒就说问过本人再打，由编码线程和通话画面一起做 | 2027-01-06 |
+| 7 | 没做 | 没有代码。按营业时间拨、重拨、哪些号码不打，和线路一起由编码线程做 | 2027-01-06 |
+| 8 | 没做 | 没有代码。App 和锁屏上的通话画面，由编码线程做 | 2027-01-06 |
+| 9 | 没做 | 没有代码。要先有号码才接得到来电，由编码线程做 | 2027-01-06 |
+| 10 | 没做 | 对话的考试写在 [PR 1683](https://github.com/sixianli/himawari-agent/pull/1683)，还没合并；听写和说话的考试由编码线程接着另开 PR | 2027-01-06 |
+| 11 | 没做 | 没有代码。通话文字怎么存、怎么导出和删除，由编码线程做 | 2027-01-06 |
+| 12 | 没做 | 没有代码。显卡额度用完就不拨、话费按月封顶，和线路一起由编码线程做 | 2027-01-06 |
+| 13 | 没做 | 没有代码。“Himawari 的电话”这一页，由编码线程做 | 2027-01-06 |
+| 14 | 没做 | 没有代码。等真的能打电话以后，由编码线程接上 ADR 0377 | 2027-01-06 |
 
 <a id="cost"></a>
 
