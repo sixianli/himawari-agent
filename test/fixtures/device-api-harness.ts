@@ -21,6 +21,7 @@ import {
   type ExecutionLiveFeed,
   type GatewayAuthenticationContext,
   type OwnerIdentityStatePort,
+  OwnerScreenBook,
   OwnerTimeZoneBook,
   type PayloadProtectorPort,
   PERCEPTION_CONFIGURATION_DEFAULTS,
@@ -172,6 +173,7 @@ export interface Harness {
   readonly perception: PerceptionService;
   readonly perceptionConfiguration: { current: PerceptionConfiguration };
   readonly timeZone: OwnerTimeZoneBook;
+  readonly screens: OwnerScreenBook;
   readonly voiceGates: { current: VoiceGates };
   readonly prefetch: QueryPrefetch;
   readonly prefetchLimits: { current: QueryPrefetchLimits };
@@ -516,6 +518,7 @@ export async function harness(
   const perceptionConfiguration = {
     current: { ...PERCEPTION_CONFIGURATION_DEFAULTS, actionReconnectSeconds: 0 },
   };
+  const screens = new OwnerScreenBook();
   const timeZone = await OwnerTimeZoneBook.open({
     store: repository.ownerTimeZones(),
     scope: { ownerId, agentId },
@@ -647,6 +650,7 @@ export async function harness(
     },
     devices: {
       timeZones: timeZone,
+      screens,
       home: { resolveAction: (input) => home.resolveAction(input) },
       ...(options.browserComputers
         ? {
@@ -845,6 +849,7 @@ export async function harness(
     perception,
     perceptionConfiguration,
     timeZone,
+    screens,
     voiceGates,
     prefetch,
     prefetchLimits,

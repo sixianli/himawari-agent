@@ -731,8 +731,16 @@ export function pickerOf(element) {
 }
 
 export function holdPickers(element) {
-  const held = { asked: null, undo: [] };
-  const stop = (event) => event.preventDefault();
+  const held = { asked: null, pressed: false, scrolls: false, undo: [] };
+  const scrolls = () => {
+    held.scrolls = true;
+  };
+  addEventListener("pointercancel", scrolls, true);
+  held.undo.push(() => removeEventListener("pointercancel", scrolls, true));
+  const stop = (event) => {
+    held.pressed = true;
+    event.preventDefault();
+  };
   if (element)
     for (const type of ["mousedown", "click"]) {
       element.addEventListener(type, stop, { capture: true });
@@ -755,6 +763,16 @@ export function holdPickers(element) {
     });
   }
   return held;
+}
+
+export function scrollsThePage(held) {
+  return held.scrolls;
+}
+
+export function pressedAfterLifting(held) {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => setTimeout(() => resolve(held.pressed)));
+  });
 }
 
 export function releasePickers(held) {

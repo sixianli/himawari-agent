@@ -30,6 +30,7 @@ import {
   modelUsagePurpose,
   modelVisibleClassifications,
   OwnerProfileService,
+  OwnerScreenBook,
   OwnerTimeZoneBook,
   type PayloadRef,
   PERCEPTION_CONFIGURATION_DEFAULTS,
@@ -1433,6 +1434,7 @@ export async function startTenantRuntime(
     ) {
       throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_MISMATCH);
     }
+    const ownerScreens = new OwnerScreenBook();
     const ownerTimeZone = await OwnerTimeZoneBook.open({
       store: activeRepository.ownerTimeZones(),
       scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
@@ -2679,6 +2681,7 @@ export async function startTenantRuntime(
         onTrouble: (trouble) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...trouble }),
         now: () => Date.parse(clock.now()),
+        screen: ownerScreens,
         timeZone: ownerTimeZone,
         acceptsImages: async (modelRef) => {
           const models = modelComposition?.composition.piModels;
@@ -4664,6 +4667,7 @@ export async function startTenantRuntime(
         clock,
       });
       http = await createProductionHttpComposition({
+        ownerScreens,
         ownerTimeZone,
         actionControl,
         ...(computer?.placeFile ? { computer } : {}),

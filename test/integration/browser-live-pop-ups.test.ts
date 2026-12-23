@@ -293,6 +293,35 @@ describe("while the owner drives, what the page pops up comes to the phone", () 
   );
 
   it(
+    "[ADR-0392] takes the phone's size and shape while a question is open, and shows the page in them once it is answered",
+    async () => {
+      const opened = (await act({ action: "open", url: `${SITE}/asks` })) as { text?: string };
+      expect(
+        await act({ action: "click", ref: refOf(opened.text ?? "", /取消预订/) }),
+      ).toMatchObject({ ok: true, popUp: true });
+      const live = browser.watch({ ...WATCH, maxFileBytes: FILE_LIMIT });
+      await live.next((message) => message.type === "ready");
+      live.send({ type: "control", mode: "takeover", asks: true });
+      const ask = await live.next(isAsk);
+      const { data } = await live.frame();
+      live.send({ type: "frame", maxWidth: 390, maxHeight: 844, quality: 50 });
+      while ((await live.frame()).data === data);
+      live.send({
+        type: "shape",
+        desk: false,
+        screen: { width: 390, height: 700, scale: 3, mobile: true },
+      });
+      live.send({ type: "answer", id: ask.id, value: "" });
+      await live.next(isAsked);
+      while ((await live.frame()).width !== 390);
+      live.send({ type: "control", mode: "view" });
+      await live.next((message) => message.type === "control" && message.mode === "view");
+      await live.close();
+    },
+    CALL_MS,
+  );
+
+  it(
     "puts the files the owner picked into the page, and refuses one over the limit without keeping it",
     async () => {
       const owner = await Owner.takesOver("/files");

@@ -37,6 +37,8 @@ export class Sight {
   #answers = new Map();
   #currentPage;
   #driver;
+  #shape;
+  #himawariWaits = false;
   #changed;
   #opening = null;
   #over = null;
@@ -50,9 +52,10 @@ export class Sight {
   #timer = null;
   #waiting = new Set();
 
-  constructor({ currentPage, driver, changed }) {
+  constructor({ currentPage, driver, shape, changed }) {
     this.#currentPage = currentPage;
     this.#driver = driver;
+    this.#shape = shape;
     this.#changed = changed;
   }
 
@@ -164,6 +167,11 @@ export class Sight {
     this.look();
   }
 
+  holdHimawari(waits) {
+    this.#himawariWaits = waits;
+    this.look();
+  }
+
   shows(page) {
     const view = this.#pages.get(page);
     return Boolean(view) && view.doc.loader !== this.#opening?.left && this.#visible(view.doc);
@@ -202,7 +210,7 @@ export class Sight {
       ...(loading ? { loading: { site: loading.site, ms: now - loading.at } } : {}),
       ...(this.#openedMs === null ? {} : { openedMs: this.#openedMs }),
       ...(this.#slowMs === null ? {} : { slowMs: this.#slowMs }),
-      driver: this.#driver(),
+      ...this.#hands(),
     };
   }
 
@@ -216,7 +224,7 @@ export class Sight {
       this.#timer.unref?.();
       return;
     }
-    const telling = JSON.stringify([facts, this.#driver()]);
+    const telling = JSON.stringify([facts, this.#hands()]);
     if (telling === this.#told) return;
     this.#told = telling;
     const before = this.#last.phase;
@@ -226,6 +234,14 @@ export class Sight {
     this.#last = facts;
     this.#lastSite = facts.site || this.#lastSite;
     this.#changed(this.report(), before);
+  }
+
+  #hands() {
+    return {
+      driver: this.#driver(),
+      shape: this.#shape(),
+      ...(this.#himawariWaits ? { himawariWaits: true } : {}),
+    };
   }
 
   #view() {
