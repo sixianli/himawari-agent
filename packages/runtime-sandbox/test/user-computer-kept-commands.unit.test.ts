@@ -23,6 +23,11 @@ const directory = ${JSON.stringify(directory)};
 const args = process.argv.slice(2);
 const file = directory + "/container.json";
 const read = () => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; } };
+const write = (container) => {
+  const draft = file + "." + process.pid;
+  fs.writeFileSync(draft, JSON.stringify(container));
+  fs.renameSync(draft, file);
+};
 const [group, verb] = args;
 if (group === "network" && verb === "inspect") {
   process.stdout.write(JSON.stringify({ Internal: true, IPAM: { Config: [{ Gateway: "127.0.0.1", Subnet: "127.0.0.0/8" }] } }));
@@ -42,7 +47,7 @@ if (group === "container" && verb === "create") {
     const [name, ...rest] = args[index + 1].split("=");
     labels[name] = rest.join("=");
   });
-  fs.writeFileSync(file, JSON.stringify({ Id: "computer-" + Date.now(), State: { Running: false }, Config: { Labels: labels } }));
+  write({ Id: "computer-" + Date.now(), State: { Running: false }, Config: { Labels: labels } });
   process.exit(0);
 }
 if (group === "container" && verb === "rm") {
@@ -57,7 +62,7 @@ if (group === "container" && verb === "ls") {
 if (group === "container" && (verb === "start" || verb === "stop")) {
   const current = read();
   current.State.Running = verb === "start";
-  fs.writeFileSync(file, JSON.stringify(current));
+  write(current);
   process.exit(0);
 }
 if (group === "exec") {
