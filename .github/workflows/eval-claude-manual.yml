@@ -13,6 +13,7 @@ on:
           - scripts/evals/proactive-live.eval.ts
           - scripts/evals/proactive-prepare-live.eval.ts
           - scripts/evals/integrity-exam.mjs
+          - scripts/evals/judgment-exam/run.mjs
       model:
         description: Anthropic 模型名（照 Anthropic 文档原样填）
         required: true
@@ -74,9 +75,40 @@ jobs:
           path: .ci-output/integrity-exam
           if-no-files-found: warn
           retention-days: 30
+  judgment-exam:
+    name: eval/judgment-exam
+    if: ${{ github.repository == 'sixianli/himawari-agent' && inputs.suite == 'scripts/evals/judgment-exam/run.mjs' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 判断题换成 Claude 考一遍（ADR 0403）
+        env:
+          EVAL_API_KEY: ${{ secrets.EVAL_ANTHROPIC_API_KEY }}
+          EVAL_MODEL: ${{ inputs.model }}
+          EVAL_MODEL_COST: ${{ inputs.cost }}
+          EVAL_RUNS: ${{ inputs.runs }}
+          EVAL_CONFIRM_COST: ${{ inputs.cap_usd }}
+          EVAL_OUT: ${{ github.workspace }}/.ci-output/judgment-exam
+        run: node scripts/evals/judgment-exam/run.mjs
+      - name: 留下成绩
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: judgment-exam-${{ github.run_id }}
+          path: .ci-output/judgment-exam
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
   eval:
     name: eval/claude-manual
-    if: ${{ github.repository == 'sixianli/himawari-agent' && inputs.suite != 'scripts/evals/integrity-exam.mjs' }}
+    if: ${{ github.repository == 'sixianli/himawari-agent' && inputs.suite != 'scripts/evals/integrity-exam.mjs' && inputs.suite != 'scripts/evals/judgment-exam/run.mjs' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
