@@ -518,8 +518,12 @@ struct DemoSceneView: View {
 
     private func chat(_ state: DemoChatState, draft: String = "", keptIn local: LocalStore = MemoryLocalStore()) -> some View {
         DemoChatPage(state: state, draft: draft, keptIn: local)
-            .environment(\.chatAttachLimits, AttachmentLimits(imageCharacters: 2_000_000, perMessage: 10, messageCharacters: 400_000, fileBytes: 209_715_200, chunkBytes: 786_048))
+            .environment(\.chatAttachLimits, .demo)
     }
+}
+
+extension AttachmentLimits {
+    static let demo = AttachmentLimits(imageCharacters: 2_000_000, perMessage: 10, messageCharacters: 400_000, fileBytes: 209_715_200, chunkBytes: 786_048)
 }
 
 struct DemoFileNoteChat: View {
@@ -733,11 +737,7 @@ struct ListenDemoScene: View {
     }
 
     private func lockScreen<Content: View>(time: Date, @ViewBuilder content: () -> Content) -> some View {
-        LockScreenBackdrop(
-            time: time.formatted(date: .omitted, time: .shortened),
-            date: time.formatted(.dateTime.month().day().weekday(.abbreviated)),
-            content: content
-        )
+        LockScreenBackdrop(clock: time, content: content)
     }
 }
 

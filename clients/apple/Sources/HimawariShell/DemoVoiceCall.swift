@@ -38,6 +38,7 @@ struct DemoVoiceChat: View {
     var body: some View {
         ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId)
             .environment(\.chatCall, call)
+            .environment(\.chatAttachLimits, .demo)
             .environment(\.chatStopRun, { _, _ in })
             .environment(\.chatOwnerAwaited, moment == .asking)
             .environment(\.chatApprovalCard, approvalCard)
@@ -58,10 +59,7 @@ struct DemoVoiceLockScreen: View {
     let clock: Date
 
     var body: some View {
-        LockScreenBackdrop(
-            time: clock.formatted(date: .omitted, time: .shortened),
-            date: clock.formatted(.dateTime.month().day().weekday(.abbreviated))
-        ) {
+        LockScreenBackdrop(clock: clock) {
             VStack(spacing: DesignTokens.Size.rowGap) {
                 card(.listening)
                 card(.muted)

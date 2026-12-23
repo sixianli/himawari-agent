@@ -72,7 +72,6 @@ struct VoiceCaptionBubble: View {
                 if spot.cut { VoiceCutLine(ending: .saidHere) }
             }
         }
-        .accessibilityIdentifier("voice.caption")
     }
 }
 
