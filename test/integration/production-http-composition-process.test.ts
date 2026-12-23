@@ -2990,8 +2990,14 @@ async function answerWhileTheReleaseChanges(input: {
   readonly beforeRetiring?: string;
   readonly whileRetiring?: string;
   readonly nextRunPolicy?: Readonly<Record<string, unknown>>;
+  readonly ownerWaitSeconds?: number;
 }) {
-  const service = await openInstalledMain({ supervised: true });
+  const service = await openInstalledMain({
+    supervised: true,
+    ...(input.ownerWaitSeconds === undefined
+      ? {}
+      : { runPolicy: { inbox: { ownerWaitSeconds: input.ownerWaitSeconds } } }),
+  });
   const pair = service.pair;
   if (!pair) throw new Error("SUPERVISED_PAIR_MISSING");
   const threadId = `thread-${input.name}`;
@@ -3126,18 +3132,31 @@ it("[ADR-0351] a new release with one more tool still continues the round it too
   expect(outcome.answers).toEqual([`${said}\n\n都办好了。`]);
 }, 180_000);
 
-it("[ADR-0351] a message the owner adds during the round still reaches the model after the release change", async () => {
-  const outcome = await answerWhileTheReleaseChanges({
-    name: "handover-follow-up",
-    say: "提醒我三天后上午 9 点交房租，再详细说说你怎么安排的",
-    beforeRetiring: "再加一句：房租从 9 万涨到 10 万了",
-    replies: [reminderReply(longAnswer("先记下来，")), { text: "两件事都办好了。" }],
-  });
-  expect(outcome.sentencesWhenRetired).toBeLessThan(40);
-  expect(outcome.paused).toMatchObject({ paused: 1, unsettled: 0 });
-  expect(outcome.requests).toHaveLength(2);
-  expect(outcome.requests.at(-1)?.raw.split("房租从 9 万涨到 10 万了")).toHaveLength(2);
-}, 180_000);
+it.each([
+  { gets: "joins the round while it may still wait", ownerWaitSeconds: 60, requests: 2 },
+  { gets: "gets a round of its own once it waited long enough", ownerWaitSeconds: 1, requests: 3 },
+])(
+  "[ADR-0351] a message the owner adds during the round reaches the model once after the release change and $gets",
+  async ({ ownerWaitSeconds, requests }) => {
+    const added = "房租从 9 万涨到 10 万了";
+    const outcome = await answerWhileTheReleaseChanges({
+      name: `handover-follow-up-${ownerWaitSeconds}`,
+      say: "提醒我三天后上午 9 点交房租，再详细说说你怎么安排的",
+      beforeRetiring: `再加一句：${added}`,
+      replies: [
+        reminderReply(longAnswer("先记下来，")),
+        ...Array.from({ length: requests - 1 }, () => ({ text: "办好了。" })),
+      ],
+      ownerWaitSeconds,
+    });
+    expect(outcome.sentencesWhenRetired).toBeLessThan(40);
+    expect(outcome.paused).toMatchObject({ paused: 1, unsettled: 0 });
+    expect(outcome.requests).toHaveLength(requests);
+    const reached = outcome.requests.filter(({ raw }) => raw.includes(added));
+    expect(reached.map(({ raw }) => raw.split(added).length - 1)).toEqual([1]);
+  },
+  180_000,
+);
 
 it("[ADR-0351] the old release keeps answering the App while it finishes writing, and a message sent meanwhile is answered by the new release", async () => {
   const answer = longAnswer("回答，");
