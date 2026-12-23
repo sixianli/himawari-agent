@@ -32,7 +32,7 @@ struct MemoryItemPage: View {
                 EmptyStateView(Text(store.phase == .loaded ? M.memoryGone : M.loadFailed))
             }
         }
-        .himawariScreenBackground()
+        .pageBackground()
         .task { if store.memory(memoryId) == nil { await store.load() } }
         .alert(M.actionFailed, isPresented: $failed) {}
     }
@@ -67,7 +67,7 @@ struct MemoryDetailPage: View {
     var body: some View {
         let item = item
         let versions = MemoryStore.previousVersions(of: item)
-        List {
+        GroupedPage(M.memoryTitle) {
             Section {
                 Text(item.text)
                     .hmType(DesignTokens.TypeScale.body)
@@ -111,7 +111,6 @@ struct MemoryDetailPage: View {
                     .foregroundStyle(Color.hmDanger)
             }
         }
-        .herList(M.memoryTitle)
         .navigationDestination(isPresented: $editing) {
             MemoryEditPage(item: item, store: store) { text in await save(item, text) }
         }
@@ -137,7 +136,7 @@ struct MemoryEditPage: View {
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        List {
+        GroupedPage(M.edit) {
             Section {
                 TextField("", text: $text, axis: .vertical)
                     .hmType(DesignTokens.TypeScale.body)
@@ -146,7 +145,6 @@ struct MemoryEditPage: View {
                     .accessibilityLabel(Text(M.edit))
             }
         }
-        .herList(M.edit)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if saving {

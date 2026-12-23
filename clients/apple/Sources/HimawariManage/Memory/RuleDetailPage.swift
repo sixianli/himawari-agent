@@ -9,7 +9,7 @@ struct RuleDetailPage: View {
 
     var body: some View {
         let rows = RuleFacts.rows(rule)
-        List {
+        GroupedPage(M.rule) {
             Section {
                 Text(rule.summary)
                     .hmType(DesignTokens.TypeScale.body)
@@ -44,6 +44,5 @@ struct RuleDetailPage: View {
                     .foregroundStyle(Color.hmDanger)
             }
         }
-        .herList(M.rule)
     }
 }

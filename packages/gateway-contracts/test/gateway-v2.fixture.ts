@@ -42,50 +42,10 @@ export const governanceMessages = [
     recipients: ["https://mcp.exa.ai"],
     generatedAt: "2026-09-11T00:00:00.000Z",
   }),
-  fixture("command", "push.subscription.set", {
-    action: "subscribe",
-    subscriptionId: null,
-    endpoint: "https://web.push.apple.com/QGuQyavXutnMH8Ta",
-    keys: {
-      p256dh:
-        "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
-      auth: "BTBZMqHH6r4Tts7J_aSIgg",
-    },
-    locale: "zh-CN",
-    deviceLabel: "iPhone 主屏应用",
-    kinds: null,
-  }),
   fixture("command", "push.kind.set", { kind: "run", enabled: false }),
-  fixture("command", "push.test", { subscriptionId: "web-push-01" }),
-  fixture("command", "presence.heartbeat", { clientId: "tab-01", visible: true }),
-  fixture("command", "push.feedback.record", {
-    events: [
-      {
-        tag: "q1c2Zt9sV0Kx3mWbYp7aLrUe4nHd8fGj",
-        reaction: "opened",
-        occurredAt: "2026-10-28T05:30:00.000Z",
-      },
-    ],
-  }),
   fixture("query", "push.status.read", {}),
   fixture("snapshot", "push.status.snapshot", {
-    available: true,
-    publicKey:
-      "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U",
     kinds: ["reminder", "approval", "run"],
-    subscriptions: [
-      {
-        subscriptionId: "web-push-01",
-        deviceLabel: "iPhone 主屏应用",
-        endpointHost: "web.push.apple.com",
-        locale: "zh-CN",
-        kinds: ["reminder", "approval", "run"],
-        state: "active",
-        failureCode: null,
-        createdAt: "2026-10-26T00:00:00.000Z",
-        lastDeliveredAt: null,
-      },
-    ],
     generatedAt: "2026-10-26T00:00:00.000Z",
   }),
   fixture("query", "proactive.overview.read", {}),
@@ -740,6 +700,31 @@ export const governanceMessages = [
           ja: "あなた自身のデータだけを扱い、取り消せて、誰にも送らないため、確認せずに行います。",
         },
         file: null,
+        name: { zh: "改了的记忆", en: "Changed memory", ja: "変更した記憶" },
+        thing: {
+          text: { zh: "12 月搬到东京", en: "12 月搬到东京", ja: "12 月搬到东京" },
+          before: { zh: "11 月搬到东京", en: "11 月搬到东京", ja: "11 月搬到东京" },
+          facts: [
+            {
+              label: { zh: "时间", en: "Time", ja: "日時" },
+              value: null,
+              at: "2026-12-20T00:00:00.000Z",
+            },
+          ],
+          live: true,
+          open: { screen: "timer", id: "reminder:memory:0001" },
+        },
+        source: {
+          label: { zh: "你在对话里说", en: "You said in the chat", ja: "チャットであなたが言った" },
+          at: "2026-12-12T00:29:58.000Z",
+        },
+        reason: { text: "整理一下我的记忆", owner: true },
+        grant: { zh: "你点过同意", en: "You approved it", ja: "あなたが承認しました" },
+        undoAction: {
+          label: { zh: "改回原来的样子", en: "Change it back", ja: "元に戻す" },
+          destructive: false,
+          done: { zh: "已改回原来的样子", en: "Changed back", ja: "元に戻しました" },
+        },
       },
       {
         entryId: "file-change:0123456789abcdef0123456789abcdef01234567",
@@ -766,6 +751,12 @@ export const governanceMessages = [
         target: null,
         basisNote: null,
         file: { fileId: "thread-artifact:3", change: "modified" },
+        name: null,
+        thing: null,
+        source: null,
+        reason: null,
+        grant: null,
+        undoAction: null,
       },
     ],
     more: false,

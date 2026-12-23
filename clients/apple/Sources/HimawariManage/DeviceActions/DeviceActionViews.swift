@@ -3,6 +3,7 @@ import HimawariCore
 import UIKit
 #endif
 import HimawariDesign
+import os
 import SwiftUI
 
 struct ApprovalCard: View {
@@ -147,11 +148,11 @@ public struct ApprovalsView: View {
 
     public var body: some View {
         list
-            .himawariScreenBackground()
+            .pageBackground()
             .navigationDestination(isPresented: Binding(get: { opened != nil }, set: { if !$0 { opened = nil } })) {
                 if let opened {
                     ApprovalDetailView(model: model, approval: opened, openThread: openThread) { self.opened = nil }
-                        .himawariScreenBackground()
+                        .pageBackground()
                 }
             }
         .task(id: opening) {
@@ -260,7 +261,7 @@ public struct ApprovalsView: View {
         case .approval(let approval):
             NavigationLink {
                 ApprovalDetailView(model: model, approval: approval, openThread: openThread) { opened = nil }
-                    .himawariScreenBackground()
+                    .pageBackground()
             } label: {
                 HandledRow(title: approval.title, outcome: L.text("approval.status.\(approval.status)"))
             }
@@ -339,8 +340,15 @@ public struct InlineApprovalCard: View {
 
     private func signInAction(_ approval: PendingApproval) -> (() -> Void)? {
         guard approval.display?.handOver?.signIn != nil, let openSignIn else { return nil }
-        return { openSignIn(approval) }
+        return {
+            BrowserSignInTrace.logger.notice("asked approval=\(approval.id, privacy: .public)")
+            openSignIn(approval)
+        }
     }
+}
+
+private enum BrowserSignInTrace {
+    static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "himawari", category: "browser-sign-in")
 }
 
 public struct BrowserSignInPresentation: ViewModifier {
@@ -357,7 +365,11 @@ public struct BrowserSignInPresentation: ViewModifier {
         content.sheet(item: $approval) { shown in
             if let model, let signIn = shown.display?.handOver?.signIn {
                 BrowserSignInSheet(model: model, approval: shown, signIn: signIn) { approval = nil }
+                    .onAppear { BrowserSignInTrace.logger.notice("shown approval=\(shown.id, privacy: .public)") }
             }
+        }
+        .onChange(of: approval?.id) { _, wanted in
+            BrowserSignInTrace.logger.notice("wanted approval=\(wanted ?? "none", privacy: .public)")
         }
         #else
         content
@@ -440,7 +452,7 @@ public struct ApprovalDetailView: View {
                 .padding(.bottom, 16)
             }
         }
-        .himawariScreenBackground()
+        .pageBackground()
     }
 
     private func takeOver(_ handOver: PendingApproval.HandOver) {
@@ -669,7 +681,7 @@ public struct PermissionPrimerView: View {
         }
         .padding(.horizontal, DesignTokens.Size.sheetPaddingHorizontal)
         .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
-        .himawariScreenBackground()
+        .pageBackground()
     }
 }
 

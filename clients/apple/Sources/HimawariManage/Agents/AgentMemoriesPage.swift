@@ -6,37 +6,29 @@ struct AgentMemoriesPage: View {
     let agentId: String
     @State private var memories: [AgentMemory] = []
     @State private var next: AgentMemoryCursor?
-    @State private var loaded = false
-    @State private var failed = false
+    @State private var phase = ReadPhase.loading
     @State private var undoing: AgentMemoryBatch?
     @State private var undoFailed = false
 
     var body: some View {
-        List {
-            let batches = AgentMemoryBatch.grouped(memories)
-            if !batches.isEmpty {
-                ForEach(batches) { batch in section(batch) }
-                if next != nil {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                        .outsideRowCard()
-                        .task(id: next) { await loadMore() }
-                }
-            } else if failed {
-                EmptyStateView(Text(M.loadFailed))
-                    .frame(minHeight: DesignTokens.Size.emptyMinHeight)
-                    .outsideRowCard()
-            } else if loaded {
-                EmptyStateView(Text(M.agentMemoriesEmpty))
-                    .frame(minHeight: DesignTokens.Size.emptyMinHeight)
-                    .outsideRowCard()
-            } else {
+        GroupedPage(M.agentMemories) {
+            ForEach(AgentMemoryBatch.grouped(memories)) { batch in section(batch) }
+            if next != nil {
                 ProgressView()
-                    .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
+                    .frame(maxWidth: .infinity)
                     .outsideRowCard()
+                    .task(id: next) { await loadMore() }
             }
         }
-        .herList(M.agentMemories)
+        .overlay {
+            if memories.isEmpty {
+                switch phase {
+                case .loading: ProgressView()
+                case .failed: LoadFailedState(title: M.loadFailed) { await tryAgain() }
+                case .loaded: EmptyStateView(Text(M.agentMemoriesEmpty))
+                }
+            }
+        }
         .task { await reload() }
         .refreshable { await reload() }
         .confirmationDialog(
@@ -77,11 +69,15 @@ struct AgentMemoriesPage: View {
             let page = try await store.memories(savedBy: agentId, after: nil)
             memories = page.items
             next = page.next
-            failed = false
+            phase.finish(true)
         } catch {
-            failed = memories.isEmpty
+            phase.finish(false)
         }
-        loaded = true
+    }
+
+    private func tryAgain() async {
+        phase.tryAgain()
+        await reload()
     }
 
     private func loadMore() async {

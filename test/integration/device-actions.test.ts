@@ -2672,12 +2672,12 @@ describe("[I-261222-gmc4] a read the device answers slowly or across a short dis
   const PLACE = { done: { place: "车站", accuracyMeters: 30 } };
   const answered = () => ({ outcome: "succeeded", readBack: false, evidence: PLACE });
 
-  async function phone(waitSeconds = 1) {
+  async function phone(waitSeconds = 1, reconnectSeconds = 3) {
     const h = await harness();
     h.perceptionConfiguration.current = {
       ...PERCEPTION_CONFIGURATION_DEFAULTS,
       actionWaitSeconds: waitSeconds,
-      actionReconnectSeconds: 3,
+      actionReconnectSeconds: reconnectSeconds,
     };
     const client = await pairAndConfirm(h);
     await supports(h, client, ["location.current", "device_reminder.create"]);
@@ -2702,15 +2702,14 @@ describe("[I-261222-gmc4] a read the device answers slowly or across a short dis
   });
 
   it("[reverse] a phone gone for longer than a moment is notified at once and described as offline", async () => {
-    const { h, client, act } = await phone();
+    const longerThanThisTestMayRun = 60;
+    const { h, client, act } = await phone(1, longerThanThisTestMayRun);
     h.clock.advance(120_000);
-    const startedAt = performance.now();
     expect(await act("run-1", where)).toMatchObject({
       done: false,
       state: "queued",
       note: TOOL_RESULT_DEVICE_ACTION_QUEUED.text,
     });
-    expect(performance.now() - startedAt).toBeLessThan(2000);
     expect(h.actions.openRequests.map(({ deviceId }) => deviceId)).toEqual([client.deviceId]);
     await h.repository.close();
   });

@@ -78,7 +78,6 @@ import {
   createGmailReader,
   createGmailSender,
   createGoogleOAuth,
-  createWebPushSender,
   DeviceActionHub,
   DeviceNotificationHub,
   DevicePresence,
@@ -122,6 +121,7 @@ import {
   getPiModelPresentation,
 } from "@himawari-agent/runtime-pi";
 import { ActionEntryDescriber, runAskReader } from "./action-entry-details.js";
+import { actionThingReaders } from "./action-things.js";
 import { ActionUndoService, actionUndoHandlers } from "./action-undo.js";
 import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
@@ -2253,11 +2253,11 @@ export async function startTenantRuntime(
           active: (ability) => ownerAllowances.activeForAbility(ability),
           withdraw: (ability) => ownerAllowances.withdrawForAbility(ability),
         },
-        openRequests: {
+        openRequests: deviceLateReads.opening({
           requestOpen: async (input) => {
             await applePush?.requestOpen(input);
           },
-        },
+        }),
         onReadFailed: (failure) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...failure }),
       });
@@ -3549,15 +3549,7 @@ export async function startTenantRuntime(
             }),
         });
       }
-      const webPushConfiguration = configuration.runPolicy?.webPush;
-      const webPushSecret = webPushConfiguration
-        ? configuration.secretReferences.find(
-            ({ ref, purpose }) => ref === webPushConfiguration.secretRef && purpose === "web-push",
-          )
-        : undefined;
-      const notificationsConfigured =
-        (webPushConfiguration && webPushSecret) || configuration.runPolicy?.applePush;
-      if (notificationsConfigured && episodeProtector) {
+      if (configuration.runPolicy?.applePush && episodeProtector) {
         const pushRepository = repository;
         const messageUrgency = async (messageId: string) =>
           (
@@ -3648,17 +3640,6 @@ export async function startTenantRuntime(
           agentId: configuration.agentId,
           messageUrgency,
           store: pushRepository.webPush(),
-          ...(webPushConfiguration && webPushSecret
-            ? {
-                sender: createWebPushSender({
-                  privateKey: await pushSources.keys.resolve(
-                    webPushSecret.ref,
-                    webPushSecret.version,
-                  ),
-                  subject: webPushConfiguration.subject,
-                }),
-              }
-            : {}),
           presence: webPushPresence,
           readLocale: async () =>
             (
@@ -3934,6 +3915,15 @@ export async function startTenantRuntime(
         ),
         live,
         ...(tools.background ? { backgroundCommands: tools.background } : {}),
+        nextRound: (finished) =>
+          subthreads.nextRound(finished).catch((error: unknown) => {
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "run_round.check_failed",
+              code: stableErrorCode(error),
+            });
+            return undefined;
+          }),
         modelUsage: {
           store: monitorFollowUpCacheHits(activeRepository.modelUsage(), (hit) =>
             writeServiceDiagnostic(errorOutput, {
@@ -4030,6 +4020,12 @@ export async function startTenantRuntime(
         ...(modelComposition.composition.generateTitle
           ? { generateTitle: modelComposition.composition.generateTitle }
           : {}),
+        onIdleCompaction: (observation) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "compaction.idle",
+            ...observation,
+          }),
         onCacheKeepaliveFailure: (error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -4341,6 +4337,13 @@ export async function startTenantRuntime(
         configuration.ownerId,
         configuration.agentId,
       );
+      const actionThings = actionThingReaders({
+        memory: memoryWriter,
+        reminders: reminderWriter,
+        rules: ownerRuleWriter,
+        tasks: subthreads,
+        settings: settingsTools,
+      });
       const actionControl = new ProductionActionControl({
         scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
         ledger: actionLedger,
@@ -4382,7 +4385,7 @@ export async function startTenantRuntime(
         tryUndo: actionTryUndo,
         describer: () =>
           new ActionEntryDescriber({
-            memory: memoryWriter,
+            things: actionThings,
             output: actionOutput,
             ask: runAskReader({
               scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
@@ -4390,6 +4393,8 @@ export async function startTenantRuntime(
               payloads,
               protector: requireValue(protector),
             }),
+            source: (runId) => actionRunSources.read(runId as never),
+            sourceLabel: (kind) => actionTryUndo.sourceLabel(kind),
             ruleSummary: async (ruleId) =>
               (await ownerRuleWriter.list()).find((rule) => rule.ruleId === ruleId)?.summary ??
               null,
@@ -4417,7 +4422,6 @@ export async function startTenantRuntime(
         live,
         webPush: {
           presence: webPushPresence,
-          push: webPush,
           ...(applePush ? { applePush } : {}),
         },
         ...(deviceActions

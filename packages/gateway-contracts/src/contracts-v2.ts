@@ -35,11 +35,7 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "search.authorization.set",
   "search.authorization.read",
   "search.authorization.snapshot",
-  "push.subscription.set",
   "push.kind.set",
-  "push.test",
-  "presence.heartbeat",
-  "push.feedback.record",
   "push.status.read",
   "push.status.snapshot",
   "proactive.overview.read",
@@ -352,70 +348,10 @@ const searchAuthorizationSnapshotSchema = object({
   }),
 });
 
-const pushEndpointSchema: Schema<string> = {
-  parse(input, path = "$") {
-    const value = boundedString(2048).parse(input, path);
-    let url: URL;
-    try {
-      url = new URL(value);
-    } catch {
-      throw new ContractValidationError(path, "expected an https push endpoint");
-    }
-    if (url.protocol !== "https:" || url.username || url.password)
-      throw new ContractValidationError(path, "expected an https push endpoint");
-    return value;
-  },
-};
-const pushKeySchema: Schema<string> = {
-  parse(input, path = "$") {
-    const value = boundedString(256).parse(input, path);
-    if (!/^[A-Za-z0-9_-]+={0,2}$/.test(value))
-      throw new ContractValidationError(path, "expected a base64url key");
-    return value;
-  },
-};
-const pushLocaleSchema = enumeration(["zh-CN", "en", "ja"]);
 const pushKindSchema = enumeration(["reminder", "approval", "run"]);
-const pushSubscriptionCommandSchema = object({
-  ...commandEnvelope("push.subscription.set"),
-  payload: object({
-    action: enumeration(["subscribe", "unsubscribe"]),
-    subscriptionId: nullable(machineString),
-    endpoint: nullable(pushEndpointSchema),
-    keys: nullable(object({ p256dh: pushKeySchema, auth: pushKeySchema })),
-    locale: nullable(pushLocaleSchema),
-    deviceLabel: nullable(boundedString(64)),
-    kinds: nullable(array(pushKindSchema)),
-  }),
-});
 const pushKindCommandSchema = object({
   ...commandEnvelope("push.kind.set"),
   payload: object({ kind: pushKindSchema, enabled: booleanValue }),
-});
-const pushTestCommandSchema = object({
-  ...commandEnvelope("push.test"),
-  payload: object({ subscriptionId: machineString }),
-});
-const presenceHeartbeatCommandSchema = object({
-  ...commandEnvelope("presence.heartbeat"),
-  payload: object({ clientId: machineString, visible: booleanValue }),
-});
-const pushFeedbackEventSchema = object({
-  tag: pushKeySchema,
-  reaction: enumeration(["opened", "dismissed"]),
-  occurredAt: timestamp,
-});
-const pushFeedbackEventsSchema: Schema<readonly InferSchema<typeof pushFeedbackEventSchema>[]> = {
-  parse(input, path = "$") {
-    const events = array(pushFeedbackEventSchema).parse(input, path);
-    if (events.length < 1 || events.length > 50)
-      throw new ContractValidationError(path, "expected 1 to 50 feedback events");
-    return events;
-  },
-};
-const pushFeedbackCommandSchema = object({
-  ...commandEnvelope("push.feedback.record"),
-  payload: object({ events: pushFeedbackEventsSchema }),
 });
 const pushStatusQuerySchema = object({
   ...envelope("query", "push.status.read"),
@@ -424,22 +360,7 @@ const pushStatusQuerySchema = object({
 const pushStatusSnapshotSchema = object({
   ...envelope("snapshot", "push.status.snapshot"),
   payload: object({
-    available: booleanValue,
-    publicKey: nullable(pushKeySchema),
     kinds: array(pushKindSchema),
-    subscriptions: array(
-      object({
-        subscriptionId: machineString,
-        deviceLabel: boundedString(64),
-        endpointHost: boundedString(256),
-        locale: pushLocaleSchema,
-        kinds: array(pushKindSchema),
-        state: enumeration(["active", "paused"]),
-        failureCode: nullable(machineString),
-        createdAt: timestamp,
-        lastDeliveredAt: nullable(timestamp),
-      }),
-    ),
     generatedAt: timestamp,
   }),
 });
@@ -1082,6 +1003,13 @@ export const ACTION_ENTRY_UNDO = [
   "failed",
 ] as const;
 export const ACTION_ENTRY_BASES = ["approved", "rule", "allowance", "option", "policy"] as const;
+export const ACTION_OPEN_SCREENS = ["timer"] as const;
+const actionWording = (limit: number, options?: { readonly allowLineBreaks?: boolean }) =>
+  object({
+    zh: codePointString(limit, options),
+    en: codePointString(limit, options),
+    ja: codePointString(limit, options),
+  });
 const actionEntrySchema = object({
   entryId: machineString,
   threadId: machineString,
@@ -1122,6 +1050,28 @@ const actionEntrySchema = object({
       fileId: machineString,
       change: enumeration(ACTION_ENTRY_FILE_CHANGES),
     }),
+  ),
+  name: nullable(actionWording(80)),
+  thing: nullable(
+    object({
+      text: actionWording(2001, { allowLineBreaks: true }),
+      before: nullable(actionWording(2001, { allowLineBreaks: true })),
+      facts: array(
+        object({
+          label: actionWording(80),
+          value: nullable(actionWording(401)),
+          at: nullable(timestamp),
+        }),
+      ),
+      live: booleanValue,
+      open: nullable(object({ screen: enumeration(ACTION_OPEN_SCREENS), id: machineString })),
+    }),
+  ),
+  source: nullable(object({ label: actionWording(120), at: timestamp })),
+  reason: nullable(object({ text: codePointString(201), owner: booleanValue })),
+  grant: nullable(actionWording(400)),
+  undoAction: nullable(
+    object({ label: actionWording(80), destructive: booleanValue, done: actionWording(120) }),
   ),
 });
 const actionsQuerySchema = object({
@@ -4093,11 +4043,7 @@ const schemasByType = {
   "search.authorization.set": searchAuthorizationCommandSchema,
   "search.authorization.read": searchAuthorizationQuerySchema,
   "search.authorization.snapshot": searchAuthorizationSnapshotSchema,
-  "push.subscription.set": pushSubscriptionCommandSchema,
   "push.kind.set": pushKindCommandSchema,
-  "push.test": pushTestCommandSchema,
-  "presence.heartbeat": presenceHeartbeatCommandSchema,
-  "push.feedback.record": pushFeedbackCommandSchema,
   "push.status.read": pushStatusQuerySchema,
   "push.status.snapshot": pushStatusSnapshotSchema,
   "proactive.overview.read": proactiveOverviewQuerySchema,
