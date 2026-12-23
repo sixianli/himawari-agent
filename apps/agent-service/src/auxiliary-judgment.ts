@@ -21,19 +21,6 @@ export async function judgeWithModel<Verdict>(
   throw failure;
 }
 
-export async function judgeOrDefault<Verdict>(
-  request: AuxiliaryJudgmentRequest<Verdict>,
-  fallback: Verdict,
-  onFailure?: (error: unknown) => void,
-): Promise<Verdict> {
-  try {
-    return await judgeWithModel(request);
-  } catch (error) {
-    onFailure?.(error);
-    return fallback;
-  }
-}
-
 export function jsonAnswer(output: string, failureCode: string): unknown {
   const start = output.indexOf("{");
   const end = output.lastIndexOf("}");

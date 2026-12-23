@@ -18,12 +18,27 @@ import {
   LEGACY_PLACE_MAXIMUM_BYTES,
   legacySharedPlace,
 } from "@himawari-agent/platform-node/legacy-shared-places";
+import { hideMailLinks } from "@himawari-agent/platform-node/raw-mail";
 import { stableCodeOf } from "./data-pack-messages.js";
+import {
+  listMailFiles,
+  listMails,
+  type MailFileRow,
+  mailBody,
+  mailDirection,
+  mailPeople,
+  mailsMarkdown,
+  mailTitle,
+  type PackedMail,
+  parseStoredMail,
+} from "./pack-mailbox.js";
 import { UniquePaths } from "./pack-names.js";
+import { listProjects, projectLines, projectsMarkdown } from "./pack-projects.js";
 import {
   type PackReaderChat,
   type PackReaderEntry,
   type PackReaderFile,
+  type PackReaderMail,
   readerPage,
 } from "./pack-reader-page.js";
 import { PackReport, type PackReportItem, reportMarkdown } from "./pack-report.js";
@@ -39,6 +54,7 @@ export const DATA_PACK_DIRECTORIES = Object.freeze({
   chats: "聊天",
   files: "照片和文件",
   actions: "做过的事",
+  mailbox: "Himawari 的邮箱",
   memory: "记忆和规则",
 });
 const DISK_RESERVE_BYTES = 1024 * 1024 * 1024;
@@ -275,8 +291,15 @@ class DataPackBuild {
 
   async run(exportedAt: string): Promise<Omit<DataPackSummary, "sizeBytes" | "sha256">> {
     const artifacts = listArtifacts(this.#database, this.#options.scope);
-    await this.#assertRoom(artifacts);
-    await this.#packFiles(artifacts);
+    const mailFiles = listMailFiles(this.#database, this.#options.scope);
+    await this.#assertRoom([
+      ...artifacts.map(({ sizeBytes }) => sizeBytes),
+      ...mailFiles.map(({ bytes }) => bytes),
+    ]);
+    const total = artifacts.length + mailFiles.length;
+    await this.#packFiles(artifacts, total);
+    const mails = await this.#packMailbox(mailFiles, exportedAt, artifacts.length, total);
+    this.#options.onProgress({ stage: "files", done: total, total });
     const chats = await this.#packChats();
     const actions = await this.#packActions(exportedAt);
     const memory = await this.#packMemory();
@@ -290,6 +313,8 @@ class DataPackBuild {
         chats: chats.read,
         files: this.#files,
         actions: actions.read,
+        projects: actions.projects,
+        mails,
         memories: memory.memories,
         rules: memory.rules,
         left,
@@ -307,9 +332,9 @@ class DataPackBuild {
     };
   }
 
-  async #assertRoom(artifacts: readonly ArtifactRow[]): Promise<void> {
-    const originals = artifacts.reduce((total, { sizeBytes }) => total + sizeBytes, 0);
-    const largest = artifacts.reduce((most, { sizeBytes }) => Math.max(most, sizeBytes), 0);
+  async #assertRoom(sizes: readonly number[]): Promise<void> {
+    const originals = sizes.reduce((total, size) => total + size, 0);
+    const largest = sizes.reduce((most, size) => Math.max(most, size), 0);
     const database = (await stat(this.#options.databasePath)).size;
     const wanted = originals + largest + database / TEXT_PACKING_SHARE + DISK_RESERVE_BYTES;
     const free = await (this.#options.freeBytes ?? freeBytesOf)(this.#options.workDirectory);
@@ -344,8 +369,7 @@ class DataPackBuild {
     return checked.kind === "withheld" ? "名字里有密码的文件" : checked.text;
   }
 
-  async #packFiles(artifacts: readonly ArtifactRow[]): Promise<void> {
-    const total = artifacts.length;
+  async #packFiles(artifacts: readonly ArtifactRow[], total: number): Promise<void> {
     const anchorOf = answerAnchors(this.#database, this.#options.scope);
     const names = new UniquePaths();
     for (const [index, artifact] of artifacts.entries()) {
@@ -383,7 +407,120 @@ class DataPackBuild {
         await rm(scratch, { force: true });
       }
     }
-    this.#options.onProgress({ stage: "files", done: total, total });
+  }
+
+  async #packMailbox(
+    files: readonly MailFileRow[],
+    exportedAt: string,
+    before: number,
+    total: number,
+  ): Promise<readonly PackReaderMail[]> {
+    const { policy, ports, scope, onProgress } = this.#options;
+    const directory = DATA_PACK_DIRECTORIES.mailbox;
+    const names = new UniquePaths();
+    let done = before;
+    let hidden = 0;
+    const shown = (text: string) => {
+      const withoutLinks = hideMailLinks(text, "secrets").text;
+      const checked = checkString(withoutLinks, policy);
+      if (withoutLinks !== text || checked.kind !== "clean") hidden += 1;
+      return checked.kind === "withheld" ? WITHHELD_PLACEHOLDER : checked.text;
+    };
+    const mails: PackedMail[] = [];
+    for (const { contentRef, ...row } of listMails(this.#database, scope)) {
+      const attached = files.filter(({ mailId }) => mailId === row.id);
+      const stored = await ports.readPayload(contentRef);
+      if (stored === null) {
+        this.#report.missing(
+          `${row.receivedAt.slice(0, 10)} 的一封信`,
+          "原件已经不在服务器上了，连同它的附件都没放",
+        );
+        done += attached.length;
+        continue;
+      }
+      const content = parseStoredMail(stored.bytes);
+      const packed: { name: string; path: string | null }[] = [];
+      for (const file of attached) {
+        onProgress({ stage: "files", done, total });
+        packed.push(
+          await this.#packMailFile(
+            file,
+            this.#shownName(content.files[file.position - 1]?.filename ?? ""),
+            content.files[file.position - 1]?.mimeType ?? "",
+            `${directory}/附件/${row.receivedAt.slice(0, 7)}`,
+            names,
+          ),
+        );
+        done += 1;
+      }
+      mails.push({
+        ...row,
+        from: shown(content.from),
+        fromAddress: content.fromAddress,
+        to: content.to,
+        cc: content.cc,
+        subject: shown(content.subject),
+        text: content.text === null ? null : shown(content.text),
+        truncated: content.truncated,
+        files: packed,
+      });
+    }
+    await this.#putText(
+      `${directory}/data/mails.jsonl`,
+      mails.map((mail) => `${JSON.stringify(mail)}\n`).join(""),
+    );
+    await this.#putText(
+      `${directory}/信.md`,
+      mailsMarkdown(mails, exportedAt, (target) =>
+        path.posix.relative(directory, target).split("/").map(encodeURIComponent).join("/"),
+      ),
+    );
+    if (hidden > 0)
+      this.#report.masked(
+        `Himawari 邮箱里的 ${hidden} 处`,
+        "密码、密钥和能直接登录的链接换成了占位符",
+        hidden,
+      );
+    return mails.toReversed().map((mail) => ({
+      title: mailTitle(mail),
+      text: mailBody(mail),
+      at: mail.receivedAt,
+      note: `${mailDirection(mail)} · ${mailPeople(mail)}`,
+      files: mail.files,
+    }));
+  }
+
+  async #packMailFile(
+    { contentRef }: MailFileRow,
+    name: string,
+    mediaType: string,
+    directory: string,
+    names: UniquePaths,
+  ): Promise<{ name: string; path: string | null }> {
+    const scratch = path.join(this.#options.workDirectory, "file");
+    try {
+      const payload = await this.#options.ports.readPayload(contentRef);
+      if (payload === null) {
+        this.#report.missing(name, "信里的附件，原件已经不在服务器上了");
+        return { name, path: null };
+      }
+      const source = memorySource(payload.bytes);
+      const packed = await this.#putChecked({
+        shownName: name,
+        name,
+        source,
+        mediaType,
+        directory,
+        names,
+        scratch,
+      });
+      return { name, path: packed?.path ?? null };
+    } catch (error) {
+      this.#report.missing(name, `读的时候出错了（${stableCodeOf(error, "READ_FAILED")}）`);
+      return { name, path: null };
+    } finally {
+      await rm(scratch, { force: true });
+    }
   }
 
   async #packFile(
@@ -418,7 +555,34 @@ class DataPackBuild {
       extensions !== null && !extensions.includes(extensionOf(shownName))
         ? `${shownName}${extensions[0] ?? ""}`
         : shownName;
-    const directory = `${DATA_PACK_DIRECTORIES.files}/${artifact.createdAt.slice(0, 7)}`;
+    return this.#putChecked({
+      shownName,
+      name,
+      source,
+      mediaType,
+      directory: `${DATA_PACK_DIRECTORIES.files}/${artifact.createdAt.slice(0, 7)}`,
+      names,
+      scratch,
+    });
+  }
+
+  async #putChecked({
+    shownName,
+    name,
+    source,
+    mediaType,
+    directory,
+    names,
+    scratch,
+  }: {
+    readonly shownName: string;
+    readonly name: string;
+    readonly source: PackSource;
+    readonly mediaType: string;
+    readonly directory: string;
+    readonly names: UniquePaths;
+    readonly scratch: string;
+  }): Promise<{ path: string; bytes: number } | null> {
     const put = async (as: string, content: PackSource, compress: boolean) => {
       const target = names.take(directory, as);
       return { path: target, bytes: await this.#put(target, content, compress) };
@@ -573,12 +737,12 @@ class DataPackBuild {
   async #packActions(exportedAt: string) {
     const rows = listActions(this.#database, this.#options.scope);
     let masked = 0;
-    const shown = (text: string | null) => {
-      if (text === null) return null;
+    const cleaned = (text: string) => {
       const checked = checkString(text, this.#options.policy);
       if (checked.kind !== "clean") masked += 1;
       return checked.kind === "withheld" ? WITHHELD_PLACEHOLDER : checked.text;
     };
+    const shown = (text: string | null) => (text === null ? null : cleaned(text));
     const actions = rows.map((row) => ({
       id: row.id,
       at: row.createdAt,
@@ -625,10 +789,26 @@ class DataPackBuild {
         ]),
       ].join("\n"),
     );
+    const projects = listProjects(this.#database, this.#options.scope, cleaned);
+    await this.#putText(
+      `${directory}/data/projects.jsonl`,
+      projects.map((project) => `${JSON.stringify(project)}\n`).join(""),
+    );
+    await this.#putText(`${directory}/项目.md`, projectsMarkdown(projects, exportedAt));
     if (masked > 0)
       this.#report.masked(`做过的事里的 ${masked} 处`, "密码和密钥换成了占位符", masked);
     this.#options.onProgress({ stage: "actions", done: rows.length, total: rows.length });
-    return { read };
+    return {
+      read,
+      projects: projects.toReversed().map(
+        (project): PackReaderEntry => ({
+          title: project.name,
+          text: projectLines(project).join("\n"),
+          at: project.createdAt,
+          note: "",
+        }),
+      ),
+    };
   }
 
   async #packMemory() {
@@ -712,7 +892,7 @@ class DataPackBuild {
       ...(deleted > 0 ? [{ name: `${deleted} 段你删掉的对话`, reason: "删掉的不再给出来。" }] : []),
       {
         name: "连着的应用里的东西",
-        reason: "邮件、日历这些在你自己的账号里，这里只有 Himawari 聊到和记下的部分。",
+        reason: "你自己的邮件、日历这些在你的账号里，这里只有 Himawari 聊到和记下的部分。",
       },
     ];
   }

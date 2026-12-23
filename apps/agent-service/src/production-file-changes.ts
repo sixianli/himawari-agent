@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import path from "node:path";
 import {
   type ActionLedgerEntry,
   type ActionLedgerStorePort,
@@ -18,12 +19,18 @@ import {
   type ThreadArtifactSource,
   type ThreadArtifactStorePort,
 } from "@himawari-agent/application";
+import {
+  COMPUTER_HOME,
+  COMPUTER_WORKSPACE,
+  UNSAVED_COPIES_DIRECTORY,
+} from "@himawari-agent/runtime-sandbox/computers";
 import { isUndoEntryId } from "./action-undo-id.js";
 import {
   DRAFT_RUN_END_CALL,
   type ProductionComputerFiles,
   type ProductionComputerFileWriter,
   type ProductionDraftHold,
+  type ProductionDraftNews,
   type ProductionDraftSettled,
 } from "./production-computer-tools.js";
 import type { ProductionFileChangeNotes } from "./production-file-change-notes.js";
@@ -45,8 +52,29 @@ const WORDING: Readonly<Record<FileChangeKind, { zh: string; en: string; ja: str
   deleted: { zh: "删了", en: "Deleted", ja: "削除：" },
 };
 
+const UNSAVED_COPIES = path.posix.join(
+  COMPUTER_HOME,
+  UNSAVED_COPIES_DIRECTORY,
+  path.posix.relative(COMPUTER_HOME, COMPUTER_WORKSPACE),
+);
+
 export const FILE_CHANGE_CONFLICT_NOTE =
-  "下面这些文件在这一轮改的同时被别的轮改过，这一轮的改动没有收进真文件，真文件保持别的轮改完的样子。需要的话先重新读最新内容再改：";
+  "没有存进去：下面这些文件，在这次改动之前已经被别的任务或用户改过，为了不盖掉，这次的改动没有存。";
+export const FILE_CHANGE_RETRY_NOTE = `这里的文件已经换成最新那份；这次改的那份放在 ${UNSAVED_COPIES} 下同样的路径里，可以对照。先重新读最新内容，在它上面再改一次；最后仍没改成，就在回答里明说。`;
+export const FILE_CHANGE_WAIT_NOTE =
+  "还有命令在跑，所以这里的文件还没换成最新那份。等命令结束，重新读一次最新内容再改；最后仍没改成，就在回答里明说。";
+export const FILE_NEWS_NOTE =
+  "别的任务或用户刚存过下面这些文件，这里已经换成最新那份；之前读到的内容不算数了，要改先重新读：";
+export const FILE_NEWS_WAIT_NOTE =
+  "别的任务或用户刚存过下面这些文件。还有命令在跑，所以这里看到的可能还是旧的，等命令结束再读、再改：";
+
+export function newsNote({ latest, waiting }: ProductionDraftNews): string | null {
+  const lines = [
+    ...(latest.length > 0 ? [`${FILE_NEWS_NOTE}${latest.join("、")}`] : []),
+    ...(waiting.length > 0 ? [`${FILE_NEWS_WAIT_NOTE}${waiting.join("、")}`] : []),
+  ];
+  return lines.length === 0 ? null : lines.join("\n\n");
+}
 
 export function fileChangeEntryId(runId: string, toolCallId: string, path: string): string {
   return `file-change:${createHash("sha256")
@@ -99,7 +127,12 @@ export type HeldFileAnswer = "approved" | "denied" | "expired";
 export function conflictNote(settled: ProductionDraftSettled): string | null {
   const conflicts = settled.changes.filter((change) => change.conflict);
   if (conflicts.length === 0) return null;
-  return `${FILE_CHANGE_CONFLICT_NOTE}${conflicts.map((change) => change.path).join("、")}`;
+  const beyond = settled.unsavedBeyond ?? 0;
+  const listed = `${conflicts.map((change) => change.path).join("、")}${
+    beyond > 0 ? ` 等 ${conflicts.length + beyond} 个` : ""
+  }`;
+  const next = settled.unsavedWaits ? FILE_CHANGE_WAIT_NOTE : FILE_CHANGE_RETRY_NOTE;
+  return `${FILE_CHANGE_CONFLICT_NOTE}${next}文件：${listed}`;
 }
 
 export interface FileChangeRunContext {
@@ -137,7 +170,7 @@ export class ProductionFileChanges {
   readonly #warn: (event: Record<string, unknown>) => void;
   readonly #ask: FileChangeAsker | undefined;
   readonly #outsideRun: (runId: string) => Promise<boolean>;
-  readonly #notes: Pick<ProductionFileChangeNotes, "tell"> | undefined;
+  readonly #notes: Pick<ProductionFileChangeNotes, "tell" | "tellUnsaved"> | undefined;
 
   constructor(options: {
     readonly scope: ThreadArtifactScope;
@@ -148,7 +181,7 @@ export class ProductionFileChanges {
     readonly now: () => string;
     readonly ask?: FileChangeAsker;
     readonly outsideRun?: (runId: string) => Promise<boolean>;
-    readonly notes?: Pick<ProductionFileChangeNotes, "tell">;
+    readonly notes?: Pick<ProductionFileChangeNotes, "tell" | "tellUnsaved">;
   }) {
     this.#notes = options.notes;
     this.#scope = options.scope;
@@ -199,12 +232,19 @@ export class ProductionFileChanges {
         runId,
         ...(hold ? { hold } : {}),
       });
+      const unsaved = settled.changes
+        .filter(
+          (change) =>
+            change.conflict && !change.path.startsWith("~/") && !skipsThreadArtifact(change.path),
+        )
+        .map((change) => change.path);
       if (!context) {
         if (settled.changes.length > 0)
           this.#warn({
             event: "computer.draft_unrecorded_changes",
             runId,
             changes: settled.changes.length,
+            unsaved: unsaved.length,
             at: this.#now(),
           });
         return 0;
@@ -224,6 +264,7 @@ export class ProductionFileChanges {
               files,
             });
       await this.#notes?.tell(runId, context.threadId);
+      if (unsaved.length > 0) await this.#notes?.tellUnsaved(runId, context.threadId, unsaved);
       return recorded;
     } finally {
       this.#runs.delete(runId);
