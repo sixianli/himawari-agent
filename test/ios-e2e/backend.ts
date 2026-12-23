@@ -56,6 +56,9 @@ import {
   APP_SIGN_IN_SITE,
   APPROVAL_REQUEST,
   APPROVAL_TOOL,
+  BOOKING_DAY,
+  BOOKING_PARTY,
+  BOOKING_QUESTION,
   BROWSE_ACTIVITY,
   BROWSE_REQUEST,
   BROWSE_TOOL,
@@ -1065,6 +1068,9 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
           handOverRequest: HAND_OVER_REQUEST,
           handedBack: HANDED_BACK,
           handOverDeclined: HAND_OVER_DECLINED,
+          bookingParty: BOOKING_PARTY,
+          bookingDay: BOOKING_DAY,
+          bookingQuestion: BOOKING_QUESTION,
           ownerHandOverRequest: OWNER_HAND_OVER_REQUEST,
           signedInHost: SIGNED_IN_HOST,
           appSignInRequest: APP_SIGN_IN_REQUEST,
@@ -1216,6 +1222,7 @@ function backgroundRuns(h: Harness, clock: LiveClock, wakeRuns: () => void) {
           const result = await delivery.deliver({
             threadId: null,
             fromOwner: false,
+            noteRun: async () => undefined,
             signal: AbortSignal.timeout(BACKGROUND_WAIT_MS),
             events: [
               {
