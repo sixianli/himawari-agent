@@ -32,12 +32,12 @@ final class InputBarModel {
     private(set) var asked: Asked?
     @ObservationIgnored private let api: DeviceAPI
     @ObservationIgnored private let chat: () -> ChatStore?
-    @ObservationIgnored private let mainThread: () async throws -> String
+    @ObservationIgnored private let mainThread: @MainActor () async throws -> String
     @ObservationIgnored private let limits: () -> AttachmentLimits?
     @ObservationIgnored private var pendingRequestId: String?
     @ObservationIgnored private var session = 0
 
-    init(api: DeviceAPI, chat: @escaping () -> ChatStore?, mainThread: @escaping () async throws -> String, limits: @escaping () -> AttachmentLimits?) {
+    init(api: DeviceAPI, chat: @escaping () -> ChatStore?, mainThread: @escaping @MainActor () async throws -> String, limits: @escaping () -> AttachmentLimits?) {
         self.api = api
         self.chat = chat
         self.mainThread = mainThread

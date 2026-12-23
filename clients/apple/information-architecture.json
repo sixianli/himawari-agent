@@ -89,7 +89,10 @@
       "group": "own",
       "goal": "G2",
       "why": "它记住了我什么、我立的规矩，是 Himawari 最要紧的东西，放总页第一行；原来在“个性化”里，要多点一层才看得到",
-      "benchmark": ["https://help.openai.com/en/articles/8590148-memory-faq"]
+      "benchmark": ["https://help.openai.com/en/articles/8590148-memory-faq"],
+      "mac": {
+        "place": "sidebar"
+      }
     },
     {
       "id": "files",
@@ -99,7 +102,10 @@
       "benchmark": [
         "https://support.apple.com/guide/iphone/share-content-iphb66cfeaad/ios",
         "https://faq.whatsapp.com/842274731791640/"
-      ]
+      ],
+      "mac": {
+        "place": "sidebar"
+      }
     },
     {
       "id": "tasks",
@@ -109,28 +115,41 @@
       "benchmark": [
         "https://help.openai.com/en/articles/10291617-tasks-in-chatgpt",
         "https://support.apple.com/guide/iphone/share-content-iphb66cfeaad/ios"
-      ]
+      ],
+      "mac": {
+        "place": "sidebar"
+      }
     },
     {
       "id": "doneActions",
       "group": "own",
       "goal": "G14",
       "why": "做过的事和“任务”一样是 Himawari 替我办的事的记录，紧挨着“任务”放在第一组（Andy 2026-12-12 同意原型）；Gmail 的“撤消发送”同样是发出前等几秒、等的时候能撤回，等待秒数在设置里调",
-      "benchmark": ["https://support.google.com/mail/answer/2819488"]
+      "benchmark": ["https://support.google.com/mail/answer/2819488"],
+      "mac": {
+        "place": "sidebar"
+      }
     },
     {
       "id": "timers",
       "group": "own",
       "goal": "G13",
       "why": "定时提醒是我交给 Himawari 的、以后才做的事，和“任务”一样是要它做的事，不是它什么时候来找我；ChatGPT 把定时任务单独放在“任务”页",
-      "benchmark": ["https://help.openai.com/en/articles/10291617-tasks-in-chatgpt"]
+      "benchmark": ["https://help.openai.com/en/articles/10291617-tasks-in-chatgpt"],
+      "mac": {
+        "place": "sidebar"
+      }
     },
     {
       "id": "settings",
       "group": "more",
       "goal": "G15",
       "why": "不常改的全收进这一行，每样还是只有一个入口；苹果要求设置尽量少、别挤占常用内容",
-      "benchmark": ["https://developer.apple.com/design/human-interface-guidelines/settings"]
+      "benchmark": ["https://developer.apple.com/design/human-interface-guidelines/settings"],
+      "mac": {
+        "place": "none",
+        "why": "Mac 的惯例是设置单独一个窗口，用 ⌘, 或菜单打开，不在侧栏放一行（ADR 0394 决定 1、9）"
+      }
     },
     {
       "id": "developer",
@@ -140,7 +159,10 @@
       "benchmark": [
         "https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device",
         "https://docs.smith.langchain.com/observability/how_to_guides/dashboards"
-      ]
+      ],
+      "mac": {
+        "place": "sidebar"
+      }
     },
     {
       "id": "personalization",
@@ -149,21 +171,33 @@
       "why": "称呼、模型、外观和气泡颜色都是“按我的喜好来”；记忆挪到总页第一行，它记住了你什么比称呼和颜色要紧（ADR 0385）",
       "benchmark": [
         "https://support.apple.com/guide/iphone/customize-the-home-screen-iph385473442/ios"
-      ]
+      ],
+      "mac": {
+        "place": "settings",
+        "tab": "personalization"
+      }
     },
     {
       "id": "notifications",
       "group": "using",
       "goal": "G3",
       "why": "勿扰时段和这台 iPhone 的通知开没开都是“它的消息响不响”，用户会去“通知”找；定时提醒挪到“任务”旁边",
-      "benchmark": ["https://support.apple.com/en-us/120681"]
+      "benchmark": ["https://support.apple.com/en-us/120681"],
+      "mac": {
+        "place": "settings",
+        "tab": "notifications"
+      }
     },
     {
       "id": "voice",
       "group": "using",
       "goal": "G4",
       "why": "一直听着和声纹是说话的事，ChatGPT 把语音设置单独放一页",
-      "benchmark": ["https://help.openai.com/en/articles/20001274-chatgpt-voice"]
+      "benchmark": ["https://help.openai.com/en/articles/20001274-chatgpt-voice"],
+      "mac": {
+        "place": "none",
+        "why": "Mac 上还没有语音，没接通的不放出来（ADR 0394 决定 10）"
+      }
     },
     {
       "id": "dataAndApps",
@@ -173,14 +207,22 @@
       "benchmark": [
         "https://support.claude.com/en/articles/17631495-get-started-with-claude-duet",
         "https://help.openai.com/en/articles/11487775-connected-apps-in-chatgpt"
-      ]
+      ],
+      "mac": {
+        "place": "settings",
+        "tab": "dataAndApps"
+      }
     },
     {
       "id": "passwords",
       "group": "guarding",
       "goal": "G6",
       "why": "托管的密码问的是“我怎么保护自己”，名字用 iOS 自己的“密码”",
-      "benchmark": ["https://support.apple.com/en-us/120758"]
+      "benchmark": ["https://support.apple.com/en-us/120758"],
+      "mac": {
+        "place": "settings",
+        "tab": "safety"
+      }
     },
     {
       "id": "noMoreAsking",
@@ -189,7 +231,11 @@
       "why": "点过的“以后都行”是给出去的授权，收回它属于管住 Himawari；授权记录不属于任何一个数据来源，拆不进各自的详情页",
       "benchmark": [
         "https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities"
-      ]
+      ],
+      "mac": {
+        "place": "settings",
+        "tab": "safety"
+      }
     },
     {
       "id": "yourData",
@@ -198,21 +244,33 @@
       "why": "导出、导入和删掉记录都是“我的数据归我”，ChatGPT 放在“数据控制”",
       "benchmark": [
         "https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data"
-      ]
+      ],
+      "mac": {
+        "place": "settings",
+        "tab": "safety"
+      }
     },
     {
       "id": "devices",
       "group": "guarding",
       "goal": "G8",
       "why": "看登录了哪些设备、断开它们是账户安全的事；连着哪台服务器在“关于”里已有，这页不再重复",
-      "benchmark": ["https://support.apple.com/en-us/102649"]
+      "benchmark": ["https://support.apple.com/en-us/102649"],
+      "mac": {
+        "place": "settings",
+        "tab": "safety"
+      }
     },
     {
       "id": "about",
       "group": "about",
       "goal": "G9",
       "why": "版本号和服务有没有问题没人天天看，照 iOS“通用 > 关于”放最后",
-      "benchmark": ["https://support.apple.com/HT201685"]
+      "benchmark": ["https://support.apple.com/HT201685"],
+      "mac": {
+        "place": "settings",
+        "tab": "about"
+      }
     }
   ]
 }

@@ -23,7 +23,7 @@ final class MenuBarController: NSObject, NSWindowDelegate, NSDraggingDestination
     var openSettingsWindow: () -> Void = {}
     var openAwaiting: () -> Void = {}
 
-    init(model: MenuBarModel, mainThread: @escaping () async throws -> String) {
+    init(model: MenuBarModel, mainThread: @escaping @MainActor () async throws -> String) {
         self.model = model
         inputBar = InputBarWindow(model: InputBarModel(
             api: model.app.api,

@@ -84,7 +84,9 @@ private struct ExtensionChip: View {
 
     var body: some View {
         HStack(spacing: DesignTokens.Mac.guideStepGap) {
-            Icon(.puzzle, size: DesignTokens.Mac.guideChipIcon)
+            SunflowerMark()
+                .frame(width: DesignTokens.Mac.guideChipIcon, height: DesignTokens.Mac.guideChipIcon)
+                .accessibilityHidden(true)
             Text(L.text("guide.chrome.extension")).hmType(DesignTokens.TypeScale.body)
         }
         .foregroundStyle(Color.hmText)

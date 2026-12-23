@@ -8,6 +8,7 @@ const repositoryRoot = path.resolve(appleRoot, "../..");
 export const TABLE_PATH = "clients/apple/information-architecture.json";
 export const ENTRY_PATH = "clients/apple/Sources/HimawariManage/HerEntry.swift";
 export const PAGE_PATH = "clients/apple/Sources/HimawariManage/HerPage.swift";
+export const MAC_PATH = "clients/apple/Sources/HimawariManage/Mac/HerSections.swift";
 const OWN_SOURCES = [/github\.com\/sixianli\//iu, /himawari/iu, /localhost/iu, /127\.0\.0\.1/u];
 const ALLOWED_LINKS = ["NavigationLink(value: Page.approvals)", "NavigationLink(value: page)"];
 
@@ -55,6 +56,45 @@ export function handWrittenRows(pageSource) {
   return [...pageSource.matchAll(/NavigationLink\s*\([^)]*\)/gu)]
     .map((match) => match[0].replace(/\s+/gu, " "))
     .filter((link) => !ALLOWED_LINKS.includes(link));
+}
+
+export function macPlaces(source) {
+  const sections = enumBody(source, "HerSection");
+  const tabs = enumBody(source, "HerSettingsTab");
+  if (!sections || !tabs)
+    return { error: `IA_CODE_UNREADABLE no HerSection or HerSettingsTab enum in ${MAC_PATH}` };
+  const entryOf =
+    sections.match(/var\s+entry\s*:\s*HerEntry\?\s*\{([\s\S]*?)\n\s{4}\}/u)?.[1] ?? "";
+  return {
+    sidebar: [...entryOf.matchAll(/case +\.\w+: *\.(\w+)/gu)].map((match) => match[1]),
+    tabs: plainCases(tabs),
+  };
+}
+
+export function checkMacPlaces({ table, mac }) {
+  if (mac.error) return [mac.error];
+  const errors = [];
+  const entries = table.entries ?? [];
+  for (const { id, mac: at } of entries) {
+    const inSidebar = mac.sidebar.includes(id);
+    if (at?.place === "sidebar" ? !inSidebar : inSidebar)
+      errors.push(
+        `IA_MAC_SIDEBAR_MISMATCH ${id}: ${MAC_PATH} ${inSidebar ? "shows" : "does not show"} it in the sidebar, the table says ${at?.place ?? "nothing"}`,
+      );
+    else if (at?.place === "settings" && !mac.tabs.includes(at.tab))
+      errors.push(`IA_MAC_TAB_GONE ${id}: the settings window has no ${at.tab ?? "(none)"} page`);
+    else if (at?.place === "none" && !at.why?.trim())
+      errors.push(`IA_MAC_LEFT_OUT ${id}: say in ${TABLE_PATH} why the Mac does not have it`);
+    else if (!["sidebar", "settings", "none"].includes(at?.place))
+      errors.push(
+        `IA_MAC_PLACE_MISSING ${id}: say in ${TABLE_PATH} whether the Mac has it in the sidebar, on a settings page, or not at all and why`,
+      );
+  }
+  for (const tab of mac.tabs) {
+    if (!entries.some((entry) => entry.mac?.place === "settings" && entry.mac.tab === tab))
+      errors.push(`IA_MAC_TAB_EMPTY ${tab}: no entry in ${TABLE_PATH} is on this settings page`);
+  }
+  return errors;
 }
 
 function externalSource(url) {
@@ -127,11 +167,15 @@ function read(relative) {
 }
 
 export function checkRepository() {
-  return checkTable({
-    table: JSON.parse(read(TABLE_PATH)),
-    code: entriesInCode(read(ENTRY_PATH)),
-    pageSource: read(PAGE_PATH).split(/\n\s*private func destination/u)[0],
-  });
+  const table = JSON.parse(read(TABLE_PATH));
+  return [
+    ...checkTable({
+      table,
+      code: entriesInCode(read(ENTRY_PATH)),
+      pageSource: read(PAGE_PATH).split(/\n\s*private func destination/u)[0],
+    }),
+    ...checkMacPlaces({ table, mac: macPlaces(read(MAC_PATH)) }),
+  ];
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

@@ -6,12 +6,12 @@ approved_version: "9e5135b30144"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrN43sGVD3as8NsKdn9PjU9Z"
 approved_at: "2026-12-23T06:22:10Z"
 approved_choice: "同意,扩展先用拖的"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0258-each-apple-device-plays-to-its-strength.md"
 date: "2026-12-23"
-covers: "clients/apple/Sources/HimawariMacUI/MacMainView.swift, clients/apple/Sources/HimawariMacUI/MacMainModel.swift, clients/apple/Sources/HimawariMacUI/MacScenes.swift, clients/apple/Sources/HimawariMacUI/MacSettingsWindow.swift, clients/apple/Sources/HimawariMacUI/MacSettingsView.swift, clients/apple/Sources/HimawariMacUI/MacChromeExtension.swift, clients/apple/Sources/HimawariMacUI/InputBarView.swift, clients/apple/Sources/HimawariShell/SidebarPanes.swift, clients/apple/scripts/mac-ui-review.sh"
+covers: "clients/apple/Sources/HimawariMacUI/MacMainView.swift, clients/apple/Sources/HimawariMacUI/MacMainModel.swift, clients/apple/Sources/HimawariMacUI/MacScenes.swift, clients/apple/Sources/HimawariMacUI/MacSettingsWindow.swift, clients/apple/Sources/HimawariMacUI/MacAccessSettingsPage.swift, clients/apple/Sources/HimawariMacUI/MacChromeGuide.swift, clients/apple/Sources/HimawariMacUI/MacColumns.swift, clients/apple/Sources/HimawariMacUI/MacChromeExtension.swift, clients/apple/Sources/HimawariMacUI/InputBarView.swift, clients/apple/Sources/HimawariShell/SidebarPanes.swift, clients/apple/scripts/mac-ui-review.sh"
 verified_at: 540d6298
 ---
 
