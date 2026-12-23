@@ -108,6 +108,7 @@ async function replay(name: string) {
           });
       },
       play: () => undefined,
+      leave: () => undefined,
     },
     front: {
       open(_callId, handlers) {

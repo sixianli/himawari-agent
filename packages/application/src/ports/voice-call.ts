@@ -72,6 +72,7 @@ export type VoicePhoneMessage =
 export interface VoicePhone {
   send(message: VoicePhoneMessage): void;
   play(sound: Uint8Array): void;
+  leave(): void;
 }
 
 export interface VoiceOwnerWords {

@@ -139,6 +139,23 @@ describe("a voice call over the real device server", () => {
     expect(s.host.tickets).toHaveLength(2);
   }, 30_000);
 
+  it("[ADR-0365] tells the phone the call is over when the service stops, and does not wait for a phone that has gone quiet", async () => {
+    const s = await voiceCallServer();
+    const callId = randomUUID();
+    const quiet = await s.dial(callId);
+    await quiet.hears("state", ({ state }) => state === "live");
+    quiet.socket.pause();
+    const phone = await s.dial(callId);
+    expect(await phone.hears("state")).toEqual({ type: "state", state: "live" });
+
+    const stopping = Date.now();
+    await s.stop();
+    expect(Date.now() - stopping).toBeLessThan(5_000);
+    expect(await phone.hears("ended")).toEqual({ type: "ended", reason: "closing" });
+    expect(await s.calls()).toEqual([expect.objectContaining({ callId, endReason: "closing" })]);
+    expect(s.failures).toEqual([]);
+  }, 60_000);
+
   it("starts no graphics card once the month's credit is used up, and stops a running call when Modal says it is", async () => {
     const s = await voiceCallServer();
     const metered = async (call: string, micros: number) => {

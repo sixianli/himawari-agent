@@ -195,6 +195,7 @@ export class VoiceCall {
       phone.send({ type: "ended", reason: "phone_gone" });
       return;
     }
+    this.#options.phone.leave();
     (this.#options as { phone: VoicePhone }).phone = phone;
     this.#phoneHere = true;
     this.#cancel("phone");

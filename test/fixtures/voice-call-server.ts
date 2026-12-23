@@ -176,10 +176,11 @@ export async function voiceCallServer(
   });
   await h.app.listen({ host: "127.0.0.1", port });
   port = (h.app.server.address() as AddressInfo).port;
-  closers.push(async () => {
+  const stop = async () => {
     await closeCalls();
     await h.app.close();
-  });
+  };
+  closers.push(stop);
   const threadId = "thread-voice";
   await createThread(h, threadId);
   const client = await pairAndConfirm(h);
@@ -241,6 +242,7 @@ export async function voiceCallServer(
     speech: (messageIds: readonly string[]) =>
       threads.readCallSpeech({ ownerId, agentId, messageIds: messageIds as never }),
     wakes: () => wakes,
+    stop,
     dial: (callId: string, device = client) => dial(h, device, port, threadId, callId),
   };
 }

@@ -81,6 +81,7 @@ function setup(judge: (owner: VoiceOwnerWords) => Promise<boolean> = async () =>
   const phone: VoicePhone = {
     send: (message) => void phoneGot.push(message),
     play: () => void log.push("play"),
+    leave: () => void log.push("old phone let go"),
   };
   const call = new VoiceCall({
     id: "call",
@@ -341,11 +342,15 @@ describe("when the phone or the front is lost, or nobody speaks", () => {
     expect(log).toEqual([]);
 
     const again: VoicePhoneMessage[] = [];
-    call.phoneBack({ send: (message) => void again.push(message), play: () => undefined });
+    call.phoneBack({
+      send: (message) => void again.push(message),
+      play: () => undefined,
+      leave: () => undefined,
+    });
     await clock.pass(20_000);
 
     expect(again).toEqual([{ type: "state", state: "live" }]);
-    expect(log).toEqual(["answer:done:查到了"]);
+    expect(log).toEqual(["old phone let go", "answer:done:查到了"]);
   });
 
   it("[ADR-0365-D5] ends when the phone does not come back", async () => {

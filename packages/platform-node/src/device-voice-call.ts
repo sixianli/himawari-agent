@@ -19,6 +19,7 @@ export const VOICE_FRONT_SOCKET_PATH = "/api/device/v1/voice/front";
 const PHONE_FRAME_BYTES = 256 * 1024;
 const FRONT_FRAME_BYTES = 1024 * 1024;
 const PING_MS = 5_000;
+const LET_GO_MS = 2_000;
 const CLOSED_NORMALLY = 1000;
 const CLOSED_BAD_DATA = 1007;
 
@@ -52,6 +53,13 @@ function bytes(data: RawData): Uint8Array {
   return data instanceof ArrayBuffer ? new Uint8Array(data) : data;
 }
 
+function hangUp(socket: WebSocket, code: number): void {
+  if (socket.readyState === socket.CLOSED) return;
+  socket.close(code);
+  const timer = setTimeout(() => socket.terminate(), LET_GO_MS);
+  socket.once("close", () => clearTimeout(timer));
+}
+
 function dropWhenSilent(socket: WebSocket): void {
   let answered = true;
   socket.on("pong", () => {
@@ -76,14 +84,14 @@ function joinPhone(socket: WebSocket, line: DeviceVoiceCallLine): void {
     if (binary) {
       const sound = bytes(data);
       if (sound.byteLength % 2 === 0) line.sound(sound);
-      else socket.close(CLOSED_BAD_DATA);
+      else hangUp(socket, CLOSED_BAD_DATA);
       return;
     }
     let frame: VoicePhoneFrame;
     try {
       frame = parseVoicePhoneFrame(data.toString());
     } catch {
-      socket.close(CLOSED_BAD_DATA);
+      hangUp(socket, CLOSED_BAD_DATA);
       return;
     }
     line.received(frame);
@@ -93,11 +101,12 @@ function joinPhone(socket: WebSocket, line: DeviceVoiceCallLine): void {
     send: (message: VoicePhoneMessage) => {
       if (!open()) return;
       socket.send(JSON.stringify(message));
-      if (message.type === "ended") socket.close(CLOSED_NORMALLY);
+      if (message.type === "ended") hangUp(socket, CLOSED_NORMALLY);
     },
     play: (sound) => {
       if (open()) socket.send(sound);
     },
+    leave: () => hangUp(socket, CLOSED_NORMALLY),
   });
 }
 
@@ -144,7 +153,7 @@ export function deviceVoiceCallUpgrades(options: DeviceVoiceCallOptions): Device
           send: (frame) => {
             if (connection.readyState === connection.OPEN) connection.send(frame);
           },
-          close: () => connection.close(CLOSED_NORMALLY),
+          close: () => hangUp(connection, CLOSED_NORMALLY),
         });
       });
       return true;
