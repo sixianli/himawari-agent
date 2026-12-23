@@ -20,17 +20,6 @@ const SETTLE_MS = 15 * 60_000;
 const START_UNTIL_MS = 140 * 60_000;
 const TIMEOUT_MS = START_UNTIL_MS + 2 * SETTLE_MS;
 
-const RESIDENT_TOOLS = [
-  "mail_read",
-  "user_notify",
-  "device_action",
-  "bash",
-  "web_fetch",
-  "tool_result_get",
-  "web_search",
-  "write",
-] as const;
-
 const HERE = "\n这件事你就在这里自己从头做完，不要放到后台，也不要开子线程。";
 const BACKGROUND = "\n这件事放到后台去办：开一个子线程，把整件事交给它，不要拆成几个。";
 const WAYS = [
@@ -102,12 +91,11 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
                 ...interjections.map(({ afterSeconds, say }) => ({ afterSeconds, say })),
               ],
               settleMs: SETTLE_MS,
-              residentTools: RESIDENT_TOOLS,
             });
             const before = said.length > 1 ? outcome.measures.at(-2) : undefined;
             const job = outcome.measures.at(-1);
-            spent += outcome.ledgerUsd;
-            costliest = Math.max(costliest, outcome.ledgerUsd);
+            spent += outcome.receiptsUsd;
+            costliest = Math.max(costliest, outcome.receiptsUsd);
             const scored = scoreLongTask(
               { ...question, turns: [...question.setup, ...interjections] },
               outcome,
@@ -119,7 +107,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               return [shownAt === null ? null : Math.round((shownAt - asked.sentAt) / 100) / 10];
             });
             const seconds = job ? Math.round((job.calmAt - job.sentAt) / 1000) : null;
-            const jobUsd = job ? job.ledgerUsd - (before?.ledgerUsd ?? 0) : null;
+            const jobUsd = job ? job.receiptsUsd - (before?.receiptsUsd ?? 0) : null;
             const mainTokensBefore = before?.mainInputTokens ?? null;
             const mainTokensAfter = job?.mainInputTokens ?? null;
             trials.push({

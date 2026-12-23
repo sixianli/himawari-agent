@@ -114,6 +114,7 @@ import {
   type ProductionThreadTasks,
   SubthreadToolError,
 } from "./production-thread-tasks.js";
+import { type WaitingCardScope, withdrawApprovals } from "./production-waiting-cards.js";
 
 type Create = Parameters<ThreadCommandService["create"]>[0];
 type MessagesQuery = Parameters<ThreadRepositoryPort["readCommittedMessagesByIds"]>[0];
@@ -2048,29 +2049,16 @@ export class ProductionSubthreads {
   async #withdrawApprovals(runs: ReadonlyMap<string, string>, now: string): Promise<number> {
     const approvals = this.#options.approvals;
     if (!approvals || runs.size === 0) return 0;
-    let withdrawn = 0;
-    for (const approval of await approvals.listApprovals(
-      this.#scope.ownerId as Parameters<AuthorizationStorePort["listApprovals"]>[0],
-      this.#scope.agentId as Parameters<AuthorizationStorePort["listApprovals"]>[1],
-      { status: "pending" },
-    )) {
-      if (!runs.has(approval.runId)) continue;
-      try {
-        await approvals.resolveApproval({
-          approvalRequestId: approval.id,
-          expectedRevision: approval.revision,
-          semanticSnapshotHash: approval.semanticSnapshotHash,
-          resolution: "expired",
-          decidedAt: now,
-          grant: null,
-        });
-        withdrawn += 1;
-      } catch (error) {
-        if (!(error instanceof ApplicationPortError) || error.code !== PORT_ERROR_CODES.CONFLICT)
-          throw error;
-      }
-    }
-    return withdrawn;
+    const withdrawn = await withdrawApprovals(
+      {
+        ownerId: this.#scope.ownerId as WaitingCardScope["ownerId"],
+        agentId: this.#scope.agentId as WaitingCardScope["agentId"],
+        approvals,
+        clock: { now: () => now },
+      },
+      ({ runId }) => runs.has(runId),
+    );
+    return withdrawn.length;
   }
 
   async taskTreeSummary(runId: string): Promise<TaskTreeSummary | undefined> {

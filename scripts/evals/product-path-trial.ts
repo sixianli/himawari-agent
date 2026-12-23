@@ -15,9 +15,14 @@ import { EnvHttpProxyAgent, fetch as proxiedFetch } from "undici";
 import { ProductPathDevice } from "../../test/fixtures/product-path-device-client.ts";
 import { installProductPath } from "../../test/fixtures/product-path-harness.ts";
 import {
-  OPENCODE_GO_COST,
-  OPENCODE_GO_MODEL,
-} from "../../test/integration/fixtures/openrouter-live-configuration.ts";
+  assertToolLoading,
+  requestToolNames,
+  seedToolUsage,
+  type ToolLoadingSeen,
+  ToolLoadingWatch,
+  toolLoadingFrom,
+  toolUsageFor,
+} from "../../test/fixtures/tool-loading.ts";
 import { type RelayExchange, startModelRelay } from "../../test/integration/tool-use/relay.ts";
 import { createEvalBudget, type EvalBudgetExceeded } from "./eval-budget.mjs";
 import {
@@ -25,8 +30,8 @@ import {
   readComputerWorkspace,
   requireEvalComputers,
 } from "./eval-computer.ts";
+import { evalModel } from "./eval-model.ts";
 import { type ProjectOutcome, readProjects, unsettledLineEndings } from "./eval-projects.ts";
-import { seedResidentTools } from "./resident-tools.ts";
 import { settleState } from "./task-tree-score.mjs";
 
 const UPSTREAM = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
@@ -41,29 +46,7 @@ const WORKSPACE_BYTES_LIMIT = 64 * 1024;
 
 export const PRODUCT_PATH_UPSTREAM = UPSTREAM;
 
-function modelCost(): typeof OPENCODE_GO_COST {
-  const raw = process.env["EVAL_MODEL_COST"];
-  if (raw === undefined || raw.trim() === "") return OPENCODE_GO_COST;
-  const parsed = JSON.parse(raw) as Record<string, unknown>;
-  const field = (name: keyof typeof OPENCODE_GO_COST) => {
-    const value = parsed[name];
-    if (typeof value !== "number" || !Number.isFinite(value) || value < 0)
-      throw new Error(`EVAL_MODEL_COST_INVALID ${name}`);
-    return value;
-  };
-  return Object.freeze({
-    input: field("input"),
-    output: field("output"),
-    cacheRead: field("cacheRead"),
-    cacheWrite: field("cacheWrite"),
-  });
-}
-
-export const PRODUCT_PATH_MODEL = Object.freeze({
-  model: process.env["EVAL_MODEL"]?.trim() || OPENCODE_GO_MODEL,
-  cost: modelCost(),
-  messagesEndpoint: process.env["EVAL_MODEL_API"] === "anthropic-messages",
-});
+export const PRODUCT_PATH_MODEL = evalModel(process.env);
 
 export interface Turn {
   readonly afterOpened?: number;
@@ -83,7 +66,6 @@ export interface TrialInput {
   readonly message: string;
   readonly files?: readonly { readonly path: string; readonly content: string }[];
   readonly turns: readonly Turn[];
-  readonly residentTools?: readonly string[];
   readonly approves?: readonly string[];
   readonly settleMs?: number;
   readonly inspect?: (made: MadeProjects) => Promise<unknown>;
@@ -98,7 +80,7 @@ export interface MadeProjects {
 export interface TurnMeasure {
   readonly sentAt: number;
   readonly calmAt: number;
-  readonly ledgerUsd: number;
+  readonly receiptsUsd: number;
   readonly mainInputTokens: number;
 }
 
@@ -112,7 +94,7 @@ export interface TrialOutcome {
   readonly answers: readonly string[];
   readonly summary: unknown;
   readonly toolCalls: number;
-  readonly ledgerUsd: number;
+  readonly receiptsUsd: number;
   readonly toolSteps: readonly {
     readonly runId: string;
     readonly name: string;
@@ -131,6 +113,7 @@ export interface TrialOutcome {
     readonly createdAt: string;
     readonly updatedAt: string;
   }[];
+  readonly toolLoading: ToolLoadingSeen;
   readonly approvalsGiven: readonly string[];
   readonly projects: readonly ProjectOutcome[];
   readonly inspected: unknown;
@@ -146,7 +129,6 @@ function busy(databasePath: string): {
   lineEndings: number;
   subthreads: number;
   toolCalls: number;
-  ledgerMicros: number;
 } {
   const database = new Database(databasePath, { readonly: true, fileMustExist: true });
   try {
@@ -169,10 +151,6 @@ function busy(databasePath: string): {
       toolCalls: count("SELECT count(*) AS n FROM trace_events WHERE event_type = ?", [
         "runtime.tool_intent",
       ]),
-      ledgerMicros: count(
-        "SELECT coalesce(sum(coalesce(actual_cost_micros, estimated_cost_micros)), 0) AS n FROM model_budget_allocations WHERE status IN (?, ?)",
-        ["settled", "unknown"],
-      ),
     };
   } finally {
     database.close();
@@ -317,7 +295,9 @@ export async function openProductPathBench(build: {
   const budget = createEvalBudget({ capUsd: build.capUsd, price: PRODUCT_PATH_MODEL.cost });
   const dispatcher =
     process.env["HTTPS_PROXY"] || process.env["https_proxy"] ? new EnvHttpProxyAgent() : undefined;
+  const loading = toolLoadingFrom(process.env["EVAL_TOOL_LOADING"]);
   const offeredTools = new Set<string>();
+  let loadingWatch = new ToolLoadingWatch();
   const requestRoot = process.env["EVAL_REQUEST_DIR"]?.trim() || null;
   let requestDirectory: string | null = null;
   let requestCount = 0;
@@ -337,11 +317,9 @@ export async function openProductPathBench(build: {
           bytes,
         );
       }
-      const body = JSON.parse(bytes.toString("utf8")) as {
-        tools?: { function?: { name?: string } }[];
-      };
-      for (const tool of body.tools ?? [])
-        if (tool.function?.name) offeredTools.add(tool.function.name);
+      loadingWatch.observe(bytes);
+      for (const name of requestToolNames(JSON.parse(bytes.toString("utf8"))))
+        offeredTools.add(name);
     },
     answered: (exchange) => {
       modelCalls.push(exchange);
@@ -374,6 +352,8 @@ export async function openProductPathBench(build: {
   async function run(input: TrialInput): Promise<TrialOutcome> {
     requestCount = 0;
     modelCalls = [];
+    const spentBeforeUsd = budget.spentUsd;
+    loadingWatch = new ToolLoadingWatch();
     requestDirectory = requestRoot
       ? path.join(requestRoot, `${input.id.replace(/\W/gu, "-")}-${input.trial}`)
       : null;
@@ -411,7 +391,6 @@ export async function openProductPathBench(build: {
     const interjections: Interjection[] = [];
     let answers: string[] = [];
     let toolCalls = 0;
-    let ledgerUsd = 0;
     const toolSteps: TrialOutcome["toolSteps"][number][] = [];
     let workspace: Record<string, string> = {};
     let approvalsPending: string[] = [];
@@ -427,8 +406,17 @@ export async function openProductPathBench(build: {
         mkdirSync(path.dirname(target), { recursive: true });
         writeFileSync(target, file.content);
       }
-      if (input.residentTools)
-        seedResidentTools(installation.databasePath, input.residentTools, new Date());
+      const usageDatabase = new Database(installation.databasePath, { fileMustExist: true });
+      try {
+        seedToolUsage(
+          usageDatabase,
+          installation,
+          toolUsageFor(loading),
+          new Date(Date.now() - 86_400_000).toISOString(),
+        );
+      } finally {
+        usageDatabase.close();
+      }
       await installation.start();
       const device = await ProductPathDevice.connect(installation);
       await device.signIn(await installation.issueSetupCode());
@@ -455,7 +443,7 @@ export async function openProductPathBench(build: {
         measures.push({
           sentAt,
           calmAt: settled.calmAt,
-          ledgerUsd: busy(installation.databasePath).ledgerMicros / 1_000_000,
+          receiptsUsd: budget.spentUsd - spentBeforeUsd,
           mainInputTokens: mainInputTokens(installation.databasePath, main),
         });
         return settled.ending;
@@ -528,9 +516,8 @@ export async function openProductPathBench(build: {
               input: record.input.slice(0, 400),
               output: record.output.slice(0, 600),
             });
-      const finalCounts = busy(installation.databasePath);
-      toolCalls = finalCounts.toolCalls;
-      ledgerUsd = finalCounts.ledgerMicros / 1_000_000;
+      toolCalls = busy(installation.databasePath).toolCalls;
+      assertToolLoading(loading, loadingWatch.seen());
       assertToolsReachedComputer(toolSteps);
       workspace =
         (await readComputerWorkspace(computers, installation.ownerId, {
@@ -556,13 +543,14 @@ export async function openProductPathBench(build: {
       answers,
       summary,
       toolCalls,
-      ledgerUsd,
+      receiptsUsd: budget.spentUsd - spentBeforeUsd,
       toolSteps,
       workspace,
       approvalsPending,
       measures,
       modelCalls,
       runs,
+      toolLoading: loadingWatch.seen(),
       approvalsGiven,
       projects,
       inspected,

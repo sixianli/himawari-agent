@@ -16,11 +16,10 @@ import {
 } from "@himawari-agent/application";
 import type { EmbeddingBoundary, EmbeddingResponse } from "@himawari-agent/memory-engine";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { parseProductConfiguration } from "@himawari-agent/platform-node";
 import { SUBTHREAD_IDENTITY } from "@himawari-agent/prompt-catalog";
 import type {
@@ -2372,8 +2371,7 @@ async function sensitiveInterceptionRepository(ownerId: string, agentId: string)
   const stateRoot = path.join(temporaryDirectory, "sensitive-state");
   const databasePath = path.join(stateRoot, "data", "product.sqlite");
   await mkdir(path.dirname(databasePath), { recursive: true });
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   const at = "2026-11-06T00:00:00.000Z";
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);
   database

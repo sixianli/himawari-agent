@@ -309,8 +309,7 @@ describe("[I-261130-ltnr] 每个在模拟器上跑测试的 Mac 作业都先关 
       "apple-screens.yml#screens",
       "apple.yml#iphone",
       "main-iphone.yml#locate",
-      "main-iphone.yml#parts",
-      "main-iphone.yml#rerun",
+      "main-iphone.yml#tests",
     ]);
   });
 
@@ -363,7 +362,7 @@ describe("在模拟器上开测之前先等机器安静", () => {
     expect(machine.indexOf("simctl bootstatus")).toBeLessThan(
       machine.indexOf("wait-host-settled.sh"),
     );
-    expect(macSteps).toHaveLength(4);
+    expect(macSteps).toHaveLength(3);
     for (const { job, steps } of macSteps) {
       const settle = steps.filter((step) => String(step.run).includes("suite-machine.sh"));
       expect(settle, job).toHaveLength(1);
