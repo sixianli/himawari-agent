@@ -23,6 +23,7 @@ const GIVEN_BY_SWIFT = new Set([
 const PHONE_ONLY = new Set(["UIKit", "ActivityKit", "HealthKit", "WatchConnectivity"]);
 const MAC_ONLY = new Set(["AppKit", "Cocoa", "Sparkle"]);
 const REGEX_LITERAL = /^\/(?![\s/*])(?:\\.|[^\\/\n])+\//u;
+const FENCED_REGEX_LITERAL = /^(#+)\/[\s\S]*?\/\1/u;
 const PLATFORMS = ["iOS", "macOS"];
 const FILLED_IN_BY_SWIFTUI =
   /@(?:Environment|EnvironmentObject|FocusState|GestureState|AppStorage|SceneStorage|Namespace|ScaledMetric|AccessibilityFocusState|PhysicalMetric)\b/u;
@@ -80,6 +81,12 @@ export function codeOnly(source) {
         const stop = end < 0 ? source.length : end + 2;
         blank(source.slice(index, stop));
         index = stop;
+        continue;
+      }
+      const fenced = FENCED_REGEX_LITERAL.exec(source.slice(index, index + 2000));
+      if (fenced) {
+        blank(fenced[0]);
+        index += fenced[0].length;
         continue;
       }
       const pattern = REGEX_LITERAL.exec(source.slice(index, index + 2000));

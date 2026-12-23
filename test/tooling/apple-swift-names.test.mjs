@@ -218,3 +218,23 @@ it("notices when a declaration in the Apple sources changes under its callers", 
     "SettingsPage(systemBar:)",
   );
 });
+
+it("does not read the words inside a fenced regex literal as names", () => {
+  const using = (expression) => ({
+    "Sources/HimawariChat/ChatPage.swift": `
+struct ChatPage: View {
+    private let chat = 1
+    var body: some View { Text("\\(chat)") }
+}
+`,
+    "Sources/HimawariCore/Ids.swift": `
+struct Ids {
+    func matches(_ id: String) throws -> Bool { try ${expression} }
+}
+`,
+  });
+  expect(found(using("#/chat-deletion:[a-z]{22}/#.wholeMatch(in: id) != nil"))).toEqual([]);
+  expect(found(using("chat.wholeMatch(in: id) != nil"))).toEqual([
+    expect.stringContaining("scope Sources/HimawariCore/Ids.swift:3 chat"),
+  ]);
+});
