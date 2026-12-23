@@ -23,8 +23,46 @@ function word(value: unknown): string | null {
   return typeof value === "string" && WORD.test(value) ? value : null;
 }
 
-async function readJsonRpc(response: Response): Promise<Record<string, unknown> | null> {
+const SCOPE_PREFIX = "https://www.googleapis.com/auth/";
+const MEDIA_TYPE = /^[a-z]+\/[a-z0-9.+-]{1,64}$/u;
+
+export interface GmailMcpRefusal {
+  readonly challenge: string | null;
+  readonly scopes: readonly string[];
+  readonly bodyType: string | null;
+  readonly bodyBytes: number;
+}
+
+function refusalOf(response: Response, bodyBytes: number): GmailMcpRefusal {
+  const authenticate = response.headers.get("www-authenticate") ?? "";
+  const scope = authenticate.match(/\bscope="([^"]*)"/u)?.[1] ?? "";
+  const mediaType = (response.headers.get("content-type") ?? "").split(";")[0]?.trim() ?? "";
+  return {
+    challenge: word(authenticate.match(/\berror="([^"]*)"/u)?.[1]),
+    scopes: scope
+      .split(/\s+/u)
+      .map((entry) =>
+        word(entry.startsWith(SCOPE_PREFIX) ? entry.slice(SCOPE_PREFIX.length) : entry),
+      )
+      .filter((entry): entry is string => entry !== null)
+      .slice(0, 10),
+    bodyType: MEDIA_TYPE.test(mediaType) ? mediaType : null,
+    bodyBytes,
+  };
+}
+
+async function readAnswer(
+  response: Response,
+): Promise<{ readonly message: Record<string, unknown> | null; readonly bytes: number }> {
   const text = await response.text();
+  return { message: parseJsonRpc(text, response), bytes: Buffer.byteLength(text) };
+}
+
+async function readJsonRpc(response: Response): Promise<Record<string, unknown> | null> {
+  return parseJsonRpc(await response.text(), response);
+}
+
+function parseJsonRpc(text: string, response: Response): Record<string, unknown> | null {
   const type = response.headers.get("content-type") ?? "";
   const body = type.includes("text/event-stream")
     ? text
@@ -148,6 +186,7 @@ export interface GmailMcpInspection {
   readonly outcome: "ok" | "http_error" | "protocol_error" | "network_error";
   readonly errorWord: string | null;
   readonly errorReasons: readonly string[];
+  readonly refusal: GmailMcpRefusal | null;
   readonly protocolVersion: string | null;
   readonly serverCapabilities: readonly string[];
   readonly tools: readonly GmailMcpToolShape[];
@@ -231,6 +270,7 @@ export async function inspectGmailMcp(
     outcome: "network_error",
     errorWord: null,
     errorReasons: [],
+    refusal: null,
     protocolVersion: null,
     serverCapabilities: [],
     tools: [],
@@ -238,14 +278,15 @@ export async function inspectGmailMcp(
   };
   const fail = (
     outcome: GmailMcpInspection["outcome"],
-    status: number,
-    message: Record<string, unknown> | null,
+    response: Response,
+    answer: { readonly message: Record<string, unknown> | null; readonly bytes: number },
   ): GmailMcpInspection => ({
     ...state,
-    status,
+    status: response.status,
     outcome,
-    errorWord: errorWord(message),
-    errorReasons: errorReasons(message),
+    errorWord: errorWord(answer.message),
+    errorReasons: errorReasons(answer.message),
+    refusal: response.ok ? null : refusalOf(response, answer.bytes),
   });
   try {
     const initialized = await post({
@@ -258,10 +299,11 @@ export async function inspectGmailMcp(
         clientInfo: { name: "himawari-probe", version: "1" },
       },
     });
-    const initMessage = await readJsonRpc(initialized);
-    if (!initialized.ok) return fail("http_error", initialized.status, initMessage);
+    const initAnswer = await readAnswer(initialized);
+    const initMessage = initAnswer.message;
+    if (!initialized.ok) return fail("http_error", initialized, initAnswer);
     if (!initMessage || initMessage["error"])
-      return fail("protocol_error", initialized.status, initMessage);
+      return fail("protocol_error", initialized, initAnswer);
     const initResult = record(initMessage["result"]);
     state = {
       ...state,
@@ -277,10 +319,10 @@ export async function inspectGmailMcp(
       answer.text(),
     );
     const listed = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
-    const listMessage = await readJsonRpc(listed);
-    if (!listed.ok) return fail("http_error", listed.status, listMessage);
-    const tools = record(listMessage?.["result"])?.["tools"];
-    if (!Array.isArray(tools)) return fail("protocol_error", listed.status, listMessage);
+    const listAnswer = await readAnswer(listed);
+    if (!listed.ok) return fail("http_error", listed, listAnswer);
+    const tools = record(listAnswer.message?.["result"])?.["tools"];
+    if (!Array.isArray(tools)) return fail("protocol_error", listed, listAnswer);
     state = {
       ...state,
       status: listed.status,
@@ -298,10 +340,10 @@ export async function inspectGmailMcp(
       method: "tools/call",
       params: { name: sample.name, arguments: argumentsUsed },
     });
-    const callMessage = await readJsonRpc(called);
-    if (!called.ok) return fail("http_error", called.status, callMessage);
-    if (!callMessage || callMessage["error"])
-      return fail("protocol_error", called.status, callMessage);
+    const callAnswer = await readAnswer(called);
+    const callMessage = callAnswer.message;
+    if (!called.ok) return fail("http_error", called, callAnswer);
+    if (!callMessage || callMessage["error"]) return fail("protocol_error", called, callAnswer);
     const result = record(callMessage["result"]);
     const content = Array.isArray(result?.["content"]) ? (result["content"] as unknown[]) : [];
     const structured = record(result?.["structuredContent"]);

@@ -318,44 +318,16 @@ export class SqliteApplePushOperations {
 
   private routeOutbox(input: Input<"routeOutbox">): number {
     this.time(input.now);
-    return this.database.transaction(() => {
-      const routed = this.database
-        .prepare(
-          `UPDATE web_push_outbox SET channel = CASE
-              WHEN NOT EXISTS (SELECT 1 FROM web_push_attempts a
-                  WHERE a.owner_id = web_push_outbox.owner_id
-                    AND a.agent_id = web_push_outbox.agent_id
-                    AND a.source_key = web_push_outbox.source_key)
-                AND EXISTS (SELECT 1 FROM apns_registrations r
-                  WHERE r.owner_id = web_push_outbox.owner_id
-                    AND r.agent_id = web_push_outbox.agent_id
-                    AND ${ELIGIBLE_ALERT_REGISTRATION})
-              THEN 'apns' ELSE 'web_push' END
-            WHERE owner_id = ? AND agent_id = ? AND channel IS NULL`,
-        )
-        .run(input.ownerId, input.agentId).changes;
-      const returned = this.database
-        .prepare(
-          `UPDATE web_push_outbox SET channel = 'web_push'
-            WHERE owner_id = ? AND agent_id = ? AND channel = 'apns'
-              AND NOT EXISTS (SELECT 1 FROM web_push_attempts a
-                WHERE a.owner_id = web_push_outbox.owner_id
-                  AND a.agent_id = web_push_outbox.agent_id
-                  AND a.source_key = web_push_outbox.source_key AND a.channel = 'apns'
-                  AND a.status IN ('pending', 'sent', 'suppressed', 'expired'))
-              AND NOT EXISTS (SELECT 1 FROM apns_registrations r
-                WHERE r.owner_id = web_push_outbox.owner_id
-                  AND r.agent_id = web_push_outbox.agent_id
-                  AND ${ELIGIBLE_ALERT_REGISTRATION}
-                  AND NOT EXISTS (SELECT 1 FROM web_push_attempts a
-                    WHERE a.owner_id = web_push_outbox.owner_id
-                      AND a.agent_id = web_push_outbox.agent_id
-                      AND a.source_key = web_push_outbox.source_key AND a.channel = 'apns'
-                      AND a.subscription_id = r.id))`,
-        )
-        .run(input.ownerId, input.agentId).changes;
-      return routed + returned;
-    })();
+    return this.database
+      .prepare(
+        `UPDATE web_push_outbox SET channel = 'apns'
+          WHERE owner_id = ? AND agent_id = ? AND channel IS NULL
+            AND EXISTS (SELECT 1 FROM apns_registrations r
+              WHERE r.owner_id = web_push_outbox.owner_id
+                AND r.agent_id = web_push_outbox.agent_id
+                AND ${ELIGIBLE_ALERT_REGISTRATION})`,
+      )
+      .run(input.ownerId, input.agentId).changes;
   }
 
   private listDue(input: Input<"listDue">): readonly ApplePushDue[] {
