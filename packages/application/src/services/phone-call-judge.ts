@@ -91,7 +91,8 @@ export function readPhoneConfirmationAnswer(
 
 function toldOnTheCard(card: PhoneCallCard) {
   const { shop, onBehalfOf, errand, bookingName, callbackNumber, mayAlsoTell } = card;
-  return { shop, onBehalfOf, errand, bookingName, callbackNumber, mayAlsoTell };
+  const wanted = card.mayAgreeTo;
+  return { shop, onBehalfOf, errand, wanted, bookingName, callbackNumber, mayAlsoTell };
 }
 
 export class PhoneCallJudge implements PhoneCallJudgePort {

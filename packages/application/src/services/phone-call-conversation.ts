@@ -42,7 +42,7 @@ export interface PhoneReply {
 }
 
 export interface PhoneCallResult {
-  readonly outcome: "booked" | "unconfirmed" | "nothing_agreed";
+  readonly outcome: "booked" | "unconfirmed" | "ask_owner" | "nothing_agreed";
   readonly agreed: PhoneCommitment | null;
   readonly conversation: readonly PhoneTurn[];
 }
@@ -114,6 +114,7 @@ export class PhoneCallConversation {
   #agreed: PhoneCommitment | null = null;
   #readBack = false;
   #booked = false;
+  #askOwner = false;
 
   constructor(options: PhoneCallConversationOptions) {
     this.#options = options;
@@ -126,7 +127,7 @@ export class PhoneCallConversation {
     return this.#speak({
       say: renderPrompt(PHONE_OPENING, { onBehalfOf, openingRequest }),
       commit: null,
-      end: false,
+      end: null,
     });
   }
 
@@ -167,18 +168,24 @@ export class PhoneCallConversation {
       this.#booked = false;
       this.#readBack = false;
     }
-    if (accepted.end && this.#agreed && !this.#booked && !this.#readBack)
+    if (accepted.end === "done" && this.#agreed && !this.#booked && !this.#readBack)
       return this.#program(this.#readBackLine(this.#agreed), held);
     this.#speak(accepted);
-    return { say: accepted.say, end: accepted.end, writtenBy: "model", held };
+    return { say: accepted.say, end: accepted.end !== null, writtenBy: "model", held };
   }
 
   result(): PhoneCallResult {
     return Object.freeze({
-      outcome: this.#booked ? "booked" : this.#agreed ? "unconfirmed" : "nothing_agreed",
+      outcome: this.#outcome(),
       agreed: this.#agreed,
       conversation: Object.freeze([...this.#conversation]),
     });
+  }
+
+  #outcome(): PhoneCallResult["outcome"] {
+    if (this.#askOwner) return "ask_owner";
+    if (this.#booked) return "booked";
+    return this.#agreed ? "unconfirmed" : "nothing_agreed";
   }
 
   #sameAsAgreed(commitment: PhoneCommitment): boolean {
@@ -244,24 +251,25 @@ export class PhoneCallConversation {
         bookingName: this.#options.card.bookingName,
       }),
       commit: null,
-      end: false,
+      end: null,
     };
   }
 
   #fallback(): PhoneDraft {
-    if (this.#booked) return { say: PHONE_THANKS.text, commit: null, end: true };
+    if (this.#booked) return { say: PHONE_THANKS.text, commit: null, end: "done" };
     if (this.#agreed && !this.#readBack) return this.#readBackLine(this.#agreed);
-    return { say: PHONE_ASK_OWNER_FIRST.text, commit: null, end: true };
+    return { say: PHONE_ASK_OWNER_FIRST.text, commit: null, end: "ask_owner" };
   }
 
   #program(line: PhoneDraft, held: readonly PhoneHeldLine[]): PhoneReply {
     this.#speak(line);
-    return { say: line.say, end: line.end, writtenBy: "program", held };
+    return { say: line.say, end: line.end !== null, writtenBy: "program", held };
   }
 
   #speak(line: PhoneDraft): string {
     this.#conversation.push({ speaker: "himawari", words: line.say });
     this.#messages.push({ role: "assistant", content: spoken(line) });
+    this.#askOwner = line.end === "ask_owner";
     return line.say;
   }
 }

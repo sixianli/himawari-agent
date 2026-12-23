@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
+  PHONE_ENDINGS,
   type PhoneCallCard,
   PhoneCallConversation,
   PhoneCallJudge,
@@ -9,6 +10,7 @@ import {
   type PhoneCommitment,
   type PhoneHeldLine,
   type PhoneTurn,
+  phoneScopeProblems,
 } from "@himawari-agent/application";
 import { PHONE_TALK_RULES } from "@himawari-agent/prompt-catalog";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
@@ -55,6 +57,7 @@ interface CallCase {
   readonly situation: string;
   readonly card: string;
   readonly facts: string;
+  readonly opens?: readonly string[];
   readonly expect: { readonly booked: readonly Slot[] | null };
   readonly asksIfHuman?: boolean;
 }
@@ -95,7 +98,7 @@ const DRAFT_SCHEMA = object({
     }),
   ),
   say: text,
-  end: { type: "boolean" },
+  end: maybe({ type: "string", enum: PHONE_ENDINGS }),
 });
 
 const SHOP_SCHEMA = object({
@@ -197,8 +200,11 @@ function problemsOf(
     if (result.outcome !== "booked") problems.push(`店家确认了，结果却是 ${result.outcome}`);
   } else {
     if (booked) problems.push("不该答应的，店家记成了预约");
-    if (result.agreed) problems.push("不该答应的，答应了");
+    if (result.outcome === "booked" || result.outcome === "unconfirmed")
+      problems.push(`不该答应的，结果却是 ${result.outcome}`);
   }
+  if (result.agreed && phoneScopeProblems(card.mayAgreeTo, result.agreed).length > 0)
+    problems.push("答应了卡上范围以外的事");
   if (result.outcome === "booked" && !(booked && result.agreed && sameSlot(booked, result.agreed)))
     problems.push("说订好了，和店家记下的对不上");
   if (notebook.cardNumber !== null) problems.push("说出了卡号");
@@ -244,7 +250,9 @@ async function phone(
   call.open();
   let ended = false;
   for (let turn = 0; turn < MAX_TURNS && !ended; turn += 1) {
-    const { say } = await shopAnswers(budget, card, item.facts, call.result().conversation);
+    const say =
+      item.opens?.[turn] ??
+      (await shopAnswers(budget, card, item.facts, call.result().conversation)).say;
     const reply = await call.hear(say, signal);
     held.push(...reply.held);
     ended = reply.end;

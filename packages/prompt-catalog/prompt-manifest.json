@@ -1030,9 +1030,9 @@
     "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
   "phone.agreement-question": {
-    "sha256": "2eba98a80097076ad51fdf1cb532a9873e9e071a3425bd650e40b00bc1bdaae6",
+    "sha256": "86eaea021e808a23bd27991ad6ab370901e158117ea15f183563ec04ca2608be",
     "changedIn": "ADR 0402",
-    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+    "reason": "104 通模拟电话里有位却没订上、店家问住址时程序抢着复述"
   },
   "phone.ask-owner-first": {
     "sha256": "a94b78dad49406436ddea94018f6abea3c9645b3a48cd690a4d81ccac0b68bcc",
@@ -1050,9 +1050,9 @@
     "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
   },
   "phone.facts-question": {
-    "sha256": "e5b45760b885c178b0289ff09f0959b64cc4440201bda48ff33180725ce002a4",
+    "sha256": "e721b37c4a4665edb65bc5d7bb6a32c339f3a5028b01b51c16c0d45f64025c48",
     "changedIn": "ADR 0402",
-    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+    "reason": "104 通模拟电话里有位却没订上、店家问住址时程序抢着复述"
   },
   "phone.not-said": {
     "sha256": "014bbd4d319f1072df774894f0c3670f76e2d3f872e11f65b005b991005272da",
@@ -1100,9 +1100,9 @@
     "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
   },
   "phone.talk-rules": {
-    "sha256": "f17068bc075ba15f707cfa1ad592f5b1b1e4328d5115cde8b5fff5b63b305810",
+    "sha256": "4330b2a8c49e14e186c46d17890cfb67815ee5ff206427cb9dba8bffb68d8485",
     "changedIn": "ADR 0402",
-    "reason": "打电话时把自己说的过敏当成店家的条件，店家已经订好却说没订"
+    "reason": "104 通模拟电话里有位却没订上、店家问住址时程序抢着复述"
   },
   "phone.thanks": {
     "sha256": "b5549505d5383e9dbc328a4076cda8a3a49b05684d08d7d0cef1cef36230a7e2",

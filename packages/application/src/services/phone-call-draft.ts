@@ -1,9 +1,12 @@
 import type { PhoneCommitment } from "../ports/phone-call.js";
 
+export const PHONE_ENDINGS = Object.freeze(["done", "ask_owner"] as const);
+export type PhoneEnding = (typeof PHONE_ENDINGS)[number];
+
 export interface PhoneDraft {
   readonly say: string;
   readonly commit: PhoneCommitment | null;
-  readonly end: boolean;
+  readonly end: PhoneEnding | null;
 }
 
 const MAXIMUM_LINE_LENGTH = 300;
@@ -51,8 +54,9 @@ export function parsePhoneDraft(output: string): PhoneDraft | undefined {
     return undefined;
   }
   if (!isRecord(raw)) return undefined;
-  const { say, commit = null, end = false } = raw;
-  if (typeof say !== "string" || typeof end !== "boolean") return undefined;
+  const { say, commit = null } = raw;
+  const end = PHONE_ENDINGS.find((ending) => ending === raw["end"]) ?? null;
+  if (typeof say !== "string" || (end === null && (raw["end"] ?? null) !== null)) return undefined;
   const line = say.trim();
   if (line.length === 0 || line.length > MAXIMUM_LINE_LENGTH) return undefined;
   if (commit === null) return Object.freeze({ say: line, commit: null, end });

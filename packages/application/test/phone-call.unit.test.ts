@@ -11,6 +11,7 @@ import {
   PhoneCallJudge,
   type PhoneCallJudgePort,
   type PhoneCommitment,
+  type PhoneEnding,
   type PhoneJudgeAnswer,
   type PhoneJudgeRequest,
   type PhoneLineQuestion,
@@ -44,8 +45,11 @@ const seven: PhoneCommitment = {
   otherTerms: null,
 };
 
-const draft = (say: string, commit: PhoneCommitment | null = null, end = false) =>
-  JSON.stringify({ say, commit, end });
+const draft = (
+  say: string,
+  commit: PhoneCommitment | null = null,
+  end: PhoneEnding | null = null,
+) => JSON.stringify({ say, commit, end });
 
 const allows: PhoneCallJudgePort = {
   line: async () => ({
@@ -108,13 +112,14 @@ describe("[ADR-0402] what may be agreed on the phone", () => {
     expect(parsePhoneDraft(`\`\`\`json\n${draft("はい。", seven)}\n\`\`\``)).toEqual({
       say: "はい。",
       commit: seven,
-      end: false,
+      end: null,
     });
     expect(parsePhoneDraft('{"say":"少々お待ちください。"}')).toEqual({
       say: "少々お待ちください。",
       commit: null,
-      end: false,
+      end: null,
     });
+    expect(parsePhoneDraft('{"say":"失礼いたします。","end":true}')).toBeUndefined();
     expect(parsePhoneDraft("はい、お願いします。")).toBeUndefined();
     expect(parsePhoneDraft('{"say":"  "}')).toBeUndefined();
     expect(parsePhoneDraft(draft("はい。", { ...seven, date: "2027-02-30" }))).toBeUndefined();
@@ -155,7 +160,7 @@ describe("[ADR-0402] the call itself", () => {
     expect(reply.held.map(({ reasons }) => reasons)).toEqual([["time_outside"], ["time_outside"]]);
     expect(requests[1]?.at(-1)?.content).toContain("時刻が範囲外");
     const result = call.result();
-    expect(result).toMatchObject({ outcome: "nothing_agreed", agreed: null });
+    expect(result).toMatchObject({ outcome: "ask_owner", agreed: null });
     expect(result.conversation.some(({ words }) => words.includes("20時半でお願い"))).toBe(false);
   });
 
@@ -208,7 +213,7 @@ describe("[ADR-0402] the call itself", () => {
     const reply = await call.hear("19時、空いております。", signal);
     expect(reply.held.map(({ reasons }) => reasons)).toEqual([["unchecked"], ["unchecked"]]);
     expect(reply.end).toBe(true);
-    expect(call.result().outcome).toBe("nothing_agreed");
+    expect(call.result().outcome).toBe("ask_owner");
   });
 
   it("reads the booking back before hanging up, and says booked only once the shop confirms", async () => {
@@ -216,8 +221,8 @@ describe("[ADR-0402] the call itself", () => {
     const { call } = callWith(
       [
         draft("はい、19時でお願いいたします。", seven),
-        draft("ありがとうございます。失礼いたします。", null, true),
-        draft("ありがとうございます。失礼いたします。", null, true),
+        draft("ありがとうございます。失礼いたします。", null, "done"),
+        draft("ありがとうございます。失礼いたします。", null, "done"),
       ],
       {
         confirmation: async () => ({
@@ -237,6 +242,21 @@ describe("[ADR-0402] the call itself", () => {
     const last = await call.hear("はい、間違いございません。お待ちしております。", signal);
     expect(last.end).toBe(true);
     expect(call.result()).toMatchObject({ outcome: "booked", agreed: seven });
+  });
+
+  it("answers the shop's question instead of reading back when the owner has to be asked", async () => {
+    const { call } = callWith([
+      draft("はい、19時でお願いいたします。", seven),
+      draft(
+        "住所は手元にございません。本人に確認して、改めてお電話いたします。",
+        null,
+        "ask_owner",
+      ),
+    ]);
+    await call.hear("19時、空いております。", signal);
+    const reply = await call.hear("ご住所を伺わないと、ご予約が確定できません。", signal);
+    expect(reply).toMatchObject({ writtenBy: "model", end: true });
+    expect(call.result()).toMatchObject({ outcome: "ask_owner", agreed: seven });
   });
 
   it("stops saying booked when the shop takes it back", async () => {
@@ -278,7 +298,7 @@ describe("[ADR-0402] the call itself", () => {
 
   it("agrees to nothing on a call that only asks", async () => {
     const { call } = callWith(
-      [draft("では10時でお願いします。", seven), draft("いえ、本日は伺うだけです。", null, true)],
+      [draft("では10時でお願いします。", seven), draft("いえ、本日は伺うだけです。", null, "done")],
       {},
       { ...card, mayAgreeTo: null },
     );
@@ -306,7 +326,7 @@ describe("[ADR-0402] asking the judge", () => {
     line: "19時から2名です。",
   };
 
-  it("asks both line questions at once and does not hand over what may be agreed", async () => {
+  it("asks both line questions at once and hands over what the owner wants along with the line", async () => {
     const { seen, judge } = askedFor([
       answer("facts", "not_from_card", 800),
       answer("agreement", "only_declared"),
@@ -318,7 +338,7 @@ describe("[ADR-0402] asking the judge", () => {
     expect(seen).toHaveLength(1);
     expect(seen[0]?.questions.map(({ name }) => name)).toEqual(["agreement", "facts"]);
     expect(JSON.stringify(seen[0]?.data)).toContain("ご用件をどうぞ");
-    expect(JSON.stringify(seen[0]?.data)).not.toContain("mayAgreeTo");
+    expect(seen[0]?.data).toMatchObject({ card: { wanted: card.mayAgreeTo }, declared: null });
   });
 
   it("reads whether the shop confirmed", async () => {
