@@ -1050,4 +1050,56 @@ describe("中转按评测预算放行模型请求", () => {
     expect(budget.spentUsd).toBeLessThanOrEqual(0.05);
     expect(budget.spentUsd).toBeCloseTo(forwarded * ((1_000 * 2 + 500 * 10) / 1_000_000), 10);
   });
+
+  it("上一次还在回答时，新的一次够预算就马上放行，不够才等它结完账再放行", async () => {
+    const open: (() => void)[] = [];
+    const server: Server = createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.write(
+        'data: {"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}\n',
+      );
+      open.push(() =>
+        response.end('data: {"type":"message_delta","usage":{"output_tokens":10}}\n'),
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    closers.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    const { port } = server.address() as AddressInfo;
+    const budget = createEvalBudget({
+      capUsd: 0.025,
+      price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+    });
+    const relay = await startModelRelay({
+      upstream: `http://127.0.0.1:${port}/v1`,
+      apiKey: "relay-key",
+      fetch: (url, init) => fetch(url, init),
+      budget,
+    });
+    closers.push(() => relay.close());
+    const send = () =>
+      fetch(`${relay.baseUrl}/messages`, {
+        method: "POST",
+        headers: { "x-api-key": "product-key" },
+        body: JSON.stringify({ max_tokens: 1_000, messages: [{ role: "user", content: "x" }] }),
+      });
+    const reached = async (calls: number) => {
+      for (let attempt = 0; attempt < 200 && open.length < calls; attempt += 1)
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      return open.length;
+    };
+    const first = await send();
+    const second = await send();
+    expect(open).toHaveLength(2);
+    const third = send();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(open).toHaveLength(2);
+    open[0]?.();
+    await first.text();
+    expect(await reached(3)).toBe(3);
+    expect((await third).status).toBe(200);
+    open[1]?.();
+    open[2]?.();
+    await Promise.all([second.text(), (await third).text()]);
+    expect(relay.refusedOverBudget).toBeUndefined();
+  });
 });
