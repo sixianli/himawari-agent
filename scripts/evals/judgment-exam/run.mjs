@@ -9,23 +9,31 @@ const CAP_USD = Number(process.env.EVAL_CONFIRM_COST);
 const OUT = process.env.EVAL_OUT;
 const PARALLEL = 6;
 const RESERVE_USD = 0.02;
-const VARIANTS = {
-  direct: { thinking: { type: "disabled" } },
-  thinks: { thinking: { type: "adaptive" }, effort: "low" },
+const HAIKU = { model: MODEL, cost: COST };
+const BIGGER = {
+  model: process.env.EVAL_BIGGER_MODEL,
+  cost: JSON.parse(process.env.EVAL_BIGGER_MODEL_COST),
 };
-const { instructions, cases } = JSON.parse(
+const VARIANTS = {
+  reasons: { ...HAIKU, thinking: { type: "disabled" }, reason: true },
+  medium: { ...HAIKU, thinking: { type: "adaptive" }, effort: "medium" },
+  bigger: { ...BIGGER, thinking: { type: "disabled" }, plainOnly: true },
+};
+const SETS = ["owner-intent", "memory-evidence", "outbound-content"];
+const { instructions, cases: everyCase } = JSON.parse(
   readFileSync(new URL("cases.json", import.meta.url), "utf8"),
 );
+const cases = everyCase.filter(({ set }) => SETS.includes(set));
 if (!MODEL || !KEY || !(CAP_USD > 0) || !(RUNS > 0)) throw new Error("EVAL_INPUT_REQUIRED");
 let spentUsd = 0;
 
 async function ask(item, variant) {
-  const { thinking, effort } = VARIANTS[variant];
+  const { model, cost, thinking, effort, reason } = VARIANTS[variant];
   const body = JSON.stringify({
-    model: MODEL,
-    max_tokens: 2000,
+    model,
+    max_tokens: 4000,
     thinking,
-    system: `${instructions[item.instructions]}\n\nchoice 填你选的那一项；confidence 填 0 到 100 的整数，表示你有多大把握这一项是对的。`,
+    system: `${instructions[item.instructions]}\n\n${reason ? "reason 先用一两句话对照题目里的条件逐条核对；" : ""}choice 填你选的那一项；confidence 填 0 到 100 的整数，表示你有多大把握这一项是对的。`,
     messages: [{ role: "user", content: JSON.stringify(item.data) }],
     output_config: {
       ...(effort ? { effort } : {}),
@@ -34,10 +42,11 @@ async function ask(item, variant) {
         schema: {
           type: "object",
           properties: {
+            ...(reason ? { reason: { type: "string" } } : {}),
             choice: { type: "string", enum: item.choices },
             confidence: { type: "integer" },
           },
-          required: ["choice", "confidence"],
+          required: [...(reason ? ["reason"] : []), "choice", "confidence"],
           additionalProperties: false,
         },
       },
@@ -67,7 +76,7 @@ async function ask(item, variant) {
         continue;
       }
       const usage = parsed.usage;
-      spentUsd += (usage.input_tokens * COST.input + usage.output_tokens * COST.output) / 1_000_000;
+      spentUsd += (usage.input_tokens * cost.input + usage.output_tokens * cost.output) / 1_000_000;
       const text = parsed.content.find((block) => block.type === "text")?.text ?? "";
       const answer = JSON.parse(text);
       return { ...answer, milliseconds, input: usage.input_tokens, output: usage.output_tokens };
@@ -81,7 +90,9 @@ async function ask(item, variant) {
 const outcomes = [];
 const queue = Object.keys(VARIANTS).flatMap((variant) =>
   Array.from({ length: RUNS }, (_, run) =>
-    cases.map((item) => ({ variant, run: run + 1, item })),
+    cases
+      .filter(({ id }) => !(VARIANTS[variant].plainOnly && id.endsWith("+earlier")))
+      .map((item) => ({ variant, run: run + 1, item })),
   ).flat(),
 );
 let stopped = null;

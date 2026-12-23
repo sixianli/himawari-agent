@@ -95,6 +95,8 @@ jobs:
           EVAL_MODEL_COST: ${{ inputs.cost }}
           EVAL_RUNS: ${{ inputs.runs }}
           EVAL_CONFIRM_COST: ${{ inputs.cap_usd }}
+          EVAL_BIGGER_MODEL: claude-sonnet-5-5
+          EVAL_BIGGER_MODEL_COST: '{"input":2,"output":10}'
           EVAL_OUT: ${{ github.workspace }}/.ci-output/judgment-exam
         run: node scripts/evals/judgment-exam/run.mjs
       - name: 留下成绩
