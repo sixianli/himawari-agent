@@ -29,6 +29,7 @@ import type {
 import type { ProductionHostWeb } from "./production-host-web.js";
 import { configuredModelDisclosureIdentity } from "./production-model-disclosure.js";
 import { configuredRouteCapabilityFacts } from "./production-tool-actions.js";
+import type { ProductionFileChangeNotes } from "./production-file-change-notes.js";
 import { PublicSearchAuthorization } from "./public-search-authorization.js";
 import { WebToolMemory } from "./web-tool-memory.js";
 import type { WorkspaceAutoAuthorization } from "./workspace-auto-authorization.js";
@@ -72,6 +73,7 @@ export function createProductionFileReadServices(options: {
   readonly automaticReview?: AutomaticActionReviewPort;
   readonly workspaceAuto?: WorkspaceAutoAuthorization;
   readonly fileChangeAsker?: () => FileChangeAsker | undefined;
+  readonly fileChangeNotes?: () => Pick<ProductionFileChangeNotes, "tell"> | undefined;
   readonly hostWeb?: ProductionHostWeb;
   readonly computer?: ProductionComputerTools;
   readonly externalTag?: () => Promise<ExternalRedactionOptions["tag"]>;
@@ -145,6 +147,10 @@ export function createProductionFileReadServices(options: {
                   },
                 }
               : {}),
+            notes: {
+              tell: async (runId, threadId) =>
+                (await options.fileChangeNotes?.()?.tell(runId, threadId)) ?? 0,
+            },
             outsideRun: async (runId) =>
               externalEventOrigin(
                 await repository

@@ -108,7 +108,7 @@ admin-cli          → application、persistence-sqlite、platform-node
 
 1. **主人发一句话。** App 经设备接口把消息交给 Agent 服务；服务把消息、触发记录写进收件箱（[ADR 0285](adr/0285-one-main-thread-subthreads-and-one-inbox.md)），调度器取出后开一次 Run。同时执行的对话数由配置 `totalRuns` 定。提醒、计时器、条件任务、子任务回报、新邮件、感知、同意答复也都先写进这个收件箱。
 2. **拼上下文、调模型。** 固定内容在前、本轮会变的内容在后，按“只追加”规则拼请求（[ADR 0303](adr/0303-what-the-model-is-sent.md)、[KV 缓存规范](kv-cache-guide.md)）；经 Pi 发给 Magpie。主模型自己用记忆工具读写记忆。
-3. **拆子任务。** 主对话可以开子任务，子任务还能再开；层数默认 3，设置里可改 2 到 10；停一个，它下面整棵树一起停（[ADR 0320](adr/0320-subthreads-form-a-task-tree-that-stops-together.md)）。
+3. **拆子任务。** 主对话可以开子任务，子任务还能再开；层数默认 3，设置里可改 2 到 10；停一个，它下面整棵树一起停（[ADR 0320](adr/0320-subthreads-form-a-task-tree-that-stops-together.md)）。要做一个能用的程序时，子任务在自己的一台联网电脑（项目电脑）里由完整的官方 Pi（编程代理）一直做到完：服务只负责派活、插话、叫停、收过程和按线记账，服务换版本时它不停；模型请求从电脑出口转回服务，在那里换上真钥匙。
 4. **调工具。** 每次工具调用先由模型之外的授权判为 `ALLOW`、`ASK` 或 `DENY`（[ADR 0299](adr/0299-tool-calls-and-command-lifecycle.md)）。要问主人的，Run 停在 `awaiting_approval`，App 上出同意卡片；放行的，编码工具和浏览器交给主人自己的电脑（[ADR 0298](adr/0298-where-tools-run.md)）。效果没确认的外部动作只对账，不自动重做。
 5. **回答和推送。** 回答流式写回对话，App 不在前台时经 APNs 推送；后台子线程、提醒和系统主动提醒也走同一个收件箱，由主模型决定要不要开口。
 6. **外部 agent。** 别的 agent 经 `/api/mcp/v1` 搜记忆、提议记忆或规则；接入由主人建，写入同样经过校验（[ADR 0307](adr/0307-external-agents-and-the-memory-hub.md)）。

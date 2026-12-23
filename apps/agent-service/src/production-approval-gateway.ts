@@ -238,7 +238,10 @@ export function createProductionApprovalGateway(options: {
                                                 ? options.timerControl.query(query)
                                                 : query.type.startsWith("actions.") &&
                                                     options.actionControl
-                                                  ? options.actionControl.query(query)
+                                                  ? options.actionControl.query(
+                                                      query,
+                                                      context?.authentication,
+                                                    )
                                                   : searchAuthorization.query(query),
       async *subscribe({ authentication, signal }) {
         let previous: string | undefined;

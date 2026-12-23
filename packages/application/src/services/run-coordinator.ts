@@ -404,7 +404,7 @@ export class RunCoordinator {
     readonly paused: number;
     readonly unsettled: number;
   }> {
-    this.dependencies.runtime.pauseForHandover?.();
+    this.dependencies.runtime.pauseForHandover?.(limitMs);
     const unsettled = () =>
       [...this.executionAttempts.values()].filter((attempt) => !attempt.pausedForHandover).length;
     if (unsettled() > 0 && limitMs > 0)
