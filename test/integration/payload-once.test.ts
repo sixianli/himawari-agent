@@ -11,10 +11,10 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { putPayloadOnce } from "../../apps/agent-service/src/payload-once.ts";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 
 const OWNER_ID = createOwnerId("owner-payload-once");
 const AGENT_ID = createAgentId("agent-payload-once");

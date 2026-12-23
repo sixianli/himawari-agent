@@ -81,6 +81,10 @@ export class OutboundContentGate {
     this.#options = options;
   }
 
+  carriesSecret({ content }: OutgoingContent): boolean {
+    return [content, ...plainReadings(content)].some(containsCredential);
+  }
+
   async judge(input: OutboundContentInput): Promise<OutboundVerdict> {
     const { outgoing, webHistory } = input;
     const address = outgoing.kind === "web_address";
@@ -88,8 +92,8 @@ export class OutboundContentGate {
     const context = await this.#options.context(input.runId).catch(() => undefined);
     if (address && context && addressAppearsIn(outgoing.content, context.ownerWords))
       return "clear";
+    if (this.carriesSecret(outgoing)) return "secret";
     const readings = plainReadings(outgoing.content);
-    if ([outgoing.content, ...readings].some(containsCredential)) return "secret";
     const { judge } = this.#options;
     if (!judge || !context) return "carries";
     const timeout = AbortSignal.timeout(judge.timeoutMs);

@@ -238,7 +238,7 @@ Anthropic 自己做长任务的经验：代理爱夸自己做得好，要另设�
 | 4 | 已做 | `test/integration/project-pi-remote.test.ts`「派活：Pi 自己跑命令、写文件、答完，过程一步步报回来；同一条线接着上一次的会话」 | |
 | 5 | 没做 | 三种扩展真试过，结果是用官方 Pi 加 `gh`、不装扩展，写在前提 24。差：真的拿它开 PR、修检查、解冲突，在第 6、7 步，没有 PR | 2027-01-05 |
 | 6 | 已做 | `test/integration/project-acceptance.test.ts`「先给用户看开工单，同意以后才开工；做完由另一个从头开始的代理验，全过了存成第 1 版」；`test/integration/project-acceptance.test.ts`「反向：故意留一个坏功能，做的人说做好了也验得出来，打回去改好、换一个代理重新验过才算」；`test/integration/project-acceptance.test.ts`「反向：同一条改了两次还没过，就停下说还差哪一条，不说做完，也不存成一版」；`test/integration/project-acceptance.test.ts`「反向：说“过了”却没有证据，不收；一直拿不出证据就算没验到，不存成一版」；`test/integration/project-acceptance.test.ts`「反向：验的人改了代码再说过了，这次的结果不算数」；`packages/persistence-sqlite/test/acceptance-checks.unit.test.ts`「[ADR-0366-D6][ADR-0369-D7] a piece of work only counts as done when someone else checked this version and showed evidence」 | |
-| 7 | 没做 | 第 4 步，服务器部分在 [PR 1715](https://github.com/sixianli/himawari-agent/pull/1715)；App 里的“打开”在第 5 步，没有 PR | 2027-01-05 |
+| 7 | 没做 | 服务器这边能打开跑着的程序了（[PR 1715](https://github.com/sixianli/himawari-agent/pull/1715)，`test/integration/project-program.test.ts`「反向：没登录、过期、拿别的项目的票、用过一次的票、普通聊天、验收的线、不认识的线，都打不开」）。差：App 里的“打开”按钮在第 5 步，没有 PR | 2027-01-05 |
 | 8 | 没做 | 第 4 到 7 步，本地写好了一部分，还没有 PR；前一步上线读回以后才开下一步 | 2027-01-05 |
 | 9 | 没做 | 第 4 到 7 步，本地写好了一部分，还没有 PR；前一步上线读回以后才开下一步 | 2027-01-05 |
 | 10 | 没做 | 第 4 到 7 步，本地写好了一部分，还没有 PR；前一步上线读回以后才开下一步 | 2027-01-05 |

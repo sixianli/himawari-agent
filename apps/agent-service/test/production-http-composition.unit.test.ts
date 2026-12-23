@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { chmod, copyFile, lstat, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { chmod, lstat, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -21,11 +21,10 @@ import {
 } from "@himawari-agent/application";
 import { DEVICE_LIMIT_KEYS, gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   type HostProviderSecretSource,
   type HostSecretMaterialSource,
@@ -38,7 +37,7 @@ import {
   generateDeviceTestKeyPair,
   SoftwarePasskey,
 } from "@himawari-agent/testing";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createProductionHttpComposition,
   type ProductionHttpComposition,
@@ -81,35 +80,13 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-let migratedTemplate: Promise<string> | undefined;
-
-async function buildMigratedTemplate(): Promise<string> {
-  const directory = await mkdtemp(path.join(tmpdir(), "himawari-production-http-template-"));
-  const databasePath = path.join(directory, "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  try {
-    applyMigrations(database, await loadBundledMigrations());
-    database.pragma("wal_checkpoint(TRUNCATE)");
-  } finally {
-    database.close();
-  }
-  return databasePath;
-}
-
-afterAll(async () => {
-  if (migratedTemplate)
-    await rm(path.dirname(await migratedTemplate), { recursive: true, force: true });
-});
-
 async function fixture() {
   const root = await mkdtemp(path.join(tmpdir(), "himawari-production-http-"));
   roots.push(root);
   const stateRoot = path.join(root, "state");
   const layout = await initializeStateRoot(stateRoot);
   const databasePath = path.join(layout.data, "product.sqlite");
-  migratedTemplate ??= buildMigratedTemplate();
-  await copyFile(await migratedTemplate, databasePath);
-  const database = openQualifiedDatabase(databasePath);
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
