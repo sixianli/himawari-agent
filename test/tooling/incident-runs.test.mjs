@@ -39,6 +39,7 @@ function repository(count = "1") {
   writeFileSync(join(root, INCIDENT_LIST), `# 清单\n\n${header}\n${row(count)}\n`);
   execFileSync("git", ["init", "-q", "-b", "main"], { cwd: root });
   copyFileSync("scripts/check-incident-gates.mjs", join(root, "scripts/check-incident-gates.mjs"));
+  copyFileSync("scripts/pull-request-base.mjs", join(root, "scripts/pull-request-base.mjs"));
   copyFileSync(RUN_RULE_FILE, join(root, RUN_RULE_FILE));
   commit(root, "add the rule\n\nIncident: none");
   return root;
