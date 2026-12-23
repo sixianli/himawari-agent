@@ -756,6 +756,7 @@ export function createProductionModelComposition(
       },
       judgments,
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+      ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
       onOutcome,
       onUsage: (usage) => {
         if (options.usage === undefined) return;

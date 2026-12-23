@@ -7,6 +7,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import type { ConfiguredPiModelDescriptor } from "@himawari-agent/runtime-pi";
 import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import { createReferenceAdapterSet, testModelEgress } from "@himawari-agent/testing";
@@ -135,6 +136,7 @@ async function world(refuses: (model: string) => boolean, refusal = SUBSCRIPTION
   const server = await magpie(refuses, refusal);
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-model-availability-"));
   directories.push(stateRoot);
+  await copyMigratedDatabase(path.join(stateRoot, "product.sqlite"));
   const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
   const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
   try {
