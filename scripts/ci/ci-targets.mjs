@@ -359,7 +359,8 @@ export const dueForEvaluation = (state, now) =>
 
 export async function settleWeek({ state, now, weekly, runUrl, actions }) {
   const results = evaluate(state, now, weekly);
-  const open = state.incidents.filter((entry) => !actions.incidentClosed(entry.id));
+  const open = [];
+  for (const entry of state.incidents) if (!(await actions.incidentClosed(entry))) open.push(entry);
   const covered = new Set(open.flatMap((entry) => entry.targets));
   const over = results.filter((result) => result.verdict === "over" && !covered.has(result.id));
   const next = {

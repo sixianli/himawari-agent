@@ -63,6 +63,12 @@ export function createProbe({
       throw new Error("MAIN_IPHONE_PROBE_DEPENDENCIES");
     lock = wanted;
   };
+  let simulatorUsed = false;
+  const unusedSimulator = () => {
+    if (simulatorUsed && !run(path.join(scripts, "empty-simulator.sh"), [simulator], root))
+      throw new Error("MAIN_IPHONE_PROBE_SIMULATOR");
+    simulatorUsed = true;
+  };
   let count = 0;
   return async (sha, units) => {
     count += 1;
@@ -74,6 +80,7 @@ export function createProbe({
     if (!ok) throw new Error(`MAIN_IPHONE_PROBE_BUILD ${sha}`);
     const present = unitsPresent(units, source);
     if (present.some((unit) => kindOf(unit) === "e2e")) dependencies();
+    if (present.length > 0) unusedSimulator();
     const results =
       present.length === 0
         ? []

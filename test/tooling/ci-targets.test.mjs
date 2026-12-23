@@ -445,7 +445,7 @@ describe("每周重算", () => {
     const opened = [];
     const closed = new Set();
     const actions = {
-      incidentClosed: (id) => closed.has(id),
+      incidentClosed: async ({ id }) => closed.has(id),
       incident: async (incident) => {
         opened.push(incident);
         return { id: `I-${opened.length}`, pull: opened.length };
@@ -478,7 +478,7 @@ describe("每周重算", () => {
 
   it("全部达到就不登记", async () => {
     const actions = {
-      incidentClosed: () => false,
+      incidentClosed: async () => false,
       incident: async () => {
         throw new Error("不该登记");
       },

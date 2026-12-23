@@ -218,6 +218,27 @@ export const fixComment = ({ units, why, runUrl }) =>
 export const stuckComment = (revert) =>
   `这个 PR 的自动撤回 #${revert} 开出 3 小时还没合进去，整套 iPhone 测试一直红着。请做这个 PR 的线程处理：看 #${revert} 卡在哪项检查，修好让它合进去，或者直接把原来的问题修掉并关闭它。`;
 
+const UNCAUSED = [
+  [
+    "red-on-the-last-green-too",
+    "变红，但不是哪次合并弄坏的",
+    "拿上次全绿的提交重编重跑也红，像是机器、日期或外部条件变了",
+  ],
+  ["no-suspect", "变红，但上次全绿以来没有合并碰到它会用的代码", "还没找到原因"],
+];
+
+export function roundIncident(findings, runUrl) {
+  const described = findings.map(
+    ({ units, symptom }) => `${units.length} 条${symptom}（${readableList(units)}）`,
+  );
+  const causes = [...new Set(findings.map(({ cause }) => cause))];
+  return {
+    symptom: `整套 iPhone 测试里 ${described.join("；")}`,
+    cause: `${causes.join("；")}；运行 ${runUrl}`,
+    details: findings.flatMap(({ units }) => units.map((unit) => `- ${readable(unit)}`)).join("\n"),
+  };
+}
+
 export async function settleRound({ state, plan, result, now, run, actions }) {
   const at = new Date(now).toISOString();
   const errors = [];
@@ -283,40 +304,40 @@ export async function settleRound({ state, plan, result, now, run, actions }) {
       next.broken.push({ unit, at, culprit: merge.sha, pull: merge.pull, revert, why });
   }
 
-  const openIncident = async (unit, symptom, cause) => {
-    const earlier = next.incidents.find(
-      (entry) => entry.unit === unit && !actions.incidentClosed(entry.id),
-    );
-    if (earlier) return;
-    const opened = await attempt(`登记事故 ${unit}`, () => actions.incident({ symptom, cause }));
-    if (opened) next.incidents.push({ unit, at, ...opened });
+  const unregistered = async (units) => {
+    const wanted = [];
+    for (const unit of units) {
+      const earlier = next.incidents.filter((entry) => entry.unit === unit).at(-1);
+      const settled =
+        !earlier || (await attempt(`看事故 ${earlier.id}`, () => actions.incidentClosed(earlier)));
+      if (settled) wanted.push(unit);
+    }
+    return wanted;
   };
-  for (const entry of result.broken.filter((each) => !each.culprit)) {
-    if (!["red-on-the-last-green-too", "no-suspect"].includes(entry.why)) continue;
-    await openIncident(
-      entry.unit,
-      `整套 iPhone 测试里 ${readable(entry.unit)} 变红，但不是哪次合并弄坏的`,
-      entry.why === "no-suspect"
-        ? `上次全绿以来没有合并碰到它会用的代码，运行 ${run.url}`
-        : `拿上次全绿的提交在同一台机器上重编重跑也红，像是机器、日期或外部条件变了，运行 ${run.url}`,
-    );
-    next.broken.push({
-      unit: entry.unit,
-      at,
-      culprit: null,
-      pull: null,
-      revert: null,
-      why: entry.why,
-    });
+  const findings = [];
+  for (const [why, symptom, cause] of UNCAUSED) {
+    const units = result.broken
+      .filter((entry) => !entry.culprit && entry.why === why)
+      .map((entry) => entry.unit);
+    for (const unit of units)
+      next.broken.push({ unit, at, culprit: null, pull: null, revert: null, why });
+    findings.push({ units: await unregistered(units), symptom, cause });
   }
-  for (const unit of result.flaky) {
-    const seen = recentFlaky(next, unit, now);
-    if (seen.length < FLAKY_LIMIT) continue;
-    await openIncident(
-      unit,
-      `整套 iPhone 测试里 ${readable(unit)} 时好时坏，一周内第 ${seen.length} 次在新机器上重跑就过`,
-      `待查；这几次运行：${seen.map((entry) => entry.run).join("、")}`,
+  const unsteady = result.flaky.filter(
+    (unit) => recentFlaky(next, unit, now).length >= FLAKY_LIMIT,
+  );
+  findings.push({
+    units: await unregistered(unsteady),
+    symptom: `一周内 ${FLAKY_LIMIT} 次以上在新机器上重跑就过`,
+    cause: `时好时坏，待查；前几次运行：${[...new Set(unsteady.flatMap((unit) => recentFlaky(state, unit, now).map((entry) => entry.run)))].join("、")}`,
+  });
+  const toRegister = findings.filter(({ units }) => units.length > 0);
+  if (toRegister.length > 0) {
+    const units = toRegister.flatMap((finding) => finding.units);
+    const opened = await attempt(`登记事故 ${readableList(units)}`, () =>
+      actions.incident(roundIncident(toRegister, run.url)),
     );
+    if (opened) for (const unit of units) next.incidents.push({ unit, at, ...opened });
   }
   next.rounds = [
     ...state.rounds,
@@ -374,7 +395,7 @@ export function liveActions({
   root,
   repo,
   now,
-  signature = "由 `scripts/ci/main-iphone-settle.mjs` 自动登记（ADR 0373 决定 3）。",
+  signature = "由 `scripts/ci/main-iphone-settle.mjs` 自动登记（ADR 0373 决定 3）；一轮不管几条没过，只开这一个 PR。",
 }) {
   const git = gitIn(root);
   const main = () => {
@@ -421,7 +442,7 @@ export function liveActions({
       );
     },
     comment: (number, body) => post(`repos/${repo}/issues/${number}/comments`, { body }),
-    async incident({ symptom, cause }) {
+    async incident({ symptom, cause, details }) {
       const ids = [];
       const branch = `main-iphone/incident-${now.getTime()}-${Math.abs(hash(symptom))}`;
       commitIn({
@@ -433,13 +454,18 @@ export function liveActions({
       const pull = await openPull(
         branch,
         `docs(incidents): 自动登记 ${ids[0]}`,
-        `${symptom}\n\n${cause}\n\n${signature}`,
+        [symptom, cause, ...(details ? [details] : []), signature].join("\n\n"),
       );
       return { id: ids[0], pull };
     },
-    incidentClosed: (id) =>
-      readIncidentsAt(root, "refs/remotes/origin/main").incidents.find((entry) => entry.id === id)
-        ?.state === "已落门槛",
+    async incidentClosed({ id, pull }) {
+      const known = readIncidentsAt(root, "refs/remotes/origin/main").incidents.find(
+        (entry) => entry.id === id,
+      );
+      if (known) return known.state === "已落门槛";
+      const registering = await getJson(`repos/${repo}/pulls/${pull}`);
+      return registering.state === "closed" && !registering.merged_at;
+    },
   };
 }
 
@@ -457,7 +483,7 @@ export function rehearsedActions(log) {
     revert: say("revert"),
     comment: say("comment"),
     incident: say("incident"),
-    incidentClosed: () => false,
+    incidentClosed: async () => false,
   };
 }
 
