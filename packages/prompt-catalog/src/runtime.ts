@@ -455,6 +455,20 @@ export const RECALLED_CONVERSATIONS_CLEARED = templatePrompt({
   ],
 });
 
+export const RECALLED_LINES_ALREADY_ATTACHED = templatePrompt({
+  id: "runtime.recalled-lines-already-attached.note",
+  purpose:
+    "自动找回的以前对话里，有几句前面几轮已经附过、还留在上下文里时，用这一行代替原话：写明在同一个对话的哪一段里（ADR 0361 决定 1）",
+  usedBy: ["packages/runtime-pi/src/turn-material.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("[这里的原话前面已经附过，在同一对话编号的“序号 "),
+    slot("sequence"),
+    text("”那段，不再重复]"),
+  ],
+});
+
 export const TOOL_RESULT_RECALL = fixedPrompt({
   id: "tools.tool-result-recall",
   purpose: "tool_result_get 工具的描述：按占位里的编号取回已清理的工具结果原文，太长的按段取",
