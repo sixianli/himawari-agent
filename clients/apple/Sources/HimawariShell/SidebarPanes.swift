@@ -7,12 +7,12 @@ import SwiftUI
 public struct MainChatPane: View {
     private let model: AppModel
     private let chat: ChatStore
-    private let openSkill: ((String) -> Void)?
+    private let openSkill: (@MainActor @Sendable (String) -> Void)?
     @State private var lookup: MainThreadLookup
     @State private var lookupAttempt = 0
     @Environment(\.scenePhase) private var scenePhase
 
-    public init(model: AppModel, chat: ChatStore, openSkill: ((String) -> Void)? = nil) {
+    public init(model: AppModel, chat: ChatStore, openSkill: (@MainActor @Sendable (String) -> Void)? = nil) {
         self.openSkill = openSkill
         self.model = model
         self.chat = chat
