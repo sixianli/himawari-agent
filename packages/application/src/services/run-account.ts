@@ -26,6 +26,13 @@ const SILENT_TOOLS: ReadonlySet<string> = new Set([
   MAIN_THREAD_TELL_TOOL_NAME,
   TOOL_SEARCH_TOOL_NAME,
 ]);
+const HANDED_BACK_CODES: ReadonlySet<string> = new Set([
+  "BROWSER_CARD_WANTED",
+  "BROWSER_CARD_DIFFERS",
+  "BROWSER_CARD_NOT_CHECKED",
+  "BROWSER_CARD_OWNERS_STEP",
+  "VAULT_ASK_AGAIN",
+]);
 const FINISHED_REPLIES: ReadonlySet<unknown> = new Set(["stop", "toolUse"]);
 
 export interface SaidWords {
@@ -194,7 +201,9 @@ export class RunAccount {
       ...call,
       outcome: judged.outcome === "succeeded" ? "succeeded" : "failed",
     });
-    if (SILENT_TOOLS.has(call.name)) return;
+    const handedBack =
+      record(message["details"])["refused"] === true || HANDED_BACK_CODES.has(judged.errorCode);
+    if (SILENT_TOOLS.has(call.name) || handedBack) return;
     this.#untold = true;
     if (this.#heldInReply !== undefined && call.reply > this.#heldInReply)
       this.#heldInReply = undefined;
