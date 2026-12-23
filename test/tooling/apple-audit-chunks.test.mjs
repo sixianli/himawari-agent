@@ -1,11 +1,15 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   AUDIT_CHUNK_SCENES,
+  auditReport,
   chunkScenes,
   shardScenes,
 } from "../../scripts/ci/apple-audit-chunks.mjs";
+import { NIGHTLY_SHARD_AUDIT_MINUTES } from "../../scripts/ci/apple-audit-scenes.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 
 const workflow = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
@@ -36,5 +40,86 @@ describe("无障碍审计分批跑，一批超时或失败不丢别的批的结�
     expect(nightly).toContain("for attempt in 1 2");
     expect(nightly).toContain("accessibility-baseline.json allows");
     expect(nightly).toContain("exit $failed");
+  });
+});
+
+describe("[I-261218-y8qj] 每晚每份审计跑满时限或某个场景特别慢时，说得出是哪个场景", () => {
+  const nightOfDecember20 = [
+    "A11Y_AUDIT_TIME next-18-her-file-changes total=782 audit-light=71 reverify-largest=671",
+    "A11Y_AUDIT_TIME next-14-her-developer-run total=464 reverify-largest=225 reverify-scroll=203",
+    "A11Y_AUDIT_TIME next-14-her-developer-ttft total=219 reverify-largest=157",
+    "A11Y_AUDIT_DONE scenes=3 issues=9",
+    "** TEST EXECUTE FAILED **",
+  ].join("\n");
+  const planned = [
+    "next-18-her-file-changes",
+    "next-14-her-developer-run",
+    "next-14-her-developer-ttft",
+  ];
+  const report = (log, chunks) => {
+    const folder = mkdtempSync(path.join(tmpdir(), "audit-report-"));
+    writeFileSync(path.join(folder, "log"), log);
+    writeFileSync(path.join(folder, "chunks"), chunks);
+    return spawnSync(
+      "node",
+      [
+        "scripts/ci/apple-audit-chunks.mjs",
+        "--report",
+        path.join(folder, "log"),
+        path.join(folder, "chunks"),
+      ],
+      { cwd: repositoryRoot, encoding: "utf8" },
+    );
+  };
+
+  it("12-20 那晚的真实用时会报红，点名 782 秒和 464 秒的两个场景，219 秒的不算", () => {
+    expect(auditReport(nightOfDecember20, planned).tooSlow).toEqual([
+      ["next-18-her-file-changes", 782],
+      ["next-14-her-developer-run", 464],
+    ]);
+    const run = report(nightOfDecember20, `${planned.join(",")}\n`);
+    expect(run.status).toBe(1);
+    expect(run.stdout).toContain("A11Y_AUDIT_SCENE_TOO_SLOW next-18-her-file-changes");
+    expect(run.stdout).not.toContain("A11Y_AUDIT_SCENE_TOO_SLOW next-14-her-developer-ttft");
+  });
+
+  it("一批跑到一半被停、或模拟器卡住两次都没审成，里面的场景都算没审完", () => {
+    const log = [
+      "A11Y_AUDIT_TIME a total=40",
+      "A11Y_AUDIT_DONE scenes=1 issues=0",
+      "** TEST EXECUTE SUCCEEDED **",
+      "A11Y_AUDIT_TIME b total=50",
+      "** TEST EXECUTE FAILED **",
+      "A11Y_AUDIT_TIME c total=50",
+    ].join("\n");
+    expect(auditReport(log, ["a", "b", "c", "d"]).unfinished).toEqual(["b", "c", "d"]);
+    const run = report(log, "a,b\nc,d\n");
+    expect(run.status).toBe(1);
+    expect(run.stdout).toContain("A11Y_AUDIT_UNFINISHED 3 个场景没审完：b,c,d");
+  });
+
+  it("重试后审完、每个场景都不慢时通过", () => {
+    const log = [
+      "** TEST EXECUTE FAILED **",
+      "A11Y_AUDIT_TIME a total=300",
+      "A11Y_AUDIT_DONE scenes=1 issues=0",
+    ].join("\n");
+    expect(report(log, "a\n").status).toBe(0);
+  });
+
+  it("审计这一步的时限比作业时限早到，跑满时后面的步骤还能列出结果；模拟器卡住后先重启再跑下一次", () => {
+    const from = workflow.indexOf("id: nightly-audit");
+    expect(from).toBeGreaterThan(-1);
+    const step = workflow.slice(from, workflow.indexOf("列出这次审计发现的问题", from));
+    const minutes = Number(/timeout-minutes: (\d+)/u.exec(step)?.[1]);
+    expect(minutes).toBeGreaterThan(NIGHTLY_SHARD_AUDIT_MINUTES);
+    expect(minutes).toBeLessThanOrEqual(50);
+    expect(step).toContain("tee -a accessibility-audit.log");
+    expect(step).toContain("grep --line-buffered");
+    expect(step).toContain("always() && steps.nightly-audit.outcome != 'skipped'");
+    expect(step).toContain("apple-audit-chunks.mjs --report accessibility-audit.log");
+    const stuck = step.slice(step.indexOf("A11Y_AUDIT_INFRASTRUCTURE_FAILURE"));
+    expect(stuck).toContain('xcrun simctl shutdown "$SIMULATOR_UDID"');
+    expect(stuck).toContain('xcrun simctl bootstatus "$SIMULATOR_UDID" -b');
   });
 });
