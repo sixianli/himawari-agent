@@ -925,7 +925,7 @@ def builder_parameters(commit, discovered, settings):
 class Hermes:
     def __init__(self, run, settings):
         self.settings = settings
-        self.poll_seconds = float(os.environ.get('HIMAWARI_HERMES_POLL_SECONDS', '15'))
+        self.poll_seconds = float(os.environ.get('HIMAWARI_HERMES_POLL_SECONDS', '2'))
         self.run_id = run
         self.work = self.settings['workRoot'] + '/' + run
         self.scripts = self.settings['scriptRoot'] + '/' + run
@@ -1005,6 +1005,10 @@ class Hermes:
         remote_bundle = self.work + '-inputs/' + bundle.name
         self.upload(bundle, remote_bundle)
         self.start('build', 'bash ' + shlex.quote(self.scripts + '/build-candidate.sh') + ' ' + shlex.quote(remote_bundle) + ' ' + commit + ' ' + self.run_id)
+
+    def print_build_times(self):
+        for line in self.ssh('grep ^BUILD_STEP ' + shlex.quote(self.work + '/summary') + ' || true').decode().splitlines():
+            print(line.replace('BUILD_STEP', 'PACKET_BUILD_STEP', 1), flush=True)
 
     def fetch_materials(self, materials):
         sums = self.ssh('cat ' + shlex.quote(self.work + '/SHA256SUMS')).decode()
@@ -1310,6 +1314,7 @@ def build_packet(arguments, instance, commit, date, parameters, hermes, work, st
         step('bundle', started)
         hermes.build(builder_bundle, commit)
         hermes.wait('build')
+        hermes.print_build_times()
         step('hermes-build', started)
         hermes.fetch_materials(materials)
         step('fetch-materials', started)
