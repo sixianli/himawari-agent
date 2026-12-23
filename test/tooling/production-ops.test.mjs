@@ -17,9 +17,11 @@ import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { liveRequest } from "../../packages/runtime-sandbox/src/user-computer/manager.ts";
 
 const operations = path.resolve(import.meta.dirname, "../../scripts/operations");
 const script = path.join(operations, "production-ops.sh");
@@ -4293,6 +4295,30 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     const { child } = run("stop", directory);
     expect(child.status).toBe(64);
     expect(child.stderr).toContain("OPS_REFUSED ACTION_INVALID");
+  });
+
+  it("the probe and the errands walk ask to watch the browser with everything the computers service requires", () => {
+    const sources = readdirSync(operations, { recursive: true })
+      .map((name) => path.join(operations, String(name)))
+      .filter((file) => /\.(?:sh|mjs)$/u.test(file))
+      .map((file) => ({ file: path.basename(file), text: readFileSync(file, "utf8") }))
+      .filter(({ text }) => text.includes('method: "live"'));
+    expect(sources.length).toBeGreaterThan(0);
+    const asking = sources.flatMap(({ file, text }) => {
+      const requests = [...text.matchAll(/method: "live", params: (\{[^{}]*\})/gu)];
+      expect(requests.length, file).toBe(text.split('method: "live"').length - 1);
+      return requests.map(([, params]) => ({ file, params }));
+    });
+    for (const { file, params } of asking) {
+      const request = runInNewContext(`(${params})`, {
+        owners: { a: "owner-a" },
+        ownerId: "owner-a",
+        publicSession: "session-a",
+        session: "session-a",
+        browser: { stepImageQuality: 50 },
+      });
+      expect(() => liveRequest(request), file).not.toThrow();
+    }
   });
 
   it("every shell step of the production-ops workflow is valid bash", () => {
