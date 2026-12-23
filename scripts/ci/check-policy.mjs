@@ -42,10 +42,7 @@ export function jobCondition(policy, check) {
 }
 export const REQUIRED_DRAFT =
   "github.event_name == 'pull_request' && github.event.pull_request.draft == true";
-export const DRAFT_JOB_NAME = "ci/draft";
-export const REQUIRED_NAME = githubExpression(
-  `github.event.pull_request.draft == true && '${DRAFT_JOB_NAME}' || 'ci/required'`,
-);
+export const REQUIRED_NAME = "ci/required";
 export const REQUIRED_CONDITION = githubExpression(`!cancelled() && (${DRAFT_SKIP_CONDITION})`);
 export const REQUIRED_CANCELLED = "contains(needs.*.result, 'cancelled')";
 export const REQUIRED_ENTRY_SCRIPT = [
@@ -324,7 +321,7 @@ export function validateWorkflow(policy, source, toolchain) {
     if (check.id === "required")
       assert(
         job.name === REQUIRED_NAME && job.if === REQUIRED_CONDITION,
-        "required must use !cancelled(), skip draft rounds, and be called ci/required except on a draft round: GitHub counts a skipped check as passed, so a skipped draft round must not carry the name, and always() keeps a round that a newer push replaced waiting for a machine while the newer one queues behind it",
+        "required must use !cancelled(), skip draft rounds, and always be called ci/required in plain text: GitHub only reads the latest round of a commit and never evaluates the name of a skipped job, so a draft round that arrives late would hide the real result behind an unreadable name and the merge is refused (I-261211-8fk6); the merge queue itself never takes a skipped ci/required as passed; and always() keeps a round that a newer push replaced waiting for a machine while the newer one queues behind it",
       );
     else
       assert(

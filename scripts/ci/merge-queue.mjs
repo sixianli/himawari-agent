@@ -84,21 +84,17 @@ export function draftRounds(checks) {
   );
 }
 
-export function newestSuiteCheck(checks, name) {
-  const newer = (a, b) => (b.check_suite?.id ?? 0) - (a.check_suite?.id ?? 0) || b.id - a.id;
-  return checks.filter((check) => check.name === name).sort(newer)[0];
+const newestOf = (list, key) => list.reduce((a, b) => (key(b) > key(a) ? b : a));
+
+export function hidingRound(checks, name, rounds) {
+  if (rounds.length === 0) return null;
+  const newest = newestOf(rounds, (round) => round.check_suite_id);
+  if (newest.status !== "completed") return null;
+  const seen = checks.filter((check) => check.name === name && runOf(check) === newest.id);
+  if (seen.length === 0) return newest;
+  const { conclusion } = newestOf(seen, (check) => check.id);
+  return ["success", "skipped", "neutral"].includes(conclusion) ? null : newest;
 }
-
-const suiteOf = (run) => run?.check_suite_id ?? 0;
-
-export function roundWithoutCheck(checks, name, rounds) {
-  const newest = rounds.reduce((a, b) => (suiteOf(b) > suiteOf(a) ? b : a), null);
-  const seen = newestSuiteCheck(checks, name)?.check_suite?.id ?? 0;
-  return newest?.status === "completed" && suiteOf(newest) > seen ? newest : null;
-}
-
-const passesOnGithub = (check) =>
-  check.status !== "completed" || ["success", "skipped", "neutral"].includes(check.conclusion);
 
 export function supersededByNewerRun(check, run) {
   if (!run || run.status === "completed") return false;
@@ -439,19 +435,17 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
         if (named.length === 0 && optional && !runs.some((run) => run.name === entryJob))
           return { name, state: "success", note: `no ${entryJob} run on this commit` };
         if (named.length === 0) return { name, state: optional ? "pending" : "missing" };
-        const newest = (list) => list.reduce((a, b) => (b.id > a.id ? b : a));
         const decided = named.filter(
           (run) => run.status === "completed" && !["skipped", "cancelled"].includes(run.conclusion),
         );
-        const last = newest(named);
-        const latest = last.conclusion === "skipped" && decided.length > 0 ? newest(decided) : last;
+        const byId = (run) => run.id;
+        const last = newestOf(named, byId);
+        const latest =
+          last.conclusion === "skipped" && decided.length > 0 ? newestOf(decided, byId) : last;
         if (latest.status !== "completed") return { name, state: "pending", url: latest.html_url };
         const passed =
           latest.conclusion === "success" || (passOnSkipped && latest.conclusion === "skipped");
         deciding.set(name, latest);
-        const seen = newestSuiteCheck(runs, name);
-        if (passed && !passesOnGithub(seen))
-          return { name, state: "failure", url: seen.html_url, hidden: true };
         return { name, state: passed ? "success" : "failure", url: latest.html_url };
       });
       const failing = states.some((entry) => entry.state === "failure");
@@ -461,19 +455,18 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       );
       return states.map((entry, index) => {
         const check = deciding.get(entry.name);
+        if (!check) return entry;
         const { workflow } = requiredContexts[index];
         const rounds = started.filter(
           (run) => run.path === `.github/workflows/${workflow}` && run.head_sha === sha,
         );
-        const newest = rounds
-          .filter((run) => !drafts.has(run.id))
-          .reduce((a, b) => (a && a.id > b.id ? a : b), null);
-        if (check && supersededByNewerRun(check, newest))
+        const real = rounds.filter((run) => !drafts.has(run.id));
+        const newest = real.length > 0 ? newestOf(real, (run) => run.id) : null;
+        if (supersededByNewerRun(check, newest))
           return { name: entry.name, state: "pending", url: newest.html_url };
-        const unseen =
-          check && entry.state === "success" && roundWithoutCheck(runs, entry.name, rounds);
-        return unseen
-          ? { name: entry.name, state: "pending", url: unseen.html_url, unseenIn: workflow }
+        const hiding = entry.state === "success" && hidingRound(runs, entry.name, rounds);
+        return hiding
+          ? { name: entry.name, state: "failure", url: hiding.html_url, hidden: true }
           : entry;
       });
     },
@@ -635,7 +628,7 @@ const withHiddenRound = (entry) =>
   entry.hidden
     ? {
         ...entry,
-        url: `${entry.url}；真正那一轮已经过了，但同一个提交上更晚建的另一轮是红的，或者没有这一项，多半是草稿那一轮。GitHub 只认最晚建的，进了候选也会被它拒绝合并。合一次最新 main 再推，换一个提交就好`,
+        url: `${entry.url}；真正那一轮已经过了，但 GitHub 只认同一个提交上最晚建的那一轮，而那一轮里这一项是红的，或者根本没有，多半是草稿那一轮。放进候选跑完也会被 GitHub 拒绝合并，在这个提交上重跑或手动触发都没有用。合一次最新 main 再推，换一个提交就好`,
       }
     : entry;
 
@@ -893,17 +886,6 @@ export async function processQueue({
     return mergeCandidate(state.candidate, ci, main);
   };
 
-  const testAgainWhenUnseen = async (entry, { number, head, ref, main }) => {
-    if (!entry.unseenIn) return entry;
-    const again = await github.findRun(ref, head, entry.unseenIn);
-    if (again?.status === "completed") return { ...entry, state: "failure", hidden: true };
-    if (!again) {
-      await github.dispatch(ref, entry.unseenIn, { base_sha: repo.mergeBase(main, head) });
-      log(`MQ_TEST_AGAIN #${number} ${entry.name} is missing from the newest round ${entry.url}`);
-    }
-    return entry;
-  };
-
   const readiness = async (number, main) => {
     const pr = await github.pull(number);
     const problem = livePrProblem(pr, github.repository);
@@ -915,9 +897,7 @@ export async function processQueue({
     const { conflicts } = repo.mergeAsGithub(main, head);
     if (conflicts) return { eject: `它和 main 有冲突。${describeConflict(conflicts)}。` };
     const changed = repo.changedFiles(main, head);
-    const waiting = [];
-    for (const entry of blockingChecks(await github.requiredStates(head)))
-      waiting.push(await testAgainWhenUnseen(entry, { number, head, ref: pr.head.ref, main }));
+    const waiting = blockingChecks(await github.requiredStates(head));
     if (waiting.length > 0) {
       log(`MQ_WAIT_CHECKS #${number} ${describeChecks(waiting)}`);
       const failing = waiting.filter((entry) => entry.state === "failure").map(withHiddenRound);
