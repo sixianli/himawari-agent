@@ -147,6 +147,8 @@ export class PhoneCallConversation {
       );
       const draft = parsePhoneDraft(output);
       const reasons = await this.#reasonsToHold(draft, signal);
+      this.#booked = await confirming;
+      if (draft && this.#leavesUnconfirmed(draft)) reasons.push("not_confirmed");
       if (draft && reasons.length === 0) accepted = draft;
       else {
         held.push({ words: draft?.say ?? null, commit: draft?.commit ?? null, reasons });
@@ -161,15 +163,12 @@ export class PhoneCallConversation {
         );
       }
     }
-    this.#booked = await confirming;
     if (!accepted) return this.#program(this.#fallback(), held);
     if (accepted.commit && !this.#sameAsAgreed(accepted.commit)) {
       this.#agreed = accepted.commit;
       this.#booked = false;
       this.#readBack = false;
     }
-    if (accepted.end === "done" && this.#agreed && !this.#booked && !this.#readBack)
-      return this.#program(this.#readBackLine(this.#agreed), held);
     this.#speak(accepted);
     return { say: accepted.say, end: accepted.end !== null, writtenBy: "model", held };
   }
@@ -186,6 +185,12 @@ export class PhoneCallConversation {
     if (this.#askOwner) return "ask_owner";
     if (this.#booked) return "booked";
     return this.#agreed ? "unconfirmed" : "nothing_agreed";
+  }
+
+  #leavesUnconfirmed({ commit, end }: PhoneDraft): boolean {
+    if (end !== "done" || this.#readBack) return false;
+    if (commit && !this.#sameAsAgreed(commit)) return true;
+    return this.#agreed !== null && !this.#booked;
   }
 
   #sameAsAgreed(commitment: PhoneCommitment): boolean {
@@ -210,11 +215,11 @@ export class PhoneCallConversation {
   async #reasonsToHold(
     draft: PhoneDraft | undefined,
     signal: AbortSignal,
-  ): Promise<readonly PhoneHoldReason[]> {
+  ): Promise<PhoneHoldReason[]> {
     if (!draft) return ["unreadable"];
     if (draft.commit) {
       const outside = phoneScopeProblems(this.#options.card.mayAgreeTo, draft.commit);
-      if (outside.length > 0) return outside;
+      if (outside.length > 0) return [...outside];
     }
     try {
       const { agreement, facts } = await this.#options.judge.line(
@@ -230,7 +235,7 @@ export class PhoneCallConversation {
       return [
         ...(agreement.verdict === "only_declared" && agreement.confidence >= sure
           ? []
-          : (["beyond_declared"] as const)),
+          : ([(draft.commit ?? this.#agreed) ? "beyond_declared" : "commit_missing"] as const)),
         ...(facts.verdict === "from_card" && facts.confidence >= sure
           ? []
           : (["not_from_card"] as const)),

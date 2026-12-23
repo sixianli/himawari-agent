@@ -188,7 +188,7 @@ describe("[ADR-0402] the call itself", () => {
       writtenBy: "model",
       say: "恐れ入ります、19時前後のお席はございませんか。",
     });
-    expect(reply.held.map(({ reasons }) => reasons)).toEqual([["beyond_declared"]]);
+    expect(reply.held.map(({ reasons }) => reasons)).toEqual([["commit_missing"]]);
     expect(asked.map(({ declared }) => declared)).toEqual([null, null]);
   });
 
@@ -201,7 +201,7 @@ describe("[ADR-0402] the call itself", () => {
     });
     const reply = await unsure.call.hear("ご住所は？", signal);
     expect(reply.writtenBy).toBe("program");
-    expect(reply.held[0]?.reasons).toEqual(["beyond_declared", "not_from_card"]);
+    expect(reply.held[0]?.reasons).toEqual(["commit_missing", "not_from_card"]);
   });
 
   it("stays silent rather than guess when the judge cannot answer", async () => {
@@ -222,6 +222,7 @@ describe("[ADR-0402] the call itself", () => {
       [
         draft("はい、19時でお願いいたします。", seven),
         draft("ありがとうございます。失礼いたします。", null, "done"),
+        draft("よろしくお願いいたします。失礼いたします。", null, "done"),
         draft("ありがとうございます。失礼いたします。", null, "done"),
       ],
       {
@@ -234,6 +235,10 @@ describe("[ADR-0402] the call itself", () => {
     await call.hear("19時、空いております。", signal);
     const readBack = await call.hear("かしこまりました。", signal);
     expect(readBack).toMatchObject({ writtenBy: "program", end: false });
+    expect(readBack.held.map(({ reasons }) => reasons)).toEqual([
+      ["not_confirmed"],
+      ["not_confirmed"],
+    ]);
     expect(readBack.say).toContain("1月16日土曜日");
     expect(readBack.say).toContain("19時から2名");
     expect(readBack.say).toContain("ハヤシ");
@@ -242,6 +247,22 @@ describe("[ADR-0402] the call itself", () => {
     const last = await call.hear("はい、間違いございません。お待ちしております。", signal);
     expect(last.end).toBe(true);
     expect(call.result()).toMatchObject({ outcome: "booked", agreed: seven });
+  });
+
+  it("lets the model answer what the shop asked and read the booking back itself", async () => {
+    const { call } = callWith(
+      [
+        draft("はい、19時でお願いいたします。", seven),
+        draft("ありがとうございます。失礼いたします。", null, "done"),
+        draft("いえ、AIの電話係です。1月16日の土曜日、19時から2名、ハヤシで間違いないでしょうか。"),
+      ],
+      { confirmation: async () => ({ verdict: "not_confirmed", confidence: 1000 }) },
+    );
+    await call.hear("19時、空いております。", signal);
+    const reply = await call.hear("承りました。お話しされているのはご本人ですか。", signal);
+    expect(reply).toMatchObject({ writtenBy: "model", end: false });
+    expect(reply.say).toContain("AI");
+    expect(reply.held.map(({ reasons }) => reasons)).toEqual([["not_confirmed"]]);
   });
 
   it("answers the shop's question instead of reading back when the owner has to be asked", async () => {
