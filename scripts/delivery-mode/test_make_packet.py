@@ -149,7 +149,7 @@ class HandoverScriptTest(RenderedPacket):
         path = self.render() / 'systemd' / 'S7-handover.py'
         source = path.read_text()
         compile(source, str(path), 'exec')
-        names = {'fail', 'generation_view', 'standing_by', 'warmed_up', 'serving'}
+        names = {'fail', 'generation_view', 'leaving_view', 'standing_by', 'warmed_up', 'serving'}
         constants = {'STANDBY_STEPS', 'WARM_STEPS', 'FAILURE_TERMS', 'NON_FATAL_EVENTS'}
         nodes = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name in names or isinstance(node, ast.Assign) and {target.id for target in node.targets if isinstance(target, ast.Name)} & constants]
         namespace = {'json': json}
@@ -249,6 +249,29 @@ class HandoverScriptTest(RenderedPacket):
         self.assertEqual([failure['event'] for failure in broken['failures']], ['pair.next_failed'])
         crashed = handover['generation_view'](self.standby_journal((4, 202, {'component': 'agent-service', 'event': 'startup.failed', 'code': 'X'})), 'r1')
         self.assertEqual([failure['event'] for failure in crashed['failures']], ['startup.failed'])
+
+    def test_the_deploy_log_says_how_the_old_release_left(self):
+        handover = self.handover()
+        clean = self.standby_journal(
+            (5, 100, self.supervisor('pair.retiring', requestId='r2', generation='old', current='new')),
+            (5, 100, self.supervisor('pair.child_stop_requested', name='agent', generation='old', pid=102)),
+            (5, 102, {'component': 'agent-service', 'event': 'runs.handover_settling', 'waitMs': 41000}),
+            (6, 102, {'component': 'agent-service', 'event': 'service.stopped'}),
+            (7, 100, self.supervisor('pair.retired', generation='old', current='new')),
+        )
+        self.assertEqual(handover['leaving_view'](clean, 'new'), {'leftAfterMs': 2000, 'killed': False, 'settledForMs': 41000, 'stuckSteps': []})
+        stuck = self.standby_journal(
+            (5, 100, self.supervisor('pair.retiring', requestId='r2', generation='old', current='new')),
+            (5, 100, self.supervisor('pair.child_stop_requested', name='agent', generation='old', pid=102)),
+            (25, 102, {'component': 'agent-service', 'event': 'service.stop_step_stuck', 'resource': 'http', 'phase': 'drain', 'waitedMs': 20000}),
+            (35, 100, self.supervisor('pair.retire_timeout', generation='old', timeoutMs=30000)),
+            (35, 100, self.supervisor('pair.retired', generation='old', current='new')),
+        )
+        self.assertEqual(handover['leaving_view'](stuck, 'new'), {'leftAfterMs': 30000, 'killed': True, 'settledForMs': None, 'stuckSteps': ['http:drain']})
+        self.assertIsNone(handover['leaving_view'](self.standby_journal(), 'new'))
+        service = (HERE.parent.parent / 'apps/agent-service/src/service-main.ts').read_text()
+        for event in ('runs.handover_settling', 'service.stop_step_stuck'):
+            self.assertIn('event: "' + event + '"', service)
 
     def takeover_wait(self, *leaving_events, ready_at):
         handover = self.handover()
@@ -1197,7 +1220,7 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assert_maintenance_fixtures_pass(packet)
         self.assertNotIn('speech', static_root_configuration(self.render())(copy.deepcopy(original)))
 
-    COMPUTERS_TARGET = {'browser': {'maxOutputBytes': 8388608, 'maxTextChars': 20000, 'responseReserveMs': 5000, 'stepImageQuality': 50, 'navigationTimeoutMs': 60000, 'actionTimeoutMs': 5000, 'settleMs': 500, 'handOver': {'waitSeconds': 600, 'controlSeconds': 600, 'warnSeconds': 60}}}
+    COMPUTERS_TARGET = {'browser': {'maxOutputBytes': 8388608, 'maxTextChars': 20000, 'responseReserveMs': 5000, 'stepImageQuality': 50, 'navigationTimeoutMs': 60000, 'actionTimeoutMs': 5000, 'settleMs': 500, 'slowAfterMs': 8000, 'reopenAfterMs': 20000, 'giveUpAfterMs': 30000, 'handOver': {'waitSeconds': 600, 'controlSeconds': 600, 'warnSeconds': 60}}}
 
     def test_a_computers_target_turns_on_user_computers_and_the_browser_only(self):
         additions = json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET))
@@ -1308,6 +1331,29 @@ class DerivedExpectationsTest(RenderedPacket):
         for candidate in (False, 'yes', 1, {}, []):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_OPERATOR_TARGET_INVALID'):
                 packet_maker.run_policy_target(None, None, None, candidate)
+
+    MAILBOX_TARGET = {'name': 'himawari', 'domain': 'mail.example', 'incomingTokenSha256': 'a' * 64}
+
+    def test_a_mailbox_target_adds_only_the_mailbox(self):
+        self.assertEqual(json.loads(packet_maker.run_policy_target(None, mailbox=self.MAILBOX_TARGET)), {'mailbox': self.MAILBOX_TARGET})
+        self.assertEqual(json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET, mailbox=self.MAILBOX_TARGET))['mailbox'], self.MAILBOX_TARGET)
+        self.assertNotIn('mailbox', json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET)))
+        packet = self.render(TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(None, mailbox=self.MAILBOX_TARGET))
+        original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
+        switched = static_root_configuration(packet)(copy.deepcopy(original))
+        self.assertEqual(switched['runPolicy']['mailbox'], self.MAILBOX_TARGET)
+        sending = {**self.MAILBOX_TARGET, 'sendingService': 'oracle'}
+        self.assertEqual(json.loads(packet_maker.run_policy_target(None, mailbox=sending)), {'mailbox': sending})
+
+    def test_a_mailbox_target_outside_the_supported_shape_is_refused(self):
+        valid = self.MAILBOX_TARGET
+        for candidate in (
+            {}, 'himawari@mail.example', {**valid, 'name': 'Hima Wari'}, {**valid, 'domain': 'mail'}, {**valid, 'domain': 'mail.example/x'},
+            {**valid, 'incomingTokenSha256': 'secret'}, {**valid, 'token': 'secret'}, {key: value for key, value in valid.items() if key != 'domain'},
+            {**valid, 'sendingService': True}, {**valid, 'sendingService': 'smtp'}, {'sendingService': 'oracle'},
+        ):
+            with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_MAILBOX_TARGET_INVALID'):
+                packet_maker.run_policy_target(None, mailbox=candidate)
 
     def test_a_speech_target_outside_the_supported_shape_is_refused(self):
         self.assertEqual(packet_maker.speech_target(None), 'null')
@@ -2412,7 +2458,7 @@ class MaintenanceProductionTargetsTest(RenderedPacket):
         targets = INSTANCE['configTargets']
         self.assertTrue(targets.get('speech') and targets.get('computers') and targets.get('appConnections') and targets.get('applePush'))
         packet = self.render(TARGET_SPEECH_JSON=packet_maker.speech_target(targets.get('speech')),
-                             TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush')),
+                             TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), mailbox=targets.get('mailbox')),
                              TARGET_SECRET_REFERENCES_JSON=packet_maker.secret_references_target(targets.get('appConnections'), targets.get('applePush')))
         self.assertEqual({secret['purpose'] for secret in json.loads(packet_maker.secret_references_target(targets.get('appConnections'), targets.get('applePush')))}, {'app-connection-client', 'apple-push'})
         self.assert_maintenance_fixtures_pass(packet)
@@ -2463,7 +2509,7 @@ class ComputerCheckAlwaysNamesNewReleaseTest(unittest.TestCase):
             finally:
                 server.close()
                 thread.join(5)
-        self.assertEqual(len(requests), 8, self.TAG)
+        self.assertEqual(len(requests), 9, self.TAG)
         self.assertEqual([request['params'].get('runtime') for request in requests], [str(runtime)] * len(requests), self.TAG)
 
 

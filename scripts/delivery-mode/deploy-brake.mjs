@@ -1,6 +1,7 @@
 import { appendFileSync } from "node:fs";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { githubReader } from "../github-reader.mjs";
 
 export const DEPLOY_JOB = "deploy/production";
 export const DEPLOY_STEP = "让服务器自己出包、上线、读回验证（失败自动回滚）";
@@ -8,40 +9,24 @@ const ATTEMPTED = new Set(["success", "failure", "cancelled", "timed_out"]);
 const PAGE_SIZE = 20;
 const PAGES = 5;
 
-async function getJson(api, token, route) {
-  const response = await fetch(`${api}${route}`, {
-    headers: {
-      accept: "application/vnd.github+json",
-      "x-github-api-version": "2022-11-28",
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-    },
-  });
-  if (!response.ok) throw new Error(`DEPLOY_BRAKE_UNAVAILABLE ${route} status=${response.status}`);
-  return response.json();
-}
-
 export function attemptIn(jobs) {
   const job = (jobs ?? []).find((candidate) => candidate.name === DEPLOY_JOB);
   const step = (job?.steps ?? []).find((candidate) => candidate.name === DEPLOY_STEP);
   return step && ATTEMPTED.has(step.conclusion) ? step.conclusion : undefined;
 }
 
-export async function lastAttempt({ api, token, repository, workflow, currentRun }) {
+export async function lastAttempt({ read, repository, workflow, currentRun }) {
   for (let page = 1; page <= PAGES; page += 1) {
     const query = new URLSearchParams({
       status: "completed",
       per_page: String(PAGE_SIZE),
       page: String(page),
     });
-    const body = await getJson(
-      api,
-      token,
-      `/repos/${repository}/actions/workflows/${workflow}/runs?${query}`,
-    );
+    const body = await read(`/repos/${repository}/actions/workflows/${workflow}/runs?${query}`);
     const runs = body.workflow_runs ?? [];
     for (const run of runs) {
       if (String(run.id) === String(currentRun) || run.conclusion === "skipped") continue;
-      const jobs = await getJson(api, token, `/repos/${repository}/actions/runs/${run.id}/jobs`);
+      const jobs = await read(`/repos/${repository}/actions/runs/${run.id}/jobs`);
       const conclusion = attemptIn(jobs.jobs);
       if (conclusion) return { id: String(run.id), url: run.html_url, conclusion };
     }
@@ -70,8 +55,12 @@ async function main() {
       "DEPLOY_BRAKE_UNAVAILABLE GITHUB_REPOSITORY and DEPLOY_WORKFLOW_FILE are required",
     );
   const attempt = await lastAttempt({
-    api: process.env.GITHUB_API_URL ?? "https://api.github.com",
-    token: process.env.GITHUB_TOKEN,
+    read: githubReader({
+      api: process.env.GITHUB_API_URL ?? "https://api.github.com",
+      tokens: [process.env.GITHUB_TOKEN, process.env.GITHUB_SPARE_TOKEN],
+      code: "DEPLOY_BRAKE",
+      networkWaits: process.env.DEPLOY_BRAKE_RETRY_MS?.split(" ").map(Number),
+    }),
     repository,
     workflow,
     currentRun: process.env.GITHUB_RUN_ID,

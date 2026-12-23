@@ -20,6 +20,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
@@ -36,7 +37,6 @@ import {
 import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
 import { ProductionUploadedFiles } from "../../apps/agent-service/src/production-uploaded-files.ts";
 import { ModelOutageBreaker } from "../../apps/agent-service/src/retry-backoff.ts";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const ownerId = createOwnerId("owner-messages-inbox");
@@ -525,6 +525,37 @@ describe("the owner's messages go through the inbox", () => {
     expect(called).toBe(false);
     expect(await f.status(later.message.runId)).toBe("accepted");
     expect(await f.claimable()).toContain(later.message.runId);
+  });
+
+  it("[I-261223-msdr] answers at once when only a background command of the previous answer still runs", async () => {
+    const f = await fixture();
+    const first = await f.send("a", "把 12 月的月结跑一遍");
+    await f.deliver();
+    const firstRun = first.message.runId as RunId;
+    f.exec("UPDATE runs SET status = 'running' WHERE id = ?", firstRun);
+    f.exec(
+      `INSERT INTO run_background_holds
+        (owner_id, agent_id, run_id, task_ref, thread_id, started_at, deadline_at, parked_at)
+        VALUES (?, ?, ?, 'background-command:closing', ?, ?, '2026-09-04T00:30:00.000Z', ?)`,
+      ownerId,
+      agentId,
+      firstRun,
+      f.threadId,
+      f.clock.now(),
+      f.clock.now(),
+    );
+    const later = await f.send("b", "350 美元是多少日元");
+    const delivered = f.deliver();
+    const placed = await Promise.race([
+      delivered.then(() => "placed" as const),
+      new Promise<"waiting">((resolve) => setTimeout(() => resolve("waiting"), 1_000)),
+    ]);
+    const claimable = await f.claimable();
+    f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", firstRun);
+    await delivered;
+    expect(placed).toBe("placed");
+    expect(claimable).toEqual([later.message.runId]);
+    expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
   });
 
   it("REVERSE: a message alone is not folded and keeps its own words", async () => {

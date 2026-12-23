@@ -3,13 +3,9 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, stat, statfs, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { readSqliteRuntimeStatus } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import BetterSqlite3 from "better-sqlite3";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  readSqliteRuntimeStatus,
-} from "@himawari-agent/persistence-sqlite";
 import { describe, expect, it } from "vitest";
 
 const scaleDescribe =
@@ -122,9 +118,7 @@ async function qualifyScale() {
   const databasePath = path.join(root, "product.sqlite");
   const startedAt = new Date().toISOString();
   const freeBytesBefore = await freeBytes(root);
-  const database = openQualifiedDatabase(databasePath);
-  const migrations = await loadBundledMigrations();
-  applyMigrations(database, migrations);
+  const database = await openMigratedDatabase(databasePath);
 
   try {
     const insertOwner = database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)");

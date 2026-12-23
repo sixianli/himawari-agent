@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
+import { TOOL_RESULT_BROWSER_SITE_NOT_OPENED } from "@himawari-agent/prompt-catalog";
 import type { UserComputerLiveMessage } from "@himawari-agent/runtime-sandbox/computers";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -153,6 +154,9 @@ describe("a browser step that never finishes", () => {
       expect(failed).toMatchObject({ code: "BROWSER_NAVIGATION_FAILED" });
       expect(String((failed as { detail?: unknown }).detail)).toMatch(
         /stuck-site\.invalid document no response from \d+ms/,
+      );
+      expect((failed as { note?: unknown }).note).toContain(
+        TOOL_RESULT_BROWSER_SITE_NOT_OPENED.text,
       );
     },
     CALL_MS,
