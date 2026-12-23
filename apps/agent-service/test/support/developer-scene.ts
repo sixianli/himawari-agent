@@ -34,7 +34,11 @@ export interface RunSeed {
   readonly failure?: string;
   readonly costMicros?: number;
   readonly unconfirmedMicros?: number;
-  readonly tools?: readonly { readonly tool: string; readonly outcome?: string }[];
+  readonly tools?: readonly {
+    readonly tool: string;
+    readonly outcome?: string;
+    readonly errorCode?: string;
+  }[];
   readonly input?: number;
   readonly cacheRead?: number;
   readonly compacted?: boolean;
@@ -162,6 +166,7 @@ export async function developerWorld(now: string) {
           run_id: id,
           tool_call_id: next("tool"),
           tool: call.tool,
+          error_code: call.errorCode ?? null,
           outcome: call.outcome ?? "succeeded",
           duration_ms: 1000,
           occurred_at: seed.at,

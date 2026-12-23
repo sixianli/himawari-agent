@@ -248,8 +248,8 @@ export class SqliteDeveloperMetricsOperations {
     ).map((call) => ({ ...call, parts: storedParts(call.parts) }));
     const tools = this.database
       .prepare(
-        `SELECT tool_call_id AS toolCallId, tool, outcome, duration_ms AS durationMs,
-                occurred_at AS occurredAt
+        `SELECT tool_call_id AS toolCallId, tool, outcome, error_code AS errorCode,
+                duration_ms AS durationMs, occurred_at AS occurredAt
            FROM tool_call_observations
           WHERE owner_id = @ownerId AND agent_id = @agentId AND run_id = @runId
           ORDER BY occurred_at, tool_call_id`,
@@ -546,7 +546,7 @@ export class SqliteDeveloperMetricsOperations {
                     WHERE c.owner_id = r.owner_id AND c.agent_id = r.agent_id AND c.run_id = r.id) AS toolCalls,
                   (SELECT count(*) FROM tool_call_observations c
                     WHERE c.owner_id = r.owner_id AND c.agent_id = r.agent_id AND c.run_id = r.id
-                      AND c.outcome <> 'succeeded') AS toolFailures,
+                      AND c.outcome = 'failed') AS toolFailures,
                   EXISTS (SELECT 1 FROM owner_run_stops s
                     WHERE s.owner_id = r.owner_id AND s.agent_id = r.agent_id AND s.run_id = r.id) AS stopped,
                   (SELECT count(*) FROM approval_requests a
@@ -623,7 +623,8 @@ export class SqliteDeveloperMetricsOperations {
       .all(scope) as DeveloperFacts["invocations"][number][];
     const tools = this.database
       .prepare(
-        `SELECT run_id AS runId, tool, outcome, duration_ms AS durationMs, occurred_at AS occurredAt
+        `SELECT run_id AS runId, tool_call_id AS toolCallId, tool, outcome, error_code AS errorCode,
+                duration_ms AS durationMs, occurred_at AS occurredAt
            FROM tool_call_observations
           WHERE owner_id = @ownerId AND agent_id = @agentId
             AND occurred_at >= @since AND occurred_at < @until

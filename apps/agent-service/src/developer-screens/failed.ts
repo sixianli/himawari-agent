@@ -1,7 +1,4 @@
-import type {
-  DeveloperRunFact,
-  DeveloperToolFact,
-} from "@himawari-agent/application/developer-metrics";
+import type { DeveloperRunFact } from "@himawari-agent/application/developer-metrics";
 import type { DeveloperBlock } from "@himawari-agent/gateway-contracts";
 import { causeOf, NO_CODE } from "./causes.js";
 import {
@@ -25,6 +22,7 @@ import {
   thisRange,
   verdict,
 } from "./say.js";
+import { toolErrorSections } from "./tool-errors.js";
 
 const NAMED_ROUNDS = 6;
 
@@ -85,26 +83,12 @@ export function failedFinding(context: ScreenContext): Finding {
       };
 }
 
-function toolFailures(context: ScreenContext): DeveloperToolFact[] {
-  const ids = new Set(runsIn(context).map((run) => run.id));
-  return context.facts.tools.filter((call) => ids.has(call.runId) && call.outcome !== "succeeded");
-}
-
 export function failedScreen(context: ScreenContext): DeveloperBlock[] {
   const failed = failedIn(context);
   const across = runsAcross(context).filter((run) => run.status === "failed");
   const on = (slot: Slot) => across.filter((run) => within(run.createdAt, slot.start, slot.end));
   const list = slots(context);
   const day = list.find((slot) => slot.key === context.target);
-  const calls = runsIn(context).reduce((sum, run) => sum + run.toolCalls, 0);
-  const missed = toolFailures(context);
-  const tools = [...new Set(missed.map((call) => call.tool))]
-    .map((tool) => ({ tool, own: missed.filter((call) => call.tool === tool) }))
-    .sort(
-      (left, right) =>
-        right.own.length - left.own.length || left.tool.localeCompare(right.tool, "en"),
-    );
-  const mostTools = tools[0]?.own.length ?? 1;
   const causes = byCause(failed);
   const mostRuns = causes[0]?.runs.length ?? 1;
   const halted = runsIn(context).filter(isHalted).length;
@@ -147,21 +131,7 @@ export function failedScreen(context: ScreenContext): DeveloperBlock[] {
             failed.slice(0, NAMED_ROUNDS).map((run) => runRow(context, run)),
           ),
         ]),
-    ...section(
-      `工具没办成 ${missed.length} 次，共 ${calls} 次`,
-      tools.map(({ tool, own }) =>
-        row({
-          title: context.toolName(tool),
-          value: `${own.length} 次`,
-          detail:
-            own.length > 1 && new Set(own.map((call) => call.runId)).size === 1
-              ? "都在同一轮里"
-              : null,
-          bar: { share: own.length / mostTools, swatch: "first" },
-          open: { screen: "runs", target: `tool:${tool}` },
-        }),
-      ),
-    ),
+    ...toolErrorSections(context),
     ...(halted
       ? [
           {

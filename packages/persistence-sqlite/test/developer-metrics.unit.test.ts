@@ -409,6 +409,11 @@ describe("[ADR-0327] developer facts read from the product database", () => {
     try {
       const observations = repository.runObservations();
       const metrics = repository.developerMetrics();
+      const ERROR_CODES = {
+        succeeded: null,
+        failed: "BROWSER_NAVIGATION_FAILED",
+        not_dispatched: "TOOL_REJECTED_BEFORE_RUN",
+      } as const;
       const toolCall = (
         toolCallId: string,
         outcome: "succeeded" | "failed" | "not_dispatched",
@@ -421,6 +426,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           toolCallId,
           tool: "web_search",
           outcome,
+          errorCode: ERROR_CODES[outcome],
           durationMs: 10,
           occurredAt: "2026-12-01T00:00:01.000Z",
         });
@@ -436,6 +442,20 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           toolCallId: "c5",
           tool: "",
           outcome: "succeeded",
+          errorCode: null,
+          durationMs: 1,
+          occurredAt: "2026-12-01T00:00:01.000Z",
+        }),
+      ).rejects.toThrow();
+      await expect(
+        observations.recordToolCall({
+          ownerId: "o" as never,
+          agentId: "a" as never,
+          runId: "r-first" as never,
+          toolCallId: "c6",
+          tool: "web_search",
+          outcome: "failed",
+          errorCode: "X".repeat(161),
           durationMs: 1,
           occurredAt: "2026-12-01T00:00:01.000Z",
         }),
@@ -483,7 +503,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           id: "r-first",
           firstTextAt: "2026-12-01T00:00:01.500Z",
           toolCalls: 3,
-          toolFailures: 2,
+          toolFailures: 1,
           stopped: true,
         },
         { id: "r-inbox", firstTextAt: null, toolCalls: 1, toolFailures: 0, stopped: false },
@@ -491,29 +511,37 @@ describe("[ADR-0327] developer facts read from the product database", () => {
       expect(facts.tools).toEqual([
         {
           runId: "r-first",
+          toolCallId: "c1",
           tool: "web_search",
           outcome: "succeeded",
+          errorCode: null,
           durationMs: 10,
           occurredAt: "2026-12-01T00:00:01.000Z",
         },
         {
           runId: "r-first",
+          toolCallId: "c2",
           tool: "web_search",
           outcome: "failed",
+          errorCode: "BROWSER_NAVIGATION_FAILED",
           durationMs: 10,
           occurredAt: "2026-12-01T00:00:01.000Z",
         },
         {
           runId: "r-first",
+          toolCallId: "c3",
           tool: "web_search",
           outcome: "not_dispatched",
+          errorCode: "TOOL_REJECTED_BEFORE_RUN",
           durationMs: 10,
           occurredAt: "2026-12-01T00:00:01.000Z",
         },
         {
           runId: "r-inbox",
+          toolCallId: "c4",
           tool: "web_search",
           outcome: "succeeded",
+          errorCode: null,
           durationMs: 10,
           occurredAt: "2026-12-01T00:00:01.000Z",
         },
@@ -540,6 +568,9 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           "developer_recording_starts",
         ]),
       );
+      expect(
+        schemaCatalog.find((entry) => entry.table === "tool_call_observations")?.lifecycle,
+      ).toContain("the error code the tool returned");
     } finally {
       await repository.close();
     }
@@ -574,6 +605,7 @@ describe("[ADR-0327] one run read for the developer run page", () => {
         toolCallId: "c1",
         tool: "web_search",
         outcome: "succeeded",
+        errorCode: null,
         durationMs: 700,
         occurredAt: "2026-12-01T00:00:04.000Z",
       });
@@ -613,6 +645,7 @@ describe("[ADR-0327] one run read for the developer run page", () => {
           toolCallId: "c1",
           tool: "web_search",
           outcome: "succeeded",
+          errorCode: null,
           durationMs: 700,
           occurredAt: "2026-12-01T00:00:04.000Z",
         },

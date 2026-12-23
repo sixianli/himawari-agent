@@ -444,7 +444,7 @@ describe("[ADR-0386] 出错", () => {
       detail: "最多的是“模型服务出错（5xx）”，1 轮。前 7 天失败过 1 轮",
     });
     expect(shown(rowsUnder(page, "工具没办成 2 次，共 2 次"))).toEqual([
-      ["打开网页", "2 次", "都在同一轮里"],
+      ["打开网页", "2 次", "执行出错 2 · 都在同一轮里"],
     ]);
     const day = await scene.read("failed", "2026-12-18");
     expect(shown(rowsUnder(day, "12 月 18 日失败的"))).toEqual([
@@ -453,6 +453,41 @@ describe("[ADR-0386] 出错", () => {
     expect(
       rowsUnder(await scene.read("runs", "tool:web_fetch"), "打开网页没办成 · 1 轮"),
     ).toHaveLength(1);
+  });
+
+  it("工具动手后出错和没动手就被拦下分开数，按错误码列原因，点进去是那几次", async () => {
+    const scene = world.scene();
+    scene.run({
+      at: "2026-12-19T00:00:00.000Z",
+      tools: [
+        { tool: "web_fetch", outcome: "failed", errorCode: "BROWSER_NAVIGATION_FAILED" },
+        { tool: "web_fetch", outcome: "not_dispatched", errorCode: "TOOL_REJECTED_BEFORE_RUN" },
+        { tool: "read", outcome: "not_dispatched", errorCode: "TOOL_REJECTED_BEFORE_RUN" },
+        { tool: "read" },
+      ],
+    });
+    const page = await scene.read("failed");
+    expect(shown(rowsUnder(page, "工具没办成 3 次，共 4 次"))).toEqual([
+      ["打开网页", "2 次", "执行出错 1 · 被拦下 1 · 都在同一轮里"],
+      ["读文件", "1 次", "被拦下 1"],
+    ]);
+    expect(
+      rowsUnder(page, "执行出错的原因").map((row) => [row.title, row.value, row.open]),
+    ).toEqual([
+      [
+        "BROWSER_NAVIGATION_FAILED",
+        "1 次",
+        { screen: "toolerror", target: "failed|BROWSER_NAVIGATION_FAILED" },
+      ],
+    ]);
+    const blocked = rowsUnder(page, "被拦下的原因");
+    expect(blocked.map((row) => [row.title, row.value, row.open?.target])).toEqual([
+      ["TOOL_REJECTED_BEFORE_RUN", "2 次", "not_dispatched|TOOL_REJECTED_BEFORE_RUN"],
+    ]);
+    expect(blocked[0]?.detail).toContain("打开网页、读文件");
+    expect(blocksOf(page, "section").map((block) => block.title)).not.toContain("结果不明的原因");
+    const each = await scene.read("toolerror", "not_dispatched|TOOL_REJECTED_BEFORE_RUN");
+    expect(rowsUnder(each, "每一次（点开看这一步）")).toHaveLength(2);
   });
 
   it("没有失败写好；一轮都没有写还看不出来", async () => {

@@ -48,6 +48,7 @@ import {
   monthStart,
   runsIn,
   type ScreenContext,
+  type ToolErrorText,
 } from "./developer-screens/context.js";
 import { errandScreen, errandsScreen } from "./developer-screens/errands.js";
 import { type EvalRound, readEvalRounds } from "./developer-screens/eval-rounds.js";
@@ -84,6 +85,12 @@ import {
   versionStart,
 } from "./developer-screens/server.js";
 import { speedScreen } from "./developer-screens/speed.js";
+import {
+  toolErrorCalls,
+  toolErrorKey,
+  toolErrorScreen,
+  toolErrorTitle,
+} from "./developer-screens/tool-errors.js";
 import { FILE_CHANGE_CAPABILITY_REF } from "./production-file-changes.js";
 
 export const PRODUCTION_DEVELOPER_OPERATIONS = Object.freeze(["developer.screen.read"] as const);
@@ -111,6 +118,7 @@ const SCREENS: Readonly<
       stacks?: boolean;
       run?: boolean;
       missCall?: boolean;
+      toolErrors?: boolean;
       machine?: boolean;
       release?: boolean;
       named?: (context: ScreenContext) => string | null;
@@ -144,6 +152,12 @@ const SCREENS: Readonly<
     title: "这一次为什么没命中",
     build: (context) => missCallScreen(context, context.missCall),
     missCall: true,
+  },
+  toolerror: {
+    title: "工具没成功的原因",
+    build: toolErrorScreen,
+    toolErrors: true,
+    named: toolErrorTitle,
   },
   money: { title: "花费", build: moneyScreen, compare: true, questions: true },
   unconfirmed: { title: "没确认花没花", build: unconfirmedScreen },
@@ -265,17 +279,27 @@ export class ProductionDeveloperControl {
       resolveFrame: NO_SYMBOLS,
       run: null,
       missCall: null,
+      toolErrors: new Map(),
       evalRounds,
       machine,
     };
-    const [questions, briefs, resolveFrame, runInput, missCall] = await Promise.all([
+    const [questions, briefs, resolveFrame, runInput, missCall, toolErrors] = await Promise.all([
       page.questions ? this.#questions(base) : base.questions,
       page.briefs ? this.#briefs(facts) : base.briefs,
       page.stacks ? this.#symbols(base) : NO_SYMBOLS,
       run ? this.#runInput(screen, target, run, facts, now) : null,
       page.missCall ? this.#missCall(target) : null,
+      page.toolErrors ? this.#toolErrors(base, now) : base.toolErrors,
     ]);
-    const context = { ...base, questions, briefs, resolveFrame, run: runInput, missCall };
+    const context = {
+      ...base,
+      questions,
+      briefs,
+      resolveFrame,
+      run: runInput,
+      missCall,
+      toolErrors,
+    };
     const payload: DeveloperScreen = {
       screen,
       target,
@@ -385,6 +409,33 @@ export class ProductionDeveloperControl {
       ),
       limits: this.#options.contextLimits,
     };
+  }
+
+  async #toolErrors(
+    context: ScreenContext,
+    now: number,
+  ): Promise<ReadonlyMap<string, ToolErrorText>> {
+    const calls = toolErrorCalls(context);
+    const readText = this.#options.requestText;
+    const runIds = [...new Set(calls.map((call) => call.runId))];
+    const details = await Promise.all(runIds.map((runId) => this.#runDetail(runId)));
+    const entries = await Promise.all(
+      calls.map(async (call) => {
+        const detail = details.find((entry) => entry?.id === call.runId);
+        if (!detail) return [toolErrorKey(call), { line: null, step: null }] as const;
+        const fact = context.facts.runs.find((run) => run.id === call.runId);
+        const span = runView(detail, fact?.status ?? "completed", now).spans.find(
+          (entry) => entry.tool?.toolCallId === call.toolCallId,
+        );
+        const text =
+          span?.result && readText ? await readText(span.result.digest).catch(() => null) : null;
+        return [
+          toolErrorKey(call),
+          { line: text === null ? null : firstLine(text), step: span?.index ?? null },
+        ] as const;
+      }),
+    );
+    return new Map(entries);
   }
 
   async #symbols(context: ScreenContext): Promise<FrameResolver> {

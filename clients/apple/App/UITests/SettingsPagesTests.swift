@@ -602,6 +602,20 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(line("一直错").exists, "a question wrong in every version is not told apart")
     }
 
+    func testTheToolsPageSplitsFailuresFromBlockedCallsAndAReasonListsEachCall() {
+        let app = DemoApp.launch("next-14-her-developer-tools")
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
+        XCTAssertTrue(line("执行出错").waitForExistence(timeout: 10), "the tools page does not count failed calls")
+        XCTAssertTrue(line("被拦下").exists, "the tools page does not count blocked calls apart")
+        let reason = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "BROWSER_NAVIGATION_FAILED")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(reason, in: app), "a failure reason is not listed")
+        reason.tap()
+        XCTAssertTrue(line("net::ERR_HTTP_RESPONSE_CODE_FAILURE").waitForExistence(timeout: 10), "a reason does not show what the tool returned")
+        let none = DemoApp.launch("next-14-her-developer-toolerror-none")
+        XCTAssertTrue(none.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "这段时间没有")).firstMatch.waitForExistence(timeout: 10), "a reason with no calls is not empty")
+        XCTAssertFalse(none.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "ERR_HTTP")).firstMatch.exists, "a reason with no calls shows another reason's calls")
+    }
+
     func testAFeaturePageCountsRealUseAndOpensTheRunsBehindACount() {
         let app = DemoApp.launch("next-14-her-developer-feature")
         XCTAssertTrue(app.staticTexts["实际使用"].firstMatch.waitForExistence(timeout: 10), "a feature page does not lead with real use")

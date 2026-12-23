@@ -22,6 +22,11 @@ export const MODEL_ERROR_RATE_RED = 0.05;
 const MODEL_ERRORS = new Set(["provider_unresolved", "transport_unresolved"]);
 const DAY_STEP_MS = 15 * 60_000;
 
+export interface ToolErrorText {
+  readonly line: string | null;
+  readonly step: number | null;
+}
+
 export interface ScreenContext {
   readonly now: number;
   readonly from: number;
@@ -42,6 +47,7 @@ export interface ScreenContext {
   readonly resolveFrame: FrameResolver;
   readonly run: RunScreenInput | null;
   readonly missCall: MissCallInput | null;
+  readonly toolErrors: ReadonlyMap<string, ToolErrorText>;
   readonly evalRounds: readonly EvalRound[];
   readonly machine: DeveloperMachine | null;
 }
