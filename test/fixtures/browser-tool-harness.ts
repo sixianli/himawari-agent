@@ -173,6 +173,7 @@ function allowing(domains: readonly string[]): (target: string) => boolean {
 export class ComputerOnThisMachine implements BrowserComputer {
   readonly calls: BrowserComputerExecInput[] = [];
   readonly home: string;
+  started = false;
   readonly #port: number;
   readonly #token = "a".repeat(64);
   pageProxy: string | null = null;
@@ -184,6 +185,7 @@ export class ComputerOnThisMachine implements BrowserComputer {
   }
 
   run(argv: readonly string[], stdin: Uint8Array, deadlineAt: string, signal?: AbortSignal) {
+    this.started = true;
     const proxy = this.pageProxy ?? `http://job:${this.#token}@127.0.0.1:${this.#port}`;
     return new Promise<BrowserComputerExecResult>((resolve, reject) => {
       const child = spawn(process.execPath, [PROGRAM, ...argv], {
@@ -332,7 +334,8 @@ export function installBrowserToolHarness(): void {
   }, CALL_MS);
 
   afterAll(async () => {
-    await computer?.run(["stop"], new Uint8Array(), new Date(Date.now() + CALL_MS).toISOString());
+    if (computer?.started)
+      await computer.run(["stop"], new Uint8Array(), new Date(Date.now() + CALL_MS).toISOString());
     await resource?.repository.close();
     if (resource) await rm(resource.stateRoot, { recursive: true, force: true });
     if (home) await rm(home, { recursive: true, force: true });
