@@ -4,7 +4,10 @@ import {
   webProviderEgress,
 } from "@himawari-agent/application";
 import {
+  ANY_PUBLIC_HTTPS_SITE,
   createPublicWebDispatcher,
+  OembedSitePostReader,
+  type SitePostReader,
   type WebProviderDispatcher,
   type WebProviderSecrets,
 } from "@himawari-agent/platform-node";
@@ -57,6 +60,7 @@ async function resolveSecrets(
 export function createProductionHostWeb(options: {
   readonly secrets: WebProviderSecretReader;
   readonly dispatcher: WebProviderDispatcher;
+  readonly sitePosts?: SitePostReader;
   readonly onReadFailed?: (failure: WebReadFailure) => void;
 }): ProductionHostWeb {
   const run = async (input: ProductionHostWebInput): Promise<WebToolOutcome> => {
@@ -77,6 +81,7 @@ export function createProductionHostWeb(options: {
           url: String(input.arguments["url"]),
           offset: (input.arguments["offset"] as number | undefined) ?? 0,
           maximumBytes: input.maximumBytes,
+          ...(options.sitePosts ? { sitePosts: options.sitePosts } : {}),
         });
   };
   return {
@@ -116,6 +121,16 @@ export function createConfiguredHostWeb(input: {
   return createProductionHostWeb({
     secrets: input.secrets,
     ...(input.onReadFailed ? { onReadFailed: input.onReadFailed } : {}),
+    ...(input.runPolicy?.publicFetch
+      ? {
+          sitePosts: new OembedSitePostReader({
+            dispatcher: createPublicWebDispatcher({
+              allowedTargets: ANY_PUBLIC_HTTPS_SITE,
+              isPublicAddress: isPublicEgressAddress,
+            }),
+          }),
+        }
+      : {}),
     dispatcher: createPublicWebDispatcher({
       allowedTargets: [...new Set(routes.flatMap((route) => webProviderEgress(route.providers)))],
       isPublicAddress: isPublicEgressAddress,

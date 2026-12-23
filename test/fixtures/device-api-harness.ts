@@ -120,7 +120,6 @@ import type {
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { ProductionOwnerPreferencesControl } from "../../apps/agent-service/src/production-owner-preferences-control.ts";
 import { ProductionSensitiveInterceptionsControl } from "../../apps/agent-service/src/production-sensitive-interceptions-control.ts";
-import { WebPushPresence } from "../../apps/agent-service/src/production-web-push.ts";
 import { ProductionWebPushControl } from "../../apps/agent-service/src/production-web-push-control.ts";
 
 export const ownerId = createOwnerId("owner-device-api");
@@ -487,8 +486,6 @@ export async function harness(
     webPushControl: new ProductionWebPushControl({
       configuration: { ownerId, agentId },
       store: repository.webPush(),
-      presence: new WebPushPresence(),
-      push: undefined,
       clock,
     }),
   });
