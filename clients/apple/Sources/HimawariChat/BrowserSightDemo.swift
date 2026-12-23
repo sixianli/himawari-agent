@@ -87,7 +87,7 @@ private actor BrowserSightDemoChannel: BrowserLiveChannel {
     }
 
     private nonisolated func show() {
-        let frame = #"{"type":"frame","data":"\#(picture.base64EncodedString())","width":\#(page.maxWidth),"height":\#(page.maxHeight),"url":"https://\#(BrowserSightDemo.site)/"}"#
+        let frame = #"{"type":"frame","data":"\#(picture.base64EncodedString())","width":\#(page.maxWidth / BrowserSightDemo.pixelsPerPoint),"height":\#(page.maxHeight / BrowserSightDemo.pixelsPerPoint),"url":"https://\#(BrowserSightDemo.site)/"}"#
         if let event = BrowserLiveEvent.decode(Data(frame.utf8)) { feed.yield(event) }
     }
 

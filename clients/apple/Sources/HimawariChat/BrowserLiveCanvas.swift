@@ -34,6 +34,23 @@ struct BrowserLiveCanvas {
         Task { place(anchor) }
     }
 
+    static func scale(of page: CGSize, in room: CGSize) -> CGFloat {
+        let actualSize: CGFloat = 1
+        return min(room.width / page.width, max(room.height / page.height, actualSize))
+    }
+
+    static func margins(around content: CGSize, in bounds: CGSize, fromTheTop: Bool) -> Margins {
+        Margins(
+            side: max(0, (bounds.width - content.width) / 2),
+            top: fromTheTop ? 0 : max(0, (bounds.height - content.height) / 2)
+        )
+    }
+
+    struct Margins: Equatable {
+        let side: CGFloat
+        let top: CGFloat
+    }
+
     static func shown(_ box: CGRect?, in bounds: CGRect) -> CGRect {
         let point = CGSize(width: DesignTokens.Chat.liveSpotPadding, height: DesignTokens.Chat.liveSpotPadding)
         guard let box else { return CGRect(origin: CGPoint(x: bounds.midX, y: bounds.midY), size: point) }
@@ -175,7 +192,7 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     }
 
     private var readable: Bool {
-        pageSize.width > 0 && picture.bounds.width >= pageSize.width.rounded(.down)
+        pageSize.width > 0 && picture.bounds.width.rounded(.up) >= pageSize.width
     }
 
     private func keepInSight(_ spot: CGRect) {
@@ -213,7 +230,7 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
 
     private func fit() {
         guard bounds.width > 0, bounds.height > 0, pageSize.width > 0, pageSize.height > 0 else { return }
-        let scale = min(room.width / pageSize.width, room.height / pageSize.height)
+        let scale = BrowserLiveCanvas.scale(of: pageSize, in: room)
         let kept = scroll.zoomScale
         scroll.zoomScale = 1
         picture.frame = CGRect(origin: .zero, size: CGSize(width: pageSize.width * scale, height: pageSize.height * scale))
@@ -231,10 +248,8 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     }
 
     private func center() {
-        let content = picture.frame.size
-        let x = max(0, (scroll.bounds.width - content.width) / 2)
-        let y = max(0, (scroll.bounds.height - content.height) / 2)
-        scroll.contentInset = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
+        let margins = BrowserLiveCanvas.margins(around: picture.frame.size, in: scroll.bounds.size, fromTheTop: readable)
+        scroll.contentInset = UIEdgeInsets(top: margins.top, left: margins.side, bottom: margins.top, right: margins.side)
     }
 
     private func clamped(_ offset: CGPoint) -> CGPoint {
