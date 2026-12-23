@@ -21,10 +21,13 @@ public final class BrowserLiveModel {
         case refused(String)
         case notFilled
         case fileTooBig(Int)
+        case busy
     }
 
     public private(set) var phase: Phase = .connecting
     public private(set) var frame: BrowserLiveFrame?
+    public private(set) var sight: BrowserSight?
+    public private(set) var sightAt: Date?
     public private(set) var mode: BrowserLiveMode = .view
     public private(set) var notice: Notice?
     public private(set) var url: String?
@@ -48,6 +51,7 @@ public final class BrowserLiveModel {
     @ObservationIgnored private let connect: BrowserLiveConnect
     @ObservationIgnored private let handBack: BrowserHandBack?
     @ObservationIgnored private var channel: BrowserLiveChannel?
+    @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private let pause: @Sendable (TimeInterval) async -> Void
     @ObservationIgnored private var wantsTakeOver: Bool
     @ObservationIgnored private var spot: String?
@@ -57,11 +61,13 @@ public final class BrowserLiveModel {
         opening: BrowserLiveOpening,
         connect: @escaping BrowserLiveConnect,
         handBack: BrowserHandBack?,
+        now: @escaping @Sendable () -> Date = { Date() },
         pause: @escaping @Sendable (TimeInterval) async -> Void = { seconds in try? await Task.sleep(for: .seconds(seconds)) }
     ) {
         self.opening = opening
         self.connect = connect
         self.handBack = handBack
+        self.now = now
         self.pause = pause
         wantsTakeOver = opening.takeOver
         spot = opening.spot
@@ -77,6 +83,20 @@ public final class BrowserLiveModel {
 
     public var host: String? {
         url.flatMap { URL(string: $0)?.host }
+    }
+
+    public var waitingSince: Date? {
+        guard let sight, let sightAt else { return nil }
+        switch sight.phase {
+        case .opening: return sightAt.addingTimeInterval(-sight.waited)
+        case .shown: return sight.loading.map { sightAt.addingTimeInterval(-$0.waited) }
+        case .idle, .unanswered, .failed, .refused, .needsYou: return nil
+        }
+    }
+
+    func words(at date: Date) -> BrowserSightWords? {
+        guard let sight else { return nil }
+        return BrowserSightWords(sight, waited: waitingSince.map { max(0, date.timeIntervalSince($0)) } ?? sight.waited)
     }
 
     public var pageMoved: Bool {
@@ -142,6 +162,7 @@ public final class BrowserLiveModel {
     }
 
     public static let noPageReason = "BROWSER_NO_PAGE"
+    static let busyReason = "BROWSER_BUSY"
     static let closedReason = "closed"
     static let connectionFailedReason = "CONNECTION_FAILED"
 
@@ -168,6 +189,12 @@ public final class BrowserLiveModel {
             self.frame = frame
             if !frame.url.isEmpty { url = frame.url }
             try? await channel.send(.ack)
+        case let .sight(sight):
+            phase = .live
+            self.sight = sight
+            sightAt = now()
+            if !sight.hasPicture { frame = nil }
+            if notice == .busy { notice = nil }
         case let .control(mode, _, reason):
             let wasDriving = self.mode == .takeover
             self.mode = mode
@@ -199,7 +226,7 @@ public final class BrowserLiveModel {
         case let .controlEnding(seconds):
             notice = .controlEnding(seconds)
         case let .refused(reason):
-            notice = .refused(reason)
+            notice = reason == Self.busyReason ? .busy : .refused(reason)
         case let .ended(reason):
             finish(reason)
         }
@@ -210,12 +237,22 @@ public final class BrowserLiveModel {
         try? await channel?.send(.control(.takeover))
     }
 
+    public func openAgain() async {
+        notice = nil
+        try? await channel?.send(.openAgain)
+    }
+
     public func giveBack() async {
+        await letGo()
+        await returnToHimawari()
+    }
+
+    public func letGo() async {
+        guard mode == .takeover else { return }
         try? await channel?.send(.control(.view))
         mode = .view
         leaveDriving()
         if let channel { await askForFrames(on: channel) }
-        await returnToHimawari()
     }
 
     private func leaveDriving() {
@@ -326,6 +363,7 @@ public final class BrowserLiveModel {
     private func finish(_ reason: String) {
         mode = .view
         leaveDriving()
+        sight = nil
         phase = .ended(reason)
     }
 

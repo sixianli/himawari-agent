@@ -470,6 +470,29 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     expect(h.failures).toEqual([]);
   });
 
+  it("[ADR-0382] counts only the mailboxes that are connected right now as the owner's own", async () => {
+    const h = await setup();
+    expect(await h.proactive.connectedMailAddresses()).toEqual([]);
+    await storeConnectedGmail(h);
+    const now = h.clock.now();
+    await h.store.saveConnection({
+      ...scope,
+      connection: {
+        source: GMAIL_SOURCE.name,
+        accountKey: "work1",
+        accountRef: await h.seal.seal({ ...scope, text: "andy@work.example", at: now }),
+        tokenRef: await h.seal.seal({ ...scope, text: "refresh-work", at: now }),
+        cursor: null,
+        status: "needs_reconnect",
+        connectedAt: now,
+        updatedAt: now,
+      },
+    });
+    expect(await h.proactive.connectedMailAddresses()).toEqual(["andy@example.com"]);
+    await h.command("proactive.source.manage", { source: "gmail", action: "disconnect" });
+    expect(await h.proactive.connectedMailAddresses()).toEqual([]);
+  });
+
   it("[iOS-7] lists registered sources with their switch and caps, and a source switched off is not checked", async () => {
     const h = await setup();
     await storeConnectedGmail(h);

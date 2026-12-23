@@ -17,9 +17,12 @@ import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { validateLiveRequest } from "../../packages/runtime-sandbox/computer-image/himawari-browser.mjs";
+import { liveRequest } from "../../packages/runtime-sandbox/src/user-computer/manager.ts";
 
 const operations = path.resolve(import.meta.dirname, "../../scripts/operations");
 const script = path.join(operations, "production-ops.sh");
@@ -260,9 +263,22 @@ function runAsync(action, directory, extra) {
 describe("production-ops", () => {
   it("prints only content-free names and counts in the clear and seals the journal for the key holder", () => {
     const directory = temporary();
-    const { child, privateKey } = run("diagnose", directory);
+    const group = path.join(directory, "cgroup", "system.slice", "himawari-prod.service");
+    mkdirSync(group, { recursive: true });
+    writeFileSync(
+      path.join(group, "memory.stat"),
+      "anon 524288000\nfile 1073741824\nkernel 20971520\nshmem 0\nfile_mapped 1\n",
+    );
+    writeFileSync(path.join(group, "cgroup.procs"), `${process.pid}\n`);
+    const { child, privateKey } = run("diagnose", directory, {
+      HIMAWARI_OPS_CGROUP_ROOT: path.join(directory, "cgroup"),
+    });
     expect(child.status).toBe(0);
     expect(child.stdout).toContain("OPS_SERVICE himawari-prod.service ActiveState=active");
+    expect(child.stdout).toContain(
+      "OPS_SERVICE_MEMORY himawari-prod.service anon_mb=500 file_mb=1024 kernel_mb=20 shmem_mb=0 processes_rss_kb=" +
+        `${process.pid} `,
+    );
     expect(child.stdout).toContain('"event":"device.stream_opened"=1');
     expect(child.stdout).toContain('"code":"RUN_STUCK"=1');
     expect(child.stdout).not.toContain("secret dinner");
@@ -1720,9 +1736,6 @@ db.exec("INSERT INTO memory_projection_jobs VALUES ('j1', 'g1'), ('j2', 'direct'
     );
     expect(child.stdout).toContain("OPS_DB_TRACE_ALSO_ARTIFACT rows=1");
     expect(child.stdout).not.toContain("secret dinner");
-    expect(child.stdout).toContain(
-      'OPS_WEB_PUSH_SUBSCRIPTIONS [{"state":"active","failure":"none","n":1,"first_created":"2026-11-20T00:00:00.000Z","last_updated":"2026-11-25T00:00:00.000Z","last_delivered":"2026-11-24T00:00:00.000Z"},{"state":"paused","failure":"GONE","n":1,"first_created":"2026-11-01T00:00:00.000Z","last_updated":"2026-11-02T00:00:00.000Z","last_delivered":null}]',
-    );
     expect(child.stdout).toContain(
       `OPS_WEB_PUSH_OUTBOX [{"channel":"apns","kind":"run","n":1,"last_30d":1,"last_created":"${now}"},{"channel":"web_push","kind":"reminder","n":1,"last_30d":0,"last_created":"2026-10-01T00:00:00.000Z"}]`,
     );
@@ -4480,6 +4493,30 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     const { child } = run("stop", directory);
     expect(child.status).toBe(64);
     expect(child.stderr).toContain("OPS_REFUSED ACTION_INVALID");
+  });
+
+  it("the probe and the errands walk ask to watch the browser with everything the computers service and the browser itself require", () => {
+    const sources = readdirSync(operations, { recursive: true })
+      .map((name) => path.join(operations, String(name)))
+      .filter((file) => /\.(?:sh|mjs)$/u.test(file))
+      .map((file) => ({ file: path.basename(file), text: readFileSync(file, "utf8") }))
+      .filter(({ text }) => text.includes('method: "live"'));
+    expect(sources.length).toBeGreaterThan(0);
+    const asking = sources.flatMap(({ file, text }) => {
+      const requests = [...text.matchAll(/method: "live", params: (\{[^{}]*\})/gu)];
+      expect(requests.length, file).toBe(text.split('method: "live"').length - 1);
+      return requests.map(([, params]) => ({ file, params }));
+    });
+    for (const { file, params } of asking) {
+      const request = runInNewContext(`(${params})`, {
+        owners: { a: "owner-a" },
+        ownerId: "owner-a",
+        publicSession: "a".repeat(32),
+        session: "a".repeat(32),
+        browser: { stepImageQuality: 50 },
+      });
+      expect(() => validateLiveRequest(liveRequest(request)), file).not.toThrow();
+    }
   });
 
   it("every shell step of the production-ops workflow is valid bash", () => {

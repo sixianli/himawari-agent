@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  rename,
   link,
   mkdtemp,
   readFile,
   realpath,
+  rename,
   rm,
   symlink,
   writeFile,
@@ -319,6 +319,38 @@ describe("sandboxed shell result boundary", () => {
     await expect(
       port.executeCommand({ ...command, command: "while :; do :; done", timeoutMs: 20 }),
     ).rejects.toThrow("PI_COMMAND_TIMEOUT");
+  });
+
+  it("[I-COMPUTER-HOME] runs commands in the computer's own environment and keeps temporary files private", async () => {
+    const { root, grant } = await setup();
+    const read = async (commandEnvironment?: Record<string, string>) => {
+      const port = await createSandboxedCodingOperations({
+        grant: { ...grant, operations: ["read"] },
+        shell: "/bin/bash",
+        privateDirectory: root,
+        ...(commandEnvironment ? { commandEnvironment } : {}),
+        commandPath: "/usr/bin",
+        maxCommandOutputBytes: 4096,
+      });
+      let output = "";
+      await port.executeCommand({
+        cwd: root,
+        command: 'echo "$HOME|$TMPDIR|$PATH|$NPM_CONFIG_PREFIX|$PI_OFFLINE"',
+        onData(bytes: Uint8Array) {
+          output += Buffer.from(bytes).toString();
+        },
+      });
+      return output.trim();
+    };
+    expect(
+      await read({
+        HOME: "/home/owner",
+        NPM_CONFIG_PREFIX: "/home/owner/.local",
+        TMPDIR: "/elsewhere",
+        PATH: "/elsewhere/bin",
+      }),
+    ).toBe(`/home/owner|${root}|/usr/bin|/home/owner/.local|1`);
+    expect(await read()).toBe(`${root}|${root}|/usr/bin||1`);
   });
 
   it("[R2-T14] tells a command timeout apart from the directory grant expiring first", async () => {

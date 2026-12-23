@@ -1,7 +1,0 @@
-{
-  "name": "pr-tools-trial-pi-pr",
-  "private": true,
-  "dependencies": {
-    "@henryqw/pi-pr": "12.0.0"
-  }
-}
