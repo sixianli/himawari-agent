@@ -182,7 +182,7 @@ Mac 上只做原型 Version 46 画板“每一端做什么”里的六样，没�
 clients/apple/scripts/mac-ui-review.sh
 ```
 
-它编译调试版，用启动参数 `-HimawariMacDemo <文件夹>` 让 App 按 `Sources/HimawariMacUI/MacDemoScenes.swift` 里的示例数据把每一屏画成 PNG（浅色、深色各一张），放到仓库外的 `~/Library/Caches/himawari/ui-review/mac-latest/`，少一张就报错。
+它编译调试版，用启动参数 `-HimawariMacDemo <文件夹>` 让 App 按 `Sources/HimawariMacUI/MacDemoScenes.swift` 里的示例数据把每一屏画成 PNG（浅色、深色各一张），放到仓库外的 `~/Library/Caches/himawari/ui-review/mac-latest/`，少一张就报错。没有 Mac 时，手动触发 GitHub 上的“Apple screens”工作流并勾上 `mac`，截图在运行的产物里。
 
 [返回目录](#apple-clients)
 
