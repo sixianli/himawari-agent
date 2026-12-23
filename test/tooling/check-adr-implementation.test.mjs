@@ -235,6 +235,21 @@ describe("ADR 实现对照表", () => {
     ]);
   });
 
+  it("[ADR-0349] counts a same-named section only when its table has the agreed columns", () => {
+    const otherColumns = adr().replace(
+      "## 后果",
+      `## 实现对照\n\n| 决定 | 代码 | 测试 |\n| --- | --- | --- |\n| 1 | \`inbox.ts\` | \`${TEST_FILE}\` |\n\n## 后果`,
+    );
+    expect(implementationTable(otherColumns)).toBeNull();
+    expect(check(otherColumns)).toMatchObject({ errors: [], checked: 0, waiting: 1 });
+    expect(check(otherColumns, { added: new Set([FILE]) }).errors).toEqual([
+      expect.stringMatching(/^ADR_IMPL_TABLE_MISSING /),
+    ]);
+    expect(check(otherColumns, { tablesAtBase: new Set([FILE]) }).errors).toEqual([
+      expect.stringMatching(/^ADR_IMPL_TABLE_REMOVED /),
+    ]);
+  });
+
   it("REVERSE: a draft ADR is not checked", () => {
     const draft = adr({ table: "| 1 | 乱写 | | |" }).replace(
       "decision_status: accepted",
@@ -383,8 +398,21 @@ describe("[ADR-0349] against a real git history", () => {
     ]);
   });
 
-  it("wants a table on an ADR the branch adds", () => {
+  it("wants a table on an ADR the branch adds once the base has this check, not while the check is landing", () => {
     const git = repository();
+    writeFileSync(join(directory, "docs/adr/0901-new.md"), adr());
+    git("add", ".");
+    git("commit", "-q", "-m", "new");
+    expect(
+      checkAdrImplementation({ root: directory, eventPath: undefined, today: "2026-12-22" }).errors,
+    ).toEqual([]);
+    git("checkout", "-q", "main");
+    mkdirSync(join(directory, "scripts"));
+    writeFileSync(join(directory, "scripts/check-adr-implementation.mjs"), "");
+    git("add", ".");
+    git("commit", "-q", "-m", "check lands");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    git("checkout", "-q", "-B", "work");
     writeFileSync(join(directory, "docs/adr/0901-new.md"), adr());
     git("add", ".");
     git("commit", "-q", "-m", "new");

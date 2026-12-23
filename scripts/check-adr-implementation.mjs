@@ -7,6 +7,8 @@ import { comparisonBase, decisionSection, frontmatterFields, readAdrs } from "./
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const TABLE_HEADING = /^## 实现对照\s*$/;
+export const TABLE_COLUMNS = ["决定", "状态", "证明或去向", "到期"];
+const CHECK_FILE = "scripts/check-adr-implementation.mjs";
 export const REMOVED_NAME_PATHS = [":(glob)apps/*/src/**", ":(glob)packages/*/src/**"];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TEST_PROOF = /`([^`]+)`\s*「([^」]+)」/gu;
@@ -32,6 +34,7 @@ export function implementationTable(text) {
   const rest = lines.slice(start + 1);
   const end = rest.findIndex((line) => /^#{1,2} /.test(line));
   const rows = [];
+  let hasColumns = false;
   for (const line of rest.slice(0, end === -1 ? rest.length : end)) {
     if (!line.startsWith("|")) continue;
     const cells = line
@@ -39,6 +42,7 @@ export function implementationTable(text) {
       .replace(/\|\s*$/, "")
       .split("|")
       .map((cell) => cell.trim());
+    if (TABLE_COLUMNS.every((column, index) => cells[index] === column)) hasColumns = true;
     if (!/^\d+$/.test(cells[0] ?? "")) continue;
     rows.push({
       number: cells[0],
@@ -47,7 +51,7 @@ export function implementationTable(text) {
       due: cells[3] ?? "",
     });
   }
-  return rows;
+  return hasColumns ? rows : null;
 }
 
 export function coversPatterns(value) {
@@ -244,6 +248,7 @@ export function repositoryWorld(root) {
 }
 
 function baseState(root, base) {
+  const baseHasThisCheck = git(root, ["ls-tree", "--name-only", base, CHECK_FILE]).trim() !== "";
   const added = new Set(
     git(root, [
       "diff",
@@ -255,7 +260,7 @@ function baseState(root, base) {
       "docs/adr",
     ])
       .split("\n")
-      .filter(Boolean),
+      .filter((file) => file !== "" && baseHasThisCheck),
   );
   const changed = git(root, ["diff", "--name-only", `${base}...HEAD`])
     .split("\n")
