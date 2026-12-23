@@ -7,7 +7,7 @@ struct MailboxPage: View {
     @State private var copied = false
 
     var body: some View {
-        SettingsPage(title: M.mailboxTitle, iconRows: false) {
+        SettingsPage(title: M.mailboxTitle) {
             if let mailbox = store.mailbox {
                 address(mailbox)
                 lists(mailbox)
@@ -103,7 +103,7 @@ struct MailboxListPage: View {
     private var listing: MailboxStore.Listing { store.listing(direction) }
 
     var body: some View {
-        SettingsPage(title: M.mailboxList(direction), iconRows: false) {
+        SettingsPage(title: M.mailboxList(direction)) {
             if listing.mails.isEmpty {
                 empty
             } else {
@@ -167,7 +167,7 @@ struct MailboxLetterPage: View {
     var now: () -> Date = Date.init
 
     var body: some View {
-        SettingsPage(title: title, iconRows: false) {
+        SettingsPage(title: title) {
             switch store.letter(mailId) {
             case .loading:
                 EmptyView()
@@ -263,7 +263,7 @@ struct MailboxOwnersPage: View {
     let store: MailboxStore
 
     var body: some View {
-        SettingsPage(title: M.mailboxOwners, iconRows: false) {
+        SettingsPage(title: M.mailboxOwners) {
             if let owners = store.mailbox?.ownerMailboxes, !owners.isEmpty {
                 Section {
                     ForEach(owners) { owner in
@@ -295,7 +295,7 @@ struct MailboxSignaturePage: View {
     private var signature: Mailbox.Signature? { store.mailbox?.signature }
 
     var body: some View {
-        SettingsPage(title: M.mailboxSignature, iconRows: false) {
+        SettingsPage(title: M.mailboxSignature) {
             if let signature {
                 Section {
                     Text(signature.line)
