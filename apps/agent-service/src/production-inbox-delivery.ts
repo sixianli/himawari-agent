@@ -88,6 +88,10 @@ export class InboxRunRegistry {
   }
 }
 
+function searchTextOf(events: readonly InboxDeliveryEvent[]): string {
+  return events.map(({ summary }) => summary).join("\n\n");
+}
+
 export function spokenDecisionId(entryId: string): string {
   return `inbox:${entryId}`.slice(0, 128);
 }
@@ -166,6 +170,7 @@ export interface InboxDeliveryOptions {
   readonly ledger: Pick<DecisionLedgerPort, "recordSpoken">;
   readonly externalContent: Pick<ContextExternalContent, "mark">;
   readonly registry: InboxRunRegistry;
+  readonly searchTexts: Pick<Map<string, string>, "set" | "delete">;
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
@@ -190,6 +195,7 @@ export interface InboxDeliveryOptions {
   readonly reminderGraceMs?: number;
   readonly approvalWaitMs?: number;
   readonly ownerMessages?: Pick<ProductionOwnerMessages, "deliver">;
+  readonly wakeRuns: () => void;
   readonly pollMs?: number;
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
@@ -289,6 +295,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
     };
     const answering = answersOwner(events) || input.fromOwner;
     this.#options.registry.open(run);
+    this.#options.searchTexts.set(runId, searchTextOf(events));
     try {
       if (earlier === undefined) {
         const classification = await this.#writeMessage(
@@ -299,6 +306,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
         await this.#admit(main, key, events, runId, contentRef, classification, true, answering);
       }
       await this.#markOutside(runId, events);
+      this.#options.wakeRuns();
       let status: string;
       try {
         status = await this.#await(main, runId, contentRef, signal, true, false, () =>
@@ -331,6 +339,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
       };
     } finally {
       this.#options.registry.close(runId);
+      this.#options.searchTexts.delete(runId);
     }
   }
 
@@ -388,25 +397,32 @@ export class ProductionInboxDelivery implements InboxDelivery {
         };
     }
     const { key, runId, contentRef } = names(events, earlier);
-    if (earlier === undefined) {
-      const classification = await this.#writeMessage(
-        contentRef,
-        projectLine
-          ? projectLineMessage(events)
-          : subthreads.subthreadMessage(subthreadEvents(events)),
-      );
-      await noteRun(runId);
-      await this.#admit(threadId, key, events, runId, contentRef, classification, false, false);
+    this.#options.searchTexts.set(runId, searchTextOf(events));
+    let status: string;
+    try {
+      if (earlier === undefined) {
+        const classification = await this.#writeMessage(
+          contentRef,
+          projectLine
+            ? projectLineMessage(events)
+            : subthreads.subthreadMessage(subthreadEvents(events)),
+        );
+        await noteRun(runId);
+        await this.#admit(threadId, key, events, runId, contentRef, classification, false, false);
+      }
+      await this.#markOutside(runId, events);
+      this.#options.wakeRuns();
+      if (projectLine)
+        return {
+          status: "handled",
+          outcome: "started",
+          reasonCode: "project_line_started",
+          runId,
+        };
+      status = await this.#await(threadId, runId, contentRef, signal, false, true);
+    } finally {
+      this.#options.searchTexts.delete(runId);
     }
-    await this.#markOutside(runId, events);
-    if (projectLine)
-      return {
-        status: "handled",
-        outcome: "started",
-        reasonCode: "project_line_started",
-        runId,
-      };
-    const status = await this.#await(threadId, runId, contentRef, signal, false, true);
     if (status === "awaiting_approval") {
       await subthreads.awaitingApproval({ threadId, runId });
       return {
