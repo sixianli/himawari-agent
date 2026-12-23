@@ -297,7 +297,13 @@ describe("[ADR-0349] the real ADR 0285 decision 3 gap", () => {
       )
       .join("\n");
   const withTable = (third, implementation) =>
-    `${real.replace(/^implementation: .*$/m, `implementation: ${implementation}`).replace(/\n## 实现对照[\s\S]*?(?=\n## )/, "")}\n## 实现对照\n\n| 决定 | 状态 | 证明或去向 | 到期 |\n| --- | --- | --- | --- |\n${rows(third)}\n`;
+    `${real
+      .replace(/^implementation: .*\n/m, "")
+      .replace(/\n---\n/, `\nimplementation: ${implementation}\n---\n`)
+      .replace(
+        /\n## 实现对照[\s\S]*?(?=\n## )/,
+        "",
+      )}\n## 实现对照\n\n| 决定 | 状态 | 证明或去向 | 到期 |\n| --- | --- | --- | --- |\n${rows(third)}\n`;
   const run = (text, today) =>
     findImplementationProblems({
       adrs: [["docs/adr/0285.md", text]],
@@ -398,21 +404,8 @@ describe("[ADR-0349] against a real git history", () => {
     ]);
   });
 
-  it("wants a table on an ADR the branch adds once the base has this check, not while the check is landing", () => {
+  it("wants a table on an ADR the branch adds", () => {
     const git = repository();
-    writeFileSync(join(directory, "docs/adr/0901-new.md"), adr());
-    git("add", ".");
-    git("commit", "-q", "-m", "new");
-    expect(
-      checkAdrImplementation({ root: directory, eventPath: undefined, today: "2026-12-22" }).errors,
-    ).toEqual([]);
-    git("checkout", "-q", "main");
-    mkdirSync(join(directory, "scripts"));
-    writeFileSync(join(directory, "scripts/check-adr-implementation.mjs"), "");
-    git("add", ".");
-    git("commit", "-q", "-m", "check lands");
-    git("update-ref", "refs/remotes/origin/main", "HEAD");
-    git("checkout", "-q", "-B", "work");
     writeFileSync(join(directory, "docs/adr/0901-new.md"), adr());
     git("add", ".");
     git("commit", "-q", "-m", "new");

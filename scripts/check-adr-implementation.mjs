@@ -8,7 +8,6 @@ import { comparisonBase, decisionSection, frontmatterFields, readAdrs } from "./
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const TABLE_HEADING = /^## 实现对照\s*$/;
 export const TABLE_COLUMNS = ["决定", "状态", "证明或去向", "到期"];
-const CHECK_FILE = "scripts/check-adr-implementation.mjs";
 export const REMOVED_NAME_PATHS = [":(glob)apps/*/src/**", ":(glob)packages/*/src/**"];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TEST_PROOF = /`([^`]+)`\s*「([^」]+)」/gu;
@@ -248,7 +247,6 @@ export function repositoryWorld(root) {
 }
 
 function baseState(root, base) {
-  const baseHasThisCheck = git(root, ["ls-tree", "--name-only", base, CHECK_FILE]).trim() !== "";
   const added = new Set(
     git(root, [
       "diff",
@@ -260,7 +258,7 @@ function baseState(root, base) {
       "docs/adr",
     ])
       .split("\n")
-      .filter((file) => file !== "" && baseHasThisCheck),
+      .filter(Boolean),
   );
   const changed = git(root, ["diff", "--name-only", `${base}...HEAD`])
     .split("\n")
