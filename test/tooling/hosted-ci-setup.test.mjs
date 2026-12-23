@@ -838,8 +838,7 @@ describe("跑 iPhone 端到端的作业", () => {
       .filter(([, steps]) => steps.some((step) => (step.run ?? "").includes("--units")));
     expect(jobs.map(([name]) => name).sort()).toEqual([
       "apple.yml#iphone",
-      "main-iphone.yml#parts",
-      "main-iphone.yml#rerun",
+      "main-iphone.yml#tests",
     ]);
     for (const [name, steps] of jobs) {
       const install = steps.findIndex((step) =>

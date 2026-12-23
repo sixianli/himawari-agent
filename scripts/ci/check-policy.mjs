@@ -22,6 +22,7 @@ import {
 } from "./contracts.mjs";
 import { inCoverageScope } from "./coverage-model.mjs";
 import { validateDraftRounds, validateReplacedRounds } from "./draft-rounds.mjs";
+import { PIECE_MINUTES } from "./iphone-suite.mjs";
 import { validateJobPackages } from "./job-packages.mjs";
 import { NIGHTLY_RUN_TITLE } from "./main-green.mjs";
 import { validateQualityWorkflow } from "./quality-policy.mjs";
@@ -599,17 +600,17 @@ export function validateAppleStepBudgets(text) {
 
 export const e2eBudgetShare = 0.85;
 
-export function e2eWorstMinutes(measured, testCount) {
-  const secondsPerTest = Math.max(
-    ...measured.runs.map((run) => ((run.stepMinutes - measured.fixedMinutes) * 60) / run.tests),
-  );
-  return {
-    secondsPerTest,
-    minutes: measured.fixedMinutes + (testCount * secondsPerTest) / 60,
-  };
+const secondsPerTest = (measured) =>
+  measured.runs
+    .map((run) => ((run.stepMinutes - measured.fixedMinutes) * 60) / run.tests)
+    .sort((one, other) => one - other);
+
+export function slowestMachine(measured) {
+  const all = secondsPerTest(measured);
+  return all.at(-1) / all[Math.floor(all.length / 2)];
 }
 
-export function validateAppleE2eBudget(workflowText, swiftText, measured) {
+export function validateAppleE2eBudget(workflowText, measured, pieceMinutes = PIECE_MINUTES) {
   const jobs = parseDocument(workflowText, { uniqueKeys: true }).toJS()?.jobs ?? {};
   const limits = Object.values(jobs)
     .flatMap((job) => job.steps ?? [])
@@ -621,18 +622,11 @@ export function validateAppleE2eBudget(workflowText, swiftText, measured) {
     "APPLE_E2E_BUDGET main-iphone.yml runs iphone-suite.mjs without --minutes",
   );
   const limit = Math.min(...limits);
-  const testCount = (swiftText.match(/^ {4}func test\w+\(/gmu) ?? []).length;
-  assert(testCount > 0, "APPLE_E2E_BUDGET found no end-to-end test cases");
-  for (const run of measured.runs)
-    if (run.stoppedAt !== undefined)
-      assert(
-        limit > run.stoppedAt,
-        `APPLE_E2E_BUDGET the end-to-end step is limited to ${limit} minutes, but run ${run.run} attempt ${run.attempt} was stopped by a ${run.stoppedAt}-minute limit`,
-      );
-  const worst = e2eWorstMinutes(measured, testCount);
+  const slowdown = slowestMachine(measured);
+  const minutes = measured.fixedMinutes + pieceMinutes * slowdown;
   assert(
-    worst.minutes <= limit * e2eBudgetShare,
-    `APPLE_E2E_BUDGET ${testCount} end-to-end cases on the slowest runner measured so far (${Math.round(worst.secondsPerTest)} s per case, ${measured.fixedMinutes} min fixed) need ${Math.ceil(worst.minutes)} minutes, more than ${Math.round(e2eBudgetShare * 100)}% of the step's ${limit}-minute limit; measure again and raise --minutes in .github/workflows/main-iphone.yml with the new numbers in test/tooling/fixtures/apple-e2e-step-minutes.json, or split the cases into parallel jobs, before adding more`,
+    minutes <= limit * e2eBudgetShare,
+    `APPLE_E2E_BUDGET a ${pieceMinutes}-minute piece takes ${Math.ceil(minutes)} minutes on the slowest machine measured so far (${slowdown.toFixed(1)} times the usual one, ${measured.fixedMinutes} min fixed), more than ${Math.round(e2eBudgetShare * 100)}% of the step's ${limit}-minute limit; cut smaller pieces (PIECE_MINUTES in scripts/ci/iphone-suite.mjs) or raise --minutes in .github/workflows/main-iphone.yml`,
   );
 }
 
@@ -1602,7 +1596,6 @@ export function validateWorkflowsAgainstPolicy({ root, source, proposed }) {
   const mainSuiteWorkflow = readFileSync(path.join(workflowDirectory, "main-iphone.yml"), "utf8");
   validateAppleE2eBudget(
     mainSuiteWorkflow,
-    readFileSync(path.join(root, "clients/apple/App/UITests/EndToEndTests.swift"), "utf8"),
     readJson(path.join(root, "test/tooling/fixtures/apple-e2e-step-minutes.json")),
   );
   validateAppleAuditSchedule(appleWorkflow);

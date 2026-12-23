@@ -11,6 +11,7 @@ import {
   judgePullRequestTests,
   judgeTests,
   kindOf,
+  PIECE_MINUTES,
   reader,
   runUnits,
   SCROLL_ARGUMENTS,
@@ -62,28 +63,43 @@ describe("整套 iPhone 测试的清单", () => {
     expect(allUnits(files, read, { client: false, e2e: false })).toEqual([]);
   });
 
-  it("按上次的用时分成两份，端到端始终在同一台机器上，一条不丢", () => {
-    const seconds = Object.fromEntries(
-      units.map((unit) => [
-        unit,
-        kindOf(unit) === "scroll" ? 960 : kindOf(unit) === "e2e" ? 60 : 28,
-      ]),
-    );
-    const parts = splitUnits(units, seconds);
-    expect(parts).toHaveLength(2);
+  const measured = Object.fromEntries(
+    units.map((unit) => [unit, kindOf(unit) === "scroll" ? 870 : kindOf(unit) === "e2e" ? 63 : 35]),
+  );
+  const minutes = (part, seconds) => part.reduce((sum, unit) => sum + seconds[unit], 0) / 60;
+
+  it("按上次的用时切成小份，每份连上准备约 25 分钟，一条不丢；要后端的和不要后端的不混在一起", () => {
+    const parts = splitUnits(units, measured);
     expect(parts.flat().sort()).toEqual([...units].sort());
-    expect(parts.filter((part) => part.some((unit) => kindOf(unit) === "e2e"))).toHaveLength(1);
-    const loads = parts.map((part) => part.reduce((sum, unit) => sum + seconds[unit], 0));
-    expect(Math.abs(loads[0] - loads[1])).toBeLessThan(120);
+    for (const part of parts) {
+      expect(minutes(part, measured)).toBeLessThanOrEqual(PIECE_MINUTES * 1.1);
+      expect(new Set(part.map((unit) => kindOf(unit) === "e2e")).size).toBe(1);
+    }
+    const total = minutes(units, measured);
+    expect(parts.length).toBeLessThanOrEqual(Math.ceil(total / PIECE_MINUTES) + 1);
+    expect(splitUnits([], {})).toEqual([]);
   });
 
-  it("还没有用时记录时，端到端单独一份", () => {
+  it("用例多了就多切一份，不会把哪一份撑大；一条自己就超过一份的单独占一份", () => {
+    const more = Array.from(
+      { length: 40 },
+      (_, index) => `ui:HimawariUITests/MoreTests/test${index}`,
+    );
+    const seconds = { ...measured, ...Object.fromEntries(more.map((unit) => [unit, 35])) };
+    const before = splitUnits(units, measured);
+    const after = splitUnits([...units, ...more], seconds);
+    expect(after.length).toBeGreaterThan(before.length);
+    for (const part of after)
+      expect(minutes(part, seconds)).toBeLessThanOrEqual(PIECE_MINUTES * 1.1);
+    const [huge, ...small] = more;
+    const alone = splitUnits([huge, ...small], { ...seconds, [huge]: PIECE_MINUTES * 60 * 2 });
+    expect(alone.find((part) => part.includes(huge))).toEqual([huge]);
+  });
+
+  it("还没有用时记录时也切成小份，新加的那条按平常的用时估", () => {
     const parts = splitUnits(units, {});
-    expect(parts.map((part) => new Set(part.map(kindOf)))).toEqual([
-      new Set(["ui", "scroll"]),
-      new Set(["e2e"]),
-    ]);
-    expect(splitUnits([], {})).toEqual([]);
+    expect(parts.length).toBeGreaterThan(3);
+    expect(parts.flat().sort()).toEqual([...units].sort());
   });
 
   it("滚动测速仍然挡住数得清的次数，时间类数字只在有对照时比（PR 1187 的病根）", () => {

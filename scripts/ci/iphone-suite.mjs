@@ -38,31 +38,32 @@ export function allUnits(files, read, { client = true, e2e = true } = {}) {
   return units;
 }
 
+export const PIECE_MINUTES = 17;
+const UNKNOWN_SECONDS = 60;
+
 export function splitUnits(units, seconds = {}) {
   const known = Object.values(seconds).filter(Number.isFinite);
-  const typical = known.length > 0 ? known.sort((a, b) => a - b)[Math.floor(known.length / 2)] : 0;
+  const typical =
+    known.length > 0 ? known.sort((a, b) => a - b)[Math.floor(known.length / 2)] : UNKNOWN_SECONDS;
   const cost = (unit) => seconds[unit] ?? typical;
-  const total = (list) => list.reduce((sum, unit) => sum + cost(unit), 0);
   const backend = units.filter((unit) => kindOf(unit) === "e2e");
   const rest = units.filter((unit) => kindOf(unit) !== "e2e");
-  if (backend.length === 0) return balance([], rest, cost);
-  if (rest.length === 0) return [backend];
-  if (known.length === 0) return [rest, backend];
-  return balance(backend, rest, cost, total(backend));
+  return [rest, backend].flatMap((group) => pieces(group, cost));
 }
 
-function balance(second, rest, cost, already = 0) {
-  if (rest.length < 2 || rest.every((unit) => cost(unit) === 0))
-    return [rest, second].filter((part) => part.length > 0);
-  const parts = [[], [...second]];
-  const loads = [0, already];
-  const longestFirst = [...rest].sort((a, b) => cost(b) - cost(a) || a.localeCompare(b));
+function pieces(units, cost) {
+  const total = units.reduce((sum, unit) => sum + cost(unit), 0);
+  const parts = Array.from({ length: Math.ceil(total / (PIECE_MINUTES * 60)) }, () => ({
+    units: [],
+    load: 0,
+  }));
+  const longestFirst = [...units].sort((a, b) => cost(b) - cost(a) || a.localeCompare(b));
   for (const unit of longestFirst) {
-    const lighter = loads[0] <= loads[1] ? 0 : 1;
-    parts[lighter].push(unit);
-    loads[lighter] += cost(unit);
+    const lightest = parts.reduce((one, other) => (other.load < one.load ? other : one));
+    lightest.units.push(unit);
+    lightest.load += cost(unit);
   }
-  return parts.filter((part) => part.length > 0);
+  return parts.map((part) => part.units);
 }
 
 const CASE =
