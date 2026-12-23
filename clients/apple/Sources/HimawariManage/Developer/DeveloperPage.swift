@@ -22,6 +22,7 @@ struct DeveloperPage: View {
             page.task(id: openedContextAnchor) {
                 guard let openedContextAnchor else { return }
                 try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled else { return }
                 proxy.scrollTo(openedContextAnchor, anchor: .top)
             }
         }
@@ -38,7 +39,7 @@ struct DeveloperPage: View {
     }
 
     private var page: some View {
-        SettingsPage(title: title, iconRows: false) {
+        SettingsPage(title: title) {
             switch store.phase(current) {
             case .loading:
                 ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)

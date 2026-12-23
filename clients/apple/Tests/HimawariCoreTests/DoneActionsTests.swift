@@ -21,10 +21,10 @@ import Testing
     @Test func memoryChangesOfOneRequestShareOneRowAndOtherActionsKeepTheirOwn() throws {
         let json = """
         {"payload":{"generatedAt":"2026-12-14T03:00:00.000Z","more":false,"holdSeconds":10,"holdChoices":[0,10],"entries":[
-          {"entryId":"f-1","threadId":"t","threadTitle":null,"tool":"memory_delete","detail":{"zh":"作废一条记忆","en":"Forget a memory","ja":"記憶を無効化"},"title":null,"preview":null,"state":"done","undo":"available","basis":"rule","errorCode":null,"createdAt":"2026-12-14T02:44:43.000Z","settledAt":"2026-12-14T02:44:43.000Z","holdUntil":null,"undoneAt":null,"runId":"run-tidy","ask":"整理一下我的我的记忆","target":{"text":"出门前提醒带伞","before":null},"basisNote":{"zh":"只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。","en":"e","ja":"j"}},
-          {"entryId":"mail","threadId":"t","threadTitle":null,"tool":"mail_send","detail":{"zh":"发邮件","en":"Send mail","ja":"メールを送る"},"title":null,"preview":null,"state":"done","undo":"none","basis":"approved","errorCode":null,"createdAt":"2026-12-14T02:44:42.000Z","settledAt":null,"holdUntil":null,"undoneAt":null,"runId":"run-tidy","ask":"整理一下我的我的记忆","target":null,"basisNote":null},
-          {"entryId":"f-2","threadId":"t","threadTitle":null,"tool":"memory_delete","detail":{"zh":"作废一条记忆","en":"Forget a memory","ja":"記憶を無効化"},"title":null,"preview":null,"state":"done","undo":"undone","basis":"rule","errorCode":null,"createdAt":"2026-12-14T02:44:40.000Z","settledAt":"2026-12-14T02:44:40.000Z","holdUntil":null,"undoneAt":null,"runId":"run-tidy","ask":"整理一下我的我的记忆","target":{"text":"12/1 考试","before":null},"basisNote":null},
-          {"entryId":"u-1","threadId":"t","threadTitle":null,"tool":"memory_update","detail":{"zh":"改一条记忆","en":"Update a memory","ja":"記憶を更新"},"title":null,"preview":null,"state":"done","undo":"available","basis":"rule","errorCode":null,"createdAt":"2026-12-14T01:00:00.000Z","settledAt":null,"holdUntil":null,"undoneAt":null,"runId":"run-import","ask":null,"target":{"text":"住在东京","before":"住在大阪"},"basisNote":null}
+          {"entryId":"f-1","threadId":"t","threadTitle":null,"tool":"memory_delete","detail":{"zh":"作废一条记忆","en":"Forget a memory","ja":"記憶を無効化"},"title":null,"preview":null,"state":"done","undo":"available","basis":"rule","errorCode":null,"createdAt":"2026-12-14T02:44:43.000Z","settledAt":"2026-12-14T02:44:43.000Z","holdUntil":null,"undoneAt":null,"runId":"run-tidy","reason":{"text":"整理一下我的我的记忆","owner":true},"thing":{"text":{"zh":"出门前提醒带伞","en":"出门前提醒带伞","ja":"出门前提醒带伞"},"before":null,"facts":[],"live":false,"open":null},"grant":null},
+          {"entryId":"mail","threadId":"t","threadTitle":null,"tool":"mail_send","detail":{"zh":"发邮件","en":"Send mail","ja":"メールを送る"},"title":null,"preview":null,"state":"done","undo":"none","basis":"approved","errorCode":null,"createdAt":"2026-12-14T02:44:42.000Z","settledAt":null,"holdUntil":null,"undoneAt":null,"runId":"run-tidy","reason":{"text":"整理一下我的我的记忆","owner":true},"thing":null},
+          {"entryId":"f-2","threadId":"t","threadTitle":null,"tool":"memory_delete","detail":{"zh":"作废一条记忆","en":"Forget a memory","ja":"記憶を無効化"},"title":null,"preview":null,"state":"done","undo":"undone","basis":"rule","errorCode":null,"createdAt":"2026-12-14T02:44:40.000Z","settledAt":"2026-12-14T02:44:40.000Z","holdUntil":null,"undoneAt":null,"runId":"run-tidy","reason":{"text":"整理一下我的我的记忆","owner":true},"thing":{"text":{"zh":"12/1 考试","en":"12/1 考试","ja":"12/1 考试"},"before":null,"facts":[],"live":true,"open":null}},
+          {"entryId":"u-1","threadId":"t","threadTitle":null,"tool":"memory_update","detail":{"zh":"改一条记忆","en":"Update a memory","ja":"記憶を更新"},"title":null,"preview":null,"state":"done","undo":"available","basis":"rule","errorCode":null,"createdAt":"2026-12-14T01:00:00.000Z","settledAt":null,"holdUntil":null,"undoneAt":null,"runId":"run-import","reason":{"text":"导入时 Himawari 发现你搬家了","owner":false},"thing":{"text":{"zh":"住在东京","en":"住在东京","ja":"住在东京"},"before":{"zh":"住在大阪","en":"住在大阪","ja":"住在大阪"},"facts":[],"live":true,"open":null}}
         ]}}
         """
         let snapshot = try DoneActionsSnapshot.decode(Data(json.utf8))
@@ -35,10 +35,11 @@ import Testing
         #expect(tidy.count(.forgotten) == 2)
         #expect(tidy.ask == "整理一下我的我的记忆")
         #expect(tidy.undoable.map(\.entryId) == ["f-1"])
-        #expect(tidy.entries.first?.target == DoneAction.Target(text: "出门前提醒带伞"))
-        #expect(tidy.entries.first?.basisNote?.zh.hasPrefix("只动你自己的数据") == true)
+        #expect(tidy.entries.first?.thing?.text.zh == "出门前提醒带伞")
+        #expect(tidy.entries.first?.thing?.live == false)
         guard case let .memories(imported) = rows[2] else { Issue.record("the changed memory is not its own row"); return }
-        #expect(imported.entries.first?.target?.before == "住在大阪")
+        #expect(imported.entries.first?.thing?.before?.zh == "住在大阪")
+        #expect(imported.ask == nil)
     }
 
     @Test func decodesEveryUndoStateAndKeepsTheServerTimestampForPaging() throws {
@@ -51,6 +52,14 @@ import Testing
         #expect(snapshot.more)
         #expect(snapshot.holdSeconds == 10)
         #expect(snapshot.holdChoices == [0, 5, 10, 20, 30])
+    }
+
+    @Test func anUndoThatBrokeOffCanBeTappedAgainAndOneThatCannotGoThroughHasNoButton() {
+        func entry(_ undo: DoneAction.Undo) -> DoneAction {
+            DoneAction(entryId: "a", threadId: "t", tool: "memory_update", detail: DoneAction.Detail(zh: "改一条记忆", en: "Update a memory", ja: "記憶を更新"), state: .done, undo: undo, createdAt: Date(timeIntervalSince1970: 0))
+        }
+        #expect([DoneAction.Undo.available, .failed].allSatisfy { entry($0).canUndo })
+        #expect([DoneAction.Undo.changed, .gone, .undoing, .undone, .none].allSatisfy { !entry($0).canUndo })
     }
 
     @Test func countsOnlyWhatCanStillBeUndoneTriedOrStopped() throws {
@@ -80,5 +89,32 @@ import Testing
         #expect(snapshot.entries[1].detail.text(for: ["ja-JP"]) == "連携したアプリを使う")
         #expect(snapshot.entries[1].detail.text(for: ["zh-Hans-CN"]) == "用连接的应用做事")
         #expect(snapshot.entries[0].shownTitle == "在日历加了“和山田吃饭”")
+    }
+
+    @Test func readsTheThingItselfWhereItCameFromAndWhatTheButtonDoesFromTheServer() throws {
+        let json = """
+        {"payload":{"generatedAt":"2026-12-18T01:00:00.000Z","more":false,"holdSeconds":10,"holdChoices":[0,10],"entries":[
+          {"entryId":"r-1","threadId":"t","threadTitle":null,"tool":"reminder_create","detail":{"zh":"建提醒","en":"Set a reminder","ja":"リマインダー"},"title":null,"preview":null,"state":"done","undo":"available","basis":"rule","errorCode":null,"createdAt":"2026-12-17T16:57:00.000Z","settledAt":null,"holdUntil":null,"undoneAt":null,"runId":"run-review","file":null,
+           "name":{"zh":"提醒","en":"Reminder","ja":"リマインダー"},
+           "thing":{"text":{"zh":"买小玩具","en":"买小玩具","ja":"买小玩具"},"before":null,"facts":[{"label":{"zh":"提醒时间","en":"Remind at","ja":"通知日時"},"value":null,"at":"2026-12-20T00:00:00.000Z"}],"live":true,"open":{"screen":"timer","id":"rem-1"}},
+           "source":{"label":{"zh":"Himawari 回顾时自己做的","en":"e","ja":"j"},"at":"2026-12-17T16:45:00.000Z"},
+           "reason":{"text":"之前没有提醒","owner":false},"grant":null,
+           "undoAction":{"label":{"zh":"删除这个提醒","en":"Delete this reminder","ja":"削除"},"destructive":true,"done":{"zh":"已删除，到时不会再提醒你","en":"Deleted","ja":"削除しました"}}},
+          {"entryId":"old","threadId":"t","threadTitle":null,"tool":"mail_send","detail":{"zh":"发邮件","en":"Send mail","ja":"メールを送る"},"title":null,"preview":null,"state":"done","undo":"none","basis":"approved","errorCode":null,"createdAt":"2026-12-17T15:00:00.000Z","settledAt":null,"holdUntil":null,"undoneAt":null,
+           "thing":{"text":{"zh":"x","en":"x","ja":"x"},"before":null,"facts":[],"live":true,"open":{"screen":"somewhere-new","id":"z"}}}
+        ]}}
+        """
+        let entries = try DoneActionsSnapshot.decode(Data(json.utf8)).entries
+        let reminder = entries[0]
+        #expect(reminder.name?.zh == "提醒")
+        #expect(reminder.thing?.facts.first?.at == ISO8601DateFormatter().date(from: "2026-12-20T00:00:00Z"))
+        #expect(reminder.thing?.open?.timerId == "rem-1")
+        #expect(reminder.source?.label.zh == "Himawari 回顾时自己做的")
+        #expect(reminder.reason == DoneAction.Reason(text: "之前没有提醒", owner: false))
+        #expect(reminder.undoAction?.destructive == true)
+        #expect(reminder.undoAction?.done.zh == "已删除，到时不会再提醒你")
+        #expect(entries[1].name == nil)
+        #expect(entries[1].undoAction == nil)
+        #expect(entries[1].thing?.open?.timerId == nil)
     }
 }

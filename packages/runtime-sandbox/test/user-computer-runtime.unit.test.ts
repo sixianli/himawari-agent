@@ -6,6 +6,7 @@ import { parseUserComputerConfig } from "../src/user-computer/config.ts";
 import { UserComputerManager } from "../src/user-computer/manager.ts";
 
 const MIB = 1024 * 1024;
+const DOCKER_DEFAULT_CPU_SHARES = 1024;
 
 function fakeDocker(directory: string): string {
   return `#!/usr/bin/env node
@@ -39,7 +40,9 @@ if (group === "container" && verb === "create") {
       if (source) binds.push(source.slice("source=".length));
     }
   });
-  fs.writeFileSync(file, JSON.stringify({ Id: "computer-1", State: { Running: false }, Config: { Labels: labels }, Binds: binds }));
+  const shares = args.indexOf("--cpu-shares");
+  const cpuShares = shares === -1 ? ${DOCKER_DEFAULT_CPU_SHARES} : Number(args[shares + 1]);
+  fs.writeFileSync(file, JSON.stringify({ Id: "computer-1", State: { Running: false }, Config: { Labels: labels }, Binds: binds, CpuShares: cpuShares }));
   process.exit(0);
 }
 if (group === "container" && verb === "rm") {
@@ -114,6 +117,7 @@ async function setup() {
     JSON.parse(await readFile(container, "utf8")) as {
       State: { Running: boolean };
       Binds: string[];
+      CpuShares: number;
     };
   const powerOff = async () => {
     const current = await readContainer();
@@ -130,6 +134,16 @@ const call = (runtime?: string) => ({
   deadlineAt: new Date(Date.now() + 60_000).toISOString(),
   maxOutputBytes: 4096,
   ...(runtime ? { runtime } : {}),
+});
+
+describe("电脑和旁边的服务抢处理器时", () => {
+  it("开出来的电脑份额比没设过的容器低，跑满也让服务先用", async () => {
+    const { manager, readContainer } = await setup();
+    await manager.exec(call());
+    const { CpuShares } = await readContainer();
+    expect(CpuShares).toBeGreaterThan(0);
+    expect(CpuShares).toBeLessThan(DOCKER_DEFAULT_CPU_SHARES);
+  }, 20_000);
 });
 
 describe("电脑挂的程序目录被删掉后", () => {
