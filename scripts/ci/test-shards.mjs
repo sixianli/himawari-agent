@@ -1,6 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { githubReader } from "../github-reader.mjs";
 import { parseArguments } from "./contracts.mjs";
 
 export const durationsVersion = 1;
@@ -99,27 +100,6 @@ export function measuredDurations(from, project) {
   return merged;
 }
 
-async function github(endpoint, { token, fetcher, retryDelayMs, text = false }) {
-  let last;
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
-    try {
-      const response = await fetcher(`https://api.github.com${endpoint}`, {
-        headers: {
-          accept: "application/vnd.github+json",
-          authorization: `Bearer ${token}`,
-          "x-github-api-version": "2022-11-28",
-        },
-      });
-      if (!response.ok) throw new Error(`CI_TEST_DURATIONS_API ${response.status} ${endpoint}`);
-      return text ? await response.text() : await response.json();
-    } catch (error) {
-      last = error;
-      await new Promise((resolve) => setTimeout(resolve, attempt * retryDelayMs));
-    }
-  }
-  throw last;
-}
-
 export const candidateBranchPrefix = "mq/";
 
 export async function fetchDurations({
@@ -129,13 +109,16 @@ export async function fetchDurations({
   fetcher = fetch,
   project = "integration",
   lookback = 5,
-  retryDelayMs = 2000,
 }) {
-  const options = { token, fetcher, retryDelayMs };
-  const current = await github(`/repos/${repository}/actions/runs/${runId}`, options);
-  const listed = await github(
+  const read = githubReader({
+    api: "https://api.github.com",
+    tokens: [token],
+    code: "CI_TEST_DURATIONS",
+    fetcher,
+  });
+  const current = await read(`/repos/${repository}/actions/runs/${runId}`);
+  const listed = await read(
     `/repos/${repository}/actions/workflows/ci.yml/runs?event=workflow_dispatch&status=success&per_page=30`,
-    options,
   );
   const finished = listed.workflow_runs
     .filter(
@@ -149,10 +132,7 @@ export async function fetchDurations({
     )
     .slice(0, lookback);
   for (const run of finished) {
-    const { jobs } = await github(
-      `/repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`,
-      options,
-    );
+    const { jobs } = await read(`/repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`);
     const shards = jobs.filter(
       (job) => job.name.startsWith(`tests / ${project}-`) && job.conclusion === "success",
     );
@@ -160,10 +140,7 @@ export async function fetchDurations({
     const merged = new Map();
     for (const job of shards)
       for (const [file, ms] of durationsFromLog(
-        await github(`/repos/${repository}/actions/jobs/${job.id}/logs`, {
-          ...options,
-          text: true,
-        }),
+        await read(`/repos/${repository}/actions/jobs/${job.id}/logs`, { text: true }),
       ))
         merged.set(file, ms);
     if (merged.size > 0) return { source: run.id, durations: merged };
