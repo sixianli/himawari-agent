@@ -29,7 +29,8 @@
     "macs": 1,
     "claim": "",
     "runs": [
-      "51293990069"
+      "51293990069",
+      "51310241746"
     ],
     "tasks": [
       {
@@ -38,8 +39,8 @@
         "units": [
           "build"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "51310241746",
         "failures": 0,
         "results": null
       },
