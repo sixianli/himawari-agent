@@ -724,10 +724,10 @@ describe("outside events in the main conversation", () => {
     const runId = await f.admitted();
     await expect
       .poll(() => f.wokenWith, { timeout: 10_000 })
-      .toEqual([{ status: "accepted", outside: 1 }]);
+      .toEqual([{ status: "accepted", outside: 2 }]);
     await f.finish(runId, "不用说");
     await handled;
-    expect(f.wokenWith).toEqual([{ status: "accepted", outside: 1 }]);
+    expect(f.wokenWith).toEqual([{ status: "accepted", outside: 2 }]);
   });
 
   it("[ADR-0389] holds only what the event says as the text to look things up with, and only while the round runs", async () => {
