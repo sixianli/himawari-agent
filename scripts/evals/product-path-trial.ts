@@ -25,6 +25,7 @@ import {
   readComputerWorkspace,
   requireEvalComputers,
 } from "./eval-computer.ts";
+import { supportedEfforts } from "./eval-effort.mjs";
 import { settleState } from "./task-tree-score.mjs";
 
 const UPSTREAM = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
@@ -61,7 +62,22 @@ export const PRODUCT_PATH_MODEL = Object.freeze({
   model: process.env["EVAL_MODEL"]?.trim() || OPENCODE_GO_MODEL,
   cost: modelCost(),
   messagesEndpoint: process.env["EVAL_MODEL_API"] === "anthropic-messages",
+  effort: process.env["EVAL_EFFORT"]?.trim() || null,
 });
+
+const EFFORT = PRODUCT_PATH_MODEL.effort;
+
+async function effortLevels(
+  fetchModel: (url: string, init: { headers: Record<string, string> }) => Promise<Response>,
+): Promise<readonly string[]> {
+  if (!PRODUCT_PATH_MODEL.messagesEndpoint)
+    throw new Error("EVAL_EFFORT_NEEDS_MODELS_API EVAL_MODEL_API=anthropic-messages");
+  const answered = await fetchModel(`${UPSTREAM}/models/${PRODUCT_PATH_MODEL.model}`, {
+    headers: { "x-api-key": API_KEY, "anthropic-version": "2023-06-01" },
+  });
+  if (!answered.ok) throw new Error(`EVAL_MODEL_LOOKUP_FAILED ${answered.status}`);
+  return supportedEfforts(await answered.json(), EFFORT as string);
+}
 
 export interface Turn {
   readonly afterOpened?: number;
@@ -225,6 +241,16 @@ export interface ProductPathBench {
   close(): Promise<void>;
 }
 
+async function chooseEffort(device: ProductPathDevice, effort: string): Promise<void> {
+  const { chatModels } = (await device.get("config")).json<{
+    chatModels?: { defaultRef: string; options: { ref: string; thinkingLevels: string[] }[] };
+  }>();
+  const main = chatModels?.options.find((option) => option.ref === chatModels.defaultRef);
+  if (!main?.thinkingLevels.includes(effort))
+    throw new Error(`EVAL_EFFORT_NOT_OFFERED ${effort} ${main?.thinkingLevels.join(",")}`);
+  await device.chooseModel(main.ref, effort);
+}
+
 export async function openProductPathBench(build: {
   readonly artifact: string;
   readonly context: string;
@@ -238,13 +264,18 @@ export async function openProductPathBench(build: {
   const requestRoot = process.env["EVAL_REQUEST_DIR"]?.trim() || null;
   let requestDirectory: string | null = null;
   let requestCount = 0;
+  const upstreamFetch = (url: string, init: object) =>
+    proxiedFetch(url, {
+      ...(init as never),
+      ...(dispatcher ? { dispatcher } : {}),
+    }) as unknown as Promise<Response>;
+  const reasoningLevels = EFFORT ? await effortLevels(upstreamFetch) : [];
   const relay = await startModelRelay({
     upstream: UPSTREAM,
     apiKey: API_KEY,
     budget,
     defaultMaxOutputTokens: MAX_TOKENS,
-    fetch: (url, init) =>
-      proxiedFetch(url, { ...(init as never), ...(dispatcher ? { dispatcher } : {}) }) as never,
+    fetch: upstreamFetch,
     observe: (bytes) => {
       if (requestDirectory) {
         requestCount += 1;
@@ -274,7 +305,8 @@ export async function openProductPathBench(build: {
           max_input_tokens: CONTEXT_WINDOW,
           max_output_tokens: MAX_TOKENS,
           modalities: { input: ["text"], output: ["text"] },
-          reasoning: false,
+          reasoning: reasoningLevels.length > 0,
+          reasoning_levels: reasoningLevels,
           tool_call: true,
         },
       ],
@@ -330,6 +362,7 @@ export async function openProductPathBench(build: {
       await installation.start();
       const device = await ProductPathDevice.connect(installation);
       await device.signIn(await installation.issueSetupCode());
+      if (EFFORT) await chooseEffort(device, EFFORT);
       const main = (await device.mainThread()).thread.threadId;
       const { runIdsBefore } = await device.send(main, input.message);
       let mainRunId: string | undefined;
