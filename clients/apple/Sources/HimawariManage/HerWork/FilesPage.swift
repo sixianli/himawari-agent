@@ -15,6 +15,8 @@ struct FilesPage: View {
     @State private var opening: String?
     @State private var openFailed = false
     @State private var versionsOf: OwnerFile?
+    @State private var choosingFormatOf: OwnerFile?
+    @State private var pdfFailedOriginal: URL?
 
     var body: some View {
         GroupedPage(M.filesTitle) {
@@ -68,6 +70,17 @@ struct FilesPage: View {
         .fileViewer($viewing)
         #endif
         .alert(M.filesOpenFailed, isPresented: $openFailed) {}
+        .documentPDFFailure($pdfFailedOriginal)
+        .confirmationDialog(
+            M.filesShare,
+            isPresented: Binding(get: { choosingFormatOf != nil }, set: { if !$0 { choosingFormatOf = nil } }),
+            titleVisibility: .hidden,
+            presenting: choosingFormatOf
+        ) { file in
+            DocumentShareChoices(name: file.name, detailed: false) { share(file, as: $0) }
+        } message: { _ in
+            Text(DocumentShareText.pdfDetail)
+        }
         .navigationDestination(item: $versionsOf) { file in
             FileVersionsPage(store: store, file: file)
         }
@@ -102,7 +115,7 @@ struct FilesPage: View {
         .swipeActions(edge: .trailing) {
             if file.canOpen {
                 Button {
-                    share(file)
+                    if viewKind(file).sharesAsPDF { choosingFormatOf = file } else { share(file, as: .original) }
                 } label: {
                     Label(M.filesShare, systemImage: "square.and.arrow.up")
                 }
@@ -110,9 +123,15 @@ struct FilesPage: View {
             }
         }
         .contextMenu {
-            if file.canOpen {
+            if file.canOpen, viewKind(file).sharesAsPDF {
+                Menu {
+                    DocumentShareChoices(name: file.name) { share(file, as: $0) }
+                } label: {
+                    Label(M.filesShare, systemImage: "square.and.arrow.up")
+                }
+            } else if file.canOpen {
                 Button(M.filesShare, systemImage: "square.and.arrow.up") {
-                    share(file)
+                    share(file, as: .original)
                 }
             }
             if file.version > 1 {
@@ -123,8 +142,19 @@ struct FilesPage: View {
         }
     }
 
-    private func share(_ file: OwnerFile) {
-        open(file) { SystemShare.present([$0]) }
+    private func viewKind(_ file: OwnerFile) -> FileViewKind {
+        FileViewKind.classify(name: file.name, mediaType: file.mediaType, ownerKind: file.kind)
+    }
+
+    private func share(_ file: OwnerFile, as format: DocumentShareFormat) {
+        let kind = viewKind(file)
+        open(file) { url in
+            do {
+                SystemShare.present([try await DocumentPDF.shareable(url, name: file.name, kind: kind, as: format)])
+            } catch {
+                pdfFailedOriginal = url
+            }
+        }
     }
 
     private func show(_ file: OwnerFile) {
@@ -132,17 +162,17 @@ struct FilesPage: View {
         let items = store.files.map { [store] member in makeViewerItem(member, store: store, versions: true) }
         viewing = FileViewerSession(items: items, startIndex: items.firstIndex { $0.id == file.fileId } ?? 0)
         #else
-        open(file) { NSWorkspace.shared.open($0) }
+        open(file) { _ = NSWorkspace.shared.open($0) }
         #endif
     }
 
-    private func open(_ file: OwnerFile, then show: @escaping (URL) -> Void) {
+    private func open(_ file: OwnerFile, then show: @escaping @MainActor (URL) async -> Void) {
         guard file.canOpen, opening == nil else { return }
         opening = file.fileId
         Task {
             defer { opening = nil }
             do {
-                show(try await store.localCopy(file))
+                await show(try await store.localCopy(file))
             } catch {
                 openFailed = true
             }
