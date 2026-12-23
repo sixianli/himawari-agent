@@ -51,6 +51,19 @@ export async function execute(command, args, { cwd, env, log, timeoutMs = 900_00
   return result;
 }
 
+export function slowestCases(report, count = 5) {
+  return report.testResults
+    .flatMap((file) =>
+      file.assertionResults.map((test) => ({
+        milliseconds: Math.round(test.duration ?? 0),
+        file: path.relative(process.cwd(), String(file.name)).split(path.sep).join("/"),
+        title: String(test.fullName ?? test.title),
+      })),
+    )
+    .sort((one, other) => other.milliseconds - one.milliseconds)
+    .slice(0, count);
+}
+
 export function vitestCounts(report) {
   if (!report || !Array.isArray(report.testResults) || report.testResults.length === 0)
     throw new Error("CI_TEST_REPORT_EMPTY");

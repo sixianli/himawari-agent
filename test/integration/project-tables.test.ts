@@ -2,8 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openQualifiedDatabase, schemaCatalog } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { expect, it } from "vitest";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 
 it("[ADR-0366] 每一张项目和验收的表都登记了归谁管、怎么加密、怎么删", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "himawari-project-tables-"));

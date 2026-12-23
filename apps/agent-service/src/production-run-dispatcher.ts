@@ -90,7 +90,6 @@ export interface ProductionRunDispatcherOptions {
   readonly clock: ClockPort;
   readonly executionLeaseDurationMs: number;
   readonly executionLeaseRenewalIntervalMs?: number;
-  readonly projectLinesHaveOwnRoom?: boolean;
   readonly maximumRunsPerPump: number;
   readonly onCapacityFreed?: () => void;
   readonly instanceId?: string;
@@ -203,7 +202,7 @@ export class ProductionRunDispatcher {
   #inFlight = new Set<Promise<unknown>>();
   #pumpInFlight: Promise<ProductionRunDispatchPumpResult> | undefined;
   #fillInFlight: Promise<ProductionRunDispatchPumpResult> | undefined;
-  #executing = new Set<Promise<ExecutionOutcome>>();
+  #inRoom = new Map<Promise<ExecutionOutcome>, RunDispatchCandidate["runId"]>();
   #executionFailure: unknown;
   #claimChain: Promise<void> = Promise.resolve();
   #recoverInFlight: Promise<number> | undefined;
@@ -414,13 +413,13 @@ export class ProductionRunDispatcher {
     candidate: RunDispatchCandidate,
     lease: RunExecutionLease,
     detached: boolean,
-    projectLine: boolean,
+    needsRoom: boolean,
   ): Promise<ExecutionOutcome> {
     const task = this.executeClaimed(candidate, lease);
-    if (!projectLine) this.#executing.add(task);
+    if (needsRoom) this.#inRoom.set(task, candidate.runId);
     this.#inFlight.add(task);
     const finish = () => {
-      this.#executing.delete(task);
+      this.#inRoom.delete(task);
       this.#inFlight.delete(task);
       this.#options.onCapacityFreed?.();
     };
@@ -456,7 +455,7 @@ export class ProductionRunDispatcher {
     let claimed = 0;
     let conflicts = 0;
     const launched: Promise<ExecutionOutcome>[] = [];
-    for (const { candidate, projectLine } of candidates) {
+    for (const { candidate, needsRoom } of candidates) {
       if (!this.isAccepting()) break;
       if (this.#setAside.has(candidate.runId)) continue;
       const leaseId =
@@ -491,28 +490,24 @@ export class ProductionRunDispatcher {
         continue;
       }
       claimed += 1;
-      launched.push(this.launchExecution(candidate, lease, detached, projectLine));
+      launched.push(this.launchExecution(candidate, lease, detached, needsRoom));
     }
     return { checkedAt, reconciled, claimed, conflicts, launched };
   }
 
   private async claimable(limit: number) {
-    const { dispatch, clock, projectLinesHaveOwnRoom } = this.#options;
-    const freeSlots = limit - this.#executing.size;
-    const chats =
-      freeSlots <= 0
-        ? []
-        : await dispatch.listClaimable({
-            now: clock.now(),
-            limit: freeSlots,
-            ...(projectLinesHaveOwnRoom ? { projectLines: false } : {}),
-          });
-    const lines = projectLinesHaveOwnRoom
-      ? await dispatch.listClaimable({ now: clock.now(), limit, projectLines: true })
-      : [];
+    const { dispatch, clock } = this.#options;
+    const now = clock.now();
+    const inRoom = [...this.#inRoom.values()];
+    const madeWay = inRoom.length === 0 ? [] : await dispatch.listSetAside({ runIds: inRoom });
+    const freeSlots = limit - (inRoom.length - madeWay.length);
+    const [free, queued] = await Promise.all([
+      dispatch.listClaimable({ now, limit, needsRoom: false }),
+      freeSlots <= 0 ? [] : dispatch.listClaimable({ now, limit: freeSlots, needsRoom: true }),
+    ]);
     return [
-      ...chats.map((candidate) => ({ candidate, projectLine: false })),
-      ...lines.map((candidate) => ({ candidate, projectLine: true })),
+      ...free.map((candidate) => ({ candidate, needsRoom: false })),
+      ...queued.map((candidate) => ({ candidate, needsRoom: true })),
     ];
   }
 

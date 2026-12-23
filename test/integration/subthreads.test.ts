@@ -35,6 +35,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   PROCESS_ACTIVITY_FALLBACK_ICON,
   renderPrompt,
@@ -73,7 +74,6 @@ import {
 import { ProductionTimerControl } from "../../apps/agent-service/src/production-timer-control.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
 import { fixture as contractFixture } from "../../packages/gateway-contracts/test/gateway-v2.fixture.ts";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { carryOut } from "../fixtures/undo-plan.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 

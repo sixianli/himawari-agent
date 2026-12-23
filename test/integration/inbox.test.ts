@@ -11,6 +11,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
@@ -22,7 +23,6 @@ import {
   ProductionInboxWorker,
 } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { SqliteInboxOperations } from "../../packages/persistence-sqlite/src/sqlite-inbox-operations.ts";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-inbox");
@@ -642,6 +642,37 @@ describe("inbox", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     await loop.stop();
     expect(handled).toEqual(["busy", "behind"]);
+  });
+
+  it("[ADR-0395] looks again as soon as something may make way, not at the next regular check", async () => {
+    let looked = 0;
+    let lookAgainInMs: number | null = null;
+    let done: () => void = () => undefined;
+    const third = new Promise<void>((resolve) => {
+      done = resolve;
+    });
+    const loop = new InboxLoop({
+      worker: {
+        get lookAgainInMs() {
+          return lookAgainInMs;
+        },
+        lookAgain: async () => undefined,
+        claim: async () => {
+          looked += 1;
+          lookAgainInMs = looked < 3 ? 5 : null;
+          if (looked === 3) done();
+          return undefined;
+        },
+        handle: async () => ({ status: "done", entryIds: [], result: "handled" }),
+      },
+      intervalMs: 86_400_000,
+      onFailure: () => undefined,
+    });
+    loop.start();
+    await third;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await loop.stop();
+    expect(looked).toBe(3);
   });
 
   it("hands messages over while a finished project is still being settled, and settles once more if asked meanwhile", async () => {

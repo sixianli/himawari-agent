@@ -6,6 +6,7 @@ public enum DesignTokens {
         public static let bubble = PaletteToken(light: RGBA(red: 239 / 255, green: 239 / 255, blue: 236 / 255, alpha: 1), dark: RGBA(red: 44 / 255, green: 44 / 255, blue: 43 / 255, alpha: 1))
         public static let bubbleCode = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 0.11), dark: RGBA(red: 255 / 255, green: 255 / 255, blue: 255 / 255, alpha: 0.06))
         public static let bubbleOwner = PaletteToken(light: RGBA(red: 236 / 255, green: 233 / 255, blue: 226 / 255, alpha: 1), dark: RGBA(red: 51 / 255, green: 48 / 255, blue: 45 / 255, alpha: 1))
+        public static let caution = PaletteToken(light: RGBA(red: 194 / 255, green: 65 / 255, blue: 12 / 255, alpha: 1), dark: RGBA(red: 255 / 255, green: 154 / 255, blue: 98 / 255, alpha: 1))
         public static let chartHistory = PaletteToken(light: RGBA(red: 242 / 255, green: 166 / 255, blue: 0 / 255, alpha: 1), dark: RGBA(red: 242 / 255, green: 166 / 255, blue: 0 / 255, alpha: 1))
         public static let chartMaterials = PaletteToken(light: RGBA(red: 238 / 255, green: 127 / 255, blue: 172 / 255, alpha: 1), dark: RGBA(red: 238 / 255, green: 127 / 255, blue: 172 / 255, alpha: 1))
         public static let chartMessage = PaletteToken(light: RGBA(red: 0 / 255, green: 138 / 255, blue: 23 / 255, alpha: 1), dark: RGBA(red: 0 / 255, green: 138 / 255, blue: 23 / 255, alpha: 1))

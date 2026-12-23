@@ -35,6 +35,7 @@ import {
   resolvePolicySource,
   resolveTestHygieneBaseline,
   retireDeletedQualificationTests,
+  VITEST_MIGRATION_BUDGET,
   validateHostedRunners,
   validatePolicy,
   validateTestFileSource,
@@ -273,6 +274,9 @@ function vitestConfig() {
             fileParallelism: project.fileParallelism,
             environment: "node",
             retry: 0,
+            ...(["integration", "tooling"].includes(project.id)
+              ? {}
+              : { setupFiles: [VITEST_MIGRATION_BUDGET] }),
             ...(project.id === "integration"
               ? {
                   maxWorkers: testWorkerCount(project),

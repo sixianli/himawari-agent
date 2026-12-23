@@ -51,4 +51,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVAL_ANTHROPIC_API_KEY: ${{ secrets.EVAL_ANTHROPIC_API_KEY }}
           EVAL_INTEGRITY_JUDGE_MODEL: ${{ vars.EVAL_INTEGRITY_JUDGE_MODEL }}
-        run: node scripts/evals/integrity.mjs --github --sweep --base origin/main
+        run: node scripts/evals/integrity.mjs --sweep --base origin/main

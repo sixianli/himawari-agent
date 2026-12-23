@@ -12,6 +12,7 @@ import type {
   RuntimeToolExecutionResult,
   RuntimeToolInvocation,
   RuntimeToolPort,
+  ToolUsageStats,
 } from "@himawari-agent/application";
 import {
   ContextProjectionService,
@@ -81,6 +82,7 @@ export interface TrialOptions {
   readonly overLimit: () => boolean;
   readonly fetch?: typeof globalThis.fetch;
   readonly runId?: RuntimeRequest["runId"];
+  readonly toolUsage?: ToolUsageStats;
   readonly configuration?: (stateRoot: string) => ReturnType<typeof liveConfiguration>;
   readonly tools?: (input: {
     readonly configuration: ReturnType<typeof liveConfiguration>;
@@ -655,10 +657,24 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
     }),
     steps,
   );
+  const { toolUsage } = options;
   const runtime = new PiAgentRuntimeAdapter({
     egress: testModelEgress(),
     projection,
     tools,
+    ...(toolUsage
+      ? {
+          promptBundles: {
+            resolve: async ({ candidate }) => ({ generation: 1, ...candidate }),
+          },
+          usage: {
+            store: { record: async () => undefined, toolUsageStats: async () => toolUsage },
+            onFailure: (error: unknown) => {
+              throw error;
+            },
+          },
+        }
+      : {}),
     models: models.composition.piModels,
     cwd: workspaceRoot,
     timeZone: fixedTimeZone(dataset.timeZone),

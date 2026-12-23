@@ -14,6 +14,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
@@ -181,6 +182,7 @@ function seed(database: ReturnType<typeof openQualifiedDatabase>): void {
 async function developer() {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-run-"));
   directories.push(stateRoot);
+  await copyMigratedDatabase(path.join(stateRoot, "product.sqlite"));
   const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
   const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
   database.pragma("foreign_keys = OFF");

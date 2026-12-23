@@ -20,6 +20,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
@@ -34,7 +35,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { FailureIsolation } from "../../apps/agent-service/src/production-failure-isolation.ts";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
 import { createFauxModelFixture } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 
 const ownerId = createOwnerId("owner-failure-isolation");
 const agentId = createAgentId("agent-failure-isolation");

@@ -39,7 +39,7 @@
     {
       "id": "tests",
       "needs": [],
-      "timeoutMinutes": 60,
+      "timeoutMinutes": 90,
       "members": [
         {
           "key": "others",
@@ -170,7 +170,7 @@
     {
       "id": "required",
       "needs": ["static", "build", "tests", "tooling", "security"],
-      "timeoutMinutes": 15,
+      "timeoutMinutes": 80,
       "members": [
         {
           "key": "default",

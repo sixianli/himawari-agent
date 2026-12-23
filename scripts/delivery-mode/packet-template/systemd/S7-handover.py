@@ -175,10 +175,12 @@ def leaving_view(entries, generation):
     left_at = next((at for at, message in own if message.get('event') == 'pair.retired'), None)
     pids = {str(message.get('pid')) for _, message in own if message.get('event') == 'pair.child_stop_requested'}
     said = [message for entry, message in entries if message and str(entry.get('_PID')) in pids]
+    closed = next((message for message in said if message.get('event') == 'http.closed'), None)
     return {
         'leftAfterMs': round((left_at - asked_at) * 1000) if left_at is not None else None,
         'killed': any(message.get('event') == 'pair.retire_timeout' for _, message in own),
         'settledForMs': next((message.get('waitMs') for message in said if message.get('event') == 'runs.handover_settling'), None),
+        'connections': {name: closed.get(name) for name in ('connections', 'requests', 'webSockets', 'chromeSockets', 'waitedMs', 'cut')} if closed else None,
         'stuckSteps': [str(message.get('resource')) + ':' + str(message.get('phase')) for message in said if message.get('event') == 'service.stop_step_stuck'],
     }
 

@@ -9,6 +9,7 @@ import {
   loadBundledMigrations,
   openQualifiedDatabase,
 } from "../src/index.ts";
+import { migratedDatabaseBuiltOnce } from "./support/database-built-once.ts";
 
 const directories: string[] = [];
 
@@ -17,6 +18,11 @@ afterEach(async () => {
 });
 
 const T0 = "2026-10-31T00:00:00.000Z";
+
+const openCurrent = migratedDatabaseBuiltOnce("decision-ledger-current", async ({ database }) => {
+  database.prepare("INSERT INTO owners (id, revision) VALUES ('o', 0)").run();
+  database.prepare("INSERT INTO agents (id, owner_id, revision) VALUES ('a', 'o', 0)").run();
+});
 
 describe("decision ledger migration 0069", () => {
   it("keeps Gmail decisions, insights and processed messages and repoints their foreign keys", async () => {
@@ -129,13 +135,8 @@ describe("decision ledger migration 0069", () => {
   });
 
   it("only accepts outcomes that belong to the decision kind", async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), "himawari-decision-ledger-"));
-    directories.push(directory);
-    const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+    const { database } = await openCurrent();
     try {
-      applyMigrations(database, await loadBundledMigrations());
-      database.prepare("INSERT INTO owners (id, revision) VALUES ('o', 0)").run();
-      database.prepare("INSERT INTO agents (id, owner_id, revision) VALUES ('a', 'o', 0)").run();
       const insert = (
         kind: string,
         outcome: string | null,
@@ -168,13 +169,8 @@ describe("decision ledger migration 0069", () => {
   });
 
   it("limits candidate columns to memory candidates and to valid values", async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), "himawari-decision-ledger-"));
-    directories.push(directory);
-    const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+    const { database } = await openCurrent();
     try {
-      applyMigrations(database, await loadBundledMigrations());
-      database.prepare("INSERT INTO owners (id, revision) VALUES ('o', 0)").run();
-      database.prepare("INSERT INTO agents (id, owner_id, revision) VALUES ('a', 'o', 0)").run();
       let counter = 0;
       const nextCounter = () => {
         counter += 1;

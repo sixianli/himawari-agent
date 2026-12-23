@@ -1,5 +1,6 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   linkSync,
@@ -502,12 +503,14 @@ function vitestRunner(workers) {
 async function swapInCopy(change, runChanged, lane) {
   const target = path.join(lane, change.file);
   const current = readFileSync(target);
+  const { mode } = statSync(target);
   try {
     if (change.before === null) rmSync(target);
     else writeFileSync(target, change.before);
     return await runChanged();
   } finally {
     writeFileSync(target, current);
+    chmodSync(target, mode);
   }
 }
 

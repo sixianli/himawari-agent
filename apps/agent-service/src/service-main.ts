@@ -23,6 +23,7 @@ import {
   ExecutionLiveFeed,
   enforceableOwnerRule,
   type IdGeneratorPort,
+  judgmentMoment,
   LegacyRunStorageConversion,
   MailAllowance,
   MemoryCheckupService,
@@ -119,6 +120,7 @@ import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import { ContextExternalContent } from "./context-external-content.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
+import { JUDGMENT_DEPENDENCY, JudgmentMonitor } from "./judgment-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { readEveryMailbox, sendFromEveryMailbox } from "./mailboxes.js";
@@ -236,14 +238,15 @@ import {
   productionSensitiveInterceptionRecorder,
 } from "./production-model-egress.js";
 import { ProductionModelRequestTexts } from "./production-model-request-texts.js";
+import { OWN_MAIL_NAME, ProductionOwnMailSending } from "./production-own-mail-sending.js";
+import { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import {
   productionOutboundContentGate,
   productionOwnerIntentGate,
+  productionSubmissionCheck,
 } from "./production-owner-intent.js";
 import { ProductionOwnerRuleTools, ProductionOwnerRuleWriter } from "./production-owner-rules.js";
 import { ProductionOwnerSteering } from "./production-owner-steering.js";
-import { OWN_MAIL_NAME, ProductionOwnMailSending } from "./production-own-mail-sending.js";
-import { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import { ProductionPerceptionExtraction } from "./production-perception-extraction.js";
 import { ProductionPerceptionInbox } from "./production-perception-inbox.js";
 import { ProductionPerceptionTools } from "./production-perception-tools.js";
@@ -298,6 +301,11 @@ import { followOwnerTimeZone } from "./production-time-zone-inbox.js";
 import { productionToolActionRegistry } from "./production-tool-actions.js";
 import { ProductionUnneededBoard } from "./production-unneeded-board.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
+import {
+  type CancelRun,
+  type ReplacedCard,
+  replaceWaitingCard,
+} from "./production-waiting-cards.js";
 import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
 import { retiredMailAddresses } from "./retired-mail-addresses.js";
 import { ModelOutageBreaker } from "./retry-backoff.js";
@@ -1627,6 +1635,18 @@ export async function startTenantRuntime(
       if (!modelComposition || !memoryComposition || !durableMemory || !protector || !worker)
         throw new Error("PUBLIC_RUNTIME_DEPENDENCY_MISSING");
       const activeAuthority = authorityLifecycle;
+      const stopRun: CancelRun = async (input) => {
+        if (!runs) throw new Error("RUN_COORDINATOR_UNAVAILABLE");
+        if (await runs.background?.cancel(input.runId)) return;
+        await runs.coordinator.cancel({
+          ownerId: configuration.ownerId,
+          agentId: configuration.agentId,
+          runId: input.runId,
+          authority: activeAuthority.authorityLease(),
+          command: input.command,
+          reasonCode: "OWNER_REQUESTED_STOP",
+        });
+      };
       const payloads = repository.payloadStore(configuration.ownerId, configuration.agentId);
       const artifacts = repository.runPayloadArtifactPort(
         configuration.ownerId,
@@ -1634,11 +1654,30 @@ export async function startTenantRuntime(
         { product: authority, lease: authorityLease },
       );
       const capabilities = repository.capabilityStore(configuration.ownerId, configuration.agentId);
+      const judgments = configuration.runPolicy?.judgments;
       health = new RuntimeHealthModel({
         publicMode: true,
         additionalRequired: ["run-dispatch", "memory-consumer"],
-        additionalOptional: [MEMORY_BACKGROUND_DEPENDENCY],
+        additionalOptional: [
+          MEMORY_BACKGROUND_DEPENDENCY,
+          ...(judgments ? [JUDGMENT_DEPENDENCY] : []),
+        ],
       });
+      const judgmentMonitor = judgments
+        ? new JudgmentMonitor((observed) => health?.observe(observed))
+        : undefined;
+      const judge = judgments
+        ? modelComposition.composition.judge?.(judgments, (kind, failure) => {
+            judgmentMonitor?.record(kind, failure);
+            if (failure)
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: "judgment.unanswered",
+                kind,
+                code: failure.message,
+              });
+          })
+        : undefined;
       const conversationTurnFailure = (error: unknown) =>
         writeServiceDiagnostic(errorOutput, {
           component: "agent-service",
@@ -1847,7 +1886,8 @@ export async function startTenantRuntime(
       );
       const ownerIntent = productionOwnerIntentGate({
         configuration,
-        secretSource: hostModelSources(configuration).provider,
+        judge,
+        now: () => judgmentMoment(clock.now(), ownerTimeZone.current()),
         state: repository,
         audit: repository.auditLedger(),
         authority: () => invocationAuthority().lease,
@@ -2314,7 +2354,31 @@ export async function startTenantRuntime(
             .ownerPreferences()
             .read({ ownerId: configuration.ownerId, agentId: configuration.agentId })
         ).locale;
+      const submissionCheck = productionSubmissionCheck(judge);
+      const replaceBrowserCard = (replaced: ReplacedCard) =>
+        replaceWaitingCard(
+          {
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            approvals: requireValue(repository).authorizationStore(),
+            sources: requireValue(repository).runExecutionSource(
+              configuration.ownerId,
+              configuration.agentId,
+            ),
+            clock,
+            cancelRun: stopRun,
+          },
+          replaced,
+        );
       const browser = createConfiguredBrowserTools(configuration, {
+        replaceWaitingCard: replaceBrowserCard,
+        ...(submissionCheck ? { submissionCheck } : {}),
+        runFinished: async (runId) => {
+          const stored = await requireValue(repository)
+            .runLifecycle(configuration.ownerId, configuration.agentId, authority)
+            .readRun(runId as RuntimeToolInvocation["runId"]);
+          return !stored || ["completed", "failed", "cancelled"].includes(stored.run.status);
+        },
         memory: new DurableBrowserMemory({
           configuration,
           state: repository,
@@ -2358,7 +2422,7 @@ export async function startTenantRuntime(
         ...(browser ? { browser } : {}),
         outboundContent: productionOutboundContentGate({
           configuration,
-          secretSource: hostModelSources(configuration).provider,
+          judge,
           source: runSources,
           threads: repository.threadRepository(),
           payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
@@ -2760,13 +2824,14 @@ export async function startTenantRuntime(
       }
       memoryImportDuplicates = productionImportDuplicateChecker(
         configuration,
-        hostModelSources(configuration).provider,
+        judge,
         (error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
             event: "memory.import_duplicates_failed",
             code: importDuplicateFailureCode(error),
           }),
+        () => clock.now(),
       );
       const classifierModels = modelComposition;
       if (proactiveConfiguration && proactiveDescriptor && classifierModels)
@@ -4436,6 +4501,12 @@ export async function startTenantRuntime(
             event: "http.slow_request",
             ...request,
           }),
+        onClosed: (closed) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "http.closed",
+            ...closed,
+          }),
         onDeviceAuditFailed: ({ action, targetRef, outcome, error }) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -4471,18 +4542,7 @@ export async function startTenantRuntime(
             component: "agent-service",
             ...warning,
           }),
-        cancelRun: async (input) => {
-          if (!runs) throw new Error("RUN_COORDINATOR_UNAVAILABLE");
-          if (await runs.background?.cancel(input.runId)) return;
-          await runs.coordinator.cancel({
-            ownerId: configuration.ownerId,
-            agentId: configuration.agentId,
-            runId: input.runId,
-            authority: activeAuthority.authorityLease(),
-            command: input.command,
-            reasonCode: "OWNER_REQUESTED_STOP",
-          });
-        },
+        cancelRun: stopRun,
         configuration,
         repository,
         authority: () => activeAuthority.authorityFence(),
