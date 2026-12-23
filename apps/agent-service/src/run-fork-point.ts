@@ -4,7 +4,8 @@ import type {
   PayloadRef,
   RunPayloadArtifactPort,
 } from "@himawari-agent/application";
-import type { RunId } from "@himawari-agent/domain";
+
+type RunId = ConversationHead["runId"];
 
 type Message = {
   readonly role?: unknown;
