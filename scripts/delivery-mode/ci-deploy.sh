@@ -219,7 +219,7 @@ handoff_start() {
 import json, sys, urllib.parse
 print(urllib.parse.urlsplit(json.load(open(sys.argv[1]))['publicOrigin']).netloc)
 PY
-)" || { echo "CI_DEPLOY_HANDOFF_PROBE_NOT_STARTED: cannot read the public origin from the service configuration on $host" >&2; return 0; }
+)" || refuse HANDOFF_PROBE_NOT_STARTED "cannot read the public origin from the service configuration on $host, so nothing could tell whether the app notices this deploy" 3
   handoff_samples="$packet/run-logs/handoff-probe-$(date -u +%Y%m%dT%H%M%SZ).jsonl"
   /usr/bin/python3 -I "$here/handoff_probe.py" run --connect-host "$door_host" --port "$door_port" --authority "$authority" --request-timeout "$(instance_value handoffProbe.cloudflareOriginTimeoutSeconds)" --interval "$(instance_value handoffProbe.intervalSeconds)" --samples "$handoff_samples" &
   handoff_pid=$!
@@ -227,16 +227,11 @@ PY
 }
 
 handoff_finish() {
-  local enforce=0
   [[ -n "$handoff_pid" ]] || return 0
   kill -TERM "$handoff_pid" 2>/dev/null
   wait "$handoff_pid" 2>/dev/null
   handoff_pid=""
-  [[ "$(instance_value handoffProbe.enforce)" == True ]] && enforce=1
-  /usr/bin/python3 -I "$here/handoff_probe.py" report --samples "$handoff_samples" --swift "$repo/$(instance_value handoffProbe.appGraceSource)" --enforce "$enforce" && return 0
-  [[ "$enforce" -eq 1 ]] && return 1
-  echo "CI_DEPLOY_HANDOFF_PROBE_UNREADABLE: the handoff probe could not report; recorded only because handoffProbe.enforce is false" >&2
-  return 0
+  /usr/bin/python3 -I "$here/handoff_probe.py" report --samples "$handoff_samples" --swift "$repo/$(instance_value handoffProbe.appGraceSource)"
 }
 
 handoff_start
