@@ -454,6 +454,7 @@ public enum DesignTokens {
         public static let liveChatRoom: CGFloat = 140
         public static let liveDoubleTapZoom: CGFloat = 2.5
         public static let liveFrameRadius: CGFloat = 18
+        public static let liveHostRoom: CGFloat = 72
         public static let livePageRatio: CGFloat = 0.5625
         public static let livePageShare: CGFloat = 0.55
         public static let livePointsPerPagePixel: CGFloat = 2
