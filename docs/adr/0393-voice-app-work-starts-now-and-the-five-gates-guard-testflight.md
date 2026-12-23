@@ -69,6 +69,19 @@ verified_at: "05367fb19"
 5. **接通先改快照再量。** 把开机要读回的显存内容压小，隔开至少 15 次重新量。没过就带数据再来问，不悄悄放宽。
 6. **自己仍付 0 美元。** 补量只用每月送的额度，最多再用 3 美元。
 
+<a id="implementation"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 服务器写好了；还差 iPhone 的界面，交给语音线程的下一个 PR | 2027-01-06 |
+| 2 | 没做 | 还差接通和中文两项过线，由语音线程重新量；没全过就不出 TestFlight | 2027-01-06 |
+| 3 | 没做 | 不抢话的设置已写在 `scripts/voice-front/front.json`；还差在生产打开语音时用上，由语音线程做 | 2027-01-06 |
+| 4 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0365-D6] uses what the front heard when the phone's transcript never arrives」；`test/integration/owner-messages-inbox.test.ts`「[ADR-0365] gives the brain both dictations and what the call already said」 |  |
+| 5 | 没做 | 还没压小快照，也没重新量 15 次，由语音线程做 | 2027-01-06 |
+| 6 | 没做 | 超过送的额度就不开机已做；还差补量这一次，量完记下实际用了多少，由语音线程做 | 2027-01-06 |
+
 <a id="options"></a>
 
 ## 放弃的做法

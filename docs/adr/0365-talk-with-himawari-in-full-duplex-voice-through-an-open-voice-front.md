@@ -107,7 +107,22 @@ verified_at: "d983b739"
 
 ## 实现对照
 
-服务器这一半已写好，没有 `voiceCall` 这节配置就整个关着；iPhone 那一半还没写。
+服务器这一半已写好，没有 `voiceCall` 这节配置就整个关着；iPhone 那一半还没进来。
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/platform-node/test/voice-call.replay.unit.test.ts`「[ADR-0365-D1] hands over a task the front only claimed to have noted, and says what it claimed」；`packages/application/test/voice-call.unit.test.ts`「[ADR-0365-D1] hands a sentence over when the judge cannot answer, so nothing is lost」 |  |
+| 2 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR-0365] reads the whole voice call setting, and leaves voice calls off without it」 |  |
+| 3 | 没做 | 服务器已把两边说的话记成主对话的文字，没说出口的不算；还差 iPhone 的通话条、锁屏和灵动岛，交给语音线程的下一个 PR | 2027-01-05 |
+| 4 | 已做 | `packages/platform-node/test/voice-call.replay.unit.test.ts`「[ADR-0365-D4] stops the sound when the owner cuts in, keeps where it stopped, and hands the correction over」 |  |
+| 5 | 没做 | 服务器已能接通前先交给大脑、3 分钟没人说话就结束；还差 iPhone 点下去就听写和“正在接通”，交给语音线程的下一个 PR | 2027-01-05 |
+| 6 | 已做 | `test/integration/owner-messages-inbox.test.ts`「[ADR-0365] gives the brain both dictations and what the call already said」 |  |
+| 7 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0365-D7] asks for the owner's consent once per approval」 |  |
+| 8 | 没做 | 显卡用一次就作废的票连回服务器已做；还差 iPhone 打开系统的回声消除，交给语音线程的下一个 PR | 2027-01-05 |
+| 9 | 没做 | 额度用完就停、每月上限已做；还差用量页上“这个月说了多久、还剩多久”那一行，交给语音线程的下一个 PR | 2027-01-05 |
+| 10 | 没做 | 五项量过了，还差接通和中文两项没过；门槛改由 [ADR 0393](0393-voice-app-work-starts-now-and-the-five-gates-guard-testflight.md) 管，仍由语音线程做 | 2027-01-05 |
+
+代码和测试在哪：
 
 | 决定 | 代码 | 测试 |
 | --- | --- | --- |
