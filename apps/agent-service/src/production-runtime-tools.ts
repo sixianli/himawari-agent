@@ -76,7 +76,6 @@ import {
   TOOL_RESULT_MEMORY_WRITE_REJECTED,
   TOOL_RESULT_MEMORY_WRITE_UNAVAILABLE,
   TOOL_RESULT_OFFER_OPTIONS_REJECTED,
-  TOOL_RESULT_PROJECT_REJECTED,
   TOOL_RESULT_RECALL_INPUT_INVALID,
   TOOL_RESULT_RECALL_UNAVAILABLE,
   TOOL_RESULT_RECORD_PROPOSAL_OUTCOME_REJECTED,
@@ -206,8 +205,8 @@ import {
 import {
   type ProductionProjectWork,
   type ProjectApproval,
-  ProjectToolError,
   projectToolDescriptor,
+  projectToolRejection,
 } from "./production-project-work.js";
 import {
   ProposalInputError,
@@ -1715,13 +1714,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
               },
             })
         : undefined,
-      (error) => ({
-        errorCode:
-          error instanceof ProjectToolError || error instanceof SubthreadToolError
-            ? error.code
-            : "PROJECT_UNAVAILABLE",
-        note: TOOL_RESULT_PROJECT_REJECTED.text,
-      }),
+      projectToolRejection,
     );
   }
   async #threadTask(

@@ -32,6 +32,7 @@ import {
   PROJECT_RESULT_UNFINISHED,
   renderPrompt,
   TOOL_MANAGE_PROJECT,
+  TOOL_RESULT_PROJECT_REJECTED,
 } from "@himawari-agent/prompt-catalog";
 import {
   type AcceptanceOutcomeItem,
@@ -49,6 +50,7 @@ import {
   subthreadIdOf,
   textArgument,
 } from "./production-subthreads.js";
+import { SubthreadToolError } from "./production-thread-tasks.js";
 
 export const PROJECT_TOOL = "project_manage";
 export const PROJECT_CAPABILITY_REF = "owner.project.manage";
@@ -96,6 +98,14 @@ export class ProjectToolError extends Error {
     this.code = code;
   }
 }
+
+export const projectToolRejection = (error: unknown) => ({
+  errorCode:
+    error instanceof ProjectToolError || error instanceof SubthreadToolError
+      ? error.code
+      : "PROJECT_UNAVAILABLE",
+  note: TOOL_RESULT_PROJECT_REJECTED.text,
+});
 
 export interface ProjectApproval {
   readonly project: string;
