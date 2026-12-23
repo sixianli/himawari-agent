@@ -81,6 +81,7 @@ export interface OwnerScopeCoveredStep {
 
 export interface OwnerScopeIntentExtras {
   readonly targets?: readonly { readonly type: string; readonly ref: string }[];
+  readonly disclosure?: "same_owner";
   readonly display?: () => Promise<ApprovalDisplayInput>;
   readonly step?: string;
   readonly covers?: readonly OwnerScopeCoveredStep[];
@@ -88,7 +89,6 @@ export interface OwnerScopeIntentExtras {
   readonly handOver?: OwnerScopeHandOver;
   readonly intentParameters?: Readonly<Record<string, unknown>>;
   readonly askUntil?: string;
-  readonly disclosure?: "same_owner";
 }
 
 export interface OwnerScopeHandOver {
