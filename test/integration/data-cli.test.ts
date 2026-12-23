@@ -15,9 +15,7 @@ import { Writable } from "node:stream";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import {
   acquireStateRootLock,
-  applyMigrations,
   LATEST_MIGRATION_SEQUENCE,
-  loadBundledMigrations,
   openQualifiedDatabase,
 } from "@himawari-agent/persistence-sqlite";
 import {
@@ -28,6 +26,7 @@ import {
 } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
 import { runAdminCli } from "../../apps/admin-cli/src/index.ts";
+import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { seedThread } from "./chat-export-fixture.ts";
 import { putPayload, SECRET_PASSWORD, type Side, seedMemory } from "./data-export-fixture.ts";
 
@@ -350,8 +349,9 @@ async function prepare(
   const secretDirectory = path.join(root, "secrets");
   await mkdir(secretDirectory, { mode: 0o700 });
   await writeFile(path.join(secretDirectory, "payload-kek.v1"), "11".repeat(32), { mode: 0o600 });
-  const database = openQualifiedDatabase(path.join(layout.data, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
+  const databasePath = path.join(layout.data, "product.sqlite");
+  await copyMigratedDatabase(databasePath);
+  const database = openQualifiedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

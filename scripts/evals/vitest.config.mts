@@ -11,6 +11,7 @@ export default defineConfig({
       "scripts/evals/outbound-content-live.eval.ts",
       "scripts/evals/memory-time-scope-live.eval.ts",
       "scripts/evals/proactive-live.eval.ts",
+      "scripts/evals/proactive-prepare-live.eval.ts",
       "scripts/evals/memory-write-live.eval.ts",
       "scripts/evals/tool-use-live.eval.ts",
       "scripts/evals/task-tree-live.eval.ts",

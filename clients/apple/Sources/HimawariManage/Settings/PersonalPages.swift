@@ -17,7 +17,7 @@ struct NamePage: View {
     }
 
     var body: some View {
-        Form {
+        GroupedPage(M.nameTitle) {
             Section {
                 TextField(M.namePlaceholder, text: $draft)
                     #if os(iOS)
@@ -35,12 +35,6 @@ struct NamePage: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .scrollContentBackground(.hidden)
-        .himawariScreenBackground()
-        .navigationTitle(M.nameTitle)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if saving {
@@ -91,7 +85,7 @@ struct ModelPage: View {
     }
 
     var body: some View {
-        Form {
+        GroupedPage(M.modelTitle) {
             if let models = store.models {
                 Section {
                     ForEach(models.options) { model in
@@ -120,12 +114,6 @@ struct ModelPage: View {
                 }
             }
         }
-        .scrollContentBackground(.hidden)
-        .himawariScreenBackground()
-        .navigationTitle(M.modelTitle)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if saving {
