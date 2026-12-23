@@ -758,6 +758,19 @@
         "HimawariUITests/ChatMessageMenuTests/testOpeningTheLongPressMenuNeverRebuildsTheChatBehindIt",
         "HimawariUITests/ChatMessageMenuTests/testAFingerThatMovesAwayLetsTheMessageGoWhileItIsStillDown"
       ]
+    },
+    {
+      "feature": "看它的浏览器：正在打开、一直没回应、网站不让进，各写各的，不留一块空白",
+      "scenes": [
+        "next-21-browser-opening",
+        "next-21-browser-unanswered",
+        "next-21-browser-refused"
+      ],
+      "checks": "正在打开时写网站名和已等的秒数、秒数会走、没有“再试一次”；一直没回应时写等了多久、点“再试一次”后重新打开、网页回来后按钮消失；不让进时画面还在、写明是哪个网站",
+      "tests": [
+        "HimawariUITests/BrowserSightTests/testASiteThatNeverAnsweredSaysSoAndTryingAgainBringsThePage",
+        "HimawariUITests/BrowserSightTests/testAnOpeningPageCountsTheWaitAndARefusedOneKeepsItsPictureWithTheReason"
+      ]
     }
   ]
 }

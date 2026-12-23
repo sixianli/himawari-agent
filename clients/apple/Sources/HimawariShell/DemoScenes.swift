@@ -176,6 +176,9 @@ enum DemoScene: String, CaseIterable {
     case listenCalling = "23-listen-4"
     case listenAsking = "23-listen-5"
     case listenStopped = "23-listen-6"
+    case browserOpening = "next-21-browser-opening"
+    case browserUnanswered = "next-21-browser-unanswered"
+    case browserRefused = "next-21-browser-refused"
     case handoverTyping = "19-senses-6-share-sheet"
     case handoverTooMany = "19-senses-6b-share-too-many"
     case handoverQueued = "19-senses-6c-share-queued"
@@ -425,6 +428,12 @@ struct DemoSceneView: View {
             SignInView(model: .demo(.signedOut(nil), host: DemoScene.demoHost), path: [], serverOpen: true, quietAttempt: false)
         case .signInNoPasskey:
             SignInView(model: .demo(.signedOut(.noPasskeyHere), host: DemoScene.demoHost), path: [], quietAttempt: false)
+        case .browserOpening:
+            BrowserSightDemo.view(.opening)
+        case .browserUnanswered:
+            BrowserSightDemo.view(.unanswered)
+        case .browserRefused:
+            BrowserSightDemo.view(.refused)
         case .handoverTyping:
             HandoverDemo.sheet(.typing)
         case .handoverTooMany:

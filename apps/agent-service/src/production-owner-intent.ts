@@ -132,6 +132,7 @@ export function productionOwnerIntentGate(
   if (!secret) throw new Error("OWNER_INTENT_SECRET_REQUIRED");
   if (!options.secretSource.productionSuitable)
     throw new TypeError("OWNER_INTENT_UNSAFE_SECRET_SOURCE");
+  const baseUrl = options.baseUrl ?? settings.baseUrl;
   let apiKey: Promise<string> | undefined;
   const { ownerId, agentId } = configuration;
   const ownerWords = (source: RunExecutionSource) =>
@@ -169,7 +170,7 @@ export function productionOwnerIntentGate(
         return apiKey;
       },
       ...(options.fetch ? { fetch: options.fetch } : {}),
-      ...(options.baseUrl ? { baseUrl: options.baseUrl } : {}),
+      ...(baseUrl ? { baseUrl } : {}),
     }),
     ownerWords,
     state: options.state,

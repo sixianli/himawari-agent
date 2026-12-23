@@ -1399,10 +1399,25 @@
     "changedIn": "浏览器工具",
     "reason": "新增浏览器工具的定义和结果文字"
   },
+  "tool-result.browser-not-on-phone": {
+    "sha256": "543ec6cb4456f7ebf532ba9e20323ce2a3174ad742caf7ea96f2bb346a708cc4",
+    "changedIn": "ADR 0392",
+    "reason": "ADR 0392 决定 6：手机没在显示时告诉模型怎样能看到，免得它说手机上看不到"
+  },
+  "tool-result.browser-on-phone": {
+    "sha256": "8732f48f0b822e67f3c9f07b16b75745825e399554875d1f1175416fdc1fcbdf",
+    "changedIn": "ADR 0392",
+    "reason": "ADR 0392 决定 6：手机和模型看同一份状态。以前模型不知道用户屏幕上有没有画面，会说手机上看不到"
+  },
   "tool-result.browser-pop-up": {
     "sha256": "a3c495d9f4a06539084c93765b8323d84346cbb8ff2dcf159045b8255f25b5e2",
     "changedIn": "事故 I-261220-qou7",
     "reason": "事故 I-261220-qou7：网页弹出的确认框以前被自动点取消，模型不知道；现在交给模型用 d1、d2、d3 回答，点确定按后果先问用户"
+  },
+  "tool-result.browser-refused": {
+    "sha256": "e8a69b269f8ad8c590fb3697b893006af266b875ba3fce2080d1200703702b72",
+    "changedIn": "ADR 0392",
+    "reason": "ADR 0392 决定 6：网站拒绝时把状态码交给模型，让它照实说是哪个网站不让进，不反复重试"
   },
   "tool-result.browser-screenshot-text-only": {
     "sha256": "def9aa2d6934585a7262471cd29031968d659c59995cb5c28e5ab21c5d581173",

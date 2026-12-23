@@ -55,6 +55,8 @@ body { margin: 0 }
 <input id="papers" type="file" onchange="document.title = this.files[0].name + ':' + this.files[0].size">
 </body></html>`;
 
+const LOOKS = 30;
+
 const browser = new LiveBrowser();
 const act = browser.act.bind(browser);
 const titleBecomes = browser.titleBecomes.bind(browser);
@@ -79,6 +81,24 @@ describe("watching and taking over the browser", () => {
       const ended = await live.next((message) => message.type === "end");
       expect(ended.reason).toBe("BROWSER_NO_PAGE");
       await live.close();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[ADR-0392] shows the picture although the page moves to another site the moment the phone looks",
+    async () => {
+      const ends: unknown[] = [];
+      await act({ action: "open", url: PAGE_URL });
+      for (let look = 0; look < LOOKS; look += 1) {
+        const opening = act({ action: "open", url: `http://site-${look}.invalid/` });
+        const view = browser.watch();
+        const first = await view.next(({ type }) => type === "frame" || type === "end");
+        if (first.type === "end") ends.push(first.reason);
+        await opening;
+        await view.close();
+      }
+      expect(ends).toEqual([]);
     },
     CALL_MS,
   );
