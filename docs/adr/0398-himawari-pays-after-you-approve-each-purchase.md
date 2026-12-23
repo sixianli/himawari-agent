@@ -1,7 +1,12 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "d5ef01f1431a"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr7J8tJzuPrwt5VKCXopRdqL"
+approved_at: "2026-12-23T11:25:56Z"
+approved_choice: "同意，Link 先试再开"
+implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0288-passwords-and-keys-live-in-a-vault-the-phone-unlocks.md, docs/prd-v0.4.md"
