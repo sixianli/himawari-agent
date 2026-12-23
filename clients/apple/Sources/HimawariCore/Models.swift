@@ -29,7 +29,6 @@ public struct PairedDeviceInfo: Codable, Sendable, Equatable {
     public let name: String
     public let releaseChannel: ReleaseChannel
     public let status: PairedDeviceStatus
-    public let pairingNumber: String?
 }
 
 public struct DeviceLimit: Codable, Sendable, Equatable, Identifiable {
@@ -416,6 +415,8 @@ public struct ThreadRunSummary: Codable, Sendable, Equatable {
     }
 
     public var isWorking: Bool { Self.workingStates.contains(status) }
+
+    public var awaitsApproval: Bool { status == "awaiting_approval" }
 }
 
 public struct ThreadCollection: Codable, Sendable, Equatable {

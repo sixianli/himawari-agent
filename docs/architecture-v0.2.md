@@ -41,7 +41,7 @@ verified_at: "a0f2206a344b39eaf527a74fef8720def92a5d8a"
 - **管理命令。** `apps/admin-cli` 编出 `himawari` 命令，做初始化、数据库升级（`himawari db migrate`）、同机恢复点（`himawari backup create/verify/restore`）、账号和沙箱预约处置、推送告警等离线管理。
 - **模型。** 模型循环和工具定义用 Pi（`@earendil-works/pi-coding-agent` 与 `@earendil-works/pi-ai`，版本固定在 `packages/runtime-pi/package.json`）。生产的主模型配置成 `provider: "magpie"`，请求发给本机的模型路由程序 Magpie，由它按路由组把请求交给 Andy 已付费套餐里的模型（[ADR 0297](adr/0297-how-model-calls-work.md)）。Magpie 模型目录里原生接口是 `/v1/messages` 的模型（例如 Claude），按 Anthropic Messages 接口发，主对话缓存留 1 小时（`apps/agent-service/src/production-magpie-models.ts`，[ADR 0339](adr/0339-the-main-thread-keeps-its-prompt-cache-warm-and-sent-history-stays-put.md)）。怎样在 Pi 上开发见 [Pi 二次开发规范](pi-development-guide.md)。
 - **接应用。** 通用做法是远程 MCP 加 OAuth，填网址就能接（[ADR 0311](adr/0311-connecting-apps-through-remote-mcp.md)、[ADR 0312](adr/0312-add-any-mcp-app-by-url.md)）。Gmail 是例外：用 Google OAuth 授权后直连 Gmail API 读信和发信（`packages/platform-node/src/gmail-source.ts`）；授权后只会试连一次 Google 官方的 Gmail MCP、写一条日志，不用它干活。
-- **推送。** 推送排队、开关和免打扰判断在 `apps/agent-service/src/production-web-push.ts`，发给 iPhone 和 Mac 走苹果推送 APNs（`apps/agent-service/src/production-apple-push.ts`）。名字里的“web push”是网页时代留下的；配置了 `runPolicy.webPush` 时，没有能收提醒的 iPhone 的推送会退回网页推送，发给还登记着的浏览器。
+- **推送。** 推送排队、开关和免打扰判断在 `apps/agent-service/src/production-web-push.ts`，发给 iPhone 和 Mac 走苹果推送 APNs（`apps/agent-service/src/production-apple-push.ts`）。名字里的“web push”是网页时代留下的：浏览器推送已删，待发的推送只在登记了能收提醒的 iPhone 时发出，没有就留在队列里等登记。
 - **上线。** 合进 `main` 后由 GitHub 工作流出包、上线，失败自动退回上一版（[ADR 0293](adr/0293-how-production-deploys-work.md)）；CI 跑在 GitHub 的免费托管机器上（[ADR 0292](adr/0292-how-ci-runs-now.md)）。PR 加 `merge-queue` 标签后由合并队列合并。安装和启停见[生产机安装与启停 Runbook](runbooks/install-start-stop-runbook.md)，备份见[机外备份 Runbook](runbooks/production-offsite-backup-runbook.md)。
 - **工具链。** Node.js `>=22.22.3`、npm `11.8.0`、TypeScript `5.9.3`（只用能直接擦除的语法）、Biome `2.3.5`、Vitest `4.1.9`，都写在根目录 `package.json`。
 
@@ -108,7 +108,7 @@ admin-cli          → application、persistence-sqlite、platform-node
 
 1. **主人发一句话。** App 经设备接口把消息交给 Agent 服务；服务把消息、触发记录写进收件箱（[ADR 0285](adr/0285-one-main-thread-subthreads-and-one-inbox.md)），调度器取出后开一次 Run。同时执行的对话数由配置 `totalRuns` 定。提醒、计时器、条件任务、子任务回报、新邮件、感知、同意答复也都先写进这个收件箱。
 2. **拼上下文、调模型。** 固定内容在前、本轮会变的内容在后，按“只追加”规则拼请求（[ADR 0303](adr/0303-what-the-model-is-sent.md)、[KV 缓存规范](kv-cache-guide.md)）；经 Pi 发给 Magpie。主模型自己用记忆工具读写记忆。
-3. **拆子任务。** 主对话可以开子任务，子任务还能再开；层数默认 3，设置里可改 2 到 10；停一个，它下面整棵树一起停（[ADR 0320](adr/0320-subthreads-form-a-task-tree-that-stops-together.md)）。
+3. **拆子任务。** 主对话可以开子任务，子任务还能再开；层数默认 3，设置里可改 2 到 10；停一个，它下面整棵树一起停（[ADR 0320](adr/0320-subthreads-form-a-task-tree-that-stops-together.md)）。要做一个能用的程序时，子任务在自己的一台联网电脑（项目电脑）里由完整的官方 Pi（编程代理）一直做到完：服务只负责派活、插话、叫停、收过程和按线记账，服务换版本时它不停；模型请求从电脑出口转回服务，在那里换上真钥匙。
 4. **调工具。** 每次工具调用先由模型之外的授权判为 `ALLOW`、`ASK` 或 `DENY`（[ADR 0299](adr/0299-tool-calls-and-command-lifecycle.md)）。要问主人的，Run 停在 `awaiting_approval`，App 上出同意卡片；放行的，有副作用的程序交给执行进程在 SRT 沙箱里跑，编码工具和浏览器交给主人自己的电脑（[ADR 0298](adr/0298-where-tools-run.md)）。效果没确认的外部动作只对账，不自动重做。
 5. **回答和推送。** 回答流式写回对话，App 不在前台时经 APNs 推送；后台子线程、提醒和系统主动提醒也走同一个收件箱，由主模型决定要不要开口。
 6. **外部 agent。** 别的 agent 经 `/api/mcp/v1` 搜记忆、提议记忆或规则；接入由主人建，写入同样经过校验（[ADR 0307](adr/0307-external-agents-and-the-memory-hub.md)）。
@@ -121,7 +121,6 @@ admin-cli          → application、persistence-sqlite、platform-node
 
 这些设计已经定了，代码还在写，以对应 ADR 为准：
 
-- 去掉网页（[ADR 0309](adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)）：网页前端已删，App 已用通行密钥登录；还没收尾的有网页推送（见[现在的系统](#current-system)里的“推送”）和网页聊天的 [ADR 0295](adr/0295-web-chat-interface.md)，按 ADR 0309 在最后一步一起删。
 - 密码和密钥放进手机解锁的保险箱（[ADR 0288](adr/0288-passwords-and-keys-live-in-a-vault-the-phone-unlocks.md)）。
 - 主对话的提示缓存保活和压缩改法（[ADR 0339](adr/0339-the-main-thread-keeps-its-prompt-cache-warm-and-sent-history-stays-put.md)），旧对话在你歇下来时才整理（[ADR 0387](adr/0387-the-main-thread-compacts-while-you-are-away-and-not-while-you-wait.md)）。
 - 苹果客户端各自发挥设备长处（[ADR 0247](adr/0247-apple-clients-are-fully-native-with-a-capability-table.md)、[ADR 0258](adr/0258-each-apple-device-plays-to-its-strength.md)），感知记录见 [ADR 0230](adr/0230-perception-records-and-memories-inferred-from-perception.md)。
@@ -141,5 +140,5 @@ admin-cli          → application、persistence-sqlite、platform-node
 - 规则手册：[ADR 0301](adr/0301-the-owners-rule-book.md)；决策记录和校准：[ADR 0302](adr/0302-decision-records-and-calibration.md)
 - 数据库读写和并发：[ADR 0306](adr/0306-database-access-and-concurrent-conversations.md)；导出：[ADR 0304](adr/0304-data-and-chat-export.md)；密钥识别：[ADR 0305](adr/0305-recognizing-and-masking-secrets.md)
 - 外部 agent：[ADR 0307](adr/0307-external-agents-and-the-memory-hub.md)；接应用：[ADR 0311](adr/0311-connecting-apps-through-remote-mcp.md)、[ADR 0312](adr/0312-add-any-mcp-app-by-url.md)
-- 客户端：[ADR 0229](adr/0229-native-apple-clients-and-device-api.md)、[ADR 0309](adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)、[ADR 0295](adr/0295-web-chat-interface.md)（网页，待删）
+- 客户端：[ADR 0229](adr/0229-native-apple-clients-and-device-api.md)、[ADR 0309](adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)
 - CI 和上线：[ADR 0292](adr/0292-how-ci-runs-now.md)、[ADR 0293](adr/0293-how-production-deploys-work.md)

@@ -67,6 +67,11 @@ function workspace() {
     path.join(source, "instances/andy-production.json"),
     path.join(repo, "scripts/delivery-mode/instances/andy-production.json"),
   );
+  const graceSource = JSON.parse(
+    readFileSync(path.join(source, "instances/andy-production.json"), "utf8"),
+  ).handoffProbe.appGraceSource;
+  mkdirSync(path.dirname(path.join(repo, graceSource)), { recursive: true });
+  cpSync(path.resolve(source, "../..", graceSource), path.join(repo, graceSource));
   mkdirSync(path.join(repo, "packages/runtime-sandbox/computer-image"), { recursive: true });
   cpSync(
     path.join(computerImageSource, "document-python-requirements.txt"),
@@ -108,21 +113,52 @@ function workspace() {
   return { repo, first, fakeSsh };
 }
 
+const UNNOTICED_SWITCH = [
+  { kind: "stream", event: "open", at: 0 },
+  { kind: "request", start: 0, end: 0.02, ok: true },
+  { kind: "probe", event: "stop", at: 1 },
+];
+
+function deployMeasuredBy(scripts, deployScript, samples) {
+  writeFileSync(
+    path.join(scripts, "handoff_probe.py"),
+    samples === null
+      ? "import sys\nsys.exit(1)\n"
+      : [
+          "import os, pathlib, runpy, sys",
+          "if sys.argv[1] == 'run':",
+          "    samples = pathlib.Path(sys.argv[sys.argv.index('--samples') + 1])",
+          "    samples.parent.mkdir(parents=True, exist_ok=True)",
+          "    draft = samples.with_suffix('.draft')",
+          `    draft.write_text(${JSON.stringify(samples.map((sample) => `${JSON.stringify(sample)}\n`).join(""))})`,
+          "    os.replace(draft, samples)",
+          "else:",
+          `    runpy.run_path(${JSON.stringify(path.join(source, "handoff_probe.py"))}, run_name='__main__')`,
+          "",
+        ].join("\n"),
+  );
+  const measured =
+    samples === null
+      ? ""
+      : 'until ls "$1"/run-logs/handoff-probe-*.jsonl > /dev/null 2>&1; do sleep 0.05; done\n';
+  writeFileSync(path.join(scripts, "deploy.sh"), measured + deployScript);
+}
+
 function failedPacket(repo, name, { rollbackPassed = false, result = "recovery-failed" } = {}) {
   const packet = path.join(repo, ".ci-output/production", name);
   mkdirSync(path.join(packet, "run-logs"), { recursive: true });
   writeFileSync(
     path.join(packet, "run-logs/deploy-20261213T031702Z.log"),
-    `DEPLOY_STOPPED_AT S7_CONFIG_APPLY exit=1\nDEPLOY_RESULT {"result":"${result}","stoppedAt":"S7_CONFIG_APPLY","exit":1,"log":"x"}\n`,
+    `DEPLOY_STOPPED_AT S7_HANDOVER exit=1\nDEPLOY_RESULT {"result":"${result}","stoppedAt":"S7_HANDOVER","exit":1,"log":"x"}\n`,
   );
   writeFileSync(
     path.join(packet, "run-logs/rollback-20261213T032215Z.log"),
-    "ROLLBACK_STOPPED STEP_FAILED:S2_INSPECT exit=1\n",
+    "ROLLBACK_STOPPED REMOTE_PREPARE_FAILED\n",
   );
   if (rollbackPassed)
     writeFileSync(
       path.join(packet, "run-logs/rollback-20261213T041000Z.log"),
-      "ROLLBACK_PASSED route=restore release=/opt/himawari/releases/old\n",
+      "ROLLBACK_PASSED route=originals-put-back release=/opt/himawari/releases/old\n",
     );
   return packet;
 }
@@ -629,7 +665,7 @@ describe("ci-deploy.sh", () => {
       path.join(scripts, "make-packet.py"),
       `import json\nprint("PACKET_READY " + json.dumps({"packet": ${JSON.stringify(packet)}}))\n`,
     );
-    writeFileSync(path.join(scripts, "deploy.sh"), "exit 0\n");
+    deployMeasuredBy(scripts, "exit 0\n", UNNOTICED_SWITCH);
     mkdirSync(packet, { recursive: true });
     writeFileSync(
       path.join(packet, "packet-parameters.json"),
@@ -685,10 +721,10 @@ describe("ci-deploy.sh", () => {
     expect(next.stderr).not.toContain("RUNNING_");
   });
 
-  function packetDeploy(deployScript, extra = {}, prepare = () => {}) {
+  function packetDeploy(deployScript, extra = {}, samples = UNNOTICED_SWITCH, browser = {}) {
+    const { walks = [], goBack = 0 } = browser;
     const { repo, first } = workspace();
     const scripts = path.join(repo, "scripts/delivery-mode");
-    prepare(scripts);
     const packet = path.join(repo, "built-packet");
     const outputRoot = `${repo}-production-output`;
     const log = `${repo}-computers-remote.log`;
@@ -698,7 +734,7 @@ describe("ci-deploy.sh", () => {
       path.join(scripts, "make-packet.py"),
       `import json\nprint("PACKET_READY " + json.dumps({"packet": ${JSON.stringify(packet)}}))\n`,
     );
-    writeFileSync(path.join(scripts, "deploy.sh"), deployScript(log));
+    deployMeasuredBy(scripts, deployScript(log), samples);
     mkdirSync(packet, { recursive: true });
     writeFileSync(
       path.join(packet, "packet-parameters.json"),
@@ -714,6 +750,9 @@ describe("ci-deploy.sh", () => {
         'case "$command" in',
         '  *"systemctl is-active"*) echo active ;;',
         '  *"grep -o -m1 -E"*) echo /opt/himawari/releases/2026-11-29-first ;;',
+        `  "/usr/bin/python3 -I - '/etc/himawari/config.json'") exit "\${FAKE_PUBLIC_ORIGIN_EXIT:-0}" ;;`,
+        `  *"install-computers.sh' go-back"*) exit ${goBack} ;;`,
+        `  *"/browser-walk.sh'"*) walks=(${walks.join(" ")}); exit "\${walks[$(($(grep -c "/browser-walk.sh'" ${log}) - 1))]:-0}" ;;`,
         "esac",
         "",
       ].join("\n"),
@@ -741,32 +780,74 @@ describe("ci-deploy.sh", () => {
     expect(ensure).toBeGreaterThan(deploy);
   });
 
-  it("[I-261129-45rf] while the handoff gate only records, a probe that cannot report does not fail a deploy that succeeded", () => {
-    const { child } = packetDeploy(
-      () => "exit 0\n",
-      {},
-      (scripts) => rmSync(path.join(scripts, "handoff_probe.py")),
-    );
-    expect(child.status, child.stderr).toBe(0);
-    expect(child.stderr).toContain("CI_DEPLOY_HANDOFF_PROBE_UNREADABLE");
-    expect(child.stderr).not.toContain("CI_DEPLOY_REFUSED");
+  function browserSteps(lines) {
+    return lines
+      .map((line) =>
+        /(browser-walk)\.sh' ?(\S*)|install-computers\.sh' (ensure|go-back)/u.exec(line),
+      )
+      .filter(Boolean)
+      .map(([, walk, option, step]) => step ?? `${walk}${option}`);
+  }
+  const walked = (walks, goBack) =>
+    packetDeploy(() => "exit 0\n", {}, undefined, { walks, goBack });
+
+  it("[ADR-0392] walks the browser once the release serves, and a site that never passed does not undo the deploy", () => {
+    const fine = walked([0]);
+    expect(fine.child.status, fine.child.stderr).toBe(0);
+    expect(browserSteps(fine.lines)).toEqual(["ensure", "browser-walk"]);
+    const partly = walked([1]);
+    expect(partly.child.status, partly.child.stderr).toBe(0);
+    expect(partly.child.stderr).toContain("CI_DEPLOY_BROWSER_SITES_FAILED");
+    expect(browserSteps(partly.lines)).toEqual(["ensure", "browser-walk"]);
   });
 
-  it("[I-261129-45rf] REVERSE: once the handoff gate blocks, a probe that cannot report fails the deploy", () => {
-    const { child } = packetDeploy(
-      () => "exit 0\n",
-      {},
-      (scripts) => {
-        rmSync(path.join(scripts, "handoff_probe.py"));
-        const instance = path.join(scripts, "instances/andy-production.json");
-        const parsed = JSON.parse(readFileSync(instance, "utf8"));
-        parsed.handoffProbe.enforce = true;
-        writeFileSync(instance, JSON.stringify(parsed));
-      },
-    );
-    expect(child.status).toBe(9);
-    expect(child.stderr).toContain("CI_DEPLOY_REFUSED HANDOFF_GAP_OVER");
-    expect(child.stderr).not.toContain("CI_DEPLOY_HANDOFF_PROBE_UNREADABLE");
+  it("[ADR-0392] puts back only the browser that ran before when the new one does worse, and fails so no later deploy follows by itself", () => {
+    const { child, lines } = walked([3, 0]);
+    expect(child.status).toBe(10);
+    expect(child.stderr).toContain("CI_DEPLOY_REFUSED BROWSER_WENT_BACK");
+    expect(browserSteps(lines)).toEqual([
+      "ensure",
+      "browser-walk",
+      "go-back",
+      "browser-walk--same-questions",
+    ]);
+    expect(lines.some((line) => /rollback/u.test(line))).toBe(false);
+  });
+
+  it("[ADR-0392][reverse] keeps the new browser when the one before is no better or is gone, and still fails", () => {
+    const noBetter = walked([3, 3]);
+    expect(noBetter.child.status).toBe(10);
+    expect(noBetter.child.stderr).toContain("CI_DEPLOY_REFUSED BROWSER_BROKEN");
+    expect(browserSteps(noBetter.lines).slice(-2)).toEqual([
+      "browser-walk--same-questions",
+      "ensure",
+    ]);
+    const gone = walked([3], 5);
+    expect(gone.child.status).toBe(10);
+    expect(browserSteps(gone.lines).at(-1)).toBe("go-back");
+    const unchecked = walked([70]);
+    expect(unchecked.child.status).toBe(10);
+    expect(unchecked.child.stderr).toContain("CI_DEPLOY_REFUSED BROWSER_NOT_CHECKED");
+    expect(browserSteps(unchecked.lines)).toEqual(["ensure", "browser-walk"]);
+  });
+
+  it("[I-261129-45rf] a deploy the app would notice, or one the probe could not measure, is a failed deploy even though the new release runs", () => {
+    const refused = { kind: "request", start: 0.5, end: 0.6, ok: false };
+    for (const samples of [[...UNNOTICED_SWITCH, refused], null]) {
+      const { child } = packetDeploy(() => "exit 0\n", {}, samples);
+      expect(child.stdout).toContain("CI_DEPLOY_READY");
+      expect(child.status).toBe(9);
+      expect(child.stderr).toContain("CI_DEPLOY_REFUSED HANDOFF_GAP_OVER");
+    }
+  });
+
+  it("[I-261129-45rf] does not start a deploy it could not measure", () => {
+    const { child, lines } = packetDeploy((log) => `echo DEPLOY_SH_RAN >> '${log}'\nexit 0\n`, {
+      FAKE_PUBLIC_ORIGIN_EXIT: "1",
+    });
+    expect(child.status).toBe(3);
+    expect(child.stderr).toContain("CI_DEPLOY_REFUSED HANDOFF_PROBE_NOT_STARTED");
+    expect(lines).not.toContain("DEPLOY_SH_RAN");
   });
 
   it("[I-120] a deploy that fails and rolls back starts the computers again on the release that runs afterwards", () => {

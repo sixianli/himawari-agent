@@ -47,6 +47,11 @@ import Testing
         #expect(Set(toggling) == [.markdown, .html])
     }
 
+    @Test func onlyMarkdownAndWebPagesAskWhetherToShareAsPdf() {
+        let asking = FileViewKind.allCases.filter(\.sharesAsPDF)
+        #expect(Set(asking) == [.markdown, .html])
+    }
+
     @Test func aSmallTextFileIsShownWhole() throws {
         let result = try #require(FileTextPreview.read(Data("你好 world".utf8)))
         #expect(result.text == "你好 world")

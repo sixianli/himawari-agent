@@ -67,6 +67,7 @@ import {
   type DevicePresence,
   withDeviceNotifications,
 } from "./device-notification-hub.js";
+import type { DeviceProgramPort } from "./device-program.js";
 import { DEVICE_PUSH_ERROR_CODES, DevicePushError, type DevicePushPort } from "./device-push.js";
 import type { DeviceSignedRequest } from "./device-request-signature.js";
 import type { DeviceSignInService } from "./device-sign-in.js";
@@ -120,7 +121,6 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "threads", signed: true },
   { method: "POST", path: "approvals/challenge", signed: true },
   { method: "POST", path: "approvals/respond", signed: true },
-  { method: "POST", path: "feedback", signed: true },
   { method: "POST", path: "push/register", signed: true },
   { method: "POST", path: "companions", signed: true },
   { method: "POST", path: "gateway", signed: true },
@@ -137,6 +137,9 @@ export const DEVICE_API_ROUTES = Object.freeze([
     signed: true,
   },
   { method: "GET", path: "threads/{threadId}/browser/live", signed: true },
+  { method: "GET", path: "threads/{threadId}/program", signed: true },
+  { method: "POST", path: "threads/{threadId}/program/open", signed: true },
+  { method: "GET", path: "threads/{threadId}/program/connection", signed: true },
   { method: "POST", path: "payloads/text", signed: true },
   { method: "POST", path: "attachments", signed: true },
   { method: "POST", path: "files/begin", signed: true },
@@ -458,6 +461,7 @@ export interface DeviceApiRouteOptions {
   readonly perception?: PerceptionService;
   readonly vault?: (scope: PairedDeviceScope) => VaultService | undefined;
   readonly browser?: (scope: PairedDeviceScope) => DeviceBrowserPort | undefined;
+  readonly program?: Pick<DeviceProgramPort, "look" | "open">;
   readonly chromeTokens?: DeviceBrowserChromeTokens;
   readonly actions?: {
     readonly service: (scope: PairedDeviceScope) => DeviceActionService | undefined;
@@ -2004,6 +2008,15 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         );
       });
 
+      device.post("/threads/*", async (request, reply) => {
+        const { authentication } = await authenticate(request);
+        const threadId = threadIdOf(request);
+        const { program } = options;
+        if (!program) return options.rejectNotAllowed();
+        if (Object.keys(json(request)).length > 0) options.rejectBody(400);
+        return options.sendJson(reply, 200, await program.open({ authentication, threadId }));
+      });
+
       device.get("/threads/*", async (request, reply) => {
         const authenticated = await authenticate(request);
         const { authentication } = authenticated;
@@ -2015,6 +2028,15 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           return options.sendJson(reply.header("upgrade", "websocket"), 426, {
             error: "DEVICE_BROWSER_LIVE_NEEDS_WEBSOCKET",
           });
+        if (segments.length === 3 && segments[1] === "program")
+          return options.sendJson(reply.header("upgrade", "websocket"), 426, {
+            error: "DEVICE_PROGRAM_NEEDS_WEBSOCKET",
+          });
+        if (segments.length === 2 && segments[1] === "program") {
+          const { program } = options;
+          if (!program) return options.rejectNotAllowed();
+          return options.sendJson(reply, 200, await program.look({ authentication, threadId }));
+        }
         if (segments.length === 2 && segments[1] === "execution-stream") {
           if (!options.streamExecution) return options.rejectNotAllowed();
           const configuration = options.configuration();
@@ -2467,18 +2489,6 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           await pushPort().register({
             scope: scope(authenticated.authentication),
             device: authenticated.device,
-            body: json(request),
-          }),
-        );
-      });
-
-      device.post("/feedback", async (request, reply) => {
-        const authenticated = await authenticate(request);
-        return options.sendJson(
-          reply,
-          200,
-          await pushPort().feedback({
-            scope: scope(authenticated.authentication),
             body: json(request),
           }),
         );

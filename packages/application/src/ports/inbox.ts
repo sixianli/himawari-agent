@@ -86,21 +86,30 @@ export interface InboxStorePort {
       readonly now: string;
     },
   ): Promise<number>;
+  noteRun(
+    input: OwnerRuleScope & {
+      readonly ids: readonly string[];
+      readonly runId: string;
+      readonly now: string;
+    },
+  ): Promise<number>;
   release(
     input: OwnerRuleScope & {
       readonly ids: readonly string[];
       readonly failed: boolean;
+      readonly keepRun?: boolean;
       readonly retryAt: string | null;
       readonly now: string;
     },
   ): Promise<number>;
   unhandled(input: OwnerRuleScope & { readonly limit: number }): Promise<InboxUnhandled>;
   releaseRunning(
-    input: OwnerRuleScope & { readonly sourceKind: string; readonly now: string },
+    input: OwnerRuleScope & { readonly sourceKinds: readonly string[]; readonly now: string },
   ): Promise<number>;
   recoverStalled(
     input: OwnerRuleScope & {
       readonly stalledBefore: string;
+      readonly inHand: readonly string[];
       readonly maxAttempts: number;
       readonly now: string;
     },

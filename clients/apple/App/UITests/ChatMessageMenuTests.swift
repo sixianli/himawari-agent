@@ -282,6 +282,20 @@ final class ChatMessageMenuTests: XCTestCase {
         app.terminate()
     }
 
+    func testADragThatStartsAsLateAsALongPressScrollsFromTheBlankSideWithoutOpeningAMenu() {
+        let app = DemoApp.launch("next-17-chat-long-answer")
+        let line = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第20站")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "line 20 of the long answer is not on screen")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { line.isHittable }, "line 20 of the long answer cannot be touched")
+        let before = line.frame.minY
+        let start = DemoApp.blankSide(of: app.collectionViews["chat.transcript"].firstMatch, atHeight: 0.3)
+        start.press(forDuration: 1.5, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 200)), withVelocity: .slow, thenHoldForDuration: 0.6)
+        let menu = app.descendants(matching: .any)["chat.lift.menu"].firstMatch
+        XCTAssertFalse(menu.waitForExistence(timeout: 2), "I-121: a drag on the blank side of the chat that began 1.5 seconds late opened a message menu, so on a slow machine the accessibility audit would look at the menu instead of the chat")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { line.frame.minY - before > 100 }, "I-121: dragging the blank side of the chat down by 200 points moved line 20 from \(before) only to \(line.frame.minY)")
+        app.terminate()
+    }
+
     private func liftsIntoTheSameLayer(_ app: XCUIApplication, _ label: NSPredicate, name: String, stays: Bool) {
         let target = app.descendants(matching: .any).matching(label).firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 10), "\(name) is not on screen")

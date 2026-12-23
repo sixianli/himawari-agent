@@ -8,7 +8,14 @@ const state = vi.hoisted(() => ({
   closeProxy: vi.fn(),
   proxyFetch: vi.fn(),
   proxyCreated: vi.fn(),
+  waits: [] as number[],
   fetch: undefined as typeof globalThis.fetch | undefined,
+}));
+vi.mock("node:timers/promises", () => ({
+  setTimeout: async (wait: number, _value: unknown, options?: { signal?: AbortSignal }) => {
+    options?.signal?.throwIfAborted();
+    state.waits.push(wait);
+  },
 }));
 vi.mock("@modelcontextprotocol/client", () => ({
   Client: class {
@@ -41,6 +48,7 @@ const searchText =
 beforeEach(() => {
   vi.resetAllMocks();
   state.fetch = undefined;
+  state.waits = [];
   vi.stubEnv("HTTPS_PROXY", "http://fixture:fixture@127.0.0.1:4321");
   state.connect.mockResolvedValue(undefined);
   state.closeClient.mockResolvedValue(undefined);
@@ -294,41 +302,107 @@ it("propagates cancellation of the original MCP request during retry admission",
   expect(state.closeProxy).toHaveBeenCalledOnce();
 });
 
-describe("[R2-T13] free MCP rate-limit notices", () => {
-  const notice = {
-    content: [
-      {
-        type: "text",
-        text: "You've hit Exa's free MCP rate limit. To continue using without limits, create your own Exa API key.",
-      },
-    ],
-  };
-  it("retries the same search once through a fresh authenticated proxy", async () => {
-    state.callTool.mockResolvedValueOnce(notice);
-    expect(await search()).toMatchObject([{ title: "Tokyo weather" }]);
-    expect(state.callTool).toHaveBeenCalledTimes(2);
-    expect(state.callTool.mock.calls[1]).toEqual(state.callTool.mock.calls[0]);
-    expect(state.proxyCreated).toHaveBeenCalledTimes(2);
-    expect(state.closeClient).toHaveBeenCalledOnce();
-    expect(state.closeProxy).toHaveBeenCalledTimes(2);
+const rateLimitText =
+  "You've hit Exa's free MCP rate limit. Create a free Exa account to get your own usage allowance and rate limits. No payment method required.";
+const rateLimitAnswers = [
+  [
+    "flagged error",
+    {
+      _meta: { "ai.exa/rateLimited": true },
+      isError: true,
+      content: [{ type: "text", text: rateLimitText }],
+    },
+  ],
+  [
+    "flag without a familiar wording",
+    {
+      _meta: { "ai.exa/rateLimited": true },
+      isError: true,
+      content: [{ type: "text", text: "Please slow down." }],
+    },
+  ],
+  ["unflagged error", { isError: true, content: [{ type: "text", text: rateLimitText }] }],
+  ["plain notice", { content: [{ type: "text", text: rateLimitText }] }],
+] as const;
+
+describe.each(rateLimitAnswers)("[R2-T13] free MCP rate limit sent as %s", (_name, refusal) => {
+  const page = "Title: Example page\nURL: https://example.org/a\nText: Hello world";
+  const read = () =>
+    new ExaPublicSearchAdapter({ dispatcher: SANDBOX_PROXY }).fetch({
+      url: "https://example.org/a",
+      offset: 0,
+      maximumBytes: 1024,
+    });
+  beforeEach(() => {
+    state.listTools.mockResolvedValue({
+      tools: [{ name: "web_fetch_exa", inputSchema: { type: "object", properties: { urls: {} } } }],
+    });
   });
-  it("stops after one retry and reports the rate limit", async () => {
-    state.callTool.mockResolvedValue(notice);
-    await expect(search()).rejects.toThrow("WEB_SEARCH_RATE_LIMITED");
-    expect(state.callTool).toHaveBeenCalledTimes(2);
-    expect(state.closeProxy).toHaveBeenCalledTimes(2);
+  it.each([
+    ["search", search, searchText, [{ title: "Tokyo weather" }]],
+    ["page read", read, page, { title: "Example page" }],
+  ] as const)(
+    "waits longer each time and repeats the same %s through fresh proxies",
+    async (_kind, run, text, expected) => {
+      state.callTool
+        .mockResolvedValueOnce(refusal)
+        .mockResolvedValueOnce(refusal)
+        .mockResolvedValueOnce({ content: [{ type: "text", text }] });
+      expect(await run()).toMatchObject(expected);
+      expect(state.callTool).toHaveBeenCalledTimes(3);
+      for (const call of state.callTool.mock.calls)
+        expect(call).toEqual(state.callTool.mock.calls[0]);
+      expect(state.waits).toHaveLength(2);
+      expect(state.waits[0]).toBeGreaterThanOrEqual(1000);
+      expect(state.waits[1]).toBeGreaterThan(state.waits[0] ?? 0);
+      expect(state.proxyCreated).toHaveBeenCalledTimes(3);
+      expect(state.closeClient).toHaveBeenCalledOnce();
+      expect(state.closeProxy).toHaveBeenCalledTimes(3);
+    },
+  );
+  it.each([
+    ["search", search, "WEB_SEARCH_RATE_LIMITED"],
+    ["page read", read, "WEB_FETCH_RATE_LIMITED"],
+  ] as const)("names the rate limit once the waits for a %s run out", async (_kind, run, code) => {
+    state.callTool.mockResolvedValue(refusal);
+    await expect(run()).rejects.toThrow(code);
+    expect(state.callTool).toHaveBeenCalledTimes(3);
+    expect(state.closeProxy).toHaveBeenCalledTimes(3);
   });
   it("does not retry when the original search budget cannot cover the wait", async () => {
     const start = performance.now();
     const clock = vi.spyOn(performance, "now");
     clock.mockReturnValueOnce(start);
     clock.mockReturnValue(start + 44500);
-    state.callTool.mockResolvedValue(notice);
+    state.callTool.mockResolvedValue(refusal);
     await expect(search()).rejects.toThrow("WEB_SEARCH_RATE_LIMITED");
     expect(state.callTool).toHaveBeenCalledOnce();
     expect(state.proxyCreated).toHaveBeenCalledOnce();
     clock.mockRestore();
   });
+});
+
+it("does not mistake a page that failed to open for the search service's rate limit", async () => {
+  state.listTools.mockResolvedValue({
+    tools: [{ name: "web_fetch_exa", inputSchema: { type: "object", properties: { urls: {} } } }],
+  });
+  state.callTool.mockResolvedValue({
+    isError: true,
+    content: [
+      {
+        type: "text",
+        text: "Error fetching URL(s): https://example.org/rate-limit: CRAWL_NOT_FOUND",
+      },
+    ],
+  });
+  await expect(
+    new ExaPublicSearchAdapter({ dispatcher: SANDBOX_PROXY }).fetch({
+      url: "https://example.org/rate-limit",
+      offset: 0,
+      maximumBytes: 1024,
+    }),
+  ).rejects.toThrow("WEB_FETCH_UNREACHABLE");
+  expect(state.callTool).toHaveBeenCalledOnce();
 });
 
 describe("[mask-not-block] Exa receives masked queries and addresses", () => {

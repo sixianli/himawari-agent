@@ -80,6 +80,32 @@ ensure_computers() {
   remote "bash '$repo/scripts/operations/computers/install-computers.sh' ensure --release '$running_release'" || refuse COMPUTERS_FAILED "the service is up, but each user's computer service did not install or start; see journalctl -u himawari-computers on $host" 7
 }
 
+walk_browser() {
+  remote "bash '$repo/scripts/operations/browser-walk.sh' $1"
+}
+
+check_browser() {
+  local walked again
+  echo "CI_DEPLOY_BROWSER_WALK"
+  walk_browser "" && return 0
+  walked=$?
+  if [[ "$walked" == 1 ]]; then
+    echo "CI_DEPLOY_BROWSER_SITES_FAILED: some sites did not pass, and none of them passed before this release either; the daily walk reports them" >&2
+    return 0
+  fi
+  [[ "$walked" == 3 ]] || refuse BROWSER_NOT_CHECKED "the release runs, but the browser walk itself stopped with $walked; see the OPS_REFUSED line above" 10
+  if ! remote "bash '$repo/scripts/operations/computers/install-computers.sh' go-back --release '$1'"; then
+    refuse BROWSER_BROKEN "the release runs, but the browser got worse and there was no earlier browser to go back to" 10
+  fi
+  walk_browser --same-questions
+  again=$?
+  if [[ "$again" == 0 || "$again" == 1 ]]; then
+    refuse BROWSER_WENT_BACK "the release runs, but its browser did worse than the one before on the same sites, so the browser before it is running again" 10
+  fi
+  ensure_computers
+  refuse BROWSER_BROKEN "the release runs, but the browser does not pass, and neither does the one before it on the same sites" 10
+}
+
 since_read_from_host=0
 if [[ -z "$since" ]]; then
   since_read_from_host=1
@@ -90,7 +116,10 @@ echo "CI_DEPLOY_RUNNING $since"
 
 if [[ "$since" == "$commit" ]]; then
   echo "CI_DEPLOY_SKIPPED already-running"
-  [[ "$since_read_from_host" != 1 ]] || ensure_computers
+  if [[ "$since_read_from_host" == 1 ]]; then
+    ensure_computers
+    check_browser "$running_dir"
+  fi
   exit 0
 fi
 if git -C "$repo" merge-base --is-ancestor "$commit" "$since"; then
@@ -177,7 +206,7 @@ echo "CI_DEPLOY_DB_PERMISSIONS"
 remote "cd /var/lib/himawari/state/data && for f in product.sqlite product.sqlite-wal product.sqlite-shm; do [ -e \"\$f\" ] && chmod 600 \"\$f\"; done; true" || refuse DB_PERMISSIONS_FAILED "cannot tighten the product database file modes on $host" 3
 
 echo "CI_DEPLOY_CONFIG_DIRECTORY_OWNERSHIP"
-remote 'config="$(dirname /etc/himawari/config.json)"; owner="$(stat -c %U /etc/himawari/config.json)"; [ "$owner" != root ] && chown "$owner:$owner" "$config"' || refuse CONFIG_DIRECTORY_OWNERSHIP_FAILED "cannot give the service account the configuration directory /etc/himawari on $host, so S7_CONFIG_APPLY could not write config.json.next there" 3
+remote 'config="$(dirname /etc/himawari/config.json)"; owner="$(stat -c %U /etc/himawari/config.json)"; [ "$owner" != root ] && chown "$owner:$owner" "$config"' || refuse CONFIG_DIRECTORY_OWNERSHIP_FAILED "cannot give the service account the configuration directory /etc/himawari on $host, so S7_HANDOVER could not write config.json.next there" 3
 
 echo "CI_DEPLOY_BUILDER_HOME_OWNERSHIP"
 remote 'tools="$(getent passwd himawari-build | cut -d: -f6)/packet-builder/tools"; for d in "$tools/home" "$tools/tmp"; do [ -d "$d" ] && chown -R himawari-build:himawari-build "$d"; done; true' || refuse BUILDER_HOME_OWNERSHIP_FAILED "cannot give the packet builder its own tool home back on $host" 3
@@ -219,7 +248,7 @@ handoff_start() {
 import json, sys, urllib.parse
 print(urllib.parse.urlsplit(json.load(open(sys.argv[1]))['publicOrigin']).netloc)
 PY
-)" || { echo "CI_DEPLOY_HANDOFF_PROBE_NOT_STARTED: cannot read the public origin from the service configuration on $host" >&2; return 0; }
+)" || refuse HANDOFF_PROBE_NOT_STARTED "cannot read the public origin from the service configuration on $host, so nothing could tell whether the app notices this deploy" 3
   handoff_samples="$packet/run-logs/handoff-probe-$(date -u +%Y%m%dT%H%M%SZ).jsonl"
   /usr/bin/python3 -I "$here/handoff_probe.py" run --connect-host "$door_host" --port "$door_port" --authority "$authority" --request-timeout "$(instance_value handoffProbe.cloudflareOriginTimeoutSeconds)" --interval "$(instance_value handoffProbe.intervalSeconds)" --samples "$handoff_samples" &
   handoff_pid=$!
@@ -227,16 +256,11 @@ PY
 }
 
 handoff_finish() {
-  local enforce=0
   [[ -n "$handoff_pid" ]] || return 0
   kill -TERM "$handoff_pid" 2>/dev/null
   wait "$handoff_pid" 2>/dev/null
   handoff_pid=""
-  [[ "$(instance_value handoffProbe.enforce)" == True ]] && enforce=1
-  /usr/bin/python3 -I "$here/handoff_probe.py" report --samples "$handoff_samples" --swift "$repo/$(instance_value handoffProbe.appGraceSource)" --enforce "$enforce" && return 0
-  [[ "$enforce" -eq 1 ]] && return 1
-  echo "CI_DEPLOY_HANDOFF_PROBE_UNREADABLE: the handoff probe could not report; recorded only because handoffProbe.enforce is false" >&2
-  return 0
+  /usr/bin/python3 -I "$here/handoff_probe.py" report --samples "$handoff_samples" --swift "$repo/$(instance_value handoffProbe.appGraceSource)"
 }
 
 handoff_start
@@ -260,6 +284,7 @@ for attempt in $(seq 1 24); do
     handoff_noticed=0
     handoff_finish || handoff_noticed=1
     ensure_computers
+    check_browser "$(remote "grep -o -m1 -E '$release_pattern' '$unit_path'")"
     [[ "$handoff_noticed" -eq 0 ]] || refuse HANDOFF_GAP_OVER "the new release runs, but the app would have noticed the switch; see the HANDOFF_GAP line above" 9
     exit 0
   fi

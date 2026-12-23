@@ -44,6 +44,7 @@ import {
   RUN_COMPLETION_RECOVERY_SQL,
   RUN_RESOURCES_RELEASED_SQL,
 } from "./sqlite-run-resource-guard.ts";
+import { setRunAside } from "./sqlite-run-set-aside.ts";
 import {
   appendThreadGatewayEventInTransaction,
   type SqliteThreadOperations,
@@ -125,6 +126,9 @@ function command(value: unknown): TransitionRunStateInput {
       fencingToken: integer(fence["fencingToken"]),
     },
     ...(executionLease ? { executionLease } : {}),
+    ...(input["stoppedAnswerRef"] === undefined
+      ? {}
+      : { stoppedAnswerRef: string(input["stoppedAnswerRef"]) }),
   };
 }
 
@@ -134,9 +138,7 @@ function cancellation(value: unknown): RunCancellationInput {
     throw new TypeError("Owner cancellation cannot carry an execution lease");
   const parsed = command({ ...input, nextStatus: "cancelled" });
   const { nextStatus: _nextStatus, executionLease: _executionLease, ...base } = parsed;
-  return input["stoppedAnswerRef"] === undefined
-    ? base
-    : { ...base, stoppedAnswerRef: string(input["stoppedAnswerRef"]) };
+  return base;
 }
 
 function cancelledMutation(input: RunCancellationInput): TransitionRunStateInput {
@@ -534,6 +536,14 @@ export class SqliteRunLifecycleOperations {
             input.agentId,
             stored.revision,
           );
+        if (input.nextStatus === "failed" && input.stoppedAnswerRef !== undefined)
+          this.thread.keepStoppedAnswerInTransaction({
+            ownerId: input.ownerId,
+            agentId: input.agentId,
+            runId: input.runId,
+            contentRef: input.stoppedAnswerRef,
+            committedAt: now,
+          });
         return writeRunReceiptInTransaction(this.database, input, authority, now, revision);
       })
       .immediate();
@@ -893,6 +903,14 @@ export class SqliteRunLifecycleOperations {
                 now,
                 hold.commandRef ?? null,
               );
+          if ((input.background?.holds.length ?? 0) > 0)
+            setRunAside(this.database, {
+              ownerId: input.ownerId,
+              agentId: input.agentId,
+              runId: input.runId,
+              reason: "background_command",
+              now,
+            });
         } else {
           this.database
             .prepare(

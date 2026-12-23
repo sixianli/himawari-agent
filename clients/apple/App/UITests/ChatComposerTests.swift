@@ -323,6 +323,7 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertTrue(app.waitFor(5) { link.label.contains("加了 3 行，删了 2 行") }, "the changes row does not count this round's lines: \(link.label)")
         XCTAssertTrue(app.buttons["chat.file.rules-1"].exists, "the first-version file has no card")
         XCTAssertFalse(app.buttons["chat.file.changes.rules-1"].exists, "a file on its first version offers changes it does not have")
+        XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.fileNote.")).count, 0, "a round that said what it changed also got a system note")
         attachScreenshot("chat file changes row", app: app)
         link.tap()
         let counts = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "加了 3 行，删了 2 行")).firstMatch
@@ -331,6 +332,28 @@ final class ChatComposerTests: XCTestCase {
         attachScreenshot("chat file changes page", app: app)
         app.buttons[SourceText.zh("HimawariChat", "chat.file.changes.close")].firstMatch.tap()
         XCTAssertTrue(app.waitFor(5) { !counts.exists }, "closing the changes did not return to the chat")
+    }
+
+    func testARoundThatChangedAFileAndSaidNothingGetsANoteThatOpensTheChangesAndUndoesIt() {
+        let app = DemoApp.launch("next-20-chat-file-note")
+        let note = app.descendants(matching: .any)["chat.fileNote.m3"].firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 10), "a round that changed a file and said nothing shows no note")
+        XCTAssertTrue(app.staticTexts["这一轮改了 1 个文件，Himawari 没提"].exists, "the note does not say how many files changed")
+        let row = app.buttons["chat.fileNote.file.garden-3"]
+        XCTAssertTrue(row.exists, "the note does not list the changed file")
+        XCTAssertTrue(app.waitFor(5) { row.label.contains("改了") && row.label.contains("加了 3 行，删了 2 行") }, "the file row does not count this round's lines: \(row.label)")
+        attachScreenshot("file change note", app: app)
+        row.tap()
+        let undo = app.buttons["done-action-file-undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 10), "the file opened from the note offers no undo")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "加上第 5 行：<title>向日葵后院</title>")).firstMatch.exists, "the file opened from the note does not show this round's changes")
+        attachScreenshot("file change note changes", app: app)
+        undo.tap()
+        XCTAssertTrue(app.waitFor(10) { !undo.exists }, "undoing the file did not take")
+        app.buttons[SourceText.zh("HimawariChat", "chat.file.changes.close")].firstMatch.tap()
+        XCTAssertTrue(app.waitFor(5) { row.label.contains("已撤回") }, "the note does not show the file as undone: \(row.label)")
+        app.buttons["chat.fileNote.doneActions"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["demo.doneActions.opened"].firstMatch.waitForExistence(timeout: 5), "the note's link does not open what Himawari did")
     }
 
     func testAHeldDeletionShowsItsCardUnderThatRoundWithTheWholeFileAsRemoved() {
@@ -350,6 +373,23 @@ final class ChatComposerTests: XCTestCase {
         attachScreenshot("held deletion changes", app: app)
         app.buttons["关闭"].firstMatch.tap()
         XCTAssertTrue(app.waitFor(5) { !line.exists }, "closing the changes did not return to the chat")
+    }
+
+    func testABookingShowsOneCardWithWhatIsHandedOverAndWhatElseHappens() {
+        let app = DemoApp.launch("next-20-chat-booking-card")
+        XCTAssertTrue(app.staticTexts["提交这个预约？"].waitForExistence(timeout: 10), "a booking about to be submitted shows no card in the chat")
+        let said = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        for words in ["12 月 29 日（二）18:30", "2 人，只订座，到店付钱", "姓名、电话"] {
+            XCTAssertTrue(said(words).exists, "the card does not say \(words)")
+        }
+        XCTAssertTrue(app.staticTexts["提交后会顺带注册成这个网站的会员。"].exists, "the card hides that submitting also signs you up")
+        XCTAssertTrue(app.buttons["提交"].exists && app.buttons["先不提交"].exists, "the card does not offer to submit or hold off")
+        XCTAssertFalse(app.buttons[SourceText.zh("HimawariManage", "allowance.always")].exists, "a submission offers to allow it from now on")
+        XCTAssertFalse(said("090-0000-0000").exists, "the chat card prints the phone number itself")
+        attachScreenshot("booking card", app: app)
+        app.staticTexts["提交这个预约？"].tap()
+        XCTAssertTrue(said("090-0000-0000").waitForExistence(timeout: 5), "the card's page does not show exactly what gets filled in")
+        attachScreenshot("booking card details", app: app)
     }
 
     func testTheWorkingRowOpensThisRoundsSteps() {

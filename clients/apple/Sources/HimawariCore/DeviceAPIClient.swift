@@ -16,11 +16,11 @@ public struct DeviceCredentials: Sendable {
 }
 
 public enum DeviceAPIError: Error, Sendable, Equatable {
-    case server(status: Int, code: String?, pairingCodeTtlSeconds: Int? = nil, reason: String? = nil)
+    case server(status: Int, code: String?, reason: String? = nil)
     case invalidResponse
 
     public var code: String? {
-        if case let .server(_, code, _, _) = self { return code }
+        if case let .server(_, code, _) = self { return code }
         return nil
     }
 
@@ -254,7 +254,6 @@ public final class DeviceHTTPClient: @unchecked Sendable {
             let reasonCode: String?
             let reason: String?
             let serverTime: String?
-            let pairingCodeTtlSeconds: Int?
         }
         let error: Inner
     }
@@ -267,7 +266,7 @@ public final class DeviceHTTPClient: @unchecked Sendable {
         if (200..<300).contains(response.status) { return response.body }
         let body = (try? JSONDecoder().decode(ErrorBody.self, from: response.body))?.error
         let code = body?.code ?? (try? JSONDecoder().decode(BareErrorBody.self, from: response.body))?.code
-        throw DeviceAPIError.server(status: response.status, code: code, pairingCodeTtlSeconds: body?.pairingCodeTtlSeconds, reason: body?.reason ?? body?.reasonCode)
+        throw DeviceAPIError.server(status: response.status, code: code, reason: body?.reason ?? body?.reasonCode)
     }
 
     static func serverTime(_ body: Data) -> Date? {

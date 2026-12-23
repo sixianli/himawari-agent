@@ -34,6 +34,17 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herTimerCondition = "next-9-timer-condition"
     case herTimersConditionDone = "next-9-timers-condition-done"
     case herNoTimers = "next-9-her-no-timers"
+    case herMailbox = "next-20-mailbox"
+    case herMailboxOff = "next-20-mailbox-off"
+    case herMailboxReceived = "next-20-mailbox-received"
+    case herMailboxEmpty = "next-20-mailbox-received-empty"
+    case herMailboxForwarded = "next-20-mailbox-forwarded"
+    case herMailboxStranger = "next-20-mailbox-stranger"
+    case herMailboxSent = "next-20-mailbox-sent"
+    case herMailboxLetterSent = "next-20-mailbox-letter-sent"
+    case herMailboxSignature = "next-20-mailbox-signature"
+    case herMailboxReceiveOnly = "next-20-mailbox-receive-only"
+    case herNoMailbox = "next-20-her-no-mailbox"
     case herName = "next-10-her-name"
     case herModel = "next-10-her-model"
     case herTransfer = "next-10-her-transfer"
@@ -158,6 +169,28 @@ public struct ManageDemoView: View {
             her([.timers], timers: .demo(TimersStore.demoTimers().filter { $0.kind == .condition && !$0.isShown }))
         case .herNoTimers:
             her([], timers: TimersStore(timers: nil))
+        case .herMailbox:
+            her([.mailbox])
+        case .herMailboxOff:
+            her([], mailbox: .demo(paused: true))
+        case .herMailboxReceived:
+            her([.mailbox, .mailboxReceived])
+        case .herMailboxEmpty:
+            her([.mailbox, .mailboxReceived], mailbox: .demo(letters: []))
+        case .herMailboxForwarded:
+            her([.mailbox, .mailboxReceived, .mailboxLetter(MailboxStore.demoForwardedId)])
+        case .herMailboxStranger:
+            her([.mailbox, .mailboxReceived, .mailboxLetter(MailboxStore.demoStrangerId)])
+        case .herMailboxSent:
+            her([.mailbox, .mailboxSent])
+        case .herMailboxLetterSent:
+            her([.mailbox, .mailboxSent, .mailboxLetter(MailboxStore.demoSentId)])
+        case .herMailboxSignature:
+            her([.mailbox, .mailboxSignature])
+        case .herMailboxReceiveOnly:
+            her([.mailbox], mailbox: .demo(sends: false))
+        case .herNoMailbox:
+            her([], mailbox: MailboxStore(gateway: ManageGateway(transport: NoTransport())))
         case .herName:
             her([.personalization, .name], personal: true)
         case .herModel:
@@ -224,13 +257,13 @@ public struct ManageDemoView: View {
         case .herBubbleColor:
             her([.personalization, .bubbleColor], personal: true)
         case .herFiles:
-            her([.files], files: ManageDemo.latestFiles())
+            her([.files], fileStore: ManageDemo.latestFilesStore())
         case .herDoneActions:
             her([.doneActions], fileStore: FileChangesDemo.store())
         case .herDoneActionsEmpty:
             her([.doneActions], doneActions: .demo([]))
         case .herDoneActionUndo:
-            her([.doneActions, .doneAction(DoneActionsStore.demoCalendarId)])
+            her([.doneActions, .doneAction(DoneActionsStore.demoReminderId)])
         case .herDoneActionTry:
             her([.doneActions, .doneAction(DoneActionsStore.demoIssueId)])
         case .herDoneActionSent:
@@ -254,15 +287,16 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = [], fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) -> some View {
         HerPage(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(allowances: allowances),
             quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
             timers: timers,
+            mailbox: mailbox,
             doneActions: doneActions,
             personal: personal ? ManageDemo.personalStore() : nil,
-            files: fileStore ?? OwnerFilesStore(files: files),
+            files: fileStore ?? OwnerFilesStore(files: []),
             gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown, skippedMessages: skippedMessages, memoryBackground: memoryBackground),
             memoryImport: memoryImport,
             listening: DemoListening(),
@@ -319,6 +353,7 @@ extension DoneActionsStore {
     static let demoTidyRunId = "run-tidy"
     static let demoMemoryUpdateId = "action-memory-update"
     static let demoFileId = "action-file"
+    static let demoReminderId = "action-call"
 
     static func demo(_ entries: [DoneAction] = demoEntries()) -> DoneActionsStore {
         let snapshot = DoneActionsSnapshot(entries: entries, holdSeconds: 10, holdChoices: [0, 5, 10, 20, 30], generatedAt: Date())
@@ -328,7 +363,9 @@ extension DoneActionsStore {
                 guard ids.contains(entry.entryId) else { return entry }
                 var next = entry
                 switch change {
-                case .undo: next.undo = .undone
+                case .undo:
+                    next.undo = .undone
+                    next.thing?.live.toggle()
                 case .withdraw:
                     next.undo = .none
                     next.state = .withdrawn
@@ -348,17 +385,96 @@ extension DoneActionsStore {
             return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day) ?? day
         }
         func detail(_ zh: String, _ en: String, _ ja: String) -> DoneAction.Detail { DoneAction.Detail(zh: zh, en: en, ja: ja) }
+        func same(_ text: String) -> DoneAction.Detail { DoneAction.Detail(zh: text, en: text, ja: text) }
+        func said(_ text: String) -> DoneAction.Reason { DoneAction.Reason(text: text, owner: true) }
+        let chat = detail("你在对话里说", "You said in the chat", "チャットであなたが言った")
+        let approved = detail("你点过同意", "You approved it", "あなたが承認しました")
+        let forget = DoneAction.UndoAction(label: detail("恢复这条记忆", "Restore this memory", "この記憶を戻す"), destructive: false, done: detail("已恢复这条记忆", "This memory was restored", "この記憶を戻しました"))
+        let forgotten = detail("作废的记忆", "Forgotten memory", "無効にした記憶")
+        func forgot(_ id: String, _ text: String) -> DoneAction {
+            DoneAction(entryId: id, threadId: "thread-main", tool: "memory_delete", detail: detail("作废一条记忆", "Forget a memory", "記憶を無効化"), state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 11, 44), settledAt: at(days: 0, 11, 44), runId: demoTidyRunId, name: forgotten, thing: DoneAction.Thing(text: same(text), live: false), source: DoneAction.Source(label: chat, at: at(days: 0, 11, 44)), reason: said("整理一下我的记忆"), undoAction: forget)
+        }
         return [
-            DoneAction(entryId: demoCalendarId, threadId: "thread-dinner", threadTitle: "帮我约山田周五吃饭", tool: "device_action", detail: detail("在日历加日程", "Add a calendar event", "カレンダーに予定を追加"), title: "在日历加了“和山田吃饭”", state: .done, undo: .available, basis: .approved, createdAt: at(days: 0, 10, 42), settledAt: at(days: 0, 10, 42)),
-            DoneAction(entryId: demoIssueId, threadId: "thread-crash", threadTitle: "把今天的崩溃记下来", tool: "connector_call", detail: detail("用连接的应用做事", "Use a connected app", "連携したアプリを使う"), title: "在 GitHub 建了 issue #214“登录页白屏”", state: .done, undo: .attempt, basis: .allowance, createdAt: at(days: 0, 9, 15), settledAt: at(days: 0, 9, 15)),
-            DoneAction(entryId: "action-forget-1", threadId: "thread-main", tool: "memory_delete", detail: detail("作废一条记忆", "Forget a memory", "記憶を無効化"), state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 11, 44), settledAt: at(days: 0, 11, 44), runId: demoTidyRunId, ask: "整理一下我的记忆", target: DoneAction.Target(text: "12 月 1 日下午三点考试"), basisNote: DoneAction.Detail(zh: "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。", en: "It only touches your own data, can be undone and goes to no one else, so it is done without asking.", ja: "あなた自身のデータだけを扱い、取り消せて、誰にも送らないため、確認せずに行います。")),
-            DoneAction(entryId: "action-forget-2", threadId: "thread-main", tool: "memory_delete", detail: detail("作废一条记忆", "Forget a memory", "記憶を無効化"), state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 11, 44), settledAt: at(days: 0, 11, 44), runId: demoTidyRunId, ask: "整理一下我的记忆", target: DoneAction.Target(text: "出门前提醒带伞"), basisNote: DoneAction.Detail(zh: "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。", en: "It only touches your own data, can be undone and goes to no one else, so it is done without asking.", ja: "あなた自身のデータだけを扱い、取り消せて、誰にも送らないため、確認せずに行います。")),
-            DoneAction(entryId: "action-forget-3", threadId: "thread-main", tool: "memory_delete", detail: detail("作废一条记忆", "Forget a memory", "記憶を無効化"), state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 11, 44), settledAt: at(days: 0, 11, 44), runId: demoTidyRunId, ask: "整理一下我的记忆", target: DoneAction.Target(text: "每天早上 7 点提醒起床"), basisNote: DoneAction.Detail(zh: "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。", en: "It only touches your own data, can be undone and goes to no one else, so it is done without asking.", ja: "あなた自身のデータだけを扱い、取り消せて、誰にも送らないため、確認せずに行います。")),
-            DoneAction(entryId: demoFileId, threadId: "thread-demo", threadTitle: "做个小游戏", tool: "bash", detail: detail("改了 sunflower-garden.html", "Changed sunflower-garden.html", "変更：sunflower-garden.html"), preview: "sunflower-garden.html", state: .done, undo: .available, basis: .policy, createdAt: at(days: 0, 9, 50), settledAt: at(days: 0, 9, 50), runId: "run-garden", ask: "把向日葵换成晶能塔，再加一个冰塔", file: DoneAction.FileLink(fileId: FileChangesDemo.gardenV3.fileId, change: .modified)),
-            DoneAction(entryId: demoMemoryUpdateId, threadId: "thread-move", threadTitle: "搬家的事", tool: "memory_update", detail: detail("改一条记忆", "Update a memory", "記憶を更新"), state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 8, 30), settledAt: at(days: 0, 8, 30), runId: "run-move", ask: "我下个月搬到东京", target: DoneAction.Target(text: "2027 年 1 月搬到东京", before: "12 月搬到东京"), basisNote: DoneAction.Detail(zh: "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。", en: "It only touches your own data, can be undone and goes to no one else, so it is done without asking.", ja: "あなた自身のデータだけを扱い、取り消せて、誰にも送らないため、確認せずに行います。")),
-            DoneAction(entryId: demoRuleId, threadId: "thread-mail-rules", threadTitle: "整理邮件提醒", tool: "owner_rule_set", detail: detail("立规则", "Set a rule", "ルールを決める"), title: "立了规则“扣款邮件一律提醒”", state: .done, undo: .changed, basis: .approved, createdAt: at(days: -1, 21, 7), settledAt: at(days: -1, 21, 7)),
-            DoneAction(entryId: "action-reminder", threadId: "thread-weekly", threadTitle: "周报", tool: "reminder_create", detail: detail("设提醒", "Set a reminder", "リマインダーを設定"), title: "设了提醒“交周报”", state: .done, undo: .undone, basis: .approved, createdAt: at(days: -1, 18, 20), settledAt: at(days: -1, 18, 20), undoneAt: at(days: -1, 18, 25)),
-            DoneAction(entryId: demoMailId, threadId: "thread-quote", threadTitle: "回田中的报价", tool: "mail_send", detail: detail("发邮件", "Send mail", "メールを送る"), title: "给田中发了信“报价单”", preview: "田中さん、お世話になっております。報価单を添付いたしました。", state: .done, undo: .none, basis: .approved, createdAt: at(days: -1, 11, 2), settledAt: at(days: -1, 11, 2)),
+            DoneAction(entryId: demoCalendarId, threadId: "thread-dinner", threadTitle: "帮我约山田周五吃饭", tool: "device_action", detail: detail("在日历加日程", "Add a calendar event", "カレンダーに予定を追加"), title: "在日历加了“和山田吃饭”", state: .done, undo: .available, basis: .approved, createdAt: at(days: 0, 10, 42), settledAt: at(days: 0, 10, 42), name: detail("设备操作", "Device action", "デバイス操作"), thing: DoneAction.Thing(text: same("在日历加了“和山田吃饭”")), source: DoneAction.Source(label: chat, at: at(days: 0, 10, 41)), reason: said("帮我约山田周五吃饭"), grant: approved, undoAction: DoneAction.UndoAction(label: detail("把设备改回去", "Change the device back", "デバイスを元に戻す"), destructive: false, done: detail("已把设备改回去", "The device was changed back", "デバイスを元に戻しました"))),
+            DoneAction(entryId: demoIssueId, threadId: "thread-crash", threadTitle: "把今天的崩溃记下来", tool: "connector_call", detail: detail("用连接的应用做事", "Use a connected app", "連携したアプリを使う"), title: "在 GitHub 建了 issue #214“登录页白屏”", state: .done, undo: .attempt, basis: .allowance, createdAt: at(days: 0, 9, 15), settledAt: at(days: 0, 9, 15), name: detail("应用操作", "App action", "アプリ操作"), thing: DoneAction.Thing(text: same("在 GitHub 建了 issue #214“登录页白屏”")), source: DoneAction.Source(label: chat, at: at(days: 0, 9, 14)), reason: said("把今天的崩溃记下来"), grant: detail("照“不用再问”里你给的授权", "Allowed in No More Asking", "「もう聞かない」で許可済み"), undoAction: DoneAction.UndoAction(label: detail("请 Himawari 试着撤回", "Ask Himawari to try undoing it", "Himawari に取り消しを試してもらう"), destructive: false, done: detail("交给 Himawari 了", "Handed to Himawari", "Himawari に頼みました"))),
+            forgot("action-forget-1", "12 月 1 日下午三点考试"),
+            forgot("action-forget-2", "出门前提醒带伞"),
+            forgot("action-forget-3", "每天早上 7 点提醒起床"),
+            DoneAction(entryId: demoReminderId, threadId: "thread-main", tool: "reminder_create", detail: detail("建提醒", "Set a reminder", "リマインダーを設定"), title: "建了提醒：给妈妈打电话", state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 1, 57), settledAt: at(days: 0, 1, 57), name: detail("提醒", "Reminder", "リマインダー"), thing: DoneAction.Thing(text: same("给妈妈打电话"), facts: [DoneAction.Fact(label: detail("提醒时间", "Remind at", "通知日時"), at: at(days: 0, 20))], open: DoneAction.Place(screen: "timer", id: "timer-call")), source: DoneAction.Source(label: detail("Himawari 回顾时自己做的", "Himawari did it while looking back", "Himawari が振り返りで行いました"), at: at(days: 0, 1, 57)), reason: DoneAction.Reason(text: "你昨天说今晚要打给妈妈，还没有提醒，所以设了一条今晚 20:00 的。", owner: false), undoAction: DoneAction.UndoAction(label: detail("删除这个提醒", "Delete this reminder", "このリマインダーを削除"), destructive: true, done: detail("已删除，到时不会再提醒你", "Deleted. You won't be reminded", "削除しました。通知されません"))),
+            DoneAction(entryId: demoFileId, threadId: "thread-demo", threadTitle: "做个小游戏", tool: "bash", detail: detail("改了 sunflower-garden.html", "Changed sunflower-garden.html", "変更：sunflower-garden.html"), preview: "sunflower-garden.html", state: .done, undo: .available, basis: .policy, createdAt: at(days: 0, 9, 50), settledAt: at(days: 0, 9, 50), runId: "run-garden", file: DoneAction.FileLink(fileId: FileChangesDemo.gardenV3.fileId, change: .modified), name: detail("文件", "File", "ファイル"), source: DoneAction.Source(label: chat, at: at(days: 0, 9, 49)), reason: said("把向日葵换成晶能塔，再加一个冰塔")),
+            DoneAction(entryId: demoMemoryUpdateId, threadId: "thread-move", threadTitle: "搬家的事", tool: "memory_update", detail: detail("改一条记忆", "Update a memory", "記憶を更新"), state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 8, 30), settledAt: at(days: 0, 8, 30), runId: "run-move", name: detail("改了的记忆", "Changed memory", "変更した記憶"), thing: DoneAction.Thing(text: same("2027 年 1 月搬到东京"), before: same("12 月搬到东京")), source: DoneAction.Source(label: chat, at: at(days: 0, 8, 29)), reason: said("我下个月搬到东京"), undoAction: DoneAction.UndoAction(label: detail("改回原来的样子", "Change it back", "元に戻す"), destructive: false, done: detail("已改回原来的样子", "Changed back", "元に戻しました"))),
+            DoneAction(entryId: demoRuleId, threadId: "thread-mail-rules", threadTitle: "整理邮件提醒", tool: "owner_rule_set", detail: detail("立规则", "Set a rule", "ルールを決める"), title: "立了规则“扣款邮件一律提醒”", state: .done, undo: .changed, basis: .approved, createdAt: at(days: -1, 21, 7), settledAt: at(days: -1, 21, 7), name: detail("规则", "Rule", "ルール"), thing: DoneAction.Thing(text: same("扣款邮件一律提醒")), source: DoneAction.Source(label: chat, at: at(days: -1, 21, 6)), reason: said("以后扣款的邮件都提醒我"), grant: approved),
+            DoneAction(entryId: "action-reminder", threadId: "thread-weekly", threadTitle: "周报", tool: "reminder_create", detail: detail("设提醒", "Set a reminder", "リマインダーを設定"), title: "设了提醒“交周报”", state: .done, undo: .undone, basis: .approved, createdAt: at(days: -1, 18, 20), settledAt: at(days: -1, 18, 20), undoneAt: at(days: -1, 18, 25), name: detail("提醒", "Reminder", "リマインダー"), thing: DoneAction.Thing(text: same("交周报"), facts: [DoneAction.Fact(label: detail("提醒时间", "Remind at", "通知日時"), at: at(days: 3, 17))], live: false), source: DoneAction.Source(label: chat, at: at(days: -1, 18, 19)), reason: said("周五下午五点提醒我交周报"), grant: approved, undoAction: DoneAction.UndoAction(label: detail("删除这个提醒", "Delete this reminder", "このリマインダーを削除"), destructive: true, done: detail("已删除，到时不会再提醒你", "Deleted. You won't be reminded", "削除しました。通知されません"))),
+            DoneAction(entryId: demoMailId, threadId: "thread-quote", threadTitle: "回田中的报价", tool: "mail_send", detail: detail("发邮件", "Send mail", "メールを送る"), title: "给田中发了信“报价单”", preview: "田中さん、お世話になっております。報価单を添付いたしました。", state: .done, undo: .none, basis: .approved, createdAt: at(days: -1, 11, 2), settledAt: at(days: -1, 11, 2), name: detail("发出的邮件", "Sent mail", "送ったメール"), thing: DoneAction.Thing(text: same("田中さん、お世話になっております。報価单を添付いたしました。"), facts: [DoneAction.Fact(label: detail("收件人", "To", "宛先"), value: same("田中")), DoneAction.Fact(label: detail("主题", "Subject", "件名"), value: same("报价单"))]), source: DoneAction.Source(label: chat, at: at(days: -1, 11, 1)), reason: said("把报价单回给田中"), grant: approved),
+        ]
+    }
+}
+
+@MainActor
+private final class MailboxDemoServer {
+    var mailbox: Mailbox
+
+    init(mailbox: Mailbox) {
+        self.mailbox = mailbox
+    }
+}
+
+extension MailboxStore {
+    static let demoForwardedId = "mail-forwarded"
+    static let demoStrangerId = "mail-stranger"
+    static let demoSentId = "mail-sent"
+
+    static func demo(paused: Bool = false, letters: [MailboxLetter] = demoLetters(), sends: Bool = true) -> MailboxStore {
+        let shown = MailboxDemoServer(mailbox: Mailbox(
+            address: "himawari@example.com",
+            paused: paused,
+            domain: "example.com",
+            domainExpiresAt: Calendar.current.date(byAdding: .month, value: 9, to: Date()),
+            ownerMailboxes: [Mailbox.OwnerMailbox(address: "andy@example.org")],
+            signature: sends ? demoSignature("Andy") : nil
+        ))
+        return MailboxStore(
+            backend: MailboxBackend(
+                mailbox: { shown.mailbox },
+                mails: { direction, _ in MailboxMails(mails: letters.map(\.mail).filter { ($0.sender == .himawari) == (direction == .sent) }, more: nil) },
+                letter: { mailId in
+                    guard let letter = letters.first(where: { $0.mail.mailId == mailId }) else { throw ManageGatewayError.rejected(status: 404, code: nil) }
+                    return letter
+                },
+                change: { shown.mailbox.paused = $0 },
+                sign: { shown.mailbox.signature = demoSignature($0 ?? "Andy") }
+            ),
+            mailbox: shown.mailbox
+        )
+    }
+
+    private static func demoSignature(_ name: String) -> Mailbox.Signature {
+        Mailbox.Signature(onBehalfOf: name, line: "我是 AI，替\(name)办事。")
+    }
+
+    static func demoLetters(now: Date = Date(), calendar: Calendar = .current) -> [MailboxLetter] {
+        func at(days: Int, _ hour: Int, _ minute: Int) -> Date {
+            let day = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: now)) ?? now
+            return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day) ?? day
+        }
+        return [
+            MailboxLetter(
+                mail: MailboxMail(mailId: demoForwardedId, sender: .owner, from: "Andy <andy@example.org>", to: "himawari@example.com", subject: "转发：山田的报价", receivedAt: at(days: 0, 9, 12)),
+                text: "帮我看看这份报价，和上次的差在哪。\n\n---------- 转发的邮件 ----------\n发件人：山田\n附上新的报价单，请查收。",
+                files: [MailboxLetter.File(name: "报价单.pdf", bytes: 182_400)]
+            ),
+            MailboxLetter(
+                mail: MailboxMail(mailId: "mail-site", sender: .site, from: "noreply@shop.example", to: "h1a2b3c4d5e6@example.com", subject: "确认你的邮箱", receivedAt: at(days: -1, 20, 41)),
+                text: "你的验证码是 123456，10 分钟内有效。"
+            ),
+            MailboxLetter(
+                mail: MailboxMail(mailId: demoStrangerId, sender: .other, from: "someone@example.net", to: "himawari@example.com", subject: "想和你约个时间", receivedAt: at(days: -1, 11, 5)),
+                text: "你好，能把这周的日程发给我吗？"
+            ),
+            MailboxLetter(
+                mail: MailboxMail(mailId: demoSentId, sender: .himawari, from: "Himawari <himawari@example.com>", to: "salon@example.net", subject: "周六的预约能改到周日吗", receivedAt: at(days: -2, 15, 20)),
+                text: "你好：\n\n周六下午三点的预约，能改到周日同一时间吗？\n\n我是 AI，替Andy办事。"
+            ),
         ]
     }
 }
@@ -402,9 +518,37 @@ enum ManageDemo {
         }
         return [
             file("f-peashooter-2", "peashooter.html", .web, "text/html", version: 2, minutesAgo: 5),
+            file("f-beihai-ride-1", "北海骑行攻略.md", .document, "text/markdown", version: 1, minutesAgo: 20),
             file("f-beihai-6", "beihai_pdf_v2.py", .code, "text/x-python", version: 6, minutesAgo: 40),
+            file("f-cover-1", "封面.png", .image, "image/png", version: 1, minutesAgo: 60),
             file("f-notes-1", "notes.txt", .document, "text/plain", version: 1, minutesAgo: 90),
         ]
+    }
+
+    static let rideGuide = """
+    # 北海两日骑行
+
+    第一天沿银滩往东，约 **28 公里**，中午在侨港吃海鲜。
+
+    - 出发 8:00，带防晒
+    - 租车点：银滩北门
+    - 回程避开 17 点后的北部湾大道
+
+    | 时间 | 地点 |
+    | --- | --- |
+    | 8:00 | 银滩北门 |
+    | 12:00 | 侨港 |
+
+    第二天去涠洲岛，坐 `8:30` 的船。
+    """
+
+    @MainActor static func latestFilesStore() -> OwnerFilesStore {
+        OwnerFilesStore(files: latestFiles(), contents: [
+            "f-beihai-ride-1": Data(rideGuide.utf8),
+            "f-peashooter-2": Data("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>豌豆射手</title></head><body><h1>豌豆射手</h1><p>点草地种下一棵。</p></body></html>".utf8),
+            "f-cover-1": FileChangesDemo.picture(sun: true),
+            "f-notes-1": Data("周五前把骑行路线发给大家。\n".utf8),
+        ])
     }
 
     static let phoneId = "dev_demoPhone000000000000"
@@ -927,6 +1071,10 @@ public enum FileChangesDemo {
         return OwnerFilesStore(files: [pvz], contents: [pvz.fileId: Data(heldLines.joined(separator: "\n").utf8)], held: [heldApprovalId: held])
     }
 
+    public static func noteDoneActions() -> DoneActionsStore {
+        DoneActionsStore.demo()
+    }
+
     public static func store() -> OwnerFilesStore {
         let v3 = page(3)
         let v2 = page(2)
@@ -954,7 +1102,7 @@ public enum FileChangesDemo {
         )
     }
 
-    private static func picture(sun: Bool) -> Data {
+    static func picture(sun: Bool) -> Data {
         let view = Circle()
             .fill(sun ? DesignTokens.Colors.muted.color : DesignTokens.Colors.success.color)
             .padding(DesignTokens.Size.pagePaddingX * (sun ? 2 : 5))

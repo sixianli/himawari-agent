@@ -8,13 +8,13 @@ import {
   rename,
   rm,
   stat,
-  statfs,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { DockerCommandResult } from "../execution-backend/docker-command.ts";
 import type { ComputerDisk } from "./disk.ts";
+import { isMountpoint } from "./disk-room.ts";
 
 const run = promisify(execFile);
 
@@ -23,7 +23,6 @@ const HOME_DIRECTORY = "home";
 const TEMPORARY_DIRECTORY = "tmp";
 const SYSTEM_DIRECTORY = "system";
 const SYSTEM_VOLUME_PREFIX = "himawari-computer-system";
-const BLOCK_BYTES = 512;
 
 export interface ProjectSystem {
   readonly image: string;
@@ -141,14 +140,6 @@ export async function dropUnusedProjectSystems(input: {
   return dropped;
 }
 
-async function mountedOver(directory: string): Promise<boolean> {
-  const [self, parent] = await Promise.all([
-    stat(directory).catch(() => null),
-    stat(path.dirname(directory)).catch(() => null),
-  ]);
-  return self !== null && parent !== null && self.dev !== parent.dev;
-}
-
 const viewRoot = (disk: ComputerDisk) => path.join(path.dirname(disk.home), SYSTEM_DIRECTORY);
 
 export async function mountProjectSystem(input: {
@@ -163,7 +154,7 @@ export async function mountProjectSystem(input: {
     if (!lower) throw new Error(`PROJECT_SYSTEM_INCOMPLETE: ${name}`);
     const view = path.join(viewRoot(disk), name);
     await mkdir(view, { recursive: true, mode: 0o755 });
-    if (!(await mountedOver(view))) {
+    if (!(await isMountpoint(view))) {
       const layer = path.join(disk.home, SYSTEM_DIRECTORY, name);
       const upper = path.join(layer, "upper");
       const work = path.join(layer, "work");
@@ -205,7 +196,7 @@ export function projectHome(disk: ComputerDisk): string {
 export async function unmountProjectSystem(disk: ComputerDisk, timeoutMs: number): Promise<void> {
   for (const name of PROJECT_SYSTEM_DIRECTORIES) {
     const view = path.join(viewRoot(disk), name);
-    if (await mountedOver(view)) await run("umount", [view], { timeout: timeoutMs });
+    if (await isMountpoint(view)) await run("umount", [view], { timeout: timeoutMs });
   }
 }
 
@@ -232,20 +223,7 @@ export async function copyDisk(source: string, target: string, timeoutMs: number
   });
 }
 
-export async function diskRoomBytes(stateDirectory: string): Promise<number> {
-  await mkdir(stateDirectory, { recursive: true, mode: 0o700 });
-  const disk = await statfs(stateDirectory);
-  let promised = 0;
-  const computers = path.join(stateDirectory, "computers");
-  for (const key of await readdir(computers).catch(() => [] as string[]))
-    for (const name of ["disk.img", "drafts.img"]) {
-      const image = await stat(path.join(computers, key, name)).catch(() => null);
-      if (image) promised += Math.max(0, image.size - image.blocks * BLOCK_BYTES);
-    }
-  return disk.bavail * disk.bsize - promised;
-}
-
 export async function thawProjectDisk(disk: ComputerDisk, timeoutMs: number): Promise<void> {
-  if (await mountedOver(disk.home))
+  if (await isMountpoint(disk.home))
     await run("fsfreeze", ["--unfreeze", disk.home], { timeout: timeoutMs }).catch(() => undefined);
 }

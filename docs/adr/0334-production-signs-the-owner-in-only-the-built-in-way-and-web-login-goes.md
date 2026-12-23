@@ -90,11 +90,11 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 - **内置登录原来要求有密码账号才能启动。** 启动时检查身份是否就绪，内置分支读的是网页密码账号（[built-in-identity.ts](https://github.com/sixianli/himawari-agent/blob/409377c44c6792ea22e4f23ac90e7f4b2ea914ec/packages/platform-node/src/built-in-identity.ts) 的 `assertReady`）。生产没有密码账号，直接切过去会启动失败、上线退回。第 1 步因此让内置登录的配置可以只写 `recentAuthentication`：这时不注册网页登录地址、不要求密码账号。会话时长和 `csrf` 三个键要么都写要么都不写，第 2 步删掉写的那种。
 - **换后的配置形状。** `identity` 只剩 `{kind: "built-in", recentAuthentication}`；对话搜索密钥那条密钥条目的 `purpose` 从 `identity-csrf` 改成 `thread-search`，条目名字和密钥文件不动，所以索引不重建；首次绑定用的密钥条目删掉，密钥文件留在机器上。第 2 步要拒绝的键在前提 7 的基础上，多了 `identity` 里原来的会话时长和 `csrf`。
 - **演练和计划的差别。** 计划写的是“在上线演练里用生产形状的 Cloudflare 配置加一台已配对设备演一遍”。上线演练先装旧版本再升级，而旧版本用 Cloudflare 配置启动时要去 Cloudflare 取公钥清单，演练机上没有 Cloudflare Access，旧版本起不来。所以分成三处验证：
-  1. 配置变换在上线包的样本检查（`verify-switch-config-fixtures.py`）里用生产的 Cloudflare 形状算一遍，Python 和 Node 两份逐字节一致。
+  1. 配置变换在上线包的样本检查（`verify-fixtures.mjs`）里用生产的 Cloudflare 形状算一遍，和预期逐项一致。
   2. 已配对设备不掉线由组合层测试证明：先用 Cloudflare 形状登录两台设备，再换成内置形状重开，设备照常读取和做确认过的操作。
   3. 上线演练照常跑，验证新版本在换后的形状下、没有密码账号时能起来。
 - **设置码计数。** 新表 `sign_in_setup_code_attempts`，每个主人和 Agent 一行，存连续输错次数和锁到几点，输对就删行。
-- **第 2 步删了什么。** 服务端：Cloudflare 令牌校验和身份查询、网页 cookie 会话和 CSRF、首次绑定地址、网页密码账号和它的管理命令 `himawari account`、网页版 Gmail 授权入口（只留 App 授权回调）、Cloudflare 服务令牌的两条密钥用途检查；绑定表的读写函数一起删，`owner_identity_bindings` 和 `built_in_*` 几张表留着，删表另问 Andy（决定 9）。App：扫码配对、配对码解析、配对号码和 Cloudflare 服务令牌，存在钥匙串里的旧登录记录多出的令牌字段读时直接忽略，所以已登录的设备不用重登。首装脚本不再搬旧绑定行。`jose`（解 Cloudflare 令牌的库）从 `platform-node` 的依赖里拿掉，只剩网页推送测试用，挪到根目录的开发依赖。
+- **第 2 步删了什么。** 服务端：Cloudflare 令牌校验和身份查询、网页 cookie 会话和 CSRF、首次绑定地址、网页密码账号和它的管理命令 `himawari account`、网页版 Gmail 授权入口（只留 App 授权回调）、Cloudflare 服务令牌的两条密钥用途检查；绑定表的读写函数一起删，`owner_identity_bindings` 和 `built_in_*` 几张表先留着（决定 9）：Andy 12-22 同意删，等停用它们的版本上线后，由后一个迁移删掉（上线时新旧两个版本会同时用一个库，[ADR 0351](0351-deploys-hand-over-to-the-new-version-without-the-app-noticing.md) 决定 4）。App：扫码配对、配对码解析、配对号码和 Cloudflare 服务令牌，存在钥匙串里的旧登录记录多出的令牌字段读时直接忽略，所以已登录的设备不用重登。首装脚本不再搬旧绑定行。`jose`（解 Cloudflare 令牌的库）从 `platform-node` 的依赖里拿掉；网页推送删掉后根目录也不再直接依赖它。
 - **严格配置的样子。** `http` 只认 `listenHost`、`listenPort`、`maximumBodyBytes`、`heartbeatMilliseconds`；`identity` 只认 `kind: "built-in"` 和 `recentAuthentication`；`memory` 不再认 `adapter`；必须正好一条 `purpose` 是 `thread-search` 的密钥条目。前提 7 的键和会话时长、`csrf` 都按未知字段拒绝，测试在 `packages/platform-node/test/startup-configuration.unit.test.ts`。
 - **上线包的配置变换留着。** 它对已经是内置形状的配置什么都不改（重复运行结果相同），而回滚到第 1 步之前的版本时上线包整份恢复旧配置，所以留着不影响任何一边；等回滚窗口里不再有 Cloudflare 形状的版本时再删。
 - **第 1 步“设备不掉线”的组合层测试随 Cloudflare 分支删掉。** 它要先用 Cloudflare 形状登录，这条路已经没有了。生产上第 1 步在 2026-12-16 09:47 JST 上线后，App 用设备签名打开事件流 18 次、全部成功（production-ops diagnose 运行 49699981887 的 `device.stream_opened`），已登录的设备没有掉线。

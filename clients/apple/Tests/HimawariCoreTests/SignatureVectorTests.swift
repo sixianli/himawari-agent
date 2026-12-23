@@ -26,7 +26,6 @@ struct SignatureVectors: Decodable {
 
     let device: Key
     let confirm: Key
-    let pairingNumber: String
     let cases: [Case]
 
     static func load() throws -> SignatureVectors {

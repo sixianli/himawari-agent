@@ -197,6 +197,27 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
     public var imageSequence: Int? = nil
     public var browser: BrowserProfile? = nil
     public var tool: String? = nil
+    public var place: BrowserPlace? = nil
+    public var titleOnOwnerMac: String? = nil
+
+    public var isOnOwnerMac: Bool { place == .ownerMac }
+
+    public var watchableBrowser: BrowserProfile? {
+        switch (browser, place) {
+        case (_, .ownerMac), (.owner, nil): nil
+        case (let browser, _): browser
+        }
+    }
+}
+
+public enum BrowserPlace: String, Sendable, Equatable {
+    case ownerMac = "mac_chrome"
+    case ownComputer = "own_computer"
+
+    static let recordPrefix = "runtime.tool_place."
+    static let titleRecordName = "runtime.tool_title.mac_chrome"
+
+    public var recordName: String { Self.recordPrefix + rawValue }
 }
 
 public struct RunFailure: Sendable, Equatable {
@@ -253,6 +274,14 @@ public enum ProcessLine: Sendable, Equatable {
         return modelActivity(of: latest)
     }
 
+    public var watchableBrowser: BrowserProfile? {
+        switch self {
+        case let .working(current, _): current.phase == .started ? current.watchableBrowser : nil
+        case let .waiting(step): step.watchableBrowser
+        default: nil
+        }
+    }
+
     public static func startedAt(records: [ExecutionRecord]) -> Date? {
         records.map(\.occurredAt).min()
     }
@@ -270,6 +299,16 @@ public enum ProcessLine: Sendable, Equatable {
         var images: [String: Int] = [:]
         for record in records where record.kind == .status && record.name == imageRecordName {
             images[record.itemId] = max(images[record.itemId] ?? 0, record.sequence)
+        }
+        var places: [String: (sequence: Int, place: BrowserPlace)] = [:]
+        var macTitles: [String: String] = [:]
+        for record in records where record.kind == .status {
+            if record.name == BrowserPlace.titleRecordName { macTitles[record.itemId] = Self.present(record.text) }
+            guard record.name.hasPrefix(BrowserPlace.recordPrefix),
+                  let place = BrowserPlace(rawValue: String(record.name.dropFirst(BrowserPlace.recordPrefix.count))),
+                  (places[record.itemId]?.sequence ?? 0) <= record.sequence
+            else { continue }
+            places[record.itemId] = (record.sequence, place)
         }
         for record in records.sorted(by: { $0.sequence < $1.sequence }) where record.kind == .tool || record.kind == .unrecognized {
             if latest[record.itemId] == nil {
@@ -308,7 +347,9 @@ public enum ProcessLine: Sendable, Equatable {
                 output: last.output,
                 imageSequence: images[itemId],
                 browser: last.name == Self.browserToolName ? Self.browserProfile(input: last.input) : nil,
-                tool: last.kind == .tool ? last.name : nil
+                tool: last.kind == .tool ? last.name : nil,
+                place: places[itemId]?.place,
+                titleOnOwnerMac: macTitles[itemId]
             )
         }
     }
@@ -358,7 +399,7 @@ public enum ProcessLine: Sendable, Equatable {
         if let latest = sorted.last, latest.phase == .waiting, latest.kind == .tool || latest.kind == .status {
             let step = (latest.kind == .tool ? steps.first(where: { $0.id == latest.itemId }) : steps.last)
                 ?? ProcessStep(id: latest.itemId, title: Self.present(latest.activity) ?? "", icon: ProcessIcon.chosen(latest.activityIcon), phase: .waiting, startedAt: latest.occurredAt, endedAt: latest.occurredAt)
-            return .waiting(ProcessStep(id: step.id, title: step.title, icon: step.icon, phase: .waiting, startedAt: step.startedAt, endedAt: latest.occurredAt, browser: step.browser))
+            return .waiting(ProcessStep(id: step.id, title: step.title, icon: step.icon, phase: .waiting, startedAt: step.startedAt, endedAt: latest.occurredAt, browser: step.browser, place: step.place, titleOnOwnerMac: step.titleOnOwnerMac))
         }
         if runStatus == "awaiting_approval" {
             let at = sorted.last?.occurredAt ?? Date()
@@ -404,6 +445,11 @@ public extension ProcessLine {
     public var showsInTranscript: Bool {
         if case .finished = self { return false }
         return true
+    }
+
+    public var stoppedInBrowser: ProcessStep? {
+        guard case let .stopped(steps, _) = self, let last = steps.last, last.browser != nil, !last.title.isEmpty else { return nil }
+        return last
     }
 
     public var finishedSteps: [ProcessStep]? {

@@ -24,7 +24,7 @@ import {
   isComputerTool,
   type ProductionDraftSettled,
 } from "./production-computer-tools.js";
-import { conflictNote, heldNote } from "./production-file-changes.js";
+import { conflictNote, heldNote, newsNote } from "./production-file-changes.js";
 import {
   approvalCardExpiry,
   executionBound,
@@ -33,6 +33,7 @@ import {
   type WorkflowAuthority,
 } from "./production-file-read-workflow.js";
 import { stageTiming } from "./production-stage-timing.js";
+import { withKeptPath } from "./web-tool-run.js";
 
 type Tool =
   | "read"
@@ -58,7 +59,7 @@ const hash = (value: unknown) =>
 function stableCall(call: RuntimeToolInvocation, authority?: WorkflowAuthority) {
   if (!call.context) throw new Error("CODING_CONTEXT_UNAVAILABLE");
   const { executionLease, continuationRef: _continuation, ...context } = call.context;
-  const { executionDeadlineAt: _deadline, ...stable } = call;
+  const { executionDeadlineAt: _deadline, toolBatchRef: _batch, ...stable } = call;
   return {
     ...stable,
     context: {
@@ -412,14 +413,21 @@ export async function executeProductionCodingRequest(
     }
     if (await ctx.load("computer-dispatched")) {
       const changes = await settleChanges(services, ctx, call, tool);
+      const unsaved = changes ? conflictNote(changes) : null;
+      const news = await tellNews(services, ctx, call, changes);
       const unknown: RuntimeToolSettledResult = {
         dispatchState: "possibly_sent",
         outcome: "result_unknown",
         resultRef: null,
         errorCode: "COMPUTER_RESULT_UNKNOWN",
         externalActionId: null,
-        modelContent:
+        modelContent: [
+          unsaved,
+          news,
           "这次工具调用已经发到你的电脑里，但服务中途重启，没拿到结果，不知道有没有执行完。没有自动重做；需要的话先检查现状再决定。",
+        ]
+          .filter((line) => line !== null)
+          .join("\n\n"),
       };
       await ctx.save("computer-result", unknown);
       await recordFileChanges(services, ctx, call, binding.threadId, grant, tool, changes);
@@ -446,6 +454,10 @@ export async function executeProductionCodingRequest(
       runId: call.runId,
       tool,
       toolCallId: call.toolCallId,
+      heard:
+        call.toolBatchRef === undefined || ctx.movedToBackground?.()
+          ? []
+          : (services.computer.files?.heardBefore(call.runId, call.toolBatchRef) ?? []),
       hostId: binding.hostId,
       grant,
       parameters: args,
@@ -456,20 +468,29 @@ export async function executeProductionCodingRequest(
     });
     await active();
     const changes = await settleChanges(services, ctx, call, tool);
-    const note =
+    const unsaved = changes ? conflictNote(changes) : null;
+    const news = await tellNews(services, ctx, call, changes);
+    const saveError =
       changes === null
-        ? draftFailureNote
-        : [conflictNote(changes ?? EMPTY_SETTLE), heldNote(changes ?? EMPTY_SETTLE)]
-            .filter((line) => line !== null)
-            .join("\n\n") || null;
+        ? "COMPUTER_DRAFT_FAILED"
+        : unsaved === null
+          ? null
+          : "COMPUTER_FILES_NOT_SAVED";
     const settled: RuntimeToolSettledResult = {
       dispatchState: "accepted",
       executionTiming: { startedAt, endedAt: ctx.now() },
-      outcome: executed.isError || changes === null ? "failed" : "succeeded",
+      outcome: executed.isError || saveError !== null ? "failed" : "succeeded",
       resultRef: null,
-      errorCode: changes === null ? "COMPUTER_DRAFT_FAILED" : executed.errorCode,
+      errorCode: saveError ?? executed.errorCode,
       externalActionId: null,
-      modelContent: note ? `${executed.modelContent}\n\n${note}` : executed.modelContent,
+      modelContent: [
+        unsaved,
+        news,
+        executed.modelContent,
+        changes === null ? draftFailureNote : changes ? heldNote(changes) : null,
+      ]
+        .filter((part) => part !== null)
+        .join("\n\n"),
     };
     await ctx.save("computer-result", settled);
     await recordFileChanges(services, ctx, call, binding.threadId, grant, tool, changes);
@@ -489,9 +510,10 @@ export async function executeProductionCodingRequest(
     if (previous) return previous;
     const hit = memory && memoryKey ? memory.cached(memoryKey) : undefined;
     if (hit) {
+      const current = await withKeptFile(services, hit);
       await active();
-      await ctx.save("host-result", hit);
-      return hit;
+      await ctx.save("host-result", current);
+      return current;
     }
     if (!(await commitDispatch(services, permission, intent.id)))
       return failed("AUTHORIZATION_COMMIT_FAILED");
@@ -518,14 +540,23 @@ export async function executeProductionCodingRequest(
       memory.observe(providers, settled);
       memory.remember(memoryKey, tool as "web_search" | "web_fetch", settled);
     }
-    await ctx.save("host-result", settled);
-    return settled;
+    const current = await withKeptFile(services, settled);
+    await ctx.save("host-result", current);
+    return current;
   }
   return failed(tool === "web_search" ? "WEB_SEARCH_UNAVAILABLE" : "WEB_FETCH_UNAVAILABLE");
 }
 
+async function withKeptFile(
+  services: ProductionFileReadServices,
+  result: RuntimeToolSettledResult,
+): Promise<RuntimeToolSettledResult> {
+  const { keptFile } = services;
+  if (!keptFile || result.outcome !== "succeeded") return result;
+  return { ...result, modelContent: await withKeptPath(result.modelContent, keptFile) };
+}
+
 const CHANGING_TOOLS: ReadonlySet<string> = new Set(["write", "edit", "bash"]);
-const EMPTY_SETTLE: ProductionDraftSettled = { changes: [], truncated: false, pendingUntil: null };
 const draftFailureNote =
   "这次改动还在这一轮的草稿里，没能收进真文件（COMPUTER_DRAFT_FAILED）。先别当它已经改好；可以再试一次，或者告诉用户。";
 
@@ -549,6 +580,37 @@ async function settleChanges(
     console.error(
       JSON.stringify({
         event: "computer.draft_settle_failed",
+        runId: call.runId,
+        toolCallId: call.toolCallId,
+        code: error instanceof Error ? error.message : "COMPUTER_DRAFT_FAILED",
+        at: ctx.now(),
+      }),
+    );
+    return null;
+  }
+}
+
+async function tellNews(
+  services: ProductionFileReadServices,
+  ctx: FileReadExecutionContext,
+  call: RuntimeToolInvocation,
+  settled: ProductionDraftSettled | null | undefined,
+): Promise<string | null> {
+  const files = services.computer?.files;
+  if (!files || ctx.answerNow?.() === false) return null;
+  try {
+    return newsNote(
+      await files.tell({
+        ownerId: ctx.ownerId,
+        runId: call.runId,
+        batch: call.toolBatchRef ?? call.toolCallId,
+        ...(settled ? { settled } : {}),
+      }),
+    );
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        event: "computer.draft_news_failed",
         runId: call.runId,
         toolCallId: call.toolCallId,
         code: error instanceof Error ? error.message : "COMPUTER_DRAFT_FAILED",

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { PromptEntry } from "@himawari-agent/prompt-catalog";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
+import { browserToolDescriptors } from "../src/production-browser-tools.js";
 import { managedTaskDescriptors } from "../src/production-managed-tasks.js";
 import { reminderSchedule } from "../src/production-memory-candidates.js";
 import { HIMAWARI_IDENTITY, runCapabilityNotice } from "../src/production-run-policy.js";
@@ -65,9 +66,7 @@ const FORBIDDEN_WORDS: readonly (readonly [
   ["筛掉", /筛掉/u],
 ];
 
-const FORBIDDEN_WORD_EXCEPTIONS: Readonly<Record<string, string>> = {
-  "review.typesafe-questions": "外部服务 TypeSafe 的英文问题，背后模型没核实，Andy 定暂不动",
-};
+const FORBIDDEN_WORD_EXCEPTIONS: Readonly<Record<string, string>> = {};
 
 const EMPHASIS_WORDS = ["必须", "一律", "务必", "严格", "MUST", "CRITICAL"];
 
@@ -561,6 +560,23 @@ describe("[PROMPT-WORDING] the approval board names the waiting person as 用户
   it("tells the model to say it is waiting for 用户 to approve, not for 他", () => {
     expect(catalog.APPROVAL_BOARD_HEADER.text).toContain("用户问起时照实说在等用户点同意");
   });
+
+  it("[ADR-0383] tells the model to change a waiting card with an action and a field the browser tool really takes", () => {
+    const told = /用 browser 的 (\w+) 发一张新卡，card 里 (\w+) 写 true/u.exec(
+      catalog.APPROVAL_BOARD_HEADER.text,
+    );
+    expect(told?.slice(1)).toEqual(["submit", "replaces"]);
+    expect(browserToolDescriptors()).toMatchObject([
+      {
+        parameters: {
+          properties: {
+            action: { enum: expect.arrayContaining(["submit"]) },
+            card: { properties: { replaces: { type: "boolean" } } },
+          },
+        },
+      },
+    ]);
+  });
 });
 
 describe("[PROMPT-TOOL-NAMES] identity prompts name only tools that every such run is offered", () => {
@@ -583,11 +599,21 @@ describe("[PROMPT-TOOL-NAMES] identity prompts name only tools that every such r
   });
 });
 
-describe("[PROMPT-WORDING] multi-step work starts with one sentence about the plan", () => {
-  const preamble = "在第一次调工具的那次回复里，先用一句话告诉用户你打算怎么做";
+describe("[PROMPT-WORDING] [ADR-0390] a reply that has to look something up starts with one sentence", () => {
+  const preamble = "就在第一次调工具的那次回复里，先用一句短话告诉用户你去做什么";
 
   it("asks the main thread to say what it is about to do before its first tool call", () => {
     expect(HIMAWARI_IDENTITY).toContain(preamble);
+  });
+
+  it("REVERSE: no longer tells it to stay quiet for one or two lookups", () => {
+    expect(HIMAWARI_IDENTITY).not.toContain("不加这句");
+    expect(HIMAWARI_IDENTITY).toContain("一两次查询就能答的也一样");
+  });
+
+  it("keeps it out of rounds that need no sentence", () => {
+    expect(HIMAWARI_IDENTITY).toContain("不用查就能答的");
+    expect(HIMAWARI_IDENTITY).toContain("被外来的事叫醒");
   });
 
   it("keeps it out of a subthread, which does not talk to the user", () => {

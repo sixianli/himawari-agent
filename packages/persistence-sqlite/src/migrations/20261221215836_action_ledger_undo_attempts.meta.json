@@ -1,0 +1,4 @@
+{
+  "alters": ["action_ledger_undo_of_index"],
+  "retires": ["action_ledger(agent_id,owner_id,undo_of)"]
+}

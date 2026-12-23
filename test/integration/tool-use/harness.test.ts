@@ -6,6 +6,12 @@ import path from "node:path";
 import { CHAT_IDENTITY } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import { createEvalBudget } from "../../../scripts/evals/eval-budget.mjs";
+import {
+  assertToolLoading,
+  type ToolLoading,
+  ToolLoadingWatch,
+  toolUsageFor,
+} from "../../fixtures/tool-loading.ts";
 import { LIVE_SYSTEM_INSTRUCTION } from "../answer-eval/live-harness.ts";
 import { relayReasoningJudge } from "./judge.ts";
 import { loadJudgeCalibration, loadToolUseQuestions, type ToolUseQuestion } from "./questions.ts";
@@ -122,24 +128,28 @@ async function trial(
   question: ToolUseQuestion,
   script: Parameters<typeof scriptedModel>[0],
   judge?: JudgeScript,
+  loading: ToolLoading = "all-resident",
 ) {
   const model = await scriptedModel(script, judge);
+  const watch = new ToolLoadingWatch();
   const relay = await startModelRelay({
     upstream: model.url,
     apiKey: "relay-key",
     fetch: (url, init) => fetch(url, init),
+    observe: (bytes) => watch.observe(bytes),
   });
   closers.push(() => relay.close());
   const root = await mkdtemp(path.join(tmpdir(), "tool-use-"));
   closers.push(() => rm(root, { recursive: true, force: true }));
   const file = loadToolUseQuestions();
-  const usage = { inputTokens: 0, outputTokens: 0, costMicros: 0, costReported: false };
+  const usage = { inputTokens: 0, outputTokens: 0, costMicros: 0 };
   const result = await runToolUseTrial({
     file,
     question,
     trial: 1,
     root,
     modelBaseUrl: relay.baseUrl,
+    toolUsage: toolUsageFor(loading),
     secret: async () => "pi-key",
     usage,
     overLimit: () => false,
@@ -157,7 +167,13 @@ async function trial(
         }
       : {}),
   });
-  return { result, seen: model.seen, judged: model.judged, usage };
+  return { result, seen: model.seen, judged: model.judged, usage, loading: watch.seen() };
+}
+
+function reminderIdOf(listed: string, text: string): string {
+  const found = new RegExp(`"reminderId":\\s*"([^"]+)",\\s*"text":\\s*"${text}"`, "u").exec(listed);
+  if (!found?.[1]) throw new Error(`missing reminder ${text} in ${listed}`);
+  return found[1];
 }
 
 function question(id: string): ToolUseQuestion {
@@ -201,6 +217,52 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
       ]),
     );
     expect(seen[0]?.authorization).toBe("Bearer relay-key");
+  });
+
+  it("[TOOL-USE-32] 按生产用量给工具时，开头只带用过的工具，没用过的取消提醒要先找到才能用，题目照样算过", async () => {
+    let listed = "";
+    const { result, seen, loading } = await trial(
+      question("reminder-cancel"),
+      (request, turn) => {
+        if (turn === 1) return { kind: "tool", name: "reminder_list", arguments: {} };
+        if (turn === 2) {
+          listed = request.toolResults.at(-1) ?? "";
+          return { kind: "tool", name: "tool_search", arguments: { query: "取消提醒" } };
+        }
+        if (turn === 3 && request.tools.includes("reminder_cancel"))
+          return {
+            kind: "tool",
+            name: "reminder_cancel",
+            arguments: { reminderId: reminderIdOf(listed, "交水费") },
+          };
+        return { kind: "text", text: "取消好了。" };
+      },
+      undefined,
+      "production",
+    );
+    expect(seen[0]?.tools).toContain("tool_search");
+    expect(seen[0]?.tools).toContain("web_search");
+    expect(seen[0]?.tools).not.toContain("reminder_cancel");
+    expect(loading.searches).toBe(1);
+    expect(loading.loadedTools).toContain("reminder_cancel");
+    expect(() => assertToolLoading("production", loading)).not.toThrow();
+    expect(() => assertToolLoading("all-resident", loading)).toThrow(
+      "EVAL_TOOL_LOADING_NOT_IN_EFFECT",
+    );
+    expect(result.verdict.failures).toEqual([]);
+  });
+
+  it("[TOOL-USE-33][reverse] 没有用量记录时每次都带全部工具，不给找工具，按生产给的那一边不认这次", async () => {
+    const { seen, loading } = await trial(question("reminder-set-tomorrow"), () => ({
+      kind: "text",
+      text: "好",
+    }));
+    expect(seen[0]?.tools).toContain("reminder_create");
+    expect(seen[0]?.tools).not.toContain("tool_search");
+    expect(() => assertToolLoading("all-resident", loading)).not.toThrow();
+    expect(() => assertToolLoading("production", loading)).toThrow(
+      "EVAL_TOOL_LOADING_NOT_IN_EFFECT",
+    );
   });
 
   it("[TOOL-USE-2] 模型真的设了提醒，判分从提醒库里读到它，题目算过", async () => {
@@ -987,5 +1049,57 @@ describe("中转按评测预算放行模型请求", () => {
     expect(relay.refusedOverBudget?.message).toMatch(/^EVAL_BUDGET_WOULD_EXCEED/u);
     expect(budget.spentUsd).toBeLessThanOrEqual(0.05);
     expect(budget.spentUsd).toBeCloseTo(forwarded * ((1_000 * 2 + 500 * 10) / 1_000_000), 10);
+  });
+
+  it("上一次还在回答时，新的一次够预算就马上放行，不够才等它结完账再放行", async () => {
+    const open: (() => void)[] = [];
+    const server: Server = createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.write(
+        'data: {"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}\n',
+      );
+      open.push(() =>
+        response.end('data: {"type":"message_delta","usage":{"output_tokens":10}}\n'),
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    closers.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    const { port } = server.address() as AddressInfo;
+    const budget = createEvalBudget({
+      capUsd: 0.025,
+      price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+    });
+    const relay = await startModelRelay({
+      upstream: `http://127.0.0.1:${port}/v1`,
+      apiKey: "relay-key",
+      fetch: (url, init) => fetch(url, init),
+      budget,
+    });
+    closers.push(() => relay.close());
+    const send = () =>
+      fetch(`${relay.baseUrl}/messages`, {
+        method: "POST",
+        headers: { "x-api-key": "product-key" },
+        body: JSON.stringify({ max_tokens: 1_000, messages: [{ role: "user", content: "x" }] }),
+      });
+    const reached = async (calls: number) => {
+      for (let attempt = 0; attempt < 200 && open.length < calls; attempt += 1)
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      return open.length;
+    };
+    const first = await send();
+    const second = await send();
+    expect(open).toHaveLength(2);
+    const third = send();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(open).toHaveLength(2);
+    open[0]?.();
+    await first.text();
+    expect(await reached(3)).toBe(3);
+    expect((await third).status).toBe(200);
+    open[1]?.();
+    open[2]?.();
+    await Promise.all([second.text(), (await third).text()]);
+    expect(relay.refusedOverBudget).toBeUndefined();
   });
 });

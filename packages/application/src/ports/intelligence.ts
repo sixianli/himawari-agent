@@ -32,6 +32,7 @@ export interface MemorySearchRequest {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
   readonly queryRef: PayloadRef;
+  readonly queryText?: string;
   readonly queryTerms: readonly string[];
   readonly limit: number;
 }
@@ -74,10 +75,9 @@ export interface ModelDescriptor {
   readonly disclosure: ModelDisclosure;
   readonly capabilities: readonly string[];
   readonly secretRequirement: ModelSecretRequirement | null;
-  readonly providerRouting?: ModelProviderRouting;
 }
 
-export type ModelRoutingClass = "primary" | "specialist" | "local" | "fallback";
+export type ModelRoutingClass = "primary" | "local" | "fallback";
 
 export type ModelDisclosure = "local_only" | "trusted_remote" | "external_remote";
 
@@ -85,11 +85,6 @@ export interface ModelSecretRequirement {
   readonly secretRef: string;
   readonly secretVersion: string;
   readonly purpose: string;
-}
-
-export interface ModelProviderRouting {
-  readonly order: readonly string[];
-  readonly sort: "cost";
 }
 
 export interface ModelInvocationRequest {
@@ -164,6 +159,7 @@ export interface RuntimeRequest {
   readonly thinkingLevel?: import("./run-execution-source.js").RunThinkingLevel;
   readonly continuationRef?: PayloadRef;
   readonly executionDeadlineAt?: string;
+  readonly stepLimitMs?: number;
   readonly historyFallback?: "thread_messages";
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
@@ -292,6 +288,8 @@ export type RuntimeEvent =
       readonly type: "runtime.failed";
       readonly runId: RunId;
       readonly errorCode: string;
+      readonly causeCode?: string;
+      readonly stoppedAnswerRef?: PayloadRef;
       readonly occurredAt: string;
     };
 
@@ -300,8 +298,15 @@ export type RuntimeCancelReason = "run_cancelled" | "execution_interrupted";
 export interface AgentRuntimePort {
   run(request: RuntimeRequest): AsyncIterable<RuntimeEvent>;
   cancel(runId: RunId, reason: RuntimeCancelReason): Promise<void>;
-  pauseForHandover?(): void;
+  pauseForHandover?(limitMs: number): void;
+  idleMs?(runId: RunId): number | undefined;
+  noteRound?(runId: RunId, note: RuntimeRoundNote): void;
   captureStoppedAnswer?(runId: RunId): Promise<PayloadRef | null>;
+}
+
+export interface RuntimeRoundNote {
+  readonly modelContent: string;
+  readonly refuseTools?: string;
 }
 
 export interface RuntimeMessageProgress {
@@ -494,10 +499,13 @@ export interface RuntimeCustomToolDescriptor {
   readonly executionMode?: "parallel";
   readonly handleBound?: true;
   readonly contextRetention?: "keep";
+  readonly showsWebPages?: true;
+  readonly usedEveryRun?: true;
 }
 
 export interface RuntimeToolInvocation {
   readonly fileConflictOf?: string;
+  readonly toolBatchRef?: string;
   readonly context?: Pick<
     RuntimeRequest,
     "threadId" | "modelRef" | "executionLease" | "continuationRef"
@@ -508,6 +516,7 @@ export interface RuntimeToolInvocation {
   readonly capabilityRef: string;
   readonly capabilityHandleRef: string | null;
   readonly arguments: JsonObject;
+  readonly actionReason?: string;
   readonly dataClassification: DataClassification;
 }
 
@@ -564,7 +573,19 @@ export interface RuntimeSteerNote {
   readonly images?: readonly RuntimeProjectionImage[];
 }
 
+export interface RuntimeStepEnd {
+  take(): Promise<readonly RuntimeSteerNote[]>;
+  answering(now: boolean): void;
+  close(): void;
+}
+
+export interface RuntimeWebHistory {
+  shown(address: string): boolean;
+  sent(): readonly { readonly tool: string; readonly arguments: JsonObject }[];
+}
+
 export interface RuntimeToolPort {
+  followStepEnds?(runId: RunId): RuntimeStepEnd;
   subscribeSteer?(runId: RunId, listener: (note: RuntimeSteerNote) => boolean): () => void;
   subscribeBackground?(
     runId: RunId,
@@ -582,6 +603,6 @@ export interface RuntimeToolPort {
   preflight(invocation: RuntimeToolInvocation): Promise<RuntimeToolPreflightDecision>;
   execute(
     invocation: RuntimeToolInvocation,
-    options?: { readonly signal?: AbortSignal },
+    options?: { readonly signal?: AbortSignal; readonly webHistory?: RuntimeWebHistory },
   ): Promise<RuntimeToolExecutionResult>;
 }

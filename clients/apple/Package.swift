@@ -50,6 +50,7 @@ let interfaceTargets: [Target] = [
     ),
     .testTarget(name: "HimawariManageTests", dependencies: ["HimawariManage", "HimawariCore", "HimawariDesign"]),
     .testTarget(name: "HimawariChatTests", dependencies: ["HimawariChat"]),
+    .testTarget(name: "HimawariDesignTests", dependencies: ["HimawariDesign", "HimawariCore"]),
     .target(
         name: "HimawariMacUI",
         dependencies: [
@@ -62,7 +63,7 @@ let interfaceTargets: [Target] = [
         ],
         resources: [.process("Resources")]
     ),
-    .testTarget(name: "HimawariMacUITests", dependencies: ["HimawariMacUI", "HimawariCore"]),
+    .testTarget(name: "HimawariMacUITests", dependencies: ["HimawariMacUI", "HimawariShell", "HimawariChat", "HimawariManage", "HimawariDesign", "HimawariCore"]),
     .testTarget(name: "HimawariSensesTests", dependencies: ["HimawariCore", "HimawariSenses"]),
     .target(name: "HimawariListenUI", dependencies: ["HimawariCore", "HimawariDesign"], resources: [.process("Resources")]),
     .testTarget(name: "HimawariListenUITests", dependencies: ["HimawariListenUI"]),

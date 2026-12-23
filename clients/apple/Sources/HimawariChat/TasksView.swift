@@ -12,7 +12,7 @@ public struct TasksPage: View {
     }
 
     public var body: some View {
-        List {
+        GroupedPage(L.text("tasks.title")) {
             if rounds.isEmpty {
                 ContentUnavailableView(L.text("tasks.empty"), systemImage: "list.bullet")
                     .listRowBackground(Color.clear)
@@ -36,13 +36,6 @@ public struct TasksPage: View {
                 }
             }
         }
-        .backgroundListStyle()
-        .scrollContentBackground(.hidden)
-        .background(Color.hmBackground)
-        .navigationTitle(L.text("tasks.title"))
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         .task(id: rounds.compactMap(\.runId)) {
             await store.loadRoundSummaries(rounds.compactMap(\.runId))
         }
@@ -92,7 +85,7 @@ private struct RoundRow: View {
             }
         }
         .padding(.vertical, DesignTokens.Chat.backgroundRowPaddingY)
-        .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.rowMinHeight, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 }
@@ -111,7 +104,7 @@ public struct RoundPage: View {
     }
 
     public var body: some View {
-        List {
+        GroupedPage(L.text("process.sheet.title")) {
             if let words {
                 Section {
                     Text(words)
@@ -152,13 +145,6 @@ public struct RoundPage: View {
                 }
             }
         }
-        .backgroundListStyle()
-        .scrollContentBackground(.hidden)
-        .background(Color.hmBackground)
-        .navigationTitle(L.text("process.sheet.title"))
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         .task(id: runId) {
             await load(runId)
             await loadTree()
@@ -245,7 +231,7 @@ struct StepTreeRowLink: View {
             } label: {
                 StepRow(step: step, picture: picture(runId))
             }
-            .accessibilityLabel(Text("\(step.title), \(StepLook.took(step))"))
+            .accessibilityLabel(Text("\(step.said), \(StepLook.took(step))"))
             .accessibilityIdentifier("tasks.step")
         case let .subthread(subthread, last):
             NavigationLink {
@@ -306,7 +292,6 @@ struct TreeSubthreadRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, DesignTokens.Chat.backgroundRowPaddingY)
-        .frame(minHeight: DesignTokens.Size.rowMinHeight)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .task(id: subthread.runs.map(\.updatedAt)) {

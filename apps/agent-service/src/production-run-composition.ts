@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
-  activeHandoverPause,
+  type AgentRuntimePort,
   type ClockPort,
   type ContextConversationRecallPort,
   ContextFormationService,
@@ -9,6 +9,8 @@ import {
   type ExecutionLiveFeed,
   type IdGeneratorPort,
   type IncrementalMemoryProductPort,
+  isEarlierAuthority,
+  latestRunStop,
   type MemoryPort,
   type ModelEgress,
   type ModelInvocationAdmissionDescriptor,
@@ -23,6 +25,7 @@ import {
   type RunExecutionPolicy,
   type RunExecutionSource,
   RuntimeContinuationService,
+  RuntimeHistoryService,
   type RuntimeProjectionRequest,
   type RuntimeRequest,
   type RuntimeToolPort,
@@ -31,6 +34,7 @@ import {
   ThreadPromptBundleService,
   type ToolRefusalConfiguration,
   type TraceStorePort,
+  toolPlaceRecorder,
   type WorkerRunPort,
 } from "@himawari-agent/application";
 import { canonicalAuthorizationSnapshot } from "@himawari-agent/application/action-intent-snapshot";
@@ -43,6 +47,7 @@ import {
   type IdleCompactionOutcome,
   PiAgentRuntimeAdapter,
   type PiModelBindingPort,
+  RemotePiRuntime,
   type RuntimeToolCallProgress,
 } from "@himawari-agent/runtime-pi";
 import {
@@ -95,6 +100,7 @@ import {
   type ProductionMemoryEpisodesOptions,
 } from "./production-memory-episodes.js";
 import type { ModelUsageRecording } from "./production-model-composition.js";
+import type { ProductionProjects } from "./production-projects.js";
 import { ProductionRecallCitations } from "./production-recall-citations.js";
 import { ProductionRoundTitles } from "./production-round-titles.js";
 import {
@@ -115,6 +121,9 @@ import { createProductionTitledRuntime } from "./production-titled-runtime.js";
 import { createProductionToolResultRecovery } from "./production-tool-result-recovery.js";
 import { ProductionUploadedFiles } from "./production-uploaded-files.js";
 import type { ModelOutageBreaker } from "./retry-backoff.js";
+
+const PROJECT_PI_STOP_GRACE_MS = 15_000;
+const PROJECT_PI_QUIET_MS = 30 * 60_000;
 
 export interface ProductionRunCompositionOptions {
   readonly egress: ModelEgress;
@@ -197,6 +206,7 @@ export interface ProductionRunCompositionOptions {
   readonly conversationRecall?: ContextConversationRecallPort;
   readonly tools: RuntimeToolPort;
   readonly backgroundCommands?: ProductionBackgroundCommands;
+  readonly nextRound?: ConstructorParameters<typeof RunCoordinator>[0]["nextRound"];
   readonly prepareQueuedSandboxExecutions?: (request: RuntimeRequest) => Promise<void>;
   readonly onToolCallStarted?: (request: RuntimeRequest, toolName: string) => void;
   readonly live?: Pick<ExecutionLiveFeed, "assistantText" | "changed" | "toolProgress">;
@@ -225,6 +235,7 @@ export interface ProductionRunCompositionOptions {
   ) => void;
   readonly workers?: WorkerRunPort;
   readonly policy: (source: RunExecutionSource) => Promise<RunExecutionPolicy>;
+  readonly searchText?: (source: RunExecutionSource) => string | undefined;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
   readonly instanceId: string;
@@ -235,6 +246,11 @@ export interface ProductionRunCompositionOptions {
   readonly onFailure: (failure: ProductionRunDispatchLoopFailure) => void;
   readonly isolateFailure?: (error: unknown, source: FailureSource) => Promise<void>;
   readonly onRunTiming?: (diagnostic: RunTimingDiagnostic) => void;
+  readonly onProjectPiFailure?: (request: RuntimeRequest, code: string, detail: string) => void;
+  readonly projects?: Pick<
+    ProductionProjects,
+    "remote" | "runtime" | "lineOf" | "toolResult" | "runEnded"
+  >;
   readonly onRunSettled?: (runId: string, status: "completed" | "failed" | "cancelled") => void;
   readonly onBackgroundFailure?: (runId: string, error: unknown) => void;
 }
@@ -311,6 +327,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
     { record: "trace.record" },
   );
   const recallCitations = new ProductionRecallCitations((input) => trace.record(input));
+  const markToolPlace = toolPlaceRecorder({
+    trace: repository.traceStore(),
+    record: (input) => trace.record(input),
+  });
   const memory: Pick<MemoryPort, "search"> = {
     search: async (request) => {
       const found = await timings.measure(request.runId, "memory.search", () =>
@@ -366,8 +386,18 @@ export function createProductionRunComposition(options: ProductionRunComposition
       : {}),
     timeZone: options.timeZone,
   });
+  const history = new RuntimeHistoryService({
+    ownerId,
+    agentId,
+    clock,
+    ids,
+    artifacts,
+    payloads,
+    protector,
+  });
   const context = timings.methods(
     new ContextFormationService({
+      history,
       profile,
       memory,
       ...(options.conversationRecall
@@ -389,6 +419,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
   );
   const resolvedProjection = timings.methods(
     new ContextProjectionService({
+      history,
       ownerId,
       agentId,
       threads: repository.threadRepository(),
@@ -474,14 +505,17 @@ export function createProductionRunComposition(options: ProductionRunComposition
         );
       }
       const saved = await checkpoints.read(request.runId);
-      const pause = activeHandoverPause(saved?.checkpoint);
-      if (pause)
-        return (
-          pause.continuationRef === ref &&
-          canonicalAuthorizationSnapshot(previousAuthority) ===
-            canonicalAuthorizationSnapshot(pause.authority)
-        );
       const recovery = saved?.queuedToolBatch;
+      const stop = latestRunStop(saved?.checkpoint);
+      if (stop && (stop.kind === "runtime.handover_paused" || !recovery))
+        return (
+          stop.continuationRef === ref &&
+          (stop.authority === null
+            ? previousAuthority.deploymentId === request.executionLease.deploymentId &&
+              isEarlierAuthority(previousAuthority, request.executionLease)
+            : canonicalAuthorizationSnapshot(previousAuthority) ===
+              canonicalAuthorizationSnapshot(stop.authority))
+        );
       if (
         !recovery ||
         recovery.continuationRef !== ref ||
@@ -553,7 +587,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
         fencingToken: fence.fencingToken,
         consumerId: options.instanceId,
       }),
-    warm: (input): Promise<CacheWarmOutcome> => runtime.warmCache(input),
+    warm: (input): Promise<CacheWarmOutcome> => chatRuntime.warmCache(input),
     idleCompaction: {
       history: async (threadId) => {
         const latest = await repository
@@ -561,7 +595,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
           .readLatestRuntimeHistory(ownerId, agentId, threadId);
         return latest && resolvedProjection.loadHistory(latest.reference, modelVisibleCeiling());
       },
-      compact: (input): Promise<IdleCompactionOutcome> => runtime.compactWhileIdle(input),
+      compact: (input): Promise<IdleCompactionOutcome> => chatRuntime.compactWhileIdle(input),
       save: (base, messages) =>
         resolvedProjection.captureHistory({
           runId: base.runId,
@@ -569,22 +603,47 @@ export function createProductionRunComposition(options: ProductionRunComposition
           messages,
           base,
         }),
-      cache: (input) => runtime.cacheAfterCompaction(input),
+      cache: (input) => chatRuntime.cacheAfterCompaction(input),
       onOutcome: (observation) => options.onIdleCompaction?.(observation),
     },
     onFailure: cacheKeepaliveFailure,
   });
-  const runtime: PiAgentRuntimeAdapter = new PiAgentRuntimeAdapter({
-    egress: options.egress,
-    ...(options.runObservations
-      ? {
-          onRunEvent: observeRunEvents({
-            ownerId,
-            agentId,
-            recording: options.runObservations,
+  const observedEvents = options.runObservations
+    ? {
+        onRunEvent: observeRunEvents({
+          ownerId,
+          agentId,
+          recording: options.runObservations,
+        }),
+      }
+    : {};
+  const liveProgress = options.live
+    ? {
+        onAssistantText: (
+          request: RuntimeRequest,
+          message: { readonly timestamp: unknown; readonly text: string },
+        ) =>
+          options.live?.assistantText({
+            threadId: request.threadId,
+            runId: request.runId,
+            timestamp: message.timestamp,
+            text: recallCitations.liveText(message.text),
           }),
-        }
-      : {}),
+        onToolCallProgress: (request: RuntimeRequest, progress: RuntimeToolCallProgress) =>
+          options.live?.toolProgress({
+            threadId: request.threadId,
+            runId: request.runId,
+            calls: progress.calls.map(({ content, ...call }) =>
+              content !== undefined && processStepWritesWholeFile(call.name)
+                ? { ...call, content }
+                : call,
+            ),
+          }),
+      }
+    : {};
+  const chatRuntime: PiAgentRuntimeAdapter = new PiAgentRuntimeAdapter({
+    egress: options.egress,
+    ...observedEvents,
     ...(options.toolRefusalLimits ? { toolRefusalLimits: options.toolRefusalLimits } : {}),
     continuations,
     projection,
@@ -614,30 +673,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     now: () => clock.now(),
     logicalSlot: (_request, ordinal) => `agent-stream:${ordinal}`,
     ...(options.onToolCallStarted ? { onToolCallStarted: options.onToolCallStarted } : {}),
-    ...(options.live
-      ? {
-          onAssistantText: (
-            request: RuntimeRequest,
-            message: { readonly timestamp: unknown; readonly text: string },
-          ) =>
-            options.live?.assistantText({
-              threadId: request.threadId,
-              runId: request.runId,
-              timestamp: message.timestamp,
-              text: recallCitations.liveText(message.text),
-            }),
-          onToolCallProgress: (request: RuntimeRequest, progress: RuntimeToolCallProgress) =>
-            options.live?.toolProgress({
-              threadId: request.threadId,
-              runId: request.runId,
-              calls: progress.calls.map(({ content, ...call }) =>
-                content !== undefined && processStepWritesWholeFile(call.name)
-                  ? { ...call, content }
-                  : call,
-              ),
-            }),
-        }
-      : {}),
+    ...liveProgress,
     ...(options.onModelStreamFailed ? { onModelStreamFailed: options.onModelStreamFailed } : {}),
     cacheRetention: async (request: RuntimeRequest) =>
       request.threadId !== null &&
@@ -646,7 +682,13 @@ export function createProductionRunComposition(options: ProductionRunComposition
         : undefined,
     cacheKeepalive: {
       turnStarted: (request) => cacheKeepalive.turnStarted(request),
-      remember: (request, snapshot): Promise<void> => cacheKeepalive.remember(request, snapshot),
+      keptWarmUntil: (request) => cacheKeepalive.keptWarmUntil(request),
+      remember: async (request, snapshot): Promise<void> => {
+        const { ownerId, agentId, runId } = request;
+        const threads = repository.threadRepository();
+        const aside = await threads.listSetAside({ ownerId, agentId, runIds: [runId] });
+        if (aside.length === 0) await cacheKeepalive.remember(request, snapshot);
+      },
       onFailure: cacheKeepaliveFailure,
     },
     ...(options.onCompactionSummaryRequest
@@ -660,6 +702,28 @@ export function createProductionRunComposition(options: ProductionRunComposition
       : {}),
     ...(options.modelUsage ? { usage: options.modelUsage } : {}),
   });
+  const runtime: AgentRuntimePort = options.projects
+    ? options.projects.runtime(
+        chatRuntime,
+        new RemotePiRuntime({
+          ...observedEvents,
+          ...liveProgress,
+          remote: (request) =>
+            (options.projects as NonNullable<typeof options.projects>).remote(request),
+          onToolResult: (request, result) =>
+            (options.projects as NonNullable<typeof options.projects>).toolResult(request, result),
+          projection,
+          continuations,
+          ...(options.tools.subscribeSteer
+            ? { subscribeSteer: options.tools.subscribeSteer.bind(options.tools) }
+            : {}),
+          ...(options.onProjectPiFailure ? { onFailure: options.onProjectPiFailure } : {}),
+          now: () => clock.now(),
+          stopGraceMs: PROJECT_PI_STOP_GRACE_MS,
+          quietMs: PROJECT_PI_QUIET_MS,
+        }),
+      )
+    : chatRuntime;
   const titles = options.generateTitle
     ? new ProductionThreadTitles({
         threads: repository.threadRepository(),
@@ -990,10 +1054,17 @@ export function createProductionRunComposition(options: ProductionRunComposition
     runtime: timings.runtime(titledRuntime, "runtime"),
     ...(options.workers ? { workers: options.workers } : {}),
     trace,
+    ...(options.nextRound ? { nextRound: options.nextRound } : {}),
     ...(background ? { background } : {}),
   });
   const input = new RunExecutionInputService({
-    maximumRunDurationMs: configuration.deadlines.runMs,
+    ...(options.projects
+      ? {
+          runsUntilDone: async (source) =>
+            (await options.projects?.lineOf(source.threadId)) !== undefined,
+        }
+      : {}),
+    roundMs: configuration.deadlines.runMs,
     source: repository.runExecutionSource(ownerId, agentId),
     artifacts,
     payloads,
@@ -1002,6 +1073,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ids,
     dispatch,
     policy: options.policy,
+    ...(options.searchText ? { searchText: options.searchText } : {}),
     folds: repository.threadRepository(),
   });
   const describeSettledRun = (result: {
@@ -1026,10 +1098,33 @@ export function createProductionRunComposition(options: ProductionRunComposition
   ): Promise<T> => {
     const result = await work;
     const status = result.run.run.status;
-    if (status === "completed" || status === "failed" || status === "cancelled")
+    if (status === "completed" || status === "failed" || status === "cancelled") {
       options.onRunSettled?.(runId, status);
+    }
     return result;
   };
+  const thenSettleProjects = async <T>(work: Promise<T>): Promise<T> => {
+    try {
+      return await work;
+    } finally {
+      options.projects?.runEnded();
+    }
+  };
+  const reconcile = createProductionRunReconciler({
+    ownerId,
+    agentId,
+    runs: repository.runLifecycle(ownerId, agentId, fence),
+    recovery: repository.runReconciliation(ownerId, agentId, fence, lease, options.instanceId),
+    settleExpired: createProductionRunExpiry({
+      repository,
+      protector,
+      clock,
+      ids,
+      scope: [ownerId, agentId, fence, lease, options.instanceId],
+      executionLeaseDurationMs: 30_000,
+    }),
+    clock,
+  });
   let loopRef: ProductionRunDispatchLoop | undefined;
   const dispatcher = new ProductionRunDispatcher({
     authority,
@@ -1039,7 +1134,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
         timings.attempt(
           input.runId,
           "execute",
-          () => settledRun(input.runId, coordinator.execute(input)),
+          () => thenSettleProjects(settledRun(input.runId, coordinator.execute(input))),
           reportTiming,
           describeSettledRun,
         ),
@@ -1047,35 +1142,21 @@ export function createProductionRunComposition(options: ProductionRunComposition
         timings.attempt(
           input.runId,
           "resume_tool_result",
-          () => settledRun(input.runId, coordinator.resumeToolResult(input)),
+          () => thenSettleProjects(settledRun(input.runId, coordinator.resumeToolResult(input))),
           reportTiming,
         ),
       recoverCompleted: (input) =>
         timings.attempt(
           input.runId,
           "recover_completed",
-          () => coordinator.recoverCompleted(input),
+          () => thenSettleProjects(coordinator.recoverCompleted(input)),
           reportTiming,
         ),
       interruptExecution: (input) => coordinator.interruptExecution(input),
     },
     input: (candidate) => input.create(candidate),
     prepareToolResultRecovery,
-    reconcile: createProductionRunReconciler({
-      ownerId,
-      agentId,
-      runs: repository.runLifecycle(ownerId, agentId, fence),
-      recovery: repository.runReconciliation(ownerId, agentId, fence, lease, options.instanceId),
-      settleExpired: createProductionRunExpiry({
-        repository,
-        protector,
-        clock,
-        ids,
-        scope: [ownerId, agentId, fence, lease, options.instanceId],
-        executionLeaseDurationMs: 30_000,
-      }),
-      clock,
-    }),
+    reconcile: (input) => thenSettleProjects(reconcile(input)),
     clock,
     executionLeaseDurationMs: 30_000,
     maximumRunsPerPump: configuration.concurrency.totalRuns,
@@ -1119,5 +1200,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
     background,
     cacheKeepalive,
     inspectToolResultRecovery,
+    markToolPlace,
   });
 }

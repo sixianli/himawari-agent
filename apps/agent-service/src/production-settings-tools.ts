@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type {
+  ActionUndoPlan,
   AgentId,
   AuthorityFence,
   IdempotentAgentCommand,
@@ -10,6 +11,7 @@ import type {
 } from "@himawari-agent/application";
 import {
   type ChatSetting,
+  type ChatSettingName,
   type ChatSettingTier,
   ContractValidationError,
   chatSettingsCatalog,
@@ -381,39 +383,61 @@ export class ProductionSettingsTools {
     }
   }
 
-  async undoRecorded(input: {
+  async describeRecorded(input: { readonly runId: string; readonly toolCallId: string }): Promise<
+    | {
+        readonly name: ChatSettingName;
+        readonly values: Readonly<Record<string, unknown>>;
+        readonly before: Readonly<Record<string, unknown>>;
+      }
+    | undefined
+  > {
+    const record = await this.#records.read(
+      `setting-change:${shortDigest([input.runId, input.toolCallId])}`,
+    );
+    const setting = record ? findChatSetting(record.setting) : undefined;
+    return record && setting
+      ? { name: setting.row.name, values: record.values, before: record.before }
+      : undefined;
+  }
+
+  async planUndoRecorded(input: {
     readonly runId: string;
     readonly toolCallId: string;
     readonly sessionId: string | undefined;
-  }): Promise<"undone" | "changed" | "gone"> {
+  }): Promise<ActionUndoPlan> {
     const record = await this.#records.read(
       `setting-change:${shortDigest([input.runId, input.toolCallId])}`,
     );
     const setting = record?.undoable ? findChatSetting(record.setting) : undefined;
     if (!record || !setting) return "gone";
-    if (!input.sessionId) throw noSession();
-    const current = focused(await this.#read(input.sessionId, setting), record.values);
+    const { sessionId } = input;
+    if (!sessionId) throw noSession();
+    const current = focused(await this.#read(sessionId, setting), record.values);
     const keys = Object.keys(record.values);
     if (!keys.every((key) => Object.hasOwn(current, key) && same(current[key], record.values[key])))
       return "changed";
-    const payload = this.#payload(setting, record.before, current);
-    if (chatSettingTier(setting, payload) > 2) throw rejected("undo needs approval");
-    try {
-      await this.#port().command({
-        sessionId: input.sessionId,
-        type: setting.row.type,
-        payload,
-        idempotencyKey: `setting-change:${shortDigest(["undo", input.runId, input.toolCallId])}`,
-        recentlyAuthenticated: false,
-      });
-    } catch (error) {
-      if (error instanceof OwnerSettingsSessionError) throw noSession();
-      throw rejected(error instanceof Error ? error.message.slice(0, 200) : undefined);
-    }
-    const after = focused(await this.#read(input.sessionId, setting), record.values);
-    if (!Object.keys(record.before).every((key) => same(after[key], record.before[key])))
-      throw rejected("undo not confirmed");
-    return "undone";
+    return {
+      apply: async (undoId) => {
+        const payload = this.#payload(setting, record.before, current);
+        if (chatSettingTier(setting, payload) > 2) throw rejected("undo needs approval");
+        try {
+          await this.#port().command({
+            sessionId,
+            type: setting.row.type,
+            payload,
+            idempotencyKey: `setting-change:${shortDigest(["undo", undoId])}`,
+            recentlyAuthenticated: false,
+          });
+        } catch (error) {
+          if (error instanceof OwnerSettingsSessionError) throw noSession();
+          throw rejected(error instanceof Error ? error.message.slice(0, 200) : undefined);
+        }
+        const after = focused(await this.#read(sessionId, setting), record.values);
+        if (!Object.keys(record.before).every((key) => same(after[key], record.before[key])))
+          throw rejected("undo not confirmed");
+        return "undone";
+      },
+    };
   }
 
   async #undo(

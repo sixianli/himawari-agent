@@ -6,6 +6,7 @@ public enum DesignTokens {
         public static let bubble = PaletteToken(light: RGBA(red: 239 / 255, green: 239 / 255, blue: 236 / 255, alpha: 1), dark: RGBA(red: 44 / 255, green: 44 / 255, blue: 43 / 255, alpha: 1))
         public static let bubbleCode = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 0.11), dark: RGBA(red: 255 / 255, green: 255 / 255, blue: 255 / 255, alpha: 0.06))
         public static let bubbleOwner = PaletteToken(light: RGBA(red: 236 / 255, green: 233 / 255, blue: 226 / 255, alpha: 1), dark: RGBA(red: 51 / 255, green: 48 / 255, blue: 45 / 255, alpha: 1))
+        public static let caution = PaletteToken(light: RGBA(red: 194 / 255, green: 65 / 255, blue: 12 / 255, alpha: 1), dark: RGBA(red: 255 / 255, green: 154 / 255, blue: 98 / 255, alpha: 1))
         public static let chartHistory = PaletteToken(light: RGBA(red: 242 / 255, green: 166 / 255, blue: 0 / 255, alpha: 1), dark: RGBA(red: 242 / 255, green: 166 / 255, blue: 0 / 255, alpha: 1))
         public static let chartMaterials = PaletteToken(light: RGBA(red: 238 / 255, green: 127 / 255, blue: 172 / 255, alpha: 1), dark: RGBA(red: 238 / 255, green: 127 / 255, blue: 172 / 255, alpha: 1))
         public static let chartMessage = PaletteToken(light: RGBA(red: 0 / 255, green: 138 / 255, blue: 23 / 255, alpha: 1), dark: RGBA(red: 0 / 255, green: 138 / 255, blue: 23 / 255, alpha: 1))
@@ -450,8 +451,13 @@ public enum DesignTokens {
         public static let liveActivityIslandMark: CGFloat = 18
         public static let liveActivityIslandTrailing: CGFloat = 52
         public static let liveActivityMark: CGFloat = 40
+        public static let liveCalendarWidth: CGFloat = 320
+        public static let liveChatRoom: CGFloat = 140
         public static let liveDoubleTapZoom: CGFloat = 2.5
         public static let liveFrameRadius: CGFloat = 18
+        public static let liveHostRoom: CGFloat = 72
+        public static let livePageRatio: CGFloat = 0.5625
+        public static let livePageShare: CGFloat = 0.55
         public static let livePointsPerPagePixel: CGFloat = 2
         public static let liveQuality: CGFloat = 70
         public static let liveSpotPadding: CGFloat = 12
@@ -607,7 +613,6 @@ public enum DesignTokens {
         public static let navTitle = TypeToken(size: 17, weight: 600, lineHeight: nil, face: .system, tracking: 0)
         public static let offlineBanner = TypeToken(size: 14, weight: 400, lineHeight: nil, face: .system, tracking: 0)
         public static let option = TypeToken(size: 16, weight: 400, lineHeight: 16 * 1.35, face: .system, tracking: 0)
-        public static let pairingNumber = TypeToken(size: 54, weight: 700, lineHeight: nil, face: .rounded, tracking: 2)
         public static let rowAction = TypeToken(size: 15, weight: 600, lineHeight: nil, face: .system, tracking: 0)
         public static let secondary = TypeToken(size: 15, weight: 400, lineHeight: 15 * 1.45, face: .system, tracking: 0)
         public static let senseTime = TypeToken(size: 15, weight: 600, lineHeight: nil, face: .rounded, tracking: 0)

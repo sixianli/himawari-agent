@@ -1,16 +1,7 @@
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
-import { createServer, type Server } from "node:http";
-import path from "node:path";
-import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
-import {
-  CALL_MS,
-  chromiumEnv,
-  liveOnThisMachine,
-  PROGRAM,
-} from "../fixtures/browser-tool-harness.ts";
+import { DEVICE_BROWSER_LIVE_MESSAGE_BYTES } from "../../packages/platform-node/src/device-browser-live.js";
+import { CALL_MS, liveOnThisMachine } from "../fixtures/browser-tool-harness.ts";
 import {
   createThread,
   type Harness,
@@ -21,6 +12,7 @@ import {
   send,
   signedRequest,
 } from "../fixtures/device-api-harness.ts";
+import { LiveBrowser, type LiveMessage, WATCH } from "../fixtures/live-browser.ts";
 
 const PAGE_URL = "http://live-test.invalid/";
 const PAGE = `<!doctype html><html><head><title>start</title><style>
@@ -55,166 +47,81 @@ addEventListener("mouseup", (event) => {
 </script>
 </body></html>`;
 
-const WATCH = {
-  profile: "owner",
-  maxWidth: 640,
-  maxHeight: 480,
-  quality: 50,
-  controlLimitMs: 600_000,
-  controlWarnMs: 0,
-};
+const PAPERS_URL = "http://live-test.invalid/papers";
+const PAPERS_PAGE = `<!doctype html><html><head><title>papers</title><style>
+body { margin: 0 }
+#papers { position: fixed; top: 0; left: 0; width: 100%; height: 200px }
+</style></head><body>
+<input id="papers" type="file" onchange="document.title = this.files[0].name + ':' + this.files[0].size">
+</body></html>`;
 
-type LiveMessage = {
-  readonly type: string;
-  readonly mode?: string;
-  readonly reason?: string;
-  readonly secondsLeft?: number;
-  readonly data?: string;
-  readonly mimeType?: string;
-  readonly width?: number;
-  readonly height?: number;
-  readonly editable?: boolean;
-  readonly box?: { x: number; y: number; width: number; height: number };
-};
-
-let home = "";
-let pageServer: Server;
-let proxy = "";
-
-function environment() {
-  return {
-    PATH: process.env["PATH"] ?? "",
-    HOME: home,
-    HTTP_PROXY: proxy,
-    HTTPS_PROXY: proxy,
-    ...chromiumEnv(),
+const SLIDE_URL = "http://live-test.invalid/slide";
+const SLIDE_PAGE = `<!doctype html><html><head><title>slide</title><style>
+body { margin: 0 }
+#box { position: fixed; top: 100px; left: 0; width: 80px; height: 80px; background: #4e6ef2 }
+#go { position: fixed; top: 300px; left: 100px; width: 300px; height: 60px }
+</style></head><body>
+<div id="box"></div>
+<button id="go">slide</button>
+<script>
+document.getElementById("go").addEventListener("click", () => {
+  let left = 0;
+  const step = () => {
+    left += 10;
+    document.getElementById("box").style.left = left + "px";
+    if (left < 500) requestAnimationFrame(step);
+    else document.title = "slid";
   };
-}
+  step();
+});
+</script>
+</body></html>`;
 
-function act(request: Record<string, unknown>): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [PROGRAM], {
-      env: environment(),
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    const chunks: Buffer[] = [];
-    child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
-    child.once("error", reject);
-    child.once("close", () => resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))));
-    const timeoutMs = typeof request["timeoutMs"] === "number" ? request["timeoutMs"] : 30_000;
-    child.stdin.end(
-      JSON.stringify({
-        profile: "owner",
-        timeoutMs,
-        navigationTimeoutMs: timeoutMs,
-        actionTimeoutMs: Math.min(timeoutMs, 5_000),
-        settleMs: Math.min(timeoutMs, 200),
-        maxTextChars: 2000,
-        ...request,
-      }),
-    );
-  });
-}
+const LOOKS = 30;
 
-class Live {
-  readonly child: ChildProcessWithoutNullStreams;
-  readonly messages: LiveMessage[] = [];
-  #buffer = "";
-  #waiters: (() => void)[] = [];
+const browser = new LiveBrowser();
+const act = browser.act.bind(browser);
+const titleBecomes = browser.titleBecomes.bind(browser);
 
-  constructor(first: Record<string, unknown>) {
-    this.child = spawn(process.execPath, [PROGRAM, "live"], {
-      env: environment(),
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    this.child.stdout.setEncoding("utf8");
-    this.child.stdout.on("data", (chunk: string) => {
-      this.#buffer += chunk;
-      for (;;) {
-        const end = this.#buffer.indexOf("\n");
-        if (end < 0) break;
-        this.messages.push(JSON.parse(this.#buffer.slice(0, end)) as LiveMessage);
-        this.#buffer = this.#buffer.slice(end + 1);
-      }
-      for (const waiter of this.#waiters.splice(0)) waiter();
-    });
-    this.send(first);
-  }
+beforeAll(
+  () =>
+    browser.start((request, response) => {
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      if (request.url?.endsWith("/papers")) response.end(PAPERS_PAGE);
+      else if (request.url?.endsWith("/slide")) response.end(SLIDE_PAGE);
+      else response.end(request.url?.endsWith("/drag") ? DRAG_PAGE : PAGE);
+    }),
+  CALL_MS,
+);
 
-  send(message: Record<string, unknown>) {
-    this.child.stdin.write(`${JSON.stringify(message)}\n`);
-  }
-
-  async next(match: (message: LiveMessage) => boolean): Promise<LiveMessage> {
-    const deadline = Date.now() + 30_000;
-    for (;;) {
-      const index = this.messages.findIndex(match);
-      if (index >= 0) return this.messages.splice(index, 1)[0] as LiveMessage;
-      if (Date.now() > deadline)
-        throw new Error(
-          `no matching message in ${JSON.stringify(this.messages.map((m) => m.type))}`,
-        );
-      await new Promise<void>((resolve) => {
-        this.#waiters.push(resolve);
-        setTimeout(resolve, 500);
-      });
-    }
-  }
-
-  async frame(): Promise<LiveMessage> {
-    const frame = await this.next((message) => message.type === "frame");
-    this.send({ type: "ack" });
-    return frame;
-  }
-
-  close(): Promise<void> {
-    return new Promise((resolve) => {
-      this.child.once("close", () => resolve());
-      this.child.stdin.end();
-    });
-  }
-}
-
-async function titleBecomes(expected: string): Promise<string> {
-  const deadline = Date.now() + 15_000;
-  let title = "";
-  while (Date.now() < deadline) {
-    const status = (await act({ action: "status" })) as { page?: { title?: string } };
-    title = status.page?.title ?? "";
-    if (title === expected) return title;
-    await new Promise((resolve) => setTimeout(resolve, 200));
-  }
-  return title;
-}
-
-beforeAll(async () => {
-  home = await mkdtemp(path.join(testTemporaryRoot(), "browser-live-"));
-  pageServer = createServer((request, response) => {
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    response.end(request.url?.endsWith("/drag") ? DRAG_PAGE : PAGE);
-  });
-  await new Promise<void>((resolve) => pageServer.listen(0, "127.0.0.1", resolve));
-  const address = pageServer.address();
-  proxy = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
-}, CALL_MS);
-
-afterAll(async () => {
-  await new Promise<void>((resolve) => {
-    const child = spawn(process.execPath, [PROGRAM, "stop"], { env: environment() });
-    child.once("close", () => resolve());
-  });
-  await new Promise<void>((resolve) => pageServer.close(() => resolve()));
-  if (home) await rm(home, { recursive: true, force: true });
-}, CALL_MS);
+afterAll(() => browser.stop(), CALL_MS);
 
 describe("watching and taking over the browser", () => {
   it(
     "reports there is nothing to watch before the browser has opened a page",
     async () => {
-      const live = new Live(WATCH);
+      const live = browser.watch();
       const ended = await live.next((message) => message.type === "end");
       expect(ended.reason).toBe("BROWSER_NO_PAGE");
       await live.close();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[ADR-0392] shows the picture although the page moves to another site the moment the phone looks",
+    async () => {
+      const ends: unknown[] = [];
+      await act({ action: "open", url: PAGE_URL });
+      for (let look = 0; look < LOOKS; look += 1) {
+        const opening = act({ action: "open", url: `http://site-${look}.invalid/` });
+        const view = browser.watch();
+        const first = await view.next(({ type }) => type === "frame" || type === "end");
+        if (first.type === "end") ends.push(first.reason);
+        await opening;
+        await view.close();
+      }
+      expect(ends).toEqual([]);
     },
     CALL_MS,
   );
@@ -227,7 +134,7 @@ describe("watching and taking over the browser", () => {
         page?: { title?: string };
       };
       expect(opened).toMatchObject({ ok: true, page: { title: "start" } });
-      const live = new Live(WATCH);
+      const live = browser.watch();
       expect(await live.next((message) => message.type === "ready")).toMatchObject({
         mode: "view",
       });
@@ -280,7 +187,7 @@ describe("watching and taking over the browser", () => {
   it(
     "hands control back when the owner's screen goes away without saying so",
     async () => {
-      const live = new Live(WATCH);
+      const live = browser.watch();
       await live.next((message) => message.type === "ready");
       live.send({ type: "control", mode: "takeover" });
       await live.next((message) => message.type === "control");
@@ -299,7 +206,7 @@ describe("watching and taking over the browser", () => {
   it(
     "warns the owner before the takeover time runs out, then hands the browser back by itself",
     async () => {
-      const live = new Live({ ...WATCH, controlLimitMs: 3_000, controlWarnMs: 1_000 });
+      const live = browser.watch({ ...WATCH, controlLimitMs: 3_000, controlWarnMs: 1_000 });
       await live.next((message) => message.type === "ready");
       live.send({ type: "control", mode: "takeover" });
       expect(await live.next((message) => message.type === "control")).toMatchObject({
@@ -331,9 +238,9 @@ describe("watching and taking over the browser", () => {
   it(
     "does not leave the browser in the owner's hands when the screen that took over goes away while a small preview keeps watching",
     async () => {
-      const preview = new Live(WATCH);
+      const preview = browser.watch();
       await preview.next((message) => message.type === "ready");
-      const full = new Live(WATCH);
+      const full = browser.watch();
       await full.next((message) => message.type === "ready");
       full.send({ type: "control", mode: "takeover" });
       await full.next((message) => message.type === "control");
@@ -344,7 +251,7 @@ describe("watching and taking over the browser", () => {
       await full.close();
       expect(await act({ action: "status" })).toMatchObject({ ok: true });
 
-      const other = new Live(WATCH);
+      const other = browser.watch();
       await other.next((message) => message.type === "ready");
       other.send({ type: "control", mode: "takeover" });
       await other.next((message) => message.type === "control");
@@ -367,7 +274,7 @@ describe("watching and taking over the browser", () => {
   it(
     "waits for the owner to hand the browser back and says how long they had it, without counting it twice",
     async () => {
-      const live = new Live(WATCH);
+      const live = browser.watch();
       await live.next((message) => message.type === "ready");
       live.send({ type: "control", mode: "takeover" });
       await live.next((message) => message.type === "control");
@@ -394,7 +301,7 @@ describe("watching and taking over the browser", () => {
   it(
     "refuses messages it does not understand without touching the page",
     async () => {
-      const live = new Live(WATCH);
+      const live = browser.watch();
       await live.next((message) => message.type === "ready");
       live.send({ type: "control", mode: "takeover" });
       await live.next((message) => message.type === "control");
@@ -415,11 +322,35 @@ describe("watching and taking over the browser", () => {
   );
 
   it(
+    "ends on what the page looks like now when the page moved faster than the phone could take pictures",
+    async () => {
+      const opened = (await act({ action: "open", url: SLIDE_URL })) as { text?: string };
+      const ref = /\[(e\d+) button/u.exec(opened.text ?? "")?.[1] ?? "";
+      const live = browser.watch();
+      await live.next((message) => message.type === "ready");
+      const before = await live.frame();
+
+      expect(await act({ action: "click", ref })).toMatchObject({ ok: true });
+      expect(await titleBecomes("slid")).toBe("slid");
+      const shown = await live.picturesUntilStill();
+
+      const lookingNow = browser.watch();
+      const now = await lookingNow.frame();
+      expect(now.data).not.toBe(before.data);
+      expect(shown.at(-1)?.data === now.data).toBe(true);
+
+      await lookingNow.close();
+      await live.close();
+    },
+    CALL_MS,
+  );
+
+  it(
     "shows the owner the spot Himawari pointed at, passes their held finger through as a mouse drag without changing the page's size, tells the phone when a text box has focus, and lets go of a drag left held when control ends",
     async () => {
       const opened = (await act({ action: "open", url: DRAG_URL })) as { text?: string };
       const ref = /\[(e\d+) slider/u.exec(opened.text ?? "")?.[1] ?? "";
-      const live = new Live(WATCH);
+      const live = browser.watch();
       await live.next((message) => message.type === "ready");
       const frame = await live.frame();
       const width = frame.width ?? 0;
@@ -494,7 +425,7 @@ describe("watching and taking over the browser", () => {
     async () => {
       const opened = (await act({ action: "open", url: DRAG_URL })) as { text?: string };
       const ref = /\[(e\d+) slider/u.exec(opened.text ?? "")?.[1] ?? "";
-      const live = new Live(WATCH);
+      const live = browser.watch();
       live.send({ type: "control", mode: "takeover", spot: ref });
       const spot = await live.next((message) => message.type === "spot");
       const focus = await live.next((message) => message.type === "focus");
@@ -524,7 +455,7 @@ describe("watching the browser from the owner's signed-in app", () => {
   let port = 0;
 
   beforeAll(async () => {
-    h = await harness({ browserComputers: liveOnThisMachine(environment) });
+    h = await harness({ browserComputers: liveOnThisMachine(() => browser.environment()) });
     client = await pairAndConfirm(h);
     await createThread(h, threadId);
     await h.app.listen({ host: "127.0.0.1", port: 0 });
@@ -550,23 +481,65 @@ describe("watching the browser from the owner's signed-in app", () => {
   const signedHeaders = (thread = threadId, search = query) =>
     signedRequest(h, client, { method: "GET", path: livePath(thread), query: search }).headers;
 
+  const watching = async () => {
+    const socket = connect(signedHeaders(), livePath(threadId), query);
+    const inbox: LiveMessage[] = [];
+    socket.on("message", (data) => inbox.push(JSON.parse(data.toString()) as LiveMessage));
+    const next = async (type: string) => {
+      const deadline = Date.now() + 30_000;
+      for (;;) {
+        const index = inbox.findIndex((message) => message.type === type);
+        if (index >= 0) return inbox.splice(index, 1)[0] as LiveMessage;
+        if (Date.now() > deadline) throw new Error(`no ${type}`);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    };
+    await new Promise((resolve) => socket.once("open", resolve));
+    return { socket, next };
+  };
+
+  it(
+    "carries a photo the owner picked on the phone into the page, in parts that fit the connection",
+    async () => {
+      await act({ action: "open", url: PAPERS_URL });
+      const { socket, next } = await watching();
+      const tell = (message: Record<string, unknown>) => socket.send(JSON.stringify(message));
+      const frame = await next("frame");
+      tell({ type: "control", mode: "takeover", asks: true });
+      await next("control");
+      tell({ type: "tap", x: 40 / (frame.width ?? 1), y: 100 / (frame.height ?? 1) });
+      const ask = await next("ask");
+      expect(ask).toMatchObject({ kind: "file", multiple: false, maxBytes: 32 * 1024 * 1024 });
+      const photo = Buffer.alloc(300_000, 7);
+      const part = DEVICE_BROWSER_LIVE_MESSAGE_BYTES / 2;
+      for (let offset = 0; offset < photo.length; offset += part)
+        tell({
+          type: "file",
+          id: ask.id,
+          file: 0,
+          name: "photo.jpeg",
+          offset,
+          data: photo.subarray(offset, offset + part).toString("base64"),
+        });
+      tell({ type: "answer", id: ask.id, value: "" });
+      const over = await next("asked");
+      expect(over).toEqual({ type: "asked", id: ask.id });
+      tell({ type: "control", mode: "view" });
+      await next("control");
+      expect(await titleBecomes("photo.jpeg:300000")).toBe("photo.jpeg:300000");
+      await new Promise((resolve) => {
+        socket.once("close", resolve);
+        socket.close();
+      });
+    },
+    CALL_MS,
+  );
+
   it(
     "streams frames over one WebSocket and carries the owner's takeover, text and hand-back",
     async () => {
       await act({ action: "open", url: PAGE_URL });
-      const socket = connect(signedHeaders(), livePath(threadId), query);
-      const inbox: LiveMessage[] = [];
-      socket.on("message", (data) => inbox.push(JSON.parse(data.toString()) as LiveMessage));
-      const next = async (type: string) => {
-        const deadline = Date.now() + 30_000;
-        for (;;) {
-          const index = inbox.findIndex((message) => message.type === type);
-          if (index >= 0) return inbox.splice(index, 1)[0] as LiveMessage;
-          if (Date.now() > deadline) throw new Error(`no ${type}`);
-          await new Promise((resolve) => setTimeout(resolve, 50));
-        }
-      };
-      await new Promise((resolve) => socket.once("open", resolve));
+      const { socket, next } = await watching();
       expect(await next("ready")).toMatchObject({ mode: "view" });
       const frame = await next("frame");
       expect(

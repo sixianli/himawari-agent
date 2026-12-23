@@ -20,8 +20,27 @@ struct BrowserLiveCanvas {
     let driving: Bool
     let zoom: BrowserLiveModel.Zoom?
     let typing: Bool
+    let ask: BrowserLiveAsk?
+    let place: @MainActor (BrowserLiveAnchor) -> Void
     let label: String
     let act: (Action) -> Void
+
+    @MainActor
+    private func locate(since last: inout String?, _ shown: @MainActor (BrowserLiveBox?) -> CGRect) {
+        guard ask?.id != last else { return }
+        last = ask?.id
+        guard let ask, !ask.isDialog else { return }
+        let anchor = BrowserLiveAnchor(ask: ask.id, rect: shown(ask.box))
+        Task { place(anchor) }
+    }
+
+    static func shown(_ box: CGRect?, in bounds: CGRect) -> CGRect {
+        let point = CGSize(width: DesignTokens.Chat.liveSpotPadding, height: DesignTokens.Chat.liveSpotPadding)
+        guard let box else { return CGRect(origin: CGPoint(x: bounds.midX, y: bounds.midY), size: point) }
+        let x = min(max(box.minX, bounds.minX), max(bounds.minX, bounds.maxX - 1))
+        let y = min(max(box.minY, bounds.minY), max(bounds.minY, bounds.maxY - 1))
+        return CGRect(x: x, y: y, width: max(1, min(box.maxX, bounds.maxX) - x), height: max(1, min(box.maxY, bounds.maxY) - y))
+    }
 }
 
 #if canImport(UIKit)
@@ -40,6 +59,7 @@ extension BrowserLiveCanvas: UIViewRepresentable {
             view.aim(at: zoom.box)
         }
         view.setTyping(typing && driving)
+        locate(since: &view.askShown, view.shown)
     }
 }
 
@@ -47,6 +67,7 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     var act: (BrowserLiveCanvas.Action) -> Void = { _ in }
     var driving = false
     var zoomSerial = 0
+    var askShown: String?
 
     private let scroll = UIScrollView()
     private let picture = UIImageView()
@@ -56,6 +77,7 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     private var target: BrowserLiveBox?
     private var waiting: BrowserLiveBox?
     private var lastPan = CGPoint.zero
+    private var wantsKeys = false
 
     init() {
         super.init(frame: .zero)
@@ -78,7 +100,7 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
         doubleTap.numberOfTapsRequired = 2
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         tap.require(toFail: doubleTap)
-        let drag = UIPanGestureRecognizer(target: self, action: #selector(dragged(_:)))
+        let drag = BrowserLiveDrag(target: self, action: #selector(dragged(_:)))
         drag.maximumNumberOfTouches = 1
         twoFingers.addTarget(self, action: #selector(panned(_:)))
         twoFingers.minimumNumberOfTouches = 2
@@ -112,9 +134,11 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     }
 
     func setTyping(_ on: Bool) {
-        if on, !keys.isFirstResponder, window != nil {
+        guard on != wantsKeys, window != nil else { return }
+        wantsKeys = on
+        if on {
             keys.becomeFirstResponder()
-        } else if !on, keys.isFirstResponder {
+        } else {
             keys.resignFirstResponder()
         }
     }
@@ -204,6 +228,10 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
         return CGRect(x: box.x * base.width, y: box.y * base.height, width: max(box.width * base.width, 1), height: max(box.height * base.height, 1))
     }
 
+    func shown(_ box: BrowserLiveBox?) -> CGRect {
+        BrowserLiveCanvas.shown(box.map { picture.convert(rect($0), to: self) }, in: bounds)
+    }
+
     private func share(_ point: CGPoint) -> (x: Double, y: Double)? {
         let base = picture.bounds.size
         guard base.width > 0, base.height > 0 else { return nil }
@@ -220,6 +248,7 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
 
     @objc private func tapped(_ recognizer: UITapGestureRecognizer) {
         guard driving, let point = share(recognizer.location(in: picture)), (0...1).contains(point.x), (0...1).contains(point.y) else { return }
+        if wantsKeys, !keys.isFirstResponder { keys.becomeFirstResponder() }
         act(.tap(x: point.x, y: point.y))
     }
 
@@ -241,13 +270,12 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
         scroll.zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height), animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
-    @objc private func dragged(_ recognizer: UIPanGestureRecognizer) {
+    @objc private func dragged(_ recognizer: BrowserLiveDrag) {
         guard driving else { return }
         let now = recognizer.location(in: picture)
         switch recognizer.state {
         case .began:
-            let moved = recognizer.translation(in: picture)
-            press(.down, CGPoint(x: now.x - moved.x, y: now.y - moved.y))
+            press(.down, picture.convert(recognizer.touchedInWindow, from: nil))
             press(.move, now)
         case .changed:
             press(.move, now)
@@ -282,6 +310,15 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
               let at = share(recognizer.location(in: picture))
         else { return }
         act(.scroll(x: at.x, y: at.y, dx: Double(over.x / shown.width), dy: Double(over.y / shown.height)))
+    }
+}
+
+final class BrowserLiveDrag: UIPanGestureRecognizer {
+    private(set) var touchedInWindow = CGPoint.zero
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if numberOfTouches == 0, let touch = touches.first { touchedInWindow = touch.location(in: nil) }
+        super.touchesBegan(touches, with: event)
     }
 }
 
@@ -343,12 +380,14 @@ extension BrowserLiveCanvas: NSViewRepresentable {
         view.driving = driving
         view.setAccessibilityLabel(label)
         view.show(frame)
+        locate(since: &view.askShown, view.shown)
     }
 }
 
 final class BrowserLiveMacPage: NSView {
     var act: (BrowserLiveCanvas.Action) -> Void = { _ in }
     var driving = false
+    var askShown: String?
 
     private let picture = NSImageView()
     private var pageSize = CGSize.zero
@@ -411,6 +450,14 @@ final class BrowserLiveMacPage: NSView {
         let scale = min(bounds.width / pageSize.width, bounds.height / pageSize.height)
         let size = CGSize(width: pageSize.width * scale, height: pageSize.height * scale)
         return CGRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
+    }
+
+    func shown(_ box: BrowserLiveBox?) -> CGRect {
+        let page = fitted()
+        let place = box.map {
+            CGRect(x: page.minX + $0.x * page.width, y: page.minY + $0.y * page.height, width: $0.width * page.width, height: $0.height * page.height)
+        }
+        return BrowserLiveCanvas.shown(place, in: bounds)
     }
 
     private func share(_ event: NSEvent) -> (x: Double, y: Double)? {

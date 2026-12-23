@@ -245,7 +245,7 @@ export const TOOL_RESULT_SUBTHREAD_REJECTED = fixedPrompt({
   ],
   layer: "tools",
   output: "free-text",
-  text: "这次没有做成，error 写了原因：INPUT_INVALID 是参数不对，照工具说明改好再调用；NOT_HERE 是这个工具不能在这个对话里用；UNKNOWN_SUBTHREAD 是子线程编号不对，先用 subthread_view 查；SUBTHREAD_CLOSED 是那个子线程已经交回或被叫停；UNKNOWN_TASK 是待办编号不对，先用 plan_item_list 查；TASK_CHANGED 是这条待办刚被改过，先用 plan_item_get 看最新状态；TASK_CYCLE 是待办之间的先后关系绕成了圈；TASKS_OPEN 是还有没做完的待办，做完或标 deleted 再交回；UNKNOWN_RESULT 是结果板上没有这个子线程的这个名字，先用 result_board_read 看目录；OTHER_MATTER 是那个子线程不属于你这件大事，或者就是你自己；WAIT_CYCLE 是你等它、它也在（间接）等你，换个做法；RESULT_LIMIT 是这件大事的结果名字或这个名字的版本数到了上限，合并旧条目或改写已有的名字；OVER_BUDGET 是这件事或那个子线程已经花到预算，要它接着做就在 budget 填更高的总预算，或者叫停；BUDGET_TOO_LOW 是填的预算不比它已经花的多；BUDGET_TOO_HIGH 是填的上限超过了你这一支还剩的预算；TOO_DEEP 是已经到了用户设的最多层数，不能再往下开子线程，自己做；CHILDREN_OPEN 是你开的下层子线程还有没结束的，等它们交回或叫停后再交回。",
+  text: "这次没有做成，error 写了原因：INPUT_INVALID 是参数不对，照工具说明改好再调用；NOT_HERE 是这个工具不能在这个对话里用；UNKNOWN_SUBTHREAD 是子线程编号不对，先用 subthread_view 查；SUBTHREAD_CLOSED 是那个子线程已经交回或被叫停；UNKNOWN_TASK 是待办编号不对，先用 plan_item_list 查；TASK_CHANGED 是这条待办刚被改过，先用 plan_item_get 看最新状态；TASK_CYCLE 是待办之间的先后关系绕成了圈；TASKS_OPEN 是还有没做完的待办，做完或标 deleted 再交回；UNKNOWN_RESULT 是结果板上没有这个子线程的这个名字，先用 result_board_read 看目录；OTHER_MATTER 是那个子线程不属于你这件大事，或者就是你自己；WAIT_CYCLE 是你等它、它也在（间接）等你，换个做法；RESULT_LIMIT 是这件大事的结果名字或这个名字的版本数到了上限，合并旧条目或改写已有的名字；OVER_BUDGET 是这件事或那个子线程已经花到预算，要它接着做就在 budget 填更高的总预算，或者叫停；BUDGET_TOO_LOW 是填的预算不比它已经花的多；BUDGET_TOO_HIGH 是填的上限超过了你这一支还剩的预算；TOO_DEEP 是已经到了用户设的最多层数，不能再往下开子线程，自己做；CHILDREN_OPEN 是你开的下层子线程还有没结束的，等它们交回或叫停后再交回；PROJECT_LINE 是那个子线程在做一个项目，要改它、问它、给它加钱都用 project_manage。",
 });
 
 export const SUBTHREAD_BRIEF = templatePrompt({
@@ -460,7 +460,7 @@ export const TOOL_CREATE_CONDITION_TASK = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-condition-tasks.ts"],
   layer: "tools",
   output: "free-text",
-  text: "建一条条件任务：某件事发生了就做一件事。例如用户说“山田回信了告诉我”“这张机票降到五万以下就提醒我”。condition 写要等的事，用用户的意思写清楚，满不满足要看得出来；action 写发生后做什么；repeat 填 once（发生一次就结束）或 every（每次发生都做）；title 给它起一个 20 字以内的短名字，用户在任务清单里看到的就是它；expires_at 填什么时候不用再等，带时区偏移，例如 2026-12-31T23:59:00+09:00，用户没说、又看不出来的，先问用户；owner_messages 填这件事出自用户哪几条消息的编号；created_by 填 owner、agreed 或 self，意思和 scheduled_task_create 一样。要等的事会自己推过来的（新邮件、新消息、新记忆这类），不填 check_every_minutes：之后每轮最后一条消息里都会列出还在等的条件任务，有新东西进来时由你对照判断满不满足。要等的事得主动去查才知道的（价格、网页、天气这类），填 check_every_minutes：程序开一个定时子线程按这个间隔去查，间隔按急不急定，最少 5 分钟；它查到满足才告诉你。满足了先照 action 去做，再用 condition_task_update 记一次满足；一次性的记完程序就结束它。不是同一件事、拿不准的，不算满足。回用户的话里只说你会盯着，不说子线程这类内部过程。",
+  text: "建一条条件任务：某件事发生了就做一件事。例如用户说“山田回信了告诉我”“这张机票降到五万以下就提醒我”。condition 写要等的事，用用户的意思写清楚，满不满足要看得出来；action 写发生后做什么；repeat 填 once（发生一次就结束）或 every（每次发生都做）；title 给它起一个 20 字以内的短名字，用户在任务清单里看到的就是它；expires_at 填什么时候不用再等，带时区偏移，例如 2026-12-31T23:59:00+09:00，用户没说、又看不出来的，先问用户；owner_messages 填这件事出自用户哪几条消息的编号；created_by 填这件事是谁要的：owner 是用户亲口说的，agreed 是你提议过、用户同意了的，self 是你自己想到、用户没开口要的。要等的事会自己推过来的（新邮件、新消息、新记忆这类），不填 check_every_minutes：之后每轮最后一条消息里都会列出还在等的条件任务，有新东西进来时由你对照判断满不满足。要等的事得主动去查才知道的（价格、网页、天气这类），填 check_every_minutes：程序开一个定时子线程按这个间隔去查，间隔按急不急定，最少 5 分钟；它查到满足才告诉你。满足了先照 action 去做，再用 condition_task_update 记一次满足；一次性的记完程序就结束它。不是同一件事、拿不准的，不算满足。回用户的话里只说你会盯着，不说子线程这类内部过程。",
 });
 
 export const TOOL_UPDATE_CONDITION_TASK = fixedPrompt({

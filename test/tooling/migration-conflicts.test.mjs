@@ -650,14 +650,27 @@ describe("[I-261129-45rf] the release being replaced keeps working on the migrat
     );
   });
 
-  it("does not mistake the list of applied migrations for a use", () => {
+  it("does not mistake the list of applied migrations or the table registry for a use", () => {
     const text = 'name: "kinds"';
-    for (const file of ["migration-engine.ts", "migrations/0001_kinds.sql"])
+    for (const file of [
+      "src/migration-engine.ts",
+      "src/migrations/0001_kinds.sql",
+      "src/schema-catalog.ts",
+      "dist/schema-catalog.js",
+    ])
       expect(
         problemsOf("DROP TABLE kinds;", ["kinds"], () => [
-          { name: `packages/persistence-sqlite/src/${file}`, text },
+          { name: `packages/persistence-sqlite/${file}`, text },
         ]),
       ).toEqual([]);
+    expect(
+      codes(
+        problemsOf("DROP TABLE kinds;", ["kinds"], () => [
+          { name: "packages/persistence-sqlite/src/schema-catalog.ts", text },
+          { name: "packages/persistence-sqlite/src/data-export.ts", text: "SELECT * FROM kinds" },
+        ]),
+      ),
+    ).toEqual(["RETIRED_STILL_USED"]);
   });
 
   it("reads the sources of a release from its commit", () => {

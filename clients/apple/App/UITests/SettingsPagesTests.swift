@@ -109,6 +109,63 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(row.isHittable, "after closing the share sheet the list is not usable")
     }
 
+    func testSharingAMarkdownFileAsksPdfOrOriginalAndPdfReachesTheShareSheet() throws {
+        let app = DemoApp.launch("next-15-her-files")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the files page has no list")
+        let row = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "北海骑行攻略.md")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the markdown file has no row")
+        let body = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "银滩")).firstMatch
+        XCTAssertTrue(DemoApp.tap(row, until: body, patience: 10), "opening the markdown file did not show what it says")
+        let share = app.navigationBars.buttons["分享"]
+        let asPdf = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "PDF")).firstMatch
+        let asOriginal = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "原文件（.md）")).firstMatch
+        XCTAssertTrue(DemoApp.tap(share, until: asPdf), "sharing a markdown file did not ask for PDF")
+        XCTAssertTrue(asOriginal.exists, "sharing a markdown file did not offer the original file")
+        attachScreenshot("markdown share asks PDF or original", app: app)
+        asPdf.tap()
+        let sheet = app.otherElements["ActivityListView"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 30), "choosing PDF did not open the system share sheet")
+        let pdfCaption = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS[c] %@", "LP.CaptionBar", "pdf")).firstMatch
+        XCTAssertTrue(pdfCaption.waitForExistence(timeout: 10), "the share sheet is not sharing a PDF")
+        attachScreenshot("markdown shared as PDF", app: app)
+    }
+
+    func testSharingAnImageGoesStraightToTheShareSheetWithoutAskingForPdf() throws {
+        let app = DemoApp.launch("next-15-her-files")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the files page has no list")
+        let row = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "封面.png")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the image has no row")
+        let share = app.navigationBars.buttons["分享"]
+        XCTAssertTrue(DemoApp.tap(row, until: share, patience: 10), "opening the image did not show the viewer")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 10) { share.isEnabled }, "the image viewer never let the image be shared")
+        share.tap()
+        let sheet = app.otherElements["ActivityListView"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10), "sharing an image did not open the system share sheet")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "原文件")).firstMatch.exists, "sharing an image asked which format")
+        attachScreenshot("image shared directly", app: app)
+    }
+
+    func testLongPressingAMarkdownRowOffersPdfOrOriginalAndOriginalReachesTheShareSheet() throws {
+        let app = DemoApp.launch("next-15-her-files")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the files page has no list")
+        let row = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "北海骑行攻略.md")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the markdown file has no row")
+        let share = app.buttons["分享"]
+        XCTAssertTrue(DemoApp.longPress(row, for: 1.0, until: share), "the row menu has no share")
+        let asOriginal = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "原文件（.md）")).firstMatch
+        XCTAssertTrue(DemoApp.tap(share, until: asOriginal), "sharing a markdown row did not offer PDF or the original file")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "PDF")).firstMatch.exists, "sharing a markdown row did not offer PDF")
+        asOriginal.tap()
+        let sheet = app.otherElements["ActivityListView"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10), "choosing the original file did not open the system share sheet")
+        let captions = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "LP.CaptionBar"))
+        XCTAssertTrue(captions.firstMatch.waitForExistence(timeout: 10), "the share sheet does not say what it shares")
+        XCTAssertFalse(captions.matching(NSPredicate(format: "label CONTAINS[c] %@", "pdf")).firstMatch.exists, "choosing the original file shared a PDF")
+    }
+
     func testFileChangesShowTheRoundsChangedLinesAndAFoldOpensOnTap() throws {
         let app = DemoApp.launch("next-18-her-file-changes")
         let any = app.descendants(matching: .any)
@@ -158,16 +215,101 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(any.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "加上第", "删掉第")).firstMatch.exists, "an image change shows line rows")
     }
 
-    func testDoneActionsListEachThingWithItsUndoStateAndOneTapUndoesIt() throws {
+    func testHimawarisMailboxShowsItsAddressCopiesItAndTurnsOffAndOnAgain() throws {
+        let app = DemoApp.launch("next-20-mailbox")
+        XCTAssertTrue(app.staticTexts["mailbox-address"].waitForExistence(timeout: 10), "the mailbox page has no address")
+        XCTAssertEqual(app.staticTexts["mailbox-address"].label, "himawari@example.com")
+        XCTAssertTrue(app.buttons["mailbox-save-contact"].exists, "the mailbox page has no way to save the address to Contacts")
+        let copy = app.buttons["mailbox-copy"]
+        XCTAssertEqual(copy.label, "复制地址")
+        copy.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { copy.label == "复制好了" }, "copying the address says nothing")
+        let power = app.buttons["mailbox-power"]
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(power, in: app), "the mailbox page has no off button")
+        XCTAssertEqual(power.label, "停用邮箱")
+        XCTAssertFalse(app.staticTexts["停用以后不收也不发。以前的信都还在。"].exists, "a mailbox that is on says it is off")
+        power.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { power.label == "重新启用" }, "turning the mailbox off did not offer turning it on")
+        power.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { power.label == "停用邮箱" }, "turning the mailbox on again did not take")
+    }
+
+    func testTheHimawariPageSaysTheMailboxIsOffAndHidesItWhereThereIsNone() throws {
+        let off = DemoApp.launch("next-20-mailbox-off")
+        let row = off.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Himawari 的邮箱")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the Himawari page has no mailbox row")
+        XCTAssertTrue(row.label.contains("停用了"), "the row does not say the mailbox is off: \(row.label)")
+        off.terminate()
+
+        let none = DemoApp.launch("next-20-her-no-mailbox")
+        XCTAssertTrue(none.buttons["定时提醒"].waitForExistence(timeout: 10), "the Himawari page did not load")
+        XCTAssertFalse(none.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Himawari 的邮箱")).firstMatch.exists, "a server without a mailbox still shows the row")
+    }
+
+    func testReceivedMailSaysWhoEachIsFromAndOnlyTheOwnersIsCalledTheirs() throws {
+        let app = DemoApp.launch("next-20-mailbox-received")
+        let mine = app.buttons["mailbox-mail-mail-forwarded"]
+        XCTAssertTrue(mine.waitForExistence(timeout: 10), "the forwarded mail has no row")
+        XCTAssertTrue(mine.label.contains("你转来的"), "the forwarded mail is not called the owner's: \(mine.label)")
+        let stranger = app.buttons["mailbox-mail-mail-stranger"]
+        XCTAssertTrue(stranger.label.contains("不认识的人"), "the stranger's mail does not say so: \(stranger.label)")
+        XCTAssertFalse(stranger.label.contains("你转来的"), "a stranger's mail is called the owner's: \(stranger.label)")
+        mine.tap()
+        XCTAssertTrue(app.staticTexts["转发：山田的报价"].waitForExistence(timeout: 5), "the mail did not open")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["报价单.pdf"].firstMatch, in: app), "the mail does not list its attachment")
+        app.terminate()
+
+        let empty = DemoApp.launch("next-20-mailbox-received-empty")
+        XCTAssertTrue(empty.staticTexts["还没有信"].waitForExistence(timeout: 10), "an empty mailbox says nothing")
+        XCTAssertFalse(empty.buttons["mailbox-mail-mail-forwarded"].exists, "an empty mailbox lists a mail")
+    }
+
+    func testSentMailIsListedByWhoItWentToAndOpensWithItsLastLine() throws {
+        let app = DemoApp.launch("next-20-mailbox-sent")
+        let sent = app.buttons["mailbox-mail-mail-sent"]
+        XCTAssertTrue(sent.waitForExistence(timeout: 10), "the sent mail has no row")
+        XCTAssertTrue(sent.label.contains("salon@example.net"), "the row does not say who the mail went to: \(sent.label)")
+        XCTAssertFalse(app.buttons["mailbox-mail-mail-forwarded"].exists, "received mail is listed as sent")
+        sent.tap()
+        let text = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "我是 AI，替Andy办事。")).firstMatch
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { DemoApp.scrollUntilOnScreen(text, in: app) }, "the sent mail does not show its last line")
+    }
+
+    func testTheNameInTheLastLineChangesAndIsHiddenWhereNothingIsSent() throws {
+        let app = DemoApp.launch("next-20-mailbox-signature")
+        let line = app.staticTexts["mailbox-signature-line"]
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "the page has no last line")
+        XCTAssertEqual(line.label, "我是 AI，替Andy办事。")
+        XCTAssertFalse(app.buttons["完成"].exists, "there is something to save before anything changed")
+        let name = app.textFields["mailbox-signature-name"]
+        name.tap()
+        name.typeText(" Li")
+        app.buttons["完成"].firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { line.label != "我是 AI，替Andy办事。" }, "the last line kept the old name")
+        XCTAssertTrue(line.label.contains("Li"), "the last line does not have the new name: \(line.label)")
+        app.terminate()
+
+        let receiveOnly = DemoApp.launch("next-20-mailbox-receive-only")
+        XCTAssertTrue(receiveOnly.buttons["收到的信"].waitForExistence(timeout: 10), "the mailbox page did not load")
+        XCTAssertFalse(receiveOnly.buttons["发出的信"].exists, "a mailbox that cannot send lists sent mail")
+        XCTAssertFalse(receiveOnly.buttons["信末那一行"].exists, "a mailbox that cannot send offers a last line")
+    }
+
+    func testDoneActionsListEachThingWithWhatItIsNowAndOneTapDoesWhatTheButtonSays() throws {
         let app = DemoApp.launch("next-16-done-actions")
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the done-actions page has no list")
         let calendar = page.buttons["done-action-action-calendar"]
         XCTAssertTrue(calendar.waitForExistence(timeout: 5), "the calendar event has no row")
-        XCTAssertTrue(calendar.label.contains("可以撤回"), "the calendar row does not say it can be undone: \(calendar.label)")
-        let mail = page.buttons["done-action-action-mail"]
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(mail, in: app, swipes: 6), "the sent mail has no row")
-        XCTAssertTrue(mail.label.contains("撤不回"), "the sent mail row does not say it can't be undone: \(mail.label)")
+        XCTAssertFalse(calendar.label.contains("可以撤回"), "a row still shows an undo state word: \(calendar.label)")
+        let reminder = page.buttons["done-action-action-call"]
+        XCTAssertTrue(reminder.waitForExistence(timeout: 5), "the reminder has no row")
+        XCTAssertTrue(reminder.label.contains("给妈妈打电话"), "the reminder row does not name the reminder: \(reminder.label)")
+        XCTAssertTrue(reminder.label.contains("提醒时间"), "the reminder row does not say when it reminds: \(reminder.label)")
+        let weekly = page.buttons["done-action-action-reminder"]
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(weekly, in: app, swipes: 6), "the deleted reminder has no row")
+        XCTAssertTrue(weekly.label.contains("已撤回"), "a deleted reminder's row does not say it was undone: \(weekly.label)")
+        XCTAssertFalse(weekly.label.contains("提醒时间"), "a deleted reminder's row still says when it reminds: \(weekly.label)")
         let longer = app.buttons["20 秒"]
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(longer, in: app, swipes: 10), "the page has no wait-before-sending choice at the bottom")
         let holdLabel = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "发出前等几秒")).firstMatch
@@ -176,11 +318,22 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(longer.isSelected, "a wait that was not chosen shows as chosen")
 
         let undo = DemoApp.launch("next-16-done-action-undo")
+        XCTAssertTrue(undo.navigationBars["提醒"].waitForExistence(timeout: 10), "the page title is not just the kind of thing")
+        XCTAssertTrue(undo.staticTexts["给妈妈打电话"].exists, "the page does not show the reminder itself")
+        XCTAssertEqual(undo.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "给妈妈打电话")).count, 1, "the reminder's text shows more than once")
+        XCTAssertTrue(undo.buttons["done-action-open"].exists, "the reminder's time does not open the reminder")
+        let why = undo.descendants(matching: .any)["done-action-why"]
+        XCTAssertTrue(why.exists, "the page does not say why it was done")
+        XCTAssertTrue(why.label.contains("Himawari 回顾时自己做的"), "the page does not say where it came from: \(why.label)")
+        XCTAssertTrue(why.label.contains("还没有提醒"), "the page does not give Himawari's own reason: \(why.label)")
+        XCTAssertEqual(undo.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "可以撤回")).count, 0, "the page still shows an undo state word")
         let button = undo.buttons["done-action-undo"]
-        XCTAssertTrue(button.waitForExistence(timeout: 10), "an undoable entry has no undo button")
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "an undoable entry has no undo button")
+        XCTAssertEqual(button.label, "删除这个提醒", "the button does not say what it does")
         button.tap()
-        XCTAssertTrue(undo.staticTexts["已撤回"].waitForExistence(timeout: 5), "tapping undo did not mark the entry undone")
+        XCTAssertTrue(undo.staticTexts["已删除，到时不会再提醒你"].waitForExistence(timeout: 5), "deleting did not show the reminder deleted in place")
         XCTAssertFalse(undo.buttons["done-action-undo"].exists, "the undo button stays after undoing")
+        XCTAssertFalse(undo.buttons["done-action-open"].exists, "a deleted reminder still opens as if it were there")
     }
 
     func testDoneActionsShowOneRowPerRequestNamingEachMemoryAndRestoreOneOrAll() throws {
@@ -206,7 +359,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(restore.waitForExistence(timeout: 5), "a forgotten memory has no restore button on its own page")
         XCTAssertTrue(restore.label.contains("恢复这条记忆"), "the restore button does not say what it does: \(restore.label)")
         restore.tap()
-        XCTAssertTrue(batch.staticTexts["已撤回"].waitForExistence(timeout: 5), "restoring did not mark the memory restored")
+        XCTAssertTrue(batch.staticTexts["已恢复这条记忆"].waitForExistence(timeout: 5), "restoring did not mark the memory restored")
         batch.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(umbrella.waitForExistence(timeout: 5), "going back does not return to the request page")
         XCTAssertTrue(umbrella.label.contains("已恢复"), "the restored memory is not marked restored in the request: \(umbrella.label)")
@@ -223,7 +376,10 @@ final class SettingsPagesTests: XCTestCase {
         let app = DemoApp.launch("next-16-done-action-memory")
         XCTAssertTrue(app.staticTexts["2027 年 1 月搬到东京"].waitForExistence(timeout: 10), "the changed memory's page does not say which memory it was")
         XCTAssertTrue(app.staticTexts["12 月搬到东京"].exists, "the changed memory's page does not show what it said before")
-        XCTAssertTrue(app.staticTexts["只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。"].exists, "the page does not give the real reason it was done")
+        let why = app.descendants(matching: .any)["done-action-why"]
+        XCTAssertTrue(why.label.contains("你在对话里说"), "the page does not say the owner asked for it: \(why.label)")
+        XCTAssertTrue(why.label.contains("我下个月搬到东京"), "the page does not quote what the owner said: \(why.label)")
+        XCTAssertEqual(app.buttons["done-action-undo"].label, "改回原来的样子", "the button does not say what it does")
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "照你立的规则")).count, 0, "a built-in default is shown as a rule the owner set")
     }
 
@@ -248,12 +404,12 @@ final class SettingsPagesTests: XCTestCase {
 
     func testDoneActionsOfferNoUndoWhereNoneExistsAndTryingHandsItToHimawari() throws {
         let sent = DemoApp.launch("next-16-done-action-sent")
-        XCTAssertTrue(sent.staticTexts["撤不回"].waitForExistence(timeout: 10), "a sent mail does not say it can't be undone")
+        XCTAssertTrue(sent.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "这件事做了就收不回来")).firstMatch.waitForExistence(timeout: 10), "a sent mail does not say it can't be taken back")
         XCTAssertFalse(sent.buttons["done-action-undo"].exists, "a sent mail offers an undo button")
         XCTAssertFalse(sent.buttons["done-action-try"].exists, "a sent mail offers a try-to-undo button")
 
         let changed = DemoApp.launch("next-16-done-action-changed")
-        XCTAssertTrue(changed.staticTexts["没撤回：你之后改过它"].waitForExistence(timeout: 10), "a rule changed later does not say why it was not undone")
+        XCTAssertTrue(changed.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "它在这之后又有改动")).firstMatch.waitForExistence(timeout: 10), "a rule changed later does not say why it was not undone")
         XCTAssertFalse(changed.buttons["done-action-undo"].exists, "a rule changed later offers an undo button")
 
         let empty = DemoApp.launch("next-16-done-actions-empty")

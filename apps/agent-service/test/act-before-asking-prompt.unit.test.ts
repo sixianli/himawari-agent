@@ -17,3 +17,20 @@ describe("[I-261130-3mkp] the main thread does a first version before asking", (
     expect(description).not.toContain("要用户拿主意的一定给");
   });
 });
+
+describe("[ADR-0372] what Himawari thinks of itself is half done before the user hears about it", () => {
+  it("prepares first, stops at the last step that needs a nod, and stays quiet when it is not worth it", () => {
+    expect(HIMAWARI_IDENTITY).toContain("让用户知道这件事时已经办好一半，只差点一下头");
+    expect(HIMAWARI_IDENTITY).toContain(
+      "花钱、发给别人或公开、删改用户已有的东西和外面的东西、替用户答应别人，准备到只差最后一步就停下",
+    );
+    expect(HIMAWARI_IDENTITY).toContain("不值得用户操心的，自己处理完就不出声");
+    expect(HIMAWARI_IDENTITY).not.toContain("主动是提醒和建议，不替用户做决定");
+  });
+
+  it("offers options that already carry the finished action", () => {
+    const description = JSON.stringify(offerOptionsDescriptor());
+    expect(description).toContain("能先写好、填好的具体动作就带 action");
+    expect(description).toContain("先替用户做好再说，不要做成选项等用户点");
+  });
+});

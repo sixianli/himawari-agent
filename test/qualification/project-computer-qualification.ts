@@ -1,12 +1,16 @@
 import { execFile } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
-import { createServer, type Server } from "node:http";
+import { mkdir, mkdtemp, open, rm, stat } from "node:fs/promises";
+import { createServer, request as httpRequest, type Server } from "node:http";
 import type { AddressInfo, createServer as createTcpServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { ModelEgress } from "@himawari-agent/application";
+import {
+  type GatewayAuthenticationContext,
+  ModelEgress,
+  type ProjectLineRecord,
+} from "@himawari-agent/application";
 import {
   computerNames,
   computerOwnerKey,
@@ -23,6 +27,17 @@ import {
   type ProjectModelOutcome,
   serveProjectModelRelay,
 } from "../../apps/agent-service/src/production-project-model-relay.ts";
+import {
+  ProjectPi,
+  type ProjectPiSettings,
+} from "../../apps/agent-service/src/production-project-pi.ts";
+import { ProductionProjectProgram } from "../../apps/agent-service/src/production-project-program.ts";
+import { REPORT_WORDING } from "../../apps/agent-service/src/production-projects.ts";
+import {
+  type AcceptanceReport,
+  projectAcceptanceExtension,
+} from "../../apps/agent-service/src/project-acceptance-extension.ts";
+import { collectRun, remotePiBench, runtimeRequest } from "../support/remote-pi-bench.ts";
 
 const run = promisify(execFile);
 const placeholderKey = randomBytes(32);
@@ -40,18 +55,78 @@ const KEEP_AFTER_USE_MS = 1000;
 const REAL_KEY = `real-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
 const MODEL = "test-model";
 const ANSWER = "PROJECT-LINE-ANSWER";
-const START_PI = `
-set -e
-mkdir -p /run/himawari "$HOME/.pi/agent" "$HOME/.himawari" "$HOME/work"
-cat > "$HOME/.pi/agent/models.json" <<'JSON'
-{"providers":{"himawari":{"baseUrl":"http://relay.himawari.internal/v1","api":"openai-completions","apiKey":"not-a-key","models":[{"id":"${MODEL}","contextWindow":200000,"maxTokens":8192}]}}}
-JSON
-cd "$HOME/work"
-mkfifo /run/himawari/pi.in
-: > "$HOME/.himawari/pi.events"
-setsid pi --mode rpc --provider himawari --model ${MODEL} --session-dir "$HOME/.himawari/sessions" <>/run/himawari/pi.in >>"$HOME/.himawari/pi.events" 2>>"$HOME/.himawari/pi.err" &
-echo $! > /run/himawari/pi.pid
-`;
+const PI_SETTINGS: ProjectPiSettings = {
+  model: {
+    id: MODEL,
+    api: "openai-completions",
+    reasoning: false,
+    input: ["text"],
+    contextWindow: 200_000,
+    maxTokens: 8192,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  },
+  thinkingLevel: "off",
+  instructions: "PROJECT-INSTRUCTIONS",
+};
+const RUN_COMMAND = /RUN\[([^\]]*)\]/u;
+
+interface Asked {
+  readonly messages: readonly { readonly role: string; readonly content?: unknown }[];
+  readonly tools?: readonly { readonly function: { readonly name: string } }[];
+}
+
+const CHECK_SITE = /CHECK\[([^\]]*)\]/u;
+const EVIDENCE = /证据编号 (E[0-9a-f]{6})/gu;
+
+function checkStep({ messages, tools = [] }: Asked, site: string) {
+  const named = (ending: string) =>
+    tools.find(({ function: { name } }) => name.endsWith(ending))?.function.name ?? ending;
+  const results = messages.filter(({ role }) => role === "tool");
+  const steps = [
+    {
+      name: "bash",
+      arguments: { command: "(setsid python3 -m http.server 8137 >/dev/null 2>&1 &); sleep 1" },
+    },
+    { name: named("browser_navigate"), arguments: { url: "http://127.0.0.1:8137/" } },
+    { name: named("browser_snapshot"), arguments: {} },
+    { name: named("browser_take_screenshot"), arguments: { type: "png", scale: "css" } },
+    { name: named("browser_navigate"), arguments: { url: site } },
+    { name: named("browser_snapshot"), arguments: {} },
+    {
+      name: "acceptance_report",
+      arguments: {
+        requirement: 1,
+        outcome: "met",
+        reason: "打开看过",
+        evidence: [...JSON.stringify(results).matchAll(EVIDENCE)].map((match) => match[1]).slice(2),
+      },
+    },
+  ];
+  return steps[results.length];
+}
+
+function toolCall(body: string): object | undefined {
+  const asked = JSON.parse(body) as Asked;
+  const { messages } = asked;
+  const site = CHECK_SITE.exec(JSON.stringify(messages))?.[1];
+  const command =
+    messages.at(-1)?.role === "user"
+      ? RUN_COMMAND.exec(JSON.stringify(messages.at(-1)?.content))?.[1]
+      : undefined;
+  const call = site
+    ? checkStep(asked, site)
+    : command === undefined
+      ? undefined
+      : { name: "bash", arguments: { command } };
+  return (
+    call && {
+      index: 0,
+      id: `call-${messages.length}`,
+      type: "function",
+      function: { name: call.name, arguments: JSON.stringify(call.arguments) },
+    }
+  );
+}
 
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
@@ -81,11 +156,12 @@ projectDescribe("项目电脑（真实 Docker）", () => {
   let root = "";
   let clock = Date.now();
   let availableMemory = Number.MAX_SAFE_INTEGER;
+  let freeDisk = Number.MAX_SAFE_INTEGER;
   let manager: UserComputerManager;
   let client: UserComputerClient;
   let stopServing = async () => {};
   let upstream: Server;
-  let relay: Server;
+  let relay: Awaited<ReturnType<typeof serveProjectModelRelay>> | undefined;
   let hostService: Server;
 
   const settings = () =>
@@ -119,7 +195,7 @@ projectDescribe("项目电脑（真实 Docker）", () => {
           runBytes: 64 * MIB,
           sharedMemoryBytes: 256 * MIB,
         },
-        disk: { sizeBytes: 2048 * MIB, reserveBytes: 0 },
+        disk: { sizeBytes: 2048 * MIB, startBytes: 256 * MIB, reserveBytes: 1024 * MIB },
         network: { pool: "10.232.0.0/16", proxyPort: 3128 },
         relaySocket: path.join(root, "models.sock"),
         keepAfterUseMs: KEEP_AFTER_USE_MS,
@@ -131,6 +207,7 @@ projectDescribe("项目电脑（真实 Docker）", () => {
     manager = new UserComputerManager(config, {
       now: () => clock,
       availableMemoryBytes: async () => availableMemory,
+      freeDiskBytes: async () => freeDisk,
     });
     await manager.resumeProjects();
     const server = await serveUserComputers(manager, config.socket.path);
@@ -157,6 +234,13 @@ projectDescribe("项目电脑（真实 Docker）", () => {
     };
   };
 
+  const pi = (line: ProjectLine, settings: ProjectPiSettings = PI_SETTINGS) =>
+    new ProjectPi(
+      { computers: { exec: (input) => client.exec(input) }, now: () => clock },
+      line,
+      settings,
+    );
+
   const container = (line: ProjectLine) =>
     computerNames(projectLineKey(computerOwnerKey(line.ownerId), line.project, line.line))
       .container;
@@ -166,8 +250,12 @@ projectDescribe("项目电脑（真实 Docker）", () => {
     await mkdir(path.join(root, "runtimes"), { recursive: true });
     upstream = createServer((request, response) => {
       upstreamKeys.push(String(request.headers.authorization));
-      request.resume();
+      let body = "";
+      request.on("data", (data) => {
+        body += data;
+      });
       request.once("end", () => {
+        const call = toolCall(body);
         response.writeHead(200, { "content-type": "text/event-stream" });
         const chunk = (body: object) => response.write(`data: ${JSON.stringify(body)}\n\n`);
         chunk({
@@ -175,14 +263,21 @@ projectDescribe("项目电脑（真实 Docker）", () => {
           object: "chat.completion.chunk",
           model: MODEL,
           choices: [
-            { index: 0, delta: { role: "assistant", content: ANSWER }, finish_reason: null },
+            {
+              index: 0,
+              delta: {
+                role: "assistant",
+                ...(call ? { tool_calls: [call] } : { content: ANSWER }),
+              },
+              finish_reason: null,
+            },
           ],
         });
         chunk({
           id: "c",
           object: "chat.completion.chunk",
           model: MODEL,
-          choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+          choices: [{ index: 0, delta: {}, finish_reason: call ? "tool_calls" : "stop" }],
         });
         chunk({
           id: "c",
@@ -210,6 +305,7 @@ projectDescribe("项目电脑（真实 Docker）", () => {
                 model: MODEL,
                 baseUrl: `http://127.0.0.1:${upstreamPort}/v1`,
                 secret: REAL_KEY,
+                signal: new AbortController().signal,
                 settle: async (outcome) => {
                   outcomes.push(outcome);
                 },
@@ -225,7 +321,8 @@ projectDescribe("项目电脑（真实 Docker）", () => {
   afterAll(async () => {
     await manager?.deleteComputer(ownerId).catch(() => undefined);
     await stopServing();
-    for (const server of [upstream, relay, hostService]) if (server?.listening) await close(server);
+    await relay?.close();
+    for (const server of [upstream, hostService]) if (server?.listening) await close(server);
     if (root) await rm(root, { recursive: true, force: true });
   }, 120_000);
 
@@ -250,16 +347,12 @@ projectDescribe("项目电脑（真实 Docker）", () => {
   }, 900_000);
 
   it("正向：官方 Pi 用替身钥匙发模型请求，真钥匙在出口外面才换上，用量记下来；反向：电脑里翻不出真钥匙", async () => {
-    const started = await shell(first, START_PI);
-    expect(started.exitCode, started.stderr).toBe(0);
-    const answered = await shell(
-      first,
-      `echo '{"id":"1","type":"prompt","message":"hello"}' > /run/himawari/pi.in
-      timeout 60 sh -c 'until grep -q agent_end "$HOME/.himawari/pi.events"; do sleep 0.5; done'
-      grep -c ${ANSWER} "$HOME/.himawari/pi.events"; tail -5 "$HOME/.himawari/pi.err" >&2`,
-    );
-    expect(answered.exitCode, answered.stderr).toBe(0);
-    expect(Number(answered.stdout.trim())).toBeGreaterThan(0);
+    const { runtime } = remotePiBench(pi(first), "hello");
+    const events = await collectRun(runtime, runtimeRequest("run-1"));
+    expect(events.at(-1)).toMatchObject({
+      type: "runtime.completed",
+      output: { contentRef: `answer:${ANSWER}` },
+    });
     expect(new Set(upstreamKeys)).toEqual(new Set([`Bearer ${REAL_KEY}`]));
     expect(outcomes[0]).toEqual({
       kind: "used",
@@ -280,24 +373,159 @@ projectDescribe("项目电脑（真实 Docker）", () => {
   it("正向：别的调用结束以后 Pi 还在跑；电脑管理重启换版本时 Pi 不断，出口接着能用", async () => {
     const before = await shell(
       first,
-      "cat /run/himawari/pi.pid; ps -o lstart= -p $(cat /run/himawari/pi.pid)",
+      "cat /run/himawari/work/pi.pid; ps -o lstart= -p $(cat /run/himawari/work/pi.pid)",
     );
     expect(before.exitCode).toBe(0);
     await stopServing();
     await start();
     const asked = outcomes.length;
+    const events = await collectRun(
+      remotePiBench(pi(first), "again").runtime,
+      runtimeRequest("run-2"),
+    );
+    expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
     const { stdout } = await run(docker, [
       "exec",
       container(first),
       "bash",
       "-c",
-      `cat /run/himawari/pi.pid; ps -o lstart= -p $(cat /run/himawari/pi.pid)
-      : > /home/himawari/.himawari/pi.events
-      echo '{"id":"2","type":"prompt","message":"again"}' > /run/himawari/pi.in
-      timeout 60 sh -c 'until grep -q agent_end /home/himawari/.himawari/pi.events; do sleep 0.5; done'`,
+      "cat /run/himawari/work/pi.pid; ps -o lstart= -p $(cat /run/himawari/work/pi.pid)",
     ]);
     expect(stdout.trim()).toBe(before.stdout.trim());
     expect(outcomes.length).toBeGreaterThan(asked);
+  }, 300_000);
+
+  it("遥控：电脑管理在 Pi 干活时重启，过程接着报到完；反向：叫停以后没做完的命令不再有动作", async () => {
+    let restarting: Promise<void> | undefined;
+    const working = remotePiBench(pi(first), "RUN[sleep 4; echo made > made.txt]").runtime;
+    const events = await collectRun(working, runtimeRequest("run-3"), ({ type }) => {
+      if (type === "runtime.tool_intent") restarting ??= stopServing().then(start);
+    });
+    await restarting;
+    expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
+    expect((await shell(first, 'cat "$HOME/work/made.txt"')).stdout).toBe("made\n");
+    const stopped = remotePiBench(pi(first), "RUN[sleep 5; echo late > late.txt]").runtime;
+    const ended = await collectRun(stopped, runtimeRequest("run-4"), (event) => {
+      if (event.type === "runtime.tool_intent") void stopped.cancel(event.runId, "run_cancelled");
+    });
+    expect(ended.at(-1)).toMatchObject({ type: "runtime.cancelled" });
+    const asks = outcomes.length;
+    const late = await shell(first, 'sleep 6; ls "$HOME/work"');
+    expect(late.stdout).toContain("made.txt");
+    expect(late.stdout).not.toContain("late.txt");
+    expect(outcomes).toHaveLength(asks);
+  }, 300_000);
+
+  it("正向：验的人是另一份 Pi，在单独一份代码里用真浏览器打开网页、截图、附证据记结果，也打得开外面的网站；反向：没提交的改动它看不到，做的人的对话不受影响", async () => {
+    const prepared = await shell(
+      first,
+      `set -e
+      mkdir -p "$HOME/work" && cd "$HOME/work" && git init -q
+      echo '<title>LEDGER</title><h1>SAVED-PAGE</h1>' > index.html
+      git add index.html && git -c user.name=t -c user.email=t@t commit -q -m page
+      echo '<h1>NOT-COMMITTED</h1>' > index.html
+      git rev-parse HEAD`,
+    );
+    expect(prepared.exitCode, prepared.stderr).toBe(0);
+    const reports: AcceptanceReport[] = [];
+    const before = await shell(first, "cat /run/himawari/work/pi.pid");
+    const { runtime } = remotePiBench(
+      pi(first, {
+        ...PI_SETTINGS,
+        model: { ...PI_SETTINGS.model, input: ["text", "image"] },
+        check: {
+          name: "check-0123456789ab",
+          commit: prepared.stdout.trim(),
+          extension: projectAcceptanceExtension({ requirements: 1, wording: REPORT_WORDING }),
+        },
+      }),
+      "CHECK[http://example.com/]",
+      {
+        onToolResult: async (_request, { toolName, result, isError }) => {
+          if (toolName === "acceptance_report" && !isError)
+            reports.push((result as { readonly details: AcceptanceReport }).details);
+        },
+      },
+    );
+    const events = await collectRun(runtime, runtimeRequest("run-check"));
+    expect(events.at(-1), JSON.stringify(reports)).toMatchObject({ type: "runtime.completed" });
+    expect(reports).toHaveLength(1);
+    const [page, picture, , outside] = reports[0]?.evidence ?? [];
+    expect(page?.text).toContain("SAVED-PAGE");
+    expect(page?.text).not.toContain("NOT-COMMITTED");
+    expect(picture?.images[0]?.data.length).toBeGreaterThan(1000);
+    expect(outside?.text).toContain("Example Domain");
+    expect((await shell(first, "cat /run/himawari/work/pi.pid")).stdout).toBe(before.stdout);
+    expect((await shell(first, 'cat "$HOME/work/index.html"')).stdout).toContain("NOT-COMMITTED");
+  }, 300_000);
+
+  it("正向：在 App 里打开跑着的程序，只听本机的也看得到，电脑管理重启换版本后还看得到；反向：别的线打不开它，没在听的端口打不开", async () => {
+    const program = new ProductionProjectProgram({
+      ownerId,
+      projects: {
+        lineOf: async (threadId) =>
+          ({
+            threadId,
+            projectId: first.project,
+            checksThreadId: null,
+          }) as unknown as ProjectLineRecord,
+        doing: () => undefined,
+      },
+      computers: { exec: (input) => client.exec(input), door: (input) => client.door(input) },
+      now: () => clock,
+    });
+    const authentication = { ownerId } as unknown as GatewayAuthenticationContext;
+    const at = (line: ProjectLine) => ({ authentication, threadId: line.line });
+    await shell(
+      first,
+      `mkdir -p "$HOME/work/.claude" && cd "$HOME/work" && echo OPEN-ME > hello.txt && echo '${JSON.stringify(
+        {
+          version: "0.0.1",
+          configurations: [
+            {
+              name: "web",
+              runtimeExecutable: "python3",
+              runtimeArgs: ["-m", "http.server", "8231", "--bind", "127.0.0.1"],
+              port: 8231,
+            },
+          ],
+        },
+      )}' > .claude/launch.json`,
+    );
+    expect(await program.look(at(first))).toMatchObject({ programs: [{ state: "stopped" }] });
+    expect(await program.open(at(first))).toMatchObject({
+      state: "known",
+      programs: [{ name: "web", url: "http://localhost:8231", state: "ready" }],
+    });
+    const visit = async () => {
+      const socket = await program.connect({ ...at(first), port: 8231 });
+      return new Promise<string>((resolve, reject) => {
+        const outgoing = httpRequest(
+          { path: "/hello.txt", createConnection: () => socket as never },
+          (response) => {
+            let body = "";
+            response.on("data", (data) => {
+              body += data;
+            });
+            response.once("end", () => resolve(body.trim()));
+          },
+        );
+        outgoing.once("error", reject);
+        outgoing.once("socket", (used) => used.resume());
+        outgoing.end();
+      });
+    };
+    expect(await visit()).toBe("OPEN-ME");
+    await stopServing();
+    await start();
+    expect(await visit()).toBe("OPEN-ME");
+    await expect(program.connect({ ...at(first), port: 8232 })).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    await shell(second, "true");
+    await expect(program.connect({ ...at(second), port: 8231 })).rejects.toMatchObject({
+      statusCode: 409,
+    });
   }, 300_000);
 
   it("反向：连不到生产机自己的服务、内网地址、云主机的元数据和别的线", async () => {
@@ -428,8 +656,11 @@ projectDescribe("项目电脑（真实 Docker）", () => {
       deadlineAt: new Date(clock + 60_000).toISOString(),
       maxOutputBytes: 1024,
     });
-    expect(await weights(container(first))).toBe(128);
-    expect(await weights(computerNames(computerOwnerKey(ownerId)).container)).toBe(0);
+    const project = await weights(container(first));
+    expect(project).toBe(128);
+    expect(
+      await weights(computerNames(computerOwnerKey(ownerId)).container),
+    ).toBeGreaterThanOrEqual(project * 4);
     const spin =
       "timeout 6 sh -c 'for i in $(seq 1 $(nproc)); do (n=0; while :; do n=$((n+1)); done) & done; wait'";
     const [, ordinary] = await Promise.all([
@@ -501,4 +732,45 @@ projectDescribe("项目电脑（真实 Docker）", () => {
     );
     await crowded.close();
   }, 120_000);
+
+  it("正向：旧电脑没用到的空间不算占用，照样开得出来；反向：真快满时停掉正在涨的那台，腾出地方以后文件还在、接着做", async () => {
+    const idle = path.join(root, "state", "computers");
+    for (let index = 0; index < 20; index++) {
+      const directory = path.join(idle, `idle-${index}`);
+      await mkdir(directory, { recursive: true });
+      const image = await open(path.join(directory, "disk.img"), "w");
+      await image.truncate(10 * 1024 * MIB);
+      await image.close();
+    }
+    freeDisk = 4096 * MIB;
+    const growing: ProjectLine = { ownerId, project: "disk", line: "growing" };
+    const quiet: ProjectLine = { ownerId, project: "disk", line: "quiet" };
+    expect((await shell(quiet, "true")).exitCode).toBe(0);
+    expect((await shell(growing, "echo kept > ~/kept.txt")).exitCode).toBe(0);
+    expect(await manager.relieveDisk()).toBeNull();
+
+    const written = "dd if=/dev/urandom of=$HOME/big bs=1M count=300 2>/dev/null; sync";
+    expect((await shell(growing, written)).exitCode).toBe(0);
+    freeDisk = 1023 * MIB;
+    const key = (line: ProjectLine) =>
+      projectLineKey(computerOwnerKey(line.ownerId), line.project, line.line);
+    expect(await manager.relieveDisk()).toBe(key(growing));
+    const states = new Map((await manager.status()).map((each) => [each.ownerKey, each.state]));
+    expect(states.get(key(growing))).toBe("stopped");
+    expect(states.get(key(quiet))).toBe("running");
+    expect(await manager.relieveDisk()).toBeNull();
+    await expect(shell(growing, "true")).rejects.toMatchObject({
+      code: "COMPUTER_WAITING_FOR_DISK",
+    });
+
+    freeDisk = 4096 * MIB;
+    expect((await shell(growing, "cat ~/kept.txt; rm ~/big")).stdout.trim()).toBe("kept");
+    const image = path.join(idle, key(growing), "disk.img");
+    const before = (await stat(image)).blocks * 512;
+    freeDisk = 1023 * MIB;
+    await shell(growing, "dd if=/dev/urandom of=$HOME/small bs=1M count=20 2>/dev/null; sync");
+    expect(await manager.relieveDisk()).toBe(key(growing));
+    expect(before - (await stat(image)).blocks * 512).toBeGreaterThan(200 * MIB);
+    freeDisk = Number.MAX_SAFE_INTEGER;
+  }, 300_000);
 });

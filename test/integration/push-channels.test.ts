@@ -1,7 +1,5 @@
-import { createECDH, createHash, randomBytes, verify } from "node:crypto";
+import { createHash, verify } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -23,14 +21,12 @@ import {
 } from "@himawari-agent/domain";
 import type { ThreadBackgroundWork } from "@himawari-agent/gateway-contracts";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   createApplePushSender,
-  createWebPushSender,
   type DeviceNotificationFrame,
   DeviceNotificationHub,
   DevicePresence,
@@ -85,13 +81,11 @@ describe("[IOS-4] push channels", () => {
     overrides: Partial<ApplePushConfiguration> = {},
     pushOptions: Partial<ConstructorParameters<typeof ProductionWebPush>[0]> = {},
     appleOptions: Partial<ConstructorParameters<typeof ProductionApplePush>[0]> = {},
-    webSenderConfigured = true,
   ) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-push-channels-"));
     directories.push(stateRoot);
     const file = path.join(stateRoot, "product.sqlite");
-    const database = openQualifiedDatabase(file);
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(file);
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -228,26 +222,6 @@ describe("[IOS-4] push channels", () => {
     });
     closers.push(async () => appleSender.close());
 
-    const webRequests: string[] = [];
-    const webUrgencies: string[] = [];
-    const webServer: Server = createServer((request, response) => {
-      request.resume();
-      request.on("end", () => {
-        webRequests.push(request.url ?? "");
-        webUrgencies.push(String(request.headers["urgency"] ?? ""));
-        response.writeHead(201).end();
-      });
-    });
-    await new Promise<void>((resolve) => webServer.listen(0, "127.0.0.1", resolve));
-    closers.push(() => new Promise((resolve) => webServer.close(() => resolve())));
-    const webOrigin = `http://127.0.0.1:${(webServer.address() as AddressInfo).port}`;
-    const webSender = createWebPushSender({
-      privateKey: randomBytes(32),
-      subject: "mailto:owner@example.com",
-      fetch: (url, init) =>
-        fetch(String(url).replace("https://push.example", webOrigin), init as RequestInit),
-    });
-
     const reminders: MemoryReminder[] = [];
     const memories: ProductMemoryRecord[] = [];
     const approvals: ApprovalRequest[] = [];
@@ -272,7 +246,6 @@ describe("[IOS-4] push channels", () => {
     const push = new ProductionWebPush({
       ...scope,
       store,
-      ...(webSenderConfigured ? { sender: webSender } : {}),
       presence,
       ...pushOptions,
       awaitingCount: async () => {
@@ -324,21 +297,6 @@ describe("[IOS-4] push channels", () => {
         activityLimit: configuration.liveActivityRegistrationsPerDevice,
         now: clock,
       });
-    const subscribe = async (id: string) => {
-      const keys = createECDH("prime256v1");
-      keys.generateKeys();
-      await store.saveSubscription({
-        ...scope,
-        id,
-        endpoint: `https://push.example/${id}`,
-        p256dh: keys.getPublicKey().toString("base64url"),
-        auth: randomBytes(16).toString("base64url"),
-        locale: "zh-CN",
-        deviceLabel: id,
-        now: clock,
-      });
-      await store.writeKinds({ ...scope, kinds: ["reminder", "approval", "run"], now: clock });
-    };
     const reminder = (id: string, remindAt = T0) => {
       memories.push({
         id: `memory-${id}`,
@@ -386,8 +344,6 @@ describe("[IOS-4] push channels", () => {
       } as unknown as ApprovalRequest);
     return {
       apns,
-      webRequests,
-      webUrgencies,
       store,
       appleStore,
       pairedDevices: repository.pairedDevices(),
@@ -404,7 +360,6 @@ describe("[IOS-4] push channels", () => {
       run,
       setRunStatus,
       register,
-      subscribe,
       reminder,
       approval,
       sql,
@@ -414,11 +369,10 @@ describe("[IOS-4] push channels", () => {
     };
   }
 
-  it("[ADR-0309] with Apple push configured and no web push, reminders and approvals still reach the iPhone", async () => {
-    const context = await setup({}, {}, {}, false);
+  it("[ADR-0309] reminders and approvals reach the iPhone through Apple push", async () => {
+    const context = await setup();
     context.device(IPHONE, "iphone");
     await context.register(IPHONE, "alert");
-    await context.subscribe("old-browser");
     context.setClock(T0);
     context.reminder("r1");
     context.approval("a1", false);
@@ -430,17 +384,11 @@ describe("[IOS-4] push channels", () => {
       .map((alert) => (alert.json as { himawari: { kind: string } }).himawari.kind)
       .sort();
     expect(kinds).toEqual(["approval", "reminder"]);
-    expect(context.webRequests).toEqual([]);
     expect(context.failures).toEqual([]);
-    expect(context.push.publicKey).toBeNull();
-    expect(await context.push.sendTest("old-browser")).toEqual({
-      kind: "gone",
-      code: "WEB_PUSH_NOT_CONFIGURED",
-    });
   });
 
   it("[memory-background-health] tells the iPhone when background memory upkeep stops, with the owner's local time, and when it is back", async () => {
-    const context = await setup({}, {}, {}, false);
+    const context = await setup({}, {}, {});
     context.device(IPHONE, "iphone");
     await context.register(IPHONE, "alert");
     context.setClock(T0);
@@ -481,7 +429,7 @@ describe("[IOS-4] push channels", () => {
   });
 
   it("tells the iPhone once when the model service starts refusing and once when it is back", async () => {
-    const context = await setup({}, {}, {}, false);
+    const context = await setup({}, {}, {});
     context.device(IPHONE, "iphone");
     await context.register(IPHONE, "alert");
     context.setClock(T0);
@@ -522,11 +470,10 @@ describe("[IOS-4] push channels", () => {
     expect(context.failures).toEqual([]);
   });
 
-  it("[IOS-4] sends a reminder to the iPhone through APNs with a valid provider token, and not through web push", async () => {
+  it("[IOS-4] sends a reminder to the iPhone through APNs with a valid provider token", async () => {
     const context = await setup();
     context.device(IPHONE, "iphone");
     const registration = await context.register(IPHONE, "alert");
-    await context.subscribe("laptop");
     context.setClock(T0);
     context.reminder("r1");
     await context.push.tick();
@@ -570,7 +517,6 @@ describe("[IOS-4] push channels", () => {
       },
       himawari: { v: 1, kind: "reminder", navigate: "/memory", actions: [] },
     });
-    expect(context.webRequests).toEqual([]);
     expect(
       context.sql((database) =>
         database
@@ -640,20 +586,35 @@ describe("[IOS-4] push channels", () => {
   });
 
   it("[ADR-0285] rings her words on the iPhone at the urgency she chose, and leaves words without one at the plain level", async () => {
+    const urgencies = {
+      "assistant:low": "low",
+      "assistant:normal": "normal",
+      "assistant:high": "high",
+      "assistant:undefined": undefined,
+    } as const;
+    const context = await setup(
+      {},
+      {
+        readMessage: async (threadId, messageId) =>
+          threadId === "thread-1" && messageId in urgencies
+            ? { dataClassification: "private", readText: async () => "明早 9 点那班改好了。" }
+            : undefined,
+      },
+      { messageUrgency: async (messageId) => urgencies[messageId as keyof typeof urgencies] },
+    );
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
     const levels: Record<string, string> = {};
-    for (const urgency of ["low", "normal", "high", undefined] as const) {
-      const context = await setup({}, {}, { messageUrgency: async () => urgency });
-      context.device(IPHONE, "iphone");
-      await context.register(IPHONE, "alert");
-      context.setClock(T0);
+    for (const messageId of Object.keys(urgencies)) {
       await context.store.enqueue({
         ...scope,
         items: [
           {
             ...scope,
-            sourceKey: await herWordsPushKey({ messageId: "assistant:said" }),
+            sourceKey: await herWordsPushKey({ messageId }),
             kind: "reminder",
-            sourceRef: "assistant:said",
+            sourceRef: messageId,
             threadId: "thread-1",
             createdAt: T0,
             expiresAt: at(T0, 3_600),
@@ -664,8 +625,10 @@ describe("[IOS-4] push channels", () => {
       });
       await context.push.tick();
       await context.push.tick();
-      const [alert] = context.apns.ofType("alert");
-      levels[String(urgency)] =
+      const alerts = context.apns.ofType("alert");
+      expect(alerts).toHaveLength(Object.keys(levels).length + 1);
+      const alert = alerts.at(-1);
+      levels[messageId.slice("assistant:".length)] =
         `${String((alert?.json as { aps: Record<string, unknown> }).aps["interruption-level"])}/${String(alert?.headers["apns-priority"])}`;
     }
     expect(levels).toEqual({
@@ -673,40 +636,6 @@ describe("[IOS-4] push channels", () => {
       normal: "active/10",
       high: "time-sensitive/10",
       undefined: "active/10",
-    });
-  });
-
-  it("[ADR-0285] sends her words by web push with the matching Urgency header, and keeps reminders at high", async () => {
-    const sent: Record<string, readonly string[]> = {};
-    for (const urgency of ["low", "normal", "high"] as const) {
-      const context = await setup({}, { messageUrgency: async () => urgency });
-      await context.subscribe("laptop");
-      context.setClock(T0);
-      await context.store.enqueue({
-        ...scope,
-        items: [
-          {
-            ...scope,
-            sourceKey: await herWordsPushKey({ messageId: "assistant:said" }),
-            kind: "reminder",
-            sourceRef: "assistant:said",
-            threadId: "thread-1",
-            createdAt: T0,
-            expiresAt: at(T0, 3_600),
-          },
-        ],
-        cursor: null,
-        now: T0,
-      });
-      context.reminder("r1");
-      await context.push.tick();
-      await context.push.tick();
-      sent[urgency] = [...context.webUrgencies].sort();
-    }
-    expect(sent).toEqual({
-      low: ["high", "low"],
-      normal: ["high", "normal"],
-      high: ["high", "high"],
     });
   });
 
@@ -866,7 +795,7 @@ describe("[IOS-4] push channels", () => {
     expect(stored.map(({ approvalId }) => approvalId)).toEqual(["plain", "plain"]);
   });
 
-  it("[IOS-4] falls back to web push when no iPhone can take the alert, and never targets a watch or a revoked phone", async () => {
+  it("[IOS-4] REVERSE: sends nothing while no iPhone can take the alert, never targets a watch or a revoked phone, and delivers once an iPhone registers", async () => {
     const context = await setup();
     context.device(IPHONE, "iphone");
     context.device(WATCH, "watch", IPHONE);
@@ -878,26 +807,33 @@ describe("[IOS-4] push channels", () => {
         .prepare("UPDATE paired_devices SET status = 'revoked', revoked_at = ? WHERE id = ?")
         .run(START, SECOND),
     );
-    await context.subscribe("laptop");
     context.setClock(T0);
     context.reminder("r1");
     await context.push.tick();
     await context.push.tick();
 
     expect(context.apns.requests).toEqual([]);
-    expect(context.webRequests).toEqual(["/laptop"]);
     expect(
       context.sql((database) =>
         database.prepare("SELECT channel FROM web_push_outbox").pluck().all(),
       ),
-    ).toEqual(["web_push"]);
+    ).toEqual([null]);
+
+    const registration = await context.register(IPHONE, "alert");
+    await context.push.tick();
+    await context.push.tick();
+    expect(context.apns.ofType("alert").map(({ token }) => token)).toEqual([registration.token]);
+    expect(
+      context.sql((database) =>
+        database.prepare("SELECT channel FROM web_push_outbox").pluck().all(),
+      ),
+    ).toEqual(["apns"]);
   });
 
-  it("[IOS-4] disables a token Apple reports gone and delivers the same notification through web push instead", async () => {
+  it("[IOS-4] disables a token Apple reports gone and does not send to it again", async () => {
     const context = await setup();
     context.device(IPHONE, "iphone");
     await context.register(IPHONE, "alert");
-    await context.subscribe("laptop");
     context.apns.respond = () => ({ status: 410, reason: "Unregistered" });
     context.setClock(T0);
     context.reminder("r1");
@@ -905,7 +841,6 @@ describe("[IOS-4] push channels", () => {
     await context.push.tick();
 
     expect(context.apns.ofType("alert")).toHaveLength(1);
-    expect(context.webRequests).toEqual(["/laptop"]);
     expect(
       context.sql((database) =>
         database.prepare("SELECT status, failure_code AS code FROM apns_registrations").all(),
@@ -1307,18 +1242,24 @@ describe("[IOS-4] push channels", () => {
     expect(context.apns.ofType("liveactivity")).toHaveLength(4);
   });
 
-  it("[IOS-4] still delivers through web push when the Apple side throws", async () => {
+  it("[IOS-4] reports a failure when the Apple side throws, and delivers on the next round", async () => {
     const context = await setup();
-    await context.subscribe("laptop");
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
     const broken = new Error("APPLE_SIDE_BROKEN");
+    const deliver = context.applePush.deliver.bind(context.applePush);
     (context.applePush as { deliver: unknown }).deliver = async () => {
       throw broken;
     };
     context.setClock(T0);
     context.reminder("r1");
     await context.push.tick();
-    expect(context.webRequests).toEqual(["/laptop"]);
+    expect(context.apns.requests).toEqual([]);
     expect(context.failures).toContain(broken);
+    (context.applePush as { deliver: unknown }).deliver = deliver;
+    await context.push.tick();
+    await context.push.tick();
+    expect(context.apns.ofType("alert")).toHaveLength(1);
   });
 
   it("[IOS-4] puts the count of things waiting for the owner on the badge, and leaves the badge out when that count cannot be read in full", async () => {

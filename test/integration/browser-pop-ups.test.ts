@@ -95,6 +95,9 @@ async function step(request: Record<string, unknown>): Promise<Answer> {
         navigationTimeoutMs: PAGE_WAIT_MS,
         actionTimeoutMs: ACTION_WAIT_MS,
         settleMs: QUIET_MS,
+        slowAfterMs: 8_000,
+        reopenAfterMs: 20_000,
+        giveUpAfterMs: 30_000,
         maxTextChars: 20_000,
         ...request,
       }),
@@ -277,6 +280,7 @@ describe("Himawari answers the boxes a page pops up", () => {
         quality: 50,
         controlLimitMs: 60_000,
         controlWarnMs: 0,
+        maxFileBytes: 1_000_000,
       } as never);
       const channel = await live;
       const inControl = new Promise<void>((resolve) => {

@@ -132,7 +132,7 @@ public struct BackgroundWorkSheet: View {
 
     public var body: some View {
         NavigationStack {
-            List {
+            GroupedPage(L.text("background.title")) {
                 ForEach(matters) { matter in
                     Section {
                         MatterRow(matter: matter)
@@ -159,13 +159,6 @@ public struct BackgroundWorkSheet: View {
                     }
                 }
             }
-            .backgroundListStyle()
-            .scrollContentBackground(.hidden)
-            .background(Color.hmBackground)
-            .navigationTitle(L.text("background.title"))
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     SystemCloseButton(action: close)
@@ -207,16 +200,6 @@ public struct BackgroundWorkSheet: View {
               let step = ProcessLine.steps(from: store.executions[run.runId] ?? []).last
         else { return .point }
         return ProcessRowView.icon(step.icon)
-    }
-}
-
-extension View {
-    func backgroundListStyle() -> some View {
-        #if os(iOS)
-        listStyle(.insetGrouped)
-        #else
-        listStyle(.inset)
-        #endif
     }
 }
 
@@ -275,7 +258,6 @@ struct SubthreadRow: View {
             }
         }
         .padding(.vertical, DesignTokens.Chat.backgroundRowPaddingY)
-        .frame(minHeight: DesignTokens.Size.rowMinHeight)
         .contentShape(Rectangle())
     }
 }

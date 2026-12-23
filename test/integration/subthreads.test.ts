@@ -35,9 +35,11 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   PROCESS_ACTIVITY_FALLBACK_ICON,
   renderPrompt,
+  SUBTHREAD_MESSAGES_PREFACE,
   SUBTHREAD_STOPPED_BY_OWNER,
   TOOL_ACTIVITY_ICON_PARAMETER_NAME,
   TOOL_ACTIVITY_PARAMETER_NAME,
@@ -54,6 +56,7 @@ import {
 } from "../../apps/agent-service/src/production-inbox-delivery.ts";
 import { ProductionInboxWorker } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
+import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
 import { ProductionReviews } from "../../apps/agent-service/src/production-reviews.ts";
 import { ProductionRoundTitles } from "../../apps/agent-service/src/production-round-titles.ts";
 import { HIMAWARI_IDENTITY } from "../../apps/agent-service/src/production-run-policy.ts";
@@ -71,7 +74,7 @@ import {
 import { ProductionTimerControl } from "../../apps/agent-service/src/production-timer-control.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
 import { fixture as contractFixture } from "../../packages/gateway-contracts/test/gateway-v2.fixture.ts";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
+import { carryOut } from "../fixtures/undo-plan.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-subthreads");
@@ -138,6 +141,8 @@ describe("subthreads opened by the main conversation", () => {
     options: {
       readonly layers?: { current: number };
       readonly treeBudgetDollars?: { current: number };
+      readonly approvalWaitMs?: number;
+      readonly sleep?: () => Promise<void>;
     } = {},
   ) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-subthreads-"));
@@ -249,6 +254,22 @@ describe("subthreads opened by the main conversation", () => {
         handle.close();
       }
     };
+    const searchTexts = new Map<string, string>();
+    const stopped: string[] = [];
+    const setRunStatus = (runId: string, status: string) => {
+      const handle = openQualifiedDatabase(file);
+      try {
+        handle.prepare("UPDATE runs SET status = ? WHERE id = ?").run(status, runId);
+      } finally {
+        handle.close();
+      }
+    };
+    const steering = new ProductionOwnerSteering({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      payloads,
+      protector,
+    });
     const delivery = new ProductionInboxDelivery({
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
@@ -259,12 +280,21 @@ describe("subthreads opened by the main conversation", () => {
       ledger: repository.decisionLedger(),
       externalContent,
       registry: new InboxRunRegistry(),
+      searchTexts,
       payloads,
       protector,
       clock: { now },
       pollMs: 5,
+      ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
       subthreads,
+      steerRun: (runId, ref, modelContent) => steering.steer(runId, { ref, modelContent }),
+      wakeRuns: () => undefined,
       checkpoints: repository.runCheckpointStore(OWNER_ID, AGENT_ID, authority),
+      approvalWaitMs: options.approvalWaitMs ?? 60_000,
+      cancelRun: async ({ runId }) => {
+        stopped.push(runId);
+        setRunStatus(runId, "cancelled");
+      },
     });
     const inboxStore = repository.inbox();
     const inbox = new ProductionInbox({
@@ -306,16 +336,17 @@ describe("subthreads opened by the main conversation", () => {
         })(threadId, reasonRef);
       },
     });
-    const worker = new ProductionInboxWorker({
-      scope,
-      inbox,
-      store: inboxStore,
-      payloads,
-      protector,
-      clock: { now },
-      delivery,
-      runTimeoutMs: 60_000,
-    });
+    const newWorker = () =>
+      new ProductionInboxWorker({
+        scope,
+        inbox,
+        store: inboxStore,
+        payloads,
+        protector,
+        clock: { now },
+        delivery,
+      });
+    const worker = newWorker();
     const text = async (ref: string) => {
       const payload = await payloads.get(ref as never);
       if (!payload) return undefined;
@@ -398,11 +429,11 @@ describe("subthreads opened by the main conversation", () => {
       }
       throw new Error("no run admitted");
     };
-    const deliverOne = async () => {
+    const deliverOne = async (signal?: AbortSignal) => {
       const claim = await worker.claim();
       if (!claim) throw new Error("nothing queued");
       const target = claim.threadId ?? (await mainThread.ensure());
-      const handled = worker.handle(claim);
+      const handled = worker.handle(claim, signal);
       const runId = await admittedOn(target, handled);
       return { claim, handled, runId, threadId: target };
     };
@@ -434,9 +465,9 @@ describe("subthreads opened by the main conversation", () => {
       })) as { value: { subthread: string } };
       return { ...said, subthread: opened.value.subthread };
     };
-    const started = async (threadId: string) => {
+    const started = async (threadId: string, signal?: AbortSignal) => {
       for (let attempt = 0; attempt < 5; attempt += 1) {
-        const delivered = await deliverOne().catch((error: unknown) => {
+        const delivered = await deliverOne(signal).catch((error: unknown) => {
           if (error instanceof Error && error.message.startsWith("delivery ended early"))
             return undefined;
           throw error;
@@ -621,8 +652,13 @@ describe("subthreads opened by the main conversation", () => {
       started,
       settle,
       lastMessage,
+      searchTexts,
       cancelled,
       cancelFailures,
+      stopped,
+      setRunStatus,
+      steering,
+      newWorker,
       setNow,
     };
   }
@@ -720,7 +756,9 @@ describe("subthreads opened by the main conversation", () => {
     expect(first).toContain("查东京明天会不会下雨，会下就提醒带伞");
     expect(first).toContain("每天 21:00（Asia/Tokyo）");
     expect(first).toContain("第 1 次，2026-11-25 21:00（Asia/Tokyo）");
+    expect(f.searchTexts.get(delivered.runId)).toContain("查东京明天会不会下雨，会下就提醒带伞");
     await f.settle(delivered);
+    expect(f.searchTexts.size).toBe(0);
     const views = await f.subthreads.listTimers();
     expect(views).toHaveLength(1);
     expect(views[0]).toMatchObject({ title: "查明天带伞", schedule: "每天 21:00（Asia/Tokyo）" });
@@ -2209,6 +2247,113 @@ describe("subthreads opened by the main conversation", () => {
     expect(await f.worker.claim()).toBeUndefined();
   });
 
+  it("[I-261223-2or1] a subthread hears a change of plan while it is still working on the first request, not after it has finished", async () => {
+    const f = await fixture();
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const working = await f.started(opened.subthread);
+    const heard: string[] = [];
+    f.steering.subscribe(working.runId, (note) => {
+      heard.push(note.modelContent);
+      return true;
+    });
+    const change = await f.ownerSays("change", "补发的改成 1 月 12 日发出");
+    await f.call(change.runId, "subthread_send", {
+      subthread: opened.subthread,
+      text: "补发的改成 1 月 12 日发出",
+    });
+    const note = await f.worker.claim();
+    if (!note) throw new Error("the change waits for the first request to finish");
+    expect(note.threadId).toBe(opened.subthread);
+    await f.worker.handle(note);
+    expect(heard).toEqual([
+      [SUBTHREAD_MESSAGES_PREFACE.text, "补发的改成 1 月 12 日发出"].join("\n\n"),
+    ]);
+    await f.settle(working);
+    expect(await f.worker.claim()).toBeUndefined();
+    expect(f.query("SELECT id FROM runs WHERE thread_id = ?", opened.subthread)).toHaveLength(1);
+  });
+
+  it("[I-261223-2or1] REVERSE: a change that arrives when the subthread's run can no longer hear it starts one new run after the first is wrapped up, never a second one beside it", async () => {
+    let wrappingUp = true;
+    const f = await fixture({
+      sleep: async () => {
+        do await new Promise((resolve) => setTimeout(resolve, 5));
+        while (wrappingUp);
+      },
+    });
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const working = await f.started(opened.subthread);
+    const change = await f.ownerSays("change", "补发的改成 1 月 12 日发出");
+    await f.call(change.runId, "subthread_send", {
+      subthread: opened.subthread,
+      text: "补发的改成 1 月 12 日发出",
+    });
+    const deaf = await f.worker.claim();
+    if (!deaf) throw new Error("the change was not offered to the running subthread");
+    expect(await f.worker.handle(deaf)).toMatchObject({ status: "done", result: "yield" });
+    await f.finish(opened.subthread, working.runId);
+    const early = await f.worker.claim();
+    if (!early) throw new Error("the change is gone");
+    expect(await f.worker.handle(early)).toMatchObject({ status: "done", result: "yield" });
+    expect(f.query("SELECT id FROM runs WHERE thread_id = ?", opened.subthread)).toHaveLength(1);
+    wrappingUp = false;
+    await working.handled;
+    const next = await f.started(opened.subthread);
+    expect(await f.lastMessage(next.runId)).toContain("补发的改成 1 月 12 日发出");
+    await f.settle(next);
+  });
+
+  it("[I-261223-dwv9] passes a change of plan to a subthread that is in the middle of a model call, because only money already spent counts towards its budget", async () => {
+    const f = await fixture();
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const working = await f.started(opened.subthread);
+    const account = (spentMicros: number, reservedMicros: number) => {
+      const handle = openQualifiedDatabase(f.file);
+      try {
+        handle
+          .prepare(
+            `INSERT INTO model_budget_accounts (owner_id, agent_id, account_id, parent_kind, run_id,
+              data_classification, reserved_cost_micros, spent_cost_micros, status, revision)
+             VALUES (?, ?, ?, 'run', ?, 'private', ?, ?, 'active', 0)
+             ON CONFLICT DO UPDATE SET reserved_cost_micros = excluded.reserved_cost_micros,
+               spent_cost_micros = excluded.spent_cost_micros`,
+          )
+          .run(
+            OWNER_ID,
+            AGENT_ID,
+            `run:${working.runId}`,
+            working.runId,
+            reservedMicros,
+            spentMicros,
+          );
+      } finally {
+        handle.close();
+      }
+    };
+    account(210_000, 4_520_000);
+    const change = await f.ownerSays("change", "补发的改成 1 月 12 日发出");
+    await f.call(change.runId, "subthread_send", {
+      subthread: opened.subthread,
+      text: "补发的改成 1 月 12 日发出",
+    });
+    expect(await f.subthreads.overBudget(opened.subthread)).toBe(false);
+    expect((await f.subthreads.backgroundWork()).matters[0]?.subthreads[0]?.spentMicros).toBe(
+      210_000,
+    );
+    expect(
+      (await f.store.taskTreeFacts({ ...scope, runId: opened.runId })).runs.map(
+        ({ spentMicros }) => spentMicros,
+      ),
+    ).toEqual([210_000]);
+    account(1_000_000, 0);
+    await expect(
+      f.call(change.runId, "subthread_send", { subthread: opened.subthread, text: "接着写" }),
+    ).rejects.toMatchObject({ code: "OVER_BUDGET" });
+  });
+
   it("[ADR-0285] stops a subthread at its budget, tells the main conversation once, and lets it carry on only when the main conversation raises the budget", async () => {
     const f = await fixture();
     const said = await f.ownerSays("budget", "帮我比较三家东京的牙科诊所");
@@ -2280,7 +2425,64 @@ describe("subthreads opened by the main conversation", () => {
     expect(budgetEvents()).toHaveLength(1);
   });
 
-  it("REVERSE: does not start a run for a subthread already over its budget", async () => {
+  it("[ADR-0369] tells a long main run to go on until its own spending reaches the owner's limit, then to wrap up", async () => {
+    const treeBudgetDollars = { current: 2 };
+    const f = await fixture({ treeBudgetDollars });
+    const said = await f.ownerSays("long-main", "帮我把这份材料整理完");
+    const other = await f.ownerSays("other-main", "另一件事");
+    const main = await f.mainThread.ensure();
+    const round = (runId: string, minutes: number) =>
+      f.subthreads.nextRound({
+        runId: runId as never,
+        threadId: main as never,
+        elapsedMs: minutes * 60_000,
+      });
+    expect(await round(said.runId, 5)).toEqual({
+      modelContent: expect.stringMatching(/大约 5 分钟，花了大约 0\.00 美元。.*接着往下做/u),
+    });
+    f.spend(said.runId, 1_990_000);
+    const nearly = await round(said.runId, 40);
+    expect(nearly.modelContent).toContain("大约 40 分钟，花了大约 1.99 美元");
+    expect(nearly.refuseTools).toBeUndefined();
+    f.spend(other.runId, 2_500_000);
+    expect(await round(said.runId, 45)).toMatchObject({
+      modelContent: nearly.modelContent.replace("40", "45"),
+    });
+    const reached = await round(other.runId, 45);
+    expect(reached.modelContent).toContain("已经花了大约 2.50 美元，上限 2.00 美元");
+    expect(reached.modelContent).toContain("写清做到哪、还差什么");
+    expect(reached.refuseTools).toContain("工具未执行");
+    treeBudgetDollars.current = 3;
+    expect((await round(other.runId, 50)).refuseTools).toBeUndefined();
+  });
+
+  it("[ADR-0369] measures a subthread's round against its own budget and tells the main conversation once", async () => {
+    const f = await fixture();
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const working = await f.started(opened.subthread);
+    const round = () =>
+      f.subthreads.nextRound({
+        runId: working.runId as never,
+        threadId: opened.subthread as never,
+        elapsedMs: 300_000,
+      });
+    const budgetEvents = () =>
+      f.query("SELECT id FROM inbox_events WHERE source_ref LIKE 'budget:%'");
+    f.spend(opened.runId, 5_000_000);
+    expect((await round()).refuseTools).toBeUndefined();
+    expect(budgetEvents()).toHaveLength(0);
+    f.spend(working.runId, 1_200_000);
+    expect(await round()).toMatchObject({
+      modelContent: expect.stringContaining("已经花了大约 1.20 美元，上限 1.00 美元"),
+      refuseTools: expect.stringContaining("工具未执行"),
+    });
+    expect((await round()).refuseTools).toBeDefined();
+    expect(budgetEvents()).toHaveLength(1);
+    await f.settle(working);
+  });
+
+  it("REVERSE: does not start a run for a subthread already over its budget, counting a call whose cost never became known at what was set aside for it", async () => {
     const f = await fixture();
     const opened = await f.open();
     await f.finish(await f.mainThread.ensure(), opened.runId);
@@ -2297,7 +2499,7 @@ describe("subthreads opened by the main conversation", () => {
         .prepare(
           `INSERT INTO model_budget_accounts (owner_id, agent_id, account_id, parent_kind, run_id,
             data_classification, reserved_cost_micros, spent_cost_micros, status, revision)
-           VALUES (?, ?, ?, 'run', ?, 'private', 100000, 900000, 'active', 0)`,
+           VALUES (?, ?, ?, 'run', ?, 'private', 100000, 900000, 'reconcile_required', 0)`,
         )
         .run(OWNER_ID, AGENT_ID, `run:${first.runId}`, first.runId);
     } finally {
@@ -2317,6 +2519,146 @@ describe("subthreads opened by the main conversation", () => {
     expect(
       f.query("SELECT COUNT(*) AS n FROM inbox_events WHERE source_ref LIKE 'budget:%'"),
     ).toEqual([{ n: 1 }]);
+  });
+
+  const briefRows = (f: Awaited<ReturnType<typeof fixture>>, threadId: string) =>
+    f.query<{ status: string; outcome: string | null; run_id: string | null; failures: number }>(
+      "SELECT status, outcome, run_id, failures FROM inbox_events WHERE thread_id = ? AND source_ref LIKE 'brief:%'",
+      threadId,
+    );
+  const inboxRuns = (f: Awaited<ReturnType<typeof fixture>>, threadId: string) =>
+    f.query<{ id: string; status: string }>(
+      "SELECT id, status FROM runs WHERE thread_id = ? AND id LIKE 'run:inbox:%'",
+      threadId,
+    );
+
+  it("[ADR-0369] lets a subthread's run go on for as long as it needs, however long it has been queued or running", async () => {
+    const f = await fixture({ approvalWaitMs: 40 });
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const first = await f.started(opened.subthread);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    f.setRunStatus(first.runId, "running");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(f.stopped).toEqual([]);
+    expect(inboxRuns(f, opened.subthread)).toEqual([{ id: first.runId, status: "running" }]);
+    f.setRunStatus(first.runId, "accepted");
+    await f.finish(opened.subthread, first.runId);
+    expect(await first.handled).toMatchObject({ status: "done", result: "handled" });
+    expect(briefRows(f, opened.subthread)).toEqual([
+      { status: "done", outcome: "delivered", run_id: first.runId, failures: 0 },
+    ]);
+  });
+
+  it("[ADR-0369] leaves a subthread's run alone when the service stops, and the next process waits for that same run instead of starting over", async () => {
+    const f = await fixture();
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const service = new AbortController();
+    const first = await f.started(opened.subthread, service.signal);
+    f.setRunStatus(first.runId, "running");
+    service.abort();
+    expect(await first.handled).toMatchObject({ status: "aborted" });
+    expect(f.stopped).toEqual([]);
+    expect(briefRows(f, opened.subthread)).toEqual([
+      { status: "queued", outcome: null, run_id: first.runId, failures: 0 },
+    ]);
+    const next = f.newWorker();
+    const claim = await next.claim();
+    expect(claim?.threadId).toBe(opened.subthread);
+    const handled = next.handle(claim as never);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(inboxRuns(f, opened.subthread)).toEqual([{ id: first.runId, status: "running" }]);
+    f.setRunStatus(first.runId, "accepted");
+    await f.finish(opened.subthread, first.runId);
+    expect(await handled).toMatchObject({ status: "done", result: "handled" });
+    expect(inboxRuns(f, opened.subthread)).toEqual([{ id: first.runId, status: "completed" }]);
+    expect(briefRows(f, opened.subthread)).toEqual([
+      { status: "done", outcome: "delivered", run_id: first.runId, failures: 0 },
+    ]);
+  });
+
+  it("[ADR-0369] takes back at once a subthread's run the old process was killed on, and carries on from its ending even when it ended while nobody was waiting", async () => {
+    const f = await fixture();
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const killed = new AbortController();
+    const first = await f.started(opened.subthread, killed.signal);
+    await f.call(first.runId, "plan_item_create", {
+      subject: "查第三家",
+      description: "第三家的价格还没查",
+      active_form: "正在查第三家",
+    });
+    killed.abort();
+    await first.handled;
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      handle
+        .prepare("UPDATE inbox_events SET status = 'running' WHERE run_id = ?")
+        .run(first.runId);
+    } finally {
+      handle.close();
+    }
+    await f.finish(opened.subthread, first.runId);
+    const next = f.newWorker();
+    const claim = await next.claim();
+    expect(claim?.entries.map((entry) => entry.runId)).toEqual([first.runId]);
+    expect(await next.handle(claim as never)).toMatchObject({ status: "done", result: "handled" });
+    expect(inboxRuns(f, opened.subthread)).toEqual([{ id: first.runId, status: "completed" }]);
+    expect(briefRows(f, opened.subthread)).toEqual([
+      { status: "done", outcome: "continued", run_id: first.runId, failures: 0 },
+    ]);
+  });
+
+  it("[ADR-0369] after the owner answers, only the wait for the run to pick up again has a limit, not the work that follows", async () => {
+    const f = await fixture({ approvalWaitMs: 60 });
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const first = await f.started(opened.subthread);
+    f.setRunStatus(first.runId, "awaiting_approval");
+    await first.handled;
+    const answers = new ProductionApprovalAnswers({
+      threadOf: async () => opened.subthread,
+      mainThread: f.mainThread,
+    });
+    answers.registerSource(f.inbox.sources);
+    answers.attach(f.inbox);
+    await answers.answered({
+      id: "approval-long",
+      runId: first.runId,
+      status: "approved",
+    } as never);
+    const answerRow = () =>
+      f.query<{ status: string; failures: number }>(
+        "SELECT status, failures FROM inbox_events WHERE source_kind = 'approval_answer'",
+      );
+    const unanswered = await f.worker.claim();
+    expect(unanswered?.fromOwner).toBe(true);
+    expect(await f.worker.handle(unanswered as never)).toMatchObject({ result: "retry" });
+    expect(answerRow()).toEqual([{ status: "queued", failures: 1 }]);
+    f.setNow("2026-11-25T12:00:00.000Z");
+    const claim = await f.worker.claim();
+    expect(claim?.fromOwner).toBe(true);
+    f.setRunStatus(first.runId, "running");
+    const handled = f.worker.handle(claim as never);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(answerRow()).toEqual([{ status: "running", failures: 1 }]);
+    f.setRunStatus(first.runId, "accepted");
+    await f.finish(opened.subthread, first.runId);
+    expect(await handled).toMatchObject({ status: "done", result: "handled" });
+    expect(f.stopped).toEqual([]);
+  });
+
+  it("REVERSE: a subthread's run that failed is not waited for again, and its next try is a new run", async () => {
+    const f = await fixture();
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const first = await f.started(opened.subthread);
+    f.setRunStatus(first.runId, "failed");
+    expect(await first.handled).toMatchObject({ status: "done", result: "retry" });
+    expect(briefRows(f, opened.subthread)).toEqual([
+      { status: "queued", outcome: null, run_id: null, failures: 1 },
+    ]);
   });
 
   it("[ADR-0285] parks a subthread run that waits for the owner's approval, tells the main conversation, and carries on once the approved run ends", async () => {
@@ -2539,14 +2881,16 @@ describe("subthreads opened by the main conversation", () => {
       },
       "call-schedule",
     )) as { value: { subthread: string; timer: string } };
-    expect(await f.subthreads.undoSchedule(said.runId, "call-other")).toBe("gone");
+    expect(await carryOut(f.subthreads.planUndoSchedule(said.runId, "call-other"))).toBe("gone");
     expect(timers(f)).toMatchObject([{ status: "active" }]);
-    expect(await f.subthreads.undoSchedule(said.runId, "call-schedule")).toBe("undone");
+    expect(await carryOut(f.subthreads.planUndoSchedule(said.runId, "call-schedule"))).toBe(
+      "undone",
+    );
     expect(timers(f)).toMatchObject([{ status: "cancelled" }]);
     expect(
       f.query("SELECT status FROM subthreads WHERE thread_id = ?", scheduled.value.subthread),
     ).toEqual([{ status: "stopped" }]);
-    expect(await f.subthreads.undoSchedule(said.runId, "call-schedule")).toBe("gone");
+    expect(await carryOut(f.subthreads.planUndoSchedule(said.runId, "call-schedule"))).toBe("gone");
   });
 
   it("[ADR-0322] undoing a new condition task stops it and its checking timer; a task that already ended is left alone", async () => {
@@ -2568,15 +2912,23 @@ describe("subthreads opened by the main conversation", () => {
       ) as Promise<{ value: { task: string } }>;
     const pushed = (await create("call-pushed")).value.task;
     const polled = (await create("call-polled", 60)).value.task;
-    expect(await f.subthreads.conditions.undoCreate(said.runId, "call-pushed")).toBe("undone");
-    expect(await f.subthreads.conditions.undoCreate(said.runId, "call-polled")).toBe("undone");
+    expect(await carryOut(f.subthreads.conditions.planUndoCreate(said.runId, "call-pushed"))).toBe(
+      "undone",
+    );
+    expect(await carryOut(f.subthreads.conditions.planUndoCreate(said.runId, "call-polled"))).toBe(
+      "undone",
+    );
     expect(conditions(f)).toMatchObject([
       { id: [pushed, polled].sort()[0], status: "stopped" },
       { id: [pushed, polled].sort()[1], status: "stopped" },
     ]);
     expect(timers(f)).toMatchObject([{ status: "cancelled" }]);
-    expect(await f.subthreads.conditions.undoCreate(said.runId, "call-pushed")).toBe("gone");
-    expect(await f.subthreads.conditions.undoCreate(said.runId, "call-never")).toBe("gone");
+    expect(await carryOut(f.subthreads.conditions.planUndoCreate(said.runId, "call-pushed"))).toBe(
+      "gone",
+    );
+    expect(await carryOut(f.subthreads.conditions.planUndoCreate(said.runId, "call-never"))).toBe(
+      "gone",
+    );
   });
 
   it("[ADR-0322] undoing a change to a condition task puts back what it said before; a later change or a met note is not undone", async () => {
@@ -2608,7 +2960,9 @@ describe("subthreads opened by the main conversation", () => {
     expect(await f.subthreads.conditionBoard(main, true)).toContain("铃木");
     f.setNow("2026-11-25T01:02:00.000Z");
     expect(
-      await f.subthreads.conditions.undoUpdate(said.runId, "call-edit", "2026-11-25T01:01:00.000Z"),
+      await carryOut(
+        f.subthreads.conditions.planUndoUpdate(said.runId, "call-edit", "2026-11-25T01:01:00.000Z"),
+      ),
     ).toBe("undone");
     const board = await f.subthreads.conditionBoard(main, true);
     expect(board).toContain("山田回了关于报价的那封信");
@@ -2622,15 +2976,19 @@ describe("subthreads opened by the main conversation", () => {
     f.setNow("2026-11-25T01:04:00.000Z");
     await f.call(said.runId, "condition_task_update", { task, title: "等高桥回信" }, "call-edit-3");
     expect(
-      await f.subthreads.conditions.undoUpdate(
-        said.runId,
-        "call-edit-2",
-        "2026-11-25T01:03:00.000Z",
+      await carryOut(
+        f.subthreads.conditions.planUndoUpdate(
+          said.runId,
+          "call-edit-2",
+          "2026-11-25T01:03:00.000Z",
+        ),
       ),
     ).toBe("changed");
     await f.call(said.runId, "condition_task_update", { task, met_note: "铃木回信了" }, "call-met");
     expect(
-      await f.subthreads.conditions.undoUpdate(said.runId, "call-met", "2026-11-25T01:04:00.000Z"),
+      await carryOut(
+        f.subthreads.conditions.planUndoUpdate(said.runId, "call-met", "2026-11-25T01:04:00.000Z"),
+      ),
     ).toBe("gone");
     const row = productionToolActionRegistry().forCapability(
       "owner.subthread.condition_task_update",
@@ -2672,22 +3030,24 @@ describe("subthreads opened by the main conversation", () => {
     expect(timers(f)).toMatchObject([{ status: "cancelled" }]);
     expect(f.query("SELECT status FROM subthreads")).toEqual([{ status: "stopped" }]);
     f.setNow("2026-11-25T01:02:00.000Z");
-    expect(await f.subthreads.conditions.undoCancel(polled, "2026-11-25T01:01:00.000Z")).toBe(
-      "undone",
-    );
+    expect(
+      await carryOut(f.subthreads.conditions.planUndoCancel(polled, "2026-11-25T01:01:00.000Z")),
+    ).toBe("undone");
     expect(conditions(f)).toMatchObject([{ id: polled, status: "waiting" }]);
     expect(timers(f)).toMatchObject([{ status: "active" }]);
     expect(timers(f)[0]?.next_at).not.toBeNull();
     expect(f.query("SELECT status FROM subthreads")).toEqual([{ status: "open" }]);
-    expect(await f.subthreads.conditions.undoCancel(polled, "2026-11-25T01:01:00.000Z")).toBe(
-      "changed",
-    );
+    expect(
+      await carryOut(f.subthreads.conditions.planUndoCancel(polled, "2026-11-25T01:01:00.000Z")),
+    ).toBe("changed");
 
     const soon = await create("call-soon", "2026-11-25T11:00:00+09:00");
     f.setNow("2026-11-25T01:03:00.000Z");
     await f.call(said.runId, "condition_task_cancel", { task: soon, reason: "先不用了" });
     f.setNow("2026-11-25T03:00:00.000Z");
-    expect(await f.subthreads.conditions.undoCancel(soon, "2026-11-25T01:03:00.000Z")).toBe("gone");
+    expect(
+      await carryOut(f.subthreads.conditions.planUndoCancel(soon, "2026-11-25T01:03:00.000Z")),
+    ).toBe("gone");
     expect(conditions(f).find(({ id }) => id === soon)?.status).toBe("stopped");
   });
 

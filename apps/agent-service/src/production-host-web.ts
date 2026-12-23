@@ -4,7 +4,10 @@ import {
   webProviderEgress,
 } from "@himawari-agent/application";
 import {
+  ANY_PUBLIC_HTTPS_SITE,
   createPublicWebDispatcher,
+  OembedSitePostReader,
+  type SitePostReader,
   type WebProviderDispatcher,
   type WebProviderSecrets,
 } from "@himawari-agent/platform-node";
@@ -31,7 +34,7 @@ export interface ProductionHostWeb {
 }
 
 export interface WebReadFailure {
-  readonly event: "web.read_failed";
+  readonly event: "web.read_failed" | "web.provider_failed";
   readonly tool: "web_search" | "web_fetch";
   readonly code: string;
   readonly providers: readonly string[];
@@ -57,6 +60,7 @@ async function resolveSecrets(
 export function createProductionHostWeb(options: {
   readonly secrets: WebProviderSecretReader;
   readonly dispatcher: WebProviderDispatcher;
+  readonly sitePosts?: SitePostReader;
   readonly onReadFailed?: (failure: WebReadFailure) => void;
 }): ProductionHostWeb {
   const run = async (input: ProductionHostWebInput): Promise<WebToolOutcome> => {
@@ -77,20 +81,21 @@ export function createProductionHostWeb(options: {
           url: String(input.arguments["url"]),
           offset: (input.arguments["offset"] as number | undefined) ?? 0,
           maximumBytes: input.maximumBytes,
+          ...(options.sitePosts ? { sitePosts: options.sitePosts } : {}),
         });
   };
   return {
     async execute(input) {
-      const report = (code: string) =>
-        options.onReadFailed?.({
-          event: "web.read_failed",
-          tool: input.tool,
-          code,
-          providers: [...input.providers],
-        });
+      const report = (
+        code: string,
+        event: WebReadFailure["event"] = "web.read_failed",
+        providers: readonly WebProviderId[] = input.providers,
+      ) => options.onReadFailed?.({ event, tool: input.tool, code, providers: [...providers] });
       try {
         const outcome = await run(input);
         if (!outcome.ok) report(outcome.code ?? "WEB_READ_FAILED");
+        for (const { provider, code } of outcome.fellBackFrom ?? [])
+          report(code, "web.provider_failed", [provider]);
         return outcome;
       } catch (error) {
         report(
@@ -116,6 +121,16 @@ export function createConfiguredHostWeb(input: {
   return createProductionHostWeb({
     secrets: input.secrets,
     ...(input.onReadFailed ? { onReadFailed: input.onReadFailed } : {}),
+    ...(input.runPolicy?.publicFetch
+      ? {
+          sitePosts: new OembedSitePostReader({
+            dispatcher: createPublicWebDispatcher({
+              allowedTargets: ANY_PUBLIC_HTTPS_SITE,
+              isPublicAddress: isPublicEgressAddress,
+            }),
+          }),
+        }
+      : {}),
     dispatcher: createPublicWebDispatcher({
       allowedTargets: [...new Set(routes.flatMap((route) => webProviderEgress(route.providers)))],
       isPublicAddress: isPublicEgressAddress,

@@ -5,6 +5,7 @@ import type {
   RunExecutionLeaseId,
   RunId,
   RunStatus,
+  ThreadId,
 } from "@himawari-agent/domain";
 import {
   createIdempotencyKey,
@@ -24,6 +25,7 @@ import type {
   RuntimeCancelReason,
   RuntimeEvent,
   RuntimeRequest,
+  RuntimeRoundNote,
   StoredRun,
   StoredRunCheckpoint,
   TraceEventId,
@@ -36,7 +38,6 @@ import {
   activeHandoverPause,
   approvalPauseMs,
   PORT_ERROR_CODES,
-  pausedDeadline,
 } from "../ports/index.js";
 import type { ContextFormationPort, ContextFormationRequest } from "./context-formation-service.js";
 import type { SessionTraceRecorder } from "./session-trace-recorder.js";
@@ -68,11 +69,15 @@ export interface ExecuteCoordinatedRunInput {
   readonly runId: RunId;
   readonly authority: AuthorityFence;
   readonly executionLease: RunExecutionLeaseClaim;
-  readonly executionDeadlineAt?: string;
+  readonly roundMs?: number;
   readonly context: ContextFormationRequest;
   readonly runtime: Omit<
     RuntimeRequest,
-    "contextEnvelopeRef" | "workerResultRefs" | "executionLease" | "executionDeadlineAt"
+    | "contextEnvelopeRef"
+    | "workerResultRefs"
+    | "executionLease"
+    | "executionDeadlineAt"
+    | "stepLimitMs"
   >;
   readonly workers: readonly WorkerDelegation[];
   readonly delegableCapabilityHandleRefs: readonly string[];
@@ -144,6 +149,12 @@ export class RunHandoverPausedError extends Error {
   }
 }
 
+export interface FinishedRound {
+  readonly runId: RunId;
+  readonly threadId: ThreadId | null;
+  readonly elapsedMs: number;
+}
+
 export interface RunCoordinatorDependencies {
   readonly resources?: {
     stopRun(runId: RunId, reason: "run_finished" | "run_cancelled"): Promise<{ released: boolean }>;
@@ -155,6 +166,7 @@ export interface RunCoordinatorDependencies {
   readonly runtime: AgentRuntimePort;
   readonly workers?: WorkerRunPort;
   readonly trace: SessionTraceRecorder;
+  readonly nextRound?: (finished: FinishedRound) => Promise<RuntimeRoundNote | undefined>;
   readonly background?: {
     held(runId: RunId): readonly RunBackgroundHold[];
     stop(runId: RunId): Promise<void>;
@@ -183,8 +195,9 @@ interface ExecutionAttempt {
   readonly runId: RunId;
   readonly executionLeaseId: RunExecutionLeaseId;
   readonly activeWorkerRunIds: Set<string>;
-  deadlineAt?: number;
-  deadlineTimer?: ReturnType<typeof setTimeout>;
+  activeAt: number;
+  stallTimer?: ReturnType<typeof setTimeout>;
+  roundTimer?: ReturnType<typeof setInterval>;
   interrupted?: InterruptCoordinatedRunInput;
   interruption?: Promise<void>;
   interruptionResult?: ExecutionInterruptionResult;
@@ -194,12 +207,21 @@ interface ExecutionAttempt {
   readonly cancelledWorkerRunIds: Set<string>;
 }
 
+function executionAuthority(lease: ExecuteCoordinatedRunInput["executionLease"]) {
+  return {
+    deploymentId: lease.deploymentId,
+    authorityEpoch: lease.authorityEpoch,
+    fencingToken: lease.fencingToken,
+  };
+}
+
 function withoutHandoverPause(checkpoint: RunCheckpoint): RunCheckpoint {
   const { handoverPause: _handoverPause, ...rest } = checkpoint;
   return rest;
 }
 
 const CLEANUP_WAIT_LIMIT_MS = 30_000;
+const LONGEST_ROUND_MS = 86_400_000;
 
 export class RunCoordinator {
   private readonly dependencies: RunCoordinatorDependencies;
@@ -239,11 +261,13 @@ export class RunCoordinator {
     knownResultRecovery: boolean,
   ): Promise<CoordinatedRunResult> {
     this.assertScope(input);
-    const attempt = this.beginExecutionAttempt(input, false);
+    const attempt = this.beginExecutionAttempt(input);
     try {
+      this.startRounds(attempt, input);
       return await this.executeAttempt(input, attempt, knownResultRecovery);
     } finally {
-      clearTimeout(attempt.deadlineTimer);
+      clearTimeout(attempt.stallTimer);
+      clearInterval(attempt.roundTimer);
       if (attempt.interruption) await attempt.interruption;
       this.endExecutionAttempt(attempt);
     }
@@ -253,34 +277,20 @@ export class RunCoordinator {
     input: ExecuteCoordinatedRunInput,
     stored: StoredRunCheckpoint,
     run: StoredRun,
-  ): Promise<{
-    readonly input: ExecuteCoordinatedRunInput;
-    readonly checkpoint: StoredRunCheckpoint;
-  }> {
-    const now = new Date(this.executionNow()).toISOString();
+  ): Promise<StoredRunCheckpoint> {
     const suspension = stored.checkpoint.suspension;
-    const checkpoint =
-      suspension?.suspendedAt &&
+    return suspension?.suspendedAt &&
       !suspension.resumedAt &&
       stored.checkpoint.phase === "awaiting_approval" &&
       !isTerminalStatus(run.run.status)
-        ? await this.saveCheckpoint(input, stored, {
-            ...stored.checkpoint,
-            suspension: { ...suspension, resumedAt: now },
-          })
-        : stored;
-    const executionDeadlineAt = pausedDeadline(
-      input.executionDeadlineAt,
-      checkpoint.checkpoint,
-      now,
-    );
-    return {
-      checkpoint,
-      input:
-        executionDeadlineAt === undefined || executionDeadlineAt === input.executionDeadlineAt
-          ? input
-          : { ...input, executionDeadlineAt },
-    };
+      ? await this.saveCheckpoint(input, stored, {
+          ...stored.checkpoint,
+          suspension: {
+            ...suspension,
+            resumedAt: new Date(this.executionNow()).toISOString(),
+          },
+        })
+      : stored;
   }
 
   async interruptAllExecutions(reasonCode: string): Promise<void> {
@@ -350,10 +360,7 @@ export class RunCoordinator {
     return attempt.interruptionResult;
   }
 
-  private beginExecutionAttempt(
-    input: ExecuteCoordinatedRunInput,
-    armDeadline = true,
-  ): ExecutionAttempt {
+  private beginExecutionAttempt(input: ExecuteCoordinatedRunInput): ExecutionAttempt {
     const executionLease = input.executionLease;
     if (this.executionAttempts.has(input.runId)) {
       throw new ApplicationPortError(
@@ -371,31 +378,61 @@ export class RunCoordinator {
       runtimeCancellationIssued: false,
       pausedForHandover: false,
       cancelledWorkerRunIds: new Set(),
+      activeAt: performance.now(),
     };
-    if (armDeadline) this.armDeadline(attempt, input);
     this.executionAttempts.set(input.runId, attempt);
     return attempt;
   }
 
-  private armDeadline(attempt: ExecutionAttempt, input: ExecuteCoordinatedRunInput): void {
-    const deadlineAt =
-      input.executionDeadlineAt === undefined ? undefined : Date.parse(input.executionDeadlineAt);
-    if (deadlineAt !== undefined && !Number.isFinite(deadlineAt))
+  private startRounds(attempt: ExecutionAttempt, input: ExecuteCoordinatedRunInput): void {
+    const { roundMs } = input;
+    if (roundMs === undefined) return;
+    if (!Number.isSafeInteger(roundMs) || roundMs < 1 || roundMs > LONGEST_ROUND_MS)
       throw new ApplicationPortError(
         PORT_ERROR_CODES.INVALID_OPERATION,
-        "Run execution deadline is invalid",
+        "Run round length is invalid",
       );
-    const remaining =
-      deadlineAt === undefined ? undefined : Math.max(0, deadlineAt - this.executionNow());
-    if (remaining !== undefined && remaining > 86_400_000)
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.INVALID_OPERATION,
-        "Run execution deadline exceeds one day",
-      );
-    if (deadlineAt === undefined || remaining === undefined) return;
-    attempt.deadlineAt = deadlineAt;
-    attempt.deadlineTimer = setTimeout(() => this.interruptForDeadline(attempt), remaining);
-    attempt.deadlineTimer.unref?.();
+    const startedAt = attempt.activeAt;
+    attempt.roundTimer = setInterval(() => {
+      void this.finishRound(attempt, {
+        runId: input.runId,
+        threadId: input.runtime.threadId,
+        elapsedMs: performance.now() - startedAt,
+      });
+    }, roundMs);
+    attempt.roundTimer.unref?.();
+    this.watchForStall(attempt, roundMs + CLEANUP_WAIT_LIMIT_MS);
+  }
+
+  private async finishRound(attempt: ExecutionAttempt, finished: FinishedRound): Promise<void> {
+    const { nextRound, runtime } = this.dependencies;
+    const noting = () =>
+      attempt.runtimeActive && !attempt.interrupted && !attempt.pausedForHandover;
+    if (!nextRound || !runtime.noteRound || !noting()) return;
+    try {
+      const note = await nextRound(finished);
+      if (note && noting()) runtime.noteRound(finished.runId, note);
+    } catch {}
+  }
+
+  private watchForStall(attempt: ExecutionAttempt, limitMs: number): void {
+    const idleMs = Math.min(
+      performance.now() - attempt.activeAt,
+      this.dependencies.runtime.idleMs?.(attempt.runId) ?? Number.POSITIVE_INFINITY,
+    );
+    if (idleMs >= limitMs) {
+      this.interruptForDeadline(attempt);
+      return;
+    }
+    attempt.stallTimer = setTimeout(
+      () => this.watchForStall(attempt, limitMs),
+      Math.ceil(limitMs - idleMs),
+    );
+    attempt.stallTimer.unref?.();
+  }
+
+  private stepDeadline(roundMs: number): string {
+    return new Date(this.executionNow() + roundMs).toISOString();
   }
 
   private endExecutionAttempt(attempt: ExecutionAttempt): void {
@@ -412,7 +449,7 @@ export class RunCoordinator {
     readonly paused: number;
     readonly unsettled: number;
   }> {
-    this.dependencies.runtime.pauseForHandover?.();
+    this.dependencies.runtime.pauseForHandover?.(limitMs);
     const unsettled = () =>
       [...this.executionAttempts.values()].filter((attempt) => !attempt.pausedForHandover).length;
     if (unsettled() > 0 && limitMs > 0)
@@ -475,45 +512,36 @@ export class RunCoordinator {
   }
 
   private assertExecutionActive(attempt: ExecutionAttempt): void {
-    if (
-      attempt.deadlineAt !== undefined &&
-      this.executionNow() >= attempt.deadlineAt &&
-      !attempt.interrupted
-    )
-      this.interruptForDeadline(attempt);
     if (attempt.interrupted) throw new RunExecutionInterruptedError(attempt.interrupted);
   }
 
   private async executeAttempt(
-    requested: ExecuteCoordinatedRunInput,
+    input: ExecuteCoordinatedRunInput,
     attempt: ExecutionAttempt,
     knownResultRecovery = false,
   ): Promise<CoordinatedRunResult> {
-    const initialCheckpoint = await this.readCheckpoint(requested.runId);
+    const initialCheckpoint = await this.readCheckpoint(input.runId);
     this.assertExecutionActive(attempt);
     const resumed = initialCheckpoint !== undefined;
-    let storedRun = await this.requireRun(requested.runId);
+    let storedRun = await this.requireRun(input.runId);
     this.assertExecutionActive(attempt);
     if (
-      storedRun.run.ownerId !== requested.ownerId ||
-      storedRun.run.agentId !== requested.agentId ||
-      storedRun.run.sessionId !== requested.runtime.sessionId ||
-      (storedRun.run.threadId ?? null) !== requested.runtime.threadId
+      storedRun.run.ownerId !== input.ownerId ||
+      storedRun.run.agentId !== input.agentId ||
+      storedRun.run.sessionId !== input.runtime.sessionId ||
+      (storedRun.run.threadId ?? null) !== input.runtime.threadId
     )
       throw new ApplicationPortError(
         PORT_ERROR_CODES.NOT_AUTHORITATIVE,
         "Runtime scope does not match the canonical Run",
       );
-    const paused = initialCheckpoint
-      ? await this.endApprovalPause(requested, initialCheckpoint, storedRun)
-      : undefined;
-    const input = paused?.input ?? requested;
-    this.armDeadline(attempt, input);
-    let storedCheckpoint = paused?.checkpoint ?? {
-      runId: input.runId,
-      revision: 0,
-      checkpoint: defaultCheckpoint(),
-    };
+    let storedCheckpoint = initialCheckpoint
+      ? await this.endApprovalPause(input, initialCheckpoint, storedRun)
+      : {
+          runId: input.runId,
+          revision: 0,
+          checkpoint: defaultCheckpoint(),
+        };
 
     if (isTerminalStatus(storedRun.run.status)) {
       return this.result(storedRun, storedCheckpoint.checkpoint, resumed);
@@ -562,9 +590,7 @@ export class RunCoordinator {
       const formed = await this.dependencies.context.form({
         ...input.context,
         signal: attempt.cancellation.signal,
-        ...(input.executionDeadlineAt === undefined
-          ? {}
-          : { deadlineAt: input.executionDeadlineAt }),
+        ...(input.roundMs === undefined ? {} : { deadlineAt: this.stepDeadline(input.roundMs) }),
       });
       this.assertExecutionActive(attempt);
       storedCheckpoint = await this.saveCheckpoint(input, storedCheckpoint, {
@@ -615,6 +641,7 @@ export class RunCoordinator {
       return this.result(storedRun, storedCheckpoint.checkpoint, resumed);
     }
 
+    let stoppedAnswerRef: PayloadRef | undefined;
     if (storedCheckpoint.checkpoint.terminalStatus === null) {
       this.assertExecutionActive(attempt);
       storedCheckpoint = await this.saveCheckpoint(input, storedCheckpoint, {
@@ -632,6 +659,7 @@ export class RunCoordinator {
       const terminal = await this.runRuntime(runtimeInput, storedCheckpoint, attempt);
       this.assertExecutionActive(attempt);
       storedCheckpoint = terminal.checkpoint;
+      stoppedAnswerRef = terminal.stoppedAnswerRef;
       if (
         terminal.retryable &&
         !queuedToolBatch &&
@@ -656,6 +684,7 @@ export class RunCoordinator {
         );
         this.assertExecutionActive(attempt);
         storedCheckpoint = retried.checkpoint;
+        stoppedAnswerRef = retried.stoppedAnswerRef;
       }
       if (activeHandoverPause(storedCheckpoint.checkpoint)) await this.waitForInterruption(attempt);
     }
@@ -753,7 +782,13 @@ export class RunCoordinator {
       storedRun = await this.commitCompletedOutput(input, storedCheckpoint, attempt);
     } else {
       this.assertExecutionActive(attempt);
-      storedRun = await this.transition(input, storedRun, terminalStatus);
+      storedRun = await this.transition(
+        input,
+        storedRun,
+        terminalStatus,
+        undefined,
+        stoppedAnswerRef,
+      );
       this.assertExecutionActive(attempt);
     }
     this.assertExecutionActive(attempt);
@@ -823,8 +858,7 @@ export class RunCoordinator {
 
   async recoverCompleted(input: ExecuteCoordinatedRunInput): Promise<CoordinatedRunResult> {
     this.assertScope(input);
-    const { executionDeadlineAt: _executionDeadlineAt, ...delivery } = input;
-    const attempt = this.beginExecutionAttempt(delivery);
+    const attempt = this.beginExecutionAttempt(input);
     try {
       const checkpoint = await this.readCheckpoint(input.runId);
       const run = await this.requireRun(input.runId);
@@ -881,7 +915,6 @@ export class RunCoordinator {
       });
       return this.result(completed, saved.checkpoint, true);
     } finally {
-      clearTimeout(attempt.deadlineTimer);
       if (attempt.interruption) await attempt.interruption;
       this.endExecutionAttempt(attempt);
     }
@@ -1144,8 +1177,13 @@ export class RunCoordinator {
     input: ExecuteCoordinatedRunInput,
     initialCheckpoint: StoredRunCheckpoint,
     attempt: ExecutionAttempt,
-  ): Promise<{ readonly checkpoint: StoredRunCheckpoint; readonly retryable: boolean }> {
+  ): Promise<{
+    readonly checkpoint: StoredRunCheckpoint;
+    readonly retryable: boolean;
+    readonly stoppedAnswerRef: PayloadRef | undefined;
+  }> {
     let storedCheckpoint = initialCheckpoint;
+    let stoppedAnswerRef: PayloadRef | undefined;
     let observed = initialCheckpoint.checkpoint.runtimeEventCount;
     let toolsStarted = false;
     let lastTraceEventId = initialCheckpoint.checkpoint.lastTraceEventId;
@@ -1157,19 +1195,21 @@ export class RunCoordinator {
         ? { continuationRef: storedCheckpoint.checkpoint.suspension.continuationRef }
         : {}),
       executionLease: input.executionLease,
-      ...(input.executionDeadlineAt === undefined
+      ...(input.roundMs === undefined
         ? {}
-        : { executionDeadlineAt: input.executionDeadlineAt }),
+        : { executionDeadlineAt: this.stepDeadline(input.roundMs), stepLimitMs: input.roundMs }),
       contextEnvelopeRef: storedCheckpoint.checkpoint.contextRef as PayloadRef,
       workerResultRefs: Object.entries(storedCheckpoint.checkpoint.workerResults).map(
         ([workerRunId, resultRef]) => ({ workerRunId, resultRef }),
       ),
     };
     this.assertExecutionActive(attempt);
+    attempt.activeAt = performance.now();
     attempt.runtimeActive = true;
     try {
       this.assertExecutionActive(attempt);
       for await (const event of this.dependencies.runtime.run(runtimeRequest)) {
+        attempt.activeAt = performance.now();
         this.assertExecutionActive(attempt);
         if (event.runId !== input.runId) {
           throw new ApplicationPortError(
@@ -1205,11 +1245,7 @@ export class RunCoordinator {
               toolCallId: event.toolCallId,
               traceEventId: recorded.event.id,
               pausedAt: event.occurredAt,
-              authority: {
-                deploymentId: input.executionLease.deploymentId,
-                authorityEpoch: input.executionLease.authorityEpoch,
-                fencingToken: input.executionLease.fencingToken,
-              },
+              authority: executionAuthority(input.executionLease),
             },
           });
           break;
@@ -1227,6 +1263,7 @@ export class RunCoordinator {
               version: "runtime-suspension.v1",
               continuationRef: event.continuationRef,
               approval: event.approval,
+              authority: executionAuthority(input.executionLease),
               suspendedAt: new Date(this.executionNow()).toISOString(),
               pausedMs: approvalPauseMs(
                 storedCheckpoint.checkpoint,
@@ -1279,6 +1316,7 @@ export class RunCoordinator {
           diagnosticCode,
         });
         this.assertExecutionActive(attempt);
+        if (event.type === "runtime.failed") stoppedAnswerRef = event.stoppedAnswerRef;
         if (terminalStatus) break;
       }
     } finally {
@@ -1286,6 +1324,7 @@ export class RunCoordinator {
     }
     return {
       checkpoint: storedCheckpoint,
+      stoppedAnswerRef,
       retryable:
         storedCheckpoint.checkpoint.terminalStatus === "failed" &&
         storedCheckpoint.checkpoint.diagnosticCode !== "RUNTIME_FINAL_ANSWER_INVALID" &&
@@ -1374,6 +1413,7 @@ export class RunCoordinator {
     stored: StoredRun,
     nextStatus: Exclude<RunStatus, "accepted">,
     continuationRef?: string,
+    stoppedAnswerRef?: PayloadRef,
   ): Promise<StoredRun> {
     if (stored.run.status === nextStatus) return stored;
     let command: RunTransitionCommand;
@@ -1424,6 +1464,7 @@ export class RunCoordinator {
       nextStatus,
       command,
       input.executionLease,
+      stoppedAnswerRef,
     );
   }
 
@@ -1435,6 +1476,7 @@ export class RunCoordinator {
     nextStatus: Exclude<RunStatus, "accepted">,
     command: RunTransitionCommand,
     executionLease: RunExecutionLeaseClaim,
+    stoppedAnswerRef?: PayloadRef,
   ): Promise<StoredRun> {
     const latest = await this.requireRun(stored.run.id);
     if (latest.run.status === nextStatus) return latest;
@@ -1450,6 +1492,7 @@ export class RunCoordinator {
       authority,
       payloadRef: command.payloadRef,
       executionLease,
+      ...(stoppedAnswerRef ? { stoppedAnswerRef } : {}),
     });
     return this.requireRun(latest.run.id);
   }

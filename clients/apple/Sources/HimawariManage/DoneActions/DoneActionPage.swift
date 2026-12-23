@@ -8,94 +8,119 @@ struct DoneActionPage: View {
     var now: () -> Date = Date.init
 
     var body: some View {
-        SettingsPage(title: store.entry(entryId).map { M.doneActionDetail($0.detail) } ?? M.doneActionsTitle, iconRows: false) {
+        SettingsPage(title: store.entry(entryId).map(M.doneActionName) ?? M.doneActionsTitle) {
             if let entry = store.entry(entryId) {
-                heading(entry)
-                facts(entry)
-                buttons(entry)
+                thing(entry)
+                why(entry)
+                action(entry)
             }
         }
         .alert(M.doneActionChangeFailed, isPresented: Binding(get: { store.failedChange }, set: { store.failedChange = $0 })) {}
     }
 
-    private func heading(_ entry: DoneAction) -> some View {
-        VStack(alignment: .leading, spacing: SL.rowTextGap) {
-            Text(entry.target?.text ?? entry.title ?? M.doneActionDetail(entry.detail))
-                .font(.title2.weight(.semibold))
-                .foregroundStyle(Color.hmText)
+    private func thing(_ entry: DoneAction) -> some View {
+        let live = entry.thing?.live ?? true
+        return SettingsGroup(label: nil) {
+            Text(M.doneActionThingText(entry))
+                .hmType(SL.rowValue)
+                .foregroundStyle(live ? Color.hmText : Color.hmMuted)
+                .strikethrough(!live)
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            Text(M.doneActionState(entry))
-                .hmType(DesignTokens.TypeScale.body)
-                .foregroundStyle(DoneActionTone.color(entry))
-                .accessibilityIdentifier("done-action-state")
-        }
-        .padding(.horizontal, SL.groupLabelPadding)
-        .outsideRowCard()
-    }
-
-    private func facts(_ entry: DoneAction) -> some View {
-        SettingsGroup(label: nil) {
-            if let before = entry.target?.before {
+                .padding(.vertical, SL.rowTextGap)
+                .accessibilityIdentifier("done-action-thing")
+            if let before = entry.thing?.before {
                 TimerFact(label: M.doneActionBeforeLabel) {
-                    Text(before)
+                    Text(M.doneActionDetail(before))
                         .hmType(SL.rowValue)
                         .foregroundStyle(Color.hmText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            LabeledContent(entry.memoryChange.map(M.doneActionMemoryWhenLabel) ?? M.doneActionWhenLabel, value: M.doneActionWhen(entry.at, now: now()))
-            if entry.basisNote != nil {
-                TimerFact(label: M.doneActionBasisLabel) {
-                    Text(M.doneActionBasisText(entry))
-                        .hmType(SL.rowValue)
-                        .foregroundStyle(Color.hmText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            if entry.undo == .undone {
+                Text(M.doneActionUndoneText(entry))
+                    .hmType(SL.rowValue)
+                    .foregroundStyle(Color.hmMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("done-action-undone")
             } else {
-                LabeledContent(M.doneActionBasisLabel, value: M.doneActionBasisText(entry))
-            }
-            if let task = entry.threadTitle {
-                LabeledContent(M.doneActionTaskLabel, value: task)
-            }
-            if let undoneAt = entry.undoneAt {
-                LabeledContent(M.doneActionUndoneLabel, value: M.doneActionWhen(undoneAt, now: now()))
-            }
-            if let preview = entry.preview {
-                TimerFact(label: M.doneActionContentLabel) {
-                    Text(preview)
-                        .hmType(SL.rowValue)
-                        .foregroundStyle(Color.hmText)
-                        .fixedSize(horizontal: false, vertical: true)
+                ForEach(entry.thing?.facts ?? []) { fact in
+                    factRow(fact, timerId: live ? entry.thing?.open?.timerId : nil)
                 }
             }
         }
     }
 
     @ViewBuilder
-    private func buttons(_ entry: DoneAction) -> some View {
+    private func factRow(_ fact: DoneAction.Fact, timerId: String?) -> some View {
+        let value = M.doneActionFactValue(fact)
+        if let timerId {
+            NavigationLink(value: HerPage.Page.timer(timerId)) {
+                LabeledContent(M.doneActionDetail(fact.label), value: value)
+            }
+            .accessibilityIdentifier("done-action-open")
+        } else {
+            LabeledContent(M.doneActionDetail(fact.label), value: value)
+        }
+    }
+
+    @ViewBuilder
+    private func why(_ entry: DoneAction) -> some View {
+        if entry.source != nil || entry.reason != nil || entry.grant != nil {
+            SettingsGroup(label: M.doneActionWhyGroup) {
+                VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                    if let source = entry.source {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(M.doneActionDetail(source.label))
+                                .hmType(SL.rowValue)
+                                .foregroundStyle(Color.hmText)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Text(M.doneActionWhen(source.at, now: now()))
+                                .hmType(SL.rowValue)
+                                .foregroundStyle(Color.hmMuted)
+                        }
+                    }
+                    if let reason = entry.reason {
+                        Text(M.doneActionAsked(reason.text))
+                            .hmType(DesignTokens.TypeScale.body)
+                            .foregroundStyle(Color.hmMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let grant = entry.grant {
+                        Text(M.doneActionDetail(grant))
+                            .hmType(DesignTokens.TypeScale.body)
+                            .foregroundStyle(Color.hmMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.vertical, SL.rowTextGap)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("done-action-why")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func action(_ entry: DoneAction) -> some View {
         let busy = store.working.contains(entry.entryId)
         if entry.canUndo || entry.canWithdraw {
             Section {
-                Button {
+                Button(role: entry.canUndo && entry.undoAction?.destructive == true ? .destructive : nil) {
                     Task { await store.change(entry, entry.canWithdraw ? .withdraw : .undo) }
                 } label: {
-                    Label {
-                        Text(entry.canWithdraw ? M.doneActionUndo : M.doneActionUndoMemory(entry.memoryChange))
-                    } icon: {
-                        RowIcon(.arrowBackUp)
-                    }
-                    .frame(maxWidth: .infinity)
+                    Text(entry.canWithdraw ? M.doneActionUndo : M.doneActionUndoLabel(entry))
+                        .frame(maxWidth: .infinity)
                 }
                 .accessibilityIdentifier("done-action-undo")
             }
             .disabled(busy)
         } else if entry.canTry, !store.tried.contains(entry.entryId) {
             Section {
-                Button(M.doneActionTry) {
+                Button {
                     Task { await store.change(entry, .tryUndo) }
+                } label: {
+                    Text(entry.undoAction.map { M.doneActionDetail($0.label) } ?? M.doneActionTry)
+                        .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("done-action-try")
             } footer: {
                 TimersNote(text: M.doneActionTryNote)

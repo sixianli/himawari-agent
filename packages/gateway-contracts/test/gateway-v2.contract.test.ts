@@ -7,12 +7,7 @@ import {
 } from "../src/index.ts";
 import messages from "./fixtures/v2/messages.json" with { type: "json" };
 
-import {
-  autonomyMessages,
-  compatibilityMessages,
-  fixture,
-  governanceMessages,
-} from "./gateway-v2.fixture.ts";
+import { compatibilityMessages, fixture, governanceMessages } from "./gateway-v2.fixture.ts";
 
 const forbiddenKeys = new Set([
   "apiKey",
@@ -58,51 +53,7 @@ describe("Gateway v2 fail-closed validation", () => {
   it.each([
     ["unsupported schema", { ...messages[0], schemaVersion: "gateway.v3" }],
     ["invalid classification", { ...messages[0], dataClassification: "secret" }],
-    ["missing authorization", { ...messages[2], authorizationRef: null }],
-    [
-      "improvement cannot self-activate",
-      {
-        ...autonomyMessages[2],
-        payload: {
-          // biome-ignore lint/complexity/useLiteralKeys: fixture JSON has an index signature.
-          ...(autonomyMessages[2]?.["payload"] as Record<string, unknown>),
-          decision: "apply",
-        },
-      },
-    ],
-    [
-      "missing GitHub disclosure",
-      { ...messages[4], payload: { ...messages[4]?.payload, disclosure: null } },
-    ],
-    [
-      "missing GitHub revoke history policy",
-      {
-        ...messages[4],
-        payload: {
-          ...messages[4]?.payload,
-          action: "revoke",
-          historyPolicy: null,
-          disclosure: null,
-        },
-      },
-    ],
-    [
-      "GitHub disclosure on pause",
-      {
-        ...messages[4],
-        payload: { ...messages[4]?.payload, action: "pause", historyPolicy: null },
-      },
-    ],
-    [
-      "empty GitHub disclosure classifications",
-      {
-        ...messages[4],
-        payload: {
-          ...messages[4]?.payload,
-          disclosure: { ...messages[4]?.payload?.disclosure, disclosedDataClassifications: [] },
-        },
-      },
-    ],
+    ["missing authorization", { ...messages[1], authorizationRef: null }],
     [
       "stale zero epoch",
       { ...messages[0], authority: { ...messages[0]?.authority, authorityEpoch: 0 } },
@@ -119,8 +70,8 @@ describe("Gateway v2 fail-closed validation", () => {
     [
       "archive with correction content",
       {
-        ...messages[5],
-        payload: { ...messages[5]?.payload, action: "archive", contentRef: "payload-forbidden" },
+        ...messages[2],
+        payload: { ...messages[2]?.payload, action: "archive", contentRef: "payload-forbidden" },
       },
     ],
     [
@@ -231,6 +182,13 @@ describe("Gateway v2 approval display limits", () => {
     bodyPreview: null,
     askedBecause: { kind: "no_rule_allows", ruleId: null, ruleText: null },
     origin: null,
+    card: {
+      rows: [{ label: "发到", value: "pages.example.com" }],
+      warnings: ["提交后会顺带注册成这个网站的会员。"],
+      fields: [{ label: "Phone", value: "090-0000-0000" }],
+      confirm: "发布",
+      decline: "先不发",
+    },
     handOver: null,
     ...overrides,
   });

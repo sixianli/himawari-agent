@@ -100,7 +100,11 @@ async function restartedHost() {
           runBytes: MIB,
           sharedMemoryBytes: MIB,
         },
-        disk: { sizeBytes: 1024 * MIB, reserveBytes: Number.MAX_SAFE_INTEGER },
+        disk: {
+          sizeBytes: 1024 * MIB,
+          startBytes: 256 * MIB,
+          reserveBytes: Number.MAX_SAFE_INTEGER,
+        },
         network: { pool: "10.231.0.0/16", proxyPort },
         relaySocket,
         keepAfterUseMs: 1000,

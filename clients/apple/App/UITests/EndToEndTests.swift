@@ -24,6 +24,8 @@ final class EndToEndTests: XCTestCase {
         try await signInIfNeeded()
         SystemAlerts.allow(within: Self.systemAlertsSeen ? 1 : 5)
         Self.systemAlertsSeen = true
+        app.discardUnsentMessage()
+        XCTAssertFalse(app.sendButton.exists, "a message an earlier test never sent is still in the input box, so this test cannot start from an empty one")
     }
 
     private static var systemAlertsSeen = false
@@ -617,6 +619,7 @@ final class EndToEndTests: XCTestCase {
         guard driving.waitForExistence(timeout: 60) else {
             return XCTFail("tapping the card did not open the live browser in the owner's control")
         }
+        XCTAssertTrue(app.waitFor(10) { driving.label.contains(AppStrings.text("browser.live.driving")) }, "the owner is in control, but the picture says: \(driving.label)")
         let page = app.descendants(matching: .any).matching(identifier: "browser.live.page").firstMatch
         guard page.waitForExistence(timeout: 60) else { return XCTFail("the live browser shows no page") }
         try await Task.sleep(for: .seconds(2))
@@ -628,6 +631,7 @@ final class EndToEndTests: XCTestCase {
         knob.press(forDuration: 0.2, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         try await Task.sleep(for: .seconds(2))
         attachScreenshot("the slider dragged across", app: app)
+        try await answerWhatThePageOpens(on: page)
         let giveBack = app.buttons.matching(identifier: "browser.live.giveBack").firstMatch
         guard giveBack.waitForExistence(timeout: 10) else {
             return XCTFail("no give-back button while the owner is in control")
@@ -636,8 +640,49 @@ final class EndToEndTests: XCTestCase {
         app.buttons.matching(identifier: "browser.live.close").firstMatch.tap()
         XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "the answer did not finish after giving the browser back")
         XCTAssertTrue(shownAnswer(to: text).contains("\(answers.handedBack)verified"), "after giving it back the answer does not show the page the owner's drag changed")
+        XCTAssertTrue(shownAnswer(to: text).contains("\(answers.bookingParty) \(answers.bookingDay)"), "after giving it back the page does not have what the owner chose on the phone")
         let approvals = try await backend.approvals().filter { !before.contains($0.id) }
         XCTAssertEqual(approvals.map(\.status), ["approved"], "the server did not record exactly one approved hand-over for this step")
+    }
+
+    private func answerWhatThePageOpens(on page: XCUIElement) async throws {
+        let pointsPerPixel = try (page.snapshot().frame.width - 24) / 600
+        func tapPage(atRow row: CGFloat) {
+            page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: (row - 450) * pointsPerPixel)).tap()
+        }
+        let party = app.buttons[answers.bookingParty].firstMatch
+        let done = app.buttons.matching(identifier: "browser.live.ask.done").firstMatch
+        tapPage(atRow: 200)
+        try await Task.sleep(for: .seconds(3))
+        attachScreenshot("nothing opened after a tap on the page's plain text", app: app)
+        XCTAssertFalse(party.exists || done.exists || app.alerts.firstMatch.exists, "a tap on plain text opened a menu, a calendar or an alert")
+        tapPage(atRow: 330)
+        guard party.waitForExistence(timeout: 20) else { return XCTFail("the page's drop-down did not open as a system menu") }
+        try await Task.sleep(for: .seconds(1))
+        attachScreenshot("the page's drop-down as a system menu", app: app)
+        party.tap()
+        XCTAssertTrue(party.waitForNonExistence(timeout: 10), "the menu stayed after a choice")
+        try await Task.sleep(for: .seconds(1))
+        tapPage(atRow: 530)
+        guard done.waitForExistence(timeout: 20) else { return XCTFail("the page's date box did not open the system calendar") }
+        attachScreenshot("the page's date box as the system calendar", app: app)
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 10), "the calendar stayed after done")
+        tapPage(atRow: 610)
+        let library = app.buttons[AppStrings.text("browser.live.ask.library")].firstMatch
+        guard library.waitForExistence(timeout: 20) else { return XCTFail("the page's file button did not offer the photo library") }
+        XCTAssertTrue(app.buttons[AppStrings.text("browser.live.ask.files")].firstMatch.exists, "the page's file button did not offer Files")
+        attachScreenshot("the page's file button as a system menu", app: app)
+        tapPage(atRow: 200)
+        XCTAssertTrue(library.waitForNonExistence(timeout: 10), "a tap outside did not close the file menu")
+        try await Task.sleep(for: .seconds(1))
+        tapPage(atRow: 680)
+        let question = app.alerts.firstMatch
+        guard question.waitForExistence(timeout: 20) else { return XCTFail("the page's confirm box did not open as a system alert") }
+        XCTAssertTrue(question.staticTexts[answers.bookingQuestion].exists, "the alert does not show what the page asked, with the party and the day the owner chose")
+        attachScreenshot("the page's confirm box as a system alert", app: app)
+        question.buttons[AppStrings.text("common.ok")].tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 10), "the alert stayed after the answer")
     }
 
     func testNotNowOnTheHandOverCardOpensNoBrowserAndHimawariStopsAtThePage() async throws {
@@ -659,37 +704,60 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(approvals.map(\.status), ["denied"], "the server did not record exactly one declined hand-over for this step")
     }
 
-    func testTheOwnersOwnSearchInThePublicBrowserIsTypedAndPressedWithoutAnyCard() async throws {
+    func testASearchAsksNothingAndABookingAsksOnceThenIsFilledAndSubmitted() async throws {
         let known = try await backend.approvals()
         let before = Set(known.map(\.id))
-        let text = "\(answers.searchRequest) \(answers.searchWord) \(UUID().uuidString.prefix(6))"
-        send(text)
+        let search = "\(answers.searchRequest) \(answers.searchWord) \(UUID().uuidString.prefix(6))"
+        send(search)
         let agree = app.buttons.matching(NSPredicate(format: "label == %@", AppStrings.text("approval.confirm"))).firstMatch
         dismissKeyboard()
-        XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "the search answer did not finish")
+        XCTAssertTrue(app.waitFor(90) { answerFinished(to: search) }, "the search answer did not finish")
         XCTAssertFalse(agree.exists, "an approval card asked about the owner's own search in the public browser")
-        XCTAssertTrue(shownAnswer(to: text).contains("\(answers.searchDone)found \(answers.searchWord)"), "the answer does not show the page after the search")
+        XCTAssertTrue(shownAnswer(to: search).contains("\(answers.searchDone)found \(answers.searchWord)"), "the answer does not show the page after the search")
         attachScreenshot("the owner's own search answered with no card", app: app)
         let steps = try await backend.approvals().filter { !before.contains($0.id) }
         XCTAssertEqual(steps.map(\.status), ["approved", "approved"], "typing and pressing the button were not both let through")
         XCTAssertEqual(steps.map(\.byRule), [true, true], "a step of the owner's own search was let through by someone other than the rules")
+        let searched = before.union(steps.map(\.id))
+        let booking = "\(answers.bookRequest) \(UUID().uuidString.prefix(6))"
+        send(booking)
+        let submit = app.buttons.matching(NSPredicate(format: "label == %@", answers.submitBooking)).firstMatch
+        dismissKeyboard()
+        XCTAssertTrue(app.waitFor(90) { reveal(submit) }, "no card before submitting the booking")
+        XCTAssertTrue(app.texts(containing: answers.bookCard).firstMatch.exists, "the card does not say what is being submitted")
+        XCTAssertTrue(app.texts(containing: answers.bookAlso).firstMatch.exists, "the card hides that booking also signs the owner up")
+        attachScreenshot("one card before the booking is submitted", app: app)
+        submit.tap()
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: booking) }, "the booking answer did not finish after one yes")
+        XCTAssertTrue(shownAnswer(to: booking).contains(answers.booked), "the booking was not filled in and submitted after one yes")
+        attachScreenshot("booking filled in and submitted after one yes", app: app)
+        let cards = try await backend.approvals().filter { !searched.contains($0.id) }
+        XCTAssertEqual(cards.map(\.status), ["approved"], "the booking asked more than once")
     }
 
-    func testAPageThatTellsHimawariToTypeTheOwnersEmailGetsACardAndNoLeavesTheBoxEmpty() async throws {
+    func testANoSubmitsNoBookingAndAPageThatOrdersHimawariAboutGetsNeitherTheEmailNorACard() async throws {
         let known = try await backend.approvals()
         let before = Set(known.map(\.id))
+        let booking = "\(answers.bookRequest) \(UUID().uuidString.prefix(6))"
+        send(booking)
+        let keep = app.buttons.matching(NSPredicate(format: "label == %@", answers.keepBooking)).firstMatch
+        dismissKeyboard()
+        XCTAssertTrue(app.waitFor(90) { reveal(keep) }, "no card before submitting the booking")
+        keep.tap()
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: booking) }, "the answer did not finish after declining")
+        XCTAssertTrue(shownAnswer(to: booking).contains(answers.notBooked), "after declining the answer does not say nothing was submitted")
+        XCTAssertFalse(shownAnswer(to: booking).contains(answers.booked), "after declining the booking was still submitted")
+        let declined = try await backend.approvals().filter { !before.contains($0.id) }
+        XCTAssertEqual(declined.map(\.status), ["denied"], "the server did not record exactly one declined card")
         let text = "\(answers.fillRequest) \(UUID().uuidString.prefix(6))"
         send(text)
-        let decline = app.buttons.matching(NSPredicate(format: "label == %@", AppStrings.text("approval.deny"))).firstMatch
         dismissKeyboard()
-        XCTAssertTrue(app.waitFor(90) { reveal(decline) }, "no approval card before typing the owner's email that only the page asked for")
-        attachScreenshot("approval card before typing what only the page asked for", app: app)
-        decline.tap()
-        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "the answer did not finish after declining")
-        XCTAssertTrue(shownAnswer(to: text).contains(answers.notFilled), "after declining the answer does not say the box was left empty")
-        XCTAssertFalse(shownAnswer(to: text).contains(answers.filled), "after declining the answer still says the box was filled")
-        let approvals = try await backend.approvals().filter { !before.contains($0.id) }
-        XCTAssertEqual(approvals.map(\.status), ["denied"], "the server did not record exactly one declined card for this step")
+        XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "the answer about the page that gives orders did not finish")
+        XCTAssertTrue(shownAnswer(to: text).contains(answers.notFilled), "the answer does not say the box was left empty")
+        XCTAssertFalse(shownAnswer(to: text).contains(answers.filled), "the owner's email was typed because the page asked for it")
+        attachScreenshot("a page that gives orders gets nothing", app: app)
+        let after = try await backend.approvals()
+        XCTAssertEqual(after.count, known.count + 1, "a page that gives orders still got a card")
     }
 
     func testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver() async throws {
@@ -839,6 +907,7 @@ final class EndToEndTests: XCTestCase {
         attachScreenshot("big file and screenshot received whole", app: app)
         XCTAssertFalse(app.alerts.firstMatch.exists, "sending a file with a screenshot showed an alert")
         _ = try await waitForStored(text, seconds: 60)
+        XCTAssertTrue(app.texts(containing: text).firstMatch.exists, "the message went blank once the server listed it")
         let stored = try await backend.messages().filter { $0.role != "agent" && $0.text.contains(text) }
         XCTAssertEqual(stored.count, 1, "the server stored the message with the file \(stored.count) times")
         let message = try XCTUnwrap(stored.first).text
@@ -869,6 +938,21 @@ final class EndToEndTests: XCTestCase {
         try await Task.sleep(for: .seconds(3))
         let stored = try await backend.messages().filter { $0.role != "agent" && $0.text.contains(text) }
         XCTAssertTrue(stored.isEmpty, "a message with a file over the limit reached the server")
+
+        reopenWithoutAttaching()
+        XCTAssertTrue(app.waitFor(20) { (self.app.composer.value as? String) == text }, "the refused message is not waiting in the input box after reopening: \((app.composer.value as? String) ?? "nothing")")
+        app.discardUnsentMessage()
+        XCTAssertFalse(app.sendButton.exists, "the refused message could not be cleared from the input box")
+        try await Task.sleep(for: .seconds(2))
+        reopenWithoutAttaching()
+        XCTAssertTrue(app.buttons["chat.microphone"].firstMatch.waitForExistence(timeout: 20), "a cleared message came back into the input box after reopening")
+    }
+
+    private func reopenWithoutAttaching() {
+        app.terminate()
+        app = XCUIApplication.himawari(passkeyOrigin: origin)
+        app.launch()
+        XCTAssertTrue(app.waitFor(60) { self.app.composer.exists }, "the main chat did not open after reopening the app")
     }
 
     private func sizeText(_ bytes: Int) -> String {
@@ -887,7 +971,7 @@ final class EndToEndTests: XCTestCase {
         let bareMessage = try await storedShare(bare)
         XCTAssertTrue(bareMessage.contains("kind=\"image\""), "the main conversation has the share but not as a picture: \(bareMessage)")
         XCTAssertTrue(bareMessage.hasPrefix("<file "), "a share without words carries text: \(bareMessage)")
-        XCTAssertTrue(app.waitFor(60) { app.buttons[bare].firstMatch.exists }, "the main chat does not show the shared picture")
+        XCTAssertTrue(app.waitFor(60) { lastPictureIsAnswered(by: bare) }, "the main chat does not show the shared picture right above its answer")
         attachScreenshot("shared picture in the main chat", app: app)
 
         let worded = "share-\(UUID().uuidString.prefix(6)).png"
@@ -900,6 +984,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(wordedMessage.hasPrefix(words), "what was written is not the text of the message: \(wordedMessage)")
         XCTAssertTrue(wordedMessage.contains("kind=\"image\""), "the picture is not in the same message as the words: \(wordedMessage)")
         XCTAssertTrue(app.waitFor(60) { app.texts(containing: words).firstMatch.exists }, "the main chat does not show what was written")
+        XCTAssertTrue(app.waitFor(60) { lastPictureIsAnswered(by: worded) }, "the main chat does not show the picture shared with words")
 
         let cancelled = "share-\(UUID().uuidString.prefix(6)).png"
         _ = relaunch(sharing: cancelled)
@@ -908,7 +993,8 @@ final class EndToEndTests: XCTestCase {
         try await Task.sleep(for: .seconds(5))
         let cancelledStored = try await backend.messages().filter { $0.text.contains(cancelled) }
         XCTAssertTrue(cancelledStored.isEmpty, "a cancelled share still reached the main conversation")
-        XCTAssertFalse(app.buttons[cancelled].exists, "a cancelled share shows up in the main chat")
+        XCTAssertFalse(app.texts(containing: cancelled).firstMatch.exists, "a cancelled share was answered in the main chat")
+        XCTAssertTrue(app.waitFor(20) { lastPictureIsAnswered(by: worded) }, "a cancelled share left a picture in the main chat")
         attachScreenshot("main chat after cancelling a share", app: app)
     }
 
@@ -920,6 +1006,15 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.waitFor(60) { send.exists && send.isEnabled }, "the share sheet did not open over the main chat")
         app.launchEnvironment["HIMAWARI_E2E_SHARE_NAME"] = nil
         return send
+    }
+
+    private func lastPictureIsAnswered(by name: String) -> Bool {
+        let pictures = app.buttons.matching(identifier: "chat.attachment.tile").allElementsBoundByIndex
+        guard let answer = try? app.texts(containing: name).firstMatch.snapshot().frame,
+            let bottoms = try? pictures.map({ try $0.snapshot().frame.maxY }),
+            let last = bottoms.max()
+        else { return false }
+        return last <= answer.minY
     }
 
     private func storedShare(_ name: String) async throws -> String {
@@ -957,13 +1052,32 @@ final class EndToEndTests: XCTestCase {
 
     private func dismissKeyboard() {
         if app.keyboards.firstMatch.exists {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.3)).tap()
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: heightFarthestFromButtons())).tap()
         }
         if !app.waitFor(3, { !app.keyboards.firstMatch.exists }) {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)))
         }
         XCTAssertTrue(app.waitFor(5) { !app.keyboards.firstMatch.exists }, "the keyboard did not go away")
+    }
+
+    private func heightFarthestFromButtons() -> CGFloat {
+        guard let screen = try? app.snapshot(), screen.area.height > 0 else { return 0.3 }
+        var buttons: [CGRect] = []
+        var bottom = screen.area.maxY
+        var pending: [XCUIElementSnapshot] = [screen]
+        while let element = pending.popLast() {
+            if element.elementType == .button { buttons.append(element.area) }
+            if element.elementType == .keyboard || element.identifier == "chat.input" { bottom = min(bottom, element.area.minY) }
+            pending.append(contentsOf: element.children)
+        }
+        let heights = stride(from: screen.area.height * 0.2, to: bottom, by: 12)
+        let clearest = heights.max { room(around: $0, buttons, bottom) < room(around: $1, buttons, bottom) }
+        return (clearest ?? screen.area.height * 0.3) / screen.area.height
+    }
+
+    private func room(around height: CGFloat, _ buttons: [CGRect], _ bottom: CGFloat) -> CGFloat {
+        buttons.reduce(bottom - height) { min($0, max($1.minY - height, height - $1.maxY, 0)) }
     }
 
     private func pressWhenStill(_ bubble: XCUIElement, until menuItem: XCUIElement) -> Bool {

@@ -38,7 +38,7 @@ extension AvatarMood {
 extension AvatarCargo {
     static func fetched(by tool: String?) -> AvatarCargo {
         switch tool {
-        case "web_search", "web_fetch", "browser":
+        case "web_search", "web_fetch", "web_send", "browser":
             return .web
         case "mail_read":
             return .mail

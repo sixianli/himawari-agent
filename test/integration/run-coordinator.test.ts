@@ -1,12 +1,11 @@
 import {
-  activeHandoverPause,
   type AgentRuntimePort,
+  activeHandoverPause,
   ContextFormationService,
   PORT_ERROR_CODES,
   RunCoordinator,
   type RunExecutionLeaseClaim,
   RunHandoverPausedError,
-  RunStateCommitCoordinator,
   type RuntimeCancelReason,
   type RuntimeEvent,
   type RuntimeRequest,
@@ -35,6 +34,7 @@ import {
 } from "@himawari-agent/domain";
 import {
   createReferenceAdapterSet,
+  InMemoryRunLifecycle,
   IdempotentRuntimeToolPort,
   ManualClock,
   ScriptedAgentRuntime,
@@ -67,6 +67,7 @@ async function fixture(
   runtime: AgentRuntimePort,
   workers: ScriptedWorkerRunPort = new ScriptedWorkerRunPort(),
   resources?: ConstructorParameters<typeof RunCoordinator>[0]["resources"],
+  nextRound?: ConstructorParameters<typeof RunCoordinator>[0]["nextRound"],
 ) {
   const owner = createOwner(createOwnerId(`owner-${suffix}`));
   const agent = createAgent({ id: createAgentId(`agent-${suffix}`), owner });
@@ -101,7 +102,7 @@ async function fixture(
     fencingToken: authorityRecord.fencingToken,
     consumerId: `coordinator-${suffix}`,
   }) satisfies RunExecutionLeaseClaim;
-  const runs = new RunStateCommitCoordinator(adapters.productState, clock);
+  const runs = new InMemoryRunLifecycle(adapters.productState, clock);
   await runs.admitRun({
     run,
     idempotencyKey: createIdempotencyKey(`admit-${suffix}`),
@@ -128,6 +129,7 @@ async function fixture(
   });
   const coordinator = new RunCoordinator({
     ...(resources ? { resources } : {}),
+    ...(nextRound ? { nextRound } : {}),
     clock,
     runs,
     checkpoints: adapters.runCheckpoints,
@@ -240,7 +242,7 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
     await setup.coordinator.execute(setup.input);
     expect(requests).toHaveLength(3);
   });
-  it("[ADR-0299] does not count time spent waiting for the owner's answer against the Run deadline", async () => {
+  it("[ADR-0299] gives the step after an approval a whole round, however long the owner took to answer", async () => {
     const suffix = "paused-suspension";
     const runId = createRunId(`run-${suffix}`);
     const requests: RuntimeRequest[] = [];
@@ -270,17 +272,17 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
       async cancel() {},
     };
     const setup = await fixture(suffix, runtime);
-    const input = { ...setup.input, executionDeadlineAt: "2026-08-25T00:00:15.000Z" };
+    const input = { ...setup.input, roundMs: 15_000 };
     setup.clock.set("2026-08-25T00:00:05.000Z");
     expect((await setup.coordinator.execute(input)).run.run.status).toBe("awaiting_approval");
     setup.clock.set("2026-08-25T00:00:30.000Z");
     const second = await setup.coordinator.execute(input);
     expect(second.run.run.status).toBe("awaiting_approval");
-    expect(requests[1]?.executionDeadlineAt).toBe("2026-08-25T00:00:40.000Z");
+    expect(requests[1]?.executionDeadlineAt).toBe("2026-08-25T00:00:45.000Z");
     setup.clock.set("2026-08-25T00:00:50.000Z");
     const third = await setup.coordinator.execute(input);
     expect(third.run.run.status).toBe("completed");
-    expect(requests[2]?.executionDeadlineAt).toBe("2026-08-25T00:01:00.000Z");
+    expect(requests[2]?.executionDeadlineAt).toBe("2026-08-25T00:01:05.000Z");
   });
   it("does not resume a cancelled approval wait after a late decision", async () => {
     const suffix = "cancel-suspension";
@@ -317,111 +319,233 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
     expect(resumed.run.run.status).toBe("cancelled");
     expect(attempts).toBe(1);
   });
-  it("interrupts the runtime at its deadline without accepting a late successful answer", async () => {
-    const suffix = "runtime-deadline";
-    const runId = createRunId(`run-${suffix}`);
-    let release = () => {};
-    const pending = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let started = () => {};
-    const running = new Promise<void>((resolve) => {
-      started = resolve;
-    });
-    const cancel = vi.fn(async () => {
-      release();
-    });
-    const runtime: AgentRuntimePort = {
-      async *run() {
-        started();
-        await pending;
-        yield {
-          type: "runtime.completed" as const,
-          runId,
-          output: { kind: "assistant-answer" as const, contentRef: "late-answer" },
-          occurredAt: T1,
-        };
-      },
-      cancel,
-    };
-    const setup = await fixture(suffix, runtime);
-    vi.useFakeTimers();
-    try {
-      const execution = setup.coordinator.execute({
-        ...setup.input,
-        executionDeadlineAt: new Date(Date.parse(T0) + 1000).toISOString(),
+  describe("[ADR-0369] rounds", () => {
+    const ROUND_MS = 1000;
+    const STALL_MS = ROUND_MS + 30_000;
+
+    function stepping(
+      runId: ReturnType<typeof createRunId>,
+      options: { idle?: () => number } = {},
+    ) {
+      const waiting: (() => void)[] = [];
+      const requests: RuntimeRequest[] = [];
+      const cancel = vi.fn(async () => {
+        for (const go of waiting.splice(0)) go();
       });
-      const rejected = expect(execution).rejects.toMatchObject({
-        reasonCode: "RUN_EXECUTION_DEADLINE_EXCEEDED",
-      });
-      await running;
-      await vi.advanceTimersByTimeAsync(1000);
-      await rejected;
-      expect(cancel).toHaveBeenCalledExactlyOnceWith(runId, "execution_interrupted");
-      expect((await setup.runs.readRun(runId))?.run.status).toBe("running");
-      expect((await setup.adapters.runCheckpoints.read(runId))?.checkpoint).toMatchObject({
-        phase: "runtime_running",
-        terminalStatus: null,
-        output: null,
-      });
-      expect(vi.getTimerCount()).toBe(0);
-      const restarted = new RunCoordinator({
-        runs: setup.runs,
-        checkpoints: setup.adapters.runCheckpoints,
-        context: setup.context,
+      const noteRound = vi.fn();
+      let done = false;
+      const runtime: AgentRuntimePort = {
+        async *run(request) {
+          requests.push(request);
+          while (!done) {
+            await new Promise<void>((resolve) => waiting.push(resolve));
+            yield {
+              type: "runtime.model_started",
+              runId,
+              occurredAt: T1,
+              requestedModel: "model-primary",
+            } as RuntimeEvent;
+          }
+          yield {
+            type: "runtime.completed",
+            runId,
+            output: { kind: "assistant-answer", contentRef: "long-answer" },
+            occurredAt: T1,
+          };
+        },
+        cancel,
+        noteRound,
+        ...(options.idle ? { idleMs: options.idle } : {}),
+      };
+      return {
         runtime,
-        workers: new ScriptedWorkerRunPort(),
-        trace: setup.trace,
-        clock: setup.clock,
-      });
-      expect((await restarted.execute(setup.input)).run.run.status).toBe(
-        "reconciling_external_result",
-      );
-    } finally {
-      vi.useRealTimers();
+        requests,
+        cancel,
+        noteRound,
+        step: () => {
+          for (const go of waiting.splice(0)) go();
+        },
+        finish: () => {
+          done = true;
+          for (const go of waiting.splice(0)) go();
+        },
+      };
     }
-  });
 
-  it("clears its deadline timer when execution finishes early", async () => {
-    const suffix = "early-deadline-completion";
-    const runId = createRunId(`run-${suffix}`);
-    const runtime: AgentRuntimePort = {
-      async *run() {
-        yield {
-          type: "runtime.completed",
+    it("keeps working through many rounds and completes instead of failing at the first one", async () => {
+      const suffix = "many-rounds";
+      const runId = createRunId(`run-${suffix}`);
+      const scripted = stepping(runId);
+      const nextRound = vi.fn(async ({ elapsedMs }: { elapsedMs: number }) => ({
+        modelContent: `round at ${elapsedMs}`,
+      }));
+      const setup = await fixture(suffix, scripted.runtime, undefined, undefined, nextRound);
+      vi.useFakeTimers();
+      try {
+        const execution = setup.coordinator.execute({ ...setup.input, roundMs: ROUND_MS });
+        await vi.advanceTimersByTimeAsync(0);
+        for (let second = 0; second < 120; second += 1) {
+          await vi.advanceTimersByTimeAsync(ROUND_MS);
+          scripted.step();
+        }
+        scripted.finish();
+        await vi.advanceTimersByTimeAsync(0);
+        expect((await execution).run.run.status).toBe("completed");
+        expect(scripted.cancel).not.toHaveBeenCalled();
+        expect(nextRound.mock.calls.length).toBeGreaterThanOrEqual(119);
+        expect(nextRound.mock.calls[2]?.[0]).toMatchObject({
           runId,
-          output: { kind: "assistant-answer", contentRef: "answer" },
-          occurredAt: T0,
-        };
-      },
-      cancel: vi.fn(async () => {}),
-    };
-    const setup = await fixture(suffix, runtime);
-    vi.useFakeTimers();
-    try {
-      expect(
-        (await setup.coordinator.execute({ ...setup.input, executionDeadlineAt: T1 })).run.run
-          .status,
-      ).toBe("completed");
-      expect(vi.getTimerCount()).toBe(0);
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(runtime.cancel).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+          threadId: setup.input.runtime.threadId,
+          elapsedMs: 3 * ROUND_MS,
+        });
+        expect(scripted.noteRound).toHaveBeenCalledWith(runId, { modelContent: "round at 3000" });
+        expect(scripted.requests).toHaveLength(1);
+        expect(scripted.requests[0]).toMatchObject({
+          stepLimitMs: ROUND_MS,
+          executionDeadlineAt: new Date(Date.parse(T0) + ROUND_MS).toISOString(),
+        });
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
 
-  it("rejects an expired or malformed execution deadline before context or model work", async () => {
-    const runtime = new ScriptedAgentRuntime(() => T0, []);
-    const setup = await fixture("expired-deadline", runtime);
-    await expect(
-      setup.coordinator.execute({ ...setup.input, executionDeadlineAt: T0 }),
-    ).rejects.toMatchObject({ reasonCode: "RUN_EXECUTION_DEADLINE_EXCEEDED" });
-    await expect(
-      setup.coordinator.execute({ ...setup.input, executionDeadlineAt: "invalid" }),
-    ).rejects.toMatchObject({ code: PORT_ERROR_CODES.INVALID_OPERATION });
-    expect(runtime.observedRequests()).toHaveLength(0);
-    expect(await setup.adapters.trace.readRun(setup.run.id, 0, 20)).toHaveLength(0);
+    it("interrupts a step that has gone silent for longer than a whole round and never accepts its late answer", async () => {
+      const suffix = "stalled-step";
+      const runId = createRunId(`run-${suffix}`);
+      const scripted = stepping(runId);
+      const setup = await fixture(suffix, scripted.runtime);
+      vi.useFakeTimers();
+      try {
+        const execution = setup.coordinator.execute({ ...setup.input, roundMs: ROUND_MS });
+        const rejected = expect(execution).rejects.toMatchObject({
+          reasonCode: "RUN_EXECUTION_DEADLINE_EXCEEDED",
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(STALL_MS - 1);
+        expect(scripted.cancel).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        await rejected;
+        expect(scripted.cancel).toHaveBeenCalledExactlyOnceWith(runId, "execution_interrupted");
+        expect((await setup.adapters.runCheckpoints.read(runId))?.checkpoint).toMatchObject({
+          phase: "runtime_running",
+          terminalStatus: null,
+          output: null,
+        });
+        expect(vi.getTimerCount()).toBe(0);
+        const restarted = new RunCoordinator({
+          runs: setup.runs,
+          checkpoints: setup.adapters.runCheckpoints,
+          context: setup.context,
+          runtime: scripted.runtime,
+          workers: new ScriptedWorkerRunPort(),
+          trace: setup.trace,
+          clock: setup.clock,
+        });
+        expect((await restarted.execute(setup.input)).run.run.status).toBe(
+          "reconciling_external_result",
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not call a model that is still streaming stalled, only one that stopped streaming", async () => {
+      const suffix = "streaming-step";
+      const runId = createRunId(`run-${suffix}`);
+      let streamedAt = 0;
+      const scripted = stepping(runId, { idle: () => performance.now() - streamedAt });
+      const setup = await fixture(suffix, scripted.runtime);
+      vi.useFakeTimers();
+      try {
+        const execution = setup.coordinator.execute({ ...setup.input, roundMs: ROUND_MS });
+        const rejected = expect(execution).rejects.toMatchObject({
+          reasonCode: "RUN_EXECUTION_DEADLINE_EXCEEDED",
+        });
+        for (let tick = 0; tick < 10; tick += 1) {
+          streamedAt = performance.now();
+          await vi.advanceTimersByTimeAsync(STALL_MS / 2);
+        }
+        expect(scripted.cancel).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(STALL_MS);
+        await rejected;
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("stops at once when the owner stops it in a later round, and gives no further notes", async () => {
+      const suffix = "stopped-in-round";
+      const runId = createRunId(`run-${suffix}`);
+      const scripted = stepping(runId);
+      const nextRound = vi.fn(async () => ({ modelContent: "go on" }));
+      const setup = await fixture(suffix, scripted.runtime, undefined, undefined, nextRound);
+      vi.useFakeTimers();
+      try {
+        const execution = setup.coordinator
+          .execute({ ...setup.input, roundMs: ROUND_MS })
+          .catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(0);
+        for (let round = 0; round < 3; round += 1) {
+          await vi.advanceTimersByTimeAsync(ROUND_MS);
+          scripted.step();
+        }
+        await vi.advanceTimersByTimeAsync(0);
+        const cancelled = await setup.coordinator.cancel({
+          ownerId: setup.input.ownerId,
+          agentId: setup.input.agentId,
+          runId,
+          authority: setup.input.authority,
+          command: setup.input.commands.cancelled,
+          reasonCode: "OWNER_CANCELLED",
+        });
+        expect(cancelled.run.status).toBe("cancelled");
+        expect(scripted.cancel).toHaveBeenCalledWith(runId, "run_cancelled");
+        scripted.finish();
+        await vi.advanceTimersByTimeAsync(0);
+        await execution;
+        const notes = scripted.noteRound.mock.calls.length;
+        await vi.advanceTimersByTimeAsync(5 * ROUND_MS);
+        expect(scripted.noteRound).toHaveBeenCalledTimes(notes);
+        expect((await setup.runs.readRun(runId))?.run.status).toBe("cancelled");
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps working when the round check itself fails", async () => {
+      const suffix = "round-check-fails";
+      const runId = createRunId(`run-${suffix}`);
+      const scripted = stepping(runId);
+      const setup = await fixture(suffix, scripted.runtime, undefined, undefined, async () => {
+        throw new Error("spending could not be read");
+      });
+      vi.useFakeTimers();
+      try {
+        const execution = setup.coordinator.execute({ ...setup.input, roundMs: ROUND_MS });
+        await vi.advanceTimersByTimeAsync(3 * ROUND_MS);
+        scripted.finish();
+        await vi.advanceTimersByTimeAsync(0);
+        expect((await execution).run.run.status).toBe("completed");
+        expect(scripted.noteRound).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it.each([0, 1.5, 86_400_001])(
+      "rejects a round of %s milliseconds before any model work",
+      async (roundMs) => {
+        const runtime = new ScriptedAgentRuntime(() => T0, []);
+        const setup = await fixture(`round-${roundMs}`, runtime);
+        await expect(setup.coordinator.execute({ ...setup.input, roundMs })).rejects.toMatchObject({
+          code: PORT_ERROR_CODES.INVALID_OPERATION,
+        });
+        expect(runtime.observedRequests()).toHaveLength(0);
+        expect(await setup.adapters.trace.readRun(setup.run.id, 0, 20)).toHaveLength(0);
+      },
+    );
   });
 
   it("persists runtime tool uncertainty and never accepts a following completion or reruns it", async () => {

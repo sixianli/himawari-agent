@@ -70,6 +70,7 @@ export interface ProductionFileReadServices {
   readonly fileChanges?: ProductionFileChanges;
   readonly hostWeb?: ProductionHostWeb;
   readonly webMemory?: WebToolMemory;
+  keptFile?(nameEnds: string): Promise<string | null>;
   externalTag?(): Promise<ExternalRedactionOptions["tag"]>;
 }
 export type WorkflowAuthority = {
@@ -95,6 +96,8 @@ export interface FileReadExecutionContext {
   readonly now: () => string;
   readonly authorityFence: () => number;
   readonly workerInstanceId: () => string;
+  movedToBackground?(): boolean;
+  answerNow?(): boolean;
   assertActive(): Promise<void>;
   load(key: string): Promise<unknown | undefined>;
   save(key: string, value: unknown): Promise<{ readonly ref: string; readonly value: unknown }>;

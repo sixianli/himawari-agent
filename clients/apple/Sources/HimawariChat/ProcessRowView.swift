@@ -79,23 +79,23 @@ public struct ProcessRowView: View {
         case let .working(current, setback):
             VStack(alignment: .leading, spacing: 12) {
                 if let setback {
-                    ProcessLineLabel(icon: .alertCircle, text: setback.title, tint: .hmMuted, shimmering: false)
+                    ProcessLineLabel(icon: .alertCircle, text: setback.said, tint: .hmMuted, shimmering: false)
                 }
                 if current.phase == .failed || current.phase == .unavailable {
-                    ProcessLineLabel(icon: .alertCircle, text: current.title, tint: .hmMuted, shimmering: false)
+                    ProcessLineLabel(icon: .alertCircle, text: current.said, tint: .hmMuted, shimmering: false)
                 } else if current.phase == .unrecognized {
-                    ProcessLineLabel(icon: .point, text: current.title, tint: .hmMuted, shimmering: false, since: since)
+                    ProcessLineLabel(icon: .point, text: current.said, tint: .hmMuted, shimmering: false, since: since)
                 } else {
-                    ProcessLineLabel(icon: Self.icon(current.icon), text: current.title, tint: .hmMuted, shimmering: true, breathing: true, since: since, writtenBytes: current.writtenBytes)
+                    ProcessLineLabel(icon: Self.icon(current.icon), text: current.said, tint: .hmMuted, shimmering: true, breathing: true, since: since, writtenBytes: current.writtenBytes)
                 }
             }
             .animation(.easeInOut(duration: 0.25), value: current.id)
         case let .waiting(step):
-            ProcessLineLabel(icon: .handStop, text: step.title.isEmpty ? L.text("process.waiting") : step.title, tint: .hmText, shimmering: false)
+            ProcessLineLabel(icon: .handStop, text: step.title.isEmpty ? L.text("process.waiting") : step.said, tint: .hmText, shimmering: false)
         case let .finished(steps, _):
             summary(icon: .check, text: L.format("process.didThings", steps.count), steps: steps)
         case let .stopped(steps, _):
-            summary(icon: .stop, text: L.text("process.stopped"), steps: steps)
+            summary(icon: .stop, text: line.stoppedInBrowser.map { L.format("process.stoppedAt", $0.said) } ?? L.text("process.stopped"), steps: steps)
         case let .failed(steps, _, failure):
             summary(icon: .alertCircle, text: Self.failedText(failure), steps: steps)
         case let .unconfirmed(steps):
@@ -155,22 +155,20 @@ struct ProcessStepsSheet: View {
 
     var body: some View {
         NavigationStack {
-            List(steps) { step in
-                Label {
-                    Text(step.title)
+            GroupedPage {
+                ForEach(steps) { step in
+                    Label {
+                        Text(step.said)
+                            .foregroundStyle(Color.hmText)
+                    } icon: {
+                        Icon(
+                            step.phase == .failed || step.phase == .unavailable ? .alertCircle : step.phase == .unrecognized ? .point : ProcessRowView.icon(step.icon),
+                            size: DesignTokens.IconSize.listRow
+                        )
                         .foregroundStyle(Color.hmText)
-                } icon: {
-                    Icon(
-                        step.phase == .failed || step.phase == .unavailable ? .alertCircle : step.phase == .unrecognized ? .point : ProcessRowView.icon(step.icon),
-                        size: DesignTokens.IconSize.listRow
-                    )
-                    .foregroundStyle(Color.hmText)
+                    }
                 }
-                .listRowBackground(Color.hmSurface)
             }
-            .backgroundListStyle()
-            .scrollContentBackground(.hidden)
-            .background(Color.hmBackground)
             .systemSheetBar(Text(L.text("process.sheet.title")), close: close)
         }
     }
@@ -193,10 +191,10 @@ struct ProcessLineLabel: View {
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }
             if since != nil || writtenBytes != nil {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    words(meta: ProcessProgress.meta(writtenBytes: writtenBytes, since: since, now: listClock ?? context.date))
+                    words(ending: ProcessProgress.ending(ProcessProgress.meta(writtenBytes: writtenBytes, since: since, now: listClock ?? context.date)))
                 }
             } else {
-                words(meta: nil)
+                words(ending: "")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -205,23 +203,13 @@ struct ProcessLineLabel: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func words(meta: String?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            if shimmering {
-                ShimmerText(text: text)
-            } else {
-                Text(text)
-                    .hmType(ProcessRowText.type)
-                    .foregroundStyle(tint)
-            }
-            if let meta {
-                Text(verbatim: "· \(meta)")
-                    .hmType(ProcessRowText.type)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.hmMuted)
-                    .lineLimit(1)
-                    .fixedSize()
-            }
+    @ViewBuilder
+    private func words(ending: String) -> some View {
+        if shimmering {
+            ShimmerText(text: text, ending: ending)
+        } else {
+            (Text(text).foregroundStyle(tint) + Text(verbatim: ending).monospacedDigit().foregroundStyle(Color.hmMuted))
+                .hmType(ProcessRowText.type)
         }
     }
 }
@@ -237,6 +225,10 @@ public enum ProcessProgress {
             if seconds >= Int(DesignTokens.ProcessRow.elapsedAfterSeconds) { parts.append(clock(seconds)) }
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    static func ending(_ meta: String?) -> String {
+        meta.map { " · \($0)".replacingOccurrences(of: "· ", with: "·\u{00A0}") } ?? ""
     }
 
     public static func size(_ bytes: Int) -> String {
@@ -296,6 +288,7 @@ struct BreathingIcon: View {
 
 struct ShimmerText: View {
     let text: String
+    var ending = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.stillFrames) private var stillFrames
 
@@ -326,6 +319,7 @@ struct ShimmerText: View {
 
     private var label: Text {
         Text(text).hmText(DesignTokens.TypeScale.body)
+            + Text(verbatim: ending).hmText(DesignTokens.TypeScale.body).monospacedDigit().foregroundStyle(Color.hmMuted)
     }
 }
 

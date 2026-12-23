@@ -28,7 +28,6 @@ import {
 import { CALIBRATION_GROUPS, CALIBRATION_MAIL_SOURCE } from "@himawari-agent/calibration";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import {
-  applyMigrations,
   buildPortableExport,
   DataExportError,
   importPortableExport,
@@ -36,6 +35,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createDataExportTextPolicy } from "@himawari-agent/platform-node";
 import { DeterministicIdGenerator, ManualClock } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
@@ -105,8 +105,7 @@ describe("[iOS-7] proactive source registry", () => {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-proactive-sources-"));
     directories.push(stateRoot);
     const databasePath = path.join(stateRoot, "product.sqlite");
-    const database = openQualifiedDatabase(databasePath);
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(databasePath);
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -238,7 +237,6 @@ describe("[iOS-7] proactive source registry", () => {
         timeZone: fixedTimeZone(TIME_ZONE),
         dailyCostMicros: 1_000_000,
         now: clock.now(),
-        feedback: async () => [],
       });
     const query = (sql: string, ...parameters: unknown[]) => {
       const opened = openQualifiedDatabase(databasePath);

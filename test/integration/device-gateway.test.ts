@@ -5,15 +5,22 @@ import {
 } from "@himawari-agent/application";
 import { HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import { afterEach, describe, expect, it } from "vitest";
-import { ActionUndoService } from "../../apps/agent-service/src/action-undo.ts";
+import { ActionUndoService, actionUndoHandlers } from "../../apps/agent-service/src/action-undo.ts";
 import {
   ownerActionHold,
   ProductionActionControl,
 } from "../../apps/agent-service/src/production-action-control.ts";
 import { ProductionMemorySearch } from "../../apps/agent-service/src/production-memory-search.ts";
 import { ProductionSearchControl } from "../../apps/agent-service/src/production-search.ts";
+import { ProductionOwnerSettingsGateway } from "../../apps/agent-service/src/production-settings-gateway.ts";
+import {
+  ProductionSettingsTools,
+  SETTINGS_CHANGE_CAPABILITY_REF,
+  scopedSettingsChangeRecords,
+} from "../../apps/agent-service/src/production-settings-tools.ts";
 import {
   agentId,
+  authority,
   authorityLease,
   createThread,
   type Harness,
@@ -457,8 +464,8 @@ describe("[第11批] 原生页面经设备接口走和网页同一个处理程�
       client,
       gatewayBody({
         gateway: "v2",
-        type: "presence.heartbeat",
-        payload: { clientId: "phone", visible: true },
+        type: "thread.message.submit",
+        payload: {},
       }),
     );
     expect(notOnPhone.statusCode).toBe(403);
@@ -475,7 +482,7 @@ describe("[第11批] 原生页面经设备接口走和网页同一个处理程�
     const commit = await gateway(
       h,
       client,
-      gatewayBody({ gateway: "v2", type: "push.test", payload: {} }),
+      gatewayBody({ gateway: "v2", type: "thread.message.submit", payload: {} }),
       { nonce: issued.challenge },
     );
     expect(commit.statusCode).toBe(403);
@@ -767,6 +774,123 @@ describe("[ADR-0322] 手机“做过的事”经设备通道", () => {
     const after = JSON.parse((await read(h, client, "thread-held-mail")).body);
     expect(after.payload.entries).toMatchObject([{ state: "withdrawn", undo: "none" }]);
     expect(JSON.parse((await read(h, client, "thread-other")).body).payload.entries).toEqual([]);
+  });
+
+  it("[I-261222-b3b8] 聊天里改过的设置，手机读清单时按现值判断：没再改过能撤，后来在设置页又改过就写后来改过、不给按钮", async () => {
+    const settings: { current?: ProductionOwnerSettingsGateway } = {};
+    let tools: ProductionSettingsTools | undefined;
+    const h = await harness({
+      actionControl: ({ repository, clock }) => {
+        const scope = { ownerId, agentId };
+        const ledger = repository.actionLedger();
+        tools = new ProductionSettingsTools({
+          gateway: () => settings.current,
+          records: scopedSettingsChangeRecords({
+            ...scope,
+            state: repository,
+            authority: () => authorityLease,
+            now: () => clock.now(),
+          }),
+        });
+        return new ProductionActionControl({
+          scope,
+          ledger,
+          undo: new ActionUndoService({
+            scope,
+            ledger,
+            handlers: actionUndoHandlers({ settings: tools }),
+            output: async () => undefined,
+            clock,
+          }),
+          hold: ownerActionHold({
+            state: repository,
+            configuration: scope,
+            authority: () => authorityLease,
+            clock,
+          }),
+          threadTitle: async () => null,
+          clock,
+        });
+      },
+    });
+    settings.current = new ProductionOwnerSettingsGateway({
+      ownerId,
+      gateway: h.gatewayV2,
+      sessions: h.repository.sessionDeviceState(),
+      authority: () => ({ agentId, ...authority }),
+    });
+    const client = await pairAndConfirm(h);
+    const call = { runId: "run-theme", toolCallId: "call-theme" };
+    const changed = await tools?.run(
+      {
+        ...call,
+        capabilityRef: SETTINGS_CHANGE_CAPABILITY_REF,
+        arguments: { setting: "owner.preferences.set", values: { theme: "dark" } },
+      } as never,
+      {
+        sessionId: async () => h.webAuthentication.sessionId,
+        authorize: async () => ({ recentlyAuthenticated: false }),
+        externalSources: async () => [],
+      },
+    );
+    expect(changed).toMatchObject({ confirmed: true, after: { theme: "dark" } });
+    const entryId = "intent:theme";
+    const ledger = h.repository.actionLedger();
+    await ledger.record({
+      id: entryId,
+      ownerId,
+      agentId,
+      ...call,
+      step: null,
+      threadId: "thread-theme",
+      tool: "settings_change",
+      capabilityRef: SETTINGS_CHANGE_CAPABILITY_REF,
+      detail: { zh: "改设置", en: "Change a setting", ja: "設定を変更" },
+      title: null,
+      preview: null,
+      undo: "program",
+      createdAt: h.clock.now(),
+      state: "started",
+      basis: "approved",
+      basisRef: null,
+      holdUntil: null,
+    });
+    await ledger.settle({
+      ownerId,
+      agentId,
+      ...call,
+      state: "done",
+      errorCode: null,
+      at: h.clock.now(),
+    });
+    const listed = async () =>
+      JSON.parse((await read(h, client, "thread-theme")).body).payload.entries as unknown;
+    expect(await listed()).toMatchObject([{ entryId, undo: "available" }]);
+
+    const current = (await settings.current.query(
+      h.webAuthentication.sessionId as string,
+      "owner.preferences.read",
+    )) as Record<string, unknown>;
+    const { name, locale, accent, modelRef, thinkingLevel, revision } = current;
+    const later = await gateway(
+      h,
+      client,
+      gatewayBody({
+        gateway: "v2",
+        type: "owner.preferences.set",
+        payload: {
+          name,
+          locale,
+          accent,
+          modelRef,
+          thinkingLevel,
+          theme: "light",
+          expectedRevision: revision,
+        },
+      }),
+    );
+    expect(later.statusCode, later.body).toBe(200);
+    expect(await listed()).toMatchObject([{ entryId, undo: "changed" }]);
   });
 
   it("没有装配“做过的事”时这个操作不可用，不返回空清单", async () => {

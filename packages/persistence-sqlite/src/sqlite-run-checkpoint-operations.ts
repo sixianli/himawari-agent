@@ -72,6 +72,15 @@ function executionLeaseFromInput(value: unknown): RunExecutionLeaseClaim | undef
   };
 }
 
+function authorityFromInput(value: unknown): ProductAuthorityFence {
+  const input = record(value);
+  return {
+    deploymentId: createDeploymentId(text(input["deploymentId"])),
+    authorityEpoch: integer(input["authorityEpoch"]),
+    fencingToken: integer(input["fencingToken"]),
+  };
+}
+
 function checkpoint(value: unknown): RunCheckpoint {
   const input = record(value);
   const phase = phases.find((phase) => phase === input["phase"]);
@@ -122,6 +131,9 @@ function checkpoint(value: unknown): RunCheckpoint {
         semanticSnapshotHash: text(approval["semanticSnapshotHash"]),
         expiresAt: text(approval["expiresAt"]),
       },
+      ...(raw["authority"] === undefined
+        ? {}
+        : { authority: authorityFromInput(raw["authority"]) }),
     };
   }
   if (phase === "awaiting_approval" && (!suspension || terminalStatus !== null))
@@ -129,7 +141,6 @@ function checkpoint(value: unknown): RunCheckpoint {
   let handoverPause: RunCheckpoint["handoverPause"];
   if (input["handoverPause"] !== undefined) {
     const raw = record(input["handoverPause"]);
-    const authority = record(raw["authority"]);
     if (
       raw["version"] !== "handover-pause.v1" ||
       !Number.isFinite(Date.parse(text(raw["pausedAt"])))
@@ -141,11 +152,7 @@ function checkpoint(value: unknown): RunCheckpoint {
       toolCallId: text(raw["toolCallId"]),
       traceEventId: text(raw["traceEventId"]),
       pausedAt: text(raw["pausedAt"]),
-      authority: {
-        deploymentId: text(authority["deploymentId"]),
-        authorityEpoch: integer(authority["authorityEpoch"]),
-        fencingToken: integer(authority["fencingToken"]),
-      },
+      authority: authorityFromInput(raw["authority"]),
     };
   }
   return {
@@ -384,7 +391,7 @@ export class SqliteRunCheckpointOperations {
     const raw = this.database
       .prepare(`SELECT revision, phase, context_ref, runtime_event_count,
       last_trace_event_id, terminal_status, output_kind, final_answer_ref, diagnostic_code, suspension_json,
-      handover_pause_json
+      handover_pause_json, updated_at
       FROM run_coordination_checkpoints WHERE run_id = ? AND owner_id = ? AND agent_id = ?`)
       .get(runId, ownerId, agentId);
     if (!raw) return undefined;
@@ -406,6 +413,7 @@ export class SqliteRunCheckpointOperations {
       ...(queuedToolBatch ? { queuedToolBatch } : {}),
       runId,
       revision: integer(row["revision"]),
+      savedAt: text(row["updated_at"]),
       checkpoint: checkpoint({
         ...(row["suspension_json"] ? { suspension: JSON.parse(text(row["suspension_json"])) } : {}),
         ...(row["handover_pause_json"]

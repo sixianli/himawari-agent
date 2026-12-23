@@ -12,6 +12,9 @@ import {
   type ProductConfiguration,
   type RunId,
   type RunPolicyConfiguration,
+  THREAD_ARTIFACT_LIST_LIMIT,
+  type ThreadArtifactScope,
+  type ThreadArtifactStorePort,
   type WebProviderId,
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
@@ -19,6 +22,7 @@ import type { ExternalRedactionOptions } from "@himawari-agent/sensitive-capture
 import { externalEventOrigin } from "./context-external-content.js";
 import { createApprovalDisplayBuilder } from "./production-approval-display.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
+import type { ProductionFileChangeNotes } from "./production-file-change-notes.js";
 import { type FileChangeAsker, ProductionFileChanges } from "./production-file-changes.js";
 import type {
   ProductionFileReadServices,
@@ -30,6 +34,25 @@ import { configuredRouteCapabilityFacts } from "./production-tool-actions.js";
 import { PublicSearchAuthorization } from "./public-search-authorization.js";
 import { WebToolMemory } from "./web-tool-memory.js";
 import type { WorkspaceAutoAuthorization } from "./workspace-auto-authorization.js";
+
+export async function keptFilePath(
+  store: Pick<ThreadArtifactStorePort, "list">,
+  scope: ThreadArtifactScope,
+  nameEnds: string,
+): Promise<string | null> {
+  const { items } = await store.list({
+    ...scope,
+    threadId: null,
+    kind: null,
+    latestOnly: true,
+    search: nameEnds,
+    before: null,
+    limit: THREAD_ARTIFACT_LIST_LIMIT,
+  });
+  return (
+    items.find(({ path, deletedAt }) => deletedAt === null && path.endsWith(nameEnds))?.path ?? null
+  );
+}
 
 export function createProductionFileReadServices(options: {
   readonly configuration: ProductConfiguration;
@@ -51,6 +74,9 @@ export function createProductionFileReadServices(options: {
   readonly automaticReview?: AutomaticActionReviewPort;
   readonly workspaceAuto?: WorkspaceAutoAuthorization;
   readonly fileChangeAsker?: () => FileChangeAsker | undefined;
+  readonly fileChangeNotes?: () =>
+    | Pick<ProductionFileChangeNotes, "tell" | "tellUnsaved">
+    | undefined;
   readonly hostWeb?: ProductionHostWeb;
   readonly computer?: ProductionComputerTools;
   readonly externalTag?: () => Promise<ExternalRedactionOptions["tag"]>;
@@ -125,6 +151,12 @@ export function createProductionFileReadServices(options: {
                   },
                 }
               : {}),
+            notes: {
+              tell: async (runId, threadId) =>
+                (await options.fileChangeNotes?.()?.tell(runId, threadId)) ?? 0,
+              tellUnsaved: async (runId, threadId, paths) =>
+                options.fileChangeNotes?.()?.tellUnsaved(runId, threadId, paths),
+            },
             outsideRun: async (runId) =>
               externalEventOrigin(
                 await repository
@@ -136,6 +168,12 @@ export function createProductionFileReadServices(options: {
       : {}),
     ...(webMemory && options.hostWeb ? { hostWeb: options.hostWeb } : {}),
     ...(webMemory ? { webMemory } : {}),
+    keptFile: (nameEnds) =>
+      keptFilePath(
+        repository.threadArtifacts(),
+        { ownerId: configuration.ownerId, agentId: configuration.agentId },
+        nameEnds,
+      ),
     ...(options.externalTag ? { externalTag: options.externalTag } : {}),
     binding: async (call) => {
       const coding = configuration.runPolicy?.coding;

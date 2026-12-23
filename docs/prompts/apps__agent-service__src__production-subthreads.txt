@@ -1,6 +1,39 @@
 调用点：apps/agent-service/src/production-subthreads.ts
 这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
 
+== chat.round-finished ==
+用途：一件事做过一轮时限、程序让它接着做时，在工具结果后面追加的一条说明
+位置：appended-message　输出：free-text
+运行时填入：minutes、spent（下面用 ⟦名字⟧ 标出）
+----
+已经连续做了大约 ⟦minutes⟧ 分钟，花了大约 ⟦spent⟧ 美元。不会因为时间长掐断你，接着往下做，不用专门回应这条说明。只有一种情况要停：换过几种不同的办法都没有进展。那就不再试，直接在回答里写清做到哪、还差什么、卡在哪。
+
+== chat.round-spend-limit ==
+用途：一件事花到上限时，在工具结果后面追加的一条说明
+位置：appended-message　输出：free-text
+运行时填入：spent、budget（下面用 ⟦名字⟧ 标出）
+----
+花到上限了：已经花了大约 ⟦spent⟧ 美元，上限 ⟦budget⟧ 美元。不要再调用工具，再调用不会执行。现在收尾，在回答里写清做到哪、还差什么、花了多少，不要说整件事已经做完。
+
+== chat.round-tool-refused ==
+用途：花到上限以后，模型再调用工具时返回的固定工具结果
+位置：tool-result　输出：free-text
+----
+工具未执行：这件事已经花到上限。不要再调用工具，直接在回答里写清做到哪、还差什么。
+
+== projects.continue ==
+用途：项目线上一次中途断了，程序叫电脑里的编程代理接着做的那条消息
+位置：last-user-message　输出：free-text
+----
+上一次中途断了，最后一步可能没做完。先看 git 状态和文件现状，再从没做完的地方接着做，已经做完的不要重做；做完照任务说明交回结果。
+
+== projects.failed ==
+用途：项目线连着几次都断了，程序告诉主对话它停在哪、原因代码是什么
+位置：last-user-message　输出：free-text
+运行时填入：times（下面用 ⟦名字⟧ 标出）
+----
+它的编程代理连着断了 ⟦times⟧ 次，已经停下，没有做完。电脑里的文件还在。先告诉用户没做完；要再试一次就用 project_manage 的 change 叫它接着做。
+
 == subthreads.approval-waiting ==
 用途：子线程要做的一件事在等主人同意时发给主对话的那件事的正文
 位置：last-user-message　输出：free-text
@@ -181,7 +214,7 @@
 用途：子线程和待办工具被拒绝时给模型的说明
 位置：tools　输出：free-text
 ----
-这次没有做成，error 写了原因：INPUT_INVALID 是参数不对，照工具说明改好再调用；NOT_HERE 是这个工具不能在这个对话里用；UNKNOWN_SUBTHREAD 是子线程编号不对，先用 subthread_view 查；SUBTHREAD_CLOSED 是那个子线程已经交回或被叫停；UNKNOWN_TASK 是待办编号不对，先用 plan_item_list 查；TASK_CHANGED 是这条待办刚被改过，先用 plan_item_get 看最新状态；TASK_CYCLE 是待办之间的先后关系绕成了圈；TASKS_OPEN 是还有没做完的待办，做完或标 deleted 再交回；UNKNOWN_RESULT 是结果板上没有这个子线程的这个名字，先用 result_board_read 看目录；OTHER_MATTER 是那个子线程不属于你这件大事，或者就是你自己；WAIT_CYCLE 是你等它、它也在（间接）等你，换个做法；RESULT_LIMIT 是这件大事的结果名字或这个名字的版本数到了上限，合并旧条目或改写已有的名字；OVER_BUDGET 是这件事或那个子线程已经花到预算，要它接着做就在 budget 填更高的总预算，或者叫停；BUDGET_TOO_LOW 是填的预算不比它已经花的多；BUDGET_TOO_HIGH 是填的上限超过了你这一支还剩的预算；TOO_DEEP 是已经到了用户设的最多层数，不能再往下开子线程，自己做；CHILDREN_OPEN 是你开的下层子线程还有没结束的，等它们交回或叫停后再交回。
+这次没有做成，error 写了原因：INPUT_INVALID 是参数不对，照工具说明改好再调用；NOT_HERE 是这个工具不能在这个对话里用；UNKNOWN_SUBTHREAD 是子线程编号不对，先用 subthread_view 查；SUBTHREAD_CLOSED 是那个子线程已经交回或被叫停；UNKNOWN_TASK 是待办编号不对，先用 plan_item_list 查；TASK_CHANGED 是这条待办刚被改过，先用 plan_item_get 看最新状态；TASK_CYCLE 是待办之间的先后关系绕成了圈；TASKS_OPEN 是还有没做完的待办，做完或标 deleted 再交回；UNKNOWN_RESULT 是结果板上没有这个子线程的这个名字，先用 result_board_read 看目录；OTHER_MATTER 是那个子线程不属于你这件大事，或者就是你自己；WAIT_CYCLE 是你等它、它也在（间接）等你，换个做法；RESULT_LIMIT 是这件大事的结果名字或这个名字的版本数到了上限，合并旧条目或改写已有的名字；OVER_BUDGET 是这件事或那个子线程已经花到预算，要它接着做就在 budget 填更高的总预算，或者叫停；BUDGET_TOO_LOW 是填的预算不比它已经花的多；BUDGET_TOO_HIGH 是填的上限超过了你这一支还剩的预算；TOO_DEEP 是已经到了用户设的最多层数，不能再往下开子线程，自己做；CHILDREN_OPEN 是你开的下层子线程还有没结束的，等它们交回或叫停后再交回；PROJECT_LINE 是那个子线程在做一个项目，要改它、问它、给它加钱都用 project_manage。
 
 == tools.return-result ==
 用途：subthread_return 工具的描述：子线程做完后把结果交回主对话

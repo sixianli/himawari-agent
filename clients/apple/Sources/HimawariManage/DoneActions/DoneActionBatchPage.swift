@@ -9,7 +9,7 @@ struct DoneActionBatchPage: View {
 
     var body: some View {
         let batch = store.batch(runId)
-        SettingsPage(title: batch.map(M.doneActionBatchTitle) ?? M.doneActionsTitle, iconRows: false) {
+        SettingsPage(title: batch.map(M.doneActionBatchTitle) ?? M.doneActionsTitle) {
             if let batch {
                 heading(batch)
                 ForEach([DoneAction.MemoryChange.forgotten, .updated, .saved], id: \.self) { change in
@@ -45,12 +45,12 @@ struct DoneActionBatchPage: View {
     private func row(_ entry: DoneAction) -> some View {
         NavigationLink(value: HerPage.Page.doneAction(entry.entryId)) {
             VStack(alignment: .leading, spacing: SL.rowTextGap) {
-                Text(entry.target?.text ?? M.doneActionMemoryHidden)
+                Text(entry.thing.map { M.doneActionDetail($0.text) } ?? M.doneActionMemoryHidden)
                     .hmType(SL.rowValue)
-                    .foregroundStyle(entry.target == nil ? Color.hmMuted : Color.hmText)
+                    .foregroundStyle(entry.thing == nil ? Color.hmMuted : Color.hmText)
                     .lineLimit(3)
-                if let before = entry.target?.before {
-                    Text(M.batchBefore(before))
+                if let before = entry.thing?.before {
+                    Text(M.batchBefore(M.doneActionDetail(before)))
                         .hmType(DesignTokens.TypeScale.caption)
                         .foregroundStyle(Color.hmMuted)
                         .lineLimit(2)
@@ -58,7 +58,7 @@ struct DoneActionBatchPage: View {
                 if let state = M.doneActionMemoryState(entry) {
                     Text(state)
                         .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(DoneActionTone.color(entry))
+                        .foregroundStyle(Color.hmMuted)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -77,7 +77,7 @@ struct DoneActionBatchPage: View {
                 Button {
                     Task { await store.change(entry, .undo) }
                 } label: {
-                    Label(M.doneActionUndoMemory(entry.memoryChange), systemImage: "arrow.uturn.backward")
+                    Label(M.doneActionUndoLabel(entry), systemImage: "arrow.uturn.backward")
                 }
             }
         }
@@ -108,7 +108,7 @@ struct DoneActionBatchPage: View {
 
     @ViewBuilder
     private func why(_ batch: DoneActionBatch) -> some View {
-        if batch.entries.contains(where: { $0.basisNote != nil }) {
+        if batch.entries.contains(where: { $0.grant == nil }) {
             TimersNote(text: M.doneActionWhy)
         }
     }

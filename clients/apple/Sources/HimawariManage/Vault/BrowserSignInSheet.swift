@@ -25,7 +25,7 @@ struct BrowserSignInSheet: View {
 
     var body: some View {
         SettingsPage(systemBar: false) {
-            SheetHeader(title: M.browserSignInTitle(signIn.host), leading: .close, action: close)
+            SheetHeader(title: M.browserSignInTitle(signIn.host), action: close)
             VaultNote(M.browserSignInPrivacy)
             SettingsGroup(label: nil) {
                 if signIn.fields.contains(.username) {

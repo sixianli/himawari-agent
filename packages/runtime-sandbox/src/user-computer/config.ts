@@ -11,7 +11,11 @@ export interface ProjectComputersConfig {
     readonly runBytes: number;
     readonly sharedMemoryBytes: number;
   };
-  readonly disk: { readonly sizeBytes: number; readonly reserveBytes: number };
+  readonly disk: {
+    readonly sizeBytes: number;
+    readonly startBytes: number;
+    readonly reserveBytes: number;
+  };
   readonly network: { readonly pool: string; readonly proxyPort: number };
   readonly relaySocket: string;
   readonly keepAfterUseMs: number;
@@ -117,7 +121,11 @@ function parseProjects(value: unknown): ProjectComputersConfig | null {
     "runBytes",
     "sharedMemoryBytes",
   ]);
-  const disk = record(projects["disk"], "projects.disk", ["sizeBytes", "reserveBytes"]);
+  const disk = record(projects["disk"], "projects.disk", [
+    "sizeBytes",
+    "startBytes",
+    "reserveBytes",
+  ]);
   const network = record(projects["network"], "projects.network", ["pool", "proxyPort"]);
   const pool = text(network["pool"], "projects.network.pool");
   if (!/^10\.\d{1,3}\.0\.0\/16$/.test(pool)) fail("projects.network.pool");
@@ -135,6 +143,7 @@ function parseProjects(value: unknown): ProjectComputersConfig | null {
     }),
     disk: Object.freeze({
       sizeBytes: positive(disk["sizeBytes"], "projects.disk.sizeBytes"),
+      startBytes: positive(disk["startBytes"], "projects.disk.startBytes"),
       reserveBytes: whole(disk["reserveBytes"], "projects.disk.reserveBytes"),
     }),
     network: Object.freeze({

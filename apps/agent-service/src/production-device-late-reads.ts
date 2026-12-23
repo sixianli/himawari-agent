@@ -2,6 +2,8 @@ import {
   DEVICE_ACTION_REGISTRY,
   type DeviceActionLateRead,
   type DeviceActionLateReadPort,
+  type DeviceActionOpenRequestPort,
+  type DeviceActionRecord,
   type DeviceActionRegistry,
   type OwnerTimeZoneReader,
   ownerLocalTimestamp,
@@ -59,18 +61,48 @@ export class ProductionDeviceLateReads implements DeviceActionLateReadPort {
     }
   }
 
-  async #submit({ record, evidence, reason }: DeviceActionLateRead): Promise<void> {
-    const target = this.#target;
-    if (!target) throw new Error("DEVICE_LATE_READ_INBOX_NOT_READY");
+  opening(requests: DeviceActionOpenRequestPort): DeviceActionOpenRequestPort {
+    return {
+      requestOpen: async (input) => {
+        if (!(await this.#quiet(input.record))) await requests.requestOpen(input);
+      },
+    };
+  }
+
+  async #quiet(record: DeviceActionRecord): Promise<boolean> {
+    if (record.actionKind !== "READ" || record.approvalId !== null) return false;
+    try {
+      return (await this.#asked(record, this.#attached())).unasked;
+    } catch (error) {
+      this.#options.onFailure(error);
+      return false;
+    }
+  }
+
+  #attached(): DeviceLateReadTarget {
+    if (!this.#target) throw new Error("DEVICE_LATE_READ_INBOX_NOT_READY");
+    return this.#target;
+  }
+
+  async #asked(
+    record: DeviceActionRecord,
+    target: DeviceLateReadTarget,
+  ): Promise<{ readonly unasked: boolean; readonly threadId: string | null }> {
     const run = await this.#options.runs.read(record.runId as RunExecutionSource["runId"]);
     if (!run) throw new Error("DEVICE_LATE_READ_RUN_MISSING");
     const inMain = run.threadId === null || run.threadId === (await target.mainThread.read());
+    return {
+      unasked: inMain && run.sourceType !== "user_message",
+      threadId: inMain ? null : run.threadId,
+    };
+  }
+
+  async #submit({ record, evidence, reason }: DeviceActionLateRead): Promise<void> {
+    const target = this.#attached();
+    const { unasked, threadId } = await this.#asked(record, target);
     const registration = (this.#options.registry ?? DEVICE_ACTION_REGISTRY).get(record.action);
     const sent = await target.inbox.submit({
-      sourceKind:
-        inMain && run.sourceType !== "user_message"
-          ? DEVICE_LATE_READ_UNASKED_EVENT_KIND
-          : DEVICE_LATE_READ_EVENT_KIND,
+      sourceKind: unasked ? DEVICE_LATE_READ_UNASKED_EVENT_KIND : DEVICE_LATE_READ_EVENT_KIND,
       sourceRef: record.id,
       sourceVersion: "1",
       summary: renderPrompt(DEVICE_LATE_READ_EVENT, {
@@ -83,7 +115,7 @@ export class ProductionDeviceLateReads implements DeviceActionLateReadPort {
         }),
       }),
       externalContent: registration?.resultOrigin !== "owner",
-      threadId: inMain ? null : run.threadId,
+      threadId,
     });
     if (!sent.accepted) throw new Error(`DEVICE_LATE_READ_SUBMIT_FAILED:${sent.reason}`);
   }

@@ -1,17 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { appleScope, touchesAppleClient } from "./apple-scope.mjs";
-import {
-  allUnits,
-  failing,
-  kindOf,
-  reader,
-  splitUnits,
-  trackedAppleFiles,
-} from "./iphone-suite.mjs";
-import { createStateStore } from "./main-iphone-state.mjs";
+import { allUnits, kindOf, reader, splitUnits, trackedAppleFiles } from "./iphone-suite.mjs";
 
 const DOCUMENTATION = [/^docs\//u, /\.md$/u, /^\.agents\//u, /^\.claude\//u];
 export const isDocumentation = (file) => DOCUMENTATION.some((pattern) => pattern.test(file));
@@ -45,27 +34,61 @@ export function lastGreen(state, head, git) {
       .filter((round) => round.state === "green")
       .map((round) => round.sha)
       .reverse()
-      .find(
-        (sha) => git(["merge-base", "--is-ancestor", sha, head], { allowFail: true }).status === 0,
-      ) ?? null
+      .find((sha) => isAncestor(sha, head, git)) ?? null
   );
 }
 
-export async function planRound({ state, head, git, root, scope = appleScope }) {
+const isAncestor = (older, newer, git) =>
+  git(["merge-base", "--is-ancestor", older, newer], { allowFail: true }).status === 0;
+
+export const changedFiles = (from, to, git) =>
+  lines(git(["diff", "--name-only", "--no-renames", from, to]));
+
+export const suiteItselfChanged = (files) =>
+  files.some((file) => SUITE_ITSELF.some((pattern) => pattern.test(file)));
+
+const lastExplainedRed = (state, head, git) => {
+  const last = state.rounds.findLast((round) => ["green", "red"].includes(round.state));
+  const explained = (unit) => state.broken.some((entry) => entry.unit === unit);
+  return last?.state === "red" &&
+    last.red.every(({ unit }) => explained(unit)) &&
+    isAncestor(last.sha, head, git)
+    ? last.sha
+    : null;
+};
+
+export function onlyDocumentsSince(state, head, git) {
+  const settled = lastExplainedRed(state, head, git) ?? lastGreen(state, head, git);
+  return settled !== null && changedFiles(settled, head, git).every(isDocumentation);
+}
+
+export async function planRound({
+  state,
+  head,
+  git,
+  root,
+  nightly = false,
+  only = "",
+  scope = appleScope,
+}) {
+  const touched = async (from) => {
+    const files = from === null ? null : changedFiles(from, head, git);
+    return files && suiteItselfChanged(files) ? { client: true, e2e: true } : await scope(files);
+  };
+  const explained = nightly ? null : lastExplainedRed(state, head, git);
+  if (explained) {
+    const { client, e2e } = await touched(explained);
+    if (!client && !e2e) return null;
+  }
   const base = lastGreen(state, head, git);
-  const files =
-    base === null ? null : lines(git(["diff", "--name-only", "--no-renames", base, head]));
-  const suiteChanged = files?.some((file) => SUITE_ITSELF.some((pattern) => pattern.test(file)));
-  const { client, e2e } = suiteChanged ? { client: true, e2e: true } : await scope(files);
-  const units = allUnits(trackedAppleFiles(root), reader(root), { client, e2e });
+  const units = allUnits(trackedAppleFiles(root), reader(root), await touched(base)).filter(
+    (unit) => unit.includes(only),
+  );
   return {
     base,
     head,
     units,
-    parts: splitUnits(units, state.seconds).map((part, index) => ({
-      name: String(index + 1),
-      units: part,
-    })),
+    parts: splitUnits(units, state.seconds),
     known: state.broken.map((entry) => entry.unit),
   };
 }
@@ -97,6 +120,8 @@ export function revertsByProgram(files) {
     code.every((file) => REVERTED_WITH_THE_APP.some((pattern) => pattern.test(file)))
   );
 }
+
+export class SearchPaused extends Error {}
 
 export async function locateUnits({ units, base, merges, probe, timeLeft = () => true }) {
   const found = [];
@@ -159,6 +184,7 @@ export async function locateUnits({ units, base, merges, probe, timeLeft = () =>
       merges.length - 1,
     );
   } catch (error) {
+    if (error instanceof SearchPaused) throw error;
     const settled = new Set(found.map((entry) => entry.unit));
     give(
       units.filter((unit) => !settled.has(unit)),
@@ -170,7 +196,7 @@ export async function locateUnits({ units, base, merges, probe, timeLeft = () =>
   return found;
 }
 
-export function concludeRound({ plan, parts, rerun, located }) {
+export function concludeRound({ plan, parts, build = [], rerun = [], located, claim = "" }) {
   const known = new Set(plan.known);
   const last = new Map();
   const seconds = {};
@@ -187,18 +213,17 @@ export function concludeRound({ plan, parts, rerun, located }) {
     }
   }
   const flaky = new Set();
-  const again = (results) => {
-    for (const { unit, state } of results ?? []) {
-      if (state === "passed" && last.get(unit) === "failed") flaky.add(unit);
-      last.set(unit, state);
-    }
-  };
-  again(rerun);
-  again(located?.recheck);
+  for (const { unit, state } of [...build, ...rerun]) {
+    if (state === "passed" && last.get(unit) === "failed") flaky.add(unit);
+    last.set(unit, state);
+  }
   const found = located?.found ?? [];
   const red = [...last].filter(([, state]) => state === "failed").map(([unit]) => unit);
   const broken = red.filter((unit) => !known.has(unit));
-  const stillUnrun = unrun.filter((unit) => !last.has(unit));
+  const stillUnrun = [
+    ...unrun.filter((unit) => !last.has(unit)),
+    ...[...last].filter(([, state]) => state === "left").map(([unit]) => unit),
+  ];
   return {
     state: red.length > 0 ? "red" : stillUnrun.length > 0 ? "undecided" : "green",
     red,
@@ -207,7 +232,7 @@ export function concludeRound({ plan, parts, rerun, located }) {
         found.find((entry) => entry.unit === unit) ?? {
           unit,
           culprit: null,
-          why: "not-located",
+          why: claim ? "claimed" : "not-located",
           between: [],
         },
     ),
@@ -215,68 +240,6 @@ export function concludeRound({ plan, parts, rerun, located }) {
     flaky: [...flaky].filter((unit) => !red.includes(unit)),
     unrun: stillUnrun,
     seconds,
+    claim,
   };
-}
-
-export function readResults(directory, name) {
-  const file = path.join(directory, name, "results.json");
-  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
-}
-
-export function unitsToRerun({ plan, parts }) {
-  const known = new Set(plan.known);
-  return plan.parts
-    .flatMap((part) => {
-      const results = parts.get(part.name);
-      return results ? failing(results) : part.units;
-    })
-    .filter((unit) => !known.has(unit));
-}
-
-export const partResults = (plan, directory) =>
-  new Map(plan.parts.map((part) => [part.name, readResults(directory, `part-${part.name}`)]));
-
-function output(name, value) {
-  const text = typeof value === "string" ? value : JSON.stringify(value);
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${text}\n`);
-}
-
-async function main() {
-  const [command, ...rest] = process.argv.slice(2);
-  const root = process.cwd();
-  if (command === "plan") {
-    const head = rest[0] ?? gitIn(root)(["rev-parse", "HEAD"]);
-    const { state } = createStateStore().load();
-    const plan = await planRound({ state, head, git: gitIn(root), root });
-    output("plan", plan);
-    output("parts", plan.parts);
-    output("run", plan.units.length > 0);
-    process.stdout.write(
-      `MAIN_IPHONE_PLAN head=${head} base=${plan.base ?? "none"} units=${plan.units.length} parts=${plan.parts.map((part) => part.units.length).join("+") || "0"} known_red=${plan.known.length}\n`,
-    );
-    return;
-  }
-  if (command === "rerun-units") {
-    const plan = JSON.parse(process.env.PLAN);
-    const units = unitsToRerun({ plan, parts: partResults(plan, rest[0]) });
-    output("units", units);
-    process.stdout.write(`MAIN_IPHONE_RERUN ${units.length} ${units.join(" ")}\n`);
-    return;
-  }
-  if (command === "still-red") {
-    if (!existsSync(rest[0])) return;
-    const units = failing(JSON.parse(readFileSync(rest[0], "utf8")));
-    if (units.length > 0) output("units", units);
-    process.stdout.write(`MAIN_IPHONE_STILL_RED ${units.length} ${units.join(" ")}\n`);
-    return;
-  }
-  process.stderr.write(
-    "usage: main-iphone.mjs plan [commit] | rerun-units <results directory> | still-red <results.json>, with PLAN in the environment\n",
-  );
-  process.exit(64);
-}
-
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  await main();
-  process.exit();
 }

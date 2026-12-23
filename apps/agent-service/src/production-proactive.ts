@@ -57,7 +57,6 @@ import {
   recordProactiveProgramEntry,
   startOfNextZonedDay,
   startOfZonedDay,
-  type WebPushFeedback,
 } from "@himawari-agent/application";
 import type {
   GatewayV2Command,
@@ -208,12 +207,10 @@ export interface ProductionProactiveOptions {
   readonly onRuleReview?: (reports: readonly RuleReviewReport[]) => void;
   readonly checkup?: Pick<MemoryCheckupService, "week" | "act" | "undo">;
   readonly estimateCostMicros: (prompt: string) => number;
-  readonly feedback: (sentFrom: string) => Promise<readonly WebPushFeedback[]>;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
   readonly onDecision?: (decision: ProactiveDecision) => void;
   readonly onFailure: (error: unknown) => void;
-  readonly onAccessGranted?: (accessToken: string) => void;
   readonly onAuthorizationFailed?: (reason: string) => void;
   readonly onReadFailed?: (failure: ProactiveMailReadFailure) => void;
 }
@@ -321,6 +318,12 @@ export class ProductionProactive {
     pageToken?: string,
   ) {
     return this.#mail.searchMail(query, limit, signal, account, pageToken);
+  }
+
+  async connectedMailAddresses(): Promise<readonly string[]> {
+    return (await this.#mail.accounts())
+      .filter(({ status }) => status === "connected")
+      .map(({ email }) => email);
   }
 
   senderAccount(account?: string) {
@@ -601,7 +604,6 @@ export class ProductionProactive {
     try {
       const granted = await oauth.exchange(code);
       const account = await this.#options.readAccount(granted.accessToken);
-      this.#options.onAccessGranted?.(granted.accessToken);
       const now = this.#options.clock.now();
       const connections = await store.listConnections({ ...scope, source: GMAIL_SOURCE.name });
       let existing: ProactiveConnection | undefined;
@@ -674,7 +676,6 @@ export class ProductionProactive {
       timeZone: this.#options.timeZone,
       dailyCostMicros: this.#options.configuration.dailyCostMicros,
       now: this.#options.clock.now(),
-      feedback: this.#options.feedback,
     });
   }
 
@@ -824,7 +825,6 @@ export class ProductionProactive {
           priority: insight.priority,
           status: insight.status,
           pushed: insight.pushed,
-          pushReaction: insight.pushReaction,
           rating: insight.rating,
           updatedAt: insight.updatedAt,
         })),
@@ -846,7 +846,6 @@ export class ProductionProactive {
           verdict: decision.verdict,
           reasonCode: decision.reasonCode,
           counts: { ...decision.counts },
-          opened: decision.opened,
           rating: decision.rating,
         })),
         metrics: { ...overview.metrics },

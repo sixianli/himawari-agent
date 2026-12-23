@@ -5,14 +5,12 @@ import { DurableMemoryService } from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import {
-  applyMigrations,
   buildPortableExport,
   importPortableExport,
   LATEST_MIGRATION_SEQUENCE,
-  loadBundledMigrations,
-  openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createDataExportTextPolicy } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
 import { newProtector, putPayload, type Side } from "./data-export-fixture.ts";
@@ -77,9 +75,9 @@ async function stateRoot(): Promise<string> {
   return directory;
 }
 
-function prepare(root: string, suffix: string): Side {
-  const database = openQualifiedDatabase(path.join(root, "product.sqlite"));
-  return {
+async function migrated(root: string, suffix: string): Promise<Side> {
+  const database = await openMigratedDatabase(path.join(root, "product.sqlite"));
+  const side = {
     database,
     ownerId: createOwnerId(`owner-retrieval-${suffix}`),
     agentId: createAgentId(`agent-retrieval-${suffix}`),
@@ -87,11 +85,6 @@ function prepare(root: string, suffix: string): Side {
     migrationSequence: LATEST_MIGRATION_SEQUENCE,
     directory: root,
   };
-}
-
-async function migrated(root: string, suffix: string): Promise<Side> {
-  const side = prepare(root, suffix);
-  applyMigrations(side.database, await loadBundledMigrations());
   side.database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(side.ownerId);
   side.database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

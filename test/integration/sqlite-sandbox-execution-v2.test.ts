@@ -55,6 +55,7 @@ import { ProductionRunDispatchLoop } from "../../apps/agent-service/src/producti
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.ts";
 import { createProductionSandboxToolResult } from "../../apps/agent-service/src/production-sandbox-tool-result.ts";
 import { createProductionWorkerParentBindingRegistry } from "../../apps/agent-service/src/production-worker-parent-binding-registry.ts";
+import { outboundContentGate } from "../../apps/agent-service/test/outbound-content.fixture.ts";
 import { readThreadExecutionEnvironment } from "../../packages/application/src/services/thread-execution-environment.ts";
 import { readThreadExecutionResources } from "../../packages/application/src/services/thread-execution-resources.ts";
 import { SANDBOX_RESERVATION_NEVER_STARTED_SQL } from "../../packages/persistence-sqlite/src/sqlite-sandbox-reservation-never-started.ts";
@@ -5302,6 +5303,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         });
         const tools = new ProductionRuntimeTools({
           timeZone: fixedTimeZone("UTC"),
+          outboundContent: outboundContentGate(),
           ownerId: OWNER_ID,
           agentId: AGENT_ID,
           capabilities,
@@ -5651,6 +5653,8 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
   );
 
   it.each([
+    "past-first-round",
+    "preparation-past-first-round",
     "late",
     "loss-stale-handle",
     "loss-unverified",
@@ -5790,6 +5794,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         const peer = { ...authority.product, ...authority };
         const tools = new ProductionRuntimeTools({
           timeZone: fixedTimeZone("UTC"),
+          outboundContent: outboundContentGate(),
           ...(coding
             ? {
                 coding: {
@@ -5981,8 +5986,16 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
               continuationRef: _ref,
               ...contextScope
             } = invocation.context;
-            const { executionDeadlineAt: _deadline, ...stableExecuting } = executing;
-            const { executionDeadlineAt: _invocationDeadline, ...stableInvocation } = invocation;
+            const {
+              executionDeadlineAt: _deadline,
+              toolBatchRef: _batch,
+              ...stableExecuting
+            } = executing;
+            const {
+              executionDeadlineAt: _invocationDeadline,
+              toolBatchRef: _invocationBatch,
+              ...stableInvocation
+            } = invocation;
             const semantic = {
               ...stableExecuting,
               context: {
@@ -6137,7 +6150,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             agentId: AGENT_ID,
             concurrency: { totalRuns: 1, foregroundReserved: 1, perCategory: {} },
             deadlines: {
-              runMs: ["unverified", "unrecoverable", "stream-exited"].includes(variant)
+              runMs: ["unverified", "unrecoverable", "stream-exited", "expired"].includes(variant)
                 ? Date.parse(T2) - Date.parse(T1)
                 : 120000,
               workerRequestMs: 10000,
@@ -6156,9 +6169,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
               descriptor: {
                 ...model.descriptor,
                 ref,
-                ...(scenario === "changed-model" && calls > 0
-                  ? { version: "changed-provider" }
-                  : {}),
+                ...(scenario === "changed-model" && calls > 0 ? { model: "changed-model" } : {}),
               },
             }),
           },
@@ -6213,6 +6224,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             action: "resume",
           },
         });
+        const roundEnds = new Date(Date.parse(T1) + (input.roundMs ?? 0)).toISOString();
         const attempted = await first.coordinator.execute(input);
         expect(attempted.run.run.status, JSON.stringify(attempted)).toBe(
           "reconciling_external_result",
@@ -6346,12 +6358,12 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             .run(
               JSON.stringify({
                 version: "runtime-suspension.v1",
-                executionDeadlineAt: input.executionDeadlineAt,
+                executionDeadlineAt: roundEnds,
                 continuationRef: output.ref,
                 approval: {
                   approvalRequestId: "previous-approval",
                   semanticSnapshotHash: "previous-snapshot",
-                  expiresAt: input.executionDeadlineAt,
+                  expiresAt: roundEnds,
                 },
               }),
               runId,
@@ -6392,7 +6404,9 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           f.database
             .prepare("UPDATE runs SET status='cancelled',revision=revision+1 WHERE id=?")
             .run(runId);
-        if (variant === "expired") now = new Date(Date.parse(T1) + 121000).toISOString();
+        if (variant === "past-first-round") now = new Date(Date.parse(T1) + 121000).toISOString();
+        if (variant === "expired")
+          now = new Date(Date.parse(f.plan.originalDeadlineAt) + 1).toISOString();
         if (scenario === "missing-continuation")
           f.database
             .prepare(
@@ -6417,8 +6431,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           const checkpoint = await repository
             .runCheckpointStore(OWNER_ID, AGENT_ID, authority.product)
             .read(runId);
-          if (!candidate || !checkpoint || !input.executionDeadlineAt || !record)
-            throw new Error("Recovery proof missing");
+          if (!candidate || !checkpoint || !record) throw new Error("Recovery proof missing");
           await port.claim({
             runId,
             expectedRunRevision: candidate.runRevision,
@@ -6434,7 +6447,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
               operationRevision: record.operationRevision,
               resourceSequence: record.facts.resource.sequence,
               completedStreamOrdinal: 1,
-              deadlineAt: input.executionDeadlineAt,
+              deadlineAt: roundEnds,
             },
           });
           now = new Date(Date.parse(now) + 31000).toISOString();
@@ -6553,7 +6566,13 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           expect(
             (await repository.runLifecycle(OWNER_ID, AGENT_ID, authority.product).readRun(runId))
               ?.run.status,
-          ).toBe(variant === "cancelled" ? "cancelled" : "reconciling_external_result");
+          ).toBe(
+            variant === "cancelled"
+              ? "cancelled"
+              : variant === "expired"
+                ? "failed"
+                : "reconciling_external_result",
+          );
           return;
         }
         expect(

@@ -1,0 +1,686 @@
+import { execFileSync } from "node:child_process";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const appleRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const DIRECTORIES = ["Sources", "App", "Tests"];
+const TYPE = /\b(struct|class|actor|enum|protocol|extension)\s+([A-Z][\w.]*)/gu;
+const GIVEN_BY_SWIFT = new Set([
+  "rawValue",
+  "from",
+  "allCases",
+  "self",
+  "init",
+  "Type",
+  "none",
+  "some",
+  "RawValue",
+  "AllCases",
+  "ID",
+  "main",
+]);
+const PHONE_ONLY = new Set(["UIKit", "ActivityKit", "HealthKit", "WatchConnectivity"]);
+const MAC_ONLY = new Set(["AppKit", "Cocoa", "Sparkle"]);
+const REGEX_LITERAL = /^\/(?![\s/*])(?:\\.|[^\\/\n])+\//u;
+const PLATFORMS = ["iOS", "macOS"];
+const FILLED_IN_BY_SWIFTUI =
+  /@(?:Environment|EnvironmentObject|FocusState|GestureState|AppStorage|SceneStorage|Namespace|ScaledMetric|AccessibilityFocusState|PhysicalMetric)\b/u;
+
+function swiftFiles(directory, found = []) {
+  for (const name of readdirSync(directory)) {
+    const full = path.join(directory, name);
+    if (statSync(full).isDirectory()) swiftFiles(full, found);
+    else if (name.endsWith(".swift")) found.push(full);
+  }
+  return found;
+}
+
+export function codeOnly(source) {
+  const out = [];
+  const blank = (text) => out.push(text.replace(/[^\n]/gu, " "));
+  const readString = (start, hashes, quote) => {
+    const close = quote + "#".repeat(hashes);
+    const interpolation = `\\${"#".repeat(hashes)}(`;
+    let index = start;
+    while (index < source.length) {
+      if (source.startsWith(close, index)) {
+        out.push('"'.padEnd(close.length, " "));
+        return index + close.length;
+      }
+      if (source.startsWith(interpolation, index)) {
+        blank(interpolation.slice(0, -1));
+        out.push("(");
+        index = readCode(index + interpolation.length, true);
+        continue;
+      }
+      if (hashes === 0 && source[index] === "\\") {
+        blank(source.slice(index, index + 2));
+        index += 2;
+        continue;
+      }
+      blank(source[index]);
+      index += 1;
+    }
+    return index;
+  };
+  const readCode = (start, inside) => {
+    let index = start;
+    let depth = 0;
+    while (index < source.length) {
+      if (source.startsWith("//", index)) {
+        const end = source.indexOf("\n", index);
+        const stop = end < 0 ? source.length : end;
+        blank(source.slice(index, stop));
+        index = stop;
+        continue;
+      }
+      if (source.startsWith("/*", index)) {
+        const end = source.indexOf("*/", index);
+        const stop = end < 0 ? source.length : end + 2;
+        blank(source.slice(index, stop));
+        index = stop;
+        continue;
+      }
+      const pattern = REGEX_LITERAL.exec(source.slice(index, index + 2000));
+      if (pattern && /[(,=:[!&|{;]\s*$/u.test(source.slice(Math.max(0, index - 40), index))) {
+        blank(pattern[0]);
+        index += pattern[0].length;
+        continue;
+      }
+      const opening = /^(#*)("""|")/u.exec(source.slice(index, index + 12));
+      if (opening) {
+        out.push('"'.padStart(opening[0].length, " "));
+        index = readString(index + opening[0].length, opening[1].length, opening[2]);
+        continue;
+      }
+      if (inside && source[index] === "(") depth += 1;
+      if (inside && source[index] === ")") {
+        if (depth === 0) {
+          out.push(")");
+          return index + 1;
+        }
+        depth -= 1;
+      }
+      out.push(source[index]);
+      index += 1;
+    }
+    return index;
+  };
+  readCode(0, false);
+  return out.join("");
+}
+
+function holds(condition, platform) {
+  const words = condition
+    .replace(/\bos\((\w+)\)/gu, (_, name) => String(name === platform))
+    .replace(/\btargetEnvironment\(\w+\)/gu, "false")
+    .replace(/\bcanImport\((\w+)\)/gu, (_, name) =>
+      String(!(platform === "iOS" ? MAC_ONLY : PHONE_ONLY).has(name)),
+    )
+    .replace(/\b(?!true\b|false\b)\w+(?:\([^)]*\))?/gu, "true");
+  const either = (text) => text.split("||").some((part) => part.split("&&").every(single));
+  const single = (text) => {
+    const value = text.replace(/[()\s]/gu, "");
+    return value.startsWith("!") ? value.slice(1) === "false" : value === "true";
+  };
+  return either(words);
+}
+
+export function codeOn(platform, code) {
+  const open = [];
+  return code
+    .split("\n")
+    .map((line) => {
+      const directive = /^\s*#(if|elseif|else|endif)\b(.*)$/u.exec(line);
+      if (!directive) return open.every(({ taken }) => taken) ? line : "";
+      const [, word, condition] = directive;
+      if (word === "if") {
+        const taken = holds(condition, platform);
+        open.push({ taken, done: taken });
+      } else if (word === "endif") open.pop();
+      else {
+        const level = open.at(-1);
+        level.taken = !level.done && (word === "else" || holds(condition, platform));
+        level.done ||= level.taken;
+      }
+      return "";
+    })
+    .join("\n");
+}
+
+function matching(code, open) {
+  let depth = 0;
+  for (let index = open; index < code.length; index += 1) {
+    if ("([{".includes(code[index])) depth += 1;
+    else if (")]}".includes(code[index])) {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+  }
+  return code.length;
+}
+
+function topLevelParts(text) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    if ("([{".includes(text[index])) depth += 1;
+    else if (")]}".includes(text[index])) depth -= 1;
+    else if (text[index] === "," && depth === 0) {
+      parts.push(text.slice(start, index));
+      start = index + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts.map((part) => part.trim()).filter(Boolean);
+}
+
+function splitGenericSafe(text) {
+  const parts = [];
+  let carried = "";
+  for (const part of topLevelParts(text)) {
+    carried = carried ? `${carried}, ${part}` : part;
+    const opens = (carried.match(/</gu) ?? []).length;
+    const closes = (carried.replace(/->/gu, "").match(/>/gu) ?? []).length;
+    if (opens > closes) continue;
+    parts.push(carried);
+    carried = "";
+  }
+  if (carried) parts.push(carried);
+  return parts;
+}
+
+function parameters(text) {
+  return splitGenericSafe(text).map((part) => {
+    const named = /^(?:@\w+(?:\([^)]*\))?\s+)*(`?\w+`?)(?:\s+`?\w+`?)?\s*:/u.exec(part);
+    const label = named?.[1].replaceAll("`", "") ?? "_";
+    const afterColon = part.slice(named?.[0].length ?? 0);
+    return {
+      label,
+      optional:
+        /(?<![=!<>])=(?!=)/u.test(afterColon.replace(/\([^()]*\)/gu, "")) ||
+        /\.\.\.\s*$/u.test(part),
+    };
+  });
+}
+
+function bodyAtDepthOne(body) {
+  let depth = 0;
+  let out = "";
+  for (const char of body) {
+    if (char === "}") depth -= 1;
+    out += depth === 0 || char === "\n" || (char === "{" && depth === 0) ? char : " ";
+    if (char === "{") depth += 1;
+    if (char === "}" && depth === 0) out = `${out.slice(0, -1)}}`;
+  }
+  return out;
+}
+
+const STORED =
+  /^[ \t]*((?:@\w+(?:\([^)\n]*\))?\s+)*)((?:(?:public|private|fileprivate|internal|package|static|class|final|lazy|weak|unowned|nonisolated|override|private\(set\)|fileprivate\(set\)|public\(set\)|internal\(set\)|unowned\(\w+\)|nonisolated\(unsafe\))\s+)*)(var|let)\s+([^\n]*)/gmu;
+
+function memberwise(shallow) {
+  const list = [];
+  for (const [, attributes, modifiers, kind, rest] of shallow
+    .replaceAll(";", "\n")
+    .matchAll(STORED)) {
+    if (/\b(?:static|class|lazy)\b/u.test(modifiers)) continue;
+    if (FILLED_IN_BY_SWIFTUI.test(attributes)) continue;
+    const computed = /^[^=]*\{/u.test(rest) && !/\b(?:willSet|didSet)\b/u.test(rest);
+    if (computed) continue;
+    for (const part of splitGenericSafe(rest)) {
+      const label = /^`?(\w+)/u.exec(part)?.[1];
+      if (!label) continue;
+      const given = /(?<![=!<>])=(?!=)/u.test(part);
+      if (kind === "let" && given) continue;
+      const optional = given || (kind === "var" && /\?\s*(?:\{.*)?$/u.test(part));
+      const hidden = /\bprivate\b|\bfileprivate\b/u.test(modifiers.replace(/\w+\(set\)/gu, ""));
+      if (hidden && (optional || attributes.trim())) continue;
+      list.push({ label, optional });
+    }
+  }
+  return list;
+}
+
+const STATIC_MEMBER = /\b(?:static|class)\s+(?:\w+(?:\(\w+\))?\s+)*?(?:var|let|func)\s+`?(\w+)/gu;
+const NESTED_TYPE = /\b(?:struct|class|actor|enum|typealias|associatedtype)\s+(\w+)/gu;
+const DECLARES_IT =
+  /\b(?:struct|class|enum|actor|extension|protocol|func|case|typealias|macro)\s+$/u;
+const BARE_NAME = /(?<![.\w$@#`\\])\$?([a-z]\w*)\b(?!`)(?!\s*:(?!:))(?!\s+`?\w+`?\s*:)/gu;
+
+function enumCases(shallow) {
+  return [...shallow.matchAll(/^[ \t]*(?:indirect\s+)?case\s+(.*)$/gmu)].flatMap(([, list]) =>
+    topLevelParts(list).map((part) => /^`?(\w+)/u.exec(part)?.[1]),
+  );
+}
+
+function namesDeclaredIn(shallow) {
+  const names = new Set(enumCases(shallow));
+  for (const [, list] of shallow.matchAll(/\b(?:let|var|func)\s+([^\n{=(:]*)/gu)) {
+    for (const word of list.match(/\w+/gu) ?? []) names.add(word);
+  }
+  return names;
+}
+
+function depthAt(code, index) {
+  let depth = 0;
+  for (let cursor = 0; cursor < index; cursor += 1) {
+    if (code[cursor] === "{") depth += 1;
+    else if (code[cursor] === "}") depth -= 1;
+  }
+  return depth;
+}
+
+const moduleOf = (file) => file.split("/").slice(0, 2).join("/");
+
+function typeBodies(code) {
+  const bodies = [];
+  for (const match of code.matchAll(TYPE)) {
+    if (/[.\w@]/u.test(code[match.index - 1] ?? "")) continue;
+    const open = code.indexOf("{", match.index + match[0].length);
+    if (open < 0) continue;
+    const heading = code.slice(match.index + match[0].length, open);
+    if (/[;}]/u.test(heading)) continue;
+    bodies.push({
+      kind: match[1],
+      name: match[2].split(".").at(-1),
+      heading,
+      start: match.index,
+      open,
+      end: matching(code, open),
+    });
+  }
+  return bodies;
+}
+
+function describe(files) {
+  const types = new Map();
+  for (const { file, code } of files) {
+    for (const { kind, name, heading, start, open, end } of typeBodies(code)) {
+      const body = code.slice(open + 1, end);
+      const shallow = bodyAtDepthOne(body);
+      const inits = [];
+      for (const init of shallow.matchAll(/(?<![\w.])init[?!]?\s*(?:<[^>(]*>)?\s*\(/gu)) {
+        const opening = init.index + init[0].length - 1;
+        inits.push(parameters(body.slice(opening + 1, matching(body, opening))));
+      }
+      if (kind === "struct" && inits.length === 0) inits.push(memberwise(shallow));
+      if (kind === "class" || kind === "actor") inits.push([]);
+      const members = new Set();
+      for (const [, member] of shallow.matchAll(STATIC_MEMBER)) members.add(member);
+      for (const [, nested] of shallow.matchAll(NESTED_TYPE)) members.add(nested);
+      for (const member of enumCases(shallow)) members.add(member);
+      const conformances = heading.replace(/<[^>]*>/gu, "").split(/\bwhere\b/u)[0];
+      const parts = types.get(name) ?? [];
+      types.set(name, parts);
+      parts.push({
+        kind,
+        file,
+        nested: depthAt(code, start) > 0,
+        inits,
+        members,
+        names: namesDeclaredIn(shallow),
+        parents: conformances.match(/[A-Z]\w*/gu) ?? [],
+      });
+    }
+  }
+  return types;
+}
+
+function resolve(types, name, file) {
+  const parts = types.get(name) ?? [];
+  const declares = ({ kind }) => kind !== "extension";
+  const visible = parts.filter((part) => declares(part) && (!part.nested || part.file === file));
+  if (visible.length === 0) return null;
+  const inThisFile = visible.filter((part) => part.file === file);
+  const inThisModule = visible.filter((part) => moduleOf(part.file) === moduleOf(file));
+  const declared = [inThisFile, inThisModule, visible].find((list) => list.length > 0);
+  const modules = new Set(declared.map((part) => moduleOf(part.file)));
+  const otherOwners = new Set(
+    visible.map((part) => moduleOf(part.file)).filter((module) => !modules.has(module)),
+  );
+  const extensions = parts.filter(
+    (part) => !declares(part) && !otherOwners.has(moduleOf(part.file)),
+  );
+  const all = [...declared, ...extensions];
+  const namesakes = parts.filter((part) => otherOwners.has(moduleOf(part.file)));
+  return {
+    membersOfNamesakes: new Set(namesakes.flatMap(({ members }) => [...members])),
+    kinds: new Set(declared.map(({ kind }) => kind)),
+    inits: all.flatMap(({ inits }) => inits),
+    members: new Set(all.flatMap(({ members }) => [...members])),
+    names: new Set(all.flatMap(({ names }) => [...names])),
+    parents: new Set(all.flatMap(({ parents }) => parents)),
+  };
+}
+
+function inheritsUnseen(types, name, file, seen = new Set()) {
+  if (seen.has(name)) return false;
+  seen.add(name);
+  const type = resolve(types, name, file);
+  if (!type) return true;
+  return (
+    type.kinds.has("class") &&
+    [...type.parents].some((parent) => inheritsUnseen(types, parent, file, seen))
+  );
+}
+
+function fits(call, init) {
+  const accepted = new Set(init.map(({ label }) => label));
+  if (call.labels.some((label) => !accepted.has(label))) return false;
+  const missing = init.filter(({ label, optional }) => !optional && !call.labels.includes(label));
+  const unlabelled = init.filter(({ label }) => label === "_").length;
+  if (call.labels.filter((label) => label === "_").length > unlabelled) return false;
+  return missing.length <= call.trailing;
+}
+
+function trailingClosures(code, from) {
+  let cursor = from;
+  let count = 0;
+  for (;;) {
+    const next = /^\s*(?:\w+:\s*)?\{/u.exec(code.slice(cursor, cursor + 200));
+    if (!next || (count === 0 && /^\s*\w+:/u.test(next[0]))) return count;
+    cursor = matching(code, cursor + next[0].length - 1) + 1;
+    count += 1;
+  }
+}
+
+const SWIFT_KEYWORDS = new Set(
+  "if else for in while repeat switch case default let var func return guard where self super init deinit true false nil try await async throws rethrows some any as is import struct class enum extension protocol static private public internal fileprivate final override mutating nonmutating lazy weak unowned break continue fallthrough defer do catch throw inout get set willSet didSet operator associatedtype typealias subscript convenience required indirect open nonisolated isolated actor consuming borrowing package macro each unavailable available sending newValue oldValue error unchecked escaping autoclosure Sendable of".split(
+    " ",
+  ),
+);
+
+const GLOBAL_IN_SWIFT = new Set(
+  "abs assert ceil dump fatalError floor free malloc max memcpy min numericCast pow precondition print repeatElement round sequence sqrt stride swap type zip".split(
+    " ",
+  ),
+);
+
+function boundNames(code) {
+  const names = new Set();
+  const add = (text) => {
+    for (const name of text.match(/[A-Za-z_]\w*/gu) ?? []) names.add(name);
+  };
+  for (const [, name] of code.matchAll(/\b(?:let|var)\s+`?(\w+)/gu)) names.add(name);
+  for (const [, list] of code.matchAll(/\b(?:let|var)\s+(\([^)]*\)|\w+(?:\s*,\s*\w+)+)/gu))
+    add(list);
+  for (const [, name] of code.matchAll(/,\s*`?(\w+)`?\s*=(?!=)/gu)) names.add(name);
+  for (const [, name] of code.matchAll(/,\s*`?(\w+)`?\s*:[^,=\n]*=(?!=)/gu)) names.add(name);
+  for (const [, pattern] of code.matchAll(/\b(?:case|catch)\s+(?:let|var)\s+([^\n{=]*)/gu))
+    add(pattern);
+  for (const [text] of code.matchAll(/\b(?:let|var)\b[^\n{=]*/gu)) {
+    for (const [, name] of text.matchAll(/(?:^|,)\s*(?:(?:let|var)\s+)?(\w+)\s*:/gu))
+      names.add(name);
+  }
+  for (const [, name] of code.matchAll(/\b(?:func|subscript|typealias|macro)\s+`?(\w+)/gu))
+    names.add(name);
+  for (const [, list] of code.matchAll(
+    /\bfor\s+(?:try\s+)?(?:await\s+)?(?:case\s+)?(\([^)]*\)|\w+)/gu,
+  ))
+    add(list);
+  for (const match of code.matchAll(
+    /\b(?:func\s+[^\s(<]+\s*(?:<[^>]*>)?|init[?!]?\s*(?:<[^>]*>)?|subscript)\s*\(/gu,
+  )) {
+    const open = match.index + match[0].length - 1;
+    for (const [, name] of code.slice(open + 1, matching(code, open)).matchAll(/(\w+)\s*:/gu))
+      names.add(name);
+  }
+  for (const [, list] of code.matchAll(
+    /\{\s*(?:@\w+\s+)*(?:\[[^\]]*\]\s*)?(\([^)]*\)|[\w\s,]+?)(?:\s*(?:async|throws))*(?:\s*->\s*[^\n]*?)?\s+in\b/gu,
+  ))
+    add(list);
+  for (const [, list] of code.matchAll(/\{\s*(?:@\w+\s+)*\[([^\]]*)\]/gu)) add(list);
+  for (const match of code.matchAll(/\{\s*(?:@\w+\s+)*(?:\[[^\]]*\]\s*)?\(/gu)) {
+    const open = match.index + match[0].length - 1;
+    const close = matching(code, open);
+    if (
+      /^\s*(?:(?:async|throws)\s*)*(?:->[^\n]*?)?\s*\bin\b/u.test(
+        code.slice(close + 1, close + 200),
+      )
+    )
+      add(code.slice(open, close));
+  }
+  for (const [, list] of code.matchAll(/\bcase\s+(?:let|var)\s+[\w.]*\(([^)]*)\)/gu)) add(list);
+  return names;
+}
+
+const MEMBER = /\b(let|var|func)(\s+)([^\n{=(:<]*)/gu;
+
+function membersHidden(code) {
+  const chars = [...code];
+  for (const { open, end } of typeBodies(code)) {
+    for (const match of bodyAtDepthOne(code.slice(open + 1, end)).matchAll(MEMBER)) {
+      const from = open + 1 + match.index + match[1].length + match[2].length;
+      for (let index = from; index < from + match[3].length; index += 1)
+        if (/\w/u.test(chars[index])) chars[index] = "_";
+    }
+  }
+  return chars.join("");
+}
+
+function namesOutOfScope({ file, code }, types, { everyone, globals }) {
+  const local = boundNames(membersHidden(code));
+  const reachable = [];
+  const beyondOurCode = [...code.matchAll(/\bextension\s+\[[^{]*\{/gu)].map((match) => {
+    const open = match.index + match[0].length - 1;
+    return [open, matching(code, open)];
+  });
+  for (const { name, heading, open, end } of typeBodies(code)) {
+    if (inheritsUnseen(types, name, file)) beyondOurCode.push([open, end]);
+    const known = new Set();
+    reachable.push({ open, end, known });
+    for (const near of [name, ...(heading.match(/[A-Z]\w*/gu) ?? [])]) {
+      const type = resolve(types, near, file);
+      for (const reached of [near, ...(type?.parents ?? [])]) {
+        for (const member of resolve(types, reached, file)?.names ?? []) known.add(member);
+      }
+      for (const part of types.get(near) ?? []) for (const member of part.names) known.add(member);
+    }
+  }
+  const problems = [];
+  for (const match of code.matchAll(BARE_NAME)) {
+    const name = match[1];
+    if (
+      !everyone.has(name) ||
+      SWIFT_KEYWORDS.has(name) ||
+      GLOBAL_IN_SWIFT.has(name) ||
+      local.has(name) ||
+      globals.has(name)
+    )
+      continue;
+    if (
+      reachable.some(
+        ({ open, end, known }) => match.index > open && match.index < end && known.has(name),
+      )
+    )
+      continue;
+    if (beyondOurCode.some(([start, end]) => match.index > start && match.index < end)) continue;
+    problems.push({ index: match.index, kind: "scope", text: name });
+  }
+  return problems;
+}
+
+function renamedIn(code) {
+  return new Set(
+    [...code.matchAll(/\b(?:typealias|associatedtype)\s+(\w+)/gu)].map(([, name]) => name),
+  );
+}
+
+function wrongCalls({ file, code }, types) {
+  const renamed = renamedIn(code);
+  const problems = [];
+  for (const match of code.matchAll(/(?<![\w@.])([A-Z]\w*)(?:<[^>()\n]*>)?\(/gu)) {
+    const type = renamed.has(match[1]) ? null : resolve(types, match[1], file);
+    if (!type || type.kinds.has("enum") || type.kinds.has("protocol")) continue;
+    if (DECLARES_IT.test(code.slice(Math.max(0, match.index - 24), match.index))) continue;
+    const open = match.index + match[0].length - 1;
+    const close = matching(code, open);
+    const labels = topLevelParts(code.slice(open + 1, close)).map(
+      (part) => /^`?(\w+)`?\s*:(?!:)/u.exec(part)?.[1] ?? "_",
+    );
+    if (labels.some((label) => GIVEN_BY_SWIFT.has(label))) continue;
+    if (inheritsUnseen(types, match[1], file) && type.inits.every((init) => init.length === 0))
+      continue;
+    const inherited = [...type.parents].flatMap(
+      (parent) => resolve(types, parent, file)?.inits ?? [],
+    );
+    const call = { labels, trailing: trailingClosures(code, close + 1) };
+    if ([...type.inits, ...inherited].some((init) => fits(call, init))) continue;
+    problems.push({
+      index: match.index,
+      kind: "call",
+      text: `${match[1]}(${labels.map((label) => `${label}:`).join("")})`,
+    });
+  }
+  return problems;
+}
+
+function missingMembers({ file, code }, types) {
+  const renamed = renamedIn(code);
+  const problems = [];
+  for (const match of code.matchAll(/(?<![\w@.])([A-Z]\w*)\.`?(\w+)`?/gu)) {
+    const [, name, member] = match;
+    const type = renamed.has(name) ? null : resolve(types, name, file);
+    if (!type || GIVEN_BY_SWIFT.has(member) || type.members.has(member)) continue;
+    if (type.kinds.has("class") && !type.membersOfNamesakes.has(member)) continue;
+    if ([...type.parents].some((parent) => resolve(types, parent, file)?.members.has(member)))
+      continue;
+    problems.push({ index: match.index, kind: "member", text: `${name}.${member}` });
+  }
+  return problems;
+}
+
+const NAMES_A_TYPE =
+  /\b(?:struct|class|actor|enum|protocol|typealias|associatedtype|macro|precedencegroup|import|let|var|func|case)\s+`?([A-Z]\w*)/gu;
+const GENERIC_NAMES =
+  /\b(?:(?:struct|class|actor|enum|protocol|typealias|func)\s+`?[^\s<({]+|init[?!]?|subscript)\s*<([^>({]*)>/gu;
+const USES_A_TYPE = /(?<![\w$.`#\\])([A-Z]\w*)/gu;
+const DECLARED_AT_TOP_LEVEL =
+  /^\+(?:(?:@\w+(?:\([^)]*\))?|public|private|fileprivate|internal|package|final|indirect|open|nonisolated)\s+)*(?:struct|class|actor|enum|protocol|typealias)\s+([A-Z]\w*)/gmu;
+
+const APPLE_TYPES_WE_ONCE_NAMED_OURS_AFTER = ["Layout"];
+
+function typesGone(files, onceDeclared) {
+  const gone = new Set(onceDeclared);
+  for (const name of APPLE_TYPES_WE_ONCE_NAMED_OURS_AFTER) gone.delete(name);
+  for (const { code } of files) {
+    for (const [, name] of code.matchAll(NAMES_A_TYPE)) gone.delete(name);
+    for (const [, list] of code.matchAll(GENERIC_NAMES))
+      for (const name of list.match(/\w+/gu) ?? []) gone.delete(name);
+  }
+  if (gone.size === 0) return [];
+  return files.flatMap(({ file, code }) =>
+    [...code.matchAll(USES_A_TYPE)]
+      .filter(([, name]) => gone.has(name))
+      .map(({ index, 1: text }) => ({
+        file,
+        line: code.slice(0, index).split("\n").length,
+        kind: "gone",
+        text,
+      })),
+  );
+}
+
+export function topLevelTypesInHistory(root = appleRoot, revision = "HEAD") {
+  const changes = execFileSync(
+    "git",
+    [
+      "-C",
+      root,
+      "log",
+      "--format=",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--no-renames",
+      "--no-merges",
+      "--patch",
+      "--unified=0",
+      revision,
+      "--",
+      ...DIRECTORIES,
+    ],
+    { encoding: "utf8", maxBuffer: 1024 * 1024 * 1024 },
+  );
+  return new Set([...changes.matchAll(DECLARED_AT_TOP_LEVEL)].map(([, name]) => name));
+}
+
+function problemsIn(files) {
+  const types = describe(files);
+  const parts = [...types.values()].flat();
+  const everywhere = {
+    everyone: new Set(
+      parts.flatMap(({ kind, names, members }) =>
+        kind === "enum" ? [...names].filter((name) => !members.has(name)) : [...names],
+      ),
+    ),
+    globals: new Set(files.flatMap(({ code }) => [...namesDeclaredIn(bodyAtDepthOne(code))])),
+  };
+  return files.flatMap((read) =>
+    [
+      ...namesOutOfScope(read, types, everywhere),
+      ...wrongCalls(read, types),
+      ...missingMembers(read, types),
+    ].map(({ index, kind, text }) => ({
+      file: read.file,
+      line: read.code.slice(0, index).split("\n").length,
+      kind,
+      text,
+    })),
+  );
+}
+
+export function findSwiftNameProblems(sources, { onceDeclared = [] } = {}) {
+  const read = sources.map(({ file, source }) => ({ file, code: codeOnly(source) }));
+  const found = new Map(
+    typesGone(read, onceDeclared).map((problem) => [
+      `${problem.file}:${problem.line} ${problem.text}`,
+      problem,
+    ]),
+  );
+  for (const platform of PLATFORMS) {
+    for (const problem of problemsIn(
+      read.map(({ file, code }) => ({ file, code: codeOn(platform, code) })),
+    )) {
+      found.set(`${problem.file}:${problem.line} ${problem.text}`, problem);
+    }
+  }
+  return [...found.values()];
+}
+
+export function appleSources(root = appleRoot) {
+  return DIRECTORIES.flatMap((directory) => swiftFiles(path.join(root, directory))).map((full) => ({
+    file: path.relative(root, full).split(path.sep).join("/"),
+    source: readFileSync(full, "utf8"),
+  }));
+}
+
+const WHAT_IT_MEANS = {
+  call: "这样的参数和它现在的声明对不上（多传、少传或改了名）",
+  member: "这个类型里现在没有这个名字",
+  gone: "这个类型以前在这里声明过，现在没有一处声明它（多半是搬家时只删没带走，或被别的 PR 删了；要是苹果也有同名的类型、这里用的是苹果的，把名字加进 APPLE_TYPES_WE_ONCE_NAMED_OURS_AFTER）",
+  scope: "这个名字在这个类型里看不见（可能挪走了，或属于另一个类型）",
+};
+
+function main(root) {
+  const sources = appleSources(root);
+  const onceDeclared = topLevelTypesInHistory(root);
+  const problems = findSwiftNameProblems(sources, { onceDeclared });
+  for (const { file, line, kind, text } of problems)
+    console.error(
+      `SWIFT_NAMES_${kind.toUpperCase()} ${file}:${line} ${text} ${WHAT_IT_MEANS[kind]}`,
+    );
+  if (problems.length > 0)
+    console.error(
+      "SWIFT_NAMES_HELP 苹果代码在 Mac 上一定编不过。常见原因是合进来的另一个 PR 改了声明，git 不报冲突，或者搬家时删了旧的、没带到新文件（事故 I-112）；照现在的声明改用的地方",
+    );
+  console.log(
+    `SWIFT_NAMES ${problems.length === 0 ? "passed" : "failed"} files=${sources.length} once-declared=${onceDeclared.size} errors=${problems.length}`,
+  );
+  if (problems.length > 0) process.exitCode = 1;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]))
+  main(process.argv[2]);

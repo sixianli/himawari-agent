@@ -121,6 +121,7 @@ verified_at: ""
   92. [改了一条记忆，依据它推出来的记忆和由它立的规则还按旧的走：沿依据链标待重审，规则由模型重读后对不上就暂停](#case-correction-propagation)
   93. [用公开基准给记忆打分：LoCoMo 记忆作答 77.6%，原文全塞是 92.5%，差距在“找回来”而不在“记下来”](#case-public-memory-benchmarks)
   94. [新用户第一句话就设不了勿扰：直接写入的记忆借用“对话整理”的编号，改表又差点连带删掉子表](#case-direct-memory-generation)
+  95. [等用户点同意的时候上了线，用户一点同意任务就失败：区分“换了执行者”和“换了一件事”](#case-approval-across-deploy)
 - [小案例速查](#small-cases)
 - [业界资料的核对情况](#source-status)
 - [新增案例模板](#case-template)
@@ -147,7 +148,7 @@ verified_at: ""
 | Agent 安全：沙箱、权限、提示注入防护、外发网络控制 | [工具隔离架构](#case-tool-isolation)、[授权核对](#case-authority-checks)、[搜索供应商链](#case-web-providers)、[多用户隔离](#case-multi-user)、[命令可写工作目录并留档](#case-bash-workspace-write)、[生产机防火墙](#case-prod-firewall)、[最低 TLS 改 1.2](#case-min-tls)、[不放宽安全策略显示 Word](#case-file-preview)、[发给模型的敏感信息统一遮盖](#case-model-egress-redaction)、[自己写的指令不该被当成外来内容检查](#case-trusted-prompt-text)、[沙箱保护不能静默失效](#case-srt-locked-seccomp-helper) |
 | 延迟优化和性能分析 | [49 秒拆耗时](#case-search-latency)、[做 Word 要 50 秒：服务器没装文档库](#case-document-tools)、[沙箱冷启动](#case-sandbox-cold-start)、[授权核对](#case-authority-checks)、[每轮系统空档](#case-run-gaps)、[每一步的时间要准](#case-process-timeline)、[发送后先上屏](#case-optimistic-send)、[找记忆的向量化绕路](#case-memory-embedding-route)、[启动时逐个查权限](#case-startup-permission-audit)、[工具前后空等](#case-tool-gap-host-check)、[简单问题也要 10 秒](#case-conversation-speed)、[回答写完才整块出现](#case-streaming-answers)、[提前收尾抢掉迟到结果恢复](#case-unknown-settle-vs-late-recovery) |
 | 模型接入、路由、上下文管理、成本 | [模型网关](#case-model-gateway)、[上下文窗口](#case-context-window)、[删掉预算上限](#case-budget-removal)、[每轮 token 和附件](#case-answer-line-attachments)、[资料放在上下文的哪里](#case-owner-material-position)、[评测裁判花钱超过生产](#case-no-expensive-models)、[评测花超拖垮生产](#case-eval-budget-outage)、[经 Magpie 用已付费套餐](#case-magpie-subscriptions)、[按实测首字定路由顺序](#case-conversation-speed)、[缓存命中的尺子](#case-cache-usage-ruler)、[搜索索引放到后台](#case-search-index-background)、[读和写挤在同一条数据库队里](#case-read-write-lanes)、[所有模型请求只走一个出口](#case-model-egress-redaction)、[发给模型的内容只追加](#case-append-only-prefix)、[Pi 升到 1.5.0](#case-pi-1-5-upgrade)、[模型预评什么时候能少给主人看](#case-model-prereview) |
-| 可靠性：失败恢复、回退、熔断 | [搜索供应商链](#case-web-providers)、[搜索开关空转](#case-search-toggle-spin)、[第十次上线](#case-tenth-deploy)、[搜索被判失联](#case-sandbox-lost-race)、[任务宿主被误杀](#case-job-host-heartbeat-after-result)、[改登录方式停服](#case-login-switch-outage)、[长命令转后台、跑完另起一轮汇报](#case-background-bash)、[主动看邮件不乱打扰](#case-proactive-gmail)、[命令和主服务断联](#case-command-disconnect)、[执行进程卡住没人发现](#case-command-hang-heartbeat)、[对话并发](#case-concurrent-dispatch) |
+| 可靠性：失败恢复、回退、熔断 | [等同意时上线就失败](#case-approval-across-deploy)、[搜索供应商链](#case-web-providers)、[搜索开关空转](#case-search-toggle-spin)、[第十次上线](#case-tenth-deploy)、[搜索被判失联](#case-sandbox-lost-race)、[任务宿主被误杀](#case-job-host-heartbeat-after-result)、[改登录方式停服](#case-login-switch-outage)、[长命令转后台、跑完另起一轮汇报](#case-background-bash)、[主动看邮件不乱打扰](#case-proactive-gmail)、[命令和主服务断联](#case-command-disconnect)、[执行进程卡住没人发现](#case-command-hang-heartbeat)、[对话并发](#case-concurrent-dispatch) |
 | 上线、回滚和事故复盘 | [第十次上线](#case-tenth-deploy)、[搜索被判失联](#case-sandbox-lost-race)、[旧前端事故](#case-static-root)、[快速交付模式](#case-fast-mode)、[第十一、十二次上线](#case-eleventh-twelfth-deploy)、[按参数生成操作包](#case-packet-generator)、[任务宿主被误杀](#case-job-host-heartbeat-after-result)、[改登录方式停服](#case-login-switch-outage)、[第十八次上线启动超时](#case-startup-permission-audit)、[每个事故落一道自动检查](#case-incident-gates)、[手机输入框整页放大](#case-phone-input-zoom)、[评测花超拖垮生产](#case-eval-budget-outage)、[检查脚本读了没写的字段](#case-s6-report-contract)、[上线只装不拆磁盘不够](#case-release-cleanup) |
 | Agent 交互体验：把执行过程如实展示给用户 | [标志“长出来”](#case-sunflower-growth-mark)、[发送后先上屏](#case-optimistic-send)、[22 条界面意见：只给主人需要的信息](#case-ui-batch-1028)、[运行中却显示“已完成”](#case-narration-status)、[记忆管理页重设计](#case-memory-page)、[用到的记忆不在步骤里](#case-memory-steps)、[每一步的时间要准](#case-process-timeline)、[回答下方一行和附件](#case-answer-line-attachments)、[长命令转后台、跑完另起一轮汇报](#case-background-bash)、[文件和后台命令的“更多”栏](#case-more-panel)、[筛选按钮上的数字要真](#case-filter-counts)、[回答整段像粗体](#case-answer-weight)、[手机输入框整页放大](#case-phone-input-zoom)、[真浏览器检查先找低级错误](#case-ui-batch-1029)、[“相关记忆”其实不相关](#case-memory-relevance-threshold)、[记忆变化画成两条线](#case-memory-history)、[档案改成“每次对话都带上”开关](#case-carried-memories)、[Word、Excel、PDF 直接预览](#case-file-preview)、[审批弹两次、批准后卡住](#case-approval-stall)、[写文件时思考 44 秒一动不动](#case-silent-file-writing)、[结果早就出了，30 分钟后才推送失败](#case-unknown-result-late-settle)、[回答写完才整块出现](#case-streaming-answers) |
 | 用 AI 编码代理做工程、管理多代理协作 | [管住 AI 编码代理](#case-agent-governance)、[快速交付模式](#case-fast-mode)、[按参数生成操作包](#case-packet-generator)、[每个事故落一道自动检查](#case-incident-gates)、[CI 关掉后 main 红了 17 小时](#case-red-main-without-ci)、[云端线程读到哪些规则和技能](#case-cloud-thread-loading)、[AI 代码复核降本](#case-cheaper-code-review) |
@@ -1918,7 +1919,7 @@ Andy 在卡片上选了“加一个看图模型”。动手前我先查现有的
 - Pi 已经会发图片：`AgentSession.prompt()` 有 `images` 参数；模型声明不含 `image` 时，`transform-messages.js` 自动把图片换成“(image omitted: model does not support images)”（✅ 固定版本 `@earendil-works/pi-ai` 0.84.2 源码）。
 - 缺的只是 Himawari 这一层：配置里模型只声明了 `text`，发给 Pi 的只有文字。
 
-所以没有加第二个模型（那会和 ADR 0048 “文本模型只能用 DeepSeek V4.1 Flash”冲突，还多一次调用），而是补齐 Himawari 负责的部分：浏览器把图片长边缩到 1568 像素以内，经新的图片接口加密保存，消息里仍然只带一行引用，上下文投影只把当前这条消息的图片交给 Pi（详见 [ADR 0093](adr/0093-chat-attachments-images.md#image-path)）。
+所以没有加第二个模型（那会和 ADR 0048 “文本模型只能用 DeepSeek V4.1 Flash”冲突，还多一次调用），而是补齐 Himawari 负责的部分：浏览器把图片长边缩到 1568 像素以内，经新的图片接口加密保存，消息里仍然只带一行引用，上下文投影只把当前这条消息的图片交给 Pi（详见 [ADR 0093](https://github.com/sixianli/himawari-agent/blob/2e9a8efe57993412818405f21213df3467921b48/docs/adr/0093-chat-attachments-images.md#image-path)）。
 
 复核时又查了两处一手资料：DeepSeek 官方视觉指南写明 `deepseek-flash` 收 “JPEG, PNG, GIF, and WebP”，图片 token “are billed together with your text tokens”（✅ `https://api-docs.deepseek.com/guides/vision`，2026-10-27 读取）；网关上生产路由用的 digitalocean、fireworks、morph 等供应商标签都带 `vision`（✅ 上面的 endpoints 列表）。
 
@@ -2049,7 +2050,7 @@ Andy 在卡片上选了“加一个看图模型”。动手前我先查现有的
 
 **后续（2026-10-27 12:51–13:16）：第二次切换成功，补上邮箱验证码**
 
-- 按 BL-20261027-008 改了切换脚本再上：停服前先用程序自己的配置检查 `parseProductConfiguration` 验新配置，`publicMode` 一起改成 `true`；停服后先把数据库和 `authority.json` 拍成同一时刻的快照；回滚分两级，先只撤回配置和绑定那一行，起不来再把快照里的数据库和镜像文件成对换回。仍然没有先在 Hermes 测试机上试：那台机器上的服务从约 10 月 13 日起一直启动失败、反复重启，修它要 sudo（记为 [BL-20261027-010](backlog/BL-20261027-010-hermes-test-service-restart-loop.md)）。
+- 按 BL-20261027-008 改了切换脚本再上：停服前先用程序自己的配置检查 `parseProductConfiguration` 验新配置，`publicMode` 一起改成 `true`；停服后先把数据库和 `authority.json` 拍成同一时刻的快照；回滚分两级，先只撤回配置和绑定那一行，起不来再把快照里的数据库和镜像文件成对换回。仍然没有先在 Hermes 测试机上试：那台机器上的服务从约 10 月 13 日起一直启动失败、反复重启，修它要 sudo（Hermes 后来不再当测试机，这件事没有再做）。
 - 12:51:11 第一次停服：改绑定那一步要用服务账号 `himawari-prod` 运行放在 `/root` 下的脚本，这个账号读不了 `/root`，脚本按设计换回快照，12:52:22 恢复（约 1 分 11 秒）。改成从标准输入把脚本喂进去后，12:52:52 再停服，12:54:11 以 `cloudflare-access` 就绪（约 1 分 19 秒），就绪日志里有 `"listenPort":8400`。两次都没有再出现授权编号不一致。
 - 当天三次停服合计约 11 分 23 秒（8 分 53 秒、1 分 11 秒、1 分 19 秒）。
 - 13:02 Andy 同意后在 Access 加了 One-time PIN（邮箱验证码登录方式；原来只有“用 Cloudflare 账号登录”一种）。Andy 先填了另一个邮箱，一直收不到码：Access 只给策略允许的那一个邮箱发码。换成允许的邮箱后 13:13 登录成功，13:16 iPhone 收到测试通知，推送入口可用。
@@ -2642,7 +2643,7 @@ Andy 说自己的愿景可能过时，要连愿景一起重新评估。做法是
 
 **相关 ADR/PR**
 
-[ADR 0103](adr/0103-jarvis-test-live-evaluation-and-two-tier-judge.md)、[ADR 0101](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0101-adopt-product-vision-v2-1.md)、[BL-20261028-003](backlog/BL-20261028-003-jarvis-test-eval-first-three.md)、[BL-20261028-005](https://github.com/sixianli/himawari-agent/blob/bd353ae3b7c62538a9b4de4e40519e9a62d8d934/docs/backlog/BL-20261028-005-jarvis-test-remaining-seven.md)、[BL-20261028-006](backlog/BL-20261028-006-jarvis-test-memory-correction-negative-cases.md)；PR [#69](https://github.com/sixianli/himawari-agent/pull/69)（确定性层），第二个 PR 见分支 `claude/project-thread-knrv1x`。
+[ADR 0103](adr/0103-jarvis-test-live-evaluation-and-two-tier-judge.md)、[ADR 0101](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0101-adopt-product-vision-v2-1.md)、[BL-20261028-005](https://github.com/sixianli/himawari-agent/blob/bd353ae3b7c62538a9b4de4e40519e9a62d8d934/docs/backlog/BL-20261028-005-jarvis-test-remaining-seven.md)、[BL-20261028-006](backlog/BL-20261028-006-jarvis-test-memory-correction-negative-cases.md)；PR [#69](https://github.com/sixianli/himawari-agent/pull/69)（确定性层），第二个 PR 见分支 `claude/project-thread-knrv1x`。
 
 **面试 30 秒版**
 
@@ -4256,7 +4257,7 @@ OpenAI 的“流式”Himawari 早已做到，但第一个字本身就要 5 秒�
 读了生产机上第二十版和第十九版的 S6 检查结果文件 s6-service-read-launch.json 后确认：
 
 - S6 用 `systemd-run` 让 systemd 临时起一个服务，用生产服务同样的用户和限制跑一次只读检查。跑完后去看这个临时服务的进程组（cgroup，Linux 用来归拢一个服务全部进程的目录）里还剩几个进程，写进 cgroupReadback 一栏，证明检查没留下后台进程。
-- 进程组路径取自启动时读到的服务属性 `ControlGroup`。脚本写的是“读到路径才写这一栏”。
+- 进程组路径取自启动时读到的服务属性 ControlGroup。脚本写的是“读到路径才写这一栏”。
 - 第十九版读属性时检查还在启动（`activating`），路径有值；第二十版检查跑得快，读属性时它已经结束（`inactive`），系统已删掉进程组，路径为空，这一栏就没写。检查本身是通过的。
 - S7 和之后的清理步骤 S9 都直接读这一栏。写结果的 S6 和读结果的 S7、S9 是三个独立脚本，没有任何检查核对“读的字段一定会写”。Hermes 上不跑真实的 systemd 检查，所以走查也看不到这个时间差。
 
@@ -5794,7 +5795,7 @@ Himawari 的每个关键判断（读完邮件提醒没提醒、记忆存没存�
 
 **结果数据**
 
-- 门槛最少配对数 35：`packages/calibration/src/prereview.ts` 的 `minimumPairsToPass(900)`，单元测试覆盖。
+- 门槛最少配对数 35：`packages/calibration/src/prereview.ts` 的 `minimumAgreementToPass`（90% 门槛下 30 对怎样都过不了，35 对要全对），单元测试覆盖。
 - 生产上的一致率、隐藏条数：未测量（自动减少默认关闭，还没上线）。
 
 **相关 ADR/PR**
@@ -5908,7 +5909,7 @@ Himawari 整理记忆时会从几条记忆推出一条新结论（`reflect`）�
 
 评测本身不是修故障；试跑暴露的问题有两个，都有代码证据：
 
-- 敏感内容挂起：`automatic-memory-service.ts` 里“分类是敏感且主人没明说记住就建待批请求”的分支一直在，ADR 0286 定了取消审批，但代码还没改（PR 747 删掉了这条分支）。
+- 敏感内容挂起：[automatic-memory-service.ts](https://github.com/sixianli/himawari-agent/blob/aa96d6e6381865341c04149b711415e566fedc9a/packages/application/src/services/automatic-memory-service.ts) 里“分类是敏感且主人没明说记住就建待批请求”的分支一直在，ADR 0286 定了取消审批，但代码还没改（PR 747 删掉了这条分支）。
 - 评测跑不完：云端机器重启一次，后台命令 2 小时上限掐断一次，单个测试 6 小时超时又掐断一次。整理记忆是逐轮累积的，中途断了接不上，只能从头重跑。
 
 **我们的方案**
@@ -6027,6 +6028,48 @@ Himawari 整理记忆时会从几条记忆推出一条新结论（`reflect`）�
 **面试 30 秒版**
 
 新用户第一句话说“打开勿扰”就失败，因为所有直接写入的记忆都要借“最近一次对话整理”的编号，新用户一次都还没有。我们给每个用户单独一个不属于任何对话的直接写入编号，这需要改表约束；SQLite 只能重建表，而外键开着时删旧表会连带删掉子表，所以先让迁移程序照官方 12 步关外键、重建、`foreign_key_check`。一个反向测试证明：不照这个步骤，子表的数据会被删光。
+
+[返回目录](#contents)
+
+<a id="case-approval-across-deploy"></a>
+
+## 案例 95：等用户点同意的时候上了线，用户一点同意任务就失败：区分“换了执行者”和“换了一件事”
+
+**背景与现象**
+2026-12-23 16:02 JST，Himawari 帮 Andy 试几个网站，停下来等他同意打开 jp.trip.com。16:10–16:12 恰好自动上线了一个新版本。16:24:08 Andy 点了同意，不到 1 秒任务就失败，日志只写着笼统的 `PI_RUNTIME_ERROR`，而且没有人告诉他。
+
+**根因**
+每次上线，新进程都会拿到一个加一的写权编号（旧进程拿着旧编号，写什么都会被数据库拒绝，用来防止新旧两个进程同时动手）。续跑时有两处把“写权编号变了”当成“不是同一件事”：一处核对请求内容，一处核对是不是同一次工具调用。用真的运行组合、真的授权、真的写权交接写了一个测试：不换版本能续跑，换一次就必定失败，两处各自都会让它失败。以前的测试每次都用同一个写权编号续跑，所以一直是绿的。
+
+**我们的方案**
+
+- 停下等人时，把当时的写权编号一起存进恢复点。新版本续跑时核对：恢复点确实是这一个，而且它记的编号和存下的一致，才放行。
+- 放行时记一条“这一轮从哪个写权接到哪个写权”，只能写一次。工具据此认出“这是换版本前的同一次调用”，沿用原来的同意和结果，不重复做。连续上线几次就是一条链。
+- 被换下的旧版本仍然写不进任何东西：这道保护由数据库按当前编号判断，没有动。
+- 顺着“停下等人”查了一遍同类：冻结了提示的工具被新版本去掉、模型价格变了、接手浏览器、正在用 Mac 上的 Chrome、等刷脸放行密码、等填验证码。前几种改成能接上（接手时在 App 里输入账号密码那一小步另外补）；刷脸那一种的一次性密钥按设计只留在内存里，所以上线时把旧卡作废，由新版本重新请一次。
+
+**方案讨论与备选**
+
+- 把写权编号从所有核对里去掉：改动最小，但也就认不出“一个没有经过正常交接的进程在续跑”，放弃。
+- 让旧版本留着，直到所有等同意的任务做完：一张卡可能等几小时，小机器上要同时养好几个版本，放弃。
+- 上线前等所有卡都点完：上线会被用户拖住，放弃。
+
+**业界主流做法**
+
+- ✅ [Temporal Worker Versioning](https://docs.temporal.io/worker-versioning)：“A Pinned Workflow is guaranteed to complete on a single Worker Deployment Version.” 长时间的流程可以钉在旧版本上做完，或者选 Auto-Upgrade 换到最新版本。
+- ✅ [OpenAI Agents SDK 的人工审批](https://openai.github.io/openai-agents-js/guides/human-in-the-loop)：把状态序列化存起来，以后再续；改了 agent 时，“we currently recommend for you to implement your own branching logic”，做法是给代码编一个版本号，和状态存在一起。
+
+**对比与取舍**
+和 Temporal 的 Auto-Upgrade 一样，等着的任务由新版本接着做；没有用 Pinned，因为要留着旧进程。和 OpenAI 的建议一样，把“停下时是谁”和状态存在一起；多做的一步是把它变成可核对的交接记录，让“只做一次”的保证跨版本仍然成立。放弃的是：冻结的提示里没有的那类临时授权工具，如果新版本不再提供，这一轮仍会失败，但会留下真正的内部错误码。
+
+**结果数据**
+真流程测试 13 项、真浏览器测试 4 项通过，覆盖换 0、1、3 次版本。逐个拆掉四处修法，对应的测试都变红。生产上的续跑耗时未测量。
+
+**相关 ADR/PR**
+[ADR 0294](adr/0294-building-on-pi.md)、[ADR 0351](adr/0351-deploys-hand-over-to-the-new-version-without-the-app-noticing.md)、[事故 I-261223-ojra](incidents/I-261223-ojra.md)。
+
+**面试 30 秒版**
+用户点“同意”后任务立刻失败，因为中间上了一次线：续跑时把“执行者换了”误当成“事情换了”。我把两者分开：停下时存执行者编号，正常交接时记一条接手记录，工具按这条记录认出同一次调用。这样新版本能接着做、只做一次，旧版本仍然动不了手。测试从真的写权交接跑起，新增一种停下等人的办法却没登记，编译就不过。
 
 [返回目录](#contents)
 

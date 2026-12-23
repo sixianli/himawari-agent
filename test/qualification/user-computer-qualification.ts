@@ -10,6 +10,7 @@ import {
   computerOwnerKey,
   parseUserComputerConfig,
   serveUserComputers,
+  UNSAVED_COPIES_DIRECTORY,
   UserComputerClient,
   UserComputerError,
   UserComputerManager,
@@ -128,6 +129,37 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
     );
     expect(status?.state).toBe("running");
   }, 300_000);
+
+  it("电脑跑满时给旁边的服务让路：内核里它的处理器份额比没设过的容器低", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const docker = (args: string[]) =>
+      execFileSync(dockerExecutable, args, { encoding: "utf8" }).trim();
+    const share = async (name: string) => {
+      const id = docker(["container", "inspect", "--format", "{{.Id}}", name]);
+      const places = [
+        `/sys/fs/cgroup/system.slice/docker-${id}.scope/cpu.weight`,
+        `/sys/fs/cgroup/docker/${id}/cpu.weight`,
+        `/sys/fs/cgroup/cpu/docker/${id}/cpu.shares`,
+      ];
+      for (const place of places) {
+        const value = await readFile(place, "utf8").catch(() => null);
+        if (value !== null) return Number(value);
+      }
+      throw new Error(`no processor share for ${name}`);
+    };
+    await shell(userA, "true");
+    const ordinary = `qualification-ordinary-${run}`;
+    docker([
+      ...["run", "--detach", "--name", ordinary],
+      ...[`${IMAGE.reference}@${IMAGE.digest}`, "sleep", "60"],
+    ]);
+    try {
+      const computer = computerNames(computerOwnerKey(userA)).container;
+      expect(await share(computer)).toBeLessThan(await share(ordinary));
+    } finally {
+      docker(["container", "rm", "--force", ordinary]);
+    }
+  }, 120_000);
 
   it("标准输入、退出码和输出上限都如实交回", async () => {
     const echoed = await client.exec({
@@ -424,6 +456,47 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
     ]);
     expect(decode((await shell(userA, "cat workspace/notes/hello.txt")).stdout)).toBe("from-3\n");
 
+    const read = async (draft: string, file: string, draftHeard: readonly string[] = []) =>
+      decode(
+        (
+          await client.exec({
+            ownerId: userA,
+            argv: ["cat", file],
+            allowedDomains: [],
+            deadlineAt: deadline(),
+            maxOutputBytes: 64 * 1024,
+            draft,
+            draftHeard,
+          })
+        ).stdout,
+      );
+    const hello = "workspace/notes/hello.txt";
+    const unsavedHello = `${UNSAVED_COPIES_DIRECTORY}/${hello}`;
+    expect(await read("run-4", hello)).toBe("from-3\n");
+    expect(await read("run-4", unsavedHello)).toBe("from-4\n");
+    expect(await read("run-3", hello)).toBe("from-3\n");
+    const newsFor = (draft: string) =>
+      client.readDraftNews({
+        ownerId: userA,
+        draft,
+        report: { scope: report.scope, skipNames: report.skipNames, limit: 20 },
+        heard: [],
+      });
+    const heardByFour = (await newsFor("run-4")).latest.map(({ id }) => id);
+    expect(await read("run-4", hello, heardByFour)).toBe("from-3\n");
+    await inDraft("run-4", `echo from-4 >> ${hello}`);
+    expect((await settle("run-4", "call-5")).changes).toMatchObject([
+      { path: "notes/hello.txt", conflict: false },
+    ]);
+    expect(await read("run-3", hello)).toBe("from-3\nfrom-4\n");
+    expect((await newsFor("run-3")).latest.map((item) => item.path)).toEqual(["notes/hello.txt"]);
+    await inDraft("run-3", `echo blind > ${hello}`);
+    expect((await settle("run-3", "call-6")).changes).toMatchObject([
+      { path: "notes/hello.txt", conflict: true },
+    ]);
+    expect(await read("run-3", hello)).toBe("from-3\nfrom-4\n");
+    expect(decode((await shell(userA, `cat ${hello}`)).stdout)).toBe("from-3\nfrom-4\n");
+
     for (const draft of ["run-1", "run-2", "run-3", "run-4"]) {
       expect(draftContainer(draft)).not.toBe("");
       await close(draft);
@@ -448,7 +521,9 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
     ]);
     expect(held.pendingUntil).not.toBeNull();
     expect(draftContainer("run-5")).toBe("");
-    expect(decode((await shell(userA, "cat workspace/notes/hello.txt")).stdout)).toBe("from-3\n");
+    expect(decode((await shell(userA, "cat workspace/notes/hello.txt")).stdout)).toBe(
+      "from-3\nfrom-4\n",
+    );
     const where = { ownerId: userA, draft: "run-5", scope: "workspace", path: "notes/hello.txt" };
     await shell(userA, "echo from-6 > workspace/notes/hello.txt");
     expect(
@@ -565,6 +640,7 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
       quality: 50,
       controlLimitMs: 600_000,
       controlWarnMs: 0,
+      maxFileBytes: 1_000_000,
     });
     const messages: Record<string, unknown>[] = [];
     channel.onMessage((message) => messages.push({ ...message }));
@@ -613,12 +689,14 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     tool: ComputerToolName,
     parameters: Record<string, unknown>,
     ownerId = owner,
-  ) =>
-    tools.execute({
+    runId = `run-${run}`,
+  ) => {
+    const toolCallId = `call-${Math.random().toString(16).slice(2)}`;
+    return tools.execute({
       ownerId,
-      runId: `run-${run}`,
+      runId,
       tool,
-      toolCallId: `call-${Math.random().toString(16).slice(2)}`,
+      toolCallId,
       hostId: grant.hostId,
       grant,
       parameters,
@@ -626,6 +704,7 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
       maximumOutputBytes: 256 * 1024,
       deadlineAt: new Date(Date.now() + 120_000).toISOString(),
     });
+  };
 
   const text = (result: { readonly modelContent: string }) => {
     const parsed = JSON.parse(result.modelContent) as {
@@ -711,6 +790,115 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     await expect(
       readFile(path.join(grantA.displayPath, "notes", "today.md"), "utf8"),
     ).rejects.toThrow();
+  }, 300_000);
+
+  it("[I-COMPUTER-HOME] bash 里的 ~ 就是电脑的家目录：cd ~/workspace 进得去，临时文件仍放在 /tmp", async () => {
+    const shell = await call(grantA, "bash", {
+      command: 'cd ~/workspace && pwd && ls docs; echo "home=$HOME tmp=$TMPDIR"',
+    });
+    expect(text(shell)).toContain(
+      "/home/himawari/workspace\nplan.md\nhome=/home/himawari tmp=/tmp",
+    );
+    expect(shell.isError).toBe(false);
+  }, 300_000);
+
+  it("[I-COMPUTER-HOME] 用 pip、npm 装的软件落在家目录，这一轮的电脑收掉、下一轮另开以后照样能用；放进 /tmp 的东西跟着这一轮没了", async () => {
+    const installRun = `run-install-${run}`;
+    const installed = await call(
+      grantA,
+      "bash",
+      {
+        command: [
+          "set -e",
+          "mkdir -p $TMPDIR/npm-sunflower",
+          'echo \'{"name":"npm-sunflower","version":"1.0.0","bin":{"npm-sunflower":"cli.js"}}\' > $TMPDIR/npm-sunflower/package.json',
+          "printf '#!/usr/bin/env node\\nconsole.log(\"npm ok\")\\n' > $TMPDIR/npm-sunflower/cli.js",
+          "tarball=$(cd $TMPDIR/npm-sunflower && npm pack --silent)",
+          "npm install -g --offline --no-audit --no-fund $TMPDIR/npm-sunflower/$tarball",
+          "python3 - <<'PY'",
+          "import os, zipfile",
+          "name = os.environ['TMPDIR'] + '/pip_sunflower-1.0-py3-none-any.whl'",
+          "info = 'pip_sunflower-1.0.dist-info/'",
+          "with zipfile.ZipFile(name, 'w') as wheel:",
+          "    wheel.writestr('pip_sunflower.py', 'def main(): print(\"pip ok\")\\n')",
+          "    wheel.writestr(info + 'METADATA', 'Metadata-Version: 2.1\\nName: pip-sunflower\\nVersion: 1.0\\n')",
+          "    wheel.writestr(info + 'WHEEL', 'Wheel-Version: 1.0\\nGenerator: test\\nRoot-Is-Purelib: true\\nTag: py3-none-any\\n')",
+          "    wheel.writestr(info + 'entry_points.txt', '[console_scripts]\\npip-sunflower = pip_sunflower:main\\n')",
+          "    wheel.writestr(info + 'RECORD', '')",
+          "PY",
+          "pip install --user --no-index $TMPDIR/pip_sunflower-1.0-py3-none-any.whl",
+          "echo gone-with-this-run > $TMPDIR/left-in-tmp",
+          "micromamba info | grep 'base environment'",
+        ].join("\n"),
+      },
+      owner,
+      installRun,
+    );
+    expect(installed.isError, text(installed)).toBe(false);
+    expect(text(installed)).toContain("/home/himawari/.micromamba");
+    await tools.files?.close({ ownerId: owner, runId: installRun });
+    const later = await call(
+      grantA,
+      "bash",
+      {
+        command:
+          "npm-sunflower; pip-sunflower; command -v npm-sunflower pip-sunflower; test -e $TMPDIR/left-in-tmp && echo tmp-kept || echo tmp-cleared",
+      },
+      owner,
+      `run-after-install-${run}`,
+    );
+    expect(text(later)).toContain(
+      "npm ok\npip ok\n/home/himawari/.local/bin/npm-sunflower\n/home/himawari/.local/bin/pip-sunflower\ntmp-cleared",
+    );
+  }, 300_000);
+
+  it("[I-COMPUTER-HOME] 模型在电脑里开的本机服务，用 localhost 直接访问得到，不会被送去出网代理", async () => {
+    const shell = await call(grantA, "bash", {
+      command: [
+        "python3 -m http.server 8931 --bind 127.0.0.1 --directory docs > /dev/null 2>&1 &",
+        "server=$!",
+        "for round in $(seq 30); do curl -s -m 2 --noproxy '*' -o /dev/null http://localhost:8931/ && break; sleep 0.2; done",
+        "curl -s -m 5 http://localhost:8931/plan.md; curl -s -m 5 -o /dev/null -w '%{http_code}\\n' http://127.0.0.1:8931/plan.md",
+        "kill $server",
+      ].join("\n"),
+    });
+    expect(text(shell)).toContain("向日葵 sunflower\n200");
+  }, 300_000);
+
+  it("[I-COMPUTER-HOME] 用户叫停时，正在电脑里跑的 bash 命令跟着停，不留在后面继续写文件", async () => {
+    const stop = new AbortController();
+    const running = tools.execute({
+      ownerId: owner,
+      runId: `run-stop-${run}`,
+      tool: "bash",
+      toolCallId: `call-stop-${run}`,
+      hostId: grantA.hostId,
+      grant: grantA,
+      parameters: { command: `while true; do date +%s%N > $TMPDIR/beat-${run}; sleep 0.2; done` },
+      relativePath: null,
+      maximumOutputBytes: 64 * 1024,
+      deadlineAt: new Date(Date.now() + 120_000).toISOString(),
+      signal: stop.signal,
+    });
+    const beats = async () => {
+      const seen = await new UserComputerClient(socketPath).exec({
+        ownerId: owner,
+        draft: `run-stop-${run}`,
+        runtime: RUNTIME_ROOT,
+        argv: ["sh", "-c", `cat /tmp/beat-${run} 2>/dev/null; true`],
+        allowedDomains: [],
+        deadlineAt: new Date(Date.now() + 60_000).toISOString(),
+        maxOutputBytes: 1024,
+      });
+      return decode(seen.stdout).trim();
+    };
+    await expect.poll(beats, { timeout: 60_000 }).not.toBe("");
+    stop.abort();
+    expect((await running).isError).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    const stopped = await beats();
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect(await beats()).toBe(stopped);
   }, 300_000);
 
   it("[I-HOST-CONTROL-SEED] 主机工作目录里有主机自己的恢复和回收目录（属主是主机服务账号）时，复制进电脑后先 bash 再 write 照样写得进", async () => {
@@ -878,6 +1066,7 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
       "new_release_coding_tool_writes",
       "new_release_coding_tool_reads",
       "coding_tool_file_lands_in_workspace",
+      "coding_tool_home_holds_workspace",
     ]);
     expect(report.passed).toBe(true);
     expect(status).toBe(0);
@@ -934,11 +1123,18 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
         context: { threadId: "thread-browser-qualification", modelRef },
       } as never,
       {
+        sendOut: async () => ({ approved: false }),
+        refuseSecrets: async () => undefined,
+        approveCard: async (): Promise<never> => {
+          throw new Error("UNEXPECTED_CARD");
+        },
         authorizeSites: async (sites) => {
           authorized.push([...sites]);
+          return undefined;
         },
         handOver: async () => "taken",
         markExternalContent: async () => {},
+        markPlace: async () => {},
         saveDownload: async (): Promise<never> => {
           throw new Error("UNEXPECTED_DOWNLOAD");
         },
@@ -987,8 +1183,12 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       actionTimeoutMs: 5_000,
       timeZone: fixedTimeZone("Asia/Tokyo"),
       settleMs: 500,
+      slowAfterMs: 8_000,
+      reopenAfterMs: 20_000,
+      giveUpAfterMs: 30_000,
       maxDownloadBytes: 1024 * 1024,
       handOverWaitMs: 60_000,
+      runFinished: async () => false,
       acceptsImages: (modelRef) => modelRef === "sees-images",
       now: () => Date.now(),
     });
@@ -1047,6 +1247,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       quality: 50,
       controlLimitMs: 600_000,
       controlWarnMs: 0,
+      maxFileBytes: 1_000_000,
     });
     const inbox: Record<string, unknown>[] = [];
     let closed = false;

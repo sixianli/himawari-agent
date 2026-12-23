@@ -20,6 +20,7 @@ public final class HandoverSheetModel {
     public let contents: [HandoverContent]
     public let count: Int
     public let limit: Int?
+    let phrases: [String]
 
     @ObservationIgnored private let desk: HandoverDesk?
     @ObservationIgnored private let now: () -> Date
@@ -40,18 +41,20 @@ public final class HandoverSheetModel {
         self.count = count
         self.limit = limit
         self.desk = desk
+        self.phrases = desk?.phrases(for: contents) ?? []
         self.now = now
         if desk == nil { phase = .unpaired }
         else if contents.isEmpty { phase = .unreadable }
         else { phase = .editing }
     }
 
-    init(demo entry: HandoverEntry, contents: [HandoverContent], count: Int? = nil, limit: Int? = nil, request: String, phase: HandoverSheetPhase) {
+    init(demo entry: HandoverEntry, contents: [HandoverContent], count: Int? = nil, limit: Int? = nil, phrases: [String] = [], request: String, phase: HandoverSheetPhase) {
         self.entry = entry
         self.contents = contents
         self.count = count ?? contents.count
         self.limit = limit
         self.desk = nil
+        self.phrases = phrases
         self.now = Date.init
         self.request = request
         self.phase = phase
@@ -63,6 +66,14 @@ public final class HandoverSheetModel {
 
     public var canSend: Bool {
         phase == .editing && !tooMany
+    }
+
+    var offeredPhrases: [String] {
+        phase == .editing && request.allSatisfy(\.isWhitespace) ? phrases : []
+    }
+
+    func reuse(_ phrase: String) {
+        request = phrase
     }
 
     public func submit() {
@@ -174,6 +185,9 @@ public struct HandoverSheet: View {
                         .focused($typing)
                         .disabled(model.phase != .editing)
                         .accessibilityIdentifier("handover.request")
+                        if !model.offeredPhrases.isEmpty {
+                            HandoverPhraseRow(phrases: model.offeredPhrases, reuse: model.reuse)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -209,6 +223,56 @@ public struct HandoverSheet: View {
         .task {
             if model.phase == .editing { typing = true }
         }
+    }
+}
+
+struct HandoverPhraseRow: View {
+    let phrases: [String]
+    let reuse: @MainActor (String) -> Void
+    @State private var width: CGFloat = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Handover.previewGap) {
+            Text(L.text("compose.said"))
+                .hmType(DesignTokens.TypeScale.caption)
+                .foregroundStyle(Color.hmMuted)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("handover.said")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: DesignTokens.Handover.previewGap) {
+                    ForEach(phrases, id: \.self) { phrase in
+                        NoWiderThan(width: width) {
+                            Button { reuse(phrase) } label: {
+                                Text(phrase)
+                                    .hmType(DesignTokens.TypeScale.body)
+                                    .lineLimit(1)
+                            }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.capsule)
+                            .controlSize(.large)
+                            .tint(Color.hmText)
+                            .accessibilityIdentifier("handover.phrase")
+                        }
+                    }
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        }
+    }
+}
+
+struct NoWiderThan: Layout {
+    let width: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        let natural = view.sizeThatFits(.unspecified)
+        guard width > 0, natural.width > width else { return natural }
+        return view.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 

@@ -145,6 +145,9 @@ function numbers(value: unknown): value is readonly number[] {
   );
 }
 
+const SPENT_COST_MICROS =
+  "a.spent_cost_micros + CASE a.status WHEN 'reconcile_required' THEN a.reserved_cost_micros ELSE 0 END";
+
 export class SqliteSubthreadOperations {
   private readonly database: Database.Database;
   private readonly fail: SqliteApplicationFailure;
@@ -1009,7 +1012,7 @@ export class SqliteSubthreadOperations {
     if (!text(input.threadId, 256)) this.invalid("Subthread spending query is invalid");
     const row = this.database
       .prepare(
-        `SELECT coalesce(sum(a.spent_cost_micros + a.reserved_cost_micros), 0) AS spent
+        `SELECT coalesce(sum(${SPENT_COST_MICROS}), 0) AS spent
          FROM model_budget_accounts a
          JOIN runs r ON r.owner_id = a.owner_id AND r.agent_id = a.agent_id
            AND r.id = coalesce(a.run_id, a.title_run_id)
@@ -1032,7 +1035,7 @@ export class SqliteSubthreadOperations {
            JOIN tree ON s.parent_thread_id = tree.thread_id
            WHERE s.owner_id = ? AND s.agent_id = ?
          )
-         SELECT coalesce(sum(a.spent_cost_micros + a.reserved_cost_micros), 0) AS spent
+         SELECT coalesce(sum(${SPENT_COST_MICROS}), 0) AS spent
          FROM model_budget_accounts a
          JOIN runs r ON r.owner_id = a.owner_id AND r.agent_id = a.agent_id
            AND r.id = coalesce(a.run_id, a.title_run_id)
@@ -1056,7 +1059,7 @@ export class SqliteSubthreadOperations {
     if (!text(input.runId, 256)) this.invalid("Task tree query is invalid");
     const runColumns = `r.id AS runId, r.thread_id AS threadId, r.status AS status,
            r.created_at AS createdAt, r.updated_at AS updatedAt,
-           coalesce((SELECT sum(a.spent_cost_micros + a.reserved_cost_micros)
+           coalesce((SELECT sum(${SPENT_COST_MICROS})
              FROM model_budget_accounts a
              WHERE a.owner_id = r.owner_id AND a.agent_id = r.agent_id
                AND a.parent_kind IN ('run', 'thread-title')

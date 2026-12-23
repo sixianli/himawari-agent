@@ -42,6 +42,7 @@ export class ProductionMemoryInbox {
     registry.register({
       kind: MEMORY_SAVED_EVENT_KIND,
       describe: "新存下的记忆",
+      label: { zh: "存下一条记忆后", en: "After saving a memory", ja: "記憶を保存したあと" },
       externalContent: false,
       fromOwner: false,
       priority: MEMORY_SAVED_PRIORITY,

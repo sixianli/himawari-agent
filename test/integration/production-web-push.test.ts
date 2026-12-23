@@ -5,17 +5,14 @@ import type {
   ApprovalRequest,
   MemoryReminder,
   ProductMemoryRecord,
-  WebPushSendRequest,
-  WebPushSendResult,
 } from "@himawari-agent/application";
 import { enforceableOwnerRule, fixedTimeZone, herWordsPushKey } from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createReferenceAdapterSet, legacyClassification } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -23,6 +20,7 @@ import {
   WebPushPresence,
   webPushTopic,
 } from "../../apps/agent-service/src/production-web-push.ts";
+import { startApnsCompanion } from "../fixtures/apns-companion.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-web-push-dispatch");
@@ -35,26 +33,9 @@ const ORIGIN = "https://himawari.siyi.win";
 const at = (base: string, seconds: number) =>
   new Date(Date.parse(base) + seconds * 1_000).toISOString();
 
-class FakeSender {
-  readonly publicKey = "public-key";
-  readonly requests: WebPushSendRequest[] = [];
-  respond: (request: WebPushSendRequest) => WebPushSendResult = () => ({ kind: "sent" });
-  async send(request: WebPushSendRequest) {
-    this.requests.push(request);
-    return this.respond(request);
-  }
-  notifications() {
-    return this.requests.map((request) => ({
-      endpoint: request.endpoint,
-      ...(JSON.parse(request.payload) as {
-        web_push: number;
-        notification: Record<string, string>;
-      }),
-    }));
-  }
-}
+const deviceId = (name: string) => `dev_${name}`.padEnd(26, "0");
 
-describe("[WP-3] web push dispatch", () => {
+describe("[WP-3] push dispatch", () => {
   useSqliteContractExecution("direct");
   const directories: string[] = [];
   const closers: (() => Promise<void>)[] = [];
@@ -67,8 +48,7 @@ describe("[WP-3] web push dispatch", () => {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-web-push-dispatch-"));
     directories.push(stateRoot);
     const file = path.join(stateRoot, "product.sqlite");
-    const database = openQualifiedDatabase(file);
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(file);
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -209,14 +189,28 @@ describe("[WP-3] web push dispatch", () => {
     const memories: ProductMemoryRecord[] = [];
     const approvals: ApprovalRequest[] = [];
     const titles = new Map<string, string | null>([["thread-1", "查下周东京天气"]]);
-    const sender = new FakeSender();
     const presence = new WebPushPresence();
     const failures: unknown[] = [];
+    const apple = await startApnsCompanion({
+      repository,
+      databaseFile: file,
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      now: () => clock,
+      publicOrigin: ORIGIN,
+      threadTitle: async (threadId) =>
+        titles.has(threadId) ? { title: titles.get(threadId) ?? null } : null,
+      onFailure: (error) => failures.push(error),
+    });
+    closers.push(() => apple.close());
+    const devices = new Map<string, string>();
+    const sent = () =>
+      apple.alerts().map((alert) => ({ device: devices.get(alert.token) ?? "", ...alert }));
     const create = (extra: Partial<ConstructorParameters<typeof ProductionWebPush>[0]> = {}) =>
       new ProductionWebPush({
         ...scope,
         store,
-        sender,
+        companion: apple.applePush,
         presence,
         reminders: {
           listDue: async ({ now }) =>
@@ -241,26 +235,16 @@ describe("[WP-3] web push dispatch", () => {
         onFailure: (error) => failures.push(error),
         ...extra,
       });
-    const subscribe = (
-      id: string,
+    const subscribe = async (
+      name: string,
       locale: "zh-CN" | "en" | "ja",
       kinds: readonly ("reminder" | "approval" | "run")[] = ["reminder", "approval", "run"],
-    ) =>
-      store
-        .saveSubscription({
-          ...scope,
-          id,
-          endpoint: `https://push.example/${id}`,
-          p256dh: `key-${id}`,
-          auth: `auth-${id}`,
-          locale,
-          deviceLabel: id,
-          now: clock,
-        })
-        .then(async (saved) => {
-          await store.writeKinds({ ...scope, kinds, now: clock });
-          return saved;
-        });
+    ) => {
+      if (![...devices.values()].includes(name))
+        devices.set(await apple.pairIphone(deviceId(name), locale), name);
+      for (const kind of ["reminder", "approval", "run"] as const)
+        await store.setKind({ ...scope, kind, enabled: kinds.includes(kind), now: clock });
+    };
     const reminder = (id: string, classification: ProductMemoryRecord["dataClassification"]) => {
       memories.push({
         id: `memory-${id}`,
@@ -287,10 +271,13 @@ describe("[WP-3] web push dispatch", () => {
       approvals.push({
         id,
         ...scope,
+        revision: 1,
         runId: "run-approval",
         status: "pending",
         expiresAt,
         finalRisk: risk,
+        semanticSnapshotHash: `hash-${id}`,
+        recentAuthenticationRequired: false,
       } as unknown as ApprovalRequest);
     const rules = {
       write(
@@ -374,10 +361,25 @@ describe("[WP-3] web push dispatch", () => {
         }
       },
     };
+    const delivered = () => {
+      const database = openQualifiedDatabase(file);
+      try {
+        return database
+          .prepare(
+            `SELECT kind, devices, tag, source_key AS sourceKey FROM web_push_feedback
+             ORDER BY first_sent_at, source_key`,
+          )
+          .all() as { kind: string; devices: number; tag: string; sourceKey: string }[];
+      } finally {
+        database.close();
+      }
+    };
     return {
       store,
       rules,
-      sender,
+      delivered,
+      apns: apple.apns,
+      sent,
       presence,
       failures,
       approvals,
@@ -404,7 +406,7 @@ describe("[WP-3] web push dispatch", () => {
     context.finishRun("run-old", "completed", at(START, -60));
     const push = context.create();
     await push.tick();
-    expect(context.sender.requests).toEqual([]);
+    expect(context.sent()).toEqual([]);
 
     context.setClock(T0);
     context.reminder("r1", "private");
@@ -415,49 +417,42 @@ describe("[WP-3] web push dispatch", () => {
     await push.tick();
     await push.tick();
 
-    const sent = context.sender.notifications();
+    const sent = context.sent();
     expect(sent).toHaveLength(8);
-    expect(sent.every((message) => message.web_push === 8030)).toBe(true);
-    const phone = sent.filter(({ endpoint }) => endpoint.endsWith("/phone"));
-    expect(phone.map(({ notification }) => [notification["title"], notification["body"]])).toEqual([
-      ["等你审批 · 高风险", "查下周东京天气"],
-      ["Himawari 提醒", "text of memory-r1\n11/1周日 09:00"],
-      ["没有完成", "查下周东京天气"],
-      ["已完成", "查下周东京天气"],
-    ]);
-    expect(phone[1]?.notification).toMatchObject({
-      navigate: `${ORIGIN}/memory`,
-      lang: "zh-CN",
-      app_badge: "7",
+    const phone = sent.filter(({ device }) => device === "phone");
+    expect(
+      Object.fromEntries(phone.map(({ kind, title, body }) => [`${kind}:${title}`, body])),
+    ).toEqual({
+      "approval:等你审批 · 高风险": "查下周东京天气",
+      "reminder:Himawari 提醒": "text of memory-r1\n11/1周日 09:00",
+      "run:没有完成": "查下周东京天气",
+      "run:已完成": "查下周东京天气",
     });
-    expect(phone[0]?.notification["navigate"]).toBe(`${ORIGIN}/threads/thread-1`);
-    const laptop = sent.filter(({ endpoint }) => endpoint.endsWith("/laptop"));
-    expect(laptop.map(({ notification }) => notification["title"])).toEqual([
-      "Waiting for your approval · High risk",
-      "Himawari reminder",
-      "Didn't finish",
-      "Done",
-    ]);
-    const approvalRequest = context.sender.requests.find(({ payload }) =>
-      payload.includes("等你审批"),
-    );
-    expect(approvalRequest).toMatchObject({
-      urgency: "high",
-      ttlSeconds: 3_600,
-      topic: webPushTopic("approval:a1"),
+    const reminderAlert = phone.find(({ kind }) => kind === "reminder");
+    expect(reminderAlert).toMatchObject({ navigate: "/memory", badge: 7 });
+    expect(phone.find(({ kind }) => kind === "approval")).toMatchObject({
+      navigate: "/threads/thread-1",
+      interruptionLevel: "time-sensitive",
+      tag: webPushTopic("approval:a1"),
     });
     expect(webPushTopic("approval:a1")).toMatch(/^[A-Za-z0-9_-]{32}$/);
-    expect(context.sender.requests.find(({ payload }) => payload.includes("已完成"))?.urgency).toBe(
-      "normal",
-    );
+    expect(phone.find(({ title }) => title === "已完成")?.interruptionLevel).toBe("active");
+    const laptop = sent.filter(({ device }) => device === "laptop");
+    expect(laptop.map(({ title }) => title).sort()).toEqual([
+      "Didn't finish",
+      "Done",
+      "Himawari reminder",
+      "Waiting for your approval · High risk",
+    ]);
     expect(context.failures).toEqual([]);
-    const feedback = await context.store.listFeedback({ ...scope, sentFrom: START, limit: 50 });
     expect(
-      feedback.map(({ kind, devices, tag, sourceKey }) => [
-        kind,
-        devices,
-        tag === webPushTopic(sourceKey),
-      ]),
+      context
+        .delivered()
+        .map(({ kind, devices, tag, sourceKey }) => [
+          kind,
+          devices,
+          tag === webPushTopic(sourceKey),
+        ]),
     ).toEqual([
       ["approval", 2, true],
       ["reminder", 2, true],
@@ -468,9 +463,8 @@ describe("[WP-3] web push dispatch", () => {
     const restarted = context.create();
     context.setClock(at(T0, 30));
     await restarted.tick();
-    expect(context.sender.requests).toHaveLength(8);
+    expect(context.sent()).toHaveLength(8);
   });
-
   it("[ADR-0285] REVERSE: leaves a due reminder to the inbox when reminders go through her, and still pushes approvals", async () => {
     const context = await setup();
     await context.subscribe("phone", "zh-CN");
@@ -479,8 +473,7 @@ describe("[WP-3] web push dispatch", () => {
     context.reminder("r1", "private");
     context.approval("a1", "high");
     await push.tick();
-    const sent = context.sender.notifications();
-    expect(sent.map(({ notification }) => notification["title"])).toEqual(["等你审批 · 高风险"]);
+    expect(context.sent().map(({ title }) => title)).toEqual(["等你审批 · 高风险"]);
   });
 
   it("[HOME-count] sends no badge when the home count is unavailable or cannot be read, and reads it only when something is sent", async () => {
@@ -500,8 +493,8 @@ describe("[WP-3] web push dispatch", () => {
     await unavailable.tick();
     await unavailable.tick();
     expect(reads).toBe(1);
-    expect(context.sender.notifications()).toHaveLength(1);
-    expect("app_badge" in (context.sender.notifications()[0]?.notification ?? {})).toBe(false);
+    expect(context.sent()).toHaveLength(1);
+    expect(context.sent()[0]?.badge).toBeUndefined();
     expect(context.failures).toEqual([]);
 
     context.approval("a1", "high");
@@ -512,9 +505,9 @@ describe("[WP-3] web push dispatch", () => {
     });
     await broken.tick();
     await broken.tick();
-    const sent = context.sender.notifications();
+    const sent = context.sent();
     expect(sent).toHaveLength(2);
-    expect("app_badge" in (sent[1]?.notification ?? {})).toBe(false);
+    expect(sent[1]?.badge).toBeUndefined();
     expect(context.failures).toEqual([new Error("home count down")]);
   });
 
@@ -526,7 +519,7 @@ describe("[WP-3] web push dispatch", () => {
     context.setClock(T0);
     context.reminder("secret", "restricted");
     await push.tick();
-    expect(context.sender.notifications()[0]?.notification).toMatchObject({
+    expect(context.sent()[0]).toMatchObject({
       title: "Himawari リマインダー",
       body: "非公開のリマインダーがあります",
     });
@@ -538,7 +531,7 @@ describe("[WP-3] web push dispatch", () => {
     context.presence.beat("tab-1", false, at(T0, 41));
     context.setClock(at(T0, 50));
     await push.tick();
-    expect(context.sender.requests).toHaveLength(1);
+    expect(context.sent()).toHaveLength(1);
   });
 
   it("[WP-3] sends every device only the kinds the account turned on, and never later", async () => {
@@ -551,13 +544,11 @@ describe("[WP-3] web push dispatch", () => {
     context.approval("a-on", "low");
     context.finishRun("run-off", "completed", at(T0, -5));
     await push.tick();
-    expect(context.sender.notifications().map(({ notification }) => notification["title"])).toEqual(
-      ["等你审批 · 低风险"],
-    );
+    expect(context.sent().map(({ title }) => title)).toEqual(["等你审批 · 低风险"]);
     await context.subscribe("phone", "zh-CN", ["reminder", "approval", "run"]);
     context.setClock(at(T0, 30));
     await push.tick();
-    expect(context.sender.requests).toHaveLength(1);
+    expect(context.sent()).toHaveLength(1);
   });
 
   it("[WP-3] writes every device's notification in the language the account chose, not the one saved when the device subscribed", async () => {
@@ -568,9 +559,7 @@ describe("[WP-3] web push dispatch", () => {
     context.setClock(T0);
     context.approval("a1", "high");
     await push.tick();
-    expect(context.sender.notifications().map(({ notification }) => notification["title"])).toEqual(
-      ["承認待ち · 高リスク"],
-    );
+    expect(context.sent().map(({ title }) => title)).toEqual(["承認待ち · 高リスク"]);
   });
 
   it("[WP-3] sends nothing while every kind is off, and falls back to the device language when the account has none", async () => {
@@ -583,14 +572,12 @@ describe("[WP-3] web push dispatch", () => {
     context.approval("a-off", "low");
     context.finishRun("run-off", "completed", at(T0, -5));
     await push.tick();
-    expect(context.sender.requests).toEqual([]);
+    expect(context.sent()).toEqual([]);
     await context.subscribe("phone", "ja", ["approval"]);
     context.approval("a-on", "low");
     context.setClock(at(T0, 30));
     await push.tick();
-    expect(context.sender.notifications().map(({ notification }) => notification["title"])).toEqual(
-      ["承認待ち · 低リスク"],
-    );
+    expect(context.sent().map(({ title }) => title)).toEqual(["承認待ち · 低リスク"]);
   });
 
   it("[WP-3] expires work that was handled before it could be sent", async () => {
@@ -601,92 +588,20 @@ describe("[WP-3] web push dispatch", () => {
     context.setClock(T0);
     context.approval("a3", "medium");
     context.reminder("r3", "private");
-    context.sender.respond = () => ({ kind: "retry", code: "WEB_PUSH_HTTP_503" });
+    context.apns.respond = () => ({ status: 503, reason: "ServiceUnavailable" });
     await push.tick();
-    expect(context.sender.requests).toHaveLength(2);
+    expect(context.sent()).toHaveLength(2);
     context.approvals.splice(0);
     const [reminder] = context.reminders;
     if (reminder) context.reminders[0] = { ...reminder, status: "dismissed" };
-    context.sender.respond = () => ({ kind: "sent" });
+    context.apns.respond = () => ({ status: 200 });
     context.setClock(at(T0, 61));
     await push.tick();
     context.setClock(at(T0, 3_600));
     await push.tick();
-    expect(context.sender.requests).toHaveLength(2);
+    expect(context.sent()).toHaveLength(2);
   });
 
-  it("[WP-3] retries server errors after 1, 5 and 15 minutes and then gives up", async () => {
-    const context = await setup();
-    await context.subscribe("phone", "zh-CN");
-    const push = context.create();
-    await push.tick();
-    context.setClock(T0);
-    context.approval("a4", "high", at(T0, 7_200));
-    context.sender.respond = () => ({ kind: "retry", code: "WEB_PUSH_HTTP_503" });
-    for (const seconds of [0, 59, 60, 359, 360, 1_259, 1_260, 3_000]) {
-      context.setClock(at(T0, seconds));
-      await push.tick();
-    }
-    expect(context.sender.requests).toHaveLength(4);
-  });
-
-  it("[WP-3] waits for Retry-After, removes gone devices, pauses rejected ones until the next restart", async () => {
-    const context = await setup();
-    await context.subscribe("gone", "zh-CN");
-    await context.subscribe("limited", "zh-CN");
-    await context.subscribe("rejected", "zh-CN");
-    const push = context.create();
-    await push.tick();
-    context.setClock(T0);
-    context.approval("a5", "high");
-    context.sender.respond = ({ endpoint }) =>
-      endpoint.endsWith("/gone")
-        ? { kind: "gone", code: "WEB_PUSH_HTTP_410" }
-        : endpoint.endsWith("/limited")
-          ? { kind: "rate_limited", code: "WEB_PUSH_HTTP_429", retryAfterSeconds: 120 }
-          : { kind: "rejected", code: "WEB_PUSH_HTTP_403" };
-    await push.tick();
-    const subscriptions = await context.store.listSubscriptions(scope);
-    expect(subscriptions.map(({ id, state, failureCode }) => [id, state, failureCode])).toEqual([
-      ["limited", "active", null],
-      ["rejected", "paused", "WEB_PUSH_HTTP_403"],
-    ]);
-    context.sender.respond = () => ({ kind: "sent" });
-    context.setClock(at(T0, 119));
-    await push.tick();
-    expect(context.sender.requests).toHaveLength(3);
-    context.setClock(at(T0, 120));
-    await push.tick();
-    expect(context.sender.requests.map(({ endpoint }) => endpoint).at(-1)).toBe(
-      "https://push.example/limited",
-    );
-    expect(context.sender.requests).toHaveLength(4);
-
-    const restarted = context.create();
-    context.setClock(at(T0, 130));
-    context.approval("a6", "low");
-    await restarted.tick();
-    expect((await context.store.listSubscriptions(scope)).map(({ state }) => state)).toEqual([
-      "active",
-      "active",
-    ]);
-    expect(
-      context.sender.requests.slice(4).map(({ endpoint }) => endpoint.split("/").at(-1)),
-    ).toEqual(["limited", "rejected"]);
-  });
-
-  it("[WP-3] sends a test notification to one device without the presence rule", async () => {
-    const context = await setup();
-    const device = await context.subscribe("phone", "en");
-    context.presence.beat("tab", true, START);
-    const push = context.create();
-    expect(await push.sendTest(device.id)).toEqual({ kind: "sent" });
-    expect(context.sender.notifications()[0]?.notification).toMatchObject({
-      title: "Notifications are on",
-      navigate: `${ORIGIN}/`,
-    });
-    expect((await context.store.listSubscriptions(scope))[0]?.lastDeliveredAt).toBe(START);
-  });
   const NIGHT_JST = {
     type: "push_quiet_hours",
     summary: "夜里别提醒我",
@@ -722,7 +637,7 @@ describe("[WP-3] web push dispatch", () => {
     await push.tick();
     context.setClock(at(NIGHT, 3_000));
     await push.tick();
-    expect(context.sender.requests).toEqual([]);
+    expect(context.sent()).toEqual([]);
     expect(deferCalls).toHaveLength(1);
     expect(context.rules.outbox("run:")).toMatchObject({
       deferUntil: MORNING,
@@ -741,9 +656,9 @@ describe("[WP-3] web push dispatch", () => {
     await push.tick();
     await push.tick();
     expect(
-      context.sender
-        .notifications()
-        .map(({ notification }) => notification["title"])
+      context
+        .sent()
+        .map(({ title }) => title)
         .sort(),
     ).toEqual(["Done", "已完成"]);
     expect(context.failures).toEqual([]);
@@ -761,7 +676,7 @@ describe("[WP-3] web push dispatch", () => {
     context.setClock(NIGHT);
     context.finishRun("run-plain", "completed", at(NIGHT, -5));
     await push.tick();
-    expect(context.sender.requests).toHaveLength(1);
+    expect(context.sent()).toHaveLength(1);
     expect(context.rules.ledger()).toEqual([]);
 
     context.rules.write("owner:night", NIGHT_JST);
@@ -769,7 +684,7 @@ describe("[WP-3] web push dispatch", () => {
     context.finishRun("run-held", "failed", at(NIGHT, -4));
     context.setClock(at(NIGHT, 20));
     await push.tick();
-    const titles = context.sender.notifications().map(({ notification }) => notification["title"]);
+    const titles = context.sent().map(({ title }) => title);
     expect(titles).toEqual(["已完成", "等你审批 · 高风险"]);
     expect(context.rules.outbox("run:")).toBeDefined();
     expect(context.rules.ledger().map(({ subjectRef }) => subjectRef)).toEqual([
@@ -787,11 +702,11 @@ describe("[WP-3] web push dispatch", () => {
     await context.say("run-asked", "明天东京晴，最高 14 度，带件薄外套就行。");
     await push.tick();
     await push.tick();
-    expect(context.sender.notifications().map(({ notification }) => notification)).toEqual([
+    expect(context.sent()).toEqual([
       expect.objectContaining({
         title: "Himawari",
         body: "明天东京晴，最高 14 度，带件薄外套就行。",
-        navigate: `${ORIGIN}/threads/thread-1`,
+        navigate: "/threads/thread-1",
       }),
     ]);
     const key = await herWordsPushKey({ messageId: "assistant:run-asked:agent" });
@@ -817,7 +732,7 @@ describe("[WP-3] web push dispatch", () => {
     ).toBe(0);
     context.setClock(at(T0, 30));
     await push.tick();
-    expect(context.sender.requests).toHaveLength(1);
+    expect(context.sent()).toHaveLength(1);
     expect(context.failures).toEqual([]);
   });
 
@@ -848,9 +763,7 @@ describe("[WP-3] web push dispatch", () => {
     });
     await push.tick();
     await push.tick();
-    expect(context.sender.notifications().map(({ notification }) => notification["title"])).toEqual(
-      ["已完成"],
-    );
+    expect(context.sent().map(({ title }) => title)).toEqual(["已完成"]);
     expect(context.rules.outbox("said:7:message")).toBeDefined();
   });
 
@@ -865,7 +778,7 @@ describe("[WP-3] web push dispatch", () => {
     context.finishRun("run-answer-failed", "failed", at(T0, -5), "schedule", true);
     await push.tick();
     await push.tick();
-    expect(context.sender.notifications().map(({ notification }) => notification["body"])).toEqual([
+    expect(context.sent().map(({ body }) => body)).toEqual([
       "七天广西行程的 PDF 做好了，就在这条消息下面。",
     ]);
   });
@@ -905,9 +818,7 @@ describe("[WP-3] web push dispatch", () => {
     });
     await push.tick();
     await push.tick();
-    expect(context.sender.notifications().map(({ notification }) => notification["body"])).toEqual([
-      "这一条照常推。",
-    ]);
+    expect(context.sent().map(({ body }) => body)).toEqual(["这一条照常推。"]);
   });
 
   it("[SAID-1][I-129] REVERSE: only a reply holding a password or key keeps its words off the lock screen; health and identity words show", async () => {
@@ -934,9 +845,7 @@ describe("[WP-3] web push dispatch", () => {
     );
     await push.tick();
     await push.tick();
-    const bodies = context.sender
-      .notifications()
-      .map(({ notification }) => String(notification["body"]));
+    const bodies = context.sent().map(({ body }) => body);
     expect(bodies.toSorted()).toEqual(["你有一条私密消息", "你的护照号是 TK1234567。"].toSorted());
     expect(bodies.join("\n")).not.toContain("银行卡密码");
     expect(context.failures).toEqual([]);
@@ -978,8 +887,7 @@ describe("[WP-3] web push dispatch", () => {
     await context.say("run-fine", "这一条照常推。");
     await push.tick();
     await push.tick();
-    const bodies = () =>
-      context.sender.notifications().map(({ notification }) => notification["body"]);
+    const bodies = () => context.sent().map(({ body }) => body);
     expect(bodies()).toEqual(["这一条照常推。"]);
     const brokenId = webPushTopic(
       await herWordsPushKey({ messageId: "assistant:run-broken:agent" }),
@@ -1012,14 +920,12 @@ describe("[WP-3] web push dispatch", () => {
     await push.tick();
     context.setClock(at(NIGHT, 3_000));
     await push.tick();
-    expect(context.sender.requests).toEqual([]);
+    expect(context.sent()).toEqual([]);
     expect(context.rules.outbox("said:")).toMatchObject({ deferUntil: MORNING });
     context.setClock(MORNING);
     await push.tick();
     await push.tick();
-    expect(context.sender.notifications().map(({ notification }) => notification["body"])).toEqual([
-      "机票改好了，明早 9 点那班。",
-    ]);
+    expect(context.sent().map(({ body }) => body)).toEqual(["机票改好了，明早 9 点那班。"]);
   });
 
   it("[SAID-2] holds her reply under a quiet-hours rule stored before her words existed, because her reply replaced the task result push", async () => {
@@ -1039,7 +945,7 @@ describe("[WP-3] web push dispatch", () => {
     context.finishRun("run-night-stored", "completed", at(NIGHT, -5));
     await context.say("run-night-stored", "明天的会改到下午了。");
     await push.tick();
-    expect(context.sender.requests).toEqual([]);
+    expect(context.sent()).toEqual([]);
     expect(context.rules.outbox("said:")).toMatchObject({ deferUntil: MORNING });
   });
 
@@ -1063,9 +969,7 @@ describe("[WP-3] web push dispatch", () => {
     context.finishRun("run-night-open", "completed", at(NIGHT, -5));
     await context.say("run-night-open", "已经帮你订好了。");
     await push.tick();
-    expect(context.sender.notifications().map(({ notification }) => notification["body"])).toEqual([
-      "已经帮你订好了。",
-    ]);
+    expect(context.sent().map(({ body }) => body)).toEqual(["已经帮你订好了。"]);
     expect(context.rules.ledger()).toEqual([]);
   });
 
@@ -1087,7 +991,7 @@ describe("[WP-3] web push dispatch", () => {
     context.presence.beat("device:iphone", false, at(NIGHT, 10));
     context.setClock(MORNING);
     await push.tick();
-    expect(context.sender.requests).toEqual([]);
+    expect(context.sent()).toEqual([]);
     expect(context.rules.ledger()).toEqual([]);
   });
 
@@ -1112,7 +1016,7 @@ describe("[WP-3] web push dispatch", () => {
     await push.tick();
     expect(context.rules.outbox("run:")?.deferUntil).toBeNull();
     expect(context.rules.ledger()).toEqual([]);
-    expect(context.sender.requests).toHaveLength(1);
+    expect(context.sent()).toHaveLength(1);
     expect(reported).toEqual([expect.stringMatching(/^run:/)]);
     expect(context.failures).toEqual([]);
   });
@@ -1138,7 +1042,7 @@ describe("[WP-3] web push dispatch", () => {
     await push.tick();
     expect(reads).toBe(1);
     expect(context.rules.ledger()).toHaveLength(2);
-    expect(context.sender.requests).toEqual([]);
+    expect(context.sent()).toEqual([]);
   });
 
   it("[HR-4] releases held pushes at once when the rule is withdrawn", async () => {
@@ -1154,12 +1058,12 @@ describe("[WP-3] web push dispatch", () => {
     context.setClock(NIGHT);
     context.finishRun("run-night", "completed", at(NIGHT, -5));
     await push.tick();
-    expect(context.sender.requests).toEqual([]);
+    expect(context.sent()).toEqual([]);
     context.setClock(at(NIGHT, 600));
     context.rules.write("owner:night", NIGHT_JST, "retired");
     expect(context.rules.outbox("run:")?.deferUntil).toBeNull();
     await push.tick();
-    expect(context.sender.requests).toHaveLength(1);
+    expect(context.sent()).toHaveLength(1);
   });
 
   it("[HR-4] REVERSE: a rule withdrawn between reading and deferring leaves no stale hold, and the push goes out next round", async () => {
@@ -1183,10 +1087,10 @@ describe("[WP-3] web push dispatch", () => {
     await push.tick();
     expect(context.rules.outbox("run:")?.deferUntil).toBeNull();
     expect(context.rules.ledger()).toEqual([]);
-    expect(context.sender.requests).toEqual([]);
+    expect(context.sent()).toEqual([]);
     withdraw = false;
     await push.tick();
-    expect(context.sender.requests).toHaveLength(1);
+    expect(context.sent()).toHaveLength(1);
   });
 
   it("[HR-4] sends a device that subscribed during the hold only when the hold ends", async () => {
@@ -1205,12 +1109,10 @@ describe("[WP-3] web push dispatch", () => {
     context.setClock(at(NIGHT, 600));
     await context.subscribe("tablet", "en");
     await push.tick();
-    expect(context.sender.requests).toEqual([]);
+    expect(context.sent()).toEqual([]);
     context.setClock(MORNING);
     await push.tick();
-    expect(context.sender.notifications().map(({ endpoint }) => endpoint.split("/").pop())).toEqual(
-      ["phone", "tablet"],
-    );
+    expect(context.sent().map(({ device }) => device)).toEqual(["phone", "tablet"]);
   });
 
   it("[HR-4] lets the owner's own reminder be held only when the rule names it, and keeps the held reminder alive past its six hours", async () => {
@@ -1227,7 +1129,7 @@ describe("[WP-3] web push dispatch", () => {
     context.reminder("r-night", "private");
     context.reminders[0] = { ...context.reminders[0], remindAt: NIGHT } as MemoryReminder;
     await push.tick();
-    expect(context.sender.requests).toHaveLength(1);
+    expect(context.sent()).toHaveLength(1);
 
     context.rules.write("owner:night", {
       ...NIGHT_JST,
@@ -1237,7 +1139,7 @@ describe("[WP-3] web push dispatch", () => {
     context.reminders[1] = { ...context.reminders[1], remindAt: at(NIGHT, 60) } as MemoryReminder;
     context.setClock(at(NIGHT, 120));
     await push.tick();
-    expect(context.sender.requests).toHaveLength(1);
+    expect(context.sent()).toHaveLength(1);
     const held = context.rules.outbox("reminder:", true);
     expect(held?.deferUntil).toBe(MORNING);
     expect(Date.parse(held?.expiresAt ?? "")).toBeGreaterThanOrEqual(
@@ -1245,7 +1147,7 @@ describe("[WP-3] web push dispatch", () => {
     );
     context.setClock(MORNING);
     await push.tick();
-    expect(context.sender.requests).toHaveLength(2);
+    expect(context.sent()).toHaveLength(2);
   });
 
   it("[HR-4] holds a push for a rule that needs review exactly as for an active one, and lengthens its life", async () => {
@@ -1267,7 +1169,7 @@ describe("[WP-3] web push dispatch", () => {
       Date.parse(MORNING) + 3_600_000,
     );
     expect(context.rules.ledger()).toHaveLength(1);
-    expect(context.sender.requests).toEqual([]);
+    expect(context.sent()).toEqual([]);
   });
 
   it("[HR-4] REVERSE: a rule store that fails never stops pushes, and the failure is reported", async () => {
@@ -1286,7 +1188,7 @@ describe("[WP-3] web push dispatch", () => {
     context.setClock(NIGHT);
     context.finishRun("run-night", "completed", at(NIGHT, -5));
     await push.tick();
-    expect(context.sender.requests).toHaveLength(1);
+    expect(context.sent()).toHaveLength(1);
     expect(reported).toHaveLength(1);
     expect(context.failures).toEqual([]);
   });

@@ -22,7 +22,6 @@ import {
   type RunExecutionSource,
   type RunLifecyclePort,
   type RunModelSelection,
-  RunStateCommitCoordinator,
   type RuntimeEvent,
   SessionTraceRecorder,
   ThreadCommandService,
@@ -58,6 +57,7 @@ import {
   SqliteGovernedDeletionAdapter,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   BrowserTextPayloadReader,
   EnvelopePayloadProtector,
@@ -77,7 +77,6 @@ import type { MemoryWorkRequest } from "../../apps/agent-service/src/production-
 import { ProductionRecallCitations } from "../../apps/agent-service/src/production-recall-citations.js";
 import { ProductionRunDispatcher } from "../../apps/agent-service/src/production-run-dispatcher.js";
 import { createProductionRunReconciler } from "../../apps/agent-service/src/production-run-reconciler.js";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", (execution) => {
@@ -419,7 +418,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           memoryLimit: 10,
         }));
         const inputService = new RunExecutionInputService({
-          maximumRunDurationMs: 1000,
+          roundMs: 1000,
           source: setup.repository.runExecutionSource(ownerId, agentId),
           artifacts: setup.repository.runPayloadArtifactPort(ownerId, agentId, {
             product: authority,
@@ -523,12 +522,9 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
             "reconciling_external_result",
           );
         vi.useRealTimers();
-        expect(originalInput.executionDeadlineAt).toBe(
-          new Date(Date.parse(initialTime) + 1000).toISOString(),
-        );
-        expect(Date.parse(clock.now())).toBeLessThan(
-          Date.parse(originalInput.executionDeadlineAt ?? ""),
-        );
+        expect(originalInput.roundMs).toBe(1000);
+        const roundEnds = Date.parse(initialTime) + 1000;
+        expect(Date.parse(clock.now())).toBeLessThan(roundEnds);
         await dispatch.release({
           runId: setup.runId,
           expectedLeaseRevision: originalLease.revision,
@@ -540,9 +536,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           .listMessages(ownerId, agentId, source.threadId, 0, 20);
         expect(before.filter((message) => message.role === "agent")).toHaveLength(0);
         clock.set(new Date(Date.parse(initialTime) + 2000).toISOString());
-        expect(Date.parse(clock.now())).toBeGreaterThan(
-          Date.parse(originalInput.executionDeadlineAt ?? ""),
-        );
+        expect(Date.parse(clock.now())).toBeGreaterThan(roundEnds);
         stopRun.mockResolvedValue({ released: true });
         expect(await dispatch.listClaimable({ now: clock.now(), limit: 10 })).toEqual([
           expect.objectContaining({ runId: setup.runId, action: "deliver_completed" }),
@@ -655,11 +649,12 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     const wrapDispatch = (dispatch: RunDispatchPort): RunDispatchPort => ({
       listClaimable: async (input) => {
         const candidates = await dispatch.listClaimable(input);
-        listed += 1;
+        if (input.needsRoom) listed += 1;
         if (listed === 2) releaseLists();
         await listsReady;
         return candidates;
       },
+      listSetAside: (input) => dispatch.listSetAside(input),
       listReconciliationRequired: (input) => dispatch.listReconciliationRequired(input),
       claim: (input) => dispatch.claim(input),
       renew: (input) => dispatch.renew(input),
@@ -1939,9 +1934,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       revision: 1,
       run: { id: runId, ownerId, agentId, status: "accepted" },
     });
-    await expect(
-      new RunStateCommitCoordinator(repository, clock).readRun(runId),
-    ).resolves.toBeUndefined();
   });
 
   function transition(
@@ -2190,55 +2182,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     await expect(runs.transitionRun(input)).resolves.toEqual({ ...result, replayed: true });
   });
 
-  it("prevents creating a second product-state truth for an admitted relational Run", async () => {
-    const { repository, runId } = await fixture();
-    const stored = await repository.runLifecycle(ownerId, agentId, authority).readRun(runId);
-    if (!stored) throw new Error("Missing relational Run");
-    const legacy = new RunStateCommitCoordinator(repository, clock);
-    await expect(
-      legacy.admitRun({
-        run: stored.run,
-        authority: lease,
-        idempotencyKey: createIdempotencyKey("legacy-duplicate"),
-        commandFingerprint: "legacy-duplicate",
-        payloadRef: "payload-run-lifecycle",
-      }),
-    ).rejects.toThrow("cannot also be stored");
-    await expect(legacy.readRun(runId)).resolves.toBeUndefined();
-  });
-
-  it("rejects Thread admission when the requested Run already belongs to product state", async () => {
-    const { repository, runId, commands, admitted } = await fixture();
-    const stored = await repository.runLifecycle(ownerId, agentId, authority).readRun(runId);
-    if (!stored) throw new Error("Missing relational Run");
-    const duplicateId = createRunId("run-existing-reference");
-    await new RunStateCommitCoordinator(repository, clock).admitRun({
-      run: { ...stored.run, id: duplicateId },
-      authority: lease,
-      idempotencyKey: createIdempotencyKey("existing-reference"),
-      commandFingerprint: "existing-reference",
-      payloadRef: "payload-run-lifecycle",
-    });
-    await expect(
-      commands.admitOwnerMessage({
-        ownerId,
-        agentId,
-        runId: duplicateId,
-        threadId: admitted.thread.id,
-        expectedThreadRevision: admitted.thread.revision,
-        sessionId: stored.run.sessionId,
-        idempotencyKey: "duplicate-thread-submit",
-        contentRef: "payload-run-lifecycle",
-        sourceProofRef: "proof:owner",
-        dataClassification: "private",
-        resultRef: "payload-run-lifecycle",
-      }),
-    ).rejects.toThrow("cannot duplicate a product-state Run");
-    await expect(
-      repository.runLifecycle(ownerId, agentId, authority).readRun(duplicateId),
-    ).resolves.toBeUndefined();
-  });
-
   it("lets the existing RunCoordinator cancel the admitted relational Run with a durable checkpoint", async () => {
     const { repository, runId } = await fixture();
     const adapters = createReferenceAdapterSet({ clock });
@@ -2452,7 +2395,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       memoryLimit: 10,
     }));
     const options = {
-      maximumRunDurationMs: 60_000,
+      roundMs: 60_000,
       source: setup.repository.runExecutionSource(ownerId, agentId),
       artifacts: setup.repository.runPayloadArtifactPort(ownerId, agentId, {
         product: authority,
@@ -2479,20 +2422,11 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       policy: changedPolicy,
     }).create({ candidate, lease: held });
     expect(restored).toEqual(original);
-    const laterClock = { now: () => new Date(Date.parse(clock.now()) + 1000).toISOString() };
-    const larger = await new RunExecutionInputService({
-      ...options,
-      clock: laterClock,
-      maximumRunDurationMs: 120_000,
-    }).create({ candidate, lease: held });
-    expect(larger.executionDeadlineAt).toBe(original.executionDeadlineAt);
-    const tighter = await new RunExecutionInputService({
-      ...options,
-      maximumRunDurationMs: 30_000,
-    }).create({ candidate, lease: held });
-    expect(tighter.executionDeadlineAt).toBe(
-      new Date(Date.parse(clock.now()) + 30_000).toISOString(),
-    );
+    const longer = await new RunExecutionInputService({ ...options, roundMs: 120_000 }).create({
+      candidate,
+      lease: held,
+    });
+    expect([original.roundMs, longer.roundMs]).toEqual([60_000, 120_000]);
     const legacyProtector = {
       ...setup.protector,
       protect: setup.protector.protect.bind(setup.protector),
@@ -2530,6 +2464,48 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       { runId: setup.runId, contentRef: "payload-final-answer", status: "committed" },
     ]);
   });
+
+  it.each([true, false])(
+    "[ADR-0369] keeps what a run without progress said it got to, only when it said something (said=%s)",
+    async (said) => {
+      const setup = await executionFixture();
+      const runtime: AgentRuntimePort = {
+        async *run() {
+          yield {
+            type: "runtime.failed" as const,
+            runId: setup.runId,
+            errorCode: "PI_TOOL_LOOP_DETECTED",
+            occurredAt: clock.now(),
+            ...(said ? { stoppedAnswerRef: "payload-final-answer" } : {}),
+          };
+        },
+        async cancel() {},
+      };
+      const coordinator = new RunCoordinator({
+        clock,
+        runs: setup.runs,
+        checkpoints: setup.checkpoints,
+        context: setup.context,
+        runtime,
+        trace: setup.trace,
+      });
+      expect((await coordinator.execute(setup.input)).run.run.status).toBe("failed");
+      const detail = await setup.repository.threadRepository().readDetailSnapshot({
+        ownerId,
+        agentId,
+        threadId: setup.admitted.thread.id,
+        afterSequence: 0,
+        limit: 100,
+      });
+      expect(
+        detail?.messages
+          .filter(({ role }) => role === "agent")
+          .map(({ runId, contentRef, status }) => ({ runId, contentRef, status })),
+      ).toEqual(
+        said ? [{ runId: setup.runId, contentRef: "payload-final-answer", status: "partial" }] : [],
+      );
+    },
+  );
 
   it.each([
     { unknown: false, denied: false },
@@ -4507,6 +4483,59 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         ),
       ).rejects.toThrow("RUN_EXPIRY_INPUT_INVALID");
       await expect(expiry(liveSource((source) => source))(candidate)).resolves.toBe(true);
+      expect(await f.runs.readRun(target.runId)).toMatchObject({ run: { status: "failed" } });
+    } finally {
+      await f.dispose();
+    }
+  });
+
+  it("[ADR-0369] gives a run interrupted long after its first round a whole round to recover before failing it", async () => {
+    const f = await unknownToolFixture();
+    try {
+      const { createProductionRunExpiry } = await import(
+        "../../apps/agent-service/src/production-run-expiry.ts"
+      );
+      const target = await f.addUnknown();
+      const stored = await f.runs.readRun(target.runId);
+      if (!stored) throw new Error("D3_RUN_MISSING");
+      const interruptedAt = new Date(Date.parse(target.deadlineAt) + 3_600_000).toISOString();
+      const db = openQualifiedDatabase(f.databasePath);
+      try {
+        db.prepare(
+          `UPDATE run_coordination_checkpoints
+           SET diagnostic_code='RUNTIME_ATTEMPT_INTERRUPTED',updated_at=? WHERE run_id=?`,
+        ).run(interruptedAt, target.runId);
+      } finally {
+        db.close();
+      }
+      const settle = createProductionRunExpiry({
+        repository: f.repository,
+        protector: f.protector,
+        clock,
+        ids: createReferenceAdapterSet({ clock }).ids,
+        scope: [ownerId, agentId, authority, lease, "round-expiry"],
+        executionLeaseDurationMs: 30_000,
+      });
+      const candidate = {
+        ownerId,
+        agentId,
+        runId: target.runId,
+        sessionId: stored.run.sessionId,
+        triggerId: stored.run.triggerId,
+        threadId: target.threadId,
+        runRevision: stored.revision,
+        runStatus: stored.run.status,
+        checkpointPhase: "reconciling_external_result" as const,
+        leaseRevision: (f.readback(target).lease as { revision: number }).revision,
+        action: "reconcile" as const,
+      };
+      clock.set(new Date(Date.parse(interruptedAt) + 1000).toISOString());
+      await expect(settle(candidate)).resolves.toBe(false);
+      expect(await f.runs.readRun(target.runId)).toMatchObject({
+        run: { status: "reconciling_external_result" },
+      });
+      clock.set(new Date(Date.parse(interruptedAt) + 60_000).toISOString());
+      await expect(settle(candidate)).resolves.toBe(true);
       expect(await f.runs.readRun(target.runId)).toMatchObject({ run: { status: "failed" } });
     } finally {
       await f.dispose();

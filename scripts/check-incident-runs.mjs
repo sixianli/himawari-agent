@@ -11,6 +11,8 @@ import {
   readAmendments,
   readIncidentsAt,
 } from "./check-incident-gates.mjs";
+import { githubReader } from "./github-reader.mjs";
+import { pullRequestBase } from "./pull-request-base.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const RUN_RULE_FILE = "scripts/check-incident-runs.mjs";
@@ -105,37 +107,8 @@ function retryDelays() {
   return configured.split(",").map((value) => Number.parseInt(value, 10));
 }
 
-const pause = (ms) => new Promise((done) => setTimeout(done, ms));
-
-export async function getJson(api, token, route, delays = retryDelays()) {
-  for (let attempt = 0; ; attempt += 1) {
-    const last = attempt >= delays.length;
-    let response;
-    try {
-      response = await fetch(`${api}${route}`, {
-        headers: {
-          accept: "application/vnd.github+json",
-          "x-github-api-version": "2022-11-28",
-          ...(token ? { authorization: `Bearer ${token}` } : {}),
-        },
-      });
-    } catch (error) {
-      if (last)
-        throw new Error(
-          `INCIDENT_RUNS_UNAVAILABLE ${route} error=${error.cause?.code ?? error.message} attempts=${attempt + 1}`,
-        );
-      await pause(delays[attempt]);
-      continue;
-    }
-    if (response.ok) return response.json();
-    if (response.status < 500 || last)
-      throw new Error(
-        `INCIDENT_RUNS_UNAVAILABLE ${route} status=${response.status} attempts=${attempt + 1}`,
-      );
-    await response.body?.cancel();
-    await pause(delays[attempt]);
-  }
-}
+export const getJson = (api, token, route, delays = retryDelays()) =>
+  githubReader({ api, tokens: [token], code: "INCIDENT_RUNS", networkWaits: delays })(route);
 
 export async function failedRuns({ api, token, repository, since }) {
   const repo = await getJson(api, token, `/repos/${repository}`);
@@ -258,9 +231,11 @@ export function touchesScope(changed, scope) {
 export function changedFiles(root, eventPath) {
   if (!eventPath || !existsSync(eventPath)) return undefined;
   const pull = JSON.parse(readFileSync(eventPath, "utf8")).pull_request;
-  const base = pull?.base?.sha;
-  if (!/^[0-9a-f]{40}$/.test(base ?? "")) return undefined;
+  const recorded = pull?.base?.sha;
+  if (!/^[0-9a-f]{40}$/.test(recorded ?? "")) return undefined;
   const tip = /^[0-9a-f]{40}$/.test(pull?.head?.sha ?? "") ? pull.head.sha : "HEAD";
+  const base = pullRequestBase(root, { baseSha: recorded, headSha: tip });
+  if (base === null) return undefined;
   return git(root, ["diff", "--name-only", `${base}...${tip}`])
     .split("\n")
     .filter(Boolean);
@@ -284,7 +259,35 @@ export function withMainCounts(root, incidents) {
   return [...merged.values()];
 }
 
-export async function openPullClaims({ api, token, repository }) {
+function messagesInClone(root, { head, base }) {
+  if (!root || !/^[0-9a-f]{40}$/.test(head?.sha ?? "") || !base?.ref) return undefined;
+  try {
+    if (git(root, ["rev-parse", "--is-shallow-repository"]).trim() === "true") return undefined;
+    return git(root, [
+      "log",
+      "--format=%B%x1e",
+      `refs/remotes/origin/${base.ref}..${head.sha}`,
+      "--",
+    ]).split("\x1e");
+  } catch {
+    return undefined;
+  }
+}
+
+async function messagesOnGithub({ api, token, repository, number }) {
+  const messages = [];
+  for (let page = 1; ; page += 1) {
+    const commits = await getJson(
+      api,
+      token,
+      `/repos/${repository}/pulls/${number}/commits?per_page=${PAGE_SIZE}&page=${page}`,
+    );
+    messages.push(...commits.map(({ commit }) => commit?.message ?? ""));
+    if (commits.length < PAGE_SIZE) return messages;
+  }
+}
+
+export async function openPullClaims({ api, token, repository, root }) {
   const owned = new Map();
   for (let page = 1; ; page += 1) {
     const pulls = await getJson(
@@ -292,18 +295,14 @@ export async function openPullClaims({ api, token, repository }) {
       token,
       `/repos/${repository}/pulls?state=open&per_page=${PAGE_SIZE}&page=${page}`,
     );
-    for (const pull of pulls)
-      for (let commitPage = 1; ; commitPage += 1) {
-        const commits = await getJson(
-          api,
-          token,
-          `/repos/${repository}/pulls/${pull.number}/commits?per_page=${PAGE_SIZE}&page=${commitPage}`,
-        );
-        for (const commit of commits)
-          for (const { run, incident } of readRunClaims(commit.commit?.message ?? "").claims)
-            if (!owned.has(run)) owned.set(run, { incident, pull: pull.number });
-        if (commits.length < PAGE_SIZE) break;
-      }
+    for (const pull of pulls) {
+      const messages =
+        messagesInClone(root, pull) ??
+        (await messagesOnGithub({ api, token, repository, number: pull.number }));
+      for (const message of messages)
+        for (const { run, incident } of readRunClaims(message).claims)
+          if (!owned.has(run)) owned.set(run, { incident, pull: pull.number });
+    }
     if (pulls.length < PAGE_SIZE) break;
   }
   return owned;
@@ -415,7 +414,7 @@ export async function checkIncidentRuns({
   let pending = new Map();
   if (runs.some(blocking(perWorkflow(pending))))
     try {
-      pending = await openPullClaims({ api, token, repository });
+      pending = await openPullClaims({ api, token, repository, root });
     } catch (error) {
       return { errors: [...history.errors, error.message], notices: [] };
     }

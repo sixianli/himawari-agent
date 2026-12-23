@@ -143,6 +143,66 @@ export const CHAT_MEMORY_CHANGE_REMOVED = templatePrompt({
   ],
 });
 
+export const BACKGROUND_JOBS_HEADER = fixedPrompt({
+  id: "chat.turn.background-jobs-header",
+  purpose: "还在后台做的事的清单开头：说明它们自己会做完，别重做（ADR 0395 决定 5）",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "下面几件事让到了后台，自己接着做，做完结果会自己回到这个对话里。别重做，也别当成没做成；上文里它们没有结果的那一步，正在后台继续。用户问起时照这里说。",
+});
+
+export const BACKGROUND_JOB_WORKING = templatePrompt({
+  id: "chat.turn.background-job-working",
+  purpose: "后台清单里还在做的一件",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("- 还在做："), slot("question")],
+});
+
+export const BACKGROUND_JOB_WAITING = templatePrompt({
+  id: "chat.turn.background-job-waiting",
+  purpose: "后台清单里停下来等用户同意的一件",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("- 停在等用户同意那一步："), slot("question")],
+});
+
+export const BACKGROUND_JOB_FAILED = templatePrompt({
+  id: "chat.turn.background-job-failed",
+  purpose: "后台清单里没做成的一件",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("- 没做成，已经停了："), slot("question")],
+});
+
+export const BACKGROUND_JOB_WITHOUT_QUESTION = fixedPrompt({
+  id: "chat.turn.background-job-without-question",
+  purpose: "后台那件不是用户一句话引起的时候，代替原话的说法",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "（自动来的事，例如邮件或到点的提醒，不是用户说的话）",
+});
+
+export const BACKGROUND_JOB_RESULT = templatePrompt({
+  id: "chat.background-job-result",
+  purpose: "让到后台的事做完以后，把结果和用户当时的原话加在历史最后（ADR 0395 决定 7）",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  segments: [
+    text("<background_result>用户当时说："),
+    slot("question"),
+    text("\n这件事让到后台做，后来做完了，你已经把下面的结果告诉用户：\n"),
+    slot("result"),
+    text("</background_result>"),
+  ],
+});
+
 export const CHAT_TURN_ABORTED = fixedPrompt({
   id: "chat.turn-aborted",
   purpose: "上一轮被主人打断时追加的说明",
@@ -177,6 +237,49 @@ export const CHAT_TOOL_LOOP_REJECTED = fixedPrompt({
   layer: "tool-result",
   output: "free-text",
   text: "工具未执行：这一轮的工具调用因为反复调用没有进展已经停止。不要再调用工具，直接总结已经确认的结果。",
+});
+
+export const CHAT_ROUND_FINISHED = templatePrompt({
+  id: "chat.round-finished",
+  purpose: "一件事做过一轮时限、程序让它接着做时，在工具结果后面追加的一条说明",
+  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  segments: [
+    text("已经连续做了大约 "),
+    slot("minutes"),
+    text(" 分钟，花了大约 "),
+    slot("spent"),
+    text(
+      " 美元。不会因为时间长掐断你，接着往下做，不用专门回应这条说明。只有一种情况要停：换过几种不同的办法都没有进展。那就不再试，直接在回答里写清做到哪、还差什么、卡在哪。",
+    ),
+  ],
+});
+
+export const CHAT_ROUND_SPEND_LIMIT = templatePrompt({
+  id: "chat.round-spend-limit",
+  purpose: "一件事花到上限时，在工具结果后面追加的一条说明",
+  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  segments: [
+    text("花到上限了：已经花了大约 "),
+    slot("spent"),
+    text(" 美元，上限 "),
+    slot("budget"),
+    text(
+      " 美元。不要再调用工具，再调用不会执行。现在收尾，在回答里写清做到哪、还差什么、花了多少，不要说整件事已经做完。",
+    ),
+  ],
+});
+
+export const CHAT_ROUND_TOOL_REFUSED = fixedPrompt({
+  id: "chat.round-tool-refused",
+  purpose: "花到上限以后，模型再调用工具时返回的固定工具结果",
+  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "工具未执行：这件事已经花到上限。不要再调用工具，直接在回答里写清做到哪、还差什么。",
 });
 
 export const TOOL_BUILTIN_READ = fixedPrompt({
@@ -412,6 +515,20 @@ export const RECALLED_CONVERSATIONS_CLEARED = templatePrompt({
   ],
 });
 
+export const RECALLED_LINES_ALREADY_ATTACHED = templatePrompt({
+  id: "runtime.recalled-lines-already-attached.note",
+  purpose:
+    "自动找回的以前对话里，有几句前面几轮已经附过、还留在上下文里时，用这一行代替原话：写明在同一个对话的哪一段里（ADR 0361 决定 1）",
+  usedBy: ["packages/runtime-pi/src/turn-material.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("[这里的原话前面已经附过，在同一对话编号的“序号 "),
+    slot("sequence"),
+    text("”那段，不再重复]"),
+  ],
+});
+
 export const TOOL_RESULT_RECALL = fixedPrompt({
   id: "tools.tool-result-recall",
   purpose: "tool_result_get 工具的描述：按占位里的编号取回已清理的工具结果原文，太长的按段取",
@@ -508,6 +625,15 @@ export const TOOL_SEARCH_LOADED = fixedPrompt({
   layer: "tool-result",
   output: "free-text",
   text: "已加载下面这些工具，从你的下一步起可以直接调用：",
+});
+
+export const TOOL_SEARCH_LOADED_ON_CALL = fixedPrompt({
+  id: "tools.result.tool-search.loaded-on-call",
+  purpose: "模型没先搜就直接叫了按需加载的工具时的结果：程序当场替它加载，让它下一步带参数再叫",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "这个工具刚才还没有加载，所以这一次没有执行。现在已经加载好了：看清它的参数，下一步直接再调用一次，不用搜。",
 });
 
 export const TOOL_SEARCH_NONE = fixedPrompt({

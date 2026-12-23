@@ -149,9 +149,18 @@ enum DemoApp {
         return onScreen(element, in: app)
     }
 
+    static func blankSide(of transcript: XCUIElement, atHeight height: CGFloat) -> XCUICoordinate {
+        transcript.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: height)).withOffset(CGVector(dx: -8, dy: 0))
+    }
+
     static func drag(_ app: XCUIApplication, contentUp: Bool) {
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: contentUp ? 0.7 : 0.3))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: contentUp ? 0.3 : 0.7))
+        let transcript = app.collectionViews["chat.transcript"].firstMatch
+        let chatIsOnTop = transcript.exists && transcript.isHittable
+        func point(_ height: CGFloat) -> XCUICoordinate {
+            chatIsOnTop ? blankSide(of: transcript, atHeight: height) : app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: height))
+        }
+        let start = point(contentUp ? 0.7 : 0.3)
+        let end = point(contentUp ? 0.3 : 0.7)
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
     }
 

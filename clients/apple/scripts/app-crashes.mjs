@@ -9,17 +9,22 @@ const appBundle = "win.siyi.himawari.app";
 const testRunnerBundle = `${appBundle}.uitests`;
 const crashType = "309";
 const framesShown = 12;
+const unitTestHost = "xctest";
+const unitTestImage = /^Himawari\w*Tests$/u;
 
 const within = (bundle, parent) => bundle === parent || bundle.startsWith(`${parent}.`);
 
-export function readCrash(text) {
+export function readCrash(text, { unitTests = false } = {}) {
   const firstLine = text.indexOf("\n");
   if (firstLine < 0) return null;
   const header = JSON.parse(text.slice(0, firstLine));
   const bundle = header.bundleID ?? "";
   if (header.bug_type !== crashType) return null;
-  if (!within(bundle, appBundle) || within(bundle, testRunnerBundle)) return null;
+  if (unitTests && header.app_name !== unitTestHost) return null;
+  if (!unitTests && (!within(bundle, appBundle) || within(bundle, testRunnerBundle))) return null;
   const body = JSON.parse(text.slice(firstLine + 1));
+  if (unitTests && !(body.usedImages ?? []).some(({ name }) => unitTestImage.test(name ?? "")))
+    return null;
   const frames = (thread) =>
     (thread.frames ?? []).map((frame) => ({
       image: body.usedImages?.[frame.imageIndex]?.name ?? "?",
@@ -66,14 +71,14 @@ export function describeCrash(file, crash) {
   return lines;
 }
 
-export function findCrashes(directory, since = 0) {
+export function findCrashes(directory, since = 0, options = {}) {
   if (!existsSync(directory)) return [];
   return readdirSync(directory)
     .filter((name) => name.endsWith(".ips"))
     .sort()
     .flatMap((name) => {
       const file = path.join(directory, name);
-      const crash = readCrash(readFileSync(file, "utf8"));
+      const crash = readCrash(readFileSync(file, "utf8"), options);
       return crash && Date.parse(crash.at) >= since ? [{ file, crash }] : [];
     });
 }
@@ -88,11 +93,12 @@ async function main() {
       out: { type: "string" },
       since: { type: "string" },
       wait: { type: "string", default: "0" },
+      "unit-tests": { type: "boolean", default: false },
     },
   });
   if (!values.out) {
     console.error(
-      "APP_CRASHES_USAGE app-crashes.mjs --out <产物目录> [--since <测试开始时间>] [--wait <最多等几秒报告写完>]",
+      "APP_CRASHES_USAGE app-crashes.mjs --out <产物目录> [--since <测试开始时间>] [--wait <最多等几秒报告写完>] [--unit-tests]",
     );
     return 2;
   }
@@ -102,10 +108,11 @@ async function main() {
     return 2;
   }
   const deadline = Date.now() + Number(values.wait) * 1000;
-  let crashes = findCrashes(values.reports, since);
+  const options = { unitTests: values["unit-tests"] };
+  let crashes = findCrashes(values.reports, since, options);
   while (crashes.length === 0 && Date.now() < deadline) {
     await pause(1000);
-    crashes = findCrashes(values.reports, since);
+    crashes = findCrashes(values.reports, since, options);
   }
   if (crashes.length === 0) {
     console.log(`APP_CRASHES 0 测试期间 App 没有闪退（看过 ${values.reports}）`);

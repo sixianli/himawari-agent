@@ -104,9 +104,6 @@ function notOnPhone(
 }
 
 const VIA_DEVICE_MESSAGES = "手机发消息走设备接口 POST messages，和网页进同一个对话";
-const WEB_PUSH_ONLY = "这是网页推送的登记；手机用苹果推送，走设备接口 POST push/register";
-const WEB_PRESENCE_ONLY = "这是网页标签页的在线心跳；手机的在线状态由设备事件流的心跳决定";
-const DEVICE_FEEDBACK = "手机上的通知反馈走设备接口 POST feedback";
 const INTERNAL_ONLY = "只由服务器内部在回答生成完成时调用，网页也不直接发";
 const NO_V1_IN_PRODUCTION =
   "生产服务没有装最早那套网关（v1），网页也已改用对话网关和 v2；手机走同样的两套";
@@ -131,11 +128,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   tighten("v2", "approval.allowance.revoke"),
   change("v2", "search.authorization.set"),
   query("v2", "search.authorization.read"),
-  notOnPhone("v2", "push.subscription.set", "command", WEB_PUSH_ONLY),
   tightenOrChange("v2", "push.kind.set", { enabled: false }, ["kind"]),
-  notOnPhone("v2", "push.test", "command", WEB_PUSH_ONLY),
-  notOnPhone("v2", "presence.heartbeat", "command", WEB_PRESENCE_ONLY),
-  notOnPhone("v2", "push.feedback.record", "command", DEVICE_FEEDBACK),
   query("v2", "push.status.read"),
   query("v2", "proactive.overview.read"),
   ownSideChange("v2", "proactive.settings.set"),
@@ -152,8 +145,6 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("v2", "proactive.sources.read"),
   ownSideChange("v2", "proactive.source.settings.set"),
   tighten("v2", "proactive.source.switch_off"),
-  query("v2", "proactive.weekly.read"),
-  change("v2", "proactive.observation.start"),
   query("v2", "owner.preferences.read"),
   ownSideChange("v2", "owner.preferences.set"),
   query("v2", "quiet_hours.read"),
@@ -169,6 +160,11 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   change("v2", "perception.records.delete"),
   query("v2", "timers.read"),
   routine("v2", "timers.change"),
+  query("v2", "mailbox.read"),
+  query("v2", "mailbox.mails.read"),
+  query("v2", "mailbox.mail.read"),
+  routine("v2", "mailbox.change"),
+  routine("v2", "mailbox.signature.change"),
   query("v2", "actions.read"),
   routine("v2", "actions.change"),
   routine("v2", "actions.hold.set"),
@@ -236,7 +232,6 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   change("v2", "memory.import.commit"),
   change("v2", "memory.import.paste"),
   change("v2", "memory.import.undo"),
-  notOnPhone("v2", "github.monitor.set_state", "command", WEB_TASKS_ONLY),
   change("v2", "memory.mutate"),
   change("v2", "grant.revoke"),
   change("v2", "capability.review"),
@@ -245,9 +240,6 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   change("v2", "capability.disable"),
   change("v2", "capability.reactivate"),
   change("v2", "capability.rollback"),
-  ownSideChange("v2", "suggestion.respond"),
-  ownSideChange("v2", "reflection.configure"),
-  ownSideChange("v2", "improvement.review"),
   query("v2", "thread.list"),
   query("v2", "approval.list"),
   query("v2", "approval.detail"),
@@ -255,13 +247,6 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("v2", "capability.detail"),
   query("v2", "grant.list"),
   query("v2", "grant.detail"),
-  query("v2", "suggestion.list"),
-  query("v2", "suggestion.detail"),
-  query("v2", "reflection.detail"),
-  notOnPhone("v2", "delegation.detail", "query", WEB_OPERATIONS_ONLY),
-  notOnPhone("v2", "delegation.list", "query", WEB_OPERATIONS_ONLY),
-  query("v2", "improvement.list"),
-  query("v2", "improvement.detail"),
 
   routine("thread-v3", "thread.create"),
   notOnPhone("thread-v3", "thread.message.submit", "command", VIA_DEVICE_MESSAGES),

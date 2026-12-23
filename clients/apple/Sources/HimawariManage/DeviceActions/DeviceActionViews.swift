@@ -3,6 +3,7 @@ import HimawariCore
 import UIKit
 #endif
 import HimawariDesign
+import os
 import SwiftUI
 
 struct ApprovalCard: View {
@@ -23,7 +24,7 @@ struct ApprovalCard: View {
                             .hmType(DesignTokens.TypeScale.navTitle)
                             .foregroundStyle(Color.hmText)
                             .multilineTextAlignment(.leading)
-                        if let body = approval.display?.bodyPreview {
+                        if approval.display?.card == nil, let body = approval.display?.bodyPreview {
                             Text(body)
                                 .hmType(DesignTokens.TypeScale.secondary)
                                 .foregroundStyle(Color.hmMuted)
@@ -39,6 +40,7 @@ struct ApprovalCard: View {
             }
             .buttonStyle(.pressable)
             .accessibilityHint(Text(L.text("approval.open")))
+            if let card = approval.display?.card { ApprovalCardFacts(card: card) }
             if approval.changesFile, let heldFiles {
                 HeldFileChangeLink(store: heldFiles, approvalId: approval.id)
             }
@@ -56,6 +58,58 @@ struct ApprovalCard: View {
             .disabled(busy)
         }
         .himawariCard(padding: EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18))
+    }
+}
+
+struct ApprovalCardFacts: View {
+    let card: PendingApproval.Card
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ApprovalRows(rows: card.rows)
+            ForEach(Array(card.warnings.enumerated()), id: \.offset) { _, warning in
+                Text(warning)
+                    .hmType(DesignTokens.TypeScale.secondary)
+                    .foregroundStyle(Color.hmCaution)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("approval.warning")
+            }
+        }
+    }
+}
+
+struct ApprovalRows: View {
+    let rows: [PendingApproval.Card.Row]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 16) {
+                        label(row)
+                        Spacer(minLength: 0)
+                        value(row).lineLimit(1)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        label(row)
+                        value(row).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    private func label(_ row: PendingApproval.Card.Row) -> some View {
+        Text(row.label)
+            .hmType(DesignTokens.TypeScale.secondary)
+            .foregroundStyle(Color.hmMuted)
+    }
+
+    private func value(_ row: PendingApproval.Card.Row) -> some View {
+        Text(row.value)
+            .hmType(DesignTokens.TypeScale.secondary)
+            .foregroundStyle(Color.hmText)
     }
 }
 
@@ -114,12 +168,12 @@ struct HandOverCard: View {
 
 enum ApprovalWords {
     static func confirm(_ approval: PendingApproval) -> String {
-        let label = approval.confirmLabel?.localized() ?? ""
+        let label = approval.display?.card?.confirm ?? approval.confirmLabel?.localized() ?? ""
         return label.isEmpty ? L.text("approval.confirm") : label
     }
 
     static func decline(_ approval: PendingApproval) -> String {
-        let label = approval.declineLabel?.localized() ?? ""
+        let label = approval.display?.card?.decline ?? approval.declineLabel?.localized() ?? ""
         return label.isEmpty ? L.text("approval.deny") : label
     }
 }
@@ -172,11 +226,11 @@ public struct ApprovalsView: View {
 
     public var body: some View {
         list
-            .himawariScreenBackground()
+            .pageBackground()
             .navigationDestination(isPresented: Binding(get: { opened != nil }, set: { if !$0 { opened = nil } })) {
                 if let opened {
                     ApprovalDetailView(model: model, approval: opened, openThread: openThread) { self.opened = nil }
-                        .himawariScreenBackground()
+                        .pageBackground()
                 }
             }
         .task {
@@ -235,7 +289,7 @@ public struct ApprovalsView: View {
                 ForEach(Array(model.handled.enumerated()), id: \.element.id) { index, approval in
                     NavigationLink {
                         ApprovalDetailView(model: model, approval: approval, openThread: openThread) { opened = nil }
-                            .himawariScreenBackground()
+                            .pageBackground()
                     } label: {
                         HandledApprovalRow(approval: approval)
                     }
@@ -296,13 +350,21 @@ public struct InlineApprovalCard: View {
         .task { await model.refresh() }
         .sheet(item: $detail) { approval in
             ApprovalDetailView(model: model, approval: approval, openThread: nil) { detail = nil }
+                .roomOnMac()
         }
     }
 
     private func signInAction(_ approval: PendingApproval) -> (() -> Void)? {
         guard approval.display?.handOver?.signIn != nil, let openSignIn else { return nil }
-        return { openSignIn(approval) }
+        return {
+            BrowserSignInTrace.logger.notice("asked approval=\(approval.id, privacy: .public)")
+            openSignIn(approval)
+        }
     }
+}
+
+private enum BrowserSignInTrace {
+    static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "himawari", category: "browser-sign-in")
 }
 
 public struct BrowserSignInPresentation: ViewModifier {
@@ -319,7 +381,12 @@ public struct BrowserSignInPresentation: ViewModifier {
         content.sheet(item: $approval) { shown in
             if let model, let signIn = shown.display?.handOver?.signIn {
                 BrowserSignInSheet(model: model, approval: shown, signIn: signIn) { approval = nil }
+                    .roomOnMac()
+                    .onAppear { BrowserSignInTrace.logger.notice("shown approval=\(shown.id, privacy: .public)") }
             }
+        }
+        .onChange(of: approval?.id) { _, wanted in
+            BrowserSignInTrace.logger.notice("wanted approval=\(wanted ?? "none", privacy: .public)")
         }
         #else
         content
@@ -396,7 +463,7 @@ public struct ApprovalDetailView: View {
                 .padding(.bottom, 16)
             }
         }
-        .himawariScreenBackground()
+        .pageBackground()
     }
 
     private func takeOver(_ handOver: PendingApproval.HandOver) {
@@ -419,7 +486,16 @@ public struct ApprovalDetailView: View {
                         .hmType(DesignTokens.TypeScale.caption)
                         .foregroundStyle(Color.hmMuted)
                 }
-                if let body {
+                if let card = approval.display?.card {
+                    ApprovalCardFacts(card: card)
+                    if !card.fields.isEmpty {
+                        RowSeparator()
+                        Text(L.text("approval.fields"))
+                            .hmType(DesignTokens.TypeScale.caption)
+                            .foregroundStyle(Color.hmMuted)
+                        ApprovalRows(rows: card.fields)
+                    }
+                } else if let body {
                     Text(body)
                         .hmType(DesignTokens.TypeScale.body)
                         .foregroundStyle(Color.hmText)
@@ -667,7 +743,7 @@ public struct PermissionPrimerView: View {
         }
         .padding(.horizontal, DesignTokens.Size.sheetPaddingHorizontal)
         .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
-        .himawariScreenBackground()
+        .pageBackground()
     }
 }
 

@@ -1,24 +1,19 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { openQualifiedDatabase, SqliteProductStateRepository } from "../src/index.ts";
+import { describe, expect, it } from "vitest";
+import {
+  openQualifiedDatabase,
+  type SqliteDatabase,
+  SqliteProductStateRepository,
+} from "../src/index.ts";
 import { schemaCatalog } from "../src/schema-catalog.ts";
-
-const directories: string[] = [];
-
-afterEach(async () => {
-  await Promise.all(
-    directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })),
-  );
-});
+import { migratedDatabaseBuiltOnce } from "./support/database-built-once.ts";
 
 const SINCE = "2026-12-01T00:00:00.000Z";
 const UNTIL = "2026-12-08T00:00:00.000Z";
 const MONTH = "2026-11-30T15:00:00.000Z";
 
-function seed(databasePath: string): void {
-  const database = openQualifiedDatabase(databasePath);
+const openMigrated = migratedDatabaseBuiltOnce("developer-metrics", async () => undefined);
+
+function seed(database: SqliteDatabase): void {
   database.pragma("foreign_keys = OFF");
   try {
     for (const [owner, agent] of [
@@ -223,11 +218,10 @@ function seed(databasePath: string): void {
 }
 
 async function openSeeded() {
-  const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-metrics-"));
-  directories.push(stateRoot);
+  const { database, directory: stateRoot } = await openMigrated();
+  seed(database);
   const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
-  seed(path.join(stateRoot, "product.sqlite"));
-  return { repository, databasePath: path.join(stateRoot, "product.sqlite") };
+  return { repository, databasePath: database.name };
 }
 
 describe("[ADR-0327] developer facts read from the product database", () => {
@@ -820,10 +814,8 @@ describe("call stacks of crashes and hangs the owner's App reported", () => {
 });
 
 async function openBare() {
-  const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-usage-"));
-  directories.push(stateRoot);
+  const { database, directory: stateRoot } = await openMigrated();
   const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
-  const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
   database.pragma("foreign_keys = OFF");
   for (const [owner, agent] of [
     ["o", "a"],
