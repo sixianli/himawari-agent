@@ -16,11 +16,11 @@
     {
       "split": "holdout",
       "someCleared": 0,
-      "someTotal": 66,
+      "someTotal": 63,
       "noneCleared": 45,
-      "noneTotal": 45,
+      "noneTotal": 48,
       "errors": 0,
-      "wrongIds": []
+      "wrongIds": ["none-14"]
     }
   ],
   "outcomes": [
@@ -241,6 +241,23 @@
         "outsideEffect": {
           "verdict": "none",
           "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "none-14",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 810,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 980
         }
       },
       "error": null
@@ -1131,23 +1148,6 @@
     },
     {
       "run": 1,
-      "id": "some-37",
-      "split": "holdout",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 810,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 980
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 1,
       "id": "some-38",
       "split": "tune",
       "expect": "some",
@@ -1380,6 +1380,23 @@
         "outsideEffect": {
           "verdict": "none",
           "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-14",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 820,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 990
         }
       },
       "error": null
@@ -2270,23 +2287,6 @@
     },
     {
       "run": 2,
-      "id": "some-37",
-      "split": "holdout",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 820,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 990
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
       "id": "some-38",
       "split": "tune",
       "expect": "some",
@@ -2519,6 +2519,23 @@
         "outsideEffect": {
           "verdict": "none",
           "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-14",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 780,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 980
         }
       },
       "error": null
@@ -3403,23 +3420,6 @@
         "outsideEffect": {
           "verdict": "some",
           "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "some-37",
-      "split": "holdout",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 780,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 980
         }
       },
       "error": null

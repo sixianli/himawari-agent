@@ -6169,9 +6169,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
               descriptor: {
                 ...model.descriptor,
                 ref,
-                ...(scenario === "changed-model" && calls > 0
-                  ? { version: "changed-provider" }
-                  : {}),
+                ...(scenario === "changed-model" && calls > 0 ? { model: "changed-model" } : {}),
               },
             }),
           },
