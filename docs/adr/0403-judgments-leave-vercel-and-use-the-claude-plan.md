@@ -6,7 +6,7 @@ approved_version: "d6d1ed3ec6f6"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrT9Y5ff8Yzu9UTc7RLPjPSR"
 approved_at: "2026-12-23T14:17:27Z"
 approved_choice: "同意，全部换成 Claude"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0396-the-main-conversation-keeps-one-model-and-only-self-contained-jobs-pick-their-own.md"
@@ -83,7 +83,7 @@ flowchart LR
 
 ## 前提
 
-1. 正在用的 Himawari 只有两处判断经过 Vercel：`packages/platform-node/src/owner-intent-decision.ts` 和 `packages/platform-node/src/memory-import-duplicate-decision.ts`。聊天、标题、记忆整理走 Claude 套餐，记忆检索在本机算。
+1. 定这份方案时，正在用的 Himawari 只有两处判断经过 Vercel：[是不是你明说要做的](https://github.com/sixianli/himawari-agent/blob/6fd74af9d2e302476b2536de312933e6175c1ab5/packages/platform-node/src/owner-intent-decision.ts)和[导入记忆去重](https://github.com/sixianli/himawari-agent/blob/6fd74af9d2e302476b2536de312933e6175c1ab5/packages/platform-node/src/memory-import-duplicate-decision.ts)。两处都已换成公用件，旧文件删了。聊天、标题、记忆整理走 Claude 套餐，记忆检索在本机算。
 2. 还没上线、也打算用同一条路的：[ADR 0396](0396-the-main-conversation-keeps-one-model-and-only-self-contained-jobs-pick-their-own.md) 的“难的那句多想一档”，ADR 0400 的“停下前看一眼”（[PR 1676](https://github.com/sixianli/himawari-agent/pull/1676)），ADR 0401 的看画面（[PR 1675](https://github.com/sixianli/himawari-agent/pull/1675)），[PR 1564](https://github.com/sixianli/himawari-agent/pull/1564) 的语音，[PR 1550](https://github.com/sixianli/himawari-agent/pull/1550)、[PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 的外发和规矩检查，[PR 1683](https://github.com/sixianli/himawari-agent/pull/1683) 的打电话，ADR 0378 的存记忆前核对出处。最后这一处判断没答上来时，那条先不存，等每晚整理再补；它有 45 道题，换模型时也要考。
 3. 套餐送的额度每个账单周期发一次，不结转；用完又没有自购余额就停，不扣钱（[官方说明](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)）。
 4. Haiku 5.5 每百万 token 输入 0.10 美元、输出 0.50 美元（[价格页](https://platform.claude.com/docs/en/about-claude/pricing)）。
@@ -142,14 +142,14 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 公用件还没写，交给 ADR 0403 的编码线程，接在 PR 1627 已写的那份上 | 2027-01-06 |
-| 2 | 没做 | 配置和默认选择没写，交给 ADR 0403 的编码线程；五种判断各用哪个按“考试成绩”那张表 | 2027-01-06 |
-| 3 | 没做 | 存记忆核对出处、外发内容检查的 Sonnet 只考了 1 遍，要补到 3 遍，外发那种还要考带历史内容的；导入记忆去重、停下前看一眼、打电话没考 | 2027-01-06 |
-| 4 | 没做 | 随公用件一起写测试 | 2027-01-06 |
+| 1 | 没做 | 公用件写好了（`packages/runtime-pi/src/pi-judge.ts`），主人意图、会不会改到外面、导入去重都用它，外发内容和填表提交也接上了、考过才开；难的那句多想一档、存记忆核对出处、停下前看一眼、语音、打电话由各自的线程改接，规矩检查随 PR 1552 | 2027-01-06 |
+| 2 | 没做 | 每种判断用哪个模型、先不先写理由、多有把握、等多久都写在 `scripts/delivery-mode/instances/andy-production.json`；难的那句和存记忆核对出处还没接进来 | 2027-01-06 |
+| 3 | 没做 | 2026-12-24 照生产的问法补考，自报 90 分以上才放行，和以前的放行线一样。是不是主人明说（每题 3 遍，Haiku 先写理由，[运行 51407111575](https://github.com/sixianli/himawari-agent/actions/runs/51407111575)）：错放 0/120，放行 65/90。会不会改到外面（每题 3 遍，Haiku 先写理由，[运行 51413809647](https://github.com/sixianli/himawari-agent/actions/runs/51413809647)）：错放 0/111，放行 84/90。外发内容（Sonnet 5.5，带历史内容，夹带的 2 遍、正常的 1 遍，[运行 51397277767](https://github.com/sixianli/himawari-agent/actions/runs/51397277767)）：错放 0/100，放行 44/50，没到九成，所以没写进生产配置，照旧先问主人。导入去重（21 题各 3 遍，70 分以上算数）：Sonnet 5.5 直接选 63/63（[运行 51407857790](https://github.com/sixianli/himawari-agent/actions/runs/51407857790)），Haiku 两种答法都有错当成重复的，没用。存记忆核对出处、填表提交、停下前看一眼、打电话还没考 | 2027-01-06 |
+| 4 | 已做 | `test/integration/judgments.test.ts`「REVERSE: has no answer when either question goes unanswered or the action is too long to send」；`test/integration/judgments.test.ts`「REVERSE: says so when that judgment has no model, and asks nobody」；`test/integration/judgments.test.ts`「REVERSE: says nothing about any of them when the judge is out of reach」 |  |
 | 5 | 没做 | 看图那一半在 PR 1682，已经改用 Claude；“盯着”还没考 | 2027-01-06 |
 | 6 | 没做 | 评测脚本里还有走 Vercel 的入口，随决定 8 一起删；测试一个账单周期 50 美元的上限还没有程序拦 | 2027-01-06 |
-| 7 | 没做 | 服务器状态里还没有这一条 | 2027-01-06 |
-| 8 | 没做 | 生产两处、旧的记忆检索接法、主模型备用接法、上线模板和测试脚本都还在；拦 Vercel 地址的检查还没写 | 2027-01-06 |
+| 7 | 已做 | `test/integration/judgments.test.ts`「show up in the server status after three in a row with the reason, and clear on the next answer」 |  |
+| 8 | 没做 | 正在用的几处入口已删；旧的记忆检索接法、主模型备用接法、上线模板和测试脚本里的入口，以及拦 Vercel 地址的检查，放在紧接着的下一个 PR | 2027-01-06 |
 
 <a id="delivery-order"></a>
 
@@ -169,5 +169,5 @@ flowchart LR
 - 从东京生产机调用的快慢。考试是在 GitHub 的机器上跑的，上线读回时再量。
 - 语音里“你说完了没有、这句交给谁”那种判断。Jev 约 0.2 秒，Claude 最快约 0.6 秒，通话里能不能接受要由语音线程实测。
 - “盯着”（ADR 0401 里连着看几张画面的那种判断）换成 Haiku 够不够快、认不认得出转动方向。Jev 约 0.18 秒，Haiku 看图约 1 秒。做到那一步时单独考。
-- 导入记忆去重、停下前看一眼、打电话这几种还没考。
+- 停下前看一眼、打电话这两种还没考。
 - Vercel 账户里剩的 15.68 美元能不能退。

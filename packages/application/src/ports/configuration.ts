@@ -2,6 +2,7 @@ import type { AgentId, DeploymentId, OwnerId } from "@himawari-agent/domain";
 import type { ApplePushConfiguration } from "./apple-push.js";
 import type { DeviceConfiguration } from "./device-limits.js";
 import type { ModelProviderRouting } from "./intelligence.js";
+import type { JudgmentsConfiguration } from "./judgment.js";
 import type { PerceptionConfiguration } from "./perception.js";
 import type { WebProviderId } from "./web-providers.js";
 
@@ -297,46 +298,37 @@ export interface ReviewPrereviewConfiguration {
 }
 
 export interface ImportDuplicateTuning {
-  readonly yesAtLeastPermille: number;
-  readonly noAtMostPermille: number;
   readonly existingPerRequest: number;
   readonly existingCharactersPerRequest: number;
   readonly candidatesPerRequest: number;
   readonly maximumExistingMemories: number;
   readonly maximumRequests: number;
   readonly dailyMaximumRequests: number;
-  readonly requestTimeoutMs: number;
 }
 
-export interface ImportDuplicateConfiguration extends ImportDuplicateTuning {
-  readonly model: string;
-  readonly secretRef: string;
+export interface ImportDuplicateSettings extends ImportDuplicateTuning {
+  readonly minConfidence: number;
 }
 
-export const IMPORT_DUPLICATE_DEFAULTS: ImportDuplicateTuning = Object.freeze({
-  yesAtLeastPermille: 700,
-  noAtMostPermille: 300,
+export const IMPORT_DUPLICATE_DEFAULTS: ImportDuplicateSettings = Object.freeze({
+  minConfidence: 700,
   existingPerRequest: 200,
   existingCharactersPerRequest: 30_000,
   candidatesPerRequest: 20,
   maximumExistingMemories: 1_000,
   maximumRequests: 150,
   dailyMaximumRequests: 1_500,
-  requestTimeoutMs: 15_000,
 });
 
 export const IMPORT_DUPLICATE_RANGES: Readonly<
   Record<keyof ImportDuplicateTuning, readonly [number, number]>
 > = Object.freeze({
-  yesAtLeastPermille: [500, 1000],
-  noAtMostPermille: [0, 500],
   existingPerRequest: [10, 500],
   existingCharactersPerRequest: [2_000, 100_000],
   candidatesPerRequest: [1, 50],
   maximumExistingMemories: [0, 5_000],
   maximumRequests: [1, 1_000],
   dailyMaximumRequests: [1, 100_000],
-  requestTimeoutMs: [1_000, 60_000],
 });
 
 export const REAL_EVAL_MODES = ["off", "once", "weekly"] as const;
@@ -431,15 +423,6 @@ export const DEFAULT_TOOL_REFUSALS: ToolRefusalConfiguration = Object.freeze({
   total: 20,
 });
 
-export interface OwnerIntentCheckConfiguration {
-  readonly enabled: boolean;
-  readonly minConfidence: number;
-  readonly timeoutMs: number;
-  readonly model: string;
-  readonly secretRef: string;
-  readonly baseUrl?: string;
-}
-
 export interface UserComputersConfiguration {
   readonly socketPath: string;
   readonly projectModelSocketPath?: string;
@@ -471,9 +454,9 @@ export interface RunPolicyConfiguration {
   readonly inbox?: InboxConfiguration;
   readonly approvalBodyPreviewCharacters?: number;
   readonly toolRefusals?: ToolRefusalConfiguration;
-  readonly ownerIntentCheck?: OwnerIntentCheckConfiguration;
+  readonly judgments?: JudgmentsConfiguration;
   readonly realEval?: RealEvalConfiguration;
-  readonly importDuplicates?: ImportDuplicateConfiguration;
+  readonly importDuplicates?: ImportDuplicateTuning;
   readonly applePush?: ApplePushConfiguration;
   readonly device?: DeviceConfiguration;
   readonly homeFeed?: HomeFeedConfiguration;
