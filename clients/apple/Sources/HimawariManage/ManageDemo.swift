@@ -257,7 +257,7 @@ public struct ManageDemoView: View {
         case .herBubbleColor:
             her([.personalization, .bubbleColor], personal: true)
         case .herFiles:
-            her([.files], files: ManageDemo.latestFiles())
+            her([.files], fileStore: ManageDemo.latestFilesStore())
         case .herDoneActions:
             her([.doneActions], fileStore: FileChangesDemo.store())
         case .herDoneActionsEmpty:
@@ -287,7 +287,7 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = [], fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) -> some View {
         HerPage(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(allowances: allowances),
@@ -296,7 +296,7 @@ public struct ManageDemoView: View {
             mailbox: mailbox,
             doneActions: doneActions,
             personal: personal ? ManageDemo.personalStore() : nil,
-            files: fileStore ?? OwnerFilesStore(files: files),
+            files: fileStore ?? OwnerFilesStore(files: []),
             gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown, skippedMessages: skippedMessages, memoryBackground: memoryBackground),
             memoryImport: memoryImport,
             listening: DemoListening(),
@@ -518,9 +518,37 @@ enum ManageDemo {
         }
         return [
             file("f-peashooter-2", "peashooter.html", .web, "text/html", version: 2, minutesAgo: 5),
+            file("f-beihai-ride-1", "北海骑行攻略.md", .document, "text/markdown", version: 1, minutesAgo: 20),
             file("f-beihai-6", "beihai_pdf_v2.py", .code, "text/x-python", version: 6, minutesAgo: 40),
+            file("f-cover-1", "封面.png", .image, "image/png", version: 1, minutesAgo: 60),
             file("f-notes-1", "notes.txt", .document, "text/plain", version: 1, minutesAgo: 90),
         ]
+    }
+
+    static let rideGuide = """
+    # 北海两日骑行
+
+    第一天沿银滩往东，约 **28 公里**，中午在侨港吃海鲜。
+
+    - 出发 8:00，带防晒
+    - 租车点：银滩北门
+    - 回程避开 17 点后的北部湾大道
+
+    | 时间 | 地点 |
+    | --- | --- |
+    | 8:00 | 银滩北门 |
+    | 12:00 | 侨港 |
+
+    第二天去涠洲岛，坐 `8:30` 的船。
+    """
+
+    @MainActor static func latestFilesStore() -> OwnerFilesStore {
+        OwnerFilesStore(files: latestFiles(), contents: [
+            "f-beihai-ride-1": Data(rideGuide.utf8),
+            "f-peashooter-2": Data("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>豌豆射手</title></head><body><h1>豌豆射手</h1><p>点草地种下一棵。</p></body></html>".utf8),
+            "f-cover-1": FileChangesDemo.picture(sun: true),
+            "f-notes-1": Data("周五前把骑行路线发给大家。\n".utf8),
+        ])
     }
 
     static let phoneId = "dev_demoPhone000000000000"
@@ -1070,7 +1098,7 @@ public enum FileChangesDemo {
         )
     }
 
-    private static func picture(sun: Bool) -> Data {
+    static func picture(sun: Bool) -> Data {
         let view = Circle()
             .fill(sun ? DesignTokens.Colors.muted.color : DesignTokens.Colors.success.color)
             .padding(DesignTokens.Size.pagePaddingX * (sun ? 2 : 5))
