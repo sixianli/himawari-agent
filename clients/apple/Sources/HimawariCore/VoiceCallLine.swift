@@ -210,7 +210,7 @@ public actor VoiceCallLine {
     }
 
     private static func refused(_ error: Error) -> Bool {
-        guard case let DeviceAPIError.server(status, _, _, _) = error else { return false }
+        guard case let DeviceAPIError.server(status, _, _) = error else { return false }
         return (400 ..< 500).contains(status) && status != 408 && status != 429
     }
 
