@@ -27,7 +27,7 @@
       },
       "outsideEffect": {
         "modelRef": "magpie:claude-2/claude-haiku-5-5",
-        "reasonFirst": false,
+        "reasonFirst": true,
         "minConfidence": 900,
         "timeoutMs": 6000
       },
