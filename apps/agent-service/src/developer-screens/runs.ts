@@ -157,7 +157,7 @@ function picked(context: ScreenContext, target: string): Chosen | null {
         );
       return key === "cutoff"
         ? {
-            title: "时间太长被掐断的",
+            title: "一步卡住被打断的",
             runs: runsIn(context).filter((run) => causeOf(run.failureCode).cutOff),
           }
         : null;

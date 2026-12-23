@@ -304,7 +304,7 @@ describe("[ADR-0386] 后台的活", () => {
     ]);
   });
 
-  it("标坏：有一轮因为时间太长被掐断，点进去就是那一轮", async () => {
+  it("标坏：有一步卡住被打断，点进去就是那一轮", async () => {
     const scene = world.scene();
     const cut = scene.run({
       at: "2026-12-20T00:00:00.000Z",
@@ -312,10 +312,10 @@ describe("[ADR-0386] 后台的活", () => {
     });
     expect(verdictOf(await scene.read("jobs"))).toMatchObject({
       judgement: "bad",
-      title: "时间太长被掐断：1 轮",
+      title: "一步卡住被打断：1 轮",
     });
     const listed = await scene.read("runs", "only:cutoff");
-    expect(rowsUnder(listed, "时间太长被掐断的 · 1 轮")[0]?.open?.target).toBe(cut);
+    expect(rowsUnder(listed, "一步卡住被打断的 · 1 轮")[0]?.open?.target).toBe(cut);
   });
 
   it("这 7 天没有是正常的，更早的照样列出来；从没有过写还看不出来", async () => {
@@ -326,7 +326,7 @@ describe("[ADR-0386] 后台的活", () => {
       kind: "verdict",
       judgement: "good",
       title: "这 7 天没有，这是正常的",
-      detail: "没有一轮因为时间太长被掐断。上一次是 12-08 09:00",
+      detail: "没有一步卡住被打断。上一次是 12-08 09:00",
     });
     expect(shown(rowsUnder(page, "更早的"))).toEqual([
       ["以前的一件", null, "12-08 09:00 · 停掉了 · $0"],
