@@ -72,6 +72,7 @@ import { ProductionTimerControl } from "../../apps/agent-service/src/production-
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
 import { fixture as contractFixture } from "../../packages/gateway-contracts/test/gateway-v2.fixture.ts";
 import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
+import { carryOut } from "../fixtures/undo-plan.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-subthreads");
@@ -2761,14 +2762,16 @@ describe("subthreads opened by the main conversation", () => {
       },
       "call-schedule",
     )) as { value: { subthread: string; timer: string } };
-    expect(await f.subthreads.undoSchedule(said.runId, "call-other")).toBe("gone");
+    expect(await carryOut(f.subthreads.planUndoSchedule(said.runId, "call-other"))).toBe("gone");
     expect(timers(f)).toMatchObject([{ status: "active" }]);
-    expect(await f.subthreads.undoSchedule(said.runId, "call-schedule")).toBe("undone");
+    expect(await carryOut(f.subthreads.planUndoSchedule(said.runId, "call-schedule"))).toBe(
+      "undone",
+    );
     expect(timers(f)).toMatchObject([{ status: "cancelled" }]);
     expect(
       f.query("SELECT status FROM subthreads WHERE thread_id = ?", scheduled.value.subthread),
     ).toEqual([{ status: "stopped" }]);
-    expect(await f.subthreads.undoSchedule(said.runId, "call-schedule")).toBe("gone");
+    expect(await carryOut(f.subthreads.planUndoSchedule(said.runId, "call-schedule"))).toBe("gone");
   });
 
   it("[ADR-0322] undoing a new condition task stops it and its checking timer; a task that already ended is left alone", async () => {
@@ -2790,15 +2793,23 @@ describe("subthreads opened by the main conversation", () => {
       ) as Promise<{ value: { task: string } }>;
     const pushed = (await create("call-pushed")).value.task;
     const polled = (await create("call-polled", 60)).value.task;
-    expect(await f.subthreads.conditions.undoCreate(said.runId, "call-pushed")).toBe("undone");
-    expect(await f.subthreads.conditions.undoCreate(said.runId, "call-polled")).toBe("undone");
+    expect(await carryOut(f.subthreads.conditions.planUndoCreate(said.runId, "call-pushed"))).toBe(
+      "undone",
+    );
+    expect(await carryOut(f.subthreads.conditions.planUndoCreate(said.runId, "call-polled"))).toBe(
+      "undone",
+    );
     expect(conditions(f)).toMatchObject([
       { id: [pushed, polled].sort()[0], status: "stopped" },
       { id: [pushed, polled].sort()[1], status: "stopped" },
     ]);
     expect(timers(f)).toMatchObject([{ status: "cancelled" }]);
-    expect(await f.subthreads.conditions.undoCreate(said.runId, "call-pushed")).toBe("gone");
-    expect(await f.subthreads.conditions.undoCreate(said.runId, "call-never")).toBe("gone");
+    expect(await carryOut(f.subthreads.conditions.planUndoCreate(said.runId, "call-pushed"))).toBe(
+      "gone",
+    );
+    expect(await carryOut(f.subthreads.conditions.planUndoCreate(said.runId, "call-never"))).toBe(
+      "gone",
+    );
   });
 
   it("[ADR-0322] undoing a change to a condition task puts back what it said before; a later change or a met note is not undone", async () => {
@@ -2830,7 +2841,9 @@ describe("subthreads opened by the main conversation", () => {
     expect(await f.subthreads.conditionBoard(main, true)).toContain("铃木");
     f.setNow("2026-11-25T01:02:00.000Z");
     expect(
-      await f.subthreads.conditions.undoUpdate(said.runId, "call-edit", "2026-11-25T01:01:00.000Z"),
+      await carryOut(
+        f.subthreads.conditions.planUndoUpdate(said.runId, "call-edit", "2026-11-25T01:01:00.000Z"),
+      ),
     ).toBe("undone");
     const board = await f.subthreads.conditionBoard(main, true);
     expect(board).toContain("山田回了关于报价的那封信");
@@ -2844,15 +2857,19 @@ describe("subthreads opened by the main conversation", () => {
     f.setNow("2026-11-25T01:04:00.000Z");
     await f.call(said.runId, "condition_task_update", { task, title: "等高桥回信" }, "call-edit-3");
     expect(
-      await f.subthreads.conditions.undoUpdate(
-        said.runId,
-        "call-edit-2",
-        "2026-11-25T01:03:00.000Z",
+      await carryOut(
+        f.subthreads.conditions.planUndoUpdate(
+          said.runId,
+          "call-edit-2",
+          "2026-11-25T01:03:00.000Z",
+        ),
       ),
     ).toBe("changed");
     await f.call(said.runId, "condition_task_update", { task, met_note: "铃木回信了" }, "call-met");
     expect(
-      await f.subthreads.conditions.undoUpdate(said.runId, "call-met", "2026-11-25T01:04:00.000Z"),
+      await carryOut(
+        f.subthreads.conditions.planUndoUpdate(said.runId, "call-met", "2026-11-25T01:04:00.000Z"),
+      ),
     ).toBe("gone");
     const row = productionToolActionRegistry().forCapability(
       "owner.subthread.condition_task_update",
@@ -2894,22 +2911,24 @@ describe("subthreads opened by the main conversation", () => {
     expect(timers(f)).toMatchObject([{ status: "cancelled" }]);
     expect(f.query("SELECT status FROM subthreads")).toEqual([{ status: "stopped" }]);
     f.setNow("2026-11-25T01:02:00.000Z");
-    expect(await f.subthreads.conditions.undoCancel(polled, "2026-11-25T01:01:00.000Z")).toBe(
-      "undone",
-    );
+    expect(
+      await carryOut(f.subthreads.conditions.planUndoCancel(polled, "2026-11-25T01:01:00.000Z")),
+    ).toBe("undone");
     expect(conditions(f)).toMatchObject([{ id: polled, status: "waiting" }]);
     expect(timers(f)).toMatchObject([{ status: "active" }]);
     expect(timers(f)[0]?.next_at).not.toBeNull();
     expect(f.query("SELECT status FROM subthreads")).toEqual([{ status: "open" }]);
-    expect(await f.subthreads.conditions.undoCancel(polled, "2026-11-25T01:01:00.000Z")).toBe(
-      "changed",
-    );
+    expect(
+      await carryOut(f.subthreads.conditions.planUndoCancel(polled, "2026-11-25T01:01:00.000Z")),
+    ).toBe("changed");
 
     const soon = await create("call-soon", "2026-11-25T11:00:00+09:00");
     f.setNow("2026-11-25T01:03:00.000Z");
     await f.call(said.runId, "condition_task_cancel", { task: soon, reason: "先不用了" });
     f.setNow("2026-11-25T03:00:00.000Z");
-    expect(await f.subthreads.conditions.undoCancel(soon, "2026-11-25T01:03:00.000Z")).toBe("gone");
+    expect(
+      await carryOut(f.subthreads.conditions.planUndoCancel(soon, "2026-11-25T01:03:00.000Z")),
+    ).toBe("gone");
     expect(conditions(f).find(({ id }) => id === soon)?.status).toBe("stopped");
   });
 

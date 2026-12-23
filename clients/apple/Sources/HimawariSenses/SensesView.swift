@@ -120,7 +120,7 @@ struct SenseSheet<Content: View>: View {
         content
             .padding(.horizontal, DesignTokens.Size.sheetPaddingHorizontal)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .himawariScreenBackground()
+            .pageBackground()
             .navigationTitle(title)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
