@@ -30,6 +30,7 @@
 "process.failure.PI_FINAL_ANSWER_INCOMPLETE" = "回答没写完就断了";
 "process.failure.OTHER" = "服务器内部出错";
 "process.stopped" = "停了";
+"process.onOwnerMac" = "%@ · 在你 Mac 上";
 "process.sheet.title" = "Himawari 做了什么";
 "process.sheet.close" = "关闭";
 "chat.offline" = "没连上，写的话连上后发";
@@ -203,7 +204,6 @@
 "browser.live.takenElsewhere" = "你在另一台设备上接手了，这里只看画面";
 "browser.live.notYours" = "先点“我来接手”再操作";
 "browser.live.noPage" = "浏览器现在没有打开的网页";
-"browser.live.onMac" = "这一步在你 Mac 上的 Chrome 里，手机上没有实时小画面；步骤页里有每一步当时的截图。想停就在 Mac 上点那个标签页，或在这里点停。";
 "browser.live.ended" = "画面断开了";
 "browser.live.takeOver" = "我来接手";
 "browser.live.giveBack" = "交还给 Himawari";

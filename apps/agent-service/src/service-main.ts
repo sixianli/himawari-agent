@@ -2581,6 +2581,7 @@ export async function startTenantRuntime(
         timeZone: ownerTimeZone,
         ...(browser ? { browser } : {}),
         ...(browserFiles ? { browserFiles } : {}),
+        markToolPlace: async (mark) => requireValue(runs).markToolPlace(mark),
         steering,
         memoryRecall,
         tellOwner,

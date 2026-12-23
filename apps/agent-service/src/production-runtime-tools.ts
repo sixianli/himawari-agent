@@ -46,6 +46,7 @@ import {
   storedRunArtifactKey,
   type ToolActionRegistry,
   type ToolActionRow,
+  type ToolPlaceMark,
   WEB_FETCH_MAXIMUM_OFFSET,
   type WorkerDelegationAdmissionServiceOptions,
   WorkerDelegationService,
@@ -720,6 +721,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly apps?: Pick<ProductionAppTools, "run">;
   readonly browser?: Pick<ProductionBrowserTools, "run">;
   readonly browserFiles?: Pick<ProductionBrowserFiles, "save" | "read">;
+  readonly markToolPlace?: (mark: ToolPlaceMark) => Promise<void>;
   readonly settings?: Pick<ProductionSettingsTools, "run">;
   readonly skills?: Pick<ProductionSkillTools, "run">;
   readonly runSessionId?: (runId: RuntimeRequest["runId"]) => Promise<string | undefined>;
@@ -1338,6 +1340,13 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
               },
               markExternalContent: async () => {
                 await this.#options.externalContent?.mark(call.runId, BROWSER_EXTERNAL_ORIGIN);
+              },
+              markPlace: async (place) => {
+                await this.#options.markToolPlace?.({
+                  runId: call.runId,
+                  toolCallId: call.toolCallId,
+                  place,
+                });
               },
               saveDownload: async (download) => {
                 const key = digest([call.runId, call.toolCallId]);

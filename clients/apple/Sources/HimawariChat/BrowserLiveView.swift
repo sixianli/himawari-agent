@@ -94,8 +94,7 @@ struct BrowserLiveView: View {
         }
         if case let .ended(reason) = model.phase {
             switch reason {
-            case BrowserLiveModel.noPageReason: return L.text("browser.live.noPage")
-            case BrowserLiveModel.onMacReason: return L.text("browser.live.onMac")
+            case BrowserLiveModel.noPageReason, BrowserLiveModel.onMacReason: return L.text("browser.live.noPage")
             default: return L.text("browser.live.ended")
             }
         }
@@ -249,13 +248,7 @@ struct BrowserLivePreview: View {
 
     var body: some View {
         Group {
-            if model?.onMac == true {
-                Text(L.text("browser.live.onMac"))
-                    .font(.footnote)
-                    .foregroundStyle(Color.hmMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("browser.live.onMac")
-            } else {
+            if model?.onMac != true {
                 thumbnail
             }
         }

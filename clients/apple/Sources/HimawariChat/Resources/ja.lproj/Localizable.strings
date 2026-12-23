@@ -30,6 +30,7 @@
 "process.failure.PI_FINAL_ANSWER_INCOMPLETE" = "答えが途中で切れました";
 "process.failure.OTHER" = "サーバー内部でエラーが起きました";
 "process.stopped" = "止めました";
+"process.onOwnerMac" = "%@ · あなたの Mac で";
 "process.sheet.title" = "やったこと";
 "process.sheet.close" = "閉じる";
 "chat.offline" = "つながっていません。書いた内容はつながったら送ります";
@@ -203,7 +204,6 @@
 "browser.live.takenElsewhere" = "別のデバイスで操作を始めたため、ここでは見るだけです";
 "browser.live.notYours" = "操作する前に「代わる」を押してください";
 "browser.live.noPage" = "ブラウザは今ページを開いていません";
-"browser.live.onMac" = "この手順はあなたの Mac の Chrome で行っているので、iPhone にはライブ画面がありません。各手順の画面は手順ページで見られます。止めるには Mac でそのタブをクリックするか、ここで停止をタップしてください。";
 "browser.live.ended" = "画面の接続が切れました";
 "browser.live.takeOver" = "代わる";
 "browser.live.giveBack" = "Himawari に戻す";
