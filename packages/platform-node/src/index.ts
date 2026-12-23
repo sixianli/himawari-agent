@@ -24,7 +24,6 @@ export * from "./files/index.js";
 export * from "./files/pi-file-publication.js";
 export * from "./files/pi-host-publication.js";
 export * from "./files/pi-write-evidence.js";
-export * from "./gmail-mcp-probe.js";
 export * from "./gmail-source.js";
 export * from "./host-secret-source.js";
 export * from "./http-gateway-server.js";
