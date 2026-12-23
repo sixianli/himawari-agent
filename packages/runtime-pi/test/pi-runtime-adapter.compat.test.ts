@@ -6109,11 +6109,15 @@ describe("[ADR-0369] rounds inside one run", () => {
     let now = Date.parse(NOW);
     const adapter = roundAdapter(model, tools, undefined, () => new Date(now).toISOString());
     const execute = tools.execute.getMockImplementation();
-    const idle: (number | undefined)[] = [];
+    const silences: { quiet: number; idle: number | undefined; running: number }[] = [];
+    const started = performance.now();
     tools.execute.mockImplementation(async (...args) => {
       now += 600_000;
+      const entered = performance.now();
       await new Promise((resolve) => setTimeout(resolve, 20));
-      idle.push(adapter.idleMs(request.runId));
+      const quiet = performance.now() - entered;
+      const idle = adapter.idleMs(request.runId);
+      silences.push({ quiet, idle, running: performance.now() - started });
       return execute?.(...args) as never;
     });
     await collect(
@@ -6128,7 +6132,11 @@ describe("[ADR-0369] rounds inside one run", () => {
       new Date(Date.parse(NOW) + 300_000).toISOString(),
       new Date(Date.parse(NOW) + 900_000).toISOString(),
     ]);
-    expect(idle.every((value) => value !== undefined && value >= 19 && value < 5_000)).toBe(true);
+    const [first, second] = silences;
+    if (!first || !second) throw new Error("both searches should have run");
+    expect(first.idle).toBeGreaterThanOrEqual(first.quiet);
+    expect(second.idle).toBeGreaterThanOrEqual(second.quiet);
+    expect(second.idle).toBeLessThan(second.running - first.quiet);
     expect(adapter.idleMs(request.runId)).toBeUndefined();
     expect(() => adapter.noteRound(request.runId, { modelContent: "太晚了" })).not.toThrow();
   });
