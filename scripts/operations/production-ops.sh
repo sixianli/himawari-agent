@@ -61,7 +61,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, tool-context, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == browser-errands || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, browser-errands, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -159,6 +159,7 @@ show("SENSES_DEVICES", all("SELECT id, kind, status, last_seen_at FROM paired_de
 show("SENSES_SUPPORTED_ACTIONS", all("SELECT id, supported_actions FROM paired_devices WHERE status = 'active' ORDER BY last_seen_at"));
 show("SENSES_DEVICE_POLICIES", all("SELECT device_id, blocked_actions, updated_at FROM device_policies"));
 show("SENSES_DEVICE_ACTIONS", all("SELECT action, state, reason_code, count(*) AS n, max(created_at) AS last_created FROM device_actions GROUP BY 1, 2, 3 ORDER BY 1, 2"));
+show("SENSES_RECENT_DEVICE_ACTIONS", all("SELECT action, state, reason_code, created_at, delivered_at, finished_at FROM device_actions ORDER BY created_at DESC LIMIT 30"));
 show("SENSES_SETTINGS", all("SELECT revision, disabled_senses, paused_from, paused_until, limit_overrides, updated_at FROM perception_settings"));
 show("SENSES_BY_DAY", all("SELECT local_day, device_id, type, json_extract(evidence, '$.subtype') AS subtype, capture_source, status, count(*) AS n, datetime(max(occurred_at_ms) / 1000, 'unixepoch') AS last_occurred, datetime(max(received_at_ms) / 1000, 'unixepoch') AS last_received FROM perception_records WHERE received_at_ms > ? OR occurred_at_ms > ? GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY 1, 3, 4", since, since));
 show("SENSES_RECEIVED_BY_HOUR", all("SELECT strftime('%Y-%m-%dT%H', received_at_ms / 1000, 'unixepoch') AS hour, device_id, count(*) AS n FROM perception_records WHERE received_at_ms > ? GROUP BY 1, 2 ORDER BY 1", since));
@@ -834,7 +835,7 @@ const main = read(process.argv[2]);
 const policy = main.runPolicy ?? {};
 console.log(`OPS_COMPUTERS_RUN_POLICY ${JSON.stringify(main.error ? { error: main.error } : { capabilityDeployment: Boolean(main.capabilityDeployment), coding: Boolean(policy.coding), userComputers: policy.userComputers ?? null, browser: policy.browser ?? null })}`);
 const computers = read(process.argv[3]);
-console.log(`OPS_COMPUTERS_CONFIG ${JSON.stringify(computers.error ? { error: computers.error } : { schemaVersion: computers.schemaVersion ?? null, image: computers.image ?? null, runtime: computers.runtime ?? null, disk: computers.disk ?? null, idle: computers.idle ?? null })}`);
+console.log(`OPS_COMPUTERS_CONFIG ${JSON.stringify(computers.error ? { error: computers.error } : { schemaVersion: computers.schemaVersion ?? null, image: computers.image ?? null, runtime: computers.runtime ?? null, resources: computers.resources ?? null, disk: computers.disk ?? null, idle: computers.idle ?? null })}`);
 if (typeof computers.stateDirectory === "string") {
   const { existsSync, readdirSync, statSync } = require("node:fs");
   const path = require("node:path");
@@ -1014,7 +1015,7 @@ const exec = async (ownerId, argv, { stdin, allowedDomains = [], runtime, comput
 };
 const browser = (allowedHosts, url) =>
   exec(owners.a, ["himawari-browser"], {
-    stdin: JSON.stringify({ action: "open", url, timeoutMs: 60000, maxTextChars: 2000 }),
+    stdin: JSON.stringify({ action: "open", url, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, settleMs: 500, maxTextChars: 2000 }),
     allowedDomains: allowedHosts.flatMap((host) => [`${host}:443`, `${host}:80`]),
     computer: "browser",
   }).then((result) => {
@@ -1030,6 +1031,7 @@ const verdict = (name, pass, detail) => {
   if (!pass) failed += 1;
   console.log(`OPS_PROBE ${name} ${pass ? "PASS" : "FAIL"} ${JSON.stringify(detail)}`);
 };
+const chromiumExperiment = "const { chromium } = await import(process.env.PW_CORE ?? \"/opt/himawari-browser/node_modules/playwright-core/index.mjs\");\nconst { readFileSync, rmSync } = await import(\"node:fs\");\nconst raw = process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || \"\";\nconst parsed = raw ? new URL(raw) : null;\nconst user = parsed ? decodeURIComponent(parsed.username) : \"\";\nconst secret = parsed ? decodeURIComponent(parsed.password) : \"\";\nconst proxy = parsed ? { server: `${parsed.protocol}//${parsed.host}`, ...(user ? { username: user } : {}), ...(secret ? { password: secret } : {}) } : undefined;\nconst variants = { default: [], small_hello: [\"--ssl-version-max=tls1.2\"], no_h2: [\"--disable-http2\"], plain_ua: [] };\nconst url = process.argv[2];\nfor (const name of process.argv[3].split(\",\")) {\n  const extra = variants[name];\n  const log = `/tmp/netlog-${name}.json`;\n  const started = Date.now();\n  let outcome;\n  let browser;\n  try {\n    browser = await chromium.launch({ headless: true, executablePath: process.env.HIMAWARI_BROWSER_EXECUTABLE || \"/usr/local/bin/himawari-chromium\", proxy, args: [\"--disable-dev-shm-usage\", `--log-net-log=${log}`, \"--net-log-capture-mode=Default\", ...extra] });\n    const agent = await (await browser.newPage()).evaluate(() => navigator.userAgent);\n    const page = await browser.newPage(name === \"plain_ua\" ? { userAgent: agent.replace(\"HeadlessChrome\", \"Chrome\") } : {});\n    const response = await page.goto(url, { waitUntil: \"commit\", timeout: 20000 });\n    outcome = `status=${response?.status()} ms=${Date.now() - started}`;\n  } catch (error) {\n    outcome = `error=${String(error?.message ?? error).split(\"\\n\")[0].slice(0, 120)} ms=${Date.now() - started}`;\n  }\n  await browser?.close().catch(() => {});\n  let summary = \"\";\n  try {\n    let text = readFileSync(log, \"utf8\").trim();\n    let data;\n    try { data = JSON.parse(text); } catch { data = JSON.parse(text.replace(/,\\s*$/, \"\") + \"]}\"); }\n    const types = Object.fromEntries(Object.entries(data.constants.logEventTypes).map(([k, v]) => [v, k]));\n    const errors = Object.fromEntries(Object.entries(data.constants.netError ?? {}).map(([k, v]) => [v, k]));\n    const stream = new Set();\n    const sockets = new Set();\n    const host = new URL(url).hostname;\n    for (const event of data.events ?? []) if (JSON.stringify(event.params ?? {}).includes(host)) stream.add(event.source.id);\n    for (const event of data.events ?? []) {\n      const id = event.params?.source_dependency?.id;\n      if (id !== undefined && stream.has(event.source.id)) sockets.add(id);\n    }\n    const base = Number(data.events?.[0]?.time ?? 0);\n    const steps = [];\n    for (const event of data.events ?? []) {\n      if (!stream.has(event.source.id) && !sockets.has(event.source.id)) continue;\n      const type = String(types[event.type] ?? event.type);\n      if (!/^(TCP_CONNECT$|HTTP_TRANSACTION_TUNNEL|HTTP_TRANSACTION_READ_(TUNNEL_RESPONSE_)?(RESPONSE_)?HEADERS|HTTP_TRANSACTION_SEND_REQUEST$|SSL_CONNECT$|SSL_HANDSHAKE_ERROR|HTTP2_SESSION_(SEND|RECV)_(HEADERS|GOAWAY|RST_STREAM|SETTINGS)|HTTP2_SESSION_CLOSE|HTTP2_SESSION_PING|SOCKET_BYTES_(SENT|RECEIVED)|SOCKET_CLOSED|FAILED)/.test(type)) continue;\n      const error = event.params?.net_error ?? event.params?.error_code;\n      const name = `${type.replace(\"HTTP_TRANSACTION_\", \"T_\").replace(\"HTTP2_SESSION_\", \"H2_\").replace(\"SOCKET_BYTES_\", \"B_\")}${event.phase === 1 ? \"+\" : event.phase === 2 ? \"-\" : \"\"}${error ? `(${errors[error] ?? error})` : \"\"}`;\n      const last = steps[steps.length - 1];\n      if (last?.name === name) { last.count += 1; last.bytes += event.params?.byte_count ?? 0; last.until = Number(event.time) - base; }\n      else steps.push({ name, count: 1, bytes: event.params?.byte_count ?? 0, at: Number(event.time) - base, until: null });\n    }\n    const shown = steps.map((step) => `${step.name}${step.count > 1 ? `x${step.count}` : \"\"}${step.bytes ? `=${step.bytes}B` : \"\"}@${step.at}${step.until === null ? \"\" : `..${step.until}`}`);\n    summary = shown.length > 60 ? [...shown.slice(0, 40), \"...\", ...shown.slice(-19)].join(\" \") : shown.join(\" \");\n  } catch (error) {\n    summary = `netlog_unreadable ${String(error?.message ?? error).slice(0, 80)}`;\n  }\n  rmSync(log, { force: true });\n  console.log(`${name} ${outcome} :: ${summary.slice(0, 2400)}`);\n}";
 const runnerTiming = "const { execFileSync } = require(\"node:child_process\");\nconst fs = require(\"node:fs\");\nconst root = \"/opt/himawari/node_modules/@himawari-agent\";\nconst runner = `${root}/agent-service/dist/capability-programs/container-pi-main.js`;\nif (!fs.existsSync(runner)) { console.log(\"runner_missing\"); process.exit(0); }\nconst cache = \"/tmp/ops-probe-compile-cache\";\nconst time = (name, args, env = {}) => {\n  const started = Date.now();\n  try { execFileSync(process.execPath, args, { env: { ...process.env, ...env }, stdio: \"ignore\", timeout: 60000 }); } catch {}\n  return `${name}=${Date.now() - started}`;\n};\nfs.mkdirSync(\"/home/himawari/workspace\", { recursive: true });\nconst listing = JSON.stringify({ schemaVersion: \"pi-container-runner.v1\", tool: \"ls\", toolCallId: \"ops-probe\", hostId: \"ops-probe\", canonicalRootId: \"ops-probe\", workspace: \"/home/himawari/workspace\", grantRef: \"ops-probe\", grantRevision: 1, authorizationRef: \"ops-probe\", access: \"read\", expiresAt: new Date(Date.now() + 600000).toISOString(), maxOutputBytes: 65536, parametersJson: \"{}\" });\nconst results = [\n  time(\"node\", [\"-e\", \"0\"]),\n  time(\"runner_ls\", [runner, listing]),\n  time(\"runner_ls\", [runner, listing]),\n  time(\"runner_imports\", [runner, \"{}\"]),\n  time(\"runner_imports\", [runner, \"{}\"]),\n  time(\"runtime_pi_import\", [\"--input-type=module\", \"-e\", `await import(\"${root}/runtime-pi/dist/index.js\")`]),\n  time(\"runner_compile_cache_cold\", [runner, \"{}\"], { NODE_COMPILE_CACHE: cache }),\n  time(\"runner_compile_cache_warm\", [runner, \"{}\"], { NODE_COMPILE_CACHE: cache }),\n];\nlet files = 0;\nconst readStarted = Date.now();\nconst walk = (dir) => { for (const entry of fs.readdirSync(dir, { withFileTypes: true })) { const full = `${dir}/${entry.name}`; if (entry.isDirectory()) walk(full); else if (entry.name.endsWith(\".js\") && files < 3000) { fs.readFileSync(full); files += 1; } } };\nwalk(\"/opt/himawari/node_modules\");\nresults.push(`read_${files}_js_files=${Date.now() - readStarted}`);\nfs.rmSync(cache, { recursive: true, force: true });\nconsole.log(results.join(\" \"));\n";
 const main = async () => {
   const write = await exec(owners.a, ["sh", "-c", 'printf %s "$1" > "$HOME/ops-probe.txt" && cat "$HOME/ops-probe.txt"', "sh", mark]);
@@ -1050,6 +1052,11 @@ const main = async () => {
     const big = await exec(owners.a, ["sh", "-c", `head -c 16384 /dev/zero > /tmp/ops-big && curl -sS -m 30 -o /dev/null --data-binary @/tmp/ops-big -w 'connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} total=%{time_total} code=%{http_code}' https://${host}/ 2>&1`], { allowedDomains: [`${host}:443`] });
     console.log(`OPS_PROBE_PROXY_BIG_UPLOAD ${host} ${String(big.stdout ?? big.error ?? "").replace(/\s+/g, " ").slice(0, 200)}`);
   }
+  for (const [url, variants] of [["https://www.google.com/", "default,small_hello,no_h2,plain_ua"], ["https://www.bing.com/", "default"]]) {
+    const tried = await exec(owners.a, ["node", "--input-type=module", "-", url, variants], { stdin: chromiumExperiment, allowedDomains: [`${new URL(url).hostname}:443`] });
+    for (const line of String(tried.stdout ?? "").trim().split("\n").filter(Boolean)) console.log(`OPS_PROBE_CHROMIUM ${new URL(url).hostname} ${line.slice(0, 2600)}`);
+    if (!String(tried.stdout ?? "").trim()) console.log(`OPS_PROBE_CHROMIUM ${new URL(url).hostname} none ${JSON.stringify({ exitCode: tried.exitCode, error: tried.error, stderr: String(tried.stderr ?? "").slice(0, 400) })}`);
+  }
   const allowed = await browser(["example.com"], "https://example.com/");
   verdict("browser_opens_allowed_site", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, blockedHosts: allowed.response?.blockedHosts, seconds: allowed.seconds });
   const blocked = await browser(["example.com"], "https://www.iana.org/");
@@ -1057,7 +1064,7 @@ const main = async () => {
   const publicSession = randomBytes(16).toString("hex");
   const publicBrowser = (url) =>
     exec(owners.a, ["himawari-browser"], {
-      stdin: JSON.stringify({ action: "open", url, profile: "public", session: publicSession, timeoutMs: 60000, maxTextChars: 2000 }),
+      stdin: JSON.stringify({ action: "open", url, profile: "public", session: publicSession, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, settleMs: 500, maxTextChars: 2000 }),
       allowedDomains: ["*"],
       computer: "browser",
     }).then((result) => {
@@ -1509,6 +1516,92 @@ draft_layer_probe() {
   return "$status"
 }
 
+project_computers_probe() {
+  [[ -x "$node_bin" ]] || refuse NODE_MISSING "$node_bin" 70
+  [[ -S "$computers_socket" ]] || refuse COMPUTERS_SOCKET_MISSING "$computers_socket" 70
+  local host_address
+  host_address="$(ip -4 route get 1.1.1.1 2> /dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -1)"
+  (cd /tmp && "$node_bin" --no-warnings - "$computers_socket" "$probe_deadline_ms" "${host_address:-127.0.0.1}" <<'JS'
+const { createConnection } = require("node:net");
+const [socketPath, deadlineText, hostAddress] = process.argv.slice(2);
+const deadlineMs = Number(deadlineText);
+const ownerId = "ops-probe-project";
+const project = "ops-probe";
+const call = (request) =>
+  new Promise((resolve, reject) => {
+    const socket = createConnection(socketPath);
+    let text = "";
+    socket.once("error", reject);
+    socket.on("data", (chunk) => {
+      text += chunk;
+      if (!text.includes("\n")) return;
+      socket.destroy();
+      resolve(JSON.parse(text));
+    });
+    socket.once("connect", () => socket.write(`${JSON.stringify(request)}\n`));
+  });
+const on = async (line, script) => {
+  const started = Date.now();
+  const reply = await call({
+    method: "exec",
+    params: {
+      ownerId,
+      project: { project, line },
+      argv: ["bash", "-c", script],
+      allowedDomains: ["*"],
+      deadlineAt: new Date(Date.now() + deadlineMs).toISOString(),
+      maxOutputBytes: 262144,
+    },
+  });
+  const seconds = ((Date.now() - started) / 1000).toFixed(1);
+  if (!reply.ok) return { error: reply.error.code, detail: String(reply.error.detail ?? "").slice(0, 300), stdout: "", seconds };
+  const text = (value) => Buffer.from(value, "base64").toString("utf8");
+  return { exitCode: reply.result.exitCode, stdout: text(reply.result.stdout), stderr: text(reply.result.stderr).slice(-300), seconds };
+};
+let failed = 0;
+const verdict = (name, pass, { stdout, ...rest }) => {
+  if (!pass) failed += 1;
+  console.log(`OPS_PROJECT_PROBE ${name} ${pass ? "PASS" : "FAIL"} ${JSON.stringify({ ...rest, output: stdout.trim().replace(/\s+/g, " ").slice(0, 300) })}`);
+};
+const main = async () => {
+  await call({ method: "close-project", params: { ownerId, project } });
+  const tools = await on("one", "uname -r && pi --version && gh --version | head -1 && git --version && nproc && free -m | sed -n 2p && df -h /usr | tail -1");
+  verdict("line_starts_with_pi_under_gvisor", tools.exitCode === 0 && /gVisor/i.test(tools.stdout), tools);
+  const installs = await on("one", 'set -e; apt-get update -qq >/dev/null; apt-get install -y -qq figlet >/dev/null; mkdir -p "$HOME/work"; cd "$HOME/work"; npm init -y >/dev/null; npm install --no-audit --no-fund is-odd@3.0.1 >/dev/null; pip install -q six==1.16.0; command -v figlet; node -e \'console.log("npm", require("is-odd")(3))\'; python3 -c \'import six; print("pip", six.__version__)\'');
+  verdict("line_installs_packages", installs.exitCode === 0 && /figlet/.test(installs.stdout) && /npm true/.test(installs.stdout) && /pip 1\.16\.0/.test(installs.stdout), installs);
+  const started = await on("one", "setsid sleep 600 >/dev/null 2>&1 & echo $! > /run/probe.pid; cat /run/probe.pid");
+  const alive = await on("one", 'kill -0 "$(cat /run/probe.pid)" && cat /run/probe.pid');
+  verdict("programs_keep_running_between_calls", started.exitCode === 0 && alive.exitCode === 0 && alive.stdout === started.stdout, alive);
+  const inside = ["127.0.0.1:22", `${hostAddress}:22`, "169.254.169.254:80", "10.231.0.1:22"];
+  const blocked = await on("one", `for target in ${inside.join(" ")}; do for how in '*' none; do curl -s -m 6 -o /dev/null -w "%{http_code} $target\\n" --noproxy "$how" "http://$target/"; done; timeout 5 bash -c "exec 3<>/dev/tcp/\${target/:/\/}" 2>/dev/null && echo "connected $target"; done; curl -s -m 6 --noproxy '*' -o /dev/null -w '%{http_code} example.com\\n' https://example.com/; true`);
+  const answers = blocked.stdout.trim().split("\n");
+  verdict("line_cannot_reach_inside_addresses", blocked.exitCode === 0 && answers.length === inside.length * 2 + 1 && answers.every((answer) => /^(000|403) /.test(answer)), blocked);
+  const outside = await on("one", "curl -s -m 20 -o /dev/null -w '%{http_code}' https://example.com/");
+  verdict("line_reaches_public_sites", outside.stdout === "200", outside);
+  const relay = await on("one", "curl -s -m 20 -w ' %{http_code}' -d '{}' http://relay.himawari.internal/v1/messages");
+  verdict("model_requests_stop_at_the_exit", / (401|402|403|503)$/.test(relay.stdout), relay);
+  const apart = await on("two", 'command -v figlet; test ! -e "$HOME/work" && echo apart');
+  verdict("lines_do_not_share_files", apart.stdout.trim() === "apart", apart);
+  const closed = await call({ method: "close-project", params: { ownerId, project } });
+  verdict("closing_the_project_removes_its_lines", closed.ok === true && closed.result?.closed === 2, { stdout: JSON.stringify(closed) });
+  console.log(`OPS_PROJECT_PROBE_RESULT failed=${failed}`);
+  process.exitCode = failed === 0 ? 0 : 1;
+};
+main().catch((error) => {
+  console.log(`OPS_PROJECT_PROBE_RESULT failed=crash ${JSON.stringify(String(error?.message ?? error).slice(0, 300))}`);
+  process.exitCode = 1;
+});
+JS
+  )
+}
+
+if [[ "$action" == project-computers-probe ]]; then
+  project_computers_probe
+  status=$?
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit "$status"
+fi
+
 if [[ "$action" == draft-layer-probe ]]; then
   draft_layer_probe
   status=$?
@@ -1518,6 +1611,42 @@ fi
 
 if [[ "$action" == computers-probe ]]; then
   computers_probe
+  status=$?
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit "$status"
+fi
+
+browser_errands() {
+  [[ -x "$node_bin" ]] || refuse NODE_MISSING "$node_bin" 70
+  [[ -S "$computers_socket" ]] || refuse COMPUTERS_SOCKET_MISSING "$computers_socket" 70
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  git -C "$mirror" archive main scripts/operations/browser-errands.mjs scripts/operations/browser-errand-sites.json 2> /dev/null | tar -x -C "$work" 2> /dev/null \
+    || refuse BROWSER_ERRANDS_SCRIPT_MISSING "main in $mirror has no scripts/operations/browser-errands.mjs" 70
+  "$node_bin" -e '
+const { readFileSync, writeFileSync } = require("node:fs");
+const [configPath, sitesPath, socketPath, docker, planPath] = process.argv.slice(1);
+const browser = JSON.parse(readFileSync(configPath, "utf8")).runPolicy?.browser;
+const needed = ["maxOutputBytes", "maxTextChars", "stepImageQuality", "navigationTimeoutMs", "actionTimeoutMs", "settleMs"];
+const missing = needed.filter((name) => !Number.isInteger(browser?.[name]));
+if (missing.length > 0) {
+  console.error(`runPolicy.browser lacks ${missing.join(", ")}`);
+  process.exit(1);
+}
+writeFileSync(planPath, JSON.stringify({
+  socketPath,
+  ownerId: "ops-probe-a",
+  docker,
+  browser: Object.fromEntries(needed.map((name) => [name, browser[name]])),
+  sites: JSON.parse(readFileSync(sitesPath, "utf8")),
+}));
+' "$config" "$work/scripts/operations/browser-errand-sites.json" "$computers_socket" "$docker_bin" "$work/plan.json" 2> "$work/error" \
+    || refuse BROWSER_ERRANDS_CONFIG_INVALID "$(tail -1 "$work/error" | cut -c1-300)" 70
+  "$node_bin" "$work/scripts/operations/browser-errands.mjs" "$work/plan.json"
+}
+
+if [[ "$action" == browser-errands ]]; then
+  browser_errands
   status=$?
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit "$status"
@@ -2434,6 +2563,35 @@ JS
   "$journalctl_bin" -u "$unit" --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"memory-dream.completed"' | tail -60 | grep -oE '"timestamp":"[^"]{1,40}"|"batchId":"dream:[0-9a-f]{8}|"(created|updated|trashed|confirmed|doubted|skipped_[A-Z0-9_]+)":[0-9]+' | tr -d '"' | awk '/^timestamp:/{if (line != "") print line; line="OPS_MEMTENT_CHECKS"} {line=line " " $0} END{if (line != "") print line}'
 }
 
+developer_facts_report() {
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_DEVFACTS unavailable node=$node_bin database=$database"
+    return
+  fi
+  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const database = new DatabaseSync(process.argv[2], { readOnly: true });
+const since = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
+const print = (name, sql, ...values) => {
+  let rows;
+  try {
+    rows = database.prepare(sql).all(...values);
+  } catch (error) {
+    console.log(`OPS_DEVFACTS_ERROR ${name} ${error.message}`);
+    return;
+  }
+  for (const row of rows) console.log(`OPS_DEVFACTS_${name} ${JSON.stringify(row)}`);
+};
+print("EVENT", "SELECT source_kind AS kind, from_owner, thread_id IS NULL OR thread_id IN (SELECT thread_id FROM main_threads) AS own_thread, status, outcome, reason_code AS reason, substr(run_id, 1, 22) AS run, attempts, failures, created_at, updated_at FROM inbox_events WHERE created_at >= ? ORDER BY created_at, id", since);
+print("RUN", "SELECT substr(r.id, 1, 22) AS run, t.source_type AS source, r.thread_id IN (SELECT thread_id FROM main_threads) AS in_main, r.status, r.created_at, r.updated_at FROM runs r LEFT JOIN triggers t ON t.id = r.trigger_id WHERE r.created_at >= ? ORDER BY r.created_at, r.id", since);
+print("REVIEW", "SELECT due_at, set_by, status, fired_at, created_at FROM main_thread_reviews ORDER BY created_at, id");
+print("MISSED", "SELECT substr(run_id, 1, 22) AS run, created_at FROM missed_records WHERE created_at >= ? ORDER BY created_at", since);
+print("ACTION", "SELECT substr(run_id, 1, 22) AS run, tool, capability_ref AS capability, undo, undo_of IS NOT NULL AS is_undo, state, basis, error_code AS error, created_at, settled_at FROM action_ledger WHERE created_at >= ? ORDER BY created_at, id", since);
+print("SPEND", "SELECT substr(reserved_at, 1, 10) AS day, status, reason_code AS reason, actual_cost_micros IS NOT NULL AS confirmed, count(*) AS n, coalesce(sum(actual_cost_micros), 0) AS actual, sum(estimated_cost_micros) AS estimated FROM model_budget_allocations WHERE reserved_at >= ? GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4", since);
+JS
+  ) 2>&1 | cut -c1-1000
+}
+
 action_ledger_report() {
   if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
     echo "OPS_ACTIONS unavailable node=$node_bin database=$database"
@@ -2828,6 +2986,97 @@ JS
   ) 2>&1 | cut -c1-4000
 }
 
+app_health_report() {
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_APP_HEALTH unavailable node=$node_bin database=$database"
+    return
+  fi
+  (cd /tmp && "$node_bin" --no-warnings - "$database" "$app_symbols_dir" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const { readFileSync } = require("node:fs");
+const { gunzipSync } = require("node:zlib");
+const database = new DatabaseSync(process.argv[2], { readOnly: true });
+const since = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
+const all = (sql) => {
+  try {
+    return database.prepare(sql).all(since);
+  } catch {
+    return [];
+  }
+};
+const quantile = (values, q) => {
+  const sorted = values.filter((value) => value !== null).sort((left, right) => left - right);
+  return sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] : null;
+};
+const grouped = (rows, keyOf) => {
+  const groups = new Map();
+  for (const row of rows) groups.set(keyOf(row), [...(groups.get(keyOf(row)) ?? []), row]);
+  return groups;
+};
+const reports = all("SELECT kind, occurred_at, duration_ms, platform, app_build, call_stack FROM app_reports WHERE occurred_at >= ? ORDER BY occurred_at");
+for (const rows of grouped(reports, (row) => `${row.platform}|${row.app_build}|${row.kind}`).values()) {
+  const durations = rows.map((row) => row.duration_ms);
+  console.log(`OPS_APP_REPORTS ${JSON.stringify({ platform: rows[0].platform, build: rows[0].app_build, kind: rows[0].kind, n: rows.length, p50_ms: quantile(durations, 0.5), p95_ms: quantile(durations, 0.95), first: rows[0].occurred_at, last: rows.at(-1).occurred_at })}`);
+}
+const scrolls = all("SELECT source, screen, period_end, scroll_ms, hitch_ms, hitch_ratio_ms_per_s AS ratio, platform, app_build FROM app_scroll_hitches WHERE period_end >= ? ORDER BY period_end");
+for (const rows of grouped(scrolls, (row) => `${row.platform}|${row.app_build}|${row.source}|${row.screen}`).values()) {
+  const ratios = rows.map((row) => row.ratio);
+  console.log(`OPS_APP_SCROLL ${JSON.stringify({ platform: rows[0].platform, build: rows[0].app_build, source: rows[0].source, screen: rows[0].screen, n: rows.length, scroll_ms: rows.reduce((sum, row) => sum + (row.scroll_ms ?? 0), 0), hitch_ms: rows.reduce((sum, row) => sum + (row.hitch_ms ?? 0), 0), ratio_p50: quantile(ratios, 0.5), ratio_max: quantile(ratios, 1), last: rows.at(-1).period_end })}`);
+}
+const tables = new Map();
+const words = (encoded) => {
+  const bytes = Buffer.from(encoded, "base64");
+  return Array.from({ length: bytes.length / 4 }, (_, index) => bytes.readUInt32LE(index * 4));
+};
+const summed = (values) => {
+  let total = 0;
+  return values.map((value) => (total += value));
+};
+const tableOf = (uuid) => {
+  if (!/^[0-9A-F-]{36}$/u.test(uuid)) return null;
+  if (!tables.has(uuid)) {
+    try {
+      const table = JSON.parse(gunzipSync(readFileSync(`${process.argv[3]}/${uuid}.json.gz`)).toString("utf8"));
+      tables.set(uuid, { names: table.names, starts: summed(words(table.functions.start)), named: words(table.functions.name) });
+    } catch {
+      tables.set(uuid, null);
+    }
+  }
+  return tables.get(uuid);
+};
+const nameOf = (frame, top) => {
+  const binary = String(frame.binaryName ?? "?").slice(0, 60);
+  const offset = frame.offsetIntoBinaryTextSegment;
+  const table = tableOf(String(frame.binaryUUID ?? "").toUpperCase());
+  if (!table || !Number.isSafeInteger(offset)) return binary;
+  const address = top || offset === 0 ? offset : offset - 1;
+  const at = table.starts.findLastIndex((start) => start <= address);
+  return at < 0 ? binary : String(table.names[table.named[at]]).slice(0, 160);
+};
+const heaviest = (frames) => (Array.isArray(frames) ? frames : []).reduce((best, frame) => (best === null || (frame?.sampleCount ?? 0) > (best.sampleCount ?? 0) ? frame : best), null);
+const mainThread = (text) => {
+  try {
+    const parsed = JSON.parse(text);
+    const stacks = (parsed.callStackTree ?? parsed).callStacks ?? [];
+    let frame = heaviest((stacks.find((stack) => stack.threadAttributed === true) ?? stacks[0])?.callStackRootFrames);
+    const names = [];
+    for (let depth = 0; frame && depth < 512; depth += 1) {
+      const name = nameOf(frame, depth === 0);
+      if (names.at(-1) !== name) names.push(name);
+      frame = heaviest(frame.subFrames);
+    }
+    return names;
+  } catch {
+    return [];
+  }
+};
+for (const row of reports.filter((report) => report.call_stack !== null).slice(-20))
+  console.log(`OPS_APP_STUCK ${JSON.stringify({ at: row.occurred_at, kind: row.kind, build: row.app_build, ms: row.duration_ms, frames: mainThread(row.call_stack).slice(0, 24) })}`);
+console.log(`OPS_APP_HEALTH reports=${reports.length} scrolls=${scrolls.length} symbol_tables=${[...tables.values()].filter(Boolean).length}/${tables.size}`);
+JS
+  ) 2>&1 | cut -c1-4000
+}
+
 if [[ "$action" == run-steps ]]; then
   run_steps_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -2854,6 +3103,12 @@ fi
 
 if [[ "$action" == memory-tentative ]]; then
   memory_tentative_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == developer-facts ]]; then
+  developer_facts_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
@@ -3002,6 +3257,7 @@ fi
 
 if [[ "$action" == developer-numbers ]]; then
   developer_numbers_report
+  app_health_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

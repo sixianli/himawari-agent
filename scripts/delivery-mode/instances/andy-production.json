@@ -52,6 +52,9 @@
         "maxTextChars": 20000,
         "responseReserveMs": 5000,
         "stepImageQuality": 50,
+        "navigationTimeoutMs": 60000,
+        "actionTimeoutMs": 5000,
+        "settleMs": 500,
         "handOver": {
           "waitSeconds": 600,
           "controlSeconds": 600,
@@ -98,7 +101,6 @@
     "agent-service-ready": 830
   },
   "handoffProbe": {
-    "enforce": false,
     "intervalSeconds": 0.25,
     "cloudflareOriginTimeoutSeconds": 125,
     "cloudflareOriginTimeoutSource": "https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-524/",

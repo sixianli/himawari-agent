@@ -6,10 +6,10 @@ approved_version: "070be765ac2b"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrDxEmzsggTRw4XoT7JGbzET"
 approved_at: "2026-12-21T22:33:46Z"
 approved_choice: "同意(版本 070be765ac2b)；Andy 用文字回的：只要能加快速度，我都按照你的建议来做"
-implementation: not_started
-supersedes: ""
+implementation: in_progress
+supersedes: "https://github.com/sixianli/himawari-agent/blob/2f0f9f248a3a71295db329d8919a2e182c27e8a9/docs/adr/0336-main-reruns-the-iphone-check-once-a-day-not-after-every-merge.md, https://github.com/sixianli/himawari-agent/blob/2f0f9f248a3a71295db329d8919a2e182c27e8a9/docs/adr/0354-pull-request-iphone-check-stops-at-the-first-red-step.md"
 superseded_by: ""
-amends: "docs/adr/0292-how-ci-runs-now.md, docs/adr/0336-main-reruns-the-iphone-check-once-a-day-not-after-every-merge.md, docs/adr/0353-integration-tests-run-in-queue-candidates-not-on-every-pull-request-push.md, docs/adr/0354-pull-request-iphone-check-stops-at-the-first-red-step.md"
+amends: "docs/adr/0292-how-ci-runs-now.md, docs/adr/0353-integration-tests-run-in-queue-candidates-not-on-every-pull-request-push.md"
 date: "2026-12-22"
 covers: ".github/workflows/apple.yml, .github/workflows/testflight.yml, .github/workflows/ci.yml, .github/workflows/main.yml, .github/workflows/deploy-production.yml, scripts/ci/merge-queue.mjs"
 verified_at: f84bec09d

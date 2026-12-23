@@ -119,6 +119,7 @@ vi.mock("../../scripts/ci/build.mjs", () => ({
       exitCode: state.exitCode,
       archive,
       counts: count(),
+      projects: [],
       reports: [
         { path: report, kind: "json" },
         { path: archive, kind: "artifact" },
@@ -130,7 +131,6 @@ vi.mock("../../scripts/ci/verify-artifact.mjs", () => ({
   verifyArtifact: async () => ({}),
 }));
 
-import { aggregate, readReportEnvelopes } from "../../scripts/ci/aggregate.mjs";
 import { createContext } from "../../scripts/ci/context.mjs";
 import {
   expectedMembers,
@@ -138,7 +138,7 @@ import {
   githubExpression,
   readJson,
 } from "../../scripts/ci/contracts.mjs";
-import { decodeGate } from "../../scripts/ci/gate-log.mjs";
+import { packResult } from "../../scripts/ci/member-report.mjs";
 import { publish, publishQuality } from "../../scripts/ci/publish.mjs";
 import { reportEntry } from "../../scripts/ci/run.mjs";
 
@@ -202,7 +202,7 @@ function reportFixture(extraReports = {}) {
     items.push(reportEntry(write(path.join(input, name), content), kind, input));
   const result = {
     schemaVersion: 1,
-    checkId: "policy",
+    checkId: "tooling",
     matrixKey: "default",
     ...context,
     toolchain: {
@@ -229,25 +229,34 @@ function gateFixture(event = "workflow_dispatch") {
   const policy = readJson(path.join(state.root, "ci/policy.json")),
     lock = readJson(path.join(state.root, "ci/toolchain-lock.json"));
   const identity = { ...context, event };
-  const reports = path.join(state.root, ".ci-output/reports"),
-    gate = path.join(state.root, ".ci-output/source-gate");
-  for (const { check, member } of expectedMembers(policy, event)) {
-    const output = path.join(reports, check.id, member.key),
+  const expected = expectedMembers(policy, event);
+  const needs = Object.fromEntries(
+    policy.checks
+      .filter((check) => check.id !== "required")
+      .map((check) => [
+        check.id,
+        {
+          result: expected.some((entry) => entry.check.id === check.id) ? "success" : "skipped",
+          outputs: {},
+        },
+      ]),
+  );
+  for (const { check, member } of expected) {
+    const output = path.join(state.root, ".ci-output/members", check.id, member.key),
       projects = (member.projects ?? check.projects).map((id) => ({ id, counts: count() })),
-      total = Math.max(1, projects.length),
-      artifactPlatform = check.id === "tests" ? "linux-x64" : member.key;
+      total = Math.max(1, projects.length);
     const items = check.outputs.map((kind) => {
       const name = check.id === "security" ? "security-report.json" : `report.${kind}`;
       const contents =
         kind === "artifact"
-          ? `synthetic archive ${artifactPlatform}`
+          ? `synthetic archive ${member.key}`
           : check.id === "security"
             ? { status: "passed", scannedAt: new Date().toISOString(), context: identity }
             : { fixture: true };
       return reportEntry(write(path.join(output, name), contents), kind, output);
     });
     const archive = items.find((item) => item.kind === "artifact");
-    write(path.join(output, "result.json"), {
+    needs[check.id].outputs[member.key] = packResult({
       schemaVersion: 1,
       checkId: check.id,
       matrixKey: member.key,
@@ -270,8 +279,8 @@ function gateFixture(event = "workflow_dispatch") {
       artifacts: archive
         ? [
             {
-              role: check.id === "build" ? "produced" : "consumed",
-              platform: artifactPlatform,
+              role: "produced",
+              platform: member.key,
               path: archive.path,
               sha256: archive.sha256,
             },
@@ -279,36 +288,7 @@ function gateFixture(event = "workflow_dispatch") {
         : [],
     });
   }
-  const needs = Object.fromEntries(
-    policy.checks
-      .filter((check) => check.id !== "required")
-      .map((check) => [check.id, { result: "success" }]),
-  );
-  const summary = aggregate({
-    policy,
-    context: identity,
-    needs,
-    reports: readReportEnvelopes(reports),
-    toolchainLock: lock,
-  });
-  expect(summary.status).toBe("passed");
-  write(path.join(gate, "context.json"), identity);
-  write(path.join(gate, "needs.json"), needs);
-  write(path.join(gate, "summary.json"), summary);
-  const metadata = {
-    id: Number(identity.runId),
-    run_attempt: identity.attempt,
-    head_sha: identity.testedSha,
-    head_branch: "main",
-    event: "push",
-    status: "completed",
-    conclusion: "success",
-    repository: { full_name: identity.repository },
-    path: ".github/workflows/ci.yml",
-    html_url: `https://github.com/${identity.repository}/actions/runs/${identity.runId}`,
-    created_at: new Date(Date.now() - 1000).toISOString(),
-  };
-  return { reports, gate, needs, identity, metadata };
+  return needs;
 }
 
 describe("publication admission is atomic and workflow-bound", { timeout: 30000 }, () => {
@@ -456,7 +436,7 @@ describe("publication admission is atomic and workflow-bound", { timeout: 30000 
   });
   it("every public job summary in both workflows requires successful admission and explicit tool identity", () => {
     for (const [name, expected] of [
-      ["ci.yml", 6],
+      ["ci.yml", 5],
       ["quality.yml", 5],
     ]) {
       const workflow = parse(
@@ -485,7 +465,7 @@ describe(
   "real entrypoints preserve context, outcome and evidence identity",
   { timeout: 30000 },
   () => {
-    it.each(["policy", "scale"])(
+    it.each(["tooling", "scale"])(
       "%s uses a short private temporary directory outside a long checkout and cleans both outcomes",
       async (check) => {
         const previousRoot = state.root;
@@ -498,9 +478,9 @@ describe(
         const temporaryDirectories = new Set();
         for (const fails of [false, true]) {
           state.calls = [];
-          state.fail = fails ? check : "";
+          state.fail = fails ? (check === "tooling" ? "vitest-tooling" : check) : "";
           const output = `.ci-output/${check}-${fails ? "failure" : "success"}`;
-          await entry(check === "policy" ? "run.mjs" : "quality.mjs", [
+          await entry(check === "tooling" ? "run.mjs" : "quality.mjs", [
             "--check",
             check,
             "--tools",
@@ -511,7 +491,7 @@ describe(
             output,
           ]);
           const report = readJson(
-            path.join(state.root, output, check === "policy" ? "result.json" : "quality.json"),
+            path.join(state.root, output, check === "tooling" ? "result.json" : "quality.json"),
           );
           expect(report.status).toBe(fails ? "failed" : "passed");
           const children = state.calls.filter((call) => call.options?.env);
@@ -546,58 +526,7 @@ describe(
       await entry("context.mjs", []);
       expect(process.exitCode).toBe(1);
     });
-    it("share CLI publishes a report under this run, hands its digest to GITHUB_OUTPUT, and rejects tampering", async () => {
-      const share = path.join(state.root, "share");
-      mkdirSync(share);
-      const output = path.join(state.root, "github-output");
-      vi.stubEnv("HIMAWARI_CI_SHARE", share);
-      vi.stubEnv("GITHUB_RUN_ID", "41");
-      vi.stubEnv("GITHUB_RUN_ATTEMPT", "2");
-      vi.stubEnv("GITHUB_OUTPUT", output);
-      const from = path.join(state.root, "published");
-      mkdirSync(path.join(from, "nested"), { recursive: true });
-      writeFileSync(path.join(from, "nested/result.json"), "{}\n");
-      await entry("run-share.mjs", [
-        "put",
-        "--name",
-        "build-linux-x64",
-        "--from",
-        from,
-        "--output-key",
-        "linux-x64",
-      ]);
-      const [, digest] = readFileSync(output, "utf8").trim().split("=");
-      expect(digest).toMatch(/^[0-9a-f]{64}$/u);
-      expect(readFileSync(path.join(share, "41/build-linux-x64/nested/result.json"), "utf8")).toBe(
-        "{}\n",
-      );
-      await entry("run-share.mjs", [
-        "get",
-        "--name",
-        "build-linux-x64",
-        "--digest",
-        digest,
-        "--to",
-        path.join(state.root, "copy"),
-      ]);
-      expect(readFileSync(path.join(state.root, "copy/nested/result.json"), "utf8")).toBe("{}\n");
-      writeFileSync(path.join(share, "41/build-linux-x64/nested/result.json"), "[]\n");
-      await entry("run-share.mjs", [
-        "get",
-        "--name",
-        "build-linux-x64",
-        "--digest",
-        digest,
-        "--to",
-        path.join(state.root, "tampered"),
-      ]);
-      expect(process.exitCode).toBe(1);
-      expect(existsSync(path.join(state.root, "tampered"))).toBe(false);
-      process.exitCode = 0;
-      await entry("run-share.mjs", ["remove"]);
-      expect(existsSync(path.join(share, "41"))).toBe(false);
-    });
-    it("run CLI builds once, verifies producer identity and rejects altered or ambiguous transfers", async () => {
+    it("run CLI tests the archive it is given and refuses arguments it does not know", async () => {
       const common = ["--tools", path.join(state.root, "tools"), "--base", context.baseSha];
       await entry("run.mjs", [
         ...common,
@@ -608,9 +537,9 @@ describe(
         "--output",
         ".ci-output/build",
       ]);
-      const producerPath = path.join(state.root, ".ci-output/build/result.json"),
-        producer = readJson(producerPath);
+      const producer = readJson(path.join(state.root, ".ci-output/build/result.json"));
       expect(producer.status).toBe("passed");
+      expect(producer.artifacts).toHaveLength(1);
       await entry("run.mjs", [
         ...common,
         "--check",
@@ -618,73 +547,27 @@ describe(
         "--matrix",
         "others",
         "--output",
-        ".ci-output/tests",
-        "--input",
-        producerPath,
-      ]);
-      expect(
-        readJson(path.join(state.root, ".ci-output/tests/result.json")).artifacts[0].sha256,
-      ).toBe(producer.artifacts[0].sha256);
-      await entry("run.mjs", [
-        ...common,
-        "--check",
-        "tests",
-        "--matrix",
-        "others",
-        "--output",
-        ".ci-output/ambiguous",
-        "--input",
-        producerPath,
+        ".ci-output/missing-archive",
         "--artifact",
-        "archive.tar.gz",
+        path.join(state.root, "missing.tar.gz"),
+      ]);
+      expect(process.stderr.write).toHaveBeenCalledWith(
+        expect.stringContaining("CI_ARTIFACT_INVALID"),
+      );
+      expect(existsSync(path.join(state.root, ".ci-output/missing-archive"))).toBe(false);
+      await entry("run.mjs", [
+        ...common,
+        "--check",
+        "tests",
+        "--matrix",
+        "others",
+        "--output",
+        ".ci-output/handed-over",
+        "--input",
+        ".ci-output/build/result.json",
       ]);
       expect(process.exitCode).toBe(1);
-      write(producerPath, { ...producer, attempt: producer.attempt + 1 });
-      await entry("run.mjs", [
-        ...common,
-        "--check",
-        "tests",
-        "--matrix",
-        "others",
-        "--output",
-        ".ci-output/wrong-attempt",
-        "--input",
-        producerPath,
-      ]);
-      expect(process.stderr.write).toHaveBeenCalledWith(
-        expect.stringContaining("CONTEXT_MISMATCH:attempt"),
-      );
-      write(producerPath, { ...producer, checkId: "tests" });
-      await entry("run.mjs", [
-        ...common,
-        "--check",
-        "tests",
-        "--matrix",
-        "others",
-        "--output",
-        ".ci-output/wrong-producer",
-        "--input",
-        producerPath,
-      ]);
-      expect(process.stderr.write).toHaveBeenCalledWith(
-        expect.stringContaining("PRODUCER_INVALID"),
-      );
-      write(producerPath, producer);
-      write(path.join(path.dirname(producerPath), producer.artifacts[0].path), "tampered archive");
-      await entry("run.mjs", [
-        ...common,
-        "--check",
-        "tests",
-        "--matrix",
-        "others",
-        "--output",
-        ".ci-output/tampered",
-        "--input",
-        producerPath,
-      ]);
-      expect(process.stderr.write).toHaveBeenCalledWith(
-        expect.stringContaining("TRANSFER_DIGEST_MISMATCH"),
-      );
+      expect(existsSync(path.join(state.root, ".ci-output/handed-over"))).toBe(false);
     });
     it("run CLI uses an explicit context and cannot turn a nonzero child outcome green", async () => {
       const contextPath = write(path.join(state.root, "context.json"), context),
@@ -707,99 +590,45 @@ describe(
       await entry("run.mjs", []);
       expect(process.exitCode).toBe(1);
     });
-    it("required CLI writes a complete successful gate and rejects missing needs or failed jobs", async () => {
-      const f = gateFixture();
-      vi.stubEnv("CI_NEEDS", JSON.stringify(f.needs));
+    it("required CLI writes a complete successful gate and rejects missing needs, reports or failed jobs", async () => {
+      const needs = gateFixture();
+      vi.stubEnv("CI_NEEDS", JSON.stringify(needs));
       const stepSummary = path.join(state.root, "step-summary.md");
       vi.stubEnv("GITHUB_STEP_SUMMARY", stepSummary);
-      await entry("required.mjs", [
-        "--reports",
-        f.reports,
-        "--base",
-        context.baseSha,
-        "--output",
-        ".ci-output/gate",
-      ]);
+      await entry("required.mjs", ["--base", context.baseSha, "--output", ".ci-output/gate"]);
       expect(process.exitCode).toBe(0);
       expect(readJson(path.join(state.root, ".ci-output/gate/summary.json")).status).toBe("passed");
-      const printed = process.stdout.write.mock.calls.map(([text]) => String(text)).join("");
-      expect(decodeGate(printed)).toEqual({
-        context: readJson(path.join(state.root, ".ci-output/gate/context.json")),
-        summary: readJson(path.join(state.root, ".ci-output/gate/summary.json")),
-      });
+      const printed = () => process.stdout.write.mock.calls.map(([text]) => String(text)).join("");
+      expect(printed()).toMatch(/^passed: (\d+)\/\1 reports\n$/u);
       expect(readFileSync(stepSummary, "utf8")).toContain("### ci/required：通过");
       process.stdout.write.mockClear();
       const leaked = `ghp_${"C".repeat(36)}`;
       vi.stubEnv(
         "CI_NEEDS",
-        JSON.stringify({ ...f.needs, tests: { result: `cancelled ${leaked}` } }),
+        JSON.stringify({ ...needs, tests: { ...needs.tests, result: `cancelled ${leaked}` } }),
       );
-      await entry("required.mjs", ["--reports", f.reports, "--output", ".ci-output/cancelled"]);
+      await entry("required.mjs", ["--output", ".ci-output/cancelled"]);
       expect(process.exitCode).toBe(1);
-      const printedFailure = process.stdout.write.mock.calls.map(([text]) => String(text)).join("");
-      expect(JSON.stringify(decodeGate(printedFailure))).not.toContain(leaked);
+      expect(printed()).not.toContain(leaked);
       expect(readFileSync(stepSummary, "utf8")).not.toContain(leaked);
       expect(readJson(path.join(state.root, ".ci-output/cancelled/summary.json")).status).toBe(
         "failed",
       );
-      expect(
-        decodeGate(process.stdout.write.mock.calls.map(([text]) => String(text)).join("")).summary
-          .status,
-      ).toBe("failed");
+      expect(printed()).toMatch(/^failed: /u);
       expect(readFileSync(stepSummary, "utf8")).toContain("### ci/required：失败");
+      const { others: _handedOver, ...withoutOthers } = needs.tests.outputs;
+      vi.stubEnv(
+        "CI_NEEDS",
+        JSON.stringify({ ...needs, tests: { ...needs.tests, outputs: withoutOthers } }),
+      );
+      await entry("required.mjs", ["--output", ".ci-output/missing-report"]);
+      expect(
+        readJson(path.join(state.root, ".ci-output/missing-report/summary.json")),
+      ).toMatchObject({ status: "failed", missing: ["tests/others"] });
       vi.stubEnv("CI_NEEDS", "");
-      await entry("required.mjs", ["--reports", f.reports, "--output", ".ci-output/missing-needs"]);
+      await entry("required.mjs", ["--output", ".ci-output/missing-needs"]);
       expect(process.exitCode).toBe(1);
       expect(existsSync(path.join(state.root, ".ci-output/missing-needs"))).toBe(false);
-    });
-    it("export CLI revalidates a full default-branch run and metadata mode omits tokens", async () => {
-      const f = gateFixture("push"),
-        metadata = write(path.join(state.root, "metadata.json"), f.metadata);
-      await entry("export-evidence.mjs", [
-        "--metadata",
-        metadata,
-        "--reports",
-        f.reports,
-        "--gate",
-        f.gate,
-        "--output",
-        ".ci-output/handoff.json",
-      ]);
-      expect(readJson(path.join(state.root, ".ci-output/handoff.json"))).toMatchObject({
-        status: "ci_verified",
-        productQualification: "not_assessed",
-      });
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async () => ({
-          ok: true,
-          json: async () => ({ ...f.metadata, token: "must-not-persist" }),
-        })),
-      );
-      vi.stubEnv("GITHUB_REPOSITORY", f.identity.repository);
-      vi.stubEnv("GITHUB_TOKEN", "synthetic-token");
-      await entry("export-evidence.mjs", [
-        "--mode",
-        "metadata",
-        "--run-id",
-        f.identity.runId,
-        "--output",
-        ".ci-output/metadata.json",
-      ]);
-      expect(readFileSync(path.join(state.root, ".ci-output/metadata.json"), "utf8")).not.toContain(
-        "must-not-persist",
-      );
-      await entry("export-evidence.mjs", [
-        "--mode",
-        "unknown",
-        "--output",
-        ".ci-output/bad-export.json",
-      ]);
-      expect(process.exitCode).toBe(1);
-      await entry("export-evidence.mjs", []);
-      expect(process.exitCode).toBe(1);
-      await entry("export-evidence.mjs", ["--output", ".ci-output/missing-export-inputs"]);
-      expect(process.exitCode).toBe(1);
     });
   },
 );

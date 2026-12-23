@@ -93,6 +93,7 @@ import {
   TOOL_WEB_FETCH_OFFSET,
   TOOL_WEB_SEARCH,
 } from "@himawari-agent/prompt-catalog";
+import { takeActionReason, withActionReason } from "./action-reason.js";
 import {
   type ContextExternalContent,
   ExternalContentMarkNotWrittenError,
@@ -117,6 +118,7 @@ import {
   type BackgroundCommandLimits,
   ProductionBackgroundCommands,
 } from "./production-background-commands.js";
+import { BrowserFileError, type ProductionBrowserFiles } from "./production-browser-files.js";
 import {
   BROWSER_SITE_TARGET,
   BrowserToolError,
@@ -713,6 +715,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly vault?: Pick<ProductionVaultTools, "run">;
   readonly apps?: Pick<ProductionAppTools, "run">;
   readonly browser?: Pick<ProductionBrowserTools, "run">;
+  readonly browserFiles?: Pick<ProductionBrowserFiles, "save" | "read">;
   readonly settings?: Pick<ProductionSettingsTools, "run">;
   readonly skills?: Pick<ProductionSkillTools, "run">;
   readonly runSessionId?: (runId: RuntimeRequest["runId"]) => Promise<string | undefined>;
@@ -786,6 +789,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     listener: (notice: RuntimeBackgroundCommandNotice) => boolean,
   ): () => void {
     return this.#background?.subscribe(runId, listener) ?? (() => undefined);
+  }
+
+  interruptBackground(runId: RuntimeRequest["runId"]): void {
+    this.#background?.interruptRun(runId);
   }
 
   get background(): ProductionBackgroundCommands | undefined {
@@ -979,15 +986,18 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       ...(this.#options.conversations ? conversationToolDescriptors() : []),
       ...(this.#options.memoryOpen ? [memoryOpenDescriptor()] : []),
     ];
-    return withToolGuidelines(
-      offered.length === 0 && conversations.length === 0
-        ? offered
-        : this.#registry.offer(
-            [...offered, toolResultRecallDescriptor(), toolSearchDescriptor(), ...conversations],
-            {
-              readOnly,
-            },
-          ),
+    return withActionReason(
+      this.#registry,
+      withToolGuidelines(
+        offered.length === 0 && conversations.length === 0
+          ? offered
+          : this.#registry.offer(
+              [...offered, toolResultRecallDescriptor(), toolSearchDescriptor(), ...conversations],
+              {
+                readOnly,
+              },
+            ),
+      ),
     );
   }
 
@@ -1326,6 +1336,24 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
               },
               markExternalContent: async () => {
                 await this.#options.externalContent?.mark(call.runId, BROWSER_EXTERNAL_ORIGIN);
+              },
+              saveDownload: async (download) => {
+                const key = digest([call.runId, call.toolCallId]);
+                const saveCopy = this.#options.fileRead
+                  ? this.#workflowContext(call, key, signal).saveCopy
+                  : undefined;
+                if (!this.#options.browserFiles || !saveCopy)
+                  throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
+                return this.#options.browserFiles.save({
+                  invocation: call,
+                  saveCopy,
+                  ...download,
+                });
+              },
+              readUpload: async (file) => {
+                if (!this.#options.browserFiles)
+                  throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
+                return this.#options.browserFiles.read(call, file);
               },
               ...(signal ? { signal } : {}),
             })
@@ -1940,7 +1968,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   }
 
   async preflight(value: RuntimeToolInvocation) {
-    const invocation = await this.#taskStart(value);
+    const invocation = takeActionReason(this.#registry, await this.#taskStart(value));
     if (this.#isTaskManagement(invocation)) {
       await this.#options.assertRunActive(invocation.runId);
       return {
@@ -2290,7 +2318,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   ): Promise<RuntimeToolExecutionResult> {
     const signal = options.signal;
     signal?.throwIfAborted();
-    const invocation = await this.#taskStart(value);
+    const invocation = takeActionReason(this.#registry, await this.#taskStart(value));
     signal?.throwIfAborted();
     try {
       await this.#markExternalContent(invocation);

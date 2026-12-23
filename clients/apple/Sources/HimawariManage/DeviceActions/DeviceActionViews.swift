@@ -3,6 +3,7 @@ import HimawariCore
 import UIKit
 #endif
 import HimawariDesign
+import os
 import SwiftUI
 
 struct ApprovalCard: View {
@@ -301,8 +302,15 @@ public struct InlineApprovalCard: View {
 
     private func signInAction(_ approval: PendingApproval) -> (() -> Void)? {
         guard approval.display?.handOver?.signIn != nil, let openSignIn else { return nil }
-        return { openSignIn(approval) }
+        return {
+            BrowserSignInTrace.logger.notice("asked approval=\(approval.id, privacy: .public)")
+            openSignIn(approval)
+        }
     }
+}
+
+private enum BrowserSignInTrace {
+    static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "himawari", category: "browser-sign-in")
 }
 
 public struct BrowserSignInPresentation: ViewModifier {
@@ -319,7 +327,11 @@ public struct BrowserSignInPresentation: ViewModifier {
         content.sheet(item: $approval) { shown in
             if let model, let signIn = shown.display?.handOver?.signIn {
                 BrowserSignInSheet(model: model, approval: shown, signIn: signIn) { approval = nil }
+                    .onAppear { BrowserSignInTrace.logger.notice("shown approval=\(shown.id, privacy: .public)") }
             }
+        }
+        .onChange(of: approval?.id) { _, wanted in
+            BrowserSignInTrace.logger.notice("wanted approval=\(wanted ?? "none", privacy: .public)")
         }
         #else
         content
@@ -498,7 +510,7 @@ public struct DeviceAbilitiesSection: View {
     public var body: some View {
         Group {
             if !model.permissions.isEmpty {
-                Section(L.text("abilities.allowedBySystem")) {
+                Section {
                     ForEach(model.permissions, id: \.id) { permission in
                         NavigationLink {
                             PermissionAbilitiesPage(model: model, permissionId: permission.id)
@@ -510,13 +522,17 @@ public struct DeviceAbilitiesSection: View {
                             }
                         }
                     }
+                } header: {
+                    Text(L.text("abilities.allowedBySystem")).foregroundStyle(Color.hmMuted)
                 }
             }
             if !unmatchedActions.isEmpty {
-                Section(L.text("abilities.title")) {
+                Section {
                     ForEach(unmatchedActions, id: \.id) { entry in
                         AbilityToggle(model: model, entry: entry)
                     }
+                } header: {
+                    Text(L.text("abilities.title")).foregroundStyle(Color.hmMuted)
                 }
             }
             if let problem = model.problem {
@@ -553,10 +569,12 @@ struct PermissionAbilitiesPage: View {
                     }
                 }
                 if !entries.isEmpty {
-                    Section(L.text("abilities.title")) {
+                    Section {
                         ForEach(entries, id: \.id) { entry in
                             AbilityToggle(model: model, entry: entry)
                         }
+                    } header: {
+                        Text(L.text("abilities.title")).foregroundStyle(Color.hmMuted)
                     }
                 }
                 if let problem = model.problem {

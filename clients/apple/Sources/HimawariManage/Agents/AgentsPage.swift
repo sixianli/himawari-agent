@@ -17,10 +17,11 @@ struct AgentPage: View {
                         Picker(M.agentPushLabel, selection: binding(agent, \.pushPolicy) { try await store.change(agent, pushPolicy: $0) }) {
                             ForEach(AgentPushPolicy.allCases) { Text(M.agentPush($0)).tag($0) }
                         }
-                        Toggle(M.agentPaused, isOn: Binding(
-                            get: { agent.status == .paused },
-                            set: { paused in run { try await store.change(agent, status: paused ? .paused : .active) } }
-                        ))
+                        ServerSwitch(isOn: agent.status == .paused) { paused in
+                            await finish { try await store.change(agent, status: paused ? .paused : .active) }
+                        } label: {
+                            Text(M.agentPaused)
+                        }
                     } footer: {
                         Text([
                             agent.clientHost,
@@ -32,6 +33,7 @@ struct AgentPage: View {
                     .disabled(store.working)
                     Section {
                         Button(M.agentRevoke, role: .destructive) { revoking = true }
+                            .foregroundStyle(Color.hmDanger)
                             .disabled(store.working)
                     }
                 }
@@ -74,12 +76,14 @@ struct AgentPage: View {
     }
 
     private func run(_ work: @escaping @MainActor () async throws -> Void) {
-        Task {
-            do {
-                try await work()
-            } catch {
-                failed = true
-            }
+        Task { await finish(work) }
+    }
+
+    private func finish(_ work: @MainActor () async throws -> Void) async {
+        do {
+            try await work()
+        } catch {
+            failed = true
         }
     }
 }

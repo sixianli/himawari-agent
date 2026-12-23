@@ -1,5 +1,14 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -11,6 +20,8 @@ const workflow = parse(
 );
 const target = workflow.jobs.deploy.steps.find((step) => step.id === "target");
 const directories = [];
+const servers = [];
+const TESTED = "scripts/delivery-mode/tested-commit.mjs";
 
 function git(repo, ...args) {
   const child = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8" });
@@ -28,105 +39,214 @@ function commit(repo, name) {
 function repository() {
   const repo = mkdtempSync(path.join(os.tmpdir(), "deploy-target-"));
   directories.push(repo);
-  git(repo, "init", "-q");
+  git(repo, "init", "-q", "-b", "main");
+  mkdirSync(path.join(repo, path.dirname(TESTED)), { recursive: true });
+  copyFileSync(path.join(repositoryRoot, TESTED), path.join(repo, TESTED));
+  writeFileSync(path.join(repo, ".gitignore"), ".output\n.summary\n.bin/\n.tried\n");
   return repo;
 }
 
-function run(repo, environment) {
-  const output = path.join(repo, ".output");
-  const summary = path.join(repo, ".summary");
-  writeFileSync(output, "");
-  writeFileSync(summary, "");
-  return spawnSync("bash", ["-e", "-o", "pipefail", "-c", target.run], {
-    cwd: repo,
-    encoding: "utf8",
-    env: {
-      PATH: process.env.PATH,
-      GITHUB_OUTPUT: output,
-      GITHUB_STEP_SUMMARY: summary,
-      INPUT_COMMIT: "",
-      ...environment,
-    },
+function published(repo) {
+  const origin = mkdtempSync(path.join(os.tmpdir(), "deploy-origin-"));
+  directories.push(origin);
+  git(origin, "init", "-q", "--bare");
+  git(repo, "remote", "add", "origin", origin);
+  git(repo, "push", "-q", "origin", "HEAD:refs/heads/main");
+  return origin;
+}
+
+const candidate = (repo, sha, overrides = {}) => ({
+  id: 7001,
+  event: "workflow_dispatch",
+  status: "completed",
+  conclusion: "success",
+  path: ".github/workflows/ci.yml",
+  repository: { full_name: "owner/name" },
+  head_branch: "mq/9001-1",
+  head_sha: "c".repeat(40),
+  head_commit: { id: "c".repeat(40), tree_id: git(repo, "rev-parse", `${sha}^{tree}`) },
+  ...overrides,
+});
+
+async function github(answer) {
+  const seen = [];
+  const server = createServer((request, response) => {
+    seen.push(new URL(request.url, "http://127.0.0.1"));
+    const { status = 200, runs = [] } = answer(seen.length);
+    response.statusCode = status;
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({ workflow_runs: runs }));
   });
+  servers.push(server);
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  return { api: `http://127.0.0.1:${server.address().port}`, seen };
 }
 
 function choose(repo, environment) {
   const output = path.join(repo, ".output");
-  const summary = path.join(repo, ".summary");
   writeFileSync(output, "");
-  writeFileSync(summary, "");
-  const child = spawnSync("bash", ["-e", "-o", "pipefail", "-c", target.run], {
-    cwd: repo,
-    encoding: "utf8",
-    env: {
-      PATH: process.env.PATH,
-      GITHUB_OUTPUT: output,
-      GITHUB_STEP_SUMMARY: summary,
-      INPUT_COMMIT: "",
-      ...environment,
-    },
+  return new Promise((done) => {
+    const child = spawn("bash", ["-e", "-o", "pipefail", "-c", target.run], {
+      cwd: repo,
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_OUTPUT: output,
+        GITHUB_STEP_SUMMARY: path.join(repo, ".summary"),
+        GITHUB_REPOSITORY: "owner/name",
+        DEPLOY_BATCH_WAIT_SECONDS: "0",
+        DEPLOY_FETCH_RETRY_SECONDS: "0 0 0",
+        DEPLOY_TESTED_RETRY_MS: "0 0 0",
+        INPUT_COMMIT: "",
+        ...environment,
+      },
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    child.on("close", (status) =>
+      done({
+        status,
+        stdout,
+        stderr,
+        chosen: Object.fromEntries(
+          readFileSync(output, "utf8")
+            .split("\n")
+            .filter(Boolean)
+            .map((line) => line.split("=")),
+        ),
+      }),
+    );
   });
-  expect(child.status, child.stderr).toBe(0);
-  return Object.fromEntries(
-    readFileSync(output, "utf8")
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => line.split("=")),
-  );
 }
 
 afterEach(() => {
+  for (const server of servers.splice(0)) server.close();
   for (const directory of directories.splice(0))
     rmSync(directory, { recursive: true, force: true });
 });
 
-describe("自动上线选哪个提交", () => {
-  it("[I-120] main 在确认跑完前又有新合并时，仍上线刚确认通过的那个提交", () => {
-    const repo = repository();
-    const confirmed = commit(repo, "confirmed");
-    commit(repo, "merged-later");
-    const chosen = choose(repo, { EVENT_NAME: "workflow_run", RUN_SHA: confirmed });
-    expect(chosen).toEqual({ skip: "false", commit: confirmed });
+describe("合进 main 就上线：只认内容一模一样、通过了 CI 的合并队列候选", () => {
+  it("main 一有推送就触发，不等合并后的重复确认，也没有固定等待", () => {
+    expect(workflow.on.push).toEqual({ branches: ["main"] });
+    expect(workflow.on.workflow_run).toBeUndefined();
+    expect(target.run).not.toContain("DEBOUNCE");
+    expect(existsSync(path.join(repositoryRoot, ".github/workflows/main.yml"))).toBe(false);
   });
 
-  it("确认的提交就是 main 最新时照常上线", () => {
+  it("main 最新提交和通过的候选内容一样时，马上上线它，只问 GitHub 一次", async () => {
     const repo = repository();
     commit(repo, "first");
     const tip = commit(repo, "tip");
-    expect(choose(repo, { EVENT_NAME: "workflow_run", RUN_SHA: tip })).toEqual({
-      skip: "false",
-      commit: tip,
-    });
+    published(repo);
+    const { api, seen } = await github(() => ({ runs: [candidate(repo, tip)] }));
+    const result = await choose(repo, { EVENT_NAME: "push", GITHUB_API_URL: api });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.chosen).toEqual({ skip: "false", commit: tip });
+    expect(result.stdout).toContain(`DEPLOY_TESTED ${tip} candidate_run=7001`);
+    expect(result.stdout).not.toContain("DEPLOY_BATCH_WAIT");
+    expect(seen).toHaveLength(1);
+    expect(seen[0].pathname).toBe("/repos/owner/name/actions/workflows/ci.yml/runs");
+    expect(seen[0].searchParams.get("status")).toBe("success");
   });
 
-  it("不在 main 上的提交不上线", () => {
+  it("一批合到一半时等一下再看，上线这一批的最后一个提交", async () => {
+    const repo = repository();
+    commit(repo, "first-of-batch");
+    const origin = published(repo);
+    const last = commit(repo, "last-of-batch");
+    const { api, seen } = await github((count) => {
+      if (count === 1) git(repo, "push", "-q", origin, `${last}:refs/heads/main`);
+      return { runs: [candidate(repo, last)] };
+    });
+    const result = await choose(repo, { EVENT_NAME: "push", GITHUB_API_URL: api });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.match(/DEPLOY_BATCH_WAIT /gu)).toHaveLength(1);
+    expect(result.chosen).toEqual({ skip: "false", commit: last });
+    expect(seen).toHaveLength(2);
+  });
+
+  it.each([
+    ["没有候选", () => []],
+    ["候选的内容不一样", (repo, base) => [candidate(repo, base)]],
+    [
+      "同样内容只有 PR 自己的 CI 通过",
+      (repo, _base, tip) => [candidate(repo, tip, { event: "pull_request" })],
+    ],
+    [
+      "同样内容是手动在普通分支上跑的",
+      (repo, _base, tip) => [candidate(repo, tip, { head_branch: "claude/some-branch" })],
+    ],
+    [
+      "同样内容的候选没通过",
+      (repo, _base, tip) => [candidate(repo, tip, { conclusion: "failure" })],
+    ],
+    [
+      "同样内容跑的是别的工作流",
+      (repo, _base, tip) => [candidate(repo, tip, { path: ".github/workflows/quality.yml" })],
+    ],
+    [
+      "同样内容来自别的仓库",
+      (repo, _base, tip) => [candidate(repo, tip, { repository: { full_name: "fork/name" } })],
+    ],
+  ])("反向：%s，最新提交就不自动上线，并且报错说清楚", async (_name, runs) => {
     const repo = repository();
     const base = commit(repo, "base");
+    const tip = commit(repo, "tip");
+    published(repo);
+    const { api, seen } = await github(() => ({ runs: runs(repo, base, tip) }));
+    const result = await choose(repo, { EVENT_NAME: "push", GITHUB_API_URL: api });
+    expect(result.status).toBe(1);
+    expect(result.chosen).toEqual({});
+    expect(result.stdout).toContain(`::error title=DEPLOY_UNTESTED::main 最新提交 ${tip}`);
+    expect(seen).toHaveLength(2);
+  });
+
+  it("GitHub 接口一时出错会重试，一直读不到就失败，不当成测过", async () => {
+    const repo = repository();
+    const tip = commit(repo, "tip");
+    published(repo);
+    const flaky = await github((count) =>
+      count < 3 ? { status: 502 } : { runs: [candidate(repo, tip)] },
+    );
+    const recovered = await choose(repo, { EVENT_NAME: "push", GITHUB_API_URL: flaky.api });
+    expect(recovered.status, recovered.stderr).toBe(0);
+    expect(recovered.chosen.commit).toBe(tip);
+    const down = await github(() => ({ status: 502 }));
+    const failed = await choose(repo, { EVENT_NAME: "push", GITHUB_API_URL: down.api });
+    expect(failed.status).toBe(1);
+    expect(failed.chosen).toEqual({});
+    expect(failed.stderr).toContain("DEPLOY_TESTED_UNAVAILABLE");
+    expect(down.seen).toHaveLength(4);
+    const refused = await github(() => ({ status: 403 }));
+    expect((await choose(repo, { EVENT_NAME: "push", GITHUB_API_URL: refused.api })).status).toBe(
+      1,
+    );
+    expect(refused.seen).toHaveLength(1);
+  });
+
+  it("手动触发不查候选：不填提交时上线 main 最新，填了就上线填的那个，不在 main 上的不上线", async () => {
+    const repo = repository();
+    const first = commit(repo, "first");
     git(repo, "checkout", "-q", "-b", "side");
     const side = commit(repo, "side");
-    git(repo, "checkout", "-q", "-");
-    git(repo, "reset", "-q", "--hard", base);
-    commit(repo, "main-only");
-    expect(choose(repo, { EVENT_NAME: "workflow_run", RUN_SHA: side })).toEqual({ skip: "true" });
-  });
-
-  it("手动触发不填提交时上线 main 最新", () => {
-    const repo = repository();
-    commit(repo, "first");
+    git(repo, "checkout", "-q", "main");
     const tip = commit(repo, "tip");
-    expect(choose(repo, { EVENT_NAME: "workflow_dispatch", RUN_SHA: "" })).toEqual({
+    const manual = { EVENT_NAME: "workflow_dispatch" };
+    expect((await choose(repo, manual)).chosen).toEqual({ skip: "false", commit: tip });
+    git(repo, "checkout", "-q", "main");
+    expect((await choose(repo, { ...manual, INPUT_COMMIT: first })).chosen).toEqual({
       skip: "false",
-      commit: tip,
+      commit: first,
     });
-  });
-
-  it("确认后等 10 分钟再上线，让这段时间内的合并并成一次；手动触发不等", () => {
-    expect(target.env.DEPLOY_DEBOUNCE_SECONDS).toContain(
-      "github.event_name == 'workflow_run' && '600'",
-    );
-    expect(target.env.DEPLOY_DEBOUNCE_SECONDS).toContain("|| '0'");
-    expect(target.run).toContain("deploy-batch.mjs");
-    expect(target.run).toContain("DEPLOY_BATCH_UNAVAILABLE");
+    git(repo, "checkout", "-q", "main");
+    expect((await choose(repo, { ...manual, INPUT_COMMIT: side })).chosen).toEqual({
+      skip: "true",
+    });
   });
 
   it("同一时间只排一个待上线的运行，新的替换旧的，正在跑的不取消", () => {
@@ -136,60 +256,45 @@ describe("自动上线选哪个提交", () => {
     });
   });
 
-  it("[I-261219-jupm] 等完 10 分钟取 main 时连不上 GitHub，退避重试，用完才失败", () => {
+  it("[I-261219-jupm] 取 main 时连不上 GitHub，退避重试，用完才失败", async () => {
     const repo = repository();
-    const confirmed = commit(repo, "confirmed");
+    commit(repo, "tip");
     git(repo, "remote", "add", "origin", "https://127.0.0.1:9/unreachable.git");
-    const child = run(repo, {
-      EVENT_NAME: "workflow_run",
-      RUN_SHA: confirmed,
-      DEPLOY_DEBOUNCE_SECONDS: "1",
-      DEPLOY_FETCH_RETRY_SECONDS: "0 0 0",
-    });
-    expect(child.status).not.toBe(0);
-    expect(child.stdout.match(/DEPLOY_FETCH_RETRY /gu)).toHaveLength(3);
-    expect(child.stderr).toContain("unable to access '");
+    const result = await choose(repo, { EVENT_NAME: "push" });
+    expect(result.status).not.toBe(0);
+    expect(result.chosen).toEqual({});
+    expect(result.stdout.match(/DEPLOY_FETCH_RETRY /gu)).toHaveLength(3);
+    expect(result.stderr).toContain("unable to access '");
   });
 
-  it("[I-261219-jupm] 不是网络的取 main 失败不重试", () => {
+  it("[I-261219-jupm] 不是网络的取 main 失败不重试", async () => {
     const repo = repository();
-    const confirmed = commit(repo, "confirmed");
+    commit(repo, "tip");
     git(repo, "remote", "add", "origin", path.join(repo, "not-a-repository"));
-    const child = run(repo, {
-      EVENT_NAME: "workflow_run",
-      RUN_SHA: confirmed,
-      DEPLOY_DEBOUNCE_SECONDS: "1",
-      DEPLOY_FETCH_RETRY_SECONDS: "0 0 0",
-    });
-    expect(child.status).not.toBe(0);
-    expect(child.stdout).not.toContain("DEPLOY_FETCH_RETRY");
+    const result = await choose(repo, { EVENT_NAME: "push" });
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).not.toContain("DEPLOY_FETCH_RETRY");
   });
 
-  it("[I-261219-jupm] 重试一次后连上时照常上线", () => {
+  it("[I-261219-jupm] 重试一次后连上时照常上线", async () => {
     const repo = repository();
-    const confirmed = commit(repo, "confirmed");
-    const origin = mkdtempSync(path.join(os.tmpdir(), "deploy-origin-"));
-    directories.push(origin);
-    git(origin, "init", "-q", "--bare");
-    git(repo, "push", "-q", origin, "HEAD:refs/heads/main");
-    const flaky = path.join(repo, ".flaky-git");
+    const tip = commit(repo, "tip");
+    published(repo);
+    const bin = path.join(repo, ".bin");
+    mkdirSync(bin);
     writeFileSync(
-      flaky,
+      path.join(bin, "git"),
       `#!/bin/bash\nif [ "$1" = fetch ] && [ ! -e "${repo}/.tried" ]; then touch "${repo}/.tried"; echo "fatal: unable to access 'https://github.com/x/': Failed to connect" >&2; exit 128; fi\nexec ${spawnSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim()} "$@"\n`,
       { mode: 0o755 },
     );
-    const bin = path.join(repo, ".bin");
-    spawnSync("mkdir", ["-p", bin]);
-    spawnSync("cp", [flaky, path.join(bin, "git")]);
-    git(repo, "remote", "add", "origin", origin);
-    const child = run(repo, {
-      EVENT_NAME: "workflow_run",
-      RUN_SHA: confirmed,
-      DEPLOY_DEBOUNCE_SECONDS: "1",
-      DEPLOY_FETCH_RETRY_SECONDS: "0 0 0",
+    const { api } = await github(() => ({ runs: [candidate(repo, tip)] }));
+    const result = await choose(repo, {
+      EVENT_NAME: "push",
+      GITHUB_API_URL: api,
       PATH: `${bin}:${process.env.PATH}`,
     });
-    expect(child.status, child.stderr).toBe(0);
-    expect(child.stdout.match(/DEPLOY_FETCH_RETRY /gu)).toHaveLength(1);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.chosen).toEqual({ skip: "false", commit: tip });
+    expect(result.stdout.match(/DEPLOY_FETCH_RETRY /gu)).toHaveLength(1);
   });
 });
