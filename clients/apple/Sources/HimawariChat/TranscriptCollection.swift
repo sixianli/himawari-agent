@@ -147,6 +147,18 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             MainActor.assumeIsolated { self?.contentSizeChanged() }
         }
         self.view = view
+        #if DEBUG
+        RowHeightWatch.shared.watch(view) { [weak self] in
+            guard let self else { return "" }
+            return "settling=\(self.settling) pinned=\(self.pinned) touched=\(self.userTouched) landed=\(self.landed) gap=\(Int(self.latestOffset(in: view) - view.contentOffset.y)) rows=\(self.order.count) tail=\(self.order.suffix(4).joined(separator: ","))"
+        } remeasure: { [weak self] key in
+            guard let source = self?.source else { return }
+            var snapshot = source.snapshot()
+            guard snapshot.indexOfItem(key) != nil else { return }
+            snapshot.reconfigureItems([key])
+            source.apply(snapshot, animatingDifferences: false)
+        }
+        #endif
         return view
     }
 
@@ -156,6 +168,11 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         cell.backgroundConfiguration = .clear()
         cell.contentConfiguration = UIHostingConfiguration {
             ChatRowView(model: model, actions: actions)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak cell] height in
+                    #if DEBUG
+                    (cell as? TranscriptCell)?.drawnHeight = height
+                    #endif
+                }
                 .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
                 .modifier(TimeRevealOffset(reveal: timeReveal))
                 .environment(\.openURL, environment.openURL)
@@ -232,6 +249,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
 
         if newOrder != order {
             let arriving = TranscriptArrivals.atTheEnd(from: order, to: newOrder)
+            #if DEBUG
+            RowHeightWatch.shared.note("rows -\(order.filter { !newOrder.contains($0) }.joined(separator: ",")) +\(newOrder.filter { !order.contains($0) }.joined(separator: ",")) arriving=\(arriving?.count ?? -1) settling=\(settling) pinned=\(stayPinned)")
+            #endif
             order = newOrder
             var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
             snapshot.appendSections([0])
@@ -511,6 +531,10 @@ final class TranscriptCell: UICollectionViewCell {
     var heights: TranscriptHeights?
     var key: String?
     var model: ChatRowModel?
+    #if DEBUG
+    var drawnHeight: CGFloat = 0
+    var fittings = 0
+    #endif
 
     override func layoutSubviews() {
         let started = CACurrentMediaTime()
@@ -526,6 +550,9 @@ final class TranscriptCell: UICollectionViewCell {
             attributes.size.height = height
             return attributes
         }
+        #if DEBUG
+        fittings += 1
+        #endif
         let started = CACurrentMediaTime()
         let attributes = super.preferredLayoutAttributesFitting(layoutAttributes)
         TranscriptCost.shared.sized(key, since: started)

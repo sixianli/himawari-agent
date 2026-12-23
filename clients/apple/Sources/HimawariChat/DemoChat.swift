@@ -1067,6 +1067,110 @@ public extension DemoChatFixtures {
         store.streaming[osakaThreadId] = nil
     }
 
+    struct Round {
+        let photo: Bool
+        let renamed: Bool
+        let characters: Int
+        let interval: Duration
+        let layoutTakes: Duration
+        let head: Int
+        let secondItem: Bool
+    }
+
+    static let roundKinds: [Round] = [
+        Round(photo: true, renamed: true, characters: 4, interval: .milliseconds(16), layoutTakes: .zero, head: 0, secondItem: false),
+        Round(photo: true, renamed: true, characters: 4, interval: .milliseconds(16), layoutTakes: .milliseconds(64), head: 0, secondItem: false),
+        Round(photo: false, renamed: true, characters: 120, interval: .milliseconds(400), layoutTakes: .zero, head: 0, secondItem: false),
+        Round(photo: true, renamed: false, characters: 2, interval: .milliseconds(8), layoutTakes: .zero, head: 0, secondItem: false),
+        Round(photo: true, renamed: true, characters: 4, interval: .milliseconds(16), layoutTakes: .milliseconds(30), head: 700, secondItem: false),
+        Round(photo: true, renamed: true, characters: 6, interval: .milliseconds(24), layoutTakes: .zero, head: 0, secondItem: true),
+        Round(photo: false, renamed: false, characters: 12, interval: .milliseconds(50), layoutTakes: .milliseconds(20), head: 0, secondItem: true),
+    ]
+
+    @MainActor
+    static func rounds(_ store: ChatStore) async {
+        for (index, icon) in photoIcons.enumerated() {
+            if let picture = DemoPhoto.data(icon) { store.attachmentImages.keep(picture, for: "round-photo-\(index)") }
+        }
+        var number = 0
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(1.5))
+            await round(store, number: number, kind: roundKinds[number % roundKinds.count])
+            number += 1
+        }
+    }
+
+    @MainActor
+    private static func round(_ store: ChatStore, number: Int, kind: Round) async {
+        #if os(iOS)
+        AnswerLayoutBench.streamingLayoutTakes = kind.layoutTakes
+        RowHeightWatch.shared.note("ROUND \(number) photo=\(kind.photo) renamed=\(kind.renamed) chars=\(kind.characters) head=\(kind.head) second=\(kind.secondItem)")
+        #endif
+        func pause(_ milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)) }
+        let photo = MessageAttachment(name: "IMG_\(number).jpg", ref: "round-photo-\(number % photoIcons.count)", bytes: 2_400_000, kind: .image)
+        let said = MessageAttachments.compose(text: "第 \(number) 轮：这是什么？两个口分别干什么用", attachments: kind.photo ? [photo] : [], places: [])
+        let own = "round-own-\(number)"
+        let listed = kind.renamed ? "round-listed-\(number)" : own
+        let outgoing = OutgoingMessage(messageId: own, threadId: osakaThreadId, expectedRevision: 1, text: said, createdAt: Date())
+        store.queued = [OutboxItem(message: outgoing, state: .sending, attempts: 0, lastErrorCode: nil)]
+        await pause(kind.photo ? 900 : 200)
+        store.accepted = [outgoing]
+        store.queued = []
+        await pause(120)
+        guard let detail = store.details[osakaThreadId] else { return }
+        let sequence = (detail.messages.last?.sequence ?? 0) + 1
+        let runId = "run:round-\(number)"
+        let owner: ThreadMessage = decode(message(listed, sequence, role: "owner", runId: runId, at: Date()))
+        let running: ThreadRunSummary = decode(["runId": runId, "revision": 1, "status": "running"] as [String: Any])
+        if !kind.renamed { store.texts[owner.contentRef] = said }
+        store.details[osakaThreadId] = ThreadDetail(thread: detail.thread, messages: detail.messages + [owner], runs: detail.runs + [running], nextSequence: nil)
+        store.accepted = []
+        let texts = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(700))
+            store.texts[owner.contentRef] = said
+        }
+        await pause(300)
+        let start = Date()
+        store.executions[runId] = [ExecutionRecord(id: "\(runId)-think", sequence: 1, itemId: "think", kind: .tool, phase: .started, name: "look", occurredAt: start, activity: "看图", activityIcon: "camera")]
+        await pause(600)
+        store.executions[runId]?.append(ExecutionRecord(id: "\(runId)-think-done", sequence: 2, itemId: "think", kind: .tool, phase: .completed, name: "look", occurredAt: Date(), activity: "", activityIcon: ""))
+        await pause(200)
+        var reply = StreamingReply(runId: runId)
+        func write(_ text: String, item: String, head: Int) async {
+            let piece = Array(text)
+            var from = 0
+            while from < piece.count {
+                let to = min(piece.count, from + (from == 0 && head > 0 ? head : kind.characters))
+                let chunk: ExecutionText = decode(["threadId": osakaThreadId, "runId": runId, "itemId": item, "offset": String(piece[0..<from]).utf16.count, "text": String(piece[from..<to])] as [String: Any])
+                reply.apply(chunk)
+                store.streaming[osakaThreadId] = reply
+                from = to
+                try? await Task.sleep(for: kind.interval)
+            }
+        }
+        if kind.secondItem {
+            await write("我先看一下这张图里的板子，再查它的说明。", item: "first", head: 0)
+            store.executions[runId]?.append(ExecutionRecord(id: "\(runId)-search", sequence: 3, itemId: "search", kind: .tool, phase: .started, name: "search", occurredAt: Date(), activity: "搜 ESP32-S3", activityIcon: "cloud"))
+            await pause(900)
+            store.executions[runId]?.append(ExecutionRecord(id: "\(runId)-search-done", sequence: 4, itemId: "search", kind: .tool, phase: .completed, name: "search", occurredAt: Date(), activity: "", activityIcon: ""))
+        }
+        await write(tokenAnswer, item: "answer", head: kind.head)
+        await texts.value
+        guard let current = store.details[osakaThreadId] else { return }
+        let whole = reply.text
+        let agent: ThreadMessage = decode(message("round-answer-\(number)", sequence + 1, role: "agent", runId: runId, at: Date()))
+        let done: ThreadRunSummary = decode(["runId": runId, "revision": 2, "status": "completed"] as [String: Any])
+        let runs = current.runs.filter { $0.runId != runId } + [done]
+        store.details[osakaThreadId] = ThreadDetail(thread: current.thread, messages: current.messages, runs: runs, nextSequence: nil)
+        try? await Task.sleep(for: roundEndToReload)
+        let fetched = ThreadDetail(thread: current.thread, messages: current.messages + [agent], runs: runs, nextSequence: nil)
+        await store.take(fetched, in: osakaThreadId, acceptedBefore: []) { refs in
+            guard refs.contains(agent.contentRef), store.texts[agent.contentRef] == nil else { return }
+            try? await Task.sleep(for: reloadToText)
+            store.texts[agent.contentRef] = whole
+        }
+    }
+
     static let arrivalsInterval: Duration = .seconds(2)
     static let arrivals = 12
 
