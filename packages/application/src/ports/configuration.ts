@@ -446,6 +446,7 @@ export interface OwnerIntentCheckConfiguration {
   readonly timeoutMs: number;
   readonly model: string;
   readonly secretRef: string;
+  readonly baseUrl?: string;
 }
 
 export interface UserComputersConfiguration {
@@ -461,6 +462,9 @@ export interface BrowserConfiguration {
   readonly navigationTimeoutMs: number;
   readonly actionTimeoutMs: number;
   readonly settleMs: number;
+  readonly slowAfterMs: number;
+  readonly reopenAfterMs: number;
+  readonly giveUpAfterMs: number;
   readonly handOver: BrowserHandOverConfiguration;
 }
 

@@ -156,6 +156,7 @@ import { createProductionAuthorityLifecycle } from "./production-authority-lifec
 import { createProductionAutomaticReview } from "./production-automatic-review.js";
 import { backgroundCommandLimits } from "./production-background-commands.js";
 import { ProductionBrowserFiles } from "./production-browser-files.js";
+import { DurableBrowserMemory } from "./production-browser-memory.js";
 import { createConfiguredBrowserTools } from "./production-browser-tools.js";
 import { createProductionCapabilityReactivationVerifier } from "./production-capability-reactivation.js";
 import { chatFileInlineTokens } from "./production-chat-files.js";
@@ -253,7 +254,10 @@ import {
   productionSensitiveInterceptionRecorder,
 } from "./production-model-egress.js";
 import { ProductionModelRequestTexts } from "./production-model-request-texts.js";
-import { productionOwnerIntentGate } from "./production-owner-intent.js";
+import {
+  productionOutboundContentGate,
+  productionOwnerIntentGate,
+} from "./production-owner-intent.js";
 import { ProductionOwnerRuleTools, ProductionOwnerRuleWriter } from "./production-owner-rules.js";
 import { ProductionOwnerSteering } from "./production-owner-steering.js";
 import { OWN_MAIL_NAME, ProductionOwnMailSending } from "./production-own-mail-sending.js";
@@ -1060,7 +1064,8 @@ export async function startTenantRuntime(
       if (!coordinator || waitMs <= 0) return;
       await announceHandoverWait(waitMs).catch(() => undefined);
       runs?.dispatcher.stopAccepting();
-      const [, { paused, unsettled }] = await Promise.all([
+      const [, , { paused, unsettled }] = await Promise.all([
+        vault?.handOver().catch(() => undefined),
         stopWithin(http?.stopInbox(), waitMs),
         coordinator.pauseAllForHandover(waitMs),
       ]);
@@ -2619,9 +2624,23 @@ export async function startTenantRuntime(
             now: () => clock.now(),
           })
         : undefined;
+      const readLocale = async () =>
+        (
+          await requireValue(repository)
+            .ownerPreferences()
+            .read({ ownerId: configuration.ownerId, agentId: configuration.agentId })
+        ).locale;
       const browser = createConfiguredBrowserTools(configuration, {
+        memory: new DurableBrowserMemory({
+          configuration,
+          state: repository,
+          authority: () => invocationAuthority().lease,
+          clock,
+        }),
         ...(vault ? { vault: { scope: perceptionScope, service: vault } } : {}),
         ...(macChrome ? { macChrome } : {}),
+        onTrouble: (trouble) =>
+          writeServiceDiagnostic(errorOutput, { component: "agent-service", ...trouble }),
         now: () => Date.parse(clock.now()),
         timeZone: ownerTimeZone,
         acceptsImages: async (modelRef) => {
@@ -2629,13 +2648,9 @@ export async function startTenantRuntime(
           if (!models || modelRef.length === 0) return false;
           return (await models.resolve(modelRef)).model.input.includes("image");
         },
-        readLocale: async () =>
-          (
-            await requireValue(repository)
-              .ownerPreferences()
-              .read({ ownerId: configuration.ownerId, agentId: configuration.agentId })
-          ).locale,
+        readLocale,
       });
+      await browser?.restore().catch(() => undefined);
       const browserFiles =
         browser && computer?.placeFile && fileReadServices.fileChanges
           ? new ProductionBrowserFiles({
@@ -2657,7 +2672,17 @@ export async function startTenantRuntime(
       const tools = new ProductionRuntimeTools({
         timeZone: ownerTimeZone,
         ...(browser ? { browser } : {}),
+        outboundContent: productionOutboundContentGate({
+          configuration,
+          secretSource: hostModelSources(configuration).provider,
+          source: runSources,
+          threads: repository.threadRepository(),
+          payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
+          protector: recallProtector,
+          readLocale,
+        }),
         ...(browserFiles ? { browserFiles } : {}),
+        markToolPlace: async (mark) => requireValue(runs).markToolPlace(mark),
         steering,
         memoryRecall,
         tellOwner,
