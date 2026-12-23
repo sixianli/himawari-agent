@@ -222,13 +222,22 @@ final class AccessibilityAuditTests: XCTestCase {
         var unproven = startUnproven
         guard isWaiting(kept, unproven: unproven) else { return kept }
         var previous = app.windows.firstMatch.screenshot().pngRepresentation
-        for _ in 0..<maxScrollPasses {
-            guard isWaiting(kept, unproven: unproven) else { break }
-            DemoApp.drag(app, contentUp: true)
-            Thread.sleep(forTimeInterval: 0.6)
-            let current = app.windows.firstMatch.screenshot().pngRepresentation
-            if current == previous { break }
-            previous = current
+        var contentUp = !startsUnderTheTopBar(Set(kept.compactMap(\.identity)).union(unproven), in: app)
+        var passes = 0
+        while isWaiting(kept, unproven: unproven) {
+            let before = previous
+            if passes < maxScrollPasses {
+                DemoApp.drag(app, contentUp: contentUp)
+                Thread.sleep(forTimeInterval: 0.6)
+                previous = app.windows.firstMatch.screenshot().pngRepresentation
+                passes += 1
+            }
+            if previous == before {
+                guard !contentUp else { break }
+                contentUp = true
+                passes = 0
+                continue
+            }
             let bounds = clearBounds(of: app)
             let waitingContrast = Set(kept.filter { $0.key.type == "contrast" }.compactMap(\.identity))
             if !waitingContrast.isEmpty || !unproven.isEmpty {
@@ -258,6 +267,13 @@ final class AccessibilityAuditTests: XCTestCase {
             print("A11Y_AUDIT_CONTRAST_UNPROVEN \(scene)|\(mode) \(unproven.map(\.name).sorted().joined(separator: " | ").prefix(400))")
         }
         return kept
+    }
+
+    private static func startsUnderTheTopBar(_ wanted: Set<ElementIdentity>, in app: XCUIApplication) -> Bool {
+        let top = clearBounds(of: app).clear.minY
+        return texts(in: app).contains { text in
+            text.frame.minY < top && wanted.contains { $0.type == text.type && ($0.name == text.label || $0.name == text.identifier) }
+        }
     }
 
     private static func isWaiting(_ kept: [AuditFinding], unproven: Set<ElementIdentity>) -> Bool {

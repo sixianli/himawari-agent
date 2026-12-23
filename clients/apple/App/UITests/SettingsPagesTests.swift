@@ -218,7 +218,8 @@ final class SettingsPagesTests: XCTestCase {
     func testHimawarisMailboxShowsItsAddressCopiesItAndTurnsOffAndOnAgain() throws {
         let app = DemoApp.launch("next-20-mailbox")
         XCTAssertTrue(app.staticTexts["mailbox-address"].waitForExistence(timeout: 10), "the mailbox page has no address")
-        XCTAssertEqual(app.staticTexts["mailbox-address"].label, "himawari@example.com")
+        XCTAssertEqual(app.staticTexts["mailbox-address"].label, "邮箱地址", "VoiceOver does not say what the address is")
+        XCTAssertEqual(app.staticTexts["mailbox-address"].value as? String, "himawari@example.com")
         XCTAssertTrue(app.buttons["mailbox-save-contact"].exists, "the mailbox page has no way to save the address to Contacts")
         let copy = app.buttons["mailbox-copy"]
         XCTAssertEqual(copy.label, "复制地址")
