@@ -4,7 +4,7 @@ document_type: adr
 decision_status: proposed
 supersedes: ""
 superseded_by: ""
-amends: "docs/adr/0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md"
+amends: "docs/adr/0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md, docs/adr/0386-the-developer-pages-answer-one-decision-each.md"
 date: "2026-12-23"
 covers: ""
 verified_at: "b7dffbeefac7eef8dad1bf19f7e62009c82077e6"
@@ -125,7 +125,7 @@ flowchart LR
 | 14 | 同一个对话里的两件事共用一个网页 | 云端：`apps/agent-service/src/production-browser-tools.ts` 第 499 行 `publicSession(invocation.context?.threadId ?? …)`，按对话分。Mac：`clients/chrome-extension/worker.js` 只有一个 `session`，新的一打开网页就 `release(session.run, false)`，而点击、输入不核对是哪一轮。读代码得出，没有跑过 |
 | 15 | 开发者页的“准备”从收到算到第一次问模型，排队也在里面 | `apps/agent-service/src/developer-screens/run-spans.ts`：`start: created,` 和 `prepEnd = firstCall ? at(firstCall.startedAt, end) : end`；[PR 1606](https://github.com/sixianli/himawari-agent/pull/1606) 里还是这样 |
 | 16 | 真正开始的时间现在存不住 | `run_execution_leases` 有 `claimed_at`，但一轮只有一行；等过同意再接着做时，`packages/persistence-sqlite/src/sqlite-run-dispatch-operations.ts` 第 514 行 `claimed_at=excluded.claimed_at` 会改成后来的时间。在等哪一件，没有地方记 |
-| 17 | 到点的提醒、邮件、回顾、后台的结果，只要主对话有一轮没结束就进不来 | `apps/agent-service/src/production-inbox-delivery.ts` 第 267 行：`if (busy.some((run) => !TERMINAL.has(run.status))) return { status: "yield" };`。12-23 复现：旧任务在做、在等同意时，提醒各试 20 次都被退回，它结束后才说出来 |
+| 17 | 到点的提醒、邮件、回顾、后台的结果，只要主对话有一轮没结束就进不来 | `apps/agent-service/src/production-inbox-delivery.ts` 第 267 行：`if (busy.some((run) => !TERMINAL.has(run.status))) return { status: "yield" };`。12-23 复现：旧任务在做、在等同意时，提醒各试 20 次都被退回，它结束后才说出来。这违反 [ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md) 决定 6：“提醒到点一定在主对话留一条消息” |
 | 18 | 下一轮接着谁的历史写，看谁的消息最新 | `packages/persistence-sqlite/src/sqlite-thread-operations.ts` 的 `readNewestHead`：`ORDER BY MAX(sequence) DESC`。12-23 复现：旧任务最后答完时，下一句会接到旧任务那条线上，它做的全部过程进了主对话，中间几轮只剩问答的字 |
 | 19 | 判断“你有没有亲口说过”只认你在这一轮里的原话 | `apps/agent-service/src/production-owner-intent.ts` 的 `collectOwnerWords`：只读这一轮的那句和插进这一轮的话。转述的不认，会多问你一次 |
 
@@ -142,7 +142,7 @@ flowchart LR
 7. **旧任务的结果带着你当时那句话回来。** 作为新消息出现在最下面，上面引用原话，点它跳回去；原处写“做完了 · 看结果”。后面每一轮都看得到这个结果。让路以后，主对话只接着最新那句往下写：旧任务之后的过程不进主对话，做完只把结果加在最后，写好的历史不改。
 8. **等你点头的不会被埋住。** 头像下面写“1 件等你同意”，点开“后台在办”，每件用你的原话作标题，当场能同意、不用、停掉，点标题跳回原处。和现在的“后台在办”是同一页，子任务归到它那句话名下。输入框上的停止按钮只停最新那句。
 9. **没做成的随时能在原处再试。** 不用你重打，也不多发一条一样的话。
-10. **等了多久、在等哪一件，当场记下。** 每一轮几点收到、几点真正开始、中间在等哪一件，服务器当场记，不事后推算。聊天里的“在排队”和开发者页都读这一份；开发者页把“排队”和“准备”分成两行，“准备”只算真正开始以后。因为别的活多等了 8 秒以上，自动记成事故，不等你来发现。
+10. **等了多久、在等哪一件，当场记下。** 每一轮几点收到、几点真正开始、中间在等哪一件，服务器当场记，不事后推算。聊天里的“在排队”和开发者页都读这一份；开发者页把“排队”和“准备”分成两行，“准备”只算真正开始以后。因为别的活多等了 8 秒以上（读配置），自动记成事故，不等你来发现。
 
 <a id="side-by-side"></a>
 
@@ -181,9 +181,9 @@ flowchart LR
 
 ## 和别的线程怎么分工
 
-- **长活转后台（[ADR 0369](0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md)）。** 它的决定 4 第 3 点原定“你又说了话，程序转”，用分身接着做；改成原来那一轮自己接着做，不断、不多花钱，由本方案做。第 2 点（满约 2 分钟程序转）换成本方案决定 4：有别的事等着进来才让。它当初放弃“让主对话同时跑两轮”有两条理由：“两轮会往同一段历史里写”，前提 5 说明现在不会；“先后顺序乱，缓存也保不住”，由决定 7 的“主对话只接着最新那句往下写”解决。它的两条线程 2026-12-23 都核对过并赞成；它自己的新版本写在同一个 PR 里。第 1 点和分身照旧归它，等它的对比结果。后台能同时做几件，照它的决定 6 按当时的机器和额度算。
+- **长活转后台（[ADR 0369](0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md)）。** 它的决定 4 第 3 点原定“你又说了话，程序转”，用分身接着做；改成原来那一轮自己接着做，不断、不多花钱，由本方案做。第 2 点（满约 2 分钟程序转）换成本方案决定 4：有别的事等着进来才让。它当初放弃“让主对话同时跑两轮”有两条理由：“两轮会往同一段历史里写”，前提 5 说明现在不会；“先后顺序乱，缓存也保不住”，由决定 7 的“主对话只接着最新那句往下写”解决。它的两条线程 2026-12-23 都核对过并赞成；它的新版本写在同一个 PR 里，用同一张卡同意。第 1 点和分身照旧归它，等它的对比结果。后台能同时做几件，照它的决定 6 按当时的机器和额度算。
 - **共用的浏览器（ADR 0392）。** 那一行的文字和右边那段说明由它改；Mac 的 Chrome 打开网页没有时限也归它。本方案接在它合入之后。它定的“各对话各用各的标签页”，本方案细到“同一对话里没做完的每件各用各的”，两边先说好函数名再写。
-- **开发者页（ADR 0386，[PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)）。** “排队”和“准备”分开由本方案做，跟第 2 步同一个 PR，等 1606 合入后再改：数据是这一步才有的，页面由服务器给内容，App 不用重新出包。
+- **开发者页（ADR 0386，[PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)）。** 它决定 15 里“超过它配置的时间却没转后台”换成本方案决定 10 的 8 秒，新版本也在同一个 PR 里。“排队”和“准备”分开由本方案做，跟第 2 步同一个 PR，等 1606 合入后再改：数据是这一步才有的，页面由服务器给内容，App 不用重新出包。
 - **Mac App 重做（ADR 0394）。** Mac 和 iPhone 共用同一份聊天（[PR 1647](https://github.com/sixianli/himawari-agent/pull/1647)），改一次两边都有。
 
 <a id="delivery-order"></a>
