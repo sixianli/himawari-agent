@@ -1281,7 +1281,13 @@ export async function startTenantRuntime(
         until,
         quantile: HANDOVER_STEP_QUANTILE,
       });
-      return Math.min(step.quantileMs ?? runStopTimeoutMs, runStopTimeoutMs);
+      const waitMs = Math.min(step.quantileMs ?? runStopTimeoutMs, runStopTimeoutMs);
+      writeServiceDiagnostic(errorOutput, {
+        component: "agent-service",
+        event: "runs.handover_settling",
+        waitMs,
+      });
+      return waitMs;
     };
     await recordReleaseStart({
       metrics: activeRepository.developerMetrics(),
