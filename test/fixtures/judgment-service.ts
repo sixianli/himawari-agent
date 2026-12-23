@@ -14,6 +14,7 @@ import {
 } from "@himawari-agent/runtime-pi";
 
 const MODEL = "claude-2/claude-haiku-5-5";
+export const HANGS_UP = Symbol("hangs up");
 
 export type JudgmentData = Readonly<Record<string, unknown>>;
 export interface AskedJudgment {
@@ -77,6 +78,11 @@ export async function startJudgmentService(options: {
       };
       asked.push(question);
       const answer = options.answer(question);
+      if (answer === undefined) return;
+      if (answer === HANGS_UP) {
+        request.socket.destroy();
+        return;
+      }
       if (answer === null) {
         response.writeHead(402, { "content-type": "application/json" });
         response.end(JSON.stringify({ type: "error", error: { type: "billing", message: "no" } }));

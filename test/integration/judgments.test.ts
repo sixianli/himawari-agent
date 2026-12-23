@@ -13,6 +13,7 @@ import { JudgmentMonitor } from "../../apps/agent-service/src/judgment-monitor.j
 import { productionImportDuplicateChecker } from "../../apps/agent-service/src/production-memory-import-duplicates.js";
 import {
   type AskedJudgment,
+  HANGS_UP,
   type JudgmentService,
   startJudgmentService,
 } from "../fixtures/judgment-service.js";
@@ -104,6 +105,45 @@ describe("[ADR-0403] whether the owner asked for this action", () => {
       }),
     ).rejects.toThrow("JUDGMENT_DATA_TOO_LARGE");
     expect(service.asked).toHaveLength(before);
+  });
+});
+
+describe("[ADR-0403] a question that gets no usable answer", () => {
+  const question = {
+    kind: "ownerIntent",
+    instructions: OWNER_INTENT_QUESTION.text,
+    choices: ["explicit", "not_explicit"],
+    data: {},
+  } as const;
+
+  it.each([
+    ["a choice that was not offered", { choice: "maybe", confidence: 99 }],
+    ["a sentence instead of the form", "明确说过"],
+    ["no confidence", { choice: "explicit" }],
+    ["a confidence above the scale", { choice: "explicit", confidence: 120 }],
+  ])("REVERSE: is not taken as an answer: %s", async (_, answer) => {
+    service = await startJudgmentService({ kinds: ["ownerIntent"], answer: () => answer });
+    await expect(service.judge.judge(question)).rejects.toThrow("JUDGMENT_ANSWER_INVALID");
+  });
+
+  it("REVERSE: gives up when the model stays silent past the configured wait", async () => {
+    service = await startJudgmentService({
+      kinds: ["ownerIntent"],
+      settings: { timeoutMs: 300 },
+      answer: () => undefined,
+    });
+    await expect(service.judge.judge(question)).rejects.toThrow("JUDGMENT_TIMED_OUT");
+  });
+
+  it("REVERSE: says so when that judgment has no model, and asks nobody", async () => {
+    service = await startJudgmentService({ kinds: ["outsideEffect"], answer: () => null });
+    await expect(service.judge.judge(question)).rejects.toThrow("JUDGMENT_NOT_CONFIGURED");
+    expect(service.asked).toEqual([]);
+  });
+
+  it("REVERSE: says so when the connection keeps breaking", async () => {
+    service = await startJudgmentService({ kinds: ["ownerIntent"], answer: () => HANGS_UP });
+    await expect(service.judge.judge(question)).rejects.toThrow("JUDGMENT_UNREACHABLE");
   });
 });
 

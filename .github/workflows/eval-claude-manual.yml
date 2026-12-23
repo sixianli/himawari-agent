@@ -48,7 +48,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: eval-claude-manual-${{ github.ref }}
+  group: eval-claude-manual-${{ github.ref }}-${{ inputs.suite }}-${{ inputs.judgment }}
   cancel-in-progress: false
 defaults:
   run:
