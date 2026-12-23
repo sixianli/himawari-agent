@@ -72,7 +72,6 @@ const THREAD_ID = createThreadId("thread-memory-cascade");
 const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
 const TIME_ZONE = "Asia/Tokyo";
 const NOW = "2026-12-04T03:00:00.000Z";
-const OLD_WORDS = "我一直住在大阪的天王寺区，周末常去大阪城公园跑步，我女儿在大阪的小学上二年级";
 const NEW_WORDS = "我下个月就要搬到东京去住了";
 
 const DEPLOYMENT_ID = createDeploymentId("deployment-memory-cascade");
