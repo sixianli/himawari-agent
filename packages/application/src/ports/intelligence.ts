@@ -504,6 +504,7 @@ export interface RuntimeCustomToolDescriptor {
   readonly handleBound?: true;
   readonly contextRetention?: "keep";
   readonly showsWebPages?: true;
+  readonly usedEveryRun?: true;
 }
 
 export interface RuntimeToolInvocation {
