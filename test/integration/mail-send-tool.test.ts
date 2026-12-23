@@ -540,6 +540,13 @@ it("[ADR-0382] a letter that only goes to the owner's own mailboxes goes out wit
   ]);
 });
 
+it("[ADR-0382] Himawari is told that a letter only to the owner goes out without a card, and that outside mail still asks", async () => {
+  const s = await setup(undefined, undefined, false, MINE);
+  const told = JSON.stringify(s.offered.find(({ name }) => name === "mail_send"));
+  expect(told).toContain("收件人和抄送全是用户自己连上的邮箱时不出卡");
+  expect(told).toContain("外面的事叫醒的那一轮除外");
+});
+
 it.each([
   ["a stranger in copy", { ...toMyself, cc: ["andy@work.example", "tanaka@example.com"] }, MINE],
   ["a look-alike address", { ...letter, to: ["andy@gmail.com.example"] }, MINE],
