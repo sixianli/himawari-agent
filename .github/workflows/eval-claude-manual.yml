@@ -14,6 +14,7 @@ on:
           - scripts/evals/owner-rule-live.eval.ts
           - scripts/evals/memory-source-live.eval.ts
           - scripts/evals/memory-dream-live.eval.ts
+          - scripts/evals/proactive-prepare-live.eval.ts
           - scripts/evals/integrity-exam.mjs
       model:
         description: Anthropic 模型名（照 Anthropic 文档原样填）
@@ -118,6 +119,7 @@ jobs:
           EVAL_BASE_URL: https://api.anthropic.com/v1
           EVAL_MODEL_API: anthropic-messages
           EVAL_MODEL: ${{ inputs.model }}
+          EVAL_MODELS: ${{ inputs.model }}
           EVAL_MODEL_COST: ${{ inputs.cost }}
           EVAL_RUNS: ${{ inputs.runs }}
           ONLY: ${{ inputs.only }}

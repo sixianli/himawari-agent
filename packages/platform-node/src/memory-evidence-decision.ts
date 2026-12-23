@@ -66,9 +66,13 @@ export class MemoryEvidenceDecision implements MemoryEvidenceDecisionPort {
       await askDecisionGateway(
         this.#options,
         {
-          name: MEMORY_EVIDENCE_QUESTION_NAMES[question.asks],
-          instructions: INSTRUCTIONS[question.asks],
-          choices: YES_NO_CHOICES,
+          questions: [
+            {
+              name: MEMORY_EVIDENCE_QUESTION_NAMES[question.asks],
+              instructions: INSTRUCTIONS[question.asks],
+              choices: YES_NO_CHOICES,
+            },
+          ],
           data: questionData(question),
         },
         signal,

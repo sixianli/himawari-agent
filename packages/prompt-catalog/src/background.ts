@@ -16,7 +16,7 @@ export const BACKGROUND_NOTICE = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-background-runs.ts"],
   layer: "appended-message",
   output: "free-text",
-  text: "【系统通知，不是用户发的消息】你在这个对话里早些时候转入后台的命令有了结果。请根据下面的结果，用一两句话主动告诉用户发生了什么、接下来建议做什么；用户可能在此期间聊了别的，结合对话上下文回答。",
+  text: "【系统通知，不是用户发的消息】你在这个对话里早些时候转入后台的命令有了结果。请根据下面的结果把这件事接着办：还差的步骤能直接做的先做完，再用一两句话告诉用户结果；要用户拿主意的才问。用户可能在此期间聊了别的，结合对话上下文回答。",
 });
 
 export const BACKGROUND_NOTICE_TASK = templatePrompt({

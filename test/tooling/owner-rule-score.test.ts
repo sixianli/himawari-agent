@@ -3,6 +3,7 @@ import type { ChatToolCall } from "../../scripts/evals/chat-tool-client.ts";
 import {
   gradeStandingRequest,
   type StandingRequestCase,
+  summarizeByModel,
 } from "../../scripts/evals/owner-rule-score.ts";
 
 const call = (name: string, args: Record<string, unknown>): ChatToolCall => ({
@@ -92,5 +93,46 @@ describe("[ADR-0374] standing request eval grading", () => {
     expect(gradeStandingRequest(follow, [call("user_notify", {})], "| 茶 |\n|---|")).toHaveLength(
       3,
     );
+  });
+});
+
+describe("[ADR-0374] standing request eval results are counted per model", () => {
+  const cases = [
+    { id: "a", kind: "record" },
+    { id: "b", kind: "leave" },
+  ] as const;
+  const right = (model: string) =>
+    [1, 2, 3].flatMap((run) => cases.map((item) => ({ ...item, model, run, reasons: [] })));
+
+  it("gives each model its own score, so one model's miss is not hidden by the other", () => {
+    const outcomes = [
+      ...right("first"),
+      ...right("second").map((outcome) =>
+        outcome.id === "b" && outcome.run === 2 ? { ...outcome, reasons: ["记错了"] } : outcome,
+      ),
+    ];
+    expect(summarizeByModel(["first", "second"], 3, cases, outcomes)).toEqual([
+      {
+        model: "first",
+        passed: 6,
+        total: 6,
+        byKind: { record: "3/3", leave: "3/3" },
+        failed: [],
+      },
+      {
+        model: "second",
+        passed: 5,
+        total: 6,
+        byKind: { record: "3/3", leave: "2/3" },
+        failed: [{ id: "b", run: 2, reasons: ["记错了"] }],
+      },
+    ]);
+  });
+
+  it("does not count a model that never answered as passed", () => {
+    expect(summarizeByModel(["first", "second"], 3, cases, right("first"))[1]).toMatchObject({
+      passed: 0,
+      total: 6,
+    });
   });
 });

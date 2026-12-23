@@ -104,6 +104,7 @@ import {
   TOOL_WEB_FETCH_OFFSET,
   TOOL_WEB_SEARCH,
 } from "@himawari-agent/prompt-catalog";
+import { takeActionReason, withActionReason } from "./action-reason.js";
 import {
   BROWSER_EXTERNAL_ORIGIN,
   type ContextExternalContent,
@@ -133,6 +134,7 @@ import {
 import { BrowserFileError, type ProductionBrowserFiles } from "./production-browser-files.js";
 import {
   BROWSER_SITE_TARGET,
+  type BrowserStep,
   BrowserToolError,
   browserHandOverOutcome,
   browserToolDescriptors,
@@ -271,8 +273,8 @@ import {
 } from "./production-thread-tasks.js";
 import {
   browserHandOverRow,
+  browserStepRow,
   productionToolActionRegistry,
-  publicBrowserRow,
 } from "./production-tool-actions.js";
 import {
   type ProductionVaultTools,
@@ -744,7 +746,10 @@ export interface ProductionRuntimeToolsOptions {
     readonly schedule: Pick<ProductionReviews, "run">;
     readonly missed: Pick<ProductionMissedRecords, "run">;
   };
-  readonly subthreads?: Pick<ProductionSubthreads, "run" | "conversation" | "canOpenSubthreads">;
+  readonly subthreads?: Pick<
+    ProductionSubthreads,
+    "run" | "conversation" | "canOpenSubthreads" | "opensProjects"
+  >;
   readonly threadTasks?: Pick<ProductionThreadTasks, "run">;
   readonly mailRead?: Pick<ProductionMailRead, "run">;
   readonly mailSend?: Pick<ProductionMailSend, "run">;
@@ -1003,7 +1008,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.messageOptions && kind !== "subthread")
       descriptors.push(offerOptionsDescriptor(), recordProposalOutcomeDescriptor());
     if (this.#options.subthreads && kind === "main")
-      descriptors.push(...mainSubthreadDescriptors());
+      descriptors.push(...mainSubthreadDescriptors(this.#options.subthreads.opensProjects));
     if (this.#options.reviews && kind === "main")
       descriptors.push(reviewScheduleDescriptor(), missedRecordDescriptor());
     if (this.#options.subthreads && kind === "subthread") {
@@ -1026,15 +1031,18 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       ...(this.#options.conversations ? conversationToolDescriptors() : []),
       ...(this.#options.memoryOpen ? [memoryOpenDescriptor()] : []),
     ];
-    return withToolGuidelines(
-      offered.length === 0 && conversations.length === 0
-        ? offered
-        : this.#registry.offer(
-            [...offered, toolResultRecallDescriptor(), toolSearchDescriptor(), ...conversations],
-            {
-              readOnly,
-            },
-          ),
+    return withActionReason(
+      this.#registry,
+      withToolGuidelines(
+        offered.length === 0 && conversations.length === 0
+          ? offered
+          : this.#registry.offer(
+              [...offered, toolResultRecallDescriptor(), toolSearchDescriptor(), ...conversations],
+              {
+                readOnly,
+              },
+            ),
+      ),
     );
   }
 
@@ -1181,12 +1189,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (row.targetType === "owner-app" && this.#options.apps)
       return (invocation, gate) => this.#app(invocation, gate);
     if (row.targetType === "owner-browser" && this.#options.browser)
-      return (invocation, gate, gateFor, signal) =>
+      return (invocation, _gate, gateFor, signal) =>
         this.#browser(
           invocation,
-          gate,
+          (step) => gateFor?.(browserStepRow(row, step)),
           gateFor?.(browserHandOverRow(row)),
-          gateFor?.(publicBrowserRow(row)),
           signal,
         );
     if (row.targetType === "owner-settings" && this.#options.settings)
@@ -1339,9 +1346,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   }
   async #browser(
     invocation: RuntimeToolInvocation,
-    gate: OwnerScopeGate,
+    gateForStep: (step: BrowserStep | undefined) => OwnerScopeGate,
     handOverGate: OwnerScopeGate,
-    publicGate: OwnerScopeGate,
     signal?: AbortSignal,
   ): Promise<RuntimeToolExecutionResult> {
     const browser = this.#options.browser;
@@ -1352,13 +1358,13 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       browser
         ? async (call) =>
             browser.run(call, {
-              authorizeSites: async (sites, display, publicStep) => {
-                const chosen = publicStep ? publicGate : gate;
+              authorizeSites: async (sites, display, step) => {
+                const chosen = gateForStep(step);
                 if (!chosen) reject();
                 const stopped = await chosen({
                   targets: sites.map((ref) => ({ type: BROWSER_SITE_TARGET, ref })),
                   display,
-                  ...(publicStep ? { intentParameters: publicStep.parameters } : {}),
+                  ...(step ? { intentParameters: step.parameters } : {}),
                 });
                 if (stopped) throw new OwnerScopeStop(stopped);
               },
@@ -1970,7 +1976,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   }
 
   async preflight(value: RuntimeToolInvocation) {
-    const invocation = await this.#taskStart(value);
+    const invocation = takeActionReason(this.#registry, await this.#taskStart(value));
     if (this.#isTaskManagement(invocation)) {
       await this.#options.assertRunActive(invocation.runId);
       return {
@@ -2320,7 +2326,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   ): Promise<RuntimeToolExecutionResult> {
     const signal = options.signal;
     signal?.throwIfAborted();
-    const invocation = await this.#taskStart(value);
+    const invocation = takeActionReason(this.#registry, await this.#taskStart(value));
     signal?.throwIfAborted();
     try {
       await this.#markExternalContent(invocation);

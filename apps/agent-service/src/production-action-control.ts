@@ -2,8 +2,6 @@ import { createHash } from "node:crypto";
 import {
   ACTION_HOLD_MAXIMUM_SECONDS,
   ACTION_HOLD_SETTING_KEY,
-  ACTION_UNDO_CHANGED_ERROR_CODE,
-  ACTION_UNDO_GONE_ERROR_CODE,
   ACTION_WITHDRAWN_ERROR_CODE,
   type ActionLedgerEntry,
   type ActionLedgerStorePort,
@@ -24,10 +22,10 @@ import {
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { ACTION_TRY_UNDO_EVENT, renderPrompt } from "@himawari-agent/prompt-catalog";
 import type { ActionEntryDescriber } from "./action-entry-details.js";
-import { type ActionUndoService, undoEntryId } from "./action-undo.js";
+import type { ActionUndoService } from "./action-undo.js";
 import { isConflict } from "./context-external-content.js";
 import { ownerActionHoldSeconds } from "./owner-scope-authorization.js";
-import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
+import type { InboxSource, InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
 
 export const PRODUCTION_ACTION_OPERATIONS = Object.freeze([
   "actions.read",
@@ -56,11 +54,22 @@ export const ACTION_TRY_UNDO_EVENT_KIND = "action_try_undo";
 
 export class ProductionActionTryUndo {
   #inbox: Pick<ProductionInbox, "submit"> | undefined;
+  #sources: Pick<InboxSourceRegistry, "get"> | undefined;
+
+  sourceLabel(kind: string): InboxSource["label"] {
+    return this.#sources?.get(kind)?.label;
+  }
 
   registerSource(registry: InboxSourceRegistry): void {
+    this.#sources = registry;
     registry.register({
       kind: ACTION_TRY_UNDO_EVENT_KIND,
       describe: "用户在“做过的事”里点了“试着撤回”",
+      label: {
+        zh: "你点了“试着撤回”后",
+        en: "After you asked to try undoing",
+        ja: "取り消しを頼まれたあと",
+      },
       externalContent: false,
       fromOwner: true,
       priority: 1,
@@ -136,7 +145,7 @@ export function ownerActionHold(options: {
 export interface ProductionActionControlOptions {
   readonly scope: Scope;
   readonly ledger: Pick<ActionLedgerStorePort, "get" | "list" | "withdraw">;
-  readonly undo: Pick<ActionUndoService, "undo" | "handles">;
+  readonly undo: Pick<ActionUndoService, "undo" | "status">;
   readonly hold: ActionHoldSetting;
   readonly threadTitle: (threadId: string) => Promise<string | null>;
   readonly tryUndo?: Pick<ProductionActionTryUndo, "submit">;
@@ -160,7 +169,10 @@ export class ProductionActionControl {
     this.#options = options;
   }
 
-  async query(query: GatewayV2Query): Promise<GatewayV2Snapshot> {
+  async query(
+    query: GatewayV2Query,
+    authentication?: Pick<GatewayAuthenticationContext, "sessionId">,
+  ): Promise<GatewayV2Snapshot> {
     if (query.type !== "actions.read") throw new Error("ACTION_OPERATION_NOT_INSTALLED");
     const { threadId, before } = (query as ActionsQuery).payload;
     const { entries, more } = await this.#page(
@@ -175,13 +187,22 @@ export class ProductionActionControl {
     const describer = this.#options.describer?.();
     const views = [];
     for (const entry of entries) {
-      const undone = await this.#options.ledger.get({
-        ...this.#options.scope,
-        id: undoEntryId(entry.id),
-      });
+      const { undo, undoneAt } = await this.#undo(entry, now, authentication?.sessionId);
       const details = describer
-        ? await describer.describe(entry)
-        : { runId: entry.runId, ask: null, target: null, basisNote: null, file: null };
+        ? await describer.describe(entry, { undone: undo === "undone" })
+        : {
+            runId: entry.runId,
+            ask: null,
+            target: null,
+            basisNote: null,
+            file: null,
+            name: null,
+            thing: null,
+            source: null,
+            reason: null,
+            grant: null,
+            undoAction: null,
+          };
       views.push({
         entryId: entry.id,
         threadId: entry.threadId,
@@ -191,13 +212,13 @@ export class ProductionActionControl {
         title: entry.title,
         preview: entry.preview,
         state: entryState(entry, now),
-        undo: this.#undo(entry, undone, now),
+        undo,
         basis: entry.basis,
         errorCode: entry.errorCode,
         createdAt: entry.createdAt,
         settledAt: entry.settledAt,
         holdUntil: entry.holdUntil,
-        undoneAt: undone?.state === "done" ? undone.settledAt : null,
+        undoneAt,
         ...details,
       });
     }
@@ -267,21 +288,11 @@ export class ProductionActionControl {
     }
   }
 
-  #undo(entry: ActionLedgerEntry, undone: ActionLedgerEntry | undefined, now: number) {
-    if (undone) {
-      if (undone.state === "done") return "undone";
-      if (undone.state === "started") return "undoing";
-      if (undone.errorCode === ACTION_UNDO_CHANGED_ERROR_CODE) return "changed";
-      if (undone.errorCode === ACTION_UNDO_GONE_ERROR_CODE) return "gone";
-      return "failed";
-    }
+  async #undo(entry: ActionLedgerEntry, now: number, sessionId: string | undefined) {
     if (entry.state === "started" && entry.holdUntil !== null && Date.parse(entry.holdUntil) > now)
-      return "withdrawable";
-    if (entry.state !== "done") return "none";
-    if (entry.undo === "program" && this.#options.undo.handles(entry.capabilityRef))
-      return "available";
-    if (entry.undo === "assisted") return "try";
-    return "none";
+      return { undo: "withdrawable", undoneAt: null };
+    if (entry.state === "done" && entry.undo === "assisted") return { undo: "try", undoneAt: null };
+    return this.#options.undo.status(entry, sessionId ? { sessionId } : {});
   }
 
   async #withdraw(entryIds: readonly string[]): Promise<{ resultRef: string; replayed: boolean }> {
@@ -361,6 +372,7 @@ export function announcingHolds(
     withdraw: (input) => ledger.withdraw(input),
     settle: (input) => ledger.settle(input),
     get: (input) => ledger.get(input),
+    latestUndo: (input) => ledger.latestUndo(input),
     list: (input) => ledger.list(input),
   };
 }

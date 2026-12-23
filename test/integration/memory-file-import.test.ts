@@ -2,6 +2,7 @@ import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  type ActionLedgerEntry,
   DurableMemoryService,
   fixedTimeZone,
   IMPORT_DUPLICATE_DEFAULTS,
@@ -19,11 +20,17 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { actionThingReaders } from "../../apps/agent-service/src/action-things.js";
+import {
+  ACTION_UNDO_WORDING,
+  actionUndoHandlers,
+} from "../../apps/agent-service/src/action-undo.js";
 import { ProductionMemoryClassifier } from "../../apps/agent-service/src/production-memory-classification.js";
 import { ProductionMemoryFileImport } from "../../apps/agent-service/src/production-memory-file-import.js";
 import { ProductionImportDuplicateChecker } from "../../apps/agent-service/src/production-memory-import-duplicates.js";
 import { memoryNoticesReader } from "../../apps/agent-service/src/production-memory-notices.js";
 import {
+  MEMORY_IMPORT_CAPABILITY_REF,
   type MemoryFileUnfinishedError,
   MemoryWriteError,
   ProductionMemoryWriter,
@@ -353,9 +360,25 @@ describe("[ADR-0378] a file the owner says to keep becomes one batch of memories
     expect(await f.importing()).toMatchObject({ alreadyStored: true, stored: 1 });
     expect(await f.kept()).toHaveLength(1);
 
-    expect(await f.files.undo(result.batch ?? "")).toBe("undone");
+    const entry = { capabilityRef: MEMORY_IMPORT_CAPABILITY_REF } as ActionLedgerEntry;
+    const output = async () => ({ batch: result.batch });
+    const undo = actionUndoHandlers({ memoryImports: f.files }).get(MEMORY_IMPORT_CAPABILITY_REF);
+    const thing = actionThingReaders({ memoryImports: f.files }).get(MEMORY_IMPORT_CAPABILITY_REF);
+    if (!undo || !thing) throw new Error("import not registered");
+    expect(await thing(entry, output)).toMatchObject({
+      text: { zh: "别家记忆.md" },
+      facts: [{ label: { zh: "存下" }, value: { zh: "1 条" } }],
+    });
+    const plan = await undo({ entry, output, sessionId: undefined });
+    expect(await f.kept()).toHaveLength(1);
+    if (typeof plan === "string") throw new Error(plan);
+    expect(await plan.apply("undo-1")).toBe("undone");
     expect(await f.kept()).toEqual([]);
-    expect(await f.files.undo(result.batch ?? "")).toBe("gone");
+    expect(await undo({ entry, output, sessionId: undefined })).toBe("gone");
+    expect(ACTION_UNDO_WORDING.get(MEMORY_IMPORT_CAPABILITY_REF)).toMatchObject({
+      label: { zh: "删除这批记忆" },
+      destructive: true,
+    });
 
     const again = await f.importing();
     expect(again).toMatchObject({ alreadyStored: false, stored: 1 });
@@ -422,7 +445,9 @@ describe("[ADR-0378] a file the owner says to keep becomes one batch of memories
     expect((await notices()).get("reply-1")).toEqual([
       expect.objectContaining({ kind: "import", batchId: batch, batchIds: [batch], stored: 2 }),
     ]);
-    await f.files.undo(batch ?? "");
+    const plan = await f.files.planUndo(batch ?? "");
+    if (typeof plan === "string") throw new Error(plan);
+    await plan.apply("undo-1");
     expect((await notices()).get("reply-1")).toBeUndefined();
   });
 });

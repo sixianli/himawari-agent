@@ -154,7 +154,7 @@ describe("action gate", () => {
     const base = intent(runtimePolicyFacts([POLICY_FACT_CODES.runSourceUserMessage]));
     expect(decideActionRules(judge, actionGateFacts(base, "user_message"))).toMatchObject({
       outcome: "allow_preauthorized",
-      hit: { id: ACTION_RULE_IDS.preauthorizeOwnerData, revision: 1 },
+      hit: { id: ACTION_RULE_IDS.preauthorizeOwnerData, revision: 2 },
     });
     const withExternal = intent(
       runtimePolicyFacts([
@@ -211,6 +211,28 @@ describe("action gate", () => {
     expect(decideActionRules(judge, actionGateFacts(ruleChange, "user_message")).outcome).toBe(
       "ask_owner",
     );
+  });
+
+  it("[ADR-0285] never lets a step that may spend, send or change something outside go ahead on its own, whether or not outside content was read and even when the owner asked for it", () => {
+    const outcome = (codes: Parameters<typeof runtimePolicyFacts>[0]) =>
+      decideActionRules(judge, actionGateFacts(intent(runtimePolicyFacts(codes)), "user_message"))
+        .outcome;
+    const { runSourceUserMessage, outsideEffectUnknown, contextExternalContent } =
+      POLICY_FACT_CODES;
+    const { ownerIntentConfirmed } = POLICY_FACT_CODES;
+    expect(outcome([runSourceUserMessage])).toBe("allow_preauthorized");
+    expect(outcome([runSourceUserMessage, outsideEffectUnknown])).not.toBe("allow_preauthorized");
+    expect(outcome([runSourceUserMessage, contextExternalContent, ownerIntentConfirmed])).toBe(
+      "allow_preauthorized",
+    );
+    expect(
+      outcome([
+        runSourceUserMessage,
+        contextExternalContent,
+        ownerIntentConfirmed,
+        outsideEffectUnknown,
+      ]),
+    ).toBe("ask_owner");
   });
 
   it("[ADR-0257] takes the strictest outcome when several action rules hit", () => {
@@ -331,7 +353,7 @@ describe("tool action registry", () => {
       expect(new ToolActionRegistry([{ ...row, undo }]).forTool("reminder_create")?.undo).toBe(
         undo,
       );
-    for (const undo of ["assisted", "none", "not_listed"] as const)
+    for (const undo of ["assisted", "none"] as const)
       expect(
         new ToolActionRegistry([{ ...row, reversible: false, sideEffect: "irreversible", undo }])
           .rows,
@@ -344,6 +366,22 @@ describe("tool action registry", () => {
       authorization: "read",
     };
     expect(new ToolActionRegistry([read]).forTool("reminder_create")?.undo).toBeUndefined();
+  });
+
+  it("[ADR-0285] refuses to register an action that cannot be undone but would skip the list and the wait before it goes out", () => {
+    const silent: ToolActionRow = {
+      ...row,
+      reversible: false,
+      sideEffect: "irreversible",
+      undo: "not_listed",
+    };
+    expect(() => new ToolActionRegistry([silent])).toThrow(ToolActionRegistryError);
+    expect(new ToolActionRegistry([{ ...silent, targetType: "managed-task" }]).rows).toHaveLength(
+      1,
+    );
+    expect(
+      () => new ToolActionRegistry([{ ...row, himawariSideOnly: true, outsideEffect: "judged" }]),
+    ).toThrow(ToolActionRegistryError);
   });
 
   it("[ADR-0257] does not offer an unregistered tool or a parallel tool that has consequences", () => {

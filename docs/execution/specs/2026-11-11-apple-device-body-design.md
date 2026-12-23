@@ -289,7 +289,7 @@ App 在后台时的提醒和审批走系统通知，震法由系统定，不归�
 
 正文里除了方向还带一个“说的是哪一项”的键时，能力表的条目可以写两样：收紧值，和不参与比较的键。判断时先去掉正文里不参与比较的键，剩下的键必须和收紧值的键一个不多、一个不少，每个值完全相等并且是布尔值，才算“收紧”，否则按条目本来的档。例如关掉某一类通知：收紧值是 `enabled: false`，不参与比较的键是说明哪一类的那个键。这是第 11 批在 PR 426 里的写法，写这份文档时还没进 main，字段名以合并时的代码为准。
 
-`proactive.settings.set` 的正文只剩 `enabled` 一项（安静时段搬到 `quiet_hours.set`，重要发件人已删，[ADR 0374](../../adr/0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md)），开和关都走它，所以整个算“改”；“暂停系统主动提醒”另有一个只有方向、不带别的字段的消息类型 `proactive.pause`（正文是空的，服务器只把 `enabled` 改成 `false`），登记成“收紧”；它和 ADR 0247 决定第 2 条里“关掉或暂停某一项感知”是同一个方向，只会让 Himawari 少打扰。
+正文里除了方向还带别的设置的类型，不能靠“正文恰好是什么”来分：`proactive.settings.set` 的正文是 `enabled`、`quietHours`、`importantSenders` 三项（`packages/gateway-contracts/src/contracts-v2.ts:1401` 起），只看 `enabled: false` 的话，同一次请求还能顺手删掉免打扰时段、加重要发件人。所以这种类型整个算“改”；“暂停系统主动提醒”另加一个只有方向、不带别的字段的消息类型 `proactive.pause`（正文是空的，服务器只把 `enabled` 改成 `false`，免打扰时段和重要发件人不动），登记成“收紧”；它和 ADR 0247 决定第 2 条里“关掉或暂停某一项感知”是同一个方向，只会让 Himawari 少打扰。
 
 别的档也按正文分。一个类型里有几种动作的，能力表按动作各写一行，没写到的动作一律按“改”：`memory.mutate` 的 `action` 有 `correct`、`archive`、`delete`、`restore`、`confirm`、`recover`、`pin`、`unpin`、`restore_version`（`packages/gateway-contracts/src/contracts-v2.ts:2965` 起），全部是“改”，记忆没有“日常”这一档的动作；上表“日常”里的归档、恢复、移到废纸篓说的都是对话。`thread.delete_permanently` 是“改”。
 
@@ -326,7 +326,7 @@ App 在后台时的提醒和审批走系统通知，震法由系统定，不归�
 
 设备页的几条口径：别的设备只显示上次连上是多久以前，不推断“连着”；改名用系统自带的输入框，不另做一页；移除不另加确认框，面容提示里写“移除”加设备名；自己这台不显示移除；添加设备的码过了 10 分钟显示“码已失效”和“再出一个”；扫码以后、发配对请求以前，先显示要连的服务器地址，按钮是“连上”和“不是我的服务器”。
 
-改规矩不做表单：用户在对话里说一句要怎么改，当场就改，和改别的记忆一样能撤回（[ADR 0374](../../adr/0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md)）。
+改规则不做表单：主人用一句话说要怎么改，Himawari 写出新旧对照，主人同意（刷面容）后才生效，走的是现有“模型调 `rule_create` 立规”的路（ADR 0213）。
 
 **设备请求在服务器里怎样变成主人的身份**：对话接口的权限检查要求有一条活着的网页会话（`apps/agent-service/src/production-http-composition.ts:524` 的 `activeSession`）。库里原有的 `devices` 表是网页登录用的浏览器设备（`packages/persistence-sqlite/src/migrations/0001_initial_product_schema.sql:102`，`product_sessions.device_id` 指向它），所以配对设备的新表叫 `paired_devices`，不占那个名字。设备在网页上被确认时，服务器给它在原有的 `devices` 表里建一行、再建一条只在服务器内部用的 `product_sessions`，令牌不发给任何人，谁也没法拿它当 cookie 用；设备请求验签通过后，用这条会话组成身份，走和网页完全一样的对话接口。`paired_devices` 记下那一行的编号；吊销配对设备时这条会话一起吊销。这条内部会话不算“近期身份验证”：要主人本人在场的审批只认确认密钥的签名（见[推送和通知按钮](#push)）。
 
@@ -1059,6 +1059,7 @@ Mac 的动作只在 `device_policies` 允许的范围内（见[设备身份和�
 | 抽取调用失败或超时                                 | 这一段标“待重试”，按现有后台任务的退避重试；连续失败后放弃并写决策记录 | “删掉感知记录”页里这段标“没处理完”和原因                     |
 | 碰到了感知模型费的保险上限（正常用不会碰到）       | 停止调模型，记录照常入库；通知主人，写明有几段没处理                   | 一条通知；“用量和上限”页和小组件标“今天已停”，可以当场把上限调高 |
 | 设备动作回报丢了                                   | 记“结果未知”，不重做，下次读回核实                                     | 工具结果和对话里如实写“不确定做没做，已核实为……”         |
+| 设备没连着，而这次读取是 Himawari 自己想看的（回顾、外来事件） | 不发通知，设备在有效期内自己连上才读                               | 看不到任何打扰                                           |
 | 设备刚断线几秒                                     | 先等它连回来（`actionReconnectSeconds`），连上就照常等结果             | 回答接着出                                               |
 | 设备在线但没赶上这一轮                             | 读取类的结果到了以后送回问的那个对话；没下发到的读取可再下发一次       | 先说在等设备回结果，结果到了接着回答                     |
 | 设备动作送不到（设备不在线）                       | 发一条通知请主人点开；过期作废                                         | 通知；过期后对话里写“没送到”                             |

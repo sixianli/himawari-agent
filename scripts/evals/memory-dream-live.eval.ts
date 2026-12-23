@@ -10,7 +10,8 @@ import {
   parseDream,
 } from "../../apps/agent-service/src/production-memory-dream.ts";
 import { textHoldsQuote } from "../../packages/application/src/services/quoted-words.ts";
-import { chatToolClient } from "./chat-tool-client.ts";
+import { chatModelPrice, chatToolClient, chosenChatModel } from "./chat-tool-client.ts";
+import { createEvalBudget } from "./eval-budget.mjs";
 import { scoreDreamTrials } from "./memory-dream-score.mjs";
 import { questionSha256, RESULT_SCHEMA } from "./suites.mjs";
 
@@ -99,7 +100,9 @@ describe.skipIf(!(CAP_USD > 0))("做梦的评测（真实模型，会花钱）",
   it("每道题让模型带着记忆和对话做一次梦，再核对它补了、改了、合并了什么", async () => {
     if (process.env["HTTPS_PROXY"] || process.env["https_proxy"])
       setGlobalDispatcher(new EnvHttpProxyAgent());
-    const client = chatToolClient({ session: "himawari-memory-dream-eval" });
+    const model = chosenChatModel();
+    const budget = createEvalBudget({ capUsd: CAP_USD, price: chatModelPrice(model) });
+    const client = chatToolClient({ model, budget, session: "himawari-memory-dream-eval" });
     const runs: { id: string; changes: Scored[]; raw: string }[][] = [];
     for (let run = 0; run < RUNS; run += 1)
       runs.push(
@@ -116,7 +119,7 @@ describe.skipIf(!(CAP_USD > 0))("做梦的评测（真实模型，会花钱）",
     const file = path.join(OUTPUT_DIRECTORY, `${stamp}.json`);
     writeFileSync(
       file,
-      `${JSON.stringify({ gateway: client.gateway, model: client.model, runs: RUNS, spentUsd: client.budget.spentUsd, passAll: scored.passAll, summary, failed: scored.questions.filter(({ ok }) => !ok), raw: runs }, null, 1)}\n`,
+      `${JSON.stringify({ gateway: client.gateway, model, runs: RUNS, spentUsd: budget.spentUsd, passAll: scored.passAll, summary, failed: scored.questions.filter(({ ok }) => !ok), raw: runs }, null, 1)}\n`,
     );
     if (process.env["EVAL_RESULT"])
       writeFileSync(
@@ -134,8 +137,8 @@ describe.skipIf(!(CAP_USD > 0))("做梦的评测（真实模型，会花钱）",
       JSON.stringify(
         {
           file,
-          model: client.model,
-          spentUsd: Number(client.budget.spentUsd.toFixed(4)),
+          model,
+          spentUsd: Number(budget.spentUsd.toFixed(4)),
           passAll: scored.passAll,
           summary,
         },

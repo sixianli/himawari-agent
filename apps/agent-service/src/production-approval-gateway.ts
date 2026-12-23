@@ -37,6 +37,10 @@ import {
   type ProductionDataExportControl,
 } from "./production-data-export.js";
 import {
+  PRODUCTION_DECISION_EMAIL_OPERATIONS,
+  type ProductionDecisionEmail,
+} from "./production-decision-email.js";
+import {
   PRODUCTION_DEVELOPER_OPERATIONS,
   type ProductionDeveloperControl,
 } from "./production-developer-control.js";
@@ -65,10 +69,6 @@ import {
   PRODUCTION_MEMORY_SEARCH_OPERATIONS,
   type ProductionMemorySearch,
 } from "./production-memory-search.js";
-import {
-  PRODUCTION_OBSERVATION_OPERATIONS,
-  type ProductionObservation,
-} from "./production-observation.js";
 import {
   PRODUCTION_OWNER_PREFERENCE_OPERATIONS,
   type ProductionOwnerPreferencesControl,
@@ -141,7 +141,7 @@ export function createProductionApprovalGateway(options: {
   readonly memoryControl?: ProductionMemoryControl;
   readonly webPushControl?: ProductionWebPushControl;
   readonly proactiveControl?: Pick<ProductionProactive, "query" | "execute">;
-  readonly observationControl?: Pick<ProductionObservation, "query" | "execute">;
+  readonly decisionEmailControl?: Pick<ProductionDecisionEmail, "query">;
   readonly ownerPreferencesControl?: ProductionOwnerPreferencesControl;
   readonly quietHoursControl?: ProductionQuietHoursControl;
   readonly sensitiveInterceptionsControl?: ProductionSensitiveInterceptionsControl;
@@ -208,10 +208,8 @@ export function createProductionApprovalGateway(options: {
                       ? options.memoryControl.query(query)
                       : query.type.startsWith("push.") && options.webPushControl
                         ? options.webPushControl.query(query)
-                        : (query.type === "proactive.weekly.read" ||
-                              query.type === "decision.email.read") &&
-                            options.observationControl
-                          ? options.observationControl.query(query)
+                        : query.type === "decision.email.read" && options.decisionEmailControl
+                          ? options.decisionEmailControl.query(query)
                           : query.type.startsWith("proactive.") && options.proactiveControl
                             ? options.proactiveControl.query(query)
                             : query.type.startsWith("quiet_hours.") && options.quietHoursControl
@@ -244,7 +242,10 @@ export function createProductionApprovalGateway(options: {
                                                 ? options.timerControl.query(query)
                                                 : query.type.startsWith("actions.") &&
                                                     options.actionControl
-                                                  ? options.actionControl.query(query)
+                                                  ? options.actionControl.query(
+                                                      query,
+                                                      context?.authentication,
+                                                    )
                                                   : searchAuthorization.query(query),
       async *subscribe({ authentication, signal }) {
         let previous: string | undefined;
@@ -353,18 +354,8 @@ export function createProductionApprovalGateway(options: {
           });
         if (command.type.startsWith("mcp.") && options.mcpConnectionsControl)
           return options.mcpConnectionsControl.execute({ authentication, command });
-        if (
-          (command.type.startsWith("push.") || command.type === "presence.heartbeat") &&
-          options.webPushControl
-        )
+        if (command.type.startsWith("push.") && options.webPushControl)
           return options.webPushControl.execute(command);
-        if (command.type === "proactive.observation.start" && options.observationControl) {
-          await options.recentAuthentication.assertRecentAuthentication({
-            authentication,
-            expectedAuthenticationRef: command.payload.recentAuthenticationRef,
-          });
-          return options.observationControl.execute(command);
-        }
         if (command.type.startsWith("proactive.") && options.proactiveControl)
           return options.proactiveControl.execute(command);
         if (command.type.startsWith("quiet_hours.") && options.quietHoursControl)
@@ -416,7 +407,7 @@ export function createProductionApprovalGateway(options: {
       ...(options.memoryControl ? PRODUCTION_MEMORY_OPERATIONS : []),
       ...(options.webPushControl ? PRODUCTION_WEB_PUSH_OPERATIONS : []),
       ...(options.proactiveControl ? PRODUCTION_PROACTIVE_OPERATIONS : []),
-      ...(options.observationControl ? PRODUCTION_OBSERVATION_OPERATIONS : []),
+      ...(options.decisionEmailControl ? PRODUCTION_DECISION_EMAIL_OPERATIONS : []),
       ...(options.ownerPreferencesControl ? PRODUCTION_OWNER_PREFERENCE_OPERATIONS : []),
       ...(options.quietHoursControl ? PRODUCTION_QUIET_HOURS_OPERATIONS : []),
       ...(options.sensitiveInterceptionsControl

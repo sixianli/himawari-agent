@@ -22,6 +22,7 @@ import type { ExternalRedactionOptions } from "@himawari-agent/sensitive-capture
 import { externalEventOrigin } from "./context-external-content.js";
 import { createApprovalDisplayBuilder } from "./production-approval-display.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
+import type { ProductionFileChangeNotes } from "./production-file-change-notes.js";
 import { type FileChangeAsker, ProductionFileChanges } from "./production-file-changes.js";
 import type {
   ProductionFileReadServices,
@@ -73,6 +74,7 @@ export function createProductionFileReadServices(options: {
   readonly automaticReview?: AutomaticActionReviewPort;
   readonly workspaceAuto?: WorkspaceAutoAuthorization;
   readonly fileChangeAsker?: () => FileChangeAsker | undefined;
+  readonly fileChangeNotes?: () => Pick<ProductionFileChangeNotes, "tell"> | undefined;
   readonly hostWeb?: ProductionHostWeb;
   readonly computer?: ProductionComputerTools;
   readonly externalTag?: () => Promise<ExternalRedactionOptions["tag"]>;
@@ -147,6 +149,10 @@ export function createProductionFileReadServices(options: {
                   },
                 }
               : {}),
+            notes: {
+              tell: async (runId, threadId) =>
+                (await options.fileChangeNotes?.()?.tell(runId, threadId)) ?? 0,
+            },
             outsideRun: async (runId) =>
               externalEventOrigin(
                 await repository

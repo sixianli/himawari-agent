@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import type {
-  ActionUndoResult,
+  ActionUndoPlan,
   ClockPort,
   DurableMemoryService,
   MemoryBookStorePort,
+  MemoryImportBatch,
   PayloadProtectorPort,
   PayloadStorePort,
   ProductConfiguration,
@@ -450,10 +451,31 @@ export class ProductionMemoryFileImport {
     };
   }
 
-  async undo(batchId: string): Promise<ActionUndoResult> {
-    const { state, book, memory, clock } = this.#options;
-    return (await undoMemoryImport({ scope: this.#scope, state, book, memory, clock }, batchId))
-      ? "undone"
-      : "gone";
+  async #batch(batchId: string): Promise<MemoryImportBatch | undefined> {
+    const batches = await this.#options.book.listImportBatches({
+      ...this.#scope,
+      limit: IMPORT_BATCHES_SCANNED,
+    });
+    return batches.find(({ id }) => id === batchId);
+  }
+
+  async describeBatch(
+    batchId: string,
+  ): Promise<{ readonly fileName: string; readonly itemCount: number } | undefined> {
+    const batch = await this.#batch(batchId);
+    return batch?.file ? { fileName: batch.file.name, itemCount: batch.itemCount } : undefined;
+  }
+
+  async planUndo(batchId: string): Promise<ActionUndoPlan> {
+    const batch = await this.#batch(batchId);
+    if (!batch || batch.undoneAt !== null) return "gone";
+    return {
+      apply: async () => {
+        const { state, book, memory, clock } = this.#options;
+        return (await undoMemoryImport({ scope: this.#scope, state, book, memory, clock }, batchId))
+          ? "undone"
+          : "gone";
+      },
+    };
   }
 }

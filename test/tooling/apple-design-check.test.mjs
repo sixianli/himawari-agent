@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { expect, it } from "vitest";
@@ -15,6 +15,7 @@ import {
   findFontViolations,
   findForgetfulSwitches,
   findMainThreadReads,
+  findPageSkeletonViolations,
   findPronounViolations,
   findSilentCopies,
   findStructureViolations,
@@ -23,6 +24,7 @@ import {
   findViolations,
   findWebViolations,
   findWordlessFailures,
+  TEXT_CONTRAST,
 } from "../../clients/apple/scripts/check-design.mjs";
 import {
   generate,
@@ -490,6 +492,7 @@ it("rejects a hidden system navigation bar, an app-only appearance and fixed fon
 
 it("measures text contrast of the approved tokens in light and dark", () => {
   expect(contrastRatio([0, 0, 0], [255, 255, 255])).toBeCloseTo(21, 5);
+  const ownColors = { ...TEXT_CONTRAST, systemBackgrounds: {} };
   const palette = {
     bg: "#ffffff",
     surface: "#ffffff",
@@ -504,22 +507,27 @@ it("measures text contrast of the approved tokens in light and dark", () => {
     diffAddedWord: "rgba(0,128,0,0.3)",
     diffRemovedWord: "rgba(128,0,0,0.3)",
   };
-  expect(findContrastProblems({ color: { light: palette } })).toEqual([]);
+  expect(findContrastProblems({ color: { light: palette } }, ownColors)).toEqual([]);
   expect(
-    findContrastProblems({ color: { light: { ...palette, diffAddedWord: "#202020" } } }).map(
-      (p) => [p.fg, p.bg],
-    ),
+    findContrastProblems(
+      { color: { light: { ...palette, diffAddedWord: "#202020" } } },
+      ownColors,
+    ).map((p) => [p.fg, p.bg]),
   ).toEqual([["text", "diffAddedWord"]]);
-  const low = findContrastProblems({ color: { light: { ...palette, muted: "#999999" } } });
+  const low = findContrastProblems(
+    { color: { light: { ...palette, muted: "#999999" } } },
+    ownColors,
+  );
   expect(low.map((p) => [p.appearance, p.fg, p.bg])).toEqual([
     ["light", "muted", "bg"],
     ["light", "muted", "surface"],
   ]);
   expect(low[0].ratio).toBeLessThan(4.5);
   expect(
-    findContrastProblems({ color: { dark: { ...palette, muted: "rgba(0,0,0,0.2)" } } }).map(
-      (p) => p.fg,
-    ),
+    findContrastProblems(
+      { color: { dark: { ...palette, muted: "rgba(0,0,0,0.2)" } } },
+      ownColors,
+    ).map((p) => p.fg),
   ).toEqual(["muted", "muted"]);
 });
 
@@ -1106,4 +1114,61 @@ it("keeps fixed fonts, color literals and drawn buttons out of the baseline unle
       [drill],
     ).map((p) => p.code),
   ).toEqual(["drill-in-button", "drill-in-button"]);
+});
+
+const beforeSkeleton = new URL("./fixtures/page-skeleton-before-0385/", import.meta.url);
+
+it("rejects the files page and the location page as they were before every page shared one skeleton", async () => {
+  for (const [name, folder] of [
+    ["FilesPage.swift", "Sources/HimawariManage/HerWork"],
+    ["SenseDetailView.swift", "Sources/HimawariSenses"],
+  ]) {
+    const source = await readFile(new URL(name, beforeSkeleton), "utf8");
+    const codes = findPageSkeletonViolations(source, `${folder}/${name}`).map((v) => v.code);
+    expect(codes.length).toBeGreaterThan(0);
+    expect(new Set(codes)).toEqual(new Set(["page-skeleton"]));
+  }
+});
+
+it("rejects a page that brings its own list, scrolling container, card or row height", () => {
+  for (const line of [
+    "List {",
+    "List(steps) { step in",
+    "Form {",
+    "ScrollView {",
+    "ScrollView(.vertical) {",
+    ".listStyle(.plain)",
+    ".himawariCard()",
+    "GroupedSection(Text(title)) {",
+    ".hmRaised(RoundedRectangle(cornerRadius: radius), fill: Color.hmSurface, shadow: lift)",
+    ".frame(minHeight: DesignTokens.Size.rowMinHeight)",
+    ".environment(\\.defaultMinListRowHeight, height)",
+    ".himawariScreenBackground()",
+  ]) {
+    expect(
+      findPageSkeletonViolations(line, "Sources/HimawariManage/X.swift").map((v) => v.code),
+    ).toEqual(["page-skeleton"]);
+  }
+});
+
+it("accepts a page on the shared skeleton, sideways scrolling, and chat files that are not pages", () => {
+  const page = "GroupedPage(M.filesTitle) {\n    Section {\n        Text(name)\n    }\n}";
+  expect(findPageSkeletonViolations(page, "Sources/HimawariManage/X.swift")).toEqual([]);
+  expect(
+    findPageSkeletonViolations("ScrollView(.horizontal) {", "Sources/HimawariManage/X.swift"),
+  ).toEqual([]);
+  expect(findPageSkeletonViolations("ScrollView {", "Sources/HimawariChat/ChatView.swift")).toEqual(
+    [],
+  );
+  expect(
+    findPageSkeletonViolations("ScrollView {", "Sources/HimawariChat/StepPage.swift").length,
+  ).toBe(1);
+});
+
+it("rejects a text color that is hard to read on the system grouped page colors", () => {
+  const problems = findContrastProblems(
+    { color: { light: { bg: "#ffffff", surface: "#ffffff", muted: "#757575" } } },
+    { ...TEXT_CONTRAST, foregrounds: ["muted"], pairs: [] },
+  );
+  expect(problems.map(({ fg, bg }) => [fg, bg])).toEqual([["muted", "systemGroupedBackground"]]);
 });

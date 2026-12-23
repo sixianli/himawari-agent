@@ -46,6 +46,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "authorization.memory-meaning-question",
         "authorization.memory-passage-question",
         "authorization.memory-store-file-question",
+        "authorization.outside-effect-question",
         "authorization.owner-intent-question",
         "authorization.standing-request-question",
         "eval.real-memory.judge",

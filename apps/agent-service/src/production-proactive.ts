@@ -51,7 +51,6 @@ import {
   recordProactiveProgramEntry,
   startOfNextZonedDay,
   startOfZonedDay,
-  type WebPushFeedback,
 } from "@himawari-agent/application";
 import type {
   GatewayV2Command,
@@ -194,7 +193,6 @@ export interface ProductionProactiveOptions {
   readonly onPrereview?: (result: PrereviewRunResult) => void;
   readonly checkup?: Pick<MemoryCheckupService, "week" | "act" | "undo">;
   readonly estimateCostMicros: (prompt: string) => number;
-  readonly feedback: (sentFrom: string) => Promise<readonly WebPushFeedback[]>;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
   readonly onDecision?: (decision: ProactiveDecision) => void;
@@ -629,7 +627,6 @@ export class ProductionProactive {
       timeZone: this.#options.timeZone,
       dailyCostMicros: this.#options.configuration.dailyCostMicros,
       now: this.#options.clock.now(),
-      feedback: this.#options.feedback,
     });
   }
 
@@ -773,7 +770,6 @@ export class ProductionProactive {
           priority: insight.priority,
           status: insight.status,
           pushed: insight.pushed,
-          pushReaction: insight.pushReaction,
           rating: insight.rating,
           updatedAt: insight.updatedAt,
         })),
@@ -795,7 +791,6 @@ export class ProductionProactive {
           verdict: decision.verdict,
           reasonCode: decision.reasonCode,
           counts: { ...decision.counts },
-          opened: decision.opened,
           rating: decision.rating,
         })),
         metrics: { ...overview.metrics },

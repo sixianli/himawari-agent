@@ -213,11 +213,6 @@ export interface CodingRouteConfiguration extends FileReadRouteConfiguration {
   readonly approval?: "workspace_auto" | "ask";
 }
 
-export interface WebPushConfiguration {
-  readonly secretRef: string;
-  readonly subject: string;
-}
-
 export interface HomeFeedConfiguration {
   readonly awaitingLimit: number;
   readonly otherLimit: number;
@@ -437,6 +432,7 @@ export interface OwnerIntentCheckConfiguration {
 
 export interface UserComputersConfiguration {
   readonly socketPath: string;
+  readonly projectModelSocketPath?: string;
 }
 
 export interface BrowserConfiguration {
@@ -465,7 +461,6 @@ export interface RunPolicyConfiguration {
   readonly ownerIntentCheck?: OwnerIntentCheckConfiguration;
   readonly realEval?: RealEvalConfiguration;
   readonly importDuplicates?: ImportDuplicateConfiguration;
-  readonly webPush?: WebPushConfiguration;
   readonly applePush?: ApplePushConfiguration;
   readonly device?: DeviceConfiguration;
   readonly homeFeed?: HomeFeedConfiguration;

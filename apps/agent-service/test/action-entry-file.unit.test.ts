@@ -53,8 +53,11 @@ const entry = (patch: Partial<ActionLedgerEntry>) =>
 
 function describer(versions: ThreadArtifact[]) {
   return new ActionEntryDescriber({
+    things: new Map(),
     output: async () => null,
     ask: async () => null,
+    source: async () => undefined,
+    sourceLabel: () => undefined,
     files: { scope, store: { versions: async () => versions } },
   });
 }
@@ -70,7 +73,7 @@ describe("做过的事里的文件改动指向哪个文件版本", () => {
         toolCallId: "call-2",
         createdAt: "2026-12-17T12:00:00.000Z",
       }),
-    ]).describe(entry({}));
+    ]).describe(entry({}), { undone: false });
     expect(file.file).toEqual({ fileId: "v2", change: "modified" });
   });
 
@@ -83,7 +86,7 @@ describe("做过的事里的文件改动指向哪个文件版本", () => {
     const file = await describer([
       version({ id: "v1", version: 1, ...deleted }),
       version({ id: "v2", version: 2, runId: "run-2", toolCallId: "call-2", ...deleted }),
-    ]).describe(entry({}));
+    ]).describe(entry({}), { undone: false });
     expect(file.file).toEqual({ fileId: "v2", change: "modified" });
   });
 
@@ -103,7 +106,7 @@ describe("做过的事里的文件改动指向哪个文件版本", () => {
         toolCallId: "call-2",
         createdAt: "2026-12-17T12:00:00.000Z",
       }),
-    ]).describe(entry({}));
+    ]).describe(entry({}), { undone: false });
     expect(file.file).toEqual({ fileId: "v2", change: "created" });
   });
 
@@ -116,15 +119,19 @@ describe("做过的事里的文件改动指向哪个文件版本", () => {
     const file = await describer([
       version({ id: "v1", version: 1, ...deleted }),
       version({ id: "v2", version: 2, ...deleted }),
-    ]).describe(entry({ detail: { zh: "删了 game.html", en: "", ja: "" } }));
+    ]).describe(entry({ detail: { zh: "删了 game.html", en: "", ja: "" } }), { undone: false });
     expect(file.file).toEqual({ fileId: "v2", change: "deleted" });
   });
 
   it("反向：别的动作、找不到对应版本都不给文件", async () => {
     const versions = [version({ id: "v1", version: 1 })];
-    expect((await describer(versions).describe(entry({}))).file).toBeNull();
+    expect((await describer(versions).describe(entry({}), { undone: false })).file).toBeNull();
     expect(
-      (await describer(versions).describe(entry({ capabilityRef: "memory.save" }))).file,
+      (
+        await describer(versions).describe(entry({ capabilityRef: "memory.save" }), {
+          undone: false,
+        })
+      ).file,
     ).toBeNull();
   });
 });

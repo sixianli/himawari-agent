@@ -31,13 +31,12 @@
   ],
   "judges": [
     "scripts/evals/owner-rule-live.eval.ts",
-    "scripts/evals/owner-rule-score.ts",
-    "scripts/evals/main-thread-eval.ts"
+    "scripts/evals/owner-rule-score.ts"
   ],
   "weekly": true,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/owner-rule-live.eval.ts",
     "trials": 3,
-    "budgetUsd": 0.4
+    "budgetUsd": 0.5
   }
 }

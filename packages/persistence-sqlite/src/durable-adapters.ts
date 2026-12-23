@@ -22,7 +22,6 @@ import type {
   GitHubIntegrationStatePort,
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
-  LedgerObservationPort,
   LegacyRunStoragePort,
   MainThreadReviewStorePort,
   McpConnectionStorePort,
@@ -53,6 +52,7 @@ import type {
   PerceptionStorePort,
   ProactiveStorePort,
   ProductMemoryStatePort,
+  ProjectStorePort,
   RealEvalStorePort,
   ReliableEventPort,
   ReliableEventSinkPort,
@@ -1110,6 +1110,16 @@ export class SqliteDurableAdapters {
     });
   }
 
+  projects(): ProjectStorePort {
+    return Object.freeze<ProjectStorePort>({
+      openLine: (input) => this.context.write("project.openLine", input),
+      readLine: (input) => this.context.read("project.readLine", input),
+      resumeLine: (input) => this.context.write("project.resumeLine", input),
+      listEndedRuns: (input) => this.context.read("project.listEndedRuns", input),
+      markReported: (input) => this.context.write("project.markReported", input),
+    });
+  }
+
   subthreads(): SubthreadStorePort {
     return Object.freeze<SubthreadStorePort>({
       open: (input) => this.context.write("subthread.open", input),
@@ -1181,6 +1191,7 @@ export class SqliteDurableAdapters {
       enqueue: (input) => this.context.write("inbox.enqueue", input),
       claimBatch: (input) => this.context.write("inbox.claimBatch", input),
       finish: (input) => this.context.write("inbox.finish", input),
+      noteRun: (input) => this.context.write("inbox.noteRun", input),
       release: (input) => this.context.write("inbox.release", input),
       recoverStalled: (input) => this.context.write("inbox.recoverStalled", input),
       releaseRunning: (input) => this.context.write("inbox.releaseRunning", input),
@@ -1312,6 +1323,7 @@ export class SqliteDurableAdapters {
       settle: (input) => this.context.write("actionLedger.settle", input),
       withdraw: (input) => this.context.write("actionLedger.withdraw", input),
       get: (input) => this.context.read("actionLedger.get", input),
+      latestUndo: (input) => this.context.read("actionLedger.latestUndo", input),
       list: (input) => this.context.read("actionLedger.list", input),
     });
   }
@@ -1385,25 +1397,9 @@ export class SqliteDurableAdapters {
       rate: (input) => this.context.write("decisionLedger.rate", input),
       listReviewPool: (input) => this.context.read("decisionLedger.listReviewPool", input),
       rateMany: (input) => this.context.write("decisionLedger.rateMany", input),
-      listSignals: (input) => this.context.read("decisionLedger.listSignals", input),
       readCalibrationRows: (input) =>
         this.context.read("decisionLedger.readCalibrationRows", input),
       readMailTrace: (input) => this.context.read("decisionLedger.readMailTrace", input),
-    });
-  }
-
-  ledgerObservation(): LedgerObservationPort {
-    return Object.freeze<LedgerObservationPort>({
-      readStart: (input) => this.context.read("ledgerObservation.readStart", input),
-      setStart: (input) => this.context.write("ledgerObservation.setStart", input),
-      beat: (input) => this.context.write("ledgerObservation.beat", input),
-      firstHeartbeat: (input) => this.context.read("ledgerObservation.firstHeartbeat", input),
-      ensureSnapshot: (input) => this.context.write("ledgerObservation.ensureSnapshot", input),
-      readDayFacts: (input) => this.context.read("ledgerObservation.readDayFacts", input),
-      countDays: (input) => this.context.read("ledgerObservation.countDays", input),
-      appendCheck: (input) => this.context.write("ledgerObservation.appendCheck", input),
-      listChecks: (input) => this.context.read("ledgerObservation.listChecks", input),
-      listEvents: (input) => this.context.read("ledgerObservation.listEvents", input),
     });
   }
 
@@ -1577,21 +1573,12 @@ export class SqliteDurableAdapters {
 
   webPush(): WebPushStorePort {
     return Object.freeze<WebPushStorePort>({
-      saveSubscription: (input) => this.context.write("webPush.saveSubscription", input),
-      removeSubscription: (input) => this.context.write("webPush.removeSubscription", input),
-      listSubscriptions: (input) => this.context.read("webPush.listSubscriptions", input),
       readKinds: (input) => this.context.read("webPush.readKinds", input),
       setKind: (input) => this.context.write("webPush.setKind", input),
-      writeKinds: (input) => this.context.write("webPush.writeKinds", input),
-      markSubscription: (input) => this.context.write("webPush.markSubscription", input),
       readCursor: (input) => this.context.read("webPush.readCursor", input),
       enqueue: (input) => this.context.write("webPush.enqueue", input),
-      listDue: (input) => this.context.read("webPush.listDue", input),
       listRecent: (input) => this.context.read("webPush.listRecent", input),
       deferItem: (input) => this.context.write("webPush.deferItem", input),
-      recordAttempt: (input) => this.context.write("webPush.recordAttempt", input),
-      recordReactions: (input) => this.context.write("webPush.recordReactions", input),
-      listFeedback: (input) => this.context.read("webPush.listFeedback", input),
       listFinishedRuns: (input) => this.context.read("webPush.listFinishedRuns", input),
       prune: (input) => this.context.write("webPush.prune", input),
     });

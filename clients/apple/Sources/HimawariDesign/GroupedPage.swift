@@ -1,0 +1,64 @@
+import SwiftUI
+
+public struct GroupedPage<Content: View>: View {
+    private let title: String?
+    private let content: Content
+
+    public init(_ title: String? = nil, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    public var body: some View {
+        List { content }
+            #if os(iOS)
+            .listStyle(.insetGrouped)
+            .contentMargins(.top, PageLayout.firstGroupTop, for: .scrollContent)
+            #else
+            .listStyle(.inset)
+            .scrollContentBackground(.hidden)
+            #endif
+            .pageBackground()
+            .modifier(PageTitle(title: title))
+    }
+}
+
+private struct PageTitle: ViewModifier {
+    let title: String?
+
+    func body(content: Content) -> some View {
+        if let title {
+            content
+                .navigationTitle(title)
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    public func pageBackground() -> some View {
+        background(Color.hmPage.ignoresSafeArea())
+    }
+}
+
+extension Color {
+    public static var hmPage: Color {
+        #if os(iOS)
+        Color(uiColor: .systemGroupedBackground)
+        #else
+        hmBackground
+        #endif
+    }
+
+    public static var hmPageCard: Color {
+        #if os(iOS)
+        Color(uiColor: .secondarySystemGroupedBackground)
+        #else
+        hmSurface
+        #endif
+    }
+}

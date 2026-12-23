@@ -1,4 +1,5 @@
 name: Apple
+run-name: ${{ inputs.nightly && '每晚准点触发' || '' }}
 on:
   pull_request:
     types:
@@ -15,6 +16,10 @@ on:
         type: choice
         default: all
         options: [all, scroll, audit]
+      nightly:
+        description: 生产机每天 00:30（东京时间）带上它，当成每晚那次审计和测速；手动跑不用选
+        type: boolean
+        default: false
       scenes:
         description: 只审这些示例场景（逗号分隔，留空审全部）；配合 only=audit 可以几分钟出结果
         type: string
@@ -38,7 +43,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: apple-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.draft == true && 'draft' || 'ready' }}
+  group: apple-${{ github.event_name }}${{ inputs.nightly && '-nightly' || '' }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.draft == true && 'draft' || 'ready' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
 defaults:
   run:
@@ -76,10 +81,11 @@ jobs:
           PR_BASE: ${{ steps.pr-base.outputs.sha || '' }}
           PR_NUMBER: ${{ github.event.pull_request.number || '' }}
           GH_TOKEN: ${{ github.token }}
+          STARTED_BY: ${{ inputs.nightly && 'nightly' || github.event_name }}
         run: |
-          case "$GITHUB_EVENT_NAME" in
+          case "$STARTED_BY" in
             pull_request) node scripts/ci/apple-scope.mjs --pull-request "$PR_BASE" "$GITHUB_SHA" ;;
-            schedule) node scripts/ci/apple-scope.mjs --since-audit "$GITHUB_SHA" ;;
+            schedule | nightly) node scripts/ci/apple-scope.mjs --since-audit "$GITHUB_SHA" ;;
             *) echo client=true ;;
           esac >> "$GITHUB_OUTPUT"
       - name: 挑出这个 PR 新增或改动的界面测试和端到端测试，按 main 上量到的每条用时装进 8 分钟；装不下的留给合并后的整套测试
@@ -211,7 +217,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: 1
+      max-parallel: ${{ inputs.nightly && 2 || 1 }}
       matrix:
         shard: ${{ fromJSON(needs.changes.outputs.audit_shards) }}
     steps:
@@ -254,6 +260,8 @@ jobs:
         with:
           node-version: 22.22.3
       - name: 每个示例场景跑苹果的无障碍审计（浅色全部审计项，深色对比度），10 个场景一批，一批卡住或崩掉不丢别的批的结果
+        id: nightly-audit
+        timeout-minutes: 50
         env:
           AUDIT_SHARD: ${{ matrix.shard }}
           AUDIT_SCENES: ${{ inputs.scenes || '' }}
@@ -269,6 +277,7 @@ jobs:
           else
             chunks="$(node scripts/ci/apple-audit-chunks.mjs --shard "$AUDIT_SHARD")"
           fi
+          printf '%s\n' "$chunks" > accessibility-audit-chunks.txt
           while IFS= read -r chunk; do
             index=$((index + 1))
             for attempt in 1 2; do
@@ -279,16 +288,22 @@ jobs:
                 -only-testing:HimawariUITests/AccessibilityAuditTests \
                 -resultBundlePath "accessibility-audit-$index-$attempt.xcresult" < /dev/null 2>&1 \
                 | tee "chunk.log" \
-                | grep -E 'A11Y_AUDIT_|error:|Test Case .* (passed|failed)|\*\* TEST'
+                | tee -a accessibility-audit.log \
+                | grep --line-buffered -E 'A11Y_AUDIT_|error:|Test Case .* (passed|failed)|\*\* TEST'
               status="${PIPESTATUS[0]}"
-              cat chunk.log >> accessibility-audit.log
               if [ "$status" -eq 0 ]; then break; fi
               if grep -q "accessibility issues, App/UITests/accessibility-baseline.json allows" chunk.log; then failed=1; break; fi
-              echo "A11Y_AUDIT_INFRASTRUCTURE_FAILURE 第 $index 批没有审出问题就中断了（模拟器卡住或截图超时），$([ "$attempt" = 1 ] && echo 重试一次 || echo 记为失败)"
+              echo "A11Y_AUDIT_INFRASTRUCTURE_FAILURE 第 $index 批没有审出问题就中断了（模拟器卡住或截图超时），$([ "$attempt" = 1 ] && echo 重启模拟器再试一次 || echo 记为失败)"
               if [ "$attempt" = 2 ]; then failed=1; fi
+              xcrun simctl shutdown "$SIMULATOR_UDID"
+              xcrun simctl bootstatus "$SIMULATOR_UDID" -b
+              clients/apple/scripts/pause-simulator-push-daemon.sh "$SIMULATOR_UDID"
             done
           done <<< "$chunks"
           exit $failed
+      - name: 列出没审完的场景和最慢的场景
+        if: ${{ always() && steps.nightly-audit.outcome != 'skipped' }}
+        run: node scripts/ci/apple-audit-chunks.mjs --report accessibility-audit.log accessibility-audit-chunks.txt
       - name: 列出这次审计发现的问题，超出登记表的留给认领那一步分给改了那一页的 PR
         if: ${{ always() }}
         run: |
@@ -389,7 +404,7 @@ jobs:
   claim:
     name: apple/claim
     needs: [iphone-accessibility-build, iphone-accessibility, scroll]
-    if: ${{ failure() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+    if: ${{ failure() && (github.event_name == 'schedule' || inputs.nightly) && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     permissions:
@@ -408,5 +423,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           AUDIT_FINDINGS: ${{ runner.temp }}/over-baseline
+          NIGHTLY: ${{ inputs.nightly }}
         run: |
           node scripts/ci/main-claim.mjs apple.yml apple apple/iphone-accessibility-build apple/iphone-accessibility apple/scroll

@@ -10,7 +10,14 @@ import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { expect } from "vitest";
 import { inboxEventsMessage } from "../../apps/agent-service/src/production-inbox-delivery.ts";
 import { contextBlockMarker } from "../../packages/runtime-pi/src/runtime-environment-block.ts";
-import { type ChatToolCall, type ChatTurn, chatToolClient } from "./chat-tool-client.ts";
+import {
+  type ChatToolCall,
+  type ChatTurn,
+  chatModelPrice,
+  chatToolClient,
+  chosenChatModel,
+} from "./chat-tool-client.ts";
+import { createEvalBudget } from "./eval-budget.mjs";
 import type { MainThreadCase } from "./main-thread-case.ts";
 import { questionSha256, RESULT_SCHEMA } from "./suites.mjs";
 
@@ -81,7 +88,11 @@ export async function runMainThreadEval<Case extends MainThreadCase>(input: {
   const { cases: all } = JSON.parse(readFileSync(input.dataset, "utf8")) as { cases: Case[] };
   const cases = all.filter(({ id }) => ONLY.size === 0 || ONLY.has(id));
   expect(cases.length).toBeGreaterThan(0);
+  const model = chosenChatModel();
+  const budget = createEvalBudget({ capUsd: CAP_USD, price: chatModelPrice(model) });
   const client = chatToolClient({
+    model,
+    budget,
     session: input.session,
     system: CHAT_IDENTITY.text,
     tools: input.tools,
@@ -129,14 +140,14 @@ export async function runMainThreadEval<Case extends MainThreadCase>(input: {
         });
       }
   } catch (error) {
-    record({ model: client.model, unfinished: String(error), spentUsd: client.budget.spentUsd });
+    record({ model, unfinished: String(error), spentUsd: budget.spentUsd });
     throw error;
   }
   const passed = outcomes.filter(({ reasons }) => reasons.length === 0).length;
   const summary = {
-    model: client.model,
+    model,
     runs: RUNS,
-    spentUsd: client.budget.spentUsd,
+    spentUsd: budget.spentUsd,
     passed,
     total: outcomes.length,
     byKind: Object.fromEntries(

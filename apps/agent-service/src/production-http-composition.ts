@@ -141,6 +141,10 @@ import {
   ProductionDataExportControl,
 } from "./production-data-export.js";
 import {
+  PRODUCTION_DECISION_EMAIL_OPERATIONS,
+  type ProductionDecisionEmail,
+} from "./production-decision-email.js";
+import {
   appSymbolsReader,
   contextLimitsOf,
   evalRoundsReader,
@@ -157,7 +161,7 @@ import {
 import type { ProductionDeviceLateReads } from "./production-device-late-reads.js";
 import { PRODUCTION_FILES_OPERATIONS, ProductionFilesControl } from "./production-files-control.js";
 import { PRODUCTION_HOME_OPERATIONS, ProductionHomeControl } from "./production-home.js";
-import { productionInbox } from "./production-inbox-composition.js";
+import { inboxApprovalWaitMs, productionInbox } from "./production-inbox-composition.js";
 import { type InboxRunRegistry, ProductionInboxDelivery } from "./production-inbox-delivery.js";
 import type { InboxDelivery } from "./production-inbox-worker.js";
 import {
@@ -192,10 +196,6 @@ import {
 import { threadMessageFilesReader } from "./production-message-files.js";
 import { flushSensitiveInterceptions } from "./production-model-egress.js";
 import { modelRequestTextReader } from "./production-model-request-texts.js";
-import {
-  PRODUCTION_OBSERVATION_OPERATIONS,
-  type ProductionObservation,
-} from "./production-observation.js";
 import {
   ProductionOwnerMessages,
   registerOwnerMessageSource,
@@ -262,7 +262,7 @@ import {
   ProductionTimerControl,
   type TimerReminders,
 } from "./production-timer-control.js";
-import { type ProductionWebPush, WebPushPresence } from "./production-web-push.js";
+import { WebPushPresence } from "./production-web-push.js";
 import {
   PRODUCTION_WEB_PUSH_OPERATIONS,
   ProductionWebPushControl,
@@ -395,7 +395,6 @@ export interface ProductionHttpCompositionOptions {
   };
   readonly webPush?: {
     readonly presence: WebPushPresence;
-    readonly push: ProductionWebPush | undefined;
     readonly applePush?: ProductionApplePush;
   };
   readonly proactive?: ProductionProactive;
@@ -410,7 +409,7 @@ export interface ProductionHttpCompositionOptions {
       readonly reviews?: ProductionReviews;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
-      readonly steering?: Pick<ProductionOwnerSteering, "listening" | "deliver">;
+      readonly steering?: Pick<ProductionOwnerSteering, "listening" | "deliver" | "steer">;
       readonly wakeRuns?: () => void;
     };
     readonly onDiagnostic?: (event: Record<string, string>) => void;
@@ -422,7 +421,7 @@ export interface ProductionHttpCompositionOptions {
     readonly authorization: ProductionMcpAuthorization;
     readonly onAuthorizationFailure: (error: unknown) => void;
   };
-  readonly observation?: ProductionObservation;
+  readonly decisionEmail?: ProductionDecisionEmail;
   readonly configuration: ProductConfiguration;
   readonly repository: SqliteProductStateRepository;
   readonly authority: () => ProductAuthorityFence;
@@ -778,7 +777,7 @@ function routeOptions(
   authority: ProductAuthorityFence,
   memoryAvailable: boolean,
   proactiveAvailable: boolean,
-  observationAvailable: boolean,
+  decisionEmailAvailable: boolean,
   mcpConnectionsAvailable: boolean,
   searchAvailable: boolean,
   capabilityReactivationAvailable: boolean,
@@ -802,7 +801,7 @@ function routeOptions(
         ...(memoryAvailable ? PRODUCTION_MEMORY_OPERATIONS : []),
         ...PRODUCTION_WEB_PUSH_OPERATIONS,
         ...(proactiveAvailable ? PRODUCTION_PROACTIVE_OPERATIONS : []),
-        ...(observationAvailable ? PRODUCTION_OBSERVATION_OPERATIONS : []),
+        ...(decisionEmailAvailable ? PRODUCTION_DECISION_EMAIL_OPERATIONS : []),
         ...PRODUCTION_OWNER_PREFERENCE_OPERATIONS,
         ...(memoryAvailable ? PRODUCTION_QUIET_HOURS_OPERATIONS : []),
         ...PRODUCTION_SENSITIVE_INTERCEPTION_OPERATIONS,
@@ -1186,8 +1185,15 @@ export async function createProductionHttpComposition(
         payloads: repository.payloadStore(ownerId, agentId),
         protector: payloadProtector,
         clock: { now: clock },
+        approvalWaitMs: inboxApprovalWaitMs(configuration),
         ...(options.cancelRun ? { cancelRun: options.cancelRun } : {}),
         ...(mainThreadInbox.subthreads ? { subthreads: mainThreadInbox.subthreads } : {}),
+        ...(mainThreadInbox.steering
+          ? {
+              steerProjectLine: (runId, ref, text) =>
+                mainThreadInbox.steering?.steer(runId, { ref, modelContent: text }) ?? false,
+            }
+          : {}),
         checkpoints: repository.runCheckpointStore(ownerId, agentId, authority),
         ...(mainThreadInbox.reminders ? { reminders: mainThreadInbox.reminders } : {}),
         ...(ownerMessages ? { ownerMessages } : {}),
@@ -1316,6 +1322,11 @@ export async function createProductionHttpComposition(
     inbox.inbox.sources.register({
       kind: MAIL_INBOX_SOURCE_KIND,
       describe: "新邮件",
+      label: {
+        zh: "收到新邮件后",
+        en: "After a new email arrived",
+        ja: "新しいメールを受け取って",
+      },
       externalContent: true,
       fromOwner: false,
       priority: 5,
@@ -1413,7 +1424,6 @@ export async function createProductionHttpComposition(
   const applePush = options.webPush?.applePush;
   const devicePush = new DevicePushService({
     store: repository.applePush(),
-    reactions: repository.webPush(),
     configuration: () => (applePush ? configuration.runPolicy?.applePush : undefined),
     now,
     onPresence: (deviceId, visible, at) => pushPresence.beat(`device:${deviceId}`, visible, at),
@@ -1636,12 +1646,10 @@ export async function createProductionHttpComposition(
     webPushControl: new ProductionWebPushControl({
       configuration,
       store: repository.webPush(),
-      presence: pushPresence,
-      push: options.webPush?.push,
       clock: { now: clock },
     }),
     ...(options.proactive ? { proactiveControl: options.proactive } : {}),
-    ...(options.observation ? { observationControl: options.observation } : {}),
+    ...(options.decisionEmail ? { decisionEmailControl: options.decisionEmail } : {}),
     ...(quietHours
       ? {
           quietHoursControl: new ProductionQuietHoursControl({
@@ -1841,7 +1849,7 @@ export async function createProductionHttpComposition(
       authority,
       Boolean(memoryControl),
       Boolean(options.proactive),
-      Boolean(options.observation),
+      Boolean(options.decisionEmail),
       Boolean(options.mcpRead),
       Boolean(searchControl),
       options.capabilityReactivation !== undefined,

@@ -1,13 +1,17 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  checkCoreChangeTests,
   declaredRefactors,
   importGraph,
   isCoreSource,
   judgeCoreChanges,
+  namePattern,
   newlyFailing,
+  quickestFirst,
   sameCode,
   testOutcomes,
 } from "../../scripts/check-core-change-tests.mjs";
@@ -254,10 +258,10 @@ describe("importGraph", () => {
       put("packages/a/src/unused.ts", "export const g = 2;\n");
       put("test/a.test.ts", 'import { f } from "@x/a";\nimport "vitest";\n');
       const reached = importGraph(root)("test/a.test.ts");
-      expect([...reached]).toEqual([
-        ["test/a.test.ts", 0],
-        ["packages/a/src/index.ts", 1],
-        ["packages/a/src/f.ts", 2],
+      expect([...reached].sort()).toEqual([
+        "packages/a/src/f.ts",
+        "packages/a/src/index.ts",
+        "test/a.test.ts",
       ]);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -279,7 +283,7 @@ describe("judgeCoreChanges narrowing", () => {
       ],
       tests: ["t/a.test.ts", "t/b.test.ts"],
       declared: new Map(),
-      reach: (test) => new Map([[test === "t/a.test.ts" ? "src/x.ts" : "src/z.ts", 1]]),
+      reaches: (test, file) => test === "t/a.test.ts" && file === "src/x.ts",
       runTests: (files, options) => {
         runs.push([files, options?.stopAtFirstFailure === true]);
         return passed;
@@ -287,9 +291,10 @@ describe("judgeCoreChanges narrowing", () => {
       swap: (_change, run) => run(),
     });
     expect(runs).toEqual([
-      [["t/a.test.ts", "t/b.test.ts"], false],
       [["t/a.test.ts"], true],
+      [["t/a.test.ts"], false],
       [["t/a.test.ts", "t/b.test.ts"], true],
+      [["t/b.test.ts"], false],
     ]);
   });
 
@@ -318,48 +323,200 @@ describe("judgeCoreChanges narrowing", () => {
       "CORE_CHANGE_UNTESTED src/x.ts reverted, yet every test this PR changed still passes",
     ]);
   });
+});
 
-  const far = Array.from({ length: 20 }, (_, index) => `t/far-${index}.test.ts`);
-  const reachOf = (test) =>
-    new Map([
-      ["src/x.ts", test === "t/near.test.ts" ? 1 : 3],
-      ...Array.from({ length: test === "t/small.test.ts" ? 1 : 5 }, (_, n) => [`src/${n}.ts`, 2]),
-    ]);
-  const judgeMany = (red) => {
+describe("judgeCoreChanges order", () => {
+  const quick = "packages/a/test/a.unit.test.ts";
+  const small = "test/integration/small.test.ts";
+  const large = "test/integration/large.test.ts";
+  const sizes = new Map([
+    [small, 10],
+    [large, 900],
+  ]);
+  const judge = ({ before, after, tests = [large, quick, small] }) => {
     const runs = [];
-    const tests = [...far, "t/small.test.ts", "t/near.test.ts"];
-    const outcomes = (failing) =>
-      new Map(tests.map((test) => [`${test}::works`, failing(test) ? "failed" : "passed"]));
+    let undone = false;
     const result = judgeCoreChanges({
       changes: [{ file: "src/x.ts", before: "export const x = 1;", after: "export const x = 2;" }],
       tests,
       declared: new Map(),
-      reach: reachOf,
-      runTests: (files, options) => {
-        if (!options?.stopAtFirstFailure) return outcomes(() => false);
-        runs.push(files);
-        return outcomes((test) => files.includes(test) && test === red);
+      groups: (files) => quickestFirst(files, (file) => sizes.get(file)),
+      runTests: (files, { stopAtFirstFailure = false, only } = {}) => {
+        runs.push([
+          undone ? "undone" : "before",
+          files,
+          only ?? (stopAtFirstFailure ? "stop" : ""),
+        ]);
+        const outcomes = undone ? after : before;
+        return new Map(
+          [...outcomes].filter(([key]) => {
+            const [file, name] = key.split("::");
+            return files.includes(file) && (!only || only.includes(name));
+          }),
+        );
       },
-      swap: (_change, run) => run(),
+      swap: (_change, run) => {
+        undone = true;
+        try {
+          return run();
+        } finally {
+          undone = false;
+        }
+      },
     });
-    return { runs, tests, result };
+    return { ...result, runs };
   };
+  const allPass = new Map([
+    [`${quick}::q`, "passed"],
+    [`${small}::s`, "passed"],
+    [`${large}::l`, "passed"],
+  ]);
 
-  it("asks the tests closest to the undone file first and stops once one turns red", () => {
-    const { runs, result } = judgeMany("t/near.test.ts");
-    expect(runs).toHaveLength(1);
-    expect(runs[0].slice(0, 2)).toEqual(["t/near.test.ts", "t/small.test.ts"]);
-    expect(result.errors).toEqual([]);
+  it("never starts the slow files once a quick test catches the undone change (the 54 minute PR 1515 case)", () => {
+    const { errors, notices, runs } = judge({
+      before: allPass,
+      after: new Map([...allPass, [`${quick}::q`, "failed"]]),
+    });
+    expect(errors).toEqual([]);
+    expect(notices).toEqual([`CORE_CHANGE_CAUGHT src/x.ts by ${quick}::q`]);
+    expect(runs).toEqual([
+      ["undone", [quick], "stop"],
+      ["before", [quick], ["q"]],
+    ]);
   });
 
-  it("REVERSE: still reaches a far test that turns red, and calls the file untested only after every related test ran", () => {
-    const last = judgeMany("t/far-19.test.ts");
-    expect(last.runs.length).toBeGreaterThan(1);
-    expect(last.result.errors).toEqual([]);
-    const none = judgeMany(undefined);
-    expect(none.runs.flat().sort()).toEqual([...none.tests].sort());
-    expect(none.result.errors).toEqual([
+  it("goes on to the integration files from the smallest up when the quick tests stay green", () => {
+    const { errors, runs } = judge({
+      before: allPass,
+      after: new Map([...allPass, [`${small}::s`, "failed"]]),
+    });
+    expect(errors).toEqual([]);
+    expect(runs.map(([when, files]) => [when, files])).toEqual([
+      ["undone", [quick]],
+      ["undone", [small]],
+      ["before", [small]],
+    ]);
+  });
+
+  it("REVERSE: a test that was already failing is no evidence, and the slower files still decide", () => {
+    const before = new Map([...allPass, [`${quick}::broken`, "failed"]]);
+    const untested = judge({ before, after: before });
+    expect(untested.errors).toEqual([
       "CORE_CHANGE_UNTESTED src/x.ts reverted, yet every test this PR changed still passes",
     ]);
+    const caught = judge({ before, after: new Map([...before, [`${large}::l`, "failed"]]) });
+    expect(caught.errors).toEqual([]);
+    expect(caught.notices).toEqual([`CORE_CHANGE_CAUGHT src/x.ts by ${large}::l`]);
+  });
+
+  it("counts a file that no longer loads only when one of its tests passed before", () => {
+    const after = new Map([[`${quick}::*`, "failed"]]);
+    expect(judge({ before: allPass, after, tests: [quick] }).notices).toEqual([
+      `CORE_CHANGE_CAUGHT src/x.ts by ${quick}::q`,
+    ]);
+    expect(judge({ before: after, after, tests: [quick] }).errors).toEqual([
+      `CORE_CHANGE_TESTS_NONE_PASS tests=${quick}`,
+    ]);
+  });
+
+  it("batches the quick files from the smallest up, then gives each integration file its own run", () => {
+    const size = new Map([
+      ["a.test.ts", 1],
+      ["b.test.ts", 2],
+      ["c.test.ts", 3],
+      ["d.test.ts", 4],
+      [small, 0],
+      [large, 9],
+    ]);
+    expect(
+      quickestFirst([large, "d.test.ts", "b.test.ts", small, "c.test.ts", "a.test.ts"], (file) =>
+        size.get(file),
+      ),
+    ).toEqual([["a.test.ts"], ["b.test.ts", "c.test.ts"], ["d.test.ts"], [small], [large]]);
+    expect(quickestFirst([], () => 0)).toEqual([]);
+  });
+
+  it("escapes a test name so that only that test is run again", () => {
+    const pattern = new RegExp(namePattern(["adds (1+1) [fast]?", "a|b"]), "u");
+    expect(pattern.test("adds (1+1) [fast]?")).toBe(true);
+    expect(pattern.test("a|b")).toBe(true);
+    expect(pattern.test("a")).toBe(false);
+    expect(pattern.test("adds (1+1) [fast]? twice")).toBe(false);
+  });
+});
+
+describe("checkCoreChangeTests on a real repository", () => {
+  const repositoryRoot = path.resolve(import.meta.dirname, "../..");
+  const scenario = (quickTest) => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "core-change-real-"));
+    const put = (file, text) => {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), text);
+    };
+    const git = (...args) =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
+        cwd: root,
+        encoding: "utf8",
+      });
+    try {
+      symlinkSync(path.join(repositoryRoot, "node_modules"), path.join(root, "node_modules"));
+      put(".gitignore", "node_modules\nslow-ran\n");
+      put("package.json", JSON.stringify({ type: "module", workspaces: ["packages/*"] }));
+      put("vitest.workspace.ts", "export default { test: { include: ['**/*.test.ts'] } };\n");
+      put("ci/core-areas.json", JSON.stringify({ areas: [{ name: "a", paths: ["packages/a/"] }] }));
+      put("packages/a/src/x.ts", "export const x = 1;\n");
+      git("init", "-q");
+      git("add", "-A");
+      git("commit", "-q", "-m", "before");
+      const base = git("rev-parse", "HEAD").trim();
+      put("packages/a/src/x.ts", "export const x = 2;\n");
+      put("packages/a/test/x.unit.test.ts", quickTest);
+      put(
+        "test/integration/slow.test.ts",
+        `import { writeFileSync } from "node:fs";
+import { expect, it } from "vitest";
+import { x } from "../../packages/a/src/x.js";
+it("slow", () => {
+  writeFileSync("slow-ran", "");
+  expect(x).toBeGreaterThan(0);
+});
+`,
+      );
+      git("add", "-A");
+      git("commit", "-q", "-m", "after");
+      const result = checkCoreChangeTests({ root, base });
+      return {
+        ...result,
+        slowRan: existsSync(path.join(root, "slow-ran")),
+        clean: git("status", "--porcelain") === "",
+      };
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+  const quickTest = (expected) => `import { describe, expect, it } from "vitest";
+import { x } from "../src/x.js";
+describe("x (v2)", () => {
+  it("is what callers expect", () => expect(x).${expected});
+});
+`;
+
+  it("undoes the change, sees the quick test go red, and leaves the slow file alone", () => {
+    const { errors, notices, slowRan, clean } = scenario(quickTest("toBe(2)"));
+    expect(errors).toEqual([]);
+    expect(notices).toContain(
+      "CORE_CHANGE_CAUGHT packages/a/src/x.ts by packages/a/test/x.unit.test.ts::x (v2) is what callers expect",
+    );
+    expect(slowRan).toBe(false);
+    expect(clean).toBe(true);
+  });
+
+  it("REVERSE: reports the change as untested after every file stayed green, slow one included", () => {
+    const { errors, slowRan, clean } = scenario(quickTest("toBeGreaterThan(0)"));
+    expect(errors).toEqual([
+      "CORE_CHANGE_UNTESTED packages/a/src/x.ts reverted, yet every test this PR changed still passes",
+    ]);
+    expect(slowRan).toBe(true);
+    expect(clean).toBe(true);
   });
 });

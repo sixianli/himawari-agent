@@ -5,7 +5,6 @@ import {
 } from "../../test/integration/fixtures/openrouter-live-configuration.ts";
 import {
   budgetedFetch,
-  createEvalBudget,
   type EvalBudget,
   type EvalPrice,
   unlessOverBudget,
@@ -13,6 +12,10 @@ import {
 
 const ATTEMPTS = 4;
 const MAX_OUTPUT_TOKENS = { chat: 4_096, messages: 8_000 } as const;
+const PRICES: Readonly<Record<string, EvalPrice>> = {
+  "deepseek-v4.1-flash": OPENCODE_GO_COST,
+  "glm-5.3-flash": { input: 0.15, output: 0.5, cacheRead: 0.03, cacheWrite: 0.15 },
+};
 
 export interface ChatToolCall {
   readonly id: string;
@@ -32,9 +35,19 @@ export type ChatTurn =
   | { readonly role: "assistant"; readonly raw: unknown }
   | { readonly role: "tool"; readonly callId: string; readonly content: string };
 
-function priceFromEnvironment(): EvalPrice {
+export function chosenChatModel(): string {
+  return (
+    process.env["EVAL_MODEL"]?.trim() || process.env["EVAL_CHAT_MODEL"]?.trim() || OPENCODE_GO_MODEL
+  );
+}
+
+export function chatModelPrice(model: string): EvalPrice {
   const raw = process.env["EVAL_MODEL_COST"]?.trim();
-  if (!raw) return OPENCODE_GO_COST;
+  if (!raw) {
+    const known = PRICES[model];
+    if (!known) throw new Error(`EVAL_MODEL_COST_REQUIRED ${model}`);
+    return known;
+  }
   const parsed = JSON.parse(raw) as Record<string, unknown>;
   const field = (name: keyof EvalPrice) => {
     const value = parsed[name];
@@ -60,15 +73,15 @@ function argumentsOf(value: unknown): Readonly<Record<string, unknown>> {
 }
 
 export function chatToolClient(options: {
+  readonly model: string;
+  readonly budget: EvalBudget;
   readonly session: string;
   readonly system?: string;
   readonly tools?: readonly RuntimeToolDescriptor[];
 }) {
   const gateway = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
-  const model =
-    process.env["EVAL_MODEL"]?.trim() ||
-    process.env["EVAL_CHAT_MODEL"]?.trim() ||
-    OPENCODE_GO_MODEL;
+  const { model, budget } = options;
+  const price = chatModelPrice(model);
   const tools = (options.tools ?? []).map((tool) => {
     if (!("parameters" in tool) || !("description" in tool))
       throw new Error(`EVAL_TOOL_NOT_DESCRIBED ${tool.name}`);
@@ -77,20 +90,21 @@ export function chatToolClient(options: {
   });
   const messagesApi = process.env["EVAL_MODEL_API"] === "anthropic-messages";
   const apiKey = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
-  const budget: EvalBudget = createEvalBudget({
-    capUsd: Number(process.env["EVAL_CONFIRM_COST"] ?? "0"),
-    price: priceFromEnvironment(),
-  });
 
   async function send(path: string, headers: Record<string, string>, body: unknown) {
     let lastError = "";
     for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
       if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2_000 * attempt));
-      const response = await budgetedFetch(budget, `${gateway}/${path}`, {
-        method: "POST",
-        headers: { "content-type": "application/json", ...headers },
-        body: JSON.stringify(body),
-      }).catch((error: Error) => unlessOverBudget(error));
+      const response = await budgetedFetch(
+        budget,
+        `${gateway}/${path}`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", ...headers },
+          body: JSON.stringify(body),
+        },
+        { price },
+      ).catch((error: Error) => unlessOverBudget(error));
       if (response instanceof Error) {
         lastError = `EVAL_NETWORK: ${response.message}`;
         continue;
@@ -202,7 +216,6 @@ export function chatToolClient(options: {
   return {
     gateway,
     model,
-    budget,
     reply: (turns: readonly ChatTurn[]) => (messagesApi ? messages(turns) : chatCompletions(turns)),
   };
 }
