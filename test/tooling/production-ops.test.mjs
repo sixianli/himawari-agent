@@ -3085,6 +3085,140 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     );
   });
 
+  describe("gateway-models", () => {
+    const setting = (chosen = "magpie:claude-2/middle-model-1") => {
+      const directory = temporary();
+      const home = path.join(directory, "gateway-home");
+      const providers = path.join(home, ".config/magpie/providers.json");
+      const listed = path.join(home, ".cache/magpie/models/claude-2.json");
+      const calls = path.join(directory, "gateway-calls");
+      mkdirSync(path.dirname(providers), { recursive: true });
+      mkdirSync(path.dirname(listed), { recursive: true });
+      writeFileSync(
+        providers,
+        JSON.stringify({
+          providers: [
+            {
+              id: "claude-2",
+              key: "provider-key-never-printed",
+              models: ["small-model-1", "middle-model-1"],
+            },
+          ],
+        }),
+      );
+      writeFileSync(
+        listed,
+        JSON.stringify({
+          models: ["small-model-1", "middle-model-1", "claude-old-4", "middle-model-2"].map(
+            (ID) => ({ ID }),
+          ),
+        }),
+      );
+      const magpie = path.join(directory, "magpie");
+      writeFileSync(
+        magpie,
+        `#!${process.execPath}
+const { appendFileSync, readFileSync, writeFileSync } = require("node:fs");
+const [, command, , ...values] = process.argv.slice(2);
+appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n");
+const state = JSON.parse(readFileSync(${JSON.stringify(providers)}, "utf8"));
+const [entry] = state.providers;
+const listed = JSON.parse(readFileSync(${JSON.stringify(listed)}, "utf8")).models.map(({ ID }) => ID);
+if (command === "auto-include") Object.assign(entry, { autoInclude: values, models: listed });
+if (command === "refresh-every") entry.refreshEvery = values[0];
+if (command === "models" && values.length > 0) entry.models = values;
+writeFileSync(${JSON.stringify(providers)}, JSON.stringify(state));
+console.log("key " + entry.key);
+`,
+      );
+      chmodSync(magpie, 0o755);
+      const runuser = path.join(directory, "runuser");
+      writeFileSync(runuser, `#!/bin/bash\nshift 3\nexec "$@"\n`);
+      chmodSync(runuser, 0o755);
+      const database = path.join(directory, "product.sqlite");
+      const db = new DatabaseSync(database);
+      db.exec("CREATE TABLE owner_preferences (model_ref TEXT)");
+      db.prepare("INSERT INTO owner_preferences VALUES (?)").run(chosen);
+      db.close();
+      const ask = (input) =>
+        run(
+          "gateway-models",
+          directory,
+          {
+            HIMAWARI_OPS_NODE: process.execPath,
+            HIMAWARI_OPS_RUNUSER: runuser,
+            HIMAWARI_OPS_DATABASE: database,
+            HIMAWARI_OPS_MAGPIE: magpie,
+            HIMAWARI_OPS_MAGPIE_HOME: home,
+          },
+          input,
+        ).child;
+      return {
+        ask,
+        calls: () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : []),
+      };
+    };
+    const line = (child, stage) =>
+      JSON.parse(
+        child.stdout
+          .split("\n")
+          .find((text) => text.startsWith(`OPS_GATEWAY_MODELS ${stage} `))
+          .slice(`OPS_GATEWAY_MODELS ${stage} `.length),
+      );
+
+    it("given nothing, only shows what the provider in use offers and holds back, never its key", () => {
+      const { ask, calls } = setting();
+      const child = ask("\n");
+      expect(child.stderr).toBe("");
+      expect(child.status).toBe(0);
+      expect(line(child, "now")).toEqual({
+        provider: "claude-2",
+        offered: ["small-model-1", "middle-model-1"],
+        notOffered: ["claude-old-4", "middle-model-2"],
+        refreshEvery: null,
+        autoInclude: [],
+      });
+      expect(calls()).toEqual(["provider models claude-2"]);
+      expect(child.stdout).not.toContain("never-printed");
+    });
+
+    it("offers the models it is given, keeps old ones back, and has later new ones offered by themselves", () => {
+      const { ask } = setting();
+      const child = ask("middle-model-2\n");
+      expect(child.stderr).toBe("");
+      expect(child.status).toBe(0);
+      expect(line(child, "changed")).toEqual({
+        provider: "claude-2",
+        offered: ["small-model-1", "middle-model-1", "middle-model-2"],
+        notOffered: ["claude-old-4"],
+        refreshEvery: "1d",
+        autoInclude: ["*"],
+      });
+      expect(child.stdout).not.toContain("never-printed");
+    });
+
+    it("REVERSE: changes nothing for a model the provider does not list, for odd input, or when no provider is chosen", () => {
+      const unlisted = setting();
+      expect(unlisted.ask("claude-nope\n")).toMatchObject({
+        status: 70,
+        stderr: expect.stringContaining("GATEWAY_MODELS_NOT_LISTED"),
+      });
+      expect(unlisted.calls()).toEqual(["provider models claude-2"]);
+      const odd = setting();
+      expect(odd.ask("a;id\n")).toMatchObject({
+        status: 64,
+        stderr: expect.stringContaining("GATEWAY_MODELS_INPUT_INVALID"),
+      });
+      expect(odd.calls()).toEqual([]);
+      const group = setting("magpie:group/himawari-main");
+      expect(group.ask("middle-model-2\n")).toMatchObject({
+        status: 70,
+        stderr: expect.stringContaining("GATEWAY_MODELS_PROVIDER_UNKNOWN"),
+      });
+      expect(group.calls()).toEqual([]);
+    });
+  });
+
   it("probes the owner's model on Magpie's Anthropic endpoint twice per mark mode with a one-hour mark and never prints the key", async () => {
     const directory = temporary();
     const key = "magpie-secret-key-for-probe";
