@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
 import {
   generatedFilesVariable,
@@ -35,7 +35,10 @@ beforeEach(() => {
   writeFileSync(path.join(root, "docs/prompts/old.txt"), "旧\n");
   writeFileSync(path.join(root, "docs/prompts/gone.txt"), "多\n");
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(root, { recursive: true, force: true });
+});
 
 const wanted = new Map([
   ["docs/prompts/same.txt", "同\n"],
@@ -48,12 +51,13 @@ const read = (file) => readFileSync(path.join(root, file), "utf8");
 
 describe("自动生成的文件对不上时怎么办", () => {
   it("本机照旧报出是哪几个；带写入时改成该有的内容，再查就一致", () => {
-    expect(settleGenerated(wanted, { root, mode: undefined })).toEqual(stale);
+    vi.stubEnv(generatedFilesVariable, undefined);
+    expect(settleGenerated(wanted, { root })).toEqual(stale);
     expect(read("docs/prompts/old.txt")).toBe("旧\n");
-    expect(settleGenerated(wanted, { root, mode: undefined, write: true })).toEqual([]);
+    expect(settleGenerated(wanted, { root, write: true })).toEqual([]);
     expect(read("docs/prompts/old.txt")).toBe("新\n");
     expect(existsSync(path.join(root, "docs/prompts/gone.txt"))).toBe(false);
-    expect(settleGenerated(wanted, { root, mode: undefined })).toEqual([]);
+    expect(settleGenerated(wanted, { root })).toEqual([]);
   });
 
   it("PR 上不算没过，只写一行交给队列；候选上算没过，并把该有的内容原样交给队列", () => {
