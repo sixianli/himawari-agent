@@ -22,7 +22,8 @@ const SENDERS: readonly string[] = [
   "delivery",
 ] satisfies readonly OwnMailSender[];
 
-const addressColumns = "address, site, closed_at AS closedAt, created_at AS createdAt";
+const addressColumns = `address, site, closed_at AS closedAt, created_at AS createdAt,
+  registration_started_at AS registrationStartedAt`;
 const mailColumns = `m.id, m.address, a.site, m.sender, m.conversation, m.content_ref AS contentRef,
   m.bytes, m.received_at AS receivedAt`;
 const mailTables = "own_mails m JOIN own_mail_addresses a ON a.address = m.address";
@@ -58,6 +59,8 @@ export class SqliteOwnMailboxOperations {
         return this.listAddresses(payload as Input<"listAddresses">);
       case "ownMailbox.setAddressClosed":
         return this.setAddressClosed(payload as Input<"setAddressClosed">);
+      case "ownMailbox.startRegistration":
+        return this.startRegistration(payload as Input<"startRegistration">);
       case "ownMailbox.pausedAt":
         return this.pausedAt(payload as Input<"pausedAt">);
       case "ownMailbox.setPaused":
@@ -185,6 +188,22 @@ export class SqliteOwnMailboxOperations {
         input.agentId,
       );
     return this.readAddress(input);
+  }
+
+  private startRegistration(input: Input<"startRegistration">): void {
+    this.database
+      .prepare(
+        `UPDATE own_mail_addresses SET registration_started_at = ?
+         WHERE site = ? AND owner_id = ? AND agent_id = ?
+           AND (registration_started_at IS NULL OR registration_started_at < ?)`,
+      )
+      .run(
+        this.time(input.now),
+        this.text(input.site, 253, "site"),
+        input.ownerId,
+        input.agentId,
+        this.time(input.overBefore),
+      );
   }
 
   private pausedAt(input: Input<"pausedAt">): string | null {

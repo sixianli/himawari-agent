@@ -2603,6 +2603,7 @@ export async function startTenantRuntime(
         replaceWaitingCard: replaceBrowserCard,
         ...(submissionCheck ? { submissionCheck } : {}),
         ...(vault ? { vault: { scope: perceptionScope, service: vault } } : {}),
+        ownMailbox: () => ownMailbox,
         ...(macChrome ? { macChrome } : {}),
         onTrouble: (trouble) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...trouble }),

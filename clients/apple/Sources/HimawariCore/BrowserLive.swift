@@ -6,6 +6,7 @@ import FoundationNetworking
 public enum BrowserProfile: String, Codable, Sendable, Equatable {
     case owner
     case `public`
+    case himawari
 }
 
 public struct BrowserLiveOpening: Identifiable, Equatable, Sendable {

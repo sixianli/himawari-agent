@@ -7,7 +7,6 @@ import {
   type OwnerTimeZoneReader,
   PORT_ERROR_CODES,
   type ProductConfiguration,
-  type ReleasedVaultSecrets,
   type RuntimeToolDescriptor,
   type RuntimeToolInvocation,
   VaultError,
@@ -16,6 +15,7 @@ import {
   type VaultTotpCode,
   vaultOrigin,
 } from "@himawari-agent/application";
+import { registrableSite } from "@himawari-agent/platform-node";
 import {
   TOOL_BROWSER,
   TOOL_BROWSER_ACTION,
@@ -26,12 +26,15 @@ import {
   TOOL_BROWSER_HOSTS,
   TOOL_BROWSER_ITEM,
   TOOL_BROWSER_KEY,
+  TOOL_BROWSER_MAIL,
+  TOOL_BROWSER_NUMBER,
   TOOL_BROWSER_OFFSET,
   TOOL_BROWSER_PROFILE,
   TOOL_BROWSER_PURPOSE,
   TOOL_BROWSER_REASON,
   TOOL_BROWSER_REF,
   TOOL_BROWSER_SUBMIT,
+  TOOL_BROWSER_TERMS,
   TOOL_BROWSER_TEXT,
   TOOL_BROWSER_URL,
   TOOL_RESULT_BROWSER_CARD_DIFFERS,
@@ -50,12 +53,15 @@ import {
   TOOL_RESULT_BROWSER_MAC_CHROME_OUTDATED,
   TOOL_RESULT_BROWSER_MAC_SIGN_IN,
   TOOL_RESULT_BROWSER_MAC_STOPPED,
+  TOOL_RESULT_BROWSER_MAIL_REFUSED,
   TOOL_RESULT_BROWSER_NO_PAGE,
   TOOL_RESULT_BROWSER_NOT_ON_PHONE,
   TOOL_RESULT_BROWSER_ON_PHONE,
   TOOL_RESULT_BROWSER_POP_UP,
   TOOL_RESULT_BROWSER_REFUSED,
   TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY,
+  TOOL_RESULT_BROWSER_SECRET_ON_PAGE,
+  TOOL_RESULT_BROWSER_SIGN_UP_SENT,
   TOOL_RESULT_BROWSER_SIGNED_IN_FROM_APP,
   TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED,
   TOOL_RESULT_BROWSER_STEP_FAILED,
@@ -74,6 +80,14 @@ import {
   UserComputerClient,
   type UserComputerLiveChannel,
 } from "@himawari-agent/runtime-sandbox/computers";
+import {
+  type BrowserOwnMailbox,
+  type SignUpFields,
+  type SignUpPasswordField,
+  signUpCard,
+  signUpFieldsOf,
+  signUpPurpose,
+} from "./browser-sign-up.js";
 import {
   type BrowserEntry,
   type BrowserField,
@@ -112,12 +126,15 @@ const MODEL_ACTIONS = [
   "screenshot",
   "sign_in",
   "ask_code",
+  "sign_up",
+  "mail_code",
+  "mail_link",
   "hand_over",
 ] as const;
 type ModelAction = (typeof MODEL_ACTIONS)[number];
 const OFFLINE_ACTIONS: readonly ModelAction[] = ["read", "screenshot"];
 const PUBLIC_READ_ACTIONS: readonly ModelAction[] = ["open", "read", "screenshot", "back"];
-const BROWSER_PROFILES = ["public", "owner"] as const;
+const BROWSER_PROFILES = ["public", "owner", "himawari"] as const;
 type BrowserProfile = (typeof BROWSER_PROFILES)[number];
 const ARGUMENTS: Readonly<Record<ModelAction, readonly string[]>> = Object.freeze({
   open: ["action", "browser", "url", "hosts"],
@@ -131,6 +148,9 @@ const ARGUMENTS: Readonly<Record<ModelAction, readonly string[]>> = Object.freez
   screenshot: ["action", "browser"],
   sign_in: ["action", "browser", "item", "fields", "submit", "purpose"],
   ask_code: ["action", "browser", "ref", "submit", "purpose"],
+  sign_up: ["action", "browser", "entries", "fields", "terms", "ref", "card"],
+  mail_code: ["action", "browser", "mail", "number", "ref", "submit"],
+  mail_link: ["action", "browser", "mail", "number"],
   hand_over: ["action", "browser", "reason", "fields", "ref"],
 });
 const APP_SIGN_IN_FIELDS = ["username", "password"] as const;
@@ -138,6 +158,8 @@ const APP_SIGN_IN_VALUE_CHARACTERS = 4096;
 const DEVICE_REQUEST_MS = 60_000;
 const HAND_OVER_REASON_CHARACTERS = 300;
 const VAULT_ACTIONS: readonly ModelAction[] = ["sign_in", "ask_code"];
+const OWN_ACCOUNT_ACTIONS: readonly ModelAction[] = ["sign_up", "mail_code", "mail_link"];
+const TERMS_LIMIT = 5;
 const MAC_CHROME = "mac_chrome";
 const BROWSER_ON_MAC_CHROME = "BROWSER_ON_MAC_CHROME";
 const MAC_CHROME_ACTIONS = new Set([
@@ -153,6 +175,7 @@ const MAC_CHROME_ACTIONS = new Set([
 ]);
 const VAULT_FIELD_NAMES = ["username", "password", "code"] as const;
 type VaultFieldName = (typeof VAULT_FIELD_NAMES)[number];
+type FilledFieldName = VaultFieldName | SignUpPasswordField;
 const REF = /^(?:f[1-9][0-9]{0,2})?e[1-9][0-9]{0,5}$/u;
 const POP_UP_REF = /^d[1-3]$/u;
 const HIDDEN_MARK = "[hidden]";
@@ -353,7 +376,10 @@ export interface BrowserToolResult {
 
 export interface BrowserVault {
   readonly scope: VaultScope;
-  readonly service: Pick<VaultService, "requestRelease" | "recordFill" | "requestCode">;
+  readonly service: Pick<
+    VaultService,
+    "newLoginId" | "requestNewLogin" | "requestRelease" | "recordFill" | "requestCode"
+  >;
 }
 
 export interface ProductionBrowserToolsOptions {
@@ -376,6 +402,7 @@ export interface ProductionBrowserToolsOptions {
   readonly readLocale?: () => Promise<BrowserLocale | null>;
   readonly timeZone: Pick<OwnerTimeZoneReader, "current">;
   readonly vault?: BrowserVault;
+  readonly ownMailbox?: () => BrowserOwnMailbox | undefined;
   readonly macChrome?: Pick<MacChromeBridge, "connected" | "exec" | "release">;
   readonly submissionCheck?: BrowserSubmissionCheck;
   readonly replaceWaitingCard?: (replaced: ReplacedCard) => Promise<unknown>;
@@ -474,7 +501,9 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
             type: "object",
             properties: {
               username: { type: "string" },
+              username_again: { type: "string" },
               password: { type: "string" },
+              password_again: { type: "string" },
               code: { type: "string" },
             },
             additionalProperties: false,
@@ -482,6 +511,13 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
           },
           purpose: { type: "string", description: TOOL_BROWSER_PURPOSE.text },
           reason: { type: "string", description: TOOL_BROWSER_REASON.text },
+          mail: { type: "string", description: TOOL_BROWSER_MAIL.text },
+          number: { type: "integer", minimum: 1, description: TOOL_BROWSER_NUMBER.text },
+          terms: {
+            type: "array",
+            items: { type: "string" },
+            description: TOOL_BROWSER_TERMS.text,
+          },
         },
         required: ["action"],
         additionalProperties: false,
@@ -544,6 +580,17 @@ const BODIES: Readonly<Record<ModelAction, Readonly<Record<BrowserLocale, string
     screenshot: { "zh-CN": "截图", en: "Screenshot", ja: "スクリーンショット" },
     sign_in: { "zh-CN": "用保险箱登录", en: "Sign in from the vault", ja: "金庫でログイン" },
     ask_code: { "zh-CN": "填验证码", en: "Enter a code", ja: "コードを入力" },
+    sign_up: { "zh-CN": "注册账号", en: "Sign up", ja: "アカウント登録" },
+    mail_code: {
+      "zh-CN": "填邮件里的验证码",
+      en: "Enter the mailed code",
+      ja: "メールのコードを入力",
+    },
+    mail_link: {
+      "zh-CN": "打开邮件里的链接",
+      en: "Open the mailed link",
+      ja: "メールのリンクを開く",
+    },
     hand_over: { "zh-CN": "请你接手", en: "Take over", ja: "代わって操作" },
   });
 
@@ -599,8 +646,11 @@ interface ProgramResponse {
   readonly blockedHosts?: readonly string[];
   readonly screenshot?: { readonly mimeType: string; readonly data: string };
   readonly stepImage?: { readonly mimeType: string; readonly data: string };
+  readonly secretOnPage?: boolean;
   readonly origin?: string;
   readonly pageVersion?: string;
+  readonly maximumLength?: number | null;
+  readonly hrefs?: Readonly<Record<string, string | null>>;
   readonly filled?: readonly string[];
   readonly unfilled?: readonly { readonly ref: string; readonly problem: string }[];
   readonly focused?: string;
@@ -625,7 +675,12 @@ interface CardStep extends ReportedStep {
   readonly sites: readonly string[];
 }
 
-const CARD_KEEPING_ACTIONS: readonly ModelAction[] = ["read", "screenshot", "submit"];
+const CARD_KEEPING_ACTIONS: readonly ModelAction[] = [
+  "read",
+  "screenshot",
+  "submit",
+  ...OWN_ACCOUNT_ACTIONS,
+];
 const CARD_REFUSALS = Object.freeze({
   differs: ["BROWSER_CARD_DIFFERS", TOOL_RESULT_BROWSER_CARD_DIFFERS.text],
   owners_step: ["BROWSER_CARD_OWNERS_STEP", TOOL_RESULT_BROWSER_CARD_OWNERS_STEP.text],
@@ -659,6 +714,20 @@ interface HeldCodes {
   readonly codes: readonly VaultTotpCode[];
   readonly period: number;
 }
+
+interface SignUp {
+  readonly mailbox: BrowserOwnMailbox;
+  readonly fields: SignUpFields;
+  readonly site: string;
+  readonly address: string;
+  readonly terms: readonly string[];
+}
+
+const NO_SIGN_UP_FIELDS: SignUpFields = Object.freeze({ addresses: [], passwords: {} });
+const SIGN_UP_SHARES_ADDRESS = "Himawari 自己的邮箱地址";
+
+const mailRefused = (why: string) =>
+  new BrowserToolError("BROWSER_MAIL_REFUSED", TOOL_RESULT_BROWSER_MAIL_REFUSED.text, why);
 
 const vaultRefused = (code: string, detail?: string) =>
   new BrowserToolError(code, TOOL_RESULT_BROWSER_VAULT_REFUSED.text, detail);
@@ -701,15 +770,24 @@ function browserTarget(invocation: RuntimeToolInvocation, action: ModelAction): 
   const raw = invocation.arguments["browser"];
   if (raw !== undefined && !(BROWSER_PROFILES as readonly unknown[]).includes(raw))
     throw invalid("browser");
-  const profile: BrowserProfile = VAULT_ACTIONS.includes(action)
-    ? "owner"
-    : ((raw as BrowserProfile | undefined) ?? "public");
-  if (raw === "public" && profile === "owner") throw invalid("browser");
-  if (profile === "owner") return { profile, session: null };
+  const given = raw as BrowserProfile | undefined;
+  const profile = OWN_ACCOUNT_ACTIONS.includes(action)
+    ? "himawari"
+    : VAULT_ACTIONS.includes(action)
+      ? action === "sign_in" && given === "himawari"
+        ? given
+        : "owner"
+      : (given ?? "public");
+  if (given !== undefined && given !== profile) throw invalid("browser");
+  if (profile !== "public") return { profile, session: null };
   return {
     profile,
     session: publicSession(invocation.context?.threadId ?? `run:${invocation.runId}`),
   };
+}
+
+function vaultDomains(target: BrowserTarget, sites: readonly string[]): readonly string[] {
+  return target.profile === "owner" ? browserAllowedDomains(sites) : [ANY_PUBLIC_SITE];
 }
 
 function publicSession(task: string): string {
@@ -747,9 +825,8 @@ export function deviceBrowserLive(input: {
       return endedLive(BROWSER_ON_MAC_CHROME);
     const channel = input.computers.live({
       ownerId,
-      ...(request.browser === "owner"
-        ? { profile: "owner" as const }
-        : { profile: "public" as const, session: publicSession(request.threadId) }),
+      profile: request.browser,
+      ...(request.browser === "public" ? { session: publicSession(request.threadId) } : {}),
       maxWidth: request.maxWidth,
       maxHeight: request.maxHeight,
       quality: request.quality,
@@ -822,7 +899,11 @@ function signInKey(invocation: RuntimeToolInvocation): string {
 }
 
 function targetFields(target: BrowserTarget): Record<string, unknown> {
-  return target.profile === "owner" ? {} : { profile: target.profile, session: target.session };
+  if (target.profile === "owner") return {};
+  return {
+    profile: target.profile,
+    ...(target.session === null ? {} : { session: target.session }),
+  };
 }
 
 function noteOf(response: ProgramResponse, more: readonly string[] = []): Record<string, unknown> {
@@ -832,6 +913,7 @@ function noteOf(response: ProgramResponse, more: readonly string[] = []): Record
     ...(response.state?.phase === "refused" ? [TOOL_RESULT_BROWSER_REFUSED.text] : []),
     ...(response.downloads?.length ? [TOOL_RESULT_BROWSER_FILES.text] : []),
     ...(response.unfilled?.length ? [TOOL_RESULT_BROWSER_UNFILLED.text] : []),
+    ...(response.secretOnPage ? [TOOL_RESULT_BROWSER_SECRET_ON_PAGE.text] : []),
     ...more,
   ];
   return {
@@ -944,9 +1026,13 @@ export class ProductionBrowserTools {
     if (!CARD_KEEPING_ACTIONS.includes(action))
       this.#cards.movedOn(siteKey, action === "hand_over");
     if (action === "hand_over") return this.#handOver(invocation, target, sites, hooks);
-    if (args["card"] !== undefined || action === "submit")
-      return this.#submit({ invocation, action, target, siteKey, onMac, sites, deadline, hooks });
-    const isPublic = target.profile === "public";
+    const step: CardStep = { invocation, action, target, siteKey, onMac, sites, deadline, hooks };
+    if (args["card"] !== undefined || action === "submit" || action === "sign_up")
+      return this.#submit(step);
+    if (action === "mail_code") return this.#fillMailCode(step);
+    if (action === "mail_link") return this.#openMailLink(step);
+    if (action === "sign_in" && target.profile === "himawari") return this.#vaultAction(step);
+    const isPublic = target.profile !== "owner";
     const readOnly = isPublic && PUBLIC_READ_ACTIONS.includes(action);
     const file = args["file"] as string | undefined;
     if (file !== undefined && onMac)
@@ -955,21 +1041,21 @@ export class ProductionBrowserTools {
     const linkOnly = isPublic && action === "click" && !upload;
     const last = this.#lastPages.get(siteKey);
     const element = elementIn(last?.text ?? "", action === "press" ? last?.focused : args["ref"]);
-    const step = VAULT_ACTIONS.includes(action)
+    const judged = VAULT_ACTIONS.includes(action)
       ? undefined
       : browserStepOf(isPublic, args, last, element, upload);
     const outgoing = isPublic ? outgoingOf(action, args, sites) : undefined;
     const sentOut = outgoing ? await hooks.sendOut(outgoing) : undefined;
     const authorize = async () => {
       const display = this.#display(action, sites, onMac, element, upload);
-      if ((await hooks.authorizeSites(sites, display, step)) === "card_wanted")
+      if ((await hooks.authorizeSites(sites, display, judged)) === "card_wanted")
         throw new BrowserToolError("BROWSER_CARD_WANTED", TOOL_RESULT_BROWSER_CARD_WANTED.text);
     };
     if (sites.length > 0 && !readOnly && !linkOnly && !sentOut?.approved) await authorize();
     if (VAULT_ACTIONS.includes(action)) {
       if (sites.length === 0)
         throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
-      return this.#vaultAction(invocation, action, sites, hooks);
+      return this.#vaultAction(step);
     }
     const remaining = deadlineMs - this.#options.now() - this.#options.responseReserveMs;
     if (remaining < 1)
@@ -1015,18 +1101,23 @@ export class ProductionBrowserTools {
         deadline,
       );
     }
-    return this.#report({ invocation, action, target, siteKey, onMac, deadline, hooks }, response);
+    return this.#report(step, response);
   }
 
   async #submit(step: CardStep): Promise<BrowserToolResult> {
     const { invocation, action, target, siteKey, onMac, sites, deadline, hooks } = step;
     const { runId, toolCallId, arguments: args } = invocation;
-    const isPublic = target.profile === "public";
+    const isPublic = target.profile !== "owner";
     const card = submissionCardOf(args["card"]);
     if (!card) throw invalid("card");
-    const entries = entriesOf(args["entries"] ?? []);
-    if (!entries) throw invalid("entries");
-    const press = action === "submit" ? (args["ref"] as string) : null;
+    const written = entriesOf(args["entries"] ?? []);
+    if (!written) throw invalid("entries");
+    const signUp = action === "sign_up" ? await this.#signUpOf(args, written, sites) : undefined;
+    const entries: readonly BrowserEntry[] = [
+      ...written,
+      ...(signUp?.fields.addresses.map((ref) => ({ ref, text: signUp.address })) ?? []),
+    ];
+    const press = action === "fill" ? null : (args["ref"] as string);
     const around = press ?? entries[0]?.ref;
     if (around === undefined) throw invalid("entries");
     const [site] = sites;
@@ -1034,6 +1125,8 @@ export class ProductionBrowserTools {
       throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
     const words = entries.map(wordsOf);
     const describe = [...entries.map(({ ref }) => ref), ...(press === null ? [] : [press])];
+    const locale = await this.#locale();
+    let shownCard = card;
     const exec = (request: Record<string, unknown>) =>
       this.#exec(
         {
@@ -1078,8 +1171,11 @@ export class ProductionBrowserTools {
       const finding = await judgeSubmission(
         this.#options.submissionCheck,
         {
-          card,
+          card: signUp
+            ? { ...shownCard, shares: [SIGN_UP_SHARES_ADDRESS, ...shownCard.shares] }
+            : shownCard,
           fields,
+          signsUp: signUp !== undefined,
           press: press === null ? null : (response.described?.[press] ?? null),
           filled,
           page: submissionPage(
@@ -1105,10 +1201,24 @@ export class ProductionBrowserTools {
     if (shown) await approve(shown);
     const outgoing = outgoingOf(action, args, sites);
     if (outgoing) await hooks.refuseSecrets(outgoing);
-    const before = await exec({ action: "read", describe, around });
+    const before = await exec({
+      action: "read",
+      describe,
+      around,
+      ...(signUp?.terms.length ? { hrefs: signUp.terms } : {}),
+    });
+    if (signUp)
+      shownCard = signUpCard(locale, card, {
+        address: signUp.address,
+        makesPassword: signUp.fields.passwords.password !== undefined,
+        terms: signUp.terms.map((ref) => {
+          const url = before.hrefs?.[ref];
+          if (typeof url !== "string") throw invalid("terms");
+          return url;
+        }),
+      });
     const fields = await judge(before, entries.length === 0);
     if (!this.#cards.covers(siteKey, runId, site, card, words)) {
-      const locale = await this.#locale();
       const threadId = invocation.context?.threadId;
       if (threadId && replacesWaitingCard(args["card"]))
         await this.#options.replaceWaitingCard?.({
@@ -1117,17 +1227,185 @@ export class ProductionBrowserTools {
           capabilityRef: BROWSER_CAPABILITY_REF,
           target: { type: BROWSER_SITE_TARGET, ref: site },
         });
-      await approve(submissionDisplay(locale, site, card, fields, press !== null));
+      const kind = signUp ? "signUp" : press === null ? "fill" : "submit";
+      await approve(submissionDisplay(locale, site, shownCard, fields, kind));
     }
     if (entries.length > 0) {
       const filled = await exec({ action: "fill", entries, describe, around });
       if (press === null || filled.unfilled) return this.#report(step, filled);
-      await judge(filled, true);
+      if (!signUp) await judge(filled, true);
+    }
+    if (signUp) {
+      if (signUp.fields.passwords.password !== undefined)
+        await this.#fillNewPassword(step, signUp, signUpPurpose(locale, site)).catch(
+          (error: unknown) => {
+            this.#cards.movedOn(siteKey, true);
+            throw error;
+          },
+        );
+      await judge(await exec({ action: "read", describe, around }), true);
+      await signUp.mailbox.startRegistration(signUp.site);
     }
     this.#cards.pressed(siteKey);
     return this.#report(step, await exec({ action: "click", ref: press }), [
-      TOOL_RESULT_BROWSER_SUBMITTED.text,
+      signUp ? TOOL_RESULT_BROWSER_SIGN_UP_SENT.text : TOOL_RESULT_BROWSER_SUBMITTED.text,
     ]);
+  }
+
+  #ownMailbox(): BrowserOwnMailbox {
+    const mailbox = this.#options.ownMailbox?.();
+    if (!mailbox)
+      throw new BrowserToolError(
+        "BROWSER_OWN_MAILBOX_UNAVAILABLE",
+        TOOL_RESULT_BROWSER_UNAVAILABLE.text,
+      );
+    return mailbox;
+  }
+
+  #siteOfPage(sites: readonly string[]): string {
+    const site = sites[0] === undefined ? null : registrableSite(sites[0]);
+    if (site === null)
+      throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
+    return site;
+  }
+
+  async #signUpOf(
+    args: RuntimeToolInvocation["arguments"],
+    written: readonly BrowserEntry[],
+    sites: readonly string[],
+  ): Promise<SignUp> {
+    const mailbox = this.#ownMailbox();
+    const fields =
+      args["fields"] === undefined
+        ? NO_SIGN_UP_FIELDS
+        : signUpFieldsOf(args["fields"], (ref) => REF.test(ref));
+    if (!fields) throw invalid("fields");
+    const filled = [
+      ...written.map(({ ref }) => ref),
+      ...fields.addresses,
+      ...Object.values(fields.passwords),
+    ];
+    if (filled.length === 0 || new Set(filled).size !== filled.length) throw invalid("entries");
+    const terms = args["terms"] ?? [];
+    if (
+      !Array.isArray(terms) ||
+      terms.length > TERMS_LIMIT ||
+      terms.some((ref) => typeof ref !== "string" || !REF.test(ref))
+    )
+      throw invalid("terms");
+    const site = this.#siteOfPage(sites);
+    return { mailbox, fields, site, terms, address: await mailbox.addressForSite(site) };
+  }
+
+  async #fillNewPassword(step: CardStep, signUp: SignUp, purpose: string): Promise<void> {
+    const vault = this.#options.vault;
+    if (!vault) throw vaultRefused("VAULT_UNAVAILABLE");
+    const { invocation, target, deadline, sites } = step;
+    const fields = signUp.fields.passwords;
+    const { origin, pageVersion, maximumLength } = await this.#vaultCheck(step, fields);
+    if (registrableSite(new URL(origin).hostname) !== signUp.site)
+      throw vaultRefused("VAULT_PAGE_CHANGED");
+    const secrets = await this.#released(() =>
+      vault.service.requestNewLogin({
+        ...vault.scope,
+        runId: invocation.runId,
+        name: sites[0] as string,
+        username: signUp.address,
+        origin,
+        pageVersion,
+        purpose,
+        maximumLength,
+      }),
+    );
+    let filled = false;
+    try {
+      const made = secrets.items[0]?.fields.get("password")?.toString("utf8");
+      if (!made) throw vaultRefused("VAULT_FIELD_MISSING", "password");
+      await this.#exec(
+        {
+          action: "vault_fill",
+          fields,
+          values: Object.fromEntries(Object.keys(fields).map((name) => [name, made])),
+          origin,
+          pageVersion,
+          submit: false,
+          ...targetFields(target),
+          ...this.#limits(deadline),
+        },
+        [ANY_PUBLIC_SITE],
+        deadline,
+      ).catch((error: unknown) => {
+        throw this.#vaultProgramError(error, [made]);
+      });
+      filled = true;
+    } finally {
+      await vault.service
+        .recordFill(vault.scope, secrets, filled ? "filled" : "failed")
+        .catch(() => undefined);
+      secrets.wipe();
+    }
+  }
+
+  async #released(ask: () => ReturnType<VaultService["requestRelease"]>) {
+    try {
+      const outcome = await ask();
+      if (outcome.kind !== "approved")
+        throw new BrowserToolError(
+          outcome.kind === "denied" ? "VAULT_DENIED" : "VAULT_EXPIRED",
+          TOOL_RESULT_BROWSER_VAULT_DECLINED.text,
+        );
+      return outcome.secrets;
+    } catch (error) {
+      throw this.#vaultServiceError(error);
+    }
+  }
+
+  async #mailed(
+    args: RuntimeToolInvocation["arguments"],
+    kind: "code" | "link",
+    site: string | null,
+  ): Promise<string> {
+    const { mail, number } = args;
+    if (typeof mail !== "string" || mail.length === 0) throw invalid("mail");
+    if (!Number.isSafeInteger(number) || (number as number) < 1) throw invalid("number");
+    const secret = await this.#ownMailbox().siteSecret({
+      site,
+      mailId: mail,
+      kind,
+      number: number as number,
+    });
+    if (secret.kind !== "found") throw mailRefused(secret.kind);
+    return secret.value;
+  }
+
+  async #fillMailCode(step: CardStep): Promise<BrowserToolResult> {
+    const { ref, submit } = step.invocation.arguments;
+    if (typeof ref !== "string" || !REF.test(ref)) throw invalid("ref");
+    if (submit !== undefined && typeof submit !== "boolean") throw invalid("submit");
+    const args = step.invocation.arguments;
+    const code = await this.#mailed(args, "code", this.#siteOfPage(step.sites));
+    const { origin, pageVersion } = await this.#vaultCheck(step, { code: ref });
+    return this.#vaultFill(step, { code }, { code: ref }, { origin, pageVersion, submit });
+  }
+
+  async #openMailLink(step: CardStep): Promise<BrowserToolResult> {
+    const { invocation, target, deadline } = step;
+    const link = await this.#mailed(invocation.arguments, "link", null);
+    if (!link.startsWith("https://") || !siteOf(link)) throw mailRefused("not_https");
+    const response = await this.#exec(
+      {
+        action: "open",
+        url: link,
+        secret: true,
+        ...targetFields(target),
+        ...this.#limits(deadline),
+        maxDownloadBytes: this.#options.maxDownloadBytes,
+        stepImageQuality: this.#options.stepImageQuality,
+      },
+      [ANY_PUBLIC_SITE],
+      deadline,
+    );
+    return this.#report(step, response);
   }
 
   async #report(
@@ -1550,6 +1828,7 @@ export class ProductionBrowserTools {
         if (!entriesOf(args["entries"])?.length) throw invalid("entries");
         return { action, entries: args["entries"] };
       case "submit":
+      case "sign_up":
         if (typeof ref !== "string" || !(REF.test(ref) || POP_UP_REF.test(ref)))
           throw invalid("ref");
         return { action };
@@ -1568,31 +1847,38 @@ export class ProductionBrowserTools {
     }
   }
 
-  async #vaultAction(
-    invocation: RuntimeToolInvocation,
-    action: ModelAction,
-    sites: readonly string[],
-    hooks: BrowserToolHooks,
-  ): Promise<BrowserToolResult> {
-    const vault = this.#options.vault;
-    if (!vault) throw vaultRefused("VAULT_UNAVAILABLE");
-    const args = invocation.arguments;
-    const deadline = invocation.executionDeadlineAt as string;
-    const purpose = args["purpose"];
-    if (typeof purpose !== "string" || purpose.trim().length === 0) throw invalid("purpose");
-    const submit = args["submit"];
-    if (submit !== undefined && typeof submit !== "boolean") throw invalid("submit");
-    const fields = this.#vaultFields(action, args);
-    const domains = browserAllowedDomains(sites);
+  async #vaultCheck(
+    { target, sites, deadline }: CardStep,
+    fields: Partial<Record<FilledFieldName, string>>,
+  ) {
     const checked = await this.#exec(
-      { action: "vault_check", fields, ...this.#limits(deadline) },
-      domains,
+      { action: "vault_check", fields, ...targetFields(target), ...this.#limits(deadline) },
+      vaultDomains(target, sites),
       deadline,
     ).catch((error: unknown) => {
       throw this.#vaultProgramError(error);
     });
     const origin = vaultOrigin(checked.origin);
     if (!origin || !checked.pageVersion) throw vaultRefused("VAULT_PAGE_NOT_HTTPS");
+    return {
+      origin,
+      pageVersion: checked.pageVersion,
+      maximumLength: checked.maximumLength ?? null,
+    };
+  }
+
+  async #vaultAction(step: CardStep): Promise<BrowserToolResult> {
+    const { invocation, action, target } = step;
+    const vault = this.#options.vault;
+    if (!vault) throw vaultRefused("VAULT_UNAVAILABLE");
+    const args = invocation.arguments;
+    const purpose = args["purpose"];
+    if (typeof purpose !== "string" || purpose.trim().length === 0) throw invalid("purpose");
+    const submit = args["submit"];
+    if (submit !== undefined && typeof submit !== "boolean") throw invalid("submit");
+    const fields = this.#vaultFields(action, args);
+    const { origin, pageVersion } = await this.#vaultCheck(step, fields);
+    const expected = { origin, pageVersion, submit };
     if (action === "ask_code") {
       let outcome: Awaited<ReturnType<BrowserVault["service"]["requestCode"]>>;
       try {
@@ -1605,50 +1891,32 @@ export class ProductionBrowserTools {
           outcome.kind === "declined" ? "VAULT_CODE_DECLINED" : "VAULT_CODE_EXPIRED",
           TOOL_RESULT_BROWSER_VAULT_DECLINED.text,
         );
-      return this.#vaultFill(
-        { code: outcome.code },
-        fields,
-        { origin, pageVersion: checked.pageVersion, submit },
-        domains,
-        deadline,
-        hooks,
-      );
+      return this.#vaultFill(step, { code: outcome.code }, fields, expected);
     }
     const item = args["item"];
     if (typeof item !== "string" || item.length === 0) throw invalid("item");
+    if (target.profile === "himawari") {
+      const username = await this.#ownMailbox().addressForSite(this.#siteOfPage(step.sites));
+      if (item !== vault.service.newLoginId({ ...vault.scope, origin, username }))
+        throw vaultRefused("VAULT_ORIGIN_NOT_ALLOWED");
+    }
     const heldKey = JSON.stringify([invocation.runId, item, origin]);
     const onlyCode = Object.keys(fields).length === 1 && fields["code"] !== undefined;
     const held = this.#heldCodes.get(heldKey);
     const heldCode = held ? currentTotp(held, Math.floor(this.#options.now() / 1000)) : null;
     if (onlyCode && heldCode !== null)
-      return this.#vaultFill(
-        { code: heldCode },
-        fields,
-        { origin, pageVersion: checked.pageVersion, submit },
-        domains,
-        deadline,
-        hooks,
-      );
-    let secrets: ReleasedVaultSecrets;
-    try {
-      const outcome = await vault.service.requestRelease({
+      return this.#vaultFill(step, { code: heldCode }, fields, expected);
+    const secrets = await this.#released(() =>
+      vault.service.requestRelease({
         ...vault.scope,
         runId: invocation.runId,
         itemIds: [item],
         origin,
-        pageVersion: checked.pageVersion,
+        pageVersion,
         purpose,
         background: false,
-      });
-      if (outcome.kind !== "approved")
-        throw new BrowserToolError(
-          outcome.kind === "denied" ? "VAULT_DENIED" : "VAULT_EXPIRED",
-          TOOL_RESULT_BROWSER_VAULT_DECLINED.text,
-        );
-      secrets = outcome.secrets;
-    } catch (error) {
-      throw this.#vaultServiceError(error);
-    }
+      }),
+    );
     let filled = false;
     try {
       const released = secrets.items[0];
@@ -1674,14 +1942,7 @@ export class ProductionBrowserTools {
         if (value === null || value.length === 0) throw vaultRefused("VAULT_FIELD_MISSING", name);
         values[name] = value;
       }
-      const result = await this.#vaultFill(
-        values,
-        fields,
-        { origin, pageVersion: checked.pageVersion, submit },
-        domains,
-        deadline,
-        hooks,
-      );
+      const result = await this.#vaultFill(step, values, fields, expected);
       filled = true;
       return result;
     } finally {
@@ -1721,12 +1982,10 @@ export class ProductionBrowserTools {
   }
 
   async #vaultFill(
+    { target, siteKey, sites, deadline, hooks }: CardStep,
     values: Partial<Record<VaultFieldName, string>>,
     fields: Partial<Record<VaultFieldName, string>>,
     expected: { readonly origin: string; readonly pageVersion: string; readonly submit: unknown },
-    domains: readonly string[],
-    deadline: string,
-    hooks: BrowserToolHooks,
   ): Promise<BrowserToolResult> {
     const secrets = Object.values(values).filter((value): value is string => Boolean(value));
     let response: ProgramResponse;
@@ -1739,17 +1998,18 @@ export class ProductionBrowserTools {
           origin: expected.origin,
           pageVersion: expected.pageVersion,
           ...(expected.submit === undefined ? {} : { submit: expected.submit }),
+          ...targetFields(target),
           ...this.#limits(deadline),
         },
-        domains,
+        vaultDomains(target, sites),
         deadline,
       );
     } catch (error) {
       throw this.#vaultProgramError(error, secrets);
     }
     if (response.page) {
-      this.#sites.set("owner:", siteOf(response.page.url)?.host ?? null);
-      this.#rememberPage("owner:", response.page, "");
+      this.#sites.set(siteKey, siteOf(response.page.url)?.host ?? null);
+      this.#rememberPage(siteKey, response.page, "");
     }
     if (response.text !== undefined) await hooks.markExternalContent();
     return {
@@ -2011,6 +2271,7 @@ export function createConfiguredBrowserTools(
     | "readLocale"
     | "timeZone"
     | "vault"
+    | "ownMailbox"
     | "macChrome"
     | "submissionCheck"
     | "replaceWaitingCard"

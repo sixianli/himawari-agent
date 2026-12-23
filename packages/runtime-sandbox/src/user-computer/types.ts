@@ -49,7 +49,7 @@ export interface UserComputers {
 
 export interface UserComputerLiveInput {
   readonly ownerId: string;
-  readonly profile: "owner" | "public";
+  readonly profile: "owner" | "public" | "himawari";
   readonly session?: string;
   readonly maxWidth: number;
   readonly maxHeight: number;

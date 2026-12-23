@@ -9,6 +9,7 @@ export interface OwnMailAddress {
   readonly site: string | null;
   readonly closedAt: string | null;
   readonly createdAt: string;
+  readonly registrationStartedAt: string | null;
 }
 
 export interface OwnMail {
@@ -47,6 +48,13 @@ export interface OwnMailboxStorePort {
       readonly now: string;
     },
   ): Promise<OwnMailAddress | undefined>;
+  startRegistration(
+    input: OwnerRuleScope & {
+      readonly site: string;
+      readonly now: string;
+      readonly overBefore: string;
+    },
+  ): Promise<void>;
   pausedAt(input: OwnerRuleScope): Promise<string | null>;
   setPaused(
     input: OwnerRuleScope & { readonly paused: boolean; readonly now: string },

@@ -1,6 +1,7 @@
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
 import {
+  APPROVAL_HAND_OVER_BROWSERS,
   ApplicationPortError,
   type GatewayAuthenticationContext,
   PORT_ERROR_CODES,
@@ -32,7 +33,7 @@ export interface DeviceBrowserLive {
 export interface DeviceBrowserLiveRequest {
   readonly authentication: GatewayAuthenticationContext;
   readonly threadId: string;
-  readonly browser: "owner" | "public";
+  readonly browser: (typeof APPROVAL_HAND_OVER_BROWSERS)[number];
   readonly maxWidth: number;
   readonly maxHeight: number;
   readonly quality: number;
@@ -77,9 +78,10 @@ export function readBrowserLiveQuery(rawQuery: string) {
   )
     throw new LiveRefused(400);
   const browser = parameters.get("browser");
-  if (browser !== "owner" && browser !== "public") throw new LiveRefused(400);
+  if (!(APPROVAL_HAND_OVER_BROWSERS as readonly unknown[]).includes(browser))
+    throw new LiveRefused(400);
   return {
-    browser: browser as "owner" | "public",
+    browser: browser as (typeof APPROVAL_HAND_OVER_BROWSERS)[number],
     maxWidth: whole(parameters.get("maxWidth") ?? undefined, LIVE_SIZE.minimum, LIVE_SIZE.maximum),
     maxHeight: whole(
       parameters.get("maxHeight") ?? undefined,

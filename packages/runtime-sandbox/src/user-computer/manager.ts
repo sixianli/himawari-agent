@@ -129,7 +129,7 @@ const LINE_ENVIRONMENT = Object.freeze({
   no_proxy: LOCAL_ADDRESSES,
   NODE_USE_ENV_PROXY: "1",
 });
-const LIVE_PROFILES = new Set(["owner", "public"]);
+const LIVE_PROFILES = new Set(["owner", "public", "himawari"]);
 
 async function dropHostReservedEntries(workspace: string): Promise<void> {
   for (const name of await readdir(workspace))

@@ -1,0 +1,447 @@
+import { randomBytes } from "node:crypto";
+import {
+  fixedTimeZone,
+  type SubmissionCheckAnswer,
+  type SubmissionCheckRequest,
+  VaultService,
+} from "@himawari-agent/application";
+import { NodeVaultCrypto } from "@himawari-agent/platform-node";
+import { createReferenceAdapterSet, VaultTestPhone } from "@himawari-agent/testing";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { ProductionOwnMailbox } from "../../apps/agent-service/src/production-own-mailbox.ts";
+import {
+  browserTools,
+  CALL_MS,
+  call,
+  computer,
+  installBrowserToolHarness,
+  pending,
+  pendingCount,
+  refOf,
+  resource,
+  respond,
+  Stopped,
+  stepFinding,
+  use,
+} from "../fixtures/browser-tool-harness.ts";
+import { SIGN_UP_SITE, SIGN_UP_SITE_HOST, startSignUpSite } from "../fixtures/sign-up-site.ts";
+import { AGENT_ID, OWNER_ID } from "../fixtures/sqlite-capability-invocation-fixture.js";
+
+installBrowserToolHarness();
+
+const SITE = "himawari.test";
+const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
+const DEVICE = "device-registration-phone-0001";
+const CARD = {
+  title: "用我自己的名义注册 Join？",
+  rows: [{ label: "显示的名字", value: "Himawari" }],
+  shares: [],
+  also: ["注册会接受这个网站的服务条款。"],
+};
+const VERDICTS = {
+  same: { verdict: "same", confidence: 980 },
+  unsaid: { verdict: "nothing", confidence: 980 },
+  ready: { verdict: "ready", confidence: 980 },
+  step: { verdict: "agent", confidence: 980 },
+  plain: { verdict: "plain", confidence: 980 },
+} as const;
+
+let site: Awaited<ReturnType<typeof startSignUpSite>>;
+let mailbox: ProductionOwnMailbox;
+let vault: VaultService;
+let phone: VaultTestPhone;
+let tools: ReturnType<typeof browserTools>;
+let steps = 0;
+let mails = 0;
+let given: string[] = [];
+let judged: SubmissionCheckRequest[] = [];
+let judge: (request: SubmissionCheckRequest) => SubmissionCheckAnswer = () => VERDICTS;
+let answerVault: "approve" | "deny" = "approve";
+let vaultAsked: Awaited<ReturnType<VaultService["snapshot"]>>["pending"][number][] = [];
+const madeOnPhone: string[] = [];
+
+async function onPhone(requestId: string): Promise<void> {
+  const request = (await vault.snapshot(scope)).pending.find(({ id }) => id === requestId);
+  if (!request) return;
+  vaultAsked.push(request);
+  if (answerVault === "deny") {
+    await vault.deny(scope, { requestId, nonce: request.nonce });
+    return;
+  }
+  const made = `Kept-${randomBytes(6).toString("hex")}`;
+  const change = request.newLogin ? phone.createFor(request, made) : undefined;
+  if (change) madeOnPhone.push(made);
+  await vault.approve(
+    scope,
+    { deviceId: DEVICE, confirmed: true },
+    { ...(await phone.approval({ request, deviceId: DEVICE })), ...(change ? { change } : {}) },
+  );
+}
+
+beforeAll(async () => {
+  const { repository } = resource;
+  const adapters = createReferenceAdapterSet();
+  phone = new VaultTestPhone();
+  vault = new VaultService({
+    store: repository.vault(),
+    crypto: new NodeVaultCrypto(),
+    notifier: {
+      approvalNeeded: async ({ requestId }) => {
+        queueMicrotask(() => void onPhone(requestId));
+      },
+      codeNeeded: async () => undefined,
+    },
+    now: () => new Date(),
+  });
+  mailbox = new ProductionOwnMailbox({
+    scope,
+    address: { name: "himawari", domain: "mail.example" },
+    store: repository.ownMailbox(),
+    payloads: repository.payloadStore(OWNER_ID, AGENT_ID),
+    protector: adapters.payloadProtector,
+    clock: { now: () => new Date().toISOString() },
+    newId: () => `mail-${++mails}`,
+    randomName: () => `h${randomBytes(6).toString("hex")}`,
+    timeZone: fixedTimeZone("Asia/Tokyo"),
+    ownerAddresses: async () => [],
+  });
+  await mailbox.prepare();
+  site = await startSignUpSite(async (to, body) => {
+    mails += 1;
+    await mailbox.accept({
+      to,
+      raw: new TextEncoder().encode(
+        [
+          `From: Join <no-reply@${SIGN_UP_SITE_HOST}>`,
+          `To: ${to}`,
+          "Subject: Finish signing up",
+          `Message-ID: <${mails}@${SIGN_UP_SITE_HOST}>`,
+          "",
+          body,
+        ].join("\r\n"),
+      ),
+    });
+  });
+  computer.pageProxy = site.proxy;
+  computer.trustedSpki = site.trustedSpki;
+  tools = browserTools({
+    vault: { scope, service: vault },
+    ownMailbox: () => mailbox,
+    submissionCheck: {
+      check: {
+        check: async (request) => {
+          judged.push(request);
+          return judge(request);
+        },
+      },
+      minConfidence: 900,
+      timeoutMs: 5_000,
+    },
+  });
+}, CALL_MS);
+
+afterAll(async () => {
+  computer.pageProxy = null;
+  computer.trustedSpki = null;
+  await site?.close();
+}, CALL_MS);
+
+beforeEach(() => {
+  given = [];
+  judged = [];
+  vaultAsked = [];
+  answerVault = "approve";
+  judge = () => VERDICTS;
+  stepFinding.of = () => ({ confirmed: false, outsideEffect: "none" });
+});
+
+interface Answer {
+  readonly page: { readonly url: string; readonly title: string };
+  readonly text: string;
+  readonly note?: string;
+}
+
+const step = (args: Record<string, unknown>) =>
+  call(`registration-${++steps}`, { browser: "himawari", ...args }, "model-with-images");
+
+async function act(invocation: ReturnType<typeof step>): Promise<Answer> {
+  try {
+    const result = await use(invocation, tools);
+    given.push(JSON.stringify([result.value, result.images ?? []]));
+    return result.value as Answer;
+  } catch (error) {
+    given.push(JSON.stringify(error, Object.getOwnPropertyNames(error)));
+    throw error;
+  }
+}
+
+async function signUpForm() {
+  const { text } = await act(step({ action: "open", url: `${SIGN_UP_SITE}/` }));
+  const ref = (pattern: RegExp) => refOf(text, pattern);
+  return {
+    action: "sign_up",
+    entries: [
+      { ref: ref(/^textbox Display name$/u), text: "Himawari" },
+      { ref: ref(/^checkbox I agree/u), checked: true },
+    ],
+    fields: {
+      username: ref(/^textbox Email$/u),
+      password: ref(/^textbox Password$/u),
+      password_again: ref(/^textbox Password again$/u),
+    },
+    terms: [ref(/^link Terms of Service$/u)],
+    ref: ref(/^button Create account$/u),
+    card: CARD,
+  };
+}
+
+async function signUp(decision: "approved" | "denied" = "approved") {
+  const invocation = step(await signUpForm());
+  await expect(act(invocation)).rejects.toBeInstanceOf(Stopped);
+  const approval = await pending();
+  await respond(approval, decision);
+  return { approval, finish: () => act(invocation) };
+}
+
+async function newestMail(): Promise<string> {
+  const [newest] = (await mailbox.listed("received", null, 1)).mails;
+  if (!newest) throw new Error("no mail");
+  return newest.id;
+}
+
+const code = async (text: string, more: Record<string, unknown> = {}) =>
+  step({
+    action: "mail_code",
+    mail: await newestMail(),
+    number: 1,
+    ref: refOf(text, /^textbox Verification code$/u),
+    submit: true,
+    ...more,
+  });
+
+const secretsSoFar = () => [
+  ...madeOnPhone,
+  ...site.sent.flatMap(({ code: one, token }) => [one, token]),
+];
+
+function expectNothingSecretGiven() {
+  const all = given.join("\n");
+  for (const secret of secretsSoFar()) expect(all).not.toContain(secret);
+}
+
+describe("[ADR-0382] registering a website account under Himawari's own name", () => {
+  it(
+    "one card names the site, the address, the terms and that it is free; then the password is made and kept, the form is sent, and the mailed code finishes it without the model seeing either",
+    async () => {
+      const { approval, finish } = await signUp();
+      const address = await mailbox.addressForSite(SITE);
+      expect(approval.display).toMatchObject({
+        displayTitle: CARD.title,
+        card: {
+          rows: [
+            { label: "显示的名字", value: "Himawari" },
+            { label: "用的地址", value: address },
+            { label: "密码", value: "你的 iPhone 当场生成，存进保险箱" },
+            { label: "价钱", value: "不花钱" },
+            { label: "条款", value: `${SIGN_UP_SITE}/terms` },
+            { label: "网站", value: SIGN_UP_SITE_HOST },
+          ],
+          warnings: CARD.also,
+          confirm: "注册",
+          decline: "先不注册",
+        },
+      });
+      expect(site.joined).toEqual([]);
+      expect(vaultAsked).toEqual([]);
+
+      const sent = await finish();
+      expect(vaultAsked).toHaveLength(1);
+      expect(vaultAsked[0]).toMatchObject({
+        origin: SIGN_UP_SITE,
+        newLogin: { username: address, maximumLength: 24 },
+      });
+      expect(site.joined).toEqual([
+        { name: "Himawari", email: address, password: madeOnPhone[0], terms: true },
+      ]);
+      expect(sent.text).toContain("Check your email");
+      expect(judged.every(({ signsUp }) => signsUp)).toBe(true);
+
+      const done = await act(await code(sent.text));
+      expect(done.text).toContain("Your free plan is ready");
+      expect(site.confirmed).toEqual([address]);
+      expect(await vault.listForModel(scope)).toMatchObject([
+        { name: SIGN_UP_SITE_HOST, kind: "login", sites: [SIGN_UP_SITE] },
+      ]);
+      expect(await pendingCount()).toBe(0);
+      expectNothingSecretGiven();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "keeps the account in a browser of its own: still signed in after that browser stopped, and unknown to the public one",
+    async () => {
+      const home = { action: "open", url: `${SIGN_UP_SITE}/home` };
+      expect((await act(step({ ...home, browser: "public" }))).text).toContain("not signed in");
+      await computer.run(["stop"], new Uint8Array(), new Date(Date.now() + CALL_MS).toISOString());
+      expect((await act(step(home))).text).toContain("Your free plan is ready");
+    },
+    CALL_MS,
+  );
+
+  it(
+    "opens the mailed link itself, and its address stays hidden on that page and when the page is read again",
+    async () => {
+      const { finish } = await signUp();
+      await finish();
+      const before = site.confirmed.length;
+      const opened = await act(step({ action: "mail_link", mail: await newestMail(), number: 1 }));
+      expect(opened.text).toContain("Your account is ready");
+      expect(site.confirmed).toHaveLength(before + 1);
+      const again = await act(step({ action: "read" }));
+      expect(again.text).toContain("Your account is ready");
+      expect(again.page.url).not.toContain(site.sent.at(-1)?.token);
+      expectNothingSecretGiven();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "REVERSE: a code left in its box is hidden when the page is read, and no picture of it reaches the model",
+    async () => {
+      const { finish } = await signUp();
+      const sent = await finish();
+      await act(await code(sent.text, { submit: false }));
+      const read = await act(step({ action: "read" }));
+      expect(read.text).toMatch(/Verification code" \(value hidden\)/u);
+      const pictured = await use(step({ action: "screenshot" }), tools);
+      expect(pictured.images ?? []).toEqual([]);
+      expectNothingSecretGiven();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "types a code into a page that has one box for each digit, and keeps every digit hidden",
+    async () => {
+      const { finish } = await signUp();
+      await finish();
+      const boxes = await act(step({ action: "open", url: `${SIGN_UP_SITE}/boxes` }));
+      const first = refOf(boxes.text, /^textbox Digit 1$/u);
+      const args = { action: "mail_code", mail: await newestMail(), number: 1, ref: first };
+      const filled = await act(step(args));
+      expect(filled.text.match(/\(value hidden\)/gu)).toHaveLength(6);
+      const before = site.confirmed.length;
+      const verified = await act(
+        step({ action: "click", ref: refOf(filled.text, /^button Verify$/u) }),
+      );
+      expect(verified.text).toContain("Your free plan is ready");
+      expect(site.confirmed).toHaveLength(before + 1);
+      expectNothingSecretGiven();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "signs in again with the login kept for that account, and REVERSE: never with one of the owner's own",
+    async () => {
+      const [kept] = await vault.listForModel(scope);
+      const owners = phone.add({
+        name: "Join",
+        kind: "login",
+        origins: [SIGN_UP_SITE],
+        values: { username: "owner@example.com", password: ["owners", "own"].join("-") },
+      });
+      await vault.applyDeviceChange(scope, owners.change);
+      const { username, password } = (await signUpForm()).fields;
+      const signInFields = { username, password };
+      const signIn = (item: string | undefined) =>
+        step({
+          action: "sign_in",
+          item,
+          fields: signInFields,
+          purpose: "看账号",
+        });
+      await expect(act(signIn(owners.id))).rejects.toMatchObject({
+        code: "VAULT_ORIGIN_NOT_ALLOWED",
+      });
+      expect(vaultAsked).toEqual([]);
+      const signedIn = await act(signIn(kept?.id));
+      expect(signedIn.text).toContain('"Password" (value hidden)');
+      expect(vaultAsked).toMatchObject([{ itemIds: [kept?.id], newLogin: null }]);
+      expectNothingSecretGiven();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "REVERSE: a no on the card, a no on the phone, or a step that is the owner's leaves nothing on the site",
+    async () => {
+      const joined = site.joined.length;
+      const refused = await signUp("denied");
+      await expect(refused.finish()).rejects.toThrow(/DENY/u);
+      expect(vaultAsked).toEqual([]);
+
+      answerVault = "deny";
+      const unlocked = await signUp();
+      await expect(unlocked.finish()).rejects.toMatchObject({ code: "VAULT_DENIED" });
+      const asked = await signUp("denied");
+      await expect(asked.finish()).rejects.toThrow(/DENY/u);
+
+      judge = () => ({ ...VERDICTS, step: { verdict: "owner", confidence: 980 } });
+      await expect(act(step(await signUpForm()))).rejects.toMatchObject({
+        code: "BROWSER_CARD_OWNERS_STEP",
+      });
+      expect(await pendingCount()).toBe(0);
+      expect(site.joined).toHaveLength(joined);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "REVERSE: signing up works only in Himawari's own browser, with a card, and never with the password written by the model",
+    async () => {
+      const form = await signUpForm();
+      for (const browser of ["public", "owner"])
+        await expect(act(step({ ...form, browser }))).rejects.toMatchObject({
+          code: "BROWSER_INPUT_INVALID",
+        });
+      const { card: _, ...bare } = form;
+      await expect(act(step(bare))).rejects.toMatchObject({ code: "BROWSER_INPUT_INVALID" });
+      await expect(
+        act(
+          step({
+            ...form,
+            entries: [...form.entries, { ref: form.fields.password, text: "Chosen-by-model-1" }],
+          }),
+        ),
+      ).rejects.toMatchObject({ code: "BROWSER_INPUT_INVALID" });
+      expect(await pendingCount()).toBe(0);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "REVERSE: a mail to another address, or a website that is not being registered, gives no code",
+    async () => {
+      const { finish } = await signUp();
+      const sent = await finish();
+      const confirmed = site.confirmed.length;
+      const stranger = await mailbox.accept({
+        to: "himawari@mail.example",
+        raw: new TextEncoder().encode(
+          "From: x@evil.example\r\nTo: himawari@mail.example\r\nSubject: code\r\nMessage-ID: <evil@evil.example>\r\n\r\nYour verification code is 000111.",
+        ),
+      });
+      expect(stranger).toEqual({ kind: "stored" });
+      await expect(act(await code(sent.text))).rejects.toMatchObject({
+        code: "BROWSER_MAIL_REFUSED",
+      });
+      await expect(act(await code(sent.text, { number: 9 }))).rejects.toMatchObject({
+        code: "BROWSER_MAIL_REFUSED",
+      });
+      expect(site.confirmed).toHaveLength(confirmed);
+    },
+    CALL_MS,
+  );
+});

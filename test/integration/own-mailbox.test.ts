@@ -337,12 +337,14 @@ describe("Himawari's own mailbox", () => {
   });
 
   describe("what a website sent for one registration", () => {
+    const REGISTERED = "2026-12-22T01:00:00.000Z";
     async function registering() {
       const built = await fixture();
       const { mailbox, clock } = built;
       const site = await mailbox.addressForSite("shop.example");
       const other = await mailbox.addressForSite("other.example");
-      clock.value = "2026-12-22T01:00:00.000Z";
+      clock.value = REGISTERED;
+      await mailbox.startRegistration("shop.example");
       const got = async (to: string, body: string, id: string) => {
         await mailbox.accept({ to, raw: letter({ id, subject: "Finish signing up", body }) });
         const [newest] = (await mailbox.listed("received", null, 1)).mails;
@@ -351,7 +353,7 @@ describe("Himawari's own mailbox", () => {
       return { ...built, site, other, got };
     }
     const BODY = `Your code is 482913.\r\nOr open https://shop.example/confirm?token=${SECRET}`;
-    const wanted = { site: "shop.example", since: START };
+    const wanted = { site: "shop.example" };
 
     it("[ADR-0382] the program gets the code and the link by number; the model sees neither", async () => {
       const { mailbox, site, got } = await registering();
@@ -380,13 +382,34 @@ describe("Himawari's own mailbox", () => {
       expect(await ask(await got(other, BODY, "o"))).toEqual({ kind: "another_site" });
       expect(await ask(await got(MAIN, BODY, "m"))).toEqual({ kind: "another_site" });
       const mine = await got(site, BODY, "s");
-      expect(await ask(mine, { since: "2026-12-22T01:00:00.001Z" })).toEqual({
-        kind: "before_registration",
-      });
       expect(await ask(mine, { number: 2 })).toEqual({ kind: "not_there" });
       expect(await ask("own-mail:none")).toEqual({ kind: "not_there" });
       await mailbox.setAddressClosed(site, true);
       expect(await ask(mine)).toEqual({ kind: "address_closed" });
+    });
+
+    it("[ADR-0382] REVERSE: a site that is not being registered gives nothing, nor does a mail that came before", async () => {
+      const { mailbox, other, got, clock } = await registering();
+      const mailId = await got(other, BODY, "early");
+      const ask = () =>
+        mailbox.siteSecret({ site: "other.example", mailId, kind: "code", number: 1 });
+      expect(await ask()).toEqual({ kind: "not_registering" });
+      clock.value = "2026-12-22T01:00:00.001Z";
+      await mailbox.startRegistration("other.example");
+      expect(await ask()).toEqual({ kind: "before_registration" });
+    });
+
+    it("[ADR-0382] the second page of one registration keeps its start, and it is over after a day", async () => {
+      const { mailbox, site, got, clock } = await registering();
+      const mailId = await got(site, BODY, "first page");
+      const ask = () => mailbox.siteSecret({ ...wanted, mailId, kind: "code", number: 1 });
+      clock.value = "2026-12-22T01:05:00.000Z";
+      await mailbox.startRegistration("shop.example");
+      expect(await ask()).toMatchObject({ kind: "found" });
+      clock.value = "2026-12-23T01:00:00.001Z";
+      expect(await ask()).toEqual({ kind: "not_registering" });
+      await mailbox.startRegistration("shop.example");
+      expect(await ask()).toEqual({ kind: "before_registration" });
     });
   });
 

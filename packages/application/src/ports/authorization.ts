@@ -196,7 +196,7 @@ export interface ApprovalDisplayOrigin {
   readonly subthread?: string | null;
 }
 
-export const APPROVAL_HAND_OVER_BROWSERS = ["owner", "public"] as const;
+export const APPROVAL_HAND_OVER_BROWSERS = ["owner", "public", "himawari"] as const;
 export const APPROVAL_HAND_OVER_SIGN_IN_FIELDS = ["username", "password"] as const;
 export const APPROVAL_HAND_OVER_TARGET = "browser-hand-over";
 

@@ -11,7 +11,10 @@ import {
   describeVaultTarget,
   elementAt,
   focusedRef,
+  hiddenOnPage,
+  hideValue,
   holdPickers,
+  hrefOf,
   insideFrame,
   isPlainLink,
   offsetAround,
@@ -19,6 +22,7 @@ import {
   pickerOf,
   releasePickers,
   snapshotScript,
+  takesOneCharacter,
   textWindow,
 } from "./browser-page-scripts.mjs";
 import { openProxyWithoutPassword } from "./browser-proxy.mjs";
@@ -48,7 +52,11 @@ const SITE_STORAGE_TYPES =
   "cookies,local_storage,indexeddb,file_systems,service_workers,cache_storage";
 const HOST_PATTERN =
   /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
-const VAULT_FIELDS = ["username", "password", "code"];
+const VAULT_FIELDS = ["username", "password", "password_again", "code"];
+const PASSWORD_FIELDS = new Set(["password", "password_again"]);
+const HIDDEN_ATTRIBUTE = "data-himawari-hidden";
+const SECRET_PART = /^(?=.*\d)[^/]{8,}$|^[^/]{16,}$/u;
+const SECRET_ANSWER_CHARACTERS = 6;
 const VAULT_VALUE_LIMIT = 4096;
 const TEXT_INPUT_TYPES = new Set(["", "text", "email", "tel", "number", "search", "url"]);
 const HIDDEN_MARK = "[hidden]";
@@ -70,9 +78,9 @@ const shownOnceIdle = (timeout) =>
   `new Promise((idle) => requestIdleCallback(idle, { timeout: ${timeout} })).then(() => ${SHOWN_SCRIPT})`;
 const EGRESS_DENIED_HEADER = "x-himawari-egress-error";
 const KEY_PATTERN = /^[A-Za-z0-9+]{1,40}$/;
-const PROFILES = new Set(["owner", "public"]);
+const PROFILES = new Set(["owner", "himawari", "public"]);
 const PUBLIC_SESSION_PATTERN = /^[0-9a-f]{16,64}$/;
-const PUBLIC_IDLE_MS = 15 * 60 * 1000;
+const IDLE_MS = 15 * 60 * 1000;
 const LIVE_SIZE_RANGE = [64, 4096];
 const LIVE_TEXT_LIMIT = 4096;
 const LIVE_PRESS_PHASES = new Set(["down", "move", "up"]);
@@ -696,6 +704,7 @@ function paths() {
   return {
     root,
     profile: path.join(root, "profile"),
+    himawari: path.join(root, "himawari"),
     publicRoot: path.join(root, "public"),
     socket: path.join(root, "control.sock"),
     signIns: path.join(root, "signed-in.json"),
@@ -864,10 +873,23 @@ export function validateRequest(request) {
   if (profile === "public" && !PUBLIC_SESSION_PATTERN.test(String(request.session)))
     throw new BrowserError("BROWSER_INPUT_INVALID", "session");
   if (
-    profile === "public" &&
-    (action === "vault_check" || action === "vault_fill" || SITE_ACTIONS.has(action))
+    (profile === "public" && (action === "vault_check" || action === "vault_fill")) ||
+    (profile !== "owner" && SITE_ACTIONS.has(action))
   )
     throw new BrowserError("BROWSER_INPUT_INVALID", "profile");
+  if (
+    request.secret !== undefined &&
+    (request.secret !== true ||
+      profile !== "himawari" ||
+      action !== "open" ||
+      !request.url.startsWith("https:"))
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "secret");
+  if (
+    request.hrefs !== undefined &&
+    (action !== "read" || !Array.isArray(request.hrefs) || !request.hrefs.every(isShown))
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "hrefs");
   if (action === "sign_out" && !HOST_PATTERN.test(String(request.host)))
     throw new BrowserError("BROWSER_INPUT_INVALID", "host");
   if (
@@ -1050,6 +1072,17 @@ export function validateLiveInput(message) {
   }
 }
 
+export function linkSecrets(link) {
+  const url = new URL(link);
+  return [
+    link,
+    url.href,
+    ...[...url.searchParams.values()].filter((value) => value.length >= SECRET_ANSWER_CHARACTERS),
+    ...url.pathname.split("/").filter((part) => SECRET_PART.test(part)),
+    ...(url.hash.length > SECRET_ANSWER_CHARACTERS ? [url.hash.slice(1)] : []),
+  ];
+}
+
 export function maskSecrets(text, values) {
   let masked = text;
   for (const value of values)
@@ -1151,6 +1184,8 @@ class BrowserSession {
   #interrupted = [];
   #lastOpen = null;
   #reopening = Promise.resolve();
+  #keepsSecrets;
+  #secrets = new Set();
   #sight = new Sight({
     currentPage: () => this.openPage(),
     driver: () => (this.#controller ? "owner" : this.#running ? "himawari" : null),
@@ -1189,10 +1224,11 @@ class BrowserSession {
     if (host !== null) throw new BrowserError("BROWSER_SITE_NOT_ALLOWED", host);
   }
 
-  constructor(directory, ephemeral, signIns = null) {
+  constructor(directory, { ephemeral = false, signIns = null, keepsSecrets = false } = {}) {
     this.#directory = directory;
     this.#ephemeral = ephemeral;
     this.#signIns = signIns;
+    this.#keepsSecrets = keepsSecrets;
   }
 
   async ensure(proxy, { place = this.#place, action }) {
@@ -1286,6 +1322,7 @@ class BrowserSession {
     this.#relay = null;
     this.#page = null;
     this.#proxyKey = null;
+    this.#secrets.clear();
     if (context) await context.close().catch(() => undefined);
     await relay?.close();
   }
@@ -1442,11 +1479,37 @@ class BrowserSession {
     this.#sight.look();
     try {
       return await this.#dispatch(request, proxy);
+    } catch (error) {
+      if (this.#secrets.size === 0) throw error;
+      if (!(error instanceof BrowserError))
+        throw new BrowserError("BROWSER_FAILED", this.#hide(firstLine(error)));
+      if (typeof error.detail === "string") error.detail = this.#hide(error.detail);
+      throw error;
     } finally {
       this.#running = false;
       this.#interrupted = [];
       this.#sight.look();
     }
+  }
+
+  #hide(text) {
+    return this.#secrets.size === 0 ? text : maskSecrets(text, this.#secrets);
+  }
+
+  #keepSecret(values) {
+    if (this.#keepsSecrets) for (const value of values) this.#secrets.add(value);
+  }
+
+  async #showsSecret(page, request) {
+    for (const frame of page.frames()) {
+      const { filled, text } = await within(
+        frame.evaluate(hiddenOnPage, HIDDEN_ATTRIBUTE).catch(() => ({ filled: false, text: "" })),
+        request.actionTimeoutMs,
+        { filled: true, text: "" },
+      );
+      if (filled || this.#hide(text) !== text) return true;
+    }
+    return false;
   }
 
   openAgain() {
@@ -1575,6 +1638,7 @@ class BrowserSession {
   async #act(request, proxy) {
     validateRequest(request);
     if (request.action === "open") {
+      if (request.secret) this.#keepSecret(linkSecrets(request.url));
       this.#lastOpen = { request, proxy };
       this.#sight.open(request);
     }
@@ -1690,11 +1754,18 @@ class BrowserSession {
     if (request.action === "vault_fill") return this.#vaultFill(request);
     if (request.action === "read") {
       await this.#ready(request, Date.now());
-      return this.#result(request, true);
+      const result = await this.#result(request, true);
+      if (!request.hrefs) return result;
+      const hrefs = {};
+      for (const ref of request.hrefs)
+        hrefs[ref] = await (await this.#locate(this.page(), ref, request)).evaluate(hrefOf);
+      return { ...result, hrefs };
     }
 
     if (request.action === "screenshot") {
       const page = this.page();
+      if (await this.#showsSecret(page, request))
+        return { ...(await this.#result(request, false)), secretOnPage: true };
       const image = await page.screenshot({ type: "png", timeout: request.navigationTimeoutMs });
       return {
         ...(await this.#result(request, false)),
@@ -1870,6 +1941,7 @@ class BrowserSession {
       throw new BrowserError("VAULT_PAGE_NOT_HTTPS");
     }
     const described = [];
+    let maximumLength = null;
     for (const name of VAULT_FIELDS) {
       const ref = request.fields[name];
       if (ref === undefined) continue;
@@ -1877,22 +1949,23 @@ class BrowserSession {
       const facts = await target.evaluate(describeVaultTarget);
       const textual =
         facts.tag === "TEXTAREA" || (facts.tag === "INPUT" && TEXT_INPUT_TYPES.has(facts.type));
-      const fits =
-        name === "password"
-          ? facts.tag === "INPUT" && facts.type === "password"
-          : name === "username"
-            ? textual && facts.tag === "INPUT"
-            : textual || (facts.tag === "INPUT" && facts.type === "password");
+      const fits = PASSWORD_FIELDS.has(name)
+        ? facts.tag === "INPUT" && facts.type === "password"
+        : name === "username"
+          ? textual && facts.tag === "INPUT"
+          : textual || (facts.tag === "INPUT" && facts.type === "password");
       if (!fits) throw new BrowserError("VAULT_FIELD_NOT_ALLOWED", name);
       if (!facts.inDocument || !facts.visible || facts.disabled)
         throw new BrowserError("VAULT_FIELD_NOT_ALLOWED", name);
       if (facts.formOrigin !== origin) throw new BrowserError("VAULT_FORM_ELSEWHERE", name);
       described.push([name, ref, facts.tag, facts.type, facts.formOrigin, facts.formIndex]);
+      if (PASSWORD_FIELDS.has(name) && facts.maximumLength !== null)
+        maximumLength = Math.min(maximumLength ?? facts.maximumLength, facts.maximumLength);
     }
     const pageVersion = createHash("sha256")
       .update(JSON.stringify([page.url(), described]))
       .digest("hex");
-    return { origin, pageVersion };
+    return { origin, pageVersion, maximumLength };
   }
 
   async #vaultFill(request) {
@@ -1904,11 +1977,18 @@ class BrowserSession {
     const values = Object.values(request.values);
     const filled = [];
     const ordered = VAULT_FIELDS.filter((name) => request.fields[name] !== undefined);
+    const secret = ordered.filter((name) => name !== "username");
+    this.#keepSecret(secret.map((name) => request.values[name]));
     try {
       await this.#acting(page, request, async () => {
         for (const name of ordered) {
           const target = await this.#locate(page, request.fields[name], request);
-          await target.fill(request.values[name], { timeout: request.actionTimeoutMs });
+          if (secret.includes(name)) await target.evaluate(hideValue, HIDDEN_ATTRIBUTE);
+          const oneByOne = name === "code" && (await target.evaluate(takesOneCharacter));
+          if (oneByOne) {
+            await target.focus({ timeout: request.actionTimeoutMs });
+            await page.keyboard.type(request.values[name]);
+          } else await target.fill(request.values[name], { timeout: request.actionTimeoutMs });
           filled.push(target);
         }
         if (request.submit)
@@ -2162,8 +2242,14 @@ class BrowserSession {
   async #facts(page, request) {
     const url = page.url();
     if (this.#popUps.open?.page === page)
-      return { url, title: this.#seen.url === url ? this.#seen.title : "" };
-    this.#seen = { url, title: await titleOf(page, request) };
+      return {
+        url: this.#hide(url),
+        title: this.#seen.url === this.#hide(url) ? this.#seen.title : "",
+      };
+    this.#seen = {
+      url: this.#hide(url),
+      title: this.#hide(await titleOf(page, request)),
+    };
     return this.#seen;
   }
 
@@ -2187,7 +2273,7 @@ class BrowserSession {
           if (content)
             parts.push(index === 0 ? content : `[frame f${index} ${frame.url()}]\n${content}`);
         }
-      text = parts.join("\n");
+      text = this.#hide(parts.join("\n"));
     }
     const offset = request.around
       ? offsetAround(text, request.around, request.maxTextChars)
@@ -2229,6 +2315,7 @@ class BrowserSession {
     const taken = frame
       .evaluate(snapshotScript, {
         attribute: REF_ATTRIBUTE,
+        hidden: HIDDEN_ATTRIBUTE,
         prefix: index === 0 ? "" : `f${index}`,
       })
       .catch(() => "");
@@ -2931,34 +3018,44 @@ async function startLive(sessions, socket, live, rest) {
 class BrowserSessions {
   #files;
   #owner;
+  #himawari;
+  #himawariUsedAt = 0;
   #public = new Map();
   #restarted;
 
   constructor(files, restarted) {
     this.#files = files;
     this.#restarted = restarted;
-    this.#owner = new BrowserSession(files.profile, false, new SignInRecord(files.signIns));
+    this.#owner = new BrowserSession(files.profile, {
+      signIns: new SignInRecord(files.signIns),
+    });
+    this.#himawari = new BrowserSession(files.himawari, { keepsSecrets: true });
   }
 
   async sweep(now = Date.now(), keep = null) {
     for (const [key, entry] of this.#public)
-      if (key !== keep && !entry.session.watched() && now - entry.usedAt > PUBLIC_IDLE_MS) {
+      if (key !== keep && !entry.session.watched() && now - entry.usedAt > IDLE_MS) {
         this.#public.delete(key);
         await entry.session.discard();
       }
+    if (!this.#himawari.watched() && now - this.#himawariUsedAt > IDLE_MS)
+      await this.#himawari.close();
   }
 
   async run(request, proxy, now = Date.now()) {
     validateRequest(request);
     await this.sweep(now, request.session ?? null);
-    if ((request.profile ?? "owner") === "owner") return this.#owner.run(request, proxy);
+    const kept = this.#kept(request.profile, now);
+    if (kept) return kept.run(request, proxy);
     let entry = this.#public.get(request.session);
     if (!entry && request.action === "status") return { ok: true };
     if (!entry && request.action === "hand_back")
       return { ok: true, inControl: false, operatedSeconds: 0 };
     if (!entry) {
       entry = {
-        session: new BrowserSession(path.join(this.#files.publicRoot, request.session), true),
+        session: new BrowserSession(path.join(this.#files.publicRoot, request.session), {
+          ephemeral: true,
+        }),
         usedAt: now,
       };
       this.#public.set(request.session, entry);
@@ -2969,16 +3066,20 @@ class BrowserSessions {
 
   interrupt(request) {
     if (!request || typeof request !== "object") return;
-    if ((request.profile ?? "owner") === "owner") this.#owner.interrupt();
-    else this.#public.get(request.session)?.session.interrupt();
+    (this.#kept(request.profile) ?? this.#public.get(request.session)?.session)?.interrupt();
+  }
+
+  #kept(profile, usedAt = null) {
+    if (profile === "himawari") {
+      if (usedAt !== null) this.#himawariUsedAt = usedAt;
+      return this.#himawari;
+    }
+    return (profile ?? "owner") === "owner" ? this.#owner : null;
   }
 
   report(request) {
     if (!request || typeof request !== "object") return null;
-    const session =
-      (request.profile ?? "owner") === "owner"
-        ? this.#owner
-        : this.#public.get(request.session)?.session;
+    const session = this.#kept(request.profile) ?? this.#public.get(request.session)?.session;
     if (!session) return null;
     const restarted = this.#restarted;
     this.#restarted = false;
@@ -2987,7 +3088,8 @@ class BrowserSessions {
 
   find(live, now = Date.now()) {
     validateLiveRequest(live);
-    if ((live.profile ?? "owner") === "owner") return this.#owner;
+    const kept = this.#kept(live.profile, now);
+    if (kept) return kept;
     const entry = this.#public.get(live.session);
     if (!entry) throw new BrowserError("BROWSER_NO_PAGE");
     entry.usedAt = now;
@@ -2996,6 +3098,7 @@ class BrowserSessions {
 
   async close() {
     await this.#owner.close();
+    await this.#himawari.close();
     for (const entry of this.#public.values()) await entry.session.discard();
     this.#public.clear();
     await rm(this.#files.publicRoot, { recursive: true, force: true });
@@ -3013,7 +3116,7 @@ async function serve() {
   let queue = Promise.resolve();
   const sweeper = setInterval(() => {
     queue = queue.then(() => session.sweep()).catch(() => undefined);
-  }, PUBLIC_IDLE_MS / 3);
+  }, IDLE_MS / 3);
   sweeper.unref();
   const server = createServer((socket) => {
     let buffer = "";

@@ -3501,7 +3501,7 @@ const approvalDisplaySchema = object({
   ),
   handOver: nullable(
     object({
-      browser: enumeration(["owner", "public"]),
+      browser: enumeration(["owner", "public", "himawari"]),
       spot: nullable(boundedString(16)),
       signIn: nullable(
         object({

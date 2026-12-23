@@ -1198,6 +1198,7 @@ export class SqliteDurableAdapters {
       readAddress: (input) => this.context.read("ownMailbox.readAddress", input),
       listAddresses: (input) => this.context.read("ownMailbox.listAddresses", input),
       setAddressClosed: (input) => this.context.write("ownMailbox.setAddressClosed", input),
+      startRegistration: (input) => this.context.write("ownMailbox.startRegistration", input),
       pausedAt: (input) => this.context.read("ownMailbox.pausedAt", input),
       setPaused: (input) => this.context.write("ownMailbox.setPaused", input),
       onBehalfOf: (input) => this.context.read("ownMailbox.onBehalfOf", input),

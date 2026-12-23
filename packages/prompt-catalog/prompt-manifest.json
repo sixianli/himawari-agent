@@ -44,6 +44,21 @@
     "changedIn": "ADR 0383",
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
+  "authorization.submission-sign-up-note": {
+    "sha256": "3ef43f071a838b04b5cd62d38bb6ce624a1d86abc8010359dd5a58cf76d474d9",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
+  },
+  "authorization.submission-sign-up-question": {
+    "sha256": "7368c7d32fef7393555774b7c1e33971e1c922f5e51f809024508bb428119be6",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
+  },
+  "authorization.submission-sign-up-unsaid-question": {
+    "sha256": "fcb60aa97fde01562d1fb99596f744aa4fbe3bc60a3f79088272df4ea4149c17",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
+  },
   "authorization.submission-step-question": {
     "sha256": "207f5f1515376b6991b7dc0737cbfd4d9cd37caf76227d49955a5cc1fd20f17f",
     "changedIn": "ADR 0383",
@@ -1499,6 +1514,11 @@
     "changedIn": "work-step6",
     "reason": "ADR 0330 第 6 步：工具说明加上 Mac 上 Chrome 的走法和三条结果提示"
   },
+  "tool-result.browser-mail-refused": {
+    "sha256": "e1bbb33c42bac4017e3932dae3c9496b82aeb7f672f3b7cccb51383c28882d54",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
+  },
   "tool-result.browser-no-page": {
     "sha256": "965e09677b87a9d0e89b999f8868c6217ad90121a8edcd5af4aac7cf41ab7662",
     "changedIn": "浏览器工具",
@@ -1528,6 +1548,16 @@
     "sha256": "def9aa2d6934585a7262471cd29031968d659c59995cb5c28e5ab21c5d581173",
     "changedIn": "浏览器工具",
     "reason": "新增浏览器工具的定义和结果文字"
+  },
+  "tool-result.browser-secret-on-page": {
+    "sha256": "74ac6e71e30d5bc1f80add92b5c6e199d7bc923889828a0ae51e344d0a077088",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
+  },
+  "tool-result.browser-sign-up-sent": {
+    "sha256": "a92cce552c95ba7c1e1bae5668dfae51dafed96e8bee7ff18e49c7bc309653d7",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "tool-result.browser-signed-in-from-app": {
     "sha256": "ed4cd44224ee304ede4b666083012b2a67176662c0ee8c89427069a2ff1c2d75",
@@ -1765,14 +1795,14 @@
     "reason": "W-15：去掉行话，说清什么时候调用、inputRef 只能选列出的取值；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线"
   },
   "tools.browser": {
-    "sha256": "8413073318c890a441307e54dbadc432bf0b3adb1bb2878977a54718f2ef2327",
-    "changedIn": "ADR 0383",
-    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+    "sha256": "0c279b8e7f31344bf65c7d56ae5129121640732709ac1307b91d11f49c2233db",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "tools.browser.action": {
-    "sha256": "e99f335f2b7799960418267e06c2d1ae84c84b4d18eced32b23701481597dc04",
-    "changedIn": "ADR 0383",
-    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+    "sha256": "d8bd28046ed9e84ff0f37fbfc2818753407c6e4329180520561cef5874e75ed1",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "tools.browser.card": {
     "sha256": "593d7dabbb28128e2687f87aa358956f0a3944efe9356b88dc5f7ca6bb39bad0",
@@ -1785,9 +1815,9 @@
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
   "tools.browser.fields": {
-    "sha256": "c1566c8ca05a29f5cc337119e277c04dd0acefda2132cdc46543f7c010cacfd4",
-    "changedIn": "ADR 0330",
-    "reason": "ADR 0330 第 5 步：保险箱里没有的网站，接手卡上可以让你在手机上输入账号密码，直接填进云端浏览器"
+    "sha256": "396bf0f5b70e59490dbb6373458bfa33d3a4a0379ac1fdedd23ce0ad4613e974",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "tools.browser.file": {
     "sha256": "9145184463b83d3fa20b30119b3f0f98e1f4fc95c341547e95e1956a88b6062f",
@@ -1809,15 +1839,25 @@
     "changedIn": "浏览器工具",
     "reason": "新增浏览器工具的定义和结果文字"
   },
+  "tools.browser.mail": {
+    "sha256": "215fe3a395c2e20544225089766d457705978d428ca20c2e25dc3549262267a8",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
+  },
+  "tools.browser.number": {
+    "sha256": "aa527e0b2beb67a94a5226803dae402d9f31795a5632eaa1d9ead18fdbcba2c4",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
+  },
   "tools.browser.offset": {
     "sha256": "2bdf7c8fc2f4ac889594aeb93fa1e36ec2314b9ab8c6e4e6c4c8c76cac8bfd6a",
     "changedIn": "事故 I-261220-qou7",
     "reason": "事故 I-261220-qou7：长网页只给前两万字、后面读不到；现在 read 用 offset 接着读，和 web_fetch 的写法一样"
   },
   "tools.browser.profile": {
-    "sha256": "9cfdad1b61b4e56f0c039fdffea40c6ea12e788620e53f87c46803e04b22642f",
-    "changedIn": "事故 I-261222-2kpb",
-    "reason": "事故 I-261222-2kpb 第 2 次：“手机上能看到实时画面”以前只写在请用户接手的条件里，打开失败时用不上；改成写在两个浏览器的说明里，任何时候都成立"
+    "sha256": "dcbf7dbbefadd3033b3e084207f7d714fbce388b2ece05fe7fd2958c13fb48d2",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "tools.browser.purpose": {
     "sha256": "049bd7057669d8d2ff8b576ee826ec28fb0b93120fc4b5d1cea24e49586fb88a",
@@ -1838,6 +1878,11 @@
     "sha256": "4483fe952475bec8f97854e774f79f2afba4cd3bf54b5401527291a059f1040b",
     "changedIn": "ADR 0288",
     "reason": "保险箱第三步：浏览器用保险箱登录（刷一次脸，密码和两步验证码一起填），以及推送到 iPhone 请主人输入验证码"
+  },
+  "tools.browser.terms": {
+    "sha256": "757fd497f65854613398efd5be09cc3268f1736c5ee62db69359883868cac635",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "tools.browser.text": {
     "sha256": "f0e2ec1e37f66d4338c76132a69451e9da2dc1539c5124378055f8e9eb687dd8",

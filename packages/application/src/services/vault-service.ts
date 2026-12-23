@@ -345,6 +345,11 @@ export class VaultService {
     return this.#openRequest({ ...asked, origin, items: chosen, newLogin: null });
   }
 
+  newLoginId(input: VaultScope & { readonly origin: string; readonly username: string }): string {
+    const { ownerId, agentId, origin, username } = input;
+    return `vi_${this.#options.crypto.digest(JSON.stringify([ownerId, agentId, origin, username]), 16)}`;
+  }
+
   async requestNewLogin(
     input: VaultScope & {
       readonly runId: string | null;
@@ -369,8 +374,7 @@ export class VaultService {
     if (maximumLength !== null && (!Number.isSafeInteger(maximumLength) || maximumLength < 1))
       invalid();
     const asked = this.#asked(input);
-    const { ownerId, agentId } = asked.scope;
-    const id = `vi_${this.#options.crypto.digest(JSON.stringify([ownerId, agentId, origin, username]), 16)}`;
+    const id = this.newLoginId({ ...asked.scope, origin, username });
     const kept = (await this.#options.store.listItems(asked.scope)).find((item) => item.id === id);
     if (kept && !kept.origins.includes(origin))
       throw new VaultError(VAULT_ERROR_CODES.ORIGIN_NOT_ALLOWED, 403);

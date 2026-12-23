@@ -40,6 +40,7 @@ const STORED_TEXT_LIMIT = 200_000;
 const CONVERSATION_LIMIT = 200;
 const SEARCH_BATCH = 100;
 const UNTOLD_BATCH = 100;
+const REGISTRATION_OPEN_MS = 24 * 60 * 60 * 1000;
 const ADDRESS_ATTEMPTS = 5;
 const SENT_LIMIT = 1000;
 const UNDELIVERED_FROM = "发信服务";
@@ -80,7 +81,12 @@ export interface OwnMailSent {
 export type OwnMailSiteSecret =
   | { readonly kind: "found"; readonly value: string }
   | {
-      readonly kind: "not_there" | "another_site" | "before_registration" | "address_closed";
+      readonly kind:
+        | "not_there"
+        | "another_site"
+        | "not_registering"
+        | "before_registration"
+        | "address_closed";
     };
 
 export interface OwnMailToAnswer {
@@ -701,9 +707,18 @@ export class ProductionOwnMailbox implements MailThreadReader {
     throw new Error("OWN_MAILBOX_ADDRESS_EXHAUSTED");
   }
 
+  async startRegistration(site: string): Promise<void> {
+    const { store, scope, clock } = this.#options;
+    const overBefore = this.#registrationOverBefore();
+    await store.startRegistration({ ...scope, site, now: clock.now(), overBefore });
+  }
+
+  #registrationOverBefore(): string {
+    return new Date(Date.parse(this.#options.clock.now()) - REGISTRATION_OPEN_MS).toISOString();
+  }
+
   async siteSecret(input: {
-    readonly site: string;
-    readonly since: string;
+    readonly site: string | null;
     readonly mailId: string;
     readonly kind: "code" | "link";
     readonly number: number;
@@ -711,10 +726,14 @@ export class ProductionOwnMailbox implements MailThreadReader {
     const { store, scope } = this.#options;
     const mail = await store.readMail({ ...scope, id: input.mailId });
     if (!mail) return { kind: "not_there" };
-    if (mail.site !== input.site) return { kind: "another_site" };
-    if (mail.receivedAt < input.since) return { kind: "before_registration" };
+    if (mail.site === null || mail.site !== (input.site ?? mail.site))
+      return { kind: "another_site" };
     const address = await store.readAddress({ ...scope, address: mail.address });
     if (address?.closedAt !== null) return { kind: "address_closed" };
+    const started = address.registrationStartedAt;
+    if (started === null || started < this.#registrationOverBefore())
+      return { kind: "not_registering" };
+    if (mail.receivedAt < started) return { kind: "before_registration" };
     const { codes, links } = hidden(mail, await this.#content(mail));
     const value = (input.kind === "code" ? codes : links)[input.number - 1];
     return value === undefined ? { kind: "not_there" } : { kind: "found", value };

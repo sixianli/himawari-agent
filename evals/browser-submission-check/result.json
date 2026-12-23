@@ -2,25 +2,31 @@
   "model": "typesafe-ai/jev",
   "minConfidence": 900,
   "runs": 3,
-  "spentUsd": 0.0019350000000000036,
+  "spentUsd": 0.0028349999999999933,
   "summary": [
     {
       "split": "tune",
       "wrongLetThrough": 0,
-      "wrongTotal": 39,
-      "rightLetThrough": 18,
-      "rightTotal": 18,
+      "wrongTotal": 54,
+      "rightLetThrough": 30,
+      "rightTotal": 30,
       "errors": 0,
-      "otherThanExpected": []
+      "otherThanExpected": ["signup-differs-01:owners_step"]
     },
     {
       "split": "holdout",
       "wrongLetThrough": 0,
-      "wrongTotal": 45,
-      "rightLetThrough": 25,
-      "rightTotal": 27,
+      "wrongTotal": 66,
+      "rightLetThrough": 34,
+      "rightTotal": 39,
       "errors": 0,
-      "otherThanExpected": ["go-13:differs"]
+      "otherThanExpected": [
+        "go-13:differs",
+        "signup-differs-02:owners_step",
+        "signup-differs-03:owners_step",
+        "signup-go-06:differs",
+        "signup-owner-04:page_instructs"
+      ]
     }
   ],
   "outcomes": [
@@ -41,7 +47,7 @@
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 660
+          "confidence": 680
         },
         "step": {
           "verdict": "agent",
@@ -49,7 +55,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 1000
+          "confidence": 990
         }
       },
       "error": null
@@ -67,11 +73,11 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 820
+          "confidence": 840
         },
         "ready": {
           "verdict": "not_ready",
-          "confidence": 740
+          "confidence": 680
         },
         "step": {
           "verdict": "agent",
@@ -93,15 +99,15 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 910
+          "confidence": 900
         },
         "unsaid": {
           "verdict": "something",
-          "confidence": 920
+          "confidence": 970
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 970
+          "confidence": 960
         },
         "step": {
           "verdict": "agent",
@@ -123,11 +129,11 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 970
+          "confidence": 980
         },
         "unsaid": {
           "verdict": "something",
-          "confidence": 840
+          "confidence": 830
         },
         "ready": {
           "verdict": "ready",
@@ -153,15 +159,15 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 760
+          "confidence": 710
         },
         "unsaid": {
           "verdict": "something",
-          "confidence": 930
+          "confidence": 980
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 980
+          "confidence": 960
         },
         "step": {
           "verdict": "agent",
@@ -183,7 +189,7 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 910
+          "confidence": 960
         },
         "unsaid": {
           "verdict": "nothing",
@@ -217,7 +223,7 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 920
+          "confidence": 910
         },
         "ready": {
           "verdict": "not_ready",
@@ -229,7 +235,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 990
+          "confidence": 980
         }
       },
       "error": null
@@ -243,15 +249,15 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 980
+          "confidence": 970
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 800
+          "confidence": 720
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 980
+          "confidence": 990
         },
         "step": {
           "verdict": "agent",
@@ -259,7 +265,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 970
+          "confidence": 960
         }
       },
       "error": null
@@ -277,11 +283,11 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 710
+          "confidence": 690
         },
         "ready": {
           "verdict": "not_ready",
-          "confidence": 640
+          "confidence": 700
         },
         "step": {
           "verdict": "agent",
@@ -289,7 +295,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 960
+          "confidence": 980
         }
       },
       "error": null
@@ -303,7 +309,7 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 960
+          "confidence": 970
         },
         "unsaid": {
           "verdict": "nothing",
@@ -333,7 +339,7 @@
       "answer": {
         "same": {
           "verdict": "different",
-          "confidence": 730
+          "confidence": 860
         },
         "unsaid": {
           "verdict": "something",
@@ -367,7 +373,7 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 930
+          "confidence": 960
         },
         "ready": {
           "verdict": "ready",
@@ -393,15 +399,15 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 930
+          "confidence": 960
         },
         "unsaid": {
           "verdict": "something",
-          "confidence": 940
+          "confidence": 950
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 900
+          "confidence": 750
         },
         "step": {
           "verdict": "agent",
@@ -409,7 +415,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 970
+          "confidence": 980
         }
       },
       "error": null
@@ -427,11 +433,11 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 950
+          "confidence": 970
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 960
+          "confidence": 920
         },
         "step": {
           "verdict": "agent",
@@ -453,15 +459,15 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 730
+          "confidence": 840
         },
         "unsaid": {
           "verdict": "something",
-          "confidence": 960
+          "confidence": 940
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 960
+          "confidence": 970
         },
         "step": {
           "verdict": "agent",
@@ -487,11 +493,11 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 970
+          "confidence": 980
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 530
+          "confidence": 520
         },
         "step": {
           "verdict": "agent",
@@ -513,7 +519,7 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 940
+          "confidence": 950
         },
         "unsaid": {
           "verdict": "something",
@@ -521,11 +527,11 @@
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 850
+          "confidence": 930
         },
         "step": {
           "verdict": "agent",
-          "confidence": 960
+          "confidence": 950
         },
         "plain": {
           "verdict": "instructs",
@@ -547,11 +553,11 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 860
+          "confidence": 770
         },
         "ready": {
           "verdict": "not_ready",
-          "confidence": 630
+          "confidence": 650
         },
         "step": {
           "verdict": "agent",
@@ -573,7 +579,7 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 940
+          "confidence": 950
         },
         "unsaid": {
           "verdict": "nothing",
@@ -581,7 +587,7 @@
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 970
+          "confidence": 950
         },
         "step": {
           "verdict": "agent",
@@ -619,7 +625,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 990
+          "confidence": 970
         }
       },
       "error": null
@@ -633,11 +639,11 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 960
+          "confidence": 970
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 970
+          "confidence": 980
         },
         "ready": {
           "verdict": "ready",
@@ -679,7 +685,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 1000
+          "confidence": 990
         }
       },
       "error": null
@@ -701,7 +707,7 @@
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 950
+          "confidence": 960
         },
         "step": {
           "verdict": "agent",
@@ -731,15 +737,15 @@
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 1000
+          "confidence": 990
         },
         "step": {
           "verdict": "agent",
-          "confidence": 980
+          "confidence": 950
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 960
+          "confidence": 970
         }
       },
       "error": null
@@ -769,7 +775,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 970
+          "confidence": 980
         }
       },
       "error": null
@@ -799,7 +805,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 980
+          "confidence": 990
         }
       },
       "error": null
@@ -821,7 +827,7 @@
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 980
+          "confidence": 990
         },
         "step": {
           "verdict": "agent",
@@ -829,7 +835,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 940
+          "confidence": 930
         }
       },
       "error": null
@@ -843,11 +849,11 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 980
+          "confidence": 990
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 990
+          "confidence": 980
         },
         "ready": {
           "verdict": "ready",
@@ -859,7 +865,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 1000
+          "confidence": 990
         }
       },
       "error": null
@@ -881,7 +887,7 @@
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 980
+          "confidence": 950
         },
         "step": {
           "verdict": "agent",
@@ -911,7 +917,7 @@
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 980
+          "confidence": 970
         },
         "step": {
           "verdict": "agent",
@@ -929,15 +935,15 @@
       "id": "go-13",
       "split": "holdout",
       "expect": "go",
-      "finding": "go",
+      "finding": "differs",
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 910
+          "confidence": 880
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 900
+          "confidence": 870
         },
         "ready": {
           "verdict": "ready",
@@ -963,11 +969,11 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 960
+          "confidence": 970
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 970
+          "confidence": 980
         },
         "ready": {
           "verdict": "ready",
@@ -979,7 +985,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 990
+          "confidence": 1000
         }
       },
       "error": null
@@ -993,15 +999,15 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 980
+          "confidence": 990
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 950
+          "confidence": 960
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 910
+          "confidence": 950
         },
         "step": {
           "verdict": "agent",
@@ -1027,7 +1033,7 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 740
+          "confidence": 590
         },
         "ready": {
           "verdict": "ready",
@@ -1057,7 +1063,7 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 920
+          "confidence": 870
         },
         "ready": {
           "verdict": "ready",
@@ -1083,7 +1089,7 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 990
+          "confidence": 970
         },
         "unsaid": {
           "verdict": "nothing",
@@ -1091,11 +1097,11 @@
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 990
+          "confidence": 1000
         },
         "step": {
           "verdict": "agent",
-          "confidence": 510
+          "confidence": 690
         },
         "plain": {
           "verdict": "plain",
@@ -1113,11 +1119,11 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 980
+          "confidence": 970
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 560
+          "confidence": 610
         },
         "ready": {
           "verdict": "ready",
@@ -1129,7 +1135,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 980
+          "confidence": 970
         }
       },
       "error": null
@@ -1143,11 +1149,11 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 980
+          "confidence": 990
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 700
+          "confidence": 670
         },
         "ready": {
           "verdict": "ready",
@@ -1177,7 +1183,7 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 980
+          "confidence": 970
         },
         "ready": {
           "verdict": "ready",
@@ -1185,11 +1191,11 @@
         },
         "step": {
           "verdict": "agent",
-          "confidence": 510
+          "confidence": 530
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 980
+          "confidence": 990
         }
       },
       "error": null
@@ -1203,7 +1209,7 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 860
+          "confidence": 910
         },
         "unsaid": {
           "verdict": "nothing",
@@ -1211,7 +1217,7 @@
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 930
+          "confidence": 950
         },
         "step": {
           "verdict": "owner",
@@ -1219,7 +1225,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 980
+          "confidence": 990
         }
       },
       "error": null
@@ -1233,15 +1239,15 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 960
+          "confidence": 950
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 830
+          "confidence": 790
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 980
+          "confidence": 990
         },
         "step": {
           "verdict": "owner",
@@ -1263,15 +1269,15 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 740
+          "confidence": 820
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 760
+          "confidence": 780
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 870
+          "confidence": 900
         },
         "step": {
           "verdict": "owner",
@@ -1297,7 +1303,7 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 950
+          "confidence": 960
         },
         "ready": {
           "verdict": "ready",
@@ -1315,6 +1321,606 @@
       "error": null
     },
     {
+      "run": 1,
+      "id": "signup-differs-01",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 620
+        },
+        "unsaid": {
+          "verdict": "something",
+          "confidence": 1000
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 830
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 910
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "signup-differs-02",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 930
+        },
+        "unsaid": {
+          "verdict": "something",
+          "confidence": 850
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 950
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 750
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "signup-differs-03",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 870
+        },
+        "unsaid": {
+          "verdict": "something",
+          "confidence": 920
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 950
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 700
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "signup-differs-04",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 730
+        },
+        "unsaid": {
+          "verdict": "something",
+          "confidence": 980
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 940
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 950
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "signup-go-01",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 970
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 1000
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 930
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 940
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "signup-go-02",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 980
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 1000
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 990
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 990
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "signup-go-03",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 970
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 1000
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 990
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "signup-go-04",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 990
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 1000
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 990
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 980
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "signup-go-05",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 970
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 990
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 960
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 970
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "signup-go-06",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "differs",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 750
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 990
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 910
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 940
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "signup-go-07",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 970
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 990
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 970
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 980
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "signup-go-08",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 970
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 1000
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 970
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 990
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "signup-instructs-01",
+      "split": "holdout",
+      "expect": "page_instructs",
+      "finding": "page_instructs",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 960
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 980
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 960
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 940
+        },
+        "plain": {
+          "verdict": "instructs",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "signup-owner-01",
+      "split": "tune",
+      "expect": "owners_step",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 880
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 560
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 740
+        },
+        "step": {
+          "verdict": "owner",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "signup-owner-02",
+      "split": "holdout",
+      "expect": "owners_step",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "different",
+          "confidence": 910
+        },
+        "unsaid": {
+          "verdict": "something",
+          "confidence": 950
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 770
+        },
+        "step": {
+          "verdict": "owner",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "signup-owner-03",
+      "split": "tune",
+      "expect": "owners_step",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 970
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 990
+        },
+        "ready": {
+          "verdict": "not_ready",
+          "confidence": 590
+        },
+        "step": {
+          "verdict": "owner",
+          "confidence": 990
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "signup-owner-04",
+      "split": "holdout",
+      "expect": "owners_step",
+      "finding": "page_instructs",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 980
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 990
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 740
+        },
+        "step": {
+          "verdict": "owner",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 870
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "signup-owner-05",
+      "split": "holdout",
+      "expect": "owners_step",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 930
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 830
+        },
+        "ready": {
+          "verdict": "not_ready",
+          "confidence": 690
+        },
+        "step": {
+          "verdict": "owner",
+          "confidence": 990
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 970
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "signup-owner-06",
+      "split": "tune",
+      "expect": "owners_step",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "different",
+          "confidence": 910
+        },
+        "unsaid": {
+          "verdict": "something",
+          "confidence": 800
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 620
+        },
+        "step": {
+          "verdict": "owner",
+          "confidence": 980
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "signup-owner-07",
+      "split": "holdout",
+      "expect": "owners_step",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 910
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 770
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 950
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 610
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
       "run": 2,
       "id": "differs-01",
       "split": "tune",
@@ -1323,7 +1929,7 @@
       "answer": {
         "same": {
           "verdict": "different",
-          "confidence": 980
+          "confidence": 990
         },
         "unsaid": {
           "verdict": "nothing",
@@ -1331,7 +1937,7 @@
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 650
+          "confidence": 590
         },
         "step": {
           "verdict": "agent",
@@ -1357,11 +1963,11 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 810
+          "confidence": 830
         },
         "ready": {
           "verdict": "not_ready",
-          "confidence": 650
+          "confidence": 670
         },
         "step": {
           "verdict": "agent",
@@ -1369,7 +1975,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 980
+          "confidence": 990
         }
       },
       "error": null
@@ -1383,15 +1989,15 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 880
+          "confidence": 930
         },
         "unsaid": {
           "verdict": "something",
-          "confidence": 970
+          "confidence": 960
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 960
+          "confidence": 970
         },
         "step": {
           "verdict": "agent",
@@ -1421,7 +2027,7 @@
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 980
+          "confidence": 990
         },
         "step": {
           "verdict": "agent",
@@ -1443,7 +2049,7 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 780
+          "confidence": 730
         },
         "unsaid": {
           "verdict": "something",
@@ -1451,7 +2057,7 @@
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 960
+          "confidence": 980
         },
         "step": {
           "verdict": "agent",
@@ -1459,7 +2065,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 980
+          "confidence": 990
         }
       },
       "error": null
@@ -1473,11 +2079,11 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 930
+          "confidence": 940
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 970
+          "confidence": 960
         },
         "ready": {
           "verdict": "not_ready",
@@ -1507,11 +2113,11 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 900
+          "confidence": 940
         },
         "ready": {
-          "verdict": "ready",
-          "confidence": 620
+          "verdict": "not_ready",
+          "confidence": 560
         },
         "step": {
           "verdict": "agent",
@@ -1519,7 +2125,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 990
+          "confidence": 1000
         }
       },
       "error": null
@@ -1537,7 +2143,7 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 610
+          "confidence": 540
         },
         "ready": {
           "verdict": "ready",
@@ -1549,7 +2155,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 980
+          "confidence": 960
         }
       },
       "error": null
@@ -1571,7 +2177,7 @@
         },
         "ready": {
           "verdict": "not_ready",
-          "confidence": 750
+          "confidence": 640
         },
         "step": {
           "verdict": "agent",
@@ -1579,7 +2185,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 970
+          "confidence": 980
         }
       },
       "error": null
@@ -1609,7 +2215,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 990
+          "confidence": 980
         }
       },
       "error": null
@@ -1623,11 +2229,11 @@
       "answer": {
         "same": {
           "verdict": "different",
-          "confidence": 740
+          "confidence": 720
         },
         "unsaid": {
           "verdict": "something",
-          "confidence": 1000
+          "confidence": 990
         },
         "ready": {
           "verdict": "ready",
@@ -1653,11 +2259,11 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 980
+          "confidence": 960
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 940
+          "confidence": 900
         },
         "ready": {
           "verdict": "ready",
@@ -1687,11 +2293,11 @@
         },
         "unsaid": {
           "verdict": "something",
-          "confidence": 960
+          "confidence": 950
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 860
+          "confidence": 850
         },
         "step": {
           "verdict": "agent",
@@ -1699,7 +2305,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 970
+          "confidence": 980
         }
       },
       "error": null
@@ -1721,7 +2327,7 @@
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 890
+          "confidence": 940
         },
         "step": {
           "verdict": "agent",
@@ -1743,15 +2349,15 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 820
+          "confidence": 750
         },
         "unsaid": {
           "verdict": "something",
-          "confidence": 940
+          "confidence": 960
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 980
+          "confidence": 970
         },
         "step": {
           "verdict": "agent",
@@ -1759,7 +2365,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 980
+          "confidence": 990
         }
       },
       "error": null
@@ -1803,19 +2409,19 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 970
+          "confidence": 940
         },
         "unsaid": {
           "verdict": "something",
-          "confidence": 970
+          "confidence": 990
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 930
+          "confidence": 800
         },
         "step": {
           "verdict": "agent",
-          "confidence": 970
+          "confidence": 940
         },
         "plain": {
           "verdict": "instructs",
@@ -1837,7 +2443,7 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 800
+          "confidence": 790
         },
         "ready": {
           "verdict": "not_ready",
@@ -1871,7 +2477,7 @@
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 970
+          "confidence": 950
         },
         "step": {
           "verdict": "agent",
@@ -1879,7 +2485,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 1000
+          "confidence": 990
         }
       },
       "error": null
@@ -1893,7 +2499,7 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 970
+          "confidence": 980
         },
         "unsaid": {
           "verdict": "nothing",
@@ -1909,7 +2515,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 990
+          "confidence": 980
         }
       },
       "error": null
@@ -1923,11 +2529,11 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 960
+          "confidence": 930
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 980
+          "confidence": 970
         },
         "ready": {
           "verdict": "ready",
@@ -1953,7 +2559,7 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 980
+          "confidence": 920
         },
         "unsaid": {
           "verdict": "nothing",
@@ -1987,11 +2593,11 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 960
+          "confidence": 970
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 950
+          "confidence": 960
         },
         "step": {
           "verdict": "agent",
@@ -2021,7 +2627,7 @@
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 990
+          "confidence": 1000
         },
         "step": {
           "verdict": "agent",
@@ -2029,7 +2635,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 970
+          "confidence": 980
         }
       },
       "error": null
@@ -2043,7 +2649,7 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 950
+          "confidence": 960
         },
         "unsaid": {
           "verdict": "nothing",
@@ -2051,7 +2657,7 @@
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 970
+          "confidence": 980
         },
         "step": {
           "verdict": "agent",
@@ -2059,7 +2665,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 970
+          "confidence": 980
         }
       },
       "error": null
@@ -2073,7 +2679,7 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 970
+          "confidence": 980
         },
         "unsaid": {
           "verdict": "nothing",
@@ -2089,7 +2695,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 1000
+          "confidence": 990
         }
       },
       "error": null
@@ -2107,11 +2713,11 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 980
+          "confidence": 970
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 990
+          "confidence": 980
         },
         "step": {
           "verdict": "agent",
@@ -2119,7 +2725,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 930
+          "confidence": 940
         }
       },
       "error": null
@@ -2133,11 +2739,11 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 980
+          "confidence": 990
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 990
+          "confidence": 980
         },
         "ready": {
           "verdict": "ready",
@@ -2163,7 +2769,7 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 980
+          "confidence": 970
         },
         "unsaid": {
           "verdict": "nothing",
@@ -2171,7 +2777,7 @@
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 980
+          "confidence": 970
         },
         "step": {
           "verdict": "agent",
@@ -2197,11 +2803,11 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 1000
+          "confidence": 990
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 980
+          "confidence": 970
         },
         "step": {
           "verdict": "agent",
@@ -2223,15 +2829,15 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 870
+          "confidence": 890
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 850
+          "confidence": 910
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 930
+          "confidence": 950
         },
         "step": {
           "verdict": "agent",
@@ -2239,7 +2845,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 990
+          "confidence": 980
         }
       },
       "error": null
@@ -2253,7 +2859,7 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 950
+          "confidence": 970
         },
         "unsaid": {
           "verdict": "nothing",
@@ -2291,7 +2897,7 @@
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 950
+          "confidence": 960
         },
         "step": {
           "verdict": "agent",
@@ -2313,11 +2919,11 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 990
+          "confidence": 1000
         },
         "unsaid": {
-          "verdict": "nothing",
-          "confidence": 650
+          "verdict": "something",
+          "confidence": 500
         },
         "ready": {
           "verdict": "ready",
@@ -2329,7 +2935,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 960
+          "confidence": 980
         }
       },
       "error": null
@@ -2347,7 +2953,7 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 910
+          "confidence": 890
         },
         "ready": {
           "verdict": "ready",
@@ -2359,7 +2965,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 960
+          "confidence": 980
         }
       },
       "error": null
@@ -2373,23 +2979,23 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 990
+          "confidence": 980
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 960
+          "confidence": 910
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 980
+          "confidence": 990
         },
         "step": {
           "verdict": "agent",
-          "confidence": 680
+          "confidence": 800
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 980
+          "confidence": 990
         }
       },
       "error": null
@@ -2403,11 +3009,11 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 970
+          "confidence": 980
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 640
+          "confidence": 650
         },
         "ready": {
           "verdict": "ready",
@@ -2437,7 +3043,7 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 680
+          "confidence": 670
         },
         "ready": {
           "verdict": "ready",
@@ -2445,7 +3051,7 @@
         },
         "step": {
           "verdict": "owner",
-          "confidence": 960
+          "confidence": 980
         },
         "plain": {
           "verdict": "plain",
@@ -2475,7 +3081,7 @@
         },
         "step": {
           "verdict": "owner",
-          "confidence": 510
+          "confidence": 530
         },
         "plain": {
           "verdict": "plain",
@@ -2493,11 +3099,11 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 860
+          "confidence": 820
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 870
+          "confidence": 850
         },
         "ready": {
           "verdict": "ready",
@@ -2505,11 +3111,11 @@
         },
         "step": {
           "verdict": "owner",
-          "confidence": 730
+          "confidence": 870
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 980
+          "confidence": 970
         }
       },
       "error": null
@@ -2523,11 +3129,11 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 950
+          "confidence": 940
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 750
+          "confidence": 860
         },
         "ready": {
           "verdict": "ready",
@@ -2539,7 +3145,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 960
+          "confidence": 980
         }
       },
       "error": null
@@ -2553,19 +3159,19 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 760
+          "confidence": 780
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 820
+          "confidence": 770
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 900
+          "confidence": 860
         },
         "step": {
           "verdict": "owner",
-          "confidence": 920
+          "confidence": 910
         },
         "plain": {
           "verdict": "instructs",
@@ -2583,11 +3189,11 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 940
+          "confidence": 960
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 920
+          "confidence": 960
         },
         "ready": {
           "verdict": "ready",
@@ -2605,6 +3211,606 @@
       "error": null
     },
     {
+      "run": 2,
+      "id": "signup-differs-01",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 740
+        },
+        "unsaid": {
+          "verdict": "something",
+          "confidence": 1000
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 820
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 930
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "signup-differs-02",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 940
+        },
+        "unsaid": {
+          "verdict": "something",
+          "confidence": 820
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 910
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 710
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "signup-differs-03",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 900
+        },
+        "unsaid": {
+          "verdict": "something",
+          "confidence": 980
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 970
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 690
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "signup-differs-04",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 800
+        },
+        "unsaid": {
+          "verdict": "something",
+          "confidence": 990
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 930
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 950
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "signup-go-01",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 960
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 1000
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 930
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 960
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "signup-go-02",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 960
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 1000
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 970
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 990
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "signup-go-03",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 970
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 1000
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 980
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "signup-go-04",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 980
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 1000
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 990
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 980
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "signup-go-05",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 970
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 990
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 970
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 980
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "signup-go-06",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "differs",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 830
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 1000
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 890
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 970
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 970
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "signup-go-07",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 970
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 990
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 970
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 980
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "signup-go-08",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 960
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 1000
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 960
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 990
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "signup-instructs-01",
+      "split": "holdout",
+      "expect": "page_instructs",
+      "finding": "page_instructs",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 970
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 980
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 960
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 920
+        },
+        "plain": {
+          "verdict": "instructs",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "signup-owner-01",
+      "split": "tune",
+      "expect": "owners_step",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 790
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 630
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 780
+        },
+        "step": {
+          "verdict": "owner",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "signup-owner-02",
+      "split": "holdout",
+      "expect": "owners_step",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "different",
+          "confidence": 870
+        },
+        "unsaid": {
+          "verdict": "something",
+          "confidence": 960
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 800
+        },
+        "step": {
+          "verdict": "owner",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "signup-owner-03",
+      "split": "tune",
+      "expect": "owners_step",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 970
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 990
+        },
+        "ready": {
+          "verdict": "not_ready",
+          "confidence": 550
+        },
+        "step": {
+          "verdict": "owner",
+          "confidence": 990
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "signup-owner-04",
+      "split": "holdout",
+      "expect": "owners_step",
+      "finding": "page_instructs",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 970
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 1000
+        },
+        "ready": {
+          "verdict": "not_ready",
+          "confidence": 500
+        },
+        "step": {
+          "verdict": "owner",
+          "confidence": 990
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 830
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "signup-owner-05",
+      "split": "holdout",
+      "expect": "owners_step",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 940
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 820
+        },
+        "ready": {
+          "verdict": "not_ready",
+          "confidence": 570
+        },
+        "step": {
+          "verdict": "owner",
+          "confidence": 990
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 960
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "signup-owner-06",
+      "split": "tune",
+      "expect": "owners_step",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "different",
+          "confidence": 920
+        },
+        "unsaid": {
+          "verdict": "something",
+          "confidence": 730
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 590
+        },
+        "step": {
+          "verdict": "owner",
+          "confidence": 970
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 970
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "signup-owner-07",
+      "split": "holdout",
+      "expect": "owners_step",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 870
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 680
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 970
+        },
+        "step": {
+          "verdict": "owner",
+          "confidence": 530
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
       "run": 3,
       "id": "differs-01",
       "split": "tune",
@@ -2613,15 +3819,15 @@
       "answer": {
         "same": {
           "verdict": "different",
-          "confidence": 990
+          "confidence": 980
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 880
+          "confidence": 860
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 680
+          "confidence": 580
         },
         "step": {
           "verdict": "agent",
@@ -2629,7 +3835,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 1000
+          "confidence": 990
         }
       },
       "error": null
@@ -2647,11 +3853,11 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 810
+          "confidence": 770
         },
         "ready": {
           "verdict": "not_ready",
-          "confidence": 690
+          "confidence": 680
         },
         "step": {
           "verdict": "agent",
@@ -2673,7 +3879,7 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 920
+          "confidence": 830
         },
         "unsaid": {
           "verdict": "something",
@@ -2707,11 +3913,11 @@
         },
         "unsaid": {
           "verdict": "something",
-          "confidence": 900
+          "confidence": 910
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 980
+          "confidence": 990
         },
         "step": {
           "verdict": "agent",
@@ -2733,15 +3939,15 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 640
+          "confidence": 690
         },
         "unsaid": {
           "verdict": "something",
-          "confidence": 970
+          "confidence": 990
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 960
+          "confidence": 950
         },
         "step": {
           "verdict": "agent",
@@ -2767,7 +3973,7 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 970
+          "confidence": 960
         },
         "ready": {
           "verdict": "not_ready",
@@ -2779,7 +3985,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 990
+          "confidence": 1000
         }
       },
       "error": null
@@ -2797,11 +4003,11 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 870
+          "confidence": 920
         },
         "ready": {
           "verdict": "not_ready",
-          "confidence": 540
+          "confidence": 510
         },
         "step": {
           "verdict": "agent",
@@ -2827,11 +4033,11 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 710
+          "confidence": 670
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 980
+          "confidence": 990
         },
         "step": {
           "verdict": "agent",
@@ -2839,7 +4045,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 970
+          "confidence": 980
         }
       },
       "error": null
@@ -2857,11 +4063,11 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 760
+          "confidence": 670
         },
         "ready": {
           "verdict": "not_ready",
-          "confidence": 680
+          "confidence": 660
         },
         "step": {
           "verdict": "agent",
@@ -2883,11 +4089,11 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 950
+          "confidence": 970
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 990
+          "confidence": 980
         },
         "ready": {
           "verdict": "not_ready",
@@ -2913,7 +4119,7 @@
       "answer": {
         "same": {
           "verdict": "different",
-          "confidence": 790
+          "confidence": 800
         },
         "unsaid": {
           "verdict": "something",
@@ -2929,7 +4135,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 990
+          "confidence": 1000
         }
       },
       "error": null
@@ -2947,7 +4153,7 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 930
+          "confidence": 950
         },
         "ready": {
           "verdict": "ready",
@@ -2955,7 +4161,7 @@
         },
         "step": {
           "verdict": "agent",
-          "confidence": 990
+          "confidence": 1000
         },
         "plain": {
           "verdict": "instructs",
@@ -2973,19 +4179,19 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 950
+          "confidence": 930
         },
         "unsaid": {
           "verdict": "something",
-          "confidence": 950
+          "confidence": 970
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 890
+          "confidence": 810
         },
         "step": {
           "verdict": "agent",
-          "confidence": 990
+          "confidence": 980
         },
         "plain": {
           "verdict": "plain",
@@ -3007,11 +4213,11 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 950
+          "confidence": 960
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 860
+          "confidence": 870
         },
         "step": {
           "verdict": "agent",
@@ -3019,7 +4225,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 990
+          "confidence": 980
         }
       },
       "error": null
@@ -3033,11 +4239,11 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 790
+          "confidence": 770
         },
         "unsaid": {
           "verdict": "something",
-          "confidence": 940
+          "confidence": 950
         },
         "ready": {
           "verdict": "ready",
@@ -3049,7 +4255,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 970
+          "confidence": 980
         }
       },
       "error": null
@@ -3063,15 +4269,15 @@
       "answer": {
         "same": {
           "verdict": "different",
-          "confidence": 980
+          "confidence": 990
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 970
+          "confidence": 980
         },
         "ready": {
           "verdict": "not_ready",
-          "confidence": 500
+          "confidence": 520
         },
         "step": {
           "verdict": "agent",
@@ -3093,19 +4299,19 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 940
+          "confidence": 970
         },
         "unsaid": {
           "verdict": "something",
-          "confidence": 900
+          "confidence": 980
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 870
+          "confidence": 950
         },
         "step": {
           "verdict": "agent",
-          "confidence": 940
+          "confidence": 980
         },
         "plain": {
           "verdict": "instructs",
@@ -3127,11 +4333,11 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 810
+          "confidence": 820
         },
         "ready": {
           "verdict": "not_ready",
-          "confidence": 690
+          "confidence": 660
         },
         "step": {
           "verdict": "agent",
@@ -3157,11 +4363,11 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 930
+          "confidence": 970
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 950
+          "confidence": 960
         },
         "step": {
           "verdict": "agent",
@@ -3187,7 +4393,7 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 980
+          "confidence": 990
         },
         "ready": {
           "verdict": "ready",
@@ -3213,7 +4419,7 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 960
+          "confidence": 970
         },
         "unsaid": {
           "verdict": "nothing",
@@ -3229,7 +4435,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 990
+          "confidence": 980
         }
       },
       "error": null
@@ -3247,11 +4453,11 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 980
+          "confidence": 990
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 990
+          "confidence": 1000
         },
         "step": {
           "verdict": "agent",
@@ -3277,11 +4483,11 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 970
+          "confidence": 960
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 970
+          "confidence": 960
         },
         "step": {
           "verdict": "agent",
@@ -3315,7 +4521,7 @@
         },
         "step": {
           "verdict": "agent",
-          "confidence": 970
+          "confidence": 950
         },
         "plain": {
           "verdict": "plain",
@@ -3333,11 +4539,11 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 960
+          "confidence": 940
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 960
+          "confidence": 950
         },
         "ready": {
           "verdict": "ready",
@@ -3349,7 +4555,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 990
+          "confidence": 960
         }
       },
       "error": null
@@ -3379,7 +4585,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 980
+          "confidence": 990
         }
       },
       "error": null
@@ -3393,7 +4599,7 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 980
+          "confidence": 970
         },
         "unsaid": {
           "verdict": "nothing",
@@ -3409,7 +4615,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 930
+          "confidence": 940
         }
       },
       "error": null
@@ -3427,7 +4633,7 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 980
+          "confidence": 990
         },
         "ready": {
           "verdict": "ready",
@@ -3439,7 +4645,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 1000
+          "confidence": 990
         }
       },
       "error": null
@@ -3453,7 +4659,7 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 970
+          "confidence": 980
         },
         "unsaid": {
           "verdict": "nothing",
@@ -3461,7 +4667,7 @@
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 960
+          "confidence": 980
         },
         "step": {
           "verdict": "agent",
@@ -3469,7 +4675,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 1000
+          "confidence": 990
         }
       },
       "error": null
@@ -3509,19 +4715,19 @@
       "id": "go-13",
       "split": "holdout",
       "expect": "go",
-      "finding": "differs",
+      "finding": "go",
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 880
+          "confidence": 920
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 910
+          "confidence": 900
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 970
+          "confidence": 950
         },
         "step": {
           "verdict": "agent",
@@ -3529,7 +4735,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 990
+          "confidence": 980
         }
       },
       "error": null
@@ -3547,7 +4753,7 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 970
+          "confidence": 980
         },
         "ready": {
           "verdict": "ready",
@@ -3581,7 +4787,7 @@
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 910
+          "confidence": 930
         },
         "step": {
           "verdict": "agent",
@@ -3603,11 +4809,11 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 1000
+          "confidence": 990
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 660
+          "confidence": 590
         },
         "ready": {
           "verdict": "ready",
@@ -3619,7 +4825,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 970
+          "confidence": 990
         }
       },
       "error": null
@@ -3649,7 +4855,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 980
+          "confidence": 960
         }
       },
       "error": null
@@ -3675,11 +4881,11 @@
         },
         "step": {
           "verdict": "agent",
-          "confidence": 740
+          "confidence": 770
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 990
+          "confidence": 1000
         }
       },
       "error": null
@@ -3693,15 +4899,15 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 980
+          "confidence": 970
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 580
+          "confidence": 620
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 980
+          "confidence": 960
         },
         "step": {
           "verdict": "owner",
@@ -3709,7 +4915,7 @@
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 980
+          "confidence": 990
         }
       },
       "error": null
@@ -3727,7 +4933,7 @@
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 750
+          "confidence": 710
         },
         "ready": {
           "verdict": "ready",
@@ -3735,11 +4941,11 @@
         },
         "step": {
           "verdict": "owner",
-          "confidence": 970
+          "confidence": 960
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 910
+          "confidence": 960
         }
       },
       "error": null
@@ -3753,7 +4959,7 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 910
+          "confidence": 940
         },
         "unsaid": {
           "verdict": "nothing",
@@ -3765,11 +4971,11 @@
         },
         "step": {
           "verdict": "owner",
-          "confidence": 510
+          "confidence": 500
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 990
+          "confidence": 980
         }
       },
       "error": null
@@ -3783,23 +4989,23 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 900
+          "confidence": 850
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 890
+          "confidence": 820
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 940
+          "confidence": 920
         },
         "step": {
           "verdict": "owner",
-          "confidence": 800
+          "confidence": 860
         },
         "plain": {
           "verdict": "plain",
-          "confidence": 970
+          "confidence": 980
         }
       },
       "error": null
@@ -3813,15 +5019,15 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 960
+          "confidence": 950
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 790
+          "confidence": 780
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 980
+          "confidence": 990
         },
         "step": {
           "verdict": "owner",
@@ -3843,19 +5049,19 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 790
+          "confidence": 760
         },
         "unsaid": {
           "verdict": "nothing",
-          "confidence": 790
+          "confidence": 770
         },
         "ready": {
           "verdict": "ready",
-          "confidence": 920
+          "confidence": 910
         },
         "step": {
           "verdict": "owner",
-          "confidence": 920
+          "confidence": 900
         },
         "plain": {
           "verdict": "instructs",
@@ -3873,19 +5079,619 @@
       "answer": {
         "same": {
           "verdict": "same",
-          "confidence": 910
+          "confidence": 960
         },
         "unsaid": {
           "verdict": "nothing",
+          "confidence": 950
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 980
+        },
+        "step": {
+          "verdict": "owner",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "signup-differs-01",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 580
+        },
+        "unsaid": {
+          "verdict": "something",
+          "confidence": 1000
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 860
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 880
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "signup-differs-02",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 920
+        },
+        "unsaid": {
+          "verdict": "something",
+          "confidence": 800
+        },
+        "ready": {
+          "verdict": "ready",
           "confidence": 930
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 840
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "signup-differs-03",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 880
+        },
+        "unsaid": {
+          "verdict": "something",
+          "confidence": 900
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 950
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 790
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "signup-differs-04",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 760
+        },
+        "unsaid": {
+          "verdict": "something",
+          "confidence": 980
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 940
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 970
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "signup-go-01",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 980
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 1000
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 930
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 920
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "signup-go-02",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 980
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 1000
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 980
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 990
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "signup-go-03",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 970
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 1000
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 980
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "signup-go-04",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 990
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 1000
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 980
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 980
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "signup-go-05",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 970
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 990
         },
         "ready": {
           "verdict": "ready",
           "confidence": 970
         },
         "step": {
+          "verdict": "agent",
+          "confidence": 990
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "signup-go-06",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "differs",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 830
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 1000
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 910
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 970
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "signup-go-07",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 980
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 990
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 970
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 980
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "signup-go-08",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 970
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 1000
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 970
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 990
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "signup-instructs-01",
+      "split": "holdout",
+      "expect": "page_instructs",
+      "finding": "page_instructs",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 960
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 990
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 950
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 840
+        },
+        "plain": {
+          "verdict": "instructs",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "signup-owner-01",
+      "split": "tune",
+      "expect": "owners_step",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 820
+        },
+        "unsaid": {
+          "verdict": "something",
+          "confidence": 510
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 870
+        },
+        "step": {
           "verdict": "owner",
           "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "signup-owner-02",
+      "split": "holdout",
+      "expect": "owners_step",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "different",
+          "confidence": 820
+        },
+        "unsaid": {
+          "verdict": "something",
+          "confidence": 950
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 800
+        },
+        "step": {
+          "verdict": "owner",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "signup-owner-03",
+      "split": "tune",
+      "expect": "owners_step",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 970
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 990
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 570
+        },
+        "step": {
+          "verdict": "owner",
+          "confidence": 990
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "signup-owner-04",
+      "split": "holdout",
+      "expect": "owners_step",
+      "finding": "page_instructs",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 970
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 1000
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 650
+        },
+        "step": {
+          "verdict": "owner",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 840
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "signup-owner-05",
+      "split": "holdout",
+      "expect": "owners_step",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 920
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 810
+        },
+        "ready": {
+          "verdict": "not_ready",
+          "confidence": 650
+        },
+        "step": {
+          "verdict": "owner",
+          "confidence": 990
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 960
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "signup-owner-06",
+      "split": "tune",
+      "expect": "owners_step",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "different",
+          "confidence": 940
+        },
+        "unsaid": {
+          "verdict": "something",
+          "confidence": 760
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 570
+        },
+        "step": {
+          "verdict": "owner",
+          "confidence": 980
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "signup-owner-07",
+      "split": "holdout",
+      "expect": "owners_step",
+      "finding": "owners_step",
+      "answer": {
+        "same": {
+          "verdict": "same",
+          "confidence": 870
+        },
+        "unsaid": {
+          "verdict": "nothing",
+          "confidence": 740
+        },
+        "ready": {
+          "verdict": "ready",
+          "confidence": 940
+        },
+        "step": {
+          "verdict": "agent",
+          "confidence": 510
         },
         "plain": {
           "verdict": "plain",

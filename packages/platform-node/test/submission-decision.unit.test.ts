@@ -14,6 +14,7 @@ const request = {
   fields: [{ field: 'textbox "Phone"', words: "090-0000-0000" }],
   press: 'button "Reserve"',
   filled: true,
+  signsUp: false,
   page: {
     url: "https://eat.example.com/r/1",
     title: "Booking",

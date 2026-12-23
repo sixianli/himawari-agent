@@ -24,7 +24,7 @@ public enum VaultPassword {
 
 extension VaultNewLogin {
     func values(for origin: String) throws -> VaultItemValues {
-        guard let password = VaultPassword.make(maximumLength: maximumLength) else { throw VaultSessionError.invalidValue }
-        return VaultItemValues(name: name, kind: .login, origins: [origin], values: ["username": username, "password": password], backgroundAllowed: false)
+        guard let made = VaultPassword.make(maximumLength: maximumLength) else { throw VaultSessionError.invalidValue }
+        return VaultItemValues(name: name, kind: .login, origins: [origin], values: ["username": username, "password": made], backgroundAllowed: false)
     }
 }

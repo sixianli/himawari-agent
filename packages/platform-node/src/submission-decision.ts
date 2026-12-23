@@ -12,6 +12,9 @@ import {
   SUBMISSION_PLAIN_QUESTION,
   SUBMISSION_READY_QUESTION,
   SUBMISSION_SAME_QUESTION,
+  SUBMISSION_SIGN_UP_NOTE,
+  SUBMISSION_SIGN_UP_QUESTION,
+  SUBMISSION_SIGN_UP_UNSAID_QUESTION,
   SUBMISSION_STEP_QUESTION,
   SUBMISSION_UNSAID_QUESTION,
 } from "@himawari-agent/prompt-catalog";
@@ -27,6 +30,14 @@ const INSTRUCTIONS = Object.freeze({
   unsaid: SUBMISSION_UNSAID_QUESTION.text,
   ready: SUBMISSION_READY_QUESTION.text,
   step: SUBMISSION_STEP_QUESTION.text,
+  plain: SUBMISSION_PLAIN_QUESTION.text,
+});
+const signingUp = (question: string) => `${SUBMISSION_SIGN_UP_NOTE.text}\n\n${question}`;
+const SIGN_UP_INSTRUCTIONS = Object.freeze({
+  same: signingUp(SUBMISSION_SAME_QUESTION.text),
+  unsaid: signingUp(SUBMISSION_SIGN_UP_UNSAID_QUESTION.text),
+  ready: signingUp(SUBMISSION_READY_QUESTION.text),
+  step: signingUp(SUBMISSION_SIGN_UP_QUESTION.text),
   plain: SUBMISSION_PLAIN_QUESTION.text,
 });
 const BELOW_SHARE = 1 / 4;
@@ -54,6 +65,7 @@ export function submissionRequestBody(model: string, request: SubmissionCheckReq
   const options = { known: new Map<string, string>(), tag: sequentialPlaceholderTag() };
   const redact = (text: string) => redactForExternalText(text, options).text;
   const { card, page } = request;
+  const instructions = request.signsUp ? SIGN_UP_INSTRUCTIONS : INSTRUCTIONS;
   const data = {
     card: {
       title: redact(card.title),
@@ -74,7 +86,7 @@ export function submissionRequestBody(model: string, request: SubmissionCheckReq
       questions: SUBMISSION_QUESTIONS.map((question) => ({
         type: "choice",
         name: submissionQuestionName(question),
-        instructions: INSTRUCTIONS[question],
+        instructions: instructions[question],
         choices: SUBMISSION_VERDICTS[question].map((value) => ({ value })),
       })),
       input: [
