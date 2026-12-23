@@ -41,8 +41,8 @@ const manifests = {
     {
       testIdentifier: share,
       attachments: [
-        attachment(1, "shared picture in the main chat"),
         attachment(2, "main chat after cancelling a share: 没有新消息"),
+        attachment(1, "shared picture in the main chat"),
       ],
     },
   ],
@@ -92,7 +92,7 @@ function machine() {
 }
 
 describe("整套 iPhone 测试留下验收截图", () => {
-  it("绿了也把用例拍的截图按用例和名字存下来，不是图片的附件不要", () => {
+  it("绿了也把用例拍的截图按用例和名字存下来，按拍的先后编号，不是图片的附件不要", () => {
     const { out, bundle, run } = machine();
     bundle("ui.xcresult", JSON.stringify(manifests["ui.xcresult"]));
     bundle("ios-e2e/EndToEnd.xcresult", JSON.stringify(manifests["EndToEnd.xcresult"]));

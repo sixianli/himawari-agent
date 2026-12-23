@@ -30,6 +30,7 @@ export function screenshotsIn(manifest) {
   return manifest.flatMap(({ testIdentifier, attachments = [] }) =>
     attachments
       .filter(({ exportedFileName }) => IMAGE.test(exportedFileName ?? ""))
+      .sort((one, other) => one.timestamp - other.timestamp)
       .map(({ exportedFileName, suggestedHumanReadableName }, index) => ({
         from: exportedFileName,
         to: path.join(
