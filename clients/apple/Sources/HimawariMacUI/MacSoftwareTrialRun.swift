@@ -45,6 +45,7 @@ final class MacSoftwareTrialRun {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         do {
             try await waitForGrants()
+            try await waitUntilOurWindowIsInFront()
             watch.begin(simulating: simulatingTyping)
             try await useBothApps()
         } catch let problem as Problem {
@@ -74,6 +75,14 @@ final class MacSoftwareTrialRun {
         report.grants.keyEvents = MacControlGrant.allowsKeyEvents
         report.grants.pictures = MacControlGrant.allowsPictures
         NSApp.activate()
+    }
+
+    private func waitUntilOurWindowIsInFront() async throws {
+        for _ in 0..<Self.windowChecks {
+            if NSApp.isActive, NSApp.keyWindow?.firstResponder is NSTextView { return }
+            try await Task.sleep(for: Self.checkPause)
+        }
+        throw Problem(text: "our window never came to the front")
     }
 
     private func useBothApps() async throws {
@@ -120,18 +129,18 @@ final class MacSoftwareTrialRun {
             throw Problem(text: "no TextEdit window for our file: \(opened.text)")
         }
         try await step(driver, app, "type into the text") {
-            let answer = try await driver.call("type_text", ["element_token": .string(try await self.textArea(driver, window)), "text": .string(Self.writtenText), "literal": .bool(true)])
+            let answer = try await driver.call("type_text", Self.aim(window, try await self.textArea(driver, window), ["text": .string(Self.writtenText), "literal": .bool(true)]))
             return (answer, try await self.text(driver, window).contains(Self.writtenText))
         }
         try await step(driver, app, "press keys") {
             var last: MacDriverAnswer?
             for key in Self.pressedKeys {
-                last = try await driver.call("press_key", ["element_token": .string(try await self.textArea(driver, window)), "key": .string(key)])
+                last = try await driver.call("press_key", Self.aim(window, try await self.textArea(driver, window), ["key": .string(key)]))
             }
             return (last, try await self.text(driver, window).contains(Self.pressedKeys.joined()))
         }
         try await step(driver, app, "save the file") {
-            let answer = try await driver.call("hotkey", ["pid": .number(Double(pid)), "window_id": .number(Double(window.id)), "keys": .array([.string("cmd"), .string("s")])])
+            let answer = try await driver.call("hotkey", Self.aim(window, nil, ["keys": .array([.string("cmd"), .string("s")])]))
             var saved = false
             for _ in 0..<Self.saveChecks where !saved {
                 saved = (try? String(contentsOf: file, encoding: .utf8))?.contains(Self.writtenText) ?? false
@@ -141,7 +150,7 @@ final class MacSoftwareTrialRun {
         }
         if wasRunning {
             if let close = try await elements(driver, window).first(where: { $0.subrole == "AXCloseButton" })?.token {
-                _ = try await driver.call("click", ["element_token": .string(close)])
+                _ = try await driver.call("click", Self.aim(window, close))
             }
         } else {
             NSRunningApplication(processIdentifier: pid_t(pid))?.terminate()
@@ -160,28 +169,21 @@ final class MacSoftwareTrialRun {
             var last: MacDriverAnswer?
             for digit in Self.pressedDigits {
                 guard let token = try await self.button(driver, window, digit)?.token else { throw Problem(text: "no button \(digit)") }
-                last = try await driver.call("click", ["element_token": .string(token)])
+                last = try await driver.call("click", Self.aim(window, token))
             }
             return (last, try await self.shows(driver, window, Self.pressedDigits.joined()))
         }
         guard report.grants.pictures else { return }
         try await step(driver, app, "click on the picture") {
-            let picture = try await driver.call("get_window_state", [
-                "pid": .number(Double(pid)),
-                "window_id": .number(Double(window.id)),
-                "tree_format": .string("elements"),
-                "screenshot_out_file": .string(self.folder.appendingPathComponent("calculator.png").path),
-            ])
+            let picture = try await driver.call("get_window_state", Self.aim(window, nil, ["tree_format": .string("elements")]))
             guard let width = picture.details["screenshot_width"]?.number, window.frame.width > 0,
                   let button = Self.button(in: picture.elements, Self.clickedDigit)?.frame
             else { throw Problem(text: "no picture of the window: \(picture.text.prefix(200))") }
             let scale = width / window.frame.width
-            let answer = try await driver.call("click", [
-                "pid": .number(Double(pid)),
-                "window_id": .number(Double(window.id)),
+            let answer = try await driver.call("click", Self.aim(window, nil, [
                 "x": .number((button.x + button.width / 2 - window.frame.x) * scale),
                 "y": .number((button.y + button.height / 2 - window.frame.y) * scale),
-            ])
+            ]))
             return (answer, try await self.shows(driver, window, Self.pressedDigits.joined() + Self.clickedDigit))
         }
     }
@@ -203,7 +205,7 @@ final class MacSoftwareTrialRun {
             note = problem.text
         }
         let milliseconds = Int((clock.now - started) / .milliseconds(1))
-        report.steps.append(.init(app: app, name: name, passed: passed, milliseconds: milliseconds, path: answer?.path, effect: answer?.effect, note: note))
+        report.steps.append(.init(app: app, name: name, passed: passed, milliseconds: milliseconds, path: answer?.path, effect: answer?.effect, note: note, keysPressedSoFar: watch.pressed, keysArrivedSoFar: watch.arrived))
         watch.notePointer()
         measure(driver)
     }
@@ -224,12 +226,7 @@ final class MacSoftwareTrialRun {
     }
 
     private func elements(_ driver: MacDriver, _ window: MacWindow) async throws -> [MacElement] {
-        let answer = try await driver.call("get_window_state", [
-            "pid": .number(Double(window.pid)),
-            "window_id": .number(Double(window.id)),
-            "tree_format": .string("elements"),
-            "include_screenshot": .bool(false),
-        ])
+        let answer = try await driver.call("get_window_state", Self.aim(window, nil, ["tree_format": .string("elements"), "include_screenshot": .bool(false)]))
         guard !answer.failed else { throw Problem(text: "could not read the window: \(answer.text.prefix(200))") }
         report.elements[watch.during] = answer.elements.map { "\($0.role) \($0.identifier ?? "") \($0.label ?? "") = \($0.value ?? "")" }
         return answer.elements
@@ -256,6 +253,14 @@ final class MacSoftwareTrialRun {
         try await elements(driver, window).contains { element in
             element.role != "AXButton" && (element.value ?? element.label ?? "").filter(\.isNumber).hasSuffix(digits)
         }
+    }
+
+    private static func aim(_ window: MacWindow, _ element: String?, _ more: JSONObject = [:]) -> JSONObject {
+        var arguments = more
+        arguments["pid"] = .number(Double(window.pid))
+        arguments["window_id"] = .number(Double(window.id))
+        if let element { arguments["element_token"] = .string(element) }
+        return arguments
     }
 
     private func isRunning(_ app: String) -> Bool {

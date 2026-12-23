@@ -18,6 +18,8 @@ struct MacSoftwareTrialReport: Codable {
         let path: String?
         let effect: String?
         let note: String
+        let keysPressedSoFar: Int
+        let keysArrivedSoFar: Int
     }
 
     struct FocusLoss: Codable {
