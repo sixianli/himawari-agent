@@ -2,7 +2,13 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { findLastRanBase, getJson, getPages, jobMatches } from "./main-green.mjs";
+import {
+  findLastRanBase,
+  getJson,
+  getPages,
+  jobMatches,
+  NIGHTLY_RUN_TITLE,
+} from "./main-green.mjs";
 
 const APPLE_CLIENT = [
   /^clients\/apple\//u,
@@ -177,12 +183,47 @@ export async function backendImportsChange(
   }
 }
 
+const CODE_DIRECTORIES = ["apps", "packages", "test", "scripts"];
+const NO_MATCH = 1;
+
+export function findPathReaders(root, files) {
+  if (files.length === 0) return [];
+  try {
+    const patterns = files.flatMap((file) => ["-e", file]);
+    return String(
+      execFileSync("git", ["grep", "-l", "-F", ...patterns, "--", ...CODE_DIRECTORIES], {
+        cwd: root,
+        maxBuffer: 64 * 1024 * 1024,
+      }),
+    )
+      .split("\n")
+      .filter((file) => SOURCE.test(file));
+  } catch (error) {
+    if (error.status === NO_MATCH) return [];
+    throw error;
+  }
+}
+
 export async function decideEndToEnd(
   files,
-  { workspaces = workspaceRoots(), reaches = backendImportsChange } = {},
+  {
+    workspaces = workspaceRoots(),
+    reaches = backendImportsChange,
+    mentionedBy = (sources) => findPathReaders(process.cwd(), sources),
+  } = {},
 ) {
   const plan = endToEndPlan(files, workspaces);
-  return plan === "graph" ? reaches(files) : plan === "run";
+  if (plan !== "graph") return plan === "run";
+  if (await reaches(files)) return true;
+  const sources = files.filter((file) => SOURCE.test(file));
+  let readers;
+  try {
+    readers = sources.length === 0 ? [] : mentionedBy(sources);
+  } catch {
+    return true;
+  }
+  const mentioners = readers.filter((file) => !files.includes(file));
+  return mentioners.length > 0 && reaches(mentioners);
 }
 
 export async function appleScope(files, { isInput = appleInputFilter(), ...options } = {}) {
@@ -230,7 +271,6 @@ export async function sinceAuditBase({
       repo,
       workflow: "apple.yml",
       job: AUDIT_BUILD_CHECK,
-      event: "schedule",
       runId,
       getJson,
       getPages,
@@ -250,7 +290,6 @@ export async function sinceReleaseBase({
       repo,
       workflow: "mac-release.yml",
       job: "mac-release/publish",
-      event: "schedule",
       runId,
       getJson,
       getPages,
@@ -360,9 +399,30 @@ export async function pullRequestScope({
   };
 }
 
-const bases = {
-  "--since-audit": sinceAuditBase,
-  "--since-release": sinceReleaseBase,
+const ONE_NIGHT_MS = 20 * 3600 * 1000;
+
+export async function startedOnTimeTonight({
+  workflow,
+  repo = process.env.GITHUB_REPOSITORY,
+  now = Date.now(),
+  read = getJson,
+}) {
+  try {
+    const { workflow_runs: runs } = await read(
+      `repos/${repo}/actions/workflows/${workflow}/runs?branch=main&event=workflow_dispatch&per_page=50`,
+    );
+    return runs.some(
+      (run) =>
+        run.display_title === NIGHTLY_RUN_TITLE && now - Date.parse(run.created_at) < ONE_NIGHT_MS,
+    );
+  } catch {
+    return false;
+  }
+}
+
+const nightly = {
+  "--since-audit": { base: sinceAuditBase, workflow: "apple.yml" },
+  "--since-release": { base: sinceReleaseBase, workflow: "mac-release.yml" },
 };
 const counted = (files) => (files === null ? "unknown" : files.length);
 
@@ -379,8 +439,15 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       `APPLE_SCOPE client=${client} base=${base || "none"} files=${counted(files)} covered_by_run=${since ? `${since.runId} covered_commit=${since.tested} changed_since=${since.files}` : "none"}\n`,
     );
     process.stdout.write(`client=${client}\n`);
+  } else if (
+    process.env.GITHUB_EVENT_NAME === "schedule" &&
+    Object.hasOwn(nightly, first ?? "") &&
+    (await startedOnTimeTonight(nightly[first]))
+  ) {
+    process.stderr.write("APPLE_SCOPE client=false already_started_on_time=true\n");
+    process.stdout.write("client=false\n");
   } else {
-    const base = Object.hasOwn(bases, first ?? "") ? await bases[first]() : first;
+    const base = Object.hasOwn(nightly, first ?? "") ? await nightly[first].base() : first;
     const files = changedFiles(base, rest[0] ?? "HEAD");
     const client = touchesAppleClient(files, appleInputFilter());
     process.stderr.write(

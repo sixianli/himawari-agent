@@ -8,7 +8,7 @@
         "workflow": "deploy-rehearsal.yml",
         "job": "rehearse",
         "minutes": 30,
-        "why": "ADR 0373 的检查表写明上线演练不变，只在改到上线相关文件的 PR 上跑；2026-12-18 到 12-22 的 75 次里中位数 18.2 分钟、最长 20.8 分钟"
+        "why": "上线演练在合并候选上跑，PR 上只有改了演练本身时才跑；2026-12-18 到 12-22 的 75 次里中位数 18.2 分钟、最长 20.8 分钟"
       },
       {
         "workflow": "deploy-rehearsal.yml",

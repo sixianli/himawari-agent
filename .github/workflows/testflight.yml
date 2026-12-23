@@ -178,7 +178,7 @@ jobs:
     needs: [changes, upload]
     if: ${{ needs.upload.result == 'success' && needs.upload.outputs.installable != 'true' && github.repository == 'sixianli/himawari-agent' }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
+    timeout-minutes: 95
     environment: testflight
     permissions:
       contents: read
@@ -205,7 +205,7 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-        run: node clients/apple/scripts/asc-build-state.mjs --version "$HIMAWARI_BUILD_NUMBER" --wait-minutes 40 --whats-new-file "$RUNNER_TEMP/whats-new.txt"
+        run: node clients/apple/scripts/asc-build-state.mjs --version "$HIMAWARI_BUILD_NUMBER" --wait-minutes 90 --whats-new-file "$RUNNER_TEMP/whats-new.txt"
   claim:
     name: testflight/claim
     needs: [changes, upload, installable, symbols]

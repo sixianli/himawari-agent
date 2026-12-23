@@ -24,6 +24,8 @@ final class EndToEndTests: XCTestCase {
         try await signInIfNeeded()
         SystemAlerts.allow(within: Self.systemAlertsSeen ? 1 : 5)
         Self.systemAlertsSeen = true
+        app.discardUnsentMessage()
+        XCTAssertFalse(app.sendButton.exists, "a message an earlier test never sent is still in the input box, so this test cannot start from an empty one")
     }
 
     private static var systemAlertsSeen = false
@@ -628,6 +630,7 @@ final class EndToEndTests: XCTestCase {
         knob.press(forDuration: 0.2, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         try await Task.sleep(for: .seconds(2))
         attachScreenshot("the slider dragged across", app: app)
+        try await answerWhatThePageOpens(on: page)
         let giveBack = app.buttons.matching(identifier: "browser.live.giveBack").firstMatch
         guard giveBack.waitForExistence(timeout: 10) else {
             return XCTFail("no give-back button while the owner is in control")
@@ -636,8 +639,48 @@ final class EndToEndTests: XCTestCase {
         app.buttons.matching(identifier: "browser.live.close").firstMatch.tap()
         XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "the answer did not finish after giving the browser back")
         XCTAssertTrue(shownAnswer(to: text).contains("\(answers.handedBack)verified"), "after giving it back the answer does not show the page the owner's drag changed")
+        XCTAssertTrue(shownAnswer(to: text).contains("\(answers.bookingParty) \(answers.bookingDay)"), "after giving it back the page does not have what the owner chose on the phone")
         let approvals = try await backend.approvals().filter { !before.contains($0.id) }
         XCTAssertEqual(approvals.map(\.status), ["approved"], "the server did not record exactly one approved hand-over for this step")
+    }
+
+    private func answerWhatThePageOpens(on page: XCUIElement) async throws {
+        let pointsPerPixel = try (page.snapshot().frame.width - 24) / 600
+        func tapPage(atRow row: CGFloat) {
+            page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: (row - 450) * pointsPerPixel)).tap()
+        }
+        let party = app.buttons[answers.bookingParty].firstMatch
+        let done = app.buttons.matching(identifier: "browser.live.ask.done").firstMatch
+        tapPage(atRow: 200)
+        try await Task.sleep(for: .seconds(3))
+        attachScreenshot("nothing opened after a tap on the page's plain text", app: app)
+        XCTAssertFalse(party.exists || done.exists || app.alerts.firstMatch.exists, "a tap on plain text opened a menu, a calendar or an alert")
+        tapPage(atRow: 330)
+        guard party.waitForExistence(timeout: 20) else { return XCTFail("the page's drop-down did not open as a system menu") }
+        attachScreenshot("the page's drop-down as a system menu", app: app)
+        party.tap()
+        XCTAssertTrue(party.waitForNonExistence(timeout: 10), "the menu stayed after a choice")
+        try await Task.sleep(for: .seconds(1))
+        tapPage(atRow: 530)
+        guard done.waitForExistence(timeout: 20) else { return XCTFail("the page's date box did not open the system calendar") }
+        attachScreenshot("the page's date box as the system calendar", app: app)
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 10), "the calendar stayed after done")
+        tapPage(atRow: 610)
+        let library = app.buttons[AppStrings.text("browser.live.ask.library")].firstMatch
+        guard library.waitForExistence(timeout: 20) else { return XCTFail("the page's file button did not offer the photo library") }
+        XCTAssertTrue(app.buttons[AppStrings.text("browser.live.ask.files")].firstMatch.exists, "the page's file button did not offer Files")
+        attachScreenshot("the page's file button as a system menu", app: app)
+        tapPage(atRow: 200)
+        XCTAssertTrue(library.waitForNonExistence(timeout: 10), "a tap outside did not close the file menu")
+        try await Task.sleep(for: .seconds(1))
+        tapPage(atRow: 680)
+        let question = app.alerts.firstMatch
+        guard question.waitForExistence(timeout: 20) else { return XCTFail("the page's confirm box did not open as a system alert") }
+        XCTAssertTrue(question.staticTexts[answers.bookingQuestion].exists, "the alert does not show what the page asked, with the party and the day the owner chose")
+        attachScreenshot("the page's confirm box as a system alert", app: app)
+        question.buttons[AppStrings.text("common.ok")].tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 10), "the alert stayed after the answer")
     }
 
     func testNotNowOnTheHandOverCardOpensNoBrowserAndHimawariStopsAtThePage() async throws {
@@ -828,7 +871,7 @@ final class EndToEndTests: XCTestCase {
         let bytes = 2_537_652
         let limit = try await backend.fileLimit()
         XCTAssertGreaterThan(limit, bytes, "the test server's file limit is too small for the file from the 12-13 report")
-        relaunch(attaching: bytes, named: "andy-memory-export-e2e.md")
+        relaunch(attaching: bytes, named: "andy-memory-export-e2e.md", screenshotBytes: 2_000_000)
         let text = "whole file \(UUID().uuidString.prefix(6))"
         send(text)
         let received = AppStrings.text("chat.file.notPlaced").replacingOccurrences(of: "%@ · ", with: "")
@@ -836,13 +879,19 @@ final class EndToEndTests: XCTestCase {
             app.waitFor(120) { app.texts(containing: received).firstMatch.exists },
             "the file card never said the server received the whole file"
         )
-        attachScreenshot("big file received whole", app: app)
+        attachScreenshot("big file and screenshot received whole", app: app)
+        XCTAssertFalse(app.alerts.firstMatch.exists, "sending a file with a screenshot showed an alert")
         _ = try await waitForStored(text, seconds: 60)
         let stored = try await backend.messages().filter { $0.role != "agent" && $0.text.contains(text) }
         XCTAssertEqual(stored.count, 1, "the server stored the message with the file \(stored.count) times")
         let message = try XCTUnwrap(stored.first).text
         XCTAssertTrue(message.contains("bytes=\"\(bytes)\""), "the stored message does not say the file has all \(bytes) bytes")
-        XCTAssertTrue(message.contains("original=\""), "the stored message has no reference to the original file")
+        let cards = message.components(separatedBy: "<file ").dropFirst()
+        XCTAssertEqual(cards.count, 2, "the stored message does not hold the file and the screenshot: \(message)")
+        let screenshot = try XCTUnwrap(cards.first { $0.contains("kind=\"image\"") }, "the stored message has no picture: \(message)")
+        let kept = screenshot.firstMatch(of: /bytes="(\d+)"/).flatMap { Int($0.1) } ?? 0
+        XCTAssertGreaterThan(kept, 1_500_000, "the original on the server is not the whole screenshot")
+        XCTAssertEqual(cards.filter { $0.contains("original=\"payload:") }.count, 2, "the server kept no original of the file or of the screenshot: \(message)")
         XCTAssertFalse(message.contains("original=\"\""), "the server kept no copy of the original file")
         XCTAssertFalse(message.contains("truncated"), "the stored message still marks the file as cut off")
     }
@@ -863,6 +912,21 @@ final class EndToEndTests: XCTestCase {
         try await Task.sleep(for: .seconds(3))
         let stored = try await backend.messages().filter { $0.role != "agent" && $0.text.contains(text) }
         XCTAssertTrue(stored.isEmpty, "a message with a file over the limit reached the server")
+
+        reopenWithoutAttaching()
+        XCTAssertTrue(app.waitFor(20) { (self.app.composer.value as? String) == text }, "the refused message is not waiting in the input box after reopening: \((app.composer.value as? String) ?? "nothing")")
+        app.discardUnsentMessage()
+        XCTAssertFalse(app.sendButton.exists, "the refused message could not be cleared from the input box")
+        try await Task.sleep(for: .seconds(2))
+        reopenWithoutAttaching()
+        XCTAssertTrue(app.buttons["chat.microphone"].firstMatch.waitForExistence(timeout: 20), "a cleared message came back into the input box after reopening")
+    }
+
+    private func reopenWithoutAttaching() {
+        app.terminate()
+        app = XCUIApplication.himawari(passkeyOrigin: origin)
+        app.launch()
+        XCTAssertTrue(app.waitFor(60) { self.app.composer.exists }, "the main chat did not open after reopening the app")
     }
 
     private func sizeText(_ bytes: Int) -> String {
@@ -872,10 +936,66 @@ final class EndToEndTests: XCTestCase {
         return formatter.string(fromByteCount: Int64(bytes))
     }
 
-    private func relaunch(attaching bytes: Int, named name: String) {
+    func testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot() async throws {
+        let bare = "share-\(UUID().uuidString.prefix(6)).png"
+        var send = relaunch(sharing: bare)
+        attachScreenshot("share sheet before sending", app: app)
+        send.tap()
+        XCTAssertTrue(app.waitFor(60) { !send.exists }, "the share sheet stayed open after sending")
+        let bareMessage = try await storedShare(bare)
+        XCTAssertTrue(bareMessage.contains("kind=\"image\""), "the main conversation has the share but not as a picture: \(bareMessage)")
+        XCTAssertTrue(bareMessage.hasPrefix("<file "), "a share without words carries text: \(bareMessage)")
+        XCTAssertTrue(app.waitFor(60) { app.buttons[bare].firstMatch.exists }, "the main chat does not show the shared picture")
+        attachScreenshot("shared picture in the main chat", app: app)
+
+        let worded = "share-\(UUID().uuidString.prefix(6)).png"
+        let words = "看看这张 \(UUID().uuidString.prefix(6))"
+        send = relaunch(sharing: worded)
+        XCTAssertTrue(app.waitFor(10) { app.keyboards.firstMatch.exists }, "the keyboard did not come up on the share sheet")
+        app.descendants(matching: .any)["handover.request"].firstMatch.typeText(words)
+        send.tap()
+        let wordedMessage = try await storedShare(worded)
+        XCTAssertTrue(wordedMessage.hasPrefix(words), "what was written is not the text of the message: \(wordedMessage)")
+        XCTAssertTrue(wordedMessage.contains("kind=\"image\""), "the picture is not in the same message as the words: \(wordedMessage)")
+        XCTAssertTrue(app.waitFor(60) { app.texts(containing: words).firstMatch.exists }, "the main chat does not show what was written")
+
+        let cancelled = "share-\(UUID().uuidString.prefix(6)).png"
+        _ = relaunch(sharing: cancelled)
+        app.buttons["handover.cancel"].firstMatch.tap()
+        XCTAssertTrue(app.waitFor(10) { !app.buttons["handover.send"].exists }, "the share sheet stayed open after cancelling")
+        try await Task.sleep(for: .seconds(5))
+        let cancelledStored = try await backend.messages().filter { $0.text.contains(cancelled) }
+        XCTAssertTrue(cancelledStored.isEmpty, "a cancelled share still reached the main conversation")
+        XCTAssertFalse(app.buttons[cancelled].exists, "a cancelled share shows up in the main chat")
+        attachScreenshot("main chat after cancelling a share", app: app)
+    }
+
+    private func relaunch(sharing name: String) -> XCUIElement {
+        app.terminate()
+        app.launchEnvironment["HIMAWARI_E2E_SHARE_NAME"] = name
+        app.launch()
+        let send = app.buttons["handover.send"].firstMatch
+        XCTAssertTrue(app.waitFor(60) { send.exists && send.isEnabled }, "the share sheet did not open over the main chat")
+        app.launchEnvironment["HIMAWARI_E2E_SHARE_NAME"] = nil
+        return send
+    }
+
+    private func storedShare(_ name: String) async throws -> String {
+        for _ in 0..<120 {
+            let found = try await backend.messages().filter { $0.role != "agent" && $0.text.contains("name=\"\(name)\"") }
+            XCTAssertLessThanOrEqual(found.count, 1, "the share reached the main conversation \(found.count) times")
+            if let message = found.first { return message.text }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        XCTFail("the shared \(name) never reached the main conversation")
+        return ""
+    }
+
+    private func relaunch(attaching bytes: Int, named name: String, screenshotBytes: Int? = nil) {
         app.terminate()
         app.launchEnvironment["HIMAWARI_E2E_ATTACH_BYTES"] = String(bytes)
         app.launchEnvironment["HIMAWARI_E2E_ATTACH_NAME"] = name
+        app.launchEnvironment["HIMAWARI_E2E_SCREENSHOT_BYTES"] = screenshotBytes.map(String.init)
         app.launch()
         XCTAssertTrue(app.waitFor(60) { app.composer.exists }, "the main chat did not open after relaunching with an attachment")
         XCTAssertTrue(app.waitFor(20) { app.texts(containing: name).firstMatch.exists }, "the composer does not show the attached \(name)")

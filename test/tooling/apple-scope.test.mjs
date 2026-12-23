@@ -18,6 +18,7 @@ import {
   pullRequestScope,
   sinceAuditBase,
   sinceReleaseBase,
+  startedOnTimeTonight,
   TESTED_MARK,
   TESTED_TITLE,
   testedCommit,
@@ -25,6 +26,7 @@ import {
   workspaceRoots,
 } from "../../scripts/ci/apple-scope.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
+import { NIGHTLY_RUN_TITLE } from "../../scripts/ci/main-green.mjs";
 
 describe("Apple 工作流按改动决定要不要占 Mac 机器", () => {
   it("改了 iPhone 客户端、Apple 工作流或这个判断脚本时要跑", () => {
@@ -44,7 +46,6 @@ describe("Apple 工作流按改动决定要不要占 Mac 机器", () => {
       repo: "o/r",
       workflow: "apple.yml",
       job: AUDIT_BUILD_CHECK,
-      event: "schedule",
       runId: "9",
     });
     expect(
@@ -56,6 +57,38 @@ describe("Apple 工作流按改动决定要不要占 Mac 机器", () => {
         },
       }),
     ).toBeNull();
+  });
+  it("GitHub 的定时晚到几小时时，生产机已经准点触发过就不再跑一遍；没触发过、昨晚的、手动跑的都不算，读不到时照跑", async () => {
+    const now = Date.parse("2026-12-23T22:53:00Z");
+    const started = (over) => ({
+      display_title: NIGHTLY_RUN_TITLE,
+      created_at: "2026-12-23T15:30:02Z",
+      ...over,
+    });
+    const asked = [];
+    const answer = (...runs) =>
+      startedOnTimeTonight({
+        workflow: "apple.yml",
+        repo: "o/r",
+        now,
+        read: async (endpoint) => {
+          asked.push(endpoint);
+          return { workflow_runs: runs };
+        },
+      });
+    expect(await answer(started())).toBe(true);
+    expect(asked[0]).toContain(
+      "workflows/apple.yml/runs?branch=main&event=workflow_dispatch&per_page=",
+    );
+    expect(await answer()).toBe(false);
+    expect(await answer(started({ created_at: "2026-12-22T15:30:02Z" }))).toBe(false);
+    expect(await answer(started({ display_title: "Apple" }))).toBe(false);
+    const unreadable = async () => {
+      throw new Error("HTTP 502");
+    };
+    expect(await startedOnTimeTonight({ workflow: "apple.yml", now, read: unreadable })).toBe(
+      false,
+    );
   });
   it("Mac 安装包从上次凌晨成功出包算起，失败的那次不算", async () => {
     const seen = [];
@@ -71,7 +104,6 @@ describe("Apple 工作流按改动决定要不要占 Mac 机器", () => {
     expect(seen[0]).toMatchObject({
       workflow: "mac-release.yml",
       job: "mac-release/publish",
-      event: "schedule",
     });
     expect(seen[0].accept("success")).toBe(true);
     expect(seen[0].accept("failure")).toBe(false);
@@ -188,6 +220,41 @@ describe("iPhone 端到端测试只在改动碰得到 App 或它的后端时才�
     ];
     expect(endToEndPlan(files, workspaces)).toBe("graph");
     expect(await decideEndToEnd(files, { workspaces })).toBe(true);
+  });
+  it("2026-12-19 的 PR 1464 改了端到端后台当程序起的浏览器程序，没人 import 它也照跑", async () => {
+    const files = [
+      "docs/incidents/I-261218-m2at.md",
+      "packages/runtime-sandbox/computer-image/himawari-browser.mjs",
+      "test/integration/browser-live.test.ts",
+    ];
+    expect(endToEndPlan(files, workspaces)).toBe("graph");
+    expect(await backendImportsChange(files)).toBe(false);
+    expect(await decideEndToEnd(files, { workspaces })).toBe(true);
+  });
+  it("按路径提到改动文件的代码，只有它本身在端到端引用链上才算", async () => {
+    const reached = [];
+    const reaches = async (files) => {
+      reached.push(files);
+      return files.includes("test/fixtures/runner.ts");
+    };
+    const mentionedBy = (files) =>
+      files.includes("tools/run.mjs") ? ["test/fixtures/runner.ts"] : [];
+    expect(await decideEndToEnd(["tools/run.mjs"], { workspaces, reaches, mentionedBy })).toBe(
+      true,
+    );
+    expect(reached).toEqual([["tools/run.mjs"], ["test/fixtures/runner.ts"]]);
+    expect(await decideEndToEnd(["tools/other.mjs"], { workspaces, reaches, mentionedBy })).toBe(
+      false,
+    );
+    expect(
+      await decideEndToEnd(["tools/run.mjs"], {
+        workspaces,
+        reaches: async () => false,
+        mentionedBy: () => {
+          throw new Error("git grep failed");
+        },
+      }),
+    ).toBe(true);
   });
   it("后端引用链深处的文件也认得出", async () => {
     expect(await backendImportsChange(["packages/persistence-sqlite/src/state-root-lock.ts"])).toBe(

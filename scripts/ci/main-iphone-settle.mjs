@@ -353,9 +353,11 @@ export function roundSummary({ plan, result, next, errors, useless, minutes }) {
     const located = result.broken.find((each) => each.unit === unit);
     const from = entry?.pull ? `，#${entry.pull} 弄坏的` : "";
     const then = entry?.revert ? `，撤回在 #${entry.revert}` : entry?.why ? `，${entry.why}` : "";
-    text.push(
-      `- 没过：${readable(unit)}${from}${then}${entry ? "" : `，这次没定位出来（${located?.why ?? "未知"}），下一轮再找`}`,
-    );
+    const unlocated =
+      located?.why === "claimed"
+        ? `，${result.claim} 已经认领这次运行，不再重跑和定位，下一轮接着测最新的 main`
+        : `，这次没定位出来（${located?.why ?? "未知"}），下一轮再找`;
+    text.push(`- 没过：${readable(unit)}${from}${then}${entry ? "" : unlocated}`);
   }
   for (const unit of result.flaky) text.push(`- 时好时坏：${readable(unit)}，在新机器上重跑就过了`);
   for (const entry of useless)
@@ -491,6 +493,7 @@ async function main() {
     parts: partResults(plan, directory),
     rerun: readResults(directory, "rerun"),
     located: readResults(directory, "located"),
+    claim: process.env.CLAIMED,
   });
   const stateStore = createStateStore({ cwd: root });
   const { state, parent } = stateStore.load();

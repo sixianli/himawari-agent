@@ -20,6 +20,47 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertTrue(send.isHittable, "the send button is covered")
     }
 
+    func testTypingAndOpeningTheAttachSheetNeverRebuildTheMessageList() {
+        let app = DemoApp.launch("next-2-chat-attach", arguments: ["-himawari.chat.builds", "1"])
+        let title = app.navigationBars[SourceText.zh("HimawariChat", "attach.title")]
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "the attach sheet did not open")
+        title.buttons[SourceText.zh("HimawariChat", "common.close")].firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !title.exists }, "the close button did not close the attach sheet")
+        let field = input(in: app)
+        field.tap()
+        let before = settledBuilds(in: app)
+        XCTAssertFalse(before.hasPrefix("rows=0"), "the chat never counted how often it built its messages, so this test proves nothing: \(before)")
+        field.typeText("几点出门去车站")
+        XCTAssertTrue(sendButton(in: app).waitForExistence(timeout: 5), "typing did not bring up the send button")
+        let typed = settledBuilds(in: app)
+        XCTAssertEqual(typed, before, "typing rebuilt the list of messages")
+        app.buttons[SourceText.zh("HimawariChat", "attach.add")].firstMatch.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "the attach sheet did not open again")
+        title.buttons[SourceText.zh("HimawariChat", "common.close")].firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !title.exists }, "the close button did not close the attach sheet")
+        XCTAssertEqual(rowsBuilt(settledBuilds(in: app)), rowsBuilt(before), "opening and closing the attach sheet rebuilt the messages behind it")
+    }
+
+    private func settledBuilds(in app: XCUIApplication) -> String {
+        let probe = app.descendants(matching: .any)["chat.transcript.builds"].firstMatch
+        XCTAssertTrue(probe.waitForExistence(timeout: 10), "the chat does not report how often it builds its messages")
+        var last = ""
+        var unchangedSince = Date()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 10) {
+            let now = (probe.value as? String) ?? ""
+            if now != last {
+                last = now
+                unchangedSince = Date()
+            }
+            return Date().timeIntervalSince(unchangedSince) > 1
+        }, "the chat keeps rebuilding its messages with nothing happening: \(last)")
+        return last
+    }
+
+    private func rowsBuilt(_ builds: String) -> Substring? {
+        builds.split(separator: " ").first
+    }
+
     func testLongPressingTheEmptyInputOffersPaste() {
         let copied = "周五 9:30 的新干线，12:03 到"
         UIPasteboard.general.string = copied
@@ -268,6 +309,7 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertTrue(app.waitFor(5) { link.label.contains("加了 3 行，删了 2 行") }, "the changes row does not count this round's lines: \(link.label)")
         XCTAssertTrue(app.buttons["chat.file.rules-1"].exists, "the first-version file has no card")
         XCTAssertFalse(app.buttons["chat.file.changes.rules-1"].exists, "a file on its first version offers changes it does not have")
+        XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.fileNote.")).count, 0, "a round that said what it changed also got a system note")
         attachScreenshot("chat file changes row", app: app)
         link.tap()
         let counts = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "加了 3 行，删了 2 行")).firstMatch
@@ -276,6 +318,28 @@ final class ChatComposerTests: XCTestCase {
         attachScreenshot("chat file changes page", app: app)
         app.buttons[SourceText.zh("HimawariChat", "chat.file.changes.close")].firstMatch.tap()
         XCTAssertTrue(app.waitFor(5) { !counts.exists }, "closing the changes did not return to the chat")
+    }
+
+    func testARoundThatChangedAFileAndSaidNothingGetsANoteThatOpensTheChangesAndUndoesIt() {
+        let app = DemoApp.launch("next-20-chat-file-note")
+        let note = app.descendants(matching: .any)["chat.fileNote.m3"].firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 10), "a round that changed a file and said nothing shows no note")
+        XCTAssertTrue(app.staticTexts["这一轮改了 1 个文件，Himawari 没提"].exists, "the note does not say how many files changed")
+        let row = app.buttons["chat.fileNote.file.garden-3"]
+        XCTAssertTrue(row.exists, "the note does not list the changed file")
+        XCTAssertTrue(app.waitFor(5) { row.label.contains("改了") && row.label.contains("加了 3 行，删了 2 行") }, "the file row does not count this round's lines: \(row.label)")
+        attachScreenshot("file change note", app: app)
+        row.tap()
+        let undo = app.buttons["done-action-file-undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 10), "the file opened from the note offers no undo")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "加上第 5 行：<title>向日葵后院</title>")).firstMatch.exists, "the file opened from the note does not show this round's changes")
+        attachScreenshot("file change note changes", app: app)
+        undo.tap()
+        XCTAssertTrue(app.waitFor(10) { !undo.exists }, "undoing the file did not take")
+        app.buttons[SourceText.zh("HimawariChat", "chat.file.changes.close")].firstMatch.tap()
+        XCTAssertTrue(app.waitFor(5) { row.label.contains("已撤回") }, "the note does not show the file as undone: \(row.label)")
+        app.buttons["chat.fileNote.doneActions"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["demo.doneActions.opened"].firstMatch.waitForExistence(timeout: 5), "the note's link does not open what Himawari did")
     }
 
     func testAHeldDeletionShowsItsCardUnderThatRoundWithTheWholeFileAsRemoved() {

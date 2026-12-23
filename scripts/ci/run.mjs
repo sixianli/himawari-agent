@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { generatedFilesVariable } from "@himawari-agent/testing/generated-files";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { build } from "./build.mjs";
 import { memberProjects, resolvePolicySource } from "./check-policy.mjs";
@@ -45,6 +46,7 @@ import { unhandledErrorsReporter } from "./vitest-exit-summary.mjs";
 export const passedThroughEnvironment = [
   "HIMAWARI_TEST_TEMP_ROOT",
   signalTraceVariable,
+  generatedFilesVariable,
   "GITHUB_ACTIONS",
   "GITHUB_EVENT_NAME",
   "GITHUB_EVENT_PATH",

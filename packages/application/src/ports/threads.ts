@@ -333,6 +333,7 @@ export interface PostAgentMessageInput {
   readonly resultRef: PayloadRef;
   readonly authority: ProductAuthorityFence;
   readonly afterRunEnded?: true;
+  readonly role?: "system";
 }
 
 export interface ThreadRepositoryPort {
@@ -383,6 +384,11 @@ export interface ThreadRepositoryPort {
   readContextSnapshot(
     query: ThreadContextSnapshotQuery,
   ): Promise<ThreadContextSnapshot | undefined>;
+  readLatestRuntimeHistory(
+    ownerId: OwnerId,
+    agentId: AgentId,
+    threadId: ThreadId,
+  ): Promise<ThreadContextSnapshot["runtimeHistory"]>;
   readCommittedMessagesByIds(
     query: ThreadCommittedMessagesByIdsQuery,
   ): Promise<readonly ProductThreadMessage[]>;

@@ -36,13 +36,76 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
         }
     }
 
-    public struct Target: Decodable, Sendable, Equatable {
-        public let text: String
-        public let before: String?
+    public struct Fact: Decodable, Sendable, Equatable, Identifiable {
+        public let label: Detail
+        public let value: Detail?
+        public let at: Date?
+        public var id: String { label.zh }
 
-        public init(text: String, before: String? = nil) {
+        public init(label: Detail, value: Detail? = nil, at: Date? = nil) {
+            self.label = label
+            self.value = value
+            self.at = at
+        }
+    }
+
+    public struct Place: Decodable, Sendable, Equatable {
+        public let screen: String
+        public let id: String
+
+        public init(screen: String, id: String) {
+            self.screen = screen
+            self.id = id
+        }
+
+        public var timerId: String? { screen == "timer" ? id : nil }
+    }
+
+    public struct Thing: Decodable, Sendable, Equatable {
+        public let text: Detail
+        public let before: Detail?
+        public let facts: [Fact]
+        public var live: Bool
+        public let open: Place?
+
+        public init(text: Detail, before: Detail? = nil, facts: [Fact] = [], live: Bool = true, open: Place? = nil) {
             self.text = text
             self.before = before
+            self.facts = facts
+            self.live = live
+            self.open = open
+        }
+    }
+
+    public struct Source: Decodable, Sendable, Equatable {
+        public let label: Detail
+        public let at: Date
+
+        public init(label: Detail, at: Date) {
+            self.label = label
+            self.at = at
+        }
+    }
+
+    public struct Reason: Decodable, Sendable, Equatable {
+        public let text: String
+        public let owner: Bool
+
+        public init(text: String, owner: Bool) {
+            self.text = text
+            self.owner = owner
+        }
+    }
+
+    public struct UndoAction: Decodable, Sendable, Equatable {
+        public let label: Detail
+        public let destructive: Bool
+        public let done: Detail
+
+        public init(label: Detail, destructive: Bool, done: Detail) {
+            self.label = label
+            self.destructive = destructive
+            self.done = done
         }
     }
 
@@ -76,15 +139,18 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
     public let holdUntil: Date?
     public let undoneAt: Date?
     public let runId: String?
-    public let ask: String?
-    public let target: Target?
-    public let basisNote: Detail?
     public let file: FileLink?
+    public let name: Detail?
+    public var thing: Thing?
+    public let source: Source?
+    public let reason: Reason?
+    public let grant: Detail?
+    public let undoAction: UndoAction?
     public let cursor: String
     public var id: String { entryId }
 
     private enum CodingKeys: String, CodingKey {
-        case entryId, threadId, threadTitle, tool, detail, title, preview, state, undo, basis, errorCode, createdAt, settledAt, holdUntil, undoneAt, runId, ask, target, basisNote, file
+        case entryId, threadId, threadTitle, tool, detail, title, preview, state, undo, basis, errorCode, createdAt, settledAt, holdUntil, undoneAt, runId, file, name, thing, source, reason, grant, undoAction
     }
 
     public init(from decoder: Decoder) throws {
@@ -106,10 +172,13 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
         holdUntil = try values.decodeIfPresent(Date.self, forKey: .holdUntil)
         undoneAt = try values.decodeIfPresent(Date.self, forKey: .undoneAt)
         runId = try values.decodeIfPresent(String.self, forKey: .runId)
-        ask = try values.decodeIfPresent(String.self, forKey: .ask)
-        target = try values.decodeIfPresent(Target.self, forKey: .target)
-        basisNote = try values.decodeIfPresent(Detail.self, forKey: .basisNote)
         file = try values.decodeIfPresent(FileLink.self, forKey: .file)
+        name = try values.decodeIfPresent(Detail.self, forKey: .name)
+        thing = try values.decodeIfPresent(Thing.self, forKey: .thing)
+        source = try values.decodeIfPresent(Source.self, forKey: .source)
+        reason = try values.decodeIfPresent(Reason.self, forKey: .reason)
+        grant = try values.decodeIfPresent(Detail.self, forKey: .grant)
+        undoAction = try values.decodeIfPresent(UndoAction.self, forKey: .undoAction)
     }
 
     public init(
@@ -129,10 +198,13 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
         holdUntil: Date? = nil,
         undoneAt: Date? = nil,
         runId: String? = nil,
-        ask: String? = nil,
-        target: Target? = nil,
-        basisNote: Detail? = nil,
         file: FileLink? = nil,
+        name: Detail? = nil,
+        thing: Thing? = nil,
+        source: Source? = nil,
+        reason: Reason? = nil,
+        grant: Detail? = nil,
+        undoAction: UndoAction? = nil,
         cursor: String? = nil
     ) {
         self.entryId = entryId
@@ -151,16 +223,19 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
         self.holdUntil = holdUntil
         self.undoneAt = undoneAt
         self.runId = runId
-        self.ask = ask
-        self.target = target
-        self.basisNote = basisNote
         self.file = file
+        self.name = name
+        self.thing = thing
+        self.source = source
+        self.reason = reason
+        self.grant = grant
+        self.undoAction = undoAction
         self.cursor = cursor ?? ISO8601DateFormatter().string(from: createdAt)
     }
 
     public var at: Date { settledAt ?? createdAt }
     public var shownTitle: String { title ?? detail.text(for: Locale.preferredLanguages) }
-    public var canUndo: Bool { undo == .available }
+    public var canUndo: Bool { undo == .available || undo == .failed }
     public var canTry: Bool { undo == .attempt }
     public var canWithdraw: Bool { undo == .withdrawable }
     public var counts: Bool { canUndo || canTry || canWithdraw }
@@ -187,6 +262,17 @@ public struct DoneActionsSnapshot: Decodable, Sendable, Equatable {
         self.holdSeconds = holdSeconds
         self.holdChoices = holdChoices
         self.generatedAt = generatedAt
+    }
+
+    public func followed(by older: DoneActionsSnapshot) -> DoneActionsSnapshot {
+        let known = Set(entries.map(\.entryId))
+        return DoneActionsSnapshot(
+            entries: entries + older.entries.filter { !known.contains($0.entryId) },
+            more: older.more,
+            holdSeconds: holdSeconds,
+            holdChoices: holdChoices,
+            generatedAt: generatedAt
+        )
     }
 
     public static func decode(_ data: Data) throws -> DoneActionsSnapshot {
@@ -224,7 +310,7 @@ public struct DoneActionBatch: Sendable, Equatable, Identifiable, Hashable {
         self.runId = runId
         self.entries = entries
     }
-    public var ask: String? { entries.lazy.compactMap(\.ask).first }
+    public var ask: String? { entries.lazy.compactMap { $0.reason?.owner == true ? $0.reason?.text : nil }.first }
     public var createdAt: Date { entries.map(\.createdAt).min() ?? first.createdAt }
 
     public func count(_ change: DoneAction.MemoryChange) -> Int {

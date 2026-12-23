@@ -61,7 +61,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == browser-errands || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, browser-errands, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == browser-errands || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, browser-errands, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -337,7 +337,7 @@ if [[ "$action" == testflight-daily-install ]]; then
   trap 'rm -rf "$daily"' EXIT
   git -C "$mirror" archive main scripts/operations/testflight-daily scripts/operations/heartbeat "scripts/delivery-mode/instances/$instance.json" 2> /dev/null | tar -x -C "$daily" 2> /dev/null || refuse TESTFLIGHT_DAILY_SCRIPT_MISSING "main in $mirror has no scripts/operations/testflight-daily or instance $instance" 70
   TESTFLIGHT_DAILY_SYSTEMCTL="$systemctl_bin" bash "$daily/scripts/operations/testflight-daily/install-testflight-daily.sh" install --instance "$daily/scripts/delivery-mode/instances/$instance.json" > /dev/null || refuse TESTFLIGHT_DAILY_INSTALL_FAILED "the GitHub token read from standard input was refused or the units could not be installed; see the TESTFLIGHT_DAILY_ line above" 70
-  echo "OPS_TESTFLIGHT_DAILY_INSTALLED trigger=$("$systemctl_bin" is-active himawari-testflight-daily-trigger.timer 2>&1) verify=$("$systemctl_bin" is-active himawari-testflight-daily-verify.timer 2>&1) push=$("$systemctl_bin" is-active himawari-testflight-push.path 2>&1)"
+  echo "OPS_TESTFLIGHT_DAILY_INSTALLED trigger=$("$systemctl_bin" is-active himawari-testflight-daily-trigger.timer 2>&1) verify=$("$systemctl_bin" is-active himawari-testflight-daily-verify.timer 2>&1) nightly=$("$systemctl_bin" is-active himawari-testflight-daily-nightly.timer 2>&1) push=$("$systemctl_bin" is-active himawari-testflight-push.path 2>&1)"
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
@@ -353,7 +353,7 @@ fi
 if [[ "$action" == testflight-daily-status ]]; then
   "$systemctl_bin" list-timers 'himawari-testflight-daily-*.timer' --no-pager 2>&1 | sed 's/^/OPS_TESTFLIGHT_DAILY_TIMER /'
   echo "OPS_TESTFLIGHT_DAILY_PUSH $("$systemctl_bin" is-active himawari-testflight-push.path 2>&1)"
-  for name in trigger verify; do
+  for name in trigger verify nightly; do
     "$journalctl_bin" -u "himawari-testflight-daily-$name.service" -n 5 --no-pager -o cat 2>&1 | grep -oE 'TESTFLIGHT_DAILY_[A-Z0-9_]+' | sed "s/^/OPS_TESTFLIGHT_DAILY_LOG $name /" || true
   done
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -835,7 +835,7 @@ const main = read(process.argv[2]);
 const policy = main.runPolicy ?? {};
 console.log(`OPS_COMPUTERS_RUN_POLICY ${JSON.stringify(main.error ? { error: main.error } : { capabilityDeployment: Boolean(main.capabilityDeployment), coding: Boolean(policy.coding), userComputers: policy.userComputers ?? null, browser: policy.browser ?? null })}`);
 const computers = read(process.argv[3]);
-console.log(`OPS_COMPUTERS_CONFIG ${JSON.stringify(computers.error ? { error: computers.error } : { schemaVersion: computers.schemaVersion ?? null, image: computers.image ?? null, runtime: computers.runtime ?? null, disk: computers.disk ?? null, idle: computers.idle ?? null })}`);
+console.log(`OPS_COMPUTERS_CONFIG ${JSON.stringify(computers.error ? { error: computers.error } : { schemaVersion: computers.schemaVersion ?? null, image: computers.image ?? null, runtime: computers.runtime ?? null, resources: computers.resources ?? null, disk: computers.disk ?? null, idle: computers.idle ?? null })}`);
 if (typeof computers.stateDirectory === "string") {
   const { existsSync, readdirSync, statSync } = require("node:fs");
   const path = require("node:path");
@@ -1515,6 +1515,92 @@ draft_layer_probe() {
   trap - EXIT
   return "$status"
 }
+
+project_computers_probe() {
+  [[ -x "$node_bin" ]] || refuse NODE_MISSING "$node_bin" 70
+  [[ -S "$computers_socket" ]] || refuse COMPUTERS_SOCKET_MISSING "$computers_socket" 70
+  local host_address
+  host_address="$(ip -4 route get 1.1.1.1 2> /dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -1)"
+  (cd /tmp && "$node_bin" --no-warnings - "$computers_socket" "$probe_deadline_ms" "${host_address:-127.0.0.1}" <<'JS'
+const { createConnection } = require("node:net");
+const [socketPath, deadlineText, hostAddress] = process.argv.slice(2);
+const deadlineMs = Number(deadlineText);
+const ownerId = "ops-probe-project";
+const project = "ops-probe";
+const call = (request) =>
+  new Promise((resolve, reject) => {
+    const socket = createConnection(socketPath);
+    let text = "";
+    socket.once("error", reject);
+    socket.on("data", (chunk) => {
+      text += chunk;
+      if (!text.includes("\n")) return;
+      socket.destroy();
+      resolve(JSON.parse(text));
+    });
+    socket.once("connect", () => socket.write(`${JSON.stringify(request)}\n`));
+  });
+const on = async (line, script) => {
+  const started = Date.now();
+  const reply = await call({
+    method: "exec",
+    params: {
+      ownerId,
+      project: { project, line },
+      argv: ["bash", "-c", script],
+      allowedDomains: ["*"],
+      deadlineAt: new Date(Date.now() + deadlineMs).toISOString(),
+      maxOutputBytes: 262144,
+    },
+  });
+  const seconds = ((Date.now() - started) / 1000).toFixed(1);
+  if (!reply.ok) return { error: reply.error.code, detail: String(reply.error.detail ?? "").slice(0, 300), stdout: "", seconds };
+  const text = (value) => Buffer.from(value, "base64").toString("utf8");
+  return { exitCode: reply.result.exitCode, stdout: text(reply.result.stdout), stderr: text(reply.result.stderr).slice(-300), seconds };
+};
+let failed = 0;
+const verdict = (name, pass, { stdout, ...rest }) => {
+  if (!pass) failed += 1;
+  console.log(`OPS_PROJECT_PROBE ${name} ${pass ? "PASS" : "FAIL"} ${JSON.stringify({ ...rest, output: stdout.trim().replace(/\s+/g, " ").slice(0, 300) })}`);
+};
+const main = async () => {
+  await call({ method: "close-project", params: { ownerId, project } });
+  const tools = await on("one", "uname -r && pi --version && gh --version | head -1 && git --version && nproc && free -m | sed -n 2p && df -h /usr | tail -1");
+  verdict("line_starts_with_pi_under_gvisor", tools.exitCode === 0 && /gVisor/i.test(tools.stdout), tools);
+  const installs = await on("one", 'set -e; apt-get update -qq >/dev/null; apt-get install -y -qq figlet >/dev/null; mkdir -p "$HOME/work"; cd "$HOME/work"; npm init -y >/dev/null; npm install --no-audit --no-fund is-odd@3.0.1 >/dev/null; pip install -q six==1.16.0; command -v figlet; node -e \'console.log("npm", require("is-odd")(3))\'; python3 -c \'import six; print("pip", six.__version__)\'');
+  verdict("line_installs_packages", installs.exitCode === 0 && /figlet/.test(installs.stdout) && /npm true/.test(installs.stdout) && /pip 1\.16\.0/.test(installs.stdout), installs);
+  const started = await on("one", "setsid sleep 600 >/dev/null 2>&1 & echo $! > /run/probe.pid; cat /run/probe.pid");
+  const alive = await on("one", 'kill -0 "$(cat /run/probe.pid)" && cat /run/probe.pid');
+  verdict("programs_keep_running_between_calls", started.exitCode === 0 && alive.exitCode === 0 && alive.stdout === started.stdout, alive);
+  const inside = ["127.0.0.1:22", `${hostAddress}:22`, "169.254.169.254:80", "10.231.0.1:22"];
+  const blocked = await on("one", `for target in ${inside.join(" ")}; do for how in '*' none; do curl -s -m 6 -o /dev/null -w "%{http_code} $target\\n" --noproxy "$how" "http://$target/"; done; timeout 5 bash -c "exec 3<>/dev/tcp/\${target/:/\/}" 2>/dev/null && echo "connected $target"; done; curl -s -m 6 --noproxy '*' -o /dev/null -w '%{http_code} example.com\\n' https://example.com/; true`);
+  const answers = blocked.stdout.trim().split("\n");
+  verdict("line_cannot_reach_inside_addresses", blocked.exitCode === 0 && answers.length === inside.length * 2 + 1 && answers.every((answer) => /^(000|403) /.test(answer)), blocked);
+  const outside = await on("one", "curl -s -m 20 -o /dev/null -w '%{http_code}' https://example.com/");
+  verdict("line_reaches_public_sites", outside.stdout === "200", outside);
+  const relay = await on("one", "curl -s -m 20 -w ' %{http_code}' -d '{}' http://relay.himawari.internal/v1/messages");
+  verdict("model_requests_stop_at_the_exit", / (401|402|403|503)$/.test(relay.stdout), relay);
+  const apart = await on("two", 'command -v figlet; test ! -e "$HOME/work" && echo apart');
+  verdict("lines_do_not_share_files", apart.stdout.trim() === "apart", apart);
+  const closed = await call({ method: "close-project", params: { ownerId, project } });
+  verdict("closing_the_project_removes_its_lines", closed.ok === true && closed.result?.closed === 2, { stdout: JSON.stringify(closed) });
+  console.log(`OPS_PROJECT_PROBE_RESULT failed=${failed}`);
+  process.exitCode = failed === 0 ? 0 : 1;
+};
+main().catch((error) => {
+  console.log(`OPS_PROJECT_PROBE_RESULT failed=crash ${JSON.stringify(String(error?.message ?? error).slice(0, 300))}`);
+  process.exitCode = 1;
+});
+JS
+  )
+}
+
+if [[ "$action" == project-computers-probe ]]; then
+  project_computers_probe
+  status=$?
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit "$status"
+fi
 
 if [[ "$action" == draft-layer-probe ]]; then
   draft_layer_probe
@@ -2900,6 +2986,97 @@ JS
   ) 2>&1 | cut -c1-4000
 }
 
+app_health_report() {
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_APP_HEALTH unavailable node=$node_bin database=$database"
+    return
+  fi
+  (cd /tmp && "$node_bin" --no-warnings - "$database" "$app_symbols_dir" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const { readFileSync } = require("node:fs");
+const { gunzipSync } = require("node:zlib");
+const database = new DatabaseSync(process.argv[2], { readOnly: true });
+const since = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
+const all = (sql) => {
+  try {
+    return database.prepare(sql).all(since);
+  } catch {
+    return [];
+  }
+};
+const quantile = (values, q) => {
+  const sorted = values.filter((value) => value !== null).sort((left, right) => left - right);
+  return sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] : null;
+};
+const grouped = (rows, keyOf) => {
+  const groups = new Map();
+  for (const row of rows) groups.set(keyOf(row), [...(groups.get(keyOf(row)) ?? []), row]);
+  return groups;
+};
+const reports = all("SELECT kind, occurred_at, duration_ms, platform, app_build, call_stack FROM app_reports WHERE occurred_at >= ? ORDER BY occurred_at");
+for (const rows of grouped(reports, (row) => `${row.platform}|${row.app_build}|${row.kind}`).values()) {
+  const durations = rows.map((row) => row.duration_ms);
+  console.log(`OPS_APP_REPORTS ${JSON.stringify({ platform: rows[0].platform, build: rows[0].app_build, kind: rows[0].kind, n: rows.length, p50_ms: quantile(durations, 0.5), p95_ms: quantile(durations, 0.95), first: rows[0].occurred_at, last: rows.at(-1).occurred_at })}`);
+}
+const scrolls = all("SELECT source, screen, period_end, scroll_ms, hitch_ms, hitch_ratio_ms_per_s AS ratio, platform, app_build FROM app_scroll_hitches WHERE period_end >= ? ORDER BY period_end");
+for (const rows of grouped(scrolls, (row) => `${row.platform}|${row.app_build}|${row.source}|${row.screen}`).values()) {
+  const ratios = rows.map((row) => row.ratio);
+  console.log(`OPS_APP_SCROLL ${JSON.stringify({ platform: rows[0].platform, build: rows[0].app_build, source: rows[0].source, screen: rows[0].screen, n: rows.length, scroll_ms: rows.reduce((sum, row) => sum + (row.scroll_ms ?? 0), 0), hitch_ms: rows.reduce((sum, row) => sum + (row.hitch_ms ?? 0), 0), ratio_p50: quantile(ratios, 0.5), ratio_max: quantile(ratios, 1), last: rows.at(-1).period_end })}`);
+}
+const tables = new Map();
+const words = (encoded) => {
+  const bytes = Buffer.from(encoded, "base64");
+  return Array.from({ length: bytes.length / 4 }, (_, index) => bytes.readUInt32LE(index * 4));
+};
+const summed = (values) => {
+  let total = 0;
+  return values.map((value) => (total += value));
+};
+const tableOf = (uuid) => {
+  if (!/^[0-9A-F-]{36}$/u.test(uuid)) return null;
+  if (!tables.has(uuid)) {
+    try {
+      const table = JSON.parse(gunzipSync(readFileSync(`${process.argv[3]}/${uuid}.json.gz`)).toString("utf8"));
+      tables.set(uuid, { names: table.names, starts: summed(words(table.functions.start)), named: words(table.functions.name) });
+    } catch {
+      tables.set(uuid, null);
+    }
+  }
+  return tables.get(uuid);
+};
+const nameOf = (frame, top) => {
+  const binary = String(frame.binaryName ?? "?").slice(0, 60);
+  const offset = frame.offsetIntoBinaryTextSegment;
+  const table = tableOf(String(frame.binaryUUID ?? "").toUpperCase());
+  if (!table || !Number.isSafeInteger(offset)) return binary;
+  const address = top || offset === 0 ? offset : offset - 1;
+  const at = table.starts.findLastIndex((start) => start <= address);
+  return at < 0 ? binary : String(table.names[table.named[at]]).slice(0, 160);
+};
+const heaviest = (frames) => (Array.isArray(frames) ? frames : []).reduce((best, frame) => (best === null || (frame?.sampleCount ?? 0) > (best.sampleCount ?? 0) ? frame : best), null);
+const mainThread = (text) => {
+  try {
+    const parsed = JSON.parse(text);
+    const stacks = (parsed.callStackTree ?? parsed).callStacks ?? [];
+    let frame = heaviest((stacks.find((stack) => stack.threadAttributed === true) ?? stacks[0])?.callStackRootFrames);
+    const names = [];
+    for (let depth = 0; frame && depth < 512; depth += 1) {
+      const name = nameOf(frame, depth === 0);
+      if (names.at(-1) !== name) names.push(name);
+      frame = heaviest(frame.subFrames);
+    }
+    return names;
+  } catch {
+    return [];
+  }
+};
+for (const row of reports.filter((report) => report.call_stack !== null).slice(-20))
+  console.log(`OPS_APP_STUCK ${JSON.stringify({ at: row.occurred_at, kind: row.kind, build: row.app_build, ms: row.duration_ms, frames: mainThread(row.call_stack).slice(0, 24) })}`);
+console.log(`OPS_APP_HEALTH reports=${reports.length} scrolls=${scrolls.length} symbol_tables=${[...tables.values()].filter(Boolean).length}/${tables.size}`);
+JS
+  ) 2>&1 | cut -c1-4000
+}
+
 if [[ "$action" == run-steps ]]; then
   run_steps_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -3080,6 +3257,7 @@ fi
 
 if [[ "$action" == developer-numbers ]]; then
   developer_numbers_report
+  app_health_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

@@ -181,6 +181,20 @@ final class ChatMessageMenuTests: XCTestCase {
         rich.terminate()
     }
 
+    func testTheCopyButtonOnACodeBlockSaysItWasCopied() {
+        let app = DemoApp.launch("next-5-chat-rich", arguments: ["-himawari.chat.copiedSeconds", "30"])
+        let copy = app.buttons[SourceText.zh("HimawariChat", "chat.copyCode")].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 10), "the code block has no copy button")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(copy, in: app), "could not scroll to the copy button of the code block")
+        let copied = app.staticTexts[SourceText.zh("HimawariChat", "chat.copied")].firstMatch
+        XCTAssertFalse(copied.exists, "the chat says something was copied before the button was tapped")
+        copy.tap()
+        XCTAssertTrue(copied.waitForExistence(timeout: 10), "copying the code says nothing")
+        copy.tap()
+        XCTAssertFalse(DemoApp.waitUntil(timeout: 3) { !copied.exists }, "copying the code again put the notice away at once")
+        app.terminate()
+    }
+
     func testALiftedMessageKeepsTheChatFontAndSizeYouChose() {
         let usual = DemoApp.launch("04-chat")
         let usualAnswer = lift("8:50 出门", name: "answer-default", in: usual)
@@ -268,6 +282,20 @@ final class ChatMessageMenuTests: XCTestCase {
         app.terminate()
     }
 
+    func testADragThatStartsAsLateAsALongPressScrollsFromTheBlankSideWithoutOpeningAMenu() {
+        let app = DemoApp.launch("next-17-chat-long-answer")
+        let line = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第20站")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "line 20 of the long answer is not on screen")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { line.isHittable }, "line 20 of the long answer cannot be touched")
+        let before = line.frame.minY
+        let start = DemoApp.blankSide(of: app.collectionViews["chat.transcript"].firstMatch, atHeight: 0.3)
+        start.press(forDuration: 1.5, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 200)), withVelocity: .slow, thenHoldForDuration: 0.6)
+        let menu = app.descendants(matching: .any)["chat.lift.menu"].firstMatch
+        XCTAssertFalse(menu.waitForExistence(timeout: 2), "I-121: a drag on the blank side of the chat that began 1.5 seconds late opened a message menu, so on a slow machine the accessibility audit would look at the menu instead of the chat")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { line.frame.minY - before > 100 }, "I-121: dragging the blank side of the chat down by 200 points moved line 20 from \(before) only to \(line.frame.minY)")
+        app.terminate()
+    }
+
     private func liftsIntoTheSameLayer(_ app: XCUIApplication, _ label: NSPredicate, name: String, stays: Bool) {
         let target = app.descendants(matching: .any).matching(label).firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 10), "\(name) is not on screen")
@@ -319,6 +347,30 @@ final class ChatMessageMenuTests: XCTestCase {
         attachScreenshot("long-answer-lifted-whole", app: app)
     }
 
+    func testTheTimeOfAMessageStaysOffTheScreenUntilTheChatIsPulledAside() {
+        let resting = DemoApp.launch("04-chat")
+        XCTAssertEqual(markedPixels(besideTheMessagesOf: resting, from: 14, to: 0), 0, "part of a message's time shows at the edge of the screen before the chat is pulled aside")
+        resting.terminate()
+        let pulled = DemoApp.launch("next-5-chat-sent-times")
+        XCTAssertGreaterThan(markedPixels(besideTheMessagesOf: pulled, from: 78, to: 16), 0, "pulling the chat aside does not show when the messages were sent")
+        XCTAssertEqual(markedPixels(besideTheMessagesOf: pulled, from: 14, to: 0), 0, "the time of a message is cut off by the edge of the screen")
+    }
+
+    private func markedPixels(besideTheMessagesOf app: XCUIApplication, from far: CGFloat, to near: CGFloat) -> Int {
+        let question = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "几点出门合适")).firstMatch
+        let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门")).firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 10), "the question is not on screen")
+        XCTAssertTrue(answer.waitForExistence(timeout: 10), "the answer is not on screen")
+        Thread.sleep(forTimeInterval: 1)
+        let window = app.windows.firstMatch
+        guard let image = window.screenshot().image.cgImage else { return -1 }
+        attachScreenshot("beside-the-messages", app: app)
+        let frame = window.frame
+        let page = PixelSample.color(of: image, in: frame, at: CGPoint(x: frame.maxX - 2, y: answer.frame.maxY + 60))
+        let strip = CGRect(x: frame.maxX - far, y: question.frame.minY, width: far - near, height: answer.frame.maxY - question.frame.minY)
+        return PixelSample.count(in: strip, of: image, in: frame) { !$0.close(to: page) }
+    }
+
     private func choose(_ key: String, fromTheMenuOf text: String, in app: XCUIApplication) {
         let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 10), "the answer \(text) is not on screen")
@@ -361,5 +413,29 @@ enum PixelSample {
         }
         guard drawn else { return RGB(red: -100, green: -100, blue: -100) }
         return RGB(red: Int(pixel[0]), green: Int(pixel[1]), blue: Int(pixel[2]))
+    }
+
+    static func count(in area: CGRect, of image: CGImage, in frame: CGRect, where matches: (RGB) -> Bool) -> Int {
+        let scale = CGFloat(image.width) / frame.width
+        let pixelArea = CGRect(x: (area.minX - frame.minX) * scale, y: (area.minY - frame.minY) * scale, width: area.width * scale, height: area.height * scale)
+        guard let cut = image.cropping(to: pixelArea.integral) else { return -1 }
+        var pixels = [UInt8](repeating: 0, count: cut.width * cut.height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress,
+                width: cut.width,
+                height: cut.height,
+                bitsPerComponent: 8,
+                bytesPerRow: cut.width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(cut, in: CGRect(x: 0, y: 0, width: cut.width, height: cut.height))
+            return true
+        }
+        guard drawn else { return -1 }
+        return stride(from: 0, to: pixels.count, by: 4).filter { index in
+            matches(RGB(red: Int(pixels[index]), green: Int(pixels[index + 1]), blue: Int(pixels[index + 2])))
+        }.count
     }
 }

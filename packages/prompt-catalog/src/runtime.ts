@@ -21,8 +21,12 @@ export const CHAT_TURN_MATERIAL_RULES = fixedPrompt({
 
 export const CHAT_MATERIAL_NOW_EMPTY = fixedPrompt({
   id: "chat.turn.material-now-empty",
-  purpose: "一种常驻资料（用户的要求、近期安排等）这一轮已经没有了：说明之前附上的那份作废",
-  usedBy: ["packages/runtime-pi/src/turn-material.ts"],
+  purpose:
+    "一种常驻资料（用户的要求、近期安排、运行环境说明的一个小节等）这一轮已经没有了：说明之前附上的那份作废",
+  usedBy: [
+    "packages/runtime-pi/src/runtime-environment-block.ts",
+    "packages/runtime-pi/src/turn-material.ts",
+  ],
   layer: "last-user-message",
   output: "free-text",
   text: "（这一项现在已经没有内容，之前附上的那份已作废）",
@@ -78,6 +82,16 @@ export const CHAT_RUNTIME_ENVIRONMENT_MARKER = fixedPrompt({
   layer: "last-user-message",
   output: "free-text",
   text: "[Himawari 运行环境说明：由本系统生成，在附上新的一份之前约束本轮的工具使用]",
+});
+
+export const CHAT_RUNTIME_ENVIRONMENT_CHANGES_MARKER = fixedPrompt({
+  id: "chat.turn.runtime-environment-changes-marker",
+  purpose:
+    "只附运行环境说明里变了的小节时，前面的标记：说明没附上的小节照旧有效（ADR 0387 决定 5）",
+  usedBy: ["packages/runtime-pi/src/runtime-environment-block.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "[Himawari 运行环境说明的变化：由本系统生成，只附有变化的小节，约束本轮的工具使用；没附上的小节照最近附上的那份]",
 });
 
 export const CHAT_MEMORY_SNAPSHOT_MARKER = fixedPrompt({
@@ -163,6 +177,49 @@ export const CHAT_TOOL_LOOP_REJECTED = fixedPrompt({
   layer: "tool-result",
   output: "free-text",
   text: "工具未执行：这一轮的工具调用因为反复调用没有进展已经停止。不要再调用工具，直接总结已经确认的结果。",
+});
+
+export const CHAT_ROUND_FINISHED = templatePrompt({
+  id: "chat.round-finished",
+  purpose: "一件事做过一轮时限、程序让它接着做时，在工具结果后面追加的一条说明",
+  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  segments: [
+    text("已经连续做了大约 "),
+    slot("minutes"),
+    text(" 分钟，花了大约 "),
+    slot("spent"),
+    text(
+      " 美元。不会因为时间长掐断你，接着往下做，不用专门回应这条说明。只有一种情况要停：换过几种不同的办法都没有进展。那就不再试，直接在回答里写清做到哪、还差什么、卡在哪。",
+    ),
+  ],
+});
+
+export const CHAT_ROUND_SPEND_LIMIT = templatePrompt({
+  id: "chat.round-spend-limit",
+  purpose: "一件事花到上限时，在工具结果后面追加的一条说明",
+  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  segments: [
+    text("花到上限了：已经花了大约 "),
+    slot("spent"),
+    text(" 美元，上限 "),
+    slot("budget"),
+    text(
+      " 美元。不要再调用工具，再调用不会执行。现在收尾，在回答里写清做到哪、还差什么、花了多少，不要说整件事已经做完。",
+    ),
+  ],
+});
+
+export const CHAT_ROUND_TOOL_REFUSED = fixedPrompt({
+  id: "chat.round-tool-refused",
+  purpose: "花到上限以后，模型再调用工具时返回的固定工具结果",
+  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "工具未执行：这件事已经花到上限。不要再调用工具，直接在回答里写清做到哪、还差什么。",
 });
 
 export const TOOL_BUILTIN_READ = fixedPrompt({
@@ -384,6 +441,20 @@ export const TOOL_RESULT_CLEARED_PLACEHOLDER = templatePrompt({
   ],
 });
 
+export const RECALLED_CONVERSATIONS_CLEARED = templatePrompt({
+  id: "runtime.recalled-conversations-cleared.placeholder",
+  purpose:
+    "清理较早的工具结果时，旧轮自动找回的以前对话原话一起换成这一行：写明当时找回了哪几段，按对话编号和序号用 conversation_open 再打开（ADR 0361 决定 4）",
+  usedBy: ["packages/runtime-pi/src/turn-material.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("[这一轮自动找回的以前对话原话已从上下文清理，当时找回的是："),
+    slot("turns"),
+    text("。需要原话时用 conversation_open 传对话编号和序号再打开]"),
+  ],
+});
+
 export const TOOL_RESULT_RECALL = fixedPrompt({
   id: "tools.tool-result-recall",
   purpose: "tool_result_get 工具的描述：按占位里的编号取回已清理的工具结果原文，太长的按段取",
@@ -480,6 +551,15 @@ export const TOOL_SEARCH_LOADED = fixedPrompt({
   layer: "tool-result",
   output: "free-text",
   text: "已加载下面这些工具，从你的下一步起可以直接调用：",
+});
+
+export const TOOL_SEARCH_LOADED_ON_CALL = fixedPrompt({
+  id: "tools.result.tool-search.loaded-on-call",
+  purpose: "模型没先搜就直接叫了按需加载的工具时的结果：程序当场替它加载，让它下一步带参数再叫",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "这个工具刚才还没有加载，所以这一次没有执行。现在已经加载好了：看清它的参数，下一步直接再调用一次，不用搜。",
 });
 
 export const TOOL_SEARCH_NONE = fixedPrompt({

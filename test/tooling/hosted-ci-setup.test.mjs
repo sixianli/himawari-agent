@@ -137,8 +137,12 @@ describe("Mac 安装包发布工作流", () => {
     expect(publish.if).toContain("github.ref == 'refs/heads/main'");
     expect(publish.if).toContain("github.event.schedule == '0 18 * * *'");
     expect(check.if).toContain("inputs.mode == 'check'");
-    expect(publish.if).toContain("inputs.mode != 'check'");
-    expect(workflow.on.workflow_dispatch.inputs.mode.options).toEqual(["build", "check"]);
+    expect(publish.if).toContain("inputs.mode == 'build'");
+    expect(workflow.on.workflow_dispatch.inputs.mode.options).toEqual([
+      "build",
+      "check",
+      "nightly",
+    ]);
     expect(workflow.on.workflow_dispatch.inputs.mode.default).toBe("build");
     expect(finish.needs).toBe("check");
     expect(finish.if).toContain("needs.check.outputs.outcome == 'accepted'");
@@ -333,7 +337,8 @@ describe("iPhone 工作流", () => {
     expect(claim["runs-on"]).toBe(armRunnerLabel);
     expect(claim.needs).toEqual(["iphone-accessibility-build", "iphone-accessibility", "scroll"]);
     expect(claim.if).toContain("failure()");
-    expect(claim.if).toContain("github.event_name == 'schedule'");
+    expect(claim.if).toContain("(github.event_name == 'schedule' || inputs.nightly)");
+    expect(claim.steps.at(-1).env.NIGHTLY).toBe(githubExpression("inputs.nightly"));
     expect(claim.if).toContain("refs/heads/main");
     expect(claim.permissions).toEqual({
       contents: "read",
@@ -406,7 +411,7 @@ describe("iPhone 工作流", () => {
     expect(build).toContain("CODE_SIGN_IDENTITY=- ");
     expect(build).toContain("DEVELOPMENT_TEAM= ");
   });
-  it("main 上的苹果检查排成一条队，同时只占一台 Mac，其余留给 PR 的 apple/iphone", () => {
+  it("main 上的苹果检查排成一条队，白天同时只占一台 Mac，其余留给 PR 的 apple/iphone；半夜准点那次审计用两台，赶在 5:30 出包前跑完", () => {
     const text = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
     expect(() => validateAppleMacSlots(text)).not.toThrow();
     const chain = ["iphone-accessibility-build", "iphone-accessibility", "scroll"];
@@ -415,7 +420,9 @@ describe("iPhone 工作流", () => {
       expect([workflow.jobs[id].needs].flat()).toContain(chain[index - 1]);
       expect(workflow.jobs[id].if).toContain("!cancelled()");
     }
-    expect(workflow.jobs["iphone-accessibility"].strategy["max-parallel"]).toBe(1);
+    expect(workflow.jobs["iphone-accessibility"].strategy["max-parallel"]).toBe(
+      githubExpression("inputs.nightly && 2 || 1"),
+    );
     expect(workflow.jobs["iphone-accessibility"].if).toContain(
       "needs.iphone-accessibility-build.result == 'success'",
     );
@@ -432,6 +439,13 @@ describe("iPhone 工作流", () => {
       "三份审计同时跑",
       (jobs) => {
         delete jobs["iphone-accessibility"].strategy["max-parallel"];
+      },
+      "set max-parallel: 1",
+    ],
+    [
+      "白天也用两台审",
+      (jobs) => {
+        jobs["iphone-accessibility"].strategy["max-parallel"] = 2;
       },
       "set max-parallel: 1",
     ],
@@ -454,7 +468,7 @@ describe("iPhone 工作流", () => {
     change(changed.jobs);
     expect(() => validateAppleMacSlots(stringify(changed))).toThrow(message);
   });
-  it("无障碍审计每天凌晨 3 点（JST）跑一次，上次审计以后没有新提交就跳过，推送和 PR 都不跑", () => {
+  it("无障碍审计每天半夜跑一次，由生产机准点触发，GitHub 自己的定时只兜底；上次审计以后没有新提交就跳过，推送和 PR 都不跑", () => {
     const text = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
     expect(() => validateAppleAuditSchedule(text)).not.toThrow();
     expect(workflow.on.schedule).toEqual([{ cron: "0 18 * * *" }]);
@@ -468,6 +482,20 @@ describe("iPhone 工作流", () => {
         delete changed.on.schedule;
       },
       "runs nightly",
+    ],
+    [
+      "只剩晚几小时的 GitHub 定时，生产机没法准点触发",
+      (changed) => {
+        delete changed.on.workflow_dispatch.inputs.nightly;
+      },
+      "NIGHTLY_ON_TIME the production timer",
+    ],
+    [
+      "准点那次和手动那次分不清",
+      (changed) => {
+        delete changed["run-name"];
+      },
+      "NIGHTLY_ON_TIME run-name",
     ],
     [
       "PR 上又跑审计",
@@ -491,8 +519,8 @@ describe("iPhone 工作流", () => {
       "凌晨审计失败没人认领",
       (changed) => {
         changed.jobs.claim.if = changed.jobs.claim.if.replace(
+          "(github.event_name == 'schedule' || inputs.nightly)",
           "github.event_name == 'schedule'",
-          "github.event_name == 'workflow_dispatch'",
         );
       },
       "must be claimed",
@@ -645,8 +673,11 @@ describe("iPhone 工作流", () => {
       "\t Executed 7 tests, with 0 failures (0 unexpected) in 0.199 (0.248) seconds",
       ...targets.map(() => swiftRun(3)),
     ].join("\n");
-    const runScript = ({ built = targets, log, script: tried = script }) => {
+    const runScript = ({ built = targets, log, script: tried = script, crash }) => {
       const root = mkdtempSync(path.join(tmpdir(), "mac-unit-tests-"));
+      const reports = path.join(root, "home/Library/Logs/DiagnosticReports");
+      mkdirSync(reports, { recursive: true });
+      if (crash) writeFileSync(path.join(reports, "xctest.ips"), crash);
       const bin = path.join(root, "bin");
       mkdirSync(bin);
       writeFileSync(
@@ -671,12 +702,17 @@ esac
 cat <<'LOG'
 ${log ?? passing}
 LOG
+exit ${crash ? 65 : 0}
 `,
         { mode: 0o755 },
       );
       const result = spawnSync("bash", [tried, repositoryRoot, path.join(root, "derived")], {
         encoding: "utf8",
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+        env: {
+          ...process.env,
+          HOME: path.join(root, "home"),
+          PATH: `${bin}:${process.env.PATH}`,
+        },
       });
       rmSync(root, { recursive: true, force: true });
       return result;
@@ -722,6 +758,31 @@ LOG
       const result = runScript({ built });
       expect(result.status).toBe(1);
       expect(result.stderr).toContain(`UNIT_TESTS_NOT_BUILT: ${dropped}\n`);
+    });
+
+    it("单元测试进程自己崩了，日志点名崩在哪一行，不只列出没跑完的测试（运行 51183084697）", () => {
+      const [header, ...body] = readFileSync(
+        path.join(
+          repositoryRoot,
+          "test/tooling/fixtures/app-crashes/Himawari-2026-12-21-233924.ips",
+        ),
+        "utf8",
+      ).split("\n");
+      const report = JSON.parse(body.join("\n"));
+      const crash = [
+        JSON.stringify({ ...JSON.parse(header), app_name: "xctest", bundleID: undefined }),
+        JSON.stringify({
+          ...report,
+          captureTime: new Date(Date.now() + 60_000).toISOString(),
+          usedImages: report.usedImages.map(({ name }) => ({
+            name: name === "Himawari.debug.dylib" ? "HimawariChatTests" : name,
+          })),
+        }),
+      ].join("\n");
+      const result = runScript({ log: "** TEST EXECUTE FAILED **", crash });
+      expect(result.status).toBe(65);
+      expect(result.stdout).toContain("APP_CRASHED App 闪退：xctest");
+      expect(result.stdout).toMatch(/HimawariChatTests {2}AvatarDriver\.holdStill\(\)/u);
     });
 
     it("一条都没跑到不算通过", () => {
@@ -930,7 +991,7 @@ describe("TestFlight 工作流", () => {
     expect(job["runs-on"]).toMatch(/^ubuntu-/u);
     expect(job.if).toContain("needs.upload.result == 'success'");
     expect(job.steps.at(-1).run).toBe(
-      'node clients/apple/scripts/asc-build-state.mjs --version "$HIMAWARI_BUILD_NUMBER" --wait-minutes 40 --whats-new-file "$RUNNER_TEMP/whats-new.txt"',
+      'node clients/apple/scripts/asc-build-state.mjs --version "$HIMAWARI_BUILD_NUMBER" --wait-minutes 90 --whats-new-file "$RUNNER_TEMP/whats-new.txt"',
     );
     expect(job.steps.map((step) => step.run ?? "").join("\n")).toContain(
       "clients/apple/scripts/testflight-notes.mjs",
@@ -945,7 +1006,9 @@ describe("Mac 安装包每天凌晨出一次，客户端没改就不出", () => 
     expect(() => validateMacReleaseNightly(text)).not.toThrow();
     const scope = workflow.jobs.changes.steps.at(-1);
     expect(scope.run).toContain("scripts/ci/apple-scope.mjs --since-release");
-    expect(workflow.jobs.changes.if).toContain("github.event.schedule == '0 18 * * *'");
+    expect(workflow.jobs.changes.if).toContain(
+      "(inputs.mode == 'nightly' || github.event.schedule == '0 18 * * *')",
+    );
     expect(workflow.jobs.publish.needs).toBe("changes");
     expect(workflow.jobs.publish.if).toContain("!cancelled()");
   });
@@ -963,6 +1026,13 @@ describe("Mac 安装包每天凌晨出一次，客户端没改就不出", () => 
         changed.on.schedule = [{ cron: "7,37 * * * *" }];
       },
       "builds nightly",
+    ],
+    [
+      "只剩晚几小时的 GitHub 定时，生产机没法准点触发",
+      (changed) => {
+        changed.on.workflow_dispatch.inputs.mode.options = ["build", "check"];
+      },
+      "NIGHTLY_ON_TIME the production timer",
     ],
     [
       "客户端没改也照出",

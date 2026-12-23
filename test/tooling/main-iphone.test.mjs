@@ -8,6 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -25,6 +26,7 @@ import {
   suspectsFor,
   unitsToRerun,
 } from "../../scripts/ci/main-iphone.mjs";
+import { roundClaim } from "../../scripts/ci/main-iphone-claim.mjs";
 import {
   commitIn,
   prepareIncident,
@@ -298,6 +300,107 @@ describe("一轮的结论", () => {
       ["2", [passed(unitB)]],
     ]);
     expect(concludeRound({ plan: known, parts: green })).toMatchObject({ fixed: [unitA] });
+  });
+});
+
+describe("红的原因已经有人查清时", () => {
+  const plan = {
+    base: "base",
+    head: "h".repeat(40),
+    known: [],
+    units: [unitA, unitB],
+    parts: [{ name: "1", units: [unitA, unitB] }],
+  };
+  const parts = new Map([
+    [
+      "1",
+      [
+        { unit: unitA, state: "failed" },
+        { unit: unitB, state: "passed", seconds: 5 },
+      ],
+    ],
+  ]);
+  const since = "2026-12-23T00:00:00Z";
+  const round = { run: "51162977607", since, token: "", repository: "o/r", log: () => {} };
+  const github = ({ main = [], pulls = [] }) => {
+    const asked = [];
+    const server = createServer((request, response) => {
+      asked.push(request.url);
+      const url = new URL(request.url, "http://x");
+      const commits = (messages) =>
+        messages.map((message) => ({ sha: "c".repeat(40), commit: { message } }));
+      const pull = /\/pulls\/(\d+)\/commits$/u.exec(url.pathname)?.[1];
+      const body = pull
+        ? commits(pulls.find((each) => String(each.number) === pull).commits)
+        : url.pathname.endsWith("/pulls")
+          ? pulls.map(({ number }) => ({ number }))
+          : url.pathname === "/repos/o/r/commits" && url.searchParams.get("since") === since
+            ? commits(main)
+            : null;
+      response.statusCode = body ? 200 : 404;
+      response.end(JSON.stringify(body));
+    });
+    return new Promise((ready) =>
+      server.listen(0, "127.0.0.1", () => {
+        open.push(server);
+        ready({ api: `http://127.0.0.1:${server.address().port}`, asked });
+      }),
+    );
+  };
+  const open = [];
+  afterEach(() => {
+    for (const server of open.splice(0)) server.close();
+  });
+
+  it("开着的 PR 或合进 main 的提交认领了这次运行，就说得出是谁认领的、哪条事故", async () => {
+    const line = "fix: x\n\nIncident-run: 51162977607 I-261223-abcd\n";
+    const { api } = await github({
+      pulls: [
+        { number: 7, commits: ["x"] },
+        { number: 1506, commits: ["y", line] },
+      ],
+    });
+    expect(await roundClaim({ ...round, api })).toBe("#1506（I-261223-abcd）");
+    const merged = await github({ main: ["x", line], pulls: [{ number: 7, commits: ["x"] }] });
+    expect(await roundClaim({ ...round, api: merged.api })).toBe("ccccccccc（I-261223-abcd）");
+  });
+
+  it("没人认领、认领的是别的运行、只在正文里提到，都不算", async () => {
+    const { api } = await github({
+      main: ["fix: x\n\nIncident-run: 51077881936 I-261223-abcd\n"],
+      pulls: [
+        {
+          number: 7,
+          commits: ["fix: x\n\n看了运行 51162977607，还没查出原因\n\nIncident: I-261223-abcd\n"],
+        },
+      ],
+    });
+    expect(await roundClaim({ ...round, api })).toBe("");
+  });
+
+  it("GitHub 读不到时当作没人认领，照旧重跑和定位", async () => {
+    const lines = [];
+    const api = "http://127.0.0.1:1";
+    expect(await roundClaim({ ...round, api, delays: [], log: (line) => lines.push(line) })).toBe(
+      "",
+    );
+    expect(lines.join("\n")).toContain("MAIN_IPHONE_CLAIM_UNREADABLE");
+  });
+
+  it("这一轮仍算红，小结写清楚谁认领了、下一轮接着测；没认领的照旧说下一轮再找", () => {
+    const claimed = concludeRound({ plan, parts, claim: "#1506（I-261223-abcd）" });
+    expect(claimed).toMatchObject({
+      state: "red",
+      red: [unitA],
+      broken: [{ unit: unitA, culprit: null, why: "claimed" }],
+    });
+    const summary = (result) =>
+      roundSummary({ plan, result, next: emptyState(), errors: [], useless: [], minutes: 9 });
+    expect(summary(claimed)).toContain("#1506（I-261223-abcd） 已经认领这次运行");
+    expect(summary(claimed)).not.toContain("没定位出来");
+    const unclaimed = concludeRound({ plan, parts, claim: "" });
+    expect(unclaimed.broken).toMatchObject([{ why: "not-located" }]);
+    expect(summary(unclaimed)).toContain("这次没定位出来");
   });
 });
 
@@ -628,6 +731,25 @@ describe("main-iphone.yml", () => {
     expect(workflow.jobs.parts.needs).toContain("build");
     expect(workflow.jobs.rerun.needs).toContain("parts");
     expect(workflow.jobs.locate.needs).toContain("rerun");
+  });
+
+  it("红的原因已经有 PR 认领，就不再占 Mac 重跑和定位；没查到认领时照旧", () => {
+    const { claimed, rerun, locate, verdict } = workflow.jobs;
+    expect(claimed["runs-on"]).toBe("ubuntu-24.04-arm");
+    expect(claimed.permissions).toEqual({ contents: "read", "pull-requests": "read" });
+    expect(claimed.needs).toEqual(expect.arrayContaining(["plan", "build", "parts"]));
+    expect(rerun.needs).toContain("claimed");
+    expect(rerun.if).toContain("needs.parts.result == 'failure' && needs.claimed.outputs.by == ''");
+    expect(rerun.permissions).toEqual({ contents: "read", "pull-requests": "read" });
+    const ids = rerun.steps.map((step) => step.id);
+    expect(ids.indexOf("claim")).toBeGreaterThan(ids.indexOf("still"));
+    expect(locate.needs).toContain("claimed");
+    expect(locate.if).toContain("needs.claimed.outputs.by == ''");
+    expect(locate.if).toContain("needs.rerun.outputs.claimed == ''");
+    expect(verdict.needs).toContain("claimed");
+    expect(verdict.steps.find((step) => step.id === "settle").env.CLAIMED).toContain(
+      "needs.rerun.outputs.claimed",
+    );
   });
 
   it("要 Mac 之前先看有没有出包在等：编译之前、分到两台机器之前各看一次；这一步自己出错不拦测试（12-22 出包 513 和循环抢同一台 Mac）", () => {

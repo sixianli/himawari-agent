@@ -1,4 +1,5 @@
 import { createConnection, type Socket } from "node:net";
+import type { ProjectLine } from "./project-line.ts";
 import {
   USER_COMPUTER_ERROR_CODES,
   type UserComputerDraftApplyResult,
@@ -12,12 +13,20 @@ import {
   type UserComputerExecInput,
   type UserComputerExecResult,
   type UserComputerLiveInput,
+  type UserComputerProjects,
   type UserComputerSeedInput,
   type UserComputerSeedResult,
   type UserComputers,
   type UserComputerWorkspaces,
 } from "./types.ts";
 
+export {
+  decodeProjectLine,
+  encodeProjectLine,
+  PROJECT_LINE_HEADER,
+  PROJECT_RELAY_HOST,
+  type ProjectLine,
+} from "./project-line.ts";
 export {
   ANY_PUBLIC_SITE,
   BROWSER_PROGRAM,
@@ -40,6 +49,8 @@ export {
   type UserComputerExecResult,
   type UserComputerKind,
   type UserComputerLiveInput,
+  type UserComputerProjectName,
+  type UserComputerProjects,
   type UserComputerSeedInput,
   type UserComputerSeedResult,
   type UserComputers,
@@ -91,6 +102,18 @@ export type DraftChangeResult =
   | { readonly dropped: boolean }
   | UserComputerDraftFile;
 
+export type ProjectRequest =
+  | { readonly method: "keep-line" | "close-line"; readonly params: ProjectLine }
+  | {
+      readonly method: "close-project";
+      readonly params: Pick<ProjectLine, "ownerId" | "project">;
+    };
+
+export type ProjectResult =
+  | { readonly kept: boolean }
+  | { readonly closed: boolean }
+  | { readonly closed: number };
+
 export interface EncodedExecResult {
   readonly exitCode: number;
   readonly stdout: string;
@@ -105,7 +128,8 @@ export type Reply =
         | EncodedExecResult
         | UserComputerSeedResult
         | UserComputerDraftSettleResult
-        | DraftChangeResult;
+        | DraftChangeResult
+        | ProjectResult;
     }
   | {
       readonly ok: false;
@@ -151,7 +175,7 @@ export function readLine(socket: Socket, limit: number): Promise<string> {
 }
 
 export class UserComputerClient
-  implements UserComputers, UserComputerWorkspaces, UserComputerDrafts
+  implements UserComputers, UserComputerWorkspaces, UserComputerDrafts, UserComputerProjects
 {
   private readonly socketPath: string;
 
@@ -267,11 +291,33 @@ export class UserComputerClient
     return (await this.call({ method: "read-change", params: input })) as UserComputerDraftFile;
   }
 
+  async keepProjectLine(line: ProjectLine): Promise<{ readonly kept: boolean }> {
+    return (await this.call({ method: "keep-line", params: line })) as { readonly kept: boolean };
+  }
+
+  async closeProjectLine(line: ProjectLine): Promise<{ readonly closed: boolean }> {
+    return (await this.call({ method: "close-line", params: line })) as {
+      readonly closed: boolean;
+    };
+  }
+
+  async closeProject(
+    project: Pick<ProjectLine, "ownerId" | "project">,
+  ): Promise<{ readonly closed: number }> {
+    return (await this.call({ method: "close-project", params: project })) as {
+      readonly closed: number;
+    };
+  }
+
   private call(
-    request: ExecRequest | SeedRequest | DraftRequest | DraftChangeRequest,
+    request: ExecRequest | SeedRequest | DraftRequest | DraftChangeRequest | ProjectRequest,
     signal?: AbortSignal,
   ): Promise<
-    EncodedExecResult | UserComputerSeedResult | UserComputerDraftSettleResult | DraftChangeResult
+    | EncodedExecResult
+    | UserComputerSeedResult
+    | UserComputerDraftSettleResult
+    | DraftChangeResult
+    | ProjectResult
   > {
     if (signal?.aborted) return Promise.reject(new UserComputerError("COMPUTER_CANCELLED"));
     return new Promise((resolve, reject) => {

@@ -4,18 +4,12 @@ import SwiftUI
 typealias SL = ManageLayout.SettingsSheet
 
 struct SheetHeader: View {
-    enum Leading {
-        case close
-        case back
-    }
-
     let title: String
-    let leading: Leading
     let action: () -> Void
     @Environment(\.herInSidebar) private var inSidebar
 
     var body: some View {
-        if leading == .back || inSidebar {
+        if inSidebar {
             SystemNavigationTitle(Text(title))
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
@@ -63,11 +57,12 @@ struct SettingsRow: View {
     var warning: String? = nil
     var value: String? = nil
     var chevron = false
-    var switchState: Binding<Bool>? = nil
+    var isOn: Bool? = nil
+    var change: @MainActor (Bool) async -> Void = { _ in }
 
     var body: some View {
-        if let switchState {
-            Toggle(isOn: switchState) { label }
+        if let isOn {
+            ServerSwitch(isOn: isOn, change: change) { label }
         } else {
             HStack(spacing: SL.rowGap) {
                 LabeledContent {
@@ -147,44 +142,21 @@ struct SettingsPage<Content: View>: View {
     var title: String? = nil
     var close: (() -> Void)? = nil
     var systemBar = true
-    var iconRows = true
     @ViewBuilder let content: Content
     @Environment(\.herInSidebar) private var inSidebar
 
     var body: some View {
-        List { content }
-            .scrollContentBackground(.hidden)
-            .timersListStyle(iconRows: iconRows)
-            .himawariScreenBackground()
-            .modifier(SettingsPageTitle(title: title, close: inSidebar ? nil : close))
+        GroupedPage(title) { content }
+            .toolbar {
+                if title != nil, !inSidebar, let close {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(M.close, action: close)
+                    }
+                }
+            }
             #if os(iOS)
             .toolbar(systemBar ? .visible : .hidden, for: .navigationBar)
             #endif
-    }
-}
-
-private struct SettingsPageTitle: ViewModifier {
-    let title: String?
-    let close: (() -> Void)?
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if let title {
-            content
-                .navigationTitle(title)
-                #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-                .toolbar {
-                    if let close {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button(M.close, action: close)
-                        }
-                    }
-                }
-        } else {
-            content
-        }
     }
 }
 
