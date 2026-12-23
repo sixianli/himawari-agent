@@ -213,6 +213,155 @@ export const ONE_TAP_UNDO_CAPABILITY_REFS: ReadonlySet<string> = new Set([
   FILE_CHANGE_CAPABILITY_REF,
 ]);
 
+type Wording = Readonly<{ zh: string; en: string; ja: string }>;
+
+export interface ActionUndoWording {
+  readonly label: Wording;
+  readonly destructive: boolean;
+  readonly done: Wording;
+}
+
+const wording = (label: Wording, done: Wording, destructive = false): ActionUndoWording =>
+  Object.freeze({ label, done, destructive });
+
+const CHANGED_BACK: Wording = {
+  zh: "已改回原来的样子",
+  en: "Changed back",
+  ja: "元に戻しました",
+};
+
+export const ACTION_UNDO_WORDING: ReadonlyMap<string, ActionUndoWording> = new Map([
+  [
+    MEMORY_SAVE_CAPABILITY_REF,
+    wording(
+      { zh: "删除这条记忆", en: "Delete this memory", ja: "この記憶を削除" },
+      { zh: "已删除这条记忆", en: "This memory was deleted", ja: "この記憶は削除しました" },
+      true,
+    ),
+  ],
+  [
+    MEMORY_UPDATE_CAPABILITY_REF,
+    wording({ zh: "改回原来的样子", en: "Change it back", ja: "元に戻す" }, CHANGED_BACK),
+  ],
+  [
+    MEMORY_FORGET_CAPABILITY_REF,
+    wording(
+      { zh: "恢复这条记忆", en: "Restore this memory", ja: "この記憶を戻す" },
+      { zh: "已恢复这条记忆", en: "This memory was restored", ja: "この記憶を戻しました" },
+    ),
+  ],
+  [
+    REMINDER_SET_CAPABILITY_REF,
+    wording(
+      { zh: "删除这个提醒", en: "Delete this reminder", ja: "このリマインダーを削除" },
+      {
+        zh: "已删除，到时不会再提醒你",
+        en: "Deleted. You won't be reminded.",
+        ja: "削除しました。通知は届きません。",
+      },
+      true,
+    ),
+  ],
+  [
+    REMINDER_CANCEL_CAPABILITY_REF,
+    wording(
+      { zh: "恢复这个提醒", en: "Restore this reminder", ja: "このリマインダーを戻す" },
+      {
+        zh: "已恢复，到时照常提醒你",
+        en: "Restored. You'll be reminded as planned.",
+        ja: "戻しました。予定どおり通知します。",
+      },
+    ),
+  ],
+  [
+    RULE_SET_CAPABILITY_REF,
+    wording(
+      { zh: "撤销这条规则", en: "Remove this rule", ja: "このルールを取り消す" },
+      { zh: "已撤销这条规则", en: "This rule was removed", ja: "このルールは取り消しました" },
+      true,
+    ),
+  ],
+  [
+    RULE_UNDO_CAPABILITY_REF,
+    wording(
+      { zh: "恢复这条规则", en: "Restore this rule", ja: "このルールを戻す" },
+      { zh: "已恢复这条规则", en: "This rule was restored", ja: "このルールを戻しました" },
+    ),
+  ],
+  [
+    `${SUBTHREAD_CAPABILITY_PREFIX}scheduled_task_create`,
+    wording(
+      { zh: "停掉这个任务", en: "Stop this task", ja: "このタスクを止める" },
+      {
+        zh: "已停掉，不会再跑",
+        en: "Stopped. It won't run again.",
+        ja: "止めました。もう実行しません。",
+      },
+      true,
+    ),
+  ],
+  [
+    `${SUBTHREAD_CAPABILITY_PREFIX}condition_task_create`,
+    wording(
+      { zh: "停掉这个条件任务", en: "Stop this task", ja: "このタスクを止める" },
+      {
+        zh: "已停掉，不会再等这个条件",
+        en: "Stopped. It no longer waits for this.",
+        ja: "止めました。もう待ちません。",
+      },
+      true,
+    ),
+  ],
+  [
+    `${SUBTHREAD_CAPABILITY_PREFIX}condition_task_update`,
+    wording({ zh: "改回原来的样子", en: "Change it back", ja: "元に戻す" }, CHANGED_BACK),
+  ],
+  [
+    `${SUBTHREAD_CAPABILITY_PREFIX}condition_task_cancel`,
+    wording(
+      { zh: "重新开始等这个条件", en: "Start waiting again", ja: "もう一度待つ" },
+      { zh: "已重新开始等", en: "Waiting again", ja: "もう一度待っています" },
+    ),
+  ],
+  [
+    DEVICE_ACTION_CAPABILITY_REF,
+    wording(
+      { zh: "把设备改回去", en: "Change the device back", ja: "デバイスを元に戻す" },
+      { zh: "已把设备改回去", en: "The device was changed back", ja: "デバイスを元に戻しました" },
+    ),
+  ],
+  [
+    SETTINGS_CHANGE_CAPABILITY_REF,
+    wording(
+      { zh: "改回原来的设置", en: "Change the setting back", ja: "設定を元に戻す" },
+      { zh: "已改回原来的设置", en: "The setting was changed back", ja: "設定を元に戻しました" },
+    ),
+  ],
+  [
+    SETTINGS_UNDO_CAPABILITY_REF,
+    wording(
+      { zh: "再改回来", en: "Change it again", ja: "もう一度変更する" },
+      { zh: "已改回来", en: "Changed again", ja: "もう一度変更しました" },
+    ),
+  ],
+  [
+    FILE_CHANGE_CAPABILITY_REF,
+    wording(
+      { zh: "把文件改回去", en: "Restore the file", ja: "ファイルを元に戻す" },
+      { zh: "已把文件改回去", en: "The file was restored", ja: "ファイルを元に戻しました" },
+    ),
+  ],
+]);
+
+export const ACTION_TRY_UNDO_WORDING: ActionUndoWording = wording(
+  { zh: "请 Himawari 试着撤回", en: "Ask Himawari to undo it", ja: "Himawari に取り消しを頼む" },
+  {
+    zh: "已请 Himawari 试着撤回",
+    en: "Himawari was asked to undo it",
+    ja: "Himawari に取り消しを頼みました",
+  },
+);
+
 export function actionUndoHandlers(options: {
   readonly memory?: {
     planUndoSave(key: string): Promise<ActionUndoPlan>;
@@ -334,5 +483,8 @@ export function actionUndoHandlers(options: {
     handlers.set(SETTINGS_CHANGE_CAPABILITY_REF, setting);
     handlers.set(SETTINGS_UNDO_CAPABILITY_REF, setting);
   }
+  for (const capabilityRef of handlers.keys())
+    if (!ACTION_UNDO_WORDING.has(capabilityRef))
+      throw new Error(`撤回登记表里 ${capabilityRef} 没写按钮文字`);
   return handlers;
 }

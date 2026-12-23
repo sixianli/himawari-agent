@@ -325,6 +325,56 @@ export class ProductionConditionTasks {
     };
   }
 
+  async describeAction(input: {
+    readonly action: "create" | "update" | "cancel";
+    readonly runId: string;
+    readonly toolCallId: string;
+    readonly task?: string;
+  }): Promise<
+    | {
+        readonly id: string;
+        readonly title: string;
+        readonly condition: string;
+        readonly action: string;
+        readonly expiresAt: string | null;
+        readonly before: string | null;
+        readonly live: boolean;
+      }
+    | undefined
+  > {
+    let id = input.task;
+    let saved: ConditionBefore | undefined;
+    if (input.action === "create") id = `c-${digest([input.runId, input.toolCallId]).slice(0, 10)}`;
+    if (input.action === "update") {
+      const text = await this.#text(`condition-before:${digest([input.runId, input.toolCallId])}`);
+      if (text === undefined) return undefined;
+      saved = JSON.parse(text) as ConditionBefore;
+      id = saved.task;
+    }
+    if (id === undefined || !ID_PATTERN.test(id)) return undefined;
+    const task = await this.#read(id);
+    if (!task) return undefined;
+    const condition = (await this.#text(task.conditionRef)) ?? "";
+    const action = (await this.#text(task.actionRef)) ?? "";
+    let before: string | null = null;
+    if (saved) {
+      const previousCondition = (await this.#text(saved.conditionRef)) ?? "";
+      const previousAction = (await this.#text(saved.actionRef)) ?? "";
+      if (previousCondition !== condition) before = previousCondition;
+      else if (previousAction !== action) before = previousAction;
+      else if (saved.title !== task.title) before = saved.title;
+    }
+    return {
+      id,
+      title: task.title,
+      condition,
+      action,
+      expiresAt: task.expiresAt,
+      before: before && before.length > 0 ? before : null,
+      live: task.status === "waiting",
+    };
+  }
+
   async stopByOwner(id: string): Promise<ConditionTaskRecord | undefined> {
     const task = await this.#read(id);
     if (!task || task.status !== "waiting") return task;

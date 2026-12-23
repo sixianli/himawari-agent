@@ -64,7 +64,7 @@ struct DoneActionUndoBar: View {
                 if entry.undo == .failed {
                     Text(M.doneActionState(entry))
                         .font(.footnote)
-                        .foregroundStyle(DoneActionTone.color(entry))
+                        .foregroundStyle(Color.hmMuted)
                         .accessibilityIdentifier("done-action-state")
                 }
                 Button {
@@ -90,7 +90,7 @@ struct DoneActionUndoBar: View {
         } else if entry.undo != .none {
             Text(M.doneActionState(entry))
                 .hmType(DesignTokens.TypeScale.body)
-                .foregroundStyle(DoneActionTone.color(entry))
+                .foregroundStyle(Color.hmMuted)
                 .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget)
                 .background(.bar)
                 .accessibilityIdentifier("done-action-state")

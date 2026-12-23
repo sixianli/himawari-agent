@@ -987,6 +987,29 @@ export class ProductionOwnerRuleWriter {
     return this.quietHours();
   }
 
+  async describeAction(input: {
+    readonly key?: string;
+    readonly ruleId?: string;
+  }): Promise<{ readonly text: string; readonly live: boolean } | undefined> {
+    const ruleId =
+      input.ruleId ??
+      (input.key === undefined
+        ? undefined
+        : `${OWNER_RULE_ID_PREFIX}${hash(input.key).slice(0, 24)}`);
+    if (ruleId === undefined || !ruleId.startsWith(OWNER_RULE_ID_PREFIX) || ruleId.length > 64)
+      return undefined;
+    const rule = await this.#options.rules.read({ ...this.#scope(), ruleId });
+    if (rule) {
+      const { summary } = summaryOf(rule.parameters);
+      return summary.length > 0 ? { text: summary, live: rule.status !== "retired" } : undefined;
+    }
+    if (input.key === undefined) return undefined;
+    const memory = await this.#options.memories.read(`memory:rule:${input.key}` as MemoryId);
+    if (!memory) return undefined;
+    const text = await this.#readText(memory.contentRef);
+    return text === undefined ? undefined : { text, live: memory.status === "active" };
+  }
+
   async planUndoCreate(key: string, settledAt: string): Promise<ActionUndoPlan> {
     const ruleId = `${OWNER_RULE_ID_PREFIX}${hash(key).slice(0, 24)}`;
     const rule = await this.#options.rules.read({ ...this.#scope(), ruleId });

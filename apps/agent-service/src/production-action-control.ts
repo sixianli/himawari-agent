@@ -25,7 +25,7 @@ import type { ActionEntryDescriber } from "./action-entry-details.js";
 import type { ActionUndoService } from "./action-undo.js";
 import { isConflict } from "./context-external-content.js";
 import { ownerActionHoldSeconds } from "./owner-scope-authorization.js";
-import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
+import type { InboxSource, InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
 
 export const PRODUCTION_ACTION_OPERATIONS = Object.freeze([
   "actions.read",
@@ -54,11 +54,22 @@ export const ACTION_TRY_UNDO_EVENT_KIND = "action_try_undo";
 
 export class ProductionActionTryUndo {
   #inbox: Pick<ProductionInbox, "submit"> | undefined;
+  #sources: Pick<InboxSourceRegistry, "get"> | undefined;
+
+  sourceLabel(kind: string): InboxSource["label"] {
+    return this.#sources?.get(kind)?.label;
+  }
 
   registerSource(registry: InboxSourceRegistry): void {
+    this.#sources = registry;
     registry.register({
       kind: ACTION_TRY_UNDO_EVENT_KIND,
       describe: "用户在“做过的事”里点了“试着撤回”",
+      label: {
+        zh: "你点了“试着撤回”后",
+        en: "After you asked to try undoing",
+        ja: "取り消しを頼まれたあと",
+      },
       externalContent: false,
       fromOwner: true,
       priority: 1,
@@ -178,8 +189,20 @@ export class ProductionActionControl {
     for (const entry of entries) {
       const { undo, undoneAt } = await this.#undo(entry, now, authentication?.sessionId);
       const details = describer
-        ? await describer.describe(entry)
-        : { runId: entry.runId, ask: null, target: null, basisNote: null, file: null };
+        ? await describer.describe(entry, { undone: undo === "undone" })
+        : {
+            runId: entry.runId,
+            ask: null,
+            target: null,
+            basisNote: null,
+            file: null,
+            name: null,
+            thing: null,
+            source: null,
+            reason: null,
+            grant: null,
+            undoAction: null,
+          };
       views.push({
         entryId: entry.id,
         threadId: entry.threadId,

@@ -81,27 +81,6 @@ extension M {
     static var doneActionTry: String { text("试着撤回", ja: "取り消しを試す", en: "Try to undo") }
     static var doneActionChangeFailed: String { text("没撤成，再试一次", ja: "できませんでした。もう一度", en: "That didn't go through. Try again") }
 
-    static var doneActionWhenLabel: String { text("什么时候", ja: "いつ", en: "When") }
-    static var doneActionBasisLabel: String { text("凭什么做的", ja: "なぜできたか", en: "Why it was allowed") }
-    static var doneActionTaskLabel: String { text("属于哪件事", ja: "どの件か", en: "Part of") }
-    static var doneActionContentLabel: String { text("内容", ja: "内容", en: "Content") }
-    static var doneActionUndoneLabel: String { text("撤回于", ja: "取り消し", en: "Undone") }
-
-    static func doneActionBasis(_ basis: DoneAction.Basis?) -> String {
-        switch basis {
-        case .approved: text("你在对话里点了同意", ja: "会話で同意しました", en: "You approved it in the chat")
-        case .rule: text("照规则做的", ja: "ルールどおり", en: "By a rule")
-        case .allowance: text("“不用再问”里给过的授权", ja: "「もう聞かない」で許可済み", en: "Allowed in No More Asking")
-        case .option: text("你在这件事里选了不用再问", ja: "この件では聞かなくていいと選びました", en: "You chose not to be asked for this task")
-        case .policy: text("照默认做法，这类事不用问你", ja: "既定でこの種のことは確認不要", en: "By default this kind of thing doesn't need asking")
-        case nil: text("没记下", ja: "記録なし", en: "Not recorded")
-        }
-    }
-
-    static func doneActionBasisText(_ entry: DoneAction) -> String {
-        entry.basisNote?.text(for: Locale.preferredLanguages) ?? doneActionBasis(entry.basis)
-    }
-
     static func doneActionBatchTitle(_ batch: DoneActionBatch) -> String {
         let saved = batch.count(.saved), updated = batch.count(.updated), forgotten = batch.count(.forgotten)
         var zh: [String] = [], ja: [String] = [], en: [String] = []
@@ -134,14 +113,6 @@ extension M {
         }
     }
 
-    static func doneActionUndoMemory(_ change: DoneAction.MemoryChange?) -> String {
-        switch change {
-        case .forgotten: text("恢复这条记忆", ja: "この記憶を戻す", en: "Restore This Memory")
-        case .saved, .updated: text("撤回这条记忆的改动", ja: "この記憶の変更を取り消す", en: "Undo This Change")
-        case nil: doneActionUndo
-        }
-    }
-
     static func doneActionUndoShort(_ change: DoneAction.MemoryChange?) -> String {
         change == .forgotten ? text("恢复", ja: "戻す", en: "Restore") : doneActionUndo
     }
@@ -164,14 +135,6 @@ extension M {
     static var doneActionMemoryHidden: String { text("这条记忆的内容看不到", ja: "この記憶の内容は表示できません", en: "This memory's text isn't available") }
     static var doneActionBeforeLabel: String { text("原来是", ja: "元は", en: "Was") }
 
-    static func doneActionMemoryWhenLabel(_ change: DoneAction.MemoryChange) -> String {
-        switch change {
-        case .forgotten: text("作废于", ja: "無効にした日時", en: "Forgotten")
-        case .updated: text("改于", ja: "直した日時", en: "Updated")
-        case .saved: text("存于", ja: "覚えた日時", en: "Saved")
-        }
-    }
-
     static func doneActionTime(_ date: Date) -> String {
         date.formatted(date: .omitted, time: .shortened)
     }
@@ -182,5 +145,38 @@ extension M {
 
     static func doneActionDetail(_ detail: DoneAction.Detail) -> String {
         text(detail.zh, ja: detail.ja, en: detail.en)
+    }
+
+    static var doneActionWhyGroup: String { text("为什么", ja: "なぜ", en: "Why") }
+
+    static func doneActionName(_ entry: DoneAction) -> String {
+        entry.name.map { doneActionDetail($0) } ?? entry.title ?? doneActionDetail(entry.detail)
+    }
+
+    static func doneActionThingText(_ entry: DoneAction) -> String {
+        entry.thing.map { doneActionDetail($0.text) } ?? entry.title ?? doneActionDetail(entry.detail)
+    }
+
+    static func doneActionUndoLabel(_ entry: DoneAction) -> String {
+        entry.undoAction.map { doneActionDetail($0.label) } ?? doneActionUndo
+    }
+
+    static func doneActionUndoneText(_ entry: DoneAction) -> String {
+        entry.undoAction.map { doneActionDetail($0.done) } ?? doneActionState(entry)
+    }
+
+    static func doneActionFactTime(_ date: Date) -> String {
+        date.formatted(.dateTime.month(.defaultDigits).day().weekday(.abbreviated).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+    }
+
+    static func doneActionFactValue(_ fact: DoneAction.Fact) -> String {
+        fact.value.map { doneActionDetail($0) } ?? fact.at.map { doneActionFactTime($0) } ?? ""
+    }
+
+    static func doneActionListStatus(_ entry: DoneAction) -> String? {
+        let settled: [DoneAction.Undo] = [.available, .attempt, .none]
+        guard entry.state == .done, settled.contains(entry.undo) else { return doneActionState(entry) }
+        guard entry.thing?.live != false, let fact = entry.thing?.facts.first(where: { $0.at != nil }) else { return nil }
+        return doneActionDetail(fact.label) + " " + doneActionFactValue(fact)
     }
 }

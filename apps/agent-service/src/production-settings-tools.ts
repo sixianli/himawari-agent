@@ -11,6 +11,7 @@ import type {
 } from "@himawari-agent/application";
 import {
   type ChatSetting,
+  type ChatSettingName,
   type ChatSettingTier,
   ContractValidationError,
   chatSettingsCatalog,
@@ -380,6 +381,23 @@ export class ProductionSettingsTools {
       if (error instanceof SettingsToolError) return null;
       throw error;
     }
+  }
+
+  async describeRecorded(input: { readonly runId: string; readonly toolCallId: string }): Promise<
+    | {
+        readonly name: ChatSettingName;
+        readonly values: Readonly<Record<string, unknown>>;
+        readonly before: Readonly<Record<string, unknown>>;
+      }
+    | undefined
+  > {
+    const record = await this.#records.read(
+      `setting-change:${shortDigest([input.runId, input.toolCallId])}`,
+    );
+    const setting = record ? findChatSetting(record.setting) : undefined;
+    return record && setting
+      ? { name: setting.row.name, values: record.values, before: record.before }
+      : undefined;
   }
 
   async planUndoRecorded(input: {

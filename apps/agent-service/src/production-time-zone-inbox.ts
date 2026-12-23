@@ -59,6 +59,11 @@ export class ProductionTimeZoneInbox {
     registry.register({
       kind: TIME_ZONE_CHANGED_EVENT_KIND,
       describe: "用户手里设备的时区变了",
+      label: {
+        zh: "你的时区变了后",
+        en: "After your time zone changed",
+        ja: "タイムゾーンが変わったあと",
+      },
       externalContent: false,
       fromOwner: false,
       priority: TIME_ZONE_CHANGED_PRIORITY,

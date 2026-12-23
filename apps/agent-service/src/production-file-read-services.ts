@@ -12,6 +12,9 @@ import {
   type ProductConfiguration,
   type RunId,
   type RunPolicyConfiguration,
+  THREAD_ARTIFACT_LIST_LIMIT,
+  type ThreadArtifactScope,
+  type ThreadArtifactStorePort,
   type WebProviderId,
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
@@ -31,6 +34,25 @@ import type { ProductionFileChangeNotes } from "./production-file-change-notes.j
 import { PublicSearchAuthorization } from "./public-search-authorization.js";
 import { WebToolMemory } from "./web-tool-memory.js";
 import type { WorkspaceAutoAuthorization } from "./workspace-auto-authorization.js";
+
+export async function keptFilePath(
+  store: Pick<ThreadArtifactStorePort, "list">,
+  scope: ThreadArtifactScope,
+  nameEnds: string,
+): Promise<string | null> {
+  const { items } = await store.list({
+    ...scope,
+    threadId: null,
+    kind: null,
+    latestOnly: true,
+    search: nameEnds,
+    before: null,
+    limit: THREAD_ARTIFACT_LIST_LIMIT,
+  });
+  return (
+    items.find(({ path, deletedAt }) => deletedAt === null && path.endsWith(nameEnds))?.path ?? null
+  );
+}
 
 export function createProductionFileReadServices(options: {
   readonly configuration: ProductConfiguration;
@@ -142,6 +164,12 @@ export function createProductionFileReadServices(options: {
       : {}),
     ...(webMemory && options.hostWeb ? { hostWeb: options.hostWeb } : {}),
     ...(webMemory ? { webMemory } : {}),
+    keptFile: (nameEnds) =>
+      keptFilePath(
+        repository.threadArtifacts(),
+        { ownerId: configuration.ownerId, agentId: configuration.agentId },
+        nameEnds,
+      ),
     ...(options.externalTag ? { externalTag: options.externalTag } : {}),
     binding: async (call) => {
       const coding = configuration.runPolicy?.coding;

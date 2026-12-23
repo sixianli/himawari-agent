@@ -39,6 +39,8 @@ export interface ActionUndoSteps {
 }
 export type ActionUndoPlan = ActionUndoResult | ActionUndoSteps;
 
+export const ACTION_REASON_CHARACTERS = 200;
+
 export const ACTION_LEDGER_LOCALES = Object.freeze(["zh", "en", "ja"] as const);
 export type ActionLedgerLocale = (typeof ACTION_LEDGER_LOCALES)[number];
 export type ActionLedgerDetail = Readonly<Record<ActionLedgerLocale, string>>;
@@ -59,6 +61,7 @@ export interface ActionLedgerEntry extends ActionLedgerScope {
   readonly detail: ActionLedgerDetail;
   readonly title: string | null;
   readonly preview: string | null;
+  readonly reason: string | null;
   readonly undo: Exclude<ActionUndoMode, "not_listed">;
   readonly state: ActionLedgerState;
   readonly basis: ActionLedgerBasis | null;
@@ -73,8 +76,16 @@ export interface ActionLedgerEntry extends ActionLedgerScope {
 
 export type ActionLedgerRecordInput = Omit<
   ActionLedgerEntry,
-  "state" | "basis" | "basisRef" | "errorCode" | "startedAt" | "settledAt" | "holdUntil" | "undoOf"
-> & { readonly undoOf?: string } & (
+  | "state"
+  | "basis"
+  | "basisRef"
+  | "errorCode"
+  | "startedAt"
+  | "settledAt"
+  | "holdUntil"
+  | "undoOf"
+  | "reason"
+> & { readonly undoOf?: string; readonly reason?: string | null } & (
     | { readonly state: "asked" }
     | {
         readonly state: "started";
