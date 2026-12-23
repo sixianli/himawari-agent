@@ -233,6 +233,13 @@
 "browser.live.send" = "送る";
 "browser.live.keys" = "キー";
 "browser.live.pageLabel" = "%@ のページ画面";
+"browser.live.ask.cancel" = "キャンセル";
+"browser.live.ask.done" = "完了";
+"browser.live.ask.library" = "写真ライブラリ";
+"browser.live.ask.files" = "ファイルを選択";
+"browser.live.ask.sending" = "ページに追加中 %@";
+"browser.live.ask.notFilled" = "ページに入りませんでした。もう一度タップしてください";
+"browser.live.ask.tooBig" = "%@ を超えるファイルは追加できません";
 "browser.live.key.Enter" = "リターン";
 "browser.live.key.Backspace" = "削除";
 "browser.live.key.Tab" = "Tab";

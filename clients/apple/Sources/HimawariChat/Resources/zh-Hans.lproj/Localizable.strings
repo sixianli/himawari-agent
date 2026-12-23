@@ -233,6 +233,13 @@
 "browser.live.send" = "送进去";
 "browser.live.keys" = "按键";
 "browser.live.pageLabel" = "%@ 的网页画面";
+"browser.live.ask.cancel" = "取消";
+"browser.live.ask.done" = "完成";
+"browser.live.ask.library" = "照片图库";
+"browser.live.ask.files" = "选取文件";
+"browser.live.ask.sending" = "正在放进网页 %@";
+"browser.live.ask.notFilled" = "没填进网页，再点一次试试";
+"browser.live.ask.tooBig" = "文件超过 %@，放不进网页";
 "browser.live.key.Enter" = "回车";
 "browser.live.key.Backspace" = "删除";
 "browser.live.key.Tab" = "Tab";

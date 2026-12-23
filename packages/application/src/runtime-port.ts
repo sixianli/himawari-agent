@@ -61,6 +61,7 @@ export type {
   RuntimeProjectionPort,
   RuntimeProjectionRequest,
   RuntimeRequest,
+  RuntimeRoundNote,
   RuntimeSteerNote,
   RuntimeSuccessfulOutput,
   RuntimeToolDescriptor,
