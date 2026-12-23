@@ -1016,10 +1016,9 @@ async function startSupervisedPair(tokenPath: string, env: NodeJS.ProcessEnv) {
     waitForEvent,
     address: () => addresses.at(-1) as string,
     standBy: async (runPolicy: Readonly<Record<string, unknown>> = {}) => {
-      const configuration = path.join(testRoot, "configuration-next.json");
       const serving = JSON.parse(await readFile(configurationPath, "utf8"));
       await writeFile(
-        configuration,
+        configurationPath,
         JSON.stringify({
           ...serving,
           runtimeDirectory: path.join(stateRoot, "runtime", "next"),
@@ -1029,7 +1028,7 @@ async function startSupervisedPair(tokenPath: string, env: NodeJS.ProcessEnv) {
       );
       await request("start-next", {
         prefix: await writeRelease("next"),
-        config: configuration,
+        config: configurationPath,
       });
       await waitForEvent("startup.step", { step: "standby" });
     },

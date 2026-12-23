@@ -142,6 +142,7 @@ import { ownMailFilePlacer } from "./own-mail-files.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { putPayloadOnce } from "./payload-once.js";
+import { ProductionAcceptance } from "./production-acceptance.js";
 import {
   announcingHolds,
   ownerActionHold,
@@ -275,6 +276,8 @@ import {
   RULE_REVIEW_MAX_OUTPUT_TOKENS,
 } from "./production-proactive.js";
 import { serveProjectModelRelay } from "./production-project-model-relay.js";
+import { ProjectRepository } from "./production-project-repository.js";
+import { ProductionProjectWork } from "./production-project-work.js";
 import { ProductionProjects } from "./production-projects.js";
 import { ProductionProposals } from "./production-proposals.js";
 import {
@@ -1303,7 +1306,13 @@ export async function startTenantRuntime(
         until,
         quantile: HANDOVER_STEP_QUANTILE,
       });
-      return Math.min(step.quantileMs ?? runStopTimeoutMs, runStopTimeoutMs);
+      const waitMs = Math.min(step.quantileMs ?? runStopTimeoutMs, runStopTimeoutMs);
+      writeServiceDiagnostic(errorOutput, {
+        component: "agent-service",
+        event: "runs.handover_settling",
+        waitMs,
+      });
+      return waitMs;
     };
     await recordReleaseStart({
       metrics: activeRepository.developerMetrics(),
@@ -2569,6 +2578,44 @@ export async function startTenantRuntime(
           }),
       });
       timerSubthreads = subthreads;
+      const projectComputers = configuration.runPolicy?.userComputers;
+      const projectParts = projectComputers?.projectModelSocketPath
+        ? {
+            computers: new UserComputerClient(projectComputers.socketPath),
+            acceptance: new ProductionAcceptance({
+              ownerId: configuration.ownerId,
+              agentId: configuration.agentId,
+              store: repository.acceptance(),
+              payloads,
+              protector,
+              clock: { now: () => clock.now() },
+            }),
+          }
+        : undefined;
+      const projectWork = projectParts
+        ? new ProductionProjectWork({
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            store: repository.projects(),
+            desk: subthreads.projectDesk,
+            acceptance: projectParts.acceptance,
+            repository: new ProjectRepository({
+              ownerId: configuration.ownerId,
+              computers: projectParts.computers,
+              now: () => clock.now(),
+            }),
+            payloads,
+            protector,
+            clock: { now: () => clock.now() },
+            onFailure: (event, error) =>
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: `project.${event.toLowerCase()}`,
+                code: stableErrorCode(error),
+              }),
+          })
+        : undefined;
+      if (projectWork) subthreads.attachProjects(projectWork);
       void followOwnerTimeZone(
         ownerTimeZone,
         [() => reminderWriter.followOwnerTimeZone(), () => subthreads.followOwnerTimeZone()],
@@ -2671,6 +2718,10 @@ export async function startTenantRuntime(
         tellOwner,
         reviews: { schedule: reviews, missed: missedRecords },
         subthreads,
+        ...(projectWork ? { projects: projectWork } : {}),
+        ...(configuration.deadlines.approvalWaitMs
+          ? { approvalWaitMs: configuration.deadlines.approvalWaitMs }
+          : {}),
         threadTasks,
         mailRead: new ProductionMailRead(
           () => readEveryMailbox(proactive, ownMailbox),
@@ -4035,15 +4086,24 @@ export async function startTenantRuntime(
       const userComputers = configuration.runPolicy?.userComputers;
       const projectModelSocketPath = userComputers?.projectModelSocketPath;
       const projects =
-        userComputers && projectModelSocketPath
+        projectParts && projectModelSocketPath
           ? new ProductionProjects({
               ownerId: configuration.ownerId,
               agentId: configuration.agentId,
               store: activeRepository.projects(),
-              computers: new UserComputerClient(userComputers.socketPath),
+              computers: projectParts.computers,
+              acceptance: projectParts.acceptance,
+              onReportRefused: (threadId, code) =>
+                writeServiceDiagnostic(errorOutput, {
+                  component: "agent-service",
+                  event: "project-check.report_refused",
+                  threadId,
+                  code,
+                }),
               models: modelComposition.composition.piModels,
               egress: modelEgress,
               remainingMicros: (threadId) => subthreads.remainingMicros(threadId),
+              onRunEnded: () => subthreads.projectRunEnded(),
               usage: {
                 store: activeRepository.modelUsage(),
                 onFailure: (error) =>
