@@ -66,6 +66,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herDeveloperJobs = "next-14-her-developer-jobs"
     case herDeveloperRecall = "next-14-her-developer-recall"
     case herDeveloperChanges = "next-14-her-developer-changes"
+    case herDeveloperToolError = "next-14-her-developer-toolerror"
+    case herDeveloperToolErrorNone = "next-14-her-developer-toolerror-none"
     case herAppearance = "next-14-her-appearance"
     case herBubbleColor = "next-14-her-bubble-color"
     case herFiles = "next-15-her-files"
@@ -240,6 +242,10 @@ public struct ManageDemoView: View {
             her([.developer, .developerScreen(DeveloperRoute(screen: "recall"))])
         case .herDeveloperChanges:
             her([.developer, .developerScreen(DeveloperRoute(screen: "changes"))])
+        case .herDeveloperToolError:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "failed")), .developerScreen(DeveloperRoute(screen: "toolerror", target: "not_dispatched|TOOL_REJECTED_BEFORE_RUN"))])
+        case .herDeveloperToolErrorNone:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "failed")), .developerScreen(DeveloperRoute(screen: "toolerror", target: "failed|NOPE"))])
         case .herAppearance:
             her([.personalization, .appearance], personal: true)
         case .herBubbleColor:

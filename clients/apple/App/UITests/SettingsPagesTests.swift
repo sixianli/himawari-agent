@@ -613,6 +613,22 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(line("上次去大阪住哪家").waitForExistence(timeout: 10), "a kind does not open its wrong questions")
     }
 
+    func testTheFailedPageTellsFailedCallsFromBlockedOnesAndAReasonListsEachCall() {
+        let app = DemoApp.launch("next-14-her-developer-failed")
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
+        let failed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "BROWSER_NAVIGATION_FAILED")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(failed, in: app), "a failure reason is not listed")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(line("被拦下的原因"), in: app), "blocked calls are not told apart from failed ones")
+        XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(failed, in: app), "the failure reason went away")
+        failed.tap()
+        XCTAssertTrue(line("net::ERR_HTTP_RESPONSE_CODE_FAILURE").waitForExistence(timeout: 10), "a reason does not show what the tool returned")
+        app.terminate()
+
+        let none = DemoApp.launch("next-14-her-developer-toolerror-none")
+        XCTAssertTrue(none.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "这段时间没有")).firstMatch.waitForExistence(timeout: 10), "a reason with no calls is not empty")
+        XCTAssertFalse(none.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "ERR_HTTP")).firstMatch.exists, "a reason with no calls shows another reason's calls")
+    }
+
     func testTheProactiveAndErrandPagesCountWhatReallyHappened() {
         let app = DemoApp.launch("next-14-her-developer-proactive")
         let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }

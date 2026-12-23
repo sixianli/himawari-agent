@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import type { CapabilityResourceCeiling, HostDirectoryGrant } from "@himawari-agent/application";
 import {
-  sandboxPreparedFileSchema,
   type SandboxFileTarget,
+  sandboxPreparedFileSchema,
 } from "@himawari-agent/execution-contracts";
 import { ConstrainedHostFileSystem } from "@himawari-agent/platform-node";
 import { preparePiFileMutation } from "@himawari-agent/runtime-pi";

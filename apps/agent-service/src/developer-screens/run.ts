@@ -654,7 +654,8 @@ function spanOf(context: ScreenContext): Span | null {
 }
 
 export function stepTitle(context: ScreenContext): string | null {
-  return spanOf(context)?.name ?? null;
+  const span = spanOf(context);
+  return span?.tool ? context.toolName(span.tool.tool) : (span?.name ?? null);
 }
 
 function textOf(input: RunScreenInput, parts: readonly ModelRequestPart[]): string | null {

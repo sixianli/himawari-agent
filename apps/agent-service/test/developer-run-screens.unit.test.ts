@@ -474,7 +474,7 @@ describe("[ADR-0327] developer run, step and text screens", () => {
     const { read, close } = await developer();
     try {
       const tool = await read("step", `${RUN}|4`);
-      expect(tool.title).toBe("web_search");
+      expect(tool.title).toBe("联网搜索");
       expect(block(tool, "pairs").pairs).toEqual([
         { key: "类型", value: "工具调用", valueTone: "ink" },
         { key: "开始于", value: "第 3.0 秒", valueTone: "ink" },

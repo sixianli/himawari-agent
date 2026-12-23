@@ -184,6 +184,8 @@ verified_at: "aa96d6e6"
 | 12、13：每一轮和发给模型的内容 | `apps/agent-service/src/developer-screens/run.ts`、`apps/agent-service/src/developer-screens/run-titles.ts` | `apps/agent-service/test/developer-run-screens.unit.test.ts`、`apps/agent-service/test/developer-run-titles.unit.test.ts` |
 | 15：门槛在运行配置里 | `packages/application/src/ports/configuration.ts`、`packages/platform-node/src/strict-configuration.ts` | `packages/platform-node/test/startup-configuration.unit.test.ts` |
 
+决定 15 里“有一轮因为时间太长被掐断”，页面写成“一步卡住被打断”：[ADR 0369](0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md) 决定 5 上线后，一轮不再因为总时间长被停，同一个错误码只在某一步超过时限、又没有任何动静时才出现。标坏的条件没变。
+
 决定 17 的核对做于 2026-12-23，用生产 12 月 15 日到 21 日的原始记录（运维命令 `developer-facts`，[运行 51105590981](https://github.com/sixianli/himawari-agent/actions/runs/51105590981)）。开口 13 次、当面问过 5 次、做成 21 件、撤回没撤成 2 次都一致。“看了”页面算出 74 件，不是 75：12 月 17 日有一个定时任务在后台子对话里自己跑，方案把它那一轮和结果交回主对话的那一轮各数了一次，页面只数主对话看的那一次。
 
 <a id="options"></a>

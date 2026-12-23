@@ -58,7 +58,7 @@ export function jobIssues(context: ScreenContext): Issue[] {
       ? [
           {
             level: "bad" as const,
-            title: "时间太长被掐断",
+            title: "一步卡住被打断",
             value: `${cut} 轮`,
             detail: null,
             open: { screen: "runs", target: "only:cutoff" } as const,
@@ -88,7 +88,7 @@ export function jobsFinding(context: ScreenContext): Finding {
     return {
       judgement: "good",
       title: active ? `${jobs.length} 件，${active} 件正在做` : `${jobs.length} 件都结束了`,
-      detail: "没有停在半路的，也没有一轮因为时间太长被掐断",
+      detail: "没有停在半路的，也没有一步卡住被打断",
       issues,
     };
   if (last === null)
@@ -96,7 +96,7 @@ export function jobsFinding(context: ScreenContext): Finding {
   return {
     judgement: "good",
     title: `${thisRange(context)}没有，这是正常的`,
-    detail: `没有一轮因为时间太长被掐断。上一次是 ${stamp(Date.parse(last), context.timeZone)}`,
+    detail: `没有一步卡住被打断。上一次是 ${stamp(Date.parse(last), context.timeZone)}`,
     issues,
   };
 }
@@ -111,7 +111,7 @@ function jobRow(context: ScreenContext, job: DeveloperJobFact, longest: number):
     detail: [
       stamp(Date.parse(job.createdAt), context.timeZone),
       stop ?? ended,
-      ...(job.cutOffRuns ? [`${job.cutOffRuns} 次到时限被掐断`] : []),
+      ...(job.cutOffRuns ? [`${job.cutOffRuns} 次卡住被打断`] : []),
       money(job.costMicros),
     ].join(" · "),
     detailTone: stop ? "red" : "sub",
@@ -139,7 +139,7 @@ export function jobsScreen(context: ScreenContext): DeveloperBlock[] {
       older.map((job) => jobRow(context, job, longest)),
     ),
     ...section(
-      "跑太久的",
+      "卡住的",
       cut.map((issue) =>
         row({ title: issue.title, value: issue.value, valueTone: "red", open: issue.open }),
       ),

@@ -27,6 +27,7 @@ export const DEVELOPER_SCREENS = [
   "cache",
   "miss",
   "misscall",
+  "toolerror",
   "machine",
   "app",
   "appbuild",
