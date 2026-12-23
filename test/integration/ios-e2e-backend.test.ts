@@ -908,8 +908,10 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     await device.send(threadId, text);
     const waiting = await runOf(text, (status) => status === "awaiting_approval");
     expect(await wordsOnOpening(waiting.run.runId)).toBe("");
-    await device.approve(await pendingFor(waiting.run.runId), "denied");
-    await runOf(text, (status) => ["completed", "failed", "awaiting_approval"].includes(status));
+    const one = await pendingFor(waiting.run.runId);
+    await device.approve(one);
+    await device.approve(await pendingFor(waiting.run.runId, one.approvalRequestId));
+    await runOf(text, (status) => status === "completed");
   }, 120_000);
 
   it("keeps what it already told the owner when the owner stops it while it waits, and adds nothing", async () => {
