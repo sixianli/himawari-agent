@@ -96,6 +96,7 @@ const LIVE_KEYS = new Set([
   "ArrowRight",
 ]);
 const LIVE_MESSAGE_LIMIT = 64 * 1024;
+const PICTURES_ON_THEIR_WAY = 2;
 const LIVE_CONTROL_RANGE_MS = [1000, 3_600_000];
 const BLOCKED_ERRORS = [
   "net::ERR_TUNNEL_CONNECTION_FAILED",
@@ -2174,7 +2175,8 @@ class LiveView {
   #frame;
   #cdp = null;
   #page = null;
-  #unacked = null;
+  #onTheirWay = 0;
+  #newest = null;
   #size = null;
   #mode = "view";
   #pressed = null;
@@ -2221,7 +2223,37 @@ class LiveView {
 
   #show({ document, message }) {
     this.#kept = null;
-    if (document === this.#session.sight.document) this.#send(message);
+    if (document === this.#session.sight.document) this.#sendPicture(message);
+  }
+
+  #sendPicture(message) {
+    this.#onTheirWay += 1;
+    this.#send(message);
+  }
+
+  #takePicture(picture) {
+    if (this.#onTheirWay >= PICTURES_ON_THEIR_WAY) {
+      this.#newest?.letGo();
+      this.#newest = picture;
+      return;
+    }
+    this.#sendPicture(picture.message);
+    picture.letGo();
+  }
+
+  #pictureArrived() {
+    this.#onTheirWay = Math.max(0, this.#onTheirWay - 1);
+    const newest = this.#newest;
+    this.#newest = null;
+    if (!newest) return;
+    if (this.#session.sight.picture) this.#show(newest);
+    else this.#kept = newest;
+    newest.letGo();
+  }
+
+  #startOver() {
+    this.#onTheirWay = 0;
+    this.#newest = null;
   }
 
   feed(chunk) {
@@ -2487,7 +2519,7 @@ class LiveView {
   async #attach(page) {
     const previous = this.#cdp;
     this.#cdp = null;
-    this.#unacked = null;
+    this.#startOver();
     if (previous) await previous.detach().catch(() => undefined);
     if (page !== this.#page) this.#leftPage();
     this.#page = page;
@@ -2511,14 +2543,20 @@ class LiveView {
         url: page.url(),
       };
       const { sight } = this.#session;
+      const picture = {
+        document: sight.document,
+        message,
+        letGo: () => {
+          cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => undefined);
+        },
+      };
       if (sight.picture) {
         this.#kept = null;
-        this.#unacked = sessionId;
-        this.#send(message);
+        this.#takePicture(picture);
         return;
       }
-      this.#kept = { document: sight.document, message };
-      cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => undefined);
+      this.#kept = picture;
+      picture.letGo();
     });
     await this.#showPictures(cdp);
     page.on("framenavigated", (frame) => {
@@ -2552,10 +2590,7 @@ class LiveView {
     }
     if (message.type === "ack") {
       this.#showing = this.#session.sight.picture;
-      const sessionId = this.#unacked;
-      this.#unacked = null;
-      if (cdp && sessionId !== null)
-        await cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => undefined);
+      this.#pictureArrived();
       return;
     }
     if (message.type === "frame") {
@@ -2566,7 +2601,7 @@ class LiveView {
       };
       if (cdp) {
         void cdp.send("Page.stopScreencast").catch(() => undefined);
-        this.#unacked = null;
+        this.#startOver();
         await this.#showPictures(cdp);
       }
       return;

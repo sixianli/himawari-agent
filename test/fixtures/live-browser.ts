@@ -107,6 +107,22 @@ export class Live {
     return frame;
   }
 
+  async picturesUntilStill(stillMs = 1_000): Promise<LiveMessage[]> {
+    const pictures: LiveMessage[] = [];
+    let lastAt = Date.now();
+    while (Date.now() - lastAt < stillMs) {
+      const index = this.messages.findIndex((message) => message.type === "frame");
+      if (index < 0) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        continue;
+      }
+      pictures.push(this.messages.splice(index, 1)[0] as LiveMessage);
+      this.send({ type: "ack" });
+      lastAt = Date.now();
+    }
+    return pictures;
+  }
+
   close(): Promise<void> {
     if (this.child.exitCode !== null) return Promise.resolve();
     return new Promise((resolve) => {
