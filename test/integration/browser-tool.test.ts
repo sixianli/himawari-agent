@@ -243,7 +243,9 @@ describe("browser tool in the owner's own computer", () => {
     const text = descriptor && "description" in descriptor ? descriptor.description : "";
     const whole = JSON.stringify(descriptor);
     expect(text).toContain("能打开所有公网网站");
-    expect(text).toContain("用户明说要做的直接做");
+    expect(text).toContain("用户明说要做、做完也不会花钱、发给别人或改到网站上东西的直接做");
+    expect(text).toContain("每次都会请用户同意，用户明说过、这个网站允许过也一样");
+    expect(text).toContain("最后付款、接受服务条款、注册账号由用户自己做");
     expect(text).not.toContain("点按钮、输入、按键时系统会先请用户同意");
     expect(text).toContain("公开浏览器碰到验证码");
     expect(text).toContain("web_search");
