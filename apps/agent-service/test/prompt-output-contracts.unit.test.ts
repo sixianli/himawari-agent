@@ -94,7 +94,6 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "memory.import-duplicate-question",
         "memory.import.split",
         "review.prereview",
-        "review.typesafe-questions",
         "rule.review",
         "voice.turn-question",
       ].sort(),

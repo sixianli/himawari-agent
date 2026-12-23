@@ -338,7 +338,7 @@ describe("[ci-new-qualification] accepted policy admits only brand-new qualifica
       "Vitest file selection differs from policy: integration",
     );
     const admitted = admitNewQualificationTests(accepted, policy, [existing]);
-    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(18);
+    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(17);
     expect(accepted.registeredTests.some((entry) => entry.path === added)).toBe(false);
   });
 
@@ -422,7 +422,7 @@ describe("[ci-retired-qualification] accepted policy drops only qualification te
 
 describe("CI policy contract", () => {
   it("accepts Vitest main and qualification projects only when they agree with policy", () => {
-    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(18);
+    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(17);
   });
   it.each([
     [
@@ -1626,8 +1626,13 @@ describe("GitHub 托管机器白名单", () => {
   const job = (runsOn, extra = {}) => ({
     jobs: { only: { "runs-on": runsOn, steps: [], ...extra } },
   });
-  it("只用三种免费标准机器的工作流通过，仓库里的全部工作流都通过", () => {
-    expect(hostedRunnerLabels).toEqual(["ubuntu-24.04", "ubuntu-24.04-arm", "macos-26"]);
+  it("只用四种免费标准机器的工作流通过，仓库里的全部工作流都通过", () => {
+    expect(hostedRunnerLabels).toEqual([
+      "ubuntu-24.04",
+      "ubuntu-24.04-arm",
+      "macos-26",
+      "xcode-27",
+    ]);
     for (const label of hostedRunnerLabels)
       expect(() => validateHostedRunners({ "a.yml": stringify(job(label)) })).not.toThrow();
     expect(() =>
@@ -1663,6 +1668,7 @@ describe("GitHub 托管机器白名单", () => {
     ["self-hosted 数组", ["self-hosted", "linux"]],
     ["larger runner", "ubuntu-24.04-16core"],
     ["会收费的 xlarge", "macos-26-xlarge"],
+    ["Xcode 27 会收费的 xlarge", "xcode-27-xlarge"],
     ["浮动标签", "ubuntu-latest"],
     ["表达式", githubExpression("inputs.runner")],
     ["分组", { group: "paid" }],

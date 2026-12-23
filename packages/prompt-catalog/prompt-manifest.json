@@ -169,6 +169,11 @@
     "changedIn": "ADR 0365",
     "reason": "语音通话：告诉主模型两份听写怎么看、通话里先说过的话怎么算、回答会被一字不改念出来，以及附上的闲聊只供理解背景"
   },
+  "chat.background-job-result": {
+    "sha256": "764795275b518ede40c23d35ccd0c5c99da0fd9894d59014f11bfe263cbfff44",
+    "changedIn": "ADR 0395",
+    "reason": "旧任务让到后台以后，新的一轮要知道它还在做、别重做；它做完的结果带着当时那句原话加在对话最后"
+  },
   "chat.capabilities.header": {
     "sha256": "00eed134b80091d474a19a06b21aa258023925f3019a584a6bf52370e974e837",
     "changedIn": "提示词改版 PR②",
@@ -368,6 +373,31 @@
     "sha256": "4cbc9c91b770cbe58777bf57d384bb0129c3a3a09b9345adc040883f47874cc8",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "chat.turn.background-job-failed": {
+    "sha256": "b8c768879158d1fddf0f635b30e51709b13578529648b847d4805ade85ce931d",
+    "changedIn": "ADR 0395",
+    "reason": "旧任务让到后台以后，新的一轮要知道它还在做、别重做；它做完的结果带着当时那句原话加在对话最后"
+  },
+  "chat.turn.background-job-waiting": {
+    "sha256": "7a375b9bc9a14da53845d215d617402fecbb5b7615b378be32b18f3732358ef5",
+    "changedIn": "ADR 0395",
+    "reason": "旧任务让到后台以后，新的一轮要知道它还在做、别重做；它做完的结果带着当时那句原话加在对话最后"
+  },
+  "chat.turn.background-job-without-question": {
+    "sha256": "82e95619362f07bd534de0d0a1933e399dedc41d0dafda8c25186b6d8860d9e4",
+    "changedIn": "ADR 0395",
+    "reason": "旧任务让到后台以后，新的一轮要知道它还在做、别重做；它做完的结果带着当时那句原话加在对话最后"
+  },
+  "chat.turn.background-job-working": {
+    "sha256": "6ad92cff3efae76d01cac8761cc97fabf8e07a4550c4553fd2ef3495f9b6a12b",
+    "changedIn": "ADR 0395",
+    "reason": "旧任务让到后台以后，新的一轮要知道它还在做、别重做；它做完的结果带着当时那句原话加在对话最后"
+  },
+  "chat.turn.background-jobs-header": {
+    "sha256": "409e33c693474af453cb8965d57813808591c7eab0a8a46efbde897dd0d06e1a",
+    "changedIn": "ADR 0395",
+    "reason": "旧任务让到后台以后，新的一轮要知道它还在做、别重做；它做完的结果带着当时那句原话加在对话最后"
   },
   "chat.turn.context-material-marker": {
     "sha256": "552c15e477a7e29a58b357ae9e037edc1240b2c1b417535da1b8b49a50ff105b",
@@ -1258,11 +1288,6 @@
     "sha256": "dbd24a93b5d00bca98bcc23b6c7178d7f9bfc408b829a77b3a8ee7907dd63e68",
     "changedIn": "提示词改版 PR④",
     "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
-  },
-  "review.typesafe-questions": {
-    "sha256": "693762a6b2f60f490e1217f79dea053f4319292232d8043fc8194e949232ac0d",
-    "changedIn": "ADR 0161",
-    "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
   "reviews.board.header": {
     "sha256": "ffd18fefb380e30bcff11d178a904755cc722aff21cc80818d7d4913893a1b14",

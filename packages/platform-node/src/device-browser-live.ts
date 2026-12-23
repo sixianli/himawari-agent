@@ -26,7 +26,7 @@ import {
   VOICE_FRONT_SOCKET_PATH,
 } from "./device-voice-call.js";
 import type { PairedDeviceService } from "./paired-device-service.js";
-import { closeSocketsWithService } from "./service-closing-sockets.js";
+import { socketsOfService } from "./service-closing-sockets.js";
 
 export const DEVICE_BROWSER_LIVE_PATH =
   /^\/api\/device\/v1\/threads\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})\/browser\/live$/u;
@@ -166,7 +166,7 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
     maxPayload: DEVICE_BROWSER_LIVE_MESSAGE_BYTES,
     perMessageDeflate: false,
   });
-  closeSocketsWithService(sockets, options.closing);
+  const upgrade = socketsOfService(sockets, options.closing);
   const chrome = options.chrome
     ? deviceBrowserChromeUpgrade(options.chrome, options.closing)
     : null;
@@ -253,7 +253,7 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
           live.close();
           throw new LiveRefused(503);
         }
-        sockets.handleUpgrade(request, socket, head, (connection) => bridge(connection, live));
+        upgrade(request, socket, head, (connection) => bridge(connection, live));
       } catch (error) {
         refuse(socket, statusOf(error));
       }

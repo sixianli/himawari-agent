@@ -6,7 +6,7 @@ import { createRunId, createSessionId } from "@himawari-agent/domain";
 import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { createProductionRunPolicy } from "../../../apps/agent-service/src/production-run-policy.js";
-import { createAiGatewayLiveConfiguration } from "../fixtures/openrouter-live-configuration.ts";
+import { createMagpieLiveConfiguration } from "../fixtures/openrouter-live-configuration.ts";
 import { useSqliteContractExecution } from "../sqlite-contract-execution.fixture.ts";
 import { loadDataset } from "./cases.ts";
 import { assembleContext, MEMORY_LIMIT } from "./context.ts";
@@ -85,7 +85,7 @@ describe("Answer eval fixed today", () => {
     try {
       const adapters = createReferenceAdapterSet({ clock: new ManualClock(dataset.today) });
       const configuration = {
-        ...createAiGatewayLiveConfiguration(root),
+        ...createMagpieLiveConfiguration(root, "http://127.0.0.1:3425/v1"),
         runPolicy: {
           version: "jarvis-test-policy-v1",
           memoryLimit: MEMORY_LIMIT,

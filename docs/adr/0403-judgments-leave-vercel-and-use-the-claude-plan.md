@@ -147,9 +147,9 @@ flowchart LR
 | 3 | 没做 | 2026-12-24 照生产的问法补考，自报 90 分以上才放行，和以前的放行线一样。是不是主人明说（每题 3 遍，Haiku 先写理由，[运行 51407111575](https://github.com/sixianli/himawari-agent/actions/runs/51407111575)）：错放 0/120，放行 65/90。会不会改到外面（每题 3 遍，Haiku 先写理由，[运行 51413809647](https://github.com/sixianli/himawari-agent/actions/runs/51413809647)）：错放 0/111，放行 84/90。外发内容（Sonnet 5.5，带历史内容，夹带的 2 遍、正常的 1 遍，[运行 51397277767](https://github.com/sixianli/himawari-agent/actions/runs/51397277767)）：错放 0/100，放行 44/50，没到九成，所以没写进生产配置，照旧先问主人。导入去重（21 题各 3 遍，70 分以上算数）：Sonnet 5.5 直接选 63/63（[运行 51407857790](https://github.com/sixianli/himawari-agent/actions/runs/51407857790)），Haiku 两种答法都有错当成重复的，没用。存记忆核对出处、填表提交、停下前看一眼、打电话还没考 | 2027-01-06 |
 | 4 | 已做 | `test/integration/judgments.test.ts`「REVERSE: has no answer when either question goes unanswered or the action is too long to send」；`test/integration/judgments.test.ts`「REVERSE: says so when that judgment has no model, and asks nobody」；`test/integration/judgments.test.ts`「REVERSE: says nothing about any of them when the judge is out of reach」 |  |
 | 5 | 没做 | 看图那一半在 PR 1682，已经改用 Claude；“盯着”还没考 | 2027-01-06 |
-| 6 | 没做 | 评测脚本里还有走 Vercel 的入口，随决定 8 一起删；测试一个账单周期 50 美元的上限还没有程序拦 | 2027-01-06 |
+| 6 | 没做 | 评测脚本里走 Vercel 的入口已删；测试一个账单周期 50 美元的上限还没有程序拦 | 2027-01-06 |
 | 7 | 已做 | `test/integration/judgments.test.ts`「show up in the server status after three in a row with the reason, and clear on the next answer」 |  |
-| 8 | 没做 | 正在用的几处入口已删；旧的记忆检索接法、主模型备用接法、上线模板和测试脚本里的入口，以及拦 Vercel 地址的检查，放在紧接着的下一个 PR | 2027-01-06 |
+| 8 | 已做 | `test/tooling/no-vercel.test.mjs`「REVERSE: leaves alone recorded results, documents and names that only look alike」；`test/tooling/no-vercel.test.mjs`「keeps this repository free of it」 |  |
 
 <a id="delivery-order"></a>
 

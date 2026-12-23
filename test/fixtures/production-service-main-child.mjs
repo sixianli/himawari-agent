@@ -50,8 +50,28 @@ const sources = {
   keys: new platform.RestrictedSecretFileSource(process.env.HIMAWARI_TEST_SECRET_DIRECTORY),
 };
 const providerUrl = process.env.HIMAWARI_TEST_MODEL_URL;
-if (!providerUrl?.startsWith("https://127.0.0.1:")) throw new Error("LOCAL_PROVIDER_REQUIRED");
-const magpieUrl = process.env.HIMAWARI_TEST_MAGPIE_URL;
+if (!providerUrl?.startsWith("http://127.0.0.1:")) throw new Error("LOCAL_PROVIDER_REQUIRED");
+const embeddingUrl = process.env.HIMAWARI_TEST_EMBEDDING_URL ?? providerUrl;
+if (!embeddingUrl.startsWith("http://127.0.0.1:")) throw new Error("LOCAL_EMBEDDING_REQUIRED");
+const localEmbeddingLoader = (configuration) => async () => {
+  const { model, dimensions } = configuration.modelDescriptors.find(
+    ({ role }) => role === "embedding",
+  );
+  const inputs = [];
+  return {
+    tokenize: (input) => [inputs.push(input) - 1],
+    run: async ([index]) => {
+      const response = await fetch(`${embeddingUrl}/embeddings`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model, input: inputs[index], dimensions }),
+      });
+      if (!response.ok) throw new Error(`LOCAL_EMBEDDING_HTTP_${response.status}`);
+      return Float32Array.from((await response.json()).data[0].embedding);
+    },
+    close: async () => {},
+  };
+};
 const output = {
   write: (data) => {
     process.stdout.write(data);
@@ -124,15 +144,13 @@ process.exitCode = await agent.runAgentService(process.argv.slice(2), output, pr
     const ids = { next: (scope) => `${scope}:${randomUUID()}` };
     const handles = new platform.EphemeralSecretPort({ clock, ids });
     const descriptors = agent.resolveConfiguredModelDescriptorSet(configuration);
-    if (descriptors.generation.some((model) => model.provider === "magpie") && !magpieUrl)
-      throw new Error("LOCAL_MAGPIE_REQUIRED");
     const composition = agent.createProductionModelComposition({
       egress: agent.createProductionModelEgress(configuration, sources),
       ownerId: configuration.ownerId,
       agentId: configuration.agentId,
       descriptors: descriptors.generation.map((model) => ({
         ...model,
-        baseUrl: model.provider === "magpie" ? magpieUrl : providerUrl,
+        baseUrl: providerUrl,
       })),
       handles,
       secretSource: sources.provider,
@@ -161,24 +179,19 @@ process.exitCode = await agent.runAgentService(process.argv.slice(2), output, pr
   },
   memoryCompositionFactory: async ({ configuration, repository }) => {
     startupStage("memory_composition_started");
-    const gatewayUrl = "https://ai-gateway.vercel.sh/v1";
     const composition = await agent.createProductionMemoryCompositionFromConfiguration({
       egress: agent.createProductionModelEgress(configuration, sources),
       configuration,
-      secretSource: sources.provider,
+      localRuntime: agent.createProductionLocalEmbeddingRuntime(
+        configuration,
+        localEmbeddingLoader(configuration),
+      ),
       index: repository.memoryIndex(),
       onVectorFailure: agent.retrievalDegradeRecorder({
         ledger: repository.decisionLedger(),
         now: () => new Date().toISOString(),
         onFailure: () => {},
       }),
-      fetch: (url, init) =>
-        fetch(
-          String(url).startsWith(gatewayUrl)
-            ? `${providerUrl}${String(url).slice(gatewayUrl.length)}`
-            : url,
-          init,
-        ),
     });
     startupStage("memory_composition_completed");
     return composition;

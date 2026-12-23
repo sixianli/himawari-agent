@@ -1,15 +1,20 @@
+import json
+import os
 import queue
 import sys
 import threading
 import time
 import unittest
 from decimal import Decimal
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import budget
 import gates
+import judge
 import measure
 import plan
 
@@ -331,6 +336,55 @@ class Budget(unittest.TestCase):
 
     def test_any_out_of_pocket_charge_stops_every_run(self):
         self.assertIn("自付", budget.refusal(Decimal(1), Decimal(1), Decimal("0.01"), 30))
+
+
+class Judge(unittest.TestCase):
+    def setUp(self):
+        self.asked = []
+        self.answer = {"choice": "hand_over", "confidence": 90}
+        test = self
+
+        class Model(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+                test.asked.append((self.path, self.headers["x-api-key"], body))
+                content = [{"type": "text", "text": json.dumps(test.answer)}]
+                reply = json.dumps({"content": content}).encode()
+                self.send_response(200)
+                self.send_header("content-length", str(len(reply)))
+                self.end_headers()
+                self.wfile.write(reply)
+
+            def log_message(self, *_):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Model)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        environment = {
+            "EVAL_BASE_URL": f"http://127.0.0.1:{server.server_port}/v1",
+            "EVAL_API_KEY": "loopback-key",
+            "EVAL_MODEL": "some-model",
+        }
+        patched = mock.patch.dict(os.environ, environment)
+        patched.start()
+        self.addCleanup(patched.stop)
+        self.questions = plan.load("judge-questions.json")
+
+    def test_asks_one_question_and_reads_the_choice_and_how_sure(self):
+        self.assertEqual(judge.ask(self.questions, "handOff", {"heard": "明天九点叫我"}), (True, 0.9))
+        [(path, key, body)] = self.asked
+        self.assertEqual((path, key, body["model"]), ("/v1/messages", "loopback-key", "some-model"))
+        self.assertEqual(json.loads(body["messages"][0]["content"]), {"heard": "明天九点叫我"})
+        choices = body["output_config"]["format"]["schema"]["properties"]["choice"]["enum"]
+        self.assertEqual(choices, ["hand_over", "only_chat"])
+
+    def test_an_answer_outside_the_choices_or_the_scale_is_not_taken(self):
+        for answer in ({"choice": "maybe", "confidence": 90}, {"choice": "hand_over", "confidence": 900}):
+            self.answer = answer
+            with self.subTest(answer=answer), self.assertRaises(RuntimeError):
+                judge.ask(self.questions, "handOff", {"heard": "喂"})
 
 
 if __name__ == "__main__":

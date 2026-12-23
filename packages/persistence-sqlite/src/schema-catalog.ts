@@ -1315,6 +1315,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with either person",
   ),
   entry(
+    "run_set_asides",
+    "ThreadRepositoryPort",
+    "one row per Run that moved to the background because something else had to come in; never removed, so the Run blocks nothing again; keeps where the main conversation's history stopped following it",
+    "metadata_only",
+    "cascade with Run or Thread deletion",
+  ),
+  entry(
     "run_background_holds",
     "RunLifecyclePort",
     "one row per bash command still running after its Run answered; released with an outcome when the command ends",

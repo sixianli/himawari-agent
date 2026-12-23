@@ -45,11 +45,22 @@ class QueueDispatch implements RunDispatchPort {
   readonly waiting: RunDispatchCandidate[] = [];
   readonly claimed = new Map<string, RunExecutionLease>();
   readonly released: string[] = [];
+  readonly ownRoom = new Set<string>();
+  readonly setAside = new Set<string>();
   listedLimits: number[] = [];
 
-  async listClaimable(input: { readonly limit: number }): Promise<readonly RunDispatchCandidate[]> {
-    this.listedLimits.push(input.limit);
-    return this.waiting.slice(0, input.limit);
+  async listSetAside(input: { readonly runIds: readonly RunDispatchCandidate["runId"][] }) {
+    return input.runIds.filter((runId) => this.setAside.has(runId));
+  }
+
+  async listClaimable(input: {
+    readonly limit: number;
+    readonly needsRoom?: boolean;
+  }): Promise<readonly RunDispatchCandidate[]> {
+    if (input.needsRoom) this.listedLimits.push(input.limit);
+    return this.waiting
+      .filter(({ runId }) => this.ownRoom.has(runId) !== input.needsRoom)
+      .slice(0, input.limit);
   }
 
   async listReconciliationRequired(): Promise<[]> {
@@ -274,6 +285,62 @@ describe("ProductionRunDispatcher concurrency", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(started).toEqual(["run:first"]);
     firstGate.open();
+    await service.drain(1000);
+  });
+
+  it("[ADR-0395] starts the owner's question at once while other work fills every slot", async () => {
+    const dispatch = new QueueDispatch();
+    dispatch.waiting.push(
+      candidateFor("child-1"),
+      candidateFor("child-2"),
+      candidateFor("child-3"),
+    );
+    const childGate = gate();
+    const started: string[] = [];
+    const service = build(
+      dispatch,
+      async (input) => {
+        started.push(input.runId);
+        if (input.runId !== "run:question") await childGate.opened;
+        return completed(input.runId);
+      },
+      2,
+    );
+
+    await service.fill();
+    dispatch.ownRoom.add("run:question");
+    dispatch.waiting.push(candidateFor("question"));
+    await expect(service.fill()).resolves.toMatchObject({ claimed: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(started).toEqual(["run:child-1", "run:child-2", "run:question"]);
+
+    childGate.open();
+    await service.drain(1000);
+  });
+
+  it("[ADR-0395] gives the slot of a Run that made way to the next one in line", async () => {
+    const dispatch = new QueueDispatch();
+    dispatch.waiting.push(candidateFor("old"), candidateFor("next"));
+    const oldGate = gate();
+    const started: string[] = [];
+    const service = build(
+      dispatch,
+      async (input) => {
+        started.push(input.runId);
+        if (input.runId === "run:old") await oldGate.opened;
+        return completed(input.runId);
+      },
+      1,
+    );
+
+    await service.fill();
+    await expect(service.fill()).resolves.toMatchObject({ claimed: 0 });
+    dispatch.setAside.add("run:old");
+    await expect(service.fill()).resolves.toMatchObject({ claimed: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(started).toEqual(["run:old", "run:next"]);
+
+    oldGate.open();
     await service.drain(1000);
   });
 
