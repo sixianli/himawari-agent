@@ -2592,8 +2592,8 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     }
   });
 
-  it.each(["computers-probe", "project-computers-probe", "browser-errands"])(
-    "does not start %s while a deploy that restarts the computers service holds the lock",
+  it.each(["computers-probe", "project-computers-probe", "browser-errands", "browser-walk"])(
+    "does not start %s while a deploy, which restarts the computers service and walks the browser itself, holds the lock",
     async (action) => {
       const directory = temporary();
       const lock = path.join(directory, "deploy.lock");
