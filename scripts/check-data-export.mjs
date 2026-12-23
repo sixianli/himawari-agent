@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { failureReason } from "./vitest-failure-reason.mjs";
 
 const TAG = "[P1-6]";
 const FILES = [
@@ -47,7 +48,8 @@ try {
   );
   const passed = tagged.filter((test) => test.status === "passed");
   const failed = tagged.filter((test) => test.status === "failed");
-  for (const test of failed) console.error(`DATA_EXPORT_FAILED ${test.fullName}`);
+  for (const test of failed)
+    console.error(`DATA_EXPORT_FAILED ${test.fullName}：${failureReason(test)}`);
   if (passed.length < REQUIRED)
     console.error(
       `DATA_EXPORT_TESTS_MISSING 需要至少 ${REQUIRED} 条 ${TAG} 测试通过，实际 ${passed.length} 条`,

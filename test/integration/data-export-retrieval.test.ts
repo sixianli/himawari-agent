@@ -5,16 +5,15 @@ import { DurableMemoryService } from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import {
-  applyMigrations,
   buildPortableExport,
   importPortableExport,
   LATEST_MIGRATION_SEQUENCE,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import { createDataExportTextPolicy } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
+import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { newProtector, putPayload, type Side } from "./data-export-fixture.ts";
 import {
   type RetrievalOutcome,
@@ -90,8 +89,8 @@ function prepare(root: string, suffix: string): Side {
 }
 
 async function migrated(root: string, suffix: string): Promise<Side> {
+  await copyMigratedDatabase(path.join(root, "product.sqlite"));
   const side = prepare(root, suffix);
-  applyMigrations(side.database, await loadBundledMigrations());
   side.database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(side.ownerId);
   side.database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
