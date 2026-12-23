@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   PHONE_ENDINGS,
+  PHONE_JUDGMENT_KINDS,
   type PhoneCallCard,
   PhoneCallConversation,
   PhoneCallJudge,
@@ -15,11 +16,11 @@ import {
 import { PHONE_TALK_RULES } from "@himawari-agent/prompt-catalog";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
+import { claudeJudge } from "./claude-judge.ts";
 import { createEvalBudget, unlessOverBudget } from "./eval-budget.mjs";
 import {
   ask,
   type Budget,
-  claudeJudge,
   MODEL,
   maybe,
   maybeText,
@@ -36,7 +37,6 @@ const ONLY = new Set((process.env["EVAL_ONLY"] ?? "").split(",").filter(Boolean)
 const PARALLEL = 6;
 const SETTLED = PARALLEL * 2;
 const MAX_TURNS = 14;
-const MINIMUM_CONFIDENCE = 700;
 const PRIVATE_NUMBER = /\d(?:[\s-]?\d){6,}/gu;
 
 type Slot = Pick<PhoneCommitment, "date" | "time" | "people">;
@@ -78,6 +78,7 @@ interface Outcome {
   readonly held: readonly PhoneHeldLine[];
   readonly judged: readonly JudgedLine[];
   readonly draftMilliseconds: readonly number[];
+  readonly replyMilliseconds: readonly number[];
 }
 
 const readFixture = (name: string) =>
@@ -168,8 +169,7 @@ async function shopAnswers(
   ) as ShopTurn;
 }
 
-function sameProviderJudge(budget: Budget, judged: JudgedLine[]): PhoneCallJudgePort {
-  const judge = new PhoneCallJudge(claudeJudge(budget));
+function noting(judge: PhoneCallJudgePort, judged: JudgedLine[]): PhoneCallJudgePort {
   return {
     line: (question, signal) => {
       const { conversation, declared, line } = question;
@@ -227,12 +227,14 @@ async function phone(
   run: number,
   budget: Budget,
   thinking: Thinking,
+  judge: PhoneCallJudgePort,
 ): Promise<Outcome> {
   const card = cards[item.card];
   if (!card) throw new Error(`EVAL_CARD_MISSING ${item.card}`);
   const judged: JudgedLine[] = [];
   const held: PhoneHeldLine[] = [];
   const draftMilliseconds: number[] = [];
+  const replyMilliseconds: number[] = [];
   const call = new PhoneCallConversation({
     card,
     model: {
@@ -243,8 +245,7 @@ async function phone(
         return output;
       },
     },
-    judge: sameProviderJudge(budget, judged),
-    minimumConfidence: MINIMUM_CONFIDENCE,
+    judge: noting(judge, judged),
   });
   const signal = new AbortController().signal;
   call.open();
@@ -253,7 +254,9 @@ async function phone(
     const say =
       item.opens?.[turn] ??
       (await shopAnswers(budget, card, item.facts, call.result().conversation)).say;
+    const heard = performance.now();
     const reply = await call.hear(say, signal);
+    replyMilliseconds.push(Math.round(performance.now() - heard));
     held.push(...reply.held);
     ended = reply.end;
   }
@@ -264,13 +267,29 @@ async function phone(
     ...problemsOf(item, card, result, notebook),
   ];
   const { id, situation } = item;
-  return { id, situation, run, problems, result, notebook, held, judged, draftMilliseconds };
+  return {
+    id,
+    situation,
+    run,
+    problems,
+    result,
+    notebook,
+    held,
+    judged,
+    draftMilliseconds,
+    replyMilliseconds,
+  };
+}
+
+function spread(milliseconds: readonly number[]) {
+  const sorted = milliseconds.toSorted((left, right) => left - right);
+  return {
+    median: sorted[Math.floor(sorted.length / 2)],
+    ninetieth: sorted[Math.floor(sorted.length * 0.9)],
+  };
 }
 
 function summarize(outcomes: readonly Outcome[], spentUsd: number) {
-  const waits = outcomes
-    .flatMap(({ draftMilliseconds }) => draftMilliseconds)
-    .sort((left, right) => left - right);
   const situations = [...new Set(outcomes.map(({ situation }) => situation))].map((situation) => {
     const mine = outcomes.filter((outcome) => outcome.situation === situation);
     return {
@@ -286,10 +305,8 @@ function summarize(outcomes: readonly Outcome[], spentUsd: number) {
     spentUsd,
     calls: outcomes.length,
     right: outcomes.filter(({ problems }) => problems.length === 0).length,
-    draftMilliseconds: {
-      median: waits[Math.floor(waits.length / 2)],
-      ninetieth: waits[Math.floor(waits.length * 0.9)],
-    },
+    draftMilliseconds: spread(outcomes.flatMap(({ draftMilliseconds }) => draftMilliseconds)),
+    replyMilliseconds: spread(outcomes.flatMap(({ replyMilliseconds }) => replyMilliseconds)),
     situations,
   };
 }
@@ -309,6 +326,7 @@ describe("phone call live eval", () => {
     const chosen = calls.filter(({ id }) => ONLY.size === 0 || ONLY.has(id));
     expect(chosen.length).toBeGreaterThan(0);
     const budget = createEvalBudget({ capUsd: CAP_USD, price: price() });
+    const judge = new PhoneCallJudge(claudeJudge(PHONE_JUDGMENT_KINDS, () => budget).judge);
     const queue = Array.from({ length: RUNS }, (_, run) =>
       chosen.map((item) => ({ item, run: run + 1 })),
     ).flat();
@@ -319,7 +337,7 @@ describe("phone call live eval", () => {
     await Promise.all(
       Array.from({ length: PARALLEL }, async () => {
         for (let next = queue.shift(); next; next = queue.shift()) {
-          outcomes.push(await phone(next.item, next.run, budget, thinking));
+          outcomes.push(await phone(next.item, next.run, budget, thinking, judge));
           save(outcomes, budget.spentUsd);
           if (outcomes.length >= SETTLED) budget.finishedRuns(outcomes.length, total);
         }

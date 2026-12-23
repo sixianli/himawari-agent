@@ -54,8 +54,6 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parsePerceptionExtraction: application.parsePerceptionExtraction,
   parseRuleReviewAnswer: application.parseRuleReviewAnswer,
   parsePhoneDraft: application.parsePhoneDraft,
-  readPhoneLineAnswer: application.readPhoneLineAnswer,
-  readPhoneConfirmationAnswer: application.readPhoneConfirmationAnswer,
 };
 
 describe("[PROMPT-CONTRACT] background prompts and the parsers that read their answers", () => {

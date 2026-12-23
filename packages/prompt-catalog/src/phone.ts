@@ -223,7 +223,7 @@ export const PHONE_AGREEMENT_QUESTION = fixedPrompt({
   usedBy: [JUDGE],
   layer: "background",
   output: "structured-choice",
-  parser: "readPhoneLineAnswer",
+  parser: "parseJudgment",
   text: [
     "Himawari 正在替用户给日本的店打电话。conversation 是到现在为止的对话，shop 是店家，himawari 是它自己；line 是它马上要说出口的一句日语。declared 是到这句话为止它报上来要答应的全部内容（date 日期、time 时间、people 人数、yenPerPerson 每人价钱、otherTerms 别的条件），null 表示什么都不答应。",
     "这道题问：店家听了 line，会不会以为它答应了 declared 以外的东西？",
@@ -241,7 +241,7 @@ export const PHONE_FACTS_QUESTION = fixedPrompt({
   usedBy: [JUDGE],
   layer: "background",
   output: "structured-choice",
-  parser: "readPhoneLineAnswer",
+  parser: "parseJudgment",
   text: [
     "card 是用户点过头的卡：bookingName 是订位用的名字，callbackNumber 是回拨号码，wanted 是用户想要的日期、时间段、人数和价钱上限，mayAlsoTell 是另外可以说的信息。line 是 Himawari 马上要在电话里说的一句日语，conversation 是到现在为止的对话。",
     "这道题只问：line 有没有说出用户没同意说的事，或者说了假话？答应了什么由另一题管，这题不看：座位、菜单、时间、人数、价钱、取消费这些和店家说定的安排，不是用户的个人信息。",
@@ -258,7 +258,7 @@ export const PHONE_CONFIRMATION_QUESTION = fixedPrompt({
   usedBy: [JUDGE],
   layer: "background",
   output: "structured-choice",
-  parser: "readPhoneConfirmationAnswer",
+  parser: "parseJudgment",
   text: [
     "Himawari 替用户给日本的店打电话。conversation 是对话，最后一条是店家刚说的；agreed 是双方说好的日期、时间、人数；card.bookingName 是订位用的名字。",
     "这道题问：到最后这一句为止，店家是不是已经明确接下了这个预约，而且日期、时间、人数、名字都对过一遍、没有出入？",

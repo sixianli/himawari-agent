@@ -54,6 +54,7 @@ export const PHONE_CONFIRMATION_VERDICTS = Object.freeze(["confirmed", "not_conf
 export interface PhoneVerdict<Choice extends string> {
   readonly verdict: Choice;
   readonly confidence: number;
+  readonly sure: boolean;
 }
 
 export interface PhoneLineAnswer {
