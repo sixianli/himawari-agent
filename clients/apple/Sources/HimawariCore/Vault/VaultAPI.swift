@@ -139,7 +139,7 @@ extension DeviceAPI {
         do {
             let data = try await http.send(DeviceRequest(method: "POST", path: "vault/change", body: try JSONEncoder().encode(change)))
             return .applied(try decode(Reply.self, data).manifest)
-        } catch let DeviceAPIError.server(status, code, _, _) where status == 409 && code == "VAULT_MANIFEST_CONFLICT" {
+        } catch let DeviceAPIError.server(status, code, _) where status == 409 && code == "VAULT_MANIFEST_CONFLICT" {
             return .conflict
         }
     }
@@ -149,7 +149,7 @@ extension DeviceAPI {
             let challenge = try await issueConfirmChallenge()
             _ = try await http.send(DeviceRequest(method: "POST", path: "vault/approve", body: try JSONEncoder().encode(approval), nonce: challenge, confirmSigner: confirm, confirmReason: reason))
             return .recorded
-        } catch let DeviceAPIError.server(status, _, _, _) where status == 404 || status == 410 {
+        } catch let DeviceAPIError.server(status, _, _) where status == 404 || status == 410 {
             return .gone
         }
     }
@@ -159,7 +159,7 @@ extension DeviceAPI {
         do {
             _ = try await http.send(DeviceRequest(method: "POST", path: "vault/deny", body: try JSONEncoder().encode(Body(requestId: requestId, nonce: nonce))))
             return .recorded
-        } catch let DeviceAPIError.server(status, _, _, _) where status == 404 || status == 410 {
+        } catch let DeviceAPIError.server(status, _, _) where status == 404 || status == 410 {
             return .gone
         }
     }
@@ -208,7 +208,7 @@ extension DeviceAPI: VaultCodeTransport {
         do {
             _ = try await http.send(DeviceRequest(method: "POST", path: "vault/codes/answer", body: try JSONEncoder().encode(Body(requestId: requestId, code: code))))
             return .recorded
-        } catch let DeviceAPIError.server(status, _, _, _) where status == 404 || status == 410 {
+        } catch let DeviceAPIError.server(status, _, _) where status == 404 || status == 410 {
             return .gone
         }
     }
@@ -218,7 +218,7 @@ extension DeviceAPI: VaultCodeTransport {
         do {
             _ = try await http.send(DeviceRequest(method: "POST", path: "vault/codes/decline", body: try JSONEncoder().encode(Body(requestId: requestId))))
             return .recorded
-        } catch let DeviceAPIError.server(status, _, _, _) where status == 404 || status == 410 {
+        } catch let DeviceAPIError.server(status, _, _) where status == 404 || status == 410 {
             return .gone
         }
     }

@@ -27,13 +27,10 @@ import type {
   DecisionLedgerPort,
   DeploymentAuthorityStatePort,
   DeviceActionStorePort,
-  DurableGitHubMonitorHistoryPolicyPort,
   ExecutionEnvironmentStorePort,
   ExternalMemoryProposalStorePort,
-  GitHubIntegrationStatePort,
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
-  LedgerObservationPort,
   LegacyRunStoragePort,
   MainThreadReviewStorePort,
   McpConnectionStorePort,
@@ -137,7 +134,6 @@ import {
   type SqliteTimedOperation,
   type SqliteWorkerConfiguration,
 } from "./sqlite-execution-context.js";
-import { SqliteGitHubMonitorHistoryPolicyAdapter } from "./sqlite-github-history-policy.js";
 import {
   acquireStateRootLock,
   SQLITE_PERSISTENCE_ERROR_CODES,
@@ -261,7 +257,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
   private readonly extraReadThreadBudget: SqliteExtraReadThreadBudget | undefined;
   private extraReadThreads = 0;
   private readonly durable: SqliteDurableAdapters;
-  private readonly githubHistory: DurableGitHubMonitorHistoryPolicyPort;
   private closed = false;
   private readonly scopes = new AsyncLocalStorage<TransactionScope>();
   private scopeGate: Promise<void> | undefined;
@@ -296,13 +291,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     this.durable = new SqliteDurableAdapters({
       read: (operation, payload) => this.readRequest(operation, payload),
       write: (operation, payload) => this.writeRequest(operation, payload),
-    });
-    this.githubHistory = new SqliteGitHubMonitorHistoryPolicyAdapter({
-      stateRoot: this.stateRoot,
-      context: {
-        read: (operation, payload) => this.readRequest(operation, payload),
-        write: (operation, payload) => this.writeRequest(operation, payload),
-      },
     });
   }
 
@@ -789,10 +777,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.decisionLedger();
   }
 
-  ledgerObservation(): LedgerObservationPort {
-    return this.durable.ledgerObservation();
-  }
-
   webPush(): WebPushStorePort {
     return this.durable.webPush();
   }
@@ -906,14 +890,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     authority: ProductAuthorityFence,
   ): RunLifecyclePort {
     return this.durable.runLifecycle(ownerId, agentId, authority, this.now);
-  }
-
-  githubIntegrationState(): GitHubIntegrationStatePort {
-    return this.durable.githubIntegrationState();
-  }
-
-  githubMonitorHistoryPolicy(): DurableGitHubMonitorHistoryPolicyPort {
-    return this.githubHistory;
   }
 
   gatewayReadModel(): SqliteGatewayReadModel {
