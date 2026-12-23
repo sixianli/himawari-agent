@@ -155,6 +155,7 @@ export interface Harness {
   readonly clock: ManualClock;
   readonly webHeaders: () => Promise<Record<string, string>>;
   readonly threadGateway: AgentThreadGatewayService;
+  readonly gatewayV2: ReturnType<typeof createProductionApprovalGateway>;
   readonly configuration: { current: DeviceConfiguration };
   readonly ownerActive: { current: boolean };
   readonly webAuthentication: GatewayAuthenticationContext;
@@ -828,6 +829,7 @@ export async function harness(
     clock,
     configuration,
     ownerActive,
+    gatewayV2,
     webAuthentication,
     ownerIdentity: identityState,
     warnings,
