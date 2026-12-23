@@ -1,19 +1,18 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { Server as SocketServer } from "node:net";
 import path from "node:path";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { serveUserComputers } from "../../packages/runtime-sandbox/src/user-computer/protocol.ts";
 import {
   CALL_MS,
   ComputerOnThisMachine,
-  chromiumEnv,
   freePort,
   PROGRAM,
 } from "../fixtures/browser-tool-harness.ts";
+import { browserEnvironment, serveThisComputer } from "../fixtures/computers-socket.ts";
 
 const OPERATIONS = path.resolve(import.meta.dirname, "../../scripts/operations");
 const SITE = "http://errands.invalid";
@@ -47,16 +46,6 @@ const PAGES: Readonly<Record<string, string>> = {
 function html(response: ServerResponse, body: string) {
   response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
   response.end(`<!doctype html>${body}`);
-}
-
-function environment(): Record<string, string> {
-  return {
-    PATH: process.env["PATH"] ?? "",
-    HOME: computer.home,
-    HTTP_PROXY: computer.pageProxy ?? "",
-    HTTPS_PROXY: computer.pageProxy ?? "",
-    ...chromiumEnv(),
-  };
 }
 
 beforeAll(async () => {
@@ -110,26 +99,7 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => pages.listen(0, "127.0.0.1", resolve));
   const address = pages.address();
   computer.pageProxy = `http://job:secret@127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
-  computers = await serveUserComputers(
-    {
-      exec: (input: Parameters<ComputerOnThisMachine["exec"]>[0]) => computer.exec(input),
-      live: async (
-        { ownerId: _owner, ...first }: Record<string, unknown>,
-        stream: NodeJS.ReadWriteStream,
-      ) => {
-        const child = spawn(process.execPath, [PROGRAM, "live"], {
-          env: environment(),
-          stdio: ["pipe", "pipe", "ignore"],
-        });
-        child.stdin.on("error", () => undefined);
-        child.stdin.write(`${JSON.stringify(first)}\n`);
-        stream.pipe(child.stdin);
-        child.stdout.pipe(stream);
-        stream.once("close", () => child.kill("SIGKILL"));
-      },
-    } as never,
-    path.join(directory, "computers.sock"),
-  );
+  computers = await serveThisComputer(computer, path.join(directory, "computers.sock"));
 }, CALL_MS);
 
 afterAll(async () => {
@@ -147,6 +117,9 @@ const BROWSER = {
   navigationTimeoutMs: 15_000,
   actionTimeoutMs: 5_000,
   settleMs: 200,
+  slowAfterMs: 8_000,
+  reopenAfterMs: 20_000,
+  giveUpAfterMs: 30_000,
 };
 
 const SITES = {
@@ -193,10 +166,8 @@ async function mainOnTheHost(): Promise<string> {
   const mirror = await mkdtemp(path.join(directory, "main-"));
   const operations = path.join(mirror, "scripts/operations");
   await mkdir(operations, { recursive: true });
-  await copyFile(
-    path.join(OPERATIONS, "browser-errands.mjs"),
-    path.join(operations, "browser-errands.mjs"),
-  );
+  for (const part of ["browser-errands.mjs", "browser-walk"])
+    await cp(path.join(OPERATIONS, part), path.join(operations, part), { recursive: true });
   await writeFile(path.join(operations, "browser-errand-sites.json"), JSON.stringify(SITES));
   for (const step of [
     ["init", "--quiet", "--initial-branch=main"],
@@ -226,7 +197,7 @@ async function walk(
   return new Promise((resolve) => {
     const child = spawn("bash", [path.join(OPERATIONS, "production-ops.sh"), "browser-errands"], {
       env: {
-        ...environment(),
+        ...browserEnvironment(computer),
         HIMAWARI_OPS_NODE: process.execPath,
         HIMAWARI_OPS_PUBLIC_KEY: sealKey,
         HIMAWARI_OPS_CONFIG: config,

@@ -2,9 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-
-import { applyMigrations, loadBundledMigrations, openQualifiedDatabase } from "../src/index.ts";
 import { schemaCatalog } from "../src/schema-catalog.ts";
+import { openMigratedDatabase } from "./support/migrated-database.ts";
 
 const directories: string[] = [];
 
@@ -16,8 +15,7 @@ describe("the record of a model call the provider refused", () => {
   it("keeps only the HTTP status and time, is catalogued as metadata, and goes with its call", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-rejections-schema-"));
     directories.push(directory);
-    const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(path.join(directory, "product.sqlite"));
     const columns = database
       .prepare("SELECT name FROM pragma_table_info('model_invocation_rejections') ORDER BY cid")
       .all()

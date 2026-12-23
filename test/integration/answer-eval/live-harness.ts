@@ -12,6 +12,7 @@ import type {
   RuntimeToolExecutionResult,
   RuntimeToolInvocation,
   RuntimeToolPort,
+  ToolUsageStats,
 } from "@himawari-agent/application";
 import {
   ContextProjectionService,
@@ -24,6 +25,7 @@ import { testModelEgress } from "@himawari-agent/testing";
 import { createProductionModelCompositionFromConfiguration } from "../../../apps/agent-service/src/production-model-composition.js";
 import { createProductionRunPolicy } from "../../../apps/agent-service/src/production-run-policy.js";
 import { ProductionRuntimeTools } from "../../../apps/agent-service/src/production-runtime-tools.js";
+import { outboundContentGate } from "../../../apps/agent-service/test/outbound-content.fixture.js";
 import {
   AI_GATEWAY_GENERATION_SNAPSHOT,
   AI_GATEWAY_PRIMARY_MODEL,
@@ -80,6 +82,7 @@ export interface TrialOptions {
   readonly overLimit: () => boolean;
   readonly fetch?: typeof globalThis.fetch;
   readonly runId?: RuntimeRequest["runId"];
+  readonly toolUsage?: ToolUsageStats;
   readonly configuration?: (stateRoot: string) => ReturnType<typeof liveConfiguration>;
   readonly tools?: (input: {
     readonly configuration: ReturnType<typeof liveConfiguration>;
@@ -511,6 +514,7 @@ function productionToolDescriptors(
   const unused = {} as never;
   return new ProductionRuntimeTools({
     timeZone: fixedTimeZone("UTC"),
+    outboundContent: outboundContentGate(),
     ...(policy.coding ? { coding: policy.coding } : {}),
     ...(policy.publicSearch ? { publicSearch: policy.publicSearch } : {}),
     ...(policy.publicFetch ? { publicFetch: policy.publicFetch } : {}),
@@ -659,10 +663,24 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
     }),
     steps,
   );
+  const { toolUsage } = options;
   const runtime = new PiAgentRuntimeAdapter({
     egress: testModelEgress(),
     projection,
     tools,
+    ...(toolUsage
+      ? {
+          promptBundles: {
+            resolve: async ({ candidate }) => ({ generation: 1, ...candidate }),
+          },
+          usage: {
+            store: { record: async () => undefined, toolUsageStats: async () => toolUsage },
+            onFailure: (error: unknown) => {
+              throw error;
+            },
+          },
+        }
+      : {}),
     models: models.composition.piModels,
     cwd: workspaceRoot,
     timeZone: fixedTimeZone(dataset.timeZone),
