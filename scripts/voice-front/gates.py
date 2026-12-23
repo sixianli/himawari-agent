@@ -1,3 +1,4 @@
+import itertools
 import math
 import statistics
 
@@ -116,6 +117,10 @@ def heard_text(call):
     ]
 
 
+def readable(shown):
+    return {key: "一直没有" if value == NEVER else value for key, value in shown.items()}
+
+
 def verdict(name, samples, minimum, passed, shown):
     state = "样本不够" if samples < minimum else ("过" if passed else "不过")
     return {
@@ -123,7 +128,7 @@ def verdict(name, samples, minimum, passed, shown):
         "state": state,
         "samples": samples,
         "minimumSamples": minimum,
-        **{key: "一直没有" if value == NEVER else value for key, value in shown.items()},
+        **readable(shown),
     }
 
 
@@ -149,6 +154,39 @@ def score_connect(trials, gate):
             "madeSnapshot": [trial.get("seconds") for trial in trials if trial.get("madeSnapshot")],
         },
     )
+
+
+def pool_seconds(wait):
+    return wait.get("seconds", NEVER)
+
+
+def pool_waits(rounds, within):
+    told = {}
+    for name in rounds[0]["waits"] if rounds else []:
+        waits = [one["waits"][name] for one in rounds]
+        seconds = [pool_seconds(wait) for wait in waits]
+        places = [wait["place"]["MODAL_REGION"] for wait in waits if "place" in wait]
+        told[name] = readable(
+            {
+                "asked": len(seconds),
+                "within": sum(taken <= within for taken in seconds),
+                "median": statistics.median(seconds),
+                "slowest": max(seconds),
+                "places": {place: places.count(place) for place in sorted(set(places))},
+            }
+        )
+    return told
+
+
+def pool_pairs(rounds, within):
+    names = list(rounds[0]["waits"]) if rounds else []
+    return {
+        f"{one} + {other}": sum(
+            min(pool_seconds(asked["waits"][one]), pool_seconds(asked["waits"][other])) <= within
+            for asked in rounds
+        )
+        for one, other in itertools.combinations(names, 2)
+    }
 
 
 def score_reply(calls, gate, link_seconds):

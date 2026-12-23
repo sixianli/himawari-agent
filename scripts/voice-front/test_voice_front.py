@@ -194,6 +194,46 @@ class FirstMachineToOpen(unittest.TestCase):
         self.assertEqual(machines[2], {})
 
 
+class WaitingForAMachine(unittest.TestCase):
+    def test_every_pool_is_told_apart_and_a_machine_that_never_came_is_the_longest_wait(self):
+        near, far = {"MODAL_REGION": "ap-northeast"}, {"MODAL_REGION": "us-west"}
+        rounds = [
+            {
+                "waits": {
+                    "a": {"seconds": 2.0, "place": near},
+                    "b": {"seconds": 3.0, "place": near},
+                }
+            },
+            {"waits": {"a": {"seconds": 40.0, "place": near}, "b": {"seconds": 4.0, "place": far}}},
+            {"waits": {"a": {"error": "x"}, "b": {"seconds": 5.0, "place": far}}},
+        ]
+        told = gates.pool_waits(rounds, 10)
+        self.assertEqual(
+            told["a"],
+            {
+                "asked": 3,
+                "within": 1,
+                "median": 40.0,
+                "slowest": "一直没有",
+                "places": {"ap-northeast": 2},
+            },
+        )
+        self.assertEqual(told["b"]["within"], 3)
+        self.assertEqual(told["b"]["places"], {"ap-northeast": 1, "us-west": 2})
+
+    def test_two_pools_together_wait_as_long_as_the_quicker_one(self):
+        rounds = [
+            {"waits": {"a": {"seconds": 40.0}, "b": {"seconds": 4.0}}},
+            {"waits": {"a": {"seconds": 3.0}, "b": {"error": "x"}}},
+            {"waits": {"a": {"seconds": 30.0}, "b": {"seconds": 30.0}}},
+        ]
+        self.assertEqual(gates.pool_pairs(rounds, 10), {"a + b": 2})
+
+    def test_asking_more_often_than_the_minutes_allow_is_refused(self):
+        self.assertIsNone(measure.too_many_asks(15, 4, 10))
+        self.assertIn("10", measure.too_many_asks(16, 4, 10))
+
+
 class Plan(unittest.TestCase):
     def setUp(self):
         self.calls = plan.build_calls(plan.load("cases.json"))

@@ -4,6 +4,7 @@ import queue
 import statistics
 import time
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import budget
@@ -197,6 +198,59 @@ def connect(options):
     wait_until_off(front.connect)
 
 
+SECONDS_BILLED_PER_ASK = 10
+
+
+def too_many_asks(rounds, pools, gpu_minutes):
+    asks = int(gpu_minutes * 60 // SECONDS_BILLED_PER_ASK)
+    if rounds * pools <= asks:
+        return None
+    return f"{gpu_minutes} 分钟显卡最多问 {asks} 台机器，这次要问 {rounds * pools} 台"
+
+
+def wait_for_one(function, patience):
+    began = time.monotonic()
+    call = function.spawn()
+    try:
+        place = call.get(timeout=patience)
+    except Exception as error:
+        call.cancel(terminate_containers=True)
+        return {"error": repr(error)}
+    return {"seconds": round(time.monotonic() - began, 3), "place": place}
+
+
+def pools(options):
+    import modal
+
+    listed = plan.load("pools.json")
+    asked = {
+        pool["name"]: modal.Function.from_name(listed["app"], pool["name"])
+        for pool in listed["pools"]
+    }
+    if refused := too_many_asks(options.trials, len(asked), options.gpu_minutes):
+        raise SystemExit(refused)
+    rounds = []
+    with ThreadPoolExecutor(len(asked)) as together:
+        for index in range(options.trials):
+            if index:
+                time.sleep(options.gap_minutes * 60)
+            asked_at = time.time()
+            waiting = {
+                name: together.submit(wait_for_one, function, listed["patienceSeconds"])
+                for name, function in asked.items()
+            }
+            waits = {name: wait.result() for name, wait in waiting.items()}
+            rounds.append({"askedAt": asked_at, "waits": waits})
+            save(options.out / "pools.json", rounds)
+            print(json.dumps(rounds[-1], ensure_ascii=False), flush=True)
+    told = {
+        "alone": gates.pool_waits(rounds, listed["withinSeconds"]),
+        "together": gates.pool_pairs(rounds, listed["withinSeconds"]),
+    }
+    save(options.out / "pools-told.json", told)
+    print(json.dumps(told, ensure_ascii=False, indent=1), flush=True)
+
+
 def store_call(folder, result):
     stereo = result.pop("stereo")
     save(folder / f"{result['case']}.json", result)
@@ -304,7 +358,8 @@ def score(options):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "work", choices=["account", "prepare", "connect", "talk", "tune", "judge", "score"]
+        "work",
+        choices=["account", "prepare", "pools", "connect", "talk", "tune", "judge", "score"],
     )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--cache", default="/tmp/voice-front-speech")
