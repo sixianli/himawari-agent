@@ -1086,11 +1086,13 @@ describe("中转按评测预算放行模型请求", () => {
       capUsd: 0.025,
       price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
     });
+    const held: number[] = [];
     const relay = await startModelRelay({
       upstream: `http://127.0.0.1:${port}/v1`,
       apiKey: "relay-key",
       fetch: (url, init) => fetch(url, init),
       budget,
+      answered: ({ askedAt, sentAt }) => held.push(sentAt - askedAt),
     });
     closers.push(() => relay.close());
     const send = () =>
@@ -1118,5 +1120,9 @@ describe("中转按评测预算放行模型请求", () => {
     open[2]?.();
     await Promise.all([second.text(), (await third).text()]);
     expect(relay.refusedOverBudget).toBeUndefined();
+    await expect.poll(() => held.length).toBe(3);
+    const [longest, ...passed] = held.toSorted((left, right) => right - left);
+    expect(longest).toBeGreaterThanOrEqual(90);
+    for (const wait of passed) expect(wait).toBeLessThan(90);
   });
 });

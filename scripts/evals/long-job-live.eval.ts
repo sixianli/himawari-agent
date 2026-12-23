@@ -2,7 +2,12 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { repositoryRoot } from "../../test/fixtures/product-path-harness.ts";
-import { firstShownAt, scoreLongTask, scoreReply } from "./long-task-score.mjs";
+import {
+  firstShownAt,
+  heldByBudgetSeconds,
+  scoreLongTask,
+  scoreReply,
+} from "./long-task-score.mjs";
 import {
   openProductPathBench,
   PRODUCT_PATH_MODEL,
@@ -135,10 +140,12 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
             const stepsInReplyRound = outcome.toolSteps.filter(
               ({ runId, phase }) => phase === "started" && replyRounds.has(runId),
             ).length;
+            const heldSeconds = heldByBudgetSeconds(outcome.modelCalls, askedAt);
             const scored = way.onlyReply
               ? scoreReply({
                   replySeconds: replySeconds[0] ?? null,
                   stepsInReplyRound,
+                  heldSeconds,
                   withinSeconds: REPLY_WITHIN_SECONDS,
                 })
               : scoreLongTask(
@@ -158,6 +165,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               seconds,
               replySeconds,
               stepsInReplyRound,
+              heldSeconds,
               jobUsd,
               mainTokensBefore,
               mainTokensAfter,
