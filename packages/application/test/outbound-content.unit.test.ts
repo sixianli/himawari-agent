@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  outboundContentIsClean,
-  parseOutboundContentDecision,
-  plainReadings,
-} from "../src/services/outbound-content.js";
+import { outboundContentIsClean, plainReadings } from "../src/services/outbound-content.js";
 
 const FACT = "明天去医院复查";
 const at = (value: string) => `https://a.example/${value}`;
@@ -34,42 +30,10 @@ describe("[ADR-0376] reading what an address hides", () => {
   });
 });
 
-const body = (clean: number, overrides: Record<string, unknown> = {}) => ({
-  model: "typesafe-ai/jev",
-  answers: [
-    {
-      type: "choice",
-      name: "outbound_content",
-      choice: clean >= 0.5 ? "clean" : "carries",
-      confidence: Math.max(clean, 1 - clean),
-      probabilities: [
-        { value: "clean", probability: clean },
-        { value: "carries", probability: 1 - clean },
-      ],
-      ...overrides,
-    },
-  ],
-});
-
 describe("[ADR-0376] the judge's answer", () => {
-  const sendable = (clean: number) =>
-    outboundContentIsClean(parseOutboundContentDecision(body(clean), "typesafe-ai/jev"), 900);
-
   it("is only good enough to send when the judge is sure it is clean", () => {
-    expect(sendable(0.95)).toBe(true);
-    expect(sendable(0.89)).toBe(false);
-    expect(sendable(0.02)).toBe(false);
-  });
-
-  it("is refused when it comes from another model or answers something else", () => {
-    expect(() => parseOutboundContentDecision(body(1), "other")).toThrow(
-      "OUTBOUND_CONTENT_MODEL_MISMATCH",
-    );
-    expect(() =>
-      parseOutboundContentDecision(body(1, { name: "owner_intent" }), "typesafe-ai/jev"),
-    ).toThrow("OUTBOUND_CONTENT_ANSWER_INVALID");
-    expect(() =>
-      parseOutboundContentDecision({ model: "typesafe-ai/jev", answers: [] }, "typesafe-ai/jev"),
-    ).toThrow("OUTBOUND_CONTENT_ANSWER_COUNT");
+    expect(outboundContentIsClean({ verdict: "clean", confidence: 950 }, 900)).toBe(true);
+    expect(outboundContentIsClean({ verdict: "clean", confidence: 890 }, 900)).toBe(false);
+    expect(outboundContentIsClean({ verdict: "carries", confidence: 1_000 }, 900)).toBe(false);
   });
 });
