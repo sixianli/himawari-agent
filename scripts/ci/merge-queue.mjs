@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { pathTableFile, rehearsalScope } from "./deploy-rehearsal-scope.mjs";
 
 export const queueLabel = "merge-queue";
 export const failedLabel = "merge-queue-failed";
@@ -88,7 +89,17 @@ export function supersededByNewerRun(check, run) {
     Date.parse(check.completed_at) >= Date.parse(run.run_started_at ?? run.created_at)
   );
 }
-const workflowFile = "ci.yml";
+const candidateRounds = [
+  { workflow: "ci.yml", judge: requiredJobName, inputs: (base) => ({ base_sha: base }) },
+  {
+    workflow: "deploy-rehearsal.yml",
+    judge: "deploy-rehearsal/old-to-new",
+    inputs: (base) => ({ old: base }),
+    onlyWhenDeployChanges: true,
+  },
+];
+const roundsOf = ({ rehearse = false }) =>
+  candidateRounds.filter(({ onlyWhenDeployChanges }) => rehearse || !onlyWhenDeployChanges);
 const shaPattern = /^[a-f0-9]{40}$/u;
 const botIdentity = {
   GIT_AUTHOR_NAME: "himawari-merge-queue",
@@ -133,6 +144,7 @@ export function validateState(value) {
         isSha(candidate.base) &&
         typeof candidate.createdAt === "string" &&
         typeof candidate.fromGroup === "boolean" &&
+        ["boolean", "undefined"].includes(typeof candidate.rehearse) &&
         (candidate.runId === null || isPositive(candidate.runId)) &&
         Array.isArray(candidate.prs) &&
         candidate.prs.length > 0 &&
@@ -193,14 +205,20 @@ export function createRepo({ cwd, remote = "origin", env = process.env, sleep = 
     const [tree, ...files] = attempt.stdout.split("\0").filter(Boolean);
     return attempt.status === 0 ? { tree } : { conflicts: [...new Set(files)] };
   };
+  const changedFiles = (base, head) =>
+    run(["diff", "--name-only", "--no-renames", "-z", `${base}...${head}`])
+      .split("\0")
+      .filter(Boolean);
   return {
     fetchMain: () => fetchRef("refs/heads/main", "refs/mq/main"),
     fetchPull: (number) => fetchRef(`refs/pull/${number}/head`, `refs/mq/pull/${number}`),
     deliveryMode: () => run(["show", "refs/mq/main:DELIVERY_MODE"]).trim(),
-    changedFiles: (base, head) =>
-      run(["diff", "--name-only", "--no-renames", "-z", `${base}...${head}`])
-        .split("\0")
-        .filter(Boolean),
+    changedFiles,
+    changesDeploy: (base, head) =>
+      rehearsalScope(
+        changedFiles(base, head),
+        JSON.parse(run(["show", `${base}:${pathTableFile}`])),
+      ).run,
     mergeBase: (a, b) => run(["merge-base", a, b]),
     tree: (commit) => run(["rev-parse", `${commit}^{tree}`]),
     parents: (commit) => run(["show", "-s", "--format=%P", commit]).split(" ").filter(Boolean),
@@ -407,22 +425,19 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       }
       return false;
     },
-    async dispatch(branch, baseSha) {
-      await send("POST", `/actions/workflows/${workflowFile}/dispatches`, {
-        ref: branch,
-        inputs: { base_sha: baseSha },
-      });
+    async dispatch(branch, workflow, inputs) {
+      await send("POST", `/actions/workflows/${workflow}/dispatches`, { ref: branch, inputs });
     },
-    async findRun(branch, sha) {
+    async findRun(branch, sha, workflow) {
       const data = await get(
-        `/actions/workflows/${workflowFile}/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&per_page=20`,
+        `/actions/workflows/${workflow}/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&per_page=20`,
       );
       const runs = (data.workflow_runs ?? []).filter(
         (run) =>
           run.head_branch === branch &&
           run.head_sha === sha &&
           run.event === "workflow_dispatch" &&
-          run.path === `.github/workflows/${workflowFile}` &&
+          run.path === `.github/workflows/${workflow}` &&
           run.repository?.full_name === repository,
       );
       if (runs.length === 0) return null;
@@ -435,9 +450,9 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
         url: run.html_url,
       };
     },
-    async requiredJobConclusion(run) {
+    async jobConclusion(run, name) {
       const data = await get(`/actions/runs/${run.id}/attempts/${run.attempt}/jobs?per_page=100`);
-      const jobs = (data.jobs ?? []).filter((job) => job.name === requiredJobName);
+      const jobs = (data.jobs ?? []).filter((job) => job.name === name);
       return jobs.length === 1 && jobs[0].status === "completed" ? jobs[0].conclusion : null;
     },
     async failedJobs(run) {
@@ -689,33 +704,55 @@ export async function processQueue({
   const advance = async () => {
     const candidate = state.candidate;
     const main = repo.fetchMain();
-    const run = await github.findRun(candidate.branch, candidate.sha);
-    if (!run) {
+    const runs = [];
+    for (const { workflow } of roundsOf(candidate))
+      runs.push(await github.findRun(candidate.branch, candidate.sha, workflow));
+    if (runs.includes(null)) {
       if (now() - Date.parse(candidate.createdAt) > runGraceMs) undecidedDrop("run-missing");
       else log(`MQ_WAIT_RUN ${candidate.branch}`);
       return;
     }
-    state = { ...state, candidate: { ...candidate, runId: run.id } };
-    if (run.status !== "completed") {
+    const [ci] = runs;
+    state = { ...state, candidate: { ...candidate, runId: ci.id } };
+    const running = runs.filter((run) => run.status !== "completed");
+    const stopRunning = async () => {
+      for (const run of running) await github.cancel(run.id);
+    };
+    const judged = [];
+    for (const [index, { judge }] of roundsOf(candidate).entries()) {
+      const run = runs[index];
+      if (!running.includes(run))
+        judged.push({ run, verdict: await github.jobConclusion(run, judge) });
+    }
+    const ended = (conclusion) =>
+      judged.filter(({ run, verdict }) => run.conclusion === conclusion && verdict === conclusion);
+    const [failed] = ended("failure");
+    if (failed) {
+      await stopRunning();
+      state = { ...state, undecided: 0 };
+      return failCandidate(state.candidate, failed.run);
+    }
+    if (running.length > 0) {
+      const urls = running.map((run) => run.url).join(" ");
       if (main !== candidate.base) {
-        await github.cancel(run.id);
+        await stopRunning();
         return drop("main-moved");
       }
       if (now() - Date.parse(candidate.createdAt) > candidateTimeoutMs) {
-        await github.cancel(run.id);
-        return undecidedDrop(`timeout ${run.url}`);
+        await stopRunning();
+        return undecidedDrop(`timeout ${urls}`);
       }
-      log(`MQ_WAIT_RUN ${candidate.branch} ${run.url}`);
+      log(`MQ_WAIT_RUN ${candidate.branch} ${urls}`);
       return;
     }
-    const required = await github.requiredJobConclusion(run);
-    const passed = run.conclusion === "success" && required === "success";
-    const failed = run.conclusion === "failure" && required === "failure";
-    if (!passed && !failed)
-      return undecidedDrop(`ci-not-judged run=${run.conclusion} required=${required} ${run.url}`);
+    const passed = ended("success");
+    const unclear = judged.find((round) => !passed.includes(round));
+    if (unclear)
+      return undecidedDrop(
+        `ci-not-judged run=${unclear.run.conclusion} required=${unclear.verdict} ${unclear.run.url}`,
+      );
     state = { ...state, undecided: 0 };
-    if (passed) return mergeCandidate(state.candidate, run, main);
-    return failCandidate(state.candidate, run);
+    return mergeCandidate(state.candidate, ci, main);
   };
 
   const readiness = async (number, main) => {
@@ -816,7 +853,9 @@ export async function processQueue({
         );
       return;
     }
-    await github.dispatch(branch, main);
+    const rehearse = repo.changesDeploy(main, built.sha);
+    for (const { workflow, inputs } of roundsOf({ rehearse }))
+      await github.dispatch(branch, workflow, inputs(main));
     state = {
       ...state,
       candidate: {
@@ -827,6 +866,7 @@ export async function processQueue({
         createdAt: at(),
         runId: null,
         fromGroup,
+        rehearse,
       },
     };
     log(`MQ_CANDIDATE ${branch} ${built.sha} prs=${built.merged.map((pr) => pr.number).join(",")}`);
