@@ -249,8 +249,10 @@ describe("[ADR-0382] registering a website account under Himawari's own name", (
           warnings: CARD.also,
           confirm: "注册",
           decline: "先不注册",
+          newLogin: { name: SIGN_UP_SITE_HOST, username: address },
         },
       });
+      expect(approval.recentAuthenticationRequired).toBe(false);
       expect(site.joined).toEqual([]);
       expect(vaultAsked).toEqual([]);
 
@@ -258,7 +260,7 @@ describe("[ADR-0382] registering a website account under Himawari's own name", (
       expect(vaultAsked).toHaveLength(1);
       expect(vaultAsked[0]).toMatchObject({
         origin: SIGN_UP_SITE,
-        newLogin: { username: address, maximumLength: 24 },
+        newLogin: { name: SIGN_UP_SITE_HOST, username: address, maximumLength: 24 },
       });
       expect(site.joined).toEqual([
         { name: "Himawari", email: address, password: madeOnPhone[0], terms: true },

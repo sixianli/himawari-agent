@@ -1228,7 +1228,11 @@ export class ProductionBrowserTools {
           target: { type: BROWSER_SITE_TARGET, ref: site },
         });
       const kind = signUp ? "signUp" : press === null ? "fill" : "submit";
-      await approve(submissionDisplay(locale, site, shownCard, fields, kind));
+      const newLogin =
+        signUp?.fields.passwords.password === undefined
+          ? undefined
+          : { name: sites[0] as string, username: signUp.address };
+      await approve(submissionDisplay(locale, site, shownCard, fields, kind, newLogin));
     }
     if (entries.length > 0) {
       const filled = await exec({ action: "fill", entries, describe, around });

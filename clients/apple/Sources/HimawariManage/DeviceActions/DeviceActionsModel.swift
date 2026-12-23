@@ -25,6 +25,7 @@ public final class DeviceActionsModel {
     public internal(set) var allowanceDays: Int?
     public internal(set) var busy: Set<String> = []
     public internal(set) var problem: String?
+    public private(set) var agreedLogins = VaultAgreedLogins()
 
     @ObservationIgnored private let api: DeviceAPI?
     @ObservationIgnored private let executor: DeviceActionExecutor?
@@ -135,12 +136,17 @@ public final class DeviceActionsModel {
             if approved && approval.recentAuthenticationRequired { Haptics.shared.report(.faceIDSucceeded) }
             if reply == .changed { problem = DeviceActionsText.changed }
             if reply == .allowanceNotSaved { problem = DeviceActionsText.allowanceNotSaved }
+            if approved && reply != .changed { agreedLogins.add(approval, now: Date()) }
             pending.removeAll { $0.id == approval.id }
         } catch {
             if approved && approval.recentAuthenticationRequired { Haptics.shared.report(.faceIDFailed) }
             problem = DeviceActionsText.notSent
         }
         await refresh()
+    }
+
+    func takeAgreedLogin(_ waiting: [VaultPendingRequest]) -> VaultPendingRequest? {
+        agreedLogins.take(waiting, now: Date())
     }
 
     public func handBack(runId: String) async {

@@ -3497,6 +3497,7 @@ const approvalDisplaySchema = object({
       ),
       confirm: boundedString(20),
       decline: boundedString(20),
+      newLogin: nullable(object({ name: boundedString(253), username: approvalDisplayText(320) })),
     }),
   ),
   handOver: nullable(

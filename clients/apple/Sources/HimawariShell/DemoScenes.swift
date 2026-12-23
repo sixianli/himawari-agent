@@ -46,6 +46,7 @@ enum DemoScene: String, CaseIterable {
     case chatHeldFile = "next-19-chat-held-file"
     case chatFileNote = "next-20-chat-file-note"
     case chatBookingCard = "next-20-chat-booking-card"
+    case chatSignUpCard = "next-20-chat-sign-up-card"
     case chatHandOverLive = "next-20-chat-hand-over-live"
     case chatHandOverStepMoves = "next-20-chat-hand-over-step-moves"
     case chatBrowserStarts = "next-20-chat-browser-starts"
@@ -316,6 +317,8 @@ struct DemoSceneView: View {
             DemoFileNoteChat()
         case .chatBookingCard:
             DemoBookingChat()
+        case .chatSignUpCard:
+            DemoBookingChat(actions: .demoSignUp(), asked: DemoChatFixtures.signUp())
         case .chatHandOverLive:
             DemoHandOverChat()
         case .chatHandOverStepMoves:
@@ -577,10 +580,16 @@ struct DemoHeldFileChat: View {
 }
 
 struct DemoBookingChat: View {
-    @State private var actions = DeviceActionsModel.demoBooking()
+    @State private var actions: DeviceActionsModel
+    private let asked: DemoChatState
+
+    init(actions: DeviceActionsModel = .demoBooking(), asked: DemoChatState = DemoChatFixtures.booking()) {
+        _actions = State(initialValue: actions)
+        self.asked = asked
+    }
 
     var body: some View {
-        ChatView(store: .demo(DemoChatFixtures.booking()), threadId: DemoChatFixtures.osakaThreadId)
+        ChatView(store: .demo(asked), threadId: DemoChatFixtures.osakaThreadId)
             .environment(\.chatApprovalCard, { [actions] runId, openList in
                 AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
             })

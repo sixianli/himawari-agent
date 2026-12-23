@@ -1,4 +1,5 @@
 import {
+  type ApprovalCard,
   type ApprovalDisplayInput,
   approvalBodyPreview,
   MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
@@ -135,6 +136,7 @@ export function submissionDisplay(
   card: SubmissionCard,
   fields: readonly BrowserField[],
   step: SubmissionStep,
+  newLogin?: ApprovalCard["newLogin"],
 ): ApprovalDisplayInput {
   const wording = WORDING[locale];
   const [confirm, decline] = wording[step];
@@ -164,7 +166,14 @@ export function submissionDisplay(
       MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
     ),
     origin: null,
-    card: { rows, warnings: [...card.also], fields: filled, confirm, decline },
+    card: {
+      rows,
+      warnings: [...card.also],
+      fields: filled,
+      confirm,
+      decline,
+      ...(newLogin ? { newLogin } : {}),
+    },
   };
 }
 

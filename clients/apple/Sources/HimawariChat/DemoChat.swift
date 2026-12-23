@@ -392,6 +392,14 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static func signUp() -> DemoChatState {
+        osaka(
+            messages: [message("m1", 1, role: "owner", runId: bookingRunId, at: todayAt(18, 2))],
+            runs: [(bookingRunId, "awaiting_approval")],
+            texts: ["text:m1": "帮我在天气网站弄个免费的账号，以后你查天气用"]
+        )
+    }
+
     public static let handOverRunId = "run:own:demo-hand-over"
 
     public static func handOver(runStatus: String = "awaiting_approval") -> DemoChatState {

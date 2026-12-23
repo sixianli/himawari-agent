@@ -220,6 +220,7 @@ export interface ApprovalCard {
   readonly fields: readonly ApprovalCardRow[];
   readonly confirm: string;
   readonly decline: string;
+  readonly newLogin?: { readonly name: string; readonly username: string };
 }
 
 export interface ApprovalDisplay {

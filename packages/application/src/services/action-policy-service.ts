@@ -598,6 +598,14 @@ export class ActionPolicyService {
               ),
               confirm: input.card.confirm,
               decline: input.card.decline,
+              ...(input.card.newLogin
+                ? {
+                    newLogin: Object.freeze({
+                      name: input.card.newLogin.name,
+                      username: input.card.newLogin.username,
+                    }),
+                  }
+                : {}),
             }),
           }
         : {}),

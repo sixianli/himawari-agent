@@ -197,6 +197,7 @@ struct MainShell: View {
         .vaultPrompt(
             api: model.api,
             confirmKey: model.confirmKey,
+            actions: actions,
             requested: NotificationRouter.shared.vaultRequested
         ) {
             NotificationRouter.shared.vaultRequested = false

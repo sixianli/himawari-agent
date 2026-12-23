@@ -78,6 +78,10 @@ extension M {
     static var vaultApproveTitle: String { text("批准一次使用", ja: "1 回の使用を承認", en: "Approve one use") }
     static func vaultOnlyFor(_ origin: String) -> String { text("只填进 \(origin)", ja: "\(origin) にだけ入力", en: "Only for \(origin)") }
     static var vaultMatches: String { text("名字和网站和你存的一致", ja: "名前とサイトは保存した内容と一致", en: "Name and site match what you stored") }
+    static func vaultSignUpReason(_ site: String) -> String {
+        text("注册 \(site)，密码在这台手机上生成", ja: "\(site) に登録。パスワードはこの iPhone で作ります", en: "Register on \(site) with a password made on this iPhone")
+    }
+
     static func vaultMakesNew(_ username: String) -> String {
         text(
             "用 \(username) 注册。批准后这台手机现生成一个密码，存进保险箱",
