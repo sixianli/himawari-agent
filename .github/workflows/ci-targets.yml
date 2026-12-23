@@ -1,0 +1,40 @@
+name: CI speed numbers
+on:
+  schedule:
+    - cron: "40 19 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: ci-targets
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  numbers:
+    name: ci-targets/numbers
+    if: ${{ github.repository == 'sixianli/himawari-agent' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - name: 换取合并队列 App 的令牌，用它写数据分支、开登记事故的 PR，这样那个 PR 会自己跑检查
+        id: app
+        if: ${{ github.ref == 'refs/heads/main' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.MERGE_QUEUE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MERGE_QUEUE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token || github.token }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 收下这一天合入、上线、出包和 iPhone 检查的用时；满一周就重算 ADR 0373 的验收数字，超标自动登记事故
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+        run: node scripts/ci/ci-targets.mjs

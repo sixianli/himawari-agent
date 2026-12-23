@@ -30,13 +30,11 @@ import {
   readComputerWorkspace,
   requireEvalComputers,
 } from "./eval-computer.ts";
-import { evalModel } from "./eval-model.ts";
+import { API_KEY, EVAL_MODEL, EVAL_UPSTREAM } from "./eval-model.ts";
 import { type ProjectOutcome, readProjects, unsettledLineEndings } from "./eval-projects.ts";
 import { settleState } from "./task-tree-score.mjs";
 
-const UPSTREAM = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
 const MESSAGES_ENDPOINT = "/v1/messages";
-const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
 const SETTLE_TIMEOUT_MS = Number(process.env["EVAL_SETTLE_MS"] ?? "480000");
 const QUIET_MS = 8_000;
 const CONTEXT_WINDOW = 1_048_576;
@@ -44,9 +42,9 @@ const MAX_TOKENS = 32_768;
 const WORKSPACE_FILE_LIMIT = 200;
 const WORKSPACE_BYTES_LIMIT = 64 * 1024;
 
-export const PRODUCT_PATH_UPSTREAM = UPSTREAM;
+export const PRODUCT_PATH_UPSTREAM = EVAL_UPSTREAM;
 
-export const PRODUCT_PATH_MODEL = evalModel(process.env);
+export const PRODUCT_PATH_MODEL = EVAL_MODEL;
 
 export interface Turn {
   readonly afterOpened?: number;
@@ -246,7 +244,7 @@ export async function openProductPathBench(build: {
   let requestDirectory: string | null = null;
   let requestCount = 0;
   const relay = await startModelRelay({
-    upstream: UPSTREAM,
+    upstream: EVAL_UPSTREAM,
     apiKey: API_KEY,
     budget,
     defaultMaxOutputTokens: MAX_TOKENS,
