@@ -532,6 +532,7 @@ export interface RuntimeCustomToolDescriptor {
 
 export interface RuntimeToolInvocation {
   readonly fileConflictOf?: string;
+  readonly toolBatchRef?: string;
   readonly context?: Pick<
     RuntimeRequest,
     "threadId" | "modelRef" | "executionLease" | "continuationRef"
