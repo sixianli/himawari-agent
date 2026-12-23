@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdtempSync,
   readdirSync,
@@ -399,7 +400,11 @@ function swapInFile(root) {
   return (change, run) => {
     const target = path.join(root, change.file);
     const current = readFileSync(target);
-    const restore = () => writeFileSync(target, current);
+    const { mode } = statSync(target);
+    const restore = () => {
+      writeFileSync(target, current);
+      chmodSync(target, mode);
+    };
     process.once("SIGINT", restore);
     process.once("SIGTERM", restore);
     try {

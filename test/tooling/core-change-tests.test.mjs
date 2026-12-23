@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -447,7 +455,7 @@ describe("judgeCoreChanges order", () => {
 
 describe("checkCoreChangeTests on a real repository", () => {
   const repositoryRoot = path.resolve(import.meta.dirname, "../..");
-  const scenario = (quickTest) => {
+  const scenario = (quickTest, newProgram = false) => {
     const root = mkdtempSync(path.join(os.tmpdir(), "core-change-real-"));
     const put = (file, text) => {
       mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -471,6 +479,10 @@ describe("checkCoreChangeTests on a real repository", () => {
       const base = git("rev-parse", "HEAD").trim();
       put("packages/a/src/x.ts", "export const x = 2;\n");
       put("packages/a/test/x.unit.test.ts", quickTest);
+      if (newProgram) {
+        put("packages/a/src/run.mjs", "#!/usr/bin/env node\nexport const run = 1;\n");
+        chmodSync(path.join(root, "packages/a/src/run.mjs"), 0o755);
+      }
       put(
         "test/integration/slow.test.ts",
         `import { writeFileSync } from "node:fs";
@@ -508,6 +520,15 @@ describe("x (v2)", () => {
       "CORE_CHANGE_CAUGHT packages/a/src/x.ts by packages/a/test/x.unit.test.ts::x (v2) is what callers expect",
     );
     expect(slowRan).toBe(false);
+    expect(clean).toBe(true);
+  });
+
+  it("puts a new program back as runnable as it was", () => {
+    const { errors, clean } = scenario(
+      `import { run } from "../src/run.mjs";\n${quickTest("toBe(2 * run)")}`,
+      true,
+    );
+    expect(errors).toEqual([]);
     expect(clean).toBe(true);
   });
 
