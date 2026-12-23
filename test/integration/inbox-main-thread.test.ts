@@ -28,6 +28,7 @@ import { INBOX_DEVICE_LATE_READS_PREFACE } from "@himawari-agent/prompt-catalog"
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { ActionEntryDescriber } from "../../apps/agent-service/src/action-entry-details.ts";
+import { actionThingReaders } from "../../apps/agent-service/src/action-things.ts";
 import {
   ContextExternalContent,
   externalEventOrigin,
@@ -41,6 +42,7 @@ import {
 } from "../../apps/agent-service/src/production-abilities.ts";
 import { ProductionActionTryUndo } from "../../apps/agent-service/src/production-action-control.ts";
 import { ProductionApprovalAnswers } from "../../apps/agent-service/src/production-approval-answers.ts";
+import { ProductionDeviceLateReads } from "../../apps/agent-service/src/production-device-late-reads.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
 import {
   InboxRunRegistry,
@@ -61,7 +63,12 @@ import {
   MissedRecordInputError,
   ProductionMissedRecords,
 } from "../../apps/agent-service/src/production-missed-records.ts";
-import { OwedInputError, ProductionOwed } from "../../apps/agent-service/src/production-owed.ts";
+import {
+  OWED_RECORD_CAPABILITY_REF,
+  OWED_UPDATE_CAPABILITY_REF,
+  OwedInputError,
+  ProductionOwed,
+} from "../../apps/agent-service/src/production-owed.ts";
 import { ProductionProposals } from "../../apps/agent-service/src/production-proposals.ts";
 import {
   ProductionReminderInbox,
@@ -73,7 +80,6 @@ import {
   REVIEW_EVENT_KIND,
   ReviewInputError,
 } from "../../apps/agent-service/src/production-reviews.ts";
-import { ProductionDeviceLateReads } from "../../apps/agent-service/src/production-device-late-reads.ts";
 import {
   ProductionTellOwner,
   TellOwnerInputError,
@@ -2142,15 +2148,64 @@ describe("outside events in the main conversation", () => {
         owner_messages: [again],
       }),
     );
-    expect(await f.owed.undo("run:owner-said", "call-record")).toBe("changed");
-    expect(await f.owed.undo("run:owner-said", "call-again")).toBe("undone");
-    expect(await f.owed.undo("run:owner-said", "call-again")).toBe("undone");
+    const takeBack = async (toolCallId: string) => {
+      const plan = await f.owed.planUndo("run:owner-said", toolCallId);
+      return typeof plan === "string" ? plan : `applied:${await plan.apply("undo:test")}`;
+    };
+    const asked = await f.owed.board(await f.mainThread.ensure());
+    expect(asked).toContain("要过 2 次");
+    expect(await takeBack("call-record")).toBe("changed");
+    expect(await f.owed.planUndo("run:owner-said", "call-again")).not.toBeTypeOf("string");
+    expect(await f.owed.board(await f.mainThread.ensure())).toBe(asked);
+    expect(await takeBack("call-again")).toBe("applied:undone");
+    expect(await takeBack("call-again")).toBe("undone");
     const board = await f.owed.board(await f.mainThread.ensure());
     expect(board).toContain("差：“连上 Notion”，要过 1 次");
     await f.owed.run(owedCall("update", "call-progress", { item, status: "doing" }));
-    expect(await f.owed.undo("run:owner-said", "call-progress")).toBe("undone");
+    expect(await takeBack("call-progress")).toBe("applied:undone");
     expect(statusOf(f, item)).toBe("owed");
-    expect(await f.owed.undo("run:owner-said", "call-nothing")).toBe("gone");
+    expect(await takeBack("call-nothing")).toBe("gone");
+  });
+
+  it("[ADR-0356] what was done shows the owed thing itself, what is missing and what a change turned it from and into, as it stood then", async () => {
+    const f = await fixture();
+    const { item } = await calendarOwed(f);
+    const readers = actionThingReaders({ owed: f.owed });
+    const shown = (capabilityRef: string, toolCallId: string) =>
+      readers.get(capabilityRef)?.(
+        { runId: "run:owner-said", toolCallId } as never,
+        async () => ({}),
+      );
+    const recorded = await shown(OWED_RECORD_CAPABILITY_REF, "call-record");
+    expect(recorded).toMatchObject({
+      text: { zh: "把会议记录整理进 Notion" },
+      before: null,
+      live: null,
+      open: null,
+    });
+    expect(recorded?.facts.map(({ label, value }) => [label.zh, value?.zh])).toEqual([
+      ["差", "连上 Notion"],
+      ["做到哪了", "会议记录已经整理好，在 meeting.md"],
+    ]);
+    await f.owed.run(
+      owedCall("update", "call-late", { item, status: "outdated", note: "会已经开完了" }),
+    );
+    const late = await shown(OWED_UPDATE_CAPABILITY_REF, "call-late");
+    expect(late?.text).toEqual(recorded?.text);
+    expect(late?.facts.slice(0, 3).map(({ label, value }) => [label.zh, value?.zh])).toEqual([
+      ["原来", "欠着"],
+      ["改成", "过时了"],
+      ["为什么", "会已经开完了"],
+    ]);
+    await f.owed.run(
+      owedCall("update", "call-reword", { item, status: "owed", what: "只整理周一那份" }),
+    );
+    expect(await shown(OWED_UPDATE_CAPABILITY_REF, "call-reword")).toMatchObject({
+      text: { zh: "只整理周一那份" },
+      before: recorded?.text,
+    });
+    expect(await shown(OWED_UPDATE_CAPABILITY_REF, "call-late")).toEqual(late);
+    expect(await shown(OWED_UPDATE_CAPABILITY_REF, "call-nothing")).toBeUndefined();
   });
 
   it("[ADR-0377] the first review after the upgrade goes back over old conversations, later ones only since the last review, with changed abilities listed when something is still owed", async () => {

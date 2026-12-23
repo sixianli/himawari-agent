@@ -4505,6 +4505,7 @@ export async function startTenantRuntime(
         rules: ownerRuleWriter,
         tasks: subthreads,
         settings: settingsTools,
+        owed,
       });
       const actionControl = new ProductionActionControl({
         scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },

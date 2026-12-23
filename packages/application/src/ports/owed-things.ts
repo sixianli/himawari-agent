@@ -68,6 +68,18 @@ export type OwedAskResult =
       readonly owedId: string;
     };
 
+export interface OwedChangeState {
+  readonly status: OwedStatus;
+  readonly contentRef: string;
+}
+
+export interface OwedChangeRecord extends OwedChangeState {
+  readonly owedId: string;
+  readonly before: OwedChangeState | null;
+  readonly takenBack: boolean;
+  readonly latest: boolean;
+}
+
 export type OwedUndoResult = "undone" | "changed" | "gone";
 
 interface OwedChangeInput extends OwnerRuleScope {
@@ -100,6 +112,9 @@ export interface OwedStorePort {
   undo(
     input: OwnerRuleScope & { readonly changeKey: string; readonly now: string },
   ): Promise<OwedUndoResult>;
+  readChange(
+    input: OwnerRuleScope & { readonly changeKey: string },
+  ): Promise<OwedChangeRecord | undefined>;
   read(input: OwnerRuleScope & { readonly id: string }): Promise<OwedThing | undefined>;
   list(
     input: OwnerRuleScope & {

@@ -2,6 +2,7 @@ import type {
   AbilityRecord,
   OwedAsk,
   OwedAskResult,
+  OwedChangeRecord,
   OwedRequest,
   OwedReviewRecord,
   OwedStatus,
@@ -70,6 +71,8 @@ export class SqliteOwedOperations {
         return this.change(payload as Input<"change">);
       case "owed.undo":
         return this.undo(payload as Input<"undo">);
+      case "owed.readChange":
+        return this.readChange(payload as Input<"readChange">);
       case "owed.read":
         return this.read(payload as Input<"read">);
       case "owed.list":
@@ -308,19 +311,37 @@ export class SqliteOwedOperations {
       .get(owedId, revision) as ChangeRow | undefined;
   }
 
+  private changesBy(ownerId: string, agentId: string, changeKey: string): readonly ChangeRow[] {
+    return this.database
+      .prepare(
+        `SELECT c.owed_id AS owedId, c.revision, c.change_key AS changeKey, c.status,
+           c.content_ref AS contentRef
+         FROM owed_changes c JOIN owed_things t ON t.id = c.owed_id
+         WHERE c.change_key = ? AND t.owner_id = ? AND t.agent_id = ?`,
+      )
+      .all(changeKey, ownerId, agentId) as ChangeRow[];
+  }
+
+  private readChange(input: Input<"readChange">): OwedChangeRecord | undefined {
+    const [made] = this.changesBy(input.ownerId, input.agentId, input.changeKey);
+    if (!made) return undefined;
+    const before = this.changeAt(made.owedId, made.revision - 1);
+    return {
+      owedId: made.owedId,
+      status: made.status,
+      contentRef: made.contentRef,
+      before: before ? { status: before.status, contentRef: before.contentRef } : null,
+      takenBack: this.applied(made.owedId, `${UNDO_KEY_PREFIX}${input.changeKey}`),
+      latest: this.required(input.ownerId, input.agentId, made.owedId).revision === made.revision,
+    };
+  }
+
   private undo(input: Input<"undo">): OwedUndoResult {
     const now = this.time(input.now);
     const { ownerId, agentId, changeKey } = input;
     const undoKey = `${UNDO_KEY_PREFIX}${changeKey}`;
     return this.database.transaction((): OwedUndoResult => {
-      const made = this.database
-        .prepare(
-          `SELECT c.owed_id AS owedId, c.revision, c.change_key AS changeKey, c.status,
-             c.content_ref AS contentRef
-           FROM owed_changes c JOIN owed_things t ON t.id = c.owed_id
-           WHERE c.change_key = ? AND t.owner_id = ? AND t.agent_id = ?`,
-        )
-        .all(changeKey, ownerId, agentId) as ChangeRow[];
+      const made = this.changesBy(ownerId, agentId, changeKey);
       if (made.length === 0) return "gone";
       if (made.every(({ owedId }) => this.applied(owedId, undoKey))) return "undone";
       const current = new Map(

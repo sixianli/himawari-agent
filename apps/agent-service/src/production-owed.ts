@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import {
+  type ActionUndoPlan,
   type ClockPort,
   OPEN_OWED_STATUSES,
   type OwedAsk,
+  type OwedChangeState,
   type OwedStatus,
   type OwedStorePort,
   type OwedThing,
-  type OwedUndoResult,
   type OwnerTimeZoneReader,
   ownerLocalDay,
   type PayloadProtectorPort,
@@ -62,6 +63,10 @@ export interface OwedContent {
   readonly missing: string;
   readonly progress: string;
   readonly note: string | null;
+}
+
+export interface OwedState extends OwedContent {
+  readonly status: OwedStatus;
 }
 
 export class OwedInputError extends Error {
@@ -395,12 +400,37 @@ export class ProductionOwed {
     return { value: { item: thing.id, status: thing.status, missing: content.missing } };
   }
 
-  undo(runId: string, toolCallId: string): Promise<OwedUndoResult> {
-    return this.#options.store.undo({
+  async describeAction(input: {
+    readonly runId: string;
+    readonly toolCallId: string;
+  }): Promise<{ readonly now: OwedState; readonly before: OwedState | null } | undefined> {
+    const found = await this.#options.store.readChange({
       ...this.#scope,
-      changeKey: changeKey(runId, toolCallId),
-      now: this.#options.clock.now(),
+      changeKey: changeKey(input.runId, input.toolCallId),
     });
+    if (!found) return undefined;
+    const state = async (at: OwedChangeState): Promise<OwedState | null> => {
+      const content = await this.#content(at.contentRef);
+      return content ? { ...content, status: at.status } : null;
+    };
+    const now = await state(found);
+    return now ? { now, before: found.before ? await state(found.before) : null } : undefined;
+  }
+
+  async planUndo(runId: string, toolCallId: string): Promise<ActionUndoPlan> {
+    const key = changeKey(runId, toolCallId);
+    const made = await this.#options.store.readChange({ ...this.#scope, changeKey: key });
+    if (!made) return "gone";
+    if (made.takenBack) return "undone";
+    if (!made.latest) return "changed";
+    return {
+      apply: () =>
+        this.#options.store.undo({
+          ...this.#scope,
+          changeKey: key,
+          now: this.#options.clock.now(),
+        }),
+    };
   }
 
   async ask(input: {
