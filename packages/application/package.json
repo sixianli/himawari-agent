@@ -28,8 +28,7 @@
     "./authorization": "./src/ports/authorization.ts",
     "./apple-push": "./src/ports/apple-push.ts",
     "./rule-ref": "./src/rules/rule-ref.ts",
-    "./proactive-sources": "./src/ports/proactive-sources.ts",
-    "./ledger-observation": "./src/ports/ledger-observation.ts"
+    "./proactive-sources": "./src/ports/proactive-sources.ts"
   },
   "dependencies": {
     "@himawari-agent/calibration": "0.0.0",

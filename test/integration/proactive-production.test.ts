@@ -291,7 +291,6 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
         },
       },
       estimateCostMicros: () => 1_000,
-      feedback: (sentFrom) => webPushStore.listFeedback({ ...scope, sentFrom, limit: 500 }),
       clock,
       ids,
       onFailure: (error) => failures.push(error),
@@ -878,23 +877,13 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     const tuned = await h.overview();
     expect(tuned.decisions[0]?.rating).toBe("useful");
 
-    const toggles = () => {
-      const database = openQualifiedDatabase(path.join(h.stateRoot, "product.sqlite"));
-      const kinds = database
-        .prepare(
-          "SELECT kind FROM observation_events WHERE kind IN ('proactive_enabled', 'proactive_disabled') ORDER BY sequence",
-        )
-        .all()
-        .map((row) => (row as { kind: string }).kind);
-      database.close();
-      return kinds;
-    };
-    const togglesBefore = toggles();
     await h.command("proactive.pause", {});
     await h.command("proactive.pause", {});
     const paused = await h.overview();
     expect(paused.enabled).toBe(false);
-    expect(toggles()).toEqual([...togglesBefore, "proactive_disabled"]);
+    const database = openQualifiedDatabase(path.join(h.stateRoot, "product.sqlite"));
+    expect(database.prepare("SELECT count(*) FROM observation_events").pluck().get()).toBe(0);
+    database.close();
     await h.command("proactive.settings.set", { enabled: true });
     expect((await h.overview()).enabled).toBe(true);
 

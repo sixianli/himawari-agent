@@ -408,7 +408,6 @@ describe.each(["worker", "direct"] as const)("[P4-6] memory checkup through %s",
           }
         : checkup,
       estimateCostMicros: () => 0,
-      feedback: async () => [],
       clock,
       ids,
       onFailure: (error) => failures.push(error),
