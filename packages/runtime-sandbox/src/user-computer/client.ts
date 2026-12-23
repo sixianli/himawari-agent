@@ -1,7 +1,10 @@
 import { createConnection, type Socket } from "node:net";
 import type { ProjectLine } from "./project-line.ts";
 import {
+  computerCommandUnknown,
   USER_COMPUTER_ERROR_CODES,
+  type UserComputerAttachInput,
+  type UserComputerCommands,
   type UserComputerDraftApplyResult,
   type UserComputerDraftFile,
   type UserComputerDraftInput,
@@ -16,6 +19,7 @@ import {
   type UserComputerProjects,
   type UserComputerSeedInput,
   type UserComputerSeedResult,
+  type UserComputerStopInput,
   type UserComputers,
   type UserComputerWorkspaces,
 } from "./types.ts";
@@ -33,6 +37,9 @@ export {
   COMPUTER_RUNTIME,
   COMPUTER_WORKSPACE,
   USER_COMPUTER_REQUEST_BYTES,
+  type UserComputerAttachInput,
+  type UserComputerCommandRef,
+  type UserComputerCommands,
   type UserComputerDraftApplyResult,
   type UserComputerDraftChange,
   type UserComputerDraftFile,
@@ -52,6 +59,7 @@ export {
   type UserComputerProjects,
   type UserComputerSeedInput,
   type UserComputerSeedResult,
+  type UserComputerStopInput,
   type UserComputers,
   type UserComputerWorkspaces,
 } from "./types.ts";
@@ -59,6 +67,16 @@ export {
 export interface ExecRequest {
   readonly method: "exec";
   readonly params: Omit<UserComputerExecInput, "stdin" | "signal"> & { readonly stdin?: string };
+}
+
+export interface AttachRequest {
+  readonly method: "attach";
+  readonly params: Omit<UserComputerAttachInput, "signal">;
+}
+
+export interface StopRequest {
+  readonly method: "stop";
+  readonly params: UserComputerStopInput;
 }
 
 export interface LiveRequest {
@@ -96,6 +114,10 @@ export type DraftChangeRequest =
       readonly params: UserComputerDraftPathInput & { readonly maxBytes: number };
     };
 
+export interface StopResult {
+  readonly stopped: true;
+}
+
 export type DraftChangeResult =
   | UserComputerDraftApplyResult
   | { readonly dropped: boolean }
@@ -128,6 +150,7 @@ export type Reply =
         | UserComputerSeedResult
         | UserComputerDraftSettleResult
         | DraftChangeResult
+        | StopResult
         | ProjectResult;
     }
   | {
@@ -173,8 +196,46 @@ export function readLine(socket: Socket, limit: number): Promise<string> {
   });
 }
 
+const RECONNECT_WINDOW_MS = 60_000;
+const RECONNECT_INTERVAL_MS = 500;
+
+class ComputerConnectionLost extends UserComputerError {
+  readonly sent: boolean;
+
+  constructor(detail: string, sent: boolean) {
+    super("COMPUTER_UNAVAILABLE", detail);
+    this.sent = sent;
+  }
+}
+
+function decodeExecResult(result: EncodedExecResult): UserComputerExecResult {
+  return {
+    exitCode: result.exitCode,
+    stdout: new Uint8Array(Buffer.from(result.stdout, "base64")),
+    stderr: new Uint8Array(Buffer.from(result.stderr, "base64")),
+    truncated: result.truncated,
+  };
+}
+
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done, { once: true });
+  });
+}
+
 export class UserComputerClient
-  implements UserComputers, UserComputerWorkspaces, UserComputerDrafts, UserComputerProjects
+  implements
+    UserComputers,
+    UserComputerWorkspaces,
+    UserComputerDrafts,
+    UserComputerCommands,
+    UserComputerProjects
 {
   private readonly socketPath: string;
 
@@ -184,22 +245,86 @@ export class UserComputerClient
 
   async exec(input: UserComputerExecInput): Promise<UserComputerExecResult> {
     const { stdin, signal, ...rest } = input;
-    const result = (await this.call(
-      {
-        method: "exec",
-        params: {
-          ...rest,
-          ...(stdin === undefined ? {} : { stdin: Buffer.from(stdin).toString("base64") }),
-        },
+    const request: ExecRequest = {
+      method: "exec",
+      params: {
+        ...rest,
+        ...(stdin === undefined ? {} : { stdin: Buffer.from(stdin).toString("base64") }),
       },
-      signal,
-    )) as EncodedExecResult;
-    return {
-      exitCode: result.exitCode,
-      stdout: new Uint8Array(Buffer.from(result.stdout, "base64")),
-      stderr: new Uint8Array(Buffer.from(result.stderr, "base64")),
-      truncated: result.truncated,
     };
+    const { ownerId, draft, keep, deadlineAt, maxOutputBytes } = input;
+    if (keep === undefined || draft === undefined)
+      return decodeExecResult((await this.call(request, signal)) as EncodedExecResult);
+    return this.follow(
+      request,
+      { method: "attach", params: { ownerId, draft, keep, deadlineAt, maxOutputBytes } },
+      signal,
+    );
+  }
+
+  async attach(input: UserComputerAttachInput): Promise<UserComputerExecResult> {
+    const { signal, ...params } = input;
+    const request: AttachRequest = { method: "attach", params };
+    return this.follow(request, request, signal);
+  }
+
+  async stopCommand(input: UserComputerStopInput): Promise<void> {
+    const until = Date.now() + RECONNECT_WINDOW_MS;
+    for (;;)
+      try {
+        await this.call({ method: "stop", params: input });
+        return;
+      } catch (error) {
+        if (!(error instanceof ComputerConnectionLost) || Date.now() >= until) throw error;
+        await pause(RECONNECT_INTERVAL_MS);
+      }
+  }
+
+  private async follow(
+    first: ExecRequest | AttachRequest,
+    again: AttachRequest,
+    signal?: AbortSignal,
+  ): Promise<UserComputerExecResult> {
+    if (signal?.aborted) throw new UserComputerError("COMPUTER_CANCELLED");
+    const { ownerId, draft, keep } = again.params;
+    const stop = () => {
+      void this.stopCommand({ ownerId, draft, keep }).catch(() => undefined);
+    };
+    signal?.addEventListener("abort", stop, { once: true });
+    const giveUpAt = Math.max(
+      Date.parse(again.params.deadlineAt),
+      Date.now() + RECONNECT_WINDOW_MS,
+    );
+    let request = first;
+    let lostAt: number | null = null;
+    try {
+      for (;;) {
+        try {
+          return decodeExecResult((await this.call(request, signal)) as EncodedExecResult);
+        } catch (error) {
+          if (!(error instanceof ComputerConnectionLost)) {
+            if (
+              request === again &&
+              error instanceof UserComputerError &&
+              error.code === "COMPUTER_REQUEST_INVALID"
+            )
+              throw computerCommandUnknown();
+            throw error;
+          }
+          const now = Date.now();
+          if (error.sent) {
+            request = again;
+            lostAt = now;
+          }
+          lostAt ??= now;
+          if (now - lostAt >= RECONNECT_WINDOW_MS || now >= giveUpAt)
+            throw request === again ? computerCommandUnknown() : error;
+          await pause(RECONNECT_INTERVAL_MS, signal);
+        }
+      }
+    } finally {
+      signal?.removeEventListener("abort", stop);
+    }
   }
 
   live(input: UserComputerLiveInput): UserComputerLiveChannel {
@@ -309,28 +434,29 @@ export class UserComputerClient
   }
 
   private call(
-    request: ExecRequest | SeedRequest | DraftRequest | DraftChangeRequest | ProjectRequest,
+    request:
+      | ExecRequest
+      | AttachRequest
+      | StopRequest
+      | SeedRequest
+      | DraftRequest
+      | DraftChangeRequest
+      | ProjectRequest,
     signal?: AbortSignal,
-  ): Promise<
-    | EncodedExecResult
-    | UserComputerSeedResult
-    | UserComputerDraftSettleResult
-    | DraftChangeResult
-    | ProjectResult
-  > {
+  ): Promise<Extract<Reply, { readonly ok: true }>["result"]> {
     if (signal?.aborted) return Promise.reject(new UserComputerError("COMPUTER_CANCELLED"));
     return new Promise((resolve, reject) => {
       const socket = createConnection(this.socketPath);
+      let sent = false;
       const cancel = () => {
         socket.destroy();
         reject(new UserComputerError("COMPUTER_CANCELLED"));
       };
       signal?.addEventListener("abort", cancel, { once: true });
       socket.once("close", () => signal?.removeEventListener("abort", cancel));
-      socket.once("error", (error) =>
-        reject(new UserComputerError("COMPUTER_UNAVAILABLE", error.message)),
-      );
+      socket.once("error", (error) => reject(new ComputerConnectionLost(error.message, sent)));
       socket.once("connect", () => {
+        sent = true;
         socket.write(`${JSON.stringify(request)}\n`);
         readLine(socket, Number.MAX_SAFE_INTEGER)
           .then((line) => {
@@ -348,9 +474,9 @@ export class UserComputerClient
           .catch((error: unknown) => {
             socket.destroy();
             reject(
-              new UserComputerError(
-                "COMPUTER_UNAVAILABLE",
+              new ComputerConnectionLost(
                 error instanceof Error ? error.message : String(error),
+                sent,
               ),
             );
           });

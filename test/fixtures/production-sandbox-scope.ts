@@ -526,6 +526,7 @@ export async function productionSandboxScope(
         authority: options.authority ?? (() => SERVICE_AUTHORITY),
         fileRead: {
           binding: async () => (fileBindingAvailable ? fileBinding : undefined),
+          directoryGrant: async () => undefined,
           authorize: async () => {
             throw new Error("not a file workflow");
           },

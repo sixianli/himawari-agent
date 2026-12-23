@@ -218,6 +218,7 @@ export async function qualifyProductionSandbox(
       authority: () => SERVICE_AUTHORITY,
       fileRead: {
         binding: async () => undefined,
+        directoryGrant: async () => undefined,
         authorize: async () => {
           throw new Error("unused");
         },
