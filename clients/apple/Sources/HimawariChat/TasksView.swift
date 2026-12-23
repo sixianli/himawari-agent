@@ -153,11 +153,13 @@ public struct RoundPage: View {
 
     @ViewBuilder
     private func runRows(_ id: String) -> some View {
-        switch RoundSteps.of(records: store.executions[id], failed: failedRuns.contains(id)) {
+        switch RoundSteps.of(records: store.executions[id], failed: failedRuns.contains(id), line: store.run(id, in: threadId)?.progress?.line) {
         case let .steps(steps):
             ForEach(StepTreeRow.rows(runId: id, steps: steps, work: tree?.work, under: nil)) { row in
                 StepTreeRowLink(store: store, row: row, threadId: threadId, work: tree?.work)
             }
+        case let .underWay(line):
+            ProcessRowView(line: line)
         case .noTools:
             Text(L.text("tasks.round.noSteps"))
                 .hmType(DesignTokens.TypeScale.body)
@@ -303,7 +305,7 @@ struct TreeSubthreadRow: View {
         let status = subthread.tag.map(BackgroundWorkText.tag)
         let loaded = subthread.runs.compactMap { store.executions[$0.runId] }
         let steps = loaded.count == subthread.runs.count && !subthread.runs.isEmpty
-            ? L.format("tasks.subthread.steps", loaded.reduce(0) { $0 + ProcessLine.steps(from: $1).count })
+            ? L.format("tasks.subthread.steps", loaded.reduce(0) { $0 + ProcessStep.all(in: $1).count })
             : nil
         let parts = [status, steps].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")

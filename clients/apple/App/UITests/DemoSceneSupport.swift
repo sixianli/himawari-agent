@@ -170,8 +170,8 @@ enum DemoApp {
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.1)
     }
 
-    static func openEveryRow(in page: XCUIElement, of app: XCUIApplication, named name: String, atLeast minimum: Int) throws {
-        let rows = try rowLabels(in: page, of: app)
+    static func openEveryRow(in page: XCUIElement, of app: XCUIApplication, named name: String, atLeast minimum: Int, leavingAlone kept: Set<String> = []) throws {
+        let rows = try rowLabels(in: page, of: app).filter { !kept.contains($0) }
         XCTAssertGreaterThanOrEqual(rows.count, minimum, "found only these rows on \(name): \(rows)")
         for label in rows {
             let row = page.buttons[label].firstMatch

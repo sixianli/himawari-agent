@@ -16,11 +16,12 @@ final class BackgroundWorkTests: XCTestCase {
         let app = DemoApp.launch("next-8-background")
         let pill = capsule(in: app)
         XCTAssertTrue(pill.waitForExistence(timeout: 10), "the chat does not show the background work capsule")
-        XCTAssertTrue(pill.label.contains("在查三家的托运行李额"), "the capsule does not say what the most recently active subthread is doing: \(pill.label)")
+        XCTAssertTrue(pill.label.contains(SourceText.zh(module, "background.waiting").replacingOccurrences(of: "%d", with: "1")), "the capsule does not say one job waits for the owner: \(pill.label)")
+        XCTAssertTrue(pill.label.contains(SourceText.zh(module, "background.waiting.all").replacingOccurrences(of: "%d", with: "2")), "the capsule does not say how many jobs are going: \(pill.label)")
         pill.tap()
         let title = app.navigationBars[SourceText.zh(module, "background.title")]
         XCTAssertTrue(title.waitForExistence(timeout: 5), "tapping the capsule did not open background work")
-        app.buttons[SourceText.zh(module, "process.sheet.close")].firstMatch.tap()
+        app.buttons["关闭"].firstMatch.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !title.exists }, "the close button did not close background work")
         XCTAssertTrue(pill.isHittable, "the capsule is gone after closing background work")
     }
@@ -30,7 +31,7 @@ final class BackgroundWorkTests: XCTestCase {
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "background work is not a system list")
         Thread.sleep(forTimeInterval: 1)
-        try DemoApp.openEveryRow(in: page, of: app, named: "background work", atLeast: 5)
+        try DemoApp.openEveryRow(in: page, of: app, named: "background work", atLeast: 5, leavingAlone: [SourceText.zh(module, "background.stopJob")])
     }
 
     func testSwipingLeftStopsASubthreadAndEverythingBelowItButNotTheOneAbove() {

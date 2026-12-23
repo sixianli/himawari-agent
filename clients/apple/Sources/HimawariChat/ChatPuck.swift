@@ -6,26 +6,27 @@ extension AvatarMood {
     static func chat(line: ProcessLine?, offline: Bool, awaitingReply: Bool, composing: Bool, ownerAwaited: Bool) -> AvatarMood {
         if offline { return .offline }
         switch line {
-        case .preparing:
+        case .queued:
             return .preparing
-        case .thinking:
-            return .thinking
-        case .answering:
-            return .answering
-        case .working:
-            return .working
+        case let .working(doing):
+            switch doing.activity {
+            case .preparing: return .preparing
+            case .thinking: return .thinking
+            case .answering: return .answering
+            case .step: return .working
+            }
         case .waiting:
             return .waiting
-        default:
+        case .failed, .stopped, .done, nil:
             break
         }
         if ownerAwaited { return .waiting }
         if awaitingReply { return .preparing }
         if composing { return .listening }
         switch line {
-        case .finished:
+        case .done:
             return .finished
-        case .failed, .unconfirmed:
+        case .failed:
             return .failed
         default:
             return .idle

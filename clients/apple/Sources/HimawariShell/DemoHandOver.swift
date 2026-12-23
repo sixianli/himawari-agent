@@ -18,7 +18,7 @@ struct DemoHandOverChat: View {
     init(stepLeavesWaiting: Bool = false) {
         self.stepLeavesWaiting = stepLeavesWaiting
         let page = DemoLivePage()
-        let chat = ChatStore.demo(DemoChatFixtures.handOver(runStatus: stepLeavesWaiting ? "running" : "awaiting_approval"))
+        let chat = ChatStore.demo(DemoChatFixtures.handOver(stepLeavesWaiting: stepLeavesWaiting))
         chat.demoBrowserLive = { _, _, _ in DemoLiveChannel(page: page) }
         _page = State(initialValue: page)
         _chat = State(initialValue: chat)

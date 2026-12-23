@@ -95,7 +95,7 @@ import Testing
             ExecutionRecord(id: "b", sequence: 2, itemId: "call-2", kind: .tool, phase: .started, name: "browser", occurredAt: at, input: #"{"action":"open","url":"https://example.com"}"#),
             ExecutionRecord(id: "c", sequence: 3, itemId: "call-3", kind: .tool, phase: .started, name: "web_search", occurredAt: at, input: #"{"browser":"owner"}"#),
         ]
-        #expect(ProcessLine.steps(from: records).map(\.browser) == [.owner, .public, nil])
+        #expect(ProcessStep.all(in: records).map(\.browser) == [.owner, .public, nil])
     }
 
     @Test func aHandOverCardNamesItsBrowserAndOtherCardsHaveNone() throws {

@@ -4,131 +4,122 @@ import SwiftUI
 
 public struct ProcessRowView: View {
     let line: ProcessLine
-    let failed: Bool
-    let since: Date?
+    var step: ProcessStep?
+    var stoppedAt: String?
+    var hasSteps = false
     let openSteps: (() -> Void)?
-    @State private var showingSteps = false
+    let showResult: (() -> Void)?
     @Environment(\.processStepsOpenAfter) private var openAfter
     @Environment(\.processOffline) private var offline
 
-    public init(line: ProcessLine, failed: Bool, since: Date? = nil, openSteps: (() -> Void)? = nil) {
+    init(line: ProcessLine, step: ProcessStep?, stoppedAt: String? = nil, hasSteps: Bool = false, openSteps: (() -> Void)? = nil, showResult: (() -> Void)? = nil) {
         self.line = line
-        self.failed = failed
-        self.since = since
+        self.step = step
+        self.stoppedAt = stoppedAt
+        self.hasSteps = hasSteps
         self.openSteps = openSteps
+        self.showResult = showResult
+    }
+
+    public init(line: ProcessLine) {
+        self.init(line: line, step: nil)
     }
 
     public var body: some View {
         content
             .onChange(of: line) { old, new in
-                Self.reportHaptic(from: old, to: new, failed: failed)
+                Self.reportHaptic(from: old, to: new)
             }
             .task {
-                guard let openAfter else { return }
+                guard let openAfter, let openSteps else { return }
                 try? await Task.sleep(for: .seconds(openAfter))
-                showingSteps = true
+                openSteps()
             }
     }
 
-    static func reportHaptic(from old: ProcessLine, to new: ProcessLine, failed: Bool) {
+    static func haptic(from old: ProcessLine, to new: ProcessLine) -> HapticEvent? {
         switch (old, new) {
-        case (.waiting, .waiting):
-            break
-        case (_, .waiting):
-            Haptics.shared.report(.approvalNeeded, ownerViewingThisPage: true)
-        case (.finished, .finished), (.stopped, .stopped), (.failed, .failed), (.unconfirmed, .unconfirmed):
-            break
-        case let (_, .finished(_, seconds)):
-            Haptics.shared.report(failed ? .taskFailed : .longTaskFinished, ownerViewingThisPage: true, waitedSeconds: TimeInterval(seconds))
-        case let (_, .failed(_, seconds, _)):
-            Haptics.shared.report(.taskFailed, ownerViewingThisPage: true, waitedSeconds: TimeInterval(seconds))
-        case (_, .unconfirmed):
-            Haptics.shared.report(.taskFailed, ownerViewingThisPage: true)
-        default:
-            break
+        case (.waiting, .waiting), (.failed, .failed): nil
+        case (_, .waiting): .approvalNeeded
+        case (_, .failed): .taskFailed
+        default: nil
+        }
+    }
+
+    static func reportHaptic(from old: ProcessLine, to new: ProcessLine) {
+        guard let event = haptic(from: old, to: new) else { return }
+        Haptics.shared.report(event, ownerViewingThisPage: true)
+    }
+
+    private var tap: (() -> Void)? {
+        switch line {
+        case .working: openSteps
+        case .failed, .stopped: hasSteps ? openSteps : nil
+        case .done: showResult
+        case .queued, .waiting: nil
         }
     }
 
     @ViewBuilder
     private var content: some View {
-        if offline, line.isInProgress {
+        if offline, line.isMoving {
             ProcessLineLabel(icon: .alertCircle, text: L.text("process.offline"), tint: .hmMuted, shimmering: false)
-        } else if case let .working(current, nil) = line, current.phase != .failed, current.phase != .unavailable, let name = current.writingFile {
-            WritingFileCard(step: current, name: name, since: since)
-        } else if line.isInProgress, let openSteps {
-            Button(action: openSteps) {
-                lineContent.contentShape(Rectangle())
+        } else if case let .working(doing) = line, doing.activity == .step, let step, let name = step.writingFile {
+            WritingFileCard(step: step, name: name, since: doing.startedAt)
+        } else if let tap {
+            Button(action: tap) {
+                HStack(spacing: DesignTokens.ProcessRow.gap) {
+                    label
+                    if !line.isUnderWay {
+                        Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
+                            .foregroundStyle(Color.hmMuted)
+                    }
+                }
+                .contentShape(Rectangle())
             }
             .buttonStyle(.pressable)
-            .accessibilityHint(Text(L.text("process.expand")))
-            .accessibilityIdentifier("chat.process.inProgress")
+            .accessibilityHint(Text(L.text(line == .done ? "process.done.hint" : "process.expand")))
+            .accessibilityIdentifier(line.isUnderWay ? "chat.process.inProgress" : "chat.process.ended")
         } else {
-            lineContent
+            label
         }
     }
 
     @ViewBuilder
-    private var lineContent: some View {
+    private var label: some View {
         switch line {
-        case .preparing:
-            ProcessLineLabel(icon: .working, text: L.text("process.preparing"), tint: .hmMuted, shimmering: true, breathing: true, since: since)
-        case .thinking:
-            ProcessLineLabel(icon: .thinking, text: L.text("process.thinking"), tint: .hmMuted, shimmering: true, spinning: true, since: since)
-        case .answering:
-            ProcessLineLabel(icon: .pencil, text: L.text("process.answering"), tint: .hmMuted, shimmering: true, breathing: true, since: since)
-        case let .working(current, setback):
-            VStack(alignment: .leading, spacing: 12) {
-                if let setback {
-                    ProcessLineLabel(icon: .alertCircle, text: setback.said, tint: .hmMuted, shimmering: false)
-                }
-                if current.phase == .failed || current.phase == .unavailable {
-                    ProcessLineLabel(icon: .alertCircle, text: current.said, tint: .hmMuted, shimmering: false)
-                } else if current.phase == .unrecognized {
-                    ProcessLineLabel(icon: .point, text: current.said, tint: .hmMuted, shimmering: false, since: since)
-                } else {
-                    ProcessLineLabel(icon: Self.icon(current.icon), text: current.said, tint: .hmMuted, shimmering: true, breathing: true, since: since, writtenBytes: current.writtenBytes)
-                }
-            }
-            .animation(.easeInOut(duration: 0.25), value: current.id)
-        case let .waiting(step):
-            ProcessLineLabel(icon: .handStop, text: step.title.isEmpty ? L.text("process.waiting") : step.said, tint: .hmText, shimmering: false)
-        case let .finished(steps, _):
-            summary(icon: .check, text: L.format("process.didThings", steps.count), steps: steps)
-        case let .stopped(steps, _):
-            summary(icon: .stop, text: line.stoppedInBrowser.map { L.format("process.stoppedAt", $0.said) } ?? L.text("process.stopped"), steps: steps)
-        case let .failed(steps, _, failure):
-            summary(icon: .alertCircle, text: Self.failedText(failure), steps: steps)
-        case let .unconfirmed(steps):
-            summary(icon: .alertCircle, text: L.text(steps.isEmpty ? "process.unconfirmed" : "process.unconfirmedWithSteps"), steps: steps)
+        case .queued:
+            ProcessLineLabel(icon: .working, text: L.text("process.queued"), tint: .hmMuted, shimmering: false)
+        case let .working(doing):
+            working(doing)
+        case .waiting:
+            ProcessLineLabel(icon: .handStop, text: L.text("process.waiting"), tint: .hmText, shimmering: false)
+        case let .failed(failure):
+            ProcessLineLabel(icon: .alertCircle, text: Self.failedText(failure, hasSteps: hasSteps), tint: .hmMuted, shimmering: false)
+        case .stopped:
+            ProcessLineLabel(icon: .stop, text: stoppedAt.map { L.format("process.stoppedAt", $0) } ?? L.text("process.stopped"), tint: .hmMuted, shimmering: false)
+        case .done:
+            ProcessLineLabel(icon: .check, text: L.text("process.done"), tint: .hmMuted, shimmering: false)
         }
     }
 
-    private func summary(icon: IconName, text: String, steps: [ProcessStep]) -> some View {
-        Button {
-            showingSteps = true
-        } label: {
-            HStack(spacing: DesignTokens.ProcessRow.gap) {
-                Icon(icon, size: DesignTokens.IconSize.processRow)
-                Text(text)
-                    .hmType(ProcessRowText.type)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if !steps.isEmpty {
-                    Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
-                }
-            }
-            .foregroundStyle(Color.hmMuted)
-            .contentShape(Rectangle())
+    @ViewBuilder
+    private func working(_ doing: ProcessLine.Doing) -> some View {
+        switch doing.activity {
+        case .preparing:
+            ProcessLineLabel(icon: .working, text: L.text("process.preparing"), tint: .hmMuted, shimmering: true, breathing: true, since: doing.startedAt)
+        case .thinking:
+            ProcessLineLabel(icon: .thinking, text: L.text("process.thinking"), tint: .hmMuted, shimmering: true, spinning: true, since: doing.startedAt)
+        case .answering:
+            ProcessLineLabel(icon: .pencil, text: L.text("process.answering"), tint: .hmMuted, shimmering: true, breathing: true, since: doing.startedAt)
+        case .step:
+            ProcessLineLabel(icon: Self.icon(ProcessIcon.chosen(doing.icon)), text: Self.stepText(doing), tint: .hmMuted, shimmering: true, breathing: true, since: doing.startedAt, writtenBytes: step?.writtenBytes)
         }
-        .buttonStyle(.pressable)
-        .disabled(steps.isEmpty)
-        .accessibilityHint(Text(L.text("process.expand")))
-        .sheet(isPresented: $showingSteps) {
-            ProcessStepsSheet(steps: steps) { showingSteps = false }
-                .onAppear { Haptics.shared.report(.sheetSettled) }
-                .presentationDetents([.medium, .large])
-                .presentationCornerRadius(DesignTokens.Radius.sheetTop)
-                .presentationBackground(Color.hmBackground)
-        }
+    }
+
+    static func stepText(_ doing: ProcessLine.Doing) -> String {
+        guard let text = doing.text, !text.isEmpty else { return L.text("process.preparing") }
+        return doing.again ? L.format("process.again", text) : text
     }
 
     static let failureCodes: Set<String> = [
@@ -137,40 +128,15 @@ public struct ProcessRowView: View {
         "PI_FINAL_ANSWER_INCOMPLETE",
     ]
 
-    static func failedText(_ failure: RunFailure?) -> String {
-        guard let failure else { return L.text("process.failed") }
-        let code = failureCodes.contains(failure.code) ? failure.code : "OTHER"
+    static func failedText(_ failure: RunFailure, hasSteps: Bool) -> String {
+        if failure.isUnconfirmed { return L.text(hasSteps ? "process.unconfirmedWithSteps" : "process.unconfirmed") }
+        let code = failureCodes.contains(failure.reasonCode) ? failure.reasonCode : "OTHER"
         let reason = L.text("process.failure.\(code)")
-        return L.format(failure.retried ? "process.failedRetried" : "process.failedBecause", reason)
+        return L.format(failure.triedAgain ? "process.failedRetried" : "process.failedBecause", reason)
     }
 
     static func icon(_ icon: ProcessIcon) -> IconName {
         icon == .bulb ? .thinking : IconName(rawValue: icon.rawValue) ?? .point
-    }
-}
-
-struct ProcessStepsSheet: View {
-    let steps: [ProcessStep]
-    let close: () -> Void
-
-    var body: some View {
-        NavigationStack {
-            GroupedPage {
-                ForEach(steps) { step in
-                    Label {
-                        Text(step.said)
-                            .foregroundStyle(Color.hmText)
-                    } icon: {
-                        Icon(
-                            step.phase == .failed || step.phase == .unavailable ? .alertCircle : step.phase == .unrecognized ? .point : ProcessRowView.icon(step.icon),
-                            size: DesignTokens.IconSize.listRow
-                        )
-                        .foregroundStyle(Color.hmText)
-                    }
-                }
-            }
-            .systemSheetBar(Text(L.text("process.sheet.title")), close: close)
-        }
     }
 }
 

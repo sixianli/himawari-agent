@@ -168,6 +168,26 @@
       ]
     },
     {
+      "feature": "每件事的进度只跟着你那句话：旧任务在等你、在做、没做成、后来做完，都留在它自己那句话下面；头像下的小条数在办的事（ADR 0395）",
+      "scenes": [
+        "next-23-jobs-waiting",
+        "next-23-jobs-working",
+        "next-23-jobs-queued",
+        "next-23-jobs-failed",
+        "next-23-jobs-finished",
+        "next-23-jobs-several"
+      ],
+      "checks": "旧任务的那一行在旧问题和新问题之间，不跑到新问题下面；只有一行、只算手上这一步的时间；真要等时写“在排队”，不写“在准备”；没有在办的事时没有小条；后来才到的回答带着你当时那句话，紧跟在问题下面的回答不带；小条点开列出每件事，停掉一件别的照做，点那句话回到聊天里的原处",
+      "tests": [
+        "HimawariUITests/JobsUnderTheirQuestionTests/testAnEarlierJobWaitingForYouStaysUnderItsOwnQuestionAndTheStripCountsIt",
+        "HimawariUITests/JobsUnderTheirQuestionTests/testAnEarlierJobStillGoingShowsOnlyThisStepUnderItsOwnQuestion",
+        "HimawariUITests/JobsUnderTheirQuestionTests/testANewQuestionThatHasToWaitSaysItIsInLineAndNotThatItIsPreparing",
+        "HimawariUITests/JobsUnderTheirQuestionTests/testAJobThatFailedSaysWhyUnderItsOwnQuestionAndLeavesNoStrip",
+        "HimawariUITests/JobsUnderTheirQuestionTests/testAnAnswerThatComesLaterQuotesYourWordsAndAnOrdinaryAnswerDoesNot",
+        "HimawariUITests/JobsUnderTheirQuestionTests/testTheStripOpensEveryJobAndStoppingOneLeavesTheOthersGoing"
+      ]
+    },
+    {
       "feature": "聊天里正在办事的一行：在你 Mac 上做时只留一句话",
       "scenes": ["next-22-chat-on-your-mac", "next-22-chat-ordinary-step"],
       "checks": "标准字号和最大字号都看：在你 Mac 上做的一步写“在做什么 · 在你 Mac 上 · 多久了”，没有画面卡片，画面不自己铺满；普通的一步不写 Mac；最大字号下写文件卡片的小字换行，不截断",

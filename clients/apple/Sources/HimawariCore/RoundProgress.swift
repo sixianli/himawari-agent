@@ -1,0 +1,136 @@
+import Foundation
+
+public enum ProcessLine: Sendable, Equatable {
+    public struct Doing: Codable, Sendable, Equatable {
+        public enum Activity: String, Codable, Sendable {
+            case preparing, thinking, answering, step
+        }
+
+        public let activity: Activity
+        public let text: String?
+        public let icon: String
+        public let startedAt: Date
+        public let again: Bool
+
+        public init(activity: Activity, text: String? = nil, icon: String = "", startedAt: Date, again: Bool = false) {
+            self.activity = activity
+            self.text = text
+            self.icon = icon
+            self.startedAt = startedAt
+            self.again = again
+        }
+    }
+
+    case queued
+    case working(Doing)
+    case waiting
+    case failed(RunFailure)
+    case stopped
+    case done
+
+    public var isUnderWay: Bool {
+        switch self {
+        case .queued, .working, .waiting: true
+        case .failed, .stopped, .done: false
+        }
+    }
+
+    public var isMoving: Bool {
+        switch self {
+        case .queued, .working: true
+        case .waiting, .failed, .stopped, .done: false
+        }
+    }
+
+    public var isFailed: Bool {
+        if case .failed = self { true } else { false }
+    }
+
+    public var isAnswering: Bool {
+        if case let .working(doing) = self { doing.activity == .answering } else { false }
+    }
+}
+
+public struct RunFailure: Codable, Sendable, Equatable {
+    public static let unconfirmedCode = "RESULT_UNCONFIRMED"
+
+    public let reasonCode: String
+    public let triedAgain: Bool
+
+    public init(reasonCode: String, triedAgain: Bool) {
+        self.reasonCode = reasonCode
+        self.triedAgain = triedAgain
+    }
+
+    public var isUnconfirmed: Bool { reasonCode == Self.unconfirmedCode }
+}
+
+extension ProcessLine: Codable {
+    private enum Kind: String, Codable {
+        case queued, working, waiting, failed, stopped, done
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, doing
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(Kind.self, forKey: .kind) {
+        case .queued: self = .queued
+        case .working: self = .working(try container.decode(Doing.self, forKey: .doing))
+        case .waiting: self = .waiting
+        case .failed: self = .failed(try RunFailure(from: decoder))
+        case .stopped: self = .stopped
+        case .done: self = .done
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(kind, forKey: .kind)
+        switch self {
+        case let .working(doing): try container.encode(doing, forKey: .doing)
+        case let .failed(failure): try failure.encode(to: encoder)
+        case .queued, .waiting, .stopped, .done: break
+        }
+    }
+
+    private var kind: Kind {
+        switch self {
+        case .queued: .queued
+        case .working: .working
+        case .waiting: .waiting
+        case .failed: .failed
+        case .stopped: .stopped
+        case .done: .done
+        }
+    }
+
+    func looksLike(_ other: ProcessLine) -> Bool { kind == other.kind }
+}
+
+public struct RoundProgress: Codable, Sendable, Equatable {
+    public let messageId: String?
+    public let forMessageId: String?
+    public let receivedAt: Date
+    public let startedAt: Date?
+    public let waitedForRunId: String?
+    public let inBackground: Bool
+    public let line: ProcessLine
+
+    public init(messageId: String?, forMessageId: String?, receivedAt: Date, startedAt: Date? = nil, waitedForRunId: String? = nil, inBackground: Bool = false, line: ProcessLine) {
+        self.messageId = messageId
+        self.forMessageId = forMessageId
+        self.receivedAt = receivedAt
+        self.startedAt = startedAt
+        self.waitedForRunId = waitedForRunId
+        self.inBackground = inBackground
+        self.line = line
+    }
+
+    func isNewer(than other: RoundProgress) -> Bool {
+        guard case let .working(mine) = line, case let .working(theirs) = other.line else { return false }
+        return mine.startedAt > theirs.startedAt
+    }
+}

@@ -27,6 +27,7 @@ public struct ChatView: View {
     @Environment(\.chatStartsReplyTo) private var startsReplyTo
     @Environment(\.chatAttachLimits) private var attachLimits
     @Environment(\.chatStopRun) private var stopRun
+    @Environment(\.chatTryAgain) private var startAgain
     @Environment(\.chatChooseOption) private var chooseOption
     @Environment(\.chatLaunchOption) private var launchOption
     @State private var shownWhy: ShownWhy?
@@ -93,7 +94,7 @@ public struct ChatView: View {
                         opening: liveOpening,
                         connect: store.browserLiveConnect,
                         handBack: browserHandBack,
-                        standing: store.browserLiveStanding(in: threadId),
+                        standing: store.browserLiveStanding(in: threadId, watching: liveOpening.runId),
                         room: room,
                         stop: stopFromPicture,
                         close: { showLive(nil) }
@@ -268,7 +269,7 @@ public struct ChatView: View {
 
     private var avatarMood: AvatarMood {
         .chat(
-            line: store.latestProcessLine(in: threadId),
+            line: store.newestLine(in: threadId),
             offline: store.offlineShown,
             awaitingReply: store.awaitsReply(in: threadId),
             composing: inputFocused && draft.hasWords,
@@ -353,6 +354,7 @@ public struct ChatView: View {
 
     private var withFeed: some View {
         withAlerts
+            .onChange(of: store.roundsUnderWay(in: threadId)) { before, _ in reportDone(since: before) }
             .onChange(of: store.workingRun(in: threadId)?.runId) { _, _ in stopOnceTheRunAppears() }
             .onChange(of: store.isAnswering(in: threadId)) { _, _ in stopOnceTheRunAppears() }
             .task(id: copiedCount) {
@@ -496,8 +498,8 @@ public struct ChatView: View {
                     ConnectionCapsule.reconnecting
                         .transition(reduceMotion ? .identity : .opacity)
                 }
-                if let work = store.shownBackgroundWork {
-                    BackgroundWorkCapsule(work: work) { backgroundOpen = true }
+                if let strip = store.ongoing(in: threadId).strip {
+                    BackgroundWorkCapsule(strip: strip, overBudget: store.backgroundWork?.overBudgetCount ?? 0) { backgroundOpen = true }
                         .transition(reduceMotion ? .identity : .opacity)
                 }
             }
@@ -505,7 +507,13 @@ public struct ChatView: View {
         .padding(.top, DesignTokens.Chat.puckTop)
         .frame(maxWidth: .infinity)
         .sheet(isPresented: $backgroundOpen) {
-            BackgroundWorkSheet(store: store, threadId: threadId) { backgroundOpen = false }
+            BackgroundWorkSheet(store: store, threadId: threadId, jump: { messageId in
+                backgroundOpen = false
+                jump(to: messageId)
+            }, openApprovals: {
+                backgroundOpen = false
+                openApprovals?()
+            }) { backgroundOpen = false }
                 .roomOnMac()
                 .presentationDetents([.medium, .large])
                 .presentationCornerRadius(DesignTokens.Radius.sheetTop)
@@ -557,7 +565,7 @@ public struct ChatView: View {
             choose: { choose(for: $0) },
             jump: { jump(to: $0) },
             retry: { id in Task { await store.retry(id) } },
-            resend: { [store, threadId] runId in Task { await store.resend(run: runId, in: threadId) } },
+            tryAgain: startAgain.map { start in { runId in tryAgain(runId, by: start) } },
             discard: { id in Task { await store.discard(id) } },
             showExecution: { [store, threadId] runId in await store.showExecution(runId, in: threadId) },
             openFile: { openFile($0, in: $1) },
@@ -566,14 +574,16 @@ public struct ChatView: View {
             noteUndone: fileChanges.map { changes in changes.undone },
             openNoteFile: fileChanges == nil ? nil : { noting = $0 },
             openApprovals: openApprovals,
-            approvalCard: approvalCard.map { make in { runId in make(runId) { openApprovals?() } } },
+            approvalCard: approvalCard.map { make in { runId in make(runId, { openApprovals?() }, {}) } },
             browserPreview: { [store, threadId] runId, browser in
                 AnyView(BrowserLivePreview(opening: BrowserLiveOpening(threadId: threadId, runId: runId, browser: browser, takeOver: false), connect: store.browserLiveConnect) {
                     showLive(BrowserLiveOpening(threadId: threadId, runId: runId, browser: browser, takeOver: false, waitsForBrowser: true))
                 })
             },
             openSteps: { runId in shownSteps = ShownSteps(id: runId, runId: runId) },
-            streamingBubble: { [store, threadId] width in AnyView(StreamingBubble(store: store, threadId: threadId, maxWidth: width)) },
+            streamingBubble: { [store, threadId] runId, quote, width in
+                AnyView(StreamingBubble(store: store, threadId: threadId, runId: runId, quote: quote, jump: { jump(to: $0) }, maxWidth: width))
+            },
             endSelect: { transcriptState.selecting = nil }
         )
     }
@@ -644,8 +654,8 @@ public struct ChatView: View {
     }
 
     private var stopFromPicture: (() -> Void)? {
-        if let stopAction { return stopAction }
-        guard stopRun != nil, !stopping, !stopWanted, let run = store.stoppableRun(in: threadId) else { return nil }
+        guard stopRun != nil, !stopping, !stopWanted else { return nil }
+        guard let run = store.watchedRun(liveOpening?.runId, in: threadId) ?? store.stoppableRun(in: threadId) else { return stopAction }
         return {
             Haptics.shared.report(.stopPressed)
             stop(run)
@@ -665,6 +675,21 @@ public struct ChatView: View {
             }
             await store.load(threadId)
         }
+    }
+
+    private func tryAgain(_ runId: String, by start: @escaping @Sendable (String, String) async throws -> Void) {
+        Task {
+            do {
+                try await store.tryAgain(runId, in: threadId, by: start)
+            } catch {
+                attachProblem = L.text("chat.tryAgain.failed")
+            }
+        }
+    }
+
+    private func reportDone(since before: [String: Date]) {
+        guard let waited = store.waited(forRoundsDoneSince: before, in: threadId, now: Date()) else { return }
+        Haptics.shared.report(.longTaskFinished, ownerViewingThisPage: true, waitedSeconds: waited)
     }
 
     private func stopOnceTheRunAppears() {
@@ -810,7 +835,7 @@ struct ChatRowActions {
     let choose: (ThreadMessage) -> (@MainActor (MessageOptions.Item) async throws -> Void)?
     let jump: (String) -> Void
     let retry: (String) -> Void
-    let resend: (String) -> Void
+    let tryAgain: ((String) -> Void)?
     let discard: (String) -> Void
     let showExecution: (String) async -> Void
     let openFile: (_ file: MessageFile, _ group: [MessageFile]) -> Void
@@ -822,7 +847,7 @@ struct ChatRowActions {
     let approvalCard: ((String) -> AnyView)?
     let browserPreview: ((String, BrowserProfile) -> AnyView)?
     let openSteps: (String) -> Void
-    let streamingBubble: (CGFloat) -> AnyView
+    let streamingBubble: (_ runId: String, _ quote: BubbleQuote?, _ width: CGFloat) -> AnyView
     let endSelect: () -> Void
 
     struct Offers: Equatable {
@@ -886,28 +911,28 @@ struct ChatRowView: View, @MainActor Equatable {
                 .task(id: message.messageId) {
                     if message.role == .agent, let runId = message.runId { await actions.showExecution(runId) }
                 }
-        case let .process(runId, line, failed, since, resendable):
-            if resendable {
+        case let .job(job):
+            if job.line.isFailed, let tryAgain = actions.tryAgain {
                 VStack(alignment: .leading, spacing: DesignTokens.ProcessRow.gap) {
-                    processRow(runId: runId, line: line, failed: failed, since: since)
-                    Button(L.text("process.retry")) { actions.resend(runId) }
+                    jobRow(job)
+                    Button(L.text("process.retry")) { tryAgain(job.runId) }
                         .buttonStyle(.bordered)
                         .tint(Color.hmText)
                         .accessibilityIdentifier("process.retry")
                 }
             } else {
-                processRow(runId: runId, line: line, failed: failed, since: since)
+                jobRow(job)
             }
         case let .sent(message):
             OwnerBubble(text: message.text, quote: model.quote, maxWidth: model.ownerWidth)
         case .awaiting:
-            ProcessRowView(line: .preparing, failed: false)
-        case let .approvals(runId):
+            ProcessLineLabel(icon: .working, text: L.text("process.preparing"), tint: .hmMuted, shimmering: true, breathing: true)
+        case let .approvals(runId, _):
             if let card = actions.approvalCard {
                 card(runId)
             }
-        case .streaming:
-            actions.streamingBubble(model.herWidth)
+        case let .streaming(runId):
+            actions.streamingBubble(runId, model.quote, model.herWidth)
         case let .queued(item):
             QueuedMessageRow(item: item, online: model.online, quote: model.quote, maxWidth: model.ownerWidth) {
                 actions.retry(item.id)
@@ -918,30 +943,29 @@ struct ChatRowView: View, @MainActor Equatable {
     }
 
     @ViewBuilder
-    private func withPreview(runId: String, line: ProcessLine, @ViewBuilder _ row: () -> some View) -> some View {
-        HStack(spacing: DesignTokens.ProcessRow.gap) {
-            row()
-            if let browser = line.watchableBrowser, let preview = actions.browserPreview {
-                preview(runId, browser)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func processRow(runId: String, line: ProcessLine, failed: Bool, since: Date?) -> some View {
-        if case .waiting = line, actions.approvalCard == nil, let open = actions.openApprovals {
+    private func jobRow(_ job: JobRow) -> some View {
+        if job.line == .waiting, actions.approvalCard == nil, let open = actions.openApprovals {
             Button(action: open) {
-                ProcessRowView(line: line, failed: failed)
+                ProcessRowView(line: job.line)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.bordered)
-            .task(id: runId) { await actions.showExecution(runId) }
         } else {
-            withPreview(runId: runId, line: line) {
-                ProcessRowView(line: line, failed: failed, since: since, openSteps: { actions.openSteps(runId) })
+            HStack(spacing: DesignTokens.ProcessRow.gap) {
+                ProcessRowView(
+                    line: job.line,
+                    step: job.step,
+                    stoppedAt: job.stoppedAt,
+                    hasSteps: job.hasSteps,
+                    openSteps: { actions.openSteps(job.runId) },
+                    showResult: job.resultId.map { result in { actions.jump(result) } }
+                )
+                if let browser = job.step?.watchableBrowser, let preview = actions.browserPreview {
+                    preview(job.runId, browser)
+                }
             }
-            .task(id: runId) { await actions.showExecution(runId) }
+            .task(id: job.runId) { await actions.showExecution(job.runId) }
         }
     }
 
@@ -951,7 +975,7 @@ struct ChatRowView: View, @MainActor Equatable {
         switch message.role {
         case .agent:
             VStack(alignment: .leading, spacing: DesignTokens.Options.afterMessage) {
-                HerBubble(text: text, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
+                HerBubble(text: text, quote: model.quote, jump: actions.jump, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
                 if !message.files.isEmpty {
                     MessageFilesView(files: message.files, open: actions.openFile, changes: actions.fileChanges, openChanges: actions.openFileChanges)
                         .frame(maxWidth: model.herWidth, alignment: .leading)
@@ -985,11 +1009,14 @@ struct ChatRowView: View, @MainActor Equatable {
 struct StreamingBubble: View {
     let store: ChatStore
     let threadId: String
+    let runId: String
+    let quote: BubbleQuote?
+    let jump: (String) -> Void
     let maxWidth: CGFloat
 
     var body: some View {
-        let text = store.streamingText(in: threadId) ?? ""
-        HerBubble(text: text, streaming: true, maxWidth: maxWidth)
+        let text = store.streamingText(ofRun: runId, in: threadId) ?? ""
+        HerBubble(text: text, quote: quote, jump: jump, streaming: true, maxWidth: maxWidth)
             #if DEBUG
             .onAppear { E2ETiming.shared.streamed(text) }
             .onChange(of: text) { _, new in E2ETiming.shared.streamed(new) }
@@ -999,6 +1026,8 @@ struct StreamingBubble: View {
 
 struct HerBubble: View {
     let text: String
+    var quote: BubbleQuote?
+    var jump: (String) -> Void = { _ in }
     var streaming = false
     var failed = false
     let maxWidth: CGFloat
@@ -1025,8 +1054,10 @@ struct HerBubble: View {
     private var content: some View {
         #if os(iOS)
         if selecting {
-            AnswerSelectionView(text: text, muted: failed, width: AnswerStyle.contentWidth(herWidth: maxWidth, dynamicType: dynamicTypeSize), end: endSelect)
-                .bubble(.her)
+            quoted(lifted: true) {
+                AnswerSelectionView(text: text, muted: failed, width: AnswerStyle.contentWidth(herWidth: maxWidth, dynamicType: dynamicTypeSize), end: endSelect)
+            }
+            .bubble(.her)
         } else {
             answer
         }
@@ -1038,12 +1069,35 @@ struct HerBubble: View {
     private var answer: some View {
         #if os(iOS)
         let width = AnswerStyle.contentWidth(herWidth: maxWidth, dynamicType: dynamicTypeSize)
-        return AnswerBody(text: text, streaming: streaming, muted: failed, width: width, copyCode: copyCode, codeMenu: codeMenu)
-            .bubble(.her, menu: menu, lifted: AnyView(AnswerBody(text: text, muted: failed, width: width)))
+        return quoted(lifted: false) {
+            AnswerBody(text: text, streaming: streaming, muted: failed, width: width, copyCode: copyCode, codeMenu: codeMenu)
+        }
+        .bubble(.her, menu: menu, lifted: AnyView(quoted(lifted: true) { AnswerBody(text: text, muted: failed, width: width) }))
         #else
-        AnswerText(text: text, streaming: streaming, muted: failed, copyCode: copyCode)
-            .bubble(.her, menu: menu)
+        quoted(lifted: false) {
+            AnswerText(text: text, streaming: streaming, muted: failed, copyCode: copyCode)
+        }
+        .bubble(.her, menu: menu)
         #endif
+    }
+
+    @ViewBuilder
+    private func quoted<Words: View>(lifted: Bool, @ViewBuilder _ words: () -> Words) -> some View {
+        if let quote {
+            VStack(alignment: .leading, spacing: DesignTokens.Chat.listGap) {
+                if let target = quote.targetId, !lifted {
+                    Button { jump(target) } label: { ReplyQuoteView(quote: quote, lines: 1).frame(minHeight: DesignTokens.Size.minTapTarget).contentShape(Rectangle()) }
+                        .buttonStyle(.pressable)
+                        .accessibilityHint(Text(L.text("process.question.hint")))
+                        .accessibilityIdentifier("chat.answer.question")
+                } else {
+                    ReplyQuoteView(quote: quote, lines: 1).frame(minHeight: DesignTokens.Size.minTapTarget)
+                }
+                words()
+            }
+        } else {
+            words()
+        }
     }
 }
 

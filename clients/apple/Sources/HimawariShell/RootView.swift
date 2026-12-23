@@ -326,6 +326,7 @@ struct MainChat: View {
             }
             .environment(\.stillFrames, covered)
             .environment(\.chatStopRun, stopRun)
+            .environment(\.chatTryAgain, tryAgain)
             .environment(\.chatStopBackground, stopBackground)
             .environment(\.chatChooseOption, chooseOption)
             .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
@@ -351,10 +352,13 @@ struct MainChat: View {
         return { runId in await actions.handBack(runId: runId) }
     }
 
-    private var approvalCard: (@MainActor (String, @escaping () -> Void) -> AnyView)? {
+    private var approvalCard: (@MainActor (String, @escaping () -> Void, @escaping () -> Void) -> AnyView)? {
         guard let actions else { return nil }
-        return { runId, openList in
-            AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList) { approval in browserSignIn = approval })
+        return { runId, openList, leavePage in
+            AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList) { approval in
+                leavePage()
+                browserSignIn = approval
+            })
         }
     }
 
@@ -369,6 +373,11 @@ struct MainChat: View {
     private var stopRun: @MainActor @Sendable (String, ThreadRunSummary) async throws -> Void {
         let stopper = ThreadRunStopper(api: model.api, confirmKey: model.confirmKey)
         return { threadId, run in try await stopper.stop(threadId: threadId, run: run) }
+    }
+
+    private var tryAgain: @Sendable (String, String) async throws -> Void {
+        let retrier = ThreadRoundRetrier(api: model.api, confirmKey: model.confirmKey)
+        return { threadId, runId in try await retrier.tryAgain(threadId: threadId, runId: runId) }
     }
 
     private var stopBackground: @MainActor @Sendable (String, String?) async throws -> Void {
