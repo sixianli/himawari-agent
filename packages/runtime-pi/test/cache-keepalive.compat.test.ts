@@ -209,7 +209,12 @@ class Tools implements RuntimeToolPort {
   }
 }
 
-const descriptor = (baseUrl: string, model: string, nativeApi: boolean) => ({
+const descriptor = (
+  baseUrl: string,
+  model: string,
+  nativeApi: boolean,
+  contextWindow = 200_000,
+) => ({
   ref: `magpie:${model}`,
   routingClass: "primary" as const,
   priority: 1,
@@ -224,7 +229,7 @@ const descriptor = (baseUrl: string, model: string, nativeApi: boolean) => ({
   ...(nativeApi ? { thinkingLevels: ["low", "medium", "high"] } : {}),
   input: ["text" as const],
   cost: { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
-  contextWindow: 200_000,
+  contextWindow,
   maxTokens: 4096,
   capabilities: ["text", "tool_calling"],
   disclosure: "external_remote" as const,
@@ -237,6 +242,7 @@ async function setup(
   receipts: Receipt[],
   thinkingLevel = OWNER_THINKING_LEVEL,
   saved?: readonly unknown[],
+  kept: { readonly warmUntil?: number; readonly contextWindow?: number } = {},
 ) {
   const server = await magpie(receipts);
   const projection = new Projection();
@@ -245,7 +251,7 @@ async function setup(
   const remembered: CacheKeepaliveSnapshot[] = [];
   const models = new ConfiguredPiModelBindingPort({
     descriptors: [
-      descriptor(server.baseUrl, "claude-2/claude-sonnet-5-5", true),
+      descriptor(server.baseUrl, "claude-2/claude-sonnet-5-5", true, kept.contextWindow),
       descriptor(server.baseUrl, "claude-2/claude-haiku-4-5", true),
       descriptor(server.baseUrl, "opencode-go/deepseek-v4.1-flash", false),
     ],
@@ -264,6 +270,7 @@ async function setup(
     cacheRetention: async (request) => (request.threadId === MAIN_THREAD ? "long" : undefined),
     cacheKeepalive: {
       turnStarted: () => () => undefined,
+      keptWarmUntil: async () => kept.warmUntil,
       remember: async (_request, snapshot) => {
         remembered.push(JSON.parse(JSON.stringify(snapshot)) as CacheKeepaliveSnapshot);
       },
@@ -455,8 +462,8 @@ describe("[ADR-0387-D1] compacting the main thread while the owner is away", () 
       ),
     }));
 
-  async function away(receipts: Receipt[] = [LARGE]) {
-    const f = await setup(MODEL, MAIN_THREAD, receipts, OWNER_THINKING_LEVEL, longHistory);
+  async function away(receipts: Receipt[] = [LARGE], history: readonly unknown[] = longHistory) {
+    const f = await setup(MODEL, MAIN_THREAD, receipts, OWNER_THINKING_LEVEL, history);
     const snapshot = f.remembered[0];
     if (snapshot === undefined) throw new Error("nothing remembered");
     const idle = {
@@ -502,6 +509,63 @@ describe("[ADR-0387-D1] compacting the main thread while the owner is away", () 
     ]);
   });
 
+  it("[I-261216-3h52] keeps a result cleared before the summary cleared in the request it caches, so the next turn still reads it", async () => {
+    const at = Date.parse("2026-12-16T00:10:00.000Z");
+    const small = {
+      input: 10,
+      output: 1,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 11,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    };
+    const lookedUp = [
+      { role: "user", content: [{ type: "text", text: "再查一个" }], timestamp: at },
+      {
+        role: "assistant",
+        api: "anthropic-messages",
+        provider: "magpie",
+        model: MODEL,
+        content: [
+          { type: "toolCall", id: "seen-0", name: "web_search", arguments: { query: "q" } },
+        ],
+        usage: small,
+        stopReason: "toolUse",
+        timestamp: at + 1,
+      },
+      {
+        role: "toolResult",
+        toolCallId: "seen-0",
+        toolName: "web_search",
+        content: [{ type: "text", text: `seen-0 ${"charlie delta ".repeat(1_500)}` }],
+        isError: false,
+        timestamp: at + 2,
+        himawariClearedAt: at + 3,
+      },
+      {
+        role: "assistant",
+        api: "anthropic-messages",
+        provider: "magpie",
+        model: MODEL,
+        content: [{ type: "text", text: "查到了" }],
+        usage: small,
+        stopReason: "stop",
+        timestamp: at + 4,
+      },
+    ];
+    const f = await away([LARGE], [...longHistory, ...lookedUp]);
+    const result = await f.adapter.compactWhileIdle(f.idle);
+    if (result.outcome !== "compacted") throw new Error(JSON.stringify(result));
+    expect(JSON.stringify(result.messages)).toContain("himawariClearedAt");
+    await f.adapter.cacheAfterCompaction({ ...f.idle, history: result.messages });
+    f.projection.saved = JSON.parse(JSON.stringify(result.messages));
+    await f.turn("那后天呢");
+    const [, , cached, answered] = f.seen;
+    const primed = contents(cached?.body);
+    expect(JSON.stringify(cached?.body["messages"])).not.toContain("charlie delta");
+    expect(contents(answered?.body).slice(0, primed.length)).toEqual(primed);
+  });
+
   it("REVERSE: leaves a conversation below the idle line alone", async () => {
     const f = await away([{ read: 0, write5m: 0, write1h: 90_000 }]);
     expect(await f.adapter.compactWhileIdle(f.idle)).toEqual({ outcome: "not_needed" });
@@ -535,5 +599,121 @@ describe("[ADR-0387-D1] compacting the main thread while the owner is away", () 
     const compacting = f.adapter.compactWhileIdle({ ...f.idle, signal: arrived.signal });
     arrived.abort();
     expect(await compacting).toEqual({ outcome: "abandoned" });
+  });
+});
+
+describe("[I-261216-3h52] old results are cleared only when the cache is really gone, and stay cleared", () => {
+  const MODEL = "claude-2/claude-sonnet-5-5";
+  const MINUTE = 60_000;
+  const PAGE = "alpha bravo ".repeat(3_000);
+  const usage = (prompt: number, oneHour = 0) => ({
+    input: 10,
+    output: 1,
+    cacheRead: prompt - 10 - oneHour,
+    cacheWrite: oneHour,
+    cacheWrite1h: oneHour,
+    totalTokens: prompt + 1,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  });
+  const lookedUp = (at: number) => [
+    { role: "user", content: [{ type: "text", text: "查五个网页" }], timestamp: at },
+    ...["r-0", "r-1", "r-2", "r-3", "r-4"].flatMap((id, index) => [
+      {
+        role: "assistant",
+        api: "anthropic-messages",
+        provider: "magpie",
+        model: MODEL,
+        content: [{ type: "toolCall", id, name: "web_search", arguments: { query: id } }],
+        usage: usage(1_000 + index * 12_000),
+        stopReason: "toolUse",
+        timestamp: at + 10 * (index + 1),
+      },
+      {
+        role: "toolResult",
+        toolCallId: id,
+        toolName: "web_search",
+        content: [{ type: "text", text: `${id} ${PAGE}` }],
+        isError: false,
+        timestamp: at + 10 * (index + 1) + 1,
+      },
+    ]),
+    {
+      role: "assistant",
+      api: "anthropic-messages",
+      provider: "magpie",
+      model: MODEL,
+      content: [{ type: "text", text: "五个都查完了" }],
+      usage: usage(70_000, 9_000),
+      stopReason: "stop",
+      timestamp: at + 100,
+    },
+  ];
+  const sentText = (body: Record<string, unknown> | undefined) =>
+    JSON.stringify(body?.["messages"]);
+  const contents = (body: Record<string, unknown> | undefined) =>
+    (body?.["messages"] as { role: string; content: unknown }[]).map(({ role, content }) => ({
+      role,
+      content: JSON.parse(
+        JSON.stringify(content, (key, value) => (key === "cache_control" ? undefined : value)),
+      ),
+    }));
+
+  it("leaves earlier results in place at the start of a turn the keepalive kept warm, though the last real call was 79 minutes ago", async () => {
+    const f = await setup(
+      MODEL,
+      MAIN_THREAD,
+      [READ],
+      OWNER_THINKING_LEVEL,
+      lookedUp(Date.now() - 79 * MINUTE),
+      {
+        warmUntil: Date.now() + 30 * MINUTE,
+      },
+    );
+    expect(sentText(f.seen[0]?.body)).toContain("r-0 alpha bravo");
+    expect(sentText(f.seen[0]?.body)).toContain("r-1 alpha bravo");
+    expect(JSON.stringify(f.projection.saved)).not.toContain("himawariClearedAt");
+  });
+
+  it("REVERSE: clears the older results at the start of a turn when nothing kept the cache warm past an hour", async () => {
+    const f = await setup(
+      MODEL,
+      MAIN_THREAD,
+      [WRITE_1H],
+      OWNER_THINKING_LEVEL,
+      lookedUp(Date.now() - 79 * MINUTE),
+    );
+    expect(sentText(f.seen[0]?.body)).not.toContain("r-0 alpha bravo");
+    expect(sentText(f.seen[0]?.body)).not.toContain("r-1 alpha bravo");
+    expect(sentText(f.seen[0]?.body)).toContain("r-2 alpha bravo");
+    const saved = f.projection.saved as { toolCallId?: string; himawariClearedAt?: number }[];
+    expect(
+      saved
+        .filter((message) => message.himawariClearedAt !== undefined)
+        .map(({ toolCallId }) => toolCallId),
+    ).toEqual(["r-0", "r-1"]);
+  });
+
+  it("keeps what an earlier turn cleared after a release moves the clearing line, so the next turn continues the cached request", async () => {
+    const before = await setup(
+      MODEL,
+      MAIN_THREAD,
+      [WRITE_1H],
+      OWNER_THINKING_LEVEL,
+      lookedUp(Date.now() - 79 * MINUTE),
+    );
+    const after = await setup(
+      MODEL,
+      MAIN_THREAD,
+      [READ],
+      OWNER_THINKING_LEVEL,
+      before.projection.saved,
+      {
+        warmUntil: Date.now() + 30 * MINUTE,
+        contextWindow: 1_000_000,
+      },
+    );
+    const cached = contents(before.seen[0]?.body);
+    expect(contents(after.seen[0]?.body).slice(0, cached.length)).toEqual(cached);
+    expect(sentText(after.seen[0]?.body)).not.toContain("r-0 alpha bravo");
   });
 });
