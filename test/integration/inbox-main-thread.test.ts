@@ -507,6 +507,23 @@ describe("outside events in the main conversation", () => {
         reason,
       });
     };
+    const opened: string[] = [];
+    const openRequests = lateReads.opening({
+      requestOpen: async ({ record }) => {
+        opened.push(record.runId);
+      },
+    });
+    const askToOpen = (
+      runId: string,
+      asked: { threadId: string | null; sourceType: string },
+      record: { actionKind?: string; approvalId?: string } = {},
+    ) => {
+      readRuns.set(runId, asked);
+      return openRequests.requestOpen({
+        record: { actionKind: "READ", approvalId: null, ...record, runId } as never,
+        detail: {},
+      });
+    };
     const missed = new ProductionMissedRecords({
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
@@ -523,6 +540,8 @@ describe("outside events in the main conversation", () => {
       file,
       reviews,
       lateRead,
+      askToOpen,
+      opened,
       missed,
       rules,
       repository,
@@ -641,6 +660,24 @@ describe("outside events in the main conversation", () => {
     await f.finish(runId, "不用说");
     await handled;
     expect(f.searchTexts.size).toBe(0);
+  });
+
+  it("[I-261223-7ixq] a reading Himawari does on its own never rings an offline phone, and one the owner waits for still does", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    const own = { threadId: main, sourceType: "external_event" };
+    await f.askToOpen("run-own-review", own);
+    await f.askToOpen("run-own-schedule", { threadId: null, sourceType: "schedule" });
+    expect(f.opened).toEqual([]);
+
+    await f.askToOpen("run-asked", { threadId: main, sourceType: "user_message" });
+    await f.askToOpen("run-errand", {
+      threadId: "another-conversation",
+      sourceType: "external_event",
+    });
+    await f.askToOpen("run-own-change", own, { actionKind: "CREATE_OR_UPDATE" });
+    await f.askToOpen("run-approved-read", own, { approvalId: "approval-1" });
+    expect(f.opened).toEqual(["run-asked", "run-errand", "run-own-change", "run-approved-read"]);
   });
 
   it("writes the event as a hidden system message, speaks with user_notify and records the decision", async () => {
