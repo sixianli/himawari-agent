@@ -399,7 +399,7 @@ describe("共享runner的调度、来源和失败传播", () => {
     const result = await run("tests", { coverage: undefined, artifact: undefined });
     expect(result.status).toBe("passed");
     expect(state.calls).toEqual([]);
-    expect(result.projects.map(({ id }) => id)).toEqual(["unit", "contracts", "e2e", "pi-compat"]);
+    expect(result.projects.map(({ id }) => id)).toEqual(["unit", "contracts", "pi-compat"]);
     expect(state.testedArtifact).toBeUndefined();
     expect(state.shard).toBeUndefined();
     expect(result.artifacts).toEqual([]);
@@ -500,22 +500,22 @@ describe("共享runner的调度、来源和失败传播", () => {
     },
   );
   it.each(["failed", "passed", "missing", "malformed"])(
-    "覆盖率进程失败时保留实际测试计数与退出码，e2e 和 pi-compat 照常执行：%s",
+    "覆盖率进程失败时保留实际测试计数与退出码，pi-compat 照常执行：%s",
     async (report) => {
       state.testReportFailure = report;
       const result = await run("tests");
       expect(result).toMatchObject({ status: "failed", exitCode: 7 });
       expect(result.counts).toEqual(
         report === "failed"
-          ? { files: 5, executed: 8, passed: 5, failed: 3, skipped: 0 }
+          ? { files: 4, executed: 7, passed: 4, failed: 3, skipped: 0 }
           : report === "passed"
-            ? { files: 5, executed: 5, passed: 5, failed: 0, skipped: 0 }
-            : { files: 2, executed: 2, passed: 2, failed: 0, skipped: 0 },
+            ? { files: 4, executed: 4, passed: 4, failed: 0, skipped: 0 }
+            : { files: 1, executed: 1, passed: 1, failed: 0, skipped: 0 },
       );
       expect(result.projects.map(({ id }) => id)).toEqual(
         ["failed", "passed"].includes(report)
-          ? ["unit", "contracts", "integration", "e2e", "pi-compat"]
-          : ["e2e", "pi-compat"],
+          ? ["unit", "contracts", "integration", "pi-compat"]
+          : ["pi-compat"],
       );
       expect(state.calls.map(({ name }) => name)).toEqual(["coverage-snapshot", "coverage"]);
       const details = JSON.parse(
@@ -530,7 +530,7 @@ describe("共享runner的调度、来源和失败传播", () => {
         ).toBe(true);
     },
   );
-  it("覆盖率通过而 e2e、pi-compat 进程非零时记为测试失败并保留它的退出码", async () => {
+  it("覆盖率通过而 pi-compat 进程非零时记为测试失败并保留它的退出码", async () => {
     state.pipelineExitCode = 3;
     const result = await run("tests");
     expect(result).toMatchObject({ status: "failed", exitCode: 3 });
@@ -538,15 +538,14 @@ describe("共享runner的调度、来源和失败传播", () => {
       "unit",
       "contracts",
       "integration",
-      "e2e",
       "pi-compat",
     ]);
     const details = JSON.parse(
       readFileSync(path.join(state.root, ".ci-output/tests/details.json"), "utf8"),
     );
-    expect(details.failures).toContain("CI_TEST_INCOMPLETE:e2e,pi-compat");
+    expect(details.failures).toContain("CI_TEST_INCOMPLETE:pi-compat");
   });
-  it("只有覆盖率比较失败而 e2e、pi-compat 进程非零时保留 e2e、pi-compat 的退出码", async () => {
+  it("只有覆盖率比较失败而 pi-compat 进程非零时保留 pi-compat 的退出码", async () => {
     const released = () => ({ promise: Promise.resolve(), resolve: () => {} });
     state.parallel = {
       started: false,
@@ -562,10 +561,10 @@ describe("共享runner的调度、来源和失败传播", () => {
       readFileSync(path.join(state.root, ".ci-output/tests/details.json"), "utf8"),
     );
     expect(details.failures).toEqual(
-      expect.arrayContaining(["CI_COMPARISON_FIXTURE_FAILED", "CI_TEST_INCOMPLETE:e2e,pi-compat"]),
+      expect.arrayContaining(["CI_COMPARISON_FIXTURE_FAILED", "CI_TEST_INCOMPLETE:pi-compat"]),
     );
   });
-  it("覆盖率进程和 e2e、pi-compat 都失败时保留覆盖率进程的退出码", async () => {
+  it("覆盖率进程和 pi-compat 都失败时保留覆盖率进程的退出码", async () => {
     state.testReportFailure = "failed";
     state.pipelineExitCode = 3;
     const result = await run("tests");
@@ -574,7 +573,7 @@ describe("共享runner的调度、来源和失败传播", () => {
       readFileSync(path.join(state.root, ".ci-output/tests/details.json"), "utf8"),
     );
     expect(details.failures).toEqual(
-      expect.arrayContaining(["CI_COMMAND_FAILED:coverage", "CI_TEST_INCOMPLETE:e2e,pi-compat"]),
+      expect.arrayContaining(["CI_COMMAND_FAILED:coverage", "CI_TEST_INCOMPLETE:pi-compat"]),
     );
   });
   it("static 先核对政策和工具锁，再跑原有检查和 actionlint；子进程不继承凭据", async () => {
@@ -634,7 +633,6 @@ describe("共享runner的调度、来源和失败传播", () => {
       "unit",
       "contracts",
       "integration",
-      "e2e",
       "pi-compat",
     ]);
     expect(state.calls.map((entry) => entry.name)).toEqual([

@@ -18,7 +18,6 @@ import {
   SqliteRecoveryPointAdapter,
 } from "@himawari-agent/persistence-sqlite";
 import {
-  ContentAddressedCiphertextStore,
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
@@ -102,11 +101,16 @@ async function fixture(
     plaintext: PLAINTEXT,
     createdAt: CREATED_AT,
   });
-  const ciphertextFiles = new ContentAddressedCiphertextStore(
-    path.join(stateRoot, "data", "payload-ciphertext"),
+  const fileReference = { relativePath: "recovery/payload-recovery-point.bin" };
+  await mkdir(path.join(stateRoot, "data", "payload-ciphertext", "recovery"), {
+    recursive: true,
+    mode: 0o700,
+  });
+  await writeFile(
+    path.join(stateRoot, "data", "payload-ciphertext", fileReference.relativePath),
+    protectedPayload.ciphertext,
+    { mode: 0o600 },
   );
-  await ciphertextFiles.initialize();
-  const fileReference = await ciphertextFiles.put(protectedPayload.ciphertext);
   database
     .prepare(
       `INSERT INTO payloads (
