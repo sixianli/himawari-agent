@@ -182,7 +182,7 @@ function workflow() {
               }
             : {}),
           ...(check.id === "required"
-            ? { name: REQUIRED_NAME, if: githubExpression("always()") }
+            ? { name: REQUIRED_NAME, if: githubExpression("!cancelled()") }
             : {
                 if: githubExpression(jobCondition(policy, check)),
                 outputs: Object.fromEntries(
@@ -642,6 +642,12 @@ describe("CI policy contract", () => {
       "other condition on security",
       (value) => {
         value.jobs.security.if = githubExpression("always()");
+      },
+    ],
+    [
+      "required that still waits for a machine after a newer push cancelled the round",
+      (value) => {
+        value.jobs.required.if = githubExpression("always()");
       },
     ],
     [
