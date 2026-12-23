@@ -570,7 +570,8 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["developer.budget"].firstMatch.exists, "the daily view already draws the month")
         let backs = app.navigationBars.buttons.count
         let columns = app.descendants(matching: .any)["developer.columns"].firstMatch
-        columns.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: 0.7)).tap()
+        let december18 = CGVector(dx: 0.71, dy: 0.7)
+        columns.coordinate(withNormalizedOffset: december18).tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "12 月")).firstMatch.waitForExistence(timeout: 10), "tapping a day does not list that day")
         XCTAssertFalse(app.staticTexts["这 7 天里，谁花的"].firstMatch.exists, "tapping a day keeps listing the whole range")
         XCTAssertEqual(app.navigationBars.buttons.count, backs, "tapping a day opened another page")

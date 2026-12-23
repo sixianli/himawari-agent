@@ -212,6 +212,11 @@ final class DeveloperStoreTests: XCTestCase {
         }
     }
 
+    func testEachWaterfallRowInTheDemoRunOpensTheStepItNames() throws {
+        XCTAssertEqual(try page("step", target: "run:weather|3").title, "模型 第 1 次")
+        XCTAssertEqual(try page("step", target: "run:weather|4").title, "web_search")
+    }
+
     private static func links(in value: Any) -> [DeveloperRoute] {
         if let list = value as? [Any] { return list.flatMap(links) }
         guard let object = value as? [String: Any] else { return [] }
