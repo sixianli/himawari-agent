@@ -51,6 +51,7 @@ function browserTools(options: Partial<ProductionBrowserToolsOptions> = {}) {
     actionTimeoutMs: 5_000,
     ...pageWaits,
     timeZone: fixedTimeZone("Asia/Tokyo"),
+    screen: { current: () => undefined },
     settleMs: 200,
     maxDownloadBytes: 1024 * 1024,
     handOverWaitMs: 600_000,
