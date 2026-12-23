@@ -1,10 +1,5 @@
 import HimawariDesign
 import SwiftUI
-#if canImport(UIKit)
-import UIKit
-#elseif canImport(AppKit)
-import AppKit
-#endif
 
 struct ConnectAgentPage: View {
     let address: String
@@ -32,12 +27,7 @@ struct ConnectAgentPage: View {
     }
 
     private func copy() {
-        #if canImport(UIKit)
-        UIPasteboard.general.string = address
-        #elseif canImport(AppKit)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(address, forType: .string)
-        #endif
+        SystemCopy.write(address)
         copied = true
     }
 }

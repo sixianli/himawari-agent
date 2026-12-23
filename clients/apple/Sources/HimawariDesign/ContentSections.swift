@@ -1,10 +1,5 @@
 import HimawariCore
 import SwiftUI
-#if canImport(UIKit)
-import UIKit
-#elseif canImport(AppKit)
-import AppKit
-#endif
 
 public struct ContentSections<Words: View>: View {
     private enum Look: Hashable {
@@ -316,12 +311,7 @@ private struct CopyAllButton: View {
     private func copy() async {
         let document = document
         let text = await Task.detached(priority: .userInitiated) { document.formatted() }.value
-        #if canImport(UIKit)
-        UIPasteboard.general.string = text
-        #elseif canImport(AppKit)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        #endif
+        SystemCopy.write(text)
         Haptics.shared.report(.copied)
         copied += 1
         showingCopied = true

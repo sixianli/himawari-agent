@@ -241,7 +241,7 @@ public struct FileViewer: View {
         Task {
             let phase = await FileTextReader.read(url, limit: copyLimit)
             guard case let .ready(result) = phase else { return }
-            UIPasteboard.general.string = result.text
+            SystemCopy.write(result.text)
             Haptics.shared.report(.copied)
         }
     }

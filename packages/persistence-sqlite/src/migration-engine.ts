@@ -1403,6 +1403,7 @@ export function readSqliteRuntimeStatus(database: SqliteDatabase) {
 
 export function openQualifiedDatabase(databasePath: string): SqliteDatabase {
   const database = new BetterSqlite3(path.resolve(databasePath));
+  database.pragma("auto_vacuum = INCREMENTAL");
   database.pragma("foreign_keys = ON");
   database.pragma("journal_mode = WAL");
   database.pragma("synchronous = FULL");

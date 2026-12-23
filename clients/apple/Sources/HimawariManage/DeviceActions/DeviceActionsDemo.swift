@@ -28,6 +28,10 @@ public extension DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.handOver(runId: runId), handled: [], recent: [], policy: nil, permissions: [])
     }
 
+    static func demoOpensSite(runId: String, waiting: Bool = true) -> DeviceActionsModel {
+        DeviceActionsModel(pending: waiting ? DeviceActionsDemo.opensSite(runId: runId) : [], handled: [], recent: [], policy: nil, permissions: [])
+    }
+
     static var demoPermission: PermissionState { DeviceActionsDemo.permissions[0] }
     static var demoDeniedPermission: PermissionState { DeviceActionsDemo.permissions[2] }
 }
@@ -74,6 +78,18 @@ enum DeviceActionsDemo {
        "declineLabel":{"zh-CN":"不要","en":"Don't","ja":"やめる"}}
     ]
     """)
+
+    static func opensSite(runId: String) -> [PendingApproval] {
+        decode("""
+        [
+          {"approvalRequestId":"apr_demo_opens_site","revision":1,"status":"pending","semanticSnapshotHash":"h7","finalRisk":"low",
+           "recentAuthenticationRequired":false,"requestedAt":"2026-12-23T05:20:00.000Z","expiresAt":"2026-12-30T05:20:00.000Z","decidedAt":null,
+           "display":{"displayTitle":"用浏览器打开 jal.co.jp","bodyPreview":"同意一次以后，这个网站不再问","askedBecause":{"kind":"no_rule_allows"}},
+           "intent":{"capabilityRef":"browser","operation":"open","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)"},
+           "confirmLabel":{"zh-CN":"同意打开","en":"Open it","ja":"開く"}}
+        ]
+        """)
+    }
 
     static func handOver(runId: String) -> [PendingApproval] {
         decode("""
