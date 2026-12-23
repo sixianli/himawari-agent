@@ -1,0 +1,161 @@
+import { expect, it } from "vitest";
+import {
+  appleSources,
+  findSwiftNameProblems,
+} from "../../clients/apple/scripts/check-swift-names.mjs";
+
+const found = (sources) =>
+  findSwiftNameProblems(Object.entries(sources).map(([file, source]) => ({ file, source }))).map(
+    ({ file, line, kind, text }) => `${kind} ${file}:${line} ${text}`,
+  );
+
+const settingsPage = (parameter) => `
+struct SettingsPage<Content: View>: View {
+    var title: String? = nil
+    var close: (() -> Void)? = nil
+${parameter}    @ViewBuilder let content: Content
+    @Environment(\\.herInSidebar) private var inSidebar
+
+    var body: some View { List { content } }
+}
+`;
+const mailboxPage = `
+struct MailboxPage: View {
+    var body: some View {
+        SettingsPage(title: M.mailboxTitle, iconRows: false) {
+            Text("x")
+        }
+    }
+}
+`;
+
+it("fails the 2026-12-23 merge where one branch removed a parameter the other still passed", () => {
+  const together = {
+    "Sources/HimawariManage/Settings/SettingsParts.swift": settingsPage(""),
+    "Sources/HimawariManage/Mailbox/MailboxPage.swift": mailboxPage,
+  };
+  expect(found(together)).toEqual([
+    "call Sources/HimawariManage/Mailbox/MailboxPage.swift:4 SettingsPage(title:iconRows:)",
+  ]);
+  expect(
+    found({
+      ...together,
+      "Sources/HimawariManage/Settings/SettingsParts.swift": settingsPage(
+        "    var iconRows = true\n",
+      ),
+    }),
+  ).toEqual([]);
+});
+
+const transcript = (inset) => `
+struct TranscriptState { var bottomInset: CGFloat = 0 }
+struct TranscriptStage: View {
+    let state: TranscriptState
+    var body: some View { Color.clear.padding(.bottom, ${inset}) }
+}
+`;
+
+it("fails the 2026-12-22 merge that moved a property into another type but left its readers behind", () => {
+  const file = "Sources/HimawariChat/ChatTranscript.swift";
+  expect(found({ [file]: transcript("bottomInset") })).toEqual([`scope ${file}:5 bottomInset`]);
+  expect(found({ [file]: transcript("state.bottomInset") })).toEqual([]);
+});
+
+const settingsRoot = (rootSheet, containerSheet) => `
+struct SettingsRootView: View {
+    @State private var sensesOpen = false
+    var body: some View { List {}${rootSheet} }
+}
+struct SettingsPage<Content: View>: View {
+    @ViewBuilder let content: Content
+    var body: some View { List { content }${containerSheet} }
+}
+`;
+
+it("fails the 2026-11-15 merge that put a sheet into the struct that does not own its state", () => {
+  const file = "Sources/HimawariManage/SettingsRootView.swift";
+  const sheet = ".sheet(isPresented: $sensesOpen) { senses }";
+  expect(found({ [file]: settingsRoot("", sheet) })).toEqual([`scope ${file}:8 sensesOpen`]);
+  expect(found({ [file]: settingsRoot(sheet, "") })).toEqual([]);
+});
+
+it("fails an iPhone-only unit test that still passes parameters its model dropped", () => {
+  expect(
+    found({
+      "Sources/HimawariChat/ChatView.swift":
+        "struct ChatRowModel: Equatable {\n    let row: ChatRow\n    var selecting = false\n}\n",
+      "Tests/HimawariChatTests/HeightsTests.swift":
+        "#if os(iOS)\nfunc model(_ row: ChatRow) -> ChatRowModel {\n    ChatRowModel(row: row, why: .none, recalled: [])\n}\n#endif\n",
+    }),
+  ).toEqual(["call Tests/HimawariChatTests/HeightsTests.swift:3 ChatRowModel(row:why:recalled:)"]);
+});
+
+it("fails a call that leaves out a parameter without a default, and a name its type no longer has", () => {
+  expect(
+    found({
+      "Sources/HimawariManage/Strings.swift": 'enum M {\n    static let title = "x"\n}\n',
+      "Sources/HimawariManage/A.swift":
+        "struct Card: View {\n    let title: String\n    let detail: String\n    var body: some View { Text(title) }\n}\nlet card = Card(title: M.exportTitle)\n",
+    }),
+  ).toEqual([
+    "call Sources/HimawariManage/A.swift:6 Card(title:)",
+    "member Sources/HimawariManage/A.swift:6 M.exportTitle",
+  ]);
+});
+
+it("accepts the ways the App really writes calls, bindings and platform-only code", () => {
+  expect(
+    found({
+      "Sources/HimawariManage/Strings.swift": "enum L {\n    static let title = 1\n}\n",
+      "Sources/HimawariManage/A.swift": `
+struct Doors {
+    let open: (String) -> Void
+    #if os(iOS)
+    let lift: Int
+    #endif
+    @PuckSide private var side: CGFloat
+}
+struct Row<Icon: View>: View {
+    typealias L = Layout.Row
+    let title: String
+    var detail: String?
+    @ViewBuilder let icon: Icon
+    var body: some View { Text(title).padding(L.gap) }
+}
+enum Layout { enum Row { static let gap = 1 } }
+enum Phase { case running(read: Int, total: Int), idle }
+extension [Phase] {
+    var newest: Phase? { last }
+}
+func use(_ phases: [Phase], detail: String?) {
+    #if os(iOS)
+    let doors = Doors(open: { title in print(title) }, lift: 1)
+    #else
+    let doors = Doors(open: { title in print(title) })
+    #endif
+    let row = Row(title: "\\(phases.count) // SettingsPage(nothing: 1)") { Text("x") }
+    if let detail, let total = phases.first { print(detail, total) }
+    for case .running(let read, let total) in phases { print(read, total) }
+    let mix = { (target: (Double, Double), share: Double) in target.0 * share }
+    let link = text.matches(of: /https:\\/\\/x(?="|$)/)
+}
+`,
+      "Sources/HimawariManage/B.swift":
+        "struct Holder { let last: Int; let target: Int; let title: Int; let total: Int; let read: Int }\n",
+    }),
+  ).toEqual([]);
+});
+
+it("finds nothing in the Apple sources, and notices when a declaration there changes under its callers", () => {
+  const sources = appleSources();
+  expect(findSwiftNameProblems(sources)).toEqual([]);
+  const changed = sources.map(({ file, source }) => ({
+    file,
+    source: file.endsWith("/SettingsParts.swift")
+      ? source.replace("    var systemBar = true\n", "")
+      : source,
+  }));
+  expect(findSwiftNameProblems(changed).map(({ text }) => text)).toContain(
+    "SettingsPage(systemBar:)",
+  );
+});
