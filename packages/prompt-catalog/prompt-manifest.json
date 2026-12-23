@@ -1549,6 +1549,11 @@
     "changedIn": "ADR 0392",
     "reason": "ADR 0392 决定 6：手机和模型看同一份状态。以前模型不知道用户屏幕上有没有画面，会说手机上看不到"
   },
+  "tool-result.browser-page-taken": {
+    "sha256": "5e65986c1f64e980660595e9249db924cbe9e4419894fc1a285c500439eb8aa3",
+    "changedIn": "事故 I-261223-xkg9",
+    "reason": "事故 I-261223-xkg9：两件事同时用一个浏览器时，前一件的点击会落到后一件的网页上；现在拦下这一步，告诉模型重新打开自己的网址接着做"
+  },
   "tool-result.browser-pop-up": {
     "sha256": "a3c495d9f4a06539084c93765b8323d84346cbb8ff2dcf159045b8255f25b5e2",
     "changedIn": "事故 I-261220-qou7",

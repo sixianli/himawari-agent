@@ -358,6 +358,7 @@ export function browserTools(
     giveUpAfterMs: 30_000,
     maxDownloadBytes: 8 * 1024 * 1024,
     handOverWaitMs: 60_000,
+    runFinished: async () => false,
     acceptsImages: (modelRef) => modelRef === "model-with-images",
     now: () => Date.now(),
     readLocale: async () =>

@@ -79,6 +79,12 @@
 ----
 用户的设备上正显示着这个网页
 
+== tool-result.browser-page-taken ==
+用途：browser：你那一页已经被同时在做的另一件事换成了别的网页，这一步没有做
+位置：tool-result　输出：free-text
+----
+同时在做的另一件事已经把这个浏览器换到了它的网页上，所以这一步没有做，那个网页也没有动。用 open 重新打开你自己的网址，读一遍，从停下的地方接着做；已经做成的步骤不要重做。
+
 == tool-result.browser-pop-up ==
 用途：browser 工具：网页弹出确认框或输入框，在等回答
 位置：tool-result　输出：free-text

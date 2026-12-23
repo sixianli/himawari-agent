@@ -35,6 +35,7 @@ const ACTIONS = new Set([
   "vault_check",
   "vault_fill",
   "sites",
+  "tabs",
   "sign_out",
   "download",
   "upload",
@@ -68,6 +69,8 @@ const EGRESS_DENIED_HEADER = "x-himawari-egress-error";
 const KEY_PATTERN = /^[A-Za-z0-9+]{1,40}$/;
 const PROFILES = new Set(["owner", "public"]);
 const PUBLIC_SESSION_PATTERN = /^[0-9a-f]{16,64}$/;
+const RUN_ID_LIMIT = 256;
+const DISPLACED_RUNS_LIMIT = 1000;
 const PUBLIC_IDLE_MS = 15 * 60 * 1000;
 const LIVE_SIZE_RANGE = [64, 4096];
 const LIVE_TEXT_LIMIT = 4096;
@@ -751,6 +754,8 @@ const launchAt = (place) => ({
 const isFileName = (name) =>
   typeof name === "string" && name !== "" && !/[/\0]/.test(name) && ![".", ".."].includes(name);
 
+const isRunId = (run) => typeof run === "string" && run !== "" && run.length <= RUN_ID_LIMIT;
+
 export function validateRequest(request) {
   if (!request || typeof request !== "object" || Array.isArray(request))
     throw new BrowserError("BROWSER_INPUT_INVALID");
@@ -836,6 +841,11 @@ export function validateRequest(request) {
     (action === "vault_check" || action === "vault_fill" || SITE_ACTIONS.has(action))
   )
     throw new BrowserError("BROWSER_INPUT_INVALID", "profile");
+  if (action === "tabs" && !PUBLIC_SESSION_PATTERN.test(String(request.task)))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "task");
+  for (const name of ["run", "follows"])
+    if (request[name] !== undefined && !isRunId(request[name]))
+      throw new BrowserError("BROWSER_INPUT_INVALID", name);
   if (action === "sign_out" && !HOST_PATTERN.test(String(request.host)))
     throw new BrowserError("BROWSER_INPUT_INVALID", "host");
   if (
@@ -2808,9 +2818,22 @@ async function startLive(sessions, socket, live, rest) {
   }
 }
 
+function holdPage(held, { action, run, follows }) {
+  if (run === undefined || action === "status") return;
+  if (held.run === run) return;
+  if (action === "open") held.displaced.delete(run);
+  else if (held.displaced.has(run) || (held.run !== null && held.run !== follows))
+    throw new BrowserError("BROWSER_PAGE_TAKEN");
+  if (held.run !== null) held.displaced.add(held.run);
+  if (held.displaced.size > DISPLACED_RUNS_LIMIT)
+    held.displaced.delete(held.displaced.values().next().value);
+  held.run = run;
+}
+
 class BrowserSessions {
   #files;
   #owner;
+  #ownerHeld = { run: null, displaced: new Set() };
   #public = new Map();
   #restarted;
 
@@ -2831,20 +2854,36 @@ class BrowserSessions {
   async run(request, proxy, now = Date.now()) {
     validateRequest(request);
     await this.sweep(now, request.session ?? null);
-    if ((request.profile ?? "owner") === "owner") return this.#owner.run(request, proxy);
+    if (request.action === "tabs") return { ok: true, ...this.#tabsOf(request.task) };
+    if ((request.profile ?? "owner") === "owner") {
+      if (!SITE_ACTIONS.has(request.action)) holdPage(this.#ownerHeld, request);
+      return this.#owner.run(request, proxy);
+    }
     let entry = this.#public.get(request.session);
     if (!entry && request.action === "status") return { ok: true };
     if (!entry && request.action === "hand_back")
       return { ok: true, inControl: false, operatedSeconds: 0 };
+    if (!entry && request.action !== "open") throw new BrowserError("BROWSER_NO_PAGE");
     if (!entry) {
       entry = {
+        task: request.task ?? request.session,
+        run: null,
+        displaced: new Set(),
         session: new BrowserSession(path.join(this.#files.publicRoot, request.session), true),
         usedAt: now,
       };
       this.#public.set(request.session, entry);
     }
+    holdPage(entry, request);
     entry.usedAt = now;
     return entry.session.run(request, proxy);
+  }
+
+  #tabsOf(task) {
+    const tabs = [...this.#public]
+      .filter(([, entry]) => entry.task === task)
+      .map(([session, { run, usedAt }]) => ({ session, run, usedAt }));
+    return { tabs, ownerRun: this.#ownerHeld.run };
   }
 
   interrupt(request) {

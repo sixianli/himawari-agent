@@ -2629,6 +2629,12 @@ export async function startTenantRuntime(
             .read({ ownerId: configuration.ownerId, agentId: configuration.agentId })
         ).locale;
       const browser = createConfiguredBrowserTools(configuration, {
+        runFinished: async (runId) => {
+          const stored = await requireValue(repository)
+            .runLifecycle(configuration.ownerId, configuration.agentId, authority)
+            .readRun(runId as RuntimeToolInvocation["runId"]);
+          return !stored || ["completed", "failed", "cancelled"].includes(stored.run.status);
+        },
         ...(vault ? { vault: { scope: perceptionScope, service: vault } } : {}),
         ...(macChrome ? { macChrome } : {}),
         onTrouble: (trouble) =>

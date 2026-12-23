@@ -103,6 +103,7 @@ export interface E2eBrowser {
   readonly macChrome: MacChromeBridge;
   readonly pageProxy: string;
   readonly live: ReturnType<typeof liveOnThisMachine>;
+  readonly runSettled: ProductionBrowserTools["settled"];
   readonly close: () => Promise<void>;
 }
 
@@ -175,6 +176,7 @@ export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
     HIMAWARI_BROWSER_TRUSTED_SPKI: site.trustedSpki,
   }));
   const macChrome = new MacChromeBridge({ ownerId, agentId, now: () => clock.now() });
+  const finishedRuns = new Set<string>();
   const tools = new ProductionBrowserTools({
     ownerId,
     computer,
@@ -194,6 +196,7 @@ export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
     handOverWaitMs: E2E_HAND_OVER_WAIT_MS,
     acceptsImages: () => false,
     now: () => Date.parse(clock.now()),
+    runFinished: async (runId) => finishedRuns.has(runId),
   });
   await warmOwnerBrowser(tools);
   return {
@@ -202,6 +205,10 @@ export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
     macChrome,
     pageProxy: proxy,
     live,
+    runSettled: (runId, status) => {
+      finishedRuns.add(runId);
+      tools.settled(runId, status);
+    },
     close: async () => {
       await computer
         .run(["stop"], new Uint8Array(), new Date(Date.now() + 30_000).toISOString())

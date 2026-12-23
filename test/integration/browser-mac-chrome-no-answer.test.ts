@@ -42,6 +42,7 @@ const PAGES: Record<string, string> = {
 
 let pages: Server;
 let link: Server;
+let bridge: MacChromeBridge;
 let chrome: MacChrome;
 let tools: ProductionBrowserTools;
 let steps = 0;
@@ -99,7 +100,7 @@ beforeAll(async () => {
     if (pathname === "/slow") setTimeout(answer, SLOW_PAGE_MS);
     else answer();
   });
-  const bridge = openBridge();
+  bridge = openBridge();
   link = createServer();
   const sockets = new WebSocketServer({
     server: link,
@@ -278,6 +279,41 @@ describe("[I-261220-qou7] a site that never answers, in the owner's Chrome on th
         detail: SILENT,
       });
       expect(opened.tookMs).toBeLessThan(SOON_MS);
+    },
+    CALL_MS,
+  );
+});
+
+describe("[I-261223-xkg9] two jobs using the owner's Chrome on the Mac at the same time", () => {
+  const ask = (run: string, request: Record<string, unknown>) =>
+    bridge.exec(
+      { run, allowedHosts: [HOST], timeoutMs: PAGE_WAIT_MS, maxTextChars: 20_000, ...request },
+      CALL_MS,
+    ) as Promise<{ ok: boolean; text?: string }>;
+
+  it(
+    "the earlier job cannot act in the page the later one opened, and a later job goes on after it",
+    async () => {
+      const first = await ask("run-first", { action: "open", url: `${SITE}/shop` });
+      const ref = refOf(first.text ?? "", /./);
+      await ask("run-second", { action: "open", url: `${SITE}/shop` });
+      for (const request of [
+        { action: "click", ref },
+        { action: "type", ref, text: "for the first job" },
+        { action: "press", key: "Enter" },
+        { action: "read" },
+        { action: "back" },
+        { action: "screenshot" },
+      ])
+        expect(await ask("run-first", request)).toMatchObject({
+          ok: false,
+          error: { code: "BROWSER_PAGE_TAKEN" },
+        });
+      expect(await ask("run-third", { action: "read", follows: "run-second" })).toMatchObject({
+        ok: true,
+        page: { url: `${SITE}/shop` },
+      });
+      bridge.release("run-third", true);
     },
     CALL_MS,
   );

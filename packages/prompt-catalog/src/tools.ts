@@ -1178,6 +1178,15 @@ export const TOOL_RESULT_BROWSER_HAND_OVER_NOT_TAKEN = fixedPrompt({
   text: "等待时间到了，用户没有接手。停在这一页，不要再请求，也不要换办法绕开验证；告诉用户这件事停在哪里，有空时说一声就接着做。",
 });
 
+export const TOOL_RESULT_BROWSER_PAGE_TAKEN = fixedPrompt({
+  id: "tool-result.browser-page-taken",
+  purpose: "browser：你那一页已经被同时在做的另一件事换成了别的网页，这一步没有做",
+  usedBy: [BROWSER_TOOLS_FILE],
+  layer: "tool-result",
+  output: "free-text",
+  text: "同时在做的另一件事已经把这个浏览器换到了它的网页上，所以这一步没有做，那个网页也没有动。用 open 重新打开你自己的网址，读一遍，从停下的地方接着做；已经做成的步骤不要重做。",
+});
+
 export const TOOL_RESULT_BROWSER_USER_IN_CONTROL = fixedPrompt({
   id: "tool-result.browser-user-in-control",
   purpose: "browser：主人正在自己操作这个浏览器，模型的动作被拒绝",

@@ -1,0 +1,251 @@
+import { createServer, type Server } from "node:http";
+import { createRunId } from "@himawari-agent/domain";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type {
+  BrowserToolHooks,
+  BrowserToolResult,
+  ProductionBrowserTools,
+} from "../../apps/agent-service/src/production-browser-tools.js";
+import {
+  browserTools,
+  CALL_MS,
+  call,
+  computer,
+  installBrowserToolHarness,
+  refOf,
+} from "../fixtures/browser-tool-harness.ts";
+
+installBrowserToolHarness();
+
+const SITE = "http://jobs.example.com";
+const clicks: string[] = [];
+let pages: Server;
+let tools: ProductionBrowserTools;
+let step = 0;
+let conversation = 0;
+let thread = "";
+const finished = new Set<string>();
+
+const allow: BrowserToolHooks = {
+  sendOut: async () => ({ approved: false }),
+  markPlace: async () => undefined,
+  authorizeSites: async () => undefined,
+  handOver: async () => "declined",
+  markExternalContent: async () => undefined,
+  saveDownload: async () => {
+    throw new Error("nothing to save");
+  },
+  readUpload: async () => {
+    throw new Error("nothing to upload");
+  },
+};
+
+function newTools(): ProductionBrowserTools {
+  return browserTools({ runFinished: async (runId) => finished.has(runId) });
+}
+
+function job(name: string) {
+  const runId = createRunId(`run-${thread}-${name}`);
+  const use = (
+    args: Record<string, unknown>,
+    hooks: Partial<BrowserToolHooks> = {},
+  ): Promise<BrowserToolResult> => {
+    const invocation = call(`call:two-jobs:${++step}`, args);
+    return tools.run(
+      { ...invocation, runId, context: { ...invocation.context, threadId: thread } as never },
+      { ...allow, ...hooks },
+    );
+  };
+  return {
+    use,
+    finish: () => {
+      finished.add(runId);
+      tools.settled(runId, "completed");
+    },
+  };
+}
+
+const answerOf = (result: BrowserToolResult) =>
+  result.value as { readonly page: { readonly url: string }; readonly text?: string };
+const urlOf = (result: BrowserToolResult) => answerOf(result).page.url;
+const buttonOf = (result: BrowserToolResult) => refOf(answerOf(result).text ?? "", /Buy/);
+
+beforeAll(async () => {
+  pages = createServer((request, response) => {
+    const { pathname, searchParams } = new URL(request.url ?? "/", SITE);
+    if (pathname === "/bought") clicks.push(searchParams.get("item") ?? "");
+    const item = pathname.slice(1);
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    response.end(
+      `<title>${item}</title><h1>${item}</h1><button onclick="fetch('/bought?item=${item}')">Buy</button>`,
+    );
+  });
+  await new Promise<void>((resolve) => pages.listen(0, "127.0.0.1", resolve));
+  const address = pages.address();
+  computer.pageProxy = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+}, CALL_MS);
+
+afterAll(async () => {
+  computer.pageProxy = null;
+  pages.closeAllConnections();
+  await new Promise<void>((resolve) => pages.close(() => resolve()));
+}, CALL_MS);
+
+beforeEach(() => {
+  thread = `two-jobs-${++conversation}`;
+  clicks.length = 0;
+  tools = newTools();
+});
+
+describe("[I-261223-xkg9] two jobs of one conversation in the browser Himawari shares by conversation", () => {
+  const open = (name: string) => ({ action: "open", url: `${SITE}/${name}` });
+
+  it(
+    "gives the later job its own tab, so the earlier one still clicks its own page",
+    async () => {
+      const earlier = job("earlier");
+      const later = job("later");
+      const button = buttonOf(await earlier.use(open("camera")));
+      await later.use(open("mail"));
+      expect(urlOf(await earlier.use({ action: "click", ref: button }))).toBe(`${SITE}/camera`);
+      await expect.poll(() => clicks).toEqual(["camera"]);
+      expect(urlOf(await later.use({ action: "read" }))).toBe(`${SITE}/mail`);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "continues in the page used last once both are done, and keeps one tab when jobs take turns",
+    async () => {
+      const first = job("first");
+      const second = job("second");
+      await first.use(open("camera"));
+      await second.use(open("mail"));
+      second.finish();
+      first.finish();
+      const third = job("third");
+      expect(urlOf(await third.use({ action: "read" }))).toBe(`${SITE}/mail`);
+      expect(await tools.shownSession(thread)).toBe(await newTools().shownSession(thread));
+    },
+    CALL_MS,
+  );
+
+  it(
+    "never lets a job that opened nothing act in the page of a job still running",
+    async () => {
+      const earlier = job("earlier");
+      const later = job("later");
+      await earlier.use(open("camera"));
+      await expect(later.use({ action: "read" })).rejects.toMatchObject({
+        code: "BROWSER_NO_PAGE",
+      });
+      earlier.finish();
+      expect(urlOf(await later.use({ action: "read" }))).toBe(`${SITE}/camera`);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "still knows whose page is whose after the service restarts",
+    async () => {
+      const earlier = job("earlier");
+      const later = job("later");
+      await earlier.use(open("camera"));
+      await later.use(open("mail"));
+      tools = newTools();
+      expect(urlOf(await earlier.use({ action: "read" }))).toBe(`${SITE}/camera`);
+      expect(urlOf(await later.use({ action: "read" }))).toBe(`${SITE}/mail`);
+    },
+    CALL_MS,
+  );
+});
+
+describe("[I-261223-xkg9] two jobs in the browser that keeps the owner signed in", () => {
+  const open = (name: string) => ({ action: "open", browser: "owner", url: `${SITE}/${name}` });
+  const act = (action: string, more: Record<string, unknown> = {}) => ({
+    action,
+    browser: "owner",
+    ...more,
+  });
+
+  it(
+    "tells the earlier job its page is gone instead of clicking the later one's, and lets it reopen",
+    async () => {
+      const earlier = job("earlier");
+      const later = job("later");
+      const button = buttonOf(await earlier.use(open("camera")));
+      await later.use(open("mail"));
+      await expect(earlier.use(act("click", { ref: button }))).rejects.toMatchObject({
+        code: "BROWSER_PAGE_TAKEN",
+      });
+      expect(clicks).toEqual([]);
+      expect(urlOf(await later.use(act("read")))).toBe(`${SITE}/mail`);
+      later.finish();
+      const click = act("click", { ref: button });
+      await expect(earlier.use(click)).rejects.toMatchObject({ code: "BROWSER_PAGE_TAKEN" });
+      tools = newTools();
+      await expect(earlier.use(click)).rejects.toMatchObject({ code: "BROWSER_PAGE_TAKEN" });
+      expect(clicks).toEqual([]);
+      const again = buttonOf(await earlier.use(open("camera")));
+      await earlier.use(act("click", { ref: again }));
+      await expect.poll(() => clicks).toEqual(["camera"]);
+      earlier.finish();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "checks again after the owner says yes, however long that took",
+    async () => {
+      const earlier = job("earlier");
+      const later = job("later");
+      const button = buttonOf(await earlier.use(open("camera")));
+      const clicking = earlier.use(act("click", { ref: button }), {
+        authorizeSites: async () => {
+          await later.use(open("mail"));
+        },
+      });
+      await expect(clicking).rejects.toMatchObject({ code: "BROWSER_PAGE_TAKEN" });
+      expect(clicks).toEqual([]);
+      earlier.finish();
+      later.finish();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "leaves the page alone while another job waits there for the owner to take over",
+    async () => {
+      const earlier = job("earlier");
+      const later = job("later");
+      await earlier.use(open("camera"));
+      await earlier.use(act("hand_over", { reason: "sign in" }), {
+        handOver: async () => {
+          await expect(later.use(open("mail"))).rejects.toMatchObject({
+            code: "BROWSER_USER_IN_CONTROL",
+          });
+          return "declined";
+        },
+      });
+      expect(urlOf(await later.use(open("mail")))).toBe(`${SITE}/mail`);
+      earlier.finish();
+      later.finish();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "goes on in the page of a finished job, also after the service restarts",
+    async () => {
+      const earlier = job("earlier");
+      await earlier.use(open("camera"));
+      earlier.finish();
+      tools = newTools();
+      const later = job("later");
+      expect(urlOf(await later.use(act("read")))).toBe(`${SITE}/camera`);
+      await expect(earlier.use(act("read"))).rejects.toMatchObject({ code: "BROWSER_PAGE_TAKEN" });
+      later.finish();
+    },
+    CALL_MS,
+  );
+});

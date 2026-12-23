@@ -514,6 +514,10 @@ async function act(request) {
     await guard("himawari-working");
     return stepImage(request, await result(request, true));
   }
+  if (typeof request.run === "string" && session.run !== null && session.run !== request.run) {
+    if (session.run !== request.follows) throw new BrowserError("BROWSER_PAGE_TAKEN");
+    session.run = request.run;
+  }
   if (session.stopped) throw new BrowserError("BROWSER_OWNER_STOPPED");
   if (!(await tabAlive())) throw new BrowserError("BROWSER_NO_PAGE");
   session.blocked = new Set();
