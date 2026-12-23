@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "47fe537dc39a"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrYAcfyDKiunQxzs3wnYiQqx"
+approved_at: "2026-12-23T09:05:32Z"
+approved_choice: "不做分身"
 implementation: in_progress
 supersedes: ""
 superseded_by: ""
@@ -29,7 +33,7 @@ verified_at: "f84bec09d539f99169fd4319a51e42651a2c751e"
 - [放弃的做法](#options)
 - [后果](#consequences)
 
-本文的“长活”指要做很多步、或者要等很久的事。“一轮”指 Himawari 从收到消息到说完话的一次运行。“让路”指正在做的那一轮转到后台自己接着做完，不再挡后面的事。“从空白开始的”指看不到主对话、只拿到一段任务说明的那一种，也就是现在的子线程。“分身”指带着主对话到这一刻的全部内容、另开一个在后台做的那一种，比过以后决定不做。
+本文的“长活”指要做很多步、或者要等很久的事。“一轮”指 Himawari 从收到消息到说完话的一次运行。“让路”指正在做的那一轮转到后台自己接着做完，不再挡后面的事。另开一个 AI 去做（英文叫 sub agent）有两种，差别在它开始时知道多少：“从空白开始的”看不到主对话，只拿到一段任务说明，也就是现在的子线程，照样留着；“分身”带着主对话到这一刻的全部内容，Claude Code 里叫 fork，比过以后决定不做。
 
 <a id="ask"></a>
 
