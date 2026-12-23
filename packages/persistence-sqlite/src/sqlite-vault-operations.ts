@@ -42,6 +42,7 @@ interface RequestRow {
   page_version: string | null;
   ephemeral_public_key: string;
   nonce: string;
+  new_login: string | null;
   status: VaultReleaseRequestRecord["status"];
   created_at: string;
   expires_at: string;
@@ -78,6 +79,10 @@ function requestRecord(row: RequestRow): VaultReleaseRequestRecord {
     pageVersion: row.page_version,
     ephemeralPublicKey: row.ephemeral_public_key,
     nonce: row.nonce,
+    newLogin:
+      row.new_login === null
+        ? null
+        : Object.freeze(JSON.parse(row.new_login) as VaultReleaseRequestRecord["newLogin"]),
     status: row.status,
     createdAt: row.created_at,
     expiresAt: row.expires_at,
@@ -253,8 +258,8 @@ export class SqliteVaultOperations {
       .prepare(
         `INSERT INTO vault_release_requests
            (id, owner_id, agent_id, run_id, purpose, item_ids, item_versions, origin, page_version,
-            ephemeral_public_key, nonce, status, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+            ephemeral_public_key, nonce, new_login, status, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
       )
       .run(
         input.id,
@@ -268,6 +273,7 @@ export class SqliteVaultOperations {
         input.pageVersion,
         input.ephemeralPublicKey,
         input.nonce,
+        input.newLogin === null ? null : JSON.stringify(input.newLogin),
         input.createdAt,
         input.expiresAt,
       );

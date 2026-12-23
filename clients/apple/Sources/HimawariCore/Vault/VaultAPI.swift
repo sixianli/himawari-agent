@@ -1,5 +1,11 @@
 import Foundation
 
+public struct VaultNewLogin: Codable, Sendable, Equatable {
+    public let name: String
+    public let username: String
+    public let maximumLength: Int?
+}
+
 public struct VaultPendingRequest: Codable, Sendable, Equatable, Identifiable {
     public let id: String
     public let nonce: String
@@ -11,6 +17,7 @@ public struct VaultPendingRequest: Codable, Sendable, Equatable, Identifiable {
     public let expiresAt: String
     public let createdAt: String
     public let purpose: String
+    public var newLogin: VaultNewLogin?
 }
 
 public struct VaultStoredItem: Codable, Sendable, Equatable, Identifiable {
@@ -80,8 +87,9 @@ public struct VaultApproval: Codable, Sendable, Equatable {
     public let ephemeralPublicKey: String
     public let expiresAt: String
     public let sealed: [VaultSealedRelease]
+    public let change: VaultChange?
 
-    public init(request: VaultPendingRequest, deviceId: String, sealed: [VaultSealedRelease]) {
+    public init(request: VaultPendingRequest, deviceId: String, sealed: [VaultSealedRelease], change: VaultChange? = nil) {
         requestId = request.id
         nonce = request.nonce
         self.deviceId = deviceId
@@ -92,10 +100,11 @@ public struct VaultApproval: Codable, Sendable, Equatable {
         ephemeralPublicKey = request.ephemeralPublicKey
         expiresAt = request.expiresAt
         self.sealed = sealed
+        self.change = change
     }
 
     private enum CodingKeys: String, CodingKey {
-        case requestId, nonce, deviceId, itemIds, itemVersions, origin, pageVersion, ephemeralPublicKey, expiresAt, sealed
+        case requestId, nonce, deviceId, itemIds, itemVersions, origin, pageVersion, ephemeralPublicKey, expiresAt, sealed, change
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -110,6 +119,7 @@ public struct VaultApproval: Codable, Sendable, Equatable {
         try container.encode(ephemeralPublicKey, forKey: .ephemeralPublicKey)
         try container.encode(expiresAt, forKey: .expiresAt)
         try container.encode(sealed, forKey: .sealed)
+        try container.encodeIfPresent(change, forKey: .change)
     }
 }
 

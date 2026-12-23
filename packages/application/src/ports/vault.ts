@@ -27,6 +27,7 @@ export const VAULT_LIMITS = Object.freeze({
   originsPerItem: 8,
   itemsPerRequest: 8,
   purposeCharacters: 300,
+  usernameCharacters: 254,
   ciphertextBytes: 8_192,
   usageListed: 50,
   totpCodes: 6,
@@ -67,6 +68,12 @@ export interface VaultManifestRecord extends VaultManifest {
   readonly updatedAt: string;
 }
 
+export interface VaultNewLogin {
+  readonly name: string;
+  readonly username: string;
+  readonly maximumLength: number | null;
+}
+
 export interface VaultReleaseRequestRecord extends VaultScope {
   readonly id: string;
   readonly runId: string | null;
@@ -77,6 +84,7 @@ export interface VaultReleaseRequestRecord extends VaultScope {
   readonly pageVersion: string | null;
   readonly ephemeralPublicKey: string;
   readonly nonce: string;
+  readonly newLogin: VaultNewLogin | null;
   readonly status: VaultRequestStatus;
   readonly createdAt: string;
   readonly expiresAt: string;
@@ -156,6 +164,7 @@ export interface VaultCryptoPort {
   createEphemeral(): Promise<VaultEphemeralKey>;
   decryptField(itemKey: Uint8Array, ciphertext: string, aad: Uint8Array): Uint8Array;
   randomToken(bytes: number): string;
+  digest(text: string, bytes: number): string;
 }
 
 export interface VaultCodeRequestRecord {
