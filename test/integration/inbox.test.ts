@@ -133,7 +133,6 @@ describe("inbox", () => {
         protector: adapters.payloadProtector,
         clock: { now: () => clock.value },
         delivery,
-        runTimeoutMs: 60_000,
         ...extra,
       });
     const rows = () => {
@@ -435,7 +434,7 @@ describe("inbox", () => {
     expect(rows()[0]).toMatchObject({ status: "failed" });
   });
 
-  it("does not take back a run that is still inside its time limit, even with a shorter stalled setting", async () => {
+  it("[ADR-0369] keeps an event this process is still working on, however long it takes, and still takes back one whose process died", async () => {
     const { register, store, payloads, protector, worker, clock, rows } = await fixture();
     const inbox = register(
       new ProductionInbox({
@@ -448,14 +447,91 @@ describe("inbox", () => {
       }),
     );
     await inbox.submit(mail("slow", { threadId: "thread-a" }));
-    const work = worker(inbox, recorder().delivery, { runTimeoutMs: 10 * 60_000 });
-    expect((await work.claim())?.entries.map((entry) => entry.sourceRef)).toEqual(["slow"]);
-    clock.value = "2026-11-24T00:05:00.000Z";
-    expect(await work.claim()).toBeUndefined();
-    expect(rows()[0]).toMatchObject({ status: "running", attempts: 1 });
-    clock.value = "2026-11-24T00:11:00.000Z";
-    expect((await work.claim())?.entries.map((entry) => entry.sourceRef)).toEqual(["slow"]);
-    expect(rows()[0]).toMatchObject({ status: "running", attempts: 2 });
+    await inbox.submit(mail("lost", { threadId: "thread-b" }));
+    let finish = () => {};
+    const working = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const work = worker(inbox, {
+      deliver: async () => {
+        await working;
+        return { status: "handled", outcome: "silent", reasonCode: "kept_silent", runId: null };
+      },
+    });
+    const slow = await work.claim();
+    expect(slow?.entries.map((entry) => entry.sourceRef)).toEqual(["slow"]);
+    const handled = work.handle(slow as never);
+    expect((await work.claim())?.entries.map((entry) => entry.sourceRef)).toEqual(["lost"]);
+    clock.value = "2026-11-24T05:00:00.000Z";
+    expect((await work.claim())?.entries.map((entry) => entry.sourceRef)).toEqual(["lost"]);
+    expect(rows()).toMatchObject([
+      { ref: "slow", status: "running", attempts: 1, failures: 0 },
+      { ref: "lost", status: "running", attempts: 2, failures: 1 },
+    ]);
+    finish();
+    expect(await handled).toMatchObject({ status: "done", result: "handled" });
+    expect(rows()[0]).toMatchObject({ status: "done", attempts: 1, failures: 0 });
+  });
+
+  it("[ADR-0369] hands an interrupted run's events back together, first and without newer ones, so they stay with that run", async () => {
+    const { make, worker, clock, rows } = await fixture();
+    const inbox = make();
+    await inbox.submit(mail("one", { threadId: "thread-a" }));
+    await inbox.submit(mail("two", { threadId: "thread-a" }));
+    const service = new AbortController();
+    const stuck: InboxDelivery = {
+      deliver: async ({ noteRun, signal }) => {
+        await noteRun("run:inbox:first");
+        await new Promise((_, reject) =>
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
+        );
+        throw new Error("unreachable");
+      },
+    };
+    const old = worker(inbox, stuck);
+    const handled = old.handle((await old.claim()) as never, service.signal);
+    await expect
+      .poll(() => rows().map((row) => row.runId))
+      .toEqual(["run:inbox:first", "run:inbox:first"]);
+    service.abort();
+    expect(await handled).toMatchObject({ status: "aborted" });
+    clock.value = "2026-11-24T00:00:01.000Z";
+    await inbox.submit(mail("three", { threadId: "thread-a" }));
+    const next = worker(inbox, recorder().delivery);
+    const claim = await next.claim();
+    expect(claim?.entries.map((entry) => [entry.sourceRef, entry.runId])).toEqual([
+      ["one", "run:inbox:first"],
+      ["two", "run:inbox:first"],
+    ]);
+    expect(rows().map((row) => row.failures)).toEqual([0, 0, 0]);
+  });
+
+  it("[ADR-0369] stays with the run it started when something else goes wrong while waiting for it", async () => {
+    const { make, worker, rows } = await fixture();
+    const inbox = make();
+    await inbox.submit(mail("hiccup"));
+    const work = worker(inbox, {
+      deliver: async ({ noteRun }) => {
+        await noteRun("run:inbox:first");
+        throw new Error("the store hiccuped");
+      },
+    });
+    expect(await work.handle((await work.claim()) as never)).toMatchObject({ result: "retry" });
+    expect(rows()[0]).toMatchObject({ status: "queued", runId: "run:inbox:first", failures: 1 });
+  });
+
+  it("REVERSE: an event whose run failed forgets that run, so its next try starts a new one", async () => {
+    const { make, worker, rows } = await fixture();
+    const inbox = make();
+    await inbox.submit(mail("again"));
+    const work = worker(inbox, {
+      deliver: async ({ noteRun }) => {
+        await noteRun("run:inbox:first");
+        return { status: "retry", reasonCode: "run_failed" };
+      },
+    });
+    expect(await work.handle((await work.claim()) as never)).toMatchObject({ result: "retry" });
+    expect(rows()[0]).toMatchObject({ status: "queued", runId: null, failures: 1 });
   });
 
   it("records a handled run whose result the store refuses as done, and never delivers it again", async () => {

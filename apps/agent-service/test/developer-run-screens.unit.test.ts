@@ -419,7 +419,7 @@ describe("[ADR-0327] developer run, step and text screens", () => {
         ["这一轮里前几步", "partial"],
       ]);
       expect(context.lines).toEqual([
-        { key: "超过这个数，先清掉较早的工具结果", value: "7.6 万" },
+        { key: "超过这个数，先清掉较早的工具结果", value: "3.8 万" },
         { key: "到这个数，自动压缩成摘要", value: "11.5 万" },
         { key: "这个对话上次压缩", value: "还没压缩过" },
       ]);
