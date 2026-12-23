@@ -6,6 +6,7 @@ import {
 } from "@himawari-agent/platform-node";
 import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
 import { describe, expect, it } from "vitest";
+import { clearEarlierThanTheLastBranch, replayRandomRounds } from "../fixtures/history-rounds.ts";
 
 const ownerId = createOwnerId("history-owner"),
   agentId = createAgentId("history-agent");
@@ -237,6 +238,26 @@ describe("protected runtime history", () => {
     expect(
       (await new RuntimeHistoryService(f.dependencies).load(head, "private")).messages,
     ).toEqual(next);
+  });
+
+  it("[I-261223-y4bh] reads back a history whose oldest message changed after two earlier rounds branched later", async () => {
+    const f = fixture();
+    await clearEarlierThanTheLastBranch(
+      () => new RuntimeHistoryService(f.dependencies),
+      [createRunId("history-odd"), createRunId("history-even")],
+    );
+  });
+
+  it("[I-261223-y4bh] reads back every round of random appends, clearings and compactions", async () => {
+    for (let seed = 1; seed <= 40; seed += 1) {
+      const f = fixture();
+      await replayRandomRounds(
+        () => new RuntimeHistoryService(f.dependencies),
+        [createRunId("history-odd"), createRunId("history-even")],
+        seed,
+        12,
+      );
+    }
   });
 
   it("starts a new segment after compaction and leaves the earlier history readable", async () => {

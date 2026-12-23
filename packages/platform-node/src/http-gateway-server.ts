@@ -44,6 +44,7 @@ import {
 } from "./device-browser-chrome.js";
 import { attachDeviceBrowserLive, type DeviceBrowserLiveOptions } from "./device-browser-live.js";
 import { type DeviceGatewayAuditFailure, DeviceGatewayError } from "./device-gateway.js";
+import type { DeviceProgramPort } from "./device-program.js";
 import { DevicePushError, type DevicePushPort } from "./device-push.js";
 import { DeviceSignatureError } from "./device-request-signature.js";
 import type { DeviceSignInService } from "./device-sign-in.js";
@@ -132,6 +133,7 @@ export interface HttpGatewayServerOptions {
     readonly openBrowserLive?: DeviceBrowserLiveOptions["open"];
     readonly openBrowserChrome?: DeviceBrowserChromeOptions["open"];
     readonly browser?: DeviceApiRouteOptions["browser"];
+    readonly program?: DeviceProgramPort;
     readonly chatAttachments?: DeviceApiRouteOptions["chatAttachments"];
     readonly chatFiles?: DeviceApiRouteOptions["chatFiles"];
     readonly chatModels?: DeviceApiRouteOptions["chatModels"];
@@ -640,7 +642,11 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
     const chromeTokens = options.devices.openBrowserChrome
       ? new DeviceBrowserChromeTokens()
       : undefined;
-    if (options.devices.openBrowserLive || options.devices.openBrowserChrome) {
+    if (
+      options.devices.openBrowserLive ||
+      options.devices.openBrowserChrome ||
+      options.devices.program
+    ) {
       app.server.on("upgrade", (request, socket) => {
         webSocketPaths.set(socket, (request.url ?? "").split("?")[0] as string);
         socket.once("close", () => webSocketPaths.delete(socket));
@@ -650,6 +656,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
         closing: handover.signal,
         devices: options.devices.service,
         ...(options.devices.openBrowserLive ? { open: options.devices.openBrowserLive } : {}),
+        ...(options.devices.program ? { program: options.devices.program } : {}),
         ...(options.devices.openBrowserChrome && chromeTokens
           ? { chrome: { tokens: chromeTokens, open: options.devices.openBrowserChrome } }
           : {}),
@@ -668,6 +675,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       ...(options.devices.holds ? { holds: options.devices.holds } : {}),
       ...(options.devices.vault ? { vault: options.devices.vault } : {}),
       ...(options.devices.browser ? { browser: options.devices.browser } : {}),
+      ...(options.devices.program ? { program: options.devices.program } : {}),
       ...(chromeTokens ? { chromeTokens } : {}),
       ...(options.devices.connections ? { connections: options.devices.connections } : {}),
       ...(options.devices.notifications ? { notifications: options.devices.notifications } : {}),
