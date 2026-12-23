@@ -724,6 +724,48 @@
       "said": "稍等我换只手拿",
       "alsoHeard": [],
       "before": []
+    },
+    {
+      "id": "work-23",
+      "said": "Remind me to return this on Friday",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "work-24",
+      "said": "この住所、メモしておいて",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "work-25",
+      "said": "Text Ken that this place is closed",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "work-26",
+      "said": "これ、買い物リストに入れといて",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "away-21",
+      "said": "Remind me to call mom tonight",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "not_about_picture"
+    },
+    {
+      "id": "away-22",
+      "said": "明日の予定、教えて",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "not_about_picture"
     }
   ]
 }
