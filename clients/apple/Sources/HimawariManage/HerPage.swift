@@ -162,10 +162,11 @@ public struct HerPage: View {
         highlightsDevice: String? = nil,
         opensMemoryBatch: [String]? = nil,
         opensDataExport: Bool = false,
+        opensDoneActions: Bool = false,
         tasks: (() -> AnyView)? = nil,
         messageOpener: DeveloperMessageOpener? = nil
     ) {
-        _path = State(initialValue: opensDevices ? [.devices] : opensDataExport ? [.yourData, .exportData] : opensMemoryBatch != nil ? [.memory] : [])
+        _path = State(initialValue: opensDevices ? [.devices] : opensDataExport ? [.yourData, .exportData] : opensMemoryBatch != nil ? [.memory] : opensDoneActions ? [.doneActions] : [])
         self.highlightsDevice = highlightsDevice
         self.opensDataExport = opensDataExport
         memoryOpening = opensMemoryBatch.map { .batch($0) }

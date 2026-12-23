@@ -1,8 +1,8 @@
+import { chmod, rename, rm } from "node:fs/promises";
 import {
   createServer,
   type IncomingHttpHeaders,
   type IncomingMessage,
-  type Server,
   type ServerResponse,
 } from "node:http";
 import { Readable } from "node:stream";
@@ -37,7 +37,8 @@ export type ProjectModelOutcome =
       readonly complete: boolean;
     }
   | { readonly kind: "refused"; readonly httpStatus: number }
-  | { readonly kind: "unknown" };
+  | { readonly kind: "unreached" }
+  | { readonly kind: "estimated"; readonly usage: ProjectModelUsage };
 
 export type ProjectModelAdmission =
   | {
@@ -45,6 +46,7 @@ export type ProjectModelAdmission =
       readonly model: string;
       readonly baseUrl: string;
       readonly secret: string;
+      readonly signal: AbortSignal;
       settle(outcome: ProjectModelOutcome): Promise<void>;
     }
   | {
@@ -66,9 +68,30 @@ const ENDPOINTS: Readonly<Record<string, ProjectModelEndpoint>> = Object.freeze(
   "/v1/messages": "messages",
   "/v1/chat/completions": "chat/completions",
 });
-const FORWARDED_REQUEST_HEADERS = ["accept", "anthropic-beta", "anthropic-version"] as const;
+const FORWARDED_REQUEST_HEADERS = [
+  "accept",
+  "anthropic-beta",
+  "anthropic-version",
+  "session_id",
+  "x-client-request-id",
+  "x-session-affinity",
+] as const;
+const SENT_BYTES_PER_TOKEN = 3;
+const STREAMED_BYTES_PER_TOKEN = 40;
 const FORWARDED_RESPONSE_HEADERS = ["content-type", "retry-after"] as const;
 const HIDDEN_KEY = "[key]";
+
+const streamedTokens = (bytes: number) => Math.ceil(bytes / STREAMED_BYTES_PER_TOKEN);
+
+const estimated = (sentBytes: number, answerBytes: number): ProjectModelOutcome => ({
+  kind: "estimated",
+  usage: {
+    inputTokens: Math.ceil(sentBytes / SENT_BYTES_PER_TOKEN),
+    outputTokens: streamedTokens(answerBytes),
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+  },
+});
 
 type Fields = Record<string, unknown>;
 
@@ -212,6 +235,8 @@ export function createProjectModelRelay(options: ProjectModelRelayOptions) {
     }
     const stopped = new AbortController();
     response.once("close", () => stopped.abort());
+    admission.signal.addEventListener("abort", () => stopped.abort(), { once: true });
+    if (admission.signal.aborted) stopped.abort();
     const sent: Fields =
       endpoint === "chat/completions" && body["stream"] === true
         ? {
@@ -223,12 +248,14 @@ export function createProjectModelRelay(options: ProjectModelRelayOptions) {
     const masked = exchange.wrapFetch(
       (input: string, init?: RequestInit): Promise<Response> => send(input, init),
     );
+    const requestText = JSON.stringify(sent);
+    const sentBytes = Buffer.byteLength(requestText);
     let upstream: Response;
     try {
       upstream = await masked(`${admission.baseUrl.replace(/\/$/u, "")}/${endpoint}`, {
         method: "POST",
         headers: upstreamHeaders(request.headers, endpoint, admission.secret),
-        body: JSON.stringify(sent),
+        body: requestText,
         redirect: "error",
         signal: stopped.signal,
       });
@@ -243,8 +270,8 @@ export function createProjectModelRelay(options: ProjectModelRelayOptions) {
           "请求里有遮不掉的密码或密钥，没有发给模型",
         );
       }
-      await settle({ kind: "unknown" });
-      failed(error);
+      await settle(stopped.signal.aborted ? estimated(sentBytes, 0) : { kind: "unreached" });
+      if (!stopped.signal.aborted) failed(error);
       return refuse(response, 502, "PROJECT_MODEL_UNREACHABLE", "连不上模型服务，稍后重试");
     }
     const headers: Record<string, string> = {};
@@ -258,7 +285,7 @@ export function createProjectModelRelay(options: ProjectModelRelayOptions) {
         HIDDEN_KEY,
       );
       await settle(
-        upstream.ok ? { kind: "unknown" } : { kind: "refused", httpStatus: upstream.status },
+        upstream.ok ? estimated(sentBytes, 0) : { kind: "refused", httpStatus: upstream.status },
       );
       response.writeHead(upstream.ok ? 502 : upstream.status, headers);
       response.end(detail);
@@ -273,12 +300,14 @@ export function createProjectModelRelay(options: ProjectModelRelayOptions) {
           ? new ProjectModelStreamRestorer(exchange)
           : "whole";
     const whole: Uint8Array[] = [];
+    let answerBytes = 0;
     let complete = false;
     try {
       for await (const chunk of Readable.fromWeb(
         upstream.body as NodeReadableStream<Uint8Array>,
       ) as AsyncIterable<Uint8Array>) {
         usage.push(chunk);
+        answerBytes += chunk.length;
         if (restorer === "whole") {
           whole.push(chunk);
           continue;
@@ -301,7 +330,15 @@ export function createProjectModelRelay(options: ProjectModelRelayOptions) {
       response.destroy();
     }
     const used = usage.finish();
-    await settle(used ? { kind: "used", usage: used, complete } : { kind: "unknown" });
+    if (!used) await settle(estimated(sentBytes, answerBytes));
+    else
+      await settle({
+        kind: "used",
+        usage: complete
+          ? used
+          : { ...used, outputTokens: Math.max(used.outputTokens, streamedTokens(answerBytes)) },
+        complete,
+      });
     if (restorer === "whole")
       response.end(restoreModelAnswer(Buffer.concat(whole).toString("utf8"), exchange));
     else response.end(restorer?.finish());
@@ -315,16 +352,27 @@ export function createProjectModelRelay(options: ProjectModelRelayOptions) {
   };
 }
 
-export function serveProjectModelRelay(
+export async function serveProjectModelRelay(
   options: ProjectModelRelayOptions,
   socketPath: string,
-): Promise<Server> {
+): Promise<{ close(): Promise<void> }> {
   const server = createServer(createProjectModelRelay(options));
-  return new Promise((resolve, reject) => {
+  const opening = `${socketPath}.${process.pid}`;
+  await rm(opening, { force: true });
+  await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(socketPath, () => {
+    server.listen(opening, () => {
       server.off("error", reject);
-      resolve(server);
+      resolve();
     });
   });
+  await chmod(opening, 0o600);
+  await rename(opening, socketPath);
+  return {
+    close: () =>
+      new Promise((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      }),
+  };
 }
