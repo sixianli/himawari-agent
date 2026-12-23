@@ -1630,6 +1630,56 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(purposes).toContain("compaction");
   });
 
+  it.each([
+    ["the owner answers back meanwhile", true],
+    ["REVERSE: nobody says anything", false],
+  ])(
+    "[ADR-0395] tidying the conversation after the answer never holds back a reply: %s",
+    async (_name, repliesMeanwhile) => {
+      let abandonTidying: (() => void) | null = null;
+      const seen: boolean[] = [];
+      class TidyingTools extends SearchTools {
+        followStepEnds() {
+          return {
+            take: async () => [],
+            answering: () => undefined,
+            tidying: (abandon: (() => void) | null) => {
+              abandonTidying = abandon;
+              seen.push(abandon !== null);
+            },
+            close: () => undefined,
+          };
+        }
+      }
+      const failures: string[] = [];
+      const { bodies, turnEvents } = await conversation(
+        [
+          { prompt: `第一问${"alpha bravo ".repeat(9000)}` },
+          { prompt: `第二问${"charlie delta ".repeat(8000)}` },
+        ],
+        (index, body) => {
+          PROMPT_TOKENS = index === 1 ? 90_000 : 30_000;
+          if (!body.includes("不要接着对话")) return { text: `回答${index}` };
+          if (repliesMeanwhile) abandonTidying?.();
+          return { text: "摘要：已聊过。" };
+        },
+        () => undefined,
+        {
+          promptBundles: new FrozenPromptBundles(),
+          tools: new TidyingTools(),
+          onModelStreamFailed: (_request, failure) => failures.push(failure.code),
+        },
+      );
+      expect(bodies.filter((body) => body.includes("不要接着对话"))).toHaveLength(1);
+      expect(seen).toEqual([true, false]);
+      expect(turnEvents[1]?.at(-1)).toMatchObject({ type: "runtime.completed" });
+      expect(turnEvents[1]?.some(({ type }) => type === "runtime.compaction_proposed")).toBe(
+        !repliesMeanwhile,
+      );
+      expect(failures).toEqual([]);
+    },
+  );
+
   it("[COMPACT-3] never runs a tool when the shared summary request comes back as a tool call, and reports the failed compaction", async () => {
     const executed: string[] = [];
     class CountingTools extends SearchTools {

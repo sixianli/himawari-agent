@@ -939,7 +939,6 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
           authority: () => ({ leaseId: authorityLease.leaseId, fencingToken: 1 }),
           clock: { now },
         }),
-        runSources,
         threadOf: async (runId) => (await runSources.read(runId as never))?.threadId,
         payloads,
         protector,
@@ -957,6 +956,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
       subthreads = opened;
       return {
         read: () => opened.backgroundWork(),
+        roundsInBackground: () => opened.roundsInBackground(),
         taskTree: (runId) => opened.taskTree(runId),
         rounds: (runIds) => opened.rounds(runIds),
       };

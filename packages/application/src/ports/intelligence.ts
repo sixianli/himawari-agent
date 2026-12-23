@@ -582,6 +582,7 @@ export interface RuntimeSteerNote {
 export interface RuntimeStepEnd {
   take(): Promise<readonly RuntimeSteerNote[]>;
   answering(now: boolean): void;
+  tidying(abandon: (() => void) | null): void;
   close(): void;
 }
 
@@ -592,6 +593,7 @@ export interface RuntimeWebHistory {
 
 export interface RuntimeToolPort {
   followStepEnds?(runId: RunId): RuntimeStepEnd;
+  carriedNotes?(runId: RunId): Promise<readonly RuntimeSteerNote[]>;
   subscribeSteer?(runId: RunId, listener: (note: RuntimeSteerNote) => boolean): () => void;
   subscribeBackground?(
     runId: RunId,

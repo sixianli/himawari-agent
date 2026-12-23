@@ -5718,6 +5718,7 @@ class StepEndRuntimeTools extends RecordingRuntimeTools {
       answering: (now: boolean) => {
         this.answering.push(now);
       },
+      tidying: () => undefined,
       close: () => {
         this.closed += 1;
       },
@@ -6082,6 +6083,118 @@ it.each([
     expect(messageText(model.observed.at(-1)).split("只要周六开门的")).toHaveLength(2);
   },
 );
+
+it.each([
+  ["only stored while the round waited", false],
+  ["heard before the round stopped", true],
+] as const)(
+  "[ADR-0395] a round going on again hears words passed on to it exactly once: %s",
+  async (_when, heardBefore) => {
+    const model = await createFauxModelFixture("改成下下周了", {
+      name: "restaurant_search",
+      id: "passed-on-call",
+      arguments: { query: "大阪酒店" },
+    });
+    const note = { ref: "owner-words-passed-on:job:m3", modelContent: "酒店改成下下周" };
+    const stored: RuntimeSteerNote[] = [];
+    const tools = Object.assign(new SteeringRuntimeTools(), {
+      carriedNotes: async () => stored,
+    });
+    let approved = false;
+    tools.execute.mockImplementation(async () =>
+      approved
+        ? {
+            outcome: "succeeded" as const,
+            resultRef: "payload-hotels",
+            errorCode: null,
+            externalActionId: null,
+            modelContent: "三家酒店",
+          }
+        : {
+            outcome: "awaiting_approval" as const,
+            approval: {
+              approvalRequestId: "approval:passed-on",
+              semanticSnapshotHash: "frozen:passed-on",
+              expiresAt: "2999-01-01T00:00:00Z",
+            },
+            resultRef: null,
+            errorCode: null,
+            externalActionId: null,
+            modelContent: "",
+          },
+    );
+    const saved: string[] = [];
+    const projection = new HistoryRecordingProjection({ ...DEFAULT_CONTEXT, history: [] });
+    const create = () =>
+      new PiAgentRuntimeAdapter({
+        timeZone: fixedTimeZone("UTC"),
+        egress: testModelEgress(),
+        projection,
+        tools,
+        models: model.models,
+        cwd: process.cwd(),
+        now: () => NOW,
+        admission: async (scope) => allowAdmission(scope),
+        logicalSlot: (_request, ordinal) => `passed-on:${ordinal}`,
+        continuations: {
+          save: async (_request, value) => {
+            if (heardBefore && saved.length === 0) tools.listener?.(note);
+            saved.push(JSON.stringify(value));
+            return `continuation:${saved.length - 1}`;
+          },
+          load: async (_request, ref) => JSON.parse(saved[Number(ref.split(":")[1])] ?? "null"),
+        },
+      });
+    const input = { ...request, modelRef: model.descriptor.ref };
+    const stopped = (await collect(create().run(input))).at(-1);
+    if (stopped?.type !== "runtime.suspended") throw new Error("Expected an approval wait");
+    stored.push(note);
+    approved = true;
+    const resumed = await collect(
+      create().run({ ...input, continuationRef: stopped.continuationRef }),
+    );
+    expect(resumed.at(-1)).toMatchObject({ type: "runtime.completed" });
+    expect(model.observed).toHaveLength(2);
+    expect(messageText(model.observed.at(-1)).split(note.modelContent)).toHaveLength(2);
+  },
+);
+
+it("[ADR-0395] a round started over after a crash hears the words stored for it, and the same words said live are not repeated", async () => {
+  const model = await createFauxModelFixture("改成下下周了", {
+    name: "restaurant_search",
+    id: "after-crash",
+    arguments: { query: "大阪酒店" },
+  });
+  const note = { ref: "owner-words-passed-on:job:m3", modelContent: "酒店改成下下周" };
+  const tools = Object.assign(new SteeringRuntimeTools(), { carriedNotes: async () => [note] });
+  const live: (boolean | undefined)[] = [];
+  tools.execute.mockImplementation(async () => {
+    live.push(tools.listener?.(note));
+    return {
+      outcome: "succeeded" as const,
+      resultRef: "payload-hotels",
+      errorCode: null,
+      externalActionId: null,
+      modelContent: "三家酒店",
+    };
+  });
+  const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
+    egress: testModelEgress(),
+    projection: new RecordingProjection(),
+    tools,
+    models: model.models,
+    cwd: process.cwd(),
+    now: () => NOW,
+    admission: async (scope) => allowAdmission(scope),
+    logicalSlot: (_request, ordinal) => `after-crash:${ordinal}`,
+  });
+  const events = await collect(adapter.run({ ...request, modelRef: model.descriptor.ref }));
+  expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
+  expect(live).toEqual([true]);
+  expect(model.observed).toHaveLength(2);
+  expect(messageText(model.observed.at(-1)).split(note.modelContent)).toHaveLength(2);
+});
 
 it("[ADR-0351] tells the next service's model that a background command was cut off by the handover", async () => {
   const model = await createFauxModelFixture(
