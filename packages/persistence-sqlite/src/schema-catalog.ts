@@ -1513,7 +1513,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "tool_call_observations",
     "RunObservationStorePort",
-    "one row per finished tool call: the tool name, whether it succeeded, failed, was never sent or ended unresolved, and how long it ran; no arguments or results",
+    "one row per finished tool call: the tool name, whether it succeeded, failed, was never sent or ended unresolved, the error code the tool returned, and how long it ran; no arguments or results",
     "metadata_only",
     "cascade with Owner or Agent deletion",
   ),

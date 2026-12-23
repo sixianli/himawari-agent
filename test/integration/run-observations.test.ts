@@ -61,6 +61,7 @@ async function service(options: { readonly observe: boolean }) {
         since: "2026-12-06T00:00:00.000Z",
         until: "2026-12-08T00:00:00.000Z",
         spendSince: "2026-12-06T00:00:00.000Z",
+        actionsSince: "2026-12-06T00:00:00.000Z",
       }),
     };
   } finally {

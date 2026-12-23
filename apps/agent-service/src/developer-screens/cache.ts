@@ -4,8 +4,6 @@ import type { DeveloperBlock, DeveloperRow } from "@himawari-agent/gateway-contr
 import {
   AVOIDABLE_KINDS,
   avoidableMicros,
-  keepaliveCalls,
-  keepaliveMicros,
   MISS_DETAILS,
   MISS_KINDS,
   MISS_TITLES,
@@ -19,26 +17,17 @@ import {
   cacheCalls,
   deployTicks,
   hitRate,
-  isChat,
+  keepaliveSpend,
   localDays,
-  runsIn,
   type ScreenContext,
 } from "./context.js";
 import { dollars, percent, row, stamp } from "./format.js";
-import {
-  contextBlock,
-  partName,
-  type RunScreenInput,
-  runTarget,
-  SECTIONS,
-  targetParts,
-  tokens,
-} from "./run.js";
+import { partName, runTarget, SECTIONS, targetParts, tokens } from "./run.js";
 import { noneRow } from "./runs.js";
+import { type Finding, thisRange, verdict } from "./say.js";
 
 const EXCERPT_BEFORE = 120;
 const EXCERPT_AFTER = 360;
-const BIGGEST_RUNS = 3;
 
 const MISS_CAUSES: Readonly<Record<CacheMissCause | "unknown", string>> = {
   model_changed: "和上一次不是同一个模型",
@@ -76,15 +65,6 @@ function sum(values: readonly number[]): number {
   return values.reduce((total, value) => total + value, 0);
 }
 
-function median(values: readonly number[]): number | null {
-  if (!values.length) return null;
-  const sorted = [...values].sort((left, right) => left - right);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2
-    ? (sorted[middle] ?? null)
-    : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
-}
-
 export function missCallIds(target: string | null): {
   readonly current: readonly [string, string] | null;
   readonly previous: readonly [string, string] | null;
@@ -109,25 +89,6 @@ export function firstDifference(
       return { index, previous: before, current: now };
   }
   return null;
-}
-
-function firstInputs(context: ScreenContext) {
-  const runs = new Map(runsIn(context).map((run) => [run.id, run]));
-  const first = new Map<string, { at: number; tokens: number }>();
-  for (const call of context.facts.calls) {
-    if (call.purpose !== "chat" || !runs.has(call.runId)) continue;
-    const at = Date.parse(call.occurredAt);
-    const seen = first.get(call.runId);
-    if (!seen || at < seen.at) first.set(call.runId, { at, tokens: call.inputTokens });
-  }
-  return [...first.entries()].flatMap(([runId, entry]) => {
-    const run = runs.get(runId);
-    return run ? [{ run, tokens: entry.tokens }] : [];
-  });
-}
-
-export function firstInputMedian(context: ScreenContext): number | null {
-  return median(firstInputs(context).map((entry) => entry.tokens));
 }
 
 function retentionText(ms: number): string {
@@ -169,6 +130,54 @@ function callCount(shares: readonly MissShare[]): number {
   return new Set(shares.map((share) => share.call.invocationId)).size;
 }
 
+export function cacheFinding(context: ScreenContext): Finding {
+  const calls = cacheCalls(context);
+  const { minimumRounds } = context.judgement;
+  const hit = hitRate(calls);
+  if (calls.length < minimumRounds || hit === null)
+    return {
+      judgement: "unsure",
+      title: `还看不出来：${thisRange(context)}只问了模型 ${calls.length} 次`,
+      detail: `满 ${minimumRounds} 次才判好坏`,
+      issues: [],
+    };
+  const floor = context.cacheAlert.floorPermille / 1000;
+  const shares = missShares(context);
+  const avoidable = avoidableMicros(shares);
+  const biggest = AVOIDABLE_KINDS.map((kind) => ({
+    kind,
+    micros: sum(shares.filter((share) => share.kind === kind).map((share) => share.micros)),
+  })).sort((left, right) => right.micros - left.micros)[0];
+  const reason =
+    biggest && biggest.micros > 0
+      ? `最大的一头：${MISS_TITLES[biggest.kind]}，${dollars(biggest.micros)}`
+      : null;
+  if (hit >= floor && avoidable === 0)
+    return {
+      judgement: "good",
+      title: `命中 ${percent(hit)}，没有可以避免的重算`,
+      detail: `底线 ${percent(floor)}`,
+      issues: [],
+    };
+  return {
+    judgement: "bad",
+    title:
+      hit < floor
+        ? `命中 ${percent(hit)}，没到底线 ${percent(floor)}`
+        : `命中 ${percent(hit)}，仍有 ${dollars(avoidable)} 可以避免`,
+    detail: reason,
+    issues: [
+      {
+        level: "bad",
+        title: "以前的内容老在重算",
+        value: hit < floor ? percent(hit) : dollars(avoidable),
+        detail: hit < floor ? `缓存命中，底线 ${percent(floor)}` : "可以避免的重算",
+        open: { screen: "cache", target: null },
+      },
+    ],
+  };
+}
+
 export function cacheScreen(context: ScreenContext): DeveloperBlock[] {
   const calls = cacheCalls(context);
   const shares = missShares(context);
@@ -176,10 +185,10 @@ export function cacheScreen(context: ScreenContext): DeveloperBlock[] {
   const hit = hitRate(calls);
   const floor = context.cacheAlert.floorPermille / 1000;
   const days = localDays(context.from, context.to, context.timeZone);
-  const first = firstInputMedian(context);
-  const keepalive = keepaliveCalls(context);
+  const keepalive = keepaliveSpend(context, context.from, context.to);
   const retention = retentionRows(context);
   return [
+    verdict(cacheFinding(context)),
     {
       kind: "headline",
       items: [
@@ -245,22 +254,12 @@ export function cacheScreen(context: ScreenContext): DeveloperBlock[] {
               row({
                 title: "两轮之间续缓存",
                 detail: `${keepalive.length} 次 · 每次读一遍、只要 1 个 token 的回答`,
-                value: dollars(keepaliveMicros(keepalive)),
+                value: dollars(sum(keepalive.map((spend) => spend.costMicros))),
               }),
             ],
           },
         ]
       : []),
-    {
-      kind: "card",
-      rows: [
-        row({
-          title: "发给模型的内容装了什么",
-          value: first === null ? "—" : tokens(Math.round(first)),
-          open: { screen: "context", target: null },
-        }),
-      ],
-    },
   ];
 }
 
@@ -515,84 +514,4 @@ export function missCallScreen(
     },
   ];
   return blocks;
-}
-
-export function contextScreen(context: ScreenContext): DeveloperBlock[] {
-  const entries = firstInputs(context);
-  const values = entries.map((entry) => entry.tokens);
-  const middle = median(values);
-  const biggest = [...entries]
-    .sort((left, right) => right.tokens - left.tokens)
-    .slice(0, BIGGEST_RUNS);
-  const days = localDays(context.from, context.to, context.timeZone);
-  const daily = days.map((day) => ({
-    t: Math.min(Math.max((day.start + day.end) / 2, context.from), context.to),
-    v: median(
-      entries
-        .filter((entry) => {
-          const at = Date.parse(entry.run.createdAt);
-          return at >= day.start && at < day.end;
-        })
-        .map((entry) => entry.tokens),
-    ),
-  }));
-  const input: RunScreenInput | null = context.run;
-  const span = input?.view.spans.find((entry) => entry.chatNumber === 1) ?? null;
-  const highest = Math.max(0, ...values);
-  return [
-    {
-      kind: "headline",
-      items: [
-        {
-          value: middle === null ? "—" : tokens(Math.round(middle)),
-          valueTone: "ink",
-          label: "每轮开头发给模型的 token",
-          sub: values.length ? `最大一轮 ${tokens(highest)}` : null,
-          subTone: "sub",
-        },
-      ],
-    },
-    {
-      kind: "timeline",
-      title: null,
-      header: null,
-      from: context.from,
-      to: context.to,
-      points: daily,
-      dots: true,
-      minimum: 0,
-      maximum: Math.max(1, highest),
-      target: null,
-      redBelow: null,
-      redAbove: null,
-      format: "tokens",
-      deploys: deployTicks(context),
-    },
-    ...(input && span
-      ? [
-          { kind: "section" as const, title: "最近一轮开头的上下文占用" },
-          ...contextBlock(input, span, context.timeZone),
-        ]
-      : []),
-    { kind: "section", title: "最大的几轮" },
-    {
-      kind: "card",
-      rows: biggest.length
-        ? biggest.map((entry) =>
-            row({
-              title: `${stamp(Date.parse(entry.run.createdAt), context.timeZone)} ${isChat(entry.run) ? "对话" : "收件箱"}`,
-              value: tokens(entry.tokens),
-              open: { screen: "run", target: entry.run.id },
-            }),
-          )
-        : [noneRow()],
-    },
-  ];
-}
-
-export function latestRunId(context: ScreenContext): string | null {
-  const entries = firstInputs(context).sort((left, right) =>
-    right.run.createdAt.localeCompare(left.run.createdAt),
-  );
-  return entries[0]?.run.id ?? null;
 }

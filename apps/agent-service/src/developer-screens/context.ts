@@ -1,22 +1,31 @@
-import type { CacheAlertConfiguration } from "@himawari-agent/application";
+import type {
+  CacheAlertConfiguration,
+  DeveloperJudgementConfiguration,
+} from "@himawari-agent/application";
 import type {
   DeveloperCallFact,
   DeveloperFacts,
   DeveloperMachine,
   DeveloperRunFact,
+  DeveloperSpendFact,
 } from "@himawari-agent/application/developer-metrics";
+import { CACHE_KEEPALIVE_SPEND } from "@himawari-agent/application/developer-metrics";
 import type { MissCallInput } from "./cache.js";
 import type { FrameResolver } from "./call-stack.js";
 import type { EvalRound } from "./eval-rounds.js";
 import { localParts } from "./format.js";
+import type { Tally } from "./judge.js";
 import { commitOfRelease, type ReleaseHistory } from "./release-history.js";
 import type { RunScreenInput } from "./run.js";
 
-export const FIRST_TEXT_TARGET_MS = 10_000;
-export const FIRST_TEXT_TARGET_SHARE = 0.9;
 export const MODEL_ERROR_RATE_RED = 0.05;
 const MODEL_ERRORS = new Set(["provider_unresolved", "transport_unresolved"]);
 const DAY_STEP_MS = 15 * 60_000;
+
+export interface ToolErrorText {
+  readonly line: string | null;
+  readonly step: number | null;
+}
 
 export interface ScreenContext {
   readonly now: number;
@@ -24,6 +33,12 @@ export interface ScreenContext {
   readonly to: number;
   readonly timeZone: string;
   readonly facts: DeveloperFacts;
+  readonly earlier: DeveloperFacts | null;
+  readonly judgement: DeveloperJudgementConfiguration;
+  readonly actionsFrom: number;
+  readonly errandName: (capabilityRef: string) => string | null;
+  readonly toolName: (tool: string) => string;
+  readonly briefs: ReadonlyMap<string, string>;
   readonly history: ReleaseHistory;
   readonly cacheAlert: CacheAlertConfiguration;
   readonly dailyBudgetMicros: number;
@@ -32,6 +47,7 @@ export interface ScreenContext {
   readonly resolveFrame: FrameResolver;
   readonly run: RunScreenInput | null;
   readonly missCall: MissCallInput | null;
+  readonly toolErrors: ReadonlyMap<string, ToolErrorText>;
   readonly evalRounds: readonly EvalRound[];
   readonly machine: DeveloperMachine | null;
 }
@@ -75,25 +91,46 @@ export function firstTextMs(run: DeveloperRunFact): number | null {
   return run.firstTextAt === null ? null : Date.parse(run.firstTextAt) - Date.parse(run.createdAt);
 }
 
-export function recordedSince(
-  runs: readonly DeveloperRunFact[],
-  start: string | null,
-): DeveloperRunFact[] {
-  return start === null ? [] : runs.filter((run) => run.createdAt >= start);
-}
-
 export function isHalted(run: DeveloperRunFact): boolean {
-  return run.status === "cancelled" || run.stopped || run.denied > 0;
+  return run.stopped || run.denied > 0 || (isChat(run) && run.status === "cancelled");
 }
 
-export function fastShare(runs: readonly DeveloperRunFact[]): number | null {
+export function usedTools(run: DeveloperRunFact): boolean {
+  return run.toolCalls > 0;
+}
+
+export function fastTally(context: ScreenContext, runs: readonly DeveloperRunFact[]): Tally {
   const timed = runs
     .filter(isChat)
     .map(firstTextMs)
     .filter((ms): ms is number => ms !== null);
-  return timed.length
-    ? timed.filter((ms) => ms <= FIRST_TEXT_TARGET_MS).length / timed.length
+  const limit = context.judgement.fastAnswerSeconds * 1000;
+  return { hits: timed.filter((ms) => ms <= limit).length, total: timed.length };
+}
+
+export function earlierContext(context: ScreenContext): ScreenContext | null {
+  return context.earlier
+    ? {
+        ...context,
+        from: context.from - (context.to - context.from),
+        to: context.from,
+        facts: context.earlier,
+        earlier: null,
+      }
     : null;
+}
+
+export function runsAcross(context: ScreenContext): DeveloperRunFact[] {
+  const before = earlierContext(context);
+  return [...(before ? runsIn(before) : []), ...runsIn(context)];
+}
+
+export function confirmedCosts(context: ScreenContext): Map<string, number> {
+  const costs = new Map<string, number>();
+  for (const spend of context.facts.spend)
+    if (spend.confirmed && spend.runId !== null)
+      costs.set(spend.runId, (costs.get(spend.runId) ?? 0) + spend.costMicros);
+  return costs;
 }
 
 export interface CacheCall extends DeveloperCallFact {
@@ -160,9 +197,19 @@ export function deployTicks(context: ScreenContext): number[] {
     .filter((at) => at >= context.from && at <= context.to);
 }
 
+export function keepaliveSpend(
+  context: ScreenContext,
+  from: number,
+  to: number,
+): readonly DeveloperSpendFact[] {
+  return context.facts.spend.filter(
+    (spend) => spend.source === CACHE_KEEPALIVE_SPEND && within(spend.at, from, to),
+  );
+}
+
 export function spendIn(context: ScreenContext, from: number, to: number): number {
   return context.facts.spend
-    .filter((spend) => within(spend.at, from, to))
+    .filter((spend) => spend.confirmed && within(spend.at, from, to))
     .reduce((sum, spend) => sum + spend.costMicros, 0);
 }
 

@@ -178,7 +178,8 @@ public struct HerSectionView: View {
             DeveloperPage(
                 store: workspace.developer,
                 showsStatus: true,
-                messageOpener: messageOpener)
+                messageOpener: messageOpener,
+                push: { path.append(.developerScreen($0)) })
         }
     }
 
@@ -218,7 +219,7 @@ public struct HerSectionView: View {
         case .changelog:
             ChangelogPage()
         case .developerScreen(let route):
-            DeveloperPage(store: workspace.developer, route: route, messageOpener: messageOpener)
+            DeveloperPage(store: workspace.developer, route: route, messageOpener: messageOpener) { path.append(.developerScreen($0)) }
         default:
             EmptyView()
         }

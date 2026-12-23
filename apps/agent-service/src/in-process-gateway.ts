@@ -2,16 +2,16 @@ import type {
   AgentGatewayPort,
   AgentGatewayV2Port,
   GatewayAuthenticationContext,
-  GatewayV2StreamItem,
   GatewayRequestMessage,
   GatewayRequestResult,
+  GatewayV2StreamItem,
 } from "@himawari-agent/application";
 import {
   type EventSubscription,
-  type StreamEvent,
+  type GatewayV2Snapshot,
   gatewayMessageSchema,
   gatewayV2MessageSchema,
-  type GatewayV2Snapshot,
+  type StreamEvent,
 } from "@himawari-agent/gateway-contracts";
 
 export interface GatewayAuthenticatorPort {
