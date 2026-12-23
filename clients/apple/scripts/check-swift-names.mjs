@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -550,6 +551,60 @@ function missingMembers({ file, code }, types) {
   return problems;
 }
 
+const NAMES_A_TYPE =
+  /\b(?:struct|class|actor|enum|protocol|typealias|associatedtype|macro|precedencegroup|import|let|var|func|case)\s+`?([A-Z]\w*)/gu;
+const GENERIC_NAMES =
+  /\b(?:(?:struct|class|actor|enum|protocol|typealias|func)\s+`?[^\s<({]+|init[?!]?|subscript)\s*<([^>({]*)>/gu;
+const USES_A_TYPE = /(?<![\w$.`#\\])([A-Z]\w*)/gu;
+const DECLARED_AT_TOP_LEVEL =
+  /^\+(?:(?:@\w+(?:\([^)]*\))?|public|private|fileprivate|internal|package|final|indirect|open|nonisolated)\s+)*(?:struct|class|actor|enum|protocol|typealias)\s+([A-Z]\w*)/gmu;
+
+const APPLE_TYPES_WE_ONCE_NAMED_OURS_AFTER = ["Layout"];
+
+function typesGone(files, onceDeclared) {
+  const gone = new Set(onceDeclared);
+  for (const name of APPLE_TYPES_WE_ONCE_NAMED_OURS_AFTER) gone.delete(name);
+  for (const { code } of files) {
+    for (const [, name] of code.matchAll(NAMES_A_TYPE)) gone.delete(name);
+    for (const [, list] of code.matchAll(GENERIC_NAMES))
+      for (const name of list.match(/\w+/gu) ?? []) gone.delete(name);
+  }
+  if (gone.size === 0) return [];
+  return files.flatMap(({ file, code }) =>
+    [...code.matchAll(USES_A_TYPE)]
+      .filter(([, name]) => gone.has(name))
+      .map(({ index, 1: text }) => ({
+        file,
+        line: code.slice(0, index).split("\n").length,
+        kind: "gone",
+        text,
+      })),
+  );
+}
+
+export function topLevelTypesInHistory(root = appleRoot, revision = "HEAD") {
+  const changes = execFileSync(
+    "git",
+    [
+      "-C",
+      root,
+      "log",
+      "--format=",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--no-renames",
+      "--no-merges",
+      "--patch",
+      "--unified=0",
+      revision,
+      "--",
+      ...DIRECTORIES,
+    ],
+    { encoding: "utf8", maxBuffer: 1024 * 1024 * 1024 },
+  );
+  return new Set([...changes.matchAll(DECLARED_AT_TOP_LEVEL)].map(([, name]) => name));
+}
+
 function problemsIn(files) {
   const types = describe(files);
   const parts = [...types.values()].flat();
@@ -575,9 +630,14 @@ function problemsIn(files) {
   );
 }
 
-export function findSwiftNameProblems(sources) {
+export function findSwiftNameProblems(sources, { onceDeclared = [] } = {}) {
   const read = sources.map(({ file, source }) => ({ file, code: codeOnly(source) }));
-  const found = new Map();
+  const found = new Map(
+    typesGone(read, onceDeclared).map((problem) => [
+      `${problem.file}:${problem.line} ${problem.text}`,
+      problem,
+    ]),
+  );
   for (const platform of PLATFORMS) {
     for (const problem of problemsIn(
       read.map(({ file, code }) => ({ file, code: codeOn(platform, code) })),
@@ -598,22 +658,24 @@ export function appleSources(root = appleRoot) {
 const WHAT_IT_MEANS = {
   call: "这样的参数和它现在的声明对不上（多传、少传或改了名）",
   member: "这个类型里现在没有这个名字",
+  gone: "这个类型以前在这里声明过，现在没有一处声明它（多半是搬家时只删没带走，或被别的 PR 删了；要是苹果也有同名的类型、这里用的是苹果的，把名字加进 APPLE_TYPES_WE_ONCE_NAMED_OURS_AFTER）",
   scope: "这个名字在这个类型里看不见（可能挪走了，或属于另一个类型）",
 };
 
 function main(root) {
   const sources = appleSources(root);
-  const problems = findSwiftNameProblems(sources);
+  const onceDeclared = topLevelTypesInHistory(root);
+  const problems = findSwiftNameProblems(sources, { onceDeclared });
   for (const { file, line, kind, text } of problems)
     console.error(
       `SWIFT_NAMES_${kind.toUpperCase()} ${file}:${line} ${text} ${WHAT_IT_MEANS[kind]}`,
     );
   if (problems.length > 0)
     console.error(
-      "SWIFT_NAMES_HELP 苹果代码在 Mac 上一定编不过。常见原因是合进来的另一个 PR 改了声明，git 不报冲突（事故 I-112）；照现在的声明改用的地方",
+      "SWIFT_NAMES_HELP 苹果代码在 Mac 上一定编不过。常见原因是合进来的另一个 PR 改了声明，git 不报冲突，或者搬家时删了旧的、没带到新文件（事故 I-112）；照现在的声明改用的地方",
     );
   console.log(
-    `SWIFT_NAMES ${problems.length === 0 ? "passed" : "failed"} files=${sources.length} errors=${problems.length}`,
+    `SWIFT_NAMES ${problems.length === 0 ? "passed" : "failed"} files=${sources.length} once-declared=${onceDeclared.size} errors=${problems.length}`,
   );
   if (problems.length > 0) process.exitCode = 1;
 }

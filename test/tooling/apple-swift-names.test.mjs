@@ -1,13 +1,22 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import {
   appleSources,
   findSwiftNameProblems,
 } from "../../clients/apple/scripts/check-swift-names.mjs";
 
-const found = (sources) =>
-  findSwiftNameProblems(Object.entries(sources).map(([file, source]) => ({ file, source }))).map(
-    ({ file, line, kind, text }) => `${kind} ${file}:${line} ${text}`,
-  );
+const script = fileURLToPath(
+  new URL("../../clients/apple/scripts/check-swift-names.mjs", import.meta.url),
+);
+const found = (sources, history) =>
+  findSwiftNameProblems(
+    Object.entries(sources).map(([file, source]) => ({ file, source })),
+    history,
+  ).map(({ file, line, kind, text }) => `${kind} ${file}:${line} ${text}`);
 
 const settingsPage = (parameter) => `
 struct SettingsPage<Content: View>: View {
@@ -101,6 +110,56 @@ it("fails a call that leaves out a parameter without a default, and a name its t
     "call Sources/HimawariManage/A.swift:6 Card(title:)",
     "member Sources/HimawariManage/A.swift:6 M.exportTitle",
   ]);
+});
+
+const chartFile = (declaration) =>
+  `struct Scatter: View {\n    var body: some View { Chart {}.modifier(DeveloperChartPick { _ in }) }\n}\n${declaration}`;
+const chartPick =
+  "struct DeveloperChartPick: ViewModifier {\n    let act: (CGPoint) -> Void\n    func body(content: Content) -> some View { content }\n}\n";
+
+it("fails the 2026-12-23 commit that moved a chart to a new file and left the type it needs deleted", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "swift-names-"));
+  const git = (...args) =>
+    execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", ...args]);
+  const write = (file, source) => writeFileSync(path.join(root, file), source);
+  const check = () => {
+    const { status, stdout, stderr } = spawnSync("node", [script, root], { encoding: "utf8" });
+    return { status, stdout, reported: stderr.match(/^SWIFT_NAMES_GONE \S+ \S+/gmu) };
+  };
+  try {
+    for (const directory of ["Sources", "App", "Tests"]) mkdirSync(path.join(root, directory));
+    git("init", "--quiet");
+    write("Sources/DeveloperPage.swift", chartFile(chartPick));
+    git("add", ".");
+    git("commit", "--quiet", "--message", "one");
+    expect(check()).toMatchObject({ status: 0, reported: null });
+
+    rmSync(path.join(root, "Sources/DeveloperPage.swift"));
+    write("Sources/DeveloperSummaries.swift", chartFile(""));
+    git("add", ".");
+    git("commit", "--quiet", "--message", "two");
+    expect(check()).toMatchObject({
+      status: 1,
+      reported: ["SWIFT_NAMES_GONE Sources/DeveloperSummaries.swift:2 DeveloperChartPick"],
+    });
+
+    write("Sources/DeveloperSummaries.swift", chartFile(chartPick));
+    expect(check()).toMatchObject({ status: 0, reported: null });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("leaves a type alone when it is Apple's, declared somewhere else now, or only a generic name", () => {
+  const source =
+    "struct Card<Header: View>: Layout {\n    let header: Header\n    let kind: Kind\n    let gap: Spacing\n    var body: some View { Text(verbatim: name) }\n}\n";
+  const elsewhere = "enum Mode {\n    enum Kind { case a }\n    typealias Spacing = CGFloat\n}\n";
+  expect(
+    found(
+      { "Sources/HimawariManage/A.swift": source, "Sources/HimawariManage/B.swift": elsewhere },
+      { onceDeclared: ["Layout", "Kind", "Spacing", "Header"] },
+    ),
+  ).toEqual([]);
 });
 
 it("accepts the ways the App really writes calls, bindings and platform-only code", () => {
