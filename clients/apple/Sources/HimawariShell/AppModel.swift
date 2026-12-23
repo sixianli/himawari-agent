@@ -320,6 +320,11 @@ public final class AppModel {
         self.store = store
     }
 
+    public func useDemoChat(_ chat: ChatStore, actions: DeviceActionsModel) {
+        self.chat = chat
+        self.actions = actions
+    }
+
     func useDemoSenses(_ senses: SensesModel, chat: ChatStore) {
         Self.connectRounds(senses, to: chat)
         self.senses = senses
