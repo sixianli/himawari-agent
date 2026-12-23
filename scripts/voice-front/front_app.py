@@ -215,6 +215,9 @@ class Front:
 
     @modal.enter(snap=False)
     def wake(self):
+        from line import Stay
+
+        self.stay = Stay(MACHINE["unwantedSeconds"], modal.experimental.stop_fetching_inputs)
         if self.failure:
             return
         try:
@@ -258,6 +261,9 @@ class Front:
 
     @modal.method()
     def serve(self, url, ticket):
+        self.stay.carry(lambda: self.carry(url, ticket))
+
+    def carry(self, url, ticket):
         import asyncio
 
         from line import carry_call

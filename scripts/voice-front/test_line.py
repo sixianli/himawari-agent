@@ -1,15 +1,16 @@
 import asyncio
 import json
 import sys
+import threading
 import unittest
 from pathlib import Path
 
 from websockets.asyncio.server import serve
-from websockets.exceptions import ConnectionClosed
+from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from line import carry_call
+from line import Stay, carry_call
 
 MACHINE = {"gpu": "L40S", "cpu": 4, "memoryMiB": 32768, "regionMultiplier": 1.15, "idleSeconds": 120}
 START = {"type": "session.start", "voice": "serena"}
@@ -115,6 +116,42 @@ class CarryCall(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaisesRegex(RuntimeError, "session.end"):
             await self.call(talk)
+
+    async def test_fails_when_the_server_no_longer_wants_this_machine(self):
+        async def not_wanted(connection, request):
+            return connection.respond(401, "")
+
+        async def talk(socket):
+            self.fail("the call went through")
+
+        async with serve(talk, "127.0.0.1", 0, process_request=not_wanted) as server:
+            with self.assertRaisesRegex(InvalidStatus, "401"):
+                await carry_call(f"{address(server)}/front", "ticket-1", "ws://x", MACHINE, 5)
+
+
+class StayForTheNextCall(unittest.TestCase):
+    def setUp(self):
+        self.left = threading.Event()
+        self.stay = Stay(0.2, self.left.set)
+
+    def turned_away(self):
+        raise ConnectionError("not wanted")
+
+    def test_a_machine_nobody_wanted_leaves_soon(self):
+        with self.assertRaisesRegex(ConnectionError, "not wanted"):
+            self.stay.carry(self.turned_away)
+        self.assertFalse(self.left.is_set())
+        self.assertTrue(self.left.wait(2))
+
+    def test_a_call_that_comes_right_after_keeps_the_machine(self):
+        with self.assertRaises(ConnectionError):
+            self.stay.carry(self.turned_away)
+        self.stay.carry(lambda: None)
+        self.assertFalse(self.left.wait(0.6))
+
+    def test_a_call_that_went_well_leaves_the_machine_ready_for_the_next(self):
+        self.stay.carry(lambda: None)
+        self.assertFalse(self.left.wait(0.6))
 
 
 if __name__ == "__main__":

@@ -101,6 +101,7 @@ export async function voiceCallServer(
     readonly before?: (attempt: number, className: string) => Promise<void>;
     readonly classNames?: readonly string[];
     readonly preferFirstSeconds?: number;
+    readonly startupSeconds?: number;
     readonly handOver?: (said: string) => boolean;
     readonly frontWaitSeconds?: number;
     readonly port?: number;
@@ -139,6 +140,7 @@ export async function voiceCallServer(
               app: "himawari-voice-front",
               classNames: options.classNames ?? ["VoiceFront"],
               preferFirstSeconds: options.preferFirstSeconds ?? 0,
+              startupSeconds: options.startupSeconds ?? 1800,
               method: "serve",
               secretRef: "voice-front",
             },

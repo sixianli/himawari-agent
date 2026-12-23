@@ -69,7 +69,7 @@ verified_at: "7b00f4c11"
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 已做 | `scripts/voice-front/front.json` 列着亚洲和远处两种显卡，`scripts/voice-front/front_app.py` 各租一台；`scripts/voice-front/test_voice_front.py`「test_only_the_first_place_is_near_and_the_other_may_go_far」 |  |
-| 2 | 已做 | `test/integration/device-voice-call.test.ts`「[ADR-0404] a near graphics card and a far one」五条：先等亚洲、到时用远处、亚洲开不了就不等、远处先走了还能用亚洲、挂断时两台都关 |  |
+| 2 | 已做 | `test/integration/device-voice-call.test.ts`「[ADR-0404] a near graphics card and a far one」七条：先等亚洲、到时用远处、亚洲开不了就不等、远处先走了还能用亚洲、挂断时两台都不留、没人要的那台开完自己走、一直开不起来才掐断 |  |
 | 3 | 没做 | 12-24 15:00～19:00 量，由语音线程做 | 2027-01-06 |
 | 4 | 没做 | 量完记下实际用了多少，由语音线程做 | 2027-01-06 |
 | 5 | 没做 | 看第 3 条的结果，由语音线程做 | 2027-01-06 |

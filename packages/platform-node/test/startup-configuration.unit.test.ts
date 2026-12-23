@@ -450,6 +450,7 @@ describe("strict product configuration", () => {
         app: "himawari-voice-front",
         classNames: ["VoiceFront", "VoiceFrontFar"],
         preferFirstSeconds: 12,
+        startupSeconds: 1800,
         method: "serve",
         secretRef: "voice-front",
       },

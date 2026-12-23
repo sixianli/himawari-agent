@@ -201,7 +201,7 @@ describe("a voice call over the real device server", () => {
     expect(s.failures).toContain("front: Error: no graphics card today");
   }, 30_000);
 
-  it("[ADR-0393] starts two graphics cards, talks through the one that answers first and closes the other at once", async () => {
+  it("[ADR-0393] starts two graphics cards, talks through the one that answers first and turns the other away", async () => {
     let letSlowOneIn: () => void = () => undefined;
     const slow = new Promise<void>((resolve) => {
       letSlowOneIn = resolve;
@@ -216,11 +216,11 @@ describe("a voice call over the real device server", () => {
     expect(s.host.tickets).toHaveLength(2);
     expect(s.host.stops).toBe(0);
     letSlowOneIn();
-    await until("the slower card to be stopped", () => s.host.stops === 1);
+    await until("the slower card to be turned away", () => s.host.turnedAway === 1);
     expect(s.host.toFront.filter(({ type }) => type === "session.start")).toHaveLength(1);
     phone.tell({ type: "end" });
     expect(await phone.hears("ended")).toEqual({ type: "ended", reason: "owner" });
-    expect(s.host.stops).toBe(1);
+    expect(s.host.stops).toBe(0);
     expect(s.failures).toEqual([]);
   }, 30_000);
 
@@ -247,11 +247,11 @@ describe("a voice call over the real device server", () => {
     expect(none.failures).toEqual([
       "front: Error: no graphics card 1",
       "front: Error: no graphics card 2",
-      "front: Error: VOICE_FRONT_UNREACHABLE",
+      "front: Error: VOICE_FRONT_FAILED",
     ]);
   }, 30_000);
 
-  it("[ADR-0393] stops both graphics cards when the owner hangs up before either answers", async () => {
+  it("[ADR-0404] turns both graphics cards away when the owner hangs up before either answers, without cutting off their start", async () => {
     const s = await voiceCallServer({
       classNames: NEAR_AND_FAR,
       before: () => new Promise((resolve) => setTimeout(resolve, 500)),
@@ -260,7 +260,8 @@ describe("a voice call over the real device server", () => {
     await until("both cards to be asked for", () => s.host.tickets.length === 2);
     phone.tell({ type: "end" });
     await phone.hears("ended");
-    await until("both cards to be stopped", () => s.host.stops === 2);
+    await until("both cards to be turned away", () => s.host.turnedAway === 2);
+    expect(s.host.stops).toBe(0);
     expect(s.host.toFront).toEqual([]);
   }, 30_000);
 
@@ -281,7 +282,7 @@ describe("a voice call over the real device server", () => {
       expect(s.failures).toEqual([]);
     }, 30_000);
 
-    it("takes the far one once the near one has had its time, and stops the near one", async () => {
+    it("takes the far one once the near one has had its time, and turns the near one away", async () => {
       let letNearIn: () => void = () => undefined;
       const near = new Promise<void>((resolve) => {
         letNearIn = resolve;
@@ -297,9 +298,38 @@ describe("a voice call over the real device server", () => {
       expect(Date.now() - dialed).toBeGreaterThanOrEqual(900);
       expect(s.host.talkedThrough).toEqual([FAR]);
       letNearIn();
-      await until("the near card to be stopped", () => s.host.stops === 1);
+      await until("the near card to be turned away", () => s.host.turnedAway === 1);
       expect(s.host.talkedThrough).toEqual([FAR]);
       expect(s.failures).toEqual([]);
+    }, 30_000);
+
+    it("lets one that nobody took finish starting, and stops it only when it never does", async () => {
+      const s = await voiceCallServer({
+        classNames: NEAR_AND_FAR,
+        startupSeconds: 2,
+        before: (_, className) => (className === NEAR ? new Promise(() => undefined) : later(0)),
+      });
+      const phone = await s.dial(randomUUID());
+      await phone.hears("state", ({ state }) => state === "live");
+      await later(1000);
+      expect(s.host.stops).toBe(0);
+      await until("the near card to be stopped", () => s.host.stops === 1);
+      phone.tell({ type: "end" });
+      expect(await phone.hears("ended")).toEqual({ type: "ended", reason: "owner" });
+      expect(s.failures).toEqual([]);
+    }, 30_000);
+
+    it("does not stop one that left by itself", async () => {
+      const s = await voiceCallServer({
+        classNames: NEAR_AND_FAR,
+        startupSeconds: 1,
+        before: (_, className) => later(className === NEAR ? 400 : 0),
+      });
+      const phone = await s.dial(randomUUID());
+      await phone.hears("state", ({ state }) => state === "live");
+      await until("the near card to be turned away", () => s.host.turnedAway === 1);
+      await later(1500);
+      expect(s.host.stops).toBe(0);
     }, 30_000);
 
     it("does not wait for a near one that cannot start", async () => {
@@ -341,7 +371,7 @@ describe("a voice call over the real device server", () => {
       expect(s.failures).toEqual(["front: Error: VOICE_FRONT_LEFT_EARLY"]);
     }, 30_000);
 
-    it("stops both when the owner hangs up while the far one is being held", async () => {
+    it("stops the held far one and turns the near one away when the owner hangs up", async () => {
       const s = await voiceCallServer({
         classNames: NEAR_AND_FAR,
         preferFirstSeconds: 20,
@@ -351,7 +381,8 @@ describe("a voice call over the real device server", () => {
       await until("the far card to dial back", () => s.host.dialedBack === 1);
       phone.tell({ type: "end" });
       expect(await phone.hears("ended")).toEqual({ type: "ended", reason: "owner" });
-      await until("both cards to be stopped", () => s.host.stops === 2);
+      await until("the far card to be stopped", () => s.host.stops === 1);
+      await until("the near card to be turned away", () => s.host.turnedAway === 1);
       expect(s.host.talkedThrough).toEqual([]);
       expect(s.failures).toEqual([]);
     }, 30_000);

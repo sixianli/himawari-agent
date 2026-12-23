@@ -450,7 +450,7 @@ def voice_call_target(target):
     front = json.loads(VOICE_FRONT_SETTINGS.read_text())
     host, session = front['host'], front['session']
     voice_call = {
-        'host': {'app': front['app'], 'classNames': [place['className'] for place in front['machine']['places']], 'preferFirstSeconds': front['machine']['preferFirstSeconds'], 'method': host['method'], 'secretRef': host['secret']['ref']},
+        'host': {'app': front['app'], 'classNames': [place['className'] for place in front['machine']['places']], 'preferFirstSeconds': front['machine']['preferFirstSeconds'], 'startupSeconds': front['machine']['startupSeconds'], 'method': host['method'], 'secretRef': host['secret']['ref']},
         'session': {'voice': session['voice'], 'promptLanguage': session['prompt_language'], 'decode': session['decode']},
         'judge': {'timeoutMs': target['judgeTimeoutMs']},
         'monthlyCreditMicros': front['monthlyCapUsd'] * 1_000_000,

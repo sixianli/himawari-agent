@@ -39,6 +39,7 @@
     ],
     "preferFirstSeconds": 12,
     "scaledownSeconds": 120,
+    "unwantedSeconds": 5,
     "startupSeconds": 1800,
     "readySeconds": 120,
     "callSeconds": 86400

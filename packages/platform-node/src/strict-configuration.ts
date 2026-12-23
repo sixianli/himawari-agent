@@ -664,7 +664,7 @@ function parseVoiceCallConfiguration(value: unknown): VoiceCallConfiguration {
   const host = record(input["host"], `${field}.host`);
   rejectUnknown(
     host,
-    ["app", "classNames", "preferFirstSeconds", "method", "secretRef"],
+    ["app", "classNames", "preferFirstSeconds", "startupSeconds", "method", "secretRef"],
     `${field}.host`,
   );
   const classNames = stringArray(host["classNames"], `${field}.host.classNames`);
@@ -691,6 +691,7 @@ function parseVoiceCallConfiguration(value: unknown): VoiceCallConfiguration {
         0,
         60,
       ),
+      startupSeconds: integer(host["startupSeconds"], `${field}.host.startupSeconds`, 60, 3600),
       method: safeReference(host["method"], `${field}.host.method`),
       secretRef: safeReference(host["secretRef"], `${field}.host.secretRef`),
     }),

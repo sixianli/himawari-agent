@@ -529,6 +529,7 @@ export interface VoiceCallConfiguration {
     readonly app: string;
     readonly classNames: readonly string[];
     readonly preferFirstSeconds: number;
+    readonly startupSeconds: number;
     readonly method: string;
     readonly secretRef: string;
   };

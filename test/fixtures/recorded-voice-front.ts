@@ -46,6 +46,7 @@ export class RecordedVoiceFrontHost implements VoiceFrontHostPort {
   micBytes = 0;
   stops = 0;
   dialedBack = 0;
+  turnedAway = 0;
   spent = { meteredMicros: 0, billedMicros: 0 };
   hourly = 2_800_000;
   readonly #play: RecordedVoiceCall | null;
@@ -65,13 +66,33 @@ export class RecordedVoiceFrontHost implements VoiceFrontHostPort {
 
   async start(input: Parameters<VoiceFrontHostPort["start"]>[0]) {
     this.tickets.push(input.ticket);
-    await this.#before(this.tickets.length, input.className);
+    let stopped = false;
+    let socket: WebSocket | null = null;
+    const over = this.#before(this.tickets.length, input.className).then(() => {
+      if (stopped) return;
+      const dialed = this.#dialBack(input);
+      socket = dialed;
+      return new Promise<void>((resolve) => dialed.once("close", () => resolve()));
+    });
+    return {
+      over,
+      stop: async () => {
+        this.stops += 1;
+        stopped = true;
+        socket?.terminate();
+      },
+    };
+  }
+
+  #dialBack(input: Parameters<VoiceFrontHostPort["start"]>[0]): WebSocket {
     const url = new URL(input.url);
     const socket = new WebSocket(`${this.#address()}${url.pathname}`, {
       headers: { host: url.host, authorization: `Bearer ${input.ticket}` },
     });
     this.#sockets.add(socket);
+    let letIn = false;
     socket.once("open", () => {
+      letIn = true;
       this.dialedBack += 1;
       socket.send(JSON.stringify({ type: "machine", ...RECORDED_MACHINE }));
     });
@@ -88,15 +109,10 @@ export class RecordedVoiceFrontHost implements VoiceFrontHostPort {
       } else if (message["type"] === "input.text" && message["role"] === "tool")
         this.#readAloud(socket, message);
     });
-    const over = new Promise<void>((resolve) => socket.once("close", () => resolve()));
-    socket.on("error", () => undefined);
-    return {
-      over,
-      stop: async () => {
-        this.stops += 1;
-        socket.terminate();
-      },
-    };
+    socket.on("error", () => {
+      if (!letIn) this.turnedAway += 1;
+    });
+    return socket;
   }
 
   async spending() {

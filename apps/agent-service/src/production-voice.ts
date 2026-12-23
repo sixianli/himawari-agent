@@ -151,6 +151,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
         waitMs: voice.frontWaitSeconds * 1000,
         classNames: voice.host.classNames,
         preferFirstMs: voice.host.preferFirstSeconds * 1000,
+        startupMs: voice.host.startupSeconds * 1000,
         session: {
           ...voice.session,
           guidelines: [VOICE_FRONT_NAME, VOICE_FRONT_HANDS_OVER, VOICE_FRONT_NEVER_CLAIMS].map(

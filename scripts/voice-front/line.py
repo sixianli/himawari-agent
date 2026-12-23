@@ -1,11 +1,31 @@
 import asyncio
 import contextlib
 import json
+import threading
 
 from call import open_call
 
 PING_SECONDS = 5
 PING_PATIENCE_SECONDS = 10
+
+
+class Stay:
+    def __init__(self, patience, leave):
+        self.patience = patience
+        self.leave = leave
+        self.calls = 0
+
+    def carry(self, call):
+        self.calls += 1
+        try:
+            call()
+        except Exception:
+            threading.Timer(self.patience, self.leave_unless_called_since, [self.calls]).start()
+            raise
+
+    def leave_unless_called_since(self, calls):
+        if self.calls == calls:
+            self.leave()
 
 
 async def carry_frames(source, target):

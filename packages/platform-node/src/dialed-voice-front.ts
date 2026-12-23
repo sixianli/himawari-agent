@@ -22,6 +22,7 @@ export interface DialedVoiceFrontsOptions
   readonly waitMs: number;
   readonly classNames: readonly string[];
   readonly preferFirstMs: number;
+  readonly startupMs: number;
   readonly redaction: () => (text: string) => string;
   readonly onMachine: (callId: string, machine: VoiceMachine) => void;
   readonly onFailure: (callId: string, error: unknown) => void;
@@ -92,8 +93,10 @@ export class DialedVoiceFronts implements VoiceFrontPort {
     const waiting = new Set<FrontStart>();
     const letGo = (start: FrontStart) => {
       waiting.delete(start);
+      const alreadyUp = start.ready() !== null;
       start.forget();
-      this.#stop(callId, start.started);
+      if (alreadyUp) this.#stop(callId, start.started);
+      else this.#stopUnlessItLeaves(callId, start.started);
     };
     const settle = () => {
       clearTimeout(deadline);
@@ -201,6 +204,14 @@ export class DialedVoiceFronts implements VoiceFrontPort {
       )
       .catch((error: unknown) => fail("unreachable", error));
     return start;
+  }
+
+  #stopUnlessItLeaves(callId: string, starting: Promise<VoiceFrontStarted>): void {
+    const stop = setTimeout(() => this.#stop(callId, starting), this.#options.startupMs).unref();
+    starting
+      .then(({ over }) => over)
+      .catch(() => undefined)
+      .finally(() => clearTimeout(stop));
   }
 
   #stop(callId: string, starting: Promise<VoiceFrontStarted>): void {
