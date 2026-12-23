@@ -10,6 +10,7 @@ import { createServer as createTlsServer, type TLSSocket, connect as tlsConnect 
 import {
   ExecutionLiveFeed,
   fixedTimeZone,
+  type RunExecutionSourcePort,
   ThreadCommandService,
   type ThreadGatewayRequestMessage,
 } from "@himawari-agent/application";
@@ -40,6 +41,7 @@ import { ProductionThreadTasks } from "../../apps/agent-service/src/production-t
 import {
   type CancelRun,
   cancellingWithCards,
+  replaceWaitingCard,
   type WaitingCardScope,
 } from "../../apps/agent-service/src/production-waiting-cards.ts";
 import {
@@ -101,6 +103,8 @@ import {
   NOT_SENT,
   OWNER_EMAIL,
   OWNER_HAND_OVER_REQUEST,
+  REBOOK_CARD,
+  REBOOK_REQUEST,
   SEARCH_DONE,
   SEARCH_PAGE_URL,
   SEARCH_REQUEST,
@@ -437,7 +441,8 @@ function handOverCalls(owner: string, results: readonly { content?: unknown }[])
     ];
   }
   if (owner.startsWith(SEARCH_REQUEST)) return searchCalls(results);
-  if (owner.startsWith(BOOK_REQUEST)) return bookingCalls(results);
+  if (owner.startsWith(BOOK_REQUEST)) return bookingCalls(results, BOOK_CARD);
+  if (owner.startsWith(REBOOK_REQUEST)) return bookingCalls(results, REBOOK_CARD);
   if (owner.startsWith(FILL_REQUEST)) return fillCalls(results);
   if (!owner.startsWith(APP_SIGN_IN_REQUEST)) return [];
   const open = {
@@ -487,7 +492,10 @@ function searchCalls(results: readonly { content?: unknown }[]): ScriptedCall[] 
   ];
 }
 
-function bookingCalls(results: readonly { content?: unknown }[]): ScriptedCall[] {
+function bookingCalls(
+  results: readonly { content?: unknown }[],
+  card: typeof BOOK_CARD,
+): ScriptedCall[] {
   const open = { name: BROWSER_TOOL, input: { action: "open", url: BOOK_PAGE_URL } };
   const page = contentText(results[0]?.content);
   const name = refOf(page, /^textbox "姓名"/u);
@@ -502,7 +510,7 @@ function bookingCalls(results: readonly { content?: unknown }[]): ScriptedCall[]
     open,
     {
       name: BROWSER_TOOL,
-      input: { action: "submit", entries, ref: button, card: BOOK_CARD },
+      input: { action: "submit", entries, ref: button, card },
     },
   ];
 }
@@ -875,9 +883,8 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
   const origin = `https://localhost:${frontPort}`;
   const clock = new LiveClock();
   const live = new ExecutionLiveFeed();
-  const browser = await startE2eBrowser(clock);
   let stoppable: ReturnType<typeof createProductionRunComposition> | undefined;
-  let waitingCards: WaitingCardScope | undefined;
+  let waitingCards: (WaitingCardScope & { sources: RunExecutionSourcePort }) | undefined;
   const stopRun: CancelRun = async (input) => {
     if (!stoppable) throw new Error("RUN_COORDINATOR_UNAVAILABLE");
     if (await stoppable.background?.cancel(input.runId)) return;
@@ -890,6 +897,10 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
       reasonCode: "OWNER_REQUESTED_STOP",
     });
   };
+  const browser = await startE2eBrowser(clock, async (replaced) => {
+    if (!waitingCards) throw new Error("WAITING_CARDS_UNAVAILABLE");
+    return replaceWaitingCard({ ...waitingCards, cancelRun: stopRun }, replaced);
+  });
   let subthreads: ProductionSubthreads | undefined;
   const h = await harness({
     backgroundWork: ({ repository, protector, commands }) => {
@@ -1087,6 +1098,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
     ownerId,
     agentId,
     approvals: h.repository.authorizationStore(),
+    sources: h.repository.runExecutionSource(ownerId, agentId),
     clock,
   };
   void runs.loop.start();

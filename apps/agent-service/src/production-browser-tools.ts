@@ -76,6 +76,7 @@ import {
   type BrowserField,
   type BrowserSubmissionCheck,
   judgeSubmission,
+  replacesWaitingCard,
   SubmissionCards,
   submissionCardOf,
   submissionDisplay,
@@ -89,6 +90,7 @@ import {
   type MacChromeStatus,
 } from "./production-mac-chrome.js";
 import { THREAD_ARTIFACT_COPY_LIMIT_BYTES } from "./production-thread-artifacts.js";
+import type { ReplacedCard } from "./production-waiting-cards.js";
 
 export const BROWSER_CAPABILITY_REF = "browser.use";
 export const BROWSER_SITE_TARGET = "browser-site";
@@ -369,6 +371,7 @@ export interface ProductionBrowserToolsOptions {
   readonly vault?: BrowserVault;
   readonly macChrome?: Pick<MacChromeBridge, "connected" | "exec" | "release">;
   readonly submissionCheck?: BrowserSubmissionCheck;
+  readonly replaceWaitingCard?: (replaced: ReplacedCard) => Promise<unknown>;
 }
 
 export class BrowserToolError extends Error {
@@ -440,6 +443,7 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
               },
               shares: { type: "array", items: { type: "string" } },
               also: { type: "array", items: { type: "string" } },
+              replaces: { type: "boolean" },
             },
             required: ["title", "rows", "shares", "also"],
             additionalProperties: false,
@@ -1058,6 +1062,14 @@ export class ProductionBrowserTools {
     const fields = await judge(before, entries.length === 0);
     if (!this.#cards.covers(siteKey, runId, site, card, words)) {
       const locale = await this.#locale();
+      const threadId = invocation.context?.threadId;
+      if (threadId && replacesWaitingCard(args["card"]))
+        await this.#options.replaceWaitingCard?.({
+          threadId,
+          runId,
+          capabilityRef: BROWSER_CAPABILITY_REF,
+          target: { type: BROWSER_SITE_TARGET, ref: site },
+        });
       await approve(submissionDisplay(locale, site, card, fields, press !== null));
     }
     if (entries.length > 0) {
@@ -1924,7 +1936,14 @@ export function createConfiguredBrowserTools(
   configuration: Pick<ProductConfiguration, "ownerId" | "runPolicy">,
   options: Pick<
     ProductionBrowserToolsOptions,
-    "acceptsImages" | "now" | "readLocale" | "timeZone" | "vault" | "macChrome" | "submissionCheck"
+    | "acceptsImages"
+    | "now"
+    | "readLocale"
+    | "timeZone"
+    | "vault"
+    | "macChrome"
+    | "submissionCheck"
+    | "replaceWaitingCard"
   >,
 ): ProductionBrowserTools | undefined {
   const computers = configuration.runPolicy?.userComputers;

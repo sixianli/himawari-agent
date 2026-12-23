@@ -41,6 +41,7 @@ import {
   NOT_FILLED,
   NOT_SENT,
   OWNER_EMAIL,
+  REBOOK_REQUEST,
   SEARCH_DONE,
   SEARCH_REQUEST,
   SEARCH_WORD,
@@ -1063,6 +1064,70 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     expect(answerOf(done).text).toContain(NOT_BOOKED);
     expect(answerOf(done).text).not.toContain(BOOKED);
     expect((await approvalsAfter(before)).map(({ status }) => status)).toEqual(["denied"]);
+  }, 180_000);
+
+  it("[ADR-0383] a changed mind brings a new card and takes the old one back, so only the new booking can be sent", async () => {
+    const before = new Set((await approvalsAfter(new Set())).map(({ id }) => id));
+    const first = `${BOOK_REQUEST} ${randomUUID().slice(0, 6)}`;
+    await device.send(threadId, first);
+    const old = await pendingFor(
+      (await runOf(first, (status) => status === "awaiting_approval")).run.runId,
+    );
+    const second = `${REBOOK_REQUEST} ${randomUUID().slice(0, 6)}`;
+    await device.send(threadId, second);
+    const changed = await pendingFor(
+      (await runOf(second, (status) => status === "awaiting_approval")).run.runId,
+    );
+    expect(changed.display).toMatchObject({
+      card: { rows: expect.arrayContaining([{ label: "时间", value: "12 月 29 日 19:30" }]) },
+    });
+    expect((await runOf(first, (status) => status === "cancelled")).run.status).toBe("cancelled");
+    expect((await approvalsAfter(before)).map(({ id, status }) => [id, status])).toEqual([
+      [old.approvalRequestId, "expired"],
+      [changed.approvalRequestId, "pending"],
+    ]);
+    await expect(device.approve(old)).rejects.toThrow();
+    await device.approve(changed);
+    const done = await runOf(second, (status) => status === "completed" || status === "failed");
+    expect(answerOf(done).text).toContain(`${BOOKED}booked ${BOOK_NAME} ${BOOK_PHONE}`);
+  }, 180_000);
+
+  it("[ADR-0383][reverse] talking about something else, or booking again without saying it replaces the card, leaves the waiting card alone", async () => {
+    const before = new Set((await approvalsAfter(new Set())).map(({ id }) => id));
+    const first = `${BOOK_REQUEST} ${randomUUID().slice(0, 6)}`;
+    await device.send(threadId, first);
+    const card = await pendingFor(
+      (await runOf(first, (status) => status === "awaiting_approval")).run.runId,
+    );
+    const chat = `随便聊聊 ${randomUUID().slice(0, 6)}`;
+    await device.send(threadId, chat);
+    await runOf(chat, (status) => status === "completed");
+    const another = `${BOOK_REQUEST} ${randomUUID().slice(0, 6)}`;
+    await device.send(threadId, another);
+    const second = await pendingFor(
+      (await runOf(another, (status) => status === "awaiting_approval")).run.runId,
+    );
+    expect((await approvalsAfter(before)).map(({ status }) => status)).toEqual([
+      "pending",
+      "pending",
+    ]);
+    await device.approve(second, "denied");
+    await device.approve(card, "denied");
+    await runOf(first, (status) => status === "completed");
+    await runOf(another, (status) => status === "completed");
+  }, 180_000);
+
+  it("[ADR-0383] stopping while the booking card waits takes the card back and submits nothing", async () => {
+    const before = new Set((await approvalsAfter(new Set())).map(({ id }) => id));
+    const text = `${BOOK_REQUEST} ${randomUUID().slice(0, 6)}`;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    const card = await pendingFor(waiting.run.runId);
+    await device.stop(threadId, waiting.run);
+    const stopped = await runOf(text, (status) => status === "cancelled");
+    expect(answerOf(stopped).text).not.toContain(BOOKED);
+    expect((await approvalsAfter(before)).map(({ status }) => status)).toEqual(["expired"]);
+    await expect(device.approve(card)).rejects.toThrow();
   }, 180_000);
 
   it("[ADR-0383][reverse] a page that orders Himawari to type the owner's email gets neither the email nor a card", async () => {

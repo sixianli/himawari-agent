@@ -1,8 +1,8 @@
 {
   "approval.board.header": {
-    "sha256": "266fc69cde58d0a5aed575df18ae7ada112c8ac597f8603c4ce855cbc461cbc3",
-    "changedIn": "提示词改版 PR④",
-    "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
+    "sha256": "32e8e0076ac5380b7072e8aa6718dc05cdf87715a322d335310874550fadbc8a",
+    "changedIn": "ADR 0383",
+    "reason": "用户改了主意时，新的确认卡能换掉还在等回答的旧卡"
   },
   "approval.board.line": {
     "sha256": "9d0159a7113d9a790477d198ba83f1007ce2720bedccd50f436276d791abdfae",
@@ -1725,9 +1725,9 @@
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
   "tools.browser.card": {
-    "sha256": "4fd5f6d683fdb1920fa0b1752e2b376729ba8ee4e2af2130837a4985ef8756ea",
+    "sha256": "593d7dabbb28128e2687f87aa358956f0a3944efe9356b88dc5f7ca6bb39bad0",
     "changedIn": "ADR 0383",
-    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+    "reason": "用户改了主意时，新的确认卡能换掉还在等回答的旧卡"
   },
   "tools.browser.entries": {
     "sha256": "39e181948f60439599f9c4b5e357a4ee1d1e90981b6d381e424f977cf406393d",

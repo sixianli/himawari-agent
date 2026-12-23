@@ -42,6 +42,7 @@ import {
   browserStepRow,
   productionToolActionRegistry,
 } from "../../apps/agent-service/src/production-tool-actions.ts";
+import type { ReplacedCard } from "../../apps/agent-service/src/production-waiting-cards.ts";
 import { saveToolDisplayImage } from "../../apps/agent-service/src/tool-display-images.ts";
 import {
   ComputerOnThisMachine,
@@ -157,7 +158,10 @@ function pageFor(url: string): string {
   return HAND_OVER_PAGE;
 }
 
-export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
+export async function startE2eBrowser(
+  clock: ClockPort,
+  replaceWaitingCard: (replaced: ReplacedCard) => Promise<unknown>,
+): Promise<E2eBrowser> {
   const browserEnv = chromiumEnv();
   const home = await mkdtemp(path.join(tmpdir(), "himawari-ios-e2e-browser-"));
   const site = await startSignInSite();
@@ -200,6 +204,7 @@ export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
     maxDownloadBytes: 1024 * 1024,
     handOverWaitMs: E2E_HAND_OVER_WAIT_MS,
     acceptsImages: () => false,
+    replaceWaitingCard,
     submissionCheck: { check: cardAgainstPageCheck, minConfidence: 900, timeoutMs: 5_000 },
     now: () => Date.parse(clock.now()),
   });

@@ -98,6 +98,15 @@ export const BOOK_CARD = {
   shares: ["姓名", "电话"],
   also: ["提交后会顺带注册成这个网站的会员。"],
 };
+export const REBOOK_REQUEST = "订位改成 19:30";
+export const REBOOK_CARD = {
+  ...BOOK_CARD,
+  rows: [
+    { label: "时间", value: "12 月 29 日 19:30" },
+    { label: "人数", value: "2 人" },
+  ],
+  replaces: true,
+};
 export const BOOK_SUBMIT = "提交";
 export const BOOK_KEEP = "先不提交";
 export const BOOKED = "订好了，页面标题：";
@@ -153,7 +162,7 @@ export function e2eAnswer(ownerText: string, tool: ToolOutcome = "none", result 
   const text = ownerText.trim();
   if (text.startsWith(SEARCH_REQUEST))
     return `${ANSWER_OPENING}“${text}”。${SEARCH_DONE}${/"title":"([^"]*)"/u.exec(result)?.[1] ?? ""}。${ANSWER_ENDING}`;
-  if (text.startsWith(BOOK_REQUEST))
+  if (text.startsWith(BOOK_REQUEST) || text.startsWith(REBOOK_REQUEST))
     return `${ANSWER_OPENING}“${text}”。${tool === "succeeded" ? `${BOOKED}${/"title":"([^"]*)"/u.exec(result)?.[1] ?? ""}。` : NOT_BOOKED}${ANSWER_ENDING}`;
   if (text.startsWith(FILL_REQUEST))
     return `${ANSWER_OPENING}“${text}”。${tool === "succeeded" ? FILLED : NOT_FILLED}${ANSWER_ENDING}`;

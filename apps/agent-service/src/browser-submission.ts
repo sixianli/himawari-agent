@@ -78,7 +78,7 @@ const WORDING: Readonly<Record<SubmissionLocale, SubmissionWording>> = Object.fr
   },
 });
 
-const CARD_FIELDS = new Set(["title", "rows", "shares", "also"]);
+const CARD_FIELDS = new Set(["title", "rows", "shares", "also", "replaces"]);
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -105,12 +105,17 @@ export function submissionCardOf(raw: unknown): SubmissionCard | undefined {
   if (!said(title, APPROVAL_DISPLAY_TITLE_MAX_CHARACTERS)) return undefined;
   if (!Array.isArray(rows) || rows.length === 0 || !rows.every(isRow)) return undefined;
   if (!saidAll(shares) || !saidAll(also)) return undefined;
+  if (raw["replaces"] !== undefined && typeof raw["replaces"] !== "boolean") return undefined;
   return Object.freeze({
     title: plain(title),
     rows: rows.map(({ label, value }) => ({ label: plain(label), value: plain(value) })),
     shares: shares.map(plain),
     also: also.map(plain),
   });
+}
+
+export function replacesWaitingCard(raw: unknown): boolean {
+  return isRecord(raw) && raw["replaces"] === true;
 }
 
 export function wordsOf(entry: BrowserEntry): string {
