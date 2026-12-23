@@ -27,6 +27,11 @@ import {
   ProjectPi,
   type ProjectPiSettings,
 } from "../../apps/agent-service/src/production-project-pi.ts";
+import { REPORT_WORDING } from "../../apps/agent-service/src/production-projects.ts";
+import {
+  type AcceptanceReport,
+  projectAcceptanceExtension,
+} from "../../apps/agent-service/src/project-acceptance-extension.ts";
 import { collectRun, remotePiBench, runtimeRequest } from "../support/remote-pi-bench.ts";
 
 const run = promisify(execFile);
@@ -60,22 +65,62 @@ const PI_SETTINGS: ProjectPiSettings = {
 };
 const RUN_COMMAND = /RUN\[([^\]]*)\]/u;
 
+interface Asked {
+  readonly messages: readonly { readonly role: string; readonly content?: unknown }[];
+  readonly tools?: readonly { readonly function: { readonly name: string } }[];
+}
+
+const CHECK_SITE = /CHECK\[([^\]]*)\]/u;
+const EVIDENCE = /证据编号 (E[0-9a-f]{6})/gu;
+
+function checkStep({ messages, tools = [] }: Asked, site: string) {
+  const named = (ending: string) =>
+    tools.find(({ function: { name } }) => name.endsWith(ending))?.function.name ?? ending;
+  const results = messages.filter(({ role }) => role === "tool");
+  const steps = [
+    {
+      name: "bash",
+      arguments: { command: "(setsid python3 -m http.server 8137 >/dev/null 2>&1 &); sleep 1" },
+    },
+    { name: named("browser_navigate"), arguments: { url: "http://127.0.0.1:8137/" } },
+    { name: named("browser_snapshot"), arguments: {} },
+    { name: named("browser_take_screenshot"), arguments: { type: "png", scale: "css" } },
+    { name: named("browser_navigate"), arguments: { url: site } },
+    { name: named("browser_snapshot"), arguments: {} },
+    {
+      name: "acceptance_report",
+      arguments: {
+        requirement: 1,
+        outcome: "met",
+        reason: "打开看过",
+        evidence: [...JSON.stringify(results).matchAll(EVIDENCE)].map((match) => match[1]).slice(2),
+      },
+    },
+  ];
+  return steps[results.length];
+}
+
 function toolCall(body: string): object | undefined {
-  const { messages } = JSON.parse(body) as {
-    readonly messages: readonly { readonly role: string; readonly content?: unknown }[];
-  };
+  const asked = JSON.parse(body) as Asked;
+  const { messages } = asked;
+  const site = CHECK_SITE.exec(JSON.stringify(messages))?.[1];
   const command =
     messages.at(-1)?.role === "user"
       ? RUN_COMMAND.exec(JSON.stringify(messages.at(-1)?.content))?.[1]
       : undefined;
-  return command === undefined
-    ? undefined
-    : {
-        index: 0,
-        id: `call-${messages.length}`,
-        type: "function",
-        function: { name: "bash", arguments: JSON.stringify({ command }) },
-      };
+  const call = site
+    ? checkStep(asked, site)
+    : command === undefined
+      ? undefined
+      : { name: "bash", arguments: { command } };
+  return (
+    call && {
+      index: 0,
+      id: `call-${messages.length}`,
+      type: "function",
+      function: { name: call.name, arguments: JSON.stringify(call.arguments) },
+    }
+  );
 }
 
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
@@ -184,11 +229,11 @@ projectDescribe("项目电脑（真实 Docker）", () => {
     };
   };
 
-  const pi = (line: ProjectLine) =>
+  const pi = (line: ProjectLine, settings: ProjectPiSettings = PI_SETTINGS) =>
     new ProjectPi(
       { computers: { exec: (input) => client.exec(input) }, now: () => clock },
       line,
-      PI_SETTINGS,
+      settings,
     );
 
   const container = (line: ProjectLine) =>
@@ -324,7 +369,7 @@ projectDescribe("项目电脑（真实 Docker）", () => {
   it("正向：别的调用结束以后 Pi 还在跑；电脑管理重启换版本时 Pi 不断，出口接着能用", async () => {
     const before = await shell(
       first,
-      "cat /run/himawari/pi.pid; ps -o lstart= -p $(cat /run/himawari/pi.pid)",
+      "cat /run/himawari/work/pi.pid; ps -o lstart= -p $(cat /run/himawari/work/pi.pid)",
     );
     expect(before.exitCode).toBe(0);
     await stopServing();
@@ -340,7 +385,7 @@ projectDescribe("项目电脑（真实 Docker）", () => {
       container(first),
       "bash",
       "-c",
-      "cat /run/himawari/pi.pid; ps -o lstart= -p $(cat /run/himawari/pi.pid)",
+      "cat /run/himawari/work/pi.pid; ps -o lstart= -p $(cat /run/himawari/work/pi.pid)",
     ]);
     expect(stdout.trim()).toBe(before.stdout.trim());
     expect(outcomes.length).toBeGreaterThan(asked);
@@ -365,6 +410,49 @@ projectDescribe("项目电脑（真实 Docker）", () => {
     expect(late.stdout).toContain("made.txt");
     expect(late.stdout).not.toContain("late.txt");
     expect(outcomes).toHaveLength(asks);
+  }, 300_000);
+
+  it("正向：验的人是另一份 Pi，在单独一份代码里用真浏览器打开网页、截图、附证据记结果，也打得开外面的网站；反向：没提交的改动它看不到，做的人的对话不受影响", async () => {
+    const prepared = await shell(
+      first,
+      `set -e
+      mkdir -p "$HOME/work" && cd "$HOME/work" && git init -q
+      echo '<title>LEDGER</title><h1>SAVED-PAGE</h1>' > index.html
+      git add index.html && git -c user.name=t -c user.email=t@t commit -q -m page
+      echo '<h1>NOT-COMMITTED</h1>' > index.html
+      git rev-parse HEAD`,
+    );
+    expect(prepared.exitCode, prepared.stderr).toBe(0);
+    const reports: AcceptanceReport[] = [];
+    const before = await shell(first, "cat /run/himawari/work/pi.pid");
+    const { runtime } = remotePiBench(
+      pi(first, {
+        ...PI_SETTINGS,
+        model: { ...PI_SETTINGS.model, input: ["text", "image"] },
+        check: {
+          name: "check-0123456789ab",
+          commit: prepared.stdout.trim(),
+          extension: projectAcceptanceExtension({ requirements: 1, wording: REPORT_WORDING }),
+        },
+      }),
+      "CHECK[http://example.com/]",
+      {
+        onToolResult: async (_request, { toolName, result, isError }) => {
+          if (toolName === "acceptance_report" && !isError)
+            reports.push((result as { readonly details: AcceptanceReport }).details);
+        },
+      },
+    );
+    const events = await collectRun(runtime, runtimeRequest("run-check"));
+    expect(events.at(-1), JSON.stringify(reports)).toMatchObject({ type: "runtime.completed" });
+    expect(reports).toHaveLength(1);
+    const [page, picture, , outside] = reports[0]?.evidence ?? [];
+    expect(page?.text).toContain("SAVED-PAGE");
+    expect(page?.text).not.toContain("NOT-COMMITTED");
+    expect(picture?.images[0]?.data.length).toBeGreaterThan(1000);
+    expect(outside?.text).toContain("Example Domain");
+    expect((await shell(first, "cat /run/himawari/work/pi.pid")).stdout).toBe(before.stdout);
+    expect((await shell(first, 'cat "$HOME/work/index.html"')).stdout).toContain("NOT-COMMITTED");
   }, 300_000);
 
   it("反向：连不到生产机自己的服务、内网地址、云主机的元数据和别的线", async () => {
