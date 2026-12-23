@@ -5,8 +5,9 @@ import CoreGraphics
 @MainActor
 final class MacTypingWatch {
     static let simulatedKeyCode: CGKeyCode = 0
-    static let simulatedLetter = "a"
     static let pauseBetweenKeys = Duration.milliseconds(60)
+    static let keysInARow = 60
+    static let pauseBetweenSentences = Duration.seconds(6)
 
     private(set) var arrived = 0
     private(set) var repeats = 0
@@ -15,7 +16,7 @@ final class MacTypingWatch {
     private(set) var pointerMovedAlone = false
     private(set) var windowChanges: [String] = []
     var during = "" {
-        didSet { note(during) }
+        didSet { mark(during) }
     }
     var lost: [MacSoftwareTrialReport.LostKey] { sentKeys.filter { !arrivedNumbers.contains($0.number) } }
 
@@ -45,7 +46,7 @@ final class MacTypingWatch {
         }
         windowObservers = [NSWindow.didResignKeyNotification, NSWindow.didBecomeKeyNotification, NSApplication.didResignActiveNotification, NSApplication.didBecomeActiveNotification].map { name in
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.note(name.rawValue) }
+                MainActor.assumeIsolated { self?.mark(name.rawValue) }
             }
         }
         activation = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
@@ -62,11 +63,13 @@ final class MacTypingWatch {
                 while !Task.isCancelled {
                     guard let self else { return }
                     self.typeOne()
-                    try? await Task.sleep(for: Self.pauseBetweenKeys)
+                    try? await Task.sleep(for: self.sent.isMultiple(of: Self.keysInARow) ? Self.pauseBetweenSentences : Self.pauseBetweenKeys)
                 }
             }
         }
     }
+
+    func mark(_ what: String) { windowChanges.append("\(sinceStart) \(what)") }
 
     func notePointer() {
         let mouse = Self.mouse()
@@ -99,8 +102,6 @@ final class MacTypingWatch {
     }
 
     private var sinceStart: Int { Int((clock.now - created) / .milliseconds(1)) }
-
-    private func note(_ what: String) { windowChanges.append("\(sinceStart) \(what)") }
 
     private static func keys() -> UInt32 { CGEventSource.counterForEventType(.hidSystemState, eventType: .keyDown) }
 

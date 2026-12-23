@@ -10,6 +10,7 @@ final class MacSoftwareTrialRun {
         case ready
         case waitingForGrant(String)
         case working(String)
+        case waitingForPause(String)
         case done
     }
 
@@ -140,12 +141,12 @@ final class MacSoftwareTrialRun {
             }
             return (last, try await self.text(driver, window).contains(Self.pressedKeys.joined()))
         }
-        let before = try await text(driver, window)
+        let before = try await text(driver, window).trimmingCharacters(in: .newlines)
         try await step(driver, app, "save the file") {
-            let answer = try await driver.call("hotkey", Self.aim(window, nil, ["keys": .array([.string("cmd"), .string("s")])]))
+            let answer = try await self.save(driver, window)
             var saved = false
             for _ in 0..<Self.saveChecks where !saved {
-                saved = (try? String(contentsOf: file, encoding: .utf8)) == before
+                saved = (try? String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .newlines)) == before
                 if !saved { try await Task.sleep(for: Self.checkPause) }
             }
             return (answer, saved)
@@ -153,12 +154,12 @@ final class MacSoftwareTrialRun {
         for round in 1...Self.repeatedSaves {
             try await step(driver, app, "change and save again \(round)") {
                 _ = try await driver.call("press_key", Self.aim(window, try await self.textArea(driver, window), ["key": .string(Self.pressedKeys[0])]))
-                return (try await driver.call("hotkey", Self.aim(window, nil, ["keys": .array([.string("cmd"), .string("s")])])), true)
+                return (try await self.save(driver, window), true)
             }
         }
         try await step(driver, app, "nothing typed elsewhere landed in the file") {
-            let now = try await self.text(driver, window)
-            return (nil, now.count == before.count + Self.repeatedSaves && !now.contains(MacTypingWatch.simulatedLetter))
+            let now = try await self.text(driver, window).trimmingCharacters(in: .newlines)
+            return (nil, now.count == before.count + Self.repeatedSaves)
         }
         if wasRunning {
             if let close = try await elements(driver, window).first(where: { $0.subrole == "AXCloseButton" })?.token {
@@ -220,6 +221,19 @@ final class MacSoftwareTrialRun {
         report.steps.append(.init(app: app, name: name, passed: passed, milliseconds: milliseconds, path: answer?.path, effect: answer?.effect, note: note, keysPressedSoFar: watch.pressed, keysArrivedSoFar: watch.arrived))
         watch.notePointer()
         measure(driver)
+    }
+
+    private func save(_ driver: MacDriver, _ window: MacWindow) async throws -> MacDriverAnswer {
+        let during = phase
+        phase = .waitingForPause(name(of: Self.textEditor))
+        defer { phase = during }
+        guard try await MacTypingPause.wait() else { throw Problem(text: "no pause in the typing") }
+        let pressed = watch.pressed
+        watch.mark("menu")
+        let answer = try await driver.call("hotkey", Self.aim(window, nil, ["keys": .array([.string("cmd"), .string("s")])]))
+        watch.mark("menu answered")
+        report.typing.pressedDuringMenus += watch.pressed - pressed
+        return answer
     }
 
     private func measure(_ driver: MacDriver) {

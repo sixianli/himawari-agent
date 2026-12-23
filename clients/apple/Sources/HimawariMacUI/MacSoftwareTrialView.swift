@@ -37,6 +37,7 @@ struct MacSoftwareTrialView: View {
         case .ready: L.text("trial.ready")
         case let .waitingForGrant(app): L.format("trial.waiting", app)
         case let .working(app): L.format("trial.working", app)
+        case let .waitingForPause(app): L.format("trial.pause", app)
         case .done: L.text("trial.done")
         }
     }

@@ -38,6 +38,7 @@ struct MacSoftwareTrialReport: Codable {
         var sentByTheTrial = 0
         var arrivedInOurWindow = 0
         var repeats = 0
+        var pressedDuringMenus = 0
         var focusLosses: [FocusLoss] = []
         var lost: [LostKey] = []
         var window: [String] = []

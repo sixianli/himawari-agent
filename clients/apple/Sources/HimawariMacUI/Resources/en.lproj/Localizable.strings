@@ -103,6 +103,7 @@
 "trial.ready" = "Himawari will write in TextEdit and press buttons in Calculator. Click Start, then keep typing here until it says it is done.";
 "trial.waiting" = "Waiting for you to let Himawari control %@";
 "trial.working" = "Working in %@. Keep typing here";
+"trial.pause" = "About to save in %@. Stop typing for a few seconds";
 "trial.done" = "Done. The results are written down. You can close this window";
 "trial.typeHere" = "Type here";
 "trial.start" = "Start";
