@@ -28,7 +28,7 @@ struct MacSoftwareTrialView: View {
         }
         .padding(DesignTokens.Mac.checklistPadding)
         .frame(width: DesignTokens.Mac.settingsWidth, height: DesignTokens.Mac.settingsHeight)
-        .background(Color.hmBg)
+        .background(Color.hmBackground)
         .onAppear { typing = true }
     }
 
