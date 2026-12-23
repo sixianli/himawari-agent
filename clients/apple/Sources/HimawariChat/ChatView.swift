@@ -141,6 +141,8 @@ public struct ChatView: View {
             #if DEBUG && os(iOS)
             LiftTimingProbe()
                 .allowsHitTesting(false)
+            RowHeightProbe()
+                .allowsHitTesting(false)
             #endif
         }
         #if os(iOS)
