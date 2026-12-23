@@ -7,12 +7,8 @@ import {
   VaultService,
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId, createRunId } from "@himawari-agent/domain";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { NodeVaultCrypto } from "@himawari-agent/platform-node";
 import { totpCode, VaultTestPhone } from "@himawari-agent/testing";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
@@ -50,8 +46,7 @@ let decide: "approve" | "deny" = "approve";
 
 beforeAll(async () => {
   stateRoot = await mkdtemp(path.join(testTemporaryRoot(), "browser-vault-state-"));
-  const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

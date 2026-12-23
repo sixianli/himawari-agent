@@ -20,6 +20,7 @@ export default defineConfig({
       "scripts/evals/long-task-live.eval.ts",
       "scripts/evals/background-prompts-live.eval.ts",
       "scripts/evals/compaction-summary-live.eval.ts",
+      "scripts/evals/short-reply-live.eval.ts",
       "scripts/evals/whole-projects-live.eval.ts",
     ],
     testTimeout: 3_600_000,

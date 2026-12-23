@@ -3,12 +3,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import { type GatewayV2Query, gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterEach, describe, expect, it } from "vitest";
 import { ProductionDecisionEmail } from "../../apps/agent-service/src/production-decision-email.ts";
 import { fixture as contractFixture } from "../../packages/gateway-contracts/test/gateway-v2.fixture.ts";
@@ -105,8 +101,7 @@ describe("[P1-5] one mail's decision trace", () => {
   async function fixture() {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-email-"));
     directories.push(stateRoot);
-    const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
     for (const [owner, agent] of [
       [OWNER_ID, AGENT_ID],
       [OTHER_OWNER_ID, OTHER_AGENT_ID],
