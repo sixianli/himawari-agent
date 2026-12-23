@@ -31,11 +31,13 @@ export async function findGreenBase({
   runId,
   getJson,
   getPages,
-  event = "push",
+  event,
+  counts = () => true,
 }) {
-  const { workflow_runs: runs } = await getJson(
-    `repos/${repo}/actions/workflows/${workflow}/runs?branch=main&event=${event}&status=completed&per_page=40`,
+  const { workflow_runs: listed } = await getJson(
+    `repos/${repo}/actions/workflows/${workflow}/runs?branch=main&${event ? `event=${event}&` : ""}status=completed&per_page=40`,
   );
+  const runs = listed.filter(counts);
   const jobsByRun = new Map();
   for (const run of runs) {
     jobsByRun.set(
@@ -52,21 +54,25 @@ export async function findGreenBase({
 
 const ran = (conclusion) => !["skipped", "cancelled"].includes(conclusion);
 
+export const NIGHTLY_RUN_TITLE = "每晚准点触发";
+export const isNightly = (run) =>
+  run.event === "schedule" ||
+  (run.event === "workflow_dispatch" && run.display_title === NIGHTLY_RUN_TITLE);
+
 export async function findLastRanBase({
   repo,
   workflow,
   job,
   runId,
-  event,
   getJson,
   getPages,
   accept = ran,
 }) {
   const { workflow_runs: runs } = await getJson(
-    `repos/${repo}/actions/workflows/${workflow}/runs?branch=main&event=${event}&status=completed&per_page=100`,
+    `repos/${repo}/actions/workflows/${workflow}/runs?branch=main&status=completed&per_page=100`,
   );
   const earlier = runs
-    .filter((run) => String(run.id) !== String(runId))
+    .filter((run) => String(run.id) !== String(runId) && isNightly(run))
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   for (const run of earlier) {
     const jobs = await getPages(

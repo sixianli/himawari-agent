@@ -6,7 +6,7 @@ supersedes: ""
 superseded_by: ""
 date: "2026-11-11"
 covers: "apps/agent-service/src/production-real-eval.ts, apps/agent-service/test/production-real-eval.unit.test.ts, evals/memory-retrieval/dataset.json, packages/application/src/services/real-memory-eval-service.ts, packages/application/src/services/real-memory-eval.ts, packages/calibration/src/index.ts, packages/persistence-sqlite/src/migrations/0054_memory_consolidation.sql, packages/persistence-sqlite/src/sqlite-governed-deletion.ts, packages/prompt-catalog/src/eval.ts, test/integration/memory-evaluation.test.ts, test/integration/real-memory-eval.test.ts"
-verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
+verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 ---
 
 # ADR 0239：用主人的真实记忆每周评测记忆回忆，合成评测集降为对照

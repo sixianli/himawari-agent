@@ -3096,12 +3096,18 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       Date.parse(this.now()) - TOOL_USAGE_WINDOW_DAYS * 24 * 60 * 60 * 1000,
     ).toISOString();
     const usage = await stats({ ownerId: request.ownerId, agentId: request.agentId, since });
+    const usedEveryRun = new Set(
+      descriptors
+        .filter((descriptor) => "usedEveryRun" in descriptor && descriptor.usedEveryRun)
+        .map(({ name }) => name),
+    );
     const resident = residentToolNames({
       tools: definitions
         .filter(({ name }) => name !== TOOL_SEARCH_TOOL_NAME)
         .map((definition) => ({
           name: definition.name,
           tokens: approximateTokens(JSON.stringify(frozenToolText(definition))),
+          ...(usedEveryRun.has(definition.name) ? { usedEveryRun: true as const } : {}),
         })),
       stats: usage,
       cost: model.cost,

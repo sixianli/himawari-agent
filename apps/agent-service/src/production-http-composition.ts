@@ -142,6 +142,10 @@ import {
   ProductionDataExportControl,
 } from "./production-data-export.js";
 import {
+  PRODUCTION_DECISION_EMAIL_OPERATIONS,
+  type ProductionDecisionEmail,
+} from "./production-decision-email.js";
+import {
   appSymbolsReader,
   contextLimitsOf,
   evalRoundsReader,
@@ -193,10 +197,6 @@ import {
 import { threadMessageFilesReader } from "./production-message-files.js";
 import { flushSensitiveInterceptions } from "./production-model-egress.js";
 import { modelRequestTextReader } from "./production-model-request-texts.js";
-import {
-  PRODUCTION_OBSERVATION_OPERATIONS,
-  type ProductionObservation,
-} from "./production-observation.js";
 import {
   ProductionOwnerMessages,
   registerOwnerMessageSource,
@@ -424,7 +424,7 @@ export interface ProductionHttpCompositionOptions {
     readonly authorization: ProductionMcpAuthorization;
     readonly onAuthorizationFailure: (error: unknown) => void;
   };
-  readonly observation?: ProductionObservation;
+  readonly decisionEmail?: ProductionDecisionEmail;
   readonly configuration: ProductConfiguration;
   readonly repository: SqliteProductStateRepository;
   readonly authority: () => ProductAuthorityFence;
@@ -780,7 +780,7 @@ function routeOptions(
   authority: ProductAuthorityFence,
   memoryAvailable: boolean,
   proactiveAvailable: boolean,
-  observationAvailable: boolean,
+  decisionEmailAvailable: boolean,
   mcpConnectionsAvailable: boolean,
   searchAvailable: boolean,
   capabilityReactivationAvailable: boolean,
@@ -804,7 +804,7 @@ function routeOptions(
         ...(memoryAvailable ? PRODUCTION_MEMORY_OPERATIONS : []),
         ...PRODUCTION_WEB_PUSH_OPERATIONS,
         ...(proactiveAvailable ? PRODUCTION_PROACTIVE_OPERATIONS : []),
-        ...(observationAvailable ? PRODUCTION_OBSERVATION_OPERATIONS : []),
+        ...(decisionEmailAvailable ? PRODUCTION_DECISION_EMAIL_OPERATIONS : []),
         ...PRODUCTION_OWNER_PREFERENCE_OPERATIONS,
         ...(memoryAvailable ? PRODUCTION_QUIET_HOURS_OPERATIONS : []),
         ...PRODUCTION_SENSITIVE_INTERCEPTION_OPERATIONS,
@@ -1439,7 +1439,6 @@ export async function createProductionHttpComposition(
   const applePush = options.webPush?.applePush;
   const devicePush = new DevicePushService({
     store: repository.applePush(),
-    reactions: repository.webPush(),
     configuration: () => (applePush ? configuration.runPolicy?.applePush : undefined),
     now,
     onPresence: (deviceId, visible, at) => pushPresence.beat(`device:${deviceId}`, visible, at),
@@ -1666,7 +1665,7 @@ export async function createProductionHttpComposition(
       clock: { now: clock },
     }),
     ...(options.proactive ? { proactiveControl: options.proactive } : {}),
-    ...(options.observation ? { observationControl: options.observation } : {}),
+    ...(options.decisionEmail ? { decisionEmailControl: options.decisionEmail } : {}),
     ...(ownerRuleWriter
       ? {
           quietHoursControl: new ProductionQuietHoursControl({
@@ -1870,7 +1869,7 @@ export async function createProductionHttpComposition(
       authority,
       Boolean(memoryControl),
       Boolean(options.proactive),
-      Boolean(options.observation),
+      Boolean(options.decisionEmail),
       Boolean(options.mcpRead),
       Boolean(searchControl),
       options.capabilityReactivation !== undefined,
