@@ -19,7 +19,7 @@
     "packages/runtime-pi/src/pi-judge.ts",
     "packages/application/src/services/judgment-answer.ts"
   ],
-  "prompts": ["authorization.standing-request-question", "judgment.answer"],
+  "prompts": ["authorization.standing-request-question", "judgment.answer-reason-first"],
   "judges": ["scripts/evals/standing-request-live.eval.ts"],
   "weekly": true,
   "run": {

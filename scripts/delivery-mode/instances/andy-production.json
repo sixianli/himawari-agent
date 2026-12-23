@@ -45,8 +45,8 @@
       },
       "standingRequest": {
         "modelRef": "magpie:claude-2/claude-haiku-5-5",
-        "reasonFirst": false,
-        "minConfidence": 800,
+        "reasonFirst": true,
+        "minConfidence": 900,
         "timeoutMs": 6000
       }
     },

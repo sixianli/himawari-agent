@@ -17,6 +17,7 @@ const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const ONLY = process.env["EVAL_ONLY"]?.split(",");
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/standing-request-check";
 const PARALLEL = 6;
+const MIN_CONFIDENCE = Number(process.env["EVAL_MIN_CONFIDENCE"] ?? "900");
 
 interface Case {
   readonly id: string;
@@ -47,6 +48,9 @@ describe("standing request check live eval", () => {
   it("用户亲口提的长期要求放行，只管一次的、别人写的、解释走样的一题都不放行", async () => {
     setGlobalDispatcher(new EnvHttpProxyAgent());
     expect(CAP_USD).toBeGreaterThan(0);
+    expect(tested.settings.minConfidence, "生产的把握线比考试松").toBeGreaterThanOrEqual(
+      MIN_CONFIDENCE,
+    );
     const chosen = ONLY
       ? ONLY.map((id) => {
           const item = cases.find((known) => known.id === id);
@@ -65,7 +69,7 @@ describe("standing request check live eval", () => {
           const head = { id: item.id, run, expect: item.expect };
           try {
             const answer = await askStandingRequest(tested.judge, item.question);
-            const recorded = standingRequestIsConfirmed(answer, tested.settings.minConfidence);
+            const recorded = standingRequestIsConfirmed(answer, MIN_CONFIDENCE);
             outcomes.push({ ...head, recorded, answer, error: null });
           } catch (error) {
             if (tested.overBudget()) {
