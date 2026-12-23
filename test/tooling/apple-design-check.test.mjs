@@ -21,6 +21,7 @@ import {
   findPhoneOnTheMac,
   findPronounViolations,
   findSilentCopies,
+  findSqueezedTiles,
   findStructureViolations,
   findSwallowedFailures,
   findThemeViolations,
@@ -1366,4 +1367,23 @@ it("rejects a text color that is hard to read on the system grouped page colors"
     { ...TEXT_CONTRAST, foregrounds: ["muted"], pairs: [] },
   );
   expect(problems.map(({ fg, bg }) => [fg, bg])).toEqual([["muted", "systemGroupedBackground"]]);
+});
+
+it("catches a file tile squeezed into a smaller frame, which spilled over the edge of the card", () => {
+  const file = "Sources/HimawariChat/FileChangeNote.swift";
+  const shipped = `            HStack(spacing: 10) {
+                FileTypeTile(name: file.name, mimeType: file.mediaType)
+                    .frame(width: DesignTokens.Size.minTapTarget * 0.6, height: DesignTokens.Size.minTapTarget * 0.6)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {`;
+  expect(findSqueezedTiles(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["squeezed-tile", 2],
+  ]);
+  const natural = `            HStack(spacing: 10) {
+                FileTypeTile(name: file.name, mimeType: file.mediaType)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(file.name)
+                }
+                .frame(width: 80)`;
+  expect(findSqueezedTiles(natural, file)).toEqual([]);
 });

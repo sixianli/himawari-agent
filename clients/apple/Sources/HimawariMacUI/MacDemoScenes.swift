@@ -23,12 +23,9 @@ enum MacDemoScene: String, CaseIterable {
     case chatApproval = "mac-8-chat-approval"
     case chatNothingToApprove = "mac-8b-chat-nothing-to-approve"
 
-    var settles: TimeInterval {
-        switch self {
-        case .chatApproval, .chatNothingToApprove: 3
-        default: 0.4
-        }
-    }
+    var scrolls: Bool { self == .chatApproval || self == .chatNothingToApprove }
+
+    var settles: TimeInterval { scrolls ? 3 : 0.4 }
 
     static let argument = "-HimawariMacDemo"
 
@@ -151,6 +148,15 @@ enum MacDemo {
         }
     }
 
+    private static func photograph(_ window: NSWindow, to picture: URL) -> Bool {
+        let camera = Process()
+        camera.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        camera.arguments = ["-x", "-o", "-l\(window.windowNumber)", picture.path]
+        do { try camera.run() } catch { return false }
+        camera.waitUntilExit()
+        return camera.terminationStatus == 0 && FileManager.default.fileExists(atPath: picture.path)
+    }
+
     static func record(into folder: URL) {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
@@ -165,10 +171,14 @@ enum MacDemo {
                 window.contentView = host
                 host.layoutSubtreeIfNeeded()
                 window.makeFirstResponder(nil)
+                if scene.scrolls { window.orderFrontRegardless() }
                 RunLoop.main.run(until: Date().addingTimeInterval(scene.settles))
+                let picture = folder.appendingPathComponent("\(scene.rawValue)-\(suffix).png")
+                defer { window.orderOut(nil) }
+                if scene.scrolls, photograph(window, to: picture) { continue }
                 guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { continue }
                 host.cacheDisplay(in: host.bounds, to: bitmap)
-                try? bitmap.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("\(scene.rawValue)-\(suffix).png"))
+                try? bitmap.representation(using: .png, properties: [:])?.write(to: picture)
             }
         }
     }

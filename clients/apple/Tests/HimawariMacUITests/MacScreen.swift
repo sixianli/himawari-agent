@@ -1,9 +1,9 @@
 #if os(macOS)
 import AppKit
 import Foundation
+import HimawariDesign
 import SwiftUI
 import Testing
-import Vision
 
 private final class FrontWindow: NSWindow {
     override var canBecomeKey: Bool { true }
@@ -12,17 +12,14 @@ private final class FrontWindow: NSWindow {
 
 @MainActor
 struct MacScreen {
-    struct Words {
-        let text: String
-        let center: NSPoint
-        let start: NSPoint
-    }
+    static let composerTop: CGFloat = 100
+    static let clickEvery: CGFloat = 9
 
     let window: NSWindow
     let host: NSView
 
     init(_ view: some View) {
-        _ = NSApplication.shared
+        _ = NSApplication.shared.setActivationPolicy(.accessory)
         let host = NSHostingView(rootView: view)
         host.frame = NSRect(origin: .zero, size: host.fittingSize)
         let window = FrontWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
@@ -35,64 +32,13 @@ struct MacScreen {
         self.host = host
     }
 
-    func button(_ label: String) throws -> NSPoint? {
-        if let named = button(label, under: host, depth: 0) { return named }
-        return try words().first { $0.text == label }?.center
+    func close() {
+        closeSheets()
+        window.close()
     }
 
-    private func button(_ label: String, under element: Any, depth: Int) -> NSPoint? {
-        guard depth < 100, let node = element as? any NSAccessibilityProtocol else { return nil }
-        let frame = node.accessibilityFrame()
-        let named = node.accessibilityLabel() == label || node.accessibilityTitle() == label
-        if named, node.accessibilityRole() == .button, node.isAccessibilityEnabled(), !frame.isEmpty {
-            return window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
-        }
-        for child in node.accessibilityChildren() ?? [] {
-            if let found = button(label, under: child, depth: depth + 1) { return found }
-        }
-        return nil
-    }
-
-    private func names(under element: Any, depth: Int) -> [String] {
-        guard depth < 100, let node = element as? any NSAccessibilityProtocol else { return [] }
-        let own = [node.accessibilityRole()?.rawValue, node.accessibilityLabel(), node.accessibilityTitle()].compactMap { $0 }.filter { !$0.isEmpty }
-        return [own.joined(separator: " ")] + (node.accessibilityChildren() ?? []).flatMap { names(under: $0, depth: depth + 1) }
-    }
-
-    func words() throws -> [Words] {
-        let (picture, shown) = try picture()
-        let reading = VNRecognizeTextRequest()
-        reading.recognitionLevel = .accurate
-        reading.recognitionLanguages = ["en-US", "zh-Hans"]
-        reading.usesLanguageCorrection = false
-        try VNImageRequestHandler(cgImage: picture).perform([reading])
-        return (reading.results ?? []).compactMap { found in
-            guard let text = found.topCandidates(1).first?.string else { return nil }
-            let box = found.boundingBox
-            let y = box.midY * shown.height
-            return Words(text: text, center: NSPoint(x: box.midX * shown.width, y: y), start: NSPoint(x: box.minX * shown.width + box.height * shown.height, y: y))
-        }
-    }
-
-    private func picture() throws -> (CGImage, NSSize) {
-        host.layoutSubtreeIfNeeded()
-        window.displayIfNeeded()
-        if let onScreen = try photographed() { return (onScreen, window.frame.size) }
-        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        return (try #require(bitmap.cgImage), host.bounds.size)
-    }
-
-    private func photographed() throws -> CGImage? {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("mac-screen-\(UUID().uuidString).png")
-        defer { try? FileManager.default.removeItem(at: file) }
-        let camera = Process()
-        camera.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        camera.arguments = ["-x", "-o", "-l\(window.windowNumber)", file.path]
-        try camera.run()
-        camera.waitUntilExit()
-        guard let data = try? Data(contentsOf: file) else { return nil }
-        return NSBitmapImageRep(data: data)?.cgImage
+    func closeSheets() {
+        for sheet in window.sheets { window.endSheet(sheet) }
     }
 
     func click(_ point: NSPoint) throws {
@@ -113,24 +59,38 @@ struct MacScreen {
         let release = try mouse(.leftMouseUp)
         NSApplication.shared.postEvent(release, atStart: false)
         window.sendEvent(press)
-        if let waiting = NSApplication.shared.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true) {
-            window.sendEvent(waiting)
+        _ = NSApplication.shared.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true)
+        window.sendEvent(release)
+    }
+
+    func clickUpwards(at columns: [CGFloat], keepingSheets: Bool, until reached: () -> Bool) async throws -> Bool {
+        for column in columns {
+            for y in stride(from: Self.composerTop, to: host.bounds.height, by: Self.clickEvery) {
+                if reached() { return true }
+                if !keepingSheets { closeSheets() }
+                try click(NSPoint(x: column, y: y))
+                try await Task.sleep(for: .milliseconds(20))
+            }
         }
+        return reached()
     }
 
-    func resize(to size: NSSize) {
-        window.setContentSize(size)
-        host.layoutSubtreeIfNeeded()
+    func keepClicking(at columns: [CGFloat], keepingSheets: Bool, seconds: Double = 40, until reached: () -> Bool) async throws -> Bool {
+        let deadline = ContinuousClock.now + .seconds(seconds)
+        while ContinuousClock.now < deadline {
+            if try await clickUpwards(at: columns, keepingSheets: keepingSheets, until: reached) { return true }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        return false
     }
 
-    func holds(_ identifier: String) -> Bool {
-        holds(identifier, under: host, depth: 0)
+    static func chatColumns(_ parts: [CGFloat], from start: CGFloat, width: CGFloat) -> [CGFloat] {
+        let column = min(DesignTokens.Mac.chatColumnMaxWidth, width - 2 * DesignTokens.Mac.chatPaddingX)
+        return parts.map { start + (width - column) / 2 + $0 * column }
     }
 
-    private func holds(_ identifier: String, under element: Any, depth: Int) -> Bool {
-        guard depth < 100, let node = element as? any NSAccessibilityProtocol else { return false }
-        if node.accessibilityIdentifier() == identifier { return true }
-        return (node.accessibilityChildren() ?? []).contains { holds(identifier, under: $0, depth: depth + 1) }
+    static func chatColumns(_ parts: [CGFloat]) -> [CGFloat] {
+        chatColumns(parts, from: DesignTokens.Mac.sidebarWidth, width: DesignTokens.Mac.windowWidth - DesignTokens.Mac.sidebarWidth)
     }
 
     func drop(_ files: [URL], at point: NSPoint) -> Bool {
@@ -153,12 +113,50 @@ struct MacScreen {
         return false
     }
 
-    func seen() -> String {
-        if let shown = try? picture().0, let png = NSBitmapImageRep(cgImage: shown).representation(using: .png, properties: [:]) {
-            Attachment.record(png, named: "screen.png")
+    func describe() {
+        print("UNIT_TEST_DETAIL window size=\(host.bounds.size) visible=\(window.isVisible) key=\(window.isKeyWindow) seen=\(window.occlusionState.contains(.visible)) sheets=\(window.sheets.count)")
+        describe(host, depth: 0)
+        for y in stride(from: Self.composerTop, to: host.bounds.height, by: 60) {
+            let hit = host.hitTest(NSPoint(x: host.bounds.width * 0.8, y: y)).map { String(describing: type(of: $0)) } ?? "nothing"
+            print("UNIT_TEST_DETAIL hit y=\(Int(y)) \(hit)")
         }
-        let read = ((try? words()) ?? []).map { "\($0.text) (\(Int($0.center.x)), \(Int($0.center.y)))" }
-        return (["read from the picture:"] + read + ["named for accessibility:"] + names(under: host, depth: 0)).joined(separator: "\n")
+        for name in names(under: host, depth: 0).prefix(60) { print("UNIT_TEST_DETAIL named \(name)") }
+        print("UNIT_TEST_DETAIL picture screen \(small(photographed()))")
+        print("UNIT_TEST_DETAIL picture cached \(small(cached()))")
+    }
+
+    private func photographed() -> NSBitmapImageRep? {
+        let picture = FileManager.default.temporaryDirectory.appendingPathComponent("mac-screen-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: picture) }
+        let camera = Process()
+        camera.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        camera.arguments = ["-x", "-o", "-l\(window.windowNumber)", picture.path]
+        do { try camera.run() } catch { return nil }
+        camera.waitUntilExit()
+        return (try? Data(contentsOf: picture)).flatMap { NSBitmapImageRep(data: $0) }
+    }
+
+    private func cached() -> NSBitmapImageRep? {
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return nil }
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        return bitmap
+    }
+
+    private func small(_ bitmap: NSBitmapImageRep?) -> String {
+        bitmap?.representation(using: .jpeg, properties: [.compressionFactor: 0.3])?.base64EncodedString() ?? "none"
+    }
+
+    private func describe(_ view: NSView, depth: Int) {
+        guard depth < 12 else { return }
+        let frame = view.frame
+        print("UNIT_TEST_DETAIL view \(String(repeating: "  ", count: depth))\(String(describing: type(of: view)).prefix(60)) \(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))x\(Int(frame.height))\(view.isHidden ? " hidden" : "")")
+        for child in view.subviews { describe(child, depth: depth + 1) }
+    }
+
+    private func names(under element: Any, depth: Int) -> [String] {
+        guard depth < 60, let node = element as? any NSAccessibilityProtocol else { return [] }
+        let own = [node.accessibilityRole()?.rawValue, node.accessibilityLabel(), node.accessibilityTitle()].compactMap { $0 }.filter { !$0.isEmpty }
+        return [own.joined(separator: " ")] + (node.accessibilityChildren() ?? []).flatMap { names(under: $0, depth: depth + 1) }
     }
 }
 
