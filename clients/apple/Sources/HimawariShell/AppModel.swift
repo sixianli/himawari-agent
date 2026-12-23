@@ -259,7 +259,7 @@ public final class AppModel {
             )
             let signedIn = try await attempt(SignInFlow(api: api, ceremony: passkeys), origin, device)
             guard signedIn.status == .active else { throw DeviceAPIError.invalidResponse }
-            let record = PairingRecord(origin: origin, deviceId: signedIn.id, status: .active, pairingNumber: "")
+            let record = PairingRecord(origin: origin, deviceId: signedIn.id, status: .active)
             try save(record)
             use(record)
             Haptics.shared.report(.pairingSucceeded)

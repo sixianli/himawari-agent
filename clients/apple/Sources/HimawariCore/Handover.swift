@@ -276,7 +276,7 @@ public final class HandoverCourier: Sendable {
         switch error {
         case .invalidResponse:
             return .queued
-        case let .server(status, code, _, _):
+        case let .server(status, code, _):
             if error.isRevoked || code == "DEVICE_NOT_PAIRED" { return .deviceRemoved }
             if code == "DEVICE_UPLOAD_TOO_LARGE" { return .failed(.tooLarge) }
             if status == 429 || status >= 500 || status == 408 { return .queued }

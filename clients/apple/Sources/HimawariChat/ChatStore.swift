@@ -520,7 +520,7 @@ public final class ChatStore {
             let data = try await api.executionImage(threadId: threadId, runId: runId, sequence: sequence)
             stepImages.keep(data, for: key)
             return .shown(data)
-        } catch let DeviceAPIError.server(status, _, _, _) where status == 404 {
+        } catch let DeviceAPIError.server(status, _, _) where status == 404 {
             return .gone
         } catch {
             return .unreadable
