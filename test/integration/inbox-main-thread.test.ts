@@ -696,6 +696,10 @@ describe("outside events in the main conversation", () => {
     const eventText = (await f.text(eventMessage?.content_ref ?? "")) ?? "";
     expect(eventText).toContain("不是用户说的话");
     expect(eventText).toContain("周四家长会");
+    expect(eventText).toContain(
+      "能替用户先做的（查清楚、比好、写好草稿），在开口之前就在这一轮里做完",
+    );
+    expect(eventText).toContain("要用户点头的那一步（例如发信），在这一轮里不要直接调用那个工具");
     let origins: readonly string[] = [];
     for (let attempt = 0; attempt < 200 && origins.length === 0; attempt += 1) {
       origins = (await f.externalContent.readThread(main)).map(({ origin }) => origin);
@@ -1530,6 +1534,9 @@ describe("outside events in the main conversation", () => {
     expect(eventText).toContain("用户说过“12 月的火车票 11 月 25 日开售”");
     expect(eventText).toContain("这次专门看：火车票今天开售，提醒用户去抢");
     expect(eventText).toContain("- 夜里 23 点到早上 7 点别推送");
+    expect(eventText).toContain("这次专门看的每件事都要有个结果");
+    expect(eventText).toContain("没查过就推到下一次不算结果，没有新邮件、新消息也不算结果");
+    expect(eventText).toContain("说过一次、用户没回，不等于已经办好");
     expect(eventText).toContain("结束前用 review_schedule 定下一次回顾");
     const source = await f.repository.runExecutionSource(OWNER_ID, AGENT_ID).read(runId);
     expect(source?.sourceType).toBe("schedule");
