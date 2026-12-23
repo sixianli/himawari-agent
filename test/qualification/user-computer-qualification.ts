@@ -10,6 +10,7 @@ import {
   computerOwnerKey,
   parseUserComputerConfig,
   serveUserComputers,
+  UNSAVED_COPIES_DIRECTORY,
   UserComputerClient,
   UserComputerError,
   UserComputerManager,
@@ -455,6 +456,47 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
     ]);
     expect(decode((await shell(userA, "cat workspace/notes/hello.txt")).stdout)).toBe("from-3\n");
 
+    const read = async (draft: string, file: string, draftHeard: readonly string[] = []) =>
+      decode(
+        (
+          await client.exec({
+            ownerId: userA,
+            argv: ["cat", file],
+            allowedDomains: [],
+            deadlineAt: deadline(),
+            maxOutputBytes: 64 * 1024,
+            draft,
+            draftHeard,
+          })
+        ).stdout,
+      );
+    const hello = "workspace/notes/hello.txt";
+    const unsavedHello = `${UNSAVED_COPIES_DIRECTORY}/${hello}`;
+    expect(await read("run-4", hello)).toBe("from-3\n");
+    expect(await read("run-4", unsavedHello)).toBe("from-4\n");
+    expect(await read("run-3", hello)).toBe("from-3\n");
+    const newsFor = (draft: string) =>
+      client.readDraftNews({
+        ownerId: userA,
+        draft,
+        report: { scope: report.scope, skipNames: report.skipNames, limit: 20 },
+        heard: [],
+      });
+    const heardByFour = (await newsFor("run-4")).latest.map(({ id }) => id);
+    expect(await read("run-4", hello, heardByFour)).toBe("from-3\n");
+    await inDraft("run-4", `echo from-4 >> ${hello}`);
+    expect((await settle("run-4", "call-5")).changes).toMatchObject([
+      { path: "notes/hello.txt", conflict: false },
+    ]);
+    expect(await read("run-3", hello)).toBe("from-3\nfrom-4\n");
+    expect((await newsFor("run-3")).latest.map((item) => item.path)).toEqual(["notes/hello.txt"]);
+    await inDraft("run-3", `echo blind > ${hello}`);
+    expect((await settle("run-3", "call-6")).changes).toMatchObject([
+      { path: "notes/hello.txt", conflict: true },
+    ]);
+    expect(await read("run-3", hello)).toBe("from-3\nfrom-4\n");
+    expect(decode((await shell(userA, `cat ${hello}`)).stdout)).toBe("from-3\nfrom-4\n");
+
     for (const draft of ["run-1", "run-2", "run-3", "run-4"]) {
       expect(draftContainer(draft)).not.toBe("");
       await close(draft);
@@ -479,7 +521,9 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
     ]);
     expect(held.pendingUntil).not.toBeNull();
     expect(draftContainer("run-5")).toBe("");
-    expect(decode((await shell(userA, "cat workspace/notes/hello.txt")).stdout)).toBe("from-3\n");
+    expect(decode((await shell(userA, "cat workspace/notes/hello.txt")).stdout)).toBe(
+      "from-3\nfrom-4\n",
+    );
     const where = { ownerId: userA, draft: "run-5", scope: "workspace", path: "notes/hello.txt" };
     await shell(userA, "echo from-6 > workspace/notes/hello.txt");
     expect(
@@ -646,12 +690,13 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     parameters: Record<string, unknown>,
     ownerId = owner,
     runId = `run-${run}`,
-  ) =>
-    tools.execute({
+  ) => {
+    const toolCallId = `call-${Math.random().toString(16).slice(2)}`;
+    return tools.execute({
       ownerId,
       runId,
       tool,
-      toolCallId: `call-${Math.random().toString(16).slice(2)}`,
+      toolCallId,
       hostId: grant.hostId,
       grant,
       parameters,
@@ -659,6 +704,7 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
       maximumOutputBytes: 256 * 1024,
       deadlineAt: new Date(Date.now() + 120_000).toISOString(),
     });
+  };
 
   const text = (result: { readonly modelContent: string }) => {
     const parsed = JSON.parse(result.modelContent) as {
