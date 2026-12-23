@@ -1,7 +1,7 @@
 import {
-  APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
   type ApprovalDisplayInput,
   approvalBodyPreview,
+  APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
   type DeviceActionAuthorization,
   type DeviceActionAuthorizationPort,
   type DeviceActionIntent,
