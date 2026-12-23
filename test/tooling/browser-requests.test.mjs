@@ -46,6 +46,20 @@ describe("[ADR-0392] what the browser in the computer accepts", () => {
     expect(() => validateRequest({ ...common, action: "ask_owner" })).toThrow(refused("waiting"));
   });
 
+  it("[I-261223-xkg9] takes the job that is acting and the finished one it goes on from, and refuses a name that is no job", () => {
+    const acting = { ...common, action: "read", run: "run-later", follows: "run-earlier" };
+    expect(validateRequest(acting)).toEqual(acting);
+    expect(() => validateRequest({ ...acting, run: "" })).toThrow(refused("run"));
+    expect(() => validateRequest({ ...acting, follows: 7 })).toThrow(refused("follows"));
+  });
+
+  it("[I-261223-xkg9] lists the tabs of one conversation only", () => {
+    const listing = { ...common, action: "tabs", task: "b".repeat(32) };
+    expect(validateRequest(listing)).toEqual(listing);
+    expect(() => validateRequest({ ...listing, task: undefined })).toThrow(refused("task"));
+    expect(() => validateRequest({ ...listing, task: "every" })).toThrow(refused("task"));
+  });
+
   it("lets the phone ask for the page again, and refuses a message it does not know", () => {
     expect(validateLiveInput({ type: "again" })).toEqual({ type: "again" });
     expect(() => validateLiveInput({ type: "refresh" })).toThrow(refused("type"));

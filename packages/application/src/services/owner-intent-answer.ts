@@ -62,9 +62,15 @@ export function parseOwnerIntentAnswer(raw: unknown): OwnerIntentAnswer | undefi
   });
 }
 
-export function noOutsideEffect(raw: unknown, minimumConfidence: number): boolean {
+export type OutsideEffectFinding = "none" | "possible" | "not_judged";
+
+export function outsideEffectFinding(
+  raw: unknown,
+  minimumConfidence: number,
+): OutsideEffectFinding {
   const effect = parseOwnerIntentAnswer(raw)?.outsideEffect;
-  return effect?.verdict === "none" && effect.confidence >= minimumConfidence;
+  if (!effect) return "not_judged";
+  return effect.verdict === "none" && effect.confidence >= minimumConfidence ? "none" : "possible";
 }
 
 export function judgeOwnerIntent(

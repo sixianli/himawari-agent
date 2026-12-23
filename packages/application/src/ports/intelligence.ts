@@ -294,6 +294,7 @@ export type RuntimeEvent =
       readonly type: "runtime.failed";
       readonly runId: RunId;
       readonly errorCode: string;
+      readonly causeCode?: string;
       readonly stoppedAnswerRef?: PayloadRef;
       readonly occurredAt: string;
     };

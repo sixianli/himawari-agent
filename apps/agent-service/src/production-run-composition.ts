@@ -2,13 +2,14 @@ import { createHash } from "node:crypto";
 import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type AgentRuntimePort,
-  activeHandoverPause,
   type ClockPort,
   type ContextConversationRecallPort,
   ContextFormationService,
   ContextProjectionService,
   type ExecutionLiveFeed,
   type IdGeneratorPort,
+  isEarlierAuthority,
+  latestRunStop,
   type MemoryPort,
   type ModelEgress,
   type ModelInvocationAdmissionDescriptor,
@@ -517,14 +518,17 @@ export function createProductionRunComposition(options: ProductionRunComposition
         );
       }
       const saved = await checkpoints.read(request.runId);
-      const pause = activeHandoverPause(saved?.checkpoint);
-      if (pause)
-        return (
-          pause.continuationRef === ref &&
-          canonicalAuthorizationSnapshot(previousAuthority) ===
-            canonicalAuthorizationSnapshot(pause.authority)
-        );
       const recovery = saved?.queuedToolBatch;
+      const stop = latestRunStop(saved?.checkpoint);
+      if (stop && (stop.kind === "runtime.handover_paused" || !recovery))
+        return (
+          stop.continuationRef === ref &&
+          (stop.authority === null
+            ? previousAuthority.deploymentId === request.executionLease.deploymentId &&
+              isEarlierAuthority(previousAuthority, request.executionLease)
+            : canonicalAuthorizationSnapshot(previousAuthority) ===
+              canonicalAuthorizationSnapshot(stop.authority))
+        );
       if (
         !recovery ||
         recovery.continuationRef !== ref ||

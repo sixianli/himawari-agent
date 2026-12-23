@@ -29,6 +29,6 @@
   "run": {
     "command": "EVAL_PROMPT=memory.import-duplicate-question npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/background-prompts-live.eval.ts",
     "trials": 3,
-    "budgetUsd": 0.05
+    "budgetUsd": 0.25
   }
 }

@@ -18,11 +18,10 @@ import {
   HybridMemoryProvider,
 } from "@himawari-agent/memory-engine";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import type { MemoryModelCall } from "../../../apps/agent-service/src/memory-model-call.ts";
 import {
@@ -145,8 +144,7 @@ export async function ingestStore(input: {
   const now = () => clock.value;
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-memory-benchmark-"));
   const databasePath = path.join(stateRoot, "product.sqlite");
-  const setup = openQualifiedDatabase(databasePath);
-  applyMigrations(setup, await loadBundledMigrations());
+  const setup = await openMigratedDatabase(databasePath);
   setup.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);
   setup
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

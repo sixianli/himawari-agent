@@ -2,6 +2,7 @@ import {
   MEMORY_IMPORT_CONFLICT_QUESTION,
   MEMORY_IMPORT_DUPLICATE_QUESTION,
 } from "@himawari-agent/prompt-catalog";
+import type { ImportDuplicateSettings } from "../ports/configuration.js";
 import type { JudgmentPort } from "../ports/judgment.js";
 
 export const IMPORT_DUPLICATE_NONE = "none";
@@ -72,7 +73,7 @@ export class ImportDuplicateJudgment implements ImportDuplicateDecisionPort {
 
 export function importDuplicateVerdict(
   answer: ImportDuplicateAnswer | undefined,
-  minConfidence: number,
+  { minConfidence }: Pick<ImportDuplicateSettings, "minConfidence">,
 ): ImportDuplicateVerdict {
   if (answer === undefined) return "skipped";
   if (answer.matchKey === null) return "different";

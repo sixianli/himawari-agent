@@ -157,7 +157,8 @@ export class PiJudge implements JudgmentPort {
       return answer;
     } catch (error) {
       const failure = error instanceof JudgmentFailure ? error : new JudgmentFailure("UNREACHABLE");
-      if (failure.code !== "CANCELLED") onOutcome?.(kind, failure);
+      if (failure.code === "DECLINED") onOutcome?.(kind, null);
+      else if (failure.code !== "CANCELLED") onOutcome?.(kind, failure);
       throw failure;
     }
   }
@@ -174,9 +175,11 @@ export class PiJudge implements JudgmentPort {
     });
     const { model, modelRuntime, resolveSecret } = binding;
     if (resolveSecret === undefined) throw new JudgmentFailure("MODEL_MISSING");
-    const guarded = egress
-      .exchange(egressContext)
-      .wrapFetch<FetchFunction>(this.#options.fetch ?? globalThis.fetch);
+    const exchange = egress.exchange(egressContext);
+    const guarded = exchange.wrapFetch<FetchFunction>(this.#options.fetch ?? globalThis.fetch);
+    const shown = await exchange.maskedFields(data, "owner_message").catch((): never => {
+      throw new JudgmentFailure("NOT_SENT");
+    });
     let status = 0;
     let notSent = false;
     const fetch: FetchFunction = async (input, init) => {
@@ -210,7 +213,7 @@ export class PiJudge implements JudgmentPort {
               {
                 role: "user",
                 timestamp: Date.now(),
-                content: [{ type: "text", text: JSON.stringify(data) }],
+                content: [{ type: "text", text: JSON.stringify(shown) }],
               },
             ],
           },
@@ -230,7 +233,8 @@ export class PiJudge implements JudgmentPort {
       throw failed();
     }
     const { usage, stopReason } = message;
-    if (stopReason === "error" || stopReason === "aborted") throw failed();
+    const declined = message.rawStopReason === "refusal";
+    if (!declined && (stopReason === "error" || stopReason === "aborted")) throw failed();
     onUsage?.({
       provider: model.provider,
       model: model.id,
@@ -239,6 +243,7 @@ export class PiJudge implements JudgmentPort {
       cacheReadTokens: usage.cacheRead,
       cacheWriteTokens: usage.cacheWrite,
     });
+    if (declined) throw new JudgmentFailure("DECLINED");
     if (stopReason !== "stop") throw new JudgmentFailure("ANSWER_INVALID");
     return wordsOf(message);
   }

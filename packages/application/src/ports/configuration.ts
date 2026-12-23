@@ -304,7 +304,12 @@ export interface ImportDuplicateTuning {
   readonly dailyMaximumRequests: number;
 }
 
-export const IMPORT_DUPLICATE_DEFAULTS: ImportDuplicateTuning = Object.freeze({
+export interface ImportDuplicateSettings extends ImportDuplicateTuning {
+  readonly minConfidence: number;
+}
+
+export const IMPORT_DUPLICATE_DEFAULTS: ImportDuplicateSettings = Object.freeze({
+  minConfidence: 700,
   existingPerRequest: 200,
   existingCharactersPerRequest: 30_000,
   candidatesPerRequest: 20,

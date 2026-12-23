@@ -13,11 +13,10 @@ import {
 import { createAgentId, createOwnerId, createRunId, createThreadId } from "@himawari-agent/domain";
 import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { CHAT_IDENTITY, TOOL_GUIDELINE_REMEMBERING } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
@@ -70,8 +69,7 @@ describe("[ADR-0286-step-3] the main model saves, updates and forgets memories i
     const evidenceQuestions: MemoryEvidenceQuestion[] = [];
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-memory-write-"));
     directories.push(stateRoot);
-    const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

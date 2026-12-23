@@ -14,7 +14,6 @@
   ],
   "watch": [
     "packages/application/src/services/memory-evidence-judgment.ts",
-    "packages/application/src/services/yes-no-judgment.ts",
     "packages/application/src/services/judgment-answer.ts",
     "packages/runtime-pi/src/pi-judge.ts",
     "scripts/evals/claude-judge.ts"
@@ -25,7 +24,7 @@
     "authorization.memory-passage-question",
     "judgment.answer"
   ],
-  "judges": ["scripts/evals/memory-evidence-live.eval.ts", "scripts/evals/yes-no-live.ts"],
+  "judges": ["scripts/evals/memory-evidence-live.eval.ts"],
   "weekly": true,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/memory-evidence-live.eval.ts",

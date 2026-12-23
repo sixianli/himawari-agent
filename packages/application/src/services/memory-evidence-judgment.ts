@@ -3,16 +3,18 @@ import {
   MEMORY_PASSAGE_QUESTION,
   MEMORY_STORE_FILE_QUESTION,
 } from "@himawari-agent/prompt-catalog";
-import type { JudgmentPort } from "../ports/judgment.js";
-import type { MemoryEvidenceQuestion } from "../ports/memory-evidence.js";
+import { type JudgmentAnswer, JudgmentFailure, type JudgmentPort } from "../ports/judgment.js";
+import type { MemoryEvidenceAnswer, MemoryEvidenceQuestion } from "../ports/memory-evidence.js";
 import { assertJudgmentDataFits } from "./judgment-data.js";
-import { configuredConfirmer, YES_NO_CHOICES, type YesNoAnswer } from "./yes-no-judgment.js";
 
 const OWNER_MESSAGE_CHARACTERS = 4_000;
 const HIMAWARI_BEFORE_CHARACTERS = 2_000;
 const TURN_CHARACTERS = 1_500;
 const PASSAGE_CHARACTERS = 4_000;
 const FILE_START_CHARACTERS = 500;
+const MEMORY_EVIDENCE_CHOICES = Object.freeze(["yes", "no"] as const);
+
+export type MemoryEvidenceJudgment = JudgmentAnswer<(typeof MEMORY_EVIDENCE_CHOICES)[number]>;
 
 const INSTRUCTIONS: Readonly<Record<MemoryEvidenceQuestion["asks"], string>> = {
   meaning: MEMORY_MEANING_QUESTION.text,
@@ -53,19 +55,41 @@ export async function judgeMemoryEvidence(
   judge: JudgmentPort,
   question: MemoryEvidenceQuestion,
   signal?: AbortSignal,
-): Promise<YesNoAnswer> {
+): Promise<MemoryEvidenceJudgment> {
   const data = questionData(question);
   assertJudgmentDataFits(data);
   return judge.judge(
     {
       kind: "memoryEvidence",
       instructions: INSTRUCTIONS[question.asks],
-      choices: YES_NO_CHOICES,
+      choices: MEMORY_EVIDENCE_CHOICES,
       data,
     },
     signal,
   );
 }
 
-export const memoryEvidenceConfirmer = (judge: JudgmentPort | undefined) =>
-  configuredConfirmer(judge, "memoryEvidence", judgeMemoryEvidence);
+export function memoryEvidenceIsConfirmed(
+  { choice, confidence }: MemoryEvidenceJudgment,
+  minimumConfidence: number,
+): boolean {
+  return choice === "yes" && confidence >= minimumConfidence;
+}
+
+export function memoryEvidenceConfirmer(
+  judge: JudgmentPort | undefined,
+): ((question: MemoryEvidenceQuestion) => Promise<MemoryEvidenceAnswer>) | undefined {
+  const settings = judge?.settings("memoryEvidence");
+  if (!judge || !settings) return undefined;
+  return async (question) => {
+    try {
+      const answer = await judgeMemoryEvidence(judge, question);
+      return memoryEvidenceIsConfirmed(answer, settings.minConfidence)
+        ? "confirmed"
+        : "not_confirmed";
+    } catch (error) {
+      if (error instanceof JudgmentFailure) return "unanswered";
+      throw error;
+    }
+  };
+}

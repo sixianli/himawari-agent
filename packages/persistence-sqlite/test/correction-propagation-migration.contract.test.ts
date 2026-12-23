@@ -11,6 +11,7 @@ import {
   openQualifiedDatabase,
 } from "../src/index.ts";
 import { SqliteCorrectionReviewOperations } from "../src/sqlite-correction-review-operations.ts";
+import { migratedDatabaseBuiltOnce } from "./support/database-built-once.ts";
 
 const directories: string[] = [];
 const OWNER = "owner-p41" as OwnerId;
@@ -111,15 +112,15 @@ function ledger(database: Database, kind: string) {
     .all(kind);
 }
 
-async function openLatest() {
-  const directory = await mkdtemp(path.join(tmpdir(), "himawari-p41-"));
-  directories.push(directory);
-  const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
+const openCurrent = migratedDatabaseBuiltOnce("correction-propagation", async ({ database }) => {
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
     .run(AGENT, OWNER);
+});
+
+async function openLatest() {
+  const { database } = await openCurrent();
   const operations = new SqliteCorrectionReviewOperations(
     database,
     (code, message) => {

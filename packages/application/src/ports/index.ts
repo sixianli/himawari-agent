@@ -83,6 +83,7 @@ export * from "./sandbox-execution.js";
 export * from "./sandbox-execution-journal.js";
 export * from "./sensitive-interceptions.js";
 export * from "./standing-request.js";
+export * from "./submission-check.js";
 export * from "./subthreads.js";
 export * from "./system.js";
 export * from "./thread-artifacts.js";

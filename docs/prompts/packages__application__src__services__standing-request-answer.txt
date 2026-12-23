@@ -1,4 +1,4 @@
-调用点：packages/application/src/services/standing-request-judgment.ts
+调用点：packages/application/src/services/standing-request-answer.ts
 这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
 
 == authorization.standing-request-question ==

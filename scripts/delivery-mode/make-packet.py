@@ -524,7 +524,7 @@ def mailbox_target(target):
     return {**{key: target[key] for key in MAILBOX_TARGET_SHAPE}, **sending}
 
 
-JUDGMENT_KINDS = ('ownerIntent', 'outsideEffect', 'outboundContent', 'importDuplicate', 'memoryEvidence', 'standingRequest')
+JUDGMENT_KINDS_SOURCE = REPO / 'packages/application/src/ports/judgment.ts'
 JUDGMENT_SETTINGS = {
     'modelRef': lambda value: isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}', value),
     'reasonFirst': lambda value: type(value) is bool,
@@ -533,10 +533,18 @@ JUDGMENT_SETTINGS = {
 }
 
 
+def judgment_kinds():
+    declared = re.search(r'export const JUDGMENT_KINDS = Object\.freeze\(\[(.*?)\] as const\);', JUDGMENT_KINDS_SOURCE.read_text(), re.S)
+    kinds = re.findall(r'"([A-Za-z]+)"', declared.group(1)) if declared else []
+    if not kinds:
+        refuse('PACKET_JUDGMENT_KINDS_UNREADABLE', str(JUDGMENT_KINDS_SOURCE))
+    return frozenset(kinds)
+
+
 def judgments_target(target):
     if target is None:
         return None
-    if not isinstance(target, dict) or not target or not set(target) <= set(JUDGMENT_KINDS) or ('ownerIntent' in target) != ('outsideEffect' in target):
+    if not isinstance(target, dict) or not target or not set(target) <= judgment_kinds() or ('ownerIntent' in target) != ('outsideEffect' in target):
         refuse('PACKET_JUDGMENTS_TARGET_INVALID', target)
     for kind, settings in target.items():
         if not isinstance(settings, dict) or set(settings) != set(JUDGMENT_SETTINGS) or not all(accept(settings[key]) for key, accept in JUDGMENT_SETTINGS.items()):

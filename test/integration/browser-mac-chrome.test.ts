@@ -160,7 +160,7 @@ describe("ADR 0330: Himawari works in the owner's own Chrome on the Mac", () => 
     });
     expect(chrome.extensionId).toBe("bjebjooiodoppljijdjilbfkmmpfamap");
     const status = await until(chromeStatus, (value) => value.connected, "NOT_CONNECTED");
-    expect(status.extension).toBe("1.0.0");
+    expect(status.extension).toBe("1.0.1");
     expect(status.chrome).toMatch(/^[0-9.]+$/);
     expect(chrome.hostCalls()).toBeGreaterThanOrEqual(1);
   }, 60_000);

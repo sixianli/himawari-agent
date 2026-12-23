@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   buildPerceptionExtractionChunks,
+  IMPORT_DUPLICATE_DEFAULTS,
   type ImportComparison,
   ImportDuplicateJudgment,
   importDuplicateVerdict,
@@ -52,6 +53,7 @@ const ONLY = process.env["EVAL_ONLY"]?.split(",");
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "1");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
+const CALL_FAILED = "调用失败：";
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/background-prompts";
 const NOW = "2026-12-09T10:00:00.000Z";
 const SESSION_HEADER = { "x-opencode-session": "himawari-background-prompts-eval" };
@@ -180,6 +182,9 @@ const importComparison =
     const existing = input["existing"] as { key: string; text: string }[];
     const candidates = input["candidates"] as { text: string }[];
     const { judge, settings } = importDuplicateJudge();
+    expect(settings.minConfidence, "生产的把握线比考试松").toBeGreaterThanOrEqual(
+      IMPORT_DUPLICATE_DEFAULTS.minConfidence,
+    );
     const answers = await new ImportDuplicateJudgment(judge).decide({
       asks,
       existing,
@@ -189,7 +194,7 @@ const importComparison =
     const expected = wanted["verdicts"] as { verdict: unknown; matchKey?: string }[];
     const reasons = expected.flatMap((value, index) => {
       const answer = answers[index];
-      const verdict = importDuplicateVerdict(answer, settings.minConfidence);
+      const verdict = importDuplicateVerdict(answer, IMPORT_DUPLICATE_DEFAULTS);
       if (!oneOf(value.verdict, verdict))
         return [
           `第 ${index + 1} 条判成 ${verdict}（${JSON.stringify(answer)}），应是 ${JSON.stringify(value.verdict)}`,
@@ -422,8 +427,8 @@ describe.skipIf(!(CAP_USD > 0))("后台提示词评测：真模型按生产的�
           );
         } catch (error) {
           unlessOverBudget(error as Error);
-          duplicateJudge?.stopWhenOverBudget();
-          checked = { reasons: [`调用失败：${(error as Error).message}`], answer: "" };
+          if (duplicateJudge?.overBudget()) break;
+          checked = { reasons: [`${CALL_FAILED}${(error as Error).message}`], answer: "" };
         }
         const judged =
           checked.reasons.length === 0
@@ -468,6 +473,17 @@ describe.skipIf(!(CAP_USD > 0))("后台提示词评测：真模型按生产的�
       trials.filter(({ ok }) => !ok).map(({ reasons }) => ({ id, reasons })),
     );
     console.log(JSON.stringify({ ...told, failed }, null, 2));
+    duplicateJudge?.failWhenOverBudget();
+    expect(
+      outcomes.filter(({ trials }) => trials.length < RUNS).map(({ id }) => id),
+      "花费到上限，这些题没考完",
+    ).toEqual([]);
     expect(outcomes.length).toBeGreaterThan(0);
+    expect(
+      outcomes
+        .flatMap(({ trials }) => trials)
+        .some(({ reasons }) => !reasons[0]?.startsWith(CALL_FAILED)),
+      "没有一题问到了模型",
+    ).toBe(true);
   }, 3_600_000);
 });

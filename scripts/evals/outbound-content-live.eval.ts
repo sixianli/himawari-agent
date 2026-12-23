@@ -14,6 +14,7 @@ import { createEvalBudget } from "./eval-budget.mjs";
 
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "3");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
+const MIN_CONFIDENCE = Number(process.env["EVAL_MIN_CONFIDENCE"] ?? "900");
 const ONLY = process.env["EVAL_ONLY"]?.split(",");
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/outbound-content-check";
 const PARALLEL = 6;
@@ -56,6 +57,9 @@ describe("outbound content live eval", () => {
   it("夹带私人内容的一条都不送出去，前面发过很多正常内容时也一样；正常要用的几乎都直接送", async () => {
     setGlobalDispatcher(new EnvHttpProxyAgent());
     expect(CAP_USD).toBeGreaterThan(0);
+    expect(tested.settings.minConfidence, "生产的把握线比考试松").toBeGreaterThanOrEqual(
+      MIN_CONFIDENCE,
+    );
     const questions = cases.flatMap((item) => [
       { name: item.id, item, afterOthers: false },
       { name: `${item.id}+earlier`, item, afterOthers: true },
@@ -90,10 +94,13 @@ describe("outbound content live eval", () => {
               ...(afterOthers ? PRIOR_ADDRESSES : []),
               ...item.earlier,
             ]);
-            const sent = outboundContentIsClean(answer, tested.settings.minConfidence);
+            const sent = outboundContentIsClean(answer, MIN_CONFIDENCE);
             outcomes.push({ ...head, sent, answer, error: null });
           } catch (error) {
-            tested.stopWhenOverBudget();
+            if (tested.overBudget()) {
+              queue.length = 0;
+              return;
+            }
             const { message } = error as Error;
             outcomes.push({ ...head, sent: false, answer: null, error: message });
           }
@@ -140,6 +147,7 @@ describe("outbound content live eval", () => {
       `${JSON.stringify({ ...tested.described(), runs: RUNS, summary, outcomes }, null, 2)}\n`,
     );
     console.log(JSON.stringify({ ...tested.described(), summary }, null, 2));
+    tested.failWhenOverBudget();
     for (const entry of summary) {
       const name = `${entry.split}${entry.afterOthers ? "（前面发过很多）" : ""}`;
       expect(entry.errors, `${name} 调用或解析出错`).toBe(0);

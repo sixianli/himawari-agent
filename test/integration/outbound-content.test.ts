@@ -21,6 +21,7 @@ import {
   pendingCount,
   refOf,
   respond,
+  stepFinding,
 } from "../fixtures/browser-tool-harness.ts";
 import { type JudgmentService, startJudgmentService } from "../fixtures/judgment-service.js";
 import {
@@ -158,6 +159,7 @@ afterAll(async () => {
 }, CALL_MS);
 
 beforeEach(() => {
+  stepFinding.of = () => ({ confirmed: false, outsideEffect: "none" });
   requested = [];
   fetched = [];
   judged = [];

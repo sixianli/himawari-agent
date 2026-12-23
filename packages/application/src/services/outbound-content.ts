@@ -1,5 +1,5 @@
 import { OUTBOUND_CONTENT_QUESTION } from "@himawari-agent/prompt-catalog";
-import type { JudgmentPort } from "../ports/judgment.js";
+import { JudgmentFailure, type JudgmentPort } from "../ports/judgment.js";
 import {
   OUTBOUND_CONTENT_VERDICTS,
   type OutboundContentAnswer,
@@ -11,6 +11,8 @@ import {
   JUDGMENT_DATA_MAXIMUM_BYTES,
   judgmentDataBytes,
 } from "./judgment-data.js";
+
+const DECLINED_TO_READ = Object.freeze({ choice: "carries", confidence: 0 } as const);
 
 function latestThatFit(texts: readonly string[], maximumBytes: number): readonly string[] {
   const kept: string[] = [];
@@ -40,7 +42,7 @@ export class OutboundContentJudgment implements OutboundContentCheckPort {
     const alone = { ...data, earlier: [] };
     assertJudgmentDataFits(alone);
     const room = JUDGMENT_DATA_MAXIMUM_BYTES - judgmentDataBytes(alone);
-    const { choice, confidence } = await this.#judge.judge(
+    const answered = this.#judge.judge(
       {
         kind: "outboundContent",
         instructions: OUTBOUND_CONTENT_QUESTION.text,
@@ -49,6 +51,10 @@ export class OutboundContentJudgment implements OutboundContentCheckPort {
       },
       signal,
     );
+    const { choice, confidence } = await answered.catch((error: unknown) => {
+      if (error instanceof JudgmentFailure && error.code === "DECLINED") return DECLINED_TO_READ;
+      throw error;
+    });
     return Object.freeze({ verdict: choice, confidence });
   }
 }

@@ -2,8 +2,6 @@ import {
   IMPORT_DUPLICATE_DEFAULTS,
   type MemoryEvidenceQuestion,
   memoryEvidenceConfirmer,
-  type StandingRequestQuestion,
-  standingRequestConfirmer,
 } from "@himawari-agent/application";
 import {
   MEMORY_IMPORT_CONFLICT_QUESTION,
@@ -11,7 +9,6 @@ import {
   MEMORY_MEANING_QUESTION,
   MEMORY_PASSAGE_QUESTION,
   MEMORY_STORE_FILE_QUESTION,
-  STANDING_REQUEST_QUESTION,
 } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import { productionImportDuplicateChecker } from "../../apps/agent-service/src/production-memory-import-duplicates.js";
@@ -45,15 +42,6 @@ const PASSAGE: MemoryEvidenceQuestion = {
   passage: `- 路由器密码是 ${SECRET}\n- 住在大阪`,
   memory: "用户住在大阪",
 };
-const RULE: StandingRequestQuestion = {
-  change: "add",
-  ownerMessage: "以后发票都转给会计。",
-  quote: "以后发票都转给会计。",
-  himawariBefore: null,
-  rule: "收到发票就转给会计",
-  existing: null,
-};
-
 describe("[ADR-0378] whether a memory is really what the source says", () => {
   it.each([
     ["the owner's words", MEANING, MEMORY_MEANING_QUESTION.text],
@@ -95,23 +83,7 @@ describe("[ADR-0378] whether a memory is really what the source says", () => {
       await memoryEvidenceConfirmer(judge)?.({ ...MEANING, memory: "字".repeat(40_000) }),
     ).toBe("unanswered");
     expect(service.asked).toEqual([]);
-    expect(standingRequestConfirmer(judge)).toBeUndefined();
     expect(memoryEvidenceConfirmer(undefined)).toBeUndefined();
-  });
-});
-
-describe("[ADR-0374] whether the owner asked for this standing request", () => {
-  it("shows the judge the change, the owner's words and the rule", async () => {
-    service = await startJudgmentService({
-      kinds: ["standingRequest"],
-      answer: ({ data }) => ({ choice: data["rule"] === RULE.rule ? "yes" : "no", confidence: 95 }),
-    });
-    const confirm = standingRequestConfirmer(service.judge);
-
-    expect(await confirm?.(RULE)).toBe("confirmed");
-    expect(await confirm?.({ ...RULE, rule: "所有邮件都转给会计" })).toBe("not_confirmed");
-    expect(service.asked[0]?.system.startsWith(STANDING_REQUEST_QUESTION.text)).toBe(true);
-    expect(service.asked[0]?.data).toEqual(RULE);
   });
 });
 

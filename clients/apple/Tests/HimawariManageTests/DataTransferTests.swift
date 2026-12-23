@@ -298,24 +298,6 @@ final class DataTransferTests: XCTestCase {
         XCTAssertNil(good.services.first?.detail)
     }
 
-    func testServerStatusSaysInWordsWhyAutomaticChecksStoppedAnswering() throws {
-        let now = Date(timeIntervalSince1970: 1_795_237_200)
-        let report = { (status: String, reason: String) throws -> ServerStatusReport in
-            ServerStatusReport(try self.decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"worker","required":true,"status":"healthy","reasonCode":null},{"name":"judgment","required":false,"status":"\#(status)","reasonCode":\#(reason),"since":null,"alertedAt":null}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#), now: now)
-        }
-        for code in ["JUDGMENT_TIMED_OUT", "JUDGMENT_MODEL_MISSING", "JUDGMENT_NOT_SENT", "JUDGMENT_ANSWER_INVALID", "MODEL_SERVICE_REFUSED_402", "MODEL_ROUTE_UNREACHABLE"] {
-            let row = try XCTUnwrap(try report("degraded", "\"\(code)\"").services.first)
-            XCTAssertEqual(row.title, M.statusPartName("judgment"))
-            XCTAssertNotEqual(row.title, "judgment")
-            XCTAssertEqual(row.level, .warning)
-            let detail = try XCTUnwrap(row.detail)
-            XCTAssertFalse(detail.contains(code), "the row shows the code \(code) instead of words")
-        }
-        let answering = try XCTUnwrap(try report("healthy", "null").services.first)
-        XCTAssertEqual(answering.level, .good)
-        XCTAssertNil(answering.detail)
-    }
-
     func testServerStatusDoesNotCallAPartBrokenWhenNothingCheckedIt() throws {
         let unchecked = try decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"NOT_CHECKED"}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
         let report = ServerStatusReport(unchecked)

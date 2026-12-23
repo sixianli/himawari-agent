@@ -1,6 +1,7 @@
 export const JUDGMENT_KINDS = Object.freeze([
   "ownerIntent",
   "outsideEffect",
+  "browserSubmission",
   "outboundContent",
   "importDuplicate",
   "memoryEvidence",
@@ -45,6 +46,7 @@ export const JUDGMENT_FAILURES = Object.freeze([
   "REFUSED",
   "UNREACHABLE",
   "ANSWER_INVALID",
+  "DECLINED",
 ] as const);
 export type JudgmentFailureCode = (typeof JUDGMENT_FAILURES)[number];
 

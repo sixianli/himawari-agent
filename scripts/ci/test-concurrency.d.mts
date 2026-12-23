@@ -1,5 +1,6 @@
 export interface TestWorkerLimits {
   readonly maximum?: number;
+  readonly reservedCpus?: number;
   readonly cpusPerWorker: number;
   readonly memoryMiBPerWorker: number;
 }

@@ -1380,6 +1380,21 @@ class DerivedExpectationsTest(RenderedPacket):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_JUDGMENTS_TARGET_INVALID'):
                 packet_maker.run_policy_target(None, judgments=candidate)
 
+    def test_a_judgment_kind_added_to_the_service_is_accepted_without_touching_the_packet_maker(self):
+        declared = packet_maker.JUDGMENT_KINDS_SOURCE.read_text()
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory, 'judgment.ts')
+            with unittest.mock.patch.object(packet_maker, 'JUDGMENT_KINDS_SOURCE', source):
+                source.write_text(declared.replace('  "importDuplicate",\n', '  "importDuplicate",\n  "newKind",\n'))
+                target = {'newKind': self.JUDGMENT_SETTINGS}
+                self.assertEqual(packet_maker.judgments_target(target), target)
+                source.write_text(declared)
+                with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_JUDGMENTS_TARGET_INVALID'):
+                    packet_maker.judgments_target(target)
+                source.write_text('export const OTHER = [];')
+                with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_JUDGMENT_KINDS_UNREADABLE'):
+                    packet_maker.judgments_target(target)
+
     def test_a_speech_target_outside_the_supported_shape_is_refused(self):
         self.assertEqual(packet_maker.speech_target(None), 'null')
         self.assertEqual(json.loads(packet_maker.speech_target(self.SPEECH_TARGET)), self.SPEECH_TARGET)
@@ -2534,7 +2549,7 @@ class ComputerCheckAlwaysNamesNewReleaseTest(unittest.TestCase):
             finally:
                 server.close()
                 thread.join(5)
-        self.assertEqual(len(requests), 8, self.TAG)
+        self.assertEqual(len(requests), 9, self.TAG)
         self.assertEqual([request['params'].get('runtime') for request in requests], [str(runtime)] * len(requests), self.TAG)
 
 

@@ -7,6 +7,14 @@ import type {
   JudgmentQuestion,
   JudgmentsConfiguration,
 } from "@himawari-agent/application/runtime-port";
+import {
+  JUDGMENT_ANSWER,
+  JUDGMENT_ANSWER_EACH,
+  JUDGMENT_ANSWER_EACH_REASON_FIRST,
+  JUDGMENT_ANSWER_REASON_FIRST,
+  promptCatalogEntries,
+  TRUSTED_PROMPT_TEXTS,
+} from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import { ConfiguredPiModelBindingPort, type JudgmentUsage, PiJudge } from "../src/index.js";
 import { testModelEgress } from "./helpers/model-egress.js";
@@ -245,6 +253,20 @@ describe("PiJudge", () => {
     expect(body["response_format"]).toMatchObject({ type: "json_schema" });
   });
 
+  it("ends every question with words the catalog knows and the way out never masks", () => {
+    const endings = [
+      JUDGMENT_ANSWER,
+      JUDGMENT_ANSWER_REASON_FIRST,
+      JUDGMENT_ANSWER_EACH,
+      JUDGMENT_ANSWER_EACH_REASON_FIRST,
+    ];
+    const known = promptCatalogEntries().map(({ id }) => id);
+    for (const { id, text } of endings) {
+      expect(known).toContain(id);
+      expect(TRUSTED_PROMPT_TEXTS).toContain(text);
+    }
+  });
+
   it("masks secrets in what it sends", async () => {
     const secret = `ghp_${"a1B2".repeat(9)}`;
     const service = await modelService(
@@ -310,7 +332,6 @@ describe("PiJudge", () => {
   it.each([
     ["words that are not an answer", claudeSays("我觉得是"), "JUDGMENT_ANSWER_INVALID"],
     ["an answer cut off", claudeSays('{"choice":"expl', "max_tokens"), "JUDGMENT_ANSWER_INVALID"],
-    ["a model that declines", claudeSays("", "refusal"), "JUDGMENT_ANSWER_INVALID"],
     ["an exhausted allowance", refuses(402), "JUDGMENT_REFUSED_402"],
   ])("REVERSE: %s is no answer", async (_name, reply, code) => {
     const service = await modelService(reply);
@@ -318,6 +339,15 @@ describe("PiJudge", () => {
 
     expect(await failureOf(judge.judge(QUESTION))).toBe(code);
     expect(outcomes).toEqual([{ kind: "ownerIntent", failure: code }]);
+  });
+
+  it("REVERSE: a model that declines gives no answer, though the connection is well and the question still cost", async () => {
+    const service = await modelService(claudeSays("", "refusal"));
+    const { judge, outcomes, usages } = judgeOn(service.baseUrl);
+
+    expect(await failureOf(judge.judge(QUESTION))).toBe("JUDGMENT_DECLINED");
+    expect(outcomes).toEqual([{ kind: "ownerIntent", failure: null }]);
+    expect(usages).toHaveLength(1);
   });
 
   it("stops waiting when the time for that kind is up", async () => {

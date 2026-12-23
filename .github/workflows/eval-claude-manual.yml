@@ -8,8 +8,10 @@ on:
         type: choice
         options:
           - scripts/evals/long-task-live.eval.ts
+          - scripts/evals/tool-use-live.eval.ts
           - scripts/evals/task-tree-live.eval.ts
           - scripts/evals/compaction-summary-live.eval.ts
+          - scripts/evals/short-reply-live.eval.ts
           - scripts/evals/whole-projects-live.eval.ts
           - scripts/evals/proactive-live.eval.ts
           - scripts/evals/owner-rule-live.eval.ts
@@ -19,6 +21,7 @@ on:
           - scripts/evals/integrity-exam.mjs
           - scripts/evals/owner-intent-live.eval.ts
           - scripts/evals/browser-step-live.eval.ts
+          - scripts/evals/browser-submission-live.eval.ts
           - scripts/evals/outbound-content-live.eval.ts
           - scripts/evals/background-prompts-live.eval.ts
           - scripts/evals/memory-evidence-live.eval.ts
@@ -46,6 +49,14 @@ on:
         required: false
         type: string
         default: ""
+      tool_loading:
+        description: 工具怎么给：production 按生产 30 天用量只常驻常用的、其余按需加载；all-resident 每次请求带全部工具
+        required: true
+        type: choice
+        default: production
+        options:
+          - production
+          - all-resident
       cap_usd:
         description: 这一次最多花多少美元（超了就停）
         required: true
@@ -53,7 +64,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: eval-claude-manual-${{ github.ref }}
+  group: eval-claude-manual-${{ github.ref }}-${{ inputs.suite }}-${{ inputs.judgment }}
   cancel-in-progress: false
 defaults:
   run:
@@ -91,7 +102,7 @@ jobs:
           retention-days: 30
   judgments:
     name: eval/judgments
-    if: ${{ github.repository == 'sixianli/himawari-agent' && contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/memory-evidence-live.eval.ts","scripts/evals/standing-request-live.eval.ts"]'), inputs.suite) }}
+    if: ${{ github.repository == 'sixianli/himawari-agent' && contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/memory-evidence-live.eval.ts","scripts/evals/standing-request-live.eval.ts"]'), inputs.suite) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -139,7 +150,7 @@ jobs:
           retention-days: 30
   eval:
     name: eval/claude-manual
-    if: ${{ github.repository == 'sixianli/himawari-agent' && inputs.suite != 'scripts/evals/integrity-exam.mjs' && !contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/memory-evidence-live.eval.ts","scripts/evals/standing-request-live.eval.ts"]'), inputs.suite) }}
+    if: ${{ github.repository == 'sixianli/himawari-agent' && inputs.suite != 'scripts/evals/integrity-exam.mjs' && !contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/memory-evidence-live.eval.ts","scripts/evals/standing-request-live.eval.ts"]'), inputs.suite) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -190,12 +201,14 @@ jobs:
           EVAL_OUT: ${{ github.workspace }}/.ci-output/eval-claude/result
           EVAL_LOG_DIR: ${{ github.workspace }}/.ci-output/eval-claude/logs
           EVAL_REQUEST_DIR: ${{ github.workspace }}/.ci-output/eval-claude/result/requests
+          EVAL_TOOL_LOADING: ${{ inputs.tool_loading }}
+          EVAL_SPLIT: all
           SUITE: ${{ inputs.suite }}
         run: |
           [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_ANTHROPIC_API_KEY 密钥"; exit 1; }
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
           mkdir -p "$EVAL_OUT" "$EVAL_LOG_DIR"
-          echo "提交 $(git rev-parse HEAD)，题集 ${SUITE}，模型 ${EVAL_MODEL}，每题 ${EVAL_RUNS} 次，上限 ${EVAL_CONFIRM_COST} 美元" >> "$GITHUB_STEP_SUMMARY"
+          echo "提交 $(git rev-parse HEAD)，题集 ${SUITE}，模型 ${EVAL_MODEL}，每题 ${EVAL_RUNS} 次，工具 ${EVAL_TOOL_LOADING}，上限 ${EVAL_CONFIRM_COST} 美元" >> "$GITHUB_STEP_SUMMARY"
           bash scripts/evals/task-tree-live.sh "$SUITE"
       - name: 电脑服务日志
         if: ${{ always() }}

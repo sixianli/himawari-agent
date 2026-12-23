@@ -1457,6 +1457,8 @@ export class SqliteDurableAdapters {
       record: (input) => this.context.write("modelUsage.record", input),
       isFollowUpTurn: (input) => this.context.read("modelUsage.isFollowUpTurn", input),
       toolUsageStats: (input) => this.context.read("modelUsage.toolUsageStats", input),
+      toolsCalledSinceEarlierCompaction: (input) =>
+        this.context.read("modelUsage.toolsCalledSinceEarlierCompaction", input),
     });
   }
 

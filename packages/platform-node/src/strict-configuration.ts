@@ -1208,7 +1208,7 @@ function parseReviewPrereview(
 function parseImportDuplicates(value: unknown): ImportDuplicateTuning {
   const field = "configuration.runPolicy.importDuplicates";
   const input = record(value, field);
-  const keys = Object.keys(IMPORT_DUPLICATE_DEFAULTS) as (keyof ImportDuplicateTuning)[];
+  const keys = Object.keys(IMPORT_DUPLICATE_RANGES) as (keyof ImportDuplicateTuning)[];
   rejectUnknown(input, keys, field);
   const tuning = Object.fromEntries(
     keys.map((key) => {

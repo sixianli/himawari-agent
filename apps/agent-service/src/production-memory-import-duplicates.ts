@@ -4,7 +4,7 @@ import {
   type ImportDuplicateAnswer,
   type ImportDuplicateDecisionPort,
   ImportDuplicateJudgment,
-  type ImportDuplicateTuning,
+  type ImportDuplicateSettings,
   type ImportDuplicateVerdict,
   importDuplicateVerdict,
   type JudgmentPort,
@@ -24,10 +24,6 @@ export interface ImportDuplicateResult {
 
 const SKIPPED: ImportDuplicateResult = Object.freeze({ verdict: "skipped", memoryId: null });
 const CONCURRENT_REQUESTS = 4;
-
-export interface ImportDuplicateSettings extends ImportDuplicateTuning {
-  readonly minConfidence: number;
-}
 
 export interface ImportDuplicateExistingScan {
   readonly complete: boolean;
@@ -164,7 +160,7 @@ export class ProductionImportDuplicateChecker {
       await Promise.all(rest.slice(start, start + CONCURRENT_REQUESTS).map(run));
     for (const index of asked) {
       const answer = best.get(index);
-      const verdict = importDuplicateVerdict(answer, this.#settings.minConfidence);
+      const verdict = importDuplicateVerdict(answer, this.#settings);
       if (verdict === "same" || verdict === "unsure")
         results[index] = {
           verdict,

@@ -17,7 +17,7 @@
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/browser-step-live.eval.ts",
     "trials": 3,
-    "budgetUsd": 0.1
+    "budgetUsd": 0.12
   },
   "judges": ["scripts/evals/browser-step-live.eval.ts"]
 }

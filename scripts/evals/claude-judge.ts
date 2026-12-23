@@ -16,6 +16,7 @@ import {
 
 const PRODUCTION = "scripts/delivery-mode/instances/andy-production.json";
 const ANTHROPIC = process.env["EVAL_BASE_URL"] ?? "https://api.anthropic.com/v1";
+const STAND_IN = "http://127.0.0.1/v1";
 const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
 const CONTEXT_WINDOW = 200_000;
 const MAXIMUM_OUTPUT_TOKENS = 32_768;
@@ -24,7 +25,8 @@ const THRESHOLDS = [0, 700, 800, 900, 950];
 export interface JudgmentUnderTest {
   readonly judge: JudgmentPort;
   readonly settings: JudgmentSettings;
-  readonly stopWhenOverBudget: () => void;
+  readonly overBudget: () => boolean;
+  readonly failWhenOverBudget: () => void;
   readonly described: () => Record<string, unknown>;
 }
 
@@ -33,14 +35,21 @@ function settingsUnderTest(kind: JudgmentKind): JudgmentSettings {
     readonly configTargets: { readonly judgments: JudgmentsConfiguration };
   };
   const production = configTargets.judgments[kind];
-  if (!production) throw new Error(`EVAL_JUDGMENT_NOT_CONFIGURED ${kind}`);
   const tried = JSON.parse(process.env["EVAL_JUDGMENT"] || "{}") as Partial<JudgmentSettings>;
   const model = process.env["EVAL_MODEL"];
-  return {
+  const { modelRef, reasonFirst, minConfidence, timeoutMs } = {
     ...production,
     ...tried,
     ...(model ? { modelRef: `magpie:claude-2/${model}` } : {}),
   };
+  if (
+    modelRef === undefined ||
+    reasonFirst === undefined ||
+    minConfidence === undefined ||
+    timeoutMs === undefined
+  )
+    throw new Error(`EVAL_JUDGMENT_NOT_CONFIGURED ${kind}`);
+  return { modelRef, reasonFirst, minConfidence, timeoutMs };
 }
 
 interface Spending {
@@ -60,7 +69,7 @@ function anthropicFetch(spending: Spending): typeof fetch {
       const started = performance.now();
       const response = await budgetedFetch(
         budget,
-        String(input),
+        String(input).replace(STAND_IN, ANTHROPIC),
         { ...init, body: JSON.stringify(body) },
         { price },
       ).catch((error: Error) => {
@@ -106,7 +115,7 @@ export function claudeJudge(
         name: model,
         api: "openai-completions",
         nativeApi: "anthropic-messages",
-        baseUrl: ANTHROPIC,
+        baseUrl: STAND_IN,
         reasoning: true,
         thinkingLevels: ["low", "medium", "high"],
         input: ["text"],
@@ -127,7 +136,8 @@ export function claudeJudge(
   const settings = judgments[kinds[0] as JudgmentKind] as JudgmentSettings;
   return {
     settings,
-    stopWhenOverBudget: () => {
+    overBudget: () => spending.over !== undefined,
+    failWhenOverBudget: () => {
       if (spending.over) throw spending.over;
     },
     judge: new PiJudge({
@@ -147,6 +157,7 @@ export function claudeJudge(
         spentUsd: budget.spentUsd,
         medianMs: sorted[Math.floor(sorted.length * 0.5)] ?? null,
         p95Ms: sorted[Math.floor(sorted.length * 0.95)] ?? null,
+        ...(spending.over ? { stoppedEarly: spending.over.message } : {}),
       };
     },
   };

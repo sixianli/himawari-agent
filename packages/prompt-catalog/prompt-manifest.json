@@ -10,9 +10,9 @@
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
   "approval.board.header": {
-    "sha256": "266fc69cde58d0a5aed575df18ae7ada112c8ac597f8603c4ce855cbc461cbc3",
-    "changedIn": "提示词改版 PR④",
-    "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
+    "sha256": "32e8e0076ac5380b7072e8aa6718dc05cdf87715a322d335310874550fadbc8a",
+    "changedIn": "ADR 0383",
+    "reason": "用户改了主意时，新的确认卡能换掉还在等回答的旧卡"
   },
   "approval.board.line": {
     "sha256": "9d0159a7113d9a790477d198ba83f1007ce2720bedccd50f436276d791abdfae",
@@ -45,9 +45,9 @@
     }
   },
   "authorization.outside-effect-question": {
-    "sha256": "b8a982046c6f9d1b5c5671e8beb206df8f5542986552768d6571d8aa72108b9d",
-    "changedIn": "ADR 0285 决定 7",
-    "reason": "花钱、发给别人、注册账号、删改网站上东西的一步，用户明说过也要先问；光看“是不是用户要的”分不出这类步骤，所以单独问一题"
+    "sha256": "932acf0f9d04327c130c8a35523b34f3ed163877eda15a33a8b99a23ce2e26b7",
+    "changedIn": "ADR 0383",
+    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
   "authorization.owner-intent-question": {
     "sha256": "7f356095c7b12bf871dc4d55d6e1ed5674dc2a0418c5725d6954d88ccdb2c368",
@@ -58,6 +58,31 @@
     "sha256": "9bc31cc08b9a88c7e3a62e706d031939a641e4efe823adaf9d9e5933dfea6929",
     "changedIn": "ADR 0374",
     "reason": "新增：读过外来内容后，用户立、改、撤规矩先由判断模型核对；22 题用生产判断模型跑 4 遍，没有一题错放行"
+  },
+  "authorization.submission-plain-question": {
+    "sha256": "f4b5a71b91c05ec224f4eb2d14141c4434524a0568114646b79275695e1102be",
+    "changedIn": "ADR 0383",
+    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+  },
+  "authorization.submission-ready-question": {
+    "sha256": "29288747bd58ebc9f7e08fac18ffa2bf07d45990f8714e7759da5770af0deaab",
+    "changedIn": "ADR 0383",
+    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+  },
+  "authorization.submission-same-question": {
+    "sha256": "8be0ad0b282c4fa9aafdd56712ec84a22f56f998cd6cd2f6d1882c7e2218448c",
+    "changedIn": "ADR 0383",
+    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+  },
+  "authorization.submission-step-question": {
+    "sha256": "207f5f1515376b6991b7dc0737cbfd4d9cd37caf76227d49955a5cc1fd20f17f",
+    "changedIn": "ADR 0383",
+    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+  },
+  "authorization.submission-unsaid-question": {
+    "sha256": "ff44d386c52af8415b4f5930d9d25b46d3a9efb29754deb0d05f68baea86ffd9",
+    "changedIn": "ADR 0383",
+    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
   "background.done.command": {
     "sha256": "6b2b940c870807839122907dea98ccb0c6fe05f65ade487ff2c620de3e86cb82",
@@ -650,24 +675,24 @@
     "reason": "收件箱试满次数没处理成的事件留着，主对话每轮附上件数、来源和原因，她判断要不要告诉用户"
   },
   "judgment.answer": {
-    "sha256": "ea064d294ee549f324a4fa77532fba37d4d4d9ebd8d94e292d37ca194983022c",
+    "sha256": "fbabcea02b739a3890e947b6a911619609e0a83b83fdc896eb83373bbc1609cc",
     "changedIn": "ADR 0403",
-    "reason": "判断全部改用 Claude：判断题答什么格式写在公用的几句说明里；导入去重的题改成材料放在后面、说明不变"
+    "reason": "把“把握”几分对应什么写清楚：照说明能直接判定的填 95 以上，别的选项也说得通的填 80 以下，沿用 900 的放行线"
   },
   "judgment.answer-each": {
-    "sha256": "844f53c27e3368f419db41cd343603d1436818df63947542bb5237b311e6b556",
+    "sha256": "ecf0b7b5237691e58e6f58e07e6f4ef21d187aa69354af12bde0e2fa66b29135",
     "changedIn": "ADR 0403",
-    "reason": "判断全部改用 Claude：判断题答什么格式写在公用的几句说明里；导入去重的题改成材料放在后面、说明不变"
+    "reason": "把“把握”几分对应什么写清楚：照说明能直接判定的填 95 以上，别的选项也说得通的填 80 以下，沿用 900 的放行线"
   },
   "judgment.answer-each-reason-first": {
-    "sha256": "599db057f7eb91805949cd3fe1a02d2856d02db40a00276b4c913a36968406fe",
+    "sha256": "ba64d337a32ebcca60bdf73a1774a0046a8278f3e50767f48a46a7126fdd88a9",
     "changedIn": "ADR 0403",
-    "reason": "判断全部改用 Claude：判断题答什么格式写在公用的几句说明里；导入去重的题改成材料放在后面、说明不变"
+    "reason": "把“把握”几分对应什么写清楚：照说明能直接判定的填 95 以上，别的选项也说得通的填 80 以下，沿用 900 的放行线"
   },
   "judgment.answer-reason-first": {
-    "sha256": "a0ef948fd62461832167fdb3f099d9aae7b3c75df7eacf35f8365ada800fc0cd",
+    "sha256": "07eeb773a90a91d994aaada760bc6cbc5774e904eae1b5b31fa8be79b576480e",
     "changedIn": "ADR 0403",
-    "reason": "判断全部改用 Claude：判断题答什么格式写在公用的几句说明里；导入去重的题改成材料放在后面、说明不变"
+    "reason": "把“把握”几分对应什么写清楚：照说明能直接判定的填 95 以上，别的选项也说得通的填 80 以下，沿用 900 的放行线"
   },
   "mcp.find-memories": {
     "sha256": "831641fb5a8fc8c7a44f63dedc270c1d7a4cca5cbf70a1b255ff912a05c84e75",
@@ -1045,9 +1070,9 @@
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
   "projects.check.instructions": {
-    "sha256": "4847e85a0ed0be11c2f4f54ced1cb0ea49edea6f2d9e1323c3ed4d7f11fc6b67",
+    "sha256": "13e336123a3b4d8d59a48f9b39e2be88217a2a90f804d56f4b602f654f5736f3",
     "changedIn": "ADR 0366",
-    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+    "reason": "写项目第 4 步：能在浏览器里打开的程序把启动方式写进 .claude/launch.json，用户在手机上点“打开”就靠它；验收的人照同一份启动，走不通就是没过"
   },
   "projects.check.made": {
     "sha256": "d54abc337ca18914b2e77baf1b0697ddaf2e9483ae079ac67c844e4e0f2c36bd",
@@ -1110,9 +1135,9 @@
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
   "projects.pi-instructions": {
-    "sha256": "5a6bfd76afc9ec826ea327236e18d41af7e836b30b80be7432773df4f0cc70c1",
+    "sha256": "10ad5ebebd8ef57b5311d41fe07984ab6df26514ac0447066d6ea7ab834fdfc9",
     "changedIn": "ADR 0366",
-    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+    "reason": "写项目第 4 步：能在浏览器里打开的程序把启动方式写进 .claude/launch.json，用户在手机上点“打开”就靠它；验收的人照同一份启动，走不通就是没过"
   },
   "projects.result.accepted": {
     "sha256": "dbb24605ac806001d848f1bc9b91f98d7c538ddf1a7fb1ee2279bc5a51f0d83b",
@@ -1213,6 +1238,11 @@
     "sha256": "20ff23ba263bcebfa0dc8d4c9b651f93e7f372918a282a9929044def32da96d9",
     "changedIn": "ADR 0361",
     "reason": "旧轮自动找回的以前对话随清理旧工具结果一起换成短条，写明是哪几段、怎么再打开"
+  },
+  "runtime.recalled-lines-already-attached.note": {
+    "sha256": "e198b36858c94d22ae52760a301b11095eaba41aea0c76c3b4cdeff898b380d1",
+    "changedIn": "ADR 0361",
+    "reason": "找回的以前对话里前几轮附过、还在上下文里的几句不再重附，写明在哪一段（I-261223-imi0）"
   },
   "runtime.tool-result-cleared.placeholder": {
     "sha256": "9a68225a2df2938fcf35e9a5238129724cd67019370ac663414c724c39865311",
@@ -1439,6 +1469,31 @@
     "changedIn": "ADR 0161",
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
+  "tool-result.browser-card-differs": {
+    "sha256": "346e336229641c52e79f9d3f7068c75a56d93485fa4e58a00fc6c6ec584f4c19",
+    "changedIn": "ADR 0383",
+    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+  },
+  "tool-result.browser-card-not-checked": {
+    "sha256": "c1cfe724120cec0700b4ec31f815804924193bc853ee596ccff203dcd7ad76c6",
+    "changedIn": "ADR 0383",
+    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+  },
+  "tool-result.browser-card-owners-step": {
+    "sha256": "40345e1080fb70bbc5d56da9be2afe1c13b93f99a450dfc0d349616c33670cb5",
+    "changedIn": "ADR 0383",
+    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+  },
+  "tool-result.browser-card-page-instructs": {
+    "sha256": "d3bd23d27c43303ee8d081a0fedc56828f97631d8f5813323ec2d894b4725b1d",
+    "changedIn": "ADR 0383",
+    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+  },
+  "tool-result.browser-card-wanted": {
+    "sha256": "3f3f8cabf464e6e362e283a53339e51c63d433b71f566c8390255a9479d5b161",
+    "changedIn": "ADR 0383",
+    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+  },
   "tool-result.browser-file-not-read": {
     "sha256": "2343cc545b2078fbae46a431d3ac796e59d2b5da571201b1916de7b55e2a9b68",
     "changedIn": "事故 I-261220-qou7",
@@ -1479,6 +1534,11 @@
     "changedIn": "work-step6",
     "reason": "ADR 0330 第 6 步：工具说明加上 Mac 上 Chrome 的走法和三条结果提示"
   },
+  "tool-result.browser-mac-chrome-outdated": {
+    "sha256": "4742b22806cb6b88c665a6b885d4cfa986efa263a296a887fb9aea7761c101db",
+    "changedIn": "ADR 0383",
+    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+  },
   "tool-result.browser-mac-sign-in": {
     "sha256": "d2cb605ee3d7efe7120579304eddc493078602417bee4109ae5fffe10624c0a1",
     "changedIn": "work-step6",
@@ -1504,10 +1564,15 @@
     "changedIn": "ADR 0392",
     "reason": "ADR 0392 决定 6：手机和模型看同一份状态。以前模型不知道用户屏幕上有没有画面，会说手机上看不到"
   },
+  "tool-result.browser-page-taken": {
+    "sha256": "5e65986c1f64e980660595e9249db924cbe9e4419894fc1a285c500439eb8aa3",
+    "changedIn": "事故 I-261223-xkg9",
+    "reason": "事故 I-261223-xkg9：两件事同时用一个浏览器时，前一件的点击会落到后一件的网页上；现在拦下这一步，告诉模型重新打开自己的网址接着做"
+  },
   "tool-result.browser-pop-up": {
-    "sha256": "a3c495d9f4a06539084c93765b8323d84346cbb8ff2dcf159045b8255f25b5e2",
-    "changedIn": "事故 I-261220-qou7",
-    "reason": "事故 I-261220-qou7：网页弹出的确认框以前被自动点取消，模型不知道；现在交给模型用 d1、d2、d3 回答，点确定按后果先问用户"
+    "sha256": "b3b46c8c8c721fc3650beeb3af34132bf9d96955b5c47c035977f8a5817ebb72",
+    "changedIn": "ADR 0383",
+    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
   "tool-result.browser-refused": {
     "sha256": "e8a69b269f8ad8c590fb3697b893006af266b875ba3fce2080d1200703702b72",
@@ -1529,15 +1594,30 @@
     "changedIn": "ADR 0350",
     "reason": "公开浏览器改成按后果问：用户明说的输入和点按钮直接做，能打开所有公网网站；碰到人机验证直接请用户接手"
   },
+  "tool-result.browser-site-not-opened": {
+    "sha256": "ceba3a025baa72f47324323c566fdb9fee50447b48f23bd3ca1f2ebd3cd28e32",
+    "changedIn": "事故 I-261220-qou7",
+    "reason": "事故 I-261220-qou7 第 11 次：网站一直没回应，模型马上又开一次，用户重新点同意、再等一遍；现在让它记下来、先做剩下的"
+  },
   "tool-result.browser-step-failed": {
     "sha256": "f4f983243c8dc7a4c504d25580a6325731d6e1cd25492d225872a123ce56de67",
     "changedIn": "事故 I-261220-qou7",
     "reason": "事故 I-261220-qou7：点不成、填不成时模型以前只看到“浏览器没有用成”，会当成浏览器坏了放弃；现在告诉它原因和怎么换个办法"
   },
+  "tool-result.browser-submitted": {
+    "sha256": "9be1d7637e9aa74c950f6d6f988db2d9dcfeddbf37ad32e50c575e41988944fc",
+    "changedIn": "ADR 0383",
+    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+  },
   "tool-result.browser-unavailable": {
     "sha256": "2913791832fe83c8b92872b9faa053b186c7bf89c433ae2b0384619470959f80",
     "changedIn": "事故 I-261222-2kpb",
     "reason": "事故 I-261222-2kpb 第 2 次：网页打开失败时，Himawari 又主动说用户手机上看不到浏览器；失败结果里直接写明能看到实时画面，不用等对话换新一代工具说明"
+  },
+  "tool-result.browser-unfilled": {
+    "sha256": "3f50e4759da656c2630db6d89f69485a9d473d61dc3feed889a34f68e716cd0c",
+    "changedIn": "ADR 0383",
+    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
   "tool-result.browser-unfinished": {
     "sha256": "00cfdcc2a5f3a07552e75006ede714b8855568523a7d5372c53e8cea65efac32",
@@ -1548,6 +1628,11 @@
     "sha256": "8db353812d79d24755f8865a205431b3ae1f25853346e7f856264f79b62c2868",
     "changedIn": "ADR 0330",
     "reason": "ADR 0330 第 2 条：用户自己在操作浏览器时模型的动作被拒绝，不要反复重试"
+  },
+  "tool-result.browser-vault-ask-again": {
+    "sha256": "53bf5c1825dfe4a919adeeda56e8e5bfe2b404447ff6d1837bb964bc7317b09e",
+    "changedIn": "I-261223-ojra",
+    "reason": "等用户刷脸放行密码或填验证码时遇到换版本，旧卡作废，让模型用同样的参数再请求一次，而不是说成用户没批准"
   },
   "tool-result.browser-vault-declined": {
     "sha256": "4af568b0b727679c907d4052162fbb3c3da8995fa2e50f79fb317fd35fc83d7a",
@@ -1675,9 +1760,9 @@
     "reason": "新增：立规矩要抄完整的一句，掐头去尾就退回"
   },
   "tool-result.outbound-content-returned": {
-    "sha256": "7afec7399939a9e43fe06b336f1b8d71ba6f8af67d9b01be840a8f11ddeba75f",
-    "changedIn": "ADR 0376 决定 3",
-    "reason": "没有送出去时要让模型知道为什么、怎么改，以及确实要送时怎样请用户同意"
+    "sha256": "53ed79bcaddfc8aafb7b999ef6c5bacdb7c5fca405e99947895bbf7b072b22e6",
+    "changedIn": "ADR 0383",
+    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
   "tool-result.outbound-secret": {
     "sha256": "eb1948860a83246bb80dc6cebe3b9da64a81f056e6854b84b9208505f03b6c15",
@@ -1830,14 +1915,24 @@
     "reason": "W-15：去掉行话，说清什么时候调用、inputRef 只能选列出的取值；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线"
   },
   "tools.browser": {
-    "sha256": "6f872e189fc29c0ce03e3462af8a94d8dc45f10426f1b2a1313a5732b6d75ecf",
-    "changedIn": "ADR 0285 决定 7",
-    "reason": "下单、发消息、提交表单、删东西这样的一步每次都请用户同意，最后付款、接受条款、注册账号交给用户自己做，和 ChatGPT、Claude、Gemini 的浏览器代理一致"
+    "sha256": "8413073318c890a441307e54dbadc432bf0b3adb1bb2878977a54718f2ef2327",
+    "changedIn": "ADR 0383",
+    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
   "tools.browser.action": {
-    "sha256": "af22b5236b6f8cad5633aa44d7218697673cc2a89d090967eb75c297d8cff50e",
-    "changedIn": "事故 I-261220-qou7",
-    "reason": "事故 I-261220-qou7：告诉模型长网页能接着读、下载的文件会存进电脑、网页要选文件时用 file 把电脑里的文件交给它"
+    "sha256": "e99f335f2b7799960418267e06c2d1ae84c84b4d18eced32b23701481597dc04",
+    "changedIn": "ADR 0383",
+    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+  },
+  "tools.browser.card": {
+    "sha256": "593d7dabbb28128e2687f87aa358956f0a3944efe9356b88dc5f7ca6bb39bad0",
+    "changedIn": "ADR 0383",
+    "reason": "用户改了主意时，新的确认卡能换掉还在等回答的旧卡"
+  },
+  "tools.browser.entries": {
+    "sha256": "39e181948f60439599f9c4b5e357a4ee1d1e90981b6d381e424f977cf406393d",
+    "changedIn": "ADR 0383",
+    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
   "tools.browser.fields": {
     "sha256": "c1566c8ca05a29f5cc337119e277c04dd0acefda2132cdc46543f7c010cacfd4",
@@ -1885,9 +1980,9 @@
     "reason": "用户想自己看、自己点云端浏览器时用 hand_over 请用户在手机上接手；前面对话里说过手机上看不到、点不了的，改过来"
   },
   "tools.browser.ref": {
-    "sha256": "6640f330198657f51932841a98594e43b35971cb496af65bde8ed46901c890ba",
-    "changedIn": "手机接手浏览器",
-    "reason": "hand_over 可以用 ref 指出要主人处理的那一块，主人手机上的画面先放大到那里"
+    "sha256": "3eb023821a7a0a88be00be71aee5d24bcf77f8a24fb73b2b1a6c67c5a3a2c7f9",
+    "changedIn": "ADR 0383",
+    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
   "tools.browser.submit": {
     "sha256": "4483fe952475bec8f97854e774f79f2afba4cd3bf54b5401527291a059f1040b",

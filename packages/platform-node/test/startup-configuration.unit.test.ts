@@ -2194,9 +2194,10 @@ it("[A4] fills the import duplicate limits and rejects bad or retired ones", () 
     raw["runPolicy"] = { ...policy, importDuplicates };
     return parseProductConfiguration(raw, "2026-11-13T00:00:00.000Z").runPolicy?.importDuplicates;
   };
-  expect(parse({})).toEqual(IMPORT_DUPLICATE_DEFAULTS);
+  const { minConfidence: _, ...tuning } = IMPORT_DUPLICATE_DEFAULTS;
+  expect(parse({})).toEqual(tuning);
   expect(parse({ candidatesPerRequest: 5 })).toEqual({
-    ...IMPORT_DUPLICATE_DEFAULTS,
+    ...tuning,
     candidatesPerRequest: 5,
   });
   for (const invalid of [
@@ -2204,6 +2205,7 @@ it("[A4] fills the import duplicate limits and rejects bad or retired ones", () 
     { candidatesPerRequest: 0 },
     { model: "typesafe-ai/jev" },
     { yesAtLeastPermille: 850 },
+    { minConfidence: 850 },
   ])
     expect(() => parse(invalid)).toThrow();
 });

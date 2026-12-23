@@ -434,7 +434,7 @@ export const APPROVAL_BOARD_HEADER = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-approval-board.ts"],
   layer: "last-user-message",
   output: "free-text",
-  text: "【还在等用户回答的同意卡片】这个对话里早些时候要做的下面几件事，同意卡片已经给用户看了，还没回答。用户回答后，原来那一轮会自己接着做，你不要重复去做；用户问起时照实说在等用户点同意，卡片在有效期内都能点。",
+  text: "【还在等用户回答的同意卡片】这个对话里早些时候要做的下面几件事，同意卡片已经给用户看了，还没回答。用户回答后，原来那一轮会自己接着做，你不要重复去做；用户要改网页上还没提交的那张卡的内容时（例如换个时间），照新的要求改好网页，用 browser 的 submit 发一张新卡，card 里 replaces 写 true，旧卡就收回；用户问起时照实说在等用户点同意，卡片在有效期内都能点。",
 });
 
 export const APPROVAL_BOARD_LINE = templatePrompt({
