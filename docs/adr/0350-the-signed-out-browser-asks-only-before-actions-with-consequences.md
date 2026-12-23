@@ -8,7 +8,7 @@ approved_at: "2026-12-17T12:36:24Z"
 approved_choice: "同意（版本 713213450b3a）"
 supersedes: ""
 superseded_by: ""
-amended_by: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0376-every-job-can-use-a-computer-that-goes-online-and-holds-nothing-private.md"
+amended_by: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0376-every-job-can-use-a-computer-that-goes-online-and-holds-nothing-private.md, docs/adr/0383-the-browser-asks-only-before-steps-with-consequences-and-shows-one-full-card.md"
 amends: "docs/adr/0298-where-tools-run.md"
 date: "2026-12-17"
 covers: "apps/agent-service/src/production-browser-tools.ts, apps/agent-service/src/production-tool-actions.ts, packages/runtime-sandbox/computer-image/himawari-browser.mjs, packages/prompt-catalog/src/tools.ts"
@@ -77,7 +77,7 @@ verified_at: "7f43756643b7fb3a5f6a0d4c9ca1ff3cb5039ce0"
 
 - **ChatGPT 的云端浏览器**（和我们的公开浏览器一样，是一个不在你设备上的浏览器）：默认在“打开一个新网站”前问一次，可以按网站设成一直允许；动作本身只在“难以撤回”的时候才停下确认。原文：“By default, ChatGPT will ask for your permission before accessing a new website in the cloud browser”，“ChatGPT is designed to request confirmation before actions that could be hard to reverse”。网站拦自动访问时，请你接手。来源：<https://help.openai.com/en/articles/20001280-using-cloud-browser-in-chatgpt>。OpenAI 介绍 Operator 时写明，碰到登录、付款、验证码就请用户接手：<https://openai.com/index/introducing-operator/>。
 - **Claude in Chrome**（用你自己带登录的 Chrome）：问的时候可以选“只允许这一步”或“这个网站以后都允许”（“Allow this action”/“Always allow actions on this site”）；另有自动模式，每一步由安全检查判断，不安全的才拦。来源：<https://support.claude.com/en/articles/12902446-claude-in-chrome-permissions-guide>。
-- 两家都不替用户过验证码，也不把浏览器伪装成真人来躲验证。
+- 人机验证：ChatGPT 请用户接手；Claude 的云端浏览器 2026-12 起能在用户点头后试一次（“Let Claude try”，一个网站最多三分钟，<https://support.claude.com/en/articles/18442783-use-the-cloud-browser-in-claude>）。我们仍请你接手，也不把浏览器伪装成真人来躲验证。
 
 对照下来：我们的公开浏览器相当于 ChatGPT 的云端浏览器，但问得比它勤得多（它按网站问一次、只在难撤回时再停；我们每打一次字、每点一个按钮都问）。
 
@@ -106,6 +106,7 @@ verified_at: "7f43756643b7fb3a5f6a0d4c9ca1ff3cb5039ce0"
 
 - 2026-12-22 起，[ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md#spend-send-delete) 决定 7 把两处收紧，以那里为准：第 1 条里“下单付款、发帖留言、注册账号”这类一步，没读过外来网页时也问；第 5 条里主人浏览器给过“这次任务 / 几天 / 一直”的网站，这类一步仍每次问。
 - 2026-12-22 起，[ADR 0376](0376-every-job-can-use-a-computer-that-goes-online-and-holds-nothing-private.md#decision) 决定 3、7 在这些动作前面多加一道检查：模型自己拼的网址和要填进网页的字，先看有没有这件活用不着的、关于你的内容，有就退回去重写。你说过的、搜索结果和看过的网页里原样出现的网址照旧直接打开。把文件交给网页一律先问，见 [ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md#spend-send-delete) 决定 7。
+- 2026-12-22 起，[ADR 0383](0383-the-browser-asks-only-before-steps-with-consequences-and-shows-one-full-card.md#decision) 改了第 1 条：公开浏览器只看这一步有没有后果，不再看是不是你明说的；有后果的一步先给一张写清楚的卡。
 - 你说“在某网站搜一下”时，公开浏览器从打开、输入到点搜索按钮一路不弹卡，每一步也少了 10 秒的等一等窗口。
 - 网页里藏着让 Himawari 往外填你资料的指令时，那一步不是你明说的，仍会弹卡问你。
 - 公开浏览器的页面能正常加载第三方的脚本和图片，跳到验证页时看到的是验证页，而不是“网站不允许”的报错。

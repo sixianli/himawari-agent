@@ -2135,6 +2135,7 @@ it("[P5-3] accepts inbox settings only in range and refuses the removed MCP audi
       runTimeoutMinutes: 120,
     },
     { idleSeconds: 5, runTimeoutMinutes: 1 },
+    { ownerWaitSeconds: 3, reminderWaitSeconds: 3, eventWaitSeconds: 60 },
   ]) {
     raw["runPolicy"] = { ...policy, inbox };
     expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.inbox).toEqual(
@@ -2149,6 +2150,9 @@ it("[P5-3] accepts inbox settings only in range and refuses the removed MCP audi
     { idleSeconds: 4 },
     { runTimeoutMinutes: 121 },
     { eventsPerRun: 1.5 },
+    { ownerWaitSeconds: -1 },
+    { reminderWaitSeconds: 2.5 },
+    { eventWaitSeconds: "60" },
     { queueLimit: 20 },
     { dailyLimit: 50 },
     { expiresAfterHours: 48 },
@@ -2191,44 +2195,27 @@ it("refuses the removed home urgency scoring settings as an unknown runPolicy ke
   expect(() => parseProductConfiguration(raw, "2026-11-12T00:00:00.000Z")).toThrow();
 });
 
-it("[A4] accepts a duplicate-judgement route that names a model-auth secret, fills the defaults and rejects bad values", () => {
+it("[A4] fills the import duplicate limits and rejects bad or retired ones", () => {
   const raw = config("/tmp/himawari-import-duplicates-config");
-  const policy = {
-    version: "1",
-    memoryLimit: 10,
-  };
-  const secrets = raw["secretReferences"] as Record<string, unknown>[];
-  const modelAuth = secrets.find(({ purpose }) => purpose === "model-auth");
-  if (!modelAuth) throw new Error("fixture secret missing");
-  const base = {
-    model: "typesafe-ai/jev",
-    secretRef: modelAuth["ref"],
-  };
+  const policy = { version: "1", memoryLimit: 10 };
   const parse = (importDuplicates: unknown) => {
     raw["runPolicy"] = { ...policy, importDuplicates };
     return parseProductConfiguration(raw, "2026-11-13T00:00:00.000Z").runPolicy?.importDuplicates;
   };
-  expect(parse(base)).toEqual({ ...IMPORT_DUPLICATE_DEFAULTS, ...base });
-  expect(parse({ ...base, yesAtLeastPermille: 850, noAtMostPermille: 150 })).toMatchObject({
-    yesAtLeastPermille: 850,
-    noAtMostPermille: 150,
+  const { minConfidence: _, ...tuning } = IMPORT_DUPLICATE_DEFAULTS;
+  expect(parse({})).toEqual(tuning);
+  expect(parse({ candidatesPerRequest: 5 })).toEqual({
+    ...tuning,
+    candidatesPerRequest: 5,
   });
-  const { model: _model, ...withoutModel } = base;
   for (const invalid of [
-    withoutModel,
-    { ...base, secretRef: "missing-secret" },
-    { ...base, inputMicrosPerMillionTokens: 42_000 },
-    { ...base, dailyMaximumRequests: 0 },
-    { ...base, yesAtLeastPermille: 400 },
-    { ...base, noAtMostPermille: 800 },
-    { ...base, candidatesPerRequest: 0 },
-    { ...base, apiKey: "inline" },
+    { dailyMaximumRequests: 0 },
+    { candidatesPerRequest: 0 },
+    { model: "typesafe-ai/jev" },
+    { yesAtLeastPermille: 850 },
+    { minConfidence: 850 },
   ])
     expect(() => parse(invalid)).toThrow();
-  raw["runPolicy"] = { ...policy };
-  expect(
-    parseProductConfiguration(raw, "2026-11-13T00:00:00.000Z").runPolicy?.importDuplicates,
-  ).toBeUndefined();
 });
 
 it("[P4-5][I-129] accepts a real memory eval on any generation model with a weekly cap of at most 0.5 USD", () => {
@@ -2340,51 +2327,48 @@ it("accepts the approval preview length only from 1 to 2000 characters and leave
   }
 });
 
-it("[ADR-0257] reads the owner intent check settings and rejects values out of range", () => {
-  const raw = config("/tmp/himawari-owner-intent-config");
-  const policy = {
-    version: "1",
-    memoryLimit: 10,
+it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stranger or a value out of range", () => {
+  const raw = config("/tmp/himawari-judgments-config");
+  const parse = (judgments: unknown) => {
+    raw["runPolicy"] = { version: "1", memoryLimit: 10, judgments };
+    return parseProductConfiguration(raw, "2026-12-23T00:00:00.000Z").runPolicy?.judgments;
   };
-  raw["runPolicy"] = { ...policy };
-  expect(
-    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.ownerIntentCheck,
-  ).toBeUndefined();
-  const valid = {
-    enabled: true,
-    minConfidence: 900,
+  const small = {
+    modelRef: "magpie:claude-2/claude-haiku-5-5",
+    reasonFirst: true,
+    minConfidence: 800,
     timeoutMs: 5000,
-    model: "typesafe-ai/jev",
-    secretRef: "secret:owner-intent",
   };
-  raw["runPolicy"] = { ...policy, ownerIntentCheck: valid };
-  expect(
-    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.ownerIntentCheck,
-  ).toEqual(valid);
-  const onThisMachine = { ...valid, baseUrl: "http://127.0.0.1:4100/v1" };
-  raw["runPolicy"] = { ...policy, ownerIntentCheck: onThisMachine };
-  expect(
-    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.ownerIntentCheck,
-  ).toEqual(onThisMachine);
-  for (const ownerIntentCheck of [
-    { ...valid, baseUrl: "https://elsewhere.example/v1" },
-    { ...valid, minConfidence: 499 },
-    { ...valid, timeoutMs: 100 },
-    { ...valid, enabled: "yes" },
-    { ...valid, model: "bad ref" },
-    { ...valid, secretRef: "bad ref" },
-    { enabled: true, minConfidence: 900, timeoutMs: 5000, model: "typesafe-ai/jev" },
-    { ...valid, extra: 1 },
-  ]) {
-    raw["runPolicy"] = { ...policy, ownerIntentCheck };
-    expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow(
+  const valid = { ownerIntent: small, outsideEffect: { ...small, reasonFirst: false } };
+  expect(parse(undefined)).toBeUndefined();
+  expect(parse({})).toEqual({});
+  expect(parse(valid)).toEqual(valid);
+  expect(parse({ importDuplicate: small })).toEqual({ importDuplicate: small });
+  const { modelRef: _modelRef, ...withoutModel } = small;
+  for (const invalid of [
+    { ownerIntent: small },
+    { outsideEffect: small },
+    { stranger: small },
+    { importDuplicate: withoutModel },
+    { importDuplicate: { ...small, modelRef: "bad ref" } },
+    { importDuplicate: { ...small, reasonFirst: "yes" } },
+    { importDuplicate: { ...small, minConfidence: 1001 } },
+    { importDuplicate: { ...small, timeoutMs: 100 } },
+    { importDuplicate: { ...small, secretRef: "secret:any" } },
+  ])
+    expect(() => parse(invalid)).toThrow(
       expect.objectContaining({
         details: expect.objectContaining({
-          field: expect.stringContaining("configuration.runPolicy.ownerIntentCheck"),
+          field: expect.stringContaining("configuration.runPolicy.judgments"),
         }),
       }),
     );
-  }
+});
+
+it("[ADR-0403] refuses the retired owner intent check route", () => {
+  const raw = config("/tmp/himawari-owner-intent-config");
+  raw["runPolicy"] = { version: "1", memoryLimit: 10, ownerIntentCheck: { enabled: false } };
+  expect(() => parseProductConfiguration(raw, "2026-12-23T00:00:00.000Z")).toThrow();
 });
 
 it("[ADR-0257] reads the tool refusal limits from the run policy and rejects values out of range", () => {

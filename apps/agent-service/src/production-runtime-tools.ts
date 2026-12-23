@@ -37,6 +37,7 @@ import {
   type RuntimeBackgroundCommandNotice,
   type RuntimeRequest,
   type RuntimeSteerNote,
+  type RuntimeStepEnd,
   type RuntimeToolDescriptor,
   type RuntimeToolExecutionResult,
   type RuntimeToolInvocation,
@@ -110,6 +111,7 @@ import {
 } from "./context-external-content.js";
 import type { OutboundContentGate, OutboundVerdict } from "./outbound-content-gate.js";
 import {
+  CARD_WANTED_REASON,
   OWNER_WITHDREW_REASON,
   type OwnerScopeAuthorization,
   type OwnerScopeIntentExtras,
@@ -128,6 +130,7 @@ import {
 } from "./production-background-commands.js";
 import { BrowserFileError, type ProductionBrowserFiles } from "./production-browser-files.js";
 import {
+  BROWSER_CARD_STEP,
   BROWSER_SITE_TARGET,
   type BrowserStep,
   BrowserToolError,
@@ -276,6 +279,7 @@ import {
   threadTaskDescriptors,
 } from "./production-thread-tasks.js";
 import {
+  browserCardRow,
   browserHandOverRow,
   browserStepRow,
   productionToolActionRegistry,
@@ -728,7 +732,7 @@ export type ProductionRuntimeSandbox = Omit<SandboxAdmission, "prepare"> & {
 
 export interface ProductionRuntimeToolsOptions {
   readonly timeZone: OwnerTimeZoneReader;
-  readonly steering?: Pick<ProductionOwnerSteering, "subscribe">;
+  readonly steering?: Pick<ProductionOwnerSteering, "subscribe" | "follow">;
   readonly completeSandboxToolResult?: (
     input: { runId: string; invocationId: string },
     delivery: SandboxToolDelivery,
@@ -770,7 +774,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly vault?: Pick<ProductionVaultTools, "run">;
   readonly apps?: Pick<ProductionAppTools, "run">;
   readonly browser?: Pick<ProductionBrowserTools, "run">;
-  readonly outboundContent: Pick<OutboundContentGate, "judge" | "display">;
+  readonly outboundContent: Pick<OutboundContentGate, "judge" | "display" | "carriesSecret">;
   readonly browserFiles?: Pick<ProductionBrowserFiles, "save" | "read">;
   readonly markToolPlace?: (mark: ToolPlaceMark) => Promise<void>;
   readonly settings?: Pick<ProductionSettingsTools, "run">;
@@ -810,6 +814,12 @@ export interface ProductionRuntimeToolsOptions {
   readonly ids: IdGeneratorPort;
 }
 
+const NO_ONE_WAITING: RuntimeStepEnd = Object.freeze({
+  take: async () => [],
+  answering: () => undefined,
+  close: () => undefined,
+});
+
 export class ProductionRuntimeTools implements RuntimeToolPort {
   readonly #options: ProductionRuntimeToolsOptions;
   readonly #delegation: WorkerDelegationService;
@@ -839,6 +849,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     listener: (note: RuntimeSteerNote) => boolean,
   ): () => void {
     return this.#options.steering?.subscribe(runId, listener) ?? (() => undefined);
+  }
+
+  followStepEnds(runId: RuntimeRequest["runId"]): RuntimeStepEnd {
+    return this.#options.steering?.follow(runId) ?? NO_ONE_WAITING;
   }
 
   subscribeBackground(
@@ -1214,6 +1228,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           invocation,
           (step) => gateFor?.(browserStepRow(row, step)),
           gateFor?.(browserHandOverRow(row)),
+          (isPublic) => gateFor?.(browserCardRow(row, isPublic)),
           signal,
           webHistory,
         );
@@ -1369,6 +1384,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     invocation: RuntimeToolInvocation,
     gateForStep: (step: BrowserStep | undefined) => OwnerScopeGate,
     handOverGate: OwnerScopeGate,
+    cardGate: (isPublic: boolean) => OwnerScopeGate,
     signal?: AbortSignal,
     webHistory?: RuntimeWebHistory,
   ): Promise<RuntimeToolExecutionResult> {
@@ -1381,6 +1397,21 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         ? async (call) =>
             browser.run(call, {
               sendOut: (outgoing) => this.#sendOut(call, outgoing, webHistory, signal),
+              refuseSecrets: async (outgoing) => {
+                if (this.#options.outboundContent.carriesSecret(outgoing))
+                  throw new OwnerScopeStop(outboundRefusal("secret"));
+              },
+              approveCard: async (site, isPublic, display) => {
+                const chosen = cardGate(isPublic);
+                if (!chosen) reject();
+                const stopped = await chosen({
+                  alwaysAsk: true,
+                  step: BROWSER_CARD_STEP,
+                  targets: [{ type: BROWSER_SITE_TARGET, ref: site }],
+                  display,
+                });
+                if (stopped) throw new OwnerScopeStop(stopped);
+              },
               authorizeSites: async (sites, display, step) => {
                 const chosen = gateForStep(step);
                 if (!chosen) reject();
@@ -1389,7 +1420,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                   display,
                   ...(step ? { intentParameters: step.parameters } : {}),
                 });
+                if (stopped?.errorCode === CARD_WANTED_REASON) return "card_wanted";
                 if (stopped) throw new OwnerScopeStop(stopped);
+                return undefined;
               },
               handOver: async (handOver, display) => {
                 if (!handOverGate) reject();

@@ -3,11 +3,36 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+    paths:
+      - .github/workflows/real-sites.yml
+      - apps/agent-service/src/context-external-content.ts
+      - apps/agent-service/src/outbound-content-gate.ts
+      - apps/agent-service/src/owner-allowances.ts
+      - apps/agent-service/src/owner-intent-gate.ts
+      - apps/agent-service/src/owner-scope-authorization.ts
+      - apps/agent-service/src/production-browser-files.ts
+      - apps/agent-service/src/production-browser-tools.ts
+      - apps/agent-service/src/production-tool-actions.ts
+      - packages/runtime-sandbox/computer-image/himawari-browser.mjs
+      - packages/runtime-sandbox/src/network-egress.ts
+      - packages/runtime-sandbox/src/user-computer/egress.ts
+      - test/fixtures/browser-tool-harness.ts
+      - test/fixtures/chromium-launch.ts
+      - test/fixtures/product-path-harness.ts
+      - test/fixtures/sqlite-capability-invocation-fixture.ts
+      - test/integration/browser-tool-real-sites.test.ts
+      - test/integration/browser-vault.test.ts
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: real-sites-${{ github.ref }}
+  group: real-sites-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.draft == true && 'draft' || 'ready' }}
   cancel-in-progress: true
 defaults:
   run:
@@ -15,6 +40,7 @@ defaults:
 jobs:
   run:
     name: real-sites/run
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft != true }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:

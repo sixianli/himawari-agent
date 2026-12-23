@@ -21,15 +21,15 @@ function checker(decide: Decide, settings = {}) {
     failures,
     checker: new ProductionImportDuplicateChecker({
       decision: { decide },
-      settings: { ...IMPORT_DUPLICATE_DEFAULTS, ...settings },
+      settings: { ...IMPORT_DUPLICATE_DEFAULTS, minConfidence: 700, ...settings },
       onFailure: (error) => failures.push(error),
     }),
   };
 }
 
-const answer = (matchKey: string | null, probabilityPermille: number): ImportDuplicateAnswer => ({
+const answer = (matchKey: string | null, confidence: number): ImportDuplicateAnswer => ({
   matchKey,
-  probabilityPermille,
+  confidence,
 });
 
 describe("[A4] production import duplicate checker", () => {

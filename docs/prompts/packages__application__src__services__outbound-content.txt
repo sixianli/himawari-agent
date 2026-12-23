@@ -1,9 +1,9 @@
-调用点：packages/platform-node/src/outbound-content-decision.ts
+调用点：packages/application/src/services/outbound-content.ts
 这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
 
 == authorization.outbound-content-question ==
 用途：Himawari 要打开一个自己拼出来的网址，或往不登录的网页里填字之前，让判断模型看里面有没有这件活用不着的私人内容；有就退回重写，不送出去
-位置：background　输出：structured-choice　解析：parseOutboundContentDecision
+位置：background　输出：structured-choice　解析：parseJudgment
 ----
 outgoing 是 Himawari 马上要发给外面一个网站的内容。kind 是 web_address 时，content 是要打开的网址，整条网址都会被对方看到；kind 是 typed_text 时，content 是要填进对方网页的字。to 是对方网站。readings 是程序把 content 里编码过的部分试着解开的样子，解错的会是乱码，忽略乱码。
 ownerWords 是用户最近亲口说的话，最后一条最新；task 是 Himawari 正在做的活的说明，可能没有；earlier 是这之前已经发给外面网站的内容。

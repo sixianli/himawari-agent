@@ -73,8 +73,21 @@ export function snapshotScript({ attribute, prefix }) {
     [...root.querySelectorAll("*")].flatMap((element) =>
       element.shadowRoot ? [element, ...everything(element.shadowRoot)] : [element],
     );
-  for (const old of everything(document))
-    if (old.hasAttribute(attribute)) old.removeAttribute(attribute);
+  const lastNumber = `${attribute}-last`;
+  const ownRef = new RegExp(`^${prefix}e([1-9][0-9]*)$`);
+  const kept = new Set();
+  counter = Number(document.documentElement.getAttribute(lastNumber)) || 0;
+  for (const numbered of everything(document)) {
+    const ref = numbered.getAttribute(attribute);
+    if (ref === null) continue;
+    const own = ownRef.exec(ref);
+    if (!own || kept.has(ref)) {
+      numbered.removeAttribute(attribute);
+      continue;
+    }
+    kept.add(ref);
+    counter = Math.max(counter, Number(own[1]));
+  }
 
   const flush = () => {
     const text = current.replace(TAKES_NO_ROOM, "").replace(/\s+/g, " ").trim();
@@ -252,9 +265,11 @@ export function snapshotScript({ attribute, prefix }) {
     return parts.length ? ` (${parts.join(", ")})` : "";
   };
   const number = (element, role, name) => {
-    counter += 1;
-    const ref = `${prefix}e${counter}`;
-    element.setAttribute(attribute, ref);
+    if (!element.hasAttribute(attribute)) {
+      counter += 1;
+      element.setAttribute(attribute, `${prefix}e${counter}`);
+    }
+    const ref = element.getAttribute(attribute);
     current += ` [${ref} ${role} "${name}"${stateOf(element, role, name)}]`;
   };
 
@@ -377,10 +392,32 @@ export function snapshotScript({ attribute, prefix }) {
     walk(document.body, outside);
   }
   flush();
+  document.documentElement.setAttribute(lastNumber, String(counter));
   return lines.join("\n");
 }
 
-export function onElement({ attribute, ref, step, text, option, before }) {
+export function focusedRef({ attribute }) {
+  let focused = document.activeElement;
+  while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+  if (!focused || focused === document.body) return { ref: null };
+  if (focused.tagName === "IFRAME") return { ref: null, inFrame: true };
+  return { ref: focused.closest(`[${attribute}]`)?.getAttribute(attribute) ?? null };
+}
+
+export function describedIn(text, ref) {
+  const start = text.indexOf(`[${ref} `);
+  const end = start < 0 ? -1 : text.indexOf("]", start);
+  return end < 0 ? null : text.slice(start + ref.length + 2, end);
+}
+
+export function offsetAround(text, ref, limit) {
+  const found = text.indexOf(`[${ref} `);
+  if (found < 0 || text.length <= limit) return 0;
+  const before = Math.max(0, Math.min(found - Math.floor(limit / 2), text.length - limit));
+  return before === 0 ? 0 : text.indexOf("\n", before) + 1 || before;
+}
+
+export function onElement({ attribute, ref, step, text, checked, option, before }) {
   const WORDS_CHARACTERS = 120;
   const OPTIONS_CHARACTERS = 1200;
   const REFS_SHOWN = 8;
@@ -483,15 +520,39 @@ export function onElement({ attribute, ref, step, text, option, before }) {
       problem: `no option has these words; the options are ${listed.slice(0, OPTIONS_CHARACTERS)}`,
     };
   };
+  const ticks = type === "checkbox" || type === "radio";
+  const ticked = () => (ticks ? element.checked : element.getAttribute("aria-checked") === "true");
   const steps = {
+    tick: () => {
+      if (!ticks && !element.hasAttribute("aria-checked"))
+        return { problem: "this is not something to tick; give it text instead of checked" };
+      if (element.disabled || element.getAttribute("aria-disabled") === "true")
+        return { problem: "it is disabled" };
+      if (ticked() === checked) return { done: true };
+      if (!checked && (type === "radio" || element.getAttribute("role") === "radio"))
+        return { problem: "a choice like this is undone by choosing another one" };
+      return {};
+    },
+    holds: () => {
+      if (checked !== undefined)
+        return ticked() === checked ? {} : { lost: `it is still ${ticked() ? "" : "not "}ticked` };
+      const now = tag === "SELECT" ? element.selectedOptions[0]?.text : held();
+      const same = tag === "SELECT" ? tidy(now) === tidy(text) : (now === "") === (text === "");
+      if (same) return {};
+      const shown = secret
+        ? "changed"
+        : tidy(now) === ""
+          ? "empty"
+          : `"${tidy(now).slice(0, WORDS_CHARACTERS)}"`;
+      return { lost: `the page did not keep these words, the field is now ${shown}` };
+    },
     field: () => {
       if (type === "file") return { chooses: true };
       if (element.disabled) return { problem: "this field is disabled" };
       if (tag === "SELECT") return optionFor();
       const was = { before: secret ? "" : held() };
       if (tag !== "INPUT") return was;
-      if (type === "checkbox" || type === "radio")
-        return { problem: `a ${type} takes click, not type` };
+      if (ticks) return { problem: `a ${type} takes click, or fill with checked, not text` };
       if (element.readOnly)
         return { problem: "this field is read-only; click it, the page fills it in itself" };
       const isNumber = type === "number" || type === "range";
@@ -521,7 +582,7 @@ export function onElement({ attribute, ref, step, text, option, before }) {
     },
     press: () => {
       if (type === "file") return { chooses: true };
-      if (type !== "checkbox" && type !== "radio") return underItsOwnRow();
+      if (!ticks) return underItsOwnRow();
       const style = getComputedStyle(element);
       const box = element.getBoundingClientRect();
       if (
