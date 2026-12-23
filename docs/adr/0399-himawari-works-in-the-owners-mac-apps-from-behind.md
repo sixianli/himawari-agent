@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "4fbd6de2fe37"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrYbey1Cwhf8H9KSf8R8tWx1"
+approved_at: "2026-12-23T12:10:16Z"
+approved_choice: "同意，按软件一个个给"
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -33,6 +37,8 @@ verified_at: "e6ef55b3"
 <a id="ask"></a>
 
 ## 要你定什么
+
+2026-12-23 21:10 JST 已定：照原型做，系统权限按软件一个个给。当时问的是：
 
 让 Himawari 照这个原型用你的 Mac 软件吗？系统权限按软件一个个给，还是一次放开整台 Mac？原型：<https://claude.ai/artifact/G7vbBTv1QcHq1y63ENH4uN>
 
@@ -137,7 +143,7 @@ App 先看这台 Mac 上实际给了什么，已经有的不再要。
 | 读过外来内容后，再改你别的东西 | 问 |
 | 发出去、分享给别人、删东西、花钱 | 每次都问 |
 | 占用整个屏幕 | 每次都问 |
-| 付款最后一步 | 交给你；付款另有方案（[PR 1673](https://github.com/sixianli/himawari-agent/pull/1673)），你定了以后照它 |
+| 付款 | 照付款方案 ADR 0398（[PR 1673](https://github.com/sixianli/himawari-agent/pull/1673)）；它没写到的情况，最后一步交给你 |
 | 登录、注册、接受条款 | 交给你 |
 | 改系统设置 | 不做，告诉你在哪改 |
 
