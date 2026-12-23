@@ -9,6 +9,7 @@ import * as files from "./files.js";
 import * as inbox from "./inbox.js";
 import * as memory from "./memory.js";
 import * as perception from "./perception.js";
+import * as phone from "./phone.js";
 import * as proactive from "./proactive.js";
 import * as review from "./review.js";
 import * as runtime from "./runtime.js";
@@ -29,6 +30,7 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     inbox,
     memory,
     perception,
+    phone,
     proactive,
     review,
     runtime,

@@ -11,6 +11,7 @@ export * from "./files.js";
 export * from "./inbox.js";
 export * from "./memory.js";
 export * from "./perception.js";
+export * from "./phone.js";
 export * from "./proactive.js";
 export * from "./review.js";
 export * from "./runtime.js";

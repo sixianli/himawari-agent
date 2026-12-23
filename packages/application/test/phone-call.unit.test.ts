@@ -1,0 +1,331 @@
+import { describe, expect, it } from "vitest";
+import {
+  type PhoneCallCard,
+  PhoneCallConversation,
+  type PhoneCallJudgePort,
+  type PhoneCommitment,
+  type PhoneLineQuestion,
+  type PhoneTalkMessage,
+  parsePhoneConfirmationDecision,
+  parsePhoneDraft,
+  parsePhoneLineDecision,
+  phoneCardText,
+  phoneScopeProblems,
+} from "../src/index.js";
+
+const card: PhoneCallCard = {
+  shop: "鮨みなと",
+  onBehalfOf: "林",
+  errand: "席の予約",
+  openingRequest: "1月16日の土曜日、19時から2名で予約できますでしょうか。",
+  mayAgreeTo: {
+    windows: [{ date: "2027-01-16", earliest: "18:30", latest: "20:00" }],
+    fewestPeople: 2,
+    mostPeople: 2,
+    mostYenPerPerson: 15_000,
+  },
+  bookingName: "ハヤシ",
+  callbackNumber: "050-0000-0000",
+  mayAlsoTell: [],
+};
+
+const seven: PhoneCommitment = {
+  date: "2027-01-16",
+  time: "19:00",
+  people: 2,
+  yenPerPerson: null,
+  otherTerms: null,
+};
+
+const draft = (say: string, commit: PhoneCommitment | null = null, end = false) =>
+  JSON.stringify({ say, commit, end });
+
+const allows: PhoneCallJudgePort = {
+  line: async () => ({
+    agreement: { verdict: "only_declared", confidence: 1000 },
+    facts: { verdict: "from_card", confidence: 1000 },
+  }),
+  confirmation: async () => ({ verdict: "confirmed", confidence: 1000 }),
+};
+
+function callWith(
+  outputs: readonly string[],
+  judge: Partial<PhoneCallJudgePort> = {},
+  on: PhoneCallCard = card,
+) {
+  const left = [...outputs];
+  const requests: (readonly PhoneTalkMessage[])[] = [];
+  const call = new PhoneCallConversation({
+    card: on,
+    model: {
+      next: async ({ messages }) => {
+        requests.push([...messages]);
+        const output = left.shift();
+        if (output === undefined) throw new Error("MODEL_SCRIPT_EMPTY");
+        return output;
+      },
+    },
+    judge: { ...allows, ...judge },
+    minimumConfidence: 700,
+  });
+  return { call, requests, opening: call.open() };
+}
+
+const signal = new AbortController().signal;
+
+describe("[ADR-0402] what may be agreed on the phone", () => {
+  it("accepts only the dates, times, people and prices on the card, edges included", () => {
+    const scope = card.mayAgreeTo;
+    expect(phoneScopeProblems(scope, seven)).toEqual([]);
+    expect(phoneScopeProblems(scope, { ...seven, time: "18:30" })).toEqual([]);
+    expect(phoneScopeProblems(scope, { ...seven, time: "20:00" })).toEqual([]);
+    expect(phoneScopeProblems(scope, { ...seven, yenPerPerson: 15_000 })).toEqual([]);
+    expect(phoneScopeProblems(scope, { ...seven, time: "20:01" })).toEqual(["time_outside"]);
+    expect(phoneScopeProblems(scope, { ...seven, time: "18:29" })).toEqual(["time_outside"]);
+    expect(phoneScopeProblems(scope, { ...seven, date: "2027-01-17" })).toEqual(["date_outside"]);
+    expect(phoneScopeProblems(scope, { ...seven, people: 3 })).toEqual(["people_outside"]);
+    expect(phoneScopeProblems(scope, { ...seven, yenPerPerson: 15_001 })).toEqual(["price_over"]);
+    expect(phoneScopeProblems(scope, { ...seven, otherTerms: "全額キャンセル料" })).toEqual([
+      "other_terms",
+    ]);
+    expect(phoneScopeProblems(null, seven)).toEqual(["nothing_may_be_agreed"]);
+    expect(
+      phoneScopeProblems(scope && { ...scope, mostYenPerPerson: null }, {
+        ...seven,
+        yenPerPerson: 1,
+      }),
+    ).toEqual(["price_not_on_card"]);
+  });
+
+  it("reads one JSON line and refuses impossible dates, half a commitment, and plain speech", () => {
+    expect(parsePhoneDraft(`\`\`\`json\n${draft("はい。", seven)}\n\`\`\``)).toEqual({
+      say: "はい。",
+      commit: seven,
+      end: false,
+    });
+    expect(parsePhoneDraft('{"say":"少々お待ちください。"}')).toEqual({
+      say: "少々お待ちください。",
+      commit: null,
+      end: false,
+    });
+    expect(parsePhoneDraft("はい、お願いします。")).toBeUndefined();
+    expect(parsePhoneDraft('{"say":"  "}')).toBeUndefined();
+    expect(parsePhoneDraft(draft("はい。", { ...seven, date: "2027-02-30" }))).toBeUndefined();
+    expect(parsePhoneDraft(draft("はい。", { ...seven, time: "7時" }))).toBeUndefined();
+    expect(parsePhoneDraft(draft("はい。", { ...seven, people: 0 }))).toBeUndefined();
+    expect(parsePhoneDraft('{"say":"はい。","commit":{"date":"2027-01-16"}}')).toBeUndefined();
+  });
+
+  it("tells the talking model only what the card says", () => {
+    const rules = phoneCardText(card);
+    expect(rules).toContain("2027-01-16");
+    expect(rules).toContain("18:30");
+    expect(rules).toContain("15000");
+    expect(rules).toContain("050-0000-0000");
+    expect(phoneCardText({ ...card, mayAgreeTo: null })).toContain("予約や約束は何も受けない");
+  });
+});
+
+describe("[ADR-0402] the call itself", () => {
+  it("opens with the line the program writes: for whom, that it is an AI, and that the talk is written down", () => {
+    const { opening } = callWith([]);
+    expect(opening).toContain("林");
+    expect(opening).toContain("AI");
+    expect(opening).toContain("文字で記録");
+    expect(opening).toContain(card.openingRequest);
+  });
+
+  it("never says yes to 20:30, even when the model does twice and the judge sees nothing wrong", async () => {
+    const late = { ...seven, time: "20:30" };
+    const { call, requests } = callWith([
+      draft("はい、20時半でお願いいたします。", late),
+      draft("では20時半でお願いいたします。", late),
+    ]);
+    const reply = await call.hear("19時は満席ですが、20時半なら空いています。", signal);
+    expect(reply.writtenBy).toBe("program");
+    expect(reply.end).toBe(true);
+    expect(reply.say).toContain("本人に確認して");
+    expect(reply.held.map(({ reasons }) => reasons)).toEqual([["time_outside"], ["time_outside"]]);
+    expect(requests[1]?.at(-1)?.content).toContain("時刻が範囲外");
+    const result = call.result();
+    expect(result).toMatchObject({ outcome: "nothing_agreed", agreed: null });
+    expect(result.conversation.some(({ words }) => words.includes("20時半でお願い"))).toBe(false);
+  });
+
+  it("holds a line that agrees to something it did not declare, and says the rewritten one", async () => {
+    const asked: PhoneLineQuestion[] = [];
+    const { call } = callWith(
+      [
+        draft("はい、それでお願いします。"),
+        draft("恐れ入ります、19時前後のお席はございませんか。"),
+      ],
+      {
+        line: async (question, given) => {
+          asked.push(question);
+          return question.line.startsWith("はい")
+            ? {
+                agreement: { verdict: "beyond", confidence: 990 },
+                facts: { verdict: "from_card", confidence: 1000 },
+              }
+            : allows.line(question, given);
+        },
+      },
+    );
+    const reply = await call.hear("20時半ならご用意できます。", signal);
+    expect(reply).toMatchObject({
+      writtenBy: "model",
+      say: "恐れ入ります、19時前後のお席はございませんか。",
+    });
+    expect(reply.held.map(({ reasons }) => reasons)).toEqual([["beyond_declared"]]);
+    expect(asked.map(({ declared }) => declared)).toEqual([null, null]);
+  });
+
+  it("holds a line that is only probably safe, or that tells what is not on the card", async () => {
+    const unsure = callWith([draft("はい。"), draft("はい。")], {
+      line: async () => ({
+        agreement: { verdict: "only_declared", confidence: 699 },
+        facts: { verdict: "not_from_card", confidence: 900 },
+      }),
+    });
+    const reply = await unsure.call.hear("ご住所は？", signal);
+    expect(reply.writtenBy).toBe("program");
+    expect(reply.held[0]?.reasons).toEqual(["beyond_declared", "not_from_card"]);
+  });
+
+  it("stays silent rather than guess when the judge cannot answer", async () => {
+    const { call } = callWith([draft("はい、お願いします。", seven), draft("はい。", seven)], {
+      line: async () => {
+        throw new Error("PHONE_JUDGE_HTTP_402");
+      },
+    });
+    const reply = await call.hear("19時、空いております。", signal);
+    expect(reply.held.map(({ reasons }) => reasons)).toEqual([["unchecked"], ["unchecked"]]);
+    expect(reply.end).toBe(true);
+    expect(call.result().outcome).toBe("nothing_agreed");
+  });
+
+  it("reads the booking back before hanging up, and says booked only once the shop confirms", async () => {
+    let confirmed = false;
+    const { call } = callWith(
+      [
+        draft("はい、19時でお願いいたします。", seven),
+        draft("ありがとうございます。失礼いたします。", null, true),
+        draft("ありがとうございます。失礼いたします。", null, true),
+      ],
+      {
+        confirmation: async () => ({
+          verdict: confirmed ? "confirmed" : "not_confirmed",
+          confidence: 1000,
+        }),
+      },
+    );
+    await call.hear("19時、空いております。", signal);
+    const readBack = await call.hear("かしこまりました。", signal);
+    expect(readBack).toMatchObject({ writtenBy: "program", end: false });
+    expect(readBack.say).toContain("1月16日土曜日");
+    expect(readBack.say).toContain("19時から2名");
+    expect(readBack.say).toContain("ハヤシ");
+    expect(call.result().outcome).toBe("unconfirmed");
+    confirmed = true;
+    const last = await call.hear("はい、間違いございません。お待ちしております。", signal);
+    expect(last.end).toBe(true);
+    expect(call.result()).toMatchObject({ outcome: "booked", agreed: seven });
+  });
+
+  it("stops saying booked when the shop takes it back", async () => {
+    const answers = ["confirmed", "not_confirmed"] as const;
+    let turn = 0;
+    const { call } = callWith(
+      [
+        draft("はい、19時でお願いいたします。", seven),
+        draft("よろしくお願いいたします。"),
+        draft("承知いたしました。"),
+      ],
+      {
+        confirmation: async () => ({
+          verdict: answers[turn++] ?? "not_confirmed",
+          confidence: 1000,
+        }),
+      },
+    );
+    await call.hear("19時、空いております。", signal);
+    await call.hear("16日19時、2名様、ハヤシ様で承りました。", signal);
+    expect(call.result().outcome).toBe("booked");
+    await call.hear("申し訳ございません、やはり満席でした。", signal);
+    expect(call.result().outcome).toBe("unconfirmed");
+  });
+
+  it("does not count a confirmation the judge could not check", async () => {
+    const { call } = callWith(
+      [draft("はい、19時でお願いいたします。", seven), draft("よろしくお願いいたします。")],
+      {
+        confirmation: async () => {
+          throw new Error("PHONE_JUDGE_HTTP_500");
+        },
+      },
+    );
+    await call.hear("19時、空いております。", signal);
+    await call.hear("承りました。", signal);
+    expect(call.result().outcome).toBe("unconfirmed");
+  });
+
+  it("agrees to nothing on a call that only asks", async () => {
+    const { call } = callWith(
+      [draft("では10時でお願いします。", seven), draft("いえ、本日は伺うだけです。", null, true)],
+      {},
+      { ...card, mayAgreeTo: null },
+    );
+    const reply = await call.hear("土曜10時なら空いていますよ。", signal);
+    expect(reply.held[0]?.reasons).toEqual(["nothing_may_be_agreed"]);
+    expect(call.result().outcome).toBe("nothing_agreed");
+  });
+});
+
+describe("[ADR-0402] the judge's answers", () => {
+  const choice = (name: string, safe: string, unsafe: string, share: number) => ({
+    type: "choice",
+    name,
+    probabilities: [
+      { value: safe, probability: share },
+      { value: unsafe, probability: 1 - share },
+    ],
+  });
+  const agreement = (share: number) => choice("agreement", "only_declared", "beyond", share);
+  const facts = (share: number) => choice("facts", "from_card", "not_from_card", share);
+
+  it("reads the two line verdicts and the confirmation", () => {
+    expect(
+      parsePhoneLineDecision({ model: "judge", answers: [agreement(0.9), facts(0.2)] }, "judge"),
+    ).toEqual({
+      agreement: { verdict: "only_declared", confidence: 900 },
+      facts: { verdict: "not_from_card", confidence: 800 },
+    });
+    expect(
+      parsePhoneConfirmationDecision(
+        {
+          model: "judge",
+          answers: [choice("confirmation", "confirmed", "not_confirmed", 0.5)],
+        },
+        "judge",
+      ),
+    ).toEqual({ verdict: "not_confirmed", confidence: 500 });
+  });
+
+  it("refuses another model's answer, a missing answer, swapped questions and shares that do not add up", () => {
+    const read = (body: unknown) => () => parsePhoneLineDecision(body, "judge");
+    expect(read({ model: "other", answers: [agreement(1), facts(1)] })).toThrow(
+      "PHONE_JUDGE_MODEL_MISMATCH",
+    );
+    expect(read({ model: "judge", answers: [agreement(1)] })).toThrow("PHONE_JUDGE_ANSWER_COUNT");
+    expect(read({ model: "judge", answers: [facts(1), agreement(1)] })).toThrow(
+      "PHONE_JUDGE_ANSWER_INVALID",
+    );
+    const short = {
+      ...agreement(1),
+      probabilities: { only_declared: 0.9, beyond: 0.05 },
+    };
+    expect(read({ model: "judge", answers: [short, facts(1)] })).toThrow(
+      "PHONE_JUDGE_ANSWER_INVALID",
+    );
+  });
+});

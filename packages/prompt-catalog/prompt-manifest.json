@@ -1029,6 +1029,86 @@
     "changedIn": "提示词改版 PR④",
     "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
+  "phone.agreement-question": {
+    "sha256": "2eba98a80097076ad51fdf1cb532a9873e9e071a3425bd650e40b00bc1bdaae6",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.ask-owner-first": {
+    "sha256": "a94b78dad49406436ddea94018f6abea3c9645b3a48cd690a4d81ccac0b68bcc",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.card": {
+    "sha256": "ae546fda8100c28d864785367e0d710011b1c7f4ec61e2737f88b65da3a15ac2",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.confirmation-question": {
+    "sha256": "2a4463f298072ca8c95fec551d724e14dff5258b3c68f847b55d543599abdf73",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.facts-question": {
+    "sha256": "e5b45760b885c178b0289ff09f0959b64cc4440201bda48ff33180725ce002a4",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.not-said": {
+    "sha256": "d4c9b7167476aa95d4db72c82d83c94fe87e039cbb6591fb0aa470802eba86a9",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.opening": {
+    "sha256": "1b81e9a9d9b86633c8ffa93bc9b2a17babc2cde5de1fc19b1920079e901128c4",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.read-back": {
+    "sha256": "a1c8770f51ba33133d23f67f12245289adf6ace57782175e6d565b1b3f76859f",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.scope.no-price": {
+    "sha256": "e3918a10188289e8d1dcbb2071a6cf162562da9c8a8be0cb37ade1f86616076a",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.scope.nothing": {
+    "sha256": "3e4b8f44a8f440d40f9eabe22c828b3ea95079419391eea421296bd621a58349",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.scope.people": {
+    "sha256": "8a8bc9f1ca0c88f6a9ca0df6cd92c8cb64bc4ed239816ac6e640297cccbe9f13",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.scope.price": {
+    "sha256": "388e8d436dfb85065585082b28211e0101fd7869248b5bac5c2bedf00f69f57f",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.scope.window": {
+    "sha256": "89f88dcfb403d8c3bee9238d5130a023e87f06590dccee04ac84b1f6363ddcdc",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.shop-said": {
+    "sha256": "14b4bcf3f111fb4cfef2d395b9b2eaf0a454aa08178fa86b426dd7589c4cf59f",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.talk-rules": {
+    "sha256": "65a94a3d24c753138f65a239ac7635428216b9a17446ce4fa61a59015ccd1db2",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.thanks": {
+    "sha256": "b5549505d5383e9dbc328a4076cda8a3a49b05684d08d7d0cef1cef36230a7e2",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
   "projects.brief": {
     "sha256": "d67c9dbc79901f53721c7d3602d885b756cbbf5629d04a03b06c3a6501abbb80",
     "changedIn": "ADR 0366",
