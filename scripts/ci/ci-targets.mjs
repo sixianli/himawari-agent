@@ -75,9 +75,13 @@ export const waitedForPeople = (events) =>
 
 const lines = (text) => text.split("\n").filter(Boolean);
 
-export function pullHistory(git, mergeSha) {
-  const commits = lines(git(["rev-list", `${mergeSha}^1..${mergeSha}^2`]));
-  return { commits, head: git(["rev-parse", `${mergeSha}^2`]), main: `${mergeSha}^1` };
+export function landings(git) {
+  const mainLine = lines(git(["rev-list", "--first-parent", "HEAD"]));
+  return (head) => {
+    if (git(["cat-file", "-e", `${head}^{commit}`], { allowFail: true }).status !== 0) return null;
+    const after = new Set(lines(git(["rev-list", "--ancestry-path", `${head}..HEAD`])));
+    return mainLine.findLast((commit) => after.has(commit)) ?? null;
+  };
 }
 
 export function appPatch(git, main, commit, isInput) {
@@ -92,8 +96,9 @@ export function appPatch(git, main, commit, isInput) {
     .join("\n");
 }
 
-export function judgeIphone({ git, mergeSha, results, isInput }) {
-  const { commits, head, main } = pullHistory(git, mergeSha);
+export function judgeIphone({ git, head, landing, results, isInput }) {
+  const main = `${landing}^1`;
+  const commits = lines(git(["rev-list", `${main}..${head}`]));
   const own = results.filter((result) => commits.includes(result.sha));
   const merged = own.some((result) => result.red) ? appPatch(git, main, head, isInput) : null;
   return own.map((result) => ({
@@ -231,19 +236,24 @@ export async function collect({ state, now, api, git, isInput, ordinaryJobsAtMos
     next.seen.push(...unread.map((run) => ({ run: runKey(run), at: iso(now) })));
   }
   const recorded = new Set(next.pulls.map((entry) => entry.number));
-  const merged = (await api.mergedSince(iso(since))).filter((pull) => !recorded.has(pull.number));
+  const landing = landings(git);
+  const merged = (await api.mergedSince(iso(since)))
+    .filter((pull) => !recorded.has(pull.number))
+    .map((pull) => ({ ...pull, landing: landing(pull.head.sha) }))
+    .filter((pull) => pull.landing !== null);
   const timelines = await pool(merged, REQUESTS_AT_ONCE, (pull) => api.timeline(pull.number));
   for (const [index, pull] of merged.entries()) {
     const events = timelines[index];
     const iphone = judgeIphone({
       git,
-      mergeSha: pull.merge_commit_sha,
+      head: pull.head.sha,
+      landing: pull.landing,
       results: next.iphone,
       isInput,
     });
     next.pulls.push({
       number: pull.number,
-      merge: pull.merge_commit_sha,
+      merge: pull.landing,
       readyAt: readyAt(events, pull.created_at),
       mergedAt: pull.merged_at,
       deployedAt: null,
