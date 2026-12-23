@@ -68,7 +68,7 @@ public struct MemoryRootView: View {
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await store.load() }
-        .himawariScreenBackground()
+        .pageBackground()
         .navigationTitle(M.memoryTitle)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
@@ -100,7 +100,7 @@ public struct MemoryRootView: View {
             }
         }
         .navigationDestination(item: $editing) { item in
-            MemoryEditPage(original: item.text) { text in await save(item, text) }
+            MemoryEditPage(item: item, store: store) { text in await save(item, text) }
         }
         .alert(M.actionFailed, isPresented: $actionFailed) {}
         .navigationDestination(isPresented: $trashOpen) {
@@ -195,7 +195,7 @@ public struct MemoryRootView: View {
             EmptyStateView(Text(M.loadFailed)).frame(minHeight: DesignTokens.Size.emptyMinHeight)
         case .loaded:
             if let overview = store.overview {
-                Toggle(isOn: Binding(get: { !overview.capturePaused }, set: { setRemembering($0) })) {
+                ServerSwitch(isOn: !overview.capturePaused, change: setRemembering) {
                     Text(M.rememberNew).foregroundStyle(Color.hmText)
                 }
                 .himawariCard()
@@ -210,10 +210,8 @@ public struct MemoryRootView: View {
         }
     }
 
-    private func setRemembering(_ on: Bool) {
-        Task {
-            _ = await perform { try await store.setCapturePaused(!on, reason: on ? M.resumeMemory : M.pauseMemory) }
-        }
+    private func setRemembering(_ on: Bool) async {
+        _ = await perform { try await store.setCapturePaused(!on, reason: on ? M.resumeMemory : M.pauseMemory) }
     }
 }
 

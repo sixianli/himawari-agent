@@ -65,6 +65,7 @@ import type {
   ProactiveStorePort,
   ProductMemoryStatePort,
   ProductStateRepositoryPort,
+  ProjectStorePort,
   RealEvalStorePort,
   ReliableEventPort,
   ReliableEventRecord,
@@ -120,7 +121,11 @@ import {
   type SqliteReliableEventOutbox,
   type SqliteStartupRecovery,
 } from "./durable-adapters.js";
-import type { VerifiedMigrationSnapshot } from "./migration-engine.js";
+import type {
+  AppliedMigration,
+  RehearsedMigrations,
+  VerifiedMigrationSnapshot,
+} from "./migration-engine.js";
 import {
   applyMigrations,
   loadBundledMigrations,
@@ -149,6 +154,8 @@ export interface SqliteProductStateRepositoryOptions {
   readonly stateRoot: string;
   readonly databasePath?: string;
   readonly migrationSnapshot?: VerifiedMigrationSnapshot;
+  readonly migrationRehearsal?: () => Promise<RehearsedMigrations | undefined>;
+  readonly onMigrated?: (applied: readonly AppliedMigration[]) => void;
   readonly standby?: boolean;
   readonly busyTimeoutMs?: number;
   readonly minimumFreeBytes?: number;
@@ -324,11 +331,17 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
       const lock = await acquireStateRootLock(stateRoot);
       try {
         const migrations = await loadBundledMigrations();
+        const rehearsed = await options.migrationRehearsal?.();
         const database = openQualifiedDatabase(databasePath);
+        let schemaSequence: number;
         try {
-          applyMigrations(database, migrations, {
+          const applied: AppliedMigration[] = [];
+          ({ currentSequence: schemaSequence } = applyMigrations(database, migrations, {
+            onApplied: (migration) => applied.push(migration),
             ...(options.migrationSnapshot ? { snapshot: options.migrationSnapshot } : {}),
-          });
+            ...(rehearsed ? { rehearsed } : {}),
+          }));
+          if (applied.length > 0) options.onMigrated?.(applied);
         } finally {
           database.close();
         }
@@ -338,7 +351,7 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
         };
         const settings = {
           databasePath,
-          writerSequence: migrations.length,
+          writerSequence: schemaSequence,
           busyTimeoutMs,
           minimumFreeBytes,
           warningFreeBytes,
@@ -706,6 +719,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   inbox(): InboxStorePort {
     return this.durable.inbox();
+  }
+
+  projects(): ProjectStorePort {
+    return this.durable.projects();
   }
 
   subthreads(): SubthreadStorePort {

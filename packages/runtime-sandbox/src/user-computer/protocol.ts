@@ -6,10 +6,13 @@ import {
   type EncodedExecResult,
   type ExecRequest,
   type LiveRequest,
+  type ProjectRequest,
+  type ProjectResult,
   type Reply,
   readLine,
   type SeedRequest,
 } from "./client.ts";
+import type { ProjectLine } from "./project-line.ts";
 import {
   USER_COMPUTER_REQUEST_BYTES,
   type UserComputerDraftInput,
@@ -18,6 +21,7 @@ import {
   type UserComputerDrafts,
   UserComputerError,
   type UserComputerLiveViews,
+  type UserComputerProjects,
   type UserComputerSeedInput,
   type UserComputerSeedResult,
   type UserComputers,
@@ -25,14 +29,23 @@ import {
 } from "./types.ts";
 
 async function answer(
-  computers: UserComputers & UserComputerWorkspaces & UserComputerDrafts,
+  computers: UserComputers &
+    UserComputerWorkspaces &
+    UserComputerDrafts &
+    Partial<UserComputerProjects>,
   input: unknown,
   signal: AbortSignal,
 ): Promise<
-  EncodedExecResult | UserComputerSeedResult | UserComputerDraftSettleResult | DraftChangeResult
+  | EncodedExecResult
+  | UserComputerSeedResult
+  | UserComputerDraftSettleResult
+  | DraftChangeResult
+  | ProjectResult
 > {
   if (!input || typeof input !== "object") throw new UserComputerError("COMPUTER_REQUEST_INVALID");
-  const request = input as Partial<ExecRequest | SeedRequest | DraftRequest | DraftChangeRequest>;
+  const request = input as Partial<
+    ExecRequest | SeedRequest | DraftRequest | DraftChangeRequest | ProjectRequest
+  >;
   if (!request.params || typeof request.params !== "object")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "params");
   if (request.method === "settle")
@@ -49,6 +62,12 @@ async function answer(
     return computers.readDraftChange(
       request.params as UserComputerDraftPathInput & { readonly maxBytes: number },
     );
+  if (request.method === "keep-line" && computers.keepProjectLine)
+    return computers.keepProjectLine(request.params as ProjectLine);
+  if (request.method === "close-line" && computers.closeProjectLine)
+    return computers.closeProjectLine(request.params as ProjectLine);
+  if (request.method === "close-project" && computers.closeProject)
+    return computers.closeProject(request.params as ProjectLine);
   if (request.method === "seed") {
     const { ownerId, source } = request.params as Partial<UserComputerSeedInput>;
     if (typeof ownerId !== "string" || typeof source !== "string")
@@ -101,7 +120,7 @@ export function serveUserComputers(
   computers: UserComputers &
     UserComputerWorkspaces &
     UserComputerDrafts &
-    Partial<UserComputerLiveViews>,
+    Partial<UserComputerLiveViews & UserComputerProjects>,
   socketPath: string,
 ): Promise<Server> {
   const server = createServer((socket) => {

@@ -55,18 +55,21 @@ public struct VaultRootView: View {
     }
 
     public var body: some View {
-        let nav = VaultNav(
-            push: { path.append($0) },
-            pop: { if !path.isEmpty { path.removeLast() } },
-            backToList: { path = [] })
         NavigationStack(path: $path) {
-            VaultRouteView(route: .list, model: model, sites: sites, settings: settings, nav: nav, close: close)
+            VaultRouteView(route: .list, model: model, sites: sites, settings: settings, nav: nav(.list), close: close)
                 .navigationDestination(for: VaultRoute.self) { route in
-                    VaultRouteView(route: route, model: model, sites: sites, settings: settings, nav: nav, close: nil)
+                    VaultRouteView(route: route, model: model, sites: sites, settings: settings, nav: nav(route), close: nil)
                 }
         }
         .task { await model.load() }
         .task { await sites.load() }
+    }
+
+    private func nav(_ route: VaultRoute) -> VaultNav {
+        VaultNav(
+            push: { path.append($0) },
+            pop: { path.leave(route) },
+            backToList: { if path.last == route { path = [] } })
     }
 }
 
@@ -442,6 +445,7 @@ struct VaultItemPage: View {
     let deleted: () -> Void
     let back: () -> Void
     @State private var confirmingDelete = false
+    @State private var deleting = false
     @State private var failure: String?
 
     var body: some View {
@@ -469,6 +473,7 @@ struct VaultItemPage: View {
                 }
                 if let failure { VaultNote(failure, tone: .danger) }
                 DestructiveRow(title: M.vaultDelete) { confirmingDelete = true }
+                .disabled(deleting)
                 .confirmationDialog(M.vaultDelete, isPresented: $confirmingDelete, titleVisibility: .visible) {
                     Button(M.vaultDelete, role: .destructive) { delete() }
                 }
@@ -503,7 +508,9 @@ struct VaultItemPage: View {
 
     private func delete() {
         failure = nil
+        deleting = true
         Task {
+            defer { deleting = false }
             do {
                 try await model.delete(itemId)
                 deleted()
@@ -661,7 +668,7 @@ public struct VaultApprovalView: View {
 
     public var body: some View {
         SettingsPage(systemBar: false) {
-            SheetHeader(title: M.vaultApproveTitle, leading: .close, action: close)
+            SheetHeader(title: M.vaultApproveTitle, action: close)
             switch model.phase {
             case .loading:
                 ProgressView().frame(maxWidth: .infinity)
@@ -745,10 +752,15 @@ public struct VaultApprovalView: View {
 
     private func deny(_ request: VaultPendingRequest) {
         busy = true
+        failure = nil
         Task {
             defer { busy = false }
-            try? await model.deny(request)
-            close()
+            do {
+                try await model.deny(request)
+                close()
+            } catch {
+                failure = VaultAssembly.message(error)
+            }
         }
     }
 }

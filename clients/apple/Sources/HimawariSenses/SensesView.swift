@@ -20,9 +20,7 @@ public struct SensesView<Handover: View>: View {
         NavigationStack(path: $path) {
             overview
                 .navigationDestination(for: SenseItem.self) { item in
-                    SenseItemScreen(model: model, item: item) {
-                        if !path.isEmpty { path.removeLast() }
-                    }
+                    SenseItemScreen(model: model, item: item) { path.leave(item) }
                 }
         }
         .task { await model.refresh() }
@@ -122,7 +120,7 @@ struct SenseSheet<Content: View>: View {
         content
             .padding(.horizontal, DesignTokens.Size.sheetPaddingHorizontal)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .himawariScreenBackground()
+            .pageBackground()
             .navigationTitle(title)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)

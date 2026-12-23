@@ -76,14 +76,14 @@ struct SenseDetailView: View {
     private var hasLines: Bool { !lines.isEmpty }
 
     private var switchCard: some View {
-        Toggle(isOn: Binding(get: { collecting }, set: { on in
+        ServerSwitch(isOn: collecting) { on in
             Self.logger.notice("switch \(item.rawValue, privacy: .public) set on=\(on)")
             if !on, item.isMirror {
                 stopping = true
             } else {
-                Task { await model.setSwitch(item, on: on) }
+                await model.setSwitch(item, on: on)
             }
-        })) {
+        } label: {
             VStack(alignment: .leading, spacing: DesignTokens.Senses.factLabelGap) {
                 Text(item.text("headline"))
                     .hmType(DesignTokens.TypeScale.body)
@@ -161,9 +161,9 @@ struct SenseDetailView: View {
             }
             if let always = model.always[item] {
                 RowSeparator()
-                Toggle(isOn: Binding(get: { always }, set: { _ in
-                    if model.alwaysNeedsSettings(item) { openSystemSettings() } else { Task { await model.requestAlways(item) } }
-                })) {
+                ServerSwitch(isOn: always) { _ in
+                    if model.alwaysNeedsSettings(item) { openSystemSettings() } else { await model.requestAlways(item) }
+                } label: {
                     VStack(alignment: .leading, spacing: DesignTokens.Senses.factLabelGap) {
                         Text(L.text("detail.always"))
                             .hmType(DesignTokens.TypeScale.body)

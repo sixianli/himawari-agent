@@ -93,6 +93,7 @@ import {
   TOOL_WEB_FETCH_OFFSET,
   TOOL_WEB_SEARCH,
 } from "@himawari-agent/prompt-catalog";
+import { takeActionReason, withActionReason } from "./action-reason.js";
 import {
   type ContextExternalContent,
   ExternalContentMarkNotWrittenError,
@@ -701,7 +702,10 @@ export interface ProductionRuntimeToolsOptions {
     readonly schedule: Pick<ProductionReviews, "run">;
     readonly missed: Pick<ProductionMissedRecords, "run">;
   };
-  readonly subthreads?: Pick<ProductionSubthreads, "run" | "conversation" | "canOpenSubthreads">;
+  readonly subthreads?: Pick<
+    ProductionSubthreads,
+    "run" | "conversation" | "canOpenSubthreads" | "opensProjects"
+  >;
   readonly threadTasks?: Pick<ProductionThreadTasks, "run">;
   readonly mailRead?: Pick<ProductionMailRead, "run">;
   readonly mailSend?: Pick<ProductionMailSend, "run">;
@@ -788,6 +792,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     listener: (notice: RuntimeBackgroundCommandNotice) => boolean,
   ): () => void {
     return this.#background?.subscribe(runId, listener) ?? (() => undefined);
+  }
+
+  interruptBackground(runId: RuntimeRequest["runId"]): void {
+    this.#background?.interruptRun(runId);
   }
 
   get background(): ProductionBackgroundCommands | undefined {
@@ -957,7 +965,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.messageOptions && kind !== "subthread")
       descriptors.push(offerOptionsDescriptor(), recordProposalOutcomeDescriptor());
     if (this.#options.subthreads && kind === "main")
-      descriptors.push(...mainSubthreadDescriptors());
+      descriptors.push(...mainSubthreadDescriptors(this.#options.subthreads.opensProjects));
     if (this.#options.reviews && kind === "main")
       descriptors.push(reviewScheduleDescriptor(), missedRecordDescriptor());
     if (this.#options.subthreads && kind === "subthread") {
@@ -981,15 +989,18 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       ...(this.#options.conversations ? conversationToolDescriptors() : []),
       ...(this.#options.memoryOpen ? [memoryOpenDescriptor()] : []),
     ];
-    return withToolGuidelines(
-      offered.length === 0 && conversations.length === 0
-        ? offered
-        : this.#registry.offer(
-            [...offered, toolResultRecallDescriptor(), toolSearchDescriptor(), ...conversations],
-            {
-              readOnly,
-            },
-          ),
+    return withActionReason(
+      this.#registry,
+      withToolGuidelines(
+        offered.length === 0 && conversations.length === 0
+          ? offered
+          : this.#registry.offer(
+              [...offered, toolResultRecallDescriptor(), toolSearchDescriptor(), ...conversations],
+              {
+                readOnly,
+              },
+            ),
+      ),
     );
   }
 
@@ -1960,7 +1971,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   }
 
   async preflight(value: RuntimeToolInvocation) {
-    const invocation = await this.#taskStart(value);
+    const invocation = takeActionReason(this.#registry, await this.#taskStart(value));
     if (this.#isTaskManagement(invocation)) {
       await this.#options.assertRunActive(invocation.runId);
       return {
@@ -2310,7 +2321,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   ): Promise<RuntimeToolExecutionResult> {
     const signal = options.signal;
     signal?.throwIfAborted();
-    const invocation = await this.#taskStart(value);
+    const invocation = takeActionReason(this.#registry, await this.#taskStart(value));
     signal?.throwIfAborted();
     try {
       await this.#markExternalContent(invocation);

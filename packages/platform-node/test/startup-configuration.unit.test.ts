@@ -14,6 +14,7 @@ import {
 import { createAgentId, createDeploymentId, createOwnerId } from "@himawari-agent/domain";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  agentServiceMigrationRehearsal,
   CONFIGURATION_ERROR_CODES,
   CONFIGURATION_SCHEMA_VERSION,
   DRAIN_PHASES,
@@ -23,6 +24,7 @@ import {
   RuntimeHealthModel,
   readAgentServiceBootBinding,
   readAuthorityFile,
+  readMigrationRehearsal,
   ServiceLifecycleError,
   STARTUP_PHASES,
   STATE_ROOT_ERROR_CODES,
@@ -977,6 +979,30 @@ describe("state-root lifecycle", () => {
       code: STATE_ROOT_ERROR_CODES.AUTHORITY_INVALID,
     });
   });
+
+  it("reads the deploy's record of rehearsed migrations only when it is private and complete", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "himawari-r0-rehearsal-"));
+    roots.push(root);
+    const layout = await initializeStateRoot(path.join(root, "state"));
+    const file = agentServiceMigrationRehearsal(layout);
+    await expect(readMigrationRehearsal(layout)).resolves.toBeUndefined();
+
+    const rehearsal = { migrationIds: ["20261221000000_add_a_column"], schemaFingerprint: "abc" };
+    await writeFile(file, JSON.stringify(rehearsal), { mode: 0o600 });
+    await expect(readMigrationRehearsal(layout)).resolves.toEqual(rehearsal);
+
+    const refused = { code: STATE_ROOT_ERROR_CODES.MIGRATION_REHEARSAL_INVALID };
+    await chmod(file, 0o644);
+    await expect(readMigrationRehearsal(layout)).rejects.toMatchObject(refused);
+    await chmod(file, 0o600);
+    for (const damaged of ["", "null", "{}", '{"migrationIds":[1],"schemaFingerprint":"abc"}']) {
+      await writeFile(file, damaged);
+      await expect(readMigrationRehearsal(layout)).rejects.toMatchObject(refused);
+    }
+    await rm(file);
+    await symlink(path.join(root, "elsewhere"), file);
+    await expect(readMigrationRehearsal(layout)).rejects.toMatchObject(refused);
+  });
 });
 
 function healthyRequired(model: RuntimeHealthModel): void {
@@ -1618,8 +1644,22 @@ describe("每人一台电脑的配置", () => {
     ).toEqual({ socketPath: "/run/himawari-computers/computers.sock" });
   });
 
+  it("读出项目电脑转发模型请求的 socket 路径", () => {
+    const userComputers = {
+      socketPath: "/run/himawari-computers/computers.sock",
+      projectModelSocketPath: "/run/himawari/project-models.sock",
+    };
+    expect(
+      parseProductConfiguration(withComputers(userComputers), AT).runPolicy?.userComputers,
+    ).toEqual(userComputers);
+  });
+
   it.each([
     ["相对路径", { socketPath: "computers.sock" }],
+    [
+      "模型转发是相对路径",
+      { socketPath: "/run/computers.sock", projectModelSocketPath: "models.sock" },
+    ],
     ["多出字段", { socketPath: "/run/computers.sock", host: "x" }],
     ["缺 socket", {}],
   ])("拒绝：%s", (_name, value) => {
@@ -1725,44 +1765,19 @@ describe("每人一台电脑的配置", () => {
   });
 });
 
-it("[WP-7] accepts web push only with a web-push secret and an https or mailto subject", () => {
+it("refuses runPolicy.webPush now that the web and its browser push are gone", () => {
   const raw = config("/tmp/himawari-web-push-config");
-  const policy = {
-    version: "1",
-    memoryLimit: 10,
-  };
-  const references = raw["secretReferences"] as unknown[];
-  raw["secretReferences"] = [
-    ...references,
-    { ref: "web-push-vapid", version: "v1", purpose: "web-push", scope: "agent" },
-  ];
+  const policy = { version: "1", memoryLimit: 10 };
+  expect(
+    parseProductConfiguration({ ...raw, runPolicy: policy }, "2026-09-06T00:00:00.000Z").runPolicy,
+  ).toBeDefined();
   raw["runPolicy"] = {
     ...policy,
     webPush: { secretRef: "web-push-vapid", subject: "https://himawari.siyi.win" },
   };
-  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.webPush).toEqual({
-    secretRef: "web-push-vapid",
-    subject: "https://himawari.siyi.win",
-  });
-  raw["runPolicy"] = {
-    ...policy,
-    webPush: { secretRef: "web-push-vapid", subject: "mailto:owner@example.com" },
-  };
-  expect(
-    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.webPush?.subject,
-  ).toBe("mailto:owner@example.com");
-  for (const webPush of [
-    { secretRef: "missing-secret", subject: "https://himawari.siyi.win" },
-    { secretRef: "web-push-vapid", subject: "http://himawari.siyi.win" },
-    { secretRef: "web-push-vapid", subject: "https://himawari.siyi.win/settings" },
-    { secretRef: "web-push-vapid", subject: "owner@example.com" },
-    { secretRef: "web-push-vapid", subject: "https://himawari.siyi.win", privateKey: "inline" },
-  ]) {
-    raw["runPolicy"] = { ...policy, webPush };
-    expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
-  }
+  expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow("unknown field");
   raw["runPolicy"] = { ...policy, reminderPush: { channel: "bark", secretRef: "web-push-vapid" } };
-  expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
+  expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow("unknown field");
 });
 
 it("[P3] parses every perception setting with its default and rejects unknown or out-of-range keys", () => {
@@ -1788,17 +1803,16 @@ it("[P3] parses every perception setting with its default and rejects unknown or
   expect(() => parse({ episodeSilenceSeconds: 600, episodeMaximumSeconds: 300 })).toThrow();
 });
 
-it("[IOS-4] accepts Apple push only with an apple-push secret, web push, Apple identifiers and listed topics", () => {
+it("[IOS-4] accepts Apple push only with an apple-push secret, Apple identifiers and listed topics", () => {
   const raw = config("/tmp/himawari-apple-push-config");
   const policy = {
     version: "1",
     memoryLimit: 10,
-    webPush: { secretRef: "web-push-vapid", subject: "https://himawari.siyi.win" },
   };
   const references = raw["secretReferences"] as unknown[];
   raw["secretReferences"] = [
     ...references,
-    { ref: "web-push-vapid", version: "v1", purpose: "web-push", scope: "agent" },
+    { ref: "other-key", version: "v1", purpose: "other", scope: "agent" },
     { ref: "apple-push-key", version: "v1", purpose: "apple-push", scope: "agent" },
   ];
   const base = {
@@ -1830,7 +1844,7 @@ it("[IOS-4] accepts Apple push only with an apple-push secret, web push, Apple i
     }),
   ).toMatchObject({ widgetRefreshMinimumSeconds: 60, environments: ["development", "production"] });
   for (const applePush of [
-    { ...base, secretRef: "web-push-vapid" },
+    { ...base, secretRef: "other-key" },
     { ...base, secretRef: "missing-secret" },
     { ...base, teamId: "team" },
     { ...base, keyId: "KEY12345678" },
@@ -1849,8 +1863,6 @@ it("[IOS-4] accepts Apple push only with an apple-push secret, web push, Apple i
     { ...base, signingKey: "inline" },
   ])
     expect(() => parse(applePush), JSON.stringify(applePush)).toThrow();
-  const { webPush: _webPush, ...withoutWebPush } = policy;
-  expect(parse(base, withoutWebPush)).toMatchObject(base);
 });
 
 it("[P1-1] parses the ten device hard limits with defaults and rejects unknown or out-of-range keys", () => {

@@ -5,6 +5,7 @@ export {
 } from "./cache-keepalive.js";
 export {
   compactionTriggerTokens,
+  idleCompactionTokens,
   toolResultClearingTriggerTokens,
 } from "./compaction-prefix.js";
 export {
@@ -55,6 +56,8 @@ export {
   type AuthorizedPiResources,
   type CacheWarmInput,
   type CacheWarmOutcome,
+  type IdleCompactionInput,
+  type IdleCompactionOutcome,
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
   type PiModelBinding,
@@ -64,6 +67,14 @@ export {
 } from "./pi-runtime-adapter.js";
 export { inspectPiToolBatch } from "./pi-tool-batch-continuation.js";
 export { preparePiFileMutation } from "./prepare-file-mutation.js";
+export {
+  REMOTE_PI_TOOL_CAPABILITY_PREFIX,
+  type RemotePi,
+  type RemotePiChunk,
+  type RemotePiPrompt,
+  RemotePiRuntime,
+  type RemotePiRuntimeDependencies,
+} from "./remote-pi-runtime.js";
 export { executeSandboxedPiCodingTool } from "./sandboxed-coding-executor.js";
 export {
   loadPiSkillDirectory,

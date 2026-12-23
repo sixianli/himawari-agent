@@ -6,7 +6,6 @@ import { auditSceneNames, DEMO_SCENES } from "./apple-audit-scenes.mjs";
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 
 export const AUDIT_CHUNK_SCENES = 10;
-export const SLOWEST_CHUNK_MARGIN = 1.25;
 
 export function chunkScenes(scenes, size = AUDIT_CHUNK_SCENES) {
   const chunks = [];
@@ -27,15 +26,52 @@ export function shardScenes(scenes, shard) {
   return scenes.filter((_, offset) => offset % count === index);
 }
 
-export function roomForNextChunk({ elapsed, budget, durations }) {
-  if (durations.length === 0) return elapsed < budget;
-  return elapsed + Math.max(...durations) * SLOWEST_CHUNK_MARGIN <= budget;
+export const SLOW_SCENE_SECONDS = 300;
+const SLOWEST_SHOWN = 5;
+
+export function auditReport(log, planned) {
+  const seconds = new Map();
+  const judged = new Set();
+  let running = [];
+  for (const line of log.split("\n")) {
+    const time = /A11Y_AUDIT_TIME (\S+) total=(\d+)/u.exec(line);
+    if (time) {
+      seconds.set(time[1], Number(time[2]));
+      running.push(time[1]);
+    } else if (line.includes("A11Y_AUDIT_DONE ")) {
+      for (const scene of running) judged.add(scene);
+      running = [];
+    } else if (line.includes("** TEST EXECUTE FAILED **")) {
+      running = [];
+    }
+  }
+  const slowest = [...seconds].sort((a, b) => b[1] - a[1]);
+  return {
+    unfinished: planned.filter((scene) => !judged.has(scene)),
+    slowest: slowest.slice(0, SLOWEST_SHOWN),
+    tooSlow: slowest.filter(([, total]) => total > SLOW_SCENE_SECONDS),
+  };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  if (process.argv[2] === "--room") {
-    const [elapsed, budget, ...durations] = process.argv.slice(3).map(Number);
-    process.exit(roomForNextChunk({ elapsed, budget, durations }) ? 0 : 1);
+  if (process.argv[2] === "--report") {
+    const [log, chunks] = process.argv.slice(3).map((file) => readFileSync(file, "utf8"));
+    const { unfinished, slowest, tooSlow } = auditReport(
+      log,
+      chunks.split(/[\n,]/u).filter(Boolean),
+    );
+    console.log(
+      `A11Y_AUDIT_SLOWEST ${slowest.map(([scene, total]) => `${scene}=${total}s`).join(" ")}`,
+    );
+    for (const [scene, total] of tooSlow)
+      console.log(
+        `::error::A11Y_AUDIT_SCENE_TOO_SLOW ${scene} 审了 ${total} 秒，超过 ${SLOW_SCENE_SECONDS} 秒；看它的 A11Y_AUDIT_TIME 哪一段最慢`,
+      );
+    if (unfinished.length > 0)
+      console.log(
+        `::error::A11Y_AUDIT_UNFINISHED ${unfinished.length} 个场景没审完：${unfinished.join(",")}`,
+      );
+    process.exit(unfinished.length > 0 || tooSlow.length > 0 ? 1 : 0);
   }
   let scenes;
   if (process.argv[2] === "--shard") {
