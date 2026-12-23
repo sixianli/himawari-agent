@@ -42,7 +42,6 @@ export * from "./runtime-health.js";
 export * from "./service-runtime.js";
 export * from "./site-post.js";
 export * from "./speech-synthesis.js";
-export * from "./standing-request-decision.js";
 export * from "./startup-coordinator.js";
 export * from "./state-root-layout.js";
 export * from "./strict-configuration.js";

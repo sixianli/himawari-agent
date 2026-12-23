@@ -10,7 +10,3 @@ export interface StandingRequestQuestion {
 }
 
 export type StandingRequestConfirmation = "confirmed" | "not_confirmed" | "unanswered";
-
-export interface StandingRequestDecisionPort {
-  yesPermille(question: StandingRequestQuestion, signal: AbortSignal): Promise<number>;
-}

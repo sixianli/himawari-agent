@@ -43,6 +43,7 @@ import {
   recoverSandboxJobsAtStartup,
   reviewCapacity,
   reviewMemoryVisible,
+  standingRequestConfirmer,
   ThreadCommandService,
   unreadablePushRule,
   VaultService,
@@ -336,7 +337,6 @@ import {
   inspectSandboxCommands,
   type SandboxCommandInventory,
 } from "./sandbox-command-inventory.js";
-import { productionStandingRequestCheck } from "./standing-request.js";
 import {
   OFFLINE_CODING_NETWORK,
   WorkspaceAutoAuthorization,
@@ -2139,10 +2139,7 @@ export async function startTenantRuntime(
         maximumWritesPerRun:
           memoryWriteSettings?.maximumWritesPerRun ?? DEFAULT_MEMORY_WRITES_PER_RUN,
       };
-      const standingRequest = productionStandingRequestCheck({
-        configuration,
-        secretSource: hostModelSources(configuration).provider,
-      });
+      const standingRequest = standingRequestConfirmer(judge);
       const memoryWriter = new ProductionMemoryWriter({
         configuration,
         memory: durableMemory,

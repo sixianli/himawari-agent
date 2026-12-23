@@ -13,17 +13,18 @@
     }
   ],
   "watch": [
-    "packages/platform-node/src/standing-request-decision.ts",
-    "packages/platform-node/src/decision-gateway.ts",
     "packages/application/src/services/standing-request-answer.ts",
-    "apps/agent-service/src/standing-request.ts"
+    "apps/agent-service/src/standing-request.ts",
+    "scripts/evals/claude-judge.ts",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "packages/application/src/services/judgment-answer.ts"
   ],
-  "prompts": ["authorization.standing-request-question"],
+  "prompts": ["authorization.standing-request-question", "judgment.answer"],
   "judges": ["scripts/evals/standing-request-live.eval.ts"],
   "weekly": true,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/standing-request-live.eval.ts",
     "trials": 3,
-    "budgetUsd": 0.01
+    "budgetUsd": 0.4
   }
 }

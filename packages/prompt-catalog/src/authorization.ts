@@ -21,10 +21,10 @@ export const STANDING_REQUEST_QUESTION = fixedPrompt({
   id: "authorization.standing-request-question",
   purpose:
     "对话里读过外来内容之后，Himawari 要把用户的一句话记成、改成或撤掉一条规矩时，让判断模型核对：这句是不是用户的长期要求，解释有没有走样；没过就先不动，当场问用户",
-  usedBy: ["packages/platform-node/src/standing-request-decision.ts"],
+  usedBy: ["packages/application/src/services/standing-request-answer.ts"],
   layer: "background",
   output: "structured-choice",
-  parser: "parseStandingRequestDecision",
+  parser: "parseJudgment",
   text: [
     "Himawari 要动用户的一条规矩：规矩是用户对 Himawari 提的、以后每次都照做的长期要求。change 是要做的事：add 是新记一条，replace 是把 existing 改成新的，withdraw 是撤掉 existing。",
     "ownerMessage 是用户亲口发来的整条消息，quote 是其中被当作依据的那一句；himawariBefore 是这条消息前面 Himawari 说的话，只用来看懂用户在回答什么、指的是哪一条；rule 是准备记下的解释；existing 是现在记着的那一条。",
