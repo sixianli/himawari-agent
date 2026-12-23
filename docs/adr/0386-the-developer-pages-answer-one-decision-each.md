@@ -172,19 +172,25 @@ verified_at: "aa96d6e6"
 
 服务器和 App 一起合（[PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)）；上线并在生产上读回后，本文状态改成已完成。
 
-| 决定 | 代码 | 测试 |
-| --- | --- | --- |
-| 1、8：十一种页，第一块是结论 | `apps/agent-service/src/production-developer-control.ts` 的页面表、`apps/agent-service/src/developer-screens/say.ts` | `apps/agent-service/test/developer-pages.unit.test.ts` |
-| 2、5：主动，三种 0 | `apps/agent-service/src/developer-screens/proactive.ts`、`apps/agent-service/src/developer-screens/wakes.ts` | `apps/agent-service/test/developer-pages.unit.test.ts`、`apps/agent-service/test/developer-screens-gate.unit.test.ts` |
-| 3：接应用办事 | `apps/agent-service/src/developer-screens/errands.ts` | `apps/agent-service/test/developer-pages.unit.test.ts` |
-| 4：后台的活 | `apps/agent-service/src/developer-screens/jobs.ts` | `apps/agent-service/test/developer-pages.unit.test.ts` |
-| 6、7：记忆和评测 | `apps/agent-service/src/developer-screens/evals.ts`、`scripts/memory-retrieval-eval/result.mjs` | `apps/agent-service/test/developer-pages.unit.test.ts`、`test/tooling/memory-retrieval-result.test.mjs` |
-| 9、10：花费，没确认的单独一行 | `apps/agent-service/src/developer-screens/money.ts`、`packages/persistence-sqlite/src/sqlite-developer-metrics-operations.ts` | `packages/persistence-sqlite/test/developer-metrics.unit.test.ts` |
-| 11：从哪天起变了 | `apps/agent-service/src/developer-screens/changes.ts`、`apps/agent-service/src/developer-screens/judge.ts` | `apps/agent-service/test/developer-judge.unit.test.ts` |
-| 12、13：每一轮和发给模型的内容 | `apps/agent-service/src/developer-screens/run.ts`、`apps/agent-service/src/developer-screens/run-titles.ts` | `apps/agent-service/test/developer-run-screens.unit.test.ts`、`apps/agent-service/test/developer-run-titles.unit.test.ts` |
-| “出错”页：工具没办成按工具、按错误码列，动手后出错和没动手就被拦下分开数 | `apps/agent-service/src/developer-screens/failed.ts`、`apps/agent-service/src/developer-screens/tool-errors.ts` | `apps/agent-service/test/developer-pages.unit.test.ts`、`apps/agent-service/test/developer-cost-screens.unit.test.ts` |
-| App 怎么画：结论、小图、能点的柱子、右上角的时间按钮 | `clients/apple/Sources/HimawariManage/Developer/DeveloperPage.swift`、`clients/apple/Sources/HimawariManage/Developer/DeveloperSummaries.swift` | `clients/apple/Tests/HimawariManageTests/DeveloperStoreTests.swift`、`clients/apple/App/UITests/SettingsPagesTests.swift`、`test/tooling/developer-demo-contract.test.ts` |
-| 15：门槛在运行配置里 | `packages/application/src/ports/configuration.ts`、`packages/platform-node/src/strict-configuration.ts` | `packages/platform-node/test/startup-configuration.unit.test.ts` |
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「点得动的每一行打开都有东西，看不见内部代号」 | |
+| 2 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「数的是看了几件、开口几次和原因：同一轮里的几件算一次，撤回说明也算」 | |
+| 3 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「只把当面问过的算成问过你，按规则放行的和没问的分开写；记忆改动不算办事」 | |
+| 4 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「标坏：停在半路等你同意，标题没写就用交代它的第一句话」 | |
+| 5 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「两种 0：没叫它办事是正常的，写上一次；应用断开标坏并上首页」 | |
+| 6 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「没有新答错但有没答对的写说不准，三类题分开，点进去是没答对的原题；检查评分的那套和没标题的不列」 | |
+| 7 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「没有新答错但有没答对的写说不准，三类题分开，点进去是没答对的原题；检查评分的那套和没标题的不列」 | |
+| 8 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「什么都没有的时候，每一页第一块也是结论，而且没有一页写成坏」 | |
+| 9 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「按谁花的分三段，点一天下面跟着换成那天，没确认的钱单独写、不算已花」 | |
+| 10 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「按谁花的分三段，点一天下面跟着换成那天，没确认的钱单独写、不算已花」 | |
+| 11 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「说出从哪天起变慢、前后各多少，那天没有上线就直接写对不上」 | |
+| 12 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「分得清回你的和自己跑的，可以只看一种、按最慢最贵排」 | |
+| 13 | 已做 | `apps/agent-service/test/developer-run-screens.unit.test.ts`「opens a run from the list and shows its question, answer, time split, waterfall, money and context」 | |
+| 14 | 已做 | `clients/apple/Tests/HimawariManageTests/DeveloperStoreTests.swift`「testTheRangeButtonNamesTheRangeThePageReallyCovers」 | |
+| 15 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR-0386] reads the developer page thresholds from the run policy, fills the ones left out and rejects unknown ones」 | |
+| 16 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「点得动的每一行打开都有东西，看不见内部代号」 | |
+| 17 | 没做 | 上线前的核对已做（见下面）；还差上线后在生产页面上读回一次，由 [PR 1606](https://github.com/sixianli/himawari-agent/pull/1606) 的线程做 | 2027-01-05 |
 
 决定 15 里“有一轮因为时间太长被掐断”，页面写成“一步卡住被打断”：[ADR 0369](0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md) 决定 5 上线后，一轮不再因为总时间长被停，同一个错误码只在某一步超过时限、又没有任何动静时才出现。标坏的条件没变。
 
