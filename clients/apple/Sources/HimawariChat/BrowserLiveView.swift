@@ -112,11 +112,13 @@ struct BrowserLiveView: View {
                 .fill(Color.hmText)
                 .frame(width: DesignTokens.Size.offlineDot, height: DesignTokens.Size.offlineDot)
                 .accessibilityHidden(true)
-            Text(statusText)
-                .hmType(DesignTokens.TypeScale.secondary)
-                .foregroundStyle(driving ? Color.hmText : Color.hmMuted)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            BrowserSightClock(model: model) { words in
+                Text(statusText(words))
+                    .hmType(DesignTokens.TypeScale.secondary)
+                    .foregroundStyle(driving ? Color.hmText : Color.hmMuted)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
         }
         .padding(.horizontal, 14)
         .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget, alignment: .leading)
@@ -125,7 +127,7 @@ struct BrowserLiveView: View {
         .accessibilityIdentifier(driving ? "browser.live.driving" : "browser.live.watching")
     }
 
-    private var statusText: String {
+    private func statusText(_ words: BrowserSightWords?) -> String {
         if let sending = model.sending { return L.format("browser.live.ask.sending", sending.share.formatted(.percent.precision(.fractionLength(0)))) }
         switch model.notice {
         case .notFilled: return L.text("browser.live.ask.notFilled")
@@ -133,6 +135,7 @@ struct BrowserLiveView: View {
         case let .controlEnding(seconds): return L.format("browser.live.ending", String(seconds))
         case .timeLimit: return L.text("browser.live.timeLimit")
         case .takenElsewhere: return L.text("browser.live.takenElsewhere")
+        case .busy: return L.text("browser.sight.busy")
         case .refused where model.mode == .view: return L.text("browser.live.notYours")
         default: break
         }
@@ -144,6 +147,7 @@ struct BrowserLiveView: View {
             }
         }
         if model.phase == .connecting { return L.text("browser.live.connecting") }
+        if let words { return words.short }
         let place = L.text(model.mode == .takeover ? "browser.live.driving" : Self.standingKey(standing))
         guard let host = model.host else { return place }
         return "\(host) · \(place)"
@@ -179,7 +183,7 @@ struct BrowserLiveView: View {
             Button(L.text("browser.live.takeOverShort")) { Task { await model.takeOver() } }
                 .prominentButton()
                 .fixedSize()
-                .disabled(model.phase != .live)
+                .disabled(model.phase != .live || model.sight?.hasPicture == false)
                 .accessibilityLabel(Text(L.text("browser.live.takeOver")))
                 .accessibilityIdentifier("browser.live.takeOver")
         }
@@ -202,8 +206,8 @@ struct BrowserLiveView: View {
                         act: act
                     )
                     .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Chat.liveFrameRadius, style: .continuous))
-                } else if !model.ended {
-                    ProgressView()
+                } else {
+                    BrowserSightView(model: model)
                 }
                 overlay
                 if let ask = model.ask, !ask.isDialog, let anchor, anchor.ask == ask.id {
@@ -234,6 +238,14 @@ struct BrowserLiveView: View {
             }
             .himawariCard(padding: EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 10))
             .padding(10)
+        } else if model.mode == .view, model.frame != nil, let phase = model.sight?.phase, phase == .refused || phase == .needsYou, let words = model.words(at: .now) {
+            Text(words.title)
+                .hmType(DesignTokens.TypeScale.secondary)
+                .foregroundStyle(Color.hmText)
+                .himawariCard(padding: EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 14))
+                .padding(10)
+                .allowsHitTesting(false)
+                .accessibilityIdentifier("browser.sight.\(phase.rawValue)")
         } else if model.mode == .takeover, !privacySeen {
             Text(L.text("browser.live.privacy"))
                 .hmType(DesignTokens.TypeScale.caption)
@@ -318,6 +330,19 @@ struct BrowserLivePreview: View {
                     .foregroundStyle(Color.hmMuted)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("browser.live.onMac")
+            } else if let model {
+                HStack(spacing: 8) {
+                    BrowserSightClock(model: model) { words in
+                        if let words {
+                            Text(words.short)
+                                .font(.footnote)
+                                .foregroundStyle(Color.hmMuted)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("browser.sight.inChat")
+                        }
+                    }
+                    thumbnail
+                }
             } else {
                 thumbnail
             }

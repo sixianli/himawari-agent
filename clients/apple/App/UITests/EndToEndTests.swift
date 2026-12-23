@@ -655,6 +655,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertFalse(party.exists || done.exists || app.alerts.firstMatch.exists, "a tap on plain text opened a menu, a calendar or an alert")
         tapPage(atRow: 330)
         guard party.waitForExistence(timeout: 20) else { return XCTFail("the page's drop-down did not open as a system menu") }
+        try await Task.sleep(for: .seconds(1))
         attachScreenshot("the page's drop-down as a system menu", app: app)
         party.tap()
         XCTAssertTrue(party.waitForNonExistence(timeout: 10), "the menu stayed after a choice")
