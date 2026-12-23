@@ -35,8 +35,6 @@ Himawari 每做一个判断（提醒不提醒、记不记、整理时改不改�
 
 ## 决定
 
-2026-12-21 起：校准周报和“只记不用”的推送反馈信号按 [ADR 0364](0364-adjust-seven-accepted-decisions-after-the-december-review.md) 决定 4 删除，决策记录保留作调试数据；代码删掉之前，下面的[推送和主人的反应](#signals)、[观察期和校准周报](#calibration)两节仍是现状。
-
 <a id="ledger"></a>
 
 ### 全系统一本决策记录
@@ -46,7 +44,7 @@ Himawari 每做一个判断（提醒不提醒、记不记、整理时改不改�
 - 决策记录和它对应的改动写在同一个数据库事务里：记录写不进，改动也不生效。
 - 上下文截断（包括档案块放不下）和检索降级只在真正发生时写；同一组被挤掉的记忆只记一次（`appendIfChanged`）。主人打开“每次对话都带上”的记忆不会因为字数被挤掉。
 - Gmail 检查每次调用模型的提示词和回答的加密引用记在 `decision_ledger_payloads`，和决策同一事务写入；其他不需要回看的模型调用，结束就删掉留下的加密内容。
-- 决策记录的种类和每种允许的结果写在参照表 `decision_ledger_kinds`、`decision_ledger_outcomes` 里，新加一种只要一个往参照表加几行的迁移，不再重建 `decision_ledger`（[ADR 0265](0265-migrations-get-unique-ids-and-merge-in-any-order.md) 第六节）。写法约定见[决策记录写入约定](../decision-record-write-convention.md)。
+- 决策记录的种类和结果写在表的检查约束里，新加种类要用迁移重建这张表。写法约定见[决策记录写入约定](../decision-record-write-convention.md)。
 
 <a id="chain"></a>
 
@@ -54,7 +52,7 @@ Himawari 每做一个判断（提醒不提醒、记不记、整理时改不改�
 
 - 只读查询 `decision.chain.read` 给一条决策读出完整依据链：判断、规则（按版本）、邮件计数、记忆。记忆显示现在的内容，并标明决策之后改过没有；有体量上限，超出时标明被截断。
 - `decision.email.read` 读出一封邮件的判断和依据链。
-- 原来控制中心（网页）在提醒检查记录每一行有“依据”按钮；网页已删（[ADR 0309](0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)），App 里还没有这个入口，`decision.chain.read` 和 `decision.email.read` 登记在 `ci/operations-pending.json` 里等定。
+- 控制中心在提醒检查记录每一行有“依据”按钮，打开抽屉。
 
 <a id="signals"></a>
 
@@ -68,7 +66,7 @@ Himawari 每做一个判断（提醒不提醒、记不记、整理时改不改�
 ### 观察期和校准周报
 
 - 服务每 15 分钟写心跳，并对过去的每一天做检查（服务一直在运行、Gmail 检查按时写了记录、记忆没有暂停、整理和决策记录对得上、已检查过的日子没有少记录等），结果只追加（`apps/agent-service/src/production-observation.ts`）。
-- 校准周报（`npm run report:calibration`；原来的网页周报随网页删除）按决策种类算命中率、多余提醒率、已审漏报率，三个数同一个分母，只代表主人评过的样本。样本少于 5 条时写“样本不足”，不出百分比，绝不写 0%。
+- 校准周报（`npm run report:calibration` 和网页周报）按决策种类算命中率、多余提醒率、已审漏报率，三个数同一个分母，只代表主人评过的样本。样本少于 5 条时写“样本不足”，不出百分比，绝不写 0%。
 - 每天打分时，主动检查一组按配置的比例混入“沉默”的决策（没提醒的），让漏报也能被评到。
 
 <a id="prereview"></a>
