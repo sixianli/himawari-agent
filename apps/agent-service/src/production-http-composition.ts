@@ -264,7 +264,7 @@ import {
   type TimerReminders,
 } from "./production-timer-control.js";
 import { productionToolActionRegistry } from "./production-tool-actions.js";
-import { type ProductionWebPush, WebPushPresence } from "./production-web-push.js";
+import { WebPushPresence } from "./production-web-push.js";
 import {
   PRODUCTION_WEB_PUSH_OPERATIONS,
   ProductionWebPushControl,
@@ -398,7 +398,6 @@ export interface ProductionHttpCompositionOptions {
   };
   readonly webPush?: {
     readonly presence: WebPushPresence;
-    readonly push: ProductionWebPush | undefined;
     readonly applePush?: ProductionApplePush;
   };
   readonly proactive?: ProductionProactive;
@@ -1658,8 +1657,6 @@ export async function createProductionHttpComposition(
     webPushControl: new ProductionWebPushControl({
       configuration,
       store: repository.webPush(),
-      presence: pushPresence,
-      push: options.webPush?.push,
       clock: { now: clock },
     }),
     ...(options.proactive ? { proactiveControl: options.proactive } : {}),

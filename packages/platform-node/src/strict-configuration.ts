@@ -984,7 +984,6 @@ function parseAutomaticReview(
   });
 }
 
-export const WEB_PUSH_SECRET_PURPOSE = "web-push";
 export const APPLE_PUSH_SECRET_PURPOSE = "apple-push";
 export const GOOGLE_OAUTH_CLIENT_SECRET_PURPOSE = "google-oauth-client";
 export const APP_CONNECTION_CLIENT_SECRET_PURPOSE = "app-connection-client";
@@ -1278,27 +1277,6 @@ function parseBrowserHandOver(
     waitSeconds: integer(input["waitSeconds"], `${field}.waitSeconds`, 1, 86_400),
     controlSeconds,
     warnSeconds: integer(input["warnSeconds"], `${field}.warnSeconds`, 0, controlSeconds - 1),
-  });
-}
-
-function parseWebPush(value: unknown): NonNullable<RunPolicyConfiguration["webPush"]> {
-  const field = "configuration.runPolicy.webPush";
-  const input = record(value, field);
-  rejectUnknown(input, ["secretRef", "subject"], field);
-  const subject = string(input["subject"], `${field}.subject`);
-  let url: URL | undefined;
-  try {
-    url = new URL(subject);
-  } catch {
-    url = undefined;
-  }
-  const httpsOrigin = url?.protocol === "https:" && url.origin === subject;
-  const mailto = url?.protocol === "mailto:" && /^mailto:[^@\s]+@[^@\s]+$/u.test(subject);
-  if (!httpsOrigin && !mailto)
-    throw invalid(`${field}.subject`, "must be an https origin or a mailto: address");
-  return Object.freeze({
-    secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
-    subject,
   });
 }
 
@@ -1616,7 +1594,6 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "publicSearch",
       "publicFetch",
       "automaticReview",
-      "webPush",
       "applePush",
       "device",
       "homeFeed",
@@ -1661,7 +1638,6 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     ...(input["automaticReview"] === undefined
       ? {}
       : { automaticReview: parseAutomaticReview(input["automaticReview"]) }),
-    ...(input["webPush"] === undefined ? {} : { webPush: parseWebPush(input["webPush"]) }),
     ...(input["applePush"] === undefined ? {} : { applePush: parseApplePush(input["applePush"]) }),
     ...(input["device"] === undefined ? {} : { device: parseDevice(input["device"]) }),
     ...(input["homeFeed"] === undefined ? {} : { homeFeed: parseHomeFeed(input["homeFeed"]) }),
@@ -2000,13 +1976,6 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
   const runPolicy =
     input["runPolicy"] === undefined ? undefined : parseRunPolicy(input["runPolicy"]);
   assertWebProviderSecretReferences(runPolicy, secretReferences);
-  if (runPolicy?.webPush)
-    assertIdentitySecretReference(
-      secretReferences,
-      runPolicy.webPush.secretRef,
-      WEB_PUSH_SECRET_PURPOSE,
-      "configuration.runPolicy.webPush.secretRef",
-    );
   if (runPolicy?.browser && !runPolicy.userComputers)
     throw invalid(
       "configuration.runPolicy.browser",
