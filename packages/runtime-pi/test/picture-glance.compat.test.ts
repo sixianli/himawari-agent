@@ -2,7 +2,12 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { PictureGlanceRequest } from "@himawari-agent/application/runtime-port";
-import { PICTURE_EYE, PICTURE_THINK } from "@himawari-agent/prompt-catalog";
+import {
+  PICTURE_EYE,
+  PICTURE_THINK,
+  promptCatalogEntries,
+  TRUSTED_PROMPT_TEXTS,
+} from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   boundPictureModel,
@@ -158,6 +163,32 @@ describe("the eye looks at what the phone shows", () => {
       reasoning: { enabled: false },
       providerOptions: { gateway: { zeroDataRetention: true } },
     });
+  });
+
+  it("goes to the Vercel gateway when the configuration names no other address", async () => {
+    const asked: string[] = [];
+    const glance = new PiPictureGlance({
+      egress: testModelEgress(),
+      model: gatewayPictureModel({ model: EYE, apiKey: async () => "loopback-fixture-key" }),
+      prompt: PICTURE_EYE.text,
+      maxOutputTokens: 200,
+      timeoutMs: 5_000,
+      fetch: async (input) => {
+        asked.push(input instanceof Request ? input.url : String(input));
+        return new Response("{}", { status: 503 });
+      },
+    });
+
+    await expect(glance.look(ASKED, forever())).rejects.toThrow("PICTURE_GLANCE_HTTP_503");
+    expect(new Set(asked)).toEqual(new Set(["https://ai-gateway.vercel.sh/v1/chat/completions"]));
+  });
+
+  it("has its words listed for the developer pages and known as our own when sensitive text is masked", () => {
+    const listed = promptCatalogEntries().map(({ id }) => id);
+    for (const { id, text } of [PICTURE_EYE, PICTURE_THINK]) {
+      expect(listed).toContain(id);
+      expect(TRUSTED_PROMPT_TEXTS).toContain(text);
+    }
   });
 
   it("gives back the words and what they cost", async () => {
