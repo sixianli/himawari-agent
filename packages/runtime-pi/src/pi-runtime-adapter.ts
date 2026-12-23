@@ -188,7 +188,9 @@ import {
 } from "./tool-loadout.js";
 import { residentToolNames, TOOL_SEARCH_TOOL_NAME, toolPurpose } from "./tool-residency.js";
 import {
-  clearOldContext,
+  applyContextClearing,
+  contextClearing,
+  recordContextClearing,
   DEFAULT_KEEP_TOOL_USES,
   recallToolResult,
   sentContextTokens,
@@ -351,6 +353,7 @@ export interface PiAgentRuntimeAdapterDependencies {
   readonly cacheRetention?: (request: RuntimeRequest) => Promise<CacheRetention | undefined>;
   readonly cacheKeepalive?: {
     readonly turnStarted: (request: RuntimeRequest) => () => void;
+    readonly keptWarmUntil: (request: RuntimeRequest) => Promise<number | undefined>;
     readonly remember: (request: RuntimeRequest, snapshot: CacheKeepaliveSnapshot) => Promise<void>;
     readonly onFailure: (error: unknown) => void;
   };
@@ -2150,6 +2153,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       );
       const clearingTrigger = toolResultClearingTriggerTokens(binding.model.contextWindow);
       const compactionLine = compactionTriggerTokens(binding.model.contextWindow);
+      const cacheKeptWarmUntil =
+        clearingTrigger === undefined || compactionLine === undefined
+          ? undefined
+          : await this.#dependencies.cacheKeepalive?.keptWarmUntil(request);
       const clearing =
         clearingTrigger === undefined || compactionLine === undefined
           ? undefined
@@ -2158,6 +2165,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               compactionTokens: compactionLine,
               keepToolUses: DEFAULT_KEEP_TOOL_USES,
               model: { provider: binding.model.provider, id: binding.model.id },
+              ...(cacheKeptWarmUntil === undefined ? {} : { cacheKeptWarmUntil }),
               keepToolNames: new Set(
                 descriptors
                   .filter(
@@ -2260,7 +2268,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               pi.on("context_with_system", (event) => {
                 const capped = capToolResults(event.messages, resultCapTokens);
                 const visible = capped ?? event.messages;
-                const messages = clearing ? clearOldContext(visible, clearing) : undefined;
+                const decided = clearing ? contextClearing(visible, clearing) : undefined;
+                const history = this.#activeSessions.get(request.runId)?.messages;
+                if (decided && history && decided.newlyCleared.size > 0)
+                  recordContextClearing(history, visible, decided.newlyCleared, Date.now());
+                const messages = decided
+                  ? applyContextClearing(visible, decided.cleared)
+                  : undefined;
                 return messages || capped ? { messages: messages ?? visible } : undefined;
               });
             },

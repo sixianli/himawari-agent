@@ -163,6 +163,8 @@ describe("outside events in the main conversation", () => {
       clock: { now },
     });
     const registry = new InboxRunRegistry();
+    const searchTexts = new Map<string, string>();
+    const wokenWith: { readonly status: string; readonly outside: number }[] = [];
     const ledger = repository.decisionLedger();
     const messageExists = async (threadId: string, messageId: string) =>
       (
@@ -202,11 +204,24 @@ describe("outside events in the main conversation", () => {
       ledger,
       externalContent,
       registry,
+      searchTexts,
       payloads,
       protector,
       clock: { now },
       pollMs: 5,
       reminders,
+      wakeRuns: () => {
+        const run = query<{ id: string; status: string }>(
+          "SELECT id, status FROM runs WHERE id LIKE 'run:inbox:%' ORDER BY created_at DESC, id",
+        )[0];
+        wokenWith.push({
+          status: run?.status ?? "missing",
+          outside: query(
+            "SELECT 1 FROM product_state_records WHERE value_json LIKE ? AND value_json LIKE '%external_event:mail%'",
+            `%${run?.id ?? "missing"}%`,
+          ).length,
+        });
+      },
       ...(options.reminderGraceMs !== undefined
         ? { reminderGraceMs: options.reminderGraceMs }
         : {}),
@@ -558,6 +573,8 @@ describe("outside events in the main conversation", () => {
       clock,
       due,
       reminders,
+      wokenWith,
+      searchTexts,
     };
   }
 
@@ -618,6 +635,34 @@ describe("outside events in the main conversation", () => {
     await f.finish(runId, "用不着说");
     expect((await handled).status).toBe("done");
     expect(await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20)).toEqual([]);
+  });
+
+  it("starts the round as soon as an outside event is let in, with its outside mark already written", async () => {
+    const f = await fixture();
+    await f.mail("gmail:wake", "发件人 shop@example.com：快递改到周五");
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    await expect
+      .poll(() => f.wokenWith, { timeout: 10_000 })
+      .toEqual([{ status: "accepted", outside: 1 }]);
+    await f.finish(runId, "不用说");
+    await handled;
+    expect(f.wokenWith).toEqual([{ status: "accepted", outside: 1 }]);
+  });
+
+  it("[ADR-0389] holds only what the event says as the text to look things up with, and only while the round runs", async () => {
+    const f = await fixture();
+    await f.mail("gmail:a", "发件人 school@example.com：周四家长会");
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    expect(f.searchTexts.get(runId)).toBe("发件人 school@example.com：周四家长会");
+    await f.finish(runId, "不用说");
+    await handled;
+    expect(f.searchTexts.size).toBe(0);
   });
 
   it("[I-261223-7ixq] a reading Himawari does on its own never rings an offline phone, and one the owner waits for still does", async () => {
