@@ -10,7 +10,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from front_server import ask_to_give_back
+from front_server import MIB, ask_to_give_back, largest_blocks
 
 HOARD = """
 import http.server, sys
@@ -67,6 +67,21 @@ class GivingMemoryBack(unittest.TestCase):
         ask_to_give_back(self.door, 20)
         with self.assertRaises(ConnectionRefusedError):
             ask_to_give_back(self.door, 2)
+
+
+class WhatIsLeftOnTheCard(unittest.TestCase):
+    def test_same_sized_pieces_count_together_and_free_ones_do_not(self):
+        def piece(mib, state="active_allocated"):
+            return {"requested_size": int(mib * MIB), "size": int(mib * MIB) + 512, "state": state}
+
+        segments = [
+            {"blocks": [piece(32), piece(32), piece(900, "inactive")]},
+            {"blocks": [piece(32), piece(80), piece(0.5)]},
+        ]
+        self.assertEqual(
+            largest_blocks(segments, 2),
+            [{"mib": 32.0, "count": 3}, {"mib": 80.0, "count": 1}],
+        )
 
 
 if __name__ == "__main__":

@@ -43,35 +43,27 @@ def memory():
     return {"host": host_memory(), **({"gpu": gpu_memory(torch)} if on_gpu else {})}
 
 
-def largest_on_gpu(top):
-    torch = sys.modules.get("torch")
-    if torch is None:
-        return []
-    seen, sizes, counts = set(), Counter(), Counter()
-    for thing in gc.get_objects():
-        if not issubclass(type(thing), torch.Tensor) or thing.device.type != "cuda":
-            continue
-        storage = thing.untyped_storage()
-        if storage.data_ptr() in seen:
-            continue
-        seen.add(storage.data_ptr())
-        kind = f"{str(thing.dtype).removeprefix('torch.')} {list(thing.shape)}"
-        sizes[kind] += storage.nbytes()
-        counts[kind] += 1
-    return [
-        {"tensor": kind, "count": counts[kind], "mib": round(size / MIB, 1)}
-        for kind, size in sizes.most_common(top)
-    ]
+def largest_blocks(segments, top):
+    counts = Counter(
+        block["requested_size"]
+        for segment in segments
+        for block in segment["blocks"]
+        if block["state"] == "active_allocated"
+    )
+    by_total = sorted(counts.items(), key=lambda item: item[0] * item[1], reverse=True)
+    return [{"mib": round(size / MIB, 2), "count": count} for size, count in by_total[:top]]
 
 
 def give_back():
     before = memory()
     gc.collect()
     torch = sys.modules.get("torch")
-    if torch is not None and torch.cuda.is_available():
+    on_gpu = torch is not None and torch.cuda.is_available()
+    if on_gpu:
         torch.cuda.empty_cache()
     ctypes.CDLL(None).malloc_trim(0)
-    return {"before": before, "after": memory(), "largestOnGpu": largest_on_gpu(40)}
+    segments = torch.cuda.memory_snapshot() if on_gpu else []
+    return {"before": before, "after": memory(), "largestOnGpu": largest_blocks(segments, 40)}
 
 
 def answer_once(door):
