@@ -136,7 +136,7 @@ export interface PiModelTransportObservation {
 
 const REJECTION_DETAIL_LIMIT = 400;
 
-function leastThinking(model: Model<Api>): Record<string, unknown> {
+export function leastThinking(model: Model<Api>): Record<string, unknown> {
   if (model.api === "anthropic-messages") {
     const least = leastThinkingLevel(model);
     return least === "off"

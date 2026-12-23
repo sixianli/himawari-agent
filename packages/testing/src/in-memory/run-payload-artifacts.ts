@@ -213,7 +213,7 @@ export class InMemoryRunPayloadArtifactStore implements RunPayloadArtifactPort {
           }),
         );
       }
-      upto = floor;
+      upto = Math.min(upto, floor);
       segmentId = segment.parent?.segmentId;
     }
     items.sort((left, right) => left.position - right.position);
