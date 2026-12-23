@@ -35,6 +35,7 @@ function headerOf(headers, name) {
 export class Sight {
   #pages = new Map();
   #answers = new Map();
+  #lastStatus = null;
   #currentPage;
   #driver;
   #shape;
@@ -89,6 +90,7 @@ export class Sight {
     channel.on("Page.frameStartedNavigating", ({ frameId, url, loaderId, navigationType }) => {
       if (!isMain(frameId) || SAME_PAGE_MOVES.has(navigationType)) return;
       view.next = { loader: loaderId, url, at: Date.now() };
+      this.#lastStatus = null;
       this.look();
     });
     channel.on("Page.frameStoppedLoading", ({ frameId }) => {
@@ -118,6 +120,7 @@ export class Sight {
         status: response.status,
         challenged: headerOf(response.headers, CHALLENGE_HEADER) === "challenge",
       });
+      this.#lastStatus = response.status;
       this.look();
     });
     await channel.send("Network.enable", { maxTotalBufferSize: 0, maxResourceBufferSize: 0 });
@@ -131,6 +134,7 @@ export class Sight {
     this.#settleMs = settleMs;
     this.#over = null;
     this.#asking = false;
+    this.#lastStatus = null;
     const doc = this.#view()?.doc ?? UNSEEN;
     this.#opening = { site: siteName(url), at: Date.now(), attempt: 1, left: doc.loader };
     this.look();
@@ -151,7 +155,8 @@ export class Sight {
     const { site, at, attempt } = this.#opening;
     const loader = this.#view()?.doc.loader ?? null;
     this.#opening = null;
-    this.#over = { phase, site, attempt, ms: Date.now() - at, loader, ...(why ? { why } : {}) };
+    const ended = phase === "failed" ? this.#notOpened(why) : { phase, ...(why ? { why } : {}) };
+    this.#over = { ...ended, site, attempt, ms: Date.now() - at, loader };
     this.look();
   }
 
@@ -249,6 +254,12 @@ export class Sight {
     return page ? this.#pages.get(page) : undefined;
   }
 
+  #notOpened(why) {
+    if (REFUSED_STATUSES.has(this.#lastStatus))
+      return { phase: "refused", status: this.#lastStatus };
+    return { phase: "failed", ...(why ? { why } : {}) };
+  }
+
   #visible(doc) {
     return doc.painted || (doc.loaded && doc.url !== BLANK_URL);
   }
@@ -273,7 +284,7 @@ export class Sight {
       return { phase: "opening", site, at: next?.at ?? view.since, attempt: 1, quiet: true };
     }
     const site = siteName(doc.url);
-    if (doc.unreachable) return { phase: "failed", site, why: "other" };
+    if (doc.unreachable) return { ...this.#notOpened("other"), site };
     const answer = this.#answers.get(doc.loader);
     const loading = next ? { loading: { site: next.site, at: next.at } } : {};
     if (this.#asking || answer?.challenged) return { phase: "needs_you", site, ...loading };
