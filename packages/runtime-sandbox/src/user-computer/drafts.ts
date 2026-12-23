@@ -4,6 +4,7 @@ import { type BigIntStats, createReadStream } from "node:fs";
 import {
   chmod,
   copyFile,
+  cp,
   lchown,
   lstat,
   mkdir,
@@ -27,11 +28,30 @@ import type {
   UserComputerDraftChange,
   UserComputerDraftFile,
   UserComputerDraftHold,
+  UserComputerDraftNews,
+  UserComputerDraftNewsInput,
   UserComputerDraftReport,
   UserComputerDraftSettleResult,
 } from "./types.ts";
+import { UNSAVED_COPIES_DIRECTORY } from "./types.ts";
 
 const run = promisify(execFile);
+
+const COPY_IN_PROGRESS_PREFIX = ".himawari-draft-";
+
+const realFileQueues = new Map<string, Promise<unknown>>();
+
+async function inRealFileQueue<T>(paths: DraftPaths, task: () => Promise<T>): Promise<T> {
+  const owner = path.dirname(paths.root);
+  const turn = (realFileQueues.get(owner) ?? Promise.resolve()).then(task);
+  const finished = turn.catch(() => undefined);
+  realFileQueues.set(owner, finished);
+  try {
+    return await turn;
+  } finally {
+    if (realFileQueues.get(owner) === finished) realFileQueues.delete(owner);
+  }
+}
 
 export interface DraftPaths {
   readonly root: string;
@@ -112,7 +132,7 @@ export async function mountDraft(input: {
 }): Promise<void> {
   const { paths } = input;
   if (await mountedOver(paths.view)) return;
-  await prepareDraftLayers(paths, input.openedAt);
+  await inRealFileQueue(paths, () => prepareDraftLayers(paths, input.openedAt));
   await run(
     "mount",
     [
@@ -133,6 +153,11 @@ export async function retireDraftView(paths: DraftPaths, timeoutMs: number): Pro
 }
 
 export async function removeDraft(paths: DraftPaths, timeoutMs: number): Promise<void> {
+  await inRealFileQueue(paths, () => rm(paths.state, { force: true }));
+  await removeDraftLayers(paths, timeoutMs);
+}
+
+async function removeDraftLayers(paths: DraftPaths, timeoutMs: number): Promise<void> {
   await retireDraftView(paths, timeoutMs);
   await rm(paths.root, { recursive: true, force: true });
 }
@@ -154,9 +179,10 @@ export async function draftExists(paths: DraftPaths): Promise<boolean> {
   return (await stat(paths.state).catch(() => null)) !== null;
 }
 
-interface CommittedFile {
-  readonly signature: string;
+interface DraftedFile {
+  readonly signature: string | null;
   readonly sha256: string | null;
+  readonly real?: string | null;
 }
 
 interface PendingChange {
@@ -169,9 +195,11 @@ interface PendingChange {
 
 interface DraftState {
   readonly openedAt: string;
-  readonly files: Record<string, CommittedFile>;
+  readonly files: Record<string, DraftedFile>;
   readonly settled: Record<string, UserComputerDraftSettleResult>;
-  readonly held?: Record<string, true>;
+  readonly behind?: Record<string, string>;
+  readonly news?: Record<string, string>;
+  readonly refused?: Record<string, string | null>;
   readonly pending?: Record<string, PendingChange>;
   readonly retired?: true;
 }
@@ -222,14 +250,241 @@ function isWhiteout(info: BigIntStats): boolean {
   return info.isCharacterDevice() && info.rdev === WHITEOUT_DEVICE;
 }
 
-export async function settleDraft(input: {
+const ABSENT: DraftedFile = Object.freeze({ signature: null, sha256: null, real: null });
+
+async function versionOf(file: string): Promise<string | null> {
+  const info = await entry(file);
+  return info && !info.isDirectory() ? signature(info) : null;
+}
+
+async function wearMetadata(from: BigIntStats, target: string): Promise<void> {
+  await lchown(target, Number(from.uid), Number(from.gid));
+  if (from.isSymbolicLink()) return;
+  await chmod(target, Number(from.mode) & 0o7777);
+  if (!from.isDirectory())
+    await utimes(target, Number(from.atimeMs) / 1000, Number(from.mtimeMs) / 1000);
+}
+
+async function placeCopy(
+  source: string,
+  info: BigIntStats,
+  target: string,
+  stillWanted: () => Promise<boolean> = async () => true,
+): Promise<boolean> {
+  await mkdir(path.dirname(target), { recursive: true });
+  const temporary = path.join(path.dirname(target), `${COPY_IN_PROGRESS_PREFIX}${randomUUID()}`);
+  try {
+    if (info.isSymbolicLink()) await symlink(await readlink(source), temporary);
+    else await copyFile(source, temporary);
+    await wearMetadata(info, temporary);
+    if (!(await stillWanted())) return false;
+    await rename(temporary, target);
+    return true;
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+
+interface OpenDraft {
+  readonly lower: string;
+  readonly paths: DraftPaths;
+  readonly files: Record<string, DraftedFile>;
+  readonly behind: Record<string, string>;
+  readonly news: Record<string, string>;
+  readonly refused: Record<string, string | null>;
+  readonly pending: Record<string, PendingChange>;
+}
+
+function openDraftState(lower: string, paths: DraftPaths, state: DraftState): OpenDraft {
+  return {
+    lower,
+    paths,
+    files: { ...state.files },
+    behind: { ...state.behind },
+    news: { ...state.news },
+    refused: { ...state.refused },
+    pending: { ...state.pending },
+  };
+}
+
+function draftRecord({ files, behind, news, refused, pending }: OpenDraft) {
+  return { files, behind, news, refused, pending };
+}
+
+async function draftedVersion(
+  { paths }: OpenDraft,
+  relative: string,
+): Promise<string | null | undefined> {
+  const info = await entry(path.join(paths.upper, relative));
+  if (!info) return undefined;
+  return isWhiteout(info) || info.isDirectory() ? null : signature(info);
+}
+
+async function hasUnsavedChange(draft: OpenDraft, relative: string): Promise<boolean> {
+  const drafted = await draftedVersion(draft, relative);
+  return drafted !== undefined && draft.files[relative]?.signature !== drafted;
+}
+
+async function takeLatest(draft: OpenDraft, relative: string): Promise<void> {
+  const target = path.join(draft.lower, relative);
+  const viewed = path.join(draft.paths.view, relative);
+  const [real, shown] = await Promise.all([entry(target), entry(viewed)]);
+  delete draft.refused[relative];
+  delete draft.behind[relative];
+  if (real?.isDirectory()) {
+    if (shown && !shown.isDirectory()) await rm(viewed, { force: true });
+    await mkdir(viewed, { recursive: true });
+    await wearMetadata(real, viewed);
+    delete draft.files[relative];
+    for (const name of await readdir(target))
+      if (!name.startsWith(COPY_IN_PROGRESS_PREFIX))
+        await takeLatest(draft, path.posix.join(relative, name));
+    return;
+  }
+  if (!real) {
+    if (shown && !shown.isDirectory()) await rm(viewed, { force: true });
+  } else if (
+    !shown ||
+    (await draftedVersion(draft, relative)) !== undefined ||
+    signature(shown) !== signature(real)
+  ) {
+    if (shown?.isDirectory()) await rm(viewed, { recursive: true, force: true });
+    await placeCopy(target, real, viewed);
+  }
+  draft.files[relative] = {
+    signature: (await draftedVersion(draft, relative)) ?? null,
+    sha256: null,
+    real: real ? signature(real) : null,
+  };
+}
+
+async function setAside({ paths }: OpenDraft, relative: string): Promise<void> {
+  const viewed = path.join(paths.view, relative);
+  const info = await entry(viewed);
+  if (!info) return;
+  const kept = path.join(paths.view, UNSAVED_COPIES_DIRECTORY, relative);
+  await rm(kept, { recursive: true, force: true });
+  await mkdir(path.dirname(kept), { recursive: true });
+  if (info.isDirectory()) {
+    await cp(viewed, kept, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true });
+    await rm(viewed, { recursive: true, force: true });
+  } else await rename(viewed, kept);
+}
+
+async function announce(paths: DraftPaths, changed: readonly string[]): Promise<void> {
+  if (changed.length === 0) return;
+  const store = path.dirname(paths.root);
+  for (const key of await names(store)) {
+    if (key === path.basename(paths.root)) continue;
+    const other = { ...paths, state: path.join(store, key, path.basename(paths.state)) };
+    const [state, touched] = await Promise.all([
+      readState(other).catch(() => null),
+      stat(other.state).catch(() => null),
+    ]);
+    if (!state || !touched || state.retired) continue;
+    const behind = { ...state.behind };
+    for (const relative of changed) behind[relative] = randomUUID();
+    await writeState(other, { ...state, behind });
+    await utimes(other.state, touched.atime, touched.mtime);
+  }
+}
+
+type ReportedPaths = Pick<UserComputerDraftReport, "scope" | "skipNames">;
+
+function scopePrefix({ scope }: ReportedPaths): string {
+  return scope === "" ? "" : `${scope}/`;
+}
+
+function managedByPrograms({ skipNames }: ReportedPaths): (relative: string) => boolean {
+  const skip = new Set(skipNames);
+  return (relative) =>
+    relative
+      .split("/")
+      .some((part) => skip.has(part) || part.startsWith(REJECTED_PATH_COMPONENT_PREFIX));
+}
+
+function shownPath(report: ReportedPaths): (relative: string) => string {
+  const prefix = scopePrefix(report);
+  return (relative) =>
+    relative.startsWith(prefix) ? relative.slice(prefix.length) : `~/${relative}`;
+}
+
+export async function refreshDraft(input: {
+  readonly lower: string;
+  readonly paths: DraftPaths;
+  readonly timeoutMs: number;
+  readonly othersRunning: boolean;
+  readonly heard?: readonly string[];
+}): Promise<void> {
+  if (input.othersRunning) return;
+  const { lower, paths } = input;
+  const heard = new Set(input.heard);
+  await inRealFileQueue(paths, async () => {
+    const state = await readState(paths);
+    if (!state) return;
+    const draft = openDraftState(lower, paths, state);
+    for (const [relative, id] of Object.entries(draft.news))
+      if (heard.has(id) && !(await hasUnsavedChange(draft, relative))) delete draft.news[relative];
+    const outdated = Object.keys(draft.behind);
+    const refused = Object.entries(draft.refused);
+    if (outdated.length + refused.length > 0) {
+      if (await mountedOver(paths.view))
+        await run("mount", ["-o", "remount", paths.view], { timeout: input.timeoutMs });
+      for (const [relative, version] of refused) {
+        if (((await draftedVersion(draft, relative)) ?? null) !== version) continue;
+        await setAside(draft, relative);
+        await takeLatest(draft, relative);
+        draft.news[relative] = randomUUID();
+      }
+      for (const relative of outdated) {
+        if (!draft.behind[relative] || draft.pending[relative]) continue;
+        if (await hasUnsavedChange(draft, relative)) continue;
+        await takeLatest(draft, relative);
+        draft.news[relative] = randomUUID();
+      }
+    }
+    const next = { ...state, ...draftRecord(draft) };
+    if (JSON.stringify(next) !== JSON.stringify(state)) await writeState(paths, next);
+  });
+}
+
+export async function draftNews(input: {
+  readonly paths: DraftPaths;
+  readonly othersRunning: boolean;
+  readonly report: UserComputerDraftNewsInput["report"];
+  readonly heard: readonly string[];
+}): Promise<UserComputerDraftNews> {
+  const { paths, report } = input;
+  const heard = new Set(input.heard);
+  const managed = managedByPrograms(report);
+  const shown = shownPath(report);
+  const unheard = (items: Readonly<Record<string, string>> | undefined) =>
+    Object.entries(items ?? {})
+      .filter(([relative, id]) => !heard.has(id) && !managed(relative))
+      .slice(0, report.limit)
+      .map(([relative, id]) => ({ path: shown(relative), id }));
+  const state = await inRealFileQueue(paths, () => readState(paths));
+  return {
+    latest: unheard(state?.news),
+    waiting: input.othersRunning ? unheard(state?.behind) : [],
+  };
+}
+
+interface DraftSettlement {
   readonly lower: string;
   readonly paths: DraftPaths;
   readonly settleId: string;
   readonly report: UserComputerDraftReport;
   readonly hold?: UserComputerDraftHold;
   readonly pendingUntil?: string;
-}): Promise<UserComputerDraftSettleResult> {
+  readonly othersRunning?: boolean;
+}
+
+export async function settleDraft(input: DraftSettlement): Promise<UserComputerDraftSettleResult> {
+  return inRealFileQueue(input.paths, () => settle(input));
+}
+
+async function settle(input: DraftSettlement): Promise<UserComputerDraftSettleResult> {
   const { lower, paths, report } = input;
   const state = await readState(paths);
   if (!state) return { changes: [], truncated: false, pendingUntil: null };
@@ -237,29 +492,60 @@ export async function settleDraft(input: {
   if (previous) return previous;
   const opened = (await lstat(openedMarker(paths), { bigint: true })).ctimeNs;
   const changedSinceOpened = (info: BigIntStats) => info.ctimeNs > opened;
-  const files: Record<string, CommittedFile> = { ...state.files };
-  const held: Record<string, true> = { ...state.held };
-  const pending: Record<string, PendingChange> = { ...state.pending };
+  const draft = openDraftState(lower, paths, state);
+  const { files, behind, news, refused, pending } = draft;
+  const saved: string[] = [];
   const changes: UserComputerDraftChange[] = [];
+  const unsaved: UserComputerDraftChange[] = [];
   let truncated = false;
-  const skip = new Set(report.skipNames);
-  const prefix = report.scope === "" ? "" : `${report.scope}/`;
+  let unsavedBeyond = 0;
+  const managed = managedByPrograms(report);
+  const shown = shownPath(report);
+  const prefix = scopePrefix(report);
+  const reported = (relative: string) => relative.startsWith(prefix) && !managed(relative);
   const holdModify = new Set((input.hold?.modify ?? []).map((file) => `${prefix}${file}`));
   const holdRemove = new Set((input.hold?.remove ?? []).map((file) => `${prefix}${file}`));
-  const reported = (relative: string): string | null => {
-    if (prefix !== "" && !relative.startsWith(prefix)) return null;
-    const inside = relative.slice(prefix.length);
-    if (
-      inside === "" ||
-      inside.split("/").some((part) => skip.has(part)) ||
-      relative.split("/").some((part) => part.startsWith(REJECTED_PATH_COMPONENT_PREFIX))
-    )
-      return null;
-    return inside;
-  };
-  const note = (change: UserComputerDraftChange) => {
+  const note = (relative: string, change: Omit<UserComputerDraftChange, "path" | "conflict">) => {
+    if (!reported(relative)) return;
     if (changes.length >= report.limit) truncated = true;
-    else changes.push(change);
+    else changes.push({ path: shown(relative), conflict: false, ...change });
+  };
+
+  const othersChanged = async (relative: string, info: BigIntStats | null): Promise<boolean> => {
+    if (news[relative] !== undefined && !managed(relative)) return true;
+    const known = files[relative];
+    if (!known)
+      return behind[relative] !== undefined || (info !== null && changedSinceOpened(info));
+    const version = info ? signature(info) : null;
+    if (known.real === version) return false;
+    if (info === null || known.real === null) return known.real !== undefined;
+    return (
+      known.sha256 === null ||
+      (known.real !== undefined && known.real.split(":").at(-1) !== String(info.mode)) ||
+      (await hashUnder(path.join(lower, relative), info, report.hashLimitBytes)) !== known.sha256
+    );
+  };
+
+  const refuse = async (
+    relative: string,
+    change: Pick<UserComputerDraftChange, "kind" | "sha256Before" | "sha256After" | "sizeBytes">,
+  ): Promise<void> => {
+    delete pending[relative];
+    if (input.othersRunning) refused[relative] = (await draftedVersion(draft, relative)) ?? null;
+    else {
+      await setAside(draft, relative);
+      await takeLatest(draft, relative);
+      news[relative] = randomUUID();
+    }
+    if (unsaved.length >= report.limit) unsavedBeyond++;
+    else
+      unsaved.push({
+        path: shown(relative),
+        ...change,
+        conflict: true,
+        pending: false,
+        ...(news[relative] === undefined ? {} : { newsId: news[relative] }),
+      });
   };
 
   const removeLower = async (relative: string): Promise<void> => {
@@ -271,155 +557,92 @@ export async function settleDraft(input: {
       if ((await readdir(target)).length === 0) await rmdir(target);
       return;
     }
-    if (held[relative]) return;
-    const shown = reported(relative);
-    const committed = files[relative];
+    const held = pending[relative];
+    if (held?.kind === "deleted" && held.lowerSignature === signature(info)) return;
     const before =
-      shown !== null || committed ? await hashUnder(target, info, report.hashLimitBytes) : null;
-    if (committed ? before !== committed.sha256 : changedSinceOpened(info)) {
-      held[relative] = true;
-      if (shown !== null)
-        note({
-          path: shown,
-          kind: "deleted",
-          sha256Before: before,
-          sha256After: null,
-          sizeBytes: Number(info.size),
-          conflict: true,
-          pending: false,
-        });
-      return;
-    }
+      reported(relative) || files[relative]
+        ? await hashUnder(target, info, report.hashLimitBytes)
+        : null;
+    const change = {
+      kind: "deleted",
+      sha256Before: before,
+      sha256After: null,
+      sizeBytes: Number(info.size),
+    } as const;
+    if (await othersChanged(relative, info)) return refuse(relative, change);
     if (holdRemove.has(relative)) {
-      const lowerSignature = signature(info);
-      if (
-        pending[relative]?.kind === "deleted" &&
-        pending[relative].lowerSignature === lowerSignature
-      )
-        return;
       pending[relative] = {
         kind: "deleted",
-        lowerSignature,
+        lowerSignature: signature(info),
         upperSignature: null,
         sha256Before: before,
         sha256After: null,
       };
-      if (shown !== null)
-        note({
-          path: shown,
-          kind: "deleted",
-          sha256Before: before,
-          sha256After: null,
-          sizeBytes: Number(info.size),
-          conflict: false,
-          pending: true,
-        });
-      return;
+      return note(relative, { ...change, pending: true });
     }
     await rm(target, { force: true });
-    delete files[relative];
-    if (shown !== null)
-      note({
-        path: shown,
-        kind: "deleted",
-        sha256Before: before,
-        sha256After: null,
-        sizeBytes: Number(info.size),
-        conflict: false,
-        pending: false,
-      });
-  };
-
-  const copyMetadata = async (from: BigIntStats, target: string, link: boolean) => {
-    await lchown(target, Number(from.uid), Number(from.gid));
-    if (!link) {
-      await chmod(target, Number(from.mode) & 0o7777);
-      await utimes(target, Number(from.atimeMs) / 1000, Number(from.mtimeMs) / 1000);
-    }
+    files[relative] = ABSENT;
+    saved.push(relative);
+    note(relative, { ...change, pending: false });
   };
 
   const syncFile = async (relative: string, upperInfo: BigIntStats): Promise<void> => {
     const viewed = path.join(paths.view, relative);
     const target = path.join(lower, relative);
-    if (held[relative]) return;
-    const shown = reported(relative);
-    const committed = files[relative];
     const mark = signature(upperInfo);
-    if (committed?.signature === mark) return;
+    if (files[relative]?.signature === mark || pending[relative]?.upperSignature === mark) return;
     const current = await entry(viewed);
     if (!current || current.isDirectory()) return;
-    const existing = await entry(target);
+    const found = await entry(target);
+    const existing = found?.isDirectory() ? null : found;
     const after = await hashUnder(viewed, current, report.hashLimitBytes);
-    let before: string | null = null;
-    if (existing && !existing.isDirectory()) {
-      before = await hashUnder(target, existing, report.hashLimitBytes);
-      if (committed ? before !== committed.sha256 : changedSinceOpened(existing)) {
-        held[relative] = true;
-        if (shown !== null)
-          note({
-            path: shown,
-            kind: "modified",
-            sha256Before: before,
-            sha256After: after,
-            sizeBytes: Number(current.size),
-            conflict: true,
-            pending: false,
-          });
-        return;
-      }
-      if (
-        after !== null &&
-        before === after &&
-        existing.isSymbolicLink() === current.isSymbolicLink()
-      ) {
-        files[relative] = { signature: mark, sha256: after };
-        delete pending[relative];
-        return;
-      }
-      if (holdModify.has(relative)) {
-        if (pending[relative]?.upperSignature === mark) return;
-        pending[relative] = {
-          kind: "modified",
-          lowerSignature: signature(existing),
-          upperSignature: mark,
-          sha256Before: before,
-          sha256After: after,
-        };
-        if (shown !== null)
-          note({
-            path: shown,
-            kind: "modified",
-            sha256Before: before,
-            sha256After: after,
-            sizeBytes: Number(current.size),
-            conflict: false,
-            pending: true,
-          });
-        return;
-      }
+    const before = existing ? await hashUnder(target, existing, report.hashLimitBytes) : null;
+    const sameContent =
+      existing !== null &&
+      after !== null &&
+      before === after &&
+      existing.isSymbolicLink() === current.isSymbolicLink();
+    if (existing && sameContent && existing.mode === current.mode) {
+      files[relative] = { signature: mark, sha256: after, real: signature(existing) };
+      delete pending[relative];
+      delete behind[relative];
+      return;
     }
-    if (existing?.isDirectory()) await removeLower(relative);
-    await mkdir(path.dirname(target), { recursive: true });
-    const temporary = path.join(path.dirname(target), `.himawari-draft-${randomUUID()}`);
-    if (current.isSymbolicLink()) {
-      await symlink(await readlink(viewed), temporary);
-      await copyMetadata(current, temporary, true);
-    } else {
-      await copyFile(viewed, temporary);
-      await copyMetadata(current, temporary, false);
-    }
-    await rename(temporary, target);
-    files[relative] = { signature: mark, sha256: after };
-    if (shown !== null)
-      note({
-        path: shown,
-        kind: existing && !existing.isDirectory() ? "modified" : "created",
+    const change = {
+      kind: existing ? "modified" : "created",
+      sha256Before: before,
+      sha256After: after,
+      sizeBytes: Number(current.size),
+    } as const;
+    if (!found?.isDirectory() && (await othersChanged(relative, existing)))
+      return refuse(relative, { ...change, kind: "modified" });
+    if (existing && holdModify.has(relative) && !sameContent) {
+      pending[relative] = {
+        kind: "modified",
+        lowerSignature: signature(existing),
+        upperSignature: mark,
         sha256Before: before,
         sha256After: after,
-        sizeBytes: Number(current.size),
-        conflict: false,
-        pending: false,
-      });
+      };
+      return note(relative, { ...change, pending: true });
+    }
+    if (found?.isDirectory()) {
+      await removeLower(relative);
+      if (await entry(target)) return refuse(relative, change);
+    }
+    const expected = existing ? signature(existing) : null;
+    const placed = await placeCopy(
+      viewed,
+      current,
+      target,
+      async () => (await versionOf(target)) === expected,
+    );
+    if (!placed) return refuse(relative, { ...change, kind: "modified" });
+    files[relative] = { signature: mark, sha256: after, real: await versionOf(target) };
+    delete refused[relative];
+    delete behind[relative];
+    saved.push(relative);
+    if (!sameContent) note(relative, { ...change, pending: false });
   };
 
   const walk = async (relative: string): Promise<void> => {
@@ -429,14 +652,18 @@ export async function settleDraft(input: {
     const viewInfo = await entry(viewDirectory);
     if (!viewInfo?.isDirectory()) return;
     const lowerInfo = await entry(lowerDirectory);
-    if (lowerInfo && !lowerInfo.isDirectory()) await removeLower(relative);
+    if (lowerInfo && !lowerInfo.isDirectory()) {
+      await removeLower(relative);
+      if (await entry(lowerDirectory)) return;
+    }
     if (!lowerInfo?.isDirectory()) await mkdir(lowerDirectory, { recursive: true });
     const seen = await names(viewDirectory);
     for (const name of await names(lowerDirectory))
-      if (!seen.has(name) && !name.startsWith(".himawari-draft-"))
+      if (!seen.has(name) && !name.startsWith(COPY_IN_PROGRESS_PREFIX))
         await removeLower(path.posix.join(relative, name));
     for (const name of await names(upperDirectory)) {
       const child = path.posix.join(relative, name);
+      if (child === UNSAVED_COPIES_DIRECTORY || name.startsWith(COPY_IN_PROGRESS_PREFIX)) continue;
       const info = await entry(path.join(paths.upper, child));
       if (!info || isWhiteout(info)) continue;
       if (info.isDirectory()) await walk(child);
@@ -448,19 +675,26 @@ export async function settleDraft(input: {
     }
   };
 
-  await walk("");
+  try {
+    await walk("");
+  } catch (error) {
+    await writeState(paths, { ...state, ...draftRecord(draft) });
+    await announce(paths, saved);
+    throw error;
+  }
   const result: UserComputerDraftSettleResult = {
-    changes,
+    changes: [...unsaved, ...changes],
     truncated,
     pendingUntil: changes.some((change) => change.pending) ? (input.pendingUntil ?? null) : null,
+    ...(unsavedBeyond > 0 ? { unsavedBeyond } : {}),
+    ...(unsaved.length > 0 && input.othersRunning ? { unsavedWaits: true } : {}),
   };
   await writeState(paths, {
     ...state,
-    files,
-    held,
-    pending,
+    ...draftRecord(draft),
     settled: { ...state.settled, [input.settleId]: result },
   });
+  await announce(paths, saved);
   return result;
 }
 
@@ -469,8 +703,10 @@ export async function hasPendingChanges(paths: DraftPaths): Promise<boolean> {
 }
 
 export async function retireDraft(paths: DraftPaths, timeoutMs: number): Promise<void> {
-  const state = await readState(paths);
-  if (state) await writeState(paths, { ...state, retired: true });
+  await inRealFileQueue(paths, async () => {
+    const state = await readState(paths);
+    if (state) await writeState(paths, { ...state, retired: true });
+  });
   await retireDraftView(paths, timeoutMs);
 }
 
@@ -496,20 +732,31 @@ async function settlePending(
   const pending = { ...state.pending };
   delete pending[relative];
   if (state.retired && Object.keys(pending).length === 0) {
-    await removeDraft(paths, timeoutMs);
+    await rm(paths.state, { force: true });
+    await removeDraftLayers(paths, timeoutMs);
     return;
   }
   await writeState(paths, { ...state, pending });
 }
 
-export async function applyPendingChange(input: {
+interface PendingChangeApplication {
   readonly lower: string;
   readonly paths: DraftPaths;
   readonly scope: string;
   readonly path: string;
   readonly hashLimitBytes: number;
   readonly timeoutMs: number;
-}): Promise<UserComputerDraftApplyResult> {
+}
+
+export async function applyPendingChange(
+  input: PendingChangeApplication,
+): Promise<UserComputerDraftApplyResult> {
+  return inRealFileQueue(input.paths, () => applyPending(input));
+}
+
+async function applyPending(
+  input: PendingChangeApplication,
+): Promise<UserComputerDraftApplyResult> {
   const { lower, paths } = input;
   const relative = pendingPath(input.scope, input.path);
   const state = await readState(paths);
@@ -531,45 +778,58 @@ export async function applyPendingChange(input: {
   }
   if (change.kind === "deleted") {
     await rm(target, { force: true });
-    const files = { ...state.files };
-    delete files[relative];
+    const files = { ...state.files, [relative]: ABSENT };
     await settlePending(paths, { ...state, files }, relative, input.timeoutMs);
+    await announce(paths, [relative]);
     return { outcome: "applied", sha256Current: null };
   }
   const source = path.join(paths.upper, relative);
   const proposed = await entry(source);
   if (!proposed || proposed.isDirectory() || signature(proposed) !== change.upperSignature)
     return { outcome: "gone", sha256Current: change.sha256Before };
-  const temporary = path.join(path.dirname(target), `.himawari-draft-${randomUUID()}`);
-  if (proposed.isSymbolicLink()) {
-    await symlink(await readlink(source), temporary);
-    await lchown(temporary, Number(proposed.uid), Number(proposed.gid));
-  } else {
-    await copyFile(source, temporary);
-    await lchown(temporary, Number(proposed.uid), Number(proposed.gid));
-    await chmod(temporary, Number(proposed.mode) & 0o7777);
-    await utimes(temporary, Number(proposed.atimeMs) / 1000, Number(proposed.mtimeMs) / 1000);
-  }
-  await rename(temporary, target);
+  await placeCopy(source, proposed, target);
   const files = {
     ...state.files,
-    [relative]: { signature: change.upperSignature, sha256: change.sha256After },
+    [relative]: {
+      signature: change.upperSignature,
+      sha256: change.sha256After,
+      real: await versionOf(target),
+    },
   };
   await settlePending(paths, { ...state, files }, relative, input.timeoutMs);
+  await announce(paths, [relative]);
   return { outcome: "applied", sha256Current: change.sha256After };
 }
 
 export async function dropPendingChange(input: {
+  readonly lower: string;
   readonly paths: DraftPaths;
   readonly scope: string;
   readonly path: string;
   readonly timeoutMs: number;
 }): Promise<boolean> {
+  const { paths } = input;
   const relative = pendingPath(input.scope, input.path);
-  const state = await readState(input.paths);
-  if (!state?.pending?.[relative]) return false;
-  await settlePending(input.paths, state, relative, input.timeoutMs);
-  return true;
+  return inRealFileQueue(paths, async () => {
+    const state = await readState(paths);
+    const change = state?.pending?.[relative];
+    if (!state || !change) return false;
+    const files = {
+      ...state.files,
+      [relative]: {
+        signature: change.upperSignature,
+        sha256: change.sha256After,
+        real: await versionOf(path.join(input.lower, relative)),
+      },
+    };
+    await settlePending(
+      paths,
+      { ...state, files, behind: { ...state.behind, [relative]: randomUUID() } },
+      relative,
+      input.timeoutMs,
+    );
+    return true;
+  });
 }
 
 export async function readPendingFile(input: {
