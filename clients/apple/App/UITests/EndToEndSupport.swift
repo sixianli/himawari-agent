@@ -238,6 +238,10 @@ enum AppStrings {
     }
 }
 
+extension XCUIElementSnapshot {
+    var area: CGRect { self.frame }
+}
+
 extension XCUIApplication {
     static func himawari(passkeyOrigin: String) -> XCUIApplication {
         let app = XCUIApplication()
