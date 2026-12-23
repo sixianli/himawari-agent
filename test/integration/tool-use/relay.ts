@@ -23,6 +23,7 @@ export interface ShownText {
 
 export interface RelayExchange {
   readonly session: string;
+  readonly askedAt: number;
   readonly sentAt: number;
   readonly answeredAt: number;
   readonly usage: EvalUsage | undefined;
@@ -152,6 +153,7 @@ export async function startModelRelay(input: {
       return;
     }
     requests += 1;
+    const askedAt = Date.now();
     const requestBody = observed(await body(request));
     let admission: Awaited<ReturnType<typeof admit>> | undefined;
     if (input.budget) {
@@ -202,6 +204,7 @@ export async function startModelRelay(input: {
           settled.settle(usage);
           input.answered?.({
             session: sessionOf(request),
+            askedAt,
             sentAt,
             answeredAt: Date.now(),
             usage,

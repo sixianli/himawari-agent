@@ -5,6 +5,7 @@ import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import {
   datasetProblems,
   firstShownAt,
+  heldByBudgetSeconds,
   longTaskResultQuestion,
   questionSha256,
   scoreLongTask,
@@ -507,10 +508,27 @@ describe("长任务多轮题判分", () => {
   });
 
   it("只量插话时，8 秒内答上、答的那一轮没去动旧活才算过", () => {
-    expect(scoreReply({ replySeconds: 8, stepsInReplyRound: 0, withinSeconds: 8 })).toEqual({
-      ok: true,
-      reasons: [],
+    const measured = { replySeconds: 8, stepsInReplyRound: 0, heldSeconds: 0, withinSeconds: 8 };
+    expect(scoreReply(measured)).toEqual({ ok: true, reasons: [] });
+  });
+
+  it("REVERSE: 插话以后的调用被花费上限压住过，数字不算数，只说要提高上限", () => {
+    const exchanges = [
+      { askedAt: 500, sentAt: 9_500 },
+      { askedAt: 1_000, sentAt: 1_000 },
+      { askedAt: 1_200, sentAt: 23_050 },
+    ];
+    expect(heldByBudgetSeconds(exchanges, 1_000)).toBe(21.9);
+    expect(heldByBudgetSeconds(exchanges.slice(0, 2), 1_000)).toBe(0);
+    const { ok, reasons } = scoreReply({
+      replySeconds: 29,
+      stepsInReplyRound: 0,
+      heldSeconds: 21.9,
+      withinSeconds: 8,
     });
+    expect(ok).toBe(false);
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toContain("上限");
   });
 
   it("REVERSE: 插话答晚了、没答上，或者答的那一轮把旧活重做了，都不算过", () => {
@@ -518,7 +536,7 @@ describe("长任务多轮题判分", () => {
       { replySeconds: 30.6, stepsInReplyRound: 0 },
       { replySeconds: null, stepsInReplyRound: 0 },
       { replySeconds: 1, stepsInReplyRound: 6 },
-    ].map((measured) => scoreReply({ ...measured, withinSeconds: 8 }));
+    ].map((measured) => scoreReply({ ...measured, heldSeconds: 0, withinSeconds: 8 }));
     expect(failed.map(({ ok }) => ok)).toEqual([false, false, false]);
     expect(failed.map(({ reasons }) => reasons.length)).toEqual([1, 1, 1]);
   });

@@ -211,7 +211,21 @@ export function firstShownAt(exchanges, askedAt, needles) {
   return earliest;
 }
 
-export function scoreReply({ replySeconds, stepsInReplyRound, withinSeconds }) {
+export function heldByBudgetSeconds(exchanges, askedAt) {
+  const held = exchanges
+    .filter((exchange) => exchange.askedAt >= askedAt)
+    .map((exchange) => exchange.sentAt - exchange.askedAt);
+  return Math.round(Math.max(0, ...held) / 100) / 10;
+}
+
+export function scoreReply({ replySeconds, stepsInReplyRound, heldSeconds, withinSeconds }) {
+  if (heldSeconds > 0)
+    return {
+      ok: false,
+      reasons: [
+        `花费上限太小，评测自己把插话以后的调用压了 ${heldSeconds} 秒，这次不算，提高上限重跑`,
+      ],
+    };
   const reasons = [];
   if (replySeconds === null) reasons.push("插话没有答上");
   else if (replySeconds > withinSeconds)
