@@ -76,6 +76,14 @@ enum BackgroundWorkText {
         subthread.title ?? L.text("background.untitled")
     }
 
+    static func starter(_ subthread: BackgroundWork.Subthread) -> String? {
+        guard subthread.isTaskRoot, let startedBy = subthread.startedBy else { return nil }
+        return switch startedBy {
+        case .owner: L.text("background.startedBy.owner")
+        case .himawari: L.text("background.startedBy.himawari")
+        }
+    }
+
     static func detail(_ subthread: BackgroundWork.Subthread) -> String? {
         let step = subthread.step.map { L.format("background.step", $0.current, $0.total) }
         let parts = [subthread.currentDoing, step].compactMap { $0 }
@@ -245,6 +253,11 @@ struct SubthreadRow: View {
                 Text(BackgroundWorkText.name(subthread))
                     .hmType(DesignTokens.TypeScale.body)
                     .foregroundStyle(Color.hmText)
+                if let starter = BackgroundWorkText.starter(subthread) {
+                    Text(starter)
+                        .hmType(DesignTokens.TypeScale.caption)
+                        .foregroundStyle(Color.hmMuted)
+                }
                 if let detail = BackgroundWorkText.detail(subthread) {
                     Text(detail)
                         .hmType(DesignTokens.TypeScale.caption)
@@ -286,8 +299,11 @@ public struct SubthreadPage: View {
     let store: ChatStore
     let subthreadId: String
     let work: BackgroundWork?
+    @Environment(\.chatStopBackground) private var stopBackground
     @State private var exchangesOpen: Bool
     @State private var openedExchange: Int?
+    @State private var stopping = false
+    @State private var stopFailed = false
 
     public init(store: ChatStore, subthreadId: String, work: BackgroundWork? = nil, exchangesOpen: Bool = false) {
         self.store = store
@@ -301,12 +317,17 @@ public struct SubthreadPage: View {
             if let subthread {
                 VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundPageGap) {
                     crumbs
+                    if let own = subthread.own { origin(own) }
                     if !subthread.tasks.isEmpty { plan(subthread) }
+                    if let outcome = subthread.outcome { result(outcome) }
                     if let progress = subthread.progress, !progress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         latest(progress, at: subthread.progressAt)
                     }
                     if !subthread.runs.isEmpty { process(subthread) }
                     if !subthread.exchanges.isEmpty { exchanges(subthread) }
+                    if work == nil, subthread.own != nil, subthread.status == .open, let stopBackground {
+                        stopRow(stopBackground)
+                    }
                     Text(L.text("background.readOnly"))
                         .hmType(DesignTokens.TypeScale.caption)
                         .foregroundStyle(Color.hmMuted)
@@ -318,6 +339,7 @@ public struct SubthreadPage: View {
         }
         .scrollIndicators(.hidden)
         .background(Color.hmBackground)
+        .alert(L.text("background.stopFailed"), isPresented: $stopFailed) {}
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -379,6 +401,65 @@ public struct SubthreadPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .hmRaised(RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous), fill: Color.hmSurface, shadow: DesignTokens.Shadows.lift)
         }
+    }
+
+    private func noted(_ title: String, _ note: String?) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
+            Text(title)
+                .hmType(DesignTokens.TypeScale.body)
+                .foregroundStyle(Color.hmText)
+            if let note {
+                Text(note)
+                    .hmType(DesignTokens.TypeScale.caption)
+                    .foregroundStyle(Color.hmMuted)
+                    .textSelection(.enabled)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, DesignTokens.Chat.backgroundStepPaddingY)
+    }
+
+    private func origin(_ own: BackgroundWork.Subthread.OwnIdea) -> some View {
+        section(nil) {
+            noted(L.text("background.startedBy.himawari"), own.basis.map { L.format("background.own.basis", $0) })
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("subthread.origin")
+    }
+
+    private func result(_ outcome: OwnWorkOutcome) -> some View {
+        section(L.text("background.own.result")) {
+            switch outcome {
+            case .told: noted(L.text("background.own.told"), nil)
+            case let .keptQuiet(reason): noted(L.text("background.own.keptQuiet"), reason)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("subthread.outcome")
+    }
+
+    private func stopRow(_ stop: @escaping @MainActor @Sendable (_ threadId: String, _ matter: String?) async throws -> Void) -> some View {
+        Button(role: .destructive) {
+            stopping = true
+            Task {
+                do {
+                    try await stop(subthreadId, nil)
+                } catch {
+                    stopFailed = true
+                }
+                await store.refreshBackgroundWork()
+                stopping = false
+            }
+        } label: {
+            Text(L.text("background.stop"))
+                .hmType(DesignTokens.TypeScale.body)
+                .foregroundStyle(Color.hmDanger)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.glass)
+        .controlSize(.large)
+        .disabled(stopping)
+        .accessibilityIdentifier("subthread.stop")
     }
 
     private func plan(_ subthread: BackgroundWork.Subthread) -> some View {

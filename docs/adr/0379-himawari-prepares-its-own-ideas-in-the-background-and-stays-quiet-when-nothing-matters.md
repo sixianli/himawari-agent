@@ -114,7 +114,7 @@ Andy 12-22 12:32（日本时间）同意。当时问的是：
 | 3 | 已做 | 任务说明写明停在最后一步，授权程序没有改：`test/integration/subthreads.test.ts`「[ADR-0379] opens background work for something Himawari thought of itself when a mail woke it, says what it is based on, and tells the subthread to stop before the last step」 | |
 | 4 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0379] keeps quiet about its own work that turned out not to matter and writes down why, while the owner sees and is pushed nothing」；两种结果一起到：`test/integration/subthreads.test.ts`「[ADR-0379] answers the owner's own request on its own when both kinds of results arrive together」 | |
 | 5 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0379] shows the main conversation which background work it started itself and why, until the result has been looked at」；`test/integration/subthreads.test.ts`「[ADR-0379] counts its own work as the owner's from the moment the owner asks about it, everything below it included, and then always answers」 | |
-| 6 | 没做 | “后台在办”里标明来源、依据和没来找你的原因：代码写好了，还差在苹果机器上编译和截图，由本 ADR 的编码线程接着 PR 1586 另开 PR | 2027-01-05 |
+| 6 | 已做 | 服务器给出依据、说没说和原因：`test/integration/subthreads.test.ts`「[ADR-0379] tells the App what its own work is based on, and once it is done whether the owner was told or why not」；iPhone 上标明来源、停得掉、写明为什么没来找你，用户交代的事不出现这几样：`clients/apple/App/UITests/BackgroundWorkTests.swift` 的 `testHimawarisOwnWorkSaysWhatItIsBasedOnAndStopsFromItsPage` 和 `testFinishedOwnWorkSaysWhetherTheOwnerWasToldAndWhyNot` | |
 | 7 | 已做 | 没有加每天的件数上限；每件活花到设置的数就停：`test/integration/subthreads.test.ts`「[ADR-0320] sets one budget for the whole task when the first layer opens, read from the owner's setting each time」 | |
 
 <a id="cost"></a>
