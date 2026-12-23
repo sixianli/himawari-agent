@@ -6,7 +6,7 @@ approved_version: "a23b5c76cccb"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr2AuNJkjEu6iRJhEdJ9R1Ly"
 approved_at: "2026-12-16T02:55:42Z"
 approved_choice: "同意(版本 a23b5c76cccb)"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0320-subthreads-form-a-task-tree-that-stops-together.md"
