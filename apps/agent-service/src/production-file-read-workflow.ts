@@ -8,6 +8,7 @@ import type {
   WebProviderId,
 } from "@himawari-agent/application";
 import { APPROVAL_WAIT_DEFAULT_MS } from "@himawari-agent/application";
+import type { ProductAuthorityFence } from "@himawari-agent/domain";
 import type { ExternalRedactionOptions } from "@himawari-agent/sensitive-capture";
 import type { ApprovalDisplayBuilder } from "./production-approval-display.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
@@ -61,7 +62,10 @@ export interface FileReadExecutionContext {
   readonly agentId: RuntimeRequest["agentId"];
   readonly now: () => string;
   readonly authorityFence: () => number;
+  canResumeAuthority?(previous: ProductAuthorityFence): Promise<boolean>;
   readonly workerInstanceId: () => string;
+  movedToBackground?(): boolean;
+  answerNow?(): boolean;
   assertActive(): Promise<void>;
   load(key: string): Promise<unknown | undefined>;
   save(key: string, value: unknown): Promise<{ readonly ref: string; readonly value: unknown }>;

@@ -22,6 +22,7 @@ export async function createSandboxedCodingOperations(input: {
   readonly targetPath?: string;
   readonly shell: string;
   readonly privateDirectory: string;
+  readonly commandEnvironment: Readonly<Record<string, string | undefined>>;
   readonly commandPath: string;
   readonly maxCommandOutputBytes: number;
   readonly signal?: AbortSignal;
@@ -138,8 +139,8 @@ export async function createSandboxedCodingOperations(input: {
       const child = spawn(input.shell, ["--noprofile", "--norc", "-c", command.command], {
         cwd: grant.displayPath,
         env: {
+          ...input.commandEnvironment,
           PATH: input.commandPath,
-          HOME: input.privateDirectory,
           TMPDIR: input.privateDirectory,
           CLAUDE_CODE_TMPDIR: input.privateDirectory,
           PI_OFFLINE: "1",

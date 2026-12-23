@@ -24,6 +24,7 @@ import { testModelEgress } from "@himawari-agent/testing";
 import { createProductionModelCompositionFromConfiguration } from "../../../apps/agent-service/src/production-model-composition.js";
 import { createProductionRunPolicy } from "../../../apps/agent-service/src/production-run-policy.js";
 import { ProductionRuntimeTools } from "../../../apps/agent-service/src/production-runtime-tools.js";
+import { outboundContentGate } from "../../../apps/agent-service/test/outbound-content.fixture.js";
 import {
   AI_GATEWAY_GENERATION_SNAPSHOT,
   AI_GATEWAY_PRIMARY_MODEL,
@@ -511,6 +512,7 @@ function productionToolDescriptors(
   const unused = {} as never;
   return new ProductionRuntimeTools({
     timeZone: fixedTimeZone("UTC"),
+    outboundContent: outboundContentGate(),
     ...(policy.coding ? { coding: policy.coding } : {}),
     ...(policy.publicSearch ? { publicSearch: policy.publicSearch } : {}),
     ...(policy.publicFetch ? { publicFetch: policy.publicFetch } : {}),

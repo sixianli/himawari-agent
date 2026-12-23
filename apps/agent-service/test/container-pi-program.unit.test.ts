@@ -110,6 +110,7 @@ describe("Pi program running inside the owner's computer", () => {
       expect.objectContaining({
         targetPath: `${PI_COMPUTER_WORKSPACE}/README.md`,
         privateDirectory: "/tmp",
+        commandEnvironment: { PATH: "/initial" },
         commandPath: SYSTEM_PATH,
         grant: expect.objectContaining({
           hostId: "host-program",

@@ -52,6 +52,7 @@ async function setup(initial?: string) {
     targetPath: file,
     shell: "/bin/bash",
     privateDirectory: root,
+    commandEnvironment: {},
     commandPath: "/usr/bin",
     maxCommandOutputBytes: 4096,
   });
@@ -73,6 +74,7 @@ describe("sandboxed coding file operations", () => {
       targetPath: file,
       shell: "/bin/bash",
       privateDirectory: root,
+      commandEnvironment: {},
       commandPath: "/usr/bin",
       maxCommandOutputBytes: 4096,
       async onVerifiedWrite() {
@@ -116,6 +118,7 @@ describe("sandboxed coding file operations", () => {
       targetPath: file,
       shell: "/bin/bash",
       privateDirectory: root,
+      commandEnvironment: {},
       commandPath: "/usr/bin",
       maxCommandOutputBytes: 4096,
     });
@@ -169,6 +172,7 @@ describe("sandboxed coding file operations", () => {
       grant,
       shell: "/bin/bash",
       privateDirectory: root,
+      commandEnvironment: {},
       commandPath: "/usr/bin:/bin",
       maxCommandOutputBytes: 4096,
     });
@@ -191,6 +195,7 @@ describe("sandboxed coding file operations", () => {
         grant: { ...grant, operations },
         shell: "/bin/bash",
         privateDirectory: root,
+        commandEnvironment: {},
         commandPath: "/usr/bin:/bin",
         maxCommandOutputBytes: 4096,
       });
@@ -268,6 +273,7 @@ describe("sandboxed shell result boundary", () => {
       grant: { ...grant, operations: ["read"] },
       shell: "/bin/bash",
       privateDirectory: root,
+      commandEnvironment: {},
       commandPath: "/usr/bin",
       maxCommandOutputBytes: 64,
     });
@@ -290,6 +296,38 @@ describe("sandboxed shell result boundary", () => {
     ).rejects.toThrow("PI_COMMAND_TIMEOUT");
   });
 
+  it("[I-COMPUTER-HOME] runs commands in the computer's own environment and keeps temporary files private", async () => {
+    const { root, grant } = await setup();
+    const read = async (commandEnvironment: Record<string, string>) => {
+      const port = await createSandboxedCodingOperations({
+        grant: { ...grant, operations: ["read"] },
+        shell: "/bin/bash",
+        privateDirectory: root,
+        commandEnvironment,
+        commandPath: "/usr/bin",
+        maxCommandOutputBytes: 4096,
+      });
+      let output = "";
+      await port.executeCommand({
+        cwd: root,
+        command: 'echo "$HOME|$TMPDIR|$PATH|$NPM_CONFIG_PREFIX|$PI_OFFLINE"',
+        onData(bytes: Uint8Array) {
+          output += Buffer.from(bytes).toString();
+        },
+      });
+      return output.trim();
+    };
+    expect(
+      await read({
+        HOME: "/home/owner",
+        NPM_CONFIG_PREFIX: "/home/owner/.local",
+        TMPDIR: "/elsewhere",
+        PATH: "/elsewhere/bin",
+      }),
+    ).toBe(`/home/owner|${root}|/usr/bin|/home/owner/.local|1`);
+    expect(await read({})).toBe(`|${root}|/usr/bin||1`);
+  });
+
   it("[R2-T14] tells a command timeout apart from the directory grant expiring first", async () => {
     const { root, grant } = await setup();
     const port = await createSandboxedCodingOperations({
@@ -300,6 +338,7 @@ describe("sandboxed shell result boundary", () => {
       },
       shell: "/bin/bash",
       privateDirectory: root,
+      commandEnvironment: {},
       commandPath: "/usr/bin",
       maxCommandOutputBytes: 64,
     });
@@ -318,6 +357,7 @@ describe("sandboxed shell result boundary", () => {
       grant: { ...grant, operations: ["read"] },
       shell: "/bin/bash",
       privateDirectory: root,
+      commandEnvironment: {},
       commandPath: "/usr/bin",
       maxCommandOutputBytes: 4096,
     });
@@ -340,6 +380,7 @@ describe("sandboxed shell result boundary", () => {
       grant: { ...grant, operations: ["read"] },
       shell: "/bin/bash",
       privateDirectory: root,
+      commandEnvironment: {},
       commandPath: "/usr/bin",
       maxCommandOutputBytes: 64,
     });
@@ -399,6 +440,7 @@ const ready = setInterval(() => {
     grant: { ...grant, operations: ["read"] },
     shell: "/bin/bash",
     privateDirectory: root,
+    commandEnvironment: {},
     commandPath: "/usr/bin:/bin",
     maxCommandOutputBytes,
   });
@@ -621,6 +663,7 @@ const ready = setInterval(() => {
     grant: { ...grant, operations: ["read"] },
     shell: "/bin/bash",
     privateDirectory: root,
+    commandEnvironment: {},
     commandPath: "/usr/bin:/bin",
     maxCommandOutputBytes: 4096,
   });
@@ -663,6 +706,7 @@ describe("Bash background output delivery boundaries", () => {
       commandExitCode: 0,
       verifiedWrite: null,
       privateDirectory: "/tmp",
+      commandEnvironment: {},
       maxOutputBytes: 4096,
       fitOutput: fitBodyForTest,
       source: {

@@ -972,6 +972,32 @@ function parseAppConnections(
   );
 }
 
+const MAILBOX_NAME = /^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/u;
+const MAILBOX_DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/u;
+
+function parseMailbox(value: unknown): NonNullable<RunPolicyConfiguration["mailbox"]> {
+  const field = "configuration.runPolicy.mailbox";
+  const input = record(value, field);
+  rejectUnknown(input, ["name", "domain", "incomingTokenSha256", "sendingService"], field);
+  const name = string(input["name"], `${field}.name`);
+  if (!MAILBOX_NAME.test(name)) throw invalid(`${field}.name`, "must be a lowercase mailbox name");
+  const domain = string(input["domain"], `${field}.domain`);
+  if (domain.length > 253 || !MAILBOX_DOMAIN.test(domain))
+    throw invalid(`${field}.domain`, "must be a lowercase domain");
+  const incomingTokenSha256 = string(input["incomingTokenSha256"], `${field}.incomingTokenSha256`);
+  if (!/^[0-9a-f]{64}$/u.test(incomingTokenSha256))
+    throw invalid(`${field}.incomingTokenSha256`, "must be a SHA-256 digest");
+  const sendingService = input["sendingService"];
+  if (sendingService !== undefined && sendingService !== "oracle")
+    throw invalid(`${field}.sendingService`, "must be oracle");
+  return Object.freeze({
+    name,
+    domain,
+    incomingTokenSha256,
+    ...(sendingService === undefined ? {} : { sendingService }),
+  });
+}
+
 function parseProactive(value: unknown): NonNullable<RunPolicyConfiguration["proactive"]> {
   const field = "configuration.runPolicy.proactive";
   const input = record(value, field);
@@ -1185,10 +1211,14 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
       "navigationTimeoutMs",
       "actionTimeoutMs",
       "settleMs",
+      "slowAfterMs",
+      "reopenAfterMs",
+      "giveUpAfterMs",
       "handOver",
     ],
     field,
   );
+  const reopenAfterMs = integer(input["reopenAfterMs"], `${field}.reopenAfterMs`, 500, 600_000);
   return Object.freeze({
     maxOutputBytes: integer(input["maxOutputBytes"], `${field}.maxOutputBytes`, 1024, 67_108_864),
     maxTextChars: integer(input["maxTextChars"], `${field}.maxTextChars`, 100, 1_000_000),
@@ -1202,6 +1232,14 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
     ),
     actionTimeoutMs: integer(input["actionTimeoutMs"], `${field}.actionTimeoutMs`, 500, 600_000),
     settleMs: integer(input["settleMs"], `${field}.settleMs`, 50, 60_000),
+    slowAfterMs: integer(input["slowAfterMs"], `${field}.slowAfterMs`, 500, 600_000),
+    reopenAfterMs,
+    giveUpAfterMs: integer(
+      input["giveUpAfterMs"],
+      `${field}.giveUpAfterMs`,
+      reopenAfterMs + 1,
+      600_000,
+    ),
     handOver: parseBrowserHandOver(input["handOver"], `${field}.handOver`),
   });
 }
@@ -1456,13 +1494,20 @@ function parseToolRefusals(value: unknown): ToolRefusalConfiguration {
 function parseOwnerIntentCheck(value: unknown): OwnerIntentCheckConfiguration {
   const field = "configuration.runPolicy.ownerIntentCheck";
   const input = record(value, field);
-  rejectUnknown(input, ["enabled", "minConfidence", "timeoutMs", "model", "secretRef"], field);
+  rejectUnknown(
+    input,
+    ["enabled", "minConfidence", "timeoutMs", "model", "secretRef", "baseUrl"],
+    field,
+  );
   return Object.freeze({
     enabled: boolean(input["enabled"], `${field}.enabled`),
     minConfidence: integer(input["minConfidence"], `${field}.minConfidence`, 500, 1000),
     timeoutMs: integer(input["timeoutMs"], `${field}.timeoutMs`, 500, 30000),
     model: safeReference(input["model"], `${field}.model`),
     secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
+    ...(input["baseUrl"] === undefined
+      ? {}
+      : { baseUrl: loopbackHttpUrl(input["baseUrl"], `${field}.baseUrl`) }),
   });
 }
 
@@ -1519,6 +1564,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "perception",
       "proactive",
       "appConnections",
+      "mailbox",
       "importDuplicates",
       "realEval",
       "inbox",
@@ -1566,6 +1612,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     ...(input["appConnections"] === undefined
       ? {}
       : { appConnections: parseAppConnections(input["appConnections"]) }),
+    ...(input["mailbox"] === undefined ? {} : { mailbox: parseMailbox(input["mailbox"]) }),
     ...(input["realEval"] === undefined ? {} : { realEval: parseRealEval(input["realEval"]) }),
     ...(input["inbox"] === undefined ? {} : { inbox: parseInbox(input["inbox"]) }),
     ...(input["userComputers"] === undefined

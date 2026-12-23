@@ -67,11 +67,29 @@
 ----
 浏览器里现在没有打开的网页。先用 open 打开网址。
 
+== tool-result.browser-not-on-phone ==
+用途：browser 工具：浏览器报告此刻没有设备在显示这个网页
+位置：tool-result　输出：free-text
+----
+此刻没有设备在显示它，用户点对话里的浏览器画面就能看到、能接手操作
+
+== tool-result.browser-on-phone ==
+用途：browser 工具：浏览器报告用户的设备此刻正显示这个网页
+位置：tool-result　输出：free-text
+----
+用户的设备上正显示着这个网页
+
 == tool-result.browser-pop-up ==
 用途：browser 工具：网页弹出确认框或输入框，在等回答
 位置：tool-result　输出：free-text
 ----
 网页弹出了一个框在等回答，回答之前这个网页上别的地方都点不了、读不了。用 click 点 d1（确定）或 d2（取消）；要填字的先用 type 填 d3 再点 d1。点确定会真的做它问的那件事，按那件事的后果决定要不要先问用户；不想回答就用 open 去别的网页，等于点了取消。
+
+== tool-result.browser-refused ==
+用途：browser 工具：网站回了拒绝访问
+位置：tool-result　输出：free-text
+----
+网站拒绝了云端浏览器，状态码见 browser.status。网页要用户证明自己是真人时，用 hand_over 请用户来点；不是的话照实说是哪个网站不让进，不要反复重试。用户只是要答案时，用联网搜索先把答案给他。
 
 == tool-result.browser-screenshot-text-only ==
 用途：browser 截图：当前模型看不了图片，只能读文字
@@ -114,6 +132,12 @@
 位置：tool-result　输出：free-text
 ----
 用户正在自己操作这个浏览器，这一步没有做。不要反复重试；等用户交还以后再接着做，或者先做别的事。
+
+== tool-result.browser-vault-ask-again ==
+用途：browser 的 sign_in 或 ask_code：等主人批准或输入时 Himawari 换了新版本，手机上那张卡已经作废
+位置：tool-result　输出：free-text
+----
+等用户批准或输入的时候，Himawari 换了新版本，手机上那张卡已经作废，什么都没有填。用户没有拒绝。这一步还需要的话，用同样的参数再请求一次。
 
 == tool-result.browser-vault-declined ==
 用途：browser 的 sign_in 或 ask_code：主人拒绝了，或者没在时限内批准或输入

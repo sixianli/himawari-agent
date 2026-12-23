@@ -15,6 +15,7 @@ import {
   ProductionRuntimeTools,
   type ProductionRuntimeToolsOptions,
 } from "../src/production-runtime-tools.js";
+import { outboundContentGate } from "./outbound-content.fixture.js";
 
 export const identities = createBeefRestaurantFixture();
 const deploymentId = createV02Fixture().scope.authority.deploymentId;
@@ -53,6 +54,7 @@ export function runtimeToolFixture() {
   let sequence = 0;
   const options: ProductionRuntimeToolsOptions = {
     timeZone: fixedTimeZone("UTC"),
+    outboundContent: outboundContentGate(),
     ownerId: identities.owner.id,
     agentId: identities.agent.id,
     peer: () => peer,

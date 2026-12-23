@@ -233,6 +233,13 @@ export interface AppConnectionConfiguration {
   readonly trustsReadOnlyLabels: boolean;
 }
 
+export interface MailboxConfiguration {
+  readonly name: string;
+  readonly domain: string;
+  readonly incomingTokenSha256: string;
+  readonly sendingService?: "oracle";
+}
+
 export interface ProactiveGmailConfiguration {
   readonly clientId: string;
   readonly clientSecretRef: string;
@@ -411,6 +418,7 @@ export interface OwnerIntentCheckConfiguration {
   readonly timeoutMs: number;
   readonly model: string;
   readonly secretRef: string;
+  readonly baseUrl?: string;
 }
 
 export interface UserComputersConfiguration {
@@ -426,6 +434,9 @@ export interface BrowserConfiguration {
   readonly navigationTimeoutMs: number;
   readonly actionTimeoutMs: number;
   readonly settleMs: number;
+  readonly slowAfterMs: number;
+  readonly reopenAfterMs: number;
+  readonly giveUpAfterMs: number;
   readonly handOver: BrowserHandOverConfiguration;
 }
 
@@ -451,6 +462,7 @@ export interface RunPolicyConfiguration {
   readonly perception?: PerceptionConfiguration;
   readonly proactive?: ProactiveConfiguration;
   readonly appConnections?: readonly AppConnectionConfiguration[];
+  readonly mailbox?: MailboxConfiguration;
   readonly coding?: CodingRouteConfiguration;
   readonly publicSearch?: PublicSearchRouteConfiguration;
   readonly publicFetch?: PublicFetchRouteConfiguration;

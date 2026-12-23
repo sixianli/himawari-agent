@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type AgentRuntimePort,
-  activeHandoverPause,
   type ClockPort,
   type ContextConversationRecallPort,
   ContextFormationService,
@@ -10,6 +9,8 @@ import {
   type ExecutionLiveFeed,
   type IdGeneratorPort,
   type IncrementalMemoryProductPort,
+  isEarlierAuthority,
+  latestRunStop,
   type MemoryPort,
   type ModelEgress,
   type ModelInvocationAdmissionDescriptor,
@@ -32,6 +33,7 @@ import {
   ThreadPromptBundleService,
   type ToolRefusalConfiguration,
   type TraceStorePort,
+  toolPlaceRecorder,
   type WorkerRunPort,
 } from "@himawari-agent/application";
 import { canonicalAuthorizationSnapshot } from "@himawari-agent/application/action-intent-snapshot";
@@ -230,7 +232,10 @@ export interface ProductionRunCompositionOptions {
   readonly isolateFailure?: (error: unknown, source: FailureSource) => Promise<void>;
   readonly onRunTiming?: (diagnostic: RunTimingDiagnostic) => void;
   readonly onProjectPiFailure?: (request: RuntimeRequest, code: string, detail: string) => void;
-  readonly projects?: Pick<ProductionProjects, "remote" | "runtime" | "lineOf">;
+  readonly projects?: Pick<
+    ProductionProjects,
+    "remote" | "runtime" | "lineOf" | "toolResult" | "runEnded"
+  >;
   readonly onRunSettled?: (runId: string, status: "completed" | "failed" | "cancelled") => void;
   readonly onBackgroundFailure?: (runId: string, error: unknown) => void;
 }
@@ -307,6 +312,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
     { record: "trace.record" },
   );
   const recallCitations = new ProductionRecallCitations((input) => trace.record(input));
+  const markToolPlace = toolPlaceRecorder({
+    trace: repository.traceStore(),
+    record: (input) => trace.record(input),
+  });
   const memory: Pick<MemoryPort, "search"> = {
     search: async (request) => {
       const found = await timings.measure(request.runId, "memory.search", () =>
@@ -450,12 +459,15 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ids,
     authorizeAuthorityChange: async (request, ref, previousAuthority) => {
       const saved = await checkpoints.read(request.runId);
-      const pause = activeHandoverPause(saved?.checkpoint);
+      const stop = latestRunStop(saved?.checkpoint);
       return (
-        pause !== undefined &&
-        pause.continuationRef === ref &&
-        canonicalAuthorizationSnapshot(previousAuthority) ===
-          canonicalAuthorizationSnapshot(pause.authority)
+        stop !== undefined &&
+        stop.continuationRef === ref &&
+        (stop.authority === null
+          ? previousAuthority.deploymentId === request.executionLease.deploymentId &&
+            isEarlierAuthority(previousAuthority, request.executionLease)
+          : canonicalAuthorizationSnapshot(previousAuthority) ===
+            canonicalAuthorizationSnapshot(stop.authority))
       );
     },
     assertActive: async (request) => {
@@ -604,6 +616,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
         : undefined,
     cacheKeepalive: {
       turnStarted: (request) => cacheKeepalive.turnStarted(request),
+      keptWarmUntil: (request) => cacheKeepalive.keptWarmUntil(request),
       remember: (request, snapshot): Promise<void> => cacheKeepalive.remember(request, snapshot),
       onFailure: cacheKeepaliveFailure,
     },
@@ -626,6 +639,8 @@ export function createProductionRunComposition(options: ProductionRunComposition
           ...liveProgress,
           remote: (request) =>
             (options.projects as NonNullable<typeof options.projects>).remote(request),
+          onToolResult: (request, result) =>
+            (options.projects as NonNullable<typeof options.projects>).toolResult(request, result),
           projection,
           continuations,
           ...(options.tools.subscribeSteer
@@ -998,10 +1013,33 @@ export function createProductionRunComposition(options: ProductionRunComposition
   ): Promise<T> => {
     const result = await work;
     const status = result.run.run.status;
-    if (status === "completed" || status === "failed" || status === "cancelled")
+    if (status === "completed" || status === "failed" || status === "cancelled") {
       options.onRunSettled?.(runId, status);
+    }
     return result;
   };
+  const thenSettleProjects = async <T>(work: Promise<T>): Promise<T> => {
+    try {
+      return await work;
+    } finally {
+      options.projects?.runEnded();
+    }
+  };
+  const reconcile = createProductionRunReconciler({
+    ownerId,
+    agentId,
+    runs: repository.runLifecycle(ownerId, agentId, fence),
+    recovery: repository.runReconciliation(ownerId, agentId, fence, lease, options.instanceId),
+    settleExpired: createProductionRunExpiry({
+      repository,
+      protector,
+      clock,
+      ids,
+      scope: [ownerId, agentId, fence, lease, options.instanceId],
+      executionLeaseDurationMs: 30_000,
+    }),
+    clock,
+  });
   let loopRef: ProductionRunDispatchLoop | undefined;
   const dispatcher = new ProductionRunDispatcher({
     authority,
@@ -1011,7 +1049,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
         timings.attempt(
           input.runId,
           "execute",
-          () => settledRun(input.runId, coordinator.execute(input)),
+          () => thenSettleProjects(settledRun(input.runId, coordinator.execute(input))),
           reportTiming,
           describeSettledRun,
         ),
@@ -1019,27 +1057,13 @@ export function createProductionRunComposition(options: ProductionRunComposition
         timings.attempt(
           input.runId,
           "recover_completed",
-          () => coordinator.recoverCompleted(input),
+          () => thenSettleProjects(coordinator.recoverCompleted(input)),
           reportTiming,
         ),
       interruptExecution: (input) => coordinator.interruptExecution(input),
     },
     input: (candidate) => input.create(candidate),
-    reconcile: createProductionRunReconciler({
-      ownerId,
-      agentId,
-      runs: repository.runLifecycle(ownerId, agentId, fence),
-      recovery: repository.runReconciliation(ownerId, agentId, fence, lease, options.instanceId),
-      settleExpired: createProductionRunExpiry({
-        repository,
-        protector,
-        clock,
-        ids,
-        scope: [ownerId, agentId, fence, lease, options.instanceId],
-        executionLeaseDurationMs: 30_000,
-      }),
-      clock,
-    }),
+    reconcile: (input) => thenSettleProjects(reconcile(input)),
     clock,
     executionLeaseDurationMs: 30_000,
     maximumRunsPerPump: configuration.concurrency.totalRuns,
@@ -1075,5 +1099,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
     memoryBackgroundStatus,
     background,
     cacheKeepalive,
+    markToolPlace,
   });
 }

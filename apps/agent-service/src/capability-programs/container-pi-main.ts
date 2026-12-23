@@ -8,6 +8,7 @@ import {
 } from "@himawari-agent/platform-node";
 import { writeForegroundPiResult } from "./pi-foreground-result.js";
 
+const COMPUTER_ENVIRONMENT = Object.freeze({ ...process.env });
 const CONTAINER_COMMAND_PATH =
   process.env["HIMAWARI_COMMAND_PATH"] ||
   "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
@@ -71,6 +72,7 @@ try {
     ...(["read", "edit", "write"].includes(input.tool) && target ? { targetPath: target } : {}),
     shell: "/bin/bash",
     privateDirectory: PRIVATE_DIRECTORY,
+    commandEnvironment: COMPUTER_ENVIRONMENT,
     commandPath: CONTAINER_COMMAND_PATH,
     maxCommandOutputBytes: input.maxOutputBytes * COMMAND_OUTPUT_CEILING_MULTIPLIER,
   });
