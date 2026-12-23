@@ -23,8 +23,6 @@ export type MemoryId = Identifier<"MemoryId">;
 export type DeviceId = Identifier<"DeviceId">;
 export type JobId = Identifier<"JobId">;
 export type OccurrenceId = Identifier<"OccurrenceId">;
-export type GitHubReceiptId = Identifier<"GitHubReceiptId">;
-export type CoverageGapId = Identifier<"CoverageGapId">;
 export type BackupId = Identifier<"BackupId">;
 export type TransferId = Identifier<"TransferId">;
 export type HealthSnapshotId = Identifier<"HealthSnapshotId">;
@@ -115,14 +113,6 @@ export function createJobId(value: string): JobId {
 
 export function createOccurrenceId(value: string): OccurrenceId {
   return createIdentifier(value, "OccurrenceId");
-}
-
-export function createGitHubReceiptId(value: string): GitHubReceiptId {
-  return createIdentifier(value, "GitHubReceiptId");
-}
-
-export function createCoverageGapId(value: string): CoverageGapId {
-  return createIdentifier(value, "CoverageGapId");
 }
 
 export function createBackupId(value: string): BackupId {

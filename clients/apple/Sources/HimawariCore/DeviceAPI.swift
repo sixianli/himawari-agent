@@ -7,19 +7,27 @@ public struct OutgoingMessage: Codable, Sendable, Equatable, Identifiable {
     public let text: String
     public let createdAt: Date
     public let spoken: Bool?
+    public let serverId: String?
     public var id: String { messageId }
+    public var listedId: String { serverId ?? messageId }
 
-    public init(messageId: String = OutgoingMessage.newId(), threadId: String, expectedRevision: Int, text: String, createdAt: Date, spoken: Bool = false) {
+    public init(messageId: String = OutgoingMessage.newId(), serverId: String? = nil, threadId: String, expectedRevision: Int, text: String, createdAt: Date, spoken: Bool = false) {
         self.messageId = messageId
         self.threadId = threadId
         self.expectedRevision = expectedRevision
         self.text = text
         self.createdAt = createdAt
         self.spoken = spoken ? true : nil
+        self.serverId = serverId
     }
 
     public static func newId() -> String {
         RandomToken.base64URL(byteCount: 16)
+    }
+
+    public static func serverId(for messageId: String, sentFrom deviceId: String) -> String {
+        let digest = Hashing.sha256(Data("\(deviceId)\n\(messageId)".utf8))
+        return "message:" + digest.prefix(20).map { String(format: "%02x", $0) }.joined()
     }
 }
 
@@ -152,6 +160,10 @@ public final class DeviceAPI: Sendable {
         let payload = try decode(GatewayEnvelope<CommandResultPayload>.self, data).payload
         guard let threadId = payload.threadId else { throw DeviceAPIError.invalidResponse }
         return CreatedThread(threadId: threadId, threadRevision: payload.threadRevision)
+    }
+
+    public func serverId(for messageId: String) -> String? {
+        http.currentCredentials.map { OutgoingMessage.serverId(for: messageId, sentFrom: $0.deviceId) }
     }
 
     public func send(_ message: OutgoingMessage) async throws -> CommandOutcome {

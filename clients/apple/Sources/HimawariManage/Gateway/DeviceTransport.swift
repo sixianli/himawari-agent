@@ -45,7 +45,7 @@ public struct SignedDeviceTransport: DeviceTransport {
                 )
             )
             return DeviceResponse(status: 200, body: body)
-        } catch let DeviceAPIError.server(status, code, _, reason) {
+        } catch let DeviceAPIError.server(status, code, reason) {
             var detail = ["code": code ?? ""]
             if let reason { detail["reasonCode"] = reason }
             let failure = ["error": detail]

@@ -68,7 +68,7 @@ public struct MemoryRootView: View {
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await store.load() }
-        .himawariScreenBackground()
+        .pageBackground()
         .navigationTitle(M.memoryTitle)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)

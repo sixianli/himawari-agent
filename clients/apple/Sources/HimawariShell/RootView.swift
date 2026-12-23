@@ -109,6 +109,7 @@ struct MainShell: View {
     @State private var herListenOpen = false
     @State private var herOpensDevices = false
     @State private var herOpensMemoryBatch: [String]?
+    @State private var herOpensDoneActions = false
     @State private var herHighlightsDevice: String?
     @State private var herVoiceprintOpen = false
     #if os(iOS)
@@ -130,9 +131,9 @@ struct MainShell: View {
         Group {
             if let threadId = fixedThreadId ?? lookup.threadId {
                 #if os(iOS)
-                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, herOpen: $herOpen, memoryBatch: $herOpensMemoryBatch, dictation: dictation)
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, doors: doors, dictation: dictation)
                 #else
-                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, herOpen: $herOpen, memoryBatch: $herOpensMemoryBatch)
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, doors: doors)
                 #endif
             } else {
                 MainThreadConnecting()
@@ -203,6 +204,21 @@ struct MainShell: View {
         #endif
     }
 
+    private var doors: MainChatDoors {
+        MainChatDoors(
+            herPage: { herOpen = true },
+            approvals: { herOpen = true },
+            memoryBatch: { batchIds in
+                herOpensMemoryBatch = batchIds
+                herOpen = true
+            },
+            doneActions: {
+                herOpensDoneActions = true
+                herOpen = true
+            }
+        )
+    }
+
     private var herSheetKey: HerSheetKey {
         HerSheetKey(
             listening: listening.map(ObjectIdentifier.init),
@@ -212,6 +228,7 @@ struct MainShell: View {
             opensDevices: herOpensDevices,
             highlightsDevice: herHighlightsDevice,
             opensMemoryBatch: herOpensMemoryBatch,
+            opensDoneActions: herOpensDoneActions,
             threadId: fixedThreadId ?? lookup.threadId
         )
     }
@@ -251,6 +268,7 @@ struct MainShell: View {
             opensDevices: herOpensDevices,
             highlightsDevice: herHighlightsDevice,
             opensMemoryBatch: herOpensMemoryBatch,
+            opensDoneActions: herOpensDoneActions,
             tasks: (fixedThreadId ?? lookup.threadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } },
             messageOpener: { [chat] threadId, messageId in
                 guard chat.canReveal(messageId: messageId, in: threadId) else { return nil }
@@ -261,6 +279,7 @@ struct MainShell: View {
             herOpensDevices = false
             herHighlightsDevice = nil
             herOpensMemoryBatch = nil
+            herOpensDoneActions = false
         }
         .sheet(isPresented: $herListenOpen) {
             if let listening {
@@ -277,24 +296,34 @@ struct MainShell: View {
     }
 }
 
+struct MainChatDoors {
+    let herPage: (() -> Void)?
+    let approvals: () -> Void
+    let memoryBatch: @MainActor ([String]) -> Void
+    let doneActions: @MainActor () -> Void
+}
+
 struct MainChat: View {
     let model: AppModel
     let chat: ChatStore
     let actions: DeviceActionsModel?
     let threadId: String
     let covered: Bool
-    @Binding var herOpen: Bool
-    @Binding var memoryBatch: [String]?
+    let doors: MainChatDoors
     #if os(iOS)
     let dictation: ChatDictation
     #endif
     @State fileprivate var browserSignIn: PendingApproval?
     @State private var files: OwnerFilesStore?
+    @State private var doneActions: DoneActionsStore?
     @State private var launchAttachments: [ChatAttachment] = []
 
     var body: some View {
-        ChatView(store: chat, threadId: threadId, openHerPage: { herOpen = true }, explainSpoken: explainSpoken, fileChanges: files.map(ChatFileChangesLink.make))
-            .task { if files == nil { files = OwnerFilesStore(api: model.api, confirmKey: model.confirmKey) } }
+        ChatView(store: chat, threadId: threadId, openHerPage: doors.herPage, openApprovals: doors.approvals, explainSpoken: explainSpoken, fileChanges: files.map { ChatFileChangesLink.make(store: $0, doneActions: doneActions) })
+            .task {
+                if files == nil { files = OwnerFilesStore(api: model.api, confirmKey: model.confirmKey) }
+                if doneActions == nil { doneActions = DoneActionsStore(api: model.api, confirmKey: model.confirmKey) }
+            }
             .environment(\.stillFrames, covered)
             .environment(\.chatStopRun, stopRun)
             .environment(\.chatStopBackground, stopBackground)
@@ -305,10 +334,8 @@ struct MainChat: View {
             .environment(\.heldFileStore, files)
             .environment(\.chatApprovalRuns, Set(actions?.pending.map(\.intent.runId) ?? []))
             .environment(\.chatBrowserHandBack, browserHandBack)
-            .environment(\.chatOpensMemoryBatch, { batchIds in
-                memoryBatch = batchIds
-                herOpen = true
-            })
+            .environment(\.chatOpensMemoryBatch, doors.memoryBatch)
+            .environment(\.chatOpensDoneActions, doors.doneActions)
             .environment(\.chatAttachLimits, model.configuration?.attachments)
             .environment(\.chatStartsWithAttachments, launchAttachments)
             .task { launchAttachments = await E2EAttachment.launched() }

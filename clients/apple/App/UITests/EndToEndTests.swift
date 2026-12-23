@@ -24,6 +24,8 @@ final class EndToEndTests: XCTestCase {
         try await signInIfNeeded()
         SystemAlerts.allow(within: Self.systemAlertsSeen ? 1 : 5)
         Self.systemAlertsSeen = true
+        app.discardUnsentMessage()
+        XCTAssertFalse(app.sendButton.exists, "a message an earlier test never sent is still in the input box, so this test cannot start from an empty one")
     }
 
     private static var systemAlertsSeen = false
@@ -880,6 +882,7 @@ final class EndToEndTests: XCTestCase {
         attachScreenshot("big file and screenshot received whole", app: app)
         XCTAssertFalse(app.alerts.firstMatch.exists, "sending a file with a screenshot showed an alert")
         _ = try await waitForStored(text, seconds: 60)
+        XCTAssertTrue(app.texts(containing: text).firstMatch.exists, "the message went blank once the server listed it")
         let stored = try await backend.messages().filter { $0.role != "agent" && $0.text.contains(text) }
         XCTAssertEqual(stored.count, 1, "the server stored the message with the file \(stored.count) times")
         let message = try XCTUnwrap(stored.first).text
@@ -910,6 +913,21 @@ final class EndToEndTests: XCTestCase {
         try await Task.sleep(for: .seconds(3))
         let stored = try await backend.messages().filter { $0.role != "agent" && $0.text.contains(text) }
         XCTAssertTrue(stored.isEmpty, "a message with a file over the limit reached the server")
+
+        reopenWithoutAttaching()
+        XCTAssertTrue(app.waitFor(20) { (self.app.composer.value as? String) == text }, "the refused message is not waiting in the input box after reopening: \((app.composer.value as? String) ?? "nothing")")
+        app.discardUnsentMessage()
+        XCTAssertFalse(app.sendButton.exists, "the refused message could not be cleared from the input box")
+        try await Task.sleep(for: .seconds(2))
+        reopenWithoutAttaching()
+        XCTAssertTrue(app.buttons["chat.microphone"].firstMatch.waitForExistence(timeout: 20), "a cleared message came back into the input box after reopening")
+    }
+
+    private func reopenWithoutAttaching() {
+        app.terminate()
+        app = XCUIApplication.himawari(passkeyOrigin: origin)
+        app.launch()
+        XCTAssertTrue(app.waitFor(60) { self.app.composer.exists }, "the main chat did not open after reopening the app")
     }
 
     private func sizeText(_ bytes: Int) -> String {
@@ -928,7 +946,7 @@ final class EndToEndTests: XCTestCase {
         let bareMessage = try await storedShare(bare)
         XCTAssertTrue(bareMessage.contains("kind=\"image\""), "the main conversation has the share but not as a picture: \(bareMessage)")
         XCTAssertTrue(bareMessage.hasPrefix("<file "), "a share without words carries text: \(bareMessage)")
-        XCTAssertTrue(app.waitFor(60) { app.buttons[bare].firstMatch.exists }, "the main chat does not show the shared picture")
+        XCTAssertTrue(app.waitFor(60) { lastPictureIsAnswered(by: bare) }, "the main chat does not show the shared picture right above its answer")
         attachScreenshot("shared picture in the main chat", app: app)
 
         let worded = "share-\(UUID().uuidString.prefix(6)).png"
@@ -941,6 +959,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(wordedMessage.hasPrefix(words), "what was written is not the text of the message: \(wordedMessage)")
         XCTAssertTrue(wordedMessage.contains("kind=\"image\""), "the picture is not in the same message as the words: \(wordedMessage)")
         XCTAssertTrue(app.waitFor(60) { app.texts(containing: words).firstMatch.exists }, "the main chat does not show what was written")
+        XCTAssertTrue(app.waitFor(60) { lastPictureIsAnswered(by: worded) }, "the main chat does not show the picture shared with words")
 
         let cancelled = "share-\(UUID().uuidString.prefix(6)).png"
         _ = relaunch(sharing: cancelled)
@@ -949,7 +968,8 @@ final class EndToEndTests: XCTestCase {
         try await Task.sleep(for: .seconds(5))
         let cancelledStored = try await backend.messages().filter { $0.text.contains(cancelled) }
         XCTAssertTrue(cancelledStored.isEmpty, "a cancelled share still reached the main conversation")
-        XCTAssertFalse(app.buttons[cancelled].exists, "a cancelled share shows up in the main chat")
+        XCTAssertFalse(app.texts(containing: cancelled).firstMatch.exists, "a cancelled share was answered in the main chat")
+        XCTAssertTrue(app.waitFor(20) { lastPictureIsAnswered(by: worded) }, "a cancelled share left a picture in the main chat")
         attachScreenshot("main chat after cancelling a share", app: app)
     }
 
@@ -961,6 +981,15 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.waitFor(60) { send.exists && send.isEnabled }, "the share sheet did not open over the main chat")
         app.launchEnvironment["HIMAWARI_E2E_SHARE_NAME"] = nil
         return send
+    }
+
+    private func lastPictureIsAnswered(by name: String) -> Bool {
+        let pictures = app.buttons.matching(identifier: "chat.attachment.tile").allElementsBoundByIndex
+        guard let answer = try? app.texts(containing: name).firstMatch.snapshot().frame,
+            let bottoms = try? pictures.map({ try $0.snapshot().frame.maxY }),
+            let last = bottoms.max()
+        else { return false }
+        return last <= answer.minY
     }
 
     private func storedShare(_ name: String) async throws -> String {

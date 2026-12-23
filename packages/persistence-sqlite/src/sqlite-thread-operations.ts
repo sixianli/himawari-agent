@@ -1099,7 +1099,7 @@ export class SqliteThreadOperations {
           `INSERT INTO thread_messages (
             id, owner_id, agent_id, thread_id, revision, sequence, role,
             content_ref, classification, committed_at, turn_id, run_id, message_status, internal
-          ) VALUES (?, ?, ?, ?, 1, ?, 'agent', ?, ?, ?, ?, ?, 'committed', 0)`,
+          ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, 'committed', 0)`,
         )
         .run(
           input.messageId,
@@ -1107,6 +1107,7 @@ export class SqliteThreadOperations {
           input.agentId,
           input.threadId,
           sequence,
+          input.role ?? "agent",
           input.contentRef,
           input.dataClassification,
           input.committedAt,
@@ -1301,13 +1302,6 @@ export class SqliteThreadOperations {
       this.assertAuthority(input.ownerId, input.agentId, input.authority);
       this.assertPayload(input.ownerId, input.agentId, input.contentRef);
       this.assertPayload(input.ownerId, input.agentId, input.resultRef);
-      if (
-        this.database
-          .prepare("SELECT 1 FROM product_state_records WHERE key = ?")
-          .get(`run:${input.runId}`)
-      ) {
-        this.fail("PORT_CONFLICT", "Thread admission cannot duplicate a product-state Run");
-      }
       const current = this.read(input.ownerId, input.agentId, input.threadId);
       if (!current || current.status !== "active") {
         this.fail("PORT_CONFLICT", "Thread is not active");
@@ -2316,7 +2310,7 @@ export class SqliteThreadOperations {
       this.database
         .prepare(
           `${MESSAGE_SELECT} WHERE owner_id = ? AND agent_id = ? AND thread_id = ?
-            AND role = 'agent' AND message_status = 'committed' AND internal = 0
+            AND role IN ('agent', 'system') AND message_status = 'committed' AND internal = 0
             AND run_id IN (${query.runIds.map(() => "?").join(",")})
             ORDER BY sequence`,
         )

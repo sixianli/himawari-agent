@@ -44,6 +44,7 @@ enum DemoScene: String, CaseIterable {
     case chatAttachmentsFour = "next-18-chat-attachments-4"
     case chatAttachmentsTen = "next-18-chat-attachments-10"
     case chatHeldFile = "next-19-chat-held-file"
+    case chatFileNote = "next-20-chat-file-note"
     case chatHandOverLive = "next-20-chat-hand-over-live"
     case chatHandOverStepMoves = "next-20-chat-hand-over-step-moves"
     case chatBrowserStarts = "next-20-chat-browser-starts"
@@ -183,6 +184,8 @@ enum DemoScene: String, CaseIterable {
     case handoverRemoved = "19-senses-6e-share-removed"
     case handoverUnpaired = "19-senses-6f-share-unpaired"
     case handoverAppLanguage = "19-senses-6g-share-app-language"
+    case handoverSaidBefore = "19-senses-6h-share-said-before"
+    case handoverFirstTimeOnASite = "19-senses-6i-share-first-time-on-a-site"
     case safariGuide = "22-gaps-1-safari-guide"
     case safariOn = "22-gaps-1b-safari-on"
     case shareEntry = "19-senses-share-entry"
@@ -295,6 +298,8 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.attachments(photos: 8))
         case .chatHeldFile:
             DemoHeldFileChat()
+        case .chatFileNote:
+            DemoFileNoteChat()
         case .chatHandOverLive:
             DemoHandOverChat()
         case .chatHandOverStepMoves:
@@ -439,6 +444,10 @@ struct DemoSceneView: View {
             HandoverDemo.sheet(.unpaired)
         case .handoverAppLanguage:
             HandoverDemo.sheet(.appLanguage)
+        case .handoverSaidBefore:
+            HandoverDemo.sheet(.saidBefore)
+        case .handoverFirstTimeOnASite:
+            HandoverDemo.sheet(.firstTimeOnASite)
         case .safariGuide:
             HandoverDemo.entry(.safariGuide)
         case .safariOn:
@@ -492,6 +501,21 @@ struct DemoSceneView: View {
     private func chat(_ state: DemoChatState, draft: String = "", keptIn local: LocalStore = MemoryLocalStore()) -> some View {
         DemoChatPage(state: state, draft: draft, keptIn: local)
             .environment(\.chatAttachLimits, AttachmentLimits(imageCharacters: 2_000_000, perMessage: 10, messageCharacters: 400_000, fileBytes: 209_715_200, chunkBytes: 786_048))
+    }
+}
+
+struct DemoFileNoteChat: View {
+    @State private var files = FileChangesDemo.store()
+    @State private var doneActions = FileChangesDemo.noteDoneActions()
+    @State private var opened = false
+
+    var body: some View {
+        ChatView(store: .demo(DemoChatFixtures.fileNote()), threadId: DemoChatFixtures.osakaThreadId, fileChanges: ChatFileChangesLink.make(store: files, doneActions: doneActions))
+            .environment(\.chatOpensDoneActions, { opened = true })
+            .sheet(isPresented: $opened) {
+                Text(verbatim: "done-actions")
+                    .accessibilityIdentifier("demo.doneActions.opened")
+            }
     }
 }
 

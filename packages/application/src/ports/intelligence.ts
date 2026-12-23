@@ -32,6 +32,7 @@ export interface MemorySearchRequest {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
   readonly queryRef: PayloadRef;
+  readonly queryText?: string;
   readonly queryTerms: readonly string[];
   readonly limit: number;
 }
@@ -302,7 +303,7 @@ export type RuntimeCancelReason = "run_cancelled" | "execution_interrupted";
 export interface AgentRuntimePort {
   run(request: RuntimeRequest): AsyncIterable<RuntimeEvent>;
   cancel(runId: RunId, reason: RuntimeCancelReason): Promise<void>;
-  pauseForHandover?(): void;
+  pauseForHandover?(limitMs: number): void;
   idleMs?(runId: RunId): number | undefined;
   noteRound?(runId: RunId, note: RuntimeRoundNote): void;
   captureStoppedAnswer?(runId: RunId): Promise<PayloadRef | null>;
@@ -503,6 +504,7 @@ export interface RuntimeCustomToolDescriptor {
   readonly executionMode?: "parallel";
   readonly handleBound?: true;
   readonly contextRetention?: "keep";
+  readonly usedEveryRun?: true;
 }
 
 export interface RuntimeToolInvocation {
