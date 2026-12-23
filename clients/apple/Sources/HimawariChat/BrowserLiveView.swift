@@ -49,6 +49,7 @@ struct BrowserLiveView: View {
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
+        .frame(height: model.mode == .takeover ? max(room.height - DesignTokens.Chat.liveChatRoom, 0) : nil)
         .background(Color.hmBackground)
         .task(id: area == .zero) {
             guard area != .zero else { return }
@@ -66,9 +67,9 @@ struct BrowserLiveView: View {
         BrowserLiveSize(width: area.width, height: area.height, scale: displayScale, quality: Int(quality))
     }
 
-    private var pageHeight: CGFloat {
+    private var pageHeight: CGFloat? {
+        guard model.mode == .view else { return nil }
         let most = room.height * DesignTokens.Chat.livePageShare
-        guard model.mode == .view else { return most }
         let ratio = model.frame.map { CGFloat($0.height) / CGFloat(max($0.width, 1)) } ?? DesignTokens.Chat.livePageRatio
         return min(most, room.width * ratio)
     }
@@ -174,7 +175,7 @@ struct BrowserLiveView: View {
                 .fixedSize()
                 .accessibilityLabel(Text(L.text("browser.live.giveBack")))
                 .accessibilityIdentifier("browser.live.giveBack")
-        } else if !model.ended, standing.isUnderWay {
+        } else if !model.ended {
             Button(L.text("browser.live.takeOverShort")) { Task { await model.takeOver() } }
                 .prominentButton()
                 .fixedSize()
