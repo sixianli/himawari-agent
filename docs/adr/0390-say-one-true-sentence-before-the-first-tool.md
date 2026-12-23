@@ -10,6 +10,7 @@ supersedes: ""
 superseded_by: ""
 amends: ""
 date: "2026-12-22"
+implementation: in_progress
 covers: "packages/prompt-catalog/src/chat.ts, scripts/operations/production-ops.sh"
 verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 ---
@@ -24,6 +25,7 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 - [前提](#premises)
 - [事实](#facts)
 - [决定](#decision)
+- [实现对照](#implementation)
 - [目标](#target)
 - [另外几条路](#options)
 - [后果](#consequences)
@@ -69,6 +71,18 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 3. 这句话只由正在回答的那个模型写。程序不塞固定文字，也不另找小模型先应一声，因为它们不知道接下来真的会做什么。
 4. 三种情况不加：能直接回答的；答完以后才顺手存记忆、挂选项的；被外来的事叫醒、不一定要开口的。
 5. 每天的自动检查分开记两个数：第一句话出现的时刻，和真正的答案开始的时刻。答案变慢也要红，不能拿第一句话充数。
+
+<a id="implementation"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「asks the main thread to say what it is about to do before its first tool call」；`apps/agent-service/test/prompt-wording.unit.test.ts`「REVERSE: no longer tells it to stay quiet for one or two lookups」 |  |
+| 2 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「asks the main thread to say what it is about to do before its first tool call」 |  |
+| 3 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「asks the main thread to say what it is about to do before its first tool call」：这句话只靠提示词，由回答的模型自己写，程序没有加固定文字 |  |
+| 4 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「keeps it out of rounds that need no sentence」；`apps/agent-service/test/prompt-wording.unit.test.ts`「keeps it out of a subthread, which does not talk to the user」 |  |
+| 5 | 没做 | 两个时刻已经分开记；还差给“真正的答案开始”定上限，要等上线满 3 天有了生产数，由写 PR 1585 的线程做 | 2027-01-05 |
 
 <a id="target"></a>
 

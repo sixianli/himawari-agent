@@ -10,6 +10,7 @@ supersedes: ""
 superseded_by: ""
 amends: ""
 date: "2026-12-22"
+implementation: in_progress
 covers: "packages/memory-engine/src/hybrid-memory-provider.ts, packages/memory-engine/src/conversation-turns.ts, apps/agent-service/src/production-run-memory.ts, apps/agent-service/src/production-inbox-delivery.ts, packages/application/src/services/run-execution-input-service.ts, packages/application/src/services/context-formation-service.ts"
 verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 ---
@@ -24,6 +25,7 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 - [前提](#premises)
 - [事实](#facts)
 - [决定](#decision)
+- [实现对照](#implementation)
 - [预计效果](#expected)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -90,6 +92,18 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 3. **一轮只算一次。** 找记忆算出的各段向量，找旧对话直接用；旧对话每段各找一次，取最好的分数，不再拿整段重算。
 4. **一轮算向量合计最多等 3 秒。** 到点就用已经算好的几段，不整次作废。
 5. **门槛。** 三条集成测试走真实数据库登记：两段都拿到向量；一轮里同一段文字只算一次；到 3 秒时前面算好的段仍有结果。找旧对话的题补进仓库的免费题集，和找记忆一起，成绩低于现在就红。上线后按生产新数据收紧 `ci/prep-time-targets.json` 里后台轮的上限。
+
+<a id="implementation"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/owner-messages-inbox.test.ts`「[ADR-0389] looks things up with what came in, while the message she reads stays the same」；`test/integration/inbox-main-thread.test.ts`「[ADR-0389] holds only what the event says as the text to look things up with, and only while the round runs」 |  |
+| 2 | 已做 | `test/integration/automatic-memory-embedding.test.ts`「[ADR-0389] gives every part of a long text its own vector, so what the last part is about is found too」 |  |
+| 3 | 已做 | `test/integration/automatic-memory-embedding.test.ts`「[ADR-0389] embeds the same text once in a round, and finding past conversations uses those vectors」 |  |
+| 4 | 已做 | `test/integration/automatic-memory-embedding.test.ts`「[ADR-0389] stops embedding after three seconds in total and still uses the parts already done」 |  |
+| 5 | 没做 | 三条集成测试和找旧对话的题集已进仓库；还差上线满 3 天后按生产新数据收紧 `ci/prep-time-targets.json` 里后台轮的上限，由写 PR 1585 的线程做 | 2027-01-05 |
 
 <a id="expected"></a>
 
