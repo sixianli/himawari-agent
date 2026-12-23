@@ -193,6 +193,7 @@ enum DemoScene: String, CaseIterable {
     case motionShimmer = "motion-shimmer"
     case motionSheet = "motion-sheet"
     case motionScroll = "motion-scroll-under-glass"
+    case motionBrowserOpening = "motion-browser-opening"
 
     static let argument = "-HimawariDemoScene"
     static let demoHost = "himawari.example.com"
@@ -431,7 +432,7 @@ struct DemoSceneView: View {
             SignInView(model: .demo(.signedOut(nil), host: DemoScene.demoHost), path: [], serverOpen: true, quietAttempt: false)
         case .signInNoPasskey:
             SignInView(model: .demo(.signedOut(.noPasskeyHere), host: DemoScene.demoHost), path: [], quietAttempt: false)
-        case .browserOpening:
+        case .browserOpening, .motionBrowserOpening:
             BrowserSightDemo.view(.opening)
         case .browserUnanswered:
             BrowserSightDemo.view(.unanswered)

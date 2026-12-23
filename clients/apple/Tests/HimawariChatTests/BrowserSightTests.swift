@@ -48,6 +48,17 @@ struct BrowserSightTests {
         #expect(again.details == [L.format("browser.sight.noAnswerYet", "21"), L.text("browser.sight.reopening")])
     }
 
+    @Test func whileTheOwnerDrivesTheTopSaysSoInsteadOfStillWaitingForThem() throws {
+        let words = try #require(BrowserSightWords(BrowserSight(phase: .needsYou, site: "a.example"), waited: 0))
+        let driving = BrowserLiveStatus(sight: .needsYou, words: words, driving: true, standing: .waitingForOwner, host: "a.example")
+        #expect(driving == BrowserLiveStatus(host: "a.example", state: L.text("browser.live.driving")))
+        let watching = BrowserLiveStatus(sight: .needsYou, words: words, driving: false, standing: .waitingForOwner, host: "a.example")
+        #expect(watching == BrowserLiveStatus(state: words.short))
+        let gone = BrowserSight(phase: .unanswered, site: "a.example", waited: 30)
+        let unanswered = BrowserLiveStatus(sight: .unanswered, words: BrowserSightWords(gone, waited: 30), driving: true, standing: .idle, host: "a.example")
+        #expect(unanswered.whole == L.format("browser.sight.notOpened", "a.example"))
+    }
+
     @Test func theOldPictureGoesAwayWhileAnotherPageOpensAndStaysWhenTheSiteRefusesOrNeedsTheOwner() async throws {
         let live = model()
         let channel = SentCommands()

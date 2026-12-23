@@ -619,6 +619,7 @@ final class EndToEndTests: XCTestCase {
         guard driving.waitForExistence(timeout: 60) else {
             return XCTFail("tapping the card did not open the live browser in the owner's control")
         }
+        XCTAssertTrue(app.waitFor(10) { driving.label.contains(AppStrings.text("browser.live.driving")) }, "the owner is in control, but the picture says: \(driving.label)")
         let page = app.descendants(matching: .any).matching(identifier: "browser.live.page").firstMatch
         guard page.waitForExistence(timeout: 60) else { return XCTFail("the live browser shows no page") }
         try await Task.sleep(for: .seconds(2))
