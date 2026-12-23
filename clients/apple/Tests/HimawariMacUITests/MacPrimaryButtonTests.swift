@@ -26,7 +26,7 @@ import Testing
         .frame(width: size.width, height: size.height)
         .background(Color.hmSurface))
         host.frame = NSRect(origin: .zero, size: size)
-        let window = MacDemoWindow(contentRect: host.frame, styleMask: [.titled], inFront: inFront)
+        let window = MacDemoWindow(contentRect: host.frame, styleMask: [.titled])
         defer { window.close() }
         window.appearance = NSAppearance(named: appearance)
         window.contentView = host

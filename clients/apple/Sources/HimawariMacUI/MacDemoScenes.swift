@@ -23,10 +23,12 @@ enum MacDemoScene: String, CaseIterable {
     case chatApproval = "mac-8-chat-approval"
     case chatNothingToApprove = "mac-8b-chat-nothing-to-approve"
     case chatApprovalBehind = "mac-8c-chat-approval-behind-another-window"
+    case buttonLabels = "mac-9-button-labels"
+    case buttonLabelsBehind = "mac-9b-button-labels-behind-another-window"
 
-    var scrolls: Bool { [.chatApproval, .chatNothingToApprove, .chatApprovalBehind].contains(self) }
+    var scrolls: Bool { [.chatApproval, .chatNothingToApprove, .chatApprovalBehind, .buttonLabels, .buttonLabelsBehind].contains(self) }
 
-    var inFront: Bool { self != .chatApprovalBehind }
+    var inFront: Bool { self != .chatApprovalBehind && self != .buttonLabelsBehind }
 
     var settles: TimeInterval { scrolls ? 3 : 0.4 }
 
@@ -40,16 +42,33 @@ enum MacDemoScene: String, CaseIterable {
 }
 
 final class MacDemoWindow: NSWindow {
-    private let inFront: Bool
-
-    init(contentRect: NSRect, styleMask: NSWindow.StyleMask, inFront: Bool) {
-        self.inFront = inFront
+    init(contentRect: NSRect, styleMask: NSWindow.StyleMask) {
         super.init(contentRect: contentRect, styleMask: styleMask, backing: .buffered, defer: false)
         isReleasedWhenClosed = false
     }
 
-    override var canBecomeKey: Bool { inFront }
-    override var isKeyWindow: Bool { inFront }
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+}
+
+private struct MacButtonLabels: View {
+    @Environment(\.appearsActive) private var windowInFront
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text(windowInFront ? "appearsActive = true" : "appearsActive = false").foregroundStyle(Color.hmText)
+            Button("glassProminent hmOnText") {}.buttonStyle(.glassProminent).foregroundStyle(Color.hmOnText)
+            Button("glassProminent hmText") {}.buttonStyle(.glassProminent).foregroundStyle(Color.hmText)
+            Button("glassProminent plain") {}.buttonStyle(.glassProminent)
+            Button("glass plain") {}.buttonStyle(.glass)
+            Button("borderedProminent hmOnText") {}.buttonStyle(.borderedProminent).tint(Color.hmText).foregroundStyle(Color.hmOnText)
+            Button("borderedProminent hmText") {}.buttonStyle(.borderedProminent).tint(Color.hmText).foregroundStyle(Color.hmText)
+            Button("borderedProminent plain") {}.buttonStyle(.borderedProminent).tint(Color.hmText)
+        }
+        .controlSize(.large)
+        .padding(30)
+        .background(Color.hmSurface)
+    }
 }
 
 @MainActor
@@ -163,6 +182,8 @@ enum MacDemo {
             return AnyView(MacSignInWindow(model: app))
         case .chatApproval, .chatNothingToApprove, .chatApprovalBehind:
             return chatWindow(waiting: scene != .chatNothingToApprove)
+        case .buttonLabels, .buttonLabelsBehind:
+            return AnyView(MacButtonLabels())
         }
     }
 
@@ -175,7 +196,23 @@ enum MacDemo {
         return camera.terminationStatus == 0 && FileManager.default.fileExists(atPath: picture.path)
     }
 
+    private static func draw(_ host: NSView, to picture: URL) {
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        try? bitmap.representation(using: .png, properties: [:])?.write(to: picture)
+    }
+
+    private static func live(for seconds: TimeInterval) {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            guard let event = NSApp.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) else { continue }
+            NSApp.sendEvent(event)
+        }
+    }
+
     static func record(into folder: URL) {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
             NSApp.appearance = NSAppearance(named: appearance)
@@ -184,20 +221,21 @@ enum MacDemo {
                     .padding(DesignTokens.Mac.panelPadding * 2)
                     .background(Color.hmGlow))
                 let size = host.fittingSize
-                let window = MacDemoWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], inFront: scene.inFront)
+                let window = MacDemoWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless])
                 window.appearance = NSAppearance(named: appearance)
                 window.contentView = host
                 host.layoutSubtreeIfNeeded()
                 window.makeFirstResponder(nil)
-                if scene.scrolls { window.orderFrontRegardless() }
-                if scene.inFront { window.makeKey() }
-                RunLoop.main.run(until: Date().addingTimeInterval(scene.settles))
-                let picture = folder.appendingPathComponent("\(scene.rawValue)-\(suffix).png")
-                defer { window.orderOut(nil) }
-                if scene.scrolls, photograph(window, to: picture) { continue }
-                guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { continue }
-                host.cacheDisplay(in: host.bounds, to: bitmap)
-                try? bitmap.representation(using: .png, properties: [:])?.write(to: picture)
+                window.makeKeyAndOrderFront(nil)
+                let other = MacDemoWindow(contentRect: NSRect(x: 0, y: 0, width: 80, height: 60), styleMask: [.titled])
+                if !scene.inFront { other.makeKeyAndOrderFront(nil) }
+                live(for: scene.settles)
+                let name = "\(scene.rawValue)-\(suffix)"
+                let onScreen = photograph(window, to: folder.appendingPathComponent("\(name).png"))
+                print("MAC_SCENE \(name) app=\(NSApp.isActive) key=\(window.isKeyWindow) photographed=\(onScreen)")
+                draw(host, to: folder.appendingPathComponent(onScreen ? "\(name)-drawn.png" : "\(name).png"))
+                other.orderOut(nil)
+                window.orderOut(nil)
             }
         }
     }

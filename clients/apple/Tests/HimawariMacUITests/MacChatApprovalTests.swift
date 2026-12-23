@@ -55,7 +55,7 @@ private struct MacScreen {
         _ = NSApplication.shared.setActivationPolicy(.accessory)
         let host = NSHostingView(rootView: view)
         host.frame = NSRect(origin: .zero, size: host.fittingSize)
-        let window = MacDemoWindow(contentRect: host.frame, styleMask: [.titled], inFront: true)
+        let window = MacDemoWindow(contentRect: host.frame, styleMask: [.titled])
         window.contentView = host
         window.orderFrontRegardless()
         window.makeKey()
