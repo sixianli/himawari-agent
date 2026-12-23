@@ -115,12 +115,13 @@ struct BrowserLiveView: View {
         } label: {
             Icon(.working, size: DesignTokens.IconSize.listRow)
                 .foregroundStyle(Color.hmText)
-                .frame(width: DesignTokens.IconSize.listRow, height: DesignTokens.IconSize.listRow)
+                .frame(width: DesignTokens.Size.minTapTarget, height: DesignTokens.Size.minTapTarget)
+                .contentShape(Circle())
         }
         .menuIndicator(.hidden)
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
-        .controlSize(.large)
+        .menuStyle(.button)
+        .buttonStyle(.pressable)
+        .glassEffect(.regular.interactive(), in: Circle())
         .disabled(model.phase != .live || model.sight?.phase == .idle)
         .accessibilityLabel(Text(L.text("browser.live.more")))
         .accessibilityIdentifier("browser.live.more")

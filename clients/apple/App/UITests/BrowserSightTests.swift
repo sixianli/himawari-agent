@@ -63,6 +63,9 @@ final class BrowserSightTests: XCTestCase {
         let app = DemoApp.launch("next-22-browser-working")
         let more = app.buttons["browser.live.more"].firstMatch
         XCTAssertTrue(app.descendants(matching: .any)["browser.live.page"].firstMatch.waitForExistence(timeout: 10), "没有网页画面")
+        let close = app.buttons["browser.live.close"].firstMatch
+        XCTAssertEqual(more.frame.height, close.frame.height, accuracy: 1, "左右两个圆按钮不一样大")
+        XCTAssertEqual(more.frame.midY, close.frame.midY, accuracy: 1, "左右两个圆按钮不在一条线上")
         more.tap()
         XCTAssertTrue(app.buttons["重新打开"].waitForExistence(timeout: 5), "菜单里没有重新打开")
         app.buttons["换成电脑版"].tap()
