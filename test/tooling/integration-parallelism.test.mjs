@@ -139,18 +139,33 @@ describe("bounded integration scheduling", () => {
     ).toBe(expected);
   });
 
-  it("keeps serial projects and projects without a budget at one worker", async () => {
+  it.each([
+    ["GitHub's free Linux machine", 4, 16, 3],
+    ["an 8 GB Mac", 8, 8, 4],
+    ["a small container", 4, 2, 1],
+    ["a machine with one CPU", 1, 8, 1],
+  ])(
+    "leaves one CPU free and uses the rest that memory allows for the other projects on %s",
+    async (_name, availableCpus, gib, expected) => {
+      const { testWorkerCount } = await import("../../scripts/ci/test-concurrency.mjs");
+      expect(
+        testWorkerCount({ fileParallelism: true }, { availableCpus, memoryBytes: gib * 1024 ** 3 }),
+      ).toBe(expected);
+    },
+  );
+
+  it("keeps serial projects at one worker", async () => {
     const { testWorkerCount } = await import("../../scripts/ci/test-concurrency.mjs");
     expect(testWorkerCount({ fileParallelism: false, workerLimits })).toBe(1);
-    expect(testWorkerCount({ fileParallelism: true })).toBe(1);
+    expect(testWorkerCount({ fileParallelism: false })).toBe(1);
   });
 
   it.each([
-    ["GitHub's free Linux machine", 4, 16, 4],
+    ["GitHub's free Linux machine", 4, 16, 3],
     ["an 8 GB Mac", 8, 8, 4],
     ["a small container", 4, 2, 1],
   ])(
-    "gives the tooling tests every CPU that memory allows on %s",
+    "gives the tooling tests every CPU but one that memory allows on %s",
     async (_name, availableCpus, gib, expected) => {
       const { testWorkerCount } = await import("../../scripts/ci/test-concurrency.mjs");
       expect(

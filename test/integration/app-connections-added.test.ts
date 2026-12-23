@@ -3,12 +3,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createProactiveSeal } from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   APP_CONNECTIONS_CALLBACK_PATH,
   APP_CONNECTIONS_CLIENT_METADATA_PATH,
@@ -56,8 +52,7 @@ describe("[CONN-ADD-2] the owner adds any remote MCP app by its address", () => 
   ) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-added-apps-"));
     directories.push(stateRoot);
-    const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

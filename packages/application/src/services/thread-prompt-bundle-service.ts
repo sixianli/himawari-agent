@@ -21,8 +21,8 @@ import type {
   ThreadPromptBundleStorePort,
 } from "../ports/thread-prompt-bundles.js";
 import { canonicalAuthorizationSnapshot } from "./action-intent-snapshot.js";
-import type { RecordTraceInput } from "./session-trace-recorder.js";
 import { classificationRank } from "./model-visibility.js";
+import type { RecordTraceInput } from "./session-trace-recorder.js";
 
 export const LEGACY_REDACTION_RULESET = 1;
 export const MINIMUM_THREAD_RULESET = EGRESS_RULESET_FIRST_KEEPS_IDENTIFIERS;
@@ -185,7 +185,7 @@ export class ThreadPromptBundleService implements RuntimePromptBundlePort {
       const pinned = await this.#dependencies.store.get({ ...scope, generation: pin.generation });
       if (!pinned) throw new Error("RUNTIME_PROMPT_BUNDLE_MISSING");
       const opened = await this.#open(pinned);
-      if (!this.#toolsAvailable(opened, input.identity))
+      if (request.continuationRef === undefined && !this.#toolsAvailable(opened, input.identity))
         throw new Error("RUNTIME_PROMPT_BUNDLE_TOOL_MISSING");
       return opened;
     }

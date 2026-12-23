@@ -497,14 +497,37 @@ function attachmentFilename(name: string): string {
 
 const MEDIA_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/iu;
 
+export interface MailOrigin {
+  readonly name: string;
+  readonly address: string;
+  readonly replyTo: string | null;
+  readonly date: string;
+  readonly messageId: string;
+}
+
+function originHeaders(origin: MailOrigin): readonly string[] {
+  return [
+    `From: ${/^[A-Za-z0-9 ]+$/u.test(origin.name) ? origin.name : encodeHeaderValue(origin.name)} <${origin.address}>`,
+    ...(origin.replyTo === null ? [] : [`Reply-To: ${origin.replyTo}`]),
+    `Date: ${new Date(origin.date).toUTCString().replace(/GMT$/u, "+0000")}`,
+    `Message-ID: ${origin.messageId}`,
+  ];
+}
+
 export function buildMailMime(
   mail: Pick<ProactiveMailOutgoing, "to" | "cc" | "subject" | "body" | "attachments">,
   reply: { readonly inReplyTo: string; readonly references: string } | null,
+  origin: MailOrigin | null = null,
 ): string {
-  for (const address of [...mail.to, ...mail.cc])
+  for (const address of [
+    ...mail.to,
+    ...mail.cc,
+    ...(origin ? [origin.address, origin.replyTo ?? origin.address] : []),
+  ])
     if (!isMailAddress(address)) throw new GoogleRequestError("address", 0);
   if (mail.to.length === 0 || /[\r\n]/u.test(mail.subject)) throw new GoogleRequestError("mail", 0);
   const headers = [
+    ...(origin ? originHeaders(origin) : []),
     `To: ${mail.to.join(", ")}`,
     ...(mail.cc.length > 0 ? [`Cc: ${mail.cc.join(", ")}`] : []),
     `Subject: ${encodeHeaderValue(mail.subject)}`,
