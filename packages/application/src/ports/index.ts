@@ -68,6 +68,7 @@ export * from "./persistence.js";
 export * from "./proactive-checks.js";
 export * from "./proactive-sources.js";
 export * from "./projects.js";
+export * from "./purchase-check.js";
 export * from "./real-eval.js";
 export * from "./recent-authentication.js";
 export * from "./review-prereview.js";

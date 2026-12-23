@@ -4,6 +4,7 @@ export const JUDGMENT_KINDS = Object.freeze([
   "browserSubmission",
   "outboundContent",
   "importDuplicate",
+  "purchase",
 ] as const);
 export type JudgmentKind = (typeof JUDGMENT_KINDS)[number];
 

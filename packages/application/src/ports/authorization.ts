@@ -222,6 +222,15 @@ export interface ApprovalCard {
   readonly decline: string;
 }
 
+export interface ApprovalPurchase {
+  readonly site: string;
+  readonly page: string;
+  readonly shop: string;
+  readonly items: readonly { readonly what: string; readonly quote: string }[];
+  readonly total: string;
+  readonly paidWith: string;
+}
+
 export interface ApprovalDisplay {
   readonly displayTitle: string | null;
   readonly bodyPreview: string | null;
