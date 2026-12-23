@@ -30,7 +30,7 @@ public enum BrowserSightDemo {
     @MainActor
     private static func drawn(_ words: String, _ size: BrowserLiveSize) -> Data {
         let view = Text(words)
-            .hmType(DesignTokens.DeviceSheet.pairingNumber)
+            .hmType(DesignTokens.TypeScale.pairingNumber)
             .foregroundStyle(Color.hmText)
             .frame(width: CGFloat(size.maxWidth / pixelsPerPoint), height: CGFloat(size.maxHeight / pixelsPerPoint))
             .background(Color.hmSurface)
