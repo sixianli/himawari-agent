@@ -140,14 +140,42 @@ jobs:
           retention-days: 7
           overwrite: true
           if-no-files-found: ignore
+  claimed:
+    name: main-iphone/claimed
+    needs: [plan, build, parts]
+    if: ${{ !cancelled() && (needs.build.result == 'failure' || needs.parts.result == 'failure') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      by: ${{ steps.claim.outputs.by }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 红的原因已经有人查清、用 Incident-run 认领了这次运行，就不再占 Mac 重跑和定位
+        id: claim
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROUND_STARTED_AT: ${{ needs.plan.outputs.started }}
+        run: node scripts/ci/main-iphone-claim.mjs
   rerun:
     name: main-iphone/rerun
-    needs: [plan, build, parts]
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.parts.result == 'failure' }}
+    needs: [plan, build, parts, claimed]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.parts.result == 'failure' && needs.claimed.outputs.by == '' }}
     runs-on: macos-26
     timeout-minutes: 175
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       still: ${{ steps.still.outputs.units }}
+      claimed: ${{ steps.claim.outputs.by }}
     env:
       PLAN: ${{ needs.plan.outputs.plan }}
     steps:
@@ -187,6 +215,13 @@ jobs:
         id: still
         if: ${{ failure() }}
         run: node scripts/ci/main-iphone.mjs still-red "$RUNNER_TEMP/suite/results.json"
+      - name: 重跑这段时间里有人认领了这次运行，就不再定位
+        id: claim
+        if: ${{ failure() && steps.still.outputs.units != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROUND_STARTED_AT: ${{ needs.plan.outputs.started }}
+        run: node scripts/ci/main-iphone-claim.mjs
       - name: 保存每条测试的结果
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -207,8 +242,8 @@ jobs:
           if-no-files-found: ignore
   locate:
     name: main-iphone/locate
-    needs: [plan, build, rerun]
-    if: ${{ !cancelled() && (needs.build.result == 'failure' || needs.rerun.result == 'failure' && needs.rerun.outputs.still != '') }}
+    needs: [plan, build, claimed, rerun]
+    if: ${{ !cancelled() && needs.claimed.outputs.by == '' && needs.rerun.outputs.claimed == '' && (needs.build.result == 'failure' || needs.rerun.result == 'failure' && needs.rerun.outputs.still != '') }}
     runs-on: macos-26
     timeout-minutes: 300
     env:
@@ -253,7 +288,7 @@ jobs:
           if-no-files-found: ignore
   verdict:
     name: main-iphone/verdict
-    needs: [plan, build, parts, rerun, locate]
+    needs: [plan, build, parts, claimed, rerun, locate]
     if: ${{ always() && needs.plan.result == 'success' && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
@@ -290,12 +325,13 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           ROUND_STARTED_AT: ${{ needs.plan.outputs.started }}
+          CLAIMED: ${{ needs.claimed.outputs.by || needs.rerun.outputs.claimed }}
         run: |
           mkdir -p "$RUNNER_TEMP/results"
           node scripts/ci/main-iphone-settle.mjs "$RUNNER_TEMP/results"
   next:
     name: main-iphone/next
-    needs: [start, plan, build, parts, rerun, locate, verdict]
+    needs: [start, plan, build, parts, claimed, rerun, locate, verdict]
     if: ${{ always() && github.ref == 'refs/heads/main' && needs.start.outputs.go != 'false' && needs.verdict.outputs.waiting != 'true' && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
