@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -37,8 +37,12 @@ afterEach(() => {
   for (const dir of temporaries.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-const git = (cwd, args) =>
-  execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, ...identity } }).trim();
+const git = (cwd, args, env = {}) =>
+  execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, ...identity, ...env },
+  }).trim();
 
 function write(dir, files) {
   for (const [file, text] of Object.entries(files)) {
@@ -205,8 +209,26 @@ class FakeGithub {
     const refused = this.refusals?.get(number);
     if (refused) return { merged: false, ...refused };
     git(this.scratch, ["fetch", "--quiet", "origin", "main", `refs/pull/${number}/head`]);
-    git(this.scratch, ["checkout", "--quiet", "-B", "merge-work", "origin/main"]);
-    git(this.scratch, ["merge", "--quiet", "--no-ff", "-m", `Merge pull request #${number}`, sha]);
+    const main = git(this.scratch, ["rev-parse", "origin/main"]);
+    const base = git(this.scratch, ["merge-base", main, sha]);
+    const merged = spawnSync(
+      "git",
+      ["merge-tree", "--write-tree", "--name-only", `--merge-base=${base}`, main, sha],
+      { cwd: this.scratch, encoding: "utf8" },
+    );
+    if (merged.status !== 0)
+      return { merged: false, status: 405, message: "Pull Request has merge conflicts" };
+    const commit = git(this.scratch, [
+      "commit-tree",
+      merged.stdout.split("\n")[0],
+      "-p",
+      main,
+      "-p",
+      sha,
+      "-m",
+      `Merge pull request #${number}`,
+    ]);
+    git(this.scratch, ["checkout", "--quiet", "-B", "merge-work", commit]);
     if (this.mergeTamper === number) {
       write(this.scratch, { "tamper.txt": "x\n" });
       git(this.scratch, ["add", "-A"]);
@@ -590,6 +612,22 @@ describe("合并队列 [ADR-0268]", () => {
     expect(commentsFor(env.fake, 1)).toHaveLength(1);
   });
 
+  it("[I-261222-yuqu] 提醒评论不含会触发评测保护的口令：12-21 队列一次发 12 条提醒，每条都多排了一个 eval-integrity 作业", async () => {
+    const workflow = parse(
+      readFileSync(path.join(repositoryRoot, ".github/workflows/eval-integrity.yml"), "utf8"),
+    );
+    const trigger = /contains\(github\.event\.comment\.body, '([^']+)'\)/u.exec(
+      workflow.jobs.check.if,
+    )[1];
+    const env = setup();
+    env.fake.addPr(1, { "c.txt": "c\n" }, { apple: "failure" });
+    env.fake.addPr(2, { "test/a.txt": "a\n" }, { label: false });
+    await step(env);
+    const comments = [1, 2].flatMap((number) => commentsFor(env.fake, number));
+    expect(comments.length).toBeGreaterThan(0);
+    for (const comment of comments) expect(comment).not.toContain(trigger);
+  });
+
   describe("[I-261205-2tn3] 草稿那一轮的结果不算数：同一提交上有更新的一轮还没跑完时，队列只等，不说失败，也不合并", () => {
     const [draftRound, readyRound] = [50911633054, 50911714627];
     const records = (sha, { ready, checks = [], apple = "completed" }) => ({
@@ -872,6 +910,81 @@ describe("合并队列 [ADR-0268]", () => {
     const state = await step(env);
     expect(state.candidate.prs.map((pr) => pr.number)).toEqual([1, 3]);
     expect(commentsFor(env.fake, 2)[0]).toContain("冲突");
+  });
+
+  describe("[ADR-0373] 候选和 GitHub 用同一种合法：两边有几个共同起点时只从其中一个算", () => {
+    const at = (minute) => {
+      const date = `2026-11-14T00:${String(minute).padStart(2, "0")}:00Z`;
+      return { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date };
+    };
+    function crissCross() {
+      const env = setup();
+      const { scratch, fake } = env;
+      const commit = (files, message, minute) => {
+        write(scratch, files);
+        git(scratch, ["add", "-A"]);
+        git(scratch, ["commit", "--quiet", "-m", message], at(minute));
+        return git(scratch, ["rev-parse", "HEAD"]);
+      };
+      git(scratch, ["checkout", "--quiet", "-B", "first", "origin/main"]);
+      const shared = commit({ "docs/shared.md": "第一版\n" }, "first: shared", 1);
+      git(scratch, ["checkout", "--quiet", "-B", "main", "origin/main"]);
+      const mainBefore = commit({ "m.txt": "m\n" }, "main", 2);
+      git(scratch, ["checkout", "--quiet", "-B", "second", mainBefore]);
+      git(scratch, ["merge", "--quiet", "-m", "second takes first", shared], at(3));
+      git(scratch, ["checkout", "--quiet", "first"]);
+      git(scratch, ["merge", "--quiet", "-m", "first takes main", mainBefore], at(4));
+      commit({ "docs/shared.md": "第二版\n" }, "first: revised", 5);
+      git(scratch, ["push", "--quiet", "origin", "first:main"]);
+      const head = fake.addPr(7, { "seven.txt": "7\n" }, { from: "second" });
+      return { ...env, head };
+    }
+
+    it("真实那次（PR 1577，1568 合入后）：本机的 git 合得干净、GitHub 说冲突的 PR 当场移出，说清是哪个文件，不白跑一个候选", async () => {
+      const { scratch, origin, fake, repo, head } = crissCross();
+      git(scratch, ["fetch", "--quiet", "origin", "main"]);
+      expect(
+        git(scratch, ["merge-base", "--all", "origin/main", head]).split("\n").length,
+      ).toBeGreaterThan(1);
+      expect(git(scratch, ["merge-tree", "--write-tree", "origin/main", head])).toMatch(
+        /^[0-9a-f]{40}$/u,
+      );
+      const state = await step({ fake, repo, origin });
+      expect(state.candidate).toBeNull();
+      expect(fake.calls.filter((c) => c[0] === "dispatch")).toEqual([]);
+      const [comment] = commentsFor(fake, 7);
+      expect(comment).toContain("docs/shared.md");
+      expect(comment).toContain("把最新 main 合进来");
+    });
+
+    it("反向：它把最新 main 合进来以后只剩一个共同起点，照常进候选并合入，main 和测过的一样", async () => {
+      const { scratch, origin, fake, repo, head } = crissCross();
+      git(scratch, ["fetch", "--quiet", "origin", "main"]);
+      git(scratch, ["checkout", "--quiet", "-B", "second", head]);
+      git(scratch, ["merge", "--quiet", "-m", "take main", "origin/main"], at(6));
+      fake.addPr(7, { "seven.txt": "7 改\n" }, { from: "second" });
+      const state = await step({ fake, repo, origin });
+      expect(state.candidate.prs.map((pr) => pr.number)).toEqual([7]);
+      fake.finish("success");
+      const after = await step({ fake, repo, origin });
+      expect(after.stopped).toBeNull();
+      expect(git(origin, ["rev-parse", "refs/heads/main^{tree}"])).toBe(
+        state.candidate.prs[0].tree,
+      );
+    });
+
+    it("还在等 Mac 的 PR 一和 main 冲突就说，不等三小时的检查跑完；没冲突的继续等，不打扰", async () => {
+      const env = setup();
+      env.fake.addPr(1, { "a.txt": "one\n" });
+      env.fake.addPr(2, { "a.txt": "two\n" }, { apple: "pending" });
+      env.fake.addPr(3, { "c.txt": "c\n" }, { apple: "pending" });
+      await step(env);
+      env.fake.finish("success");
+      await step(env);
+      expect(commentsFor(env.fake, 2)[0]).toContain("它和 main 有冲突。和它有冲突的文件：a.txt");
+      expect(commentsFor(env.fake, 3)).toEqual([]);
+      expect(env.fake.prs.get(3).labels.map((label) => label.name)).toEqual([queueLabel]);
+    });
   });
 
   it("候选还在跑时 main 被别的方式改了：取消候选的 CI、丢掉候选，在新 main 上重建", async () => {
