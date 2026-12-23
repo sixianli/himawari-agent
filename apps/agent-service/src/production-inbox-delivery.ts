@@ -525,7 +525,10 @@ export class ProductionInboxDelivery implements InboxDelivery {
       if (status === "completed" || cutOff)
         await subthreads.afterRun({ threadId: subthread.threadId, runId, cutOff });
     }
-    await subthreads.settleProjectRuns((runId) => this.#answer(runId as RunId));
+  }
+
+  async settleProjects(): Promise<void> {
+    await this.#options.subthreads?.settleProjectRuns((runId) => this.#answer(runId as RunId));
   }
 
   async #answer(runId: RunId): Promise<string | undefined> {

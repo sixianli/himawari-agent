@@ -5,7 +5,6 @@ import { parse } from "yaml";
 import {
   applyDecision,
   decide,
-  jobsWithoutMachine,
   MAX_ATTEMPTS,
   SUITE_WORKFLOW,
   scan,
@@ -26,6 +25,7 @@ function fake({
   siblings = [],
   pull = { state: "open", draft: false, head: { sha: SHA } },
   runs = [],
+  branches = { br: SHA },
 } = {}) {
   const calls = [];
   const api = async (method, endpoint) => {
@@ -34,6 +34,12 @@ function fake({
     if (endpoint.includes("/annotations"))
       return notes[endpoint.match(/check-runs\/(\d+)\//u)[1]] ?? [];
     if (endpoint.includes("/pulls/")) return pull;
+    if (endpoint.includes("/git/matching-refs/heads/")) {
+      const prefix = decodeURIComponent(endpoint.split("/heads/")[1]);
+      return Object.entries(branches)
+        .filter(([name]) => name.startsWith(prefix))
+        .map(([name, sha]) => ({ ref: `refs/heads/${name}`, object: { sha } }));
+    }
     if (endpoint.includes("/workflows/") && endpoint.includes("status=completed"))
       return { workflow_runs: runs };
     if (endpoint.includes("/workflows/")) return { workflow_runs: siblings };
@@ -127,43 +133,6 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
     );
   });
 
-  it("合并后整套测试：一台 Mac 跑出红的、另一台没分到机器，只重排没分到的那台和它后面的，不重跑已经有结果的", async () => {
-    const push = run({ event: "push", conclusion: "failure", head_branch: "main" });
-    const jobs = [
-      { id: 1, name: "main-iphone/rerun", conclusion: "cancelled" },
-      { id: 2, name: "main-iphone/part 1", conclusion: "failure" },
-      { id: 3, name: "main-iphone/part 2", conclusion: "cancelled" },
-      { id: 4, name: "main-iphone/verdict", conclusion: "success" },
-    ];
-    const lost = [{ message: NOT_ACQUIRED }];
-    const mixed = fake({ jobs, notes: { 1: lost, 3: lost } });
-    const decision = await decide({
-      repo: "o/r",
-      workflow: SUITE_WORKFLOW,
-      run: push,
-      api: mixed.api,
-    });
-    expect(decision).toEqual({ action: "rerun-job", job: 3, run: 7, attempt: 1 });
-    await applyDecision({ repo: "o/r", run: push, decision, api: mixed.api });
-    expect(mixed.calls.at(-1)).toBe("POST repos/o/r/actions/jobs/3/rerun");
-    expect(await jobsWithoutMachine({ repo: "o/r", runId: 7, api: mixed.api })).toMatchObject([
-      { name: "main-iphone/rerun" },
-      { name: "main-iphone/part 2" },
-    ]);
-
-    const onlyRed = fake({ jobs: jobs.filter((job) => job.id === 2 || job.id === 4) });
-    expect(
-      await decide({ repo: "o/r", workflow: SUITE_WORKFLOW, run: push, api: onlyRed.api }),
-    ).toEqual({ action: "none", why: "not-a-capacity-cancel" });
-    const brokenVerdict = fake({
-      jobs: [...jobs.slice(0, 3), { id: 4, name: "main-iphone/verdict", conclusion: "failure" }],
-      notes: { 1: lost, 3: lost },
-    });
-    expect(
-      await decide({ repo: "o/r", workflow: SUITE_WORKFLOW, run: push, api: brokenVerdict.api }),
-    ).toEqual({ action: "none", why: "not-a-capacity-cancel" });
-  });
-
   it("已经有更新的一轮、PR 关了、转草稿、或提交变了：不重跑", async () => {
     const check = async (setup, why) => {
       const { api } = fake(setup);
@@ -217,6 +186,24 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
         api,
       }),
     ).toEqual({ action: "none", why: "attempts-exhausted" });
+  });
+
+  it("分支上手动开的截图没分到 Mac：分支没动就重跑，分支有了新提交或已经删掉就不重跑（12-23 运行 51249047847、51255322272 放回来拍的是旧提交，和 PR 抢 Mac）", async () => {
+    const screens = run({ event: "workflow_dispatch", pull_requests: [] });
+    const answer = (branches, extra = {}) =>
+      decide({
+        repo: "o/r",
+        workflow: "apple-screens.yml",
+        run: { ...screens, ...extra },
+        api: fake({ branches }).api,
+      });
+    const moved = "b".repeat(40);
+    expect(await answer({ br: SHA, "br-2": moved })).toMatchObject({ action: "rerun" });
+    expect(await answer({ br: moved })).toEqual({ action: "none", why: "branch-moved" });
+    expect(await answer({ "br-2": SHA })).toEqual({ action: "none", why: "branch-moved" });
+    expect(await answer({ main: moved }, { head_branch: "main" })).toMatchObject({
+      action: "rerun",
+    });
   });
 
   it("准点触发的那晚没分到 Mac：后来手动跑的一次不算更新的一轮，照样补；下一晚的才算", async () => {
@@ -327,13 +314,13 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
     expect(workflow.permissions.actions).toBe("write");
   });
 
-  it("每个要用 Mac 的工作流都在看着的名单里，新加一个漏登记就红（I-261209-l9v2 第 4 次）", () => {
+  it("每个要用 Mac 的工作流都在看着的名单里，新加一个漏登记就红（I-261209-l9v2 第 4 次）；整套测试不用重跑，它把没分到机器的那份放回去", () => {
     const directory = path.join(repositoryRoot, ".github/workflows");
     const usesMac = (file) =>
       Object.values(parse(readFileSync(path.join(directory, file), "utf8")).jobs).some((job) =>
         [job["runs-on"]].flat().includes(macRunnerLabel),
       );
-    expect([...WATCHED_WORKFLOWS].sort()).toEqual(
+    expect([...WATCHED_WORKFLOWS, SUITE_WORKFLOW].sort()).toEqual(
       readdirSync(directory)
         .filter((file) => file.endsWith(".yml") && usesMac(file))
         .sort(),

@@ -92,7 +92,7 @@ export function runArchiveTool(
     throw new Error(`ARTIFACT_ARCHIVE_FAILED:${command.error?.message ?? command.stderr}`);
 }
 
-export async function sourceTreeDigest(root) {
+async function buildInputs(root) {
   const files = execFileSync(
     "git",
     ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
@@ -110,7 +110,7 @@ export async function sourceTreeDigest(root) {
     "scripts/package-node-runtime.mjs",
     "scripts/generate-artifact-manifest.mjs",
   ]);
-  const inputs = [
+  return [
     ...new Set([
       ...imports,
       "scripts/ci/artifact-archive.py",
@@ -124,6 +124,20 @@ export async function sourceTreeDigest(root) {
       ),
     ]),
   ].sort();
+}
+
+export async function executableBuildInputs(root) {
+  const modes = await Promise.all(
+    (await buildInputs(root)).map(async (filename) => ({
+      filename,
+      mode: (await lstat(path.join(root, filename))).mode,
+    })),
+  );
+  return modes.filter(({ mode }) => mode & 0o111).map(({ filename }) => filename);
+}
+
+export async function sourceTreeDigest(root) {
+  const inputs = await buildInputs(root);
   if (!inputs.length) throw new Error("ARTIFACT_BUILD_INPUTS_EMPTY");
   const records = [];
   for (const filename of inputs) {

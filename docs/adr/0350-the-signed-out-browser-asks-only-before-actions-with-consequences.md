@@ -6,14 +6,13 @@ approved_version: "713213450b3a"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrVWFQ9UrwWFx8x7yc1UUegu"
 approved_at: "2026-12-17T12:36:24Z"
 approved_choice: "同意（版本 713213450b3a）"
-implementation: implemented
 supersedes: ""
 superseded_by: ""
-amended_by: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md"
+amended_by: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0376-every-job-can-use-a-computer-that-goes-online-and-holds-nothing-private.md"
 amends: "docs/adr/0298-where-tools-run.md"
 date: "2026-12-17"
 covers: "apps/agent-service/src/production-browser-tools.ts, apps/agent-service/src/production-tool-actions.ts, packages/runtime-sandbox/computer-image/himawari-browser.mjs, packages/prompt-catalog/src/tools.ts"
-verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
+verified_at: "7f43756643b7fb3a5f6a0d4c9ca1ff3cb5039ce0"
 ---
 
 # ADR 0350：不登录的公开浏览器只在有后果的动作前问你，打字、点按钮不再一步一问
@@ -106,6 +105,7 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 ## 后果
 
 - 2026-12-22 起，[ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md#spend-send-delete) 决定 7 把两处收紧，以那里为准：第 1 条里“下单付款、发帖留言、注册账号”这类一步，没读过外来网页时也问；第 5 条里主人浏览器给过“这次任务 / 几天 / 一直”的网站，这类一步仍每次问。
+- 2026-12-22 起，[ADR 0376](0376-every-job-can-use-a-computer-that-goes-online-and-holds-nothing-private.md#decision) 决定 3、7 在这些动作前面多加一道检查：模型自己拼的网址和要填进网页的字，先看有没有这件活用不着的、关于你的内容，有就退回去重写。你说过的、搜索结果和看过的网页里原样出现的网址照旧直接打开。把文件交给网页一律先问，见 [ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md#spend-send-delete) 决定 7。
 - 你说“在某网站搜一下”时，公开浏览器从打开、输入到点搜索按钮一路不弹卡，每一步也少了 10 秒的等一等窗口。
 - 网页里藏着让 Himawari 往外填你资料的指令时，那一步不是你明说的，仍会弹卡问你。
 - 公开浏览器的页面能正常加载第三方的脚本和图片，跳到验证页时看到的是验证页，而不是“网站不允许”的报错。

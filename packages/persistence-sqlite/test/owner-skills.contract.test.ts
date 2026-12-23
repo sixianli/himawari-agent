@@ -4,13 +4,9 @@ import path from "node:path";
 import type { OwnerSkill, OwnerSkillStorePort } from "@himawari-agent/application";
 import { afterEach, describe, expect, it } from "vitest";
 
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  schemaCatalog,
-} from "../src/index.ts";
+import { openQualifiedDatabase, schemaCatalog } from "../src/index.ts";
 import { SqliteOwnerSkillOperations } from "../src/sqlite-owner-skill-operations.ts";
+import { copyMigratedDatabase } from "./support/migrated-database.ts";
 
 const OWNER = "owner-skills";
 const AGENT = "agent-skills";
@@ -28,8 +24,9 @@ afterEach(async () => {
 async function open() {
   const directory = await mkdtemp(path.join(tmpdir(), "himawari-owner-skills-"));
   directories.push(directory);
-  const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
+  const databasePath = path.join(directory, "product.sqlite");
+  await copyMigratedDatabase(databasePath);
+  const database = openQualifiedDatabase(databasePath);
   for (const [owner, agent] of [
     [OWNER, AGENT],
     ["owner-other", "agent-other"],

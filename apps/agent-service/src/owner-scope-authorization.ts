@@ -314,7 +314,6 @@ export class OwnerScopeAuthorization {
     if (handOver && (!Number.isSafeInteger(handOver.waitMs) || handOver.waitMs < 1))
       return denied("hand_over_wait_invalid");
     const askUntil = extras.askUntil;
-    const alwaysAsk = askUntil !== undefined || extras.alwaysAsk === true;
     if (
       askUntil !== undefined &&
       (Number.isNaN(Date.parse(askUntil)) || Date.parse(askUntil) <= Date.parse(now))
@@ -328,6 +327,7 @@ export class OwnerScopeAuthorization {
         : new Date(Date.parse(askUntil)).toISOString();
     const inputDigest = digest(invocation.arguments);
     const idWith = (prefix: string) => intentIdFor(invocation, extras.step, prefix);
+    const alwaysAsk = extras.alwaysAsk === true || askUntil !== undefined;
     let id = idWith(alwaysAsk ? ALWAYS_ASK_INTENT_PREFIX : APPROVAL_ALLOWANCE_INTENT_PREFIX);
     const externalSources = await this.#externalSources(invocation, source);
     const factCodes: PolicyFactCode[] = [RUN_SOURCE_FACT[source.sourceType]];
@@ -418,7 +418,7 @@ export class OwnerScopeAuthorization {
       externalSources,
       ...(handOver ? { display: handOverDisplay(extras.display, handOver), handOver: true } : {}),
       ...(!handOver && extras.display ? { display: extras.display } : {}),
-      ...(alwaysAsk ? { alwaysAsk: true } : {}),
+      ...(alwaysAsk ? { alwaysAsk } : {}),
     });
     if (extras.covers !== undefined) {
       if (permission.decision === "ALLOW")

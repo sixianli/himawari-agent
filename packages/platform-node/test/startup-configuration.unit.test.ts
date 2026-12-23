@@ -1728,6 +1728,9 @@ describe("每人一台电脑的配置", () => {
       navigationTimeoutMs: 60_000,
       actionTimeoutMs: 5_000,
       settleMs: 500,
+      slowAfterMs: 8_000,
+      reopenAfterMs: 20_000,
+      giveUpAfterMs: 30_000,
       handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
     };
     const raw = withComputers({ socketPath: "/run/computers.sock" });
@@ -1752,6 +1755,9 @@ describe("每人一台电脑的配置", () => {
         navigationTimeoutMs: 60_000,
         actionTimeoutMs: 5_000,
         settleMs: 500,
+        slowAfterMs: 8_000,
+        reopenAfterMs: 20_000,
+        giveUpAfterMs: 30_000,
         handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
         extra: 1,
       },
@@ -1777,6 +1783,9 @@ describe("每人一台电脑的配置", () => {
         stepImageQuality: 50,
         actionTimeoutMs: 5_000,
         settleMs: 500,
+        slowAfterMs: 8_000,
+        reopenAfterMs: 20_000,
+        giveUpAfterMs: 30_000,
         handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
       },
     ],
@@ -1790,6 +1799,9 @@ describe("每人一台电脑的配置", () => {
         navigationTimeoutMs: 60_000,
         actionTimeoutMs: 0,
         settleMs: 500,
+        slowAfterMs: 8_000,
+        reopenAfterMs: 20_000,
+        giveUpAfterMs: 30_000,
         handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
       },
     ],
@@ -2372,7 +2384,13 @@ it("[ADR-0257] reads the owner intent check settings and rejects values out of r
   expect(
     parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.ownerIntentCheck,
   ).toEqual(valid);
+  const onThisMachine = { ...valid, baseUrl: "http://127.0.0.1:4100/v1" };
+  raw["runPolicy"] = { ...policy, ownerIntentCheck: onThisMachine };
+  expect(
+    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.ownerIntentCheck,
+  ).toEqual(onThisMachine);
   for (const ownerIntentCheck of [
+    { ...valid, baseUrl: "https://elsewhere.example/v1" },
     { ...valid, minConfidence: 499 },
     { ...valid, timeoutMs: 100 },
     { ...valid, enabled: "yes" },
