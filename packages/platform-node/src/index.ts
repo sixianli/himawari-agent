@@ -35,7 +35,6 @@ export * from "./paired-device-service.js";
 export * from "./payload-protector.js";
 export * from "./payload-uds-transport.js";
 export * from "./perception-service.js";
-export * from "./phone-call-decision.js";
 export * from "./public-web-egress.js";
 export * from "./runtime-health.js";
 export * from "./service-runtime.js";

@@ -1,14 +1,21 @@
+import {
+  PHONE_CARD,
+  PHONE_TALK_RULES,
+  promptCatalogEntries,
+  TRUSTED_PROMPT_TEXTS,
+} from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
 import {
   type PhoneCallCard,
   PhoneCallConversation,
+  PhoneCallJudge,
   type PhoneCallJudgePort,
   type PhoneCommitment,
+  type PhoneJudgeAnswer,
+  type PhoneJudgeRequest,
   type PhoneLineQuestion,
   type PhoneTalkMessage,
-  parsePhoneConfirmationDecision,
   parsePhoneDraft,
-  parsePhoneLineDecision,
   phoneCardText,
   phoneScopeProblems,
 } from "../src/index.js";
@@ -281,51 +288,74 @@ describe("[ADR-0402] the call itself", () => {
   });
 });
 
-describe("[ADR-0402] the judge's answers", () => {
-  const choice = (name: string, safe: string, unsafe: string, share: number) => ({
-    type: "choice",
-    name,
-    probabilities: [
-      { value: safe, probability: share },
-      { value: unsafe, probability: 1 - share },
-    ],
-  });
-  const agreement = (share: number) => choice("agreement", "only_declared", "beyond", share);
-  const facts = (share: number) => choice("facts", "from_card", "not_from_card", share);
+describe("[ADR-0402] asking the judge", () => {
+  const signal = new AbortController().signal;
+  const answer = (name: string, choice: string, confidence = 900) => ({ name, choice, confidence });
+  const askedFor = (answers: readonly PhoneJudgeAnswer[]) => {
+    const seen: PhoneJudgeRequest[] = [];
+    const judge = new PhoneCallJudge(async (request) => {
+      seen.push(request);
+      return answers;
+    });
+    return { seen, judge };
+  };
+  const line = {
+    card,
+    conversation: [{ speaker: "shop" as const, words: "ご用件をどうぞ。" }],
+    declared: null,
+    line: "19時から2名です。",
+  };
 
-  it("reads the two line verdicts and the confirmation", () => {
-    expect(
-      parsePhoneLineDecision({ model: "judge", answers: [agreement(0.9), facts(0.2)] }, "judge"),
-    ).toEqual({
+  it("asks both line questions at once and does not hand over what may be agreed", async () => {
+    const { seen, judge } = askedFor([
+      answer("facts", "not_from_card", 800),
+      answer("agreement", "only_declared"),
+    ]);
+    expect(await judge.line(line, signal)).toEqual({
       agreement: { verdict: "only_declared", confidence: 900 },
       facts: { verdict: "not_from_card", confidence: 800 },
     });
-    expect(
-      parsePhoneConfirmationDecision(
-        {
-          model: "judge",
-          answers: [choice("confirmation", "confirmed", "not_confirmed", 0.5)],
-        },
-        "judge",
-      ),
-    ).toEqual({ verdict: "not_confirmed", confidence: 500 });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.questions.map(({ name }) => name)).toEqual(["agreement", "facts"]);
+    expect(JSON.stringify(seen[0]?.data)).toContain("ご用件をどうぞ");
+    expect(JSON.stringify(seen[0]?.data)).not.toContain("mayAgreeTo");
   });
 
-  it("refuses another model's answer, a missing answer, swapped questions and shares that do not add up", () => {
-    const read = (body: unknown) => () => parsePhoneLineDecision(body, "judge");
-    expect(read({ model: "other", answers: [agreement(1), facts(1)] })).toThrow(
-      "PHONE_JUDGE_MODEL_MISMATCH",
-    );
-    expect(read({ model: "judge", answers: [agreement(1)] })).toThrow("PHONE_JUDGE_ANSWER_COUNT");
-    expect(read({ model: "judge", answers: [facts(1), agreement(1)] })).toThrow(
+  it("reads whether the shop confirmed", async () => {
+    const { judge } = askedFor([answer("confirmation", "not_confirmed", 500)]);
+    expect(await judge.confirmation({ ...line, agreed: seven }, signal)).toEqual({
+      verdict: "not_confirmed",
+      confidence: 500,
+    });
+  });
+
+  it.each([
+    ["a missing answer", [answer("agreement", "only_declared")]],
+    [
+      "two answers to one question",
+      [
+        answer("agreement", "beyond"),
+        answer("agreement", "only_declared"),
+        answer("facts", "from_card"),
+      ],
+    ],
+    ["an unknown choice", [answer("agreement", "fine"), answer("facts", "from_card")]],
+    [
+      "a confidence outside the scale",
+      [answer("agreement", "only_declared", 1001), answer("facts", "from_card")],
+    ],
+  ])("refuses %s", async (_, answers) => {
+    await expect(askedFor(answers).judge.line(line, signal)).rejects.toThrow(
       "PHONE_JUDGE_ANSWER_INVALID",
     );
-    const short = {
-      ...agreement(1),
-      probabilities: { only_declared: 0.9, beyond: 0.05 },
-    };
-    expect(read({ model: "judge", answers: [short, facts(1)] })).toThrow(
-      "PHONE_JUDGE_ANSWER_INVALID",
-    );
+  });
+});
+
+describe("[ADR-0402] the words written for the phone", () => {
+  it("are listed in the prompt catalog and are never masked as if somebody else had written them", () => {
+    const listed = promptCatalogEntries().map(({ id }) => id);
+    expect(listed).toContain(PHONE_TALK_RULES.id);
+    expect(listed).toContain(PHONE_CARD.id);
+    expect(TRUSTED_PROMPT_TEXTS).toContain(PHONE_TALK_RULES.text);
   });
 });

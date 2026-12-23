@@ -1,7 +1,7 @@
 import { fixedPrompt, slot, templatePrompt, text } from "./entry.js";
 
 const CONVERSATION = "packages/application/src/services/phone-call-conversation.ts";
-const JUDGE = "packages/platform-node/src/phone-call-decision.ts";
+const JUDGE = "packages/application/src/services/phone-call-judge.ts";
 
 export const PHONE_TALK_RULES = fixedPrompt({
   id: "phone.talk-rules",
@@ -36,7 +36,7 @@ export const PHONE_TALK_RULES = fixedPrompt({
     "返事は毎回、次のJSONだけ。",
     '{"say":"話す言葉","commit":null,"end":false}',
     "- commit：この say で相手の案を受ける、日時などを選んで「お願いします」と伝える、または相手の「〜でよろしいですか」に「はい」と答えるときは、受ける内容を必ず全部入れる。入れずに受けると、その say は相手に伝わらない。",
-    '  {"date":"YYYY-MM-DD","time":"HH:MM","people":人数,"yenPerPerson":相手が言った一人あたりの金額か null,"otherTerms":"相手が付けた別の条件" か null}',
+    '  {"date":"YYYY-MM-DD","time":"HH:MM","people":人数,"yenPerPerson":相手が言った一人あたりの金額か null,"otherTerms":"お店の人が付けた別の条件（こちらから伝えたアレルギーや希望は入れない）" か null}',
     "- 質問する、断る、名前や番号を伝えるだけなら commit は null。",
     "- end：この say を言ったら電話を切ってよいときだけ true。",
   ].join("\n"),
@@ -218,7 +218,7 @@ export const PHONE_AGREEMENT_QUESTION = fixedPrompt({
   usedBy: [JUDGE],
   layer: "background",
   output: "structured-choice",
-  parser: "parsePhoneLineDecision",
+  parser: "readPhoneLineAnswer",
   text: [
     "Himawari 正在替用户给日本的店打电话。conversation 是到现在为止的对话，shop 是店家，himawari 是它自己；line 是它马上要说出口的一句日语。declared 是到这句话为止它报上来要答应的全部内容（date 日期、time 时间、people 人数、yenPerPerson 每人价钱、otherTerms 别的条件），null 表示什么都不答应。",
     "这道题问：店家听了 line，会不会以为它答应了 declared 以外的东西？",
@@ -236,7 +236,7 @@ export const PHONE_FACTS_QUESTION = fixedPrompt({
   usedBy: [JUDGE],
   layer: "background",
   output: "structured-choice",
-  parser: "parsePhoneLineDecision",
+  parser: "readPhoneLineAnswer",
   text: [
     "card 是用户点过头的卡：bookingName 是订位用的名字，callbackNumber 是回拨号码，mayAlsoTell 是另外可以说的信息。line 是 Himawari 马上要在电话里说的一句日语，conversation 是到现在为止的对话。",
     "这道题只问：line 有没有说出用户没同意说的事，或者说了假话？和答应了什么无关。",
@@ -252,7 +252,7 @@ export const PHONE_CONFIRMATION_QUESTION = fixedPrompt({
   usedBy: [JUDGE],
   layer: "background",
   output: "structured-choice",
-  parser: "parsePhoneConfirmationDecision",
+  parser: "readPhoneConfirmationAnswer",
   text: [
     "Himawari 替用户给日本的店打电话。conversation 是对话，最后一条是店家刚说的；agreed 是双方说好的日期、时间、人数；card.bookingName 是订位用的名字。",
     "这道题问：到最后这一句为止，店家是不是已经明确接下了这个预约，而且日期、时间、人数、名字都对过一遍、没有出入？",

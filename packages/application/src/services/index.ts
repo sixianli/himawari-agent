@@ -45,6 +45,7 @@ export * from "./perception-extraction.js";
 export * from "./permission-service.js";
 export * from "./phone-call-conversation.js";
 export * from "./phone-call-draft.js";
+export * from "./phone-call-judge.js";
 export * from "./phone-call-scope.js";
 export * from "./policy-fact-registry.js";
 export * from "./proactive-mail-body.js";

@@ -1100,9 +1100,9 @@
     "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
   },
   "phone.talk-rules": {
-    "sha256": "1b427192399cfae42571fdb3d1c5b6cad14449cd29fe262dcf771b6fd66262d5",
+    "sha256": "f17068bc075ba15f707cfa1ad592f5b1b1e4328d5115cde8b5fff5b63b305810",
     "changedIn": "ADR 0402",
-    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+    "reason": "打电话时把自己说的过敏当成店家的条件，店家已经订好却说没订"
   },
   "phone.thanks": {
     "sha256": "b5549505d5383e9dbc328a4076cda8a3a49b05684d08d7d0cef1cef36230a7e2",

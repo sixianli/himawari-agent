@@ -38,5 +38,5 @@
     "trials": 4,
     "budgetUsd": 1
   },
-  "judges": ["scripts/evals/phone-call-live.eval.ts"]
+  "judges": ["scripts/evals/phone-call-live.eval.ts", "scripts/evals/phone-claude.ts"]
 }

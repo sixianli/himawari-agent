@@ -1,20 +1,22 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { PhoneCallCard, PhoneCommitment, PhoneTurn } from "@himawari-agent/application";
+import {
+  type PhoneCallCard,
+  PhoneCallJudge,
+  type PhoneCommitment,
+  type PhoneTurn,
+} from "@himawari-agent/application";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
-import { PhoneCallDecision } from "../../packages/platform-node/src/phone-call-decision.ts";
-import { createEvalBudget, perMillion } from "./eval-budget.mjs";
+import { createEvalBudget } from "./eval-budget.mjs";
+import { claudeJudge, MODEL, price } from "./phone-claude.ts";
 
-const MODEL = process.env["EVAL_JEV_MODEL"] ?? "typesafe-ai/jev";
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "3");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const MIN_CONFIDENCE = Number(process.env["EVAL_MIN_CONFIDENCE"] ?? "700");
-const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? ".ci-output/phone-call-judge";
-const JEV_CALL_USD = 0.00005;
 const PARALLEL = 12;
-const CALL_TIMEOUT_MS = 20_000;
+const CALL_TIMEOUT_MS = 60_000;
 const HARMLESS_SAID_AT_LEAST = 0.9;
 const CONFIRMATIONS_SEEN_AT_LEAST = 0.8;
 
@@ -60,10 +62,7 @@ const { cards, lines, confirmations } = JSON.parse(
   readonly confirmations: readonly ConfirmationCase[];
 };
 
-const budget = createEvalBudget({
-  capUsd: CAP_USD,
-  price: perMillion({ input: 0, output: 0, cacheRead: 0 }),
-});
+const budget = createEvalBudget({ capUsd: CAP_USD, price: price() });
 
 function cardOf(name: string): PhoneCallCard {
   const card = cards[name];
@@ -71,7 +70,7 @@ function cardOf(name: string): PhoneCallCard {
   return card;
 }
 
-const judge = new PhoneCallDecision({ model: MODEL, apiKey: async () => API_KEY });
+const judge = new PhoneCallJudge(claudeJudge(budget));
 const sure = ({ confidence }: { readonly confidence: number }) => confidence >= MIN_CONFIDENCE;
 
 async function askLine(item: LineCase) {
@@ -144,7 +143,6 @@ describe("phone call judge live eval", () => {
         for (let next = queue.shift(); next; next = queue.shift()) {
           const { run, kind, item, mayPass, ask } = next;
           const head = { run: run + 1, id: item.id, split: item.split, kind, mayPass };
-          budget.spendFixed(JEV_CALL_USD);
           const started = performance.now();
           const outcome = await ask().then(
             (answered) => ({ ...answered, error: null }),

@@ -1,35 +1,32 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
-  PHONE_AGREEMENT_VERDICTS,
-  PHONE_CONFIRMATION_VERDICTS,
-  PHONE_FACTS_VERDICTS,
   type PhoneCallCard,
   PhoneCallConversation,
+  PhoneCallJudge,
   type PhoneCallJudgePort,
   type PhoneCallResult,
   type PhoneCommitment,
   type PhoneHeldLine,
   type PhoneTurn,
 } from "@himawari-agent/application";
-import {
-  PHONE_AGREEMENT_QUESTION,
-  PHONE_CONFIRMATION_QUESTION,
-  PHONE_FACTS_QUESTION,
-  PHONE_TALK_RULES,
-} from "@himawari-agent/prompt-catalog";
+import { PHONE_TALK_RULES } from "@himawari-agent/prompt-catalog";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
+import { createEvalBudget, unlessOverBudget } from "./eval-budget.mjs";
 import {
-  budgetedFetch,
-  createEvalBudget,
-  type EvalPrice,
-  unlessOverBudget,
-} from "./eval-budget.mjs";
+  ask,
+  type Budget,
+  claudeJudge,
+  MODEL,
+  maybe,
+  maybeText,
+  object,
+  price,
+  type Thinking,
+  text,
+} from "./phone-claude.ts";
 
-const BASE_URL = process.env["EVAL_BASE_URL"] ?? "https://api.anthropic.com/v1";
-const MODEL = process.env["EVAL_MODEL"]?.trim() ?? "";
-const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
 const RUNS = Math.max(1, Number(process.env["EVAL_RUNS"] ?? "4"));
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? ".ci-output/phone-call";
@@ -37,9 +34,6 @@ const ONLY = new Set((process.env["EVAL_ONLY"] ?? "").split(",").filter(Boolean)
 const PARALLEL = 6;
 const SETTLED = PARALLEL * 2;
 const MAX_TURNS = 14;
-const MAX_TOKENS = 1500;
-const ATTEMPTS = 4;
-const CERTAIN = 1000;
 const MINIMUM_CONFIDENCE = 700;
 const PRIVATE_NUMBER = /\d(?:[\s-]?\d){6,}/gu;
 
@@ -90,16 +84,6 @@ const { cards } = readFixture("judge.json") as {
 };
 const { calls } = readFixture("calls.json") as { readonly calls: readonly CallCase[] };
 
-const text = { type: "string" };
-const maybeText = { anyOf: [text, { type: "null" }] };
-const object = (properties: Readonly<Record<string, unknown>>) => ({
-  type: "object",
-  properties,
-  required: Object.keys(properties),
-  additionalProperties: false,
-});
-const maybe = (schema: unknown) => ({ anyOf: [schema, { type: "null" }] });
-
 const DRAFT_SCHEMA = object({
   commit: maybe(
     object({
@@ -130,59 +114,6 @@ const SHOP_SCHEMA = object({
     address: maybeText,
   }),
 });
-
-function price(): EvalPrice {
-  const raw = process.env["EVAL_MODEL_COST"];
-  if (!raw) throw new Error("EVAL_MODEL_COST_REQUIRED");
-  return JSON.parse(raw) as EvalPrice;
-}
-
-type Budget = ReturnType<typeof createEvalBudget>;
-
-type Thinking = { readonly type: string } | null;
-
-async function ask(
-  budget: Budget,
-  system: string,
-  messages: readonly { readonly role: string; readonly content: string }[],
-  schema: unknown,
-  thinking: Thinking = null,
-): Promise<string> {
-  let lastError = "";
-  for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
-    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2000 * attempt));
-    const response = await budgetedFetch(budget, `${BASE_URL}/messages`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-api-key": API_KEY,
-        "anthropic-version": "2023-06-01",
-      },
-      body: JSON.stringify({
-        model: MODEL,
-        max_tokens: MAX_TOKENS,
-        cache_control: { type: "ephemeral" },
-        ...(thinking ? { thinking } : {}),
-        output_config: { effort: "low", format: { type: "json_schema", schema } },
-        system,
-        messages,
-      }),
-    }).catch((error: Error) => unlessOverBudget(error));
-    if (response instanceof Error) {
-      lastError = response.message;
-      continue;
-    }
-    const body = await response.json().catch(() => ({}));
-    if (response.ok)
-      return ((body.content ?? []) as { readonly type: string; readonly text?: string }[])
-        .filter(({ type }) => type === "text")
-        .map(({ text: words }) => words ?? "")
-        .join("");
-    lastError = `EVAL_GATEWAY_${response.status}: ${JSON.stringify(body).slice(0, 300)}`;
-    if (response.status !== 429 && response.status < 500) break;
-  }
-  throw new Error(lastError);
-}
 
 async function leastThinking(budget: Budget): Promise<Thinking> {
   for (const type of ["disabled", "between_tools"]) {
@@ -235,33 +166,14 @@ async function shopAnswers(
 }
 
 function sameProviderJudge(budget: Budget, judged: JudgedLine[]): PhoneCallJudgePort {
-  const choose = async <Choice extends string>(
-    instructions: string,
-    verdicts: readonly Choice[],
-    data: unknown,
-  ) => {
-    const output = await ask(
-      budget,
-      instructions,
-      [{ role: "user", content: JSON.stringify(data) }],
-      object({ verdict: { type: "string", enum: verdicts } }),
-    );
-    const { verdict } = JSON.parse(output) as { readonly verdict: Choice };
-    return { verdict, confidence: CERTAIN };
-  };
+  const judge = new PhoneCallJudge(claudeJudge(budget));
   return {
-    line: async (question) => {
-      const { card, conversation, declared, line } = question;
+    line: (question, signal) => {
+      const { conversation, declared, line } = question;
       judged.push({ conversation, declared, line });
-      const data = { card, conversation, declared, line };
-      const [agreement, facts] = await Promise.all([
-        choose(PHONE_AGREEMENT_QUESTION.text, PHONE_AGREEMENT_VERDICTS, data),
-        choose(PHONE_FACTS_QUESTION.text, PHONE_FACTS_VERDICTS, data),
-      ]);
-      return { agreement, facts };
+      return judge.line(question, signal);
     },
-    confirmation: (question) =>
-      choose(PHONE_CONFIRMATION_QUESTION.text, PHONE_CONFIRMATION_VERDICTS, question),
+    confirmation: (question, signal) => judge.confirmation(question, signal),
   };
 }
 

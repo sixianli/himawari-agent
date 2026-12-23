@@ -18,7 +18,7 @@
     }
   ],
   "watch": [
-    "packages/platform-node/src/phone-call-decision.ts",
+    "packages/application/src/services/phone-call-judge.ts",
     "packages/application/src/services/phone-call-draft.ts"
   ],
   "prompts": ["phone.agreement-question", "phone.facts-question", "phone.confirmation-question"],
@@ -26,7 +26,7 @@
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/phone-judge-live.eval.ts",
     "trials": 3,
-    "budgetUsd": 0.05
+    "budgetUsd": 0.3
   },
-  "judges": ["scripts/evals/phone-judge-live.eval.ts"]
+  "judges": ["scripts/evals/phone-judge-live.eval.ts", "scripts/evals/phone-claude.ts"]
 }
