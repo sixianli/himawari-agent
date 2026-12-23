@@ -386,9 +386,16 @@ export class ProductionInboxDelivery implements InboxDelivery {
         reasonCode: "project_line_started",
         runId,
       };
-    const status = await this.#await(threadId, runId, contentRef, signal, false, true);
+    let last = runId;
+    let status = await this.#await(threadId, last, contentRef, signal, false, true);
+    while (status === "completed") {
+      const reporting = await this.#commandReport(threadId, last);
+      if (reporting === undefined) break;
+      last = reporting;
+      status = await this.#await(threadId, last, contentRef, signal, false, true);
+    }
     if (status === "awaiting_approval") {
-      await subthreads.awaitingApproval({ threadId, runId });
+      await subthreads.awaitingApproval({ threadId, runId: last });
       return {
         status: "handled",
         outcome: "awaiting_approval",
@@ -396,15 +403,27 @@ export class ProductionInboxDelivery implements InboxDelivery {
         runId,
       };
     }
-    const cutOff = status === "failed" && (await this.#cutOff(runId));
+    const cutOff = status === "failed" && (await this.#cutOff(last));
     if (status !== "completed" && !cutOff) return { status: "retry", reasonCode: `run_${status}` };
-    const ending = await subthreads.afterRun({ threadId, runId, cutOff });
+    const ending = await subthreads.afterRun({ threadId, runId: last, cutOff });
     return {
       status: "handled",
       outcome: ending === "settled" ? "delivered" : ending,
       reasonCode: cutOff ? "subthread_cut_off" : "subthread_ran",
       runId,
     };
+  }
+
+  async #commandReport(threadId: ThreadId, runId: RunId): Promise<RunId | undefined> {
+    const runs = await this.#options.threads.listRuns(
+      this.#options.ownerId as OwnerId,
+      this.#options.agentId as AgentId,
+      threadId,
+    );
+    const reporting = runs
+      .find((run) => run.runId === runId)
+      ?.backgroundCommands.find((command) => command.noticeRunId !== null)?.noticeRunId;
+    return reporting ? (reporting as RunId) : undefined;
   }
 
   async #joinProjectRun(

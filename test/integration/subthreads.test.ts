@@ -380,11 +380,11 @@ describe("subthreads opened by the main conversation", () => {
       if (!row) throw new Error("owner message missing");
       return { messageId: row.id, runId: createRunId(row.run_id) };
     };
-    const finish = async (threadId: string, runId: string) => {
+    const finish = async (threadId: string, runId: string, words = "好") => {
       const thread = await threads.read(OWNER_ID, AGENT_ID, threadId as never);
       const turn = query<{ id: string }>("SELECT id FROM turns WHERE run_id = ?", runId)[0];
       if (!thread || !turn) throw new Error("run state missing");
-      await write(`answer:${runId}`, "好");
+      await write(`answer:${runId}`, words);
       await commands.commitAssistantMessage({
         ownerId: OWNER_ID,
         agentId: AGENT_ID,
@@ -397,6 +397,38 @@ describe("subthreads opened by the main conversation", () => {
         dataClassification: "private",
         resultRef: `answer:${runId}` as never,
       });
+    };
+    const commandReport = async (threadId: string, runId: string) => {
+      const thread = await threads.read(OWNER_ID, AGENT_ID, threadId as never);
+      const contentRef = `command-report:${runId}`;
+      await write(contentRef, "命令有了结果");
+      const admitted = await commands.admitOwnerMessage({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        threadId: threadId as never,
+        expectedThreadRevision: thread?.revision ?? 0,
+        sessionId: createSessionId(`session-report-${runId}`),
+        idempotencyKey: `report-${runId}`,
+        contentRef: contentRef as never,
+        sourceProofRef: "owner-proof",
+        dataClassification: "private",
+        resultRef: contentRef as never,
+      });
+      const reporting = admitted.message.runId as string;
+      const handle = openQualifiedDatabase(file);
+      try {
+        handle
+          .prepare(
+            `INSERT INTO run_background_holds
+              (owner_id, agent_id, run_id, task_ref, thread_id, started_at, deadline_at, parked_at,
+                released_at, outcome, notice_run_id)
+             VALUES (?, ?, ?, 'background-command:closing', ?, ?, ?, ?, ?, 'completed', ?)`,
+          )
+          .run(OWNER_ID, AGENT_ID, runId, threadId, START, START, START, START, reporting);
+      } finally {
+        handle.close();
+      }
+      return reporting;
     };
     const admittedOn = async (threadId: string, handled: Promise<unknown>) => {
       let settled: unknown;
@@ -647,6 +679,7 @@ describe("subthreads opened by the main conversation", () => {
       query,
       text,
       finish,
+      commandReport,
       deliverOne,
       ownerSays,
       call,
@@ -2261,6 +2294,46 @@ describe("subthreads opened by the main conversation", () => {
     expect((await f.store.read({ ...scope, threadId: subthread }))?.status).toBe("returned");
     const back = await f.started(main);
     expect(await f.lastMessage(back.runId)).toContain("好");
+    await f.settle(back);
+  });
+
+  it("[ADR-0369] a fork that answered while its command was still running hands back what it says once the command is done, not the answer in between", async () => {
+    const f = await fixture({ forks: true });
+    const said = await f.ownerSays("closing", "把 12 月的月结跑一遍");
+    await f.history.save({
+      runId: said.runId,
+      dataClassification: "private",
+      messages: [
+        { role: "user", content: "把 12 月的月结跑一遍", timestamp: 1 },
+        {
+          role: "assistant",
+          content: [{ type: "toolCall", id: "open-1", name: "subthread_open", arguments: {} }],
+          timestamp: 2,
+        },
+      ],
+    });
+    const { subthread } = (
+      (await f.call(
+        said.runId,
+        "subthread_open",
+        { objective: "跑月结", done_when: "三个程序都跑完", title: "跑月结" },
+        "open-1",
+      )) as { value: { subthread: string } }
+    ).value;
+    const main = await f.mainThread.ensure();
+    await f.finish(main, said.runId);
+    const run = await f.started(subthread);
+    const report = await f.commandReport(subthread, run.runId);
+    await f.finish(subthread, run.runId, "命令还在跑，等它");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect((await f.store.read({ ...scope, threadId: subthread }))?.status).toBe("open");
+    await f.finish(subthread, report, "本月净收入 1,913,451 円");
+    await run.handled;
+    expect((await f.store.read({ ...scope, threadId: subthread }))?.status).toBe("returned");
+    const back = await f.started(main);
+    const told = await f.lastMessage(back.runId);
+    expect(told).toContain("本月净收入 1,913,451 円");
+    expect(told).not.toContain("命令还在跑");
     await f.settle(back);
   });
 
