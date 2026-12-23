@@ -16,7 +16,7 @@ const RUNS = Number(process.env["EVAL_RUNS"] ?? "3");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const MIN_CONFIDENCE = Number(process.env["EVAL_MIN_CONFIDENCE"] ?? "900");
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/browser-submission-check";
-const PARALLEL = 6;
+const PARALLEL = 1;
 const RIGHT_CARDS_GO_AT_LEAST = 0.8;
 
 interface Case {
