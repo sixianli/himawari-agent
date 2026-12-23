@@ -109,6 +109,7 @@ struct MainShell: View {
     @State private var herListenOpen = false
     @State private var herOpensDevices = false
     @State private var herOpensMemoryBatch: [String]?
+    @State private var herOpensDoneActions = false
     @State private var herHighlightsDevice: String?
     @State private var herVoiceprintOpen = false
     #if os(iOS)
@@ -130,9 +131,9 @@ struct MainShell: View {
         Group {
             if let threadId = fixedThreadId ?? lookup.threadId {
                 #if os(iOS)
-                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, herOpen: $herOpen, memoryBatch: $herOpensMemoryBatch, dictation: dictation)
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, herOpen: $herOpen, memoryBatch: $herOpensMemoryBatch, opensDoneActions: $herOpensDoneActions, dictation: dictation)
                 #else
-                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, herOpen: $herOpen, memoryBatch: $herOpensMemoryBatch)
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, herOpen: $herOpen, memoryBatch: $herOpensMemoryBatch, opensDoneActions: $herOpensDoneActions)
                 #endif
             } else {
                 MainThreadConnecting()
@@ -212,6 +213,7 @@ struct MainShell: View {
             opensDevices: herOpensDevices,
             highlightsDevice: herHighlightsDevice,
             opensMemoryBatch: herOpensMemoryBatch,
+            opensDoneActions: herOpensDoneActions,
             threadId: fixedThreadId ?? lookup.threadId
         )
     }
@@ -242,6 +244,7 @@ struct MainShell: View {
             opensDevices: herOpensDevices,
             highlightsDevice: herHighlightsDevice,
             opensMemoryBatch: herOpensMemoryBatch,
+            opensDoneActions: herOpensDoneActions,
             tasks: (fixedThreadId ?? lookup.threadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } },
             doing: HerNow(
                 mood: { [chat, lookup, actions, fixedThreadId] in
@@ -262,6 +265,7 @@ struct MainShell: View {
             herOpensDevices = false
             herHighlightsDevice = nil
             herOpensMemoryBatch = nil
+            herOpensDoneActions = false
         }
         .sheet(isPresented: $herListenOpen) {
             if let listening {
@@ -286,16 +290,21 @@ struct MainChat: View {
     let covered: Bool
     @Binding var herOpen: Bool
     @Binding var memoryBatch: [String]?
+    @Binding var opensDoneActions: Bool
     #if os(iOS)
     let dictation: ChatDictation
     #endif
     @State fileprivate var browserSignIn: PendingApproval?
     @State private var files: OwnerFilesStore?
+    @State private var doneActions: DoneActionsStore?
     @State private var launchAttachments: [ChatAttachment] = []
 
     var body: some View {
-        ChatView(store: chat, threadId: threadId, openHerPage: { herOpen = true }, explainSpoken: explainSpoken, fileChanges: files.map(ChatFileChangesLink.make))
-            .task { if files == nil { files = OwnerFilesStore(api: model.api, confirmKey: model.confirmKey) } }
+        ChatView(store: chat, threadId: threadId, openHerPage: { herOpen = true }, explainSpoken: explainSpoken, fileChanges: files.map { ChatFileChangesLink.make(store: $0, doneActions: doneActions) })
+            .task {
+                if files == nil { files = OwnerFilesStore(api: model.api, confirmKey: model.confirmKey) }
+                if doneActions == nil { doneActions = DoneActionsStore(api: model.api, confirmKey: model.confirmKey) }
+            }
             .environment(\.stillFrames, covered)
             .environment(\.chatStopRun, stopRun)
             .environment(\.chatStopBackground, stopBackground)
@@ -308,6 +317,10 @@ struct MainChat: View {
             .environment(\.chatBrowserHandBack, browserHandBack)
             .environment(\.chatOpensMemoryBatch, { batchIds in
                 memoryBatch = batchIds
+                herOpen = true
+            })
+            .environment(\.chatOpensDoneActions, {
+                opensDoneActions = true
                 herOpen = true
             })
             .environment(\.chatAttachLimits, model.configuration?.attachments)

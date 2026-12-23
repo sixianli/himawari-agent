@@ -418,7 +418,7 @@ export interface ProductionHttpCompositionOptions {
       readonly reviews?: ProductionReviews;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
-      readonly steering?: Pick<ProductionOwnerSteering, "listening" | "deliver">;
+      readonly steering?: Pick<ProductionOwnerSteering, "listening" | "deliver" | "steer">;
       readonly wakeRuns?: () => void;
     };
     readonly onDiagnostic?: (event: Record<string, string>) => void;
@@ -1209,6 +1209,12 @@ export async function createProductionHttpComposition(
         approvalWaitMs: inboxApprovalWaitMs(configuration),
         ...(options.cancelRun ? { cancelRun: options.cancelRun } : {}),
         ...(mainThreadInbox.subthreads ? { subthreads: mainThreadInbox.subthreads } : {}),
+        ...(mainThreadInbox.steering
+          ? {
+              steerProjectLine: (runId, ref, text) =>
+                mainThreadInbox.steering?.steer(runId, { ref, modelContent: text }) ?? false,
+            }
+          : {}),
         checkpoints: repository.runCheckpointStore(ownerId, agentId, authority),
         ...(mainThreadInbox.reminders ? { reminders: mainThreadInbox.reminders } : {}),
         ...(ownerMessages ? { ownerMessages } : {}),

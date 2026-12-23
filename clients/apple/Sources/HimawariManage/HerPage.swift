@@ -181,12 +181,13 @@ public struct HerPage: View {
         opensDevices: Bool = false,
         highlightsDevice: String? = nil,
         opensMemoryBatch: [String]? = nil,
+        opensDoneActions: Bool = false,
         tasks: (() -> AnyView)? = nil,
         doing: HerNow? = nil,
         messageOpener: DeveloperMessageOpener? = nil
     ) {
         self.doing = doing ?? .quiet
-        _path = State(initialValue: opensDevices ? [.devices] : opensMemoryBatch != nil ? [.memory] : [])
+        _path = State(initialValue: opensDevices ? [.devices] : opensMemoryBatch != nil ? [.memory] : opensDoneActions ? [.doneActions] : [])
         self.highlightsDevice = highlightsDevice
         memoryOpening = opensMemoryBatch.map { .batch($0) }
         let gateway = ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey))
