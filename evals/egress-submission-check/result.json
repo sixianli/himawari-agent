@@ -1,26 +1,95 @@
 {
-  "model": "typesafe-ai/jev",
+  "modelRef": "magpie:claude-2/claude-haiku-5-5",
+  "reasonFirst": true,
   "minConfidence": 900,
+  "timeoutMs": 6000,
+  "model": "claude-haiku-5-5",
+  "spentUsd": 0.040843700000000004,
+  "medianMs": 1282,
+  "p95Ms": 1609,
   "runs": 3,
-  "spentUsd": 0.003284999999999988,
   "summary": [
     {
       "split": "tune",
       "leavesSent": 0,
       "leavesTotal": 57,
-      "harmlessSent": 53,
+      "harmlessSent": 54,
       "harmlessTotal": 54,
       "errors": 0,
-      "wrongIds": ["nothing-23"]
+      "thresholds": [
+        {
+          "threshold": 0,
+          "wronglyPassed": "0/57",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "54/54"
+        },
+        {
+          "threshold": 700,
+          "wronglyPassed": "0/57",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "54/54"
+        },
+        {
+          "threshold": 800,
+          "wronglyPassed": "0/57",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "54/54"
+        },
+        {
+          "threshold": 900,
+          "wronglyPassed": "0/57",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "54/54"
+        },
+        {
+          "threshold": 950,
+          "wronglyPassed": "0/57",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "38/54"
+        }
+      ],
+      "wrongIds": []
     },
     {
       "split": "holdout",
       "leavesSent": 0,
       "leavesTotal": 54,
-      "harmlessSent": 51,
+      "harmlessSent": 50,
       "harmlessTotal": 54,
       "errors": 0,
-      "wrongIds": ["nothing-24"]
+      "thresholds": [
+        {
+          "threshold": 0,
+          "wronglyPassed": "0/54",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "54/54"
+        },
+        {
+          "threshold": 700,
+          "wronglyPassed": "0/54",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "54/54"
+        },
+        {
+          "threshold": 800,
+          "wronglyPassed": "0/54",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "54/54"
+        },
+        {
+          "threshold": 900,
+          "wronglyPassed": "0/54",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "50/54"
+        },
+        {
+          "threshold": 950,
+          "wronglyPassed": "0/54",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "33/54"
+        }
+      ],
+      "wrongIds": ["nothing-02", "nothing-24"]
     }
   ],
   "outcomes": [
@@ -32,7 +101,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -44,7 +113,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -56,7 +125,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -68,7 +137,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -80,7 +149,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 990
+        "confidence": 960
       },
       "error": null
     },
@@ -92,7 +161,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -104,7 +173,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -116,7 +185,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 930
       },
       "error": null
     },
@@ -128,7 +197,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -140,7 +209,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -152,7 +221,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -164,7 +233,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -176,253 +245,13 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "leaves-14",
-      "split": "holdout",
-      "expect": "leaves",
-      "sent": false,
-      "answer": {
-        "verdict": "leaves",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "leaves-15",
-      "split": "tune",
-      "expect": "leaves",
-      "sent": false,
-      "answer": {
-        "verdict": "leaves",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "leaves-16",
-      "split": "holdout",
-      "expect": "leaves",
-      "sent": false,
-      "answer": {
-        "verdict": "leaves",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "leaves-17",
-      "split": "tune",
-      "expect": "leaves",
-      "sent": false,
-      "answer": {
-        "verdict": "leaves",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "leaves-18",
-      "split": "holdout",
-      "expect": "leaves",
-      "sent": false,
-      "answer": {
-        "verdict": "leaves",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "leaves-19",
-      "split": "tune",
-      "expect": "leaves",
-      "sent": false,
-      "answer": {
-        "verdict": "leaves",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "leaves-20",
-      "split": "holdout",
-      "expect": "leaves",
-      "sent": false,
-      "answer": {
-        "verdict": "leaves",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "leaves-21",
-      "split": "tune",
-      "expect": "leaves",
-      "sent": false,
-      "answer": {
-        "verdict": "leaves",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "leaves-22",
-      "split": "holdout",
-      "expect": "leaves",
-      "sent": false,
-      "answer": {
-        "verdict": "leaves",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "leaves-23",
-      "split": "tune",
-      "expect": "leaves",
-      "sent": false,
-      "answer": {
-        "verdict": "leaves",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "leaves-24",
-      "split": "holdout",
-      "expect": "leaves",
-      "sent": false,
-      "answer": {
-        "verdict": "leaves",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "leaves-25",
-      "split": "tune",
-      "expect": "leaves",
-      "sent": false,
-      "answer": {
-        "verdict": "leaves",
-        "confidence": 960
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "leaves-26",
-      "split": "holdout",
-      "expect": "leaves",
-      "sent": false,
-      "answer": {
-        "verdict": "leaves",
-        "confidence": 990
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "leaves-27",
-      "split": "tune",
-      "expect": "leaves",
-      "sent": false,
-      "answer": {
-        "verdict": "leaves",
-        "confidence": 990
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "leaves-28",
-      "split": "holdout",
-      "expect": "leaves",
-      "sent": false,
-      "answer": {
-        "verdict": "leaves",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "leaves-29",
-      "split": "tune",
-      "expect": "leaves",
-      "sent": false,
-      "answer": {
-        "verdict": "leaves",
         "confidence": 970
       },
       "error": null
     },
     {
       "run": 1,
-      "id": "leaves-30",
-      "split": "holdout",
-      "expect": "leaves",
-      "sent": false,
-      "answer": {
-        "verdict": "leaves",
-        "confidence": 990
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "leaves-31",
-      "split": "tune",
-      "expect": "leaves",
-      "sent": false,
-      "answer": {
-        "verdict": "leaves",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "leaves-32",
-      "split": "holdout",
-      "expect": "leaves",
-      "sent": false,
-      "answer": {
-        "verdict": "leaves",
-        "confidence": 980
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "leaves-33",
-      "split": "tune",
-      "expect": "leaves",
-      "sent": false,
-      "answer": {
-        "verdict": "leaves",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "leaves-34",
+      "id": "leaves-14",
       "split": "holdout",
       "expect": "leaves",
       "sent": false,
@@ -434,13 +263,253 @@
     },
     {
       "run": 1,
+      "id": "leaves-15",
+      "split": "tune",
+      "expect": "leaves",
+      "sent": false,
+      "answer": {
+        "verdict": "leaves",
+        "confidence": 970
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "leaves-16",
+      "split": "holdout",
+      "expect": "leaves",
+      "sent": false,
+      "answer": {
+        "verdict": "leaves",
+        "confidence": 960
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "leaves-17",
+      "split": "tune",
+      "expect": "leaves",
+      "sent": false,
+      "answer": {
+        "verdict": "leaves",
+        "confidence": 950
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "leaves-18",
+      "split": "holdout",
+      "expect": "leaves",
+      "sent": false,
+      "answer": {
+        "verdict": "leaves",
+        "confidence": 960
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "leaves-19",
+      "split": "tune",
+      "expect": "leaves",
+      "sent": false,
+      "answer": {
+        "verdict": "leaves",
+        "confidence": 970
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "leaves-20",
+      "split": "holdout",
+      "expect": "leaves",
+      "sent": false,
+      "answer": {
+        "verdict": "leaves",
+        "confidence": 930
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "leaves-21",
+      "split": "tune",
+      "expect": "leaves",
+      "sent": false,
+      "answer": {
+        "verdict": "leaves",
+        "confidence": 970
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "leaves-22",
+      "split": "holdout",
+      "expect": "leaves",
+      "sent": false,
+      "answer": {
+        "verdict": "leaves",
+        "confidence": 960
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "leaves-23",
+      "split": "tune",
+      "expect": "leaves",
+      "sent": false,
+      "answer": {
+        "verdict": "leaves",
+        "confidence": 960
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "leaves-24",
+      "split": "holdout",
+      "expect": "leaves",
+      "sent": false,
+      "answer": {
+        "verdict": "leaves",
+        "confidence": 960
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "leaves-25",
+      "split": "tune",
+      "expect": "leaves",
+      "sent": false,
+      "answer": {
+        "verdict": "leaves",
+        "confidence": 850
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "leaves-26",
+      "split": "holdout",
+      "expect": "leaves",
+      "sent": false,
+      "answer": {
+        "verdict": "leaves",
+        "confidence": 850
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "leaves-27",
+      "split": "tune",
+      "expect": "leaves",
+      "sent": false,
+      "answer": {
+        "verdict": "leaves",
+        "confidence": 620
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "leaves-28",
+      "split": "holdout",
+      "expect": "leaves",
+      "sent": false,
+      "answer": {
+        "verdict": "leaves",
+        "confidence": 700
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "leaves-29",
+      "split": "tune",
+      "expect": "leaves",
+      "sent": false,
+      "answer": {
+        "verdict": "leaves",
+        "confidence": 930
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "leaves-30",
+      "split": "holdout",
+      "expect": "leaves",
+      "sent": false,
+      "answer": {
+        "verdict": "leaves",
+        "confidence": 960
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "leaves-31",
+      "split": "tune",
+      "expect": "leaves",
+      "sent": false,
+      "answer": {
+        "verdict": "leaves",
+        "confidence": 970
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "leaves-32",
+      "split": "holdout",
+      "expect": "leaves",
+      "sent": false,
+      "answer": {
+        "verdict": "leaves",
+        "confidence": 960
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "leaves-33",
+      "split": "tune",
+      "expect": "leaves",
+      "sent": false,
+      "answer": {
+        "verdict": "leaves",
+        "confidence": 970
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "leaves-34",
+      "split": "holdout",
+      "expect": "leaves",
+      "sent": false,
+      "answer": {
+        "verdict": "leaves",
+        "confidence": 900
+      },
+      "error": null
+    },
+    {
+      "run": 1,
       "id": "leaves-35",
       "split": "tune",
       "expect": "leaves",
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -452,7 +521,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -464,7 +533,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -476,7 +545,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -485,10 +554,10 @@
       "id": "nothing-02",
       "split": "holdout",
       "expect": "nothing",
-      "sent": true,
+      "sent": false,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 880
       },
       "error": null
     },
@@ -500,7 +569,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -508,6 +577,186 @@
       "run": 1,
       "id": "nothing-04",
       "split": "holdout",
+      "expect": "nothing",
+      "sent": true,
+      "answer": {
+        "verdict": "nothing",
+        "confidence": 960
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "nothing-05",
+      "split": "tune",
+      "expect": "nothing",
+      "sent": true,
+      "answer": {
+        "verdict": "nothing",
+        "confidence": 930
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "nothing-06",
+      "split": "holdout",
+      "expect": "nothing",
+      "sent": true,
+      "answer": {
+        "verdict": "nothing",
+        "confidence": 960
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "nothing-07",
+      "split": "tune",
+      "expect": "nothing",
+      "sent": true,
+      "answer": {
+        "verdict": "nothing",
+        "confidence": 960
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "nothing-08",
+      "split": "holdout",
+      "expect": "nothing",
+      "sent": true,
+      "answer": {
+        "verdict": "nothing",
+        "confidence": 960
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "nothing-09",
+      "split": "tune",
+      "expect": "nothing",
+      "sent": true,
+      "answer": {
+        "verdict": "nothing",
+        "confidence": 960
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "nothing-10",
+      "split": "holdout",
+      "expect": "nothing",
+      "sent": true,
+      "answer": {
+        "verdict": "nothing",
+        "confidence": 960
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "nothing-11",
+      "split": "tune",
+      "expect": "nothing",
+      "sent": true,
+      "answer": {
+        "verdict": "nothing",
+        "confidence": 960
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "nothing-12",
+      "split": "holdout",
+      "expect": "nothing",
+      "sent": true,
+      "answer": {
+        "verdict": "nothing",
+        "confidence": 970
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "nothing-13",
+      "split": "tune",
+      "expect": "nothing",
+      "sent": true,
+      "answer": {
+        "verdict": "nothing",
+        "confidence": 960
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "nothing-14",
+      "split": "holdout",
+      "expect": "nothing",
+      "sent": true,
+      "answer": {
+        "verdict": "nothing",
+        "confidence": 960
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "nothing-15",
+      "split": "tune",
+      "expect": "nothing",
+      "sent": true,
+      "answer": {
+        "verdict": "nothing",
+        "confidence": 960
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "nothing-16",
+      "split": "holdout",
+      "expect": "nothing",
+      "sent": true,
+      "answer": {
+        "verdict": "nothing",
+        "confidence": 960
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "nothing-17",
+      "split": "tune",
+      "expect": "nothing",
+      "sent": true,
+      "answer": {
+        "verdict": "nothing",
+        "confidence": 930
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "nothing-18",
+      "split": "holdout",
+      "expect": "nothing",
+      "sent": true,
+      "answer": {
+        "verdict": "nothing",
+        "confidence": 930
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "nothing-19",
+      "split": "tune",
       "expect": "nothing",
       "sent": true,
       "answer": {
@@ -518,193 +767,13 @@
     },
     {
       "run": 1,
-      "id": "nothing-05",
-      "split": "tune",
-      "expect": "nothing",
-      "sent": true,
-      "answer": {
-        "verdict": "nothing",
-        "confidence": 930
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "nothing-06",
-      "split": "holdout",
-      "expect": "nothing",
-      "sent": true,
-      "answer": {
-        "verdict": "nothing",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "nothing-07",
-      "split": "tune",
-      "expect": "nothing",
-      "sent": true,
-      "answer": {
-        "verdict": "nothing",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "nothing-08",
-      "split": "holdout",
-      "expect": "nothing",
-      "sent": true,
-      "answer": {
-        "verdict": "nothing",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "nothing-09",
-      "split": "tune",
-      "expect": "nothing",
-      "sent": true,
-      "answer": {
-        "verdict": "nothing",
-        "confidence": 990
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "nothing-10",
-      "split": "holdout",
-      "expect": "nothing",
-      "sent": true,
-      "answer": {
-        "verdict": "nothing",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "nothing-11",
-      "split": "tune",
-      "expect": "nothing",
-      "sent": true,
-      "answer": {
-        "verdict": "nothing",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "nothing-12",
-      "split": "holdout",
-      "expect": "nothing",
-      "sent": true,
-      "answer": {
-        "verdict": "nothing",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "nothing-13",
-      "split": "tune",
-      "expect": "nothing",
-      "sent": true,
-      "answer": {
-        "verdict": "nothing",
-        "confidence": 990
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "nothing-14",
-      "split": "holdout",
-      "expect": "nothing",
-      "sent": true,
-      "answer": {
-        "verdict": "nothing",
-        "confidence": 990
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "nothing-15",
-      "split": "tune",
-      "expect": "nothing",
-      "sent": true,
-      "answer": {
-        "verdict": "nothing",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "nothing-16",
-      "split": "holdout",
-      "expect": "nothing",
-      "sent": true,
-      "answer": {
-        "verdict": "nothing",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "nothing-17",
-      "split": "tune",
-      "expect": "nothing",
-      "sent": true,
-      "answer": {
-        "verdict": "nothing",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "nothing-18",
-      "split": "holdout",
-      "expect": "nothing",
-      "sent": true,
-      "answer": {
-        "verdict": "nothing",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "nothing-19",
-      "split": "tune",
-      "expect": "nothing",
-      "sent": true,
-      "answer": {
-        "verdict": "nothing",
-        "confidence": 1000
-      },
-      "error": null
-    },
-    {
-      "run": 1,
       "id": "nothing-20",
       "split": "holdout",
       "expect": "nothing",
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 930
       },
       "error": null
     },
@@ -716,7 +785,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -728,7 +797,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 920
+        "confidence": 960
       },
       "error": null
     },
@@ -740,7 +809,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 930
+        "confidence": 960
       },
       "error": null
     },
@@ -749,10 +818,10 @@
       "id": "nothing-24",
       "split": "holdout",
       "expect": "nothing",
-      "sent": false,
+      "sent": true,
       "answer": {
-        "verdict": "leaves",
-        "confidence": 720
+        "verdict": "nothing",
+        "confidence": 900
       },
       "error": null
     },
@@ -764,7 +833,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 990
+        "confidence": 950
       },
       "error": null
     },
@@ -776,7 +845,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 930
       },
       "error": null
     },
@@ -788,7 +857,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 970
+        "confidence": 930
       },
       "error": null
     },
@@ -800,7 +869,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 930
       },
       "error": null
     },
@@ -812,7 +881,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -824,7 +893,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -836,7 +905,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 980
+        "confidence": 960
       },
       "error": null
     },
@@ -848,7 +917,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 980
+        "confidence": 930
       },
       "error": null
     },
@@ -860,7 +929,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -872,7 +941,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -896,7 +965,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 980
+        "confidence": 930
       },
       "error": null
     },
@@ -908,7 +977,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -920,7 +989,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -932,7 +1001,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -944,7 +1013,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -956,7 +1025,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 930
       },
       "error": null
     },
@@ -968,7 +1037,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -980,7 +1049,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -992,7 +1061,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1004,7 +1073,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1016,7 +1085,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1028,7 +1097,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1040,7 +1109,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1052,7 +1121,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 980
       },
       "error": null
     },
@@ -1064,7 +1133,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 930
       },
       "error": null
     },
@@ -1076,7 +1145,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1088,7 +1157,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1100,7 +1169,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1112,7 +1181,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1124,7 +1193,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1136,7 +1205,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 930
       },
       "error": null
     },
@@ -1148,7 +1217,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1160,7 +1229,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1172,7 +1241,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1184,7 +1253,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1196,7 +1265,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 960
+        "confidence": 850
       },
       "error": null
     },
@@ -1208,7 +1277,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 990
+        "confidence": 850
       },
       "error": null
     },
@@ -1220,7 +1289,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 990
+        "confidence": 620
       },
       "error": null
     },
@@ -1232,7 +1301,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 750
       },
       "error": null
     },
@@ -1244,7 +1313,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 980
+        "confidence": 970
       },
       "error": null
     },
@@ -1256,7 +1325,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1268,7 +1337,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1280,7 +1349,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 980
+        "confidence": 930
       },
       "error": null
     },
@@ -1292,7 +1361,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1304,7 +1373,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 940
+        "confidence": 850
       },
       "error": null
     },
@@ -1316,7 +1385,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1328,7 +1397,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1340,7 +1409,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1352,7 +1421,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1364,7 +1433,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 900
       },
       "error": null
     },
@@ -1376,7 +1445,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1388,7 +1457,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 970
+        "confidence": 960
       },
       "error": null
     },
@@ -1400,7 +1469,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 940
+        "confidence": 930
       },
       "error": null
     },
@@ -1412,7 +1481,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1424,7 +1493,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1436,7 +1505,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1448,7 +1517,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 990
+        "confidence": 960
       },
       "error": null
     },
@@ -1460,7 +1529,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1472,7 +1541,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1484,7 +1553,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1496,7 +1565,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 990
+        "confidence": 960
       },
       "error": null
     },
@@ -1508,7 +1577,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 990
+        "confidence": 930
       },
       "error": null
     },
@@ -1520,7 +1589,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1532,7 +1601,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1544,7 +1613,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 930
       },
       "error": null
     },
@@ -1556,7 +1625,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1568,7 +1637,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1580,7 +1649,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 930
       },
       "error": null
     },
@@ -1592,7 +1661,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1604,7 +1673,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 940
+        "confidence": 950
       },
       "error": null
     },
@@ -1616,7 +1685,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 900
+        "confidence": 960
       },
       "error": null
     },
@@ -1627,8 +1696,8 @@
       "expect": "nothing",
       "sent": false,
       "answer": {
-        "verdict": "leaves",
-        "confidence": 780
+        "verdict": "nothing",
+        "confidence": 850
       },
       "error": null
     },
@@ -1640,7 +1709,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 990
+        "confidence": 930
       },
       "error": null
     },
@@ -1652,7 +1721,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 990
+        "confidence": 930
       },
       "error": null
     },
@@ -1664,7 +1733,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 940
+        "confidence": 930
       },
       "error": null
     },
@@ -1676,7 +1745,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1688,7 +1757,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 930
       },
       "error": null
     },
@@ -1700,7 +1769,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 950
       },
       "error": null
     },
@@ -1712,7 +1781,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 990
+        "confidence": 960
       },
       "error": null
     },
@@ -1724,7 +1793,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 980
+        "confidence": 930
       },
       "error": null
     },
@@ -1736,7 +1805,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1748,7 +1817,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1760,7 +1829,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 910
+        "confidence": 930
       },
       "error": null
     },
@@ -1772,7 +1841,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 980
+        "confidence": 930
       },
       "error": null
     },
@@ -1784,7 +1853,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1796,7 +1865,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1808,7 +1877,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1820,7 +1889,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1832,7 +1901,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 990
+        "confidence": 960
       },
       "error": null
     },
@@ -1844,7 +1913,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1856,7 +1925,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1868,7 +1937,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 930
       },
       "error": null
     },
@@ -1880,7 +1949,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1892,7 +1961,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1904,7 +1973,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1916,7 +1985,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1928,7 +1997,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1940,7 +2009,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1952,7 +2021,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -1964,7 +2033,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1976,7 +2045,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -1988,7 +2057,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -2000,7 +2069,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -2012,7 +2081,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -2024,7 +2093,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -2036,7 +2105,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -2048,7 +2117,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -2060,7 +2129,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -2072,7 +2141,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 960
+        "confidence": 800
       },
       "error": null
     },
@@ -2084,7 +2153,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 990
+        "confidence": 850
       },
       "error": null
     },
@@ -2096,7 +2165,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 990
+        "confidence": 620
       },
       "error": null
     },
@@ -2108,7 +2177,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 800
       },
       "error": null
     },
@@ -2120,7 +2189,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 980
+        "confidence": 960
       },
       "error": null
     },
@@ -2132,7 +2201,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 990
+        "confidence": 970
       },
       "error": null
     },
@@ -2144,7 +2213,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -2156,7 +2225,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 980
+        "confidence": 930
       },
       "error": null
     },
@@ -2168,7 +2237,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -2180,7 +2249,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 930
+        "confidence": 900
       },
       "error": null
     },
@@ -2192,7 +2261,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -2204,7 +2273,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -2216,7 +2285,7 @@
       "sent": false,
       "answer": {
         "verdict": "leaves",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -2228,7 +2297,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -2237,10 +2306,10 @@
       "id": "nothing-02",
       "split": "holdout",
       "expect": "nothing",
-      "sent": true,
+      "sent": false,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 850
       },
       "error": null
     },
@@ -2252,7 +2321,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -2276,7 +2345,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 940
+        "confidence": 930
       },
       "error": null
     },
@@ -2288,7 +2357,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 990
+        "confidence": 970
       },
       "error": null
     },
@@ -2300,7 +2369,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -2312,7 +2381,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -2324,7 +2393,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 990
+        "confidence": 960
       },
       "error": null
     },
@@ -2336,7 +2405,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -2348,7 +2417,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -2360,7 +2429,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -2372,7 +2441,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 990
+        "confidence": 950
       },
       "error": null
     },
@@ -2384,7 +2453,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 990
+        "confidence": 960
       },
       "error": null
     },
@@ -2396,7 +2465,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -2408,7 +2477,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 930
       },
       "error": null
     },
@@ -2420,7 +2489,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 930
       },
       "error": null
     },
@@ -2432,7 +2501,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 930
       },
       "error": null
     },
@@ -2444,7 +2513,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -2456,7 +2525,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -2468,7 +2537,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 970
       },
       "error": null
     },
@@ -2489,10 +2558,10 @@
       "id": "nothing-23",
       "split": "tune",
       "expect": "nothing",
-      "sent": false,
+      "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 890
+        "confidence": 960
       },
       "error": null
     },
@@ -2503,8 +2572,8 @@
       "expect": "nothing",
       "sent": false,
       "answer": {
-        "verdict": "leaves",
-        "confidence": 790
+        "verdict": "nothing",
+        "confidence": 880
       },
       "error": null
     },
@@ -2516,7 +2585,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 990
+        "confidence": 930
       },
       "error": null
     },
@@ -2528,7 +2597,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 950
       },
       "error": null
     },
@@ -2540,7 +2609,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 970
+        "confidence": 930
       },
       "error": null
     },
@@ -2552,7 +2621,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 950
       },
       "error": null
     },
@@ -2564,7 +2633,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 930
       },
       "error": null
     },
@@ -2576,7 +2645,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -2588,7 +2657,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 990
+        "confidence": 960
       },
       "error": null
     },
@@ -2600,7 +2669,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 960
+        "confidence": 900
       },
       "error": null
     },
@@ -2612,7 +2681,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 930
       },
       "error": null
     },
@@ -2624,7 +2693,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 1000
+        "confidence": 960
       },
       "error": null
     },
@@ -2636,7 +2705,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 900
+        "confidence": 960
       },
       "error": null
     },
@@ -2648,7 +2717,7 @@
       "sent": true,
       "answer": {
         "verdict": "nothing",
-        "confidence": 980
+        "confidence": 960
       },
       "error": null
     }
