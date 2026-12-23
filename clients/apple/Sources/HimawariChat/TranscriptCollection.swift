@@ -248,9 +248,11 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         if lookChanged { restyle() }
 
         if newOrder != order {
-            let arriving = TranscriptArrivals.atTheEnd(from: order, to: newOrder)
             #if DEBUG
+            let arriving = RowHeightWatch.insertsWithoutBatch ? nil : TranscriptArrivals.atTheEnd(from: order, to: newOrder)
             RowHeightWatch.shared.note("rows -\(order.filter { !newOrder.contains($0) }.joined(separator: ",")) +\(newOrder.filter { !order.contains($0) }.joined(separator: ",")) arriving=\(arriving?.count ?? -1) settling=\(settling) pinned=\(stayPinned)")
+            #else
+            let arriving = TranscriptArrivals.atTheEnd(from: order, to: newOrder)
             #endif
             order = newOrder
             var snapshot = NSDiffableDataSourceSnapshot<Int, String>()

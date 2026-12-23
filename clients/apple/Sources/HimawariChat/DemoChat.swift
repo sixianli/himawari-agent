@@ -1067,13 +1067,13 @@ public extension DemoChatFixtures {
         store.streaming[osakaThreadId] = nil
     }
 
-    enum AnsweringRecord {
+    enum AnsweringRecord: Sendable {
         case beforeText(Int)
         case afterText(Int)
         case never
     }
 
-    struct Round {
+    struct Round: Sendable {
         var photo = true
         var renamed = true
         var characters = 8

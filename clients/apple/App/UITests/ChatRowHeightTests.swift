@@ -2,7 +2,7 @@ import XCTest
 
 @MainActor
 final class ChatRowHeightTests: XCTestCase {
-    private static let watched: TimeInterval = 150
+    private static let watched: TimeInterval = 120
 
     override func setUp() async throws {
         continueAfterFailure = true
@@ -10,6 +10,18 @@ final class ChatRowHeightTests: XCTestCase {
 
     func testRowsKeepTheirHeightRoundAfterRound() {
         rounds("plain") { _, _ in }
+    }
+
+    func testRowsKeepTheirHeightWhenAskedToMeasureAgain() {
+        rounds("invalidated", arguments: ["-himawari.chat.heights.heal", "invalidate"]) { _, _ in }
+    }
+
+    func testRowsKeepTheirHeightWhenConfiguredAgain() {
+        rounds("reconfigured", arguments: ["-himawari.chat.heights.heal", "reconfigure"]) { _, _ in }
+    }
+
+    func testRowsKeepTheirHeightWhenInsertedWithoutABatch() {
+        rounds("still", arguments: ["-himawari.chat.heights.still", "1"]) { _, _ in }
     }
 
     func testRowsKeepTheirHeightWhileTheListIsDragged() {
@@ -43,8 +55,8 @@ final class ChatRowHeightTests: XCTestCase {
         }
     }
 
-    private func rounds(_ name: String, disturb: (XCUIApplication, Int) -> Void) {
-        let app = DemoApp.launch("motion-chat-rounds", arguments: ["-himawari.chat.heights", "1"])
+    private func rounds(_ name: String, arguments: [String] = [], disturb: (XCUIApplication, Int) -> Void) {
+        let app = DemoApp.launch("motion-chat-rounds", arguments: ["-himawari.chat.heights", "1"] + arguments)
         let probe = app.descendants(matching: .any)["chat.transcript.heights"].firstMatch
         XCTAssertTrue(probe.waitForExistence(timeout: 15), "the chat does not report its row heights")
         let end = Date().addingTimeInterval(Self.watched)

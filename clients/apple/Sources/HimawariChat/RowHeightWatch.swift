@@ -8,6 +8,7 @@ final class RowHeightWatch: NSObject {
     static let shared = RowHeightWatch()
     static let enabled = UserDefaults.standard.bool(forKey: "himawari.chat.heights")
     static let healing = UserDefaults.standard.string(forKey: "himawari.chat.heights.heal")
+    static let insertsWithoutBatch = UserDefaults.standard.bool(forKey: "himawari.chat.heights.still")
     static let identifier = "chat.transcript.heights"
     static let slack: CGFloat = 2
 
