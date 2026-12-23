@@ -1634,7 +1634,7 @@ JS
 }
 
 case "$action" in
-  computers-probe | project-computers-probe | browser-errands) take_lock ;;
+  computers-probe | project-computers-probe | browser-errands | browser-walk) take_lock ;;
 esac
 
 if [[ "$action" == project-computers-probe ]]; then
