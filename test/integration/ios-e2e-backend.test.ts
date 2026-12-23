@@ -842,6 +842,34 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     expect(await approvalStatus(approval.approvalRequestId)).toBe("denied");
   }, 120_000);
 
+  it("[ADR-0383] stopping while a card waits takes the card back, so a later yes can no longer send anything", async () => {
+    const text = `${APPROVAL_REQUEST} stop`;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    const approval = await pendingFor(waiting.run.runId);
+    await device.stop(threadId, waiting.run);
+    const stopped = await runOf(text, (status) => status === "cancelled");
+    expect(answerOf(stopped).text).not.toContain(SENT);
+    expect(await approvalStatus(approval.approvalRequestId)).toBe("expired");
+    await expect(device.approve(approval)).rejects.toThrow();
+  }, 120_000);
+
+  it("[ADR-0383][reverse] stopping one answer leaves the card of another answer waiting", async () => {
+    const kept = `${APPROVAL_REQUEST} keep`;
+    await device.send(threadId, kept);
+    const keptRun = await runOf(kept, (status) => status === "awaiting_approval");
+    const card = await pendingFor(keptRun.run.runId);
+    const text = `${APPROVAL_REQUEST} stop the other`;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    await pendingFor(waiting.run.runId);
+    await device.stop(threadId, waiting.run);
+    await runOf(text, (status) => status === "cancelled");
+    expect(await approvalStatus(card.approvalRequestId)).toBe("pending");
+    await device.approve(card, "denied");
+    await runOf(kept, (status) => status === "completed");
+  }, 120_000);
+
   function liveInbox(socket: WebSocket) {
     const inbox: Record<string, unknown>[] = [];
     socket.on("message", (data) => {
