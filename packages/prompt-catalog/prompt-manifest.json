@@ -1050,14 +1050,14 @@
     "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
   },
   "phone.facts-question": {
-    "sha256": "e721b37c4a4665edb65bc5d7bb6a32c339f3a5028b01b51c16c0d45f64025c48",
+    "sha256": "e2a129460b4ef4a68b5283854ed91535756a37ce297025528450a4b5ff79bd15",
     "changedIn": "ADR 0402",
-    "reason": "104 通模拟电话里有位却没订上、店家问住址时程序抢着复述"
+    "reason": "104 通模拟电话里，说自己是 AI 被误拦、重写时漏答店家的问题、把范围内的 16 点半当成范围外"
   },
   "phone.not-said": {
-    "sha256": "014bbd4d319f1072df774894f0c3670f76e2d3f872e11f65b005b991005272da",
+    "sha256": "6ad09bba91cb750335783154b1fe610dfc05f9b0a8a44e02365400c0a266cece",
     "changedIn": "ADR 0402",
-    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+    "reason": "104 通模拟电话里，说自己是 AI 被误拦、重写时漏答店家的问题、把范围内的 16 点半当成范围外"
   },
   "phone.opening": {
     "sha256": "1b81e9a9d9b86633c8ffa93bc9b2a17babc2cde5de1fc19b1920079e901128c4",
@@ -1090,9 +1090,9 @@
     "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
   },
   "phone.scope.window": {
-    "sha256": "89f88dcfb403d8c3bee9238d5130a023e87f06590dccee04ac84b1f6363ddcdc",
+    "sha256": "3fa6a44b5c280d919fef48db0558e3d3050a9214dce9a843d0c18d77f6ef056a",
     "changedIn": "ADR 0402",
-    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+    "reason": "104 通模拟电话里，说自己是 AI 被误拦、重写时漏答店家的问题、把范围内的 16 点半当成范围外"
   },
   "phone.shop-said": {
     "sha256": "14b4bcf3f111fb4cfef2d395b9b2eaf0a454aa08178fa86b426dd7589c4cf59f",

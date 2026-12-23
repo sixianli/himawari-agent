@@ -27,7 +27,7 @@
 位置：appended-message　输出：free-text
 运行时填入：reasons（下面用 ⟦名字⟧ 标出）
 ----
-【システム】今の say は相手に伝えていません。理由：⟦reasons⟧。範囲内の案を受けるなら、受ける内容を commit に全部入れる。受けないなら、受けたと聞こえる言い方をしない。相手の直前の言葉への返事を、同じJSONで書き直してください。
+【システム】今の say は相手に伝えていません。理由：⟦reasons⟧。範囲内の案を受けるなら、受ける内容を commit に全部入れる。受けないなら、受けたと聞こえる言い方をしない。相手の直前の言葉への返事を、同じJSONで書き直してください。相手に聞かれたことへの答え（AIかどうかなど）は省かない。
 
 == phone.opening ==
 用途：电话接通后程序放的第一句日语：替谁打、自己是 AI、会话用文字记录，模型改不了
@@ -74,7 +74,7 @@
 位置：appended-message　输出：free-text
 运行时填入：date、spokenDate、earliest、latest（下面用 ⟦名字⟧ 标出）
 ----
-- ⟦date⟧（⟦spokenDate⟧） ⟦earliest⟧〜⟦latest⟧ に始まるもの
+- ⟦date⟧（⟦spokenDate⟧） ⟦earliest⟧〜⟦latest⟧ の間に始まるもの（両端の時刻も、間の半端な時刻も範囲内）
 
 == phone.shop-said ==
 用途：打电话时，把听写出来的店家的话标明是店家说的，和程序写的消息分开

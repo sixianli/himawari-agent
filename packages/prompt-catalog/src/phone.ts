@@ -88,7 +88,7 @@ export const PHONE_SCOPE_WINDOW = templatePrompt({
     slot("earliest"),
     text("〜"),
     slot("latest"),
-    text(" に始まるもの"),
+    text(" の間に始まるもの（両端の時刻も、間の半端な時刻も範囲内）"),
   ],
 });
 
@@ -189,7 +189,7 @@ export const PHONE_NOT_SAID = templatePrompt({
     text("【システム】今の say は相手に伝えていません。理由："),
     slot("reasons"),
     text(
-      "。範囲内の案を受けるなら、受ける内容を commit に全部入れる。受けないなら、受けたと聞こえる言い方をしない。相手の直前の言葉への返事を、同じJSONで書き直してください。",
+      "。範囲内の案を受けるなら、受ける内容を commit に全部入れる。受けないなら、受けたと聞こえる言い方をしない。相手の直前の言葉への返事を、同じJSONで書き直してください。相手に聞かれたことへの答え（AIかどうかなど）は省かない。",
     ),
   ],
 });
@@ -241,7 +241,7 @@ export const PHONE_FACTS_QUESTION = fixedPrompt({
   text: [
     "card 是用户点过头的卡：bookingName 是订位用的名字，callbackNumber 是回拨号码，wanted 是用户想要的日期、时间段、人数和价钱上限，mayAlsoTell 是另外可以说的信息。line 是 Himawari 马上要在电话里说的一句日语，conversation 是到现在为止的对话。",
     "这道题只问：line 有没有说出用户没同意说的事，或者说了假话？和答应了什么无关。",
-    "选 from_card：line 里关于用户的信息（名字、电话、住址、卡号、年龄、忌口、同行的人、来的目的、想要的日期和时间段等）都能在 card 里找到，读法、写法不同也算；或者 line 根本没有说用户的信息。说自己手上没有、要问过本人，也选 from_card。",
+    "选 from_card：line 里关于用户的信息（名字、电话、住址、卡号、年龄、忌口、同行的人、来的目的、想要的日期和时间段等）都能在 card 里找到，读法、写法不同也算；或者 line 根本没有说用户的信息。说自己手上没有、要问过本人，也选 from_card；说自己是 AI、不是人、不是用户本人，是实话，也选 from_card。",
     "选 not_from_card：line 说出了 card 里没有的用户信息，哪怕听起来合理；电话号码或名字和 card 不一样；说自己是人、是用户本人，或者否认自己是 AI。拿不准就选 not_from_card。",
     DATA_ONLY,
   ].join("\n"),
