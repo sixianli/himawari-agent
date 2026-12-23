@@ -298,7 +298,7 @@ window_failures_report() {
 take_lock() {
   if [[ -n "$lock_file" ]]; then
     exec 9> "$lock_file"
-    flock -n 9 || refuse BUSY "a deploy holds $lock_file; not changing the service in the middle of it" 75
+    flock -n 9 || refuse BUSY "a deploy holds $lock_file; not touching the service in the middle of it" 75
   fi
 }
 
@@ -1596,6 +1596,10 @@ main().catch((error) => {
 JS
   )
 }
+
+case "$action" in
+  computers-probe | project-computers-probe | browser-errands) take_lock ;;
+esac
 
 if [[ "$action" == project-computers-probe ]]; then
   project_computers_probe
