@@ -220,20 +220,23 @@ describe("浏览器电脑", () => {
     }
   }
 
-  it("实时画面：请求对了才去问 Docker，Docker 用不了就说电脑不可用", async () => {
-    expect(
-      await watchLive({
-        ownerId: "owner-a",
-        profile: "owner",
-        maxWidth: 800,
-        maxHeight: 600,
-        quality: 60,
-        controlLimitMs: 600_000,
-        controlWarnMs: 60_000,
-        maxFileBytes: 1_000_000,
-      }),
-    ).toEqual([{ type: "end", reason: "COMPUTER_UNAVAILABLE" }]);
-  });
+  it.each(["owner", "public", "himawari"])(
+    "实时画面 %s：请求对了才去问 Docker，Docker 用不了就说电脑不可用",
+    async (profile) => {
+      expect(
+        await watchLive({
+          ownerId: "owner-a",
+          profile,
+          maxWidth: 800,
+          maxHeight: 600,
+          quality: 60,
+          controlLimitMs: 600_000,
+          controlWarnMs: 60_000,
+          maxFileBytes: 1_000_000,
+        }),
+      ).toEqual([{ type: "end", reason: "COMPUTER_UNAVAILABLE" }]);
+    },
+  );
 
   it("反向：实时画面不带接手时限就拒绝，不去问 Docker", async () => {
     expect(

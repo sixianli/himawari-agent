@@ -23,6 +23,7 @@ import {
   prepareComputerDisk,
   removeComputerDisk,
 } from "./disk.ts";
+import { connectToProgram, join } from "./door.ts";
 import {
   allocatedBytes,
   decideDiskRoom,
@@ -30,7 +31,6 @@ import {
   hostFreeDiskBytes,
   returnFreedSpace,
 } from "./disk-room.ts";
-import { connectToProgram, join } from "./door.ts";
 import {
   applyPendingChange,
   type DraftPaths,
