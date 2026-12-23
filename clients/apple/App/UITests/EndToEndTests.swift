@@ -928,6 +928,7 @@ final class EndToEndTests: XCTestCase {
         attachScreenshot("big file and screenshot received whole", app: app)
         XCTAssertFalse(app.alerts.firstMatch.exists, "sending a file with a screenshot showed an alert")
         _ = try await waitForStored(text, seconds: 60)
+        XCTAssertTrue(app.texts(containing: text).firstMatch.exists, "the message went blank once the server listed it")
         let stored = try await backend.messages().filter { $0.role != "agent" && $0.text.contains(text) }
         XCTAssertEqual(stored.count, 1, "the server stored the message with the file \(stored.count) times")
         let message = try XCTUnwrap(stored.first).text
