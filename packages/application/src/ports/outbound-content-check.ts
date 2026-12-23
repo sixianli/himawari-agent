@@ -21,5 +21,5 @@ export interface OutboundContentAnswer {
 }
 
 export interface OutboundContentCheckPort {
-  check(request: OutboundContentCheckRequest, signal: AbortSignal): Promise<OutboundContentAnswer>;
+  check(request: OutboundContentCheckRequest, signal?: AbortSignal): Promise<OutboundContentAnswer>;
 }

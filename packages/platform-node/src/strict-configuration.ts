@@ -35,14 +35,16 @@ import {
   type IdentityConfiguration,
   IMPORT_DUPLICATE_DEFAULTS,
   IMPORT_DUPLICATE_RANGES,
-  type ImportDuplicateConfiguration,
   type ImportDuplicateTuning,
   INBOX_SETTING_DEFINITIONS,
   isWebProviderId,
+  JUDGMENT_CONFIDENCE_MAXIMUM,
+  JUDGMENT_KINDS,
+  type JudgmentSettings,
+  type JudgmentsConfiguration,
   LOCAL_ONNX_EMBEDDING_PROVIDER,
   type ModelCostDescriptor,
   type ModelProviderRouting,
-  type OwnerIntentCheckConfiguration,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   PERCEPTION_CONFIGURATION_RANGES,
   type PerceptionConfiguration,
@@ -1207,11 +1209,11 @@ function parseReviewPrereview(
   });
 }
 
-function parseImportDuplicates(value: unknown): ImportDuplicateConfiguration {
+function parseImportDuplicates(value: unknown): ImportDuplicateTuning {
   const field = "configuration.runPolicy.importDuplicates";
   const input = record(value, field);
-  const keys = Object.keys(IMPORT_DUPLICATE_DEFAULTS) as (keyof ImportDuplicateTuning)[];
-  rejectUnknown(input, [...keys, "model", "secretRef"], field);
+  const keys = Object.keys(IMPORT_DUPLICATE_RANGES) as (keyof ImportDuplicateTuning)[];
+  rejectUnknown(input, keys, field);
   const tuning = Object.fromEntries(
     keys.map((key) => {
       const [minimum, maximum] = IMPORT_DUPLICATE_RANGES[key];
@@ -1223,13 +1225,7 @@ function parseImportDuplicates(value: unknown): ImportDuplicateConfiguration {
       ];
     }),
   ) as unknown as ImportDuplicateTuning;
-  if (tuning.noAtMostPermille >= tuning.yesAtLeastPermille)
-    throw invalid(`${field}.noAtMostPermille`, "must be smaller than yesAtLeastPermille");
-  return Object.freeze({
-    ...tuning,
-    model: safeReference(input["model"], `${field}.model`),
-    secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
-  });
+  return Object.freeze(tuning);
 }
 
 function parseInbox(value: unknown): NonNullable<RunPolicyConfiguration["inbox"]> {
@@ -1559,23 +1555,34 @@ function parseToolRefusals(value: unknown): ToolRefusalConfiguration {
   });
 }
 
-function parseOwnerIntentCheck(value: unknown): OwnerIntentCheckConfiguration {
-  const field = "configuration.runPolicy.ownerIntentCheck";
+function parseJudgments(value: unknown): JudgmentsConfiguration {
+  const field = "configuration.runPolicy.judgments";
   const input = record(value, field);
-  rejectUnknown(
-    input,
-    ["enabled", "minConfidence", "timeoutMs", "model", "secretRef", "baseUrl"],
-    field,
+  rejectUnknown(input, JUDGMENT_KINDS, field);
+  const judgments: JudgmentsConfiguration = Object.fromEntries(
+    JUDGMENT_KINDS.filter((kind) => input[kind] !== undefined).map((kind) => [
+      kind,
+      parseJudgmentSettings(input[kind], `${field}.${kind}`),
+    ]),
   );
+  if ((judgments.ownerIntent === undefined) !== (judgments.outsideEffect === undefined))
+    throw invalid(field, "must configure ownerIntent and outsideEffect together");
+  return Object.freeze(judgments);
+}
+
+function parseJudgmentSettings(value: unknown, field: string): JudgmentSettings {
+  const input = record(value, field);
+  rejectUnknown(input, ["modelRef", "reasonFirst", "minConfidence", "timeoutMs"], field);
   return Object.freeze({
-    enabled: boolean(input["enabled"], `${field}.enabled`),
-    minConfidence: integer(input["minConfidence"], `${field}.minConfidence`, 500, 1000),
-    timeoutMs: integer(input["timeoutMs"], `${field}.timeoutMs`, 500, 30000),
-    model: safeReference(input["model"], `${field}.model`),
-    secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
-    ...(input["baseUrl"] === undefined
-      ? {}
-      : { baseUrl: loopbackHttpUrl(input["baseUrl"], `${field}.baseUrl`) }),
+    modelRef: safeReference(input["modelRef"], `${field}.modelRef`),
+    reasonFirst: boolean(input["reasonFirst"], `${field}.reasonFirst`),
+    minConfidence: integer(
+      input["minConfidence"],
+      `${field}.minConfidence`,
+      0,
+      JUDGMENT_CONFIDENCE_MAXIMUM,
+    ),
+    timeoutMs: integer(input["timeoutMs"], `${field}.timeoutMs`, 500, 60_000),
   });
 }
 
@@ -1612,7 +1619,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "version",
       "approvalBodyPreviewCharacters",
       "toolRefusals",
-      "ownerIntentCheck",
+      "judgments",
       "freezeThreadPrompts",
       "operator",
       "cacheAlert",
@@ -1657,9 +1664,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     ...(input["toolRefusals"] === undefined
       ? {}
       : { toolRefusals: parseToolRefusals(input["toolRefusals"]) }),
-    ...(input["ownerIntentCheck"] === undefined
-      ? {}
-      : { ownerIntentCheck: parseOwnerIntentCheck(input["ownerIntentCheck"]) }),
+    ...(input["judgments"] === undefined ? {} : { judgments: parseJudgments(input["judgments"]) }),
     ...(input["publicSearch"] === undefined
       ? {}
       : { publicSearch: parsePublicSearchRoute(input["publicSearch"]) }),
@@ -2018,13 +2023,6 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       runPolicy.applePush.secretRef,
       APPLE_PUSH_SECRET_PURPOSE,
       "configuration.runPolicy.applePush.secretRef",
-    );
-  if (runPolicy?.importDuplicates)
-    assertIdentitySecretReference(
-      secretReferences,
-      runPolicy.importDuplicates.secretRef,
-      "model-auth",
-      "configuration.runPolicy.importDuplicates.secretRef",
     );
   for (const [index, connection] of (runPolicy?.appConnections ?? []).entries())
     if (connection.clientSecretRef !== undefined)

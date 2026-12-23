@@ -1,4 +1,4 @@
-import type { AgentId, OwnerId, RunId } from "@himawari-agent/domain";
+import type { AgentId, OwnerId, RunId, ThreadId } from "@himawari-agent/domain";
 
 export const MODEL_USAGE_PURPOSES = [
   "chat",
@@ -11,6 +11,7 @@ export const MODEL_USAGE_PURPOSES = [
   "action-review",
   "review-prereview",
   "home-urgency",
+  "judgment",
   "rule-review",
   "cache-keepalive",
   "project",
@@ -122,6 +123,11 @@ export interface ModelUsageStorePort {
     readonly agentId: AgentId;
     readonly since: string;
   }): Promise<ToolUsageStats>;
+  toolsCalledSinceEarlierCompaction?(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly threadId: ThreadId;
+  }): Promise<readonly string[]>;
   isFollowUpTurn?(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;

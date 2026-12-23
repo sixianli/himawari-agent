@@ -2,7 +2,7 @@ import type {
   AuditLedgerPort,
   AuthorityFence,
   ClockPort,
-  OwnerIntentCheckConfiguration,
+  JudgmentPort,
   PayloadProtectorPort,
   PayloadStorePort,
   ProductConfiguration,
@@ -10,15 +10,13 @@ import type {
   RunExecutionSourcePort,
   ThreadRepositoryPort,
 } from "@himawari-agent/application";
-import { isModelVisible } from "@himawari-agent/application";
-import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import {
-  type DecisionGatewayOptions,
-  type HostProviderSecretSource,
-  OutboundContentDecision,
-  OwnerIntentDecision,
-  SubmissionDecision,
-} from "@himawari-agent/platform-node";
+  isModelVisible,
+  OutboundContentJudgment,
+  OwnerIntentJudgment,
+  SubmissionJudgment,
+} from "@himawari-agent/application";
+import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import type { BrowserSubmissionCheck } from "./browser-submission.js";
 import {
   OutboundContentGate,
@@ -27,7 +25,6 @@ import {
 } from "./outbound-content-gate.js";
 import { OwnerIntentGate } from "./owner-intent-gate.js";
 import { looksLikeCredential } from "./production-memory-classification.js";
-import { resolveConfiguredSecretRequirement } from "./production-model-composition.js";
 
 const RECENT_OWNER_MESSAGES = 6;
 const MAXIMUM_WORDS_CHARACTERS = 2000;
@@ -36,7 +33,8 @@ const MAXIMUM_WORDS_BYTES = 20_000;
 
 export interface ProductionOwnerIntentOptions {
   readonly configuration: ProductConfiguration;
-  readonly secretSource: HostProviderSecretSource;
+  readonly judge: JudgmentPort | undefined;
+  readonly now: () => string;
   readonly state: Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
   readonly audit: AuditLedgerPort;
   readonly authority: () => AuthorityFence;
@@ -45,8 +43,6 @@ export interface ProductionOwnerIntentOptions {
     Partial<Pick<ThreadRepositoryPort, "readFoldedOwnerMessages">>;
   readonly payloads: Pick<PayloadStorePort, "get">;
   readonly protector: PayloadProtectorPort;
-  readonly fetch?: typeof globalThis.fetch;
-  readonly baseUrl?: string;
 }
 
 export interface OwnerWordsDependencies {
@@ -188,61 +184,21 @@ function ownerWordsDependencies(
   };
 }
 
-function configuredDecision(
-  options: Pick<
-    ProductionOwnerIntentOptions,
-    "configuration" | "secretSource" | "fetch" | "baseUrl"
-  >,
-):
-  | { readonly settings: OwnerIntentCheckConfiguration; readonly decision: DecisionGatewayOptions }
-  | undefined {
-  const { configuration } = options;
-  const settings = configuration.runPolicy?.ownerIntentCheck;
-  if (!settings?.enabled) return undefined;
-  const secret = resolveConfiguredSecretRequirement(configuration, settings.secretRef);
-  if (!secret) throw new Error("OWNER_INTENT_SECRET_REQUIRED");
-  if (!options.secretSource.productionSuitable)
-    throw new TypeError("OWNER_INTENT_UNSAFE_SECRET_SOURCE");
-  const baseUrl = options.baseUrl ?? settings.baseUrl;
-  let apiKey: Promise<string> | undefined;
-  return {
-    settings,
-    decision: {
-      model: settings.model,
-      apiKey: () => {
-        apiKey ??= options.secretSource.resolve(secret.secretRef, secret.secretVersion).then(
-          (value) => {
-            if (value.trim().length === 0) throw new Error("OWNER_INTENT_SECRET_EMPTY");
-            return value;
-          },
-          (error: unknown) => {
-            apiKey = undefined;
-            throw error;
-          },
-        );
-        return apiKey;
-      },
-      ...(options.fetch ? { fetch: options.fetch } : {}),
-      ...(baseUrl ? { baseUrl } : {}),
-    },
-  };
-}
-
 export function productionOutboundContentGate(
-  options: Omit<ProductionOwnerIntentOptions, "state" | "audit" | "authority" | "clock"> & {
+  options: Omit<ProductionOwnerIntentOptions, "state" | "audit" | "authority" | "clock" | "now"> & {
     readonly source: RunExecutionSourcePort;
     readonly readLocale: OutboundContentGateOptions["readLocale"];
   },
 ): OutboundContentGate {
-  const judge = configuredDecision(options);
+  const { judge } = options;
+  const settings = judge?.settings("outboundContent");
   const words = ownerWordsDependencies(options);
   return new OutboundContentGate({
-    ...(judge
+    ...(judge && settings
       ? {
           judge: {
-            check: new OutboundContentDecision(judge.decision),
-            minConfidence: judge.settings.minConfidence,
-            timeoutMs: judge.settings.timeoutMs,
+            check: new OutboundContentJudgment(judge),
+            minConfidence: settings.minConfidence,
           },
         }
       : {}),
@@ -255,28 +211,30 @@ export function productionOutboundContentGate(
 }
 
 export function productionSubmissionCheck(
-  options: Pick<
-    ProductionOwnerIntentOptions,
-    "configuration" | "secretSource" | "fetch" | "baseUrl"
-  >,
+  judge: JudgmentPort | undefined,
 ): BrowserSubmissionCheck | undefined {
-  const judge = configuredDecision(options);
-  if (!judge) return undefined;
-  const { minConfidence, timeoutMs } = judge.settings;
-  return { check: new SubmissionDecision(judge.decision), minConfidence, timeoutMs };
+  const settings = judge?.settings("browserSubmission");
+  if (!judge || !settings) return undefined;
+  return { check: new SubmissionJudgment(judge), minConfidence: settings.minConfidence };
 }
 
 export function productionOwnerIntentGate(
   options: ProductionOwnerIntentOptions,
 ): OwnerIntentGate | undefined {
-  const { configuration } = options;
-  const judge = configuredDecision(options);
-  if (!judge) return undefined;
+  const { configuration, judge } = options;
+  const intent = judge?.settings("ownerIntent");
+  const effect = judge?.settings("outsideEffect");
+  if (!judge || !intent || !effect) return undefined;
   const words = ownerWordsDependencies(options);
   return new OwnerIntentGate({
     configuration,
-    settings: judge.settings,
-    check: new OwnerIntentDecision(judge.decision),
+    settings: {
+      modelRef: intent.modelRef,
+      minConfidence: intent.minConfidence,
+      outsideEffectMinConfidence: effect.minConfidence,
+    },
+    check: new OwnerIntentJudgment(judge),
+    now: options.now,
     ownerWords: (source) => collectOwnerWords(words, source),
     state: options.state,
     audit: options.audit,
