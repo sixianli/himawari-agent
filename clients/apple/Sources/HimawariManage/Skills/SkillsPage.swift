@@ -26,7 +26,7 @@ struct SkillsPage: View {
     let talk: (String) -> Void
 
     var body: some View {
-        List {
+        GroupedPage(M.skillsTitle) {
             section(M.skillsYours, store.own)
             section(M.skillsBundled, store.bundled)
         }
@@ -42,7 +42,6 @@ struct SkillsPage: View {
                 Button { talk(M.skillAddDraft) } label: { Label(M.skillAdd, systemImage: "plus") }
             }
         }
-        .herList(M.skillsTitle)
     }
 
     @ViewBuilder
@@ -94,7 +93,7 @@ struct SkillDetailPage: View {
 
     var body: some View {
         let detail = store.details[name]
-        List {
+        GroupedPage(store.skill(name)?.title ?? M.skillsTitle) {
             if let skill = store.skill(name) {
                 switchSection(skill)
                 wordsSection(M.skillWhen, [skill.description])
@@ -127,7 +126,6 @@ struct SkillDetailPage: View {
             Text(detail?.hasBundled == true ? M.skillDeleteOverBundledWarning : M.skillDeleteWarning)
         }
         .alert(M.skillChangeFailed, isPresented: $changeFailed) {}
-        .herList(store.skill(name)?.title ?? M.skillsTitle)
     }
 
     @ViewBuilder
@@ -215,7 +213,7 @@ struct SkillTextPage: View {
     let name: String
 
     var body: some View {
-        List {
+        GroupedPage(M.skillFullText) {
             if let detail = store.details[name] {
                 if let text = detail.body {
                     Section {
@@ -237,7 +235,6 @@ struct SkillTextPage: View {
             }
         }
         .task { if store.details[name] == nil { await store.loadDetail(name) } }
-        .herList(M.skillFullText)
     }
 }
 
@@ -246,26 +243,25 @@ struct SkillFilePage: View {
     let name: String
     let path: String
 
+    private var text: String? {
+        store.details[name]?.files.first { $0.path == path }?.text
+    }
+
     var body: some View {
-        Group {
-            if let text = store.details[name]?.files.first(where: { $0.path == path })?.text {
-                ScrollView {
+        GroupedPage((path as NSString).lastPathComponent) {
+            if let text {
+                Section {
                     Text(text)
                         .font(.footnote.monospaced())
                         .foregroundStyle(Color.hmText)
+                        .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding()
                 }
-            } else {
-                EmptyState(title: M.skillFileNotText, systemImage: "doc")
             }
         }
-        .himawariScreenBackground()
-        .navigationTitle((path as NSString).lastPathComponent)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
+        .overlay {
+            if text == nil { EmptyState(title: M.skillFileNotText, systemImage: "doc") }
+        }
     }
 }
 
@@ -275,7 +271,7 @@ struct SkillVersionsPage: View {
     var now: () -> Date = Date.init
 
     var body: some View {
-        List {
+        GroupedPage(M.skillVersions) {
             Section {
                 ForEach(store.details[name]?.versions ?? []) { version in
                     NavigationLink(value: HerPage.Page.skillVersion(name, version.version)) {
@@ -297,7 +293,6 @@ struct SkillVersionsPage: View {
             }
         }
         .task { if store.details[name] == nil { await store.loadDetail(name) } }
-        .herList(M.skillVersions)
     }
 }
 
@@ -332,7 +327,7 @@ struct SkillDiffPage: View {
             content
         }
         .safeAreaInset(edge: .bottom) { returnButton }
-        .himawariScreenBackground()
+        .pageBackground()
         .navigationTitle(M.skillDiffTitle(version))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

@@ -170,7 +170,7 @@ public struct HerSectionView: View {
         case .notifications:
             NotificationsPage(store: workspace.quietHours, back: openChat)
         case .timers:
-            TimersPage(store: workspace.timers, back: openChat)
+            TimersPage(store: workspace.timers)
         case .passwords:
             #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
             VaultRootView(api: workspace.api, confirmKey: workspace.confirmKey, close: openChat)
@@ -209,7 +209,7 @@ public struct HerSectionView: View {
         case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion:
             SkillPages(store: workspace.skills, page: page, talk: talk) { path.leave(page) }
         case .timers:
-            TimersPage(store: workspace.timers) { path.leave(page) }
+            TimersPage(store: workspace.timers)
         case .notifications:
             NotificationsPage(store: workspace.quietHours) { path.leave(page) }
         case .timer(let id):

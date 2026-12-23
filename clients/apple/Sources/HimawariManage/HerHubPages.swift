@@ -62,24 +62,12 @@ struct HerActionLabel: View {
     }
 }
 
-extension View {
-    func herList(_ title: String) -> some View {
-        scrollContentBackground(.hidden)
-            .timersListStyle()
-            .himawariScreenBackground()
-            .navigationTitle(title)
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-    }
-}
-
 struct PersonalizationPage: View {
     let personal: PersonalStore
     let skills: SkillsStore
 
     var body: some View {
-        List {
+        GroupedPage(M.personalizationTitle) {
             Section {
                 if personal.phase == .loaded {
                     NavigationLink(value: HerPage.Page.name) {
@@ -113,7 +101,6 @@ struct PersonalizationPage: View {
                 .accessibilityIdentifier("her.chatText")
             }
         }
-        .herList(M.personalizationTitle)
     }
 }
 
@@ -125,7 +112,7 @@ struct VoicePage: View {
     @State private var forgetFailed = false
 
     var body: some View {
-        List {
+        GroupedPage(M.voiceTitle) {
             Section {
                 ServerSwitch(isOn: listening.isListening) { on in
                     if on { openListening() } else { listening.stop() }
@@ -139,7 +126,6 @@ struct VoicePage: View {
                 }
             }
         }
-        .herList(M.voiceTitle)
         .confirmationDialog(M.forgetVoiceprint, isPresented: $forgetVoiceprint, titleVisibility: .visible) {
             Button(M.forgetVoiceprintConfirm, role: .destructive) {
                 do { try listening.deleteVoiceprint() } catch { forgetFailed = true }
@@ -163,7 +149,7 @@ struct DataAndAppsPage: View {
     }
 
     var body: some View {
-        List {
+        GroupedPage(M.dataAndAppsTitle) {
             if !local.isEmpty {
                 Section {
                     ForEach(local, id: \.self) { entry in
@@ -206,7 +192,6 @@ struct DataAndAppsPage: View {
                 }
             }
         }
-        .herList(M.dataAndAppsTitle)
         .refreshable { await reload() }
         .task { await reload() }
     }
@@ -280,7 +265,7 @@ struct YourDataPage: View {
     let openDeletion: (() -> Void)?
 
     var body: some View {
-        List {
+        GroupedPage(M.yourDataTitle) {
             Section {
                 NavigationLink(value: HerPage.Page.exportData) {
                     HerLinkLabel(title: M.exportAction)
@@ -295,6 +280,5 @@ struct YourDataPage: View {
                 }
             }
         }
-        .herList(M.yourDataTitle)
     }
 }
