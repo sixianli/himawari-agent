@@ -1194,7 +1194,7 @@ export async function createProductionHttpComposition(
         ...(mainThreadInbox.subthreads ? { subthreads: mainThreadInbox.subthreads } : {}),
         ...(mainThreadInbox.steering
           ? {
-              steerProjectLine: (runId, ref, text) =>
+              steerRun: (runId, ref, text) =>
                 mainThreadInbox.steering?.steer(runId, { ref, modelContent: text }) ?? false,
             }
           : {}),
