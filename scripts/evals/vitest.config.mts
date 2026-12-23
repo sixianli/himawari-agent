@@ -21,6 +21,7 @@ export default defineConfig({
       "scripts/evals/background-prompts-live.eval.ts",
       "scripts/evals/compaction-summary-live.eval.ts",
       "scripts/evals/voice-hearing-live.eval.ts",
+      "scripts/evals/voice-turn-live.eval.ts",
       "scripts/evals/short-reply-live.eval.ts",
       "scripts/evals/whole-projects-live.eval.ts",
     ],
