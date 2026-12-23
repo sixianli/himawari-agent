@@ -8,7 +8,7 @@ import {
   fixedTimeZone,
   type MemoryCategory,
   type MemoryTimeScope,
-  QWEN3_EMBEDDING_8B_PROFILE,
+  QWEN3_EMBEDDING_0_6B_INT8_PROFILE,
 } from "@himawari-agent/application";
 import {
   createAgentId,
@@ -125,7 +125,7 @@ function requiredTexts(questions: readonly DatasetQuestion[], episodes: boolean)
     ...dataset.memories.map(({ text }) => text),
     ...questions.flatMap(({ query }) => [
       query,
-      embeddingQueryText(QWEN3_EMBEDDING_8B_PROFILE, query),
+      embeddingQueryText(QWEN3_EMBEDDING_0_6B_INT8_PROFILE, query),
     ]),
     ...(episodes ? dataset.episodes.map(({ day, text }) => `${day}\n${text}`) : []),
   ];
@@ -166,7 +166,7 @@ class EvaluationEmbedder implements Embedder {
 
   embedQuery(query: string): Promise<Float32Array> {
     return this.embed(
-      this.instructed ? embeddingQueryText(QWEN3_EMBEDDING_8B_PROFILE, query) : query,
+      this.instructed ? embeddingQueryText(QWEN3_EMBEDDING_0_6B_INT8_PROFILE, query) : query,
     );
   }
 
@@ -325,7 +325,7 @@ describe("memory retrieval evaluation", () => {
     const instructed =
       vectors !== null &&
       (options.episodes ? PHASE_TWO_QUESTIONS : PHASE_ONE_QUESTIONS).every(({ query }) =>
-        vectors.has(embeddingQueryText(QWEN3_EMBEDDING_8B_PROFILE, query)),
+        vectors.has(embeddingQueryText(QWEN3_EMBEDDING_0_6B_INT8_PROFILE, query)),
       );
     embedder.instructed = instructed;
     const provider = new HybridMemoryProvider({

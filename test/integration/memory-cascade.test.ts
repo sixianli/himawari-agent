@@ -61,7 +61,7 @@ import { ProductionImportDuplicateChecker } from "../../apps/agent-service/src/p
 import { memoryNoticesReader } from "../../apps/agent-service/src/production-memory-notices.ts";
 import { ProductionMemoryWriter } from "../../apps/agent-service/src/production-memory-write.ts";
 import {
-  auxiliaryGatewayResponse as answered,
+  auxiliaryModelResponse as answered,
   auxiliaryModelComposition,
 } from "../../apps/agent-service/test/auxiliary-model-composition.fixture.js";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";

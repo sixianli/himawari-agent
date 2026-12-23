@@ -1,7 +1,6 @@
 import type { AgentId, DeploymentId, OwnerId } from "@himawari-agent/domain";
 import type { ApplePushConfiguration } from "./apple-push.js";
 import type { DeviceConfiguration } from "./device-limits.js";
-import type { ModelProviderRouting } from "./intelligence.js";
 import type { JudgmentsConfiguration } from "./judgment.js";
 import type { PerceptionConfiguration } from "./perception.js";
 import type { WebProviderId } from "./web-providers.js";
@@ -29,7 +28,6 @@ interface ConfiguredModelDescriptorBase {
   readonly secretRef: string | null;
   readonly capabilities: readonly string[];
   readonly cost: ModelCostDescriptor;
-  readonly providerRouting?: ModelProviderRouting;
 }
 
 interface ConfiguredGenerationModelDescriptorBase extends ConfiguredModelDescriptorBase {
@@ -51,16 +49,7 @@ export interface ConfiguredCompletionsGenerationModelDescriptor
   readonly baseUrl?: string;
 }
 
-export interface ConfiguredTypeSafeGenerationModelDescriptor
-  extends Omit<ConfiguredGenerationModelDescriptorBase, "role"> {
-  readonly role: "specialist";
-  readonly api: "typesafe-systemone";
-  readonly modelVersion?: string;
-}
-
-export type ConfiguredGenerationModelDescriptor =
-  | ConfiguredCompletionsGenerationModelDescriptor
-  | ConfiguredTypeSafeGenerationModelDescriptor;
+export type ConfiguredGenerationModelDescriptor = ConfiguredCompletionsGenerationModelDescriptor;
 
 export interface ConfiguredEmbeddingModelDescriptor extends ConfiguredModelDescriptorBase {
   readonly role: "embedding";
@@ -70,7 +59,6 @@ export interface ConfiguredEmbeddingModelDescriptor extends ConfiguredModelDescr
 
 export type ConfiguredModelDescriptor =
   | ConfiguredCompletionsGenerationModelDescriptor
-  | ConfiguredTypeSafeGenerationModelDescriptor
   | ConfiguredEmbeddingModelDescriptor;
 
 export interface ConfiguredMemoryDescriptor {
@@ -350,6 +338,9 @@ export interface InboxConfiguration {
   readonly idleSeconds?: number;
   readonly runTimeoutMinutes?: number;
   readonly eventsPerRun?: number;
+  readonly ownerWaitSeconds?: number;
+  readonly reminderWaitSeconds?: number;
+  readonly eventWaitSeconds?: number;
   readonly subthreadLayers?: number;
   readonly subthreadTreeBudgetDollars?: number;
 }
@@ -379,6 +370,9 @@ export const INBOX_SETTING_DEFINITIONS = Object.freeze([
   },
   { key: "idleSeconds", unit: "seconds", minimum: 5, maximum: 86400, defaultValue: 60 },
   { key: "runTimeoutMinutes", unit: "minutes", minimum: 1, maximum: 120, defaultValue: 10 },
+  { key: "ownerWaitSeconds", unit: "seconds", minimum: 1, maximum: 60, defaultValue: 3 },
+  { key: "reminderWaitSeconds", unit: "seconds", minimum: 1, maximum: 60, defaultValue: 3 },
+  { key: "eventWaitSeconds", unit: "seconds", minimum: 1, maximum: 3600, defaultValue: 60 },
   { key: "subthreadLayers", unit: "layers", minimum: 2, maximum: 10, defaultValue: 3 },
   {
     key: "subthreadTreeBudgetDollars",
@@ -409,6 +403,9 @@ export const INBOX_LOOP_DEFAULTS = Object.freeze({
   eventsPerRun: inboxSettingDefinition("eventsPerRun").defaultValue,
   firstRetrySeconds: inboxSettingDefinition("firstRetrySeconds").defaultValue,
   longestRetryMinutes: inboxSettingDefinition("longestRetryMinutes").defaultValue,
+  ownerWaitSeconds: inboxSettingDefinition("ownerWaitSeconds").defaultValue,
+  reminderWaitSeconds: inboxSettingDefinition("reminderWaitSeconds").defaultValue,
+  eventWaitSeconds: inboxSettingDefinition("eventWaitSeconds").defaultValue,
 });
 
 export interface ToolRefusalConfiguration {

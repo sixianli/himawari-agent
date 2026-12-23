@@ -125,6 +125,9 @@ describe("[ADR-0392] whether the phone shows a blank picture", () => {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
       const blank = async (body) => {
         await page.setContent(body);
+        await page.evaluate(
+          () => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))),
+        );
         const channel = await page.context().newCDPSession(page);
         const picture = new Promise((resolve) =>
           channel.once("Page.screencastFrame", ({ data }) => resolve(data)),

@@ -38,6 +38,7 @@ import { ProductionActionTryUndo } from "../../apps/agent-service/src/production
 import { ProductionApprovalAnswers } from "../../apps/agent-service/src/production-approval-answers.ts";
 import { ProductionDeviceLateReads } from "../../apps/agent-service/src/production-device-late-reads.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
+import { makeWayAfter } from "../../apps/agent-service/src/production-inbox-composition.ts";
 import {
   InboxRunRegistry,
   ProductionInboxDelivery,
@@ -98,6 +99,7 @@ describe("outside events in the main conversation", () => {
       readonly reminderGraceMs?: number;
       readonly approvalWaitMs?: number;
       readonly modelOutage?: boolean;
+      readonly makeWay?: boolean;
     } = {},
   ) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-inbox-main-"));
@@ -224,6 +226,7 @@ describe("outside events in the main conversation", () => {
         ? { reminderGraceMs: options.reminderGraceMs }
         : {}),
       ...(options.approvalWaitMs !== undefined ? { approvalWaitMs: options.approvalWaitMs } : {}),
+      ...(options.makeWay ? { makeWayAfter: makeWayAfter({} as never) } : {}),
       cancelRun: async ({ runId }) => {
         const handle = openQualifiedDatabase(file);
         try {
@@ -700,6 +703,12 @@ describe("outside events in the main conversation", () => {
       "能替用户先做的（查清楚、比好、写好草稿），在开口之前就在这一轮里做完",
     );
     expect(eventText).toContain("要用户点头的那一步（例如发信），在这一轮里不要直接调用那个工具");
+    expect(eventText).toContain(
+      "当场用 subthread_open 开到后台办（started_by 填 self），不要问用户“要不要我查”",
+    );
+    expect(eventText).toContain(
+      "事情要紧、用户现在就该知道的，照样先告诉用户发生了什么、你已经在准备什么",
+    );
     let origins: readonly string[] = [];
     for (let attempt = 0; attempt < 200 && origins.length === 0; attempt += 1) {
       origins = (await f.externalContent.readThread(main)).map(({ origin }) => origin);
@@ -1290,6 +1299,134 @@ describe("outside events in the main conversation", () => {
       updatedAt: START,
     }) as MemoryReminder;
 
+  describe("[ADR-0395] when an old job of the owner is still open", () => {
+    async function withOldJob(status: "running" | "awaiting_approval") {
+      const f = await fixture({ makeWay: true });
+      const main = await f.mainThread.ensure();
+      const say = async (name: string, words: string) => {
+        const thread = await f.threads.read(OWNER_ID, AGENT_ID, main);
+        await f.write(name, words);
+        const { message } = await f.commands.admitOwnerMessage({
+          ownerId: OWNER_ID,
+          agentId: AGENT_ID,
+          threadId: main,
+          expectedThreadRevision: thread?.revision ?? 0,
+          sessionId: createSessionId(`session-${name}`),
+          idempotencyKey: name,
+          contentRef: name as never,
+          sourceProofRef: "owner-proof",
+          dataClassification: "private",
+          resultRef: name as never,
+        });
+        if (!message.runId) throw new Error("no run");
+        return message.runId;
+      };
+      const job = await say("owner-long", "用浏览器依次试五个网站");
+      f.setRunStatus(job, status);
+      const tryNow = async () => {
+        const claim = await f.worker.claim();
+        if (!claim) throw new Error("no claim");
+        return f.worker.handle(claim);
+      };
+      const pass = (milliseconds: number) => {
+        f.clock.value = new Date(Date.parse(f.clock.value) + milliseconds).toISOString();
+      };
+      const asides = () =>
+        f.query<{ run_id: string; reason: string }>("SELECT run_id, reason FROM run_set_asides");
+      return { f, main, job, say, tryNow, pass, asides };
+    }
+
+    it.each(["running", "awaiting_approval"] as const)(
+      "says a due reminder within 3 seconds while the job is %s, and leaves the job alone",
+      async (status) => {
+        const { f, main, job, tryNow, pass, asides } = await withOldJob(status);
+        f.due.push(rent());
+        await f.reminders.tick();
+        expect(await tryNow()).toMatchObject({ result: "yield" });
+        expect(asides()).toEqual([]);
+        pass(2_999);
+        expect(await tryNow()).toMatchObject({ result: "yield" });
+        expect(f.worker.lookAgainInMs).toBe(1);
+        pass(1);
+        const handled = tryNow();
+        const runId = await f.admitted();
+        expect(asides()).toEqual([{ run_id: job, reason: "reminder" }]);
+        await f.finish(runId, "到点提醒");
+        expect(await handled).toMatchObject({ result: "handled" });
+        const said = await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20);
+        expect(said.map(({ id }) => id)).toContain(
+          reminderMessageId("reminder:rent", rent().remindAt),
+        );
+        expect(f.query("SELECT status FROM runs WHERE id = ?", job)).toEqual([{ status }]);
+      },
+    );
+
+    it("holds a mail back for a whole minute before it goes ahead of the job", async () => {
+      const { f, job, tryNow, pass, asides } = await withOldJob("running");
+      await f.mail("gmail:minute", "一封邮件");
+      for (const milliseconds of [0, 3_000, 56_999]) {
+        pass(milliseconds);
+        expect(await tryNow()).toMatchObject({ result: "yield" });
+      }
+      expect(asides()).toEqual([]);
+      pass(1);
+      const handled = tryNow();
+      const runId = await f.admitted();
+      expect(asides()).toEqual([{ run_id: job, reason: "event" }]);
+      await f.finish(runId, "不用说");
+      expect(await handled).toMatchObject({ result: "handled" });
+    });
+
+    it("takes a due reminder within 3 seconds while another event is still being worked on", async () => {
+      const { f, job, pass, asides } = await withOldJob("running");
+      f.setRunStatus(job, "completed");
+      await f.mail("gmail:slow", "一封要看很久的邮件");
+      const mail = await f.worker.claim();
+      if (!mail) throw new Error("no claim");
+      const reading = f.worker.handle(mail);
+      const mailRun = await f.admitted();
+      f.setRunStatus(mailRun, "running");
+      f.due.push(rent());
+      await f.reminders.tick();
+      pass(2_999);
+      expect(await f.worker.claim()).toBeUndefined();
+      pass(1);
+      const reminder = await f.worker.claim();
+      expect(asides()).toEqual([{ run_id: mailRun, reason: "reminder" }]);
+      if (!reminder) throw new Error("no claim");
+      const saying = f.worker.handle(reminder);
+      await f.finish(await f.admitted(), "到点提醒");
+      expect(await saying).toMatchObject({ result: "handled" });
+      f.setRunStatus(mailRun, "accepted");
+      await f.finish(mailRun, "看完了，不用说");
+      expect(await reading).toMatchObject({ result: "handled" });
+    });
+
+    it("no longer stops an outside event's run for the owner's words once that run made way", async () => {
+      const { f, job, say, tryNow } = await withOldJob("running");
+      f.setRunStatus(job, "completed");
+      await f.mail("gmail:aside", "一封要慢慢看的邮件");
+      const handled = tryNow();
+      const runId = await f.admitted();
+      await f.threads.setRunAside({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        runId,
+        reason: "owner_message",
+        now: f.clock.value,
+      });
+      await say("owner-next", "今早有啥新邮件");
+      expect(
+        await Promise.race([
+          handled,
+          new Promise((resolve) => setTimeout(() => resolve("still working"), 200)),
+        ]),
+      ).toBe("still working");
+      await f.finish(runId, "看完了，不用说");
+      expect(await handled).toMatchObject({ result: "handled" });
+    });
+  });
+
   it("[ADR-0285] wakes her for a due reminder, once, and lets her leave it in the main conversation without pushing", async () => {
     const f = await fixture();
     f.due.push(rent());
@@ -1771,6 +1908,7 @@ describe("outside events in the main conversation", () => {
     expect(await f.reviews.tick()).toBe(1);
     const text = await eventMessage(f);
     expect(text).toContain("回顾功能上线后的第一次回顾");
+    expect(text).toContain("用 subthread_open 开到后台办，started_by 填 self");
     expect(text).not.toContain("这件事来了");
     expect(text).not.toContain("这一批事来了");
   });

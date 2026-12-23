@@ -35,8 +35,8 @@ import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing"
 import { vi } from "vitest";
 import type { AnswerCase, AnswerDataset, CaseMemory } from "./cases.ts";
 
-export const OWNER_ID = createOwnerId("owner-ai-gateway-live-qualification");
-export const AGENT_ID = createAgentId("agent-ai-gateway-live-qualification");
+export const OWNER_ID = createOwnerId("owner-live-qualification");
+export const AGENT_ID = createAgentId("agent-live-qualification");
 export const MEMORY_LIMIT = 10;
 const THREAD_ID = createThreadId("thread-answer-eval");
 const GENERATION_ID = createMemoryGenerationId("generation-answer-eval");

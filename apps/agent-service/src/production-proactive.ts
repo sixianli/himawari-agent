@@ -197,7 +197,6 @@ export interface ProductionProactiveOptions {
   readonly ids: IdGeneratorPort;
   readonly onDecision?: (decision: ProactiveDecision) => void;
   readonly onFailure: (error: unknown) => void;
-  readonly onAccessGranted?: (accessToken: string) => void;
   readonly onAuthorizationFailed?: (reason: string) => void;
   readonly onReadFailed?: (failure: ProactiveMailReadFailure) => void;
 }
@@ -561,7 +560,6 @@ export class ProductionProactive {
     try {
       const granted = await oauth.exchange(code);
       const account = await this.#options.readAccount(granted.accessToken);
-      this.#options.onAccessGranted?.(granted.accessToken);
       const now = this.#options.clock.now();
       const connections = await store.listConnections({ ...scope, source: GMAIL_SOURCE.name });
       let existing: ProactiveConnection | undefined;

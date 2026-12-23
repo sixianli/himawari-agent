@@ -1080,6 +1080,7 @@ function web() {
     dedupeSameSource: false,
     bindEmbeddingBoundary: vi.fn(),
     descriptor: configuration.modelDescriptors[1],
+    localRuntime: { observe: vi.fn(), start: vi.fn(async () => undefined) },
     close: vi.fn(async () => {
       boundary.events.push("memory.close");
     }),
@@ -1140,30 +1141,17 @@ function web() {
   return { model, memory, runs, http, port };
 }
 describe("web service composition and readiness", () => {
-  it("registers specialist pricing without asking Pi to present the reviewer", async () => {
+  it("offers every configured chat model with its own pricing", async () => {
     const f = web();
     const primary = f.model.descriptors.generation[0];
     if (!primary) throw new Error("PRIMARY_FIXTURE_MISSING");
-    f.model.descriptors.generation.push({
-      ...primary,
-      ref: "review-specialist",
-      api: "typesafe-systemone",
-      routingClass: "specialist",
-      provider: "typesafe",
-      model: "jev-latest",
-      cost: { input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0 },
-    });
     start();
     await settle();
     expect(boundary.runs.mock.calls[0]?.[0].modelRegistry).toContainEqual(
-      expect.objectContaining({
-        ref: "review-specialist",
-        estimatedCostMicros: Math.ceil(65_536 * 0.042),
-      }),
+      expect.objectContaining({ ref: "primary", pricing: primary.cost }),
     );
     expect(boundary.http.mock.calls[0]?.[0].modelCatalog).toMatchObject([{ ref: "primary" }]);
     expect(f.model.composition.piModels.resolve).toHaveBeenCalledWith("primary");
-    expect(f.model.composition.piModels.resolve).not.toHaveBeenCalledWith("review-specialist");
     signal?.();
     await settle();
     expect(await exit).toBe(0);

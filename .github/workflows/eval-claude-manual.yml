@@ -18,6 +18,8 @@ on:
           - scripts/evals/memory-source-live.eval.ts
           - scripts/evals/memory-dream-live.eval.ts
           - scripts/evals/proactive-prepare-live.eval.ts
+          - scripts/evals/phone-call-live.eval.ts
+          - scripts/evals/phone-judge-live.eval.ts
           - scripts/evals/integrity-exam.mjs
           - scripts/evals/owner-intent-live.eval.ts
           - scripts/evals/browser-step-live.eval.ts
@@ -26,6 +28,7 @@ on:
           - scripts/evals/background-prompts-live.eval.ts
           - scripts/evals/memory-evidence-live.eval.ts
           - scripts/evals/standing-request-live.eval.ts
+          - scripts/evals/browser-errands-live.eval.ts
       model:
         description: Anthropic 模型名（照 Anthropic 文档原样填）
         required: true
