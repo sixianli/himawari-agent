@@ -9,6 +9,7 @@ import {
   DEFAULT_VOICE_GATES,
   DEVICE_CONFIGURATION_DEFAULTS,
   type DeviceActionAuthorizationPort,
+  type DeviceActionLateRead,
   type DeviceActionOpenRequestPort,
   type DeviceActionReadFailure,
   type DeviceActionRecord,
@@ -119,7 +120,6 @@ import type {
 } from "../../apps/agent-service/src/production-mac-chrome.js";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { ProductionSensitiveInterceptionsControl } from "../../apps/agent-service/src/production-sensitive-interceptions-control.ts";
-import { WebPushPresence } from "../../apps/agent-service/src/production-web-push.ts";
 import { ProductionWebPushControl } from "../../apps/agent-service/src/production-web-push-control.ts";
 
 export const ownerId = createOwnerId("owner-device-api");
@@ -190,6 +190,7 @@ export interface Harness {
     readonly hub: DeviceActionHub;
     readonly authorization: { current: DeviceActionAuthorizationPort | undefined };
     readonly openRequests: DeviceActionRecord[];
+    readonly lateReads: DeviceActionLateRead[];
   };
   readonly vault: VaultService;
   readonly vaultNotified: string[];
@@ -254,6 +255,7 @@ export async function harness(
       readonly now: () => Date;
     }) => DeviceChatFiles;
     readonly browserComputers?: Parameters<typeof deviceBrowserLive>[0]["computers"];
+    readonly browserOpeningAgain?: Parameters<typeof deviceBrowserLive>[0]["openingAgain"];
     readonly browserControl?: Parameters<typeof deviceBrowserLive>[0]["control"];
     readonly browserTools?: Parameters<typeof deviceBrowser>[0]["tools"];
     readonly macChrome?: MacChromeBridge;
@@ -484,8 +486,6 @@ export async function harness(
     webPushControl: new ProductionWebPushControl({
       configuration: { ownerId, agentId },
       store: repository.webPush(),
-      presence: new WebPushPresence(),
-      push: undefined,
       clock,
     }),
   });
@@ -511,7 +511,9 @@ export async function harness(
     protector,
     clock: () => clock.now(),
   });
-  const perceptionConfiguration = { current: PERCEPTION_CONFIGURATION_DEFAULTS };
+  const perceptionConfiguration = {
+    current: { ...PERCEPTION_CONFIGURATION_DEFAULTS, actionReconnectSeconds: 0 },
+  };
   const timeZone = await OwnerTimeZoneBook.open({
     store: repository.ownerTimeZones(),
     scope: { ownerId, agentId },
@@ -578,6 +580,7 @@ export async function harness(
     authority: () => authorityLease,
     clock,
   });
+  const lateReads: DeviceActionLateRead[] = [];
   const actionReadFailures: DeviceActionReadFailure[] = [];
   const actions = createProductionDeviceActions({
     scope: { ownerId, agentId },
@@ -592,6 +595,11 @@ export async function harness(
     timeZone,
     now: () => clock.now(),
     openRequests: requestOpen,
+    lateReads: {
+      arrived: async (late) => {
+        lateReads.push(late);
+      },
+    },
     authorization: {
       authorize: async (intent) =>
         (authorization.current ?? new ReadOnlyDeviceActionAuthorization()).authorize(intent),
@@ -650,6 +658,11 @@ export async function harness(
                 agentId,
                 store: repository.authorizationStore(),
               }),
+              openingAgain:
+                options.browserOpeningAgain ??
+                (async () => {
+                  throw new Error("BROWSER_OPENING_AGAIN_NOT_CONFIGURED");
+                }),
               control: options.browserControl ?? { limitMs: 600_000, warnMs: 60_000 },
               ...(options.browserOwnerOnMac ? { ownerOnMac: options.browserOwnerOnMac } : {}),
             }),
@@ -847,7 +860,7 @@ export async function harness(
     limitWarnings,
     protector,
     externalContent,
-    actions: { ...actions, hub, authorization, openRequests },
+    actions: { ...actions, hub, authorization, openRequests, lateReads },
     vault,
     vaultNotified,
     notifications,

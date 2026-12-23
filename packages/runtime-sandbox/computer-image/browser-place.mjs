@@ -108,6 +108,7 @@ export class BrowserPlace {
   #tabs = new Set();
   #kept = null;
   #changing = Promise.resolve();
+  #entering = Promise.resolve();
 
   constructor({ directory, file, launch, keepsVisits }) {
     this.#directory = directory;
@@ -124,7 +125,13 @@ export class BrowserPlace {
     return this.#context;
   }
 
-  async enter(tabs, proxy, { place = this.#where, action }, lost) {
+  enter(tabs, proxy, request, lost) {
+    const entered = this.#entering.then(() => this.#enter(tabs, proxy, request, lost));
+    this.#entering = entered.catch(() => undefined);
+    return entered;
+  }
+
+  async #enter(tabs, proxy, { place = this.#where, action }, lost) {
     const key = JSON.stringify(proxy);
     const moved = action === "open" && JSON.stringify(place) !== JSON.stringify(this.#where);
     const alone = [...this.#tabs].every((other) => other === tabs);

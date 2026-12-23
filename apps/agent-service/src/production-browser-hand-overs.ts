@@ -158,6 +158,7 @@ export interface ProductionBrowserHandOversOptions {
   readonly mainThread: { read(): Promise<string | undefined> };
   readonly openSubthread: (threadId: string) => Promise<boolean>;
   readonly clearSite: (host: string) => Promise<unknown>;
+  readonly stopAsking: (left: Omit<LeftHandOver, "id">) => Promise<unknown>;
 }
 
 export class ProductionBrowserHandOvers {
@@ -190,6 +191,8 @@ export class ProductionBrowserHandOvers {
     if (!inbox) throw new Error("BROWSER_HAND_OVER_INBOX_NOT_READY");
     const { display, intentSnapshot, requestedAt } = approval as GovernedApprovalRequest;
     const { threadId } = intentSnapshot;
+    if (approval.status === "denied")
+      void this.#options.stopAsking({ threadId, handOver }).catch(() => undefined);
     const own =
       threadId !== (await this.#options.mainThread.read()) &&
       (await this.#options.openSubthread(threadId));

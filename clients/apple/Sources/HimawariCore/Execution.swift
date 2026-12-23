@@ -404,6 +404,11 @@ public extension ProcessLine {
         return true
     }
 
+    public var stoppedInBrowser: ProcessStep? {
+        guard case let .stopped(steps, _) = self, let last = steps.last, last.browser != nil, !last.title.isEmpty else { return nil }
+        return last
+    }
+
     public var finishedSteps: [ProcessStep]? {
         if case let .finished(steps, _) = self, !steps.isEmpty { return steps }
         return nil
@@ -445,10 +450,6 @@ public enum TranscriptLayout {
             entries.append(.process(runId: run.runId))
         }
         return entries
-    }
-
-    public static func awaitsReply(runs: [ThreadRunSummary], acceptedNotShown: Bool) -> Bool {
-        acceptedNotShown && !runs.contains { !ProcessLine.terminalRunStatuses.contains($0.status) }
     }
 
     public static func resendableQuestion(of runId: String, in messages: [ThreadMessage]) -> ThreadMessage? {

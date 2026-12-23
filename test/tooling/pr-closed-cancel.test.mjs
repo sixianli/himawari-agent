@@ -9,7 +9,6 @@ function evaluateCiGroup(template, { workflow, eventName, prNumber, draft }) {
     ["github.workflow", workflow],
     ["github.event_name", eventName],
     ["github.event.pull_request.number || github.ref", String(prNumber)],
-    ["github.event_name == 'push' && github.run_id || ''", ""],
     ["github.event.pull_request.draft == true && 'draft' || 'ready'", draft ? "draft" : "ready"],
   ]);
   return template.replace(/\$\{\{\s*(.+?)\s*\}\}/gu, (_, expression) => {

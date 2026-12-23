@@ -982,7 +982,6 @@ function parseAutomaticReview(
   });
 }
 
-export const WEB_PUSH_SECRET_PURPOSE = "web-push";
 export const APPLE_PUSH_SECRET_PURPOSE = "apple-push";
 export const GOOGLE_OAUTH_CLIENT_SECRET_PURPOSE = "google-oauth-client";
 export const APP_CONNECTION_CLIENT_SECRET_PURPOSE = "app-connection-client";
@@ -1245,10 +1244,14 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
       "actionTimeoutMs",
       "settleMs",
       "publicKeepDays",
+      "slowAfterMs",
+      "reopenAfterMs",
+      "giveUpAfterMs",
       "handOver",
     ],
     field,
   );
+  const reopenAfterMs = integer(input["reopenAfterMs"], `${field}.reopenAfterMs`, 500, 600_000);
   return Object.freeze({
     maxOutputBytes: integer(input["maxOutputBytes"], `${field}.maxOutputBytes`, 1024, 67_108_864),
     maxTextChars: integer(input["maxTextChars"], `${field}.maxTextChars`, 100, 1_000_000),
@@ -1263,6 +1266,14 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
     actionTimeoutMs: integer(input["actionTimeoutMs"], `${field}.actionTimeoutMs`, 500, 600_000),
     settleMs: integer(input["settleMs"], `${field}.settleMs`, 50, 60_000),
     publicKeepDays: integer(input["publicKeepDays"], `${field}.publicKeepDays`, 1, 365),
+    slowAfterMs: integer(input["slowAfterMs"], `${field}.slowAfterMs`, 500, 600_000),
+    reopenAfterMs,
+    giveUpAfterMs: integer(
+      input["giveUpAfterMs"],
+      `${field}.giveUpAfterMs`,
+      reopenAfterMs + 1,
+      600_000,
+    ),
     handOver: parseBrowserHandOver(input["handOver"], `${field}.handOver`),
   });
 }
@@ -1277,27 +1288,6 @@ function parseBrowserHandOver(
   return Object.freeze({
     controlSeconds,
     warnSeconds: integer(input["warnSeconds"], `${field}.warnSeconds`, 0, controlSeconds - 1),
-  });
-}
-
-function parseWebPush(value: unknown): NonNullable<RunPolicyConfiguration["webPush"]> {
-  const field = "configuration.runPolicy.webPush";
-  const input = record(value, field);
-  rejectUnknown(input, ["secretRef", "subject"], field);
-  const subject = string(input["subject"], `${field}.subject`);
-  let url: URL | undefined;
-  try {
-    url = new URL(subject);
-  } catch {
-    url = undefined;
-  }
-  const httpsOrigin = url?.protocol === "https:" && url.origin === subject;
-  const mailto = url?.protocol === "mailto:" && /^mailto:[^@\s]+@[^@\s]+$/u.test(subject);
-  if (!httpsOrigin && !mailto)
-    throw invalid(`${field}.subject`, "must be an https origin or a mailto: address");
-  return Object.freeze({
-    secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
-    subject,
   });
 }
 
@@ -1537,13 +1527,20 @@ function parseToolRefusals(value: unknown): ToolRefusalConfiguration {
 function parseOwnerIntentCheck(value: unknown): OwnerIntentCheckConfiguration {
   const field = "configuration.runPolicy.ownerIntentCheck";
   const input = record(value, field);
-  rejectUnknown(input, ["enabled", "minConfidence", "timeoutMs", "model", "secretRef"], field);
+  rejectUnknown(
+    input,
+    ["enabled", "minConfidence", "timeoutMs", "model", "secretRef", "baseUrl"],
+    field,
+  );
   return Object.freeze({
     enabled: boolean(input["enabled"], `${field}.enabled`),
     minConfidence: integer(input["minConfidence"], `${field}.minConfidence`, 500, 1000),
     timeoutMs: integer(input["timeoutMs"], `${field}.timeoutMs`, 500, 30000),
     model: safeReference(input["model"], `${field}.model`),
     secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
+    ...(input["baseUrl"] === undefined
+      ? {}
+      : { baseUrl: loopbackHttpUrl(input["baseUrl"], `${field}.baseUrl`) }),
   });
 }
 
@@ -1594,7 +1591,6 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "publicSearch",
       "publicFetch",
       "automaticReview",
-      "webPush",
       "applePush",
       "device",
       "homeFeed",
@@ -1639,7 +1635,6 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     ...(input["automaticReview"] === undefined
       ? {}
       : { automaticReview: parseAutomaticReview(input["automaticReview"]) }),
-    ...(input["webPush"] === undefined ? {} : { webPush: parseWebPush(input["webPush"]) }),
     ...(input["applePush"] === undefined ? {} : { applePush: parseApplePush(input["applePush"]) }),
     ...(input["device"] === undefined ? {} : { device: parseDevice(input["device"]) }),
     ...(input["homeFeed"] === undefined ? {} : { homeFeed: parseHomeFeed(input["homeFeed"]) }),
@@ -1975,13 +1970,6 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
   const runPolicy =
     input["runPolicy"] === undefined ? undefined : parseRunPolicy(input["runPolicy"]);
   assertWebProviderSecretReferences(runPolicy, secretReferences);
-  if (runPolicy?.webPush)
-    assertIdentitySecretReference(
-      secretReferences,
-      runPolicy.webPush.secretRef,
-      WEB_PUSH_SECRET_PURPOSE,
-      "configuration.runPolicy.webPush.secretRef",
-    );
   if (runPolicy?.browser && !runPolicy.userComputers)
     throw invalid(
       "configuration.runPolicy.browser",

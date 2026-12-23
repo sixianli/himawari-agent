@@ -13,32 +13,19 @@ const checkPolicy = (...args) =>
     maxBuffer: 64 * 1024 * 1024,
   });
 
-describe("policy 只做开跑前必须先过的工作流检查", () => {
-  it("别的检查作业仍然先等 policy：改成收费机器标签的 PR 在它们开跑前就被拦下", () => {
-    for (const id of ["static", "build", "tests", "tooling", "security"])
-      expect([workflow.jobs[id].needs].flat()).toContain("policy");
-  });
-
-  it("policy 作业只装检查工作流要用的最小依赖，不装全部依赖", () => {
-    const runs = workflow.jobs.policy.steps.map((step) => String(step.run ?? ""));
-    expect(runs.some((run) => run.includes("scripts/ci/install-gate-dependencies.mjs"))).toBe(true);
-    expect(runs.some((run) => run.includes("scripts/ci/install-dependencies.mjs"))).toBe(false);
-  });
-
-  it("policy 只核对工作流，测试清单的核对挪到 tooling，两边都进 ci/required", () => {
+describe("工作流和测试清单的核对跟别的静态检查一起跑", () => {
+  it("只有静态检查作业核对，工作流和测试清单一次都核对到，不另起作业", () => {
     const run = readFileSync(path.join(repositoryRoot, "scripts/ci/run.mjs"), "utf8");
-    const policy = run.slice(
-      run.indexOf('checkId === "policy"'),
-      run.indexOf('checkId === "tooling"'),
+    const calls = run.split("scripts/ci/check-policy.mjs").slice(1);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].slice(0, calls[0].indexOf("]"))).not.toContain("--part");
+    expect(run.indexOf('checkId === "static"')).toBeLessThan(
+      run.indexOf("scripts/ci/check-policy.mjs"),
     );
-    const tooling = run.slice(
-      run.indexOf('checkId === "tooling"'),
-      run.indexOf('checkId === "static"'),
+    expect(run.indexOf("scripts/ci/check-policy.mjs")).toBeLessThan(
+      run.indexOf('checkId === "security"'),
     );
-    expect(policy).toContain('"--part",\n        "workflows"');
-    expect(policy).not.toContain('"tests"');
-    expect(tooling).toContain('"--part",\n        "tests"');
-    expect(tooling.indexOf('"--part"')).toBeLessThan(tooling.indexOf("await vitest("));
+    expect(Object.keys(workflow.jobs)).not.toContain("policy");
   });
 
   it("两部分各自只做自己那一半，合起来等于不带参数时的全部检查", () => {

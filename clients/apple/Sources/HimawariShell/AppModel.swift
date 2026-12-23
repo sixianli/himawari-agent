@@ -470,7 +470,9 @@ public final class AppModel {
     @ObservationIgnored private var handoverDrain: Task<Void, Never>?
 
     private func deliverWaitingHandovers() {
-        guard handoverDrain == nil, let store = try? vault.handoverStore() else { return }
+        guard let store = try? vault.handoverStore() else { return }
+        HandoverLanguage.remember(in: store)
+        guard handoverDrain == nil else { return }
         let queue = HandoverQueue(store: store)
         guard !queue.pending().isEmpty else { return }
         #if canImport(UIKit)

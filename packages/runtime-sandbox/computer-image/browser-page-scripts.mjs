@@ -455,8 +455,22 @@ export function onElement({ attribute, ref, step, text, checked, option, before 
     }
     return found;
   };
+  const written = (field) =>
+    field.isContentEditable ? field.innerText : String(field.value ?? "");
+  const focused = () => {
+    let at = document.activeElement;
+    while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+    return at;
+  };
+  const tookOver = () => {
+    const field = focused();
+    return !!field && tidy(text) !== "" && tidy(written(field)) === tidy(text);
+  };
   const element = find(document);
-  if (!element) return { missing: true };
+  if (!element)
+    return (step === "kept" || step === "enter") && tookOver()
+      ? { focused: true }
+      : { missing: true };
   const tag = element.tagName;
   const type = tag === "INPUT" ? element.type : "";
   const middle = () => {
@@ -494,7 +508,7 @@ export function onElement({ attribute, ref, step, text, checked, option, before 
     return {};
   };
   const secret = type === "password";
-  const held = () => (element.isContentEditable ? element.innerText : (element.value ?? ""));
+  const held = () => written(element);
   const optionFor = () => {
     const options = [...element.options];
     const found = options.findIndex(
@@ -551,6 +565,7 @@ export function onElement({ attribute, ref, step, text, checked, option, before 
       const range = element.min && element.max ? ` ${element.min} to ${element.max}` : "";
       return { problem: `this field takes ${WRITTEN_AS[type] ?? `number${range}`}` };
     },
+    enter: () => ({ focused: focused() === element || tookOver() }),
     kept: async () => {
       await new Promise((resolve) => setTimeout(resolve, KEPT_AFTER_MS));
       if (text === "" || !element.isConnected) return {};
@@ -665,4 +680,84 @@ export function textWindow(text, offset, limit) {
   const lineEnd = text.lastIndexOf("\n", furthest);
   const nextOffset = lineEnd > start ? lineEnd + 1 : furthest;
   return { text: text.slice(start, nextOffset), truncated: true, nextOffset };
+}
+
+export function elementAt({ x, y }) {
+  let found = null;
+  let root = document;
+  for (;;) {
+    const inner = root.elementFromPoint(x, y);
+    if (!inner || inner === found) return found;
+    found = inner;
+    if (!inner.shadowRoot) return found;
+    root = inner.shadowRoot;
+  }
+}
+
+export function insideFrame(element) {
+  const box = element.getBoundingClientRect();
+  const style = getComputedStyle(element);
+  return {
+    x: box.x + element.clientLeft + Number.parseFloat(style.paddingLeft),
+    y: box.y + element.clientTop + Number.parseFloat(style.paddingTop),
+  };
+}
+
+export function pickerOf(element) {
+  if (element.matches(":disabled")) return null;
+  const { x, y, width, height } = element.getBoundingClientRect();
+  const box = { x, y, width, height };
+  if (element.tagName === "SELECT") {
+    if (element.multiple || element.size > 1) return null;
+    if (getComputedStyle(element).appearance === "base-select") return null;
+    const options = [...element.options].flatMap((option, index) => {
+      const group = option.parentElement?.tagName === "OPTGROUP" ? option.parentElement : null;
+      if (option.hidden || group?.hidden) return [];
+      return [
+        {
+          value: String(index),
+          label: option.label.trim(),
+          ...(group ? { group: group.label.trim() } : {}),
+          disabled: option.disabled || Boolean(group?.disabled),
+          selected: option.selected,
+        },
+      ];
+    });
+    return { kind: "choose", box, options };
+  }
+  if (element.tagName !== "INPUT" || element.readOnly) return null;
+  if (!["date", "time", "datetime-local", "month"].includes(element.type)) return null;
+  return { kind: element.type, box, value: element.value, min: element.min, max: element.max };
+}
+
+export function holdPickers(element) {
+  const held = { asked: null, undo: [] };
+  const stop = (event) => event.preventDefault();
+  if (element)
+    for (const type of ["mousedown", "click"]) {
+      element.addEventListener(type, stop, { capture: true });
+      held.undo.push(() => element.removeEventListener(type, stop, { capture: true }));
+    }
+  for (const kind of [HTMLInputElement, HTMLSelectElement]) {
+    const { prototype } = kind;
+    const own = prototype.showPicker;
+    if (!own) continue;
+    const instead = function () {
+      const drawnByTheBrowser =
+        this.tagName === "SELECT" ||
+        ["date", "time", "datetime-local", "month"].includes(this.type);
+      if (!drawnByTheBrowser) return own.call(this);
+      held.asked = this;
+    };
+    prototype.showPicker = instead;
+    held.undo.push(() => {
+      if (prototype.showPicker === instead) prototype.showPicker = own;
+    });
+  }
+  return held;
+}
+
+export function releasePickers(held) {
+  for (const undo of held.undo) undo();
+  return held.asked;
 }

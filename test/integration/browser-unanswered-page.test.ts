@@ -6,10 +6,10 @@ import {
   call,
   computer,
   installBrowserToolHarness,
+  pending,
   refOf,
   respond,
   Stopped,
-  pending,
   use,
 } from "../fixtures/browser-tool-harness.ts";
 
@@ -33,6 +33,7 @@ const PAGES: Readonly<Record<string, string>> = {
     <form method="post" action="/order"><input aria-label="Note"></form>
     <form method="post" action="/sign-in"><input aria-label="Account"></form>`,
   "/framed": `<title>framed</title><p>outer words</p><iframe src="/never"></iframe>`,
+  "/dead-script": `<title>dead script</title><p>what the page says</p><button>Order</button><script src="/never"></script>`,
   "/slow": "<title>slow</title><p>slow words</p>",
   "/fine": "<title>fine</title><p>fine words</p>",
 };
@@ -56,6 +57,11 @@ beforeAll(async () => {
         response.writeHead(303, { location: "/slow" });
         response.end();
       }, SLOW_PAGE_MS / 2);
+    if (pathname === "/shut") {
+      response.writeHead(403, { "content-type": "text/html" });
+      response.end("<!doctype html><title>shut</title><p>Access Denied</p>");
+      return;
+    }
     if (pathname === "/never" || pathname === "/order") return;
     if (pathname === "/order-slow")
       return void setTimeout(
@@ -95,6 +101,9 @@ async function step(request: Record<string, unknown>): Promise<Answer> {
         navigationTimeoutMs: PAGE_WAIT_MS,
         actionTimeoutMs: 1_000,
         settleMs: 100,
+        slowAfterMs: 8_000,
+        reopenAfterMs: 20_000,
+        giveUpAfterMs: 30_000,
         maxTextChars: 20_000,
         ...request,
       }),
@@ -191,6 +200,58 @@ describe("a page that answers late or never", () => {
   );
 
   it(
+    "[I-261220-qou7] shows what a page already says when one of its scripts never answers",
+    async () => {
+      const opened = await step({ action: "open", url: `${SITE}/dead-script` });
+      expect(opened).toMatchObject({ ok: true, page: { title: "dead script" } });
+      expect(opened.text).toMatch(/what the page says/);
+      expect(opened.text).toMatch(/button "Order"/);
+      expect(opened.text).toMatch(
+        /has not finished loading \(waiting for errands\.invalid script\)/,
+      );
+      expect(opened.unfinished).toBeUndefined();
+      const fine = await step({ action: "open", url: `${SITE}/fine` });
+      expect(fine).toMatchObject({ ok: true, page: { title: "fine" } });
+      expect(fine.text).not.toMatch(/has not finished loading/);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261222-2kpb] tells the model the phone still shows the browser when a page never opened",
+    async () => {
+      const failure = await use(
+        call("call:never-opened", { action: "open", url: `${SITE}/never` }),
+        browserTools({ navigationTimeoutMs: PAGE_WAIT_MS }),
+      ).catch((error: unknown) => error);
+      expect(failure).toMatchObject({
+        code: "BROWSER_NAVIGATION_FAILED",
+        note: expect.stringContaining("用户在手机上的 Himawari 里能看到它的实时画面"),
+      });
+      expect((failure as { note: string }).note).toMatch(
+        /browser: \{"phase":"unanswered","site":"errands\.invalid".*"ownerSees":"此刻没有设备在显示它/u,
+      );
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[ADR-0392] tells the model a site refused the cloud browser instead of leaving it to guess",
+    async () => {
+      const { value } = await use(
+        call("call:shut", { action: "open", url: `${SITE}/shut` }),
+        browserTools(),
+      );
+      expect(value).toMatchObject({
+        page: { title: "shut" },
+        browser: { phase: "refused", status: 403, site: "errands.invalid" },
+        note: expect.stringContaining("网站拒绝了云端浏览器"),
+      });
+    },
+    CALL_MS,
+  );
+
+  it(
     "[I-261220-qou7] reads a page although a frame inside it never answers",
     async () => {
       const opened = await step({ action: "open", url: `${SITE}/framed` });
@@ -225,14 +286,13 @@ describe("a page that answers late or never", () => {
     "[I-261220-qou7] does not wait for a page after a press that opens none",
     async () => {
       const shop = await step({ action: "open", url: `${SITE}/shop` });
-      const started = Date.now();
       const pressed = await step({
         action: "click",
         ref: refOf(shop.text ?? "", /Just press/),
+        navigationTimeoutMs: STEP_LIMIT_MS,
       });
       expect(pressed).toMatchObject({ ok: true, page: { title: "pressed" } });
       expect(pressed.unfinished).toBeUndefined();
-      expect(Date.now() - started).toBeLessThan(PAGE_WAIT_MS);
     },
     CALL_MS,
   );
@@ -260,6 +320,23 @@ describe("a page that answers late or never", () => {
         unfinished: expect.stringMatching(/errands\.invalid no response/),
         note: expect.stringMatching(/不要重做/),
       });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[ADR-0392] notes for the operator that a page never opened, without naming the site",
+    async () => {
+      const troubles: unknown[] = [];
+      const limits = { slowAfterMs: 500, reopenAfterMs: 700, giveUpAfterMs: 1_400 };
+      const tools = browserTools({ ...limits, onTrouble: (trouble) => troubles.push(trouble) });
+      await use(call("open-dead", { action: "open", url: `${SITE}/never` }), tools).catch(
+        (error: Error) => error,
+      );
+      await use(call("open-fine", { action: "open", url: `${SITE}/fine` }), tools);
+      expect(troubles).toEqual([
+        { event: "browser.trouble", kind: "unanswered", ms: expect.any(Number) },
+      ]);
     },
     CALL_MS,
   );

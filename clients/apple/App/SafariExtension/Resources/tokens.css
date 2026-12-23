@@ -132,6 +132,10 @@
   --handover-outcome-gap: 14px;
   --handover-page-gap: 24px;
   --handover-popup-field-min-height: 84px;
+  --handover-preview-gap: 8px;
+  --handover-preview-height: 340px;
+  --handover-preview-radius: 12px;
+  --handover-preview-strip-height: 180px;
   --handover-sheet-gap: 18px;
   --handover-steps-gap: 18px;
   --handover-steps-padding: 20px;

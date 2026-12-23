@@ -3,6 +3,13 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
+import {
+  allUnits,
+  kindOf,
+  reader,
+  testId,
+  trackedAppleFiles,
+} from "../../../scripts/ci/iphone-suite.mjs";
 
 const appleRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repositoryRoot = path.resolve(appleRoot, "../..");
@@ -11,6 +18,7 @@ export const MAP_PATH = "clients/apple/ui-test-map.json";
 export const SCENES_PATH = "clients/apple/Sources/HimawariShell/DemoScenes.swift";
 export const UI_TESTS_DIRECTORY = "clients/apple/App/UITests";
 export const UI_TEST_TARGET = "HimawariUITests";
+export const SCHEMES_DIRECTORY = "clients/apple/App/Himawari.xcodeproj/xcshareddata/xcschemes";
 export const WORKFLOWS_DIRECTORY = ".github/workflows";
 
 export function demoScenes(source) {
@@ -68,7 +76,13 @@ function selectors(command, flag, values) {
   return found;
 }
 
-function testInvocations(text, values) {
+export function schemeRunsUiTests(scheme) {
+  return (scheme?.match(/<TestableReference[\s\S]*?<\/TestableReference>/gu) ?? []).some(
+    (testable) => testable.includes(`BlueprintName = "${UI_TEST_TARGET}"`),
+  );
+}
+
+function testInvocations(text, values, readScheme) {
   const invocations = [];
   for (const piece of text.split(/(?=\bxcodebuild\b)/u)) {
     if (!/^xcodebuild\b/u.test(piece)) continue;
@@ -77,6 +91,8 @@ function testInvocations(text, values) {
     const only = selectors(command, "only-testing", values);
     const onlyMentioned = /-only-testing:/u.test(command);
     if (onlyMentioned && only.length === 0) continue;
+    const scheme = /-scheme\s+(\S+)/u.exec(text)?.[1];
+    if (!onlyMentioned && scheme !== undefined && !schemeRunsUiTests(readScheme(scheme))) continue;
     invocations.push({
       only: onlyMentioned ? only : [UI_TEST_TARGET],
       skip: selectors(command, "skip-testing", values),
@@ -85,19 +101,34 @@ function testInvocations(text, values) {
   return invocations;
 }
 
-export function ciTestRuns({ workflows, readScript }) {
+const runsWholeSuite = (workflow) =>
+  workflow.on?.push?.branches?.includes("main") === true &&
+  Object.values(workflow.jobs ?? {}).some((job) =>
+    (job?.steps ?? []).some(
+      (step) =>
+        /iphone-suite\.mjs/u.test(step?.run ?? "") && !step.run.includes("--pull-request-until"),
+    ),
+  );
+
+export function ciTestRuns({
+  workflows,
+  readScript,
+  readScheme = () => undefined,
+  wholeSuite = [],
+}) {
   const runs = [];
   for (const { file, source } of workflows) {
     const workflow = parse(source) ?? {};
+    if (runsWholeSuite(workflow)) runs.push({ only: wholeSuite, skip: [], where: file });
     for (const [job, definition] of Object.entries(workflow.jobs ?? {})) {
       for (const step of definition?.steps ?? []) {
         if (typeof step?.run !== "string") continue;
-        for (const invocation of testInvocations(step.run, new Map()))
+        for (const invocation of testInvocations(step.run, new Map(), readScheme))
           runs.push({ ...invocation, where: `${file} ${job}` });
         for (const match of step.run.matchAll(/\b(clients\/apple\/scripts\/[\w./-]+\.sh)\b/gu)) {
           const script = readScript(match[1]);
           if (script === undefined) continue;
-          for (const invocation of testInvocations(script, shellDefaults(script)))
+          for (const invocation of testInvocations(script, shellDefaults(script), readScheme))
             runs.push({ ...invocation, where: `${file} ${job} ${match[1]}` });
         }
       }
@@ -222,6 +253,10 @@ export function checkRepository({ base } = {}) {
     runs: ciTestRuns({
       workflows: listFiles(WORKFLOWS_DIRECTORY, /\.ya?ml$/u),
       readScript: readRepository,
+      readScheme: (name) => readRepository(`${SCHEMES_DIRECTORY}/${name}.xcscheme`),
+      wholeSuite: allUnits(trackedAppleFiles(repositoryRoot), reader(repositoryRoot))
+        .filter((unit) => ["ui", "e2e"].includes(kindOf(unit)))
+        .map(testId),
     }),
     baseMap: baseSource === undefined ? map : JSON.parse(baseSource),
   });

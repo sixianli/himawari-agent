@@ -41,7 +41,7 @@ verified_at: "a0f2206a344b39eaf527a74fef8720def92a5d8a"
 - **管理命令。** `apps/admin-cli` 编出 `himawari` 命令，做初始化、数据库升级（`himawari db migrate`）、同机恢复点（`himawari backup create/verify/restore`）、账号和沙箱预约处置、推送告警等离线管理。
 - **模型。** 模型循环和工具定义用 Pi（`@earendil-works/pi-coding-agent` 与 `@earendil-works/pi-ai`，版本固定在 `packages/runtime-pi/package.json`）。生产的主模型配置成 `provider: "magpie"`，请求发给本机的模型路由程序 Magpie，由它按路由组把请求交给 Andy 已付费套餐里的模型（[ADR 0297](adr/0297-how-model-calls-work.md)）。Magpie 模型目录里原生接口是 `/v1/messages` 的模型（例如 Claude），按 Anthropic Messages 接口发，主对话缓存留 1 小时（`apps/agent-service/src/production-magpie-models.ts`，[ADR 0339](adr/0339-the-main-thread-keeps-its-prompt-cache-warm-and-sent-history-stays-put.md)）。怎样在 Pi 上开发见 [Pi 二次开发规范](pi-development-guide.md)。
 - **接应用。** 通用做法是远程 MCP 加 OAuth，填网址就能接（[ADR 0311](adr/0311-connecting-apps-through-remote-mcp.md)、[ADR 0312](adr/0312-add-any-mcp-app-by-url.md)）。Gmail 是例外：用 Google OAuth 授权后直连 Gmail API 读信和发信（`packages/platform-node/src/gmail-source.ts`）；授权后只会试连一次 Google 官方的 Gmail MCP、写一条日志，不用它干活。
-- **推送。** 推送排队、开关和免打扰判断在 `apps/agent-service/src/production-web-push.ts`，发给 iPhone 和 Mac 走苹果推送 APNs（`apps/agent-service/src/production-apple-push.ts`）。名字里的“web push”是网页时代留下的；配置了 `runPolicy.webPush` 时，没有能收提醒的 iPhone 的推送会退回网页推送，发给还登记着的浏览器。
+- **推送。** 推送排队、开关和免打扰判断在 `apps/agent-service/src/production-web-push.ts`，发给 iPhone 和 Mac 走苹果推送 APNs（`apps/agent-service/src/production-apple-push.ts`）。名字里的“web push”是网页时代留下的：浏览器推送已删，待发的推送只在登记了能收提醒的 iPhone 时发出，没有就留在队列里等登记。
 - **上线。** 合进 `main` 后由 GitHub 工作流出包、上线，失败自动退回上一版（[ADR 0293](adr/0293-how-production-deploys-work.md)）；CI 跑在 GitHub 的免费托管机器上（[ADR 0292](adr/0292-how-ci-runs-now.md)）。PR 加 `merge-queue` 标签后由合并队列合并。安装和启停见[生产机安装与启停 Runbook](runbooks/install-start-stop-runbook.md)，备份见[机外备份 Runbook](runbooks/production-offsite-backup-runbook.md)。
 - **工具链。** Node.js `>=22.22.3`、npm `11.8.0`、TypeScript `5.9.3`（只用能直接擦除的语法）、Biome `2.3.5`、Vitest `4.1.9`，都写在根目录 `package.json`。
 
@@ -121,9 +121,9 @@ admin-cli          → application、persistence-sqlite、platform-node
 
 这些设计已经定了，代码还在写，以对应 ADR 为准：
 
-- 去掉网页（[ADR 0309](adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)）：网页前端已删，App 已用通行密钥登录；还没收尾的有网页推送（见[现在的系统](#current-system)里的“推送”）和网页聊天的 [ADR 0295](adr/0295-web-chat-interface.md)，按 ADR 0309 在最后一步一起删。
+- 去掉网页（[ADR 0309](adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)）：网页前端已删，App 已用通行密钥登录；还没收尾的有网页聊天的 [ADR 0295](adr/0295-web-chat-interface.md)，按 ADR 0309 在最后一步删。
 - 密码和密钥放进手机解锁的保险箱（[ADR 0288](adr/0288-passwords-and-keys-live-in-a-vault-the-phone-unlocks.md)）。
-- 主对话的提示缓存保活和压缩改法（[ADR 0339](adr/0339-the-main-thread-keeps-its-prompt-cache-warm-and-sent-history-stays-put.md)）。
+- 主对话的提示缓存保活和压缩改法（[ADR 0339](adr/0339-the-main-thread-keeps-its-prompt-cache-warm-and-sent-history-stays-put.md)），旧对话在你歇下来时才整理（[ADR 0387](adr/0387-the-main-thread-compacts-while-you-are-away-and-not-while-you-wait.md)）。
 - 苹果客户端各自发挥设备长处（[ADR 0247](adr/0247-apple-clients-are-fully-native-with-a-capability-table.md)、[ADR 0258](adr/0258-each-apple-device-plays-to-its-strength.md)），感知记录见 [ADR 0230](adr/0230-perception-records-and-memories-inferred-from-perception.md)。
 
 [返回目录](#contents)

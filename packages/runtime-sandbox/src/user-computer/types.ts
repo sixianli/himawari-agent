@@ -1,5 +1,6 @@
 import type { Duplex } from "node:stream";
 import { PI_COMPUTER_WORKSPACE } from "@himawari-agent/execution-contracts";
+import type { ProjectLine } from "./project-line.ts";
 
 export interface UserComputerExecInput {
   readonly ownerId: string;
@@ -13,7 +14,13 @@ export interface UserComputerExecInput {
   readonly runtime?: string;
   readonly computer?: UserComputerKind;
   readonly draft?: string;
+  readonly project?: UserComputerProjectName;
   readonly signal?: AbortSignal;
+}
+
+export interface UserComputerProjectName {
+  readonly project: string;
+  readonly line: string;
 }
 
 export const USER_COMPUTER_KINDS = ["main", "browser"] as const;
@@ -40,16 +47,30 @@ export interface UserComputers {
   exec(input: UserComputerExecInput): Promise<UserComputerExecResult>;
 }
 
+export interface UserComputerLiveOpening {
+  readonly url: string;
+  readonly place: { readonly locale: string; readonly timeZone: string };
+  readonly timeoutMs: number;
+  readonly navigationTimeoutMs: number;
+  readonly actionTimeoutMs: number;
+  readonly settleMs: number;
+  readonly slowAfterMs: number;
+  readonly reopenAfterMs: number;
+  readonly giveUpAfterMs: number;
+  readonly maxTextChars: number;
+}
+
 export interface UserComputerLiveInput {
   readonly ownerId: string;
   readonly profile: "owner" | "public";
   readonly session?: string;
-  readonly url?: string;
+  readonly open?: UserComputerLiveOpening;
   readonly maxWidth: number;
   readonly maxHeight: number;
   readonly quality: number;
   readonly controlLimitMs: number;
   readonly controlWarnMs: number;
+  readonly maxFileBytes: number;
 }
 
 export type UserComputerLiveStream = Duplex;
@@ -138,9 +159,18 @@ export interface UserComputerDrafts {
   ): Promise<UserComputerDraftFile>;
 }
 
+export interface UserComputerProjects {
+  keepProjectLine(line: ProjectLine): Promise<{ readonly kept: boolean }>;
+  closeProjectLine(line: ProjectLine): Promise<{ readonly closed: boolean }>;
+  closeProject(
+    project: Pick<ProjectLine, "ownerId" | "project">,
+  ): Promise<{ readonly closed: number }>;
+}
+
 export const USER_COMPUTER_ERROR_CODES = [
   "COMPUTER_START_FAILED",
   "COMPUTER_WAITING_FOR_MEMORY",
+  "COMPUTER_WAITING_FOR_DISK",
   "COMPUTER_UNAVAILABLE",
   "COMPUTER_DEADLINE_PASSED",
   "COMPUTER_REQUEST_INVALID",

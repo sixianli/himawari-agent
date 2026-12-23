@@ -37,6 +37,9 @@ struct EndToEndBackend: Sendable {
         let cartTitle: String
         let cartHost: String
         let cartCleared: String
+        let bookingParty: String
+        let bookingDay: String
+        let bookingQuestion: String
         let ownerHandOverRequest: String
         let signedInHost: String
         let appSignInRequest: String

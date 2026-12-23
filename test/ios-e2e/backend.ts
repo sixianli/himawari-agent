@@ -10,6 +10,7 @@ import { createServer as createTlsServer, type TLSSocket, connect as tlsConnect 
 import {
   ExecutionLiveFeed,
   fixedTimeZone,
+  type RunExecutionSourcePort,
   ThreadCommandService,
   type ThreadGatewayRequestMessage,
 } from "@himawari-agent/application";
@@ -46,6 +47,12 @@ import { createProductionRunComposition } from "../../apps/agent-service/src/pro
 import { ProductionSubthreads } from "../../apps/agent-service/src/production-subthreads.ts";
 import { ProductionThreadTasks } from "../../apps/agent-service/src/production-thread-tasks.ts";
 import {
+  type CancelRun,
+  cancellingWithCards,
+  replaceWaitingCard,
+  type WaitingCardScope,
+} from "../../apps/agent-service/src/production-waiting-cards.ts";
+import {
   agentId,
   authority,
   authorityLease,
@@ -71,6 +78,9 @@ import {
   BOOK_REQUEST,
   BOOK_SUBMIT,
   BOOKED,
+  BOOKING_DAY,
+  BOOKING_PARTY,
+  BOOKING_QUESTION,
   BROWSE_ACTIVITY,
   BROWSE_REQUEST,
   BROWSE_TOOL,
@@ -108,6 +118,8 @@ import {
   NOT_SENT,
   OWNER_EMAIL,
   OWNER_HAND_OVER_REQUEST,
+  REBOOK_CARD,
+  REBOOK_REQUEST,
   SEARCH_DONE,
   SEARCH_PAGE_URL,
   SEARCH_REQUEST,
@@ -468,7 +480,8 @@ function handOverCalls(owner: string, results: readonly { content?: unknown }[])
       },
     ];
   if (owner.startsWith(SEARCH_REQUEST)) return searchCalls(results);
-  if (owner.startsWith(BOOK_REQUEST)) return bookingCalls(results);
+  if (owner.startsWith(BOOK_REQUEST)) return bookingCalls(results, BOOK_CARD);
+  if (owner.startsWith(REBOOK_REQUEST)) return bookingCalls(results, REBOOK_CARD);
   if (owner.startsWith(FILL_REQUEST)) return fillCalls(results);
   if (!owner.startsWith(APP_SIGN_IN_REQUEST)) return [];
   const open = {
@@ -518,7 +531,10 @@ function searchCalls(results: readonly { content?: unknown }[]): ScriptedCall[] 
   ];
 }
 
-function bookingCalls(results: readonly { content?: unknown }[]): ScriptedCall[] {
+function bookingCalls(
+  results: readonly { content?: unknown }[],
+  card: typeof BOOK_CARD,
+): ScriptedCall[] {
   const open = { name: BROWSER_TOOL, input: { action: "open", url: BOOK_PAGE_URL } };
   const page = contentText(results[0]?.content);
   const name = refOf(page, /^textbox "姓名"/u);
@@ -533,7 +549,7 @@ function bookingCalls(results: readonly { content?: unknown }[]): ScriptedCall[]
     open,
     {
       name: BROWSER_TOOL,
-      input: { action: "submit", entries, ref: button, card: BOOK_CARD },
+      input: { action: "submit", entries, ref: button, card },
     },
   ];
 }
@@ -908,10 +924,26 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
   const live = new ExecutionLiveFeed();
   let left: LeftHandOvers | undefined;
   let handOvers: ProductionBrowserHandOvers | undefined;
-  const browser = await startE2eBrowser(clock, {
-    waiting: async (threadId) => (await left?.waiting(threadId)) ?? [],
-  });
   let stoppable: ReturnType<typeof createProductionRunComposition> | undefined;
+  let waitingCards: (WaitingCardScope & { sources: RunExecutionSourcePort }) | undefined;
+  const stopRun: CancelRun = async (input) => {
+    if (!stoppable) throw new Error("RUN_COORDINATOR_UNAVAILABLE");
+    if (await stoppable.background?.cancel(input.runId)) return;
+    await stoppable.coordinator.cancel({
+      ownerId,
+      agentId,
+      runId: input.runId,
+      authority: authorityLease,
+      command: input.command,
+      reasonCode: "OWNER_REQUESTED_STOP",
+    });
+  };
+  const waiting: LeftHandOvers["waiting"] = async (threadId) =>
+    (await left?.waiting(threadId)) ?? [];
+  const browser = await startE2eBrowser(clock, { waiting }, async (replaced) => {
+    if (!waitingCards) throw new Error("WAITING_CARDS_UNAVAILABLE");
+    return replaceWaitingCard({ ...waitingCards, cancelRun: stopRun }, replaced);
+  });
   let subthreads: ProductionSubthreads | undefined;
   const h = await harness({
     backgroundWork: ({ repository, protector, commands }) => {
@@ -972,6 +1004,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
     clock,
     live,
     browserComputers: browser.live,
+    browserOpeningAgain: (url) => browser.tools.openingAgain(url),
     browserTools: browser.tools,
     macChrome: browser.macChrome,
     browserOwnerOnMac: () => browser.tools.ownerOnMac(),
@@ -1004,16 +1037,8 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
       await handOvers?.answered(approval);
     },
     cancelRun: async (input) => {
-      if (!stoppable) throw new Error("RUN_COORDINATOR_UNAVAILABLE");
-      if (await stoppable.background?.cancel(input.runId)) return;
-      await stoppable.coordinator.cancel({
-        ownerId,
-        agentId,
-        runId: input.runId,
-        authority: authorityLease,
-        command: input.command,
-        reasonCode: "OWNER_REQUESTED_STOP",
-      });
+      if (!waitingCards) throw new Error("WAITING_CARDS_UNAVAILABLE");
+      await cancellingWithCards(waitingCards, stopRun)(input);
     },
     beforeReady: (app) => {
       app.addHook("onRequest", async (request) => {
@@ -1116,6 +1141,13 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
     },
   });
   stoppable = runs;
+  waitingCards = {
+    ownerId,
+    agentId,
+    approvals: h.repository.authorizationStore(),
+    sources: h.repository.runExecutionSource(ownerId, agentId),
+    clock,
+  };
   void runs.loop.start();
   const background = backgroundRuns(h, clock);
   const sources = new InboxSourceRegistry();
@@ -1127,6 +1159,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
     },
     openSubthread: async () => false,
     clearSite: (host) => browser.tools.clearKeptSite(host),
+    stopAsking: (declined) => browser.tools.ownerDeclined(declined),
   });
   answeredHandOvers.registerSource(sources);
   answeredHandOvers.attach({
@@ -1186,6 +1219,9 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
           cartTitle: CART_CARD.title,
           cartHost: CART_HOST,
           cartCleared: CART_CLEARED,
+          bookingParty: BOOKING_PARTY,
+          bookingDay: BOOKING_DAY,
+          bookingQuestion: BOOKING_QUESTION,
           ownerHandOverRequest: OWNER_HAND_OVER_REQUEST,
           signedInHost: SIGNED_IN_HOST,
           appSignInRequest: APP_SIGN_IN_REQUEST,
@@ -1349,6 +1385,7 @@ function backgroundRuns(h: Harness, clock: LiveClock) {
           const result = await delivery.deliver({
             threadId: null,
             fromOwner: source.fromOwner,
+            noteRun: async () => undefined,
             signal: AbortSignal.timeout(BACKGROUND_WAIT_MS),
             events: [
               {

@@ -37,9 +37,22 @@ const REASON = "哔哩哔哩登录要先拖滑块验证，这一步要你本人�
 
 let pageServer: Server;
 let pageProxy = "";
+const STALLED_PATH = "/stalls";
+let stalled = false;
 let looks = 0;
 
-function watch(url?: string): {
+async function shows(screen: ReturnType<typeof watch>, phase: string) {
+  for (;;) {
+    const { state } = (await screen.next("state")) as { state: { phase: string; why?: string } };
+    if (state.phase === phase) return state;
+  }
+}
+
+async function watchCard(url: string) {
+  return watch(await tools.openingAgain(url));
+}
+
+function watch(open?: Awaited<ReturnType<typeof tools.openingAgain>>): {
   readonly child: ChildProcessWithoutNullStreams;
   readonly next: (type: string) => Promise<Record<string, unknown>>;
   readonly send: (message: Record<string, unknown>) => void;
@@ -71,12 +84,13 @@ function watch(url?: string): {
     child.stdin.write(`${JSON.stringify(message)}\n`);
   send({
     profile: "owner",
-    ...(url ? { url } : {}),
+    ...(open ? { open } : {}),
     maxWidth: 640,
     maxHeight: 480,
     quality: 50,
     controlLimitMs: 600_000,
     controlWarnMs: 0,
+    maxFileBytes: 1_000_000,
   });
   return {
     child,
@@ -106,7 +120,8 @@ async function openPage() {
 }
 
 beforeAll(async () => {
-  pageServer = createServer((_request, response) => {
+  pageServer = createServer((request, response) => {
+    if (stalled && request.url?.endsWith(STALLED_PATH)) return;
     response.writeHead(200, {
       "content-type": "text/html; charset=utf-8",
       "set-cookie": "session=signed-in; Max-Age=3600; Path=/",
@@ -179,10 +194,11 @@ describe("Himawari asks the owner to take over the browser", () => {
       const card = await pending();
       await computer.run(["stop"], new Uint8Array(), new Date(Date.now() + CALL_MS).toISOString());
       const unasked = watch();
+      const hungUp = new Promise((resolve) => unasked.child.once("close", resolve));
       expect(await unasked.next("end")).toMatchObject({ reason: "BROWSER_NO_PAGE" });
-      await unasked.close();
+      await hungUp;
 
-      const screen = watch(PAGE_URL);
+      const screen = await watchCard(PAGE_URL);
       await screen.next("ready");
       const frame = await screen.next("frame");
       screen.send({ type: "ack" });
@@ -222,8 +238,36 @@ describe("Himawari asks the owner to take over the browser", () => {
         { id: card.id, threadId: THREAD, handOver: { browser: "owner", url: PAGE_URL } },
       ]);
       expect(await handOvers.waiting("thread-someone-else")).toEqual([]);
+      const screen = watch();
+      await shows(screen, "needs_you");
       await respond(card, "denied");
       expect(await handOvers.waiting(THREAD)).toEqual([]);
+      await tools.ownerDeclined({
+        threadId: THREAD,
+        handOver: { browser: "owner", url: PAGE_URL },
+      });
+      await shows(screen, "shown");
+      await screen.close();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[ADR-0381] says the site did not answer when the page on the card does not load again, and opens it when the owner presses open again",
+    async () => {
+      const url = `${new URL(PAGE_URL).origin}${STALLED_PATH}`;
+      stalled = true;
+      const screen = watch({
+        ...(await tools.openingAgain(url)),
+        reopenAfterMs: 400,
+        giveUpAfterMs: 800,
+      });
+      await shows(screen, "opening");
+      await shows(screen, "unanswered");
+      stalled = false;
+      screen.send({ type: "again" });
+      await shows(screen, "shown");
+      await screen.close();
     },
     CALL_MS,
   );

@@ -57,6 +57,9 @@ beforeAll(async () => {
     actionTimeoutMs: 5_000,
     timeZone: fixedTimeZone("Asia/Tokyo"),
     settleMs: 200,
+    slowAfterMs: 8_000,
+    reopenAfterMs: 20_000,
+    giveUpAfterMs: 30_000,
     maxDownloadBytes: 1024 * 1024,
     leftHandOvers: {
       waiting: async (threadId) => waiting.filter((left) => left.threadId === threadId),

@@ -56,6 +56,9 @@
         "actionTimeoutMs": 5000,
         "settleMs": 500,
         "publicKeepDays": 30,
+        "slowAfterMs": 8000,
+        "reopenAfterMs": 20000,
+        "giveUpAfterMs": 30000,
         "handOver": {
           "controlSeconds": 600,
           "warnSeconds": 60
@@ -101,7 +104,6 @@
     "agent-service-ready": 830
   },
   "handoffProbe": {
-    "enforce": false,
     "intervalSeconds": 0.25,
     "cloudflareOriginTimeoutSeconds": 125,
     "cloudflareOriginTimeoutSource": "https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-524/",

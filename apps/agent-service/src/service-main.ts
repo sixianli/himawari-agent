@@ -78,7 +78,6 @@ import {
   createGmailReader,
   createGmailSender,
   createGoogleOAuth,
-  createWebPushSender,
   DeviceActionHub,
   DeviceNotificationHub,
   DevicePresence,
@@ -91,6 +90,7 @@ import {
   GOOGLE_OAUTH_CLIENT_SECRET_PURPOSE,
   initializeStateRoot,
   JsonFileConfigurationPort,
+  type LocalOnnxEmbeddingRuntime,
   MacOsKeychainProviderSecretSource,
   MacOsKeychainSecretSource,
   NodeVaultCrypto,
@@ -102,6 +102,7 @@ import {
   RuntimeHealthModel,
   readAuthorityFile,
   readGmailAccount,
+  readMigrationRehearsal,
   readRestrictedExecutionTokenFile,
   readRestrictedPrivateKeyPem,
   readWorkerServiceBootBinding,
@@ -121,6 +122,7 @@ import {
 } from "@himawari-agent/runtime-pi";
 import { ActionEntryDescriber, runAskReader } from "./action-entry-details.js";
 import { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
+import { actionThingReaders } from "./action-things.js";
 import { ActionUndoService, actionUndoHandlers } from "./action-undo.js";
 import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
@@ -161,6 +163,7 @@ import {
 import { retrievalDegradeRecorder } from "./production-decision-ledger.js";
 import { productionDeviceActionAuthorization } from "./production-device-action-authorization.js";
 import { createProductionDeviceActions } from "./production-device-actions.js";
+import { ProductionDeviceLateReads } from "./production-device-late-reads.js";
 import { ProductionExecutionAdmissionHandler } from "./production-execution-admission-handler.js";
 import { AgentServiceExecutionClient } from "./production-execution-client.js";
 import { strictModeUnavailableTools } from "./production-execution-environment.js";
@@ -208,6 +211,7 @@ import {
   ProductionMemoryClassifier,
 } from "./production-memory-classification.js";
 import {
+  createProductionLocalEmbeddingRuntime,
   createProductionMemoryCompositionFromConfiguration,
   outsideRunQueryPrefetch,
   type ProductionMemoryComposition,
@@ -304,6 +308,11 @@ import { productionToolActionRegistry } from "./production-tool-actions.js";
 import { toolCallSandboxPrewarm } from "./production-tool-call-prewarm.js";
 import { ProductionUnneededBoard } from "./production-unneeded-board.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
+import {
+  type CancelRun,
+  type ReplacedCard,
+  replaceWaitingCard,
+} from "./production-waiting-cards.js";
 import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
 import { createProductionWorkerParentBindingRegistry } from "./production-worker-parent-binding-registry.js";
 import { ModelOutageBreaker } from "./retry-backoff.js";
@@ -378,6 +387,7 @@ export interface AgentServiceMemoryCompositionContext {
   readonly configuration: ProductConfiguration;
   readonly repository: SqliteProductStateRepository;
   readonly sources?: ReturnType<typeof hostModelSources>;
+  readonly localRuntime?: LocalOnnxEmbeddingRuntime;
   readonly diagnostic?: (event: Readonly<Record<string, string | number>>) => void;
 }
 
@@ -555,6 +565,7 @@ async function createDefaultMemoryComposition(
     configuration: context.configuration,
     secretSource: sources.provider,
     index: context.repository.memoryIndex(),
+    ...(context.localRuntime ? { localRuntime: context.localRuntime } : {}),
     onVectorFailure: retrievalDegradeRecorder({
       ledger: context.repository.decisionLedger(),
       now: () => new Date().toISOString(),
@@ -610,6 +621,24 @@ async function waitForWorkerBootBinding(input: {
       throw new Error(AGENT_SERVICE_ERROR_CODES.WORKER_BOOT_BINDING_INVALID);
     }
     await new Promise<void>((resolve) => setTimeout(resolve, STARTUP_RETRY_DELAY_MS));
+  }
+}
+
+async function warmUpLocalEmbedding(
+  runtime: LocalOnnxEmbeddingRuntime | null,
+  output: NodeJS.WritableStream,
+  errorOutput: NodeJS.WritableStream,
+): Promise<void> {
+  try {
+    await runtime?.warmUp();
+    writeStartupStep(output, "memory-embedding-warm");
+  } catch (error) {
+    writeServiceDiagnostic(errorOutput, {
+      component: "agent-service",
+      event: "memory.embedding_warm_up_failed",
+      code: stableErrorCode(error),
+      ...failureReasonField(error),
+    });
   }
 }
 
@@ -854,6 +883,7 @@ export async function startTenantRuntime(
   let payloadServer: PayloadUdsServer | undefined;
   let modelComposition: ProductionConfiguredModelComposition | undefined;
   let memoryComposition: ProductionMemoryComposition | undefined;
+  let standbyEmbedding: LocalOnnxEmbeddingRuntime | null = null;
   let memoryWorker: ProductionMemoryWorker | undefined;
   let piFilePreparationPool: ReturnType<typeof createPiFilePreparationPool> | undefined;
   let http: ProductionHttpComposition | undefined;
@@ -868,6 +898,7 @@ export async function startTenantRuntime(
     nowMilliseconds: () => Date.parse(productionClock().now()),
   });
   let deviceActions: ReturnType<typeof createProductionDeviceActions> | undefined;
+  let deviceLateReads: ProductionDeviceLateReads | undefined;
   let vault: VaultService | undefined;
   let runs: ReturnType<typeof createProductionRunComposition> | undefined;
   let runDrain: ReturnType<ProductionRunDispatchLoop["stop"]> | undefined;
@@ -984,7 +1015,7 @@ export async function startTenantRuntime(
   });
   lifecycle.register({
     name: "memory",
-    close: () => memoryComposition?.close(),
+    close: () => (memoryComposition ?? standbyEmbedding)?.close(),
   });
   lifecycle.register({
     name: "memory-worker",
@@ -1002,6 +1033,25 @@ export async function startTenantRuntime(
   });
   lifecycle.register({
     name: "runs",
+    settle: async () => {
+      const coordinator = runs?.coordinator;
+      const waitMs = coordinator ? await readHandoverWaitMs().catch(() => 0) : 0;
+      if (!coordinator || waitMs <= 0) return;
+      await announceHandoverWait(waitMs).catch(() => undefined);
+      runs?.dispatcher.stopAccepting();
+      const [, { paused, unsettled }] = await Promise.all([
+        stopWithin(http?.stopInbox(), waitMs),
+        coordinator.pauseAllForHandover(waitMs),
+      ]);
+      if (paused + unsettled > 0)
+        writeServiceDiagnostic(errorOutput, {
+          component: "agent-service",
+          event: "runs.handover_pause",
+          waitMs,
+          paused,
+          unsettled,
+        });
+    },
     stopAccepting: () => {
       health?.setAuthorityActive(false);
       runs?.dispatcher.stopAccepting();
@@ -1009,32 +1059,9 @@ export async function startTenantRuntime(
       void runs?.memoryBackground?.stop().catch(() => undefined);
       void runs?.roundTitleBackground?.stop().catch(() => undefined);
       void runs?.cacheKeepalive.stop().catch(() => undefined);
-      const waiting = readHandoverWaitMs().catch(() => 0);
-      void waiting.then((waitMs) =>
-        waitMs > 0 ? announceHandoverWait(waitMs).catch(() => undefined) : undefined,
-      );
-      const loop = runs?.loop;
-      runDrain = loop ? waiting.then((waitMs) => loop.stop(runStopTimeoutMs + waitMs)) : undefined;
+      runDrain = runs?.loop?.stop(runStopTimeoutMs);
       void runDrain?.catch(() => undefined);
-      const coordinator = runs?.coordinator;
-      runInterruption = coordinator
-        ? (async () => {
-            const waitMs = await waiting;
-            const handover =
-              waitMs > 0
-                ? await coordinator.pauseAllForHandover(waitMs)
-                : { paused: 0, unsettled: 0 };
-            if (handover.paused + handover.unsettled > 0)
-              writeServiceDiagnostic(errorOutput, {
-                component: "agent-service",
-                event: "runs.handover_pause",
-                waitMs,
-                paused: handover.paused,
-                unsettled: handover.unsettled,
-              });
-            await coordinator.interruptAllExecutions("SERVICE_STOPPING");
-          })()
-        : undefined;
+      runInterruption = runs?.coordinator?.interruptAllExecutions("SERVICE_STOPPING");
       void runInterruption?.catch(() => undefined);
     },
     drain: async () => {
@@ -1137,6 +1164,14 @@ export async function startTenantRuntime(
       standby: input.standby === true,
       stateRoot: configuration.stateRoot,
       databasePath: path.join(layout.data, "product.sqlite"),
+      migrationRehearsal: () => readMigrationRehearsal(layout),
+      onMigrated: (applied) =>
+        writeServiceDiagnostic(output, {
+          component: "agent-service",
+          event: "startup.migrated",
+          migrations: applied.map(({ id }) => id),
+          runMs: Math.round(applied.reduce((sum, { milliseconds }) => sum + milliseconds, 0)),
+        }),
       ...(input.shared?.extraReadThreadBudget
         ? { extraReadThreadBudget: input.shared.extraReadThreadBudget }
         : {}),
@@ -1172,12 +1207,16 @@ export async function startTenantRuntime(
           code: String((error as { code?: unknown })?.code ?? "UNKNOWN"),
         }),
     });
-    if (input.standby === true)
+    if (input.standby === true) {
+      if (!isDeterministicOnly(configuration))
+        standbyEmbedding = createProductionLocalEmbeddingRuntime(configuration);
+      void warmUpLocalEmbedding(standbyEmbedding, output, errorOutput);
       await takeOverStateRoot({
         repository,
         marker: agentServiceStandbyMarker(layout),
         output,
       });
+    }
     writeStartupStep(output, "state-opened");
     const activeRepository = repository;
     const clock = productionClock();
@@ -1418,6 +1457,7 @@ export async function startTenantRuntime(
         configuration,
         repository,
         sources,
+        ...(standbyEmbedding ? { localRuntime: standbyEmbedding } : {}),
         diagnostic: (event) => writeServiceDiagnostic(errorOutput, event),
       });
     }
@@ -1866,6 +1906,18 @@ export async function startTenantRuntime(
       if (!modelComposition || !memoryComposition || !durableMemory || !protector || !worker)
         throw new Error("PUBLIC_RUNTIME_DEPENDENCY_MISSING");
       const activeAuthority = authorityLifecycle;
+      const stopRun: CancelRun = async (input) => {
+        if (!runs) throw new Error("RUN_COORDINATOR_UNAVAILABLE");
+        if (await runs.background?.cancel(input.runId)) return;
+        await runs.coordinator.cancel({
+          ownerId: configuration.ownerId,
+          agentId: configuration.agentId,
+          runId: input.runId,
+          authority: activeAuthority.authorityLease(),
+          command: input.command,
+          reasonCode: "OWNER_REQUESTED_STOP",
+        });
+      };
       const payloads = repository.payloadStore(configuration.ownerId, configuration.agentId);
       const artifacts = repository.runPayloadArtifactPort(
         configuration.ownerId,
@@ -2194,7 +2246,18 @@ export async function startTenantRuntime(
         now: () => new Date(clock.now()),
       });
       const activeVault = vault;
+      deviceLateReads = new ProductionDeviceLateReads({
+        runs: repository.runExecutionSource(configuration.ownerId, configuration.agentId),
+        timeZone: ownerTimeZone,
+        onFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "device_action.late_read_failed",
+            error: error instanceof Error ? error.message.slice(0, 120) : "unknown",
+          }),
+      });
       deviceActions = createProductionDeviceActions({
+        lateReads: deviceLateReads,
         scope: perceptionScope,
         store: repository.deviceActions(),
         perception: repository.perception(),
@@ -2208,11 +2271,11 @@ export async function startTenantRuntime(
         timeZone: ownerTimeZone,
         now: () => clock.now(),
         authorization: productionDeviceActionAuthorization({ ownerScope, registry: toolActions }),
-        openRequests: {
+        openRequests: deviceLateReads.opening({
           requestOpen: async (input) => {
             await applePush?.requestOpen(input);
           },
-        },
+        }),
         onReadFailed: (failure) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...failure }),
       });
@@ -2483,7 +2546,23 @@ export async function startTenantRuntime(
         configuration,
         secretSource: hostModelSources(configuration).provider,
       });
+      const replaceBrowserCard = (replaced: ReplacedCard) =>
+        replaceWaitingCard(
+          {
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            approvals: requireValue(repository).authorizationStore(),
+            sources: requireValue(repository).runExecutionSource(
+              configuration.ownerId,
+              configuration.agentId,
+            ),
+            clock,
+            cancelRun: stopRun,
+          },
+          replaced,
+        );
       const browser = createConfiguredBrowserTools(configuration, {
+        replaceWaitingCard: replaceBrowserCard,
         ...(submissionCheck ? { submissionCheck } : {}),
         ...(vault ? { vault: { scope: perceptionScope, service: vault } } : {}),
         ...(macChrome ? { macChrome } : {}),
@@ -2492,6 +2571,8 @@ export async function startTenantRuntime(
           agentId: configuration.agentId,
           store: requireValue(repository).authorizationStore(),
         }),
+        onTrouble: (trouble) =>
+          writeServiceDiagnostic(errorOutput, { component: "agent-service", ...trouble }),
         now: () => Date.parse(clock.now()),
         timeZone: ownerTimeZone,
         acceptsImages: async (modelRef) => {
@@ -3517,15 +3598,7 @@ export async function startTenantRuntime(
             }),
         });
       }
-      const webPushConfiguration = configuration.runPolicy?.webPush;
-      const webPushSecret = webPushConfiguration
-        ? configuration.secretReferences.find(
-            ({ ref, purpose }) => ref === webPushConfiguration.secretRef && purpose === "web-push",
-          )
-        : undefined;
-      const notificationsConfigured =
-        (webPushConfiguration && webPushSecret) || configuration.runPolicy?.applePush;
-      if (notificationsConfigured && episodeProtector) {
+      if (configuration.runPolicy?.applePush && episodeProtector) {
         const pushRepository = repository;
         const messageUrgency = async (messageId: string) =>
           (
@@ -3616,17 +3689,6 @@ export async function startTenantRuntime(
           agentId: configuration.agentId,
           messageUrgency,
           store: pushRepository.webPush(),
-          ...(webPushConfiguration && webPushSecret
-            ? {
-                sender: createWebPushSender({
-                  privateKey: await pushSources.keys.resolve(
-                    webPushSecret.ref,
-                    webPushSecret.version,
-                  ),
-                  subject: webPushConfiguration.subject,
-                }),
-              }
-            : {}),
           presence: webPushPresence,
           readLocale: async () =>
             (
@@ -3902,6 +3964,15 @@ export async function startTenantRuntime(
         ),
         live,
         ...(tools.background ? { backgroundCommands: tools.background } : {}),
+        nextRound: (finished) =>
+          subthreads.nextRound(finished).catch((error: unknown) => {
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "run_round.check_failed",
+              code: stableErrorCode(error),
+            });
+            return undefined;
+          }),
         modelUsage: {
           store: monitorFollowUpCacheHits(activeRepository.modelUsage(), (hit) =>
             writeServiceDiagnostic(errorOutput, {
@@ -3998,6 +4069,12 @@ export async function startTenantRuntime(
         ...(modelComposition.composition.generateTitle
           ? { generateTitle: modelComposition.composition.generateTitle }
           : {}),
+        onIdleCompaction: (observation) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "compaction.idle",
+            ...observation,
+          }),
         onCacheKeepaliveFailure: (error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -4309,6 +4386,13 @@ export async function startTenantRuntime(
         configuration.ownerId,
         configuration.agentId,
       );
+      const actionThings = actionThingReaders({
+        memory: memoryWriter,
+        reminders: reminderWriter,
+        rules: ownerRuleWriter,
+        tasks: subthreads,
+        settings: settingsTools,
+      });
       const actionControl = new ProductionActionControl({
         scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
         ledger: actionLedger,
@@ -4350,7 +4434,7 @@ export async function startTenantRuntime(
         tryUndo: actionTryUndo,
         describer: () =>
           new ActionEntryDescriber({
-            memory: memoryWriter,
+            things: actionThings,
             output: actionOutput,
             ask: runAskReader({
               scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
@@ -4358,6 +4442,8 @@ export async function startTenantRuntime(
               payloads,
               protector: requireValue(protector),
             }),
+            source: (runId) => actionRunSources.read(runId as never),
+            sourceLabel: (kind) => actionTryUndo.sourceLabel(kind),
             ruleSummary: async (ruleId) =>
               (await ownerRuleWriter.list()).find((rule) => rule.ruleId === ruleId)?.summary ??
               null,
@@ -4385,11 +4471,16 @@ export async function startTenantRuntime(
         live,
         webPush: {
           presence: webPushPresence,
-          push: webPush,
           ...(applePush ? { applePush } : {}),
         },
         ...(deviceActions
-          ? { deviceActions: { service: deviceActions.service, hub: deviceActionHub } }
+          ? {
+              deviceActions: {
+                service: deviceActions.service,
+                hub: deviceActionHub,
+                ...(deviceLateReads ? { lateReads: deviceLateReads } : {}),
+              },
+            }
           : {}),
         ...(computer?.files && fileReadServices.fileChanges
           ? {
@@ -4562,18 +4653,7 @@ export async function startTenantRuntime(
             component: "agent-service",
             ...warning,
           }),
-        cancelRun: async (input) => {
-          if (!runs) throw new Error("RUN_COORDINATOR_UNAVAILABLE");
-          if (await runs.background?.cancel(input.runId)) return;
-          await runs.coordinator.cancel({
-            ownerId: configuration.ownerId,
-            agentId: configuration.agentId,
-            runId: input.runId,
-            authority: activeAuthority.authorityLease(),
-            command: input.command,
-            reasonCode: "OWNER_REQUESTED_STOP",
-          });
-        },
+        cancelRun: stopRun,
         configuration,
         repository,
         authority: () => activeAuthority.authorityFence(),
@@ -4621,7 +4701,7 @@ export async function startTenantRuntime(
         }
         if (request.url.startsWith("/health/")) return;
         if (
-          lifecycle.state !== "ready" ||
+          !lifecycle.serving ||
           !activeAuthority.isAccepting() ||
           !worker?.isReady() ||
           runs?.loop.state !== "running"
