@@ -7,7 +7,8 @@
   "incidents": [],
   "reverts": [],
   "settledRuns": [
-    "51293990069"
+    "51293990069",
+    "51310241746"
   ],
   "current": {
     "base": null,
@@ -39,10 +40,15 @@
         "units": [
           "build"
         ],
-        "state": "running",
+        "state": "done",
         "run": "51310241746",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "build",
+            "state": "passed"
+          }
+        ]
       },
       {
         "id": "part-1",
