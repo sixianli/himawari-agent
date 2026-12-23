@@ -1522,6 +1522,11 @@ export class SqliteThreadOperations {
          JOIN runs r ON r.id = earlier.run_id
          WHERE later.run_id = ? AND later.owner_id = ? AND later.agent_id = ?
            AND r.status NOT IN ('completed', 'failed', 'cancelled')
+           AND NOT EXISTS (
+             SELECT 1 FROM run_background_holds hold
+             WHERE hold.owner_id = r.owner_id AND hold.agent_id = r.agent_id
+               AND hold.run_id = r.id AND hold.released_at IS NULL
+           )
          ORDER BY earlier.turn_index DESC LIMIT 1`,
       )
       .get(first, input.ownerId, input.agentId) as { runId: RunId } | undefined;
