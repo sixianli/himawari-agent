@@ -155,22 +155,20 @@ struct ProcessStepsSheet: View {
 
     var body: some View {
         NavigationStack {
-            List(steps) { step in
-                Label {
-                    Text(step.title)
+            GroupedPage {
+                ForEach(steps) { step in
+                    Label {
+                        Text(step.title)
+                            .foregroundStyle(Color.hmText)
+                    } icon: {
+                        Icon(
+                            step.phase == .failed || step.phase == .unavailable ? .alertCircle : step.phase == .unrecognized ? .point : ProcessRowView.icon(step.icon),
+                            size: DesignTokens.IconSize.listRow
+                        )
                         .foregroundStyle(Color.hmText)
-                } icon: {
-                    Icon(
-                        step.phase == .failed || step.phase == .unavailable ? .alertCircle : step.phase == .unrecognized ? .point : ProcessRowView.icon(step.icon),
-                        size: DesignTokens.IconSize.listRow
-                    )
-                    .foregroundStyle(Color.hmText)
+                    }
                 }
-                .listRowBackground(Color.hmSurface)
             }
-            .backgroundListStyle()
-            .scrollContentBackground(.hidden)
-            .background(Color.hmBackground)
             .systemSheetBar(Text(L.text("process.sheet.title")), close: close)
         }
     }
