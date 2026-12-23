@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "5489233c2964"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr2GNiTRB8x5KbCxbxt2Piq7"
+approved_at: "2026-12-23T07:31:47Z"
+approved_choice: "同意（版本 5489233c2964）"
 implementation: in_progress
 supersedes: "https://github.com/sixianli/himawari-agent/blob/2f0f9f248a3a71295db329d8919a2e182c27e8a9/docs/adr/0336-main-reruns-the-iphone-check-once-a-day-not-after-every-merge.md, https://github.com/sixianli/himawari-agent/blob/2f0f9f248a3a71295db329d8919a2e182c27e8a9/docs/adr/0354-pull-request-iphone-check-stops-at-the-first-red-step.md"
 superseded_by: ""
@@ -17,10 +21,11 @@ verified_at: f84bec09d
 
 ## 阅读导航
 
-- [要 Andy 定什么](#ask)
+- [Andy 定了什么](#ask)
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [夜里几件事的钟点](#night)
 - [会漏什么](#cost)
 - [每道检查怎么处理](#checks)
 - [放弃的做法](#options)
@@ -30,9 +35,9 @@ verified_at: f84bec09d
 
 <a id="ask"></a>
 
-## 要 Andy 定什么
+## Andy 定了什么
 
-**白天整套 iPhone 测试给改动和出包让出 Mac，只用没人等的 Mac；每晚 00:30 固定跑完一整轮，行不行？** 不花钱。代价是：像 12-23 这么忙的白天，有人弄坏别处界面，要几个小时才发现，最晚当晚；以前写的是 1 到 2 小时。早上的包不受影响。
+**白天整套 iPhone 测试给改动和出包让出 Mac，只用没人等的 Mac；每晚 00:30 固定跑完一整轮。** Andy 2026-12-23 16:31 JST 同意。不花钱。代价是：像 12-23 这么忙的白天，有人弄坏别处界面，要几个小时才发现，最晚当晚；以前写的是 1 到 2 小时。早上的包不受影响。
 
 Andy 2026-12-21 同意过[上一版](https://github.com/sixianli/himawari-agent/blob/b7dffbeefac7eef8dad1bf19f7e62009c82077e6/docs/adr/0373-the-full-iphone-suite-runs-after-merge-and-packages-no-longer-wait-for-it.md)（版本 `070be765ac2b`），2026-12-23 又定了不花钱租 Mac（原话：“不同意，因为我不想额外花钱”）。这一版改决定 1、2、4、5，加决定 7，决定 3 和 6 一字没动。
 
@@ -82,6 +87,18 @@ Andy 2026-12-21 同意过[上一版](https://github.com/sixianli/himawari-agent/
 6. **门槛要有时间预算，防止再长回来。** 合并前任何作业超过 12 分钟（Mac 作业 30 分钟）就直接失败，逼着拆开或挪走。`.claude/rules/incident-gates.md` 加一条：新门槛先放在 Linux 检查或合并后的测试里，要放进合并前的 Mac 作业，得证明只有那里拦得住。每周自动重算下面“验收”里的数字，超标就自动开事故。
 7. **普通作业少占名额，GitHub 才肯给 Mac。** 草稿不跑整套检查，被新推送取代的一轮马上停，上线演练只在候选跑一次，单元测试拆到 6 分钟以内。目标是有作业在等 Mac 时，九成的时间里普通作业不超过 15 台，也就是 20 个名额减去 Mac 的 5 个；每周和验收数字一起重算，超标就自动开事故。
 
+<a id="night"></a>
+
+## 夜里几件事的钟点
+
+钟点是实现细节，量了新数据可以直接改，不用再问 Andy。都由生产机的定时器准点触发，GitHub 自己的定时每天晚 3 到 6 小时，只兜底。
+
+| 时间（JST） | 做什么 | 为什么在这时 |
+| --- | --- | --- |
+| 00:30 | 整套 iPhone 测试固定一轮；Mac 安装包 | 白天的改动基本停了；两台 Mac 大约两个多小时跑完 |
+| 02:45 | 无障碍审计和滚动测速 | 等整套测试基本跑完再开，不抢 Mac；审计 6 份、每份实测 31 到 38 分钟，两台一起跑约两小时，5 点前后跑完 |
+| 05:30 | 早上的 TestFlight 包 | 只占一台 Mac 约 17 分钟，苹果处理最长见过 33 分钟。就算审计只拿到一台 Mac、还没跑完，出包最多等手头那一份（60 分钟上限），仍赶得上 08:30 |
+
 <a id="cost"></a>
 
 ## 会漏什么
@@ -106,7 +123,7 @@ Andy 2026-12-21 同意过[上一版](https://github.com/sixianli/himawari-agent/
 | 单元、合同、工具测试 | 9 次 | 留在合并前，拆成两份 |
 | 集成测试 | 2 到 3 次 | 留在候选，从 3 份拆成 6 份 |
 | 安全、密钥扫描 | 0 次，漏一次代价大、只要 3 分钟 | 留在合并前 |
-| 上线演练 | 11 次 | 只在改到上线相关文件的 PR 上跑，不变 |
+| 上线演练 | 11 次 | 只在改到上线相关文件时跑；2026-12-23 起从 PR 挪到合并候选、只跑一次，原因见 [ADR 0292](0292-how-ci-runs-now.md) |
 | iPhone 编译和单元测试 | 1 次（日期计算） | 留在合并前，只编译一次 |
 | iPhone 界面测试 | 1 次（按钮标识被盖住） | 合并前只跑本 PR 改到的，整套挪到合并后 |
 | 单独开的截图 | 不挡合并；12-23 跑了 12 次，红 5 次 | 并进 PR 的 Mac 检查；整个 App 的截图仍可手动开 |
