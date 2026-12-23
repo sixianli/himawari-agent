@@ -109,7 +109,6 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "memory.mcpSync.projectDecide",
   "memory.mcpSync.noteDecide",
   "memory.mcpSync.attentionResolve",
-  "github.monitor.set_state",
   "memory.mutate",
   "grant.revoke",
   "capability.review",
@@ -118,9 +117,6 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "capability.disable",
   "capability.rollback",
   "capability.reactivate",
-  "suggestion.respond",
-  "reflection.configure",
-  "improvement.review",
   "thread.list",
   "approval.list",
   "approval.detail",
@@ -128,21 +124,10 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "capability.detail",
   "grant.list",
   "grant.detail",
-  "suggestion.list",
-  "suggestion.detail",
-  "reflection.detail",
-  "delegation.detail",
-  "delegation.list",
-  "improvement.list",
-  "improvement.detail",
   "collection.snapshot",
   "approval.snapshot",
   "capability.snapshot",
   "grant.snapshot",
-  "suggestion.snapshot",
-  "reflection.snapshot",
-  "delegation.snapshot",
-  "improvement.snapshot",
   "device.list.read",
   "device.list.snapshot",
   "device.rename",
@@ -2994,74 +2979,6 @@ const memoryMcpSyncAttentionResolveCommandSchema = object({
   }),
 });
 
-const githubRepositoryRefSchema: Schema<string> = {
-  parse(input, path = "$") {
-    if (
-      typeof input !== "string" ||
-      input.length === 0 ||
-      input.length > 256 ||
-      [...input].some((character) => {
-        const code = character.charCodeAt(0);
-        return code < 0x20 || code === 0x7f;
-      })
-    ) {
-      throw new ContractValidationError(
-        path,
-        "expected a 1-256 character repository reference without control characters",
-      );
-    }
-    return input;
-  },
-};
-
-const githubDisclosureSchema = object({
-  confirmationRef: machineString,
-  primaryModelRef: modelRefString,
-  repositoryRef: githubRepositoryRefSchema,
-  disclosedDataClassifications: array(classificationSchema),
-  machineSecretsExcluded: literal(true),
-});
-
-const githubMonitorStatePayloadSchema = object({
-  monitorId: machineString,
-  action: enumeration(["enable", "pause", "revoke"]),
-  expectedRevision: integer(0),
-  historyPolicy: nullable(enumeration(["retain", "delete"])),
-  disclosure: nullable(githubDisclosureSchema),
-});
-
-export const setGitHubMonitorStateCommandSchema = object({
-  ...commandEnvelope("github.monitor.set_state"),
-  payload: {
-    parse(input, path = "$.payload") {
-      const payload = githubMonitorStatePayloadSchema.parse(input, path);
-      if (payload.action === "enable" && payload.disclosure === null) {
-        throw new ContractValidationError(`${path}.disclosure`, "is required when enabling");
-      }
-      if (payload.action !== "enable" && payload.disclosure !== null) {
-        throw new ContractValidationError(`${path}.disclosure`, "is only allowed when enabling");
-      }
-      if (payload.action === "revoke" && payload.historyPolicy === null) {
-        throw new ContractValidationError(`${path}.historyPolicy`, "is required when revoking");
-      }
-      if (payload.action !== "revoke" && payload.historyPolicy !== null) {
-        throw new ContractValidationError(`${path}.historyPolicy`, "is only allowed when revoking");
-      }
-      if (
-        payload.action === "enable" &&
-        payload.disclosure !== null &&
-        payload.disclosure.disclosedDataClassifications.length === 0
-      ) {
-        throw new ContractValidationError(
-          `${path}.disclosure.disclosedDataClassifications`,
-          "must contain at least one classification",
-        );
-      }
-      return payload;
-    },
-  },
-});
-
 const memoryMutationPayloadSchema = object({
   memoryId: machineString,
   action: enumeration([
@@ -3181,40 +3098,6 @@ export const reactivateCapabilityCommandSchema = object({
   }),
 });
 
-export const respondSuggestionCommandSchema = object({
-  ...commandEnvelope("suggestion.respond"),
-  payload: object({
-    suggestionId: machineString,
-    expectedRevision: integer(1),
-    decision: enumeration(["approve", "reject"]),
-  }),
-});
-
-export const configureReflectionCommandSchema = object({
-  ...commandEnvelope("reflection.configure"),
-  payload: object({
-    expectedRevision: integer(0),
-    schedule: boundedString(256),
-    timezone: boundedString(128),
-    dailySuggestionQuota: integer(1, 20),
-    maximumContextItems: integer(1, 1000),
-    maximumCostMicros: integer(0),
-    timeoutMs: integer(1),
-    maximumCandidates: integer(1, 20),
-    enabled: booleanValue,
-  }),
-});
-
-export const reviewImprovementCommandSchema = object({
-  ...commandEnvelope("improvement.review"),
-  payload: object({
-    candidateId: machineString,
-    expectedRevision: integer(1),
-    decision: enumeration(["reject", "request_revision"]),
-    reviewEvidenceRef: machineString,
-  }),
-});
-
 const pagePayload = {
   afterCursor: nullable(machineString),
   limit: integer(1, 500),
@@ -3272,65 +3155,6 @@ export const grantListQuerySchema = object({
 export const grantDetailQuerySchema = object({
   ...envelope("query", "grant.detail"),
   payload: object({ grantId: machineString }),
-});
-
-export const suggestionListQuerySchema = object({
-  ...envelope("query", "suggestion.list"),
-  payload: object({
-    status: nullable(
-      enumeration(["candidate", "delivered", "approved", "rejected", "expired", "superseded"]),
-    ),
-    ...pagePayload,
-  }),
-});
-
-export const suggestionDetailQuerySchema = object({
-  ...envelope("query", "suggestion.detail"),
-  payload: object({ suggestionId: machineString }),
-});
-
-export const reflectionDetailQuerySchema = object({
-  ...envelope("query", "reflection.detail"),
-  payload: object({ includeCheckpoints: booleanValue }),
-});
-
-export const delegationDetailQuerySchema = object({
-  ...envelope("query", "delegation.detail"),
-  payload: object({ delegationId: machineString }),
-});
-
-export const delegationListQuerySchema = object({
-  ...envelope("query", "delegation.list"),
-  payload: object({
-    status: nullable(
-      enumeration(["created", "running", "validating", "completed", "failed", "cancelled"]),
-    ),
-    ...pagePayload,
-  }),
-});
-
-export const improvementListQuerySchema = object({
-  ...envelope("query", "improvement.list"),
-  payload: object({
-    status: nullable(
-      enumeration([
-        "proposed",
-        "patching",
-        "validating",
-        "rejected_by_validation",
-        "security_failure",
-        "review_required",
-        "rejected",
-        "revision_requested",
-      ]),
-    ),
-    ...pagePayload,
-  }),
-});
-
-export const improvementDetailQuerySchema = object({
-  ...envelope("query", "improvement.detail"),
-  payload: object({ candidateId: machineString }),
 });
 
 export const collectionSnapshotSchema = object({
@@ -3615,123 +3439,6 @@ export const grantSnapshotSchema = object({
   }),
 });
 
-export const suggestionSnapshotSchema = object({
-  ...envelope("snapshot", "suggestion.snapshot"),
-  payload: object({
-    suggestionId: machineString,
-    revision: integer(1),
-    status: enumeration([
-      "candidate",
-      "delivered",
-      "approved",
-      "rejected",
-      "expired",
-      "superseded",
-    ]),
-    kind: machineString,
-    titleRef: machineString,
-    bodyRef: machineString,
-    evidenceRefs: array(machineString),
-    sourceWatermark: machineString,
-    goalRef: nullable(machineString),
-    commitmentRef: nullable(machineString),
-    confidencePermille: integer(0, 1000),
-    noveltyPermille: integer(0, 1000),
-    semanticKey: machineString,
-    estimatedCapabilityRefs: array(machineString),
-    estimatedDataClassifications: array(classificationSchema),
-    estimatedCostMicros: integer(0),
-    deliveryRef: nullable(machineString),
-    taskRef: nullable(machineString),
-    createdAt: timestamp,
-    expiresAt: timestamp,
-    generatedAt: timestamp,
-  }),
-});
-
-export const reflectionSnapshotSchema = object({
-  ...envelope("snapshot", "reflection.snapshot"),
-  payload: object({
-    revision: integer(1),
-    schedule: boundedString(256),
-    timezone: boundedString(128),
-    dailySuggestionQuota: integer(1, 20),
-    maximumContextItems: integer(1),
-    maximumCostMicros: integer(0),
-    timeoutMs: integer(1),
-    maximumCandidates: integer(1, 20),
-    enabled: booleanValue,
-    latestInputWatermark: nullable(machineString),
-    latestOutcome: nullable(
-      enumeration(["running", "no_change", "candidates", "missed", "failed"]),
-    ),
-    latestErrorCode: nullable(machineString),
-    generatedAt: timestamp,
-  }),
-});
-
-export const delegationSnapshotSchema = object({
-  ...envelope("snapshot", "delegation.snapshot"),
-  payload: object({
-    delegationId: machineString,
-    revision: integer(1),
-    parentRunId: machineString,
-    workerRunId: machineString,
-    traceRef: machineString,
-    subtaskRef: machineString,
-    outputSchemaRef: machineString,
-    contextRefs: array(machineString),
-    capabilityHandleRefs: array(machineString),
-    allowedModelRefs: array(modelRefString),
-    dataClassification: classificationSchema,
-    maximumDurationMs: integer(1),
-    maximumCostMicros: integer(0),
-    maximumProgressEvents: integer(1),
-    status: enumeration(["created", "running", "validating", "completed", "failed", "cancelled"]),
-    resultRef: nullable(machineString),
-    failureReasonCode: nullable(machineString),
-    createdAt: timestamp,
-    updatedAt: timestamp,
-    generatedAt: timestamp,
-  }),
-});
-
-export const improvementSnapshotSchema = object({
-  ...envelope("snapshot", "improvement.snapshot"),
-  payload: object({
-    candidateId: machineString,
-    revision: integer(1),
-    baseRevision: machineString,
-    baseDigest: machineString,
-    observableProblemRef: machineString,
-    goalRef: machineString,
-    invariantRefs: array(machineString),
-    allowedPathRefs: array(machineString),
-    patchRef: nullable(machineString),
-    patchDigest: nullable(machineString),
-    validationRefs: array(machineString),
-    comparisonRef: nullable(machineString),
-    artifactRef: nullable(machineString),
-    artifactDigest: nullable(machineString),
-    risk: riskSchema,
-    protectedRootFacts: array(machineString),
-    status: enumeration([
-      "proposed",
-      "patching",
-      "validating",
-      "rejected_by_validation",
-      "security_failure",
-      "review_required",
-      "rejected",
-      "revision_requested",
-      "expired",
-    ]),
-    reviewRequired: literal(true),
-    expiresAt: timestamp,
-    generatedAt: timestamp,
-  }),
-});
-
 export const streamEventV2Schema = object({
   ...envelope("event", "stream.event"),
   payload: object({
@@ -3890,7 +3597,6 @@ const schemasByType = {
   "memory.mcpSync.projectDecide": memoryMcpSyncProjectDecideCommandSchema,
   "memory.mcpSync.noteDecide": memoryMcpSyncNoteDecideCommandSchema,
   "memory.mcpSync.attentionResolve": memoryMcpSyncAttentionResolveCommandSchema,
-  "github.monitor.set_state": setGitHubMonitorStateCommandSchema,
   "memory.mutate": mutateMemoryCommandSchema,
   "grant.revoke": revokeGrantCommandSchema,
   "capability.review": reviewCapabilityCommandSchema,
@@ -3899,9 +3605,6 @@ const schemasByType = {
   "capability.disable": disableCapabilityCommandSchema,
   "capability.rollback": rollbackCapabilityCommandSchema,
   "capability.reactivate": reactivateCapabilityCommandSchema,
-  "suggestion.respond": respondSuggestionCommandSchema,
-  "reflection.configure": configureReflectionCommandSchema,
-  "improvement.review": reviewImprovementCommandSchema,
   "thread.list": listThreadsQuerySchema,
   "approval.list": listApprovalsQuerySchema,
   "approval.detail": approvalDetailQuerySchema,
@@ -3909,21 +3612,10 @@ const schemasByType = {
   "capability.detail": capabilityDetailQuerySchema,
   "grant.list": grantListQuerySchema,
   "grant.detail": grantDetailQuerySchema,
-  "suggestion.list": suggestionListQuerySchema,
-  "suggestion.detail": suggestionDetailQuerySchema,
-  "reflection.detail": reflectionDetailQuerySchema,
-  "delegation.detail": delegationDetailQuerySchema,
-  "delegation.list": delegationListQuerySchema,
-  "improvement.list": improvementListQuerySchema,
-  "improvement.detail": improvementDetailQuerySchema,
   "collection.snapshot": collectionSnapshotSchema,
   "approval.snapshot": approvalSnapshotSchema,
   "capability.snapshot": capabilitySnapshotSchema,
   "grant.snapshot": grantSnapshotSchema,
-  "suggestion.snapshot": suggestionSnapshotSchema,
-  "reflection.snapshot": reflectionSnapshotSchema,
-  "delegation.snapshot": delegationSnapshotSchema,
-  "improvement.snapshot": improvementSnapshotSchema,
   "stream.event": streamEventV2Schema,
 } as const satisfies Record<GatewayV2MessageType, Schema<unknown>>;
 
