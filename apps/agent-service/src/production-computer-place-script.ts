@@ -2,17 +2,26 @@ export const COMPUTER_PLACE_FILE_SCRIPT = String.raw`import json, os, re, subpro
 
 root, rel_dir, wanted, part_rel = sys.argv[1:5]
 inline_tokens, head_tokens, outline_tokens = (int(value) for value in sys.argv[5:8])
+reuse = sys.argv[8:] == ["reuse"]
 
 def tokens(text):
     ascii_count = sum(1 for character in text if ord(character) < 128)
     return (ascii_count + 3) // 4 + (len(text) - ascii_count)
 
-def unique(directory, name):
+def same(path, data):
+    if not reuse or os.path.islink(path) or not os.path.isfile(path):
+        return False
+    if os.path.getsize(path) != len(data):
+        return False
+    with open(path, "rb") as handle:
+        return handle.read() == data
+
+def unique(directory, name, data):
     stem, dot, extension = name.rpartition(".")
     if not dot or not stem:
         stem, extension = name, ""
     candidate, number = name, 2
-    while os.path.lexists(os.path.join(directory, candidate)):
+    while os.path.lexists(os.path.join(directory, candidate)) and not same(os.path.join(directory, candidate), data):
         candidate = f"{stem} ({number}).{extension}" if extension else f"{stem} ({number})"
         number += 1
     return candidate
@@ -110,7 +119,8 @@ def within(items, budget, size):
 
 directory = os.path.join(root, rel_dir)
 os.makedirs(directory, exist_ok=True)
-name = unique(directory, wanted)
+with open(os.path.join(root, part_rel), "rb") as handle:
+    name = unique(directory, wanted, handle.read())
 target = os.path.join(directory, name)
 os.replace(os.path.join(root, part_rel), target)
 result = {"path": os.path.join(rel_dir, name), "textPath": None, "kind": "text", "encoding": None}
@@ -136,9 +146,10 @@ except Exception as error:
 if text is not None:
     text = unicodedata.normalize("NFC", text.replace("\r\n", "\n").replace("\r", "\n"))
     if result["kind"] != "text" or result["encoding"] != "utf-8":
-        text_name = unique(directory, name + ".txt")
-        with open(os.path.join(directory, text_name), "w", encoding="utf-8") as handle:
-            handle.write(text)
+        text_bytes = text.encode("utf-8", "replace")
+        text_name = unique(directory, name + ".txt", text_bytes)
+        with open(os.path.join(directory, text_name), "wb") as handle:
+            handle.write(text_bytes)
         result["textPath"] = os.path.join(rel_dir, text_name)
     lines = text.split("\n")
     if lines and lines[-1] == "":
