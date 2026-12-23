@@ -53,7 +53,7 @@ Claude 根据用户的具体批准，在证据根 `/var/lib/himawari/__PKT_LABEL
 
 原样复制不包含 `authority.json` 镜像（部署身份文件的副本）。恢复数据库后，程序以只读方式核对镜像里的部署身份、revision、status、epoch、fence 和 transferId 是否与恢复后的数据库一致。S7 的启动会推进 fence（防止旧进程继续写的递增编号），所以恢复点里的值可能比镜像旧；不兼容时报告 `__PKT_LABEL_UPPER___MAINTENANCE_RESTORED_AUTHORITY_MIRROR_INCOMPATIBLE`，服务继续停止。这时数据可能已经恢复，但不能继续恢复控制文件或启动；要根据失败报告另行批准处理办法，不能手改镜像绕过。Hermes 上的生产形状演练专门造了这种不一致，确认它以这个错误码停止。
 
-当前状态读回和原样复制都要求数据库旁边没有 `-wal` 和 `-shm`（SQLite 的预写日志和共享内存附属文件）。如果在 `S7_DB_STATUS` 之后、服务真正启动之前就需要恢复，这一步打开过数据库，可能留下这两个文件。历史上（第五次）的能力升级步骤结尾运行过 `db status`，留下了 `-wal` 0 字节、`-shm` 32768 字节，登记为 [BL-20261017-007](../../../../docs/backlog/BL-20261017-007-s9-回-滚-前-处-理-数-据.md)；能力升级这一步 2026-12-12 已整个删除。这时 `S9_RAW_RESTORE51` 会在动任何数据之前以 `__PKT_LABEL_UPPER___RAW_COPY_DATABASE_SIDECAR_PRESENT` 停止。这是预期的安全停止：不要手动删除这两个文件；先按[附属文件整理](#附属文件整理)运行 `S9_SIDECAR_TIDY` 整理，再重试恢复，或根据失败报告另行批准处理办法。服务正常启动过再正常停止之后，最后关闭数据库的服务进程会自行清掉这两个文件。同样的原因，`S9_RAW_RESTORE51` 结束时不运行 `db status`，否则下一步 `S9_RAW_CONTROL51` 会以 `__PKT_LABEL_UPPER___S9_DATABASE_SIDECAR_PRESENT` 拒绝。
+当前状态读回和原样复制都要求数据库旁边没有 `-wal` 和 `-shm`（SQLite 的预写日志和共享内存附属文件）。如果在 `S7_DB_STATUS` 之后、服务真正启动之前就需要恢复，这一步打开过数据库，可能留下这两个文件。历史上（第五次）的能力升级步骤结尾运行过 `db status`，留下了 `-wal` 0 字节、`-shm` 32768 字节；能力升级这一步 2026-12-12 已整个删除。这时 `S9_RAW_RESTORE51` 会在动任何数据之前以 `__PKT_LABEL_UPPER___RAW_COPY_DATABASE_SIDECAR_PRESENT` 停止。这是预期的安全停止：不要手动删除这两个文件；先按[附属文件整理](#附属文件整理)运行 `S9_SIDECAR_TIDY` 整理，再重试恢复，或根据失败报告另行批准处理办法。服务正常启动过再正常停止之后，最后关闭数据库的服务进程会自行清掉这两个文件。同样的原因，`S9_RAW_RESTORE51` 结束时不运行 `db status`，否则下一步 `S9_RAW_CONTROL51` 会以 `__PKT_LABEL_UPPER___S9_DATABASE_SIDECAR_PRESENT` 拒绝。
 
 [返回导航](#s9明确批准后恢复原样数据与旧版本控制文件)
 

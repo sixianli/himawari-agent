@@ -5,7 +5,6 @@ export * from "./authenticated-uds-transport.js";
 export * from "./browser-text-payload-reader.js";
 export * from "./browser-thread-files.js";
 export * from "./browser-thread-search.js";
-export * from "./ciphertext-file-store.js";
 export * from "./deepseek-web-provider.js";
 export * from "./device-action-hub.js";
 export * from "./device-api-routes.js";

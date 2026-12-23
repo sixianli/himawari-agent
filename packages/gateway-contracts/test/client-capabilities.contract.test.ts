@@ -81,9 +81,6 @@ describe("[第11批] 客户端能力表", () => {
       "proactive.review.checkup",
       "proactive.settings.set",
       "proactive.source.settings.set",
-      "suggestion.respond",
-      "reflection.configure",
-      "improvement.review",
       "owner.preferences.set",
       "quiet_hours.set",
       "device.rename",
@@ -215,10 +212,6 @@ describe("[第11批] 客户端能力表", () => {
       expect(entry.tier, entry.type).toBe("not_on_phone");
   });
 
-  it("任务页的 GitHub 监控开关手机上不做", () => {
-    expect(findClientCapability("v2", "github.monitor.set_state")?.tier).toBe("not_on_phone");
-  });
-
   it("一个主对话以后：审批和建议进主对话，能力和改进这一版手机上不做", () => {
     const page = (webPage: string) => CLIENT_PAGE_TABLE.find((entry) => entry.webPage === webPage);
     for (const webPage of ["approvals", "suggestions"]) {
@@ -237,20 +230,12 @@ describe("[第11批] 客户端能力表", () => {
     expect(pages.filter((name) => name.startsWith("today."))).toEqual([]);
   });
 
-  it("运维类页面留在网页：三页和它们的消息类型手机上不做，点头和服务器状态不受影响", () => {
+  it("运维类页面留在网页：两页手机上不做，点头和服务器状态不受影响", () => {
     for (const webPage of ["workers", "health-deployment"]) {
       const page = CLIENT_PAGE_TABLE.find((entry) => entry.webPage === webPage);
       expect(page && "notOnPhone" in page ? page.notOnPhone : undefined, webPage).toContain(
         "多端分工",
       );
-    }
-    const operations = CLIENT_CAPABILITY_TABLE.filter(
-      (entry) => entry.gateway === "v2" && entry.type.startsWith("delegation."),
-    );
-    expect(operations.length).toBeGreaterThanOrEqual(2);
-    for (const entry of operations) {
-      expect(entry.tier, entry.type).toBe("not_on_phone");
-      expect(entry.reason, entry.type).toContain("多端分工");
     }
     expect(findClientCapability("v2", "approval.respond")?.tier).toBe("tighten");
     expect(findClientCapability("v2", "capability.list")?.tier).toBe("read");

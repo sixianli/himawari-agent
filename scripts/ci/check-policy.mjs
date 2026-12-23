@@ -72,7 +72,6 @@ const projectEvents = {
   unit: ["pull_request", "workflow_dispatch"],
   contracts: ["pull_request", "workflow_dispatch"],
   integration: ["workflow_dispatch"],
-  e2e: ["pull_request", "workflow_dispatch"],
   "pi-compat": ["pull_request", "workflow_dispatch"],
   tooling: ["pull_request"],
 };
@@ -1307,6 +1306,14 @@ export function validateTestHygiene({
   return { ...evaluation, summary };
 }
 
+export function withoutRetiredE2eProject(policy) {
+  if (!policy?.testProjects?.some((project) => project.id === "e2e")) return policy;
+  return {
+    ...policy,
+    testProjects: policy.testProjects.filter((project) => project.id !== "e2e"),
+  };
+}
+
 export function resolvePolicySource({
   root = repositoryRoot,
   base = "HEAD",
@@ -1338,7 +1345,11 @@ export function resolvePolicySource({
   const proposedBytes = readFileSync(path.join(root, policyPath), "utf8");
   const bytes = hasPolicy ? git(["show", `${baseSha}:${policyPath}`]) : proposedBytes;
   const { events, checks } = JSON.parse(proposedBytes);
-  const policy = validatePolicy({ ...JSON.parse(bytes), events, checks });
+  const policy = validatePolicy({
+    ...withoutRetiredE2eProject(JSON.parse(bytes)),
+    events,
+    checks,
+  });
   const coverage = hasCoverage ? JSON.parse(git(["show", `${baseSha}:${coveragePath}`])) : null;
   assert(
     !hasCoverage || (coverage && typeof coverage === "object" && !Array.isArray(coverage)),

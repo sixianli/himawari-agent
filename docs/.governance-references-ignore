@@ -28,6 +28,8 @@ SRT_DEBUG
 toLocaleString
 toLocaleDateString
 toMatchSnapshot
+# agent-skills 仓库里 document-governance 技能的脚本，docs/lessons.md 记它的历史修复
+runbook.py
 
 # 数据导出包里的文件布局
 data/*.jsonl
