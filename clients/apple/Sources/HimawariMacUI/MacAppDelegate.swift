@@ -16,7 +16,11 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
     private var openSettingsAction: OpenSettingsAction?
 
     public override init() {
+        #if DEBUG
+        let app = MacWindowDemo.output == nil ? AppModel(kind: .mac) : MacWindowDemo.app()
+        #else
         let app = AppModel(kind: .mac)
+        #endif
         menu = MenuBarModel(app: app, settings: MacSettingsStore())
         main = MacMainModel(app: app)
         updater = MacUpdater.forMainBundle()
@@ -29,6 +33,10 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
         if let folder = MacDemoScene.requestedOutput {
             MacDemo.record(into: folder)
             NSApp.terminate(nil)
+            return
+        }
+        if let folder = MacWindowDemo.output {
+            Task { await MacWindowDemo.record(self, into: folder) }
             return
         }
         #endif

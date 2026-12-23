@@ -72,6 +72,25 @@ public final class HerWorkspace {
         developer = DeveloperStore(gateway: gateway)
     }
 
+    #if DEBUG
+    public init(demo api: DeviceAPI, confirmKey: DeviceKeySigner) {
+        self.api = api
+        self.confirmKey = confirmKey
+        let gateway = ManageDemo.gateway()
+        server = "https://himawari.example.com"
+        settings = ManageDemo.settingsStore()
+        memory = ManageDemo.memoryStore()
+        quietHours = QuietHoursStore(gateway: gateway)
+        timers = .demo()
+        doneActions = .demo()
+        files = ManageDemo.latestFilesStore()
+        personal = ManageDemo.personalStore()
+        serverStatus = ServerStatusStore(gateway: gateway)
+        developer = DeveloperStore(gateway: gateway)
+        vaultCount = .items(3)
+    }
+    #endif
+
     public func load() async {
         async let settingsLoaded: Void = settings.load()
         async let memoryLoaded: Void = memory.load()

@@ -32,11 +32,15 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: 试把扩展文件夹拖进 Chrome
+        if: ${{ inputs.scenes == 'drag-probe' }}
+        continue-on-error: true
+        run: node clients/apple/scripts/drag-probe/run.mjs "$RUNNER_TEMP/screens/drag"
       - name: 截 Mac App 的示例场景
         if: ${{ inputs.mac }}
         env:
           HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
-        run: bash clients/apple/scripts/mac-ui-review.sh --out "$RUNNER_TEMP/screens"
+        run: bash clients/apple/scripts/mac-ui-review.sh --out "$RUNNER_TEMP/screens/mac"
       - name: 在模拟器里按深浅两种外观截示例场景
         if: ${{ !inputs.mac }}
         env:
