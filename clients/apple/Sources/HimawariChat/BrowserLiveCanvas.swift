@@ -90,6 +90,7 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     private let picture = UIImageView()
     private let keys = BrowserLiveKeys()
     private let twoFingers = UIPanGestureRecognizer()
+    private let drag = BrowserLiveDrag()
     private let doubleTap = UITapGestureRecognizer()
     private var room = CGSize.zero
     private var movesPicture = false
@@ -120,7 +121,7 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
         doubleTap.numberOfTapsRequired = 2
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         tap.require(toFail: doubleTap)
-        let drag = BrowserLiveDrag(target: self, action: #selector(dragged(_:)))
+        drag.addTarget(self, action: #selector(dragged(_:)))
         drag.maximumNumberOfTouches = 1
         twoFingers.addTarget(self, action: #selector(panned(_:)))
         twoFingers.minimumNumberOfTouches = 2
@@ -136,6 +137,26 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     required init?(coder: NSCoder) {
         fatalError()
     }
+
+    #if DEBUG
+    override var accessibilityValue: String? {
+        get { E2ETiming.enabled ? whatFingersReach : super.accessibilityValue }
+        set { super.accessibilityValue = newValue }
+    }
+
+    private var whatFingersReach: String {
+        let middle = convert(CGPoint(x: bounds.midX, y: bounds.midY), to: nil)
+        let reached = window?.hitTest(middle, with: nil)
+        let mine = reached?.isDescendant(of: self) == true
+        var above: [String] = []
+        var view = reached
+        while let each = view, above.count < 6 {
+            above.append(String(String(describing: type(of: each)).prefix(40)))
+            view = each.superview
+        }
+        return "middle=\(middle) mine=\(mine) reached=\(above.joined(separator: "<")) touches=\(drag.touches) driving=\(driving) \(BrowserLiveSends.shared.summary)"
+    }
+    #endif
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -363,8 +384,10 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
 
 final class BrowserLiveDrag: UIPanGestureRecognizer {
     private(set) var touchedInWindow = CGPoint.zero
+    private(set) var touches = 0
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        self.touches += 1
         if numberOfTouches == 0, let touch = touches.first { touchedInWindow = touch.location(in: nil) }
         super.touchesBegan(touches, with: event)
     }
