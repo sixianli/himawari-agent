@@ -118,6 +118,7 @@ import type {
   MacChromeIdentity,
 } from "../../apps/agent-service/src/production-mac-chrome.js";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
+import { ProductionOwnerPreferencesControl } from "../../apps/agent-service/src/production-owner-preferences-control.ts";
 import { ProductionSensitiveInterceptionsControl } from "../../apps/agent-service/src/production-sensitive-interceptions-control.ts";
 import { ProductionWebPushControl } from "../../apps/agent-service/src/production-web-push-control.ts";
 
@@ -154,6 +155,7 @@ export interface Harness {
   readonly clock: ManualClock;
   readonly webHeaders: () => Promise<Record<string, string>>;
   readonly threadGateway: AgentThreadGatewayService;
+  readonly gatewayV2: ReturnType<typeof createProductionApprovalGateway>;
   readonly configuration: { current: DeviceConfiguration };
   readonly ownerActive: { current: boolean };
   readonly webAuthentication: GatewayAuthenticationContext;
@@ -480,6 +482,11 @@ export async function harness(
     ...(options.chatDeletionControl
       ? { chatDeletionControl: options.chatDeletionControl({ repository, protector, clock }) }
       : {}),
+    ownerPreferencesControl: new ProductionOwnerPreferencesControl({
+      configuration: { ownerId, agentId },
+      store: repository.ownerPreferences(),
+      clock,
+    }),
     sensitiveInterceptionsControl: new ProductionSensitiveInterceptionsControl({
       configuration: { ownerId, agentId },
       store: repository.sensitiveInterceptions(),
@@ -830,6 +837,7 @@ export async function harness(
     clock,
     configuration,
     ownerActive,
+    gatewayV2,
     webAuthentication,
     ownerIdentity: identityState,
     warnings,

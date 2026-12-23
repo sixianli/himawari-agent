@@ -66,6 +66,7 @@ import type {
   ProactiveStorePort,
   ProductMemoryStatePort,
   ProductStateRepositoryPort,
+  ProjectStorePort,
   RealEvalStorePort,
   ReliableEventPort,
   ReliableEventRecord,
@@ -723,6 +724,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   inbox(): InboxStorePort {
     return this.durable.inbox();
+  }
+
+  projects(): ProjectStorePort {
+    return this.durable.projects();
   }
 
   subthreads(): SubthreadStorePort {
