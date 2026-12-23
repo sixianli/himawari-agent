@@ -25,7 +25,8 @@ const THRESHOLDS = [0, 700, 800, 900, 950];
 export interface JudgmentUnderTest {
   readonly judge: JudgmentPort;
   readonly settings: JudgmentSettings;
-  readonly stopWhenOverBudget: () => void;
+  readonly overBudget: () => boolean;
+  readonly failWhenOverBudget: () => void;
   readonly described: () => Record<string, unknown>;
 }
 
@@ -135,7 +136,8 @@ export function claudeJudge(
   const settings = judgments[kinds[0] as JudgmentKind] as JudgmentSettings;
   return {
     settings,
-    stopWhenOverBudget: () => {
+    overBudget: () => spending.over !== undefined,
+    failWhenOverBudget: () => {
       if (spending.over) throw spending.over;
     },
     judge: new PiJudge({
@@ -155,6 +157,7 @@ export function claudeJudge(
         spentUsd: budget.spentUsd,
         medianMs: sorted[Math.floor(sorted.length * 0.5)] ?? null,
         p95Ms: sorted[Math.floor(sorted.length * 0.95)] ?? null,
+        ...(spending.over ? { stoppedEarly: spending.over.message } : {}),
       };
     },
   };

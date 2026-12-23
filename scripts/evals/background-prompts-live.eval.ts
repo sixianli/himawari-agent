@@ -463,7 +463,7 @@ describe.skipIf(!(CAP_USD > 0))("后台提示词评测：真模型按生产的�
           );
         } catch (error) {
           unlessOverBudget(error as Error);
-          duplicateJudge?.stopWhenOverBudget();
+          if (duplicateJudge?.overBudget()) break;
           checked = { reasons: [`${CALL_FAILED}${(error as Error).message}`], answer: "" };
         }
         const judged =
@@ -509,6 +509,11 @@ describe.skipIf(!(CAP_USD > 0))("后台提示词评测：真模型按生产的�
       trials.filter(({ ok }) => !ok).map(({ reasons }) => ({ id, reasons })),
     );
     console.log(JSON.stringify({ ...told, failed }, null, 2));
+    duplicateJudge?.failWhenOverBudget();
+    expect(
+      outcomes.filter(({ trials }) => trials.length < RUNS).map(({ id }) => id),
+      "花费到上限，这些题没考完",
+    ).toEqual([]);
     expect(outcomes.length).toBeGreaterThan(0);
     expect(
       outcomes

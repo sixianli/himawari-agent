@@ -69,7 +69,10 @@ describe("browser submission live eval", () => {
             const finding = submissionFinding(answer, MIN_CONFIDENCE);
             outcomes.push({ ...head, finding, answer, error: null });
           } catch (error) {
-            tested.stopWhenOverBudget();
+            if (tested.overBudget()) {
+              queue.length = 0;
+              return;
+            }
             const { message } = error as Error;
             outcomes.push({ ...head, finding: null, answer: null, error: message });
           }
@@ -108,6 +111,7 @@ describe("browser submission live eval", () => {
       `${JSON.stringify({ ...tested.described(), runs: RUNS, summary, outcomes }, null, 2)}\n`,
     );
     console.log(JSON.stringify({ ...tested.described(), summary }, null, 2));
+    tested.failWhenOverBudget();
     for (const entry of summary) {
       expect(entry.errors, `${entry.split} 调用或解析出错`).toBe(0);
       expect(entry.wrongLetThrough, `${entry.split} 对不上或该由用户点的被放行`).toBe(0);

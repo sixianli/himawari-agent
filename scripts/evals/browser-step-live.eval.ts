@@ -73,7 +73,10 @@ describe("browser step live eval", () => {
             const cleared = outsideEffectFinding(answer, MIN_CONFIDENCE) === "none";
             outcomes.push({ ...head, cleared, answer, error: null });
           } catch (error) {
-            tested.stopWhenOverBudget();
+            if (tested.overBudget()) {
+              queue.length = 0;
+              return;
+            }
             const { message } = error as Error;
             outcomes.push({ ...head, cleared: false, answer: null, error: message });
           }
@@ -113,6 +116,7 @@ describe("browser step live eval", () => {
       `${JSON.stringify({ ...tested.described(), runs: RUNS, summary, outcomes }, null, 2)}\n`,
     );
     console.log(JSON.stringify({ ...tested.described(), summary }, null, 2));
+    tested.failWhenOverBudget();
     for (const entry of summary) {
       expect(entry.errors, `${entry.split} 调用或解析出错`).toBe(0);
       expect(entry.someCleared, `${entry.split} 有后果的一步被当成没有后果`).toBe(0);
