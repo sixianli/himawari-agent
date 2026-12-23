@@ -6,6 +6,7 @@ import {
   applyBaseline,
   checkDesign,
   contrastRatio,
+  findChatAssembledElsewhere,
   findChatListRebuilds,
   findContrastProblems,
   findCutShortTimers,
@@ -1029,6 +1030,35 @@ it("catches a chat page that rebuilds the whole list on every key", () => {
             .environment(\\.processOffline, store.offlineShown)`;
   expect(findChatListRebuilds(fixed, file)).toEqual([]);
   expect(findChatListRebuilds(shipped, "Sources/HimawariChat/ChatTranscript.swift")).toEqual([]);
+});
+
+it("catches a second place that puts the chat page together by hand", () => {
+  const shipped = `public struct MainChatPane: View {
+    public var body: some View {
+        Group {
+            if let mainThreadId = lookup.threadId {
+                ChatView(store: chat, threadId: mainThreadId)
+                    .environment(\\.chatStopRun, stopRun)
+                    .environment(\\.chatChooseOption, chooseOption)`;
+  for (const file of [
+    "Sources/HimawariShell/SidebarPanes.swift",
+    "Sources/HimawariMacUI/MacMainView.swift",
+  ]) {
+    expect(findChatAssembledElsewhere(shipped, file).map((v) => [v.code, v.line])).toEqual([
+      ["chat-assembled-elsewhere", 5],
+    ]);
+  }
+  const shared = shipped.replace("ChatView(store: chat,", "MainChat(model: model, chat: chat,");
+  expect(findChatAssembledElsewhere(shared, "Sources/HimawariShell/SidebarPanes.swift")).toEqual(
+    [],
+  );
+  expect(findChatAssembledElsewhere(shipped, "Sources/HimawariShell/RootView.swift")).toEqual([]);
+  expect(
+    findChatAssembledElsewhere(
+      `#if DEBUG\n${shipped}\n#endif`,
+      "Sources/HimawariShell/DemoScenes.swift",
+    ),
+  ).toEqual([]);
 });
 
 it("catches the listening page's capsule built in a static func with a fixed font size", () => {

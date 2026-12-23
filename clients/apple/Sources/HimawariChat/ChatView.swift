@@ -11,6 +11,7 @@ import AppKit
 public struct ChatView: View {
     private let store: ChatStore
     private let openHerPage: (() -> Void)?
+    private let openApprovals: (() -> Void)?
     private let threadId: String
     private let draft: ComposerDraft
     @State private var transcriptState = TranscriptState()
@@ -66,6 +67,7 @@ public struct ChatView: View {
         store: ChatStore,
         threadId: String,
         openHerPage: (() -> Void)? = nil,
+        openApprovals: (() -> Void)? = nil,
         explainSpoken: ((ThreadMessage) -> AnyView)? = nil,
         fileChanges: ChatFileChanges? = nil
     ) {
@@ -73,6 +75,7 @@ public struct ChatView: View {
         self.explainSpoken = explainSpoken
         self.fileChanges = fileChanges
         self.openHerPage = openHerPage
+        self.openApprovals = openApprovals ?? openHerPage
         self.threadId = threadId
         draft = store.drafts.draft(in: threadId)
     }
@@ -533,8 +536,8 @@ public struct ChatView: View {
             openFileChanges: fileChanges == nil ? nil : { changing = $0 },
             noteUndone: fileChanges.map { changes in changes.undone },
             openNoteFile: fileChanges == nil ? nil : { noting = $0 },
-            openApprovals: openHerPage,
-            approvalCard: approvalCard.map { make in { runId in make(runId) { openHerPage?() } } },
+            openApprovals: openApprovals,
+            approvalCard: approvalCard.map { make in { runId in make(runId) { openApprovals?() } } },
             browserPreview: { [store, threadId] runId, browser in
                 AnyView(BrowserLivePreview(opening: BrowserLiveOpening(threadId: threadId, runId: runId, browser: browser, takeOver: false), connect: store.browserLiveConnect) {
                     liveOpening = BrowserLiveOpening(threadId: threadId, runId: runId, browser: browser, takeOver: false, waitsForBrowser: true)
