@@ -52,10 +52,7 @@ describe("上线演练的路径表", () => {
       replay: false,
     });
     expect(
-      rehearsalScope(
-        ["scripts/delivery-mode/packet-template/systemd/S7-switch-start-readback.py"],
-        table,
-      ),
+      rehearsalScope(["scripts/delivery-mode/packet-template/systemd/S7-handover.py"], table),
     ).toEqual({ run: true, replay: false });
     expect(rehearsalScope(["scripts/delivery-mode/rehearsal/replay.json"], table)).toEqual({
       run: true,
