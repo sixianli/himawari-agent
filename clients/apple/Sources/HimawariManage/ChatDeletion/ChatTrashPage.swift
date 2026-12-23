@@ -7,7 +7,7 @@ struct ChatTrashPage: View {
     var now: () -> Date = Date.init
 
     var body: some View {
-        List {
+        GroupedPage(M.trashTitle) {
             switch store.phase {
             case .loading:
                 ProgressView()
@@ -31,7 +31,6 @@ struct ChatTrashPage: View {
                 }
             }
         }
-        .herList(M.trashTitle)
         .task { await store.load() }
     }
 }
@@ -43,7 +42,7 @@ struct TrashedChatPage: View {
     var now: () -> Date = Date.init
 
     var body: some View {
-        List {
+        GroupedPage(M.trashedChat(chat, now: now())) {
             Section {
                 HerLinkLabel(title: M.trashedChatRow, value: M.trashedRounds(chat.rounds))
                 if chat.memories > 0 { HerLinkLabel(title: M.memoryTitle, value: M.trashedMemories(chat.memories)) }
@@ -70,7 +69,6 @@ struct TrashedChatPage: View {
             }
         }
         .disabled(store.working)
-        .herList(M.trashedChat(chat, now: now()))
         .alert(M.actionFailed, isPresented: Binding(get: { store.failed }, set: { store.failed = $0 })) {}
     }
 }

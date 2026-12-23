@@ -13,7 +13,7 @@ struct ChatDaysPage: View {
     }
 
     var body: some View {
-        List {
+        GroupedPage(M.deleteChatsTitle) {
             switch store.phase {
             case .loading:
                 ProgressView()
@@ -39,7 +39,6 @@ struct ChatDaysPage: View {
                 }
             }
         }
-        .herList(M.deleteChatsTitle)
         .toolbar {
             if !store.days.isEmpty {
                 ToolbarItem(placement: .primaryAction) {
