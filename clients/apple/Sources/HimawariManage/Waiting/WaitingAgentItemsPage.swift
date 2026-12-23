@@ -14,7 +14,7 @@ struct WaitingAgentItemsPage: View {
     private var chosen: Int { (items?.count ?? 0) - left.count }
 
     var body: some View {
-        List {
+        GroupedPage(M.agentSentTitle(agent.name)) {
             if let items {
                 Section {
                     ForEach(items) { item in
@@ -25,17 +25,17 @@ struct WaitingAgentItemsPage: View {
                         Text(problem).foregroundStyle(Color.hmDanger)
                     }
                 }
-            } else if failed {
-                EmptyStateView(Text(M.loadFailed))
-                    .frame(minHeight: DesignTokens.Size.emptyMinHeight)
-                    .outsideRowCard()
-            } else {
-                ProgressView()
-                    .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
-                    .outsideRowCard()
             }
         }
-        .herList(M.agentSentTitle(agent.name))
+        .overlay {
+            if items == nil {
+                if failed {
+                    LoadFailedState(title: M.loadFailed) { await load() }
+                } else {
+                    ProgressView()
+                }
+            }
+        }
         .safeAreaInset(edge: .bottom) {
             if items != nil { answers.pinnedBar("waiting-agent.answers") }
         }

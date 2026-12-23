@@ -24,6 +24,8 @@ final class EndToEndTests: XCTestCase {
         try await signInIfNeeded()
         SystemAlerts.allow(within: Self.systemAlertsSeen ? 1 : 5)
         Self.systemAlertsSeen = true
+        app.discardUnsentMessage()
+        XCTAssertFalse(app.sendButton.exists, "a message an earlier test never sent is still in the input box, so this test cannot start from an empty one")
     }
 
     private static var systemAlertsSeen = false
@@ -628,6 +630,7 @@ final class EndToEndTests: XCTestCase {
         knob.press(forDuration: 0.2, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         try await Task.sleep(for: .seconds(2))
         attachScreenshot("the slider dragged across", app: app)
+        try await answerWhatThePageOpens(on: page)
         let giveBack = app.buttons.matching(identifier: "browser.live.giveBack").firstMatch
         guard giveBack.waitForExistence(timeout: 10) else {
             return XCTFail("no give-back button while the owner is in control")
@@ -636,8 +639,48 @@ final class EndToEndTests: XCTestCase {
         app.buttons.matching(identifier: "browser.live.close").firstMatch.tap()
         XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "the answer did not finish after giving the browser back")
         XCTAssertTrue(shownAnswer(to: text).contains("\(answers.handedBack)verified"), "after giving it back the answer does not show the page the owner's drag changed")
+        XCTAssertTrue(shownAnswer(to: text).contains("\(answers.bookingParty) \(answers.bookingDay)"), "after giving it back the page does not have what the owner chose on the phone")
         let approvals = try await backend.approvals().filter { !before.contains($0.id) }
         XCTAssertEqual(approvals.map(\.status), ["approved"], "the server did not record exactly one approved hand-over for this step")
+    }
+
+    private func answerWhatThePageOpens(on page: XCUIElement) async throws {
+        let pointsPerPixel = try (page.snapshot().frame.width - 24) / 600
+        func tapPage(atRow row: CGFloat) {
+            page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: (row - 450) * pointsPerPixel)).tap()
+        }
+        let party = app.buttons[answers.bookingParty].firstMatch
+        let done = app.buttons.matching(identifier: "browser.live.ask.done").firstMatch
+        tapPage(atRow: 200)
+        try await Task.sleep(for: .seconds(3))
+        attachScreenshot("nothing opened after a tap on the page's plain text", app: app)
+        XCTAssertFalse(party.exists || done.exists || app.alerts.firstMatch.exists, "a tap on plain text opened a menu, a calendar or an alert")
+        tapPage(atRow: 330)
+        guard party.waitForExistence(timeout: 20) else { return XCTFail("the page's drop-down did not open as a system menu") }
+        attachScreenshot("the page's drop-down as a system menu", app: app)
+        party.tap()
+        XCTAssertTrue(party.waitForNonExistence(timeout: 10), "the menu stayed after a choice")
+        try await Task.sleep(for: .seconds(1))
+        tapPage(atRow: 530)
+        guard done.waitForExistence(timeout: 20) else { return XCTFail("the page's date box did not open the system calendar") }
+        attachScreenshot("the page's date box as the system calendar", app: app)
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 10), "the calendar stayed after done")
+        tapPage(atRow: 610)
+        let library = app.buttons[AppStrings.text("browser.live.ask.library")].firstMatch
+        guard library.waitForExistence(timeout: 20) else { return XCTFail("the page's file button did not offer the photo library") }
+        XCTAssertTrue(app.buttons[AppStrings.text("browser.live.ask.files")].firstMatch.exists, "the page's file button did not offer Files")
+        attachScreenshot("the page's file button as a system menu", app: app)
+        tapPage(atRow: 200)
+        XCTAssertTrue(library.waitForNonExistence(timeout: 10), "a tap outside did not close the file menu")
+        try await Task.sleep(for: .seconds(1))
+        tapPage(atRow: 680)
+        let question = app.alerts.firstMatch
+        guard question.waitForExistence(timeout: 20) else { return XCTFail("the page's confirm box did not open as a system alert") }
+        XCTAssertTrue(question.staticTexts[answers.bookingQuestion].exists, "the alert does not show what the page asked, with the party and the day the owner chose")
+        attachScreenshot("the page's confirm box as a system alert", app: app)
+        question.buttons[AppStrings.text("common.ok")].tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 10), "the alert stayed after the answer")
     }
 
     func testNotNowOnTheHandOverCardOpensNoBrowserAndHimawariStopsAtThePage() async throws {
@@ -869,6 +912,21 @@ final class EndToEndTests: XCTestCase {
         try await Task.sleep(for: .seconds(3))
         let stored = try await backend.messages().filter { $0.role != "agent" && $0.text.contains(text) }
         XCTAssertTrue(stored.isEmpty, "a message with a file over the limit reached the server")
+
+        reopenWithoutAttaching()
+        XCTAssertTrue(app.waitFor(20) { (self.app.composer.value as? String) == text }, "the refused message is not waiting in the input box after reopening: \((app.composer.value as? String) ?? "nothing")")
+        app.discardUnsentMessage()
+        XCTAssertFalse(app.sendButton.exists, "the refused message could not be cleared from the input box")
+        try await Task.sleep(for: .seconds(2))
+        reopenWithoutAttaching()
+        XCTAssertTrue(app.buttons["chat.microphone"].firstMatch.waitForExistence(timeout: 20), "a cleared message came back into the input box after reopening")
+    }
+
+    private func reopenWithoutAttaching() {
+        app.terminate()
+        app = XCUIApplication.himawari(passkeyOrigin: origin)
+        app.launch()
+        XCTAssertTrue(app.waitFor(60) { self.app.composer.exists }, "the main chat did not open after reopening the app")
     }
 
     private func sizeText(_ bytes: Int) -> String {

@@ -10,7 +10,7 @@ struct HandledBatchItemsPage: View {
     @State private var confirming = false
 
     var body: some View {
-        List {
+        GroupedPage(M.agentSentTitle(batch.name)) {
             if let items {
                 section(M.savedOnes, items.filter { $0.outcome == .saved })
                 section(M.declinedOnes, items.filter { $0.outcome == .declined })
@@ -24,17 +24,17 @@ struct HandledBatchItemsPage: View {
                         Text(problem).foregroundStyle(Color.hmDanger)
                     }
                 }
-            } else if failed {
-                EmptyStateView(Text(M.loadFailed))
-                    .frame(minHeight: DesignTokens.Size.emptyMinHeight)
-                    .outsideRowCard()
-            } else {
-                ProgressView()
-                    .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
-                    .outsideRowCard()
             }
         }
-        .herList(M.agentSentTitle(batch.name))
+        .overlay {
+            if items == nil {
+                if failed {
+                    LoadFailedState(title: M.loadFailed) { await load() }
+                } else {
+                    ProgressView()
+                }
+            }
+        }
         .task(id: batch.id) { await load() }
         .confirmationDialog(M.reopenBatch, isPresented: $confirming, titleVisibility: .visible) {
             Button(M.reopenBatch) {
