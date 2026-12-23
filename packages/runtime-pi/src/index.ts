@@ -41,7 +41,7 @@ export {
   type PiResultOutputFitter,
   truncationMetadata,
 } from "./model-output-budget.js";
-export { getPiModelPresentation } from "./model-presentation.js";
+export { getPiModelPresentation, leastThinkingLevel } from "./model-presentation.js";
 export { createPiFilePreparationPool } from "./pi-file-preparation-pool.js";
 export {
   type PiModelPayloadBoundary,

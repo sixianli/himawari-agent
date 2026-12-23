@@ -1588,17 +1588,6 @@
   },
   "nativeDependencies": [
     {
-      "path": "node_modules/@google/genai",
-      "name": "@google/genai",
-      "version": "2.21.0",
-      "scripts": {
-        "preinstall": "echo 'preinstall: no-op'"
-      },
-      "decision": "omit",
-      "reviewedFiles": {},
-      "reason": "preinstall 只输出 no-op；发布包已经包含运行产物，不执行该脚本。"
-    },
-    {
       "path": "node_modules/better-sqlite3",
       "name": "better-sqlite3",
       "version": "12.11.1",

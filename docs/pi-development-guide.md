@@ -36,12 +36,12 @@ Andy 在 2026-11-10 要求写这份规范，原话是“让 AI coding agent 以�
 <a id="how-to-look-up"></a>
 ## 二、怎样查官方写法
 
-- **两个版本都看。**锁定版本写在 `packages/runtime-pi/package.json`（2026-11-10 是 1.5.0）；最新版本用 `npm view @earendil-works/pi-coding-agent version` 查（2026-11-10 是 1.5.1）。写代码以锁定版本的接口为准，同时读最新版本的文档：两者说法不同的地方，在方案或提交说明里写出来，升级 Pi 时一并处理。不读比锁定版本更老的文档。
-- **拿原文的方法。**npm 包里自带文档和示例，和发布版本逐字一致。锁定版本和最新版本各拉一份（下面以 2026-11-10 的 1.5.0 和 1.5.1 为例，动手时换成当时的版本号）：
+- **两个版本都看。**锁定版本写在 `packages/runtime-pi/package.json`（2026-12-23 是 1.11.0）；最新版本用 `npm view @earendil-works/pi-coding-agent version` 查（2026-12-23 是 1.11.0）。写代码以锁定版本的接口为准，同时读最新版本的文档：两者说法不同的地方，在方案或提交说明里写出来，升级 Pi 时一并处理。不读比锁定版本更老的文档。
+- **拿原文的方法。**npm 包里自带文档和示例，和发布版本逐字一致。锁定版本和最新版本各拉一份（下面以 1.5.0 和 1.11.0 为例，动手时换成当时的版本号）：
 
   ```bash
   mkdir -p "$SCRATCH/pi-docs" && cd "$SCRATCH/pi-docs"
-  for v in 1.5.0 1.5.1; do
+  for v in 1.5.0 1.11.0; do
     npm pack @earendil-works/pi-coding-agent@$v @earendil-works/pi-agent-core@$v @earendil-works/pi-ai@$v
   done
   for f in *.tgz; do mkdir -p "${f%.tgz}" && tar xzf "$f" -C "${f%.tgz}"; done

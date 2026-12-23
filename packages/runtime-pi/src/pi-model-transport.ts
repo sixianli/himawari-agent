@@ -1,9 +1,11 @@
 // biome-ignore-all lint/complexity/useLiteralKeys: provider metadata is parsed as an untrusted record
 import type {
+  Api,
   AssistantMessage,
   AssistantMessageEvent,
   Context,
   FetchFunction,
+  Model,
 } from "@earendil-works/pi-ai";
 import {
   type ClockPort,
@@ -22,6 +24,7 @@ import {
 import { observeCacheFields } from "./cache-usage-observation.js";
 import { backgroundModelContext } from "./egress-context.js";
 import { gatewayPayload, observeGatewayFetch } from "./gateway-observation.js";
+import { leastThinkingLevel } from "./model-presentation.js";
 import type { PiModelBindingPort } from "./pi-runtime-adapter.js";
 
 export interface PiModelPayloadBoundary {
@@ -133,8 +136,13 @@ export interface PiModelTransportObservation {
 
 const REJECTION_DETAIL_LIMIT = 400;
 
-function thinkingOff(api: string): Record<string, unknown> {
-  if (api === "anthropic-messages") return { thinkingEnabled: false };
+function leastThinking(model: Model<Api>): Record<string, unknown> {
+  if (model.api === "anthropic-messages") {
+    const least = leastThinkingLevel(model);
+    return least === "off"
+      ? { thinkingEnabled: false }
+      : { thinkingEnabled: true, effort: model.thinkingLevelMap?.[least] ?? least };
+  }
   return {
     onPayload: (payload: unknown) => ({
       ...(payload as Record<string, unknown>),
@@ -444,7 +452,7 @@ export class PiModelTransport {
           ? { onPayload: (payload: unknown) => gatewayPayload(payload, descriptor.providerRouting) }
           : {
               sessionId: request.runId,
-              ...(this.#disableThinking ? thinkingOff(binding.model.api) : {}),
+              ...(this.#disableThinking ? leastThinking(binding.model) : {}),
             }),
         maxTokens: Math.min(this.#maxOutputTokens, binding.model.maxTokens),
         maxRetries: 0,

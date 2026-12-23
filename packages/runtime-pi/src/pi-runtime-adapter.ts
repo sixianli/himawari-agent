@@ -144,6 +144,7 @@ import { createPiOperationsFromGovernedHostPort } from "./governed-host-operatio
 import { lastSummaryId } from "./history-kept-since.js";
 import { planIdleCompaction, requestAfterCompaction } from "./idle-compaction.js";
 import { memorySnapshotAfterCompaction, splitMemorySnapshot } from "./memory-snapshot-block.js";
+import { leastThinkingLevel } from "./model-presentation.js";
 import { himawariBuiltinToolText } from "./pi-builtin-tool-text.js";
 import { nativeHistoryMessages } from "./pi-native-history.js";
 import {
@@ -1956,8 +1957,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       ]);
       request = {
         ...request,
-        thinkingLevel:
-          request.thinkingLevel ?? getSupportedThinkingLevels(binding.model)[0] ?? "off",
+        thinkingLevel: request.thinkingLevel ?? leastThinkingLevel(binding.model),
       };
       if (projection.prompt.content.trim().length === 0) {
         throw new TypeError("RUNTIME_PROJECTION_EMPTY_PROMPT");
