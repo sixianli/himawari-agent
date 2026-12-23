@@ -99,6 +99,8 @@ export interface FileReadExecutionContext {
   readonly now: () => string;
   readonly authorityFence: () => number;
   readonly workerInstanceId: () => string;
+  movedToBackground?(): boolean;
+  answerNow?(): boolean;
   assertActive(): Promise<void>;
   assertAuthority?(): Promise<void>;
   load(key: string): Promise<unknown | undefined>;

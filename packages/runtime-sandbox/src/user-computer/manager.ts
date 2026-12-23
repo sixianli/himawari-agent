@@ -34,6 +34,7 @@ import {
   type DraftPaths,
   draftExists,
   draftKey,
+  draftNews,
   draftPaths,
   draftStoreRoot,
   dropPendingChange,
@@ -41,6 +42,7 @@ import {
   mountDraft,
   prepareDraftStore,
   readPendingFile,
+  refreshDraft,
   releaseDraftStore,
   removeDraft,
   retireDraft,
@@ -94,6 +96,8 @@ import {
   type UserComputerDraftApplyResult,
   type UserComputerDraftFile,
   type UserComputerDraftInput,
+  type UserComputerDraftNews,
+  type UserComputerDraftNewsInput,
   type UserComputerDraftPathInput,
   type UserComputerDraftSettleResult,
   type UserComputerDrafts,
@@ -290,6 +294,23 @@ function liveRequest(input: UserComputerLiveInput): Omit<UserComputerLiveInput, 
   };
 }
 
+function listsNews(heard: unknown): heard is readonly string[] {
+  return Array.isArray(heard) && heard.every((id) => typeof id === "string" && id !== "");
+}
+
+function reportsPaths(report: UserComputerDraftNewsInput["report"] | null | undefined): boolean {
+  return (
+    !!report &&
+    typeof report.scope === "string" &&
+    !report.scope.startsWith("/") &&
+    !report.scope.split("/").some((part) => part === "..") &&
+    Array.isArray(report.skipNames) &&
+    report.skipNames.every((name) => typeof name === "string") &&
+    Number.isSafeInteger(report.limit) &&
+    report.limit >= 0
+  );
+}
+
 function controlMode(line: string): "takeover" | "view" | null {
   try {
     const message = JSON.parse(line) as { type?: unknown; mode?: unknown };
@@ -406,11 +427,21 @@ export class UserComputerManager
           await this.moveBrowserData(input.ownerId, disk.home);
           entry.browserDataMoved = true;
         }
-        const home =
+        const draft =
           input.draft === undefined
             ? null
-            : await this.openDraft(target.networkKey, input.draft).then((paths) => paths.view);
-        return this.ensureRunning({ ...target, home }, entry, request.deadlineMs, runtime);
+            : await this.openDraft(
+                target.networkKey,
+                input.draft,
+                entry.activeCalls > 1,
+                input.draftHeard,
+              );
+        return this.ensureRunning(
+          { ...target, home: draft?.view ?? null },
+          entry,
+          request.deadlineMs,
+          runtime,
+        );
       });
       const egress = this.entry(target.networkKey).egress;
       if (!egress) throw new UserComputerError("COMPUTER_UNAVAILABLE", "出口代理没有准备好");
@@ -439,7 +470,12 @@ export class UserComputerManager
       const containerId = await this.withLock(entry, async () => {
         const container = await this.inspect(computerNames(key).container);
         if (!container || container.State.Running) return container?.Id;
-        await this.openDraft(computerOwnerKey(input.ownerId), input.draft);
+        await this.openDraft(
+          computerOwnerKey(input.ownerId),
+          input.draft,
+          entry.activeCalls > 1,
+          undefined,
+        );
         await this.startContainer(
           key,
           container.Id,
@@ -744,6 +780,7 @@ export class UserComputerManager
         paths,
         settleId: input.settleId,
         report: input.report,
+        othersRunning: entry.activeCalls > 0,
         ...(input.hold === undefined ? {} : { hold: input.hold }),
         pendingUntil: new Date(this.now() + this.config.idle.draftAbandonAfterMs).toISOString(),
       }).catch((cause: unknown) => {
@@ -757,6 +794,26 @@ export class UserComputerManager
         else await this.discardDraft(key, paths);
       }
       return result;
+    });
+  }
+
+  async readDraftNews(input: UserComputerDraftNewsInput): Promise<UserComputerDraftNews> {
+    if (this.closed) throw new UserComputerError("COMPUTER_UNAVAILABLE", "电脑管理已关闭");
+    for (const name of ["ownerId", "draft"] as const)
+      if (typeof input[name] !== "string" || input[name].trim() === "")
+        throw new UserComputerError("COMPUTER_REQUEST_INVALID", name);
+    if (!reportsPaths(input.report))
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "report");
+    if (!listsNews(input.heard)) throw new UserComputerError("COMPUTER_REQUEST_INVALID", "heard");
+    return draftNews({
+      paths: draftPaths(
+        this.config.stateDirectory,
+        computerOwnerKey(input.ownerId),
+        draftKey(input.draft),
+      ),
+      othersRunning: this.entry(computerDraftKey(input.ownerId, input.draft)).activeCalls > 0,
+      report: input.report,
+      heard: input.heard,
     });
   }
 
@@ -778,8 +835,9 @@ export class UserComputerManager
   }
 
   async dropDraftChange(input: UserComputerDraftPathInput): Promise<{ readonly dropped: boolean }> {
-    return this.onPendingChange(input, async (paths) => ({
+    return this.onPendingChange(input, async (paths, lower) => ({
       dropped: await dropPendingChange({
+        lower,
         paths,
         scope: input.scope,
         path: input.path,
@@ -837,14 +895,7 @@ export class UserComputerManager
         throw new UserComputerError("COMPUTER_REQUEST_INVALID", name);
     const report = input.report;
     if (
-      !report ||
-      typeof report.scope !== "string" ||
-      report.scope.startsWith("/") ||
-      report.scope.split("/").some((part) => part === "..") ||
-      !Array.isArray(report.skipNames) ||
-      report.skipNames.some((name) => typeof name !== "string") ||
-      !Number.isSafeInteger(report.limit) ||
-      report.limit < 0 ||
+      !reportsPaths(report) ||
       !Number.isSafeInteger(report.hashLimitBytes) ||
       report.hashLimitBytes < 0
     )
@@ -866,7 +917,12 @@ export class UserComputerManager
       throw new UserComputerError("COMPUTER_REQUEST_INVALID", "hold");
   }
 
-  private async openDraft(ownerKey: string, draft: string): Promise<DraftPaths> {
+  private async openDraft(
+    ownerKey: string,
+    draft: string,
+    othersRunning: boolean,
+    heard: readonly string[] | undefined,
+  ): Promise<DraftPaths> {
     await this.prepareDisk(ownerKey);
     await prepareDraftStore({
       stateDirectory: this.config.stateDirectory,
@@ -881,8 +937,9 @@ export class UserComputerManager
       );
     });
     const paths = draftPaths(this.config.stateDirectory, ownerKey, draftKey(draft));
+    const lower = computerDiskPaths(this.config.stateDirectory, ownerKey).home;
     await mountDraft({
-      lower: computerDiskPaths(this.config.stateDirectory, ownerKey).home,
+      lower,
       paths,
       openedAt: new Date(this.now()).toISOString(),
       timeoutMs: this.config.commandTimeoutMs,
@@ -890,6 +947,18 @@ export class UserComputerManager
       throw new UserComputerError(
         "COMPUTER_START_FAILED",
         `叠草稿层失败：${cause instanceof Error ? cause.message : String(cause)}`,
+      );
+    });
+    await refreshDraft({
+      lower,
+      paths,
+      timeoutMs: this.config.commandTimeoutMs,
+      othersRunning,
+      ...(heard === undefined ? {} : { heard }),
+    }).catch((cause: unknown) => {
+      throw new UserComputerError(
+        "COMPUTER_DRAFT_FAILED",
+        `把别的任务存好的文件换进草稿失败：${cause instanceof Error ? cause.message : String(cause)}`,
       );
     });
     return paths;
@@ -1364,6 +1433,11 @@ export class UserComputerManager
       input.keep === undefined || input.draft === undefined
         ? null
         : this.commandId({ ownerId: input.ownerId, draft: input.draft, keep: input.keep });
+    if (
+      input.draftHeard !== undefined &&
+      (input.draft === undefined || !listsNews(input.draftHeard))
+    )
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "draftHeard");
     if (
       input.computer === "browser" &&
       (input.argv.length !== 1 ||

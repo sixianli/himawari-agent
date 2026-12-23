@@ -2,6 +2,7 @@ import { createServer, type Server, type Socket } from "node:net";
 import {
   type AttachRequest,
   type DraftChangeRequest,
+  type DraftNewsRequest,
   type DraftRequest,
   type EncodedExecResult,
   type ExecRequest,
@@ -17,6 +18,7 @@ import {
   USER_COMPUTER_REQUEST_BYTES,
   type UserComputerCommands,
   type UserComputerDraftInput,
+  type UserComputerDraftNewsInput,
   type UserComputerDraftPathInput,
   type UserComputerDrafts,
   UserComputerError,
@@ -52,6 +54,7 @@ async function answer(
     | StopRequest
     | SeedRequest
     | DraftRequest
+    | DraftNewsRequest
     | DraftChangeRequest
     | ProjectRequest
   >;
@@ -61,6 +64,8 @@ async function answer(
     return computers.settleDraft(request.params as UserComputerDraftInput);
   if (request.method === "close")
     return computers.closeDraft(request.params as UserComputerDraftInput);
+  if (request.method === "news")
+    return computers.readDraftNews(request.params as UserComputerDraftNewsInput);
   if (request.method === "apply")
     return computers.applyDraftChange(
       request.params as UserComputerDraftPathInput & { readonly hashLimitBytes: number },
