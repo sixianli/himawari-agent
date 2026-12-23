@@ -82,13 +82,15 @@ export async function checkNewTools({
   } catch {
     pull = undefined;
   }
-  const base = pullRequestBase(root, pull);
-  if (!Number.isSafeInteger(pull?.number) || !base)
+  const recorded = pull?.base?.sha;
+  if (!Number.isSafeInteger(pull?.number) || !/^[0-9a-f]{40}$/.test(recorded ?? ""))
     return {
       errors: ["NEW_TOOL_EVENT_MISSING GITHUB_EVENT_PATH has no pull_request with a base commit"],
       notices: [],
     };
   const tip = /^[0-9a-f]{40}$/.test(pull.head?.sha ?? "") ? pull.head.sha : "HEAD";
+  const base = pullRequestBase(root, { baseSha: recorded, headSha: tip });
+  if (base === null) return { errors: [`NEW_TOOL_BASE_UNREACHABLE ${recorded}`], notices: [] };
   const head = showAt(root, tip, TOOL_LIST_FILE);
   if (head === undefined)
     return { errors: [`NEW_TOOL_LIST_UNREADABLE ${TOOL_LIST_FILE}`], notices: [] };

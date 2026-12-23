@@ -157,11 +157,12 @@ function gitMaybe(root, args) {
 export function comparisonBase(root, eventPath) {
   if (eventPath && existsSync(eventPath)) {
     const event = JSON.parse(readFileSync(eventPath, "utf8"));
-    const base = pullRequestBase(root, event.pull_request) ?? event.merge_group?.base_sha;
+    const base = event.pull_request?.base?.sha ?? event.merge_group?.base_sha;
     if (base) {
-      const mergeBase = gitMaybe(root, ["merge-base", base, "HEAD"]);
-      if (mergeBase === null) return { error: `ADR_APPROVAL_BASE_UNREACHABLE ${base}` };
-      return { base: mergeBase };
+      const headSha = event.pull_request?.head?.sha;
+      const compared = pullRequestBase(root, { baseSha: base, headSha });
+      if (compared === null) return { error: `ADR_APPROVAL_BASE_UNREACHABLE ${base}` };
+      return { base: compared };
     }
   }
   const mergeBase = gitMaybe(root, ["merge-base", "origin/main", "HEAD"]);

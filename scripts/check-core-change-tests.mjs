@@ -98,11 +98,12 @@ export function pullBase(root, eventPath) {
   if (eventPath && existsSync(eventPath)) {
     const pull = JSON.parse(readFileSync(eventPath, "utf8")).pull_request;
     if (!pull) return { skip: "not a pull request" };
-    const base = pullRequestBase(root, pull);
-    if (!base) return { error: "CORE_CHANGE_TESTS_EVENT_BASE_MISSING" };
-    const mergeBase = gitMaybe(root, ["merge-base", base, "HEAD"]);
-    if (mergeBase === null) return { error: `CORE_CHANGE_TESTS_BASE_UNREACHABLE ${base}` };
-    return { base: mergeBase.trim() };
+    const base = pull.base?.sha;
+    if (!/^[0-9a-f]{40}$/.test(base ?? ""))
+      return { error: "CORE_CHANGE_TESTS_EVENT_BASE_MISSING" };
+    const compared = pullRequestBase(root, { baseSha: base, headSha: pull.head?.sha });
+    if (compared === null) return { error: `CORE_CHANGE_TESTS_BASE_UNREACHABLE ${base}` };
+    return { base: compared };
   }
   const mergeBase = gitMaybe(root, ["merge-base", "origin/main", "HEAD"]);
   if (mergeBase === null) return { skip: "no origin/main to compare with" };

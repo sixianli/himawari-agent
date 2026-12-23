@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { pullBase } from "../../scripts/check-core-change-tests.mjs";
+import { comparisonBase } from "../../scripts/adr-approval.mjs";
+import { changedEntries, pullBase } from "../../scripts/check-core-change-tests.mjs";
 import { changedFiles } from "../../scripts/check-incident-runs.mjs";
-import { pullRequestBase } from "../../scripts/pull-request-base.mjs";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "../..");
 const workflowsDir = path.join(repositoryRoot, ".github/workflows");
@@ -38,7 +38,6 @@ function pullRequestMergeCheckout() {
   const staleBase = git(origin, "rev-parse", "HEAD");
   git(origin, "checkout", "-q", "-b", "pr");
   commitFile(origin, "pr-own.txt");
-  const head = git(origin, "rev-parse", "HEAD");
   git(origin, "checkout", "-q", "main");
   commitFile(origin, "other-pr-merged-to-main.txt");
   git(origin, "checkout", "-q", "--detach", "main");
@@ -49,7 +48,7 @@ function pullRequestMergeCheckout() {
   git(checkout, "init", "-q");
   git(checkout, "fetch", "-q", "--depth=1", `file://${origin}`, "refs/pull/1/merge");
   git(checkout, "checkout", "-q", "--detach", "FETCH_HEAD");
-  return { origin, checkout, staleBase, mergeCommit, head };
+  return { origin, checkout, staleBase, mergeCommit };
 }
 
 describe("PR 上算“这个 PR 改了什么”的比较起点", () => {
@@ -95,51 +94,53 @@ describe("PR 上算“这个 PR 改了什么”的比较起点", () => {
     }
   });
 
-  it("脚本都不直接读事件里的 base.sha，只经过 scripts/pull-request-base.mjs；CI 上下文自己核对父提交", () => {
-    const readers = git(
-      repositoryRoot,
-      "grep",
-      "-lE",
-      "\\bbase\\??\\.sha\\b",
-      "--",
-      "scripts",
-      "clients",
-    )
+  it("脚本里读事件 base.sha 的地方，除了自己核对父提交的 context.mjs，都要经过 pullRequestBase", () => {
+    const checksTheParentsItself = ["scripts/ci/context.mjs"];
+    const readers = git(repositoryRoot, "grep", "-lE", "base\\??\\.sha", "--", "scripts/*.mjs")
       .split("\n")
-      .sort();
-    expect(readers).toEqual(["scripts/ci/context.mjs", "scripts/pull-request-base.mjs"]);
+      .filter(
+        (file) =>
+          !readFileSync(path.join(repositoryRoot, file), "utf8").includes("pullRequestBase("),
+      );
+    expect(readers).toEqual(checksTheParentsItself);
   });
 
-  it("检查核心改动、认领、安全依据的脚本在合并提交上只算这个 PR 自己改的文件", () => {
-    const { origin, staleBase, mergeCommit, head } = pullRequestMergeCheckout();
-    git(origin, "checkout", "-q", "--detach", mergeCommit);
-    const event = path.join(origin, "event.json");
-    const pull = { number: 1, base: { sha: staleBase }, head: { sha: head } };
+  const pullRequestEvent = (origin, staleBase) => {
+    const event = path.join(mkdtempSync(path.join(tmpdir(), "pr-base-event-")), "event.json");
+    const pull = { base: { sha: staleBase }, head: { sha: git(origin, "rev-parse", "pr") } };
     writeFileSync(event, JSON.stringify({ pull_request: pull }));
-    expect(pullBase(origin, event)).toEqual({ base: git(origin, "rev-parse", "main") });
-    expect(changedFiles(origin, event)).toEqual(["pr-own.txt"]);
+    return event;
+  };
+
+  it("核心改动测试检查在合并提交上只看这个 PR 自己改的文件，main 后来合进的别的 PR 不算", () => {
+    const { origin, staleBase, mergeCommit } = pullRequestMergeCheckout();
+    git(origin, "checkout", "-q", "--detach", mergeCommit);
+    const { base } = pullBase(origin, pullRequestEvent(origin, staleBase));
+    expect(changedEntries(origin, base).map((entry) => entry.file)).toEqual(["pr-own.txt"]);
   });
 
-  it("PR 自己又合过一次 main、事件里的 base 还停在更早时，也不把那次合进来的文件算进来", () => {
+  it("ADR 同意检查在合并提交上只看这个 PR 新加的文件，main 后来合进的别的 PR 不算", () => {
+    const { origin, staleBase, mergeCommit } = pullRequestMergeCheckout();
+    git(origin, "checkout", "-q", "--detach", mergeCommit);
+    const { base } = comparisonBase(origin, pullRequestEvent(origin, staleBase));
+    expect(git(origin, "diff", "--name-only", `${base}...HEAD`)).toBe("pr-own.txt");
+  });
+
+  it("失败运行认领和安全依据：PR 自己又合过一次 main、事件里的 base 还停在更早时，那次合进来的文件也不算", () => {
     const { origin, staleBase } = pullRequestMergeCheckout();
     git(origin, "checkout", "-q", "pr");
     git(origin, "merge", "-q", "--no-edit", "main");
-    const head = git(origin, "rev-parse", "HEAD");
     git(origin, "checkout", "-q", "main");
     commitFile(origin, "later-on-main.txt");
     git(origin, "merge", "-q", "--no-ff", "--no-edit", "pr");
-    const event = path.join(origin, "event.json");
-    const pull = { number: 1, base: { sha: staleBase }, head: { sha: head } };
-    writeFileSync(event, JSON.stringify({ pull_request: pull }));
-    expect(changedFiles(origin, event)).toEqual(["pr-own.txt"]);
+    expect(changedFiles(origin, pullRequestEvent(origin, staleBase))).toEqual(["pr-own.txt"]);
   });
 
-  it("检出的不是这个 PR 的合并提交时用事件里的 base，事件里没有 base 时报缺", () => {
-    const { origin, staleBase, head } = pullRequestMergeCheckout();
+  it("检出的是 PR 自己的头时，从它和 main 的分叉点比起", () => {
+    const { origin, staleBase } = pullRequestMergeCheckout();
+    const event = pullRequestEvent(origin, git(origin, "rev-parse", "main"));
     git(origin, "checkout", "-q", "pr");
-    const pull = { base: { sha: staleBase }, head: { sha: head } };
-    expect(pullRequestBase(origin, pull)).toBe(staleBase);
-    expect(pullRequestBase(origin, { ...pull, base: {} })).toBeUndefined();
-    expect(pullRequestBase(origin, undefined)).toBeUndefined();
+    expect(pullBase(origin, event)).toEqual({ base: staleBase });
+    expect(comparisonBase(origin, event)).toEqual({ base: staleBase });
   });
 });
