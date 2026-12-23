@@ -16,6 +16,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
@@ -47,7 +48,6 @@ import {
 } from "../../apps/agent-service/src/production-subthreads.ts";
 import { ProductionThreadTasks } from "../../apps/agent-service/src/production-thread-tasks.ts";
 import { createFauxModelFixture } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import {
   listeningPort,
   localComputers,

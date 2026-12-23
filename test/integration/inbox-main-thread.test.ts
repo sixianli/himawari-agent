@@ -24,6 +24,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { INBOX_DEVICE_LATE_READS_PREFACE } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
@@ -35,6 +36,7 @@ import {
 import { ModelRouteMonitor } from "../../apps/agent-service/src/model-route-monitor.ts";
 import { ProductionActionTryUndo } from "../../apps/agent-service/src/production-action-control.ts";
 import { ProductionApprovalAnswers } from "../../apps/agent-service/src/production-approval-answers.ts";
+import { ProductionDeviceLateReads } from "../../apps/agent-service/src/production-device-late-reads.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
 import {
   InboxRunRegistry,
@@ -62,14 +64,12 @@ import {
   REVIEW_EVENT_KIND,
   ReviewInputError,
 } from "../../apps/agent-service/src/production-reviews.ts";
-import { ProductionDeviceLateReads } from "../../apps/agent-service/src/production-device-late-reads.ts";
 import {
   ProductionTellOwner,
   TellOwnerInputError,
   tellOwnerDescriptor,
 } from "../../apps/agent-service/src/production-tell-owner.ts";
 import { ModelOutageBreaker } from "../../apps/agent-service/src/retry-backoff.ts";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-inbox-main");
