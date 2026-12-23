@@ -504,6 +504,7 @@ export interface RuntimeCustomToolDescriptor {
   readonly executionMode?: "parallel";
   readonly handleBound?: true;
   readonly contextRetention?: "keep";
+  readonly usedEveryRun?: true;
 }
 
 export interface RuntimeToolInvocation {
