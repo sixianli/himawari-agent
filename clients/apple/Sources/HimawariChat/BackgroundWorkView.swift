@@ -127,14 +127,16 @@ enum BackgroundWorkText {
 public struct BackgroundWorkSheet: View {
     let store: ChatStore
     let threadId: String?
+    let now: () -> Date
     let close: () -> Void
     @Environment(\.calendar) private var calendar
     @Environment(\.chatStopBackground) private var stopBackground
     @State private var stopFailed = false
 
-    public init(store: ChatStore, threadId: String? = nil, close: @escaping () -> Void) {
+    public init(store: ChatStore, threadId: String? = nil, now: @escaping () -> Date = { Date() }, close: @escaping () -> Void) {
         self.store = store
         self.threadId = threadId
+        self.now = now
         self.close = close
     }
 
@@ -181,7 +183,7 @@ public struct BackgroundWorkSheet: View {
     }
 
     private var matters: [BackgroundWork.Matter] {
-        store.backgroundWork?.visibleMatters(now: Date(), calendar: calendar) ?? []
+        store.backgroundWork?.visibleMatters(now: now(), calendar: calendar) ?? []
     }
 
     private func stopButton(_ action: @escaping () -> Void) -> some View {

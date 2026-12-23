@@ -797,7 +797,7 @@ private struct DemoBackgroundSheet: View {
 
     var body: some View {
         let store = store
-        BackgroundWorkSheet(store: store, threadId: "thread-main") {}
+        BackgroundWorkSheet(store: store, threadId: "thread-main", now: { DemoChatFixtures.now }) {}
             .environment(\.chatStopBackground, { threadId, matter in
                 store.demoStopBackground(threadId, matter: matter)
             })

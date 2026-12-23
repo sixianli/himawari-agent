@@ -63,6 +63,7 @@ final class BackgroundWorkTests: XCTestCase {
         let asked = row("比较三家宠物保险", in: app)
         XCTAssertTrue(asked.label.contains(owner), "the owner's own request is not marked as theirs: \(asked.label)")
         XCTAssertFalse(asked.label.contains(himawari), "the owner's own request is marked as Himawari's idea")
+        attachScreenshot("background-own-list", app: app)
         own.tap()
         let origin = app.descendants(matching: .any)["subthread.origin"].firstMatch
         XCTAssertTrue(origin.waitForExistence(timeout: 5), "the page does not say what the work is based on")
@@ -70,10 +71,12 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["subthread.outcome"].exists, "unfinished work already says whether the owner was told")
         let stop = app.buttons["subthread.stop"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(stop, in: app), "Himawari's own work has no stop button on its page")
+        attachScreenshot("background-own-page", app: app)
         stop.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !stop.exists }, "the stop button stayed after stopping")
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { self.row("看航班改了影响什么", in: app).label.contains(SourceText.zh(self.module, "background.tag.stopped")) }, "the stopped work does not show stopped in the list")
+        attachScreenshot("background-own-stopped", app: app)
     }
 
     func testFinishedOwnWorkSaysWhetherTheOwnerWasToldAndWhyNot() {
@@ -96,6 +99,7 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertTrue(asked.waitForExistence(timeout: 5), "could not go back to the list")
         asked.tap()
         XCTAssertTrue(app.descendants(matching: .any)["subthread.crumbs"].firstMatch.waitForExistence(timeout: 5), "the owner's request did not open")
+        attachScreenshot("background-asked-page", app: app)
         XCTAssertFalse(app.descendants(matching: .any)["subthread.origin"].exists, "the owner's own request claims to be Himawari's idea")
         XCTAssertFalse(outcome.exists, "the owner's own request says whether they were told")
     }
