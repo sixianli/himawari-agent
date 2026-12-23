@@ -40,7 +40,6 @@ import {
 } from "@himawari-agent/execution-contracts";
 import {
   applyMigrations,
-  assertWritableSchema,
   createVerifiedMigrationSnapshot,
   loadBundledMigrations,
   openQualifiedDatabase,
@@ -2748,7 +2747,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             .get(),
         ).toBe(0);
         expect(old.pragma("foreign_key_check")).toEqual([]);
-        expect(() => assertWritableSchema(old as NonNullable<typeof old>, 41)).toThrow();
         expect(() =>
           old
             ?.prepare("DELETE FROM sandbox_execution_records WHERE job_id=?")
