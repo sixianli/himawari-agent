@@ -196,6 +196,21 @@ export function scoreLongTask(question, outcome) {
   return { ok: reasons.length === 0, reasons };
 }
 
+export function firstShownAt(exchanges, askedAt, needles) {
+  let earliest = null;
+  for (const exchange of exchanges) {
+    let text = "";
+    for (const part of exchange.shown ?? []) {
+      if (part.at < askedAt) continue;
+      text += part.text;
+      if (!needles.some((needle) => text.includes(needle))) continue;
+      if (earliest === null || part.at < earliest) earliest = part.at;
+      break;
+    }
+  }
+  return earliest;
+}
+
 export function longTaskResultQuestion(question, trials) {
   const passes = trials.filter((trial) => trial.ok).length;
   const ok = trials.length > 0 && passes === trials.length;

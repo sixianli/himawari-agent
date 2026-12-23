@@ -947,9 +947,12 @@ describe("中转按评测预算放行模型请求", () => {
       response.end(
         [
           'data: {"type":"message_start","message":{"usage":{"input_tokens":1000,"output_tokens":1,"cache_creation":{"ephemeral_5m_input_tokens":7}}}}',
+          'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"是 54,"}}',
+          'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"600 日元"}}',
+          'data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{}"}}',
           'data: {"type":"message_delta","usage":{"output_tokens":500}}',
           "",
-        ].join("\n"),
+        ].join("\n\n"),
       );
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -995,6 +998,12 @@ describe("中转按评测预算放行模型请求", () => {
       usage: { input: 1_000, output: 500, cacheRead: 0, cacheWrite: 0 },
       cacheWriteFiveMinutes: 7,
     });
+    expect(answered[0]?.shown.map(({ text }) => text).join("")).toBe("是 54,600 日元");
+    for (const { at } of answered[0]?.shown ?? []) {
+      expect(at).toBeGreaterThanOrEqual(answered[0]?.sentAt as number);
+      expect(at).toBeLessThanOrEqual(answered[0]?.answeredAt as number);
+    }
+    expect(answered[0]?.shown.length).toBeGreaterThan(0);
     expect(answered[0]?.answeredAt).toBeGreaterThanOrEqual(answered[0]?.sentAt as number);
   });
 });

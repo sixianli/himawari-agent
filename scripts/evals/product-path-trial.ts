@@ -67,7 +67,13 @@ export const PRODUCT_PATH_MODEL = Object.freeze({
 export interface Turn {
   readonly afterOpened?: number;
   readonly afterToolCalls?: number;
+  readonly afterSeconds?: number;
   readonly say: string;
+}
+
+export interface Interjection {
+  readonly say: string;
+  readonly sentAt: number;
 }
 
 export interface TrialInput {
@@ -93,6 +99,7 @@ export interface TrialOutcome {
   readonly ending: Ending;
   readonly turnsSent: number;
   readonly lateTurns: readonly string[];
+  readonly interjections: readonly Interjection[];
   readonly answers: readonly string[];
   readonly summary: unknown;
   readonly toolCalls: number;
@@ -375,6 +382,7 @@ export async function openProductPathBench(build: {
     let ending: Ending = "timeout";
     let turnsSent = 0;
     const lateTurns: string[] = [];
+    const interjections: Interjection[] = [];
     let answers: string[] = [];
     let toolCalls = 0;
     let ledgerUsd = 0;
@@ -417,7 +425,20 @@ export async function openProductPathBench(build: {
       }
       if (!mainRunId) throw new Error(`PRODUCT_PATH_EVAL_NO_RUN ${input.id}`);
       for (const turn of input.turns) {
-        const { afterOpened, afterToolCalls } = turn;
+        const { afterOpened, afterToolCalls, afterSeconds } = turn;
+        if (afterSeconds !== undefined) {
+          const wait = Math.max(0, sentAt + afterSeconds * 1_000 - Date.now());
+          await new Promise((resolve) => setTimeout(resolve, wait));
+          const counts = busy(installation.databasePath);
+          if (counts.runs === 0 && counts.inbox === 0)
+            lateTurns.push(
+              `第 ${turnsSent + 1} 句本该在第 ${afterSeconds} 秒插话，但那时已经做完了，做完才发`,
+            );
+          interjections.push({ say: turn.say, sentAt: Date.now() });
+          await device.send(main, turn.say);
+          turnsSent += 1;
+          continue;
+        }
         const ready =
           afterOpened !== undefined
             ? await until(
@@ -481,6 +502,7 @@ export async function openProductPathBench(build: {
       ending,
       turnsSent,
       lateTurns,
+      interjections,
       answers,
       summary,
       toolCalls,
