@@ -140,6 +140,7 @@ export class PhoneCallConversation {
     const held: PhoneHeldLine[] = [];
     const corrections: PhoneTalkMessage[] = [];
     let accepted: PhoneDraft | null = null;
+    let sentBackToConfirm = false;
     while (!accepted && held.length < MAXIMUM_DRAFTS) {
       const output = await this.#options.model.next(
         { system: PHONE_TALK_RULES.text, messages: [...this.#messages, ...corrections] },
@@ -147,8 +148,12 @@ export class PhoneCallConversation {
       );
       const draft = parsePhoneDraft(output);
       const reasons = await this.#reasonsToHold(draft, signal);
-      this.#booked = await confirming;
-      if (draft && this.#leavesUnconfirmed(draft)) reasons.push("not_confirmed");
+      if (held.length === 0) this.#booked = await confirming;
+      if (draft && reasons.length === 0 && this.#leavesUnconfirmed(draft)) {
+        this.#agreeTo(draft.commit);
+        sentBackToConfirm = true;
+        reasons.push("not_confirmed");
+      }
       if (draft && reasons.length === 0) accepted = draft;
       else {
         held.push({ words: draft?.say ?? null, commit: draft?.commit ?? null, reasons });
@@ -164,11 +169,8 @@ export class PhoneCallConversation {
       }
     }
     if (!accepted) return this.#program(this.#fallback(), held);
-    if (accepted.commit && !this.#sameAsAgreed(accepted.commit)) {
-      this.#agreed = accepted.commit;
-      this.#booked = false;
-      this.#readBack = false;
-    }
+    this.#agreeTo(accepted.commit);
+    if (sentBackToConfirm) this.#readBack = true;
     this.#speak(accepted);
     return { say: accepted.say, end: accepted.end !== null, writtenBy: "model", held };
   }
@@ -191,6 +193,13 @@ export class PhoneCallConversation {
     if (end !== "done" || this.#readBack) return false;
     if (commit && !this.#sameAsAgreed(commit)) return true;
     return this.#agreed !== null && !this.#booked;
+  }
+
+  #agreeTo(commitment: PhoneCommitment | null): void {
+    if (!commitment || this.#sameAsAgreed(commitment)) return;
+    this.#agreed = commitment;
+    this.#booked = false;
+    this.#readBack = false;
   }
 
   #sameAsAgreed(commitment: PhoneCommitment): boolean {

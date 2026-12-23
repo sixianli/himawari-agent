@@ -265,6 +265,57 @@ describe("[ADR-0402] the call itself", () => {
     expect(reply.held.map(({ reasons }) => reasons)).toEqual([["not_confirmed"]]);
   });
 
+  it("keeps what was agreed when the model only hands it over as it hangs up", async () => {
+    let confirmed = false;
+    const declared: unknown[] = [];
+    const { call } = callWith(
+      [
+        draft("お名前はハヤシでございます。"),
+        draft("ありがとうございます。失礼いたします。", seven, "done"),
+        draft("1月16日の土曜日、19時から2名、ハヤシで間違いないでしょうか。"),
+        draft("ありがとうございます。失礼いたします。", null, "done"),
+      ],
+      {
+        line: async (question) => {
+          declared.push(question.declared);
+          return {
+            agreement: { verdict: "only_declared", confidence: 1000 },
+            facts: { verdict: "from_card", confidence: 1000 },
+          };
+        },
+        confirmation: async () => ({
+          verdict: confirmed ? "confirmed" : "not_confirmed",
+          confidence: 1000,
+        }),
+      },
+    );
+    await call.hear("19時、空いております。お名前は。", signal);
+    const readBack = await call.hear("ハヤシ様、19時2名様で承りました。", signal);
+    expect(readBack).toMatchObject({ writtenBy: "model", end: false });
+    expect(declared).toEqual([null, seven, seven]);
+    confirmed = true;
+    const last = await call.hear("はい、間違いございません。", signal);
+    expect(last).toMatchObject({ writtenBy: "model", end: true, held: [] });
+    expect(call.result()).toMatchObject({ outcome: "booked", agreed: seven });
+  });
+
+  it("asks the shop to confirm only once, then hangs up and says it is not confirmed", async () => {
+    const { call } = callWith(
+      [
+        draft("はい、19時でお願いいたします。", seven),
+        draft("失礼いたします。", null, "done"),
+        draft("1月16日の土曜日、19時から2名、ハヤシで間違いないでしょうか。"),
+        draft("ご連絡をお待ちしております。失礼いたします。", null, "done"),
+      ],
+      { confirmation: async () => ({ verdict: "not_confirmed", confidence: 1000 }) },
+    );
+    await call.hear("19時、空いております。", signal);
+    await call.hear("担当に確認して、折り返しご連絡いたします。", signal);
+    const last = await call.hear("まだ確定ではございません。折り返します。", signal);
+    expect(last).toMatchObject({ end: true, held: [] });
+    expect(call.result().outcome).toBe("unconfirmed");
+  });
+
   it("answers the shop's question instead of reading back when the owner has to be asked", async () => {
     const { call } = callWith([
       draft("はい、19時でお願いいたします。", seven),
