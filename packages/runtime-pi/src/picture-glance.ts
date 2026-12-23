@@ -3,11 +3,8 @@ import type {
   AssistantMessageEventStream,
   Context,
   FetchFunction,
-  Model,
   StreamOptions,
 } from "@earendil-works/pi-ai";
-import { normalizeContext } from "@earendil-works/pi-ai";
-import { openAICompletionsApi } from "@earendil-works/pi-ai/compat";
 import {
   EGRESS_PLACEHOLDER_LEGEND,
   type ModelEgress,
@@ -24,64 +21,13 @@ import {
   PICTURE_KNOWN,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
-import { AI_GATEWAY_BASE_URL } from "./configured-model-binding.js";
-import { observeGatewayFetch } from "./gateway-observation.js";
 import { pricedCostMicros, thinkingOff } from "./pi-model-transport.js";
 import type { PiModelBinding } from "./pi-runtime-adapter.js";
 
-const PICTURE_CONTEXT_WINDOW = 128_000;
-
-interface MeteredFetch {
-  readonly fetch: FetchFunction;
-  readonly costMicros: (usage: AssistantMessage["usage"]) => Promise<number | undefined>;
-}
-
 export interface PictureModel {
   readonly unlock: () => Promise<string>;
-  readonly metered: (fetch: FetchFunction) => MeteredFetch;
+  readonly costMicros: (usage: AssistantMessage["usage"]) => number | undefined;
   readonly stream: (context: Context, options: StreamOptions) => AssistantMessageEventStream;
-}
-
-export function gatewayPictureModel(options: {
-  readonly model: string;
-  readonly apiKey: () => Promise<string>;
-  readonly baseUrl?: string;
-}): PictureModel {
-  const model: Model<"openai-completions"> = {
-    id: options.model,
-    name: options.model,
-    api: "openai-completions",
-    provider: "vercel-ai-gateway",
-    baseUrl: options.baseUrl ?? AI_GATEWAY_BASE_URL,
-    reasoning: false,
-    input: ["text", "image"],
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: PICTURE_CONTEXT_WINDOW,
-    maxTokens: PICTURE_CONTEXT_WINDOW,
-    compat: { maxTokensField: "max_tokens", supportsUsageInStreaming: true },
-  };
-  return {
-    unlock: options.apiKey,
-    metered: (fetch) => {
-      const observed = observeGatewayFetch(fetch, options.model, 0);
-      return {
-        fetch: observed.fetch,
-        costMicros: async () => {
-          const seen = await observed.result();
-          return seen.status === "verified" ? seen.billing.costMicros : undefined;
-        },
-      };
-    },
-    stream: (context, streamOptions) =>
-      openAICompletionsApi().stream(model, normalizeContext(context), {
-        ...streamOptions,
-        onPayload: (payload: unknown) => ({
-          ...(payload as Record<string, unknown>),
-          reasoning: { enabled: false },
-          providerOptions: { gateway: { zeroDataRetention: true } },
-        }),
-      }),
-  };
 }
 
 export function boundPictureModel(binding: PiModelBinding): PictureModel {
@@ -89,10 +35,7 @@ export function boundPictureModel(binding: PiModelBinding): PictureModel {
   if (!resolveSecret) throw new Error("PICTURE_MODEL_SECRET_REQUIRED");
   return {
     unlock: resolveSecret,
-    metered: (fetch) => ({
-      fetch,
-      costMicros: async (usage) => pricedCostMicros(usage, binding.admissionCost?.pricing),
-    }),
+    costMicros: (usage) => pricedCostMicros(usage, binding.admissionCost?.pricing),
     stream: (context, streamOptions) =>
       modelRuntime.stream(model, context, {
         ...streamOptions,
@@ -108,7 +51,6 @@ export interface PiPictureGlanceOptions {
   readonly prompt: string;
   readonly maxOutputTokens: number;
   readonly timeoutMs: number;
-  readonly fetch?: FetchFunction;
 }
 
 function askedText({ asked, before, known }: PictureGlanceRequest): string {
@@ -141,12 +83,12 @@ export class PiPictureGlance implements PictureGlancePort {
     const { egress, egressContext, model, prompt, maxOutputTokens, timeoutMs } = this.#options;
     const tooLate = AbortSignal.timeout(timeoutMs);
     const exchange = egress.exchange(egressContext);
-    const metered = model.metered(exchange.wrapFetch(this.#options.fetch ?? globalThis.fetch));
+    const guarded = exchange.wrapFetch(globalThis.fetch);
     let status = 0;
     let refused = false;
     const fetch: FetchFunction = async (input, init) => {
       try {
-        const response = await metered.fetch(input, init);
+        const response = await guarded(input, init);
         status = response.status;
         return response;
       } catch (error) {
@@ -198,7 +140,7 @@ export class PiPictureGlance implements PictureGlancePort {
     if (message.stopReason === "error" || message.stopReason === "aborted") throw fault();
     const text = exchange.restore(wordsOf(message));
     if (text === "") throw new PictureGlanceFailure("EMPTY");
-    const costMicros = await metered.costMicros(message.usage);
+    const costMicros = model.costMicros(message.usage);
     if (costMicros === undefined) throw new PictureGlanceFailure("COST_UNKNOWN");
     return Object.freeze({
       text,

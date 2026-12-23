@@ -6,11 +6,7 @@ import { normalizeContext } from "@earendil-works/pi-ai";
 import { anthropicMessagesApi, completeSimple } from "@earendil-works/pi-ai/compat";
 import { ModelEgress } from "@himawari-agent/application/runtime-port";
 import { PICTURE_EYE, PICTURE_THINK } from "@himawari-agent/prompt-catalog";
-import {
-  gatewayPictureModel,
-  type PictureModel,
-  PiPictureGlance,
-} from "@himawari-agent/runtime-pi";
+import { type PictureModel, PiPictureGlance } from "@himawari-agent/runtime-pi";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
 import { createEvalBudget, type EvalPrice, unlessOverBudget } from "./eval-budget.mjs";
@@ -27,7 +23,6 @@ import {
 } from "./live-view-score.mjs";
 
 const FIXTURES = "test/fixtures/live-view-eval";
-const GATEWAY = "https://ai-gateway.vercel.sh/v1";
 const MESSAGES = "anthropic-messages";
 const ROLE = process.env["EVAL_ROLE"] === "think" ? "think" : "eye";
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "1");
@@ -86,8 +81,8 @@ function endpoint(prefix: "EVAL" | "EVAL_JUDGE"): Endpoint {
   const given = process.env[`${prefix}_API_KEY`]?.trim();
   return {
     model: required(`${prefix}_MODEL`),
-    api: process.env[`${prefix}_MODEL_API`] ?? "openai-completions",
-    baseUrl: process.env[`${prefix}_BASE_URL`] ?? GATEWAY,
+    api: required(`${prefix}_MODEL_API`),
+    baseUrl: required(`${prefix}_BASE_URL`),
     unlock: async () => given || "proxy-injected",
     price: priceOf(required(`${prefix}_MODEL_COST`)),
   };
@@ -123,15 +118,16 @@ function costMicros(price: EvalPrice, usage: Usage): number {
 
 function messagesPictureModel(candidate: Endpoint): PictureModel {
   const model = {
-    ...(modelOf(candidate, ["text", "image"], true) as Model<"anthropic-messages">),
+    ...(modelOf(
+      { ...candidate, api: MESSAGES },
+      ["text", "image"],
+      true,
+    ) as Model<"anthropic-messages">),
     compat: { forceAdaptiveThinking: true },
   };
   return {
     unlock: candidate.unlock,
-    metered: (fetch) => ({
-      fetch,
-      costMicros: async (usage) => costMicros(candidate.price, usage),
-    }),
+    costMicros: (usage) => costMicros(candidate.price, usage),
     stream: (context, options) =>
       anthropicMessagesApi().stream(model, normalizeContext(context), {
         ...options,
@@ -164,7 +160,6 @@ describe("live view exam", () => {
     const budget = createEvalBudget({ capUsd: CAP_USD, price: candidate.price });
     const judgeModel = modelOf(judge, ["text"], false);
     const signal = new AbortController().signal;
-    const { unlock } = candidate;
     const key = new TextEncoder().encode("live-view-eval");
     const glance = new PiPictureGlance({
       egress: new ModelEgress({
@@ -172,14 +167,7 @@ describe("live view exam", () => {
         sign: (secret, message) =>
           new Uint8Array(createHmac("sha256", secret).update(message).digest()),
       }),
-      model:
-        candidate.api === MESSAGES
-          ? messagesPictureModel(candidate)
-          : gatewayPictureModel({
-              model: candidate.model,
-              apiKey: unlock,
-              baseUrl: candidate.baseUrl,
-            }),
+      model: messagesPictureModel(candidate),
       prompt: (ROLE === "eye" ? PICTURE_EYE : PICTURE_THINK).text,
       maxOutputTokens: MAX_TOKENS,
       timeoutMs: TIMEOUT_MS,
