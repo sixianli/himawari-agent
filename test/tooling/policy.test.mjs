@@ -27,6 +27,7 @@ import {
   REPORT_COMMAND,
   REQUIRED_AFTER_ENTRY,
   REQUIRED_CANCELLED,
+  REQUIRED_CONDITION,
   REQUIRED_DRAFT,
   REQUIRED_ENTRY_SCRIPT,
   REQUIRED_GATE_COMMAND,
@@ -182,7 +183,7 @@ function workflow() {
               }
             : {}),
           ...(check.id === "required"
-            ? { name: REQUIRED_NAME, if: githubExpression("!cancelled()") }
+            ? { name: REQUIRED_NAME, if: REQUIRED_CONDITION }
             : {
                 if: githubExpression(jobCondition(policy, check)),
                 outputs: Object.fromEntries(
@@ -648,6 +649,18 @@ describe("CI policy contract", () => {
       "required that still waits for a machine after a newer push cancelled the round",
       (value) => {
         value.jobs.required.if = githubExpression("always()");
+      },
+    ],
+    [
+      "required that takes a machine on a draft round just to fail",
+      (value) => {
+        value.jobs.required.if = githubExpression("!cancelled()");
+      },
+    ],
+    [
+      "required skipped on a draft round under the name GitHub waits for",
+      (value) => {
+        value.jobs.required.name = "ci/required";
       },
     ],
     [
