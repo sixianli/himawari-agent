@@ -13,6 +13,7 @@ import type { ProductionComputerFiles } from "../../apps/agent-service/src/produ
 import {
   fileChangeNoteId,
   ProductionFileChangeNotes,
+  unsavedFilesNoteId,
 } from "../../apps/agent-service/src/production-file-change-notes.js";
 import { ProductionFileChanges } from "../../apps/agent-service/src/production-file-changes.js";
 import { threadMessageFilesReader } from "../../apps/agent-service/src/production-message-files.js";
@@ -271,8 +272,8 @@ async function setup(outsideEvent: boolean) {
         files: (files.get(message.id) ?? []).map((file) => [file.name, file.version]),
       }));
   };
-  const noteText = async () => {
-    const payload = await payloads.get(`files-said:${RUN_ID}` as never);
+  const noteText = async (kind: "said" | "unsaved" = "said") => {
+    const payload = await payloads.get(`files-${kind}:${RUN_ID}` as never);
     if (!payload) return null;
     return new TextDecoder().decode(await protector.unprotect({ ...scope, payload }));
   };
@@ -360,4 +361,37 @@ it("这一轮没改文件：不补消息", async () => {
   expect((await s.messages()).some((message) => message.id === fileChangeNoteId(RUN_ID))).toBe(
     false,
   );
+});
+
+it("[I-261223-xkg9] 轮结束时最后的改动没存上：补一条系统消息写明哪些文件；反向：都存上了、或只是工作目录外的，就不补", async () => {
+  const change = (file: string, conflict: boolean) => ({
+    path: file,
+    kind: "modified" as const,
+    sha256Before: null,
+    sha256After: null,
+    sizeBytes: 1,
+    conflict,
+    pending: false,
+  });
+  const endWith = async (changes: readonly ReturnType<typeof change>[]) => {
+    const s = await setup(false);
+    const c = await computer();
+    await c.write(GAME, "<html>three levels</html>\n");
+    await s.step(c.files, "call-edit-game");
+    await s.say("改好了，现在有三关。");
+    await s.end({
+      ...c.files,
+      close: async () => ({ changes, truncated: false, pendingUntil: null }),
+    });
+    return s;
+  };
+  const told = await endWith([change("site/plan.md", true), change("~/.config/tool.ini", true)]);
+  expect(await told.noteText("unsaved")).toBe(
+    "这一轮最后对 1 个文件的改动没有存进去，因为别的任务先改了它们，没有盖掉：plan.md",
+  );
+  expect(
+    (await told.messages()).find((message) => message.id === unsavedFilesNoteId(RUN_ID)),
+  ).toMatchObject({ role: "system", status: "committed", runId: RUN_ID });
+  for (const changes of [[], [change("~/.config/tool.ini", true)]])
+    expect(await (await endWith(changes)).noteText("unsaved")).toBeNull();
 });

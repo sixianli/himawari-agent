@@ -204,6 +204,7 @@ describe("点停经过客户端和服务端传到电脑", () => {
         ...computers,
         settleDraft: unused,
         closeDraft: unused,
+        readDraftNews: unused,
         applyDraftChange: unused,
         dropDraftChange: unused,
         readDraftChange: unused,

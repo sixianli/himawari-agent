@@ -38,6 +38,8 @@ verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
 
 ## 决定
 
+2026-12-21 起：先读生产上规则的用量，用得少再出简化方案（[ADR 0364](0364-adjust-seven-accepted-decisions-after-the-december-review.md) 决定 6）。
+
 <a id="types"></a>
 
 ### 偏好是数据，规则类型才是代码

@@ -368,7 +368,7 @@ describe("[ADR-0375] no copy of the data is kept longer than the limit", () => {
       ["state/data/pre-migration-old", 31],
       ["state/data/pre-migration-young", 3],
       ["state/recovery-points/point-old", 60],
-      ["state/.raw-restore-x-original", 31],
+      ["state/.raw-restore-x-original", 40],
       ["prod-20261101-evidence/run/prod-raw-schema12", 50],
     ].map(([name, days]) => {
       const folder = path.join(fixture.root, name);
@@ -392,11 +392,8 @@ describe("[ADR-0375] no copy of the data is kept longer than the limit", () => {
     expect(due.localCopies.map((item) => item.path)).toEqual([
       copies[2],
       copies[4],
-      ...[copies[0], copies[3]].sort(
-        (left, right) =>
-          statSync(path.join(left, "data/product.sqlite")).mtimeMs -
-          statSync(path.join(right, "data/product.sqlite")).mtimeMs,
-      ),
+      copies[3],
+      copies[0],
     ]);
     expect(copies.every((folder) => existsSync(folder))).toBe(true);
     expect(callsOf(fixture).map(([command]) => command)).toEqual(["snapshots"]);

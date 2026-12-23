@@ -97,6 +97,8 @@ async function computer() {
         pendingUntil: PENDING_UNTIL,
         ...(input.hold ? { hold: input.hold } : {}),
       }),
+    tell: async () => ({ latest: [], waiting: [] }),
+    heardBefore: () => [],
     close: () => Promise.resolve({ changes: [], truncated: false, pendingUntil: null }),
     apply: (input) =>
       applyPendingChange({
@@ -108,7 +110,7 @@ async function computer() {
         timeoutMs: 5_000,
       }),
     drop: (input) =>
-      dropPendingChange({ paths, scope: "workspace", path: input.path, timeoutMs: 5_000 }),
+      dropPendingChange({ lower, paths, scope: "workspace", path: input.path, timeoutMs: 5_000 }),
     readChange: async (input) => {
       const file = await readPendingFile({
         paths,

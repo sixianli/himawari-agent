@@ -187,7 +187,9 @@ import {
 } from "./tool-loadout.js";
 import { residentToolNames, TOOL_SEARCH_TOOL_NAME, toolPurpose } from "./tool-residency.js";
 import {
-  clearOldContext,
+  applyContextClearing,
+  contextClearing,
+  recordContextClearing,
   DEFAULT_KEEP_TOOL_USES,
   recallToolResult,
   sentContextTokens,
@@ -229,6 +231,18 @@ function previousFileConflict(
     }
   }
   return previous;
+}
+
+function toolBatchRef(
+  messages: AgentSession["agent"]["state"]["messages"],
+  toolCallId: string,
+): string {
+  for (const message of messages.toReversed()) {
+    if (message.role !== "assistant") continue;
+    const calls = message.content.filter((part) => part.type === "toolCall").map(({ id }) => id);
+    if (calls.includes(toolCallId)) return calls[0] ?? toolCallId;
+  }
+  return toolCallId;
 }
 
 type RuntimeTurnId = Extract<RuntimeEvent, { readonly type: "runtime.turn_completed" }>["turnId"];
@@ -350,6 +364,7 @@ export interface PiAgentRuntimeAdapterDependencies {
   readonly cacheRetention?: (request: RuntimeRequest) => Promise<CacheRetention | undefined>;
   readonly cacheKeepalive?: {
     readonly turnStarted: (request: RuntimeRequest) => () => void;
+    readonly keptWarmUntil: (request: RuntimeRequest) => Promise<number | undefined>;
     readonly remember: (request: RuntimeRequest, snapshot: CacheKeepaliveSnapshot) => Promise<void>;
     readonly onFailure: (error: unknown) => void;
   };
@@ -2131,6 +2146,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       );
       const clearingTrigger = toolResultClearingTriggerTokens(binding.model.contextWindow);
       const compactionLine = compactionTriggerTokens(binding.model.contextWindow);
+      const cacheKeptWarmUntil =
+        clearingTrigger === undefined || compactionLine === undefined
+          ? undefined
+          : await this.#dependencies.cacheKeepalive?.keptWarmUntil(request);
       const clearing =
         clearingTrigger === undefined || compactionLine === undefined
           ? undefined
@@ -2139,6 +2158,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               compactionTokens: compactionLine,
               keepToolUses: DEFAULT_KEEP_TOOL_USES,
               model: { provider: binding.model.provider, id: binding.model.id },
+              ...(cacheKeptWarmUntil === undefined ? {} : { cacheKeptWarmUntil }),
               keepToolNames: new Set(
                 descriptors
                   .filter(
@@ -2241,7 +2261,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               pi.on("context_with_system", (event) => {
                 const capped = capToolResults(event.messages, resultCapTokens);
                 const visible = capped ?? event.messages;
-                const messages = clearing ? clearOldContext(visible, clearing) : undefined;
+                const decided = clearing ? contextClearing(visible, clearing) : undefined;
+                const history = this.#activeSessions.get(request.runId)?.messages;
+                if (decided && history && decided.newlyCleared.size > 0)
+                  recordContextClearing(history, visible, decided.newlyCleared, Date.now());
+                const messages = decided
+                  ? applyContextClearing(visible, decided.cleared)
+                  : undefined;
                 return messages || capped ? { messages: messages ?? visible } : undefined;
               });
             },
@@ -3146,16 +3172,18 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           details: completed.details,
           isError: completed.isError,
         };
+      const messages = this.#activeSessions.get(request.runId)?.messages ?? [];
       const conflictOf =
         descriptor.definition === "builtin-coding" && ["write", "edit"].includes(descriptor.name)
           ? previousFileConflict(
-              this.#activeSessions.get(request.runId)?.messages ?? [],
+              messages,
               request.runId,
               (parameters as Record<string, unknown>)["path"],
             )
           : undefined;
       let invocation: RuntimeToolInvocation = {
         ...(conflictOf ? { fileConflictOf: conflictOf } : {}),
+        toolBatchRef: toolBatchRef(messages, toolCallId),
         runId: request.runId,
         context: {
           threadId: request.threadId,

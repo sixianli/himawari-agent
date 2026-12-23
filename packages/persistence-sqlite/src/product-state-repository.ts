@@ -33,6 +33,7 @@ import type {
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
   LegacyRunStoragePort,
+  MailAllowanceStorePort,
   MainThreadReviewStorePort,
   McpConnectionStorePort,
   McpMemorySyncStorePort,
@@ -56,6 +57,7 @@ import type {
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
   OwnerTimeZoneStorePort,
+  OwnMailboxStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
@@ -704,6 +706,14 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   mainThreadReviews(): MainThreadReviewStorePort {
     return this.durable.mainThreadReviews();
+  }
+
+  mailAllowance(): MailAllowanceStorePort {
+    return this.durable.mailAllowance();
+  }
+
+  ownMailbox(): OwnMailboxStorePort {
+    return this.durable.ownMailbox();
   }
 
   missedRecords(): MissedRecordStorePort {

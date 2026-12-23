@@ -158,6 +158,80 @@ describe("published fixture admission", () => {
       approvalBasis: "accepted_base",
     });
   });
+  const nextVersion = {
+    version: "2.0.0",
+    integrity: `sha512-${Buffer.alloc(64, 2).toString("base64")}`,
+    resolved: "https://registry.npmjs.org/example/-/example-2.0.0.tgz",
+  };
+  const upcomingEntry = (entry) => ({
+    ...entry,
+    version: nextVersion.version,
+    integrity: nextVersion.integrity,
+    sourceUrl: nextVersion.resolved,
+  });
+  const upgrade = (f) =>
+    json(join(f.root, "package-lock.json"), {
+      ...f.lock,
+      packages: { "node_modules/example": nextVersion },
+    });
+  it("升级依赖前先在main登记新版本的条目，升级那次构建才放行，升级前这条不起作用", () => {
+    const f = fixture();
+    f.document.exceptions = [];
+    f.document.upcoming = [upcomingEntry(f.entry)];
+    f.accept();
+    expect(() => f.review().inspect(f)).toThrow("PUBLIC_ARTIFACT_CONTAINS_SECRET");
+    upgrade(f);
+    f.document.exceptions = [upcomingEntry(f.entry)];
+    delete f.document.upcoming;
+    f.save();
+    const review = f.review();
+    review.inspect(f);
+    expect(review.finish()).toMatchObject({ memberCount: 1, approvalBasis: "accepted_base" });
+    const changed = f.review();
+    expect(() => changed.inspect({ ...f, bytes: Buffer.from("changed") })).toThrow(
+      "PUBLIC_FIXTURE_MEMBER_CHANGED",
+    );
+  });
+  it("升级的改动自己加upcoming不放行自己", () => {
+    const f = fixture();
+    f.document.exceptions = [];
+    f.accept();
+    upgrade(f);
+    f.document.exceptions = [upcomingEntry(f.entry)];
+    f.save();
+    expect(() => f.review().inspect(f)).toThrow("PUBLIC_ARTIFACT_CONTAINS_SECRET");
+  });
+  it.each([
+    ["已经装上的版本", (entry) => entry, "SECURITY_UPCOMING_ALREADY_INSTALLED"],
+    [
+      "锁文件里没有的包",
+      (entry) => ({ ...upcomingEntry(entry), package: "other" }),
+      "SECURITY_EXCEPTION_DEPENDENCY_UNKNOWN",
+    ],
+    [
+      "别人名下的条目",
+      (entry) => ({ ...upcomingEntry(entry), owner: "another-owner" }),
+      "SECURITY_PROPOSAL_SCOPE_INVALID",
+    ],
+    [
+      "通配路径",
+      (entry) => ({ ...upcomingEntry(entry), path: `${entry.path}*` }),
+      "SECURITY_EXCEPTION_PATH_NOT_EXACT",
+    ],
+  ])("upcoming不收%s", (_name, change, code) => {
+    const f = fixture();
+    f.document.exceptions = [];
+    f.document.upcoming = [change(f.entry)];
+    f.save();
+    expect(f.review).toThrow(code);
+  });
+  it("upcoming不收重复登记", () => {
+    const f = fixture();
+    f.document.exceptions = [];
+    f.document.upcoming = [upcomingEntry(f.entry), upcomingEntry(f.entry)];
+    f.save();
+    expect(f.review).toThrow("SECURITY_EXCEPTION_DUPLICATE");
+  });
   it("候选扩大摘要和次数不改变已接受base", () => {
     const f = fixture();
     f.accept();

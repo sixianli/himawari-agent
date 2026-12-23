@@ -3,6 +3,7 @@ import argparse
 import datetime
 import errno
 import fcntl
+import hashlib
 import http.client
 import json
 import os
@@ -24,6 +25,8 @@ RECORD = "account-deletion.json"
 RECORD_FORMAT = 1
 RECORD_MAXIMUM_BYTES = 4096
 GRANT_KEY = "host-workspace:directory-grant:"
+RETIRED_MAIL_ADDRESSES = "retired-mail-addresses.json"
+RETIRED_MAIL_ADDRESSES_VERSION = 1
 BUSY = 75
 
 
@@ -258,19 +261,32 @@ class Eraser:
         run([self.systemctl, "reset-failed", self.settings["unit"]], check=False)
         run([self.systemctl, "start", self.settings["unit"]])
 
-    def workspace_grant(self, config):
-        coding = (config.get("runPolicy") or {}).get("coding") or {}
+    def stored(self, query, values=()):
         database = self.state_root / "data" / "product.sqlite"
-        if "grantId" not in coding or not database.is_file():
-            return None
+        if not database.is_file():
+            return []
         connection = sqlite3.connect("file:" + urllib.parse.quote(str(database)) + "?mode=ro", uri=True)
         try:
-            row = connection.execute("SELECT value_json FROM product_state_records WHERE key = ? AND owner_id = ? AND agent_id = ?", (GRANT_KEY + coding["grantId"], config["ownerId"], config["agentId"])).fetchone()
+            return connection.execute(query, values).fetchall()
         finally:
             connection.close()
-        if row is None:
+
+    def retire_mail_addresses(self):
+        kept = self.kept / RETIRED_MAIL_ADDRESSES
+        retired = load_json(kept) if exists(kept) else {"version": RETIRED_MAIL_ADDRESSES_VERSION, "sha256": []}
+        if retired["version"] != RETIRED_MAIL_ADDRESSES_VERSION:
+            raise EraseError("ACCOUNT_ERASE_RETIRED_MAIL_INVALID", "version")
+        used = {hashlib.sha256(address.strip().lower().encode("utf-8")).hexdigest() for (address,) in self.stored("SELECT address FROM own_mail_addresses")}
+        save_json(kept, {"version": RETIRED_MAIL_ADDRESSES_VERSION, "sha256": sorted(used.union(retired["sha256"]))}, self.owner())
+
+    def workspace_grant(self, config):
+        coding = (config.get("runPolicy") or {}).get("coding") or {}
+        if "grantId" not in coding:
             return None
-        grant = json.loads(row[0])
+        rows = self.stored("SELECT value_json FROM product_state_records WHERE key = ? AND owner_id = ? AND agent_id = ?", (GRANT_KEY + coding["grantId"], config["ownerId"], config["agentId"]))
+        if not rows:
+            return None
+        grant = json.loads(rows[0][0])
         directory = Path(grant["displayPath"])
         if directory.parent != self.data_root or directory == self.state_root:
             raise EraseError("ACCOUNT_ERASE_WORKSPACE_ELSEWHERE", str(directory))
@@ -298,6 +314,7 @@ class Eraser:
         secrets_directory = self.kept / "secrets"
         if secrets_directory.is_symlink() or not secrets_directory.is_dir():
             raise EraseError("ACCOUNT_ERASE_SECRETS_MISSING", str(secrets_directory))
+        self.retire_mail_addresses()
         sync_directory(self.kept)
 
     def copy_kept(self, source, target, copy):

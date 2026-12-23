@@ -35,6 +35,19 @@ const data = {
     { name: "清单.txt", path: "照片和文件/2026-12/清单.txt", bytes: 2048, image: false, at: AT },
   ],
   actions: [{ title: "建了日程", text: "看海", at: AT, note: "做完了" }],
+  projects: [{ title: "做网站", text: "- 写首页（交了）", at: AT, note: "" }],
+  mails: [
+    {
+      title: "订单确认",
+      text: "你的订单到了",
+      at: AT,
+      note: "收到 · 从 小店",
+      files: [
+        { name: "收据.pdf", path: "Himawari 的邮箱/附件/2026-12/收据.pdf" },
+        { name: "丢了.txt", path: null },
+      ],
+    },
+  ],
   memories: [{ title: "", text: "喜欢海边", at: AT, note: "" }],
   rules: [{ title: "", text: "晚上不打扰", at: null, note: "" }],
   left: [
@@ -42,11 +55,11 @@ const data = {
   ],
 };
 
-function open() {
+function open(pack = data) {
   const errors = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on("jsdomError", (error) => errors.push(error));
-  const page = new JSDOM(readerPage(data), {
+  const page = new JSDOM(readerPage(pack), {
     runScripts: "dangerously",
     url: "file:///pack/index.html",
     virtualConsole,
@@ -91,6 +104,8 @@ describe("打开看.html", () => {
     for (const [name, text] of [
       ["照片和文件", "清单.txt"],
       ["做过的事", "建了日程"],
+      ["项目", "写首页"],
+      ["Himawari 的邮箱", "丢了.txt（没放进来）"],
       ["记忆", "喜欢海边"],
       ["规则", "晚上不打扰"],
       ["没放进去的", "存丢了"],
@@ -99,6 +114,21 @@ describe("打开看.html", () => {
       expect(main().textContent, name).toContain(text);
     }
     expect(errors).toEqual([]);
+  });
+
+  it("信里的附件点得开、按名字搜得到；没有信和项目时不多出空的一栏", async () => {
+    const { main, search, tab } = open();
+    tab("Himawari 的邮箱");
+    expect(decodeURIComponent(main().querySelector("a").getAttribute("href"))).toBe(
+      "Himawari 的邮箱/附件/2026-12/收据.pdf",
+    );
+    await search("收据");
+    expect(main().querySelectorAll(".card")).toHaveLength(1);
+    await search("没有的字");
+    expect(main().textContent).toBe("没有搜到");
+    const { document } = open({ ...data, projects: [], mails: [] });
+    const names = [...document.querySelectorAll("nav button")].map((button) => button.textContent);
+    expect(names).toEqual(["聊天", "照片和文件", "做过的事", "记忆", "规则", "没放进去的"]);
   });
 
   it("搜得到就标出来，搜不到就说没有", async () => {

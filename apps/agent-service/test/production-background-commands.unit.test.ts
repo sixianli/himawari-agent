@@ -113,6 +113,30 @@ describe("ProductionBackgroundCommands", () => {
     expect(background.running(bash.runId)).toBe(0);
   });
 
+  it("[I-261223-xkg9] 结果说好马上交给模型的，就不再转入后台", async () => {
+    const { background, receipt, receipts } = commands();
+    const command = controlled();
+    const running = background.run(bash, undefined, command.execute, receipt);
+    expect(background.movedToBackground(bash)).toBe(false);
+    expect(background.answerNow(bash)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    command.resolve(finished("saved"));
+    expect((await running).modelContent).toBe("saved");
+    expect(receipts).toHaveLength(0);
+    expect(background.running(bash.runId)).toBe(0);
+  });
+
+  it("[I-261223-xkg9] 反向：已经转入后台的，不能再说马上交给模型；结束后不留记录", async () => {
+    const { background, receipt } = commands();
+    const command = controlled();
+    await background.run(bash, undefined, command.execute, receipt);
+    expect(background.movedToBackground(bash)).toBe(true);
+    expect(background.answerNow(bash)).toBe(false);
+    command.resolve(finished("late"));
+    await vi.waitFor(() => expect(background.running(bash.runId)).toBe(0));
+    expect(background.movedToBackground(bash)).toBe(false);
+  });
+
   it("keeps a notice that arrives before anyone listens", async () => {
     const { background, receipt } = commands();
     const command = controlled();

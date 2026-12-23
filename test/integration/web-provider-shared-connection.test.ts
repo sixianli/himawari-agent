@@ -202,4 +202,49 @@ describe("[I-130] a web search or page fetch that fails is reported to developer
       expect(failures).toHaveLength(1);
     },
   );
+
+  it("names the provider that was rate limited even when the next one answers", async () => {
+    let toolCalls = 0;
+    const server = await providerServer((request, body) => {
+      if (request.url !== "/mcp") return deepseekFixture(request, body);
+      const message = body ? (JSON.parse(body) as { id?: number; method: string }) : null;
+      if (message?.method !== "tools/call") return exaFixture(request, body);
+      toolCalls += 1;
+      return {
+        status: 200,
+        body: {
+          jsonrpc: "2.0",
+          id: message.id,
+          result: {
+            _meta: { "ai.exa/rateLimited": true },
+            isError: true,
+            content: [{ type: "text", text: "You've hit Exa's free MCP rate limit." }],
+          },
+        },
+      };
+    });
+    const failures: unknown[] = [];
+    const outcome = await createProductionHostWeb({
+      secrets: { resolve: async () => "fixture-credential-0123456789" },
+      dispatcher: sharedDispatcher(server.port).dispatcher,
+      onReadFailed: (failure) => failures.push(failure),
+    }).execute({
+      tool: "web_search",
+      arguments: { query: "Tokyo weather", limit: 1 },
+      providers: ["exa-public", "deepseek"],
+      secrets: [{ provider: "deepseek", secretRef: "fixture", secretVersion: "1", purpose: "web" }],
+      maximumBytes: 32 * 1024,
+    });
+    expect(outcome, outcome.output).toMatchObject({ ok: true });
+    expect(JSON.parse(outcome.output)).toMatchObject({ provider: "deepseek" });
+    expect(toolCalls).toBeGreaterThan(1);
+    expect(failures).toEqual([
+      {
+        event: "web.provider_failed",
+        tool: "web_search",
+        code: "RATE_LIMITED",
+        providers: ["exa-public"],
+      },
+    ]);
+  }, 30_000);
 });

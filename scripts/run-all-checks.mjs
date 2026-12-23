@@ -8,6 +8,7 @@ import { integrationWorkerLimits, testWorkerCount } from "./ci/test-concurrency.
 export const FAILED_OUTPUT_BUDGET = 100;
 export const STEP_TAIL_BYTES = 64 * 1024;
 export const STEP_MEMORY_BYTES = 3 * 1024 ** 3;
+export const RUNS_AFTER_THE_REST = new Set(["check:core-change-tests"]);
 
 export function checkConcurrency({ cpus = availableParallelism(), memoryBytes = totalmem() } = {}) {
   return Math.max(1, Math.min(cpus, Math.floor(memoryBytes / STEP_MEMORY_BYTES)));
@@ -49,12 +50,19 @@ export function lastLines(text, count) {
   return trimmed === "" ? [] : trimmed.split("\n").slice(-count);
 }
 
-export async function runAllChecks(names, run, log = console.log, { concurrency = 1 } = {}) {
+export async function runAllChecks(
+  names,
+  run,
+  log = console.log,
+  { concurrency = 1, afterTheRest = new Set() } = {},
+) {
   const results = new Array(names.length);
-  const waiting = names.entries();
-  const worker = async () => {
-    for (const [position, name] of waiting) {
-      const result = await run(name);
+  const steps = [...names.entries()];
+  const waiting = steps.filter(([, name]) => !afterTheRest.has(name)).values();
+  const last = steps.filter(([, name]) => afterTheRest.has(name)).values();
+  const worker = async (queue, alone) => {
+    for (const [position, name] of queue) {
+      const result = await run(name, { alone });
       results[position] = {
         name,
         output: "",
@@ -62,7 +70,10 @@ export async function runAllChecks(names, run, log = console.log, { concurrency 
       };
     }
   };
-  await Promise.all(Array.from({ length: Math.min(concurrency, names.length) }, worker));
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, names.length) }, () => worker(waiting, false)),
+  );
+  await worker(last, true);
   const failures = results.filter(({ status }) => status !== 0);
   if (failures.length === 0) {
     log(`CHECK_ALL_PASSED ${names.length} steps`);
@@ -124,15 +135,16 @@ async function main() {
   const npm = process.platform === "win32" ? "npm.cmd" : "npm";
   const concurrency = checkConcurrency();
   const env = stepEnvironment(concurrency);
+  const wholeMachine = stepEnvironment(1);
   const seconds = new Map();
   const status = await runAllChecks(
     names,
-    async (name) => {
+    async (name, { alone }) => {
       const started = performance.now();
       const lines = prefixedLines(name, (text) => process.stdout.write(text));
       const result = await runStep(npm, ["run", "--silent", name], {
         cwd: root,
-        env,
+        env: alone ? wholeMachine : env,
         write: lines.write,
       });
       lines.end();
@@ -140,7 +152,7 @@ async function main() {
       return result;
     },
     console.log,
-    { concurrency },
+    { concurrency, afterTheRest: RUNS_AFTER_THE_REST },
   );
   console.log(
     `CHECK_SLOWEST steps=${concurrency} workers=${env.VITEST_MAX_WORKERS} ${slowestSteps(seconds)}`,

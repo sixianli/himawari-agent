@@ -44,7 +44,7 @@ export const publishedRules = [
   "github-token",
   "aws-key",
 ];
-function validatePublishedEntry(entry, dependencies) {
+function validatePublishedEntry(entry) {
   assert(
     exactPath(entry.packageLockPath) &&
       entry.packageLockPath.startsWith("node_modules/") &&
@@ -53,21 +53,35 @@ function validatePublishedEntry(entry, dependencies) {
       entry.path === `runtime/${entry.packageLockPath}/${entry.archiveMember.slice(8)}`,
     "PUBLIC_FIXTURE_PATH_INVALID",
   );
-  assert(
-    dependencies.some(
-      (dependency) =>
-        dependency.path === entry.packageLockPath &&
-        dependency.name === entry.package &&
-        dependency.version === entry.version,
-    ),
-    "SECURITY_EXCEPTION_DEPENDENCY_UNKNOWN",
-  );
   const identities = new Set();
   for (const finding of entry.findings) {
     assert(publishedRules.includes(finding.rule), "PUBLIC_FIXTURE_RULE_UNKNOWN");
     const identity = `${finding.rule}:${finding.digest}`;
     assert(!identities.has(identity), "PUBLIC_FIXTURE_FINDING_DUPLICATE");
     identities.add(identity);
+  }
+}
+
+const installs = (entry) => (dependency) =>
+  dependency.path === entry.packageLockPath && dependency.name === entry.package;
+
+function installedVersion(entry, dependencies) {
+  return dependencies.some(
+    (dependency) => installs(entry)(dependency) && dependency.version === entry.version,
+  );
+}
+
+function validateUpcomingEntries(entries, { owner, dependencies }) {
+  const paths = new Set();
+  for (const entry of entries) {
+    assert(exactPath(entry.path), "SECURITY_EXCEPTION_PATH_NOT_EXACT");
+    validatePublishedEntry(entry);
+    assert(entry.owner === owner, "SECURITY_PROPOSAL_SCOPE_INVALID");
+    assert(dependencies.some(installs(entry)), "SECURITY_EXCEPTION_DEPENDENCY_UNKNOWN");
+    assert(!installedVersion(entry, dependencies), "SECURITY_UPCOMING_ALREADY_INSTALLED");
+    const identity = `${entry.path}\0${entry.version}`;
+    assert(!paths.has(identity), "SECURITY_EXCEPTION_DUPLICATE");
+    paths.add(identity);
   }
 }
 
@@ -164,7 +178,8 @@ export function validateSecurityExceptions(
         "SECURITY_EXCEPTION_DEPENDENCY_UNKNOWN",
       );
     } else if (entry.kind === "published-synthetic-fixture") {
-      validatePublishedEntry(entry, dependencies);
+      validatePublishedEntry(entry);
+      assert(installedVersion(entry, dependencies), "SECURITY_EXCEPTION_DEPENDENCY_UNKNOWN");
     } else if (entry.kind === "semgrep") {
       assert(ruleIds.includes(entry.id), "SECURITY_EXCEPTION_RULE_UNKNOWN");
     } else {
@@ -193,6 +208,7 @@ export function validateSecurityExceptions(
     assert(!identities.has(identity), "SECURITY_EXCEPTION_DUPLICATE");
     identities.add(identity);
   }
+  validateUpcomingEntries(value.upcoming ?? [], { owner: value.proposal?.owner, dependencies });
   return value.exceptions;
 }
 
@@ -204,9 +220,10 @@ function dependencyLockPath(entry) {
 
 export function withoutRemovedDependencies(document, dependencies) {
   if (!Array.isArray(document?.exceptions)) return document;
+  const { upcoming = [], ...current } = document;
   return {
-    ...document,
-    exceptions: document.exceptions.filter((entry) => {
+    ...current,
+    exceptions: [...document.exceptions, ...upcoming].filter((entry) => {
       const path = dependencyLockPath(entry);
       return (
         path === undefined ||

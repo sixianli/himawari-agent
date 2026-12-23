@@ -116,3 +116,96 @@ export async function seedArtifact(
       seed.deleted ? T0 : null,
     );
 }
+
+export async function seedMail(
+  side: Side,
+  seed: {
+    readonly id: string;
+    readonly sender: "site" | "himawari";
+    readonly subject: string;
+    readonly text: string | null;
+    readonly truncated?: boolean;
+    readonly receivedAt: string;
+    readonly files?: readonly { readonly filename: string; readonly text: string | null }[];
+  },
+): Promise<void> {
+  const address = "agent@siyi.example";
+  side.database
+    .prepare(
+      `INSERT OR IGNORE INTO own_mail_addresses (address, owner_id, agent_id, created_at)
+      VALUES (?, ?, ?, ?)`,
+    )
+    .run(address, side.ownerId, side.agentId, T0);
+  const theirs = "shop@shop.example";
+  const files = seed.files ?? [];
+  await putPayload(
+    side,
+    seed.id,
+    JSON.stringify({
+      from: seed.sender === "himawari" ? "Himawari" : "小店",
+      fromAddress: seed.sender === "himawari" ? address : theirs,
+      to: [seed.sender === "himawari" ? theirs : address],
+      cc: [],
+      subject: seed.subject,
+      text: seed.text,
+      truncated: seed.truncated ?? false,
+      messageId: null,
+      files: files.map(({ filename }) => ({ filename, mimeType: "text/plain", size: 10 })),
+    }),
+    "private",
+    "application/vnd.himawari.own-mail+json",
+  );
+  side.database
+    .prepare(
+      `INSERT INTO own_mails (id, owner_id, agent_id, address, sender, conversation, identity,
+        content_ref, bytes, received_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 10, ?)`,
+    )
+    .run(
+      seed.id,
+      side.ownerId,
+      side.agentId,
+      address,
+      seed.sender,
+      seed.id,
+      seed.id.padEnd(64, "0"),
+      seed.id,
+      seed.receivedAt,
+    );
+  for (const [index, { text }] of files.entries()) {
+    const ref = `${seed.id}:file:${index + 1}`;
+    await putPayload(side, ref, text ?? "", "private", "application/octet-stream");
+    side.database
+      .prepare(
+        "INSERT INTO own_mail_files (mail_id, position, content_ref, bytes) VALUES (?, ?, ?, 10)",
+      )
+      .run(seed.id, index + 1, ref);
+  }
+}
+
+export function seedProject(
+  side: Side,
+  name: string,
+  lines: readonly { readonly threadId: string; readonly matter: string }[],
+): void {
+  side.database
+    .prepare(
+      "INSERT INTO projects (id, owner_id, agent_id, name, created_at) VALUES (?, ?, ?, ?, ?)",
+    )
+    .run(`project-${name}`, side.ownerId, side.agentId, name, T0);
+  for (const { threadId, matter } of lines) {
+    side.database
+      .prepare(
+        `INSERT INTO subthreads (thread_id, owner_id, agent_id, parent_thread_id, matter, open_key,
+          opened_by_run_id, brief_ref, classification, status, created_at, updated_at)
+        VALUES (?, ?, ?, 'thread-a', ?, ?, 'run', 'brief', 'private', 'returned', ?, ?)`,
+      )
+      .run(threadId, side.ownerId, side.agentId, matter, threadId, T0, T0);
+    side.database
+      .prepare(
+        `INSERT INTO project_lines (thread_id, project_id, owner_id, agent_id, created_at)
+        VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(threadId, `project-${name}`, side.ownerId, side.agentId, T0);
+  }
+}

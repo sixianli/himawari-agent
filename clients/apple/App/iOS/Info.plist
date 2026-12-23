@@ -64,7 +64,7 @@
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>你让 Himawari 加、改、删日历里的事时，先读一遍再动手，做完读回来确认；打开“日历”感知后，也把日历里的安排同步到你自己的服务器，日历里删了那边也删</string>
 	<key>NSContactsUsageDescription</key>
-	<string>你让 Himawari 改联系人的电话或邮箱时使用；打开“联系人”感知后，也把名字、电话、邮箱和生日同步到你自己的服务器，让 Himawari 认得你认识的人</string>
+	<string>你让 Himawari 改联系人的电话或邮箱、把它的邮箱存进通讯录时使用；打开“联系人”感知后，也把名字、电话、邮箱和生日同步到你自己的服务器，让 Himawari 认得你认识的人</string>
 	<key>NSHomeKitUsageDescription</key>
 	<string>你让 Himawari 开关家里的灯、调空调时使用</string>
 	<key>NSRemindersFullAccessUsageDescription</key>

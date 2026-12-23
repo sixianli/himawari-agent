@@ -252,6 +252,13 @@ export interface AppConnectionConfiguration {
   readonly trustsReadOnlyLabels: boolean;
 }
 
+export interface MailboxConfiguration {
+  readonly name: string;
+  readonly domain: string;
+  readonly incomingTokenSha256: string;
+  readonly sendingService?: "oracle";
+}
+
 export interface ProactiveGmailConfiguration {
   readonly clientId: string;
   readonly clientSecretRef: string;
@@ -470,6 +477,7 @@ export interface RunPolicyConfiguration {
   readonly perception?: PerceptionConfiguration;
   readonly proactive?: ProactiveConfiguration;
   readonly appConnections?: readonly AppConnectionConfiguration[];
+  readonly mailbox?: MailboxConfiguration;
   readonly coding?: CodingRouteConfiguration;
   readonly publicSearch?: PublicSearchRouteConfiguration;
   readonly publicFetch?: PublicFetchRouteConfiguration;

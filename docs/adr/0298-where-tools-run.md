@@ -44,6 +44,8 @@ SRT 指 Anthropic 开源的 sandbox-runtime（`@anthropic-ai/sandbox-runtime`）
 
 ## 决定
 
+2026-12-21 起：旧进程沙箱（SRT、Job Host、容器严格模式）整套代码按 [ADR 0364](0364-adjust-seven-accepted-decisions-after-the-december-review.md) 决定 2 删除，删完以后本 ADR 只写[每人一台电脑](#user-computers)；代码删掉之前，下面关于它的几节仍是现状。
+
 <a id="planes"></a>
 
 ### 控制和执行分开

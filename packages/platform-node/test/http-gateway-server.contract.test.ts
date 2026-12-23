@@ -1,3 +1,5 @@
+import { get as httpGet, type IncomingMessage } from "node:http";
+import type { Socket } from "node:net";
 import {
   AgentGatewayService,
   type AgentGatewayV2Port,
@@ -26,7 +28,6 @@ import type {
   ThreadSnapshot,
   TraceQuery,
 } from "@himawari-agent/gateway-contracts";
-import { get as httpGet, type IncomingMessage } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BrowserThreadFiles } from "../src/browser-thread-files.js";
 import {
@@ -412,6 +413,72 @@ describe("HTTP Gateway contract and security boundary", () => {
     expect(frames.at(-1)).toBe(
       `event: device.reconnect\ndata: ${JSON.stringify({ reasonCode: "SERVICE_HANDOVER" })}`,
     );
+  });
+
+  it("[ADR 0351] refuses new connections at once and still answers the request in hand when the service leaves", async () => {
+    const { app } = fixture();
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    let arrived = () => {};
+    const inHand = new Promise<void>((resolve) => {
+      arrived = resolve;
+    });
+    app.get("/health/slow", async () => {
+      arrived();
+      await held;
+      return { answered: true };
+    });
+    await app.listen({ host: "127.0.0.1", port: 0 });
+    const address = app.server.address();
+    if (address === null || typeof address === "string") throw new Error("no port");
+    const request = (path: string) =>
+      new Promise<number>((resolve, reject) => {
+        const sent = httpGet({ host: "127.0.0.1", port: address.port, path }, (response) => {
+          response.resume();
+          response.once("end", () => resolve(response.statusCode ?? 0));
+        });
+        sent.once("error", reject);
+      });
+    const first = request("/health/slow");
+    await inHand;
+    const closed = app.close();
+    await expect
+      .poll(() => request("/health/ready").catch((error: NodeJS.ErrnoException) => error.code), {
+        timeout: 1_000,
+        interval: 5,
+      })
+      .toBe("ECONNREFUSED");
+    answer();
+    expect(await first).toBe(200);
+    await closed;
+  });
+
+  it("[I-261223-a0mi] cuts a connection that nobody ends, whatever protocol it was upgraded to", async () => {
+    const { app } = fixture();
+    app.server.on("upgrade", (_request, socket) => {
+      socket.write(
+        "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: held\r\n\r\n",
+      );
+    });
+    await app.listen({ host: "127.0.0.1", port: 0 });
+    const address = app.server.address();
+    if (address === null || typeof address === "string") throw new Error("no port");
+    const held = await new Promise<Socket>((resolve, reject) => {
+      const sent = httpGet({
+        host: "127.0.0.1",
+        port: address.port,
+        path: "/",
+        headers: { connection: "Upgrade", upgrade: "held" },
+      });
+      sent.once("upgrade", (_response, socket) => resolve(socket));
+      sent.once("error", reject);
+    });
+    const cut = new Promise<void>((resolve) => held.once("close", () => resolve()));
+    held.on("error", () => undefined);
+    await app.close();
+    await cut;
   });
 
   it("[FD-2] reads a delivered file's bytes, media type and name for its owner only", async () => {

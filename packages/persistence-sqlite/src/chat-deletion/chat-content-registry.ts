@@ -143,7 +143,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   thread_artifacts: { handling: "with-files" },
   model_request_texts: { handling: "kept", because: "sent-prompt-parts" },
   thread_prompt_bundles: { handling: "kept", because: "sent-prompt-parts" },
-  ...kept("done-for-the-owner", "scheduled_jobs projects"),
+  ...kept("done-for-the-owner", "scheduled_jobs projects own_mails own_mail_files"),
   ...kept(
     "deletion-record",
     "chat_deletions chat_deletion_rounds chat_deletion_messages chat_deletion_payloads chat_deletion_rebuilds chat_deletion_memories chat_deletion_files chat_deletion_marks",
@@ -159,7 +159,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     recovery_points backup_restore_markers storage_health_samples service_heartbeats
     service_processes service_release_starts machine_samples app_reports app_scroll_hitches
     ledger_observation_start ledger_observation_checks observation_events real_eval_runs
-    limit_usage memory_number_counters sensitive_interceptions web_push_outbox web_push_attempts
+    limit_usage own_mail_months own_mail_submissions memory_number_counters sensitive_interceptions web_push_outbox web_push_attempts
     web_push_feedback web_push_cursors background_work_activities notification_action_tokens
     reliable_event_consumptions developer_recording_starts vault_usage schema_metadata
     schema_migration_ledger gateway_read_model_metadata attention_policy_states main_threads
@@ -170,7 +170,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   ...kept(
     "settings",
     `owner_preferences owner_time_zone_changes memory_settings proactive_settings
-    proactive_source_settings perception_settings device_policies web_push_account_kinds
+    own_mail_pauses proactive_source_settings perception_settings device_policies web_push_account_kinds
     product_state_records mcp_sync_limits`,
   ),
   ...kept(
@@ -182,7 +182,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     app_connection_apps app_connection_clients pending_authorizations proactive_connections
     github_installations mcp_connections mcp_oauth_clients mcp_oauth_tokens
     mcp_project_approvals vault_items vault_manifests apns_registrations
-    web_push_subscriptions`,
+    own_mail_addresses own_mail_names`,
   ),
   ...kept(
     "devices-and-senses",

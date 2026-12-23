@@ -17,6 +17,11 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  RETIRED_MAIL_ADDRESSES_FILE,
+  retiredMailAddresses,
+  retireMailAddresses,
+} from "../../apps/agent-service/src/retired-mail-addresses.ts";
 
 const repository = path.resolve(import.meta.dirname, "../..");
 const accountDirectory = path.join(repository, "scripts/operations/account");
@@ -186,7 +191,7 @@ async function machine({ closing, progress, ready = true } = {}) {
     put(path.join(stateRoot, `secrets/${name}.v1`), old);
   chmodSync(path.join(stateRoot, "secrets"), 0o700);
   put(path.join(stateRoot, "models/jina/model.onnx"), "public weights");
-  put(path.join(stateRoot, "retired-mail-addresses.json"), '{"version":1,"sha256":[]}');
+  await retireMailAddresses(stateRoot, ["before@siyi.example"]);
   put(path.join(stateRoot, "data/device-uploads/a.bin"), SECRET_WORD);
   put(path.join(stateRoot, "evals/rounds.jsonl"), SECRET_WORD);
   put(path.join(stateRoot, "data/pre-migration-1/product.sqlite"), SECRET_WORD);
@@ -200,6 +205,9 @@ async function machine({ closing, progress, ready = true } = {}) {
   database.exec(
     "CREATE TABLE product_state_records (key TEXT, owner_id TEXT, agent_id TEXT, value_json TEXT)",
   );
+  database.exec("CREATE TABLE own_mail_addresses (address TEXT PRIMARY KEY)");
+  for (const address of ["me@siyi.example", "shop-only@siyi.example"])
+    database.prepare("INSERT INTO own_mail_addresses VALUES (?)").run(address);
   database.prepare("INSERT INTO product_state_records VALUES (?, ?, ?, ?)").run(
     "host-workspace:directory-grant:directory:workspace",
     "owner:a",
@@ -359,6 +367,20 @@ describe("到期后清空整个账号", () => {
     ]);
     expect(host.check().text).toContain("ACCOUNT_ERASE_NOTHING_ASKED");
     expect(host.commands()).toHaveLength(2);
+  });
+
+  it("Himawari 用过的邮箱地址清空后都不再发出去，文件里只有哈希；中途断了再来也不丢", async () => {
+    const host = await machine(overdue());
+    writeFileSync(host.at("init-refuses"), "");
+    expect(host.check().status).toBe(1);
+    expect(host.check().text).toContain("ACCOUNT_ERASE_DONE");
+    const retired = await retiredMailAddresses(host.stateRoot);
+    for (const address of ["before@siyi.example", "me@siyi.example", "Shop-Only@siyi.example"])
+      expect(retired(address), address).toBe(true);
+    expect(retired("someone-new@siyi.example")).toBe(false);
+    const file = path.join(host.stateRoot, RETIRED_MAIL_ADDRESSES_FILE);
+    expect(readFileSync(file, "utf8")).not.toContain("siyi.example");
+    expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 
   it("没到期不动；文件上写着已到期、但这台机器自己还没等满七天，也不动", async () => {

@@ -87,6 +87,8 @@ export class ProductionBrowserFiles {
       settleId: `${toolCallId}:${uploadId}`,
       ...(hold ? { hold } : {}),
     });
+    if (settled.changes.some((change) => change.conflict && change.path === placed.path))
+      throw new BrowserFileError("FILE_CHANGED_BY_ANOTHER_TASK");
     const source = "bash";
     fileChanges.remember(runId, {
       threadId,

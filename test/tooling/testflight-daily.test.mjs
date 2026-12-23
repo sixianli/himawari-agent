@@ -73,7 +73,7 @@ describe("要占 Mac 的定时工作不能压在白天（I-261205-eiit 第 3 次
       [
         "-I",
         "-c",
-        "import importlib.util,json,sys;s=importlib.util.spec_from_file_location('d',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);print(json.dumps(m.NIGHTLY))",
+        "import importlib.util,json,sys;s=importlib.util.spec_from_file_location('d',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);print(json.dumps([w for work in m.AT_NIGHT.values() for w in work]))",
         path.join(root, "scripts/operations/testflight-daily/himawari-testflight-daily.py"),
       ],
       { encoding: "utf8" },
@@ -104,7 +104,7 @@ describe("要占 Mac 的定时工作不能压在白天（I-261205-eiit 第 3 次
 });
 
 describe("install-testflight-daily.sh", () => {
-  it("令牌只放在 root 才能读的文件里，装三个准点定时器：05:30 触发、07:50 自查、00:30 每晚的审计和 Mac 安装包（JST）", () => {
+  it("令牌只放在 root 才能读的文件里，装四个准点定时器：05:30 触发、07:50 自查、00:30 Mac 安装包、02:45 审计和滚动测速（JST）", () => {
     const { prefix, result } = install(`${token}\n`);
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
@@ -125,6 +125,12 @@ describe("install-testflight-daily.sh", () => {
     );
     expect(read("himawari-testflight-daily-nightly.service")).toContain(
       "himawari-testflight-daily nightly --token-file /etc/himawari-testflight-daily/github-token",
+    );
+    expect(read("himawari-testflight-daily-audit.timer")).toContain(
+      "OnCalendar=*-*-* 02:45:00 Asia/Tokyo",
+    );
+    expect(read("himawari-testflight-daily-audit.service")).toContain(
+      "himawari-testflight-daily audit --token-file /etc/himawari-testflight-daily/github-token",
     );
     expect(read("himawari-testflight-daily-trigger.timer")).toContain("Persistent=true");
     expect(read("himawari-testflight-daily-trigger.service")).toContain(

@@ -86,7 +86,7 @@ Pi（Himawari 用来跑 Agent 循环的开源库，`@earendil-works/pi-*` 包）
 
 ### 服务方认证（D4）
 
-- 用 `createProvider` 构造完整服务方、`runtime.registerNativeProvider` 注册，流式实现复用官方的 `openAICompletionsApi()`。`auth.apiKey.check` 固定返回“已配置”，不读密钥；`resolve` 只从 `credential` 取密钥。Pi 的凭据库必须保持为空，以保证密钥来源只有一个（测试断言 `listCredentials()` 为空）。
+- 用 `createProvider` 构造完整服务方、`runtime.registerNativeProvider` 注册，流式实现复用官方的 `openAICompletionsApi()`；Magpie 模型目录标明能走 Anthropic 原生接口的模型复用 `anthropicMessagesApi()`（[ADR 0339](0339-the-main-thread-keeps-its-prompt-cache-warm-and-sent-history-stays-put.md) 决定 1，`packages/runtime-pi/src/configured-model-binding.ts`）。`auth.apiKey.check` 固定返回“已配置”，不读密钥；`resolve` 只从 `credential` 取密钥。Pi 的凭据库必须保持为空，以保证密钥来源只有一个（测试断言 `listCredentials()` 为空）。
 - 准入、取密钥、传 `apiKey` 的顺序不变：先过权限和预算，再取密钥，再发请求。
 
 <a id="warming"></a>

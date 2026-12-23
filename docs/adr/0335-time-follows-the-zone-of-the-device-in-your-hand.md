@@ -6,7 +6,7 @@ approved_version: "e939074e07e0"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr8uqnqvdDynh2MFkxhZn7qp"
 approved_at: "2026-12-15T08:57:48Z"
 approved_choice: "同意(版本 e939074e07e0)"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 date: "2026-12-15"

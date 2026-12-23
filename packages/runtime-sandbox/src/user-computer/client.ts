@@ -5,6 +5,8 @@ import {
   type UserComputerDraftApplyResult,
   type UserComputerDraftFile,
   type UserComputerDraftInput,
+  type UserComputerDraftNews,
+  type UserComputerDraftNewsInput,
   type UserComputerDraftPathInput,
   type UserComputerDraftSettleResult,
   type UserComputerDrafts,
@@ -33,12 +35,16 @@ export {
   COMPUTER_HOME,
   COMPUTER_RUNTIME,
   COMPUTER_WORKSPACE,
+  UNSAVED_COPIES_DIRECTORY,
   USER_COMPUTER_REQUEST_BYTES,
   type UserComputerDraftApplyResult,
   type UserComputerDraftChange,
   type UserComputerDraftFile,
   type UserComputerDraftHold,
   type UserComputerDraftInput,
+  type UserComputerDraftNews,
+  type UserComputerDraftNewsInput,
+  type UserComputerDraftNewsItem,
   type UserComputerDraftPathInput,
   type UserComputerDraftReport,
   type UserComputerDraftSettleResult,
@@ -97,7 +103,13 @@ export type DraftChangeRequest =
       readonly params: UserComputerDraftPathInput & { readonly maxBytes: number };
     };
 
+export interface DraftNewsRequest {
+  readonly method: "news";
+  readonly params: UserComputerDraftNewsInput;
+}
+
 export type DraftChangeResult =
+  | UserComputerDraftNews
   | UserComputerDraftApplyResult
   | { readonly dropped: boolean }
   | UserComputerDraftFile;
@@ -275,6 +287,10 @@ export class UserComputerClient
     return (await this.call({ method: "close", params: input })) as UserComputerDraftSettleResult;
   }
 
+  async readDraftNews(input: UserComputerDraftNewsInput): Promise<UserComputerDraftNews> {
+    return (await this.call({ method: "news", params: input })) as UserComputerDraftNews;
+  }
+
   async applyDraftChange(
     input: UserComputerDraftPathInput & { readonly hashLimitBytes: number },
   ): Promise<UserComputerDraftApplyResult> {
@@ -310,7 +326,13 @@ export class UserComputerClient
   }
 
   private call(
-    request: ExecRequest | SeedRequest | DraftRequest | DraftChangeRequest | ProjectRequest,
+    request:
+      | ExecRequest
+      | SeedRequest
+      | DraftRequest
+      | DraftNewsRequest
+      | DraftChangeRequest
+      | ProjectRequest,
     signal?: AbortSignal,
   ): Promise<
     | EncodedExecResult

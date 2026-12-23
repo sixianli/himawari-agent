@@ -28,11 +28,17 @@ export interface PackReaderEntry {
   readonly note: string;
 }
 
+export interface PackReaderMail extends PackReaderEntry {
+  readonly files: readonly { readonly name: string; readonly path: string | null }[];
+}
+
 export interface PackReaderData {
   readonly exportedAt: string;
   readonly chats: readonly PackReaderChat[];
   readonly files: readonly PackReaderFile[];
   readonly actions: readonly PackReaderEntry[];
+  readonly projects: readonly PackReaderEntry[];
+  readonly mails: readonly PackReaderMail[];
   readonly memories: readonly PackReaderEntry[];
   readonly rules: readonly PackReaderEntry[];
   readonly left: readonly PackReportSection[];
@@ -153,11 +159,8 @@ const picture = (file) => {
 };
 const pictures = new Set(pack.files.filter((file) => file.image).map((file) => file.path));
 const has = (wanted, ...texts) => !wanted || texts.some((text) => text.toLowerCase().includes(wanted));
-const messageNode = (message, wanted) => {
-  const node = element("article", "message " + message.role);
-  node.append(element("div", "who", (ROLES[message.role] || message.role) + " · " + clock(message.at)));
-  if (message.text) node.append(rich(message.text, wanted));
-  for (const file of message.files) {
+const attach = (node, files, wanted) => {
+  for (const file of files) {
     const row = node.appendChild(element("div", "attached"));
     if (file.path === null) row.append(element("span", "note", file.name + "（没放进来）"));
     else {
@@ -166,18 +169,25 @@ const messageNode = (message, wanted) => {
       row.append(target);
     }
   }
+};
+const messageNode = (message, wanted) => {
+  const node = element("article", "message " + message.role);
+  node.append(element("div", "who", (ROLES[message.role] || message.role) + " · " + clock(message.at)));
+  if (message.text) node.append(rich(message.text, wanted));
+  attach(node, message.files, wanted);
   return node;
 };
 const cardNode = (entry, wanted) => {
   const node = element("article", "card");
   if (entry.title) marked(node.appendChild(element("strong")), entry.title, wanted);
   if (entry.text) node.append(rich(entry.text, wanted));
+  attach(node, entry.files || [], wanted);
   const note = [entry.at ? clock(entry.at) : "", entry.note].filter(Boolean).join(" · ");
   if (note) node.append(element("div", "note", note));
   return node;
 };
 const cards = (entries) => (wanted) =>
-  entries.filter((entry) => has(wanted, entry.title, entry.text, entry.note)).map((entry) => () => cardNode(entry, wanted));
+  entries.filter((entry) => has(wanted, entry.title, entry.text, entry.note, ...(entry.files || []).map((file) => file.name))).map((entry) => () => cardNode(entry, wanted));
 const TABS = [
   { name: "聊天", count: pack.chats.reduce((total, chat) => total + chat.messages.length, 0), rows: (wanted) =>
     pack.chats.flatMap((chat) => {
@@ -206,6 +216,8 @@ const TABS = [
     ];
   } },
   { name: "做过的事", count: pack.actions.length, rows: cards(pack.actions) },
+  ...(pack.projects.length ? [{ name: "项目", count: pack.projects.length, rows: cards(pack.projects) }] : []),
+  ...(pack.mails.length ? [{ name: "Himawari 的邮箱", count: pack.mails.length, rows: cards(pack.mails) }] : []),
   { name: "记忆", count: pack.memories.length, rows: cards(pack.memories) },
   { name: "规则", count: pack.rules.length, rows: cards(pack.rules) },
   { name: "没放进去的", count: pack.left.reduce((total, section) => total + section.items.length, 0), rows: (wanted) =>

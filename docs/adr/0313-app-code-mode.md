@@ -53,6 +53,8 @@ verified_at: "df9b61fae"
 
 ## 决定
 
+2026-12-21 起：查清模型为什么不用 Code Mode 之前，本 ADR 不再加功能（[ADR 0364](0364-adjust-seven-accepted-decisions-after-the-december-review.md) 决定 7）。
+
 <a id="use"></a>
 
 ### 模型怎样用

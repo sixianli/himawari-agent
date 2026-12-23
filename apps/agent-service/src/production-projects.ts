@@ -230,10 +230,14 @@ export class ProductionProjects {
   async #handOver(limitMs: number): Promise<void> {
     this.#handingOver = true;
     const calls = [...this.#working.values()].flatMap((working) => [...working.calls]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([
       Promise.all(calls.map((call) => call.over)),
-      paused(limitMs * HANDOVER_SHARE_FOR_MODEL_CALLS),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, limitMs * HANDOVER_SHARE_FOR_MODEL_CALLS);
+      }),
     ]);
+    clearTimeout(timer);
   }
 
   #call(working: WorkingLine): ModelCall {

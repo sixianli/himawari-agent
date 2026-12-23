@@ -8,8 +8,8 @@ running_limit="${HOST_SETTLE_RUNNING_LIMIT:-8}"
 idle_floor="${HOST_SETTLE_IDLE_FLOOR:-40}"
 report_every="${HOST_SETTLE_REPORT_EVERY:-30}"
 
-running_now() {
-  ps -A -o stat= | grep -c '^R'
+running_and_disk_waiting_now() {
+  ps -A -o stat= | awk '/^R/{running++} /^U/{waiting++} END{print running + 0, waiting + 0}'
 }
 
 idle_now() {
@@ -26,11 +26,12 @@ started=$SECONDS
 samples=0
 quiet=0
 running=0
+disk_waiting=0
 idle=0
 while :; do
   idle="$(idle_now)"
-  running="$(running_now)"
-  if [ -n "$idle" ] && [ "$running" -le "$running_limit" ] && [ "${idle%.*}" -ge "$idle_floor" ]; then
+  read -r running disk_waiting <<<"$(running_and_disk_waiting_now)"
+  if [ -n "$idle" ] && [ $((running + disk_waiting)) -le "$running_limit" ] && [ "${idle%.*}" -ge "$idle_floor" ]; then
     quiet=$((quiet + 1))
   else
     quiet=0
@@ -41,11 +42,11 @@ while :; do
     busiest 5 "IOS_E2E_HOST_WAITING waited_seconds=$waited"
   fi
   if [ "$quiet" -ge "$quiet_needed" ]; then
-    echo "IOS_E2E_HOST_SETTLED waited_seconds=$waited running=$running cpu_idle_percent=${idle:-unknown}"
+    echo "IOS_E2E_HOST_SETTLED waited_seconds=$waited running=$running disk_waiting=$disk_waiting cpu_idle_percent=${idle:-unknown}"
     exit 0
   fi
   if [ "$waited" -ge "$limit" ]; then
-    echo "IOS_E2E_HOST_NOT_SETTLED waited_seconds=$waited running=$running cpu_idle_percent=${idle:-unknown} limit_seconds=$limit; the machine did not go quiet, so a main-thread stall in this run may come from the machine, not the app"
+    echo "IOS_E2E_HOST_NOT_SETTLED waited_seconds=$waited running=$running disk_waiting=$disk_waiting cpu_idle_percent=${idle:-unknown} limit_seconds=$limit; the machine did not go quiet, so a main-thread stall in this run may come from the machine, not the app"
     busiest 10 IOS_E2E_HOST_BUSIEST
     exit 0
   fi

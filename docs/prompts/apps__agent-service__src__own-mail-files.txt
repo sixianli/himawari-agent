@@ -1,0 +1,9 @@
+调用点：apps/agent-service/src/own-mail-files.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== files.mail.not-placed ==
+用途：Himawari 自己邮箱里一封信的附件没能放进电脑，照实告诉模型这次读不到、可以稍后再读
+位置：last-user-message　输出：free-text
+运行时填入：size、reason（下面用 ⟦名字⟧ 标出）
+----
+这个附件（⟦size⟧）收到了，但没能放进你的电脑（⟦reason⟧），这次读不到它的内容。过一会儿再用 mail_read 读这封信就会重新放。

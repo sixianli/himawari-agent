@@ -42,6 +42,7 @@ const unused = async (): Promise<never> => {
 const unusedDrafts = {
   settleDraft: async () => ({ changes: [], truncated: false, pendingUntil: null }),
   closeDraft: async () => ({ changes: [], truncated: false, pendingUntil: null }),
+  readDraftNews: async () => ({ latest: [], waiting: [] }),
   applyDraftChange: unused,
   dropDraftChange: unused,
   readDraftChange: unused,
@@ -107,6 +108,51 @@ describe("电脑里的文件", () => {
     await expect(
       reader.readFile({ grant, relativePath: "none", maximumBytes: 10 }),
     ).rejects.toBeInstanceOf(HostReadOnlyError);
+  });
+});
+
+describe("[I-261223-xkg9] 哪些文件被别的任务存过，告诉模型一次", () => {
+  it("告诉过的不再问第二遍；同一条回复里的别的调用不算听说过，下一条回复才算；这一轮结束就忘", async () => {
+    const asked: (readonly string[])[] = [];
+    const files = createProductionComputerFiles({
+      computers: {
+        ...unusedDrafts,
+        exec: vi.fn(),
+        readDraftNews: async ({ heard }) => {
+          asked.push(heard);
+          return {
+            latest: [{ path: "plan.md", id: "n-plan" }].filter(({ id }) => !heard.includes(id)),
+            waiting: [{ path: "index.html", id: "n-index" }].filter(
+              ({ id }) => !heard.includes(id),
+            ),
+          };
+        },
+      },
+    });
+    const refused = {
+      path: "a.md",
+      kind: "modified",
+      sha256Before: null,
+      sha256After: null,
+      sizeBytes: 1,
+      conflict: true,
+      pending: false,
+      newsId: "n-refused",
+    } as const;
+    const first = { ownerId: "owner", runId: "run", batch: "reply-1" };
+    expect(
+      await files.tell({
+        ...first,
+        settled: { changes: [refused], truncated: false, pendingUntil: null },
+      }),
+    ).toEqual({ latest: ["plan.md"], waiting: ["index.html"] });
+    expect(await files.tell(first)).toEqual({ latest: [], waiting: [] });
+    expect(asked).toEqual([["n-refused"], ["n-refused", "n-plan", "n-index"]]);
+    expect(files.heardBefore("run", "reply-1")).toEqual([]);
+    expect(files.heardBefore("run", "reply-2")).toEqual(["n-refused", "n-plan", "n-index"]);
+    expect(files.heardBefore("another-run", "reply-2")).toEqual([]);
+    await files.close({ ownerId: "owner", runId: "run" });
+    expect(files.heardBefore("run", "reply-2")).toEqual([]);
   });
 });
 

@@ -49,3 +49,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/check-pr-safety.mjs
+  adr-numbers:
+    name: adr-numbers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 新加的 ADR 编号不许和 main 或先开的 PR 撞号（草稿 PR 也查；ci/required 里同一项检查的提前提醒）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/adr-number-claims.mjs

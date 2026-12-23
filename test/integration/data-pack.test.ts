@@ -23,7 +23,13 @@ import {
   type Side,
   seedMemory,
 } from "./data-export-fixture.ts";
-import { seedAction, seedArtifact, storedPayloads } from "./data-pack-fixture.ts";
+import {
+  seedAction,
+  seedArtifact,
+  seedMail,
+  seedProject,
+  storedPayloads,
+} from "./data-pack-fixture.ts";
 
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -271,6 +277,80 @@ describe("全部导出的压缩包", () => {
     for (const name of ["数据.bin", "丢了.txt", "没登记.txt"]) expect(left).toContain(name);
     expect(left).not.toContain("删了.txt");
     expect([...files.keys()].filter((name) => name.startsWith("照片和文件/"))).toHaveLength(1);
+  });
+
+  it("[P1-6] Himawari 自己的邮箱：收到和寄出的信、附件都在，登录链接和密码遮掉", async () => {
+    const side = await seededSide("pack-mail");
+    await seedMail(side, {
+      id: "mail-1",
+      sender: "site",
+      subject: "订单确认",
+      text: `你的订单到了。登录 https://shop.example/login?token=fixture-login-once 看看，说明在 https://shop.example/help`,
+      receivedAt: "2026-12-20T01:00:00.000Z",
+      files: [
+        { filename: "收据.txt", text: "合计 1200 日元" },
+        { filename: "收据.txt", text: `钥匙 ${SECRET_API_KEY}` },
+      ],
+    });
+    await seedMail(side, {
+      id: "mail-2",
+      sender: "himawari",
+      subject: "想改送货时间",
+      text: `请改到周六 ${SECRET_API_KEY}`,
+      receivedAt: "2026-12-21T01:00:00.000Z",
+    });
+    const { summary, files, text } = await pack(side);
+    expect(summary).toMatchObject({ files: 0, withheld: 3, leftOut: 0 });
+    expect(text("Himawari 的邮箱/附件/2026-12/收据.txt")).toBe("合计 1200 日元");
+    expect(text("Himawari 的邮箱/附件/2026-12/收据 (2).txt")).toContain("钥匙");
+    const letters = text("Himawari 的邮箱/信.md");
+    expect(letters.indexOf("想改送货时间")).toBeLessThan(letters.indexOf("订单确认"));
+    expect(letters).toContain("寄出");
+    expect(letters).toContain("小店 <shop@shop.example>");
+    expect(letters).toContain("https://shop.example/help");
+    const target = /\[收据\.txt\]\(([^)]+)\)/u.exec(letters)?.[1] ?? "";
+    expect(files.has(path.posix.join("Himawari 的邮箱", decodeURIComponent(target)))).toBe(true);
+    const [first] = text("Himawari 的邮箱/data/mails.jsonl")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(first).toMatchObject({ subject: "订单确认", sender: "site", files: [{}, {}] });
+    for (const content of files.values()) {
+      expect(new TextDecoder().decode(content)).not.toContain(SECRET_API_KEY);
+      expect(new TextDecoder().decode(content)).not.toContain("fixture-login-once");
+    }
+  });
+
+  it("[P1-6] 没收过信、没做过项目时写明是空的；信读不出来写进“没放进去的”", async () => {
+    const empty = await pack(await seededSide("pack-no-mail"));
+    expect(empty.text("Himawari 的邮箱/信.md")).toContain("共 0 封");
+    expect(empty.text("做过的事/项目.md")).toContain("共 0 个");
+    const side = await seededSide("pack-lost-mail");
+    await seedMail(side, {
+      id: "mail-1",
+      sender: "site",
+      subject: "看不到",
+      text: "看不到",
+      receivedAt: "2026-12-20T01:00:00.000Z",
+    });
+    const { summary, text } = await pack(side, { readPayload: async () => null });
+    expect(summary.leftOut).toBe(1);
+    expect(text("没放进去的.md")).toContain("2026-12-20 的一封信");
+  });
+
+  it("[P1-6] 项目清单写明每个项目分了哪几件事，名字里的密码遮掉", async () => {
+    const side = await seededSide("pack-projects");
+    await seedThread(side, "thread-a", { title: null, messages: [{ text: "做个网站" }] });
+    await seedThread(side, "thread-b", { title: null, messages: [{ text: "写首页" }] });
+    seedProject(side, `网站 ${SECRET_API_KEY}`, [{ threadId: "thread-b", matter: "写首页" }]);
+    const { text, summary } = await pack(side);
+    expect(text("做过的事/项目.md")).toContain("网站");
+    expect(text("做过的事/项目.md")).toContain("- 写首页（交了）");
+    expect(text("做过的事/项目.md")).not.toContain(SECRET_API_KEY);
+    expect(JSON.parse(text("做过的事/data/projects.jsonl"))).toMatchObject({
+      lines: [{ matter: "写首页", status: "returned" }],
+    });
+    expect(summary.withheld).toBe(1);
   });
 
   it("[P1-6] 服务器空间不够时不开始写，也不留半个包", async () => {

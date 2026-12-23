@@ -38,6 +38,7 @@ import {
 import {
   PROCESS_ACTIVITY_FALLBACK_ICON,
   renderPrompt,
+  SUBTHREAD_MESSAGES_PREFACE,
   SUBTHREAD_STOPPED_BY_OWNER,
   TOOL_ACTIVITY_ICON_PARAMETER_NAME,
   TOOL_ACTIVITY_PARAMETER_NAME,
@@ -54,6 +55,7 @@ import {
 } from "../../apps/agent-service/src/production-inbox-delivery.ts";
 import { ProductionInboxWorker } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
+import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
 import { ProductionReviews } from "../../apps/agent-service/src/production-reviews.ts";
 import { ProductionRoundTitles } from "../../apps/agent-service/src/production-round-titles.ts";
 import { HIMAWARI_IDENTITY } from "../../apps/agent-service/src/production-run-policy.ts";
@@ -140,6 +142,7 @@ describe("subthreads opened by the main conversation", () => {
       readonly layers?: { current: number };
       readonly treeBudgetDollars?: { current: number };
       readonly approvalWaitMs?: number;
+      readonly sleep?: () => Promise<void>;
     } = {},
   ) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-subthreads-"));
@@ -261,6 +264,12 @@ describe("subthreads opened by the main conversation", () => {
         handle.close();
       }
     };
+    const steering = new ProductionOwnerSteering({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      payloads,
+      protector,
+    });
     const delivery = new ProductionInboxDelivery({
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
@@ -276,7 +285,9 @@ describe("subthreads opened by the main conversation", () => {
       protector,
       clock: { now },
       pollMs: 5,
+      ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
       subthreads,
+      steerRun: (runId, ref, modelContent) => steering.steer(runId, { ref, modelContent }),
       wakeRuns: () => undefined,
       checkpoints: repository.runCheckpointStore(OWNER_ID, AGENT_ID, authority),
       approvalWaitMs: options.approvalWaitMs ?? 60_000,
@@ -646,6 +657,7 @@ describe("subthreads opened by the main conversation", () => {
       cancelFailures,
       stopped,
       setRunStatus,
+      steering,
       newWorker,
       setNow,
     };
@@ -2233,6 +2245,64 @@ describe("subthreads opened by the main conversation", () => {
     );
     await f.settle(resumed);
     expect(await f.worker.claim()).toBeUndefined();
+  });
+
+  it("[I-261223-2or1] a subthread hears a change of plan while it is still working on the first request, not after it has finished", async () => {
+    const f = await fixture();
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const working = await f.started(opened.subthread);
+    const heard: string[] = [];
+    f.steering.subscribe(working.runId, (note) => {
+      heard.push(note.modelContent);
+      return true;
+    });
+    const change = await f.ownerSays("change", "补发的改成 1 月 12 日发出");
+    await f.call(change.runId, "subthread_send", {
+      subthread: opened.subthread,
+      text: "补发的改成 1 月 12 日发出",
+    });
+    const note = await f.worker.claim();
+    if (!note) throw new Error("the change waits for the first request to finish");
+    expect(note.threadId).toBe(opened.subthread);
+    await f.worker.handle(note);
+    expect(heard).toEqual([
+      [SUBTHREAD_MESSAGES_PREFACE.text, "补发的改成 1 月 12 日发出"].join("\n\n"),
+    ]);
+    await f.settle(working);
+    expect(await f.worker.claim()).toBeUndefined();
+    expect(f.query("SELECT id FROM runs WHERE thread_id = ?", opened.subthread)).toHaveLength(1);
+  });
+
+  it("[I-261223-2or1] REVERSE: a change that arrives when the subthread's run can no longer hear it starts one new run after the first is wrapped up, never a second one beside it", async () => {
+    let wrappingUp = true;
+    const f = await fixture({
+      sleep: async () => {
+        do await new Promise((resolve) => setTimeout(resolve, 5));
+        while (wrappingUp);
+      },
+    });
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const working = await f.started(opened.subthread);
+    const change = await f.ownerSays("change", "补发的改成 1 月 12 日发出");
+    await f.call(change.runId, "subthread_send", {
+      subthread: opened.subthread,
+      text: "补发的改成 1 月 12 日发出",
+    });
+    const deaf = await f.worker.claim();
+    if (!deaf) throw new Error("the change was not offered to the running subthread");
+    expect(await f.worker.handle(deaf)).toMatchObject({ status: "done", result: "yield" });
+    await f.finish(opened.subthread, working.runId);
+    const early = await f.worker.claim();
+    if (!early) throw new Error("the change is gone");
+    expect(await f.worker.handle(early)).toMatchObject({ status: "done", result: "yield" });
+    expect(f.query("SELECT id FROM runs WHERE thread_id = ?", opened.subthread)).toHaveLength(1);
+    wrappingUp = false;
+    await working.handled;
+    const next = await f.started(opened.subthread);
+    expect(await f.lastMessage(next.runId)).toContain("补发的改成 1 月 12 日发出");
+    await f.settle(next);
   });
 
   it("[I-261223-dwv9] passes a change of plan to a subthread that is in the middle of a model call, because only money already spent counts towards its budget", async () => {
