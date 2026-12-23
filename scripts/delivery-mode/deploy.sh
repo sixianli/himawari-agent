@@ -85,61 +85,26 @@ if ! /usr/bin/python3 -I "$here/script-checkout-gate.py" "$packet"; then
   result old-scripts SCRIPTS 7
 fi
 
-from_step="${HIMAWARI_DEPLOY_FROM_STEP:-}"
-acceptance_after_stop="${HIMAWARI_DEPLOY_ACCEPTANCE_AFTER_STOP:-0}"
-if [[ -n "$from_step" && "$from_step" != S2_STOP ]]; then
-  echo "DEPLOY_FROM_STEP_INVALID $from_step: only S2_STOP can be resumed from, after the steps before it passed on this host" >&2
-  result invalid-from-step OPTION 9
+cleanup before 1
+echo "DEPLOY_PREFLIGHT_START $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+if ! /usr/bin/python3 -I "$here/deploy-preflight.py" "$packet"; then
+  echo "DEPLOY_PREFLIGHT_FAILED: the running release was not changed" >&2
+  result preflight-failed PREFLIGHT 4
 fi
-if [[ "$acceptance_after_stop" == 1 && -n "$from_step" ]]; then
-  echo "DEPLOY_OPTIONS_CONFLICT: a deploy resumed from S2_STOP already ran S6_COMPUTER_CHECK before the stop" >&2
-  result options-conflict OPTION 9
-fi
+echo "DEPLOY_PREFLIGHT_PASSED"
 
-if [[ -z "$from_step" ]]; then
-  cleanup before 1
-  echo "DEPLOY_PREFLIGHT_START $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  if ! /usr/bin/python3 -I "$here/deploy-preflight.py" "$packet"; then
-    echo "DEPLOY_PREFLIGHT_FAILED: the running release was not changed" >&2
-    result preflight-failed PREFLIGHT 4
-  fi
-  echo "DEPLOY_PREFLIGHT_PASSED"
-fi
-
-stopped=0
-legacy=(S2_STOP S3_COPY51 S7_CONFIG_APPLY S7_SWITCH_START)
-actions=(S1_TRANSPORT S1_INSTALL S6_COMPUTER_CHECK S1_COPY_CHECK S7_HANDOVER)
-if [[ "$acceptance_after_stop" == 1 ]]; then
-  actions=(S1_TRANSPORT S1_INSTALL S1_COPY_CHECK S2_STOP S3_COPY51 S6_COMPUTER_CHECK S7_CONFIG_APPLY S7_SWITCH_START)
-fi
-if [[ -n "$from_step" ]]; then
-  echo "DEPLOY_FROM_STEP $from_step"
-  actions=(S2_STOP S3_COPY51 S7_CONFIG_APPLY S7_SWITCH_START)
-fi
-index=0
-while [[ "$index" -lt "${#actions[@]}" ]]; do
-  action="${actions[$index]}"
-  index=$((index + 1))
-  [[ "$action" == S2_STOP ]] && stopped=1
+for action in S1_TRANSPORT S1_INSTALL S6_COMPUTER_CHECK S1_COPY_CHECK S7_HANDOVER; do
   echo "DEPLOY_STEP_START $action $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   /bin/bash "$packet/steps/run-user-step.sh" "$action"
   code=$?
-  if [[ "$action" == S7_HANDOVER && "$code" -eq 10 ]]; then
-    echo "DEPLOY_HANDOVER_NOT_ELIGIBLE: the running release cannot hand over, or cannot say whether it keeps working on the new database schema; stopping the old release for this deploy"
-    actions=("${actions[@]}" "${legacy[@]}")
-    continue
-  fi
   if [[ "$action" == S7_HANDOVER && "$code" -eq 12 ]]; then
     echo "DEPLOY_STOPPED_AT $action exit=$code" >&2
     echo "DEPLOY_HANDED_BACK: the new release was not healthy while the old one stood by warm; the old release took over again with its own configuration" >&2
     result recovered "$action" "$code"
   fi
-  if [[ "$action" == S7_HANDOVER && "$code" -ne 0 && "$code" -ne 11 ]]; then
-    stopped=1
-  fi
   if [[ "$code" -ne 0 ]]; then
     echo "DEPLOY_STOPPED_AT $action exit=$code" >&2
-    if [[ "$stopped" -eq 0 ]]; then
+    if [[ "$action" != S7_HANDOVER || "$code" -eq 11 ]]; then
       echo "DEPLOY_SERVICE_UNTOUCHED: the old release is still running" >&2
       result stopped-before-service-stop "$action" "$code"
     fi
