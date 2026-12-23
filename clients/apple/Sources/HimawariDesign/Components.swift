@@ -184,6 +184,36 @@ public struct GlassCircleButton<Leading: View>: View {
     }
 }
 
+public struct GlassCircleMenu<Leading: View, Items: View>: View {
+    private let label: Text
+    private let size: CGFloat
+    private let items: Items
+    private let icon: Leading
+
+    public init(_ label: Text, size: CGFloat = 48, @ViewBuilder items: () -> Items, @ViewBuilder icon: () -> Leading) {
+        self.label = label
+        self.size = size
+        self.items = items()
+        self.icon = icon()
+    }
+
+    public var body: some View {
+        Menu {
+            items
+        } label: {
+            icon
+                .foregroundStyle(Color.hmText)
+                .frame(width: size, height: size)
+                .contentShape(Circle())
+        }
+        .menuIndicator(.hidden)
+        .menuStyle(.button)
+        .buttonStyle(.pressable)
+        .glassEffect(.regular.interactive(), in: Circle())
+        .accessibilityLabel(label)
+    }
+}
+
 public struct GroupedRow<Leading: View, Trailing: View>: View {
     private let title: Text
     private let showsChevron: Bool
