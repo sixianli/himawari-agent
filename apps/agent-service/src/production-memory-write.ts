@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  type ActionUndoResult,
+  type ActionUndoPlan,
   type ClockPort,
   type DecisionLedgerPort,
   type DurableMemoryService,
@@ -645,7 +645,7 @@ export class ProductionMemoryWriter {
       ...this.#scope(),
       memoryIds: [record.id],
     });
-    const at = history.findLastIndex(({ contentRef }) => contentRef === written);
+    const at = history.findIndex(({ contentRef }) => contentRef === written);
     const text = await this.#readText(written);
     if (text === undefined) return undefined;
     const previous = at > 0 ? history[at - 1] : undefined;
@@ -653,17 +653,23 @@ export class ProductionMemoryWriter {
     return { text, before };
   }
 
-  async undoSave(key: string): Promise<ActionUndoResult> {
+  async planUndoSave(key: string): Promise<ActionUndoPlan> {
     const memoryId = `memory:chat:${hash(key)}` as MemoryId;
     const record = await this.#options.state.read(memoryId);
     if (!this.#owned(record) || record.status !== "active") return "gone";
     if (record.contentRef !== `memory-content:chat:${hash(key)}`) return "changed";
-    const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());
-    await this.#options.memory.trash(memoryId, generation);
-    return (await this.#options.state.read(memoryId))?.status === "trashed" ? "undone" : "changed";
+    return {
+      apply: async () => {
+        const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());
+        await this.#options.memory.trash(memoryId, generation);
+        return (await this.#options.state.read(memoryId))?.status === "trashed"
+          ? "undone"
+          : "changed";
+      },
+    };
   }
 
-  async undoUpdate(key: string, number: number): Promise<ActionUndoResult> {
+  async planUndoUpdate(key: string, number: number): Promise<ActionUndoPlan> {
     const memoryId = await this.#options.state.byNumber({ ...this.#scope(), number });
     const record = memoryId ? await this.#options.state.read(memoryId) : undefined;
     if (!this.#owned(record) || record.status !== "active") return "gone";
@@ -674,31 +680,41 @@ export class ProductionMemoryWriter {
       ...this.#scope(),
       memoryIds: [record.id],
     });
-    const at = history.findLastIndex(({ contentRef }) => contentRef === written);
+    const at = history.findIndex(({ contentRef }) => contentRef === written);
     const before = at > 0 ? history[at - 1] : undefined;
     if (!before) return "gone";
-    const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());
-    await this.#options.memory.restoreVersion({
-      memoryId: record.id,
-      expectedRevision: record.revision,
-      contentRef: before.contentRef,
-      stance: before.stance,
-      generationId: generation,
-    });
-    return (await this.#options.state.read(record.id))?.contentRef === before.contentRef
-      ? "undone"
-      : "changed";
+    return {
+      apply: async () => {
+        const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());
+        await this.#options.memory.restoreVersion({
+          memoryId: record.id,
+          expectedRevision: record.revision,
+          contentRef: before.contentRef,
+          stance: before.stance,
+          generationId: generation,
+        });
+        return (await this.#options.state.read(record.id))?.contentRef === before.contentRef
+          ? "undone"
+          : "changed";
+      },
+    };
   }
 
-  async undoForget(number: number): Promise<ActionUndoResult> {
+  async planUndoForget(number: number): Promise<ActionUndoPlan> {
     const memoryId = await this.#options.state.byNumber({ ...this.#scope(), number });
     const record = memoryId ? await this.#options.state.read(memoryId) : undefined;
     if (!this.#owned(record) || (record.status !== "trashed" && record.status !== "active"))
       return "gone";
     if (record.status !== "trashed") return "changed";
-    const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());
-    await this.#options.memory.recover(record.id, generation);
-    return (await this.#options.state.read(record.id))?.status === "active" ? "undone" : "changed";
+    return {
+      apply: async () => {
+        const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());
+        await this.#options.memory.recover(record.id, generation);
+        return (await this.#options.state.read(record.id))?.status === "active"
+          ? "undone"
+          : "changed";
+      },
+    };
   }
 
   #owned(record: ProductMemoryRecord | undefined): record is ProductMemoryRecord {

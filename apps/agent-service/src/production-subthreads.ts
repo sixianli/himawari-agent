@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type {
   ActionLedgerEntry,
   ActionLedgerStorePort,
-  ActionUndoResult,
+  ActionUndoPlan,
   AuthorizationStorePort,
   CancelCoordinatedRunInput,
   ClockPort,
@@ -718,7 +718,12 @@ export class ProductionSubthreads {
 
   get conditions(): Pick<
     ProductionConditionTasks,
-    "list" | "stopByOwner" | "undoCreate" | "undoUpdate" | "undoCancel" | "describeAction"
+    | "list"
+    | "stopByOwner"
+    | "planUndoCreate"
+    | "planUndoUpdate"
+    | "planUndoCancel"
+    | "describeAction"
   > {
     return this.#conditions;
   }
@@ -2389,13 +2394,16 @@ export class ProductionSubthreads {
     };
   }
 
-  async undoSchedule(runId: string, toolCallId: string): Promise<ActionUndoResult> {
+  async planUndoSchedule(runId: string, toolCallId: string): Promise<ActionUndoPlan> {
     const timer = await this.#options.store.readTimer({
       ...this.#scope,
       id: `timer:${digest([runId, toolCallId])}`,
     });
     if (!timer || (timer.status !== "active" && timer.status !== "paused")) return "gone";
-    return (await this.cancelTimer(timer.id))?.status === "cancelled" ? "undone" : "changed";
+    return {
+      apply: async () =>
+        (await this.cancelTimer(timer.id))?.status === "cancelled" ? "undone" : "changed",
+    };
   }
 
   async restoreTimer(id: string): Promise<SubthreadTimerRecord | undefined> {
