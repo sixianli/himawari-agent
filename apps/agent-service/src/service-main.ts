@@ -869,7 +869,14 @@ export async function startTenantRuntime(
 ): Promise<TenantRuntimeHandle> {
   const { output, errorOutput, sources, magpieModels, configuration } = input;
   const dependencies = input.dependencies ?? {};
-  const lifecycle = new ProductionServiceLifecycle();
+  const lifecycle = new ProductionServiceLifecycle({
+    onStuck: (step) =>
+      writeServiceDiagnostic(errorOutput, {
+        component: "agent-service",
+        event: "service.stop_step_stuck",
+        ...step,
+      }),
+  });
   let repository: SqliteProductStateRepository | undefined;
   let authorityLifecycle: ReturnType<typeof createProductionAuthorityLifecycle> | undefined;
   let worker: AgentServiceExecutionClient | undefined;
@@ -1052,7 +1059,6 @@ export async function startTenantRuntime(
         });
     },
     stopAccepting: () => {
-      health?.setAuthorityActive(false);
       runs?.dispatcher.stopAccepting();
       runs?.memoryBackgroundStatus?.close();
       void runs?.memoryBackground?.stop().catch(() => undefined);
@@ -1103,14 +1109,18 @@ export async function startTenantRuntime(
   });
   lifecycle.register({
     name: "http",
-    stopAccepting: async () => {
-      health?.setAuthorityActive(false);
+    stopAccepting: () => {
       httpClosing = http?.close();
       void httpClosing?.catch(() => undefined);
     },
-    close: async () => {
-      await (httpClosing ?? http?.close());
+    drain: async () => {
+      try {
+        await httpClosing;
+      } finally {
+        health?.setAuthorityActive(false);
+      }
     },
+    close: () => undefined,
   });
   try {
     const webEnabled =
