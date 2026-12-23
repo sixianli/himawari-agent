@@ -350,6 +350,9 @@ export interface InboxConfiguration {
   readonly idleSeconds?: number;
   readonly runTimeoutMinutes?: number;
   readonly eventsPerRun?: number;
+  readonly ownerWaitSeconds?: number;
+  readonly reminderWaitSeconds?: number;
+  readonly eventWaitSeconds?: number;
   readonly subthreadLayers?: number;
   readonly subthreadTreeBudgetDollars?: number;
 }
@@ -379,6 +382,9 @@ export const INBOX_SETTING_DEFINITIONS = Object.freeze([
   },
   { key: "idleSeconds", unit: "seconds", minimum: 5, maximum: 86400, defaultValue: 60 },
   { key: "runTimeoutMinutes", unit: "minutes", minimum: 1, maximum: 120, defaultValue: 10 },
+  { key: "ownerWaitSeconds", unit: "seconds", minimum: 1, maximum: 60, defaultValue: 3 },
+  { key: "reminderWaitSeconds", unit: "seconds", minimum: 1, maximum: 60, defaultValue: 3 },
+  { key: "eventWaitSeconds", unit: "seconds", minimum: 1, maximum: 3600, defaultValue: 60 },
   { key: "subthreadLayers", unit: "layers", minimum: 2, maximum: 10, defaultValue: 3 },
   {
     key: "subthreadTreeBudgetDollars",
@@ -409,6 +415,9 @@ export const INBOX_LOOP_DEFAULTS = Object.freeze({
   eventsPerRun: inboxSettingDefinition("eventsPerRun").defaultValue,
   firstRetrySeconds: inboxSettingDefinition("firstRetrySeconds").defaultValue,
   longestRetryMinutes: inboxSettingDefinition("longestRetryMinutes").defaultValue,
+  ownerWaitSeconds: inboxSettingDefinition("ownerWaitSeconds").defaultValue,
+  reminderWaitSeconds: inboxSettingDefinition("reminderWaitSeconds").defaultValue,
+  eventWaitSeconds: inboxSettingDefinition("eventWaitSeconds").defaultValue,
 });
 
 export interface ToolRefusalConfiguration {

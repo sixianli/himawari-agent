@@ -683,7 +683,12 @@ export function createProductionRunComposition(options: ProductionRunComposition
     cacheKeepalive: {
       turnStarted: (request) => cacheKeepalive.turnStarted(request),
       keptWarmUntil: (request) => cacheKeepalive.keptWarmUntil(request),
-      remember: (request, snapshot): Promise<void> => cacheKeepalive.remember(request, snapshot),
+      remember: async (request, snapshot): Promise<void> => {
+        const { ownerId, agentId, runId } = request;
+        const threads = repository.threadRepository();
+        const aside = await threads.listSetAside({ ownerId, agentId, runIds: [runId] });
+        if (aside.length === 0) await cacheKeepalive.remember(request, snapshot);
+      },
       onFailure: cacheKeepaliveFailure,
     },
     ...(options.onCompactionSummaryRequest
@@ -1154,7 +1159,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
     clock,
     executionLeaseDurationMs: 30_000,
     maximumRunsPerPump: configuration.concurrency.totalRuns,
-    ...(options.projects ? { projectLinesHaveOwnRoom: true } : {}),
     onCapacityFreed: () => {
       loopRef?.wakeup();
     },
