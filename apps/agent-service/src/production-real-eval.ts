@@ -593,12 +593,11 @@ export function createProductionRealEval(deps: ProductionRealEvalDependencies): 
     },
     decisions: async () => {
       const end = deps.now();
-      const rows = await deps.ledger.readCalibrationRows({
+      return deps.ledger.readCalibrationRows({
         ...scope,
         start: new Date(Date.parse(end) - DECISION_EVAL_WINDOW_MS).toISOString(),
         end,
       });
-      return rows.decisions;
     },
     profile: async () => {
       const texts = new Map<string, string>();

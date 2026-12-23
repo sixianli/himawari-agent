@@ -51,7 +51,7 @@ for name, (root, scope) in owned.items():
 scripts = {str(path.relative_to(packet)): path.read_text(errors='replace') for path in packet.rglob('*') if path.is_file() and path.suffix in {'.py', '.mjs', '.sh', '.sql'} and 'fixtures' not in path.parts and 'materials' not in path.parts}
 step_names = set(re.findall(r'\b(S[0-9]+_[A-Z0-9_]+)\b', '\n'.join(scripts.values())))
 templated_results = {step.lower() + '-result.json' for step in step_names} if any('-result.json`' in text for text in scripts.values()) else set()
-for reader in ['systemd/S7-switch-start-readback.py', 'systemd/S7-startup-readback.mjs']:
+for reader in ['systemd/S7-handover.py', 'systemd/S7-startup-readback.mjs']:
     text = scripts.get(reader)
     if text is None:
         problems.append(f'EVIDENCE_READER_MISSING {reader}')
