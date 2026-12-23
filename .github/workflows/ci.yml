@@ -394,12 +394,13 @@ jobs:
       - tests
       - tooling
       - security
-    timeout-minutes: 15
+    timeout-minutes: 80
     permissions:
       contents: read
       pull-requests: read
       actions: read
     env:
+      GITHUB_LIMIT_WAIT_MINUTES: 61
       CI_NODE: 22.22.3
       CI_MATRIX: default
       CI_BASE: ${{ inputs.base_sha || '' }}
