@@ -1,12 +1,16 @@
 import { execFile } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, open, rm, stat } from "node:fs/promises";
-import { createServer, type Server } from "node:http";
+import { createServer, request as httpRequest, type Server } from "node:http";
 import type { AddressInfo, createServer as createTcpServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { ModelEgress } from "@himawari-agent/application";
+import {
+  type GatewayAuthenticationContext,
+  ModelEgress,
+  type ProjectLineRecord,
+} from "@himawari-agent/application";
 import {
   computerNames,
   computerOwnerKey,
@@ -27,6 +31,7 @@ import {
   ProjectPi,
   type ProjectPiSettings,
 } from "../../apps/agent-service/src/production-project-pi.ts";
+import { ProductionProjectProgram } from "../../apps/agent-service/src/production-project-program.ts";
 import { REPORT_WORDING } from "../../apps/agent-service/src/production-projects.ts";
 import {
   type AcceptanceReport,
@@ -452,6 +457,75 @@ projectDescribe("项目电脑（真实 Docker）", () => {
     expect(outside?.text).toContain("Example Domain");
     expect((await shell(first, "cat /run/himawari/work/pi.pid")).stdout).toBe(before.stdout);
     expect((await shell(first, 'cat "$HOME/work/index.html"')).stdout).toContain("NOT-COMMITTED");
+  }, 300_000);
+
+  it("正向：在 App 里打开跑着的程序，只听本机的也看得到，电脑管理重启换版本后还看得到；反向：别的线打不开它，没在听的端口打不开", async () => {
+    const program = new ProductionProjectProgram({
+      ownerId,
+      projects: {
+        lineOf: async (threadId) =>
+          ({
+            threadId,
+            projectId: first.project,
+            checksThreadId: null,
+          }) as unknown as ProjectLineRecord,
+        doing: () => undefined,
+      },
+      computers: { exec: (input) => client.exec(input), door: (input) => client.door(input) },
+      now: () => clock,
+    });
+    const authentication = { ownerId } as unknown as GatewayAuthenticationContext;
+    const at = (line: ProjectLine) => ({ authentication, threadId: line.line });
+    await shell(
+      first,
+      `mkdir -p "$HOME/work/.claude" && cd "$HOME/work" && echo OPEN-ME > hello.txt && echo '${JSON.stringify(
+        {
+          version: "0.0.1",
+          configurations: [
+            {
+              name: "web",
+              runtimeExecutable: "python3",
+              runtimeArgs: ["-m", "http.server", "8231", "--bind", "127.0.0.1"],
+              port: 8231,
+            },
+          ],
+        },
+      )}' > .claude/launch.json`,
+    );
+    expect(await program.look(at(first))).toMatchObject({ programs: [{ state: "stopped" }] });
+    expect(await program.open(at(first))).toMatchObject({
+      state: "known",
+      programs: [{ name: "web", url: "http://localhost:8231", state: "ready" }],
+    });
+    const visit = async () => {
+      const socket = await program.connect({ ...at(first), port: 8231 });
+      return new Promise<string>((resolve, reject) => {
+        const outgoing = httpRequest(
+          { path: "/hello.txt", createConnection: () => socket as never },
+          (response) => {
+            let body = "";
+            response.on("data", (data) => {
+              body += data;
+            });
+            response.once("end", () => resolve(body.trim()));
+          },
+        );
+        outgoing.once("error", reject);
+        outgoing.once("socket", (used) => used.resume());
+        outgoing.end();
+      });
+    };
+    expect(await visit()).toBe("OPEN-ME");
+    await stopServing();
+    await start();
+    expect(await visit()).toBe("OPEN-ME");
+    await expect(program.connect({ ...at(first), port: 8232 })).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    await shell(second, "true");
+    await expect(program.connect({ ...at(second), port: 8231 })).rejects.toMatchObject({
+      statusCode: 409,
+    });
   }, 300_000);
 
   it("反向：连不到生产机自己的服务、内网地址、云主机的元数据和别的线", async () => {

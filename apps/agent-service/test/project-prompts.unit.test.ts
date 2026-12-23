@@ -1,5 +1,7 @@
 import * as catalog from "@himawari-agent/prompt-catalog";
 import {
+  PROJECT_CHECK_INSTRUCTIONS,
+  PROJECT_PI_INSTRUCTIONS,
   type PromptEntry,
   promptCatalogEntries,
   TOOL_RESULT_SUBTHREAD_REJECTED,
@@ -24,6 +26,21 @@ describe("做项目和验收的提示词", () => {
     expect(written.map(({ id }) => id).filter((id) => !listed.has(id))).toEqual([]);
     const trusted = new Set(TRUSTED_PROMPT_TEXTS);
     expect(trustedPromptTexts(written).filter((text) => !trusted.has(text))).toEqual([]);
+  });
+
+  it("[ADR-0366] 做的人知道启动方式写在哪、要写哪几项，验的人照同一个文件启动", () => {
+    for (const word of [
+      ".claude/launch.json",
+      "version",
+      "configurations",
+      "name",
+      "runtimeExecutable",
+      "runtimeArgs",
+      "port",
+      "cwd",
+    ])
+      expect(PROJECT_PI_INSTRUCTIONS.text).toContain(word);
+    expect(PROJECT_CHECK_INSTRUCTIONS.text).toContain(".claude/launch.json");
   });
 
   it("[ADR-0366] 用子线程工具去碰一个项目，退回的话告诉模型该换哪个工具", () => {

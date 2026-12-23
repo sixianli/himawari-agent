@@ -7,6 +7,9 @@
   "judge": "program-and-model",
   "questions": ["test/fixtures/long-task-eval/questions.json"],
   "watch": [
+    "test/fixtures/tool-loading.ts",
+    "test/fixtures/tool-loading/**",
+    "scripts/evals/eval-model.ts",
     "apps/agent-service/src/production-subthreads.ts",
     "packages/prompt-catalog/src/subthreads.ts",
     "scripts/evals/long-task-live.eval.ts",

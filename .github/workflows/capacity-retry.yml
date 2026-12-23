@@ -1,7 +1,7 @@
 name: Capacity retry
 on:
   workflow_run:
-    workflows: [Apple, Apple screens, Mac release, Main iPhone suite, Send bench, TestFlight]
+    workflows: [Apple, Apple screens, Mac release, Send bench, TestFlight]
     types: [completed]
   schedule:
     - cron: "*/20 * * * *"
@@ -29,3 +29,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci/capacity-retry.mjs
+      - name: 占 Mac 的刚跑完一个，没有人在等了就让整套 iPhone 测试接着跑下一份
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/main-iphone-turns.mjs continue

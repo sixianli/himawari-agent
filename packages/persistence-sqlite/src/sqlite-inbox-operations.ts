@@ -258,6 +258,9 @@ export class SqliteInboxOperations {
                WHERE busy.owner_id = queued.owner_id AND busy.agent_id = queued.agent_id
                  AND busy.status = 'running' AND busy.thread_id IS queued.thread_id
                  AND (busy.run_id IS NULL OR queued.from_owner = 1 OR queued.thread_id IS NULL)
+                 AND NOT EXISTS (
+                   SELECT 1 FROM run_set_asides AS aside WHERE aside.run_id = busy.run_id
+                 )
              )${skipped}
            ORDER BY queued.run_id IS NULL, queued.priority, queued.created_at, queued.rowid
            LIMIT 1`,

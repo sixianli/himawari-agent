@@ -2,6 +2,7 @@ import type { AgentId, DeploymentId, OwnerId } from "@himawari-agent/domain";
 import type { ApplePushConfiguration } from "./apple-push.js";
 import type { DeviceConfiguration } from "./device-limits.js";
 import type { ModelProviderRouting } from "./intelligence.js";
+import type { JudgmentsConfiguration } from "./judgment.js";
 import type { PerceptionConfiguration } from "./perception.js";
 import type { WebProviderId } from "./web-providers.js";
 
@@ -297,46 +298,37 @@ export interface ReviewPrereviewConfiguration {
 }
 
 export interface ImportDuplicateTuning {
-  readonly yesAtLeastPermille: number;
-  readonly noAtMostPermille: number;
   readonly existingPerRequest: number;
   readonly existingCharactersPerRequest: number;
   readonly candidatesPerRequest: number;
   readonly maximumExistingMemories: number;
   readonly maximumRequests: number;
   readonly dailyMaximumRequests: number;
-  readonly requestTimeoutMs: number;
 }
 
-export interface ImportDuplicateConfiguration extends ImportDuplicateTuning {
-  readonly model: string;
-  readonly secretRef: string;
+export interface ImportDuplicateSettings extends ImportDuplicateTuning {
+  readonly minConfidence: number;
 }
 
-export const IMPORT_DUPLICATE_DEFAULTS: ImportDuplicateTuning = Object.freeze({
-  yesAtLeastPermille: 700,
-  noAtMostPermille: 300,
+export const IMPORT_DUPLICATE_DEFAULTS: ImportDuplicateSettings = Object.freeze({
+  minConfidence: 700,
   existingPerRequest: 200,
   existingCharactersPerRequest: 30_000,
   candidatesPerRequest: 20,
   maximumExistingMemories: 1_000,
   maximumRequests: 150,
   dailyMaximumRequests: 1_500,
-  requestTimeoutMs: 15_000,
 });
 
 export const IMPORT_DUPLICATE_RANGES: Readonly<
   Record<keyof ImportDuplicateTuning, readonly [number, number]>
 > = Object.freeze({
-  yesAtLeastPermille: [500, 1000],
-  noAtMostPermille: [0, 500],
   existingPerRequest: [10, 500],
   existingCharactersPerRequest: [2_000, 100_000],
   candidatesPerRequest: [1, 50],
   maximumExistingMemories: [0, 5_000],
   maximumRequests: [1, 1_000],
   dailyMaximumRequests: [1, 100_000],
-  requestTimeoutMs: [1_000, 60_000],
 });
 
 export const REAL_EVAL_MODES = ["off", "once", "weekly"] as const;
@@ -360,6 +352,9 @@ export interface InboxConfiguration {
   readonly idleSeconds?: number;
   readonly runTimeoutMinutes?: number;
   readonly eventsPerRun?: number;
+  readonly ownerWaitSeconds?: number;
+  readonly reminderWaitSeconds?: number;
+  readonly eventWaitSeconds?: number;
   readonly subthreadLayers?: number;
   readonly subthreadTreeBudgetDollars?: number;
 }
@@ -389,6 +384,9 @@ export const INBOX_SETTING_DEFINITIONS = Object.freeze([
   },
   { key: "idleSeconds", unit: "seconds", minimum: 5, maximum: 86400, defaultValue: 60 },
   { key: "runTimeoutMinutes", unit: "minutes", minimum: 1, maximum: 120, defaultValue: 10 },
+  { key: "ownerWaitSeconds", unit: "seconds", minimum: 1, maximum: 60, defaultValue: 3 },
+  { key: "reminderWaitSeconds", unit: "seconds", minimum: 1, maximum: 60, defaultValue: 3 },
+  { key: "eventWaitSeconds", unit: "seconds", minimum: 1, maximum: 3600, defaultValue: 60 },
   { key: "subthreadLayers", unit: "layers", minimum: 2, maximum: 10, defaultValue: 3 },
   {
     key: "subthreadTreeBudgetDollars",
@@ -419,6 +417,9 @@ export const INBOX_LOOP_DEFAULTS = Object.freeze({
   eventsPerRun: inboxSettingDefinition("eventsPerRun").defaultValue,
   firstRetrySeconds: inboxSettingDefinition("firstRetrySeconds").defaultValue,
   longestRetryMinutes: inboxSettingDefinition("longestRetryMinutes").defaultValue,
+  ownerWaitSeconds: inboxSettingDefinition("ownerWaitSeconds").defaultValue,
+  reminderWaitSeconds: inboxSettingDefinition("reminderWaitSeconds").defaultValue,
+  eventWaitSeconds: inboxSettingDefinition("eventWaitSeconds").defaultValue,
 });
 
 export interface ToolRefusalConfiguration {
@@ -430,14 +431,6 @@ export const DEFAULT_TOOL_REFUSALS: ToolRefusalConfiguration = Object.freeze({
   consecutive: 3,
   total: 20,
 });
-
-export interface OwnerIntentCheckConfiguration {
-  readonly enabled: boolean;
-  readonly minConfidence: number;
-  readonly timeoutMs: number;
-  readonly model: string;
-  readonly secretRef: string;
-}
 
 export interface UserComputersConfiguration {
   readonly socketPath: string;
@@ -452,6 +445,9 @@ export interface BrowserConfiguration {
   readonly navigationTimeoutMs: number;
   readonly actionTimeoutMs: number;
   readonly settleMs: number;
+  readonly slowAfterMs: number;
+  readonly reopenAfterMs: number;
+  readonly giveUpAfterMs: number;
   readonly handOver: BrowserHandOverConfiguration;
 }
 
@@ -467,9 +463,9 @@ export interface RunPolicyConfiguration {
   readonly inbox?: InboxConfiguration;
   readonly approvalBodyPreviewCharacters?: number;
   readonly toolRefusals?: ToolRefusalConfiguration;
-  readonly ownerIntentCheck?: OwnerIntentCheckConfiguration;
+  readonly judgments?: JudgmentsConfiguration;
   readonly realEval?: RealEvalConfiguration;
-  readonly importDuplicates?: ImportDuplicateConfiguration;
+  readonly importDuplicates?: ImportDuplicateTuning;
   readonly applePush?: ApplePushConfiguration;
   readonly device?: DeviceConfiguration;
   readonly homeFeed?: HomeFeedConfiguration;
