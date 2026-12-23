@@ -26,6 +26,7 @@ import {
   type IdGeneratorPort,
   localizeUtcInstants,
   MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
+  type OutgoingContent,
   type PayloadProtectorPort,
   type PayloadStorePort,
   type PermissionDecision,
@@ -41,6 +42,7 @@ import {
   type RuntimeToolInvocation,
   type RuntimeToolPort,
   type RuntimeToolSettledResult,
+  type RuntimeWebHistory,
   runArtifactKey,
   runCarriedAuthorities,
   runtimeToolAuthorizationResult,
@@ -48,6 +50,7 @@ import {
   storedRunArtifactKey,
   type ToolActionRegistry,
   type ToolActionRow,
+  type ToolPlaceMark,
   WEB_FETCH_MAXIMUM_OFFSET,
   type WorkerDelegationAdmissionServiceOptions,
   WorkerDelegationService,
@@ -77,6 +80,8 @@ import {
   TOOL_RESULT_MEMORY_WRITE_REJECTED,
   TOOL_RESULT_MEMORY_WRITE_UNAVAILABLE,
   TOOL_RESULT_OFFER_OPTIONS_REJECTED,
+  TOOL_RESULT_OUTBOUND_CONTENT_RETURNED,
+  TOOL_RESULT_OUTBOUND_SECRET,
   TOOL_RESULT_RECALL_INPUT_INVALID,
   TOOL_RESULT_RECALL_UNAVAILABLE,
   TOOL_RESULT_RECORD_PROPOSAL_OUTCOME_REJECTED,
@@ -103,7 +108,9 @@ import {
   RECALLED_EXTERNAL_CONVERSATION_ORIGIN,
   RECALLED_EXTERNAL_RECORD_ORIGIN,
 } from "./context-external-content.js";
+import type { OutboundContentGate, OutboundVerdict } from "./outbound-content-gate.js";
 import {
+  CARD_WANTED_REASON,
   OWNER_WITHDREW_REASON,
   type OwnerScopeAuthorization,
   type OwnerScopeIntentExtras,
@@ -122,6 +129,7 @@ import {
 } from "./production-background-commands.js";
 import { BrowserFileError, type ProductionBrowserFiles } from "./production-browser-files.js";
 import {
+  BROWSER_CARD_STEP,
   BROWSER_SITE_TARGET,
   type BrowserStep,
   BrowserToolError,
@@ -270,9 +278,11 @@ import {
   threadTaskDescriptors,
 } from "./production-thread-tasks.js";
 import {
+  browserCardRow,
   browserHandOverRow,
   browserStepRow,
   productionToolActionRegistry,
+  WEB_SEND_CAPABILITY_REF,
 } from "./production-tool-actions.js";
 import {
   type ProductionVaultTools,
@@ -370,6 +380,27 @@ class OwnerScopeStop extends Error {
     this.result = result;
   }
 }
+interface OutboundCheckRecord {
+  readonly toolCallId: string;
+  readonly verdict: OutboundVerdict;
+}
+
+function outboundRefusal(verdict: "carries" | "secret"): RuntimeToolSettledResult {
+  const [errorCode, note] =
+    verdict === "secret"
+      ? ["OUTBOUND_SECRET_NOT_SENT", TOOL_RESULT_OUTBOUND_SECRET.text]
+      : ["OUTBOUND_CONTENT_RETURNED", TOOL_RESULT_OUTBOUND_CONTENT_RETURNED.text];
+  return {
+    dispatchState: "not_sent",
+    outcome: "failed",
+    resultRef: null,
+    errorCode,
+    externalActionId: null,
+    modelContent: JSON.stringify({ error: errorCode, note }),
+    refused: true,
+  };
+}
+
 const EVENT_POLL_MS = 50;
 const AUTHORITY_STOP_WAIT_MS = 30_000;
 const unknownResult = (): RuntimeToolSettledResult => ({
@@ -742,7 +773,9 @@ export interface ProductionRuntimeToolsOptions {
   readonly vault?: Pick<ProductionVaultTools, "run">;
   readonly apps?: Pick<ProductionAppTools, "run">;
   readonly browser?: Pick<ProductionBrowserTools, "run">;
+  readonly outboundContent: Pick<OutboundContentGate, "judge" | "display" | "carriesSecret">;
   readonly browserFiles?: Pick<ProductionBrowserFiles, "save" | "read">;
+  readonly markToolPlace?: (mark: ToolPlaceMark) => Promise<void>;
   readonly settings?: Pick<ProductionSettingsTools, "run">;
   readonly skills?: Pick<ProductionSkillTools, "run">;
   readonly runSessionId?: (runId: RuntimeRequest["runId"]) => Promise<string | undefined>;
@@ -886,6 +919,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.publicSearch)
       descriptors.push({
         name: "web_search",
+        showsWebPages: true,
         ...(this.#options.fileRead?.hostWeb ? { executionMode: "parallel" as const } : {}),
         capabilityRef: `${this.#options.publicSearch.capabilityRef}.web_search`,
         capabilityHandleRef: null,
@@ -903,6 +937,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.publicFetch)
       descriptors.push({
         name: "web_fetch",
+        showsWebPages: true,
         ...(this.#options.fileRead?.hostWeb ? { executionMode: "parallel" as const } : {}),
         capabilityRef: `${this.#options.publicFetch.capabilityRef}.web_fetch`,
         capabilityHandleRef: null,
@@ -1132,6 +1167,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         gate: OwnerScopeGate,
         gateFor?: (row: ToolActionRow) => OwnerScopeGate,
         signal?: AbortSignal,
+        webHistory?: RuntimeWebHistory,
       ) => Promise<RuntimeToolExecutionResult>)
     | undefined {
     if (row.executor !== "owner_scoped") return undefined;
@@ -1176,12 +1212,14 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (row.targetType === "owner-app" && this.#options.apps)
       return (invocation, gate) => this.#app(invocation, gate);
     if (row.targetType === "owner-browser" && this.#options.browser)
-      return (invocation, _gate, gateFor, signal) =>
+      return (invocation, _gate, gateFor, signal, webHistory) =>
         this.#browser(
           invocation,
           (step) => gateFor?.(browserStepRow(row, step)),
           gateFor?.(browserHandOverRow(row)),
+          (isPublic) => gateFor?.(browserCardRow(row, isPublic)),
           signal,
+          webHistory,
         );
     if (row.targetType === "owner-settings" && this.#options.settings)
       return (invocation, _gate, gateFor) => this.#settings(invocation, row, gateFor);
@@ -1335,7 +1373,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     invocation: RuntimeToolInvocation,
     gateForStep: (step: BrowserStep | undefined) => OwnerScopeGate,
     handOverGate: OwnerScopeGate,
+    cardGate: (isPublic: boolean) => OwnerScopeGate,
     signal?: AbortSignal,
+    webHistory?: RuntimeWebHistory,
   ): Promise<RuntimeToolExecutionResult> {
     const browser = this.#options.browser;
     return this.#ownerScoped(
@@ -1345,6 +1385,22 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       browser
         ? async (call) =>
             browser.run(call, {
+              sendOut: (outgoing) => this.#sendOut(call, outgoing, webHistory, signal),
+              refuseSecrets: async (outgoing) => {
+                if (this.#options.outboundContent.carriesSecret(outgoing))
+                  throw new OwnerScopeStop(outboundRefusal("secret"));
+              },
+              approveCard: async (site, isPublic, display) => {
+                const chosen = cardGate(isPublic);
+                if (!chosen) reject();
+                const stopped = await chosen({
+                  alwaysAsk: true,
+                  step: BROWSER_CARD_STEP,
+                  targets: [{ type: BROWSER_SITE_TARGET, ref: site }],
+                  display,
+                });
+                if (stopped) throw new OwnerScopeStop(stopped);
+              },
               authorizeSites: async (sites, display, step) => {
                 const chosen = gateForStep(step);
                 if (!chosen) reject();
@@ -1353,7 +1409,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                   display,
                   ...(step ? { intentParameters: step.parameters } : {}),
                 });
+                if (stopped?.errorCode === CARD_WANTED_REASON) return "card_wanted";
                 if (stopped) throw new OwnerScopeStop(stopped);
+                return undefined;
               },
               handOver: async (handOver, display) => {
                 if (!handOverGate) reject();
@@ -1364,6 +1422,13 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
               },
               markExternalContent: async () => {
                 await this.#options.externalContent?.mark(call.runId, BROWSER_EXTERNAL_ORIGIN);
+              },
+              markPlace: async (place) => {
+                await this.#options.markToolPlace?.({
+                  runId: call.runId,
+                  toolCallId: call.toolCallId,
+                  place,
+                });
               },
               saveDownload: async (download) => {
                 const key = digest([call.runId, call.toolCallId]);
@@ -2473,6 +2538,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         this.#ownerScopeGate(invocation, row, signal),
         (tierRow) => this.#ownerScopeGate(invocation, tierRow, signal),
         signal,
+        options.webHistory,
       );
     }
     if (this.#background && this.#codingTool(invocation) === "bash") {
@@ -2489,7 +2555,105 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         async () => (await this.#queuedPhase(command, key, "bash"))?.status === "queued",
       );
     }
+    if (this.#codingTool(invocation) === "web_fetch") {
+      const stopped = await this.#webAddressStop(invocation, options.webHistory, signal);
+      if (stopped) return stopped;
+    }
     return this.#executeCanonical(invocation, signal);
+  }
+
+  async #webAddressStop(
+    invocation: RuntimeToolInvocation,
+    webHistory: RuntimeWebHistory | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<RuntimeToolExecutionResult | undefined> {
+    await this.#options.assertRunActive(invocation.runId);
+    if (!this.#exposed.has(invocation.runId)) reject();
+    const url = invocation.arguments["url"];
+    if (typeof url !== "string" || !URL.canParse(url)) return undefined;
+    try {
+      await this.#sendOut(
+        invocation,
+        { kind: "web_address", to: new URL(url).hostname, content: url },
+        webHistory,
+        signal,
+      );
+      return undefined;
+    } catch (error) {
+      if (error instanceof OwnerScopeStop) return error.result;
+      throw error;
+    }
+  }
+
+  async #sendOut(
+    invocation: RuntimeToolInvocation,
+    outgoing: OutgoingContent,
+    webHistory: RuntimeWebHistory | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<{ readonly approved: boolean }> {
+    const gate = this.#options.outboundContent;
+    const key = runArtifactKey(
+      "outbound-content-check",
+      digest([invocation.runId, outgoing.kind, outgoing.to, outgoing.content]),
+    );
+    const checked =
+      (await this.#outboundCheck(invocation, key)) ??
+      (await this.#recordOutboundCheck(
+        invocation,
+        key,
+        await gate.judge({
+          runId: invocation.runId,
+          outgoing,
+          ...(webHistory ? { webHistory } : {}),
+          ...(signal ? { signal } : {}),
+        }),
+      ));
+    if (checked.verdict === "clear") return { approved: false };
+    if (checked.verdict === "secret" || checked.toolCallId === invocation.toolCallId)
+      throw new OwnerScopeStop(outboundRefusal(checked.verdict));
+    const row = this.#registry.forCapability(WEB_SEND_CAPABILITY_REF);
+    const ask = row
+      ? this.#ownerScopeGate({ ...invocation, capabilityRef: WEB_SEND_CAPABILITY_REF }, row, signal)
+      : undefined;
+    if (!ask) reject();
+    const stopped = await ask({
+      alwaysAsk: true,
+      step: `outbound:${outgoing.kind}`,
+      targets: [{ type: "web-site", ref: outgoing.to }],
+      display: () => gate.display(outgoing),
+    });
+    if (stopped) throw new OwnerScopeStop(stopped);
+    return { approved: true };
+  }
+
+  async #outboundCheck(
+    invocation: RuntimeToolInvocation,
+    operationKey: RunArtifactKey,
+  ): Promise<OutboundCheckRecord | undefined> {
+    const saved = await this.#options.artifacts.lookup({
+      runId: invocation.runId,
+      purpose: "trace",
+      operationKey,
+    });
+    return saved
+      ? ((await this.#readJson(saved.payloadRef)) as unknown as OutboundCheckRecord)
+      : undefined;
+  }
+
+  async #recordOutboundCheck(
+    invocation: RuntimeToolInvocation,
+    key: RunArtifactKey,
+    verdict: OutboundVerdict,
+  ): Promise<OutboundCheckRecord> {
+    const record: OutboundCheckRecord = { toolCallId: invocation.toolCallId, verdict };
+    try {
+      await this.#writeJson(invocation, key, record);
+    } catch (error) {
+      const earlier = await this.#outboundCheck(invocation, key);
+      if (!earlier) throw error;
+      return earlier.verdict === verdict ? record : earlier;
+    }
+    return (await this.#outboundCheck(invocation, key)) ?? record;
   }
 
   async #commandDeadline(
