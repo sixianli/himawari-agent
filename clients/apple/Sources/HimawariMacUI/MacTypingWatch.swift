@@ -5,6 +5,7 @@ import CoreGraphics
 @MainActor
 final class MacTypingWatch {
     static let simulatedKeyCode: CGKeyCode = 0
+    static let simulatedLetter = "a"
     static let pauseBetweenKeys = Duration.milliseconds(60)
 
     private(set) var arrived = 0
@@ -12,13 +13,22 @@ final class MacTypingWatch {
     private(set) var sent = 0
     private(set) var losses: [MacSoftwareTrialReport.FocusLoss] = []
     private(set) var pointerMovedAlone = false
-    var during = ""
+    private(set) var windowChanges: [String] = []
+    var during = "" {
+        didSet { note(during) }
+    }
+    var lost: [MacSoftwareTrialReport.LostKey] { sentKeys.filter { !arrivedNumbers.contains($0.number) } }
 
     private var keysBefore: UInt32 = 0
     private var mouseBefore: UInt32 = 0
     private var pointerBefore = NSPoint.zero
     private var monitor: Any?
     private var activation: NSObjectProtocol?
+    private var sentKeys: [MacSoftwareTrialReport.LostKey] = []
+    private var arrivedNumbers: Set<Int> = []
+    private var windowObservers: [NSObjectProtocol] = []
+    private let clock = ContinuousClock()
+    private let created = ContinuousClock().now
     private var typist: Task<Void, Never>?
 
     var pressed: Int { Int(Self.keys() &- keysBefore) }
@@ -29,8 +39,14 @@ final class MacTypingWatch {
         pointerBefore = NSEvent.mouseLocation
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             self?.arrived += 1
+            if let number = event.cgEvent?.getIntegerValueField(.eventSourceUserData), number > 0 { self?.arrivedNumbers.insert(Int(number)) }
             if event.isARepeat { self?.repeats += 1 }
             return event
+        }
+        windowObservers = [NSWindow.didResignKeyNotification, NSWindow.didBecomeKeyNotification, NSApplication.didResignActiveNotification, NSApplication.didBecomeActiveNotification].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.note(name.rawValue) }
+            }
         }
         activation = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
@@ -65,6 +81,7 @@ final class MacTypingWatch {
         try? await Task.sleep(for: .seconds(1))
         if let monitor { NSEvent.removeMonitor(monitor) }
         if let activation { NSWorkspace.shared.notificationCenter.removeObserver(activation) }
+        for observer in windowObservers { NotificationCenter.default.removeObserver(observer) }
         monitor = nil
         activation = nil
     }
@@ -74,10 +91,16 @@ final class MacTypingWatch {
         guard let down = CGEvent(keyboardEventSource: source, virtualKey: Self.simulatedKeyCode, keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: Self.simulatedKeyCode, keyDown: false)
         else { return }
+        sent += 1
+        down.setIntegerValueField(.eventSourceUserData, value: Int64(sent))
+        sentKeys.append(.init(number: sent, during: during, milliseconds: sinceStart))
         down.post(tap: .cghidEventTap)
         up.post(tap: .cghidEventTap)
-        sent += 1
     }
+
+    private var sinceStart: Int { Int((clock.now - created) / .milliseconds(1)) }
+
+    private func note(_ what: String) { windowChanges.append("\(sinceStart) \(what)") }
 
     private static func keys() -> UInt32 { CGEventSource.counterForEventType(.hidSystemState, eventType: .keyDown) }
 

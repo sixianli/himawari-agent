@@ -27,12 +27,20 @@ struct MacSoftwareTrialReport: Codable {
         let wentTo: String
     }
 
+    struct LostKey: Codable {
+        let number: Int
+        let during: String
+        let milliseconds: Int
+    }
+
     struct Typing: Codable {
         var pressedOnKeyboard = 0
         var sentByTheTrial = 0
         var arrivedInOurWindow = 0
         var repeats = 0
         var focusLosses: [FocusLoss] = []
+        var lost: [LostKey] = []
+        var window: [String] = []
     }
 
     struct Memory: Codable {

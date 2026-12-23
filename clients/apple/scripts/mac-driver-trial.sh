@@ -32,6 +32,23 @@ grants="/Library/Application Support/com.apple.TCC/TCC.db"
 for service in kTCCServiceAccessibility kTCCServiceScreenCapture; do
   sudo sqlite3 "$grants" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) VALUES ('$service', '$bundle_id', 0, 2, 4, 1, 'UNUSED', 0);"
 done
+approvals="$HOME/Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist"
+plutil -p "$approvals" || true
+/usr/bin/python3 -I - "$approvals" "$bundle_id" "$app/Contents/MacOS/HimawariMac" <<'P'
+import copy, datetime, os, plistlib, sys
+path, bundle_id, executable = sys.argv[1:]
+approvals = plistlib.load(open(path, "rb")) if os.path.exists(path) else {}
+later = datetime.datetime.now() + datetime.timedelta(days=300)
+sample = next(iter(approvals.values()), later)
+for name in (bundle_id, executable):
+    if isinstance(sample, dict):
+        approvals[name] = {key: later if isinstance(value, datetime.datetime) else copy.copy(value) for key, value in sample.items()}
+    else:
+        approvals[name] = later
+os.makedirs(os.path.dirname(path), exist_ok=True)
+plistlib.dump(approvals, open(path, "wb"))
+P
+killall replayd 2>/dev/null || true
 sudo killall tccd 2>/dev/null || true
 
 (

@@ -23,6 +23,7 @@ final class MacSoftwareTrialRun {
     static let grantChecks = 900
     static let windowChecks = 40
     static let saveChecks = 90
+    static let repeatedSaves = 5
     static let checkPause = Duration.milliseconds(500)
     static let writtenText = "向日葵 Himawari 0399"
     static let pressedKeys = ["q", "w", "x"]
@@ -54,7 +55,7 @@ final class MacSoftwareTrialRun {
             report.problem = String(describing: error)
         }
         await watch.end()
-        report.typing = .init(pressedOnKeyboard: watch.pressed, sentByTheTrial: watch.sent, arrivedInOurWindow: watch.arrived, repeats: watch.repeats, focusLosses: watch.losses)
+        report.typing = .init(pressedOnKeyboard: watch.pressed, sentByTheTrial: watch.sent, arrivedInOurWindow: watch.arrived, repeats: watch.repeats, focusLosses: watch.losses, lost: watch.lost, window: watch.windowChanges)
         report.pointerMovedWithoutTheMouse = watch.pointerMovedAlone
         try? report.write(to: folder.appendingPathComponent("report.json"))
         phase = .done
@@ -139,14 +140,25 @@ final class MacSoftwareTrialRun {
             }
             return (last, try await self.text(driver, window).contains(Self.pressedKeys.joined()))
         }
+        let before = try await text(driver, window)
         try await step(driver, app, "save the file") {
             let answer = try await driver.call("hotkey", Self.aim(window, nil, ["keys": .array([.string("cmd"), .string("s")])]))
             var saved = false
             for _ in 0..<Self.saveChecks where !saved {
-                saved = (try? String(contentsOf: file, encoding: .utf8))?.contains(Self.writtenText) ?? false
+                saved = (try? String(contentsOf: file, encoding: .utf8)) == before
                 if !saved { try await Task.sleep(for: Self.checkPause) }
             }
             return (answer, saved)
+        }
+        for round in 1...Self.repeatedSaves {
+            try await step(driver, app, "change and save again \(round)") {
+                _ = try await driver.call("press_key", Self.aim(window, try await self.textArea(driver, window), ["key": .string(Self.pressedKeys[0])]))
+                return (try await driver.call("hotkey", Self.aim(window, nil, ["keys": .array([.string("cmd"), .string("s")])])), true)
+            }
+        }
+        try await step(driver, app, "nothing typed elsewhere landed in the file") {
+            let now = try await self.text(driver, window)
+            return (nil, now.count == before.count + Self.repeatedSaves && !now.contains(MacTypingWatch.simulatedLetter))
         }
         if wasRunning {
             if let close = try await elements(driver, window).first(where: { $0.subrole == "AXCloseButton" })?.token {
@@ -250,9 +262,10 @@ final class MacSoftwareTrialRun {
     }
 
     private func shows(_ driver: MacDriver, _ window: MacWindow, _ digits: String) async throws -> Bool {
-        try await elements(driver, window).contains { element in
-            element.role != "AXButton" && (element.value ?? element.label ?? "").filter(\.isNumber).hasSuffix(digits)
-        }
+        let answer = try await driver.call("get_window_state", Self.aim(window, nil, ["tree_format": .string("markdown"), "include_screenshot": .bool(false)]))
+        let tree = answer.details["tree_markdown"]?.string ?? answer.text
+        report.elements[watch.during + ", afterwards"] = tree.components(separatedBy: "\n")
+        return tree.contains(digits)
     }
 
     private static func aim(_ window: MacWindow, _ element: String?, _ more: JSONObject = [:]) -> JSONObject {
