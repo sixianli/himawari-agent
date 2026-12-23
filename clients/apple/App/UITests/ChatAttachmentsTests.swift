@@ -28,6 +28,22 @@ final class ChatAttachmentsTests: XCTestCase {
         assertInsideTheScreenAsEqualTiles(tiles, in: app)
     }
 
+    func testAtTheLargestTextSizeThePlaceAndTheFileEachTakeAWholeRowSoTheirWordsFit() {
+        let normal = sentTiles(expected: 4, in: DemoApp.launch("next-18-chat-attachments-4")).map(\.frame)
+        let app = DemoApp.launch("next-18-chat-attachments-4", textSize: DemoApp.largestText)
+        let frames = sentTiles(expected: 4, in: app).map(\.frame)
+        attachScreenshot("attachments-largest-text", app: app)
+        let screen = app.windows.firstMatch.frame
+        for (name, row) in [("place", frames[2]), ("file", frames[3])] {
+            XCTAssertGreaterThanOrEqual(row.width, screen.width * 0.7, "the \(name) is squeezed into \(row.width) points at the largest text size")
+            XCTAssertGreaterThan(row.height, normal[0].height, "the \(name) did not grow with its words")
+            XCTAssertGreaterThanOrEqual(row.minX, screen.minX - roundingSlack, "the \(name) runs off the left of the screen")
+            XCTAssertLessThanOrEqual(row.maxX, screen.maxX + roundingSlack, "the \(name) runs off the right of the screen")
+        }
+        XCTAssertGreaterThanOrEqual(frames[3].minY, frames[2].maxY, "the file is not on a row of its own below the place")
+        XCTAssertEqual(frames[0].width, normal[0].width, accuracy: roundingSlack, "the photos changed size although they carry no words")
+    }
+
     func testTappingTheSecondTileOpensEveryAttachmentFullScreenSwipingReachesTheLastAndTheFileOpens() {
         let app = DemoApp.launch("next-18-chat-attachments-4")
         let tiles = sentTiles(expected: 4, in: app)
