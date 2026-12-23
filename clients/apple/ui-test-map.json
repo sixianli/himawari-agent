@@ -125,20 +125,20 @@
       ]
     },
     {
+      "feature": "浏览器里有后果的一步，提交前一张卡写清楚（ADR 0383）",
+      "scenes": ["next-20-chat-booking-card"],
+      "checks": "订位那一轮下面有“提交这个预约？”卡：时间、人数和价钱、交出哪些资料各一行，橙色写“提交后会顺带注册成这个网站的会员。”，按钮是“提交”和“先不提交”，没有“以后都行”；聊天里的卡不写电话号码本身，点开卡片那一页才看到每一格要填什么",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testABookingShowsOneCardWithWhatIsHandedOverAndWhatElseHappens"
+      ]
+    },
+    {
       "feature": "改了文件之后没说话：这一轮结束系统补一条，列出改了哪些文件，点开看差异、撤回这个文件（ADR 0338 第 5 步）",
       "scenes": ["next-20-chat-file-note"],
       "checks": "中途停下的那一轮下面有“系统补充”卡，标题“这一轮改了 1 个文件，Himawari 没提”，文件行写“改了”和加 3 删 2；点开是这一轮的改动和“撤回这个文件”，撤回后关掉回到聊天，那一行写“已撤回”；“在‘做过的事’里看”打开做过的事；改完说过话的那一轮（next-18）没有补充卡",
       "tests": [
         "HimawariUITests/ChatComposerTests/testARoundThatChangedAFileAndSaidNothingGetsANoteThatOpensTheChangesAndUndoesIt",
         "HimawariUITests/ChatComposerTests/testAChangedFileOffersItsChangesWithCountsAndAFreshFileDoesNot"
-      ]
-    },
-    {
-      "feature": "浏览器里有后果的一步，提交前一张卡写清楚（ADR 0383）",
-      "scenes": ["next-20-chat-booking-card"],
-      "checks": "订位那一轮下面有“提交这个预约？”卡：时间、人数和价钱、交出哪些资料各一行，橙色写“提交后会顺带注册成这个网站的会员。”，按钮是“提交”和“先不提交”，没有“以后都行”；聊天里的卡不写电话号码本身，点开卡片那一页才看到每一格要填什么",
-      "tests": [
-        "HimawariUITests/ChatComposerTests/testABookingShowsOneCardWithWhatIsHandedOverAndWhatElseHappens"
       ]
     },
     {
