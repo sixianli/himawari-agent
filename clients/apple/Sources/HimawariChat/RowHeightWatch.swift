@@ -7,8 +7,6 @@ import UIKit
 final class RowHeightWatch: NSObject {
     static let shared = RowHeightWatch()
     static let enabled = UserDefaults.standard.bool(forKey: "himawari.chat.heights")
-    static let healing = UserDefaults.standard.string(forKey: "himawari.chat.heights.heal")
-    static let insertsWithoutBatch = UserDefaults.standard.bool(forKey: "himawari.chat.heights.still")
     static let deaf = UserDefaults.standard.bool(forKey: "himawari.chat.heights.deaf")
     static let identifier = "chat.transcript.heights"
     static let slack: CGFloat = 2
@@ -17,13 +15,13 @@ final class RowHeightWatch: NSObject {
 
     @ObservationIgnored private weak var view: UICollectionView?
     @ObservationIgnored private var state: () -> String = { "" }
-    @ObservationIgnored private var remeasure: (String) -> Void = { _ in }
     @ObservationIgnored private var link: CADisplayLink?
     @ObservationIgnored private var open: [String: Episode] = [:]
     @ObservationIgnored private var lines: [String] = []
     @ObservationIgnored private var notes: [String] = []
     @ObservationIgnored private let began = CACurrentMediaTime()
     @ObservationIgnored private var frames = 0
+    @ObservationIgnored private var changes = 0
     @ObservationIgnored private var worst: [String: Double] = [:]
 
     private struct Episode {
@@ -32,18 +30,16 @@ final class RowHeightWatch: NSObject {
         let first: String
         var most: CGFloat
         var ticks = 1
-        var healed = false
     }
 
     private var now: String {
         String(format: "%.2f", CACurrentMediaTime() - began)
     }
 
-    func watch(_ view: UICollectionView, state: @escaping () -> String, remeasure: @escaping (String) -> Void) {
+    func watch(_ view: UICollectionView, state: @escaping () -> String) {
         guard Self.enabled else { return }
         self.view = view
         self.state = state
-        self.remeasure = remeasure
         link?.invalidate()
         let link = CADisplayLink(target: self, selector: #selector(look))
         link.add(to: .main, forMode: .common)
@@ -52,6 +48,7 @@ final class RowHeightWatch: NSObject {
 
     func note(_ text: String) {
         guard Self.enabled else { return }
+        changes += 1
         notes.append("\(now) \(text)")
         if notes.count > 12 { notes.removeFirst() }
     }
@@ -86,11 +83,6 @@ final class RowHeightWatch: NSObject {
         }
         episode.most = max(episode.most, amount)
         episode.ticks += 1
-        if episode.ticks == 20, !episode.healed, let healing = Self.healing, let key = cell.key {
-            episode.healed = true
-            if healing == "invalidate" { cell.invalidateIntrinsicContentSize() } else { remeasure(key) }
-            note("healed \(id) with \(healing) after \(episode.ticks) frames, short by \(Int(amount))")
-        }
         if episode.ticks == 60 {
             lines.append("STUCK \(now) \(id) by=\(Int(amount)) fittings=\(cell.fittings - episode.fittings) now cell=\(Self.text(cell.frame)) drawn=\(Int(cell.drawnHeight)) \(state()) FIRST \(episode.first) NOTES \(notes.joined(separator: " ; "))")
         }
@@ -109,7 +101,7 @@ final class RowHeightWatch: NSObject {
 
     private func publish() {
         let kinds = worst.sorted { $0.key < $1.key }.map { "\($0.key)=\(String(format: "%.2f", $0.value))s" }.joined(separator: " ")
-        let next = "frames=\(frames) open=\(open.count) worst[\(kinds)] episodes=\(lines.count)\n" + lines.suffix(60).joined(separator: "\n")
+        let next = "frames=\(frames) changes=\(changes) open=\(open.count) worst[\(kinds)] episodes=\(lines.count)\n" + lines.suffix(60).joined(separator: "\n")
         if next != summary { summary = next }
     }
 
