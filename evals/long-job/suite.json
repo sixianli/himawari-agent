@@ -1,0 +1,27 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "长活对比：主对话自己做、从空白开始的子线程、分身",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["test/fixtures/long-job-eval/questions.json"],
+  "watch": [
+    "apps/agent-service/src/production-subthreads.ts",
+    "apps/agent-service/src/run-fork-point.ts",
+    "packages/prompt-catalog/src/subthreads.ts",
+    "scripts/evals/long-job-live.eval.ts",
+    "scripts/evals/long-task-score.mjs",
+    "scripts/evals/product-path-trial.ts",
+    "test/fixtures/product-path-harness.ts",
+    "test/fixtures/long-job-eval/**"
+  ],
+  "prompts": ["chat."],
+  "weekly": false,
+  "run": {
+    "command": "bash scripts/evals/task-tree-live.sh scripts/evals/long-job-live.eval.ts",
+    "trials": 1,
+    "budgetUsd": 8
+  },
+  "judges": ["scripts/evals/long-task-score.mjs"]
+}
