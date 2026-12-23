@@ -65,10 +65,10 @@ describe("deploy attempt record", () => {
   });
 
   it.each([
-    ["recovered", "S7_SWITCH_START", "restored"],
+    ["recovered", "S7_HANDOVER", "restored"],
     ["stopped-before-service-stop", "S6_COMPUTER_CHECK", "unchanged"],
-    ["failed-kept", "S7_CONFIG_APPLY", "unknown"],
-    ["recovery-failed", "S7_SWITCH_START", "unknown"],
+    ["failed-kept", "S7_HANDOVER", "unknown"],
+    ["recovery-failed", "S7_HANDOVER", "unknown"],
   ])("a deploy that ended %s at %s leaves production %s", (result, step, production) => {
     const log = `${opened}DEPLOY_STOPPED_AT ${step} exit=1\nDEPLOY_RESULT {"result":"${result}","stoppedAt":"${step}","exit":1,"log":"/l"}\nCI_DEPLOY_FAILED exit=1\n`;
 

@@ -571,11 +571,11 @@ function startupReadbackTreatsAsFailure(): (event: string) => boolean {
     "utf8",
   );
   const start = readback.indexOf("function startupFailureEvents(");
-  const end = readback.indexOf("\nfunction ", start + 1);
+  const end = readback.indexOf("\n}\n", start);
   expect(start).toBeGreaterThanOrEqual(0);
   expect(end).toBeGreaterThan(start);
   const startupFailureEvents = new Function(
-    `${readback.slice(start, end)}\nreturn startupFailureEvents;`,
+    `${readback.slice(start, end + 2)}\nreturn startupFailureEvents;`,
   )() as (records: readonly { event: string }[]) => string[];
   return (event) => startupFailureEvents([{ event }]).includes(event);
 }

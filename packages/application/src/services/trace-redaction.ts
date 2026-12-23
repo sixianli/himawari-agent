@@ -1,5 +1,5 @@
-import { isSensitiveTraceKey, redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import type { JsonValue } from "../ports/common.js";
+import { isSensitiveTraceKey, redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 
 const REDACTED = "[REDACTED]";
 function redactString(value: string, sensitiveLiterals: readonly string[]): string {

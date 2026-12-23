@@ -275,7 +275,7 @@ public enum SignInProblem: Sendable, Equatable {
             case .canceled, .failed: return .tryAgain
             }
         }
-        if let api = error as? DeviceAPIError, case let .server(status, code, _, _) = api {
+        if let api = error as? DeviceAPIError, case let .server(status, code, _) = api {
             switch code {
             case "DEVICE_SETUP_CODE_INVALID": return .codeInvalid
             case "DEVICE_SETUP_CODE_EXPIRED": return .codeExpired

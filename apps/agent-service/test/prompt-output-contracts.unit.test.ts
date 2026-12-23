@@ -71,6 +71,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
     expect(problems).toEqual([]);
     expect(structured.map(({ id }) => id).sort()).toEqual(
       [
+        "authorization.outside-effect-question",
         "authorization.owner-intent-question",
         "chat.mentions",
         "eval.real-memory.judge",

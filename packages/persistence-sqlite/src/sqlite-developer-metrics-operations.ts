@@ -3,6 +3,8 @@ import type {
   DeveloperFactsInput,
   DeveloperMachine,
   DeveloperMachineInput,
+  RunStepDuration,
+  RunStepDurationInput,
   DeveloperRunCall,
   DeveloperRunDetail,
   DeveloperRunInput,
@@ -10,8 +12,6 @@ import type {
   MachineSample,
   MachineSampleExpiry,
   OwnerRunStop,
-  RunStepDuration,
-  RunStepDurationInput,
   ServiceProcessStop,
   ServiceReleaseStart,
 } from "@himawari-agent/application/developer-metrics";

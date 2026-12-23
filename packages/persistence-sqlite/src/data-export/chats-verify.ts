@@ -1,4 +1,5 @@
 import { sha256Hex } from "./canonical.js";
+import type { ChatManifest } from "./chats.js";
 import {
   CHAT_FORMAT_VERSION,
   CHAT_INDEX_FILE,
@@ -9,7 +10,6 @@ import {
   CHAT_THREAD_SCHEMA_FILE,
   CHAT_THREADS_FILE,
 } from "./chat-schemas.js";
-import type { ChatManifest } from "./chats.js";
 import { validateAgainst } from "./schema.js";
 import { DATA_EXPORT_ERROR_CODES, DataExportError, type PortableFiles } from "./types.js";
 import { assertSafePath } from "./verify.js";

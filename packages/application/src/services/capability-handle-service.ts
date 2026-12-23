@@ -1,5 +1,3 @@
-import type { AgentId, OwnerId, RunId } from "@himawari-agent/domain";
-import type { PermissionAllowDecision } from "../ports/authorization.js";
 import type {
   CapabilityExecutionHandleStorePort,
   CapabilityManifest,
@@ -10,6 +8,8 @@ import { capabilityLifecycleHasActiveAuthority } from "../ports/capabilities.js"
 import type { PayloadRef } from "../ports/common.js";
 import { ApplicationPortError, PORT_ERROR_CODES } from "../ports/common.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
+import type { AgentId, OwnerId, RunId } from "@himawari-agent/domain";
+import type { PermissionAllowDecision } from "../ports/authorization.js";
 
 export interface IssueGovernedCapabilityHandleInput {
   readonly ownerId: OwnerId;
