@@ -15,11 +15,8 @@ import {
   runAskReader,
 } from "../../apps/agent-service/src/action-entry-details.js";
 import { actionThingReaders } from "../../apps/agent-service/src/action-things.js";
-import {
-  ActionUndoService,
-  actionUndoHandlers,
-  undoEntryId,
-} from "../../apps/agent-service/src/action-undo.js";
+import { ActionUndoService, actionUndoHandlers } from "../../apps/agent-service/src/action-undo.js";
+import { undoEntryId } from "../../apps/agent-service/src/action-undo-id.js";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.js";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
 import {
@@ -753,6 +750,57 @@ it("[I-261216-fy47] each memory entry in the list says which memory it was, what
   }
 });
 
+it("[I-261222-b3b8] [I-261222-pmlu] the list only offers an undo that can go through now: an older change says it was changed since before anyone taps, and becomes undoable once the later one is taken back", async () => {
+  const s = await setup();
+  try {
+    const saved = await s.run("memory.save", "call:chain-save", {
+      text: "2026年12月搬到东京",
+      quote: "我下个月搬到东京",
+      source: "owner_said",
+    });
+    const number = saved.result["number"] as number;
+    const change = (toolCallId: string, text: string) =>
+      s.run("memory.update", toolCallId, {
+        number,
+        text,
+        quote: "我下个月搬到东京",
+        source: "owner_said",
+      });
+    const older = await change("call:chain-older", "2027年1月搬到东京");
+    const newer = await change("call:chain-newer", "2027年2月搬到东京");
+    const offered = async () => {
+      const { entries } = await entriesOf(s);
+      const byId = new Map(entries.map(({ entryId, undo }) => [entryId, undo]));
+      return [saved, older, newer].map(({ entry }) => byId.get(entry.id));
+    };
+    expect(await offered()).toEqual(["changed", "changed", "available"]);
+
+    s.advance(1_000);
+    expect(await s.undo.undo(older.entry.id)).toMatchObject({
+      entry: { state: "not_done", errorCode: "UNDO_TARGET_CHANGED" },
+    });
+    expect(await offered()).toEqual(["changed", "changed", "available"]);
+    expect(await s.textOf(number)).toBe("2027年2月搬到东京");
+
+    s.advance(1_000);
+    expect(await s.undo.undo(newer.entry.id)).toMatchObject({ entry: { state: "done" } });
+    expect(await offered()).toEqual(["changed", "available", "undone"]);
+
+    s.advance(1_000);
+    const second = await s.undo.undo(older.entry.id);
+    expect(second).toMatchObject({ entry: { state: "done", errorCode: null } });
+    expect(await s.textOf(number)).toBe("2026年12月搬到东京");
+    expect(await offered()).toEqual(["available", "undone", "undone"]);
+    expect(await s.undo.undo(older.entry.id)).toEqual(second);
+    const attempts = (await s.ledger.list({ ...scope, limit: 50 })).filter(
+      ({ undoOf }) => undoOf === older.entry.id,
+    );
+    expect(attempts.map(({ state }) => state).sort()).toEqual(["done", "not_done"]);
+  } finally {
+    await s.close();
+  }
+});
+
 type DetailEntry = {
   entryId: string;
   undo: string;
@@ -816,6 +864,72 @@ it("[ADR-0356] a reminder entry shows the reminder itself with its time, where i
       undo: "undone",
       thing: { text: { zh: "买小玩具" }, live: false },
     });
+  } finally {
+    await s.close();
+  }
+});
+
+it("[I-261222-b3b8] an undo that broke off can be tapped again, and one that went through is never carried out twice", async () => {
+  const s = await setup();
+  try {
+    const { entry } = await s.run("memory.save", "call:broken-undo", {
+      text: "2026年12月搬到东京",
+      quote: "我下个月搬到东京",
+      source: "owner_said",
+    });
+    const carriedOut: string[] = [];
+    let reachable = false;
+    const undo = new ActionUndoService({
+      scope,
+      ledger: s.ledger,
+      handlers: new Map([
+        [
+          "memory.save",
+          async () => ({
+            apply: async (undoId: string) => {
+              if (!reachable) throw new Error("NOT_REACHABLE");
+              carriedOut.push(undoId);
+              return "undone" as const;
+            },
+          }),
+        ],
+      ]),
+      output: async () => undefined,
+      clock: { now: () => T1 },
+    });
+    expect(await undo.status(entry)).toEqual({ undo: "available", undoneAt: null });
+    expect(await undo.undo(entry.id)).toMatchObject({
+      entry: { state: "unknown", errorCode: "UNDO_FAILED" },
+    });
+    expect(await undo.status(entry)).toEqual({ undo: "failed", undoneAt: null });
+    reachable = true;
+    const done = await undo.undo(entry.id);
+    expect(done).toMatchObject({ entry: { undoOf: entry.id, state: "done" } });
+    expect(await undo.undo(entry.id)).toEqual(done);
+    expect(carriedOut).toHaveLength(1);
+    expect(await undo.status(entry)).toEqual({ undo: "undone", undoneAt: T1 });
+    await expect(
+      s.ledger.record({
+        ...scope,
+        id: "action-undo:second-live",
+        runId: entry.runId,
+        toolCallId: "action-undo:second-live",
+        step: null,
+        threadId: entry.threadId,
+        tool: entry.tool,
+        capabilityRef: entry.capabilityRef,
+        detail: entry.detail,
+        title: null,
+        preview: null,
+        undo: "none",
+        undoOf: entry.id,
+        createdAt: T1,
+        state: "started",
+        basis: "approved",
+        basisRef: null,
+        holdUntil: null,
+      }),
+    ).rejects.toThrow("ACTION_LEDGER_UNDO_ALREADY_STANDS");
   } finally {
     await s.close();
   }

@@ -28,6 +28,7 @@ export {
   decodeProjectLine,
   encodeProjectLine,
   PROJECT_LINE_HEADER,
+  PROJECT_RELAY_HOST,
   type ProjectLine,
 } from "./project-line.ts";
 export {
