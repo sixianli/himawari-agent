@@ -265,18 +265,6 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   notSetting("capability.disable", OPERATIONS),
   notSetting("capability.reactivate", OPERATIONS),
   notSetting("capability.rollback", OPERATIONS),
-  notSetting("suggestion.respond", ANSWERS_A_CARD),
-  setting(
-    "reflection.configure",
-    { type: "reflection.detail", payload: { includeCheckpoints: false } },
-    2,
-    {
-      zh: "自我反思的设置",
-      en: "Reflection settings",
-      ja: "振り返りの設定",
-    },
-  ),
-  notSetting("improvement.review", ANSWERS_A_CARD),
 ]);
 
 export function chatSettingsCommands(): readonly ClientCapabilityEntry[] {
