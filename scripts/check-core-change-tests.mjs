@@ -128,7 +128,9 @@ function baseText(root, base, entry) {
 
 const OUTCOME_WEIGHT = { failed: 3, passed: 2 };
 
-export function testOutcomes(report, root) {
+export function testOutcomes(report, root, { asked = [], exitCode = 0 } = {}) {
+  if (exitCode !== 0 && report?.testResults?.length === 0)
+    return new Map(asked.map((file) => [`${file}::*`, "failed"]));
   const outcomes = new Map();
   const record = (key, status) => {
     const earlier = outcomes.get(key);
@@ -469,7 +471,7 @@ function vitestRunner(workers) {
     const output = path.join(directory, "report.json");
     const started = performance.now();
     try {
-      await run(
+      const exitCode = await run(
         process.execPath,
         [
           path.join(lane, "node_modules/vitest/vitest.mjs"),
@@ -490,7 +492,10 @@ function vitestRunner(workers) {
         },
       );
       if (!existsSync(output)) throw new Error("CORE_CHANGE_TESTS_REPORT_MISSING");
-      return testOutcomes(JSON.parse(readFileSync(output, "utf8")), lane);
+      return testOutcomes(JSON.parse(readFileSync(output, "utf8")), lane, {
+        asked: tests,
+        exitCode,
+      });
     } finally {
       rmSync(directory, { recursive: true, force: true });
       process.stdout.write(

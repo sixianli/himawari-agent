@@ -166,6 +166,22 @@ describe("testOutcomes", () => {
   });
 });
 
+describe("testOutcomes when vitest itself cannot start", () => {
+  const asked = ["a.test.ts", "b.test.ts"];
+
+  it("marks every file it was asked to run as unable to load", () => {
+    const outcomes = testOutcomes({ testResults: [] }, "/repo", { asked, exitCode: 1 });
+    expect([...outcomes]).toEqual([
+      ["a.test.ts::*", "failed"],
+      ["b.test.ts::*", "failed"],
+    ]);
+  });
+
+  it("REVERSE: a run that simply found no test to run marks nothing", () => {
+    expect([...testOutcomes({ testResults: [] }, "/repo", { asked, exitCode: 0 })]).toEqual([]);
+  });
+});
+
 describe("judgeCoreChanges", () => {
   const change = (file, before, after) => ({ file, before, after });
   const adapterBefore = "export const id = (p) => p.compaction?.id ?? null;\n";
@@ -658,6 +674,22 @@ describe("x (v2)", () => {
     ]);
     expect(slowRan).toBe(true);
     expect(clean).toBe(true);
+  });
+
+  it("stops at the first test file when undoing the change keeps vitest from starting (the PR 1470 case)", async () => {
+    const { errors, notices, slowRan } = await scenario(quickTest("toBeGreaterThan(0)"), {
+      programs: {
+        "vitest.workspace.ts":
+          "export default { test: { globalSetup: ['./setup.ts'], include: ['**/*.test.ts'] } };\n",
+        "setup.ts":
+          "import { x } from './packages/a/src/x.ts';\nexport default () => { if (x !== 2) throw new Error('old code'); };\n",
+      },
+    });
+    expect(errors).toEqual([]);
+    expect(notices).toContain(
+      "CORE_CHANGE_CAUGHT packages/a/src/x.ts by packages/a/test/x.unit.test.ts::x (v2) is what callers expect",
+    );
+    expect(slowRan).toBe(false);
   });
 
   it("undoes the change in a copy, so checks running at the same time never read the old code", async () => {
