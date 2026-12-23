@@ -44,6 +44,7 @@ import {
   validateTestPlacement,
   validateVitestProjects,
   validateWorkflow,
+  withoutRetiredE2eProject,
 } from "../../scripts/ci/check-policy.mjs";
 import {
   armRunnerLabel,
@@ -58,6 +59,15 @@ import { testWorkerCount } from "../../scripts/ci/test-concurrency.mjs";
 
 const policy = readJson(path.join(repositoryRoot, "ci/policy.json"));
 const clone = () => structuredClone(policy);
+const withRetiredE2e = (value) => {
+  value.testProjects.push({
+    id: "e2e",
+    include: ["test/e2e/**/*.test.ts"],
+    exclude: [],
+    fileParallelism: true,
+  });
+  return value;
+};
 const checkout = {
   repository: "actions/checkout",
   version: "v4",
@@ -225,7 +235,6 @@ function inventory() {
     "apps/a/src/a.unit.test.ts",
     "packages/a/src/a.contract.test.ts",
     "test/integration/a.test.ts",
-    "test/e2e/a.test.ts",
     "packages/runtime-pi/a.compat.test.ts",
     "test/tooling/a.test.mjs",
     ...policy.registeredTests.map((entry) => entry.path),
@@ -329,7 +338,7 @@ describe("[ci-new-qualification] accepted policy admits only brand-new qualifica
       "Vitest file selection differs from policy: integration",
     );
     const admitted = admitNewQualificationTests(accepted, policy, [existing]);
-    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(20);
+    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(18);
     expect(accepted.registeredTests.some((entry) => entry.path === added)).toBe(false);
   });
 
@@ -413,7 +422,7 @@ describe("[ci-retired-qualification] accepted policy drops only qualification te
 
 describe("CI policy contract", () => {
   it("accepts Vitest main and qualification projects only when they agree with policy", () => {
-    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(20);
+    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(18);
   });
   it.each([
     [
@@ -443,7 +452,7 @@ describe("CI policy contract", () => {
     [
       "wrong tooling concurrency",
       (config) => {
-        config.test.projects[5].test.fileParallelism = !policy.testProjects[5].fileParallelism;
+        config.test.projects[4].test.fileParallelism = !policy.testProjects[4].fileParallelism;
       },
     ],
     [
@@ -970,7 +979,6 @@ describe("CI policy contract", () => {
       unit: 1,
       contracts: 1,
       integration: 1,
-      e2e: 1,
       "pi-compat": 1,
       tooling: 1,
     });
@@ -1068,7 +1076,22 @@ describe("CI policy contract", () => {
     value.jobs[id] = structuredClone(value.jobs.security);
     expect(() => validateWorkflow(policy, stringify(value), lock)).toThrow();
   });
-  it.each(["e2e", "pi-compat"])("tests 作业缺 %s 就被拒", (project) => {
+  it("基准上还带着已删空的 e2e 项目时按去掉它的策略检查，提案里再写它就被拒", () => {
+    expect(withoutRetiredE2eProject(policy)).toBe(policy);
+    const { root, git } = fixtureRepository();
+    writeFileSync(path.join(root, "ci/policy.json"), JSON.stringify(withRetiredE2e(clone())));
+    writeFileSync(path.join(root, "ci/coverage-policy.json"), JSON.stringify(reviewedCoverage()));
+    git("add", "ci");
+    git("commit", "--quiet", "-m", "accepted");
+    writeFileSync(path.join(root, "ci/policy.json"), JSON.stringify(clone()));
+    const ids = resolvePolicySource({ root }).policy.testProjects.map(({ id }) => id);
+    expect(ids).toEqual(policy.testProjects.map(({ id }) => id));
+    expect(ids).not.toContain("e2e");
+    expect(() => validatePolicy(withRetiredE2e(clone()))).toThrow(
+      "Policy must declare exactly these test projects",
+    );
+  });
+  it.each(["contracts", "pi-compat"])("tests 作业缺 %s 就被拒", (project) => {
     const value = clone();
     const tests = value.checks.find((check) => check.id === "tests");
     tests.projects = tests.projects.filter((id) => id !== project);
@@ -1288,16 +1311,16 @@ describe("[ADR-0373] 每套服务器测试只跑一次，所有作业同时开�
     ],
     [
       "一片带两个项目",
-      (value) => integration(value)[0].projects.push("e2e"),
+      (value) => integration(value)[0].projects.push("unit"),
       "Sharded member must run exactly one project: tests/integration-1",
     ],
     [
       "一个项目没人跑",
       (value) => {
         const others = check(value, "tests").members.find(({ key }) => key === "others");
-        others.projects = others.projects.filter((id) => id !== "e2e");
+        others.projects = others.projects.filter((id) => id !== "pi-compat");
       },
-      "Test project must run exactly once on pull_request: e2e",
+      "Test project must run exactly once on pull_request: pi-compat",
     ],
     [
       "成员跑作业以外的项目",

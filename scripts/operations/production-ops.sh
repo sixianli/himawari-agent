@@ -296,7 +296,7 @@ window_failures_report() {
 take_lock() {
   if [[ -n "$lock_file" ]]; then
     exec 9> "$lock_file"
-    flock -n 9 || refuse BUSY "a deploy holds $lock_file; not changing the service in the middle of it" 75
+    flock -n 9 || refuse BUSY "a deploy holds $lock_file; not touching the service in the middle of it" 75
   fi
 }
 
@@ -1595,6 +1595,10 @@ JS
   )
 }
 
+case "$action" in
+  computers-probe | project-computers-probe | browser-errands) take_lock ;;
+esac
+
 if [[ "$action" == project-computers-probe ]]; then
   project_computers_probe
   status=$?
@@ -2768,6 +2772,7 @@ console.log(`OPS_DB_CONVERSION snapshots=${counted("SELECT count(*) FROM run_pay
 console.log(`OPS_DB_RUN_LOGS expired_runs=${counted("SELECT count(*) FROM run_log_expiries")} trace_rows=${counted("SELECT count(*) FROM trace_events")} oldest_trace=${(() => { try { return one("SELECT min(recorded_at) AS at FROM trace_events").at ?? "none"; } catch { return "absent"; } })()}`);
 const tableNames = database.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((row) => row.name);
 console.log(`OPS_DB_TABLE_ROWS ${tableNames.map((name) => `${name}=${counted(`SELECT count(*) FROM "${name.replaceAll('"', '""')}"`)}`).join(" ")}`);
+console.log(`OPS_DB_OLD_DISTILLATION jobs=${(() => { try { return database.prepare("SELECT status || '/' || policy_version || '/' || substr(min(requested_at), 1, 10) || '..' || substr(max(requested_at), 1, 10) || '/summary_refs:' || count(summary_ref) || '=' || count(*) AS line FROM thread_checkpoint_jobs GROUP BY status, policy_version ORDER BY 1").all().map((row) => row.line).join(",") || "none"; } catch { return "absent"; } })()} generations_with_job=${counted("SELECT count(*) FROM memory_generations WHERE checkpoint_job_id IS NOT NULL")} generations_with_output=${counted("SELECT count(*) FROM memory_generations WHERE output_ref IS NOT NULL")} projection_jobs_under_them=${counted("SELECT count(*) FROM memory_projection_jobs j JOIN memory_generations g ON g.id = j.generation_id WHERE g.checkpoint_job_id IS NOT NULL")}`);
 for (const row of database.prepare("SELECT name, sum(pgsize) AS bytes FROM dbstat GROUP BY name ORDER BY bytes DESC LIMIT 25").all()) {
   console.log(`OPS_DB_OBJECT ${row.name} ${mb(row.bytes)}MB`);
 }

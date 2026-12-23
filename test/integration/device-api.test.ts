@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
@@ -301,7 +302,18 @@ describe("[P1-1] signed device API", () => {
   });
 });
 
+function idThePhoneExpects(deviceId: string, messageId: string): string {
+  const digest = createHash("sha256").update(`${deviceId}\n${messageId}`).digest("hex");
+  return `message:${digest.slice(0, 40)}`;
+}
+
 describe("[P1-1] device messages and event stream", () => {
+  it("expects the same id for a sent message as SentMessageStaysTests.swift (I-261209-ynmv)", () => {
+    expect(idThePhoneExpects("dev_AAAAAAAAAAAAAAAAAAAAAA", "sent-000000000001")).toBe(
+      "message:955d2ab6b9895e88758fbb8e84e3d12563186b91",
+    );
+  });
+
   it("puts a device message into the existing conversation once, even when sent twice", async () => {
     const h = await harness();
     const client = await pairAndConfirm(h);
@@ -334,6 +346,13 @@ describe("[P1-1] device messages and event stream", () => {
     expect(listed.json()).toMatchObject({
       payload: { threads: [{ threadId: "thread-device-01", revision: 2 }] },
     });
+    const detail = await send(
+      h,
+      signedRequest(h, client, { method: "GET", path: "/api/device/v1/threads/thread-device-01" }),
+    );
+    expect(
+      detail.json().payload.messages.map((entry: { messageId: string }) => entry.messageId),
+    ).toEqual([idThePhoneExpects(client.deviceId, "device-message-0001")]);
     const stored = await h.repository.pairedDevices().readDevice(client.deviceId);
     const session = await h.repository
       .sessionDeviceState()
