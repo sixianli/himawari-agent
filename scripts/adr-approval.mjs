@@ -1,9 +1,10 @@
-import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { pullRequestBase } from "./pull-request-base.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const ADR_DIRECTORY = "docs/adr";
@@ -156,7 +157,7 @@ function gitMaybe(root, args) {
 export function comparisonBase(root, eventPath) {
   if (eventPath && existsSync(eventPath)) {
     const event = JSON.parse(readFileSync(eventPath, "utf8"));
-    const base = event.pull_request?.base?.sha ?? event.merge_group?.base_sha;
+    const base = pullRequestBase(root, event.pull_request) ?? event.merge_group?.base_sha;
     if (base) {
       const mergeBase = gitMaybe(root, ["merge-base", base, "HEAD"]);
       if (mergeBase === null) return { error: `ADR_APPROVAL_BASE_UNREACHABLE ${base}` };

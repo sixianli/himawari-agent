@@ -4,6 +4,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { getJson } from "./check-incident-runs.mjs";
+import { pullRequestBase } from "./pull-request-base.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const TOOL_LIST_FILE = "apps/agent-service/src/production-tool-actions.ts";
@@ -81,8 +82,8 @@ export async function checkNewTools({
   } catch {
     pull = undefined;
   }
-  const base = pull?.base?.sha;
-  if (!Number.isSafeInteger(pull?.number) || !/^[0-9a-f]{40}$/.test(base ?? ""))
+  const base = pullRequestBase(root, pull);
+  if (!Number.isSafeInteger(pull?.number) || !base)
     return {
       errors: ["NEW_TOOL_EVENT_MISSING GITHUB_EVENT_PATH has no pull_request with a base commit"],
       notices: [],

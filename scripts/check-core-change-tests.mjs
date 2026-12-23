@@ -14,6 +14,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { CORE_AREAS_FILE, readAreas } from "./check-pr-safety.mjs";
+import { pullRequestBase } from "./pull-request-base.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SOURCE = /\.(?:[cm]?[jt]sx?)$/;
@@ -90,9 +91,8 @@ export function pullBase(root, eventPath) {
   if (eventPath && existsSync(eventPath)) {
     const pull = JSON.parse(readFileSync(eventPath, "utf8")).pull_request;
     if (!pull) return { skip: "not a pull request" };
-    const base = pull.base?.sha;
-    if (!/^[0-9a-f]{40}$/.test(base ?? ""))
-      return { error: "CORE_CHANGE_TESTS_EVENT_BASE_MISSING" };
+    const base = pullRequestBase(root, pull);
+    if (!base) return { error: "CORE_CHANGE_TESTS_EVENT_BASE_MISSING" };
     const mergeBase = gitMaybe(root, ["merge-base", base, "HEAD"]);
     if (mergeBase === null) return { error: `CORE_CHANGE_TESTS_BASE_UNREACHABLE ${base}` };
     return { base: mergeBase.trim() };
