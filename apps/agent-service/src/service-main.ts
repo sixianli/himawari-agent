@@ -1608,6 +1608,13 @@ export async function startTenantRuntime(
           code: stableErrorCode(error),
           ...siteField(error),
         });
+      const conversationEmbeddingSkipped = (error: unknown) =>
+        writeServiceDiagnostic(errorOutput, {
+          component: "agent-service",
+          event: "conversation-embedding.skipped",
+          code: stableErrorCode(error),
+          ...siteField(error),
+        });
       const turnProtector = protector;
       const conversationTurns = turnProtector
         ? new ConversationTurnService({
@@ -1623,7 +1630,8 @@ export async function startTenantRuntime(
             embedder: memoryComposition.conversationEmbedder,
             embeddableClassifications: memoryComposition.projection.embeddableClassifications,
             minimumSimilarity: memoryComposition.projection.minimumSimilarity,
-            onEmbeddingFailure: conversationTurnFailure,
+            queryChunkChars: memoryComposition.profile.queryChunkChars,
+            onEmbeddingFailure: conversationEmbeddingSkipped,
             onIndexFailure: conversationTurnFailure,
             timeZone: ownerTimeZone,
             now: () => clock.now(),
@@ -1979,6 +1987,7 @@ export async function startTenantRuntime(
         configuration.agentId,
       );
       const inboxRuns = new InboxRunRegistry();
+      const inboxSearchTexts = new Map<string, string>();
       const mainMessageExists = async (threadId: string, messageId: string) =>
         (
           await requireValue(repository)
@@ -3558,6 +3567,7 @@ export async function startTenantRuntime(
             })
           : undefined;
       runs = createProductionRunComposition({
+        searchText: ({ runId }) => inboxSearchTexts.get(runId),
         ...(projects
           ? {
               projects,
@@ -4119,6 +4129,7 @@ export async function startTenantRuntime(
         inbox: {
           mainThread: {
             registry: inboxRuns,
+            searchTexts: inboxSearchTexts,
             externalContent,
             subthreads,
             ...(reminderInbox ? { reminders: reminderInbox } : {}),

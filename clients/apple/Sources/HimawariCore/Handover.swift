@@ -392,6 +392,10 @@ public final class HandoverDesk: @unchecked Sendable {
 
     public var settings: HandoverSettings { HandoverSettings.load(from: store) }
 
+    public func phrases(for contents: [HandoverContent]) -> [String] {
+        HandoverPhrases(store: store).recent(for: contents)
+    }
+
     public func limits() async -> AttachmentLimits? {
         await courier.limits()
     }
@@ -409,6 +413,7 @@ public final class HandoverDesk: @unchecked Sendable {
             guard queuesOffline else { return .failed(.notSent) }
             do { try queue.add(handover) } catch { return .failed(.rejected) }
         }
+        if outcome.keepsWhatWasRead { HandoverPhrases(store: store).remember(handover, at: now()) }
         return outcome
     }
 }

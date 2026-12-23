@@ -32,6 +32,7 @@ export interface MemorySearchRequest {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
   readonly queryRef: PayloadRef;
+  readonly queryText?: string;
   readonly queryTerms: readonly string[];
   readonly limit: number;
 }

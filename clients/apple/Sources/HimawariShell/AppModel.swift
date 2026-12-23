@@ -320,6 +320,11 @@ public final class AppModel {
         self.store = store
     }
 
+    public func useDemoChat(_ chat: ChatStore, actions: DeviceActionsModel) {
+        self.chat = chat
+        self.actions = actions
+    }
+
     func useDemoSenses(_ senses: SensesModel, chat: ChatStore) {
         Self.connectRounds(senses, to: chat)
         self.senses = senses
@@ -354,6 +359,7 @@ public final class AppModel {
         senses?.suspend()
         senses = nil
         actions = nil
+        try? HandoverPhrases(store: vault.handoverStore()).forget()
         do {
             try (store ?? FileLocalStore.applicationSupport(named: "himawari-device")).retire()
             return true

@@ -24,6 +24,7 @@ import {
   type RunExecutionPolicy,
   type RunExecutionSource,
   RuntimeContinuationService,
+  RuntimeHistoryService,
   type RuntimeProjectionRequest,
   type RuntimeRequest,
   type RuntimeToolPort,
@@ -217,6 +218,7 @@ export interface ProductionRunCompositionOptions {
   ) => void;
   readonly workers?: WorkerRunPort;
   readonly policy: (source: RunExecutionSource) => Promise<RunExecutionPolicy>;
+  readonly searchText?: (source: RunExecutionSource) => string | undefined;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
   readonly instanceId: string;
@@ -360,8 +362,18 @@ export function createProductionRunComposition(options: ProductionRunComposition
       : {}),
     timeZone: options.timeZone,
   });
+  const history = new RuntimeHistoryService({
+    ownerId,
+    agentId,
+    clock,
+    ids,
+    artifacts,
+    payloads,
+    protector,
+  });
   const context = timings.methods(
     new ContextFormationService({
+      history,
       profile,
       memory,
       ...(options.conversationRecall
@@ -383,6 +395,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
   );
   const resolvedProjection = timings.methods(
     new ContextProjectionService({
+      history,
       ownerId,
       agentId,
       threads: repository.threadRepository(),
@@ -960,6 +973,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ids,
     dispatch,
     policy: options.policy,
+    ...(options.searchText ? { searchText: options.searchText } : {}),
     folds: repository.threadRepository(),
   });
   const describeSettledRun = (result: {
