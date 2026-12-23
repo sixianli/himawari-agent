@@ -1,12 +1,16 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "bcf27cd2a834"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrJCKSZpRnna3zCCa6nDSTmq"
+approved_at: "2026-12-23T08:53:16Z"
+approved_choice: "同意，照原型改"
 supersedes: ""
 superseded_by: ""
 amends: ""
 date: "2026-12-23"
-covers: ""
+covers: "packages/application/src/services/run-account.ts, packages/application/src/services/run-ending-words.ts, packages/application/src/services/action-policy-service.ts, apps/agent-service/src/production-untold-results.ts, apps/agent-service/src/production-browser-tools.ts, scripts/check-stops-tell-first.mjs"
 verified_at: "776cecbc7ae70bf09b7f21771f6edecbd4df4380"
 ---
 
@@ -22,6 +26,7 @@ verified_at: "776cecbc7ae70bf09b7f21771f6edecbd4df4380"
 - [根因](#root-cause)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation)
 - [验收和费用](#acceptance)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -125,6 +130,20 @@ flowchart LR
    - 靠模型的一层：要是还有做完了却没说的结果，马上另开一轮，让 Himawari 看着那一轮的过程把结果补给你，再问你要不要接着做。这一轮只说话，不重做任何一步。它也失败就不再试，前一层已经在了。
    - 你自己点的停不算出错，说过的话照样留着，不另开一轮。
 7. **不多话。** 一步都没做完、没有结果时直接发卡。平时每一步仍然不逐条报告。被邮件、提醒这类外来的事叫醒的那几轮不变，它们本来就要先说清楚、不许自己停下等你。
+
+<a id="implementation"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/ios-e2e-backend.test.ts`「keeps what it already found on screen at every stop for the owner, and in the answer after the yes」；`test/integration/mail-send-tool.test.ts`「[I-261223-74o2] sends no approval card for a letter while there are untold results, and shows the card once they are told」；`test/integration/tool-action-registry.test.ts`「[ADR-0330] asks the owner to take over the browser on a card every time, even when the owner's own words would let the same action through without one」；`apps/agent-service/test/production-runtime-tools.unit.test.ts`「[I-261223-74o2] refuses to wait for Face ID while there are untold results, even though the site itself is already allowed」；`test/integration/browser-vault.test.ts`「fills username and password from the vault, submits, and never shows them to the model」 |  |
+| 2 | 已做 | `test/integration/ios-e2e-backend.test.ts`「makes a model that keeps quiet say what it found before it stops for the owner」；`test/integration/ios-e2e-backend.test.ts`「[reverse] still shows the card when the model says nothing even after the one reminder」；`test/tooling/stops-tell-first.test.mjs`「passes on the repository as it is」 |  |
+| 3 | 已做 | `apps/agent-service/test/production-runtime-tools.unit.test.ts`「[I-261223-74o2] refuses user_tell in a round whose words the owner never sees, and every other tool in a round that may only talk」 |  |
+| 4 | 已做 | `packages/application/test/thread-execution-watch.unit.test.ts`「[I-261223-74o2] gives back everything a Run said before it stopped when the conversation is opened again, and repeats nothing still being written」；`packages/application/test/run-account.unit.test.ts`「rebuilds the same account after a restart and only reads what is new the next time」；`test/integration/run-coordinator.test.ts`「keeps what was said when the owner stops a Run that is waiting and has no live model」 |  |
+| 5 | 已做 | `test/integration/subthreads.test.ts`「[I-261223-74o2] hands the main conversation what a subthread already found each time it stops for the owner, and says nothing extra when it found nothing」 |  |
+| 6 | 已做 | `test/integration/ios-e2e-backend.test.ts`「keeps what it already told the owner when the run breaks after the yes and the model is gone」；`packages/application/test/run-account.unit.test.ts`「names the step it stopped at, what is done and what did not work, in the owner's language」；`test/integration/inbox-main-thread.test.ts`「[I-261223-74o2] tells the owner once what a broken errand had already found, in a round that may only talk」；`test/integration/ios-e2e-backend.test.ts`「keeps what it already told the owner when the owner stops it while it waits, and adds nothing」 |  |
+| 7 | 已做 | `packages/application/test/run-account.unit.test.ts`「[reverse] needs nothing told when no step finished, when it has just spoken, or when only a search for tools ran」 |  |
 
 <a id="acceptance"></a>
 

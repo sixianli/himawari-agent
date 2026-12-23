@@ -18,6 +18,7 @@ import type {
   ResultEntryRecord,
   ResultGoneReason,
   ResultNoticeRecord,
+  RunAccount,
   RunExecutionSourcePort,
   RuntimeCustomToolDescriptor,
   RuntimeRoundNote,
@@ -43,6 +44,7 @@ import {
   executionToolItemId,
   highestClassification,
   inboxSettingDefinition,
+  joinedWords,
   modelToolActivity,
   PORT_ERROR_CODES,
   runLogTool,
@@ -70,6 +72,7 @@ import {
   RESULT_BOARD_GONE_STUCK,
   RESULT_BOARD_READY,
   renderPrompt,
+  SUBTHREAD_APPROVAL_RESULTS,
   SUBTHREAD_APPROVAL_WAITING,
   SUBTHREAD_BRIEF,
   SUBTHREAD_BUDGET_REACHED,
@@ -623,6 +626,7 @@ export interface ProductionSubthreadsOptions {
     "readCommittedMessagesByIds" | "listRuns" | "readFoldedOwnerMessages"
   >;
   readonly runSources: Pick<RunExecutionSourcePort, "read">;
+  readonly account?: (runId: string) => Promise<Pick<RunAccount, "said">>;
   readonly commands: Pick<ThreadCommandService, "create">;
   readonly store: SubthreadStorePort;
   readonly tasks: Pick<ProductionThreadTasks, "tasks" | "content">;
@@ -1135,10 +1139,17 @@ export class ProductionSubthreads {
         approvalRunId: input.runId,
         now: this.#options.clock.now(),
       });
+    const results = joinedWords((await this.#options.account?.(input.runId))?.said ?? []);
     await this.#submit({
       kind: SUBTHREAD_EVENT_KIND,
-      sourceRef: `approval:${digest([input.threadId, input.runId])}`,
-      text: this.#event(subthread, "approval", SUBTHREAD_APPROVAL_WAITING.text),
+      sourceRef: `approval:${digest([input.threadId, input.runId, ...(results ? [results] : [])])}`,
+      text: this.#event(
+        subthread,
+        "approval",
+        results
+          ? `${SUBTHREAD_APPROVAL_WAITING.text}${renderPrompt(SUBTHREAD_APPROVAL_RESULTS, { results })}`
+          : SUBTHREAD_APPROVAL_WAITING.text,
+      ),
       threadId: null,
       subthreadId: input.threadId,
       externalContent: await this.#marked(input.threadId),

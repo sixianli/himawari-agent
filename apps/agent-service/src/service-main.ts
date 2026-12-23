@@ -35,6 +35,7 @@ import {
   type ProductConfiguration,
   RemoteExecutionBackend,
   RuleReviewService,
+  RunAccountReader,
   RunLogRetentionService,
   type RuntimeRequest,
   type RuntimeToolInvocation,
@@ -169,12 +170,12 @@ import { AgentServiceExecutionClient } from "./production-execution-client.js";
 import { strictModeUnavailableTools } from "./production-execution-environment.js";
 import { FailureIsolation } from "./production-failure-isolation.js";
 import { productionFileChangeAsker } from "./production-file-change-approvals.js";
+import { ProductionFileChangeNotes } from "./production-file-change-notes.js";
 import {
   FILE_APPLY_CAPABILITY_REF,
   type FileChangeAsker,
   ProductionFileChangeUndo,
 } from "./production-file-changes.js";
-import { ProductionFileChangeNotes } from "./production-file-change-notes.js";
 import { createProductionFileReadServices } from "./production-file-read-services.js";
 import { createConfiguredHostWeb } from "./production-host-web.js";
 import {
@@ -305,6 +306,7 @@ import { followOwnerTimeZone } from "./production-time-zone-inbox.js";
 import { productionToolActionRegistry } from "./production-tool-actions.js";
 import { toolCallSandboxPrewarm } from "./production-tool-call-prewarm.js";
 import { ProductionUnneededBoard } from "./production-unneeded-board.js";
+import { ProductionUntoldResults } from "./production-untold-results.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
 import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
 import { createProductionWorkerParentBindingRegistry } from "./production-worker-parent-binding-registry.js";
@@ -2477,7 +2479,26 @@ export async function startTenantRuntime(
           now: () => clock.now(),
         }),
       });
+      const accounts = new RunAccountReader({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        trace: repository.traceStore(),
+        payloads,
+        protector,
+      });
+      const untoldResults = new ProductionUntoldResults({
+        runs: runSources,
+        account: (runId) => accounts.read(runId),
+        onFailure: (runId, error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "untold_results.failed",
+            runId,
+            code: stableErrorCode(error),
+          }),
+      });
       const subthreads: ProductionSubthreads = new ProductionSubthreads({
+        account: (runId) => accounts.read(runId as never),
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
         mainThread: {
@@ -2591,6 +2612,8 @@ export async function startTenantRuntime(
         steering,
         memoryRecall,
         tellOwner,
+        quietRun: (runId) => inboxRuns.quiet(runId),
+        talkOnlyRun: (runId) => inboxRuns.talkOnly(runId),
         reviews: { schedule: reviews, missed: missedRecords },
         subthreads,
         threadTasks,
@@ -4002,6 +4025,14 @@ export async function startTenantRuntime(
             code: failure.code,
             message: failure.message,
           }),
+        onRunFailed: (runId) => void untoldResults.failed(runId),
+        onEndingWordsFailure: (runId, error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "run.ending_words_failed",
+            runId,
+            code: stableErrorCode(error),
+          }),
         onBackgroundFailure: (runId, error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -4454,6 +4485,7 @@ export async function startTenantRuntime(
         ...(capabilityReactivation ? { capabilityReactivation } : {}),
         ...(input.listen?.kind === "unix" ? { listenUnixSocketPath: input.listen.path } : {}),
         live,
+        untoldResults,
         webPush: {
           presence: webPushPresence,
           ...(applePush ? { applePush } : {}),

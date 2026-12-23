@@ -41,6 +41,7 @@ export interface ThreadMessage {
 
 export interface ThreadRun {
   readonly runId: string;
+  readonly revision: number;
   readonly status: string;
 }
 
@@ -402,6 +403,43 @@ export class ProductPathDevice {
         recentAuthenticationRef: "device",
       },
       approval.finalRisk,
+    );
+  }
+
+  async stop(threadId: string, runId: string): Promise<void> {
+    const key = `device-${identifier()}`;
+    const { payloadRef } = (
+      await this.#expectOk(
+        this.post("payloads/text/new", {
+          idempotencyKey: `${key}-padding`,
+          content: "thread-action:stop",
+          dataClassification: "private",
+        }),
+        "payloads/text/new",
+      )
+    ).json<{ payloadRef: string }>();
+    const { challenge } = (
+      await this.#expectOk(this.post("approvals/challenge", {}), "approvals/challenge")
+    ).json<{ challenge: string }>();
+    const run = (await this.thread(threadId)).runs.find((entry) => entry.runId === runId);
+    await this.#expectOk(
+      this.post(
+        "gateway",
+        {
+          gateway: "thread-v3",
+          type: "thread.run.cancel",
+          messageId: key,
+          idempotencyKey: `${key}-cancel`,
+          payload: {
+            threadId,
+            runId,
+            expectedRunRevision: run?.revision,
+            resultRef: payloadRef,
+          },
+        },
+        challenge,
+      ),
+      "thread.run.cancel",
     );
   }
 

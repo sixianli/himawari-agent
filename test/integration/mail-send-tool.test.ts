@@ -7,6 +7,7 @@ import {
   type GovernedApprovalRequest,
   GrantService,
   type ProactiveMailOutgoing,
+  RESULTS_NOT_TOLD,
   type RuntimeToolInvocation,
 } from "@himawari-agent/application";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
@@ -352,6 +353,18 @@ it("[MAIL-1] offers mail_send, shows the whole letter on an approval card, sends
   expect(parsed(done)).toMatchObject({ status: "sent", messageId: "m-1", threadId: "t-1" });
   expect(await s.tools.execute(send)).toEqual(done);
   expect(s.sent).toEqual([{ ...letter, cc: [], threadId: null }]);
+});
+
+it("[I-261223-74o2] sends no approval card for a letter while there are untold results, and shows the card once they are told", async () => {
+  const s = await setup();
+  const held = await s.tools.execute(s.call("call:untold", letter), { tellFirst: true });
+  expect(held).toMatchObject({ outcome: "failed", errorCode: RESULTS_NOT_TOLD });
+  expect(await s.approvals()).toEqual([]);
+  expect(s.sent).toEqual([]);
+  const told = await s.tools.execute(s.call("call:told", letter));
+  expect(told.outcome).toBe("awaiting_approval");
+  expect(await s.approvals()).toHaveLength(1);
+  expect(s.sent).toEqual([]);
 });
 
 it("[MAIL-2][reverse] a no from the owner sends nothing, and bad input never reaches the approval card or Gmail", async () => {

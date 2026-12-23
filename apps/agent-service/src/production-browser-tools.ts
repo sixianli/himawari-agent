@@ -217,6 +217,7 @@ export interface BrowserToolHooks {
     },
     display: () => Promise<ApprovalDisplayInput>,
   ) => Promise<BrowserHandOverOutcome>;
+  readonly tellBeforeOwnerWait: () => void;
   readonly markExternalContent: () => Promise<void>;
   readonly saveDownload: (download: {
     readonly name: string;
@@ -1211,6 +1212,7 @@ export class ProductionBrowserTools {
     const origin = vaultOrigin(checked.origin);
     if (!origin || !checked.pageVersion) throw vaultRefused("VAULT_PAGE_NOT_HTTPS");
     if (action === "ask_code") {
+      hooks.tellBeforeOwnerWait();
       let outcome: Awaited<ReturnType<BrowserVault["service"]["requestCode"]>>;
       try {
         outcome = await vault.service.requestCode({ ...vault.scope, origin, purpose });
@@ -1246,6 +1248,7 @@ export class ProductionBrowserTools {
         deadline,
         hooks,
       );
+    hooks.tellBeforeOwnerWait();
     let secrets: ReleasedVaultSecrets;
     try {
       const outcome = await vault.service.requestRelease({

@@ -10,12 +10,14 @@ import { createServer as createTlsServer, type TLSSocket, connect as tlsConnect 
 import {
   ExecutionLiveFeed,
   fixedTimeZone,
+  OWNER_TELL_TOOL_NAME,
   ThreadCommandService,
   type ThreadGatewayRequestMessage,
 } from "@himawari-agent/application";
 import { threadGatewayMessageSchema } from "@himawari-agent/gateway-contracts";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { BrowserThreadFiles } from "@himawari-agent/platform-node";
+import { OWNER_TELL_DONE, OWNER_TELL_FIRST } from "@himawari-agent/prompt-catalog";
 import type { PiModelBindingPort } from "@himawari-agent/runtime-pi";
 import {
   createReferenceAdapterSet,
@@ -63,6 +65,12 @@ import {
   BROWSE_REQUEST,
   BROWSE_TOOL,
   BROWSER_TOOL,
+  ERRAND_BROKEN,
+  ERRAND_DONE,
+  ERRAND_FOUND,
+  ERRAND_REQUEST,
+  ERRAND_SILENT,
+  ERRAND_STUBBORN,
   e2eAnswer,
   FILE_BODY,
   FILE_REQUEST,
@@ -266,6 +274,34 @@ async function fauxModel(): Promise<{
         `${ANSWER_OPENING}“${owner}”。${MAC_CHROME_DONE}${macChromeSummary(results)}${ANSWER_ENDING}`,
       );
     }
+    if (owner.startsWith(ERRAND_REQUEST)) {
+      const turn = errandTurn(owner, results);
+      if (!turn.call && owner.includes(ERRAND_BROKEN))
+        return ai.fauxAssistantMessage("", {
+          stopReason: "error",
+          errorMessage: "503 e2e model unavailable",
+        });
+      return turn.call
+        ? ai.fauxAssistantMessage(
+            [
+              ...(turn.say ? [{ type: "text", text: turn.say }] : []),
+              ...(turn.tell
+                ? [
+                    ai.fauxToolCall(
+                      OWNER_TELL_TOOL_NAME,
+                      { text: turn.tell },
+                      {
+                        id: `e2e-tell-${randomUUID()}`,
+                      },
+                    ),
+                  ]
+                : []),
+              ai.fauxToolCall(turn.call.name, turn.call.input, { id: `e2e-tool-${randomUUID()}` }),
+            ],
+            { stopReason: "toolUse" },
+          )
+        : ai.fauxAssistantMessage(turn.say);
+    }
     const steps = handOverCalls(owner, results);
     const step = steps[results.length];
     if (steps.length > 0 && step && !results.some((result) => result.isError))
@@ -367,6 +403,41 @@ function toolCallFor(owner: string): { name: string; input: Record<string, strin
       },
     };
   return null;
+}
+
+function errandTurn(
+  owner: string,
+  results: readonly { readonly isError?: boolean; readonly content?: unknown }[],
+): { say: string; tell?: string; call?: { name: string; input: Record<string, string> } } {
+  const look = (site: number) => ({
+    name: TOOL_NAME,
+    input: { query: `第 ${site} 个网站`, activity: TOOL_ACTIVITY, activityIcon: "world-search" },
+  });
+  const ask = (site: number) => ({
+    name: APPROVAL_TOOL,
+    input: { subject: `${owner} ${site}`, activity: "打开网站", activityIcon: "world" },
+  });
+  const silent = owner.includes(ERRAND_SILENT) || owner.includes(ERRAND_STUBBORN);
+  const finished = results.filter(
+    (result) => !result.isError && contentText(result.content) !== OWNER_TELL_DONE.text,
+  );
+  const done = finished.length;
+  const last = results.at(-1);
+  const reminded =
+    owner.includes(ERRAND_SILENT) &&
+    last?.isError === true &&
+    contentText(last.content) === OWNER_TELL_FIRST.text;
+  const tell = (...found: readonly string[]) => (reminded ? { tell: found.join("") } : {});
+  const say = (...found: readonly string[]) => (silent ? "" : found.join(""));
+  const [first, second, third] = ERRAND_FOUND;
+  return (
+    [
+      { say: "", call: look(1) },
+      { say: "", call: look(2) },
+      { say: say(first, second), ...tell(first, second), call: ask(3) },
+      { say: say(third), ...tell(third), call: ask(4) },
+    ][done] ?? { say: ERRAND_DONE }
+  );
 }
 
 function toolResultsSinceOwner(context: unknown) {

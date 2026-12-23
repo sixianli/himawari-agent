@@ -262,7 +262,7 @@ export function createProductionFileReadServices(options: {
       return { ...common, revision: stored.revision, grant };
     },
     approvalDisplay,
-    authorize: async (intent, signal, display) => {
+    authorize: async (intent, signal, display, tellFirst) => {
       signal?.throwIfAborted();
       await searchAuthorization.authorize(intent);
       await options.workspaceAuto?.authorize(intent);
@@ -270,6 +270,7 @@ export function createProductionFileReadServices(options: {
         uiAvailable: true,
         approvalExpiresAt: intent.expiresAt,
         ...(display ? { display } : {}),
+        ...(tellFirst ? { tellFirst } : {}),
         ...(signal ? { signal } : {}),
       });
     },

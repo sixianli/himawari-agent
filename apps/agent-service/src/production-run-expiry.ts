@@ -3,7 +3,9 @@ import type {
   ClockPort,
   IdGeneratorPort,
   PayloadProtectorPort,
+  PayloadRef,
   RunReconciliationCandidate,
+  RuntimeRequest,
 } from "@himawari-agent/application";
 import {
   createApplicationServiceIdentityFactory,
@@ -20,6 +22,10 @@ export function createProductionRunExpiry(options: {
   ids: IdGeneratorPort;
   scope: Parameters<SqliteProductStateRepository["runReconciliation"]>;
   executionLeaseDurationMs: number;
+  failedAnswer?: (
+    runId: RuntimeRequest["runId"],
+    threadId: NonNullable<RuntimeRequest["threadId"]>,
+  ) => Promise<PayloadRef | null>;
 }) {
   const [ownerId, agentId, authority] = options.scope;
   const identities = createApplicationServiceIdentityFactory();
@@ -90,7 +96,12 @@ export function createProductionRunExpiry(options: {
     const deadlineAt = projectLine ? at : recoveryDeadline(frozen, saved, at);
     if (at < deadlineAt && saved.checkpoint.diagnosticCode !== "RUNTIME_TOOL_RESULT_UNKNOWN")
       return false;
+    const stoppedAnswerRef =
+      source.threadId === null
+        ? null
+        : ((await options.failedAnswer?.(candidate.runId, source.threadId)) ?? null);
     const result = await recovery.settleExpired({
+      ...(stoppedAnswerRef ? { stoppedAnswerRef } : {}),
       runId: candidate.runId,
       expectedRunRevision: candidate.runRevision,
       expectedCheckpointRevision: saved.revision,
