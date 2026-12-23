@@ -3923,6 +3923,15 @@ export async function startTenantRuntime(
         ),
         live,
         ...(tools.background ? { backgroundCommands: tools.background } : {}),
+        nextRound: (finished) =>
+          subthreads.nextRound(finished).catch((error: unknown) => {
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "run_round.check_failed",
+              code: stableErrorCode(error),
+            });
+            return undefined;
+          }),
         modelUsage: {
           store: monitorFollowUpCacheHits(activeRepository.modelUsage(), (hit) =>
             writeServiceDiagnostic(errorOutput, {

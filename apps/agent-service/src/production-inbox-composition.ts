@@ -18,6 +18,13 @@ export function inboxRetrySettings(configuration: ProductConfiguration): RetryBa
   });
 }
 
+export function inboxApprovalWaitMs(configuration: ProductConfiguration): number {
+  return (
+    (configuration.runPolicy?.inbox?.runTimeoutMinutes ?? INBOX_LOOP_DEFAULTS.runTimeoutMinutes) *
+    60_000
+  );
+}
+
 export function productionInbox(options: {
   readonly configuration: ProductConfiguration;
   readonly repository: Pick<SqliteProductStateRepository, "inbox">;
@@ -38,7 +45,7 @@ export function productionInbox(options: {
   const store = options.repository.inbox();
   const {
     idleSeconds,
-    runTimeoutMinutes,
+    runTimeoutMinutes: _runTimeoutMinutes,
     eventsPerRun,
     firstRetrySeconds: _firstRetrySeconds,
     longestRetryMinutes: _longestRetryMinutes,
@@ -63,7 +70,6 @@ export function productionInbox(options: {
     protector,
     clock,
     delivery: options.delivery,
-    runTimeoutMs: (runTimeoutMinutes ?? INBOX_LOOP_DEFAULTS.runTimeoutMinutes) * 60_000,
     ...(eventsPerRun === undefined ? {} : { eventsPerRun }),
     ...(limits.maxAttempts === undefined ? {} : { maxAttempts: limits.maxAttempts }),
     retry: () => retry,
