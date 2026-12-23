@@ -12,6 +12,7 @@ export * from "./capability-handle-service.js";
 export * from "./capability-lifecycle-service.js";
 export * from "./capability-registry-service.js";
 export * from "./capability-runner-upgrade.js";
+export * from "./carried-run-authority.js";
 export * from "./command-execution-service.js";
 export * from "./command-profile-service.js";
 export * from "./commit-gate-service.js";

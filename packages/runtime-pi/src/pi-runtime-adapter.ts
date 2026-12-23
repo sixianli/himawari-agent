@@ -566,6 +566,14 @@ function runtimeFailure(request: RuntimeRequest, now: string, errorCode: string)
   return { type: "runtime.failed", runId: request.runId, errorCode, occurredAt: now };
 }
 
+const INTERNAL_CODE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+/u;
+
+function failureCause(error: unknown): string {
+  if (!(error instanceof Error)) return "UNKNOWN_THROWN_VALUE";
+  const code = "code" in error && typeof error.code === "string" ? error.code : "";
+  return (INTERNAL_CODE.exec(error.message) ?? INTERNAL_CODE.exec(code))?.[0] ?? error.name;
+}
+
 function toolProgressOutput(
   descriptor: RuntimeToolDescriptor | undefined,
   content: unknown,
@@ -653,6 +661,36 @@ function steerIntoRound(session: AgentSession, message: SteeredMessage): void {
 
 function steeredMessageKey(message: { readonly customType: string; readonly details?: unknown }) {
   return JSON.stringify([message.customType, message.details]);
+}
+
+const RETIRED_TOOL_CAPABILITY_REF = "runtime.tool.retired";
+const RETIRED_TOOL_REASON = "TOOL_RETIRED";
+
+function withRetiredTools(
+  offered: readonly RuntimeToolDescriptor[],
+  frozenTools: string,
+): readonly RuntimeToolDescriptor[] {
+  const frozen = JSON.parse(frozenTools) as Pick<
+    Extract<RuntimeToolDescriptor, { readonly description: string }>,
+    "name" | "description" | "parameters"
+  >[];
+  const byName = new Map(offered.map((descriptor) => [descriptor.name as string, descriptor]));
+  if (frozen.every(({ name }) => byName.has(name))) return offered;
+  const frozenNames = new Set(frozen.map(({ name }) => name));
+  return [
+    ...frozen.map(
+      ({ name, description, parameters }): RuntimeToolDescriptor =>
+        byName.get(name) ?? {
+          name,
+          description,
+          parameters,
+          capabilityRef: RETIRED_TOOL_CAPABILITY_REF,
+          capabilityHandleRef: null,
+          executionMode: "parallel",
+        },
+    ),
+    ...offered.filter(({ name }) => !frozenNames.has(name)),
+  ];
 }
 
 function offersWaitingTool(
@@ -2005,9 +2043,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         (JSON.parse(bundle.tools) as { readonly name: string }[]).some(
           ({ name }) => name === TOOL_SEARCH_TOOL_NAME,
         );
-      const descriptors = searchOffered
+      const offered = searchOffered
         ? authorized
         : authorized.filter(({ definition }) => definition !== "tool-search");
+      const descriptors =
+        bundle && request.continuationRef !== undefined
+          ? withRetiredTools(offered, bundle.tools)
+          : offered;
       const frozenDescriptors = descriptors.filter((descriptor) => !isHandleTool(descriptor));
       const handleDescriptors = descriptors.filter(isHandleTool);
       const frozenDefinitions = frozenDescriptors.map((descriptor) =>
@@ -2044,11 +2086,14 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           generation: bundle?.generation ?? null,
           handleTools: handleDescriptors.length,
         });
-      const identityOf = (offeredTools: { readonly descriptors?: typeof descriptors }) =>
+      const identityOf = (
+        offeredTools: { readonly descriptors?: typeof descriptors },
+        model: Partial<ModelDescriptor> | undefined = binding.descriptor,
+      ) =>
         createHash("sha256")
           .update(
             JSON.stringify({
-              model: binding.descriptor,
+              model,
               ...offeredTools,
               resources,
               systemPrompt,
@@ -2059,6 +2104,18 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           .digest("hex");
       const identity = identityOf({ descriptors });
       const pinnedIdentity = bundle ? identityOf({}) : undefined;
+      const versionIndependentIdentity =
+        bundle && binding.descriptor
+          ? identityOf(
+              {},
+              {
+                ref: binding.descriptor.ref,
+                provider: binding.descriptor.provider,
+                model: binding.descriptor.model,
+                disclosure: binding.descriptor.disclosure,
+              },
+            )
+          : undefined;
       const continuation =
         request.continuationRef === undefined
           ? undefined
@@ -2066,6 +2123,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               | {
                   identity: string;
                   pinnedIdentity?: string;
+                  versionIndependentIdentity?: string;
                   batch: SavedPiToolBatch;
                   turnIndex: number;
                   messageSequence: number;
@@ -2076,7 +2134,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       if (
         request.continuationRef &&
         continuation?.identity !== identity &&
-        (pinnedIdentity === undefined || continuation?.pinnedIdentity !== pinnedIdentity)
+        (pinnedIdentity === undefined || continuation?.pinnedIdentity !== pinnedIdentity) &&
+        (versionIndependentIdentity === undefined ||
+          continuation?.versionIndependentIdentity !== versionIndependentIdentity)
       )
         throw new Error("RUNTIME_CONTINUATION_BINDING_CHANGED");
       if (
@@ -2412,6 +2472,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           continuations.save(request, {
             identity,
             ...(pinnedIdentity ? { pinnedIdentity } : {}),
+            ...(versionIndependentIdentity ? { versionIndependentIdentity } : {}),
             batch,
             turnIndex,
             messageSequence,
@@ -2960,7 +3021,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                 externalActionId: request.knownToolResult.jobId,
                 occurredAt: this.now(),
               }
-            : runtimeFailure(request, this.now(), code)),
+            : {
+                type: "runtime.failed",
+                runId: request.runId,
+                errorCode: code,
+                causeCode: failureCause(error),
+                occurredAt: this.now(),
+              }),
       );
       this.#activeSessions.delete(request.runId);
     } finally {
@@ -3190,7 +3257,14 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           };
         }
       } else {
-        const decision = await this.#dependencies.tools.preflight(invocation);
+        const decision =
+          descriptor.capabilityRef === RETIRED_TOOL_CAPABILITY_REF
+            ? {
+                allowed: false,
+                permissionDecisionRef: `${RETIRED_TOOL_REASON}:${toolCallId}`,
+                reasonCode: RETIRED_TOOL_REASON,
+              }
+            : await this.#dependencies.tools.preflight(invocation);
         signal?.throwIfAborted();
         if (!decision.allowed) {
           return {

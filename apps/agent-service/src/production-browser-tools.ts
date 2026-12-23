@@ -50,6 +50,7 @@ import {
   TOOL_RESULT_BROWSER_UNAVAILABLE,
   TOOL_RESULT_BROWSER_UNFINISHED,
   TOOL_RESULT_BROWSER_USER_IN_CONTROL,
+  TOOL_RESULT_BROWSER_VAULT_ASK_AGAIN,
   TOOL_RESULT_BROWSER_VAULT_DECLINED,
   TOOL_RESULT_BROWSER_VAULT_REFUSED,
 } from "@himawari-agent/prompt-catalog";
@@ -61,6 +62,7 @@ import {
   type UserComputerLiveChannel,
 } from "@himawari-agent/runtime-sandbox/computers";
 import { BrowserFileError, type BrowserUpload } from "./production-browser-files.js";
+import { type BrowserMemory, ProcessBrowserMemory } from "./production-browser-memory.js";
 import {
   type MacChromeBridge,
   MacChromeError,
@@ -253,6 +255,7 @@ export interface ProductionBrowserToolsOptions {
   readonly now: () => number;
   readonly readLocale?: () => Promise<BrowserLocale | null>;
   readonly timeZone: Pick<OwnerTimeZoneReader, "current">;
+  readonly memory?: BrowserMemory;
   readonly vault?: BrowserVault;
   readonly macChrome?: Pick<MacChromeBridge, "connected" | "exec" | "release">;
 }
@@ -268,6 +271,9 @@ export class BrowserToolError extends Error {
     this.note = detail ? `${note}（${detail.slice(0, DETAIL_CHARACTERS)}）` : note;
   }
 }
+
+const askAgain = () =>
+  new BrowserToolError("VAULT_ASK_AGAIN", TOOL_RESULT_BROWSER_VAULT_ASK_AGAIN.text);
 
 const invalid = (detail: string) =>
   new BrowserToolError("BROWSER_INPUT_INVALID", TOOL_RESULT_BROWSER_UNAVAILABLE.text, detail);
@@ -429,8 +435,7 @@ interface PendingSignIn {
   readonly pageVersion: string;
   readonly domains: readonly string[];
   readonly deadlineAt: string;
-  state: "waiting" | "filling" | "filled";
-  filled: readonly string[];
+  readonly filled: readonly string[] | null;
 }
 
 export interface BrowserSignedInSite {
@@ -600,6 +605,11 @@ export function deviceBrowser(input: {
   };
 }
 
+type OwnerRoute = "cloud" | "mac";
+
+const SIGN_IN_MEMORY = "sign-in:";
+const OWNER_ROUTE_MEMORY = "owner-route";
+
 function signInKey(invocation: RuntimeToolInvocation): string {
   return invocation.context?.threadId ?? `run:${invocation.runId}`;
 }
@@ -634,10 +644,12 @@ export class ProductionBrowserTools {
   readonly #sites = new Map<string, string | null>();
   readonly #lastPages = new Map<string, LastPage>();
   readonly #heldCodes = new Map<string, HeldCodes>();
-  readonly #signIns = new Map<string, PendingSignIn>();
+  readonly #memory: BrowserMemory;
+  readonly #filling = new Set<string>();
   readonly #macRuns = new Set<string>();
   readonly #stopping = new AsyncLocalStorage<AbortSignal | undefined>();
-  #ownerRoute: "cloud" | "mac" = "cloud";
+  #ownerRoute: OwnerRoute = "cloud";
+  #restored: Promise<void> | undefined;
 
   constructor(options: ProductionBrowserToolsOptions) {
     if (
@@ -663,6 +675,20 @@ export class ProductionBrowserTools {
     )
       throw new Error("BROWSER_TOOL_LIMITS_INVALID");
     this.#options = options;
+    this.#memory = options.memory ?? new ProcessBrowserMemory();
+  }
+
+  restore(): Promise<void> {
+    this.#restored ??= this.#memory.read(OWNER_ROUTE_MEMORY).then(
+      (stored) => {
+        if (stored?.["route"] === "mac") this.#ownerRoute = "mac";
+      },
+      (error: unknown) => {
+        this.#restored = undefined;
+        throw error;
+      },
+    );
+    return this.#restored;
   }
 
   run(invocation: RuntimeToolInvocation, hooks: BrowserToolHooks): Promise<BrowserToolResult> {
@@ -680,7 +706,8 @@ export class ProductionBrowserTools {
     if (Object.keys(args).some((name) => !ARGUMENTS[action].includes(name)))
       throw invalid("arguments");
     const target = browserTarget(invocation, action);
-    const onMac = target.profile === "owner" && this.#routeOwner(action);
+    await this.restore();
+    const onMac = target.profile === "owner" && (await this.#routeOwner(action));
     if (onMac) this.#macRuns.add(invocation.runId);
     if (onMac && (action === "hand_over" || VAULT_ACTIONS.includes(action)))
       return {
@@ -937,7 +964,7 @@ export class ProductionBrowserTools {
     if (sites.length === 0)
       throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
     const key = signInKey(invocation);
-    const earlier = this.#signIns.get(key);
+    const earlier = await this.#signIn(key);
     const resumed =
       earlier &&
       earlier.runId === invocation.runId &&
@@ -949,11 +976,18 @@ export class ProductionBrowserTools {
       invocation.arguments["fields"] === undefined
         ? null
         : (resumed ?? (await this.#prepareSignIn(invocation, sites)));
-    if (signIn) this.#signIns.set(key, signIn);
-    else if (earlier) this.#signIns.delete(key);
-    return this.#awaitHandOver(invocation, target, reason.trim(), spot, signIn, hooks, () => {
-      if (signIn && this.#signIns.get(key) === signIn) this.#signIns.delete(key);
-    });
+    if (signIn && signIn !== resumed) await this.#rememberSignIn(key, signIn);
+    else if (!signIn && earlier) await this.#rememberSignIn(key, null);
+    return this.#awaitHandOver(invocation, target, reason.trim(), spot, signIn, hooks);
+  }
+
+  async #signIn(key: string): Promise<PendingSignIn | null> {
+    const stored = await this.#memory.read(`${SIGN_IN_MEMORY}${key}`);
+    return (stored?.["pending"] ?? null) as PendingSignIn | null;
+  }
+
+  async #rememberSignIn(key: string, pending: PendingSignIn | null): Promise<void> {
+    await this.#memory.write(`${SIGN_IN_MEMORY}${key}`, { pending });
   }
 
   async #awaitHandOver(
@@ -963,7 +997,6 @@ export class ProductionBrowserTools {
     spot: string | undefined,
     signIn: PendingSignIn | null,
     hooks: BrowserToolHooks,
-    settled: () => void,
   ): Promise<BrowserToolResult> {
     const outcome = await hooks.handOver(
       {
@@ -984,7 +1017,7 @@ export class ProductionBrowserTools {
         return { displayTitle: HAND_OVER_TITLES[locale], bodyPreview: reason, origin: null };
       },
     );
-    settled();
+    const filledFromApp = signIn ? await this.#closeSignIn(invocation) : null;
     if (outcome === "declined")
       return { value: { outcome, note: TOOL_RESULT_BROWSER_HAND_OVER_DECLINED.text } };
     if (outcome === "not_taken")
@@ -1005,7 +1038,6 @@ export class ProductionBrowserTools {
       this.#sites.set(key, siteOf(response.page.url)?.host ?? null);
       this.#rememberPage(key, response.page, "");
     }
-    const filledFromApp = signIn?.state === "filled" ? signIn.filled : null;
     return {
       value: {
         outcome: "handed_back",
@@ -1017,6 +1049,15 @@ export class ProductionBrowserTools {
           : TOOL_RESULT_BROWSER_HANDED_BACK.text,
       },
     };
+  }
+
+  async #closeSignIn(invocation: RuntimeToolInvocation): Promise<readonly string[] | null> {
+    const key = signInKey(invocation);
+    const latest = await this.#signIn(key);
+    if (latest?.runId !== invocation.runId || latest.toolCallId !== invocation.toolCallId)
+      return null;
+    await this.#rememberSignIn(key, null);
+    return latest.filled;
   }
 
   async #prepareSignIn(
@@ -1052,8 +1093,7 @@ export class ProductionBrowserTools {
       pageVersion: checked.pageVersion,
       domains,
       deadlineAt: new Date(this.#options.now() + this.#options.handOverWaitMs).toISOString(),
-      state: "waiting",
-      filled: [],
+      filled: null,
     };
   }
 
@@ -1061,10 +1101,13 @@ export class ProductionBrowserTools {
     threadId: string,
     values: Readonly<Record<string, unknown>>,
   ): Promise<BrowserAppSignInResult> {
-    const pending = this.#signIns.get(threadId);
-    if (pending && Date.parse(pending.deadlineAt) <= this.#options.now())
-      this.#signIns.delete(threadId);
-    if (!pending || pending.state !== "waiting" || !this.#signIns.has(threadId))
+    const pending = await this.#signIn(threadId);
+    if (
+      !pending ||
+      pending.filled ||
+      this.#filling.has(threadId) ||
+      Date.parse(pending.deadlineAt) <= this.#options.now()
+    )
       throw new BrowserToolError(
         "BROWSER_SIGN_IN_NOT_PENDING",
         TOOL_RESULT_BROWSER_UNAVAILABLE.text,
@@ -1086,7 +1129,7 @@ export class ProductionBrowserTools {
     const deadline = new Date(
       Math.min(this.#options.now() + DEVICE_REQUEST_MS, Date.parse(pending.deadlineAt)),
     ).toISOString();
-    pending.state = "filling";
+    this.#filling.add(threadId);
     try {
       const response = await this.#exec(
         {
@@ -1101,8 +1144,8 @@ export class ProductionBrowserTools {
         pending.domains,
         deadline,
       );
-      pending.filled = response.filled ?? names;
-      pending.state = "filled";
+      const filled = response.filled ?? names;
+      await this.#rememberSignIn(threadId, { ...pending, filled });
       if (response.page) {
         this.#sites.set("owner:", siteOf(response.page.url)?.host ?? null);
         this.#rememberPage("owner:", response.page, "");
@@ -1114,11 +1157,12 @@ export class ProductionBrowserTools {
               title: maskValues(response.page.title, secrets),
             }
           : null,
-        filled: pending.filled,
+        filled,
       };
     } catch (error) {
-      pending.state = "waiting";
       throw this.#vaultProgramError(error, secrets);
+    } finally {
+      this.#filling.delete(threadId);
     }
   }
 
@@ -1217,6 +1261,7 @@ export class ProductionBrowserTools {
       } catch (error) {
         throw this.#vaultServiceError(error);
       }
+      if (outcome.kind === "ask_again") throw askAgain();
       if (outcome.kind !== "answered")
         throw new BrowserToolError(
           outcome.kind === "declined" ? "VAULT_CODE_DECLINED" : "VAULT_CODE_EXPIRED",
@@ -1257,6 +1302,7 @@ export class ProductionBrowserTools {
         purpose,
         background: false,
       });
+      if (outcome.kind === "ask_again") throw askAgain();
       if (outcome.kind !== "approved")
         throw new BrowserToolError(
           outcome.kind === "denied" ? "VAULT_DENIED" : "VAULT_EXPIRED",
@@ -1428,25 +1474,27 @@ export class ProductionBrowserTools {
     return response.page ? (siteOf(response.page.url)?.host ?? null) : null;
   }
 
-  #routeOwner(action: ModelAction): boolean {
+  async #routeOwner(action: ModelAction): Promise<boolean> {
     if (action === "open") {
       const next = this.#options.macChrome?.connected() ? "mac" : "cloud";
-      if (next !== this.#ownerRoute) {
-        this.#sites.delete("owner:");
-        this.#lastPages.delete("owner:");
-      }
-      this.#ownerRoute = next;
+      await this.#moveOwner(next);
       return next === "mac";
     }
     if (this.#ownerRoute !== "mac") return false;
-    if (!this.#options.macChrome?.connected()) this.#leaveMac();
+    if (!this.#options.macChrome?.connected()) await this.#leaveMac();
     return true;
   }
 
-  #leaveMac(): never {
-    this.#ownerRoute = "cloud";
+  async #moveOwner(next: OwnerRoute): Promise<void> {
+    if (next === this.#ownerRoute) return;
     this.#sites.delete("owner:");
     this.#lastPages.delete("owner:");
+    this.#ownerRoute = next;
+    await this.#memory.write(OWNER_ROUTE_MEMORY, { route: next });
+  }
+
+  async #leaveMac(): Promise<never> {
+    await this.#moveOwner("cloud");
     throw new BrowserToolError("BROWSER_MAC_CHROME_GONE", TOOL_RESULT_BROWSER_MAC_CHROME_GONE.text);
   }
 
@@ -1611,7 +1659,7 @@ export function createConfiguredBrowserTools(
   options: Pick<
     ProductionBrowserToolsOptions,
     "acceptsImages" | "now" | "readLocale" | "timeZone" | "vault" | "macChrome"
-  >,
+  > & { readonly memory: BrowserMemory },
 ): ProductionBrowserTools | undefined {
   const computers = configuration.runPolicy?.userComputers;
   const browser = configuration.runPolicy?.browser;
