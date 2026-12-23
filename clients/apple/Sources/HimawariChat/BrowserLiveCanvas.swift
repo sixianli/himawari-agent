@@ -77,6 +77,7 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     private var target: BrowserLiveBox?
     private var waiting: BrowserLiveBox?
     private var lastPan = CGPoint.zero
+    private var wantsKeys = false
 
     init() {
         super.init(frame: .zero)
@@ -133,9 +134,11 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     }
 
     func setTyping(_ on: Bool) {
-        if on, !keys.isFirstResponder, window != nil {
+        guard on != wantsKeys, window != nil else { return }
+        wantsKeys = on
+        if on {
             keys.becomeFirstResponder()
-        } else if !on, keys.isFirstResponder {
+        } else {
             keys.resignFirstResponder()
         }
     }
@@ -245,6 +248,7 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
 
     @objc private func tapped(_ recognizer: UITapGestureRecognizer) {
         guard driving, let point = share(recognizer.location(in: picture)), (0...1).contains(point.x), (0...1).contains(point.y) else { return }
+        if wantsKeys, !keys.isFirstResponder { keys.becomeFirstResponder() }
         act(.tap(x: point.x, y: point.y))
     }
 

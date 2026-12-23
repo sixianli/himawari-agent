@@ -197,6 +197,11 @@ import {
 } from "./tool-result-clearing.js";
 import { capToolResults } from "./tool-result-segments.js";
 import { materialToAttach, sentMaterial } from "./turn-material.js";
+import { webHistoryOf } from "./web-history.js";
+
+function showsWebPages(descriptor: RuntimeToolDescriptor): boolean {
+  return "showsWebPages" in descriptor && descriptor.showsWebPages === true;
+}
 
 function previousFileConflict(
   messages: AgentSession["agent"]["state"]["messages"],
@@ -2556,6 +2561,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           return stream;
         },
       );
+      const webTools = new Set(descriptors.filter(showsWebPages).map(({ name }) => name));
       const created = await sessionFactory({
         cwd: this.#dependencies.cwd,
         ...(this.#dependencies.agentDir ? { agentDir: this.#dependencies.agentDir } : {}),
@@ -2568,6 +2574,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           this.createTool(request, descriptor, runToolDefinition(descriptor), {
             resultCapTokens,
             deferred: deferredNames.has(descriptor.name),
+            ...(showsWebPages(descriptor) ? { webTools } : {}),
             searchTools: async (toolCallId, input, signal) => {
               if (!piToolSearch) return [];
               const result = await piToolSearch.execute(
@@ -3142,6 +3149,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         result: Awaited<ReturnType<RuntimeToolPort["execute"]>>,
       ): void;
       deferred?: boolean;
+      webTools?: ReadonlySet<string>;
       searchTools?(
         toolCallId: string,
         input: { readonly query: string; readonly limit?: number },
@@ -3310,9 +3318,15 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           throw new Error("RUNTIME_TOOL_SUSPENDED");
         signal?.throwIfAborted();
         try {
+          const { webTools } = reconciliation;
+          const webHistory = webTools
+            ? webHistoryOf(() => this.#activeSessions.get(request.runId)?.messages ?? [], webTools)
+            : undefined;
           result = await this.#dependencies.tools.execute(
             invocation,
-            ...(signal ? [{ signal }] : []),
+            ...(signal || webHistory
+              ? [{ ...(signal ? { signal } : {}), ...(webHistory ? { webHistory } : {}) }]
+              : []),
           );
         } catch {
           result = {
