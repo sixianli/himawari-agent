@@ -2386,6 +2386,7 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
         const kind = kinds[runId];
         return kind ? { threadId: `thread:${runId}`, kind } : undefined;
       },
+      opensProjects: false,
       canOpenSubthreads: async (threadId) => threadId === "thread:run:mid",
     },
     threadTasks: { run: vi.fn() },
@@ -2554,11 +2555,11 @@ const EVERY_TOOL_NAMES = [
   "memory_open",
 ];
 const EVERY_TOOL_DEFINITIONS_SHA256 =
-  "ba3dbd97cc429a257230419b8bd3d5fb77cdd79986b3e4a26d655a792156bb98";
+  "3bf840f268fc31651412d592c4678df693989dde686e5698f35499c2a438179e";
 const TOOL_DEFINITIONS_BEFORE_MEMORY_OPEN_SHA256 =
-  "859ea5ea9378a6b651f0575ea53a1e919cf9557aa95dcedf32094a15687a0295";
+  "01145532c39c097e7cf2762f009926c493a05574383b893313850f58c3e6842c";
 const TOOL_DEFINITIONS_BEFORE_CONVERSATIONS_SHA256 =
-  "724d90c21b363bf4b493ca3e4bf5b6ac0faa630f02c85fa45f029444e90da98e";
+  "78ce7d863985334f4f59ca056bfafdda415441e858e78ad08348c51a7745d1e2";
 
 describe("[ADR-0323] the skill tool lists and reads skills without the authorization exit", () => {
   const skillTools = (commandPath: (directory: string) => Promise<string | null>) =>

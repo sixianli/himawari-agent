@@ -69,7 +69,8 @@ export function ownerMessagesPrompt(
 const OPERATION_KEY = runArtifactKey("run-execution-input", "v1");
 
 export interface RunExecutionInputServiceOptions {
-  readonly maximumRunDurationMs: number;
+  readonly roundMs: number;
+  readonly runsUntilDone?: (source: RunExecutionSource) => Promise<boolean>;
   readonly source: RunExecutionSourcePort;
   readonly artifacts: RunPayloadArtifactPort;
   readonly payloads: Pick<PayloadStorePort, "get"> & Partial<Pick<PayloadStorePort, "put">>;
@@ -111,11 +112,11 @@ export class RunExecutionInputService {
 
   constructor(options: RunExecutionInputServiceOptions) {
     if (
-      !Number.isSafeInteger(options.maximumRunDurationMs) ||
-      options.maximumRunDurationMs < 1 ||
-      options.maximumRunDurationMs > 86_400_000
+      !Number.isSafeInteger(options.roundMs) ||
+      options.roundMs < 1 ||
+      options.roundMs > 86_400_000
     )
-      invalid("Run duration must be between 1 and 86400000 milliseconds");
+      invalid("Run round length must be between 1 and 86400000 milliseconds");
     this.#options = options;
   }
 
@@ -184,12 +185,7 @@ export class RunExecutionInputService {
       ...scope,
       authority,
       executionLease: claimFromRunExecutionLease(lease),
-      executionDeadlineAt: new Date(
-        Math.min(
-          Date.parse(frozen.deadlineAt),
-          Date.parse(frozen.startedAt) + this.#options.maximumRunDurationMs,
-        ),
-      ).toISOString(),
+      ...((await this.#options.runsUntilDone?.(source)) ? {} : { roundMs: this.#options.roundMs }),
       context: {
         ...scope,
         executionLease: claimFromRunExecutionLease(lease),
@@ -265,9 +261,7 @@ export class RunExecutionInputService {
     if (!allowCreate) invalid("Completion recovery requires the original Run execution snapshot");
     const startedAt = this.#options.clock.now();
     if (!Number.isFinite(Date.parse(startedAt))) invalid("Run clock is invalid");
-    const deadlineAt = new Date(
-      Date.parse(startedAt) + this.#options.maximumRunDurationMs,
-    ).toISOString();
+    const deadlineAt = new Date(Date.parse(startedAt) + this.#options.roundMs).toISOString();
     const policy = await this.#options.policy(source);
     assertPolicy(policy);
     const foldedPrompt = await this.#foldedMessages(source);

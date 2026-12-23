@@ -122,6 +122,7 @@ import {
   SqliteProactiveOperations,
   type SqliteProactiveSource,
 } from "./sqlite-proactive-operations.ts";
+import { SqliteProjectOperations } from "./sqlite-project-operations.ts";
 import { SqliteRealEvalOperations } from "./sqlite-real-eval-operations.ts";
 import { SqliteReviewPrereviewOperations } from "./sqlite-review-prereview-operations.ts";
 import { SqliteRunCheckpointOperations } from "./sqlite-run-checkpoint-operations.ts";
@@ -417,6 +418,7 @@ export class SqliteDurableOperations {
   private readonly inbox: SqliteInboxOperations;
   private readonly mainThreadReviews: SqliteMainThreadReviewOperations;
   private readonly owed: SqliteOwedOperations;
+  private readonly projects: SqliteProjectOperations;
   private readonly subthreads: SqliteSubthreadOperations;
   private readonly correctionReview: SqliteCorrectionReviewOperations;
   private readonly memoryCaptureBacklog: SqliteMemoryCaptureBacklogOperations;
@@ -529,6 +531,7 @@ export class SqliteDurableOperations {
       assertDiskHeadroom,
     );
     this.owed = new SqliteOwedOperations(database, fail, assertDiskHeadroom);
+    this.projects = new SqliteProjectOperations(database, fail, assertDiskHeadroom);
     this.subthreads = new SqliteSubthreadOperations(database, fail, assertDiskHeadroom);
     this.correctionReview = new SqliteCorrectionReviewOperations(
       database,
@@ -784,6 +787,7 @@ export class SqliteDurableOperations {
     if (operation.startsWith("mainThreadReview."))
       return this.mainThreadReviews.execute(operation, payload);
     if (operation.startsWith("owed.")) return this.owed.execute(operation, payload);
+    if (operation.startsWith("project.")) return this.projects.execute(operation, payload);
     if (operation.startsWith("subthread.")) return this.subthreads.execute(operation, payload);
     if (operation.startsWith("ruleReview.") || operation.startsWith("memoryReview."))
       return this.correctionReview.execute(operation, payload);

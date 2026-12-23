@@ -161,8 +161,8 @@ export function retiredButStillThere(
   return retires.filter((name) => !present(before, name) || present(after, name));
 }
 
-const DESCRIBES_MIGRATIONS =
-  /persistence-sqlite\/(?:src|dist)\/(?:migrations\/|migration-engine\.)/u;
+const DESCRIBES_THE_SCHEMA =
+  /persistence-sqlite\/(?:src|dist)\/(?:migrations\/|migration-engine\.|schema-catalog\.)/u;
 
 function mentions(text: string, name: string): boolean {
   return new RegExp(`\\b${name}\\b`, "u").test(text);
@@ -191,7 +191,7 @@ export function retiredNamesInUse(
   const found: { retired: string; source: string }[] = [];
   if (names.length === 0) return found;
   for (const { name: source, text } of sources) {
-    if (DESCRIBES_MIGRATIONS.test(source)) continue;
+    if (DESCRIBES_THE_SCHEMA.test(source)) continue;
     for (const { retired, table, column, key } of names) {
       if (!mentions(text, table)) continue;
       if (column && !mentions(text, column)) continue;

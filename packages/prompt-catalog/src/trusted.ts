@@ -14,6 +14,7 @@ import * as proactive from "./proactive.js";
 import * as review from "./review.js";
 import * as runtime from "./runtime.js";
 import * as settings from "./settings.js";
+import * as sitePost from "./site-post.js";
 import * as subthreads from "./subthreads.js";
 import * as tools from "./tools.js";
 
@@ -34,6 +35,7 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     review,
     runtime,
     settings,
+    sitePost,
     subthreads,
     tools,
   ].flatMap((module) => Object.values(module)),
