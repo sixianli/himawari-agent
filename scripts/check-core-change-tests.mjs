@@ -141,7 +141,7 @@ export function newlyFailing(before, after, files) {
   const caught = [];
   for (const [key, status] of before) {
     if (status !== "passed") continue;
-    const file = key.slice(0, key.indexOf("::"));
+    const file = fileOfKey(key);
     if (!ran.has(file)) continue;
     const now = after.get(key) ?? after.get(`${file}::*`) ?? "missing";
     if (now !== "passed" && now !== "skipped" && now !== "pending" && now !== "todo")
@@ -240,6 +240,29 @@ export function importGraph(root) {
   };
 }
 
+const INTEGRATION_TESTS = "test/integration/";
+
+export function quickestFirst(files, sizeOf) {
+  const bySize = files
+    .map((file) => ({ file, size: sizeOf(file) }))
+    .sort((one, other) => one.size - other.size || (one.file < other.file ? -1 : 1))
+    .map(({ file }) => file);
+  const quick = bySize.filter((file) => !file.startsWith(INTEGRATION_TESTS));
+  const batches = [];
+  for (let start = 0, count = 1; start < quick.length; start += count, count *= 2)
+    batches.push(quick.slice(start, start + count));
+  const slow = bySize.filter((file) => file.startsWith(INTEGRATION_TESTS)).map((file) => [file]);
+  return [...batches, ...slow];
+}
+
+export function namePattern(names) {
+  const escaped = names.map((name) => name.replace(/[.*+?^${}()|[\]\\/]/gu, "\\$&"));
+  return `^(?:${escaped.join("|")})$`;
+}
+
+const fileOfKey = (key) => key.slice(0, key.indexOf("::"));
+const nameOfKey = (key) => key.slice(key.indexOf("::") + 2);
+
 export function judgeCoreChanges({
   changes,
   tests,
@@ -247,6 +270,7 @@ export function judgeCoreChanges({
   runTests,
   swap,
   reaches = () => true,
+  groups = (files) => [files],
 }) {
   const errors = [];
   const notices = [];
@@ -267,21 +291,69 @@ export function judgeCoreChanges({
     for (const change of pending) errors.push(`CORE_CHANGE_UNTESTED ${change.file} tests=none`);
     return { errors, notices };
   }
-  const baseline = runTests(tests);
-  if (![...baseline.values()].includes("passed")) {
-    errors.push(`CORE_CHANGE_TESTS_NONE_PASS tests=${tests.join(",")}`);
-    return { errors, notices };
-  }
-  const useful = tests.filter(
-    (test) =>
-      baseline.get(`${test}::*`) !== "failed" &&
-      [...baseline].some(([key, status]) => key.startsWith(`${test}::`) && status === "passed"),
-  );
+  const baselines = new Map();
+  const baselineOf = (files) => {
+    const missing = files.filter((file) => !baselines.has(file));
+    if (missing.length > 0) {
+      const outcomes = runTests(missing);
+      for (const file of missing)
+        baselines.set(file, new Map([...outcomes].filter(([key]) => fileOfKey(key) === file)));
+    }
+    return new Map(files.flatMap((file) => [...baselines.get(file)]));
+  };
+  const usefulAmong = (files) => {
+    const baseline = baselineOf(files);
+    return files.filter(
+      (file) =>
+        baseline.get(`${file}::*`) !== "failed" &&
+        [...baseline].some(([key, status]) => fileOfKey(key) === file && status === "passed"),
+    );
+  };
+  const passedBefore = (failures) => {
+    const unloaded = failures.filter((key) => key.endsWith("::*")).map(fileOfKey);
+    const named = failures.filter((key) => !key.endsWith("::*"));
+    const known = named.filter((key) => baselines.has(fileOfKey(key)));
+    const unknown = named.filter((key) => !baselines.has(fileOfKey(key)));
+    const caught = known.filter((key) => baselines.get(fileOfKey(key)).get(key) === "passed");
+    if (unknown.length > 0) {
+      const files = [...new Set(unknown.map(fileOfKey))];
+      const outcomes = runTests(files, { only: unknown.map(nameOfKey) });
+      caught.push(...unknown.filter((key) => outcomes.get(key) === "passed"));
+    }
+    if (caught.length > 0 || unloaded.length === 0) return caught;
+    return [...baselineOf(unloaded)]
+      .filter(([, status]) => status === "passed")
+      .map(([key]) => key);
+  };
+  const caughtBy = (change, candidates) => {
+    const reverted = new Map();
+    for (const group of groups(candidates)) {
+      const outcomes = swap(change, () => runTests(group, { stopAtFirstFailure: true }));
+      const failures = [...outcomes]
+        .filter(([key, status]) => status === "failed" && group.includes(fileOfKey(key)))
+        .map(([key]) => key);
+      if (failures.length > 0) {
+        const caught = passedBefore(failures);
+        if (caught.length > 0) return { caught, useful: true };
+      }
+      for (const [key, status] of outcomes) reverted.set(key, status);
+    }
+    const useful = usefulAmong(candidates);
+    return {
+      caught: newlyFailing(baselineOf(candidates), reverted, useful),
+      useful: useful.length > 0,
+    };
+  };
   for (const change of pending) {
-    const related = useful.filter((test) => reaches(test, change.file));
-    const files = related.length > 0 ? related : useful;
-    const reverted = swap(change, () => runTests(files, { stopAtFirstFailure: true }));
-    const caught = newlyFailing(baseline, reverted, files);
+    const related = tests.filter((test) => reaches(test, change.file));
+    const others = tests.filter((test) => !related.includes(test));
+    let verdict = related.length > 0 ? caughtBy(change, related) : { caught: [], useful: false };
+    if (!verdict.useful && others.length > 0) verdict = caughtBy(change, others);
+    const { caught, useful } = verdict;
+    if (!useful) {
+      errors.push(`CORE_CHANGE_TESTS_NONE_PASS tests=${tests.join(",")}`);
+      return { errors, notices };
+    }
     if (caught.length === 0)
       errors.push(
         `CORE_CHANGE_UNTESTED ${change.file} ${change.before === null ? "removed" : "reverted"}, yet every test this PR changed still passes`,
@@ -295,7 +367,7 @@ export function judgeCoreChanges({
 }
 
 function vitestRunner(root) {
-  return (tests, { stopAtFirstFailure = false } = {}) => {
+  return (tests, { stopAtFirstFailure = false, only } = {}) => {
     const directory = mkdtempSync(path.join(os.tmpdir(), "core-change-tests-"));
     const output = path.join(directory, "report.json");
     try {
@@ -310,6 +382,7 @@ function vitestRunner(root) {
           `--outputFile=${output}`,
           "--passWithNoTests",
           ...(stopAtFirstFailure ? ["--bail=1"] : []),
+          ...(only ? [`--testNamePattern=${namePattern(only)}`] : []),
           ...tests,
         ],
         { cwd: root, stdio: ["ignore", "ignore", "ignore"], env: process.env },
@@ -376,6 +449,7 @@ export function checkCoreChangeTests({
       return (test, file) => closure(test).has(file);
     })(),
     swap: swapInFile(root),
+    groups: (files) => quickestFirst(files, (file) => statSync(path.join(root, file)).size),
   });
   return {
     errors: result.errors,
