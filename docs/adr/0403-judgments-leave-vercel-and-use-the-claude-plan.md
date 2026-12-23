@@ -1,14 +1,18 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "d6d1ed3ec6f6"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrT9Y5ff8Yzu9UTc7RLPjPSR"
+approved_at: "2026-12-23T14:17:27Z"
+approved_choice: "同意，全部换成 Claude"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0396-the-main-conversation-keeps-one-model-and-only-self-contained-jobs-pick-their-own.md"
 date: "2026-12-23"
 covers: ""
-verified_at: b6fa2255f19243ffdc9ba2c762a9131756a57654
+verified_at: 6fd74af9d2e302476b2536de312933e6175c1ab5
 ---
 
 # ADR 0403：判断不再经过 Vercel，全部用 Claude
@@ -25,6 +29,7 @@ verified_at: b6fa2255f19243ffdc9ba2c762a9131756a57654
 - [考试成绩](#exam)
 - [几条路比一比](#options)
 - [决定](#decisions)
+- [实现对照](#implementation)
 - [顺序和验收](#delivery-order)
 - [还没核实的](#unknown)
 
@@ -130,6 +135,21 @@ flowchart LR
 6. **测试不再经过 Vercel。** 用仓库已有的 Claude 测试钥匙，每次跑都写明最多花多少。测试和正在用的共用每月那份额度，所以测试一个账单周期最多用 50 美元，到了就停，不挤占正在用的。
 7. **连着答不上来要看得见。** 连续三次没答，就在服务器状态里写明原因。
 8. **Vercel 的东西全删。** 删掉两处写死的地址、旧的记忆检索接法、主模型的备用接法、上线模板和测试脚本里的入口，再加一道检查，不许代码里再出现 Vercel 的中转地址。
+
+<a id="implementation"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 公用件还没写，交给 ADR 0403 的编码线程，接在 PR 1627 已写的那份上 | 2027-01-06 |
+| 2 | 没做 | 配置和默认选择没写，交给 ADR 0403 的编码线程；五种判断各用哪个按“考试成绩”那张表 | 2027-01-06 |
+| 3 | 没做 | 存记忆核对出处、外发内容检查的 Sonnet 只考了 1 遍，要补到 3 遍，外发那种还要考带历史内容的；导入记忆去重、停下前看一眼、打电话没考 | 2027-01-06 |
+| 4 | 没做 | 随公用件一起写测试 | 2027-01-06 |
+| 5 | 没做 | 看图那一半在 PR 1682，已经改用 Claude；“盯着”还没考 | 2027-01-06 |
+| 6 | 没做 | 评测脚本里还有走 Vercel 的入口，随决定 8 一起删；测试一个账单周期 50 美元的上限还没有程序拦 | 2027-01-06 |
+| 7 | 没做 | 服务器状态里还没有这一条 | 2027-01-06 |
+| 8 | 没做 | 生产两处、旧的记忆检索接法、主模型备用接法、上线模板和测试脚本都还在；拦 Vercel 地址的检查还没写 | 2027-01-06 |
 
 <a id="delivery-order"></a>
 
