@@ -90,6 +90,10 @@ struct ScreenTrialResult: View {
             row("一半的图多久到", ledger.arrival(percentile: 50).map(Self.precise) ?? "还没有")
             row("最慢的一张", ledger.arrival(percentile: 100).map(Self.precise) ?? "还没有")
             row("每张多大", "\(ledger.width) × \(ledger.height)，\(ledger.averageBytes / 1024) KB")
+            if let half = ledger.reading(percentile: 50), let slowest = ledger.reading(percentile: 100) {
+                row("手机上认一张图的字", "一半在 \(Self.precise(half)) 内，最慢 \(Self.precise(slowest))，共 \(ledger.readings.count) 张")
+            }
+            if ledger.readingFailures > 0 { row("认字没成", "\(ledger.readingFailures) 张") }
             if let free = ledger.lowestFreeMemory { row("内存最少还剩", "\(free) MB") }
             if let ending = ledger.ending { row("怎么停的", Self.name(ending)) }
             if let detail = ledger.endingDetail { Text(detail).font(.footnote) }

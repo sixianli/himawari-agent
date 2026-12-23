@@ -4,6 +4,7 @@ import HimawariCore
 import Observation
 import os
 import UserNotifications
+import Vision
 
 @available(iOS 27.0, *)
 @MainActor
@@ -31,6 +32,7 @@ final class ScreenTrialModel {
     @ObservationIgnored private var listening: Task<Void, Never>?
     @ObservationIgnored private var ticking: Task<Void, Never>?
     @ObservationIgnored private var waiting = 0
+    @ObservationIgnored private var reading = false
 
     init(api: DeviceAPI) {
         self.api = api
@@ -111,12 +113,33 @@ final class ScreenTrialModel {
         guard let picture = await Task.detached(operation: { capture.picture() }).value else { return }
         ledger?.sending(bytes: picture.jpeg.count, width: picture.width, height: picture.height, changed: picture.changed)
         let failure = await deliver(picture.jpeg)
-        let took = began.duration(to: clock.now)
+        let took = Self.seconds(began.duration(to: clock.now))
         if let failure {
             ledger?.lost(failure)
         } else {
-            ledger?.arrived(after: Double(took.components.seconds) + Double(took.components.attoseconds) / 1e18)
+            ledger?.arrived(after: took)
         }
+        guard phase == .recording, !reading, ledger?.readsNextPicture == true else { return }
+        reading = true
+        Task {
+            let spent = await Self.readText(in: picture.jpeg)
+            reading = false
+            ledger?.read(in: spent)
+        }
+    }
+
+    @concurrent private nonisolated static func readText(in jpeg: Data) async -> TimeInterval? {
+        var request = RecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = [Locale.Language(identifier: "zh-Hans"), Locale.Language(identifier: "en-US")]
+        let clock = ContinuousClock()
+        let began = clock.now
+        guard (try? await request.perform(on: jpeg, orientation: nil)) != nil else { return nil }
+        return seconds(began.duration(to: clock.now))
+    }
+
+    private nonisolated static func seconds(_ duration: Duration) -> TimeInterval {
+        Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
     }
 
     private func deliver(_ jpeg: Data) async -> String? {

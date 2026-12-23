@@ -4,6 +4,8 @@ public struct ScreenTrialLedger: Codable, Equatable, Sendable {
     public static let goalSeconds: TimeInterval = 600
     public static let longestPause: TimeInterval = 3
     public static let arrivalLimit: TimeInterval = 1
+    public static let readingStarts: TimeInterval = 480
+    public static let readingEvery = 5
 
     public enum Ending: String, Codable, Sendable {
         case finished
@@ -40,6 +42,8 @@ public struct ScreenTrialLedger: Codable, Equatable, Sendable {
     public private(set) var width = 0
     public private(set) var height = 0
     public private(set) var lowestFreeMemory: Int?
+    public private(set) var readings: [TimeInterval] = []
+    public private(set) var readingFailures = 0
 
     public init(startedAt: Date) {
         self.startedAt = startedAt
@@ -49,6 +53,7 @@ public struct ScreenTrialLedger: Codable, Equatable, Sendable {
     public var seconds: TimeInterval { lastTickAt.timeIntervalSince(startedAt) }
     public var reachedGoal: Bool { seconds >= Self.goalSeconds }
     public var late: Int { arrivals.count { $0 > Self.arrivalLimit } }
+    public var readsNextPicture: Bool { seconds >= Self.readingStarts && pictures.isMultiple(of: Self.readingEvery) }
     public var averageBytes: Int { pictures == 0 ? 0 : bytes / pictures }
 
     public mutating func tick(at now: Date, freeMemory: Int? = nil) {
@@ -73,6 +78,10 @@ public struct ScreenTrialLedger: Codable, Equatable, Sendable {
         arrivals.append(seconds)
     }
 
+    public mutating func read(in seconds: TimeInterval?) {
+        if let seconds { readings.append(seconds) } else { readingFailures += 1 }
+    }
+
     public mutating func couldNotSend(_ reason: String) {
         sent += 1
         lost(reason)
@@ -90,9 +99,12 @@ public struct ScreenTrialLedger: Codable, Equatable, Sendable {
         endingDetail = detail
     }
 
-    public func arrival(percentile: Double) -> TimeInterval? {
-        guard !arrivals.isEmpty else { return nil }
-        let sorted = arrivals.sorted()
+    public func arrival(percentile: Double) -> TimeInterval? { Self.nearestRank(percentile, of: arrivals) }
+    public func reading(percentile: Double) -> TimeInterval? { Self.nearestRank(percentile, of: readings) }
+
+    private static func nearestRank(_ percentile: Double, of values: [TimeInterval]) -> TimeInterval? {
+        guard !values.isEmpty else { return nil }
+        let sorted = values.sorted()
         let rank = Int((percentile / 100 * Double(sorted.count)).rounded(.up))
         return sorted[min(max(rank, 1), sorted.count) - 1]
     }

@@ -60,6 +60,21 @@ import Testing
         #expect(ledger.verdict == .failed([.lost(0)]))
     }
 
+    @Test func textIsReadOnlyInTheLastTwoMinutesSoItCannotSpoilTheFirstEight() {
+        #expect(!run(seconds: 475).readsNextPicture)
+        #expect(run(seconds: 480).readsNextPicture)
+        #expect(!run(seconds: 481).readsNextPicture)
+    }
+
+    @Test func readingTimesNeverChangeTheVerdict() {
+        var ledger = run(seconds: 600)
+        ledger.read(in: 0.4)
+        ledger.read(in: nil)
+        #expect(ledger.verdict == .passed)
+        #expect(ledger.reading(percentile: 50) == 0.4)
+        #expect(ledger.readingFailures == 1)
+    }
+
     @Test func percentilesUseTheNearestRank() {
         var ledger = ScreenTrialLedger(startedAt: start)
         #expect(ledger.arrival(percentile: 95) == nil)
