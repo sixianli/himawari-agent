@@ -65,6 +65,13 @@ export {
   type PiRuntimeResourcePort,
   type RuntimeToolCallProgress,
 } from "./pi-runtime-adapter.js";
+export {
+  boundPictureModel,
+  gatewayPictureModel,
+  type PictureModel,
+  PiPictureGlance,
+  type PiPictureGlanceOptions,
+} from "./picture-glance.js";
 export { inspectPiToolBatch } from "./pi-tool-batch-continuation.js";
 export { preparePiFileMutation } from "./prepare-file-mutation.js";
 export {

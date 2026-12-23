@@ -16,6 +16,7 @@ import * as settingsEntries from "./settings.js";
 import * as sitePostEntries from "./site-post.js";
 import * as subthreadsEntries from "./subthreads.js";
 import * as toolsEntries from "./tools.js";
+import * as viewEntries from "./view.js";
 
 function isPromptEntry(value: unknown): value is PromptEntry {
   return (
@@ -47,6 +48,7 @@ export function promptCatalogEntries(): readonly PromptEntry[] {
         ...Object.values(sitePostEntries),
         ...Object.values(subthreadsEntries),
         ...Object.values(toolsEntries),
+        ...Object.values(viewEntries),
       ] as unknown[]
     )
       .filter(isPromptEntry)

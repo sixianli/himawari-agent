@@ -16,7 +16,7 @@ import type {
 } from "@himawari-agent/application/runtime-port";
 import type { PiModelBinding, PiModelBindingPort } from "./pi-runtime-adapter.js";
 
-const AI_GATEWAY_BASE_URL = "https://ai-gateway.vercel.sh/v1";
+export const AI_GATEWAY_BASE_URL = "https://ai-gateway.vercel.sh/v1";
 const PI_CLAUDE_PROVIDER = "anthropic";
 
 const MODEL_THINKING_LEVEL_MAPS: Readonly<Record<string, ThinkingLevelMap>> = Object.freeze({
