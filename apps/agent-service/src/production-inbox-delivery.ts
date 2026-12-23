@@ -90,6 +90,10 @@ export class InboxRunRegistry {
   }
 }
 
+function searchTextOf(events: readonly InboxDeliveryEvent[]): string {
+  return events.map(({ summary }) => summary).join("\n\n");
+}
+
 export function spokenDecisionId(entryId: string): string {
   return `inbox:${entryId}`.slice(0, 128);
 }
@@ -168,6 +172,7 @@ export interface InboxDeliveryOptions {
   readonly ledger: Pick<DecisionLedgerPort, "recordSpoken">;
   readonly externalContent: Pick<ContextExternalContent, "mark">;
   readonly registry: InboxRunRegistry;
+  readonly searchTexts: Pick<Map<string, string>, "set" | "delete">;
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
@@ -186,12 +191,13 @@ export interface InboxDeliveryOptions {
     | "isProjectLine"
     | "settleProjectRuns"
   >;
-  readonly steerProjectLine?: (runId: string, ref: string, text: string) => boolean;
+  readonly steerRun?: (runId: string, ref: string, text: string) => boolean;
   readonly checkpoints?: Pick<RunCheckpointStore, "read">;
   readonly reminders?: Pick<ProductionReminderInbox, "ensureTold">;
   readonly reminderGraceMs?: number;
   readonly approvalWaitMs?: number;
   readonly ownerMessages?: Pick<ProductionOwnerMessages, "deliver">;
+  readonly wakeRuns: () => void;
   readonly pollMs?: number;
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
@@ -214,9 +220,17 @@ function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
 const projectLineMessage = (events: readonly InboxDeliveryEvent[]): string =>
   events.map(({ summary }) => summary).join("\n\n");
 
+const subthreadEvents = (events: readonly InboxDeliveryEvent[]) =>
+  events.map(({ entry, summary }) => ({
+    sourceKind: entry.sourceKind,
+    sourceRef: entry.sourceRef,
+    text: summary,
+  }));
+
 export class ProductionInboxDelivery implements InboxDelivery {
   readonly #options: InboxDeliveryOptions;
   readonly #waiting = new Set<() => void>();
+  readonly #tended = new Set<string>();
 
   constructor(options: InboxDeliveryOptions) {
     this.#options = options;
@@ -283,6 +297,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
     };
     const answering = answersOwner(events) || input.fromOwner;
     this.#options.registry.open(run);
+    this.#options.searchTexts.set(runId, searchTextOf(events));
     try {
       if (earlier === undefined) {
         const classification = await this.#writeMessage(
@@ -293,6 +308,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
         await this.#admit(main, key, events, runId, contentRef, classification, true, answering);
       }
       await this.#markOutside(runId, events);
+      this.#options.wakeRuns();
       let status: string;
       try {
         status = await this.#await(main, runId, contentRef, signal, true, false, () =>
@@ -325,6 +341,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
       };
     } finally {
       this.#options.registry.close(runId);
+      this.#options.searchTexts.delete(runId);
     }
   }
 
@@ -342,6 +359,23 @@ export class ProductionInboxDelivery implements InboxDelivery {
     noteRun: (runId: string) => Promise<void>,
     signal: AbortSignal,
   ): Promise<InboxDeliveryResult> {
+    if (this.#tended.has(threadId))
+      return this.#deliverToOpenSubthread(threadId, events, noteRun, signal, true);
+    this.#tended.add(threadId);
+    try {
+      return await this.#deliverToOpenSubthread(threadId, events, noteRun, signal, false);
+    } finally {
+      this.#tended.delete(threadId);
+    }
+  }
+
+  async #deliverToOpenSubthread(
+    threadId: ThreadId,
+    events: readonly InboxDeliveryEvent[],
+    noteRun: (runId: string) => Promise<void>,
+    signal: AbortSignal,
+    tended: boolean,
+  ): Promise<InboxDeliveryResult> {
     const subthreads = this.#options.subthreads;
     if (!subthreads || !(await subthreads.open(threadId)))
       return { status: "handled", outcome: "closed", reasonCode: "subthread_closed", runId: null };
@@ -354,7 +388,8 @@ export class ProductionInboxDelivery implements InboxDelivery {
         threadId,
       );
       const working = busy.find((run) => !TERMINAL.has(run.status));
-      if (working) return this.#joinProjectRun(projectLine, working.runId, events);
+      if (working) return this.#joinRun(projectLine, working.runId, events);
+      if (tended) return { status: "yield" };
       if (await subthreads.overBudget(threadId))
         return {
           status: "handled",
@@ -364,31 +399,32 @@ export class ProductionInboxDelivery implements InboxDelivery {
         };
     }
     const { key, runId, contentRef } = names(events, earlier);
-    if (earlier === undefined) {
-      const classification = await this.#writeMessage(
-        contentRef,
-        projectLine
-          ? projectLineMessage(events)
-          : subthreads.subthreadMessage(
-              events.map(({ entry, summary }) => ({
-                sourceKind: entry.sourceKind,
-                sourceRef: entry.sourceRef,
-                text: summary,
-              })),
-            ),
-      );
-      await noteRun(runId);
-      await this.#admit(threadId, key, events, runId, contentRef, classification, false, false);
+    this.#options.searchTexts.set(runId, searchTextOf(events));
+    let status: string;
+    try {
+      if (earlier === undefined) {
+        const classification = await this.#writeMessage(
+          contentRef,
+          projectLine
+            ? projectLineMessage(events)
+            : subthreads.subthreadMessage(subthreadEvents(events)),
+        );
+        await noteRun(runId);
+        await this.#admit(threadId, key, events, runId, contentRef, classification, false, false);
+      }
+      await this.#markOutside(runId, events);
+      this.#options.wakeRuns();
+      if (projectLine)
+        return {
+          status: "handled",
+          outcome: "started",
+          reasonCode: "project_line_started",
+          runId,
+        };
+      status = await this.#await(threadId, runId, contentRef, signal, false, true);
+    } finally {
+      this.#options.searchTexts.delete(runId);
     }
-    await this.#markOutside(runId, events);
-    if (projectLine)
-      return {
-        status: "handled",
-        outcome: "started",
-        reasonCode: "project_line_started",
-        runId,
-      };
-    const status = await this.#await(threadId, runId, contentRef, signal, false, true);
     if (status === "awaiting_approval") {
       await subthreads.awaitingApproval({ threadId, runId });
       return {
@@ -409,7 +445,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
     };
   }
 
-  async #joinProjectRun(
+  async #joinRun(
     projectLine: boolean,
     runId: RunId,
     events: readonly InboxDeliveryEvent[],
@@ -417,18 +453,18 @@ export class ProductionInboxDelivery implements InboxDelivery {
     const continues = events.every(
       ({ entry }) => entry.sourceKind === SUBTHREAD_CONTINUE_EVENT_KIND,
     );
-    if (
-      !projectLine ||
-      (!continues &&
-        !this.#options.steerProjectLine?.(
+    const heard = continues
+      ? projectLine
+      : this.#options.steerRun?.(
           runId,
-          `project-line:${batchKey(events)}`,
-          projectLineMessage(events),
-        ))
-    )
-      return { status: "yield" };
+          `subthread:${batchKey(events)}`,
+          projectLine
+            ? projectLineMessage(events)
+            : (this.#options.subthreads?.subthreadMessage(subthreadEvents(events)) ?? ""),
+        );
+    if (!heard) return { status: "yield" };
     await this.#markOutside(runId, events);
-    return { status: "handled", outcome: "joined", reasonCode: "project_line_joined", runId };
+    return { status: "handled", outcome: "joined", reasonCode: "subthread_joined", runId };
   }
 
   async #approvalAnswers(

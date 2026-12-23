@@ -426,6 +426,7 @@ export interface ProductionHttpCompositionOptions {
     readonly delivery?: InboxDelivery;
     readonly mainThread?: {
       readonly registry: InboxRunRegistry;
+      readonly searchTexts: Map<string, string>;
       readonly externalContent: Pick<ContextExternalContent, "mark">;
       readonly subthreads?: ProductionSubthreads;
       readonly reminders?: ProductionReminderInbox;
@@ -434,7 +435,7 @@ export interface ProductionHttpCompositionOptions {
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
       readonly steering?: Pick<ProductionOwnerSteering, "listening" | "deliver" | "steer">;
-      readonly wakeRuns?: () => void;
+      readonly wakeRuns: () => void;
     };
     readonly onDiagnostic?: (event: Record<string, string>) => void;
   };
@@ -1196,7 +1197,7 @@ export async function createProductionHttpComposition(
         clock: { now: clock },
         released: () => {
           ownerSpoke();
-          mainThreadInbox.wakeRuns?.();
+          mainThreadInbox.wakeRuns();
         },
       })
     : undefined;
@@ -1211,6 +1212,7 @@ export async function createProductionHttpComposition(
         ledger: repository.decisionLedger(),
         externalContent: mainThreadInbox.externalContent,
         registry: mainThreadInbox.registry,
+        searchTexts: mainThreadInbox.searchTexts,
         payloads: repository.payloadStore(ownerId, agentId),
         protector: payloadProtector,
         clock: { now: clock },
@@ -1219,13 +1221,14 @@ export async function createProductionHttpComposition(
         ...(mainThreadInbox.subthreads ? { subthreads: mainThreadInbox.subthreads } : {}),
         ...(mainThreadInbox.steering
           ? {
-              steerProjectLine: (runId, ref, text) =>
+              steerRun: (runId, ref, text) =>
                 mainThreadInbox.steering?.steer(runId, { ref, modelContent: text }) ?? false,
             }
           : {}),
         checkpoints: repository.runCheckpointStore(ownerId, agentId, authority),
         ...(mainThreadInbox.reminders ? { reminders: mainThreadInbox.reminders } : {}),
         ...(ownerMessages ? { ownerMessages } : {}),
+        wakeRuns: mainThreadInbox.wakeRuns,
       })
     : undefined;
   if (mainInboxDelivery) ownerSpoke = () => mainInboxDelivery.ownerSpoke();
@@ -2140,19 +2143,21 @@ export async function createProductionHttpComposition(
     stopInbox,
     close: async () => {
       searchIndexer.stop();
-      await stopInbox();
-      await threadDeletionRetry.stop();
-      try {
-        await app.close();
-      } finally {
-        if (unixSocketPath !== undefined && unixSocketIdentity !== undefined) {
-          const identity = unixSocketIdentity;
-          unixSocketIdentity = undefined;
-          const current = await lstat(unixSocketPath).catch(() => undefined);
-          if (current && current.dev === identity.dev && current.ino === identity.ino)
-            await removeUnixSocketFile(unixSocketPath);
-        }
+      app.server.close();
+      const stopped = await Promise.allSettled([
+        app.close(),
+        stopInbox(),
+        threadDeletionRetry.stop(),
+      ]);
+      if (unixSocketPath !== undefined && unixSocketIdentity !== undefined) {
+        const identity = unixSocketIdentity;
+        unixSocketIdentity = undefined;
+        const current = await lstat(unixSocketPath).catch(() => undefined);
+        if (current && current.dev === identity.dev && current.ino === identity.ino)
+          await removeUnixSocketFile(unixSocketPath);
       }
+      const failed = stopped.find((part) => part.status === "rejected");
+      if (failed) throw failed.reason;
     },
   });
 }

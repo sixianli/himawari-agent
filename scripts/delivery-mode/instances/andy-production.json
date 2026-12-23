@@ -9,7 +9,6 @@
     "stateRoot": "/var/lib/himawari/state",
     "releasesRoot": "/opt/himawari/releases",
     "operationsRoot": "/opt/himawari/operations",
-    "qualificationRoot": "/var/lib/himawari/qualification",
     "nodePath": "/opt/himawari/node/bin/node"
   },
   "configTargets": {
@@ -98,13 +97,6 @@
   },
   "startupReadyBudgetSeconds": 90,
   "startupReadyMarginSeconds": 15,
-  "startupPhaseBaselineMs": {
-    "state-opened": 8200,
-    "sandbox-recovered": 360,
-    "sandbox-services-created": 6000,
-    "execution-worker-ready": 5800,
-    "agent-service-ready": 830
-  },
   "handoffProbe": {
     "intervalSeconds": 0.25,
     "cloudflareOriginTimeoutSeconds": 125,

@@ -1978,6 +1978,54 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(sentMessages(bodies.at(-1))).not.toContain("not found");
   });
 
+  it("[I-261223-cpcw] a tool every conversation it is offered to must call is in the opening list and runs on the first call, while other unused tools still wait to be loaded", async () => {
+    class HandBackTools extends SearchableTools {
+      override async listAuthorized() {
+        return [
+          ...(await super.listAuthorized()),
+          {
+            capabilityRef: "subthread.hand_back",
+            capabilityHandleRef: null,
+            name: "hand_back",
+            description: "把结果交回主对话。事情做完时用。",
+            parameters: {
+              type: "object",
+              properties: { conclusion: { type: "string" } },
+              required: ["conclusion"],
+              additionalProperties: false,
+            },
+            usedEveryRun: true as const,
+          },
+        ];
+      }
+    }
+    const { bodies, requestsPerTurn } = await conversation(
+      THREE_TURNS,
+      (index) =>
+        index === 0
+          ? { tool: "hand_back", input: JSON.stringify({ conclusion: "查完了" }) }
+          : { text: `回答${index}` },
+      () => undefined,
+      {
+        tools: new HandBackTools(),
+        promptBundles: new FrozenPromptBundles(),
+        usage: usageStore({ reminder_create: 60 }),
+      },
+      true,
+      "anthropic-messages",
+    );
+    expect(requestsPerTurn).toEqual([2, 1, 1]);
+    for (const body of bodies)
+      expect(requestTools(body)).toEqual([
+        "reminder_create",
+        "tool_search",
+        "hand_back",
+        "__pi_deferred_placeholder__",
+      ]);
+    expect(sentMessages(bodies[1])).not.toContain("这一次没有执行");
+    expect(sentMessages(bodies[1])).not.toContain("not found");
+  });
+
   it("[I-261223-cpcw] on an interface that cannot take tool changes mid-conversation, a tool called before it was loaded joins the tool list from the next call", async () => {
     const { bodies } = await calledBeforeLoading("calendar_read", null);
     expect(

@@ -205,9 +205,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "4f444a764f7d5cc9f0c9c6f6ff0b732fbdad3a951190931d1af4dd4533f982bc",
-    "changedIn": "ADR 0372",
-    "reason": "想到的事先办到只差用户点头再开口（ADR 0372），同时附上欠着的事，有了这样本事叫醒 Himawari 回来问一次（ADR 0377）"
+    "sha256": "c6d29494c37a659aa5cfe35a07ef4a7154cd17fdea448bab91c4b2e3ebed0006",
+    "changedIn": "ADR 0390",
+    "reason": "动手前都先用一句真话说去做什么（ADR 0390），同时附上欠着的事，有了这样本事叫醒 Himawari 回来问一次（ADR 0377）"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",

@@ -16,8 +16,14 @@ public enum MacDestination: Hashable, Sendable {
 @Observable
 public final class MacMainModel {
     public var selection: MacDestination? = .chat {
-        didSet { if selection != .her(.personalization) { openedSkill = nil } }
+        didSet {
+            if selection != .her(.personalization) {
+                openedMemoryBatch = nil
+                openedSkill = nil
+            }
+        }
     }
+    private(set) var openedMemoryBatch: [String]?
     private(set) var openedSkill: String?
     public private(set) var workspace: HerWorkspace?
     public private(set) var passkeys: PasskeyStore?
@@ -51,6 +57,11 @@ public final class MacMainModel {
         isSignedIn ? [.chat] + herDestinations.map(MacDestination.her) : []
     }
 
+    var sidebarSelection: MacDestination? {
+        get { selection.flatMap { $0 == .chat || destinations.contains($0) ? $0 : nil } }
+        set { if let newValue { selection = newValue } }
+    }
+
     var settingsSections: [HerSection] {
         guard let workspace else { return [] }
         return [HerSection.about, .developer].filter { workspace.isAvailable($0, actions: app.actions) }
@@ -66,7 +77,22 @@ public final class MacMainModel {
         selection = .chat
     }
 
+    func openApprovals() {
+        selection = .her(.approvals)
+    }
+
+    func openMemoryBatch(_ batchIds: [String]) {
+        openedSkill = nil
+        openedMemoryBatch = batchIds
+        selection = .her(.personalization)
+    }
+
+    func openDoneActions() {
+        selection = .her(.doneActions)
+    }
+
     func openSkill(_ name: String) {
+        openedMemoryBatch = nil
         openedSkill = name
         selection = .her(.personalization)
     }
@@ -91,7 +117,7 @@ public final class MacMainModel {
         passkeys = app.passkeyCeremony.map { PasskeyStore(api: app.api, ceremony: $0) }
         workspaceOrigin = origin
         await workspace.load()
-        if let selection, !destinations.contains(selection) { self.selection = .chat }
+        if let selection, selection != .her(.doneActions), !destinations.contains(selection) { self.selection = .chat }
     }
 }
 #endif
