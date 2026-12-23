@@ -20,12 +20,14 @@ final class BrowserSightTests: XCTestCase {
     }
 
     func testAnOpeningPageCountsTheWaitAndARefusedOneKeepsItsPictureWithTheReason() {
-        let opening = DemoApp.launch("next-21-browser-opening")
-        XCTAssertTrue(opening.staticTexts["正在打开 fruit.example"].waitForExistence(timeout: 10), "没写正在打开哪个网站")
-        let waiting = opening.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "它还没回应，已等 [0-9]+ 秒")).firstMatch
-        XCTAssertTrue(waiting.exists, "没写已经等了几秒")
+        let counting = DemoApp.launch("motion-browser-opening")
+        let waiting = counting.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "它还没回应，已等 [0-9]+ 秒")).firstMatch
+        XCTAssertTrue(waiting.waitForExistence(timeout: 10), "没写已经等了几秒")
         let first = waiting.label
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { waiting.label != first }, "等的秒数不走")
+        counting.terminate()
+        let opening = DemoApp.launch("next-21-browser-opening")
+        XCTAssertTrue(opening.staticTexts["正在打开 fruit.example"].waitForExistence(timeout: 10), "没写正在打开哪个网站")
         attachScreenshot("browser-opening", app: opening)
         XCTAssertFalse(opening.buttons["browser.sight.again"].exists, "还在打开，就让人再试")
         opening.terminate()

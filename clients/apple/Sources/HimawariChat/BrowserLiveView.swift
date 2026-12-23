@@ -113,11 +113,9 @@ struct BrowserLiveView: View {
                 .frame(width: DesignTokens.Size.offlineDot, height: DesignTokens.Size.offlineDot)
                 .accessibilityHidden(true)
             BrowserSightClock(model: model) { words in
-                Text(statusText(words))
+                BrowserLiveStatusLine(status: status(words))
                     .hmType(DesignTokens.TypeScale.secondary)
                     .foregroundStyle(driving ? Color.hmText : Color.hmMuted)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
             }
         }
         .padding(.horizontal, 14)
@@ -127,7 +125,12 @@ struct BrowserLiveView: View {
         .accessibilityIdentifier(driving ? "browser.live.driving" : "browser.live.watching")
     }
 
-    private func statusText(_ words: BrowserSightWords?) -> String {
+    private func status(_ words: BrowserSightWords?) -> BrowserLiveStatus {
+        if let said = notice { return BrowserLiveStatus(state: said) }
+        return BrowserLiveStatus(sight: model.sight?.phase, words: words, driving: model.mode == .takeover, standing: standing, host: model.host)
+    }
+
+    private var notice: String? {
         if let sending = model.sending { return L.format("browser.live.ask.sending", sending.share.formatted(.percent.precision(.fractionLength(0)))) }
         switch model.notice {
         case .notFilled: return L.text("browser.live.ask.notFilled")
@@ -147,10 +150,7 @@ struct BrowserLiveView: View {
             }
         }
         if model.phase == .connecting { return L.text("browser.live.connecting") }
-        if let words { return words.short }
-        let place = L.text(model.mode == .takeover ? "browser.live.driving" : Self.standingKey(standing))
-        guard let host = model.host else { return place }
-        return "\(host) · \(place)"
+        return nil
     }
 
     static func standingKey(_ standing: BrowserLiveStanding) -> String {
