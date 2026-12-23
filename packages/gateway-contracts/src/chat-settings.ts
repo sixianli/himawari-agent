@@ -142,7 +142,6 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     en: "Switch off a reminder source",
     ja: "通知元をオフにする",
   }),
-  notSetting("proactive.observation.start", "开始一段观察期要在设置页本人确认，不是开关"),
   setting("owner.preferences.set", "owner.preferences.read", 2, {
     zh: "称呼、回答语言、主题、模型和思考强度",
     en: "Name, answer language, theme, model and thinking level",
