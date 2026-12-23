@@ -97,6 +97,10 @@ class DispatchFixture implements RunDispatchPort {
     });
   }
 
+  async listSetAside() {
+    return [];
+  }
+
   async listClaimable(): Promise<readonly RunDispatchCandidate[]> {
     return this.candidates.splice(0);
   }

@@ -585,6 +585,8 @@ describe("Task 9 Memory and context formation", () => {
             runStates: [],
             runtimeHistory: { reference, runState: { runId: RUN_ID, status: "running" } },
             sourceWatermark: null,
+            setAsides: [],
+            lateResults: [],
           }),
         },
         conversations: {
@@ -659,6 +661,8 @@ describe("Task 9 Memory and context formation", () => {
           runStates: [],
           runtimeHistory: { reference, runState: { runId: RUN_ID, status: "running" } },
           sourceWatermark: null,
+          setAsides: [],
+          lateResults: [],
         }),
       },
       conversations: {

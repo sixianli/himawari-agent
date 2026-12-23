@@ -58,6 +58,7 @@ export const MATERIALS: Readonly<Record<string, string>> = {
   "owner-profile": "用户概况",
   "runtime-environment": "运行环境说明",
   "conversation-recall": "以前对话里找到的",
+  "background-jobs": "后台还在办的",
   material: "资料",
 };
 

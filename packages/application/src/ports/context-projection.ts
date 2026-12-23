@@ -7,7 +7,7 @@ import type {
   SessionId,
   ThreadId,
 } from "@himawari-agent/domain";
-import { RUN_STATUSES } from "@himawari-agent/domain";
+import { isDataClassification, RUN_STATUSES } from "@himawari-agent/domain";
 import type { DataClassification, PayloadRef } from "./common.js";
 import type { MemoryDates } from "./memory-dates.js";
 import { type RunArtifactKey, runArtifactKey } from "./run-artifact-registry.js";
@@ -40,6 +40,18 @@ export interface ProductContextHistoryItem {
   readonly occurredAt: string;
   readonly dataClassification: DataClassification;
   readonly runState?: ProductContextRunState;
+  readonly late?: { readonly question: ProductContextQuestion | null };
+}
+
+export interface ProductContextQuestion {
+  readonly messageId: MessageId;
+  readonly contentRef: PayloadRef;
+  readonly dataClassification: DataClassification;
+}
+
+export interface ProductContextSetAside {
+  readonly runState: ProductContextRunState;
+  readonly question: ProductContextQuestion | null;
 }
 
 export interface ProductContextPrompt {
@@ -64,6 +76,7 @@ export type ProductContextBlockKind =
   | "memory"
   | "conversation-recall"
   | "capability-summary"
+  | "background-jobs"
   | "runtime-environment";
 
 export const TURN_SEARCH_RESULT_KINDS: ReadonlySet<string> = new Set<ProductContextBlockKind>([
@@ -73,6 +86,7 @@ export const TURN_SEARCH_RESULT_KINDS: ReadonlySet<string> = new Set<ProductCont
 
 export const RUNTIME_ENVIRONMENT_BLOCK_REF = "runtime-environment";
 export const CONVERSATION_RECALL_BLOCK_REF = "conversation-recall";
+export const BACKGROUND_JOBS_BLOCK_REF = "background-jobs";
 
 export interface ProductContextBlock {
   readonly kind: ProductContextBlockKind;
@@ -98,9 +112,46 @@ export interface ProductContextEnvelopeV1 {
     readonly reference: RuntimeHistoryReference;
     readonly runState: ProductContextRunState;
   };
+  readonly setAsides?: readonly ProductContextSetAside[];
   readonly prompt: ProductContextPrompt;
   readonly systemPolicyRefs: readonly ProductContextSystemPolicyRef[];
   readonly contextBlocks: readonly ProductContextBlock[];
+}
+
+function isProductContextQuestion(value: unknown): value is ProductContextQuestion {
+  if (typeof value !== "object" || value === null) return false;
+  const { messageId, contentRef, dataClassification } = value as Record<string, unknown>;
+  return (
+    typeof messageId === "string" &&
+    messageId.length > 0 &&
+    typeof contentRef === "string" &&
+    contentRef.length > 0 &&
+    isDataClassification(dataClassification)
+  );
+}
+
+export function isLateMark(value: unknown): value is ProductContextHistoryItem["late"] {
+  if (value === undefined) return true;
+  if (typeof value !== "object" || value === null || !("question" in value)) return false;
+  return value.question === null || isProductContextQuestion(value.question);
+}
+
+export function isProductContextSetAsides(
+  value: unknown,
+): value is ProductContextEnvelopeV1["setAsides"] {
+  if (value === undefined) return true;
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item: unknown) =>
+        typeof item === "object" &&
+        item !== null &&
+        "runState" in item &&
+        "question" in item &&
+        isProductContextRunState(item.runState) &&
+        (item.question === null || isProductContextQuestion(item.question)),
+    )
+  );
 }
 
 export function contextArtifactOperationKey(runId: RunId): RunArtifactKey {

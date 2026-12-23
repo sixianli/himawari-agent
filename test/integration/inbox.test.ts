@@ -644,6 +644,37 @@ describe("inbox", () => {
     expect(handled).toEqual(["busy", "behind"]);
   });
 
+  it("[ADR-0395] looks again as soon as something may make way, not at the next regular check", async () => {
+    let looked = 0;
+    let lookAgainInMs: number | null = null;
+    let done: () => void = () => undefined;
+    const third = new Promise<void>((resolve) => {
+      done = resolve;
+    });
+    const loop = new InboxLoop({
+      worker: {
+        get lookAgainInMs() {
+          return lookAgainInMs;
+        },
+        lookAgain: async () => undefined,
+        claim: async () => {
+          looked += 1;
+          lookAgainInMs = looked < 3 ? 5 : null;
+          if (looked === 3) done();
+          return undefined;
+        },
+        handle: async () => ({ status: "done", entryIds: [], result: "handled" }),
+      },
+      intervalMs: 86_400_000,
+      onFailure: () => undefined,
+    });
+    loop.start();
+    await third;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await loop.stop();
+    expect(looked).toBe(3);
+  });
+
   it("skips the conversations it is told to when taking the next batch", async () => {
     const { make, worker } = await fixture();
     const inbox = make();

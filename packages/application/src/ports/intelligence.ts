@@ -574,7 +574,14 @@ export interface RuntimeSteerNote {
   readonly images?: readonly RuntimeProjectionImage[];
 }
 
+export interface RuntimeStepEnd {
+  take(): Promise<readonly RuntimeSteerNote[]>;
+  answering(now: boolean): void;
+  close(): void;
+}
+
 export interface RuntimeToolPort {
+  followStepEnds?(runId: RunId): RuntimeStepEnd;
   subscribeSteer?(runId: RunId, listener: (note: RuntimeSteerNote) => boolean): () => void;
   subscribeBackground?(
     runId: RunId,

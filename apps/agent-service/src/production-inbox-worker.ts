@@ -57,7 +57,7 @@ export interface InboxDelivery {
     readonly noteRun: (runId: string) => Promise<void>;
     readonly signal: AbortSignal;
   }): Promise<InboxDeliveryResult>;
-  sweep?(): Promise<void>;
+  sweep?(): Promise<number | null>;
 }
 
 export interface InboxWorkerOptions {
@@ -100,6 +100,7 @@ export class ProductionInboxWorker {
   readonly #options: InboxWorkerOptions;
   readonly #inHand = new Set<string>();
   #restarted = false;
+  #lookAgainInMs: number | null = null;
 
   constructor(options: InboxWorkerOptions) {
     this.#options = options;
@@ -111,12 +112,24 @@ export class ProductionInboxWorker {
     } catch {}
   }
 
+  get lookAgainInMs(): number | null {
+    return this.#lookAgainInMs;
+  }
+
+  async lookAgain(): Promise<void> {
+    this.#lookAgainInMs =
+      (await this.#options.delivery.sweep?.().catch((error: unknown) => {
+        this.#report("", error);
+        return null;
+      })) ?? null;
+  }
+
   async claim(skip: readonly InboxConversation[] = []): Promise<InboxClaim | undefined> {
     const { store, scope, clock } = this.#options;
     await this.#options.inbox
       .maintain({ inHand: [...this.#inHand] })
       .catch((error: unknown) => this.#report("", error));
-    await this.#options.delivery.sweep?.().catch((error: unknown) => this.#report("", error));
+    await this.lookAgain();
     if (!this.#restarted) {
       await store.releaseRunning({
         ...scope,
@@ -309,8 +322,11 @@ export class ProductionInboxWorker {
   }
 }
 
+type InboxLoopWorker = Pick<ProductionInboxWorker, "claim" | "handle"> &
+  Partial<Pick<ProductionInboxWorker, "lookAgain" | "lookAgainInMs">>;
+
 export class InboxLoop {
-  readonly #worker: Pick<ProductionInboxWorker, "claim" | "handle">;
+  readonly #worker: InboxLoopWorker;
   readonly #intervalMs: number;
   readonly #onFailure: (error: unknown) => void;
   readonly #inflight = new Set<Promise<void>>();
@@ -318,9 +334,10 @@ export class InboxLoop {
   #controller: AbortController | undefined;
   #ticking: Promise<void> | undefined;
   #again = false;
+  #dueAt = 0;
 
   constructor(options: {
-    readonly worker: Pick<ProductionInboxWorker, "claim" | "handle">;
+    readonly worker: InboxLoopWorker;
     readonly intervalMs: number;
     readonly onFailure: (error: unknown) => void;
   }) {
@@ -383,15 +400,27 @@ export class InboxLoop {
         .then((yielded) => {
           this.#inflight.delete(handling);
           if (!yielded) this.wake();
+          else return this.#worker.lookAgain?.().then(() => this.#lookLater(signal));
         });
       this.#inflight.add(handling);
       started.push({ threadId: claim.threadId, fromOwner: claim.fromOwner });
     }
-    if (signal.aborted || this.#timer) return;
+    this.#lookLater(signal);
+  }
+
+  #lookLater(signal: AbortSignal): void {
+    if (signal.aborted) return;
+    const delayMs = Math.min(this.#intervalMs, this.#worker.lookAgainInMs ?? this.#intervalMs);
+    const dueAt = Date.now() + delayMs;
+    if (this.#timer) {
+      if (this.#dueAt <= dueAt) return;
+      clearTimeout(this.#timer);
+    }
+    this.#dueAt = dueAt;
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
       this.wake();
-    }, this.#intervalMs);
+    }, delayMs);
     this.#timer.unref?.();
   }
 
