@@ -64,7 +64,29 @@ export async function startModelRelay(input: {
 }): Promise<ModelRelay> {
   let requests = 0;
   let refusedOverBudget: EvalBudgetExceeded | undefined;
-  let settling: Promise<void> = Promise.resolve();
+  const openAnswers = new Set<Promise<void>>();
+  const admit = async (budget: EvalBudget, asked: Parameters<EvalBudget["admit"]>[0]) => {
+    for (;;) {
+      try {
+        const admission = budget.admit(asked);
+        let answered = () => {};
+        const answer = new Promise<void>((resolve) => {
+          answered = resolve;
+        });
+        openAnswers.add(answer);
+        return {
+          settle: (usage: Parameters<EvalAdmission["settle"]>[0]) => {
+            admission.settle(usage);
+            openAnswers.delete(answer);
+            answered();
+          },
+        };
+      } catch (error) {
+        if (!(error instanceof EvalBudgetExceeded) || openAnswers.size === 0) throw error;
+        await Promise.race(openAnswers);
+      }
+    }
+  };
   const observed = (bytes: Buffer) => {
     input.observe?.(bytes);
     return bytes;
@@ -83,11 +105,10 @@ export async function startModelRelay(input: {
     }
     requests += 1;
     const requestBody = observed(await body(request));
-    let admission: EvalAdmission | undefined;
+    let admission: Awaited<ReturnType<typeof admit>> | undefined;
     if (input.budget) {
-      await settling;
       try {
-        admission = input.budget.admit({
+        admission = await admit(input.budget, {
           requestBytes: requestBody.length,
           maxOutputTokens: maxOutputTokensOf(requestBody, input.defaultMaxOutputTokens),
         });
@@ -126,7 +147,7 @@ export async function startModelRelay(input: {
       const [toClient, toBudget] = forwarded.body.tee();
       const settled = admission;
       const ok = forwarded.ok;
-      settling = new Response(toBudget).text().then(
+      void new Response(toBudget).text().then(
         (text) => {
           settled.settle(ok ? usageFromResponseText(text) : {});
         },

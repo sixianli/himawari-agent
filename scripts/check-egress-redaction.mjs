@@ -16,6 +16,7 @@ export const REQUIRED_REDACTION_CALLS = Object.freeze([
   },
   { file: "packages/runtime-pi/src/pi-runtime-adapter.ts", required: "restoreModelStream(" },
   { file: "packages/runtime-pi/src/pi-model-transport.ts", required: "exchange.wrapFetch(" },
+  { file: "packages/runtime-pi/src/pi-judge.ts", required: ".wrapFetch<FetchFunction>(" },
   { file: "packages/memory-engine/src/embedding.ts", required: "exchange.wrapFetch(" },
   {
     file: "apps/agent-service/src/production-project-model-relay.ts",
@@ -74,6 +75,7 @@ export const EGRESS_PATTERNS = Object.freeze([
 export const ALLOWED_EGRESS_FILES = Object.freeze(
   new Map([
     ["packages/runtime-pi/src/pi-model-transport.ts", ["model stream call"]],
+    ["packages/runtime-pi/src/pi-judge.ts", ["model stream call"]],
     ["packages/memory-engine/src/embedding.ts", ["embeddings request"]],
     ["apps/agent-service/src/production-project-model-relay.ts", ["chat completions request"]],
     ["packages/platform-node/src/local-onnx-embedding.ts", ["embeddings request"]],
@@ -86,10 +88,6 @@ export const ALLOWED_EGRESS_FILES = Object.freeze(
 
 export const EXTERNAL_EGRESS_PATTERNS = Object.freeze([
   { name: "TypeSafe review request", pattern: /\/v1\/systemone/u },
-  {
-    name: "AI Gateway decision request",
-    pattern: /\/decisions[`"']|\brequestDecision\(/u,
-  },
   { name: "Exa MCP request", pattern: /https:\/\/mcp\.exa\.ai\/mcp/u },
   { name: "DeepSeek web tool request", pattern: /\/v1\/tools\/(?:search|fetch)/u },
   { name: "DashScope speech request", pattern: /multimodal-generation\/generation/u },
@@ -105,12 +103,6 @@ export const ALLOWED_EXTERNAL_EGRESS_FILES = Object.freeze(
     ["packages/platform-node/src/exa-public-search.ts", ["Exa MCP request"]],
     ["packages/platform-node/src/deepseek-web-provider.ts", ["DeepSeek web tool request"]],
     ["packages/platform-node/src/speech-synthesis.ts", ["DashScope speech request"]],
-    [
-      "packages/platform-node/src/memory-import-duplicate-decision.ts",
-      ["AI Gateway decision request"],
-    ],
-    ["packages/platform-node/src/owner-intent-decision.ts", ["AI Gateway decision request"]],
-    ["packages/platform-node/src/voice-turn-decision.ts", ["AI Gateway decision request"]],
   ]),
 );
 
@@ -122,9 +114,6 @@ export const EXTERNAL_REDACTION_FUNCTIONS = Object.freeze([
 export const REQUIRED_EXTERNAL_REDACTION_CALLS = Object.freeze(
   new Map([
     ["packages/platform-node/src/typesafe-jev-transport.ts", ["redactForExternalText"]],
-    ["packages/platform-node/src/memory-import-duplicate-decision.ts", ["redactForExternalText"]],
-    ["packages/platform-node/src/owner-intent-decision.ts", ["redactForExternalText"]],
-    ["packages/platform-node/src/voice-turn-decision.ts", ["redactForExternalText"]],
     [
       "packages/platform-node/src/exa-public-search.ts",
       ["redactForExternalText", "redactForExternalUrl"],

@@ -32,7 +32,7 @@ describe("a voice call over the real device server", () => {
     const [message] = (await s.messages()).filter(({ role }) => role === "owner");
     expect(message).toMatchObject({ id: kept.ownerMessageId, text: said });
     expect(message?.runId).not.toBeNull();
-    expect(s.judge.asked.at(-1)?.said).toBe(said);
+    expect(s.judge.asked.at(-1)?.data["said"]).toBe(said);
     expect((await s.speech([kept.ownerMessageId as string]))[0]).toMatchObject({ callId });
     expect(s.wakes()).toBe(1);
     expect(phone.soundBytes()).toBeGreaterThan(0);

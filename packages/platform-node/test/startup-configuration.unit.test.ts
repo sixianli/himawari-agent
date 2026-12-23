@@ -455,25 +455,22 @@ describe("strict product configuration", () => {
         secretRef: "voice-front",
       },
       session: { voice: "serena", promptLanguage: "zh", decode: { force_yield_after: 0.8 } },
-      judge: { timeoutMs: 5000 },
       monthlyCreditMicros: 30_000_000,
       frontWaitSeconds: 180,
       quietSeconds: 180,
     };
     const secrets = [
       { ref: "voice-front", version: "v1", purpose: "voice-front-host", scope: "voice-front" },
-      { ref: "judge", version: "v1", purpose: "model-auth", scope: "judge" },
     ];
-    const judge = {
-      enabled: true,
-      minConfidence: 900,
+    const voiceTurn = {
+      modelRef: "magpie:claude-2/claude-haiku-5-5",
+      reasonFirst: false,
+      minConfidence: 800,
       timeoutMs: 5000,
-      model: "typesafe-ai/jev",
-      secretRef: "judge",
     };
     const withVoiceCall = (change: Record<string, unknown>, references = secrets) => {
       const input = config(path.join(tmpdir(), "himawari-voice-call"));
-      input["runPolicy"] = { version: "1", memoryLimit: 10, ownerIntentCheck: judge };
+      input["runPolicy"] = { version: "1", memoryLimit: 10, judgments: { voiceTurn } };
       input["secretReferences"] = [...(input["secretReferences"] as unknown[]), ...references];
       input["voiceCall"] = { ...voiceCall, ...change };
       return input;
@@ -509,14 +506,14 @@ describe("strict product configuration", () => {
         change: { host: { ...voiceCall.host, classNames: ["VoiceFront", "VoiceFront"] } },
       },
       { name: "no monthly credit", change: { monthlyCreditMicros: 0 } },
-      { name: "a second judge model", change: { judge: { timeoutMs: 5000, model: "other" } } },
+      { name: "a judge of its own", change: { judge: { timeoutMs: 5000 } } },
     ])("refuses $name", ({ change }) => {
       expect(() => parse(withVoiceCall(change))).toThrow();
     });
 
-    it("refuses voice calls when the judge model they share is not set up", () => {
+    it("refuses voice calls when nothing decides what a call hands over", () => {
       const input = withVoiceCall({});
-      input["runPolicy"] = { version: "1", memoryLimit: 10 };
+      input["runPolicy"] = { version: "1", memoryLimit: 10, judgments: {} };
       expect(() => parse(input)).toThrow();
     });
 
@@ -1232,6 +1229,36 @@ it("[ADR-0327] reads the operator switch only as a boolean and leaves it off whe
   }
 });
 
+it("[ADR-0382] reads the address of Himawari's own mailbox and refuses one that is not an address", () => {
+  const raw = config("/tmp/himawari-mailbox-config");
+  const policy = { version: "policy-v1", memoryLimit: 10 };
+  const mailbox = { name: "himawari", domain: "mail.example", incomingTokenSha256: "a".repeat(64) };
+  const parse = (value: unknown) => {
+    raw["runPolicy"] = { ...policy, mailbox: value };
+    return parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.mailbox;
+  };
+  expect(parse(mailbox)).toEqual(mailbox);
+  for (const [field, value] of [
+    ["name", "Himawari"],
+    ["name", "hima wari"],
+    ["domain", "mail"],
+    ["domain", "mail.example/path"],
+    ["incomingTokenSha256", "secret"],
+  ])
+    expect(() => parse({ ...mailbox, [field as string]: value })).toThrow(
+      expect.objectContaining({
+        details: expect.objectContaining({ field: `configuration.runPolicy.mailbox.${field}` }),
+      }),
+    );
+  expect(() => parse({ ...mailbox, token: "secret" })).toThrow();
+  expect(parse({ ...mailbox, sendingService: "oracle" })).toEqual({
+    ...mailbox,
+    sendingService: "oracle",
+  });
+  for (const sendingService of [true, "", "smtp", null])
+    expect(() => parse({ ...mailbox, sendingService })).toThrow();
+});
+
 it("[ADR-0327] reads the cache hit-rate alert lines in permille and rejects anything else", () => {
   const raw = config("/tmp/himawari-cache-alert-config");
   const policy = { version: "policy-v1", memoryLimit: 10 };
@@ -1764,6 +1791,9 @@ describe("每人一台电脑的配置", () => {
       navigationTimeoutMs: 60_000,
       actionTimeoutMs: 5_000,
       settleMs: 500,
+      slowAfterMs: 8_000,
+      reopenAfterMs: 20_000,
+      giveUpAfterMs: 30_000,
       handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
     };
     const raw = withComputers({ socketPath: "/run/computers.sock" });
@@ -1788,6 +1818,9 @@ describe("每人一台电脑的配置", () => {
         navigationTimeoutMs: 60_000,
         actionTimeoutMs: 5_000,
         settleMs: 500,
+        slowAfterMs: 8_000,
+        reopenAfterMs: 20_000,
+        giveUpAfterMs: 30_000,
         handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
         extra: 1,
       },
@@ -1813,6 +1846,9 @@ describe("每人一台电脑的配置", () => {
         stepImageQuality: 50,
         actionTimeoutMs: 5_000,
         settleMs: 500,
+        slowAfterMs: 8_000,
+        reopenAfterMs: 20_000,
+        giveUpAfterMs: 30_000,
         handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
       },
     ],
@@ -1826,6 +1862,9 @@ describe("每人一台电脑的配置", () => {
         navigationTimeoutMs: 60_000,
         actionTimeoutMs: 0,
         settleMs: 500,
+        slowAfterMs: 8_000,
+        reopenAfterMs: 20_000,
+        giveUpAfterMs: 30_000,
         handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
       },
     ],
@@ -2238,44 +2277,27 @@ it("refuses the removed home urgency scoring settings as an unknown runPolicy ke
   expect(() => parseProductConfiguration(raw, "2026-11-12T00:00:00.000Z")).toThrow();
 });
 
-it("[A4] accepts a duplicate-judgement route that names a model-auth secret, fills the defaults and rejects bad values", () => {
+it("[A4] fills the import duplicate limits and rejects bad or retired ones", () => {
   const raw = config("/tmp/himawari-import-duplicates-config");
-  const policy = {
-    version: "1",
-    memoryLimit: 10,
-  };
-  const secrets = raw["secretReferences"] as Record<string, unknown>[];
-  const modelAuth = secrets.find(({ purpose }) => purpose === "model-auth");
-  if (!modelAuth) throw new Error("fixture secret missing");
-  const base = {
-    model: "typesafe-ai/jev",
-    secretRef: modelAuth["ref"],
-  };
+  const policy = { version: "1", memoryLimit: 10 };
   const parse = (importDuplicates: unknown) => {
     raw["runPolicy"] = { ...policy, importDuplicates };
     return parseProductConfiguration(raw, "2026-11-13T00:00:00.000Z").runPolicy?.importDuplicates;
   };
-  expect(parse(base)).toEqual({ ...IMPORT_DUPLICATE_DEFAULTS, ...base });
-  expect(parse({ ...base, yesAtLeastPermille: 850, noAtMostPermille: 150 })).toMatchObject({
-    yesAtLeastPermille: 850,
-    noAtMostPermille: 150,
+  const { minConfidence: _, ...tuning } = IMPORT_DUPLICATE_DEFAULTS;
+  expect(parse({})).toEqual(tuning);
+  expect(parse({ candidatesPerRequest: 5 })).toEqual({
+    ...tuning,
+    candidatesPerRequest: 5,
   });
-  const { model: _model, ...withoutModel } = base;
   for (const invalid of [
-    withoutModel,
-    { ...base, secretRef: "missing-secret" },
-    { ...base, inputMicrosPerMillionTokens: 42_000 },
-    { ...base, dailyMaximumRequests: 0 },
-    { ...base, yesAtLeastPermille: 400 },
-    { ...base, noAtMostPermille: 800 },
-    { ...base, candidatesPerRequest: 0 },
-    { ...base, apiKey: "inline" },
+    { dailyMaximumRequests: 0 },
+    { candidatesPerRequest: 0 },
+    { model: "typesafe-ai/jev" },
+    { yesAtLeastPermille: 850 },
+    { minConfidence: 850 },
   ])
     expect(() => parse(invalid)).toThrow();
-  raw["runPolicy"] = { ...policy };
-  expect(
-    parseProductConfiguration(raw, "2026-11-13T00:00:00.000Z").runPolicy?.importDuplicates,
-  ).toBeUndefined();
 });
 
 it("[P4-5][I-129] accepts a real memory eval on any generation model with a weekly cap of at most 0.5 USD", () => {
@@ -2387,45 +2409,48 @@ it("accepts the approval preview length only from 1 to 2000 characters and leave
   }
 });
 
-it("[ADR-0257] reads the owner intent check settings and rejects values out of range", () => {
-  const raw = config("/tmp/himawari-owner-intent-config");
-  const policy = {
-    version: "1",
-    memoryLimit: 10,
+it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stranger or a value out of range", () => {
+  const raw = config("/tmp/himawari-judgments-config");
+  const parse = (judgments: unknown) => {
+    raw["runPolicy"] = { version: "1", memoryLimit: 10, judgments };
+    return parseProductConfiguration(raw, "2026-12-23T00:00:00.000Z").runPolicy?.judgments;
   };
-  raw["runPolicy"] = { ...policy };
-  expect(
-    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.ownerIntentCheck,
-  ).toBeUndefined();
-  const valid = {
-    enabled: true,
-    minConfidence: 900,
+  const small = {
+    modelRef: "magpie:claude-2/claude-haiku-5-5",
+    reasonFirst: true,
+    minConfidence: 800,
     timeoutMs: 5000,
-    model: "typesafe-ai/jev",
-    secretRef: "secret:owner-intent",
   };
-  raw["runPolicy"] = { ...policy, ownerIntentCheck: valid };
-  expect(
-    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.ownerIntentCheck,
-  ).toEqual(valid);
-  for (const ownerIntentCheck of [
-    { ...valid, minConfidence: 499 },
-    { ...valid, timeoutMs: 100 },
-    { ...valid, enabled: "yes" },
-    { ...valid, model: "bad ref" },
-    { ...valid, secretRef: "bad ref" },
-    { enabled: true, minConfidence: 900, timeoutMs: 5000, model: "typesafe-ai/jev" },
-    { ...valid, extra: 1 },
-  ]) {
-    raw["runPolicy"] = { ...policy, ownerIntentCheck };
-    expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow(
+  const valid = { ownerIntent: small, outsideEffect: { ...small, reasonFirst: false } };
+  expect(parse(undefined)).toBeUndefined();
+  expect(parse({})).toEqual({});
+  expect(parse(valid)).toEqual(valid);
+  expect(parse({ importDuplicate: small })).toEqual({ importDuplicate: small });
+  const { modelRef: _modelRef, ...withoutModel } = small;
+  for (const invalid of [
+    { ownerIntent: small },
+    { outsideEffect: small },
+    { stranger: small },
+    { importDuplicate: withoutModel },
+    { importDuplicate: { ...small, modelRef: "bad ref" } },
+    { importDuplicate: { ...small, reasonFirst: "yes" } },
+    { importDuplicate: { ...small, minConfidence: 1001 } },
+    { importDuplicate: { ...small, timeoutMs: 100 } },
+    { importDuplicate: { ...small, secretRef: "secret:any" } },
+  ])
+    expect(() => parse(invalid)).toThrow(
       expect.objectContaining({
         details: expect.objectContaining({
-          field: expect.stringContaining("configuration.runPolicy.ownerIntentCheck"),
+          field: expect.stringContaining("configuration.runPolicy.judgments"),
         }),
       }),
     );
-  }
+});
+
+it("[ADR-0403] refuses the retired owner intent check route", () => {
+  const raw = config("/tmp/himawari-owner-intent-config");
+  raw["runPolicy"] = { version: "1", memoryLimit: 10, ownerIntentCheck: { enabled: false } };
+  expect(() => parseProductConfiguration(raw, "2026-12-23T00:00:00.000Z")).toThrow();
 });
 
 it("[ADR-0257] reads the tool refusal limits from the run policy and rejects values out of range", () => {

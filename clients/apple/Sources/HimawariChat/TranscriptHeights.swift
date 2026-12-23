@@ -32,6 +32,10 @@ final class TranscriptHeights {
         entries[key] = Entry(model: model, fit: fit, height: height)
     }
 
+    func forget(_ key: String) {
+        entries[key] = nil
+    }
+
     func removeAll() {
         entries.removeAll()
     }

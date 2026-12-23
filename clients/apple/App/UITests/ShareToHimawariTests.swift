@@ -50,4 +50,27 @@ final class ShareToHimawariTests: XCTestCase {
         XCTAssertEqual(send.label, "Send", "the sheet ignores the language the app saved and shows \(send.label)")
         XCTAssertNotEqual(send.label, SourceText.zh(module, "compose.send"), "the sheet follows the system language instead of the app")
     }
+
+    func testWhatYouSaidOnThisSiteBeforeFillsTheFieldWithOneTapAndThenGetsOutOfTheWay() {
+        let app = DemoApp.launch("19-senses-6h-share-said-before")
+        let phrases = app.buttons.matching(identifier: "handover.phrase")
+        XCTAssertTrue(phrases.firstMatch.waitForExistence(timeout: 10), "the sheet does not offer what was said on this site before")
+        XCTAssertEqual(phrases.allElementsBoundByIndex.map { $0.label }, ["翻译一下", "收藏"], "the sheet offers something else than this site's own phrases, newest first")
+        XCTAssertTrue(app.staticTexts["handover.said"].firstMatch.exists, "the phrases have no heading")
+        let first = phrases.firstMatch
+        XCTAssertGreaterThanOrEqual(first.frame.height, 44, "the phrase is smaller than a finger")
+        XCTAssertTrue(first.isHittable, "the keyboard covers the phrases")
+        first.tap()
+        let field = app.descendants(matching: .any)["handover.request"].firstMatch
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { (field.value as? String) == "翻译一下" }, "tapping the phrase did not write it into the field")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !phrases.firstMatch.exists }, "the phrases stay after the field was filled and could overwrite it")
+        XCTAssertTrue(app.buttons["handover.send"].firstMatch.isEnabled, "the filled sheet cannot be sent")
+    }
+
+    func testTheFirstShareFromASiteOffersNoPhrases() {
+        let app = DemoApp.launch("19-senses-6i-share-first-time-on-a-site")
+        XCTAssertTrue(app.descendants(matching: .any)["handover.request"].firstMatch.waitForExistence(timeout: 10), "the sheet has no request field")
+        XCTAssertFalse(app.staticTexts["handover.said"].firstMatch.exists, "the heading shows although nothing was ever said on this site")
+        XCTAssertFalse(app.buttons["handover.phrase"].firstMatch.exists, "another site's phrases are offered here")
+    }
 }

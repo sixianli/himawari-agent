@@ -21,11 +21,10 @@ import {
 } from "@himawari-agent/domain";
 import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   MEMORY_CASCADE,
   MEMORY_CASCADE_IMPORTED,
@@ -110,8 +109,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-memory-cascade-"));
     directories.push(stateRoot);
     const databasePath = path.join(stateRoot, "product.sqlite");
-    const database = openQualifiedDatabase(databasePath);
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(databasePath);
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -1216,11 +1214,11 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
             comparedCandidates.push(text);
             const match = existing.find((memory) => memory.text === text);
             return match
-              ? { matchKey: match.key, probabilityPermille: 950 }
-              : { matchKey: null, probabilityPermille: 0 };
+              ? { matchKey: match.key, confidence: 950 }
+              : { matchKey: null, confidence: 0 };
           }),
       },
-      settings: { ...IMPORT_DUPLICATE_DEFAULTS },
+      settings: { ...IMPORT_DUPLICATE_DEFAULTS, minConfidence: 800 },
       onFailure: () => {},
     });
     const control = new ProductionMemoryControl({

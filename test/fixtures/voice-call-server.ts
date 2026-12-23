@@ -1,4 +1,3 @@
-import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import type {
@@ -24,9 +23,9 @@ import {
   removeDeviceHarnessDirectories,
   signedRequest,
 } from "./device-api-harness.ts";
+import { startJudgmentService } from "./judgment-service.ts";
 import { type RecordedVoiceCall, RecordedVoiceFrontHost } from "./recorded-voice-front.ts";
 
-const JUDGE_MODEL = "typesafe-ai/jev";
 export const VOICE_CREDIT_MICROS = 30_000_000;
 const WAIT_MS = 12_000;
 const closers: (() => Promise<void>)[] = [];
@@ -49,42 +48,16 @@ export function until<T>(what: string, read: () => T | undefined | null | false)
   });
 }
 
-async function judgeServer(handOver: (said: string) => boolean) {
-  const asked: { said: string; reply: string | null }[] = [];
-  const server: Server = createServer((request, response) => {
-    const chunks: Buffer[] = [];
-    request.on("data", (chunk: Buffer) => chunks.push(chunk));
-    request.on("end", () => {
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      const { said, reply } = body.input[0].content[0].data;
-      asked.push({ said, reply });
-      const sure = handOver(said) ? 0.97 : 0.02;
-      response.writeHead(200, { "content-type": "application/json" });
-      response.end(
-        JSON.stringify({
-          model: body.model,
-          answers: [
-            {
-              type: "choice",
-              name: body.questions[0].name,
-              choice: sure > 0.5 ? "hand_over" : "only_chat",
-              confidence: Math.max(sure, 1 - sure),
-              probabilities: { hand_over: sure, only_chat: 1 - sure },
-            },
-          ],
-        }),
-      );
-    });
+async function voiceTurnJudge(handOver: (said: string) => boolean) {
+  const service = await startJudgmentService({
+    kinds: ["voiceTurn"],
+    answer: ({ data }) => ({
+      choice: handOver(String(data["said"])) ? "hand_over" : "only_chat",
+      confidence: 97,
+    }),
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  closers.push(
-    () =>
-      new Promise((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
-  );
-  return { asked, port: (server.address() as AddressInfo).port };
+  closers.push(() => service.close());
+  return service;
 }
 
 async function* noRunNews(
@@ -111,7 +84,7 @@ export async function voiceCallServer(
   let port = options.port ?? 0;
   const origin = options.port ? `http://127.0.0.1:${options.port}` : "https://himawari.example";
   const address = () => `ws://127.0.0.1:${port}`;
-  const judge = await judgeServer(options.handOver ?? (() => true));
+  const judge = await voiceTurnJudge(options.handOver ?? (() => true));
   const host = new RecordedVoiceFrontHost({
     play: options.play ?? null,
     address,
@@ -130,11 +103,8 @@ export async function voiceCallServer(
           ownerId,
           agentId,
           publicOrigin: origin,
-          secretReferences: [
-            { ref: "voice-front", version: "v1", purpose: "voice-front-host" },
-            { ref: "judge", version: "v1", purpose: "model-auth" },
-          ],
-          runPolicy: { ownerIntentCheck: { model: JUDGE_MODEL, secretRef: "judge" } },
+          secretReferences: [{ ref: "voice-front", version: "v1", purpose: "voice-front-host" }],
+          runPolicy: { judgments: judge.judgments },
           voiceCall: {
             host: {
               app: "himawari-voice-front",
@@ -145,12 +115,12 @@ export async function voiceCallServer(
               secretRef: "voice-front",
             },
             session: { voice: "serena", promptLanguage: "zh", decode: { force_yield_after: 0.8 } },
-            judge: { timeoutMs: 5000 },
             monthlyCreditMicros: VOICE_CREDIT_MICROS,
             frontWaitSeconds: options.frontWaitSeconds ?? 30,
             quietSeconds: 180,
           },
         } as unknown as ProductConfiguration,
+        judge: judge.judge,
         resolveSecret: async (ref) => `${ref}-key`,
         store: parts.repository.voiceCalls(),
         threads: parts.repository.threadRepository(),
@@ -168,8 +138,6 @@ export async function voiceCallServer(
         stillAllowed: parts.stillAllowed,
         onFailure: (stage, _callId, error) => failures.push(`${stage}: ${String(error)}`),
         host,
-        fetch: (input, init) =>
-          fetch(String(input).replace(/^https:\/\/[^/]+/u, `http://127.0.0.1:${judge.port}`), init),
       });
       closeCalls = async () => {
         await voice?.calls.close();

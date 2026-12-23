@@ -23,6 +23,7 @@
     "apps/admin-cli/src/**",
     "apps/agent-service/src/service-main.ts",
     "apps/execution-worker/src/service-main.ts",
+    "packages/application/src/ports/judgment.ts",
     "packages/platform-node/src/**",
     "packages/persistence-sqlite/src/migration-engine.ts",
     "packages/runtime-sandbox/src/user-computer/**",

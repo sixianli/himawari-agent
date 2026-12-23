@@ -590,61 +590,14 @@ describe("[IOS-4] 登记苹果推送令牌", () => {
   });
 });
 
-describe("[IOS-4] 通知反馈和在线状态", () => {
-  it("手机报“点开了”记到那条通知上；不存在的通知不记；格式不对被拒", async () => {
+describe("[IOS-4] 在线状态", () => {
+  it("[ADR 0302] 反向：没人看的“点开/划掉”上报接口已经不存在", async () => {
     const h = await start();
     const client = await pairAndConfirm(h);
-    const sentAt = h.clock.now();
-    sql(h, (database) => {
-      database
-        .prepare(
-          `INSERT INTO web_push_outbox (
-            owner_id, agent_id, source_key, kind, source_ref, thread_id, created_at, expires_at,
-            channel
-          ) VALUES (?, ?, 'reminder:r1', 'reminder', 'r1', NULL, ?, ?, 'apns')`,
-        )
-        .run(ownerId, agentId, sentAt, new Date(Date.parse(sentAt) + 3_600_000).toISOString());
-      database
-        .prepare(
-          `INSERT INTO web_push_feedback (
-            owner_id, agent_id, source_key, tag, kind, source_ref, thread_id, channel,
-            first_sent_at, devices, opened_at, dismissed_at, updated_at
-          ) VALUES (?, ?, 'reminder:r1', 'tag-r1', 'reminder', 'r1', NULL, 'apns', ?, 1, NULL, NULL, ?)`,
-        )
-        .run(ownerId, agentId, sentAt, sentAt);
+    const response = await post(h, client, "feedback", {
+      reactions: [{ tag: "tag-r1", reaction: "opened", occurredAt: h.clock.now() }],
     });
-    h.clock.set(new Date(Date.parse(sentAt) + 5_000).toISOString());
-    const occurredAt = new Date(Date.parse(sentAt) + 4_000).toISOString();
-    const recorded = await post(h, client, "feedback", {
-      reactions: [
-        { tag: "tag-r1", reaction: "opened", occurredAt },
-        { tag: "tag-missing", reaction: "dismissed", occurredAt },
-      ],
-    });
-    expect(recorded.statusCode, recorded.body).toBe(200);
-    expect(recorded.json()).toEqual({ recorded: 1 });
-    expect(
-      sql(h, (database) =>
-        database
-          .prepare(
-            "SELECT opened_at AS openedAt, dismissed_at AS dismissedAt FROM web_push_feedback",
-          )
-          .all(),
-      ),
-    ).toEqual([{ openedAt: occurredAt, dismissedAt: null }]);
-
-    for (const body of [
-      { reactions: [] },
-      { reactions: [{ tag: "tag-r1", reaction: "useful", occurredAt }] },
-      { reactions: [{ tag: "tag-r1", reaction: "opened", occurredAt: "yesterday" }] },
-      { reactions: [{ tag: "tag-r1", reaction: "opened", occurredAt, deviceId: "x" }] },
-    ]) {
-      const response = await post(h, client, "feedback", body);
-      expect([response.statusCode, response.json()], JSON.stringify(body)).toEqual([
-        400,
-        { error: { code: "DEVICE_PUSH_REQUEST_INVALID" } },
-      ]);
-    }
+    expect(response.statusCode).toBe(404);
   });
 
   it("设备事件流连着算“正在看”，断开就不算", async () => {

@@ -22,11 +22,6 @@ import type {
   DeliveryClaim,
   DeliveryRequest,
   DeliverySettlement,
-  GitHubCoverageGapRecord,
-  GitHubInstallationRecord,
-  GitHubMonitorHistoryPolicyOperation,
-  GitHubRepositoryMonitor,
-  GitHubWebhookReceiptRecord,
   GovernanceMutationReceipt,
   GovernedCapabilityExecutionHandle,
   GovernedGrantRecord,
@@ -73,6 +68,7 @@ import type {
   TraceQuery,
 } from "@himawari-agent/gateway-contracts";
 import type Database from "better-sqlite3";
+import { SqliteAcceptanceOperations } from "./sqlite-acceptance-operations.ts";
 import { SqliteActionLedgerOperations } from "./sqlite-action-ledger-operations.ts";
 import { SqliteAppConnectionOperations } from "./sqlite-app-connection-operations.ts";
 import {
@@ -94,6 +90,7 @@ import { SqliteDeviceActionOperations } from "./sqlite-device-action-operations.
 import { SqliteExternalMemoryProposalOperations } from "./sqlite-external-memory-proposal-operations.ts";
 import { SqliteInboxOperations } from "./sqlite-inbox-operations.ts";
 import { SqliteLegacyRunStorageOperations } from "./sqlite-legacy-run-storage-operations.ts";
+import { SqliteMailAllowanceOperations } from "./sqlite-mail-allowance-operations.ts";
 import { SqliteMainThreadReviewOperations } from "./sqlite-main-thread-review-operations.ts";
 import { SqliteMcpConnectionOperations } from "./sqlite-mcp-connection-operations.ts";
 import { SqliteMcpMemorySyncOperations } from "./sqlite-mcp-memory-sync-operations.ts";
@@ -110,7 +107,7 @@ import { SqliteModelInvocationOperations } from "./sqlite-model-invocation-opera
 import { SqliteModelRequestTextOperations } from "./sqlite-model-request-text-operations.ts";
 import { SqliteModelRouteAlertOperations } from "./sqlite-model-route-alert-operations.ts";
 import { SqliteModelUsageOperations } from "./sqlite-model-usage-operations.ts";
-import { SqliteLedgerObservationOperations } from "./sqlite-observation-operations.ts";
+import { SqliteOwnMailboxOperations } from "./sqlite-own-mailbox-operations.ts";
 import { SqliteOwnerPreferencesOperations } from "./sqlite-owner-preferences-operations.ts";
 import { SqliteOwnerRuleOperations } from "./sqlite-owner-rule-operations.ts";
 import { SqliteOwnerTimeZoneOperations } from "./sqlite-owner-time-zone-operations.ts";
@@ -176,28 +173,6 @@ export interface SqliteRecoveryAuthorityScope {
 export interface GatewayProjectionMetadata {
   readonly retentionWatermark: number;
   readonly latestCursorSequence: number;
-}
-
-export interface SqliteGitHubHistoryApplyResult {
-  readonly operation: GitHubMonitorHistoryPolicyOperation;
-  readonly pendingPayloadFiles: readonly string[];
-}
-
-interface GitHubHistoryRow {
-  readonly monitorId: string;
-  readonly ownerId: string;
-  readonly agentId: string;
-  readonly monitorRevision: number;
-  readonly policy: "retain" | "delete";
-  readonly status: "running" | "retry_wait" | "completed";
-  readonly attemptCount: number;
-  readonly requestedBy: string;
-  readonly requestedAt: string;
-  readonly updatedAt: string;
-  readonly completedAt: string | null;
-  readonly lastErrorCode: string | null;
-  readonly pendingPayloadFilesJson: string;
-  readonly monitorJson: string;
 }
 
 interface JsonRow {
@@ -310,15 +285,6 @@ function assertLimit(limit: number, fail: SqliteApplicationFailure): void {
   }
 }
 
-function placeholders(values: readonly unknown[]): string {
-  if (values.length === 0) throw new RangeError("SQL placeholder list cannot be empty");
-  return values.map(() => "?").join(", ");
-}
-
-function quoteIdentifier(value: string): string {
-  return `"${value.replaceAll('"', '""')}"`;
-}
-
 function runDispatchRpc(value: unknown): {
   readonly scope: RunDispatchScope;
   readonly input: unknown;
@@ -417,8 +383,11 @@ export class SqliteDurableOperations {
   private readonly ownerRules: SqliteOwnerRuleOperations;
   private readonly inbox: SqliteInboxOperations;
   private readonly mainThreadReviews: SqliteMainThreadReviewOperations;
+  private readonly ownMailbox: SqliteOwnMailboxOperations;
+  private readonly mailAllowance: SqliteMailAllowanceOperations;
   private readonly projects: SqliteProjectOperations;
   private readonly subthreads: SqliteSubthreadOperations;
+  private readonly acceptance: SqliteAcceptanceOperations;
   private readonly correctionReview: SqliteCorrectionReviewOperations;
   private readonly memoryCaptureBacklog: SqliteMemoryCaptureBacklogOperations;
   private readonly memoryCheckup: SqliteMemoryCheckupOperations;
@@ -435,7 +404,6 @@ export class SqliteDurableOperations {
   private readonly actionLedger: SqliteActionLedgerOperations;
   private readonly developerMetrics: SqliteDeveloperMetricsOperations;
   private readonly decisionLedger: SqliteDecisionLedgerOperations;
-  private readonly ledgerObservation: SqliteLedgerObservationOperations;
   private readonly ownerPreferences: SqliteOwnerPreferencesOperations;
   private readonly modelRouteAlerts: SqliteModelRouteAlertOperations;
   private readonly ownerTimeZones: SqliteOwnerTimeZoneOperations;
@@ -530,8 +498,11 @@ export class SqliteDurableOperations {
       fail,
       assertDiskHeadroom,
     );
+    this.ownMailbox = new SqliteOwnMailboxOperations(database, fail, assertDiskHeadroom);
+    this.mailAllowance = new SqliteMailAllowanceOperations(database, fail);
     this.projects = new SqliteProjectOperations(database, fail, assertDiskHeadroom);
     this.subthreads = new SqliteSubthreadOperations(database, fail, assertDiskHeadroom);
+    this.acceptance = new SqliteAcceptanceOperations(database, fail, assertDiskHeadroom);
     this.correctionReview = new SqliteCorrectionReviewOperations(
       database,
       fail,
@@ -573,11 +544,6 @@ export class SqliteDurableOperations {
     this.actionLedger = new SqliteActionLedgerOperations(database, fail, assertDiskHeadroom);
     this.developerMetrics = new SqliteDeveloperMetricsOperations(database, fail);
     this.decisionLedger = new SqliteDecisionLedgerOperations(database, fail, assertDiskHeadroom);
-    this.ledgerObservation = new SqliteLedgerObservationOperations(
-      database,
-      fail,
-      assertDiskHeadroom,
-    );
     this.ownerPreferences = new SqliteOwnerPreferencesOperations(
       database,
       fail,
@@ -784,16 +750,18 @@ export class SqliteDurableOperations {
       return this.developerMetrics.execute(operation, payload);
     if (operation.startsWith("ownerRule.")) return this.ownerRules.execute(operation, payload);
     if (operation.startsWith("inbox.")) return this.inbox.execute(operation, payload);
+    if (operation.startsWith("mailAllowance."))
+      return this.mailAllowance.execute(operation, payload);
+    if (operation.startsWith("ownMailbox.")) return this.ownMailbox.execute(operation, payload);
     if (operation.startsWith("mainThreadReview."))
       return this.mainThreadReviews.execute(operation, payload);
+    if (operation.startsWith("acceptance.")) return this.acceptance.execute(operation, payload);
     if (operation.startsWith("project.")) return this.projects.execute(operation, payload);
     if (operation.startsWith("subthread.")) return this.subthreads.execute(operation, payload);
     if (operation.startsWith("ruleReview.") || operation.startsWith("memoryReview."))
       return this.correctionReview.execute(operation, payload);
     if (operation.startsWith("decisionLedger."))
       return this.decisionLedger.execute(operation, payload);
-    if (operation.startsWith("ledgerObservation."))
-      return this.ledgerObservation.execute(operation, payload);
     if (operation.startsWith("ownerPreferences."))
       return this.ownerPreferences.execute(operation, payload);
     if (operation.startsWith("modelRouteAlerts."))
@@ -1079,62 +1047,6 @@ export class SqliteDurableOperations {
         return this.listRecoverableOccurrences(
           payload as { ownerId: string; agentId: string; now: string; limit: number },
         );
-      case "github.installation.read":
-        return this.readGitHubInstallation(
-          (payload as { installationRef: string }).installationRef,
-        );
-      case "github.installation.save":
-        return this.saveGitHubInstallation(
-          (payload as { record: GitHubInstallationRecord }).record,
-        );
-      case "github.monitor.read":
-        return this.readGitHubMonitor((payload as { monitorId: JobId }).monitorId);
-      case "github.monitor.save":
-        return this.saveGitHubMonitor(
-          payload as { monitor: GitHubRepositoryMonitor; expectedRevision: number | null },
-        );
-      case "github.receipt.record":
-        return this.recordGitHubReceipt(
-          (payload as { receipt: GitHubWebhookReceiptRecord }).receipt,
-        );
-      case "github.receipt.find":
-        return this.readGitHubReceipt(
-          (payload as { providerDeliveryId: string }).providerDeliveryId,
-        );
-      case "github.webhook.admit":
-        return this.admitGitHubWebhook(
-          payload as {
-            receipt: GitHubWebhookReceiptRecord;
-            occurrence: BackgroundOccurrence;
-          },
-        );
-      case "github.coverage.save":
-        return this.saveGitHubCoverageGap((payload as { gap: GitHubCoverageGapRecord }).gap);
-      case "github.coverage.list":
-        return this.listGitHubCoverageGaps((payload as { monitorId: JobId }).monitorId);
-      case "github.history.apply":
-        return this.applyGitHubHistoryPolicy(
-          payload as {
-            monitor: GitHubRepositoryMonitor;
-            policy: "retain" | "delete";
-            requestedBy: string;
-            occurredAt: string;
-          },
-        );
-      case "github.history.inspect":
-        return this.readGitHubHistoryOperation((payload as { monitorId: JobId }).monitorId);
-      case "github.history.listRetryable":
-        return this.listRetryableGitHubHistoryOperations((payload as { limit: number }).limit);
-      case "github.history.retry":
-        return this.retryGitHubHistoryPolicy(payload as { monitorId: JobId; occurredAt: string });
-      case "github.history.finalize":
-        return this.finalizeGitHubHistoryPolicy(
-          payload as { monitorId: JobId; occurredAt: string },
-        );
-      case "github.history.fail":
-        return this.failGitHubHistoryPolicy(
-          payload as { monitorId: JobId; occurredAt: string; errorCode: string },
-        );
       case "attention.readPolicy":
         return this.readAttentionPolicy(payload as { ownerId: string; agentId: string });
       case "attention.commitDecision":
@@ -1298,13 +1210,6 @@ export class SqliteDurableOperations {
   }
 
   private recoverStartupInTransaction(now: string): SqliteStartupRecovery {
-    this.database
-      .prepare(
-        `UPDATE github_history_policy_operations
-          SET status = 'retry_wait', last_error_code = 'history_process_interrupted', updated_at = ?
-          WHERE status = 'running'`,
-      )
-      .run(now);
     const expiredClaims = this.database
       .prepare(
         `SELECT id FROM reliable_events
@@ -3329,810 +3234,6 @@ export class SqliteDurableOperations {
         input.job.id,
       );
     return input.job;
-  }
-
-  private githubInstallationRow(installationRef: string): GitHubInstallationRecord | undefined {
-    const row = this.database
-      .prepare(
-        `SELECT id, owner_id AS ownerId, agent_id AS agentId,
-          provider_installation_id AS providerInstallationId, secret_ref AS secretRef,
-          status, created_at AS createdAt
-        FROM github_installations WHERE id = ?`,
-      )
-      .get(installationRef) as GitHubInstallationRecord | undefined;
-    return row
-      ? {
-          ...row,
-          ownerId: row.ownerId as GitHubInstallationRecord["ownerId"],
-          agentId: row.agentId as GitHubInstallationRecord["agentId"],
-        }
-      : undefined;
-  }
-
-  private readGitHubInstallation(installationRef: string): GitHubInstallationRecord | undefined {
-    return this.githubInstallationRow(installationRef);
-  }
-
-  private saveGitHubInstallation(record: GitHubInstallationRecord): GitHubInstallationRecord {
-    this.assertDiskHeadroom();
-    if (
-      record.id.length === 0 ||
-      record.providerInstallationId.length === 0 ||
-      record.secretRef.length === 0
-    ) {
-      this.fail("PORT_INVALID_OPERATION", "GitHub installation metadata is incomplete");
-    }
-    const current = this.githubInstallationRow(record.id);
-    if (current && (current.ownerId !== record.ownerId || current.agentId !== record.agentId)) {
-      this.fail("PORT_CONFLICT", `GitHub installation ${record.id} cannot change scope`);
-    }
-    const providerOwner = this.database
-      .prepare(
-        `SELECT id, owner_id AS ownerId, agent_id AS agentId
-        FROM github_installations WHERE provider_installation_id = ?`,
-      )
-      .get(record.providerInstallationId) as
-      | { readonly id: string; readonly ownerId: string; readonly agentId: string }
-      | undefined;
-    if (
-      providerOwner &&
-      (providerOwner.id !== record.id ||
-        providerOwner.ownerId !== record.ownerId ||
-        providerOwner.agentId !== record.agentId)
-    ) {
-      this.fail("PORT_CONFLICT", "GitHub provider installation is already bound elsewhere");
-    }
-    this.database
-      .prepare(
-        `INSERT INTO github_installations (
-          id, owner_id, agent_id, provider_installation_id, secret_ref, status, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          provider_installation_id = excluded.provider_installation_id,
-          secret_ref = excluded.secret_ref, status = excluded.status`,
-      )
-      .run(
-        record.id,
-        record.ownerId,
-        record.agentId,
-        record.providerInstallationId,
-        record.secretRef,
-        record.status,
-        record.createdAt,
-      );
-    return record;
-  }
-
-  private githubMonitorRow(monitorId: JobId): GitHubRepositoryMonitor | undefined {
-    const row = this.database
-      .prepare(
-        `SELECT id, owner_id AS ownerId, agent_id AS agentId,
-          installation_id AS installationRef, provider_repository_id AS repositoryRef,
-          revision, status, authorization_ref AS authorizationRef,
-          enabled_events_ref AS enabledEventsRef
-        FROM github_repository_monitors WHERE id = ?`,
-      )
-      .get(monitorId) as
-      | {
-          readonly id: string;
-          readonly ownerId: string;
-          readonly agentId: string;
-          readonly installationRef: string;
-          readonly repositoryRef: string;
-          readonly revision: number;
-          readonly status: GitHubRepositoryMonitor["status"];
-          readonly authorizationRef: string;
-          readonly enabledEventsRef: string;
-        }
-      | undefined;
-    if (!row) return undefined;
-    return {
-      id: row.id as JobId,
-      ownerId: row.ownerId as GitHubRepositoryMonitor["ownerId"],
-      agentId: row.agentId as GitHubRepositoryMonitor["agentId"],
-      revision: row.revision,
-      installationRef: row.installationRef,
-      repositoryRef: row.repositoryRef,
-      enabledEventRefs: [row.enabledEventsRef],
-      authorizationRef: row.authorizationRef,
-      status: row.status,
-    };
-  }
-
-  private readGitHubMonitor(monitorId: JobId): GitHubRepositoryMonitor | undefined {
-    return this.githubMonitorRow(monitorId);
-  }
-
-  private saveGitHubMonitor(input: {
-    monitor: GitHubRepositoryMonitor;
-    expectedRevision: number | null;
-  }): GitHubRepositoryMonitor {
-    this.assertDiskHeadroom();
-    const monitor = input.monitor;
-    if (monitor.revision < 0 || monitor.enabledEventRefs.length === 0) {
-      this.fail("PORT_INVALID_OPERATION", `GitHub monitor ${monitor.id} is incomplete`);
-    }
-    const current = this.githubMonitorRow(monitor.id);
-    if ((current?.revision ?? null) !== input.expectedRevision) {
-      this.fail("PORT_CONFLICT", `GitHub monitor ${monitor.id} revision conflict`);
-    }
-    if (
-      current &&
-      (current.ownerId !== monitor.ownerId ||
-        current.agentId !== monitor.agentId ||
-        current.installationRef !== monitor.installationRef ||
-        current.repositoryRef !== monitor.repositoryRef)
-    ) {
-      this.fail("PORT_CONFLICT", `GitHub monitor ${monitor.id} cannot change scope`);
-    }
-    const installation = this.githubInstallationRow(monitor.installationRef);
-    if (
-      !installation ||
-      installation.ownerId !== monitor.ownerId ||
-      installation.agentId !== monitor.agentId ||
-      (installation.status !== "active" && monitor.status === "active")
-    ) {
-      this.fail(
-        "PORT_INVALID_OPERATION",
-        `GitHub installation ${monitor.installationRef} is not active`,
-      );
-    }
-    this.assertPayloadScope(monitor.enabledEventRefs[0] ?? "", monitor.ownerId, monitor.agentId);
-    this.database
-      .prepare(
-        `INSERT INTO github_repository_monitors (
-          id, owner_id, agent_id, installation_id, provider_repository_id, revision,
-          status, authorization_ref, enabled_events_ref
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET revision = excluded.revision,
-          status = excluded.status, authorization_ref = excluded.authorization_ref,
-          enabled_events_ref = excluded.enabled_events_ref`,
-      )
-      .run(
-        monitor.id,
-        monitor.ownerId,
-        monitor.agentId,
-        monitor.installationRef,
-        monitor.repositoryRef,
-        monitor.revision,
-        monitor.status,
-        monitor.authorizationRef,
-        monitor.enabledEventRefs[0],
-      );
-    return monitor;
-  }
-
-  private githubReceiptRow(
-    providerDeliveryId: string,
-    installationRef?: string,
-  ): GitHubWebhookReceiptRecord | undefined {
-    const row = this.database
-      .prepare(
-        `SELECT r.id AS id, r.owner_id AS ownerId, r.agent_id AS agentId,
-          r.provider_delivery_id AS providerDeliveryId, r.installation_id AS installationRef,
-          m.provider_repository_id AS repositoryRef, r.event_name AS eventName, r.action,
-          r.payload_ref AS payloadRef, r.status, r.occurrence_id AS occurrenceId,
-          r.received_at AS receivedAt
-        FROM github_webhook_receipts AS r
-        JOIN github_repository_monitors AS m ON m.id = r.repository_monitor_id
-        WHERE r.provider_delivery_id = ?
-          AND (? IS NULL OR r.installation_id = ?)
-        ORDER BY r.received_at, r.id LIMIT 1`,
-      )
-      .get(providerDeliveryId, installationRef ?? null, installationRef ?? null) as
-      | GitHubWebhookReceiptRecord
-      | undefined;
-    if (!row) return undefined;
-    return {
-      ...row,
-      id: row.id as GitHubWebhookReceiptRecord["id"],
-      ownerId: row.ownerId as GitHubWebhookReceiptRecord["ownerId"],
-      agentId: row.agentId as GitHubWebhookReceiptRecord["agentId"],
-      occurrenceId: row.occurrenceId as GitHubWebhookReceiptRecord["occurrenceId"],
-    };
-  }
-
-  private assertGitHubReceiptScope(receipt: GitHubWebhookReceiptRecord): void {
-    const installation = this.githubInstallationRow(receipt.installationRef);
-    const monitorRow = this.database
-      .prepare(
-        `SELECT owner_id AS ownerId, agent_id AS agentId, installation_id AS installationRef,
-          provider_repository_id AS repositoryRef
-        FROM github_repository_monitors WHERE provider_repository_id = ?
-          AND installation_id = ? LIMIT 1`,
-      )
-      .get(receipt.repositoryRef, receipt.installationRef) as
-      | {
-          readonly ownerId: string;
-          readonly agentId: string;
-          readonly installationRef: string;
-          readonly repositoryRef: string;
-        }
-      | undefined;
-    if (
-      !installation ||
-      installation.ownerId !== receipt.ownerId ||
-      installation.agentId !== receipt.agentId ||
-      !monitorRow ||
-      monitorRow.ownerId !== receipt.ownerId ||
-      monitorRow.agentId !== receipt.agentId ||
-      monitorRow.installationRef !== receipt.installationRef ||
-      monitorRow.repositoryRef !== receipt.repositoryRef
-    ) {
-      this.fail("PORT_INVALID_OPERATION", "GitHub webhook receipt is outside installation scope");
-    }
-    this.assertPayloadScope(receipt.payloadRef, receipt.ownerId, receipt.agentId);
-  }
-
-  private readGitHubReceipt(
-    providerDeliveryId: string,
-    installationRef?: string,
-  ): GitHubWebhookReceiptRecord | undefined {
-    return this.githubReceiptRow(providerDeliveryId, installationRef);
-  }
-
-  private recordGitHubReceipt(receipt: GitHubWebhookReceiptRecord): GitHubWebhookReceiptRecord {
-    this.assertDiskHeadroom();
-    this.assertGitHubReceiptScope(receipt);
-    const existing = this.githubReceiptRow(receipt.providerDeliveryId, receipt.installationRef);
-    if (existing) {
-      if (
-        existing.ownerId !== receipt.ownerId ||
-        existing.agentId !== receipt.agentId ||
-        existing.installationRef !== receipt.installationRef ||
-        existing.repositoryRef !== receipt.repositoryRef ||
-        existing.payloadRef !== receipt.payloadRef
-      ) {
-        this.fail("PORT_CONFLICT", "GitHub delivery ID was reused outside its original scope");
-      }
-      return existing;
-    }
-    const monitor = this.database
-      .prepare(
-        `SELECT id FROM github_repository_monitors
-        WHERE installation_id = ? AND provider_repository_id = ?
-          AND owner_id = ? AND agent_id = ? LIMIT 1`,
-      )
-      .get(receipt.installationRef, receipt.repositoryRef, receipt.ownerId, receipt.agentId) as
-      | { readonly id: string }
-      | undefined;
-    if (!monitor) this.fail("PORT_INVALID_OPERATION", "GitHub monitor scope is not registered");
-    this.database
-      .prepare(
-        `INSERT INTO github_webhook_receipts (
-          id, owner_id, agent_id, installation_id, repository_monitor_id,
-          provider_delivery_id, event_name, action, payload_ref, status,
-          occurrence_id, received_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        receipt.id,
-        receipt.ownerId,
-        receipt.agentId,
-        receipt.installationRef,
-        monitor.id,
-        receipt.providerDeliveryId,
-        receipt.eventName,
-        receipt.action,
-        receipt.payloadRef,
-        receipt.status,
-        receipt.occurrenceId,
-        receipt.receivedAt,
-      );
-    return receipt;
-  }
-
-  private admitGitHubWebhook(input: {
-    receipt: GitHubWebhookReceiptRecord;
-    occurrence: BackgroundOccurrence;
-  }): {
-    receipt: GitHubWebhookReceiptRecord;
-    occurrence: BackgroundOccurrence;
-    replayed: boolean;
-  } {
-    this.assertDiskHeadroom();
-    this.assertGitHubReceiptScope(input.receipt);
-    if (input.receipt.status !== "received" || input.receipt.occurrenceId !== null) {
-      this.fail("PORT_INVALID_OPERATION", "A new GitHub webhook admission must be received");
-    }
-    if (input.occurrence.stableKey.length === 0) {
-      this.fail("PORT_INVALID_OPERATION", "GitHub webhook occurrence requires a stable key");
-    }
-    const transaction = this.database.transaction(() => {
-      const existing = this.githubReceiptRow(
-        input.receipt.providerDeliveryId,
-        input.receipt.installationRef,
-      );
-      if (
-        existing &&
-        (existing.ownerId !== input.receipt.ownerId ||
-          existing.agentId !== input.receipt.agentId ||
-          existing.repositoryRef !== input.receipt.repositoryRef ||
-          existing.eventName !== input.receipt.eventName)
-      ) {
-        this.fail("PORT_CONFLICT", "GitHub delivery ID was reused outside its original scope");
-      }
-      if (existing?.occurrenceId) {
-        const occurrence = this.readOccurrence(existing.occurrenceId);
-        if (!occurrence)
-          this.fail("PORT_INVALID_OPERATION", "GitHub receipt points to missing occurrence");
-        return { receipt: existing, occurrence, replayed: true };
-      }
-      const receipt = existing ?? this.recordGitHubReceipt(input.receipt);
-      const occurrence = this.createOccurrence(input.occurrence);
-      const normalized: GitHubWebhookReceiptRecord = {
-        ...receipt,
-        status: "normalized",
-        occurrenceId: occurrence.id,
-      };
-      this.database
-        .prepare(
-          `UPDATE github_webhook_receipts SET status = 'normalized', occurrence_id = ?
-          WHERE id = ?`,
-        )
-        .run(occurrence.id, receipt.id);
-      return { receipt: normalized, occurrence, replayed: existing !== undefined };
-    });
-    return transaction.immediate();
-  }
-
-  private saveGitHubCoverageGap(gap: GitHubCoverageGapRecord): GitHubCoverageGapRecord {
-    this.assertDiskHeadroom();
-    const monitor = this.githubMonitorRow(gap.monitorId);
-    if (!monitor || monitor.ownerId !== gap.ownerId || monitor.agentId !== gap.agentId) {
-      this.fail("PORT_INVALID_OPERATION", `GitHub monitor ${gap.monitorId} is outside scope`);
-    }
-    if ((gap.status === "open") !== (gap.endedAt === null)) {
-      this.fail("PORT_INVALID_OPERATION", "Open GitHub coverage gaps cannot have an end time");
-    }
-    const existing = this.database
-      .prepare("SELECT id FROM github_coverage_gaps WHERE id = ?")
-      .get(gap.id) as { readonly id: string } | undefined;
-    if (existing) {
-      this.database
-        .prepare(
-          `UPDATE github_coverage_gaps SET status = ?, reason_code = ?,
-            started_at = ?, ended_at = ? WHERE id = ?`,
-        )
-        .run(gap.status, gap.reasonCode, gap.startedAt, gap.endedAt, gap.id);
-    } else {
-      this.database
-        .prepare(
-          `INSERT INTO github_coverage_gaps (
-            id, monitor_id, owner_id, agent_id, status, reason_code,
-            started_at, ended_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          gap.id,
-          gap.monitorId,
-          gap.ownerId,
-          gap.agentId,
-          gap.status,
-          gap.reasonCode,
-          gap.startedAt,
-          gap.endedAt,
-        );
-    }
-    return gap;
-  }
-
-  private listGitHubCoverageGaps(monitorId: JobId): readonly GitHubCoverageGapRecord[] {
-    return this.database
-      .prepare(
-        `SELECT id, monitor_id AS monitorId, owner_id AS ownerId, agent_id AS agentId,
-          status, reason_code AS reasonCode, started_at AS startedAt, ended_at AS endedAt
-        FROM github_coverage_gaps WHERE monitor_id = ? ORDER BY started_at, id`,
-      )
-      .all(monitorId) as GitHubCoverageGapRecord[];
-  }
-
-  private githubHistoryRow(monitorId: JobId): GitHubHistoryRow | undefined {
-    return this.database
-      .prepare(
-        `SELECT monitor_id AS monitorId, owner_id AS ownerId, agent_id AS agentId,
-          monitor_revision AS monitorRevision, policy, status, attempt_count AS attemptCount,
-          requested_by AS requestedBy, requested_at AS requestedAt, updated_at AS updatedAt,
-          completed_at AS completedAt, last_error_code AS lastErrorCode,
-          pending_payload_files_json AS pendingPayloadFilesJson, monitor_json AS monitorJson
-        FROM github_history_policy_operations WHERE monitor_id = ?`,
-      )
-      .get(monitorId) as GitHubHistoryRow | undefined;
-  }
-
-  private publicGitHubHistoryOperation(row: GitHubHistoryRow): GitHubMonitorHistoryPolicyOperation {
-    return Object.freeze({
-      monitorId: row.monitorId as JobId,
-      ownerId: row.ownerId as OwnerId,
-      agentId: row.agentId as import("@himawari-agent/domain").AgentId,
-      monitorRevision: row.monitorRevision,
-      policy: row.policy,
-      status: row.status,
-      attemptCount: row.attemptCount,
-      requestedBy: row.requestedBy,
-      requestedAt: row.requestedAt,
-      updatedAt: row.updatedAt,
-      completedAt: row.completedAt,
-      lastErrorCode: row.lastErrorCode,
-    });
-  }
-
-  private readGitHubHistoryOperation(
-    monitorId: JobId,
-  ): GitHubMonitorHistoryPolicyOperation | undefined {
-    const row = this.githubHistoryRow(monitorId);
-    return row ? this.publicGitHubHistoryOperation(row) : undefined;
-  }
-
-  private listRetryableGitHubHistoryOperations(
-    limit: number,
-  ): readonly GitHubMonitorHistoryPolicyOperation[] {
-    assertLimit(limit, this.fail);
-    return (
-      this.database
-        .prepare(
-          `SELECT monitor_id AS monitorId, owner_id AS ownerId, agent_id AS agentId,
-            monitor_revision AS monitorRevision, policy, status, attempt_count AS attemptCount,
-            requested_by AS requestedBy, requested_at AS requestedAt, updated_at AS updatedAt,
-            completed_at AS completedAt, last_error_code AS lastErrorCode,
-            pending_payload_files_json AS pendingPayloadFilesJson, monitor_json AS monitorJson
-          FROM github_history_policy_operations WHERE status = 'retry_wait'
-          ORDER BY updated_at, monitor_id LIMIT ?`,
-        )
-        .all(limit) as GitHubHistoryRow[]
-    ).map((row) => this.publicGitHubHistoryOperation(row));
-  }
-
-  private applyGitHubHistoryPolicy(input: {
-    monitor: GitHubRepositoryMonitor;
-    policy: "retain" | "delete";
-    requestedBy: string;
-    occurredAt: string;
-  }): SqliteGitHubHistoryApplyResult {
-    this.assertDiskHeadroom();
-    if (input.monitor.status !== "revoked" || input.requestedBy.length === 0) {
-      this.fail(
-        "PORT_NOT_AUTHORITATIVE",
-        "GitHub history policy requires a revoked monitor and Owner identity",
-      );
-    }
-    const durableMonitor = this.githubMonitorRow(input.monitor.id);
-    if (
-      !durableMonitor ||
-      durableMonitor.ownerId !== input.monitor.ownerId ||
-      durableMonitor.agentId !== input.monitor.agentId ||
-      durableMonitor.status !== "revoked" ||
-      durableMonitor.revision !== input.monitor.revision
-    ) {
-      this.fail("PORT_CONFLICT", `GitHub monitor ${input.monitor.id} durable revision changed`);
-    }
-    const existing = this.githubHistoryRow(input.monitor.id);
-    if (
-      existing &&
-      (existing.policy !== input.policy || existing.monitorRevision !== input.monitor.revision)
-    ) {
-      this.fail("PORT_CONFLICT", `GitHub monitor ${input.monitor.id} history policy is immutable`);
-    }
-    if (existing?.status === "completed") {
-      return Object.freeze({
-        operation: this.publicGitHubHistoryOperation(existing),
-        pendingPayloadFiles: Object.freeze([]),
-      });
-    }
-
-    const attempt = (existing?.attemptCount ?? 0) + 1;
-    this.database
-      .prepare(
-        `INSERT INTO github_history_policy_operations (
-          monitor_id, owner_id, agent_id, monitor_revision, policy, status, attempt_count,
-          requested_by, requested_at, updated_at, completed_at, last_error_code,
-          pending_payload_files_json, monitor_json
-        ) VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, NULL, NULL, '[]', ?)
-        ON CONFLICT(monitor_id) DO UPDATE SET status = 'running',
-          attempt_count = excluded.attempt_count, updated_at = excluded.updated_at,
-          last_error_code = NULL`,
-      )
-      .run(
-        input.monitor.id,
-        input.monitor.ownerId,
-        input.monitor.agentId,
-        input.monitor.revision,
-        input.policy,
-        attempt,
-        input.requestedBy,
-        existing?.requestedAt ?? input.occurredAt,
-        input.occurredAt,
-        JSON.stringify(input.monitor),
-      );
-
-    const oldPending = existing ? (JSON.parse(existing.pendingPayloadFilesJson) as string[]) : [];
-    if (oldPending.length > 0) {
-      this.database
-        .prepare(
-          `UPDATE github_history_policy_operations SET status = 'retry_wait',
-            last_error_code = 'payload_files_pending', pending_payload_files_json = ?, updated_at = ?
-          WHERE monitor_id = ?`,
-        )
-        .run(JSON.stringify(oldPending), input.occurredAt, input.monitor.id);
-      return Object.freeze({
-        operation: this.readGitHubHistoryOperation(
-          input.monitor.id,
-        ) as GitHubMonitorHistoryPolicyOperation,
-        pendingPayloadFiles: Object.freeze(oldPending),
-      });
-    }
-
-    try {
-      const transaction = this.database.transaction(() =>
-        input.policy === "delete" ? this.deleteGitHubMonitorHistory(input.monitor) : [],
-      );
-      const pendingPayloadFiles = transaction.immediate();
-      const status = pendingPayloadFiles.length > 0 ? "retry_wait" : "completed";
-      this.database
-        .prepare(
-          `UPDATE github_history_policy_operations SET status = ?, updated_at = ?, completed_at = ?,
-            last_error_code = ?, pending_payload_files_json = ? WHERE monitor_id = ?`,
-        )
-        .run(
-          status,
-          input.occurredAt,
-          status === "completed" ? input.occurredAt : null,
-          status === "completed" ? null : "payload_files_pending",
-          JSON.stringify(pendingPayloadFiles),
-          input.monitor.id,
-        );
-      return Object.freeze({
-        operation: this.readGitHubHistoryOperation(
-          input.monitor.id,
-        ) as GitHubMonitorHistoryPolicyOperation,
-        pendingPayloadFiles: Object.freeze([...pendingPayloadFiles]),
-      });
-    } catch (error) {
-      this.database
-        .prepare(
-          `UPDATE github_history_policy_operations SET status = 'retry_wait', updated_at = ?,
-            last_error_code = 'history_apply_failed' WHERE monitor_id = ?`,
-        )
-        .run(input.occurredAt, input.monitor.id);
-      throw error;
-    }
-  }
-
-  private finalizeGitHubHistoryPolicy(input: {
-    monitorId: JobId;
-    occurredAt: string;
-  }): GitHubMonitorHistoryPolicyOperation {
-    if (!this.githubHistoryRow(input.monitorId)) {
-      this.fail("PORT_NOT_FOUND", `GitHub history operation ${input.monitorId} not found`);
-    }
-    this.database
-      .prepare(
-        `UPDATE github_history_policy_operations SET status = 'completed', updated_at = ?,
-          completed_at = ?, last_error_code = NULL, pending_payload_files_json = '[]'
-        WHERE monitor_id = ?`,
-      )
-      .run(input.occurredAt, input.occurredAt, input.monitorId);
-    return this.readGitHubHistoryOperation(input.monitorId) as GitHubMonitorHistoryPolicyOperation;
-  }
-
-  private retryGitHubHistoryPolicy(input: {
-    monitorId: JobId;
-    occurredAt: string;
-  }): SqliteGitHubHistoryApplyResult {
-    const row = this.githubHistoryRow(input.monitorId);
-    if (!row) this.fail("PORT_NOT_FOUND", `GitHub history operation ${input.monitorId} not found`);
-    if (row.status === "completed") {
-      return Object.freeze({
-        operation: this.publicGitHubHistoryOperation(row),
-        pendingPayloadFiles: Object.freeze([]),
-      });
-    }
-    return this.applyGitHubHistoryPolicy({
-      monitor: JSON.parse(row.monitorJson) as GitHubRepositoryMonitor,
-      policy: row.policy,
-      requestedBy: row.requestedBy,
-      occurredAt: input.occurredAt,
-    });
-  }
-
-  private failGitHubHistoryPolicy(input: {
-    monitorId: JobId;
-    occurredAt: string;
-    errorCode: string;
-  }): GitHubMonitorHistoryPolicyOperation {
-    if (!this.githubHistoryRow(input.monitorId)) {
-      this.fail("PORT_NOT_FOUND", `GitHub history operation ${input.monitorId} not found`);
-    }
-    this.database
-      .prepare(
-        `UPDATE github_history_policy_operations SET status = 'retry_wait', updated_at = ?,
-          completed_at = NULL, last_error_code = ? WHERE monitor_id = ?`,
-      )
-      .run(input.occurredAt, input.errorCode, input.monitorId);
-    return this.readGitHubHistoryOperation(input.monitorId) as GitHubMonitorHistoryPolicyOperation;
-  }
-
-  private deleteGitHubMonitorHistory(monitor: GitHubRepositoryMonitor): readonly string[] {
-    const job = this.database
-      .prepare("SELECT definition_ref AS definitionRef FROM scheduled_jobs WHERE id = ?")
-      .get(monitor.id) as { definitionRef: string } | undefined;
-    const runIds = this.sqlValues(
-      "SELECT run_id AS value FROM job_occurrences WHERE job_id = ? AND run_id IS NOT NULL",
-      [monitor.id],
-    );
-    const triggerIds =
-      runIds.length === 0
-        ? []
-        : this.sqlValues(
-            `SELECT trigger_id AS value FROM runs WHERE id IN (${placeholders(runIds)})`,
-            runIds,
-          );
-    const payloadRefs: string[] = job ? [job.definitionRef] : [];
-    payloadRefs.push(
-      ...this.sqlValues(
-        "SELECT payload_ref AS value FROM github_webhook_receipts WHERE repository_monitor_id = ?",
-        [monitor.id],
-      ),
-    );
-    if (triggerIds.length > 0) {
-      payloadRefs.push(
-        ...this.sqlValues(
-          `SELECT payload_ref AS value FROM triggers WHERE id IN (${placeholders(triggerIds)})`,
-          triggerIds,
-        ),
-      );
-    }
-    if (runIds.length > 0) {
-      for (const [table, column] of [
-        ["run_checkpoints", "checkpoint_ref"],
-        ["run_coordination_checkpoints", "context_ref"],
-        ["run_coordination_checkpoints", "final_answer_ref"],
-        ["run_coordination_worker_results", "result_ref"],
-        ["run_payload_artifacts", "payload_ref"],
-        ["approval_requests", "intent_ref"],
-        ["trace_events", "payload_ref"],
-        ["attention_decisions", "decision_ref"],
-        ["inbox_deliveries", "result_ref"],
-      ] as const) {
-        payloadRefs.push(
-          ...this.sqlValues(
-            `SELECT ${quoteIdentifier(column)} AS value FROM ${quoteIdentifier(table)}
-            WHERE run_id IN (${placeholders(runIds)})
-              AND ${quoteIdentifier(column)} IS NOT NULL`,
-            runIds,
-          ),
-        );
-      }
-      const checkpointIds = this.sqlValues(
-        `SELECT DISTINCT checkpoint_job_id AS value FROM thread_checkpoint_sources
-        WHERE source_ref IN (${placeholders(runIds)})`,
-        runIds,
-      );
-      if (checkpointIds.length > 0) {
-        payloadRefs.push(
-          ...this.sqlValues(
-            `SELECT summary_ref AS value FROM thread_checkpoint_jobs
-            WHERE id IN (${placeholders(checkpointIds)}) AND summary_ref IS NOT NULL`,
-            checkpointIds,
-          ),
-          ...this.sqlValues(
-            `SELECT content_ref AS value FROM thread_summaries WHERE generation_id IN
-            (SELECT id FROM memory_generations WHERE checkpoint_job_id IN (${placeholders(checkpointIds)}))`,
-            checkpointIds,
-          ),
-          ...this.sqlValues(
-            `SELECT content_ref AS value FROM thread_derivative_candidates WHERE generation_id IN
-            (SELECT id FROM memory_generations WHERE checkpoint_job_id IN (${placeholders(checkpointIds)}))
-            AND content_ref IS NOT NULL`,
-            checkpointIds,
-          ),
-        );
-        this.database
-          .prepare(
-            `DELETE FROM thread_checkpoint_jobs WHERE id IN (${placeholders(checkpointIds)})`,
-          )
-          .run(...checkpointIds);
-      }
-      this.database
-        .prepare(
-          `UPDATE memory_provenance SET source_deleted = 1
-          WHERE source_id IN (${placeholders(runIds)})`,
-        )
-        .run(...runIds);
-      payloadRefs.push(
-        ...this.sqlValues(
-          `SELECT arguments_ref AS value FROM device_actions WHERE run_id IN (${placeholders(runIds)})
-          UNION SELECT result_ref AS value FROM device_actions
-          WHERE run_id IN (${placeholders(runIds)}) AND result_ref IS NOT NULL`,
-          [...runIds, ...runIds],
-        ),
-      );
-      this.database
-        .prepare(`DELETE FROM device_actions WHERE run_id IN (${placeholders(runIds)})`)
-        .run(...runIds);
-    }
-
-    this.database
-      .prepare("DELETE FROM github_webhook_receipts WHERE repository_monitor_id = ?")
-      .run(monitor.id);
-    this.database.prepare("DELETE FROM github_coverage_gaps WHERE monitor_id = ?").run(monitor.id);
-    this.database.prepare("DELETE FROM scheduled_jobs WHERE id = ?").run(monitor.id);
-    if (runIds.length > 0) {
-      this.database
-        .prepare(`DELETE FROM runs WHERE id IN (${placeholders(runIds)})`)
-        .run(...runIds);
-    }
-    if (triggerIds.length > 0) {
-      this.database
-        .prepare(`DELETE FROM triggers WHERE id IN (${placeholders(triggerIds)})`)
-        .run(...triggerIds);
-    }
-    for (const ref of [monitor.id, ...runIds]) {
-      const escaped = ref.replaceAll("%", "\\%").replaceAll("_", "\\_");
-      this.database
-        .prepare("DELETE FROM product_state_records WHERE key = ? OR key LIKE ? ESCAPE '\\'")
-        .run(ref, `${escaped}:%`);
-      this.database
-        .prepare("DELETE FROM command_results WHERE state_key = ? OR state_key LIKE ? ESCAPE '\\'")
-        .run(ref, `${escaped}:%`);
-    }
-    const uniqueRefs = [...new Set(payloadRefs)];
-    if (uniqueRefs.length > 0) {
-      this.database
-        .prepare(`DELETE FROM reliable_events WHERE payload_ref IN (${placeholders(uniqueRefs)})`)
-        .run(...uniqueRefs);
-    }
-    const files: string[] = [];
-    for (const ref of uniqueRefs) {
-      if (this.isPayloadReferenced(ref)) continue;
-      const payload = this.database
-        .prepare(
-          `SELECT storage_kind AS storageKind, ciphertext_path AS ciphertextPath
-          FROM payloads WHERE ref = ? AND owner_id = ? AND agent_id = ?`,
-        )
-        .get(ref, monitor.ownerId, monitor.agentId) as
-        | { storageKind: string; ciphertextPath: string | null }
-        | undefined;
-      if (!payload) continue;
-      this.database.prepare("DELETE FROM payloads WHERE ref = ?").run(ref);
-      if (payload.storageKind === "ciphertext_file" && payload.ciphertextPath) {
-        files.push(payload.ciphertextPath);
-      }
-    }
-    return Object.freeze([...new Set(files)]);
-  }
-
-  private sqlValues(sql: string, parameters: readonly unknown[]): string[] {
-    return (this.database.prepare(sql).all(...parameters) as Array<{ value: string }>).map(
-      ({ value }) => value,
-    );
-  }
-
-  private isPayloadReferenced(ref: string): boolean {
-    const tables = this.database
-      .prepare(
-        "SELECT name FROM pragma_table_list WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
-      )
-      .all() as Array<{ name: string }>;
-    for (const { name } of tables) {
-      const foreignKeys = this.database
-        .prepare(`PRAGMA foreign_key_list(${quoteIdentifier(name)})`)
-        .all() as Array<{ table: string; from: string; to: string }>;
-      for (const foreignKey of foreignKeys) {
-        if (foreignKey.table !== "payloads" || foreignKey.to !== "ref") continue;
-        const count = Number(
-          this.database
-            .prepare(
-              `SELECT COUNT(*) FROM ${quoteIdentifier(name)}
-              WHERE ${quoteIdentifier(foreignKey.from)} = ?`,
-            )
-            .pluck()
-            .get(ref),
-        );
-        if (count > 0) return true;
-      }
-    }
-    return false;
   }
 
   private occurrenceSelect(): string {

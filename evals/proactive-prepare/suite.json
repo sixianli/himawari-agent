@@ -1,0 +1,27 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "主动：先把不用点头的部分做完再开口，要点头的停在最后一步",
+  "features": ["proactive"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/proactive-prepare-eval/dataset.json",
+      "list": "cases",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "scripts/evals/proactive-prepare-live.eval.ts",
+    "apps/agent-service/src/production-inbox-delivery.ts"
+  ],
+  "prompts": ["chat.identity", "inbox.", "tools.offer-options", "tools.tell-owner"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/proactive-prepare-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 1
+  },
+  "judges": ["scripts/evals/proactive-prepare-live.eval.ts"]
+}

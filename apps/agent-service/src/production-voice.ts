@@ -4,6 +4,7 @@ import type {
   AuthorizationStorePort,
   ClockPort,
   GovernedApprovalRequest,
+  JudgmentPort,
   PayloadProtectorPort,
   PayloadStorePort,
   ProductConfiguration,
@@ -14,6 +15,7 @@ import type {
   VoiceCallStorePort,
   VoiceFrontHostPort,
 } from "@himawari-agent/application";
+import { VoiceTurnJudgment } from "@himawari-agent/application";
 import {
   type ThreadExecutionEventsSubscription,
   type ThreadGatewayCommand,
@@ -26,7 +28,6 @@ import {
   ModalVoiceHost,
   VOICE_FRONT_SOCKET_PATH,
   VoiceFrontLines,
-  VoiceTurnDecision,
 } from "@himawari-agent/platform-node";
 import {
   VOICE_FRONT_HANDS_OVER,
@@ -69,6 +70,7 @@ const CREDIT_CHECK_MS = 60_000;
 
 export interface ProductionVoiceOptions {
   readonly configuration: ProductConfiguration;
+  readonly judge?: JudgmentPort | undefined;
   readonly resolveSecret: (secretRef: string, secretVersion: string) => Promise<string>;
   readonly store: VoiceCallStorePort;
   readonly threads: ThreadRepositoryPort;
@@ -84,7 +86,6 @@ export interface ProductionVoiceOptions {
   readonly stillAllowed: ProductionVoiceCallsOptions["stillAllowed"];
   readonly onFailure: ProductionVoiceCallsOptions["onFailure"];
   readonly host?: VoiceFrontHostPort;
-  readonly fetch?: typeof globalThis.fetch;
 }
 
 export interface ProductionVoice {
@@ -100,8 +101,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
   const { configuration, threads, payloads, protector, clock, onFailure } = options;
   const voice = configuration.voiceCall;
   if (!voice) return null;
-  const judgeRoute = configuration.runPolicy?.ownerIntentCheck;
-  if (!judgeRoute) throw new Error("VOICE_CALL_JUDGE_REQUIRED");
+  if (!options.judge) throw new Error("VOICE_CALL_JUDGE_REQUIRED");
   const { ownerId, agentId } = configuration;
   const secret = (secretRef: string) => {
     const required = resolveConfiguredSecretRequirement(configuration, secretRef);
@@ -115,13 +115,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
       method: voice.host.method,
       credential: secret(voice.host.secretRef),
     });
-  const judgeKey = secret(judgeRoute.secretRef);
-  const judge = new VoiceTurnDecision({
-    model: judgeRoute.model,
-    waitMs: voice.judge.timeoutMs,
-    apiKey: async () => (await judgeKey()).trim(),
-    ...(options.fetch ? { fetch: options.fetch } : {}),
-  });
+  const judge = new VoiceTurnJudgment(options.judge);
   const lines = new VoiceFrontLines();
   const readText = async (contentRef: string) => {
     const payload = await payloads.get(contentRef);

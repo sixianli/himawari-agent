@@ -1,4 +1,4 @@
-import type { ServerResponse } from "node:http";
+import type { Socket } from "node:net";
 import { Readable } from "node:stream";
 import {
   type AgentGatewayPort,
@@ -43,6 +43,7 @@ import {
 } from "./device-browser-chrome.js";
 import { attachDeviceBrowserLive, type DeviceBrowserLiveOptions } from "./device-browser-live.js";
 import { type DeviceGatewayAuditFailure, DeviceGatewayError } from "./device-gateway.js";
+import type { DeviceProgramPort } from "./device-program.js";
 import { DevicePushError, type DevicePushPort } from "./device-push.js";
 import { DeviceSignatureError } from "./device-request-signature.js";
 import type { DeviceSignInService } from "./device-sign-in.js";
@@ -58,7 +59,6 @@ import type { SpeechSynthesisPort } from "./speech-synthesis.js";
 export const HTTP_GATEWAY_ERROR_CODES = Object.freeze({
   AUTHENTICATION_REQUIRED: "HTTP_GATEWAY_AUTHENTICATION_REQUIRED",
   BODY_INVALID: "HTTP_GATEWAY_BODY_INVALID",
-  CSRF_REJECTED: "HTTP_GATEWAY_CSRF_REJECTED",
   IDEMPOTENCY_MISMATCH: "HTTP_GATEWAY_IDEMPOTENCY_MISMATCH",
   METHOD_INVALID: "HTTP_GATEWAY_METHOD_INVALID",
   ORIGIN_REJECTED: "HTTP_GATEWAY_ORIGIN_REJECTED",
@@ -126,6 +126,7 @@ export interface HttpGatewayServerOptions {
       readonly usage: NonNullable<DeviceApiRouteOptions["voiceUsage"]>;
     };
     readonly browser?: DeviceApiRouteOptions["browser"];
+    readonly program?: DeviceProgramPort;
     readonly chatAttachments?: DeviceApiRouteOptions["chatAttachments"];
     readonly chatFiles?: DeviceApiRouteOptions["chatFiles"];
     readonly chatModels?: DeviceApiRouteOptions["chatModels"];
@@ -172,6 +173,7 @@ export interface HttpGatewayPayloadReadPort {
 const SSE_CONTENT_TYPE = "text/event-stream; charset=utf-8";
 const DEFAULT_BODY_LIMIT = 256 * 1024;
 const DEFAULT_HEARTBEAT_MILLISECONDS = 15_000;
+const CLOSING_MILLISECONDS = 2_000;
 const SLOW_REQUEST_MILLISECONDS = 2_000;
 const STREAM_PATH = /\/(?:execution-)?events$/;
 const UNMATCHED_ROUTE = "(no route)";
@@ -407,31 +409,33 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
     logger: false,
     trustProxy: false,
     forceCloseConnections: true,
+    return503OnClosing: false,
   });
   const handover = new AbortController();
-  const openStreams = new Set<ServerResponse>();
+  const openConnections = new Set<Socket>();
+  app.server.on("connection", (socket) => {
+    openConnections.add(socket);
+    socket.once("close", () => openConnections.delete(socket));
+  });
   app.addHook("onSend", async (_request, reply, payload) => {
-    const type = reply.getHeader("content-type");
-    if (typeof type === "string" && type.startsWith("text/event-stream")) {
-      const raw = reply.raw;
-      openStreams.add(raw);
-      raw.once("close", () => openStreams.delete(raw));
-    }
+    if (handover.signal.aborted) reply.header("connection", "close");
     return payload;
   });
   app.addHook("preClose", async () => {
+    app.server.close();
     handover.abort();
-    const ended = [...openStreams].map(
-      (raw) => new Promise<void>((resolve) => raw.once("close", () => resolve())),
+    const ended = [...openConnections].map(
+      (socket) => new Promise<void>((resolve) => socket.once("close", () => resolve())),
     );
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([
       Promise.all(ended),
       new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, heartbeatMilliseconds);
+        timer = setTimeout(resolve, CLOSING_MILLISECONDS);
       }),
     ]);
     if (timer) clearTimeout(timer);
+    for (const socket of openConnections) socket.destroy();
   });
 
   const onSlowRequest = options.onSlowRequest;
@@ -606,11 +610,18 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       ? new DeviceBrowserChromeTokens()
       : undefined;
     const { voice } = options.devices;
-    if (options.devices.openBrowserLive || options.devices.openBrowserChrome || voice)
+    if (
+      options.devices.openBrowserLive ||
+      options.devices.openBrowserChrome ||
+      options.devices.program ||
+      voice
+    )
       attachDeviceBrowserLive(app.server, {
         publicOrigin,
+        closing: handover.signal,
         devices: options.devices.service,
         ...(options.devices.openBrowserLive ? { open: options.devices.openBrowserLive } : {}),
+        ...(options.devices.program ? { program: options.devices.program } : {}),
         ...(options.devices.openBrowserChrome && chromeTokens
           ? { chrome: { tokens: chromeTokens, open: options.devices.openBrowserChrome } }
           : {}),
@@ -629,6 +640,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       ...(options.devices.holds ? { holds: options.devices.holds } : {}),
       ...(options.devices.vault ? { vault: options.devices.vault } : {}),
       ...(options.devices.browser ? { browser: options.devices.browser } : {}),
+      ...(options.devices.program ? { program: options.devices.program } : {}),
       ...(chromeTokens ? { chromeTokens } : {}),
       ...(options.devices.connections ? { connections: options.devices.connections } : {}),
       ...(options.devices.notifications ? { notifications: options.devices.notifications } : {}),

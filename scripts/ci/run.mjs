@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { generatedFilesVariable } from "@himawari-agent/testing/generated-files";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { build } from "./build.mjs";
 import { memberProjects, resolvePolicySource } from "./check-policy.mjs";
@@ -27,7 +28,7 @@ import {
 } from "./contracts.mjs";
 import { prepareCoverageComparison, retainComparisonEvidence } from "./coverage-comparison.mjs";
 import { coverageProjects, strategyDigest, validateCoveragePolicy } from "./coverage-model.mjs";
-import { execute, sumCounts, vitestCounts } from "./execute.mjs";
+import { execute, slowestCases, sumCounts, vitestCounts } from "./execute.mjs";
 import { startHostLoad } from "./host-load.mjs";
 import { isolatedEnvironment, verifyInstalledTools } from "./install-tools.mjs";
 import { signalTraceVariable } from "./kernel-evidence.mjs";
@@ -44,6 +45,7 @@ import { unhandledErrorsReporter } from "./vitest-exit-summary.mjs";
 export const passedThroughEnvironment = [
   "HIMAWARI_TEST_TEMP_ROOT",
   signalTraceVariable,
+  generatedFilesVariable,
   "GITHUB_ACTIONS",
   "GITHUB_EVENT_NAME",
   "GITHUB_EVENT_PATH",
@@ -153,6 +155,7 @@ export async function runCheck({
   const details = {
     commands: [],
     failures: [],
+    slowestCases: [],
     scope: hosted ? "hosted-policy-member" : "local-platform-evidence",
   };
   const files = [];
@@ -275,7 +278,11 @@ export async function runCheck({
         files.push({ path: filename, kind: "json" }, { path: junit, kind: "junit" });
         let counts;
         await reportedTestCommand(`vitest-${id}`, args, id, () => {
-          counts = vitestCounts(readJson(filename));
+          const report = readJson(filename);
+          counts = vitestCounts(report);
+          details.slowestCases.push(
+            ...slowestCases(report).map((slow) => ({ project: id, ...slow })),
+          );
           result.projects.push({ id, counts });
           result.counts = sumCounts(result.projects);
         });
@@ -590,6 +597,12 @@ export function failureLines(result, details) {
   ].map((line) => redactText(line));
 }
 
+export function slowestCaseLines(details) {
+  return (details?.slowestCases ?? []).map(({ project, milliseconds, file, title }) =>
+    redactText(`CI_TEST_SLOWEST ${project} ${milliseconds}ms ${file}::${title}`),
+  );
+}
+
 export async function main(argv = process.argv.slice(2)) {
   const args = parseArguments(argv, [
     "--check",
@@ -632,7 +645,8 @@ export async function main(argv = process.argv.slice(2)) {
   );
   const detailsPath = path.join(outputPath(args["--output"]), "details.json");
   const details = existsSync(detailsPath) ? readJson(detailsPath) : null;
-  for (const line of failureLines(result, details)) process.stdout.write(`${line}\n`);
+  for (const line of [...slowestCaseLines(details), ...failureLines(result, details)])
+    process.stdout.write(`${line}\n`);
   process.exitCode = result.exitCode;
   return result;
 }

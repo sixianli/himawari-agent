@@ -6,7 +6,6 @@ import {
   RunCoordinator,
   type RunExecutionLeaseClaim,
   RunHandoverPausedError,
-  RunStateCommitCoordinator,
   type RuntimeCancelReason,
   type RuntimeEvent,
   type RuntimeRequest,
@@ -35,6 +34,7 @@ import {
 } from "@himawari-agent/domain";
 import {
   createReferenceAdapterSet,
+  InMemoryRunLifecycle,
   IdempotentRuntimeToolPort,
   ManualClock,
   ScriptedAgentRuntime,
@@ -102,7 +102,7 @@ async function fixture(
     fencingToken: authorityRecord.fencingToken,
     consumerId: `coordinator-${suffix}`,
   }) satisfies RunExecutionLeaseClaim;
-  const runs = new RunStateCommitCoordinator(adapters.productState, clock);
+  const runs = new InMemoryRunLifecycle(adapters.productState, clock);
   await runs.admitRun({
     run,
     idempotencyKey: createIdempotencyKey(`admit-${suffix}`),

@@ -126,7 +126,7 @@ verified_at: "d983b739"
 
 | 决定 | 代码 | 测试 |
 | --- | --- | --- |
-| 1：交给主对话、补交、只认大脑回报 | `packages/application/src/services/voice-call.ts`、`packages/platform-node/src/voice-turn-decision.ts`、`apps/agent-service/src/production-voice-thread.ts` | `packages/application/test/voice-call.unit.test.ts`、`packages/platform-node/test/voice-call.replay.unit.test.ts`（回放 5 通真录音） |
+| 1：交给主对话、补交、只认大脑回报 | `packages/application/src/services/voice-call.ts`、`packages/application/src/services/voice-turn-answer.ts`、`apps/agent-service/src/production-voice-thread.ts` | `packages/application/test/voice-call.unit.test.ts`、`packages/platform-node/test/voice-call.replay.unit.test.ts`（回放 5 通真录音） |
 | 2：前台可换，模型和声音在配置里 | `packages/platform-node/src/amphion-voice-front.ts`、`packages/platform-node/src/modal-voice-host.ts`；配置 `voiceCall` 由 `packages/platform-node/src/strict-configuration.ts` 核对，值取自 `scripts/voice-front/front.json` | `packages/platform-node/test/modal-voice-host.unit.test.ts`、`packages/platform-node/test/startup-configuration.unit.test.ts` |
 | 3：说的话变成主对话里的文字，没说出口的不算 | `packages/application/src/services/call-speech.ts`、`packages/persistence-sqlite/src/sqlite-thread-operations.ts` | `test/integration/owner-messages-inbox.test.ts` |
 | 5：接通前就能说；挂断 2 分钟关显卡，3 分钟没人说话结束 | `packages/application/src/services/voice-call.ts`；关显卡的 2 分钟由 Modal 自己执行，写在 `scripts/voice-front/front.json` 的 `scaledownSeconds` | `test/integration/device-voice-call.test.ts` |

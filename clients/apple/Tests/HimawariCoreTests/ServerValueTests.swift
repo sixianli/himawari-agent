@@ -59,10 +59,10 @@ import Testing
     }
 
     @Test func aPairingWithANewDeviceStatusIsNeitherConnectedNorRemovedAndSurvivesStorage() throws {
-        let json = #"{"id":"dev_1","revision":1,"kind":"ipad","name":"x","releaseChannel":"enterprise","status":"suspended","pairingNumber":"123456"}"#
+        let json = #"{"id":"dev_1","revision":1,"kind":"ipad","name":"x","releaseChannel":"enterprise","status":"suspended"}"#
         let device = try decode(PairedDeviceInfo.self, json)
         #expect(device.status == .unrecognized)
-        let record = PairingRecord(origin: URL(string: "https://example.test")!, deviceId: device.id, status: device.status, pairingNumber: "123456")
+        let record = PairingRecord(origin: URL(string: "https://example.test")!, deviceId: device.id, status: device.status)
         let stored = try JSONDecoder().decode(PairingRecord.self, from: JSONEncoder().encode(record))
         #expect(stored.status == .unrecognized)
     }
@@ -111,28 +111,6 @@ import Testing
             return
         }
         #expect(later.phase == .unrecognized)
-    }
-
-    @Test func waitingForAnUnknownDeviceStatusStopsOnlyWhenTheServerClearlyRefuses() {
-        let refused = DeviceAPIError.server(status: 403, code: "DEVICE_SUSPENDED")
-        #expect(ConfirmationWait.givesUp(waitingAs: .unrecognized, after: refused))
-        #expect(!ConfirmationWait.givesUp(waitingAs: .unrecognized, after: DeviceAPIError.server(status: 403, code: "DEVICE_PENDING")))
-        #expect(!ConfirmationWait.givesUp(waitingAs: .unrecognized, after: DeviceAPIError.server(status: 503, code: nil)))
-        #expect(!ConfirmationWait.givesUp(waitingAs: .unrecognized, after: DeviceAPIError.server(status: 429, code: nil)))
-        #expect(!ConfirmationWait.givesUp(waitingAs: .unrecognized, after: URLError(.timedOut)))
-        #expect(!ConfirmationWait.givesUp(waitingAs: .pending, after: refused))
-        #expect(!ConfirmationWait.givesUp(waitingAs: .unrecognized, after: DeviceAPIError.server(status: 408, code: nil)))
-        #expect(!ConfirmationWait.givesUp(waitingAs: .unrecognized, after: DeviceAPIError.server(status: 401, code: "DEVICE_SIGNATURE_INVALID")))
-        #expect(!ConfirmationWait.givesUp(waitingAs: .unrecognized, after: DeviceAPIError.server(status: 404, code: "NOT_FOUND")))
-        #expect(!ConfirmationWait.givesUp(waitingAs: .unrecognized, after: DeviceAPIError.server(status: 403, code: nil)))
-    }
-
-    @Test func recheckingAnUnknownStateOnlyLeavesThePageOnAClearAnswer() {
-        #expect(UnknownStateRecheck.outcome(of: nil) == .connected)
-        #expect(UnknownStateRecheck.outcome(of: DeviceAPIError.server(status: 403, code: "DEVICE_REVOKED")) == .removed)
-        #expect(UnknownStateRecheck.outcome(of: DeviceAPIError.server(status: 403, code: "DEVICE_PENDING")) == .waiting)
-        #expect(UnknownStateRecheck.outcome(of: DeviceAPIError.server(status: 403, code: "DEVICE_SUSPENDED")) == .stillUnknown)
-        #expect(UnknownStateRecheck.outcome(of: URLError(.timedOut)) == .stillUnknown)
     }
 
     @Test func eachNewValueIsReportedOnceAndKnownValuesNeverAre() throws {

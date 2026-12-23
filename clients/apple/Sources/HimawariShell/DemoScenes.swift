@@ -37,6 +37,7 @@ enum DemoScene: String, CaseIterable {
     case chatLiveLong = "next-17-chat-live-long"
     case chatLiveTokens = "next-17-chat-live-tokens"
     case chatArrivals = "next-17-chat-arrivals"
+    case chatRounds = "motion-chat-rounds"
     case chatFruits = "next-17-chat-fruits"
     case chatLongAnswer = "next-17-chat-long-answer"
     case chatFileChanges = "next-18-chat-file-changes"
@@ -44,6 +45,7 @@ enum DemoScene: String, CaseIterable {
     case chatAttachmentsFour = "next-18-chat-attachments-4"
     case chatAttachmentsTen = "next-18-chat-attachments-10"
     case chatHeldFile = "next-19-chat-held-file"
+    case chatBookingCard = "next-20-chat-booking-card"
     case chatFileNote = "next-20-chat-file-note"
     case chatHandOverLive = "next-20-chat-hand-over-live"
     case chatHandOverStepMoves = "next-20-chat-hand-over-step-moves"
@@ -58,6 +60,17 @@ enum DemoScene: String, CaseIterable {
     case herTimerCondition = "next-9-timer-condition"
     case herTimersConditionDone = "next-9-timers-condition-done"
     case herNoTimers = "next-9-her-no-timers"
+    case herMailbox = "next-20-mailbox"
+    case herMailboxOff = "next-20-mailbox-off"
+    case herMailboxReceived = "next-20-mailbox-received"
+    case herMailboxEmpty = "next-20-mailbox-received-empty"
+    case herMailboxForwarded = "next-20-mailbox-forwarded"
+    case herMailboxStranger = "next-20-mailbox-stranger"
+    case herMailboxSent = "next-20-mailbox-sent"
+    case herMailboxLetterSent = "next-20-mailbox-letter-sent"
+    case herMailboxSignature = "next-20-mailbox-signature"
+    case herMailboxReceiveOnly = "next-20-mailbox-receive-only"
+    case herNoMailbox = "next-20-her-no-mailbox"
     case herName = "next-10-her-name"
     case herModel = "next-10-her-model"
     case herAppearance = "next-14-her-appearance"
@@ -185,6 +198,12 @@ enum DemoScene: String, CaseIterable {
     case listenCalling = "23-listen-4"
     case listenAsking = "23-listen-5"
     case listenStopped = "23-listen-6"
+    case browserOpening = "next-21-browser-opening"
+    case browserUnanswered = "next-21-browser-unanswered"
+    case browserRefused = "next-21-browser-refused"
+    case browserSlider = "next-21-browser-slider"
+    case chatOnYourMac = "next-22-chat-on-your-mac"
+    case chatOrdinaryStep = "next-22-chat-ordinary-step"
     case handoverTyping = "19-senses-6-share-sheet"
     case handoverTooMany = "19-senses-6b-share-too-many"
     case handoverQueued = "19-senses-6c-share-queued"
@@ -192,12 +211,15 @@ enum DemoScene: String, CaseIterable {
     case handoverRemoved = "19-senses-6e-share-removed"
     case handoverUnpaired = "19-senses-6f-share-unpaired"
     case handoverAppLanguage = "19-senses-6g-share-app-language"
+    case handoverSaidBefore = "19-senses-6h-share-said-before"
+    case handoverFirstTimeOnASite = "19-senses-6i-share-first-time-on-a-site"
     case safariGuide = "22-gaps-1-safari-guide"
     case safariOn = "22-gaps-1b-safari-on"
     case shareEntry = "19-senses-share-entry"
     case motionShimmer = "motion-shimmer"
     case motionSheet = "motion-sheet"
     case motionScroll = "motion-scroll-under-glass"
+    case motionBrowserOpening = "motion-browser-opening"
 
     static let argument = "-HimawariDemoScene"
     static let demoHost = "himawari.example.com"
@@ -290,6 +312,8 @@ struct DemoSceneView: View {
             DemoLiveChat(turns: 60, answer: DemoChatFixtures.tokenAnswer, characters: DemoChatFixtures.tokenCharacters, interval: DemoChatFixtures.tokenInterval, finishesLikeTheServer: true, layoutTakes: DemoChatFixtures.tokenLayoutOnASlowerPhone)
         case .chatArrivals:
             DemoArrivingChat()
+        case .chatRounds:
+            DemoRoundsChat()
         case .chatFruits:
             chat(DemoChatFixtures.fruitList())
         case .chatLongAnswer:
@@ -304,6 +328,8 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.attachments(photos: 8))
         case .chatHeldFile:
             DemoHeldFileChat()
+        case .chatBookingCard:
+            DemoBookingChat()
         case .chatFileNote:
             DemoFileNoteChat()
         case .chatHandOverLive:
@@ -321,6 +347,10 @@ struct DemoSceneView: View {
         case .chatWritingFile:
             chat(DemoChatFixtures.writingFile())
                 .environment(\.chatStopRun, { _, _ in })
+        case .chatOnYourMac:
+            chat(DemoChatFixtures.bookingOnYourMac())
+        case .chatOrdinaryStep:
+            chat(DemoChatFixtures.ordinaryStep())
         case .chatAnsweringOffline:
             chat(DemoChatFixtures.answeringOffline())
         case .chatResultUnconfirmed:
@@ -452,6 +482,14 @@ struct DemoSceneView: View {
             SignInView(model: .demo(.signedOut(nil), host: DemoScene.demoHost), path: [], serverOpen: true, quietAttempt: false)
         case .signInNoPasskey:
             SignInView(model: .demo(.signedOut(.noPasskeyHere), host: DemoScene.demoHost), path: [], quietAttempt: false)
+        case .browserOpening, .motionBrowserOpening:
+            BrowserSightDemo.view(.opening)
+        case .browserUnanswered:
+            BrowserSightDemo.view(.unanswered)
+        case .browserRefused:
+            BrowserSightDemo.view(.refused)
+        case .browserSlider:
+            BrowserSliderDemo.view()
         case .handoverTyping:
             HandoverDemo.sheet(.typing)
         case .handoverTooMany:
@@ -466,6 +504,10 @@ struct DemoSceneView: View {
             HandoverDemo.sheet(.unpaired)
         case .handoverAppLanguage:
             HandoverDemo.sheet(.appLanguage)
+        case .handoverSaidBefore:
+            HandoverDemo.sheet(.saidBefore)
+        case .handoverFirstTimeOnASite:
+            HandoverDemo.sheet(.firstTimeOnASite)
         case .safariGuide:
             HandoverDemo.entry(.safariGuide)
         case .safariOn:
@@ -500,7 +542,7 @@ struct DemoSceneView: View {
             DemoPerceptionDeletionHost(segment: .episodes, episode: "episode:00000000000000000000000000000002")
         case .listenIntro, .listenIntroDenied, .listenEnroll, .listenLive, .listenInterrupted, .listenCalling, .listenAsking, .listenStopped:
             ListenDemoScene(scene: scene)
-        case .memory, .memoryDetail, .memoryEdit, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperCacheClean, .herDeveloperMiss, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperEvals, .herDeveloperFeature, .herName, .herModel, .herFiles, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile:
+        case .memory, .memoryDetail, .memoryEdit, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herMailbox, .herMailboxOff, .herMailboxReceived, .herMailboxEmpty, .herMailboxForwarded, .herMailboxStranger, .herMailboxSent, .herMailboxLetterSent, .herMailboxSignature, .herMailboxReceiveOnly, .herNoMailbox, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperCacheClean, .herDeveloperMiss, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperEvals, .herDeveloperFeature, .herName, .herModel, .herFiles, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile:
             EmptyView()
         }
     }
@@ -580,6 +622,18 @@ struct DemoHeldFileChat: View {
     }
 }
 
+struct DemoBookingChat: View {
+    @State private var actions = DeviceActionsModel.demoBooking()
+
+    var body: some View {
+        ChatView(store: .demo(DemoChatFixtures.booking()), threadId: DemoChatFixtures.osakaThreadId)
+            .environment(\.chatApprovalCard, { [actions] runId, openList in
+                AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
+            })
+            .environment(\.chatApprovalRuns, Set(actions.pending.map(\.intent.runId)))
+    }
+}
+
 struct DemoLiveChat: View {
     @State private var store: ChatStore
 
@@ -595,6 +649,15 @@ struct DemoLiveChat: View {
 
     var body: some View {
         ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId)
+    }
+}
+
+struct DemoRoundsChat: View {
+    @State private var store = ChatStore.demo(DemoChatFixtures.scrollLoad(.realistic, turns: 60))
+
+    var body: some View {
+        ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId)
+            .task { await DemoChatFixtures.rounds(store) }
     }
 }
 

@@ -518,4 +518,12 @@ describe("[ICON-1] the icon names the model is told are the names the server acc
       "due 写这件事自己的时间（截止的事写截止时间）",
     );
   });
+
+  it("[ADR-0341] explains every created_by value of condition_task_create in its own description", () => {
+    const text = catalog.TOOL_CREATE_CONDITION_TASK.text;
+    expect(text).not.toContain("意思和 scheduled_task_create 一样");
+    expect(text).toContain("owner 是用户亲口说的");
+    expect(text).toContain("agreed 是你提议过、用户同意了的");
+    expect(text).toContain("self 是你自己想到、用户没开口要的");
+  });
 });

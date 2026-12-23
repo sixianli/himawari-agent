@@ -1142,14 +1142,6 @@ export class SqliteGovernedDeletionAdapter {
         "SELECT summary_ref FROM thread_checkpoint_jobs WHERE thread_id = ? AND summary_ref IS NOT NULL",
         [threadId],
       ),
-      ...this.#values(database, "SELECT content_ref FROM thread_summaries WHERE thread_id = ?", [
-        threadId,
-      ]),
-      ...this.#values(
-        database,
-        "SELECT content_ref FROM thread_derivative_candidates WHERE generation_id IN (SELECT id FROM memory_generations WHERE thread_id = ?) AND content_ref IS NOT NULL",
-        [threadId],
-      ),
       ...this.#values(
         database,
         "SELECT output_ref FROM memory_generations WHERE thread_id = ? AND output_ref IS NOT NULL",

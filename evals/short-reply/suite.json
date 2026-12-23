@@ -1,0 +1,24 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "用户只回一句短话（“继续”“好”）：接的是上一条回答最后问的那件事，不翻出更早没做完的事",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    { "file": "test/fixtures/short-reply-eval/questions.json", "list": "questions", "id": "id" }
+  ],
+  "watch": [
+    "packages/runtime-pi/src/turn-material.ts",
+    "scripts/evals/short-reply-live.eval.ts",
+    "test/fixtures/short-reply-eval/**"
+  ],
+  "prompts": ["chat."],
+  "judges": ["scripts/evals/short-reply-score.mjs"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/short-reply-live.eval.ts",
+    "trials": 2,
+    "budgetUsd": 0.45
+  }
+}

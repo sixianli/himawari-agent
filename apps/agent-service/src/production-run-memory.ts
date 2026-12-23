@@ -29,6 +29,8 @@ import {
 import { isExternalContentSourceRef } from "./context-external-content.js";
 
 const FIRST_EMBEDDING_ATTEMPT_MS = 3_000;
+const AUTOMATIC_EMBEDDING_BUDGET_MS = 3_000;
+const AUTOMATIC_EMBEDDING_RUNS = 64;
 const EMBEDDING_ATTEMPT_TIMED_OUT = "EMBEDDING_ATTEMPT_TIMED_OUT";
 const EMBEDDING_INPUT_LIMIT = 16384;
 
@@ -127,6 +129,8 @@ export function createProductionRunMemory(options: {
   };
   const leaseLost = new WeakSet<object>();
   const skippedSearches = new WeakSet<object>();
+  const embeddedSearches = new WeakSet<object>();
+  const automaticEmbeddingMs = new Map<string, number>();
   const whileHeld = async <T>(step: Promise<T>): Promise<T> => {
     try {
       return await step;
@@ -301,10 +305,7 @@ export function createProductionRunMemory(options: {
           model: descriptor.model,
           modelVersion: descriptor.version,
           dataClassification: classification,
-          logicalSlot:
-            ordinal === 1
-              ? (context.embeddingSlot ?? "context-memory-search:v1")
-              : `${context.embeddingSlot ?? "context-memory-search:v1"}:attempt:${ordinal}`,
+          logicalSlot: embeddingSlot(context.embeddingSlot, request, ordinal),
           source: "embedding",
           ordinal,
           estimatedCostMicros: descriptor.estimatedCostMicros,
@@ -405,24 +406,50 @@ export function createProductionRunMemory(options: {
       throw error;
     }
   };
+  const embedWithinRunBudget = async (
+    search: object,
+    runId: string,
+    request: EmbeddingRequest,
+    send: Parameters<EmbeddingBoundary>[1],
+  ) => {
+    const spentMs = automaticEmbeddingMs.get(runId) ?? 0;
+    const startedAt = performance.now();
+    try {
+      if (spentMs >= AUTOMATIC_EMBEDDING_BUDGET_MS) throw new Error(EMBEDDING_ATTEMPT_TIMED_OUT);
+      const response = await embedOnce(request, send, 1, AUTOMATIC_EMBEDDING_BUDGET_MS - spentMs);
+      embeddedSearches.add(search);
+      return response;
+    } catch (error) {
+      if (timedOut(error) && !skippedSearches.has(search)) {
+        skippedSearches.add(search);
+        diagnose({
+          component: "agent-service",
+          event: "memory.embedding_skipped",
+          afterMs: String(AUTOMATIC_EMBEDDING_BUDGET_MS),
+        });
+      }
+      throw error;
+    } finally {
+      const total = (automaticEmbeddingMs.get(runId) ?? 0) + performance.now() - startedAt;
+      automaticEmbeddingMs.delete(runId);
+      automaticEmbeddingMs.set(runId, total);
+      for (const oldest of automaticEmbeddingMs.keys()) {
+        if (automaticEmbeddingMs.size <= AUTOMATIC_EMBEDDING_RUNS) break;
+        automaticEmbeddingMs.delete(oldest);
+      }
+    }
+  };
   options.projection.bindEmbeddingBoundary(
     async (request, send) => {
       if (projectionScope.getStore() || !scope.getStore()?.runId)
         return embedOnce(request, send, 1);
+      const search = scope.getStore();
+      if (search?.runId && (search.embeddingSlot === undefined || search.skipWhenSlow === true))
+        return embedWithinRunBudget(search, search.runId, request, send);
       try {
         return await embedOnce(request, send, 1, FIRST_EMBEDDING_ATTEMPT_MS);
       } catch (error) {
-        if (!(error instanceof Error) || error.message !== EMBEDDING_ATTEMPT_TIMED_OUT) throw error;
-        const search = scope.getStore();
-        if (search && (search.embeddingSlot === undefined || search.skipWhenSlow === true)) {
-          skippedSearches.add(search);
-          diagnose({
-            component: "agent-service",
-            event: "memory.embedding_skipped",
-            afterMs: String(FIRST_EMBEDDING_ATTEMPT_MS),
-          });
-          throw error;
-        }
+        if (!timedOut(error)) throw error;
         diagnose({
           component: "agent-service",
           event: "memory.embedding_retried",
@@ -472,17 +499,19 @@ export function createProductionRunMemory(options: {
           PORT_ERROR_CODES.NOT_AUTHORITATIVE,
           "MEMORY_QUERY_CLASSIFICATION_MISMATCH",
         );
+      if (request.runId) automaticEmbeddingMs.delete(request.runId);
       return scope.run(request, async () => {
         const found = await options.memory.search({
           ownerId: request.ownerId,
           agentId: request.agentId,
           queryRef: request.queryRef,
+          ...(request.queryText === undefined ? {} : { queryText: request.queryText }),
           policy: {
             limit: request.limit,
             allowedClassifications: modelVisibleClassifications(),
           },
         });
-        if (skippedSearches.has(request)) return [];
+        if (skippedSearches.has(request) && !embeddedSearches.has(request)) return [];
         return found.map(({ memory, score }) => ({
           id: memory.id,
           ownerId: memory.ownerId,
@@ -498,6 +527,16 @@ export function createProductionRunMemory(options: {
       });
     },
   };
+}
+
+function timedOut(error: unknown): boolean {
+  return error instanceof Error && error.message === EMBEDDING_ATTEMPT_TIMED_OUT;
+}
+
+function embeddingSlot(slot: string | undefined, request: EmbeddingRequest, ordinal: number) {
+  const part = createHash("sha256").update(JSON.stringify(request)).digest("hex").slice(0, 16);
+  const base = `${slot ?? "context-memory-search:v1"}:${part}`;
+  return ordinal === 1 ? base : `${base}:attempt:${ordinal}`;
 }
 
 function embeddingFailureCode(error: unknown) {

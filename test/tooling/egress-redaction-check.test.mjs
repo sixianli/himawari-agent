@@ -175,25 +175,6 @@ describe("external egress registration", () => {
     );
   });
 
-  it("follows a shared sender to every file that calls it", () => {
-    const root = fixture({
-      "packages/platform-node/src/decision-gateway.ts":
-        'export async function requestDecision(options, request) { return fetch(base + "/decisions"); }',
-      "packages/platform-node/src/voice-turn-decision.ts":
-        "await requestDecision(options, { body: JSON.stringify(turn) });",
-      "packages/platform-node/src/new-question.ts":
-        "await requestDecision(options, { body: redactForExternalText(turn) });",
-    });
-    const report = findEgressViolations(root).join("\n");
-    expect(report).toContain(
-      "packages/platform-node/src/voice-turn-decision.ts: 发往外部服务（AI Gateway decision request）前要先遮敏感值，缺少 redactForExternalText(…) 调用",
-    );
-    expect(report).toContain(
-      "packages/platform-node/src/new-question.ts: 出现了没有登记的外部出口（AI Gateway decision request）",
-    );
-    expect(report).not.toContain("decision-gateway.ts");
-  });
-
   it("names the masking call for every registered external service file", () => {
     for (const file of ALLOWED_EXTERNAL_EGRESS_FILES.keys())
       expect(REQUIRED_EXTERNAL_REDACTION_CALLS.get(file)?.length ?? 0).toBeGreaterThan(0);

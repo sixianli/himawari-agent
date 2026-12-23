@@ -89,9 +89,9 @@ describe("whole-file reads of files that grow", () => {
   });
 
   it("leaves tests and fixture checkers out of scope", () => {
-    expect(
-      inScope("scripts/delivery-mode/packet-template/maintenance/verify-migrate-fixtures.mjs"),
-    ).toBe(false);
+    expect(inScope("scripts/delivery-mode/packet-template/maintenance/verify-fixtures.mjs")).toBe(
+      false,
+    );
     expect(inScope("packages/persistence-sqlite/src/sqlite-recovery-point.ts")).toBe(true);
   });
 

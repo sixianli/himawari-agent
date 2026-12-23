@@ -2031,6 +2031,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       type: "runtime.failed",
       runId: request.runId,
       errorCode: "PI_RUNTIME_ERROR",
+      causeCode: "RUNTIME_PROJECTION_INVALID_USER_CONTENT",
       occurredAt: NOW,
     });
   });
@@ -2441,6 +2442,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       type: "runtime.failed",
       runId: request.runId,
       errorCode: "PI_UNKNOWN_EVENT_TYPE",
+      causeCode: "PI_UNKNOWN_EVENT_TYPE",
       occurredAt: NOW,
     });
   });
@@ -6043,7 +6045,9 @@ it.each([
   { offered: "one more tool", pinned: true, end: "runtime.completed" },
   { offered: "one more tool", pinned: false, end: "runtime.failed" },
   { offered: "no waiting tool", pinned: true, end: "runtime.failed" },
+  { offered: "another price list", pinned: true, end: "runtime.completed" },
   { offered: "another model", pinned: true, end: "runtime.failed" },
+  { offered: "another disclosure", pinned: true, end: "runtime.failed" },
 ])(
   "[ADR-0351] a round paused with its prompt pinned ($pinned) resumes on a release that offers $offered: $end",
   async ({ offered, pinned, end }) => {
@@ -6105,18 +6109,24 @@ it.each([
         const binding = await model.models.resolve(...asked);
         return {
           ...binding,
-          descriptor: { ...model.descriptor, version: "another" } as ModelDescriptor,
+          descriptor: {
+            ...model.descriptor,
+            ...(offered === "another model" ? { model: "another" } : {}),
+            ...(offered === "another price list" ? { version: "another", priority: 99 } : {}),
+            ...(offered === "another disclosure" ? { disclosure: "external_remote" } : {}),
+          } as ModelDescriptor,
         };
       },
     };
     const resumed = await collect(
-      create(offered === "another model" ? next : undefined).run({
+      create(offered.startsWith("another") ? next : undefined).run({
         ...input,
         continuationRef: paused.continuationRef,
       }),
     );
     expect(resumed.at(-1)?.type).toBe(end);
-    if (end === "runtime.failed") expect(resumed).toHaveLength(1);
+    if (end === "runtime.failed")
+      expect(resumed).toMatchObject([{ causeCode: "RUNTIME_CONTINUATION_BINDING_CHANGED" }]);
     expect(tools.execute).toHaveBeenCalledTimes(end === "runtime.completed" ? 1 : 0);
   },
 );
@@ -6278,11 +6288,15 @@ describe("[ADR-0369] rounds inside one run", () => {
     let now = Date.parse(NOW);
     const adapter = roundAdapter(model, tools, undefined, () => new Date(now).toISOString());
     const execute = tools.execute.getMockImplementation();
-    const idle: (number | undefined)[] = [];
+    const silences: { quiet: number; idle: number | undefined; running: number }[] = [];
+    const started = performance.now();
     tools.execute.mockImplementation(async (...args) => {
       now += 600_000;
+      const entered = performance.now();
       await new Promise((resolve) => setTimeout(resolve, 20));
-      idle.push(adapter.idleMs(request.runId));
+      const quiet = performance.now() - entered;
+      const idle = adapter.idleMs(request.runId);
+      silences.push({ quiet, idle, running: performance.now() - started });
       return execute?.(...args) as never;
     });
     await collect(
@@ -6297,8 +6311,48 @@ describe("[ADR-0369] rounds inside one run", () => {
       new Date(Date.parse(NOW) + 300_000).toISOString(),
       new Date(Date.parse(NOW) + 900_000).toISOString(),
     ]);
-    expect(idle.every((value) => value !== undefined && value >= 19 && value < 5_000)).toBe(true);
+    const [first, second] = silences;
+    if (!first || !second) throw new Error("both searches should have run");
+    expect(first.idle).toBeGreaterThanOrEqual(first.quiet);
+    expect(second.idle).toBeGreaterThanOrEqual(second.quiet);
+    expect(second.idle).toBeLessThan(second.running - first.quiet);
     expect(adapter.idleMs(request.runId)).toBeUndefined();
     expect(() => adapter.noteRound(request.runId, { modelContent: "太晚了" })).not.toThrow();
   });
+});
+
+it("[I-261223-xkg9] marks every tool call with the first call of the same reply", async () => {
+  const read = (id: string) => ({ name: "read", id, arguments: { path: `${id}.txt` } });
+  const model = await createFauxModelFixture("done", read("first"), [
+    [read("second"), read("third")],
+    [read("fourth")],
+  ]);
+  const tools = new RecordingRuntimeTools();
+  vi.spyOn(tools, "listAuthorized").mockResolvedValue([
+    {
+      definition: "builtin-coding" as const,
+      name: "read",
+      capabilityRef: "coding.read",
+      capabilityHandleRef: null,
+    },
+  ]);
+  const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
+    egress: testModelEgress(),
+    projection: new RecordingProjection(),
+    tools,
+    models: model.models,
+    cwd: process.cwd(),
+    now: () => NOW,
+    admission: async (scope) => allowAdmission(scope),
+    logicalSlot: (_request, ordinal) => `tool-batch:${ordinal}`,
+  });
+  const events = await collect(adapter.run({ ...request, modelRef: model.descriptor.ref }));
+  expect(events.at(-1)?.type).toBe("runtime.completed");
+  expect(tools.execute.mock.calls.map(([call]) => [call.toolCallId, call.toolBatchRef])).toEqual([
+    ["first", "first"],
+    ["second", "second"],
+    ["third", "second"],
+    ["fourth", "fourth"],
+  ]);
 });

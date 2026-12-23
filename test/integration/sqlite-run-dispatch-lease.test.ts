@@ -26,6 +26,7 @@ import {
   readSchemaIdentity,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterEach, describe, expect, it } from "vitest";
 import type {
   RunDispatchScope,
@@ -113,8 +114,12 @@ async function fixture(
   const root = await mkdtemp(path.join(tmpdir(), "himawari-run-dispatch-"));
   roots.push(root);
   const databasePath = path.join(root, "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, (await loadBundledMigrations()).slice(0, options.migrationLimit));
+  const database =
+    options.migrationLimit === undefined
+      ? await openMigratedDatabase(databasePath)
+      : openQualifiedDatabase(databasePath);
+  if (options.migrationLimit !== undefined)
+    applyMigrations(database, (await loadBundledMigrations()).slice(0, options.migrationLimit));
   await applyDispatchMigration(database);
 
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);

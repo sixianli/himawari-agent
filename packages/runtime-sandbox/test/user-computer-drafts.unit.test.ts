@@ -17,10 +17,12 @@ import {
 import {
   applyPendingChange,
   type DraftPaths,
+  draftNews,
   draftPaths,
   dropPendingChange,
   prepareDraftLayers,
   readPendingFile,
+  refreshDraft,
   settleDraft,
 } from "../src/user-computer/drafts.ts";
 
@@ -213,6 +215,7 @@ describe("草稿收进真文件", () => {
         sizeBytes: 7,
         conflict: true,
         pending: false,
+        newsId: expect.any(String),
       },
     ]);
     expect(await readFile(path.join(lower, "workspace/a.txt"), "utf8")).toBe("theirs\n");
@@ -353,7 +356,13 @@ describe("要同意的改动扣在草稿里", () => {
     expect(again).toEqual({ changes: [], truncated: false, pendingUntil: null });
 
     expect(
-      await dropPendingChange({ paths, scope: "workspace", path: "old.html", timeoutMs: 1000 }),
+      await dropPendingChange({
+        lower,
+        paths,
+        scope: "workspace",
+        path: "old.html",
+        timeoutMs: 1000,
+      }),
     ).toBe(true);
     expect(await readFile(path.join(lower, "workspace/old.html"), "utf8")).toBe("<p>pvz</p>");
     expect(await apply(lower, paths, "old.html")).toEqual({ outcome: "gone", sha256Current: null });
@@ -433,9 +442,9 @@ describe("要同意的改动扣在草稿里", () => {
   });
 
   it("路径带 .. 的请求被拒", async () => {
-    const { paths } = await layers();
+    const { lower, paths } = await layers();
     await expect(
-      dropPendingChange({ paths, scope: "workspace", path: "../.bashrc", timeoutMs: 1000 }),
+      dropPendingChange({ lower, paths, scope: "workspace", path: "../.bashrc", timeoutMs: 1000 }),
     ).rejects.toThrow("DRAFT_PATH_INVALID");
   });
 });
@@ -453,6 +462,209 @@ if (args[0] === "network" && args[1] === "inspect") {
 if (args[0] === "container" && args[1] === "inspect") process.exit(1);
 process.exit(0);
 `;
+
+async function twoRounds(files: Readonly<Record<string, string>>) {
+  const root = await mkdtemp(path.join(tmpdir(), "draft-rounds-"));
+  cleanups.push(root);
+  const lower = path.join(root, "home");
+  for (const [file, text] of Object.entries(files)) await put(lower, file, text);
+  await tick();
+  const round = async (key: string) => {
+    const paths: DraftPaths = {
+      root: path.join(root, "drafts", key),
+      upper: path.join(root, "drafts", key, "upper"),
+      work: path.join(root, "drafts", key, "work"),
+      view: path.join(root, "views", key),
+      state: path.join(root, "drafts", key, "state.json"),
+    };
+    await prepareDraftLayers(paths, "2026-12-23T00:00:00.000Z");
+    for (const [file, text] of Object.entries(files)) await put(paths.view, file, text);
+    let calls = 0;
+    return {
+      paths,
+      write: async (file: string, text: string) => {
+        await put(paths.view, file, text);
+        await put(paths.upper, file, text);
+      },
+      seen: (file: string) => readFile(path.join(paths.view, file), "utf8").catch(() => null),
+      refresh: (heard: readonly string[] = [], othersRunning = false) =>
+        refreshDraft({ lower, paths, timeoutMs: 5_000, othersRunning, heard }),
+      news: (heard: readonly string[] = [], othersRunning = false) =>
+        draftNews({ paths, othersRunning, report: REPORT, heard }),
+      settle: (extra: Partial<Parameters<typeof settleDraft>[0]> = {}) =>
+        settleDraft({ lower, paths, settleId: `call-${calls++}`, report: REPORT, ...extra }),
+    };
+  };
+  const [mine, theirs] = [await round("mine"), await round("theirs")];
+  await tick();
+  const real = (file: string) => readFile(path.join(lower, file), "utf8").catch(() => null);
+  return { lower, mine, theirs, real };
+}
+
+const conflicts = (settled: Awaited<ReturnType<typeof settleDraft>>) =>
+  settled.changes.filter((change) => change.conflict).map((change) => change.path);
+
+describe("[I-261223-xkg9] 两轮同时改同一个文件，没存上就绝不当成存上了", () => {
+  const PLAN = "workspace/plan.md";
+
+  it("没存上的那份另放一份，草稿换成最新内容；在最新内容上再改一次就存得进去，再撞上仍然每次都报", async () => {
+    const { mine, theirs, real } = await twoRounds({ [PLAN]: "start\n" });
+    await theirs.write(PLAN, "theirs 1\n");
+    await theirs.settle();
+    await mine.write(PLAN, "mine 1\n");
+    const refused = await mine.settle();
+    expect(conflicts(refused)).toEqual(["plan.md"]);
+    expect(await real(PLAN)).toBe("theirs 1\n");
+    expect(await mine.seen(PLAN)).toBe("theirs 1\n");
+    expect(await mine.seen(".himawari-unsaved/workspace/plan.md")).toBe("mine 1\n");
+
+    await mine.write(PLAN, "mine 2, still blind\n");
+    const again = await mine.settle();
+    expect(conflicts(again)).toEqual(["plan.md"]);
+    expect(await real(PLAN)).toBe("theirs 1\n");
+
+    await mine.refresh([again.changes[0]?.newsId ?? ""]);
+    await mine.write(PLAN, "theirs 1\nmine 3\n");
+    expect(conflicts(await mine.settle())).toEqual([]);
+    expect(await real(PLAN)).toBe("theirs 1\nmine 3\n");
+  });
+
+  it("两轮同一时刻存同一个文件：只有一份存进去，另一份报没存上", async () => {
+    for (let time = 0; time < 20; time++) {
+      const { mine, theirs, real } = await twoRounds({ [PLAN]: "start\n" });
+      await mine.write(PLAN, "mine\n");
+      await theirs.write(PLAN, "theirs\n");
+      const [a, b] = await Promise.all([mine.settle(), theirs.settle()]);
+      expect([...conflicts(a), ...conflicts(b)]).toEqual(["plan.md"]);
+      expect(await real(PLAN)).toBe(conflicts(a).length === 0 ? "mine\n" : "theirs\n");
+    }
+  });
+
+  it("大到不算指纹的文件，这一轮存过以后别的轮又改了，也不覆盖", async () => {
+    const big = "workspace/big.csv";
+    const { mine, theirs, real } = await twoRounds({ [big]: "start, long enough\n" });
+    const report = { ...REPORT, hashLimitBytes: 4 };
+    await mine.write(big, "mine 1, long enough\n");
+    expect(conflicts(await mine.settle({ report }))).toEqual([]);
+    await theirs.refresh();
+    await theirs.refresh((await theirs.news()).latest.map(({ id }) => id));
+    await theirs.write(big, "theirs, long enough\n");
+    expect(conflicts(await theirs.settle({ report }))).toEqual([]);
+    await mine.write(big, "mine 2, long enough\n");
+    expect(conflicts(await mine.settle({ report }))).toEqual(["big.csv"]);
+    expect(await real(big)).toBe("theirs, long enough\n");
+  });
+
+  it("工作目录外、跳过的目录里、超出上限的，没存上也都报出来", async () => {
+    const files = [
+      ".config/tool.ini",
+      "workspace/node_modules/tool.js",
+      "workspace/a.md",
+      "workspace/b.md",
+    ];
+    const { mine, theirs, real } = await twoRounds(
+      Object.fromEntries(files.map((file) => [file, "start\n"])),
+    );
+    for (const file of files) {
+      await theirs.write(file, "theirs\n");
+      await mine.write(file, "mine\n");
+    }
+    await theirs.settle();
+    const refused = await mine.settle({ report: { ...REPORT, limit: 3 } });
+    expect(conflicts(refused)).toHaveLength(3);
+    expect(refused.unsavedBeyond).toBe(1);
+    expect(conflicts(refused)).toContain("~/.config/tool.ini");
+    for (const file of files) expect(await real(file)).toBe("theirs\n");
+  });
+
+  it("别的轮存好的文件，下一条命令前换进草稿；模型听说以后再改才存得进去，没听说就改仍算没存上", async () => {
+    const tool = "workspace/node_modules/tool.js";
+    const { mine, theirs, real } = await twoRounds({ [PLAN]: "start\n", [tool]: "start\n" });
+    await theirs.write(PLAN, "theirs\n");
+    await theirs.write(tool, "theirs\n");
+    await theirs.settle();
+    await mine.refresh();
+    expect(await mine.seen(PLAN)).toBe("theirs\n");
+    const { latest, waiting } = await mine.news();
+    expect(latest).toEqual([{ path: "plan.md", id: expect.any(String) }]);
+    expect(waiting).toEqual([]);
+    const heard = latest.map(({ id }) => id);
+    expect(await mine.news(heard)).toEqual({ latest: [], waiting: [] });
+
+    await mine.write(PLAN, "mine, blind\n");
+    await mine.write(tool, "installed again\n");
+    expect(conflicts(await mine.settle())).toEqual(["plan.md"]);
+    expect(await real(tool)).toBe("installed again\n");
+
+    await mine.refresh((await mine.news()).latest.map(({ id }) => id));
+    await mine.write(PLAN, "theirs\nmine\n");
+    expect(conflicts(await mine.settle())).toEqual([]);
+    expect(await real(PLAN)).toBe("theirs\nmine\n");
+    expect(await theirs.news()).toEqual({ latest: [], waiting: [] });
+    await theirs.refresh();
+    expect(await theirs.seen(PLAN)).toBe("theirs\nmine\n");
+  });
+
+  it("听说之前就写下、还没收的改动，不因为后来听说了就当成知情", async () => {
+    const { mine, theirs, real } = await twoRounds({ [PLAN]: "start\n" });
+    await theirs.write(PLAN, "theirs\n");
+    await theirs.settle();
+    await mine.refresh();
+    const heard = (await mine.news()).latest.map(({ id }) => id);
+    await mine.write(PLAN, "mine, from an older command\n");
+    await mine.refresh(heard);
+    expect(conflicts(await mine.settle())).toEqual(["plan.md"]);
+    expect(await real(PLAN)).toBe("theirs\n");
+  });
+
+  it("这一轮还有命令在跑：先不换文件，照样报没存上；命令结束后换成最新那份再告诉一次", async () => {
+    const { mine, theirs, real } = await twoRounds({ [PLAN]: "start\n" });
+    await theirs.write(PLAN, "theirs\n");
+    await theirs.settle();
+    await mine.refresh([], true);
+    expect(await mine.seen(PLAN)).toBe("start\n");
+    expect((await mine.news([], true)).waiting.map((item) => item.path)).toEqual(["plan.md"]);
+    await mine.write(PLAN, "mine\n");
+    const refused = await mine.settle({ othersRunning: true });
+    expect(conflicts(refused)).toEqual(["plan.md"]);
+    expect(refused.unsavedWaits).toBe(true);
+    expect(refused.changes[0]?.newsId).toBeUndefined();
+    expect(await mine.seen(PLAN)).toBe("mine\n");
+    await mine.refresh();
+    expect(await mine.seen(PLAN)).toBe("theirs\n");
+    expect(await mine.seen(".himawari-unsaved/workspace/plan.md")).toBe("mine\n");
+    expect((await mine.news()).latest.map((item) => item.path)).toEqual(["plan.md"]);
+    expect(await real(PLAN)).toBe("theirs\n");
+  });
+
+  it("只改了权限也存进去；反向：什么都没改就什么都不报", async () => {
+    const { lower, mine } = await twoRounds({ "workspace/run.sh": "echo hi\n" });
+    await mine.write("workspace/run.sh", "echo hi\n");
+    for (const root of [mine.paths.view, mine.paths.upper])
+      await chmod(path.join(root, "workspace/run.sh"), 0o755);
+    expect((await mine.settle()).changes).toEqual([]);
+    expect((await stat(path.join(lower, "workspace/run.sh"))).mode & 0o777).toBe(0o755);
+    expect((await mine.settle()).changes).toEqual([]);
+  });
+
+  it("用户说不要的改动，下一步不再提一次", async () => {
+    const { lower, mine, real } = await twoRounds({ [PLAN]: "start\n" });
+    const hold = { modify: ["plan.md"], remove: ["plan.md"] };
+    await mine.write(PLAN, "not wanted\n");
+    expect((await mine.settle({ hold })).changes).toMatchObject([{ pending: true }]);
+    await dropPendingChange({
+      lower,
+      paths: mine.paths,
+      scope: "workspace",
+      path: "plan.md",
+      timeoutMs: 5_000,
+    });
+    expect((await mine.settle({ hold })).changes).toEqual([]);
+    await mine.refresh();
+    expect(await mine.seen(PLAN)).toBe("start\n");
+    expect(await real(PLAN)).toBe("start\n");
+  });
+});
 
 async function computersOverSocket() {
   const directory = await mkdtemp(path.join(tmpdir(), "draft-computer-"));
@@ -596,6 +808,35 @@ describe("草稿经客户端、服务端和电脑管理收进真文件", () => {
     expect(await readFile(path.join(home, "workspace/plants.html"), "utf8")).toBe("<p>v2</p>");
     expect(await stat(paths.root).catch(() => null)).toBeNull();
     expect(await client.dropDraftChange(change)).toEqual({ dropped: false });
+  }, 20_000);
+
+  it("[I-261223-xkg9] 两轮经同一个电脑管理先后存同一个文件：后一轮报没存上，并能问到哪些文件变了", async () => {
+    const { client, home, draft } = await computersOverSocket();
+    await put(home, "workspace/plan.md", "start");
+    for (const run of ["run-a", "run-b"])
+      await prepareDraftLayers(draft(run), "2026-12-23T00:00:00.000Z");
+    await tick();
+    for (const run of ["run-a", "run-b"])
+      for (const root of [draft(run).view, draft(run).upper])
+        await put(root, "workspace/plan.md", run);
+    expect(conflicts(await client.settleDraft(input("run-a", "step-1")))).toEqual([]);
+    const refused = await client.settleDraft(input("run-b", "step-1"));
+    expect(conflicts(refused)).toEqual(["plan.md"]);
+    expect(await readFile(path.join(home, "workspace/plan.md"), "utf8")).toBe("run-a");
+    const question = {
+      ownerId: "owner-1",
+      draft: "run-b",
+      report: { scope: REPORT.scope, skipNames: REPORT.skipNames, limit: 5 },
+    };
+    const { latest } = await client.readDraftNews({ ...question, heard: [] });
+    expect(latest).toEqual([{ path: "plan.md", id: refused.changes[0]?.newsId }]);
+    expect(await client.readDraftNews({ ...question, heard: latest.map(({ id }) => id) })).toEqual({
+      latest: [],
+      waiting: [],
+    });
+    await expect(
+      client.readDraftNews({ ...question, heard: [1] as unknown as string[] }),
+    ).rejects.toMatchObject({ code: "COMPUTER_REQUEST_INVALID" });
   }, 20_000);
 
   it("没开过草稿的轮收进时什么都不报", async () => {

@@ -4,6 +4,7 @@ import { fullSummaryContext, idleCompactionTokens, keptMessageCount } from "./co
 import { summaryPoint } from "./history-kept-since.js";
 import { nativeHistoryMessages } from "./pi-native-history.js";
 import { isToolChange, withoutRequestHead } from "./tool-loadout.js";
+import { clearedInHistory } from "./tool-result-clearing.js";
 import { capToolResults } from "./tool-result-segments.js";
 
 type SavedMessages = ReturnType<typeof nativeHistoryMessages>;
@@ -30,9 +31,9 @@ function answeredRequest(messages: SavedMessages, promptTokens: number) {
 }
 
 function sentMessages(messages: SavedMessages, resultCapTokens: number): Context["messages"] {
-  return convertToLlm(capToolResults(messages, resultCapTokens) ?? messages).filter(
-    (message) => message.role !== "system" || isToolChange(message),
-  );
+  return convertToLlm(
+    clearedInHistory(capToolResults(messages, resultCapTokens) ?? messages),
+  ).filter((message) => message.role !== "system" || isToolChange(message));
 }
 
 export function planIdleCompaction(input: {

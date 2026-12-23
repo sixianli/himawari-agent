@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import type {
+  AcceptanceStorePort,
   ActionLedgerStorePort,
   AppConnectionStorePort,
   ApplePushStorePort,
@@ -27,14 +28,12 @@ import type {
   DecisionLedgerPort,
   DeploymentAuthorityStatePort,
   DeviceActionStorePort,
-  DurableGitHubMonitorHistoryPolicyPort,
   ExecutionEnvironmentStorePort,
   ExternalMemoryProposalStorePort,
-  GitHubIntegrationStatePort,
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
-  LedgerObservationPort,
   LegacyRunStoragePort,
+  MailAllowanceStorePort,
   MainThreadReviewStorePort,
   McpConnectionStorePort,
   McpMemorySyncStorePort,
@@ -58,6 +57,7 @@ import type {
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
   OwnerTimeZoneStorePort,
+  OwnMailboxStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
@@ -138,7 +138,6 @@ import {
   type SqliteTimedOperation,
   type SqliteWorkerConfiguration,
 } from "./sqlite-execution-context.js";
-import { SqliteGitHubMonitorHistoryPolicyAdapter } from "./sqlite-github-history-policy.js";
 import {
   acquireStateRootLock,
   SQLITE_PERSISTENCE_ERROR_CODES,
@@ -208,6 +207,19 @@ export interface SqliteOperationalStatus {
   readonly deletionPending: number;
 }
 
+type StartingContext = Promise<SqliteExecutionContext>;
+
+async function allStarted(
+  starting: readonly [StartingContext, StartingContext, StartingContext],
+): Promise<[SqliteExecutionContext, SqliteExecutionContext, SqliteExecutionContext]> {
+  try {
+    return await Promise.all(starting);
+  } catch (error) {
+    await Promise.allSettled(starting.map(async (context) => (await context).close()));
+    throw error;
+  }
+}
+
 function validBusyTimeout(value: number): number {
   if (!Number.isInteger(value) || value < 1 || value > 30_000) {
     throw new RangeError("busyTimeoutMs must be an integer between 1 and 30000");
@@ -262,7 +274,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
   private readonly extraReadThreadBudget: SqliteExtraReadThreadBudget | undefined;
   private extraReadThreads = 0;
   private readonly durable: SqliteDurableAdapters;
-  private readonly githubHistory: DurableGitHubMonitorHistoryPolicyPort;
   private closed = false;
   private readonly scopes = new AsyncLocalStorage<TransactionScope>();
   private scopeGate: Promise<void> | undefined;
@@ -297,13 +308,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     this.durable = new SqliteDurableAdapters({
       read: (operation, payload) => this.readRequest(operation, payload),
       write: (operation, payload) => this.writeRequest(operation, payload),
-    });
-    this.githubHistory = new SqliteGitHubMonitorHistoryPolicyAdapter({
-      stateRoot: this.stateRoot,
-      context: {
-        read: (operation, payload) => this.readRequest(operation, payload),
-        write: (operation, payload) => this.writeRequest(operation, payload),
-      },
     });
   }
 
@@ -357,14 +361,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
           minimumFreeBytes,
           warningFreeBytes,
         };
-        const context = await SqliteExecutionContext.start(
-          {
-            ...settings,
-            ...(options.qualification ? { qualification: options.qualification } : {}),
-            ...(options.proactiveSources ? { proactiveSources: options.proactiveSources } : {}),
-          },
-          handlers,
-        );
         const startReadContext = () =>
           SqliteExecutionContext.start(
             {
@@ -374,18 +370,21 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
             },
             handlers,
           );
-        const checkpointContext = await SqliteExecutionContext.start(
-          settings,
-          options.onSlowOperation ? { onSlowOperation: options.onSlowOperation } : {},
-        ).catch(async (error) => {
-          await context.close();
-          throw error;
-        });
-        const readContext = await startReadContext().catch(async (error) => {
-          await checkpointContext.close();
-          await context.close();
-          throw error;
-        });
+        const [context, checkpointContext, readContext] = await allStarted([
+          SqliteExecutionContext.start(
+            {
+              ...settings,
+              ...(options.qualification ? { qualification: options.qualification } : {}),
+              ...(options.proactiveSources ? { proactiveSources: options.proactiveSources } : {}),
+            },
+            handlers,
+          ),
+          SqliteExecutionContext.start(
+            settings,
+            options.onSlowOperation ? { onSlowOperation: options.onSlowOperation } : {},
+          ),
+          startReadContext(),
+        ]);
         return { lock, context, checkpointContext, readContext, startReadContext };
       } catch (error) {
         await lock.release();
@@ -714,12 +713,24 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.mainThreadReviews();
   }
 
+  mailAllowance(): MailAllowanceStorePort {
+    return this.durable.mailAllowance();
+  }
+
+  ownMailbox(): OwnMailboxStorePort {
+    return this.durable.ownMailbox();
+  }
+
   missedRecords(): MissedRecordStorePort {
     return this.durable.missedRecords();
   }
 
   inbox(): InboxStorePort {
     return this.durable.inbox();
+  }
+
+  acceptance(): AcceptanceStorePort {
+    return this.durable.acceptance();
   }
 
   projects(): ProjectStorePort {
@@ -788,10 +799,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   decisionLedger(): DecisionLedgerPort {
     return this.durable.decisionLedger();
-  }
-
-  ledgerObservation(): LedgerObservationPort {
-    return this.durable.ledgerObservation();
   }
 
   webPush(): WebPushStorePort {
@@ -911,14 +918,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     authority: ProductAuthorityFence,
   ): RunLifecyclePort {
     return this.durable.runLifecycle(ownerId, agentId, authority, this.now);
-  }
-
-  githubIntegrationState(): GitHubIntegrationStatePort {
-    return this.durable.githubIntegrationState();
-  }
-
-  githubMonitorHistoryPolicy(): DurableGitHubMonitorHistoryPolicyPort {
-    return this.githubHistory;
   }
 
   gatewayReadModel(): SqliteGatewayReadModel {

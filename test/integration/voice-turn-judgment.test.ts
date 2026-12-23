@@ -1,0 +1,89 @@
+import { type JudgmentFailure, VoiceTurnJudgment } from "@himawari-agent/application";
+import { VOICE_TURN_QUESTION } from "@himawari-agent/prompt-catalog";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  DECLINES,
+  HANGS_UP,
+  type JudgmentService,
+  startJudgmentService,
+} from "../fixtures/judgment-service.js";
+
+const services: JudgmentService[] = [];
+afterEach(async () => {
+  await Promise.all(services.splice(0).map((service) => service.close()));
+});
+
+const turn = {
+  owner: { text: "提醒我明天还款", alsoHeard: ["提醒我明天还宽"] },
+  reply: "好，记下了。",
+  before: [{ owner: "早上好", reply: null }],
+};
+
+async function judged(answer: unknown, kinds: readonly "voiceTurn"[] = ["voiceTurn"]) {
+  const service = await startJudgmentService({
+    kinds,
+    settings: { timeoutMs: 1_000 },
+    answer: () => answer,
+  });
+  services.push(service);
+  return { service, turns: new VoiceTurnJudgment(service.judge) };
+}
+
+describe("[ADR-0365] whether a sentence in a call still has to reach the main conversation", () => {
+  it("asks with both transcripts, what was answered and the sentences before it, without keys", async () => {
+    const { service, turns } = await judged({ choice: "hand_over", confidence: 99 });
+
+    await turns.needsBrain(turn);
+    await turns.needsBrain({
+      ...turn,
+      owner: { text: "我的银行卡密码是 Qz7mWx42Lp，提醒我还款", alsoHeard: [] },
+    });
+
+    expect(service.asked[0]?.system.startsWith(VOICE_TURN_QUESTION.text)).toBe(true);
+    expect(service.asked[0]?.data).toEqual({
+      before: [{ said: "早上好", reply: null }],
+      said: "提醒我明天还款",
+      alsoHeard: ["提醒我明天还宽"],
+      reply: "好，记下了。",
+    });
+    expect(JSON.stringify(service.asked[1]?.data)).toContain("提醒我还款");
+    expect(JSON.stringify(service.asked[1]?.data)).not.toContain("Qz7mWx42Lp");
+  });
+
+  it.each([
+    { choice: "hand_over", confidence: 99, needsBrain: true },
+    { choice: "hand_over", confidence: 10, needsBrain: true },
+    { choice: "only_chat", confidence: 79, needsBrain: true },
+    { choice: "only_chat", confidence: 80, needsBrain: false },
+  ])(
+    "keeps it with the voice front only when sure enough that it is small talk: $choice $confidence",
+    async ({ needsBrain, ...answer }) => {
+      const { turns } = await judged(answer);
+      expect(await turns.needsBrain(turn)).toBe(needsBrain);
+    },
+  );
+
+  it.each([
+    { name: "refused", answer: null, code: "REFUSED" },
+    { name: "cut off", answer: HANGS_UP, code: "UNREACHABLE" },
+    { name: "declined", answer: DECLINES, code: "DECLINED" },
+    { name: "late", answer: undefined, code: "TIMED_OUT" },
+    {
+      name: "about something else",
+      answer: { choice: "explicit", confidence: 99 },
+      code: "ANSWER_INVALID",
+    },
+  ])(
+    "says it has no answer instead of guessing when the judge is $name",
+    async ({ answer, code }) => {
+      const { turns } = await judged(answer);
+      const failure = await turns.needsBrain(turn).catch((error: JudgmentFailure) => error);
+      expect(failure).toMatchObject({ name: "JudgmentFailure", code });
+    },
+  );
+
+  it("says it has no answer when nobody chose a model for this question", async () => {
+    const { turns } = await judged({ choice: "only_chat", confidence: 99 }, []);
+    await expect(turns.needsBrain(turn)).rejects.toMatchObject({ code: "NOT_CONFIGURED" });
+  });
+});

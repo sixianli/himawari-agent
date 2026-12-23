@@ -1,34 +1,24 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   applyMigrations,
   createVerifiedMigrationSnapshot,
   loadBundledMigrations,
   type MigrationDefinition,
-  openQualifiedDatabase,
   readMigrationLedger,
   SQLITE_MIGRATION_ERROR_CODES,
   type SqliteDatabase,
   SqliteMigrationError,
 } from "../src/index.ts";
+import { databaseBuiltOnce } from "./support/database-built-once.ts";
 
-const directories: string[] = [];
 const T0 = "2026-11-01T00:00:00.000Z";
 const OWNER = "owner-direct-generation";
 const AGENT = "agent-direct-generation";
 
-afterEach(async () => {
-  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
-});
-
-async function beforeDirectGenerations() {
-  const directory = await mkdtemp(path.join(tmpdir(), "himawari-direct-generation-"));
-  directories.push(directory);
-  const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+const openBeforeDirectGenerations = databaseBuiltOnce("direct-generation", async ({ database }) => {
   const migrations = await loadBundledMigrations();
   const index = migrations.findIndex(({ name }) => name === "direct_memory_generations");
   expect(index).toBeGreaterThan(0);
@@ -78,11 +68,16 @@ async function beforeDirectGenerations() {
        VALUES ('job-1', 'memory-1', 1, 'generation-1', 'upsert', 'completed', 1)`,
     )
     .run();
+  return { migrations, index };
+});
+
+async function beforeDirectGenerations() {
+  const { database, directory, built } = await openBeforeDirectGenerations();
   const snapshot = await createVerifiedMigrationSnapshot(
     database,
     path.join(directory, "snapshot.sqlite"),
   );
-  return { database, migrations, index, snapshot };
+  return { database, snapshot, ...built };
 }
 
 function projectionJobs(database: SqliteDatabase) {

@@ -137,8 +137,12 @@ describe("Mac 安装包发布工作流", () => {
     expect(publish.if).toContain("github.ref == 'refs/heads/main'");
     expect(publish.if).toContain("github.event.schedule == '0 18 * * *'");
     expect(check.if).toContain("inputs.mode == 'check'");
-    expect(publish.if).toContain("inputs.mode != 'check'");
-    expect(workflow.on.workflow_dispatch.inputs.mode.options).toEqual(["build", "check"]);
+    expect(publish.if).toContain("inputs.mode == 'build'");
+    expect(workflow.on.workflow_dispatch.inputs.mode.options).toEqual([
+      "build",
+      "check",
+      "nightly",
+    ]);
     expect(workflow.on.workflow_dispatch.inputs.mode.default).toBe("build");
     expect(finish.needs).toBe("check");
     expect(finish.if).toContain("needs.check.outputs.outcome == 'accepted'");
@@ -314,14 +318,17 @@ describe("iPhone 工作流", () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
-  it("没有改到界面测试时不开模拟器；改到了才开，等机器安静下来再跑，时间不够的留给合并后", () => {
+  it("没有改到界面测试、也没有页面要截图时不开模拟器；改到了界面测试才等机器安静下来再跑，时间不够的留给合并后", () => {
     const steps = workflow.jobs.iphone.steps;
     const run = (text) => steps.find((each) => String(each.run).includes(text));
     expect(step("units").run).toContain('apple-ui-tests.mjs "$PR_BASE" "$GITHUB_SHA"');
     expect(workflow.jobs.iphone.env.UNITS).toBe(
       githubExpression("needs.changes.outputs.units || '[]'"),
     );
-    for (const text of ["ready-simulator.sh", "suite-machine.sh", "iphone-suite.mjs"])
+    expect(run("ready-simulator.sh").if).toBe(
+      githubExpression("env.UNITS != '[]' || env.SCENES != ''"),
+    );
+    for (const text of ["suite-machine.sh", "iphone-suite.mjs"])
       expect(run(text).if).toBe(githubExpression("env.UNITS != '[]'"));
     expect(run("iphone-suite.mjs").run).toContain('--pull-request-until "$TESTS_UNTIL"');
     for (const text of ["mac-app-and-unit-tests.sh", "suite-build.sh"])
@@ -333,7 +340,8 @@ describe("iPhone 工作流", () => {
     expect(claim["runs-on"]).toBe(armRunnerLabel);
     expect(claim.needs).toEqual(["iphone-accessibility-build", "iphone-accessibility", "scroll"]);
     expect(claim.if).toContain("failure()");
-    expect(claim.if).toContain("github.event_name == 'schedule'");
+    expect(claim.if).toContain("(github.event_name == 'schedule' || inputs.nightly)");
+    expect(claim.steps.at(-1).env.NIGHTLY).toBe(githubExpression("inputs.nightly"));
     expect(claim.if).toContain("refs/heads/main");
     expect(claim.permissions).toEqual({
       contents: "read",
@@ -406,7 +414,7 @@ describe("iPhone 工作流", () => {
     expect(build).toContain("CODE_SIGN_IDENTITY=- ");
     expect(build).toContain("DEVELOPMENT_TEAM= ");
   });
-  it("main 上的苹果检查排成一条队，同时只占一台 Mac，其余留给 PR 的 apple/iphone", () => {
+  it("main 上的苹果检查排成一条队，白天同时只占一台 Mac，其余留给 PR 的 apple/iphone；半夜准点那次审计用两台，赶在 5:30 出包前跑完", () => {
     const text = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
     expect(() => validateAppleMacSlots(text)).not.toThrow();
     const chain = ["iphone-accessibility-build", "iphone-accessibility", "scroll"];
@@ -415,7 +423,9 @@ describe("iPhone 工作流", () => {
       expect([workflow.jobs[id].needs].flat()).toContain(chain[index - 1]);
       expect(workflow.jobs[id].if).toContain("!cancelled()");
     }
-    expect(workflow.jobs["iphone-accessibility"].strategy["max-parallel"]).toBe(1);
+    expect(workflow.jobs["iphone-accessibility"].strategy["max-parallel"]).toBe(
+      githubExpression("inputs.nightly && 2 || 1"),
+    );
     expect(workflow.jobs["iphone-accessibility"].if).toContain(
       "needs.iphone-accessibility-build.result == 'success'",
     );
@@ -432,6 +442,13 @@ describe("iPhone 工作流", () => {
       "三份审计同时跑",
       (jobs) => {
         delete jobs["iphone-accessibility"].strategy["max-parallel"];
+      },
+      "set max-parallel: 1",
+    ],
+    [
+      "白天也用两台审",
+      (jobs) => {
+        jobs["iphone-accessibility"].strategy["max-parallel"] = 2;
       },
       "set max-parallel: 1",
     ],
@@ -454,7 +471,7 @@ describe("iPhone 工作流", () => {
     change(changed.jobs);
     expect(() => validateAppleMacSlots(stringify(changed))).toThrow(message);
   });
-  it("无障碍审计每天凌晨 3 点（JST）跑一次，上次审计以后没有新提交就跳过，推送和 PR 都不跑", () => {
+  it("无障碍审计每天半夜跑一次，由生产机准点触发，GitHub 自己的定时只兜底；上次审计以后没有新提交就跳过，推送和 PR 都不跑", () => {
     const text = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
     expect(() => validateAppleAuditSchedule(text)).not.toThrow();
     expect(workflow.on.schedule).toEqual([{ cron: "0 18 * * *" }]);
@@ -468,6 +485,20 @@ describe("iPhone 工作流", () => {
         delete changed.on.schedule;
       },
       "runs nightly",
+    ],
+    [
+      "只剩晚几小时的 GitHub 定时，生产机没法准点触发",
+      (changed) => {
+        delete changed.on.workflow_dispatch.inputs.nightly;
+      },
+      "NIGHTLY_ON_TIME the production timer",
+    ],
+    [
+      "准点那次和手动那次分不清",
+      (changed) => {
+        delete changed["run-name"];
+      },
+      "NIGHTLY_ON_TIME run-name",
     ],
     [
       "PR 上又跑审计",
@@ -491,8 +522,8 @@ describe("iPhone 工作流", () => {
       "凌晨审计失败没人认领",
       (changed) => {
         changed.jobs.claim.if = changed.jobs.claim.if.replace(
+          "(github.event_name == 'schedule' || inputs.nightly)",
           "github.event_name == 'schedule'",
-          "github.event_name == 'workflow_dispatch'",
         );
       },
       "must be claimed",
@@ -809,9 +840,9 @@ describe("跑 iPhone 端到端的作业", () => {
       )
       .filter(([, steps]) => steps.some((step) => (step.run ?? "").includes("--units")));
     expect(jobs.map(([name]) => name).sort()).toEqual([
+      "apple-screens.yml#screens",
       "apple.yml#iphone",
-      "main-iphone.yml#parts",
-      "main-iphone.yml#rerun",
+      "main-iphone.yml#tests",
     ]);
     for (const [name, steps] of jobs) {
       const install = steps.findIndex((step) =>
@@ -842,15 +873,17 @@ describe("TestFlight 工作流", () => {
     expect(runs.join("\n")).not.toMatch(/e2e\.sh|npm ci|playwright|simctl|xcodebuild test/u);
   });
   it("测试内容第一行写明整套 iPhone 测试在这个提交上过没过", () => {
-    const run = workflow.jobs.installable.steps.map((step) => step.run ?? "").join("\n");
-    const notes = run.indexOf("clients/apple/scripts/testflight-notes.mjs");
-    const status = run.indexOf(
-      'node scripts/ci/full-suite-status.mjs "$GITHUB_SHA" "$RUNNER_TEMP/whats-new.txt"',
-    );
-    expect(notes).toBeGreaterThanOrEqual(0);
-    expect(status).toBeGreaterThan(notes);
-    expect(run.indexOf("asc-build-state.mjs")).toBeGreaterThan(status);
-    expect(workflow.jobs.installable.permissions.actions).toBe("read");
+    for (const job of [workflow.jobs.upload, workflow.jobs.installable]) {
+      const run = job.steps.map((step) => step.run ?? "").join("\n");
+      const notes = run.indexOf("clients/apple/scripts/testflight-notes.mjs");
+      const status = run.indexOf(
+        'node scripts/ci/full-suite-status.mjs "$COMMIT" "$RUNNER_TEMP/whats-new.txt"',
+      );
+      expect(notes).toBeGreaterThanOrEqual(0);
+      expect(status).toBeGreaterThan(notes);
+      expect(run.indexOf("asc-build-state.mjs")).toBeGreaterThan(status);
+      expect(job.permissions.actions).toBe("read");
+    }
   });
 });
 
@@ -868,7 +901,9 @@ describe("TestFlight 工作流", () => {
       "claim",
     ]);
     expect(workflow.jobs.changes.if).toContain("github.ref == 'refs/heads/main'");
-    expect(workflow.jobs.changes.steps.at(-1).run).toContain("--changed-since-last-build");
+    const choose = workflow.jobs.changes.steps.at(-1);
+    expect(choose.run).toBe("node scripts/ci/package-commit.mjs");
+    expect(choose.env.DAILY).toBe(githubExpression("inputs.daily"));
     expect(workflow.jobs.upload.needs).toBe("changes");
     expect(workflow.jobs.upload.if).toContain("!inputs.daily");
     expect(workflow.jobs.upload.if).toContain("needs.changes.outputs.client == 'true'");
@@ -933,13 +968,33 @@ describe("TestFlight 工作流", () => {
     expect(job.steps.at(-1).run).toBe("rm -rf ~/.ssh");
     expect(job.steps.at(-1).if).toContain("always()");
   });
-  it("上传成功后在 Linux 机器上读回苹果那边的处理状态，装不了或一直处理不完就判失败", () => {
+  it("归档、写测试内容、等苹果处理完都用选定的那个提交，不用触发时的最新提交", () => {
+    for (const job of [workflow.jobs.upload, workflow.jobs.installable]) {
+      expect(job.steps[0].with.ref).toBe(githubExpression("needs.changes.outputs.commit"));
+      expect(job.env.COMMIT).toBe(githubExpression("needs.changes.outputs.commit"));
+      expect(JSON.stringify(job.steps)).not.toContain("GITHUB_SHA");
+    }
+  });
+  it("上传完就在这台 Mac 上等苹果处理，不另排一台机器；没等到也不算失败，交给 Linux 作业接着等", () => {
+    const { steps, outputs } = workflow.jobs.upload;
+    const confirm = steps.at(-1);
+    expect(steps.findIndex((step) => step.run?.endsWith("testflight.sh upload"))).toBeLessThan(
+      steps.indexOf(confirm),
+    );
+    expect(confirm["continue-on-error"]).toBe(true);
+    const minutes = Number(/--wait-minutes (\d+)/u.exec(confirm.run)[1]);
+    expect(minutes).toBeLessThan(confirm["timeout-minutes"]);
+    expect(confirm["timeout-minutes"]).toBeLessThanOrEqual(10);
+    expect(outputs.installable).toBe(githubExpression(`steps.${confirm.id}.outcome == 'success'`));
+    expect(workflow.jobs.installable.if).toContain("needs.upload.outputs.installable != 'true'");
+  });
+  it("Mac 上没等到时在 Linux 机器上读回苹果那边的处理状态，装不了或一直处理不完就判失败", () => {
     const job = workflow.jobs.installable;
     expect(job.needs).toEqual(["changes", "upload"]);
     expect(job["runs-on"]).toMatch(/^ubuntu-/u);
     expect(job.if).toContain("needs.upload.result == 'success'");
     expect(job.steps.at(-1).run).toBe(
-      'node clients/apple/scripts/asc-build-state.mjs --version "$HIMAWARI_BUILD_NUMBER" --wait-minutes 40 --whats-new-file "$RUNNER_TEMP/whats-new.txt"',
+      'node clients/apple/scripts/asc-build-state.mjs --version "$HIMAWARI_BUILD_NUMBER" --wait-minutes 90 --whats-new-file "$RUNNER_TEMP/whats-new.txt"',
     );
     expect(job.steps.map((step) => step.run ?? "").join("\n")).toContain(
       "clients/apple/scripts/testflight-notes.mjs",
@@ -954,7 +1009,9 @@ describe("Mac 安装包每天凌晨出一次，客户端没改就不出", () => 
     expect(() => validateMacReleaseNightly(text)).not.toThrow();
     const scope = workflow.jobs.changes.steps.at(-1);
     expect(scope.run).toContain("scripts/ci/apple-scope.mjs --since-release");
-    expect(workflow.jobs.changes.if).toContain("github.event.schedule == '0 18 * * *'");
+    expect(workflow.jobs.changes.if).toContain(
+      "(inputs.mode == 'nightly' || github.event.schedule == '0 18 * * *')",
+    );
     expect(workflow.jobs.publish.needs).toBe("changes");
     expect(workflow.jobs.publish.if).toContain("!cancelled()");
   });
@@ -972,6 +1029,13 @@ describe("Mac 安装包每天凌晨出一次，客户端没改就不出", () => 
         changed.on.schedule = [{ cron: "7,37 * * * *" }];
       },
       "builds nightly",
+    ],
+    [
+      "只剩晚几小时的 GitHub 定时，生产机没法准点触发",
+      (changed) => {
+        changed.on.workflow_dispatch.inputs.mode.options = ["build", "check"];
+      },
+      "NIGHTLY_ON_TIME the production timer",
     ],
     [
       "客户端没改也照出",
@@ -1061,5 +1125,20 @@ describe("示例场景截图工作流", () => {
     expect(shoot.run).toContain('--text-size "$TEXT_SIZE"');
     const upload = job.steps.find((step) => step.with?.name === "apple-screens");
     expect(upload.if).toContain("always()");
+  });
+  it("指定了测试就改为跑这些测试，通过了也取回它们拍的截图，不再截示例场景", () => {
+    const steps = workflow.jobs.screens.steps;
+    const running = (part) => steps.findIndex((step) => step.run?.includes(part));
+    expect(steps[running("scripts/ui-review.sh")].if).toContain("inputs.tests == ''");
+    const suite = running("scripts/ci/iphone-suite.mjs");
+    const shots = running("scripts/ci/suite-screenshots.mjs");
+    expect(steps[suite].env.TESTS).toContain("inputs.tests");
+    expect(steps[suite].if).toContain("inputs.tests != ''");
+    expect(running("suite-build.sh")).toBeLessThan(running("ready-simulator.sh"));
+    expect(running("suite-machine.sh")).toBeLessThan(suite);
+    expect(shots).toBeGreaterThan(suite);
+    expect(steps[shots].if).toContain("!cancelled()");
+    expect(steps[shots].if).not.toContain("failure()");
+    expect(steps.findIndex((step) => step.with?.name === "apple-screens")).toBeGreaterThan(shots);
   });
 });

@@ -2,10 +2,10 @@
 status: active
 document_type: adr
 decision_status: accepted
-approved_version: "b97ba1b52865"
-approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr6C5aQT9AZdpy3t98r4pmkV"
-approved_at: "2026-12-22T06:20:25Z"
-approved_choice: "同意，照这版做"
+approved_version: "5408d357b280"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrDAMumWNaQSV9k2b4SwweYg"
+approved_at: "2026-12-23T07:39:11Z"
+approved_choice: "同意，照原型改"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
@@ -108,7 +108,7 @@ verified_at: "aa96d6e6"
    - **主动，“要看一眼”：** 整整一天没有一件事叫它看。12 月 6 日以来 17 天没有一天是空的，更早的 3 日和 5 日空过，原因没查，所以不直接标坏。
    - **主动，“要看一眼”：** 连着 5 次回顾一次没开口。不说也可能是对的，所以不标坏；假如次次都有该说的、它说出一半，连着 5 次不说的可能只有 3%。
    - **接应用办事，标坏：** 应用要重新授权；同一类事 7 天里 2 次没办成或没撤成。两次算重复，和 `scripts/check-incident-gates.mjs` 的 `REPEAT_LIMIT` 同一条线。
-   - **后台的活，标坏：** 有活停在半路；有一轮因为时间太长被掐断。ADR 0369 的转后台上线后再加一条：超过它配置的时间却没转后台，读同一个配置值。
+   - **后台的活，标坏：** 有活停在半路；有一轮因为时间太长被掐断。ADR 0395 上线后再加一条：有一句话因为别的活多等了 8 秒以上，读它的同一个配置值。
    - **出错：** 有一轮失败就标坏；工具没办成只列出来。
    - **花费：** 预计月底超过每天预算乘以当月天数，标坏。预计按最近 7 天的平均算，不满 7 天不预计。和前一段比只写多了少了多少，不评好坏。
    - **记忆：** 同一套题里有新答错的，标坏；没有新答错但有没答对的，标说不准。

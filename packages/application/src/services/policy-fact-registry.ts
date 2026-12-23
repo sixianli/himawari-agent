@@ -18,6 +18,8 @@ export const POLICY_FACT_CODES = Object.freeze({
   standingRuleChange: "standing_rule_change",
   ownerIntentConfirmed: "owner_intent_confirmed",
   himawariSideOnly: "himawari_side_only",
+  outsideEffectUnknown: "outside_effect_unknown",
+  outsideEffectNone: "outside_effect_none",
 } as const);
 
 export type PolicyFactCode = (typeof POLICY_FACT_CODES)[keyof typeof POLICY_FACT_CODES];
@@ -110,6 +112,22 @@ export const POLICY_FACT_REGISTRY: readonly PolicyFactDefinition[] = Object.free
         zh: "只改 Himawari 自己这边的记录，能撤回",
         en: "Only changes Himawari's own records and can be undone",
         ja: "Himawari 自身の記録だけを変更し、取り消せます",
+      },
+    },
+    {
+      code: POLICY_FACT_CODES.outsideEffectUnknown,
+      label: {
+        zh: "可能会花钱、发给别人或改到外面的东西",
+        en: "May spend money, send something to others or change something outside",
+        ja: "お金を使う、他の人に送る、外部のものを変えるおそれがあります",
+      },
+    },
+    {
+      code: POLICY_FACT_CODES.outsideEffectNone,
+      label: {
+        zh: "不花钱、不发给别人，也不在外面留下东西",
+        en: "Spends nothing, sends nothing to others and leaves nothing behind outside",
+        ja: "お金を使わず、誰にも送らず、外部に何も残しません",
       },
     },
   ].map((definition) => Object.freeze({ ...definition, label: Object.freeze(definition.label) })),

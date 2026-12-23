@@ -10,6 +10,10 @@
       "types": "./src/read-only-toolchain.d.mts",
       "default": "./src/read-only-toolchain.mjs"
     },
+    "./generated-files": {
+      "types": "./src/generated-files.d.mts",
+      "default": "./src/generated-files.mjs"
+    },
     "./temporary-root": {
       "types": "./src/temporary-root.d.mts",
       "default": "./src/temporary-root.mjs"

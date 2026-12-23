@@ -2,7 +2,7 @@
 "NSFaceIDUsageDescription" = "Confirm it is you before changing Himawari settings or memories.";
 "NSAlarmKitUsageDescription" = "When you ask Himawari to set an alarm, it uses its own alarm to wake you on time.";
 "NSCalendarsFullAccessUsageDescription" = "When you ask Himawari to add, change, or delete calendar events, it reads them first and checks again afterward. With Calendar sensing on, it also syncs your events to your own server, and events deleted in Calendar are deleted there too.";
-"NSContactsUsageDescription" = "Used when you ask Himawari to change a contact's phone number or email. With Contacts sensing on, it also syncs names, phone numbers, emails and birthdays to your own server so it knows the people you know.";
+"NSContactsUsageDescription" = "Used when you ask Himawari to change a contact's phone number or email, or save its own email address to Contacts. With Contacts sensing on, it also syncs names, phone numbers, emails and birthdays to your own server so it knows the people you know.";
 "NSHomeKitUsageDescription" = "Used when you ask Himawari to turn your lights on or off or adjust the air conditioner.";
 "NSRemindersFullAccessUsageDescription" = "Used when you ask Himawari to add a reminder or check one off.";
 "NSMicrophoneUsageDescription" = "After you tap Start listening, Himawari listens around you and turns speech into text on this iPhone. When you dictate, your words are turned into text and sent to Himawari. When you tap the waveform to talk with Himawari, your voice is sent to the server for processing. No recordings are kept.";

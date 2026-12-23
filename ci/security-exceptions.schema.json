@@ -292,6 +292,13 @@
         ]
       }
     },
+    "upcoming": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/properties/exceptions/items/oneOf/1"
+      }
+    },
     "proposal": {
       "type": "object",
       "additionalProperties": false,

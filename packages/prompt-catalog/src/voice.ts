@@ -4,10 +4,10 @@ export const VOICE_TURN_QUESTION = fixedPrompt({
   id: "voice.turn-question",
   purpose:
     "语音通话里用户每说完一句，前台没有转交时，让判断模型看这句话该不该补交给主模型，免得漏办事",
-  usedBy: ["packages/platform-node/src/voice-turn-decision.ts"],
+  usedBy: ["packages/application/src/services/voice-turn-answer.ts"],
   layer: "background",
   output: "structured-choice",
-  parser: "parseVoiceTurnDecision",
+  parser: "parseJudgment",
   text: [
     "用户在和 Himawari 打语音电话。接电话的是语音前台，它只会聊天：看不到用户的记忆、日程、消息和任何资料，查不了东西，也办不了事。后面还有主模型，资料和工具都在它那里。said 是用户刚说完的一句话，由手机自动听写，可能有错字；alsoHeard 是同一句话的另一份听写，也可能有错字；reply 是语音前台当场的回话，没有就是 null；before 是前面几句来回，最后一条最新。",
     "这道题问：said 要不要交给主模型？",
