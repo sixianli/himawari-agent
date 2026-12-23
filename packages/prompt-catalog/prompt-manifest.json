@@ -199,6 +199,21 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "chat.round-finished": {
+    "sha256": "0f5dc89e314739189460b7b8bc1f4c75ec354f2bee81de75fe11d9b45ec10ede",
+    "changedIn": "ADR 0369",
+    "reason": "满一轮时限改成换一轮接着做（ADR 0369 决定 5），把已经用的时间和花费告诉模型，没有进展时让它写清做到哪再停"
+  },
+  "chat.round-spend-limit": {
+    "sha256": "2f280d6439047a3d95044ff04bf362d06be9ae017b6c11a334d93aeecbb4d0f2",
+    "changedIn": "ADR 0369",
+    "reason": "花到上限时让模型收尾并写清做到哪、还差什么（ADR 0369 决定 5）"
+  },
+  "chat.round-tool-refused": {
+    "sha256": "c40071c77844784b98ff63ed0cb0f014c4983baffed177783884d603c13a0f04",
+    "changedIn": "ADR 0369",
+    "reason": "花到上限以后再调用工具不执行，返回这句固定说明（ADR 0369 决定 5）"
+  },
   "chat.runtime-environment.device-now": {
     "sha256": "a9a28a05adf7e571cfecad574f3c1eab1e30e1ad470c2a63994711fb6314c7bb",
     "changedIn": "提示词改版 PR②",
@@ -1009,6 +1024,26 @@
     "changedIn": "提示词改版 PR④",
     "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
+  "projects.brief": {
+    "sha256": "d67c9dbc79901f53721c7d3602d885b756cbbf5629d04a03b06c3a6501abbb80",
+    "changedIn": "ADR 0366",
+    "reason": "做完整项目：开一条在自己的联网电脑里做的线、给它的任务说明、断了接着做、几次都断怎么说、电脑里编程代理的规矩"
+  },
+  "projects.continue": {
+    "sha256": "48b7e9d401b6d1be8f0a99932947b9d5b3c4af9dc060a39e136a767aa645b269",
+    "changedIn": "ADR 0366",
+    "reason": "做完整项目：开一条在自己的联网电脑里做的线、给它的任务说明、断了接着做、几次都断怎么说、电脑里编程代理的规矩"
+  },
+  "projects.failed": {
+    "sha256": "77ad2f31e29eb005865f23e872edbc320cf9da3296fcaad1fda9d548cbd7a5eb",
+    "changedIn": "ADR 0366",
+    "reason": "做完整项目：开一条在自己的联网电脑里做的线、给它的任务说明、断了接着做、几次都断怎么说、电脑里编程代理的规矩"
+  },
+  "projects.pi-instructions": {
+    "sha256": "197c67ecae4b42392b1b209849f49f7f2aad8f324a164e63b6f0ccefa57b6bf7",
+    "changedIn": "ADR 0366",
+    "reason": "做完整项目：开一条在自己的联网电脑里做的线、给它的任务说明、断了接着做、几次都断怎么说、电脑里编程代理的规矩"
+  },
   "proposals.board.header": {
     "sha256": "6a0d0e6ae0bf4133f93dea6a3a5393ee81d924b0bb9e7c3de95da802cd9f921e",
     "changedIn": "提示词改版 PR②",
@@ -1113,6 +1148,41 @@
     "sha256": "f6b0f919f651f59aa97b6d57658799ed339b689ccca95a025ad928cb5d36a915",
     "changedIn": "ADR 0339",
     "reason": "缓存还在时不改发过的历史：单个工具结果超上限只放第 1 段、按段取回；压缩请求重复整段上一次请求并说明最后几条原样保留"
+  },
+  "site-post.keep": {
+    "sha256": "5a8c7cdf56f346f4c1096c21bb2c42cbce18d4358c62c48459919a2042f7bf5e",
+    "changedIn": "ADR 0391",
+    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
+  "site-post.kept": {
+    "sha256": "dc7fe3173bf683479a64e5c9308bb4e9e69ab90322bd3c0f974a3d6300176c6e",
+    "changedIn": "ADR 0391",
+    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
+  "site-post.no-text": {
+    "sha256": "e838ff4e14ee2753fb4207e78af7e30236d6cf008bf5c2b2ef35a884a21cdd97",
+    "changedIn": "ADR 0391",
+    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
+  "site-post.notice": {
+    "sha256": "cb4605270da63b24a0ead65a7db2ad7028a44b9ba19ba7287ba175a24d994aa6",
+    "changedIn": "ADR 0391",
+    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
+  "site-post.refused": {
+    "sha256": "7e9e72b7cd416936d7767a8cdba9d21266a9e6d230bef8320497c0ffd86ba628",
+    "changedIn": "ADR 0391",
+    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
+  "site-post.text-cut": {
+    "sha256": "773645f49ecd24c5650a10fce548c8a00e1ba7e6698c887e7da901535d3b503d",
+    "changedIn": "ADR 0391",
+    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
+  "site-post.unreachable": {
+    "sha256": "2b2cb1c55f556dd6ceafe1177b5bb0608a835db5f678ae9dcd8a3e26ad56aa7c",
+    "changedIn": "ADR 0391",
+    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
   },
   "subthreads.approval-waiting": {
     "sha256": "47cdbf612873c211206be470c55a7cbaf857043d8284b98a15d8afde21f569d0",
@@ -1524,6 +1594,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.action-reason": {
+    "sha256": "6059bcc4131f3cfcf31c330952eb1ebc8bde1ce26fc393fe12405a29ff742d98",
+    "changedIn": "ADR 0356",
+    "reason": "会记进做过的事的写操作工具加可选参数 why，让 Himawari 写一句给用户看的理由，显示在做过的事详情页"
+  },
   "tools.activity-icon-parameter": {
     "sha256": "dbd8e58cfc21c55329741fda6c87fea61075ceb1f18e404304e7acf702c66660",
     "changedIn": "ADR 0250",
@@ -1813,6 +1888,11 @@
     "sha256": "4f741041dcd374fd08cfa615f116d643aab3963743001405503ec7b98fbcf4d2",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tools.open-project-line": {
+    "sha256": "fa076e909dd9659ce710c91043388b378d45b0f266f914be528f066f7f021556",
+    "changedIn": "ADR 0366",
+    "reason": "做完整项目：开一条在自己的联网电脑里做的线、给它的任务说明、断了接着做、几次都断怎么说、电脑里编程代理的规矩"
   },
   "tools.open-subthread": {
     "sha256": "db5c8aeef82ef25a59778b11bc26dc0b64f28634bf833c61928eaf334bec2262",
@@ -2298,6 +2378,11 @@
     "sha256": "5e6ce8b75f842a585ecc589c55c8d4ec99dcc53b1300648d9290e9883c6d474f",
     "changedIn": "ADR 0360",
     "reason": "工具按需加载：找工具 tool_search 的中文说明、结果和系统提示里按需工具一节"
+  },
+  "tools.result.tool-search.loaded-on-call": {
+    "sha256": "65b7c3caa373d0844373c01a9bea7b193fbe73b142e2df7bcdc3441afb885d61",
+    "changedIn": "I-261223-cpcw",
+    "reason": "模型照系统提示里的名字直接叫了还没加载的工具：以前得到 not found，现在当场加载并告诉它下一步再叫"
   },
   "tools.result.tool-search.none": {
     "sha256": "c679a24dc7e9b380aef038577d9fd821e951a23ab399c06bcee8bb708977b2f3",

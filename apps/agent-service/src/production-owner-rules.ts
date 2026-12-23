@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  type ActionUndoResult,
+  type ActionUndoPlan,
   ApplicationPortError,
   type ClockPort,
   type DurableMemoryService,
@@ -987,32 +987,60 @@ export class ProductionOwnerRuleWriter {
     return this.quietHours();
   }
 
-  async undoCreate(key: string, settledAt: string): Promise<ActionUndoResult> {
+  async describeAction(input: {
+    readonly key?: string;
+    readonly ruleId?: string;
+  }): Promise<{ readonly text: string; readonly live: boolean } | undefined> {
+    const ruleId =
+      input.ruleId ??
+      (input.key === undefined
+        ? undefined
+        : `${OWNER_RULE_ID_PREFIX}${hash(input.key).slice(0, 24)}`);
+    if (ruleId === undefined || !ruleId.startsWith(OWNER_RULE_ID_PREFIX) || ruleId.length > 64)
+      return undefined;
+    const rule = await this.#options.rules.read({ ...this.#scope(), ruleId });
+    if (rule) {
+      const { summary } = summaryOf(rule.parameters);
+      return summary.length > 0 ? { text: summary, live: rule.status !== "retired" } : undefined;
+    }
+    if (input.key === undefined) return undefined;
+    const memory = await this.#options.memories.read(`memory:rule:${input.key}` as MemoryId);
+    if (!memory) return undefined;
+    const text = await this.#readText(memory.contentRef);
+    return text === undefined ? undefined : { text, live: memory.status === "active" };
+  }
+
+  async planUndoCreate(key: string, settledAt: string): Promise<ActionUndoPlan> {
     const ruleId = `${OWNER_RULE_ID_PREFIX}${hash(key).slice(0, 24)}`;
     const rule = await this.#options.rules.read({ ...this.#scope(), ruleId });
     if (rule) {
       if (rule.status === "retired") return "gone";
       if (rule.updatedAt > settledAt) return "changed";
-      await this.undo(ruleId);
-      return "undone";
+      return {
+        apply: async () => {
+          await this.undo(ruleId);
+          return "undone";
+        },
+      };
     }
     const memoryId = `memory:rule:${key}` as MemoryId;
     const memory = await this.#options.memories.read(memoryId);
     if (memory?.status !== "active") return "gone";
     if (memory.updatedAt > settledAt) return "changed";
-    await this.#archiveMemory(memoryId);
-    return "undone";
+    return {
+      apply: async () => {
+        await this.#archiveMemory(memoryId);
+        return "undone";
+      },
+    };
   }
 
-  async undoRevoke(ruleId: string, settledAt: string): Promise<ActionUndoResult> {
+  async planUndoRevoke(ruleId: string, settledAt: string): Promise<ActionUndoPlan> {
     if (!ruleId.startsWith(OWNER_RULE_ID_PREFIX) || ruleId.length > 64) return "gone";
     const current = await this.#options.rules.read({ ...this.#scope(), ruleId });
     if (!current) return "gone";
     if (current.status !== "retired" || current.updatedAt > settledAt) return "changed";
     if (enforceableOwnerRule({ ...current, status: "active" }) === undefined) return "gone";
-    const live = await this.#options.rules.list({ ...this.#scope(), includeRetired: false });
-    if (live.length >= ACTIVE_RULE_LIMIT)
-      throw new OwnerRuleError("RULE_LIMIT_REACHED", String(ACTIVE_RULE_LIMIT));
     const memoryId = current.sourceMemoryId as MemoryId | null;
     const source = memoryId ? await this.#options.memories.read(memoryId) : undefined;
     if (
@@ -1022,18 +1050,25 @@ export class ProductionOwnerRuleWriter {
       source?.status !== "trashed"
     )
       return "gone";
-    const revived = memoryId ? await this.#reviveMemory(memoryId) : false;
-    const restored = await this.#options.rules.setStatus({
-      ...this.#scope(),
-      ruleId,
-      status: "active",
-      expectedRevision: current.revision,
-      reason: "owner_confirmed",
-      now: this.#options.clock.now(),
-    });
-    if (restored) return "undone";
-    if (revived && memoryId) await this.#archiveMemory(memoryId);
-    return "changed";
+    return {
+      apply: async () => {
+        const live = await this.#options.rules.list({ ...this.#scope(), includeRetired: false });
+        if (live.length >= ACTIVE_RULE_LIMIT)
+          throw new OwnerRuleError("RULE_LIMIT_REACHED", String(ACTIVE_RULE_LIMIT));
+        const revived = memoryId ? await this.#reviveMemory(memoryId) : false;
+        const restored = await this.#options.rules.setStatus({
+          ...this.#scope(),
+          ruleId,
+          status: "active",
+          expectedRevision: current.revision,
+          reason: "owner_confirmed",
+          now: this.#options.clock.now(),
+        });
+        if (restored) return "undone";
+        if (revived && memoryId) await this.#archiveMemory(memoryId);
+        return "changed";
+      },
+    };
   }
 
   async undo(ruleId: string): Promise<ListedOwnerRule> {
