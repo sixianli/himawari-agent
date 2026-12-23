@@ -241,7 +241,7 @@ describe("build process contract", () => {
 });
 
 describe("five-project execution contract", () => {
-  it("gives every project as many workers as the machine holds, integration within its own budget", async () => {
+  it("gives every project as many workers as the machine holds beside one free CPU, integration within its own budget", async () => {
     const options = await fixture();
     const value = mocks.policy.getMockImplementation()().policy;
     for (const project of value.testProjects) project.fileParallelism = true;
@@ -253,7 +253,7 @@ describe("five-project execution contract", () => {
     await runTests(options);
     const fitting = Math.max(
       1,
-      Math.min(os.availableParallelism(), Math.floor(os.totalmem() / (2 * 1024 ** 3))),
+      Math.min(os.availableParallelism() - 1, Math.floor(os.totalmem() / (2 * 1024 ** 3))),
     );
     for (const [, args] of mocks.execute.mock.calls) {
       const project = args[args.indexOf("--project") + 1];

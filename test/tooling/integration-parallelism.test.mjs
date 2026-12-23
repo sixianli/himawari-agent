@@ -140,11 +140,12 @@ describe("bounded integration scheduling", () => {
   });
 
   it.each([
-    ["GitHub's free Linux machine", 4, 16, 4],
+    ["GitHub's free Linux machine", 4, 16, 3],
     ["an 8 GB Mac", 8, 8, 4],
     ["a small container", 4, 2, 1],
+    ["a machine with one CPU", 1, 8, 1],
   ])(
-    "uses every CPU that memory allows for the other projects on %s",
+    "leaves one CPU free and uses the rest that memory allows for the other projects on %s",
     async (_name, availableCpus, gib, expected) => {
       const { testWorkerCount } = await import("../../scripts/ci/test-concurrency.mjs");
       expect(
@@ -160,11 +161,11 @@ describe("bounded integration scheduling", () => {
   });
 
   it.each([
-    ["GitHub's free Linux machine", 4, 16, 4],
+    ["GitHub's free Linux machine", 4, 16, 3],
     ["an 8 GB Mac", 8, 8, 4],
     ["a small container", 4, 2, 1],
   ])(
-    "gives the tooling tests every CPU that memory allows on %s",
+    "gives the tooling tests every CPU but one that memory allows on %s",
     async (_name, availableCpus, gib, expected) => {
       const { testWorkerCount } = await import("../../scripts/ci/test-concurrency.mjs");
       expect(
