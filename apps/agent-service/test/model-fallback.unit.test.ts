@@ -18,6 +18,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   ConfiguredPiModelBindingPort,
   type ConfiguredPiModelDescriptor,
@@ -216,6 +217,7 @@ async function world(answer: (model: string) => Answer) {
   const server = await magpie(answer);
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-model-fallback-"));
   directories.push(stateRoot);
+  await copyMigratedDatabase(path.join(stateRoot, "product.sqlite"));
   const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
   const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
   try {
