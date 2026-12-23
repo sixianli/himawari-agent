@@ -2229,6 +2229,55 @@ describe("subthreads opened by the main conversation", () => {
     expect(await f.worker.claim()).toBeUndefined();
   });
 
+  it("[I-261223-dwv9] passes a change of plan to a subthread that is in the middle of a model call, because only money already spent counts towards its budget", async () => {
+    const f = await fixture();
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const working = await f.started(opened.subthread);
+    const account = (spentMicros: number, reservedMicros: number) => {
+      const handle = openQualifiedDatabase(f.file);
+      try {
+        handle
+          .prepare(
+            `INSERT INTO model_budget_accounts (owner_id, agent_id, account_id, parent_kind, run_id,
+              data_classification, reserved_cost_micros, spent_cost_micros, status, revision)
+             VALUES (?, ?, ?, 'run', ?, 'private', ?, ?, 'active', 0)
+             ON CONFLICT DO UPDATE SET reserved_cost_micros = excluded.reserved_cost_micros,
+               spent_cost_micros = excluded.spent_cost_micros`,
+          )
+          .run(
+            OWNER_ID,
+            AGENT_ID,
+            `run:${working.runId}`,
+            working.runId,
+            reservedMicros,
+            spentMicros,
+          );
+      } finally {
+        handle.close();
+      }
+    };
+    account(210_000, 4_520_000);
+    const change = await f.ownerSays("change", "补发的改成 1 月 12 日发出");
+    await f.call(change.runId, "subthread_send", {
+      subthread: opened.subthread,
+      text: "补发的改成 1 月 12 日发出",
+    });
+    expect(await f.subthreads.overBudget(opened.subthread)).toBe(false);
+    expect((await f.subthreads.backgroundWork()).matters[0]?.subthreads[0]?.spentMicros).toBe(
+      210_000,
+    );
+    expect(
+      (await f.store.taskTreeFacts({ ...scope, runId: opened.runId })).runs.map(
+        ({ spentMicros }) => spentMicros,
+      ),
+    ).toEqual([210_000]);
+    account(1_000_000, 0);
+    await expect(
+      f.call(change.runId, "subthread_send", { subthread: opened.subthread, text: "接着写" }),
+    ).rejects.toMatchObject({ code: "OVER_BUDGET" });
+  });
+
   it("[ADR-0285] stops a subthread at its budget, tells the main conversation once, and lets it carry on only when the main conversation raises the budget", async () => {
     const f = await fixture();
     const said = await f.ownerSays("budget", "帮我比较三家东京的牙科诊所");
@@ -2357,7 +2406,7 @@ describe("subthreads opened by the main conversation", () => {
     await f.settle(working);
   });
 
-  it("REVERSE: does not start a run for a subthread already over its budget", async () => {
+  it("REVERSE: does not start a run for a subthread already over its budget, counting a call whose cost never became known at what was set aside for it", async () => {
     const f = await fixture();
     const opened = await f.open();
     await f.finish(await f.mainThread.ensure(), opened.runId);
@@ -2374,7 +2423,7 @@ describe("subthreads opened by the main conversation", () => {
         .prepare(
           `INSERT INTO model_budget_accounts (owner_id, agent_id, account_id, parent_kind, run_id,
             data_classification, reserved_cost_micros, spent_cost_micros, status, revision)
-           VALUES (?, ?, ?, 'run', ?, 'private', 100000, 900000, 'active', 0)`,
+           VALUES (?, ?, ?, 'run', ?, 'private', 100000, 900000, 'reconcile_required', 0)`,
         )
         .run(OWNER_ID, AGENT_ID, `run:${first.runId}`, first.runId);
     } finally {
