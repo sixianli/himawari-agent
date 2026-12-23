@@ -1,4 +1,5 @@
 export * from "./action-policy-service.js";
+export * from "./address-appearance.js";
 export * from "./agent-gateway-service.js";
 export * from "./agent-gateway-v2-service.js";
 export * from "./agent-thread-gateway-service.js";
@@ -38,6 +39,7 @@ export { usdCostsEqual, usdCostToMicros } from "./model-cost.js";
 export * from "./model-egress.js";
 export * from "./model-invocation-admission-service.js";
 export * from "./model-visibility.js";
+export * from "./outbound-content.js";
 export * from "./owner-day.js";
 export * from "./owner-intent-answer.js";
 export * from "./owner-profile-service.js";

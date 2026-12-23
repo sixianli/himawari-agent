@@ -3,12 +3,16 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   ApplicationPortError,
   type ApprovalDisplayInput,
+  OWN_COMPUTER_PLACE,
+  OWNER_MAC_PLACE,
+  type OutgoingContent,
   type OwnerTimeZoneReader,
   PORT_ERROR_CODES,
   type ProductConfiguration,
   type ReleasedVaultSecrets,
   type RuntimeToolDescriptor,
   type RuntimeToolInvocation,
+  type ToolPlace,
   VaultError,
   type VaultScope,
   type VaultService,
@@ -42,7 +46,10 @@ import {
   TOOL_RESULT_BROWSER_MAC_SIGN_IN,
   TOOL_RESULT_BROWSER_MAC_STOPPED,
   TOOL_RESULT_BROWSER_NO_PAGE,
+  TOOL_RESULT_BROWSER_NOT_ON_PHONE,
+  TOOL_RESULT_BROWSER_ON_PHONE,
   TOOL_RESULT_BROWSER_POP_UP,
+  TOOL_RESULT_BROWSER_REFUSED,
   TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY,
   TOOL_RESULT_BROWSER_SIGNED_IN_FROM_APP,
   TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED,
@@ -61,6 +68,7 @@ import {
   UserComputerClient,
   type UserComputerLiveChannel,
 } from "@himawari-agent/runtime-sandbox/computers";
+import { type BrowserSightReport, type BrowserTrouble, onceEach } from "./browser-trouble.js";
 import { BrowserFileError, type BrowserUpload } from "./production-browser-files.js";
 import { type BrowserMemory, ProcessBrowserMemory } from "./production-browser-memory.js";
 import {
@@ -107,7 +115,6 @@ const APP_SIGN_IN_VALUE_CHARACTERS = 4096;
 const DEVICE_REQUEST_MS = 60_000;
 const HAND_OVER_REASON_CHARACTERS = 300;
 const VAULT_ACTIONS: readonly ModelAction[] = ["sign_in", "ask_code"];
-const MAC_CHROME = "mac_chrome";
 const BROWSER_ON_MAC_CHROME = "BROWSER_ON_MAC_CHROME";
 const MAC_CHROME_ACTIONS = new Set([
   "open",
@@ -160,6 +167,28 @@ function browserStepOf(
   };
 }
 
+function outgoingOf(
+  action: ModelAction,
+  args: RuntimeToolInvocation["arguments"],
+  sites: readonly string[],
+): OutgoingContent | undefined {
+  const url = args["url"];
+  if (action === "open" && typeof url === "string")
+    return { kind: "web_address", to: new URL(url).hostname, content: url };
+  const written =
+    action === "type" ? args["text"] : action === "press" ? characterOf(args["key"]) : undefined;
+  const to = sites[0];
+  return typeof written === "string" && written.trim().length > 0 && to !== undefined
+    ? { kind: "typed_text", to, content: written }
+    : undefined;
+}
+
+function characterOf(key: unknown): string | undefined {
+  if (typeof key !== "string") return undefined;
+  const pressed = key.split("+").findLast((part) => part.length > 0) ?? key;
+  return Array.from(pressed).length === 1 ? pressed : undefined;
+}
+
 export type BrowserLocale = "zh-CN" | "en" | "ja";
 
 export interface BrowserComputerExecInput {
@@ -202,6 +231,7 @@ export interface BrowserStep {
 }
 
 export interface BrowserToolHooks {
+  readonly sendOut: (outgoing: OutgoingContent) => Promise<{ readonly approved: boolean }>;
   readonly authorizeSites: (
     sites: readonly string[],
     display: () => Promise<ApprovalDisplayInput>,
@@ -220,6 +250,7 @@ export interface BrowserToolHooks {
     display: () => Promise<ApprovalDisplayInput>,
   ) => Promise<BrowserHandOverOutcome>;
   readonly markExternalContent: () => Promise<void>;
+  readonly markPlace: (place: ToolPlace) => Promise<void>;
   readonly saveDownload: (download: {
     readonly name: string;
     readonly bytes: Uint8Array;
@@ -249,6 +280,9 @@ export interface ProductionBrowserToolsOptions {
   readonly navigationTimeoutMs: number;
   readonly actionTimeoutMs: number;
   readonly settleMs: number;
+  readonly slowAfterMs: number;
+  readonly reopenAfterMs: number;
+  readonly giveUpAfterMs: number;
   readonly maxDownloadBytes: number;
   readonly handOverWaitMs: number;
   readonly acceptsImages: (modelRef: string) => boolean | Promise<boolean>;
@@ -258,17 +292,22 @@ export interface ProductionBrowserToolsOptions {
   readonly memory?: BrowserMemory;
   readonly vault?: BrowserVault;
   readonly macChrome?: Pick<MacChromeBridge, "connected" | "exec" | "release">;
+  readonly onTrouble?: (trouble: BrowserTrouble) => void;
 }
 
 export class BrowserToolError extends Error {
   readonly code: string;
   readonly note: string;
   readonly detail: string | undefined;
-  constructor(code: string, note: string, detail?: string) {
+  constructor(code: string, note: string, detail?: string, state?: ProgramState) {
     super(code);
     this.code = code;
     this.detail = detail;
-    this.note = detail ? `${note}（${detail.slice(0, DETAIL_CHARACTERS)}）` : note;
+    const facts = [
+      ...(detail ? [detail.slice(0, DETAIL_CHARACTERS)] : []),
+      ...(state ? [`browser: ${JSON.stringify(stateForModel(state))}`] : []),
+    ];
+    this.note = facts.length > 0 ? `${note}（${facts.join("；")}）` : note;
   }
 }
 
@@ -282,6 +321,7 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
   return [
     {
       name: "browser",
+      showsWebPages: true,
       capabilityRef: BROWSER_CAPABILITY_REF,
       capabilityHandleRef: null,
       description: TOOL_BROWSER.text,
@@ -405,7 +445,27 @@ interface ProgramDownload {
   readonly problem?: string;
 }
 
+interface ProgramState extends BrowserSightReport {
+  readonly site?: string;
+  readonly status?: number;
+  readonly onPhone?: boolean;
+}
+
+function stateForModel({ phase, site, status, why, attempt, ms, onPhone }: ProgramState) {
+  const waited = ms !== undefined && phase !== "opening";
+  return {
+    phase,
+    ...(site ? { site } : {}),
+    ...(status === undefined ? {} : { status }),
+    ...(why ? { why } : {}),
+    ...(attempt === undefined ? {} : { tries: attempt }),
+    ...(waited ? { waitedSeconds: Math.round(ms / 1000) } : {}),
+    ownerSees: (onPhone ? TOOL_RESULT_BROWSER_ON_PHONE : TOOL_RESULT_BROWSER_NOT_ON_PHONE).text,
+  };
+}
+
 interface ProgramResponse {
+  readonly state?: ProgramState;
   readonly ok: boolean;
   readonly page?: { readonly url: string; readonly title: string };
   readonly text?: string;
@@ -519,6 +579,7 @@ export function deviceBrowserLive(input: {
   readonly computers: Pick<UserComputerClient, "live">;
   readonly control: { readonly limitMs: number; readonly warnMs: number };
   readonly ownerOnMac?: () => boolean;
+  readonly noticeTrouble?: (state: BrowserSightReport) => void;
 }) {
   return async (request: {
     readonly authentication: { readonly ownerId: string };
@@ -538,7 +599,7 @@ export function deviceBrowserLive(input: {
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "BROWSER_LIVE_NOT_FOUND");
     if (request.browser === "owner" && input.ownerOnMac?.())
       return endedLive(BROWSER_ON_MAC_CHROME);
-    return input.computers.live({
+    const channel = input.computers.live({
       ownerId,
       ...(request.browser === "owner"
         ? { profile: "owner" as const }
@@ -550,6 +611,10 @@ export function deviceBrowserLive(input: {
       controlWarnMs: input.control.warnMs,
       maxFileBytes: THREAD_ARTIFACT_COPY_LIMIT_BYTES,
     });
+    channel.onMessage(({ type, state }) => {
+      if (type === "state") input.noticeTrouble?.(state as BrowserSightReport);
+    });
+    return channel;
   };
 }
 
@@ -620,9 +685,11 @@ function noteOf(response: ProgramResponse): Record<string, unknown> {
   const notes = [
     ...(response.popUp ? [TOOL_RESULT_BROWSER_POP_UP.text] : []),
     ...(response.unfinished ? [TOOL_RESULT_BROWSER_UNFINISHED.text] : []),
+    ...(response.state?.phase === "refused" ? [TOOL_RESULT_BROWSER_REFUSED.text] : []),
     ...(response.downloads?.length ? [TOOL_RESULT_BROWSER_FILES.text] : []),
   ];
   return {
+    ...(response.state ? { browser: stateForModel(response.state) } : {}),
     ...(response.unfinished ? { unfinished: response.unfinished } : {}),
     ...(notes.length > 0 ? { note: notes.join("\n") } : {}),
   };
@@ -647,6 +714,7 @@ export class ProductionBrowserTools {
   readonly #signIns = new Map<string, PendingSignIn>();
   readonly #macRuns = new Set<string>();
   readonly #stopping = new AsyncLocalStorage<AbortSignal | undefined>();
+  readonly noticeTrouble: (state: BrowserSightReport) => void;
   #ownerRoute: "cloud" | "mac" = "cloud";
 
   constructor(options: ProductionBrowserToolsOptions) {
@@ -667,6 +735,12 @@ export class ProductionBrowserTools {
       options.actionTimeoutMs < 1 ||
       !Number.isSafeInteger(options.settleMs) ||
       options.settleMs < 1 ||
+      !Number.isSafeInteger(options.slowAfterMs) ||
+      options.slowAfterMs < 1 ||
+      !Number.isSafeInteger(options.reopenAfterMs) ||
+      options.reopenAfterMs < 1 ||
+      !Number.isSafeInteger(options.giveUpAfterMs) ||
+      options.giveUpAfterMs <= options.reopenAfterMs ||
       !Number.isSafeInteger(options.maxDownloadBytes) ||
       options.maxDownloadBytes < 1 ||
       !Number.isSafeInteger(options.handOverWaitMs) ||
@@ -674,6 +748,7 @@ export class ProductionBrowserTools {
     )
       throw new Error("BROWSER_TOOL_LIMITS_INVALID");
     this.#options = options;
+    this.noticeTrouble = onceEach(options.slowAfterMs, (trouble) => options.onTrouble?.(trouble));
   }
 
   restore(): Promise<void> {
@@ -707,11 +782,13 @@ export class ProductionBrowserTools {
     await this.restore();
     const onMac = target.profile === "owner" && (await this.#routeOwner(action));
     if (onMac) this.#macRuns.add(invocation.runId);
+    if (target.profile === "owner")
+      await hooks.markPlace(onMac ? OWNER_MAC_PLACE : OWN_COMPUTER_PLACE);
     if (onMac && (action === "hand_over" || VAULT_ACTIONS.includes(action)))
       return {
         value: {
           outcome: "ask_owner",
-          where: MAC_CHROME,
+          where: OWNER_MAC_PLACE,
           note: TOOL_RESULT_BROWSER_MAC_SIGN_IN.text,
         },
       };
@@ -747,7 +824,9 @@ export class ProductionBrowserTools {
     const step = VAULT_ACTIONS.includes(action)
       ? undefined
       : browserStepOf(isPublic, args, this.#lastPages.get(siteKey), element, upload);
-    if (sites.length > 0 && !readOnly && !linkOnly)
+    const outgoing = isPublic ? outgoingOf(action, args, sites) : undefined;
+    const sentOut = outgoing ? await hooks.sendOut(outgoing) : undefined;
+    if (sites.length > 0 && !readOnly && !linkOnly && !sentOut?.approved)
       await hooks.authorizeSites(sites, this.#display(action, sites, onMac, element, upload), step);
     if (VAULT_ACTIONS.includes(action)) {
       if (sites.length === 0)
@@ -809,7 +888,7 @@ export class ProductionBrowserTools {
       ...(files.length > 0 ? { files } : {}),
       blockedHosts: response.blockedHosts ?? [],
       ...noteOf(response),
-      ...(onMac ? { where: MAC_CHROME } : {}),
+      ...(onMac ? { where: OWNER_MAC_PLACE } : {}),
     };
     const shown = response.stepImage
       ? {
@@ -990,6 +1069,14 @@ export class ProductionBrowserTools {
     hooks: BrowserToolHooks,
     settled: () => void,
   ): Promise<BrowserToolResult> {
+    const deadline = invocation.executionDeadlineAt as string;
+    const waitForOwner = (waiting: boolean) =>
+      this.#exec(
+        { action: "ask_owner", waiting, ...targetFields(target), ...this.#limits(deadline) },
+        [],
+        deadline,
+      );
+    await waitForOwner(true);
     const outcome = await hooks.handOver(
       {
         browser: target.profile,
@@ -1010,11 +1097,11 @@ export class ProductionBrowserTools {
       },
     );
     settled();
+    if (outcome !== "taken") await waitForOwner(false).catch(() => undefined);
     if (outcome === "declined")
       return { value: { outcome, note: TOOL_RESULT_BROWSER_HAND_OVER_DECLINED.text } };
     if (outcome === "not_taken")
       return { value: { outcome, note: TOOL_RESULT_BROWSER_HAND_OVER_NOT_TAKEN.text } };
-    const deadline = invocation.executionDeadlineAt as string;
     const response = await this.#exec(
       { action: "hand_back", ...targetFields(target), ...this.#limits(deadline) },
       [],
@@ -1422,11 +1509,16 @@ export class ProductionBrowserTools {
   }
 
   #stepLimits(remaining: number) {
+    const giveUpAfterMs = Math.max(2, Math.min(remaining, this.#options.giveUpAfterMs));
+    const share = giveUpAfterMs / this.#options.giveUpAfterMs;
     return {
       timeoutMs: remaining,
       navigationTimeoutMs: Math.min(remaining, this.#options.navigationTimeoutMs),
       actionTimeoutMs: Math.min(remaining, this.#options.actionTimeoutMs),
       settleMs: Math.min(remaining, this.#options.settleMs),
+      slowAfterMs: this.#options.slowAfterMs,
+      reopenAfterMs: Math.max(1, Math.floor(this.#options.reopenAfterMs * share)),
+      giveUpAfterMs,
     };
   }
 
@@ -1574,6 +1666,8 @@ export class ProductionBrowserTools {
         error instanceof Error && "code" in error && typeof error.code === "string"
           ? error.code
           : "BROWSER_COMPUTER_UNAVAILABLE";
+      if (!signal?.aborted)
+        this.#options.onTrouble?.({ event: "browser.trouble", kind: "broke", why: code });
       const detail =
         error instanceof Error && "detail" in error && typeof error.detail === "string"
           ? error.detail
@@ -1589,6 +1683,13 @@ export class ProductionBrowserTools {
       const stderr = new TextDecoder().decode(result.stderr).split("\n")[0] ?? "";
       throw new BrowserToolError("BROWSER_FAILED", TOOL_RESULT_BROWSER_UNAVAILABLE.text, stderr);
     }
+    if (response.error?.code === "BROWSER_START_FAILED")
+      this.#options.onTrouble?.({
+        event: "browser.trouble",
+        kind: "broke",
+        why: response.error.code,
+      });
+    if (response.state) this.noticeTrouble(response.state);
     return this.#answered(response);
   }
 
@@ -1613,10 +1714,11 @@ export class ProductionBrowserTools {
 
   #answered(response: ProgramResponse): ProgramResponse {
     if (response.ok) return response;
+    const { state } = response;
     const code = response.error?.code ?? "BROWSER_FAILED";
     const detail = response.error?.detail;
     if (code === "BROWSER_SITE_NOT_ALLOWED")
-      throw new BrowserToolError(code, TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED.text, detail);
+      throw new BrowserToolError(code, TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED.text, detail, state);
     if (code === "BROWSER_NO_PAGE")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_NO_PAGE.text);
     if (code === "BROWSER_POP_UP_OPEN")
@@ -1626,12 +1728,12 @@ export class ProductionBrowserTools {
     if (code === "BROWSER_FILE_ON_MAC")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_FILE_ON_MAC.text);
     if (STEP_FAILURES.has(code))
-      throw new BrowserToolError(code, TOOL_RESULT_BROWSER_STEP_FAILED.text, detail);
+      throw new BrowserToolError(code, TOOL_RESULT_BROWSER_STEP_FAILED.text, detail, state);
     if (code === "BROWSER_OWNER_STOPPED")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_MAC_STOPPED.text);
     if (code === "BROWSER_USER_IN_CONTROL")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_USER_IN_CONTROL.text);
-    throw new BrowserToolError(code, TOOL_RESULT_BROWSER_UNAVAILABLE.text, detail);
+    throw new BrowserToolError(code, TOOL_RESULT_BROWSER_UNAVAILABLE.text, detail, state);
   }
 }
 
@@ -1639,7 +1741,7 @@ export function createConfiguredBrowserTools(
   configuration: Pick<ProductConfiguration, "ownerId" | "runPolicy">,
   options: { readonly memory: BrowserMemory } & Pick<
     ProductionBrowserToolsOptions,
-    "acceptsImages" | "now" | "readLocale" | "timeZone" | "vault" | "macChrome"
+    "acceptsImages" | "now" | "readLocale" | "timeZone" | "vault" | "macChrome" | "onTrouble"
   >,
 ): ProductionBrowserTools | undefined {
   const computers = configuration.runPolicy?.userComputers;
@@ -1655,6 +1757,9 @@ export function createConfiguredBrowserTools(
     navigationTimeoutMs: browser.navigationTimeoutMs,
     actionTimeoutMs: browser.actionTimeoutMs,
     settleMs: browser.settleMs,
+    slowAfterMs: browser.slowAfterMs,
+    reopenAfterMs: browser.reopenAfterMs,
+    giveUpAfterMs: browser.giveUpAfterMs,
     maxDownloadBytes: THREAD_ARTIFACT_COPY_LIMIT_BYTES,
     handOverWaitMs: browser.handOver.waitSeconds * 1000,
     ...options,

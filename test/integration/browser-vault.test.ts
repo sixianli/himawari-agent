@@ -101,6 +101,9 @@ beforeAll(async () => {
     actionTimeoutMs: 5_000,
     timeZone: fixedTimeZone("Asia/Tokyo"),
     settleMs: 200,
+    slowAfterMs: 8_000,
+    reopenAfterMs: 20_000,
+    giveUpAfterMs: 30_000,
     maxDownloadBytes: 1024 * 1024,
     handOverWaitMs: 60_000,
     acceptsImages: () => false,
@@ -145,11 +148,13 @@ function call(args: Record<string, unknown>): RuntimeToolInvocation {
 }
 
 const hooks = {
+  sendOut: async () => ({ approved: false }),
   authorizeSites: async () => undefined,
   handOver: async (): Promise<never> => {
     throw new Error("BROWSER_HAND_OVER_NOT_EXPECTED");
   },
   markExternalContent: async () => undefined,
+  markPlace: async () => undefined,
   saveDownload: async (): Promise<never> => {
     throw new Error("UNEXPECTED_DOWNLOAD");
   },
