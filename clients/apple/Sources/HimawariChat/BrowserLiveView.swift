@@ -327,8 +327,8 @@ struct BrowserLivePreview: View {
                 HStack(spacing: 8) {
                     if let model {
                         BrowserSightClock(model: model) { words in
-                            if let words {
-                                Text(words.short)
+                            if let said = words?.besidePicture {
+                                Text(said)
                                     .font(.footnote)
                                     .foregroundStyle(Color.hmMuted)
                                     .fixedSize(horizontal: false, vertical: true)
