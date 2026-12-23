@@ -180,6 +180,8 @@ enum DemoScene: String, CaseIterable {
     case browserOpening = "next-21-browser-opening"
     case browserUnanswered = "next-21-browser-unanswered"
     case browserRefused = "next-21-browser-refused"
+    case chatOnYourMac = "next-22-chat-on-your-mac"
+    case chatOrdinaryStep = "next-22-chat-ordinary-step"
     case handoverTyping = "19-senses-6-share-sheet"
     case handoverTooMany = "19-senses-6b-share-too-many"
     case handoverQueued = "19-senses-6c-share-queued"
@@ -317,6 +319,10 @@ struct DemoSceneView: View {
         case .chatWritingFile:
             chat(DemoChatFixtures.writingFile())
                 .environment(\.chatStopRun, { _, _ in })
+        case .chatOnYourMac:
+            chat(DemoChatFixtures.bookingOnYourMac())
+        case .chatOrdinaryStep:
+            chat(DemoChatFixtures.ordinaryStep())
         case .chatAnsweringOffline:
             chat(DemoChatFixtures.answeringOffline())
         case .chatResultUnconfirmed:

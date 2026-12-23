@@ -32,6 +32,7 @@ import {
   ThreadPromptBundleService,
   type ToolRefusalConfiguration,
   type TraceStorePort,
+  toolPlaceRecorder,
   type WorkerRunPort,
 } from "@himawari-agent/application";
 import { canonicalAuthorizationSnapshot } from "@himawari-agent/application/action-intent-snapshot";
@@ -320,6 +321,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
     { record: "trace.record" },
   );
   const recallCitations = new ProductionRecallCitations((input) => trace.record(input));
+  const markToolPlace = toolPlaceRecorder({
+    trace: repository.traceStore(),
+    record: (input) => trace.record(input),
+  });
   const memory: Pick<MemoryPort, "search"> = {
     search: async (request) => {
       const found = await timings.measure(request.runId, "memory.search", () =>
@@ -1158,5 +1163,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
     background,
     cacheKeepalive,
     inspectToolResultRecovery,
+    markToolPlace,
   });
 }

@@ -3,6 +3,8 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   ApplicationPortError,
   type ApprovalDisplayInput,
+  OWN_COMPUTER_PLACE,
+  OWNER_MAC_PLACE,
   type OutgoingContent,
   type OwnerTimeZoneReader,
   PORT_ERROR_CODES,
@@ -10,6 +12,7 @@ import {
   type ReleasedVaultSecrets,
   type RuntimeToolDescriptor,
   type RuntimeToolInvocation,
+  type ToolPlace,
   VaultError,
   type VaultScope,
   type VaultService,
@@ -110,7 +113,6 @@ const APP_SIGN_IN_VALUE_CHARACTERS = 4096;
 const DEVICE_REQUEST_MS = 60_000;
 const HAND_OVER_REASON_CHARACTERS = 300;
 const VAULT_ACTIONS: readonly ModelAction[] = ["sign_in", "ask_code"];
-const MAC_CHROME = "mac_chrome";
 const BROWSER_ON_MAC_CHROME = "BROWSER_ON_MAC_CHROME";
 const MAC_CHROME_ACTIONS = new Set([
   "open",
@@ -246,6 +248,7 @@ export interface BrowserToolHooks {
     display: () => Promise<ApprovalDisplayInput>,
   ) => Promise<BrowserHandOverOutcome>;
   readonly markExternalContent: () => Promise<void>;
+  readonly markPlace: (place: ToolPlace) => Promise<void>;
   readonly saveDownload: (download: {
     readonly name: string;
     readonly bytes: Uint8Array;
@@ -754,11 +757,13 @@ export class ProductionBrowserTools {
     const target = browserTarget(invocation, action);
     const onMac = target.profile === "owner" && this.#routeOwner(action);
     if (onMac) this.#macRuns.add(invocation.runId);
+    if (target.profile === "owner")
+      await hooks.markPlace(onMac ? OWNER_MAC_PLACE : OWN_COMPUTER_PLACE);
     if (onMac && (action === "hand_over" || VAULT_ACTIONS.includes(action)))
       return {
         value: {
           outcome: "ask_owner",
-          where: MAC_CHROME,
+          where: OWNER_MAC_PLACE,
           note: TOOL_RESULT_BROWSER_MAC_SIGN_IN.text,
         },
       };
@@ -858,7 +863,7 @@ export class ProductionBrowserTools {
       ...(files.length > 0 ? { files } : {}),
       blockedHosts: response.blockedHosts ?? [],
       ...noteOf(response),
-      ...(onMac ? { where: MAC_CHROME } : {}),
+      ...(onMac ? { where: OWNER_MAC_PLACE } : {}),
     };
     const shown = response.stepImage
       ? {

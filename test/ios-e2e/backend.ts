@@ -84,6 +84,7 @@ import {
   LONG_ANSWER_LINES,
   LONG_REQUEST,
   MAC_CHROME_DONE,
+  MAC_CHROME_READ_ACTIVITY,
   MAC_CHROME_REQUEST,
   MAC_CHROME_SIGN_IN_REASON,
   MAC_CHROME_STOP_REQUEST,
@@ -528,7 +529,10 @@ function macChromeCalls(
       input: { action: "type", browser: "owner", ref: page.password, text: page.login.password },
     },
     { name: BROWSER_TOOL, input: { action: "press", browser: "owner", key: "Enter" } },
-    { name: BROWSER_TOOL, input: { action: "read", browser: "owner" } },
+    {
+      name: BROWSER_TOOL,
+      input: { action: "read", browser: "owner", activity: MAC_CHROME_READ_ACTIVITY },
+    },
     {
       name: BROWSER_TOOL,
       input: { action: "hand_over", browser: "owner", reason: MAC_CHROME_SIGN_IN_REASON },
@@ -984,8 +988,16 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
   const ids = { next: (namespace: string) => `${namespace}:${randomUUID()}` };
   const workspace = path.join(root, "workspace");
   await mkdir(workspace, { recursive: true });
-  const tools = e2eTools({ h, clock, workspace, ids, browser, subthreads });
-  const runs = createProductionRunComposition({
+  const tools = e2eTools({
+    h,
+    clock,
+    workspace,
+    ids,
+    browser,
+    subthreads,
+    markToolPlace: (mark) => runs.markToolPlace(mark),
+  });
+  const runs: ReturnType<typeof createProductionRunComposition> = createProductionRunComposition({
     timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     configuration: {

@@ -972,6 +972,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
         },
         handOver: async () => "taken",
         markExternalContent: async () => {},
+        markPlace: async () => {},
         saveDownload: async (): Promise<never> => {
           throw new Error("UNEXPECTED_DOWNLOAD");
         },

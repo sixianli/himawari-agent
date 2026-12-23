@@ -910,19 +910,11 @@ struct ChatRowView: View, @MainActor Equatable {
         }
     }
 
-    private func liveBrowser(_ line: ProcessLine) -> BrowserProfile? {
-        switch line {
-        case let .working(current, _): current.phase == .started ? current.browser : nil
-        case let .waiting(step): step.browser
-        default: nil
-        }
-    }
-
     @ViewBuilder
     private func withPreview(runId: String, line: ProcessLine, @ViewBuilder _ row: () -> some View) -> some View {
         HStack(spacing: DesignTokens.ProcessRow.gap) {
             row()
-            if let browser = liveBrowser(line), let preview = actions.browserPreview {
+            if let browser = line.watchableBrowser, let preview = actions.browserPreview {
                 preview(runId, browser)
             }
         }
