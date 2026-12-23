@@ -718,7 +718,7 @@ export class ProductionSubthreads {
 
   get conditions(): Pick<
     ProductionConditionTasks,
-    "list" | "stopByOwner" | "undoCreate" | "undoUpdate" | "undoCancel"
+    "list" | "stopByOwner" | "undoCreate" | "undoUpdate" | "undoCancel" | "describeAction"
   > {
     return this.#conditions;
   }
@@ -741,6 +741,11 @@ export class ProductionSubthreads {
     registry.register({
       kind: SUBTHREAD_EVENT_KIND,
       describe: "子线程",
+      label: {
+        zh: "子任务回报后",
+        en: "After a subtask reported back",
+        ja: "サブタスクの報告を受けて",
+      },
       externalContent: false,
       fromOwner: false,
       priority: 4,
@@ -749,6 +754,7 @@ export class ProductionSubthreads {
     registry.register({
       kind: MAIN_NOTE_EVENT_KIND,
       describe: "主对话",
+      label: { zh: "主对话交代的", en: "Asked by the main chat", ja: "メインの会話から頼まれて" },
       externalContent: false,
       fromOwner: false,
       priority: 3,
@@ -757,6 +763,7 @@ export class ProductionSubthreads {
     registry.register({
       kind: SUBTHREAD_CONTINUE_EVENT_KIND,
       describe: "接着做",
+      label: { zh: "接着做时", en: "While continuing", ja: "続きをしているとき" },
       externalContent: false,
       fromOwner: false,
       priority: 2,
@@ -765,6 +772,11 @@ export class ProductionSubthreads {
     registry.register({
       kind: TIMER_EVENT_KIND,
       describe: "定时",
+      label: {
+        zh: "定时任务到点后",
+        en: "When a scheduled task went off",
+        ja: "定期タスクの時刻になって",
+      },
       externalContent: false,
       fromOwner: false,
       priority: 2,
@@ -773,6 +785,11 @@ export class ProductionSubthreads {
     registry.register({
       kind: RESULT_BOARD_EVENT_KIND,
       describe: "结果板",
+      label: {
+        zh: "后台结果出来后",
+        en: "After a background result came in",
+        ja: "バックグラウンドの結果が出たあと",
+      },
       externalContent: false,
       fromOwner: false,
       priority: 3,
@@ -2339,6 +2356,37 @@ export class ProductionSubthreads {
       "active",
       this.#nextFrom(storedSchedule(timer.schedule), this.#options.clock.now()),
     );
+  }
+
+  async describeScheduled(
+    runId: string,
+    toolCallId: string,
+  ): Promise<
+    | {
+        readonly id: string;
+        readonly title: string | null;
+        readonly task: string;
+        readonly schedule: string;
+        readonly nextAt: string | null;
+        readonly live: boolean;
+      }
+    | undefined
+  > {
+    const timer = await this.#options.store.readTimer({
+      ...this.#scope,
+      id: `timer:${digest([runId, toolCallId])}`,
+    });
+    if (!timer) return undefined;
+    const subthread = await this.#options.store.read({ ...this.#scope, threadId: timer.threadId });
+    const live = timer.status === "active" || timer.status === "paused";
+    return {
+      id: timer.id,
+      title: subthread?.title ?? null,
+      task: (await this.#text(timer.taskRef)) ?? "",
+      schedule: scheduleText(storedSchedule(timer.schedule), this.#timeZone),
+      nextAt: live ? timer.nextAt : null,
+      live,
+    };
   }
 
   async undoSchedule(runId: string, toolCallId: string): Promise<ActionUndoResult> {

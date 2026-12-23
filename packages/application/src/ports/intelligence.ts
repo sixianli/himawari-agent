@@ -517,6 +517,7 @@ export interface RuntimeToolInvocation {
   readonly capabilityRef: string;
   readonly capabilityHandleRef: string | null;
   readonly arguments: JsonObject;
+  readonly actionReason?: string;
   readonly dataClassification: DataClassification;
 }
 
