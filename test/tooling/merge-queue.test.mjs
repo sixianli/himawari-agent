@@ -1091,6 +1091,96 @@ describe("合并队列 [ADR-0268]", () => {
         expect(dispatches(env)).toHaveLength(1);
       });
 
+      it("草稿那一轮整个跳过、又建得更晚时，GitHub 找不到 ci/required：不进候选，对同一个提交补跑一轮 CI，过了才进（I-261211-8fk6 第 4 次，PR 1681）", async () => {
+        const env = setup();
+        const head = env.fake.addPr(1, { "one.txt": "1\n" });
+        git(env.fake.origin, ["update-ref", "refs/heads/pr-1", head]);
+        const page = "https://github.com/sixianli/himawari-agent/actions/runs";
+        const [readyRound, draftRound, again] = [51366725962, 51366726838, 51398471275];
+        const suites = {
+          [readyRound]: 138790197985,
+          [draftRound]: 138790200369,
+          [again]: 138878442291,
+          51366725732: 138790197607,
+          51366727011: 138790200919,
+        };
+        const records = (rerun) => (sha) => ({
+          runs: [
+            [readyRound, "ci.yml", "success"],
+            [draftRound, "ci.yml", "skipped"],
+            [51366725732, "apple.yml", "success"],
+            [51366727011, "apple.yml", "skipped"],
+          ].map(([id, file, conclusion]) => ({
+            id,
+            path: `.github/workflows/${file}`,
+            status: "completed",
+            conclusion,
+            head_sha: sha,
+            check_suite_id: suites[id],
+            run_started_at: "2026-12-23T15:17:52Z",
+            html_url: `${page}/${id}`,
+          })),
+          checks: [
+            [158716729198, "ci/required", readyRound, "success"],
+            [158702732600, "tooling", readyRound, "success"],
+            [158700739614, "tooling", draftRound, "skipped"],
+            [
+              158700741212,
+              "github.event.pull_request.draft == true && 'ci/draft' || 'ci/required'",
+              draftRound,
+              "skipped",
+            ],
+            [158768165256, "apple/changes", 51366725732, "success"],
+            [158768085224, "apple/iphone", 51366725732, "success"],
+            [158700739334, "apple/changes", 51366727011, "skipped"],
+            [158700841807, "apple/iphone", 51366727011, "skipped"],
+            [158811243630, "tooling", again, "skipped"],
+            ...(rerun ? [[158812000000, "ci/required", again, rerun]] : []),
+          ].map(([id, name, run, conclusion]) => ({
+            id,
+            name,
+            conclusion,
+            status: "completed",
+            completed_at: "2026-12-23T17:05:53Z",
+            head_sha: sha,
+            check_suite: { id: suites[run] },
+            details_url: `${page}/${run}/job/${id}`,
+            html_url: `${page}/${run}/job/${id}`,
+          })),
+        });
+        real(env.fake, records(null));
+        const logs = [];
+        await step(env, { log: (line) => logs.push(line) });
+        await step(env);
+        expect(dispatches(env).map((call) => call.slice(1, 3))).toEqual([["pr-1", "ci.yml"]]);
+        expect(dispatches(env)[0][3]).toEqual({
+          base_sha: git(env.fake.origin, ["merge-base", "main", head]),
+        });
+        expect(logs.join("\n")).toContain("MQ_TEST_AGAIN #1 ci/required");
+        expect(comments(env)).toHaveLength(0);
+
+        real(env.fake, records("success"));
+        await step(env);
+        expect(dispatches(env)).toHaveLength(2);
+        expect(dispatches(env)[1][1]).toMatch(/^mq\//u);
+      });
+
+      it("补跑的那一轮跑完了 GitHub 还是找不到 ci/required：留言说清楚，不反复补跑", async () => {
+        const env = setup();
+        const head = env.fake.addPr(1, { "one.txt": "1\n" });
+        git(env.fake.origin, ["update-ref", "refs/heads/pr-1", head]);
+        env.fake.requiredStates = async () => [
+          { name: "ci/required", state: "pending", url: "round", unseenIn: "ci.yml" },
+        ];
+        await step(env);
+        Object.assign(env.fake.runs[0], { status: "completed", conclusion: "cancelled" });
+        await step(env);
+        await step(env);
+        expect(dispatches(env)).toHaveLength(1);
+        expect(comments(env)).toHaveLength(1);
+        expect(comments(env)[0].join(" ")).toContain("合一次最新 main 再推");
+      });
+
       it("真正那一轮有结果了就按它的算：过了或按改动跳过就进候选，没过就留言", async () => {
         expect(await decideOn({ ci: [green], iphone: iphone("success") })).toEqual({
           comments: 0,

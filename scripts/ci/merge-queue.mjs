@@ -89,6 +89,14 @@ export function newestSuiteCheck(checks, name) {
   return checks.filter((check) => check.name === name).sort(newer)[0];
 }
 
+const suiteOf = (run) => run?.check_suite_id ?? 0;
+
+export function roundWithoutCheck(checks, name, rounds) {
+  const newest = rounds.reduce((a, b) => (suiteOf(b) > suiteOf(a) ? b : a), null);
+  const seen = newestSuiteCheck(checks, name)?.check_suite?.id ?? 0;
+  return newest?.status === "completed" && suiteOf(newest) > seen ? newest : null;
+}
+
 const passesOnGithub = (check) =>
   check.status !== "completed" || ["success", "skipped", "neutral"].includes(check.conclusion);
 
@@ -453,12 +461,19 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       );
       return states.map((entry, index) => {
         const check = deciding.get(entry.name);
-        const file = `.github/workflows/${requiredContexts[index].workflow}`;
-        const newest = started
-          .filter((run) => run.path === file && run.head_sha === sha && !drafts.has(run.id))
+        const { workflow } = requiredContexts[index];
+        const rounds = started.filter(
+          (run) => run.path === `.github/workflows/${workflow}` && run.head_sha === sha,
+        );
+        const newest = rounds
+          .filter((run) => !drafts.has(run.id))
           .reduce((a, b) => (a && a.id > b.id ? a : b), null);
-        return check && supersededByNewerRun(check, newest)
-          ? { name: entry.name, state: "pending", url: newest.html_url }
+        if (check && supersededByNewerRun(check, newest))
+          return { name: entry.name, state: "pending", url: newest.html_url };
+        const unseen =
+          check && entry.state === "success" && roundWithoutCheck(runs, entry.name, rounds);
+        return unseen
+          ? { name: entry.name, state: "pending", url: unseen.html_url, unseenIn: workflow }
           : entry;
       });
     },
@@ -620,7 +635,7 @@ const withHiddenRound = (entry) =>
   entry.hidden
     ? {
         ...entry,
-        url: `${entry.url}；真正那一轮已经过了，但同一个提交上更晚建的另一轮是红的，多半是草稿那一轮。GitHub 只认最晚建的，进了候选也会被它拒绝合并。合一次最新 main 再推，换一个提交就好`,
+        url: `${entry.url}；真正那一轮已经过了，但同一个提交上更晚建的另一轮是红的，或者没有这一项，多半是草稿那一轮。GitHub 只认最晚建的，进了候选也会被它拒绝合并。合一次最新 main 再推，换一个提交就好`,
       }
     : entry;
 
@@ -878,6 +893,17 @@ export async function processQueue({
     return mergeCandidate(state.candidate, ci, main);
   };
 
+  const testAgainWhenUnseen = async (entry, { number, head, ref, main }) => {
+    if (!entry.unseenIn) return entry;
+    const again = await github.findRun(ref, head, entry.unseenIn);
+    if (again?.status === "completed") return { ...entry, state: "failure", hidden: true };
+    if (!again) {
+      await github.dispatch(ref, entry.unseenIn, { base_sha: repo.mergeBase(main, head) });
+      log(`MQ_TEST_AGAIN #${number} ${entry.name} is missing from the newest round ${entry.url}`);
+    }
+    return entry;
+  };
+
   const readiness = async (number, main) => {
     const pr = await github.pull(number);
     const problem = livePrProblem(pr, github.repository);
@@ -889,7 +915,9 @@ export async function processQueue({
     const { conflicts } = repo.mergeAsGithub(main, head);
     if (conflicts) return { eject: `它和 main 有冲突。${describeConflict(conflicts)}。` };
     const changed = repo.changedFiles(main, head);
-    const waiting = blockingChecks(await github.requiredStates(head));
+    const waiting = [];
+    for (const entry of blockingChecks(await github.requiredStates(head)))
+      waiting.push(await testAgainWhenUnseen(entry, { number, head, ref: pr.head.ref, main }));
     if (waiting.length > 0) {
       log(`MQ_WAIT_CHECKS #${number} ${describeChecks(waiting)}`);
       const failing = waiting.filter((entry) => entry.state === "failure").map(withHiddenRound);
