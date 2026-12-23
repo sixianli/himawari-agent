@@ -252,11 +252,11 @@ import {
   productionSensitiveInterceptionRecorder,
 } from "./production-model-egress.js";
 import { ProductionModelRequestTexts } from "./production-model-request-texts.js";
-import { OWN_MAIL_NAME, ProductionOwnMailSending } from "./production-own-mail-sending.js";
-import { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import { productionOwnerIntentGate } from "./production-owner-intent.js";
 import { ProductionOwnerRuleTools, ProductionOwnerRuleWriter } from "./production-owner-rules.js";
 import { ProductionOwnerSteering } from "./production-owner-steering.js";
+import { OWN_MAIL_NAME, ProductionOwnMailSending } from "./production-own-mail-sending.js";
+import { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import { ProductionPayloadBrokerHandler } from "./production-payload-broker-handler.js";
 import { ProductionPerceptionExtraction } from "./production-perception-extraction.js";
 import { ProductionPerceptionInbox } from "./production-perception-inbox.js";
