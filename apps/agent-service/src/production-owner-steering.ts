@@ -46,6 +46,10 @@ export class ProductionOwnerSteering {
     return this.#listeners.has(runId);
   }
 
+  steer(runId: string, note: RuntimeSteerNote): boolean {
+    return this.#listeners.get(runId)?.(note) ?? false;
+  }
+
   async deliver(runId: string, folded: readonly FoldedOwnerMessage[]): Promise<boolean> {
     const first = folded[0];
     const listener = this.#listeners.get(runId);

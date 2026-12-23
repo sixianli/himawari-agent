@@ -1020,6 +1020,34 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
       }
     });
 
+    it("[ADR-0366] lists project line Runs apart from chat Runs, so neither uses the other's room", async () => {
+      const resource = await fixture();
+      const database = openQualifiedDatabase(resource.databasePath);
+      try {
+        const runDispatch = dispatch(database, scope("consumer-project-lines"));
+        const claimable = async (projectLines: boolean) =>
+          (await runDispatch.listClaimable({ now: NOW, limit: 10, projectLines })).map(
+            ({ runId }) => runId,
+          );
+        expect(await claimable(false)).toEqual([resource.runId]);
+        expect(await claimable(true)).toEqual([]);
+        database
+          .prepare(
+            "INSERT INTO projects (id, owner_id, agent_id, name, created_at) VALUES ('project-dispatch', ?, ?, '记账网页', ?)",
+          )
+          .run(OWNER_ID, AGENT_ID, NOW);
+        database
+          .prepare(
+            "INSERT INTO project_lines (thread_id, project_id, owner_id, agent_id, created_at) VALUES (?, 'project-dispatch', ?, ?, ?)",
+          )
+          .run(THREAD_ID, OWNER_ID, AGENT_ID, NOW);
+        expect(await claimable(false)).toEqual([]);
+        expect(await claimable(true)).toEqual([resource.runId]);
+      } finally {
+        database.close();
+      }
+    });
+
     it("separates persisted context recovery from runtime-running reconciliation", async () => {
       const accepted = await fixture({ contextPhase: "accepted", status: "accepted" });
       const formed = await fixture({ contextPhase: "context_formed" });

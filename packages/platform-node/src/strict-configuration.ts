@@ -1276,8 +1276,18 @@ function parseInbox(value: unknown): NonNullable<RunPolicyConfiguration["inbox"]
 function parseUserComputers(value: unknown): NonNullable<RunPolicyConfiguration["userComputers"]> {
   const field = "configuration.runPolicy.userComputers";
   const input = record(value, field);
-  rejectUnknown(input, ["socketPath"], field);
-  return Object.freeze({ socketPath: absolutePath(input["socketPath"], `${field}.socketPath`) });
+  rejectUnknown(input, ["socketPath", "projectModelSocketPath"], field);
+  return Object.freeze({
+    socketPath: absolutePath(input["socketPath"], `${field}.socketPath`),
+    ...(input["projectModelSocketPath"] === undefined
+      ? {}
+      : {
+          projectModelSocketPath: absolutePath(
+            input["projectModelSocketPath"],
+            `${field}.projectModelSocketPath`,
+          ),
+        }),
+  });
 }
 
 function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["browser"]> {

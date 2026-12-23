@@ -1028,6 +1028,20 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner, Agent, either run or the folded message",
   ),
   entry(
+    "projects",
+    "ProjectStorePort",
+    "one row per software project Himawari builds on project computers: its name (unique for the Owner and Agent) and when it was started; no brief, code or conversation text",
+    "metadata_only",
+    "cascade with Owner or Agent",
+  ),
+  entry(
+    "project_lines",
+    "ProjectStorePort",
+    "one row per line of work in a project: the hidden conversation it belongs to, the project, and the last ended run whose outcome was already handed back; the code itself lives on the line's own project computer, not here",
+    "metadata_only",
+    "cascade with Owner, Agent, its conversation or its project",
+  ),
+  entry(
     "subthreads",
     "SubthreadStorePort",
     "one row per hidden conversation opened by the main conversation or by another hidden conversation to do a piece of work in the background: the conversation it belongs to, the main conversation at the root of its task tree, how many layers below the main conversation it sits, how many layers the tree could have when it was opened, the bigger matter it is part of, the tool call that opened it (so a retry opens it only once), the task brief and the returned result as protected payload links, their data classification and whether it is still open, returned or stopped",
