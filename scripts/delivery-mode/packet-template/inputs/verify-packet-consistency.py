@@ -42,12 +42,12 @@ def stale_owned_digest(target):
 
 def unlisted_imported_module(target):
     path = target / 'maintenance/OWNED-SHA256SUMS'
-    path.write_text(''.join(line + '\n' for line in path.read_text().splitlines() if not line.endswith('  maintenance/raw-copy-recovery.mjs')))
+    path.write_text(''.join(line + '\n' for line in path.read_text().splitlines() if not line.endswith('  maintenance/workspace-grant.mjs')))
 
 
 case('accepts the current packet', lambda target: None, None)
 case('rejects a stale owned digest', stale_owned_digest, 'OWNED_DIGEST_STALE acceptance/OWNED-SHA256SUMS')
-case('rejects an imported module missing from an owned list', unlisted_imported_module, 'REFERENCED_BUT_UNLISTED maintenance/raw-copy-recovery.mjs')
+case('rejects an imported module missing from an owned list', unlisted_imported_module, 'REFERENCED_BUT_UNLISTED maintenance/workspace-grant.mjs')
 report = {'schema': 'himawari-packet-consistency-fixtures.v1', 'passed': all(item['passed'] for item in results), 'total': len(results), 'failed': sum(not item['passed'] for item in results), 'results': results}
 print(json.dumps(report, indent=1))
 sys.exit(0 if report['passed'] else 1)
