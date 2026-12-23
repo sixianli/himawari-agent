@@ -32,17 +32,17 @@ async function reasonOf(response) {
   }
 }
 
-async function ask(url, token) {
+async function ask(url, { token, fetcher, text }) {
   let response;
   try {
-    response = await fetch(url, {
+    response = await fetcher(url, {
       headers: {
         accept: "application/vnd.github+json",
         "x-github-api-version": "2022-11-28",
         ...(token ? { authorization: `Bearer ${token}` } : {}),
       },
     });
-    if (response.ok) return { response, body: await response.json() };
+    if (response.ok) return { response, body: await (text ? response.text() : response.json()) };
   } catch (error) {
     return { problem: `error=${error.cause?.code ?? error.message}`, detail: "", passing: true };
   }
@@ -62,6 +62,7 @@ export function githubReader({
   code,
   networkWaits = NETWORK_WAITS_MS,
   longestLimitWait = configuredLimitWait(),
+  fetcher = fetch,
   announce = false,
   log = (line) => process.stderr.write(`${line}\n`),
 }) {
@@ -69,11 +70,11 @@ export function githubReader({
   const identities = given.length > 0 ? given : [""];
   const patience = Date.now() + longestLimitWait;
 
-  const askEach = async (route) => {
+  const askEach = async (route, text) => {
     const resets = [];
     let answer;
     for (const [index, token] of identities.entries()) {
-      answer = await ask(`${api}${route}`, token);
+      answer = await ask(`${api}${route}`, { token, fetcher, text });
       const { response, problem, detail, until } = answer;
       if (response?.ok && announce)
         log(`${code}_ALLOWANCE identity=${index + 1}${allowance(response)}`);
@@ -85,11 +86,11 @@ export function githubReader({
     return resets.length > 0 ? { ...answer, until: Math.min(...resets) } : answer;
   };
 
-  return async (route) => {
+  return async (route, { text = false } = {}) => {
     let limited = 0;
     let dropped = 0;
     for (let attempt = 1; ; attempt += 1) {
-      const { body, problem, detail, passing, until } = await askEach(route);
+      const { body, problem, detail, passing, until } = await askEach(route, text);
       if (problem === undefined) return body;
       const failure = `${code}_UNAVAILABLE ${route} ${problem} attempts=${attempt}${detail}`;
       if (until !== undefined) {

@@ -99,7 +99,7 @@ describe("[I-261223-zero] GitHub 每小时的读取次数用完时", () => {
     expect(asked()).toBe(1);
   });
 
-  it("愿意等的作业，时限都比最长的等待多留出一刻钟以上；写着等的作业至少有上线和 ci/required", () => {
+  it("愿意等的作业，时限都比最长的等待多留出一刻钟以上；写着等的作业至少有上线、ci/required 和分片的集成测试", () => {
     const waiting = [];
     for (const [file, { jobs = {} }] of workflows)
       for (const [name, job] of Object.entries(jobs)) {
@@ -114,7 +114,7 @@ describe("[I-261223-zero] GitHub 每小时的读取次数用完时", () => {
         expect(String(job["runs-on"]), `${file} ${name}`).not.toContain("macos");
       }
     expect(waiting).toEqual(
-      expect.arrayContaining(["ci.yml required", "deploy-production.yml deploy"]),
+      expect.arrayContaining(["ci.yml required", "ci.yml tests", "deploy-production.yml deploy"]),
     );
   });
 });
