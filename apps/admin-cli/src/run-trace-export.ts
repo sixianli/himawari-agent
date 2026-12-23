@@ -33,7 +33,7 @@ interface TracedText {
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
-export function payloadOf(row: Row): PayloadRecord | null {
+function payloadOf(row: Row): PayloadRecord | null {
   if (
     row["storage_kind"] !== "sqlite_blob" ||
     row["ciphertext"] === null ||
