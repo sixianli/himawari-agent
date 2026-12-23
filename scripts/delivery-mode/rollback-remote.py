@@ -15,7 +15,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-AUTHORITY_COLUMNS = (('id', 'id'), ('ownerId', 'owner_id'), ('agentId', 'agent_id'), ('revision', 'revision'), ('status', 'status'), ('authorityEpoch', 'authority_epoch'), ('fencingToken', 'fencing_token'), ('transferId', 'transfer_id'))
 SYSTEM_ENV = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
 BACKUP_TIMERS = ('himawari-backup.timer', 'himawari-backup-drill.timer')
 BACKUP_SERVICES = ('himawari-backup.service', 'himawari-backup-drill.service')
@@ -28,10 +27,6 @@ def fail(code):
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
-
-
-def stamp():
-    return datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
 
 
 def service(unit):
@@ -102,75 +97,8 @@ def replace_atomically(path, data, uid, gid, mode):
     sync_directory(path.parent)
 
 
-def recovery_deployment(database, deployment_id):
-    connection = sqlite3.connect('file:' + str(database) + '?mode=ro&immutable=1', uri=True)
-    try:
-        rows = connection.execute('SELECT ' + ','.join(column for _, column in AUTHORITY_COLUMNS) + ' FROM deployments WHERE id=?', [deployment_id]).fetchall()
-    finally:
-        connection.close()
-    if len(rows) != 1:
-        fail('ROLLBACK_RECOVERY_DEPLOYMENT_MISSING')
-    return dict(zip((key for key, _ in AUTHORITY_COLUMNS), rows[0]))
-
-
-def mirror_bytes(current, deployment):
-    merged = dict(current)
-    merged.update(deployment)
-    return (json.dumps(merged, separators=(',', ':'), ensure_ascii=False) + '\n').encode()
-
-
-def align_authority_mirror(mirror_path, recovery_database, deployment_id, evidence_root, uid, gid, suffix, evidence_owner=(0, 0)):
-    original = Path(mirror_path).read_bytes()
-    current = json.loads(original)
-    deployment = recovery_deployment(recovery_database, deployment_id)
-    if all(current.get(key) == value for key, value in deployment.items()):
-        return {'changed': False, 'sha256': sha(original)}
-    saved = Path(evidence_root) / ('authority-before-rollback-' + suffix + '.json')
-    write_exclusive(saved, original, *evidence_owner, 0o600)
-    updated = mirror_bytes(current, deployment)
-    replace_atomically(mirror_path, updated, uid, gid, 0o600)
-    return {'changed': True, 'savedOriginal': str(saved), 'originalSha256': sha(original), 'sha256': sha(updated), 'fencingTokenBefore': current.get('fencingToken'), 'fencingTokenAfter': deployment['fencingToken']}
-
-
-def approval_document(plan, digest, suffix):
-    return {
-        'schemaVersion': plan['approvalSchema'],
-        'action': plan['restoreAction'],
-        'recoveryId': plan['recoveryId'],
-        'recoveryDigest': digest,
-        'targetStateRoot': plan['stateRoot'],
-        'targetPrefix': plan['oldPrefix'],
-        'discardsPostRecoveryPointHistory': True,
-        'requiresIndependentAccountRecovery': True,
-        'controlFilesApproved': True,
-        'preservedCurrentRecoveryId': plan['recoveryId'] + '-before-rollback-' + suffix,
-        'approvalRef': 'user-ran-delivery-mode-rollback:' + suffix,
-    }
-
-
-def write_approval(plan, digest, suffix):
-    path = Path(plan['evidenceRoot']) / 'rollback-approval.json'
-    if path.exists():
-        os.rename(path, path.with_name('rollback-approval.superseded-' + suffix + '.json'))
-    write_exclusive(path, (json.dumps(approval_document(plan, digest, suffix), indent=2) + '\n').encode(), 0, plan['gid'], 0o640)
-    return str(path)
-
-
 def untouched(plan):
-    config = sha(Path(plan['config']).read_bytes()) == plan['oldConfigSha256']
-    unit = sha(Path(plan['unitPath']).read_bytes()) == plan['oldUnitSha256']
-    names = os.listdir(plan['evidenceRoot']) if os.path.isdir(plan['evidenceRoot']) else []
-    changed_database = any(name.startswith(prefix) for name in names for prefix in plan['databaseChangingReports'])
-    return config and unit and not changed_database
-
-
-def handed_over(plan):
-    evidence = Path(plan['evidenceRoot'])
-    receipt = evidence / plan['handoverReport']
-    if not receipt.is_file() or json.loads(receipt.read_text()).get('passed') is not True:
-        return False
-    names = os.listdir(evidence)
-    return not any(name.startswith(prefix) for name in names for prefix in plan['databaseChangingReports'])
+    return sha(Path(plan['config']).read_bytes()) == plan['oldConfigSha256'] and sha(Path(plan['unitPath']).read_bytes()) == plan['oldUnitSha256']
 
 
 def put_back_originals(plan):
@@ -178,7 +106,7 @@ def put_back_originals(plan):
     unit = (evidence / 'original-unit.service').read_bytes()
     config = (evidence / 'original-config.json').read_bytes()
     if sha(unit) != plan['oldUnitSha256'] or sha(config) != plan['oldConfigSha256']:
-        fail('ROLLBACK_HANDOVER_ORIGINALS_CHANGED')
+        fail('ROLLBACK_ORIGINALS_CHANGED')
     for path, data in ((plan['config'], config), (plan['unitPath'], unit)):
         current = os.stat(path)
         replace_atomically(path, data, current.st_uid, current.st_gid, stat.S_IMODE(current.st_mode))
@@ -187,24 +115,13 @@ def put_back_originals(plan):
 
 
 def prepare(plan):
-    suffix = stamp()
     result = {'serviceBefore': service(plan['unit'])}
     result['serviceAfterStop'] = stop_service(plan['unit'])
     if untouched(plan):
         result['route'] = 'start-only'
-        return result
-    if handed_over(plan):
-        result['route'] = 'handed-over'
+    else:
+        result['route'] = 'originals-put-back'
         result['restored'] = put_back_originals(plan)
-        return result
-    s3 = json.loads((Path(plan['evidenceRoot']) / plan['recoveryReport']).read_text())
-    if s3.get('passed') is not True or s3.get('recovery', {}).get('recoveryId') != plan['recoveryId']:
-        fail('ROLLBACK_RECOVERY_POINT_NOT_VERIFIED')
-    result['route'] = 'restore'
-    result['approval'] = write_approval(plan, s3['recovery']['digest'], suffix)
-    recovery_database = Path(plan['evidenceRoot']) / plan['recoveryId'] / 'data' / 'product.sqlite'
-    result['authorityMirror'] = align_authority_mirror(Path(plan['stateRoot']) / 'authority.json', recovery_database, plan['deploymentId'], plan['evidenceRoot'], plan['uid'], plan['gid'], suffix)
-    result['sidecars'] = [name for name in ('-wal', '-shm') if os.path.lexists(plan['database'] + name)]
     return result
 
 
