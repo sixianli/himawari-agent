@@ -41,6 +41,7 @@ export interface ThreadMessage {
 
 export interface ThreadRun {
   readonly runId: string;
+  readonly revision: number;
   readonly status: string;
 }
 
@@ -264,25 +265,27 @@ export class ProductPathDevice {
     payload: Record<string, unknown>,
     risk: string,
   ): Promise<T> {
+    return this.#confirmed<T>(type, (key) => ({
+      gateway: "v2",
+      type,
+      messageId: key,
+      idempotencyKey: key,
+      dataClassification: "private",
+      risk,
+      payload,
+    }));
+  }
+
+  async #confirmed<T = Record<string, unknown>>(
+    what: string,
+    body: (key: string) => Record<string, unknown>,
+  ): Promise<T> {
     const challenge = (
       await this.#expectOk(this.post("approvals/challenge", {}), "approvals/challenge")
     ).json<{ challenge: string }>().challenge;
-    const key = `device-${identifier()}`;
     const response = await this.#expectOk(
-      this.post(
-        "gateway",
-        {
-          gateway: "v2",
-          type,
-          messageId: key,
-          idempotencyKey: key,
-          dataClassification: "private",
-          risk,
-          payload,
-        },
-        challenge,
-      ),
-      type,
+      this.post("gateway", body(`device-${identifier()}`), challenge),
+      what,
     );
     return response.json<T>();
   }
@@ -403,6 +406,29 @@ export class ProductPathDevice {
       },
       approval.finalRisk,
     );
+  }
+
+  async stop(threadId: string, run: { runId: string; revision: number }) {
+    const uploaded = await this.#expectOk(
+      this.post("payloads/text/new", {
+        idempotencyKey: `device-text-key-${identifier()}`,
+        content: "thread-action:stop",
+        dataClassification: "private",
+      }),
+      "stop reason",
+    );
+    return this.#confirmed("thread.run.cancel", (key) => ({
+      gateway: "thread-v3",
+      type: "thread.run.cancel",
+      messageId: key,
+      idempotencyKey: key,
+      payload: {
+        threadId,
+        runId: run.runId,
+        expectedRunRevision: run.revision,
+        resultRef: uploaded.json<{ payloadRef: string }>().payloadRef,
+      },
+    }));
   }
 
   browserLive(threadId: string, query: string): WebSocket {

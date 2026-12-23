@@ -129,6 +129,37 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
     expect(status?.state).toBe("running");
   }, 300_000);
 
+  it("电脑跑满时给旁边的服务让路：内核里它的处理器份额比没设过的容器低", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const docker = (args: string[]) =>
+      execFileSync(dockerExecutable, args, { encoding: "utf8" }).trim();
+    const share = async (name: string) => {
+      const id = docker(["container", "inspect", "--format", "{{.Id}}", name]);
+      const places = [
+        `/sys/fs/cgroup/system.slice/docker-${id}.scope/cpu.weight`,
+        `/sys/fs/cgroup/docker/${id}/cpu.weight`,
+        `/sys/fs/cgroup/cpu/docker/${id}/cpu.shares`,
+      ];
+      for (const place of places) {
+        const value = await readFile(place, "utf8").catch(() => null);
+        if (value !== null) return Number(value);
+      }
+      throw new Error(`no processor share for ${name}`);
+    };
+    await shell(userA, "true");
+    const ordinary = `qualification-ordinary-${run}`;
+    docker([
+      ...["run", "--detach", "--name", ordinary],
+      ...[`${IMAGE.reference}@${IMAGE.digest}`, "sleep", "60"],
+    ]);
+    try {
+      const computer = computerNames(computerOwnerKey(userA)).container;
+      expect(await share(computer)).toBeLessThan(await share(ordinary));
+    } finally {
+      docker(["container", "rm", "--force", ordinary]);
+    }
+  }, 120_000);
+
   it("标准输入、退出码和输出上限都如实交回", async () => {
     const echoed = await client.exec({
       ownerId: userA,
@@ -565,6 +596,7 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
       quality: 50,
       controlLimitMs: 600_000,
       controlWarnMs: 0,
+      maxFileBytes: 1_000_000,
     });
     const messages: Record<string, unknown>[] = [];
     channel.onMessage((message) => messages.push({ ...message }));
@@ -1053,6 +1085,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       quality: 50,
       controlLimitMs: 600_000,
       controlWarnMs: 0,
+      maxFileBytes: 1_000_000,
     });
     const inbox: Record<string, unknown>[] = [];
     let closed = false;

@@ -718,6 +718,7 @@ export function deviceBrowserLive(input: {
       quality: request.quality,
       controlLimitMs: input.control.limitMs,
       controlWarnMs: input.control.warnMs,
+      maxFileBytes: THREAD_ARTIFACT_COPY_LIMIT_BYTES,
     });
   };
 }

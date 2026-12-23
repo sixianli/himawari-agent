@@ -239,6 +239,21 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "chat.round-finished": {
+    "sha256": "0f5dc89e314739189460b7b8bc1f4c75ec354f2bee81de75fe11d9b45ec10ede",
+    "changedIn": "ADR 0369",
+    "reason": "满一轮时限改成换一轮接着做（ADR 0369 决定 5），把已经用的时间和花费告诉模型，没有进展时让它写清做到哪再停"
+  },
+  "chat.round-spend-limit": {
+    "sha256": "2f280d6439047a3d95044ff04bf362d06be9ae017b6c11a334d93aeecbb4d0f2",
+    "changedIn": "ADR 0369",
+    "reason": "花到上限时让模型收尾并写清做到哪、还差什么（ADR 0369 决定 5）"
+  },
+  "chat.round-tool-refused": {
+    "sha256": "c40071c77844784b98ff63ed0cb0f014c4983baffed177783884d603c13a0f04",
+    "changedIn": "ADR 0369",
+    "reason": "花到上限以后再调用工具不执行，返回这句固定说明（ADR 0369 决定 5）"
+  },
   "chat.runtime-environment.device-now": {
     "sha256": "a9a28a05adf7e571cfecad574f3c1eab1e30e1ad470c2a63994711fb6314c7bb",
     "changedIn": "提示词改版 PR②",
@@ -1154,6 +1169,41 @@
     "changedIn": "ADR 0339",
     "reason": "缓存还在时不改发过的历史：单个工具结果超上限只放第 1 段、按段取回；压缩请求重复整段上一次请求并说明最后几条原样保留"
   },
+  "site-post.keep": {
+    "sha256": "5a8c7cdf56f346f4c1096c21bb2c42cbce18d4358c62c48459919a2042f7bf5e",
+    "changedIn": "ADR 0391",
+    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
+  "site-post.kept": {
+    "sha256": "dc7fe3173bf683479a64e5c9308bb4e9e69ab90322bd3c0f974a3d6300176c6e",
+    "changedIn": "ADR 0391",
+    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
+  "site-post.no-text": {
+    "sha256": "e838ff4e14ee2753fb4207e78af7e30236d6cf008bf5c2b2ef35a884a21cdd97",
+    "changedIn": "ADR 0391",
+    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
+  "site-post.notice": {
+    "sha256": "cb4605270da63b24a0ead65a7db2ad7028a44b9ba19ba7287ba175a24d994aa6",
+    "changedIn": "ADR 0391",
+    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
+  "site-post.refused": {
+    "sha256": "7e9e72b7cd416936d7767a8cdba9d21266a9e6d230bef8320497c0ffd86ba628",
+    "changedIn": "ADR 0391",
+    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
+  "site-post.text-cut": {
+    "sha256": "773645f49ecd24c5650a10fce548c8a00e1ba7e6698c887e7da901535d3b503d",
+    "changedIn": "ADR 0391",
+    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
+  "site-post.unreachable": {
+    "sha256": "2b2cb1c55f556dd6ceafe1177b5bb0608a835db5f678ae9dcd8a3e26ad56aa7c",
+    "changedIn": "ADR 0391",
+    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
   "subthreads.approval-waiting": {
     "sha256": "47cdbf612873c211206be470c55a7cbaf857043d8284b98a15d8afde21f569d0",
     "changedIn": "提示词改版 PR②",
@@ -1613,6 +1663,11 @@
     "sha256": "5fc20f1a5797f0bd9a4f0257ccda97c771d34b599a24ec9769cb39c4a3d148f1",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tools.action-reason": {
+    "sha256": "6059bcc4131f3cfcf31c330952eb1ebc8bde1ce26fc393fe12405a29ff742d98",
+    "changedIn": "ADR 0356",
+    "reason": "会记进做过的事的写操作工具加可选参数 why，让 Himawari 写一句给用户看的理由，显示在做过的事详情页"
   },
   "tools.activity-icon-parameter": {
     "sha256": "dbd8e58cfc21c55329741fda6c87fea61075ceb1f18e404304e7acf702c66660",

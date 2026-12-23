@@ -404,6 +404,11 @@ public extension ProcessLine {
         return true
     }
 
+    public var stoppedInBrowser: ProcessStep? {
+        guard case let .stopped(steps, _) = self, let last = steps.last, last.browser != nil, !last.title.isEmpty else { return nil }
+        return last
+    }
+
     public var finishedSteps: [ProcessStep]? {
         if case let .finished(steps, _) = self, !steps.isEmpty { return steps }
         return nil

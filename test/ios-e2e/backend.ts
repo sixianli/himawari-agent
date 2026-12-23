@@ -38,6 +38,11 @@ import { createProductionRunComposition } from "../../apps/agent-service/src/pro
 import { ProductionSubthreads } from "../../apps/agent-service/src/production-subthreads.ts";
 import { ProductionThreadTasks } from "../../apps/agent-service/src/production-thread-tasks.ts";
 import {
+  type CancelRun,
+  cancellingWithCards,
+  type WaitingCardScope,
+} from "../../apps/agent-service/src/production-waiting-cards.ts";
+import {
   agentId,
   authority,
   authorityLease,
@@ -64,6 +69,9 @@ import {
   BOOK_REQUEST,
   BOOK_SUBMIT,
   BOOKED,
+  BOOKING_DAY,
+  BOOKING_PARTY,
+  BOOKING_QUESTION,
   BROWSE_ACTIVITY,
   BROWSE_REQUEST,
   BROWSE_TOOL,
@@ -869,6 +877,19 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
   const live = new ExecutionLiveFeed();
   const browser = await startE2eBrowser(clock);
   let stoppable: ReturnType<typeof createProductionRunComposition> | undefined;
+  let waitingCards: WaitingCardScope | undefined;
+  const stopRun: CancelRun = async (input) => {
+    if (!stoppable) throw new Error("RUN_COORDINATOR_UNAVAILABLE");
+    if (await stoppable.background?.cancel(input.runId)) return;
+    await stoppable.coordinator.cancel({
+      ownerId,
+      agentId,
+      runId: input.runId,
+      authority: authorityLease,
+      command: input.command,
+      reasonCode: "OWNER_REQUESTED_STOP",
+    });
+  };
   let subthreads: ProductionSubthreads | undefined;
   const h = await harness({
     backgroundWork: ({ repository, protector, commands }) => {
@@ -958,16 +979,8 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
         protector,
       }),
     cancelRun: async (input) => {
-      if (!stoppable) throw new Error("RUN_COORDINATOR_UNAVAILABLE");
-      if (await stoppable.background?.cancel(input.runId)) return;
-      await stoppable.coordinator.cancel({
-        ownerId,
-        agentId,
-        runId: input.runId,
-        authority: authorityLease,
-        command: input.command,
-        reasonCode: "OWNER_REQUESTED_STOP",
-      });
+      if (!waitingCards) throw new Error("WAITING_CARDS_UNAVAILABLE");
+      await cancellingWithCards(waitingCards, stopRun)(input);
     },
     beforeReady: (app) => {
       app.addHook("onRequest", async (request) => {
@@ -1070,6 +1083,12 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
     },
   });
   stoppable = runs;
+  waitingCards = {
+    ownerId,
+    agentId,
+    approvals: h.repository.authorizationStore(),
+    clock,
+  };
   void runs.loop.start();
   const background = backgroundRuns(h, clock);
   const front = new SwitchableFront(frontPort, appPort, tls);
@@ -1115,6 +1134,9 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
           handOverRequest: HAND_OVER_REQUEST,
           handedBack: HANDED_BACK,
           handOverDeclined: HAND_OVER_DECLINED,
+          bookingParty: BOOKING_PARTY,
+          bookingDay: BOOKING_DAY,
+          bookingQuestion: BOOKING_QUESTION,
           ownerHandOverRequest: OWNER_HAND_OVER_REQUEST,
           signedInHost: SIGNED_IN_HOST,
           appSignInRequest: APP_SIGN_IN_REQUEST,
@@ -1271,6 +1293,7 @@ function backgroundRuns(h: Harness, clock: LiveClock) {
           const result = await delivery.deliver({
             threadId: null,
             fromOwner: false,
+            noteRun: async () => undefined,
             signal: AbortSignal.timeout(BACKGROUND_WAIT_MS),
             events: [
               {
