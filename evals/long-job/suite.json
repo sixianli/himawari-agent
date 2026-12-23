@@ -1,0 +1,26 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "长活：主对话自己做和交给子线程，办成没有、用时、花费、中途插话多久答上",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["test/fixtures/long-job-eval/questions.json"],
+  "watch": [
+    "apps/agent-service/src/production-subthreads.ts",
+    "packages/prompt-catalog/src/subthreads.ts",
+    "scripts/evals/long-job-live.eval.ts",
+    "scripts/evals/long-task-score.mjs",
+    "scripts/evals/product-path-trial.ts",
+    "test/fixtures/product-path-harness.ts",
+    "test/fixtures/long-job-eval/**"
+  ],
+  "prompts": ["chat."],
+  "weekly": false,
+  "run": {
+    "command": "bash scripts/evals/task-tree-live.sh scripts/evals/long-job-live.eval.ts",
+    "trials": 1,
+    "budgetUsd": 8
+  },
+  "judges": ["scripts/evals/long-task-score.mjs"]
+}
