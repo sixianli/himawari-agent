@@ -350,6 +350,7 @@ function toolCallFor(owner: string): { name: string; input: Record<string, strin
     return {
       name: "subthread_open",
       input: {
+        started_by: "owner",
         objective: owner,
         background: "端到端测试",
         done_when: "查到一家酒店的价格",
