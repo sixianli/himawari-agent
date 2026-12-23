@@ -43,6 +43,7 @@ image = (
     .env({"TORCHINDUCTOR_COMPILE_THREADS": "1"})
     .add_local_file(HERE / "front.json", "/root/front.json")
     .add_local_file(HERE / "call.py", "/root/call.py")
+    .add_local_file(HERE / "line.py", "/root/line.py")
 )
 WARM_PACE = {
     "seed": 0,
@@ -251,7 +252,7 @@ class VoiceFront:
         self.must_be_up()
 
         async def open_once():
-            line = open_call(f"ws://{ADDRESS}", FRONT["session"], MACHINE["callSeconds"])
+            line = open_call(f"ws://{ADDRESS}", FRONT["session"], MACHINE["readySeconds"])
             async with line as (socket, ready, _):
                 await opened.put.aio(ready["model"])
                 await socket.send(json.dumps({"type": "session.end"}))
@@ -260,6 +261,22 @@ class VoiceFront:
         facts = self.facts()
         modal.experimental.stop_fetching_inputs()
         return facts
+
+    @modal.method()
+    def serve(self, url, ticket):
+        import asyncio
+
+        from line import carry_call
+
+        self.must_be_up()
+        machine = {
+            "gpu": MACHINE["gpu"],
+            "cpu": MACHINE["cpu"],
+            "memoryMiB": MACHINE["memoryMiB"],
+            "regionMultiplier": MACHINE["regionMultiplier"],
+            "idleSeconds": MACHINE["scaledownSeconds"],
+        }
+        asyncio.run(carry_call(url, ticket, f"ws://{ADDRESS}", machine, MACHINE["readySeconds"]))
 
     @modal.method()
     def talk(self, case, speech, pace):

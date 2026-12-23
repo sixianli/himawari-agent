@@ -114,6 +114,11 @@
     "changedIn": "ADR 0161",
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
+  "chat.call-talk-note": {
+    "sha256": "4c69bef4aef4266f4316810c42da5f5bece3bca1d6906b40405ef71bc47bddc5",
+    "changedIn": "ADR 0365",
+    "reason": "语音通话：告诉主模型两份听写怎么看、通话里先说过的话怎么算、回答会被一字不改念出来，以及附上的闲聊只供理解背景"
+  },
   "chat.capabilities.header": {
     "sha256": "00eed134b80091d474a19a06b21aa258023925f3019a584a6bf52370e974e837",
     "changedIn": "提示词改版 PR②",
@@ -188,6 +193,11 @@
     "sha256": "f3a3d96c1ad9fd4689f33f63549b8c758484ceef39aa61f94b39e2adcdc90ddc",
     "changedIn": "首字慢方案一",
     "reason": "多步任务第一次调工具前先用一句话说打算怎么做"
+  },
+  "chat.owner-call-turn": {
+    "sha256": "efb4aa1d04173d2aafbb9daab364da2530b2c1f201cd6dcefb0fe210245a7eb7",
+    "changedIn": "ADR 0365",
+    "reason": "语音通话：告诉主模型两份听写怎么看、通话里先说过的话怎么算、回答会被一字不改念出来，以及附上的闲聊只供理解背景"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
@@ -2563,5 +2573,25 @@
     "sha256": "c625d0a7604c1c9fbdd5721c4ad6d0e1481c6612a656d5435b899010d4333968",
     "changedIn": "ADR 0319",
     "reason": "主人打“不该做”的原话和理由放进主对话最后一条消息，避免同类的话再说"
+  },
+  "voice.front-hands-over": {
+    "sha256": "037bba4cb867f87b7c945494df84a11d7fd6154efef84c1b7a227ec94456cdb1",
+    "changedIn": "ADR 0365",
+    "reason": "语音通话：要查、要办、要记的事都让语音前台转交，不自己答应或瞎编"
+  },
+  "voice.front-name": {
+    "sha256": "f1968a98fd04d0accfa3d7805dcaaaefba190a0701f20ba971a5137f146999c8",
+    "changedIn": "ADR 0365",
+    "reason": "语音通话：告诉语音前台它是谁、和谁说话"
+  },
+  "voice.front-never-claims": {
+    "sha256": "2d9bc9fdaddc4e84af5aab2df0167370b5d0e8e7a51545d10fc83b7a73b51246",
+    "changedIn": "ADR 0365",
+    "reason": "语音通话：结果回来之前，语音前台不许说已经办好、记下"
+  },
+  "voice.turn-question": {
+    "sha256": "c6f99060a85a8d85a7273e7645c1f430e47261277e3d395f2438ad8fe54d875f",
+    "changedIn": "ADR 0365",
+    "reason": "语音通话：前台没转交的话由判断模型看要不要补交给主模型，免得漏办事"
   }
 }

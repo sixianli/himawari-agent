@@ -119,6 +119,7 @@ import type {
 } from "../../apps/agent-service/src/production-mac-chrome.js";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { ProductionSensitiveInterceptionsControl } from "../../apps/agent-service/src/production-sensitive-interceptions-control.ts";
+import type { ProductionVoice } from "../../apps/agent-service/src/production-voice.ts";
 import { ProductionWebPushControl } from "../../apps/agent-service/src/production-web-push-control.ts";
 
 export const ownerId = createOwnerId("owner-device-api");
@@ -242,6 +243,14 @@ export async function harness(
     readonly speech?: NonNullable<
       Parameters<typeof buildHttpGatewayServer>[0]["devices"]
     >["speech"];
+    readonly voice?: (parts: {
+      readonly repository: SqliteProductStateRepository;
+      readonly protector: EnvelopePayloadProtector;
+      readonly threadGateway: AgentThreadGatewayService;
+      readonly commands: ThreadCommandService;
+      readonly clock: ManualClock;
+      readonly stillAllowed: (deviceId: string) => Promise<boolean>;
+    }) => ProductionVoice | null;
     readonly chatAttachments?: { readonly images: boolean };
     readonly chatFiles?: (input: {
       readonly repository: SqliteProductStateRepository;
@@ -620,6 +629,35 @@ export async function harness(
     embedDocument: async (text) => new Float32Array([[...text].length, 0]),
   };
   const queryEmbedder = prefetchingEmbedder(fixtureEmbedder, prefetch);
+  const pairedDevices = new PairedDeviceService({
+    store: repository.pairedDevices(),
+    sessions,
+    configuration: () => configuration.current,
+    ownerActive: async (scope) =>
+      ownerActive.current && scope.ownerId === ownerId && scope.agentId === agentId,
+    ownerSubject: async (scope) =>
+      scope.ownerId === ownerId
+        ? (await identityState.readByOwner(ownerId))?.externalSubjectRef
+        : undefined,
+    now,
+    onWarning: (warning) => warnings.push(warning),
+    prepareRevoke: async (deviceId) => {
+      revoking.push(deviceId);
+      if (options.revokeHookFails === "prepare") throw new Error("PREPARE_WIPE_FAILED");
+      return async () => {
+        if (options.revokeHookFails === "wipe") throw new Error("WIPE_FAILED");
+        wiped.push(deviceId);
+      };
+    },
+  });
+  const voice = options.voice?.({
+    repository,
+    protector,
+    threadGateway,
+    commands,
+    clock,
+    stillAllowed: (deviceId) => pairedDevices.stillActive(deviceId),
+  });
   const app = buildHttpGatewayServer({
     publicOrigin,
     threadGateway,
@@ -662,27 +700,16 @@ export async function harness(
         if (authentication.ownerId !== ownerId) throw new Error("EXECUTION_IMAGE_SCOPE_MISMATCH");
         return execution.readToolImage({ ownerId, agentId, threadId, runId, sequence });
       },
-      service: new PairedDeviceService({
-        store: repository.pairedDevices(),
-        sessions,
-        configuration: () => configuration.current,
-        ownerActive: async (scope) =>
-          ownerActive.current && scope.ownerId === ownerId && scope.agentId === agentId,
-        ownerSubject: async (scope) =>
-          scope.ownerId === ownerId
-            ? (await identityState.readByOwner(ownerId))?.externalSubjectRef
-            : undefined,
-        now,
-        onWarning: (warning) => warnings.push(warning),
-        prepareRevoke: async (deviceId) => {
-          revoking.push(deviceId);
-          if (options.revokeHookFails === "prepare") throw new Error("PREPARE_WIPE_FAILED");
-          return async () => {
-            if (options.revokeHookFails === "wipe") throw new Error("WIPE_FAILED");
-            wiped.push(deviceId);
-          };
-        },
-      }),
+      service: pairedDevices,
+      ...(voice
+        ? {
+            voice: {
+              open: (request) => voice.calls.open(request),
+              usage: (authentication) => voice.calls.usage(authentication),
+              fronts: voice.fronts,
+            },
+          }
+        : {}),
       configuration: () => configuration.current,
       audit: repository.auditLedger(),
       push: new DevicePushService({

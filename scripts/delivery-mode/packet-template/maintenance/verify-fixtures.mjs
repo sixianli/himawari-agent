@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { readDirectoryGrants, historyDigests, historyRow, readS0State, unresolvedQuery, readExistingWorkspace, historyTables } from "../s0-db/read-s0-db.mjs";
-import { oldPrefix, newPrefix, spaceSamplingWarnings, cli as maintenanceCli, verifyHistoryUnchanged, configurationStage, requireAppliedConfigurationStage, staticRootConfiguration, staticRootConfigurationBytes, approvedEmbeddingDescriptor, approvedSpeech, approvedRunPolicyAdditions, approvedSecretReferences, approvedHttpSocket, approvedRuntimeDirectory, oldStaticRoot, newStaticRoot, verifyStartupAuthority, sameHolderSinceFreeze, verifyAuthorizationUsable, definitionsForLedger, historyIgnoredColumns, historyIgnoredColumnsFor, migrationExpectedLedger } from "./maintenance-common.mjs";
+import { oldPrefix, newPrefix, spaceSamplingWarnings, cli as maintenanceCli, verifyHistoryUnchanged, configurationStage, requireAppliedConfigurationStage, staticRootConfiguration, staticRootConfigurationBytes, approvedEmbeddingDescriptor, approvedSpeech, approvedVoiceCall, approvedRunPolicyAdditions, approvedSecretReferences, approvedHttpSocket, approvedRuntimeDirectory, oldStaticRoot, newStaticRoot, verifyStartupAuthority, sameHolderSinceFreeze, verifyAuthorizationUsable, definitionsForLedger, historyIgnoredColumns, historyIgnoredColumnsFor, migrationExpectedLedger } from "./maintenance-common.mjs";
 import { validateWorkspacePlan, verifyExistingGrant, verifyWorkspaceIdentity } from "./workspace-grant.mjs";
 
 const require = createRequire(path.join(process.cwd(), "package.json"));
@@ -61,6 +61,7 @@ if (approvedEmbeddingDescriptor !== null) {
   expectedStaticConfiguration.memory.dimensions = approvedEmbeddingDescriptor.dimensions;
 }
 if (approvedSpeech !== null) expectedStaticConfiguration.speech = structuredClone(approvedSpeech);
+if (approvedVoiceCall !== null) expectedStaticConfiguration.voiceCall = structuredClone(approvedVoiceCall);
 for (const [key, value] of Object.entries(approvedRunPolicyAdditions)) expectedStaticConfiguration.runPolicy[key] = structuredClone(value);
 if (approvedHttpSocket !== null) {
   const { listenHost: _host, listenPort: _port, ...http } = expectedStaticConfiguration.http;

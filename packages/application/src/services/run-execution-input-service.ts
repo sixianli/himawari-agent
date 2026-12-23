@@ -1,5 +1,9 @@
 import { createIdempotencyKey, highestClassification } from "@himawari-agent/domain";
-import { CHAT_OWNER_SPOKEN_TURN } from "@himawari-agent/prompt-catalog";
+import {
+  CHAT_CALL_TALK_NOTE,
+  CHAT_OWNER_CALL_TURN,
+  CHAT_OWNER_SPOKEN_TURN,
+} from "@himawari-agent/prompt-catalog";
 import type {
   AuthorityFence,
   ClockPort,
@@ -20,6 +24,12 @@ import {
   PORT_ERROR_CODES,
 } from "../ports/index.js";
 import { runArtifactKey } from "../ports/run-artifact-registry.js";
+import {
+  type CallOwnerNotes,
+  type CallSpeechReader,
+  type CallTalk,
+  readOwnerMessageCallParts,
+} from "./call-speech.js";
 import type { ExecuteCoordinatedRunInput, RunCoordinatorCommands } from "./run-coordinator.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
 
@@ -50,19 +60,57 @@ interface FrozenRunInput {
 
 export const PHONE_VOICE_SOURCE_ATTRIBUTE = 'source="phone-voice"';
 
-export function ownerMessagesPrompt(
-  messages: readonly {
-    readonly id: string;
-    readonly text: string;
-    readonly viaPhoneVoice?: boolean;
-    readonly viaTalk?: boolean;
-  }[],
-): string {
-  const blocks = messages.map(
-    ({ id, text, viaPhoneVoice }) =>
-      `<owner-message id="${id}"${viaPhoneVoice ? ` ${PHONE_VOICE_SOURCE_ATTRIBUTE}` : ""}>\n${text.replaceAll("</owner-message>", "‹/owner-message›")}\n</owner-message>`,
-  );
-  if (messages.some(({ viaTalk }) => viaTalk)) blocks.push(CHAT_OWNER_SPOKEN_TURN.text);
+export const VOICE_CALL_SOURCE_ATTRIBUTE = 'source="voice-call"';
+
+export interface OwnerMessagePart {
+  readonly id: string;
+  readonly text: string;
+  readonly viaPhoneVoice?: boolean;
+  readonly viaTalk?: boolean;
+  readonly viaCall?: boolean;
+  readonly notes?: CallOwnerNotes | null;
+  readonly talkBefore?: readonly CallTalk[];
+}
+
+function enclosed(tag: string, attributes: string, text: string): string {
+  return `<${tag}${attributes}>\n${text.replaceAll(`</${tag}>`, `‹/${tag}›`)}\n</${tag}>`;
+}
+
+function ownerMessageBlocks(message: OwnerMessagePart): string[] {
+  const { id, text, viaPhoneVoice, viaCall, notes, talkBefore } = message;
+  const source = viaCall
+    ? ` ${VOICE_CALL_SOURCE_ATTRIBUTE}`
+    : viaPhoneVoice
+      ? ` ${PHONE_VOICE_SOURCE_ATTRIBUTE}`
+      : "";
+  return [
+    ...(talkBefore?.length
+      ? [
+          enclosed(
+            "voice-chat",
+            "",
+            [
+              CHAT_CALL_TALK_NOTE.text,
+              ...talkBefore.map(
+                (line) =>
+                  `${line.role === "owner" ? "用户" : "你"}：${line.text.replace(/\s+/gu, " ").trim()}`,
+              ),
+            ].join("\n"),
+          ),
+        ]
+      : []),
+    enclosed("owner-message", ` id="${id}"${source}`, text),
+    ...(notes?.alsoHeard ?? []).map((heard) => enclosed("also-heard", ` of="${id}"`, heard)),
+    ...(notes?.frontClaimed
+      ? [enclosed("said-in-call", ` after="${id}"`, notes.frontClaimed)]
+      : []),
+  ];
+}
+
+export function ownerMessagesPrompt(messages: readonly OwnerMessagePart[]): string {
+  const blocks = messages.flatMap(ownerMessageBlocks);
+  if (messages.some(({ viaCall }) => viaCall)) blocks.push(CHAT_OWNER_CALL_TURN.text);
+  else if (messages.some(({ viaTalk }) => viaTalk)) blocks.push(CHAT_OWNER_SPOKEN_TURN.text);
   return blocks.join("\n\n");
 }
 
@@ -74,7 +122,7 @@ export interface RunExecutionInputServiceOptions {
   readonly artifacts: RunPayloadArtifactPort;
   readonly payloads: Pick<PayloadStorePort, "get"> & Partial<Pick<PayloadStorePort, "put">>;
   readonly protector: PayloadProtectorPort;
-  readonly folds?: Pick<ThreadRepositoryPort, "readFoldedOwnerMessages">;
+  readonly folds?: Pick<ThreadRepositoryPort, "readFoldedOwnerMessages"> & CallSpeechReader;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
   readonly dispatch: Pick<RunDispatchPort, "assertHeld">;
@@ -296,7 +344,6 @@ export class RunExecutionInputService {
       agentId: source.agentId,
       runId: source.runId,
     });
-    if (folded.length === 0 && !source.viaPhoneVoice && !source.viaTalk) return undefined;
     const read = async (ref: string) => {
       const payload = await payloads.get(ref as never);
       if (!payload) invalid("Folded owner message is unavailable");
@@ -304,12 +351,29 @@ export class RunExecutionInputService {
         await protector.unprotect({ ownerId: source.ownerId, agentId: source.agentId, payload }),
       );
     };
-    const parts = [
+    const calls = await readOwnerMessageCallParts({
+      reader: folds,
+      ownerId: source.ownerId,
+      agentId: source.agentId,
+      messageIds: [source.sourceId, ...folded.map(({ messageId }) => messageId)],
+      readText: read,
+    });
+    if (
+      folded.length === 0 &&
+      calls.size === 0 &&
+      !source.viaPhoneVoice &&
+      !source.viaTalk &&
+      !source.viaCall
+    )
+      return undefined;
+    const parts: OwnerMessagePart[] = [
       {
         id: source.sourceId,
         text: await read(source.payloadRef),
         viaPhoneVoice: source.viaPhoneVoice === true,
         viaTalk: source.viaTalk === true,
+        viaCall: source.viaCall === true,
+        ...calls.get(source.sourceId),
       },
     ];
     for (const message of folded)
@@ -318,12 +382,14 @@ export class RunExecutionInputService {
         text: await read(message.contentRef),
         viaPhoneVoice: message.viaPhoneVoice === true,
         viaTalk: message.viaTalk === true,
+        viaCall: message.viaCall === true,
+        ...calls.get(message.messageId),
       });
     const text = ownerMessagesPrompt(parts);
-    const dataClassification = highestClassification(
-      source.dataClassification,
-      folded.map(({ dataClassification }) => dataClassification),
-    );
+    const dataClassification = highestClassification(source.dataClassification, [
+      ...folded.map(({ dataClassification }) => dataClassification),
+      ...[...calls.values()].flatMap(({ classifications }) => classifications),
+    ]);
     const ref = `fold-prompt:${source.runId}`;
     if (!(await payloads.get(ref as never)))
       await payloads.put(

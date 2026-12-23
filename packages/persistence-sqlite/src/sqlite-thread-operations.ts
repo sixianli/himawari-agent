@@ -1,18 +1,22 @@
 import { createHash } from "node:crypto";
 import type {
   AdmitOwnerMessageInput,
+  CallSpeechRecord,
+  CallTalkLine,
   ClaimMainThreadInput,
   CommitAssistantMessageInput,
   FoldedOwnerMessage,
   FoldOwnerRunsInput,
   FoldOwnerRunsResult,
   ForkThreadInput,
+  KeepCallLinesInput,
   PostAgentMessageInput,
   ProductContextRunState,
   RequestThreadDeletionInput,
   ResolveThreadTaskInput,
   RunExecutionSource,
   ScheduledJob,
+  StopCallReadingInput,
   ThreadCommittedMessagesByIdsQuery,
   ThreadContextSnapshot,
   ThreadContextSnapshotQuery,
@@ -23,6 +27,7 @@ import type {
   ThreadGatewayEventRecord,
   ThreadListQuery,
   ThreadMutationReceipt,
+  ThreadRepositoryPort,
   ThreadRunAnswersQuery,
   ThreadRunBackgroundCommand,
   ThreadRunSummaryRecord,
@@ -58,6 +63,17 @@ import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
 const PHONE_VOICE_PROOF_PREFIX = "device-voice:";
 const TALK_PROOF_PREFIX = "device-talk:";
+const CALL_PROOF_PREFIX = "device-call:";
+
+function spokenThrough(sourceProofRef: string | null) {
+  return {
+    ...(sourceProofRef?.startsWith(PHONE_VOICE_PROOF_PREFIX)
+      ? { viaPhoneVoice: true as const }
+      : {}),
+    ...(sourceProofRef?.startsWith(TALK_PROOF_PREFIX) ? { viaTalk: true as const } : {}),
+    ...(sourceProofRef?.startsWith(CALL_PROOF_PREFIX) ? { viaCall: true as const } : {}),
+  };
+}
 
 interface ThreadRow {
   readonly id: string;
@@ -372,6 +388,18 @@ export class SqliteThreadOperations {
       }
       case "thread.postAgentMessage":
         return this.postAgentMessage((payload as { input: PostAgentMessageInput }).input);
+      case "thread.keepCallLines":
+        return this.keepCallLines((payload as { input: KeepCallLinesInput }).input);
+      case "thread.stopCallReading":
+        return this.stopCallReading((payload as { input: StopCallReadingInput }).input);
+      case "thread.readCallSpeech":
+        return this.readCallSpeech(
+          payload as Parameters<ThreadRepositoryPort["readCallSpeech"]>[0],
+        );
+      case "thread.readCallTalkBefore":
+        return this.readCallTalkBefore(
+          payload as Parameters<ThreadRepositoryPort["readCallTalkBefore"]>[0],
+        );
       default:
         return this.fail("PORT_INVALID_OPERATION", `Unknown Thread operation ${operation}`);
     }
@@ -1144,6 +1172,211 @@ export class SqliteThreadOperations {
     return transaction.immediate();
   }
 
+  private writeCallSpeech(
+    scope: {
+      readonly ownerId: OwnerId;
+      readonly agentId: AgentId;
+      readonly threadId: ThreadId;
+    },
+    messageId: MessageId,
+    speech: {
+      readonly callId: string;
+      readonly notesRef: string | null;
+      readonly cut: boolean;
+      readonly recordedAt: string;
+    },
+  ): void {
+    this.database
+      .prepare(
+        `INSERT INTO thread_message_speech (
+          message_id, owner_id, agent_id, thread_id, call_id, notes_ref, cut, recorded_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(message_id) DO UPDATE SET
+          call_id = excluded.call_id, notes_ref = excluded.notes_ref,
+          cut = excluded.cut, recorded_at = excluded.recorded_at`,
+      )
+      .run(
+        messageId,
+        scope.ownerId,
+        scope.agentId,
+        scope.threadId,
+        speech.callId,
+        speech.notesRef,
+        speech.cut ? 1 : 0,
+        speech.recordedAt,
+      );
+  }
+
+  private keepCallLines(input: KeepCallLinesInput): ThreadMutationReceipt {
+    this.assertDiskHeadroom();
+    const commandType = "thread.call.keep_lines";
+    const transaction = this.database.transaction(() => {
+      const replay = this.replay(
+        input.ownerId,
+        input.agentId,
+        input.idempotencyKey,
+        commandType,
+        input.semanticFingerprint,
+      );
+      if (replay) return replay;
+      this.assertAuthority(input.ownerId, input.agentId, input.authority);
+      const first = input.lines[0];
+      const current = this.read(input.ownerId, input.agentId, input.threadId);
+      if (!first) return this.fail("PORT_INVALID_OPERATION", "A call exchange has no lines");
+      if (!current || current.status !== "active")
+        return this.fail("PORT_CONFLICT", "Thread is not active");
+      let sequence = current.messageWatermark;
+      for (const line of input.lines) {
+        this.assertPayload(input.ownerId, input.agentId, line.contentRef);
+        if (line.notesRef !== null) this.assertPayload(input.ownerId, input.agentId, line.notesRef);
+        sequence += 1;
+        this.database
+          .prepare(
+            `INSERT INTO thread_messages (
+              id, owner_id, agent_id, thread_id, revision, sequence, role,
+              content_ref, classification, committed_at, turn_id, run_id, message_status, internal
+            ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, NULL, NULL, 'committed', 0)`,
+          )
+          .run(
+            line.messageId,
+            input.ownerId,
+            input.agentId,
+            input.threadId,
+            sequence,
+            line.role,
+            line.contentRef,
+            line.dataClassification,
+            input.saidAt,
+          );
+        this.writeCallSpeech(input, line.messageId, {
+          callId: input.callId,
+          notesRef: line.notesRef,
+          cut: line.cut,
+          recordedAt: input.saidAt,
+        });
+      }
+      return this.reviseForCall(input, commandType, current.revision, sequence, {
+        resultRef: first.contentRef,
+        at: input.saidAt,
+      });
+    });
+    return transaction.immediate();
+  }
+
+  private stopCallReading(input: StopCallReadingInput): ThreadMutationReceipt {
+    this.assertDiskHeadroom();
+    const commandType = "thread.call.stop_reading";
+    const transaction = this.database.transaction(() => {
+      const replay = this.replay(
+        input.ownerId,
+        input.agentId,
+        input.idempotencyKey,
+        commandType,
+        input.semanticFingerprint,
+      );
+      if (replay) return replay;
+      this.assertAuthority(input.ownerId, input.agentId, input.authority);
+      this.assertPayload(input.ownerId, input.agentId, input.lastWordsRef);
+      const current = this.read(input.ownerId, input.agentId, input.threadId);
+      const message = this.readMessage(
+        input.ownerId,
+        input.agentId,
+        input.threadId,
+        input.messageId,
+      );
+      if (!current || current.status !== "active")
+        return this.fail("PORT_CONFLICT", "Thread is not active");
+      if (message?.role !== "agent")
+        return this.fail("PORT_NOT_FOUND", "The message that was read aloud is missing");
+      this.writeCallSpeech(input, input.messageId, {
+        callId: input.callId,
+        notesRef: input.lastWordsRef,
+        cut: true,
+        recordedAt: input.stoppedAt,
+      });
+      return this.reviseForCall(input, commandType, current.revision, current.messageWatermark, {
+        resultRef: input.lastWordsRef,
+        at: input.stoppedAt,
+      });
+    });
+    return transaction.immediate();
+  }
+
+  private reviseForCall(
+    input: Pick<
+      KeepCallLinesInput,
+      "ownerId" | "agentId" | "threadId" | "idempotencyKey" | "semanticFingerprint" | "authority"
+    >,
+    commandType: string,
+    revision: number,
+    messageWatermark: number,
+    result: {
+      readonly resultRef: KeepCallLinesInput["lines"][number]["contentRef"];
+      readonly at: string;
+    },
+  ): ThreadMutationReceipt {
+    const changed = this.database
+      .prepare(
+        "UPDATE threads SET revision = ?, message_watermark = ?, updated_at = ? WHERE id = ? AND revision = ?",
+      )
+      .run(revision + 1, messageWatermark, result.at, input.threadId, revision);
+    if (changed.changes !== 1) this.fail("PORT_CONFLICT", "Thread revision moved during the call");
+    return this.writeReceipt({
+      ownerId: input.ownerId,
+      agentId: input.agentId,
+      idempotencyKey: input.idempotencyKey,
+      commandType,
+      semanticFingerprint: input.semanticFingerprint,
+      threadId: input.threadId,
+      threadRevision: revision + 1,
+      resultRef: result.resultRef,
+      committedAt: result.at,
+      authority: input.authority,
+    });
+  }
+
+  private readCallSpeech(
+    input: Parameters<ThreadRepositoryPort["readCallSpeech"]>[0],
+  ): readonly CallSpeechRecord[] {
+    const rows = this.database
+      .prepare(
+        `SELECT message_id AS messageId, call_id AS callId, notes_ref AS notesRef, cut
+         FROM thread_message_speech
+         WHERE owner_id = ? AND agent_id = ? AND message_id IN (SELECT value FROM json_each(?))`,
+      )
+      .all(input.ownerId, input.agentId, JSON.stringify(input.messageIds)) as (Omit<
+      CallSpeechRecord,
+      "cut"
+    > & { cut: number })[];
+    return rows.map(({ cut, ...speech }) => ({ ...speech, cut: cut === 1 }));
+  }
+
+  private readCallTalkBefore(
+    input: Parameters<ThreadRepositoryPort["readCallTalkBefore"]>[0],
+  ): readonly CallTalkLine[] {
+    return this.database
+      .prepare(
+        `SELECT line.id AS messageId, line.role AS role, line.content_ref AS contentRef,
+           line.classification AS dataClassification
+         FROM thread_messages asked
+         JOIN thread_messages line ON line.thread_id = asked.thread_id
+           AND line.owner_id = asked.owner_id AND line.agent_id = asked.agent_id
+         JOIN thread_message_speech speech ON speech.message_id = line.id
+         WHERE asked.id = ? AND asked.owner_id = ? AND asked.agent_id = ?
+           AND line.run_id IS NULL AND line.message_status = 'committed'
+           AND line.sequence < asked.sequence
+           AND line.sequence > COALESCE((
+             SELECT MAX(earlier.sequence) FROM thread_messages earlier
+             WHERE earlier.thread_id = asked.thread_id AND earlier.owner_id = asked.owner_id
+               AND earlier.agent_id = asked.agent_id AND earlier.role = 'owner'
+               AND earlier.run_id IS NOT NULL AND earlier.internal = 0
+               AND earlier.sequence < asked.sequence
+           ), 0)
+         ORDER BY line.sequence`,
+      )
+      .all(input.messageId, input.ownerId, input.agentId) as CallTalkLine[];
+  }
+
   private readMessage(
     ownerId: OwnerId,
     agentId: AgentId,
@@ -1403,6 +1636,15 @@ export class SqliteThreadOperations {
           input.runId,
           input.internal === true ? 1 : 0,
         );
+      if (input.call) {
+        if (input.call.notesRef !== null)
+          this.assertPayload(input.ownerId, input.agentId, input.call.notesRef);
+        this.writeCallSpeech(input, input.messageId, {
+          ...input.call,
+          cut: false,
+          recordedAt: input.occurredAt,
+        });
+      }
       if (input.inboxEntryId !== undefined)
         this.database
           .prepare(
@@ -1470,15 +1712,15 @@ export class SqliteThreadOperations {
          WHERE f.run_id = ? AND f.owner_id = ? AND f.agent_id = ?
          ORDER BY f.position`,
       )
-      .all(runId, ownerId, agentId) as (Omit<FoldedOwnerMessage, "viaPhoneVoice" | "viaTalk"> & {
+      .all(runId, ownerId, agentId) as (Omit<
+      FoldedOwnerMessage,
+      "viaPhoneVoice" | "viaTalk" | "viaCall"
+    > & {
       sourceProofRef: string | null;
     })[];
     return rows.map(({ sourceProofRef, ...message }) => ({
       ...message,
-      ...(sourceProofRef?.startsWith(PHONE_VOICE_PROOF_PREFIX)
-        ? { viaPhoneVoice: true as const }
-        : {}),
-      ...(sourceProofRef?.startsWith(TALK_PROOF_PREFIX) ? { viaTalk: true as const } : {}),
+      ...spokenThrough(sourceProofRef),
     }));
   }
 
@@ -2091,7 +2333,7 @@ export class SqliteThreadOperations {
         ))
     `)
       .get(input.runId, input.ownerId, input.agentId) as
-      | (Omit<RunExecutionSource, "viaPhoneVoice" | "viaTalk"> & {
+      | (Omit<RunExecutionSource, "viaPhoneVoice" | "viaTalk" | "viaCall"> & {
           modelSelectionJson: string | null;
           sourceProofRef: string;
         })
@@ -2100,10 +2342,7 @@ export class SqliteThreadOperations {
     const { modelSelectionJson, sourceProofRef, ...source } = row;
     return {
       ...source,
-      ...(sourceProofRef.startsWith(PHONE_VOICE_PROOF_PREFIX)
-        ? { viaPhoneVoice: true as const }
-        : {}),
-      ...(sourceProofRef.startsWith(TALK_PROOF_PREFIX) ? { viaTalk: true as const } : {}),
+      ...spokenThrough(sourceProofRef),
       ...(modelSelectionJson ? { modelSelection: JSON.parse(modelSelectionJson) } : {}),
     };
   }

@@ -26,6 +26,7 @@ verified_at: "d983b739"
 - [实测和费用](#facts)
 - [决定](#decision)
 - [上线顺序](#delivery-order)
+- [实现对照](#implementation)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -101,6 +102,24 @@ verified_at: "d983b739"
 2. 服务器：前台接口、转交和说回来、开关显卡、用量。真服务测试，不用假替身。
 3. iPhone：语音处理、通话条、锁屏和灵动岛。端到端用例：插话停声、说话时办事、等同意、断网重连、上线中不掉线；反向用例：外放时不被自己的声音打断，前台不说没做成的“做好了”。
 4. ADR 0393 的五项都过了才上 TestFlight，Andy 真人用一周，再决定 Mac 端。
+
+<a id="implementation"></a>
+
+## 实现对照
+
+服务器这一半已写好，没有 `voiceCall` 这节配置就整个关着；iPhone 那一半还没写。
+
+| 决定 | 代码 | 测试 |
+| --- | --- | --- |
+| 1：交给主对话、补交、只认大脑回报 | `packages/application/src/services/voice-call.ts`、`packages/platform-node/src/voice-turn-decision.ts`、`apps/agent-service/src/production-voice-thread.ts` | `packages/application/test/voice-call.unit.test.ts`、`packages/platform-node/test/voice-call.replay.unit.test.ts`（回放 5 通真录音） |
+| 2：前台可换，模型和声音在配置里 | `packages/platform-node/src/amphion-voice-front.ts`、`packages/platform-node/src/modal-voice-host.ts`；配置 `voiceCall` 由 `packages/platform-node/src/strict-configuration.ts` 核对，值取自 `scripts/voice-front/front.json` | `packages/platform-node/test/modal-voice-host.unit.test.ts`、`packages/platform-node/test/startup-configuration.unit.test.ts` |
+| 3：说的话变成主对话里的文字，没说出口的不算 | `packages/application/src/services/call-speech.ts`、`packages/persistence-sqlite/src/sqlite-thread-operations.ts` | `test/integration/owner-messages-inbox.test.ts` |
+| 5：接通前就能说；挂断 2 分钟关显卡，3 分钟没人说话结束 | `packages/application/src/services/voice-call.ts`；关显卡的 2 分钟由 Modal 自己执行，写在 `scripts/voice-front/front.json` 的 `scaledownSeconds` | `test/integration/device-voice-call.test.ts` |
+| 6：两份听写都交给大脑 | `packages/application/src/services/voice-hearing.ts`、`packages/prompt-catalog/src/chat.ts` | `packages/application/test/voice-call.unit.test.ts` |
+| 8：显卡主动连回服务器，用一次就作废的票进门 | `packages/platform-node/src/device-voice-call.ts`、`packages/platform-node/src/voice-front-lines.ts`、`scripts/voice-front/line.py` | `test/integration/device-voice-call.test.ts`、`scripts/voice-front/test_line.py` |
+| 9：额度用完就停，用量按 Modal 的账和开机时间算 | `packages/application/src/services/voice-credit.ts`、`apps/agent-service/src/production-voice-calls.ts` | `test/integration/voice-credit.test.ts`、`test/integration/device-voice-call.test.ts` |
+
+开显卡的钥匙用 `.github/workflows/production-ops.yml` 的 `voice-front-install` 装进生产机的密钥目录。
 
 <a id="options"></a>
 

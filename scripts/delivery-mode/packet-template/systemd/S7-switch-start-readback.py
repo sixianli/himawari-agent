@@ -206,6 +206,9 @@ def static_root_configuration(original):
     approved_speech = json.loads('__PKT_TARGET_SPEECH_JSON__')
     if approved_speech is not None:
         expected['speech'] = approved_speech
+    approved_voice_call = json.loads('__PKT_TARGET_VOICE_CALL_JSON__')
+    if approved_voice_call is not None:
+        expected['voiceCall'] = approved_voice_call
     for key, value in json.loads('__PKT_TARGET_RUN_POLICY_JSON__').items():
         expected['runPolicy'][key] = value
     for secret in json.loads('__PKT_TARGET_SECRET_REFERENCES_JSON__'):

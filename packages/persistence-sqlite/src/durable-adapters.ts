@@ -83,6 +83,7 @@ import type {
   ThreadRepositoryPort,
   TraceStorePort,
   VaultStorePort,
+  VoiceCallStorePort,
   WebPushStorePort,
 } from "@himawari-agent/application";
 import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
@@ -1372,6 +1373,17 @@ export class SqliteDurableAdapters {
     });
   }
 
+  voiceCalls(): VoiceCallStorePort {
+    return Object.freeze<VoiceCallStorePort>({
+      asked: (input) => this.context.write("voiceCalls.asked", input),
+      metered: (input) => this.context.write("voiceCalls.metered", input),
+      ready: (input) => this.context.write("voiceCalls.ready", input),
+      ended: (input) => this.context.write("voiceCalls.ended", input),
+      endLeftOver: (input) => this.context.write("voiceCalls.endLeftOver", input),
+      since: (input) => this.context.read("voiceCalls.since", input),
+    });
+  }
+
   modelRouteAlerts(): ModelRouteAlertPort {
     return Object.freeze<ModelRouteAlertPort>({
       read: (input) => this.context.read("modelRouteAlerts.read", input),
@@ -1733,6 +1745,10 @@ export class SqliteDurableAdapters {
       readMain: (ownerId, agentId) => this.context.read("thread.readMain", { ownerId, agentId }),
       claimMain: (input) => this.context.write("thread.claimMain", { input }),
       postAgentMessage: (input) => this.context.write("thread.postAgentMessage", { input }),
+      keepCallLines: (input) => this.context.write("thread.keepCallLines", { input }),
+      stopCallReading: (input) => this.context.write("thread.stopCallReading", { input }),
+      readCallSpeech: (input) => this.context.read("thread.readCallSpeech", input),
+      readCallTalkBefore: (input) => this.context.read("thread.readCallTalkBefore", input),
       readRunThought: (input) => this.context.read("thread.readRunThought", input),
     });
   }

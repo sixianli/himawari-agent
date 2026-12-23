@@ -94,6 +94,7 @@ import type {
   ThreadSearchProjectionSourcePort,
   TraceStorePort,
   VaultStorePort,
+  VoiceCallStorePort,
   WebPushStorePort,
 } from "@himawari-agent/application";
 import {
@@ -850,6 +851,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   cacheKeepalive(): CacheKeepaliveStorePort {
     return this.durable.cacheKeepalive();
+  }
+
+  voiceCalls(): VoiceCallStorePort {
+    return this.durable.voiceCalls();
   }
 
   modelRouteAlerts(): ModelRouteAlertPort {

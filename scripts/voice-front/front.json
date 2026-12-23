@@ -20,6 +20,11 @@
       "file": "nemotron-3.5-asr-streaming-0.6b.nemo"
     }
   },
+  "host": {
+    "className": "VoiceFront",
+    "method": "serve",
+    "secret": { "ref": "voice-front-host", "version": "v1" }
+  },
   "monthlyCapUsd": 30,
   "machine": {
     "gpu": "L40S",
@@ -29,7 +34,8 @@
     "regionMultiplier": 1.15,
     "scaledownSeconds": 120,
     "startupSeconds": 1800,
-    "callSeconds": 900
+    "readySeconds": 120,
+    "callSeconds": 86400
   },
   "server": {
     "port": 8765,

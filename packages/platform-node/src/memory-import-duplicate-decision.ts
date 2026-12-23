@@ -8,16 +8,7 @@ import {
 } from "@himawari-agent/application";
 import { MEMORY_IMPORT_DUPLICATE_QUESTION, renderPrompt } from "@himawari-agent/prompt-catalog";
 import { redactForExternalText, sequentialPlaceholderTag } from "@himawari-agent/sensitive-capture";
-
-export const IMPORT_DUPLICATE_GATEWAY_BASE_URL = "https://ai-gateway.vercel.sh/v1";
-const MAX_RESPONSE_BYTES = 1_048_576;
-
-export interface MemoryImportDuplicateDecisionOptions {
-  readonly model: string;
-  readonly apiKey: () => Promise<string>;
-  readonly fetch?: typeof globalThis.fetch;
-  readonly baseUrl?: string;
-}
+import { type DecisionGatewayOptions, requestDecision } from "./decision-gateway.js";
 
 export function importDuplicateRequestBody(
   model: string,
@@ -66,9 +57,9 @@ export function importDuplicateRequestBody(
 }
 
 export class MemoryImportDuplicateDecision implements ImportDuplicateDecisionPort {
-  readonly #options: MemoryImportDuplicateDecisionOptions;
+  readonly #options: DecisionGatewayOptions;
 
-  constructor(options: MemoryImportDuplicateDecisionOptions) {
+  constructor(options: DecisionGatewayOptions) {
     this.#options = options;
   }
 
@@ -77,43 +68,11 @@ export class MemoryImportDuplicateDecision implements ImportDuplicateDecisionPor
     readonly candidates: readonly { readonly text: string }[];
     readonly signal: AbortSignal;
   }): Promise<readonly (ImportDuplicateAnswer | undefined)[]> {
-    const base = (this.#options.baseUrl ?? IMPORT_DUPLICATE_GATEWAY_BASE_URL).replace(/\/+$/u, "");
-    const response = await (this.#options.fetch ?? globalThis.fetch)(`${base}/decisions`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${await this.#options.apiKey()}`,
-        "content-type": "application/json",
-        accept: "application/json",
-      },
+    const body = await requestDecision(this.#options, {
       body: importDuplicateRequestBody(this.#options.model, input),
       signal: input.signal,
+      failure: (code) => new ImportDuplicateDecisionFailure(`IMPORT_DUPLICATE_${code}`),
     });
-    if (!response.ok)
-      throw new ImportDuplicateDecisionFailure(`IMPORT_DUPLICATE_HTTP_${response.status}`);
-    const declared = Number(response.headers.get("content-length") ?? 0);
-    if (declared > MAX_RESPONSE_BYTES)
-      throw new ImportDuplicateDecisionFailure("IMPORT_DUPLICATE_RESPONSE_TOO_LARGE");
-    const chunks: Uint8Array[] = [];
-    let received = 0;
-    const reader = response.body?.getReader();
-    if (!reader) throw new ImportDuplicateDecisionFailure("IMPORT_DUPLICATE_RESPONSE_INVALID");
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      received += value.byteLength;
-      if (received > MAX_RESPONSE_BYTES) {
-        await reader.cancel();
-        throw new ImportDuplicateDecisionFailure("IMPORT_DUPLICATE_RESPONSE_TOO_LARGE");
-      }
-      chunks.push(value);
-    }
-    const text = Buffer.concat(chunks).toString("utf8");
-    let body: unknown;
-    try {
-      body = JSON.parse(text);
-    } catch {
-      throw new ImportDuplicateDecisionFailure("IMPORT_DUPLICATE_RESPONSE_INVALID");
-    }
     return parseImportDuplicateAnswers(
       body,
       this.#options.model,

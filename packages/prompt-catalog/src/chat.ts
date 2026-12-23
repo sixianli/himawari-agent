@@ -386,6 +386,28 @@ export const CHAT_OWNER_SPOKEN_TURN = fixedPrompt({
   text: "<spoken-turn>用户这一句是用嘴说的，你的回答会被手机一句一句念出来：先用一句简短的口语回应，再接着往下说；用平常说话的方式，不要写 Markdown 符号（星号、井号、反引号、表格线、列表符号），不要念网址，需要给网址、代码或长内容时只说一句“已经放在聊天记录里了”，内容照常写进回答里供用户之后看。</spoken-turn>",
 });
 
+export const CHAT_OWNER_CALL_TURN = fixedPrompt({
+  id: "chat.owner-call-turn",
+  purpose:
+    "用户这一句是在语音通话里说的，附在本轮用户消息末尾：两份听写怎么看、通话里先说过的话怎么算、回答会被一字不改地念出来",
+  usedBy: ["packages/application/src/services/run-execution-input-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text:
+    '<voice-call>带 source="voice-call" 的，是用户在和你的语音通话里刚说的话，由手机听写成文字，可能有听错的字。<also-heard> 是同一句话的另一份听写，两份对着看：听得出意思就照这个意思去办，不用提听写的事；只有两份对不上、听错了又会办错事（例如时间、金额、对象不一样）时，才先问一句。' +
+    "<said-in-call> 是通话里你已经脱口说出去的话，那时事情还没有办：该办的现在真的去办，说错了就更正。" +
+    "你的回答会被一字不改地念给用户听：第一句就说结果或要问的事，说短句，用平常说话的方式，不要写 Markdown 符号（星号、井号、反引号、表格线、列表符号），不要念网址。需要给网址、代码、长清单时，先用一两句说完要点，再另起一段写这些内容，念到那里会停下来，用户之后在聊天记录里看。</voice-call>",
+});
+
+export const CHAT_CALL_TALK_NOTE = fixedPrompt({
+  id: "chat.call-talk-note",
+  purpose: "说明本轮用户消息前面附的语音通话闲聊是什么：已经回过了，只供理解背景",
+  usedBy: ["packages/application/src/services/run-execution-input-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "下面是上一轮之后，用户和你在语音通话里说的几句，你当场已经回应过了，只供理解背景，不用再回答：",
+});
+
 export const CHAT_TASK_BOUNDARY = fixedPrompt({
   id: "chat.task-boundary",
   purpose: "说明最后一条用户消息的结构，以及已取消的历史请求不要自动恢复",

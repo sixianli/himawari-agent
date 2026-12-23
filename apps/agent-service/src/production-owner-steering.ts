@@ -1,5 +1,6 @@
 import {
   type AttachmentImage,
+  type CallSpeechReader,
   classificationRank,
   type DataClassification,
   expandAttachmentTags,
@@ -9,6 +10,7 @@ import {
   type PayloadProtectorPort,
   type PayloadStorePort,
   type RuntimeSteerNote,
+  readOwnerMessageCallParts,
   type ThreadRepositoryPort,
 } from "@himawari-agent/application";
 
@@ -20,6 +22,7 @@ type Scope = Parameters<ThreadRepositoryPort["readFoldedOwnerMessages"]>[0];
 export interface ProductionOwnerSteeringOptions {
   readonly ownerId: Scope["ownerId"];
   readonly agentId: Scope["agentId"];
+  readonly threads: CallSpeechReader;
   readonly payloads: Pick<PayloadStorePort, "get">;
   readonly protector: PayloadProtectorPort;
 }
@@ -47,6 +50,13 @@ export class ProductionOwnerSteering {
     const first = folded[0];
     const listener = this.#listeners.get(runId);
     if (!first || !listener) return false;
+    const calls = await readOwnerMessageCallParts({
+      reader: this.#options.threads,
+      ownerId: this.#options.ownerId,
+      agentId: this.#options.agentId,
+      messageIds: folded.map(({ messageId }) => messageId),
+      readText: (ref) => this.#text(ref),
+    });
     const parts = [];
     for (const message of folded)
       parts.push({
@@ -54,12 +64,14 @@ export class ProductionOwnerSteering {
         text: await this.#text(message.contentRef),
         viaPhoneVoice: message.viaPhoneVoice === true,
         viaTalk: message.viaTalk === true,
+        viaCall: message.viaCall === true,
+        ...calls.get(message.messageId),
       });
     const images: AttachmentImage[] = [];
-    const ceiling = highestClassification(
-      "private",
-      folded.map(({ dataClassification }) => dataClassification),
-    );
+    const ceiling = highestClassification("private", [
+      ...folded.map(({ dataClassification }) => dataClassification),
+      ...[...calls.values()].flatMap(({ classifications }) => classifications),
+    ]);
     const expanded = await expandAttachmentTags(
       ownerMessagesPrompt(parts),
       (ref, contentType) => this.#attachment(ref, contentType, ceiling),

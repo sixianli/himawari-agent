@@ -88,6 +88,8 @@ export * from "./threads.js";
 export * from "./unit-of-work.js";
 export * from "./usage-limits.js";
 export * from "./vault.js";
+export * from "./voice-call.js";
+export * from "./voice-credit.js";
 export * from "./web.js";
 export * from "./web-providers.js";
 export * from "./web-push.js";

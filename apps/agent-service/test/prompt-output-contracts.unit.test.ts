@@ -52,6 +52,7 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parseLeakVerdict: application.parseLeakVerdict,
   parsePrereview: application.parsePrereview,
   parsePerceptionExtraction: application.parsePerceptionExtraction,
+  parseVoiceTurnDecision: application.parseVoiceTurnDecision,
   parseRuleReviewAnswer: application.parseRuleReviewAnswer,
 };
 
@@ -85,6 +86,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "review.prereview",
         "review.typesafe-questions",
         "rule.review",
+        "voice.turn-question",
       ].sort(),
     );
   });

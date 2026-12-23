@@ -12,6 +12,13 @@ import {
   deviceBrowserChromeUpgrade,
 } from "./device-browser-chrome.js";
 import { DeviceSignatureError } from "./device-request-signature.js";
+import {
+  DEVICE_VOICE_CALL_PATH,
+  type DeviceVoiceCallOptions,
+  deviceVoiceCallUpgrades,
+  readVoiceCallQuery,
+  VOICE_FRONT_SOCKET_PATH,
+} from "./device-voice-call.js";
 import type { PairedDeviceService } from "./paired-device-service.js";
 
 export const DEVICE_BROWSER_LIVE_PATH =
@@ -43,6 +50,7 @@ export interface DeviceBrowserLiveOptions {
   readonly devices: Pick<PairedDeviceService, "authenticate">;
   readonly open?: (request: DeviceBrowserLiveRequest) => Promise<DeviceBrowserLive>;
   readonly chrome?: DeviceBrowserChromeOptions;
+  readonly voice?: DeviceVoiceCallOptions;
 }
 
 class LiveRefused extends Error {
@@ -148,6 +156,23 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
     perMessageDeflate: false,
   });
   const chrome = options.chrome ? deviceBrowserChromeUpgrade(options.chrome) : null;
+  const voice = options.voice ? deviceVoiceCallUpgrades(options.voice) : null;
+  const authenticate = (
+    request: IncomingMessage,
+    signed: { readonly authority: string; readonly path: string; readonly rawQuery: string },
+  ) =>
+    options.devices.authenticate({
+      request: {
+        method: "GET",
+        ...signed,
+        signatureInput: header(request, "signature-input"),
+        signature: header(request, "signature"),
+        contentDigest: header(request, "content-digest"),
+        contentType: header(request, "content-type"),
+        body: new Uint8Array(),
+      },
+      expectedAuthority: options.publicOrigin.host,
+    });
   server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     socket.on("error", () => undefined);
     void (async () => {
@@ -164,25 +189,34 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
           if (refused !== null) throw new LiveRefused(refused);
           return;
         }
-        const threadId = DEVICE_BROWSER_LIVE_PATH.exec(path)?.[1];
-        if (!threadId || request.method !== "GET" || !options.open) throw new LiveRefused(404);
-        const query = readBrowserLiveQuery(rawQuery);
-        const authenticated = await options.devices.authenticate({
-          request: {
-            method: "GET",
+        if (path === VOICE_FRONT_SOCKET_PATH && voice) {
+          if (rawQuery !== "") throw new LiveRefused(400);
+          if (!voice.front(request, socket, head)) throw new LiveRefused(401);
+          return;
+        }
+        const calledThreadId = DEVICE_VOICE_CALL_PATH.exec(path)?.[1];
+        if (calledThreadId && request.method === "GET" && voice) {
+          const callId = readVoiceCallQuery(rawQuery);
+          if (!callId) throw new LiveRefused(400);
+          const { authentication, device } = await authenticate(request, {
             authority,
             path,
             rawQuery,
-            signatureInput: header(request, "signature-input"),
-            signature: header(request, "signature"),
-            contentDigest: header(request, "content-digest"),
-            contentType: header(request, "content-type"),
-            body: new Uint8Array(),
-          },
-          expectedAuthority: options.publicOrigin.host,
-        });
+          });
+          await voice.phone(request, socket, head, {
+            authentication,
+            deviceId: device.id,
+            threadId: calledThreadId,
+            callId,
+          });
+          return;
+        }
+        const threadId = DEVICE_BROWSER_LIVE_PATH.exec(path)?.[1];
+        if (!threadId || request.method !== "GET" || !options.open) throw new LiveRefused(404);
+        const query = readBrowserLiveQuery(rawQuery);
+        const { authentication } = await authenticate(request, { authority, path, rawQuery });
         const live = await options.open({
-          authentication: authenticated.authentication,
+          authentication,
           threadId,
           ...query,
         });

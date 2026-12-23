@@ -46,6 +46,7 @@ import { type DeviceGatewayAuditFailure, DeviceGatewayError } from "./device-gat
 import { DevicePushError, type DevicePushPort } from "./device-push.js";
 import { DeviceSignatureError } from "./device-request-signature.js";
 import type { DeviceSignInService } from "./device-sign-in.js";
+import type { DeviceVoiceCallOptions } from "./device-voice-call.js";
 import {
   PAIRED_DEVICE_ERROR_CODES,
   PairedDeviceError,
@@ -121,6 +122,9 @@ export interface HttpGatewayServerOptions {
     readonly readExecutionImage?: DeviceApiRouteOptions["readExecutionImage"];
     readonly openBrowserLive?: DeviceBrowserLiveOptions["open"];
     readonly openBrowserChrome?: DeviceBrowserChromeOptions["open"];
+    readonly voice?: DeviceVoiceCallOptions & {
+      readonly usage: NonNullable<DeviceApiRouteOptions["voiceUsage"]>;
+    };
     readonly browser?: DeviceApiRouteOptions["browser"];
     readonly chatAttachments?: DeviceApiRouteOptions["chatAttachments"];
     readonly chatFiles?: DeviceApiRouteOptions["chatFiles"];
@@ -601,7 +605,8 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
     const chromeTokens = options.devices.openBrowserChrome
       ? new DeviceBrowserChromeTokens()
       : undefined;
-    if (options.devices.openBrowserLive || options.devices.openBrowserChrome)
+    const { voice } = options.devices;
+    if (options.devices.openBrowserLive || options.devices.openBrowserChrome || voice)
       attachDeviceBrowserLive(app.server, {
         publicOrigin,
         devices: options.devices.service,
@@ -609,6 +614,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
         ...(options.devices.openBrowserChrome && chromeTokens
           ? { chrome: { tokens: chromeTokens, open: options.devices.openBrowserChrome } }
           : {}),
+        ...(voice ? { voice } : {}),
       });
     registerDeviceApiRoutes(app, {
       handover: handover.signal,
@@ -629,6 +635,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       ...(options.devices.voiceGates ? { voiceGates: options.devices.voiceGates } : {}),
       ...(options.devices.prefetch ? { prefetch: options.devices.prefetch } : {}),
       ...(options.devices.speech ? { speech: options.devices.speech } : {}),
+      ...(voice ? { voiceUsage: voice.usage } : {}),
       ...(options.devices.exportArchive ? { exportArchive: options.devices.exportArchive } : {}),
       ...(options.devices.readExecutionImage
         ? { readExecutionImage: options.devices.readExecutionImage }

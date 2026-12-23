@@ -8,7 +8,16 @@ import type {
 } from "@himawari-agent/domain";
 import type { DataClassification, PayloadRef } from "./common.js";
 
-export type RunThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+export const RUN_THINKING_LEVELS = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] as const;
+export type RunThinkingLevel = (typeof RUN_THINKING_LEVELS)[number];
 export interface RunModelSelection {
   readonly modelRef: string;
   readonly thinkingLevel: RunThinkingLevel;
@@ -30,6 +39,7 @@ export interface RunExecutionSource {
   readonly occurredAt: string;
   readonly viaPhoneVoice?: true;
   readonly viaTalk?: true;
+  readonly viaCall?: true;
 }
 
 export interface RunExecutionSourcePort {

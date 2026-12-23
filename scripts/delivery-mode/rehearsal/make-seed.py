@@ -43,6 +43,7 @@ def with_public_fetch(config, targets):
     }
 
 
+VOICE_FRONT_SETTINGS = Path(__file__).resolve().parents[3] / 'scripts/voice-front/front.json'
 MAGPIE_LOOPBACK_URL = 'http://127.0.0.1:8317/v1'
 
 
@@ -104,7 +105,8 @@ def main():
     state_root = config['stateRoot'].lstrip('/')
     secret_dir = seed / state_root / 'secrets'
     secret_dir.mkdir(parents=True, exist_ok=True)
-    names = sorted({ref + '.' + version for ref, version in [*secret_references(config), *secret_references(targets)]})
+    voice_front = json.loads(VOICE_FRONT_SETTINGS.read_text())['host'] if targets.get('voiceCall') else {}
+    names = sorted({ref + '.' + version for ref, version in [*secret_references(config), *secret_references(targets), *secret_references(voice_front)]})
     purposes = {entry['ref'] + '.' + entry['version']: entry.get('purpose') for entry in config.get('secretReferences', []) if isinstance(entry, dict) and 'ref' in entry and 'version' in entry}
     for name in names:
         path = secret_dir / name

@@ -10,7 +10,7 @@ import {
   readRollbackApproval, requireFreshInspection,
   readPreUpgradeAuthorization, readLiveUpgradeAuthorization, evidenceRoot, oldPrefix, newPrefix, operations, sha,
   readOriginalConfiguration, staticRootConfiguration, staticRootConfigurationBytes, configurationStage, requireAppliedConfigurationStage, staticRootConfigurationSha256,
-  approvedModelRef, approvedModelLimits, approvedPublicFetchBytes, approvedEmbeddingDescriptor, approvedSpeech, currentSchema, targetSchema,
+  approvedModelRef, approvedModelLimits, approvedPublicFetchBytes, approvedEmbeddingDescriptor, approvedSpeech, approvedVoiceCall, currentSchema, targetSchema,
   migrateDatabase, readMigrationContent, describeMigrationSnapshot,
 } from "./maintenance-common.mjs";
 import { fixed } from "../s0-db/read-s0-db.mjs";
@@ -88,6 +88,7 @@ async function applyStaticRootConfiguration(binding, { live = false } = {}) {
       assert(embedding && embedding.provider === approvedEmbeddingDescriptor.provider && embedding.model === approvedEmbeddingDescriptor.model && embedding.dimensions === approvedEmbeddingDescriptor.dimensions && loaded.memory?.dimensions === approvedEmbeddingDescriptor.dimensions, "__PKT_LABEL_UPPER___MAINTENANCE_NEW_RUNTIME_REJECTED_EMBEDDING");
     }
     if (approvedSpeech !== null) assert.deepEqual({ ...loaded.speech }, { ...approvedSpeech }, "__PKT_LABEL_UPPER___MAINTENANCE_NEW_RUNTIME_REJECTED_SPEECH");
+    if (approvedVoiceCall !== null) assert.deepEqual(JSON.parse(JSON.stringify(loaded.voiceCall)), { ...approvedVoiceCall }, "__PKT_LABEL_UPPER___MAINTENANCE_NEW_RUNTIME_REJECTED_VOICE_CALL");
   } catch (error) {
     rmSync(nextPath, { force: true });
     throw error;

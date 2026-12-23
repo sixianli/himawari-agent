@@ -1584,6 +1584,35 @@ class DerivedExpectationsTest(RenderedPacket):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_SPEECH_TARGET_INVALID'):
                 packet_maker.speech_target(candidate)
 
+    VOICE_CALL_TARGET = {'judgeTimeoutMs': 5000, 'frontWaitSeconds': 180, 'quietSeconds': 180}
+
+    def test_a_voice_call_target_adds_only_the_voice_section_and_its_host_key(self):
+        voice_call, secrets = packet_maker.voice_call_target(self.VOICE_CALL_TARGET)
+        front = json.loads((HERE.parents[1] / 'scripts/voice-front/front.json').read_text())
+        self.assertEqual(voice_call['host'], {'app': front['app'], 'className': 'VoiceFront', 'method': 'serve', 'secretRef': 'voice-front-host'})
+        self.assertEqual(voice_call['session'], {'voice': front['session']['voice'], 'promptLanguage': front['session']['prompt_language'], 'decode': front['session']['decode']})
+        self.assertEqual(voice_call['monthlyCreditMicros'], front['monthlyCapUsd'] * 1_000_000)
+        self.assertEqual(secrets, [{'ref': 'voice-front-host', 'version': 'v1', 'purpose': 'voice-front-host', 'scope': 'agent'}])
+        packet = self.render(TARGET_VOICE_CALL_JSON=json.dumps(voice_call), TARGET_SECRET_REFERENCES_JSON=packet_maker.secret_references_target(None, None, self.VOICE_CALL_TARGET))
+        original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
+        switched = static_root_configuration(packet)(copy.deepcopy(original))
+        self.assertEqual(switched['voiceCall'], voice_call)
+        self.assertEqual([entry for entry in switched['secretReferences'] if entry not in original.get('secretReferences', [])], secrets)
+        fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
+        self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
+        scratch = self.root / 'fixture-temp-voice-call'
+        scratch.mkdir()
+        maintenance = subprocess.run([shutil.which('node'), str(packet / 'maintenance' / 'verify-fixtures.mjs')], capture_output=True, text=True, cwd=HERE.parents[1], env={**os.environ, 'HIMAWARI_TEST_TEMP_ROOT': str(scratch)}, check=False)
+        self.assertEqual(maintenance.returncode, 0, maintenance.stderr[-2000:])
+        self.assertNotIn('voiceCall', static_root_configuration(self.render())(copy.deepcopy(original)))
+
+    def test_a_voice_call_target_outside_the_supported_shape_is_refused(self):
+        self.assertEqual(packet_maker.voice_call_target(None), (None, []))
+        valid = self.VOICE_CALL_TARGET
+        for candidate in ({**valid, 'judgeTimeoutMs': 100}, {**valid, 'quietSeconds': 5}, {**valid, 'frontWaitSeconds': True}, {**valid, 'model': 'x'}, {'quietSeconds': 180}, 'voice', []):
+            with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_VOICE_CALL_TARGET_INVALID'):
+                packet_maker.voice_call_target(candidate)
+
     def test_p3_1_an_embedding_target_outside_the_local_policy_is_refused(self):
         valid = {'ref': 'local-embedding', 'role': 'embedding', 'provider': 'local-onnx', 'model': 'jina-embeddings-v5-text-small-retrieval-int8', 'version': 'v', 'disclosure': 'local_only', 'secretRef': None, 'capabilities': ['embedding'], 'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0}, 'dimensions': 1024, 'artifactSha256': 'a' * 64}
         gateway = {**{key: value for key, value in valid.items() if key != 'artifactSha256'}, 'provider': 'vercel-ai-gateway', 'model': 'alibaba/qwen3-embedding-8b', 'disclosure': 'external_remote', 'secretRef': 'vercel-gateway', 'dimensions': 4096}

@@ -3,6 +3,7 @@ import {
   type OwnerIntentAnswer,
   type OwnerIntentVerdict,
 } from "../ports/owner-intent-check.js";
+import { readChoiceDecision } from "./choice-decision.js";
 
 export type OwnerIntentRejection =
   | "answer_invalid"
@@ -71,61 +72,15 @@ export class OwnerIntentDecisionFailure extends Error {
   }
 }
 
-function unitProbability(probability: unknown): number {
-  if (
-    typeof probability !== "number" ||
-    !Number.isFinite(probability) ||
-    probability < 0 ||
-    probability > 1
-  )
-    throw new OwnerIntentDecisionFailure("OWNER_INTENT_ANSWER_INVALID");
-  return probability;
-}
-
-function invalidAnswer(): never {
-  throw new OwnerIntentDecisionFailure("OWNER_INTENT_ANSWER_INVALID");
-}
-
-function probabilityTable(options: unknown): Map<string, number> {
-  const found = new Map<string, number>();
-  if (Array.isArray(options)) {
-    for (const option of options as readonly unknown[]) {
-      if (!isRecord(option) || typeof option["value"] !== "string") invalidAnswer();
-      if (found.has(option["value"])) invalidAnswer();
-      found.set(option["value"], unitProbability(option["probability"]));
-    }
-  } else if (isRecord(options)) {
-    for (const [value, probability] of Object.entries(options))
-      found.set(value, unitProbability(probability));
-  } else invalidAnswer();
-  return found;
-}
-
 export function parseOwnerIntentDecision(body: unknown, model: string): OwnerIntentAnswer {
-  if (!isRecord(body) || body["model"] !== model)
-    throw new OwnerIntentDecisionFailure("OWNER_INTENT_MODEL_MISMATCH");
-  const answers = body["answers"];
-  if (!Array.isArray(answers) || answers.length !== 1)
-    throw new OwnerIntentDecisionFailure("OWNER_INTENT_ANSWER_COUNT");
-  const answer: unknown = answers[0];
-  if (
-    !isRecord(answer) ||
-    answer["type"] === "refusal" ||
-    answer["type"] !== "choice" ||
-    answer["name"] !== OWNER_INTENT_QUESTION_NAME
-  )
-    throw new OwnerIntentDecisionFailure("OWNER_INTENT_ANSWER_INVALID");
-  const choice = answer["choice"];
-  if (choice !== OWNER_INTENT_CHOICE_EXPLICIT && choice !== OWNER_INTENT_CHOICE_NOT_EXPLICIT)
-    invalidAnswer();
-  unitProbability(answer["confidence"]);
-  const table = probabilityTable(answer["probabilities"]);
-  const yes = table.get(OWNER_INTENT_CHOICE_EXPLICIT);
-  const no = table.get(OWNER_INTENT_CHOICE_NOT_EXPLICIT);
-  if (table.size !== 2 || yes === undefined || no === undefined) invalidAnswer();
-  if (Math.abs(yes + no - 1) > 0.001) invalidAnswer();
-  if ((choice === OWNER_INTENT_CHOICE_EXPLICIT ? yes : no) < Math.max(yes, no)) invalidAnswer();
-  const isExplicit = yes > no;
+  const probabilities = readChoiceDecision(body, {
+    model,
+    name: OWNER_INTENT_QUESTION_NAME,
+    choices: [OWNER_INTENT_CHOICE_EXPLICIT, OWNER_INTENT_CHOICE_NOT_EXPLICIT],
+    failure: (fault) => new OwnerIntentDecisionFailure(`OWNER_INTENT_${fault}`),
+  });
+  const yes = probabilities.get(OWNER_INTENT_CHOICE_EXPLICIT) as number;
+  const isExplicit = yes > (probabilities.get(OWNER_INTENT_CHOICE_NOT_EXPLICIT) as number);
   const explicit = Math.round(yes * 1000);
   return Object.freeze({
     verdict: isExplicit ? "explicit" : "not_explicit",
