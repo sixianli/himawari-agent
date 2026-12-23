@@ -26,8 +26,8 @@ struct FileInfoPage: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
-                LabeledContent(M.fileMaker, value: M.fileMaker(file.origin))
-                LabeledContent(M.fileUpdated, value: SystemDate.dayAndTime(file.createdAt))
+                DetailFact(M.fileMaker, M.fileMaker(file.origin))
+                DetailFact(M.fileUpdated, SystemDate.dayAndTime(file.createdAt))
             }
             if file.version > 1 || shownInChat != nil {
                 Section {
@@ -35,7 +35,7 @@ struct FileInfoPage: View {
                         NavigationLink {
                             FileVersionsPage(store: store, file: file)
                         } label: {
-                            LabeledContent(M.fileVersionsAndChanges, value: M.fileVersion(file.version))
+                            DetailFact(M.fileVersionsAndChanges, M.fileVersion(file.version))
                         }
                     }
                     if let shownInChat {

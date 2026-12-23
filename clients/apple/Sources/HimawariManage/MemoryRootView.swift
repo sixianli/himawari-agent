@@ -309,6 +309,8 @@ struct MemoryEntryRow: View {
 }
 
 struct MemoryRow: View {
+    private static let shownLines = 3
+
     let text: String
     var detail: String? = nil
     var value: String? = nil
@@ -329,15 +331,15 @@ struct MemoryRow: View {
                     Text(value).foregroundStyle(Color.hmMuted)
                 }
             } label: {
-                Text(text).foregroundStyle(Color.hmText)
+                Text(text)
+                    .foregroundStyle(Color.hmText)
+                    .lineLimit(Self.shownLines)
                 if let detail {
                     Text(detail).foregroundStyle(Color.hmMuted)
                 }
             }
             if action != nil {
-                Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
-                    .foregroundStyle(Color.hmMuted)
-                    .accessibilityHidden(true)
+                RowChevron()
             }
         }
         .contentShape(Rectangle())

@@ -672,6 +672,7 @@ struct DemoSensesHost: View {
     var body: some View {
         ManageDemoView(senses: HerSenses(demo.model), opening: demo.opening)
         .environment(\.senseOpensAutomatically, demo.opensAutomatically)
+        .task { await demo.model.refresh() }
     }
 }
 

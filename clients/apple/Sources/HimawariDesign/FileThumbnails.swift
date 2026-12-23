@@ -12,7 +12,7 @@ public enum FileThumbnails {
     }
 
     private static func pageImage(_ url: URL) async -> UIImage? {
-        let sidecar = url.appendingPathExtension("preview.jpg")
+        let sidecar = url.appendingPathExtension("page.jpg")
         if let kept = await keptPage(sidecar) { return kept }
         let side = await UIScreen.main.bounds.width
         guard let shot = await HTMLSnapshot.image(of: url, size: CGSize(width: side, height: pageHeight)) else { return nil }

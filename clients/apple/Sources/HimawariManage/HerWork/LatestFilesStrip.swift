@@ -35,7 +35,7 @@ struct LatestFilesStrip: View {
             VStack(alignment: .leading, spacing: HerLayout.latestFileNameGap) {
                 OwnerFilePicture(store: store, file: file)
                     .frame(height: HerLayout.latestFileHeight)
-                    .clipShape(RoundedRectangle(cornerRadius: HerLayout.latestFileRadius, style: .continuous))
+                    .pictureEdge(radius: HerLayout.latestFileRadius)
                 Text(file.shownName)
                     .font(.footnote)
                     .foregroundStyle(Color.hmMuted)

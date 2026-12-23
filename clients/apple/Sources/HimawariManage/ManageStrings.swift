@@ -252,9 +252,12 @@ enum M {
         return allowanceTerm(allowance.term) ?? allowance.allowFor
     }
 
-    static func approvalsWaiting(_ count: Int) -> String {
-        text("等你同意 · \(count) 件", ja: "あなたの同意待ち · \(count) 件", en: "Waiting for you · \(count)")
+    static var approvalsWaiting: String { text("等你同意", ja: "あなたの同意待ち", en: "Waiting for you") }
+
+    static func approvalsCount(_ count: Int) -> String {
+        text("\(count) 件", ja: "\(count) 件", en: "\(count)")
     }
+
     static func inUse(signedIn date: Date?) -> String {
         guard let date else { return text("正在使用", ja: "使用中", en: "In use") }
         return text("正在使用 · \(pairedDay(date))登录", ja: "使用中 · \(pairedDay(date))にサインイン", en: "In use · Signed in \(pairedDay(date))")
@@ -475,7 +478,7 @@ enum M {
 
     static func lastUsed(_ date: Date?) -> String {
         guard let date else { return neverUsed }
-        return text("\(shortDate(date))。", ja: "\(shortDate(date))。", en: "\(shortDate(date)).")
+        return shortDate(date)
     }
 
     static func toldBy(_ date: String?) -> String {

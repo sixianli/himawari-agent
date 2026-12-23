@@ -133,10 +133,17 @@ final class AnswerLinkElement: UIAccessibilityElement {
     }
 }
 
+struct OpenedCode: Identifiable {
+    let id = UUID()
+    let title: String
+    let text: String
+}
+
 @MainActor
 final class AnswerView: UIView {
     var open: (URL) -> Void = { _ in }
     var copyCode: (String) -> Void = { _ in }
+    var openCode: (OpenedCode) -> Void = { _ in }
     var codeMenu: (String) -> MessageMenuActions? = { _ in nil }
     weak var liftBoard: LiftBoard?
     var ready: () -> Void = {}
@@ -245,6 +252,7 @@ final class AnswerView: UIView {
             case let .code(box):
                 let view = AnswerCodeView(box: box, palette: palette, scale: scale, key: key)
                 view.copy = { [weak self] in self?.copyCode($0) }
+                view.open = { [weak self] in self?.openCode($0) }
                 view.menu = { [weak self] in self?.codeMenu($0) }
                 view.board = { [weak self] in self?.liftBoard }
                 addSubview(view)
@@ -354,11 +362,13 @@ final class AnswerView: UIView {
 @MainActor
 final class AnswerCodeView: UIView, UIGestureRecognizerDelegate {
     var copy: (String) -> Void = { _ in }
+    var open: (OpenedCode) -> Void = { _ in }
     var menu: (String) -> MessageMenuActions? = { _ in nil }
     var board: () -> LiftBoard? = { nil }
 
     private let box: AnswerCodeBox
     private let button = UIButton(type: .system)
+    private var opener: UIButton?
     private var copiedReset: Task<Void, Never>?
 
     init(box: AnswerCodeBox, palette: AnswerPalette, scale: CGFloat, key: String) {
@@ -392,6 +402,17 @@ final class AnswerCodeView: UIView, UIGestureRecognizerDelegate {
         button.accessibilityLabel = L.text("chat.copyCode")
         button.addTarget(self, action: #selector(copyTapped), for: .touchUpInside)
         addSubview(button)
+        if box.isJSON {
+            let opener = UIButton(type: .system)
+            opener.frame = button.frame.offsetBy(dx: -side, dy: 0)
+            opener.tintColor = button.tintColor
+            opener.setImage(MenuGlyph.unfold.image(textStyle: .footnote), for: .normal)
+            opener.accessibilityLabel = L.text("chat.openCode")
+            opener.accessibilityIdentifier = "chat.openCode"
+            opener.addTarget(self, action: #selector(openTapped), for: .touchUpInside)
+            addSubview(opener)
+            self.opener = opener
+        }
         let press = LiftPressRecognizer(target: self, action: #selector(pressed(_:)))
         press.pressing = { [weak self] in self?.press($0) }
         press.ready = { [weak self, weak press] in
@@ -425,9 +446,13 @@ final class AnswerCodeView: UIView, UIGestureRecognizerDelegate {
                     return true
                 }
             }
-            return [spokenCode, button]
+            return [spokenCode, opener, button].compactMap { $0 }
         }
         set {}
+    }
+
+    @objc private func openTapped() {
+        open(OpenedCode(title: box.language?.spoken ?? "", text: box.source))
     }
 
     @objc private func copyTapped() {
@@ -562,6 +587,7 @@ struct AnswerCanvas: UIViewRepresentable {
     let muted: Bool
     let width: CGFloat
     let copyCode: (String) -> Void
+    let openCode: (OpenedCode) -> Void
     let codeMenu: (String) -> MessageMenuActions?
     let revision: Int
     let ready: () -> Void
@@ -576,6 +602,7 @@ struct AnswerCanvas: UIViewRepresentable {
         let openURL = context.environment.openURL
         view.open = { openURL($0) }
         view.copyCode = copyCode
+        view.openCode = openCode
         view.codeMenu = codeMenu
         view.liftBoard = context.environment.liftBoard
         view.ready = ready
@@ -599,10 +626,14 @@ struct AnswerBody: View {
     var copyCode: (String) -> Void = { _ in }
     var codeMenu: (String) -> MessageMenuActions? = { _ in nil }
     @State private var revision = 0
+    @State private var opened: OpenedCode?
 
     var body: some View {
-        AnswerCanvas(text: text, streaming: streaming, muted: muted, width: width, copyCode: copyCode, codeMenu: codeMenu, revision: revision) {
+        AnswerCanvas(text: text, streaming: streaming, muted: muted, width: width, copyCode: copyCode, openCode: { opened = $0 }, codeMenu: codeMenu, revision: revision) {
             revision &+= 1
+        }
+        .sheet(item: $opened) { code in
+            ContentPage(code.title, text: code.text) { opened = nil }
         }
     }
 }

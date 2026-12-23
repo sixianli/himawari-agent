@@ -76,6 +76,9 @@ public struct ContentSections<Words: View>: View {
         } header: {
             header(title)
         }
+        #if os(iOS)
+        .listSectionSpacing(.compact)
+        #endif
     }
 
     @ViewBuilder
@@ -123,7 +126,6 @@ public struct ContentSections<Words: View>: View {
     private func header(_ title: String?) -> some View {
         if let title {
             Text(title)
-                .hmType(DesignTokens.TypeScale.caption)
                 .foregroundStyle(Color.hmMuted)
         }
     }

@@ -50,3 +50,11 @@ public struct FilePicture: View {
             .foregroundStyle(Color.hmText)
     }
 }
+
+extension View {
+    public func pictureEdge(radius: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return clipShape(shape)
+            .overlay { shape.strokeBorder(Color.hmSeparator, lineWidth: PageLayout.pictureEdge) }
+    }
+}

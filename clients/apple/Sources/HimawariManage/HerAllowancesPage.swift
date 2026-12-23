@@ -57,6 +57,7 @@ struct HerAllowancesPage: View {
                         Text(M.allowanceDaysValue(value)).tag(value)
                     }
                 }
+                .tint(Color.hmMuted)
             }
             if !waiting.holdChoices.isEmpty {
                 Picker(M.doneActionsHoldLabel, selection: Binding(get: { waiting.holdSeconds }, set: { setHold($0) })) {
@@ -64,6 +65,7 @@ struct HerAllowancesPage: View {
                         Text(M.doneActionsSeconds(seconds)).tag(seconds)
                     }
                 }
+                .tint(Color.hmMuted)
                 .disabled(waiting.savingHold)
                 .accessibilityIdentifier("allowances-hold")
             }

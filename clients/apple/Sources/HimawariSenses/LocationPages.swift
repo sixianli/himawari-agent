@@ -82,6 +82,7 @@ struct LocationPage: View {
                             Text(L.format("detail.days", days)).tag(days)
                         }
                     }
+                    .tint(Color.hmMuted)
                 }
             } header: {
                 Text(L.text("detail.keepSection")).foregroundStyle(Color.hmMuted)
@@ -132,17 +133,18 @@ struct DayPlacesSections: View {
                 PlacesMap(places: snapshot.places, route: snapshot.route, height: PageLayout.dayMapHeight)
             }
             let groups = PlaceZoneGroup.grouped(snapshot.places, found: places.timeZones, phone: .current)
+            let column = groups.flatMap { group in group.places.map { PlaceText.time($0, day: snapshot.day, in: group.timeZone) } }
             ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
                 Section {
                     ForEach(group.places) { place in
-                        row(place, group: group, snapshot: snapshot)
+                        row(place, group: group, snapshot: snapshot, column: column)
                     }
                 } header: {
                     VStack(alignment: .leading, spacing: PageLayout.captionGap) {
                         if index == 0 {
                             Text(L.format(day == nil ? "places.today" : "places.thatDay", snapshot.places.count))
                         }
-                        if group.shown { Text(PlaceText.zone(group.timeZone)) }
+                        if group.shown { Text(PlaceText.zone(group.timeZone)).font(.footnote) }
                     }
                     .foregroundStyle(Color.hmMuted)
                 }
@@ -150,14 +152,14 @@ struct DayPlacesSections: View {
         }
     }
 
-    private func row(_ place: DayPlace, group: PlaceZoneGroup, snapshot: DayPlacesSnapshot) -> some View {
+    private func row(_ place: DayPlace, group: PlaceZoneGroup, snapshot: DayPlacesSnapshot, column: [String]) -> some View {
         let note = PlaceText.note(
             place, day: snapshot.day, isLast: place.id == snapshot.places.last?.id, isToday: day == nil, in: group.timeZone
         )
         return NavigationLink {
             PlacePage(places: places, place: place, day: day, zone: group.timeZone, namesZone: group.shown)
         } label: {
-            TimedRow(time: PlaceText.time(place, day: snapshot.day, in: group.timeZone), name: PlaceText.name(place), note: note)
+            TimedRow(time: PlaceText.time(place, day: snapshot.day, in: group.timeZone), column: column, name: PlaceText.name(place), note: note)
         }
         .accessibilityIdentifier("place-row")
     }
@@ -165,6 +167,7 @@ struct DayPlacesSections: View {
 
 struct TimedRow: View {
     let time: String
+    var column: [String] = []
     let name: String
     let note: String?
     @ScaledMetric(relativeTo: .body) private var timeColumn = PageLayout.timeColumn
@@ -172,18 +175,22 @@ struct TimedRow: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: PageLayout.timeGap) {
-                clock.frame(minWidth: timeColumn, alignment: .leading)
+                ZStack(alignment: .leadingFirstTextBaseline) {
+                    ForEach(Array(Set(column)), id: \.self) { clock($0).hidden() }
+                    clock(time)
+                }
+                .frame(minWidth: timeColumn, alignment: .leading)
                 words
             }
             VStack(alignment: .leading, spacing: PageLayout.captionGap) {
-                clock
+                clock(time)
                 words
             }
         }
         .accessibilityElement(children: .combine)
     }
 
-    private var clock: some View {
+    private func clock(_ time: String) -> some View {
         Text(time)
             .font(.body)
             .monospacedDigit()

@@ -52,7 +52,13 @@ final class HighlightCache: @unchecked Sendable {
 }
 
 struct JSONCode: Sendable {
+    private static let laidOut = TextMemo<JSONCode?>(limit: 200)
+
     let text: String
+
+    static func of(_ code: String) -> JSONCode? {
+        laidOut.value(for: code, make: JSONCode.init)
+    }
 
     init?(_ code: String) {
         guard let document = JSONNode.document(code), !document.isBlank else { return nil }
@@ -65,10 +71,8 @@ struct AnswerCodeBlock: View {
     let code: String
     let copy: (String) -> Void
 
-    private static let laidOut = TextMemo<JSONCode?>(limit: 200)
-
     init(language: String?, code: String, copy: @escaping (String) -> Void) {
-        let json = Self.laidOut.value(for: code, make: JSONCode.init)
+        let json = JSONCode.of(code)
         self.language = language ?? (json == nil ? nil : "json")
         self.code = json?.text ?? code
         self.isJSON = json != nil

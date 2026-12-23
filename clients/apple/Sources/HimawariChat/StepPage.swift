@@ -38,7 +38,7 @@ struct StepPage: View {
     var body: some View {
         GroupedPage(step.said) {
             Section {
-                HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Size.rowGap) {
+                HStack(spacing: DesignTokens.Size.rowGap) {
                     Icon(StepLook.icon(step), size: DesignTokens.IconSize.listRow)
                         .foregroundStyle(Color.hmText)
                     Text(step.said)
@@ -75,7 +75,6 @@ struct StepPage: View {
 
     private func title(_ key: String) -> some View {
         Text(L.text(key))
-            .hmType(DesignTokens.TypeScale.caption)
             .foregroundStyle(Color.hmMuted)
     }
 }

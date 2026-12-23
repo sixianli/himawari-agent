@@ -72,8 +72,9 @@ struct SettingsRow: View {
                 } label: {
                     label
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if chevron {
-                    Icon(.chevronRight, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmMuted)
+                    RowChevron()
                 }
             }
             .contentShape(Rectangle())

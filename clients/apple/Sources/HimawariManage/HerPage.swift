@@ -305,14 +305,23 @@ public struct HerPage: View {
                 if let actions, actions.waitingCount > 0 {
                     Section {
                         NavigationLink(value: Page.approvals) {
-                            HerLinkLabel(title: M.approvalsWaiting(actions.waitingCount), icon: .hourglass)
+                            HerLinkLabel(title: M.approvalsWaiting, icon: .hourglass, value: M.approvalsCount(actions.waitingCount))
                         }
                     }
                 }
                 sections(HerEntryGroup.onHerPage)
             }
             .navigationTitle(M.herPage)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(verbatim: " ").accessibilityHidden(true)
+                }
+            }
+            #else
             .toolbar(removing: .title)
+            #endif
             .refreshable { await load() }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

@@ -3,6 +3,7 @@ import CoreGraphics
 public enum PageLayout {
     public static let firstGroupTop: CGFloat = 8
     public static let pictureSide: CGFloat = 130
+    public static let pictureEdge: CGFloat = 0.5
     public static let captionGap: CGFloat = 3
     public static let photoGap: CGFloat = 2
     public static let fileThumbnail: CGFloat = 44
@@ -13,11 +14,14 @@ public enum PageLayout {
     public static let routeWidth: CGFloat = 4
     public static let timeColumn: CGFloat = 48
     public static let timeGap: CGFloat = 8
+    public static let mapDot: CGFloat = 24
+    public static let mapDotEdge: CGFloat = 2
 }
 
 public enum HerLayout {
-    public static let portraitGap: CGFloat = 8
-    public static let latestFileHeight: CGFloat = 64
+    public static let portraitSide: CGFloat = 76
+    public static let portraitGap: CGFloat = 6
+    public static let latestFileHeight: CGFloat = 56
     public static let latestFileRadius: CGFloat = 10
     public static let latestFileGap: CGFloat = 10
     public static let latestFileNameGap: CGFloat = 6
@@ -34,7 +38,7 @@ public enum ManageLayout {
         public static let cardListGap: CGFloat = 14
         public static let headerButton: CGFloat = 48
         public static let groupGap: CGFloat = 10
-        public static let groupLabelPadding: CGFloat = 4
+        public static let groupLabelPadding: CGFloat = 20
         public static let rowsPaddingHorizontal: CGFloat = 20
         public static let rowPaddingVertical: CGFloat = 11
         public static let rowGap: CGFloat = 14

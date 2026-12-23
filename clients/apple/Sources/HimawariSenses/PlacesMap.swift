@@ -33,11 +33,10 @@ struct PlacesMap: View {
                     .stroke(Color.hmText, style: StrokeStyle(lineWidth: PageLayout.routeWidth, lineCap: .round, lineJoin: .round))
             }
             ForEach(Array(places.enumerated()), id: \.element.id) { index, place in
-                if places.count > 1 {
-                    Marker(PlaceText.name(place), monogram: Text((index + 1).formatted()), coordinate: place.spot.coordinate)
-                } else {
-                    Marker(PlaceText.name(place), coordinate: place.spot.coordinate)
+                Annotation(PlaceText.name(place), coordinate: place.spot.coordinate, anchor: .center) {
+                    PlaceDot(number: places.count > 1 ? index + 1 : nil)
                 }
+                .annotationTitles(.hidden)
             }
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
@@ -54,6 +53,25 @@ struct PlacesMap: View {
         return .region(MKCoordinateRegion(center: first.spot.coordinate, latitudinalMeters: span, longitudinalMeters: span))
     }
     #endif
+}
+
+private struct PlaceDot: View {
+    let number: Int?
+
+    var body: some View {
+        Circle()
+            .fill(Color.hmText)
+            .strokeBorder(Color.hmPageCard, lineWidth: PageLayout.mapDotEdge)
+            .frame(width: PageLayout.mapDot, height: PageLayout.mapDot)
+            .overlay {
+                if let number {
+                    Text(number.formatted())
+                        .font(.footnote.bold())
+                        .foregroundStyle(Color.hmPageCard)
+                        .dynamicTypeSize(.large)
+                }
+            }
+    }
 }
 
 #if canImport(MapKit)

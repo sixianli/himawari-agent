@@ -285,11 +285,24 @@ struct LocalWebView: UIViewRepresentable {
         view.scrollView.contentInsetAdjustmentBehavior = .automatic
         view.isFindInteractionEnabled = true
         find?.register(findID) { [weak view] in presentFind(view?.findInteraction) }
-        view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        Task { [weak view] in
+            let page = await HTMLCharset.untoldPage(at: url)
+            view?.show(url, told: page)
+        }
         return view
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {}
+}
+
+extension WKWebView {
+    fileprivate func show(_ url: URL, told page: Data?) {
+        if let page {
+            load(page, mimeType: "text/html", characterEncodingName: "utf-8", baseURL: url)
+        } else {
+            loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        }
+    }
 }
 #endif
 
@@ -315,9 +328,10 @@ public enum HTMLSnapshot {
             let page = WKWebView(frame: CGRect(origin: .zero, size: size), configuration: configuration)
             page.navigationDelegate = self
             view = page
+            let untold = await HTMLCharset.untoldPage(at: url)
             return await withCheckedContinuation { continuation in
                 self.continuation = continuation
-                page.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+                page.show(url, told: untold)
             }
         }
 

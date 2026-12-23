@@ -15,10 +15,10 @@ public struct SenseEntryLabel: View {
 
     public var body: some View {
         LabeledContent {
-            Text(access ?? model.state(item).label)
+            Text(access ?? model.state(item).label).foregroundStyle(Color.hmMuted)
         } label: {
             Label {
-                Text(item.name)
+                Text(item.name).foregroundStyle(Color.hmText)
             } icon: {
                 RowIcon(item.icon)
             }
