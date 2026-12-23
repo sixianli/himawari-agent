@@ -70,6 +70,7 @@ import type {
   RuntimePromptBundlePort,
   RuntimeRequest,
   RuntimeRoundNote,
+  RuntimeSteerNote,
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
   RuntimeToolPort,
@@ -767,6 +768,24 @@ function backgroundCommandMessage(notice: RuntimeBackgroundCommandNotice): Steer
     content: notice.modelContent,
     display: false,
     details: { taskRef: notice.taskRef },
+  };
+}
+
+function followUpMessage(note: RuntimeSteerNote): SteeredMessage {
+  return {
+    customType: OWNER_FOLLOW_UP_MESSAGE_TYPE,
+    content: note.images?.length
+      ? [
+          { type: "text" as const, text: note.modelContent },
+          ...note.images.map(({ mimeType, data }) => ({
+            type: "image" as const,
+            mimeType,
+            data,
+          })),
+        ]
+      : note.modelContent,
+    display: false,
+    details: { ref: note.ref },
   };
 }
 
@@ -2132,8 +2151,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     session: AgentSession,
     canContinue: () => boolean,
   ): Promise<void> {
-    if (!this.#dependencies.tools.subscribeBackground && !this.#dependencies.tools.subscribeSteer)
-      return;
+    const { tools } = this.#dependencies;
+    if (!tools.subscribeBackground && !tools.subscribeSteer && !tools.followStepEnds) return;
     while (canContinue() && session.agent.hasQueuedMessages()) {
       await session.agent.continue();
       await session.waitForIdle();
@@ -3028,23 +3047,31 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         (notice) => steer(session, backgroundCommandMessage(notice)),
       );
 
-      const unsubscribeSteer = this.#dependencies.tools.subscribeSteer?.(request.runId, (note) =>
-        steer(session, {
-          customType: OWNER_FOLLOW_UP_MESSAGE_TYPE,
-          content: note.images?.length
-            ? [
-                { type: "text" as const, text: note.modelContent },
-                ...note.images.map(({ mimeType, data }) => ({
-                  type: "image" as const,
-                  mimeType,
-                  data,
-                })),
-              ]
-            : note.modelContent,
-          display: false,
-          details: { ref: note.ref },
-        }),
-      );
+      const steerNote = (note: RuntimeSteerNote): boolean => steer(session, followUpMessage(note));
+      const unsubscribeSteer = this.#dependencies.tools.subscribeSteer?.(request.runId, steerNote);
+      const stepEnds = this.#dependencies.tools.followStepEnds?.(request.runId);
+      const unsubscribeStepEnds = stepEnds
+        ? session.agent.subscribe(async (event) => {
+            if (event.type === "message_update" && event.message.role === "assistant") {
+              const kind = event.assistantMessageEvent.type;
+              if (kind === "text_delta") stepEnds.answering(true);
+              else if (kind === "toolcall_start") stepEnds.answering(false);
+            }
+            if (event.type === "message_end") stepEnds.answering(false);
+            if (
+              event.type !== "turn_end" ||
+              event.message.role !== "assistant" ||
+              event.message.stopReason === "error" ||
+              event.message.stopReason === "aborted" ||
+              suspended ||
+              unknownTool ||
+              toolProgress.blocked ||
+              this.#cancelledRuns.has(request.runId)
+            )
+              return;
+            for (const note of await stepEnds.take()) steerNote(note);
+          })
+        : undefined;
 
       const unsubscribe = session.subscribe((event) => {
         if (round) round.activeAt = performance.now();
@@ -3241,6 +3268,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         await this.#historyWrites.get(request.runId);
       } finally {
         unsubscribeSteer?.();
+        unsubscribeStepEnds?.();
+        stepEnds?.close();
         unsubscribeBackground?.();
         unsubscribe();
         session.dispose();

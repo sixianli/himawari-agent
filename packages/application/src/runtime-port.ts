@@ -63,6 +63,7 @@ export type {
   RuntimeRequest,
   RuntimeRoundNote,
   RuntimeSteerNote,
+  RuntimeStepEnd,
   RuntimeSuccessfulOutput,
   RuntimeToolDescriptor,
   RuntimeToolExecutionResult,

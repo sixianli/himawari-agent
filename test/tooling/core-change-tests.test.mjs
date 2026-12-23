@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -576,7 +577,7 @@ describe("judgeCoreChanges side by side", () => {
 
 describe("checkCoreChangeTests on a real repository", () => {
   const repositoryRoot = path.resolve(import.meta.dirname, "../..");
-  const scenario = async (quickTest, { edited = {} } = {}) => {
+  const scenario = async (quickTest, { edited = {}, programs = {} } = {}) => {
     const root = mkdtempSync(path.join(os.tmpdir(), "core-change-real-"));
     const put = (file, text) => {
       mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -601,6 +602,10 @@ describe("checkCoreChangeTests on a real repository", () => {
       put("packages/a/src/x.ts", "export const x = 2;\n");
       const seen = path.join(root, "seen");
       put("packages/a/test/x.unit.test.ts", quickTest(root, seen));
+      for (const [file, text] of Object.entries(programs)) {
+        put(file, text);
+        chmodSync(path.join(root, file), 0o755);
+      }
       put(
         "test/integration/slow.test.ts",
         `import { writeFileSync } from "node:fs";
@@ -672,6 +677,28 @@ it("reads", () => {
       "copy=1 original=export const x = 2;",
       "copy=2 original=export const x = 2;",
     ]);
+  });
+
+  it("puts a new program back as runnable as it was, so the tests that run it pass again", async () => {
+    const { errors, notices } = await scenario(
+      () => `import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { expect, it } from "vitest";
+import { x } from "../src/x.js";
+it("runs the program", () => {
+  const program = fileURLToPath(new URL("../src/run.mjs", import.meta.url));
+  expect(execFileSync(program, { encoding: "utf8" })).toBe("ran");
+});
+it("reads x", () => expect(x).toBe(2));
+`,
+      {
+        programs: {
+          "packages/a/src/run.mjs": '#!/usr/bin/env node\nprocess.stdout.write("ran");\n',
+        },
+      },
+    );
+    expect(errors).toEqual([]);
+    expect(notices.filter((notice) => notice.startsWith("CORE_CHANGE_CAUGHT"))).toHaveLength(2);
   });
 
   it("judges the files as they are now, edits that are not committed yet included", async () => {

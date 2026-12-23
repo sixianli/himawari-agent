@@ -602,12 +602,19 @@ export interface RuntimeSteerNote {
   readonly images?: readonly RuntimeProjectionImage[];
 }
 
+export interface RuntimeStepEnd {
+  take(): Promise<readonly RuntimeSteerNote[]>;
+  answering(now: boolean): void;
+  close(): void;
+}
+
 export interface RuntimeWebHistory {
   shown(address: string): boolean;
   sent(): readonly { readonly tool: string; readonly arguments: JsonObject }[];
 }
 
 export interface RuntimeToolPort {
+  followStepEnds?(runId: RunId): RuntimeStepEnd;
   subscribeSteer?(runId: RunId, listener: (note: RuntimeSteerNote) => boolean): () => void;
   subscribeBackground?(
     runId: RunId,

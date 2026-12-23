@@ -4990,6 +4990,12 @@ export async function startTenantRuntime(
             event: "http.slow_request",
             ...request,
           }),
+        onClosed: (closed) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "http.closed",
+            ...closed,
+          }),
         onDeviceAuditFailed: ({ action, targetRef, outcome, error }) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
