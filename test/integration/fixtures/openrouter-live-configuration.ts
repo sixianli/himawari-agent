@@ -49,26 +49,54 @@ export function createAiGatewayLiveConfiguration(stateRoot: string) {
   });
 }
 
-export function createMagpieLiveConfiguration(stateRoot: string, baseUrl: string) {
-  return liveConfiguration(stateRoot, {
+export interface MagpieLiveModel {
+  readonly model: string;
+  readonly cost: {
+    readonly input: number;
+    readonly output: number;
+    readonly cacheRead: number;
+    readonly cacheWrite: number;
+  };
+  readonly messagesEndpoint: boolean;
+}
+
+export function createMagpieLiveConfiguration(
+  stateRoot: string,
+  baseUrl: string,
+  subject: MagpieLiveModel = {
+    model: OPENCODE_GO_MODEL,
+    cost: OPENCODE_GO_COST,
+    messagesEndpoint: false,
+  },
+) {
+  const configuration = liveConfiguration(stateRoot, {
     ref: "model-primary",
     role: "primary",
     provider: "magpie",
     baseUrl,
-    model: OPENCODE_GO_MODEL,
+    model: subject.model,
     version: AI_GATEWAY_GENERATION_SNAPSHOT,
     priority: 1,
-    name: "DeepSeek V4.1 Flash",
+    name: subject.model,
     api: "openai-completions",
     reasoning: false,
     input: ["text"],
     capabilities: ["text", "tool_calling", "structured_outputs"],
-    cost: { ...OPENCODE_GO_COST },
+    cost: { ...subject.cost },
     contextWindow: 1_048_576,
     maxTokens: 32768,
     disclosure: "external_remote",
     secretRef: MAGPIE_SECRET_REF,
   });
+  if (!subject.messagesEndpoint) return configuration;
+  return {
+    ...configuration,
+    modelDescriptors: configuration.modelDescriptors.map((descriptor) =>
+      descriptor.role === "primary"
+        ? { ...descriptor, nativeApi: "anthropic-messages" as const }
+        : descriptor,
+    ),
+  };
 }
 
 function liveConfiguration(stateRoot: string, primary: Record<string, unknown>) {

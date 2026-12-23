@@ -1,9 +1,12 @@
+import { randomUUID } from "node:crypto";
 import type {
   ClockPort,
   ConfiguredCompletionsGenerationModelDescriptor,
   ConfiguredEmbeddingModelDescriptor,
   ConfiguredTypeSafeGenerationModelDescriptor,
   IdGeneratorPort,
+  JudgmentPort,
+  JudgmentsConfiguration,
   ModelCostDescriptor,
   ModelDescriptor,
   ModelEgress,
@@ -35,6 +38,8 @@ import {
   admissionCostForConfiguredPiModel,
   ConfiguredPiModelBindingPort,
   type ConfiguredPiModelDescriptor,
+  PiJudge,
+  type PiJudgeOptions,
   type PiModelBindingPort,
   type PiModelRuntimeFactory,
   PiModelTransport,
@@ -50,6 +55,8 @@ export type AuxiliaryTextRequest = Pick<
   RuntimeRequest,
   "ownerId" | "agentId" | "runId" | "threadId" | "modelRef" | "dataClassification" | "correlationId"
 >;
+
+const JUDGMENT_PURPOSE = "judgment" satisfies ModelUsagePurpose;
 
 const UNMETERED_PERMIT = Object.freeze({
   assertActive: async () => undefined,
@@ -139,6 +146,10 @@ export interface ProductionModelComposition {
       readonly purpose?: ModelUsagePurpose;
     },
   ): ProactiveModelInvoker;
+  judge?(
+    judgments: JudgmentsConfiguration,
+    onOutcome: NonNullable<PiJudgeOptions["onOutcome"]>,
+  ): JudgmentPort;
   readonly piModels: PiModelBindingPort;
   readonly transport: PiModelTransport;
   readonly payloadBoundary: ProtectedPiModelPayloadBoundary;
@@ -656,8 +667,42 @@ export function createProductionModelComposition(
     }
   };
 
+  const judge: NonNullable<ProductionModelComposition["judge"]> = (judgments, onOutcome) =>
+    new PiJudge({
+      models: piModels,
+      egress: options.egress,
+      egressContext: {
+        ownerId: options.ownerId,
+        agentId: options.agentId,
+        threadId: null,
+        source: "background",
+        purpose: JUDGMENT_PURPOSE,
+      },
+      judgments,
+      ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+      onOutcome,
+      onUsage: (usage) => {
+        if (options.usage === undefined) return;
+        const invocationId = `${JUDGMENT_PURPOSE}:${randomUUID()}`;
+        void options.usage.store
+          .record({
+            ...usage,
+            ownerId: options.ownerId,
+            agentId: options.agentId,
+            runId: invocationId as RunId,
+            invocationId,
+            purpose: JUDGMENT_PURPOSE,
+            source: "model-port",
+            cacheReported: true,
+            occurredAt: options.clock.now(),
+          })
+          .catch(options.usage.onFailure);
+      },
+    });
+
   return Object.freeze({
     model,
+    judge,
     piModels,
     transport: transport.pi,
     payloadBoundary,
