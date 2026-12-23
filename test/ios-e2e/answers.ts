@@ -1,6 +1,7 @@
 export const ANSWER_OPENING = "好的，我收到了";
 export const ANSWER_ENDING = "这就是全部回答。";
 export const ANSWER_TOKENS_PER_SECOND = 4;
+export const NOBODY_WATCHES_TOKENS_PER_SECOND = 400;
 export const LONG_REQUEST = "请写长回答";
 export const LONG_ANSWER_LINES = 40;
 export const STOP_REQUEST = "请写一段等我叫停的长回答";

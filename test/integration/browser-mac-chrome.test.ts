@@ -10,6 +10,7 @@ import {
   MAC_CHROME_READ_ACTIVITY,
   MAC_CHROME_REQUEST,
   MAC_CHROME_STOP_REQUEST,
+  NOBODY_WATCHES_TOKENS_PER_SECOND,
 } from "../ios-e2e/answers.ts";
 import { type E2eBackend, startE2eBackend } from "../ios-e2e/backend.ts";
 
@@ -131,7 +132,9 @@ function liveEnd(socket: WebSocket): Promise<Record<string, unknown>> {
 
 describe("ADR 0330: Himawari works in the owner's own Chrome on the Mac", () => {
   beforeAll(async () => {
-    backend = await startE2eBackend();
+    backend = await startE2eBackend({
+      answerTokensPerSecond: NOBODY_WATCHES_TOKENS_PER_SECOND,
+    });
     phone = await device("E2E iPhone", "iphone");
     mac = await device("E2E Mac", "mac");
     threadId = (await phone.mainThread()).thread.threadId;
