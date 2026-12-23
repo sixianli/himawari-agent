@@ -16,7 +16,10 @@ const KEEPALIVE_MS = 20_000;
 const QUICK_RETRY_MS = [1_000, 5_000, 15_000];
 const RECONNECT_ALARM = "himawari-reconnect";
 const SETTLE_MS = 5_000;
+const PARSE_MS = 15_000;
 const ACTING_TAIL_MS = 300;
+const STILL_LOADING =
+  "[this page has not finished loading; below is what it shows so far, read it again for more]";
 const DEBUGGER_VERSION = "1.3";
 const MODIFIERS = { Alt: 1, Control: 2, Meta: 4, Shift: 8 };
 const NAMED_KEYS = {
@@ -60,7 +63,9 @@ const session = {
   blocked: new Set(),
   denied: null,
   loading: false,
-  loadWaiters: [],
+  heading: null,
+  unfinished: null,
+  waiters: new Set(),
 };
 
 function send(message) {
@@ -199,19 +204,73 @@ function withTimeout(promise, ms, code) {
   ]).finally(() => clearTimeout(timer));
 }
 
-function settled() {
-  session.loading = false;
-  const waiters = session.loadWaiters.splice(0);
-  for (const resolve of waiters) resolve();
+function look() {
+  for (const waiter of session.waiters) waiter();
 }
 
-function waitForLoad(ms) {
-  if (!session.loading) return Promise.resolve();
-  return withTimeout(
-    new Promise((resolve) => session.loadWaiters.push(resolve)),
-    ms,
-    "BROWSER_NAVIGATION_TIMEOUT",
-  ).catch(() => undefined);
+function settled() {
+  session.loading = false;
+  session.heading = null;
+  look();
+}
+
+function until(done, ms) {
+  if (done()) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const finish = (value) => {
+      clearTimeout(timer);
+      session.waiters.delete(waiter);
+      resolve(value);
+    };
+    const waiter = () => {
+      if (done()) finish(true);
+    };
+    const timer = setTimeout(() => finish(done()), Math.max(0, ms));
+    session.waiters.add(waiter);
+  });
+}
+
+const loaded = () => !session.loading;
+const arrived = () => session.heading === null;
+
+async function stopLoading() {
+  await command("Page.stopLoading").catch(() => undefined);
+  settled();
+}
+
+async function arrive(giveUpAt) {
+  if (await until(arrived, giveUpAt - Date.now())) return null;
+  const silent = `${session.heading} no response`;
+  await stopLoading();
+  return silent;
+}
+
+async function navigate(request, giveUpAt) {
+  session.loading = true;
+  session.heading = hostOf(request.url);
+  let navigated;
+  try {
+    navigated = await withTimeout(
+      command("Page.navigate", { url: request.url }),
+      giveUpAt - Date.now(),
+      "BROWSER_NAVIGATION_TIMEOUT",
+    );
+  } catch (error) {
+    if (error?.code !== "BROWSER_NAVIGATION_TIMEOUT") throw error;
+    const silent = `${session.heading ?? hostOf(request.url)} no response`;
+    await stopLoading();
+    throwIfDenied();
+    throw new BrowserError("BROWSER_NAVIGATION_FAILED", silent);
+  }
+  if (navigated.errorText) {
+    settled();
+    throwIfDenied();
+    throw new BrowserError("BROWSER_NAVIGATION_FAILED", navigated.errorText);
+  }
+  session.heading = null;
+  if (!navigated.loaderId) settled();
+  await until(loaded, Math.min(PARSE_MS, giveUpAt - Date.now()));
+  throwIfDenied();
 }
 
 function throwIfDenied() {
@@ -274,7 +333,11 @@ async function ensureTab() {
 async function guard(message) {
   if (session.tabId === null) return;
   await chrome.scripting
-    .executeScript({ target: { tabId: session.tabId, allFrames: true }, files: ["page-guard.js"] })
+    .executeScript({
+      target: { tabId: session.tabId, allFrames: true },
+      files: ["page-guard.js"],
+      injectImmediately: true,
+    })
     .catch(() => undefined);
   if (message)
     await chrome.tabs.sendMessage(session.tabId, { type: message }).catch(() => undefined);
@@ -296,9 +359,10 @@ async function acting(work) {
   }
 }
 
-async function afterAction(timeoutMs) {
+async function afterAction(giveUpAt) {
   await new Promise((resolve) => setTimeout(resolve, ACTING_TAIL_MS));
-  await waitForLoad(Math.min(timeoutMs, SETTLE_MS));
+  session.unfinished = await arrive(giveUpAt);
+  await until(loaded, Math.min(SETTLE_MS, giveUpAt - Date.now()));
   throwIfDenied();
 }
 
@@ -314,6 +378,7 @@ async function inFrame(frameId, func, args) {
     target: { tabId: session.tabId, frameIds: [frameId] },
     func,
     args,
+    injectImmediately: true,
   });
   return answer?.result;
 }
@@ -335,7 +400,7 @@ async function result(request, withText) {
   let text = "";
   let focused = null;
   if (withText) {
-    const parts = [];
+    const parts = session.loading ? [STILL_LOADING] : [];
     const frames = new Map();
     for (const [index, frame] of (await frameList()).entries()) {
       const prefix = index === 0 ? "" : `f${index}`;
@@ -364,6 +429,7 @@ async function result(request, withText) {
           ),
         }
       : {}),
+    ...(session.unfinished === null ? {} : { unfinished: session.unfinished }),
     blockedHosts: [...session.blocked].sort(),
   };
 }
@@ -513,7 +579,7 @@ async function problems(entries, work) {
   return found;
 }
 
-async function fill(request) {
+async function fill(request, giveUpAt) {
   const put = async (entry) => {
     if (entry.checked === undefined) await writeIn(entry);
     else if (!(await ask(entry, "tick")).done) await pressOn(entry);
@@ -523,11 +589,11 @@ async function fill(request) {
     if (lost) throw new BrowserError("BROWSER_ACTION_FAILED", lost);
   };
   await acting(() => problems(request.entries, put));
-  await afterAction(request.timeoutMs);
+  await afterAction(giveUpAt);
   const missed = (await problems(request.entries, holds)).map(({ entry }) => entry);
   if (missed.length === 0) return [];
   const refused = await acting(() => problems(missed, put));
-  await afterAction(request.timeoutMs);
+  await afterAction(giveUpAt);
   return (await problems(missed, holds)).map(({ entry, problem }) => ({
     ref: entry.ref,
     problem: refused.find((one) => one.entry === entry)?.problem ?? problem,
@@ -536,6 +602,8 @@ async function fill(request) {
 
 async function act(request) {
   validate(request);
+  const giveUpAt = Date.now() + request.timeoutMs;
+  session.unfinished = null;
   if (request.action === "status") {
     if (session.stopped || !(await tabAlive())) return { ok: true };
     return result(request, false);
@@ -552,18 +620,13 @@ async function act(request) {
     session.blocked = new Set();
     session.denied = null;
     await ensureTab();
-    session.loading = true;
-    const navigated = await command("Page.navigate", { url: request.url });
-    if (navigated.errorText) {
-      settled();
-      throwIfDenied();
-      throw new BrowserError("BROWSER_NAVIGATION_FAILED", navigated.errorText);
-    }
-    if (!navigated.loaderId) settled();
-    await waitForLoad(request.timeoutMs);
-    throwIfDenied();
+    await navigate(request, giveUpAt);
     await guard("himawari-working");
     return stepImage(request, await result(request, true));
+  }
+  if (typeof request.run === "string" && session.run !== null && session.run !== request.run) {
+    if (session.run !== request.follows) throw new BrowserError("BROWSER_PAGE_TAKEN");
+    session.run = request.run;
   }
   if (session.stopped) throw new BrowserError("BROWSER_OWNER_STOPPED");
   if (!(await tabAlive())) throw new BrowserError("BROWSER_NO_PAGE");
@@ -588,20 +651,23 @@ async function act(request) {
     const previous = history.entries[history.currentIndex - 1];
     if (previous) {
       session.loading = true;
+      session.heading = hostOf(previous.url);
       await command("Page.navigateToHistoryEntry", { entryId: previous.id });
-      await waitForLoad(request.timeoutMs);
+      const silent = await arrive(giveUpAt);
       throwIfDenied();
+      if (silent) throw new BrowserError("BROWSER_NAVIGATION_FAILED", silent);
+      await until(loaded, Math.min(PARSE_MS, giveUpAt - Date.now()));
     }
     return stepImage(request, await result(request, true));
   }
   if (request.action === "press") {
     await acting(() => press(request.key));
-    await afterAction(request.timeoutMs);
+    await afterAction(giveUpAt);
     return stepImage(request, await result(request, true));
   }
   if (request.action === "click") {
     await acting(() => pressOn(request));
-    await afterAction(request.timeoutMs);
+    await afterAction(giveUpAt);
     return stepImage(request, await result(request, true));
   }
   if (request.action === "type") {
@@ -610,11 +676,11 @@ async function act(request) {
       await writeIn(request);
       if (request.submit === true) await press("Enter");
     });
-    await afterAction(request.timeoutMs);
+    await afterAction(giveUpAt);
     return stepImage(request, await result(request, true));
   }
   if (request.action === "fill") {
-    const unfilled = await fill(request);
+    const unfilled = await fill(request, giveUpAt);
     return stepImage(request, {
       ...(await result(request, true)),
       ...(unfilled.length > 0 ? { unfilled } : {}),
@@ -624,12 +690,11 @@ async function act(request) {
 }
 
 async function forget() {
-  for (const resolve of session.loadWaiters.splice(0)) resolve();
   session.tabId = null;
   session.groupId = null;
   session.mainFrameId = null;
   session.frames = new Map();
-  session.loading = false;
+  settled();
   await chrome.storage.session.remove("himawari");
 }
 
@@ -666,6 +731,10 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     const host = hostOf(params.request.url);
     const mainFrame = params.frameId === session.mainFrameId;
     if (!mainFrame || host === null || session.allowed.has(host)) {
+      if (mainFrame && host !== null) {
+        session.loading = true;
+        session.heading = host;
+      }
       command("Fetch.continueRequest", { requestId: params.requestId }).catch(() => undefined);
       return;
     }
@@ -676,6 +745,10 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
       errorReason: "BlockedByClient",
     }).catch(() => undefined);
     return;
+  }
+  if (method === "Page.frameNavigated" && params.frame.parentId === undefined) {
+    session.heading = null;
+    look();
   }
   if (method === "Page.frameStartedLoading" && params.frameId === session.mainFrameId)
     session.loading = true;

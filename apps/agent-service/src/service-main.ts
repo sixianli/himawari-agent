@@ -2668,6 +2668,12 @@ export async function startTenantRuntime(
       const browser = createConfiguredBrowserTools(configuration, {
         replaceWaitingCard: replaceBrowserCard,
         ...(submissionCheck ? { submissionCheck } : {}),
+        runFinished: async (runId) => {
+          const stored = await requireValue(repository)
+            .runLifecycle(configuration.ownerId, configuration.agentId, authority)
+            .readRun(runId as RuntimeToolInvocation["runId"]);
+          return !stored || ["completed", "failed", "cancelled"].includes(stored.run.status);
+        },
         ...(vault ? { vault: { scope: perceptionScope, service: vault } } : {}),
         ...(macChrome ? { macChrome } : {}),
         onTrouble: (trouble) =>

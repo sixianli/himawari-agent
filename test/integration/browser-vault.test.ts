@@ -106,6 +106,7 @@ beforeAll(async () => {
     giveUpAfterMs: 30_000,
     maxDownloadBytes: 1024 * 1024,
     handOverWaitMs: 60_000,
+    runFinished: async () => false,
     acceptsImages: () => false,
     now: () => Date.now(),
     vault: { scope, service },

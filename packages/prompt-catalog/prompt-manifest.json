@@ -1604,6 +1604,11 @@
     "changedIn": "ADR 0392",
     "reason": "ADR 0392 决定 6：手机和模型看同一份状态。以前模型不知道用户屏幕上有没有画面，会说手机上看不到"
   },
+  "tool-result.browser-page-taken": {
+    "sha256": "5e65986c1f64e980660595e9249db924cbe9e4419894fc1a285c500439eb8aa3",
+    "changedIn": "事故 I-261223-xkg9",
+    "reason": "事故 I-261223-xkg9：两件事同时用一个浏览器时，前一件的点击会落到后一件的网页上；现在拦下这一步，告诉模型重新打开自己的网址接着做"
+  },
   "tool-result.browser-pop-up": {
     "sha256": "b3b46c8c8c721fc3650beeb3af34132bf9d96955b5c47c035977f8a5817ebb72",
     "changedIn": "ADR 0383",
@@ -1628,6 +1633,11 @@
     "sha256": "3575a65531ad797dabca0762bd2e73aa1b67e2fecaa1675b93abf08ffac0ee09",
     "changedIn": "ADR 0350",
     "reason": "公开浏览器改成按后果问：用户明说的输入和点按钮直接做，能打开所有公网网站；碰到人机验证直接请用户接手"
+  },
+  "tool-result.browser-site-not-opened": {
+    "sha256": "ceba3a025baa72f47324323c566fdb9fee50447b48f23bd3ca1f2ebd3cd28e32",
+    "changedIn": "事故 I-261220-qou7",
+    "reason": "事故 I-261220-qou7 第 11 次：网站一直没回应，模型马上又开一次，用户重新点同意、再等一遍；现在让它记下来、先做剩下的"
   },
   "tool-result.browser-step-failed": {
     "sha256": "f4f983243c8dc7a4c504d25580a6325731d6e1cd25492d225872a123ce56de67",
