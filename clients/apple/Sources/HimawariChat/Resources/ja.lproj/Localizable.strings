@@ -233,3 +233,12 @@
 "chat.file.changes.spoken" = "「%@」の変更";
 "chat.file.changes.counted" = "「%@」の変更、%@ 行追加、%@ 行削除";
 "chat.file.changes.close" = "閉じる";
+"chat.fileNote.label" = "システムからの補足";
+"chat.fileNote.changed" = "この回で %d 個のファイルを変更しましたが、Himawari は触れていません";
+"chat.fileNote.created" = "この回で %d 個のファイルを作成しましたが、Himawari は触れていません";
+"chat.fileNote.kind.created" = "新規";
+"chat.fileNote.kind.modified" = "変更";
+"chat.fileNote.undone" = "取り消し済み";
+"chat.fileNote.footer" = "ファイルを開くと変更内容を確認でき、不要ならワンタップで取り消せます。これらの変更は「やったこと」にも記録されています。";
+"chat.fileNote.doneActions" = "「やったこと」で見る";
+"chat.fileNote.row.spoken" = "%@、%@";
