@@ -53,6 +53,7 @@ import type {
   PerceptionStorePort,
   ProactiveStorePort,
   ProductMemoryStatePort,
+  ProjectStorePort,
   RealEvalStorePort,
   ReliableEventPort,
   ReliableEventSinkPort,
@@ -1108,6 +1109,16 @@ export class SqliteDurableAdapters {
       read: (input) => this.context.read("ownerRule.read", input),
       create: (input) => this.context.write("ownerRule.create", input),
       setStatus: (input) => this.context.write("ownerRule.setStatus", input),
+    });
+  }
+
+  projects(): ProjectStorePort {
+    return Object.freeze<ProjectStorePort>({
+      openLine: (input) => this.context.write("project.openLine", input),
+      readLine: (input) => this.context.read("project.readLine", input),
+      resumeLine: (input) => this.context.write("project.resumeLine", input),
+      listEndedRuns: (input) => this.context.read("project.listEndedRuns", input),
+      markReported: (input) => this.context.write("project.markReported", input),
     });
   }
 
