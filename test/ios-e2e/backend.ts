@@ -38,6 +38,11 @@ import { createProductionRunComposition } from "../../apps/agent-service/src/pro
 import { ProductionSubthreads } from "../../apps/agent-service/src/production-subthreads.ts";
 import { ProductionThreadTasks } from "../../apps/agent-service/src/production-thread-tasks.ts";
 import {
+  type CancelRun,
+  cancellingWithCards,
+  type WaitingCardScope,
+} from "../../apps/agent-service/src/production-waiting-cards.ts";
+import {
   agentId,
   authority,
   authorityLease,
@@ -79,6 +84,7 @@ import {
   LONG_ANSWER_LINES,
   LONG_REQUEST,
   MAC_CHROME_DONE,
+  MAC_CHROME_READ_ACTIVITY,
   MAC_CHROME_REQUEST,
   MAC_CHROME_SIGN_IN_REASON,
   MAC_CHROME_STOP_REQUEST,
@@ -523,7 +529,10 @@ function macChromeCalls(
       input: { action: "type", browser: "owner", ref: page.password, text: page.login.password },
     },
     { name: BROWSER_TOOL, input: { action: "press", browser: "owner", key: "Enter" } },
-    { name: BROWSER_TOOL, input: { action: "read", browser: "owner" } },
+    {
+      name: BROWSER_TOOL,
+      input: { action: "read", browser: "owner", activity: MAC_CHROME_READ_ACTIVITY },
+    },
     {
       name: BROWSER_TOOL,
       input: { action: "hand_over", browser: "owner", reason: MAC_CHROME_SIGN_IN_REASON },
@@ -822,6 +831,19 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
   const live = new ExecutionLiveFeed();
   const browser = await startE2eBrowser(clock);
   let stoppable: ReturnType<typeof createProductionRunComposition> | undefined;
+  let waitingCards: WaitingCardScope | undefined;
+  const stopRun: CancelRun = async (input) => {
+    if (!stoppable) throw new Error("RUN_COORDINATOR_UNAVAILABLE");
+    if (await stoppable.background?.cancel(input.runId)) return;
+    await stoppable.coordinator.cancel({
+      ownerId,
+      agentId,
+      runId: input.runId,
+      authority: authorityLease,
+      command: input.command,
+      reasonCode: "OWNER_REQUESTED_STOP",
+    });
+  };
   let subthreads: ProductionSubthreads | undefined;
   const h = await harness({
     backgroundWork: ({ repository, protector, commands }) => {
@@ -911,16 +933,8 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
         protector,
       }),
     cancelRun: async (input) => {
-      if (!stoppable) throw new Error("RUN_COORDINATOR_UNAVAILABLE");
-      if (await stoppable.background?.cancel(input.runId)) return;
-      await stoppable.coordinator.cancel({
-        ownerId,
-        agentId,
-        runId: input.runId,
-        authority: authorityLease,
-        command: input.command,
-        reasonCode: "OWNER_REQUESTED_STOP",
-      });
+      if (!waitingCards) throw new Error("WAITING_CARDS_UNAVAILABLE");
+      await cancellingWithCards(waitingCards, stopRun)(input);
     },
     beforeReady: (app) => {
       app.addHook("onRequest", async (request) => {
@@ -974,8 +988,16 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
   const ids = { next: (namespace: string) => `${namespace}:${randomUUID()}` };
   const workspace = path.join(root, "workspace");
   await mkdir(workspace, { recursive: true });
-  const tools = e2eTools({ h, clock, workspace, ids, browser, subthreads });
-  const runs = createProductionRunComposition({
+  const tools = e2eTools({
+    h,
+    clock,
+    workspace,
+    ids,
+    browser,
+    subthreads,
+    markToolPlace: (mark) => runs.markToolPlace(mark),
+  });
+  const runs: ReturnType<typeof createProductionRunComposition> = createProductionRunComposition({
     timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     configuration: {
@@ -1023,6 +1045,12 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
     },
   });
   stoppable = runs;
+  waitingCards = {
+    ownerId,
+    agentId,
+    approvals: h.repository.authorizationStore(),
+    clock,
+  };
   void runs.loop.start();
   const background = backgroundRuns(h, clock, () => runs.loop.wakeup());
   const front = new SwitchableFront(frontPort, appPort, tls);

@@ -619,6 +619,7 @@ final class EndToEndTests: XCTestCase {
         guard driving.waitForExistence(timeout: 60) else {
             return XCTFail("tapping the card did not open the live browser in the owner's control")
         }
+        XCTAssertTrue(app.waitFor(10) { driving.label.contains(AppStrings.text("browser.live.driving")) }, "the owner is in control, but the picture says: \(driving.label)")
         let page = app.descendants(matching: .any).matching(identifier: "browser.live.page").firstMatch
         guard page.waitForExistence(timeout: 60) else { return XCTFail("the live browser shows no page") }
         try await Task.sleep(for: .seconds(2))
@@ -657,6 +658,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertFalse(party.exists || done.exists || app.alerts.firstMatch.exists, "a tap on plain text opened a menu, a calendar or an alert")
         tapPage(atRow: 330)
         guard party.waitForExistence(timeout: 20) else { return XCTFail("the page's drop-down did not open as a system menu") }
+        try await Task.sleep(for: .seconds(1))
         attachScreenshot("the page's drop-down as a system menu", app: app)
         party.tap()
         XCTAssertTrue(party.waitForNonExistence(timeout: 10), "the menu stayed after a choice")
@@ -1027,13 +1029,32 @@ final class EndToEndTests: XCTestCase {
 
     private func dismissKeyboard() {
         if app.keyboards.firstMatch.exists {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.3)).tap()
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: heightFarthestFromButtons())).tap()
         }
         if !app.waitFor(3, { !app.keyboards.firstMatch.exists }) {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)))
         }
         XCTAssertTrue(app.waitFor(5) { !app.keyboards.firstMatch.exists }, "the keyboard did not go away")
+    }
+
+    private func heightFarthestFromButtons() -> CGFloat {
+        guard let screen = try? app.snapshot(), screen.area.height > 0 else { return 0.3 }
+        var buttons: [CGRect] = []
+        var bottom = screen.area.maxY
+        var pending: [XCUIElementSnapshot] = [screen]
+        while let element = pending.popLast() {
+            if element.elementType == .button { buttons.append(element.area) }
+            if element.elementType == .keyboard || element.identifier == "chat.input" { bottom = min(bottom, element.area.minY) }
+            pending.append(contentsOf: element.children)
+        }
+        let heights = stride(from: screen.area.height * 0.2, to: bottom, by: 12)
+        let clearest = heights.max { room(around: $0, buttons, bottom) < room(around: $1, buttons, bottom) }
+        return (clearest ?? screen.area.height * 0.3) / screen.area.height
+    }
+
+    private func room(around height: CGFloat, _ buttons: [CGRect], _ bottom: CGFloat) -> CGFloat {
+        buttons.reduce(bottom - height) { min($0, max($1.minY - height, height - $1.maxY, 0)) }
     }
 
     private func pressWhenStill(_ bubble: XCUIElement, until menuItem: XCUIElement) -> Bool {
