@@ -5,6 +5,7 @@ import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { text } from "node:stream/consumers";
 import { expect, it, vi } from "vitest";
 import { createEvalBudget } from "../../scripts/evals/eval-budget.mjs";
 
@@ -13,7 +14,7 @@ const AWAY_FROM_THE_GATEWAY = "127.0.0.2";
 const event = (type: string, data: object) =>
   `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
 
-function answering(text: string, outputTokens = 12): string {
+function answering(answer: string, outputTokens = 12): string {
   return [
     event("message_start", {
       message: {
@@ -27,7 +28,7 @@ function answering(text: string, outputTokens = 12): string {
       },
     }),
     event("content_block_start", { index: 0, content_block: { type: "text", text: "" } }),
-    event("content_block_delta", { index: 0, delta: { type: "text_delta", text } }),
+    event("content_block_delta", { index: 0, delta: { type: "text_delta", text: answer } }),
     event("content_block_stop", { index: 0 }),
     event("message_delta", {
       delta: { stop_reason: "end_turn" },
@@ -39,16 +40,10 @@ function answering(text: string, outputTokens = 12): string {
 
 it("考判断题时问的是考试指定的地址，题目说明只付一次全价", { timeout: 60_000 }, async () => {
   const asked: { url: string | undefined; headers: IncomingHttpHeaders; body: string }[] = [];
-  const server = createServer((request, response) => {
-    let body = "";
-    request.on("data", (chunk) => {
-      body += chunk;
-    });
-    request.on("end", () => {
-      asked.push({ url: request.url, headers: request.headers, body });
-      response.writeHead(200, { "content-type": "text/event-stream" });
-      response.end(answering(JSON.stringify({ choice: "same", confidence: 95 })));
-    });
+  const server = createServer(async (request, response) => {
+    asked.push({ url: request.url, headers: request.headers, body: await text(request) });
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.end(answering(JSON.stringify({ choice: "same", confidence: 95 })));
   });
   server.listen(0, AWAY_FROM_THE_GATEWAY);
   await once(server, "listening");
@@ -108,15 +103,10 @@ async function takeExam(
   environment: Readonly<Record<string, string>>,
 ): Promise<Exam> {
   const output = await mkdtemp(path.join(tmpdir(), "himawari-eval-"));
-  const server = createServer((request, response) => {
-    let body = "";
-    request.on("data", (chunk) => {
-      body += chunk;
-    });
-    request.on("end", () => {
-      response.writeHead(200, { "content-type": "text/event-stream" });
-      response.end(answer(body));
-    });
+  const server = createServer(async (request, response) => {
+    const body = await text(request);
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.end(answer(body));
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -151,16 +141,15 @@ async function takeExam(
         },
       },
     );
-    let said = "";
-    for (const stream of [exam.stdout, exam.stderr])
-      stream.on("data", (chunk) => {
-        said += chunk;
-      });
-    const [code] = await once(exam, "close");
+    const [stdout, stderr, [code]] = await Promise.all([
+      text(exam.stdout),
+      text(exam.stderr),
+      once(exam, "close"),
+    ]);
     const [report] = await readdir(output);
     return {
       code,
-      said,
+      said: `${stdout}${stderr}`,
       report: JSON.parse(await readFile(path.join(output, String(report)), "utf8")),
     };
   } finally {
