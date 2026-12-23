@@ -1040,6 +1040,32 @@ function parseAppConnections(
   );
 }
 
+const MAILBOX_NAME = /^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/u;
+const MAILBOX_DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/u;
+
+function parseMailbox(value: unknown): NonNullable<RunPolicyConfiguration["mailbox"]> {
+  const field = "configuration.runPolicy.mailbox";
+  const input = record(value, field);
+  rejectUnknown(input, ["name", "domain", "incomingTokenSha256", "sendingService"], field);
+  const name = string(input["name"], `${field}.name`);
+  if (!MAILBOX_NAME.test(name)) throw invalid(`${field}.name`, "must be a lowercase mailbox name");
+  const domain = string(input["domain"], `${field}.domain`);
+  if (domain.length > 253 || !MAILBOX_DOMAIN.test(domain))
+    throw invalid(`${field}.domain`, "must be a lowercase domain");
+  const incomingTokenSha256 = string(input["incomingTokenSha256"], `${field}.incomingTokenSha256`);
+  if (!/^[0-9a-f]{64}$/u.test(incomingTokenSha256))
+    throw invalid(`${field}.incomingTokenSha256`, "must be a SHA-256 digest");
+  const sendingService = input["sendingService"];
+  if (sendingService !== undefined && sendingService !== "oracle")
+    throw invalid(`${field}.sendingService`, "must be oracle");
+  return Object.freeze({
+    name,
+    domain,
+    incomingTokenSha256,
+    ...(sendingService === undefined ? {} : { sendingService }),
+  });
+}
+
 function parseProactive(value: unknown): NonNullable<RunPolicyConfiguration["proactive"]> {
   const field = "configuration.runPolicy.proactive";
   const input = record(value, field);
@@ -1608,6 +1634,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "perception",
       "proactive",
       "appConnections",
+      "mailbox",
       "importDuplicates",
       "realEval",
       "inbox",
@@ -1656,6 +1683,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     ...(input["appConnections"] === undefined
       ? {}
       : { appConnections: parseAppConnections(input["appConnections"]) }),
+    ...(input["mailbox"] === undefined ? {} : { mailbox: parseMailbox(input["mailbox"]) }),
     ...(input["realEval"] === undefined ? {} : { realEval: parseRealEval(input["realEval"]) }),
     ...(input["inbox"] === undefined ? {} : { inbox: parseInbox(input["inbox"]) }),
     ...(input["userComputers"] === undefined

@@ -31,6 +31,7 @@
 "process.failure.OTHER" = "something went wrong on the server";
 "process.stopped" = "Stopped";
 "process.stoppedAt" = "Stopped at “%@”";
+"process.onOwnerMac" = "%@ · on your Mac";
 "process.sheet.title" = "What it did";
 "process.sheet.close" = "Close";
 "chat.offline" = "Not connected. What you write will be sent once connected";
@@ -207,7 +208,6 @@
 "browser.live.takenElsewhere" = "You took over on another device, this one only watches";
 "browser.live.notYours" = "Tap “Take over” before using the page";
 "browser.live.noPage" = "The browser has no page open right now";
-"browser.live.onMac" = "This step is in Chrome on your Mac, so there is no live view on the phone; the steps page has a picture of each step. To stop it, click that tab on your Mac or tap Stop here.";
 "browser.live.ended" = "The browser view disconnected";
 "browser.live.takeOver" = "Take over";
 "browser.live.takeOverShort" = "Take over";

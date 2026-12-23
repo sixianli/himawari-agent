@@ -167,6 +167,14 @@
       ]
     },
     {
+      "feature": "聊天里正在办事的一行：在你 Mac 上做时只留一句话",
+      "scenes": ["next-22-chat-on-your-mac", "next-22-chat-ordinary-step"],
+      "checks": "标准字号和最大字号都看：在你 Mac 上做的一步写“在做什么 · 在你 Mac 上 · 多久了”，没有画面卡片，画面不自己铺满；普通的一步不写 Mac；最大字号下写文件卡片的小字换行，不截断",
+      "tests": [
+        "HimawariUITests/StepOnYourMacTests/testAStepOnYourMacSaysSoOnItsOwnLineWithNoPageAndAnOrdinaryStepDoesNot"
+      ]
+    },
+    {
       "feature": "消息菜单：回复、复制、选择文字",
       "scenes": ["next-5-chat-select-text", "next-5-chat-copied", "next-5-chat-replying"],
       "checks": "长按回答出菜单：回复会在输入框里显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选（不另开一页），从长按时手指下的那个词开始选，不整段全选，拷贝出来的是那个词；点别处结束选择",
@@ -513,6 +521,31 @@
       "checks": "三封在等的信在输入框上面显示“N 秒后发出 3 件”；点撤回能挑哪几封，默认全选，撤回一封后剩两封；没有在等的对话不显示（倒计时走完自动消失要连真实服务器，还没测）",
       "tests": [
         "HimawariUITests/ChatOptionsTests/testWaitingMailsShowACountdownAboveTheComposerAndCanBeTakenBackInPartOrOneTap"
+      ]
+    },
+    {
+      "feature": "Himawari 的邮箱：地址、收到的信、发出的信、信末那一行、停用和重新启用",
+      "scenes": [
+        "next-20-mailbox",
+        "next-20-mailbox-off",
+        "next-20-mailbox-received",
+        "next-20-mailbox-received-empty",
+        "next-20-mailbox-forwarded",
+        "next-20-mailbox-stranger",
+        "next-20-mailbox-sent",
+        "next-20-mailbox-letter-sent",
+        "next-20-mailbox-signature",
+        "next-20-mailbox-receive-only",
+        "next-20-her-no-mailbox"
+      ],
+      "checks": "写出地址，点复制变成“复制好了”，有“存进通讯录”；停用后换成“重新启用”，再点换回来；Himawari 页那一行停用时写“停用了”，没有邮箱的服务器不出现这一行；每封信写是谁来的，陌生人的信不写“你转来的”；打开转来的信能看到标题和附件名；没有信时说“还没有信”；发出的信写着写给谁，打开能看到信末那一行；信末那一行能改名字；还不能发信的邮箱不出现这两行；每一页都在最大字号下能滑到最后一行（系统的新建联系人页要通讯录权限，还没测）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testHimawarisMailboxShowsItsAddressCopiesItAndTurnsOffAndOnAgain",
+        "HimawariUITests/SettingsPagesTests/testTheHimawariPageSaysTheMailboxIsOffAndHidesItWhereThereIsNone",
+        "HimawariUITests/SettingsPagesTests/testReceivedMailSaysWhoEachIsFromAndOnlyTheOwnersIsCalledTheirs",
+        "HimawariUITests/SettingsPagesTests/testSentMailIsListedByWhoItWentToAndOpensWithItsLastLine",
+        "HimawariUITests/SettingsPagesTests/testTheNameInTheLastLineChangesAndIsHiddenWhereNothingIsSent",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
     },
     {

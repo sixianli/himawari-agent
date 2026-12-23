@@ -449,6 +449,7 @@ export async function use(
     markExternalContent: async () => {
       await externalContent.mark(invocation.runId, "browser_page");
     },
+    markPlace: async () => undefined,
     saveDownload: async (download) => {
       savedDownloads.push(download);
       return `saved ${download.name}`;

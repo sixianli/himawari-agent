@@ -711,6 +711,7 @@ describe("iPhone end-to-end backend", () => {
     const looked = await finishedRun("device-message-e2e-no-picture", `${TOOL_REQUEST} 天气`);
     const lookSteps = await steps(looked.threadId, looked.runId);
     expect(lookSteps.some((record) => record.name === "runtime.tool_image")).toBe(false);
+    expect(lookSteps.some((record) => record.name.startsWith("runtime.tool_place."))).toBe(false);
     const ended = lookSteps.findLast(
       (record) => record.kind === "tool" && record.activity === TOOL_ACTIVITY,
     );

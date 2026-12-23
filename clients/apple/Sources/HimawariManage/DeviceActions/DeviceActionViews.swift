@@ -358,6 +358,7 @@ public struct InlineApprovalCard: View {
         .task { await model.refresh() }
         .sheet(item: $detail) { approval in
             ApprovalDetailView(model: model, approval: approval, openThread: nil) { detail = nil }
+                .roomOnMac()
         }
     }
 
@@ -408,6 +409,7 @@ public struct BrowserSignInPresentation: ViewModifier {
         content.sheet(item: $approval) { shown in
             if let model, let signIn = shown.display?.handOver?.signIn {
                 BrowserSignInSheet(model: model, approval: shown, signIn: signIn) { approval = nil }
+                    .roomOnMac()
                     .onAppear { BrowserSignInTrace.logger.notice("shown approval=\(shown.id, privacy: .public)") }
             }
         }

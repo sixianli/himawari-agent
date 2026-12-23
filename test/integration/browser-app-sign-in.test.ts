@@ -106,6 +106,7 @@ const hooks = {
     waiting.unshift({ id: `card:${++sequence}`, threadId: THREAD, handOver });
   },
   markExternalContent: async () => undefined,
+  markPlace: async () => undefined,
   saveDownload: async (): Promise<never> => {
     throw new Error("UNEXPECTED_DOWNLOAD");
   },

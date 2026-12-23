@@ -120,7 +120,6 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "threads", signed: true },
   { method: "POST", path: "approvals/challenge", signed: true },
   { method: "POST", path: "approvals/respond", signed: true },
-  { method: "POST", path: "feedback", signed: true },
   { method: "POST", path: "push/register", signed: true },
   { method: "POST", path: "companions", signed: true },
   { method: "POST", path: "gateway", signed: true },
@@ -2499,18 +2498,6 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           await pushPort().register({
             scope: scope(authenticated.authentication),
             device: authenticated.device,
-            body: json(request),
-          }),
-        );
-      });
-
-      device.post("/feedback", async (request, reply) => {
-        const authenticated = await authenticate(request);
-        return options.sendJson(
-          reply,
-          200,
-          await pushPort().feedback({
-            scope: scope(authenticated.authentication),
             body: json(request),
           }),
         );

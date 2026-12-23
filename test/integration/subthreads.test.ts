@@ -252,6 +252,7 @@ describe("subthreads opened by the main conversation", () => {
         handle.close();
       }
     };
+    const searchTexts = new Map<string, string>();
     const stopped: string[] = [];
     const setRunStatus = (runId: string, status: string) => {
       const handle = openQualifiedDatabase(file);
@@ -271,11 +272,13 @@ describe("subthreads opened by the main conversation", () => {
       ledger: repository.decisionLedger(),
       externalContent,
       registry: new InboxRunRegistry(),
+      searchTexts,
       payloads,
       protector,
       clock: { now },
       pollMs: 5,
       subthreads,
+      wakeRuns: () => undefined,
       checkpoints: repository.runCheckpointStore(OWNER_ID, AGENT_ID, authority),
       approvalWaitMs: options.approvalWaitMs ?? 60_000,
       cancelRun: async ({ runId }) => {
@@ -651,6 +654,7 @@ describe("subthreads opened by the main conversation", () => {
       started,
       settle,
       lastMessage,
+      searchTexts,
       cancelled,
       cancelFailures,
       stopped,
@@ -753,7 +757,9 @@ describe("subthreads opened by the main conversation", () => {
     expect(first).toContain("查东京明天会不会下雨，会下就提醒带伞");
     expect(first).toContain("每天 21:00（Asia/Tokyo）");
     expect(first).toContain("第 1 次，2026-11-25 21:00（Asia/Tokyo）");
+    expect(f.searchTexts.get(delivered.runId)).toContain("查东京明天会不会下雨，会下就提醒带伞");
     await f.settle(delivered);
+    expect(f.searchTexts.size).toBe(0);
     const views = await f.subthreads.listTimers();
     expect(views).toHaveLength(1);
     expect(views[0]).toMatchObject({ title: "查明天带伞", schedule: "每天 21:00（Asia/Tokyo）" });

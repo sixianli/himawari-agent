@@ -13,6 +13,7 @@ import {
   type RuntimeToolPort,
   runtimeToolAuthorizationResult,
   type SubmissionCheckPort,
+  type ToolPlaceMark,
 } from "@himawari-agent/application";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { OwnerIntentGate } from "../../apps/agent-service/src/owner-intent-gate.ts";
@@ -282,6 +283,7 @@ export function e2eTools(input: {
   readonly ids: { next(namespace: string): string };
   readonly browser: E2eBrowser;
   readonly subthreads?: ProductionSubthreads | undefined;
+  readonly markToolPlace: (mark: ToolPlaceMark) => Promise<void>;
 }): E2eTools {
   const { h, clock, workspace, ids } = input;
   const registry = productionToolActionRegistry();
@@ -490,6 +492,12 @@ export function e2eTools(input: {
         markExternalContent: async () => {
           await externalContent.mark(invocation.runId, "browser_page");
         },
+        markPlace: (place) =>
+          input.markToolPlace({
+            runId: invocation.runId,
+            toolCallId: invocation.toolCallId,
+            place,
+          }),
         saveDownload: async (): Promise<never> => {
           throw new Error("UNEXPECTED_DOWNLOAD");
         },

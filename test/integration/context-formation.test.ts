@@ -443,6 +443,7 @@ describe("Task 9 Memory and context formation", () => {
       ],
     };
     const requests: unknown[] = [];
+    const searched: (string | undefined)[] = [];
     const adapters = createReferenceAdapterSet({ scope: { ownerId: OWNER_ID, agentId: AGENT_ID } });
     const trace = new SessionTraceRecorder({
       trace: adapters.trace,
@@ -470,15 +471,24 @@ describe("Task 9 Memory and context formation", () => {
     };
     const formed = await new ContextFormationService({
       ...dependencies,
+      memory: {
+        ...adapters.memory,
+        search: async (input) => {
+          searched.push(input.queryText);
+          return adapters.memory.search(input);
+        },
+      },
       conversations: {
         recall: async (input) => {
           requests.push(input);
           return recalled;
         },
       },
-    }).form(request("user_message"));
+    }).form({ ...request("user_message"), memoryQueryText: "周四家长会" });
+    expect(searched).toEqual(["周四家长会"]);
     expect(requests).toEqual([
       expect.objectContaining({
+        queryText: "周四家长会",
         threadId: THREAD_ID,
         threadInContextSince: null,
         queryRef: "payload-memory-query-01",

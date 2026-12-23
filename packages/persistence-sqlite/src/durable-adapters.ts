@@ -22,8 +22,8 @@ import type {
   GitHubIntegrationStatePort,
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
-  LedgerObservationPort,
   LegacyRunStoragePort,
+  MailAllowanceStorePort,
   MainThreadReviewStorePort,
   McpConnectionStorePort,
   McpMemorySyncStorePort,
@@ -47,6 +47,7 @@ import type {
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
   OwnerTimeZoneStorePort,
+  OwnMailboxStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
@@ -1181,6 +1182,36 @@ export class SqliteDurableAdapters {
     });
   }
 
+  mailAllowance(): MailAllowanceStorePort {
+    return Object.freeze<MailAllowanceStorePort>({
+      rememberFree: (input) => this.context.write("mailAllowance.rememberFree", input),
+      freeIn: (input) => this.context.read("mailAllowance.freeIn", input),
+      reserve: (input) => this.context.write("mailAllowance.reserve", input),
+      used: (input) => this.context.read("mailAllowance.used", input),
+      release: (input) => this.context.write("mailAllowance.release", input),
+    });
+  }
+
+  ownMailbox(): OwnMailboxStorePort {
+    return Object.freeze<OwnMailboxStorePort>({
+      addAddress: (input) => this.context.write("ownMailbox.addAddress", input),
+      readAddress: (input) => this.context.read("ownMailbox.readAddress", input),
+      listAddresses: (input) => this.context.read("ownMailbox.listAddresses", input),
+      setAddressClosed: (input) => this.context.write("ownMailbox.setAddressClosed", input),
+      pausedAt: (input) => this.context.read("ownMailbox.pausedAt", input),
+      setPaused: (input) => this.context.write("ownMailbox.setPaused", input),
+      onBehalfOf: (input) => this.context.read("ownMailbox.onBehalfOf", input),
+      setOnBehalfOf: (input) => this.context.write("ownMailbox.setOnBehalfOf", input),
+      addMail: (input) => this.context.write("ownMailbox.addMail", input),
+      readMail: (input) => this.context.read("ownMailbox.readMail", input),
+      listMails: (input) => this.context.read("ownMailbox.listMails", input),
+      listConversation: (input) => this.context.read("ownMailbox.listConversation", input),
+      listFiles: (input) => this.context.read("ownMailbox.listFiles", input),
+      listUntold: (input) => this.context.read("ownMailbox.listUntold", input),
+      markTold: (input) => this.context.write("ownMailbox.markTold", input),
+    });
+  }
+
   missedRecords(): MissedRecordStorePort {
     return Object.freeze<MissedRecordStorePort>({
       create: (input) => this.context.write("mainThreadReview.missed.create", input),
@@ -1414,25 +1445,9 @@ export class SqliteDurableAdapters {
       listReviewPool: (input) => this.context.read("decisionLedger.listReviewPool", input),
       rateMany: (input) => this.context.write("decisionLedger.rateMany", input),
       lastRuleUses: (input) => this.context.read("decisionLedger.lastRuleUses", input),
-      listSignals: (input) => this.context.read("decisionLedger.listSignals", input),
       readCalibrationRows: (input) =>
         this.context.read("decisionLedger.readCalibrationRows", input),
       readMailTrace: (input) => this.context.read("decisionLedger.readMailTrace", input),
-    });
-  }
-
-  ledgerObservation(): LedgerObservationPort {
-    return Object.freeze<LedgerObservationPort>({
-      readStart: (input) => this.context.read("ledgerObservation.readStart", input),
-      setStart: (input) => this.context.write("ledgerObservation.setStart", input),
-      beat: (input) => this.context.write("ledgerObservation.beat", input),
-      firstHeartbeat: (input) => this.context.read("ledgerObservation.firstHeartbeat", input),
-      ensureSnapshot: (input) => this.context.write("ledgerObservation.ensureSnapshot", input),
-      readDayFacts: (input) => this.context.read("ledgerObservation.readDayFacts", input),
-      countDays: (input) => this.context.read("ledgerObservation.countDays", input),
-      appendCheck: (input) => this.context.write("ledgerObservation.appendCheck", input),
-      listChecks: (input) => this.context.read("ledgerObservation.listChecks", input),
-      listEvents: (input) => this.context.read("ledgerObservation.listEvents", input),
     });
   }
 
@@ -1612,8 +1627,6 @@ export class SqliteDurableAdapters {
       enqueue: (input) => this.context.write("webPush.enqueue", input),
       listRecent: (input) => this.context.read("webPush.listRecent", input),
       deferItem: (input) => this.context.write("webPush.deferItem", input),
-      recordReactions: (input) => this.context.write("webPush.recordReactions", input),
-      listFeedback: (input) => this.context.read("webPush.listFeedback", input),
       listFinishedRuns: (input) => this.context.read("webPush.listFinishedRuns", input),
       prune: (input) => this.context.write("webPush.prune", input),
     });

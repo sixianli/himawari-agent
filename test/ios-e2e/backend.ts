@@ -110,6 +110,7 @@ import {
   LONG_ANSWER_LINES,
   LONG_REQUEST,
   MAC_CHROME_DONE,
+  MAC_CHROME_READ_ACTIVITY,
   MAC_CHROME_REQUEST,
   MAC_CHROME_SIGN_IN_REASON,
   MAC_CHROME_STOP_REQUEST,
@@ -625,7 +626,10 @@ function macChromeCalls(
       input: { action: "type", browser: "owner", ref: page.password, text: page.login.password },
     },
     { name: BROWSER_TOOL, input: { action: "press", browser: "owner", key: "Enter" } },
-    { name: BROWSER_TOOL, input: { action: "read", browser: "owner" } },
+    {
+      name: BROWSER_TOOL,
+      input: { action: "read", browser: "owner", activity: MAC_CHROME_READ_ACTIVITY },
+    },
     {
       name: BROWSER_TOOL,
       input: { action: "hand_over", browser: "owner", reason: MAC_CHROME_SIGN_IN_REASON },
@@ -1092,8 +1096,16 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
   const ids = { next: (namespace: string) => `${namespace}:${randomUUID()}` };
   const workspace = path.join(root, "workspace");
   await mkdir(workspace, { recursive: true });
-  const tools = e2eTools({ h, clock, workspace, ids, browser, subthreads });
-  const runs = createProductionRunComposition({
+  const tools = e2eTools({
+    h,
+    clock,
+    workspace,
+    ids,
+    browser,
+    subthreads,
+    markToolPlace: (mark) => runs.markToolPlace(mark),
+  });
+  const runs: ReturnType<typeof createProductionRunComposition> = createProductionRunComposition({
     timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     configuration: {
@@ -1149,7 +1161,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
     clock,
   };
   void runs.loop.start();
-  const background = backgroundRuns(h, clock);
+  const background = backgroundRuns(h, clock, () => runs.loop.wakeup());
   const sources = new InboxSourceRegistry();
   left = leftHandOvers({ ownerId, agentId, store: h.repository.authorizationStore() });
   const answeredHandOvers = new ProductionBrowserHandOvers({
@@ -1320,7 +1332,7 @@ const BACKGROUND_SOURCE = {
   priority: 0,
 };
 
-function backgroundRuns(h: Harness, clock: LiveClock) {
+function backgroundRuns(h: Harness, clock: LiveClock, wakeRuns: () => void) {
   const threads = h.repository.threadRepository();
   const commands = new ThreadCommandService({
     repository: threads,
@@ -1346,10 +1358,12 @@ function backgroundRuns(h: Harness, clock: LiveClock) {
     ledger: h.repository.decisionLedger(),
     externalContent: h.externalContent,
     registry: new InboxRunRegistry(),
+    searchTexts: new Map(),
     payloads: h.repository.payloadStore(ownerId, agentId),
     protector: h.protector,
     clock,
     checkpoints: h.repository.runCheckpointStore(ownerId, agentId, authority),
+    wakeRuns,
   });
   type Entry = {
     result: InboxDeliveryResult | null;

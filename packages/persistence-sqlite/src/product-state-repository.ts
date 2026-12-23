@@ -33,8 +33,8 @@ import type {
   GitHubIntegrationStatePort,
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
-  LedgerObservationPort,
   LegacyRunStoragePort,
+  MailAllowanceStorePort,
   MainThreadReviewStorePort,
   McpConnectionStorePort,
   McpMemorySyncStorePort,
@@ -58,6 +58,7 @@ import type {
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
   OwnerTimeZoneStorePort,
+  OwnMailboxStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
@@ -713,6 +714,14 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.mainThreadReviews();
   }
 
+  mailAllowance(): MailAllowanceStorePort {
+    return this.durable.mailAllowance();
+  }
+
+  ownMailbox(): OwnMailboxStorePort {
+    return this.durable.ownMailbox();
+  }
+
   missedRecords(): MissedRecordStorePort {
     return this.durable.missedRecords();
   }
@@ -787,10 +796,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   decisionLedger(): DecisionLedgerPort {
     return this.durable.decisionLedger();
-  }
-
-  ledgerObservation(): LedgerObservationPort {
-    return this.durable.ledgerObservation();
   }
 
   webPush(): WebPushStorePort {

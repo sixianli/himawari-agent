@@ -6,6 +6,7 @@ import {
   applyBaseline,
   checkDesign,
   contrastRatio,
+  findChatAssembledElsewhere,
   findChatListRebuilds,
   findContrastProblems,
   findCutShortTimers,
@@ -14,6 +15,7 @@ import {
   findEndlessPictures,
   findFontViolations,
   findPageSkeletonViolations,
+  findPasteboardWrites,
   findForgetfulSwitches,
   findMainThreadReads,
   findPronounViolations,
@@ -1011,6 +1013,25 @@ it("catches a copy button that says nothing", () => {
   expect(findSilentCopies("let shared = UIPasteboard.general.string == nil", file)).toEqual([]);
 });
 
+it("catches a copy that only works on one of the two platforms", () => {
+  const file = "Sources/HimawariChat/ChatView.swift";
+  const shipped = `    private func copyToPasteboard(_ text: String) {
+        #if os(iOS)
+        UIPasteboard.general.string = text
+        #endif
+        withAnimation(.easeIn(duration: 0.15)) { copiedShown = true }`;
+  expect(findPasteboardWrites(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["copies-by-hand", 3],
+  ]);
+  expect(
+    findPasteboardWrites("NSPasteboard.general.setString(text, forType: .string)", file).length,
+  ).toBe(1);
+  expect(findPasteboardWrites("        SystemCopy.write(text)", file)).toEqual([]);
+  expect(findPasteboardWrites("let now = UIPasteboard.general.changeCount", file)).toEqual([]);
+  expect(findSilentCopies("        SystemCopy.write(text)", file).length).toBe(1);
+  expect(findPasteboardWrites(shipped, "Sources/HimawariDesign/SystemCopy.swift")).toEqual([]);
+});
+
 it("catches a chat page that rebuilds the whole list on every key", () => {
   const file = "Sources/HimawariChat/ChatView.swift";
   const shipped = `            ChatTranscript(store: store, actions: rowActions)
@@ -1029,6 +1050,35 @@ it("catches a chat page that rebuilds the whole list on every key", () => {
             .environment(\\.processOffline, store.offlineShown)`;
   expect(findChatListRebuilds(fixed, file)).toEqual([]);
   expect(findChatListRebuilds(shipped, "Sources/HimawariChat/ChatTranscript.swift")).toEqual([]);
+});
+
+it("catches a second place that puts the chat page together by hand", () => {
+  const shipped = `public struct MainChatPane: View {
+    public var body: some View {
+        Group {
+            if let mainThreadId = lookup.threadId {
+                ChatView(store: chat, threadId: mainThreadId)
+                    .environment(\\.chatStopRun, stopRun)
+                    .environment(\\.chatChooseOption, chooseOption)`;
+  for (const file of [
+    "Sources/HimawariShell/SidebarPanes.swift",
+    "Sources/HimawariMacUI/MacMainView.swift",
+  ]) {
+    expect(findChatAssembledElsewhere(shipped, file).map((v) => [v.code, v.line])).toEqual([
+      ["chat-assembled-elsewhere", 5],
+    ]);
+  }
+  const shared = shipped.replace("ChatView(store: chat,", "MainChat(model: model, chat: chat,");
+  expect(findChatAssembledElsewhere(shared, "Sources/HimawariShell/SidebarPanes.swift")).toEqual(
+    [],
+  );
+  expect(findChatAssembledElsewhere(shipped, "Sources/HimawariShell/RootView.swift")).toEqual([]);
+  expect(
+    findChatAssembledElsewhere(
+      `#if DEBUG\n${shipped}\n#endif`,
+      "Sources/HimawariShell/DemoScenes.swift",
+    ),
+  ).toEqual([]);
 });
 
 it("catches the listening page's capsule built in a static func with a fixed font size", () => {

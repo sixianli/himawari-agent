@@ -24,6 +24,7 @@ import {
   type RunExecutionPolicy,
   type RunExecutionSource,
   RuntimeContinuationService,
+  RuntimeHistoryService,
   type RuntimeProjectionRequest,
   type RuntimeRequest,
   type RuntimeToolPort,
@@ -32,6 +33,7 @@ import {
   ThreadPromptBundleService,
   type ToolRefusalConfiguration,
   type TraceStorePort,
+  toolPlaceRecorder,
   type WorkerRunPort,
 } from "@himawari-agent/application";
 import { canonicalAuthorizationSnapshot } from "@himawari-agent/application/action-intent-snapshot";
@@ -232,6 +234,7 @@ export interface ProductionRunCompositionOptions {
   ) => void;
   readonly workers?: WorkerRunPort;
   readonly policy: (source: RunExecutionSource) => Promise<RunExecutionPolicy>;
+  readonly searchText?: (source: RunExecutionSource) => string | undefined;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
   readonly instanceId: string;
@@ -320,6 +323,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
     { record: "trace.record" },
   );
   const recallCitations = new ProductionRecallCitations((input) => trace.record(input));
+  const markToolPlace = toolPlaceRecorder({
+    trace: repository.traceStore(),
+    record: (input) => trace.record(input),
+  });
   const memory: Pick<MemoryPort, "search"> = {
     search: async (request) => {
       const found = await timings.measure(request.runId, "memory.search", () =>
@@ -375,8 +382,18 @@ export function createProductionRunComposition(options: ProductionRunComposition
       : {}),
     timeZone: options.timeZone,
   });
+  const history = new RuntimeHistoryService({
+    ownerId,
+    agentId,
+    clock,
+    ids,
+    artifacts,
+    payloads,
+    protector,
+  });
   const context = timings.methods(
     new ContextFormationService({
+      history,
       profile,
       memory,
       ...(options.conversationRecall
@@ -398,6 +415,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
   );
   const resolvedProjection = timings.methods(
     new ContextProjectionService({
+      history,
       ownerId,
       agentId,
       threads: repository.threadRepository(),
@@ -1040,6 +1058,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ids,
     dispatch,
     policy: options.policy,
+    ...(options.searchText ? { searchText: options.searchText } : {}),
     folds: repository.threadRepository(),
   });
   const describeSettledRun = (result: {
@@ -1158,5 +1177,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
     background,
     cacheKeepalive,
     inspectToolResultRecovery,
+    markToolPlace,
   });
 }

@@ -1,7 +1,9 @@
 #if os(macOS) && DEBUG
 import AppKit
+import HimawariChat
 import HimawariCore
 import HimawariDesign
+import HimawariManage
 import HimawariShell
 import SwiftUI
 
@@ -18,6 +20,15 @@ enum MacDemoScene: String, CaseIterable {
     case settingsChromeSteps = "mac-6e-settings-chrome-steps"
     case settingsChromeConnected = "mac-6f-settings-chrome-connected"
     case pairing = "mac-7-pairing"
+    case chatApproval = "mac-8-chat-approval"
+    case chatNothingToApprove = "mac-8b-chat-nothing-to-approve"
+
+    var settles: TimeInterval {
+        switch self {
+        case .chatApproval, .chatNothingToApprove: 3
+        default: 0.4
+        }
+    }
 
     static let argument = "-HimawariMacDemo"
 
@@ -75,6 +86,28 @@ enum MacDemo {
         ]
     )
 
+    static func signedInMac(chat: ChatStore, actions: (AppModel, LocalStore) -> DeviceActionsModel) throws -> MacMainModel {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("mac-demo-\(UUID().uuidString)", isDirectory: true)
+        let store = try FileLocalStore(directory: folder)
+        try store.write(MainThreadLookup.rememberedName, Data(DemoChatFixtures.osakaThreadId.utf8))
+        let app = AppModel.demo(.active, host: "himawari.example.com", kind: .mac)
+        app.useDemoDeviceStore(store)
+        app.useDemoChat(chat, actions: actions(app, store))
+        return MacMainModel(app: app)
+    }
+
+    static func mainWindow(_ main: MacMainModel) -> some View {
+        MacMainView(main: main, register: { _, _ in })
+            .frame(width: DesignTokens.Mac.windowMinWidth + DesignTokens.Mac.sidebarWidth, height: DesignTokens.Mac.windowMinHeight)
+    }
+
+    private static func chatWindow(waiting: Bool) -> AnyView {
+        let main = try? signedInMac(chat: .demo(DemoChatFixtures.opensSite(waiting: waiting))) { _, _ in
+            .demoOpensSite(runId: DemoChatFixtures.opensSiteRunId, waiting: waiting)
+        }
+        return main.map { AnyView(mainWindow($0)) } ?? AnyView(EmptyView())
+    }
+
     static func view(for scene: MacDemoScene) -> AnyView {
         let app = AppModel.demo(scene == .pairing ? .signedOut(nil) : .active, host: "himawari.example.com", kind: .mac)
         let messagesOn = scene == .settingsMessagesOn || scene == .settingsMessagesNoAccess
@@ -115,6 +148,8 @@ enum MacDemo {
             return AnyView(MacSettingsView(store: store, chrome: chrome, shortcutState: shortcut, scrolls: false))
         case .pairing:
             return AnyView(MacSignInWindow(model: app))
+        case .chatApproval, .chatNothingToApprove:
+            return chatWindow(waiting: scene == .chatApproval)
         }
     }
 
@@ -132,7 +167,7 @@ enum MacDemo {
                 window.contentView = host
                 host.layoutSubtreeIfNeeded()
                 window.makeFirstResponder(nil)
-                RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+                RunLoop.main.run(until: Date().addingTimeInterval(scene.settles))
                 guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { continue }
                 host.cacheDisplay(in: host.bounds, to: bitmap)
                 try? bitmap.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("\(scene.rawValue)-\(suffix).png"))
