@@ -8,7 +8,6 @@ import type {
   WebProviderId,
 } from "@himawari-agent/application";
 import { APPROVAL_WAIT_DEFAULT_MS } from "@himawari-agent/application";
-import type { ProductAuthorityFence } from "@himawari-agent/domain";
 import type { ExternalRedactionOptions } from "@himawari-agent/sensitive-capture";
 import type { ApprovalDisplayBuilder } from "./production-approval-display.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
@@ -56,13 +55,18 @@ export interface ProductionFileReadServices {
   keptFile?(nameEnds: string): Promise<string | null>;
   externalTag?(): Promise<ExternalRedactionOptions["tag"]>;
 }
+export type WorkflowAuthority = {
+  readonly deploymentId: string;
+  readonly authorityEpoch: number;
+  readonly fencingToken: number;
+};
 export interface FileReadExecutionContext {
   readonly signal?: AbortSignal;
   readonly ownerId: RuntimeRequest["ownerId"];
   readonly agentId: RuntimeRequest["agentId"];
   readonly now: () => string;
   readonly authorityFence: () => number;
-  canResumeAuthority?(previous: ProductAuthorityFence): Promise<boolean>;
+  canResumeAuthority?(previous: WorkflowAuthority): Promise<boolean>;
   readonly workerInstanceId: () => string;
   movedToBackground?(): boolean;
   answerNow?(): boolean;

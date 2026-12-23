@@ -17,7 +17,6 @@ import {
   webProviderEgress,
   webProviderRecipients,
 } from "@himawari-agent/application";
-import type { ProductAuthorityFence } from "@himawari-agent/domain";
 import { validatePublicFetchUrl } from "@himawari-agent/platform-node";
 import { redactForExternalText, redactForExternalUrl } from "@himawari-agent/sensitive-capture";
 import {
@@ -31,6 +30,7 @@ import {
   executionBound,
   type FileReadExecutionContext,
   type ProductionFileReadServices,
+  type WorkflowAuthority,
 } from "./production-file-read-workflow.js";
 import { stageTiming } from "./production-stage-timing.js";
 import { withKeptPath } from "./web-tool-run.js";
@@ -56,7 +56,7 @@ const hash = (value: unknown) =>
       ),
     )
     .digest("hex");
-function stableCall(call: RuntimeToolInvocation, authority?: ProductAuthorityFence) {
+function stableCall(call: RuntimeToolInvocation, authority?: WorkflowAuthority) {
   if (!call.context) throw new Error("CODING_CONTEXT_UNAVAILABLE");
   const { executionLease, continuationRef: _continuation, ...context } = call.context;
   const { executionDeadlineAt: _deadline, toolBatchRef: _batch, ...stable } = call;
