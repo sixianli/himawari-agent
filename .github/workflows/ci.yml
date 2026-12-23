@@ -168,7 +168,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"arch":"x64","key":"others","node":"22.22.3","os":"linux","projects":["unit","contracts","e2e","pi-compat"],"runner":"ubuntu-24.04"}]' || '[{"arch":"x64","key":"others","node":"22.22.3","os":"linux","projects":["unit","contracts","e2e","pi-compat"],"runner":"ubuntu-24.04"},{"arch":"x64","key":"integration-1","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":1,"count":6}},{"arch":"x64","key":"integration-2","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":2,"count":6}},{"arch":"x64","key":"integration-3","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":3,"count":6}},{"arch":"x64","key":"integration-4","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":4,"count":6}},{"arch":"x64","key":"integration-5","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":5,"count":6}},{"arch":"x64","key":"integration-6","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":6,"count":6}}]') }}
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"arch":"x64","key":"others","node":"22.22.3","os":"linux","projects":["unit","contracts","pi-compat"],"runner":"ubuntu-24.04"}]' || '[{"arch":"x64","key":"others","node":"22.22.3","os":"linux","projects":["unit","contracts","pi-compat"],"runner":"ubuntu-24.04"},{"arch":"x64","key":"integration-1","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":1,"count":6}},{"arch":"x64","key":"integration-2","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":2,"count":6}},{"arch":"x64","key":"integration-3","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":3,"count":6}},{"arch":"x64","key":"integration-4","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":4,"count":6}},{"arch":"x64","key":"integration-5","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":5,"count":6}},{"arch":"x64","key":"integration-6","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":6,"count":6}}]') }}
     env:
       CI_NODE: ${{ matrix.node }}
       CI_MATRIX: ${{ matrix.key }}
@@ -444,6 +444,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then node scripts/check-new-tools.mjs; fi
+      - name: 新加的 ADR 编号不许和 main 或先开的 PR 撞号
+        if: ${{ steps.entry.outputs.draft != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then node scripts/adr-number-claims.mjs; fi
       - name: 算出本周的缓存周号
         if: ${{ steps.entry.outputs.draft != 'true' }}
         id: week

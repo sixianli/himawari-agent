@@ -502,6 +502,31 @@
       ]
     },
     {
+      "feature": "Himawari 的邮箱：地址、收到的信、发出的信、信末那一行、停用和重新启用",
+      "scenes": [
+        "next-20-mailbox",
+        "next-20-mailbox-off",
+        "next-20-mailbox-received",
+        "next-20-mailbox-received-empty",
+        "next-20-mailbox-forwarded",
+        "next-20-mailbox-stranger",
+        "next-20-mailbox-sent",
+        "next-20-mailbox-letter-sent",
+        "next-20-mailbox-signature",
+        "next-20-mailbox-receive-only",
+        "next-20-her-no-mailbox"
+      ],
+      "checks": "写出地址，点复制变成“复制好了”，有“存进通讯录”；停用后换成“重新启用”，再点换回来；Himawari 页那一行停用时写“停用了”，没有邮箱的服务器不出现这一行；每封信写是谁来的，陌生人的信不写“你转来的”；打开转来的信能看到标题和附件名；没有信时说“还没有信”；发出的信写着写给谁，打开能看到信末那一行；信末那一行能改名字；还不能发信的邮箱不出现这两行；每一页都在最大字号下能滑到最后一行（系统的新建联系人页要通讯录权限，还没测）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testHimawarisMailboxShowsItsAddressCopiesItAndTurnsOffAndOnAgain",
+        "HimawariUITests/SettingsPagesTests/testTheHimawariPageSaysTheMailboxIsOffAndHidesItWhereThereIsNone",
+        "HimawariUITests/SettingsPagesTests/testReceivedMailSaysWhoEachIsFromAndOnlyTheOwnersIsCalledTheirs",
+        "HimawariUITests/SettingsPagesTests/testSentMailIsListedByWhoItWentToAndOpensWithItsLastLine",
+        "HimawariUITests/SettingsPagesTests/testTheNameInTheLastLineChangesAndIsHiddenWhereNothingIsSent",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+      ]
+    },
+    {
       "feature": "做过的事：清单、撤回、试着撤回、发出前等几秒",
       "scenes": [
         "next-16-done-actions",
@@ -678,18 +703,22 @@
       "uncovered": "要真麦克风录声纹和收听，演示场景里的按钮不做事，等端到端测试接上真服务器后补"
     },
     {
-      "feature": "分享给 Himawari：发送面板、选太多、语言跟 App、入口开关",
+      "feature": "分享给 Himawari：发送面板、选太多、语言跟 App、上次说过的、入口开关",
       "scenes": [
         "19-senses-6-share-sheet",
         "19-senses-6b-share-too-many",
         "19-senses-6g-share-app-language",
+        "19-senses-6h-share-said-before",
+        "19-senses-6i-share-first-time-on-a-site",
         "19-senses-share-entry"
       ],
-      "checks": "发送面板显示截图、键盘自己弹出、不写字也能点发送、没有“只当资料看”说明；选的比服务器允许的多时说清上限和选了几个、发送钮不能点；面板文字跟 App 存下的语言走；“让别的 App 能交给 Himawari”开关能关能开（演示里点发送不会真发出去，真发送由端到端测试 testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot 覆盖）",
+      "checks": "发送面板显示截图、键盘自己弹出、不写字也能点发送、没有“只当资料看”说明；选的比服务器允许的多时说清上限和选了几个、发送钮不能点；面板文字跟 App 存下的语言走；在这个网站说过的话按新到旧排出来，点一下填进输入框、那一排收起，第一次分享的网站不出现这一排；“让别的 App 能交给 Himawari”开关能关能开（演示里点发送不会真发出去，真发送由端到端测试 testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot 覆盖）",
       "tests": [
         "HimawariUITests/ShareToHimawariTests/testTheShareSheetShowsThePictureOpensTheKeyboardAndCanSendWithoutWords",
         "HimawariUITests/ShareToHimawariTests/testMoreItemsThanTheServerAllowsSaysHowManyAndCannotBeSent",
         "HimawariUITests/ShareToHimawariTests/testTheSheetSpeaksTheLanguageTheAppUsesNotTheSystemOne",
+        "HimawariUITests/ShareToHimawariTests/testWhatYouSaidOnThisSiteBeforeFillsTheFieldWithOneTapAndThenGetsOutOfTheWay",
+        "HimawariUITests/ShareToHimawariTests/testTheFirstShareFromASiteOffersNoPhrases",
         "HimawariUITests/ShareToHimawariTests/testTheShareSwitchTurnsOffAndBackOn"
       ]
     },
