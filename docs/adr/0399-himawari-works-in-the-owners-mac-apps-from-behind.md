@@ -10,7 +10,7 @@ covers: "clients/apple/Sources/HimawariMacUI/MacSettingsView.swift, clients/appl
 verified_at: "e6ef55b3"
 ---
 
-# ADR 0398：Himawari 在你的 Mac 软件里办事，躲在后台做，不抢你的鼠标
+# ADR 0399：Himawari 在你的 Mac 软件里办事，躲在后台做，不抢你的鼠标
 
 <a id="contents"></a>
 
@@ -137,7 +137,8 @@ App 先看这台 Mac 上实际给了什么，已经有的不再要。
 | 读过外来内容后，再改你别的东西 | 问 |
 | 发出去、分享给别人、删东西、花钱 | 每次都问 |
 | 占用整个屏幕 | 每次都问 |
-| 付款最后一步、登录、注册、接受条款 | 交给你 |
+| 付款最后一步 | 交给你；付款另有方案（[PR 1673](https://github.com/sixianli/himawari-agent/pull/1673)），你定了以后照它 |
+| 登录、注册、接受条款 | 交给你 |
 | 改系统设置 | 不做，告诉你在哪改 |
 
 <a id="delivery-order"></a>
