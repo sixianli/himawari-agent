@@ -33,7 +33,6 @@ import {
   type PayloadRef,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type ProductConfiguration,
-  prereviewPromptId,
   RemoteExecutionBackend,
   RuleReviewService,
   RunLogRetentionService,
@@ -161,6 +160,7 @@ import {
   ProductionConversationTools,
   toolResultCharacters,
 } from "./production-conversation-tools.js";
+import { ProductionDecisionEmail } from "./production-decision-email.js";
 import { retrievalDegradeRecorder } from "./production-decision-ledger.js";
 import { productionDeviceActionAuthorization } from "./production-device-action-authorization.js";
 import { createProductionDeviceActions } from "./production-device-actions.js";
@@ -246,7 +246,6 @@ import {
   productionSensitiveInterceptionRecorder,
 } from "./production-model-egress.js";
 import { ProductionModelRequestTexts } from "./production-model-request-texts.js";
-import { ProductionObservation, readServiceRevision } from "./production-observation.js";
 import { productionOwnerIntentGate } from "./production-owner-intent.js";
 import { ProductionOwnerRuleTools, ProductionOwnerRuleWriter } from "./production-owner-rules.js";
 import { ProductionOwnerSteering } from "./production-owner-steering.js";
@@ -931,7 +930,7 @@ export async function startTenantRuntime(
   let memoryImportDuplicates: ReturnType<typeof productionImportDuplicateChecker>;
   let mcpRead: ProductionMcpRead | undefined;
   let mcpAuthorization: ProductionMcpAuthorization | undefined;
-  let observation: ProductionObservation | undefined;
+  let decisionEmail: ProductionDecisionEmail | undefined;
   let realEval: ProductionRealEval | RealEvalSampleExpiry | undefined;
   let perceptionExtraction: ProductionPerceptionExtraction | undefined;
   let perceptionInbox: ProductionPerceptionInbox | undefined;
@@ -1088,7 +1087,6 @@ export async function startTenantRuntime(
         await proactive?.stop();
         await realEval?.stop();
         await perceptionExtraction?.stop();
-        await observation?.stop();
       }
     },
   });
@@ -3021,7 +3019,6 @@ export async function startTenantRuntime(
           ),
           redirectUri: proactiveRedirectUri(configuration.publicOrigin),
         });
-        const feedbackStore = repository.webPush();
         const reviewPayloads = repository.payloadStore(
           configuration.ownerId,
           configuration.agentId,
@@ -3187,12 +3184,6 @@ export async function startTenantRuntime(
                 ...(result.failures[0] ? { code: result.failures[0].slice(0, 120) } : {}),
               });
           },
-          feedback: (sentFrom) =>
-            feedbackStore.listFeedback({
-              ...proactiveScope,
-              sentFrom,
-              limit: 500,
-            }),
           clock,
           ids,
           onDecision: (decision) =>
@@ -3801,52 +3792,10 @@ export async function startTenantRuntime(
       proactive?.start();
       realEval?.start();
       perceptionExtraction?.start();
-      observation = new ProductionObservation({
-        scope: {
-          ownerId: configuration.ownerId,
-          agentId: configuration.agentId,
-        },
-        observation: repository.ledgerObservation(),
+      decisionEmail = new ProductionDecisionEmail({
+        scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
         ledger: repository.decisionLedger(),
-        ...(mcpRead ? { mcpConnections: repository.mcpConnections() } : {}),
-        clock,
-        schedule: {
-          configured: proactive !== undefined,
-          intervalMs: configuration.runPolicy?.proactive?.intervalMs ?? 0,
-          perCheckMs: configuration.runPolicy?.proactive?.perCheckMs ?? 0,
-        },
-        serviceRevision: readServiceRevision(),
-        correction: (
-          (reviews) => () =>
-            reviews.agreement({ ownerId: configuration.ownerId, agentId: configuration.agentId })
-        )(repository.memoryReviews()),
-        ...(configuration.runPolicy?.proactive
-          ? ((settings, modelRef) => ({
-              prereview: {
-                version: {
-                  modelRef,
-                  promptId: prereviewPromptId((text) =>
-                    createHash("sha256").update(text, "utf8").digest("hex"),
-                  ),
-                },
-                agreementPermille: settings.reduction.hiddenAgreementPermille,
-                confidencePermille: settings.reduction.confidencePermille,
-                reductionEnabled: settings.enabled && settings.reduction.enabled,
-                auditPermille: settings.reduction.auditPermille,
-              },
-            }))(
-              configuration.runPolicy.proactive.reviewPrereview,
-              configuration.runPolicy.proactive.modelRef,
-            )
-          : {}),
-        onFailure: (error) =>
-          writeServiceDiagnostic(errorOutput, {
-            component: "agent-service",
-            event: "observation.failed",
-            code: stableErrorCode(error),
-          }),
       });
-      observation.start();
       const live = new ExecutionLiveFeed();
       const requestTexts =
         configuration.runPolicy?.operator === true
@@ -4633,7 +4582,7 @@ export async function startTenantRuntime(
               },
             }
           : {}),
-        ...(observation ? { observation } : {}),
+        ...(decisionEmail ? { decisionEmail } : {}),
         memory: {
           ...(memoryComposition
             ? {
