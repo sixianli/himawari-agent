@@ -23,6 +23,7 @@ import {
   SETTINGS_CHANGE_CAPABILITY_REF,
   SETTINGS_UNDO_CAPABILITY_REF,
 } from "./production-settings-tools.js";
+import { SKILL_WRITE_CAPABILITY_REF } from "./production-skill-writer.js";
 import { SUBTHREAD_CAPABILITY_PREFIX } from "./production-subthreads.js";
 
 export type Wording = Readonly<{ zh: string; en: string; ja: string }>;
@@ -91,6 +92,7 @@ export const ACTION_THING_NAMES: ReadonlyMap<string, Wording> = new Map([
   ],
   [MAIL_SEND_CAPABILITY_REF, { zh: "发出的邮件", en: "Sent email", ja: "送信したメール" }],
   [BROWSER_CAPABILITY_REF, { zh: "网页操作", en: "Web action", ja: "Web 操作" }],
+  [SKILL_WRITE_CAPABILITY_REF, { zh: "技能", en: "Skill", ja: "スキル" }],
   [FILE_CHANGE_CAPABILITY_REF, { zh: "文件", en: "File", ja: "ファイル" }],
 ]);
 
@@ -113,6 +115,11 @@ const FACT = {
   until: { zh: "等到", en: "Until", ja: "期限" },
   before: { zh: "原来", en: "Before", ja: "変更前" },
   after: { zh: "改成", en: "Now", ja: "変更後" },
+  usedWhen: { zh: "什么时候用", en: "Used for", ja: "使う場面" },
+  version: { zh: "版本", en: "Version", ja: "バージョン" },
+  bundled: { zh: "自带的那份", en: "The built-in one", ja: "標準のもの" },
+  state: { zh: "状态", en: "Status", ja: "状態" },
+  switchedOff: { zh: "已停用", en: "Turned off", ja: "オフ" },
   on: { zh: "开", en: "On", ja: "オン" },
   off: { zh: "关", en: "Off", ja: "オフ" },
 } as const satisfies Record<string, Wording>;
@@ -213,6 +220,18 @@ export function actionThingReaders(options: {
       >;
     };
   };
+  readonly skills?: {
+    describeAction(output: unknown): Promise<
+      | {
+          readonly title: string;
+          readonly description: string;
+          readonly version: number | null;
+          readonly enabled: boolean;
+          readonly live: boolean;
+        }
+      | undefined
+    >;
+  };
   readonly settings?: {
     describeRecorded(input: { readonly runId: string; readonly toolCallId: string }): Promise<
       | {
@@ -225,7 +244,7 @@ export function actionThingReaders(options: {
   };
 }): ReadonlyMap<string, ActionThingReader> {
   const readers = new Map<string, ActionThingReader>();
-  const { memory, reminders, rules, tasks, settings } = options;
+  const { memory, reminders, rules, tasks, settings, skills } = options;
   if (memory) {
     const remembered =
       (action: MemoryWriteAction): ActionThingReader =>
@@ -362,5 +381,29 @@ export function actionThingReaders(options: {
     readers.set(SETTINGS_CHANGE_CAPABILITY_REF, setting);
     readers.set(SETTINGS_UNDO_CAPABILITY_REF, setting);
   }
+  if (skills)
+    readers.set(SKILL_WRITE_CAPABILITY_REF, async (_entry, output) => {
+      const found = await skills.describeAction(await output());
+      if (!found) return undefined;
+      const { version } = found;
+      return {
+        text: same(found.title),
+        before: null,
+        facts: [
+          { label: FACT.usedWhen, value: same(found.description), at: null },
+          {
+            label: FACT.version,
+            value:
+              version === null
+                ? FACT.bundled
+                : { zh: `第 ${version} 版`, en: String(version), ja: `第 ${version} 版` },
+            at: null,
+          },
+          ...(found.enabled ? [] : [{ label: FACT.state, value: FACT.switchedOff, at: null }]),
+        ],
+        live: found.live,
+        open: null,
+      };
+    });
   return readers;
 }

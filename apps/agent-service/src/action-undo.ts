@@ -310,6 +310,21 @@ export const ACTION_UNDO_WORDING: ReadonlyMap<string, ActionUndoWording> = new M
       { zh: "已把文件改回去", en: "The file was restored", ja: "ファイルを元に戻しました" },
     ),
   ],
+  [
+    SKILL_WRITE_CAPABILITY_REF,
+    wording(
+      {
+        zh: "撤回这次对技能的改动",
+        en: "Undo this skill change",
+        ja: "このスキルの変更を取り消す",
+      },
+      {
+        zh: "已撤回，技能回到这次之前的样子",
+        en: "Undone. The skill is back to how it was before.",
+        ja: "取り消しました。スキルはこの前の状態に戻りました。",
+      },
+    ),
+  ],
 ]);
 
 export const ACTION_TRY_UNDO_WORDING: ActionUndoWording = wording(

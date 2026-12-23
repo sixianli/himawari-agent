@@ -136,13 +136,13 @@ export class ProductionSkillBook {
     return stored === undefined ? undefined : parseSkillEvidence(stored);
   }
 
-  async #headline(skill: OwnerSkill, version: number) {
-    const key = `${skill.id}\0${version}`;
+  async headline(id: string, version: number) {
+    const key = `${id}\0${version}`;
     const known = this.#headlines.get(key);
     if (known) return known;
     const stored = await this.#options.store.readVersion({
       ...this.scope,
-      id: skill.id,
+      id,
       version,
     });
     if (!stored) throw new SkillDigestError();
@@ -163,7 +163,7 @@ export class ProductionSkillBook {
     if (skill !== null && skill.currentVersion !== null) {
       const own = { ...common, origin: "owner" as const, version: skill.currentVersion };
       try {
-        const headline = await this.#headline(skill, skill.currentVersion);
+        const headline = await this.headline(skill.id, skill.currentVersion);
         return Object.freeze({ ...own, ...headline, broken: false });
       } catch (error) {
         if (!(error instanceof SkillDigestError || error instanceof SkillPackageError)) throw error;

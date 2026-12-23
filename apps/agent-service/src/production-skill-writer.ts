@@ -24,12 +24,13 @@ import {
 import { INBOX_EVENT_MESSAGE_PREFIX } from "./context-external-content.js";
 import { putPayloadOnce } from "./payload-once.js";
 import { quotesWholeClauses } from "./production-owner-rules.js";
-import type {
-  ProductionSkillBook,
-  SkillContent,
-  SkillEvidence,
-  SkillListing,
-  SkillState,
+import {
+  type ProductionSkillBook,
+  type SkillContent,
+  SkillDigestError,
+  type SkillEvidence,
+  type SkillListing,
+  type SkillState,
 } from "./production-skill-book.js";
 import { SKILL_FILE } from "./skill-catalog.js";
 import {
@@ -120,6 +121,21 @@ export function skillWriteDescriptor(): RuntimeToolDescriptor {
       additionalProperties: false,
     },
   };
+}
+
+interface RecordedSkillChange {
+  readonly skill?: string;
+  readonly id?: string;
+  readonly before?: SkillState | null;
+  readonly after?: SkillState;
+}
+
+export interface SkillActionDescription {
+  readonly title: string;
+  readonly description: string;
+  readonly version: number | null;
+  readonly enabled: boolean;
+  readonly live: boolean;
 }
 
 export interface SkillWriteApproval {
@@ -496,13 +512,40 @@ export class ProductionSkillWriter {
     }
   }
 
+  async describeAction(output: unknown): Promise<SkillActionDescription | undefined> {
+    const { skill, id, after } = (output ?? {}) as RecordedSkillChange;
+    if (typeof skill !== "string" || typeof id !== "string" || !after) return undefined;
+    const { book } = this.#options;
+    const listing = await book.find(skill);
+    const live =
+      listing?.skill?.id === id &&
+      listing.enabled === after.enabled &&
+      (listing.version ?? 0) >= (after.version ?? 0);
+    if (after.version === null)
+      return listing?.bundled
+        ? {
+            title: listing.bundled.title ?? skill,
+            description: listing.bundled.description,
+            version: null,
+            enabled: after.enabled,
+            live,
+          }
+        : undefined;
+    try {
+      return {
+        ...(await book.headline(id, after.version)),
+        version: after.version,
+        enabled: after.enabled,
+        live,
+      };
+    } catch (error) {
+      if (error instanceof SkillDigestError || error instanceof SkillPackageError) return undefined;
+      throw error;
+    }
+  }
+
   async undo(output: unknown): Promise<ActionUndoResult> {
-    const result = (output ?? {}) as {
-      readonly skill?: string;
-      readonly id?: string;
-      readonly before?: SkillState | null;
-      readonly after?: SkillState;
-    };
+    const result = (output ?? {}) as RecordedSkillChange;
     if (typeof result.skill !== "string" || !result.after || result.before === undefined)
       return "gone";
     const listing = await this.#options.book.find(result.skill);

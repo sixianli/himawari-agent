@@ -11,6 +11,7 @@ import {
 import { gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import { actionThingReaders } from "../../apps/agent-service/src/action-things.ts";
 import { ActionUndoService, actionUndoHandlers } from "../../apps/agent-service/src/action-undo.js";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.js";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
@@ -279,6 +280,7 @@ async function setup(limits?: { readonly maximumBytes: number }) {
         body: "见附件",
       }),
     book: composed.book,
+    writer: composed.writer,
     control: composed.control,
     gateway: () =>
       createProductionApprovalGateway({
@@ -672,6 +674,36 @@ describe("[ADR-0368] the skills page", () => {
     expect((await notices({ ...s.book.scope, ownerId: "owner:other" as never })).size).toBe(0);
     await s.undo("call:create");
     expect((await notices()).size).toBe(0);
+  });
+
+  it("[ADR-0356] the page of a saved skill shows which one it is, when it is used and whether that version is still in use", async () => {
+    const s = await setup();
+    const saved = await s.write("call:create", report);
+    const read = actionThingReaders({ skills: s.writer }).get(SKILL_WRITE_CAPABILITY_REF);
+    const shown = (output: unknown) => read?.({} as never, async () => output);
+    expect(await shown(parsed(saved))).toMatchObject({
+      text: { zh: "做报销表" },
+      facts: [
+        { label: { zh: "什么时候用" }, value: { zh: report.description } },
+        { label: { zh: "版本" }, value: { zh: "第 1 版" } },
+      ],
+      live: true,
+    });
+    const off = await s.write("call:off", {
+      action: "disable",
+      name: "expense-report",
+      quotes: report.quotes,
+    });
+    expect(await shown(parsed(off))).toMatchObject({
+      facts: [{}, {}, { label: { zh: "状态" }, value: { zh: "已停用" } }],
+      live: true,
+    });
+    expect(await shown(parsed(saved))).toMatchObject({ live: false });
+    await s.undo("call:off");
+    expect(await shown(parsed(saved))).toMatchObject({ live: true });
+    await s.undo("call:create");
+    expect(await shown(parsed(saved))).toMatchObject({ live: false });
+    expect(await shown({ skill: "expense-report" })).toBeUndefined();
   });
 
   it("answers the phone's own requests: the list is read and a skill switched off through the gateway", async () => {
