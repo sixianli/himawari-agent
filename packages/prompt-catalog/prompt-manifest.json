@@ -195,9 +195,9 @@
     "reason": "多步任务第一次调工具前先用一句话说打算怎么做"
   },
   "chat.owner-call-turn": {
-    "sha256": "3156b760acd4d979d966923e623fb4fdb662d325deef4ea38906bec7c13af2fe",
+    "sha256": "9ac277aababe7214ad08475f5f2b15f30c305d6ac1f2ae53328d84f1bda8704f",
     "changedIn": "ADR 0393",
-    "reason": "说不通的词先想拼音，再找当地真有的词；国外的地名常按汉字的中文读音念"
+    "reason": "语音通话：说不通的词先想拼音，再找当地真有的词；人名只在要按名字找人时才写，顺口提到的写成“对方”，主模型中等思考强度下 2 遍都把刘佳想写成听错的刘佳祥"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
