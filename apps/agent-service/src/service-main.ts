@@ -2635,6 +2635,7 @@ export async function startTenantRuntime(
           readLocale,
         }),
         ...(browserFiles ? { browserFiles } : {}),
+        markToolPlace: async (mark) => requireValue(runs).markToolPlace(mark),
         steering,
         memoryRecall,
         tellOwner,

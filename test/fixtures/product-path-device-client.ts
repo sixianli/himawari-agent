@@ -28,6 +28,7 @@ export interface ExecutionRecord {
   readonly text: string;
   readonly input: string;
   readonly output: string;
+  readonly activity: string;
 }
 
 export interface ThreadMessage {

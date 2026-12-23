@@ -135,6 +135,7 @@ export const APP_SIGN_IN_REQUEST = "请用手机帮我登录测试站";
 export { SIGN_IN_SITE as APP_SIGN_IN_SITE } from "../fixtures/sign-in-site.ts";
 export const APP_SIGN_IN_REASON = "保险箱里没有这个网站，请你在手机上输入账号密码。";
 export const SIGNED_IN_FROM_APP = "你在手机上填好了，我接着办。页面地址：";
+export const MAC_CHROME_READ_ACTIVITY = "看看登录以后的页面";
 export const MAC_CHROME_REQUEST = "请在我 Mac 的 Chrome 里登录测试站";
 export const MAC_CHROME_STOP_REQUEST = "请在我 Mac 的 Chrome 里打开测试站，等我叫停";
 export const MAC_CHROME_SIGN_IN_REASON = "请你在 Mac 的 Chrome 里登录。";

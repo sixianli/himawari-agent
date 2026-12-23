@@ -3,6 +3,7 @@ import HimawariCore
 
 struct BrowserSightWords: Equatable {
     let short: String
+    let besidePicture: String?
     let title: String
     let details: [String]
     let offersAnotherTry: Bool
@@ -49,6 +50,10 @@ struct BrowserSightWords: Equatable {
             title = L.format("browser.sight.needsYou", site)
             details = []
             offersAnotherTry = false
+        }
+        switch sight.phase {
+        case .shown, .idle, .opening: besidePicture = nil
+        case .unanswered, .failed, .refused, .needsYou: besidePicture = short
         }
     }
 
