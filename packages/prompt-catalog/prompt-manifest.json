@@ -19,6 +19,11 @@
     "changedIn": "ADR 0299",
     "reason": "等主人回答的卡片不再卡住对话，新一轮要知道哪些卡片还在等，免得重复去做"
   },
+  "authorization.outside-effect-question": {
+    "sha256": "b8a982046c6f9d1b5c5671e8beb206df8f5542986552768d6571d8aa72108b9d",
+    "changedIn": "ADR 0285 决定 7",
+    "reason": "花钱、发给别人、注册账号、删改网站上东西的一步，用户明说过也要先问；光看“是不是用户要的”分不出这类步骤，所以单独问一题"
+  },
   "authorization.owner-intent-question": {
     "sha256": "7f356095c7b12bf871dc4d55d6e1ed5674dc2a0418c5725d6954d88ccdb2c368",
     "changedIn": "提示词改版 PR④",
@@ -55,9 +60,9 @@
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
   "background.notice": {
-    "sha256": "f72790681f007982022235159d28bbe28b878b553e66a6f2dfe3901909b92c3b",
-    "changedIn": "ADR 0161",
-    "reason": "初次登记：从源码原样搬入目录，文字不变"
+    "sha256": "3c58b63529b0b03fa06aceb56fe693d27d4f9c44fad4a6fb1014cd16d9b6f704",
+    "changedIn": "ADR 0372",
+    "reason": "照新愿景改：想到的事先办到只差用户点头再开口，不再写“主动是提醒和建议”；花钱、发给别人、删改仍停下等用户点头"
   },
   "background.notice.interrupted": {
     "sha256": "27b6e6c8dbb7bca2a8a52083b6cbe6a8f3aa507204358e7d3b6d7dd2b93e933e",
@@ -195,9 +200,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "f3a3d96c1ad9fd4689f33f63549b8c758484ceef39aa61f94b39e2adcdc90ddc",
-    "changedIn": "首字慢方案一",
-    "reason": "多步任务第一次调工具前先用一句话说打算怎么做"
+    "sha256": "b67186fbaa7b6e4f29a8be3274228a67a289bd29e5bb24f839811e75c5ef6407",
+    "changedIn": "ADR 0372",
+    "reason": "照新愿景改：想到的事先办到只差用户点头再开口，不再写“主动是提醒和建议”；花钱、发给别人、删改仍停下等用户点头"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
@@ -520,9 +525,9 @@
     "reason": "Always On 第 1 步：外来的事进主对话（内部的系统消息、最后写的话主人看不到），她用 tell_owner 开口并自己决定推不推"
   },
   "inbox.events.preface": {
-    "sha256": "8e5874ff6a33e92e1558199e2b57674d475df199cbf939e1484dbb4876e10ba0",
-    "changedIn": "ADR 0341 决定 5",
-    "reason": "外来事件轮问的是结合对用户的整体了解有没有该知道、该拿主意或能替他办的；一批事问这一批里有没有要紧的，不按整批值不值得打扰"
+    "sha256": "65e4f703f169cd0dee5816084a8adef4fa309ded4f7b2e881cc2ca7ca9bb02ac",
+    "changedIn": "ADR 0372",
+    "reason": "生产回顾没有新邮件就当没事收工；写明没着落又快来不及时要再说一次"
   },
   "inbox.events.preface.device-late-reads": {
     "sha256": "19791ed26814de5a285fa50f949e49b82f3212505191a2ead643c1f7b42ea836",
@@ -535,14 +540,14 @@
     "reason": "I-261207 广西 PDF 做好了却存成内部消息：子线程交回结果是用户交代的事的后续，这一轮最后写的回答和文件直接交给用户"
   },
   "inbox.memory-saved": {
-    "sha256": "2e44c36e7b437e44c11c73796494ae8ce321448d9ec7f09c7c07125101fdd485",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "b63b3b41e6091b41e7f07570bed40e8168d7bf53740f6faacc712a735b2b6449",
+    "changedIn": "ADR 0372",
+    "reason": "照新愿景改：想到的事先办到只差用户点头再开口，不再写“主动是提醒和建议”；花钱、发给别人、删改仍停下等用户点头"
   },
   "inbox.perception-episode": {
-    "sha256": "0c445ac7da78296fc379253006cfe22bed08e910c1e146a149fdc4c9b0d67ba8",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "e9ad15dee05932a18385136efb8d1b81d394d0405bfd5f3be5ebaea00c761355",
+    "changedIn": "ADR 0372",
+    "reason": "照新愿景改：想到的事先办到只差用户点头再开口，不再写“主动是提醒和建议”；花钱、发给别人、删改仍停下等用户点头"
   },
   "inbox.reminder-due": {
     "sha256": "24a4f1b321e2334d5f7dd4faa55fc339b29d3877434e47446b132b782f5ff4da",
@@ -550,9 +555,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "inbox.review-due": {
-    "sha256": "dbfc5a4c844cf4f970dc6e9da3d9d02dc976941f41353f81317bc6db65ea0f47",
-    "changedIn": "ADR 0341 决定 1–4、8",
-    "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+    "sha256": "1e2ceae242de12b0b6d9f389cf216070acf2f349e0672dcc5799a9f9c54d4565",
+    "changedIn": "ADR 0372",
+    "reason": "生产回顾没有新邮件就当没事收工；写明没着落又快来不及时要再说一次"
   },
   "inbox.review-due.about": {
     "sha256": "41b271d8a077d968dd2c45ed28a462501cb28b9058b46abf0d301211a790f6dc",
@@ -575,9 +580,9 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "inbox.time-zone-changed": {
-    "sha256": "5658523e2206fd87edf61a3ee434d0212f76fca1e22e92f849d3da5b36b6211c",
-    "changedIn": "ADR 0335 第 3 步",
-    "reason": "提醒和每天的定时分跟着用户走和钉在某地两种，模型按用户原话判断填不填时区"
+    "sha256": "8de27fd7df4b211f7a0c2bb6917c49d74f5f7145d01b8321910b632ce21614ff",
+    "changedIn": "ADR 0372",
+    "reason": "照新愿景改：想到的事先办到只差用户点头再开口，不再写“主动是提醒和建议”；花钱、发给别人、删改仍停下等用户点头"
   },
   "inbox.time-zone-changed.pinned-reminder-line": {
     "sha256": "3cbe4bb930fb5bb9665911b68628547b59cac22ff934edd4e33a351cf3f80976",
@@ -1765,9 +1770,9 @@
     "reason": "W-15：去掉行话，说清什么时候调用、inputRef 只能选列出的取值；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线"
   },
   "tools.browser": {
-    "sha256": "9f6d51e9af62feaf8c7fbd8f34ab8c2a37d71f47659251f2b95b0279e5bde1ca",
-    "changedIn": "ADR 0350",
-    "reason": "公开浏览器改成按后果问：用户明说的输入和点按钮直接做，能打开所有公网网站；碰到人机验证直接请用户接手"
+    "sha256": "6f872e189fc29c0ce03e3462af8a94d8dc45f10426f1b2a1313a5732b6d75ecf",
+    "changedIn": "ADR 0285 决定 7",
+    "reason": "下单、发消息、提交表单、删东西这样的一步每次都请用户同意，最后付款、接受条款、注册账号交给用户自己做，和 ChatGPT、Claude、Gemini 的浏览器代理一致"
   },
   "tools.browser.action": {
     "sha256": "af22b5236b6f8cad5633aa44d7218697673cc2a89d090967eb75c297d8cff50e",
@@ -1885,9 +1890,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.create-condition-task": {
-    "sha256": "97a8080f9833cdc50c9ed50db0e57dc7122b4ff9052dcfd7df8ae6abcb804544",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "f8332842a5a20e00cfd8444e685c85046e25670d9433b1a7e9e4ba8aa5c7d937",
+    "changedIn": "claude/project-thread-o9ogz3",
+    "reason": "条件任务说明直接写清 created_by 三个值的意思：PR 1376 删了 scheduled_task_create 对 self 的解释，这里原来指过去"
   },
   "tools.device-action": {
     "sha256": "ae051ba87239e9cc8d8a1a84f7efbdfaad40e45f811df92a71fb968d0ea29b9d",
@@ -2005,9 +2010,9 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "tools.offer-options": {
-    "sha256": "b9cb47be35f1bb3fd81fa76067c5f4b9341381a560de92453a57dee07c404de6",
-    "changedIn": "I-261130-3mkp 先做后问",
-    "reason": "Andy 12-07 截图：让做广西游 PDF，模型先列默认方案和四个问题、说“你回一句我就开始”。改成信息够做第一版就按合理假设做完再让用户改，只有做不下去或花钱、外发、撤不回才先问；选项是做完之后的下一步，不是先停下来的理由"
+    "sha256": "323345644c6545afec6f96cea22b0bbd44fae9c0dbc93ba965f5d0747bb827a8",
+    "changedIn": "ADR 0372",
+    "reason": "评测里要发的信直接调了 mail_send 或做成“帮我写回信”；改成先告诉用户，再给写好全文、带 action 的选项"
   },
   "tools.open-nested-subthread": {
     "sha256": "4f741041dcd374fd08cfa615f116d643aab3963743001405503ec7b98fbcf4d2",
