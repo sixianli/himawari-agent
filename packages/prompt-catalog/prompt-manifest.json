@@ -9,6 +9,11 @@
     "changedIn": "ADR 0299",
     "reason": "等主人回答的卡片不再卡住对话，新一轮要知道哪些卡片还在等，免得重复去做"
   },
+  "authorization.outside-effect-question": {
+    "sha256": "b8a982046c6f9d1b5c5671e8beb206df8f5542986552768d6571d8aa72108b9d",
+    "changedIn": "ADR 0285 决定 7",
+    "reason": "花钱、发给别人、注册账号、删改网站上东西的一步，用户明说过也要先问；光看“是不是用户要的”分不出这类步骤，所以单独问一题"
+  },
   "authorization.owner-intent-question": {
     "sha256": "7f356095c7b12bf871dc4d55d6e1ed5674dc2a0418c5725d6954d88ccdb2c368",
     "changedIn": "提示词改版 PR④",
@@ -1645,9 +1650,9 @@
     "reason": "W-15：去掉行话，说清什么时候调用、inputRef 只能选列出的取值；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线"
   },
   "tools.browser": {
-    "sha256": "9f6d51e9af62feaf8c7fbd8f34ab8c2a37d71f47659251f2b95b0279e5bde1ca",
-    "changedIn": "ADR 0350",
-    "reason": "公开浏览器改成按后果问：用户明说的输入和点按钮直接做，能打开所有公网网站；碰到人机验证直接请用户接手"
+    "sha256": "6f872e189fc29c0ce03e3462af8a94d8dc45f10426f1b2a1313a5732b6d75ecf",
+    "changedIn": "ADR 0285 决定 7",
+    "reason": "下单、发消息、提交表单、删东西这样的一步每次都请用户同意，最后付款、接受条款、注册账号交给用户自己做，和 ChatGPT、Claude、Gemini 的浏览器代理一致"
   },
   "tools.browser.action": {
     "sha256": "af22b5236b6f8cad5633aa44d7218697673cc2a89d090967eb75c297d8cff50e",
