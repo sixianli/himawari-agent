@@ -66,6 +66,7 @@ export * from "./paired-devices.js";
 export * from "./pending-authorizations.js";
 export * from "./perception.js";
 export * from "./persistence.js";
+export * from "./phone-call.js";
 export * from "./proactive-checks.js";
 export * from "./proactive-sources.js";
 export * from "./projects.js";
