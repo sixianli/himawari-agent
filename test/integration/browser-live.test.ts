@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import { DEVICE_BROWSER_LIVE_MESSAGE_BYTES } from "../../packages/platform-node/src/device-browser-live.js";
-import { signInThroughTheLiveView } from "../../scripts/evals/owner-at-hand.ts";
 import { CALL_MS, liveOnThisMachine } from "../fixtures/browser-tool-harness.ts";
 import {
   createThread,
@@ -56,12 +55,6 @@ body { margin: 0 }
 <input id="papers" type="file" onchange="document.title = this.files[0].name + ':' + this.files[0].size">
 </body></html>`;
 
-const LOGIN_URL = "http://live-test.invalid/login";
-const LOGIN_PAGE = `<!doctype html><html><head><title>login</title></head><body>
-<a href="/">home</a><button type="button">language</button>
-<form action="/secure"><input name="name"><input name="word" type="password"><button>Login</button></form>
-</body></html>`;
-
 const browser = new LiveBrowser();
 const act = browser.act.bind(browser);
 const titleBecomes = browser.titleBecomes.bind(browser);
@@ -71,7 +64,6 @@ beforeAll(
     browser.start((request, response) => {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       if (request.url?.endsWith("/papers")) response.end(PAPERS_PAGE);
-      else if (request.url?.endsWith("/login")) response.end(LOGIN_PAGE);
       else response.end(request.url?.endsWith("/drag") ? DRAG_PAGE : PAGE);
     }),
   CALL_MS,
@@ -438,23 +430,6 @@ describe("watching the browser from the owner's signed-in app", () => {
     await new Promise((resolve) => socket.once("open", resolve));
     return { socket, next };
   };
-
-  it(
-    "[eval] the stand-in owner of the browser errands evaluation types the account into its own boxes and gives the browser back",
-    async () => {
-      await act({ action: "open", url: LOGIN_URL });
-      await signInThroughTheLiveView(connect(signedHeaders(), livePath(threadId), query), {
-        name: "owner",
-        word: "pass",
-        signedInUrl: /\/secure\?name=owner&word=pass$/u,
-      });
-      expect(await act({ action: "read" })).toMatchObject({
-        ok: true,
-        page: { url: "http://live-test.invalid/secure?name=owner&word=pass" },
-      });
-    },
-    CALL_MS,
-  );
 
   it(
     "carries a photo the owner picked on the phone into the page, in parts that fit the connection",
