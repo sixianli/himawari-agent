@@ -1671,8 +1671,22 @@ describe("每人一台电脑的配置", () => {
     ).toEqual({ socketPath: "/run/himawari-computers/computers.sock" });
   });
 
+  it("读出项目电脑转发模型请求的 socket 路径", () => {
+    const userComputers = {
+      socketPath: "/run/himawari-computers/computers.sock",
+      projectModelSocketPath: "/run/himawari/project-models.sock",
+    };
+    expect(
+      parseProductConfiguration(withComputers(userComputers), AT).runPolicy?.userComputers,
+    ).toEqual(userComputers);
+  });
+
   it.each([
     ["相对路径", { socketPath: "computers.sock" }],
+    [
+      "模型转发是相对路径",
+      { socketPath: "/run/computers.sock", projectModelSocketPath: "models.sock" },
+    ],
     ["多出字段", { socketPath: "/run/computers.sock", host: "x" }],
     ["缺 socket", {}],
   ])("拒绝：%s", (_name, value) => {
