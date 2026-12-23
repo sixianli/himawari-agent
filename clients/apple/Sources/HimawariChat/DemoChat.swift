@@ -1067,24 +1067,53 @@ public extension DemoChatFixtures {
         store.streaming[osakaThreadId] = nil
     }
 
-    struct Round {
-        let photo: Bool
-        let renamed: Bool
-        let characters: Int
-        let interval: Duration
-        let layoutTakes: Duration
-        let head: Int
-        let secondItem: Bool
+    enum AnsweringRecord {
+        case beforeText(Int)
+        case afterText(Int)
+        case never
     }
 
+    struct Round {
+        var photo = true
+        var renamed = true
+        var characters = 8
+        var interval: Duration = .milliseconds(40)
+        var layoutTakes: Duration = .zero
+        var head = 0
+        var secondItem = false
+        var long = false
+        var answering = AnsweringRecord.beforeText(30)
+    }
+
+    static let roundAnswer = """
+    这是 ESP32-S3 开发板的商品详情页，页面写的是「试用前必看」，价格 ¥30.8（免拼购买）或 ¥32（单独购买）。板子带两个 Type-C 口，上面的模块是 ESP32-S3-N16R8，也就是 16MB Flash 加 8MB PSRAM。
+
+    **两个 USB 口分别干什么**
+
+    - **USB-OTG 口**：直连芯片自带的原生 USB（D+/D-）。
+    - 可以把芯片模拟成键盘、鼠标、U 盘。
+    - 可以当 USB 主机，接 U 盘、键鼠。
+    - 可以用 USB-OTG 方式下载程序。
+    - 页面写明：**要短接板上的 OTG 焊盘才能用**。
+    - 要从板子对外输出 5V，还得短接 IN-OUT 焊盘。
+    - **USB-ISP 口**：板上有 CH340 串口芯片。用来烧录程序、串口收发和打印调试信息，平时写代码接这个口就行。
+
+    **买之前要留意**
+
+    - 两个口别同时接两台电脑供电。
+    - 想拿它当蓝牙鼠标，用 USB-ISP 口供电和烧录就够了，不用短接焊盘。
+    """
+
     static let roundKinds: [Round] = [
-        Round(photo: true, renamed: true, characters: 4, interval: .milliseconds(16), layoutTakes: .zero, head: 0, secondItem: false),
-        Round(photo: true, renamed: true, characters: 4, interval: .milliseconds(16), layoutTakes: .milliseconds(64), head: 0, secondItem: false),
-        Round(photo: false, renamed: true, characters: 120, interval: .milliseconds(400), layoutTakes: .zero, head: 0, secondItem: false),
-        Round(photo: true, renamed: false, characters: 2, interval: .milliseconds(8), layoutTakes: .zero, head: 0, secondItem: false),
-        Round(photo: true, renamed: true, characters: 4, interval: .milliseconds(16), layoutTakes: .milliseconds(30), head: 700, secondItem: false),
-        Round(photo: true, renamed: true, characters: 6, interval: .milliseconds(24), layoutTakes: .zero, head: 0, secondItem: true),
-        Round(photo: false, renamed: false, characters: 12, interval: .milliseconds(50), layoutTakes: .milliseconds(20), head: 0, secondItem: true),
+        Round(),
+        Round(answering: .afterText(80)),
+        Round(photo: false, characters: 4, interval: .milliseconds(16), answering: .beforeText(0)),
+        Round(answering: .afterText(400)),
+        Round(layoutTakes: .milliseconds(64), long: true),
+        Round(renamed: false, characters: 60, interval: .milliseconds(300), answering: .afterText(10)),
+        Round(characters: 6, interval: .milliseconds(24), secondItem: true, answering: .afterText(200)),
+        Round(head: 300, answering: .beforeText(100)),
+        Round(characters: 4, interval: .milliseconds(16), long: true, answering: .never),
     ]
 
     @MainActor
@@ -1104,11 +1133,11 @@ public extension DemoChatFixtures {
     private static func round(_ store: ChatStore, number: Int, kind: Round) async {
         #if os(iOS)
         AnswerLayoutBench.streamingLayoutTakes = kind.layoutTakes
-        RowHeightWatch.shared.note("ROUND \(number) photo=\(kind.photo) renamed=\(kind.renamed) chars=\(kind.characters) head=\(kind.head) second=\(kind.secondItem)")
+        RowHeightWatch.shared.note("ROUND \(number) photo=\(kind.photo) renamed=\(kind.renamed) chars=\(kind.characters) head=\(kind.head) second=\(kind.secondItem) answering=\(kind.answering)")
         #endif
         func pause(_ milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)) }
         let photo = MessageAttachment(name: "IMG_\(number).jpg", ref: "round-photo-\(number % photoIcons.count)", bytes: 2_400_000, kind: .image)
-        let said = MessageAttachments.compose(text: "第 \(number) 轮：这是什么？两个口分别干什么用", attachments: kind.photo ? [photo] : [], places: [])
+        let said = MessageAttachments.compose(text: kind.photo ? "" : "第 \(number) 轮：这是什么？两个口分别干什么用", attachments: kind.photo ? [photo] : [], places: [])
         let own = "round-own-\(number)"
         let listed = kind.renamed ? "round-listed-\(number)" : own
         let outgoing = OutgoingMessage(messageId: own, threadId: osakaThreadId, expectedRevision: 1, text: said, createdAt: Date())
@@ -1136,6 +1165,20 @@ public extension DemoChatFixtures {
         store.executions[runId]?.append(ExecutionRecord(id: "\(runId)-think-done", sequence: 2, itemId: "think", kind: .tool, phase: .completed, name: "look", occurredAt: Date(), activity: "", activityIcon: ""))
         await pause(200)
         var reply = StreamingReply(runId: runId)
+        let started = ExecutionRecord(id: "\(runId)-text", sequence: 20, itemId: "text", kind: .status, phase: .updated, name: "runtime.text.started", occurredAt: Date())
+        var late: Task<Void, Never>?
+        switch kind.answering {
+        case let .beforeText(milliseconds):
+            store.executions[runId]?.append(started)
+            await pause(milliseconds)
+        case let .afterText(milliseconds):
+            late = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(milliseconds))
+                store.executions[runId]?.append(started)
+            }
+        case .never:
+            break
+        }
         func write(_ text: String, item: String, head: Int) async {
             let piece = Array(text)
             var from = 0
@@ -1150,12 +1193,13 @@ public extension DemoChatFixtures {
         }
         if kind.secondItem {
             await write("我先看一下这张图里的板子，再查它的说明。", item: "first", head: 0)
-            store.executions[runId]?.append(ExecutionRecord(id: "\(runId)-search", sequence: 3, itemId: "search", kind: .tool, phase: .started, name: "search", occurredAt: Date(), activity: "搜 ESP32-S3", activityIcon: "cloud"))
+            store.executions[runId]?.append(ExecutionRecord(id: "\(runId)-search", sequence: 21, itemId: "search", kind: .tool, phase: .started, name: "search", occurredAt: Date(), activity: "搜 ESP32-S3", activityIcon: "cloud"))
             await pause(900)
-            store.executions[runId]?.append(ExecutionRecord(id: "\(runId)-search-done", sequence: 4, itemId: "search", kind: .tool, phase: .completed, name: "search", occurredAt: Date(), activity: "", activityIcon: ""))
+            store.executions[runId]?.append(ExecutionRecord(id: "\(runId)-search-done", sequence: 22, itemId: "search", kind: .tool, phase: .completed, name: "search", occurredAt: Date(), activity: "", activityIcon: ""))
         }
-        await write(tokenAnswer, item: "answer", head: kind.head)
+        await write(kind.long ? tokenAnswer : roundAnswer, item: "answer", head: kind.head)
         await texts.value
+        await late?.value
         guard let current = store.details[osakaThreadId] else { return }
         let whole = reply.text
         let agent: ThreadMessage = decode(message("round-answer-\(number)", sequence + 1, role: "agent", runId: runId, at: Date()))
