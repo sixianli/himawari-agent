@@ -1,0 +1,91 @@
+name: Disk wait probe
+on:
+  push:
+    branches: ['claude/disk-wait-probe-*']
+permissions:
+  contents: read
+jobs:
+  static:
+    name: static
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CI_NODE: 22.22.3
+      CI_MATRIX: default
+      CI_BASE: 
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci-output/browsers
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 算出本周的缓存周号
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - name: 取 main 存的工具下载缓存
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/himawari-ci/downloads
+          key: ci-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/toolchain-lock.json') }}-${{ steps.week.outputs.week }}
+          restore-keys: ci-tools-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: 取 main 存的依赖和浏览器下载缓存
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.cache/himawari-ci/npm
+            ~/.cache/himawari-ci/native
+            .ci-output/browsers
+          key: ci-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'ci/toolchain-lock.json', 'scripts/ci/install-dependencies.mjs') }}-${{ steps.week.outputs.week }}
+          restore-keys: ci-deps-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: 取 main 存的 Ubuntu 软件包
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/himawari-ci/apt
+          key: ci-apt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/prepare-hosted.sh', 'scripts/ci/saved-packages.sh') }}-${{ steps.week.outputs.week }}
+          restore-keys: ci-apt-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: 安装并核验固定工具
+        run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node "$CI_NODE"
+      - name: 隔离安装依赖及 SQLite 探针
+        run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation --cache runner
+      - name: 准备 GitHub 托管机器上的沙箱和浏览器依赖
+        run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node" "$HOME/.cache/himawari-ci/apt"
+      - name: 量从头升级数据库在硬盘上和内存盘上各要多久
+        run: |
+          export PATH="$PWD/.ci-output/tools/bin:$PATH"
+          df -h / /dev/shm /home/runner/work | cat
+          mount | grep -E "shm| / " | cat
+          cat > packages/persistence-sqlite/test/zz-time.contract.test.ts <<'T'
+          import { mkdtempSync } from "node:fs";
+          import path from "node:path";
+          import { it } from "vitest";
+          import { applyMigrations, loadBundledMigrations, openQualifiedDatabase } from "../src/index.ts";
+          for (const base of process.env.PROBE_ORDER.split(","))
+            it(`time ${base}`, async () => {
+              const migrations = await loadBundledMigrations();
+              const directory = mkdtempSync(path.join(base, "mig-"));
+              const database = openQualifiedDatabase(path.join(directory, "a.sqlite"));
+              const cpu = process.cpuUsage();
+              const started = performance.now();
+              applyMigrations(database, migrations);
+              const used = process.cpuUsage(cpu);
+              process.stderr.write(`PROBE ${process.env.PROBE_LOAD} ${base} ${(performance.now() - started).toFixed(0)}ms cpu=${((used.user + used.system) / 1000).toFixed(0)}ms\n`);
+              database.close();
+            }, 120000);
+          T
+          once() { npx vitest run --config vitest.workspace.ts --project contracts packages/persistence-sqlite/test/zz-time.contract.test.ts 2>&1 | grep -E "PROBE|Error" || true; }
+          export PROBE_LOAD=idle
+          PROBE_ORDER=/tmp,/dev/shm,/tmp once
+          PROBE_ORDER=/dev/shm,/tmp,/dev/shm once
+          for i in 1 2 3 4 5 6; do timeout 60 node -e 'for(;;);' & done
+          export PROBE_LOAD=busy-cpu
+          PROBE_ORDER=/tmp,/dev/shm,/tmp once
+          PROBE_ORDER=/dev/shm,/tmp,/dev/shm once
+          wait
+          for i in 1 2 3; do (timeout 60 node -e 'const fs=require("fs");const p="/tmp/w"+process.pid;const b=Buffer.alloc(4096);const f=fs.openSync(p,"w");for(;;){fs.writeSync(f,b);fs.fsyncSync(f)}' || true) & done
+          export PROBE_LOAD=busy-disk
+          PROBE_ORDER=/tmp,/dev/shm,/tmp once
+          PROBE_ORDER=/dev/shm,/tmp,/dev/shm once
+          wait
