@@ -661,6 +661,7 @@ const CARD_REFUSALS = Object.freeze({
 } as const);
 
 interface PendingSignIn {
+  readonly task: string;
   readonly runId: string;
   readonly toolCallId: string;
   readonly fields: Partial<Record<VaultFieldName, string>>;
@@ -1444,23 +1445,22 @@ export class ProductionBrowserTools {
     if (spot !== undefined && (typeof spot !== "string" || !REF.test(spot))) throw invalid("ref");
     if (sites.length === 0)
       throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
-    const key = taskOf(invocation);
-    const earlier = this.#signIns.get(key);
+    const { runId } = invocation;
+    const earlier = this.#signIns.get(runId);
     const resumed =
       earlier &&
-      earlier.runId === invocation.runId &&
       earlier.toolCallId === invocation.toolCallId &&
-      Date.parse(earlier.deadlineAt) > this.#options.now()
+      (earlier.state === "filled" || Date.parse(earlier.deadlineAt) > this.#options.now())
         ? earlier
         : null;
     const signIn =
       invocation.arguments["fields"] === undefined
         ? null
         : (resumed ?? (await this.#prepareSignIn(invocation, sites)));
-    if (signIn) this.#signIns.set(key, signIn);
-    else if (earlier) this.#signIns.delete(key);
+    this.#signIns.delete(runId);
+    if (signIn) this.#signIns.set(runId, signIn);
     return this.#awaitHandOver(invocation, target, reason.trim(), spot, signIn, hooks, () => {
-      if (signIn && this.#signIns.get(key) === signIn) this.#signIns.delete(key);
+      if (signIn && this.#signIns.get(runId) === signIn) this.#signIns.delete(runId);
     });
   }
 
@@ -1565,6 +1565,7 @@ export class ProductionBrowserTools {
     const origin = vaultOrigin(checked.origin);
     if (!origin || !checked.pageVersion) throw vaultRefused("VAULT_PAGE_NOT_HTTPS");
     return {
+      task: taskOf(invocation),
       runId: invocation.runId,
       toolCallId: invocation.toolCallId,
       fields,
@@ -1577,14 +1578,21 @@ export class ProductionBrowserTools {
     };
   }
 
+  #waitingSignIn(task: string): PendingSignIn | undefined {
+    return [...this.#signIns.values()].findLast(
+      (signIn) =>
+        signIn.task === task &&
+        signIn.state === "waiting" &&
+        Date.parse(signIn.deadlineAt) > this.#options.now(),
+    );
+  }
+
   async signInFromApp(
     threadId: string,
     values: Readonly<Record<string, unknown>>,
   ): Promise<BrowserAppSignInResult> {
-    const pending = this.#signIns.get(threadId);
-    if (pending && Date.parse(pending.deadlineAt) <= this.#options.now())
-      this.#signIns.delete(threadId);
-    if (!pending || pending.state !== "waiting" || !this.#signIns.has(threadId))
+    const pending = this.#waitingSignIn(threadId);
+    if (!pending)
       throw new BrowserToolError(
         "BROWSER_SIGN_IN_NOT_PENDING",
         TOOL_RESULT_BROWSER_UNAVAILABLE.text,
@@ -2005,6 +2013,7 @@ export class ProductionBrowserTools {
   settled(runId: string, status: "completed" | "failed" | "cancelled"): void {
     this.#cards.settled(runId);
     this.#tabs.settled(runId);
+    this.#signIns.delete(runId);
     if (!this.#macRuns.delete(runId)) return;
     this.#options.macChrome?.release(runId, status === "completed");
   }

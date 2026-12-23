@@ -1220,6 +1220,25 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     ).not.toContain(host);
   }, 240_000);
 
+  it("[I-261223-xkg9] the owner's typed login still counts for its own job when another job waiting for the owner ends in between", async () => {
+    const other = `${HAND_OVER_REQUEST} 另一件`;
+    await device.send(threadId, other);
+    const otherRun = await runOf(other, (status) => status === "awaiting_approval");
+    const otherCard = await pendingFor(otherRun.run.runId);
+    const text = `${APP_SIGN_IN_REQUEST} 两件同时`;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    const card = await handOverCardAfterSites(waiting.run.runId);
+    const login = (await control<{ username: string; password: string }>("GET", "/app-sign-in"))
+      .body;
+    expect((await device.post("browser/sign-in", { threadId, values: login })).status).toBe(200);
+    await device.approve(otherCard, "denied");
+    await runOf(other, (status) => status === "completed");
+    await device.approve(card);
+    const done = await runOf(text, (status) => status === "completed");
+    expect(answerOf(done).text).toContain(`${SIGNED_IN_FROM_APP}${APP_SIGN_IN_SITE}/secure`);
+  }, 240_000);
+
   it("runs a background inbox round whose words never reach the main conversation", async () => {
     const marker = `后台记号 ${randomUUID().slice(0, 6)}`;
     const streamed: string[] = [];
