@@ -416,9 +416,9 @@ export class SqliteDurableOperations {
   private readonly ownerRules: SqliteOwnerRuleOperations;
   private readonly inbox: SqliteInboxOperations;
   private readonly mainThreadReviews: SqliteMainThreadReviewOperations;
-  private readonly acceptance: SqliteAcceptanceOperations;
   private readonly projects: SqliteProjectOperations;
   private readonly subthreads: SqliteSubthreadOperations;
+  private readonly acceptance: SqliteAcceptanceOperations;
   private readonly correctionReview: SqliteCorrectionReviewOperations;
   private readonly memoryCaptureBacklog: SqliteMemoryCaptureBacklogOperations;
   private readonly memoryCheckup: SqliteMemoryCheckupOperations;
@@ -528,9 +528,9 @@ export class SqliteDurableOperations {
       fail,
       assertDiskHeadroom,
     );
-    this.acceptance = new SqliteAcceptanceOperations(database, fail, assertDiskHeadroom);
     this.projects = new SqliteProjectOperations(database, fail, assertDiskHeadroom);
     this.subthreads = new SqliteSubthreadOperations(database, fail, assertDiskHeadroom);
+    this.acceptance = new SqliteAcceptanceOperations(database, fail, assertDiskHeadroom);
     this.correctionReview = new SqliteCorrectionReviewOperations(
       database,
       fail,
