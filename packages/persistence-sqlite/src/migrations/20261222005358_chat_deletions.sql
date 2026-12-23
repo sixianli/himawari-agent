@@ -121,10 +121,12 @@ WHEN NOT (
       )
     )
     OR (OLD.state = 'asked' AND NEW.state = 'started' AND OLD.hold_until IS NULL
-      AND NEW.detail IS OLD.detail AND NEW.title IS OLD.title AND NEW.preview IS OLD.preview)
+      AND NEW.detail IS OLD.detail AND NEW.title IS OLD.title AND NEW.preview IS OLD.preview
+      AND NEW.reason IS OLD.reason)
     OR (
       OLD.state = 'started'
       AND NEW.detail IS OLD.detail AND NEW.title IS OLD.title AND NEW.preview IS OLD.preview
+      AND NEW.reason IS OLD.reason
       AND NEW.state IN ('done', 'not_done', 'unknown')
       AND NEW.basis IS OLD.basis
       AND NEW.basis_ref IS OLD.basis_ref

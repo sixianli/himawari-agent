@@ -50,6 +50,17 @@ describe("[ADR-0375] every table says what happens to it when a round is deleted
     ]);
   });
 
+  it("stops a new column in a table whose rows stay but lose their words", () => {
+    database.exec("ALTER TABLE inbox_events ADD COLUMN opening_words TEXT");
+    try {
+      expect(chatContentRegistryProblems(database, CHAT_CONTENT_REGISTRY)).toEqual([
+        "inbox_events: opening_words is neither cleared nor listed as staying",
+      ]);
+    } finally {
+      database.exec("ALTER TABLE inbox_events DROP COLUMN opening_words");
+    }
+  });
+
   it("stops an entry that relies on a cascade the schema does not have", () => {
     const wrong: Record<string, ChatContentHandling> = {
       ...CHAT_CONTENT_REGISTRY,

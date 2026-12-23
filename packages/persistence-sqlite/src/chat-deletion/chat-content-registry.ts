@@ -12,6 +12,7 @@ export type ChatContentHandling =
       readonly handling: "cleared";
       readonly found: readonly RoundColumn[];
       readonly columns: Readonly<Record<string, "null" | "blank-payload" | "deleted-label">>;
+      readonly stays: readonly string[];
     }
   | { readonly handling: "dropped"; readonly payloads: readonly string[] }
   | { readonly handling: "rebuilt"; readonly from: "messages" | "memories" }
@@ -45,6 +46,7 @@ const all = (tables: string, handling: ChatContentHandling) =>
       .split(/\s+/u)
       .map((table) => [table, handling]),
   );
+const columns = (names: string): readonly string[] => names.trim().split(/\s+/u);
 const kept = (because: KeptReason, tables: string) => all(tables, { handling: "kept", because });
 
 export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>> = Object.freeze({
@@ -98,12 +100,25 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     handling: "cleared",
     found: [run("id")],
     columns: { payload_ref: "blank-payload" },
+    stays: columns(
+      `id owner_id agent_id thread_id idempotency_key source_type source_id source_proof_ref occurred_at`,
+    ),
   },
-  inbox_events: { handling: "cleared", found: [run()], columns: { summary_ref: "null" } },
+  inbox_events: {
+    handling: "cleared",
+    found: [run()],
+    columns: { summary_ref: "null" },
+    stays: columns(
+      `id owner_id agent_id source_kind source_ref source_version external_content from_owner priority thread_id status outcome reason_code run_id attempts created_at updated_at subthread_id failures not_before`,
+    ),
+  },
   action_ledger: {
     handling: "cleared",
     found: [run()],
-    columns: { detail: "deleted-label", title: "null", preview: "null" },
+    columns: { detail: "deleted-label", title: "null", preview: "null", reason: "null" },
+    stays: columns(
+      `id owner_id agent_id run_id tool_call_id step thread_id tool capability_ref undo state basis basis_ref error_code created_at started_at settled_at hold_until undo_of`,
+    ),
   },
   cache_keepalive_states: { handling: "dropped", payloads: ["payload_ref"] },
   ...all("conversation_turns conversation_turn_terms memory_episodes memory_episode_terms", {
