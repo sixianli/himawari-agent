@@ -433,6 +433,21 @@ public enum DemoChatFixtures {
         store.executions[handOverRunId] = [handOverStep(waiting: waiting)]
     }
 
+    public static let opensSiteRunId = "run:own:demo-opens-site"
+
+    public static func opensSite(waiting: Bool = true) -> DemoChatState {
+        let start = todayAt(14, 20)
+        var state = osaka(
+            messages: [message("m1", 1, role: "owner", runId: opensSiteRunId, at: start)],
+            runs: [(opensSiteRunId, waiting ? "awaiting_approval" : "running")],
+            texts: ["text:m1": "用我的 Chrome 看一下 JAL 的里程"]
+        )
+        state.executions[opensSiteRunId] = [
+            ExecutionRecord(id: "s1", sequence: 1, itemId: "open-site", kind: .tool, phase: waiting ? .waiting : .started, name: ProcessLine.browserToolName, occurredAt: start.addingTimeInterval(4), activity: "用浏览器打开 jal.co.jp", activityIcon: "world-search", input: #"{"action":"open","browser":"owner"}"#),
+        ]
+        return state
+    }
+
     public static let browsingRunId = "run:own:demo-browsing"
 
     public static func beforeTheBrowserStarts() -> DemoChatState {

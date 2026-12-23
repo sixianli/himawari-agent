@@ -130,11 +130,12 @@
         "next-18-chat-attachments-4",
         "next-18-chat-attachments-10"
       ],
-      "checks": "带 2、4、10 个附件（含一个位置、一个文件）的消息，每个方块左右都在屏幕里、整组不比气泡宽（屏宽 78%）、方块一样大且是正方形；点第 2 个全屏打开，标题“2 / 4”，左滑两次到“4 / 4”，文件页点“打开”看到文件内容，点“好”关掉；不带附件的聊天没有方块",
+      "checks": "带 2、4、10 个附件（含一个位置、一个文件）的消息，每个方块左右都在屏幕里、整组不比气泡宽（屏宽 78%）、方块一样大且是正方形；系统字号调到最大时，位置和文件各占一整行、字能换行，照片不变；点第 2 个全屏打开，标题“2 / 4”，左滑两次到“4 / 4”，文件页点“打开”看到文件内容，点“好”关掉；不带附件的聊天没有方块",
       "tests": [
         "HimawariUITests/ChatAttachmentsTests/testTwoAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
         "HimawariUITests/ChatAttachmentsTests/testFourAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
         "HimawariUITests/ChatAttachmentsTests/testTenAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
+        "HimawariUITests/ChatAttachmentsTests/testAtTheLargestTextSizeThePlaceAndTheFileEachTakeAWholeRowSoTheirWordsFit",
         "HimawariUITests/ChatAttachmentsTests/testTappingTheSecondTileOpensEveryAttachmentFullScreenSwipingReachesTheLastAndTheFileOpens",
         "HimawariUITests/ChatAttachmentsTests/testAMessageWithoutAttachmentsShowsNoTiles"
       ]
@@ -716,18 +717,22 @@
       "uncovered": "要真麦克风录声纹和收听，演示场景里的按钮不做事，等端到端测试接上真服务器后补"
     },
     {
-      "feature": "分享给 Himawari：发送面板、选太多、语言跟 App、入口开关",
+      "feature": "分享给 Himawari：发送面板、选太多、语言跟 App、上次说过的、入口开关",
       "scenes": [
         "19-senses-6-share-sheet",
         "19-senses-6b-share-too-many",
         "19-senses-6g-share-app-language",
+        "19-senses-6h-share-said-before",
+        "19-senses-6i-share-first-time-on-a-site",
         "19-senses-share-entry"
       ],
-      "checks": "发送面板显示截图、键盘自己弹出、不写字也能点发送、没有“只当资料看”说明；选的比服务器允许的多时说清上限和选了几个、发送钮不能点；面板文字跟 App 存下的语言走；“让别的 App 能交给 Himawari”开关能关能开（演示里点发送不会真发出去，真发送由端到端测试 testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot 覆盖）",
+      "checks": "发送面板显示截图、键盘自己弹出、不写字也能点发送、没有“只当资料看”说明；选的比服务器允许的多时说清上限和选了几个、发送钮不能点；面板文字跟 App 存下的语言走；在这个网站说过的话按新到旧排出来，点一下填进输入框、那一排收起，第一次分享的网站不出现这一排；“让别的 App 能交给 Himawari”开关能关能开（演示里点发送不会真发出去，真发送由端到端测试 testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot 覆盖）",
       "tests": [
         "HimawariUITests/ShareToHimawariTests/testTheShareSheetShowsThePictureOpensTheKeyboardAndCanSendWithoutWords",
         "HimawariUITests/ShareToHimawariTests/testMoreItemsThanTheServerAllowsSaysHowManyAndCannotBeSent",
         "HimawariUITests/ShareToHimawariTests/testTheSheetSpeaksTheLanguageTheAppUsesNotTheSystemOne",
+        "HimawariUITests/ShareToHimawariTests/testWhatYouSaidOnThisSiteBeforeFillsTheFieldWithOneTapAndThenGetsOutOfTheWay",
+        "HimawariUITests/ShareToHimawariTests/testTheFirstShareFromASiteOffersNoPhrases",
         "HimawariUITests/ShareToHimawariTests/testTheShareSwitchTurnsOffAndBackOn"
       ]
     },

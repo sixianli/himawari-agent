@@ -82,13 +82,6 @@
     "agentId": "agent:first-production",
     "hostId": "S0_DB:identity.hostId"
   },
-  "maintenance": {
-    "expectedInitialSchema": "S0_DB:schema.current",
-    "expectedMinimumWriter": "S0_DB:schema.minimumWriter",
-    "targetSchema": __PKT_TARGET_SCHEMA__,
-    "recoveryMethod": "stopped-raw-copy-v1",
-    "recovery__PKT_CURRENT_SCHEMA__Id": "__PKT_LABEL__-__PKT_DATE_COMPACT__-raw-schema__PKT_CURRENT_SCHEMA__"
-  },
   "service": {
     "unit": "himawari-prod.service",
     "unitFragmentPath": "/etc/systemd/system/himawari-prod.service",
@@ -112,7 +105,6 @@
     "packageRef": "",
     "freezeManifestSha256": "",
     "executor": "Claude",
-    "databaseFallbackExecutor": "user",
     "finalPaidAcceptanceExecutor": "user"
   },
   "authority": {
