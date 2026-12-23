@@ -25,6 +25,7 @@ import {
   suspectsFor,
 } from "../../scripts/ci/main-iphone.mjs";
 import { roundClaim } from "../../scripts/ci/main-iphone-claim.mjs";
+import { createProbe } from "../../scripts/ci/main-iphone-locate.mjs";
 import {
   commitIn,
   liveActions,
@@ -440,6 +441,83 @@ describe("红的原因已经有人查清时", () => {
     const unclaimed = concludeRound({ plan, parts, claim: "" });
     expect(unclaimed.broken).toMatchObject([{ why: "not-located" }]);
     expect(summary(unclaimed)).toContain("这次没定位出来");
+  });
+});
+
+describe("在一台机器上接连重测几个旧版本", () => {
+  const probeWith = (over = {}) => {
+    const { directory, git, merge } = repository();
+    const work = scratch();
+    const before = git("rev-parse", "HEAD");
+    const after = merge(5, { "clients/apple/App/Page.swift": "let title = 5\n" });
+    const steps = [];
+    const probe = createProbe({
+      root: directory,
+      work,
+      simulator: "UDID",
+      log: () => {},
+      run: (command, args) => {
+        steps.push([path.basename(command), ...args.filter((arg) => arg === "UDID")].join(" "));
+        return over.run?.(command) ?? true;
+      },
+      suite: async ({ units }) => {
+        steps.push("tests");
+        return units.map((unit) => ({ unit, state: "passed" }));
+      },
+    });
+    return { probe, steps, before, after };
+  };
+  const scroll = "scroll";
+
+  it("第二次起，每次开测前先把模拟器清空：不清空的话 App 还登录着上一个测试服务器，24 条全被误判成红（运行 51162977607）", async () => {
+    const { probe, steps, before, after } = probeWith();
+    await probe(before, [scroll]);
+    expect(steps).toEqual(["suite-build.sh", "tests"]);
+    await probe(after, [scroll]);
+    await probe(after, [scroll]);
+    expect(steps.slice(2)).toEqual([
+      "suite-build.sh",
+      "empty-simulator.sh UDID",
+      "tests",
+      "empty-simulator.sh UDID",
+      "tests",
+    ]);
+  });
+
+  it("清空没做成就当机器坏了，不拿脏的模拟器接着测", async () => {
+    const { probe, before, after, steps } = probeWith({
+      run: (command) => !command.endsWith("empty-simulator.sh"),
+    });
+    await probe(before, [scroll]);
+    await expect(probe(after, [scroll])).rejects.toThrow("MAIN_IPHONE_PROBE_SIMULATOR");
+    expect(steps.filter((step) => step === "tests")).toHaveLength(1);
+  });
+
+  it("empty-simulator.sh 关机、抹掉、重新开机，再等到和第一台一样的状态", () => {
+    const bin = scratch();
+    const log = path.join(bin, "log");
+    writeFileSync(path.join(bin, "xcrun"), `#!/usr/bin/env bash\necho "$*" >>"${log}"\n`, {
+      mode: 0o755,
+    });
+    const said = execFileSync(
+      path.join(root, "clients/apple/scripts/empty-simulator.sh"),
+      ["UDID"],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GITHUB_ACTIONS: "",
+          PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+        },
+      },
+    );
+    expect(said).toContain("IOS_SIMULATOR_EMPTIED UDID");
+    expect(readFileSync(log, "utf8").trim().split("\n")).toEqual([
+      "simctl shutdown UDID",
+      "simctl erase UDID",
+      "simctl boot UDID",
+      "simctl bootstatus UDID -b",
+    ]);
   });
 });
 
