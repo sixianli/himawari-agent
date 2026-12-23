@@ -37,7 +37,7 @@ enum DeveloperNearest {
         var best: (index: Int, distance: CGFloat)?
         for (index, candidate) in places.enumerated() {
             guard let candidate else { continue }
-            let distance = hypot(candidate.x - place.x, candidate.y - place.y)
+            let distance: CGFloat = hypot(candidate.x - place.x, candidate.y - place.y)
             if distance <= reach, distance < best?.distance ?? .infinity { best = (index, distance) }
         }
         return best?.index

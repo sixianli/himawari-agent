@@ -198,19 +198,42 @@ struct DeveloperColumnsView: View {
         }
     }
 
-    private var chart: some View {
+    private var slots: [String] { columns.columns.indices.map(String.init) }
+    private var labelledSlots: [String] { columns.columns.indices.filter { columns.columns[$0].label != nil }.map(String.init) }
+    private var labels: [String] { columns.columns.compactMap(\.label) }
+    private var top: Double { columns.maximum > 0 ? columns.maximum : 1 }
+
+    @ChartContentBuilder
+    private func bars(_ column: DeveloperColumn, slot: String) -> some ChartContent {
+        ForEach(Array(column.segments.enumerated()), id: \.offset) { _, segment in
+            bar(segment, slot: slot, opacity: column.faded ? DeveloperLayout.faded : 1)
+        }
+    }
+
+    private func bar(_ segment: DeveloperColumnSegment, slot: String, opacity: Double) -> some ChartContent {
+        BarMark(x: .value("x", slot), y: .value("y", segment.value), width: .ratio(DeveloperLayout.columnWidth))
+            .foregroundStyle(DeveloperSwatch.color(segment.swatch))
+            .opacity(opacity)
+            .cornerRadius(DesignTokens.Size.barRadius)
+    }
+
+    @ViewBuilder
+    private func slotLabel(_ slot: String?) -> some View {
+        if let index = slot.flatMap(Int.init), columns.columns.indices.contains(index), let label = columns.columns[index].label {
+            Text(label)
+                .fontWeight(columns.columns[index].selected ? .semibold : .regular)
+                .foregroundStyle(columns.columns[index].selected ? Color.hmText : Color.hmMuted)
+        }
+    }
+
+    private var plot: some View {
         Chart {
             ForEach(Array(columns.columns.enumerated()), id: \.offset) { index, column in
-                ForEach(Array(column.segments.enumerated()), id: \.offset) { _, segment in
-                    BarMark(x: .value("x", String(index)), y: .value("y", segment.value), width: .ratio(DeveloperLayout.columnWidth))
-                        .foregroundStyle(DeveloperSwatch.color(segment.swatch))
-                        .opacity(column.faded ? DeveloperLayout.faded : 1)
-                        .cornerRadius(DesignTokens.Size.barRadius)
-                }
+                bars(column, slot: String(index))
             }
         }
-        .chartXScale(domain: columns.columns.indices.map(String.init))
-        .chartYScale(domain: 0...(columns.maximum > 0 ? columns.maximum : 1))
+        .chartXScale(domain: slots)
+        .chartYScale(domain: 0...top)
         .chartYAxis {
             AxisMarks(position: .leading, values: [0, columns.maximum]) { value in
                 AxisGridLine()
@@ -228,29 +251,29 @@ struct DeveloperColumnsView: View {
                     .gesture(SpatialTapGesture().onEnded { tap in choose(at: tap.location, proxy: proxy, box: box) })
             }
         }
-        .modifier(DeveloperChartHeight(height: DeveloperLayout.columnsChartHeight))
-        .modifier(DeveloperChartSpan(from: columns.columns.compactMap(\.label).first ?? "", to: columns.columns.compactMap(\.label).last ?? "") {
-            AxisMarks(values: columns.columns.indices.filter { columns.columns[$0].label != nil }.map(String.init)) { value in
-                AxisValueLabel {
-                    if let index = value.as(String.self).flatMap(Int.init), let label = columns.columns[index].label {
-                        Text(label)
-                            .fontWeight(columns.columns[index].selected ? .semibold : .regular)
-                            .foregroundStyle(columns.columns[index].selected ? Color.hmText : Color.hmMuted)
-                    }
+    }
+
+    private var chart: some View {
+        plot
+            .modifier(DeveloperChartHeight(height: DeveloperLayout.columnsChartHeight))
+            .modifier(DeveloperChartSpan(from: labels.first ?? "", to: labels.last ?? "") {
+                AxisMarks(values: labelledSlots) { value in
+                    AxisValueLabel { slotLabel(value.as(String.self)) }
                 }
-            }
-        })
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text([columns.title, columns.hint].compactMap { $0 }.joined(separator: "，")))
-        .accessibilityValue(Text(spokenIndex.map { columns.columns[$0].spoken } ?? ""))
-        .accessibilityAdjustableAction { direction in
-            guard let index = spokenIndex else { return }
-            let next = direction == .increment ? index + 1 : index - 1
-            guard columns.columns.indices.contains(next) else { return }
-            heard = next
-            if let open = columns.columns[next].open { choose(open) }
-        }
-        .accessibilityIdentifier("developer.columns")
+            })
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text([columns.title, columns.hint].compactMap { $0 }.joined(separator: "，")))
+            .accessibilityValue(Text(spokenIndex.map { columns.columns[$0].spoken } ?? ""))
+            .accessibilityAdjustableAction { step($0) }
+            .accessibilityIdentifier("developer.columns")
+    }
+
+    private func step(_ direction: AccessibilityAdjustmentDirection) {
+        guard let index = spokenIndex else { return }
+        let next = direction == .increment ? index + 1 : index - 1
+        guard columns.columns.indices.contains(next) else { return }
+        heard = next
+        if let open = columns.columns[next].open { choose(open) }
     }
 
     private func choose(at location: CGPoint, proxy: ChartProxy, box: GeometryProxy) {
@@ -334,7 +357,16 @@ struct DeveloperScatterView: View {
         }
     }
 
-    private var chart: some View {
+    private var span: ClosedRange<Date> {
+        Date(millis: scatter.from)...Date(millis: max(scatter.to, scatter.from + 1))
+    }
+
+    private func mark(_ point: DeveloperScatterPoint, picked: Bool) -> some ChartContent {
+        PointMark(x: .value("t", when(point)), y: .value("s", height(point)))
+            .symbol { dot(point, picked: picked) }
+    }
+
+    private var plot: some View {
         Chart {
             ForEach(Array(scatter.deploys.enumerated()), id: \.offset) { _, deploy in
                 RuleMark(x: .value("deploy", Date(millis: deploy))).foregroundStyle(Color.hmSeparator)
@@ -343,11 +375,10 @@ struct DeveloperScatterView: View {
                 .foregroundStyle(Color.hmMuted)
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
             ForEach(Array(scatter.points.enumerated()), id: \.offset) { index, point in
-                PointMark(x: .value("t", when(point)), y: .value("s", height(point)))
-                    .symbol { dot(point, picked: index == picked) }
+                mark(point, picked: index == picked)
             }
         }
-        .chartXScale(domain: Date(millis: scatter.from)...Date(millis: max(scatter.to, scatter.from + 1)))
+        .chartXScale(domain: span)
         .chartYScale(domain: Self.floor...top, type: .log)
         .chartYAxis {
             AxisMarks(position: .leading, values: Self.ticks) { value in
@@ -365,25 +396,32 @@ struct DeveloperScatterView: View {
                     .modifier(DeveloperChartPick { location in pick(location, proxy: proxy, box: box) })
             }
         }
-        .modifier(DeveloperChartHeight(height: DeveloperLayout.scatterChartHeight))
-        .modifier(DeveloperChartSpan(from: DeveloperFormat.stamp(scatter.from), to: DeveloperFormat.stamp(scatter.to)) {
-            AxisMarks(values: [Date(millis: scatter.from), Date(millis: scatter.to)]) { value in
-                AxisValueLabel(anchor: value.index == 0 ? .topLeading : .topTrailing) {
-                    if let date = value.as(Date.self) {
-                        Text(DeveloperFormat.stamp(Int64(date.timeIntervalSince1970 * 1000)))
+    }
+
+    private var chart: some View {
+        plot
+            .modifier(DeveloperChartHeight(height: DeveloperLayout.scatterChartHeight))
+            .modifier(DeveloperChartSpan(from: DeveloperFormat.stamp(scatter.from), to: DeveloperFormat.stamp(scatter.to)) {
+                AxisMarks(values: [Date(millis: scatter.from), Date(millis: scatter.to)]) { value in
+                    AxisValueLabel(anchor: value.index == 0 ? .topLeading : .topTrailing) {
+                        if let date = value.as(Date.self) {
+                            Text(DeveloperFormat.stamp(Int64(date.timeIntervalSince1970 * 1000)))
+                        }
                     }
                 }
-            }
-        })
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(M.developerScatterTitle))
-        .accessibilityValue(Text(spoken))
-        .accessibilityAdjustableAction { direction in
-            guard !scatter.points.isEmpty else { return }
-            let next = (picked ?? (direction == .increment ? -1 : scatter.points.count)) + (direction == .increment ? 1 : -1)
-            if scatter.points.indices.contains(next) { picked = next }
-        }
-        .accessibilityIdentifier("developer.scatter")
+            })
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(M.developerScatterTitle))
+            .accessibilityValue(Text(spoken))
+            .accessibilityAdjustableAction { step($0) }
+            .accessibilityIdentifier("developer.scatter")
+    }
+
+    private func step(_ direction: AccessibilityAdjustmentDirection) {
+        guard !scatter.points.isEmpty else { return }
+        let forward = direction == .increment
+        let next = (picked ?? (forward ? -1 : scatter.points.count)) + (forward ? 1 : -1)
+        if scatter.points.indices.contains(next) { picked = next }
     }
 
     private var spoken: String {
@@ -420,3 +458,59 @@ struct DeveloperScatterView: View {
             within: DeveloperLayout.dotReach)
     }
 }
+
+struct DeveloperChartPick: ViewModifier {
+    let moved: (CGPoint) -> Void
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content
+            .gesture(DeveloperChartTap(moved: moved))
+            .gesture(DeveloperSidewaysPan(moved: moved))
+        #else
+        content.gesture(DragGesture(minimumDistance: 0).onChanged { moved($0.location) })
+        #endif
+    }
+}
+
+#if os(iOS)
+struct DeveloperChartTap: UIGestureRecognizerRepresentable {
+    let moved: (CGPoint) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
+        UITapGestureRecognizer()
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UITapGestureRecognizer, context: Context) {
+        guard recognizer.state == .ended else { return }
+        moved(context.converter.localLocation)
+    }
+}
+
+struct DeveloperSidewaysPan: UIGestureRecognizerRepresentable {
+    let moved: (CGPoint) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        guard recognizer.state == .began || recognizer.state == .changed else { return }
+        moved(context.converter.localLocation)
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Sideways {
+        Sideways()
+    }
+
+    final class Sideways: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: pan.view)
+            return abs(velocity.x) > abs(velocity.y)
+        }
+    }
+}
+#endif
