@@ -33,7 +33,6 @@ import type {
   GitHubIntegrationStatePort,
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
-  LedgerObservationPort,
   LegacyRunStoragePort,
   MainThreadReviewStorePort,
   McpConnectionStorePort,
@@ -792,10 +791,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   decisionLedger(): DecisionLedgerPort {
     return this.durable.decisionLedger();
-  }
-
-  ledgerObservation(): LedgerObservationPort {
-    return this.durable.ledgerObservation();
   }
 
   webPush(): WebPushStorePort {
