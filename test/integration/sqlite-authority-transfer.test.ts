@@ -14,7 +14,6 @@ import {
   type AuthorityTransferFaultStage,
 } from "@himawari-agent/persistence-sqlite";
 import {
-  ContentAddressedCiphertextStore,
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
   activateImportedAuthority,
@@ -138,23 +137,20 @@ async function fixture(
     plaintext: PLAINTEXT,
     createdAt: CREATED_AT,
   });
-  const ciphertextStore = new ContentAddressedCiphertextStore(sourceLayout.payloadCiphertext);
-  await ciphertextStore.initialize();
-  const stored = await ciphertextStore.put(protectedPayload.ciphertext);
   database
     .prepare(
       `INSERT INTO payloads (
         ref, owner_id, agent_id, classification, storage_kind, ciphertext,
         ciphertext_path, content_digest, encryption_algorithm, key_ref,
         lifecycle_state, created_at, content_type, encryption_metadata_json
-      ) VALUES (?, ?, ?, ?, 'ciphertext_file', NULL, ?, ?, ?, ?, 'active', ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, 'sqlite_blob', ?, NULL, ?, ?, ?, 'active', ?, ?, ?)`,
     )
     .run(
       protectedPayload.ref,
       OWNER_ID,
       AGENT_ID,
       protectedPayload.dataClassification,
-      stored.relativePath,
+      Buffer.from(protectedPayload.ciphertext),
       protectedPayload.contentDigest,
       protectedPayload.encryption.algorithm,
       protectedPayload.encryption.keyRef,
@@ -355,7 +351,7 @@ describe("SQLite offline authority transfer", () => {
     const payloadRow = importedDatabase
       .prepare(
         `SELECT ref, classification, content_type AS contentType,
-          ciphertext_path AS ciphertextPath, content_digest AS contentDigest,
+          ciphertext, content_digest AS contentDigest,
           encryption_metadata_json AS encryption, created_at AS createdAt
         FROM payloads WHERE ref = 'payload-transfer'`,
       )
@@ -363,7 +359,7 @@ describe("SQLite offline authority transfer", () => {
       ref: string;
       classification: PayloadRecord["dataClassification"];
       contentType: string;
-      ciphertextPath: string;
+      ciphertext: Buffer;
       contentDigest: string;
       encryption: string;
       createdAt: string;
@@ -378,9 +374,7 @@ describe("SQLite offline authority transfer", () => {
         ref: payloadRow.ref as never,
         dataClassification: payloadRow.classification,
         contentType: payloadRow.contentType,
-        ciphertext: new Uint8Array(
-          await readFile(path.join(target.layout.payloadCiphertext, payloadRow.ciphertextPath)),
-        ),
+        ciphertext: new Uint8Array(payloadRow.ciphertext),
         encryption,
         contentDigest: payloadRow.contentDigest,
         createdAt: payloadRow.createdAt,
