@@ -12,7 +12,6 @@ jobs:
     env:
       CI_NODE: 22.22.3
       CI_MATRIX: default
-      CI_BASE: 540d6298930ee68946a53cc66f9b717a24643907
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci-output/browsers
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -54,30 +53,11 @@ jobs:
         run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node" "$HOME/.cache/himawari-ci/apt"
       - name: 安装核心改动测试检查要跑的浏览器测试用的 Chromium（完整版）
         run: .ci-output/tools/bin/node node_modules/playwright/cli.js install chromium
-      - name: 照 static 原样跑整套共享检查，四十分钟后抓下卡住的进程停在哪里
+      - name: 照 PR 上的样子跑整套共享检查，事件里的 base 故意放过时的那个
         run: |
-          node -e '
-          const fs=require("fs");const p="scripts/check-core-change-tests.mjs";let s=fs.readFileSync(p,"utf8");
-          s=s.replace("import { execFileSync, spawnSync } from \"node:child_process\";","import { execFileSync, spawnSync } from \"node:child_process\";\nimport { appendFileSync } from \"node:fs\";");
-          s=s.replace("    const output = path.join(directory, \"report.json\");\n","    const output = path.join(directory, \"report.json\");\n    const began = Date.now();\n    appendFileSync(\"/tmp/core-runs.log\", `START ${new Date().toISOString()} workers=${process.env.VITEST_MAX_WORKERS} ${tests.map((t) => path.basename(t)).join(\",\")}\\n`);\n");
-          s=s.replace("env: process.env }","env: { ...process.env, NODE_OPTIONS: \"--report-on-signal --report-signal=SIGUSR2 --report-directory=/tmp/reports\" } }");
-          s=s.replace("      if (!existsSync(output)) throw","      appendFileSync(\"/tmp/core-runs.log\", `RUN ${((Date.now() - began) / 1000).toFixed(1)}s\\n`);\n      if (!existsSync(output)) throw");
-          s=s.replace("checkCoreChangeTests({ base });","checkCoreChangeTests({ base: \"540d6298930ee68946a53cc66f9b717a24643907\" });");
-          fs.writeFileSync(p,s);'
-          git diff --stat
-          mkdir -p /tmp/reports
-          touch /tmp/core-runs.log
-          tail -f /tmp/core-runs.log &
-          (
-            sleep 2100
-            ps -eo pid,ppid,etime,time,stat,args --forest | grep -E "node|chrom|bwrap|vitest" | cut -c1-260
-            for pid in $(pgrep -f vitest); do kill -USR2 "$pid" || true; done
-            sleep 20
-            for file in /tmp/reports/*.json; do
-              echo "== $file"
-              node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1]));console.log(r.header.commandLine.join(" ").slice(0,300));console.log(r.javascriptStack.message,(r.javascriptStack.stack||[]).slice(0,30).join("\n"));for(const h of r.libuv)if(h.is_active)console.log(JSON.stringify(h).slice(0,260))' "$file"
-            done
-            pkill -f run.mjs || true
-          ) &
-          GITHUB_EVENT_NAME=workflow_dispatch .ci-output/tools/bin/node scripts/ci/run.mjs --check static --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check || true
-          tail -5 /tmp/core-runs.log; grep -E "CHECK_|CORE_CHANGE" .ci-output/check/check.log | cut -c1-600 | tail -40
+          printf '{"pull_request":{"number":1606,"base":{"sha":"89d8b57b68e5db4eaf3a63c55d1c6d9984f85702"},"head":{"sha":"%s"}}}' "$(git rev-parse HEAD^2)" > /tmp/event.json
+          export CI_BASE="$(git rev-parse HEAD^1)"
+          GITHUB_EVENT_PATH=/tmp/event.json GITHUB_EVENT_NAME=workflow_dispatch .ci-output/tools/bin/node scripts/ci/run.mjs --check static --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check || true
+          grep -E "CHECK_|CORE_CHANGE" .ci-output/check/check.log | cut -c1-600 | tail -60
+          git worktree list
+          git status --short | head
