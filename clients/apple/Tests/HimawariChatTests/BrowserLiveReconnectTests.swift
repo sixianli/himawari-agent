@@ -7,10 +7,12 @@ private final class ScriptedChannel: BrowserLiveChannel, @unchecked Sendable {
     private let lock = NSLock()
     private var events: [BrowserLiveEvent?]
     private var failure: Error?
+    private let staysOpen: Bool
     private var commands: [BrowserLiveCommand] = []
 
-    init(_ events: [BrowserLiveEvent?], then failure: Error? = nil) {
+    init(_ events: [BrowserLiveEvent?], then failure: Error? = nil, staysOpen: Bool = false) {
         self.events = events
+        self.staysOpen = staysOpen
         self.failure = failure
     }
 
@@ -23,6 +25,7 @@ private final class ScriptedChannel: BrowserLiveChannel, @unchecked Sendable {
     }
 
     func receive() async throws -> BrowserLiveEvent? {
+        if staysOpen, lock.withLock({ events.isEmpty }) { try await Task.sleep(for: .seconds(3600)) }
         let next: (BrowserLiveEvent??, Error?) = lock.withLock {
             if events.isEmpty { return (nil, failure) }
             return (events.removeFirst(), nil)
@@ -95,6 +98,21 @@ struct BrowserLiveReconnectTests {
         #expect(connections.opened.count == 3)
         #expect(waits.seconds == [DeviceEventStream.backoff(failures: 1), DeviceEventStream.backoff(failures: 2)])
         #expect(live.phase == .ended("browser_closed"))
+    }
+
+    @Test func tryingAgainAsksTheBrowserOnTheOpenConnection() async throws {
+        let waiting = ScriptedChannel([.ready(mode: .view, url: nil), .sight(BrowserSight(phase: .unanswered, site: "google.com", waited: 30, attempt: 2))], staysOpen: true)
+        let live = BrowserLiveModel(
+            opening: BrowserLiveOpening(threadId: "thread", runId: nil, browser: .public, takeOver: false),
+            connect: { _, _, _ in waiting },
+            handBack: nil
+        )
+        let watching = Task { await live.run(size: size) }
+        while live.sight == nil { await Task.yield() }
+        await live.openAgain()
+        #expect(waiting.sent.contains(.openAgain))
+        watching.cancel()
+        await watching.value
     }
 
     @Test func theServerSayingTheBrowserEndedIsFinalAndNotRetried() async {

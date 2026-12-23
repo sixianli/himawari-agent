@@ -34,6 +34,7 @@ import {
 } from "@himawari-agent/platform-node";
 import { createReferenceAdapterSet, legacyClassification } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
+import { clearEarlierThanTheLastBranch, replayRandomRounds } from "../fixtures/history-rounds.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 describe.each(["worker", "direct"] as const)(
@@ -877,6 +878,27 @@ describe.each(["worker", "direct"] as const)(
         }
       } finally {
         await f.repository.close().catch(() => undefined);
+      }
+    });
+
+    it("[I-261223-y4bh] reads back a history whose earlier messages changed after later rounds branched", async () => {
+      const f = await fixture();
+      try {
+        const dependencies = {
+          ownerId: OWNER_ID,
+          agentId: AGENT_ID,
+          clock: { now: () => NOW },
+          ids: createReferenceAdapterSet().ids,
+          artifacts: f.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, AUTHORITY),
+          payloads: f.repository.payloadStore(OWNER_ID, AGENT_ID),
+          protector: protector(),
+        };
+        const service = () => new RuntimeHistoryService(dependencies);
+        await clearEarlierThanTheLastBranch(service, [RUN_ID, SECOND_RUN_ID]);
+        for (let seed = 1; seed <= 4; seed += 1)
+          await replayRandomRounds(service, [RUN_ID, SECOND_RUN_ID], seed, 10);
+      } finally {
+        await f.repository.close();
       }
     });
 
