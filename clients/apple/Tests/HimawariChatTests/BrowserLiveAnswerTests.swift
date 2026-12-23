@@ -202,6 +202,25 @@ struct BrowserLiveAnswerTests {
         #expect(handedBack == ["card"])
     }
 
+    @Test func answeringTheCardUnderAPageTheOwnerWasAlreadyWatchingAlsoKeepsItUntilATouch() async throws {
+        let channel = OpenChannel()
+        var handedBack = 0
+        let (model, running) = try await driving(channel, runId: "run", handBack: { _ in handedBack += 1 })
+        defer { running.cancel() }
+        await model.apply(.ready(mode: .view, url: nil), on: channel)
+        await model.apply(.control(mode: .takeover, secondsLeft: nil, reason: nil), on: channel)
+        try await model.apply(frame, on: channel)
+        await model.tap(x: 0.5, y: 0.5)
+        await model.takeOver(spot: "e3", card: "card")
+        await model.putAway()
+        #expect(handedBack == 0)
+
+        await model.apply(.control(mode: .takeover, secondsLeft: nil, reason: nil), on: channel)
+        await model.tap(x: 0.5, y: 0.5)
+        await model.putAway()
+        #expect(handedBack == 1)
+    }
+
     @Test func filesGoInPartsThenTheAnswerAndTheOwnerIsToldWhenThePageDidNotTakeThem() async throws {
         let channel = OpenChannel()
         let (model, running) = try await driving(channel)

@@ -58,6 +58,7 @@ public final class BrowserLiveModel {
     @ObservationIgnored private var touched = false
     @ObservationIgnored private var size: BrowserLiveSize?
     @ObservationIgnored private var lastTouch: Task<Void, Never>?
+    @ObservationIgnored private var leftCard: String?
 
     public init(
         opening: BrowserLiveOpening,
@@ -73,6 +74,7 @@ public final class BrowserLiveModel {
         self.pause = pause
         wantsTakeOver = opening.takeOver
         spot = opening.spot
+        leftCard = opening.card
     }
 
     public static let onMacReason = "BROWSER_ON_MAC_CHROME"
@@ -239,8 +241,12 @@ public final class BrowserLiveModel {
         }
     }
 
-    public func takeOver(spot: String? = nil) async {
+    public func takeOver(spot: String? = nil, card: String? = nil) async {
         notice = nil
+        if let card, card != leftCard {
+            leftCard = card
+            touched = false
+        }
         guard phase == .live, let channel else {
             self.spot = spot
             wantsTakeOver = true
@@ -295,7 +301,7 @@ public final class BrowserLiveModel {
     }
 
     public func putAway() async {
-        guard opening.card != nil, !touched else { return await giveBack() }
+        guard leftCard != nil, !touched else { return await giveBack() }
         guard mode == .takeover else { return }
         await letGo()
     }

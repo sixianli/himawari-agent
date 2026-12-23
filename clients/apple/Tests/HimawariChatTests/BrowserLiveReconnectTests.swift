@@ -119,7 +119,7 @@ struct BrowserLiveReconnectTests {
         let open = ScriptedChannel([.ready(mode: .view, url: nil)], staysOpen: true)
         let live = BrowserLiveModel(
             opening: BrowserLiveOpening(threadId: "thread", runId: "run", browser: .public, takeOver: false),
-            connect: { _, _, _ in open },
+            connect: { _, _ in open },
             handBack: nil
         )
         await live.takeOver(spot: "e3")

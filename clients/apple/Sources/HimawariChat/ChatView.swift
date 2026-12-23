@@ -118,7 +118,7 @@ public struct ChatView: View {
             showLive(opening)
             return
         }
-        Task { await live.takeOver(spot: opening.spot) }
+        Task { await live.takeOver(spot: opening.spot, card: opening.card) }
     }
 
     @discardableResult
