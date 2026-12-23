@@ -985,7 +985,7 @@ class Hermes:
 
     def print_build_times(self):
         for line in self.ssh('grep ^BUILD_STEP ' + shlex.quote(self.work + '/summary') + ' || true').decode().splitlines():
-            print('PACKET_' + line, flush=True)
+            print(line.replace('BUILD_STEP', 'PACKET_BUILD_STEP', 1), flush=True)
 
     def fetch_materials(self, materials):
         sums = self.ssh('cat ' + shlex.quote(self.work + '/SHA256SUMS')).decode()

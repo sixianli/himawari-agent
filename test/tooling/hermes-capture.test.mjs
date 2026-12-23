@@ -18,7 +18,6 @@ import { relativeModuleClosure } from "../../scripts/ci/source-inputs.mjs";
 import { sourceTreeDigest } from "../../scripts/ci/verify-artifact.mjs";
 
 const TEMPLATE = "scripts/delivery-mode/hermes/capture-build-source-inputs.template.mjs";
-const RELEASE_NODE = "v22.22.3";
 const BUILD_ENTRYPOINTS = [
   "scripts/ci/build.mjs",
   "scripts/package-node-runtime.mjs",
@@ -84,6 +83,9 @@ async function capture() {
     __BUILDER_VERIFY_ARTIFACT_SHA256__: sha("scripts/ci/verify-artifact.mjs"),
     __BUILDER_SOURCE_INPUTS_SHA256__: sha("scripts/ci/source-inputs.mjs"),
     '"/usr/bin/git"': JSON.stringify(counted),
+    '"linux"': JSON.stringify(process.platform),
+    '"v22.22.3"': JSON.stringify(process.version),
+    '"127"': JSON.stringify(process.versions.modules),
   };
   const tool = path.join(directory, "capture-build-source-inputs.mjs");
   const rendered = Object.entries(values).reduce(
@@ -105,27 +107,22 @@ async function capture() {
   };
 }
 
-describe.runIf(process.platform === "linux" && process.version === RELEASE_NODE)(
-  "出包时核对源码和提交一致",
-  () => {
-    it("每个源码文件都和提交里的字节核对过，而且不再为每个文件起一次 git", async () => {
-      const { exit, report, gitCalls } = await capture();
-      expect(report.error).toBeNull();
-      expect(exit).toBe(0);
-      expect(report.records.length).toBeGreaterThan(50);
-      expect(report.inputReadbacks.every((entry) => entry.gitBytesMatched && entry.after)).toBe(
-        true,
-      );
-      expect(gitCalls).toBeLessThan(20);
-    });
+describe("出包时核对源码和提交一致", () => {
+  it("每个源码文件都和提交里的字节核对过，而且不再为每个文件起一次 git", async () => {
+    const { exit, report, gitCalls } = await capture();
+    expect(report.error).toBeNull();
+    expect(exit).toBe(0);
+    expect(report.records.length).toBeGreaterThan(50);
+    expect(report.inputReadbacks.every((entry) => entry.gitBytesMatched && entry.after)).toBe(true);
+    expect(gitCalls).toBeLessThan(20);
+  });
 
-    it("磁盘上的文件和提交里的不一样，就算 git 说工作区是干净的也拦下", async () => {
-      const file = "packages/domain/package.json";
-      git("update-index", "--assume-unchanged", file);
-      writeFileSync(path.join(source, file), `${readFileSync(path.join(source, file), "utf8")}\n`);
-      const { exit, report } = await capture();
-      expect(exit).toBe(1);
-      expect(report.error.message).toBe(`BUILD_CAPTURE_GIT_REVISION_BYTES_DIFFERENT:${file}`);
-    });
-  },
-);
+  it("磁盘上的文件和提交里的不一样，就算 git 说工作区是干净的也拦下", async () => {
+    const file = "packages/domain/package.json";
+    git("update-index", "--assume-unchanged", file);
+    writeFileSync(path.join(source, file), `${readFileSync(path.join(source, file), "utf8")}\n`);
+    const { exit, report } = await capture();
+    expect(exit).toBe(1);
+    expect(report.error.message).toBe(`BUILD_CAPTURE_GIT_REVISION_BYTES_DIFFERENT:${file}`);
+  });
+});
