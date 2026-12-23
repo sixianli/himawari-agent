@@ -90,7 +90,7 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 - **内置登录原来要求有密码账号才能启动。** 启动时检查身份是否就绪，内置分支读的是网页密码账号（built-in-identity.ts 的 [`assertReady`](https://github.com/sixianli/himawari-agent/blob/409377c44c6792ea22e4f23ac90e7f4b2ea914ec/packages/platform-node/src/built-in-identity.ts)）。生产没有密码账号，直接切过去会启动失败、上线退回。第 1 步因此让内置登录的配置可以只写 `recentAuthentication`：这时不注册网页登录地址、不要求密码账号。会话时长和 `csrf` 三个键要么都写要么都不写，第 2 步删掉写的那种。
 - **换后的配置形状。** `identity` 只剩 `{kind: "built-in", recentAuthentication}`；对话搜索密钥那条密钥条目的 `purpose` 从 `identity-csrf` 改成 `thread-search`，条目名字和密钥文件不动，所以索引不重建；首次绑定用的密钥条目删掉，密钥文件留在机器上。第 2 步要拒绝的键在前提 7 的基础上，多了 `identity` 里原来的会话时长和 `csrf`。
 - **演练和计划的差别。** 计划写的是“在上线演练里用生产形状的 Cloudflare 配置加一台已配对设备演一遍”。上线演练先装旧版本再升级，而旧版本用 Cloudflare 配置启动时要去 Cloudflare 取公钥清单，演练机上没有 Cloudflare Access，旧版本起不来。所以分成三处验证：
-  1. 配置变换在上线包的样本检查（`verify-switch-config-fixtures.py`）里用生产的 Cloudflare 形状算一遍，Python 和 Node 两份逐字节一致。
+  1. 配置变换在上线包的样本检查（`verify-fixtures.mjs`）里用生产的 Cloudflare 形状算一遍，和预期逐项一致。
   2. 已配对设备不掉线由组合层测试证明：先用 Cloudflare 形状登录两台设备，再换成内置形状重开，设备照常读取和做确认过的操作。
   3. 上线演练照常跑，验证新版本在换后的形状下、没有密码账号时能起来。
 - **设置码计数。** 新表 `sign_in_setup_code_attempts`，每个主人和 Agent 一行，存连续输错次数和锁到几点，输对就删行。

@@ -5,7 +5,6 @@ export const persistenceSqliteWorkspace = {
 
 export * from "./migration-engine.js";
 export { retiredNamesInUse } from "./schema-shape.js";
-export * from "./database-compaction.js";
 export * from "./initialize-product-identity.js";
 export * from "./durable-adapters.js";
 export * from "./product-state-repository.js";

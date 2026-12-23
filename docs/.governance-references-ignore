@@ -74,3 +74,6 @@ RuleList
 RulesPageTests
 noRules
 rulesFooter
+
+# ADR 0351 决定 6 点名要删的旧名字；决定一节同意后不能改，等租约到期现在由 rollback-remote.py 做
+settleDatabaseAfterStop

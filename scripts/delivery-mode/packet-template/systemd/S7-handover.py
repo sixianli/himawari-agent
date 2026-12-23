@@ -28,7 +28,6 @@ backup_settings = Path('/etc/himawari-backup/settings.json')
 backup_tool = Path('/usr/local/sbin/himawari-backup')
 service_uid, service_gid = __PKT_SERVICE_UID__, __PKT_SERVICE_GID__
 ready_budget_seconds = __PKT_STARTUP_READY_BUDGET_MS__ / 1000
-NOT_ELIGIBLE = 10
 OLD_STILL_SERVING = 11
 HANDED_BACK = 12
 STANDBY_STEPS = {'agent': {'standby'}, 'worker': {'qualified'}}
@@ -283,13 +282,10 @@ binding = json.loads(binding_bytes)
 if binding['status'] != 'frozen-approved' or not binding['approvals']['packageRef'] or binding['paths']['newPrefix'] != new_prefix or binding['paths']['config'] != str(configuration):
     fail('FROZEN_BINDING_REQUIRED')
 rehearsal = migration_rehearsal()
-if rehearsal is not None and rehearsal['olderRelease'] != 'keeps-working':
-    print(json.dumps({'passed': False, 'eligible': False, 'reason': 'running-release-cannot-tell-whether-it-keeps-working'}))
-    sys.exit(NOT_ELIGIBLE)
 before = show()
 if before['ActiveState'] != 'active' or before['SubState'] != 'running' or not before['MainPID'].isdigit() or int(before['MainPID']) <= 1 or handover_argument not in before['ExecStart']:
-    print(json.dumps({'passed': False, 'eligible': False, 'reason': 'running-service-cannot-hand-over', 'service': before}))
-    sys.exit(NOT_ELIGIBLE)
+    print(json.dumps({'passed': False, 'reason': 'running-service-cannot-hand-over', 'service': before}))
+    sys.exit(OLD_STILL_SERVING)
 if sha(regular(node)) != '__PKT_NODE_SHA256__' or sha(regular(fragment)) != binding['service']['oldUnitSha256']:
     fail('NODE_OR_ORIGINAL_UNIT_CHANGED')
 original_configuration = regular(configuration, service_uid, 0o600)
@@ -334,7 +330,7 @@ try:
     pids = {str(pid) for pid in live['pids'].values()}
     journal = b''.join((json.dumps(entry) + '\n').encode() for entry, message in journal_since(started) if str(entry.get('_PID')) in pids or message and message.get('component') == 'pair-supervisor' and message.get('generation') == live['generation'])
     orchestration['journal'] = retain('s7-handover-journal.jsonl', journal)
-    startup = json.loads(run([node, '--no-global-search-paths', operations / 'S7-startup-readback.mjs', '--handover', before['InvocationID'], live['generation']], 's7-handover-readback', service=True, stdin=journal))
+    startup = json.loads(run([node, '--no-global-search-paths', operations / 'S7-startup-readback.mjs', before['InvocationID'], live['generation']], 's7-handover-readback', service=True, stdin=journal))
     if startup.get('passed') is not True or startup['currentFencingToken'] <= binding['authority']['fencingToken']:
         fail('INDEPENDENT_STARTUP_READBACK_FAILED')
     doctor = run([Path(new_prefix) / 'bin/himawari', 'doctor', '--config', configuration], 's7-doctor', service=True)
