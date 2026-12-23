@@ -288,6 +288,7 @@ describe("[I-261130-ltnr] 每个在模拟器上跑测试的 Mac 作业都先关 
 
   it("覆盖到合并前检查和合并后的整套测试", () => {
     expect(jobs.map(({ job }) => job).sort()).toEqual([
+      "apple-screens.yml#screens",
       "apple.yml#iphone",
       "main-iphone.yml#locate",
       "main-iphone.yml#parts",
