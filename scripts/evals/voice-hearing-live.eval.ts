@@ -176,7 +176,9 @@ describe("voice hearing live eval", () => {
     for (let run = 1; run <= RUNS; run += 1)
       for (const item of asked) {
         const answer = await ask(heard(item));
-        outcomes.push({ id: item.id, run, said: item.said, ...judge(item, answer), ...answer });
+        const outcome = { id: item.id, run, said: item.said, ...judge(item, answer), ...answer };
+        outcomes.push(outcome);
+        console.log(JSON.stringify(outcome));
       }
     const count = (verdict: Verdict) =>
       outcomes.filter((outcome) => outcome.verdict === verdict).length;
@@ -218,9 +220,6 @@ describe("voice hearing live eval", () => {
         )}\n`,
       );
     console.log(JSON.stringify(summary));
-    for (const { id, verdict, said, errands, spoken, off } of outcomes)
-      if (verdict !== "right")
-        console.log(JSON.stringify({ id, verdict, said, errands, spoken, off }));
     expect(summary.wrong).toBe(0);
     expect(summary.right / summary.total).toBeGreaterThanOrEqual(LEAST_RIGHT);
   });
