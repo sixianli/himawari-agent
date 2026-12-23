@@ -102,6 +102,7 @@ import { SqliteMemoryChangeBatchOperations } from "./sqlite-memory-change-batch-
 import { SqliteMemoryCheckupOperations } from "./sqlite-memory-checkup-operations.ts";
 import { SqliteMemoryOperations, type SqliteVectorEngine } from "./sqlite-memory-operations.ts";
 import { SqliteMemoryReminderOperations } from "./sqlite-memory-reminder-operations.ts";
+import { SqliteModelAvailabilityOperations } from "./sqlite-model-availability-operations.ts";
 import { SqliteModelBudgetOperations } from "./sqlite-model-budget-operations.ts";
 import { SqliteModelInvocationOperations } from "./sqlite-model-invocation-operations.ts";
 import { SqliteModelRequestTextOperations } from "./sqlite-model-request-text-operations.ts";
@@ -404,6 +405,7 @@ export class SqliteDurableOperations {
   private readonly developerMetrics: SqliteDeveloperMetricsOperations;
   private readonly decisionLedger: SqliteDecisionLedgerOperations;
   private readonly ownerPreferences: SqliteOwnerPreferencesOperations;
+  private readonly modelAvailability: SqliteModelAvailabilityOperations;
   private readonly modelRouteAlerts: SqliteModelRouteAlertOperations;
   private readonly ownerTimeZones: SqliteOwnerTimeZoneOperations;
   private readonly cacheKeepalive: SqliteCacheKeepaliveOperations;
@@ -543,6 +545,11 @@ export class SqliteDurableOperations {
     this.developerMetrics = new SqliteDeveloperMetricsOperations(database, fail);
     this.decisionLedger = new SqliteDecisionLedgerOperations(database, fail, assertDiskHeadroom);
     this.ownerPreferences = new SqliteOwnerPreferencesOperations(
+      database,
+      fail,
+      assertDiskHeadroom,
+    );
+    this.modelAvailability = new SqliteModelAvailabilityOperations(
       database,
       fail,
       assertDiskHeadroom,
@@ -761,6 +768,8 @@ export class SqliteDurableOperations {
       return this.decisionLedger.execute(operation, payload);
     if (operation.startsWith("ownerPreferences."))
       return this.ownerPreferences.execute(operation, payload);
+    if (operation.startsWith("modelAvailability."))
+      return this.modelAvailability.execute(operation, payload);
     if (operation.startsWith("modelRouteAlerts."))
       return this.modelRouteAlerts.execute(operation, payload);
     if (operation.startsWith("ownerTimeZones."))

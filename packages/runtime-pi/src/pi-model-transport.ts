@@ -24,7 +24,8 @@ import {
 import { observeCacheFields } from "./cache-usage-observation.js";
 import { backgroundModelContext } from "./egress-context.js";
 import { leastThinkingLevel } from "./model-presentation.js";
-import type { PiModelBindingPort } from "./pi-runtime-adapter.js";
+import type { ModelResponse, PiModelBindingPort } from "./pi-runtime-adapter.js";
+import { readProviderResponse } from "./provider-response-observation.js";
 
 export interface PiModelPayloadBoundary {
   readText(payloadRef: string): Promise<string>;
@@ -120,6 +121,7 @@ export interface PiModelTransportOptions {
   readonly egressThreadOf?: (
     runId: ModelInvocationRequest["runId"],
   ) => Promise<ModelEgressContext["threadId"]>;
+  readonly onResponse?: (response: ModelResponse) => void;
 }
 
 export interface PiModelTransportObservation {
@@ -132,8 +134,6 @@ export interface PiModelTransportObservation {
   readonly outputTokens: number;
   readonly costMicros: number;
 }
-
-const REJECTION_DETAIL_LIMIT = 400;
 
 export function leastThinking(model: Model<Api>): Record<string, unknown> {
   if (model.api === "anthropic-messages") {
@@ -224,6 +224,7 @@ export class PiModelTransport {
   readonly #requestTimeoutMs: number;
   readonly #temperature: number | undefined;
   readonly #disableThinking: boolean;
+  readonly #onResponse: ((response: ModelResponse) => void) | undefined;
   readonly #observations: PiModelTransportObservation[] = [];
 
   constructor(options: PiModelTransportOptions) {
@@ -258,6 +259,7 @@ export class PiModelTransport {
     this.#requestTimeoutMs = requestTimeoutMs;
     this.#temperature = options.temperature;
     this.#disableThinking = options.disableThinking === true;
+    this.#onResponse = options.onResponse;
   }
 
   observations(): readonly PiModelTransportObservation[] {
@@ -395,19 +397,15 @@ export class PiModelTransport {
       }
       responseStatus = response.status;
       if (response.ok) responseAccepted = true;
-      else
-        rejectionDetail = (
-          await response
-            .clone()
-            .text()
-            .catch(() => "")
-        )
-          .replace(/[^\x20-\x7e]/gu, "?")
-          .slice(0, REJECTION_DETAIL_LIMIT);
+      const observed = await readProviderResponse(fetchInput, response);
+      rejectionDetail = observed.detail;
       for (const name of ["x-magpie-model", "x-magpie-provider"]) {
         const value = response.headers.get(name);
         if (value) upstreamHeaders[name] = value.slice(0, 128);
       }
+      try {
+        this.#onResponse?.({ ...observed, modelRef: request.modelRef });
+      } catch {}
       return response;
     };
     const cacheFields = observeCacheFields(statusFetch);

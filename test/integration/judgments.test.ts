@@ -23,6 +23,7 @@ import { createReferenceAdapterSet, testModelEgress } from "@himawari-agent/test
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import { JudgmentMonitor } from "../../apps/agent-service/src/judgment-monitor.js";
+import { ModelAvailability } from "../../apps/agent-service/src/model-availability.js";
 import { productionImportDuplicateChecker } from "../../apps/agent-service/src/production-memory-import-duplicates.js";
 import { createProductionModelComposition } from "../../apps/agent-service/src/production-model-composition.js";
 import {
@@ -432,9 +433,10 @@ describe("[ADR-0403] judgments that keep going unanswered", () => {
 describe("[ADR-0403] what a judgment costs", () => {
   useSqliteContractExecution("direct");
 
-  it("is written down as a judgment, with the model that answered and its tokens", async () => {
-    const ownerId = createOwnerId("owner-judgment-cost");
-    const agentId = createAgentId("agent-judgment-cost");
+  const ownerId = createOwnerId("owner-judgment-cost");
+  const agentId = createAgentId("agent-judgment-cost");
+
+  async function openRepository() {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-judgment-cost-"));
     const databasePath = path.join(stateRoot, "product.sqlite");
     const database = await openMigratedDatabase(databasePath);
@@ -444,6 +446,11 @@ describe("[ADR-0403] what a judgment costs", () => {
       .run(agentId, ownerId);
     database.close();
     const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
+    return { databasePath, repository, stateRoot };
+  }
+
+  it("is written down as a judgment, with the model that answered and its tokens", async () => {
+    const { databasePath, repository, stateRoot } = await openRepository();
     const failures: unknown[] = [];
     try {
       service = await startJudgmentService({
@@ -501,6 +508,74 @@ describe("[ADR-0403] what a judgment costs", () => {
       } finally {
         readonly.close();
       }
+      expect(failures).toEqual([]);
+    } finally {
+      await repository.close();
+      await rm(stateRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("[ADR-0363-D1][ADR-0363-D3] greys the model out when the plan refuses to answer, and brings it back with the next answer", async () => {
+    const { repository, stateRoot } = await openRepository();
+    const failures: unknown[] = [];
+    let refused = true;
+    try {
+      service = await startJudgmentService({
+        kinds: ["ownerIntent"],
+        answer: () => (refused ? null : { choice: "explicit", confidence: 95 }),
+      });
+      const { ref } = service.descriptor;
+      const availability = new ModelAvailability({
+        scope: { ownerId, agentId },
+        store: repository.modelAvailability(),
+        catalog: () => [{ ref, provider: "claude-2" }],
+        probe: async () => undefined,
+        now: () => "2026-12-24T01:00:00.000Z",
+        redact: (text) => text,
+        onChanged: () => undefined,
+        onFailure: (error) => failures.push(error),
+      });
+      const adapters = createReferenceAdapterSet();
+      const composition = createProductionModelComposition({
+        egress: testModelEgress(),
+        ownerId,
+        agentId,
+        descriptors: [service.descriptor],
+        handles: adapters.secret,
+        secretSource: {
+          kind: "macos-keychain",
+          productionSuitable: true,
+          resolve: async () => "loopback-fixture-key",
+        },
+        payloads: adapters.payload,
+        protector: adapters.payloadProtector,
+        ids: adapters.ids,
+        clock: { now: () => "2026-12-24T01:00:00.000Z" },
+        onModelResponse: (response) => void availability.observe(response),
+      });
+      const judge = composition.judge?.(service.judgments, () => undefined);
+      const ask = () =>
+        judge
+          ?.judge({
+            kind: "ownerIntent",
+            instructions: OWNER_INTENT_QUESTION.text,
+            choices: ["explicit", "not_explicit"],
+            data: {},
+          })
+          .catch((error: JudgmentFailure) => error.message);
+      const stored = () => repository.modelAvailability().list({ ownerId, agentId });
+
+      expect(await ask()).toBe("JUDGMENT_REFUSED_402");
+      await availability.idle();
+      expect(await stored()).toEqual([
+        expect.objectContaining({ modelRef: ref, reason: "quota_exceeded", httpStatus: 402 }),
+      ]);
+
+      refused = false;
+      expect(await ask()).toEqual({ choice: "explicit", confidence: 950 });
+      await availability.idle();
+      expect(await stored()).toEqual([]);
+      await composition.close();
       expect(failures).toEqual([]);
     } finally {
       await repository.close();

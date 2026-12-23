@@ -29,7 +29,8 @@ import {
   JUDGMENT_ANSWER_REASON_FIRST,
 } from "@himawari-agent/prompt-catalog";
 import { leastThinking } from "./pi-model-transport.js";
-import type { PiModelBinding, PiModelBindingPort } from "./pi-runtime-adapter.js";
+import type { ModelResponse, PiModelBinding, PiModelBindingPort } from "./pi-runtime-adapter.js";
+import { observeProviderResponses } from "./provider-response-observation.js";
 
 const RETRIES = 1;
 const CHOICE_TOKENS = 100;
@@ -52,6 +53,7 @@ export interface PiJudgeOptions {
   readonly egressContext?: ModelEgressContext;
   readonly judgments: JudgmentsConfiguration;
   readonly fetch?: FetchFunction;
+  readonly onResponse?: (response: ModelResponse) => void;
   readonly onUsage?: (usage: JudgmentUsage) => void;
   readonly onOutcome?: (kind: JudgmentKind, failure: JudgmentFailure | null) => void;
 }
@@ -175,7 +177,7 @@ export class PiJudge implements JudgmentPort {
     { modelRef, timeoutMs }: JudgmentSettings,
     signal: AbortSignal | undefined,
   ): Promise<string> {
-    const { models, egress, egressContext, onUsage } = this.#options;
+    const { models, egress, egressContext, onResponse, onUsage } = this.#options;
     const tooLate = AbortSignal.timeout(timeoutMs);
     const binding = await models.resolve(modelRef).catch((): PiModelBinding => {
       throw new JudgmentFailure("MODEL_MISSING");
@@ -183,7 +185,10 @@ export class PiJudge implements JudgmentPort {
     const { model, modelRuntime, resolveSecret } = binding;
     if (resolveSecret === undefined) throw new JudgmentFailure("MODEL_MISSING");
     const exchange = egress.exchange(egressContext);
-    const guarded = exchange.wrapFetch<FetchFunction>(this.#options.fetch ?? globalThis.fetch);
+    const guarded = observeProviderResponses(
+      exchange.wrapFetch<FetchFunction>(this.#options.fetch ?? globalThis.fetch),
+      onResponse && ((response) => onResponse({ ...response, modelRef })),
+    );
     const shown = await exchange.maskedFields(data, "owner_message").catch((): never => {
       throw new JudgmentFailure("NOT_SENT");
     });

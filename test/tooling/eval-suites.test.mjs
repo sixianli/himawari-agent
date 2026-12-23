@@ -626,6 +626,20 @@ describe("npm run eval", () => {
     expect(result.stderr).toContain("私有题的成绩不写进仓库");
   });
 
+  it("takes the kind of a question and rejects one it does not know", () => {
+    const root = reporting({
+      schema: "himawari-eval-result.v1",
+      questions: [
+        { id: "q1", sha256: HASH, ok: true, kind: "inferential" },
+        { id: "q2", sha256: HASH, ok: true, kind: "hard" },
+      ],
+    });
+    const result = run(root, "--suite", "recall");
+    expect(result.status).toBe(1);
+    expect(result.stderr).not.toContain("questions[0]");
+    expect(result.stderr).toContain("questions[1].kind 只能是 direct、inferential、unrelated");
+  });
+
   it("rejects a title or reason that is empty, too long, or a reason on a passed question", () => {
     const root = reporting({
       schema: "himawari-eval-result.v1",
