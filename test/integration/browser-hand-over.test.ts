@@ -75,6 +75,7 @@ function watch(): {
     quality: 50,
     controlLimitMs: 600_000,
     controlWarnMs: 0,
+    maxFileBytes: 1_000_000,
   });
   return {
     child,

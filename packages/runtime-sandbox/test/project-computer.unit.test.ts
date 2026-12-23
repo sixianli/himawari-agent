@@ -72,7 +72,7 @@ const projectSettings = {
     runBytes: MIB,
     sharedMemoryBytes: MIB,
   },
-  disk: { sizeBytes: 1024 * MIB, reserveBytes: 0 },
+  disk: { sizeBytes: 1024 * MIB, startBytes: 256 * MIB, reserveBytes: 0 },
   network: { pool: "10.231.0.0/16", proxyPort: 3128 },
   relaySocket: "/run/himawari/project-models.sock",
   keepAfterUseMs: 1000,

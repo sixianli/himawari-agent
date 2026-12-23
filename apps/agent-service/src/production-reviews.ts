@@ -148,6 +148,11 @@ export class ProductionReviews {
     registry.register({
       kind: REVIEW_EVENT_KIND,
       describe: "你给自己定的回顾到了",
+      label: {
+        zh: "Himawari 回顾时自己做的",
+        en: "Himawari did it during a review",
+        ja: "Himawari が振り返りの中で行った",
+      },
       externalContent: false,
       fromOwner: false,
       priority: REVIEW_PRIORITY,

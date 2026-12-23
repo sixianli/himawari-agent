@@ -24,6 +24,11 @@ export class ProductionApprovalAnswers {
     registry.register({
       kind: APPROVAL_ANSWER_EVENT_KIND,
       describe: "你对同意卡片的回答",
+      label: {
+        zh: "你回答同意卡片后",
+        en: "After you answered an approval",
+        ja: "承認カードに答えたあと",
+      },
       externalContent: false,
       fromOwner: true,
       priority: 1,

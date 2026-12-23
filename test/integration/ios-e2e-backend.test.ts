@@ -18,6 +18,9 @@ import {
   APP_SIGN_IN_REQUEST,
   APP_SIGN_IN_SITE,
   APPROVAL_REQUEST,
+  BOOKING_DAY,
+  BOOKING_PARTY,
+  BOOKING_QUESTION,
   BROWSE_ACTIVITY,
   BROWSE_PAGE_JPEG,
   BROWSE_REQUEST,
@@ -897,6 +900,53 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     await device.approve(approval);
     const done = await runOf(text, (status) => status === "completed");
     expect(answerOf(done).text).toContain(`${HANDED_BACK}verified`);
+    socket.close();
+  }, 180_000);
+
+  it("[ADR-0330] while the owner drives, the drop-down, the date box and the confirm box a page opens come to the phone to answer, and a tap on plain text brings nothing", async () => {
+    const text = `${HAND_OVER_REQUEST} 弹框`;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    const approval = await pendingFor(waiting.run.runId);
+    const socket = device.browserLive(
+      threadId,
+      "browser=public&maxHeight=720&maxWidth=1280&quality=50",
+    );
+    const asked: unknown[] = [];
+    socket.on("message", (data) => {
+      const message = JSON.parse(data.toString()) as Record<string, unknown>;
+      if (message["type"] === "ask") asked.push(message);
+    });
+    const next = liveInbox(socket);
+    await next("ready");
+    await next("frame");
+    const say = (message: Record<string, unknown>) => socket.send(JSON.stringify(message));
+    const tap = (y: number) => say({ type: "tap", x: 940 / 1280, y: y / 720 });
+    say({ type: "control", mode: "takeover", asks: true, spot: approval.display?.handOver?.spot });
+    await next("control", (message) => message["mode"] === "takeover");
+    await next("spot");
+    tap(200);
+    await next("focus");
+    expect(asked).toEqual([]);
+    tap(330);
+    const party = await next("ask");
+    const options = party["options"] as { value: string; label: string }[];
+    expect(options.map((option) => option.label)).toEqual(["请选择", "2 人", BOOKING_PARTY]);
+    say({ type: "answer", id: party["id"], value: options[2]?.value });
+    tap(530);
+    const day = await next("ask");
+    expect(day).toMatchObject({ kind: "date", min: BOOKING_DAY, max: "2027-03-20" });
+    say({ type: "answer", id: day["id"], value: BOOKING_DAY });
+    tap(680);
+    const sure = await next("ask");
+    expect(sure).toMatchObject({ kind: "confirm", message: BOOKING_QUESTION });
+    say({ type: "answer", id: sure["id"], value: "" });
+    await next("asked", (message) => message["id"] === sure["id"]);
+    say({ type: "control", mode: "view" });
+    await next("control", (message) => message["mode"] === "view");
+    await device.approve(approval);
+    const done = await runOf(text, (status) => status === "completed");
+    expect(answerOf(done).text).toContain(`${HANDED_BACK}slider ${BOOKING_PARTY} ${BOOKING_DAY}`);
     socket.close();
   }, 180_000);
 

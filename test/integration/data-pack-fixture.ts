@@ -43,14 +43,20 @@ export async function seedRun(side: Side, runId: string, threadId: string): Prom
 
 export function seedAction(
   side: Side,
-  seed: { readonly id: string; readonly title: string; readonly detail: string },
+  seed: {
+    readonly id: string;
+    readonly title: string;
+    readonly detail: string;
+    readonly reason?: string;
+  },
 ): void {
   side.database
     .prepare(
       `INSERT INTO action_ledger (id, owner_id, agent_id, run_id, tool_call_id, thread_id, tool,
-        capability_ref, detail, title, undo, state, basis, created_at, started_at, settled_at)
+        capability_ref, detail, title, undo, state, basis, created_at, started_at, settled_at,
+        reason)
       VALUES (?, ?, ?, 'run', ?, 'thread-a', 'calendar_create', 'capability:calendar', ?, ?, 'none',
-        'done', 'approved', ?, ?, ?)`,
+        'done', 'approved', ?, ?, ?, ?)`,
     )
     .run(
       seed.id,
@@ -62,6 +68,7 @@ export function seedAction(
       T0,
       T0,
       T0,
+      seed.reason ?? null,
     );
 }
 

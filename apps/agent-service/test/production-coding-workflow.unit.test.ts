@@ -1484,3 +1484,42 @@ function memoryArtifactStore() {
   };
   return { rows, held, store };
 }
+
+it("[ADR 0391] looks up the saved copy every time, also when the page itself comes from the cache", async () => {
+  const nameEnds = "（x.com 0123456789）.md";
+  const execute = vi.fn<NonNullable<ProductionFileReadServices["hostWeb"]>["execute"]>(
+    async () => ({
+      ok: true,
+      code: null,
+      output: JSON.stringify({ post: { text: "words", keep: { nameEnds, content: "words" } } }),
+    }),
+  );
+  const memory = new WebToolMemory();
+  let kept: string | null = null;
+  const read = async (toolCallId: string) => {
+    const { f, services } = hostWebFixture(execute, memory);
+    const keptFile = vi.fn(async () => kept);
+    const result = await executeProductionCodingRequest(
+      {
+        ...f.call,
+        toolCallId,
+        capabilityRef: "coding.web_fetch",
+        arguments: { url: "https://x.com/jack/status/20" },
+      },
+      "web_fetch",
+      { ...services, keptFile },
+      f.ctx,
+    );
+    expect(keptFile).toHaveBeenCalledWith(nameEnds);
+    expect(f.values.get("host-result")).toEqual(result);
+    return JSON.parse(result.modelContent) as { post: { text: string; keep: object } };
+  };
+  expect((await read("call:first")).post.keep).toEqual({ nameEnds, content: "words" });
+  kept = `收藏/第一条推文${nameEnds}`;
+  const again = await read("call:second");
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect(again.post).toEqual({
+    text: "words",
+    keep: { path: kept, notice: expect.stringContaining(kept) },
+  });
+});

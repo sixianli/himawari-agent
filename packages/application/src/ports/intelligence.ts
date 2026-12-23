@@ -164,6 +164,7 @@ export interface RuntimeRequest {
   readonly thinkingLevel?: import("./run-execution-source.js").RunThinkingLevel;
   readonly continuationRef?: PayloadRef;
   readonly executionDeadlineAt?: string;
+  readonly stepLimitMs?: number;
   readonly historyFallback?: "thread_messages";
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
@@ -292,6 +293,7 @@ export type RuntimeEvent =
       readonly type: "runtime.failed";
       readonly runId: RunId;
       readonly errorCode: string;
+      readonly stoppedAnswerRef?: PayloadRef;
       readonly occurredAt: string;
     };
 
@@ -301,7 +303,14 @@ export interface AgentRuntimePort {
   run(request: RuntimeRequest): AsyncIterable<RuntimeEvent>;
   cancel(runId: RunId, reason: RuntimeCancelReason): Promise<void>;
   pauseForHandover?(): void;
+  idleMs?(runId: RunId): number | undefined;
+  noteRound?(runId: RunId, note: RuntimeRoundNote): void;
   captureStoppedAnswer?(runId: RunId): Promise<PayloadRef | null>;
+}
+
+export interface RuntimeRoundNote {
+  readonly modelContent: string;
+  readonly refuseTools?: string;
 }
 
 export interface RuntimeMessageProgress {
@@ -508,6 +517,7 @@ export interface RuntimeToolInvocation {
   readonly capabilityRef: string;
   readonly capabilityHandleRef: string | null;
   readonly arguments: JsonObject;
+  readonly actionReason?: string;
   readonly dataClassification: DataClassification;
 }
 

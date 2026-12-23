@@ -148,6 +148,7 @@ function round(id: string, threadId: string, sequence: number, word: string, sta
     detail: JSON.stringify({ zh: word, en: word, ja: word }),
     title: `title ${word}`,
     preview: `preview ${word}`,
+    reason: `because ${word}`,
     undo: "none",
     state: "done",
     basis: "policy",
@@ -378,6 +379,7 @@ describe("[ADR-0375] deleting a round", () => {
     expect(placesHolding(WORD)).toEqual([
       "action_ledger.detail",
       "action_ledger.preview",
+      "action_ledger.reason",
       "action_ledger.title",
       "payloads.ciphertext",
       "subthreads.matter",
@@ -406,9 +408,11 @@ describe("[ADR-0375] deleting a round", () => {
     trash(["message-gone-owner"]);
     expect(
       database
-        .prepare("SELECT tool, created_at, title, preview FROM action_ledger WHERE run_id = ?")
+        .prepare(
+          "SELECT tool, created_at, title, preview, reason FROM action_ledger WHERE run_id = ?",
+        )
         .get("run-gone"),
-    ).toEqual({ tool: "write", created_at: AT, title: null, preview: null });
+    ).toEqual({ tool: "write", created_at: AT, title: null, preview: null, reason: null });
     expect(database.prepare("SELECT COUNT(*) FROM model_usage_observations").pluck().get()).toBe(4);
   });
 

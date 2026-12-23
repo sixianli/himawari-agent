@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, open, rm, stat } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo, createServer as createTcpServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
@@ -81,6 +81,7 @@ projectDescribe("项目电脑（真实 Docker）", () => {
   let root = "";
   let clock = Date.now();
   let availableMemory = Number.MAX_SAFE_INTEGER;
+  let freeDisk = Number.MAX_SAFE_INTEGER;
   let manager: UserComputerManager;
   let client: UserComputerClient;
   let stopServing = async () => {};
@@ -119,7 +120,7 @@ projectDescribe("项目电脑（真实 Docker）", () => {
           runBytes: 64 * MIB,
           sharedMemoryBytes: 256 * MIB,
         },
-        disk: { sizeBytes: 2048 * MIB, reserveBytes: 0 },
+        disk: { sizeBytes: 2048 * MIB, startBytes: 256 * MIB, reserveBytes: 1024 * MIB },
         network: { pool: "10.232.0.0/16", proxyPort: 3128 },
         relaySocket: path.join(root, "models.sock"),
         keepAfterUseMs: KEEP_AFTER_USE_MS,
@@ -131,6 +132,7 @@ projectDescribe("项目电脑（真实 Docker）", () => {
     manager = new UserComputerManager(config, {
       now: () => clock,
       availableMemoryBytes: async () => availableMemory,
+      freeDiskBytes: async () => freeDisk,
     });
     await manager.resumeProjects();
     const server = await serveUserComputers(manager, config.socket.path);
@@ -504,4 +506,45 @@ projectDescribe("项目电脑（真实 Docker）", () => {
     );
     await crowded.close();
   }, 120_000);
+
+  it("正向：旧电脑没用到的空间不算占用，照样开得出来；反向：真快满时停掉正在涨的那台，腾出地方以后文件还在、接着做", async () => {
+    const idle = path.join(root, "state", "computers");
+    for (let index = 0; index < 20; index++) {
+      const directory = path.join(idle, `idle-${index}`);
+      await mkdir(directory, { recursive: true });
+      const image = await open(path.join(directory, "disk.img"), "w");
+      await image.truncate(10 * 1024 * MIB);
+      await image.close();
+    }
+    freeDisk = 4096 * MIB;
+    const growing: ProjectLine = { ownerId, project: "disk", line: "growing" };
+    const quiet: ProjectLine = { ownerId, project: "disk", line: "quiet" };
+    expect((await shell(quiet, "true")).exitCode).toBe(0);
+    expect((await shell(growing, "echo kept > ~/kept.txt")).exitCode).toBe(0);
+    expect(await manager.relieveDisk()).toBeNull();
+
+    const written = "dd if=/dev/urandom of=$HOME/big bs=1M count=300 2>/dev/null; sync";
+    expect((await shell(growing, written)).exitCode).toBe(0);
+    freeDisk = 1023 * MIB;
+    const key = (line: ProjectLine) =>
+      projectLineKey(computerOwnerKey(line.ownerId), line.project, line.line);
+    expect(await manager.relieveDisk()).toBe(key(growing));
+    const states = new Map((await manager.status()).map((each) => [each.ownerKey, each.state]));
+    expect(states.get(key(growing))).toBe("stopped");
+    expect(states.get(key(quiet))).toBe("running");
+    expect(await manager.relieveDisk()).toBeNull();
+    await expect(shell(growing, "true")).rejects.toMatchObject({
+      code: "COMPUTER_WAITING_FOR_DISK",
+    });
+
+    freeDisk = 4096 * MIB;
+    expect((await shell(growing, "cat ~/kept.txt; rm ~/big")).stdout.trim()).toBe("kept");
+    const image = path.join(idle, key(growing), "disk.img");
+    const before = (await stat(image)).blocks * 512;
+    freeDisk = 1023 * MIB;
+    await shell(growing, "dd if=/dev/urandom of=$HOME/small bs=1M count=20 2>/dev/null; sync");
+    expect(await manager.relieveDisk()).toBe(key(growing));
+    expect(before - (await stat(image)).blocks * 512).toBeGreaterThan(200 * MIB);
+    freeDisk = Number.MAX_SAFE_INTEGER;
+  }, 300_000);
 });

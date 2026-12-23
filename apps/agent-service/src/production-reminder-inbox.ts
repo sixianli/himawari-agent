@@ -79,6 +79,7 @@ export class ProductionReminderInbox {
     registry.register({
       kind: REMINDER_EVENT_KIND,
       describe: "到点的提醒",
+      label: { zh: "提醒到点后", en: "When a reminder went off", ja: "リマインダーの時刻になって" },
       externalContent: false,
       fromOwner: false,
       priority: REMINDER_PRIORITY,

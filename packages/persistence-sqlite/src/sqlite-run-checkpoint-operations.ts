@@ -384,7 +384,7 @@ export class SqliteRunCheckpointOperations {
     const raw = this.database
       .prepare(`SELECT revision, phase, context_ref, runtime_event_count,
       last_trace_event_id, terminal_status, output_kind, final_answer_ref, diagnostic_code, suspension_json,
-      handover_pause_json
+      handover_pause_json, updated_at
       FROM run_coordination_checkpoints WHERE run_id = ? AND owner_id = ? AND agent_id = ?`)
       .get(runId, ownerId, agentId);
     if (!raw) return undefined;
@@ -406,6 +406,7 @@ export class SqliteRunCheckpointOperations {
       ...(queuedToolBatch ? { queuedToolBatch } : {}),
       runId,
       revision: integer(row["revision"]),
+      savedAt: text(row["updated_at"]),
       checkpoint: checkpoint({
         ...(row["suspension_json"] ? { suspension: JSON.parse(text(row["suspension_json"])) } : {}),
         ...(row["handover_pause_json"]

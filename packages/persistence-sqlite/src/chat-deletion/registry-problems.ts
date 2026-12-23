@@ -41,9 +41,15 @@ export function chatContentRegistryProblems(
     if (entry.handling === "taken" || entry.handling === "cleared")
       for (const { column } of entry.found)
         if (!columns.has(column)) problems.push(`${table}: has no column ${column}`);
-    if (entry.handling === "cleared")
-      for (const column of Object.keys(entry.columns))
+    if (entry.handling === "cleared") {
+      const cleared = Object.keys(entry.columns);
+      for (const column of [...cleared, ...entry.stays])
         if (!columns.has(column)) problems.push(`${table}: has no column ${column}`);
+      const listed = new Set([...cleared, ...entry.stays]);
+      for (const column of columns)
+        if (!listed.has(column))
+          problems.push(`${table}: ${column} is neither cleared nor listed as staying`);
+    }
     if (entry.handling === "dropped")
       for (const column of entry.payloads)
         if (!keys.some((key) => key.from === column && key.table === "payloads"))

@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { createServer, type Server } from "node:net";
 import { fetch } from "undici";
 import { afterEach, describe, expect, it } from "vitest";
-import { createPublicWebDispatcher } from "../src/index.js";
+import { ANY_PUBLIC_HTTPS_SITE, createPublicWebDispatcher } from "../src/index.js";
 
 const servers: Server[] = [];
 afterEach(async () => {
@@ -79,5 +79,24 @@ describe("[NL-2] service-process web egress guard", () => {
     await fetch(`https://localhost:${port}/`, { dispatcher }).catch(() => undefined);
     expect(seen.length).toBeGreaterThan(0);
     expect(accepted.length).toBeGreaterThan(0);
+  });
+
+  it("[ADR 0391] lets any public site through on the https port only, still never a private address", async () => {
+    const { port, accepted } = await listener();
+    const dispatcher = (isPublic: boolean) =>
+      createPublicWebDispatcher({
+        allowedTargets: ANY_PUBLIC_HTTPS_SITE,
+        isPublicAddress: () => isPublic,
+      });
+    expect(
+      await failureCode(fetch(`https://localhost:${port}/`, { dispatcher: dispatcher(true) })),
+    ).toBe("WEB_EGRESS_TARGET_DENIED");
+    expect(await failureCode(fetch("http://localhost/", { dispatcher: dispatcher(true) }))).toBe(
+      "WEB_EGRESS_TARGET_DENIED",
+    );
+    expect(await failureCode(fetch("https://localhost/", { dispatcher: dispatcher(false) }))).toBe(
+      "WEB_EGRESS_ADDRESS_DENIED",
+    );
+    expect(accepted).toHaveLength(0);
   });
 });

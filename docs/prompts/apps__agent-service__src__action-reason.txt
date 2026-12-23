@@ -1,0 +1,8 @@
+调用点：apps/agent-service/src/action-reason.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== tools.action-reason ==
+用途：会记进“做过的事”的写操作工具共有的可选参数 why 的说明：一句写给用户看的理由
+位置：tools　输出：free-text
+----
+可选。用一句话告诉用户你为什么做这件事，会原样显示在用户的“做过的事”里，用户看到它就能明白这件事的来由。写给用户看，用用户的语言，不写工具名和编号；用户刚在对话里明说要你做的，可以不填。

@@ -70,6 +70,8 @@ public enum BrowserLiveEvent: Sendable, Equatable {
     case focus(editable: Bool, box: BrowserLiveBox?)
     case control(mode: BrowserLiveMode, secondsLeft: Int?, reason: String?)
     case controlEnding(secondsLeft: Int)
+    case ask(BrowserLiveAsk)
+    case asked(id: String, failed: Bool)
     case refused(reason: String)
     case ended(reason: String)
 
@@ -98,6 +100,11 @@ public enum BrowserLiveEvent: Sendable, Equatable {
         case "notice":
             guard object["reason"] as? String == "control_ending", let seconds = object["secondsLeft"] as? Int else { return nil }
             return .controlEnding(secondsLeft: seconds)
+        case "ask":
+            return BrowserLiveAsk.decode(object).map(BrowserLiveEvent.ask)
+        case "asked":
+            guard let id = object["id"] as? String else { return nil }
+            return .asked(id: id, failed: object["failed"] as? Bool ?? false)
         case "refused":
             return .refused(reason: object["reason"] as? String ?? "")
         case "end":
@@ -154,6 +161,8 @@ public enum BrowserLiveCommand: Sendable, Equatable {
     case text(String)
     case key(BrowserLiveKey)
     case frame(BrowserLiveSize)
+    case answer(id: String, value: String?)
+    case file(id: String, index: Int, name: String, offset: Int, data: Data)
 
     public static let textLimit = 4096
 
@@ -163,9 +172,9 @@ public enum BrowserLiveCommand: Sendable, Equatable {
         case .ack:
             object = ["type": "ack"]
         case let .control(mode):
-            object = ["type": "control", "mode": mode.rawValue]
+            object = mode == .takeover ? ["type": "control", "mode": mode.rawValue, "asks": true] : ["type": "control", "mode": mode.rawValue]
         case let .takeOver(spot):
-            object = ["type": "control", "mode": BrowserLiveMode.takeover.rawValue, "spot": spot]
+            object = ["type": "control", "mode": BrowserLiveMode.takeover.rawValue, "spot": spot, "asks": true]
         case let .tap(x, y):
             object = ["type": "tap", "x": Self.share(x), "y": Self.share(y)]
         case let .press(phase, x, y):
@@ -178,6 +187,10 @@ public enum BrowserLiveCommand: Sendable, Equatable {
             object = ["type": "key", "key": key.rawValue]
         case let .frame(size):
             object = ["type": "frame", "maxWidth": size.maxWidth, "maxHeight": size.maxHeight, "quality": size.quality]
+        case let .answer(id, value):
+            object = ["type": "answer", "id": id, "value": value ?? NSNull()]
+        case let .file(id, index, name, offset, data):
+            object = ["type": "file", "id": id, "file": index, "name": name, "offset": offset, "data": data.base64EncodedString()]
         }
         return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
     }

@@ -101,7 +101,6 @@
     "agent-service-ready": 830
   },
   "handoffProbe": {
-    "enforce": false,
     "intervalSeconds": 0.25,
     "cloudflareOriginTimeoutSeconds": 125,
     "cloudflareOriginTimeoutSource": "https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-524/",

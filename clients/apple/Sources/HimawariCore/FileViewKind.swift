@@ -22,6 +22,8 @@ public enum FileViewKind: Equatable, Sendable, CaseIterable {
 
     public var hasSourceToggle: Bool { self == .markdown || self == .html }
 
+    public var sharesAsPDF: Bool { self == .markdown || self == .html }
+
     public var findsInPlace: Bool {
         switch self {
         case .html, .text, .pdf: true

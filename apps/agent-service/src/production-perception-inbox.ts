@@ -46,6 +46,11 @@ export class ProductionPerceptionInbox {
     registry.register({
       kind: PERCEPTION_EPISODE_EVENT_KIND,
       describe: "手机感知到的一段经历",
+      label: {
+        zh: "手机感知到一段经历后",
+        en: "After your phone noticed something",
+        ja: "スマートフォンが何かを感知したあと",
+      },
       externalContent: true,
       fromOwner: false,
       priority: PERCEPTION_EPISODE_PRIORITY,

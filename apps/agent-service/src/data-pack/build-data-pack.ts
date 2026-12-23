@@ -165,6 +165,7 @@ interface ActionRow {
   readonly detail: string;
   readonly title: string | null;
   readonly preview: string | null;
+  readonly reason: string | null;
   readonly state: string;
   readonly basis: string | null;
   readonly createdAt: string;
@@ -215,8 +216,8 @@ function countEarlierVersions(database: Database, scope: ExportScope): number {
 function listActions(database: Database, scope: ExportScope): readonly ActionRow[] {
   return database
     .prepare(
-      `SELECT id, tool, detail, title, preview, state, basis, created_at AS createdAt,
-        settled_at AS settledAt, undo_of AS undoOf
+      `SELECT id, tool, detail, title, preview, reason, state, basis,
+        created_at AS createdAt, settled_at AS settledAt, undo_of AS undoOf
       FROM action_ledger
       WHERE owner_id = @ownerId AND agent_id = @agentId AND state <> 'asked'
       ORDER BY created_at, id`,
@@ -589,10 +590,15 @@ class DataPackBuild {
       title: shown(row.title),
       detail: shown((JSON.parse(row.detail) as { readonly zh: string }).zh) ?? "",
       preview: shown(row.preview),
+      reason: shown(row.reason),
     }));
     const read: PackReaderEntry[] = actions.toReversed().map((action) => ({
       title: action.title ?? action.detail,
-      text: [action.title === null ? null : action.detail, action.preview]
+      text: [
+        action.title === null ? null : action.detail,
+        action.preview,
+        action.reason === null ? null : `为什么：${action.reason}`,
+      ]
         .filter((text) => text !== null && text !== "")
         .join("\n"),
       at: action.at,

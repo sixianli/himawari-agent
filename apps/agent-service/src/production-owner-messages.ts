@@ -24,6 +24,7 @@ export function registerOwnerMessageSource(registry: InboxSourceRegistry): void 
   registry.register({
     kind: OWNER_MESSAGE_INBOX_KIND,
     describe: "你的消息",
+    label: { zh: "你在对话里说", en: "You said in the chat", ja: "チャットであなたが言った" },
     externalContent: false,
     fromOwner: true,
     priority: OWNER_INBOX_PRIORITY,

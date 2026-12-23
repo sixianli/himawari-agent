@@ -6,13 +6,13 @@ approved_version: "089d4e4eeaba"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr7np6n6QVqrTXMqe51fZWAa"
 approved_at: "2026-12-21T22:06:12Z"
 approved_choice: "同意,先对比再做"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0320-subthreads-form-a-task-tree-that-stops-together.md"
 date: "2026-12-22"
 covers: "apps/agent-service/src/production-subthreads.ts, apps/agent-service/src/production-inbox-delivery.ts, packages/prompt-catalog/src/subthreads.ts, packages/application/src/services/run-coordinator.ts, packages/application/src/services/run-execution-input-service.ts, packages/runtime-pi/src/pi-runtime-adapter.ts"
-verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
+verified_at: "f84bec09d539f99169fd4319a51e42651a2c751e"
 ---
 
 # ADR 0369：长活交给同一层后台来做，带着主对话的全部内容接着做，到点不掐断
@@ -28,6 +28,7 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 - [决定](#decision)
 - [花多少钱](#cost)
 - [上线顺序](#delivery-order)
+- [实现说明](#implementation-notes)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -80,7 +81,7 @@ flowchart LR
 | 8 | “做完手上这一步先停、下次接着走”已经有现成零件 | [ADR 0351](0351-deploys-hand-over-to-the-new-version-without-the-app-noticing.md) 上线交接用的 `pauseForHandover` |
 | 9 | 进度、叫停、花费上限、结果交回、“后台在办”已经做好 | [ADR 0320](0320-subthreads-form-a-task-tree-that-stops-together.md)、[ADR 0337](0337-one-rounds-page-lists-everything-the-task-did.md) |
 | 10 | 一次运行中途能不能换到后台名下、正在跑的那一步不断 | 未核实，上线顺序第 3 步先试；不行就等手上这一步做完再换 |
-| 11 | 从空白开始又贵又慢，这一点属实；但现在不开子线程，主要是因为还没有要拆的大活 | [同一份报告](https://claude.ai/artifact/VT94wwZ1B8vQmqiM7eLpPu)：12-08 起你发的 145 条消息里，没有一条是几件互不相干的事；同一个新闻问题，自己并行查 40 秒答完，拆成 4 个用了 4 分 17 秒，内容更多；12-06 的评测里，拆的平均 0.072 美元，不拆的 0.0175 美元，约 4 倍，只有 9 次，当大概看。所以本方案是为写项目、长时间调研、实时语音这些大活准备的，不是为了让模型多开子线程。Sonnet 5.5 遇到真该拆的事会不会拆，没测过 |
+| 11 | 开子线程又贵又慢，这一点属实；但现在不开，主要是因为还没有要拆的大活 | [同一份报告](https://claude.ai/artifact/VT94wwZ1B8vQmqiM7eLpPu)：12-08 起你发的 145 条消息里，没有一条是几件互不相干的事；同一个新闻问题，自己并行查 40 秒答完，拆成 4 个用了 4 分 17 秒，内容更多，能证实的慢处有两个：第 4 个因为同时最多 3 件，干等约 1 分 40 秒；67 次工具调用里 26 次是记计划和交结果（是不是重查了主对话已经知道的东西，搜索词过了保存期，证实不了）；12-06 的评测里，拆的平均 0.072 美元，不拆的 0.0175 美元，约 4 倍，只有 9 次，当大概看。所以本方案是为写项目、长时间调研、实时语音这些大活准备的，不是为了让模型多开子线程。Sonnet 5.5 遇到真该拆的事会不会拆，没测过 |
 
 <a id="root-cause"></a>
 
@@ -89,7 +90,7 @@ flowchart LR
 你要的是两样同时成立：随时能说话，长活也做得完。现在二选一：
 
 - 主对话自己做：上下文全，但做的时候占着主对话，5 分钟到点就失败。
-- 开子线程：不占主对话，也能接着做，但它从空白开始。模型要先写一长串说明，对方看不到主对话里已经知道的东西，所以更慢、更贵，也容易漏。
+- 开子线程：不占主对话，也能接着做，但它从空白开始。模型要先写一长串说明，对方看不到主对话里已经知道的东西，容易漏；实测也更慢、更贵，但有多少该算在从空白开始头上，证实不了（前提 11）。
 
 现在的活小，主对话自己做就够，这个缺口还不明显（前提 11）。写项目、长时间调研、边说话边办事一来，就绕不过去。
 
@@ -140,6 +141,24 @@ flowchart LR
 
 - 正向：查很多步的长活做到一半，问一句别的，主对话马上回答，长活的结果随后回来；超过 5 分钟的活做得完；做到一半说“改成下周”，后台那件照改；上线换版本时后台的活不断。
 - 反向：问天气不转后台；已经在写回答的不转；叫停以后不再有动作；分身读过外来网页后要发邮件，照样先问。
+
+<a id="implementation-notes"></a>
+
+## 实现说明
+
+写“决定”里各条的具体做法，按编码时查到的事实调整，不进决定一节。
+
+- **第 5 条（到时限不掐断）已做。**
+  - 时限（配置键 `deadlines.runMs`）只管一步：每次工具从开始时算起，各有一整段时限。每满一轮，程序查一次花费，在下一个工具结果后面追加一条说明（`chat.round-finished`），同一次运行接着做。历史、提示词和工具都不动，缓存照样命中。
+  - 没有照前提 8 用 `pauseForHandover` 先停再接：重新接要核对提示词、工具和授权版本，中途连上一个应用就会被拒绝（`RUNTIME_CONTINUATION_BINDING_CHANGED`），长活反而更容易断。
+  - 花到上限：主对话比的是这一轮自己花的钱和一棵任务树的上限（设置项 `subthreadTreeBudgetDollars`）；子线程照旧比自己和上层的上限。到了就追加 `chat.round-spend-limit`，之后的工具一律不执行，模型只写做到哪、还差什么。
+  - 没有进展：沿用现有的绕圈判断（`packages/runtime-pi/src/pi-tool-progress-guard.ts`）。停下时它写的总结留在对话里，以前直接丢掉。
+  - 一步超过时限再加 30 秒没有任何动静，才当成卡住，记 `RUN_EXECUTION_DEADLINE_EXCEEDED`。
+  - 服务中断后，恢复的期限从最后一次存进度算起，给一整轮，不再看第一轮的截止时间。
+  - 后台的活由收件箱（把任务、邮件、提醒这些事件交给一次运行去做的那一层）投递，它以前另有一道总时限：10 分钟没做完就取消这次运行，过一会儿从头重做，三次后放弃。这道总时限已经拿掉。配置键 `runPolicy.inbox.runTimeoutMinutes` 没有改名，现在只管一件事：主对话里的一次运行停下来等你同意，或者你点了同意以后它迟迟没有接着做，最多等多久。
+  - 上线或重启停下服务时，收件箱以前也会取消正在做的运行，新版本从头再做一遍。现在不取消：事件表的 `run_id` 列一开始就记下是哪次运行在做，新版本拿到同一个事件时接着等那一次运行；它在没人等的时候已经做完了，就从交回结果那一步接上。
+  - 判断一个事件是不是卡死，不再按时间猜本进程在不在做，只看它是不是正在本进程手里。
+- **第 1 到 4、6 到 10 条还没做。**
 
 <a id="options"></a>
 

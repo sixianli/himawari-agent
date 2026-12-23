@@ -50,6 +50,7 @@ let interfaceTargets: [Target] = [
     ),
     .testTarget(name: "HimawariManageTests", dependencies: ["HimawariManage", "HimawariCore", "HimawariDesign"]),
     .testTarget(name: "HimawariChatTests", dependencies: ["HimawariChat"]),
+    .testTarget(name: "HimawariDesignTests", dependencies: ["HimawariDesign", "HimawariCore"]),
     .target(
         name: "HimawariMacUI",
         dependencies: [

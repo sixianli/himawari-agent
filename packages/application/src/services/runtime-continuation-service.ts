@@ -92,10 +92,11 @@ export class RuntimeContinuationService implements RuntimeContinuationPort {
     };
     if (!decoded.scope || typeof decoded.scope !== "object" || Array.isArray(decoded.scope))
       throw new Error("RUNTIME_CONTINUATION_CONTEXT_CHANGED");
-    const { executionDeadlineAt: _savedDeadline, ...savedScope } = decoded.scope as Record<
-      string,
-      unknown
-    >;
+    const {
+      executionDeadlineAt: _savedDeadline,
+      stepLimitMs: _savedStepLimit,
+      ...savedScope
+    } = decoded.scope as Record<string, unknown>;
     const currentScope = this.scope(request);
     if (canonical(savedScope) !== canonical(currentScope)) {
       const { authority: previousAuthority, ...previousSemantic } = savedScope;
@@ -115,6 +116,7 @@ export class RuntimeContinuationService implements RuntimeContinuationPort {
       continuationRef: _continuation,
       knownToolResult: _knownToolResult,
       executionDeadlineAt: _executionDeadlineAt,
+      stepLimitMs: _stepLimitMs,
       executionLease,
       ...semantic
     } = request;

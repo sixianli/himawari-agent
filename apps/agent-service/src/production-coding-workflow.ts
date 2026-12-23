@@ -33,6 +33,7 @@ import {
   type WorkflowAuthority,
 } from "./production-file-read-workflow.js";
 import { stageTiming } from "./production-stage-timing.js";
+import { withKeptPath } from "./web-tool-run.js";
 
 type Tool =
   | "read"
@@ -489,9 +490,10 @@ export async function executeProductionCodingRequest(
     if (previous) return previous;
     const hit = memory && memoryKey ? memory.cached(memoryKey) : undefined;
     if (hit) {
+      const current = await withKeptFile(services, hit);
       await active();
-      await ctx.save("host-result", hit);
-      return hit;
+      await ctx.save("host-result", current);
+      return current;
     }
     if (!(await commitDispatch(services, permission, intent.id)))
       return failed("AUTHORIZATION_COMMIT_FAILED");
@@ -518,10 +520,20 @@ export async function executeProductionCodingRequest(
       memory.observe(providers, settled);
       memory.remember(memoryKey, tool as "web_search" | "web_fetch", settled);
     }
-    await ctx.save("host-result", settled);
-    return settled;
+    const current = await withKeptFile(services, settled);
+    await ctx.save("host-result", current);
+    return current;
   }
   return failed(tool === "web_search" ? "WEB_SEARCH_UNAVAILABLE" : "WEB_FETCH_UNAVAILABLE");
+}
+
+async function withKeptFile(
+  services: ProductionFileReadServices,
+  result: RuntimeToolSettledResult,
+): Promise<RuntimeToolSettledResult> {
+  const { keptFile } = services;
+  if (!keptFile || result.outcome !== "succeeded") return result;
+  return { ...result, modelContent: await withKeptPath(result.modelContent, keptFile) };
 }
 
 const CHANGING_TOOLS: ReadonlySet<string> = new Set(["write", "edit", "bash"]);

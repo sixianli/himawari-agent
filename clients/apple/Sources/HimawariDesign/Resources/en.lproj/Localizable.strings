@@ -32,3 +32,12 @@
 "accessState.systemDenied" = "Not allowed in iOS";
 "accessState.paused" = "Paused";
 "accessState.unsupported" = "Server doesn't support this yet";
+"fileViewer.sharePDF" = "PDF";
+"fileViewer.sharePDFDetail" = "Opens for anyone who gets it";
+"fileViewer.shareOriginal" = "Original File";
+"fileViewer.shareOriginalExtension" = "Original File (.%@)";
+"fileViewer.shareOriginalDetail" = "For someone who will keep editing";
+"fileViewer.sharePDFMaking" = "Making PDF";
+"fileViewer.sharePDFFailed" = "Couldn’t Make a PDF";
+"fileViewer.shareOriginalInstead" = "Share Original File";
+"fileViewer.cancel" = "Cancel";

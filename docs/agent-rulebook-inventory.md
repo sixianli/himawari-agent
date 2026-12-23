@@ -172,6 +172,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 - 文件和沙箱边界：只能读写主人授权的工作目录，`.git`、`.env`、`.himawari-recovery` 不能读写；对应 `chat.capabilities.*` 的文字和 `tools.policy-blocked.*` 的拒绝说明。
 - 出站遮盖：密码、验证码、银行卡、证件号在发给模型前由程序遮住（[ADR 0305](adr/0305-recognizing-and-masking-secrets.md)、[ADR 0185](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0185-mark-passwords-and-keys-sensitive-instead-of-dropping-them.md)），`packages/sensitive-capture/`。
 - 工具反复调用没进展时停止并追加说明：`chat.tool-loop-stopped`。
+- 一件事做得久不会被掐断：每满一轮时限（配置键 `deadlines.runMs`）查一次花费并追加一条说明 `chat.round-finished`；花到上限时追加 `chat.round-spend-limit`，之后的工具调用一律返回 `chat.round-tool-refused`（[ADR 0369](adr/0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md)）。
 
 [↑ 回到阅读导航](#contents)
 

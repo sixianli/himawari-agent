@@ -136,7 +136,12 @@ describe("全部导出的压缩包", () => {
       .prepare("UPDATE thread_messages SET run_id = 'run-thread-a' WHERE id = 'thread-a-m2'")
       .run();
     await seedMemory(side, { id: "memory-1", text: "喜欢海边" });
-    seedAction(side, { id: "action-1", title: "看海", detail: "建了一个日程" });
+    seedAction(side, {
+      id: "action-1",
+      title: "看海",
+      detail: "建了一个日程",
+      reason: "你上周说想看海",
+    });
 
     const { summary, files, text, under, progress } = await pack(side);
 
@@ -152,6 +157,10 @@ describe("全部导出的压缩包", () => {
     expect(text("照片和文件/2026-11/清单.txt")).toBe("买菜清单：番茄");
     expect(text("照片和文件/2026-11/报告.md")).toBe("# 报告\n第二版");
     expect(text("做过的事/做过的事.md")).toContain("看海");
+    expect(text("做过的事/做过的事.md")).toContain("为什么：你上周说想看海");
+    expect(JSON.parse(text("做过的事/data/actions.jsonl"))).toMatchObject({
+      reason: "你上周说想看海",
+    });
     const portable = under("记忆和规则");
     verifyIntegrity(portable, side.migrationSequence);
     parsePortable(portable, side.migrationSequence);
@@ -198,6 +207,7 @@ describe("全部导出的压缩包", () => {
       id: "action-1",
       title: `设 ${SECRET_API_KEY}`,
       detail: `用了 ${SECRET_API_KEY}`,
+      reason: `因为 ${SECRET_API_KEY}`,
     });
     const { summary, files, text } = await pack(side, {
       documentText: async () => ({ state: "text", text: `甲方密钥 ${SECRET_API_KEY}` }),
@@ -214,11 +224,11 @@ describe("全部导出的压缩包", () => {
       "settings.env",
       "合同.pdf",
       "聊天里的 1 段话",
-      "做过的事里的 2 处",
+      "做过的事里的 3 处",
       "记忆和规则里的 2 处",
     ])
       expect(left).toContain(name);
-    expect(summary.withheld).toBe(7);
+    expect(summary.withheld).toBe(8);
   });
 
   it("[P1-6] 大文件从电脑里取；取不到、存丢了、没存过的都写进“没放进去的”，不算放进来了", async () => {

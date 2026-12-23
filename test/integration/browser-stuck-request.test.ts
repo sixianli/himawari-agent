@@ -69,6 +69,7 @@ function watchThePublicBrowser() {
     quality: 50,
     controlLimitMs: 600_000,
     controlWarnMs: 60_000,
+    maxFileBytes: 1_000_000,
   });
   channel.onMessage((message) => {
     messages.push(message);

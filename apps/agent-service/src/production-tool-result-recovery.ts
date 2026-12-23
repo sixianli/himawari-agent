@@ -12,12 +12,7 @@ import type {
   RuntimeRequest,
   SandboxExecutionRecord,
 } from "@himawari-agent/application";
-import {
-  pausedDeadline,
-  runArtifactKey,
-  runLogTool,
-  storedRunArtifactKey,
-} from "@himawari-agent/application";
+import { runArtifactKey, runLogTool, storedRunArtifactKey } from "@himawari-agent/application";
 import { canonicalAuthorizationSnapshot } from "@himawari-agent/application/action-intent-snapshot";
 import { isSandboxReservationNeverStarted } from "@himawari-agent/application/sandbox-execution-projection";
 import {
@@ -109,16 +104,8 @@ export function createProductionToolResultRecovery(options: {
       operationKey: runArtifactKey("run-execution-input", "v1"),
     });
     if (!inputArtifact) return undefined;
-    const frozen = await read(inputArtifact.payloadRef);
-    if (
-      frozen["version"] !== "run-execution-input.v2" ||
-      typeof frozen["deadlineAt"] !== "string" ||
-      !Number.isFinite(Date.parse(frozen["deadlineAt"]))
-    )
+    if ((await read(inputArtifact.payloadRef))["version"] !== "run-execution-input.v2")
       return undefined;
-    const deadlineAt =
-      pausedDeadline(frozen["deadlineAt"], saved.checkpoint, clock.now()) ?? frozen["deadlineAt"];
-    if (deadlineAt <= clock.now()) return undefined;
     const trace = [];
     let after = 0;
     for (;;) {
@@ -193,6 +180,7 @@ export function createProductionToolResultRecovery(options: {
       if (
         !known ||
         plan.mode !== "foreground" ||
+        plan.originalDeadlineAt <= clock.now() ||
         !plan.identity.invocationId.startsWith("runtime-tool:")
       )
         continue;
@@ -295,7 +283,7 @@ export function createProductionToolResultRecovery(options: {
               ? admission.record.facts.resource.sequence
               : admission.reservation.sequence,
           completedStreamOrdinal: batch.completedStreamOrdinal,
-          deadlineAt,
+          deadlineAt: plan.originalDeadlineAt,
         },
         binding: {
           capabilityRef: waiting["capabilityRef"],

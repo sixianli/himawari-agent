@@ -7,6 +7,7 @@ import type {
   CancelCoordinatedRunInput,
   ClockPort,
   DataClassification,
+  FinishedRound,
   OwnerRuleScope,
   OwnerTimeZoneReader,
   PayloadProtectorPort,
@@ -16,6 +17,7 @@ import type {
   ResultNoticeRecord,
   RunExecutionSourcePort,
   RuntimeCustomToolDescriptor,
+  RuntimeRoundNote,
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
   SubthreadRecord,
@@ -52,6 +54,9 @@ import type {
   ThreadTaskTreeRuns,
 } from "@himawari-agent/gateway-contracts";
 import {
+  CHAT_ROUND_FINISHED,
+  CHAT_ROUND_SPEND_LIMIT,
+  CHAT_ROUND_TOOL_REFUSED,
   RESULT_BOARD_CHANGED,
   RESULT_BOARD_GONE,
   RESULT_BOARD_GONE_RETURNED,
@@ -713,7 +718,7 @@ export class ProductionSubthreads {
 
   get conditions(): Pick<
     ProductionConditionTasks,
-    "list" | "stopByOwner" | "undoCreate" | "undoUpdate" | "undoCancel"
+    "list" | "stopByOwner" | "undoCreate" | "undoUpdate" | "undoCancel" | "describeAction"
   > {
     return this.#conditions;
   }
@@ -736,6 +741,11 @@ export class ProductionSubthreads {
     registry.register({
       kind: SUBTHREAD_EVENT_KIND,
       describe: "子线程",
+      label: {
+        zh: "子任务回报后",
+        en: "After a subtask reported back",
+        ja: "サブタスクの報告を受けて",
+      },
       externalContent: false,
       fromOwner: false,
       priority: 4,
@@ -744,6 +754,7 @@ export class ProductionSubthreads {
     registry.register({
       kind: MAIN_NOTE_EVENT_KIND,
       describe: "主对话",
+      label: { zh: "主对话交代的", en: "Asked by the main chat", ja: "メインの会話から頼まれて" },
       externalContent: false,
       fromOwner: false,
       priority: 3,
@@ -752,6 +763,7 @@ export class ProductionSubthreads {
     registry.register({
       kind: SUBTHREAD_CONTINUE_EVENT_KIND,
       describe: "接着做",
+      label: { zh: "接着做时", en: "While continuing", ja: "続きをしているとき" },
       externalContent: false,
       fromOwner: false,
       priority: 2,
@@ -760,6 +772,11 @@ export class ProductionSubthreads {
     registry.register({
       kind: TIMER_EVENT_KIND,
       describe: "定时",
+      label: {
+        zh: "定时任务到点后",
+        en: "When a scheduled task went off",
+        ja: "定期タスクの時刻になって",
+      },
       externalContent: false,
       fromOwner: false,
       priority: 2,
@@ -768,6 +785,11 @@ export class ProductionSubthreads {
     registry.register({
       kind: RESULT_BOARD_EVENT_KIND,
       describe: "结果板",
+      label: {
+        zh: "后台结果出来后",
+        en: "After a background result came in",
+        ja: "バックグラウンドの結果が出たあと",
+      },
       externalContent: false,
       fromOwner: false,
       priority: 3,
@@ -984,10 +1006,19 @@ export class ProductionSubthreads {
     return (await this.#limits(subthread))[0]?.cap ?? (await this.#treeBudgetMicros());
   }
 
+  async #reachedLimit(subthread: SubthreadRecord) {
+    return (await this.#limits(subthread)).reverse().find(({ cap, spent }) => spent >= cap);
+  }
+
+  async #runSpend(runId: string): Promise<{ readonly cap: number; readonly spent: number }> {
+    const { mainRun } = await this.#options.store.taskTreeFacts({ ...this.#scope, runId });
+    return { cap: await this.#treeBudgetMicros(), spent: mainRun?.spentMicros ?? 0 };
+  }
+
   async overBudget(threadId: string): Promise<boolean> {
     const subthread = await this.open(threadId);
     if (!subthread) return false;
-    const hit = (await this.#limits(subthread)).reverse().find(({ cap, spent }) => spent >= cap);
+    const hit = await this.#reachedLimit(subthread);
     if (!hit) return false;
     const { node: reachedBy, cap: budget, spent } = hit;
     if (reachedBy.budgetHitAt === null) {
@@ -1023,6 +1054,31 @@ export class ProductionSubthreads {
       });
     }
     return true;
+  }
+
+  async nextRound(finished: FinishedRound): Promise<RuntimeRoundNote> {
+    const subthread = finished.threadId ? await this.open(finished.threadId) : undefined;
+    const { cap, spent } = subthread
+      ? ((await this.#reachedLimit(subthread)) ?? {
+          cap: await this.#budget(subthread),
+          spent: await this.#spent(subthread),
+        })
+      : await this.#runSpend(finished.runId);
+    if (subthread) await this.overBudget(subthread.threadId);
+    return spent >= cap
+      ? {
+          modelContent: renderPrompt(CHAT_ROUND_SPEND_LIMIT, {
+            spent: dollars(spent),
+            budget: dollars(cap),
+          }),
+          refuseTools: CHAT_ROUND_TOOL_REFUSED.text,
+        }
+      : {
+          modelContent: renderPrompt(CHAT_ROUND_FINISHED, {
+            minutes: String(Math.max(1, Math.round(finished.elapsedMs / 60_000))),
+            spent: dollars(spent),
+          }),
+        };
   }
 
   async origin(threadId: string): Promise<
@@ -2300,6 +2356,37 @@ export class ProductionSubthreads {
       "active",
       this.#nextFrom(storedSchedule(timer.schedule), this.#options.clock.now()),
     );
+  }
+
+  async describeScheduled(
+    runId: string,
+    toolCallId: string,
+  ): Promise<
+    | {
+        readonly id: string;
+        readonly title: string | null;
+        readonly task: string;
+        readonly schedule: string;
+        readonly nextAt: string | null;
+        readonly live: boolean;
+      }
+    | undefined
+  > {
+    const timer = await this.#options.store.readTimer({
+      ...this.#scope,
+      id: `timer:${digest([runId, toolCallId])}`,
+    });
+    if (!timer) return undefined;
+    const subthread = await this.#options.store.read({ ...this.#scope, threadId: timer.threadId });
+    const live = timer.status === "active" || timer.status === "paused";
+    return {
+      id: timer.id,
+      title: subthread?.title ?? null,
+      task: (await this.#text(timer.taskRef)) ?? "",
+      schedule: scheduleText(storedSchedule(timer.schedule), this.#timeZone),
+      nextAt: live ? timer.nextAt : null,
+      live,
+    };
   }
 
   async undoSchedule(runId: string, toolCallId: string): Promise<ActionUndoResult> {
