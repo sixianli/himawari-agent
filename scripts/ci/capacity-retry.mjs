@@ -26,17 +26,19 @@ export const SUITE_MAC_JOBS = [
 ];
 const suiteOrder = (name) => SUITE_MAC_JOBS.findIndex((prefix) => jobMatches(name, prefix));
 
-export async function jobsOf({ repo, runId, api = ghApi }) {
+export async function jobsOf({ repo, runId, api = ghApi, attempts = "latest" }) {
   const { jobs = [] } = await api(
     "GET",
-    `repos/${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`,
+    `repos/${repo}/actions/runs/${runId}/jobs?filter=${attempts}&per_page=100`,
   );
   return jobs;
 }
 
 export const SUITE_PLAN_JOB = "main-iphone/plan";
-export const tookTheTurn = (jobs) =>
-  jobs.some(({ name, conclusion }) => name === SUITE_PLAN_JOB && conclusion !== "skipped");
+export async function tookTheTurn({ repo, runId, api = ghApi }) {
+  const jobs = await jobsOf({ repo, runId, api, attempts: "all" });
+  return jobs.some(({ name, conclusion }) => name === SUITE_PLAN_JOB && conclusion !== "skipped");
+}
 
 async function unsuccessfulJobs({ repo, runId, api }) {
   const jobs = await jobsOf({ repo, runId, api });
@@ -83,7 +85,7 @@ async function supersededBy({ repo, workflow, run, api }) {
   );
   for (const other of siblings.filter(({ run_number }) => run_number > run.run_number)) {
     if (workflow !== SUITE_WORKFLOW) return other;
-    if (tookTheTurn(await jobsOf({ repo, runId: other.id, api }))) return other;
+    if (await tookTheTurn({ repo, runId: other.id, api })) return other;
   }
   return null;
 }
