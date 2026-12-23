@@ -674,6 +674,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
         : undefined,
     cacheKeepalive: {
       turnStarted: (request) => cacheKeepalive.turnStarted(request),
+      keptWarmUntil: (request) => cacheKeepalive.keptWarmUntil(request),
       remember: (request, snapshot): Promise<void> => cacheKeepalive.remember(request, snapshot),
       onFailure: cacheKeepaliveFailure,
     },
