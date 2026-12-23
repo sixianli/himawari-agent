@@ -27,14 +27,13 @@ import {
   retireDeployment,
 } from "@himawari-agent/domain";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SQLITE_PERSISTENCE_ERROR_CODES,
   SqliteProductStateRepository,
   type SqliteSlowOperation,
   type SqliteTimedOperation,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   authorityLeasePortConformance,
   productStateRepositoryPortConformance,
@@ -74,8 +73,7 @@ async function seedAuthority(input: {
   fencingToken?: number;
   insertLease?: boolean;
 }) {
-  const database = openQualifiedDatabase(input.databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(input.databasePath);
   const authorityEpoch = input.authorityEpoch ?? 1;
   const fencingToken = input.fencingToken ?? 1;
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(input.ownerId);
@@ -240,8 +238,7 @@ async function integrationRepository(
 describe("SQLite product-state transaction boundary", () => {
   it("persists deployment lifecycle and permanently fences retired deployments", async () => {
     const paths = await newStateRoot("himawari-sqlite-deployment-");
-    const database = openQualifiedDatabase(paths.databasePath);
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(paths.databasePath);
     database.prepare("INSERT INTO owners (id, revision) VALUES ('owner-deployment', 0)").run();
     database
       .prepare(

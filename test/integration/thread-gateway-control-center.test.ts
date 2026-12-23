@@ -22,12 +22,8 @@ import {
   type ThreadGatewaySubscription,
   threadGatewayMessageSchema,
 } from "@himawari-agent/gateway-contracts";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { ManualClock } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -58,8 +54,7 @@ async function seedState() {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-thread-gateway-"));
   temporaryDirectories.push(stateRoot);
   const databasePath = path.join(stateRoot, "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

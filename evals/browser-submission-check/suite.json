@@ -1,0 +1,27 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "提交前，给你看的卡和网页对不对得上、这一步该不该由你自己点",
+  "features": ["apps"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["scripts/evals/browser-submission-live.eval.ts"],
+  "watch": [
+    "packages/platform-node/src/submission-decision.ts",
+    "packages/application/src/services/submission-answer.ts"
+  ],
+  "prompts": [
+    "authorization.submission-same-question",
+    "authorization.submission-unsaid-question",
+    "authorization.submission-ready-question",
+    "authorization.submission-step-question",
+    "authorization.submission-plain-question"
+  ],
+  "weekly": true,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/browser-submission-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.1
+  },
+  "judges": ["scripts/evals/browser-submission-live.eval.ts"]
+}

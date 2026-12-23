@@ -1,24 +1,18 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   applyMigrations,
   createVerifiedMigrationSnapshot,
   loadBundledMigrations,
-  openQualifiedDatabase,
+  type openQualifiedDatabase,
 } from "../src/index.ts";
+import { databaseBuiltOnce } from "./support/database-built-once.ts";
 
-const directories: string[] = [];
 const T0 = "2026-11-01T00:00:00.000Z";
 const T1 = "2026-11-01T00:00:01.000Z";
 const OWNER = "owner-source-registry";
 const AGENT = "agent-source-registry";
-
-afterEach(async () => {
-  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
-});
 
 const TABLES = [
   "decision_ledger",
@@ -175,15 +169,22 @@ function seed(database: Database) {
     .run(OWNER, AGENT, digest, T1, OWNER, AGENT, digest, T1);
 }
 
-async function openMigrated(extra: (database: Database) => void = () => undefined) {
-  const directory = await mkdtemp(path.join(tmpdir(), "himawari-source-registry-"));
-  directories.push(directory);
-  const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+async function beforeRegistry() {
   const migrations = await loadBundledMigrations();
   const sequence = migrations.findIndex(({ name }) => name === "proactive_source_registry");
   expect(sequence).toBeGreaterThan(0);
+  return { migrations, sequence };
+}
+
+const openBeforeRegistry = databaseBuiltOnce("source-registry", async ({ database }) => {
+  const { migrations, sequence } = await beforeRegistry();
   applyMigrations(database, migrations.slice(0, sequence));
   seed(database);
+});
+
+async function openMigrated(extra: (database: Database) => void = () => undefined) {
+  const { database, directory } = await openBeforeRegistry();
+  const { migrations, sequence } = await beforeRegistry();
   extra(database);
   const before = { rows: rows(database), schema: schema(database) };
   const snapshot = await createVerifiedMigrationSnapshot(

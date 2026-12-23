@@ -5,15 +5,18 @@ import { pathToFileURL } from "node:url";
 import {
   allUnits,
   BUILD_UNIT,
-  failing,
   kindOf,
   reader,
   runUnits,
   trackedAppleFiles,
 } from "./iphone-suite.mjs";
-import { gitIn, locateUnits, mergesBetween, suspectsFor } from "./main-iphone.mjs";
+import { macQueue } from "./mac-queue.mjs";
+import { gitIn, locateUnits, mergesBetween, SearchPaused, suspectsFor } from "./main-iphone.mjs";
 
 const PROBE_MINUTES = 40;
+const MACHINE_MINUTES = 60;
+const SEARCH_MINUTES = 210;
+const minutesSince = (from) => (Date.now() - from) / 60_000;
 
 export function unitsPresent(units, root) {
   const present = new Set(allUnits(trackedAppleFiles(root), reader(root)));
@@ -60,17 +63,24 @@ export function createProbe({
       throw new Error("MAIN_IPHONE_PROBE_DEPENDENCIES");
     lock = wanted;
   };
+  let simulatorUsed = false;
+  const unusedSimulator = () => {
+    if (simulatorUsed && !run(path.join(scripts, "empty-simulator.sh"), [simulator], root))
+      throw new Error("MAIN_IPHONE_PROBE_SIMULATOR");
+    simulatorUsed = true;
+  };
   let count = 0;
   return async (sha, units) => {
     count += 1;
     const ok = build(sha);
     if (units.every((unit) => unit === BUILD_UNIT)) {
       log(`MAIN_IPHONE_PROBE ${sha} build=${ok}`);
-      return new Set(ok ? [] : units);
+      return { [BUILD_UNIT]: ok ? "fine" : "red" };
     }
     if (!ok) throw new Error(`MAIN_IPHONE_PROBE_BUILD ${sha}`);
     const present = unitsPresent(units, source);
     if (present.some((unit) => kindOf(unit) === "e2e")) dependencies();
+    if (present.length > 0) unusedSimulator();
     const results =
       present.length === 0
         ? []
@@ -80,76 +90,113 @@ export function createProbe({
             derived,
             simulator,
             work: path.join(work, `probe-${count}`),
+            limitMs: PROBE_MINUTES * 60_000,
           });
-    const red = failing(results).filter((unit) => units.includes(unit));
-    log(
-      `MAIN_IPHONE_PROBE ${sha} asked=${units.length} present=${present.length} red=${red.length}`,
+    const states = new Map(results.map(({ unit, state }) => [unit, state]));
+    const answers = Object.fromEntries(
+      units
+        .filter((unit) => states.get(unit) !== "left")
+        .map((unit) => [unit, states.get(unit) === "failed" ? "red" : "fine"]),
     );
-    return new Set(red);
+    log(
+      `MAIN_IPHONE_PROBE ${sha} asked=${units.length} present=${present.length} answered=${Object.keys(answers).length} red=${Object.values(answers).filter((answer) => answer === "red").length}`,
+    );
+    return answers;
+  };
+}
+
+export function rememberedProbe({ answers, probe, mayGoOn, save }) {
+  return async (commit, units) => {
+    const known = () => answers[commit] ?? {};
+    for (;;) {
+      const missing = units.filter((unit) => !known()[unit]);
+      if (missing.length === 0) return new Set(units.filter((unit) => known()[unit] === "red"));
+      if (!(await mayGoOn())) throw new SearchPaused();
+      const found = await probe(commit, missing);
+      if (Object.keys(found).length === 0) throw new Error(`MAIN_IPHONE_PROBE_NO_ANSWER ${commit}`);
+      answers[commit] = { ...known(), ...found };
+      save();
+    }
+  };
+}
+
+export async function searchOnward({ units, base, merges, before, probe, mayGoOn, write }) {
+  const started = Date.now();
+  const spent = () => (before?.spentMinutes ?? 0) + minutesSince(started);
+  const answers = structuredClone(before?.answers ?? {});
+  const progress = (found) => ({
+    answers,
+    found: found ?? [],
+    finished: found !== null,
+    spentMinutes: Math.round(spent()),
+  });
+  write(progress(null));
+  try {
+    const found = await locateUnits({
+      units,
+      base,
+      merges,
+      probe: rememberedProbe({ answers, probe, mayGoOn, save: () => write(progress(null)) }),
+      timeLeft: () => spent() < SEARCH_MINUTES,
+    });
+    write(progress(found));
+    return found;
+  } catch (error) {
+    if (error instanceof SearchPaused) return null;
+    throw error;
+  }
+}
+
+export function mayStillUse({ looked, started = Date.now(), log }) {
+  let first = true;
+  return async () => {
+    if (first) {
+      first = false;
+      return true;
+    }
+    if (minutesSince(started) > MACHINE_MINUTES) return false;
+    const { waiting } = await looked();
+    if (waiting.length > 0) log(`MAIN_IPHONE_SEARCH_YIELDS runs=${waiting.join(",")}`);
+    return waiting.length === 0;
   };
 }
 
 async function main() {
-  const plan = JSON.parse(process.env.PLAN);
-  const [asked, out, derived, simulator] = [
+  const { base, head, before, onlyPackages } = JSON.parse(process.env.SEARCH);
+  const [units, out, simulator] = [
     JSON.parse(process.argv[2] ?? "[]"),
     process.argv[3],
     process.argv[4],
-    process.argv[5],
   ];
-  if (asked.length === 0 || !out || !derived || !simulator) {
+  if (units.length === 0 || !out || !simulator) {
     process.stderr.write(
-      "usage: main-iphone-locate.mjs <units json> <out directory> <derived data of the tested commit> <simulator>, with PLAN in the environment\n",
+      "usage: main-iphone-locate.mjs <units json> <out directory> <simulator>, with SEARCH in the environment\n",
     );
     process.exit(64);
   }
   mkdirSync(out, { recursive: true });
-  const minutes = Number(process.env.LOCATE_MINUTES ?? 150);
-  const deadline = Date.now() + minutes * 60_000;
+  const log = (line) => process.stdout.write(`${line}\n`);
   const root = process.cwd();
-  const onlyBuild = asked.includes(BUILD_UNIT);
-  const probe = createProbe({ root, work: path.join(out, "probe"), simulator });
-  const recheck = onlyBuild
-    ? [
-        {
-          unit: BUILD_UNIT,
-          state: (await probe(plan.head, [BUILD_UNIT])).has(BUILD_UNIT) ? "failed" : "passed",
-        },
-      ]
-    : await runUnits({
-        units: asked,
-        root,
-        derived,
-        simulator,
-        work: path.join(out, "recheck"),
-      });
-  const units = failing(recheck);
-  const write = (found) =>
-    writeFileSync(
-      path.join(out, "results.json"),
-      `${JSON.stringify({ recheck, found }, null, 2)}\n`,
-    );
-  write([]);
-  if (units.length === 0) {
-    process.stdout.write("MAIN_IPHONE_LOCATED nothing-still-red\n");
-    return;
-  }
-  const merges = suspectsFor(units, mergesBetween(plan.base, plan.head, gitIn(root)));
-  process.stdout.write(
-    `MAIN_IPHONE_SUSPECTS ${merges.length} ${merges.map((merge) => merge.pull ?? merge.sha.slice(0, 9)).join(" ")}\n`,
+  const merges = suspectsFor(units, mergesBetween(base, head, gitIn(root)));
+  log(
+    `MAIN_IPHONE_SUSPECTS ${merges.length} ${merges.map((merge) => merge.pull ?? merge.sha.slice(0, 9)).join(" ")}`,
   );
-  const found = await locateUnits({
+  const found = await searchOnward({
     units,
-    base: plan.base,
+    base,
     merges,
-    probe,
-    timeLeft: () => deadline - Date.now() > PROBE_MINUTES * 60_000,
+    before,
+    probe: createProbe({ root, work: path.join(out, "probe"), simulator }),
+    mayGoOn: mayStillUse({
+      log,
+      looked: () => macQueue({ repo: process.env.GITHUB_REPOSITORY, onlyPackages }),
+    }),
+    write: (progress) =>
+      writeFileSync(path.join(out, "results.json"), `${JSON.stringify(progress, null, 2)}\n`),
   });
-  write(found);
-  for (const entry of found)
-    process.stdout.write(
-      `MAIN_IPHONE_LOCATED ${entry.unit} ${entry.culprit?.sha ?? "none"} ${entry.why}\n`,
-    );
+  if (found === null) log("MAIN_IPHONE_SEARCH_PAUSED another machine goes on from here");
+  for (const entry of found ?? [])
+    log(`MAIN_IPHONE_LOCATED ${entry.unit} ${entry.culprit?.sha ?? "none"} ${entry.why}`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
