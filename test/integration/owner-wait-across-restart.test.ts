@@ -82,6 +82,30 @@ describe("a round that stopped to wait for the owner survives a new version taki
     TEST_MS,
   );
 
+  it(
+    "records which version stopped, and still continues a card that an older release left without that record",
+    async () => {
+      const tracker = issueTracker();
+      const service = await open({
+        toolBatches: [[createIssue("call-1", "first")]],
+        answers: ["办好了"],
+        tools: tracker.tools,
+      });
+      const runId = await service.ownerSays();
+      await service.pump();
+      const stoppedBy = service.process().authority;
+      expect((await service.checkpointOf(runId))?.suspension?.authority).toEqual(stoppedBy);
+      expect(await service.forgetWhoStopped(runId)).toBe(1);
+      await service.restart();
+      expect((await service.checkpointOf(runId))?.suspension?.authority).toBeUndefined();
+      await service.answer((await service.waitingCards())[0], true);
+      await service.pump();
+      expect(await service.statusOf(runId)).toBe("completed");
+      expect(tracker.sent).toEqual(["first"]);
+    },
+    TEST_MS,
+  );
+
   it.each([
     {
       end: "denied",

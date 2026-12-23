@@ -337,6 +337,18 @@ export async function openRestartableService(script: RestartableServiceScript) {
       return (await repository.runCheckpointStore(ownerId, agentId, current.authority).read(runId))
         ?.checkpoint;
     },
+    async forgetWhoStopped(runId: RunId) {
+      const stored = openQualifiedDatabase(databasePath);
+      const { changes } = stored
+        .prepare(
+          `UPDATE run_coordination_checkpoints
+              SET suspension_json = json_remove(suspension_json, '$.authority')
+            WHERE run_id = ? AND json_extract(suspension_json, '$.authority') IS NOT NULL`,
+        )
+        .run(runId);
+      stored.close();
+      return changes;
+    },
     async restart(version?: NewVersion) {
       await current.composed.loop.stop(1_000).catch(() => undefined);
       return this.takeOver(version);
