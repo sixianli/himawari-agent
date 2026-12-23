@@ -57,6 +57,11 @@ beforeAll(async () => {
         response.writeHead(303, { location: "/slow" });
         response.end();
       }, SLOW_PAGE_MS / 2);
+    if (pathname === "/shut") {
+      response.writeHead(403, { "content-type": "text/html" });
+      response.end("<!doctype html><title>shut</title><p>Access Denied</p>");
+      return;
+    }
     if (pathname === "/never" || pathname === "/order") return;
     if (pathname === "/order-slow")
       return void setTimeout(
@@ -96,6 +101,9 @@ async function step(request: Record<string, unknown>): Promise<Answer> {
         navigationTimeoutMs: PAGE_WAIT_MS,
         actionTimeoutMs: 1_000,
         settleMs: 100,
+        slowAfterMs: 8_000,
+        reopenAfterMs: 20_000,
+        giveUpAfterMs: 30_000,
         maxTextChars: 20_000,
         ...request,
       }),
@@ -210,6 +218,40 @@ describe("a page that answers late or never", () => {
   );
 
   it(
+    "[I-261222-2kpb] tells the model the phone still shows the browser when a page never opened",
+    async () => {
+      const failure = await use(
+        call("call:never-opened", { action: "open", url: `${SITE}/never` }),
+        browserTools({ navigationTimeoutMs: PAGE_WAIT_MS }),
+      ).catch((error: unknown) => error);
+      expect(failure).toMatchObject({
+        code: "BROWSER_NAVIGATION_FAILED",
+        note: expect.stringContaining("用户在手机上的 Himawari 里能看到它的实时画面"),
+      });
+      expect((failure as { note: string }).note).toMatch(
+        /browser: \{"phase":"unanswered","site":"errands\.invalid".*"ownerSees":"此刻没有设备在显示它/u,
+      );
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[ADR-0392] tells the model a site refused the cloud browser instead of leaving it to guess",
+    async () => {
+      const { value } = await use(
+        call("call:shut", { action: "open", url: `${SITE}/shut` }),
+        browserTools(),
+      );
+      expect(value).toMatchObject({
+        page: { title: "shut" },
+        browser: { phase: "refused", status: 403, site: "errands.invalid" },
+        note: expect.stringContaining("网站拒绝了云端浏览器"),
+      });
+    },
+    CALL_MS,
+  );
+
+  it(
     "[I-261220-qou7] reads a page although a frame inside it never answers",
     async () => {
       const opened = await step({ action: "open", url: `${SITE}/framed` });
@@ -283,16 +325,18 @@ describe("a page that answers late or never", () => {
   );
 
   it(
-    "[I-261222-2kpb] tells the model the phone still shows the browser when a page never opened",
+    "[ADR-0392] notes for the operator that a page never opened, without naming the site",
     async () => {
-      const failure = await use(
-        call("call:never-opened", { action: "open", url: `${SITE}/never` }),
-        browserTools({ navigationTimeoutMs: PAGE_WAIT_MS }),
-      ).catch((error: unknown) => error);
-      expect(failure).toMatchObject({
-        code: "BROWSER_NAVIGATION_FAILED",
-        note: expect.stringContaining("用户在手机上的 Himawari 里能看到它的实时画面"),
-      });
+      const troubles: unknown[] = [];
+      const limits = { slowAfterMs: 500, reopenAfterMs: 700, giveUpAfterMs: 1_400 };
+      const tools = browserTools({ ...limits, onTrouble: (trouble) => troubles.push(trouble) });
+      await use(call("open-dead", { action: "open", url: `${SITE}/never` }), tools).catch(
+        (error: Error) => error,
+      );
+      await use(call("open-fine", { action: "open", url: `${SITE}/fine` }), tools);
+      expect(troubles).toEqual([
+        { event: "browser.trouble", kind: "unanswered", ms: expect.any(Number) },
+      ]);
     },
     CALL_MS,
   );

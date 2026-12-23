@@ -156,7 +156,7 @@ jobs:
     name: tests / ${{ matrix.key }}
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft != true }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     outputs:
       integration-1: ${{ steps.report.outputs.integration-1 }}
       integration-2: ${{ steps.report.outputs.integration-2 }}
@@ -227,6 +227,7 @@ jobs:
         if: ${{ startsWith(matrix.key, 'integration') }}
         env:
           HIMAWARI_CI_GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_LIMIT_WAIT_MINUTES: 61
         run: .ci-output/tools/bin/node scripts/ci/test-shards.mjs fetch --output "$CI_TEST_DURATIONS"
       - name: 执行共享检查
         run: .ci-output/tools/bin/node scripts/ci/run.mjs --check tests --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check
@@ -394,12 +395,13 @@ jobs:
       - tests
       - tooling
       - security
-    timeout-minutes: 15
+    timeout-minutes: 80
     permissions:
       contents: read
       pull-requests: read
       actions: read
     env:
+      GITHUB_LIMIT_WAIT_MINUTES: 61
       CI_NODE: 22.22.3
       CI_MATRIX: default
       CI_BASE: ${{ inputs.base_sha || '' }}

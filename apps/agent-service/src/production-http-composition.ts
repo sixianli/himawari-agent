@@ -79,6 +79,7 @@ import {
   type DeviceGatewayAuditFailure,
   type DeviceNotificationHub,
   type DevicePresence,
+  type DeviceProgramPort,
   DevicePushService,
   DeviceSignInService,
   EnvelopePayloadProtector,
@@ -273,6 +274,7 @@ import {
   type TimerReminders,
 } from "./production-timer-control.js";
 import type { ProductionUntoldResults } from "./production-untold-results.js";
+import { cancellingWithCards } from "./production-waiting-cards.js";
 import { WebPushPresence } from "./production-web-push.js";
 import {
   PRODUCTION_WEB_PUSH_OPERATIONS,
@@ -357,9 +359,15 @@ export interface ProductionHttpCompositionOptions {
   readonly vault?: VaultService;
   readonly browserTools?: Pick<
     ProductionBrowserTools,
-    "signedInSites" | "signOutSite" | "signInFromApp" | "ownerOnMac"
+    | "signedInSites"
+    | "signOutSite"
+    | "signInFromApp"
+    | "ownerOnMac"
+    | "noticeTrouble"
+    | "shownSession"
   >;
   readonly macChrome?: Pick<MacChromeBridge, "open" | "status">;
+  readonly projectProgram?: DeviceProgramPort;
   readonly deviceNotifications?: {
     readonly hub: DeviceNotificationHub;
     readonly presence: DevicePresence;
@@ -939,6 +947,12 @@ export async function createProductionHttpComposition(
     now: clock,
   });
   const threads = repository.threadRepository();
+  const cancelWithCards = options.cancelRun
+    ? cancellingWithCards(
+        { ownerId, agentId, approvals: repository.authorizationStore(), clock: { now: clock } },
+        options.cancelRun,
+      )
+    : undefined;
   let wakeInbox: () => void = () => undefined;
   const threadCommands = new ThreadCommandService({
     repository: threads,
@@ -1025,10 +1039,10 @@ export async function createProductionHttpComposition(
           "MODEL_SELECTION_NOT_ALLOWED",
         );
     },
-    ...(options.cancelRun
+    ...(cancelWithCards
       ? {
           cancelRun: recordingOwnerStops({
-            cancelRun: options.cancelRun,
+            cancelRun: cancelWithCards,
             metrics: repository.developerMetrics(),
             ownerId,
             agentId,
@@ -1226,7 +1240,7 @@ export async function createProductionHttpComposition(
         protector: payloadProtector,
         clock: { now: clock },
         approvalWaitMs: inboxApprovalWaitMs(configuration),
-        ...(options.cancelRun ? { cancelRun: options.cancelRun } : {}),
+        ...(cancelWithCards ? { cancelRun: cancelWithCards } : {}),
         ...(mainThreadInbox.subthreads ? { subthreads: mainThreadInbox.subthreads } : {}),
         ...(mainThreadInbox.steering
           ? {
@@ -1992,7 +2006,11 @@ export async function createProductionHttpComposition(
                 warnMs: configuration.runPolicy.browser.handOver.warnSeconds * 1000,
               },
               ...(options.browserTools
-                ? { ownerOnMac: () => options.browserTools?.ownerOnMac() === true }
+                ? {
+                    ownerOnMac: () => options.browserTools?.ownerOnMac() === true,
+                    noticeTrouble: options.browserTools.noticeTrouble,
+                    shownSession: options.browserTools.shownSession.bind(options.browserTools),
+                  }
                 : {}),
             }),
           }
@@ -2029,6 +2047,7 @@ export async function createProductionHttpComposition(
               scope.ownerId === ownerId && scope.agentId === agentId ? options.vault : undefined,
           }
         : {}),
+      ...(options.projectProgram ? { program: options.projectProgram } : {}),
       ...(options.browserTools
         ? (() => {
             const port = deviceBrowser({

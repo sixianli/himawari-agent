@@ -64,10 +64,12 @@ export function readSchemaShape(database: Database): SchemaShape {
   }
   const uniqueKeys = database
     .prepare(
-      `SELECT tables.name AS tableName,
+      `WITH definitions AS MATERIALIZED (SELECT name, sql FROM sqlite_schema WHERE type = 'index')
+       SELECT tables.name AS tableName,
         (SELECT group_concat(name) FROM (SELECT name FROM pragma_index_info(indexes.name) ORDER BY name)) AS columnNames,
-        (SELECT sql FROM sqlite_schema WHERE type = 'index' AND name = indexes.name) AS sql
+        definitions.sql AS sql
        FROM sqlite_schema AS tables JOIN pragma_index_list(tables.name) AS indexes
+       LEFT JOIN definitions ON definitions.name = indexes.name
        WHERE tables.type = 'table' AND tables.name NOT LIKE 'sqlite_%' AND indexes."unique" = 1`,
     )
     .all() as UniqueKeyRow[];
