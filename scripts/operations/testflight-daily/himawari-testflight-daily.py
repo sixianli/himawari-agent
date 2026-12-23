@@ -13,7 +13,10 @@ REPOSITORY = "sixianli/himawari-agent"
 WORKFLOW = "testflight.yml"
 DAILY = {"daily": "true"}
 AT_NIGHT = {
-    "nightly": (("mac-release.yml", {"mode": "nightly"}),),
+    "nightly": (
+        ("main-iphone.yml", {"nightly": "true"}),
+        ("mac-release.yml", {"mode": "nightly"}),
+    ),
     "audit": (("apple.yml", {"nightly": "true"}),),
 }
 REF = "main"

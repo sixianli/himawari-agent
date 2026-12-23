@@ -14,6 +14,7 @@ export interface UserComputerExecInput {
   readonly runtime?: string;
   readonly computer?: UserComputerKind;
   readonly draft?: string;
+  readonly draftHeard?: readonly string[];
   readonly project?: UserComputerProjectName;
   readonly signal?: AbortSignal;
 }
@@ -80,6 +81,8 @@ export interface UserComputerWorkspaces {
   seedWorkspace(input: UserComputerSeedInput): Promise<UserComputerSeedResult>;
 }
 
+export const UNSAVED_COPIES_DIRECTORY = ".himawari-unsaved";
+
 export interface UserComputerDraftReport {
   readonly scope: string;
   readonly skipNames: readonly string[];
@@ -95,12 +98,32 @@ export interface UserComputerDraftChange {
   readonly sizeBytes: number;
   readonly conflict: boolean;
   readonly pending: boolean;
+  readonly newsId?: string;
+}
+
+export interface UserComputerDraftNewsItem {
+  readonly path: string;
+  readonly id: string;
+}
+
+export interface UserComputerDraftNews {
+  readonly latest: readonly UserComputerDraftNewsItem[];
+  readonly waiting: readonly UserComputerDraftNewsItem[];
+}
+
+export interface UserComputerDraftNewsInput {
+  readonly ownerId: string;
+  readonly draft: string;
+  readonly report: Omit<UserComputerDraftReport, "hashLimitBytes">;
+  readonly heard: readonly string[];
 }
 
 export interface UserComputerDraftSettleResult {
   readonly changes: readonly UserComputerDraftChange[];
   readonly truncated: boolean;
   readonly pendingUntil: string | null;
+  readonly unsavedBeyond?: number;
+  readonly unsavedWaits?: true;
 }
 
 export interface UserComputerDraftHold {
@@ -136,6 +159,7 @@ export interface UserComputerDraftFile {
 export interface UserComputerDrafts {
   settleDraft(input: UserComputerDraftInput): Promise<UserComputerDraftSettleResult>;
   closeDraft(input: UserComputerDraftInput): Promise<UserComputerDraftSettleResult>;
+  readDraftNews(input: UserComputerDraftNewsInput): Promise<UserComputerDraftNews>;
   applyDraftChange(
     input: UserComputerDraftPathInput & { readonly hashLimitBytes: number },
   ): Promise<UserComputerDraftApplyResult>;
@@ -153,6 +177,14 @@ export interface UserComputerProjects {
   ): Promise<{ readonly closed: number }>;
 }
 
+export interface UserComputerDoorInput extends ProjectLine {
+  readonly port: number;
+}
+
+export interface UserComputerDoors {
+  door(input: UserComputerDoorInput, stream: Duplex): Promise<void>;
+}
+
 export const USER_COMPUTER_ERROR_CODES = [
   "COMPUTER_START_FAILED",
   "COMPUTER_WAITING_FOR_MEMORY",
@@ -163,6 +195,7 @@ export const USER_COMPUTER_ERROR_CODES = [
   "COMPUTER_SEED_FAILED",
   "COMPUTER_CANCELLED",
   "COMPUTER_DRAFT_FAILED",
+  "COMPUTER_PROGRAM_NOT_RUNNING",
 ] as const;
 
 export type UserComputerErrorCode = (typeof USER_COMPUTER_ERROR_CODES)[number];
@@ -184,6 +217,8 @@ export const COMPUTER_HOME = "/home/himawari";
 export const COMPUTER_WORKSPACE = PI_COMPUTER_WORKSPACE;
 export const COMPUTER_RUNTIME = "/opt/himawari";
 export const BROWSER_PROGRAM = "himawari-browser";
+export const PROJECT_PROGRAM = "himawari-project-program";
+export const PROJECT_DOOR_PORT = 47_600;
 export const ANY_PUBLIC_SITE = "*";
 export const BROWSER_DATA_DIRECTORY = ".himawari/browser";
 export const BROWSER_PROFILE_DIRECTORY = "profile";
