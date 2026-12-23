@@ -230,6 +230,7 @@ describe("浏览器电脑", () => {
         quality: 60,
         controlLimitMs: 600_000,
         controlWarnMs: 60_000,
+        maxFileBytes: 1_000_000,
       }),
     ).toEqual([{ type: "end", reason: "COMPUTER_UNAVAILABLE" }]);
   });
@@ -246,6 +247,20 @@ describe("浏览器电脑", () => {
     ).toEqual([{ type: "end", reason: "COMPUTER_REQUEST_INVALID" }]);
   });
 
+  it("反向：实时画面不带选文件的大小上限就拒绝，不去问 Docker", async () => {
+    expect(
+      await watchLive({
+        ownerId: "owner-a",
+        profile: "owner",
+        maxWidth: 800,
+        maxHeight: 600,
+        quality: 60,
+        controlLimitMs: 600_000,
+        controlWarnMs: 60_000,
+      }),
+    ).toEqual([{ type: "end", reason: "COMPUTER_REQUEST_INVALID" }]);
+  });
+
   it("反向：实时画面的请求不对就拒绝", async () => {
     expect(
       await watchLive({
@@ -256,6 +271,7 @@ describe("浏览器电脑", () => {
         quality: 60,
         controlLimitMs: 600_000,
         controlWarnMs: 60_000,
+        maxFileBytes: 1_000_000,
       }),
     ).toEqual([{ type: "end", reason: "COMPUTER_REQUEST_INVALID" }]);
   });
