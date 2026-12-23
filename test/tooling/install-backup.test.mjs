@@ -37,7 +37,7 @@ function productionShape() {
     `${JSON.stringify({
       deploymentId: "d",
       secretReferences: [
-        { ref: "vercel-gateway", version: "v1", purpose: "model-provider", scope: "prod" },
+        { ref: "magpie", version: "v1", purpose: "model-provider", scope: "prod" },
         { ref: "payload-key", version: "v1", purpose: "payload-encryption", scope: "prod" },
       ],
     })}\n`,

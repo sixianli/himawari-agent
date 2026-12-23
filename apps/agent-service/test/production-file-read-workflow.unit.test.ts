@@ -362,9 +362,7 @@ describe("production file read workflow through the Worker transport", () => {
     expect(f.intents.find(({ operation }) => operation === "disclose")).toMatchObject({
       disclosure: "named_recipients",
       finalRisk: "LOW",
-      recipients: [
-        expect.stringContaining("model:vercel-ai-gateway:deepseek/deepseek-v4.1-flash:"),
-      ],
+      recipients: [expect.stringContaining("model:magpie:deepseek-v4.1-flash:")],
     });
     expect(f.assertHeld).toHaveBeenCalled();
   });

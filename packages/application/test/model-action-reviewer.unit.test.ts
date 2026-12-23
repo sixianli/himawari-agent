@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
 import { createRunId } from "@himawari-agent/domain";
+import { describe, expect, it, vi } from "vitest";
 import type {
   AutomaticReviewRequest,
   ModelDescriptor,
@@ -25,7 +25,7 @@ const descriptor: ModelDescriptor = {
   provider: "fixture",
   model: "fixture-model",
   version: "1",
-  routingClass: "specialist",
+  routingClass: "primary",
   priority: 1,
   disclosure: "trusted_remote",
   capabilities: ["text"],
