@@ -125,6 +125,7 @@ import {
 } from "@himawari-agent/runtime-pi";
 import { ActionEntryDescriber, runAskReader } from "./action-entry-details.js";
 import { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
+import { actionThingReaders } from "./action-things.js";
 import { ActionUndoService, actionUndoHandlers } from "./action-undo.js";
 import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
@@ -3931,6 +3932,15 @@ export async function startTenantRuntime(
         ),
         live,
         ...(tools.background ? { backgroundCommands: tools.background } : {}),
+        nextRound: (finished) =>
+          subthreads.nextRound(finished).catch((error: unknown) => {
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "run_round.check_failed",
+              code: stableErrorCode(error),
+            });
+            return undefined;
+          }),
         modelUsage: {
           store: monitorFollowUpCacheHits(activeRepository.modelUsage(), (hit) =>
             writeServiceDiagnostic(errorOutput, {
@@ -4344,6 +4354,13 @@ export async function startTenantRuntime(
         configuration.ownerId,
         configuration.agentId,
       );
+      const actionThings = actionThingReaders({
+        memory: memoryWriter,
+        reminders: reminderWriter,
+        rules: ownerRuleWriter,
+        tasks: subthreads,
+        settings: settingsTools,
+      });
       const actionControl = new ProductionActionControl({
         scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
         ledger: actionLedger,
@@ -4385,7 +4402,7 @@ export async function startTenantRuntime(
         tryUndo: actionTryUndo,
         describer: () =>
           new ActionEntryDescriber({
-            memory: memoryWriter,
+            things: actionThings,
             output: actionOutput,
             ask: runAskReader({
               scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
@@ -4393,6 +4410,8 @@ export async function startTenantRuntime(
               payloads,
               protector: requireValue(protector),
             }),
+            source: (runId) => actionRunSources.read(runId as never),
+            sourceLabel: (kind) => actionTryUndo.sourceLabel(kind),
             ruleSummary: async (ruleId) =>
               (await ownerRuleWriter.list()).find((rule) => rule.ruleId === ruleId)?.summary ??
               null,

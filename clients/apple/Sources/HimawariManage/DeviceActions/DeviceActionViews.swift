@@ -3,6 +3,7 @@ import HimawariCore
 import UIKit
 #endif
 import HimawariDesign
+import os
 import SwiftUI
 
 struct ApprovalCard: View {
@@ -306,8 +307,15 @@ public struct InlineApprovalCard: View {
 
     private func signInAction(_ approval: PendingApproval) -> (() -> Void)? {
         guard approval.display?.handOver?.signIn != nil, let openSignIn else { return nil }
-        return { openSignIn(approval) }
+        return {
+            BrowserSignInTrace.logger.notice("asked approval=\(approval.id, privacy: .public)")
+            openSignIn(approval)
+        }
     }
+}
+
+private enum BrowserSignInTrace {
+    static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "himawari", category: "browser-sign-in")
 }
 
 public struct BrowserSignInPresentation: ViewModifier {
@@ -324,7 +332,11 @@ public struct BrowserSignInPresentation: ViewModifier {
         content.sheet(item: $approval) { shown in
             if let model, let signIn = shown.display?.handOver?.signIn {
                 BrowserSignInSheet(model: model, approval: shown, signIn: signIn) { approval = nil }
+                    .onAppear { BrowserSignInTrace.logger.notice("shown approval=\(shown.id, privacy: .public)") }
             }
+        }
+        .onChange(of: approval?.id) { _, wanted in
+            BrowserSignInTrace.logger.notice("wanted approval=\(wanted ?? "none", privacy: .public)")
         }
         #else
         content

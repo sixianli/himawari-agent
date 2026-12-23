@@ -199,6 +199,21 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "chat.round-finished": {
+    "sha256": "0f5dc89e314739189460b7b8bc1f4c75ec354f2bee81de75fe11d9b45ec10ede",
+    "changedIn": "ADR 0369",
+    "reason": "满一轮时限改成换一轮接着做（ADR 0369 决定 5），把已经用的时间和花费告诉模型，没有进展时让它写清做到哪再停"
+  },
+  "chat.round-spend-limit": {
+    "sha256": "2f280d6439047a3d95044ff04bf362d06be9ae017b6c11a334d93aeecbb4d0f2",
+    "changedIn": "ADR 0369",
+    "reason": "花到上限时让模型收尾并写清做到哪、还差什么（ADR 0369 决定 5）"
+  },
+  "chat.round-tool-refused": {
+    "sha256": "c40071c77844784b98ff63ed0cb0f014c4983baffed177783884d603c13a0f04",
+    "changedIn": "ADR 0369",
+    "reason": "花到上限以后再调用工具不执行，返回这句固定说明（ADR 0369 决定 5）"
+  },
   "chat.runtime-environment.device-now": {
     "sha256": "a9a28a05adf7e571cfecad574f3c1eab1e30e1ad470c2a63994711fb6314c7bb",
     "changedIn": "提示词改版 PR②",
@@ -1558,6 +1573,11 @@
     "sha256": "5fc20f1a5797f0bd9a4f0257ccda97c771d34b599a24ec9769cb39c4a3d148f1",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tools.action-reason": {
+    "sha256": "6059bcc4131f3cfcf31c330952eb1ebc8bde1ce26fc393fe12405a29ff742d98",
+    "changedIn": "ADR 0356",
+    "reason": "会记进做过的事的写操作工具加可选参数 why，让 Himawari 写一句给用户看的理由，显示在做过的事详情页"
   },
   "tools.activity-icon-parameter": {
     "sha256": "dbd8e58cfc21c55329741fda6c87fea61075ceb1f18e404304e7acf702c66660",

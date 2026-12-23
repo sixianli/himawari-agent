@@ -1183,6 +1183,7 @@ export class SqliteDurableAdapters {
       enqueue: (input) => this.context.write("inbox.enqueue", input),
       claimBatch: (input) => this.context.write("inbox.claimBatch", input),
       finish: (input) => this.context.write("inbox.finish", input),
+      noteRun: (input) => this.context.write("inbox.noteRun", input),
       release: (input) => this.context.write("inbox.release", input),
       recoverStalled: (input) => this.context.write("inbox.recoverStalled", input),
       releaseRunning: (input) => this.context.write("inbox.releaseRunning", input),
