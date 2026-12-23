@@ -35,7 +35,7 @@ final class ChatRowHeightTests: XCTestCase {
             report = (probe.value as? String) ?? ""
         }
         attachScreenshot("rows-\(name)", app: app)
-        print("ROW_HEIGHTS \(name) \(report)")
+        print("UI_ROW_HEIGHTS \(name) \(report.replacingOccurrences(of: "\n", with: " | "))")
         XCTAssertFalse(report.contains("STUCK"), "a row stayed shorter than what it draws, or over another row: \(report.prefix(6000))")
         let changes = report.components(separatedBy: "changes=").last.flatMap { Int($0.prefix { $0.isNumber }) } ?? 0
         XCTAssertGreaterThan(changes, 12, "too few rounds were played to say anything: \(report.prefix(300))")
