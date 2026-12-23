@@ -14,6 +14,7 @@ import {
   type ModelInvocationAdmissionDescriptor,
   type ModelInvocationAdmissionResolver,
   ModelInvocationAdmissionService,
+  modelVisibleCeiling,
   OwnerProfileService,
   type PayloadProtectorPort,
   type ProductConfiguration,
@@ -37,7 +38,9 @@ import { processStepWritesWholeFile } from "@himawari-agent/gateway-contracts";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import type { TrustedModelAdmissionGate } from "@himawari-agent/platform-node";
 import {
+  type CacheWarmOutcome,
   historyKeptSince,
+  type IdleCompactionOutcome,
   PiAgentRuntimeAdapter,
   type PiModelBindingPort,
   type RuntimeToolCallProgress,
@@ -52,6 +55,10 @@ import { putPayloadOnce } from "./payload-once.js";
 import type { ProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import type { ProductionBackgroundCommands } from "./production-background-commands.js";
 import { ProductionBackgroundRuns } from "./production-background-runs.js";
+import {
+  type IdleCompactionObservation,
+  ProductionCacheKeepalive,
+} from "./production-cache-keepalive.js";
 import type { FailureSource } from "./production-failure-isolation.js";
 import {
   DEFAULT_MEMORY_BACKGROUND_SETTINGS,
@@ -121,6 +128,8 @@ export interface ProductionRunCompositionOptions {
     admission: TrustedModelAdmissionGate,
   ) => Promise<string>;
   readonly onTitleFailure?: (error: unknown) => void;
+  readonly onCacheKeepaliveFailure?: (error: unknown) => void;
+  readonly onIdleCompaction?: (observation: IdleCompactionObservation) => void;
   readonly memoryCapture?: {
     readonly product: IncrementalMemoryProductPort;
     readonly timeZone: OwnerTimeZoneReader;
@@ -188,6 +197,7 @@ export interface ProductionRunCompositionOptions {
   readonly conversationRecall?: ContextConversationRecallPort;
   readonly tools: RuntimeToolPort;
   readonly backgroundCommands?: ProductionBackgroundCommands;
+  readonly nextRound?: ConstructorParameters<typeof RunCoordinator>[0]["nextRound"];
   readonly prepareQueuedSandboxExecutions?: (request: RuntimeRequest) => Promise<void>;
   readonly onToolCallStarted?: (request: RuntimeRequest, toolName: string) => void;
   readonly live?: Pick<ExecutionLiveFeed, "assistantText" | "changed" | "toolProgress">;
@@ -521,7 +531,51 @@ export function createProductionRunComposition(options: ProductionRunComposition
           }),
           { resolve: "pi.prompt_bundle" },
         );
-  const runtime = new PiAgentRuntimeAdapter({
+  const cacheKeepaliveFailure = (error: unknown) => options.onCacheKeepaliveFailure?.(error);
+  const cacheKeepalive: ProductionCacheKeepalive = new ProductionCacheKeepalive({
+    ownerId,
+    agentId,
+    store: repository.cacheKeepalive(),
+    payloads,
+    protector,
+    ids,
+    now: () => clock.now(),
+    assertActive: () => authority.assertActive(),
+    authority: () => ({ fence, lease }),
+    executionLease: (threadId) =>
+      Object.freeze({
+        executionLeaseId:
+          `cache-keepalive:${threadId}` as RuntimeRequest["executionLease"]["executionLeaseId"],
+        expectedLeaseRevision: 0,
+        authorityLeaseId: lease.leaseId,
+        authorityFencingToken: lease.fencingToken,
+        deploymentId: fence.deploymentId,
+        authorityEpoch: fence.authorityEpoch,
+        fencingToken: fence.fencingToken,
+        consumerId: options.instanceId,
+      }),
+    warm: (input): Promise<CacheWarmOutcome> => runtime.warmCache(input),
+    idleCompaction: {
+      history: async (threadId) => {
+        const latest = await repository
+          .threadRepository()
+          .readLatestRuntimeHistory(ownerId, agentId, threadId);
+        return latest && resolvedProjection.loadHistory(latest.reference, modelVisibleCeiling());
+      },
+      compact: (input): Promise<IdleCompactionOutcome> => runtime.compactWhileIdle(input),
+      save: (base, messages) =>
+        resolvedProjection.captureHistory({
+          runId: base.runId,
+          dataClassification: base.dataClassification,
+          messages,
+          base,
+        }),
+      cache: (input) => runtime.cacheAfterCompaction(input),
+      onOutcome: (observation) => options.onIdleCompaction?.(observation),
+    },
+    onFailure: cacheKeepaliveFailure,
+  });
+  const runtime: PiAgentRuntimeAdapter = new PiAgentRuntimeAdapter({
     egress: options.egress,
     ...(options.runObservations
       ? {
@@ -591,6 +645,11 @@ export function createProductionRunComposition(options: ProductionRunComposition
       (await repository.threadRepository().readMain(ownerId, agentId)) === request.threadId
         ? "long"
         : undefined,
+    cacheKeepalive: {
+      turnStarted: (request) => cacheKeepalive.turnStarted(request),
+      remember: (request, snapshot): Promise<void> => cacheKeepalive.remember(request, snapshot),
+      onFailure: cacheKeepaliveFailure,
+    },
     ...(options.onCompactionSummaryRequest
       ? { onCompactionSummaryRequest: options.onCompactionSummaryRequest }
       : {}),
@@ -932,10 +991,11 @@ export function createProductionRunComposition(options: ProductionRunComposition
     runtime: timings.runtime(titledRuntime, "runtime"),
     ...(options.workers ? { workers: options.workers } : {}),
     trace,
+    ...(options.nextRound ? { nextRound: options.nextRound } : {}),
     ...(background ? { background } : {}),
   });
   const input = new RunExecutionInputService({
-    maximumRunDurationMs: configuration.deadlines.runMs,
+    roundMs: configuration.deadlines.runMs,
     source: repository.runExecutionSource(ownerId, agentId),
     artifacts,
     payloads,
@@ -1059,6 +1119,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     memoryBackground,
     memoryBackgroundStatus,
     background,
+    cacheKeepalive,
     inspectToolResultRecovery,
   });
 }

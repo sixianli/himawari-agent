@@ -1,7 +1,7 @@
 import { chown, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { HostDirectoryGrant } from "@himawari-agent/application";
+import { fixedTimeZone, type HostDirectoryGrant } from "@himawari-agent/application";
 import {
   computerDiskPaths,
   computerDraftKey,
@@ -128,6 +128,37 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
     );
     expect(status?.state).toBe("running");
   }, 300_000);
+
+  it("电脑跑满时给旁边的服务让路：内核里它的处理器份额比没设过的容器低", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const docker = (args: string[]) =>
+      execFileSync(dockerExecutable, args, { encoding: "utf8" }).trim();
+    const share = async (name: string) => {
+      const id = docker(["container", "inspect", "--format", "{{.Id}}", name]);
+      const places = [
+        `/sys/fs/cgroup/system.slice/docker-${id}.scope/cpu.weight`,
+        `/sys/fs/cgroup/docker/${id}/cpu.weight`,
+        `/sys/fs/cgroup/cpu/docker/${id}/cpu.shares`,
+      ];
+      for (const place of places) {
+        const value = await readFile(place, "utf8").catch(() => null);
+        if (value !== null) return Number(value);
+      }
+      throw new Error(`no processor share for ${name}`);
+    };
+    await shell(userA, "true");
+    const ordinary = `qualification-ordinary-${run}`;
+    docker([
+      ...["run", "--detach", "--name", ordinary],
+      ...[`${IMAGE.reference}@${IMAGE.digest}`, "sleep", "60"],
+    ]);
+    try {
+      const computer = computerNames(computerOwnerKey(userA)).container;
+      expect(await share(computer)).toBeLessThan(await share(ordinary));
+    } finally {
+      docker(["container", "rm", "--force", ordinary]);
+    }
+  }, 120_000);
 
   it("标准输入、退出码和输出上限都如实交回", async () => {
     const echoed = await client.exec({
@@ -565,6 +596,7 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
       quality: 50,
       controlLimitMs: 600_000,
       controlWarnMs: 0,
+      maxFileBytes: 1_000_000,
     });
     const messages: Record<string, unknown>[] = [];
     channel.onMessage((message) => messages.push({ ...message }));
@@ -939,6 +971,12 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
         },
         handOver: async () => "taken",
         markExternalContent: async () => {},
+        saveDownload: async (): Promise<never> => {
+          throw new Error("UNEXPECTED_DOWNLOAD");
+        },
+        readUpload: async (): Promise<never> => {
+          throw new Error("UNEXPECTED_UPLOAD");
+        },
       },
     );
 
@@ -977,6 +1015,11 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       maxTextChars: 20_000,
       responseReserveMs: 5_000,
       stepImageQuality: 50,
+      navigationTimeoutMs: 60_000,
+      actionTimeoutMs: 5_000,
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      settleMs: 500,
+      maxDownloadBytes: 1024 * 1024,
       handOverWaitMs: 60_000,
       acceptsImages: (modelRef) => modelRef === "sees-images",
       now: () => Date.now(),
@@ -1036,6 +1079,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       quality: 50,
       controlLimitMs: 600_000,
       controlWarnMs: 0,
+      maxFileBytes: 1_000_000,
     });
     const inbox: Record<string, unknown>[] = [];
     let closed = false;

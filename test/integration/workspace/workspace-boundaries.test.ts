@@ -163,8 +163,12 @@ it("lets the Agent reach each owner's computer only through the computer client"
     "COMPUTER_HOME",
     "COMPUTER_RUNTIME",
     "COMPUTER_WORKSPACE",
+    "PROJECT_LINE_HEADER",
+    "USER_COMPUTER_REQUEST_BYTES",
     "UserComputerClient",
     "UserComputerError",
+    "decodeProjectLine",
+    "encodeProjectLine",
     "readLine",
   ]);
 });

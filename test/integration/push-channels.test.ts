@@ -588,20 +588,35 @@ describe("[IOS-4] push channels", () => {
   });
 
   it("[ADR-0285] rings her words on the iPhone at the urgency she chose, and leaves words without one at the plain level", async () => {
+    const urgencies = {
+      "assistant:low": "low",
+      "assistant:normal": "normal",
+      "assistant:high": "high",
+      "assistant:undefined": undefined,
+    } as const;
+    const context = await setup(
+      {},
+      {
+        readMessage: async (threadId, messageId) =>
+          threadId === "thread-1" && messageId in urgencies
+            ? { dataClassification: "private", readText: async () => "明早 9 点那班改好了。" }
+            : undefined,
+      },
+      { messageUrgency: async (messageId) => urgencies[messageId as keyof typeof urgencies] },
+    );
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
     const levels: Record<string, string> = {};
-    for (const urgency of ["low", "normal", "high", undefined] as const) {
-      const context = await setup({}, {}, { messageUrgency: async () => urgency });
-      context.device(IPHONE, "iphone");
-      await context.register(IPHONE, "alert");
-      context.setClock(T0);
+    for (const messageId of Object.keys(urgencies)) {
       await context.store.enqueue({
         ...scope,
         items: [
           {
             ...scope,
-            sourceKey: await herWordsPushKey({ messageId: "assistant:said" }),
+            sourceKey: await herWordsPushKey({ messageId }),
             kind: "reminder",
-            sourceRef: "assistant:said",
+            sourceRef: messageId,
             threadId: "thread-1",
             createdAt: T0,
             expiresAt: at(T0, 3_600),
@@ -612,8 +627,10 @@ describe("[IOS-4] push channels", () => {
       });
       await context.push.tick();
       await context.push.tick();
-      const [alert] = context.apns.ofType("alert");
-      levels[String(urgency)] =
+      const alerts = context.apns.ofType("alert");
+      expect(alerts).toHaveLength(Object.keys(levels).length + 1);
+      const alert = alerts.at(-1);
+      levels[messageId.slice("assistant:".length)] =
         `${String((alert?.json as { aps: Record<string, unknown> }).aps["interruption-level"])}/${String(alert?.headers["apns-priority"])}`;
     }
     expect(levels).toEqual({

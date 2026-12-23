@@ -2,10 +2,10 @@
 status: active
 document_type: adr
 decision_status: accepted
-approved_version: "7c876840ce62"
-approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrGHdcVh1CZdjoUgCbdhM1Tj"
-approved_at: "2026-12-18T09:11:02Z"
-approved_choice: "同意新版 7c876840ce62"
+approved_version: "7e7f86aad103"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrXj3RPft3EYYPHtdX5rgwHo"
+approved_at: "2026-12-21T22:06:38Z"
+approved_choice: "同意新版 7e7f86aad103"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
@@ -93,7 +93,7 @@ ChatGPT、Claude 的上线流程没有公开的一手资料，这里不下结论
    4. 新版本拿写权（新的授权编号），有迁移就迁移，监听 `active.sock`，起定时任务。门口里等着的请求（包括 App 的重连）这时接上。
    5. 旧版本不退出，以待命状态留到新版本健康运行满一段观察期（取 `S1_COPY_CHECK` 和交接实测，不写死），然后退出。观察期内新版本不健康，旧版本按同样次序接回来，不用还原数据库（见第 4 条）。
 4. **表结构只做“老版本也能用”的改动。** `S1_COPY_CHECK` 在副本上迁移完之后，再用正在服务的旧版本对这份迁移过的副本做一次启动和健康检查；旧版本读不了新结构就不上线，改动要拆成“先加、后删”两次上线（Stripe 的做法，见[两个问题的回答](#answers)）。这样回退永远只是“旧版本接回写权”，数据库不用换回去。
-5. **每次上线都量用户能感觉到的断线，超了就算失败。** 上线时生产机上跑一个探针：一直从门口发请求、挂着一条长连接。部署日志写 HANDOFF_GAP：失败请求数、请求最长等了多久、长连接是否收到 `device.reconnect` 并在多久内重连上。门槛是失败请求为 0、最长等待和重连都小于 App 的宽限（从 `OfflineNotice.graceSeconds` 读出，不写死）。同一个探针在每个 PR 的 Deploy rehearsal（`.github/workflows/deploy-rehearsal.yml`）里跑，过不了就拦合并。
+5. **每次上线都量用户能感觉到的断线，超了就算失败。** 上线时生产机上跑一个探针：一直从门口发请求、挂着一条长连接。部署日志写 HANDOFF_GAP：失败请求数、请求最长等了多久、长连接是否收到 `device.reconnect` 并在多久内重连上。门槛是失败请求为 0、长连接重连小于 App 的宽限（从 `OfflineNotice.graceSeconds` 读出，不写死），超了就拦。请求最长等了多久只记录、不拦：App 只在断线超过宽限时显示“正在重连”（`OfflineNotice.connectionChanged` 只看连接），门口接住的请求连接不断，只是这一次回答晚几秒；生产上打出交接用时的两次真交接里，旧版本开始交出写权到新版本就绪用了 2.3 和 2.6 秒，有运行正走到一半时还要等它停在下一步之前（决定 3.1），所以等待会超过 3 秒却不会显示断线。同一个探针在每个 PR 的 Deploy rehearsal（`.github/workflows/deploy-rehearsal.yml`）里跑，过不了就拦合并。
 6. **删掉停服窗口里的旧步骤。** `S2_STOP`、`S3_COPY51`、`S7_SWITCH_START` 换成待命启动、预同步、交接三步；`settleDatabaseAfterStop` 等租约到期只在旧版本被强杀时才需要，保留给回退脚本。生产上正在跑的守护进程还不会交接，所以第一次装上会交接的守护进程的那次上线仍走旧步骤；那次上线读回通过、下一次上线真正交接成功后，旧步骤和它们的测试在下一个改动里删除。
 
 <a id="delivery-order"></a>
@@ -108,6 +108,12 @@ ChatGPT、Claude 的上线流程没有公开的一手资料，这里不下结论
 4. **迁移约束（决定 4）**：`S1_COPY_CHECK` 加旧版本读新结构的检查，回退改成“旧版本接回”。
 
 正在写回答时的交接（决定 3.1）在第 3 步用真实长回答验证：交接前后同一轮回答不重写、不丢字。后台命令的租约（`run_background_holds`，每 10 秒续一次）由新版本接上，同样在第 3 步实测。
+
+2026-12-22 用真安装包和真模型（DeepSeek）实测的结果：
+
+- **长回答不重写、不丢字。** 3244 字的最终回答一字不差，只问了一次模型，旧版本等了 14 秒才写完；带工具的一轮在工具执行前停下，新版本接着执行，工具只跑一次。测试是 `production-http-composition-process.test.ts` 里 `[ADR-0351]` 开头的四条。
+- **实测查出五处和决定 3.1 不符，同一个改动里修好。** 等回答写完的这段时间，旧版本已经不接请求；新版本的工具清单变了，停下的那一轮接不上；交接前刚补的一句话，模型看不到；上线脚本只等 90 秒，旧版本获准多等时会被判失败；这一轮里转到后台的命令被打断，新版本的模型不知道。
+- **后台命令不会接着跑。** 命令挂在旧版本进程的连接上，旧版本退出它就停。新版本接上的是“收尾”：已经答完的那一轮，等租约到期（最多 30 秒）后以 `interrupted` 结束，另起一轮告诉用户结果没拿到；还没答完的那一轮，由旧版本在停下时把“命令被中断”写进恢复点，新版本的模型接着就能看到。让命令跨版本继续跑要改命令的执行方式，不在本文档范围内。
 
 <a id="options"></a>
 

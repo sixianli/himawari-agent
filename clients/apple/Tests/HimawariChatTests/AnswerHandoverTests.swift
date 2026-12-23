@@ -17,6 +17,11 @@ struct AnswerHandoverTests {
         private var textsAsked: CheckedContinuation<Void, Never>?
         private var textsAllowed: CheckedContinuation<Void, Never>?
         private var asked = false
+        private var details = 0
+
+        var detailsSent: Int {
+            lock.withLock { details }
+        }
 
         init(detail: ThreadDetail) throws {
             let payload = try JSONSerialization.jsonObject(with: JSONEncoder().encode(detail))
@@ -38,6 +43,7 @@ struct AnswerHandoverTests {
                 return HTTPExchangeResponse(status: 200, body: try JSONSerialization.data(withJSONObject: body))
             }
             if path.hasSuffix("/threads/t") {
+                lock.withLock { details += 1 }
                 return HTTPExchangeResponse(status: 200, body: detail)
             }
             return HTTPExchangeResponse(status: 503, body: Data())
@@ -66,8 +72,8 @@ struct AnswerHandoverTests {
         }
     }
 
-    private func message(_ id: String, _ sequence: Int, role: String, ref: String) throws -> ThreadMessage {
-        let json = #"{"messageId":"\#(id)","sequence":\#(sequence),"role":"\#(role)","contentRef":"\#(ref)","status":"committed","committedAt":"2026-12-14T01:00:0\#(sequence)Z","runId":"r1"}"#
+    private func message(_ id: String, _ sequence: Int, role: String, ref: String, status: String = "committed") throws -> ThreadMessage {
+        let json = #"{"messageId":"\#(id)","sequence":\#(sequence),"role":"\#(role)","contentRef":"\#(ref)","status":"\#(status)","committedAt":"2026-12-14T01:00:0\#(sequence)Z","runId":"r1"}"#
         return try JSONDecoder().decode(ThreadMessage.self, from: Data(json.utf8))
     }
 
@@ -114,6 +120,32 @@ struct AnswerHandoverTests {
         #expect(chat.messages(in: "t").map(\.messageId) == ["q1", "a1"])
         #expect(chat.texts[answerRef] == answer)
         #expect(!chat.showsStreaming(in: "t"))
+        #expect(chat.streaming["t"] == nil)
+    }
+
+    @Test(arguments: [("cancelled", "partial"), ("completed", "committed")])
+    func aSecondLoadWhileTheAnswersTextIsOnItsWayDoesNotSwapTheWrittenAnswerForAnEmptyBubble(ended: String, kept: String) async throws {
+        let asked = try message("q1", 1, role: "owner", ref: "text:q1")
+        let server = try FinishedServer(detail: try detail(ended, messages: [asked, try message("a1", 2, role: "agent", ref: answerRef, status: kept)]))
+        let chat = try chat(server)
+        chat.texts["text:q1"] = "帮我排一下"
+        chat.details["t"] = try detail("running", messages: [asked])
+        chat.streaming["t"] = try written(answer)
+
+        let first = Task { await chat.load("t") }
+        await server.untilTextsAreAsked()
+        let second = Task { await chat.load("t") }
+        while server.detailsSent < 2 { try await Task.sleep(for: .milliseconds(1)) }
+        try await Task.sleep(for: .milliseconds(300))
+
+        #expect(chat.messages(in: "t").map(\.messageId) == ["q1"], "the stored answer joined the chat before its text arrived, so the answer on screen turned into an empty bubble and the chat jumped")
+        #expect(chat.streamingText(in: "t") == answer, "the answer on screen was cleared before the stored answer could take its place")
+
+        server.sendTexts()
+        #expect(await first.value)
+        #expect(await second.value)
+        #expect(chat.messages(in: "t").map(\.messageId) == ["q1", "a1"])
+        #expect(chat.texts[answerRef] == answer)
         #expect(chat.streaming["t"] == nil)
     }
 }

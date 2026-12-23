@@ -436,7 +436,7 @@ def speech_target(target):
     return json.dumps(target, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 
-BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs', 'stepImageQuality', 'handOver'}
+BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs', 'stepImageQuality', 'navigationTimeoutMs', 'actionTimeoutMs', 'settleMs', 'handOver'}
 BROWSER_HAND_OVER_KEYS = {'waitSeconds', 'controlSeconds', 'warnSeconds'}
 COMPUTERS_SETTINGS = REPO / 'scripts/operations/computers/settings.json'
 
@@ -640,7 +640,7 @@ def base_parameters(instance, commit, date, discovered):
 def schema_parameters(parameters, s0):
     schema = s0.get('schema', {})
     current, writer = schema.get('current'), schema.get('minimumWriter')
-    if type(current) is not int or current <= 1 or writer != current:
+    if type(current) is not int or current <= 1 or type(writer) is not int or not 0 < writer <= current:
         refuse('PACKET_S0_SCHEMA_INVALID', schema)
     target = parameters['TARGET_SCHEMA']
     if target < current:

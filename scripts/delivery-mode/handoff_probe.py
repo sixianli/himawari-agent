@@ -171,30 +171,25 @@ def summarize(samples, grace):
         over.append('no-requests')
     if failed:
         over.append('failed-requests')
-    if waits and max(waits) >= grace:
-        over.append('request-wait')
     if not opens:
         over.append('stream-unmeasured')
     elif gaps and max(gaps) >= grace:
         over.append('stream-reconnect')
     summary['over'] = over
+    summary['recordedOnly'] = ['request-wait'] if waits and max(waits) >= grace else []
     return summary
 
 
 def report(arguments):
     grace = grace_seconds(Path(arguments.swift).read_text(encoding='utf-8'))
     summary = summarize(read_samples(arguments.samples), grace)
-    summary['enforced'] = arguments.enforce == 1
     print('HANDOFF_GAP ' + json.dumps(summary, sort_keys=True))
     if not summary['over']:
-        print('HANDOFF_GAP_WITHIN: nothing the app would notice; no failed request, every wait and stream reconnect under ' + str(grace) + 's')
+        print('HANDOFF_GAP_WITHIN: nothing the app would notice; no failed request and every stream reconnect under ' + str(grace) + 's' + (' (a request waited ' + str(summary['maxWaitSeconds']) + 's at the door; recorded only, the connection stayed up)' if summary['recordedOnly'] else ''))
         return 0
     reasons = ','.join(summary['over'])
-    if arguments.enforce == 1:
-        print('HANDOFF_GAP_OVER ' + reasons + ': the app would notice this deploy (ADR 0351 decision 5)', file=sys.stderr)
-        return 1
-    print('HANDOFF_GAP_OVER_RECORDED ' + reasons + ': the app would notice this deploy; recorded only until ADR 0351 step 3 makes it block')
-    return 0
+    print('HANDOFF_GAP_OVER ' + reasons + ': the app would notice this deploy (ADR 0351 decision 5)', file=sys.stderr)
+    return 1
 
 
 def main(argv=None):
@@ -210,7 +205,6 @@ def main(argv=None):
     judge = modes.add_parser('report')
     judge.add_argument('--samples', required=True)
     judge.add_argument('--swift', required=True)
-    judge.add_argument('--enforce', type=int, choices=(0, 1), required=True)
     arguments = parser.parse_args(argv)
     if arguments.mode == 'run':
         return run(arguments)

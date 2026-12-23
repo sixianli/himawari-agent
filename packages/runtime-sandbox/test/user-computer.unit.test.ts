@@ -1,9 +1,10 @@
 import { mkdtemp, writeFile } from "node:fs/promises";
+import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import * as runtimeSandbox from "../src/index.ts";
-import { BROWSER_PROGRAM } from "../src/user-computer/client.ts";
+import { BROWSER_PROGRAM, readLine } from "../src/user-computer/client.ts";
 import { parseUserComputerConfig } from "../src/user-computer/config.ts";
 import {
   ANY_PUBLIC_SITE,
@@ -229,6 +230,7 @@ describe("浏览器电脑", () => {
         quality: 60,
         controlLimitMs: 600_000,
         controlWarnMs: 60_000,
+        maxFileBytes: 1_000_000,
       }),
     ).toEqual([{ type: "end", reason: "COMPUTER_UNAVAILABLE" }]);
   });
@@ -245,6 +247,20 @@ describe("浏览器电脑", () => {
     ).toEqual([{ type: "end", reason: "COMPUTER_REQUEST_INVALID" }]);
   });
 
+  it("反向：实时画面不带选文件的大小上限就拒绝，不去问 Docker", async () => {
+    expect(
+      await watchLive({
+        ownerId: "owner-a",
+        profile: "owner",
+        maxWidth: 800,
+        maxHeight: 600,
+        quality: 60,
+        controlLimitMs: 600_000,
+        controlWarnMs: 60_000,
+      }),
+    ).toEqual([{ type: "end", reason: "COMPUTER_REQUEST_INVALID" }]);
+  });
+
   it("反向：实时画面的请求不对就拒绝", async () => {
     expect(
       await watchLive({
@@ -255,8 +271,35 @@ describe("浏览器电脑", () => {
         quality: 60,
         controlLimitMs: 600_000,
         controlWarnMs: 60_000,
+        maxFileBytes: 1_000_000,
       }),
     ).toEqual([{ type: "end", reason: "COMPUTER_REQUEST_INVALID" }]);
+  });
+
+  async function answerTo(bytes: number) {
+    const root = await mkdtemp(path.join(tmpdir(), "himawari-request-"));
+    const socketPath = path.join(root, "computers.sock");
+    const manager = new UserComputerManager(parseUserComputerConfig(validConfig()));
+    const server = await runtimeSandbox.serveUserComputers(manager, socketPath);
+    const socket = createConnection(socketPath);
+    socket.on("error", () => undefined);
+    try {
+      const request = (padding: string) => JSON.stringify({ method: "none", padding });
+      socket.write(`${request("x".repeat(bytes - request("").length))}\n`);
+      return JSON.parse(await readLine(socket, MIB)) as unknown;
+    } finally {
+      socket.destroy();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await manager.close();
+    }
+  }
+
+  it("一条请求刚好到上限时照常处理，多一个字节就说太大", async () => {
+    const limit = runtimeSandbox.USER_COMPUTER_REQUEST_BYTES;
+    expect(await answerTo(limit)).toMatchObject({ error: { code: "COMPUTER_REQUEST_INVALID" } });
+    expect(await answerTo(limit + 1)).toMatchObject({
+      error: { code: "COMPUTER_UNAVAILABLE", detail: "COMPUTER_MESSAGE_TOO_LARGE" },
+    });
   });
 
   it.each([

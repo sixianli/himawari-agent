@@ -101,7 +101,7 @@ implements: "docs/adr/0258-each-apple-device-plays-to-its-strength.md"
 不包括：
 
 - 自定义键盘（Andy 已定先不做）。
-- 按量付费的实时语音模型（和“禁用贵模型”冲突）。传输层留了位置。
+- 按 token 付费的实时语音模型（和“禁用贵模型”冲突）。语音对话另见 [ADR 0365](../../adr/0365-talk-with-himawari-in-full-duplex-voice-through-an-open-voice-front.md)。
 - 平台做不到的：iPhone 和手表在后台自己打开麦克风、通话录音、直接读别的 App 的通知和界面、不经主人确认发短信。绕路的办法见 `/mnt/project-files/ambient-sensing/integrated-plan.md` 第 10 节。
 - 多人的开通流程本身（由 [ADR 0234](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0234-one-program-per-person-database-file.md) 和“多人使用”线程管：一套程序、一个网址、每人一个数据库文件）；这里只保证设备接口能按设备找到是谁，见[设备身份和配对](#identity)。
 
@@ -371,6 +371,7 @@ App 在后台时的提醒和审批走系统通知，震法由系统定，不归�
 | `GET threads`、`GET threads/{id}`         | 主对话的内容（原生聊天界面和离线缓存用）                                                   |
 | `GET data-export/archive?exportId=…` | 下载已做好的导出包（只读；导出包只能由已过面容的 `data.export.start` 产生）          |
 | `GET files/content/{fileId}`      | 下载主人自己的文件内容（只读，只认路径里的文件编号，不接受查询参数）                   |
+| `GET files/sent/{ref}`            | 下载主人在聊天里发出的文件原件（只读，只认 `payload:chat-file:` 加 64 位十六进制的原件编号，不接受查询参数；ADR 0358） |
 | `POST threads`                            | 新建一个对话；请求里带一个请求编号，同一个编号重发不会建出第二个。只有一个主对话以后 App 不调它（ADR 0285 决定第 1 条） |
 | `GET threads/{id}/execution-stream`       | 一个对话正在跑的那一轮的过程事件（过程行用）                                                 |
 | `GET threads/{id}/runs/{runId}/execution` | 读一次运行的每一步（“它做了什么”面板用）                                                     |
@@ -1058,6 +1059,9 @@ Mac 的动作只在 `device_policies` 允许的范围内（见[设备身份和�
 | 抽取调用失败或超时                                 | 这一段标“待重试”，按现有后台任务的退避重试；连续失败后放弃并写决策记录 | “删掉感知记录”页里这段标“没处理完”和原因                     |
 | 碰到了感知模型费的保险上限（正常用不会碰到）       | 停止调模型，记录照常入库；通知主人，写明有几段没处理                   | 一条通知；“用量和上限”页和小组件标“今天已停”，可以当场把上限调高 |
 | 设备动作回报丢了                                   | 记“结果未知”，不重做，下次读回核实                                     | 工具结果和对话里如实写“不确定做没做，已核实为……”         |
+| 设备没连着，而这次读取是 Himawari 自己想看的（回顾、外来事件） | 不发通知，设备在有效期内自己连上才读                               | 看不到任何打扰                                           |
+| 设备刚断线几秒                                     | 先等它连回来（`actionReconnectSeconds`），连上就照常等结果             | 回答接着出                                               |
+| 设备在线但没赶上这一轮                             | 读取类的结果到了以后送回问的那个对话；没下发到的读取可再下发一次       | 先说在等设备回结果，结果到了接着回答                     |
 | 设备动作送不到（设备不在线）                       | 发一条通知请主人点开；过期作废                                         | 通知；过期后对话里写“没送到”                             |
 | 通知按钮凭据无效                                   | 拒绝                                                                   | “这条已经失效，请打开 App 看最新的”                      |
 | 苹果推送令牌失效                                   | 停用这个令牌；提醒改走另一台设备或网页推送                             | 无感                                                     |

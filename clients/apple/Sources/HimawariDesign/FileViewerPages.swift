@@ -69,6 +69,7 @@ struct FileViewerPage: View {
                 Label(FileViewerText.text("failed"), systemImage: "exclamationmark.triangle")
             } description: {
                 Text(FileViewerText.text("failedDetail"))
+                    .foregroundStyle(Color.hmMuted)
             } actions: {
                 Button(FileViewerText.text("retry")) { attempt += 1 }
                     .prominentButton(.bordered)
@@ -77,13 +78,13 @@ struct FileViewerPage: View {
             ContentUnavailableView(
                 FileViewerText.text("deleted"),
                 systemImage: "trash",
-                description: Text(FileViewerText.text("deletedDetail"))
+                description: Text(FileViewerText.text("deletedDetail")).foregroundStyle(Color.hmMuted)
             )
         case .empty:
             ContentUnavailableView(
                 FileViewerText.text("empty"),
                 systemImage: "doc",
-                description: Text(FileViewerText.text("emptyDetail"))
+                description: Text(FileViewerText.text("emptyDetail")).foregroundStyle(Color.hmMuted)
             )
         case let .ready(url):
             FileViewerContent(
@@ -201,13 +202,14 @@ struct FileTextBody<Content: View>: View {
                 ContentUnavailableView(
                     FileViewerText.text("empty"),
                     systemImage: "doc",
-                    description: Text(FileViewerText.text("emptyDetail"))
+                    description: Text(FileViewerText.text("emptyDetail")).foregroundStyle(Color.hmMuted)
                 )
             case .unreadable:
                 ContentUnavailableView {
                     Label(FileViewerText.text("unreadable"), systemImage: "doc.questionmark")
                 } description: {
                     Text(FileViewerText.text("unreadableDetail"))
+                        .foregroundStyle(Color.hmMuted)
                 } actions: {
                     Button(FileViewerText.text("openElsewhere")) { opener.present(url) }
                         .prominentButton(.bordered)
@@ -606,6 +608,7 @@ struct FileSystemPage: View {
             Label(item.name, systemImage: "doc")
         } description: {
             Text(FileViewerText.text("systemTitle"))
+                .foregroundStyle(Color.hmMuted)
         } actions: {
             Button(FileViewerText.text("systemOpen")) { previewing = url }
                 .prominentButton(.bordered)

@@ -123,7 +123,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 8. **测试规则改写。** 改成：服务器端的构建、检查和测试照旧不在 MacBook 上跑；iPhone、手表、Mac 客户端的构建、单元测试和安装，在 Andy 的 Mac 上用 Xcode 做。这一条随本 ADR 一起改 `AGENTS.md`、`.agents/instructions/test-and-production-hosts.md` 和 `.agents/instructions/delivery-mode.md`。
 9. **从 ADR 0089 原样保留的。**
    - 生产入口是 `himawari.siyi.win`，经 Cloudflare Tunnel；浏览器只用 Cloudflare 邮箱验证码这一道门（ADR 0089 第 3、4 条）。
-   - 不用 Bark，不用 Telegram 机器人（第 2 条的后半）。
+   - 不用 Bark，不用 Telegram 机器人（第 2 条的后半）。推送仍只走苹果；主人可以在微信、LINE 里一对一找它（[ADR 0388](0388-ask-himawari-one-to-one-from-wechat-and-line.md)）。
    - 推送规则（第 5 条）对两条通道都适用：锁屏上显示多少内容、正在看 Himawari 时不推、同一件事不重复推、通知固定文字按设备语言。苹果推送的内容经苹果的服务器，所以锁屏规则里“敏感或受限的只显示一句提示”同样适用于它。
    - 网页里“按住说话”保留；iPhone 快捷指令问 Himawari 的入口由原生 App 的 Siri 入口代替（第 6 条）。
 10. **给别人用：同一份代码，按发布渠道出不同的包。** Andy 自己用开发者账号直接装，带全部能力；家人朋友走 TestFlight；公开发布走 App Store 或只凭链接安装的不公开上架，只带审核通得过的那部分；Mac 端官网直接下载。哪个包带哪些感官由编译开关定。别人的包和 Andy 的一样在 App 里用通行密钥登录（[ADR 0309](0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)），所有人共用一个网址，服务器按设备找到是谁（前提 18）。
@@ -136,7 +136,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 - ChatGPT 和 Claude 的手机 App 是原生界面的对话入口加语音，要用户打开、主动说话；不在后台感知用户，也不按用户状态挑推送时机。这一条是线程的判断，没有逐个找一手来源。界面和传输照它们的做法（原生界面、流式出字、语音边生成边读）；感知这块是它们没做的。
 - 开源项目 Cindy 第一代用单条 WebSocket 加应用层的编号、确认和重放，第二代因为大传输会挡住交互而换成多通道传输（前提 15）。从它学的做法：多通道分优先级；“重连后对账”当主路径；判断连接死没死看有没有任何有效消息进来；每个队列有上限；传输层可以整个换掉。没有照搬它自研的 UDP 传输：它那样做是因为它的“服务器”是用户家里的电脑，要打洞，Himawari 有公网服务器。
-- OpenAI 对“手机直接连实时语音模型”建议用 WebRTC。那类模型是按量付费的贵模型，和“禁用贵模型”冲突，本方案不用；传输层可换，以后有便宜的实时语音模型时再接。
+- OpenAI 对“手机直接连实时语音模型”建议用 WebRTC。那类模型是按量付费的贵模型，和“禁用贵模型”冲突，本方案不用。语音对话改用自己租显卡跑的开源模型，声音经自己的服务器中转，见 [ADR 0365](0365-talk-with-himawari-in-full-duplex-voice-through-an-open-voice-front.md)。
 
 [返回阅读导航](#contents)
 

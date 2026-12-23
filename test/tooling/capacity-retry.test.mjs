@@ -5,7 +5,9 @@ import { parse } from "yaml";
 import {
   applyDecision,
   decide,
+  jobsWithoutMachine,
   MAX_ATTEMPTS,
+  SUITE_WORKFLOW,
   scan,
   WATCHED_WORKFLOWS,
 } from "../../scripts/ci/capacity-retry.mjs";
@@ -122,6 +124,43 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
     );
   });
 
+  it("合并后整套测试：一台 Mac 跑出红的、另一台没分到机器，只重排没分到的那台和它后面的，不重跑已经有结果的", async () => {
+    const push = run({ event: "push", conclusion: "failure", head_branch: "main" });
+    const jobs = [
+      { id: 1, name: "main-iphone/rerun", conclusion: "cancelled" },
+      { id: 2, name: "main-iphone/part 1", conclusion: "failure" },
+      { id: 3, name: "main-iphone/part 2", conclusion: "cancelled" },
+      { id: 4, name: "main-iphone/verdict", conclusion: "success" },
+    ];
+    const lost = [{ message: NOT_ACQUIRED }];
+    const mixed = fake({ jobs, notes: { 1: lost, 3: lost } });
+    const decision = await decide({
+      repo: "o/r",
+      workflow: SUITE_WORKFLOW,
+      run: push,
+      api: mixed.api,
+    });
+    expect(decision).toEqual({ action: "rerun-job", job: 3, run: 7, attempt: 1 });
+    await applyDecision({ repo: "o/r", run: push, decision, api: mixed.api });
+    expect(mixed.calls.at(-1)).toBe("POST repos/o/r/actions/jobs/3/rerun");
+    expect(await jobsWithoutMachine({ repo: "o/r", runId: 7, api: mixed.api })).toMatchObject([
+      { name: "main-iphone/rerun" },
+      { name: "main-iphone/part 2" },
+    ]);
+
+    const onlyRed = fake({ jobs: jobs.filter((job) => job.id === 2 || job.id === 4) });
+    expect(
+      await decide({ repo: "o/r", workflow: SUITE_WORKFLOW, run: push, api: onlyRed.api }),
+    ).toEqual({ action: "none", why: "not-a-capacity-cancel" });
+    const brokenVerdict = fake({
+      jobs: [...jobs.slice(0, 3), { id: 4, name: "main-iphone/verdict", conclusion: "failure" }],
+      notes: { 1: lost, 3: lost },
+    });
+    expect(
+      await decide({ repo: "o/r", workflow: SUITE_WORKFLOW, run: push, api: brokenVerdict.api }),
+    ).toEqual({ action: "none", why: "not-a-capacity-cancel" });
+  });
+
   it("已经有更新的一轮、PR 关了、转草稿、或提交变了：不重跑", async () => {
     const check = async (setup, why) => {
       const { api } = fake(setup);
@@ -193,16 +232,16 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
     expect(broken[0]).toMatch(/^::warning::CAPACITY_RETRY_FAILED run=7 boom/u);
   });
 
-  it("工作流盯着的名字和 Apple、TestFlight 工作流的名字一致，并且带 actions: write", () => {
+  it("工作流盯着的名字和脚本里每个工作流文件的名字一致，并且带 actions: write", () => {
     const workflow = parse(
       readFileSync(path.join(repositoryRoot, ".github/workflows/capacity-retry.yml"), "utf8"),
     );
-    const names = ["apple.yml", "testflight.yml"].map(
+    const names = WATCHED_WORKFLOWS.map(
       (file) =>
         parse(readFileSync(path.join(repositoryRoot, ".github/workflows", file), "utf8")).name,
     );
     expect(workflow.on.workflow_run.workflows).toEqual(names);
-    expect(WATCHED_WORKFLOWS).toEqual(["apple.yml", "testflight.yml"]);
+    expect(WATCHED_WORKFLOWS).toEqual(["apple.yml", "main-iphone.yml", "testflight.yml"]);
     expect(workflow.permissions.actions).toBe("write");
   });
 });

@@ -269,7 +269,7 @@ const commentsFor = (fake, number) =>
   fake.calls.filter((c) => c[0] === "comment" && c[1] === number).map((c) => c[2]);
 
 describe("合并队列 [ADR-0268]", () => {
-  it("把就绪的 PR 按加标签顺序合成候选，推到唯一的 mq 分支并以当前 main 为基线触发完整 CI", async () => {
+  it("把就绪的 PR 按加标签顺序合成候选，推到唯一的 mq 分支并以当前 main 为基线触发 CI", async () => {
     const env = setup();
     const head2 = env.fake.addPr(2, { "c.txt": "c\n" });
     const head1 = env.fake.addPr(1, { "d.txt": "d\n" });
@@ -286,7 +286,7 @@ describe("合并队列 [ADR-0268]", () => {
     expect(git(env.origin, ["show", `${state.candidate.sha}:c.txt`])).toBe("c");
   });
 
-  it("候选的完整 CI 通过后逐个合并，每次合并后核对 main 的树和候选一致，去掉标签并删掉候选分支", async () => {
+  it("候选的 CI 通过后逐个合并，每次合并后核对 main 的树和候选一致，去掉标签并删掉候选分支", async () => {
     const env = setup();
     env.fake.addPr(1, { "c.txt": "c\n" });
     env.fake.addPr(2, { "d.txt": "d\n" });
@@ -325,7 +325,7 @@ describe("合并队列 [ADR-0268]", () => {
     env.fake.finish("failure");
     state = await step(env);
     expect(env.fake.prs.get(1).labels.map((l) => l.name)).toEqual([failedLabel]);
-    expect(commentsFor(env.fake, 1)[0]).toContain("完整 CI 没过");
+    expect(commentsFor(env.fake, 1)[0]).toContain("CI 没过");
     expect(state.groups).toEqual([[2], [3]]);
     expect(state.candidate.prs.map((pr) => pr.number)).toEqual([2]);
 
@@ -349,12 +349,12 @@ describe("合并队列 [ADR-0268]", () => {
     ];
     await step(env);
     const [comment] = commentsFor(env.fake, 1);
-    expect(comment).toContain("完整 CI 没过");
+    expect(comment).toContain("CI 没过");
     expect(comment).toContain(
       "没过的作业：`tests / integration-2`（https://github.com/x/actions/runs/9/job/2）",
     );
     expect(comment).toContain("集成测试只在合并队列候选上跑、PR 推送不跑（ADR 0353）");
-    expect(comment).toContain("按需跑完整 CI");
+    expect(comment).toContain("按需跑集成测试");
   });
 
   it("[ADR-0353] 反向：没过的不是集成测试时，留言只点名作业，不提集成测试", async () => {
@@ -485,7 +485,7 @@ describe("合并队列 [ADR-0268]", () => {
     }
   });
 
-  it("只改别的 CI 脚本和配置的 PR 照常进候选，由候选的完整 CI 在最新 main 上测", async () => {
+  it("只改别的 CI 脚本和配置的 PR 照常进候选，由候选的 CI 在最新 main 上测", async () => {
     const env = setup();
     env.fake.addPr(1, { "scripts/ci/run.mjs": "x\n" });
     env.fake.addPr(2, { "ci/other.json": "{}\n", "scripts/ci/more.mjs": "y\n" });
@@ -529,7 +529,7 @@ describe("合并队列 [ADR-0268]", () => {
     expect(next.candidate.prs.map((pr) => pr.number)).toEqual([4]);
   });
 
-  it("早贴标签：apple/iphone 几小时后才变绿，期间队列不建候选、不跑完整 CI（2026-12-07 PR 1065 绿了 3 小时 51 分才有人贴标签）", async () => {
+  it("早贴标签：apple/iphone 几小时后才变绿，期间队列不建候选、不跑 CI（2026-12-07 PR 1065 绿了 3 小时 51 分才有人贴标签）", async () => {
     const env = setup();
     const head = env.fake.addPr(1, { "c.txt": "c\n" }, { apple: "pending" });
     for (let round = 0; round < 3; round += 1) {
@@ -588,6 +588,280 @@ describe("合并队列 [ADR-0268]", () => {
     expect(commentsFor(env.fake, 2)).toEqual([]);
     await step(env);
     expect(commentsFor(env.fake, 1)).toHaveLength(1);
+  });
+
+  describe("[I-261205-2tn3] 草稿那一轮的结果不算数：同一提交上有更新的一轮还没跑完时，队列只等，不说失败，也不合并", () => {
+    const [draftRound, readyRound] = [50911633054, 50911714627];
+    const records = (sha, { ready, checks = [], apple = "completed" }) => ({
+      runs: [
+        { id: draftRound, path: ".github/workflows/ci.yml", status: "completed" },
+        { id: readyRound, path: ".github/workflows/ci.yml", status: ready },
+        { id: 50911633146, path: ".github/workflows/apple.yml", status: "completed" },
+        { id: 50911714718, path: ".github/workflows/apple.yml", status: apple },
+        { id: 50911714597, path: ".github/workflows/deploy-rehearsal.yml", status: "completed" },
+      ].map((run) => ({
+        ...run,
+        head_sha: sha,
+        run_started_at: run.id > 50911700000 ? "2026-12-21T22:12:51Z" : "2026-12-21T22:12:26Z",
+        html_url: `https://github.com/sixianli/himawari-agent/actions/runs/${run.id}`,
+      })),
+      checks: [
+        [157157538849, "ci/required", draftRound, "failure", "2026-12-21T22:18:37Z"],
+        [157157540889, "apple/iphone", 50911633146, "skipped", "2026-12-21T22:12:26Z"],
+        [157157822856, "deploy-rehearsal/scope", 50911714597, "success", "2026-12-21T22:17:47Z"],
+        [
+          157160980568,
+          "deploy-rehearsal/old-to-new",
+          50911714597,
+          "skipped",
+          "2026-12-21T22:17:48Z",
+        ],
+        ...checks,
+      ].map(([id, name, run, conclusion, completed_at]) => ({
+        id,
+        name,
+        status: "completed",
+        conclusion,
+        completed_at,
+        head_sha: sha,
+        details_url: `https://github.com/sixianli/himawari-agent/actions/runs/${run}/job/${id}`,
+        html_url: `https://github.com/sixianli/himawari-agent/actions/runs/${run}/job/${id}`,
+      })),
+    });
+    const real = (env, describeRecords) => {
+      const asked = [];
+      const github = createGithub({
+        token: "t",
+        repository,
+        sleep: async () => {},
+        request: async (url) => {
+          asked.push(url);
+          const { runs, checks } = describeRecords(env.prs.get(1).head.sha);
+          const body = url.includes("/check-runs")
+            ? { check_runs: checks }
+            : url.includes("/actions/runs?")
+              ? { workflow_runs: runs }
+              : { statuses: [{ context: "eval-integrity", state: "success" }] };
+          return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+        },
+      });
+      env.requiredStates = (sha) => github.requiredStates(sha);
+      return asked;
+    };
+    const comments = (env) => env.fake.calls.filter((call) => call[0] === "comment");
+    const dispatches = (env) => env.fake.calls.filter((call) => call[0] === "dispatch");
+    const appleReady = [
+      157165921048,
+      "apple/iphone",
+      50911714718,
+      "skipped",
+      "2026-12-21T22:25:31Z",
+    ];
+
+    it("真实那次（提交 90b919c44，12-22 07:47 JST 误报）：完整那一轮还在跑，不留言；跑绿以后照常进候选", async () => {
+      const env = setup();
+      env.fake.addPr(1, { "one.txt": "1\n" });
+      real(env.fake, (sha) => records(sha, { ready: "in_progress", checks: [appleReady] }));
+      const logs = [];
+      await step(env, { log: (line) => logs.push(line) });
+      expect(comments(env)).toEqual([]);
+      expect(dispatches(env)).toEqual([]);
+      expect(logs).toContain("MQ_WAIT_CHECKS #1 ci/required=pending");
+      real(env.fake, (sha) =>
+        records(sha, {
+          ready: "completed",
+          checks: [
+            appleReady,
+            [157193994402, "ci/required", readyRound, "success", "2026-12-21T23:20:01Z"],
+          ],
+        }),
+      );
+      await step(env);
+      expect(comments(env)).toEqual([]);
+      expect(dispatches(env)).toHaveLength(1);
+    });
+
+    it("反向：完整那一轮真的没过，照样留言，点名的是那一轮的结果", async () => {
+      const env = setup();
+      env.fake.addPr(1, { "one.txt": "1\n" });
+      real(env.fake, (sha) =>
+        records(sha, {
+          ready: "in_progress",
+          checks: [
+            appleReady,
+            [157193994402, "ci/required", readyRound, "failure", "2026-12-21T23:20:01Z"],
+          ],
+        }),
+      );
+      await step(env);
+      expect(comments(env)).toHaveLength(1);
+      expect(comments(env)[0][2]).toContain(`runs/${readyRound}/job/157193994402`);
+    });
+
+    it("草稿那轮跳过的 apple/iphone 不当成通过：正式那轮的 Mac 检查还没跑完就只等，不进候选", async () => {
+      const env = setup();
+      env.fake.addPr(1, { "one.txt": "1\n" });
+      const green = [157193994402, "ci/required", readyRound, "success", "2026-12-21T23:20:01Z"];
+      real(env.fake, (sha) =>
+        records(sha, { ready: "completed", apple: "queued", checks: [green] }),
+      );
+      const logs = [];
+      await step(env, { log: (line) => logs.push(line) });
+      expect(dispatches(env)).toEqual([]);
+      expect(logs).toContain("MQ_WAIT_CHECKS #1 apple/iphone=pending");
+    });
+
+    describe("草稿那一轮后到：推送后几秒就标成准备合并（PR 1516 的提交 bac0f7481）", () => {
+      const [ready, draft] = [50931811109, 50931813952];
+      const [readyCi, draftCi] = [50931811035, 50931813895];
+      const at = "2026-12-22T00:07:13Z";
+      const lateDraft = ({ iphone = [], changes = "success", ci = [] }) => ({
+        runs: [
+          [readyCi, "ci.yml", ci.length > 0 ? "completed" : "queued"],
+          [draftCi, "ci.yml", "completed"],
+          [ready, "apple.yml", iphone.length > 0 ? "completed" : "in_progress"],
+          [draft, "apple.yml", "completed"],
+        ],
+        checks: [
+          [157225804157, "tooling", draftCi, "skipped", at],
+          [157225803997, "ci/draft", draftCi, "failure", "2026-12-22T00:21:27Z"],
+          [157225817692, "apple/changes", draft, "skipped", at],
+          [157225817990, "apple/iphone", draft, "skipped", at],
+          [157225791741, "apple/changes", ready, changes, at],
+          ...iphone,
+          ...ci,
+        ],
+      });
+      const answer = (describeRound) => (sha) => {
+        const { runs, checks } = describeRound;
+        const page = (run) => `https://github.com/sixianli/himawari-agent/actions/runs/${run}`;
+        return {
+          runs: runs.map(([id, file, status]) => ({
+            id,
+            path: `.github/workflows/${file}`,
+            status,
+            head_sha: sha,
+            run_started_at: "2026-12-22T00:07:10Z",
+            html_url: page(id),
+          })),
+          checks: checks.map(([id, name, run, conclusion, completed_at]) => ({
+            id,
+            name,
+            status: "completed",
+            conclusion,
+            completed_at,
+            head_sha: sha,
+            check_suite: { id: run },
+            details_url: `${page(run)}/job/${id}`,
+            html_url: `${page(run)}/job/${id}`,
+          })),
+        };
+      };
+      const green = [157300000001, "ci/required", readyCi, "success", "2026-12-22T01:00:00Z"];
+      const iphone = (conclusion, id = 157300000002) => [
+        [id, "apple/iphone", ready, conclusion, "2026-12-22T03:00:00Z"],
+      ];
+      const decideOn = async (round) => {
+        const env = setup();
+        env.fake.addPr(1, { "one.txt": "1\n" });
+        real(env.fake, answer(lateDraft(round)));
+        await step(env);
+        return { comments: comments(env).length, candidates: dispatches(env).length };
+      };
+
+      it("真正那一轮还在跑：不把草稿那轮的失败说成没过，也不把它跳过的 iPhone 检查当成通过", async () => {
+        expect(await decideOn({})).toEqual({ comments: 0, candidates: 0 });
+        expect(await decideOn({ ci: [green] })).toEqual({ comments: 0, candidates: 0 });
+      });
+
+      it("真正那一轮被顶掉、只剩草稿那轮跳过的：不进候选", async () => {
+        expect(
+          await decideOn({
+            ci: [green],
+            changes: "cancelled",
+            iphone: iphone("cancelled", 157225808642),
+          }),
+        ).toMatchObject({ candidates: 0 });
+      });
+
+      it("草稿那一轮建得更晚、又红在 ci/required 上时，GitHub 会拒绝合并：先说明白，不白跑一个候选（I-261211-8fk6，PR 1533）", async () => {
+        const env = setup();
+        env.fake.addPr(1, { "one.txt": "1\n" });
+        const page = "https://github.com/sixianli/himawari-agent/actions/runs";
+        const refused = (names) => (sha) => ({
+          runs: [],
+          checks: [
+            [157208953572, names.draft, 50926029649, 137591291862, "failure"],
+            [157276114720, "ci/required", 50926029091, 137591290315, "success"],
+            [157208953001, "tooling", 50926029649, 137591291862, "skipped"],
+            [157206303001, "apple/changes", 50926029700, 137591292020, "success"],
+            [157206303008, "apple/iphone", 50926029700, 137591292020, "skipped"],
+          ].map(([id, name, run, suite, conclusion]) => ({
+            id,
+            name,
+            conclusion,
+            status: "completed",
+            completed_at: "2026-12-22T01:48:25Z",
+            head_sha: sha,
+            check_suite: { id: suite },
+            details_url: `${page}/${run}/job/${id}`,
+            html_url: `${page}/${run}/job/${id}`,
+          })),
+        });
+        real(env.fake, refused({ draft: "ci/required" }));
+        const logs = [];
+        await step(env, { log: (line) => logs.push(line) });
+        await step(env);
+        expect(logs.join("\n")).toContain("MQ_WAIT_CHECKS #1 ci/required=failure");
+        expect(dispatches(env)).toHaveLength(0);
+        expect(comments(env)).toHaveLength(1);
+        expect(comments(env)[0].join(" ")).toContain("50926029649");
+        expect(comments(env)[0].join(" ")).toContain("合一次最新 main 再推");
+        real(env.fake, refused({ draft: "ci/draft" }));
+        await step(env);
+        expect(dispatches(env)).toHaveLength(1);
+      });
+
+      it("真正那一轮有结果了就按它的算：过了或按改动跳过就进候选，没过就留言", async () => {
+        expect(await decideOn({ ci: [green], iphone: iphone("success") })).toEqual({
+          comments: 0,
+          candidates: 1,
+        });
+        expect(await decideOn({ ci: [green], iphone: iphone("skipped") })).toEqual({
+          comments: 0,
+          candidates: 1,
+        });
+        expect(await decideOn({ ci: [green], iphone: iphone("failure") })).toEqual({
+          comments: 1,
+          candidates: 0,
+        });
+      });
+    });
+
+    it("同一轮重跑还没出结果时，上一次的失败也不算数；没有失败、只是还没全过时不多问 GitHub 一次", async () => {
+      const env = setup();
+      env.fake.addPr(1, { "one.txt": "1\n" });
+      const failedBefore = [
+        157193994402,
+        "ci/required",
+        readyRound,
+        "failure",
+        "2026-12-21T23:20:01Z",
+      ];
+      real(env.fake, (sha) => {
+        const answer = records(sha, { ready: "queued", checks: [appleReady, failedBefore] });
+        answer.runs[1].run_started_at = "2026-12-21T23:30:00Z";
+        return answer;
+      });
+      await step(env);
+      expect(comments(env)).toEqual([]);
+      const asked = real(env.fake, (sha) => ({
+        runs: [],
+        checks: records(sha, { ready: "queued" }).checks.slice(1),
+      }));
+      await step(env);
+      expect(asked.some((url) => url.includes("/actions/runs?"))).toBe(false);
+    });
   });
 
   it("和排在前面的 PR 冲突的 PR 移出队列，其余照常进候选", async () => {
@@ -698,7 +972,7 @@ describe("合并队列 [ADR-0268]", () => {
     },
   );
 
-  it("候选的完整 CI 连续 3 次没有结论时停下队列，人工恢复后从零计数", async () => {
+  it("候选的 CI 连续 3 次没有结论时停下队列，人工恢复后从零计数", async () => {
     const env = setup();
     env.fake.addPr(1, { "c.txt": "c\n" });
     await step(env);
