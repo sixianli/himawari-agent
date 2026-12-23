@@ -282,9 +282,18 @@ extension XCUIApplication {
     }
 
     var composer: XCUIElement {
-        let placeholders = [AppStrings.text("chat.input.placeholder"), AppStrings.text("chat.offline")]
-        let predicate = NSPredicate(format: "placeholderValue IN %@", placeholders)
-        return descendants(matching: .any).matching(predicate).firstMatch
+        descendants(matching: .any)["chat.input"].firstMatch
+    }
+
+    func discardUnsentMessage() {
+        let removeLabel = AppStrings.text("attach.remove").replacingOccurrences(of: "%@", with: "*")
+        let removeFile = buttons.matching(NSPredicate(format: "label LIKE %@", removeLabel)).firstMatch
+        for _ in 0..<10 where removeFile.exists && removeFile.isHittable { removeFile.tap() }
+        for _ in 0..<3 where sendButton.exists {
+            composer.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.9)).tap()
+            composer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: (composer.value as? String ?? "").count))
+            _ = waitFor(5) { !self.sendButton.exists }
+        }
     }
 
     var sendButton: XCUIElement {

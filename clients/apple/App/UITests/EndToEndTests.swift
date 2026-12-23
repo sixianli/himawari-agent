@@ -24,6 +24,8 @@ final class EndToEndTests: XCTestCase {
         try await signInIfNeeded()
         SystemAlerts.allow(within: Self.systemAlertsSeen ? 1 : 5)
         Self.systemAlertsSeen = true
+        app.discardUnsentMessage()
+        XCTAssertFalse(app.sendButton.exists, "a message an earlier test never sent is still in the input box, so this test cannot start from an empty one")
     }
 
     private static var systemAlertsSeen = false
@@ -869,6 +871,21 @@ final class EndToEndTests: XCTestCase {
         try await Task.sleep(for: .seconds(3))
         let stored = try await backend.messages().filter { $0.role != "agent" && $0.text.contains(text) }
         XCTAssertTrue(stored.isEmpty, "a message with a file over the limit reached the server")
+
+        reopenWithoutAttaching()
+        XCTAssertTrue(app.waitFor(20) { (self.app.composer.value as? String) == text }, "the refused message is not waiting in the input box after reopening: \((app.composer.value as? String) ?? "nothing")")
+        app.discardUnsentMessage()
+        XCTAssertFalse(app.sendButton.exists, "the refused message could not be cleared from the input box")
+        try await Task.sleep(for: .seconds(2))
+        reopenWithoutAttaching()
+        XCTAssertTrue(app.buttons["chat.microphone"].firstMatch.waitForExistence(timeout: 20), "a cleared message came back into the input box after reopening")
+    }
+
+    private func reopenWithoutAttaching() {
+        app.terminate()
+        app = XCUIApplication.himawari(passkeyOrigin: origin)
+        app.launch()
+        XCTAssertTrue(app.waitFor(60) { self.app.composer.exists }, "the main chat did not open after reopening the app")
     }
 
     private func sizeText(_ bytes: Int) -> String {
