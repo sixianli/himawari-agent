@@ -40,7 +40,7 @@ const ONLY = process.env["EVAL_ONLY"]
   ?.split(",")
   .map((id) => id.trim())
   .filter((id) => id !== "");
-const JUDGE_MAX_TOKENS = 1_000;
+const JUDGE_MAX_TOKENS = 4_000;
 const PICTURE_TOKENS_AT_MOST = 3_000;
 const PICTURE_WORDS_BYTES = 2_000;
 const THINKING_OFF = { thinkingEnabled: false };
@@ -92,14 +92,18 @@ function endpoint(prefix: "EVAL" | "EVAL_JUDGE"): Endpoint {
   };
 }
 
-function modelOf({ model, api, baseUrl, price }: Endpoint, input: Model<Api>["input"]): Model<Api> {
+function modelOf(
+  { model, api, baseUrl, price }: Endpoint,
+  input: Model<Api>["input"],
+  canTurnThinkingOff: boolean,
+): Model<Api> {
   return {
     id: model,
     name: model,
     api,
     provider: "eval",
     baseUrl: api === MESSAGES ? baseUrl.replace(/\/v1\/?$/u, "") : baseUrl,
-    reasoning: api === MESSAGES,
+    reasoning: canTurnThinkingOff,
     input,
     cost: price,
     contextWindow: 200_000,
@@ -117,7 +121,7 @@ function costMicros(price: EvalPrice, usage: Usage): number {
 }
 
 function messagesPictureModel(candidate: Endpoint): PictureModel {
-  const model = modelOf(candidate, ["text", "image"]) as Model<"anthropic-messages">;
+  const model = modelOf(candidate, ["text", "image"], true) as Model<"anthropic-messages">;
   return {
     unlock: candidate.unlock,
     metered: (fetch) => ({
@@ -154,7 +158,7 @@ describe("live view exam", () => {
     const candidate = endpoint("EVAL");
     const judge = endpoint("EVAL_JUDGE");
     const budget = createEvalBudget({ capUsd: CAP_USD, price: candidate.price });
-    const judgeModel = modelOf(judge, ["text"]);
+    const judgeModel = modelOf(judge, ["text"], false);
     const signal = new AbortController().signal;
     const { unlock } = candidate;
     const key = new TextEncoder().encode("live-view-eval");
