@@ -42,7 +42,7 @@ jobs:
           HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
         run: bash clients/apple/scripts/mac-ui-review.sh --out "$RUNNER_TEMP/screens"
       - name: 在模拟器里按深浅两种外观截示例场景
-        if: ${{ inputs.tests == '' && !inputs.mac }}
+        if: ${{ !inputs.mac && inputs.tests == '' }}
         env:
           SCENES: ${{ inputs.scenes }}
           TEXT_SIZE: ${{ inputs.text_size }}
