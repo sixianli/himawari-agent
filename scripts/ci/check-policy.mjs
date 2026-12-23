@@ -21,8 +21,9 @@ import {
   validateRecord,
 } from "./contracts.mjs";
 import { inCoverageScope } from "./coverage-model.mjs";
-import { validateDraftRounds } from "./draft-rounds.mjs";
+import { validateDraftRounds, validateReplacedRounds } from "./draft-rounds.mjs";
 import { validateJobPackages } from "./job-packages.mjs";
+import { NIGHTLY_RUN_TITLE } from "./main-green.mjs";
 import { validateQualityWorkflow } from "./quality-policy.mjs";
 import { testWorkerCount } from "./test-concurrency.mjs";
 
@@ -43,15 +44,15 @@ export const DRAFT_JOB_NAME = "ci/draft";
 export const REQUIRED_NAME = githubExpression(
   `github.event.pull_request.draft == true && '${DRAFT_JOB_NAME}' || 'ci/required'`,
 );
+export const REQUIRED_CONDITION = githubExpression(`!cancelled() && (${DRAFT_SKIP_CONDITION})`);
 export const REQUIRED_CANCELLED = "contains(needs.*.result, 'cancelled')";
 export const REQUIRED_ENTRY_SCRIPT = [
-  'if [ "$CI_DRAFT" != false ]; then echo "CI_DRAFT_UNVERIFIED 草稿 PR 不跑 CI，标成准备合并后才跑完整检查"; exit 1; fi',
+  'if [ "$CI_DRAFT" = true ]; then echo "CI_DRAFT_SKIPPED 草稿 PR 不跑检查，标成准备合并后才跑"; echo "draft=true" >> "$GITHUB_OUTPUT"; exit 0; fi',
+  'if [ "$CI_DRAFT" != false ]; then echo "CI_DRAFT_UNKNOWN 看不出这一轮是不是草稿，不能算通过"; exit 1; fi',
   'if [ "$CI_CANCELLED" != false ]; then echo "CI_UPSTREAM_CANCELLED 上游作业被取消，这一轮不算数"; exit 1; fi',
   "",
 ].join("\n");
-export const REQUIRED_AFTER_ENTRY = githubExpression(
-  "always() && steps.entry.outcome == 'success'",
-);
+export const REQUIRED_UNLESS_DRAFT = githubExpression("steps.entry.outputs.draft != 'true'");
 const actionRepository = (uses) => uses.split("@")[0].split("/").slice(0, 2).join("/");
 const isCacheAction = (step, kind) =>
   typeof step.uses === "string" && step.uses.startsWith(`actions/cache/${kind}@`);
@@ -320,8 +321,8 @@ export function validateWorkflow(policy, source, toolchain) {
     if (job.permissions) requireReadPermissions(job.permissions, check.id);
     if (check.id === "required")
       assert(
-        job.name === REQUIRED_NAME && ["always()", githubExpression("always()")].includes(job.if),
-        "required must use always() and be called ci/required, except on a draft round: GitHub only looks at the newest round that carries the name",
+        job.name === REQUIRED_NAME && job.if === REQUIRED_CONDITION,
+        "required must use !cancelled(), skip draft rounds, and be called ci/required except on a draft round: GitHub counts a skipped check as passed, so a skipped draft round must not carry the name, and always() keeps a round that a newer push replaced waiting for a machine while the newer one queues behind it",
       );
     else
       assert(
@@ -415,20 +416,17 @@ export function validateWorkflow(policy, source, toolchain) {
           entry.env?.CI_DRAFT === githubExpression(REQUIRED_DRAFT) &&
           entry.env?.CI_CANCELLED === githubExpression(REQUIRED_CANCELLED) &&
           entry.run === REQUIRED_ENTRY_SCRIPT,
-        "Required must first fail draft and cancelled runs before installing anything",
+        "Required must first settle draft rounds without a red mark and fail cancelled runs, before installing anything",
       );
       assert(
-        job.steps
-          .slice(1)
-          .every((step) => step.if === undefined || step.if === REQUIRED_AFTER_ENTRY),
-        "Required runs nothing after a failed entry check",
+        job.steps.slice(1).every((step) => step.if === REQUIRED_UNLESS_DRAFT),
+        "Required runs nothing after a failed entry check, and nothing at all on a draft round",
       );
       assert(
         job.steps.some(
           (step) =>
             step.run === REQUIRED_GATE_COMMAND &&
-            step.env?.CI_NEEDS === githubExpression("toJSON(needs)") &&
-            step.if === undefined,
+            step.env?.CI_NEEDS === githubExpression("toJSON(needs)"),
         ),
         "Required must print its gate into the ci/required log, where main reads it",
       );
@@ -528,6 +526,8 @@ const skipsPullRequests = (job) => String(job?.if).includes("github.event_name !
 const onlyForPullRequests = (job) =>
   String(job?.if).includes("github.event_name == 'pull_request' && ");
 
+const TWO_MACS_AT_NIGHT = githubExpression("inputs.nightly && 2 || 1");
+
 export function validateAppleMacSlots(text) {
   const jobs = parseDocument(text, { uniqueKeys: true }).toJS()?.jobs ?? {};
   const everyMac = Object.entries(jobs).filter(([, job]) => job["runs-on"] === macRunnerLabel);
@@ -555,8 +555,9 @@ export function validateAppleMacSlots(text) {
       `APPLE_MAC_SLOTS ${id} starts ${followers.length} Mac jobs at once`,
     );
     assert(
-      job.strategy?.matrix === undefined || job.strategy["max-parallel"] === 1,
-      `APPLE_MAC_SLOTS ${id} runs its matrix in parallel; set max-parallel: 1`,
+      job.strategy?.matrix === undefined ||
+        [1, TWO_MACS_AT_NIGHT].includes(job.strategy["max-parallel"]),
+      `APPLE_MAC_SLOTS ${id} runs its matrix in parallel in the daytime; set max-parallel: 1 or ${TWO_MACS_AT_NIGHT}`,
     );
     assert(
       needs.length === 0 || String(job.if).includes("!cancelled()"),
@@ -660,6 +661,17 @@ export function validateManualMacRunsSupersede(workflows) {
   }
 }
 
+function validateStartsOnTime(workflow, accepted) {
+  assert(
+    (accepted ?? []).includes("nightly"),
+    "NIGHTLY_ON_TIME the production timer must be able to start this workflow at night: GitHub's cron runs 3 to 6 hours late and then holds a Mac all morning (I-261205-eiit)",
+  );
+  assert(
+    String(workflow["run-name"]).includes(`'${NIGHTLY_RUN_TITLE}'`),
+    `NIGHTLY_ON_TIME run-name must be "${NIGHTLY_RUN_TITLE}" for the timer's runs, so the scripts can tell them from runs started by hand`,
+  );
+}
+
 export function validateMacReleaseNightly(text) {
   const workflow = parseDocument(text, { uniqueKeys: true }).toJS() ?? {};
   assert(
@@ -668,13 +680,14 @@ export function validateMacReleaseNightly(text) {
   );
   assert(
     (workflow.on?.schedule ?? []).some((entry) => entry.cron === "0 18 * * *"),
-    'MAC_RELEASE_NIGHTLY the Mac release builds nightly at 03:00 JST (cron "0 18 * * *")',
+    'MAC_RELEASE_NIGHTLY the Mac release builds nightly; GitHub\'s own cron "0 18 * * *" stays as the fallback',
   );
+  validateStartsOnTime(workflow, workflow.on?.workflow_dispatch?.inputs?.mode?.options);
   const publish = String(workflow.jobs?.publish?.if);
   assert(
     publish.includes(
-      "github.event.schedule == '0 18 * * *' && needs.changes.outputs.client == 'true'",
-    ) && publish.includes("github.event_name == 'workflow_dispatch'"),
+      "(inputs.mode == 'nightly' || github.event.schedule == '0 18 * * *') && needs.changes.outputs.client == 'true'",
+    ) && publish.includes("inputs.mode == 'build'"),
     "MAC_RELEASE_NIGHTLY publish runs on the nightly tick only when the client changed, or by hand",
   );
   assert(
@@ -688,8 +701,9 @@ export function validateAppleAuditSchedule(text) {
   const crons = (workflow.on?.schedule ?? []).map((entry) => entry.cron);
   assert(
     crons.includes("0 18 * * *"),
-    'APPLE_AUDIT_SCHEDULE the accessibility audit runs nightly at 03:00 JST (cron "0 18 * * *")',
+    'APPLE_AUDIT_SCHEDULE the accessibility audit runs nightly; GitHub\'s own cron "0 18 * * *" stays as the fallback',
   );
+  validateStartsOnTime(workflow, Object.keys(workflow.on?.workflow_dispatch?.inputs ?? {}));
   for (const id of ["iphone-accessibility-build", "iphone-accessibility", "scroll"]) {
     const condition = String(workflow.jobs?.[id]?.if);
     assert(
@@ -699,14 +713,16 @@ export function validateAppleAuditSchedule(text) {
   }
   assert(
     (workflow.jobs?.changes?.steps ?? []).some((step) =>
-      /^\s*schedule\) node scripts\/ci\/apple-scope\.mjs --since-audit "\$GITHUB_SHA"/mu.test(
+      /^\s*schedule \| nightly\) node scripts\/ci\/apple-scope\.mjs --since-audit "\$GITHUB_SHA"/mu.test(
         String(step.run),
       ),
     ),
     "APPLE_AUDIT_SCHEDULE the nightly run must skip when nothing changed since the last audit (--since-audit)",
   );
   assert(
-    String(workflow.jobs?.claim?.if).includes("github.event_name == 'schedule'"),
+    String(workflow.jobs?.claim?.if).includes(
+      "(github.event_name == 'schedule' || inputs.nightly)",
+    ),
     "APPLE_AUDIT_SCHEDULE a failed nightly audit must be claimed",
   );
 }
@@ -1617,6 +1633,7 @@ export function validateWorkflowsAgainstPolicy({ root, source, proposed }) {
   });
   validateCacheSaves(workflows);
   validateDraftRounds(workflows);
+  validateReplacedRounds(workflows);
 }
 
 export async function validateTestsAgainstPolicy({ root, source, proposed }) {
