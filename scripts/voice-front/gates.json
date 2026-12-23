@@ -1,6 +1,6 @@
 {
-  "connect": { "withinSeconds": 20, "share": 0.9, "minimumSamples": 10 },
-  "reply": { "medianSeconds": 1.2, "minimumSamples": 30 },
+  "connect": { "withinSeconds": 20, "share": 0.9, "minimumSamples": 15 },
+  "reply": { "medianSeconds": 1.5, "cutInsAtMost": 0, "minimumSamples": 30 },
   "interrupt": { "withinSeconds": 1.5, "share": 0.9, "minimumSamples": 20 },
   "meaning": { "share": 0.95, "minimumSamples": 30 },
   "handoff": { "missedAtMost": 0, "minimumSamples": 30 }

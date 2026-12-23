@@ -51,7 +51,7 @@ export function modalHourlyMicros(
 function started(call: FunctionCall): VoiceFrontStarted {
   return {
     over: call.get().then(() => undefined),
-    stop: () => call.cancel(),
+    stop: () => call.cancel({ terminateContainers: true }),
   };
 }
 

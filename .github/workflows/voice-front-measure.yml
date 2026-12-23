@@ -77,6 +77,7 @@ jobs:
           python scripts/voice-front/test_voice_front.py
           python scripts/voice-front/test_call.py
           python scripts/voice-front/test_line.py
+          python scripts/voice-front/test_front_server.py
       - name: 查账号：权限、本月已用；这次最多会用的加上去超过每月送的额度就停
         working-directory: scripts/voice-front
         env:

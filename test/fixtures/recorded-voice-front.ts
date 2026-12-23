@@ -48,13 +48,13 @@ export class RecordedVoiceFrontHost implements VoiceFrontHostPort {
   hourly = 2_800_000;
   readonly #play: RecordedVoiceCall | null;
   readonly #address: () => string;
-  readonly #before: () => Promise<void>;
+  readonly #before: (attempt: number) => Promise<void>;
   readonly #sockets = new Set<WebSocket>();
 
   constructor(options: {
     readonly play: RecordedVoiceCall | null;
     readonly address: () => string;
-    readonly before?: () => Promise<void>;
+    readonly before?: (attempt: number) => Promise<void>;
   }) {
     this.#play = options.play;
     this.#address = options.address;
@@ -63,7 +63,7 @@ export class RecordedVoiceFrontHost implements VoiceFrontHostPort {
 
   async start(input: { readonly url: string; readonly ticket: string }) {
     this.tickets.push(input.ticket);
-    await this.#before();
+    await this.#before(this.tickets.length);
     const url = new URL(input.url);
     const socket = new WebSocket(`${this.#address()}${url.pathname}`, {
       headers: { host: url.host, authorization: `Bearer ${input.ticket}` },

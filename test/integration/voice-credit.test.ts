@@ -23,7 +23,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function setup() {
+async function setup(copies = 1) {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-voice-credit-"));
   cleanups.push(() => rm(stateRoot, { recursive: true, force: true }));
   await mkdir(path.join(stateRoot, "data"));
@@ -64,6 +64,7 @@ async function setup() {
       },
     },
     creditMicros: CREDIT,
+    copies,
     clock,
     onMeterFailed: (error) => failures.push(String(error)),
   });
@@ -116,6 +117,22 @@ describe("how much of the month's voice credit is left", () => {
     expect(s.asked).toEqual(["2026-12-01T00:00:00.000Z"]);
     s.modalSays({ meteredMicros: 9_000_000 });
     expect((await s.credit.state(await s.credit.spending())).usedMicros).toBe(9_000_000);
+  });
+
+  it("[ADR-0393] counts the second graphics card for as long as nobody had answered yet", async () => {
+    const s = await setup(2);
+    await s.ask("call-1", "2026-12-01T09:00:00.000Z");
+    await s.metered("call-1", 0);
+    await s.ready("call-1", "2026-12-01T09:00:30.000Z");
+    await s.end("call-1", "2026-12-01T09:10:00.000Z");
+    await s.ask("call-2", "2026-12-01T10:00:00.000Z");
+    await s.end("call-2", "2026-12-01T10:01:00.000Z");
+    s.clock.set("2026-12-01T10:30:00.000Z");
+    const answeredSeconds = 600 + 30 + 120;
+    const hungUpFirstSeconds = 60 + 60 + 120;
+    expect((await s.credit.state(null)).usedMicros).toBe(
+      (answeredSeconds + hungUpFirstSeconds) * (HOURLY / 3600),
+    );
   });
 
   it("starts from nothing on the first of the month", async () => {

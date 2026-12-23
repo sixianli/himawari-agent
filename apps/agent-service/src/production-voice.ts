@@ -137,6 +137,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
     threads,
     host,
     creditMicros: voice.monthlyCreditMicros,
+    copies: voice.host.copies,
     creditCheckMs: CREDIT_CHECK_MS,
     pace: { ...CALL_PACE, quietMs: voice.quietSeconds * 1000 },
     clock,
@@ -149,6 +150,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
         lines,
         url: `wss://${new URL(configuration.publicOrigin).host}${VOICE_FRONT_SOCKET_PATH}`,
         waitMs: voice.frontWaitSeconds * 1000,
+        copies: voice.host.copies,
         session: {
           ...voice.session,
           guidelines: [VOICE_FRONT_NAME, VOICE_FRONT_HANDS_OVER, VOICE_FRONT_NEVER_CLAIMS].map(

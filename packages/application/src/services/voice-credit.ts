@@ -24,6 +24,7 @@ export interface VoiceCreditOptions {
   readonly store: Pick<VoiceCallStorePort, "since">;
   readonly host: Pick<VoiceFrontHostPort, "spending">;
   readonly creditMicros: number;
+  readonly copies: number;
   readonly clock: ClockPort;
   readonly onMeterFailed: (error: unknown) => void;
 }
@@ -44,13 +45,17 @@ export function voiceCreditUsed(
   calls: readonly VoiceCallRecord[],
   meteredNow: number | null,
   now: string,
+  copies: number,
 ): number {
   const rate = latestRate(calls);
   const cost = (call: VoiceCallRecord) => {
     const hourly = call.hourlyMicros ?? rate.hourlyMicros ?? 0;
+    const askedAt = Date.parse(call.askedAt);
     const until = Date.parse(call.endedAt ?? now);
+    const waitedMs = (call.readyAt === null ? until : Date.parse(call.readyAt)) - askedAt;
     const idleMs = (call.idleSeconds ?? rate.idleSeconds) * 1000;
-    return Math.ceil(((until - Date.parse(call.askedAt) + idleMs) / MS_PER_HOUR) * hourly);
+    const onMs = until - askedAt + idleMs + waitedMs * (copies - 1);
+    return Math.ceil((onMs / MS_PER_HOUR) * hourly);
   };
   let sinceThen = 0;
   let used = meteredNow ?? 0;
@@ -78,11 +83,11 @@ export class VoiceCredit {
   }
 
   async state(spending: VoiceSpending | null): Promise<VoiceCreditState> {
-    const { scope, store, creditMicros, clock } = this.#options;
+    const { scope, store, creditMicros, copies, clock } = this.#options;
     const now = clock.now();
     const { start, next } = voiceMonth(now);
     const calls = await store.since({ ...scope, at: start });
-    const usedMicros = voiceCreditUsed(calls, spending?.meteredMicros ?? null, now);
+    const usedMicros = voiceCreditUsed(calls, spending?.meteredMicros ?? null, now, copies);
     const { hourlyMicros, idleSeconds } = latestRate(calls);
     const left = (spending?.billedMicros ?? 0) > 0 ? 0 : Math.max(0, creditMicros - usedMicros);
     const leftSeconds =

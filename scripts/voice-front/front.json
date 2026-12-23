@@ -32,6 +32,7 @@
     "memoryMiB": 32768,
     "region": "ap",
     "regionMultiplier": 1.15,
+    "copies": 2,
     "scaledownSeconds": 120,
     "startupSeconds": 1800,
     "readySeconds": 120,

@@ -1,5 +1,6 @@
 import argparse
 import json
+import queue
 import statistics
 import time
 import wave
@@ -16,14 +17,14 @@ class Meter:
     def __init__(self, minutes):
         self.left = minutes * 60
 
-    def run(self, work, *inputs):
+    def run(self, work, *inputs, machines=1):
         if self.left <= 0:
             raise SystemExit("显卡时间到上限，停在这里")
         began = time.monotonic()
         try:
             return work(*inputs)
         finally:
-            self.left -= time.monotonic() - began
+            self.left -= (time.monotonic() - began) * machines
 
     def ask(self, method, *inputs):
         return self.run(self.answer, method, *inputs)
@@ -103,56 +104,93 @@ def wait_until_off(method, patience=600):
         time.sleep(2)
 
 
-def wait_until_open(opened, call, patience):
-    import queue
-
-    began = time.monotonic()
-    while time.monotonic() - began < patience:
-        try:
-            opened.get(timeout=5)
-            return
-        except queue.Empty:
-            pass
-        try:
-            call.get(timeout=0)
-        except TimeoutError:
-            continue
-    raise TimeoutError("没接通")
+def why_it_ended(call):
+    try:
+        call.get(timeout=0)
+    except TimeoutError:
+        return None
+    except Exception as error:
+        return repr(error)
+    return None
 
 
-def connect_once(front, startup_seconds):
+def next_open(opened, seconds):
+    try:
+        return opened.get(timeout=seconds)["number"]
+    except queue.Empty:
+        return None
+
+
+def hear_each_open(opened, calls, began, patience, after_the_first):
+    machines = [{} for _ in calls]
+    until = began + patience
+    while (left := until - time.monotonic()) > 0 and not all(machines):
+        number = next_open(opened, min(left, 5))
+        now = time.monotonic()
+        if number is not None:
+            machines[number]["seconds"] = round(now - began, 3)
+            until = min(until, now + after_the_first)
+        elif now < until:
+            for call, machine in zip(calls, machines, strict=True):
+                if not machine and (error := why_it_ended(call)):
+                    machine["error"] = error
+    return machines
+
+
+def one_trial(asked_at, machines):
+    opened = [machine for machine in machines if "seconds" in machine]
+    trial = {"askedAt": asked_at, "machines": machines}
+    if not opened:
+        return {**trial, "error": "没接通"}
+    first = min(opened, key=lambda machine: machine["seconds"])
+    made_snapshot = first["snapshot"]["takenAt"] > asked_at
+    return {**trial, "seconds": first["seconds"], "madeSnapshot": made_snapshot}
+
+
+def connect_once(front, copies, patience, after_the_first):
     import modal
 
     with modal.Queue.ephemeral() as opened:
         asked_at = time.time()
         began = time.monotonic()
-        call = front.connect.spawn(opened)
+        calls = [front.connect.spawn(opened, number) for number in range(copies)]
         try:
-            wait_until_open(opened, call, startup_seconds)
-            seconds = time.monotonic() - began
-            facts = call.get(timeout=60)
-        except Exception as error:
-            call.cancel(terminate_containers=True)
-            return {"askedAt": asked_at, "error": repr(error)}
-    return {
-        "askedAt": asked_at,
-        "seconds": round(seconds, 3),
-        "madeSnapshot": facts["snapshot"]["takenAt"] > asked_at,
-        **facts,
-    }
+            machines = hear_each_open(opened, calls, began, patience, after_the_first)
+            for call, machine in zip(calls, machines, strict=True):
+                if "seconds" in machine:
+                    machine.update(call.get(timeout=60))
+                else:
+                    call.cancel(terminate_containers=True)
+        except BaseException:
+            for call in calls:
+                call.cancel(terminate_containers=True)
+            raise
+    return one_trial(asked_at, machines)
+
+
+def let_go(front):
+    front.leave.remote()
+    wait_until_off(front.leave)
 
 
 def connect(options):
     front = deployed()
-    startup = plan.load("front.json")["machine"]["startupSeconds"]
+    machine = plan.load("front.json")["machine"]
+    copies = machine["copies"]
+    after_the_first = plan.load("gates.json")["connect"]["withinSeconds"]
     path = options.out / "connect.json"
     trials = read(path) or []
     meter = Meter(options.gpu_minutes)
+    facts = meter.ask(front.describe)
+    let_go(front)
+    save(options.out / "front.json", facts)
+    print(json.dumps(facts, ensure_ascii=False), flush=True)
     for index in range(options.trials):
         if index:
             time.sleep(options.gap_minutes * 60)
         wait_until_off(front.connect)
-        trial = meter.run(connect_once, front, min(startup, max(meter.left, 1)))
+        patience = min(machine["startupSeconds"], max(meter.left / copies, 1))
+        trial = meter.run(connect_once, front, copies, patience, after_the_first, machines=copies)
         trials.append(trial)
         save(path, trials)
         print(json.dumps(trial, ensure_ascii=False), flush=True)
@@ -184,8 +222,7 @@ def ring(options, calls, folder):
         result = meter.ask(front.talk, call, words, cases["pace"])
         store_call(options.out / folder, {**result, "kind": call["kind"]})
         print(call["id"], len(result["utterances"]), result["sound"][:2], flush=True)
-    front.leave.remote()
-    wait_until_off(front.leave)
+    let_go(front)
 
 
 def talk(options):
@@ -266,7 +303,9 @@ def score(options):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("work", choices=["account", "prepare", "connect", "talk", "tune", "judge", "score"])
+    parser.add_argument(
+        "work", choices=["account", "prepare", "connect", "talk", "tune", "judge", "score"]
+    )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--cache", default="/tmp/voice-front-speech")
     parser.add_argument("--gpu-minutes", type=float, default=0)

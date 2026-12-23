@@ -662,7 +662,7 @@ function parseVoiceCallConfiguration(value: unknown): VoiceCallConfiguration {
     field,
   );
   const host = record(input["host"], `${field}.host`);
-  rejectUnknown(host, ["app", "className", "method", "secretRef"], `${field}.host`);
+  rejectUnknown(host, ["app", "className", "method", "secretRef", "copies"], `${field}.host`);
   const session = record(input["session"], `${field}.session`);
   rejectUnknown(session, ["voice", "promptLanguage", "decode"], `${field}.session`);
   const promptLanguage = session["promptLanguage"];
@@ -680,6 +680,7 @@ function parseVoiceCallConfiguration(value: unknown): VoiceCallConfiguration {
       className: safeReference(host["className"], `${field}.host.className`),
       method: safeReference(host["method"], `${field}.host.method`),
       secretRef: safeReference(host["secretRef"], `${field}.host.secretRef`),
+      copies: integer(host["copies"], `${field}.host.copies`, 1, 4),
     }),
     session: Object.freeze({
       voice: safeReference(session["voice"], `${field}.session.voice`),

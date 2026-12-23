@@ -1,4 +1,7 @@
+import queue
 import sys
+import threading
+import time
 import unittest
 from decimal import Decimal
 from pathlib import Path
@@ -101,27 +104,29 @@ class InterruptTime(unittest.TestCase):
 
 class Gates(unittest.TestCase):
     def test_connect_needs_nine_of_ten_within_the_limit(self):
-        nine = [{"seconds": 12.0}] * 9
-        self.assertEqual(
-            gates.score_connect([*nine, {"seconds": 30.0}], LIMITS["connect"])["state"], "过"
-        )
-        self.assertEqual(
-            gates.score_connect([*nine[:8], {"seconds": 30.0}, {"error": "x"}], LIMITS["connect"])[
-                "state"
-            ],
-            "不过",
-        )
+        quick, slow, failed = {"seconds": 12.0}, {"seconds": 30.0}, {"error": "x"}
+        passed = gates.score_connect([*[quick] * 18, slow, failed], LIMITS["connect"])
+        self.assertEqual(passed["state"], "过")
+        missed = gates.score_connect([*[quick] * 17, slow, slow, failed], LIMITS["connect"])
+        self.assertEqual(missed["state"], "不过")
 
     def test_connect_does_not_pass_on_too_few_trials_or_count_snapshot_making(self):
         made = {"seconds": 500.0, "madeSnapshot": True}
-        result = gates.score_connect([made, *[{"seconds": 5.0}] * 9], LIMITS["connect"])
-        self.assertEqual((result["state"], result["samples"]), ("样本不够", 9))
+        result = gates.score_connect([made, *[{"seconds": 5.0}] * 14], LIMITS["connect"])
+        self.assertEqual((result["state"], result["samples"]), ("样本不够", 14))
         self.assertEqual(result["madeSnapshot"], [500.0])
 
     def test_reply_adds_the_way_to_tokyo(self):
-        calls = [call([utterance(1.0, 3.0)], [(4.15, 6.0)])] * 30
+        calls = [call([utterance(1.0, 3.0)], [(4.45, 6.0)])] * 30
         self.assertEqual(gates.score_reply(calls, LIMITS["reply"], 0.0)["state"], "过")
         self.assertEqual(gates.score_reply(calls, LIMITS["reply"], 0.1)["state"], "不过")
+
+    def test_reply_fails_on_a_single_cut_in(self):
+        calm = call([utterance(1.0, 3.0)], [(4.0, 6.0)])
+        rude = call([utterance(1.0, 3.0)], [(4.0, 6.0)], [{"t": 2.0, "type": "reply.started"}])
+        self.assertEqual(gates.score_reply([calm] * 30, LIMITS["reply"], 0.0)["state"], "过")
+        result = gates.score_reply([*[calm] * 30, rude], LIMITS["reply"], 0.0)
+        self.assertEqual((result["state"], len(result["cutIns"])), ("不过", 1))
 
     def test_meaning_allows_one_wrong_of_thirty_but_not_two(self):
         right = {"kind": "task", "sameMeaning": True, "case": "r"}
@@ -155,6 +160,38 @@ class Gates(unittest.TestCase):
     def test_nothing_measured_never_passes(self):
         report = measure.report(Path("/nonexistent"))
         self.assertEqual({gate["state"] for gate in report["gates"]}, {"样本不够"})
+
+
+class FirstMachineToOpen(unittest.TestCase):
+    def machine(self, seconds, made_at=0):
+        return {"seconds": seconds, "snapshot": {"takenAt": made_at}}
+
+    def test_a_trial_takes_as_long_as_its_quickest_machine(self):
+        slow_and_quick = [self.machine(27.0), self.machine(9.0)]
+        trial = measure.one_trial(100, slow_and_quick)
+        self.assertEqual((trial["seconds"], trial["madeSnapshot"]), (9.0, False))
+        report = gates.score_connect([trial], LIMITS["connect"])
+        self.assertEqual(report["eachMachineAlone"], [9.0, 27.0])
+
+    def test_one_machine_failing_does_not_fail_the_call_but_both_do(self):
+        broken = {"error": "x"}
+        self.assertEqual(measure.one_trial(100, [broken, self.machine(9.0)])["seconds"], 9.0)
+        self.assertIn("error", measure.one_trial(100, [broken, {}]))
+
+    def test_only_the_quickest_machine_decides_whether_a_snapshot_was_made(self):
+        restored, made = self.machine(9.0, made_at=50), self.machine(500.0, made_at=150)
+        self.assertFalse(measure.one_trial(100, [made, restored])["madeSnapshot"])
+        self.assertTrue(measure.one_trial(100, [made, {"error": "x"}])["madeSnapshot"])
+
+    def test_the_second_machine_is_waited_for_only_a_while_after_the_first(self):
+        opened = queue.Queue()
+        for after, number in ((0.1, 1), (0.2, 0), (5.0, 2)):
+            later = threading.Timer(after, opened.put, [{"number": number}])
+            later.start()
+            self.addCleanup(later.cancel)
+        machines = measure.hear_each_open(opened, [None] * 3, time.monotonic(), 60, 0.5)
+        self.assertLess(machines[1]["seconds"], machines[0]["seconds"])
+        self.assertEqual(machines[2], {})
 
 
 class Plan(unittest.TestCase):
@@ -203,8 +240,16 @@ class Budget(unittest.TestCase):
 
     def test_the_idle_tail_is_part_of_what_a_run_can_cost(self):
         hour = budget.hourly_usd(self.rates, self.machine)
-        planned = budget.most_it_can_cost(self.rates, self.machine, 58)
+        idle = self.machine["copies"] * self.machine["scaledownSeconds"] / 60
+        planned = budget.most_it_can_cost(self.rates, self.machine, 60 - idle)
         self.assertAlmostEqual(float(planned), float(hour))
+        self.assertGreater(idle, 0)
+
+    def test_two_machines_use_up_the_minutes_twice_as_fast(self):
+        alone, both = measure.Meter(10), measure.Meter(10)
+        alone.run(threading.Event().wait, 0.2)
+        both.run(threading.Event().wait, 0.2, machines=2)
+        self.assertAlmostEqual((600 - both.left) / (600 - alone.left), 2, places=1)
 
     def test_a_run_that_could_pass_the_free_credit_is_refused(self):
         self.assertIsNone(budget.refusal(Decimal(27), Decimal(3), Decimal(0), 30))

@@ -98,7 +98,8 @@ async function* noRunNews(
 export async function voiceCallServer(
   options: {
     readonly play?: RecordedVoiceCall;
-    readonly before?: () => Promise<void>;
+    readonly before?: (attempt: number) => Promise<void>;
+    readonly copies?: number;
     readonly handOver?: (said: string) => boolean;
     readonly frontWaitSeconds?: number;
     readonly port?: number;
@@ -138,6 +139,7 @@ export async function voiceCallServer(
               className: "VoiceFront",
               method: "serve",
               secretRef: "voice-front",
+              copies: options.copies ?? 1,
             },
             session: { voice: "serena", promptLanguage: "zh", decode: { force_yield_after: 0.8 } },
             judge: { timeoutMs: 5000 },

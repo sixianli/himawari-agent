@@ -11,7 +11,8 @@ def hourly_usd(rates, machine):
 
 
 def most_it_can_cost(rates, machine, gpu_minutes):
-    minutes = Decimal(str(gpu_minutes)) + Decimal(machine["scaledownSeconds"]) / 60
+    idle_minutes = Decimal(machine["scaledownSeconds"]) / 60 * machine["copies"]
+    minutes = Decimal(str(gpu_minutes)) + idle_minutes
     return hourly_usd(rates, machine) * minutes / 60
 
 

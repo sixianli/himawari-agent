@@ -180,6 +180,69 @@ describe("a voice call over the real device server", () => {
     expect(s.failures).toContain("front: Error: no graphics card today");
   }, 30_000);
 
+  it("[ADR-0393] starts two graphics cards, talks through the one that answers first and closes the other at once", async () => {
+    let letSlowOneIn: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => {
+      letSlowOneIn = resolve;
+    });
+    const s = await voiceCallServer({
+      copies: 2,
+      before: (attempt) => (attempt === 1 ? slow : Promise.resolve()),
+    });
+    const callId = randomUUID();
+    const phone = await s.dial(callId);
+    await phone.hears("state", ({ state }) => state === "live");
+    expect(s.host.tickets).toHaveLength(2);
+    expect(s.host.stops).toBe(0);
+    letSlowOneIn();
+    await until("the slower card to be stopped", () => s.host.stops === 1);
+    expect(s.host.toFront.filter(({ type }) => type === "session.start")).toHaveLength(1);
+    phone.tell({ type: "end" });
+    expect(await phone.hears("ended")).toEqual({ type: "ended", reason: "owner" });
+    expect(s.host.stops).toBe(1);
+    expect(s.failures).toEqual([]);
+  }, 30_000);
+
+  it("[ADR-0393] goes on with the other graphics card when one cannot start, and fails only when neither can", async () => {
+    const one = await voiceCallServer({
+      copies: 2,
+      before: async (attempt) => {
+        if (attempt === 1) throw new Error("no graphics card here");
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      },
+    });
+    const phone = await one.dial(randomUUID());
+    await phone.hears("state", ({ state }) => state === "live");
+    expect(one.failures).toEqual(["front: Error: no graphics card here"]);
+
+    const none = await voiceCallServer({
+      copies: 2,
+      before: async (attempt) => {
+        throw new Error(`no graphics card ${attempt}`);
+      },
+    });
+    const unlucky = await none.dial(randomUUID());
+    expect(await unlucky.hears("ended")).toEqual({ type: "ended", reason: "failed" });
+    expect(none.failures).toEqual([
+      "front: Error: no graphics card 1",
+      "front: Error: no graphics card 2",
+      "front: Error: VOICE_FRONT_UNREACHABLE",
+    ]);
+  }, 30_000);
+
+  it("[ADR-0393] stops both graphics cards when the owner hangs up before either answers", async () => {
+    const s = await voiceCallServer({
+      copies: 2,
+      before: () => new Promise((resolve) => setTimeout(resolve, 500)),
+    });
+    const phone = await s.dial(randomUUID());
+    await until("both cards to be asked for", () => s.host.tickets.length === 2);
+    phone.tell({ type: "end" });
+    await phone.hears("ended");
+    await until("both cards to be stopped", () => s.host.stops === 2);
+    expect(s.host.toFront).toEqual([]);
+  }, 30_000);
+
   it("refuses callers without a device signature, a front without its one-time ticket, and a call without a number", async () => {
     const s = await voiceCallServer();
     const path = `/api/device/v1/threads/${s.threadId}/voice`;

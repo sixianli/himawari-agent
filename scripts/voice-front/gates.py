@@ -90,9 +90,7 @@ def interrupt_seconds(call, limit):
         entry = {"case": call["case"], "say": utterance["say"]}
         if stops:
             again = any(stops[0] < start < utterance["to"] for start, _ in call["sound"])
-            measured.append(
-                {**entry, "seconds": round(stops[0] - begin, 3), "startedAgain": again}
-            )
+            measured.append({**entry, "seconds": round(stops[0] - begin, 3), "startedAgain": again})
         elif any(
             end > begin + limit and start < min(until, next_reply) for start, end in call["sound"]
         ):
@@ -132,6 +130,7 @@ def verdict(name, samples, minimum, passed, shown):
 def score_connect(trials, gate):
     restored = [trial for trial in trials if not trial.get("madeSnapshot")]
     seconds = [NEVER if trial.get("error") else trial["seconds"] for trial in restored]
+    machines = [machine for trial in trials for machine in trial.get("machines", [])]
     share = share_within(seconds, gate["withinSeconds"])
     return verdict(
         "接通",
@@ -143,6 +142,10 @@ def score_connect(trials, gate):
             "median": statistics.median(seconds) if seconds else None,
             "atShare": nearest_rank(seconds, gate["share"]),
             "slowest": max(seconds, default=None),
+            "eachMachineAlone": sorted(
+                machine["seconds"] for machine in machines if "seconds" in machine
+            ),
+            "machinesNotOpenInTime": sum("seconds" not in machine for machine in machines),
             "madeSnapshot": [trial.get("seconds") for trial in trials if trial.get("madeSnapshot")],
         },
     )
@@ -156,16 +159,18 @@ def score_reply(calls, gate, link_seconds):
         spoke_over += over
     seconds = [entry["seconds"] + link_seconds for entry in measured]
     middle = statistics.median(seconds) if seconds else NEVER
+    cut = [entry for call in calls for entry in cut_ins(call)]
     return verdict(
         "接话",
         len(seconds),
         gate["minimumSamples"],
-        middle <= gate["medianSeconds"],
+        middle <= gate["medianSeconds"] and len(cut) <= gate["cutInsAtMost"],
         {
             "median": round(middle, 3),
             "slowest": max(seconds, default=None),
             "neverAnswered": names_of(measured),
             "spokeOverOwner": spoke_over,
+            "cutIns": cut,
         },
     )
 

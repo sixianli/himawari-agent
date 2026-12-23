@@ -132,7 +132,7 @@ verified_at: "d983b739"
 | 5：接通前就能说；挂断 2 分钟关显卡，3 分钟没人说话结束 | `packages/application/src/services/voice-call.ts`；关显卡的 2 分钟由 Modal 自己执行，写在 `scripts/voice-front/front.json` 的 `scaledownSeconds` | `test/integration/device-voice-call.test.ts` |
 | 6：两份听写都交给大脑 | `packages/application/src/services/voice-hearing.ts`、`packages/prompt-catalog/src/chat.ts` | `packages/application/test/voice-call.unit.test.ts` |
 | 8：显卡主动连回服务器，用一次就作废的票进门 | `packages/platform-node/src/device-voice-call.ts`、`packages/platform-node/src/voice-front-lines.ts`、`scripts/voice-front/line.py` | `test/integration/device-voice-call.test.ts`、`scripts/voice-front/test_line.py` |
-| 9：额度用完就停，用量按 Modal 的账和开机时间算 | `packages/application/src/services/voice-credit.ts`、`apps/agent-service/src/production-voice-calls.ts` | `test/integration/voice-credit.test.ts`、`test/integration/device-voice-call.test.ts` |
+| 9：额度用完就停，用量按 Modal 的账和开机时间算，等接通时开着的第二台也算 | `packages/application/src/services/voice-credit.ts`、`apps/agent-service/src/production-voice-calls.ts` | `test/integration/voice-credit.test.ts`、`test/integration/device-voice-call.test.ts` |
 
 开显卡的钥匙用 `.github/workflows/production-ops.yml` 的 `voice-front-install` 装进生产机的密钥目录。
 

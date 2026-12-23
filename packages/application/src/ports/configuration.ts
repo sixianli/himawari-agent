@@ -530,6 +530,7 @@ export interface VoiceCallConfiguration {
     readonly className: string;
     readonly method: string;
     readonly secretRef: string;
+    readonly copies: number;
   };
   readonly session: {
     readonly voice: string;

@@ -48,6 +48,7 @@ export interface ProductionVoiceCallsOptions {
   readonly threads: Pick<ThreadRepositoryPort, "read">;
   readonly host: Pick<VoiceFrontHostPort, "spending" | "hourlyMicros">;
   readonly creditMicros: number;
+  readonly copies: number;
   readonly creditCheckMs: number;
   readonly pace: VoiceCallPace;
   readonly clock: ClockPort;
@@ -106,6 +107,7 @@ export class ProductionVoiceCalls {
       store: options.store,
       host: options.host,
       creditMicros: options.creditMicros,
+      copies: options.copies,
       clock: options.clock,
       onMeterFailed: (error) => options.onFailure("meter", this.#live?.place.callId ?? null, error),
     });

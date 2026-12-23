@@ -23,6 +23,7 @@ PYTHON = "/opt/front-env/bin/python"
 WEIGHTS = "/weights"
 WARM_WORDS = "/opt/warm-words.pcm"
 ADDRESS = f"127.0.0.1:{SERVER['port']}"
+DOOR = "/tmp/front-door"
 
 image = (
     modal.Image.debian_slim(python_version="3.12")
@@ -42,6 +43,7 @@ image = (
     )
     .env({"TORCHINDUCTOR_COMPILE_THREADS": "1"})
     .add_local_file(HERE / "front.json", "/root/front.json")
+    .add_local_file(HERE / "front_server.py", "/root/front_server.py")
     .add_local_file(HERE / "call.py", "/root/call.py")
     .add_local_file(HERE / "line.py", "/root/line.py")
 )
@@ -158,7 +160,7 @@ def rehearse():
     memory=MACHINE["memoryMiB"],
     region=MACHINE["region"],
     volumes={WEIGHTS: weights},
-    max_containers=1,
+    max_containers=MACHINE["copies"],
     scaledown_window=MACHINE["scaledownSeconds"],
     startup_timeout=MACHINE["startupSeconds"],
     timeout=MACHINE["callSeconds"],
@@ -176,13 +178,16 @@ class VoiceFront:
             print(self.failure, flush=True)
 
     def start_server(self):
+        from front_server import ask_to_give_back
+
         began = time.time()
         self.server = subprocess.Popen(
             [
                 PYTHON,
                 "-W",
                 "ignore",
-                "-m",
+                str(HERE / "front_server.py"),
+                DOOR,
                 "amphionlive1.batched_server",
                 "--checkpoint",
                 str(weight_folder("checkpoint")),
@@ -197,6 +202,7 @@ class VoiceFront:
         self.wait_for_server(0.5)
         loaded = time.time()
         self.speak_once()
+        self.memory = ask_to_give_back(DOOR, MACHINE["readySeconds"])
         self.snapshot = {
             "id": uuid.uuid4().hex,
             "takenAt": time.time(),
@@ -244,7 +250,7 @@ class VoiceFront:
         }
 
     @modal.method()
-    def connect(self, opened):
+    def connect(self, opened, number):
         import asyncio
 
         from call import open_call
@@ -254,7 +260,7 @@ class VoiceFront:
         async def open_once():
             line = open_call(f"ws://{ADDRESS}", FRONT["session"], MACHINE["readySeconds"])
             async with line as (socket, ready, _):
-                await opened.put.aio(ready["model"])
+                await opened.put.aio({"number": number, "model": ready["model"]})
                 await socket.send(json.dumps({"type": "session.end"}))
 
         asyncio.run(open_once())
@@ -293,7 +299,12 @@ class VoiceFront:
     def describe(self):
         self.must_be_up()
         links = [{**target, "seconds": link_seconds(target)} for target in FRONT["link"]]
-        return {**self.facts(), "links": links, "status": server_status()}
+        return {
+            **self.facts(),
+            "memory": self.memory,
+            "links": links,
+            "status": server_status(),
+        }
 
     @modal.method()
     def leave(self):
