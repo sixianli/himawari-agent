@@ -2369,6 +2369,11 @@
     "changedIn": "ADR 0360",
     "reason": "工具按需加载：找工具 tool_search 的中文说明、结果和系统提示里按需工具一节"
   },
+  "tools.result.tool-search.loaded-on-call": {
+    "sha256": "65b7c3caa373d0844373c01a9bea7b193fbe73b142e2df7bcdc3441afb885d61",
+    "changedIn": "I-261223-cpcw",
+    "reason": "模型照系统提示里的名字直接叫了还没加载的工具：以前得到 not found，现在当场加载并告诉它下一步再叫"
+  },
   "tools.result.tool-search.none": {
     "sha256": "c679a24dc7e9b380aef038577d9fd821e951a23ab399c06bcee8bb708977b2f3",
     "changedIn": "ADR 0360",
