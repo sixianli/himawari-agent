@@ -5,13 +5,13 @@ import { connect } from "node:net";
 export function frontDoor(input: {
   readonly cert: Buffer | string;
   readonly key: Buffer | string;
-  readonly appPort: number;
+  readonly appPort: () => number;
 }): Server {
   const front = createServer({ cert: input.cert, key: input.key }, (request, response) => {
     const upstream = requestHttp(
       {
         host: "127.0.0.1",
-        port: input.appPort,
+        port: input.appPort(),
         method: request.method,
         path: request.url,
         headers: request.headers,
@@ -32,7 +32,7 @@ export function frontDoor(input: {
     request.pipe(upstream);
   });
   front.on("upgrade", (request, client, head) => {
-    const upstream = connect(input.appPort, "127.0.0.1", () => {
+    const upstream = connect(input.appPort(), "127.0.0.1", () => {
       const headers: string[] = [];
       for (let index = 0; index < request.rawHeaders.length; index += 2)
         headers.push(`${request.rawHeaders[index]}: ${request.rawHeaders[index + 1]}`);

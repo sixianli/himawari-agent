@@ -22,7 +22,7 @@ async function listening(server: ReturnType<typeof createServer>) {
 }
 
 describe("the front door that acceptance and evaluation runs put before Himawari", () => {
-  it("carries a live connection both ways, like the one the phone watches the browser over", async () => {
+  it("carries a live connection both ways, like the one the phone watches the browser over, to wherever Himawari listens now", async () => {
     const { key, cert } = await siteCertificate(HOST);
     const app = createServer();
     const sockets = new WebSocketServer({ server: app, path: "/live" });
@@ -30,8 +30,10 @@ describe("the front door that acceptance and evaluation runs put before Himawari
       socket.send(`hello ${request.headers.host} ${request.headers["x-signed"]}`);
       socket.on("message", (data) => socket.send(`heard ${String(data)}`));
     });
-    const front = frontDoor({ key, cert, appPort: await listening(app) });
+    let appPort = 0;
+    const front = frontDoor({ key, cert, appPort: () => appPort });
     const port = await listening(front);
+    appPort = await listening(app);
     const live = (path: string) =>
       new WebSocket(`wss://${HOST}:${port}${path}`, {
         ca: cert,

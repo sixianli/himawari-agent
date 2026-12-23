@@ -865,7 +865,7 @@ export async function installProductPath(options: {
   const front = frontDoor({
     cert: await readFile(certificates.front.cert),
     key: await readFile(certificates.front.key),
-    appPort,
+    appPort: () => appPort,
   });
   const frontPort = await listen(front);
   const writeListenerPorts = () =>
