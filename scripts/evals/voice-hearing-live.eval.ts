@@ -5,6 +5,7 @@ import { ownerMessagesPrompt } from "@himawari-agent/application";
 import { CHAT_IDENTITY, CHAT_RUNTIME_ENVIRONMENT_MARKER } from "@himawari-agent/prompt-catalog";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
+import { defaultThinkingLevel } from "../../apps/agent-service/src/production-device-chat-models.ts";
 import {
   OPENCODE_GO_COST,
   OPENCODE_GO_MODEL,
@@ -28,6 +29,7 @@ const RESULT_FILE = process.env["EVAL_RESULT"];
 const PRICE: EvalPrice = process.env["EVAL_MODEL_COST"]?.trim()
   ? (JSON.parse(process.env["EVAL_MODEL_COST"]) as EvalPrice)
   : OPENCODE_GO_COST;
+const EFFORT = defaultThinkingLevel(["low", "medium", "high"]);
 const LEAST_RIGHT = 0.95;
 const NOW = "现在是 2026-12-23（星期三）15:00，时区 Asia/Tokyo。";
 const ERRAND = {
@@ -116,6 +118,7 @@ async function askThroughMessages(content: string): Promise<Answer> {
     {
       model: MODEL,
       max_tokens: 4096,
+      output_config: { effort: EFFORT },
       system: [{ type: "text", text: CHAT_IDENTITY.text, cache_control: { type: "ephemeral" } }],
       tools: [{ name, description, input_schema: parameters }],
       messages: [{ role: "user", content }],
@@ -184,6 +187,7 @@ describe("voice hearing live eval", () => {
       outcomes.filter((outcome) => outcome.verdict === verdict).length;
     const summary = {
       model: MODEL,
+      effort: MESSAGES_API ? EFFORT : null,
       runs: RUNS,
       spentUsd: budget.spentUsd,
       total: outcomes.length,
