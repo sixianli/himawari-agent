@@ -330,7 +330,7 @@ public final class BrowserLiveModel {
     }
 
     static func reason(_ error: Error) -> String {
-        if let device = error as? DeviceAPIError, case let .server(status, code, _, _) = device {
+        if let device = error as? DeviceAPIError, case let .server(status, code, _) = device {
             return code ?? "HTTP_\(status)"
         }
         return connectionFailedReason

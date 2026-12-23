@@ -31,16 +31,18 @@ jobs:
     outputs:
       client: ${{ steps.scope.outputs.client }}
       previous: ${{ steps.scope.outputs.previous }}
+      commit: ${{ steps.scope.outputs.commit }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: 看上一个成功出包以后有没有改 App，没改就不出包
+      - name: 选这次出哪个提交：每天的包取最近一次整套 iPhone 测试全绿的，Andy 随时要的取最新；再看上一个包以后改没改 App
         id: scope
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node clients/apple/scripts/testflight-notes.mjs --changed-since-last-build "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          DAILY: ${{ inputs.daily }}
+        run: node scripts/ci/package-commit.mjs
   upload:
     name: testflight/upload
     needs: changes
@@ -48,12 +50,20 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     environment: testflight
+    permissions:
+      contents: read
+      actions: read
+    env:
+      COMMIT: ${{ needs.changes.outputs.commit }}
     outputs:
       symbols: ${{ steps.symbols.outputs.ready }}
+      installable: ${{ steps.installable.outcome == 'success' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: ${{ needs.changes.outputs.commit }}
           persist-credentials: false
+          fetch-depth: 0
       - name: 检查签名密钥是否已填
         id: keys
         env:
@@ -98,7 +108,28 @@ jobs:
           if-no-files-found: error
       - name: 写运行摘要
         if: ${{ steps.keys.outputs.ready == 'true' }}
-        run: echo "已上传 TestFlight，build 号 ${HIMAWARI_BUILD_NUMBER}（提交 ${GITHUB_SHA::8}）" >> "$GITHUB_STEP_SUMMARY"
+        run: echo "已上传 TestFlight，build 号 ${HIMAWARI_BUILD_NUMBER}（提交 ${COMMIT::8}）" >> "$GITHUB_STEP_SUMMARY"
+      - name: 写这次的测试内容：整套 iPhone 测试在这个提交上过没过，和上一个成功出包以来改了 App 的 PR
+        id: notes
+        if: ${{ steps.keys.outputs.ready == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_BUILD_SHA: ${{ needs.changes.outputs.previous }}
+        run: |
+          node clients/apple/scripts/testflight-notes.mjs "$PREVIOUS_BUILD_SHA" "$COMMIT" "$HIMAWARI_BUILD_NUMBER" --json-out "$RUNNER_TEMP/changes.json" > "$RUNNER_TEMP/whats-new.txt"
+          node scripts/ci/full-suite-status.mjs "$COMMIT" "$RUNNER_TEMP/whats-new.txt"
+          cat "$RUNNER_TEMP/whats-new.txt"
+          { echo '```json'; cat "$RUNNER_TEMP/changes.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: 就在这台 Mac 上等苹果处理完，能装后写上测试内容；苹果慢了就交给后面的 Linux 作业接着等，不一直占着 Mac
+        id: installable
+        if: ${{ steps.keys.outputs.ready == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 9
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: node clients/apple/scripts/asc-build-state.mjs --version "$HIMAWARI_BUILD_NUMBER" --wait-minutes 8 --poll-seconds 15 --whats-new-file "$RUNNER_TEMP/whats-new.txt"
   symbols:
     name: testflight/symbols
     needs: upload
@@ -145,17 +176,19 @@ jobs:
   installable:
     name: testflight/installable
     needs: [changes, upload]
-    if: ${{ needs.upload.result == 'success' && github.repository == 'sixianli/himawari-agent' }}
+    if: ${{ needs.upload.result == 'success' && needs.upload.outputs.installable != 'true' && github.repository == 'sixianli/himawari-agent' }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
+    timeout-minutes: 95
     environment: testflight
     permissions:
       contents: read
       actions: read
-      pull-requests: read
+    env:
+      COMMIT: ${{ needs.changes.outputs.commit }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: ${{ needs.changes.outputs.commit }}
           persist-credentials: false
           fetch-depth: 0
       - name: 写这次的测试内容：整套 iPhone 测试在这个提交上过没过，和上一个成功出包以来改了 App 的 PR
@@ -163,8 +196,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PREVIOUS_BUILD_SHA: ${{ needs.changes.outputs.previous }}
         run: |
-          node clients/apple/scripts/testflight-notes.mjs "$PREVIOUS_BUILD_SHA" "$GITHUB_SHA" "$HIMAWARI_BUILD_NUMBER" --json-out "$RUNNER_TEMP/changes.json" > "$RUNNER_TEMP/whats-new.txt"
-          node scripts/ci/full-suite-status.mjs "$GITHUB_SHA" "$RUNNER_TEMP/whats-new.txt"
+          node clients/apple/scripts/testflight-notes.mjs "$PREVIOUS_BUILD_SHA" "$COMMIT" "$HIMAWARI_BUILD_NUMBER" --json-out "$RUNNER_TEMP/changes.json" > "$RUNNER_TEMP/whats-new.txt"
+          node scripts/ci/full-suite-status.mjs "$COMMIT" "$RUNNER_TEMP/whats-new.txt"
           cat "$RUNNER_TEMP/whats-new.txt"
           { echo '```json'; cat "$RUNNER_TEMP/changes.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: 读回苹果那边这个 build 能不能装（处理完、没过期、出口合规齐），能装后写上测试内容
@@ -172,7 +205,7 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-        run: node clients/apple/scripts/asc-build-state.mjs --version "$HIMAWARI_BUILD_NUMBER" --wait-minutes 40 --whats-new-file "$RUNNER_TEMP/whats-new.txt"
+        run: node clients/apple/scripts/asc-build-state.mjs --version "$HIMAWARI_BUILD_NUMBER" --wait-minutes 90 --whats-new-file "$RUNNER_TEMP/whats-new.txt"
   claim:
     name: testflight/claim
     needs: [changes, upload, installable, symbols]

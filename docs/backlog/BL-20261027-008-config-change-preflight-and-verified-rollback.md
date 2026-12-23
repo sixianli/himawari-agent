@@ -33,4 +33,3 @@ superseded_by: ""
 - 启动时配置自相矛盾应当直接失败：配了 `http`、身份不是 `built-in`、`publicMode` 却是 `false` 时，现在服务不开端口也不报错。这是代码改动，另开合并请求，并配一个修复前失败、修复后通过的测试。
 - 回滚只撤回本次改动，不整体换回服务运行时会改写的状态。这次回滚把整个数据库换回了改动前的备份，但服务在新配置下启动时已经把授权编号（fencing token，防止新旧两个进程同时写的递增编号）从 38 加到 39，并写进了数据库和 `/var/lib/himawari/state/authority.json` 两处；数据库退回 38、文件还是 39，启动检查报 `PRODUCTION_AUTHORITY_MIRROR_MISMATCH`。做法二选一：只用一条 SQL 把绑定行改回原值；或者连同 `authority.json` 一起从同一时刻的快照恢复。
 - 回滚后要确认网页真的能用（例如 `/api/identity/v1/method` 返回 200），确认不了就停住，不要让 systemd 一直重启。
-- 下一次改登录方式的具体配置：`publicMode` 改为 `true`（先读清它还会打开哪些启动检查，例如健康检查里多出的 `identity-trust`）、`identity` 按 Cloudflare Access 的十三个字段写；`owner_identity_bindings` 里主人那一行的 `external_subject_ref` 改为 `sha256:` 加上 sha256(`issuer` + `\0` + Access 用户编号)。先在 Hermes 上用 `himawari-test.siyi.win` 走一遍登录、对话、审批和测试通知。
