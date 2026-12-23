@@ -195,9 +195,9 @@
     "reason": "多步任务第一次调工具前先用一句话说打算怎么做"
   },
   "chat.owner-call-turn": {
-    "sha256": "efb4aa1d04173d2aafbb9daab364da2530b2c1f201cd6dcefb0fe210245a7eb7",
-    "changedIn": "ADR 0365",
-    "reason": "语音通话：告诉主模型两份听写怎么看、通话里先说过的话怎么算、回答会被一字不改念出来，以及附上的闲聊只供理解背景"
+    "sha256": "a9b1d73a4b1544014eef2352ad2197f5c57a16ed93c3910acd1dc436b587e8fa",
+    "changedIn": "ADR 0393",
+    "reason": "语音通话：两份听写会一起错成读音相近的字，先按读音想地名、人名、节日，名字定不准又不影响办事就照办不替用户认定；主模型 30 句里有 2 句照听错的字办了"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",

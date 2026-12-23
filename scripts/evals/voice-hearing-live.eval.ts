@@ -156,7 +156,7 @@ async function askThroughChat(content: string): Promise<Answer> {
 
 function judge(item: Case, { errands }: Answer): { verdict: Verdict; off: string[] } {
   if (errands.length === 0) return { verdict: "asked", off: [] };
-  const does = errands.join("\n");
+  const does = errands.join("\n").replace(/(?<=\d) (?=\p{Script=Han})/gu, "");
   const says = (words: string) => new RegExp(words, "u").test(does);
   const off = [
     ...item.facts.filter((words) => !says(words)),
