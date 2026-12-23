@@ -19,7 +19,6 @@ import {
   contextLimitsOf,
   ProductionDeveloperControl,
 } from "../../src/production-developer-control.js";
-import { productionToolActionRegistry } from "../../src/production-tool-actions.js";
 
 const MINUTE = 60_000;
 const SECOND = 1_000;
@@ -407,7 +406,6 @@ export async function developerWorld(now: string) {
       evalRounds: async () => rounds,
       clock: { now: () => now },
       question: async (ref) => texts.get(ref) ?? null,
-      toolActions: productionToolActionRegistry(),
       contextLimits: contextLimitsOf([]),
     });
 

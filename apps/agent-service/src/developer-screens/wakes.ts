@@ -7,6 +7,7 @@ import {
   DEVICE_LATE_READ_UNASKED_EVENT_KIND,
 } from "../production-device-late-reads.js";
 import { MEMORY_SAVED_EVENT_KIND } from "../production-memory-inbox.js";
+import { OWN_MAIL_EVENT_KIND, OWN_MAIL_OWNER_EVENT_KIND } from "../production-own-mailbox.js";
 import { PERCEPTION_EPISODE_EVENT_KIND } from "../production-perception-inbox.js";
 import { REMINDER_EVENT_KIND } from "../production-reminder-inbox.js";
 import { REVIEW_EVENT_KIND } from "../production-reviews.js";
@@ -23,6 +24,8 @@ import { HOUR_MS } from "./format.js";
 
 export const WAKE_NAMES: Readonly<Record<string, string>> = {
   [MAIL_INBOX_SOURCE_KIND]: "来了邮件",
+  [OWN_MAIL_EVENT_KIND]: "它自己的邮箱来了信",
+  [OWN_MAIL_OWNER_EVENT_KIND]: "你发给它一封信",
   [REMINDER_EVENT_KIND]: "你定的事到点",
   [REVIEW_EVENT_KIND]: "自己回顾",
   [ACTION_TRY_UNDO_EVENT_KIND]: "你点了撤回",

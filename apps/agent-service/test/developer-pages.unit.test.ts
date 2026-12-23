@@ -544,6 +544,20 @@ describe("[ADR-0386] 每一轮", () => {
       ["慢的", "chat"],
     ]);
   });
+
+  it("问模型之前就等了很久的一轮，写排队和准备，不说成都在准备", async () => {
+    const scene = world.scene();
+    const id = scene.run({
+      at: "2026-12-20T00:00:00.000Z",
+      text: "看看邮件",
+      firstTextAfterSeconds: 200,
+      lastsSeconds: 222,
+    });
+    expect(blocksOf(await scene.read("run", id), "verdict")[0]).toMatchObject({
+      judgement: "bad",
+      detail: "目标 10 秒。一多半在排队和准备，花了不到 $0.01",
+    });
+  });
 });
 
 describe("[ADR-0386] 记忆找得对不对", () => {

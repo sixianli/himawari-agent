@@ -14,7 +14,7 @@ enum DeveloperDemo {
         let pages = mood == .calm ? calm : busy
         let last = target.flatMap { $0.split(separator: "|").last }.map(String.init) ?? ""
         let sent = target.flatMap { target in target.range(of: "|sent").map { String(target[$0.lowerBound...].dropFirst()) } }
-        let keys = [target ?? "", sent ?? "", last, ""].map { "\(screen)|\($0)" }
+        let keys = [target, sent, last, ""].compactMap { $0 }.map { "\(screen)|\($0)" }
         return keys.lazy.compactMap { pages[$0] ?? busy[$0] }.first ?? pages["home|"] ?? ""
     }
 

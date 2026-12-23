@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
 import { realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -24,6 +24,7 @@ import {
   enforceableOwnerRule,
   type IdGeneratorPort,
   LegacyRunStorageConversion,
+  MailAllowance,
   MemoryCheckupService,
   MODEL_REQUEST_TEXT_RETENTION_DAYS,
   modelUsagePurpose,
@@ -73,10 +74,13 @@ import {
   agentServiceStandbyMarker,
   agentServiceStopPlan,
   assertProductionSecretSource,
+  connectOracleCloud,
   createApplePushSender,
   createGmailReader,
   createGmailSender,
   createGoogleOAuth,
+  createOracleMail,
+  createOracleMailPrice,
   DeviceActionHub,
   DeviceNotificationHub,
   DevicePresence,
@@ -93,6 +97,7 @@ import {
   MacOsKeychainProviderSecretSource,
   MacOsKeychainSecretSource,
   NodeVaultCrypto,
+  type OracleMail,
   PayloadUdsServer,
   ProductionAppConnections,
   parseServiceArguments,
@@ -134,8 +139,10 @@ import { ContextExternalContent } from "./context-external-content.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
+import { readEveryMailbox, sendFromEveryMailbox } from "./mailboxes.js";
 import { ModelAvailability } from "./model-availability.js";
 import { ModelRouteMonitor } from "./model-route-monitor.js";
+import { ownMailFilePlacer } from "./own-mail-files.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { putPayloadOnce } from "./payload-once.js";
@@ -260,6 +267,8 @@ import { ProductionModelRequestTexts } from "./production-model-request-texts.js
 import { productionOwnerIntentGate } from "./production-owner-intent.js";
 import { ProductionOwnerRuleTools, ProductionOwnerRuleWriter } from "./production-owner-rules.js";
 import { ProductionOwnerSteering } from "./production-owner-steering.js";
+import { OWN_MAIL_NAME, ProductionOwnMailSending } from "./production-own-mail-sending.js";
+import { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import { ProductionPayloadBrokerHandler } from "./production-payload-broker-handler.js";
 import { ProductionPerceptionExtraction } from "./production-perception-extraction.js";
 import { ProductionPerceptionInbox } from "./production-perception-inbox.js";
@@ -320,6 +329,7 @@ import { ProductionUnneededBoard } from "./production-unneeded-board.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
 import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
 import { createProductionWorkerParentBindingRegistry } from "./production-worker-parent-binding-registry.js";
+import { retiredMailAddresses } from "./retired-mail-addresses.js";
 import { ModelOutageBreaker } from "./retry-backoff.js";
 import {
   inspectSandboxCommands,
@@ -997,6 +1007,8 @@ export async function startTenantRuntime(
   let applePushSender: ReturnType<typeof createApplePushSender> | undefined;
   let proactive: ProductionProactive | undefined;
   let appConnections: ProductionAppConnections | undefined;
+  let ownMailbox: ProductionOwnMailbox | undefined;
+  let ownMailSending: ProductionOwnMailSending | undefined;
   let memoryClassifier: ProductionMemoryClassifier | undefined;
   let memoryImportDuplicates: ReturnType<typeof productionImportDuplicateChecker>;
   let mcpRead: ProductionMcpRead | undefined;
@@ -1155,6 +1167,7 @@ export async function startTenantRuntime(
         modelRoute?.close();
         applePushSender?.close();
         await proactive?.stop();
+        ownMailSending?.stop();
         await realEval?.stop();
         await perceptionExtraction?.stop();
       }
@@ -2703,9 +2716,12 @@ export async function startTenantRuntime(
         reviews: { schedule: reviews, missed: missedRecords },
         subthreads,
         threadTasks,
-        mailRead: new ProductionMailRead(() => proactive, ownerTimeZone),
+        mailRead: new ProductionMailRead(
+          () => readEveryMailbox(proactive, ownMailbox),
+          ownerTimeZone,
+        ),
         mailSend: new ProductionMailSend(
-          () => proactive,
+          () => sendFromEveryMailbox(proactive, ownMailSending),
           productionMailAttachmentFiles({
             ownerId: configuration.ownerId,
             agentId: configuration.agentId,
@@ -2988,6 +3004,76 @@ export async function startTenantRuntime(
               ids,
             })
           : undefined;
+      const mailboxConfiguration = configuration.runPolicy?.mailbox;
+      if (mailboxConfiguration && protector) {
+        const mailboxFailed = (step: string, error: unknown) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "own_mailbox.failed",
+            step,
+            code: stableErrorCode(error),
+          });
+        try {
+          const mailbox = new ProductionOwnMailbox({
+            scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+            address: mailboxConfiguration,
+            store: repository.ownMailbox(),
+            payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
+            protector,
+            clock,
+            newId: () => randomUUID(),
+            randomName: () => `h${randomBytes(6).toString("hex")}`,
+            timeZone: ownerTimeZone,
+            ownerAddresses: async () => (await proactive?.connectedMailAddresses()) ?? [],
+            placeFiles: ownMailFilePlacer({
+              ownerId: configuration.ownerId,
+              computer,
+              grant: configuredWorkspaceGrant(configuration, repository, clock),
+              inlineTokens: chatFileInlineTokens(
+                primaryModel && "contextWindow" in primaryModel
+                  ? primaryModel.contextWindow
+                  : undefined,
+              ),
+              now: () => new Date(clock.now()),
+              onFailure: (error) => mailboxFailed("place_file", error),
+            }),
+            onFailure: mailboxFailed,
+            retired: await retiredMailAddresses(configuration.stateRoot),
+          });
+          await mailbox.prepare();
+          ownMailbox = mailbox;
+          const mailScope = { ownerId: configuration.ownerId, agentId: configuration.agentId };
+          const preferences = repository.ownerPreferences();
+          let oracle: Promise<OracleMail> | undefined;
+          ownMailSending = new ProductionOwnMailSending({
+            scope: mailScope,
+            name: OWN_MAIL_NAME,
+            mailbox,
+            allowance: new MailAllowance({
+              store: repository.mailAllowance(),
+              clock,
+              readFreeMails: createOracleMailPrice().freeMails,
+            }),
+            service:
+              mailboxConfiguration.sendingService === "oracle"
+                ? () => {
+                    const connecting = oracle ?? connectOracleCloud().then(createOracleMail);
+                    oracle = connecting;
+                    connecting.catch(() => {
+                      if (oracle === connecting) oracle = undefined;
+                    });
+                    return connecting;
+                  }
+                : undefined,
+            ownerName: async () => (await preferences.read(mailScope)).name,
+            clock,
+            newId: () => randomUUID(),
+            onFailure: mailboxFailed,
+          });
+        } catch (error) {
+          mailboxFailed("prepare", error);
+        }
+      }
       const appConnectionConfigurations = configuration.runPolicy?.appConnections ?? [];
       if (protector) {
         const definitions = [];
@@ -3863,6 +3949,7 @@ export async function startTenantRuntime(
         });
       }
       proactive?.start();
+      ownMailSending?.start();
       realEval?.start();
       perceptionExtraction?.start();
       decisionEmail = new ProductionDecisionEmail({
@@ -4625,6 +4712,15 @@ export async function startTenantRuntime(
         },
         ...(proactive ? { proactive } : {}),
         ...(appConnections ? { appConnections } : {}),
+        ...(ownMailbox && configuration.runPolicy?.mailbox
+          ? {
+              ownMailbox: {
+                mailbox: ownMailbox,
+                ...(ownMailSending ? { sending: ownMailSending } : {}),
+                incomingTokenSha256: configuration.runPolicy.mailbox.incomingTokenSha256,
+              },
+            }
+          : {}),
         threadDeletionDiagnostic: (event: Record<string, string>) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...event }),
         messageOptions,

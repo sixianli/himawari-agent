@@ -387,7 +387,7 @@ export function contextBlock(
   ];
 }
 
-const PART_NAMES = { tool: "用工具", prep: "准备" } as const;
+const PART_NAMES = { tool: "用工具", prep: "排队和准备" } as const;
 
 function resultLabel(input: RunScreenInput): { label: string; body: string } {
   const status = input.fact?.status ?? "";

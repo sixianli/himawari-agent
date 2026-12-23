@@ -31,7 +31,6 @@ import {
   modelRequestTextReader,
   ProductionModelRequestTexts,
 } from "../src/production-model-request-texts.js";
-import { productionToolActionRegistry } from "../src/production-tool-actions.js";
 
 const directories: string[] = [];
 
@@ -269,7 +268,6 @@ async function developer() {
     releaseHistory: releaseHistoryReader(releases, fixedTimeZone("Asia/Tokyo")),
     evalRounds: evalRoundsReader(path.join(stateRoot, "evals", "rounds.jsonl")),
     clock: { now: () => NOW },
-    toolActions: productionToolActionRegistry(),
     question: payloadTextReader({ ownerId, agentId, payloads, protector }),
     requestText: modelRequestTextReader({
       ownerId,

@@ -76,6 +76,7 @@ export interface ProductionComputerPlaceInput {
   readonly draft?: string;
   readonly inlineTokens: number;
   readonly deadlineAt: string;
+  readonly reuse?: boolean;
 }
 
 export interface ProductionComputerPlacedFile {
@@ -464,6 +465,7 @@ export function createProductionComputerTools(options: {
           String(input.inlineTokens),
           String(card),
           String(card),
+          ...(input.reuse ? ["reuse"] : []),
         ],
         undefined,
         (input.inlineTokens + 2 * card) * PLACE_OUTPUT_BYTES_PER_TOKEN +
