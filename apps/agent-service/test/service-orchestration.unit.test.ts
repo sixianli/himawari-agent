@@ -313,6 +313,7 @@ beforeEach(() => {
     "threadRepository",
     "sensitiveInterceptions",
     "developerMetrics",
+    "owed",
   ])
     repository[key] = vi.fn(() => ({}));
   repository["runLogRetention"] = vi.fn(() => ({
@@ -1058,6 +1059,7 @@ function web() {
     "threadArtifacts",
     "appConnections",
     "actionLedger",
+    "owed",
   ])
     repository[key] = vi.fn(() => port);
   repository["memoryReminders"] = vi.fn(() => ({ ...port, listFloating: vi.fn(async () => []) }));

@@ -10,6 +10,7 @@ export * from "./eval.js";
 export * from "./files.js";
 export * from "./inbox.js";
 export * from "./memory.js";
+export * from "./owed.js";
 export * from "./perception.js";
 export * from "./proactive.js";
 export * from "./review.js";

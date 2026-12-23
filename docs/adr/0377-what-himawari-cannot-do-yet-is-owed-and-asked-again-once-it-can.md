@@ -6,11 +6,12 @@ approved_version: "05eb13a4113a"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr64WgcWT3VdtFQ3Xz6F3wLY"
 approved_at: "2026-12-21T23:37:32Z"
 approved_choice: "同意，照这样做"
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0341-himawari-reviews-your-whole-situation-on-times-she-sets-herself.md"
 date: "2026-12-22"
-covers: "apps/agent-service/src/production-reviews.ts, apps/agent-service/src/production-run-policy.ts, apps/agent-service/src/production-condition-tasks.ts, packages/prompt-catalog/src/chat.ts, packages/prompt-catalog/src/proactive.ts, clients/apple/Sources/HimawariManage/HerEntry.swift, clients/apple/information-architecture.json"
+covers: "apps/agent-service/src/production-owed.ts, apps/agent-service/src/production-abilities.ts, packages/prompt-catalog/src/owed.ts, packages/persistence-sqlite/src/sqlite-owed-operations.ts, apps/agent-service/src/production-reviews.ts, apps/agent-service/src/production-run-policy.ts, apps/agent-service/src/production-condition-tasks.ts, packages/prompt-catalog/src/chat.ts, packages/prompt-catalog/src/proactive.ts, clients/apple/Sources/HimawariManage/HerEntry.swift, clients/apple/information-architecture.json"
 verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
 ---
 

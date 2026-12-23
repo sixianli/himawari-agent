@@ -200,9 +200,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "f3a3d96c1ad9fd4689f33f63549b8c758484ceef39aa61f94b39e2adcdc90ddc",
-    "changedIn": "首字慢方案一",
-    "reason": "多步任务第一次调工具前先用一句话说打算怎么做"
+    "sha256": "6fc2b405ec6b59fbe06caa2b5521fbfede7eae91f89bb7d947e812c2fb2a3e12",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
@@ -569,6 +569,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "inbox.owed-ability": {
+    "sha256": "9cfc3ce67d88d30ead9c5d8ab0f16a0a1dcf70e0c42f301a10b8272d9efd26cc",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
   "inbox.own-mail.from-owner": {
     "sha256": "30d8533c526dc045e58a3ea4347cab7d5849db63401bf86757ac4c0f0171f074",
     "changedIn": "ADR 0382",
@@ -590,9 +595,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "inbox.review-due": {
-    "sha256": "dbfc5a4c844cf4f970dc6e9da3d9d02dc976941f41353f81317bc6db65ea0f47",
-    "changedIn": "ADR 0341 决定 1–4、8",
-    "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+    "sha256": "6f4f446c6ec2673657212f0cea584af54a93d43ce0f6d83f185c1e703d40625d",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
   },
   "inbox.review-due.about": {
     "sha256": "41b271d8a077d968dd2c45ed28a462501cb28b9058b46abf0d301211a790f6dc",
@@ -603,6 +608,31 @@
     "sha256": "c634810c4560f2225b89dda82ddfd47dcfd9a5f22b8a04ed941eaa2c76c55cd8",
     "changedIn": "ADR 0341 决定 1–4、8",
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+  },
+  "inbox.review-due.owed": {
+    "sha256": "310880d3c2aa71a5941e8fc97cfa75a5e8183c4a31d78a3d64d21d7b9ecd2ab7",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "inbox.review-due.owed.backfill": {
+    "sha256": "258030778b93d5ececf9f2839e3a558aa8acc9c0de84ecfe5714d643cefbdc84",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "inbox.review-due.owed.changed": {
+    "sha256": "13231050c4b086c45483bc7aeeafc89694c95c45c270f29372888349642ddc32",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "inbox.review-due.owed.missed": {
+    "sha256": "590e92bb279a7a58eb231b972cca314bdcd2d16d88de983f2ba5a5e794e26ee3",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "inbox.review-due.owed.others": {
+    "sha256": "f847b6b7c9e0b9bad4e7f578530c311b15cc3ac66d46819ab9ced93520327c3c",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
   },
   "inbox.review-due.rules": {
     "sha256": "d53a2a3c3d0494f8b9b787f8c15d5b68d316bd2d61be193cdb1b23aee551c4eb",
@@ -1039,6 +1069,31 @@
     "changedIn": "ADR 0311",
     "reason": "发信缺发信权限时程序挂上授权按钮，按钮上的字"
   },
+  "owed.board.header": {
+    "sha256": "af8b95a3cb1c647f4f042550ac84f66119953a2a5ca3e0224017d6d818ddc205",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "owed.board.line": {
+    "sha256": "f3411c8f99732c53cd6456fa33480018944bbdabde59b6ac1bacb97b347d26a8",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "owed.board.state.asked": {
+    "sha256": "ac874161d7d1d8bd72085b23afa658bd69de737d96daf2c85e9823379efce708",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "owed.board.state.doing": {
+    "sha256": "55cdbce29df0450cd49c0a48ee1aa32b952837e5c6a8187ce17f045fed825ba9",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "owed.more": {
+    "sha256": "acc6ea386e5e1983687cf205ec5f9818f49dab4a7e32ec2e92562c6c0ea7b4f2",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
   "perception.data-notice": {
     "sha256": "bf12b6d7efc199dfd7b6481b6485c1959f770d082c3bc438fad82f74dbebf836",
     "changedIn": "提示词改版 PR②",
@@ -1285,9 +1340,9 @@
     "reason": "Always On 第 3 步：主对话开子线程在后台办事，子线程照 Claude Code 的待办工具列计划，做完交回结果、主对话验收"
   },
   "subthreads.identity": {
-    "sha256": "21c28274fac4c6a481aee42f4e5cb2f137ef2076b766eb65b1356488cdd18c48",
-    "changedIn": "提示词改版 PR③",
-    "reason": "子线程有了自己的系统提示（subthreads.identity，照 Claude Code 子 agent），做事规矩从任务说明挪进去；身份说明里不写这一轮不一定有的工具名"
+    "sha256": "0ae42d0a9f053d989658c10d43c52dcc25c2ab2ed08d133d45ead750f2ea2c40",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
   },
   "subthreads.messages.preface": {
     "sha256": "4743f9c2daadcc2aa393d31aef6cdf3ca2971ceb8192ea237dbedddbac7a3f20",
@@ -1969,6 +2024,11 @@
     "changedIn": "I-261130-3mkp 先做后问",
     "reason": "Andy 12-07 截图：让做广西游 PDF，模型先列默认方案和四个问题、说“你回一句我就开始”。改成信息够做第一版就按合理假设做完再让用户改，只有做不下去或花钱、外发、撤不回才先问；选项是做完之后的下一步，不是先停下来的理由"
   },
+  "tools.offer-options.owed": {
+    "sha256": "8fc974a7a2c7d95e60213e101b9d7d26243f087c02a406180eea779f69e6eeaf",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
   "tools.open-nested-subthread": {
     "sha256": "4f741041dcd374fd08cfa615f116d643aab3963743001405503ec7b98fbcf4d2",
     "changedIn": "提示词改版 PR②",
@@ -1983,6 +2043,16 @@
     "sha256": "db5c8aeef82ef25a59778b11bc26dc0b64f28634bf833c61928eaf334bec2262",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tools.owed-record": {
+    "sha256": "4328c1b3135bf1e5bc0f4ec3aad560f937982f6037fcd6e3afcc37e771b5c6d7",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "tools.owed-update": {
+    "sha256": "69bab51eed7b695717d2ac5deb08c49e953a3f4c20ecd6410a5699845582cc6a",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
   },
   "tools.perception-read": {
     "sha256": "e708612764ba069df94a80691312095cb4c70436c267be1320fa86c6d05ee3fa",
@@ -2343,6 +2413,16 @@
     "sha256": "cb3fda7dd8a49f634105b2e8af842579194132d2e2a299070efe980c7bcca375",
     "changedIn": "ADR 0319",
     "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
+  },
+  "tools.result.owed.not-offered": {
+    "sha256": "80516919f8b3628dd598127d6b8fd8a03e9a4402d0d46085975104c681c9d08c",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "tools.result.owed.rejected": {
+    "sha256": "f684a8612da38dbfe54dec3396b0f4d1c5f7de0cc203fa96a9477019a1b8ac46",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
   },
   "tools.result.perception-read.empty": {
     "sha256": "76fe0f7c7b57006bc3ec76c1eb73899932601000f78981f504e0a178e2a0895c",

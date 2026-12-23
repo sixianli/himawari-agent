@@ -27,6 +27,7 @@ const STORE_SEARCH_LIMIT = 500;
 const NEIGHBOUR_MESSAGES = 50;
 
 export interface ConversationLine {
+  readonly messageId: string;
   readonly sequence: number;
   readonly role: "owner" | "agent";
   readonly committedAt: string;
@@ -114,6 +115,7 @@ export class ConversationTurnService {
     const text = await (strict ? reading : reading.catch(() => undefined));
     if (!text?.trim()) return undefined;
     return Object.freeze({
+      messageId: message.id,
       sequence: message.sequence,
       role: message.role,
       committedAt: message.committedAt,

@@ -4,6 +4,7 @@ import {
   ACTION_TRY_UNDO_EVENT,
   INBOX_EVENT_ENTRY,
   MEMORY_SAVED_EVENT,
+  OWED_ABILITY_EVENT,
   PERCEPTION_EPISODE_EVENT,
   type PromptEntry,
   REMINDER_DUE_EVENT,
@@ -44,6 +45,10 @@ const TITLES: readonly {
       const about = read(REVIEW_FOCUS_ABOUT, focus ?? "")?.["about"]?.trim();
       return about ? `回顾：${about}` : "回顾：把整体情况过一遍";
     },
+  },
+  {
+    entry: OWED_ABILITY_EVENT,
+    title: ({ abilities }) => `有了新本事：${abilities?.replace(/^- /u, "")}`,
   },
   { entry: MEMORY_SAVED_EVENT, title: ({ number }) => `新存下的记忆：第 ${number} 条` },
   { entry: PERCEPTION_EPISODE_EVENT, title: ({ from, to }) => `手机感知：${from} 到 ${to}` },
