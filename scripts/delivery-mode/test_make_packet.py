@@ -256,10 +256,11 @@ class HandoverScriptTest(RenderedPacket):
             (5, 100, self.supervisor('pair.retiring', requestId='r2', generation='old', current='new')),
             (5, 100, self.supervisor('pair.child_stop_requested', name='agent', generation='old', pid=102)),
             (5, 102, {'component': 'agent-service', 'event': 'runs.handover_settling', 'waitMs': 41000}),
+            (6, 102, {'component': 'agent-service', 'event': 'http.closed', 'connections': 7, 'requests': 2, 'webSockets': 1, 'chromeSockets': 1, 'waitedMs': 40, 'cut': 0}),
             (6, 102, {'component': 'agent-service', 'event': 'service.stopped'}),
             (7, 100, self.supervisor('pair.retired', generation='old', current='new')),
         )
-        self.assertEqual(handover['leaving_view'](clean, 'new'), {'leftAfterMs': 2000, 'killed': False, 'settledForMs': 41000, 'stuckSteps': []})
+        self.assertEqual(handover['leaving_view'](clean, 'new'), {'leftAfterMs': 2000, 'killed': False, 'settledForMs': 41000, 'connections': {'connections': 7, 'requests': 2, 'webSockets': 1, 'chromeSockets': 1, 'waitedMs': 40, 'cut': 0}, 'stuckSteps': []})
         stuck = self.standby_journal(
             (5, 100, self.supervisor('pair.retiring', requestId='r2', generation='old', current='new')),
             (5, 100, self.supervisor('pair.child_stop_requested', name='agent', generation='old', pid=102)),
@@ -267,10 +268,10 @@ class HandoverScriptTest(RenderedPacket):
             (35, 100, self.supervisor('pair.retire_timeout', generation='old', timeoutMs=30000)),
             (35, 100, self.supervisor('pair.retired', generation='old', current='new')),
         )
-        self.assertEqual(handover['leaving_view'](stuck, 'new'), {'leftAfterMs': 30000, 'killed': True, 'settledForMs': None, 'stuckSteps': ['http:drain']})
+        self.assertEqual(handover['leaving_view'](stuck, 'new'), {'leftAfterMs': 30000, 'killed': True, 'settledForMs': None, 'connections': None, 'stuckSteps': ['http:drain']})
         self.assertIsNone(handover['leaving_view'](self.standby_journal(), 'new'))
         service = (HERE.parent.parent / 'apps/agent-service/src/service-main.ts').read_text()
-        for event in ('runs.handover_settling', 'service.stop_step_stuck'):
+        for event in ('runs.handover_settling', 'http.closed', 'service.stop_step_stuck'):
             self.assertIn('event: "' + event + '"', service)
 
     def takeover_wait(self, *leaving_events, ready_at):

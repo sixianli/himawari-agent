@@ -3,7 +3,7 @@ import type { Duplex } from "node:stream";
 import { pipeline } from "node:stream";
 import type { GatewayAuthenticationContext } from "@himawari-agent/application";
 import { createWebSocketStream, type WebSocket, WebSocketServer } from "ws";
-import { closeSocketsWithService } from "./service-closing-sockets.js";
+import { socketsOfService } from "./service-closing-sockets.js";
 
 export const DEVICE_PROGRAM_CONNECTION_PATH =
   /^\/api\/device\/v1\/threads\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})\/program\/connection$/u;
@@ -71,9 +71,9 @@ export function deviceProgramConnections(closing: AbortSignal, heartbeatMs = HEA
     maxPayload: DEVICE_PROGRAM_MESSAGE_BYTES,
     perMessageDeflate: false,
   });
-  closeSocketsWithService(sockets, closing);
+  const upgrade = socketsOfService(sockets, closing);
   return (request: IncomingMessage, socket: Duplex, head: Buffer, program: Duplex): void =>
-    sockets.handleUpgrade(request, socket, head, (connection) => {
+    upgrade(request, socket, head, (connection) => {
       keepAlive(connection, heartbeatMs);
       const device = createWebSocketStream(connection, { allowHalfOpen: false });
       pipeline(device, program, device, () => {
