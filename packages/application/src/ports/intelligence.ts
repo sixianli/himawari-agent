@@ -317,6 +317,7 @@ export type RuntimeEvent =
       readonly runId: RunId;
       readonly errorCode: string;
       readonly refusal?: RuntimeModelRefusal;
+      readonly causeCode?: string;
       readonly stoppedAnswerRef?: PayloadRef;
       readonly occurredAt: string;
     };

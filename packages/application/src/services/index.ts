@@ -11,6 +11,7 @@ export * from "./automatic-memory-service.js";
 export * from "./capability-handle-service.js";
 export * from "./capability-lifecycle-service.js";
 export * from "./capability-runner-upgrade.js";
+export * from "./carried-run-authority.js";
 export * from "./context-formation-service.js";
 export * from "./context-projection-service.js";
 export * from "./daily-review.js";

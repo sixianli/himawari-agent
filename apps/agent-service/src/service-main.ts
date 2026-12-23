@@ -159,6 +159,7 @@ import { createProductionAuthorityLifecycle } from "./production-authority-lifec
 import { createProductionAutomaticReview } from "./production-automatic-review.js";
 import { backgroundCommandLimits } from "./production-background-commands.js";
 import { ProductionBrowserFiles } from "./production-browser-files.js";
+import { DurableBrowserMemory } from "./production-browser-memory.js";
 import { createConfiguredBrowserTools } from "./production-browser-tools.js";
 import { createProductionCapabilityReactivationVerifier } from "./production-capability-reactivation.js";
 import { chatFileInlineTokens } from "./production-chat-files.js";
@@ -1124,7 +1125,8 @@ export async function startTenantRuntime(
       if (!coordinator || waitMs <= 0) return;
       await announceHandoverWait(waitMs).catch(() => undefined);
       runs?.dispatcher.stopAccepting();
-      const [, { paused, unsettled }] = await Promise.all([
+      const [, , { paused, unsettled }] = await Promise.all([
+        vault?.handOver().catch(() => undefined),
         stopWithin(http?.stopInbox(), waitMs),
         coordinator.pauseAllForHandover(waitMs),
       ]);
@@ -2672,6 +2674,12 @@ export async function startTenantRuntime(
           })
         : undefined;
       const browser = createConfiguredBrowserTools(configuration, {
+        memory: new DurableBrowserMemory({
+          configuration,
+          state: repository,
+          authority: () => invocationAuthority().lease,
+          clock,
+        }),
         ...(vault ? { vault: { scope: perceptionScope, service: vault } } : {}),
         ...(macChrome ? { macChrome } : {}),
         now: () => Date.parse(clock.now()),
@@ -2688,6 +2696,7 @@ export async function startTenantRuntime(
               .read({ ownerId: configuration.ownerId, agentId: configuration.agentId })
           ).locale,
       });
+      await browser?.restore().catch(() => undefined);
       const browserFiles =
         browser && computer?.placeFile && fileReadServices.fileChanges
           ? new ProductionBrowserFiles({
