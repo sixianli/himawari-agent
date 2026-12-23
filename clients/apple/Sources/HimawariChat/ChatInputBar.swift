@@ -2,6 +2,17 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 
+struct ComposerTalk {
+    let call: VoiceConversation
+    let inCall: Bool
+    let typing: Bool
+    let status: VoiceStatus
+    let talk: () -> Void
+    let type: () -> Void
+
+    var showsBar: Bool { inCall && !typing }
+}
+
 struct ChatInputBar: View {
     @Bindable var draft: ComposerDraft
     var focused: FocusState<Bool>.Binding
@@ -10,6 +21,7 @@ struct ChatInputBar: View {
     var quote: BubbleQuote?
     var voice: (any ChatVoiceInput)?
     var dictating = false
+    var talking: ComposerTalk?
     var offline = false
     var openAttach: (() -> Void)?
     var stop: (() -> Void)?
@@ -23,17 +35,35 @@ struct ChatInputBar: View {
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     var buttons: ComposerButtons {
-        ComposerButtons(hasContent: draft.hasContent, answering: answering, dictating: dictating)
+        ComposerButtons(hasContent: draft.hasContent, answering: answering, dictating: dictating, talks: talking != nil, inCall: talking?.inCall ?? false)
     }
 
-    var primaryStops: Bool { buttons.primary == .stop }
-
     var primaryEnabled: Bool {
-        primaryStops ? stop != nil : draft.hasContent && !sending
+        switch buttons.primary {
+        case .stop: stop != nil
+        case .talk: true
+        case .send, nil: draft.hasContent && !sending
+        }
+    }
+
+    var primaryLabel: String {
+        switch buttons.primary {
+        case .stop: "chat.stop"
+        case .talk: talking?.inCall == true ? "voice.back" : "voice.start"
+        case .send, nil: "chat.send"
+        }
+    }
+
+    var primaryId: String {
+        buttons.primary == .talk ? "voice.start" : primaryLabel
     }
 
     func pressPrimary() {
-        if primaryStops { stop?() } else { send() }
+        switch buttons.primary {
+        case .stop: stop?()
+        case .talk: talking?.talk()
+        case .send, nil: send()
+        }
     }
 
     var field: some View {
@@ -50,9 +80,11 @@ struct ChatInputBar: View {
     func primaryIcon(size: CGFloat) -> some View {
         ZStack {
             Icon(.arrowUp, size: size)
-                .opacity(primaryStops ? 0 : 1)
+                .opacity(buttons.primary == .stop || buttons.primary == .talk ? 0 : 1)
             Icon(.playerStop, size: size)
-                .opacity(primaryStops ? 1 : 0)
+                .opacity(buttons.primary == .stop ? 1 : 0)
+            Icon(.waveform, size: size)
+                .opacity(buttons.primary == .talk ? 1 : 0)
         }
         .frame(width: size, height: size)
     }

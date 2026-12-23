@@ -9,6 +9,7 @@ enum TranscriptArrivals {
     }
 
     static func handsOverTheAnswer(from old: [String], to new: [String]) -> Bool {
-        old.contains(ChatRow.streaming.id) && !new.contains(ChatRow.streaming.id)
+        let standIns = old.filter { $0 == ChatRow.streaming.id || $0.hasPrefix(ChatRow.captionPrefix) }
+        return !standIns.isEmpty && !Set(standIns).isSubset(of: new)
     }
 }

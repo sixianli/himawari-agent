@@ -14,6 +14,7 @@ struct ChatTranscript: View, @MainActor Equatable {
     let store: ChatStore
     let threadId: String
     let state: TranscriptState
+    let call: VoiceConversation?
     let approvals: ApprovalCards
     let actions: ChatRowActions
     let doors: TranscriptDoors
@@ -21,13 +22,13 @@ struct ChatTranscript: View, @MainActor Equatable {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func == (lhs: ChatTranscript, rhs: ChatTranscript) -> Bool {
-        lhs.store === rhs.store && lhs.threadId == rhs.threadId && lhs.state === rhs.state
+        lhs.store === rhs.store && lhs.threadId == rhs.threadId && lhs.state === rhs.state && lhs.call === rhs.call
             && lhs.approvals == rhs.approvals && lhs.actions.offers == rhs.actions.offers
     }
 
     var body: some View {
         let window = state.window(minRowHeight: minRowHeight)
-        let page = store.rowPage(in: threadId, approvals: approvals, limit: window.rowLimit)
+        let page = store.rowPage(in: threadId, approvals: approvals, captions: call?.captionSpots(in: threadId) ?? [], limit: window.rowLimit)
         MainThreadWatch.setContext("rows=\(page.rows.count)/\(store.messages(in: threadId).count)")
         #if DEBUG
         TranscriptBuilds.shared.built()
@@ -36,6 +37,7 @@ struct ChatTranscript: View, @MainActor Equatable {
             store: store,
             threadId: threadId,
             state: state,
+            reconnecting: store.offlineShown || call?.connection == .reconnecting,
             models: store.rowModels(of: page.rows, in: threadId, look: look),
             actions: actions,
             showMore: page.hidesOlder ? { state.showMore(than: window) } : nil
@@ -90,6 +92,7 @@ struct TranscriptStage: View {
     let store: ChatStore
     let threadId: String
     let state: TranscriptState
+    let reconnecting: Bool
     let models: [ChatRowModel]
     let actions: ChatRowActions
     let showMore: (() -> Void)?
@@ -112,7 +115,7 @@ struct TranscriptStage: View {
 
     private var topInset: CGFloat {
         DesignTokens.Chat.puckTop + puckSide
-            + (store.offlineShown ? DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight : 0)
+            + (reconnecting ? DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight : 0)
             + (store.shownBackgroundWork == nil ? 0 : DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight)
             + DesignTokens.Chat.puckContentGap
     }

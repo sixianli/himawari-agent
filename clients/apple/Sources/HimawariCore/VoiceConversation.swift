@@ -1,8 +1,14 @@
 import Foundation
 import Observation
 
+public enum VoiceGearNews: Sendable, Equatable {
+    case muted(Bool)
+    case lost
+}
+
 public protocol VoiceCallGear: AnyObject, Sendable {
     var captured: AsyncStream<VoiceCaptured> { get }
+    var news: AsyncStream<VoiceGearNews> { get }
     var speaker: VoiceCallSpeaker { get }
     func open() async throws
     func settle(throughMs: Int)
@@ -16,7 +22,7 @@ public enum VoiceCallProblem: Error, Sendable, Equatable {
     case microphoneFailed
 }
 
-public enum VoiceStatus: Sendable, Equatable {
+public enum VoiceStatus: String, Codable, Sendable, Hashable, CaseIterable {
     case connecting
     case listening
     case speaking
@@ -48,10 +54,16 @@ public final class VoiceConversation {
     public private(set) var threadId: String?
     public private(set) var connection: Connection = .none
     public private(set) var muted = false
-    public private(set) var speaking = false
     public private(set) var hearing = false
     public private(set) var startedAt: Date?
-    public private(set) var captions = VoiceCaptions()
+    public private(set) var captions = VoiceCaptions() {
+        didSet {
+            let spots = captions.lines.map(\.spot)
+            if spots != captionSpots { captionSpots = spots }
+        }
+    }
+    public private(set) var captionSpots: [VoiceCaptions.Spot] = []
+    private var speakingReply: Int?
     public var notice: Notice?
 
     @ObservationIgnored private let connect: Connect
@@ -86,6 +98,16 @@ public final class VoiceConversation {
 
     public var active: Bool { connection != .none }
 
+    public var speaking: Bool { speakingReply != nil }
+
+    public func captionSpots(in threadId: String) -> [VoiceCaptions.Spot] {
+        self.threadId == threadId ? captionSpots : []
+    }
+
+    public func caption(_ id: String) -> String {
+        captions.lines.first { $0.id == id }?.text ?? ""
+    }
+
     public func active(in threadId: String) -> Bool {
         active && self.threadId == threadId
     }
@@ -109,7 +131,7 @@ public final class VoiceConversation {
         self.threadId = threadId
         connection = .connecting
         muted = false
-        speaking = false
+        speakingReply = nil
         hearing = false
         captions = VoiceCaptions()
         notice = nil
@@ -151,14 +173,32 @@ public final class VoiceConversation {
             for await captured in gear.captured { await line.take(captured) }
         }
         let running = Task.detached { await line.run() }
+        let listening = Task { [weak self] in
+            for await news in gear.news { self?.apply(news, call: started) }
+        }
         for await update in line.updates { apply(update, call: started) }
         await running.value
         feeding.cancel()
+        listening.cancel()
     }
 
-    public func toggleMute() {
-        guard active else { return }
-        muted.toggle()
+    private func apply(_ news: VoiceGearNews, call started: Int) {
+        guard started == call, active else { return }
+        switch news {
+        case let .muted(muted):
+            self.muted = muted
+            if muted { hearing = false }
+        case .lost:
+            hangUp()
+            notice = .microphoneFailed
+        }
+    }
+
+    public func toggleMute() { mute(!muted) }
+
+    public func mute(_ muted: Bool) {
+        guard active, muted != self.muted else { return }
+        self.muted = muted
         gear?.mute(muted)
         if muted { hearing = false }
     }
@@ -167,6 +207,11 @@ public final class VoiceConversation {
         guard active, let line else { return }
         leave()
         Task { await line.hangUp() }
+    }
+
+    public func hangUpAndWait() async {
+        hangUp()
+        await closing?.value
     }
 
     public func messagesChanged() {
@@ -184,7 +229,7 @@ public final class VoiceConversation {
         connection = .none
         startedAt = nil
         muted = false
-        speaking = false
+        speakingReply = nil
         hearing = false
         hearingEnds?.cancel()
         closing = Task { [opening, gear] in
@@ -206,19 +251,19 @@ public final class VoiceConversation {
         case .reconnecting:
             guard active else { return }
             connection = .reconnecting
-            speaking = false
+            speakingReply = nil
         case let .heard(piece):
             captions.heard(piece)
             heardSomething(piece)
         case let .speaking(reply, readsMessageId, atMs):
-            speaking = active
+            if active { speakingReply = reply }
             if readsMessageId == nil { captions.speaking(reply: reply, atMs: atMs) }
         case let .saying(reply, text):
             captions.saying(reply: reply, text: text)
-        case .said:
-            speaking = false
+        case let .said(reply):
+            if speakingReply == reply { speakingReply = nil }
         case let .stopped(reply):
-            speaking = false
+            speakingReply = nil
             captions.stopped(reply: reply)
         case let .kept(kept):
             captions.kept(kept)

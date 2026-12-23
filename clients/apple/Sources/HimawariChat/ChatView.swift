@@ -17,6 +17,7 @@ public struct ChatView: View {
     @FocusState private var inputFocused: Bool
     @PuckSide private var puckSide: CGFloat
     @Environment(\.chatVoice) private var voice
+    @Environment(\.chatCall) private var call
     @Environment(\.chatStartsDictating) private var startsDictating
     @Environment(\.chatOpensAttachSheet) private var opensAttachSheet
     @Environment(\.chatReadsPhotoLibrary) private var readsPhotoLibrary
@@ -46,6 +47,8 @@ public struct ChatView: View {
     @State private var dictating = false
     @State private var microphoneDenied = false
     @State private var dictation = DictationDraft()
+    @State private var typingInCall = false
+    @State private var voiceUsedUp: VoiceUsedUp?
     @State private var shownSteps: ShownSteps?
     @State private var copiedCount = 0
     @State private var copiedShown = false
@@ -83,10 +86,13 @@ public struct ChatView: View {
 
     private var layers: some View {
         ZStack {
-            ChatTranscript(store: store, threadId: threadId, state: transcriptState, approvals: approvals, actions: rowActions, doors: doors)
+            ChatTranscript(store: store, threadId: threadId, state: transcriptState, call: call, approvals: approvals, actions: rowActions, doors: doors)
                 .equatable()
                 .chatTextSetting()
-            if store.isEmptyChat(threadId) {
+            if let call {
+                VoiceCaptionKeeper(call: call, store: store, threadId: threadId)
+            }
+            if store.isEmptyChat(threadId), !inCall {
                 EmptyChatFlower()
                     .transition(.opacity.animation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.emptyFadeSeconds)))
             }
@@ -215,6 +221,7 @@ public struct ChatView: View {
             quote: replyingTo.map { store.quote(of: $0) },
             voice: voice,
             dictating: dictating,
+            talking: talking,
             offline: store.offlineShown,
             openAttach: attachAction,
             stop: stopAction,
@@ -226,12 +233,60 @@ public struct ChatView: View {
         )
     }
 
+    private var inCall: Bool { call?.active(in: threadId) ?? false }
+
+    private var reconnecting: Bool {
+        store.offlineShown || (inCall && call?.connection == .reconnecting)
+    }
+
+    private var callStatus: VoiceStatus? {
+        guard let call, inCall else { return nil }
+        return call.status(working: store.isAnswering(in: threadId), ownerAwaited: ownerAwaited)
+    }
+
+    private var talking: ComposerTalk? {
+        guard let call else { return nil }
+        return ComposerTalk(call: call, inCall: inCall, typing: typingInCall, status: callStatus ?? .connecting, talk: talk, type: typeInCall)
+    }
+
+    private func talk() {
+        guard let call else { return }
+        inputFocused = false
+        typingInCall = false
+        guard !inCall else { return }
+        transcriptState.goToLatest()
+        call.start(in: threadId)
+    }
+
+    private func typeInCall() {
+        typingInCall = true
+        Task { inputFocused = true }
+    }
+
+    private func show(_ notice: VoiceConversation.Notice?) {
+        switch notice {
+        case let .usedUp(spokenSeconds):
+            voiceUsedUp = VoiceUsedUp(spokenSeconds: spokenSeconds)
+            return
+        case .microphoneDenied:
+            microphoneDenied = true
+        case .microphoneFailed:
+            attachProblem = L.text("voice.problem.microphone")
+        case .failed:
+            attachProblem = L.text("voice.problem.failed")
+        case nil:
+            return
+        }
+        call?.notice = nil
+    }
+
     private var replyingTo: ThreadMessage? {
         draft.quoting.flatMap { store.message($0, in: threadId) }
     }
 
     private var avatarMood: AvatarMood {
-        .chat(
+        if let callStatus { return callStatus.mood }
+        return .chat(
             line: store.latestProcessLine(in: threadId),
             offline: store.offlineShown,
             awaitingReply: store.awaitsReply(in: threadId),
@@ -250,7 +305,7 @@ public struct ChatView: View {
 
     private var withLifecycle: some View {
         layers
-            .animation(.easeInOut(duration: 0.2), value: store.offlineShown)
+            .animation(.easeInOut(duration: 0.2), value: reconnecting)
             .alert(L.text("held.failed"), isPresented: Binding(get: { store.failedWithdraw }, set: { store.failedWithdraw = $0 })) {}
             .himawariScreenBackground()
             .task(id: threadId) {
@@ -315,8 +370,20 @@ public struct ChatView: View {
     }
     #endif
 
-    private var withFeed: some View {
+    private var withCall: some View {
         withAlerts
+            .onChange(of: call?.notice, initial: true) { _, notice in show(notice) }
+            .onChange(of: inCall) { _, _ in typingInCall = false }
+            .sheet(item: $voiceUsedUp, onDismiss: { call?.notice = nil }) { shown in
+                VoiceUsedUpSheet(spokenSeconds: shown.spokenSeconds) { voiceUsedUp = nil }
+                    .presentationDetents([.medium, .large])
+                    .presentationCornerRadius(DesignTokens.Radius.sheetTop)
+                    .presentationBackground(Color.hmBackground)
+            }
+    }
+
+    private var withFeed: some View {
+        withCall
             .onChange(of: store.workingRun(in: threadId)?.runId) { _, _ in stopOnceTheRunAppears() }
             .onChange(of: store.isAnswering(in: threadId)) { _, _ in stopOnceTheRunAppears() }
             .task(id: copiedCount) {
@@ -461,7 +528,7 @@ public struct ChatView: View {
             VStack(spacing: DesignTokens.Chat.puckBannerGap) {
                 ChatPuck(mood: avatarMood, open: openHerPage)
                     .background { CircleHalo(inner: puckSide / 2, outer: puckSide / 2 + DesignTokens.Chat.puckContentGap) }
-                if store.offlineShown {
+                if reconnecting {
                     ConnectionCapsule.reconnecting
                         .transition(reduceMotion ? .identity : .opacity)
                 }
@@ -502,7 +569,7 @@ public struct ChatView: View {
     }
 
     private func jump(to messageId: String) {
-        guard let rows = store.rowsFromEnd(ofMessage: messageId, in: threadId, approvals: approvals) else { return }
+        guard let rows = store.rowsFromEnd(ofMessage: messageId, in: threadId, approvals: approvals, captions: call?.captionSpots(in: threadId) ?? []) else { return }
         transcriptState.jump(to: messageId, rowsFromEnd: rows)
     }
 
@@ -542,6 +609,9 @@ public struct ChatView: View {
             },
             openSteps: { runId in shownSteps = ShownSteps(id: runId, runId: runId) },
             streamingBubble: { [store, threadId] width in AnyView(StreamingBubble(store: store, threadId: threadId, maxWidth: width)) },
+            captionBubble: call.map { call in
+                { spot, herWidth, ownerWidth in AnyView(VoiceCaptionBubble(call: call, spot: spot, herWidth: herWidth, ownerWidth: ownerWidth)) }
+            },
             endSelect: { transcriptState.selecting = nil }
         )
     }
@@ -782,6 +852,7 @@ struct ChatRowActions {
     let browserPreview: ((String, BrowserProfile) -> AnyView)?
     let openSteps: (String) -> Void
     let streamingBubble: (CGFloat) -> AnyView
+    let captionBubble: ((_ spot: VoiceCaptions.Spot, _ herWidth: CGFloat, _ ownerWidth: CGFloat) -> AnyView)?
     let endSelect: () -> Void
 
     struct Offers: Equatable {
@@ -867,6 +938,10 @@ struct ChatRowView: View, @MainActor Equatable {
             }
         case .streaming:
             actions.streamingBubble(model.herWidth)
+        case let .caption(spot):
+            if let bubble = actions.captionBubble {
+                bubble(spot, model.herWidth, model.ownerWidth)
+            }
         case let .queued(item):
             QueuedMessageRow(item: item, online: model.online, quote: model.quote, maxWidth: model.ownerWidth) {
                 actions.retry(item.id)
@@ -919,6 +994,9 @@ struct ChatRowView: View, @MainActor Equatable {
         case .agent:
             VStack(alignment: .leading, spacing: DesignTokens.Options.afterMessage) {
                 HerBubble(text: text, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
+                if let ending = message.call?.ending {
+                    VoiceCutLine(ending: ending)
+                }
                 if !message.files.isEmpty {
                     MessageFilesView(files: message.files, open: actions.openFile, changes: actions.fileChanges, openChanges: actions.openFileChanges)
                         .frame(maxWidth: model.herWidth, alignment: .leading)

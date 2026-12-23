@@ -40,6 +40,9 @@ public final class AppModel {
     public private(set) var actions: DeviceActionsModel?
     public private(set) var configuration: DeviceConfiguration?
     public private(set) var senses: SensesModel?
+    #if os(iOS)
+    private(set) var voiceCalls: VoiceCallHost?
+    #endif
     @ObservationIgnored private var reports: AppReporter?
     @ObservationIgnored private var timeZones: DeviceTimeZoneReporter?
     @ObservationIgnored private var foreground = false
@@ -333,6 +336,13 @@ public final class AppModel {
         }
     }
 
+    #if os(iOS)
+    var voiceCall: VoiceConversation? {
+        guard let call = voiceCalls?.conversation else { return nil }
+        return configuration?.voiceCalls == true || call.active ? call : nil
+    }
+    #endif
+
     public var unsentMessages: Int? {
         guard let local = try? store ?? FileLocalStore.applicationSupport(named: "himawari-device") else { return nil }
         return Outbox.unsentCount(in: local)
@@ -354,6 +364,10 @@ public final class AppModel {
         senses?.suspend()
         senses = nil
         actions = nil
+        #if os(iOS)
+        voiceCalls?.close()
+        voiceCalls = nil
+        #endif
         do {
             try (store ?? FileLocalStore.applicationSupport(named: "himawari-device")).retire()
             return true
@@ -405,6 +419,9 @@ public final class AppModel {
             timeZones.start()
             self.timeZones = timeZones
             self.chat = chat
+            #if os(iOS)
+            voiceCalls = VoiceCallHost(api: api, chat: chat, actions: actions)
+            #endif
             let service = LiveSensesService(
                 api: api,
                 store: store,

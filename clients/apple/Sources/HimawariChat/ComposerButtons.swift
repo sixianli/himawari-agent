@@ -10,6 +10,7 @@ struct ComposerButtons: Equatable {
     enum Primary {
         case send
         case stop
+        case talk
     }
 
     let leading: Leading
@@ -18,15 +19,19 @@ struct ComposerButtons: Equatable {
     let stopBeside: Bool
     let primary: Primary?
 
-    init(hasContent: Bool, answering: Bool, dictating: Bool = false) {
+    init(hasContent: Bool, answering: Bool, dictating: Bool = false, talks: Bool = false, inCall: Bool = false) {
         leading = dictating ? .discard : .add
-        microphone = !hasContent && !dictating
+        microphone = !hasContent && !dictating && !inCall
         finish = dictating
-        stopBeside = hasContent && answering && !dictating
+        stopBeside = (hasContent || inCall) && answering && !dictating
         if hasContent {
             primary = .send
+        } else if inCall {
+            primary = .talk
         } else if answering, !dictating {
             primary = .stop
+        } else if talks, !dictating {
+            primary = .talk
         } else {
             primary = nil
         }

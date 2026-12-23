@@ -69,6 +69,7 @@ private final class CountingSpeaker: VoiceCallSpeaker, @unchecked Sendable {
     func begin(reply: Int) { lock.withLock { bytes = 0 } }
     func play(_ sound: Data) { lock.withLock { bytes += sound.count } }
     func stop() -> Int { lock.withLock { stops += 1; return bytes / 96 } }
+    func finishPlaying(reply: Int) async {}
     var playedMs: Int { lock.withLock { bytes / 96 } }
     var stopped: Int { lock.withLock { stops } }
 }

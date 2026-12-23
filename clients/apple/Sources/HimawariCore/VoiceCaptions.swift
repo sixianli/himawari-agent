@@ -7,6 +7,22 @@ public struct VoiceCaptions: Sendable, Equatable {
         public let text: String
         public let becomes: String?
         public let cut: Bool
+
+        public var spot: Spot { Spot(id: id, role: role, becomes: becomes, cut: cut) }
+    }
+
+    public struct Spot: Sendable, Equatable, Identifiable {
+        public let id: String
+        public let role: MessageRole
+        public let becomes: String?
+        public let cut: Bool
+
+        public init(id: String, role: MessageRole, becomes: String? = nil, cut: Bool = false) {
+            self.id = id
+            self.role = role
+            self.becomes = becomes
+            self.cut = cut
+        }
     }
 
     private struct Said: Sendable, Equatable {

@@ -4,6 +4,7 @@ public protocol VoiceCallSpeaker: AnyObject, Sendable {
     func begin(reply: Int)
     func play(_ sound: Data)
     func stop() -> Int
+    func finishPlaying(reply: Int) async
 }
 
 public enum VoiceCaptured: Sendable, Equatable {
@@ -235,7 +236,10 @@ public actor VoiceCallLine {
         case let .saying(reply, text):
             publish.yield(.saying(reply: reply, text: text))
         case let .said(reply):
-            publish.yield(.said(reply: reply))
+            Task { [speaker, publish] in
+                await speaker.finishPlaying(reply: reply)
+                publish.yield(.said(reply: reply))
+            }
         case let .stop(reply):
             skipsSound = true
             send(.stopped(reply: reply, playedMs: speaker.stop()))

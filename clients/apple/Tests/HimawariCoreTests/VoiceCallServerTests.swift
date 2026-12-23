@@ -19,12 +19,14 @@ private final class CountedSound: VoiceCallSpeaker, @unchecked Sendable {
     func begin(reply: Int) { lock.withLock { bytes = 0; replies += 1 } }
     func play(_ sound: Data) { lock.withLock { bytes += sound.count } }
     func stop() -> Int { lock.withLock { bytes / 96 } }
+    func finishPlaying(reply: Int) async {}
     var played: Int { lock.withLock { bytes } }
     var begun: Int { lock.withLock { replies } }
 }
 
 private final class RecordedGear: VoiceCallGear, @unchecked Sendable {
     let captured: AsyncStream<VoiceCaptured>
+    let news = AsyncStream<VoiceGearNews> { _ in }
     let sound = CountedSound()
     private let capture: AsyncStream<VoiceCaptured>.Continuation
     private let lock = NSLock()

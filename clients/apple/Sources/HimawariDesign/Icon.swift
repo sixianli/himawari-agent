@@ -72,6 +72,7 @@ public enum IconName: String, CaseIterable, Sendable {
     case infoCircle = "info-circle"
     case homeBolt = "home-bolt"
     case key
+    case keyboard
     case listCheck = "list-check"
     case lock
     case mail
@@ -119,13 +120,14 @@ public enum IconName: String, CaseIterable, Sendable {
     case user
     case users
     case walk
+    case waveform
     case working
     case world
     case worldSearch = "world-search"
     case x
 
     public static let systemGlyphs: Set<IconName> = [
-        .arrowUp, .chevronDown, .chevronLeft, .chevronRight, .playerPause, .playerStop, .point, .send, .stop, .working, .x,
+        .arrowUp, .chevronDown, .chevronLeft, .chevronRight, .playerPause, .playerStop, .point, .send, .stop, .waveform, .working, .x,
     ]
 
     public static let tabler: Set<IconName> = Set(allCases).subtracting(systemGlyphs)
@@ -208,6 +210,7 @@ public enum IconName: String, CaseIterable, Sendable {
         case .infoCircle: "info.circle"
         case .homeBolt: "homekit"
         case .key: "key"
+        case .keyboard: "keyboard"
         case .listCheck: "checklist"
         case .lock: "lock"
         case .mail: "envelope"
@@ -255,6 +258,7 @@ public enum IconName: String, CaseIterable, Sendable {
         case .user: "person"
         case .users: "person.2"
         case .walk: "figure.walk"
+        case .waveform: "waveform"
         case .working: "ellipsis"
         case .world: "globe"
         case .worldSearch: "text.magnifyingglass"

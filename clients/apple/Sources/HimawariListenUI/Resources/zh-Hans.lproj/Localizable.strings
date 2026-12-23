@@ -88,3 +88,14 @@
 "enroll.failed.save" = "声纹没存下来，请重试。";
 "enroll.retry" = "重试";
 "enroll.openSettings" = "打开设置";
+"live.call.connecting" = "正在接通";
+"live.call.listening" = "在听";
+"live.call.speaking" = "在说";
+"live.call.working" = "在办事";
+"live.call.askingOwner" = "等你同意";
+"live.call.muted" = "已静音";
+"live.call.reconnecting" = "正在重连";
+"live.call.mute" = "静音";
+"live.call.unmute" = "取消静音";
+"live.call.end" = "结束通话";
+"live.call.ended" = "通话已结束";

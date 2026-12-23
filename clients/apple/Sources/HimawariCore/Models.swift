@@ -166,6 +166,7 @@ public struct DeviceConfiguration: Codable, Sendable, Equatable {
     public let attachments: AttachmentLimits?
     public let perception: PerceptionSummary?
     public var chatModels: ChatModels? = nil
+    public var voiceCalls: Bool? = nil
 
     public var acceptsChatAttachments: Bool { attachments != nil }
 
@@ -263,6 +264,7 @@ public struct ThreadMessage: Codable, Sendable, Equatable, Identifiable {
     public var options: MessageOptions? = nil
     public var chosenFrom: ChosenOption? = nil
     public var spoken = false
+    public var call: MessageCall? = nil
     public var files: [MessageFile] = []
     public var memoryNotices: [MemoryNotice] = []
     public var id: String { messageId }
@@ -341,8 +343,31 @@ extension ThreadMessage {
         options = try? container.decodeIfPresent(MessageOptions.self, forKey: .options)
         chosenFrom = try? container.decodeIfPresent(ChosenOption.self, forKey: .chosenFrom)
         spoken = (try? container.decodeIfPresent(Bool.self, forKey: .spoken)) ?? false
+        call = try? container.decodeIfPresent(MessageCall.self, forKey: .call)
         files = (try? container.decodeIfPresent([MessageFile].self, forKey: .files)) ?? []
         memoryNotices = (try? container.decodeIfPresent([MemoryNotice].self, forKey: .memoryNotices)) ?? []
+    }
+}
+
+public struct MessageCall: Codable, Sendable, Equatable {
+    public enum Ending: Sendable, Equatable {
+        case saidHere
+        case stoppedReading
+    }
+
+    public let callId: String
+    public let cut: Bool
+    public let lastWordsRef: String?
+
+    public init(callId: String, cut: Bool = false, lastWordsRef: String? = nil) {
+        self.callId = callId
+        self.cut = cut
+        self.lastWordsRef = lastWordsRef
+    }
+
+    public var ending: Ending? {
+        guard cut else { return nil }
+        return lastWordsRef == nil ? .saidHere : .stoppedReading
     }
 }
 
