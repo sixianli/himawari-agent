@@ -14,17 +14,17 @@ sample_with_cap() {
   local stopped="$work/stall-$pid-$taken.stopped"
   sample "$pid" 5 -mayDie -file "$work/stall-$pid-$taken.log" >/dev/null 2>&1 &
   local job=$!
-  (sleep "$cap" && kill "$job" 2>/dev/null && : >"$stopped") >/dev/null 2>&1 &
+  (sleep "$cap" && : >"$stopped" && kill "$job" 2>/dev/null) >/dev/null 2>&1 &
   local guard=$!
   "$here/stall-snapshot.sh" "$pid" during >"$load" 2>&1
   wait "$job"
   local status=$?
   kill "$guard" 2>/dev/null
   local outcome="finished exit=$status"
-  if [ -e "$stopped" ]; then
+  if [ -e "$stopped" ] && [ "$status" -ne 0 ]; then
     outcome="stopped_at_cap cap_seconds=$cap"
-    rm -f "$stopped"
   fi
+  rm -f "$stopped"
   echo "SAMPLE seconds=5 started=$started ended=$(date -u '+%Y-%m-%dT%H:%M:%SZ') outcome=$outcome" >>"$load"
   "$here/stall-snapshot.sh" "$pid" after >>"$load" 2>&1
 }
