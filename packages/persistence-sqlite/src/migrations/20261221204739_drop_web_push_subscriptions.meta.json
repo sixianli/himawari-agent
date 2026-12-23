@@ -1,0 +1,5 @@
+{
+  "alters": ["web_push_subscriptions", "web_push_subscriptions_endpoint_index"],
+  "removes": ["https://", "zh-CN", "en", "ja", "active", "paused"],
+  "retires": ["web_push_subscriptions"]
+}
