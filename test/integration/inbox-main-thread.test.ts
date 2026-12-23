@@ -1327,6 +1327,31 @@ describe("outside events in the main conversation", () => {
       expect(await handled).toMatchObject({ result: "handled" });
     });
 
+    it("takes a due reminder within 3 seconds while another event is still being worked on", async () => {
+      const { f, job, pass, asides } = await withOldJob("running");
+      f.setRunStatus(job, "completed");
+      await f.mail("gmail:slow", "一封要看很久的邮件");
+      const mail = await f.worker.claim();
+      if (!mail) throw new Error("no claim");
+      const reading = f.worker.handle(mail);
+      const mailRun = await f.admitted();
+      f.setRunStatus(mailRun, "running");
+      f.due.push(rent());
+      await f.reminders.tick();
+      pass(2_999);
+      expect(await f.worker.claim()).toBeUndefined();
+      pass(1);
+      const reminder = await f.worker.claim();
+      expect(asides()).toEqual([{ run_id: mailRun, reason: "reminder" }]);
+      if (!reminder) throw new Error("no claim");
+      const saying = f.worker.handle(reminder);
+      await f.finish(await f.admitted(), "到点提醒");
+      expect(await saying).toMatchObject({ result: "handled" });
+      f.setRunStatus(mailRun, "accepted");
+      await f.finish(mailRun, "看完了，不用说");
+      expect(await reading).toMatchObject({ result: "handled" });
+    });
+
     it("no longer stops an outside event's run for the owner's words once that run made way", async () => {
       const { f, job, say, tryNow } = await withOldJob("running");
       f.setRunStatus(job, "completed");
