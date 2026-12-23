@@ -1,6 +1,7 @@
 export const JUDGMENT_KINDS = Object.freeze([
   "ownerIntent",
   "outsideEffect",
+  "browserSubmission",
   "outboundContent",
   "importDuplicate",
 ] as const);

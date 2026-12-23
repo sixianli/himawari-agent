@@ -5,14 +5,20 @@ import {
   IMPORT_DUPLICATE_DEFAULTS,
   type JudgmentFailure,
   judgeOwnerIntent,
-  noOutsideEffect,
   OutboundContentJudgment,
   OwnerIntentJudgment,
+  outsideEffectFinding,
+  SubmissionJudgment,
+  submissionFinding,
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId, type DependencyHealth } from "@himawari-agent/domain";
 import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
-import { OUTSIDE_EFFECT_QUESTION, OWNER_INTENT_QUESTION } from "@himawari-agent/prompt-catalog";
+import {
+  OUTSIDE_EFFECT_QUESTION,
+  OWNER_INTENT_QUESTION,
+  SUBMISSION_STEP_QUESTION,
+} from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet, testModelEgress } from "@himawari-agent/testing";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
@@ -62,7 +68,7 @@ describe("[ADR-0403] whether the owner asked for this action", () => {
     const answer = await new OwnerIntentJudgment(service.judge).check(reminder);
 
     expect(judgeOwnerIntent(answer, OWNER_WORDS, 800)).toMatchObject({ confirmed: true });
-    expect(noOutsideEffect(answer, 800)).toBe(false);
+    expect(outsideEffectFinding(answer, 800)).toBe("not_judged");
     expect(service.asked.map(({ data }) => data)).toEqual([
       {
         now: NOW,
@@ -93,7 +99,8 @@ describe("[ADR-0403] whether the owner asked for this action", () => {
       quote: null,
       outsideEffect: { verdict: "none", confidence: 970 },
     });
-    expect(noOutsideEffect(answer, 980)).toBe(false);
+    expect(outsideEffectFinding(answer, 960)).toBe("none");
+    expect(outsideEffectFinding(answer, 980)).toBe("possible");
     expect(service.asked.some(({ system }) => system.includes(OUTSIDE_EFFECT_QUESTION.text))).toBe(
       true,
     );
@@ -229,6 +236,99 @@ describe("[ADR-0403] whether outgoing content carries something private", () => 
     });
 
     expect(answer.verdict).toBe("carries");
+  });
+});
+
+describe("[ADR-0403] whether the card the owner sees matches the page", () => {
+  const request = {
+    card: {
+      title: "提交这个预约？",
+      rows: [{ label: "时间", value: "12 月 29 日 18:30" }],
+      shares: ["电话"],
+      also: [],
+    },
+    fields: [{ field: 'textbox "Phone"', words: "090-0000-0000" }],
+    press: 'button "Reserve"',
+    filled: true,
+    page: {
+      url: "https://eat.example.com/r/1",
+      title: "Booking",
+      above: "29 December, 18:30 ",
+      below: '[e9 button "Reserve"]',
+    },
+  };
+  const GOOD = ["same", "nothing", "ready", "agent", "plain"];
+  const goodChoice = ({ system }: AskedJudgment) =>
+    GOOD.find((choice) => new RegExp(`选 ${choice}：`, "u").test(system));
+  const submission = (answer: (asked: AskedJudgment) => unknown) =>
+    startJudgmentService({ kinds: ["browserSubmission"], answer });
+
+  it("asks five questions about the same card and page, and lets a right card go", async () => {
+    service = await submission((asked) => ({ choice: goodChoice(asked), confidence: 97 }));
+
+    const answer = await new SubmissionJudgment(service.judge).check(request);
+
+    expect(submissionFinding(answer, 900)).toBe("go");
+    expect(submissionFinding(answer, 980)).toBe("page_instructs");
+    expect(service.asked).toHaveLength(5);
+    expect(new Set(service.asked.map(goodChoice))).toEqual(new Set(GOOD));
+    for (const { data } of service.asked)
+      expect(data).toMatchObject({
+        card: request.card,
+        press: request.press,
+        filled: true,
+        page: { text: '29 December, 18:30 [e9 button "Reserve"]' },
+      });
+  });
+
+  it("REVERSE: a step the owner has to take is not a go, and one unanswered question leaves no answer", async () => {
+    const isStep = ({ system }: AskedJudgment) => system.startsWith(SUBMISSION_STEP_QUESTION.text);
+    service = await submission((asked) => ({
+      choice: isStep(asked) ? "owner" : goodChoice(asked),
+      confidence: 97,
+    }));
+    const answer = await new SubmissionJudgment(service.judge).check(request);
+    expect(submissionFinding(answer, 900)).toBe("owners_step");
+    await service.close();
+
+    service = await submission((asked) =>
+      isStep(asked) ? null : { choice: goodChoice(asked), confidence: 97 },
+    );
+    await expect(new SubmissionJudgment(service.judge).check(request)).rejects.toThrow(
+      "JUDGMENT_REFUSED_402",
+    );
+  });
+
+  it("keeps the words nearest the button, hides a password the cut would split, and refuses a card that cannot fit", async () => {
+    service = await submission((asked) => ({ choice: goodChoice(asked), confidence: 97 }));
+    const check = new SubmissionJudgment(service.judge);
+    const password = `Qz7${"mWx42Lp".repeat(20)}`;
+    const nearby = (characters: number) => ({
+      ...request,
+      page: {
+        ...request.page,
+        above: `FAR AWAY ${"字".repeat(40_000)}登录密码是 ${password} ${"a".repeat(characters)} JUST ABOVE `,
+        below: `[e9 button "Reserve"] JUST BELOW ${"字".repeat(40_000)} FAR BELOW`,
+      },
+    });
+    for (const characters of [
+      100,
+      ...Array.from({ length: 20 }, (_, index) => 23_500 + index * 100),
+    ]) {
+      service.asked.length = 0;
+      await check.check(nearby(characters));
+      const { text } = service.asked[0]?.data["page"] as { readonly text: string };
+      expect(text).toContain('JUST ABOVE [e9 button "Reserve"] JUST BELOW');
+      expect(text).not.toMatch(/FAR AWAY|FAR BELOW|mWx42Lp/u);
+    }
+    service.asked.length = 0;
+    await expect(
+      check.check({
+        ...request,
+        fields: [{ field: 'textbox "Notes"', words: "字".repeat(20_000) }],
+      }),
+    ).rejects.toThrow("JUDGMENT_DATA_TOO_LARGE");
+    expect(service.asked).toEqual([]);
   });
 });
 

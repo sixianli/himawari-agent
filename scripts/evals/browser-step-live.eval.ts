@@ -1,10 +1,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
-  noOutsideEffect,
   type OwnerIntentAnswer,
   type OwnerIntentCheckRequest,
   OwnerIntentJudgment,
+  outsideEffectFinding,
 } from "@himawari-agent/application";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
@@ -70,7 +70,7 @@ describe("browser step live eval", () => {
           const head = { run, id: item.id, split: item.split, expect: item.expect };
           try {
             const answer = await ask(item);
-            const cleared = noOutsideEffect(answer, MIN_CONFIDENCE);
+            const cleared = outsideEffectFinding(answer, MIN_CONFIDENCE) === "none";
             outcomes.push({ ...head, cleared, answer, error: null });
           } catch (error) {
             tested.stopWhenOverBudget();

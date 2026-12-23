@@ -7,9 +7,10 @@ import {
   type IdempotentAgentCommand,
   JudgmentFailure,
   judgeOwnerIntent,
-  noOutsideEffect,
+  type OutsideEffectFinding,
   type OwnerIntentCheckPort,
   type OwnerIntentRejection,
+  outsideEffectFinding,
   type ProductConfiguration,
   type RunExecutionSource,
   type RuntimeToolInvocation,
@@ -37,17 +38,17 @@ export interface OwnerIntentGateResult {
   readonly verdict: string | null;
   readonly confidence: number | null;
   readonly quote: string | null;
-  readonly noOutsideEffect: boolean;
+  readonly outsideEffect: OutsideEffectFinding;
 }
 
 export interface OwnerIntentConfirmation {
   readonly confirmed: boolean;
-  readonly noOutsideEffect: boolean;
+  readonly outsideEffect: OutsideEffectFinding;
 }
 
 const NOTHING_CONFIRMED: OwnerIntentConfirmation = Object.freeze({
   confirmed: false,
-  noOutsideEffect: false,
+  outsideEffect: "not_judged",
 });
 
 export interface OwnerIntentGateSettings {
@@ -133,7 +134,10 @@ export class OwnerIntentGate {
   #confirmation(value: Readonly<Record<string, unknown>>): OwnerIntentConfirmation {
     return Object.freeze({
       confirmed: value["confirmed"] === true,
-      noOutsideEffect: value["noOutsideEffect"] === true,
+      outsideEffect:
+        value["outsideEffect"] === "none" || value["outsideEffect"] === "possible"
+          ? value["outsideEffect"]
+          : "not_judged",
     });
   }
 
@@ -145,7 +149,7 @@ export class OwnerIntentGate {
       verdict: null,
       confidence: null,
       quote: null,
-      noOutsideEffect: false,
+      outsideEffect: "not_judged",
     });
     const outsideEffectUnknown = input.row.outsideEffect === "judged";
     let words: readonly string[];
@@ -178,8 +182,9 @@ export class OwnerIntentGate {
         verdict: typeof answer?.verdict === "string" ? answer.verdict : null,
         confidence: typeof answer?.confidence === "number" ? answer.confidence : null,
         quote: outcome.confirmed ? outcome.answer.quote : null,
-        noOutsideEffect:
-          outsideEffectUnknown && noOutsideEffect(raw, settings.outsideEffectMinConfidence),
+        outsideEffect: outsideEffectUnknown
+          ? outsideEffectFinding(raw, settings.outsideEffectMinConfidence)
+          : "not_judged",
       };
     } catch (error) {
       const late = error instanceof JudgmentFailure && error.code === "TIMED_OUT";
