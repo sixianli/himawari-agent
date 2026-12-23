@@ -8,6 +8,7 @@ import {
   type GovernedActionIntent,
   type GovernedApprovalRequest,
   GrantService,
+  JudgmentFailure,
   type OwnerIntentCheckRequest,
   PORT_ERROR_CODES,
   type RuleRecord,
@@ -96,9 +97,8 @@ async function setup(
     readonly approvalWaitMs?: number;
     readonly ownerScopeState?: (repository: StateStore) => StateStore;
     readonly ownerIntent?: {
-      readonly check: (request: OwnerIntentCheckRequest, signal: AbortSignal) => Promise<unknown>;
+      readonly check: (request: OwnerIntentCheckRequest) => Promise<unknown>;
       readonly words?: readonly string[];
-      readonly timeoutMs?: number;
     };
   } = {},
 ) {
@@ -193,12 +193,11 @@ async function setup(
             ownerIntent: new OwnerIntentGate({
               configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
               settings: {
-                enabled: true,
+                modelRef: "test-judge",
                 minConfidence: 900,
-                timeoutMs: options.ownerIntent.timeoutMs ?? 2_000,
-                model: "test/jev",
-                secretRef: "secret:test",
+                outsideEffectMinConfidence: 900,
               },
+              now: () => "2026-11-14T16:40 星期六",
               check: { check: options.ownerIntent.check },
               ownerWords: async () =>
                 options.ownerIntent?.words ?? ["请在周三下午三点提醒我改会议"],
@@ -1941,7 +1940,7 @@ it("[ADR-0257] follows the record that won a race for the same intent, so the ac
 });
 
 it("[ADR-0257] still asks the owner when the check says no, is unsure, is not confident, quotes words the owner never said, fails, or times out", async () => {
-  const cases: readonly [string, () => Promise<unknown>, number?][] = [
+  const cases: readonly [string, () => Promise<unknown>][] = [
     ["no", async () => ({ ...EXPLICIT, verdict: "not_explicit" })],
     ["unsure", async () => ({ ...EXPLICIT, verdict: "unsure" })],
     ["low", async () => ({ ...EXPLICIT, confidence: 899 })],
@@ -1954,12 +1953,17 @@ it("[ADR-0257] still asks the owner when the check says no, is unsure, is not co
         throw new Error("MODEL_DOWN");
       },
     ],
-    ["slow", () => new Promise(() => undefined), 20],
+    [
+      "slow",
+      async () => {
+        throw new JudgmentFailure("TIMED_OUT");
+      },
+    ],
   ];
-  for (const [name, check, timeoutMs] of cases) {
+  for (const [name, check] of cases) {
     const s = await setup({
       registry: notHimawariSideRegistry(),
-      ownerIntent: { check, ...(timeoutMs === undefined ? {} : { timeoutMs }) },
+      ownerIntent: { check },
     });
     try {
       expect(await readOutputThenSetReminder(s, name), name).toMatchObject({
@@ -1979,7 +1983,10 @@ it("[ADR-0257] still asks the owner when the check says no, is unsure, is not co
         AGENT_ID,
         `owner-intent-check:${(pending?.intentSnapshot as GovernedActionIntent).id}`,
       );
-      expect(record?.value, name).toMatchObject({ confirmed: false });
+      expect(record?.value, name).toMatchObject({
+        confirmed: false,
+        ...(name === "slow" ? { reason: "check_timed_out" } : {}),
+      });
     } finally {
       await s.close();
     }

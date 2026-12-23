@@ -170,6 +170,15 @@ public final class BrowserLiveModel {
     static let busyReason = "BROWSER_BUSY"
     static let notInControlReason = "BROWSER_NOT_IN_CONTROL"
     static let closedReason = "closed"
+    static func preview(of opening: BrowserLiveOpening, keeping shown: BrowserLiveModel?, connect: @escaping BrowserLiveConnect) -> BrowserLiveModel {
+        if let shown, shown.opening.threadId == opening.threadId, shown.opening.browser == opening.browser { return shown }
+        return BrowserLiveModel(
+            opening: BrowserLiveOpening(threadId: opening.threadId, runId: nil, browser: opening.browser, takeOver: false, waitsForBrowser: true),
+            connect: connect,
+            handBack: nil
+        )
+    }
+
     static let connectionFailedReason = "CONNECTION_FAILED"
 
     static func reconnects(after reason: String) -> Bool {

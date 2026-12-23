@@ -17,14 +17,10 @@ struct BrowserLiveCard: View {
         let standing = standing()
         card(standing)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .task(id: width > 0 && !paused()) {
+            .task(id: Watching(threadId: opening.threadId, browser: opening.browser, shown: width > 0 && !paused())) {
                 model?.close()
                 guard width > 0, !paused() else { return }
-                let watched = model ?? BrowserLiveModel(
-                    opening: BrowserLiveOpening(threadId: opening.threadId, runId: nil, browser: opening.browser, takeOver: false, waitsForBrowser: true),
-                    connect: connect,
-                    handBack: nil
-                )
+                let watched = BrowserLiveModel.preview(of: opening, keeping: model, connect: connect)
                 model = watched
                 await watched.run(size: size)
             }
@@ -32,6 +28,12 @@ struct BrowserLiveCard: View {
                 if empty { gone() }
             }
             .onDisappear { model?.close() }
+    }
+
+    private struct Watching: Hashable {
+        let threadId: String
+        let browser: BrowserProfile
+        let shown: Bool
     }
 
     private var size: BrowserLiveSize {

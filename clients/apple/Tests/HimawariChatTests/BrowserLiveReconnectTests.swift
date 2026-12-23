@@ -177,6 +177,19 @@ struct BrowserLiveReconnectTests {
         #expect(connections.opened[0].sent.first == .control(.takeover))
         #expect(connections.opened[1].sent.first == .control(.takeover))
     }
+
+    @Test("[I-261223-xkg9] the picture in the chat turns to the browser the next job uses, and stays connected while it is the same one")
+    func thePictureInTheChatFollowsTheBrowserInUse() {
+        func opening(_ runId: String, _ browser: BrowserProfile) -> BrowserLiveOpening {
+            BrowserLiveOpening(threadId: "thread", runId: runId, browser: browser, takeOver: false, waitsForBrowser: true)
+        }
+        let connect: BrowserLiveConnect = { _, _ in throw URLError(.notConnectedToInternet) }
+        let first = BrowserLiveModel.preview(of: opening("first", .public), keeping: nil, connect: connect)
+        #expect(BrowserLiveModel.preview(of: opening("second", .public), keeping: first, connect: connect) === first)
+        let signingIn = BrowserLiveModel.preview(of: opening("second", .owner), keeping: first, connect: connect)
+        #expect(signingIn !== first)
+        #expect(signingIn.opening.browser == .owner)
+    }
 }
 
 final class WaitLog: @unchecked Sendable {

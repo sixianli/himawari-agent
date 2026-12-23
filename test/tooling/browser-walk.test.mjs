@@ -1,8 +1,6 @@
 import { createServer } from "node:http";
-import { parseOwnerIntentDecision } from "@himawari-agent/application";
 import { chromium } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { chatFor, decisionFrom } from "../../scripts/operations/browser-walk/decisions.mjs";
 import { oneColour } from "../../scripts/operations/browser-walk/picture.mjs";
 import {
   answersWithAPage,
@@ -150,46 +148,5 @@ describe("[ADR-0392] whether the phone shows a blank picture", () => {
 
   it("[reverse] refuses to call something that is not a JPEG blank or not", () => {
     expect(() => oneColour(Buffer.from("no picture").toString("base64"))).toThrow("not a JPEG");
-  });
-});
-
-describe("[ADR-0392] the plan's model answers what the decision model is asked in the real one", () => {
-  const asked = {
-    model: "claude-2/sunflower",
-    questions: [
-      {
-        type: "choice",
-        name: "owner_intent",
-        instructions: "用户有没有点名要用这个网站？",
-        choices: [{ value: "explicit" }, { value: "not_explicit" }],
-      },
-    ],
-    input: [
-      { role: "user", content: [{ type: "input_json", data: { page: "https://a.example/" } }] },
-    ],
-  };
-  const said = (content) => ({ choices: [{ message: { content } }] });
-
-  it("asks the same question about the same material", () => {
-    const { model, messages } = chatFor(asked);
-    expect(model).toBe("claude-2/sunflower");
-    expect(messages.at(-1).content).toContain("用户有没有点名要用这个网站？");
-    expect(messages.at(-1).content).toContain("https://a.example/");
-  });
-
-  it("gives the answer in the form the decision model gives it", () => {
-    const answer = decisionFrom(
-      asked,
-      said('```{"owner_intent":{"choice":"explicit","confidence":0.97}}```'),
-    );
-    expect(parseOwnerIntentDecision(answer, asked.model)).toMatchObject({
-      verdict: "explicit",
-      confidence: 970,
-    });
-  });
-
-  it("[reverse] makes no answer up when the model gives none of the choices", () => {
-    for (const content of ["", "explicit", '{"owner_intent":{"choice":"fine"}}'])
-      expect(() => decisionFrom(asked, said(content))).toThrow("no answer to owner_intent");
   });
 });

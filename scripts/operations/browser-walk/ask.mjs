@@ -117,7 +117,6 @@ try {
     socketPath,
     modelsDirectory,
     readyWithinMs: settings.readyWithinMs,
-    decideWithinMs: settings.answerWithinMs,
   });
   await himawari.phone.saysWhatItIs(PHONE);
   const threadId = await himawari.phone.mainThread();

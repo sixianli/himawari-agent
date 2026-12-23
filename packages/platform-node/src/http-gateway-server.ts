@@ -1,5 +1,5 @@
 import type { Socket } from "node:net";
-import { Readable } from "node:stream";
+import { type Duplex, Readable } from "node:stream";
 import {
   type AgentGatewayPort,
   type AgentGatewayV2Port,
@@ -38,6 +38,7 @@ import {
   type UtterancePrefetchPort,
 } from "./device-api-routes.js";
 import {
+  DEVICE_BROWSER_CHROME_SOCKET_PATH,
   type DeviceBrowserChromeOptions,
   DeviceBrowserChromeTokens,
 } from "./device-browser-chrome.js";
@@ -84,8 +85,18 @@ export interface HttpGatewaySlowRequest {
   readonly concurrentRequests: number;
 }
 
+export interface HttpGatewayClosedConnections {
+  readonly connections: number;
+  readonly requests: number;
+  readonly webSockets: number;
+  readonly chromeSockets: number;
+  readonly waitedMs: number;
+  readonly cut: number;
+}
+
 export interface HttpGatewayServerOptions {
   readonly onSlowRequest?: (request: HttpGatewaySlowRequest) => void;
+  readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
   readonly gateway?: AgentGatewayPort;
   readonly gatewayV2?: AgentGatewayV2Port;
   readonly threadGateway?: AgentThreadGatewayPort;
@@ -410,17 +421,41 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
   });
   const handover = new AbortController();
   const openConnections = new Set<Socket>();
+  const requestsInHand = new Map<Socket, number>();
+  const webSocketPaths = new Map<Duplex, string>();
   app.server.on("connection", (socket) => {
     openConnections.add(socket);
     socket.once("close", () => openConnections.delete(socket));
+  });
+  app.server.on("request", ({ socket }, response) => {
+    requestsInHand.set(socket, (requestsInHand.get(socket) ?? 0) + 1);
+    response.once("close", () => {
+      const left = (requestsInHand.get(socket) ?? 1) - 1;
+      if (left > 0) {
+        requestsInHand.set(socket, left);
+        return;
+      }
+      requestsInHand.delete(socket);
+      if (handover.signal.aborted) socket.destroySoon();
+    });
   });
   app.addHook("onSend", async (_request, reply, payload) => {
     if (handover.signal.aborted) reply.header("connection", "close");
     return payload;
   });
   app.addHook("preClose", async () => {
+    const started = performance.now();
+    const held = {
+      connections: openConnections.size,
+      requests: [...requestsInHand.values()].reduce((sum, count) => sum + count, 0),
+      webSockets: webSocketPaths.size,
+      chromeSockets: [...webSocketPaths.values()].filter(
+        (path) => path === DEVICE_BROWSER_CHROME_SOCKET_PATH,
+      ).length,
+    };
     app.server.close();
     handover.abort();
+    for (const socket of openConnections) if (socket.bytesRead === 0) socket.destroySoon();
     const ended = [...openConnections].map(
       (socket) => new Promise<void>((resolve) => socket.once("close", () => resolve())),
     );
@@ -432,7 +467,9 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       }),
     ]);
     if (timer) clearTimeout(timer);
+    const cut = openConnections.size;
     for (const socket of openConnections) socket.destroy();
+    options.onClosed?.({ ...held, waitedMs: Math.round(performance.now() - started), cut });
   });
 
   const onSlowRequest = options.onSlowRequest;
@@ -610,7 +647,11 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       options.devices.openBrowserLive ||
       options.devices.openBrowserChrome ||
       options.devices.program
-    )
+    ) {
+      app.server.on("upgrade", (request, socket) => {
+        webSocketPaths.set(socket, (request.url ?? "").split("?")[0] as string);
+        socket.once("close", () => webSocketPaths.delete(socket));
+      });
       attachDeviceBrowserLive(app.server, {
         publicOrigin,
         closing: handover.signal,
@@ -621,6 +662,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
           ? { chrome: { tokens: chromeTokens, open: options.devices.openBrowserChrome } }
           : {}),
       });
+    }
     registerDeviceApiRoutes(app, {
       handover: handover.signal,
       publicOrigin,
