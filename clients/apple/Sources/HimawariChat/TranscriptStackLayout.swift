@@ -48,11 +48,12 @@ final class TranscriptStackLayout: UICollectionViewLayout {
         return context
     }
 
-    func use(_ height: CGFloat, for id: String) {
-        guard stack.differs(height, from: id) else { return }
+    func use(_ height: CGFloat, for id: String) -> Bool {
+        guard stack.differs(height, from: id) else { return false }
         let context = UICollectionViewLayoutInvalidationContext()
         context.contentOffsetAdjustment.y = stack.measured(height, of: id, visibleTop: visibleTop)
         invalidateLayout(with: context)
+        return true
     }
 
     func doubtAll() {

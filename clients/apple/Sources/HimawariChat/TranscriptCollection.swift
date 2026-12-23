@@ -38,20 +38,22 @@ final class TranscriptCollectionView: UICollectionView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        fitRowsToWhatTheyDraw()
+        if fitRowsToWhatTheyDraw() { super.layoutSubviews() }
         if bounds.size != laidOutSize {
             laidOutSize = bounds.size
             sizeChanged()
         }
     }
 
-    private func fitRowsToWhatTheyDraw() {
-        guard let layout = collectionViewLayout as? TranscriptStackLayout else { return }
+    private func fitRowsToWhatTheyDraw() -> Bool {
+        guard let layout = collectionViewLayout as? TranscriptStackLayout else { return false }
+        var moved = false
         for case let cell as TranscriptCell in visibleCells where cell.drewAnew {
             cell.drewAnew = false
             guard let key = cell.key, cell.bounds.width == bounds.width, abs(cell.drawnHeight - layout.stack.height(of: key)) > TranscriptStack.slack else { continue }
-            layout.use(cell.measureAgain(), for: key)
+            if layout.use(cell.measureAgain(), for: key) { moved = true }
         }
+        return moved
     }
 }
 
@@ -118,6 +120,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         view.topEdgeEffect.style = .soft
         view.delegate = self
         view.accessibilityIdentifier = "chat.transcript"
+        view.selfSizingInvalidation = .disabled
         let registration = UICollectionView.CellRegistration<TranscriptCell, String> { [weak self] cell, _, id in
             let started = CACurrentMediaTime()
             cell.heights = self?.heights
@@ -139,7 +142,6 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         }
         self.view = view
         #if DEBUG
-        if RowHeightWatch.deaf { view.selfSizingInvalidation = .disabled }
         RowHeightWatch.shared.watch(view) { [weak self] in
             guard let self else { return "" }
             return "settling=\(self.settling) pinned=\(self.pinned) touched=\(self.userTouched) landed=\(self.landed) gap=\(Int(self.latestOffset(in: view) - view.contentOffset.y)) rows=\(self.order.count) tail=\(self.order.suffix(4).joined(separator: ","))"
@@ -551,7 +553,9 @@ final class TranscriptCell: UICollectionViewCell {
         fittings += 1
         #endif
         let started = CACurrentMediaTime()
-        let attributes = super.preferredLayoutAttributesFitting(layoutAttributes)
+        let attributes = layoutAttributes.copy() as? UICollectionViewLayoutAttributes ?? layoutAttributes
+        let wanted = contentView.systemLayoutSizeFitting(CGSize(width: layoutAttributes.size.width, height: UIView.layoutFittingCompressedSize.height), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+        attributes.size.height = wanted.height
         TranscriptCost.shared.sized(key, since: started)
         if let heights, let key, let model {
             heights.remember(attributes.size.height, of: key, model: model, fit: fit)

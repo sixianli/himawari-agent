@@ -7,9 +7,10 @@ import UIKit
 final class RowHeightWatch: NSObject {
     static let shared = RowHeightWatch()
     static let enabled = UserDefaults.standard.bool(forKey: "himawari.chat.heights")
-    static let deaf = UserDefaults.standard.bool(forKey: "himawari.chat.heights.deaf")
     static let identifier = "chat.transcript.heights"
     static let slack: CGFloat = 2
+    static let framesShort = 20
+    static let framesOverlapping = 60
 
     private(set) var summary = "none"
 
@@ -83,7 +84,7 @@ final class RowHeightWatch: NSObject {
         }
         episode.most = max(episode.most, amount)
         episode.ticks += 1
-        if episode.ticks == 60 {
+        if episode.ticks == (id.hasPrefix("short") ? Self.framesShort : Self.framesOverlapping) {
             lines.append("STUCK \(now) \(id) by=\(Int(amount)) fittings=\(cell.fittings - episode.fittings) now cell=\(Self.text(cell.frame)) drawn=\(Int(cell.drawnHeight)) \(state()) FIRST \(episode.first) NOTES \(notes.joined(separator: " ; "))")
         }
         open[id] = episode

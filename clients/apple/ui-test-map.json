@@ -729,10 +729,9 @@
     {
       "feature": "一轮接一轮写回答时，每条消息的格子都和画出来的内容一样高，新气泡不会盖住上一条",
       "scenes": ["motion-chat-rounds"],
-      "checks": "照 2026-12-23 生产那一轮的真实先后（进行中那一行换成正在写的回答、用工具或不用、文字早到或晚到）反复地写回答 45 秒，App 每一帧比较每条消息画出来多高、格子给了多高、相邻两条有没有叠在一起，对不上超过 60 帧就算失败；再把系统“这一行长高了”的通知整个关掉跑一遍、一边写一边拖着列表跑一遍",
+      "checks": "照 2026-12-23 生产那一轮的真实先后（进行中那一行换成正在写的回答、用工具或不用、文字早到或晚到）反复地写回答 45 秒，App 每一帧比较每条消息画出来多高、格子给了多高、相邻两条有没有叠在一起，内容比格子高超过 20 帧、或者两条叠住超过 60 帧就算失败；再一边写一边拖着列表跑一遍",
       "tests": [
         "HimawariUITests/ChatRowHeightTests/testNoRowCoversAnotherWhileAnswersAreWrittenRoundAfterRound",
-        "HimawariUITests/ChatRowHeightTests/testRowsGrowWithWhatTheyDrawEvenWhenTheSystemNeverSaysARowGrew",
         "HimawariUITests/ChatRowHeightTests/testNoRowCoversAnotherWhileTheListIsDraggedDuringAnswers"
       ]
     },
