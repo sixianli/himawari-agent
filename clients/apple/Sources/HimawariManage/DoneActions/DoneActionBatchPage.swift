@@ -45,11 +45,11 @@ struct DoneActionBatchPage: View {
     private func row(_ entry: DoneAction) -> some View {
         NavigationLink(value: HerPage.Page.doneAction(entry.entryId)) {
             VStack(alignment: .leading, spacing: SL.rowTextGap) {
-                Text(entry.target?.text ?? M.doneActionMemoryHidden)
-                    .foregroundStyle(entry.target == nil ? Color.hmMuted : Color.hmText)
+                Text(entry.thing.map { M.doneActionDetail($0.text) } ?? M.doneActionMemoryHidden)
+                    .foregroundStyle(entry.thing == nil ? Color.hmMuted : Color.hmText)
                     .lineLimit(3)
-                if let before = entry.target?.before {
-                    Text(M.batchBefore(before))
+                if let before = entry.thing?.before {
+                    Text(M.batchBefore(M.doneActionDetail(before)))
                         .font(.subheadline)
                         .foregroundStyle(Color.hmMuted)
                         .lineLimit(2)
@@ -57,7 +57,7 @@ struct DoneActionBatchPage: View {
                 if let state = M.doneActionMemoryState(entry) {
                     Text(state)
                         .font(.subheadline)
-                        .foregroundStyle(DoneActionTone.color(entry))
+                        .foregroundStyle(Color.hmMuted)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -75,7 +75,7 @@ struct DoneActionBatchPage: View {
                 Button {
                     Task { await store.change(entry, .undo) }
                 } label: {
-                    Label(M.doneActionUndoMemory(entry.memoryChange), systemImage: "arrow.uturn.backward")
+                    Label(M.doneActionUndoLabel(entry), systemImage: "arrow.uturn.backward")
                 }
             }
         }
@@ -106,8 +106,8 @@ struct DoneActionBatchPage: View {
 
     @ViewBuilder
     private func why(_ batch: DoneActionBatch) -> some View {
-        if batch.entries.contains(where: { $0.basisNote != nil }) {
-            Text(M.doneActionWhy)
+        if batch.entries.contains(where: { $0.grant == nil }) {
+            Text(M.doneActionWhy).foregroundStyle(Color.hmMuted)
         }
     }
 }

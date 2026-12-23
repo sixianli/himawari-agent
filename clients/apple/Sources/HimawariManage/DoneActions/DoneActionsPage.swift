@@ -60,9 +60,9 @@ struct DoneActionsPage: View {
             Text(entry.title ?? M.doneActionDetail(entry.detail))
                 .foregroundStyle(Color.hmText)
                 .fixedSize(horizontal: false, vertical: true)
-            Text([M.doneActionTime(entry.createdAt), M.doneActionRowState(entry)].compactMap { $0 }.joined(separator: " · "))
+            Text(M.doneActionTime(entry.createdAt) + (M.doneActionListStatus(entry).map { " · " + $0 } ?? ""))
                 .font(.subheadline)
-                .foregroundStyle(entry.undo == .available ? Color.hmMuted : DoneActionTone.color(entry))
+                .foregroundStyle(Color.hmMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -82,15 +82,5 @@ struct DoneActionsPage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityIdentifier("done-action-batch-\(batch.runId)")
-    }
-}
-
-enum DoneActionTone {
-    static func color(_ entry: DoneAction) -> Color {
-        switch entry.undo {
-        case .available, .attempt, .withdrawable: Color.hmLink
-        case .changed, .gone, .failed: Color.hmDanger
-        default: Color.hmMuted
-        }
     }
 }

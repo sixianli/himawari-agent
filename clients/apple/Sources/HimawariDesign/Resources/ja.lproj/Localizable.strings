@@ -45,3 +45,12 @@
 "content.cut" = "長すぎるため、最初の部分だけを表示しています。";
 "content.more" = "すべて表示";
 "content.less" = "閉じる";
+"fileViewer.sharePDF" = "PDF";
+"fileViewer.sharePDFDetail" = "受け取った人がそのまま開けます";
+"fileViewer.shareOriginal" = "元のファイル";
+"fileViewer.shareOriginalExtension" = "元のファイル（.%@）";
+"fileViewer.shareOriginalDetail" = "続けて編集する人向け";
+"fileViewer.sharePDFMaking" = "PDF を作成中";
+"fileViewer.sharePDFFailed" = "PDF を作成できませんでした";
+"fileViewer.shareOriginalInstead" = "元のファイルを共有";
+"fileViewer.cancel" = "キャンセル";

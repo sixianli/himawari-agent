@@ -45,3 +45,12 @@
 "content.cut" = "This is too long to show in full. Only the beginning is here.";
 "content.more" = "Show All";
 "content.less" = "Show Less";
+"fileViewer.sharePDF" = "PDF";
+"fileViewer.sharePDFDetail" = "Opens for anyone who gets it";
+"fileViewer.shareOriginal" = "Original File";
+"fileViewer.shareOriginalExtension" = "Original File (.%@)";
+"fileViewer.shareOriginalDetail" = "For someone who will keep editing";
+"fileViewer.sharePDFMaking" = "Making PDF";
+"fileViewer.sharePDFFailed" = "Couldn’t Make a PDF";
+"fileViewer.shareOriginalInstead" = "Share Original File";
+"fileViewer.cancel" = "Cancel";

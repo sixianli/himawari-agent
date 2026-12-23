@@ -12,6 +12,7 @@ struct FileInfoPage: View {
     @Environment(\.findsFileInChat) private var findsInChat
     @State private var preparing = false
     @State private var failed = false
+    @State private var pdfFailedOriginal: URL?
 
     var body: some View {
         GroupedPage(M.fileInfo) {
@@ -44,9 +45,7 @@ struct FileInfoPage: View {
             }
             if file.canOpen {
                 Section {
-                    Button {
-                        share()
-                    } label: {
+                    FileShareControl(file: file) { share(as: $0) } label: {
                         HStack {
                             Text(M.filesShare)
                             Spacer(minLength: 0)
@@ -57,20 +56,53 @@ struct FileInfoPage: View {
                 }
             }
         }
+        .documentPDFFailure($pdfFailedOriginal)
         .alert(M.filesOpenFailed, isPresented: $failed) {}
     }
 
     private var shownInChat: (() -> Void)? { findsInChat?(file) }
 
-    private func share() {
+    private func share(as format: DocumentShareFormat) {
         preparing = true
         Task {
             defer { preparing = false }
-            do {
-                SystemShare.present([try await store.openCopy(file)])
-            } catch {
+            guard let url = try? await store.openCopy(file) else {
                 failed = true
+                return
+            }
+            do {
+                SystemShare.present([try await DocumentPDF.shareable(url, name: file.name, kind: file.viewKind, as: format)])
+            } catch {
+                pdfFailedOriginal = url
             }
         }
+    }
+}
+
+struct FileShareControl<Content: View>: View {
+    let file: OwnerFile
+    let share: (DocumentShareFormat) -> Void
+    @ViewBuilder let label: Content
+
+    var body: some View {
+        if file.viewKind.sharesAsPDF {
+            Menu {
+                DocumentShareChoices(name: file.name, choose: share)
+            } label: {
+                label
+            }
+        } else {
+            Button {
+                share(.original)
+            } label: {
+                label
+            }
+        }
+    }
+}
+
+extension OwnerFile {
+    var viewKind: FileViewKind {
+        FileViewKind.classify(name: name, mediaType: mediaType, ownerKind: kind)
     }
 }

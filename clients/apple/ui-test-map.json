@@ -508,9 +508,9 @@
         "next-16-done-action-memory",
         "next-18-done-action-file"
       ],
-      "checks": "能直接撤的行不重复写“可以撤回”，撤不回、改过的才写；“发出前等几秒”不在这一页；能撤的点撤回变成已撤回；发出的信和之后改过的规则没有撤回钮；空清单说没有；试着撤回后说交给 Himawari 并收起按钮；同一次交代改的记忆只占一行，写数量和主人原话，别的事仍各占一行；点进去列出每条记忆原文，单条能恢复、能全部恢复，写明为什么没先问，不再写“照你立的规则”；改过的记忆写改前原文；改过的文件右边写加删行数，点开看改了哪些行，“撤回这个文件”一点就撤回",
+      "checks": "清单每行写那样东西和它现在的样子（提醒写提醒时间，删了写已撤回），不写撤回状态字，“发出前等几秒”不在这一页；详情页标题只写种类，先列东西本身（提醒时间点进提醒），再写为什么（来源、时间、原话或 Himawari 的理由），按钮写明后果（删除这个提醒），点了原地变成已删除；发出的信和之后改过的规则没有撤回钮；空清单说没有；试着撤回后说交给 Himawari 并收起按钮；同一次交代改的记忆只占一行，写数量和主人原话，别的事仍各占一行；点进去列出每条记忆原文，单条能恢复、能全部恢复，写明为什么没先问，不再写“照你立的规则”；改过的记忆写改前原文和主人原话，按钮写改回原来的样子；改过的文件右边写加删行数，点开看改了哪些行，“撤回这个文件”一点就撤回",
       "tests": [
-        "HimawariUITests/SettingsPagesTests/testDoneActionsListEachThingWithItsUndoStateAndOneTapUndoesIt",
+        "HimawariUITests/SettingsPagesTests/testDoneActionsListEachThingWithWhatItIsNowAndOneTapDoesWhatTheButtonSays",
         "HimawariUITests/SettingsPagesTests/testDoneActionsShowOneRowPerRequestNamingEachMemoryAndRestoreOneOrAll",
         "HimawariUITests/SettingsPagesTests/testAChangedMemoryShowsWhatItSaidBeforeAndTheRealReasonItWasDone",
         "HimawariUITests/SettingsPagesTests/testAChangedFileInDoneActionsShowsItsLineCountsOpensTheChangesAndUndoesInOneTap",
@@ -525,12 +525,15 @@
         "next-15-her-files-working",
         "next-15-her-file-info"
       ],
-      "checks": "“文件”一段每个文件一行、写标题不写文件名，脚本和照片都不在里面；“过程文件”里有脚本、没有成品；“照片”里五张都在；从照片一段搜脚本名也能找到、写“找到 1 个”和它是过程文件，搜不到时不写“找到”；文件信息有原始文件名、第几版、回到对话和分享，点版本能打开；长按分享弹出系统分享面板、面板里有可点的项、关掉后列表还能用（旧版本的切换和真的跳回对话要连真实服务器，还没测）",
+      "checks": "“文件”一段每个文件一行、写标题不写文件名，脚本和照片都不在里面；“过程文件”里有脚本、没有成品；“照片”里五张都在；从照片一段搜脚本名也能找到、写“找到 1 个”和它是过程文件，搜不到时不写“找到”；文件信息有原始文件名、第几版、回到对话和分享，点版本能打开；长按分享弹出系统分享面板、面板里有可点的项、关掉后列表还能用；Markdown 和网页分享先选 PDF 或原文件，选 PDF 后系统面板分享的是 PDF，图片直接出系统面板不问格式（旧版本的切换和真的跳回对话要连真实服务器，还没测）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testTheFilesPageNamesFilesByTheirTitleAndKeepsWorkingFilesApart",
         "HimawariUITests/SettingsPagesTests/testSearchingFilesLooksInEverySectionAndSaysHowManyWereFound",
         "HimawariUITests/SettingsPagesTests/testFileInfoHoldsTheFileNameTheVersionAndTheWayBackToTheConversation",
-        "HimawariUITests/SettingsPagesTests/testSharingAFileOpensTheSystemShareSheetAndClosingItReturnsToTheList"
+        "HimawariUITests/SettingsPagesTests/testSharingAFileOpensTheSystemShareSheetAndClosingItReturnsToTheList",
+        "HimawariUITests/SettingsPagesTests/testSharingAMarkdownFileAsksPdfOrOriginalAndPdfReachesTheShareSheet",
+        "HimawariUITests/SettingsPagesTests/testSharingAnImageGoesStraightToTheShareSheetWithoutAskingForPdf",
+        "HimawariUITests/SettingsPagesTests/testLongPressingAMarkdownRowOffersPdfOrOriginalAndOriginalReachesTheShareSheet"
       ]
     },
     {

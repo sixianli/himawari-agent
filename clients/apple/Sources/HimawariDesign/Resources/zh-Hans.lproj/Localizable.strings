@@ -45,3 +45,12 @@
 "content.cut" = "内容太长，这里只有前面一部分。";
 "content.more" = "展开全部";
 "content.less" = "收起";
+"fileViewer.sharePDF" = "PDF";
+"fileViewer.sharePDFDetail" = "谁收到都能直接打开";
+"fileViewer.shareOriginal" = "原文件";
+"fileViewer.shareOriginalExtension" = "原文件（.%@）";
+"fileViewer.shareOriginalDetail" = "给要继续编辑的人";
+"fileViewer.sharePDFMaking" = "正在生成 PDF";
+"fileViewer.sharePDFFailed" = "没能生成 PDF";
+"fileViewer.shareOriginalInstead" = "分享原文件";
+"fileViewer.cancel" = "取消";

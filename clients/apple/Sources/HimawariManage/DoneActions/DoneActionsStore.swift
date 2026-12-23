@@ -190,3 +190,9 @@ final class DoneActionsDemoBackend: @unchecked Sendable {
         self.snapshot = snapshot
     }
 }
+
+extension DoneAction {
+    var structuredPreview: String? {
+        preview.flatMap { JSONReading.of($0) == nil ? nil : $0 }
+    }
+}

@@ -125,6 +125,9 @@ function command(value: unknown): TransitionRunStateInput {
       fencingToken: integer(fence["fencingToken"]),
     },
     ...(executionLease ? { executionLease } : {}),
+    ...(input["stoppedAnswerRef"] === undefined
+      ? {}
+      : { stoppedAnswerRef: string(input["stoppedAnswerRef"]) }),
   };
 }
 
@@ -134,9 +137,7 @@ function cancellation(value: unknown): RunCancellationInput {
     throw new TypeError("Owner cancellation cannot carry an execution lease");
   const parsed = command({ ...input, nextStatus: "cancelled" });
   const { nextStatus: _nextStatus, executionLease: _executionLease, ...base } = parsed;
-  return input["stoppedAnswerRef"] === undefined
-    ? base
-    : { ...base, stoppedAnswerRef: string(input["stoppedAnswerRef"]) };
+  return base;
 }
 
 function cancelledMutation(input: RunCancellationInput): TransitionRunStateInput {
@@ -534,6 +535,14 @@ export class SqliteRunLifecycleOperations {
             input.agentId,
             stored.revision,
           );
+        if (input.nextStatus === "failed" && input.stoppedAnswerRef !== undefined)
+          this.thread.keepStoppedAnswerInTransaction({
+            ownerId: input.ownerId,
+            agentId: input.agentId,
+            runId: input.runId,
+            contentRef: input.stoppedAnswerRef,
+            committedAt: now,
+          });
         return writeRunReceiptInTransaction(this.database, input, authority, now, revision);
       })
       .immediate();

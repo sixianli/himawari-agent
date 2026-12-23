@@ -32,7 +32,7 @@ const CAUSES: Readonly<Record<string, { readonly name: string; readonly where: s
   RUNTIME_TOOL_CHECKPOINT_FAILED: { name: "工具结果没存下", where: TOOL },
   RUNTIME_KNOWN_RESULT_UNAVAILABLE: { name: "工具结果读不回来", where: TOOL },
   RUNTIME_TOOL_RESULT_UNKNOWN: { name: "不知道工具办没办成", where: TOOL },
-  RUN_EXECUTION_DEADLINE_EXCEEDED: { name: "跑太久，超过时限", where: SERVER },
+  RUN_EXECUTION_DEADLINE_EXCEEDED: { name: "一步卡住，一直没有动静", where: SERVER },
   RUNTIME_ATTEMPT_INTERRUPTED: { name: "跑到一半服务重启", where: SERVER },
   PI_RUNTIME_DID_NOT_SETTLE: { name: "Agent 循环没有收尾", where: SERVER },
   PI_RUNTIME_ERROR: { name: "Agent 循环出错", where: SERVER },

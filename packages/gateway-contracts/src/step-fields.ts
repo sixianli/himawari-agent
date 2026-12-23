@@ -123,6 +123,7 @@ const FIELD_WORDS: Readonly<Record<string, Words>> = {
   project: words("项目", "Project", "プロジェクト"),
   purpose: words("为了什么", "Purpose", "目的"),
   reason: words("原因", "Reason", "理由"),
+  why: words("为什么做", "Why", "なぜしたか"),
   basis: words("依据", "Basis", "根拠"),
   basedOn: words("依据", "Based On", "根拠"),
   quote: words("你的原话", "Your Words", "あなたの言葉"),
