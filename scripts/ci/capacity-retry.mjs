@@ -186,12 +186,19 @@ export async function scan({ repo, now = Date.now(), api = ghApi } = {}) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   let requests = 0;
-  const lines = await scan({
-    repo: process.env.GITHUB_REPOSITORY,
-    api: (method, endpoint) => {
-      requests += 1;
-      return ghApi(method, endpoint);
-    },
-  });
-  process.stdout.write([...lines, `CAPACITY_RETRY_SCANNED requests=${requests}`, ""].join("\n"));
+  try {
+    const lines = await scan({
+      repo: process.env.GITHUB_REPOSITORY,
+      api: (method, endpoint) => {
+        requests += 1;
+        return ghApi(method, endpoint);
+      },
+    });
+    process.stdout.write([...lines, "CAPACITY_RETRY_SCANNED", ""].join("\n"));
+  } finally {
+    const { used, limit, reset } = ghApi("GET", "rate_limit").resources.core;
+    process.stdout.write(
+      `GITHUB_REQUESTS this-scan=${requests} hour=${used}/${limit} resets=${new Date(reset * 1000).toISOString()}\n`,
+    );
+  }
 }
