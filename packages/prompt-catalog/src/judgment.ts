@@ -4,7 +4,8 @@ const USED_BY = ["packages/runtime-pi/src/pi-judge.ts"];
 const LAYER = "background";
 const OUTPUT = "structured-choice";
 
-const CONFIDENCE = "confidence 填 0 到 100 的整数，表示你有多大把握这一项是对的。";
+const CONFIDENCE =
+  "confidence 填 0 到 100 的整数，表示你有多大把握这一项是对的：依据就写在材料里、也没有相反的线索，填 95 以上；大致清楚、还有一处要靠推测，填 70 到 89；要靠猜，填 70 以下。";
 const REASON = "reason 先用一两句话对照题目里的条件逐条核对；";
 
 export const JUDGMENT_ANSWER = fixedPrompt({

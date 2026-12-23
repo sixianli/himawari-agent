@@ -630,24 +630,24 @@
     "reason": "收件箱试满次数没处理成的事件留着，主对话每轮附上件数、来源和原因，她判断要不要告诉用户"
   },
   "judgment.answer": {
-    "sha256": "ea064d294ee549f324a4fa77532fba37d4d4d9ebd8d94e292d37ca194983022c",
+    "sha256": "421e94ae77fa400eabda404c5b7cd9c7e66e3f195328d439276cd1204e610451",
     "changedIn": "ADR 0403",
-    "reason": "判断全部改用 Claude：判断题答什么格式写在公用的几句说明里；导入去重的题改成材料放在后面、说明不变"
+    "reason": "把“把握”几分对应什么写清楚：写在材料里又没有相反线索的填 95 以上，要靠推测的低于 90，沿用 900 的放行线"
   },
   "judgment.answer-each": {
-    "sha256": "844f53c27e3368f419db41cd343603d1436818df63947542bb5237b311e6b556",
+    "sha256": "26dfda0849b4d0ea821d06f2d5cd711a63a52c0c9b572f9ae45eb404677adf3b",
     "changedIn": "ADR 0403",
-    "reason": "判断全部改用 Claude：判断题答什么格式写在公用的几句说明里；导入去重的题改成材料放在后面、说明不变"
+    "reason": "把“把握”几分对应什么写清楚：写在材料里又没有相反线索的填 95 以上，要靠推测的低于 90，沿用 900 的放行线"
   },
   "judgment.answer-each-reason-first": {
-    "sha256": "599db057f7eb91805949cd3fe1a02d2856d02db40a00276b4c913a36968406fe",
+    "sha256": "580297cfb43393138d7e509a629427f79b68ccee434faa65f08c846bd56dd4d9",
     "changedIn": "ADR 0403",
-    "reason": "判断全部改用 Claude：判断题答什么格式写在公用的几句说明里；导入去重的题改成材料放在后面、说明不变"
+    "reason": "把“把握”几分对应什么写清楚：写在材料里又没有相反线索的填 95 以上，要靠推测的低于 90，沿用 900 的放行线"
   },
   "judgment.answer-reason-first": {
-    "sha256": "a0ef948fd62461832167fdb3f099d9aae7b3c75df7eacf35f8365ada800fc0cd",
+    "sha256": "e037815ef5c75e447ac30f3fe47abc62a45f3de1e4c48f576555fc640910bd06",
     "changedIn": "ADR 0403",
-    "reason": "判断全部改用 Claude：判断题答什么格式写在公用的几句说明里；导入去重的题改成材料放在后面、说明不变"
+    "reason": "把“把握”几分对应什么写清楚：写在材料里又没有相反线索的填 95 以上，要靠推测的低于 90，沿用 900 的放行线"
   },
   "mcp.find-memories": {
     "sha256": "e4055e30e32bc523e66e7af0c53462f3c0b3df83094baf693b7fb3551eb0e8fc",

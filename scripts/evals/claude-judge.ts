@@ -34,14 +34,21 @@ function settingsUnderTest(kind: JudgmentKind): JudgmentSettings {
     readonly configTargets: { readonly judgments: JudgmentsConfiguration };
   };
   const production = configTargets.judgments[kind];
-  if (!production) throw new Error(`EVAL_JUDGMENT_NOT_CONFIGURED ${kind}`);
   const tried = JSON.parse(process.env["EVAL_JUDGMENT"] || "{}") as Partial<JudgmentSettings>;
   const model = process.env["EVAL_MODEL"];
-  return {
+  const { modelRef, reasonFirst, minConfidence, timeoutMs } = {
     ...production,
     ...tried,
     ...(model ? { modelRef: `magpie:claude-2/${model}` } : {}),
   };
+  if (
+    modelRef === undefined ||
+    reasonFirst === undefined ||
+    minConfidence === undefined ||
+    timeoutMs === undefined
+  )
+    throw new Error(`EVAL_JUDGMENT_NOT_CONFIGURED ${kind}`);
+  return { modelRef, reasonFirst, minConfidence, timeoutMs };
 }
 
 interface Spending {

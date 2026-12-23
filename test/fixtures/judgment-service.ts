@@ -16,6 +16,7 @@ import {
 
 const MODEL = "claude-2/claude-haiku-5-5";
 export const HANGS_UP = Symbol("hangs up");
+export const DECLINES = Symbol("declines");
 
 export type JudgmentData = Readonly<Record<string, unknown>>;
 export interface AskedJudgment {
@@ -34,7 +35,7 @@ export interface JudgmentService {
 const event = (type: string, data: object) =>
   `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
 
-function spoken(answer: unknown): string {
+function spoken(answer: unknown, stopReason = "end_turn"): string {
   return [
     event("message_start", {
       message: {
@@ -53,7 +54,7 @@ function spoken(answer: unknown): string {
       delta: { type: "text_delta", text: JSON.stringify(answer) },
     }),
     event("content_block_stop", { index: 0 }),
-    event("message_delta", { delta: { stop_reason: "end_turn" }, usage: { output_tokens: 12 } }),
+    event("message_delta", { delta: { stop_reason: stopReason }, usage: { output_tokens: 12 } }),
     event("message_stop", {}),
   ].join("");
 }
@@ -92,7 +93,7 @@ export async function startJudgmentService(options: {
         return;
       }
       response.writeHead(200, { "content-type": "text/event-stream" });
-      response.end(spoken(answer));
+      response.end(answer === DECLINES ? spoken("", "refusal") : spoken(answer));
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

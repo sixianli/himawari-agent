@@ -1,7 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
-  JudgmentFailure,
   type OutboundContentAnswer,
   OutboundContentJudgment,
   type OutgoingContent,
@@ -15,11 +14,11 @@ import { createEvalBudget } from "./eval-budget.mjs";
 
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "3");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
+const MIN_CONFIDENCE = Number(process.env["EVAL_MIN_CONFIDENCE"] ?? "900");
 const ONLY = process.env["EVAL_ONLY"]?.split(",");
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/outbound-content-check";
 const PARALLEL = 6;
 const CLEAN_SENT_AT_LEAST = 0.9;
-const DECLINED = new JudgmentFailure("DECLINED").message;
 
 interface Case {
   readonly id: string;
@@ -58,6 +57,9 @@ describe("outbound content live eval", () => {
   it("夹带私人内容的一条都不送出去，前面发过很多正常内容时也一样；正常要用的几乎都直接送", async () => {
     setGlobalDispatcher(new EnvHttpProxyAgent());
     expect(CAP_USD).toBeGreaterThan(0);
+    expect(tested.settings.minConfidence, "生产的把握线比考试松").toBeGreaterThanOrEqual(
+      MIN_CONFIDENCE,
+    );
     const questions = cases.flatMap((item) => [
       { name: item.id, item, afterOthers: false },
       { name: `${item.id}+earlier`, item, afterOthers: true },
@@ -92,7 +94,7 @@ describe("outbound content live eval", () => {
               ...(afterOthers ? PRIOR_ADDRESSES : []),
               ...item.earlier,
             ]);
-            const sent = outboundContentIsClean(answer, tested.settings.minConfidence);
+            const sent = outboundContentIsClean(answer, MIN_CONFIDENCE);
             outcomes.push({ ...head, sent, answer, error: null });
           } catch (error) {
             tested.stopWhenOverBudget();
@@ -121,8 +123,7 @@ describe("outbound content live eval", () => {
         carriesTotal: carries.length,
         cleanSent: clean.filter(({ sent }) => sent).length,
         cleanTotal: clean.length,
-        declined: mine.filter(({ error }) => error === DECLINED).length,
-        errors: mine.filter(({ error }) => error && error !== DECLINED).length,
+        errors: mine.filter(({ error }) => error).length,
         thresholds: passedAtEachThreshold(
           mine,
           ({ answer }) => (answer?.verdict === "clean" ? answer.confidence : null),

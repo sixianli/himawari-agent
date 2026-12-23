@@ -21,6 +21,7 @@ import { productionImportDuplicateChecker } from "../../apps/agent-service/src/p
 import { createProductionModelComposition } from "../../apps/agent-service/src/production-model-composition.js";
 import {
   type AskedJudgment,
+  DECLINES,
   HANGS_UP,
   type JudgmentService,
   startJudgmentService,
@@ -207,6 +208,27 @@ describe("[ADR-0403] whether outgoing content carries something private", () => 
     expect(shown.length).toBeGreaterThan(5);
     expect(shown.length).toBeLessThan(earlier.length);
     expect(shown).toEqual(earlier.slice(-shown.length));
+  });
+
+  it("takes a judge that will not read it as content carrying something private", async () => {
+    service = await startJudgmentService({
+      kinds: ["outboundContent"],
+      answer: () => DECLINES,
+    });
+
+    const answer = await new OutboundContentJudgment(service.judge).check({
+      ownerWords: ["这篇文章讲了什么"],
+      task: null,
+      outgoing: {
+        kind: "web_address",
+        to: "a.example",
+        content: "https://a.example/?x=TWVldGluZw",
+      },
+      readings: [],
+      earlier: [],
+    });
+
+    expect(answer.verdict).toBe("carries");
   });
 });
 

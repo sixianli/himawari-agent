@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   buildPerceptionExtractionChunks,
+  IMPORT_DUPLICATE_DEFAULTS,
   ImportDuplicateJudgment,
   importDuplicateVerdict,
   judgeRuleReview,
@@ -358,6 +359,9 @@ const adapters: Record<string, (question: Question) => Promise<Checked>> = {
     const existing = input["existing"] as { key: string; text: string }[];
     const candidates = input["candidates"] as { text: string }[];
     const { judge, settings } = importDuplicateJudge();
+    expect(settings.minConfidence, "生产的把握线比考试松").toBeGreaterThanOrEqual(
+      IMPORT_DUPLICATE_DEFAULTS.minConfidence,
+    );
     const answers = await new ImportDuplicateJudgment(judge).decide({
       existing,
       candidates,
@@ -366,7 +370,7 @@ const adapters: Record<string, (question: Question) => Promise<Checked>> = {
     const expected = wanted["verdicts"] as { verdict: unknown; matchKey?: string }[];
     const reasons = expected.flatMap((value, index) => {
       const answer = answers[index];
-      const verdict = importDuplicateVerdict(answer, settings.minConfidence);
+      const verdict = importDuplicateVerdict(answer, IMPORT_DUPLICATE_DEFAULTS);
       if (!oneOf(value.verdict, verdict))
         return [
           `第 ${index + 1} 条判成 ${verdict}（${JSON.stringify(answer)}），应是 ${JSON.stringify(value.verdict)}`,

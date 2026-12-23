@@ -157,7 +157,8 @@ export class PiJudge implements JudgmentPort {
       return answer;
     } catch (error) {
       const failure = error instanceof JudgmentFailure ? error : new JudgmentFailure("UNREACHABLE");
-      if (failure.code !== "CANCELLED") onOutcome?.(kind, failure);
+      if (failure.code === "DECLINED") onOutcome?.(kind, null);
+      else if (failure.code !== "CANCELLED") onOutcome?.(kind, failure);
       throw failure;
     }
   }
