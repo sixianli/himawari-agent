@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -11,11 +11,14 @@ import {
   scan,
   WATCHED_WORKFLOWS,
 } from "../../scripts/ci/capacity-retry.mjs";
-import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
+import { macRunnerLabel, repositoryRoot } from "../../scripts/ci/contracts.mjs";
+import { NIGHTLY_RUN_TITLE } from "../../scripts/ci/main-green.mjs";
 
 const SHA = "a".repeat(40);
 const NOT_ACQUIRED =
   "The job was not acquired by Runner of type hosted even after multiple attempts";
+
+const lostEverywhere = [{ id: 1, name: "mac-release/publish", conclusion: "cancelled" }];
 
 function fake({
   jobs = [{ id: 1, conclusion: "cancelled" }],
@@ -84,7 +87,7 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
     ).toEqual({ action: "none", why: "not-a-capacity-cancel" });
     const lines = await scan({
       repo: "o/r",
-      api: fake({ runs: [run({ conclusion: "failure" })] }).api,
+      api: fake({ jobs: lostEverywhere, runs: [run({ conclusion: "failure" })] }).api,
     });
     expect(lines.filter((line) => line.startsWith("CAPACITY_RETRY run="))).toHaveLength(
       WATCHED_WORKFLOWS.length,
@@ -178,32 +181,34 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
     );
   });
 
-  it("main 上的推送和定时运行（含每天的 TestFlight）同样重跑，但手动触发的不动；重跑有上限", async () => {
+  it("推送、定时、手动触发的运行没分到 Mac 都重跑；重跑有上限", async () => {
     const { api } = fake();
-    const push = run({ event: "push", head_branch: "main", pull_requests: [] });
-    expect((await decide({ repo: "o/r", workflow: "testflight.yml", run: push, api })).action).toBe(
-      "rerun",
-    );
-    const nightly = run({ event: "schedule", head_branch: "main", pull_requests: [] });
-    expect(
-      (await decide({ repo: "o/r", workflow: "testflight.yml", run: nightly, api })).action,
-      "每天定时出包被排不到 Mac 取消时也重跑，不然那天没有包",
-    ).toBe("rerun");
-    expect(
-      (
-        await decide({
-          repo: "o/r",
-          workflow: "apple.yml",
-          run: run({ event: "workflow_dispatch" }),
-          api,
-        })
-      ).why,
-    ).toBe("event=workflow_dispatch");
-    const daily = run({ event: "workflow_dispatch", head_branch: "main", pull_requests: [] });
-    expect(
-      (await decide({ repo: "o/r", workflow: "testflight.yml", run: daily, api })).action,
-      "每天出包由生产机定时器用手动触发的方式启动，被排不到 Mac 取消时也要重跑（I-261205-eiit，12-14 运行 493）",
-    ).toBe("rerun");
+    for (const [workflow, event, why] of [
+      ["testflight.yml", "push", "main 上的推送"],
+      ["testflight.yml", "schedule", "每天定时出包没分到 Mac 时不重跑，那天就没有包"],
+      [
+        "testflight.yml",
+        "workflow_dispatch",
+        "每天出包由生产机定时器用手动触发的方式启动（I-261205-eiit，12-14 运行 493）",
+      ],
+      [
+        "apple-screens.yml",
+        "workflow_dispatch",
+        "12-23 PR 1587 的截图 51190712615 没分到 Mac，只能靠人重跑",
+      ],
+      ["apple.yml", "workflow_dispatch", "手动跑的审计没分到 Mac"],
+    ])
+      expect(
+        (
+          await decide({
+            repo: "o/r",
+            workflow,
+            run: run({ event, head_branch: "main", pull_requests: [] }),
+            api,
+          })
+        ).action,
+        why,
+      ).toBe("rerun");
     expect(
       await decide({
         repo: "o/r",
@@ -214,9 +219,87 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
     ).toEqual({ action: "none", why: "attempts-exhausted" });
   });
 
+  it("准点触发的那晚没分到 Mac：后来手动跑的一次不算更新的一轮，照样补；下一晚的才算", async () => {
+    const nightly = run({
+      event: "workflow_dispatch",
+      display_title: NIGHTLY_RUN_TITLE,
+      head_branch: "main",
+      pull_requests: [],
+    });
+    const later = (display_title) => ({
+      id: 8,
+      run_number: 11,
+      event: "workflow_dispatch",
+      display_title,
+    });
+    const answer = (sibling) =>
+      decide({
+        repo: "o/r",
+        workflow: "apple.yml",
+        run: nightly,
+        api: fake({ siblings: [sibling] }).api,
+      });
+    expect(await answer(later("Apple"))).toMatchObject({ action: "rerun" });
+    expect(await answer(later(NIGHTLY_RUN_TITLE))).toEqual({
+      action: "none",
+      why: "superseded-by=8",
+    });
+  });
+
+  describe("每晚出的 Mac 安装包（12-23 运行 51190140476 没分到 Mac，那晚没有包，也没人重跑）", () => {
+    const nightly = run({ event: "schedule", conclusion: "failure", head_branch: "main" });
+    const lostPublish = [
+      { id: 2, name: "mac-release/changes", conclusion: "success" },
+      { id: 1, name: "mac-release/publish", conclusion: "cancelled" },
+      { id: 3, name: "mac-release/check-notarization", conclusion: "skipped" },
+    ];
+    const withLaterRun = (jobs, later) => {
+      const { api, calls } = fake({ jobs, siblings: [{ id: 8, run_number: 11 }] });
+      return {
+        calls,
+        api: async (method, endpoint) =>
+          endpoint.includes("/runs/8/jobs?") ? { jobs: later } : api(method, endpoint),
+      };
+    };
+
+    it("后面每半小时查一次公证的那些运行不算更新的一轮，照样重跑", async () => {
+      const { api } = withLaterRun(lostPublish, [
+        { id: 9, name: "mac-release/publish", conclusion: "skipped" },
+        { id: 10, name: "mac-release/check-notarization", conclusion: "success" },
+      ]);
+      expect(await decide({ repo: "o/r", workflow: "mac-release.yml", run: nightly, api })).toEqual(
+        { action: "rerun", run: 7, attempt: 1 },
+      );
+    });
+
+    it("反向：后面已经有一轮重新出包，就不补旧的", async () => {
+      const { api } = withLaterRun(lostPublish, [
+        { id: 9, name: "mac-release/publish", conclusion: null },
+      ]);
+      expect(await decide({ repo: "o/r", workflow: "mac-release.yml", run: nightly, api })).toEqual(
+        { action: "none", why: "superseded-by=8" },
+      );
+    });
+
+    it("反向：没分到 Mac 的是公证通过后的发布，下一个半小时会自己再来，不重跑，免得同一个包发两遍", async () => {
+      const { api } = fake({
+        jobs: [
+          { id: 2, name: "mac-release/publish", conclusion: "skipped" },
+          { id: 1, name: "mac-release/finish", conclusion: "cancelled" },
+        ],
+      });
+      expect(await decide({ repo: "o/r", workflow: "mac-release.yml", run: nightly, api })).toEqual(
+        { action: "none", why: "not-the-turn-job" },
+      );
+    });
+  });
+
   it("定时扫描：只看最近 24 小时被取消的运行，重跑该重跑的，读不到的只告警不中断", async () => {
     const old = run({ id: 3, created_at: new Date(Date.now() - 30 * 3600 * 1000).toISOString() });
-    const { api, calls } = fake({ runs: [run(), old, run({ id: 9, conclusion: "success" })] });
+    const { api, calls } = fake({
+      jobs: lostEverywhere,
+      runs: [run(), old, run({ id: 9, conclusion: "success" })],
+    });
     const lines = await scan({ repo: "o/r", api });
     expect(lines.filter((line) => line.startsWith("CAPACITY_RETRY run="))).toHaveLength(
       WATCHED_WORKFLOWS.length,
@@ -241,7 +324,19 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
         parse(readFileSync(path.join(repositoryRoot, ".github/workflows", file), "utf8")).name,
     );
     expect(workflow.on.workflow_run.workflows).toEqual(names);
-    expect(WATCHED_WORKFLOWS).toEqual(["apple.yml", "main-iphone.yml", "testflight.yml"]);
     expect(workflow.permissions.actions).toBe("write");
+  });
+
+  it("每个要用 Mac 的工作流都在看着的名单里，新加一个漏登记就红（I-261209-l9v2 第 4 次）", () => {
+    const directory = path.join(repositoryRoot, ".github/workflows");
+    const usesMac = (file) =>
+      Object.values(parse(readFileSync(path.join(directory, file), "utf8")).jobs).some((job) =>
+        [job["runs-on"]].flat().includes(macRunnerLabel),
+      );
+    expect([...WATCHED_WORKFLOWS].sort()).toEqual(
+      readdirSync(directory)
+        .filter((file) => file.endsWith(".yml") && usesMac(file))
+        .sort(),
+    );
   });
 });
