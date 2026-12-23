@@ -455,7 +455,7 @@ OpenAI 的 ChatGPT agent 也是“在有后果的动作之前请求你同意”�
 | 只查、只读 | 直接做 | 直接做 |
 | 只在她自己这边、能撤回、不碰外面的（记住一件事、给你或给自己定提醒和跟进、改计划和待办、开子线程） | 直接做（现有规则，`action-rules.ts:86`） | 直接做，记下是哪件外来的事引起的 |
 | 改你外面的账号和设备上的、能撤回的（记日历、改联系人、动家里设备），以及改你定的规则 | 直接做 | 先问你 |
-| 发出去、删东西 | 先问你，除非你给过范围内的“以后都行” | 先问你，“以后都行”不算数 |
+| 发出去、删东西 | 先问你；你给过范围内的“以后都行”时不再弹卡，但发出前至少等 5 秒、能撤回（[ADR 0285 决定 7 的细则](../../adr/0285-one-main-thread-subthreads-and-one-inbox.md#spend-send-delete)） | 先问你，“以后都行”不算数 |
 | 花钱 | 每次都问 | 每次都问 |
 
 表里第二行是 Andy 2026-11-24 23:43 JST 定的（原话：“同意”，回的是“不看对话干不干净，改成看这件事影响多大”的建议）。起因：主对话只有一个、一直不换，收过一封邮件后就永远算“读过外来内容”；如果第二行也要问，她记东西、给自己定跟进、改计划每次都要弹卡片，记忆和主动跟进就做不成，也违背“注意力用在刀刃上”。依据是 Meta 的 Agents Rule of Two（<https://ai.meta.com/blog/practical-ai-agent-security/>）：同一次会话里同时满足“process untrustworthy inputs”“access to sensitive systems or private data”“change state or communicate externally”三样时，“at a minimum requires supervision — via human-in-the-loop approval”。第二行的动作只改 Himawari 自己的记录，能撤回、查得到出处，坏邮件借它往外发、删、花钱都做不到；Muse 自己怎样划这一行，公开资料没有写。代价：一封骗人的邮件可能让她记下一条错的记忆或多定一个跟进；靠记下出处（显示在记忆和跟进上，你能撤回）和下面第 5 条她自己识别兜住。分类按动作登记表里的目标类别（`targetType`）定：`owner-memory`、`owner-reminder`、计划和子线程的工具算第二行，`owner-rule` 算第三行；设备动作里原来不允许外来内容引出的那些（日历、联系人、家居）在设备动作授权层直接拒绝（ADR 0278 决定 3 写的现状），改成和这张表第三行一样先问你（Andy 2026-11-25 00:31 JST 在权限编码线程回“同意，按照你的这个建议来”：一直拒绝的话，邮件里约的会永远没法让她记上）。
