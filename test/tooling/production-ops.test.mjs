@@ -3091,6 +3091,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     const seen = [];
     const shapes = [];
     const inline = [];
+    const efforts = [];
     const server = createHttpServer((request, response) => {
       const chunks = [];
       request.on("data", (chunk) => {
@@ -3158,6 +3159,18 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
                 ? [{ type: "tool_use", id: "toolu_1", name: "probe_lookup", input: {} }]
                 : [{ type: "text", text: "OK" }],
               usage: { input_tokens: 9, cache_read_input_tokens: midSystem ? 5300 : 0 },
+            }),
+          );
+          return;
+        }
+        if (parsed.output_config !== undefined) {
+          const cached = JSON.stringify([parsed.output_config, parsed.system]);
+          const again = efforts.some((earlier) => earlier.cached === cached);
+          efforts.push({ cached, parsed, beta: request.headers["anthropic-beta"] ?? null });
+          response.setHeader("content-type", "application/json");
+          response.end(
+            JSON.stringify({
+              usage: { input_tokens: 9, cache_read_input_tokens: again ? 5300 : 0 },
             }),
           );
           return;
@@ -3345,6 +3358,36 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       /OPS_CACHE_PROBE inline_beta_added \{"status":200.*"cache_read_input_tokens":5300.*"called":\["probe_lookup"\]/u,
     );
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE inline_no_beta_added \{"status":400/u);
+    expect(
+      efforts.map(({ parsed }) => [
+        parsed.output_config.effort,
+        parsed.messages.map(({ role, output_config }) => output_config?.effort ?? role),
+      ]),
+    ).toEqual([
+      ["low", ["user", "low"]],
+      ["low", ["user", "medium"]],
+      ["low", ["user", "low", "assistant", "user", "medium"]],
+      ["low", ["user"]],
+      ["medium", ["user"]],
+    ]);
+    for (const { parsed, beta } of efforts) {
+      expect(beta).toBe(
+        "mid-conversation-output-config-2026-07-01,thinking-binding-controls-2026-08-01",
+      );
+      expect(parsed.model).toBe("claude-2/claude-sonnet-5-5");
+      expect(parsed.max_tokens).toBe(64);
+    }
+    const [low, raised] = efforts.map(({ parsed }) => parsed);
+    expect({ ...raised, messages: raised.messages.slice(0, -1) }).toEqual({
+      ...low,
+      messages: low.messages.slice(0, -1),
+    });
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE effort_message_raised \{"status":200.*"cache_read_input_tokens":5300/u,
+    );
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE effort_request_raised \{"status":200.*"cache_read_input_tokens":0/u,
+    );
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE shape_no_thinking \{"status":200/u);
     expect(result.stdout).toMatch(
       /OPS_CACHE_PROBE shape_reasoning_effort_none \{"status":400.*Extra inputs are not permitted/u,

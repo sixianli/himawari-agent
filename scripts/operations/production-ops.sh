@@ -575,6 +575,28 @@ for (const beta of [true, false]) {
   if (!call) continue;
   await inline(`${tag}_after`, nonce, [...added, { role: "assistant", content: [call] }, { role: "user", content: [{ type: "tool_result", tool_use_id: call.id, content: "a yellow flower", cache_control: hour }] }], beta);
 }
+const effortBetas = "mid-conversation-output-config-2026-07-01,thinking-binding-controls-2026-08-01";
+const level = (effort) => ({ role: "system", content: [], output_config: { effort } });
+const effortTurn = async (variant, nonce, messages, top) => {
+  const started = Date.now();
+  const response = await fetch(`${base}/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": key, authorization: `Bearer ${key}`, "anthropic-version": "2023-06-01", "anthropic-beta": effortBetas },
+    body: JSON.stringify({ model: messagesModel, max_tokens: 64, stream: false, thinking: { type: "adaptive", display: "summarized", block_binding: { prefix_mismatch_behavior: "drop_block" } }, output_config: { effort: top }, system: [{ type: "text", text: `probe ${nonce} ${filler}`, cache_control: hour }], messages }),
+  });
+  const text = await response.text();
+  let parsed = null;
+  try { parsed = JSON.parse(text); } catch {}
+  say(variant, { status: response.status, ms: Date.now() - started, usage: parsed?.usage ?? null, error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 400) });
+};
+const opened = { role: "user", content: [{ type: "text", text: "Reply with OK." }] };
+const marked = randomUUID();
+await effortTurn("effort_message_low", marked, [last("Reply with OK."), level("low")], "low");
+await effortTurn("effort_message_raised", marked, [last("Reply with OK."), level("medium")], "low");
+await effortTurn("effort_message_next_turn", marked, [opened, level("low"), { role: "assistant", content: "OK" }, last("Reply with OK again."), level("medium")], "low");
+const whole = randomUUID();
+await effortTurn("effort_request_low", whole, [last("Reply with OK.")], "low");
+await effortTurn("effort_request_raised", whole, [last("Reply with OK.")], "medium");
 for (const entry of entries) {
   if (entry.id === messagesModel || !(entry.native_endpoints ?? []).includes("/v1/messages")) continue;
   const started = Date.now();
