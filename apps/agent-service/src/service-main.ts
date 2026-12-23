@@ -176,12 +176,12 @@ import { AgentServiceExecutionClient } from "./production-execution-client.js";
 import { strictModeUnavailableTools } from "./production-execution-environment.js";
 import { FailureIsolation } from "./production-failure-isolation.js";
 import { productionFileChangeAsker } from "./production-file-change-approvals.js";
+import { ProductionFileChangeNotes } from "./production-file-change-notes.js";
 import {
   FILE_APPLY_CAPABILITY_REF,
   type FileChangeAsker,
   ProductionFileChangeUndo,
 } from "./production-file-changes.js";
-import { ProductionFileChangeNotes } from "./production-file-change-notes.js";
 import { createProductionFileReadServices } from "./production-file-read-services.js";
 import { createConfiguredHostWeb } from "./production-host-web.js";
 import {
