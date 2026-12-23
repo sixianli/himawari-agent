@@ -10,6 +10,6 @@ CREATE TABLE thread_message_speech (
 ) STRICT;
 
 CREATE INDEX thread_message_speech_thread_index
-  ON thread_message_speech(owner_id, agent_id, thread_id);
+  ON thread_message_speech(thread_id, owner_id, agent_id);
 CREATE INDEX thread_message_speech_notes_index
   ON thread_message_speech(notes_ref) WHERE notes_ref IS NOT NULL;
