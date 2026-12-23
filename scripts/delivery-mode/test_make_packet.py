@@ -1589,7 +1589,7 @@ class DerivedExpectationsTest(RenderedPacket):
     def test_a_voice_call_target_adds_only_the_voice_section_and_its_host_key(self):
         voice_call, secrets = packet_maker.voice_call_target(self.VOICE_CALL_TARGET)
         front = json.loads((HERE.parents[1] / 'scripts/voice-front/front.json').read_text())
-        self.assertEqual(voice_call['host'], {'app': front['app'], 'className': 'VoiceFront', 'method': 'serve', 'secretRef': 'voice-front-host', 'copies': front['machine']['copies']})
+        self.assertEqual(voice_call['host'], {'app': front['app'], 'classNames': ['VoiceFront', 'VoiceFrontFar'], 'preferFirstSeconds': front['machine']['preferFirstSeconds'], 'method': 'serve', 'secretRef': 'voice-front-host'})
         self.assertEqual(voice_call['session'], {'voice': front['session']['voice'], 'promptLanguage': front['session']['prompt_language'], 'decode': front['session']['decode']})
         self.assertEqual(voice_call['monthlyCreditMicros'], front['monthlyCapUsd'] * 1_000_000)
         self.assertEqual(secrets, [{'ref': 'voice-front-host', 'version': 'v1', 'purpose': 'voice-front-host', 'scope': 'agent'}])

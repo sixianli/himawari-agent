@@ -42,36 +42,39 @@ export function recordedVoiceCall(name: string): RecordedVoiceCall {
 export class RecordedVoiceFrontHost implements VoiceFrontHostPort {
   readonly toFront: Record<string, unknown>[] = [];
   readonly tickets: string[] = [];
+  readonly talkedThrough: string[] = [];
   micBytes = 0;
   stops = 0;
+  dialedBack = 0;
   spent = { meteredMicros: 0, billedMicros: 0 };
   hourly = 2_800_000;
   readonly #play: RecordedVoiceCall | null;
   readonly #address: () => string;
-  readonly #before: (attempt: number) => Promise<void>;
+  readonly #before: (attempt: number, className: string) => Promise<void>;
   readonly #sockets = new Set<WebSocket>();
 
   constructor(options: {
     readonly play: RecordedVoiceCall | null;
     readonly address: () => string;
-    readonly before?: (attempt: number) => Promise<void>;
+    readonly before?: (attempt: number, className: string) => Promise<void>;
   }) {
     this.#play = options.play;
     this.#address = options.address;
     this.#before = options.before ?? (async () => undefined);
   }
 
-  async start(input: { readonly url: string; readonly ticket: string }) {
+  async start(input: Parameters<VoiceFrontHostPort["start"]>[0]) {
     this.tickets.push(input.ticket);
-    await this.#before(this.tickets.length);
+    await this.#before(this.tickets.length, input.className);
     const url = new URL(input.url);
     const socket = new WebSocket(`${this.#address()}${url.pathname}`, {
       headers: { host: url.host, authorization: `Bearer ${input.ticket}` },
     });
     this.#sockets.add(socket);
-    socket.once("open", () =>
-      socket.send(JSON.stringify({ type: "machine", ...RECORDED_MACHINE })),
-    );
+    socket.once("open", () => {
+      this.dialedBack += 1;
+      socket.send(JSON.stringify({ type: "machine", ...RECORDED_MACHINE }));
+    });
     socket.on("message", (data, binary) => {
       if (binary) {
         this.micBytes += (data as Buffer).byteLength;
@@ -79,8 +82,10 @@ export class RecordedVoiceFrontHost implements VoiceFrontHostPort {
       }
       const message = JSON.parse(data.toString()) as Record<string, unknown>;
       this.toFront.push(message);
-      if (message["type"] === "session.start") this.#speak(socket);
-      else if (message["type"] === "input.text" && message["role"] === "tool")
+      if (message["type"] === "session.start") {
+        this.talkedThrough.push(input.className);
+        this.#speak(socket);
+      } else if (message["type"] === "input.text" && message["role"] === "tool")
         this.#readAloud(socket, message);
     });
     const over = new Promise<void>((resolve) => socket.once("close", () => resolve()));

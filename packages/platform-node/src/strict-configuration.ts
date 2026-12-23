@@ -662,7 +662,14 @@ function parseVoiceCallConfiguration(value: unknown): VoiceCallConfiguration {
     field,
   );
   const host = record(input["host"], `${field}.host`);
-  rejectUnknown(host, ["app", "className", "method", "secretRef", "copies"], `${field}.host`);
+  rejectUnknown(
+    host,
+    ["app", "classNames", "preferFirstSeconds", "method", "secretRef"],
+    `${field}.host`,
+  );
+  const classNames = stringArray(host["classNames"], `${field}.host.classNames`);
+  if (classNames.length === 0)
+    throw invalid(`${field}.host.classNames`, "must name at least one graphics card");
   const session = record(input["session"], `${field}.session`);
   rejectUnknown(session, ["voice", "promptLanguage", "decode"], `${field}.session`);
   const promptLanguage = session["promptLanguage"];
@@ -677,10 +684,15 @@ function parseVoiceCallConfiguration(value: unknown): VoiceCallConfiguration {
   return Object.freeze({
     host: Object.freeze({
       app: safeReference(host["app"], `${field}.host.app`),
-      className: safeReference(host["className"], `${field}.host.className`),
+      classNames,
+      preferFirstSeconds: integer(
+        host["preferFirstSeconds"],
+        `${field}.host.preferFirstSeconds`,
+        0,
+        60,
+      ),
       method: safeReference(host["method"], `${field}.host.method`),
       secretRef: safeReference(host["secretRef"], `${field}.host.secretRef`),
-      copies: integer(host["copies"], `${field}.host.copies`, 1, 4),
     }),
     session: Object.freeze({
       voice: safeReference(session["voice"], `${field}.session.voice`),

@@ -16,6 +16,7 @@ import modal.experimental
 HERE = Path(__file__).resolve().parent
 FRONT = json.loads((HERE / "front.json").read_text(encoding="utf-8"))
 MACHINE = FRONT["machine"]
+PLACES = {place["className"]: place for place in MACHINE["places"]}
 SERVER = FRONT["server"]
 SOURCE = "/opt/amphionlive"
 SERVING = f"{SOURCE}/model_serving"
@@ -154,20 +155,7 @@ def rehearse():
     return {"warmWordsSeconds": round(len(words) / MIC_RATE, 1), "config": server_config()}
 
 
-@app.cls(
-    gpu=MACHINE["gpu"],
-    cpu=MACHINE["cpu"],
-    memory=MACHINE["memoryMiB"],
-    region=MACHINE["region"],
-    volumes={WEIGHTS: weights},
-    max_containers=MACHINE["copies"],
-    scaledown_window=MACHINE["scaledownSeconds"],
-    startup_timeout=MACHINE["startupSeconds"],
-    timeout=MACHINE["callSeconds"],
-    enable_memory_snapshot=True,
-    experimental_options={"enable_gpu_snapshot": True},
-)
-class VoiceFront:
+class Front:
     @modal.enter(snap=True)
     def load(self):
         self.failure = None
@@ -279,7 +267,7 @@ class VoiceFront:
             "gpu": MACHINE["gpu"],
             "cpu": MACHINE["cpu"],
             "memoryMiB": MACHINE["memoryMiB"],
-            "regionMultiplier": MACHINE["regionMultiplier"],
+            "regionMultiplier": PLACES[type(self).__name__]["regionMultiplier"],
             "idleSeconds": MACHINE["scaledownSeconds"],
         }
         asyncio.run(carry_call(url, ticket, f"ws://{ADDRESS}", machine, MACHINE["readySeconds"]))
@@ -313,3 +301,32 @@ class VoiceFront:
     @modal.exit()
     def stop(self):
         self.server.terminate()
+
+
+def rented(front):
+    place = PLACES[front.__name__]
+    if "near" in place:
+        front = modal.experimental.localized(**place["near"])(front)
+    return app.cls(
+        gpu=MACHINE["gpu"],
+        cpu=MACHINE["cpu"],
+        memory=MACHINE["memoryMiB"],
+        region=place.get("region"),
+        volumes={WEIGHTS: weights},
+        max_containers=1,
+        scaledown_window=MACHINE["scaledownSeconds"],
+        startup_timeout=MACHINE["startupSeconds"],
+        timeout=MACHINE["callSeconds"],
+        enable_memory_snapshot=True,
+        experimental_options={"enable_gpu_snapshot": True},
+    )(front)
+
+
+@rented
+class VoiceFront(Front):
+    pass
+
+
+@rented
+class VoiceFrontFar(Front):
+    pass

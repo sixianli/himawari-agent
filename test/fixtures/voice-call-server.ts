@@ -98,8 +98,9 @@ async function* noRunNews(
 export async function voiceCallServer(
   options: {
     readonly play?: RecordedVoiceCall;
-    readonly before?: (attempt: number) => Promise<void>;
-    readonly copies?: number;
+    readonly before?: (attempt: number, className: string) => Promise<void>;
+    readonly classNames?: readonly string[];
+    readonly preferFirstSeconds?: number;
     readonly handOver?: (said: string) => boolean;
     readonly frontWaitSeconds?: number;
     readonly port?: number;
@@ -136,10 +137,10 @@ export async function voiceCallServer(
           voiceCall: {
             host: {
               app: "himawari-voice-front",
-              className: "VoiceFront",
+              classNames: options.classNames ?? ["VoiceFront"],
+              preferFirstSeconds: options.preferFirstSeconds ?? 0,
               method: "serve",
               secretRef: "voice-front",
-              copies: options.copies ?? 1,
             },
             session: { voice: "serena", promptLanguage: "zh", decode: { force_yield_after: 0.8 } },
             judge: { timeoutMs: 5000 },

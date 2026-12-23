@@ -33,6 +33,11 @@ on:
         required: false
         type: string
         default: ""
+      place:
+        description: 只用 front.json 里的哪一种显卡（留空：connect 两种一起开，talk、tune 用第一种）
+        required: false
+        type: string
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -113,9 +118,10 @@ jobs:
           TRIALS: ${{ inputs.trials }}
           GAP_MINUTES: ${{ inputs.gap_minutes }}
           ONLY: ${{ inputs.only }}
+          PLACE: ${{ inputs.place }}
         run: |
           python measure.py "$WORK" --out "$OUT" --cache "$RUNNER_TEMP/speech" \
-            --gpu-minutes "$GPU_MINUTES" --trials "$TRIALS" --gap-minutes "$GAP_MINUTES" --only "$ONLY"
+            --gpu-minutes "$GPU_MINUTES" --trials "$TRIALS" --gap-minutes "$GAP_MINUTES" --only "$ONLY" --place "$PLACE"
       - name: 留下模型服务的日志
         if: ${{ always() && inputs.work != 'account' && inputs.work != 'pools' }}
         run: |

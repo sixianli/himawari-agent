@@ -66,7 +66,11 @@ export interface VoiceFrontStarted {
 }
 
 export interface VoiceFrontHostPort {
-  start(input: { readonly url: string; readonly ticket: string }): Promise<VoiceFrontStarted>;
+  start(input: {
+    readonly className: string;
+    readonly url: string;
+    readonly ticket: string;
+  }): Promise<VoiceFrontStarted>;
   spending(since: string): Promise<VoiceSpending>;
   hourlyMicros(machine: VoiceMachine): Promise<number>;
 }

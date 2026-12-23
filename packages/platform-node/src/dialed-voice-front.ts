@@ -20,7 +20,8 @@ export interface DialedVoiceFrontsOptions
   readonly lines: VoiceFrontLines;
   readonly url: string;
   readonly waitMs: number;
-  readonly copies: number;
+  readonly classNames: readonly string[];
+  readonly preferFirstMs: number;
   readonly redaction: () => (text: string) => string;
   readonly onMachine: (callId: string, machine: VoiceMachine) => void;
   readonly onFailure: (callId: string, error: unknown) => void;
@@ -51,14 +52,21 @@ export function readVoiceMachine(frame: string | Uint8Array): VoiceMachine | nul
   return { gpu: fields["gpu"], cpu, memoryMiB, regionMultiplier, idleSeconds };
 }
 
+interface ReadyFront {
+  readonly machine: VoiceMachine;
+  readonly link: AmphionVoiceFrontLink;
+}
+
 interface FrontStartEvents {
-  answered(start: FrontStart, machine: VoiceMachine, link: AmphionVoiceFrontLink): void;
+  ready(): void;
   received(frame: string | Uint8Array): void;
   disconnected(): void;
   failed(start: FrontStart, reason: VoiceFrontGoneReason, error: unknown): void;
 }
 
 interface FrontStart {
+  readonly ready: () => ReadyFront | null;
+  readonly talk: () => void;
   readonly forget: () => void;
   readonly started: Promise<VoiceFrontStarted>;
 }
@@ -71,7 +79,8 @@ export class DialedVoiceFronts implements VoiceFrontPort {
   }
 
   open(callId: string, handlers: VoiceFrontHandlers): VoiceFront {
-    const { waitMs, copies, session, words, pace, redaction, onMachine, onFailure } = this.#options;
+    const { waitMs, classNames, preferFirstMs, session, words, pace, redaction } = this.#options;
+    const { onMachine, onFailure } = this.#options;
     const front = new AmphionVoiceFront({
       session,
       words,
@@ -88,6 +97,7 @@ export class DialedVoiceFronts implements VoiceFrontPort {
     };
     const settle = () => {
       clearTimeout(deadline);
+      clearTimeout(preferring);
       for (const start of [...waiting]) letGo(start);
     };
     const deadline = setTimeout(() => {
@@ -95,25 +105,39 @@ export class DialedVoiceFronts implements VoiceFrontPort {
       onFailure(callId, new Error("VOICE_FRONT_WAIT_OVER"));
       handlers.onGone("unreachable");
     }, waitMs);
+    let anyWillDo = false;
+    const takeOne = () => {
+      const [preferred] = waiting;
+      const start = anyWillDo ? [...waiting].find(({ ready }) => ready()) : preferred;
+      const ready = start?.ready();
+      if (!start || !ready) return;
+      waiting.delete(start);
+      settle();
+      start.talk();
+      onMachine(callId, ready.machine);
+      front.connected(ready.link);
+    };
+    const preferring = setTimeout(() => {
+      anyWillDo = true;
+      takeOne();
+    }, preferFirstMs);
     const events: FrontStartEvents = {
-      answered: (start, machine, link) => {
-        waiting.delete(start);
-        settle();
-        onMachine(callId, machine);
-        front.connected(link);
-      },
+      ready: takeOne,
       received: (frame) => front.received(frame),
       disconnected: () => front.disconnected(),
       failed: (start, reason, error) => {
         if (!waiting.has(start)) return;
         letGo(start);
         onFailure(callId, error);
-        if (waiting.size > 0) return;
+        if (waiting.size > 0) {
+          takeOne();
+          return;
+        }
         settle();
         handlers.onGone(reason);
       },
     };
-    for (let copy = 0; copy < copies; copy += 1) waiting.add(this.#start(events));
+    for (const className of classNames) waiting.add(this.#start(className, events));
     return {
       hear: (sound) => front.hear(sound),
       alreadyAsked: (text) => front.alreadyAsked(text),
@@ -127,9 +151,10 @@ export class DialedVoiceFronts implements VoiceFrontPort {
     };
   }
 
-  #start(events: FrontStartEvents): FrontStart {
+  #start(className: string, events: FrontStartEvents): FrontStart {
     const { host, lines, url } = this.#options;
     let link: AmphionVoiceFrontLink | null = null;
+    let ready: ReadyFront | null = null;
     let state: "waiting" | "talking" | "over" = "waiting";
     const fail = (reason: VoiceFrontGoneReason, error: unknown) => {
       if (state === "waiting") events.failed(start, reason, error);
@@ -141,14 +166,14 @@ export class DialedVoiceFronts implements VoiceFrontPort {
       },
       received: (frame) => {
         if (state === "talking") events.received(frame);
-        if (state !== "waiting") return;
+        if (state !== "waiting" || ready) return;
         const machine = readVoiceMachine(frame);
         if (!machine || !link) {
           fail("failed", new Error("VOICE_FRONT_MACHINE_INVALID"));
           return;
         }
-        state = "talking";
-        events.answered(start, machine, link);
+        ready = { machine, link };
+        events.ready();
       },
       disconnected: () => {
         if (state === "talking") events.disconnected();
@@ -156,12 +181,16 @@ export class DialedVoiceFronts implements VoiceFrontPort {
       },
     });
     const start: FrontStart = {
+      ready: () => ready,
+      talk: () => {
+        state = "talking";
+      },
       forget: () => {
         state = "over";
         expected.forget();
         link?.close();
       },
-      started: host.start({ url, ticket: expected.ticket }),
+      started: host.start({ className, url, ticket: expected.ticket }),
     };
     start.started
       .then(({ over }) =>

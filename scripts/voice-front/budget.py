@@ -7,11 +7,12 @@ def hourly_usd(rates, machine):
         + Decimal(rates["cpu_hour_cost"]) * machine["cpu"]
         + Decimal(rates["mem_gib_hour_cost"]) * machine["memoryMiB"] / 1024
     )
-    return whole_machine * Decimal(str(machine["regionMultiplier"]))
+    dearest = max(Decimal(str(place["regionMultiplier"])) for place in machine["places"])
+    return whole_machine * dearest
 
 
 def most_it_can_cost(rates, machine, gpu_minutes):
-    idle_minutes = Decimal(machine["scaledownSeconds"]) / 60 * machine["copies"]
+    idle_minutes = Decimal(machine["scaledownSeconds"]) / 60 * len(machine["places"])
     minutes = Decimal(str(gpu_minutes)) + idle_minutes
     return hourly_usd(rates, machine) * minutes / 60
 

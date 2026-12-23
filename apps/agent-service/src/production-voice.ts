@@ -112,7 +112,6 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
     options.host ??
     new ModalVoiceHost({
       app: voice.host.app,
-      className: voice.host.className,
       method: voice.host.method,
       credential: secret(voice.host.secretRef),
     });
@@ -137,7 +136,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
     threads,
     host,
     creditMicros: voice.monthlyCreditMicros,
-    copies: voice.host.copies,
+    copies: voice.host.classNames.length,
     creditCheckMs: CREDIT_CHECK_MS,
     pace: { ...CALL_PACE, quietMs: voice.quietSeconds * 1000 },
     clock,
@@ -150,7 +149,8 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
         lines,
         url: `wss://${new URL(configuration.publicOrigin).host}${VOICE_FRONT_SOCKET_PATH}`,
         waitMs: voice.frontWaitSeconds * 1000,
-        copies: voice.host.copies,
+        classNames: voice.host.classNames,
+        preferFirstMs: voice.host.preferFirstSeconds * 1000,
         session: {
           ...voice.session,
           guidelines: [VOICE_FRONT_NAME, VOICE_FRONT_HANDS_OVER, VOICE_FRONT_NEVER_CLAIMS].map(

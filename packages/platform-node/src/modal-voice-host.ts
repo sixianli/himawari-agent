@@ -12,7 +12,6 @@ const MODAL_TIMEOUT_MS = 20_000;
 
 export interface ModalVoiceHostOptions {
   readonly app: string;
-  readonly className: string;
   readonly method: string;
   readonly environment?: string;
   readonly credential: () => Promise<string>;
@@ -63,10 +62,14 @@ export class ModalVoiceHost implements VoiceFrontHostPort {
     this.#options = options;
   }
 
-  async start(input: { readonly url: string; readonly ticket: string }) {
-    const { app, className, method, environment } = this.#options;
+  async start(input: Parameters<VoiceFrontHostPort["start"]>[0]) {
+    const { app, method, environment } = this.#options;
     const client = await this.#connected();
-    const front = await client.cls.fromName(app, className, environment ? { environment } : {});
+    const front = await client.cls.fromName(
+      app,
+      input.className,
+      environment ? { environment } : {},
+    );
     const instance = await front.instance();
     return started(await instance.method(method).spawn([input.url, input.ticket]));
   }

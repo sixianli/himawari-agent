@@ -166,22 +166,31 @@ class FirstMachineToOpen(unittest.TestCase):
     def machine(self, seconds, made_at=0):
         return {"seconds": seconds, "snapshot": {"takenAt": made_at}}
 
-    def test_a_trial_takes_as_long_as_its_quickest_machine(self):
-        slow_and_quick = [self.machine(27.0), self.machine(9.0)]
-        trial = measure.one_trial(100, slow_and_quick)
-        self.assertEqual((trial["seconds"], trial["madeSnapshot"]), (9.0, False))
+    def trial(self, *machines):
+        return measure.one_trial(100, list(machines), 12)
+
+    def test_a_near_machine_that_opens_in_time_is_used_even_when_the_far_one_was_first(self):
+        trial = self.trial(self.machine(11.0), self.machine(9.0))
+        self.assertEqual((trial["seconds"], trial["talkedThrough"]), (11.0, 0))
         report = gates.score_connect([trial], LIMITS["connect"])
-        self.assertEqual(report["eachMachineAlone"], [9.0, 27.0])
+        self.assertEqual(report["eachMachineAlone"], [9.0, 11.0])
+
+    def test_a_far_machine_that_is_ready_waits_for_the_near_one_only_so_long(self):
+        trial = self.trial(self.machine(27.0), self.machine(9.0))
+        self.assertEqual((trial["seconds"], trial["talkedThrough"]), (12, 1))
+        late = self.trial(self.machine(27.0), self.machine(15.0))
+        self.assertEqual((late["seconds"], late["talkedThrough"]), (15.0, 1))
 
     def test_one_machine_failing_does_not_fail_the_call_but_both_do(self):
         broken = {"error": "x"}
-        self.assertEqual(measure.one_trial(100, [broken, self.machine(9.0)])["seconds"], 9.0)
-        self.assertIn("error", measure.one_trial(100, [broken, {}]))
+        self.assertEqual(self.trial(broken, self.machine(15.0))["seconds"], 15.0)
+        self.assertEqual(self.trial(self.machine(15.0), broken)["seconds"], 15.0)
+        self.assertIn("error", self.trial(broken, {}))
 
-    def test_only_the_quickest_machine_decides_whether_a_snapshot_was_made(self):
+    def test_only_the_machine_that_carries_the_call_decides_whether_a_snapshot_was_made(self):
         restored, made = self.machine(9.0, made_at=50), self.machine(500.0, made_at=150)
-        self.assertFalse(measure.one_trial(100, [made, restored])["madeSnapshot"])
-        self.assertTrue(measure.one_trial(100, [made, {"error": "x"}])["madeSnapshot"])
+        self.assertFalse(self.trial(made, restored)["madeSnapshot"])
+        self.assertTrue(self.trial(made, {"error": "x"})["madeSnapshot"])
 
     def test_the_second_machine_is_waited_for_only_a_while_after_the_first(self):
         opened = queue.Queue()
@@ -192,6 +201,26 @@ class FirstMachineToOpen(unittest.TestCase):
         machines = measure.hear_each_open(opened, [None] * 3, time.monotonic(), 60, 0.5)
         self.assertLess(machines[1]["seconds"], machines[0]["seconds"])
         self.assertEqual(machines[2], {})
+
+
+class PlacesToRent(unittest.TestCase):
+    places = plan.load("front.json")["machine"]["places"]
+
+    def test_every_place_the_server_may_ask_for_is_one_modal_rents_out(self):
+        import front_app
+        import modal
+
+        for place in self.places:
+            self.assertIsInstance(getattr(front_app, place["className"]), modal.Cls)
+
+    def test_only_the_first_place_is_near_and_the_other_may_go_far(self):
+        near, far = self.places
+        self.assertEqual((near.get("region"), "near" in near), ("ap", False))
+        self.assertEqual((far.get("region"), far["near"]["target_location"]), (None, "tokyo"))
+
+    def test_a_place_nobody_rents_out_is_refused(self):
+        with self.assertRaisesRegex(SystemExit, "VoiceFrontFar"):
+            measure.deployed("Elsewhere")
 
 
 class WaitingForAMachine(unittest.TestCase):
@@ -277,10 +306,15 @@ class Budget(unittest.TestCase):
 
     def test_the_whole_machine_is_priced_with_the_region(self):
         self.assertAlmostEqual(float(budget.hourly_usd(self.rates, self.machine)), 2.8, places=2)
+        far = {**self.machine, "places": [{"regionMultiplier": 1}, {"regionMultiplier": 2}]}
+        self.assertAlmostEqual(
+            float(budget.hourly_usd(self.rates, far)),
+            float(budget.hourly_usd(self.rates, self.machine)) / 1.15 * 2,
+        )
 
     def test_the_idle_tail_is_part_of_what_a_run_can_cost(self):
         hour = budget.hourly_usd(self.rates, self.machine)
-        idle = self.machine["copies"] * self.machine["scaledownSeconds"] / 60
+        idle = len(self.machine["places"]) * self.machine["scaledownSeconds"] / 60
         planned = budget.most_it_can_cost(self.rates, self.machine, 60 - idle)
         self.assertAlmostEqual(float(planned), float(hour))
         self.assertGreater(idle, 0)

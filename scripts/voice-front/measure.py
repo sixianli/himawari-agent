@@ -48,10 +48,15 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
 
 
-def deployed():
+def deployed(only=""):
     import modal
 
-    return modal.Cls.from_name(plan.load("front.json")["app"], "VoiceFront")()
+    front = plan.load("front.json")
+    names = [place["className"] for place in front["machine"]["places"]]
+    if only and only not in names:
+        raise SystemExit(f"没有 {only} 这种显卡，只有 {names}")
+    wanted = [only] if only else names
+    return [modal.Cls.from_name(front["app"], name)() for name in wanted]
 
 
 def spending(options):
@@ -138,23 +143,32 @@ def hear_each_open(opened, calls, began, patience, after_the_first):
     return machines
 
 
-def one_trial(asked_at, machines):
-    opened = [machine for machine in machines if "seconds" in machine]
+def one_trial(asked_at, machines, prefer_first):
+    starts = [
+        (machine["seconds"] if number == 0 else max(machine["seconds"], prefer_first), number)
+        for number, machine in enumerate(machines)
+        if "seconds" in machine
+    ]
     trial = {"askedAt": asked_at, "machines": machines}
-    if not opened:
+    if not starts:
         return {**trial, "error": "没接通"}
-    first = min(opened, key=lambda machine: machine["seconds"])
-    made_snapshot = first["snapshot"]["takenAt"] > asked_at
-    return {**trial, "seconds": first["seconds"], "madeSnapshot": made_snapshot}
+    seconds, number = min(starts)
+    made_snapshot = machines[number]["snapshot"]["takenAt"] > asked_at
+    return {
+        **trial,
+        "seconds": seconds,
+        "talkedThrough": number,
+        "madeSnapshot": made_snapshot,
+    }
 
 
-def connect_once(front, copies, patience, after_the_first):
+def connect_once(fronts, prefer_first, patience, after_the_first):
     import modal
 
     with modal.Queue.ephemeral() as opened:
         asked_at = time.time()
         began = time.monotonic()
-        calls = [front.connect.spawn(opened, number) for number in range(copies)]
+        calls = [front.connect.spawn(opened, number) for number, front in enumerate(fronts)]
         try:
             machines = hear_each_open(opened, calls, began, patience, after_the_first)
             for call, machine in zip(calls, machines, strict=True):
@@ -166,7 +180,7 @@ def connect_once(front, copies, patience, after_the_first):
             for call in calls:
                 call.cancel(terminate_containers=True)
             raise
-    return one_trial(asked_at, machines)
+    return one_trial(asked_at, machines, prefer_first)
 
 
 def let_go(front):
@@ -175,27 +189,36 @@ def let_go(front):
 
 
 def connect(options):
-    front = deployed()
+    fronts = deployed(options.place)
     machine = plan.load("front.json")["machine"]
-    copies = machine["copies"]
     after_the_first = plan.load("gates.json")["connect"]["withinSeconds"]
     path = options.out / "connect.json"
     trials = read(path) or []
     meter = Meter(options.gpu_minutes)
-    facts = meter.ask(front.describe)
-    let_go(front)
-    save(options.out / "front.json", facts)
-    print(json.dumps(facts, ensure_ascii=False), flush=True)
+    for number, front in enumerate(fronts):
+        facts = meter.ask(front.describe)
+        let_go(front)
+        save(options.out / ("front.json" if number == 0 else f"front-{number}.json"), facts)
+        print(json.dumps(facts, ensure_ascii=False), flush=True)
     for index in range(options.trials):
         if index:
             time.sleep(options.gap_minutes * 60)
-        wait_until_off(front.connect)
-        patience = min(machine["startupSeconds"], max(meter.left / copies, 1))
-        trial = meter.run(connect_once, front, copies, patience, after_the_first, machines=copies)
+        for front in fronts:
+            wait_until_off(front.connect)
+        patience = min(machine["startupSeconds"], max(meter.left / len(fronts), 1))
+        trial = meter.run(
+            connect_once,
+            fronts,
+            machine["preferFirstSeconds"],
+            patience,
+            after_the_first,
+            machines=len(fronts),
+        )
         trials.append(trial)
         save(path, trials)
         print(json.dumps(trial, ensure_ascii=False), flush=True)
-    wait_until_off(front.connect)
+    for front in fronts:
+        wait_until_off(front.connect)
 
 
 SECONDS_BILLED_PER_ASK = 10
@@ -268,7 +291,7 @@ def ring(options, calls, folder):
     calls = plan.with_speech_keys(calls)
     needed = plan.speech_needed(calls)
     speech = synthesize(needed, options.cache, cases["tuning"]["pauseSeconds"])
-    front = deployed()
+    front, *_ = deployed(options.place)
     meter = Meter(options.gpu_minutes)
     save(options.out / "front.json", meter.ask(front.describe))
     for call in calls:
@@ -367,6 +390,7 @@ def main():
     parser.add_argument("--trials", type=int, default=1)
     parser.add_argument("--gap-minutes", type=float, default=0)
     parser.add_argument("--only", default="")
+    parser.add_argument("--place", default="")
     options = parser.parse_args()
     globals()[options.work](options)
 

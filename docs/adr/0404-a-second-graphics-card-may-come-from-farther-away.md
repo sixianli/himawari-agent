@@ -1,8 +1,12 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
-implementation: not_started
+decision_status: accepted
+approved_version: "8719fe2ccd6d"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrXPzRC72tgiyhPYPExj3NtN"
+approved_at: "2026-12-23T14:14:51Z"
+approved_choice: "改，下午再量一次"
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0393-voice-app-work-starts-now-and-the-five-gates-guard-testflight.md"
@@ -58,6 +62,18 @@ verified_at: "7b00f4c11"
 4. **自己仍付 0 美元。** 补量的上限从 3 美元加到 7 美元，只用 Modal 每月送的 30 美元。中文题再用 Claude 套餐送的额度，最多 0.6 美元。
 5. **还不过就停。** 带着新数据再来问，不自己换线、不自己加钱。
 
+<a id="implementation"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `scripts/voice-front/front.json` 列着亚洲和远处两种显卡，`scripts/voice-front/front_app.py` 各租一台；`scripts/voice-front/test_voice_front.py`「test_only_the_first_place_is_near_and_the_other_may_go_far」 |  |
+| 2 | 已做 | `test/integration/device-voice-call.test.ts`「[ADR-0404] a near graphics card and a far one」五条：先等亚洲、到时用远处、亚洲开不了就不等、远处先走了还能用亚洲、挂断时两台都关 |  |
+| 3 | 没做 | 12-24 15:00～19:00 量，由语音线程做 | 2027-01-06 |
+| 4 | 没做 | 量完记下实际用了多少，由语音线程做 | 2027-01-06 |
+| 5 | 没做 | 看第 3 条的结果，由语音线程做 | 2027-01-06 |
+
 <a id="options"></a>
 
 ## 放弃的做法
@@ -73,4 +89,5 @@ verified_at: "7b00f4c11"
 
 - 亚洲缺显卡时，那一通的声音会经过美国或欧洲的机器，接话慢约 0.16 秒。声音只经过、不保存，和现在一样。
 - 每通多花的钱很少：两台本来就都开，只多了等亚洲那台的几秒。
+- 没用上的那台如果还在开机，不掐断：让它开完，5 秒里没人要就自己走，约多花 0.01 美元。Modal 说它会不定期重存快照（“Modal recaptures Memory Snapshots to keep up with the platform's latest runtime and security changes.”，同前提 4 的页面），重存要约 10 分钟；每次都掐断的话就永远存不完，以后一直接不通。已经开好、等着的那台照旧马上关。
 - 要存快照的机器种类变多，改一次语音前台的代码，重新存快照要用掉更多送的额度。

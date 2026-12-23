@@ -527,10 +527,10 @@ export interface SpeechConfiguration {
 export interface VoiceCallConfiguration {
   readonly host: {
     readonly app: string;
-    readonly className: string;
+    readonly classNames: readonly string[];
+    readonly preferFirstSeconds: number;
     readonly method: string;
     readonly secretRef: string;
-    readonly copies: number;
   };
   readonly session: {
     readonly voice: string;

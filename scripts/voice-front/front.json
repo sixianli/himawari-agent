@@ -21,7 +21,6 @@
     }
   },
   "host": {
-    "className": "VoiceFront",
     "method": "serve",
     "secret": { "ref": "voice-front-host", "version": "v1" }
   },
@@ -30,9 +29,15 @@
     "gpu": "L40S",
     "cpu": 4,
     "memoryMiB": 32768,
-    "region": "ap",
-    "regionMultiplier": 1.15,
-    "copies": 2,
+    "places": [
+      { "className": "VoiceFront", "region": "ap", "regionMultiplier": 1.15 },
+      {
+        "className": "VoiceFrontFar",
+        "near": { "target_location": "tokyo", "preferred_distance": "long" },
+        "regionMultiplier": 1.1
+      }
+    ],
+    "preferFirstSeconds": 12,
     "scaledownSeconds": 120,
     "startupSeconds": 1800,
     "readySeconds": 120,

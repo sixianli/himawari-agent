@@ -448,10 +448,10 @@ describe("strict product configuration", () => {
     const voiceCall = {
       host: {
         app: "himawari-voice-front",
-        className: "VoiceFront",
+        classNames: ["VoiceFront", "VoiceFrontFar"],
+        preferFirstSeconds: 12,
         method: "serve",
         secretRef: "voice-front",
-        copies: 2,
       },
       session: { voice: "serena", promptLanguage: "zh", decode: { force_yield_after: 0.8 } },
       judge: { timeoutMs: 5000 },
@@ -499,7 +499,14 @@ describe("strict product configuration", () => {
         name: "a decoding value that is not a number",
         change: { session: { ...voiceCall.session, decode: { force_yield_after: "0.8" } } },
       },
-      { name: "no graphics card to start", change: { host: { ...voiceCall.host, copies: 0 } } },
+      {
+        name: "no graphics card to start",
+        change: { host: { ...voiceCall.host, classNames: [] } },
+      },
+      {
+        name: "the same graphics card twice",
+        change: { host: { ...voiceCall.host, classNames: ["VoiceFront", "VoiceFront"] } },
+      },
       { name: "no monthly credit", change: { monthlyCreditMicros: 0 } },
       { name: "a second judge model", change: { judge: { timeoutMs: 5000, model: "other" } } },
     ])("refuses $name", ({ change }) => {
