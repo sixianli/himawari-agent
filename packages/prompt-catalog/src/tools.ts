@@ -1288,3 +1288,12 @@ export const TOOL_GUIDELINE_THE_WEB = fixedPrompt({
   output: "free-text",
   text: "上网：查信息先用 web_search；要读某个网页的全文用 web_fetch；要点按钮、登录或填表的网页才用 browser；用户连接的应用（例如邮箱、日历）里的事用 app_action。",
 });
+
+export const TOOL_ACTION_REASON = fixedPrompt({
+  id: "tools.action-reason",
+  purpose: "会记进“做过的事”的写操作工具共有的可选参数 why 的说明：一句写给用户看的理由",
+  usedBy: ["apps/agent-service/src/action-reason.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "可选。用一句话告诉用户你为什么做这件事，会原样显示在用户的“做过的事”里，用户看到它就能明白这件事的来由。写给用户看，用用户的语言，不写工具名和编号；用户刚在对话里明说要你做的，可以不填。",
+});
