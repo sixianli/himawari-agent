@@ -1,7 +1,9 @@
 import { createServer, type Server, type Socket } from "node:net";
 import {
+  type DoorRequest,
   type DraftChangeRequest,
   type DraftChangeResult,
+  type DraftNewsRequest,
   type DraftRequest,
   type EncodedExecResult,
   type ExecRequest,
@@ -15,7 +17,9 @@ import {
 import type { ProjectLine } from "./project-line.ts";
 import {
   USER_COMPUTER_REQUEST_BYTES,
+  type UserComputerDoors,
   type UserComputerDraftInput,
+  type UserComputerDraftNewsInput,
   type UserComputerDraftPathInput,
   type UserComputerDraftSettleResult,
   type UserComputerDrafts,
@@ -44,7 +48,12 @@ async function answer(
 > {
   if (!input || typeof input !== "object") throw new UserComputerError("COMPUTER_REQUEST_INVALID");
   const request = input as Partial<
-    ExecRequest | SeedRequest | DraftRequest | DraftChangeRequest | ProjectRequest
+    | ExecRequest
+    | SeedRequest
+    | DraftRequest
+    | DraftNewsRequest
+    | DraftChangeRequest
+    | ProjectRequest
   >;
   if (!request.params || typeof request.params !== "object")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "params");
@@ -52,6 +61,8 @@ async function answer(
     return computers.settleDraft(request.params as UserComputerDraftInput);
   if (request.method === "close")
     return computers.closeDraft(request.params as UserComputerDraftInput);
+  if (request.method === "news")
+    return computers.readDraftNews(request.params as UserComputerDraftNewsInput);
   if (request.method === "apply")
     return computers.applyDraftChange(
       request.params as UserComputerDraftPathInput & { readonly hashLimitBytes: number },
@@ -116,11 +127,26 @@ async function watch(
   }
 }
 
+async function openDoor(
+  computers: Partial<UserComputerDoors>,
+  request: Partial<DoorRequest>,
+  socket: Socket,
+): Promise<void> {
+  const { params } = request;
+  if (!params || typeof params !== "object")
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "params");
+  if (!computers.door) throw new UserComputerError("COMPUTER_REQUEST_INVALID", "method");
+  await computers.door(params, socket);
+}
+
+const methodOf = (request: unknown) =>
+  request && typeof request === "object" ? (request as { method?: unknown }).method : undefined;
+
 export function serveUserComputers(
   computers: UserComputers &
     UserComputerWorkspaces &
     UserComputerDrafts &
-    Partial<UserComputerLiveViews & UserComputerProjects>,
+    Partial<UserComputerLiveViews & UserComputerProjects & UserComputerDoors>,
   socketPath: string,
 ): Promise<Server> {
   const server = createServer((socket) => {
@@ -131,12 +157,12 @@ export function serveUserComputers(
       let reply: Reply;
       try {
         const request: unknown = JSON.parse(await readLine(socket, USER_COMPUTER_REQUEST_BYTES));
-        if (
-          request &&
-          typeof request === "object" &&
-          (request as { method?: unknown }).method === "live"
-        ) {
+        if (methodOf(request) === "live") {
           await watch(computers, request as Partial<LiveRequest>, socket);
+          return;
+        }
+        if (methodOf(request) === "door") {
+          await openDoor(computers, request as Partial<DoorRequest>, socket);
           return;
         }
         const result = await answer(computers, request, disconnected.signal);

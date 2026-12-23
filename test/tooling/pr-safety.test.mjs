@@ -17,6 +17,7 @@ const SCRIPTS = [
   "scripts/check-pr-safety.mjs",
   "scripts/check-incident-gates.mjs",
   "scripts/check-incident-runs.mjs",
+  "scripts/github-reader.mjs",
   "scripts/pull-request-base.mjs",
 ];
 const identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"];

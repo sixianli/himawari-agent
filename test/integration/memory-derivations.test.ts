@@ -14,12 +14,8 @@ import {
   createOwnerId,
   createThreadId,
 } from "@himawari-agent/domain";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterEach, describe, expect, it } from "vitest";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -58,8 +54,7 @@ describe.each(["worker", "direct"] as const)("memory derivations through %s", (e
   async function fixture() {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-derivations-"));
     directories.push(stateRoot);
-    const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
     for (const [owner, agent] of [
       [OWNER_ID, AGENT_ID],
       [OTHER_OWNER_ID, OTHER_AGENT_ID],
