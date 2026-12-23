@@ -3209,6 +3209,11 @@ it("[I-261223-a0mi] the old release leaves by itself while the Mac's Chrome stay
     expect(events).not.toContain("pair.retire_timeout");
     expect(events).not.toContain("service.stop_step_stuck");
     expect(events).toContain("service.stopped");
+    expect(pair.events.find(({ event }) => event === "http.closed")).toMatchObject({
+      webSockets: 1,
+      chromeSockets: 1,
+      cut: 0,
+    });
     expect(await closed).toBe(1012);
   } finally {
     await service.stop();
