@@ -35,3 +35,13 @@ for appearance in light dark; do
 done
 [ "$missing" -eq 0 ] || exit 1
 echo "MAC_UI_REVIEW_DONE $out"
+mkdir -p "$out/windows"
+"$app" -HimawariMacWindows "$out/windows" -AppleLanguages "(zh-Hans)" -AppleLocale zh_CN &
+running=$!
+for shot in 1 2 3 4 5 6; do
+  sleep 10
+  screencapture -x "$out/windows/screen-$shot.png" || true
+done
+for _ in $(seq 1 120); do kill -0 "$running" 2>/dev/null || break; sleep 2; done
+kill "$running" 2>/dev/null || true
+echo "MAC_WINDOWS $(ls "$out/windows" | wc -l | tr -d ' ')"

@@ -25,6 +25,12 @@ public final class MacMainModel {
         self.app = app
     }
 
+    #if DEBUG
+    func useDemo(_ workspace: HerWorkspace) {
+        self.workspace = workspace
+    }
+    #endif
+
     var isSignedIn: Bool { app.phase == .active && app.chat != nil }
 
     var herDestinations: [HerSection] {
