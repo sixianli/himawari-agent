@@ -55,6 +55,28 @@ body { margin: 0 }
 <input id="papers" type="file" onchange="document.title = this.files[0].name + ':' + this.files[0].size">
 </body></html>`;
 
+const SLIDE_URL = "http://live-test.invalid/slide";
+const SLIDE_PAGE = `<!doctype html><html><head><title>slide</title><style>
+body { margin: 0 }
+#box { position: fixed; top: 100px; left: 0; width: 80px; height: 80px; background: #4e6ef2 }
+#go { position: fixed; top: 300px; left: 100px; width: 300px; height: 60px }
+</style></head><body>
+<div id="box"></div>
+<button id="go">slide</button>
+<script>
+document.getElementById("go").addEventListener("click", () => {
+  let left = 0;
+  const step = () => {
+    left += 10;
+    document.getElementById("box").style.left = left + "px";
+    if (left < 500) requestAnimationFrame(step);
+    else document.title = "slid";
+  };
+  step();
+});
+</script>
+</body></html>`;
+
 const LOOKS = 30;
 
 const browser = new LiveBrowser();
@@ -66,6 +88,7 @@ beforeAll(
     browser.start((request, response) => {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       if (request.url?.endsWith("/papers")) response.end(PAPERS_PAGE);
+      else if (request.url?.endsWith("/slide")) response.end(SLIDE_PAGE);
       else response.end(request.url?.endsWith("/drag") ? DRAG_PAGE : PAGE);
     }),
   CALL_MS,
@@ -293,6 +316,30 @@ describe("watching and taking over the browser", () => {
       live.send({ type: "control", mode: "view" });
       await live.next((message) => message.type === "control");
       expect(await titleBecomes("clicked")).toBe("clicked");
+      await live.close();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "ends on what the page looks like now when the page moved faster than the phone could take pictures",
+    async () => {
+      const opened = (await act({ action: "open", url: SLIDE_URL })) as { text?: string };
+      const ref = /\[(e\d+) button/u.exec(opened.text ?? "")?.[1] ?? "";
+      const live = browser.watch();
+      await live.next((message) => message.type === "ready");
+      const before = await live.frame();
+
+      expect(await act({ action: "click", ref })).toMatchObject({ ok: true });
+      expect(await titleBecomes("slid")).toBe("slid");
+      const shown = await live.picturesUntilStill();
+
+      const lookingNow = browser.watch();
+      const now = await lookingNow.frame();
+      expect(now.data).not.toBe(before.data);
+      expect(shown.at(-1)?.data === now.data).toBe(true);
+
+      await lookingNow.close();
       await live.close();
     },
     CALL_MS,
