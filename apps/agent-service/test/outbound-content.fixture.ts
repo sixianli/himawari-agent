@@ -17,7 +17,6 @@ export function outboundContentGate(
           options.answer?.(request) ?? { verdict: "clean", confidence: 1000 },
       },
       minConfidence: 900,
-      timeoutMs: 1_000,
     },
     context: async () => options.context ?? { ownerWords: [], task: null },
     readLocale: async () => "zh-CN",

@@ -133,7 +133,7 @@ export interface PiModelTransportObservation {
   readonly costMicros: number;
 }
 
-function thinkingOff(api: string): Record<string, unknown> {
+export function thinkingOff(api: string): Record<string, unknown> {
   if (api === "anthropic-messages") return { thinkingEnabled: false };
   return {
     onPayload: (payload: unknown) => ({
