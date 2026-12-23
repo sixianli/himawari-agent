@@ -1,4 +1,11 @@
-import { onElement, snapshotScript, textWindow } from "./browser-page-scripts.mjs";
+import {
+  describedIn,
+  focusedRef,
+  offsetAround,
+  onElement,
+  snapshotScript,
+  textWindow,
+} from "./browser-page-scripts.mjs";
 
 const HOST = "win.siyi.himawari.chrome";
 const PROTOCOL = "himawari.chrome.v1";
@@ -311,9 +318,22 @@ async function inFrame(frameId, func, args) {
   return answer?.result;
 }
 
+async function focusedIn(frames) {
+  for (const [prefix, frameId] of frames) {
+    const { ref, inFrame: deeper } = (await inFrame(frameId, focusedRef, [
+      { attribute: REF_ATTRIBUTE },
+    ]).catch(() => null)) ?? {
+      ref: null,
+    };
+    if (ref || (prefix === "" && !deeper)) return ref;
+  }
+  return null;
+}
+
 async function result(request, withText) {
   const tab = await chrome.tabs.get(session.tabId);
   let text = "";
+  let focused = null;
   if (withText) {
     const parts = [];
     const frames = new Map();
@@ -327,11 +347,23 @@ async function result(request, withText) {
     }
     session.frames = frames;
     text = parts.join("\n");
+    focused = await focusedIn(frames);
   }
+  const offset = request.around
+    ? offsetAround(text, request.around, request.maxTextChars)
+    : (request.offset ?? 0);
   return {
     ok: true,
     page: { url: tab.url ?? "", title: tab.title ?? "" },
-    ...(withText ? textWindow(text, request.offset ?? 0, request.maxTextChars) : {}),
+    ...(withText ? textWindow(text, offset, request.maxTextChars) : {}),
+    ...(focused ? { focused } : {}),
+    ...(request.describe
+      ? {
+          described: Object.fromEntries(
+            request.describe.map((ref) => [ref, describedIn(text, ref)]),
+          ),
+        }
+      : {}),
     blockedHosts: [...session.blocked].sort(),
   };
 }
@@ -347,7 +379,14 @@ function locate(ref) {
 
 async function ask(request, step, more = {}) {
   const answer = await inFrame(locate(request.ref), onElement, [
-    { attribute: REF_ATTRIBUTE, ref: request.ref, text: request.text, step, ...more },
+    {
+      attribute: REF_ATTRIBUTE,
+      ref: request.ref,
+      text: request.text,
+      checked: request.checked,
+      step,
+      ...more,
+    },
   ]);
   if (!answer || answer.missing) throw new BrowserError("BROWSER_REF_UNKNOWN", request.ref);
   if (answer.problem) throw new BrowserError("BROWSER_ACTION_FAILED", answer.problem);
@@ -424,6 +463,77 @@ function validate(request) {
     throw new BrowserError("BROWSER_INPUT_INVALID", "offset");
 }
 
+async function pressOn(request) {
+  const inMainFrame = locate(request.ref) === 0;
+  if ((await ask(request, "press")).pressed) return;
+  await ask(request, "inTheWay");
+  if (!inMainFrame) {
+    await ask(request, "click");
+    return;
+  }
+  const { x, y } = await ask(request, "point");
+  const at = { x, y, button: "left", clickCount: 1 };
+  await command("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+  await command("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
+  await command("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
+}
+
+async function writeIn(request) {
+  const { option, exact, before } = await ask(request, "field");
+  if (option !== undefined) {
+    await ask(request, "choose", { option });
+    return;
+  }
+  if (exact) {
+    await ask(request, "write");
+    return;
+  }
+  await ask(request, "focus");
+  if (request.text === "") await press("Backspace");
+  else await command("Input.insertText", { text: request.text });
+  let kept = await ask(request, "kept", { before });
+  if (kept.lost && !kept.covered) {
+    await ask(request, "focus");
+    for (const character of request.text) await pressCharacter(character);
+    kept = await ask(request, "kept", { before });
+  }
+  if (kept.lost) throw new BrowserError("BROWSER_ACTION_FAILED", kept.lost);
+}
+
+async function problems(entries, work) {
+  const found = [];
+  for (const entry of entries) {
+    if (session.stopped) throw new BrowserError("BROWSER_OWNER_STOPPED");
+    try {
+      await work(entry);
+    } catch (error) {
+      found.push({ entry, problem: String(error?.detail ?? error?.code ?? error?.message) });
+    }
+  }
+  return found;
+}
+
+async function fill(request) {
+  const put = async (entry) => {
+    if (entry.checked === undefined) await writeIn(entry);
+    else if (!(await ask(entry, "tick")).done) await pressOn(entry);
+  };
+  const holds = async (entry) => {
+    const { lost } = await ask(entry, "holds");
+    if (lost) throw new BrowserError("BROWSER_ACTION_FAILED", lost);
+  };
+  await acting(() => problems(request.entries, put));
+  await afterAction(request.timeoutMs);
+  const missed = (await problems(request.entries, holds)).map(({ entry }) => entry);
+  if (missed.length === 0) return [];
+  const refused = await acting(() => problems(missed, put));
+  await afterAction(request.timeoutMs);
+  return (await problems(missed, holds)).map(({ entry, problem }) => ({
+    ref: entry.ref,
+    problem: refused.find((one) => one.entry === entry)?.problem ?? problem,
+  }));
+}
+
 async function act(request) {
   validate(request);
   if (request.action === "status") {
@@ -490,45 +600,25 @@ async function act(request) {
     return stepImage(request, await result(request, true));
   }
   if (request.action === "click") {
-    const inMainFrame = locate(request.ref) === 0;
-    await acting(async () => {
-      if ((await ask(request, "press")).pressed) return;
-      await ask(request, "inTheWay");
-      if (!inMainFrame) {
-        await ask(request, "click");
-        return;
-      }
-      const { x, y } = await ask(request, "point");
-      const at = { x, y, button: "left", clickCount: 1 };
-      await command("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
-      await command("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
-      await command("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
-    });
+    await acting(() => pressOn(request));
     await afterAction(request.timeoutMs);
     return stepImage(request, await result(request, true));
   }
   if (request.action === "type") {
     if (typeof request.text !== "string") throw new BrowserError("BROWSER_INPUT_INVALID", "text");
     await acting(async () => {
-      const { option, exact, before } = await ask(request, "field");
-      if (option !== undefined) await ask(request, "choose", { option });
-      else if (exact) await ask(request, "write");
-      else {
-        await ask(request, "focus");
-        if (request.text === "") await press("Backspace");
-        else await command("Input.insertText", { text: request.text });
-        let kept = await ask(request, "kept", { before });
-        if (kept.lost && !kept.covered) {
-          await ask(request, "focus");
-          for (const character of request.text) await pressCharacter(character);
-          kept = await ask(request, "kept", { before });
-        }
-        if (kept.lost) throw new BrowserError("BROWSER_ACTION_FAILED", kept.lost);
-      }
+      await writeIn(request);
       if (request.submit === true) await press("Enter");
     });
     await afterAction(request.timeoutMs);
     return stepImage(request, await result(request, true));
+  }
+  if (request.action === "fill") {
+    const unfilled = await fill(request);
+    return stepImage(request, {
+      ...(await result(request, true)),
+      ...(unfilled.length > 0 ? { unfilled } : {}),
+    });
   }
   throw new BrowserError("BROWSER_INPUT_INVALID", "action");
 }

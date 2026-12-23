@@ -254,7 +254,11 @@ import {
 import { ProductionModelRequestTexts } from "./production-model-request-texts.js";
 import { OWN_MAIL_NAME, ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import { ProductionOwnMailbox } from "./production-own-mailbox.js";
-import { productionOwnerIntentGate } from "./production-owner-intent.js";
+import {
+  productionOutboundContentGate,
+  productionOwnerIntentGate,
+  productionSubmissionCheck,
+} from "./production-owner-intent.js";
 import { ProductionOwnerRuleTools, ProductionOwnerRuleWriter } from "./production-owner-rules.js";
 import { ProductionOwnerSteering } from "./production-owner-steering.js";
 import { ProductionPayloadBrokerHandler } from "./production-payload-broker-handler.js";
@@ -315,6 +319,11 @@ import { productionToolActionRegistry } from "./production-tool-actions.js";
 import { toolCallSandboxPrewarm } from "./production-tool-call-prewarm.js";
 import { ProductionUnneededBoard } from "./production-unneeded-board.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
+import {
+  type CancelRun,
+  type ReplacedCard,
+  replaceWaitingCard,
+} from "./production-waiting-cards.js";
 import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
 import { createProductionWorkerParentBindingRegistry } from "./production-worker-parent-binding-registry.js";
 import { retiredMailAddresses } from "./retired-mail-addresses.js";
@@ -1919,6 +1928,18 @@ export async function startTenantRuntime(
       if (!modelComposition || !memoryComposition || !durableMemory || !protector || !worker)
         throw new Error("PUBLIC_RUNTIME_DEPENDENCY_MISSING");
       const activeAuthority = authorityLifecycle;
+      const stopRun: CancelRun = async (input) => {
+        if (!runs) throw new Error("RUN_COORDINATOR_UNAVAILABLE");
+        if (await runs.background?.cancel(input.runId)) return;
+        await runs.coordinator.cancel({
+          ownerId: configuration.ownerId,
+          agentId: configuration.agentId,
+          runId: input.runId,
+          authority: activeAuthority.authorityLease(),
+          command: input.command,
+          reasonCode: "OWNER_REQUESTED_STOP",
+        });
+      };
       const payloads = repository.payloadStore(configuration.ownerId, configuration.agentId);
       const artifacts = repository.runPayloadArtifactPort(
         configuration.ownerId,
@@ -2553,9 +2574,38 @@ export async function startTenantRuntime(
             now: () => clock.now(),
           })
         : undefined;
+      const readLocale = async () =>
+        (
+          await requireValue(repository)
+            .ownerPreferences()
+            .read({ ownerId: configuration.ownerId, agentId: configuration.agentId })
+        ).locale;
+      const submissionCheck = productionSubmissionCheck({
+        configuration,
+        secretSource: hostModelSources(configuration).provider,
+      });
+      const replaceBrowserCard = (replaced: ReplacedCard) =>
+        replaceWaitingCard(
+          {
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            approvals: requireValue(repository).authorizationStore(),
+            sources: requireValue(repository).runExecutionSource(
+              configuration.ownerId,
+              configuration.agentId,
+            ),
+            clock,
+            cancelRun: stopRun,
+          },
+          replaced,
+        );
       const browser = createConfiguredBrowserTools(configuration, {
+        replaceWaitingCard: replaceBrowserCard,
+        ...(submissionCheck ? { submissionCheck } : {}),
         ...(vault ? { vault: { scope: perceptionScope, service: vault } } : {}),
         ...(macChrome ? { macChrome } : {}),
+        onTrouble: (trouble) =>
+          writeServiceDiagnostic(errorOutput, { component: "agent-service", ...trouble }),
         now: () => Date.parse(clock.now()),
         timeZone: ownerTimeZone,
         acceptsImages: async (modelRef) => {
@@ -2563,12 +2613,7 @@ export async function startTenantRuntime(
           if (!models || modelRef.length === 0) return false;
           return (await models.resolve(modelRef)).model.input.includes("image");
         },
-        readLocale: async () =>
-          (
-            await requireValue(repository)
-              .ownerPreferences()
-              .read({ ownerId: configuration.ownerId, agentId: configuration.agentId })
-          ).locale,
+        readLocale,
       });
       const browserFiles =
         browser && computer?.placeFile && fileReadServices.fileChanges
@@ -2591,6 +2636,15 @@ export async function startTenantRuntime(
       const tools = new ProductionRuntimeTools({
         timeZone: ownerTimeZone,
         ...(browser ? { browser } : {}),
+        outboundContent: productionOutboundContentGate({
+          configuration,
+          secretSource: hostModelSources(configuration).provider,
+          source: runSources,
+          threads: repository.threadRepository(),
+          payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
+          protector: recallProtector,
+          readLocale,
+        }),
         ...(browserFiles ? { browserFiles } : {}),
         steering,
         memoryRecall,
@@ -4724,18 +4778,7 @@ export async function startTenantRuntime(
             component: "agent-service",
             ...warning,
           }),
-        cancelRun: async (input) => {
-          if (!runs) throw new Error("RUN_COORDINATOR_UNAVAILABLE");
-          if (await runs.background?.cancel(input.runId)) return;
-          await runs.coordinator.cancel({
-            ownerId: configuration.ownerId,
-            agentId: configuration.agentId,
-            runId: input.runId,
-            authority: activeAuthority.authorityLease(),
-            command: input.command,
-            reasonCode: "OWNER_REQUESTED_STOP",
-          });
-        },
+        cancelRun: stopRun,
         configuration,
         repository,
         authority: () => activeAuthority.authorityFence(),

@@ -43,6 +43,13 @@ struct EndToEndBackend: Sendable {
         let searchRequest: String
         let searchWord: String
         let searchDone: String
+        let bookRequest: String
+        let bookCard: String
+        let bookAlso: String
+        let booked: String
+        let notBooked: String
+        let submitBooking: String
+        let keepBooking: String
         let fillRequest: String
         let filled: String
         let notFilled: String

@@ -25,11 +25,11 @@ private final class OpenChannel: BrowserLiveChannel, @unchecked Sendable {
 
 @MainActor
 struct BrowserLiveAnswerTests {
-    private func driving(_ channel: OpenChannel) async throws -> (BrowserLiveModel, Task<Void, Never>) {
+    private func driving(_ channel: OpenChannel, runId: String? = nil, handBack: BrowserHandBack? = nil) async throws -> (BrowserLiveModel, Task<Void, Never>) {
         let model = BrowserLiveModel(
-            opening: BrowserLiveOpening(threadId: "thread", runId: nil, browser: .public, takeOver: true),
+            opening: BrowserLiveOpening(threadId: "thread", runId: runId, browser: .public, takeOver: true),
             connect: { _, _, _ in channel },
-            handBack: nil
+            handBack: handBack
         )
         let running = Task { await model.run(size: BrowserLiveSize(width: 390, height: 844, scale: 1, quality: 50)) }
         try await Task.sleep(for: .milliseconds(50))
@@ -75,6 +75,20 @@ struct BrowserLiveAnswerTests {
         await model.apply(.ask(menu), on: channel)
         await model.giveBack()
         #expect(model.ask == nil)
+    }
+
+    @Test func stoppingWhileDrivingLetsGoOfThePageWithoutHandingItBackToHimawari() async throws {
+        let channel = OpenChannel()
+        var handedBack = 0
+        let (model, running) = try await driving(channel, runId: "run", handBack: { _ in handedBack += 1 })
+        defer { running.cancel() }
+        await model.letGo()
+        #expect(model.mode == .view)
+        #expect(channel.sent.contains(.control(.view)))
+        #expect(handedBack == 0)
+        await model.apply(.control(mode: .takeover, secondsLeft: nil, reason: nil), on: channel)
+        await model.giveBack()
+        #expect(handedBack == 1)
     }
 
     @Test func filesGoInPartsThenTheAnswerAndTheOwnerIsToldWhenThePageDidNotTakeThem() async throws {

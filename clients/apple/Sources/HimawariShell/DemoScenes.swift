@@ -45,6 +45,7 @@ enum DemoScene: String, CaseIterable {
     case chatAttachmentsTen = "next-18-chat-attachments-10"
     case chatHeldFile = "next-19-chat-held-file"
     case chatFileNote = "next-20-chat-file-note"
+    case chatBookingCard = "next-20-chat-booking-card"
     case chatHandOverLive = "next-20-chat-hand-over-live"
     case chatHandOverStepMoves = "next-20-chat-hand-over-step-moves"
     case chatBrowserStarts = "next-20-chat-browser-starts"
@@ -188,6 +189,9 @@ enum DemoScene: String, CaseIterable {
     case listenCalling = "23-listen-4"
     case listenAsking = "23-listen-5"
     case listenStopped = "23-listen-6"
+    case browserOpening = "next-21-browser-opening"
+    case browserUnanswered = "next-21-browser-unanswered"
+    case browserRefused = "next-21-browser-refused"
     case handoverTyping = "19-senses-6-share-sheet"
     case handoverTooMany = "19-senses-6b-share-too-many"
     case handoverQueued = "19-senses-6c-share-queued"
@@ -201,6 +205,7 @@ enum DemoScene: String, CaseIterable {
     case motionShimmer = "motion-shimmer"
     case motionSheet = "motion-sheet"
     case motionScroll = "motion-scroll-under-glass"
+    case motionBrowserOpening = "motion-browser-opening"
 
     static let argument = "-HimawariDemoScene"
     static let demoHost = "himawari.example.com"
@@ -309,6 +314,8 @@ struct DemoSceneView: View {
             DemoHeldFileChat()
         case .chatFileNote:
             DemoFileNoteChat()
+        case .chatBookingCard:
+            DemoBookingChat()
         case .chatHandOverLive:
             DemoHandOverChat()
         case .chatHandOverStepMoves:
@@ -439,6 +446,12 @@ struct DemoSceneView: View {
             SignInView(model: .demo(.signedOut(nil), host: DemoScene.demoHost), path: [], serverOpen: true, quietAttempt: false)
         case .signInNoPasskey:
             SignInView(model: .demo(.signedOut(.noPasskeyHere), host: DemoScene.demoHost), path: [], quietAttempt: false)
+        case .browserOpening, .motionBrowserOpening:
+            BrowserSightDemo.view(.opening)
+        case .browserUnanswered:
+            BrowserSightDemo.view(.unanswered)
+        case .browserRefused:
+            BrowserSightDemo.view(.refused)
         case .handoverTyping:
             HandoverDemo.sheet(.typing)
         case .handoverTooMany:
@@ -560,6 +573,18 @@ struct DemoHeldFileChat: View {
             })
             .environment(\.chatApprovalRuns, Set(actions.pending.map(\.intent.runId)))
             .environment(\.heldFileStore, files)
+    }
+}
+
+struct DemoBookingChat: View {
+    @State private var actions = DeviceActionsModel.demoBooking()
+
+    var body: some View {
+        ChatView(store: .demo(DemoChatFixtures.booking()), threadId: DemoChatFixtures.osakaThreadId)
+            .environment(\.chatApprovalCard, { [actions] runId, openList in
+                AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
+            })
+            .environment(\.chatApprovalRuns, Set(actions.pending.map(\.intent.runId)))
     }
 }
 

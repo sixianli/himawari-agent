@@ -55,6 +55,23 @@ import Testing
         }
     }
 
+    private func browsing(_ activity: String, tool: String = ProcessLine.browserToolName) -> ExecutionRecord {
+        ExecutionRecord(id: "b", sequence: 2, itemId: "b", kind: .tool, phase: .started, name: tool, occurredAt: Date(timeIntervalSince1970: 1_800_000_002), activity: activity, input: #"{"browser":"public"}"#)
+    }
+
+    @Test func aStopInTheBrowserKeepsTheStepItStoppedAt() {
+        let looked = record(1, "a", .completed, at: 0, activity: "正在看日历", icon: "calendar")
+        #expect(ProcessLine.make(records: [looked, browsing("选 12 月 29 日")], runStatus: "cancelled").stoppedInBrowser?.title == "选 12 月 29 日")
+    }
+
+    @Test func aStopOutsideTheBrowserOrAnotherEndingNamesNoBrowserStep() {
+        let step = browsing("选 12 月 29 日")
+        #expect(ProcessLine.make(records: [browsing("写文件", tool: "write")], runStatus: "cancelled").stoppedInBrowser == nil)
+        #expect(ProcessLine.make(records: [], runStatus: "cancelled").stoppedInBrowser == nil)
+        #expect(ProcessLine.make(records: [step], runStatus: "completed").stoppedInBrowser == nil)
+        #expect(ProcessLine.make(records: [step], runStatus: "running").stoppedInBrowser == nil)
+    }
+
     private func marker(_ sequence: Int, _ name: String, phase: ExecutionPhase = .updated) -> ExecutionRecord {
         ExecutionRecord(id: "m\(sequence)", sequence: sequence, itemId: "m\(sequence)", kind: .status, phase: phase, name: name, occurredAt: Date(timeIntervalSince1970: 1_800_000_000 + Double(sequence)))
     }
