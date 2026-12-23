@@ -23,6 +23,13 @@ import {
 } from "./disk.ts";
 import { type DockerCommand, dockerCli } from "./docker-command.ts";
 import {
+  allocatedBytes,
+  decideDiskRoom,
+  fastestGrowing,
+  hostFreeDiskBytes,
+  returnFreedSpace,
+} from "./disk-room.ts";
+import {
   applyPendingChange,
   type DraftPaths,
   draftExists,
@@ -51,7 +58,6 @@ import { computerMemoryBytes, decideAdmission, hostAvailableMemoryBytes } from "
 import {
   copyDisk,
   copyFrozenDisk,
-  diskRoomBytes,
   dropUnusedProjectSystems,
   mountProjectSystem,
   type ProjectMount,
@@ -234,10 +240,11 @@ interface Inspected {
 export interface UserComputerManagerOptions {
   readonly now?: () => number;
   readonly availableMemoryBytes?: () => Promise<number>;
+  readonly freeDiskBytes?: () => Promise<number>;
   readonly firewall?: ComputerFirewall;
 }
 
-function liveRequest(input: UserComputerLiveInput) {
+function liveRequest(input: UserComputerLiveInput): Omit<UserComputerLiveInput, "ownerId"> {
   if (typeof input.ownerId !== "string" || input.ownerId.trim() === "")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "ownerId");
   if (!LIVE_PROFILES.has(input.profile))
@@ -250,6 +257,7 @@ function liveRequest(input: UserComputerLiveInput) {
     "quality",
     "controlLimitMs",
     "controlWarnMs",
+    "maxFileBytes",
   ] as const)
     if (!Number.isSafeInteger(input[name]))
       throw new UserComputerError("COMPUTER_REQUEST_INVALID", name);
@@ -261,6 +269,7 @@ function liveRequest(input: UserComputerLiveInput) {
     quality: input.quality,
     controlLimitMs: input.controlLimitMs,
     controlWarnMs: input.controlWarnMs,
+    maxFileBytes: input.maxFileBytes,
   };
 }
 
@@ -287,6 +296,8 @@ export class UserComputerManager
   private readonly now: () => number;
   private readonly firewall: ComputerFirewall | null;
   private readonly availableMemoryBytes: () => Promise<number>;
+  private readonly freeDiskBytes: () => Promise<number>;
+  private lineDiskBytes: ReadonlyMap<string, number> = new Map();
   private readonly entries = new Map<string, Entry>();
   private admission: Promise<unknown> = Promise.resolve();
   private systems: Promise<unknown> = Promise.resolve();
@@ -303,6 +314,7 @@ export class UserComputerManager
     this.now = options.now ?? Date.now;
     this.firewall = options.firewall ?? null;
     this.availableMemoryBytes = options.availableMemoryBytes ?? (() => hostAvailableMemoryBytes());
+    this.freeDiskBytes = options.freeDiskBytes ?? (() => hostFreeDiskBytes(config.stateDirectory));
   }
 
   get policyDigest(): string {
@@ -324,6 +336,7 @@ export class UserComputerManager
     if (this.idleTimer || this.closed) return;
     this.idleTimer = setInterval(() => {
       void this.stopIdle().catch(() => undefined);
+      void this.relieveDisk().catch(() => undefined);
     }, this.config.idle.checkIntervalMs);
     this.idleTimer.unref();
   }
@@ -925,22 +938,70 @@ export class UserComputerManager
     return work;
   }
 
+  private async runningLineDisks(): Promise<Map<string, number>> {
+    const sizes = new Map<string, number>();
+    for (const container of await this.listComputers()) {
+      const key = container.Config.Labels?.[LABEL] ?? "";
+      if (container.State.Running && isLineKey(key))
+        sizes.set(
+          key,
+          await allocatedBytes(computerDiskPaths(this.config.stateDirectory, key).image),
+        );
+    }
+    return sizes;
+  }
+
+  private async admitDisk(line: ProjectLine, key: string): Promise<void> {
+    if (this.config.disk.mode !== "loop") return;
+    const running = await this.runningLineDisks();
+    if (running.has(key)) return;
+    const { startBytes, reserveBytes } = this.projects.disk;
+    const { image } = computerDiskPaths(this.config.stateDirectory, key);
+    const opened = (await this.readState(key))?.project !== undefined;
+    const base = projectKey(computerOwnerKey(line.ownerId), line.project);
+    const { neededBytes, roomBytes, enough } = decideDiskRoom({
+      freeBytes: await this.freeDiskBytes(),
+      reserveBytes,
+      startBytes,
+      ownBytes: await allocatedBytes(image),
+      copyBytes: opened ? 0 : await allocatedBytes(this.baseFiles(base).disk),
+      runningLineBytes: [...running.values()],
+    });
+    if (!enough)
+      throw new UserComputerError(
+        "COMPUTER_WAITING_FOR_DISK",
+        `等磁盘：开这台项目电脑要 ${mebibytes(neededBytes)} MiB，现在能用 ${mebibytes(roomBytes)} MiB`,
+      );
+  }
+
+  async relieveDisk(): Promise<string | null> {
+    if (this.config.disk.mode !== "loop" || !this.config.projects) return null;
+    const before = this.lineDiskBytes;
+    const now = await this.runningLineDisks();
+    this.lineDiskBytes = now;
+    const freeBytes = await this.freeDiskBytes();
+    if (freeBytes >= this.projects.disk.reserveBytes) return null;
+    const key = fastestGrowing(before, now);
+    if (key === null) return null;
+    const entry = this.entry(key);
+    await this.withLock(entry, () => this.stopComputer(key, entry));
+    process.stderr.write(
+      `${JSON.stringify({ component: "user-computers", event: "computer.stopped_for_disk", computer: key, freeMiB: mebibytes(freeBytes) })}\n`,
+    );
+    return key;
+  }
+
   private async prepareLine(target: ComputerTarget & { readonly line: ProjectLine }) {
     const { line, key } = target;
     const settings = this.projects;
     const files = computerDiskPaths(this.config.stateDirectory, key);
     let state = (await this.readState(key))?.project;
     try {
+      await this.admitDisk(line, key);
       if (!state) {
         const baseKey = projectKey(computerOwnerKey(line.ownerId), line.project);
         const base = this.config.disk.mode === "loop" ? await this.readBase(baseKey) : null;
         if (this.config.disk.mode === "loop") {
-          const room = await diskRoomBytes(this.config.stateDirectory);
-          if (room - settings.disk.reserveBytes < settings.disk.sizeBytes)
-            throw new UserComputerError(
-              "COMPUTER_WAITING_FOR_DISK",
-              `等磁盘：开一台项目电脑要 ${mebibytes(settings.disk.sizeBytes)} MiB，现在能用 ${mebibytes(room - settings.disk.reserveBytes)} MiB`,
-            );
           await mkdir(path.dirname(files.image), { recursive: true, mode: 0o700 });
           if (base) {
             const partial = `${files.image}.base-partial`;
@@ -1539,6 +1600,15 @@ export class UserComputerManager
     );
     if (stopped.exitCode !== 0)
       throw new UserComputerError("COMPUTER_UNAVAILABLE", stopped.stderr.trim().slice(0, 500));
+    if (this.config.disk.mode === "loop")
+      await returnFreedSpace(
+        computerDiskPaths(this.config.stateDirectory, ownerKey).home,
+        this.config.commandTimeoutMs,
+      ).catch((cause) =>
+        process.stderr.write(
+          `${JSON.stringify({ component: "user-computers", event: "computer.trim_failed", computer: ownerKey, message: String(cause).slice(0, 300) })}\n`,
+        ),
+      );
     if (!entry.egress) return;
     const drafts = (await this.listComputers()).some(
       (container) =>

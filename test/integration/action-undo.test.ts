@@ -14,6 +14,7 @@ import {
   ActionEntryDescriber,
   runAskReader,
 } from "../../apps/agent-service/src/action-entry-details.js";
+import { actionThingReaders } from "../../apps/agent-service/src/action-things.js";
 import {
   ActionUndoService,
   actionUndoHandlers,
@@ -284,9 +285,15 @@ async function setup() {
     threadTitle: async (threadId) => (threadId === THREAD_ID ? "搬家的事" : null),
     describer: () =>
       new ActionEntryDescriber({
-        memory: memoryWriter,
+        things: actionThingReaders({
+          memory: memoryWriter,
+          reminders: reminderWriter,
+          rules: ruleWriter,
+        }),
         output: recordedOutput,
         ask: runAskReader({ scope, sources: source, payloads, protector }),
+        source: (runId) => source.read(runId as never),
+        sourceLabel: (kind) => inbox.sources.get(kind)?.label,
         ruleSummary: async (ruleId) =>
           (await ruleWriter.list()).find((rule) => rule.ruleId === ruleId)?.summary ?? null,
       }),
@@ -294,6 +301,7 @@ async function setup() {
   });
   return {
     run,
+    tools,
     textOf,
     undo,
     control,
@@ -740,6 +748,145 @@ it("[I-261216-fy47] each memory entry in the list says which memory it was, what
         "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。",
       );
     }
+  } finally {
+    await s.close();
+  }
+});
+
+type DetailEntry = {
+  entryId: string;
+  undo: string;
+  name: { zh: string } | null;
+  thing: {
+    text: { zh: string };
+    before: { zh: string } | null;
+    facts: { label: { zh: string }; value: { zh: string } | null; at: string | null }[];
+    live: boolean;
+    open: { screen: string; id: string } | null;
+  } | null;
+  source: { label: { zh: string }; at: string } | null;
+  reason: { text: string; owner: boolean } | null;
+  grant: { zh: string } | null;
+  undoAction: { label: { zh: string }; destructive: boolean; done: { zh: string } } | null;
+};
+
+async function detailOf(s: Awaited<ReturnType<typeof setup>>, entryId: string) {
+  const { entries } = await entriesOf(s);
+  const found = (entries as unknown as DetailEntry[]).find((entry) => entry.entryId === entryId);
+  if (!found) throw new Error(`no entry ${entryId}`);
+  return found;
+}
+
+it("[ADR-0356] a reminder entry shows the reminder itself with its time, where it came from, and a button that says it deletes the reminder; after undo it shows the reminder struck out", async () => {
+  const s = await setup();
+  try {
+    const { result, entry } = await s.run("reminder.set", "call:detail-reminder", {
+      text: "买小玩具",
+      due: "2026-09-20T09:00",
+      why: "你说周日要去买玩具，怕你忘了",
+    });
+    expect(entry.reason).toBe("你说周日要去买玩具，怕你忘了");
+    const before = await detailOf(s, entry.id);
+    expect(before).toMatchObject({
+      undo: "available",
+      name: { zh: "提醒" },
+      thing: {
+        text: { zh: "买小玩具" },
+        before: null,
+        facts: [{ label: { zh: "提醒时间" }, value: null, at: "2026-09-20T00:00:00.000Z" }],
+        live: true,
+        open: { screen: "timer", id: result["reminderId"] },
+      },
+      source: { label: { zh: "你在对话里说" } },
+      reason: { text: OWNER_SAID, owner: true },
+      grant: null,
+      undoAction: {
+        label: { zh: "删除这个提醒" },
+        destructive: true,
+        done: { zh: "已删除，到时不会再提醒你" },
+      },
+    });
+    s.advance(1_000);
+    await s.control.execute({
+      ...OWNER_COMMAND,
+      type: "actions.change",
+      payload: { entryIds: [entry.id], action: "undo" },
+    } as never);
+    expect(await detailOf(s, entry.id)).toMatchObject({
+      undo: "undone",
+      thing: { text: { zh: "买小玩具" }, live: false },
+    });
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0356] the why a tool call carries is kept out of the tool's own arguments and is offered only on tools that land in the list of what Himawari did", async () => {
+  const s = await setup();
+  try {
+    const offered = await s.tools.listAuthorized(RUN_ID);
+    const parameters = (name: string) =>
+      (offered.find((tool) => tool.name === name) as { parameters?: { properties?: object } })
+        ?.parameters?.properties ?? {};
+    expect(parameters("reminder_create")).toHaveProperty("why");
+    expect(parameters("memory_create")).toHaveProperty("why");
+    expect(parameters("reminder_list")).not.toHaveProperty("why");
+    const { entry } = await s.run("memory.save", "call:detail-memory", {
+      text: "周日要买玩具",
+      quote: "我下个月搬到东京",
+      source: "owner_said",
+      why: "  \n ",
+    });
+    expect(entry.reason).toBeNull();
+    expect(await detailOf(s, entry.id)).toMatchObject({
+      name: { zh: "新记忆" },
+      thing: { text: { zh: "周日要买玩具" }, live: true },
+      undoAction: { label: { zh: "删除这条记忆" }, destructive: true },
+    });
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0356] an entry from a round the owner did not start shows Himawari's own reason, and one with nothing to read shows its title as the thing", async () => {
+  const s = await setup();
+  try {
+    const recorded = await s.ledger.record({
+      ...scope,
+      id: "owner-scope:review-mail",
+      runId: "run-review",
+      toolCallId: "call-review-mail",
+      step: null,
+      threadId: THREAD_ID,
+      tool: "mail_send",
+      capabilityRef: "owner.mail.send",
+      detail: { zh: "发邮件: 周日", en: "Send an email: Sunday", ja: "メールを送る: 日曜" },
+      title: "周日的安排",
+      preview: "周日一起去买玩具吗？",
+      reason: "回顾时看到周日要买玩具，先问问对方",
+      undo: "none",
+      createdAt: T1,
+      state: "started",
+      basis: "approved",
+      basisRef: null,
+      holdUntil: null,
+    });
+    await s.ledger.settle({
+      ...scope,
+      runId: recorded.runId,
+      toolCallId: recorded.toolCallId,
+      state: "done",
+      errorCode: null,
+      at: T1,
+    });
+    expect(await detailOf(s, recorded.id)).toMatchObject({
+      name: { zh: "发出的邮件" },
+      thing: { text: { zh: "周日的安排\n周日一起去买玩具吗？" }, live: true, facts: [] },
+      source: null,
+      reason: { text: "回顾时看到周日要买玩具，先问问对方", owner: false },
+      grant: { zh: "你点过同意" },
+      undoAction: null,
+    });
   } finally {
     await s.close();
   }

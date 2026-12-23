@@ -68,6 +68,7 @@ import {
   TOOL_WEB_FETCH_OFFSET,
   TOOL_WEB_SEARCH,
 } from "@himawari-agent/prompt-catalog";
+import { takeActionReason, withActionReason } from "./action-reason.js";
 import {
   type ContextExternalContent,
   ExternalContentMarkNotWrittenError,
@@ -675,15 +676,18 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       ...(this.#options.conversations ? conversationToolDescriptors() : []),
       ...(this.#options.memoryOpen ? [memoryOpenDescriptor()] : []),
     ];
-    return withToolGuidelines(
-      offered.length === 0 && conversations.length === 0
-        ? offered
-        : this.#registry.offer(
-            [...offered, toolResultRecallDescriptor(), toolSearchDescriptor(), ...conversations],
-            {
-              readOnly,
-            },
-          ),
+    return withActionReason(
+      this.#registry,
+      withToolGuidelines(
+        offered.length === 0 && conversations.length === 0
+          ? offered
+          : this.#registry.offer(
+              [...offered, toolResultRecallDescriptor(), toolSearchDescriptor(), ...conversations],
+              {
+                readOnly,
+              },
+            ),
+      ),
     );
   }
 
@@ -1630,7 +1634,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     );
   }
 
-  async preflight(invocation: RuntimeToolInvocation) {
+  async preflight(value: RuntimeToolInvocation) {
+    const invocation = takeActionReason(this.#registry, value);
     if (this.#isTaskManagement(invocation)) {
       await this.#options.assertRunActive(invocation.runId);
       return {
@@ -1682,11 +1687,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   }
 
   async #executeInvocation(
-    invocation: RuntimeToolInvocation,
+    value: RuntimeToolInvocation,
     options: NonNullable<Parameters<RuntimeToolPort["execute"]>[1]>,
   ): Promise<RuntimeToolExecutionResult> {
     const signal = options.signal;
     signal?.throwIfAborted();
+    const invocation = takeActionReason(this.#registry, value);
     try {
       await this.#markExternalContent(invocation);
     } catch (error) {

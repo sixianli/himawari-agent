@@ -5970,3 +5970,166 @@ it("[ADR-0351] lets a run without a tool call finish its answer while the servic
   const events = await collect(adapter.run({ ...request, modelRef: model.descriptor.ref }));
   expect(events.at(-1)?.type).toBe("runtime.completed");
 });
+
+describe("[ADR-0369] rounds inside one run", () => {
+  const search = (index: number) => ({
+    name: "restaurant_search",
+    id: `step-${index}`,
+    arguments: { query: `different request ${index}` },
+  });
+
+  function roundAdapter(
+    model: Awaited<ReturnType<typeof createFauxModelFixture>>,
+    tools: RecordingRuntimeTools,
+    projection = new HistoryRecordingProjection(),
+    now: () => string = () => NOW,
+  ) {
+    return new PiAgentRuntimeAdapter({
+      timeZone: fixedTimeZone("UTC"),
+      egress: testModelEgress(),
+      projection,
+      tools,
+      models: model.models,
+      cwd: process.cwd(),
+      now,
+      admission: async (scope) => allowAdmission(scope),
+      logicalSlot: (_request, ordinal) => `round:${ordinal}`,
+    });
+  }
+
+  it("appends the note after the step in hand and leaves everything already sent unchanged", async () => {
+    const model = await createFauxModelFixture("都做完了", search(0), [[search(1)], [search(2)]]);
+    const tools = new RecordingRuntimeTools();
+    const projection = new HistoryRecordingProjection();
+    const adapter = roundAdapter(model, tools, projection);
+    const execute = tools.execute.getMockImplementation();
+    tools.execute.mockImplementation(async (...args) => {
+      if (tools.execute.mock.calls.length === 1)
+        adapter.noteRound(request.runId, { modelContent: "已经做了一轮，接着做" });
+      return execute?.(...args) as never;
+    });
+    const events = await collect(adapter.run({ ...request, modelRef: model.descriptor.ref }));
+    expect(events.at(-1)?.type).toBe("runtime.completed");
+    expect(tools.execute).toHaveBeenCalledTimes(3);
+    const sent = model.observed.map((context) => (context as { transcript: unknown[] }).transcript);
+    expect(JSON.stringify(sent[0])).not.toContain("已经做了一轮");
+    expect(JSON.stringify(sent[1]?.at(-1))).toContain("已经做了一轮");
+    for (const [index, transcript] of sent.slice(1).entries())
+      expect(transcript.slice(0, sent[index]?.length)).toEqual(sent[index]);
+    expect(JSON.stringify(sent.at(-1)).split("已经做了一轮")).toHaveLength(2);
+    expect(JSON.stringify(projection.histories.at(-1))).toContain("himawari.round.finished");
+  });
+
+  it("never makes a model that is already answering answer a second time", async () => {
+    const ref: { adapter?: PiAgentRuntimeAdapter } = {};
+    const model = await createFauxModelFixture(
+      "只有一句回答",
+      undefined,
+      [],
+      ["多余的第二遍"],
+      () => ref.adapter?.noteRound(request.runId, { modelContent: "已经做了一轮，接着做" }),
+    );
+    ref.adapter = roundAdapter(model, new RecordingRuntimeTools());
+    const events = await collect(ref.adapter.run({ ...request, modelRef: model.descriptor.ref }));
+    expect(events.at(-1)?.type).toBe("runtime.completed");
+    expect(model.observed).toHaveLength(1);
+  });
+
+  it("refuses further tools at the spending limit and completes with the model's own account of where it got to", async () => {
+    const model = await createFauxModelFixture("做到第一步，还差两步", search(0), [
+      [search(1), search(2)],
+    ]);
+    const tools = new RecordingRuntimeTools();
+    const projection = new HistoryRecordingProjection();
+    const adapter = roundAdapter(model, tools, projection);
+    const execute = tools.execute.getMockImplementation();
+    tools.execute.mockImplementation(async (...args) => {
+      adapter.noteRound(request.runId, {
+        modelContent: "花到上限了",
+        refuseTools: "工具未执行：花到上限",
+      });
+      return execute?.(...args) as never;
+    });
+    const events = await collect(adapter.run({ ...request, modelRef: model.descriptor.ref }));
+    expect(events.at(-1)?.type).toBe("runtime.completed");
+    expect(tools.execute).toHaveBeenCalledTimes(1);
+    const last = JSON.stringify((model.observed.at(-1) as { messages: unknown[] }).messages);
+    expect(last).toContain("花到上限了");
+    expect(last.split("工具未执行：花到上限")).toHaveLength(3);
+    expect(projection.finalAnswers).toHaveLength(1);
+  });
+
+  it("ends a run whose model keeps calling tools after they were refused", async () => {
+    const model = await createFauxModelFixture(
+      "不该走到这里",
+      search(0),
+      Array.from({ length: 10 }, (_, index) => [search(index + 1)]),
+    );
+    const tools = new RecordingRuntimeTools();
+    const adapter = roundAdapter(model, tools);
+    const execute = tools.execute.getMockImplementation();
+    tools.execute.mockImplementation(async (...args) => {
+      adapter.noteRound(request.runId, { modelContent: "花到上限了", refuseTools: "未执行" });
+      return execute?.(...args) as never;
+    });
+    const events = await collect(adapter.run({ ...request, modelRef: model.descriptor.ref }));
+    expect(events.filter(({ type }) => type === "runtime.failed")).toHaveLength(1);
+    expect(events.some(({ type }) => type === "runtime.completed")).toBe(false);
+    expect(tools.execute).toHaveBeenCalledTimes(1);
+    expect(model.observed).toHaveLength(4);
+  });
+
+  it("hands over what the model said when the loop guard stopped it, so the owner still sees it", async () => {
+    const repeat = (index: number) => ({ ...search(0), id: `repeat-${index}` });
+    const model = await createFauxModelFixture("查到两家，第三家一直打不开", repeat(0), [
+      [repeat(1)],
+      [repeat(2)],
+      [repeat(3)],
+    ]);
+    const kept: string[] = [];
+    const projection = Object.assign(new HistoryRecordingProjection(), {
+      async captureStoppedAnswer({ text }: { readonly text: string }) {
+        kept.push(text);
+        return "stopped-answer";
+      },
+    });
+    const adapter = roundAdapter(model, new RecordingRuntimeTools(), projection);
+    const events = await collect(adapter.run({ ...request, modelRef: model.descriptor.ref }));
+    expect(events.at(-1)).toMatchObject({
+      type: "runtime.failed",
+      errorCode: "PI_TOOL_LOOP_DETECTED",
+      stoppedAnswerRef: "stopped-answer",
+    });
+    expect(kept).toEqual(["查到两家，第三家一直打不开"]);
+  });
+
+  it("gives every step its own time limit and reports how long the run has been silent", async () => {
+    const model = await createFauxModelFixture("完成", search(0), [[search(1)]]);
+    const tools = new RecordingRuntimeTools();
+    let now = Date.parse(NOW);
+    const adapter = roundAdapter(model, tools, undefined, () => new Date(now).toISOString());
+    const execute = tools.execute.getMockImplementation();
+    const idle: (number | undefined)[] = [];
+    tools.execute.mockImplementation(async (...args) => {
+      now += 600_000;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      idle.push(adapter.idleMs(request.runId));
+      return execute?.(...args) as never;
+    });
+    await collect(
+      adapter.run({
+        ...request,
+        modelRef: model.descriptor.ref,
+        executionDeadlineAt: new Date(now + 300_000).toISOString(),
+        stepLimitMs: 300_000,
+      }),
+    );
+    expect(tools.execute.mock.calls.map(([invocation]) => invocation.executionDeadlineAt)).toEqual([
+      new Date(Date.parse(NOW) + 300_000).toISOString(),
+      new Date(Date.parse(NOW) + 900_000).toISOString(),
+    ]);
+    expect(idle.every((value) => value !== undefined && value >= 19 && value < 5_000)).toBe(true);
+    expect(adapter.idleMs(request.runId)).toBeUndefined();
+    expect(() => adapter.noteRound(request.runId, { modelContent: "太晚了" })).not.toThrow();
+  });
+});

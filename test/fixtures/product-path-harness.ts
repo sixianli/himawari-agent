@@ -231,6 +231,8 @@ export interface ProductPathInstallation {
   setEmbeddingAvailable(available: boolean): void;
   delayNextEmbedding(milliseconds: number): void;
   readonly toolStreamStartedAt: number | null;
+  setRunDeadline(milliseconds: number): Promise<void>;
+  setCodingApproval(approval: "workspace_auto" | "ask"): Promise<void>;
   start(): Promise<void>;
   stop(): Promise<void>;
   diagnose(runId: string): unknown;
@@ -953,6 +955,18 @@ export async function installProductPath(options: {
     },
     get toolStreamStartedAt() {
       return toolStreamStartedAt;
+    },
+    setRunDeadline: async (milliseconds) => {
+      if (processes || !Number.isSafeInteger(milliseconds) || milliseconds < 1000)
+        throw new Error("PRODUCT_PATH_DEADLINE_CONFIGURATION_INVALID");
+      configuration.deadlines.runMs = milliseconds;
+      await writeFile(configurationPath, JSON.stringify(configuration), { mode: 0o600 });
+    },
+    setCodingApproval: async (approval) => {
+      if (processes || (approval !== "workspace_auto" && approval !== "ask"))
+        throw new Error("PRODUCT_PATH_APPROVAL_CONFIGURATION_INVALID");
+      configuration.runPolicy.coding.approval = approval;
+      await writeFile(configurationPath, JSON.stringify(configuration), { mode: 0o600 });
     },
     start,
     stop,
