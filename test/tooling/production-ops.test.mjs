@@ -21,6 +21,7 @@ import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { validateLiveRequest } from "../../packages/runtime-sandbox/computer-image/himawari-browser.mjs";
 import { liveRequest } from "../../packages/runtime-sandbox/src/user-computer/manager.ts";
 
 const operations = path.resolve(import.meta.dirname, "../../scripts/operations");
@@ -4439,7 +4440,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stderr).toContain("OPS_REFUSED ACTION_INVALID");
   });
 
-  it("the probe and the errands walk ask to watch the browser with everything the computers service requires", () => {
+  it("the probe and the errands walk ask to watch the browser with everything the computers service and the browser itself require", () => {
     const sources = readdirSync(operations, { recursive: true })
       .map((name) => path.join(operations, String(name)))
       .filter((file) => /\.(?:sh|mjs)$/u.test(file))
@@ -4455,11 +4456,11 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       const request = runInNewContext(`(${params})`, {
         owners: { a: "owner-a" },
         ownerId: "owner-a",
-        publicSession: "session-a",
-        session: "session-a",
+        publicSession: "a".repeat(32),
+        session: "a".repeat(32),
         browser: { stepImageQuality: 50 },
       });
-      expect(() => liveRequest(request), file).not.toThrow();
+      expect(() => validateLiveRequest(liveRequest(request)), file).not.toThrow();
     }
   });
 
