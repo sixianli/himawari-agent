@@ -1,4 +1,14 @@
 {
+  "acceptance.brief": {
+    "sha256": "166f28c710d6917dd810c3cceef5eef59b3d9aadc44a8d2309511219b6676b24",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "acceptance.not-reported": {
+    "sha256": "5506d6887f6295ce31f53dcbdec953387e760a8f75f2f7070847a447d7312c0c",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
   "approval.board.header": {
     "sha256": "266fc69cde58d0a5aed575df18ae7ada112c8ac597f8603c4ce855cbc461cbc3",
     "changedIn": "提示词改版 PR④",
@@ -1054,10 +1064,40 @@
     "changedIn": "提示词改版 PR④",
     "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
-  "projects.brief": {
-    "sha256": "d67c9dbc79901f53721c7d3602d885b756cbbf5629d04a03b06c3a6501abbb80",
+  "projects.budget-raised": {
+    "sha256": "197262dc3f46e076de927ae0f476f9f2b5097feb51b3d52c3df0c8fa0d47069c",
     "changedIn": "ADR 0366",
-    "reason": "做完整项目：开一条在自己的联网电脑里做的线、给它的任务说明、断了接着做、几次都断怎么说、电脑里编程代理的规矩"
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.change": {
+    "sha256": "76c88f3ff6625b2cd531e0f140d00752a4457e5adde50b6007fcb4736f8930b4",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.check.changed-files": {
+    "sha256": "6c1d762af0b140e230b4af20878b5c1d7599252e6bc44fb8d4740ad748c96072",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.check.instructions": {
+    "sha256": "4847e85a0ed0be11c2f4f54ced1cb0ea49edea6f2d9e1323c3ed4d7f11fc6b67",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.check.made": {
+    "sha256": "d54abc337ca18914b2e77baf1b0697ddaf2e9483ae079ac67c844e4e0f2c36bd",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.check.made-since": {
+    "sha256": "ae1f66c0ba0c9480129863293c0b84e5fb56de3db4e946ec303ceda84faddd83",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.check.unreported": {
+    "sha256": "3ba666ec5df366bc6c425f7088a1d0f325f041fdbbf9d202bce6194f832f101f",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
   "projects.continue": {
     "sha256": "48b7e9d401b6d1be8f0a99932947b9d5b3c4af9dc060a39e136a767aa645b269",
@@ -1065,14 +1105,64 @@
     "reason": "做完整项目：开一条在自己的联网电脑里做的线、给它的任务说明、断了接着做、几次都断怎么说、电脑里编程代理的规矩"
   },
   "projects.failed": {
-    "sha256": "77ad2f31e29eb005865f23e872edbc320cf9da3296fcaad1fda9d548cbd7a5eb",
+    "sha256": "6b32b76da98457dfd1dab27f705d20a70b6c9d9948cde498741082b689348123",
     "changedIn": "ADR 0366",
-    "reason": "做完整项目：开一条在自己的联网电脑里做的线、给它的任务说明、断了接着做、几次都断怎么说、电脑里编程代理的规矩"
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.no-commits": {
+    "sha256": "634821f4d0d27597a83527d32572e64dac5bea1b2ad2903b2c5a420bb687fff5",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.not-accepted": {
+    "sha256": "9273401cb01357a36a2471b7b59aaefa690bb26678662481632ead92a3823987",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.not-checked.broke-off": {
+    "sha256": "193720219cbc5f2082225686f90e0cf9a4de8fdd7e914bc4fff720ed0e0b7f72",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.not-checked.changed": {
+    "sha256": "d4d8598dd0bf79e6af842defdf9fb18c871a7424f874562d62a78523f9ab8b08",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.not-checked.uncommitted": {
+    "sha256": "af50ef401a787cb53b0890731568c9ef24a5419c4e2fc7716c311bc1671c374e",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.not-committed": {
+    "sha256": "2d9dd8ebbebf3de9f3ea00c5dea375c39f3969fe4a3d08afe6f3ae58a42d5ce2",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.order": {
+    "sha256": "ab11f7ad769efe620029fbe1885bf1a27121dbd70b57a5e2a2c3f0ffdb461907",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
   "projects.pi-instructions": {
-    "sha256": "197c67ecae4b42392b1b209849f49f7f2aad8f324a164e63b6f0ccefa57b6bf7",
+    "sha256": "5a6bfd76afc9ec826ea327236e18d41af7e836b30b80be7432773df4f0cc70c1",
     "changedIn": "ADR 0366",
-    "reason": "做完整项目：开一条在自己的联网电脑里做的线、给它的任务说明、断了接着做、几次都断怎么说、电脑里编程代理的规矩"
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.result.accepted": {
+    "sha256": "dbb24605ac806001d848f1bc9b91f98d7c538ddf1a7fb1ee2279bc5a51f0d83b",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.result.not-checked": {
+    "sha256": "c28bef65151e4d6eee3caadb89b8aca9754c3bd4f751e87b44bf6307ed2dc7a3",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.result.unfinished": {
+    "sha256": "a3821471d6de7e1d2302c6a7872bfd244b9bb667d9ad2855c5486665ca21e62e",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
   "proposals.board.header": {
     "sha256": "6a0d0e6ae0bf4133f93dea6a3a5393ee81d924b0bb9e7c3de95da802cd9f921e",
@@ -1649,6 +1739,36 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.acceptance-report": {
+    "sha256": "73e2c21bf3b763f9463d7bd9f061db66dc93f7765aec58382d50c813c0bb8296",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "tools.acceptance-report.evidence": {
+    "sha256": "f97288724701a82bc4696b3076dcc31ad7f64ed30fe7c778e9735d4008134cda",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "tools.acceptance-report.missing-evidence": {
+    "sha256": "f131d5c220513e111c4b63752f20fa8c8e07a6845d58c9217a8ceef235a617bd",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "tools.acceptance-report.recorded": {
+    "sha256": "e918bd502dec673e8d193042e9cea4f1c7b8bb0109dc3599f691a6b01b9651e8",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "tools.acceptance-report.unknown-evidence": {
+    "sha256": "7baf9f54e114360571a695c15c709891326ce1e164bd4db0fda7d3177ce48774",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "tools.acceptance-report.unknown-requirement": {
+    "sha256": "e72fde1c59e368721063248baa6398e909d8382ec621e63fdb332641b70b3102",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
   "tools.action-reason": {
     "sha256": "6059bcc4131f3cfcf31c330952eb1ebc8bde1ce26fc393fe12405a29ff742d98",
     "changedIn": "ADR 0356",
@@ -1909,6 +2029,11 @@
     "changedIn": "ADR 0382",
     "reason": "Himawari 能从自己的邮箱发信：写信工具多一个邮箱、说明什么时候用谁的邮箱、信末那一行由程序加；退信当成一封来信"
   },
+  "tools.manage-project": {
+    "sha256": "2c1c663da8538aa2f09bb283a39f500a1a6f0096fba67439aa59f66b8d2d32df",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
   "tools.memory-forget": {
     "sha256": "0571f7d7da697358c846bd1a41de9ee1b40b3b6c314b6b98e1823501f7878074",
     "changedIn": "提示词改版 PR②",
@@ -1943,11 +2068,6 @@
     "sha256": "4f741041dcd374fd08cfa615f116d643aab3963743001405503ec7b98fbcf4d2",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
-  },
-  "tools.open-project-line": {
-    "sha256": "fa076e909dd9659ce710c91043388b378d45b0f266f914be528f066f7f021556",
-    "changedIn": "ADR 0366",
-    "reason": "做完整项目：开一条在自己的联网电脑里做的线、给它的任务说明、断了接着做、几次都断怎么说、电脑里编程代理的规矩"
   },
   "tools.open-subthread": {
     "sha256": "db5c8aeef82ef25a59778b11bc26dc0b64f28634bf833c61928eaf334bec2262",
@@ -2349,6 +2469,11 @@
     "changedIn": "I-130",
     "reason": "新增 location.current、device.status 两个现读动作；perception_read 只列有客户端在产生的种类"
   },
+  "tools.result.project.rejected": {
+    "sha256": "3aee718acdc0b558c37df4fad6240ec0ecd7266f8c31617d140bdabcb1de9d73",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
   "tools.result.record-proposal-outcome.rejected": {
     "sha256": "85115557fb73aa71300cbd0300412f2e40e5ca481a8d593042b6e3c466c9ed8b",
     "changedIn": "提示词改版 PR②",
@@ -2405,9 +2530,9 @@
     "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
   },
   "tools.result.subthread.rejected": {
-    "sha256": "e555e2ee6f7d60a4789b0137a0e44c33c1519cf49a3aa569fc76429ae4f2e5de",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "6231c5e39045ca1c4d3100646ca8a15d077de0d3e6c314d0d28d6131123ff0f2",
+    "changedIn": "ADR 0366",
+    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
   "tools.result.tell-owner.rejected": {
     "sha256": "128fcd695a6548dba214077be57ec6d06e4b54163fddcfe6a2691c7d7191d57c",

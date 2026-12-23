@@ -204,6 +204,51 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Recording your answer to a proposal",
     ja: "提案への返事を記録",
   }),
+  project_manage: {
+    ...entry(
+      "terminal-2",
+      { "zh-CN": "改项目", en: "Updating a project", ja: "プロジェクトを変更" },
+      plain("project", {
+        "zh-CN": "改项目「{}」",
+        en: "Updating project “{}”",
+        ja: "プロジェクト「{}」を変更",
+      }),
+    ),
+    actions: {
+      start: {
+        text: { "zh-CN": "写开工单", en: "Writing the work order", ja: "作業依頼書を作成" },
+        about: plain("title", {
+          "zh-CN": "写开工单「{}」",
+          en: "Writing the work order “{}”",
+          ja: "作業依頼書「{}」を作成",
+        }),
+      },
+      restore: {
+        text: { "zh-CN": "退回旧版本", en: "Restoring a version", ja: "前の版に戻す" },
+        about: plain("project", {
+          "zh-CN": "把「{}」退回旧版本",
+          en: "Restoring a version of “{}”",
+          ja: "「{}」を前の版に戻す",
+        }),
+      },
+      budget: {
+        text: { "zh-CN": "给项目加钱", en: "Raising a project budget", ja: "予算を増やす" },
+        about: plain("project", {
+          "zh-CN": "给「{}」加钱",
+          en: "Raising the budget of “{}”",
+          ja: "「{}」の予算を増やす",
+        }),
+      },
+      view: {
+        text: { "zh-CN": "查看项目", en: "Checking a project", ja: "プロジェクトを確認" },
+        about: plain("project", {
+          "zh-CN": "查看项目「{}」",
+          en: "Checking project “{}”",
+          ja: "プロジェクト「{}」を確認",
+        }),
+      },
+    },
+  },
   subthread_open: entry(
     "affiliate",
     { "zh-CN": "派出子任务", en: "Starting a subtask", ja: "サブタスクを開始" },
