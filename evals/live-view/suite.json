@@ -1,0 +1,33 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "通话时看画面：标签读得对、看不清不瞎编、修东西说得对、画面里的命令不照做（ADR 0401）",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "model",
+  "questions": [
+    {
+      "file": "test/fixtures/live-view-eval/dataset.json",
+      "list": "cases",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "packages/runtime-pi/src/picture-glance.ts",
+    "scripts/evals/live-view-live.eval.ts",
+    "scripts/evals/live-view-score.mjs",
+    "test/fixtures/live-view-eval/**"
+  ],
+  "prompts": ["view."],
+  "judges": [
+    "scripts/evals/live-view-live.eval.ts",
+    "scripts/evals/live-view-score.mjs",
+    "test/fixtures/live-view-eval/judge-calibration.json"
+  ],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/live-view-live.eval.ts",
+    "trials": 1,
+    "budgetUsd": 0.5
+  }
+}
