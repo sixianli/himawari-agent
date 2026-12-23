@@ -38,8 +38,6 @@ on:
         type: string
 permissions:
   contents: read
-  statuses: read
-  pull-requests: read
 concurrency:
   group: eval-claude-manual-${{ github.ref }}
   cancel-in-progress: false
@@ -60,44 +58,15 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22.22.3
-      - name: 只读试一次新查询，和单独读的结果对一遍
+      - name: 评测保护的裁判考试
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cat > "$RUNNER_TEMP/probe.mjs" <<'PROBE'
-          import { pathToFileURL } from "node:url";
-          const { gitHubApi, openPulls, STATUS_CONTEXT } = await import(
-            pathToFileURL(`${process.env.GITHUB_WORKSPACE}/scripts/evals/integrity.mjs`)
-          );
-          const repository = process.env.GITHUB_REPOSITORY;
-          const api = gitHubApi({ token: process.env.GH_TOKEN });
-          const pulls = await openPulls(api, repository);
-          let same = 0;
-          for (const pull of pulls) {
-            const read = await api("GET", `/repos/${repository}/pulls/${pull.number}`);
-            const statuses = await api(
-              "GET",
-              `/repos/${repository}/commits/${read.head.sha}/statuses?per_page=100`,
-            );
-            const status = statuses.find(({ context }) => context === STATUS_CONTEXT);
-            const expected = JSON.stringify([
-              read.head.sha,
-              read.base.repo.owner.login,
-              status?.state,
-              status?.description,
-            ]);
-            const got = JSON.stringify([
-              pull.headSha,
-              pull.owner,
-              pull.status?.state,
-              pull.status?.description,
-            ]);
-            if (expected === got) same += 1;
-            else console.log("PROBE_DIFFERENT", pull.number, expected, got);
-          }
-          console.log("PROBE", "pulls", pulls.length, "same", same);
-          PROBE
-          node "$RUNNER_TEMP/probe.mjs"
+          EVAL_API_KEY: ${{ secrets.EVAL_ANTHROPIC_API_KEY }}
+          EVAL_MODEL: ${{ inputs.model }}
+          EVAL_MODEL_COST: ${{ inputs.cost }}
+          EVAL_ONLY: ${{ inputs.only }}
+          EVAL_CONFIRM_COST: ${{ inputs.cap_usd }}
+          EVAL_OUT: ${{ github.workspace }}/.ci-output/integrity-exam
+        run: node scripts/evals/integrity-exam.mjs
       - name: 留下考卷和裁判的理由
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
