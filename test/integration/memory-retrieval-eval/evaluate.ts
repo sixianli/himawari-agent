@@ -7,7 +7,6 @@ import {
   DurableMemoryService,
   type EmbeddingProfile,
   embeddingIdentity,
-  LOCAL_ONNX_EMBEDDING_PROVIDER,
   type MemoryCategory,
   type MemoryIndexSearchResult,
   type MemoryIndexStorePort,
@@ -20,14 +19,12 @@ import {
   createThreadId,
 } from "@himawari-agent/domain";
 import {
-  AI_GATEWAY_BASE_URL,
   DEFAULT_RELEVANCE_TUNING,
   EgressEmbedder,
   type Embedder,
-  embeddingUsageFor,
   HybridMemoryProvider,
   LOCAL_ONNX_BASE_URL,
-  QWEN3_EMBEDDING_8B_DIMENSIONS,
+  localEmbeddingUsage,
 } from "@himawari-agent/memory-engine";
 import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
@@ -121,8 +118,7 @@ export interface RetrievalEvaluationOptions {
   readonly profile: EmbeddingProfile;
   readonly thresholds: readonly number[];
   readonly queryChunks: boolean;
-  readonly local?: { readonly stateRoot: string; readonly artifactSha256: string };
-  readonly gateway?: { readonly apiKey: () => Promise<string>; readonly costLimitMicros: number };
+  readonly local: { readonly stateRoot: string; readonly artifactSha256: string };
 }
 
 const PRODUCTION_MEMORY_LIMIT = 20;
@@ -194,53 +190,41 @@ export interface EvaluationEmbedder {
 }
 
 export async function evaluationEmbedder(
-  options: Pick<RetrievalEvaluationOptions, "profile" | "local" | "gateway">,
+  options: Pick<RetrievalEvaluationOptions, "profile" | "local">,
 ): Promise<EvaluationEmbedder> {
   const { profile } = options;
-  const local = profile.provider === LOCAL_ONNX_EMBEDDING_PROVIDER;
-  if (local !== Boolean(options.local)) throw new Error("MEMORY_EVAL_PROVIDER_MISMATCH");
-  if (!local && !options.gateway) throw new Error("MEMORY_EVAL_GATEWAY_REQUIRED");
-  const dimensions = local ? (profile.dimensions[0] ?? 0) : QWEN3_EMBEDDING_8B_DIMENSIONS;
+  const dimensions = profile.dimensions[0] ?? 0;
   const identity = embeddingIdentity({
     provider: profile.provider,
     model: profile.model,
     dimensions,
-    ...(options.local ? { artifactSha256: options.local.artifactSha256 } : {}),
+    artifactSha256: options.local.artifactSha256,
   });
   const usage = { requests: 0, inputTokens: 0, costMicros: 0 };
   const latencies: number[] = [];
-  let runtime: LocalOnnxEmbeddingRuntime | undefined;
-  let loadMs: number | null = null;
-  if (options.local) {
-    runtime = new LocalOnnxEmbeddingRuntime({
-      stateRoot: options.local.stateRoot,
-      profile,
-      dimensions,
-      artifactSha256: options.local.artifactSha256,
-    });
-    const started = performance.now();
-    await runtime.start();
-    loadMs = Math.round(performance.now() - started);
-    if (runtime.state !== "ready") throw new Error(`MEMORY_EVAL_MODEL_NOT_READY ${runtime.state}`);
-  }
-  const settle = embeddingUsageFor(profile.provider);
+  const runtime = new LocalOnnxEmbeddingRuntime({
+    stateRoot: options.local.stateRoot,
+    profile,
+    dimensions,
+    artifactSha256: options.local.artifactSha256,
+  });
+  const loadStarted = performance.now();
+  await runtime.start();
+  const loadMs = Math.round(performance.now() - loadStarted);
+  if (runtime.state !== "ready") throw new Error(`MEMORY_EVAL_MODEL_NOT_READY ${runtime.state}`);
   const inner = new EgressEmbedder({
     egress: testModelEgress(),
-    baseUrl: local ? LOCAL_ONNX_BASE_URL : AI_GATEWAY_BASE_URL,
+    baseUrl: LOCAL_ONNX_BASE_URL,
     profile,
     identity,
     dimensions,
-    ...(runtime
-      ? { fetch: runtime.fetch as typeof fetch }
-      : { apiKey: (options.gateway as NonNullable<typeof options.gateway>).apiKey }),
+    fetch: runtime.fetch as typeof fetch,
   });
   inner.bindBoundary(async (_request, send) => {
-    if (options.gateway && usage.costMicros >= options.gateway.costLimitMicros)
-      throw new Error(`MEMORY_EVAL_COST_LIMIT_REACHED ${usage.costMicros}`);
     const started = performance.now();
     const response = await send();
     latencies.push(performance.now() - started);
-    const settled = settle(response, profile.model, dimensions);
+    const settled = localEmbeddingUsage(response, profile.model, dimensions);
     usage.requests += 1;
     usage.inputTokens += settled.inputTokens;
     usage.costMicros += settled.reportedCostMicros ?? 0;
@@ -253,7 +237,7 @@ export async function evaluationEmbedder(
     latencies,
     loadMs,
     close: async () => {
-      await runtime?.close();
+      await runtime.close();
     },
   };
 }

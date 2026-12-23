@@ -7,7 +7,7 @@ export const TOOL_OPEN_SUBTHREAD = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-subthreads.ts"],
   layer: "tools",
   output: "free-text",
-  text: "开一个子线程在后台办一件事。子线程是另一个对话，它看不到主对话的全文，只看到你写的任务说明，自己定计划、一步步做，做完把结果交回给你，你验收后再告诉用户。什么时候开由你判断，按事情的大小：只问一件事、查一两次或换算一下就能答的，自己办，不开；要分别查清几样东西再比较或汇总的（例如比几款手机、几家保险），或者一句话里有几件互不依赖的事（例如一趟旅行里订酒店、办签证、换外币），每一样开一个子线程同时做，你只负责把交回的结果汇总给用户，不要自己在主对话里一样一样查；只有一件事、但要查很多资料、跑很多步的，开一个，免得主对话变长；先得查一步才知道有多少的（例如先列出文件夹里有多少份文件），先自己查这一步，多了再拆；几块之间要共用大量上下文、互相依赖的，不拆；用户说“在后台慢慢弄”“别让我等”的，开。开完就结束这一趟，不要等它做完。objective 写要做成什么；background 写为什么、背景；done_when 写怎样算做完；avoid 写不要做什么；deliver 写交回什么、多长；owner_messages 一般不填，程序会把这一轮用户说的话原样附给子线程；这件事还出自更早的消息、而你看得到那几条消息的编号（<owner-message> 标签上的 id）时才填，填了就只附你填的这几条，所以要把这一轮的也一起填上；matter 给这件大事起一个短名字，同一件大事拆出的几个子线程用同一个名字；title 给这个子线程起一个 20 字以内的短名字，说清它负责哪一块，例如“查航班”，用户在“后台在办”里看到的就是它；budget 是这件事总共最多能花多少美元，这个子线程和它下面再开的子线程合起来算，按事情大小定，不填用用户设的默认值，花到了整件事会停下并告诉你。回用户的话里只说你会去办，不说开了子线程、转给了谁这类内部过程。",
+  text: "开一个子线程在后台办一件事。子线程是另一个对话，它看不到主对话的全文，只看到你写的任务说明，自己定计划、一步步做，做完把结果交回给你，你验收后再告诉用户。什么时候开由你判断，按事情的大小：只问一件事、查一两次或换算一下就能答的，自己办，不开；要分别查清几样东西再比较或汇总的（例如比几款手机、几家保险），或者一句话里有几件互不依赖的事（例如一趟旅行里订酒店、办签证、换外币），每一样开一个子线程同时做，你只负责把交回的结果汇总给用户，不要自己在主对话里一样一样查；只有一件事、但要查很多资料、跑很多步的，开一个，免得主对话变长；先得查一步才知道有多少的（例如先列出文件夹里有多少份文件），先自己查这一步，多了再拆；几块之间要共用大量上下文、互相依赖的，不拆；用户说“在后台慢慢弄”“别让我等”的，开。开完就结束这一趟，不要等它做完。objective 写要做成什么；background 写为什么、背景；done_when 写怎样算做完；avoid 写不要做什么；deliver 写交回什么、多长；owner_messages 一般不填，程序会把这一轮用户说的话原样附给子线程；这件事还出自更早的消息、而你看得到那几条消息的编号（<owner-message> 标签上的 id）时才填，填了就只附你填的这几条，所以要把这一轮的也一起填上；matter 给这件大事起一个短名字，同一件大事拆出的几个子线程用同一个名字；title 给这个子线程起一个 20 字以内的短名字，说清它负责哪一块，例如“查航班”，用户在“后台在办”里看到的就是它；started_by 写这件事是谁起的头：用户交代的填 owner；你自己想到、用户没有交代过的填 self，并在 basis 写凭什么想到（哪句话、哪封信或哪条记忆，要具体，写不出就不开，这时 owner_messages 不用填）。self 的事只准备到差用户点头的那一步，交回以后由你决定说不说；开之前先看“后台在办”，同一件已经在办的不再开；budget 是这件事总共最多能花多少美元，这个子线程和它下面再开的子线程合起来算，按事情大小定，不填用用户设的默认值，花到了整件事会停下并告诉你。回用户的话里只说你会去办，不说开了子线程、转给了谁这类内部过程。",
 });
 
 export const TOOL_OPEN_NESTED_SUBTHREAD = fixedPrompt({
@@ -38,13 +38,54 @@ export const SUBTHREAD_NESTED_OWNER_WORDS = fixedPrompt({
   text: "（没有。用户的原话在主对话里，以上级写的任务说明为准。）",
 });
 
+export const SUBTHREAD_OWN_WORK = templatePrompt({
+  id: "subthreads.own-work",
+  purpose:
+    "任务说明开头加的一段：这件事是主对话自己想到的，凭什么想到，只准备到差用户点头的那一步就交回",
+  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("【这件事用户没有交代过】它是主对话自己想到、先替用户准备的。凭的是："),
+    slot("basis"),
+    text(
+      "\n准备到只差最后一步就交回：查清楚、比好、写好草稿、做好文件都可以做完；花钱、发给别人或公开、删改用户已有的东西和外面的东西、替用户答应别人，都不做，也不要去调用会做这些事的工具。交回时写清楚已经做好了什么（草稿写全文，文件写路径）、还差哪一步（要做什么、对谁、用什么内容）。查下来对用户没有影响的，就写没影响和依据，不为了交差硬找事。",
+    ),
+  ],
+});
+
+export const SUBTHREAD_OWN_WORK_WORDS = fixedPrompt({
+  id: "subthreads.own-work-words",
+  purpose: "主对话自己想到的事，任务说明里“用户的原话”一栏：用户没有说过",
+  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "（没有。用户没有交代过这件事。）",
+});
+
+export const SUBTHREAD_NOW_OWNERS = templatePrompt({
+  id: "subthreads.now-owners",
+  purpose: "主对话自己想到的事，用户开口问到时转给子线程的话：从现在起算用户交代的，附用户原话",
+  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text(
+      "用户问到这件事了，从现在起算用户交代的：接着已经做好的往下办，办完一定要交回结果。用户的原话：\n",
+    ),
+    slot("ownerWords"),
+    text("\n主对话的话："),
+    slot("text"),
+  ],
+});
+
 export const TOOL_SEND_TO_SUBTHREAD = fixedPrompt({
   id: "tools.send-to-subthread",
   purpose: "subthread_send 工具的描述：把主人的新要求或你的回答转给一个子线程",
   usedBy: ["apps/agent-service/src/production-subthreads.ts"],
   layer: "tools",
   output: "free-text",
-  text: "给一个子线程发一段话：用户中途改了要求、补了条件，或者你回答它问你的问题。subthread 填子线程编号，text 写要转的话，照用户的原意写清楚。子线程收到后会自己调整计划接着做。子线程花到预算停下后，要它接着做就在 budget 填新的总预算（美元，要比它和它下面的子线程已经花的多；它是你下面的第二层以下时，不能超过你这一支还剩的预算）；不加预算就发不过去。回用户的话里不说转给了谁，只自然地回应用户。",
+  text: "给一个子线程发一段话：用户中途改了要求、补了条件，或者你回答它问你的问题。你自己想到、正在后台办的事（started_by=self），用户说话问到同一件时，也用它把用户要什么转过去接着办，不要另开一个：转过去以后这件就算用户交代的，办完一定要告诉用户。subthread 填子线程编号，text 写要转的话，照用户的原意写清楚。子线程收到后会自己调整计划接着做。子线程花到预算停下后，要它接着做就在 budget 填新的总预算（美元，要比它和它下面的子线程已经花的多；它是你下面的第二层以下时，不能超过你这一支还剩的预算）；不加预算就发不过去。回用户的话里不说转给了谁，只自然地回应用户。",
 });
 
 export const TOOL_PASS_OWNER_WORDS = fixedPrompt({
@@ -221,7 +262,7 @@ export const SUBTHREAD_STATUS_BOARD_HEADER = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-subthreads.ts"],
   layer: "last-user-message",
   output: "free-text",
-  text: "【后台在办】你开的、还没结束的子线程现在的情况（用户看不到这一块，回用户时不要提）。status 是 queued（排队）、running（在做）、waiting_approval（要做的一件事在等用户同意）、waiting_answer（问了你问题在等你回）、waiting_result（在等兄弟子线程的结果）、idle（这一趟做完了、在等下一件事）、over_budget（花到预算停下了，等你决定加预算、改方向还是叫停）；progress 是它最近报的进展；下面每行一条待办。要看完整计划、修改历史和交回的结果，用 subthread_view。",
+  text: "【后台在办】你开的、还没结束的子线程现在的情况（用户看不到这一块，回用户时不要提）。status 是 queued（排队）、running（在做）、waiting_approval（要做的一件事在等用户同意）、waiting_answer（问了你问题在等你回）、waiting_result（在等兄弟子线程的结果）、idle（这一趟做完了、在等下一件事）、over_budget（花到预算停下了，等你决定加预算、改方向还是叫停）、returned（你自己想到的事办完了，交回的结果还没处理；用户正好问到时，用 subthread_view 看结果直接回答，不要重做）；写着 started_by=self 的是你自己想到、用户没有交代过的，basis 是凭什么想到，没写的都是用户交代的；progress 是它最近报的进展；下面每行一条待办。要看完整计划、修改历史和交回的结果，用 subthread_view。",
 });
 
 export const TOOL_TASK_CREATE = fixedPrompt({

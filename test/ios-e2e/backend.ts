@@ -249,14 +249,22 @@ async function freePort(): Promise<number> {
   });
 }
 
-async function fauxModel(): Promise<{
+interface FauxStreams {
+  stream(model: unknown, context: unknown, options?: unknown): unknown;
+  streamSimple(model: unknown, context: unknown, options?: unknown): unknown;
+}
+
+const AT_ONCE = 0;
+export const E2E_MODEL_REF = "ios-e2e-local";
+
+export async function fauxModel(answerTokensPerSecond: number): Promise<{
   models: PiModelBindingPort;
   descriptor: never;
 }> {
   const ai = (await import("@earendil-works/pi-ai")) as unknown as {
     InMemoryCredentialStore: new () => unknown;
     fauxProvider(options: { tokensPerSecond: number; tokenSize: { min: number; max: number } }): {
-      provider: unknown;
+      provider: FauxStreams;
       getModel(): unknown;
       setResponses(responses: readonly unknown[]): void;
     };
@@ -264,62 +272,39 @@ async function fauxModel(): Promise<{
     fauxToolCall(name: string, input: unknown, options?: unknown): unknown;
   };
   const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
-  const faux = ai.fauxProvider({
-    tokensPerSecond: ANSWER_TOKENS_PER_SECOND,
-    tokenSize: { min: 1, max: 2 },
-  });
   const respond = async (context: unknown) => {
-    const owner = lastOwnerText(context).trim();
-    const tool = toolOutcomeSinceOwner(context);
-    const results = toolResultsSinceOwner(context);
-    const mac = macChromeCalls(owner, results);
-    if (mac.length > 0) {
-      const next = mac[results.length];
-      if (next && !results.some((result) => result.isError)) {
-        await next.after?.();
-        return ai.fauxAssistantMessage(
-          ai.fauxToolCall(next.name, next.input, { id: `e2e-tool-${randomUUID()}` }),
-          { stopReason: "toolUse" },
-        );
-      }
-      return ai.fauxAssistantMessage(
-        `${ANSWER_OPENING}“${owner}”。${MAC_CHROME_DONE}${macChromeSummary(results)}${ANSWER_ENDING}`,
-      );
-    }
-    const steps = handOverCalls(owner, results);
-    const step = steps[results.length];
-    if (
-      steps.length > 0 &&
-      step &&
-      !results.some((result, at) => result.isError && !steps[at]?.mayBeRefused)
-    )
-      return ai.fauxAssistantMessage(
-        ai.fauxToolCall(step.name, step.input, { id: `e2e-tool-${randomUUID()}` }),
-        { stopReason: "toolUse" },
-      );
-    if (steps.length > 0)
-      return ai.fauxAssistantMessage(e2eAnswer(owner, tool, contentText(results.at(-1)?.content)));
-    const call = toolCallFor(owner);
-    if (call && tool === "none")
-      return ai.fauxAssistantMessage(
-        ai.fauxToolCall(call.name, call.input, {
-          id: `e2e-tool-${randomUUID()}`,
-        }),
-        { stopReason: "toolUse" },
-      );
-    return ai.fauxAssistantMessage(e2eAnswer(owner, tool));
+    const call = nextToolCall(context);
+    if (!call) return ai.fauxAssistantMessage(finalAnswer(context));
+    await call.after?.();
+    return ai.fauxAssistantMessage(
+      ai.fauxToolCall(call.name, call.input, { id: `e2e-tool-${randomUUID()}` }),
+      { stopReason: "toolUse" },
+    );
   };
-  const refill = () => faux.setResponses(Array.from({ length: 500 }, () => respond));
-  refill();
-  setInterval(refill, 600_000).unref();
+  const speaking = (tokensPerSecond: number) => {
+    const faux = ai.fauxProvider({ tokensPerSecond, tokenSize: { min: 1, max: 2 } });
+    const refill = () => faux.setResponses(Array.from({ length: 500 }, () => respond));
+    refill();
+    setInterval(refill, 600_000).unref();
+    return faux;
+  };
+  const answers = speaking(answerTokensPerSecond);
+  const toolCalls = speaking(AT_ONCE);
+  const streamsFor = (context: unknown) => (nextToolCall(context) ? toolCalls : answers).provider;
+  const provider: FauxStreams = {
+    ...answers.provider,
+    stream: (model, context, options) => streamsFor(context).stream(model, context, options),
+    streamSimple: (model, context, options) =>
+      streamsFor(context).streamSimple(model, context, options),
+  };
   const runtime = await ModelRuntime.create({
     credentials: new ai.InMemoryCredentialStore() as never,
     refreshOnCreate: false,
     modelsPath: null,
   });
-  runtime.registerNativeProvider(faux.provider as never);
+  runtime.registerNativeProvider(provider as never);
   const descriptor = {
-    ref: "ios-e2e-local",
+    ref: E2E_MODEL_REF,
     provider: "faux",
     model: "faux-1",
     version: "1.0.0-ios-e2e",
@@ -335,7 +320,7 @@ async function fauxModel(): Promise<{
     resolve: async (ref) => {
       if (ref !== descriptor.ref) throw new Error("IOS_E2E_UNKNOWN_MODEL");
       return {
-        model: faux.getModel(),
+        model: answers.getModel(),
         modelRuntime: runtime,
         descriptor,
         admissionCost: { pricing: descriptor.pricing, estimatedCostMicros: 1 },
@@ -350,6 +335,7 @@ function toolCallFor(owner: string): { name: string; input: Record<string, strin
     return {
       name: "subthread_open",
       input: {
+        started_by: "owner",
         objective: owner,
         background: "端到端测试",
         done_when: "查到一家酒店的价格",
@@ -416,6 +402,7 @@ interface ScriptedCall {
   readonly name: string;
   readonly input: Record<string, unknown>;
   readonly mayBeRefused?: boolean;
+  readonly after?: () => Promise<void>;
 }
 
 function handOverCalls(owner: string, results: readonly { content?: unknown }[]): ScriptedCall[] {
@@ -552,10 +539,7 @@ function releaseMacChromeStop() {
   for (const resolve of waiting) resolve();
 }
 
-function macChromeCalls(
-  owner: string,
-  results: readonly { content?: unknown }[],
-): { name: string; input: Record<string, unknown>; after?: () => Promise<void> }[] {
+function macChromeCalls(owner: string, results: readonly { content?: unknown }[]): ScriptedCall[] {
   const open = {
     name: BROWSER_TOOL,
     input: { action: "open", browser: "owner", url: `${APP_SIGN_IN_SITE}/login` },
@@ -634,6 +618,31 @@ function loginPage(result: string) {
     password,
     login: { username: published[1] as string, password: published[2] as string },
   };
+}
+
+function nextToolCall(context: unknown): ScriptedCall | null {
+  const owner = lastOwnerText(context).trim();
+  const results = toolResultsSinceOwner(context);
+  const mac = macChromeCalls(owner, results);
+  if (mac.length > 0)
+    return results.some((result) => result.isError) ? null : (mac[results.length] ?? null);
+  const steps = handOverCalls(owner, results);
+  if (steps.length > 0)
+    return results.some((result, at) => result.isError && !steps[at]?.mayBeRefused)
+      ? null
+      : (steps[results.length] ?? null);
+  return toolOutcomeSinceOwner(context) === "none" ? toolCallFor(owner) : null;
+}
+
+function finalAnswer(context: unknown): string {
+  const owner = lastOwnerText(context).trim();
+  const results = toolResultsSinceOwner(context);
+  if (macChromeCalls(owner, results).length > 0)
+    return `${ANSWER_OPENING}“${owner}”。${MAC_CHROME_DONE}${macChromeSummary(results)}${ANSWER_ENDING}`;
+  const tool = toolOutcomeSinceOwner(context);
+  return handOverCalls(owner, results).length > 0
+    ? e2eAnswer(owner, tool, contentText(results.at(-1)?.content))
+    : e2eAnswer(owner, tool);
 }
 
 function toolOutcomeSinceOwner(context: unknown): ToolOutcome {
@@ -877,7 +886,9 @@ async function seedMainThread(
   }
 }
 
-export async function startE2eBackend(options: { log?: boolean } = {}): Promise<E2eBackend> {
+export async function startE2eBackend(
+  options: { log?: boolean; answerTokensPerSecond?: number } = {},
+): Promise<E2eBackend> {
   logging = options.log ?? false;
   const root = await mkdtemp(path.join(tmpdir(), "himawari-ios-e2e-"));
   const tls = await certificates(root);
@@ -1042,7 +1053,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
       createdAt: clock.now(),
     }),
   );
-  const model = await fauxModel();
+  const model = await fauxModel(options.answerTokensPerSecond ?? ANSWER_TOKENS_PER_SECOND);
   const adapters = createReferenceAdapterSet({ clock });
   const stateDirectory = path.join(root, "pi");
   await mkdir(stateDirectory, { recursive: true });
@@ -1087,7 +1098,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
     workers: new ScriptedWorkerRunPort(),
     live,
     policy: async () => ({
-      modelRef: "ios-e2e-local",
+      modelRef: E2E_MODEL_REF,
       systemInstructionRef: SYSTEM_REF,
       policyVersion: "ios-e2e-policy",
       policies: [],
@@ -1333,6 +1344,7 @@ function backgroundRuns(h: Harness, clock: LiveClock, wakeRuns: () => void) {
                   fromOwner: false,
                   priority: 0,
                   threadId: null,
+                  subthreadId: null,
                   summaryRef: null,
                   status: "running",
                   outcome: null,
