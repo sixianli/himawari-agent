@@ -33,7 +33,7 @@ export function createProductionTitledRuntime(
   const capture = runtime.captureStoppedAnswer;
   return {
     cancel: (runId, reason) => runtime.cancel(runId, reason),
-    pauseForHandover: () => runtime.pauseForHandover?.(),
+    pauseForHandover: (limitMs) => runtime.pauseForHandover?.(limitMs),
     idleMs: (runId) => runtime.idleMs?.(runId),
     noteRound: (runId, note) => runtime.noteRound?.(runId, note),
     ...(capture ? { captureStoppedAnswer: (runId) => capture.call(runtime, runId) } : {}),

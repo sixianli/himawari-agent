@@ -349,6 +349,30 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static let fileNoteRunId = "run:own:demo-stopped"
+    public static let fileNoteMessageId = "m3"
+
+    public static func fileNote() -> DemoChatState {
+        let start = todayAt(14, 56)
+        var note = message(fileNoteMessageId, 3, role: "system", runId: fileNoteRunId, at: start.addingTimeInterval(120))
+        note["files"] = [
+            ["fileId": changedFileId, "name": "sunflower-garden.html", "kind": "web", "mediaType": "text/html", "sizeBytes": 4_096, "version": 3],
+        ] as [[String: Any]]
+        return osaka(
+            messages: [
+                message("m1", 1, role: "owner", runId: fileNoteRunId, at: start),
+                message("m2", 2, role: "agent", runId: fileNoteRunId, at: start.addingTimeInterval(20)),
+                note,
+            ],
+            runs: [(fileNoteRunId, "failed")],
+            texts: [
+                "text:m1": "把向日葵改成晶能塔，再加一个冰塔",
+                "text:m2": "好，我先看一下现在的代码，马上改。",
+                "text:\(fileNoteMessageId)": "这一轮改了 1 个文件，Himawari 没提：sunflower-garden.html",
+            ]
+        )
+    }
+
     static let photoIcons: [IconName] = [.cloud, .camera, .car, .compass, .bolt, .calendar, .mapPin, .folder]
 
     public static func attachments(photos count: Int) -> DemoChatState {

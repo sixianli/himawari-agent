@@ -981,6 +981,10 @@ public enum FileChangesDemo {
         return OwnerFilesStore(files: [pvz], contents: [pvz.fileId: Data(heldLines.joined(separator: "\n").utf8)], held: [heldApprovalId: held])
     }
 
+    public static func noteDoneActions() -> DoneActionsStore {
+        DoneActionsStore.demo()
+    }
+
     public static func store() -> OwnerFilesStore {
         let v3 = page(3)
         let v2 = page(2)

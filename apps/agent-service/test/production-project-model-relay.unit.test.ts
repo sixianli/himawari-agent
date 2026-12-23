@@ -52,6 +52,7 @@ async function setup(
 ) {
   const seen: Seen[] = [];
   const outcomes: ProjectModelOutcome[] = [];
+  const answers: { readonly status: number }[] = [];
   const upstream = await listen(
     createServer((incoming, response) => {
       let text = "";
@@ -78,6 +79,10 @@ async function setup(
             model: "chosen",
             baseUrl: `${upstream}/v1`,
             secret: KEY,
+            signal: new AbortController().signal,
+            answered: (response) => {
+              answers.push(response);
+            },
             settle: async (outcome) => {
               outcomes.push(outcome);
             },
@@ -90,7 +95,7 @@ async function setup(
     body: string,
     headers: Record<string, string> = { [PROJECT_LINE_HEADER]: encodeProjectLine(LINE) },
   ) => fetch(`${relay}${path}`, { method: "POST", body, headers });
-  return { relay, send, seen, outcomes };
+  return { relay, send, seen, outcomes, answers };
 }
 
 const event = (body: object) => `data: ${JSON.stringify(body)}\n\n`;
@@ -189,11 +194,14 @@ describe("项目电脑的模型请求换钥匙和记账", () => {
   });
 
   it("反向：上游报错里带着真钥匙，也不会传进电脑", async () => {
-    const { send, outcomes } = await setup({ status: 401, body: `bad key ${KEY}` });
+    const { send, outcomes, answers } = await setup({ status: 401, body: `bad key ${KEY}` });
     const response = await send("/v1/messages", '{"model":"chosen","messages":[]}');
     expect(response.status).toBe(401);
     expect(await response.text()).toBe("bad key [key]");
     expect(outcomes).toEqual([{ kind: "refused", httpStatus: 401 }]);
+    expect(answers).toMatchObject([
+      { status: 401, refusal: { reason: "key_rejected", words: "bad key [key]" } },
+    ]);
   });
 
   it("中途叫停：上游也停下，已经报出的用量照记，标成没完；没报用量的记成不确定", async () => {
@@ -206,7 +214,13 @@ describe("项目电脑的模型请求换钥匙和记账", () => {
           usage: { inputTokens: 9, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 },
         },
       ],
-      [event({ type: "ping" }), { kind: "unknown" }],
+      [
+        event({ type: "ping" }),
+        {
+          kind: "estimated",
+          usage: { inputTokens: 16, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
+        },
+      ],
     ] as const) {
       const { relay, outcomes } = await setup({ body, hold: true });
       await new Promise<void>((resolve, reject) => {

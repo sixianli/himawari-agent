@@ -82,7 +82,12 @@ export function createProductionRunExpiry(options: {
     )
       throw new Error("RUN_EXPIRY_INPUT_INVALID");
     const at = options.clock.now();
-    const deadlineAt = recoveryDeadline(frozen, saved, at);
+    const projectLine =
+      source.threadId !== null &&
+      (await options.repository
+        .projects()
+        .readLine({ ownerId, agentId, threadId: source.threadId })) !== undefined;
+    const deadlineAt = projectLine ? at : recoveryDeadline(frozen, saved, at);
     if (at < deadlineAt && saved.checkpoint.diagnosticCode !== "RUNTIME_TOOL_RESULT_UNKNOWN")
       return false;
     const result = await recovery.settleExpired({

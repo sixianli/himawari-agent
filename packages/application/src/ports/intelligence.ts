@@ -325,7 +325,7 @@ export type RuntimeCancelReason = "run_cancelled" | "execution_interrupted";
 export interface AgentRuntimePort {
   run(request: RuntimeRequest): AsyncIterable<RuntimeEvent>;
   cancel(runId: RunId, reason: RuntimeCancelReason): Promise<void>;
-  pauseForHandover?(): void;
+  pauseForHandover?(limitMs: number): void;
   idleMs?(runId: RunId): number | undefined;
   noteRound?(runId: RunId, note: RuntimeRoundNote): void;
   captureStoppedAnswer?(runId: RunId): Promise<PayloadRef | null>;

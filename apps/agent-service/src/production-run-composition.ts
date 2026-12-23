@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
+  type AgentRuntimePort,
   activeHandoverPause,
   type ClockPort,
   type ContextConversationRecallPort,
@@ -44,6 +45,7 @@ import {
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
   type PiModelBindingPort,
+  RemotePiRuntime,
   type RuntimeToolCallProgress,
 } from "@himawari-agent/runtime-pi";
 import {
@@ -96,6 +98,7 @@ import {
   type ProductionMemoryEpisodesOptions,
 } from "./production-memory-episodes.js";
 import type { ModelUsageRecording } from "./production-model-composition.js";
+import type { ProductionProjects } from "./production-projects.js";
 import { ProductionRecallCitations } from "./production-recall-citations.js";
 import { ProductionRoundTitles } from "./production-round-titles.js";
 import {
@@ -116,6 +119,9 @@ import { createProductionTitledRuntime } from "./production-titled-runtime.js";
 import { createProductionToolResultRecovery } from "./production-tool-result-recovery.js";
 import { ProductionUploadedFiles } from "./production-uploaded-files.js";
 import type { ModelOutageBreaker } from "./retry-backoff.js";
+
+const PROJECT_PI_STOP_GRACE_MS = 15_000;
+const PROJECT_PI_QUIET_MS = 30 * 60_000;
 
 export interface ProductionRunCompositionOptions {
   readonly egress: ModelEgress;
@@ -230,6 +236,11 @@ export interface ProductionRunCompositionOptions {
   readonly onFailure: (failure: ProductionRunDispatchLoopFailure) => void;
   readonly isolateFailure?: (error: unknown, source: FailureSource) => Promise<void>;
   readonly onRunTiming?: (diagnostic: RunTimingDiagnostic) => void;
+  readonly onProjectPiFailure?: (request: RuntimeRequest, code: string, detail: string) => void;
+  readonly projects?: Pick<
+    ProductionProjects,
+    "remote" | "runtime" | "lineOf" | "lastModelResponse"
+  >;
   readonly onRunSettled?: (runId: string, status: "completed" | "failed" | "cancelled") => void;
   readonly onBackgroundFailure?: (runId: string, error: unknown) => void;
 }
@@ -548,7 +559,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
         fencingToken: fence.fencingToken,
         consumerId: options.instanceId,
       }),
-    warm: (input): Promise<CacheWarmOutcome> => runtime.warmCache(input),
+    warm: (input): Promise<CacheWarmOutcome> => chatRuntime.warmCache(input),
     idleCompaction: {
       history: async (threadId) => {
         const latest = await repository
@@ -556,7 +567,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
           .readLatestRuntimeHistory(ownerId, agentId, threadId);
         return latest && resolvedProjection.loadHistory(latest.reference, modelVisibleCeiling());
       },
-      compact: (input): Promise<IdleCompactionOutcome> => runtime.compactWhileIdle(input),
+      compact: (input): Promise<IdleCompactionOutcome> => chatRuntime.compactWhileIdle(input),
       save: (base, messages) =>
         resolvedProjection.captureHistory({
           runId: base.runId,
@@ -564,22 +575,47 @@ export function createProductionRunComposition(options: ProductionRunComposition
           messages,
           base,
         }),
-      cache: (input) => runtime.cacheAfterCompaction(input),
+      cache: (input) => chatRuntime.cacheAfterCompaction(input),
       onOutcome: (observation) => options.onIdleCompaction?.(observation),
     },
     onFailure: cacheKeepaliveFailure,
   });
-  const runtime: PiAgentRuntimeAdapter = new PiAgentRuntimeAdapter({
-    egress: options.egress,
-    ...(options.runObservations
-      ? {
-          onRunEvent: observeRunEvents({
-            ownerId,
-            agentId,
-            recording: options.runObservations,
+  const observedEvents = options.runObservations
+    ? {
+        onRunEvent: observeRunEvents({
+          ownerId,
+          agentId,
+          recording: options.runObservations,
+        }),
+      }
+    : {};
+  const liveProgress = options.live
+    ? {
+        onAssistantText: (
+          request: RuntimeRequest,
+          message: { readonly timestamp: unknown; readonly text: string },
+        ) =>
+          options.live?.assistantText({
+            threadId: request.threadId,
+            runId: request.runId,
+            timestamp: message.timestamp,
+            text: recallCitations.liveText(message.text),
           }),
-        }
-      : {}),
+        onToolCallProgress: (request: RuntimeRequest, progress: RuntimeToolCallProgress) =>
+          options.live?.toolProgress({
+            threadId: request.threadId,
+            runId: request.runId,
+            calls: progress.calls.map(({ content, ...call }) =>
+              content !== undefined && processStepWritesWholeFile(call.name)
+                ? { ...call, content }
+                : call,
+            ),
+          }),
+      }
+    : {};
+  const chatRuntime: PiAgentRuntimeAdapter = new PiAgentRuntimeAdapter({
+    egress: options.egress,
+    ...observedEvents,
     ...(options.toolRefusalLimits ? { toolRefusalLimits: options.toolRefusalLimits } : {}),
     continuations,
     projection,
@@ -609,30 +645,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     now: () => clock.now(),
     logicalSlot: (_request, ordinal) => `agent-stream:${ordinal}`,
     ...(options.onToolCallStarted ? { onToolCallStarted: options.onToolCallStarted } : {}),
-    ...(options.live
-      ? {
-          onAssistantText: (
-            request: RuntimeRequest,
-            message: { readonly timestamp: unknown; readonly text: string },
-          ) =>
-            options.live?.assistantText({
-              threadId: request.threadId,
-              runId: request.runId,
-              timestamp: message.timestamp,
-              text: recallCitations.liveText(message.text),
-            }),
-          onToolCallProgress: (request: RuntimeRequest, progress: RuntimeToolCallProgress) =>
-            options.live?.toolProgress({
-              threadId: request.threadId,
-              runId: request.runId,
-              calls: progress.calls.map(({ content, ...call }) =>
-                content !== undefined && processStepWritesWholeFile(call.name)
-                  ? { ...call, content }
-                  : call,
-              ),
-            }),
-        }
-      : {}),
+    ...liveProgress,
     ...(options.onModelStreamFailed ? { onModelStreamFailed: options.onModelStreamFailed } : {}),
     cacheRetention: async (request: RuntimeRequest) =>
       request.threadId !== null &&
@@ -654,6 +667,27 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(options.modelFallback ? { modelFallback: options.modelFallback } : {}),
     ...(options.modelUsage ? { usage: options.modelUsage } : {}),
   });
+  const runtime: AgentRuntimePort = options.projects
+    ? options.projects.runtime(
+        chatRuntime,
+        new RemotePiRuntime({
+          ...observedEvents,
+          ...liveProgress,
+          remote: (request) =>
+            (options.projects as NonNullable<typeof options.projects>).remote(request),
+          projection,
+          continuations,
+          lastModelResponse: (request) => options.projects?.lastModelResponse(request),
+          ...(options.tools.subscribeSteer
+            ? { subscribeSteer: options.tools.subscribeSteer.bind(options.tools) }
+            : {}),
+          ...(options.onProjectPiFailure ? { onFailure: options.onProjectPiFailure } : {}),
+          now: () => clock.now(),
+          stopGraceMs: PROJECT_PI_STOP_GRACE_MS,
+          quietMs: PROJECT_PI_QUIET_MS,
+        }),
+      )
+    : chatRuntime;
   const titles = options.generateTitle
     ? new ProductionThreadTitles({
         threads: repository.threadRepository(),
@@ -988,6 +1022,12 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(background ? { background } : {}),
   });
   const input = new RunExecutionInputService({
+    ...(options.projects
+      ? {
+          runsUntilDone: async (source) =>
+            (await options.projects?.lineOf(source.threadId)) !== undefined,
+        }
+      : {}),
     roundMs: configuration.deadlines.runMs,
     source: repository.runExecutionSource(ownerId, agentId),
     artifacts,
@@ -1074,6 +1114,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     clock,
     executionLeaseDurationMs: 30_000,
     maximumRunsPerPump: configuration.concurrency.totalRuns,
+    ...(options.projects ? { projectLinesHaveOwnRoom: true } : {}),
     onCapacityFreed: () => {
       loopRef?.wakeup();
     },
