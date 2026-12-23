@@ -85,12 +85,7 @@ struct MailboxPage: View {
     }
 
     private func copy(_ address: String) {
-        #if canImport(UIKit)
-        UIPasteboard.general.string = address
-        #elseif canImport(AppKit)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(address, forType: .string)
-        #endif
+        SystemCopy.write(address)
         copied = true
     }
 }
