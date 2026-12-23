@@ -693,12 +693,20 @@ export async function processQueue({
   const remainingGroups = (candidate) =>
     candidate.fromGroup ? state.groups.slice(1) : state.groups;
 
-  const mergeCandidate = async (candidate, run, main) => {
-    if (main !== candidate.base) return drop("main-moved");
+  const pullChangedSince = async (candidate) => {
     for (const pr of candidate.prs) {
       const live = await github.pull(pr.number);
       const problem = livePrProblem(live, github.repository, pr.head) ?? (live.draft && "draft");
-      if (problem) return drop(`pr-${problem} #${pr.number}`);
+      if (problem) return `pr-${problem} #${pr.number}`;
+    }
+    return null;
+  };
+
+  const mergeCandidate = async (candidate, run, main) => {
+    if (main !== candidate.base) return drop("main-moved");
+    const changed = await pullChangedSince(candidate);
+    if (changed) return drop(changed);
+    for (const pr of candidate.prs) {
       const waiting = blockingChecks(await github.requiredStates(pr.head));
       if (waiting.length > 0)
         return drop(`checks-not-green #${pr.number} ${describeChecks(waiting)}`);
@@ -838,9 +846,10 @@ export async function processQueue({
     }
     if (running.length > 0) {
       const urls = running.map((run) => run.url).join(" ");
-      if (main !== candidate.base) {
+      const outdated = main === candidate.base ? await pullChangedSince(candidate) : "main-moved";
+      if (outdated) {
         await stopRunning();
-        return drop("main-moved");
+        return drop(outdated);
       }
       if (now() - Date.parse(candidate.createdAt) > candidateTimeoutMs) {
         await stopRunning();

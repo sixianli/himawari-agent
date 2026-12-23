@@ -1235,6 +1235,36 @@ describe("合并队列 [ADR-0268]", () => {
     expect(state.candidate.branch).not.toBe(first.candidate.branch);
   });
 
+  it.each([
+    [
+      "有新推送（真实那次：候选 51245854637，12-23 13:19 开，PR 1564 随后推了新提交，剩下四份集成测试还在排机器白跑）",
+      (env) => env.fake.addPr(3, { "e.txt": "改过\n" }, { check: "pending" }),
+    ],
+    ["被去掉标签", (env) => Object.assign(env.fake.prs.get(3), { labels: [] })],
+    ["转回草稿", (env) => Object.assign(env.fake.prs.get(3), { draft: true })],
+    ["被关掉", (env) => Object.assign(env.fake.prs.get(3), { state: "closed" })],
+  ])(
+    "候选还在跑时里面有个 PR %s：测完也合不了，马上停掉，用其余的重开，不算谁的错",
+    async (_name, change) => {
+      const env = setup();
+      env.fake.addPr(1, { "c.txt": "c\n" });
+      env.fake.addPr(2, { "d.txt": "d\n" });
+      env.fake.addPr(3, { "e.txt": "e\n" });
+      const first = (await step(env)).candidate;
+      const run = env.fake.runs.at(-1);
+      run.status = "in_progress";
+      change(env);
+      const state = await step(env);
+      expect(env.fake.calls.filter(([name]) => name === "cancel")).toEqual([["cancel", run.id]]);
+      expect(remoteBranches(env.origin)).not.toContain(`refs/heads/${first.branch}`);
+      expect(state.candidate.prs.map((pr) => pr.number)).toEqual([1, 2]);
+      expect(state.undecided).toBe(0);
+      expect(env.fake.calls.some(([name]) => ["addLabel", "removeLabel"].includes(name))).toBe(
+        false,
+      );
+    },
+  );
+
   it("候选通过后、合并前 PR 有新推送或被去掉标签：一个都不合，丢掉候选", async () => {
     const env = setup();
     env.fake.addPr(1, { "c.txt": "c\n" });
