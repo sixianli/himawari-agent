@@ -257,6 +257,7 @@ import { ProductionModelRequestTexts } from "./production-model-request-texts.js
 import {
   productionOutboundContentGate,
   productionOwnerIntentGate,
+  productionSubmissionCheck,
 } from "./production-owner-intent.js";
 import { ProductionOwnerRuleTools, ProductionOwnerRuleWriter } from "./production-owner-rules.js";
 import { ProductionOwnerSteering } from "./production-owner-steering.js";
@@ -323,6 +324,11 @@ import { productionToolActionRegistry } from "./production-tool-actions.js";
 import { toolCallSandboxPrewarm } from "./production-tool-call-prewarm.js";
 import { ProductionUnneededBoard } from "./production-unneeded-board.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
+import {
+  type CancelRun,
+  type ReplacedCard,
+  replaceWaitingCard,
+} from "./production-waiting-cards.js";
 import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
 import { createProductionWorkerParentBindingRegistry } from "./production-worker-parent-binding-registry.js";
 import { retiredMailAddresses } from "./retired-mail-addresses.js";
@@ -1944,6 +1950,18 @@ export async function startTenantRuntime(
       if (!modelComposition || !memoryComposition || !durableMemory || !protector || !worker)
         throw new Error("PUBLIC_RUNTIME_DEPENDENCY_MISSING");
       const activeAuthority = authorityLifecycle;
+      const stopRun: CancelRun = async (input) => {
+        if (!runs) throw new Error("RUN_COORDINATOR_UNAVAILABLE");
+        if (await runs.background?.cancel(input.runId)) return;
+        await runs.coordinator.cancel({
+          ownerId: configuration.ownerId,
+          agentId: configuration.agentId,
+          runId: input.runId,
+          authority: activeAuthority.authorityLease(),
+          command: input.command,
+          reasonCode: "OWNER_REQUESTED_STOP",
+        });
+      };
       const payloads = repository.payloadStore(configuration.ownerId, configuration.agentId);
       const artifacts = repository.runPayloadArtifactPort(
         configuration.ownerId,
@@ -2631,7 +2649,34 @@ export async function startTenantRuntime(
             .ownerPreferences()
             .read({ ownerId: configuration.ownerId, agentId: configuration.agentId })
         ).locale;
+      const submissionCheck = productionSubmissionCheck({
+        configuration,
+        secretSource: hostModelSources(configuration).provider,
+      });
+      const replaceBrowserCard = (replaced: ReplacedCard) =>
+        replaceWaitingCard(
+          {
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            approvals: requireValue(repository).authorizationStore(),
+            sources: requireValue(repository).runExecutionSource(
+              configuration.ownerId,
+              configuration.agentId,
+            ),
+            clock,
+            cancelRun: stopRun,
+          },
+          replaced,
+        );
       const browser = createConfiguredBrowserTools(configuration, {
+        replaceWaitingCard: replaceBrowserCard,
+        ...(submissionCheck ? { submissionCheck } : {}),
+        runFinished: async (runId) => {
+          const stored = await requireValue(repository)
+            .runLifecycle(configuration.ownerId, configuration.agentId, authority)
+            .readRun(runId as RuntimeToolInvocation["runId"]);
+          return !stored || ["completed", "failed", "cancelled"].includes(stored.run.status);
+        },
         memory: new DurableBrowserMemory({
           configuration,
           state: repository,
@@ -4841,18 +4886,7 @@ export async function startTenantRuntime(
             component: "agent-service",
             ...warning,
           }),
-        cancelRun: async (input) => {
-          if (!runs) throw new Error("RUN_COORDINATOR_UNAVAILABLE");
-          if (await runs.background?.cancel(input.runId)) return;
-          await runs.coordinator.cancel({
-            ownerId: configuration.ownerId,
-            agentId: configuration.agentId,
-            runId: input.runId,
-            authority: activeAuthority.authorityLease(),
-            command: input.command,
-            reasonCode: "OWNER_REQUESTED_STOP",
-          });
-        },
+        cancelRun: stopRun,
         configuration,
         repository,
         authority: () => activeAuthority.authorityFence(),
