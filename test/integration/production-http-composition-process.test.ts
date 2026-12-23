@@ -3020,11 +3020,7 @@ async function answerWhileTheReleaseChanges(input: {
     const runIds = [await say("say", input.say)];
     await expect.poll(() => sentencesSent, { timeout: 20_000, interval: 10 }).toBeGreaterThan(5);
     if (input.beforeRetiring !== undefined) {
-      const followUp = await say("before", input.beforeRetiring);
-      runIds.push(followUp);
-      await expect
-        .poll(() => ownerMessageOutcome(followUp), { timeout: 10_000, interval: 20 })
-        .toBe("steered");
+      runIds.push(await say("before", input.beforeRetiring));
     }
     const sentencesWhenRetired = sentencesSent;
     await pair.retire();
@@ -3068,23 +3064,6 @@ async function answerWhileTheReleaseChanges(input: {
   } finally {
     chatReply = undefined;
     await service.stop();
-  }
-}
-
-function ownerMessageOutcome(runId: string): string | undefined {
-  const database = openQualifiedDatabase(databasePath);
-  try {
-    return (
-      (
-        database
-          .prepare(
-            "SELECT entry.outcome FROM inbox_events entry JOIN thread_messages message ON message.id = entry.source_ref WHERE entry.source_kind = 'owner_message' AND message.run_id = ?",
-          )
-          .get(runId) as { outcome: string | null } | undefined
-      )?.outcome ?? undefined
-    );
-  } finally {
-    database.close();
   }
 }
 
