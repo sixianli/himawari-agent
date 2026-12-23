@@ -132,8 +132,8 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
                 .filter(({ createdAt }) => Date.parse(createdAt) >= askedAt)
                 .map(({ runId }) => runId),
             );
-            const stepsInReplyRound = outcome.toolSteps.filter(({ runId }) =>
-              replyRounds.has(runId),
+            const stepsInReplyRound = outcome.toolSteps.filter(
+              ({ runId, phase }) => phase === "started" && replyRounds.has(runId),
             ).length;
             const scored = way.onlyReply
               ? scoreReply({
