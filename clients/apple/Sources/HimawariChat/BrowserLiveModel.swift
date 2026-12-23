@@ -258,7 +258,10 @@ public final class BrowserLiveModel {
     }
 
     private func drive() async -> BrowserLiveChannel? {
-        guard let channel else { return nil }
+        guard let channel else {
+            BrowserLiveSends.shared.unconnected += 1
+            return nil
+        }
         if mode == .takeover { return channel }
         guard phase == .live, frame != nil, sight?.hasPicture != false else { return nil }
         notice = nil

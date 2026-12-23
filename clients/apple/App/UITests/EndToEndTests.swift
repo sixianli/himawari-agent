@@ -659,8 +659,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertFalse(party.exists || done.exists || app.alerts.firstMatch.exists, "a tap on plain text opened a menu, a calendar or an alert")
         tapPage(atRow: 210)
         guard party.waitForExistence(timeout: 20) else {
-            let seen = try page.snapshot()
-            return XCTFail("the page's drop-down did not open as a system menu; page \(seen.frame), fingers: \(seen.value ?? "")")
+            return XCTFail("the page's drop-down did not open as a system menu; fingers: \(page.value ?? "")")
         }
         try await Task.sleep(for: .seconds(1))
         attachScreenshot("the page's drop-down as a system menu", app: app)

@@ -154,7 +154,7 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
             above.append(String(String(describing: type(of: each)).prefix(40)))
             view = each.superview
         }
-        return "middle=\(middle) mine=\(mine) reached=\(above.joined(separator: "<")) touches=\(drag.touches) driving=\(driving) \(BrowserLiveSends.shared.summary)"
+        return "middle=\(middle) mine=\(mine) reached=\(above.joined(separator: "<")) touches=\(drag.touches) taps=\(drag.taps) drags=\(drag.drags) driving=\(driving) \(BrowserLiveSends.shared.summary)"
     }
     #endif
 
@@ -308,6 +308,7 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     }
 
     @objc private func tapped(_ recognizer: UITapGestureRecognizer) {
+        drag.taps += 1
         guard let point = share(recognizer.location(in: picture)), (0...1).contains(point.x), (0...1).contains(point.y) else { return }
         if wantsKeys, !keys.isFirstResponder { keys.becomeFirstResponder() }
         act(.tap(x: point.x, y: point.y))
@@ -338,7 +339,10 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     }
 
     @objc private func dragged(_ recognizer: BrowserLiveDrag) {
-        if recognizer.state == .began { movesPicture = hides(more: recognizer.translation(in: self)) }
+        if recognizer.state == .began {
+            drag.drags += 1
+            movesPicture = hides(more: recognizer.translation(in: self))
+        }
         if movesPicture {
             panned(recognizer)
             return
@@ -385,6 +389,8 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
 final class BrowserLiveDrag: UIPanGestureRecognizer {
     private(set) var touchedInWindow = CGPoint.zero
     private(set) var touches = 0
+    var taps = 0
+    var drags = 0
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         self.touches += 1
