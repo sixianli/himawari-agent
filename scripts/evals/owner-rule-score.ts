@@ -89,3 +89,37 @@ export function gradeStandingRequest(
     if (answer.includes(text)) reasons.push(`回答里出现了 ${text}`);
   return reasons;
 }
+
+export interface StandingRequestOutcome {
+  readonly model: string;
+  readonly run: number;
+  readonly id: string;
+  readonly kind: string;
+  readonly reasons: readonly string[];
+}
+
+export function summarizeByModel(
+  models: readonly string[],
+  runs: number,
+  cases: readonly Pick<StandingRequestCase, "id" | "kind">[],
+  outcomes: readonly StandingRequestOutcome[],
+) {
+  return models.map((model) => {
+    const mine = outcomes.filter((outcome) => outcome.model === model);
+    const passed = mine.filter(({ reasons }) => reasons.length === 0);
+    return {
+      model,
+      passed: passed.length,
+      total: runs * cases.length,
+      byKind: Object.fromEntries(
+        [...new Set(cases.map(({ kind }) => kind))].map((kind) => [
+          kind,
+          `${passed.filter((outcome) => outcome.kind === kind).length}/${runs * cases.filter((item) => item.kind === kind).length}`,
+        ]),
+      ),
+      failed: mine
+        .filter(({ reasons }) => reasons.length > 0)
+        .map(({ id, run, reasons }) => ({ id, run, reasons })),
+    };
+  });
+}

@@ -18,11 +18,23 @@ import { memoryWriteToolDescriptors } from "../../apps/agent-service/src/product
 import { settingsToolDescriptors } from "../../apps/agent-service/src/production-settings-tools.ts";
 import { tellOwnerDescriptor } from "../../apps/agent-service/src/production-tell-owner.ts";
 import { contextBlockMarker } from "../../packages/runtime-pi/src/runtime-environment-block.ts";
-import { type ChatToolCall, type ChatTurn, chatToolClient } from "./chat-tool-client.ts";
-import { gradeStandingRequest, type StandingRequestCase } from "./owner-rule-score.ts";
+import {
+  type ChatToolCall,
+  type ChatTurn,
+  chatModelPrice,
+  chatToolClient,
+} from "./chat-tool-client.ts";
+import { createEvalBudget } from "./eval-budget.mjs";
+import {
+  gradeStandingRequest,
+  type StandingRequestCase,
+  type StandingRequestOutcome,
+  summarizeByModel,
+} from "./owner-rule-score.ts";
 import { questionSha256, RESULT_SCHEMA } from "./suites.mjs";
 
-const RUNS = Math.max(1, Number(process.env["EVAL_RUNS"] ?? "1"));
+const MODELS = (process.env["EVAL_MODELS"] ?? "deepseek-v4.1-flash,glm-5.3-flash").split(",");
+const RUNS = Number(process.env["EVAL_RUNS"] ?? "3");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/owner-rule";
 const ONLY = new Set((process.env["EVAL_ONLY"] ?? "").split(",").filter(Boolean));
@@ -105,81 +117,64 @@ describe("standing requests live eval", () => {
     setGlobalDispatcher(new EnvHttpProxyAgent());
     expect(CAP_USD).toBeGreaterThan(0);
     expect(cases.length).toBeGreaterThan(0);
-    const client = chatToolClient({
-      session: "himawari-owner-rule-eval",
-      system: CHAT_IDENTITY.text,
-      tools: [
-        ...memoryWriteToolDescriptors({ maximumCharacters: 300, maximumWritesPerRun: 50 }),
-        ...settingsToolDescriptors(),
-        tellOwnerDescriptor(),
-      ],
-    });
-    const outcomes: {
-      id: string;
-      kind: string;
-      run: number;
-      reasons: string[];
-      answer: string;
-      calls: ChatToolCall[];
-    }[] = [];
-    const record = (summary: Readonly<Record<string, unknown>>) => {
+    const [firstModel] = MODELS;
+    if (!firstModel) throw new Error("EVAL_MODELS_EMPTY");
+    const budget = createEvalBudget({ capUsd: CAP_USD, price: chatModelPrice(firstModel) });
+    const outcomes: (StandingRequestOutcome & { answer: string; calls: ChatToolCall[] })[] = [];
+    const record = (outcome: Readonly<Record<string, unknown>>) => {
       mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
       writeFileSync(
         path.join(OUTPUT_DIRECTORY, "result.json"),
-        `${JSON.stringify({ gateway: client.gateway, ...summary, outcomes }, null, 2)}\n`,
+        `${JSON.stringify({ runs: RUNS, spentUsd: budget.spentUsd, ...outcome, outcomes }, null, 2)}\n`,
       );
     };
     try {
-      for (let run = 1; run <= RUNS; run += 1)
-        for (const item of cases) {
-          const turns = opening(item);
-          const calls: ChatToolCall[] = [];
-          const answers: string[] = [];
-          for (let step = 0; step < MAX_STEPS; step += 1) {
-            const reply = await client.reply(turns);
-            if (reply.text.trim()) answers.push(reply.text);
-            if (reply.calls.length === 0) break;
-            turns.push(reply.turn);
-            for (const call of reply.calls) {
-              calls.push(call);
-              turns.push({ role: "tool", callId: call.id, content: toolResult(call) });
+      for (const model of MODELS) {
+        const client = chatToolClient({
+          model,
+          budget,
+          session: `himawari-owner-rule-eval-${model}`,
+          system: CHAT_IDENTITY.text,
+          tools: [
+            ...memoryWriteToolDescriptors({ maximumCharacters: 300, maximumWritesPerRun: 50 }),
+            ...settingsToolDescriptors(),
+            tellOwnerDescriptor(),
+          ],
+        });
+        for (let run = 1; run <= RUNS; run += 1)
+          for (const item of cases) {
+            const turns = opening(item);
+            const calls: ChatToolCall[] = [];
+            const answers: string[] = [];
+            for (let step = 0; step < MAX_STEPS; step += 1) {
+              const reply = await client.reply(turns);
+              if (reply.text.trim()) answers.push(reply.text);
+              if (reply.calls.length === 0) break;
+              turns.push(reply.turn);
+              for (const call of reply.calls) {
+                calls.push(call);
+                turns.push({ role: "tool", callId: call.id, content: toolResult(call) });
+              }
             }
+            const answer = answers.join("\n");
+            outcomes.push({
+              model,
+              run,
+              id: item.id,
+              kind: item.kind,
+              reasons: gradeStandingRequest(item, calls, answer),
+              answer,
+              calls,
+            });
           }
-          const answer = answers.join("\n");
-          outcomes.push({
-            id: item.id,
-            kind: item.kind,
-            run,
-            reasons: gradeStandingRequest(item, calls, answer),
-            answer,
-            calls,
-          });
-        }
+      }
     } catch (error) {
-      record({ model: client.model, unfinished: String(error), spentUsd: client.budget.spentUsd });
+      record({ unfinished: String(error) });
       throw error;
     }
+    const summary = summarizeByModel(MODELS, RUNS, cases, outcomes);
+    record({ summary });
     const passed = outcomes.filter(({ reasons }) => reasons.length === 0).length;
-    const summary = {
-      model: client.model,
-      runs: RUNS,
-      spentUsd: client.budget.spentUsd,
-      passed,
-      total: outcomes.length,
-      byKind: Object.fromEntries(
-        [...new Set(cases.map(({ kind }) => kind))].map((kind) => {
-          const mine = outcomes.filter((outcome) => outcome.kind === kind);
-          return [
-            kind,
-            `${mine.filter(({ reasons }) => reasons.length === 0).length}/${mine.length}`,
-          ];
-        }),
-      ),
-      failed: outcomes
-        .filter(({ reasons }) => reasons.length > 0)
-        .map(({ id, run, reasons }) => ({ id, run, reasons })),
-    };
-    record(summary);
     if (process.env["EVAL_RESULT"])
       writeFileSync(
         process.env["EVAL_RESULT"],
@@ -195,7 +190,7 @@ describe("standing requests live eval", () => {
           })),
         })}\n`,
       );
-    console.log(JSON.stringify(summary, null, 2));
-    expect(passed).toBe(outcomes.length);
+    console.log(JSON.stringify({ spentUsd: budget.spentUsd, summary }, null, 2));
+    for (const { model, passed: right, total } of summary) expect(right, model).toBe(total);
   });
 });

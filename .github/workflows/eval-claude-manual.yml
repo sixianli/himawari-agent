@@ -116,6 +116,7 @@ jobs:
           EVAL_BASE_URL: https://api.anthropic.com/v1
           EVAL_MODEL_API: anthropic-messages
           EVAL_MODEL: ${{ inputs.model }}
+          EVAL_MODELS: ${{ inputs.model }}
           EVAL_MODEL_COST: ${{ inputs.cost }}
           EVAL_RUNS: ${{ inputs.runs }}
           ONLY: ${{ inputs.only }}

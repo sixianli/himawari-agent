@@ -37,6 +37,6 @@
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/owner-rule-live.eval.ts",
     "trials": 3,
-    "budgetUsd": 0.4
+    "budgetUsd": 0.5
   }
 }
