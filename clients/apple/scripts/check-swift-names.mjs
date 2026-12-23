@@ -384,7 +384,7 @@ function trailingClosures(code, from) {
   }
 }
 
-const KEYWORDS = new Set(
+const SWIFT_KEYWORDS = new Set(
   "if else for in while repeat switch case default let var func return guard where self super init deinit true false nil try await async throws rethrows some any as is import struct class enum extension protocol static private public internal fileprivate final override mutating nonmutating lazy weak unowned break continue fallthrough defer do catch throw inout get set willSet didSet operator associatedtype typealias subscript convenience required indirect open nonisolated isolated actor consuming borrowing package macro each unavailable available sending newValue oldValue error unchecked escaping autoclosure Sendable of".split(
     " ",
   ),
@@ -482,7 +482,7 @@ function namesOutOfScope({ file, code }, types, { everyone, globals }) {
     const name = match[1];
     if (
       !everyone.has(name) ||
-      KEYWORDS.has(name) ||
+      SWIFT_KEYWORDS.has(name) ||
       GLOBAL_IN_SWIFT.has(name) ||
       local.has(name) ||
       globals.has(name)
