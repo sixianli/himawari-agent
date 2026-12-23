@@ -12,11 +12,8 @@ import {
   findClientCapability,
   requiredClientTier,
 } from "@himawari-agent/gateway-contracts";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-} from "@himawari-agent/persistence-sqlite";
+import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   generateSetupCode,
   initializeStateRoot,
@@ -643,10 +640,19 @@ async function stopChild(child: ChildProcessWithoutNullStreams): Promise<void> {
   children.delete(child);
 }
 
+async function productionBrowserSettings(): Promise<Record<string, unknown>> {
+  const instance = JSON.parse(
+    await readFile(
+      path.join(repositoryRoot, "scripts/delivery-mode/instances/andy-production.json"),
+      "utf8",
+    ),
+  );
+  return instance.configTargets.computers.browser;
+}
+
 async function initializeTestDatabase(): Promise<void> {
   databasePath = path.join((await initializeStateRoot(stateRoot)).data, "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -1016,10 +1022,9 @@ async function startSupervisedPair(tokenPath: string, env: NodeJS.ProcessEnv) {
     waitForEvent,
     address: () => addresses.at(-1) as string,
     standBy: async (runPolicy: Readonly<Record<string, unknown>> = {}) => {
-      const configuration = path.join(testRoot, "configuration-next.json");
       const serving = JSON.parse(await readFile(configurationPath, "utf8"));
       await writeFile(
-        configuration,
+        configurationPath,
         JSON.stringify({
           ...serving,
           runtimeDirectory: path.join(stateRoot, "runtime", "next"),
@@ -1029,7 +1034,7 @@ async function startSupervisedPair(tokenPath: string, env: NodeJS.ProcessEnv) {
       );
       await request("start-next", {
         prefix: await writeRelease("next"),
-        config: configuration,
+        config: configurationPath,
       });
       await waitForEvent("startup.step", { step: "standby" });
     },
@@ -3177,16 +3182,7 @@ it("[I-261223-a0mi] the old release leaves by itself while the Mac's Chrome stay
         socketPath: path.join(testRoot, "computers.sock"),
         projectModelSocketPath: path.join(testRoot, "project-models.sock"),
       },
-      browser: {
-        maxOutputBytes: 8_388_608,
-        maxTextChars: 20_000,
-        responseReserveMs: 5_000,
-        stepImageQuality: 50,
-        navigationTimeoutMs: 60_000,
-        actionTimeoutMs: 5_000,
-        settleMs: 500,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
-      },
+      browser: await productionBrowserSettings(),
     },
   });
   const pair = service.pair;

@@ -6,6 +6,7 @@ import {
   type ActionLedgerStorePort,
   APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
   APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
+  APPROVAL_WAIT_DEFAULT_MS,
   ApplicationPortError,
   approvalBodyPreview,
   type CapabilityExecutionHandleStorePort,
@@ -43,6 +44,7 @@ import {
   type RuntimeToolSettledResult,
   type RuntimeWebHistory,
   runArtifactKey,
+  runCarriedAuthorities,
   runtimeToolAuthorizationResult,
   type SandboxExecutionPreparationPort,
   storedRunArtifactKey,
@@ -108,6 +110,7 @@ import {
 } from "./context-external-content.js";
 import type { OutboundContentGate, OutboundVerdict } from "./outbound-content-gate.js";
 import {
+  CARD_WANTED_REASON,
   OWNER_WITHDREW_REASON,
   type OwnerScopeAuthorization,
   type OwnerScopeIntentExtras,
@@ -126,6 +129,7 @@ import {
 } from "./production-background-commands.js";
 import { BrowserFileError, type ProductionBrowserFiles } from "./production-browser-files.js";
 import {
+  BROWSER_CARD_STEP,
   BROWSER_SITE_TARGET,
   type BrowserStep,
   BrowserToolError,
@@ -208,6 +212,12 @@ import {
   perceptionToolDescriptors,
 } from "./production-perception-tools.js";
 import {
+  type ProductionProjectWork,
+  type ProjectApproval,
+  projectToolDescriptor,
+  projectToolRejection,
+} from "./production-project-work.js";
+import {
   ProposalInputError,
   RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF,
   recordProposalOutcomeDescriptor,
@@ -268,6 +278,7 @@ import {
   threadTaskDescriptors,
 } from "./production-thread-tasks.js";
 import {
+  browserCardRow,
   browserHandOverRow,
   browserStepRow,
   productionToolActionRegistry,
@@ -306,6 +317,7 @@ const BUILTIN_PREFLIGHT: Readonly<
   "owner-mail": { prefix: "mail-read", reasonCode: "MAIL_READ_OWNER_SCOPE" },
   "owner-options": { prefix: "offer-options", reasonCode: "OFFER_OPTIONS_OWNER_SCOPE" },
   "owner-subthread": { prefix: "subthread", reasonCode: "SUBTHREAD_OWNER_SCOPE" },
+  "owner-project": { prefix: "project", reasonCode: "PROJECT_OWNER_SCOPE" },
   "owner-plan": { prefix: "thread-task", reasonCode: "THREAD_TASK_OWNER_SCOPE" },
   "owner-rule": { prefix: "owner-rule", reasonCode: "OWNER_RULE_OWNER_SCOPE" },
   "owner-perception": { prefix: "perception", reasonCode: "PERCEPTION_OWNER_SCOPE" },
@@ -439,7 +451,7 @@ function executionIdentity(
   invocation: RuntimeToolInvocation,
   originalAuthority?: { deploymentId: string; authorityEpoch: number; fencingToken: number },
 ) {
-  const { executionDeadlineAt: _deadline, ...stable } = invocation;
+  const { executionDeadlineAt: _deadline, toolBatchRef: _batch, ...stable } = invocation;
   if (!invocation.context) return stable;
   const { executionLease, continuationRef: _continuation, ...context } = invocation.context;
   return {
@@ -546,6 +558,21 @@ function mailSendApproval(access: MailSendAccess): OwnerScopeIntentExtras {
       displayTitle: `发邮件给 ${mail.to[0]}${mail.to.length > 1 ? ` 等 ${mail.to.length} 人` : ""}`,
       bodyPreview: approvalBodyPreview(
         mailPreviewText(mail, access.account),
+        MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
+      ),
+      origin: null,
+    }),
+  };
+}
+
+function projectApproval(approval: ProjectApproval, askUntil: string): OwnerScopeIntentExtras {
+  return {
+    targets: [{ type: "project", ref: approval.project }],
+    askUntil,
+    display: async () => ({
+      displayTitle: approval.title,
+      bodyPreview: approvalBodyPreview(
+        approval.body,
         MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
       ),
       origin: null,
@@ -731,10 +758,9 @@ export interface ProductionRuntimeToolsOptions {
     readonly schedule: Pick<ProductionReviews, "run">;
     readonly missed: Pick<ProductionMissedRecords, "run">;
   };
-  readonly subthreads?: Pick<
-    ProductionSubthreads,
-    "run" | "conversation" | "canOpenSubthreads" | "opensProjects"
-  >;
+  readonly subthreads?: Pick<ProductionSubthreads, "run" | "conversation" | "canOpenSubthreads">;
+  readonly projects?: Pick<ProductionProjectWork, "run">;
+  readonly approvalWaitMs?: number;
   readonly threadTasks?: Pick<ProductionThreadTasks, "run">;
   readonly mailRead?: Pick<ProductionMailRead, "run">;
   readonly mailSend?: Pick<ProductionMailSend, "run">;
@@ -747,7 +773,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly vault?: Pick<ProductionVaultTools, "run">;
   readonly apps?: Pick<ProductionAppTools, "run">;
   readonly browser?: Pick<ProductionBrowserTools, "run">;
-  readonly outboundContent: Pick<OutboundContentGate, "judge" | "display">;
+  readonly outboundContent: Pick<OutboundContentGate, "judge" | "display" | "carriesSecret">;
   readonly browserFiles?: Pick<ProductionBrowserFiles, "save" | "read">;
   readonly markToolPlace?: (mark: ToolPlaceMark) => Promise<void>;
   readonly settings?: Pick<ProductionSettingsTools, "run">;
@@ -998,7 +1024,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.messageOptions && kind !== "subthread")
       descriptors.push(offerOptionsDescriptor(), recordProposalOutcomeDescriptor());
     if (this.#options.subthreads && kind === "main")
-      descriptors.push(...mainSubthreadDescriptors(this.#options.subthreads.opensProjects));
+      descriptors.push(...mainSubthreadDescriptors());
+    if (this.#options.projects && kind === "main") descriptors.push(projectToolDescriptor());
     if (this.#options.reviews && kind === "main")
       descriptors.push(reviewScheduleDescriptor(), missedRecordDescriptor());
     if (this.#options.subthreads && kind === "subthread") {
@@ -1167,6 +1194,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         const derived = subthreadLedgerRow(invocation, row);
         return this.#subthread(invocation, gateFor && derived !== row ? gateFor(derived) : gate);
       };
+    if (row.targetType === "owner-project" && this.#options.projects)
+      return (invocation, gate) => this.#project(invocation, gate);
     if (row.targetType === "owner-plan" && this.#options.threadTasks)
       return (invocation, gate) => this.#threadTask(invocation, gate);
     if (row.targetType === "owner-options" && this.#options.messageOptions)
@@ -1188,6 +1217,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           invocation,
           (step) => gateFor?.(browserStepRow(row, step)),
           gateFor?.(browserHandOverRow(row)),
+          (isPublic) => gateFor?.(browserCardRow(row, isPublic)),
           signal,
           webHistory,
         );
@@ -1343,6 +1373,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     invocation: RuntimeToolInvocation,
     gateForStep: (step: BrowserStep | undefined) => OwnerScopeGate,
     handOverGate: OwnerScopeGate,
+    cardGate: (isPublic: boolean) => OwnerScopeGate,
     signal?: AbortSignal,
     webHistory?: RuntimeWebHistory,
   ): Promise<RuntimeToolExecutionResult> {
@@ -1355,6 +1386,21 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         ? async (call) =>
             browser.run(call, {
               sendOut: (outgoing) => this.#sendOut(call, outgoing, webHistory, signal),
+              refuseSecrets: async (outgoing) => {
+                if (this.#options.outboundContent.carriesSecret(outgoing))
+                  throw new OwnerScopeStop(outboundRefusal("secret"));
+              },
+              approveCard: async (site, isPublic, display) => {
+                const chosen = cardGate(isPublic);
+                if (!chosen) reject();
+                const stopped = await chosen({
+                  alwaysAsk: true,
+                  step: BROWSER_CARD_STEP,
+                  targets: [{ type: BROWSER_SITE_TARGET, ref: site }],
+                  display,
+                });
+                if (stopped) throw new OwnerScopeStop(stopped);
+              },
               authorizeSites: async (sites, display, step) => {
                 const chosen = gateForStep(step);
                 if (!chosen) reject();
@@ -1363,7 +1409,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                   display,
                   ...(step ? { intentParameters: step.parameters } : {}),
                 });
+                if (stopped?.errorCode === CARD_WANTED_REASON) return "card_wanted";
                 if (stopped) throw new OwnerScopeStop(stopped);
+                return undefined;
               },
               handOver: async (handOver, display) => {
                 if (!handOverGate) reject();
@@ -1706,6 +1754,35 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       }),
     );
   }
+  async #project(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const projects = this.#options.projects;
+    return this.#ownerScoped(
+      invocation,
+      "project",
+      undefined,
+      projects
+        ? (call) =>
+            projects.run(call, {
+              authorize: async (approval) => {
+                if (!gate) reject();
+                const { clock, approvalWaitMs = APPROVAL_WAIT_DEFAULT_MS } = this.#options;
+                const stopped = await gate(
+                  approval &&
+                    projectApproval(
+                      approval,
+                      new Date(Date.parse(clock.now()) + approvalWaitMs).toISOString(),
+                    ),
+                );
+                if (stopped) throw new OwnerScopeStop(stopped);
+              },
+            })
+        : undefined,
+      projectToolRejection,
+    );
+  }
   async #threadTask(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
@@ -1825,6 +1902,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "mail"
       | "options"
       | "subthread"
+      | "project"
       | "plan"
       | "vault"
       | "app"
@@ -1872,6 +1950,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "mail"
       | "options"
       | "subthread"
+      | "project"
       | "plan"
       | "vault"
       | "app"
@@ -1889,16 +1968,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     failure: (error: unknown) => { readonly errorCode: string; readonly note: string },
   ): Promise<RuntimeToolExecutionResult> {
     const key = digest([invocation.runId, invocation.toolCallId]);
-    const fingerprint = digest(executionIdentity(invocation));
-    const claimed = await this.#writeJson(invocation, runArtifactKey("runtime-tool-intent", key), {
-      fingerprint,
-      [marker]: true,
-    });
-    const intent = (await this.#readJson(claimed.ref)) as {
-      fingerprint?: string;
-    } & Partial<Record<typeof marker, boolean>>;
-    if (intent.fingerprint !== fingerprint || intent[marker] !== true)
-      throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "Tool call identity changed");
+    await this.#claimCall(invocation, marker);
     const resultKey = runArtifactKey("runtime-tool-result", key);
     const previous = await this.#options.artifacts.lookup({
       runId: invocation.runId,
@@ -1960,6 +2030,44 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     const settled = (await this.#readJson(committed.ref)) as RuntimeToolExecutionResult;
     await this.#settleCall(invocation, marker, settled);
     return settled;
+  }
+  async #claimCall(invocation: RuntimeToolInvocation, marker: string): Promise<void> {
+    const operationKey = runArtifactKey(
+      "runtime-tool-intent",
+      digest([invocation.runId, invocation.toolCallId]),
+    );
+    const claimed = await this.#options.artifacts.lookup({
+      runId: invocation.runId,
+      purpose: "trace",
+      operationKey,
+    });
+    const ref =
+      claimed?.payloadRef ??
+      (
+        await this.#writeJson(invocation, operationKey, {
+          fingerprint: digest(executionIdentity(invocation)),
+          [marker]: true,
+        })
+      ).ref;
+    const intent = (await this.#readJson(ref)) as Record<string, unknown>;
+    if (intent[marker] !== true || !(await this.#isSameCall(invocation, intent["fingerprint"])))
+      throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "Tool call identity changed");
+  }
+  async #isSameCall(invocation: RuntimeToolInvocation, fingerprint: unknown): Promise<boolean> {
+    if (fingerprint === digest(executionIdentity(invocation))) return true;
+    return (await this.#carriedAuthorities(invocation.runId)).some(
+      (authority) => fingerprint === digest(executionIdentity(invocation, authority)),
+    );
+  }
+  #carriedAuthorities(runId: RuntimeToolInvocation["runId"]) {
+    return runCarriedAuthorities(runId, this.#options.authority().product, async (operationKey) => {
+      const carried = await this.#options.artifacts.lookup({
+        runId,
+        purpose: "trace",
+        operationKey,
+      });
+      return carried ? this.#readJson(carried.payloadRef) : undefined;
+    });
   }
   async #stopped(
     invocation: RuntimeToolInvocation,
@@ -2418,22 +2526,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         );
       }
       if (!this.#exposed.has(invocation.runId) || !this.#options.managedTasks) reject();
-      const key = digest([invocation.runId, invocation.toolCallId]);
-      const fingerprint = digest(executionIdentity(invocation));
-      const claimed = await this.#writeJson(
-        invocation,
-        runArtifactKey("runtime-tool-intent", key),
-        {
-          fingerprint,
-          management: true,
-        },
-      );
-      const intent = (await this.#readJson(claimed.ref)) as {
-        fingerprint?: string;
-        management?: boolean;
-      };
-      if (intent.fingerprint !== fingerprint || intent.management !== true)
-        throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "Tool call identity changed");
+      await this.#claimCall(invocation, "management");
       return this.#options.managedTasks.execute(invocation);
     }
     const row = this.#builtinRow(invocation);
@@ -2655,6 +2748,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       now: () => this.#options.clock.now(),
       authorityFence: () => this.#options.authority().product.fencingToken,
       canResumeAuthority: async (previous) => {
+        if (
+          (await this.#carriedAuthorities(invocation.runId)).some(
+            (authority) => digest(authority) === digest(previous),
+          )
+        )
+          return true;
         const codingTool = this.#codingTool(invocation);
         const phases = codingTool ? [codingTool] : ["inspect", "read"];
         for (const phase of phases) {
@@ -2703,6 +2802,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         return result?.outcome === "succeeded" ? result : undefined;
       },
       workerInstanceId: () => this.#options.peer().workerInstanceId,
+      movedToBackground: () => this.#background?.movedToBackground(invocation) ?? false,
+      answerNow: () => this.#background?.answerNow(invocation) ?? true,
       assertActive: async () => {
         signal?.throwIfAborted();
         await this.#options.assertRunActive(invocation.runId);
@@ -2962,7 +3063,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         runId: invocation.runId,
         invocationId: `runtime-tool:${key}`,
       });
-      if (intent.fingerprint !== fingerprint) {
+      if (!(await this.#isSameCall(invocation, intent.fingerprint))) {
         const original =
           queued && queued.bindingRevision > 0
             ? executionV2MessageSchema.parse(intent.request)

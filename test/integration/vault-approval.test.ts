@@ -11,11 +11,10 @@ import {
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { NodeVaultCrypto } from "@himawari-agent/platform-node";
 import { VaultTestPhone } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -60,8 +59,7 @@ describe("[vault-approval] one approval releases exactly the requested items onc
   ) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-vault-"));
     directories.push(stateRoot);
-    const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -80,6 +78,7 @@ describe("[vault-approval] one approval releases exactly the requested items onc
       approvalNeeded: async (input) => {
         notified.push(input.requestId);
       },
+      codeNeeded: async () => undefined,
     };
     const service = new VaultService({
       store: wrap.store ? wrap.store(repository.vault()) : repository.vault(),
@@ -484,6 +483,42 @@ describe("[vault-approval] one approval releases exactly the requested items onc
     expect((await context.service.usage(scope, itemId)).map((entry) => entry.outcome)).toEqual([
       "expired",
     ]);
+  });
+
+  it("closes what the owner was asked when a new version takes over, and says to ask again", async () => {
+    const context = await setup();
+    const itemId = await withItem(context);
+    const { outcome, request } = await pending(context, [itemId]);
+    const code = context.service.requestCode({ ...scope, origin: BANK, purpose: "登录" });
+    const [codeRequest] = context.service.pendingCodes(scope);
+    if (!codeRequest) throw new Error("no code request");
+    await context.service.handOver();
+    expect(await outcome).toEqual({ kind: "ask_again" });
+    expect(await code).toEqual({ kind: "ask_again" });
+    await expect(
+      context.service.approve(
+        scope,
+        { deviceId: DEVICE, confirmed: true },
+        await context.phone.approval({ request, deviceId: DEVICE }),
+      ),
+    ).rejects.toMatchObject({ code: "VAULT_REQUEST_CLOSED" });
+    expect(() =>
+      context.service.answerCode(scope, { requestId: codeRequest.id, code: "123456" }),
+    ).toThrow("VAULT_REQUEST_CLOSED");
+    expect((await context.service.snapshot(scope)).pending).toEqual([]);
+    const asked = context.notified.length;
+    expect(
+      await context.service.requestRelease({
+        ...scope,
+        runId: "run-1",
+        itemIds: [itemId],
+        origin: BANK,
+        pageVersion: "page-1",
+        purpose: "登录查余额",
+        background: false,
+      }),
+    ).toEqual({ kind: "ask_again" });
+    expect(context.notified.length).toBe(asked);
   });
 
   it("records the requests a key change closed", async () => {

@@ -294,6 +294,7 @@ export type RuntimeEvent =
       readonly type: "runtime.failed";
       readonly runId: RunId;
       readonly errorCode: string;
+      readonly causeCode?: string;
       readonly stoppedAnswerRef?: PayloadRef;
       readonly occurredAt: string;
     };
@@ -510,6 +511,7 @@ export interface RuntimeCustomToolDescriptor {
 
 export interface RuntimeToolInvocation {
   readonly fileConflictOf?: string;
+  readonly toolBatchRef?: string;
   readonly context?: Pick<
     RuntimeRequest,
     "threadId" | "modelRef" | "executionLease" | "continuationRef"

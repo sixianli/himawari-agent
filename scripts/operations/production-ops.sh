@@ -27,6 +27,7 @@ instance="${HIMAWARI_OPS_INSTANCE:-andy-production}"
 state_root="${HIMAWARI_OPS_STATE_ROOT:-/var/lib/himawari}"
 install_root="${HIMAWARI_OPS_INSTALL_ROOT:-/opt/himawari}"
 service_account="${HIMAWARI_OPS_SERVICE_ACCOUNT:-himawari-prod}"
+cgroup_root="${HIMAWARI_OPS_CGROUP_ROOT:-/sys/fs/cgroup}"
 backup_bin="${HIMAWARI_OPS_BACKUP:-/usr/local/sbin/himawari-backup}"
 backup_settings="${HIMAWARI_OPS_BACKUP_SETTINGS:-/etc/himawari-backup/settings.json}"
 python_bin="${HIMAWARI_OPS_PYTHON:-/usr/bin/python3}"
@@ -68,8 +69,21 @@ service_line() {
   echo "OPS_SERVICE $1 $("$systemctl_bin" show "$1" --no-pager -p ActiveState -p SubState -p ActiveEnterTimestamp -p NRestarts -p MainPID -p MemoryCurrent -p TasksCurrent 2>&1 | tr '\n' ' ')"
 }
 
+service_memory_line() {
+  local group="$cgroup_root/system.slice/$1" stat="memory_stat=unavailable" processes="" pid line
+  [[ -r "$group/memory.stat" ]] && stat="$(awk '$1=="anon"||$1=="file"||$1=="shmem"||$1=="kernel"{printf "%s_mb=%d ", $1, $2/1048576}' "$group/memory.stat")"
+  if [[ -r "$group/cgroup.procs" ]]; then
+    while read -r pid; do
+      line="$(ps -o pid=,rss=,args= -p "$pid" 2>/dev/null | tr -s ' ' | sed 's/^ //' | cut -c1-120)"
+      [[ -n "$line" ]] && processes+="$line;"
+    done < "$group/cgroup.procs"
+  fi
+  echo "OPS_SERVICE_MEMORY $1 ${stat% } processes_rss_kb=${processes:-unavailable}"
+}
+
 summary() {
   service_line "$unit"
+  service_memory_line "$unit"
   for side in $side_units; do service_line "$side"; done
   echo "OPS_HOST load=$(cut -d' ' -f1-3 /proc/loadavg) memory_available_mb=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo) root_free=$(df -h --output=avail / | tail -1 | tr -d ' ')"
   local errors warnings
@@ -1540,6 +1554,25 @@ const call = (request) =>
     });
     socket.once("connect", () => socket.write(`${JSON.stringify(request)}\n`));
   });
+const throughDoor = (line, port) =>
+  new Promise((resolve, reject) => {
+    const socket = createConnection(socketPath);
+    let text = "";
+    let asked = false;
+    socket.setTimeout(20_000, () => socket.destroy());
+    socket.once("error", reject);
+    socket.once("close", () => resolve(text));
+    socket.on("data", (chunk) => {
+      text += chunk;
+      if (asked || !text.includes("\n")) return;
+      asked = true;
+      if (JSON.parse(text.slice(0, text.indexOf("\n"))).ok)
+        socket.write("GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    });
+    socket.once("connect", () =>
+      socket.write(`${JSON.stringify({ method: "door", params: { ownerId, project, line, port } })}\n`),
+    );
+  });
 const on = async (line, script) => {
   const started = Date.now();
   const reply = await call({
@@ -1580,6 +1613,11 @@ const main = async () => {
   verdict("line_reaches_public_sites", outside.stdout === "200", outside);
   const relay = await on("one", "curl -s -m 20 -w ' %{http_code}' -d '{}' http://relay.himawari.internal/v1/messages");
   verdict("model_requests_stop_at_the_exit", / (401|402|403|503)$/.test(relay.stdout), relay);
+  const program = await on("one", 'set -e; mkdir -p "$HOME/shown/.claude"; cd "$HOME/shown"; git init -q; echo \'require("node:http").createServer((_, answer) => answer.end("shown-by-the-program")).listen(8231, "127.0.0.1")\' > server.js; echo \'{"version":"0.0.1","configurations":[{"name":"web","runtimeExecutable":"node","runtimeArgs":["server.js"],"port":8231}]}\' > .claude/launch.json; himawari-project-program start "$PWD" 47600 alone');
+  const shown = await throughDoor("one", 8231);
+  verdict("a_running_program_opens_through_the_door", /"state":"ready"/.test(program.stdout) && /200 OK[\s\S]*shown-by-the-program/.test(shown), { ...program, stdout: `${program.stdout} ${shown}` });
+  const refusals = [await throughDoor("one", 8232), await throughDoor("two", 8231)];
+  verdict("the_door_stays_shut_for_other_ports_and_lines", refusals.every((answer) => answer.includes("COMPUTER_PROGRAM_NOT_RUNNING")), { stdout: refusals.join(" ") });
   const apart = await on("two", 'command -v figlet; test ! -e "$HOME/work" && echo apart');
   verdict("lines_do_not_share_files", apart.stdout.trim() === "apart", apart);
   const closed = await call({ method: "close-project", params: { ownerId, project } });
@@ -2843,7 +2881,6 @@ const rows = (sql) => {
   }
 };
 const listed = (value) => (value === "absent" ? "absent" : JSON.stringify(value));
-console.log(`OPS_WEB_PUSH_SUBSCRIPTIONS ${listed(rows(`SELECT state, coalesce(failure_code, 'none') AS failure, count(*) AS n, min(created_at) AS first_created, max(updated_at) AS last_updated, max(last_delivered_at) AS last_delivered FROM web_push_subscriptions GROUP BY 1, 2 ORDER BY 1, 2`))}`);
 console.log(`OPS_WEB_PUSH_OUTBOX ${listed(rows(`SELECT coalesce(channel, 'unrouted') AS channel, kind, count(*) AS n, sum(created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')) AS last_30d, max(created_at) AS last_created FROM web_push_outbox GROUP BY 1, 2 ORDER BY 1, 2`))}`);
 console.log(`OPS_WEB_PUSH_ATTEMPTS ${listed(rows(`SELECT coalesce(channel, 'web_push') AS channel, status, count(*) AS n, sum(updated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')) AS last_30d, max(updated_at) AS last_updated FROM web_push_attempts GROUP BY 1, 2 ORDER BY 1, 2`))}`);
 console.log(`OPS_APNS_REGISTRATIONS ${listed(rows(`SELECT r.push_type AS push_type, r.status AS status, coalesce(d.status, 'no_device') AS device, d.companion_of IS NULL AS primary_device, count(*) AS n FROM apns_registrations r LEFT JOIN paired_devices d ON d.id = r.device_id GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4`))}`);

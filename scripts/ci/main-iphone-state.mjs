@@ -19,6 +19,7 @@ export function emptyState() {
     incidents: [],
     reverts: [],
     settledRuns: [],
+    current: null,
   };
 }
 
@@ -48,7 +49,13 @@ export function recentFlaky(state, unit, now) {
   );
 }
 
-export function createStateStore({ cwd = process.cwd(), remote = "origin" } = {}) {
+const TRIES = 6;
+
+export function createStateStore({
+  cwd = process.cwd(),
+  remote = "origin",
+  branch = process.env.MAIN_IPHONE_STATE_BRANCH || STATE_BRANCH,
+} = {}) {
   const git = (args, { allowFail = false, input } = {}) => {
     const result = spawnSync("git", args, {
       cwd,
@@ -69,10 +76,10 @@ export function createStateStore({ cwd = process.cwd(), remote = "origin" } = {}
       throw new Error(`MAIN_IPHONE_GIT_FAILED ${args[0]} ${result.stderr.trim().slice(0, 300)}`);
     return result.stdout.trim();
   };
-  return {
+  const store = {
     load() {
       const fetched = git(
-        ["fetch", "--quiet", "--no-tags", remote, `+refs/heads/${STATE_BRANCH}:${STATE_REF}`],
+        ["fetch", "--quiet", "--no-tags", remote, `+refs/heads/${branch}:${STATE_REF}`],
         { allowFail: true },
       );
       if (fetched.status !== 0) {
@@ -97,8 +104,22 @@ export function createStateStore({ cwd = process.cwd(), remote = "origin" } = {}
         "-m",
         "main iPhone suite state",
       ]);
-      git(["push", "--quiet", remote, `${commit}:refs/heads/${STATE_BRANCH}`]);
+      git(["push", "--quiet", remote, `${commit}:refs/heads/${branch}`]);
       return commit;
     },
+    change(edit) {
+      for (let tried = 1; ; tried += 1) {
+        const { state, parent } = store.load();
+        const next = edit(state);
+        if (next === state) return state;
+        try {
+          store.save(next, parent);
+          return next;
+        } catch (error) {
+          if (tried === TRIES) throw error;
+        }
+      }
+    },
   };
+  return store;
 }
