@@ -6,6 +6,11 @@ on:
         description: 示例场景名，逗号分隔（见 DemoScenes.swift）
         required: true
         default: 04-chat
+      mac:
+        description: 勾上就截 Mac App 的全部示例场景（见 MacDemoScenes.swift），不截 iPhone
+        type: boolean
+        required: false
+        default: false
       text_size:
         description: 可选，文字大小，例如 UICTContentSizeCategoryAccessibilityXXXL；留空用默认大小
         required: false
@@ -31,8 +36,13 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: 截 Mac App 的示例场景
+        if: ${{ inputs.mac }}
+        env:
+          HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
+        run: bash clients/apple/scripts/mac-ui-review.sh --out "$RUNNER_TEMP/screens"
       - name: 在模拟器里按深浅两种外观截示例场景
-        if: ${{ inputs.tests == '' }}
+        if: ${{ inputs.tests == '' && !inputs.mac }}
         env:
           SCENES: ${{ inputs.scenes }}
           TEXT_SIZE: ${{ inputs.text_size }}

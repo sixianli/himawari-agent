@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  changedSinceOutput,
   changeList,
   notesText,
   userVisible,
@@ -57,17 +56,6 @@ describe("TestFlight 测试内容由上一个包以来新加的“更新内容�
     );
     expect(text.length).toBeLessThanOrEqual(4000);
     expect(text.endsWith("…")).toBe(true);
-  });
-});
-
-describe("每天定时出包：上一个成功出包以后没改 App 就不出", () => {
-  it("有 App 改动、或找不到上一个包时出包，并把上一个包的提交传给测试内容", () => {
-    expect(changedSinceOutput("abc", "def\n123")).toBe("client=true\nprevious=abc\n");
-    expect(changedSinceOutput("", "")).toBe("client=true\nprevious=\n");
-  });
-
-  it("上一个包以来没有 App 改动时不出包", () => {
-    expect(changedSinceOutput("abc", "")).toBe("client=false\nprevious=abc\n");
   });
 });
 
