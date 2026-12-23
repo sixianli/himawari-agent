@@ -68,6 +68,7 @@ import type {
   RuntimePromptBundlePort,
   RuntimeRequest,
   RuntimeRoundNote,
+  RuntimeSteerNote,
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
   RuntimeToolPort,
@@ -138,7 +139,6 @@ import {
   toolResultClearingTriggerTokens,
 } from "./compaction-prefix.js";
 import { restoreModelStream, withPlaceholderLegend } from "./egress-context.js";
-import { gatewayPayload, observeGatewayFetch } from "./gateway-observation.js";
 import { createGovernedPiCodingTools } from "./governed-coding-tools.js";
 import { createPiOperationsFromGovernedHostPort } from "./governed-host-operations.js";
 import { lastSummaryId } from "./history-kept-since.js";
@@ -190,9 +190,9 @@ import { residentToolNames, TOOL_SEARCH_TOOL_NAME, toolPurpose } from "./tool-re
 import {
   applyContextClearing,
   contextClearing,
-  recordContextClearing,
   DEFAULT_KEEP_TOOL_USES,
   recallToolResult,
+  recordContextClearing,
   sentContextTokens,
   TOOL_RESULT_RECALL_TOOL_NAME,
 } from "./tool-result-clearing.js";
@@ -738,6 +738,24 @@ function backgroundCommandMessage(notice: RuntimeBackgroundCommandNotice): Steer
   };
 }
 
+function followUpMessage(note: RuntimeSteerNote): SteeredMessage {
+  return {
+    customType: OWNER_FOLLOW_UP_MESSAGE_TYPE,
+    content: note.images?.length
+      ? [
+          { type: "text" as const, text: note.modelContent },
+          ...note.images.map(({ mimeType, data }) => ({
+            type: "image" as const,
+            mimeType,
+            data,
+          })),
+        ]
+      : note.modelContent,
+    display: false,
+    details: { ref: note.ref },
+  };
+}
+
 const MODEL_REQUEST_MAX_RETRIES = 2;
 const MODEL_REQUEST_MAX_RETRY_DELAY_MS = 10_000;
 
@@ -1224,7 +1242,6 @@ function relayAdmittedPiStream(
   permit: ModelInvocationPermit,
   model: Model<Api>,
   signal: AbortSignal | undefined,
-  gateway: ReturnType<typeof observeGatewayFetch> | undefined,
   recordUsage: (
     usage: ModelInvocationUsage,
     cacheReported: boolean,
@@ -1240,7 +1257,7 @@ function relayAdmittedPiStream(
   let partial: AssistantMessage | undefined;
   let firstChunkAt: string | undefined;
   const settleCancelled = async (): Promise<boolean> => {
-    if (gateway !== undefined || !signal?.aborted || !runCancelled()) return false;
+    if (!signal?.aborted || !runCancelled()) return false;
     try {
       await permit.settle(cancelledRunUsage(transcript, partial));
       accounted = true;
@@ -1278,24 +1295,6 @@ function relayAdmittedPiStream(
           firstChunkAt = new Date().toISOString();
         if (event.type === "done") {
           let usage = safePiUsage(event.message);
-          if (gateway !== undefined && usage !== undefined) {
-            const observation = await gateway.result();
-            if (signal?.aborted || observation.status !== "verified") {
-              const accountedUnknown = await markUnknown(
-                signal?.aborted ? "cancel_unresolved" : "provider_unresolved",
-              );
-              output.push(
-                piErrorEvent(
-                  model,
-                  accountedUnknown
-                    ? "Model provider billing is unavailable"
-                    : "Model budget accounting is unavailable",
-                ),
-              );
-              return;
-            }
-            usage = { ...usage, reportedCostMicros: observation.billing.costMicros };
-          }
           if (usage !== undefined) {
             const oneHourTokens = (await cacheFields.writeTiers())?.oneHourTokens ?? 0;
             if (oneHourTokens > 0)
@@ -1448,16 +1447,6 @@ async function admitPiStream<R extends AdmittedRequest>(
     if (model !== binding.model) {
       return failedPiStream(model, "Model invocation binding mismatch");
     }
-    const isGateway = binding.descriptor.provider === "vercel-ai-gateway";
-    if (
-      isGateway &&
-      (binding.descriptor.providerRouting === undefined ||
-        (options?.maxTokens !== undefined &&
-          (!Number.isSafeInteger(options.maxTokens) ||
-            options.maxTokens < 1 ||
-            options.maxTokens > Math.min(model.maxTokens, 32768))))
-    )
-      return failedPiStream(model, "Model invocation gateway options are invalid");
     const logicalSlot = logicalSlotFor(request, ordinal);
     if (typeof logicalSlot !== "string" || logicalSlot.trim().length === 0) {
       return failedPiStream(model, "Model invocation logical slot is unavailable");
@@ -1515,17 +1504,6 @@ async function admitPiStream<R extends AdmittedRequest>(
       ),
     );
     withoutAmbientApiKey.fetch = cacheFields.fetch;
-    const gateway = isGateway ? observeGatewayFetch(cacheFields.fetch, model.id) : undefined;
-    if (gateway !== undefined) {
-      withoutAmbientApiKey.fetch = gateway.fetch;
-      withoutAmbientApiKey.onPayload = async (payload, chosenModel) => {
-        const replacement = await options?.onPayload?.(payload, chosenModel);
-        return gatewayPayload(
-          replacement === undefined ? payload : replacement,
-          binding.descriptor?.providerRouting,
-        );
-      };
-    }
     const secret = binding.resolveSecret ? await binding.resolveSecret() : undefined;
     await permit.assertActive();
     if (options?.signal?.aborted) {
@@ -1538,7 +1516,7 @@ async function admitPiStream<R extends AdmittedRequest>(
     await permit.markStarted();
     started = true;
     if (options?.signal?.aborted) {
-      if (gateway === undefined && runCancelled())
+      if (runCancelled())
         await permit.settle({
           inputTokens: 0,
           outputTokens: 0,
@@ -1609,7 +1587,6 @@ async function admitPiStream<R extends AdmittedRequest>(
       permit,
       model,
       options?.signal,
-      gateway,
       recordUsage,
       cacheFields,
       transcript,
@@ -1959,8 +1936,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     session: AgentSession,
     canContinue: () => boolean,
   ): Promise<void> {
-    if (!this.#dependencies.tools.subscribeBackground && !this.#dependencies.tools.subscribeSteer)
-      return;
+    const { tools } = this.#dependencies;
+    if (!tools.subscribeBackground && !tools.subscribeSteer && !tools.followStepEnds) return;
     while (canContinue() && session.agent.hasQueuedMessages()) {
       await session.agent.continue();
       await session.waitForIdle();
@@ -2756,23 +2733,31 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         (notice) => steer(session, backgroundCommandMessage(notice)),
       );
 
-      const unsubscribeSteer = this.#dependencies.tools.subscribeSteer?.(request.runId, (note) =>
-        steer(session, {
-          customType: OWNER_FOLLOW_UP_MESSAGE_TYPE,
-          content: note.images?.length
-            ? [
-                { type: "text" as const, text: note.modelContent },
-                ...note.images.map(({ mimeType, data }) => ({
-                  type: "image" as const,
-                  mimeType,
-                  data,
-                })),
-              ]
-            : note.modelContent,
-          display: false,
-          details: { ref: note.ref },
-        }),
-      );
+      const steerNote = (note: RuntimeSteerNote): boolean => steer(session, followUpMessage(note));
+      const unsubscribeSteer = this.#dependencies.tools.subscribeSteer?.(request.runId, steerNote);
+      const stepEnds = this.#dependencies.tools.followStepEnds?.(request.runId);
+      const unsubscribeStepEnds = stepEnds
+        ? session.agent.subscribe(async (event) => {
+            if (event.type === "message_update" && event.message.role === "assistant") {
+              const kind = event.assistantMessageEvent.type;
+              if (kind === "text_delta") stepEnds.answering(true);
+              else if (kind === "toolcall_start") stepEnds.answering(false);
+            }
+            if (event.type === "message_end") stepEnds.answering(false);
+            if (
+              event.type !== "turn_end" ||
+              event.message.role !== "assistant" ||
+              event.message.stopReason === "error" ||
+              event.message.stopReason === "aborted" ||
+              suspended ||
+              unknownTool ||
+              toolProgress.blocked ||
+              this.#cancelledRuns.has(request.runId)
+            )
+              return;
+            for (const note of await stepEnds.take()) steerNote(note);
+          })
+        : undefined;
 
       const unsubscribe = session.subscribe((event) => {
         if (round) round.activeAt = performance.now();
@@ -2966,6 +2951,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         await this.#historyWrites.get(request.runId);
       } finally {
         unsubscribeSteer?.();
+        unsubscribeStepEnds?.();
+        stepEnds?.close();
         unsubscribeBackground?.();
         unsubscribe();
         session.dispose();

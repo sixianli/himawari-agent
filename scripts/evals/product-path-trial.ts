@@ -31,13 +31,11 @@ import {
   requireEvalComputers,
 } from "./eval-computer.ts";
 import { supportedEfforts } from "./eval-effort.mjs";
-import { evalModel } from "./eval-model.ts";
+import { API_KEY, EVAL_MODEL, EVAL_UPSTREAM } from "./eval-model.ts";
 import { type ProjectOutcome, readProjects, unsettledLineEndings } from "./eval-projects.ts";
 import { settleState } from "./task-tree-score.mjs";
 
-const UPSTREAM = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
 const MESSAGES_ENDPOINT = "/v1/messages";
-const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
 const SETTLE_TIMEOUT_MS = Number(process.env["EVAL_SETTLE_MS"] ?? "480000");
 const QUIET_MS = 8_000;
 const CONTEXT_WINDOW = 1_048_576;
@@ -45,10 +43,10 @@ const MAX_TOKENS = 32_768;
 const WORKSPACE_FILE_LIMIT = 200;
 const WORKSPACE_BYTES_LIMIT = 64 * 1024;
 
-export const PRODUCT_PATH_UPSTREAM = UPSTREAM;
+export const PRODUCT_PATH_UPSTREAM = EVAL_UPSTREAM;
 
 export const PRODUCT_PATH_MODEL = Object.freeze({
-  ...evalModel(process.env),
+  ...EVAL_MODEL,
   effort: process.env["EVAL_EFFORT"]?.trim() || null,
 });
 
@@ -59,7 +57,7 @@ async function effortLevels(
 ): Promise<readonly string[]> {
   if (!PRODUCT_PATH_MODEL.messagesEndpoint)
     throw new Error("EVAL_EFFORT_NEEDS_MODELS_API EVAL_MODEL_API=anthropic-messages");
-  const answered = await fetchModel(`${UPSTREAM}/models/${PRODUCT_PATH_MODEL.model}`, {
+  const answered = await fetchModel(`${EVAL_UPSTREAM}/models/${PRODUCT_PATH_MODEL.model}`, {
     headers: { "x-api-key": API_KEY, "anthropic-version": "2023-06-01" },
   });
   if (!answered.ok) throw new Error(`EVAL_MODEL_LOOKUP_FAILED ${answered.status}`);
@@ -280,7 +278,7 @@ export async function openProductPathBench(build: {
     }) as unknown as Promise<Response>;
   const reasoningLevels = EFFORT ? await effortLevels(upstreamFetch) : [];
   const relay = await startModelRelay({
-    upstream: UPSTREAM,
+    upstream: EVAL_UPSTREAM,
     apiKey: API_KEY,
     budget,
     defaultMaxOutputTokens: MAX_TOKENS,

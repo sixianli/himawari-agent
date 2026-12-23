@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { afterAll, afterEach, beforeAll, beforeEach, expect } from "vitest";
 
-export const migrationHistoriesPerTestFile = 4;
+export const migrationHistoriesPerTestFile = 3;
 const ledgerInsert = "INSERT INTO schema_migration_ledger";
 const sharedTemplateDirectory = "himawari-sqlite-templates-";
 const watchedState = Symbol.for("himawari.vitest.migration-budget");

@@ -791,10 +791,12 @@ export async function harness(
           configuration: {
             ownerId,
             agentId,
-            modelDescriptors: models.catalog.map((entry) => ({
-              ref: entry.ref,
-              role: entry.ref === models.primaryRef ? "primary" : "specialist",
-            })) as unknown as Parameters<
+            modelDescriptors: models.catalog
+              .toSorted(
+                (one, other) =>
+                  Number(other.ref === models.primaryRef) - Number(one.ref === models.primaryRef),
+              )
+              .map(({ ref }) => ({ ref, role: "primary" })) as unknown as Parameters<
               typeof deviceChatModels
             >[0]["configuration"]["modelDescriptors"],
           },
