@@ -23,14 +23,15 @@ enum MacDemoScene: String, CaseIterable {
     case chatApproval = "mac-8-chat-approval"
     case chatNothingToApprove = "mac-8b-chat-nothing-to-approve"
     case chatApprovalBehind = "mac-8c-chat-approval-behind-another-window"
-    case buttonLabels = "mac-9-button-labels"
-    case buttonLabelsBehind = "mac-9b-button-labels-behind-another-window"
 
-    var scrolls: Bool { [.chatApproval, .chatNothingToApprove, .chatApprovalBehind, .buttonLabels, .buttonLabelsBehind].contains(self) }
+    var inFront: Bool { self != .chatApprovalBehind }
 
-    var inFront: Bool { self != .chatApprovalBehind && self != .buttonLabelsBehind }
-
-    var settles: TimeInterval { scrolls ? 3 : 0.4 }
+    var settles: TimeInterval {
+        switch self {
+        case .chatApproval, .chatNothingToApprove, .chatApprovalBehind: 3
+        default: 0.4
+        }
+    }
 
     static let argument = "-HimawariMacDemo"
 
@@ -49,26 +50,6 @@ final class MacDemoWindow: NSWindow {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
-}
-
-private struct MacButtonLabels: View {
-    @Environment(\.appearsActive) private var windowInFront
-
-    var body: some View {
-        VStack(spacing: 14) {
-            Text(windowInFront ? "appearsActive = true" : "appearsActive = false").foregroundStyle(Color.hmText)
-            Button("glassProminent hmOnText") {}.buttonStyle(.glassProminent).foregroundStyle(Color.hmOnText)
-            Button("glassProminent hmText") {}.buttonStyle(.glassProminent).foregroundStyle(Color.hmText)
-            Button("glassProminent plain") {}.buttonStyle(.glassProminent)
-            Button("glass plain") {}.buttonStyle(.glass)
-            Button("borderedProminent hmOnText") {}.buttonStyle(.borderedProminent).tint(Color.hmText).foregroundStyle(Color.hmOnText)
-            Button("borderedProminent hmText") {}.buttonStyle(.borderedProminent).tint(Color.hmText).foregroundStyle(Color.hmText)
-            Button("borderedProminent plain") {}.buttonStyle(.borderedProminent).tint(Color.hmText)
-        }
-        .controlSize(.large)
-        .padding(30)
-        .background(Color.hmSurface)
-    }
 }
 
 @MainActor
@@ -182,8 +163,6 @@ enum MacDemo {
             return AnyView(MacSignInWindow(model: app))
         case .chatApproval, .chatNothingToApprove, .chatApprovalBehind:
             return chatWindow(waiting: scene != .chatNothingToApprove)
-        case .buttonLabels, .buttonLabelsBehind:
-            return AnyView(MacButtonLabels())
         }
     }
 
@@ -227,13 +206,13 @@ enum MacDemo {
                 host.layoutSubtreeIfNeeded()
                 window.makeFirstResponder(nil)
                 window.makeKeyAndOrderFront(nil)
-                let other = MacDemoWindow(contentRect: NSRect(x: 0, y: 0, width: 80, height: 60), styleMask: [.titled])
+                let other = MacDemoWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled])
                 if !scene.inFront { other.makeKeyAndOrderFront(nil) }
                 live(for: scene.settles)
-                let name = "\(scene.rawValue)-\(suffix)"
-                let onScreen = photograph(window, to: folder.appendingPathComponent("\(name).png"))
-                print("MAC_SCENE \(name) app=\(NSApp.isActive) key=\(window.isKeyWindow) photographed=\(onScreen)")
-                draw(host, to: folder.appendingPathComponent(onScreen ? "\(name)-drawn.png" : "\(name).png"))
+                let picture = folder.appendingPathComponent("\(scene.rawValue)-\(suffix).png")
+                let onScreen = photograph(window, to: picture)
+                print("MAC_SCENE \(scene.rawValue)-\(suffix) app=\(NSApp.isActive) front=\(window.isKeyWindow) photographed=\(onScreen)")
+                if !onScreen { draw(host, to: picture) }
                 other.orderOut(nil)
                 window.orderOut(nil)
             }

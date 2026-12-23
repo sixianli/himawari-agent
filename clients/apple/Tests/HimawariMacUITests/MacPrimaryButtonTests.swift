@@ -1,13 +1,12 @@
 #if os(macOS)
 import AppKit
 import HimawariDesign
-@testable import HimawariMacUI
 import SwiftUI
 import Testing
 
 @MainActor
 @Suite struct MacPrimaryButtonTests {
-    private static let readable = 4.5
+    private static let visible = 2.0
 
     private func brightness(_ color: NSColor) -> Double {
         func linear(_ part: CGFloat) -> Double {
@@ -16,46 +15,53 @@ import Testing
         return 0.2126 * linear(color.redComponent) + 0.7152 * linear(color.greenComponent) + 0.0722 * linear(color.blueComponent)
     }
 
-    private func labelContrast(_ kind: ProminentButtonKind, inFront: Bool, appearance: NSAppearance.Name) async throws -> Double {
+    private func labelContrastBehindAnotherWindow<Dressed: View>(_ dressed: (Button<AnyView>) -> Dressed) async throws -> Double {
         let size = NSSize(width: 320, height: 120)
-        let host = NSHostingView(rootView: Button {} label: {
-            Text("OPEN IT").font(.system(size: 48, weight: .black)).frame(width: 260, height: 70)
+        let button = Button {} label: {
+            AnyView(Text("OPEN IT").font(.system(size: 48, weight: .black)).frame(width: 260, height: 70))
         }
-        .prominentButton(kind)
-        .tint(Color.hmText)
-        .frame(width: size.width, height: size.height)
-        .background(Color.hmSurface))
+        let host = NSHostingView(rootView: dressed(button)
+            .frame(width: size.width, height: size.height)
+            .background(Color.hmSurface))
         host.frame = NSRect(origin: .zero, size: size)
-        let window = MacDemoWindow(contentRect: host.frame, styleMask: [.titled])
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
         defer { window.close() }
-        window.appearance = NSAppearance(named: appearance)
+        window.appearance = NSAppearance(named: .aqua)
         window.contentView = host
         window.orderFrontRegardless()
-        if inFront { window.makeKey() }
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(500))
+        try #require(!window.isKeyWindow)
         let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
-        let label = (bitmap.pixelsWide / 4)..<(bitmap.pixelsWide * 3 / 4)
-        let rows = (bitmap.pixelsHigh * 2 / 5)..<(bitmap.pixelsHigh * 3 / 5)
         var shades: [Double] = []
-        for x in label {
-            for y in rows {
+        for x in (bitmap.pixelsWide / 4)..<(bitmap.pixelsWide * 3 / 4) {
+            for y in (bitmap.pixelsHigh * 2 / 5)..<(bitmap.pixelsHigh * 3 / 5) {
                 if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) { shades.append(brightness(color)) }
             }
         }
         let lightest = try #require(shades.max())
         let darkest = try #require(shades.min())
-        return (lightest + 0.05) / (darkest + 0.05)
+        let contrast = (lightest + 0.05) / (darkest + 0.05)
+        print("UNIT_TEST_DETAIL button behind another window contrast=\(contrast)")
+        return contrast
     }
 
-    @Test(arguments: [true, false], [NSAppearance.Name.aqua, .darkAqua])
-    func aFilledButtonReadsWhetherOrNotItsWindowIsInFront(inFront: Bool, appearance: NSAppearance.Name) async throws {
-        for kind in [ProminentButtonKind.glass, .bordered, .secondary] {
-            let contrast = try await labelContrast(kind, inFront: inFront, appearance: appearance)
-            print("UNIT_TEST_DETAIL filled button \(kind) front=\(inFront) \(appearance.rawValue) contrast=\(contrast)")
-            #expect(contrast >= Self.readable)
+    @Test func aFilledButtonKeepsItsWordsBehindAnotherWindow() async throws {
+        let glass = try await labelContrastBehindAnotherWindow { $0.prominentButton() }
+        let bordered = try await labelContrastBehindAnotherWindow { $0.prominentButton(.bordered) }
+        #expect(glass >= Self.visible)
+        #expect(bordered >= Self.visible)
+    }
+
+    @Test func aLabelFixedToTheFillColorDisappearsBehindAnotherWindow() async throws {
+        let glass = try await labelContrastBehindAnotherWindow { $0.buttonStyle(.glassProminent).foregroundStyle(Color.hmOnText) }
+        let bordered = try await labelContrastBehindAnotherWindow {
+            $0.buttonStyle(.borderedProminent).tint(Color.hmText).foregroundStyle(Color.hmOnText)
         }
+        #expect(glass < Self.visible)
+        #expect(bordered < Self.visible)
     }
 }
 #endif

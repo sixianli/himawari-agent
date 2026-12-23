@@ -7,11 +7,13 @@ public enum ProminentButtonKind {
     case secondaryOn(Color)
 }
 
-private struct LabelOnTextFill: ViewModifier {
-    @Environment(\.appearsActive) private var windowInFront
-
-    func body(content: Content) -> some View {
-        content.foregroundStyle(windowInFront ? Color.hmOnText : Color.hmText)
+private extension View {
+    func labelOnTextFill() -> some View {
+        #if os(macOS)
+        self
+        #else
+        foregroundStyle(Color.hmOnText)
+        #endif
     }
 }
 
@@ -20,9 +22,9 @@ public extension View {
     func prominentButton(_ kind: ProminentButtonKind = .glass) -> some View {
         switch kind {
         case .glass:
-            buttonStyle(.glassProminent).modifier(LabelOnTextFill())
+            buttonStyle(.glassProminent).labelOnTextFill()
         case .bordered:
-            buttonStyle(.borderedProminent).tint(Color.hmText).modifier(LabelOnTextFill())
+            buttonStyle(.borderedProminent).tint(Color.hmText).labelOnTextFill()
         case .secondary:
             buttonStyle(.borderedProminent).tint(Color.hmFill).foregroundStyle(Color.hmText)
         case let .secondaryOn(fill):
