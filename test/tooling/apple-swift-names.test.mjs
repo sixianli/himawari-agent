@@ -112,6 +112,20 @@ it("fails a call that leaves out a parameter without a default, and a name its t
   ]);
 });
 
+it("fails the 2026-12-23 commit whose new class hid a type of the same name in another module", () => {
+  const sources = (name) => ({
+    "Sources/HimawariCore/Execution.swift":
+      "public enum TranscriptLayout {\n    public static func resendableQuestion(of runId: String) -> String? { nil }\n}\n",
+    [`Sources/HimawariChat/${name}.swift`]: `import UIKit\nfinal class ${name}: UICollectionViewLayout {\n    var rising = false\n}\n`,
+    "Sources/HimawariChat/ChatStore.swift":
+      "let owner = TranscriptLayout.resendableQuestion(of: runId)\nlet runId = String()\n",
+  });
+  expect(found(sources("TranscriptLayout"))).toEqual([
+    "member Sources/HimawariChat/ChatStore.swift:1 TranscriptLayout.resendableQuestion",
+  ]);
+  expect(found(sources("TranscriptStackLayout"))).toEqual([]);
+});
+
 const chartFile = (declaration) =>
   `struct Scatter: View {\n    var body: some View { Chart {}.modifier(DeveloperChartPick { _ in }) }\n}\n${declaration}`;
 const chartPick =
