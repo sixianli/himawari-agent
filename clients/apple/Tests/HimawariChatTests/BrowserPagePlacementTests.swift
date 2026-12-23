@@ -3,7 +3,7 @@ import HimawariCore
 import Testing
 @testable import HimawariChat
 
-private struct SilentChannel: BrowserLiveChannel {
+private final class SilentChannel: BrowserLiveChannel {
     func send(_ command: BrowserLiveCommand) async throws {}
     func receive() async throws -> BrowserLiveEvent? { nil }
     func close() {}
