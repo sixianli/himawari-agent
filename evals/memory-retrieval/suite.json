@@ -20,6 +20,11 @@
       "file": "evals/memory-retrieval/long-mail.json",
       "list": "queries",
       "id": "id"
+    },
+    {
+      "file": "evals/memory-retrieval/conversations.json",
+      "list": "queries",
+      "id": "id"
     }
   ],
   "watch": [

@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./acceptance": "./src/ports/acceptance.ts",
     "./runtime-port": "./src/runtime-port.ts",
     "./sandbox-execution-projection": "./src/services/sandbox-execution-projection.ts",
     "./automatic-action-review": "./src/services/automatic-action-review-contract.ts",
@@ -29,8 +30,7 @@
     "./apple-push": "./src/ports/apple-push.ts",
     "./rule-review": "./src/ports/rule-review.ts",
     "./rule-ref": "./src/rules/rule-ref.ts",
-    "./proactive-sources": "./src/ports/proactive-sources.ts",
-    "./ledger-observation": "./src/ports/ledger-observation.ts"
+    "./proactive-sources": "./src/ports/proactive-sources.ts"
   },
   "dependencies": {
     "@himawari-agent/calibration": "0.0.0",

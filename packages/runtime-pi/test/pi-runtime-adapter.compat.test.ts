@@ -2031,6 +2031,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       type: "runtime.failed",
       runId: request.runId,
       errorCode: "PI_RUNTIME_ERROR",
+      causeCode: "RUNTIME_PROJECTION_INVALID_USER_CONTENT",
       occurredAt: NOW,
     });
   });
@@ -2441,6 +2442,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       type: "runtime.failed",
       runId: request.runId,
       errorCode: "PI_UNKNOWN_EVENT_TYPE",
+      causeCode: "PI_UNKNOWN_EVENT_TYPE",
       occurredAt: NOW,
     });
   });
@@ -3758,7 +3760,7 @@ it.each(["approved", "denied", "effect_without_receipt"] as const)(
   },
 );
 
-it("[R2-L5] runs configured Gateway sessions without storing credentials in the shared Pi runtime", async () => {
+it("[R2-L5] runs configured model sessions without storing credentials in the shared Pi runtime", async () => {
   const { createServer } = await import("node:http");
   const { ConfiguredPiModelBindingPort } = await import("../src/index.js");
   const authorizations: Array<string | undefined> = [];
@@ -3767,7 +3769,7 @@ it("[R2-L5] runs configured Gateway sessions without storing credentials in the 
     incoming.resume();
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.end(
-      `data: ${JSON.stringify({ id: "local-completion", object: "chat.completion.chunk", model: "deepseek/deepseek-v4.1-flash", choices: [{ index: 0, delta: { role: "assistant", content: "凭据受控回答" }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ id: "local-completion", object: "chat.completion.chunk", model: "deepseek/deepseek-v4.1-flash", choices: [{ index: 0, delta: { provider_metadata: { gateway: { generationId: "gen:fixture", routing: { finalProvider: "morph" }, cost: "0" } } }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15, cost: "0" } })}\n\ndata: [DONE]\n\n`,
+      `data: ${JSON.stringify({ id: "local-completion", object: "chat.completion.chunk", model: "deepseek/deepseek-v4.1-flash", choices: [{ index: 0, delta: { role: "assistant", content: "凭据受控回答" }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ id: "local-completion", object: "chat.completion.chunk", model: "deepseek/deepseek-v4.1-flash", choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\ndata: [DONE]\n\n`,
     );
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -3779,11 +3781,10 @@ it("[R2-L5] runs configured Gateway sessions without storing credentials in the 
       {
         ref: "local-primary",
         model: "deepseek/deepseek-v4.1-flash",
-        provider: "vercel-ai-gateway",
+        provider: "magpie",
         version: "v1",
         name: "DeepSeek V4.1 Flash",
         routingClass: "primary",
-        providerRouting: { order: ["runware", "deepinfra", "morph"], sort: "cost" },
         priority: 1,
         api: "openai-completions",
         baseUrl: `http://127.0.0.1:${address.port}/v1`,
@@ -3811,11 +3812,11 @@ it("[R2-L5] runs configured Gateway sessions without storing credentials in the 
   });
   try {
     const binding = await models.resolve("local-primary");
-    expect(await binding.modelRuntime.checkAuth("vercel-ai-gateway")).toEqual({
+    expect(await binding.modelRuntime.checkAuth("magpie")).toEqual({
       type: "api_key",
       source: "himawari-host-secret",
     });
-    expect(binding.modelRuntime.hasConfiguredAuth("vercel-ai-gateway")).toBe(true);
+    expect(binding.modelRuntime.hasConfiguredAuth("magpie")).toBe(true);
     expect(await binding.modelRuntime.getAuth(binding.model)).toBeUndefined();
     expect(
       (await binding.modelRuntime.getAuth(binding.model, { apiKey: FIXTURE_KEY }))?.auth.apiKey,
@@ -3874,7 +3875,6 @@ const VOLATILE_HEADER =
   /^(host|connection|content-length|user-agent|accept-encoding|accept-language|sec-fetch-mode|x-stainless-.*)$/u;
 
 async function captureConfiguredModelRequest(options: {
-  readonly provider: "vercel-ai-gateway" | "magpie";
   readonly maxTokens?: number;
 }): Promise<readonly CapturedModelRequest[]> {
   const { createServer } = await import("node:http");
@@ -3899,7 +3899,7 @@ async function captureConfiguredModelRequest(options: {
       });
       response.writeHead(200, { "content-type": "text/event-stream" });
       response.end(
-        `data: ${JSON.stringify({ id: "local-completion", object: "chat.completion.chunk", model: "deepseek/deepseek-v4.1-flash", choices: [{ index: 0, delta: { role: "assistant", content: "凭据受控回答" }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ id: "local-completion", object: "chat.completion.chunk", model: "deepseek/deepseek-v4.1-flash", choices: [{ index: 0, delta: { provider_metadata: { gateway: { generationId: "gen:fixture", routing: { finalProvider: "morph" }, cost: "0" } } }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15, cost: "0" } })}\n\ndata: [DONE]\n\n`,
+        `data: ${JSON.stringify({ id: "local-completion", object: "chat.completion.chunk", model: "deepseek/deepseek-v4.1-flash", choices: [{ index: 0, delta: { role: "assistant", content: "凭据受控回答" }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ id: "local-completion", object: "chat.completion.chunk", model: "deepseek/deepseek-v4.1-flash", choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\ndata: [DONE]\n\n`,
       );
     });
   });
@@ -3911,13 +3911,10 @@ async function captureConfiguredModelRequest(options: {
       {
         ref: "golden-primary",
         model: "deepseek/deepseek-v4.1-flash",
-        provider: options.provider,
+        provider: "magpie",
         version: "v1",
         name: "DeepSeek V4.1 Flash",
         routingClass: "primary",
-        ...(options.provider === "vercel-ai-gateway"
-          ? { providerRouting: { order: ["runware", "deepinfra", "morph"], sort: "cost" as const } }
-          : {}),
         priority: 1,
         api: "openai-completions",
         baseUrl: `http://127.0.0.1:${address.port}/v1`,
@@ -3977,20 +3974,17 @@ describe("[D4] configured provider request bytes", () => {
     >;
   }
 
-  it.each(["magpie", "vercel-ai-gateway"] as const)(
-    "sends the same method, path, headers and body for %s as the recorded golden request",
-    async (provider) => {
-      const actual = await captureConfiguredModelRequest({ provider });
-      const golden = await readGolden();
-      expect(actual).toEqual(golden[provider]);
-      expect(actual).toHaveLength(1);
-      expect(actual[0]?.body).toContain('"max_tokens":1024');
-    },
-  );
+  it("sends the same method, path, headers and body as the recorded golden request", async () => {
+    const actual = await captureConfiguredModelRequest({});
+    const golden = await readGolden();
+    expect(actual).toEqual(golden["magpie"]);
+    expect(actual).toHaveLength(1);
+    expect(actual[0]?.body).toContain('"max_tokens":1024');
+  });
 
   it("fails the golden comparison when a model field that changes the request is altered", async () => {
     const golden = await readGolden();
-    const altered = await captureConfiguredModelRequest({ provider: "magpie", maxTokens: 512 });
+    const altered = await captureConfiguredModelRequest({ maxTokens: 512 });
     expect(altered).not.toEqual(golden["magpie"]);
   });
 });
@@ -5702,6 +5696,103 @@ it("puts the owner's added words into the running answer before its next model c
   expect(tools.delivered).toEqual([true, false]);
 });
 
+class StepEndRuntimeTools extends RecordingRuntimeTools {
+  readonly waiting: string[] = [];
+  readonly answering: boolean[] = [];
+  closed = 0;
+
+  followStepEnds() {
+    return {
+      take: async () =>
+        this.waiting
+          .splice(0)
+          .map((modelContent, index) => ({ ref: `owner-follow-up:${index}`, modelContent })),
+      answering: (now: boolean) => {
+        this.answering.push(now);
+      },
+      close: () => {
+        this.closed += 1;
+      },
+    };
+  }
+}
+
+async function runWithStepEnds(
+  model: Awaited<ReturnType<typeof createFauxModelFixture>>,
+  tools: StepEndRuntimeTools,
+) {
+  const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
+    egress: testModelEgress(),
+    projection: new RecordingProjection(),
+    tools,
+    models: model.models,
+    cwd: process.cwd(),
+    now: () => new Date().toISOString(),
+    admission: async (scope) => allowAdmission(scope),
+    logicalSlot: (_request, ordinal) => `step-end:${ordinal}`,
+  });
+  return collect(
+    adapter.run({
+      ...request,
+      modelRef: model.descriptor.ref,
+      executionDeadlineAt: new Date(Date.now() + 60_000).toISOString(),
+    }),
+  );
+}
+
+it("[ADR-0395] picks up what the owner said during a tool step when that step ends, before the next model call", async () => {
+  const model = await createFauxModelFixture("只找周六开门的", {
+    name: "restaurant_search",
+    id: "clinic-step-end",
+    arguments: { query: "牙科诊所" },
+  });
+  const tools = new StepEndRuntimeTools();
+  tools.execute.mockImplementation(async () => {
+    tools.waiting.push("只要周六开门的");
+    return {
+      outcome: "succeeded" as const,
+      resultRef: "payload-clinics",
+      errorCode: null,
+      externalActionId: null,
+      modelContent: "三家诊所",
+    };
+  });
+  const events = await runWithStepEnds(model, tools);
+  expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
+  expect(tools.execute).toHaveBeenCalledTimes(1);
+  expect(model.observed).toHaveLength(2);
+  expect(messageText(model.observed.at(0))).not.toContain("只要周六开门的");
+  expect(messageText(model.observed.at(-1))).toContain("只要周六开门的");
+  expect(tools.waiting).toEqual([]);
+  expect(tools.answering.at(-1)).toBe(false);
+  expect(tools.closed).toBe(1);
+});
+
+it("[ADR-0395] says it is writing the answer while it does, and answers what the owner added right after", async () => {
+  const tools = new StepEndRuntimeTools();
+  const model = await createFauxModelFixture("三家诊所里……", undefined, [], ["周六开门的是第二家"]);
+  const note = tools.answering.push.bind(tools.answering);
+  tools.answering.push = (now) => {
+    if (now && !tools.answering.includes(true)) tools.waiting.push("只要周六开门的");
+    return note(now);
+  };
+  const events = await runWithStepEnds(model, tools);
+  expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
+  expect(tools.answering).toContain(true);
+  expect(model.observed).toHaveLength(2);
+  expect(messageText(model.observed.at(-1))).toContain("三家诊所里");
+  expect(messageText(model.observed.at(-1))).toContain("只要周六开门的");
+  expect(tools.closed).toBe(1);
+});
+
+it("REVERSE: [ADR-0395] a round nobody adds to makes no extra model call", async () => {
+  const model = await createFauxModelFixture("好的");
+  const tools = new StepEndRuntimeTools();
+  await runWithStepEnds(model, tools);
+  expect(model.observed).toHaveLength(1);
+});
+
 it("hands a photo the owner adds while the answer is running to the next model call as an image", async () => {
   const model = await createFauxModelFixture("这是东京", {
     name: "restaurant_search",
@@ -6043,7 +6134,9 @@ it.each([
   { offered: "one more tool", pinned: true, end: "runtime.completed" },
   { offered: "one more tool", pinned: false, end: "runtime.failed" },
   { offered: "no waiting tool", pinned: true, end: "runtime.failed" },
+  { offered: "another price list", pinned: true, end: "runtime.completed" },
   { offered: "another model", pinned: true, end: "runtime.failed" },
+  { offered: "another disclosure", pinned: true, end: "runtime.failed" },
 ])(
   "[ADR-0351] a round paused with its prompt pinned ($pinned) resumes on a release that offers $offered: $end",
   async ({ offered, pinned, end }) => {
@@ -6105,18 +6198,24 @@ it.each([
         const binding = await model.models.resolve(...asked);
         return {
           ...binding,
-          descriptor: { ...model.descriptor, version: "another" } as ModelDescriptor,
+          descriptor: {
+            ...model.descriptor,
+            ...(offered === "another model" ? { model: "another" } : {}),
+            ...(offered === "another price list" ? { version: "another", priority: 99 } : {}),
+            ...(offered === "another disclosure" ? { disclosure: "external_remote" } : {}),
+          } as ModelDescriptor,
         };
       },
     };
     const resumed = await collect(
-      create(offered === "another model" ? next : undefined).run({
+      create(offered.startsWith("another") ? next : undefined).run({
         ...input,
         continuationRef: paused.continuationRef,
       }),
     );
     expect(resumed.at(-1)?.type).toBe(end);
-    if (end === "runtime.failed") expect(resumed).toHaveLength(1);
+    if (end === "runtime.failed")
+      expect(resumed).toMatchObject([{ causeCode: "RUNTIME_CONTINUATION_BINDING_CHANGED" }]);
     expect(tools.execute).toHaveBeenCalledTimes(end === "runtime.completed" ? 1 : 0);
   },
 );
@@ -6278,11 +6377,15 @@ describe("[ADR-0369] rounds inside one run", () => {
     let now = Date.parse(NOW);
     const adapter = roundAdapter(model, tools, undefined, () => new Date(now).toISOString());
     const execute = tools.execute.getMockImplementation();
-    const idle: (number | undefined)[] = [];
+    const silences: { quiet: number; idle: number | undefined; running: number }[] = [];
+    const started = performance.now();
     tools.execute.mockImplementation(async (...args) => {
       now += 600_000;
+      const entered = performance.now();
       await new Promise((resolve) => setTimeout(resolve, 20));
-      idle.push(adapter.idleMs(request.runId));
+      const quiet = performance.now() - entered;
+      const idle = adapter.idleMs(request.runId);
+      silences.push({ quiet, idle, running: performance.now() - started });
       return execute?.(...args) as never;
     });
     await collect(
@@ -6297,8 +6400,48 @@ describe("[ADR-0369] rounds inside one run", () => {
       new Date(Date.parse(NOW) + 300_000).toISOString(),
       new Date(Date.parse(NOW) + 900_000).toISOString(),
     ]);
-    expect(idle.every((value) => value !== undefined && value >= 19 && value < 5_000)).toBe(true);
+    const [first, second] = silences;
+    if (!first || !second) throw new Error("both searches should have run");
+    expect(first.idle).toBeGreaterThanOrEqual(first.quiet);
+    expect(second.idle).toBeGreaterThanOrEqual(second.quiet);
+    expect(second.idle).toBeLessThan(second.running - first.quiet);
     expect(adapter.idleMs(request.runId)).toBeUndefined();
     expect(() => adapter.noteRound(request.runId, { modelContent: "太晚了" })).not.toThrow();
   });
+});
+
+it("[I-261223-xkg9] marks every tool call with the first call of the same reply", async () => {
+  const read = (id: string) => ({ name: "read", id, arguments: { path: `${id}.txt` } });
+  const model = await createFauxModelFixture("done", read("first"), [
+    [read("second"), read("third")],
+    [read("fourth")],
+  ]);
+  const tools = new RecordingRuntimeTools();
+  vi.spyOn(tools, "listAuthorized").mockResolvedValue([
+    {
+      definition: "builtin-coding" as const,
+      name: "read",
+      capabilityRef: "coding.read",
+      capabilityHandleRef: null,
+    },
+  ]);
+  const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
+    egress: testModelEgress(),
+    projection: new RecordingProjection(),
+    tools,
+    models: model.models,
+    cwd: process.cwd(),
+    now: () => NOW,
+    admission: async (scope) => allowAdmission(scope),
+    logicalSlot: (_request, ordinal) => `tool-batch:${ordinal}`,
+  });
+  const events = await collect(adapter.run({ ...request, modelRef: model.descriptor.ref }));
+  expect(events.at(-1)?.type).toBe("runtime.completed");
+  expect(tools.execute.mock.calls.map(([call]) => [call.toolCallId, call.toolBatchRef])).toEqual([
+    ["first", "first"],
+    ["second", "second"],
+    ["third", "second"],
+    ["fourth", "fourth"],
+  ]);
 });

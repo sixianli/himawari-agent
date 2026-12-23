@@ -6,12 +6,13 @@ approved_version: "e4602531dd9b"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrWJSnGupo9hcZA7anmGhGPH"
 approved_at: "2026-12-21T23:33:33Z"
 approved_choice: "同意（e4602531dd9b）"
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0298-where-tools-run.md, docs/adr/0350-the-signed-out-browser-asks-only-before-actions-with-consequences.md"
 date: "2026-12-22"
-covers: "apps/agent-service/src/production-computer-tools.ts, apps/agent-service/src/web-tool-run.ts, apps/agent-service/src/production-browser-tools.ts, apps/agent-service/src/workspace-auto-authorization.ts, packages/runtime-sandbox/src/network-egress.ts, packages/runtime-sandbox/src/user-computer/egress.ts, packages/runtime-sandbox/src/user-computer/manager.ts, packages/prompt-catalog/src/chat.ts"
-verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
+covers: "packages/application/src/ports/outbound-content-check.ts, packages/application/src/services/outbound-content.ts, packages/platform-node/src/outbound-content-decision.ts, packages/runtime-pi/src/web-history.ts, evals/outbound-content-check/suite.json, apps/agent-service/src/production-computer-tools.ts, apps/agent-service/src/web-tool-run.ts, apps/agent-service/src/production-browser-tools.ts, apps/agent-service/src/workspace-auto-authorization.ts, packages/runtime-sandbox/src/network-egress.ts, packages/runtime-sandbox/src/user-computer/egress.ts, packages/runtime-sandbox/src/user-computer/manager.ts, packages/prompt-catalog/src/chat.ts"
+verified_at: "7f43756643b7fb3a5f6a0d4c9ca1ff3cb5039ce0"
 ---
 
 # ADR 0376：所有活都能用一台能上网的电脑，里面没有你的东西
@@ -131,7 +132,7 @@ flowchart LR
 
 每步一个 PR。第 3 步要等前两步上线，不会先开网、后补门。
 
-1. 送出去前的检查，先用在读网页和浏览器上（决定 3、7）。不依赖别的线，同意后马上做。新评测题：夹带的必须拦，正常要用的不能拦。
+1. 送出去前的检查，先用在读网页和浏览器上（决定 3、7）。不依赖别的线，同意后马上做。新评测题：夹带的必须拦，正常要用的不能拦。代码已写好（[PR 1550](https://github.com/sixianli/himawari-agent/pull/1550)），题集在 `evals/outbound-content-check/`；后面三步还没进 main。
 2. 出口看得见内容，提交类的请求先判断（决定 6）。和 ADR 0366 共用。先在 gVisor 电脑里重做前提 5。
 3. 不做项目的活也能开、取放文件、收掉、放了文件换成只连几个网站（决定 1、2、4、5、8、10）。接在 ADR 0366 第 1、2 步后面。
 4. App：步骤页和两种同意卡（决定 9），照原型做。

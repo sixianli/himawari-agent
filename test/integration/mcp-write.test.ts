@@ -26,11 +26,10 @@ import {
 } from "@himawari-agent/gateway-contracts";
 import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   MCP_FIND_PROJECT_NOTES_LABEL,
   MCP_PROPOSE_MEMORIES_RESULT,
@@ -160,8 +159,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-mcp-write-"));
     directories.push(stateRoot);
     const databasePath = path.join(stateRoot, "product.sqlite");
-    const database = openQualifiedDatabase(databasePath);
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(databasePath);
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

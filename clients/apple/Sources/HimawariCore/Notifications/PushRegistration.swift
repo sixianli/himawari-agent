@@ -50,7 +50,7 @@ extension DeviceAPI: PushRegistrationTransport {
         do {
             _ = try await http.send(DeviceRequest(method: "POST", path: "push/register", body: try JSONEncoder().encode(request)))
             return true
-        } catch let DeviceAPIError.server(status, _, _, _) where status == 503 || status == 403 {
+        } catch let DeviceAPIError.server(status, _, _) where status == 503 || status == 403 {
             return false
         }
     }

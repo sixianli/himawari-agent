@@ -50,8 +50,8 @@ enum ChatRow: Identifiable, Equatable {
         case let .message(message): Self.id(ofMessage: message.messageId)
         case let .process(runId, _, _, _, _): Self.id(ofProcess: runId)
         case .streaming: "streaming"
-        case let .queued(item): Self.id(ofMessage: item.id)
-        case let .sent(message): Self.id(ofMessage: message.messageId)
+        case let .queued(item): Self.id(ofMessage: item.message.listedId)
+        case let .sent(message): Self.id(ofMessage: message.listedId)
         case .awaiting: "awaiting"
         case let .approvals(runId): "approvals:\(runId)"
         }
@@ -162,8 +162,8 @@ extension ChatStore {
         let index = transcriptIndex(in: threadId)
         let spots = approvalSpots(for: approvals, in: threadId, index: index)
         var shown = Set<String>()
-        let sent = acceptedMessages(in: threadId).filter { index.message($0.messageId) == nil && shown.insert($0.messageId).inserted }
-        let queued = queuedMessages(in: threadId).filter { index.message($0.id) == nil && shown.insert($0.id).inserted }
+        let sent = acceptedMessages(in: threadId).filter { index.message($0.listedId) == nil && shown.insert($0.listedId).inserted }
+        let queued = queuedMessages(in: threadId).filter { index.message($0.message.listedId) == nil && shown.insert($0.message.listedId).inserted }
 
         var rows = queued.reversed().map(ChatRow.queued)
         if showsStreaming(in: threadId) { rows.append(.streaming) }

@@ -70,13 +70,17 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 
 ## 实现对照
 
-| 决定 | 代码 | 测试 |
-| --- | --- | --- |
-| 1、4：列改动、核实搬家改名和删除 | `scripts/evals/integrity.mjs` | `test/tooling/eval-integrity.test.mjs`、`test/tooling/eval-integrity-judge.test.mjs` |
-| 2、3：只给裁判看材料，判两遍，核对引文 | `scripts/evals/integrity-judge.mjs`、`scripts/evals/integrity-judge.md` | `test/tooling/eval-integrity-judge.test.mjs` |
-| 5、6、7：红了自己改、满三次停、没跑成保持红、仍要 Andy 的情况 | `scripts/evals/integrity.mjs` 里的 `decide()`、`judgeAttempt()` | `test/tooling/eval-integrity-judge.test.mjs` |
-| 8：考试和合格记录 | `scripts/evals/integrity-exam.mjs`、`scripts/evals/integrity-exam-cases.json`、`scripts/evals/integrity-judge-passed.json` | `test/tooling/eval-integrity-judge.test.mjs` 核对合格记录和现在的说明、程序、考题一致 |
-| 9：模型和密钥 | `.github/workflows/eval-integrity.yml` 读仓库变量 `EVAL_INTEGRITY_JUDGE_MODEL` 和密钥 `EVAL_ANTHROPIC_API_KEY` | 没有自动测试；变量没填、密钥没有或没考过时裁判不上岗，退回要 Andy 回 `/eval-ok`，这一点有测试 |
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「碰了评测就交给裁判，不找 Andy；裁判没上岗时照旧等 Andy」；`test/tooling/eval-integrity.test.mjs`「没碰评测直接通过」；代码在 `scripts/evals/integrity.mjs` | |
+| 2 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「两遍都没改松才绿；发出去的只有 main 上的说明和材料」；`test/tooling/eval-integrity-judge.test.mjs`「材料里有旧行、新行、程序核实的结果和改动文件名，没有提交说明」；`test/tooling/eval-integrity.test.mjs`「工作流只用 main 上的代码，不检出 PR 的代码来跑」；代码在 `scripts/evals/integrity-judge.mjs`、`scripts/evals/integrity-judge.md` | |
+| 3 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「第一遍没改松、第二遍改松或说不清，都是红」；`test/tooling/eval-integrity-judge.test.mjs`「每处都答、引文真在文件里才算；换行和行首加号不影响」 | |
+| 4 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「程序核实不了的直接红，不问裁判；裁判判过绿也一样」；`test/tooling/eval-integrity-judge.test.mjs`「删题集：被测代码同一个 PR 删了才算；PR 1055 那样被测代码还在就不算」 | |
+| 5 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「判红时理由写进评论，写明让线程自己改、不找 Andy」；`test/tooling/eval-integrity-judge.test.mjs`「同一个 PR 红满三次就停，新改动也不再判，写明由协调者查」；代码在 `scripts/evals/integrity.mjs` 里的 `decide()`、`judgeAttempt()` | |
+| 6 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「裁判没跑成保持红、写明第几次，不发评论，没到时间不重试」；`test/tooling/eval-integrity-judge.test.mjs`「裁判没跑成以后隔得越来越久再试，不会每次巡检都花钱」 | |
+| 7 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「改保护自己的仍要 Andy；同一个 PR 里别的评测改动先过裁判，再找他」；`test/tooling/eval-integrity-judge.test.mjs`「合并规则集脚本不算保护自己，交给裁判」 | |
+| 8 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「仓库里的合格记录和现在的说明、程序、考题对得上；改了没重考就在这里红」；`test/tooling/eval-integrity-judge.test.mjs`「考题至少 20 种改松写法，每题编号不重复，写明改了什么；PR 1055 在里面」；`test/tooling/eval-integrity-judge.test.mjs`「改松的题三次都抓到才合格，漏一次就不合格」；代码在 `scripts/evals/integrity-exam.mjs`、`scripts/evals/integrity-exam-cases.json`、`scripts/evals/integrity-judge-passed.json` | |
+| 9 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「没考过、换了模型、改了说明或考题、没有密钥，都不上岗」；`npm run check:expensive-models` 拦写死的模型名；`.github/workflows/eval-integrity.yml` 读仓库变量 `EVAL_INTEGRITY_JUDGE_MODEL` 和密钥 `EVAL_ANTHROPIC_API_KEY` | |
 
 重考：手动运行 `.github/workflows/eval-claude-manual.yml`，题集选 `scripts/evals/integrity-exam.mjs`，全部考过才打印合格记录。
 

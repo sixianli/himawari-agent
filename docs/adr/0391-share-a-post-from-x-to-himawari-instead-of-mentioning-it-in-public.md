@@ -10,7 +10,7 @@ implementation: in_progress
 supersedes: ""
 superseded_by: ""
 date: "2026-12-22"
-covers: "packages/platform-node/src/site-post.ts, apps/agent-service/src/production-host-web.ts, apps/agent-service/src/web-tool-run.ts, clients/apple/Sources/HimawariShare/HandoverSheet.swift, clients/apple/Sources/HimawariCore/Handover.swift"
+covers: "packages/platform-node/src/site-post.ts, apps/agent-service/src/production-host-web.ts, apps/agent-service/src/web-tool-run.ts, clients/apple/Sources/HimawariShare/HandoverSheet.swift, clients/apple/Sources/HimawariCore/Handover.swift, clients/apple/Sources/HimawariCore/HandoverPhrases.swift"
 verified_at: "7f43756643b7fb3a5f6a0d4c9ca1ff3cb5039ce0"
 ---
 

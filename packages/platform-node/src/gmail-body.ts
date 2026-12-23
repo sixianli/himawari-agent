@@ -1,6 +1,6 @@
 import { windowMailBody } from "@himawari-agent/application";
 import { maskSensitiveText } from "@himawari-agent/sensitive-capture";
-import { convert } from "html-to-text";
+import { mailHtmlText, tidyMailText, withoutHiddenCharacters } from "./mail-text.js";
 
 export const GMAIL_BODY_HARD_LIMIT = 200_000;
 const PLAIN_TOO_SHORT = 20;
@@ -36,46 +36,6 @@ interface Collected {
   text: string;
   unavailable: boolean;
   readonly attachments: MailAttachment[];
-}
-
-const HTML_OPTIONS = {
-  wordwrap: false as const,
-  selectors: [
-    { selector: "a", options: { ignoreHref: true } },
-    { selector: "img", format: "skip" },
-    { selector: "script", format: "skip" },
-    { selector: "style", format: "skip" },
-    { selector: "head", format: "skip" },
-    { selector: "title", format: "skip" },
-    { selector: "[hidden]", format: "skip" },
-    { selector: '[aria-hidden="true"]', format: "skip" },
-    { selector: '[style*="display:none"]', format: "skip" },
-    { selector: '[style*="display: none"]', format: "skip" },
-    { selector: '[style*="visibility:hidden"]', format: "skip" },
-    { selector: '[style*="visibility: hidden"]', format: "skip" },
-  ],
-};
-
-function isHiddenCodePoint(code: number): boolean {
-  return (
-    (code <= 0x1f && code !== 0x09 && code !== 0x0a && code !== 0x0d) ||
-    code === 0x7f ||
-    (code >= 0x200b && code <= 0x200f) ||
-    (code >= 0x202a && code <= 0x202e) ||
-    (code >= 0x2060 && code <= 0x2064) ||
-    (code >= 0x2066 && code <= 0x2069) ||
-    code === 0xfeff ||
-    (code >= 0xe0000 && code <= 0xe007f)
-  );
-}
-
-function stripHidden(value: string): string {
-  let out = "";
-  for (const character of value) {
-    const code = character.codePointAt(0) ?? 0;
-    if (!isHiddenCodePoint(code)) out += character;
-  }
-  return out;
 }
 
 function headerValue(part: GmailPart, name: string): string {
@@ -118,28 +78,18 @@ export function decodeMailBytes(bytes: Uint8Array, charset: string | undefined):
   }
 }
 
-function tidy(text: string): string {
-  return stripHidden(text)
-    .replace(/\r\n?/gu, "\n")
-    .split("\n")
-    .map((line) => line.replace(/[ \t ]+$/u, ""))
-    .join("\n")
-    .replace(/\n{3,}/gu, "\n\n")
-    .trim();
-}
-
 function leafText(part: GmailPart, collected: Collected): string {
   const data = part.body?.data;
   if (data === undefined || data.length === 0) {
     if (part.body?.attachmentId !== undefined) collected.unavailable = true;
     return "";
   }
-  const decoded = stripHidden(
+  const decoded = withoutHiddenCharacters(
     decodeMailBytes(Buffer.from(data, "base64url"), declaredCharset(part)),
   );
   if ((part.mimeType ?? "").toLowerCase() === "text/html")
-    return tidy(convert(decoded, HTML_OPTIONS));
-  return tidy(decoded);
+    return mailHtmlText(decoded, { keepLinks: false });
+  return tidyMailText(decoded);
 }
 
 function isAttachment(part: GmailPart): boolean {

@@ -149,16 +149,16 @@ function failedPacket(repo, name, { rollbackPassed = false, result = "recovery-f
   mkdirSync(path.join(packet, "run-logs"), { recursive: true });
   writeFileSync(
     path.join(packet, "run-logs/deploy-20261213T031702Z.log"),
-    `DEPLOY_STOPPED_AT S7_CONFIG_APPLY exit=1\nDEPLOY_RESULT {"result":"${result}","stoppedAt":"S7_CONFIG_APPLY","exit":1,"log":"x"}\n`,
+    `DEPLOY_STOPPED_AT S7_HANDOVER exit=1\nDEPLOY_RESULT {"result":"${result}","stoppedAt":"S7_HANDOVER","exit":1,"log":"x"}\n`,
   );
   writeFileSync(
     path.join(packet, "run-logs/rollback-20261213T032215Z.log"),
-    "ROLLBACK_STOPPED STEP_FAILED:S2_INSPECT exit=1\n",
+    "ROLLBACK_STOPPED REMOTE_PREPARE_FAILED\n",
   );
   if (rollbackPassed)
     writeFileSync(
       path.join(packet, "run-logs/rollback-20261213T041000Z.log"),
-      "ROLLBACK_PASSED route=restore release=/opt/himawari/releases/old\n",
+      "ROLLBACK_PASSED route=originals-put-back release=/opt/himawari/releases/old\n",
     );
   return packet;
 }
@@ -721,7 +721,8 @@ describe("ci-deploy.sh", () => {
     expect(next.stderr).not.toContain("RUNNING_");
   });
 
-  function packetDeploy(deployScript, extra = {}, samples = UNNOTICED_SWITCH) {
+  function packetDeploy(deployScript, extra = {}, samples = UNNOTICED_SWITCH, browser = {}) {
+    const { walks = [], goBack = 0 } = browser;
     const { repo, first } = workspace();
     const scripts = path.join(repo, "scripts/delivery-mode");
     const packet = path.join(repo, "built-packet");
@@ -750,6 +751,8 @@ describe("ci-deploy.sh", () => {
         '  *"systemctl is-active"*) echo active ;;',
         '  *"grep -o -m1 -E"*) echo /opt/himawari/releases/2026-11-29-first ;;',
         `  "/usr/bin/python3 -I - '/etc/himawari/config.json'") exit "\${FAKE_PUBLIC_ORIGIN_EXIT:-0}" ;;`,
+        `  *"install-computers.sh' go-back"*) exit ${goBack} ;;`,
+        `  *"/browser-walk.sh'"*) walks=(${walks.join(" ")}); exit "\${walks[$(($(grep -c "/browser-walk.sh'" ${log}) - 1))]:-0}" ;;`,
         "esac",
         "",
       ].join("\n"),
@@ -775,6 +778,57 @@ describe("ci-deploy.sh", () => {
     expect(lines.some((line) => line.includes("install-computers.sh' stop"))).toBe(false);
     expect(deploy).toBeGreaterThan(-1);
     expect(ensure).toBeGreaterThan(deploy);
+  });
+
+  function browserSteps(lines) {
+    return lines
+      .map((line) =>
+        /(browser-walk)\.sh' ?(\S*)|install-computers\.sh' (ensure|go-back)/u.exec(line),
+      )
+      .filter(Boolean)
+      .map(([, walk, option, step]) => step ?? `${walk}${option}`);
+  }
+  const walked = (walks, goBack) =>
+    packetDeploy(() => "exit 0\n", {}, undefined, { walks, goBack });
+
+  it("[ADR-0392] walks the browser once the release serves, and a site that never passed does not undo the deploy", () => {
+    const fine = walked([0]);
+    expect(fine.child.status, fine.child.stderr).toBe(0);
+    expect(browserSteps(fine.lines)).toEqual(["ensure", "browser-walk"]);
+    const partly = walked([1]);
+    expect(partly.child.status, partly.child.stderr).toBe(0);
+    expect(partly.child.stderr).toContain("CI_DEPLOY_BROWSER_SITES_FAILED");
+    expect(browserSteps(partly.lines)).toEqual(["ensure", "browser-walk"]);
+  });
+
+  it("[ADR-0392] puts back only the browser that ran before when the new one does worse, and fails so no later deploy follows by itself", () => {
+    const { child, lines } = walked([3, 0]);
+    expect(child.status).toBe(10);
+    expect(child.stderr).toContain("CI_DEPLOY_REFUSED BROWSER_WENT_BACK");
+    expect(browserSteps(lines)).toEqual([
+      "ensure",
+      "browser-walk",
+      "go-back",
+      "browser-walk--same-questions",
+    ]);
+    expect(lines.some((line) => /rollback/u.test(line))).toBe(false);
+  });
+
+  it("[ADR-0392][reverse] keeps the new browser when the one before is no better or is gone, and still fails", () => {
+    const noBetter = walked([3, 3]);
+    expect(noBetter.child.status).toBe(10);
+    expect(noBetter.child.stderr).toContain("CI_DEPLOY_REFUSED BROWSER_BROKEN");
+    expect(browserSteps(noBetter.lines).slice(-2)).toEqual([
+      "browser-walk--same-questions",
+      "ensure",
+    ]);
+    const gone = walked([3], 5);
+    expect(gone.child.status).toBe(10);
+    expect(browserSteps(gone.lines).at(-1)).toBe("go-back");
+    const unchecked = walked([70]);
+    expect(unchecked.child.status).toBe(10);
+    expect(unchecked.child.stderr).toContain("CI_DEPLOY_REFUSED BROWSER_NOT_CHECKED");
+    expect(browserSteps(unchecked.lines)).toEqual(["ensure", "browser-walk"]);
   });
 
   it("[I-261129-45rf] a deploy the app would notice, or one the probe could not measure, is a failed deploy even though the new release runs", () => {

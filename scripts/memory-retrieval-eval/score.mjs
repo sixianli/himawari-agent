@@ -70,7 +70,7 @@ function questionResults(round, datasets) {
 
 let printed = 0;
 const rounds = [];
-for (const name of ["main", "holdout", "long-mail"]) {
+for (const name of ["main", "holdout", "long-mail", "conversations"]) {
   const file = path.join(output, `${name}.json`);
   if (!existsSync(file)) continue;
   const text = readFileSync(file, "utf8");

@@ -6,7 +6,7 @@ supersedes: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941
 superseded_by: ""
 date: "2026-11-26"
 covers: "packages/runtime-sandbox/src/user-computer/manager.ts, scripts/operations/computers/install-computers.sh, scripts/operations/computers/settings.json, apps/agent-service/src/production-computer-tools.ts, apps/agent-service/src/production-browser-tools.ts, packages/runtime-sandbox/computer-image/himawari-browser.mjs, packages/runtime-sandbox/computer-image/Dockerfile, packages/runtime-sandbox/src/job-host.ts, packages/execution-contracts/src/sandbox-runtime-version.ts, packages/platform-node/src/capabilities/sandbox-host-verifier.ts, apps/agent-service/src/production-sandbox-services.ts, apps/execution-worker/src/production-sandbox-execution-v2.ts, packages/runtime-sandbox/scripts/check-srt-boundary.mjs"
-verified_at: "e691135f5add430cdec85201e781a6eb59e96a45"
+verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 ---
 
 # ADR 0298：工具在哪里执行：沙箱和执行环境
@@ -43,6 +43,8 @@ SRT 指 Anthropic 开源的 sandbox-runtime（`@anthropic-ai/sandbox-runtime`）
 <a id="decision"></a>
 
 ## 决定
+
+2026-12-21 起：旧进程沙箱（SRT、Job Host、容器严格模式）整套代码按 [ADR 0364](0364-adjust-seven-accepted-decisions-after-the-december-review.md) 决定 2 删除，删完以后本 ADR 只写[每人一台电脑](#user-computers)；代码删掉之前，下面关于它的几节仍是现状。
 
 <a id="planes"></a>
 
@@ -138,6 +140,7 @@ Andy 2026-11-26 同意的方案是给每个用户一台用 gVisor 隔离的长�
 - 产出的文件：每一轮在自己的草稿层上跑（宿主机用 overlayfs 把主人家目录叠一层草稿再绑进这一轮的电脑，见 [ADR 0338](0338-himawari-asks-before-touching-your-files-it-was-not-asked-to.md)）。`write`、`edit`、`bash` 每跑完一次（成功失败都算），服务器把草稿收进真文件，同时拿到这一步新建、改了、删了哪些文件（工作目录里，跳过 `.git`、`node_modules` 等），逐个用 `cat` 读出来（单个最大 32MB），登记成这一轮的产物并存一份加密副本，删了的标成这一步删的，每个文件记一条“做过的事”，能一键撤回（`apps/agent-service/src/production-file-changes.ts` 的 `ProductionFileChanges`，收进和读写走 `production-computer-tools.ts` 的 `createProductionComputerFiles`，草稿层在 `packages/runtime-sandbox/src/user-computer/drafts.ts`）。同一路径内容没变不重复登记。每个产物版本由服务器自动挂在同一轮里、写完它以后第一句主人看得见的话下面（`thread.detail` 每条消息的 `files`，`apps/agent-service/src/production-message-files.ts`；这一轮说过的话按运行编号从库里读，和分页无关），写完以后这一轮没再说话就不在对话里挂，不依赖模型有没有提到文件名（事故 I-261216-dq00）；iPhone 在回答下面显示文件卡片，点开后网页文件在 App 里直接运行，其他文件用系统预览，都能分享。所有产物和上传的文件也都在“照片和文件”页，按文件名或文件里的文字都能搜到（`production-files-control.ts`，只扫文字类文件，上限 400 个、24MB）。
 - 一次调用发到电脑之后服务重启、没拿到结果的，下次报“结果未知”，不自动重做。改宿主原目录的“移动文件夹”和“保存副本”两个工具已在 2026-12-10 删除。`bash` 的工具说明换成电脑版（`tools.builtin.bash.computer`），写明家目录里的东西关机后还在、`apt` 装的关机就没了；按对话冻结的规则，只对新对话生效。
 - 生产安装：自动上线在服务读回就绪之后，以 root 运行 `scripts/operations/computers/install-computers.sh ensure --release <正在运行的版本>`（`scripts/delivery-mode/ci-deploy.sh`）。构建镜像后先在 runsc 里跑每个技能的 `selftest.sh`，跑不过报 `SKILL_SELFTEST_FAILED`。`install-computers.sh prepare` 只跑到用镜像试跑为止，不写配置、不动服务，可以手动用来在切换之前查装不上的问题（[ADR 0293](0293-how-production-deploys-work.md)）。它可以重复跑：缺 Docker 就装，装 `scripts/operations/computers/settings.json` 里锁定版本和校验值的 gVisor 并登记为 Docker 运行时，在本机构建电脑镜像、用镜像 ID 当摘要，写 `/etc/himawari-computers/config.json` 和 `himawari-computers.service`（用正在运行那一版里的 `host-main.js`），套接字归服务账号的组。所有数值都在 `settings.json` 里。出包时按实例文件 `configTargets.computers` 在生产配置里加上 `runPolicy.userComputers` 和 `runPolicy.browser`（`make-packet.py` 的 `run_policy_target()`），回滚还原原配置时一起去掉。这一步失败时主服务照常运行，上线结果记为失败（`CI_DEPLOY_REFUSED COMPUTERS_FAILED`）。
+- 退回上一版镜像：`install-computers.sh ensure` 换镜像时记下换之前在跑的那一个，清理旧镜像时留着它；`install-computers.sh go-back --release <正在运行的版本>` 把配置换回那个镜像并重启电脑服务，没有可退的报 `NOTHING_TO_GO_BACK_TO`。上线后浏览器走查变差时自动用它（[ADR 0293](0293-how-production-deploys-work.md)）。
 
 <a id="browser"></a>
 
@@ -147,7 +150,7 @@ Andy 2026-11-26 同意的方案是给每个用户一台用 gVisor 隔离的长�
 
 - 每次动作都是一次 `UserComputers.exec`，网址只能经电脑的出网代理出去，内网和本机地址一律被代理拒绝。主人浏览器的 `open` 放行要去的网站，`click`、`type`、`press`、`back`、`sign_in`、`ask_code` 放行当前页面所在的网站，`read` 和 `screenshot` 什么都不放行；公开浏览器每次都放行所有公网网站（`allowedDomains` 是 `*`，只开 80 和 443 端口，电脑管理只许浏览器电脑用它），页面自己要用的脚本、图片和跳转都能加载（[ADR 0350](0350-the-signed-out-browser-asks-only-before-actions-with-consequences.md) 决定 3）。没放行的网站代理直接拒绝，工具报 `BROWSER_SITE_NOT_ALLOWED` 并说出是哪个网站。
 - `sign_in` 用保险箱登录（[ADR 0288](0288-passwords-and-keys-live-in-a-vault-the-phone-unlocks.md)）：先由 `himawari-browser` 的 `vault_check` 核对要填的框（只在 https 主页面、框可见可填、类型对得上、表单提交到同一网站），再请主人在 iPhone 上 Face ID 批准，手机交回账号、密码和接下来几个窗口的两步验证码，`vault_fill` 复核页面没变后填入；同一轮之后只填验证码时用已交回的验证码，不再问。`ask_code` 把短信或邮件验证码的请求推送到 iPhone，主人输入后再填。这些值不进模型上下文，结果里写成 `[hidden]`。
-- 授权走统一的主人范围授权，目标类型是 `browser-site`，按网站问主人；已有的“这次任务 / 几天 / 一直”照常有效，读过外部网页后只认“这次任务”。授权提示的文字按主人设的界面语言。主人浏览器的每个联网动作都这样问。公开浏览器的 `open`、`read`、`screenshot`、`back` 不问（[ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md) 决定 7“只读直接做”）；`click` 先交给 `himawari-browser` 带上 `linkOnly` 只点普通链接（`a[href]`、http 或 https、不带 `download`、不在按钮或输入框里），是不是普通链接由页面元素判定，不靠模型自述。点的不是普通链接，以及 `type` 和 `press`，按后果问（[ADR 0350](0350-the-signed-out-browser-asks-only-before-actions-with-consequences.md) 决定 1、2）：这一步按单独一行动作 `publicBrowserRow`（`apps/agent-service/src/production-tool-actions.ts`）授权，记成能撤回、不外发、不进“做过的事”、不加等一等窗口，走现成的规则：这一轮没读过外来内容时直接做；读过之后由判断模型对照主人的原话看这一步是不是主人明说要做的，判断时除了参数还看页面地址、标题和这一步点或填的那个元素（取自上一次结果里的编号），是就直接做，不是才问主人。
+- 授权走统一的主人范围授权，目标类型是 `browser-site`，按网站问主人；已有的“这次任务 / 几天 / 一直”照常有效，读过外部网页后只认“这次任务”。授权提示的文字按主人设的界面语言。主人浏览器的每个联网动作都这样问。公开浏览器的 `open`、`read`、`screenshot`、`back` 不问（[ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md) 决定 7“只读直接做”）；`click` 先交给 `himawari-browser` 带上 `linkOnly` 只点普通链接（`a[href]`、http 或 https、不带 `download`、不在按钮或输入框里），是不是普通链接由页面元素判定，不靠模型自述。点的不是普通链接，以及 `type` 和 `press`，按后果问（[ADR 0350](0350-the-signed-out-browser-asks-only-before-actions-with-consequences.md) 决定 1、2）：这一步按单独一行动作 `publicBrowserRow`（`apps/agent-service/src/production-tool-actions.ts`）授权，记成能撤回、不外发、不进“做过的事”、不加等一等窗口，走现成的规则：这一轮没读过外来内容时直接做；读过之后由判断模型对照主人的原话看这一步是不是主人明说要做的，判断时除了参数还看页面地址、标题和这一步点或填的那个元素（取自上一次结果里的编号），是就直接做，不是才问主人。两种浏览器里会花钱、发给别人、注册账号或删改网站上东西的一步，不管读没读过外来内容、网站给过什么长期同意，每次都问（[ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md#spend-send-delete) 决定 7，登记行 `ownerBrowserStepRow` 和 `publicBrowserRow`）。
 - 截图只交给能看图的模型（看模型目录里这个模型的输入类型），交给 Pi 的工具结果里多一张图；不能看图的模型只拿到一句说明。
 - 配置里同时有 `runPolicy.userComputers` 和 `runPolicy.browser`（单次输出上限、正文字数上限、给回复留的时间）时才开这个工具；只有后者，配置校验拒绝。
 

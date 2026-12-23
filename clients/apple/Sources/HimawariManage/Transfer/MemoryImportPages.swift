@@ -1,11 +1,6 @@
 import HimawariCore
 import HimawariDesign
 import SwiftUI
-#if canImport(UIKit)
-import UIKit
-#elseif canImport(AppKit)
-import AppKit
-#endif
 
 struct MemoryImportPastePage: View {
     let store: MemoryImportStore
@@ -48,12 +43,7 @@ struct MemoryImportPastePage: View {
     }
 
     private func copy() {
-        #if canImport(UIKit)
-        UIPasteboard.general.string = M.aiPrompt
-        #elseif canImport(AppKit)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(M.aiPrompt, forType: .string)
-        #endif
+        SystemCopy.write(M.aiPrompt)
         copied = true
     }
 }

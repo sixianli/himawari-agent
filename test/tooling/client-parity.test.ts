@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -22,6 +22,7 @@ import {
   SERVER_FILLED_PAYLOAD_KEYS,
 } from "../../packages/platform-node/src/device-gateway.ts";
 import { PLAIN_TEXT_MAXIMUM_CHARACTERS } from "../../packages/platform-node/src/text-admission.ts";
+import { settleGenerated } from "../../packages/testing/src/generated-files.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SWIFT_FILE = "clients/apple/Sources/HimawariManage/Generated/ClientCapabilities.swift";
@@ -154,9 +155,10 @@ describe("[第11批] check:client-parity 客户端能力表和合约、Swift 生
 
   it("Swift 的消息清单和原生页清单由能力表生成，没有手改", () => {
     const expected = renderSwift(CLIENT_CAPABILITY_TABLE, CLIENT_PAGE_TABLE);
-    const file = path.join(root, SWIFT_FILE);
-    if (WRITE) writeFileSync(file, expected);
-    expect(readFileSync(file, "utf8")).toBe(expected);
+    expect(
+      settleGenerated([[SWIFT_FILE, expected]], { root, write: WRITE }),
+      "用 npm run generate:client-capabilities 重新生成",
+    ).toEqual([]);
   });
 
   it("生成的 Swift 跟着能力表变：表里加一种类型而文件没重生成就对不上", () => {

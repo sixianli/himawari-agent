@@ -28,11 +28,6 @@
       "count": 2
     },
     {
-      "path": "packages/platform-node/test/git-workspace-adapter.unit.test.ts",
-      "kind": "real-wait",
-      "count": 1
-    },
-    {
       "path": "packages/platform-node/test/http-gateway-server.contract.test.ts",
       "kind": "real-wait",
       "count": 2

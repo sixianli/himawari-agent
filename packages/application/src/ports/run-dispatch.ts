@@ -122,7 +122,9 @@ export interface RunDispatchPort {
   listClaimable(input: {
     readonly now: string;
     readonly limit: number;
+    readonly needsRoom?: boolean;
   }): Promise<readonly RunDispatchCandidate[]>;
+  listSetAside(input: { readonly runIds: readonly RunId[] }): Promise<readonly RunId[]>;
   listReconciliationRequired(input: {
     readonly now: string;
     readonly limit: number;

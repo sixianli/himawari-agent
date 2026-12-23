@@ -8,7 +8,7 @@
 
 | 文件 | 作用 |
 |---|---|
-| `src/machine-secrets.ts` | 机器密钥规则：扫描（`scanMachineSecrets`）、遮盖（`redactMachineSecrets`）、断言（`assertMachineSecretFree`），以及流式输出时的遮盖（`StreamingMachineSecretRedactor`） |
+| `src/machine-secrets.ts` | 机器密钥规则：扫描（`scanMachineSecrets`）、遮盖（`redactMachineSecrets`）、断言（`assertMachineSecretFree`） |
 | `src/redaction.ts` | 发给模型前的遮盖（`redactForEgress`）：机器密钥、密码、验证码、银行卡、证件号，生成稳定的占位符 |
 | `src/identifiers.ts` | 存储时判断受限信息（`containsRestrictedIdentifier`）和凭据（`containsCredential`）、导入时的敏感提示（`mentionsSensitiveMaterial`）、诊断日志打码时的敏感字段名和网址参数名（`isSensitiveFieldName`、`isSensitiveQueryParameter`）、追踪记录打码时的敏感字段名（`isSensitiveTraceKey`） |
 

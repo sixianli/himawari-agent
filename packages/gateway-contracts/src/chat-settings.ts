@@ -142,7 +142,6 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     en: "Switch off a reminder source",
     ja: "通知元をオフにする",
   }),
-  notSetting("proactive.observation.start", "开始一段观察期要在设置页本人确认，不是开关"),
   setting("owner.preferences.set", "owner.preferences.read", 2, {
     zh: "称呼、回答语言、主题、模型和思考强度",
     en: "Name, answer language, theme, model and thinking level",
@@ -168,6 +167,16 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     zh: "暂停、恢复或取消一个定时任务",
     en: "Pause, resume or cancel a timer",
     ja: "タイマーの一時停止・再開・取消",
+  }),
+  setting("mailbox.change", "mailbox.read", 2, {
+    zh: "停用或重新启用 Himawari 自己的邮箱",
+    en: "Turn Himawari's own mailbox off or back on",
+    ja: "Himawari のメールボックスの停止・再開",
+  }),
+  setting("mailbox.signature.change", "mailbox.read", 2, {
+    zh: "Himawari 自己写的信，信末写替谁办事",
+    en: "Whose name ends the mail Himawari writes from its own mailbox",
+    ja: "Himawari が自分のメールボックスから送る文末の名前",
   }),
   setting(
     "actions.hold.set",
@@ -265,18 +274,6 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   notSetting("capability.disable", OPERATIONS),
   notSetting("capability.reactivate", OPERATIONS),
   notSetting("capability.rollback", OPERATIONS),
-  notSetting("suggestion.respond", ANSWERS_A_CARD),
-  setting(
-    "reflection.configure",
-    { type: "reflection.detail", payload: { includeCheckpoints: false } },
-    2,
-    {
-      zh: "自我反思的设置",
-      en: "Reflection settings",
-      ja: "振り返りの設定",
-    },
-  ),
-  notSetting("improvement.review", ANSWERS_A_CARD),
 ]);
 
 export function chatSettingsCommands(): readonly ClientCapabilityEntry[] {

@@ -315,12 +315,6 @@ beforeEach(() => {
     "developerMetrics",
   ])
     repository[key] = vi.fn(() => ({}));
-  repository["ledgerObservation"] = vi.fn(() => ({
-    ensureSnapshot: vi.fn(async () => {}),
-    beat: vi.fn(async () => {}),
-    readStart: vi.fn(async () => null),
-    listChecks: vi.fn(async () => []),
-  }));
   repository["runLogRetention"] = vi.fn(() => ({
     expire: vi.fn(async () => ({
       runs: 0,
@@ -1081,9 +1075,11 @@ function web() {
   }));
   const memory = {
     projection: {},
+    profile: { queryChunkChars: 320 },
     dedupeSameSource: false,
     bindEmbeddingBoundary: vi.fn(),
     descriptor: configuration.modelDescriptors[1],
+    localRuntime: { observe: vi.fn(), start: vi.fn(async () => undefined) },
     close: vi.fn(async () => {
       boundary.events.push("memory.close");
     }),
@@ -1144,30 +1140,17 @@ function web() {
   return { model, memory, runs, http, port };
 }
 describe("web service composition and readiness", () => {
-  it("registers specialist pricing without asking Pi to present the reviewer", async () => {
+  it("offers every configured chat model with its own pricing", async () => {
     const f = web();
     const primary = f.model.descriptors.generation[0];
     if (!primary) throw new Error("PRIMARY_FIXTURE_MISSING");
-    f.model.descriptors.generation.push({
-      ...primary,
-      ref: "review-specialist",
-      api: "typesafe-systemone",
-      routingClass: "specialist",
-      provider: "typesafe",
-      model: "jev-latest",
-      cost: { input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0 },
-    });
     start();
     await settle();
     expect(boundary.runs.mock.calls[0]?.[0].modelRegistry).toContainEqual(
-      expect.objectContaining({
-        ref: "review-specialist",
-        estimatedCostMicros: Math.ceil(65_536 * 0.042),
-      }),
+      expect.objectContaining({ ref: "primary", pricing: primary.cost }),
     );
     expect(boundary.http.mock.calls[0]?.[0].modelCatalog).toMatchObject([{ ref: "primary" }]);
     expect(f.model.composition.piModels.resolve).toHaveBeenCalledWith("primary");
-    expect(f.model.composition.piModels.resolve).not.toHaveBeenCalledWith("review-specialist");
     signal?.();
     await settle();
     expect(await exit).toBe(0);
@@ -1521,11 +1504,20 @@ describe("service request readiness and runtime callbacks", () => {
       "memory-episode.failed",
       "memory-cascade.failed",
       "conversation-turn.failed",
+      "conversation-embedding.skipped",
     ]) {
       const start = source.indexOf(`event: "${event}"`);
       expect(start).toBeGreaterThan(-1);
       expect(source.slice(start, start + 200)).toContain("...siteField(error)");
     }
+  });
+  it("[ADR-0389] logs a conversation lookup that ran out of embedding time as skipped, not as a failed turn", async () => {
+    const { readFileSync } = await import("node:fs");
+    const source = readFileSync(new URL("../src/service-main.ts", import.meta.url), "utf8");
+    const reporter = /onEmbeddingFailure: (\w+),/u.exec(source)?.[1] ?? "";
+    const start = source.indexOf(`const ${reporter} = (error: unknown)`);
+    expect(start).toBeGreaterThan(-1);
+    expect(source.slice(start, start + 200)).toContain('event: "conversation-embedding.skipped"');
   });
   it("rechecks the memory worker authority at execution time", async () => {
     web();

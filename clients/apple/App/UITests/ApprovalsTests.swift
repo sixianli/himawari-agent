@@ -222,6 +222,18 @@ final class ApprovalsTests: XCTestCase {
     func testPressingTheLivePictureWhileItChangesOpensTheLiveBrowser() {
         let app = DemoApp.launch("next-20-chat-hand-over-live")
         openLiveBrowser(in: app, pressing: app.buttons["browser.live.preview"].firstMatch)
+        XCTAssertTrue(app.buttons["browser.live.stop"].firstMatch.isHittable, "the picture offers no stop while Himawari waits for the owner")
+        XCTAssertTrue(app.descendants(matching: .any)["browser.live.watching"].firstMatch.label.contains(SourceText.zh("HimawariChat", "browser.live.waiting")), "the picture does not say Himawari is waiting for the owner")
+        XCTAssertTrue(app.buttons["handOver.takeOver"].firstMatch.exists, "the chat is gone while the picture is open")
+        let input = app.descendants(matching: .any)["chat.input"].firstMatch
+        input.tap()
+        input.typeText("13:00")
+        XCTAssertTrue(app.buttons["browser.live.stop"].firstMatch.isHittable, "typing to Himawari covers the picture's stop")
+        XCTAssertTrue((input.value as? String)?.contains("13:00") == true, "the owner cannot type while watching the browser")
+        attachScreenshot("the browser picture above the chat while the owner types", app: app)
+        app.buttons["browser.live.close"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["browser.live.stop"].firstMatch.waitForNonExistence(timeout: 5), "putting the picture away left its stop button")
+        XCTAssertTrue((input.value as? String)?.contains("13:00") == true, "putting the picture away lost what the owner typed")
     }
 
     func testPressingTheWorkingRowWhileItsLivePictureAppearsOpensThisRoundsSteps() {

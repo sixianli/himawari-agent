@@ -319,6 +319,30 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static let fileNoteRunId = "run:own:demo-stopped"
+    public static let fileNoteMessageId = "m3"
+
+    public static func fileNote() -> DemoChatState {
+        let start = todayAt(14, 56)
+        var note = message(fileNoteMessageId, 3, role: "system", runId: fileNoteRunId, at: start.addingTimeInterval(120))
+        note["files"] = [
+            ["fileId": changedFileId, "name": "sunflower-garden.html", "kind": "web", "mediaType": "text/html", "sizeBytes": 4_096, "version": 3],
+        ] as [[String: Any]]
+        return osaka(
+            messages: [
+                message("m1", 1, role: "owner", runId: fileNoteRunId, at: start),
+                message("m2", 2, role: "agent", runId: fileNoteRunId, at: start.addingTimeInterval(20)),
+                note,
+            ],
+            runs: [(fileNoteRunId, "failed")],
+            texts: [
+                "text:m1": "把向日葵改成晶能塔，再加一个冰塔",
+                "text:m2": "好，我先看一下现在的代码，马上改。",
+                "text:\(fileNoteMessageId)": "这一轮改了 1 个文件，Himawari 没提：sunflower-garden.html",
+            ]
+        )
+    }
+
     static let photoIcons: [IconName] = [.cloud, .camera, .car, .compass, .bolt, .calendar, .mapPin, .folder]
 
     public static func attachments(photos count: Int) -> DemoChatState {
@@ -357,6 +381,17 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static let bookingRunId = "run:own:demo-booking"
+
+    public static func booking() -> DemoChatState {
+        let start = todayAt(18, 2)
+        return osaka(
+            messages: [message("m1", 1, role: "owner", runId: bookingRunId, at: start)],
+            runs: [(bookingRunId, "awaiting_approval")],
+            texts: ["text:m1": "订 12 月 29 日晚上 6 点半，两个人的烤肉"]
+        )
+    }
+
     public static let handOverRunId = "run:own:demo-hand-over"
 
     public static func handOver(runStatus: String = "awaiting_approval") -> DemoChatState {
@@ -366,17 +401,35 @@ public enum DemoChatFixtures {
             runs: [(handOverRunId, runStatus)],
             texts: ["text:m1": "帮我登录这个网站，看看有没有新消息"]
         )
-        state.executions[handOverRunId] = [handOverStep(waiting: true)]
+        state.executions[handOverRunId] = handOverStep(waiting: true)
         return state
     }
 
-    private static func handOverStep(waiting: Bool) -> ExecutionRecord {
-        ExecutionRecord(id: "h1", sequence: 1, itemId: "hand-over", kind: .tool, phase: waiting ? .waiting : .started, name: ProcessLine.browserToolName, occurredAt: todayAt(14, 48).addingTimeInterval(9), activity: "请你接手：在手机上输入账号密码", activityIcon: "hand-stop", input: #"{"action":"hand_over","browser":"owner"}"#)
+    private static func handOverStep(waiting: Bool) -> [ExecutionRecord] {
+        [
+            ExecutionRecord(id: "h0", sequence: 0, itemId: "hand-over", kind: .status, phase: .updated, name: BrowserPlace.ownComputer.recordName, occurredAt: todayAt(14, 48).addingTimeInterval(9)),
+            ExecutionRecord(id: "h1", sequence: 1, itemId: "hand-over", kind: .tool, phase: waiting ? .waiting : .started, name: ProcessLine.browserToolName, occurredAt: todayAt(14, 48).addingTimeInterval(9), activity: "请你接手：在手机上输入账号密码", activityIcon: "hand-stop", input: #"{"action":"hand_over","browser":"owner"}"#),
+        ]
     }
 
     @MainActor
     public static func setHandOverStep(waiting: Bool, in store: ChatStore) {
-        store.executions[handOverRunId] = [handOverStep(waiting: waiting)]
+        store.executions[handOverRunId] = handOverStep(waiting: waiting)
+    }
+
+    public static let opensSiteRunId = "run:own:demo-opens-site"
+
+    public static func opensSite(waiting: Bool = true) -> DemoChatState {
+        let start = todayAt(14, 20)
+        var state = osaka(
+            messages: [message("m1", 1, role: "owner", runId: opensSiteRunId, at: start)],
+            runs: [(opensSiteRunId, waiting ? "awaiting_approval" : "running")],
+            texts: ["text:m1": "用我的 Chrome 看一下 JAL 的里程"]
+        )
+        state.executions[opensSiteRunId] = [
+            ExecutionRecord(id: "s1", sequence: 1, itemId: "open-site", kind: .tool, phase: waiting ? .waiting : .started, name: ProcessLine.browserToolName, occurredAt: start.addingTimeInterval(4), activity: "用浏览器打开 jal.co.jp", activityIcon: "world-search", input: #"{"action":"open","browser":"owner"}"#),
+        ]
+        return state
     }
 
     public static let browsingRunId = "run:own:demo-browsing"
@@ -652,6 +705,35 @@ public enum DemoChatFixtures {
         var plan = WrittenText(runId: "run:0c")
         plan.apply(offset: 0, writtenPlan)
         state.written["plan"] = plan
+        return state
+    }
+
+    public static func bookingOnYourMac() -> DemoChatState {
+        working(
+            "登上你的 smart-ex 账号",
+            tool: ProcessLine.browserToolName,
+            icon: "world",
+            input: #"{"action": "open", "browser": "owner", "url": "https://smart-ex.jp/"}"#,
+            place: .ownerMac
+        )
+    }
+
+    public static func ordinaryStep() -> DemoChatState {
+        working("查周五早上的新干线", tool: "web_search", icon: "train", input: #"{"query": "新干线"}"#, place: nil)
+    }
+
+    private static func working(_ activity: String, tool: String, icon: String, input: String, place: BrowserPlace?) -> DemoChatState {
+        let start = now.addingTimeInterval(-72)
+        var state = osaka(
+            messages: [message("m1", 1, role: "owner", at: start)],
+            runs: [("run:0e", "running")],
+            texts: ["text:m1": question]
+        )
+        state.executions["run:0e"] = [
+            ExecutionRecord(id: "run:0e-0", sequence: 1, itemId: "step", kind: .tool, phase: .started, name: tool, occurredAt: start, activity: activity, activityIcon: icon, input: input),
+        ] + [place].compactMap { $0 }.map {
+            ExecutionRecord(id: "run:0e-1", sequence: 2, itemId: "step", kind: .status, phase: .updated, name: $0.recordName, occurredAt: start)
+        }
         return state
     }
 
@@ -1026,6 +1108,154 @@ public extension DemoChatFixtures {
         store.texts["text:live-a\(turn)"] = answer
         store.details[osakaThreadId] = ThreadDetail(thread: current.thread, messages: current.messages + [agent], runs: current.runs.filter { $0.runId != runId } + [done], nextSequence: nil)
         store.streaming[osakaThreadId] = nil
+    }
+
+    enum AnsweringRecord: Sendable {
+        case beforeText(Int)
+        case afterText(Int)
+        case never
+    }
+
+    struct Round: Sendable {
+        var photo = true
+        var renamed = true
+        var characters = 8
+        var interval: Duration = .milliseconds(40)
+        var layoutTakes: Duration = .zero
+        var head = 0
+        var secondItem = false
+        var long = false
+        var answering = AnsweringRecord.beforeText(30)
+    }
+
+    static let roundAnswer = """
+    这是 ESP32-S3 开发板的商品详情页，页面写的是「试用前必看」，价格 ¥30.8（免拼购买）或 ¥32（单独购买）。板子带两个 Type-C 口，上面的模块是 ESP32-S3-N16R8，也就是 16MB Flash 加 8MB PSRAM。
+
+    **两个 USB 口分别干什么**
+
+    - **USB-OTG 口**：直连芯片自带的原生 USB（D+/D-）。
+    - 可以把芯片模拟成键盘、鼠标、U 盘。
+    - 可以当 USB 主机，接 U 盘、键鼠。
+    - 可以用 USB-OTG 方式下载程序。
+    - 页面写明：**要短接板上的 OTG 焊盘才能用**。
+    - 要从板子对外输出 5V，还得短接 IN-OUT 焊盘。
+    - **USB-ISP 口**：板上有 CH340 串口芯片。用来烧录程序、串口收发和打印调试信息，平时写代码接这个口就行。
+
+    **买之前要留意**
+
+    - 两个口别同时接两台电脑供电。
+    - 想拿它当蓝牙鼠标，用 USB-ISP 口供电和烧录就够了，不用短接焊盘。
+    """
+
+    static let roundKinds: [Round] = [
+        Round(),
+        Round(answering: .afterText(80)),
+        Round(photo: false, characters: 4, interval: .milliseconds(16), answering: .beforeText(0)),
+        Round(answering: .afterText(400)),
+        Round(layoutTakes: .milliseconds(64), long: true),
+        Round(renamed: false, characters: 60, interval: .milliseconds(300), answering: .afterText(10)),
+        Round(characters: 6, interval: .milliseconds(24), secondItem: true, answering: .afterText(200)),
+        Round(head: 300, answering: .beforeText(100)),
+        Round(characters: 4, interval: .milliseconds(16), long: true, answering: .never),
+    ]
+
+    @MainActor
+    static func rounds(_ store: ChatStore) async {
+        for (index, icon) in photoIcons.enumerated() {
+            if let picture = DemoPhoto.data(icon) { store.attachmentImages.keep(picture, for: "round-photo-\(index)") }
+        }
+        var number = 0
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(1.5))
+            await round(store, number: number, kind: roundKinds[number % roundKinds.count])
+            number += 1
+        }
+    }
+
+    @MainActor
+    private static func round(_ store: ChatStore, number: Int, kind: Round) async {
+        #if os(iOS)
+        AnswerLayoutBench.streamingLayoutTakes = kind.layoutTakes
+        RowHeightWatch.shared.note("ROUND \(number) photo=\(kind.photo) renamed=\(kind.renamed) chars=\(kind.characters) head=\(kind.head) second=\(kind.secondItem) answering=\(kind.answering)")
+        #endif
+        func pause(_ milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)) }
+        let photo = MessageAttachment(name: "IMG_\(number).jpg", ref: "round-photo-\(number % photoIcons.count)", bytes: 2_400_000, kind: .image)
+        let said = MessageAttachments.compose(text: kind.photo ? "" : "第 \(number) 轮：这是什么？两个口分别干什么用", attachments: kind.photo ? [photo] : [], places: [])
+        let own = "round-own-\(number)"
+        let listed = kind.renamed ? "round-listed-\(number)" : own
+        let outgoing = OutgoingMessage(messageId: own, threadId: osakaThreadId, expectedRevision: 1, text: said, createdAt: Date())
+        store.queued = [OutboxItem(message: outgoing, state: .sending, attempts: 0, lastErrorCode: nil)]
+        await pause(kind.photo ? 900 : 200)
+        store.accepted = [outgoing]
+        store.queued = []
+        await pause(120)
+        guard let detail = store.details[osakaThreadId] else { return }
+        let sequence = (detail.messages.last?.sequence ?? 0) + 1
+        let runId = "run:round-\(number)"
+        let owner: ThreadMessage = decode(message(listed, sequence, role: "owner", runId: runId, at: Date()))
+        let running: ThreadRunSummary = decode(["runId": runId, "revision": 1, "status": "running"] as [String: Any])
+        if !kind.renamed { store.texts[owner.contentRef] = said }
+        store.details[osakaThreadId] = ThreadDetail(thread: detail.thread, messages: detail.messages + [owner], runs: detail.runs + [running], nextSequence: nil)
+        store.accepted = []
+        let texts = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(700))
+            store.texts[owner.contentRef] = said
+        }
+        await pause(300)
+        let start = Date()
+        store.executions[runId] = [ExecutionRecord(id: "\(runId)-think", sequence: 1, itemId: "think", kind: .tool, phase: .started, name: "look", occurredAt: start, activity: "看图", activityIcon: "camera")]
+        await pause(600)
+        store.executions[runId]?.append(ExecutionRecord(id: "\(runId)-think-done", sequence: 2, itemId: "think", kind: .tool, phase: .completed, name: "look", occurredAt: Date(), activity: "", activityIcon: ""))
+        await pause(200)
+        var reply = StreamingReply(runId: runId)
+        let started = ExecutionRecord(id: "\(runId)-text", sequence: 20, itemId: "text", kind: .status, phase: .updated, name: "runtime.text.started", occurredAt: Date())
+        var late: Task<Void, Never>?
+        switch kind.answering {
+        case let .beforeText(milliseconds):
+            store.executions[runId]?.append(started)
+            await pause(milliseconds)
+        case let .afterText(milliseconds):
+            late = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(milliseconds))
+                store.executions[runId]?.append(started)
+            }
+        case .never:
+            break
+        }
+        func write(_ text: String, item: String, head: Int) async {
+            let piece = Array(text)
+            var from = 0
+            while from < piece.count {
+                let to = min(piece.count, from + (from == 0 && head > 0 ? head : kind.characters))
+                let chunk: ExecutionText = decode(["threadId": osakaThreadId, "runId": runId, "itemId": item, "offset": String(piece[0..<from]).utf16.count, "text": String(piece[from..<to])] as [String: Any])
+                reply.apply(chunk)
+                store.streaming[osakaThreadId] = reply
+                from = to
+                try? await Task.sleep(for: kind.interval)
+            }
+        }
+        if kind.secondItem {
+            await write("我先看一下这张图里的板子，再查它的说明。", item: "first", head: 0)
+            store.executions[runId]?.append(ExecutionRecord(id: "\(runId)-search", sequence: 21, itemId: "search", kind: .tool, phase: .started, name: "search", occurredAt: Date(), activity: "搜 ESP32-S3", activityIcon: "cloud"))
+            await pause(900)
+            store.executions[runId]?.append(ExecutionRecord(id: "\(runId)-search-done", sequence: 22, itemId: "search", kind: .tool, phase: .completed, name: "search", occurredAt: Date(), activity: "", activityIcon: ""))
+        }
+        await write(kind.long ? tokenAnswer : roundAnswer, item: "answer", head: kind.head)
+        await texts.value
+        await late?.value
+        guard let current = store.details[osakaThreadId] else { return }
+        let whole = reply.text
+        let agent: ThreadMessage = decode(message("round-answer-\(number)", sequence + 1, role: "agent", runId: runId, at: Date()))
+        let done: ThreadRunSummary = decode(["runId": runId, "revision": 2, "status": "completed"] as [String: Any])
+        let runs = current.runs.filter { $0.runId != runId } + [done]
+        store.details[osakaThreadId] = ThreadDetail(thread: current.thread, messages: current.messages, runs: runs, nextSequence: nil)
+        try? await Task.sleep(for: roundEndToReload)
+        let fetched = ThreadDetail(thread: current.thread, messages: current.messages + [agent], runs: runs, nextSequence: nil)
+        await store.take(fetched, in: osakaThreadId, acceptedBefore: []) { refs in
+            guard refs.contains(agent.contentRef), store.texts[agent.contentRef] == nil else { return }
+            try? await Task.sleep(for: reloadToText)
+            store.texts[agent.contentRef] = whole
+        }
     }
 
     static let arrivalsInterval: Duration = .seconds(2)

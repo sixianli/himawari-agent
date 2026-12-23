@@ -1,25 +1,19 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   applyMigrations,
   createVerifiedMigrationSnapshot,
   loadBundledMigrations,
-  openQualifiedDatabase,
+  type openQualifiedDatabase,
 } from "../src/index.ts";
+import { type DatabaseWorkspace, databaseBuiltOnce } from "./support/database-built-once.ts";
 
-const directories: string[] = [];
 const T0 = "2026-11-01T00:00:00.000Z";
 const T1 = "2026-11-02T00:00:00.000Z";
 const T2 = "2026-11-03T00:00:00.000Z";
 const OWNER = "owner-rule-review";
 const AGENT = "agent-rule-review";
-
-afterEach(async () => {
-  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
-});
 
 const LEDGER_TABLES = [
   "decision_ledger",
@@ -46,10 +40,7 @@ function dumpLedgerTables(database: ReturnType<typeof openQualifiedDatabase>) {
   };
 }
 
-async function openMigrated(seedLedger = true) {
-  const directory = await mkdtemp(path.join(tmpdir(), "himawari-rule-review-"));
-  directories.push(directory);
-  const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+async function migrateSeeded({ database, directory }: DatabaseWorkspace, seedLedger: boolean) {
   const migrations = await loadBundledMigrations();
   const sequence = migrations.findIndex(({ name }) => name === "rule_book_memory_link");
   expect(sequence).toBeGreaterThan(0);
@@ -127,8 +118,20 @@ async function openMigrated(seedLedger = true) {
       path.join(directory, "later-snapshot.sqlite"),
     ),
   });
+  return { before, afterRebuild };
+}
+
+const openWithLedger = databaseBuiltOnce("rule-review", (workspace) =>
+  migrateSeeded(workspace, true),
+);
+const openWithoutLedger = databaseBuiltOnce("rule-review-no-ledger", (workspace) =>
+  migrateSeeded(workspace, false),
+);
+
+async function openMigrated(seedLedger = true) {
+  const { database, built } = await (seedLedger ? openWithLedger() : openWithoutLedger());
   database.pragma("foreign_keys = OFF");
-  return { database, before, afterRebuild };
+  return { database, ...built };
 }
 
 function addMemory(

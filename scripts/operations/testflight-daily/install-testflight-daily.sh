@@ -14,6 +14,7 @@ script_path="$prefix/usr/local/sbin/himawari-testflight-daily"
 token_path="$prefix/etc/himawari-testflight-daily/github-token"
 unit_directory="$prefix/etc/systemd/system"
 state_directory="/var/lib/himawari-testflight-daily"
+timers=(trigger verify nightly audit)
 push_script_path="$prefix/usr/local/sbin/himawari-testflight-push"
 push_service_path="$unit_directory/himawari-testflight-push.service"
 push_path_path="$unit_directory/himawari-testflight-push.path"
@@ -27,7 +28,7 @@ case "$mode" in
   status)
     "$systemctl_command" list-timers 'himawari-testflight-daily-*.timer' --no-pager || true
     "$systemctl_command" is-active himawari-testflight-push.path || true
-    for name in trigger verify; do
+    for name in "${timers[@]}"; do
       journalctl -u "himawari-testflight-daily-$name.service" -n 3 --no-pager -o cat 2>/dev/null || true
     done
     exit 0
@@ -35,7 +36,7 @@ case "$mode" in
   remove)
     purge=0
     [[ "${1:-}" == --purge ]] && purge=1
-    for name in trigger verify; do
+    for name in "${timers[@]}"; do
       "$systemctl_command" disable --now "himawari-testflight-daily-$name.timer" 2>/dev/null || true
       rm -f "$unit_directory/himawari-testflight-daily-$name.timer" "$unit_directory/himawari-testflight-daily-$name.service"
     done
@@ -125,6 +126,8 @@ UNIT
 }
 write_units trigger "Start the daily TestFlight build" "*-*-* 05:30:00 Asia/Tokyo"
 write_units verify "Check that the daily TestFlight build finished and tell the owner if not" "*-*-* 07:50:00 Asia/Tokyo"
+write_units nightly "Start the whole iPhone suite and the Mac app build" "*-*-* 00:30:00 Asia/Tokyo"
+write_units audit "Start the nightly accessibility audit and scroll test" "*-*-* 02:45:00 Asia/Tokyo"
 install -m 0755 "$here/../heartbeat/himawari-outage-push.py" "$push_script_path"
 cat > "$push_service_path" <<UNIT
 [Unit]
@@ -158,7 +161,7 @@ WantedBy=paths.target
 UNIT
 chmod 0644 "$push_service_path" "$push_path_path"
 "$systemctl_command" daemon-reload
-for name in trigger verify; do
+for name in "${timers[@]}"; do
   "$systemctl_command" enable --now "himawari-testflight-daily-$name.timer"
 done
 "$systemctl_command" enable --now himawari-testflight-push.path

@@ -16,6 +16,7 @@
 "approval.partlyUnread" = "Some of this couldn’t be loaded";
 "approval.confirm" = "OK";
 "approval.why" = "Why you're asked";
+"approval.fields" = "What gets filled in on the page";
 "approval.why.rule" = "Rule: %@";
 "approval.why.noRule" = "No rule lets it do this on its own yet";
 "approval.from" = "Where it came from";

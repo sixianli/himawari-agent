@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -200,6 +200,39 @@ describe("pair supervisor hands the service over between releases", () => {
     expect(agentExit.signal ?? null).toBeNull();
     expect(pair.child.exitCode).toBeNull();
   }, 60000);
+
+  it("[I-261223-0wu0] tells the leaving release in its own directory although both releases share one config file", async () => {
+    const directories = {};
+    const pair = setup({
+      oldRelease: (root) => {
+        for (const name of ["old", "new"]) {
+          directories[name] = path.join(root, `runtime-${name}`);
+          mkdirSync(directories[name]);
+          chmodSync(directories[name], 0o777);
+        }
+        writeFileSync(
+          path.join(root, "old.json"),
+          JSON.stringify({ runtimeDirectory: directories.old }),
+          { mode: 0o644 },
+        );
+        return release(root, "old");
+      },
+    });
+    await pair.waitFor(started("agent", "old"));
+    const shared = path.join(pair.root, "old.json");
+    writeFileSync(shared, JSON.stringify({ runtimeDirectory: directories.new }));
+    pair.request({
+      requestId: "r1",
+      action: "start-next",
+      prefix: release(pair.root, "new"),
+      config: shared,
+    });
+    await pair.waitFor(event("pair.next_started", { requestId: "r1" }));
+    pair.request({ requestId: "r2", action: "retire-current" });
+    await pair.waitFor(event("pair.retired"));
+    expect(readdirSync(directories.old)).toEqual(["agent-service.handover-stop"]);
+    expect(readdirSync(directories.new)).toEqual([]);
+  });
 
   it("refuses a request file that others can write", async () => {
     const pair = setup();

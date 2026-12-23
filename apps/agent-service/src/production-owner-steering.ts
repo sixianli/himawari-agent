@@ -9,6 +9,7 @@ import {
   type PayloadProtectorPort,
   type PayloadStorePort,
   type RuntimeSteerNote,
+  type RuntimeStepEnd,
   type ThreadRepositoryPort,
 } from "@himawari-agent/application";
 
@@ -24,8 +25,26 @@ export interface ProductionOwnerSteeringOptions {
   readonly protector: PayloadProtectorPort;
 }
 
+export type FollowUpState = "waiting" | "taking" | "taken" | "refused" | "gone";
+
+export interface FollowUpOffer {
+  readonly state: FollowUpState;
+  withdraw(): boolean;
+}
+
+interface Offered {
+  state: FollowUpState;
+  readonly fold: () => Promise<readonly FoldedOwnerMessage[]>;
+}
+
+interface Follower {
+  readonly offers: Offered[];
+  answering: boolean;
+}
+
 export class ProductionOwnerSteering {
   readonly #options: ProductionOwnerSteeringOptions;
+  readonly #followers = new Map<string, Follower>();
   readonly #listeners = new Map<string, (note: RuntimeSteerNote) => boolean>();
 
   constructor(options: ProductionOwnerSteeringOptions) {
@@ -39,14 +58,80 @@ export class ProductionOwnerSteering {
     };
   }
 
+  follow(runId: string): RuntimeStepEnd {
+    const follower: Follower = { offers: [], answering: false };
+    this.#followers.set(runId, follower);
+    return {
+      answering: (now) => {
+        follower.answering = now;
+      },
+      take: async () => {
+        const notes: RuntimeSteerNote[] = [];
+        for (const offer of follower.offers.splice(0)) {
+          offer.state = "taking";
+          try {
+            const note = await this.#note(runId, await offer.fold());
+            offer.state = note ? "taken" : "refused";
+            if (note) notes.push(note);
+          } catch {
+            offer.state = "refused";
+          }
+        }
+        return notes;
+      },
+      close: () => {
+        if (this.#followers.get(runId) === follower) this.#followers.delete(runId);
+        for (const offer of follower.offers.splice(0)) offer.state = "gone";
+      },
+    };
+  }
+
+  answering(runId: string): boolean {
+    return this.#followers.get(runId)?.answering ?? false;
+  }
+
+  offer(
+    runId: string,
+    fold: () => Promise<readonly FoldedOwnerMessage[]>,
+  ): FollowUpOffer | undefined {
+    const follower = this.#followers.get(runId);
+    if (!follower) return undefined;
+    const offered: Offered = { state: "waiting", fold };
+    follower.offers.push(offered);
+    return {
+      get state() {
+        return offered.state;
+      },
+      withdraw: () => {
+        const at = follower.offers.indexOf(offered);
+        if (at < 0) return offered.state === "gone";
+        follower.offers.splice(at, 1);
+        return true;
+      },
+    };
+  }
+
   listening(runId: string): boolean {
     return this.#listeners.has(runId);
   }
 
+  steer(runId: string, note: RuntimeSteerNote): boolean {
+    return this.#listeners.get(runId)?.(note) ?? false;
+  }
+
   async deliver(runId: string, folded: readonly FoldedOwnerMessage[]): Promise<boolean> {
-    const first = folded[0];
     const listener = this.#listeners.get(runId);
-    if (!first || !listener) return false;
+    if (!listener) return false;
+    const note = await this.#note(runId, folded);
+    return note !== undefined && this.#listeners.get(runId) === listener && listener(note);
+  }
+
+  async #note(
+    runId: string,
+    folded: readonly FoldedOwnerMessage[],
+  ): Promise<RuntimeSteerNote | undefined> {
+    const first = folded[0];
+    if (!first) return undefined;
     const parts = [];
     for (const message of folded)
       parts.push({
@@ -65,14 +150,11 @@ export class ProductionOwnerSteering {
       (ref, contentType) => this.#attachment(ref, contentType, ceiling),
       images,
     );
-    return (
-      this.#listeners.get(runId) === listener &&
-      listener({
-        ref: `owner-follow-up:${runId}:${first.position}`,
-        modelContent: expanded.text,
-        ...(images.length ? { images } : {}),
-      })
-    );
+    return {
+      ref: `owner-follow-up:${runId}:${first.position}`,
+      modelContent: expanded.text,
+      ...(images.length ? { images } : {}),
+    };
   }
 
   async #attachment(

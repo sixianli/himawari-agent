@@ -78,12 +78,14 @@ import {
   type DeviceGatewayAuditFailure,
   type DeviceNotificationHub,
   type DevicePresence,
+  type DeviceProgramPort,
   DevicePushService,
   DeviceSignInService,
   EnvelopePayloadProtector,
   FileSetupCodeSource,
   type HostProviderSecretSource,
   type HostSecretMaterialSource,
+  type HttpGatewayClosedConnections,
   type HttpGatewayPayloadAdmissionPort,
   type HttpGatewayPayloadContentType,
   type HttpGatewayServerOptions,
@@ -108,6 +110,7 @@ import type { FastifyInstance } from "fastify";
 import type { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import type { ContextExternalContent } from "./context-external-content.js";
+import { DomainExpiry } from "./domain-expiry.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
 import { probeModelRoute } from "./model-route-probe.js";
 import type { OwnerAllowances } from "./owner-allowances.js";
@@ -142,6 +145,10 @@ import {
   ProductionDataExportControl,
 } from "./production-data-export.js";
 import {
+  PRODUCTION_DECISION_EMAIL_OPERATIONS,
+  type ProductionDecisionEmail,
+} from "./production-decision-email.js";
+import {
   appSymbolsReader,
   contextLimitsOf,
   evalRoundsReader,
@@ -158,14 +165,23 @@ import {
 import type { ProductionDeviceLateReads } from "./production-device-late-reads.js";
 import { PRODUCTION_FILES_OPERATIONS, ProductionFilesControl } from "./production-files-control.js";
 import { PRODUCTION_HOME_OPERATIONS, ProductionHomeControl } from "./production-home.js";
-import { inboxApprovalWaitMs, productionInbox } from "./production-inbox-composition.js";
+import {
+  inboxApprovalWaitMs,
+  makeWayAfter,
+  productionInbox,
+} from "./production-inbox-composition.js";
 import { type InboxRunRegistry, ProductionInboxDelivery } from "./production-inbox-delivery.js";
 import type { InboxDelivery } from "./production-inbox-worker.js";
+import { registerIncomingMailRoute } from "./production-incoming-mail-route.js";
 import {
   PRODUCTION_LOGIN_DEVICE_OPERATIONS,
   ProductionLoginDevicesControl,
 } from "./production-login-devices-control.js";
 import type { MacChromeBridge, MacChromeIdentity } from "./production-mac-chrome.js";
+import {
+  PRODUCTION_MAILBOX_OPERATIONS,
+  ProductionMailboxControl,
+} from "./production-mailbox-control.js";
 import { ProductionMainThread } from "./production-main-thread.js";
 import type { ProductionMcpAuthorization } from "./production-mcp-authorization.js";
 import { registerMcpAuthorizationRoutes } from "./production-mcp-authorization-routes.js";
@@ -194,10 +210,8 @@ import {
 import { threadMessageFilesReader } from "./production-message-files.js";
 import { flushSensitiveInterceptions } from "./production-model-egress.js";
 import { modelRequestTextReader } from "./production-model-request-texts.js";
-import {
-  PRODUCTION_OBSERVATION_OPERATIONS,
-  type ProductionObservation,
-} from "./production-observation.js";
+import type { ProductionOwnMailSending } from "./production-own-mail-sending.js";
+import type { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import {
   ProductionOwnerMessages,
   registerOwnerMessageSource,
@@ -265,6 +279,7 @@ import {
   type TimerReminders,
 } from "./production-timer-control.js";
 import { PRODUCTION_WAITING_OPERATIONS, ProductionWaitingControl } from "./production-waiting.js";
+import { cancellingWithCards } from "./production-waiting-cards.js";
 import { WebPushPresence } from "./production-web-push.js";
 import {
   PRODUCTION_WEB_PUSH_OPERATIONS,
@@ -334,6 +349,7 @@ export interface ProductionHttpCompositionOptions {
   ) => Promise<void>;
   readonly onCommandAccepted?: (path: string) => void;
   readonly onSlowRequest?: (request: HttpGatewaySlowRequest) => void;
+  readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
   readonly onDeviceAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
   readonly onSearchIndexDiagnostic?: (event: Record<string, string>) => void;
   readonly deviceActions?: {
@@ -348,9 +364,15 @@ export interface ProductionHttpCompositionOptions {
   readonly vault?: VaultService;
   readonly browserTools?: Pick<
     ProductionBrowserTools,
-    "signedInSites" | "signOutSite" | "signInFromApp" | "ownerOnMac"
+    | "signedInSites"
+    | "signOutSite"
+    | "signInFromApp"
+    | "ownerOnMac"
+    | "noticeTrouble"
+    | "shownSession"
   >;
   readonly macChrome?: Pick<MacChromeBridge, "open" | "status">;
+  readonly projectProgram?: DeviceProgramPort;
   readonly deviceNotifications?: {
     readonly hub: DeviceNotificationHub;
     readonly presence: DevicePresence;
@@ -403,18 +425,27 @@ export interface ProductionHttpCompositionOptions {
   };
   readonly proactive?: ProductionProactive;
   readonly appConnections?: ProductionAppConnections;
+  readonly ownMailbox?: {
+    readonly mailbox: ProductionOwnMailbox;
+    readonly sending?: Pick<ProductionOwnMailSending, "signature">;
+    readonly incomingTokenSha256: string;
+  };
   readonly inbox?: {
     readonly delivery?: InboxDelivery;
     readonly mainThread?: {
       readonly registry: InboxRunRegistry;
+      readonly searchTexts: Map<string, string>;
       readonly externalContent: Pick<ContextExternalContent, "mark">;
       readonly subthreads?: ProductionSubthreads;
       readonly reminders?: ProductionReminderInbox;
       readonly reviews?: ProductionReviews;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
-      readonly steering?: Pick<ProductionOwnerSteering, "listening" | "deliver">;
-      readonly wakeRuns?: () => void;
+      readonly steering?: Pick<
+        ProductionOwnerSteering,
+        "listening" | "deliver" | "steer" | "offer" | "answering"
+      >;
+      readonly wakeRuns: () => void;
     };
     readonly onDiagnostic?: (event: Record<string, string>) => void;
   };
@@ -425,7 +456,7 @@ export interface ProductionHttpCompositionOptions {
     readonly authorization: ProductionMcpAuthorization;
     readonly onAuthorizationFailure: (error: unknown) => void;
   };
-  readonly observation?: ProductionObservation;
+  readonly decisionEmail?: ProductionDecisionEmail;
   readonly configuration: ProductConfiguration;
   readonly repository: SqliteProductStateRepository;
   readonly authority: () => ProductAuthorityFence;
@@ -781,12 +812,13 @@ function routeOptions(
   authority: ProductAuthorityFence,
   memoryAvailable: boolean,
   proactiveAvailable: boolean,
-  observationAvailable: boolean,
+  decisionEmailAvailable: boolean,
   mcpConnectionsAvailable: boolean,
   searchAvailable: boolean,
   capabilityReactivationAvailable: boolean,
   timersAvailable: boolean,
   actionsAvailable: boolean,
+  mailboxAvailable: boolean,
 ): HttpGatewayServerOptions {
   const http = configuration.http;
   const operatorInstance = configuration.runPolicy?.operator === true;
@@ -805,7 +837,7 @@ function routeOptions(
         ...(memoryAvailable ? PRODUCTION_MEMORY_OPERATIONS : []),
         ...PRODUCTION_WEB_PUSH_OPERATIONS,
         ...(proactiveAvailable ? PRODUCTION_PROACTIVE_OPERATIONS : []),
-        ...(observationAvailable ? PRODUCTION_OBSERVATION_OPERATIONS : []),
+        ...(decisionEmailAvailable ? PRODUCTION_DECISION_EMAIL_OPERATIONS : []),
         ...PRODUCTION_OWNER_PREFERENCE_OPERATIONS,
         ...(memoryAvailable ? PRODUCTION_QUIET_HOURS_OPERATIONS : []),
         ...PRODUCTION_SENSITIVE_INTERCEPTION_OPERATIONS,
@@ -827,6 +859,7 @@ function routeOptions(
         ...PRODUCTION_PERCEPTION_OPERATIONS,
         ...(timersAvailable ? PRODUCTION_TIMER_OPERATIONS : []),
         ...(actionsAvailable ? PRODUCTION_ACTION_OPERATIONS : []),
+        ...(mailboxAvailable ? PRODUCTION_MAILBOX_OPERATIONS : []),
       ],
       agentId: configuration.agentId,
       deploymentId: configuration.deploymentId,
@@ -923,6 +956,12 @@ export async function createProductionHttpComposition(
     now: clock,
   });
   const threads = repository.threadRepository();
+  const cancelWithCards = options.cancelRun
+    ? cancellingWithCards(
+        { ownerId, agentId, approvals: repository.authorizationStore(), clock: { now: clock } },
+        options.cancelRun,
+      )
+    : undefined;
   let wakeInbox: () => void = () => undefined;
   const threadCommands = new ThreadCommandService({
     repository: threads,
@@ -1002,10 +1041,10 @@ export async function createProductionHttpComposition(
           "MODEL_SELECTION_NOT_ALLOWED",
         );
     },
-    ...(options.cancelRun
+    ...(cancelWithCards
       ? {
           cancelRun: recordingOwnerStops({
-            cancelRun: options.cancelRun,
+            cancelRun: cancelWithCards,
             metrics: repository.developerMetrics(),
             ownerId,
             agentId,
@@ -1170,9 +1209,10 @@ export async function createProductionHttpComposition(
         limit: () =>
           configuration.runPolicy?.inbox?.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun,
         clock: { now: clock },
+        waitMs: makeWayAfter(configuration).ownerWaitMs,
         released: () => {
           ownerSpoke();
-          mainThreadInbox.wakeRuns?.();
+          mainThreadInbox.wakeRuns();
         },
       })
     : undefined;
@@ -1187,15 +1227,26 @@ export async function createProductionHttpComposition(
         ledger: repository.decisionLedger(),
         externalContent: mainThreadInbox.externalContent,
         registry: mainThreadInbox.registry,
+        searchTexts: mainThreadInbox.searchTexts,
         payloads: repository.payloadStore(ownerId, agentId),
         protector: payloadProtector,
         clock: { now: clock },
         approvalWaitMs: inboxApprovalWaitMs(configuration),
-        ...(options.cancelRun ? { cancelRun: options.cancelRun } : {}),
+        makeWayAfter: makeWayAfter(configuration),
+        eventsHeldBack: () => options.modelOutage?.allows(clock()) === false,
+        madeWay: () => mainThreadInbox.wakeRuns(),
+        ...(cancelWithCards ? { cancelRun: cancelWithCards } : {}),
         ...(mainThreadInbox.subthreads ? { subthreads: mainThreadInbox.subthreads } : {}),
+        ...(mainThreadInbox.steering
+          ? {
+              steerRun: (runId, ref, text) =>
+                mainThreadInbox.steering?.steer(runId, { ref, modelContent: text }) ?? false,
+            }
+          : {}),
         checkpoints: repository.runCheckpointStore(ownerId, agentId, authority),
         ...(mainThreadInbox.reminders ? { reminders: mainThreadInbox.reminders } : {}),
         ...(ownerMessages ? { ownerMessages } : {}),
+        wakeRuns: mainThreadInbox.wakeRuns,
       })
     : undefined;
   if (mainInboxDelivery) ownerSpoke = () => mainInboxDelivery.ownerSpoke();
@@ -1332,6 +1383,11 @@ export async function createProductionHttpComposition(
     });
     options.proactive.attachInbox(inbox.inbox);
   }
+  const ownMailbox = options.ownMailbox?.mailbox;
+  if (ownMailbox) {
+    ownMailbox.registerSources(inbox.inbox.sources);
+    await ownMailbox.attachInbox(inbox.inbox);
+  }
   const ownerRuleWriter = options.memory
     ? new ProductionOwnerRuleWriter({
         configuration,
@@ -1436,7 +1492,6 @@ export async function createProductionHttpComposition(
   const applePush = options.webPush?.applePush;
   const devicePush = new DevicePushService({
     store: repository.applePush(),
-    reactions: repository.webPush(),
     configuration: () => (applePush ? configuration.runPolicy?.applePush : undefined),
     now,
     onPresence: (deviceId, visible, at) => pushPresence.beat(`device:${deviceId}`, visible, at),
@@ -1680,7 +1735,7 @@ export async function createProductionHttpComposition(
       clock: { now: clock },
     }),
     ...(options.proactive ? { proactiveControl: options.proactive } : {}),
-    ...(options.observation ? { observationControl: options.observation } : {}),
+    ...(options.decisionEmail ? { decisionEmailControl: options.decisionEmail } : {}),
     ...(ownerRuleWriter
       ? {
           quietHoursControl: new ProductionQuietHoursControl({
@@ -1708,6 +1763,23 @@ export async function createProductionHttpComposition(
       clock: { now: clock },
     }),
     ...(options.actionControl ? { actionControl: options.actionControl } : {}),
+    ...(ownMailbox
+      ? {
+          mailboxControl: new ProductionMailboxControl({
+            scope: { ownerId, agentId },
+            mailbox: ownMailbox,
+            signature: async () => {
+              const { locale } = await repository.ownerPreferences().read({ ownerId, agentId });
+              return (await options.ownMailbox?.sending?.signature(locale ?? "zh-CN")) ?? null;
+            },
+            expiry: new DomainExpiry({
+              domain: ownMailbox.domain,
+              now: () => Date.parse(clock()),
+            }),
+            clock: { now: clock },
+          }),
+        }
+      : {}),
     ...(options.inbox?.mainThread?.subthreads
       ? {
           timerControl: new ProductionTimerControl({
@@ -1884,12 +1956,13 @@ export async function createProductionHttpComposition(
       authority,
       Boolean(memoryControl),
       Boolean(options.proactive),
-      Boolean(options.observation),
+      Boolean(options.decisionEmail),
       Boolean(options.mcpRead),
       Boolean(searchControl),
       options.capabilityReactivation !== undefined,
       Boolean(options.inbox?.mainThread?.subthreads),
       Boolean(options.actionControl),
+      Boolean(ownMailbox),
     ),
     gatewayV2,
     files,
@@ -1946,7 +2019,11 @@ export async function createProductionHttpComposition(
                 warnMs: configuration.runPolicy.browser.handOver.warnSeconds * 1000,
               },
               ...(options.browserTools
-                ? { ownerOnMac: () => options.browserTools?.ownerOnMac() === true }
+                ? {
+                    ownerOnMac: () => options.browserTools?.ownerOnMac() === true,
+                    noticeTrouble: options.browserTools.noticeTrouble,
+                    shownSession: options.browserTools.shownSession.bind(options.browserTools),
+                  }
                 : {}),
             }),
           }
@@ -1983,6 +2060,7 @@ export async function createProductionHttpComposition(
               scope.ownerId === ownerId && scope.agentId === agentId ? options.vault : undefined,
           }
         : {}),
+      ...(options.projectProgram ? { program: options.projectProgram } : {}),
       ...(options.browserTools
         ? (() => {
             const port = deviceBrowser({
@@ -2015,9 +2093,16 @@ export async function createProductionHttpComposition(
         : {}),
     },
     ...(options.onSlowRequest ? { onSlowRequest: options.onSlowRequest } : {}),
+    ...(options.onClosed ? { onClosed: options.onClosed } : {}),
   });
   if (options.appConnections) registerAppConnectionRoutes(app, options.appConnections);
   if (options.proactive) registerProactiveRoutes(app, options.proactive);
+  if (options.ownMailbox)
+    registerIncomingMailRoute(app, {
+      tokenSha256: options.ownMailbox.incomingTokenSha256,
+      mailbox: options.ownMailbox.mailbox,
+      onFailure: (error) => options.ownMailbox?.mailbox.reportFailure(error),
+    });
   if (options.mcpRead) {
     registerMcpReadRoute(app, options.mcpRead.read);
     registerMcpAuthorizationRoutes(app, options.mcpRead.authorization, {
@@ -2096,19 +2181,21 @@ export async function createProductionHttpComposition(
     stopInbox,
     close: async () => {
       searchIndexer.stop();
-      await stopInbox();
-      await threadDeletionRetry.stop();
-      try {
-        await app.close();
-      } finally {
-        if (unixSocketPath !== undefined && unixSocketIdentity !== undefined) {
-          const identity = unixSocketIdentity;
-          unixSocketIdentity = undefined;
-          const current = await lstat(unixSocketPath).catch(() => undefined);
-          if (current && current.dev === identity.dev && current.ino === identity.ino)
-            await removeUnixSocketFile(unixSocketPath);
-        }
+      app.server.close();
+      const stopped = await Promise.allSettled([
+        app.close(),
+        stopInbox(),
+        threadDeletionRetry.stop(),
+      ]);
+      if (unixSocketPath !== undefined && unixSocketIdentity !== undefined) {
+        const identity = unixSocketIdentity;
+        unixSocketIdentity = undefined;
+        const current = await lstat(unixSocketPath).catch(() => undefined);
+        if (current && current.dev === identity.dev && current.ino === identity.ino)
+          await removeUnixSocketFile(unixSocketPath);
       }
+      const failed = stopped.find((part) => part.status === "rejected");
+      if (failed) throw failed.reason;
     },
   });
 }

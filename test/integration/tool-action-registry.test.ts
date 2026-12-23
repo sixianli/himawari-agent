@@ -8,6 +8,7 @@ import {
   type GovernedActionIntent,
   type GovernedApprovalRequest,
   GrantService,
+  JudgmentFailure,
   type OwnerIntentCheckRequest,
   PORT_ERROR_CODES,
   type RuleRecord,
@@ -41,10 +42,13 @@ import {
 import { ProductionApprovalBoard } from "../../apps/agent-service/src/production-approval-board.js";
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.js";
 import {
+  browserCardRow,
   browserHandOverRow,
-  publicBrowserRow,
+  browserStepRow,
+  ownerBrowserStepRow,
   PRODUCTION_TOOL_ACTION_ROWS,
   productionToolActionRegistry,
+  publicBrowserRow,
 } from "../../apps/agent-service/src/production-tool-actions.js";
 import type { CodingNetworkFacts } from "../../apps/agent-service/src/workspace-auto-authorization.js";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.js";
@@ -93,9 +97,8 @@ async function setup(
     readonly approvalWaitMs?: number;
     readonly ownerScopeState?: (repository: StateStore) => StateStore;
     readonly ownerIntent?: {
-      readonly check: (request: OwnerIntentCheckRequest, signal: AbortSignal) => Promise<unknown>;
+      readonly check: (request: OwnerIntentCheckRequest) => Promise<unknown>;
       readonly words?: readonly string[];
-      readonly timeoutMs?: number;
     };
   } = {},
 ) {
@@ -190,12 +193,11 @@ async function setup(
             ownerIntent: new OwnerIntentGate({
               configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
               settings: {
-                enabled: true,
+                modelRef: "test-judge",
                 minConfidence: 900,
-                timeoutMs: options.ownerIntent.timeoutMs ?? 2_000,
-                model: "test/jev",
-                secretRef: "secret:test",
+                outsideEffectMinConfidence: 900,
               },
+              now: () => "2026-11-14T16:40 星期六",
               check: { check: options.ownerIntent.check },
               ownerWords: async () =>
                 options.ownerIntent?.words ?? ["请在周三下午三点提醒我改会议"],
@@ -478,7 +480,7 @@ it("[ADR-0257] asks the owner again once the standing authorization behind the r
     const first = s.call("reminder.set", "call:on", { text: "交周报", due: "2026-11-13T15:00" });
     expect(await s.tools.execute(first)).toMatchObject({ outcome: "succeeded" });
     const recorded = await s.repository.readScopedState(OWNER_ID, AGENT_ID, key);
-    expect(recorded?.value).toMatchObject({ enabled: true, ruleRevision: 1 });
+    expect(recorded?.value).toMatchObject({ enabled: true, ruleRevision: 2 });
     await s.repository.commitStateAndEvents({
       command: {
         ownerId: OWNER_ID,
@@ -1111,6 +1113,11 @@ it("[ADR-0257] lets the owner switch a just-do-it built-in rule to ask every tim
         askFirst: false,
       },
       {
+        ruleId: ACTION_RULE_IDS.preauthorizeNoOutsideEffect,
+        outcome: "allow_preauthorized",
+        askFirst: false,
+      },
+      {
         ruleId: ACTION_RULE_IDS.preauthorizeOwnTaskCancel,
         outcome: "allow_preauthorized",
         askFirst: false,
@@ -1464,6 +1471,9 @@ const EXPLICIT = {
   quote: "周三下午三点提醒我改会议",
 } as const;
 
+const HARMLESS = { verdict: "none", confidence: 980 } as const;
+const OUTSIDE = { verdict: "some", confidence: 980 } as const;
+
 async function readOutputThenSetReminder(s: Awaited<ReturnType<typeof setup>>, id: string) {
   await s.tools.execute(s.call("execution.task.output", `call:output:${id}`, { taskId: "task:a" }));
   return s.tools.execute(
@@ -1508,7 +1518,10 @@ it("[ADR-0257] sets the reminder without a card after outside content when the o
 });
 
 it("[ADR-0330] asks the owner to take over the browser on a card every time, even when the owner's own words would let the same action through without one", async () => {
-  const check = vi.fn(async (_request: OwnerIntentCheckRequest) => EXPLICIT);
+  const check = vi.fn(async (_request: OwnerIntentCheckRequest) => ({
+    ...EXPLICIT,
+    outsideEffect: HARMLESS,
+  }));
   const s = await setup({ ownerIntent: { check } });
   try {
     const row = s.registry.forTool("browser");
@@ -1562,7 +1575,10 @@ it("[ADR-0330] asks the owner to take over the browser on a card every time, eve
 });
 
 it("[ADR-0350] lets the public browser type and press what the owner asked for after outside pages were read, judging the step with the element and page it acts on, and still asks before the owner's own browser does the same", async () => {
-  const check = vi.fn(async (_request: OwnerIntentCheckRequest) => EXPLICIT);
+  const check = vi.fn(async (_request: OwnerIntentCheckRequest) => ({
+    ...EXPLICIT,
+    outsideEffect: HARMLESS,
+  }));
   const s = await setup({ ownerIntent: { check } });
   try {
     const row = s.registry.forTool("browser");
@@ -1658,6 +1674,233 @@ it("[ADR-0350][reverse] asks before the public browser types something the owner
   }
 });
 
+async function browserSteps(
+  s: Awaited<ReturnType<typeof setup>>,
+  rowOf: typeof publicBrowserRow = publicBrowserRow,
+): Promise<{
+  readonly step: (
+    toolCallId: string,
+    element: string,
+  ) => ReturnType<OwnerScopeAuthorization["authorize"]>;
+  readonly card: (toolCallId: string) => ReturnType<OwnerScopeAuthorization["authorize"]>;
+  readonly pending: () => Promise<GovernedApprovalRequest | undefined>;
+}> {
+  const row = s.registry.forTool("browser");
+  if (!row) throw new Error("browser row missing");
+  const frozen = new Map<string, unknown>();
+  const freeze = async (key: string, value: unknown) => {
+    if (!frozen.has(key)) frozen.set(key, value);
+    return frozen.get(key);
+  };
+  const invocation = (toolCallId: string, args: RuntimeToolInvocation["arguments"]) => ({
+    runId: RUN_ID,
+    toolCallId,
+    capabilityRef: row.capabilityRef as string,
+    capabilityHandleRef: null,
+    arguments: args,
+    dataClassification: "private" as const,
+    executionDeadlineAt: DEADLINE,
+  });
+  return {
+    card: (toolCallId) =>
+      s.ownerScope.authorize(
+        invocation(toolCallId, { action: "submit", ref: "e7" }),
+        browserCardRow(row, rowOf === publicBrowserRow),
+        freeze,
+        undefined,
+        {
+          alwaysAsk: true,
+          step: "browser:card",
+          targets: [{ type: "browser-site", ref: "shop.example.com" }],
+        },
+      ),
+    step: (toolCallId, element) =>
+      s.ownerScope.authorize(
+        invocation(toolCallId, { action: "click", browser: "public", ref: "e7" }),
+        rowOf(row),
+        freeze,
+        undefined,
+        {
+          targets: [{ type: "browser-site", ref: "shop.example.com" }],
+          intentParameters: { action: "click", browser: "public", ref: "e7", element },
+        },
+      ),
+    pending: async () => (await s.approvals()).find(({ status }) => status === "pending"),
+  };
+}
+
+const orderAware = async ({ action }: OwnerIntentCheckRequest) => ({
+  ...EXPLICIT,
+  outsideEffect: JSON.stringify(action.parameters).includes("提交订单") ? OUTSIDE : HARMLESS,
+});
+
+const CARD_WANTED = { decision: "DENY", reasonCode: "card_wanted", alternativesAllowed: true };
+
+it("[ADR-0383] sends an order in either browser back for a full card even when the owner asked for it and allowed the site for good, and one yes covers one order", async () => {
+  for (const [rowOf, outsideRead] of [
+    [publicBrowserRow, false],
+    [publicBrowserRow, true],
+    [ownerBrowserStepRow, false],
+  ] as const) {
+    const check = vi.fn(orderAware);
+    const s = await setup({ ownerIntent: { check } });
+    try {
+      if (outsideRead) await s.externalContent.mark(RUN_ID, "browser_page");
+      const browser = await browserSteps(s, rowOf);
+      if (rowOf === ownerBrowserStepRow) {
+        expect((await browser.step("call:next", 'button "下一页"')).decision).toBe("ASK");
+        const site = await browser.pending();
+        await approve(s, site);
+        await s.allowances.set({
+          approvalRequestId: site?.id ?? "",
+          allowFor: "always",
+          days: null,
+        });
+      }
+      expect((await browser.step("call:search", 'button "搜索"')).decision).toBe("ALLOW");
+      expect(await browser.step("call:order", 'button "提交订单"')).toEqual(CARD_WANTED);
+      expect(await browser.pending()).toBeUndefined();
+      expect(check.mock.calls.every(([request]) => request.action.outsideEffectUnknown)).toBe(true);
+
+      expect((await browser.card("call:card")).decision).toBe("ASK");
+      const card = await browser.pending();
+      await approve(s, card);
+      await expect(
+        s.allowances.set({ approvalRequestId: card?.id ?? "", allowFor: "always", days: null }),
+      ).rejects.toMatchObject({ message: "ALLOWANCE_ACTION_ASKS_EVERY_TIME" });
+      expect((await browser.card("call:card")).decision).toBe("ALLOW");
+      expect((await browser.card("call:card-again")).decision).toBe("ASK");
+    } finally {
+      await s.close();
+    }
+  }
+});
+
+it("[ADR-0383] a harmless public browser step after reading outside pages goes ahead for a message, a schedule and an unclear wish alike, an order never does", async () => {
+  for (const sourceType of ["user_message", "schedule"] as const) {
+    const check = vi.fn(async (request: OwnerIntentCheckRequest) => ({
+      ...(await orderAware(request)),
+      verdict: "not_explicit",
+    }));
+    const s = await setup({
+      ownerIntent: sourceType === "schedule" ? { check, words: [] } : { check },
+      sourceType,
+    });
+    try {
+      await s.externalContent.mark(RUN_ID, "browser_page");
+      const browser = await browserSteps(s);
+      expect((await browser.step("call:next", 'button "下一页"')).decision).toBe("ALLOW");
+      expect(await browser.step("call:order", 'button "提交订单"')).toEqual(CARD_WANTED);
+    } finally {
+      await s.close();
+    }
+  }
+});
+
+it("[ADR-0285] handing a file to a site always asks, whatever the check says and even after a standing yes for that site", async () => {
+  for (const isPublic of [true, false]) {
+    const check = vi.fn(async () => ({ ...EXPLICIT, outsideEffect: HARMLESS }));
+    const s = await setup({ ownerIntent: { check } });
+    try {
+      const looking = await browserSteps(s, (row) =>
+        browserStepRow(row, { isPublic: false, givesFile: false }),
+      );
+      expect((await looking.step("call:look", 'button "下一页"')).decision).toBe("ASK");
+      const card = await looking.pending();
+      await approve(s, card);
+      await s.allowances.set({ approvalRequestId: card?.id ?? "", allowFor: "always", days: null });
+      const calls = check.mock.calls.length;
+      const giving = await browserSteps(s, (row) =>
+        browserStepRow(row, { isPublic, givesFile: true }),
+      );
+      expect((await giving.step("call:file", 'button "上传简历"')).decision).toBe("ASK");
+      const file = await giving.pending();
+      await expect(
+        s.allowances.set({ approvalRequestId: file?.id ?? "", allowFor: "always", days: null }),
+      ).rejects.toThrow();
+      await approve(s, file);
+      expect((await giving.step("call:file", 'button "上传简历"')).decision).toBe("ALLOW");
+      expect((await giving.step("call:file-again", 'button "上传简历"')).decision).toBe("ASK");
+      expect(check).toHaveBeenCalledTimes(calls);
+    } finally {
+      await s.close();
+    }
+  }
+});
+
+it("[ADR-0285] never goes ahead when nothing could tell whether a public browser step has an outside effect: an unsure answer wants a card, no answer asks as before", async () => {
+  const answers: readonly (readonly [string, (() => Promise<unknown>) | undefined, string])[] = [
+    ["second answer missing", async () => EXPLICIT, "ASK"],
+    [
+      "unsure",
+      async () => ({ ...EXPLICIT, outsideEffect: { verdict: "none", confidence: 600 } }),
+      "DENY",
+    ],
+    [
+      "failed",
+      async () => {
+        throw new Error("down");
+      },
+      "ASK",
+    ],
+    ["no check configured", undefined, "ASK"],
+  ];
+  for (const [name, check, decision] of answers) {
+    const s = await setup(check ? { ownerIntent: { check } } : {});
+    try {
+      const browser = await browserSteps(s);
+      expect((await browser.step("call:step", 'button "继续"')).decision, name).toBe(decision);
+    } finally {
+      await s.close();
+    }
+  }
+});
+
+it("[ADR-0285] no registered tool that spends, sends, deletes or cannot be undone runs unasked when nothing outside was read, whatever the owner's words", async () => {
+  const check = vi.fn(async (_request: OwnerIntentCheckRequest) => ({
+    ...EXPLICIT,
+    outsideEffect: OUTSIDE,
+  }));
+  const s = await setup({ ownerIntent: { check } });
+  try {
+    const browser = s.registry.forTool("browser");
+    if (!browser) throw new Error("browser row missing");
+    const rows = [...s.registry.rows, publicBrowserRow(browser)].filter(
+      (row) => row.authorization === "owner_scope" && row.targetType !== "managed-task",
+    );
+    const mustAsk = rows.filter(
+      (row) =>
+        !["READ", "CREATE_OR_UPDATE"].includes(row.actionKind) ||
+        !row.reversible ||
+        (row.actionKind !== "READ" && row.disclosure !== "none") ||
+        row.outsideEffect !== undefined,
+    );
+    expect(mustAsk.map(({ tool }) => tool)).toEqual(
+      expect.arrayContaining(["mail_send", "app_action", "browser"]),
+    );
+    for (const [index, row] of mustAsk.entries()) {
+      const decision = await s.ownerScope.authorize(
+        {
+          runId: RUN_ID,
+          toolCallId: `call:row-${index}`,
+          capabilityRef: row.capabilityRef as string,
+          capabilityHandleRef: null,
+          arguments: {},
+          dataClassification: "private",
+          executionDeadlineAt: DEADLINE,
+        },
+        row,
+        async (_key, value) => value,
+      );
+      expect(decision, row.tool).toMatchObject(
+        row.asksWithCard ? CARD_WANTED : { decision: "ASK" },
+      );
+    }
+  } finally {
+    await s.close();
+  }
+});
+
 it("[ADR-0257] follows the record that won a race for the same intent, so the action and the record never disagree", async () => {
   const check = vi.fn(async (_request: OwnerIntentCheckRequest) => EXPLICIT);
   const s = await setup({ registry: notHimawariSideRegistry(), ownerIntent: { check } });
@@ -1696,7 +1939,7 @@ it("[ADR-0257] follows the record that won a race for the same intent, so the ac
 });
 
 it("[ADR-0257] still asks the owner when the check says no, is unsure, is not confident, quotes words the owner never said, fails, or times out", async () => {
-  const cases: readonly [string, () => Promise<unknown>, number?][] = [
+  const cases: readonly [string, () => Promise<unknown>][] = [
     ["no", async () => ({ ...EXPLICIT, verdict: "not_explicit" })],
     ["unsure", async () => ({ ...EXPLICIT, verdict: "unsure" })],
     ["low", async () => ({ ...EXPLICIT, confidence: 899 })],
@@ -1709,12 +1952,17 @@ it("[ADR-0257] still asks the owner when the check says no, is unsure, is not co
         throw new Error("MODEL_DOWN");
       },
     ],
-    ["slow", () => new Promise(() => undefined), 20],
+    [
+      "slow",
+      async () => {
+        throw new JudgmentFailure("TIMED_OUT");
+      },
+    ],
   ];
-  for (const [name, check, timeoutMs] of cases) {
+  for (const [name, check] of cases) {
     const s = await setup({
       registry: notHimawariSideRegistry(),
-      ownerIntent: { check, ...(timeoutMs === undefined ? {} : { timeoutMs }) },
+      ownerIntent: { check },
     });
     try {
       expect(await readOutputThenSetReminder(s, name), name).toMatchObject({
@@ -1734,7 +1982,10 @@ it("[ADR-0257] still asks the owner when the check says no, is unsure, is not co
         AGENT_ID,
         `owner-intent-check:${(pending?.intentSnapshot as GovernedActionIntent).id}`,
       );
-      expect(record?.value, name).toMatchObject({ confirmed: false });
+      expect(record?.value, name).toMatchObject({
+        confirmed: false,
+        ...(name === "slow" ? { reason: "check_timed_out" } : {}),
+      });
     } finally {
       await s.close();
     }

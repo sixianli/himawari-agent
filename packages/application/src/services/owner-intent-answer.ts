@@ -1,8 +1,16 @@
+import { OUTSIDE_EFFECT_QUESTION, OWNER_INTENT_QUESTION } from "@himawari-agent/prompt-catalog";
+import type { JudgmentPort } from "../ports/judgment.js";
 import {
+  OUTSIDE_EFFECT_VERDICTS,
+  type OutsideEffectAnswer,
+  type OutsideEffectVerdict,
   OWNER_INTENT_VERDICTS,
   type OwnerIntentAnswer,
+  type OwnerIntentCheckPort,
+  type OwnerIntentCheckRequest,
   type OwnerIntentVerdict,
 } from "../ports/owner-intent-check.js";
+import { assertJudgmentDataFits } from "./judgment-data.js";
 
 export type OwnerIntentRejection =
   | "answer_invalid"
@@ -17,30 +25,52 @@ export type OwnerIntentOutcome =
 
 const MAXIMUM_QUOTE_LENGTH = 400;
 
+const ANSWER_KEYS: readonly string[] = ["verdict", "confidence", "quote", "outsideEffect"];
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function isConfidence(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 1000;
+}
+
+function parseOutsideEffect(raw: unknown): OutsideEffectAnswer | undefined {
+  if (!isRecord(raw)) return undefined;
+  if (Object.keys(raw).some((key) => key !== "verdict" && key !== "confidence")) return undefined;
+  const { verdict, confidence } = raw;
+  if (!(OUTSIDE_EFFECT_VERDICTS as readonly unknown[]).includes(verdict)) return undefined;
+  if (!isConfidence(confidence)) return undefined;
+  return Object.freeze({ verdict: verdict as OutsideEffectVerdict, confidence });
+}
+
 export function parseOwnerIntentAnswer(raw: unknown): OwnerIntentAnswer | undefined {
   if (!isRecord(raw)) return undefined;
-  const keys = Object.keys(raw);
-  if (keys.some((key) => key !== "verdict" && key !== "confidence" && key !== "quote"))
-    return undefined;
+  if (Object.keys(raw).some((key) => !ANSWER_KEYS.includes(key))) return undefined;
   const { verdict, confidence, quote } = raw;
   if (!(OWNER_INTENT_VERDICTS as readonly unknown[]).includes(verdict)) return undefined;
-  if (
-    typeof confidence !== "number" ||
-    !Number.isInteger(confidence) ||
-    confidence < 0 ||
-    confidence > 1000
-  )
-    return undefined;
+  if (!isConfidence(confidence)) return undefined;
   if (quote !== null && quote !== undefined && typeof quote !== "string") return undefined;
+  const outsideEffect =
+    raw["outsideEffect"] === undefined ? undefined : parseOutsideEffect(raw["outsideEffect"]);
+  if (raw["outsideEffect"] !== undefined && !outsideEffect) return undefined;
   return Object.freeze({
     verdict: verdict as OwnerIntentVerdict,
     confidence,
     quote: typeof quote === "string" ? quote : null,
+    ...(outsideEffect ? { outsideEffect } : {}),
   });
+}
+
+export type OutsideEffectFinding = "none" | "possible" | "not_judged";
+
+export function outsideEffectFinding(
+  raw: unknown,
+  minimumConfidence: number,
+): OutsideEffectFinding {
+  const effect = parseOwnerIntentAnswer(raw)?.outsideEffect;
+  if (!effect) return "not_judged";
+  return effect.verdict === "none" && effect.confidence >= minimumConfidence ? "none" : "possible";
 }
 
 export function judgeOwnerIntent(
@@ -60,76 +90,57 @@ export function judgeOwnerIntent(
   return { confirmed: true, answer };
 }
 
-export const OWNER_INTENT_CHOICE_EXPLICIT = "explicit";
-export const OWNER_INTENT_CHOICE_NOT_EXPLICIT = "not_explicit";
-export const OWNER_INTENT_QUESTION_NAME = "owner_intent";
+const INTENT_CHOICES = Object.freeze(["explicit", "not_explicit"] as const);
 
-export class OwnerIntentDecisionFailure extends Error {
-  constructor(code: string) {
-    super(code);
-    this.name = "OwnerIntentDecisionFailure";
+export class OwnerIntentJudgment implements OwnerIntentCheckPort {
+  readonly #judge: JudgmentPort;
+
+  constructor(judge: JudgmentPort) {
+    this.#judge = judge;
   }
-}
 
-function unitProbability(probability: unknown): number {
-  if (
-    typeof probability !== "number" ||
-    !Number.isFinite(probability) ||
-    probability < 0 ||
-    probability > 1
-  )
-    throw new OwnerIntentDecisionFailure("OWNER_INTENT_ANSWER_INVALID");
-  return probability;
-}
-
-function invalidAnswer(): never {
-  throw new OwnerIntentDecisionFailure("OWNER_INTENT_ANSWER_INVALID");
-}
-
-function probabilityTable(options: unknown): Map<string, number> {
-  const found = new Map<string, number>();
-  if (Array.isArray(options)) {
-    for (const option of options as readonly unknown[]) {
-      if (!isRecord(option) || typeof option["value"] !== "string") invalidAnswer();
-      if (found.has(option["value"])) invalidAnswer();
-      found.set(option["value"], unitProbability(option["probability"]));
-    }
-  } else if (isRecord(options)) {
-    for (const [value, probability] of Object.entries(options))
-      found.set(value, unitProbability(probability));
-  } else invalidAnswer();
-  return found;
-}
-
-export function parseOwnerIntentDecision(body: unknown, model: string): OwnerIntentAnswer {
-  if (!isRecord(body) || body["model"] !== model)
-    throw new OwnerIntentDecisionFailure("OWNER_INTENT_MODEL_MISMATCH");
-  const answers = body["answers"];
-  if (!Array.isArray(answers) || answers.length !== 1)
-    throw new OwnerIntentDecisionFailure("OWNER_INTENT_ANSWER_COUNT");
-  const answer: unknown = answers[0];
-  if (
-    !isRecord(answer) ||
-    answer["type"] === "refusal" ||
-    answer["type"] !== "choice" ||
-    answer["name"] !== OWNER_INTENT_QUESTION_NAME
-  )
-    throw new OwnerIntentDecisionFailure("OWNER_INTENT_ANSWER_INVALID");
-  const choice = answer["choice"];
-  if (choice !== OWNER_INTENT_CHOICE_EXPLICIT && choice !== OWNER_INTENT_CHOICE_NOT_EXPLICIT)
-    invalidAnswer();
-  unitProbability(answer["confidence"]);
-  const table = probabilityTable(answer["probabilities"]);
-  const yes = table.get(OWNER_INTENT_CHOICE_EXPLICIT);
-  const no = table.get(OWNER_INTENT_CHOICE_NOT_EXPLICIT);
-  if (table.size !== 2 || yes === undefined || no === undefined) invalidAnswer();
-  if (Math.abs(yes + no - 1) > 0.001) invalidAnswer();
-  if ((choice === OWNER_INTENT_CHOICE_EXPLICIT ? yes : no) < Math.max(yes, no)) invalidAnswer();
-  const isExplicit = yes > no;
-  const explicit = Math.round(yes * 1000);
-  return Object.freeze({
-    verdict: isExplicit ? "explicit" : "not_explicit",
-    confidence: isExplicit ? explicit : 1000 - explicit,
-    quote: null,
-  });
+  async check(request: OwnerIntentCheckRequest, signal?: AbortSignal): Promise<OwnerIntentAnswer> {
+    const { tool, operation, parameters, outsideEffectUnknown } = request.action;
+    const data = {
+      now: request.now,
+      ownerWords: request.ownerWords,
+      action: { tool, operation, parameters },
+    };
+    assertJudgmentDataFits(data);
+    const [intent, effect] = await Promise.all([
+      this.#judge.judge(
+        {
+          kind: "ownerIntent",
+          instructions: OWNER_INTENT_QUESTION.text,
+          choices: INTENT_CHOICES,
+          data,
+        },
+        signal,
+      ),
+      outsideEffectUnknown
+        ? this.#judge.judge(
+            {
+              kind: "outsideEffect",
+              instructions: OUTSIDE_EFFECT_QUESTION.text,
+              choices: OUTSIDE_EFFECT_VERDICTS,
+              data,
+            },
+            signal,
+          )
+        : undefined,
+    ]);
+    return Object.freeze({
+      verdict: intent.choice,
+      confidence: intent.confidence,
+      quote: null,
+      ...(effect
+        ? {
+            outsideEffect: Object.freeze({
+              verdict: effect.choice,
+              confidence: effect.confidence,
+            }),
+          }
+        : {}),
+    });
+  }
 }

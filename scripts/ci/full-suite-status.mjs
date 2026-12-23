@@ -1,12 +1,10 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { appleInputFilter, touchesAppleClient } from "./apple-scope.mjs";
-import { getJson } from "./main-green.mjs";
 import { gitIn, isDocumentation } from "./main-iphone.mjs";
 import { readableList } from "./main-iphone-settle.mjs";
 import { createStateStore } from "./main-iphone-state.mjs";
 
-export const SUITE_WORKFLOW = "main-iphone.yml";
 export const NOTES_LIMIT = 4000;
 const RESULTS = { green: "passed", red: "failed" };
 
@@ -31,14 +29,14 @@ export async function fullSuiteStatus({
   root = process.cwd(),
   load = () => createStateStore({ cwd: root }).load(),
   git = gitIn(root),
-  readJson = getJson,
   isInput = appleInputFilter({ root }),
 }) {
   const before = (older, newer) =>
     git(["merge-base", "--is-ancestor", older, newer], { allowFail: true }).status === 0;
+  const { state } = load();
   const round = roundFor({
     sha,
-    rounds: load().state.rounds,
+    rounds: state.rounds,
     related: (one, other) => before(one, other) || before(other, one),
     changedBetween: (one, other) =>
       git(["diff", "--name-only", "--no-renames", one, other]).split("\n").filter(Boolean),
@@ -46,11 +44,9 @@ export async function fullSuiteStatus({
   });
   if (round)
     return { state: RESULTS[round.state], url: round.run, red: round.red.map(({ unit }) => unit) };
-  const { workflow_runs: runs = [] } = await readJson(
-    `repos/${repo}/actions/workflows/${SUITE_WORKFLOW}/runs?branch=main&per_page=30`,
-  );
-  const running = runs.find((run) => run.status !== "completed" && before(sha, run.head_sha));
-  return running ? { state: "running", url: running.html_url } : { state: "missing" };
+  return state.current && before(sha, state.current.head)
+    ? { state: "running", url: `https://github.com/${repo}/actions/runs/${state.current.id}` }
+    : { state: "missing" };
 }
 
 const sentences = {
@@ -68,6 +64,15 @@ export function statusLine(status) {
 
 export function notesWithStatus(status, notes) {
   const text = `${statusLine(status)}\n\n${notes}`;
+  return text.length <= NOTES_LIMIT ? text : `${text.slice(0, NOTES_LIMIT - 2)}\n…`;
+}
+
+const PREFIX = "整套 iPhone 测试：";
+
+export function withNewStatus(status, notes) {
+  if (!notes.startsWith(PREFIX)) return notes;
+  const rest = notes.slice(notes.includes("\n") ? notes.indexOf("\n") : notes.length);
+  const text = `${statusLine(status)}${rest}`;
   return text.length <= NOTES_LIMIT ? text : `${text.slice(0, NOTES_LIMIT - 2)}\n…`;
 }
 

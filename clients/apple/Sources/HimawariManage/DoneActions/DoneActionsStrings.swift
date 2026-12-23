@@ -35,8 +35,8 @@ extension M {
         case .attempt: return text("可以试着撤回", ja: "取り消しを試せます", en: "Can try to undo")
         case .undoing: return text("正在撤回", ja: "取り消し中", en: "Undoing")
         case .undone: return text("已撤回", ja: "取り消しました", en: "Undone")
-        case .changed: return text("没撤回：你之后改过它", ja: "取り消していません：あとで変更されています", en: "Not undone: you changed it later")
-        case .gone: return text("没撤回：它已经不在了", ja: "取り消していません：もうありません", en: "Not undone: it's already gone")
+        case .changed: return text("撤不回：它后来又改过", ja: "取り消せません：あとで変更されています", en: "Can't undo: it was changed later")
+        case .gone: return text("撤不回：它已经不在了", ja: "取り消せません：もうありません", en: "Can't undo: it's already gone")
         case .failed: return text("没撤回成功", ja: "取り消せませんでした", en: "Undo didn't go through")
         case .none: break
         }
@@ -52,7 +52,9 @@ extension M {
     static func doneActionNote(_ entry: DoneAction) -> String? {
         switch entry.undo {
         case .changed:
-            return text("你在它之后又改过，为了不盖掉你的改动，没有撤回。要撤就去原来的地方直接改。", ja: "そのあとで変更されているので、変更を上書きしないよう取り消していません。元の場所で直接変えてください。", en: "You changed it afterwards, so Himawari left it alone rather than overwrite your change. Change it where it lives instead.")
+            return entry.file != nil || entry.memoryChange != nil
+                ? text("它在这之后又有改动，现在撤会把后来的改动一起盖掉。后来的改动要是也在“做过的事”里，先撤那些，再撤这次。", ja: "このあとにも変更があり、いま取り消すとその変更まで上書きします。あとの変更も「やったこと」にあれば、そちらを先に取り消してから、これを取り消してください。", en: "It was changed again after this, and undoing now would overwrite that. If the later changes are in this list too, undo those first, then this one.")
+                : text("它在这之后又有改动，现在撤会把后来的改动一起盖掉。要改就去原来的地方直接改。", ja: "このあとにも変更があり、いま取り消すとその変更まで上書きします。元の場所で直接変えてください。", en: "It was changed again after this, and undoing now would overwrite that. Change it where it lives instead.")
         case .gone:
             return text("它已经被删掉或不在了，没什么可撤的。", ja: "すでに削除されたかなくなっているので、取り消すものがありません。", en: "It was already removed, so there's nothing to undo.")
         case .failed:
@@ -74,10 +76,10 @@ extension M {
 
     static var doneActionUndo: String { text("撤回", ja: "取り消す", en: "Undo") }
     static var doneActionFileUndo: String { text("撤回这个文件（回到改之前）", ja: "このファイルを元に戻す（変更前に戻す）", en: "Undo This File (Back to Before)") }
+    static var noteUndoCreated: String { text("撤回会删掉这个新建的文件，保存的副本仍能在“照片和文件”里找到。", ja: "取り消すとこの新しいファイルは削除されます。保存したコピーは「写真とファイル」で開けます。", en: "Undoing deletes this new file. Its saved copy stays in Photos and Files.") }
+    static var noteUndoModified: String { text("撤回会把文件恢复成这一轮之前的样子。", ja: "取り消すとファイルはこの回の前の状態に戻ります。", en: "Undoing puts the file back the way it was before this round.") }
     static var doneActionTry: String { text("试着撤回", ja: "取り消しを試す", en: "Try to undo") }
     static var doneActionChangeFailed: String { text("没撤成，再试一次", ja: "できませんでした。もう一度", en: "That didn't go through. Try again") }
-
-
 
     static func doneActionBatchTitle(_ batch: DoneActionBatch) -> String {
         let saved = batch.count(.saved), updated = batch.count(.updated), forgotten = batch.count(.forgotten)

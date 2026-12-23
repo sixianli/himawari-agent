@@ -1,0 +1,234 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, it } from "vitest";
+import {
+  appleSources,
+  findSwiftNameProblems,
+} from "../../clients/apple/scripts/check-swift-names.mjs";
+
+const script = fileURLToPath(
+  new URL("../../clients/apple/scripts/check-swift-names.mjs", import.meta.url),
+);
+const found = (sources, history) =>
+  findSwiftNameProblems(
+    Object.entries(sources).map(([file, source]) => ({ file, source })),
+    history,
+  ).map(({ file, line, kind, text }) => `${kind} ${file}:${line} ${text}`);
+
+const settingsPage = (parameter) => `
+struct SettingsPage<Content: View>: View {
+    var title: String? = nil
+    var close: (() -> Void)? = nil
+${parameter}    @ViewBuilder let content: Content
+    @Environment(\\.herInSidebar) private var inSidebar
+
+    var body: some View { List { content } }
+}
+`;
+const mailboxPage = `
+struct MailboxPage: View {
+    var body: some View {
+        SettingsPage(title: M.mailboxTitle, iconRows: false) {
+            Text("x")
+        }
+    }
+}
+`;
+
+it("fails the 2026-12-23 merge where one branch removed a parameter the other still passed", () => {
+  const together = {
+    "Sources/HimawariManage/Settings/SettingsParts.swift": settingsPage(""),
+    "Sources/HimawariManage/Mailbox/MailboxPage.swift": mailboxPage,
+  };
+  expect(found(together)).toEqual([
+    "call Sources/HimawariManage/Mailbox/MailboxPage.swift:4 SettingsPage(title:iconRows:)",
+  ]);
+  expect(
+    found({
+      ...together,
+      "Sources/HimawariManage/Settings/SettingsParts.swift": settingsPage(
+        "    var iconRows = true\n",
+      ),
+    }),
+  ).toEqual([]);
+});
+
+const transcript = (inset) => `
+struct TranscriptState { var bottomInset: CGFloat = 0 }
+struct TranscriptStage: View {
+    let state: TranscriptState
+    var body: some View { Color.clear.padding(.bottom, ${inset}) }
+}
+`;
+
+it("fails the 2026-12-22 merge that moved a property into another type but left its readers behind", () => {
+  const file = "Sources/HimawariChat/ChatTranscript.swift";
+  expect(found({ [file]: transcript("bottomInset") })).toEqual([`scope ${file}:5 bottomInset`]);
+  expect(found({ [file]: transcript("state.bottomInset") })).toEqual([]);
+});
+
+const settingsRoot = (rootSheet, containerSheet) => `
+struct SettingsRootView: View {
+    @State private var sensesOpen = false
+    var body: some View { List {}${rootSheet} }
+}
+struct SettingsPage<Content: View>: View {
+    @ViewBuilder let content: Content
+    var body: some View { List { content }${containerSheet} }
+}
+`;
+
+it("fails the 2026-11-15 merge that put a sheet into the struct that does not own its state", () => {
+  const file = "Sources/HimawariManage/SettingsRootView.swift";
+  const sheet = ".sheet(isPresented: $sensesOpen) { senses }";
+  expect(found({ [file]: settingsRoot("", sheet) })).toEqual([`scope ${file}:8 sensesOpen`]);
+  expect(found({ [file]: settingsRoot(sheet, "") })).toEqual([]);
+});
+
+it("fails an iPhone-only unit test that still passes parameters its model dropped", () => {
+  expect(
+    found({
+      "Sources/HimawariChat/ChatView.swift":
+        "struct ChatRowModel: Equatable {\n    let row: ChatRow\n    var selecting = false\n}\n",
+      "Tests/HimawariChatTests/HeightsTests.swift":
+        "#if os(iOS)\nfunc model(_ row: ChatRow) -> ChatRowModel {\n    ChatRowModel(row: row, why: .none, recalled: [])\n}\n#endif\n",
+    }),
+  ).toEqual(["call Tests/HimawariChatTests/HeightsTests.swift:3 ChatRowModel(row:why:recalled:)"]);
+});
+
+it("fails a call that leaves out a parameter without a default, and a name its type no longer has", () => {
+  expect(
+    found({
+      "Sources/HimawariManage/Strings.swift": 'enum M {\n    static let title = "x"\n}\n',
+      "Sources/HimawariManage/A.swift":
+        "struct Card: View {\n    let title: String\n    let detail: String\n    var body: some View { Text(title) }\n}\nlet card = Card(title: M.exportTitle)\n",
+    }),
+  ).toEqual([
+    "call Sources/HimawariManage/A.swift:6 Card(title:)",
+    "member Sources/HimawariManage/A.swift:6 M.exportTitle",
+  ]);
+});
+
+it("fails the 2026-12-23 commit whose new class hid a type of the same name in another module", () => {
+  const sources = (name) => ({
+    "Sources/HimawariCore/Execution.swift":
+      "public enum TranscriptLayout {\n    public static func resendableQuestion(of runId: String) -> String? { nil }\n}\n",
+    [`Sources/HimawariChat/${name}.swift`]: `import UIKit\nfinal class ${name}: UICollectionViewLayout {\n    var rising = false\n}\n`,
+    "Sources/HimawariChat/ChatStore.swift":
+      "let owner = TranscriptLayout.resendableQuestion(of: runId)\nlet runId = String()\n",
+  });
+  expect(found(sources("TranscriptLayout"))).toEqual([
+    "member Sources/HimawariChat/ChatStore.swift:1 TranscriptLayout.resendableQuestion",
+  ]);
+  expect(found(sources("TranscriptStackLayout"))).toEqual([]);
+});
+
+const chartFile = (declaration) =>
+  `struct Scatter: View {\n    var body: some View { Chart {}.modifier(DeveloperChartPick { _ in }) }\n}\n${declaration}`;
+const chartPick =
+  "struct DeveloperChartPick: ViewModifier {\n    let act: (CGPoint) -> Void\n    func body(content: Content) -> some View { content }\n}\n";
+
+it("fails the 2026-12-23 commit that moved a chart to a new file and left the type it needs deleted", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "swift-names-"));
+  const git = (...args) =>
+    execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", ...args]);
+  const write = (file, source) => writeFileSync(path.join(root, file), source);
+  const check = () => {
+    const { status, stdout, stderr } = spawnSync("node", [script, root], { encoding: "utf8" });
+    return { status, stdout, reported: stderr.match(/^SWIFT_NAMES_GONE \S+ \S+/gmu) };
+  };
+  try {
+    for (const directory of ["Sources", "App", "Tests"]) mkdirSync(path.join(root, directory));
+    git("init", "--quiet");
+    write("Sources/DeveloperPage.swift", chartFile(chartPick));
+    git("add", ".");
+    git("commit", "--quiet", "--message", "one");
+    expect(check()).toMatchObject({ status: 0, reported: null });
+
+    rmSync(path.join(root, "Sources/DeveloperPage.swift"));
+    write("Sources/DeveloperSummaries.swift", chartFile(""));
+    git("add", ".");
+    git("commit", "--quiet", "--message", "two");
+    expect(check()).toMatchObject({
+      status: 1,
+      reported: ["SWIFT_NAMES_GONE Sources/DeveloperSummaries.swift:2 DeveloperChartPick"],
+    });
+
+    write("Sources/DeveloperSummaries.swift", chartFile(chartPick));
+    expect(check()).toMatchObject({ status: 0, reported: null });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("leaves a type alone when it is Apple's, declared somewhere else now, or only a generic name", () => {
+  const source =
+    "struct Card<Header: View>: Layout {\n    let header: Header\n    let kind: Kind\n    let gap: Spacing\n    var body: some View { Text(verbatim: name) }\n}\n";
+  const elsewhere = "enum Mode {\n    enum Kind { case a }\n    typealias Spacing = CGFloat\n}\n";
+  expect(
+    found(
+      { "Sources/HimawariManage/A.swift": source, "Sources/HimawariManage/B.swift": elsewhere },
+      { onceDeclared: ["Layout", "Kind", "Spacing", "Header"] },
+    ),
+  ).toEqual([]);
+});
+
+it("accepts the ways the App really writes calls, bindings and platform-only code", () => {
+  expect(
+    found({
+      "Sources/HimawariManage/Strings.swift": "enum L {\n    static let title = 1\n}\n",
+      "Sources/HimawariManage/A.swift": `
+struct Doors {
+    let open: (String) -> Void
+    #if os(iOS)
+    let lift: Int
+    #endif
+    @PuckSide private var side: CGFloat
+}
+struct Row<Icon: View>: View {
+    typealias L = Layout.Row
+    let title: String
+    var detail: String?
+    @ViewBuilder let icon: Icon
+    var body: some View { Text(title).padding(L.gap) }
+}
+enum Layout { enum Row { static let gap = 1 } }
+enum Phase { case running(read: Int, total: Int), idle }
+extension [Phase] {
+    var newest: Phase? { last }
+}
+func use(_ phases: [Phase], detail: String?) {
+    #if os(iOS)
+    let doors = Doors(open: { title in print(title) }, lift: 1)
+    #else
+    let doors = Doors(open: { title in print(title) })
+    #endif
+    let row = Row(title: "\\(phases.count) // SettingsPage(nothing: 1)") { Text("x") }
+    if let detail, let total = phases.first { print(detail, total) }
+    for case .running(let read, let total) in phases { print(read, total) }
+    let mix = { (target: (Double, Double), share: Double) in target.0 * share }
+    let link = text.matches(of: /https:\\/\\/x(?="|$)/)
+}
+`,
+      "Sources/HimawariManage/B.swift":
+        "struct Holder { let last: Int; let target: Int; let title: Int; let total: Int; let read: Int }\n",
+    }),
+  ).toEqual([]);
+});
+
+it("notices when a declaration in the Apple sources changes under its callers", () => {
+  const sources = appleSources().filter(({ source }) => source.includes("SettingsPage"));
+  expect(findSwiftNameProblems(sources)).toEqual([]);
+  const changed = sources.map(({ file, source }) => ({
+    file,
+    source: file.endsWith("/SettingsParts.swift")
+      ? source.replace("    var systemBar = true\n", "")
+      : source,
+  }));
+  expect(findSwiftNameProblems(changed).map(({ text }) => text)).toContain(
+    "SettingsPage(systemBar:)",
+  );
+});

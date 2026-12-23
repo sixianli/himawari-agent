@@ -137,9 +137,9 @@ struct MainShell: View {
         Group {
             if let threadId = fixedThreadId ?? lookup.threadId {
                 #if os(iOS)
-                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, herOpen: $herOpen, herOpening: $herOpening, dictation: dictation)
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, doors: doors, dictation: dictation)
                 #else
-                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, herOpen: $herOpen, herOpening: $herOpening)
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, doors: doors)
                 #endif
             } else {
                 MainThreadConnecting()
@@ -201,6 +201,20 @@ struct MainShell: View {
             NotificationRouter.shared.vaultRequested = false
         }
         #endif
+    }
+
+    private var doors: MainChatDoors {
+        MainChatDoors(
+            herPage: { herOpen = true },
+            approvals: { openHer(.approvals(approvalId: nil)) },
+            memoryBatch: { batchIds in openHer(.memoryBatch(batchIds)) },
+            doneActions: { openHer(.doneActions) }
+        )
+    }
+
+    private func openHer(_ target: HerOpening.Target) {
+        herOpening = HerOpening(target)
+        herOpen = true
     }
 
     private var herSheetKey: HerSheetKey {
@@ -271,24 +285,34 @@ struct MainShell: View {
     }
 }
 
+struct MainChatDoors {
+    let herPage: (() -> Void)?
+    let approvals: () -> Void
+    let memoryBatch: @MainActor ([String]) -> Void
+    let doneActions: @MainActor () -> Void
+}
+
 struct MainChat: View {
     let model: AppModel
     let chat: ChatStore
     let actions: DeviceActionsModel?
     let threadId: String
     let covered: Bool
-    @Binding var herOpen: Bool
-    @Binding var herOpening: HerOpening?
+    let doors: MainChatDoors
     #if os(iOS)
     let dictation: ChatDictation
     #endif
     @State fileprivate var browserSignIn: PendingApproval?
     @State private var files: OwnerFilesStore?
+    @State private var doneActions: DoneActionsStore?
     @State private var launchAttachments: [ChatAttachment] = []
 
     var body: some View {
-        ChatView(store: chat, threadId: threadId, openHerPage: { herOpen = true }, openApprovals: openApprovals, explainSpoken: explainSpoken, fileChanges: files.map(ChatFileChangesLink.make))
-            .task { if files == nil { files = OwnerFilesStore(api: model.api, confirmKey: model.confirmKey) } }
+        ChatView(store: chat, threadId: threadId, openHerPage: doors.herPage, openApprovals: doors.approvals, explainSpoken: explainSpoken, fileChanges: files.map { ChatFileChangesLink.make(store: $0, doneActions: doneActions) })
+            .task {
+                if files == nil { files = OwnerFilesStore(api: model.api, confirmKey: model.confirmKey) }
+                if doneActions == nil { doneActions = DoneActionsStore(api: model.api, confirmKey: model.confirmKey) }
+            }
             .environment(\.stillFrames, covered)
             .environment(\.chatStopRun, stopRun)
             .environment(\.chatStopBackground, stopBackground)
@@ -299,10 +323,8 @@ struct MainChat: View {
             .environment(\.heldFileStore, files)
             .environment(\.chatApprovalRuns, actions?.runsToShow ?? [])
             .environment(\.chatBrowserHandBack, browserHandBack)
-            .environment(\.chatOpensMemoryBatch, { batchIds in
-                herOpening = HerOpening(.memoryBatch(batchIds))
-                herOpen = true
-            })
+            .environment(\.chatOpensMemoryBatch, doors.memoryBatch)
+            .environment(\.chatOpensDoneActions, doors.doneActions)
             .environment(\.chatAttachLimits, model.configuration?.attachments)
             .environment(\.chatStartsWithAttachments, launchAttachments)
             .task { launchAttachments = await E2EAttachment.launched() }
@@ -311,11 +333,6 @@ struct MainChat: View {
             .modifier(E2EShareSheet())
             #endif
             .modifier(BrowserSignInPresentation(model: actions, approval: $browserSignIn))
-    }
-
-    private func openApprovals() {
-        herOpening = HerOpening(.approvals(approvalId: nil))
-        herOpen = true
     }
 
     private var browserHandBack: BrowserHandBack? {

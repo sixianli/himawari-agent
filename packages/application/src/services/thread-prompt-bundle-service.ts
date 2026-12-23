@@ -185,7 +185,7 @@ export class ThreadPromptBundleService implements RuntimePromptBundlePort {
       const pinned = await this.#dependencies.store.get({ ...scope, generation: pin.generation });
       if (!pinned) throw new Error("RUNTIME_PROMPT_BUNDLE_MISSING");
       const opened = await this.#open(pinned);
-      if (!this.#toolsAvailable(opened, input.identity))
+      if (request.continuationRef === undefined && !this.#toolsAvailable(opened, input.identity))
         throw new Error("RUNTIME_PROMPT_BUNDLE_TOOL_MISSING");
       return opened;
     }

@@ -7,12 +7,16 @@ import type {
   FoldOwnerRunsInput,
   FoldOwnerRunsResult,
   ForkThreadInput,
+  MakeWayInput,
+  MakeWayResult,
+  PayloadRef,
   PostAgentMessageInput,
   ProductContextRunState,
   RequestThreadDeletionInput,
   ResolveThreadTaskInput,
   RunExecutionSource,
   ScheduledJob,
+  SetRunAsideInput,
   ThreadCommittedMessagesByIdsQuery,
   ThreadContextSnapshot,
   ThreadContextSnapshotQuery,
@@ -55,6 +59,13 @@ import {
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
+import {
+  listSetAside,
+  makeWay,
+  type SetAsideLookup,
+  setRunAside,
+  setRunsWaitingForOwnerAside,
+} from "./sqlite-run-set-aside.ts";
 
 const PHONE_VOICE_PROOF_PREFIX = "device-voice:";
 const TALK_PROOF_PREFIX = "device-talk:";
@@ -130,6 +141,7 @@ interface RunSummaryRow {
   readonly status: ThreadRunSummaryRecord["status"];
   readonly createdAt: string;
   readonly updatedAt: string;
+  readonly setAside: number;
   readonly backgroundCount: number;
   readonly backgroundStartedAt: string | null;
   readonly backgroundDeadlineAt: string | null;
@@ -249,6 +261,12 @@ export class SqliteThreadOperations {
             }
           ).input,
         );
+      case "thread.setRunAside":
+        return this.setRunAside((payload as { input: SetRunAsideInput }).input);
+      case "thread.listSetAside":
+        return listSetAside(this.database, (payload as { input: SetAsideLookup }).input);
+      case "thread.makeWay":
+        return this.makeWay((payload as { input: MakeWayInput }).input);
       case "thread.foldOwnerRuns":
         return this.foldOwnerRuns((payload as { input: FoldOwnerRunsInput }).input);
       case "thread.commitAssistantMessage":
@@ -277,12 +295,7 @@ export class SqliteThreadOperations {
       }
       case "thread.readLatestRuntimeHistory": {
         const input = payload as { ownerId: OwnerId; agentId: AgentId; threadId: ThreadId };
-        return this.readNewestHead(
-          input.ownerId,
-          input.agentId,
-          input.threadId,
-          Number.MAX_SAFE_INTEGER,
-        );
+        return this.readIdleHead(input.ownerId, input.agentId, input.threadId);
       }
       case "thread.readContextSnapshot":
         return this.readContextSnapshot((payload as { query: ThreadContextSnapshotQuery }).query);
@@ -1099,7 +1112,7 @@ export class SqliteThreadOperations {
           `INSERT INTO thread_messages (
             id, owner_id, agent_id, thread_id, revision, sequence, role,
             content_ref, classification, committed_at, turn_id, run_id, message_status, internal
-          ) VALUES (?, ?, ?, ?, 1, ?, 'agent', ?, ?, ?, ?, ?, 'committed', 0)`,
+          ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, 'committed', 0)`,
         )
         .run(
           input.messageId,
@@ -1107,6 +1120,7 @@ export class SqliteThreadOperations {
           input.agentId,
           input.threadId,
           sequence,
+          input.role ?? "agent",
           input.contentRef,
           input.dataClassification,
           input.committedAt,
@@ -1186,6 +1200,7 @@ export class SqliteThreadOperations {
     if (!current || current.status !== "active")
       this.fail("PORT_CONFLICT", "Background notice Thread is not active");
     if (!parent || !current) return;
+    setRunsWaitingForOwnerAside(this.database, { ...input, now: input.occurredAt });
     const sequence = current.messageWatermark + 1;
     this.database
       .prepare(
@@ -1301,17 +1316,11 @@ export class SqliteThreadOperations {
       this.assertAuthority(input.ownerId, input.agentId, input.authority);
       this.assertPayload(input.ownerId, input.agentId, input.contentRef);
       this.assertPayload(input.ownerId, input.agentId, input.resultRef);
-      if (
-        this.database
-          .prepare("SELECT 1 FROM product_state_records WHERE key = ?")
-          .get(`run:${input.runId}`)
-      ) {
-        this.fail("PORT_CONFLICT", "Thread admission cannot duplicate a product-state Run");
-      }
       const current = this.read(input.ownerId, input.agentId, input.threadId);
       if (!current || current.status !== "active") {
         this.fail("PORT_CONFLICT", "Thread is not active");
       }
+      setRunsWaitingForOwnerAside(this.database, { ...input, now: input.occurredAt });
       const sequence = current.messageWatermark + 1;
       this.database
         .prepare(
@@ -1509,6 +1518,16 @@ export class SqliteThreadOperations {
     return transaction.immediate();
   }
 
+  private setRunAside(input: SetRunAsideInput): boolean {
+    return this.database.transaction(() => setRunAside(this.database, input)).immediate();
+  }
+
+  private makeWay(input: MakeWayInput): MakeWayResult {
+    return this.database
+      .transaction(() => makeWay(this.database, input, OWNER_MESSAGE_INBOX_KIND))
+      .immediate();
+  }
+
   private foldHeadOf(input: FoldOwnerRunsInput): RunId | null {
     const first = input.folded[0];
     const row = this.database
@@ -1521,6 +1540,7 @@ export class SqliteThreadOperations {
          JOIN runs r ON r.id = earlier.run_id
          WHERE later.run_id = ? AND later.owner_id = ? AND later.agent_id = ?
            AND r.status NOT IN ('completed', 'failed', 'cancelled')
+           AND NOT EXISTS (SELECT 1 FROM run_set_asides aside WHERE aside.run_id = r.id)
          ORDER BY earlier.turn_index DESC LIMIT 1`,
       )
       .get(first, input.ownerId, input.agentId) as { runId: RunId } | undefined;
@@ -1535,14 +1555,16 @@ export class SqliteThreadOperations {
       this.fail("PORT_INVALID_OPERATION", "Fold needs at least one Run");
     const transaction = this.database.transaction((): FoldOwnerRunsResult => {
       const headRunId = input.runId ?? this.foldHeadOf(input);
-      if (headRunId === null) return { head: "closed", runId: null, folded: [] };
+      if (headRunId === null)
+        return { head: "closed", runId: null, fromOwner: false, waitedForOwner: false, folded: [] };
       const head = this.database
         .prepare(
           `SELECT r.status AS status, r.thread_id AS threadId,
              json_remove(r.model_selection_json, '$.inherited') AS selection,
              t.source_type AS sourceType, u.turn_index AS turnIndex,
              EXISTS (SELECT 1 FROM run_coordination_checkpoints c WHERE c.run_id = r.id) AS started,
-             EXISTS (SELECT 1 FROM run_execution_leases l WHERE l.run_id = r.id) AS leased
+             EXISTS (SELECT 1 FROM run_execution_leases l WHERE l.run_id = r.id) AS leased,
+             EXISTS (SELECT 1 FROM approval_requests a WHERE a.run_id = r.id) AS waited
            FROM runs r
            JOIN triggers t ON t.id = r.trigger_id
            JOIN turns u ON u.run_id = r.id
@@ -1557,10 +1579,16 @@ export class SqliteThreadOperations {
             turnIndex: number;
             started: number;
             leased: number;
+            waited: number;
           }
         | undefined;
+      const about = {
+        runId: headRunId,
+        fromOwner: head?.sourceType === "user_message",
+        waitedForOwner: head?.waited === 1,
+      };
       if (!head || head.threadId === null || head.sourceType !== "user_message")
-        return { head: "closed", runId: headRunId, folded: [] };
+        return { ...about, head: "closed", folded: [] };
       const state: FoldOwnerRunsResult["head"] =
         head.status === "running"
           ? "running"
@@ -1571,10 +1599,10 @@ export class SqliteThreadOperations {
               ? "open"
               : "closed";
       if (state !== (input.whileRunning ? "running" : "open"))
-        return { head: state, runId: headRunId, folded: [] };
+        return { ...about, head: state, folded: [] };
       const existing = this.readFoldedOwnerMessages(input.ownerId, input.agentId, headRunId);
       if (existing.length + input.folded.length > input.limit)
-        return { head: state, runId: headRunId, folded: [] };
+        return { ...about, head: state, folded: [] };
       const candidate = this.database.prepare(
         `SELECT r.status AS status, r.thread_id AS threadId,
            json_remove(r.model_selection_json, '$.inherited') AS selection,
@@ -1590,8 +1618,11 @@ export class SqliteThreadOperations {
       );
       const between = this.database.prepare(
         `SELECT u.run_id AS runId FROM turns u
+         JOIN runs middle ON middle.id = u.run_id
          WHERE u.thread_id = ? AND u.owner_id = ? AND u.agent_id = ?
-           AND u.turn_index > ? AND u.turn_index < ?`,
+           AND u.turn_index > ? AND u.turn_index < ?
+           AND middle.status NOT IN ('completed', 'failed', 'cancelled')
+           AND NOT EXISTS (SELECT 1 FROM run_set_asides aside WHERE aside.run_id = middle.id)`,
       );
       const joined = new Set<string>(existing.map(({ runId }) => runId));
       const followers: { runId: RunId; messageId: string }[] = [];
@@ -1627,7 +1658,7 @@ export class SqliteThreadOperations {
             ) as { runId: string }[]
           ).some(({ runId: middle }) => !joined.has(middle))
         )
-          return { head: state, runId: headRunId, folded: [] };
+          return { ...about, head: state, folded: [] };
         joined.add(runId);
         followers.push({ runId, messageId: row.messageId });
       }
@@ -1652,8 +1683,8 @@ export class SqliteThreadOperations {
       }
       const added = new Set<string>(followers.map(({ runId }) => runId));
       return {
+        ...about,
         head: state,
-        runId: headRunId,
         folded: this.readFoldedOwnerMessages(input.ownerId, input.agentId, headRunId).filter(
           ({ runId }) => added.has(runId),
         ),
@@ -2211,9 +2242,101 @@ export class SqliteThreadOperations {
         runStates,
         ...(runtimeHistory ? { runtimeHistory } : {}),
         sourceWatermark: watermark.sourceWatermark,
+        ...this.readSetAsides(
+          query,
+          messages,
+          runtimeHistory?.runState.runId ?? null,
+          watermark.sourceWatermark ?? 0,
+        ),
       };
     });
     return transaction.immediate();
+  }
+
+  private readSetAsides(
+    query: ThreadContextSnapshotQuery,
+    messages: readonly ProductThreadMessage[],
+    baseRunId: RunId | null,
+    watermark: number,
+  ): Pick<ThreadContextSnapshot, "setAsides" | "lateResults"> {
+    const base = (
+      baseRunId === null
+        ? undefined
+        : this.database
+            .prepare(
+              `SELECT turn.turn_index AS turnIndex, r.created_at AS createdAt
+              FROM turns turn JOIN runs r ON r.id = turn.run_id WHERE turn.run_id = ?`,
+            )
+            .get(baseRunId)
+    ) as { turnIndex: number; createdAt: string } | undefined;
+    const rows = this.database
+      .prepare(
+        `SELECT r.id AS runId, r.status AS status, r.updated_at AS updatedAt,
+          aside.after_sequence AS afterSequence,
+          EXISTS (
+            SELECT 1 FROM thread_messages answer WHERE answer.run_id = r.id
+              AND answer.role = 'agent' AND answer.sequence > ?
+          ) AS answeredSince,
+          asked.id AS messageId, asked.content_ref AS contentRef,
+          asked.classification AS dataClassification
+        FROM run_set_asides aside JOIN runs r ON r.id = aside.run_id
+        LEFT JOIN thread_messages asked ON asked.id = COALESCE(
+          (SELECT fold.message_id FROM run_message_folds fold WHERE fold.run_id = r.id
+            ORDER BY fold.position DESC LIMIT 1),
+          (SELECT own.source_id FROM triggers own
+            WHERE own.id = r.trigger_id AND own.source_type = 'user_message')
+        )
+        WHERE aside.owner_id = ? AND aside.agent_id = ? AND aside.thread_id = ?
+          AND aside.reason <> 'background_command' AND r.id <> ?
+        ORDER BY aside.set_aside_at, r.created_at, r.id`,
+      )
+      .all(watermark, query.ownerId, query.agentId, query.threadId, query.runId) as {
+      runId: RunId;
+      status: ProductContextRunState["status"];
+      updatedAt: string;
+      afterSequence: number;
+      answeredSince: number;
+      messageId: MessageId | null;
+      contentRef: PayloadRef | null;
+      dataClassification: RecordedClassification | null;
+    }[];
+    const asides = new Map(
+      rows.map((row) => [
+        row.runId as string,
+        {
+          ...row,
+          question:
+            row.messageId !== null && row.contentRef !== null && row.dataClassification !== null
+              ? Object.freeze({
+                  messageId: row.messageId,
+                  contentRef: row.contentRef,
+                  dataClassification: storedClassification(row.dataClassification),
+                })
+              : null,
+        },
+      ]),
+    );
+    return {
+      setAsides: Object.freeze(
+        [...asides.values()].flatMap(({ runId, status, updatedAt, answeredSince, question }) =>
+          answeredSince === 1 ||
+          !["completed", "failed", "cancelled"].includes(status) ||
+          (status === "failed" && (base === undefined || updatedAt > base.createdAt))
+            ? [Object.freeze({ runState: { runId, status }, question })]
+            : [],
+        ),
+      ),
+      lateResults: Object.freeze(
+        messages.flatMap((message) => {
+          const aside = message.runId === null ? undefined : asides.get(message.runId);
+          return aside !== undefined &&
+            message.role === "agent" &&
+            message.sequence > Math.max(aside.afterSequence, base?.turnIndex ?? 0)
+            ? [Object.freeze({ messageId: message.id, question: aside.question })]
+            : [];
+        }),
+      ),
+    };
   }
 
   private readNativeHistory(
@@ -2227,7 +2350,7 @@ export class SqliteThreadOperations {
       this.fail("PORT_INVALID_OPERATION", "Thread lineage contains a cycle");
     visited.add(thread.id);
     const newest = this.readNewestHead(ownerId, agentId, thread.id, watermark);
-    if (newest) return newest;
+    if (newest) return newest.history;
     if (thread.lineage?.sourceContentAvailable) {
       const parent = this.read(ownerId, agentId, thread.lineage.sourceThreadId);
       if (parent && (parent.status === "active" || parent.status === "archived")) {
@@ -2241,42 +2364,70 @@ export class SqliteThreadOperations {
     return undefined;
   }
 
+  private readIdleHead(
+    ownerId: OwnerId,
+    agentId: AgentId,
+    threadId: ThreadId,
+  ): ThreadContextSnapshot["runtimeHistory"] {
+    const newest = this.readNewestHead(ownerId, agentId, threadId, Number.MAX_SAFE_INTEGER);
+    return newest?.stopped ? undefined : newest?.history;
+  }
+
   private readNewestHead(
     ownerId: OwnerId,
     agentId: AgentId,
     threadId: ThreadId,
     watermark: number,
-  ): ThreadContextSnapshot["runtimeHistory"] {
-    const historyRuns = this.database
-      .prepare(`SELECT run_id AS runId FROM thread_messages
-      WHERE owner_id = ? AND agent_id = ? AND thread_id = ? AND message_status = 'committed'
-        AND sequence <= ? AND run_id IS NOT NULL GROUP BY run_id ORDER BY MAX(sequence) DESC`)
-      .all(ownerId, agentId, threadId, watermark) as { runId: RunId }[];
-    const readHead = this.database.prepare(`SELECT head.run_id AS runId,
-      head.segment_id AS segmentId, head.length, head.classification AS dataClassification,
-      runs.status
-      FROM conversation_heads head JOIN runs ON runs.id = head.run_id
-        AND runs.owner_id = head.owner_id AND runs.agent_id = head.agent_id
-      WHERE head.owner_id = ? AND head.agent_id = ? AND head.run_id = ?`);
-    for (const candidate of historyRuns) {
-      const head = readHead.get(ownerId, agentId, candidate.runId) as
-        | {
-            runId: RunId;
-            segmentId: string;
-            length: number;
-            dataClassification: RecordedClassification;
-            status: ProductContextRunState["status"];
-          }
-        | undefined;
-      if (head) {
-        const { status, dataClassification, ...rest } = head;
-        return {
-          reference: { ...rest, dataClassification: storedClassification(dataClassification) },
-          runState: { runId: head.runId, status },
-        };
+  ):
+    | {
+        readonly history: NonNullable<ThreadContextSnapshot["runtimeHistory"]>;
+        readonly stopped: boolean;
       }
-    }
-    return undefined;
+    | undefined {
+    const row = this.database
+      .prepare(
+        `SELECT turn.run_id AS runId, r.status AS status,
+          aside.run_id IS NOT NULL AND aside.reason <> 'background_command' AS stopped,
+          CASE WHEN aside.reason <> 'background_command'
+            THEN aside.history_segment_id ELSE head.segment_id END AS segmentId,
+          CASE WHEN aside.reason <> 'background_command'
+            THEN aside.history_length ELSE head.length END AS length,
+          CASE WHEN aside.reason <> 'background_command'
+            THEN aside.history_classification ELSE head.classification END AS dataClassification
+        FROM turns turn
+        JOIN runs r ON r.id = turn.run_id
+        JOIN conversation_heads head ON head.owner_id = turn.owner_id
+          AND head.agent_id = turn.agent_id AND head.run_id = turn.run_id
+        LEFT JOIN run_set_asides aside ON aside.run_id = turn.run_id
+        WHERE turn.owner_id = ? AND turn.agent_id = ? AND turn.thread_id = ?
+          AND turn.turn_index <= ?
+          AND (aside.run_id IS NULL OR aside.reason = 'background_command'
+            OR aside.history_segment_id IS NOT NULL)
+        ORDER BY turn.turn_index DESC LIMIT 1`,
+      )
+      .get(ownerId, agentId, threadId, watermark) as
+      | {
+          runId: RunId;
+          status: ProductContextRunState["status"];
+          stopped: number;
+          segmentId: string;
+          length: number;
+          dataClassification: RecordedClassification;
+        }
+      | undefined;
+    if (!row) return undefined;
+    return {
+      history: {
+        reference: {
+          runId: row.runId,
+          segmentId: row.segmentId,
+          length: row.length,
+          dataClassification: storedClassification(row.dataClassification),
+        },
+        runState: { runId: row.runId, status: row.status },
+      },
+      stopped: row.stopped === 1,
+    };
   }
 
   private readCommittedMessagesByIds(
@@ -2316,7 +2467,7 @@ export class SqliteThreadOperations {
       this.database
         .prepare(
           `${MESSAGE_SELECT} WHERE owner_id = ? AND agent_id = ? AND thread_id = ?
-            AND role = 'agent' AND message_status = 'committed' AND internal = 0
+            AND role IN ('agent', 'system') AND message_status = 'committed' AND internal = 0
             AND run_id IN (${query.runIds.map(() => "?").join(",")})
             ORDER BY sequence`,
         )
@@ -2333,7 +2484,8 @@ export class SqliteThreadOperations {
       .prepare(
         `SELECT r.id AS runId, r.revision, r.status, r.created_at AS createdAt,
           r.updated_at AS updatedAt, COUNT(h.task_ref) AS backgroundCount,
-          MIN(h.started_at) AS backgroundStartedAt, MAX(h.deadline_at) AS backgroundDeadlineAt
+          MIN(h.started_at) AS backgroundStartedAt, MAX(h.deadline_at) AS backgroundDeadlineAt,
+          EXISTS (SELECT 1 FROM run_set_asides aside WHERE aside.run_id = r.id) AS setAside
         FROM runs r
         LEFT JOIN run_background_holds h ON h.run_id = r.id AND h.owner_id = r.owner_id
           AND h.agent_id = r.agent_id AND h.released_at IS NULL
@@ -2374,6 +2526,7 @@ export class SqliteThreadOperations {
       Object.freeze({
         ...row,
         runId: row.runId as RunId,
+        setAside: row.setAside === 1,
         backgroundCommands: Object.freeze(commands.get(row.runId) ?? []),
         background:
           backgroundCount > 0 && backgroundStartedAt && backgroundDeadlineAt

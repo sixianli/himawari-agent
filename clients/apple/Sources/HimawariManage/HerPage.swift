@@ -40,6 +40,12 @@ public struct HerPage: View {
         case allowances
         case timers
         case timer(String)
+        case mailbox
+        case mailboxReceived
+        case mailboxSent
+        case mailboxSignature
+        case mailboxLetter(String)
+        case mailboxOwners
         case doneActions
         case doneAction(String)
         case doneActionBatch(String)
@@ -87,6 +93,12 @@ public struct HerPage: View {
             case .allowances: "allowances"
             case .timers: "timers"
             case .timer: "timer"
+            case .mailbox: "mailbox"
+            case .mailboxReceived: "mailbox-received"
+            case .mailboxSent: "mailbox-sent"
+            case .mailboxSignature: "mailbox-signature"
+            case .mailboxLetter: "mailbox-letter"
+            case .mailboxOwners: "mailbox-owners"
             case .doneActions: "done-actions"
             case .doneAction: "done-action"
             case .doneActionBatch: "done-action-batch"
@@ -119,6 +131,7 @@ public struct HerPage: View {
     @State private var memory: MemoryStore
     @State private var quietHours: QuietHoursStore
     @State private var timers: TimersStore
+    @State private var mailbox: MailboxStore
     @State private var doneActions: DoneActionsStore
     @State private var personal: PersonalStore
     @State private var files: OwnerFilesStore
@@ -176,6 +189,7 @@ public struct HerPage: View {
         _memory = State(initialValue: MemoryStore(gateway: gateway))
         _quietHours = State(initialValue: QuietHoursStore(gateway: gateway))
         _timers = State(initialValue: TimersStore(gateway: gateway))
+        _mailbox = State(initialValue: MailboxStore(gateway: gateway))
         _doneActions = State(initialValue: DoneActionsStore(gateway: gateway))
         _personal = State(initialValue: PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }))
         _files = State(initialValue: OwnerFilesStore(gateway: gateway, api: api))
@@ -202,7 +216,7 @@ public struct HerPage: View {
         countVault = {
             do {
                 return .items(try await api.vaultSnapshot().items.count)
-            } catch DeviceAPIError.server(let status, _, _, _) where status == 404 {
+            } catch DeviceAPIError.server(let status, _, _) where status == 404 {
                 return .unsupported
             } catch {
                 return .unknown
@@ -225,13 +239,14 @@ public struct HerPage: View {
         #endif
     }
 
-    init(settings: SettingsStore, memory: MemoryStore, quietHours: QuietHoursStore, timers: TimersStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), messageOpener: DeveloperMessageOpener? = nil, path: [Page] = [], opening: HerOpening? = nil) {
+    init(settings: SettingsStore, memory: MemoryStore, quietHours: QuietHoursStore, timers: TimersStore? = nil, mailbox: MailboxStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), messageOpener: DeveloperMessageOpener? = nil, path: [Page] = [], opening: HerOpening? = nil) {
         _settings = State(initialValue: settings)
         _memory = State(initialValue: memory)
         _quietHours = State(initialValue: quietHours)
         _timers = State(initialValue: timers ?? TimersStore(timers: nil))
         _doneActions = State(initialValue: doneActions ?? DoneActionsStore(snapshot: nil))
         let demoGateway = gateway ?? ManageGateway(transport: NoTransport())
+        _mailbox = State(initialValue: mailbox ?? MailboxStore(gateway: demoGateway))
         _personal = State(initialValue: personal ?? PersonalStore(gateway: demoGateway, loadModels: { nil }))
         _files = State(initialValue: files ?? OwnerFilesStore(files: nil))
         _connections = State(initialValue: connections ?? ConnectionsStore(connections: nil))
@@ -318,6 +333,7 @@ public struct HerPage: View {
     private func value(_ entry: HerEntry) -> String? {
         switch entry {
         case .doneActions: doneActions.undoableCount > 0 ? M.doneActionsUndoable(doneActions.undoableCount) : nil
+        case .mailbox: mailbox.mailbox?.paused == true ? M.mailboxPaused : nil
         default: nil
         }
     }
@@ -328,6 +344,7 @@ public struct HerPage: View {
         case .tasks: .tasks
         case .doneActions: .doneActions
         case .timers: .timers
+        case .mailbox: .mailbox
         case .personalization: .personalization
         case .notifications: .notifications
         case .voice: .voice
@@ -347,6 +364,7 @@ public struct HerPage: View {
         case .tasks: tasks != nil
         case .personalization, .noMoreAsking, .yourData, .devices, .about: true
         case .timers: timers.phase != .unsupported
+        case .mailbox: mailbox.mailbox != nil
         case .doneActions: doneActions.phase != .unsupported
         case .notifications: quietHours.hours != nil
         case .voice: listening != nil
@@ -405,6 +423,18 @@ public struct HerPage: View {
             TimersPage(store: timers)
         case .timer(let id):
             TimerDetailPage(store: timers, timerId: id) { path.leave(page) }
+        case .mailbox:
+            MailboxPage(store: mailbox)
+        case .mailboxReceived:
+            MailboxListPage(store: mailbox, direction: .received)
+        case .mailboxSent:
+            MailboxListPage(store: mailbox, direction: .sent)
+        case .mailboxSignature:
+            MailboxSignaturePage(store: mailbox)
+        case .mailboxLetter(let id):
+            MailboxLetterPage(store: mailbox, mailId: id)
+        case .mailboxOwners:
+            MailboxOwnersPage(store: mailbox)
         case .doneActions:
             DoneActionsPage(store: doneActions, files: files)
         case .doneAction(let id):
@@ -492,6 +522,7 @@ public struct HerPage: View {
         async let memoryLoaded: Void = memory.load()
         async let quietLoaded: Void = quietHours.load()
         async let timersLoaded: Void = timers.load()
+        async let mailboxLoaded: Void = mailbox.load()
         async let doneActionsLoaded: Void = doneActions.load()
         async let filesLoaded: Void = files.load()
         async let personalLoaded: Void = personal.load()
@@ -500,6 +531,6 @@ public struct HerPage: View {
         async let developerLoaded: Void = developer.load()
         await actions?.refresh()
         vaultCount = await countVault()
-        _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, doneActionsLoaded, personalLoaded, filesLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
+        _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, mailboxLoaded, doneActionsLoaded, personalLoaded, filesLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
     }
 }

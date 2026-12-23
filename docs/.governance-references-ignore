@@ -28,6 +28,8 @@ SRT_DEBUG
 toLocaleString
 toLocaleDateString
 toMatchSnapshot
+# agent-skills 仓库里 document-governance 技能的脚本，docs/lessons.md 记它的历史修复
+runbook.py
 
 # 数据导出包里的文件布局
 data/*.jsonl
@@ -72,3 +74,6 @@ RuleList
 RulesPageTests
 noRules
 rulesFooter
+
+# ADR 0351 决定 6 点名要删的旧名字；决定一节同意后不能改，等租约到期现在由 rollback-remote.py 做
+settleDatabaseAfterStop

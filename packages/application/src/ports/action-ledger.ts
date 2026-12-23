@@ -27,12 +27,18 @@ export type ActionLedgerBasis = (typeof ACTION_LEDGER_BASES)[number];
 
 export const ACTION_HOLD_DEFAULT_SECONDS = 10;
 export const ACTION_HOLD_MAXIMUM_SECONDS = 30;
+export const ACTION_HOLD_UNASKED_MINIMUM_SECONDS = 5;
 export const ACTION_HOLD_SETTING_KEY = "action-hold-seconds";
 export const ACTION_WITHDRAWN_ERROR_CODE = "OWNER_WITHDREW";
 export const ACTION_UNDO_CHANGED_ERROR_CODE = "UNDO_TARGET_CHANGED";
 export const ACTION_UNDO_GONE_ERROR_CODE = "UNDO_TARGET_GONE";
 export const ACTION_UNDO_FAILED_ERROR_CODE = "UNDO_FAILED";
 export type ActionUndoResult = "undone" | "changed" | "gone" | "pending";
+export interface ActionUndoSteps {
+  readonly verify?: () => Promise<Exclude<ActionUndoResult, "undone" | "pending"> | null>;
+  readonly apply: (undoId: string) => Promise<ActionUndoResult>;
+}
+export type ActionUndoPlan = ActionUndoResult | ActionUndoSteps;
 
 export const ACTION_REASON_CHARACTERS = 200;
 
@@ -115,6 +121,9 @@ export interface ActionLedgerStorePort {
     },
   ): Promise<readonly ActionLedgerEntry[]>;
   get(input: ActionLedgerScope & { readonly id: string }): Promise<ActionLedgerEntry | undefined>;
+  latestUndo(
+    input: ActionLedgerScope & { readonly undoOf: string },
+  ): Promise<ActionLedgerEntry | undefined>;
   list(
     input: ActionLedgerScope & {
       readonly before?: { readonly createdAt: string; readonly id: string };

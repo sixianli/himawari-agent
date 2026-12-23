@@ -1,3 +1,4 @@
+import * as acceptance from "./acceptance.js";
 import * as activity from "./activity.js";
 import * as apps from "./apps.js";
 import * as authorization from "./authorization.js";
@@ -7,9 +8,11 @@ import { trustedPromptTexts } from "./entry.js";
 import * as evaluation from "./eval.js";
 import * as files from "./files.js";
 import * as inbox from "./inbox.js";
+import * as judgment from "./judgment.js";
 import * as memory from "./memory.js";
 import * as perception from "./perception.js";
 import * as proactive from "./proactive.js";
+import * as projects from "./projects.js";
 import * as review from "./review.js";
 import * as runtime from "./runtime.js";
 import * as settings from "./settings.js";
@@ -19,6 +22,7 @@ import * as tools from "./tools.js";
 
 export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
   [
+    acceptance,
     activity,
     apps,
     authorization,
@@ -27,9 +31,11 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     evaluation,
     files,
     inbox,
+    judgment,
     memory,
     perception,
     proactive,
+    projects,
     review,
     runtime,
     settings,
