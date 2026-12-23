@@ -3,7 +3,6 @@
   "reasonFirst": true,
   "minConfidence": 900,
   "timeoutMs": 6000,
-  "model": "claude-haiku-5-5",
   "spentUsd": 0.040843700000000004,
   "medianMs": 1282,
   "p95Ms": 1609,
