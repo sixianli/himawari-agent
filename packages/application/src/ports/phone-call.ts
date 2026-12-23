@@ -48,7 +48,11 @@ export interface PhoneTalkModelPort {
 }
 
 export const PHONE_AGREEMENT_VERDICTS = Object.freeze(["only_declared", "beyond"] as const);
-export const PHONE_FACTS_VERDICTS = Object.freeze(["from_card", "not_from_card"] as const);
+export const PHONE_FACTS_VERDICTS = Object.freeze([
+  "from_card",
+  "answers_for_user",
+  "not_from_card",
+] as const);
 export const PHONE_CONFIRMATION_VERDICTS = Object.freeze(["confirmed", "not_confirmed"] as const);
 
 export interface PhoneVerdict<Choice extends string> {
