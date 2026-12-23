@@ -18,6 +18,7 @@ import {
   pendingCount,
   refOf,
   respond,
+  stepFinding,
 } from "../fixtures/browser-tool-harness.ts";
 import {
   AGENT_ID,
@@ -174,6 +175,7 @@ afterAll(async () => {
 }, CALL_MS);
 
 beforeEach(() => {
+  stepFinding.of = () => ({ confirmed: false, outsideEffect: "none" });
   requested = [];
   fetched = [];
   judged = [];

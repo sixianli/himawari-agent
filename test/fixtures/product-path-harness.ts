@@ -27,12 +27,8 @@ import { fileURLToPath } from "node:url";
 import type { PayloadRecord } from "@himawari-agent/application";
 import { createAgentId, createDeploymentId, createOwnerId } from "@himawari-agent/domain";
 import { SANDBOX_RUNTIME_VERSION } from "@himawari-agent/execution-contracts";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   digestSandboxRuntime,
   EnvelopePayloadProtector,
@@ -916,8 +912,7 @@ export async function installProductPath(options: {
 
   const layout = await initializeStateRoot(stateRoot);
   const databasePath = path.join(layout.data, "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

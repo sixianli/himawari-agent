@@ -4125,6 +4125,9 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       "https://example.com/": "200",
       "relay.himawari.internal": '{"error":{"type":"RELAY_AWAY"}} 503',
       "echo apart": "apart\n",
+      "himawari-project-program start":
+        '{"state":"known","programs":[{"name":"web","url":"http://localhost:8231","state":"ready"}]}\n',
+      "door one 8231": "HTTP/1.1 200 OK\r\n\r\nshown-by-the-program",
       ...changed,
     };
     const seen = [];
@@ -4133,7 +4136,20 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       socket.on("data", (chunk) => {
         text += chunk;
         if (!text.includes("\n")) return;
-        const { method, params } = JSON.parse(text);
+        const { method, params } = JSON.parse(text.slice(0, text.indexOf("\n")));
+        if (method === "door") {
+          const opened = answers[`door ${params.line} ${params.port}`];
+          if (opened === undefined)
+            socket.end(
+              `${JSON.stringify({ ok: false, error: { code: "COMPUTER_PROGRAM_NOT_RUNNING" } })}\n`,
+            );
+          else if (text.includes("GET / ")) socket.end(opened);
+          else {
+            seen.push({ method, ...params });
+            socket.write(`${JSON.stringify({ ok: true, result: {} })}\n`);
+          }
+          return;
+        }
         seen.push({ method, ...params });
         const script = params.argv?.[2] ?? "";
         const stdout = answers[Object.keys(answers).find((part) => script.includes(part))] ?? "";
@@ -4160,6 +4176,11 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       [{ "/dev/tcp": "200 169.254.169.254:80" }, "line_cannot_reach_inside_addresses"],
       [{ "echo apart": "/usr/bin/figlet\napart\n" }, "lines_do_not_share_files"],
       [{ "relay.himawari.internal": "{} 200" }, "model_requests_stop_at_the_exit"],
+      [{ "door one 8231": undefined }, "a_running_program_opens_through_the_door"],
+      [
+        { "door two 8231": "HTTP/1.1 200 OK\r\n\r\nshown-by-the-program" },
+        "the_door_stays_shut_for_other_ports_and_lines",
+      ],
     ]) {
       const directory = temporary();
       const { socketPath, seen, server } = await fakeProjectComputers(directory, changed);

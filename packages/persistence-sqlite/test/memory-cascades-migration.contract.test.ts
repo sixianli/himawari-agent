@@ -10,6 +10,7 @@ import {
   openQualifiedDatabase,
 } from "../src/index.ts";
 import { schemaCatalog } from "../src/schema-catalog.ts";
+import { migratedDatabaseBuiltOnce } from "./support/database-built-once.ts";
 
 const directories: string[] = [];
 const T0 = "2026-12-04T00:00:00.000Z";
@@ -21,11 +22,7 @@ afterEach(async () => {
   await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
 });
 
-async function migrated() {
-  const directory = await mkdtemp(path.join(tmpdir(), "himawari-cascade-migration-"));
-  directories.push(directory);
-  const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
+const openMigrated = migratedDatabaseBuiltOnce("cascade-migration", async ({ database }) => {
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -46,8 +43,7 @@ async function migrated() {
     .run(OWNER, AGENT, "x".repeat(600), T0);
   record.run("m-rule", OWNER, AGENT, "payload-rule", T0, "rule");
   database.pragma("foreign_keys = ON");
-  return database;
-}
+});
 
 const requests = (database: ReturnType<typeof openQualifiedDatabase>) =>
   database
@@ -70,7 +66,7 @@ describe("memory cascades migration", () => {
   });
 
   it("asks for a cascade when a memory's words change or it is trashed, and not for rules, status-only changes or the same revision", async () => {
-    const database = await migrated();
+    const { database } = await openMigrated();
     database.pragma("foreign_keys = OFF");
     const update = database.prepare(
       "UPDATE memory_records SET revision = ?, content_ref = ?, status = ?, updated_at = ? WHERE id = ?",
@@ -101,7 +97,7 @@ describe("memory cascades migration", () => {
   });
 
   it("never blocks a write the memory table itself allows, such as the first revision or a long content reference", async () => {
-    const database = await migrated();
+    const { database } = await openMigrated();
     database.pragma("foreign_keys = OFF");
     database
       .prepare(
@@ -122,7 +118,7 @@ describe("memory cascades migration", () => {
   });
 
   it("knows the cascade kind and the two flags, refuses an unknown flag, and drops flags with their memory", async () => {
-    const database = await migrated();
+    const { database } = await openMigrated();
     database
       .prepare(
         `INSERT INTO memory_change_batches (id, owner_id, agent_id, kind, status, attempts, started_at)
@@ -210,7 +206,7 @@ describe("memory cascades migration", () => {
   });
 
   it("[ADR-0318-import] takes a request for a newly imported memory with no before, and refuses half a before or a trashed import", async () => {
-    const database = await migrated();
+    const { database } = await openMigrated();
     const insert = database.prepare(
       `INSERT INTO memory_cascade_requests (owner_id, agent_id, memory_id, before_revision,
         before_content_ref, after_revision, trashed, requested_at)
