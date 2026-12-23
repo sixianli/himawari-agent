@@ -160,6 +160,18 @@
         "e2e:HimawariUITests/EndToEndTests/testAFileOverTheServerLimitIsRefusedWithBothSizesAndNothingIsSent"
       ],
       "unrun": 0
+    },
+    {
+      "sha": "b1d016536fe433b85d62be96217b2799b015ad35",
+      "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
+      "state": "undecided",
+      "at": "2026-12-23T14:37:09.961Z",
+      "run": "https://github.com/sixianli/himawari-agent/actions/runs/51352243478",
+      "startedAt": "2026-12-23T14:10:44Z",
+      "units": 181,
+      "red": [],
+      "flaky": [],
+      "unrun": 181
     }
   ],
   "seconds": {
@@ -695,6 +707,7 @@
   "reverts": [],
   "settledRuns": [
     "51114816530",
-    "51162977607"
+    "51162977607",
+    "51352243478"
   ]
 }
