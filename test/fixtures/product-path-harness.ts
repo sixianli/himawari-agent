@@ -49,6 +49,7 @@ import {
   type ProductionSubthreadsOptions,
 } from "../../apps/agent-service/src/production-subthreads.ts";
 import type { TaskTreeSummary } from "../../apps/agent-service/src/production-task-tree-summary.ts";
+import { frontDoor } from "./front-door.ts";
 import {
   buildProductPathConfiguration,
   PRODUCT_PATH_CODING_TOOLS,
@@ -863,33 +864,11 @@ export async function installProductPath(options: {
       ? `http://127.0.0.1:${catalogPort}/v1`
       : undefined;
 
-  const front = createHttpsServer(
-    { cert: await readFile(certificates.front.cert), key: await readFile(certificates.front.key) },
-    (request, response) => {
-      const upstream = requestHttp(
-        {
-          host: "127.0.0.1",
-          port: appPort,
-          method: request.method,
-          path: request.url,
-          headers: request.headers,
-        },
-        (answer) => {
-          response.writeHead(answer.statusCode ?? 502, answer.headers);
-          answer.on("close", () => {
-            if (!answer.complete) response.destroy();
-          });
-          answer.pipe(response);
-        },
-      );
-      upstream.on("error", () => {
-        if (!response.headersSent) response.writeHead(502);
-        response.end();
-      });
-      response.on("close", () => upstream.destroy());
-      request.pipe(upstream);
-    },
-  );
+  const front = frontDoor({
+    cert: await readFile(certificates.front.cert),
+    key: await readFile(certificates.front.key),
+    appPort,
+  });
   const frontPort = await listen(front);
   const writeListenerPorts = () =>
     writeFile(

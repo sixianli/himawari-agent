@@ -61,9 +61,14 @@ function inbox(socket: WebSocket) {
   socket.on("error", (error) => {
     lost = error;
   });
+  socket.on("close", (code) => {
+    lost ??= new Error(`BROWSER_ERRANDS_LIVE_CLOSED ${code}`);
+  });
   socket.on("message", (data) => {
     const message = JSON.parse(String(data)) as Record<string, unknown>;
     messages.push(message);
+    if (message["type"] === "end")
+      lost = new Error(`BROWSER_ERRANDS_LIVE_ENDED ${message["reason"]}`);
     if (message["type"] === "frame") socket.send(JSON.stringify({ type: "ack" }));
   });
   return async (type: string, where: (message: Record<string, unknown>) => boolean) => {
