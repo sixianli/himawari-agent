@@ -31,6 +31,9 @@ export interface ProductionConversationRecallOptions {
   readonly providerRequestMs: number;
   readonly relevance?: RelevanceTuning;
   readonly timeZone: OwnerTimeZoneReader;
+  readonly forkedFrom?: (
+    threadId: string,
+  ) => Promise<ContextConversationRecallRequest["threadId"] | undefined>;
   readonly now: () => string;
   readonly onFailure?: (error: unknown) => void;
 }
@@ -52,6 +55,12 @@ export class ProductionConversationRecall implements ContextConversationRecallPo
       this.#options.onFailure?.(error);
       return undefined;
     }
+  }
+
+  async #inContext(
+    threadId: ContextConversationRecallRequest["threadId"],
+  ): Promise<ContextConversationRecallRequest["threadId"]> {
+    return (threadId ? await this.#options.forkedFrom?.(threadId) : undefined) ?? threadId;
   }
 
   async #recall(
@@ -90,7 +99,7 @@ export class ProductionConversationRecall implements ContextConversationRecallPo
       ownerId: request.ownerId,
       agentId: request.agentId,
       query,
-      excludeThreadId: request.threadId,
+      excludeThreadId: await this.#inContext(request.threadId),
       excludeEndedFrom: request.threadInContextSince,
       allowedClassifications: modelVisibleClassifications(),
       maximumCharacters: this.#options.maximumCharacters,

@@ -341,6 +341,7 @@ export interface PostAgentMessageInput {
   readonly resultRef: PayloadRef;
   readonly authority: ProductAuthorityFence;
   readonly afterRunEnded?: true;
+  readonly role?: "system";
 }
 
 export interface ThreadRepositoryPort {

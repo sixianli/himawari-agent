@@ -324,6 +324,7 @@ export class ThreadCommandService {
     readonly dataClassification: DataClassification;
     readonly resultRef: PayloadRef;
     readonly afterRunEnded?: true;
+    readonly role?: "system";
   }) {
     const idempotencyKey = createIdempotencyKey(input.idempotencyKey);
     return this.dependencies.repository.postAgentMessage({
@@ -335,6 +336,7 @@ export class ThreadCommandService {
         runId: input.runId,
         messageId: input.messageId,
         contentRef: input.contentRef,
+        ...(input.role ? { role: input.role } : {}),
       }),
       committedAt: this.dependencies.clock.now(),
       authority: this.dependencies.authority(),

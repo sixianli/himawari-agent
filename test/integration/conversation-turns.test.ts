@@ -978,7 +978,11 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
     }
   });
 
-  async function recallFixture(maximumCharacters = 20_000, extra: readonly Row[] = []) {
+  async function recallFixture(
+    maximumCharacters = 20_000,
+    extra: readonly Row[] = [],
+    forkedFrom: (threadId: string) => Promise<ThreadId | undefined> = async () => undefined,
+  ) {
     const resource = await fixture(RECALL_DIMENSIONS);
     resource.add(extra);
     resource.add([
@@ -1008,6 +1012,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
       maximumCharacters,
       providerRequestMs: 30_000,
       timeZone: fixedTimeZone("Asia/Tokyo"),
+      forkedFrom,
       now: () => "2026-11-24T00:00:00.000Z",
       onFailure: (error) => failures.push(error),
     });
@@ -1100,6 +1105,26 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
       expect(
         await ask("你上次推荐的那本科幻小说叫什么", BOOKS, "2026-11-17T00:00:00.000Z"),
       ).toBeUndefined();
+      expect(failures).toEqual([]);
+    } finally {
+      await resource.repository.close();
+    }
+  });
+
+  it("[ADR-0369] a background copy that already carries the whole main conversation is not handed the same words again, and REVERSE still gets the part that was compacted out", async () => {
+    const { resource, ask, failures } = await recallFixture(20_000, [], async (threadId) =>
+      threadId === NOW ? BOOKS : undefined,
+    );
+    try {
+      expect(await ask("你上次推荐的那本科幻小说叫什么")).toBeUndefined();
+      const compacted = await ask(
+        "你上次推荐的那本科幻小说叫什么",
+        NOW,
+        "2026-11-20T00:00:00.000Z",
+      );
+      expect(
+        compacted?.turns.map(({ conversationId, sequence }) => [conversationId, sequence]),
+      ).toEqual([[BOOKS, 1]]);
       expect(failures).toEqual([]);
     } finally {
       await resource.repository.close();

@@ -704,7 +704,7 @@ export interface ProductionRuntimeToolsOptions {
   };
   readonly subthreads?: Pick<
     ProductionSubthreads,
-    "run" | "conversation" | "canOpenSubthreads" | "isFork"
+    "run" | "conversation" | "canOpenSubthreads" | "opensProjects" | "opensForks" | "isFork"
   >;
   readonly threadTasks?: Pick<ProductionThreadTasks, "run">;
   readonly mailRead?: Pick<ProductionMailRead, "run">;
@@ -968,7 +968,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.messageOptions && kind !== "subthread")
       descriptors.push(offerOptionsDescriptor(), recordProposalOutcomeDescriptor());
     if (this.#options.subthreads && kind === "main")
-      descriptors.push(...mainSubthreadDescriptors());
+      descriptors.push(
+        ...mainSubthreadDescriptors(
+          this.#options.subthreads.opensProjects,
+          this.#options.subthreads.opensForks,
+        ),
+      );
     if (this.#options.reviews && kind === "main")
       descriptors.push(reviewScheduleDescriptor(), missedRecordDescriptor());
     if (this.#options.subthreads && kind === "subthread") {

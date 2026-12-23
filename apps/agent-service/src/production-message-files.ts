@@ -49,19 +49,12 @@ export function threadMessageFilesReader(
   return {
     async files({ ownerId, agentId, threadId, messages }) {
       const result = new Map<string, readonly MessageFileV3[]>();
-      const shown = new Set(
-        messages
-          .filter((message) => message.role === "agent" && message.status === "committed")
-          .map((message) => message.id),
+      const said = messages.filter(
+        (message) => message.role !== "owner" && message.status === "committed",
       );
+      const shown = new Set(said.map((message) => message.id));
       const runIds = [
-        ...new Set(
-          messages.flatMap((message) =>
-            message.role === "agent" && message.status === "committed" && message.runId
-              ? [message.runId]
-              : [],
-          ),
-        ),
+        ...new Set(said.flatMap((message) => (message.runId ? [message.runId] : []))),
       ];
       if (runIds.length === 0) return result;
       const answers = new Map<string, RunAnswer[]>();

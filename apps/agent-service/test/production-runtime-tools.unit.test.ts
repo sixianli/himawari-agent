@@ -2384,6 +2384,8 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
         const kind = kinds[runId];
         return kind ? { threadId: `thread:${runId}`, kind } : undefined;
       },
+      opensProjects: false,
+      opensForks: false,
       canOpenSubthreads: async (threadId) => threadId === "thread:run:mid",
       isFork: async (threadId) => threadId === "thread:run:fork",
     },

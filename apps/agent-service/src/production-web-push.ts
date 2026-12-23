@@ -3,7 +3,6 @@ import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type ApprovalRequest,
   type GovernedApprovalRequest,
-  HER_WORDS_PUSH_PREFIX,
   herWordsPushKey,
   isModelVisible,
   type MemoryReminder,
@@ -17,11 +16,8 @@ import {
   pushClassOf,
   type RuleRecord,
   type RuntimeRequest,
-  type WebPushDue,
   type WebPushLocale,
   type WebPushOutboxItem,
-  type WebPushSenderPort,
-  type WebPushSendResult,
   type WebPushStorePort,
 } from "@himawari-agent/application";
 import type { NotificationPlacement } from "./mac-placement.js";
@@ -37,8 +33,6 @@ const PROACTIVE_WINDOW_MS = 24 * 3_600_000;
 const RUN_WINDOW_MS = 24 * 3_600_000;
 const HER_WORDS_WINDOW_MS = 24 * 3_600_000;
 const PRUNE_AFTER_MS = 7 * 24 * 3_600_000;
-const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000] as const;
-const MAX_PAYLOAD_BYTES = 3_072;
 const MAC_TITLE_BYTES = 256;
 const MAC_BODY_BYTES = 2_048;
 const SEND_BATCH = 50;
@@ -59,8 +53,6 @@ export const WEB_PUSH_TEXT = {
     failed: "没有完成",
     unconfirmed: "命令结果没确认，本轮已结束",
     untitled: "新对话",
-    test: "通知已开启",
-    testBody: "Himawari 会在这里提醒你。",
     mailAct: "邮件里有件事要你处理",
     mailCheck: "有封邮件可能重要，请看原信",
     mailMore: (count: number) => `还有 ${count} 件`,
@@ -77,8 +69,6 @@ export const WEB_PUSH_TEXT = {
     failed: "Didn't finish",
     unconfirmed: "A command's result is unconfirmed; the Run ended",
     untitled: "New chat",
-    test: "Notifications are on",
-    testBody: "Himawari will remind you here.",
     mailAct: "An email needs you to act",
     mailCheck: "An email may be important. Please read it",
     mailMore: (count: number) => `${count} more`,
@@ -95,8 +85,6 @@ export const WEB_PUSH_TEXT = {
     failed: "完了できませんでした",
     unconfirmed: "コマンドの結果を確認できず、ターンを終了しました",
     untitled: "新しいチャット",
-    test: "通知がオンになりました",
-    testBody: "Himawari からのお知らせがここに届きます。",
     mailAct: "メールに対応が必要な件があります",
     mailCheck: "重要かもしれないメールがあります。原文をご確認ください",
     mailMore: (count: number) => `ほか ${count} 件`,
@@ -146,30 +134,6 @@ export function clip(text: string, bytes: number): string {
   return `${result}…`;
 }
 
-export function webPushPayload(notification: WebPushNotification): string {
-  const build = (body: string) =>
-    JSON.stringify({
-      web_push: 8030,
-      notification: {
-        title: notification.title,
-        body,
-        navigate: notification.navigate,
-        lang: notification.lang,
-        tag: notification.tag,
-        ...(notification.badge > 0 ? { app_badge: String(notification.badge) } : {}),
-      },
-    });
-  const full = build(notification.body);
-  const overflow = Buffer.byteLength(full, "utf8") - MAX_PAYLOAD_BYTES;
-  if (overflow <= 0) return full;
-  return build(
-    clip(
-      notification.body,
-      Math.max(0, Buffer.byteLength(notification.body, "utf8") - overflow - 8),
-    ),
-  );
-}
-
 export type PushContent =
   | { readonly expired: true }
   | {
@@ -203,7 +167,6 @@ export interface ProductionWebPushOptions {
   readonly ownerId: RuntimeRequest["ownerId"];
   readonly agentId: RuntimeRequest["agentId"];
   readonly store: WebPushStorePort;
-  readonly sender?: WebPushSenderPort;
   readonly presence: WebPushPresence;
   readonly reminders: Pick<MemoryReminderStorePort, "listDue" | "read">;
   readonly remindersViaInbox?: boolean;
@@ -268,12 +231,6 @@ export class ProductionWebPush {
     this.#options = options;
   }
 
-  get publicKey(): string | null {
-    return this.#options.sender?.publicKey ?? null;
-  }
-
-  #resumed = false;
-
   start(): void {
     if (this.#timer) return;
     this.#timer = setInterval(
@@ -299,57 +256,8 @@ export class ProductionWebPush {
     return this.#running;
   }
 
-  async sendTest(subscriptionId: string): Promise<WebPushSendResult> {
-    const { store, ownerId, agentId, sender } = this.#options;
-    if (!sender) return { kind: "gone", code: "WEB_PUSH_NOT_CONFIGURED" };
-    const subscription = (await store.listSubscriptions({ ownerId, agentId })).find(
-      ({ id }) => id === subscriptionId,
-    );
-    if (!subscription) return { kind: "gone", code: "WEB_PUSH_SUBSCRIPTION_NOT_FOUND" };
-    const locale = (await this.#options.readLocale?.()) ?? subscription.locale;
-    const text = WEB_PUSH_TEXT[locale];
-    const sourceKey = `test:${subscription.id}:${this.#options.now()}`;
-    const result = await sender.send({
-      endpoint: subscription.endpoint,
-      p256dh: subscription.p256dh,
-      auth: subscription.auth,
-      payload: webPushPayload({
-        title: text.test,
-        body: text.testBody,
-        navigate: `${this.#options.publicOrigin}/`,
-        lang: locale,
-        tag: webPushTopic(sourceKey),
-        badge: 0,
-      }),
-      ttlSeconds: 300,
-      urgency: "high",
-      topic: webPushTopic(sourceKey),
-    });
-    await this.#applySubscriptionOutcome(subscription.id, result);
-    return result;
-  }
-
-  async #resumePaused(now: string): Promise<void> {
-    const { store, ownerId, agentId } = this.#options;
-    for (const subscription of await store.listSubscriptions({ ownerId, agentId }))
-      if (subscription.state === "paused")
-        await store.markSubscription({
-          ownerId,
-          agentId,
-          subscriptionId: subscription.id,
-          state: "active",
-          failureCode: null,
-          deliveredAt: null,
-          now,
-        });
-  }
-
   async #run(): Promise<void> {
     const now = this.#options.now();
-    if (!this.#resumed) {
-      await this.#resumePaused(now);
-      this.#resumed = true;
-    }
     const approvals = (await this.#options.listApprovals()).filter(
       (approval) =>
         approval.status === "pending" && Date.parse(approval.expiresAt) > Date.parse(now),
@@ -519,43 +427,6 @@ export class ProductionWebPush {
         batch,
       })
       .catch(this.#options.onFailure);
-    if (!this.#options.sender) return;
-    const due = await store.listDue({ ownerId, agentId, now, limit: batch });
-    for (const entry of due) {
-      const { item } = entry;
-      if (Date.parse(now) >= Date.parse(item.expiresAt)) {
-        await this.#record(entry, now, "expired", null);
-        continue;
-      }
-      if (!kinds.includes(item.kind)) {
-        await this.#record(entry, now, "suppressed", "WEB_PUSH_KIND_OFF");
-        continue;
-      }
-      let content: Content;
-      try {
-        content = await contentOf(item);
-      } catch (error) {
-        this.#options.onFailure(error);
-        await this.#retryLater(entry, now, "WEB_PUSH_CONTENT_UNREADABLE");
-        continue;
-      }
-      if (content.expired) {
-        await this.#record(entry, now, "expired", null);
-        continue;
-      }
-      if (await gate(entry.item)) continue;
-      if (visible) {
-        await this.#record(entry, now, "suppressed", null);
-        continue;
-      }
-      await this.#send(
-        entry,
-        now,
-        content,
-        (await awaiting()) ?? 0,
-        accountLocale ?? entry.subscription.locale,
-      );
-    }
   }
 
   async #place(
@@ -816,118 +687,5 @@ export class ProductionWebPush {
       minute: "2-digit",
       hourCycle: "h23",
     }).format(new Date(at));
-  }
-
-  async #send(
-    entry: WebPushDue,
-    now: string,
-    content: Extract<Content, { expired: false }>,
-    badge: number,
-    locale: WebPushLocale,
-  ): Promise<void> {
-    const { item, subscription, attempt } = entry;
-    const topic = webPushTopic(item.sourceKey);
-    const chosen = item.sourceKey.startsWith(HER_WORDS_PUSH_PREFIX)
-      ? await this.#options.messageUrgency?.(item.sourceRef)
-      : undefined;
-    const sender = this.#options.sender;
-    if (!sender) return;
-    let result: WebPushSendResult;
-    try {
-      result = await sender.send({
-        endpoint: subscription.endpoint,
-        p256dh: subscription.p256dh,
-        auth: subscription.auth,
-        payload: webPushPayload({ ...content.build(locale), tag: topic, badge }),
-        ttlSeconds: Math.max(1, Math.floor((Date.parse(item.expiresAt) - Date.parse(now)) / 1_000)),
-        urgency: chosen ?? (item.kind === "run" ? "normal" : "high"),
-        topic,
-      });
-    } catch (error) {
-      this.#options.onFailure(error);
-      result = { kind: "retry", code: "WEB_PUSH_NETWORK" };
-    }
-    const attempts = (attempt?.attempts ?? 0) + 1;
-    this.#options.onDelivery?.({
-      kind: result.kind,
-      ...("code" in result ? { code: result.code } : {}),
-    });
-    if (result.kind === "sent") await this.#record(entry, now, "sent", null, attempts);
-    else if (result.kind === "gone" || result.kind === "rejected" || result.kind === "too_large")
-      await this.#record(
-        entry,
-        now,
-        result.kind === "gone" ? "gone" : "failed",
-        result.code,
-        attempts,
-      );
-    else if (result.kind === "rate_limited")
-      await this.#record(entry, now, "pending", result.code, attempts, {
-        delayMs: Math.min(3_600, Math.max(1, result.retryAfterSeconds ?? 60)) * 1_000,
-      });
-    else await this.#retryLater(entry, now, result.code, attempts);
-    await this.#applySubscriptionOutcome(subscription.id, result);
-  }
-
-  async #applySubscriptionOutcome(subscriptionId: string, result: WebPushSendResult) {
-    const { store, ownerId, agentId } = this.#options;
-    const now = this.#options.now();
-    if (result.kind === "gone")
-      await store.removeSubscription({ ownerId, agentId, subscriptionId });
-    else if (result.kind === "sent")
-      await store.markSubscription({
-        ownerId,
-        agentId,
-        subscriptionId,
-        state: "active",
-        failureCode: null,
-        deliveredAt: now,
-        now,
-      });
-    else if (result.kind === "rejected")
-      await store.markSubscription({
-        ownerId,
-        agentId,
-        subscriptionId,
-        state: "paused",
-        failureCode: result.code,
-        deliveredAt: null,
-        now,
-      });
-  }
-
-  async #retryLater(
-    entry: WebPushDue,
-    now: string,
-    code: string,
-    attempts = (entry.attempt?.attempts ?? 0) + 1,
-  ): Promise<void> {
-    if (attempts > RETRY_DELAYS_MS.length) await this.#record(entry, now, "failed", code, attempts);
-    else
-      await this.#record(entry, now, "pending", code, attempts, {
-        delayMs: RETRY_DELAYS_MS[attempts - 1] ?? RETRY_DELAYS_MS[0],
-      });
-  }
-
-  async #record(
-    entry: WebPushDue,
-    now: string,
-    status: "pending" | "sent" | "suppressed" | "expired" | "gone" | "failed",
-    code: string | null,
-    attempts = entry.attempt?.attempts ?? 0,
-    retry?: { readonly delayMs: number },
-  ): Promise<void> {
-    await this.#options.store.recordAttempt({
-      ownerId: this.#options.ownerId,
-      agentId: this.#options.agentId,
-      sourceKey: entry.item.sourceKey,
-      subscriptionId: entry.subscription.id,
-      status,
-      attempts,
-      nextAttemptAt: retry ? new Date(Date.parse(now) + retry.delayMs).toISOString() : null,
-      lastCode: code,
-      tag: webPushTopic(entry.item.sourceKey),
-      now,
-    });
   }
 }
