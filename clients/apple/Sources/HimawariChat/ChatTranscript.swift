@@ -135,7 +135,8 @@ struct TranscriptStage: View {
             reduceMotion: reduceMotion,
             farFromLatest: farFromLatest,
             nearTop: { showMore?() },
-            scrollsToTopAfter: scrollToTopAfter
+            scrollsToTopAfter: scrollToTopAfter,
+            covered: state.pictureOpen
         )
         .environment(\.timeRevealWidth, timeRevealWidth)
         .ignoresSafeArea(.container)

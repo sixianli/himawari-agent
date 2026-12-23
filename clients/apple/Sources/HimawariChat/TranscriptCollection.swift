@@ -18,6 +18,7 @@ struct TranscriptCollection: UIViewRepresentable {
     let farFromLatest: (Bool) -> Void
     let nearTop: () -> Void
     let scrollsToTopAfter: Double?
+    let covered: Bool
 
     func makeCoordinator() -> TranscriptCoordinator {
         TranscriptCoordinator()
@@ -28,6 +29,7 @@ struct TranscriptCollection: UIViewRepresentable {
     }
 
     func updateUIView(_ view: TranscriptCollectionView, context: Context) {
+        if view.accessibilityElementsHidden != covered { view.accessibilityElementsHidden = covered }
         context.coordinator.update(with: self, environment: context.environment)
     }
 }
