@@ -15,17 +15,15 @@ import {
 } from "../../clients/apple/scripts/changelog-fragment-files.mjs";
 import { INCIDENT_DIRECTORY, INCIDENT_LIST, readIncidentsAt } from "../check-incident-gates.mjs";
 import { addIncident, jstDate } from "../new-incident.mjs";
-import { jobsWithoutMachine } from "./capacity-retry.mjs";
 import { getJson, gh } from "./main-green.mjs";
 import {
   concludeRound,
   gitIn,
   isDocumentation,
   mergesBetween,
-  partResults,
-  readResults,
   revertsByProgram,
 } from "./main-iphone.mjs";
+import { resultsOf, running, usesMac } from "./main-iphone-round.mjs";
 import { createStateStore, recentFlaky, trimmedState } from "./main-iphone-state.mjs";
 import { queueLabel } from "./merge-queue.mjs";
 
@@ -332,7 +330,12 @@ export async function settleRound({ state, plan, result, now, run, actions }) {
       units: plan.units.length,
       red: result.red.map((unit) => {
         const entry = next.broken.find((each) => each.unit === unit);
-        return { unit, pull: entry?.pull ?? null, revert: entry?.revert ?? null };
+        return {
+          unit,
+          pull: entry?.pull ?? null,
+          culprit: entry?.culprit ?? null,
+          revert: entry?.revert ?? null,
+        };
       }),
       flaky: result.flaky,
       unrun: result.unrun.length,
@@ -458,45 +461,38 @@ export function rehearsedActions(log) {
   };
 }
 
-export async function waitingForMacs({ repo, runId, api }) {
-  const jobs = await jobsWithoutMachine({ repo, runId, api });
-  if (jobs.length === 0) return null;
-  return `### 整套 iPhone 测试：在等 Mac，这一轮先不下结论
-GitHub 没分到机器就取消了 ${jobs.map((job) => `\`${job.name}\``).join("、")}，\`capacity-retry\` 会自动重排这几个作业，跑完再下结论。`;
-}
+export const settledOnTop = (settled) => (latest) => ({
+  ...settled,
+  settledRuns: [...new Set([...latest.settledRuns, ...settled.settledRuns])],
+  current: latest.current?.id === settled.current?.id ? null : latest.current,
+});
 
 async function main() {
-  const plan = JSON.parse(process.env.PLAN);
-  const directory = process.argv[2];
   const real = process.env.GITHUB_REF === "refs/heads/main";
   const now = new Date();
   const root = process.cwd();
   const repo = process.env.GITHUB_REPOSITORY;
-  const run = {
-    id: process.env.GITHUB_RUN_ID,
-    url: `${process.env.GITHUB_SERVER_URL}/${repo}/actions/runs/${process.env.GITHUB_RUN_ID}`,
-    startedAt: process.env.ROUND_STARTED_AT || now.toISOString(),
-  };
+  const id = process.env.GITHUB_RUN_ID;
   const write = (text, mark) => {
     process.stdout.write(`${text}\n${mark}\n`);
     if (process.env.GITHUB_STEP_SUMMARY)
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
   };
-  const waiting = await waitingForMacs({ repo, runId: run.id });
-  if (waiting) {
-    write(waiting, "MAIN_IPHONE_WAITING_FOR_MACS");
-    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, "waiting=true\n");
+  const store = createStateStore({ cwd: root });
+  const { state } = store.load();
+  const round = state.current;
+  if (!round || !running(round).some((task) => !usesMac(task) && task.run === id)) {
+    process.stdout.write("MAIN_IPHONE_SETTLE not-this-run\n");
     return;
   }
-  const result = concludeRound({
-    plan,
-    parts: partResults(plan, directory),
-    rerun: readResults(directory, "rerun"),
-    located: readResults(directory, "located"),
-    claim: process.env.CLAIMED,
-  });
-  const stateStore = createStateStore({ cwd: root });
-  const { state, parent } = stateStore.load();
+  const finished = resultsOf(round);
+  const { plan } = finished;
+  const run = {
+    id,
+    url: `${process.env.GITHUB_SERVER_URL}/${repo}/actions/runs/${id}`,
+    startedAt: round.at,
+  };
+  const result = concludeRound(finished);
   const settled = await settleRound({
     state,
     plan,
@@ -507,7 +503,7 @@ async function main() {
       ? liveActions({ root, repo, now })
       : rehearsedActions((line) => process.stdout.write(`${line}\n`)),
   });
-  if (real) stateStore.save(settled.next, parent);
+  store.change(settledOnTop(settled.next));
   const minutes = Math.round((now.getTime() - Date.parse(run.startedAt)) / 60_000);
   const text = roundSummary({ plan, result, minutes, ...settled });
   write(text, `MAIN_IPHONE_ROUND ${result.state} minutes=${minutes}`);

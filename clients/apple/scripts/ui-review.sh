@@ -12,9 +12,12 @@ expected_width=1170
 only=""
 text_size=""
 prompt_wait=5
+built_app=""
+borrowed_simulator=""
+until=""
 
 usage() {
-  echo "usage: clients/apple/scripts/ui-review.sh [--check | --approve] [--out DIR] [--only SCENE,SCENE] [--text-size UICTContentSizeCategory...]" >&2
+  echo "usage: clients/apple/scripts/ui-review.sh [--check | --approve] [--out DIR] [--only SCENE,SCENE] [--text-size UICTContentSizeCategory...] [--app BUILT.app --simulator UDID [--until EPOCH_SECONDS]]" >&2
   exit 2
 }
 
@@ -25,6 +28,9 @@ while [ $# -gt 0 ]; do
     --out) [ $# -ge 2 ] || usage; out="$2"; shift 2 ;;
     --only) [ $# -ge 2 ] || usage; only=",$2,"; shift 2 ;;
     --text-size) [ $# -ge 2 ] || usage; text_size="$2"; shift 2 ;;
+    --app) [ $# -ge 2 ] || usage; built_app="$2"; shift 2 ;;
+    --simulator) [ $# -ge 2 ] || usage; borrowed_simulator="$2"; shift 2 ;;
+    --until) [ $# -ge 2 ] || usage; until="$2"; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -39,6 +45,11 @@ done
 [ -n "$warm_up" ] || { echo "UI_REVIEW_FAILED no still demo scene to warm up with" >&2; exit 1; }
 if [ -n "$text_size" ] && [ "$mode" != "record" ]; then
   echo "UI_REVIEW_FAILED --text-size works only when recording; --check and --approve compare against the default size" >&2; exit 1
+fi
+if [ -n "$built_app$borrowed_simulator$until" ]; then
+  [ -n "$built_app" ] && [ -n "$borrowed_simulator" ] || usage
+  [ "$mode" = "record" ] || { echo "UI_REVIEW_FAILED --app and --simulator work only when recording; --check and --approve compare shots from the 390 pt simulator" >&2; exit 1; }
+  [ -d "$built_app" ] || { echo "UI_REVIEW_FAILED there is no built app at $built_app" >&2; exit 1; }
 fi
 if [ -n "$only" ]; then
   [ "$mode" = "record" ] || { echo "UI_REVIEW_FAILED --only works only when recording; --check and --approve need every scene" >&2; exit 1; }
@@ -89,17 +100,40 @@ fi
 
 command -v xcrun >/dev/null && xcodebuild -version >/dev/null 2>&1 || { echo "UI_REVIEW_FAILED needs Xcode on a Mac (xcodebuild -version failed)" >&2; exit 1; }
 
+use_the_review_simulator() {
+  xcrun simctl list devicetypes | grep -q "iPhone-16e" || { echo "UI_REVIEW_FAILED iPhone 16e simulator (390 pt wide) is not installed; add it in Xcode > Settings > Components" >&2; exit 1; }
+  if ! runtime="$(xcrun simctl list runtimes available | grep -E '^iOS ' | tail -1 | sed -E 's/.* - (com\.apple\.CoreSimulator\.SimRuntime\.[^ ]+).*/\1/')" || [ -z "$runtime" ]; then
+    echo "UI_REVIEW_FAILED no iOS simulator runtime installed; add one in Xcode > Settings > Components" >&2
+    exit 1
+  fi
 
-xcrun simctl list devicetypes | grep -q "iPhone-16e" || { echo "UI_REVIEW_FAILED iPhone 16e simulator (390 pt wide) is not installed; add it in Xcode > Settings > Components" >&2; exit 1; }
-if ! runtime="$(xcrun simctl list runtimes available | grep -E '^iOS ' | tail -1 | sed -E 's/.* - (com\.apple\.CoreSimulator\.SimRuntime\.[^ ]+).*/\1/')" || [ -z "$runtime" ]; then
-  echo "UI_REVIEW_FAILED no iOS simulator runtime installed; add one in Xcode > Settings > Components" >&2
-  exit 1
-fi
+  udid="$(xcrun simctl list devices available | grep -F "$device_name (" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/' || true)"
+  if [ -z "$udid" ]; then
+    udid="$(xcrun simctl create "$device_name" "$device_type" "$runtime")"
+  fi
+}
 
-udid="$(xcrun simctl list devices available | grep -F "$device_name (" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/' || true)"
-if [ -z "$udid" ]; then
-  udid="$(xcrun simctl create "$device_name" "$device_type" "$runtime")"
-fi
+build_the_app() {
+  himawari_lock_derived_data ios
+  derived="$himawari_locked_derived"
+  echo "UI_REVIEW_BUILD device=$udid derived=$derived"
+  taskpolicy -b xcodebuild -project "$root/App/Himawari.xcodeproj" -scheme Himawari -configuration Debug \
+    -destination "id=$udid" -derivedDataPath "$derived" -jobs 2 \
+    COMPILER_INDEX_STORE_ENABLE=NO build -quiet
+  app="$derived/Build/Products/Debug-iphonesimulator/Himawari.app"
+}
+
+out_of_time() {
+  [ -n "$until" ] && [ "$(date +%s)" -ge "$until" ]
+}
+
+leave_the_rest() {
+  xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
+  echo "UI_REVIEW_OUT_OF_TIME $taken of $((${#scenes[@]} * 2)) taken; left from $1 on"
+  exit 0
+}
+
+taken=0
 shutdown_simulator=""
 shots=""
 cleanup() {
@@ -111,27 +145,39 @@ cleanup() {
   himawari_release_lock
 }
 trap cleanup EXIT
-himawari_lock_derived_data ios
-derived="$himawari_locked_derived"
-echo "UI_REVIEW_BUILD device=$udid derived=$derived"
-taskpolicy -b xcodebuild -project "$root/App/Himawari.xcodeproj" -scheme Himawari -configuration Debug \
-  -destination "id=$udid" -derivedDataPath "$derived" -jobs 2 \
-  COMPILER_INDEX_STORE_ENABLE=NO build -quiet
-app="$derived/Build/Products/Debug-iphonesimulator/Himawari.app"
-bundle="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")"
+if [ -n "$borrowed_simulator" ]; then
+  udid="$borrowed_simulator"
+  app="$built_app"
+else
+  use_the_review_simulator
+  build_the_app
+fi
+bundle="$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")"
 
-if ! xcrun simctl list devices booted | grep -qF "$udid"; then
+if [ -z "$borrowed_simulator" ] && ! xcrun simctl list devices booted | grep -qF "$udid"; then
   shutdown_simulator=1
 fi
 simulator_launchd=""
 boot_device() {
+  local booting
   xcrun simctl boot "$udid" 2>/dev/null || true
-  xcrun simctl bootstatus "$udid" -b >/dev/null
+  xcrun simctl bootstatus "$udid" -b >/dev/null &
+  booting=$!
+  while kill -0 "$booting" 2>/dev/null; do
+    if out_of_time; then
+      kill "$booting" 2>/dev/null || true
+      leave_the_rest "the first scene, the simulator was still starting"
+    fi
+    sleep 1
+  done
+  wait "$booting"
   simulator_launchd="$(pgrep -f "launchd_sim .*$udid" | head -1 || true)"
   [ -n "$simulator_launchd" ] || { echo "UI_REVIEW_FAILED cannot find the simulator's launchd_sim process for $udid" >&2; exit 1; }
 }
 boot_device
-if [ "$(xcrun simctl spawn "$udid" defaults read -g AppleLanguages 2>/dev/null | tr -d ' \n()"' | cut -d, -f1)" != "zh-Hans" ] \
+if [ -n "$borrowed_simulator" ]; then
+  pkill -CONT -P "$simulator_launchd" -f 'ApplePushService.framework/apsd' || true
+elif [ "$(xcrun simctl spawn "$udid" defaults read -g AppleLanguages 2>/dev/null | tr -d ' \n()"' | cut -d, -f1)" != "zh-Hans" ] \
   || [ "$(xcrun simctl spawn "$udid" defaults read -g AppleICUForce12HourTime 2>/dev/null)" != "1" ]; then
   xcrun simctl spawn "$udid" defaults write -g AppleLanguages -array zh-Hans
   xcrun simctl spawn "$udid" defaults write -g AppleLocale -string zh_CN
@@ -140,6 +186,7 @@ if [ "$(xcrun simctl spawn "$udid" defaults read -g AppleLanguages 2>/dev/null |
   boot_device
 fi
 
+[ -z "$until" ] || calm_patience=30
 . "$root/scripts/simulator-calm.sh"
 
 override_status_bar() {
@@ -171,19 +218,26 @@ shown() {
 }
 
 last_shot=""
-inspector="$derived/compare-snapshots"
-xcrun swiftc -O "$root/scripts/compare-snapshots.swift" -o "$inspector"
+if [ "$mode" = "check" ]; then
+  inspector="$derived/compare-snapshots"
+  xcrun swiftc -O "$root/scripts/compare-snapshots.swift" -o "$inspector"
+fi
 marker="$(xcrun simctl get_app_container "$udid" "$bundle" data)/tmp/$(sed -nE 's/^ *static let shownMarker = "([^"]+)"$/\1/p' "$root/Sources/HimawariShell/DemoScenes.swift")"
 case "$marker" in */tmp/?*) ;; *) echo "UI_REVIEW_FAILED cannot locate the scene marker" >&2; exit 1 ;; esac
 
 settle() {
   local scene="$1" file="$2" marked="${3:-marked}" previous="" current="" tries=0 launches=1
   while :; do
+    if out_of_time; then
+      rm -f "$file"
+      leave_the_rest "$(basename "$file" .png)"
+    fi
     if { [ "$marked" = "unmarked" ] || shown "$scene"; } && calm; then
       xcrun simctl io "$udid" screenshot --type=png "$file" >/dev/null
       current="$(shasum -a 256 "$file" | cut -d' ' -f1)"
       if [ "$current" = "$previous" ] && [ "$current" != "$last_shot" ]; then
         last_shot="$current"
+        taken=$((taken + 1))
         return 0
       fi
       previous="$current"
@@ -200,6 +254,13 @@ settle() {
     fi
     sleep 1
   done
+}
+
+check_width() {
+  local width
+  [ -z "$borrowed_simulator" ] || return 0
+  width="$(sips -g pixelWidth "$1" | awk '/pixelWidth/ {print $2}')"
+  [ "$width" = "$expected_width" ] || { echo "UI_REVIEW_FAILED $1 is $width px wide, expected $expected_width (390 pt at 3x)" >&2; exit 1; }
 }
 
 restart_device() {
@@ -251,15 +312,13 @@ for appearance in light dark; do
         sleep "$prompt_wait"
         settle "$scene" "$file" unmarked
         restart_device "$appearance"
-        width="$(sips -g pixelWidth "$file" | awk '/pixelWidth/ {print $2}')"
-        [ "$width" = "$expected_width" ] || { echo "UI_REVIEW_FAILED $file is $width px wide, expected $expected_width (390 pt at 3x)" >&2; exit 1; }
+        check_width "$file"
         ;;
       *)
         launch "$scene"
         file="$shots/$scene-$appearance.png"
         settle "$scene" "$file"
-        width="$(sips -g pixelWidth "$file" | awk '/pixelWidth/ {print $2}')"
-        [ "$width" = "$expected_width" ] || { echo "UI_REVIEW_FAILED $file is $width px wide, expected $expected_width (390 pt at 3x)" >&2; exit 1; }
+        check_width "$file"
         ;;
     esac
   done

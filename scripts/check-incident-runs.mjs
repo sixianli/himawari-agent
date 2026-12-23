@@ -11,6 +11,7 @@ import {
   readAmendments,
   readIncidentsAt,
 } from "./check-incident-gates.mjs";
+import { pullRequestBase } from "./pull-request-base.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const RUN_RULE_FILE = "scripts/check-incident-runs.mjs";
@@ -258,9 +259,11 @@ export function touchesScope(changed, scope) {
 export function changedFiles(root, eventPath) {
   if (!eventPath || !existsSync(eventPath)) return undefined;
   const pull = JSON.parse(readFileSync(eventPath, "utf8")).pull_request;
-  const base = pull?.base?.sha;
-  if (!/^[0-9a-f]{40}$/.test(base ?? "")) return undefined;
+  const recorded = pull?.base?.sha;
+  if (!/^[0-9a-f]{40}$/.test(recorded ?? "")) return undefined;
   const tip = /^[0-9a-f]{40}$/.test(pull?.head?.sha ?? "") ? pull.head.sha : "HEAD";
+  const base = pullRequestBase(root, { baseSha: recorded, headSha: tip });
+  if (base === null) return undefined;
   return git(root, ["diff", "--name-only", `${base}...${tip}`])
     .split("\n")
     .filter(Boolean);

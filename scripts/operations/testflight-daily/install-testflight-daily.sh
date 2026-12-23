@@ -14,7 +14,7 @@ script_path="$prefix/usr/local/sbin/himawari-testflight-daily"
 token_path="$prefix/etc/himawari-testflight-daily/github-token"
 unit_directory="$prefix/etc/systemd/system"
 state_directory="/var/lib/himawari-testflight-daily"
-timers=(trigger verify nightly)
+timers=(trigger verify nightly audit)
 push_script_path="$prefix/usr/local/sbin/himawari-testflight-push"
 push_service_path="$unit_directory/himawari-testflight-push.service"
 push_path_path="$unit_directory/himawari-testflight-push.path"
@@ -126,7 +126,8 @@ UNIT
 }
 write_units trigger "Start the daily TestFlight build" "*-*-* 05:30:00 Asia/Tokyo"
 write_units verify "Check that the daily TestFlight build finished and tell the owner if not" "*-*-* 07:50:00 Asia/Tokyo"
-write_units nightly "Start the nightly accessibility audit, scroll test and Mac app build" "*-*-* 00:30:00 Asia/Tokyo"
+write_units nightly "Start the whole iPhone suite and the Mac app build" "*-*-* 00:30:00 Asia/Tokyo"
+write_units audit "Start the nightly accessibility audit and scroll test" "*-*-* 02:45:00 Asia/Tokyo"
 install -m 0755 "$here/../heartbeat/himawari-outage-push.py" "$push_script_path"
 cat > "$push_service_path" <<UNIT
 [Unit]
