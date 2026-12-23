@@ -26,6 +26,7 @@ import {
   TOOL_REVIEW_SCHEDULE,
 } from "@himawari-agent/prompt-catalog";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
+import type { ProductionOwed } from "./production-owed.js";
 import { localTime } from "./production-subthreads.js";
 
 export const REVIEW_EVENT_KIND = "review";
@@ -106,6 +107,7 @@ export interface ProductionReviewsOptions {
   readonly timeZone: OwnerTimeZoneReader;
   readonly mainThread: { readonly read: () => Promise<string | undefined> };
   readonly rules?: () => Promise<readonly string[]>;
+  readonly owed?: Pick<ProductionOwed, "review">;
   readonly intervalMs?: number;
   readonly onFailure?: (error: unknown) => void;
 }
@@ -207,6 +209,7 @@ export class ProductionReviews {
       const basis = await this.#basis(review);
       if (basis === undefined) continue;
       const about = review.aboutRef ? await this.#text(review.aboutRef) : undefined;
+      const owed = await this.#options.owed?.review();
       const result = await inbox.submit({
         sourceKind: REVIEW_EVENT_KIND,
         sourceRef: review.id,
@@ -215,11 +218,13 @@ export class ProductionReviews {
           due: localTime(review.dueAt, this.#options.timeZone.current()),
           basis,
           about,
+          owed: owed?.text ?? "",
         }),
         externalContent: false,
         threadId: null,
       });
       if (!result.accepted) continue;
+      await owed?.reviewed();
       await this.#options.store.change({ ...this.#scope, id: review.id, to: "fired", now });
       submitted += 1;
     }
@@ -230,6 +235,7 @@ export class ProductionReviews {
     readonly due: string;
     readonly basis: string;
     readonly about: string | undefined;
+    readonly owed: string;
   }): Promise<string> {
     const rules = (await this.#options.rules?.()) ?? [];
     return renderPrompt(REVIEW_DUE_EVENT, {
@@ -239,6 +245,7 @@ export class ProductionReviews {
         input.about === undefined
           ? REVIEW_FOCUS_WHOLE.text
           : renderPrompt(REVIEW_FOCUS_ABOUT, { about: input.about }),
+      owed: input.owed,
       rules:
         rules.length === 0
           ? ""

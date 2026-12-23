@@ -75,6 +75,8 @@ import {
   TOOL_RESULT_MEMORY_WRITE_REJECTED,
   TOOL_RESULT_MEMORY_WRITE_UNAVAILABLE,
   TOOL_RESULT_OFFER_OPTIONS_REJECTED,
+  TOOL_RESULT_OWED_NOT_OFFERED,
+  TOOL_RESULT_OWED_REJECTED,
   TOOL_RESULT_RECALL_INPUT_INVALID,
   TOOL_RESULT_RECALL_UNAVAILABLE,
   TOOL_RESULT_RECORD_PROPOSAL_OUTCOME_REJECTED,
@@ -188,6 +190,7 @@ import {
   missedRecordDescriptor,
   type ProductionMissedRecords,
 } from "./production-missed-records.js";
+import { OwedInputError, owedToolDescriptors, type ProductionOwed } from "./production-owed.js";
 import {
   OwnerRuleError,
   ownerRuleToolDescriptors,
@@ -302,6 +305,7 @@ const BUILTIN_PREFLIGHT: Readonly<
   "owner-memory-write": { prefix: "memory-write", reasonCode: "MEMORY_WRITE_OWNER_SCOPE" },
   "owner-message": { prefix: "tell-owner", reasonCode: "TELL_OWNER_OWNER_SCOPE" },
   "owner-review": { prefix: "review", reasonCode: "REVIEW_OWNER_SCOPE" },
+  "owner-owed": { prefix: "owed", reasonCode: "OWED_OWNER_SCOPE" },
   "owner-mail": { prefix: "mail-read", reasonCode: "MAIL_READ_OWNER_SCOPE" },
   "owner-options": { prefix: "offer-options", reasonCode: "OFFER_OPTIONS_OWNER_SCOPE" },
   "owner-subthread": { prefix: "subthread", reasonCode: "SUBTHREAD_OWNER_SCOPE" },
@@ -731,6 +735,7 @@ export interface ProductionRuntimeToolsOptions {
     readonly schedule: Pick<ProductionReviews, "run">;
     readonly missed: Pick<ProductionMissedRecords, "run">;
   };
+  readonly owed?: Pick<ProductionOwed, "run">;
   readonly subthreads?: Pick<
     ProductionSubthreads,
     "run" | "conversation" | "canOpenSubthreads" | "opensProjects"
@@ -860,6 +865,17 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   ): Promise<readonly RuntimeToolDescriptor[]> {
     await this.#options.assertRunActive(runId);
     if (new Set(refs).size !== refs.length) reject();
+    return this.#describe(runId, refs);
+  }
+
+  mainConversationTools(): Promise<readonly RuntimeToolDescriptor[]> {
+    return this.#describe(null, []);
+  }
+
+  async #describe(
+    runId: RuntimeRequest["runId"] | null,
+    refs: readonly string[],
+  ): Promise<readonly RuntimeToolDescriptor[]> {
     const descriptors: RuntimeToolDescriptor[] =
       this.#options.fileReadEnabled === false
         ? []
@@ -929,8 +945,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         },
       });
     const tasks: string[] = [];
-    for (const ref of refs) {
-      const handle = await this.#handle(runId, ref);
+    for (const ref of runId === null ? [] : refs) {
+      const handle = await this.#handle(runId as RuntimeRequest["runId"], ref);
       if (this.#options.taskHandle && (await this.#options.taskHandle(handle))) tasks.push(ref);
       descriptors.push({
         capabilityRef: handle.capabilityRef,
@@ -985,10 +1001,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.reminders) descriptors.push(...reminderToolDescriptors());
     if (this.#options.memoryWrite)
       descriptors.push(...memoryWriteToolDescriptors(this.#options.memoryWrite.limits));
-    const conversation = this.#options.subthreads
-      ? await this.#options.subthreads.conversation(runId)
-      : undefined;
-    const kind = conversation?.kind;
+    const conversation =
+      runId !== null && this.#options.subthreads
+        ? await this.#options.subthreads.conversation(runId)
+        : undefined;
+    const kind = runId === null ? "main" : conversation?.kind;
     if (this.#options.tellOwner && kind !== "subthread") descriptors.push(tellOwnerDescriptor());
     if (this.#options.mailRead) descriptors.push(mailReadDescriptor());
     if (this.#options.mailSend) descriptors.push(mailSendDescriptor());
@@ -998,6 +1015,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       descriptors.push(...mainSubthreadDescriptors(this.#options.subthreads.opensProjects));
     if (this.#options.reviews && kind === "main")
       descriptors.push(reviewScheduleDescriptor(), missedRecordDescriptor());
+    if (this.#options.owed && kind === "main") descriptors.push(...owedToolDescriptors());
     if (this.#options.skillWriter && kind !== "subthread") descriptors.push(skillWriteDescriptor());
     if (this.#options.subthreads && kind === "subthread") {
       descriptors.push(...subthreadSideDescriptors());
@@ -1013,8 +1031,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.browser) descriptors.push(...browserToolDescriptors());
     if (this.#options.settings) descriptors.push(...settingsToolDescriptors());
     if (this.#options.skills) descriptors.push(...skillToolDescriptors());
-    this.#exposed.set(runId, new Set(refs));
-    const readOnly = (await this.#options.readOnlyRun?.(runId)) === true;
+    if (runId !== null) this.#exposed.set(runId, new Set(refs));
+    const readOnly = runId !== null && (await this.#options.readOnlyRun?.(runId)) === true;
     const offered = this.#registry.offer(descriptors, { readOnly });
     const conversations = [
       ...(this.#options.conversations ? conversationToolDescriptors() : []),
@@ -1155,6 +1173,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return (invocation, gate) => this.#tellOwner(invocation, gate);
     if (row.targetType === "owner-review" && this.#options.reviews)
       return (invocation, gate) => this.#review(invocation, gate);
+    if (row.targetType === "owner-owed" && this.#options.owed)
+      return (invocation, gate) => this.#owed(invocation, gate);
     if (row.targetType === "owner-mail" && this.#options.mailRead)
       return (invocation, gate) => this.#mailRead(invocation, gate);
     if (row.targetType === "owner-mail-send" && this.#options.mailSend)
@@ -1684,7 +1704,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       tellOwner ? async (call) => ({ value: await tellOwner.run(call) }) : undefined,
       (error) => ({
         errorCode: error instanceof TellOwnerInputError ? error.code : "TELL_OWNER_UNAVAILABLE",
-        note: TOOL_RESULT_TELL_OWNER_REJECTED.text,
+        note:
+          error instanceof TellOwnerInputError && error.code === "TELL_OWNER_OWED_NOT_OFFERED"
+            ? TOOL_RESULT_OWED_NOT_OFFERED.text
+            : TOOL_RESULT_TELL_OWNER_REJECTED.text,
       }),
     );
   }
@@ -1709,6 +1732,22 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
             ? error.code
             : "REVIEW_UNAVAILABLE",
         note: TOOL_RESULT_REVIEW_REJECTED.text,
+      }),
+    );
+  }
+  async #owed(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const owed = this.#options.owed;
+    return this.#ownerScoped(
+      invocation,
+      "owed",
+      gate,
+      owed ? (call) => owed.run(call) : undefined,
+      (error) => ({
+        errorCode: error instanceof OwedInputError ? error.code : "OWED_UNAVAILABLE",
+        note: TOOL_RESULT_OWED_REJECTED.text,
       }),
     );
   }
@@ -1807,7 +1846,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       messageOptions ? async (call) => ({ value: await messageOptions.offer(call) }) : undefined,
       (error) => ({
         errorCode:
-          error instanceof OfferOptionsInputError || error instanceof ProposalInputError
+          error instanceof OfferOptionsInputError ||
+          error instanceof ProposalInputError ||
+          error instanceof OwedInputError
             ? error.code
             : "OFFER_OPTIONS_UNAVAILABLE",
         note: TOOL_RESULT_OFFER_OPTIONS_REJECTED.text,
@@ -1844,6 +1885,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "perception"
       | "tell"
       | "review"
+      | "owed"
       | "mail"
       | "options"
       | "subthread"
@@ -1892,6 +1934,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "perception"
       | "tell"
       | "review"
+      | "owed"
       | "mail"
       | "options"
       | "subthread"

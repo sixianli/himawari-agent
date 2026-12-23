@@ -16,6 +16,7 @@ import {
   MEMORY_SAVE_CAPABILITY_REF,
   MEMORY_UPDATE_CAPABILITY_REF,
 } from "./production-memory-write.js";
+import { OWED_RECORD_CAPABILITY_REF, OWED_UPDATE_CAPABILITY_REF } from "./production-owed.js";
 import {
   RULE_SET_CAPABILITY_REF,
   RULE_UNDO_CAPABILITY_REF,
@@ -212,6 +213,8 @@ export const ONE_TAP_UNDO_CAPABILITY_REFS: ReadonlySet<string> = new Set([
   SETTINGS_CHANGE_CAPABILITY_REF,
   SETTINGS_UNDO_CAPABILITY_REF,
   FILE_CHANGE_CAPABILITY_REF,
+  OWED_RECORD_CAPABILITY_REF,
+  OWED_UPDATE_CAPABILITY_REF,
   SKILL_WRITE_CAPABILITY_REF,
 ]);
 
@@ -347,6 +350,22 @@ export const ACTION_UNDO_WORDING: ReadonlyMap<string, ActionUndoWording> = new M
     ),
   ],
   [
+    OWED_RECORD_CAPABILITY_REF,
+    wording(
+      { zh: "不记这件欠着的事", en: "Don't keep this as owed", ja: "この件を記録しない" },
+      {
+        zh: "已不再记着这件事",
+        en: "No longer kept as owed",
+        ja: "この件の記録をやめました",
+      },
+      true,
+    ),
+  ],
+  [
+    OWED_UPDATE_CAPABILITY_REF,
+    wording({ zh: "改回原来的样子", en: "Change it back", ja: "元に戻す" }, CHANGED_BACK),
+  ],
+  [
     FILE_CHANGE_CAPABILITY_REF,
     wording(
       { zh: "把文件改回去", en: "Restore the file", ja: "ファイルを元に戻す" },
@@ -420,12 +439,18 @@ export function actionUndoHandlers(options: {
   readonly files?: {
     planUndo(entry: ActionLedgerEntry): Promise<ActionUndoPlan>;
   };
+  readonly owed?: {
+    planUndo(runId: string, toolCallId: string): Promise<ActionUndoPlan>;
+  };
 }): ReadonlyMap<string, ActionUndoHandler> {
   const handlers = new Map<string, ActionUndoHandler>();
-  const { memory, reminders, rules, tasks, devices, settings, files, skills } = options;
+  const { memory, reminders, rules, tasks, devices, settings, files, owed, skills } = options;
   if (skills)
     handlers.set(SKILL_WRITE_CAPABILITY_REF, async ({ output }) => skills.planUndo(await output()));
   if (files) handlers.set(FILE_CHANGE_CAPABILITY_REF, async ({ entry }) => files.planUndo(entry));
+  if (owed)
+    for (const ref of [OWED_RECORD_CAPABILITY_REF, OWED_UPDATE_CAPABILITY_REF])
+      handlers.set(ref, async ({ entry }) => owed.planUndo(entry.runId, entry.toolCallId));
   if (memory) {
     handlers.set(MEMORY_SAVE_CAPABILITY_REF, async ({ entry }) =>
       memory.planUndoSave(`${entry.runId}:${entry.toolCallId}`),

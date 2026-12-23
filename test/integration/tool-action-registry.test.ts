@@ -42,9 +42,9 @@ import { ProductionApprovalBoard } from "../../apps/agent-service/src/production
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.js";
 import {
   browserHandOverRow,
-  publicBrowserRow,
   PRODUCTION_TOOL_ACTION_ROWS,
   productionToolActionRegistry,
+  publicBrowserRow,
 } from "../../apps/agent-service/src/production-tool-actions.js";
 import type { CodingNetworkFacts } from "../../apps/agent-service/src/workspace-auto-authorization.js";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.js";
@@ -2335,6 +2335,7 @@ it("[ADR-0322] every one-tap undo in the registry has an undo handler, and a row
     devices: {} as never,
     settings: {} as never,
     files: {} as never,
+    owed: {} as never,
     skills: {} as never,
   });
   expect(new Set(handlers.keys())).toEqual(ONE_TAP_UNDO_CAPABILITY_REFS);

@@ -252,6 +252,16 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Noting something she should have said sooner",
     ja: "早く言うべきだったことを記録",
   }),
+  owed_record: entry("list-check", {
+    "zh-CN": "记下一件欠着的事",
+    en: "Noting something it still owes you",
+    ja: "できなかったことを記録",
+  }),
+  owed_update: entry("list-check", {
+    "zh-CN": "更新欠着的事",
+    en: "Updating something it still owes you",
+    ja: "できなかったことを更新",
+  }),
   scheduled_task_create: entry("calendar", {
     "zh-CN": "定一个跟进任务",
     en: "Scheduling a follow-up",

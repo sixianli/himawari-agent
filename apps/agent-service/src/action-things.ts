@@ -1,4 +1,4 @@
-import type { ActionLedgerEntry } from "@himawari-agent/application";
+import type { ActionLedgerEntry, OwedStatus } from "@himawari-agent/application";
 import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
 import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
 import { FILE_CHANGE_CAPABILITY_REF } from "./production-file-changes.js";
@@ -9,6 +9,11 @@ import {
   MEMORY_SAVE_CAPABILITY_REF,
   MEMORY_UPDATE_CAPABILITY_REF,
 } from "./production-memory-write.js";
+import {
+  OWED_RECORD_CAPABILITY_REF,
+  OWED_UPDATE_CAPABILITY_REF,
+  type OwedState,
+} from "./production-owed.js";
 import {
   RULE_SET_CAPABILITY_REF,
   RULE_UNDO_CAPABILITY_REF,
@@ -90,6 +95,18 @@ export const ACTION_THING_NAMES: ReadonlyMap<string, Wording> = new Map([
     SETTINGS_UNDO_CAPABILITY_REF,
     { zh: "改回的设置", en: "Restored setting", ja: "元に戻した設定" },
   ],
+  [
+    OWED_RECORD_CAPABILITY_REF,
+    { zh: "欠着的事", en: "Still owed to you", ja: "まだできていないこと" },
+  ],
+  [
+    OWED_UPDATE_CAPABILITY_REF,
+    {
+      zh: "改了的欠着的事",
+      en: "Changed owed item",
+      ja: "変更した「まだできていないこと」",
+    },
+  ],
   [MAIL_SEND_CAPABILITY_REF, { zh: "发出的邮件", en: "Sent email", ja: "送信したメール" }],
   [BROWSER_CAPABILITY_REF, { zh: "网页操作", en: "Web action", ja: "Web 操作" }],
   [SKILL_WRITE_CAPABILITY_REF, { zh: "技能", en: "Skill", ja: "スキル" }],
@@ -122,7 +139,19 @@ const FACT = {
   switchedOff: { zh: "已停用", en: "Turned off", ja: "オフ" },
   on: { zh: "开", en: "On", ja: "オン" },
   off: { zh: "关", en: "Off", ja: "オフ" },
+  missing: { zh: "差", en: "Missing", ja: "足りないもの" },
+  progress: { zh: "做到哪了", en: "Got as far as", ja: "進み具合" },
+  why: { zh: "为什么", en: "Why", ja: "理由" },
 } as const satisfies Record<string, Wording>;
+
+const OWED_STATUS: Readonly<Record<OwedStatus, Wording>> = {
+  owed: { zh: "欠着", en: "Still owed", ja: "まだできていません" },
+  asked: { zh: "能办了", en: "Ready", ja: "できるようになりました" },
+  doing: { zh: "在办", en: "In progress", ja: "対応中" },
+  done: { zh: "办成了", en: "Done", ja: "できました" },
+  dropped: { zh: "不要了", en: "Dropped", ja: "不要" },
+  outdated: { zh: "过时了", en: "Out of date", ja: "時期を過ぎました" },
+};
 
 function field(output: unknown, name: string): unknown {
   return output !== null && typeof output === "object" && !Array.isArray(output)
@@ -242,9 +271,18 @@ export function actionThingReaders(options: {
       | undefined
     >;
   };
+  readonly owed?: {
+    describeAction(input: { readonly runId: string; readonly toolCallId: string }): Promise<
+      | {
+          readonly now: OwedState;
+          readonly before: OwedState | null;
+        }
+      | undefined
+    >;
+  };
 }): ReadonlyMap<string, ActionThingReader> {
   const readers = new Map<string, ActionThingReader>();
-  const { memory, reminders, rules, tasks, settings, skills } = options;
+  const { memory, reminders, rules, tasks, settings, skills, owed } = options;
   if (memory) {
     const remembered =
       (action: MemoryWriteAction): ActionThingReader =>
@@ -359,6 +397,37 @@ export function actionThingReaders(options: {
     readers.set(CONDITION_CREATE, condition("create"));
     readers.set(CONDITION_UPDATE, condition("update"));
     readers.set(CONDITION_CANCEL, condition("cancel"));
+  }
+  if (owed) {
+    const thing: ActionThingReader = async (entry) => {
+      const found = await owed.describeAction({
+        runId: entry.runId,
+        toolCallId: entry.toolCallId,
+      });
+      if (!found) return undefined;
+      const { now, before } = found;
+      const facts: ActionFact[] = [];
+      if (before && before.status !== now.status)
+        facts.push(
+          { label: FACT.before, value: OWED_STATUS[before.status], at: null },
+          { label: FACT.after, value: OWED_STATUS[now.status], at: null },
+        );
+      if (now.note !== null && now.note !== before?.note)
+        facts.push({ label: FACT.why, value: same(now.note), at: null });
+      facts.push(
+        { label: FACT.missing, value: same(now.missing), at: null },
+        { label: FACT.progress, value: same(now.progress), at: null },
+      );
+      return {
+        text: same(now.what),
+        before: before && before.what !== now.what ? same(before.what) : null,
+        facts,
+        live: null,
+        open: null,
+      };
+    };
+    readers.set(OWED_RECORD_CAPABILITY_REF, thing);
+    readers.set(OWED_UPDATE_CAPABILITY_REF, thing);
   }
   if (settings) {
     const setting: ActionThingReader = async (entry) => {
