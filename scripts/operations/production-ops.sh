@@ -61,7 +61,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == browser-errands || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, browser-errands, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == browser-errands || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, browser-errands, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -337,7 +337,7 @@ if [[ "$action" == testflight-daily-install ]]; then
   trap 'rm -rf "$daily"' EXIT
   git -C "$mirror" archive main scripts/operations/testflight-daily scripts/operations/heartbeat "scripts/delivery-mode/instances/$instance.json" 2> /dev/null | tar -x -C "$daily" 2> /dev/null || refuse TESTFLIGHT_DAILY_SCRIPT_MISSING "main in $mirror has no scripts/operations/testflight-daily or instance $instance" 70
   TESTFLIGHT_DAILY_SYSTEMCTL="$systemctl_bin" bash "$daily/scripts/operations/testflight-daily/install-testflight-daily.sh" install --instance "$daily/scripts/delivery-mode/instances/$instance.json" > /dev/null || refuse TESTFLIGHT_DAILY_INSTALL_FAILED "the GitHub token read from standard input was refused or the units could not be installed; see the TESTFLIGHT_DAILY_ line above" 70
-  echo "OPS_TESTFLIGHT_DAILY_INSTALLED trigger=$("$systemctl_bin" is-active himawari-testflight-daily-trigger.timer 2>&1) verify=$("$systemctl_bin" is-active himawari-testflight-daily-verify.timer 2>&1) push=$("$systemctl_bin" is-active himawari-testflight-push.path 2>&1)"
+  echo "OPS_TESTFLIGHT_DAILY_INSTALLED trigger=$("$systemctl_bin" is-active himawari-testflight-daily-trigger.timer 2>&1) verify=$("$systemctl_bin" is-active himawari-testflight-daily-verify.timer 2>&1) nightly=$("$systemctl_bin" is-active himawari-testflight-daily-nightly.timer 2>&1) push=$("$systemctl_bin" is-active himawari-testflight-push.path 2>&1)"
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
@@ -353,7 +353,7 @@ fi
 if [[ "$action" == testflight-daily-status ]]; then
   "$systemctl_bin" list-timers 'himawari-testflight-daily-*.timer' --no-pager 2>&1 | sed 's/^/OPS_TESTFLIGHT_DAILY_TIMER /'
   echo "OPS_TESTFLIGHT_DAILY_PUSH $("$systemctl_bin" is-active himawari-testflight-push.path 2>&1)"
-  for name in trigger verify; do
+  for name in trigger verify nightly; do
     "$journalctl_bin" -u "himawari-testflight-daily-$name.service" -n 5 --no-pager -o cat 2>&1 | grep -oE 'TESTFLIGHT_DAILY_[A-Z0-9_]+' | sed "s/^/OPS_TESTFLIGHT_DAILY_LOG $name /" || true
   done
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -2230,14 +2230,14 @@ for (const run of runs) {
   console.log(`OPS_TIMELINE_SUBTHREADS ${JSON.stringify(shape(start, all("SELECT status, created_at FROM subthreads WHERE created_at >= ? AND created_at <= ? ORDER BY created_at", run.created_at, run.updated_at)))}`);
 }
 const phases = all(
-  "SELECT r.id, r.status, r.created_at, r.updated_at, f.first_text_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'memory.query') AS query_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'context.formed') AS formed_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.model_started') AS model_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.provider_observation') AS request_at, (SELECT occurred_at FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.provider_observation' ORDER BY sequence LIMIT 1 OFFSET 1) AS response_at, (SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id) AS tools, (SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id AND t.occurred_at <= coalesce(f.first_text_at, r.updated_at)) AS tools_before_text, (SELECT count(*) FROM model_usage_observations u WHERE u.run_id = r.id AND u.purpose = 'chat' AND u.occurred_at <= coalesce(f.first_text_at, r.updated_at)) AS calls_before_text, (SELECT json_array(u.input_tokens, u.cache_read_tokens, u.output_tokens) FROM model_usage_observations u WHERE u.run_id = r.id AND u.purpose = 'chat' ORDER BY u.occurred_at LIMIT 1) AS first_call, (SELECT json_group_array(json_array(i.source, CAST(round((julianday(i.started_at) - julianday(r.created_at)) * 86400000) AS INTEGER), CAST(round((julianday(i.settled_at) - julianday(i.started_at)) * 86400000) AS INTEGER))) FROM model_invocation_identities i WHERE i.run_id = r.id AND i.started_at <= coalesce((SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.model_started'), r.updated_at)) AS before_model FROM runs r LEFT JOIN run_first_text_observations f ON f.run_id = r.id WHERE r.created_at > ? ORDER BY r.created_at",
+  "SELECT r.id, r.status, r.created_at, r.updated_at, f.first_text_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'memory.query') AS query_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'context.formed') AS formed_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.model_started') AS model_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.provider_observation') AS request_at, (SELECT occurred_at FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.provider_observation' ORDER BY sequence LIMIT 1 OFFSET 1) AS response_at, (SELECT occurred_at FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.provider_observation' AND t.sequence > (SELECT max(sequence) FROM trace_events w WHERE w.run_id = r.id AND w.event_type = 'runtime.tool_result') ORDER BY sequence LIMIT 1 OFFSET 1) AS answer_at, (SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id) AS tools, (SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id AND t.occurred_at <= coalesce(f.first_text_at, r.updated_at)) AS tools_before_text, (SELECT count(*) FROM model_usage_observations u WHERE u.run_id = r.id AND u.purpose = 'chat' AND u.occurred_at <= coalesce(f.first_text_at, r.updated_at)) AS calls_before_text, (SELECT json_array(u.input_tokens, u.cache_read_tokens, u.output_tokens) FROM model_usage_observations u WHERE u.run_id = r.id AND u.purpose = 'chat' ORDER BY u.occurred_at LIMIT 1) AS first_call, (SELECT json_group_array(json_array(i.source, CAST(round((julianday(i.started_at) - julianday(r.created_at)) * 86400000) AS INTEGER), CAST(round((julianday(i.settled_at) - julianday(i.started_at)) * 86400000) AS INTEGER))) FROM model_invocation_identities i WHERE i.run_id = r.id AND i.started_at <= coalesce((SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.model_started'), r.updated_at)) AS before_model FROM runs r LEFT JOIN run_first_text_observations f ON f.run_id = r.id WHERE r.created_at > ? ORDER BY r.created_at",
   new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString(),
 );
 if (!Array.isArray(phases)) console.log(`OPS_TIMELINE_PHASE ${JSON.stringify(phases)}`);
 else
   for (const run of phases) {
     const start = Date.parse(run.created_at);
-    console.log(`OPS_TIMELINE_PHASE ${JSON.stringify({ id: run.id.slice(0, 22), status: run.status, created_at: run.created_at, query_ms: offset(start, run.query_at), formed_ms: offset(start, run.formed_at), model_ms: offset(start, run.model_at), request_ms: offset(start, run.request_at), response_ms: offset(start, run.response_at), first_text_ms: offset(start, run.first_text_at), total_ms: offset(start, run.updated_at), tools: run.tools, tools_before_text: run.tools_before_text, calls_before_text: run.calls_before_text, first_call: run.first_call ? JSON.parse(run.first_call) : null, before_model: run.before_model ? JSON.parse(run.before_model) : [] })}`);
+    console.log(`OPS_TIMELINE_PHASE ${JSON.stringify({ id: run.id.slice(0, 22), status: run.status, created_at: run.created_at, query_ms: offset(start, run.query_at), formed_ms: offset(start, run.formed_at), model_ms: offset(start, run.model_at), request_ms: offset(start, run.request_at), response_ms: offset(start, run.response_at), first_text_ms: offset(start, run.first_text_at), answer_ms: offset(start, run.answer_at), total_ms: offset(start, run.updated_at), tools: run.tools, tools_before_text: run.tools_before_text, calls_before_text: run.calls_before_text, first_call: run.first_call ? JSON.parse(run.first_call) : null, before_model: run.before_model ? JSON.parse(run.before_model) : [] })}`);
   }
 const instants = (start, value, prefix = "", found = {}) => {
   if (typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/u.test(value) && /(At|_at)$/u.test(prefix)) found[prefix] = Date.parse(value) - start;
@@ -2676,6 +2676,69 @@ for (const table of ["command_results", "governance_mutation_receipts", "thread_
 console.log(`OPS_SANDBOX_COPY_COMMANDS ${JSON.stringify(commands)}`);
 JS
   ) 2>&1 | cut -c1-12000
+}
+
+model_wait_report() {
+  local host="${HIMAWARI_OPS_MODEL_HOST:-https://api.anthropic.com}" attempt timing magpie_user magpie_home routing
+  timing='dns=%{time_namelookup} connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} code=%{http_code} edge=%{remote_ip}'
+  for attempt in 1 2 3 4 5; do
+    echo "OPS_MODEL_NETWORK new_connection $attempt $("$curl_bin" -sS -m 20 -o /dev/null -X POST -H 'content-type: application/json' -H 'anthropic-version: 2023-06-01' --data-binary '{}' -w "$timing" "$host/v1/messages" 2>&1 | tr '\n' ' ' | cut -c1-300)"
+  done
+  "$curl_bin" -sS -m 40 -o /dev/null -X POST -H 'content-type: application/json' -H 'anthropic-version: 2023-06-01' --data-binary '{}' -w "OPS_MODEL_NETWORK same_connection $timing new=%{num_connects}\n" \
+    "$host/v1/messages" -o /dev/null "$host/v1/messages" -o /dev/null "$host/v1/messages" -o /dev/null "$host/v1/messages" -o /dev/null "$host/v1/messages" -o /dev/null "$host/v1/messages" 2>&1 | cut -c1-300
+  routing="${HIMAWARI_OPS_MAGPIE_ROUTING:-}"
+  if [[ -z "$routing" ]]; then
+    magpie_user="$("$systemctl_bin" show magpie.service --no-pager -p User 2>/dev/null | sed -n 's/^User=//p' | head -1)"
+    magpie_home="$(getent passwd "${magpie_user:-root}" | cut -d: -f6)"
+    routing="$magpie_home/.config/magpie/routing"
+  fi
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_MODEL_WAIT unavailable node=$node_bin database=$database"
+    return
+  fi
+  (cd /tmp && "$node_bin" --no-warnings - "$database" "$routing" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const { existsSync, readdirSync, readFileSync } = require("node:fs");
+const [file, routing] = process.argv.slice(2);
+const word = (value) => (typeof value === "string" && /^[A-Za-z0-9_.:/-]{1,80}$/u.test(value) ? value : null);
+const number = (value) => (typeof value === "number" && Number.isFinite(value) ? Math.round(value * 10) / 10 : null);
+const numbers = (value) =>
+  Object.fromEntries(
+    Object.entries(value && typeof value === "object" ? value : {})
+      .filter(([key, item]) => /^[A-Za-z]{1,20}$/u.test(key) && (typeof item === "number" || typeof item === "boolean"))
+      .map(([key, item]) => [key, typeof item === "boolean" ? item : number(item)]),
+  );
+const days = existsSync(routing) ? readdirSync(routing).filter((name) => /^\d{4}-\d{2}-\d{2}\.jsonl$/u.test(name)).sort().slice(-9) : [];
+console.log(`OPS_MODEL_ROUTING_DAYS ${days.map((name) => name.slice(0, 10)).join(",") || "none"}`);
+for (const day of days)
+  for (const line of readFileSync(`${routing}/${day}`, "utf8").split("\n")) {
+    if (line.trim() === "") continue;
+    let entry;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      console.log("OPS_MODEL_ROUTING unreadable");
+      continue;
+    }
+    const last = Array.isArray(entry.tries) ? entry.tries.at(-1) : undefined;
+    const time = typeof entry.time === "string" && !Number.isNaN(Date.parse(entry.time)) ? new Date(entry.time).toISOString() : null;
+    console.log(
+      `OPS_MODEL_ROUTING ${JSON.stringify({ time, model: word(entry.model), effort: word(entry.effort), status: number(entry.status), tries: Array.isArray(entry.tries) ? entry.tries.length : 0, ttft: number(entry.ttft), firstText: number(entry.firstText), ms: number(entry.ms), prompt: number(entry.prompt?.tokens), out: number(entry.out), bytes: number(entry.bytes), net: numbers(last?.net) })}`,
+    );
+  }
+const database = new DatabaseSync(file, { readOnly: true });
+const since = new Date(Date.now() - 10 * 86400000).toISOString();
+const grouped = new Map();
+for (const row of database.prepare("SELECT substr(occurred_at, 1, 10) AS day, tool, duration_ms AS ms FROM tool_call_observations WHERE occurred_at > ? AND duration_ms IS NOT NULL ORDER BY occurred_at").iterate(since)) {
+  const key = `${row.day} ${word(row.tool) ?? "other"}`;
+  grouped.set(key, [...(grouped.get(key) ?? []), Number(row.ms)]);
+}
+for (const [key, times] of grouped) {
+  times.sort((left, right) => left - right);
+  console.log(`OPS_TOOL_TIME ${key} n=${times.length} median=${times[Math.floor((times.length - 1) / 2)]} max=${times.at(-1)}`);
+}
+JS
+  ) 2>&1 | cut -c1-600
 }
 
 db_size_report() {
@@ -3245,6 +3308,12 @@ const now = new Date().toISOString();
 const moved = database.prepare("UPDATE inbox_events SET status = '"'"'queued'"'"', failures = 0, not_before = NULL, outcome = NULL, reason_code = NULL, run_id = NULL, updated_at = ? WHERE status = '"'"'failed'"'"' AND summary_ref IS NOT NULL").run(now).changes;
 console.log(`OPS_INBOX_REQUEUED ${moved}`);
 ' "$database" 2>&1 | cut -c1-8000
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == model-wait ]]; then
+  model_wait_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
