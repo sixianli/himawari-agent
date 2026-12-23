@@ -906,7 +906,7 @@ export function validateRequest(request) {
       throw new BrowserError("BROWSER_INPUT_INVALID", name);
   if (
     action === "sign_out" &&
-    !HOST_PATTERN.test(String(request.host)) &&
+    !(typeof request.host === "string" && HOST_PATTERN.test(request.host)) &&
     !(profile === "public" && request.host === undefined && request.everything === true)
   )
     throw new BrowserError("BROWSER_INPUT_INVALID", "host");

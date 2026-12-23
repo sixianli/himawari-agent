@@ -52,7 +52,18 @@ export interface UserComputerLiveOpening {
   readonly url: string;
   readonly run: string;
   readonly task: string;
-  readonly place: { readonly locale: string; readonly timeZone: string };
+  readonly place: {
+    readonly locale: string;
+    readonly timeZone: string;
+    readonly screen?:
+      | {
+          readonly width: number;
+          readonly height: number;
+          readonly scale: number;
+          readonly mobile: boolean;
+        }
+      | undefined;
+  };
   readonly timeoutMs: number;
   readonly navigationTimeoutMs: number;
   readonly actionTimeoutMs: number;

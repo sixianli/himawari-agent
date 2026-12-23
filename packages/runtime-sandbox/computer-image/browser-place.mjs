@@ -169,6 +169,7 @@ export class BrowserPlace {
 
   #left() {
     this.#context = null;
+    this.#shapes = null;
     this.#key = null;
     for (const tabs of [...this.#tabs]) tabs.lose();
   }
