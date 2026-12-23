@@ -1664,18 +1664,26 @@ export class ProductionBrowserTools {
     return this.#answered(response);
   }
 
+  #macWaitMs(deadlineAt: string): number {
+    const { now, responseReserveMs, actionTimeoutMs, navigationTimeoutMs } = this.#options;
+    const untilDeadline = Math.max(1, Date.parse(deadlineAt) - now());
+    return Math.min(untilDeadline, navigationTimeoutMs + actionTimeoutMs + responseReserveMs);
+  }
+
   async #execMac(request: Record<string, unknown>, deadlineAt: string): Promise<ProgramResponse> {
     const bridge = this.#options.macChrome;
     if (!bridge) return this.#leaveMac();
+    const waitMs = this.#macWaitMs(deadlineAt);
     let response: Readonly<Record<string, unknown>>;
     try {
-      response = await bridge.exec(
-        request,
-        Math.max(1, Date.parse(deadlineAt) - this.#options.now()),
-      );
+      response = await bridge.exec(request, waitMs);
     } catch (error) {
       if (error instanceof MacChromeError && error.code === "BROWSER_MAC_CHROME_TIMEOUT")
-        throw new BrowserToolError(error.code, TOOL_RESULT_BROWSER_UNAVAILABLE.text);
+        throw new BrowserToolError(
+          error.code,
+          TOOL_RESULT_BROWSER_UNAVAILABLE.text,
+          `${siteOf(request["url"])?.host ?? this.#sites.get("owner:") ?? "Chrome"} no response`,
+        );
       return this.#leaveMac();
     }
     if (new TextEncoder().encode(JSON.stringify(response)).length > this.#options.maxOutputBytes)
