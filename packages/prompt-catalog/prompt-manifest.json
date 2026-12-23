@@ -1610,9 +1610,9 @@
     "reason": "ADR 0330 第 6 步：工具说明加上 Mac 上 Chrome 的走法和三条结果提示"
   },
   "tool-result.browser-mail-refused": {
-    "sha256": "e1bbb33c42bac4017e3932dae3c9496b82aeb7f672f3b7cccb51383c28882d54",
+    "sha256": "67d24f984df2bb16d00a36d18de9f3fc5dda8b020f8cf25012421e6154404679",
     "changedIn": "ADR 0382",
-    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
+    "reason": "网站的专用地址被用户关掉或邮箱停用时，不去注册，告诉用户去哪里重新打开"
   },
   "tool-result.browser-no-page": {
     "sha256": "965e09677b87a9d0e89b999f8868c6217ad90121a8edcd5af4aac7cf41ab7662",

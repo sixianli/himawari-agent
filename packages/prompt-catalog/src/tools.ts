@@ -1196,11 +1196,12 @@ export const TOOL_RESULT_BROWSER_SIGN_UP_SENT = fixedPrompt({
 
 export const TOOL_RESULT_BROWSER_MAIL_REFUSED = fixedPrompt({
   id: "tool-result.browser-mail-refused",
-  purpose: "browser 的 mail_code、mail_link：这封信里的验证码或链接不能用在这里",
+  purpose:
+    "browser 的 sign_up、mail_code、mail_link：这个网站的地址收不了信，或者信里的验证码、链接不能用在这里",
   usedBy: [BROWSER_TOOLS_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "没有填，也没有打开，原因见 detail：not_there 是没有这封信，或者信里没有这个编号；another_site 是信不是寄到你在当前这个网站的专用地址；not_registering 是现在没有在注册这个网站；before_registration 是信在这次注册开始以前就到了；address_closed 是这个地址已经关掉；not_https 是链接不是 https。不要绕过，也不要向用户要验证码。",
+  text: "没有填，也没有打开，原因见 detail：not_there 是没有这封信，或者信里没有这个编号；another_site 是信不是寄到你在当前这个网站的专用地址；not_registering 是现在没有在注册这个网站；before_registration 是信在这次注册开始以前就到了；address_closed 是用户在 App 里关掉了这个网站的地址，mailbox_off 是用户停用了你的邮箱，这两种要接着办就告诉用户去 App 的“Himawari 的邮箱”重新打开；not_https 是链接不是 https。不要绕过，也不要向用户要验证码。",
 });
 
 export const TOOL_RESULT_BROWSER_SECRET_ON_PAGE = fixedPrompt({

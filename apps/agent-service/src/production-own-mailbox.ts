@@ -87,6 +87,10 @@ export type OwnMailSiteSecret =
         | "address_closed";
     };
 
+export type OwnMailRegistrationAddress =
+  | { readonly kind: "ready"; readonly address: string }
+  | { readonly kind: "address_closed" | "mailbox_off" };
+
 export interface OwnMailToAnswer {
   readonly conversation: string;
   readonly address: string;
@@ -703,6 +707,26 @@ export class ProductionOwnMailbox implements MailThreadReader {
         return made;
     }
     throw new Error("OWN_MAILBOX_ADDRESS_EXHAUSTED");
+  }
+
+  async addressToRegister(site: string): Promise<OwnMailRegistrationAddress> {
+    if (await this.paused()) return { kind: "mailbox_off" };
+    const { store, scope } = this.#options;
+    const address = await this.addressForSite(site);
+    const kept = await store.readAddress({ ...scope, address });
+    return kept?.closedAt === null ? { kind: "ready", address } : { kind: "address_closed" };
+  }
+
+  async registeredAddresses(): Promise<
+    readonly { readonly site: string; readonly address: string; readonly closed: boolean }[]
+  > {
+    const { store, scope } = this.#options;
+    return (await store.listAddresses(scope)).flatMap(
+      ({ site, address, closedAt, registrationStartedAt }) =>
+        site === null || registrationStartedAt === null
+          ? []
+          : [{ site, address, closed: closedAt !== null }],
+    );
   }
 
   async startRegistration(site: string): Promise<void> {

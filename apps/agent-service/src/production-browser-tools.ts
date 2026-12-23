@@ -1393,7 +1393,9 @@ export class ProductionBrowserTools {
     )
       throw invalid("terms");
     const site = this.#siteOfPage(sites);
-    return { mailbox, fields, site, terms, address: await mailbox.addressForSite(site) };
+    const registering = await mailbox.addressToRegister(site);
+    if (registering.kind !== "ready") throw mailRefused(registering.kind);
+    return { mailbox, fields, site, terms, address: registering.address };
   }
 
   async #fillNewPassword(step: CardStep, signUp: SignUp, purpose: string): Promise<void> {

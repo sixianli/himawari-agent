@@ -657,8 +657,45 @@ describe("Himawari's own mailbox", () => {
         domainExpiresAt: "2027-09-10T04:43:41.000Z",
         ownerMailboxes: [{ address: "andy@gmail.com" }],
         signature: null,
+        accounts: [],
         generatedAt: START,
       });
+    });
+
+    it("[ADR-0382] lists the websites it registered on, and the owner closes and reopens the address of one", async () => {
+      const { mailbox, ask, read } = await page();
+      const shop = await mailbox.addressForSite("shop.example");
+      const other = await mailbox.addressForSite("other.example");
+      await mailbox.startRegistration("shop.example");
+      const account = { site: "shop.example", address: shop, passwordKept: false };
+      expect((await read("mailbox.read"))["accounts"]).toEqual([{ ...account, closed: false }]);
+
+      await ask(envelope("command", "mailbox.address.change", { address: shop, action: "close" }));
+      expect((await read("mailbox.read"))["accounts"]).toEqual([{ ...account, closed: true }]);
+      const mail = letter({ from: "spam@shop.example" });
+      expect(await mailbox.accept({ to: shop, raw: mail })).toEqual({ kind: "closed" });
+      expect(await mailbox.accept({ to: other, raw: mail })).toEqual({ kind: "stored" });
+
+      await ask(envelope("command", "mailbox.address.change", { address: shop, action: "open" }));
+      expect((await read("mailbox.read"))["accounts"]).toEqual([{ ...account, closed: false }]);
+      expect(await mailbox.accept({ to: shop, raw: mail })).toEqual({ kind: "stored" });
+    });
+
+    it("[ADR-0382] REVERSE: the main address, an unknown one and another owner's cannot be closed", async () => {
+      const { mailbox, control, read } = await page();
+      const shop = await mailbox.addressForSite("shop.example");
+      const close = (address: string, as?: string) =>
+        control.execute(
+          envelope("command", "mailbox.address.change", { address, action: "close" }, as),
+        );
+      await expect(close(MAIN)).rejects.toThrow("MAILBOX_ADDRESS_NOT_FOUND");
+      await expect(close("never@mail.example")).rejects.toThrow("MAILBOX_ADDRESS_NOT_FOUND");
+      await expect(close(shop, "owner-else")).rejects.toMatchObject({
+        code: "PORT_NOT_AUTHORITATIVE",
+      });
+      expect((await read("mailbox.read"))["accounts"]).toEqual([]);
+      expect(await mailbox.accept({ to: MAIN, raw: letter({}) })).toEqual({ kind: "stored" });
+      expect(await mailbox.accept({ to: shop, raw: letter({}) })).toEqual({ kind: "stored" });
     });
 
     it("[ADR-0382] the owner changes whose name ends a mail, and takes it back by leaving it empty", async () => {

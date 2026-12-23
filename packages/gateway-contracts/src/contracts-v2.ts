@@ -158,6 +158,7 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "mailbox.mail.snapshot",
   "mailbox.change",
   "mailbox.signature.change",
+  "mailbox.address.change",
   "actions.read",
   "actions.snapshot",
   "actions.change",
@@ -944,6 +945,14 @@ const mailboxSnapshotSchema = object({
         line: codePointString(300),
       }),
     ),
+    accounts: array(
+      object({
+        site: codePointString(253),
+        address: codePointString(320),
+        closed: booleanValue,
+        passwordKept: booleanValue,
+      }),
+    ),
     generatedAt: timestamp,
   }),
 });
@@ -989,6 +998,13 @@ const mailboxChangeCommandSchema = object({
 const mailboxSignatureChangeCommandSchema = object({
   ...commandEnvelope("mailbox.signature.change"),
   payload: object({ onBehalfOf: nullable(codePointString(MAILBOX_NAME_LIMIT)) }),
+});
+const mailboxAddressChangeCommandSchema = object({
+  ...commandEnvelope("mailbox.address.change"),
+  payload: object({
+    address: codePointString(320),
+    action: enumeration(["close", "open"]),
+  }),
 });
 export const ACTION_LIST_LIMIT = 50;
 export const ACTION_ENTRY_STATES = [
@@ -3618,6 +3634,7 @@ const schemasByType = {
   "mailbox.mail.snapshot": mailboxMailSnapshotSchema,
   "mailbox.change": mailboxChangeCommandSchema,
   "mailbox.signature.change": mailboxSignatureChangeCommandSchema,
+  "mailbox.address.change": mailboxAddressChangeCommandSchema,
   "actions.read": actionsQuerySchema,
   "actions.snapshot": actionsSnapshotSchema,
   "actions.change": actionsChangeCommandSchema,

@@ -1734,6 +1734,7 @@ export async function createProductionHttpComposition(
           mailboxControl: new ProductionMailboxControl({
             scope: { ownerId, agentId },
             mailbox: ownMailbox,
+            ...(options.vault ? { vault: options.vault } : {}),
             signature: async () => {
               const { locale } = await repository.ownerPreferences().read({ ownerId, agentId });
               return (await options.ownMailbox?.sending?.signature(locale ?? "zh-CN")) ?? null;

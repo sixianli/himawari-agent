@@ -2,6 +2,7 @@ import {
   ApplicationPortError,
   type ClockPort,
   PORT_ERROR_CODES,
+  type VaultService,
 } from "@himawari-agent/application";
 import type {
   GatewayV2Command,
@@ -23,6 +24,7 @@ export const PRODUCTION_MAILBOX_OPERATIONS = Object.freeze([
   "mailbox.mail.read",
   "mailbox.change",
   "mailbox.signature.change",
+  "mailbox.address.change",
 ] as const);
 
 const FROM_LIMIT = 1000;
@@ -31,7 +33,7 @@ const SUBJECT_LIMIT = 2000;
 const FILE_NAME_LIMIT = 1000;
 
 export interface ProductionMailboxControlOptions {
-  readonly scope: { readonly ownerId: string; readonly agentId: string };
+  readonly scope: Parameters<VaultService["listForModel"]>[0];
   readonly mailbox: Pick<
     ProductionOwnMailbox,
     | "address"
@@ -40,10 +42,13 @@ export interface ProductionMailboxControlOptions {
     | "paused"
     | "setPaused"
     | "setOnBehalfOf"
+    | "registeredAddresses"
+    | "setAddressClosed"
     | "listed"
     | "mail"
   >;
   readonly signature?: () => Promise<OwnMailSignature | null>;
+  readonly vault?: Pick<VaultService, "listForModel" | "newLoginId">;
   readonly expiry: Pick<DomainExpiry, "read">;
   readonly clock: ClockPort;
 }
@@ -82,11 +87,12 @@ export class ProductionMailboxControl {
     const answer = { kind: "snapshot", actor: { actorType: "system", actorId: "agent-service" } };
     const { mailbox, expiry, clock, signature } = this.#options;
     if (query.type === "mailbox.read") {
-      const [paused, owners, domainExpiresAt, signed] = await Promise.all([
+      const [paused, owners, domainExpiresAt, signed, accounts] = await Promise.all([
         mailbox.paused(),
         mailbox.ownerAddresses(),
         expiry.read(),
         signature?.() ?? null,
+        this.#accounts(),
       ]);
       return {
         ...query,
@@ -102,6 +108,7 @@ export class ProductionMailboxControl {
             onBehalfOf: line(signed.onBehalfOf ?? "", MAILBOX_NAME_LIMIT),
             line: signed.line,
           },
+          accounts,
           generatedAt: clock.now(),
         },
       } as GatewayV2Snapshot;
@@ -139,6 +146,22 @@ export class ProductionMailboxControl {
     } as GatewayV2Snapshot;
   }
 
+  async #accounts() {
+    const { scope, mailbox, vault } = this.#options;
+    const [addresses, kept] = await Promise.all([
+      mailbox.registeredAddresses(),
+      vault?.listForModel(scope) ?? [],
+    ]);
+    return addresses.map((account) => ({
+      ...account,
+      passwordKept: kept.some(({ id, sites }) =>
+        sites.some(
+          (origin) => vault?.newLoginId({ ...scope, origin, username: account.address }) === id,
+        ),
+      ),
+    }));
+  }
+
   async execute(command: GatewayV2Command): Promise<{ resultRef: string; replayed: boolean }> {
     const { scope, mailbox, clock } = this.#options;
     if (
@@ -150,6 +173,16 @@ export class ProductionMailboxControl {
     if (command.type === "mailbox.signature.change") {
       await mailbox.setOnBehalfOf(line(command.payload.onBehalfOf ?? "", MAILBOX_NAME_LIMIT));
       return { resultRef: `mailbox:signature:${clock.now()}`, replayed: false };
+    }
+    if (command.type === "mailbox.address.change") {
+      const { address, action } = command.payload;
+      const changed = await mailbox.setAddressClosed(address, action === "close");
+      if (!changed || changed.site === null)
+        throw new ApplicationPortError(
+          PORT_ERROR_CODES.INVALID_OPERATION,
+          "MAILBOX_ADDRESS_NOT_FOUND",
+        );
+      return { resultRef: `mailbox:address:${action}:${clock.now()}`, replayed: false };
     }
     if (command.type !== "mailbox.change") throw new Error("MAILBOX_OPERATION_NOT_INSTALLED");
     await mailbox.setPaused(command.payload.action === "pause");

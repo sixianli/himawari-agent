@@ -8,6 +8,7 @@ import {
 import { NodeVaultCrypto } from "@himawari-agent/platform-node";
 import { createReferenceAdapterSet, VaultTestPhone } from "@himawari-agent/testing";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { ProductionMailboxControl } from "../../apps/agent-service/src/production-mailbox-control.ts";
 import { ProductionOwnMailbox } from "../../apps/agent-service/src/production-own-mailbox.ts";
 import {
   browserTools,
@@ -209,6 +210,18 @@ async function newestMail(): Promise<string> {
   return newest.id;
 }
 
+async function accounts() {
+  const control = new ProductionMailboxControl({
+    scope,
+    mailbox,
+    vault,
+    expiry: { read: async () => null },
+    clock: { now: () => new Date().toISOString() },
+  });
+  const { payload } = await control.query({ type: "mailbox.read", payload: {} } as never);
+  return (payload as { readonly accounts: unknown }).accounts;
+}
+
 const code = async (text: string, more: Record<string, unknown> = {}) =>
   step({
     action: "mail_code",
@@ -273,6 +286,9 @@ describe("[ADR-0382] registering a website account under Himawari's own name", (
       expect(site.confirmed).toEqual([address]);
       expect(await vault.listForModel(scope)).toMatchObject([
         { name: SIGN_UP_SITE_HOST, kind: "login", sites: [SIGN_UP_SITE] },
+      ]);
+      expect(await accounts()).toEqual([
+        { site: SITE, address, closed: false, passwordKept: true },
       ]);
       expect(await pendingCount()).toBe(0);
       expectNothingSecretGiven();
@@ -395,6 +411,30 @@ describe("[ADR-0382] registering a website account under Himawari's own name", (
         code: "BROWSER_CARD_OWNERS_STEP",
       });
       expect(await pendingCount()).toBe(0);
+      expect(site.joined).toHaveLength(joined);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "REVERSE: does not register with an address the owner closed or while the mailbox is off, because the mail would be turned away",
+    async () => {
+      const joined = site.joined.length;
+      const address = await mailbox.addressForSite(SITE);
+      await mailbox.setAddressClosed(address, true);
+      await expect(act(step(await signUpForm()))).rejects.toMatchObject({
+        code: "BROWSER_MAIL_REFUSED",
+        detail: "address_closed",
+      });
+      await mailbox.setAddressClosed(address, false);
+      await mailbox.setPaused(true);
+      await expect(act(step(await signUpForm()))).rejects.toMatchObject({
+        code: "BROWSER_MAIL_REFUSED",
+        detail: "mailbox_off",
+      });
+      await mailbox.setPaused(false);
+      expect(await pendingCount()).toBe(0);
+      expect(vaultAsked).toEqual([]);
       expect(site.joined).toHaveLength(joined);
     },
     CALL_MS,

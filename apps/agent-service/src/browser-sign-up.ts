@@ -1,9 +1,10 @@
 import type { SubmissionCard } from "@himawari-agent/application";
 import type { SubmissionLocale } from "./browser-submission.js";
-import type { OwnMailSiteSecret } from "./production-own-mailbox.js";
+import type { OwnMailRegistrationAddress, OwnMailSiteSecret } from "./production-own-mailbox.js";
 
 export interface BrowserOwnMailbox {
   addressForSite(site: string): Promise<string>;
+  addressToRegister(site: string): Promise<OwnMailRegistrationAddress>;
   startRegistration(site: string): Promise<void>;
   siteSecret(input: {
     readonly site: string | null;
