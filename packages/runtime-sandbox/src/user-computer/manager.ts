@@ -124,11 +124,11 @@ const BROWSER_STOP_SECONDS = 30;
 const LIVE_LINE_LIMIT = 64 * 1024;
 const SYSTEM_COPY_MS = 10 * 60 * 1000;
 const LOCAL_ADDRESSES = "localhost,127.0.0.1,::1";
-const LINE_ENVIRONMENT = Object.freeze({
+const DIRECT_ENVIRONMENT = Object.freeze({
   NO_PROXY: LOCAL_ADDRESSES,
   no_proxy: LOCAL_ADDRESSES,
-  NODE_USE_ENV_PROXY: "1",
 });
+const LINE_ENVIRONMENT = Object.freeze({ NODE_USE_ENV_PROXY: "1" });
 const LIVE_PROFILES = new Set(["owner", "public"]);
 
 async function dropHostReservedEntries(workspace: string): Promise<void> {
@@ -1805,7 +1805,8 @@ export class UserComputerManager
       HTTPS_PROXY: proxyUrl,
       http_proxy: proxyUrl,
       https_proxy: proxyUrl,
-      ...(input.project ? LINE_ENVIRONMENT : { NO_PROXY: "", no_proxy: "" }),
+      ...DIRECT_ENVIRONMENT,
+      ...(input.project ? LINE_ENVIRONMENT : {}),
     };
     const args = [
       ...(this.config.docker.host ? ["--host", this.config.docker.host] : []),

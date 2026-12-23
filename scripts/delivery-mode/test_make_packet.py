@@ -2463,7 +2463,7 @@ class ComputerCheckAlwaysNamesNewReleaseTest(unittest.TestCase):
             finally:
                 server.close()
                 thread.join(5)
-        self.assertEqual(len(requests), 8, self.TAG)
+        self.assertEqual(len(requests), 9, self.TAG)
         self.assertEqual([request['params'].get('runtime') for request in requests], [str(runtime)] * len(requests), self.TAG)
 
 
