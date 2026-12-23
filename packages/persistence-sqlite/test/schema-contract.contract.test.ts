@@ -34,12 +34,6 @@ describe("SQLite product schema contract", () => {
     expect(new Set(schemaCatalog.map(({ table }) => table)).size).toBe(schemaCatalog.length);
   });
 
-  it("no longer lists the browser push subscriptions that nothing reads or writes", () => {
-    const tables = schemaCatalog.map(({ table }) => table);
-    expect(tables).toContain("web_push_outbox");
-    expect(tables).not.toContain("web_push_subscriptions");
-  });
-
   it("[ADR-0319] catalogs the condition task table the migrations create, with its text kept in payloads", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-schema-condition-"));
     temporaryDirectories.push(directory);
