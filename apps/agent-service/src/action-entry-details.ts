@@ -142,6 +142,14 @@ const BUILT_IN_RULE_NOTES: ReadonlyMap<string, Wording> = new Map([
     },
   ],
   [
+    ACTION_RULE_IDS.preauthorizeMailToOwner,
+    {
+      zh: "只寄给你自己的邮箱，这类信默认直接发。",
+      en: "It only goes to your own mailboxes, so it is sent without asking.",
+      ja: "あなた自身のメールボックスにだけ届くため、確認せずに送ります。",
+    },
+  ],
+  [
     ACTION_RULE_IDS.preauthorizeOwnTaskCancel,
     {
       zh: "停掉的是这一轮自己开的任务，可以重开，这类事默认直接做。",

@@ -88,6 +88,7 @@ export interface OwnerScopeIntentExtras {
   readonly handOver?: OwnerScopeHandOver;
   readonly intentParameters?: Readonly<Record<string, unknown>>;
   readonly askUntil?: string;
+  readonly disclosure?: "same_owner";
 }
 
 export interface OwnerScopeHandOver {
@@ -365,7 +366,7 @@ export class OwnerScopeAuthorization {
         requestedAt: now,
         expiresAt,
         actionKind: row.actionKind,
-        disclosure: row.disclosure,
+        disclosure: extras.disclosure ?? row.disclosure,
         recipients: [],
         credentialOrAccessChange: false,
         modelClassification: {
