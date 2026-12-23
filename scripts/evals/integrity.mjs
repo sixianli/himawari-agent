@@ -241,6 +241,16 @@ function normalizeQuestions(questions) {
     .filter(Boolean);
 }
 
+function sameQuestionList(candidates, entry) {
+  const inFile = candidates.filter(({ file }) => file === entry.file);
+  const sameList = inFile.filter(({ list }) => canonical(list) === canonical(entry.list));
+  return (
+    sameList.find(({ where }) => canonical(where) === canonical(entry.where)) ??
+    sameList[0] ??
+    inFile[0]
+  );
+}
+
 function questionRows(text, entry) {
   if (text === null || !/\.jsonl?$/u.test(entry.file)) return null;
   const parsed = parseQuestionFile(text, entry.file);
@@ -594,7 +604,7 @@ export function evaluate({ base, head, changed, renames = new Map() }) {
     const headQuestions = normalizeQuestions(headManifest.questions);
     for (const entry of normalizeQuestions(baseManifest.questions)) {
       handled.add(entry.file);
-      const next = headQuestions.find((candidate) => candidate.file === entry.file);
+      const next = sameQuestionList(headQuestions, entry);
       const baseText = base.read(entry.file);
       const rows = questionRows(baseText, entry);
       const whole = baseText === null ? [] : [{ sha256: textSha256(baseText) }];
