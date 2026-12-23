@@ -1,6 +1,5 @@
 import {
   ApplicationPortError,
-  type CommitPreview,
   type HostDirectoryGrant,
   type HostFileStatePort,
   type HostTrashRecord,
@@ -9,11 +8,9 @@ import {
   PORT_ERROR_CODES,
   type PreparedFileOperation,
   type StateStorePort,
-  type WorkspaceSnapshot,
-  type WorkspaceStatePort,
 } from "../ports/index.js";
 
-export class DurableHostWorkspaceStateAdapter implements HostFileStatePort, WorkspaceStatePort {
+export class DurableHostWorkspaceStateAdapter implements HostFileStatePort {
   readonly #state: StateStorePort;
 
   constructor(state: StateStorePort) {
@@ -50,72 +47,6 @@ export class DurableHostWorkspaceStateAdapter implements HostFileStatePort, Work
   readDeletionPlan(id: string) {
     return this.#read<PermanentDeletionPlan>("permanent-deletion", id);
   }
-  async saveSnapshot(value: WorkspaceSnapshot) {
-    await this.#state.compareAndSet({
-      key: key("workspace-snapshot", value.id),
-      expectedRevision: null,
-      value: json(value),
-    });
-    return value;
-  }
-  readSnapshot(id: string) {
-    return this.#read<WorkspaceSnapshot>("workspace-snapshot", id);
-  }
-  saveCommitPreview(value: CommitPreview, expectedRevision: number | null) {
-    return this.#save("commit-preview", value.id, value, expectedRevision);
-  }
-  readCommitPreview(id: string) {
-    return this.#read<CommitPreview>("commit-preview", id);
-  }
-  async readCommitOperation(operationId: string) {
-    return this.#read<{ readonly previewId: string; readonly resultRef: string | null }>(
-      "commit-operation",
-      operationId,
-    );
-  }
-  async createCommitOperation(input: { readonly operationId: string; readonly previewId: string }) {
-    const stateKey = key("commit-operation", input.operationId);
-    const current = await this.#state.read(stateKey);
-    if (current) {
-      const value = current.value as {
-        readonly previewId: string;
-        readonly resultRef: string | null;
-      };
-      if (value.previewId !== input.previewId)
-        throw new ApplicationPortError(
-          PORT_ERROR_CODES.CONFLICT,
-          "Commit operation identity collision",
-        );
-      return { replayed: true, resultRef: value.resultRef };
-    }
-    await this.#state.compareAndSet({
-      key: stateKey,
-      expectedRevision: null,
-      value: { previewId: input.previewId, resultRef: null },
-    });
-    return { replayed: false, resultRef: null };
-  }
-  async finishCommitOperation(input: { readonly operationId: string; readonly resultRef: string }) {
-    const stateKey = key("commit-operation", input.operationId);
-    const current = await this.#state.read(stateKey);
-    if (!current)
-      throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "Commit operation missing");
-    const { resultRef } = current.value;
-    if (resultRef !== null) {
-      if (resultRef !== input.resultRef)
-        throw new ApplicationPortError(
-          PORT_ERROR_CODES.CONFLICT,
-          "Commit operation result cannot change",
-        );
-      return;
-    }
-    await this.#state.compareAndSet({
-      key: stateKey,
-      expectedRevision: current.revision,
-      value: { ...current.value, resultRef: input.resultRef },
-    });
-  }
-
   async #save<TValue>(
     kind: string,
     id: string,

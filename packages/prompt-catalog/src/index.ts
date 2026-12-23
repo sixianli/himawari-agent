@@ -1,3 +1,4 @@
+export * from "./acceptance.js";
 export * from "./activity.js";
 export * from "./apps.js";
 export * from "./authorization.js";
@@ -12,6 +13,7 @@ export * from "./inbox.js";
 export * from "./memory.js";
 export * from "./perception.js";
 export * from "./proactive.js";
+export * from "./projects.js";
 export * from "./review.js";
 export * from "./runtime.js";
 export * from "./settings.js";

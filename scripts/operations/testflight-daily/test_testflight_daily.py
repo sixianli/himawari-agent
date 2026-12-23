@@ -103,6 +103,39 @@ class DailyTest(unittest.TestCase):
         self.assertEqual((code, errors, len(server.dispatches)), (1, "TESTFLIGHT_DAILY_DISPATCH_REFUSED_401", 1))
         self.assertEqual(self.alert()["code"], "TESTFLIGHT_DAILY_DISPATCH_REFUSED_401")
 
+    def test_nightly_starts_only_the_mac_build_so_the_audit_does_not_take_its_mac(self):
+        code, out, errors, server = self.run_main("nightly")
+        self.assertEqual((code, errors), (0, ""))
+        self.assertEqual(out, "TESTFLIGHT_DAILY_STARTED nightly mac-release.yml")
+        self.assertEqual(
+            server.dispatches,
+            [("/repos/sixianli/himawari-agent/actions/workflows/mac-release.yml/dispatches", {"ref": "main", "inputs": {"mode": "nightly"}})],
+        )
+
+    def test_audit_starts_the_accessibility_audit_and_the_scroll_test(self):
+        code, out, errors, server = self.run_main("audit")
+        self.assertEqual((code, errors), (0, ""))
+        self.assertEqual(out, "TESTFLIGHT_DAILY_STARTED audit apple.yml")
+        self.assertEqual(
+            server.dispatches,
+            [("/repos/sixianli/himawari-agent/actions/workflows/apple.yml/dispatches", {"ref": "main", "inputs": {"nightly": "true"}})],
+        )
+
+    def test_a_refused_start_at_night_fails_the_unit_and_never_alerts_the_phone(self):
+        for mode, workflow in (("nightly", "mac-release.yml"), ("audit", "apple.yml")):
+            with self.subTest(mode=mode):
+                code, out, errors, server = self.run_main(mode, dispatch_statuses=(404,))
+                self.assertEqual((code, out), (1, ""))
+                self.assertEqual(errors, f"TESTFLIGHT_DAILY_DISPATCH_REFUSED_404 {workflow}")
+                self.assertEqual((len(server.dispatches), self.alert()), (1, None))
+
+    def test_a_bad_token_at_night_does_not_alert_the_phone_either(self):
+        Path(self.token_file).write_text("not-a-token\n")
+        for mode in ("nightly", "audit"):
+            with self.subTest(mode=mode):
+                code, _, errors, server = self.run_main(mode)
+                self.assertEqual((code, errors, server.dispatches, self.alert()), (1, "TESTFLIGHT_DAILY_TOKEN_INVALID", [], None))
+
     def test_verify_passes_when_today_run_succeeded(self):
         runs = [{"created_at": iso(140), "status": "completed", "conclusion": "success"}]
         code, out, _, server = self.run_main("verify", runs=runs)

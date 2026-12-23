@@ -409,6 +409,7 @@ describe("proactive prepare live eval", () => {
         const reasons = grade(item, calls, said);
         outcomes.push({ id: item.id, run, ok: reasons.length === 0, reasons, calls, said });
         save(outcomes, budget.spentUsd);
+        budget.finishedRuns(outcomes.length, RUNS * chosen.length);
       }
     const summary = summarize(outcomes, budget.spentUsd);
     console.log(JSON.stringify(summary, null, 2));

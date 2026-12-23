@@ -1024,7 +1024,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
   });
   stoppable = runs;
   void runs.loop.start();
-  const background = backgroundRuns(h, clock);
+  const background = backgroundRuns(h, clock, () => runs.loop.wakeup());
   const front = new SwitchableFront(frontPort, appPort, tls);
   await front.start();
   const control = createHttpServer((request, response) => {
@@ -1155,7 +1155,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
 
 const BACKGROUND_WAIT_MS = 200_000;
 
-function backgroundRuns(h: Harness, clock: LiveClock) {
+function backgroundRuns(h: Harness, clock: LiveClock, wakeRuns: () => void) {
   const threads = h.repository.threadRepository();
   const commands = new ThreadCommandService({
     repository: threads,
@@ -1181,10 +1181,12 @@ function backgroundRuns(h: Harness, clock: LiveClock) {
     ledger: h.repository.decisionLedger(),
     externalContent: h.externalContent,
     registry: new InboxRunRegistry(),
+    searchTexts: new Map(),
     payloads: h.repository.payloadStore(ownerId, agentId),
     protector: h.protector,
     clock,
     checkpoints: h.repository.runCheckpointStore(ownerId, agentId, authority),
+    wakeRuns,
   });
   type Entry = {
     result: InboxDeliveryResult | null;

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
 import { realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -24,6 +24,7 @@ import {
   enforceableOwnerRule,
   type IdGeneratorPort,
   LegacyRunStorageConversion,
+  MailAllowance,
   MemoryCheckupService,
   MODEL_REQUEST_TEXT_RETENTION_DAYS,
   modelUsagePurpose,
@@ -33,7 +34,6 @@ import {
   type PayloadRef,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type ProductConfiguration,
-  prereviewPromptId,
   RemoteExecutionBackend,
   RuleReviewService,
   RunLogRetentionService,
@@ -74,10 +74,13 @@ import {
   agentServiceStandbyMarker,
   agentServiceStopPlan,
   assertProductionSecretSource,
+  connectOracleCloud,
   createApplePushSender,
   createGmailReader,
   createGmailSender,
   createGoogleOAuth,
+  createOracleMail,
+  createOracleMailPrice,
   DeviceActionHub,
   DeviceNotificationHub,
   DevicePresence,
@@ -94,6 +97,7 @@ import {
   MacOsKeychainProviderSecretSource,
   MacOsKeychainSecretSource,
   NodeVaultCrypto,
+  type OracleMail,
   PayloadUdsServer,
   ProductionAppConnections,
   parseServiceArguments,
@@ -132,10 +136,13 @@ import { ContextExternalContent } from "./context-external-content.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
+import { readEveryMailbox, sendFromEveryMailbox } from "./mailboxes.js";
 import { ModelRouteMonitor } from "./model-route-monitor.js";
+import { ownMailFilePlacer } from "./own-mail-files.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { putPayloadOnce } from "./payload-once.js";
+import { ProductionAcceptance } from "./production-acceptance.js";
 import {
   announcingHolds,
   ownerActionHold,
@@ -160,6 +167,7 @@ import {
   ProductionConversationTools,
   toolResultCharacters,
 } from "./production-conversation-tools.js";
+import { ProductionDecisionEmail } from "./production-decision-email.js";
 import { retrievalDegradeRecorder } from "./production-decision-ledger.js";
 import { productionDeviceActionAuthorization } from "./production-device-action-authorization.js";
 import { createProductionDeviceActions } from "./production-device-actions.js";
@@ -169,12 +177,12 @@ import { AgentServiceExecutionClient } from "./production-execution-client.js";
 import { strictModeUnavailableTools } from "./production-execution-environment.js";
 import { FailureIsolation } from "./production-failure-isolation.js";
 import { productionFileChangeAsker } from "./production-file-change-approvals.js";
+import { ProductionFileChangeNotes } from "./production-file-change-notes.js";
 import {
   FILE_APPLY_CAPABILITY_REF,
   type FileChangeAsker,
   ProductionFileChangeUndo,
 } from "./production-file-changes.js";
-import { ProductionFileChangeNotes } from "./production-file-change-notes.js";
 import { createProductionFileReadServices } from "./production-file-read-services.js";
 import { createConfiguredHostWeb } from "./production-host-web.js";
 import {
@@ -245,10 +253,11 @@ import {
   productionSensitiveInterceptionRecorder,
 } from "./production-model-egress.js";
 import { ProductionModelRequestTexts } from "./production-model-request-texts.js";
-import { ProductionObservation, readServiceRevision } from "./production-observation.js";
 import { productionOwnerIntentGate } from "./production-owner-intent.js";
 import { ProductionOwnerRuleTools, ProductionOwnerRuleWriter } from "./production-owner-rules.js";
 import { ProductionOwnerSteering } from "./production-owner-steering.js";
+import { OWN_MAIL_NAME, ProductionOwnMailSending } from "./production-own-mail-sending.js";
+import { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import { ProductionPayloadBrokerHandler } from "./production-payload-broker-handler.js";
 import { ProductionPerceptionExtraction } from "./production-perception-extraction.js";
 import { ProductionPerceptionInbox } from "./production-perception-inbox.js";
@@ -263,6 +272,8 @@ import {
   RULE_REVIEW_MAX_OUTPUT_TOKENS,
 } from "./production-proactive.js";
 import { serveProjectModelRelay } from "./production-project-model-relay.js";
+import { ProjectRepository } from "./production-project-repository.js";
+import { ProductionProjectWork } from "./production-project-work.js";
 import { ProductionProjects } from "./production-projects.js";
 import { ProductionProposals } from "./production-proposals.js";
 import {
@@ -309,6 +320,7 @@ import { ProductionUnneededBoard } from "./production-unneeded-board.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
 import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
 import { createProductionWorkerParentBindingRegistry } from "./production-worker-parent-binding-registry.js";
+import { retiredMailAddresses } from "./retired-mail-addresses.js";
 import { ModelOutageBreaker } from "./retry-backoff.js";
 import {
   inspectSandboxCommands,
@@ -870,7 +882,14 @@ export async function startTenantRuntime(
 ): Promise<TenantRuntimeHandle> {
   const { output, errorOutput, sources, magpieModels, configuration } = input;
   const dependencies = input.dependencies ?? {};
-  const lifecycle = new ProductionServiceLifecycle();
+  const lifecycle = new ProductionServiceLifecycle({
+    onStuck: (step) =>
+      writeServiceDiagnostic(errorOutput, {
+        component: "agent-service",
+        event: "service.stop_step_stuck",
+        ...step,
+      }),
+  });
   let repository: SqliteProductStateRepository | undefined;
   let authorityLifecycle: ReturnType<typeof createProductionAuthorityLifecycle> | undefined;
   let worker: AgentServiceExecutionClient | undefined;
@@ -924,11 +943,13 @@ export async function startTenantRuntime(
   let applePushSender: ReturnType<typeof createApplePushSender> | undefined;
   let proactive: ProductionProactive | undefined;
   let appConnections: ProductionAppConnections | undefined;
+  let ownMailbox: ProductionOwnMailbox | undefined;
+  let ownMailSending: ProductionOwnMailSending | undefined;
   let memoryClassifier: ProductionMemoryClassifier | undefined;
   let memoryImportDuplicates: ReturnType<typeof productionImportDuplicateChecker>;
   let mcpRead: ProductionMcpRead | undefined;
   let mcpAuthorization: ProductionMcpAuthorization | undefined;
-  let observation: ProductionObservation | undefined;
+  let decisionEmail: ProductionDecisionEmail | undefined;
   let realEval: ProductionRealEval | RealEvalSampleExpiry | undefined;
   let perceptionExtraction: ProductionPerceptionExtraction | undefined;
   let perceptionInbox: ProductionPerceptionInbox | undefined;
@@ -1053,7 +1074,6 @@ export async function startTenantRuntime(
         });
     },
     stopAccepting: () => {
-      health?.setAuthorityActive(false);
       runs?.dispatcher.stopAccepting();
       runs?.memoryBackgroundStatus?.close();
       void runs?.memoryBackground?.stop().catch(() => undefined);
@@ -1083,9 +1103,9 @@ export async function startTenantRuntime(
         modelRoute?.close();
         applePushSender?.close();
         await proactive?.stop();
+        ownMailSending?.stop();
         await realEval?.stop();
         await perceptionExtraction?.stop();
-        await observation?.stop();
       }
     },
   });
@@ -1105,14 +1125,18 @@ export async function startTenantRuntime(
   });
   lifecycle.register({
     name: "http",
-    stopAccepting: async () => {
-      health?.setAuthorityActive(false);
+    stopAccepting: () => {
       httpClosing = http?.close();
       void httpClosing?.catch(() => undefined);
     },
-    close: async () => {
-      await (httpClosing ?? http?.close());
+    drain: async () => {
+      try {
+        await httpClosing;
+      } finally {
+        health?.setAuthorityActive(false);
+      }
     },
+    close: () => undefined,
   });
   try {
     const webEnabled =
@@ -1273,7 +1297,13 @@ export async function startTenantRuntime(
         until,
         quantile: HANDOVER_STEP_QUANTILE,
       });
-      return Math.min(step.quantileMs ?? runStopTimeoutMs, runStopTimeoutMs);
+      const waitMs = Math.min(step.quantileMs ?? runStopTimeoutMs, runStopTimeoutMs);
+      writeServiceDiagnostic(errorOutput, {
+        component: "agent-service",
+        event: "runs.handover_settling",
+        waitMs,
+      });
+      return waitMs;
     };
     await recordReleaseStart({
       metrics: activeRepository.developerMetrics(),
@@ -1927,6 +1957,13 @@ export async function startTenantRuntime(
           code: stableErrorCode(error),
           ...siteField(error),
         });
+      const conversationEmbeddingSkipped = (error: unknown) =>
+        writeServiceDiagnostic(errorOutput, {
+          component: "agent-service",
+          event: "conversation-embedding.skipped",
+          code: stableErrorCode(error),
+          ...siteField(error),
+        });
       const turnProtector = protector;
       const conversationTurns = turnProtector
         ? new ConversationTurnService({
@@ -1942,7 +1979,8 @@ export async function startTenantRuntime(
             embedder: memoryComposition.conversationEmbedder,
             embeddableClassifications: memoryComposition.projection.embeddableClassifications,
             minimumSimilarity: memoryComposition.projection.minimumSimilarity,
-            onEmbeddingFailure: conversationTurnFailure,
+            queryChunkChars: memoryComposition.profile.queryChunkChars,
+            onEmbeddingFailure: conversationEmbeddingSkipped,
             onIndexFailure: conversationTurnFailure,
             timeZone: ownerTimeZone,
             now: () => clock.now(),
@@ -2298,6 +2336,7 @@ export async function startTenantRuntime(
         configuration.agentId,
       );
       const inboxRuns = new InboxRunRegistry();
+      const inboxSearchTexts = new Map<string, string>();
       const mainMessageExists = async (threadId: string, messageId: string) =>
         (
           await requireValue(repository)
@@ -2518,6 +2557,44 @@ export async function startTenantRuntime(
           }),
       });
       timerSubthreads = subthreads;
+      const projectComputers = configuration.runPolicy?.userComputers;
+      const projectParts = projectComputers?.projectModelSocketPath
+        ? {
+            computers: new UserComputerClient(projectComputers.socketPath),
+            acceptance: new ProductionAcceptance({
+              ownerId: configuration.ownerId,
+              agentId: configuration.agentId,
+              store: repository.acceptance(),
+              payloads,
+              protector,
+              clock: { now: () => clock.now() },
+            }),
+          }
+        : undefined;
+      const projectWork = projectParts
+        ? new ProductionProjectWork({
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            store: repository.projects(),
+            desk: subthreads.projectDesk,
+            acceptance: projectParts.acceptance,
+            repository: new ProjectRepository({
+              ownerId: configuration.ownerId,
+              computers: projectParts.computers,
+              now: () => clock.now(),
+            }),
+            payloads,
+            protector,
+            clock: { now: () => clock.now() },
+            onFailure: (event, error) =>
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: `project.${event.toLowerCase()}`,
+                code: stableErrorCode(error),
+              }),
+          })
+        : undefined;
+      if (projectWork) subthreads.attachProjects(projectWork);
       void followOwnerTimeZone(
         ownerTimeZone,
         [() => reminderWriter.followOwnerTimeZone(), () => subthreads.followOwnerTimeZone()],
@@ -2586,10 +2663,17 @@ export async function startTenantRuntime(
         tellOwner,
         reviews: { schedule: reviews, missed: missedRecords },
         subthreads,
+        ...(projectWork ? { projects: projectWork } : {}),
+        ...(configuration.deadlines.approvalWaitMs
+          ? { approvalWaitMs: configuration.deadlines.approvalWaitMs }
+          : {}),
         threadTasks,
-        mailRead: new ProductionMailRead(() => proactive, ownerTimeZone),
+        mailRead: new ProductionMailRead(
+          () => readEveryMailbox(proactive, ownMailbox),
+          ownerTimeZone,
+        ),
         mailSend: new ProductionMailSend(
-          () => proactive,
+          () => sendFromEveryMailbox(proactive, ownMailSending),
           productionMailAttachmentFiles({
             ownerId: configuration.ownerId,
             agentId: configuration.agentId,
@@ -2872,6 +2956,76 @@ export async function startTenantRuntime(
               ids,
             })
           : undefined;
+      const mailboxConfiguration = configuration.runPolicy?.mailbox;
+      if (mailboxConfiguration && protector) {
+        const mailboxFailed = (step: string, error: unknown) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "own_mailbox.failed",
+            step,
+            code: stableErrorCode(error),
+          });
+        try {
+          const mailbox = new ProductionOwnMailbox({
+            scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+            address: mailboxConfiguration,
+            store: repository.ownMailbox(),
+            payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
+            protector,
+            clock,
+            newId: () => randomUUID(),
+            randomName: () => `h${randomBytes(6).toString("hex")}`,
+            timeZone: ownerTimeZone,
+            ownerAddresses: async () => (await proactive?.connectedMailAddresses()) ?? [],
+            placeFiles: ownMailFilePlacer({
+              ownerId: configuration.ownerId,
+              computer,
+              grant: configuredWorkspaceGrant(configuration, repository, clock),
+              inlineTokens: chatFileInlineTokens(
+                primaryModel && "contextWindow" in primaryModel
+                  ? primaryModel.contextWindow
+                  : undefined,
+              ),
+              now: () => new Date(clock.now()),
+              onFailure: (error) => mailboxFailed("place_file", error),
+            }),
+            onFailure: mailboxFailed,
+            retired: await retiredMailAddresses(configuration.stateRoot),
+          });
+          await mailbox.prepare();
+          ownMailbox = mailbox;
+          const mailScope = { ownerId: configuration.ownerId, agentId: configuration.agentId };
+          const preferences = repository.ownerPreferences();
+          let oracle: Promise<OracleMail> | undefined;
+          ownMailSending = new ProductionOwnMailSending({
+            scope: mailScope,
+            name: OWN_MAIL_NAME,
+            mailbox,
+            allowance: new MailAllowance({
+              store: repository.mailAllowance(),
+              clock,
+              readFreeMails: createOracleMailPrice().freeMails,
+            }),
+            service:
+              mailboxConfiguration.sendingService === "oracle"
+                ? () => {
+                    const connecting = oracle ?? connectOracleCloud().then(createOracleMail);
+                    oracle = connecting;
+                    connecting.catch(() => {
+                      if (oracle === connecting) oracle = undefined;
+                    });
+                    return connecting;
+                  }
+                : undefined,
+            ownerName: async () => (await preferences.read(mailScope)).name,
+            clock,
+            newId: () => randomUUID(),
+            onFailure: mailboxFailed,
+          });
+        } catch (error) {
+          mailboxFailed("prepare", error);
+        }
+      }
       const appConnectionConfigurations = configuration.runPolicy?.appConnections ?? [];
       if (protector) {
         const definitions = [];
@@ -2976,7 +3130,6 @@ export async function startTenantRuntime(
           ),
           redirectUri: proactiveRedirectUri(configuration.publicOrigin),
         });
-        const feedbackStore = repository.webPush();
         const reviewPayloads = repository.payloadStore(
           configuration.ownerId,
           configuration.agentId,
@@ -3142,12 +3295,6 @@ export async function startTenantRuntime(
                 ...(result.failures[0] ? { code: result.failures[0].slice(0, 120) } : {}),
               });
           },
-          feedback: (sentFrom) =>
-            feedbackStore.listFeedback({
-              ...proactiveScope,
-              sentFrom,
-              limit: 500,
-            }),
           clock,
           ids,
           onDecision: (decision) =>
@@ -3754,54 +3901,13 @@ export async function startTenantRuntime(
         });
       }
       proactive?.start();
+      ownMailSending?.start();
       realEval?.start();
       perceptionExtraction?.start();
-      observation = new ProductionObservation({
-        scope: {
-          ownerId: configuration.ownerId,
-          agentId: configuration.agentId,
-        },
-        observation: repository.ledgerObservation(),
+      decisionEmail = new ProductionDecisionEmail({
+        scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
         ledger: repository.decisionLedger(),
-        ...(mcpRead ? { mcpConnections: repository.mcpConnections() } : {}),
-        clock,
-        schedule: {
-          configured: proactive !== undefined,
-          intervalMs: configuration.runPolicy?.proactive?.intervalMs ?? 0,
-          perCheckMs: configuration.runPolicy?.proactive?.perCheckMs ?? 0,
-        },
-        serviceRevision: readServiceRevision(),
-        correction: (
-          (reviews) => () =>
-            reviews.agreement({ ownerId: configuration.ownerId, agentId: configuration.agentId })
-        )(repository.memoryReviews()),
-        ...(configuration.runPolicy?.proactive
-          ? ((settings, modelRef) => ({
-              prereview: {
-                version: {
-                  modelRef,
-                  promptId: prereviewPromptId((text) =>
-                    createHash("sha256").update(text, "utf8").digest("hex"),
-                  ),
-                },
-                agreementPermille: settings.reduction.hiddenAgreementPermille,
-                confidencePermille: settings.reduction.confidencePermille,
-                reductionEnabled: settings.enabled && settings.reduction.enabled,
-                auditPermille: settings.reduction.auditPermille,
-              },
-            }))(
-              configuration.runPolicy.proactive.reviewPrereview,
-              configuration.runPolicy.proactive.modelRef,
-            )
-          : {}),
-        onFailure: (error) =>
-          writeServiceDiagnostic(errorOutput, {
-            component: "agent-service",
-            event: "observation.failed",
-            code: stableErrorCode(error),
-          }),
       });
-      observation.start();
       const live = new ExecutionLiveFeed();
       const requestTexts =
         configuration.runPolicy?.operator === true
@@ -3925,15 +4031,24 @@ export async function startTenantRuntime(
       const userComputers = configuration.runPolicy?.userComputers;
       const projectModelSocketPath = userComputers?.projectModelSocketPath;
       const projects =
-        userComputers && projectModelSocketPath
+        projectParts && projectModelSocketPath
           ? new ProductionProjects({
               ownerId: configuration.ownerId,
               agentId: configuration.agentId,
               store: activeRepository.projects(),
-              computers: new UserComputerClient(userComputers.socketPath),
+              computers: projectParts.computers,
+              acceptance: projectParts.acceptance,
+              onReportRefused: (threadId, code) =>
+                writeServiceDiagnostic(errorOutput, {
+                  component: "agent-service",
+                  event: "project-check.report_refused",
+                  threadId,
+                  code,
+                }),
               models: modelComposition.composition.piModels,
               egress: modelEgress,
               remainingMicros: (threadId) => subthreads.remainingMicros(threadId),
+              onRunEnded: () => subthreads.projectRunEnded(),
               usage: {
                 store: activeRepository.modelUsage(),
                 onFailure: (error) =>
@@ -3954,6 +4069,7 @@ export async function startTenantRuntime(
             })
           : undefined;
       runs = createProductionRunComposition({
+        searchText: ({ runId }) => inboxSearchTexts.get(runId),
         ...(projects
           ? {
               projects,
@@ -4534,12 +4650,22 @@ export async function startTenantRuntime(
         },
         ...(proactive ? { proactive } : {}),
         ...(appConnections ? { appConnections } : {}),
+        ...(ownMailbox && configuration.runPolicy?.mailbox
+          ? {
+              ownMailbox: {
+                mailbox: ownMailbox,
+                ...(ownMailSending ? { sending: ownMailSending } : {}),
+                incomingTokenSha256: configuration.runPolicy.mailbox.incomingTokenSha256,
+              },
+            }
+          : {}),
         threadDeletionDiagnostic: (event: Record<string, string>) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...event }),
         messageOptions,
         inbox: {
           mainThread: {
             registry: inboxRuns,
+            searchTexts: inboxSearchTexts,
             externalContent,
             subthreads,
             ...(reminderInbox ? { reminders: reminderInbox } : {}),
@@ -4579,7 +4705,7 @@ export async function startTenantRuntime(
               },
             }
           : {}),
-        ...(observation ? { observation } : {}),
+        ...(decisionEmail ? { decisionEmail } : {}),
         memory: {
           ...(memoryComposition
             ? {
