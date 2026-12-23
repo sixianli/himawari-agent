@@ -1,5 +1,5 @@
 import type { Socket } from "node:net";
-import { Readable } from "node:stream";
+import { type Duplex, Readable } from "node:stream";
 import {
   type AgentGatewayPort,
   type AgentGatewayV2Port,
@@ -38,6 +38,7 @@ import {
   type UtterancePrefetchPort,
 } from "./device-api-routes.js";
 import {
+  DEVICE_BROWSER_CHROME_SOCKET_PATH,
   type DeviceBrowserChromeOptions,
   DeviceBrowserChromeTokens,
 } from "./device-browser-chrome.js";
@@ -83,8 +84,15 @@ export interface HttpGatewaySlowRequest {
   readonly concurrentRequests: number;
 }
 
+export interface HttpGatewayHeldConnections {
+  readonly connections: number;
+  readonly webSockets: number;
+  readonly chromeSockets: number;
+}
+
 export interface HttpGatewayServerOptions {
   readonly onSlowRequest?: (request: HttpGatewaySlowRequest) => void;
+  readonly onClosing?: (held: HttpGatewayHeldConnections) => void;
   readonly gateway?: AgentGatewayPort;
   readonly gatewayV2?: AgentGatewayV2Port;
   readonly threadGateway?: AgentThreadGatewayPort;
@@ -411,12 +419,20 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
     openConnections.add(socket);
     socket.once("close", () => openConnections.delete(socket));
   });
+  const webSocketPaths = new Map<Duplex, string>();
   app.addHook("onSend", async (_request, reply, payload) => {
     if (handover.signal.aborted) reply.header("connection", "close");
     return payload;
   });
   app.addHook("preClose", async () => {
     app.server.close();
+    options.onClosing?.({
+      connections: openConnections.size,
+      webSockets: webSocketPaths.size,
+      chromeSockets: [...webSocketPaths.values()].filter(
+        (path) => path === DEVICE_BROWSER_CHROME_SOCKET_PATH,
+      ).length,
+    });
     handover.abort();
     const ended = [...openConnections].map(
       (socket) => new Promise<void>((resolve) => socket.once("close", () => resolve())),
@@ -603,7 +619,11 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
     const chromeTokens = options.devices.openBrowserChrome
       ? new DeviceBrowserChromeTokens()
       : undefined;
-    if (options.devices.openBrowserLive || options.devices.openBrowserChrome)
+    if (options.devices.openBrowserLive || options.devices.openBrowserChrome) {
+      app.server.on("upgrade", (request, socket) => {
+        webSocketPaths.set(socket, (request.url ?? "").split("?")[0] as string);
+        socket.once("close", () => webSocketPaths.delete(socket));
+      });
       attachDeviceBrowserLive(app.server, {
         publicOrigin,
         closing: handover.signal,
@@ -613,6 +633,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
           ? { chrome: { tokens: chromeTokens, open: options.devices.openBrowserChrome } }
           : {}),
       });
+    }
     registerDeviceApiRoutes(app, {
       handover: handover.signal,
       publicOrigin,
