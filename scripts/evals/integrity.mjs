@@ -1061,6 +1061,27 @@ export function judgeAttempt(statuses, now) {
   return { number: count + 1, due: now - Date.parse(last.created_at) >= wait };
 }
 
+const GRAPHQL = "/graphql";
+const OPEN_PULLS_QUERY = `query ($owner: String!, $name: String!, $context: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    owner { login }
+    pullRequests(states: OPEN, first: 100, after: $after, orderBy: { field: CREATED_AT, direction: DESC }) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number
+        isDraft
+        isCrossRepository
+        headRef {
+          target {
+            oid
+            ... on Commit { status { context(name: $context) { state description } } }
+          }
+        }
+      }
+    }
+  }
+}`;
+
 export function gitHubApi({
   token,
   request = globalThis.fetch,
@@ -1087,7 +1108,7 @@ export function gitHubApi({
     return response.status === 204 ? null : response.json();
   };
   return async (method, url, body) => {
-    const repeatable = method === "GET" || /\/statuses\//u.test(url);
+    const repeatable = method === "GET" || url === GRAPHQL || /\/statuses\//u.test(url);
     for (const ms of repeatable ? [...NETWORK_RETRY_WAITS_MS, null] : [null]) {
       try {
         return await once(method, url, body);
@@ -1124,41 +1145,53 @@ async function pushTime({ root, repository, baseRef, headSha, result, api }) {
   return earliestPush(runsByCommit);
 }
 
+async function pullToCheck({ root, repository, number, listed, api }) {
+  const fetched = fetchPullHead(root, number);
+  if (listed?.headSha === fetched) return listed;
+  const pull = await api("GET", `/repos/${repository}/pulls/${number}`);
+  if (pull.head.sha !== fetched)
+    throw new Error(`EVAL_INTEGRITY_HEAD_MOVED ${fetched} ${pull.head.sha}`);
+  return { headSha: fetched, owner: pull.base.repo.owner.login };
+}
+
 export async function runOnGitHub({
   root,
   repository,
   number,
+  listed,
   baseRef,
   api,
   judge,
   now = Date.now,
   runUrl,
 }) {
-  const pull = await api("GET", `/repos/${repository}/pulls/${number}`);
-  const owner = pull.base.repo.owner.login;
-  const headSha = pull.head.sha;
-  const resolvedHead = fetchPullHead(root, number);
-  if (resolvedHead !== headSha)
-    throw new Error(`EVAL_INTEGRITY_HEAD_MOVED ${resolvedHead} ${headSha}`);
+  const pull = await pullToCheck({ root, repository, number, listed, api });
+  const { owner, headSha } = pull;
   const result = checkRefs(root, baseRef, headSha);
-  const statuses = await api(
-    "GET",
-    `/repos/${repository}/commits/${headSha}/statuses?per_page=100`,
-  );
+  let history;
+  const statusHistory = async () => {
+    history ??= await api("GET", `/repos/${repository}/commits/${headSha}/statuses?per_page=100`);
+    return history;
+  };
+  let shown =
+    pull.status === undefined
+      ? (await statusHistory()).find((status) => status.context === STATUS_CONTEXT)
+      : pull.status;
   const comments = result.items.length === 0 ? [] : await allComments(api, repository, number);
   const pushedAt = ownerApproval({ comments, owner, since: null })
     ? await pushTime({ root, repository, baseRef, headSha, result, api })
     : null;
   const setStatus = async ({ state, description, targetUrl }) => {
     const text = description.slice(0, 140);
-    const current = statuses.find((status) => status.context === STATUS_CONTEXT);
-    if (current?.state !== state || current.description !== text)
+    if (shown?.state !== state || shown.description !== text) {
       await api("POST", `/repos/${repository}/statuses/${headSha}`, {
         state,
         context: STATUS_CONTEXT,
         description: text,
         ...(targetUrl ? { target_url: targetUrl } : {}),
       });
+      shown = { state, description: text };
+    }
     console.log(
       `EVAL_INTEGRITY ${state} pr=${number} head=${headSha} items=${result.items.length} fingerprint=${result.fingerprint} ${text}`,
     );
@@ -1181,7 +1214,7 @@ export async function runOnGitHub({
     await post(decision);
     return null;
   }
-  const attempt = judgeAttempt(statuses, now());
+  const attempt = judgeAttempt(await statusHistory(), now());
   if (!attempt.due) {
     console.log(`EVAL_INTEGRITY_JUDGE_LATER pr=${number} attempt=${attempt.number}`);
     return null;
@@ -1238,28 +1271,70 @@ function argument(name) {
 
 const SWEEP_JUDGE_MS = 15 * 60 * 1000;
 
-async function openPulls(api, repository) {
-  const numbers = [];
-  for (let page = 1; ; page += 1) {
-    const pulls = await api(
-      "GET",
-      `/repos/${repository}/pulls?state=open&per_page=100&page=${page}`,
-    );
-    for (const pull of pulls)
-      if (!pull.draft && pull.head.repo?.full_name === repository) numbers.push(pull.number);
-    if (pulls.length < 100) return numbers;
+export async function openPulls(api, repository) {
+  const [owner, name] = repository.split("/");
+  const pulls = [];
+  for (let after = null; ; ) {
+    const { data, errors } = await api("POST", GRAPHQL, {
+      query: OPEN_PULLS_QUERY,
+      variables: { owner, name, context: STATUS_CONTEXT, after },
+    });
+    if (errors || !data?.repository)
+      throw new Error(`EVAL_INTEGRITY_API POST ${GRAPHQL} ${JSON.stringify(errors)}`);
+    const { nodes, pageInfo } = data.repository.pullRequests;
+    for (const pull of nodes) {
+      if (pull.isDraft || pull.isCrossRepository) continue;
+      const head = pull.headRef?.target;
+      const status = head?.status?.context;
+      pulls.push({
+        number: pull.number,
+        owner: data.repository.owner.login,
+        headSha: head?.oid,
+        status: status
+          ? { state: status.state.toLowerCase(), description: status.description }
+          : null,
+      });
+    }
+    if (!pageInfo.hasNextPage) return pulls;
+    after = pageInfo.endCursor;
   }
+}
+
+export async function sweep({ root, repository, baseRef, api, judge, runUrl }) {
+  const judgements = [];
+  let failed = 0;
+  for (const listed of await openPulls(api, repository)) {
+    const { number } = listed;
+    try {
+      const task = await runOnGitHub({
+        root,
+        repository,
+        number,
+        listed,
+        baseRef,
+        api,
+        judge,
+        runUrl,
+      });
+      if (task) judgements.push(task);
+    } catch (error) {
+      failed += 1;
+      console.error(`EVAL_INTEGRITY_SWEEP_FAILED pr=${number} ${error.message}`);
+    }
+  }
+  const left = await runJudgements(judgements, { deadline: Date.now() + SWEEP_JUDGE_MS });
+  if (left > 0) console.log(`EVAL_INTEGRITY_JUDGE_LEFT ${left} 个留给下一次巡检`);
+  return failed;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
   const baseRef = argument("--base") ?? "origin/main";
-  if (process.argv.includes("--github")) {
+  if (process.argv.includes("--sweep")) {
     const repository = process.env.GITHUB_REPOSITORY;
     const token = process.env.GH_TOKEN;
-    const number = argument("--pr");
-    if (!repository || !token || (!number && !process.argv.includes("--sweep"))) {
-      console.error("EVAL_INTEGRITY_USAGE 需要 GITHUB_REPOSITORY、GH_TOKEN，以及 --pr 或 --sweep");
+    if (!repository || !token) {
+      console.error("EVAL_INTEGRITY_USAGE 需要 GITHUB_REPOSITORY、GH_TOKEN");
       process.exit(2);
     }
     const api = gitHubApi({ token });
@@ -1274,28 +1349,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const runUrl = process.env.GITHUB_RUN_ID
       ? `https://github.com/${repository}/actions/runs/${process.env.GITHUB_RUN_ID}`
       : undefined;
-    const numbers = process.argv.includes("--sweep") ? await openPulls(api, repository) : [number];
-    const judgements = [];
-    let failed = 0;
-    for (const one of numbers) {
-      try {
-        const task = await runOnGitHub({
-          root,
-          repository,
-          number: one,
-          baseRef,
-          api,
-          judge,
-          runUrl,
-        });
-        if (task) judgements.push(task);
-      } catch (error) {
-        failed += 1;
-        console.error(`EVAL_INTEGRITY_SWEEP_FAILED pr=${one} ${error.message}`);
-      }
-    }
-    const left = await runJudgements(judgements, { deadline: Date.now() + SWEEP_JUDGE_MS });
-    if (left > 0) console.log(`EVAL_INTEGRITY_JUDGE_LEFT ${left} 个留给下一次巡检`);
+    const failed = await sweep({ root, repository, baseRef, api, judge, runUrl });
     process.exit(failed === 0 ? 0 : 1);
   } else {
     const result = checkRefs(root, baseRef, argument("--head") ?? "HEAD");

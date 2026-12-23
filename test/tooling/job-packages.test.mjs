@@ -57,15 +57,13 @@ describe("没装依赖的作业不能运行要用 npm 包的脚本", () => {
     };
     expect(() => validateJobPackages(workflows, real)).not.toThrow();
     const settle = "scripts/ci/main-iphone-settle.mjs";
-    expect(JSON.stringify(parse(workflows["main-iphone.yml"]).jobs.verdict.steps)).toContain(
-      settle,
-    );
+    expect(JSON.stringify(parse(workflows["main-iphone.yml"]).jobs.record.steps)).toContain(settle);
     const broken = (file) =>
       file === settle
         ? real(file).replace("changelog-fragment-files.mjs", "check-changelog-fragments.mjs")
         : real(file);
     expect(() => validateJobPackages(workflows, broken)).toThrow(
-      /JOB_RUNS_WITHOUT_PACKAGES main-iphone\.yml\/verdict .* -> typescript is an npm package/u,
+      /JOB_RUNS_WITHOUT_PACKAGES main-iphone\.yml\/record .* -> typescript is an npm package/u,
     );
   });
 });

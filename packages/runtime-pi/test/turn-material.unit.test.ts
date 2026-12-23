@@ -1,6 +1,12 @@
 import type { RuntimeProjectionContextBlock } from "@himawari-agent/application/runtime-port";
-import { CHAT_MATERIAL_NOW_EMPTY } from "@himawari-agent/prompt-catalog";
+import {
+  CHAT_MATERIAL_NOW_EMPTY,
+  CONVERSATION_RECALL_TURN,
+  RECALLED_LINES_ALREADY_ATTACHED,
+  renderPrompt,
+} from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
+import { CLEARED_IN_HISTORY } from "../src/cleared-in-history.js";
 import { attachedMaterial, materialToAttach, sentMaterial } from "../src/turn-material.js";
 
 const TIME_ZONE = "Asia/Tokyo";
@@ -81,5 +87,110 @@ describe("turn material", () => {
     expect(materialToAttach([agenda], [typed], TIME_ZONE)).toEqual([
       sentMaterial(agenda, TIME_ZONE),
     ]);
+  });
+});
+
+describe("[ADR-0361-D1] a recalled passage already in the context is pointed at instead of sent again", () => {
+  const head = (conversationId: string, sequence: number, day = "2026-12-01") =>
+    renderPrompt(CONVERSATION_RECALL_TURN, { day, conversationId, sequence: String(sequence) });
+  const pointer = (sequence: number) =>
+    renderPrompt(RECALLED_LINES_ALREADY_ATTACHED, { sequence: String(sequence) });
+  const said = (topic: string) =>
+    `用户：${topic}那天具体怎么安排，帮我把时间地点都写清楚，还有要带的东西`;
+  const answered = (topic: string) =>
+    `你：${topic}安排在上午十点，地点在车站东口，记得带身份证、充电器和雨伞`;
+  const passage = (conversationId: string, sequence: number, ...topics: string[]) =>
+    [
+      head(conversationId, sequence),
+      ...topics.flatMap((topic) => [said(topic), answered(topic)]),
+    ].join("\n");
+  const found = (...passages: string[]) =>
+    block("conversation-recall", "conversation-recall", ["找到的原话：", ...passages].join("\n\n"));
+  const only = (current: RuntimeProjectionContextBlock, history: readonly unknown[]): string => {
+    const [text, ...others] = materialToAttach([current], history, TIME_ZONE);
+    expect(others).toEqual([]);
+    return text ?? "";
+  };
+
+  it("sends a new passage whole and points at the one an earlier turn already brought", () => {
+    const text = only(found(passage("c1", 5, "海南"), passage("c2", 9, "京都")), [
+      turn(found(passage("c1", 5, "海南"))),
+    ]);
+    expect(text).not.toContain("海南");
+    expect(text).toContain(`${head("c1", 5)}\n${pointer(5)}`);
+    expect(text).toContain(passage("c2", 9, "京都"));
+  });
+
+  it("sends only the lines that are new when a passage now reaches further than before, and names the passage that has the rest", () => {
+    const text = only(found(passage("c1", 3, "机票", "海南", "酒店")), [
+      turn(found(passage("c1", 5, "海南"))),
+    ]);
+    expect(text).toContain(
+      [
+        head("c1", 3),
+        said("机票"),
+        answered("机票"),
+        pointer(5),
+        said("酒店"),
+        answered("酒店"),
+      ].join("\n"),
+    );
+    expect(text).not.toContain("海南");
+  });
+
+  it("recognises a line that only gained its own date because the passage starts on another day", () => {
+    const text = only(
+      found(
+        [
+          head("c1", 3, "2026-11-30"),
+          said("机票"),
+          `（2026-12-01）${said("海南")}`,
+          `（2026-12-01）${answered("海南")}`,
+        ].join("\n"),
+      ),
+      [turn(found(passage("c1", 5, "海南")))],
+    );
+    expect(text).toContain([said("机票"), pointer(5)].join("\n"));
+  });
+
+  it("REVERSE: sends the passage again when the earlier copy was cleared, compacted away, or only a pointer itself", () => {
+    const whole = passage("c1", 5, "海南");
+    const current = found(whole, passage("c2", 9, "京都"));
+    const earlier = turn(found(whole));
+    expect(only(current, [{ ...earlier, [CLEARED_IN_HISTORY]: 1 }])).toContain(whole);
+    expect(
+      only(current, [earlier, { role: "compactionSummary", summary: "前面", tokensBefore: 1 }]),
+    ).toContain(whole);
+    expect(only(current, [turn(found(`${head("c1", 5)}\n${pointer(5)}`))])).toContain(whole);
+  });
+
+  it("REVERSE: the same words in another conversation, or a line shorter than the pointer, are sent as they are", () => {
+    expect(
+      only(found(passage("c2", 5, "海南")), [turn(found(passage("c1", 5, "海南")))]),
+    ).toContain(passage("c2", 5, "海南"));
+    const short = [head("c1", 5), "用户：好"].join("\n");
+    expect(only(found(short, passage("c2", 9, "京都")), [turn(found(short))])).toContain(short);
+  });
+
+  it("loses nothing: every recalled line is in the context either in this turn or in the passage it points at", () => {
+    const topics = ["机票", "海南", "酒店", "潜水", "租车"];
+    const history: unknown[] = [];
+    const shown: string[] = [];
+    for (const [from, to] of [
+      [1, 3],
+      [0, 2],
+      [2, 5],
+      [0, 5],
+    ] as const) {
+      const wanted = topics.slice(from, to);
+      const text = only(found(passage("c1", from * 2 + 1, ...wanted)), history);
+      history.push({ role: "user", content: `<himawari-context>\n${text}\n</himawari-context>\n` });
+      shown.push(text);
+      for (const topic of wanted) {
+        expect(shown.join("\n")).toContain(said(topic));
+        expect(shown.join("\n")).toContain(answered(topic));
+      }
+    }
+    for (const topic of topics) expect(shown.join("\n").split(said(topic))).toHaveLength(2);
   });
 });

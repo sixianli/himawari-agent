@@ -24,6 +24,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   INBOX_DEVICE_LATE_READS_PREFACE,
   INBOX_EVENTS_ASK_ONE,
@@ -75,7 +76,6 @@ import {
   tellOwnerDescriptor,
 } from "../../apps/agent-service/src/production-tell-owner.ts";
 import { ModelOutageBreaker } from "../../apps/agent-service/src/retry-backoff.ts";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-inbox-main");

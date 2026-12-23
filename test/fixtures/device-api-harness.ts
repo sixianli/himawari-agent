@@ -57,12 +57,8 @@ import {
   QueryPrefetch,
   type QueryPrefetchLimits,
 } from "@himawari-agent/memory-engine";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   ActionHoldHub,
   BrowserTextPayloadReader,
@@ -72,6 +68,7 @@ import {
   type DeviceConnectionsPort,
   DeviceNotificationHub,
   DevicePresence,
+  type DeviceProgramPort,
   DevicePushService,
   DeviceSignInService,
   displaySetupCode,
@@ -257,6 +254,7 @@ export async function harness(
     readonly browserShownSession?: Parameters<typeof deviceBrowserLive>[0]["shownSession"];
     readonly browserTools?: Parameters<typeof deviceBrowser>[0]["tools"];
     readonly macChrome?: MacChromeBridge;
+    readonly program?: (repository: SqliteProductStateRepository) => DeviceProgramPort;
     readonly browserOwnerOnMac?: () => boolean;
     readonly chatModels?: {
       readonly primaryRef: string;
@@ -268,8 +266,7 @@ export async function harness(
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-device-api-"));
   temporaryDirectories.push(stateRoot);
   const databasePath = path.join(stateRoot, "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -667,6 +664,7 @@ export async function harness(
               (options.macChrome as MacChromeBridge).open(identity),
           }
         : {}),
+      ...(options.program ? { program: options.program(repository) } : {}),
       readExecutionImage: ({ authentication, threadId, runId, sequence }) => {
         if (authentication.ownerId !== ownerId) throw new Error("EXECUTION_IMAGE_SCOPE_MISMATCH");
         return execution.readToolImage({ ownerId, agentId, threadId, runId, sequence });

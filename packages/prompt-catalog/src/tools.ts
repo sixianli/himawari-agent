@@ -1277,6 +1277,16 @@ export const TOOL_RESULT_BROWSER_VAULT_DECLINED = fixedPrompt({
   text: "用户这次没有批准或没有输入（拒绝还是超时见 error），什么都没有填。不要换个说法再请求，告诉用户这一步没做成，等用户说再试。",
 });
 
+export const TOOL_RESULT_BROWSER_VAULT_ASK_AGAIN = fixedPrompt({
+  id: "tool-result.browser-vault-ask-again",
+  purpose:
+    "browser 的 sign_in 或 ask_code：等主人批准或输入时 Himawari 换了新版本，手机上那张卡已经作废",
+  usedBy: [BROWSER_TOOLS_FILE],
+  layer: "tool-result",
+  output: "free-text",
+  text: "等用户批准或输入的时候，Himawari 换了新版本，手机上那张卡已经作废，什么都没有填。用户没有拒绝。这一步还需要的话，用同样的参数再请求一次。",
+});
+
 export const TOOL_RESULT_BROWSER_VAULT_REFUSED = fixedPrompt({
   id: "tool-result.browser-vault-refused",
   purpose: "browser 的 sign_in 或 ask_code：保险箱拒绝了这次填写，没有请主人批准",

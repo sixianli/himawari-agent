@@ -156,6 +156,7 @@ import { createProductionAuthorityLifecycle } from "./production-authority-lifec
 import { createProductionAutomaticReview } from "./production-automatic-review.js";
 import { backgroundCommandLimits } from "./production-background-commands.js";
 import { ProductionBrowserFiles } from "./production-browser-files.js";
+import { DurableBrowserMemory } from "./production-browser-memory.js";
 import { createConfiguredBrowserTools } from "./production-browser-tools.js";
 import { createProductionCapabilityReactivationVerifier } from "./production-capability-reactivation.js";
 import { chatFileInlineTokens } from "./production-chat-files.js";
@@ -276,6 +277,7 @@ import {
   RULE_REVIEW_MAX_OUTPUT_TOKENS,
 } from "./production-proactive.js";
 import { serveProjectModelRelay } from "./production-project-model-relay.js";
+import { ProductionProjectProgram } from "./production-project-program.js";
 import { ProjectRepository } from "./production-project-repository.js";
 import { ProductionProjectWork } from "./production-project-work.js";
 import { ProductionProjects } from "./production-projects.js";
@@ -1070,7 +1072,8 @@ export async function startTenantRuntime(
       if (!coordinator || waitMs <= 0) return;
       await announceHandoverWait(waitMs).catch(() => undefined);
       runs?.dispatcher.stopAccepting();
-      const [, { paused, unsettled }] = await Promise.all([
+      const [, , { paused, unsettled }] = await Promise.all([
+        vault?.handOver().catch(() => undefined),
         stopWithin(http?.stopInbox(), waitMs),
         coordinator.pauseAllForHandover(waitMs),
       ]);
@@ -2675,6 +2678,12 @@ export async function startTenantRuntime(
             .readRun(runId as RuntimeToolInvocation["runId"]);
           return !stored || ["completed", "failed", "cancelled"].includes(stored.run.status);
         },
+        memory: new DurableBrowserMemory({
+          configuration,
+          state: repository,
+          authority: () => invocationAuthority().lease,
+          clock,
+        }),
         ...(vault ? { vault: { scope: perceptionScope, service: vault } } : {}),
         ownMailbox: () => ownMailbox,
         ...(macChrome ? { macChrome } : {}),
@@ -2689,6 +2698,7 @@ export async function startTenantRuntime(
         },
         readLocale,
       });
+      await browser?.restore().catch(() => undefined);
       const browserFiles =
         browser && computer?.placeFile && fileReadServices.fileChanges
           ? new ProductionBrowserFiles({
@@ -4707,6 +4717,16 @@ export async function startTenantRuntime(
         ...(vault ? { vault } : {}),
         ...(browser ? { browserTools: browser } : {}),
         ...(browser && macChrome ? { macChrome } : {}),
+        ...(projects && projectParts
+          ? {
+              projectProgram: new ProductionProjectProgram({
+                ownerId: configuration.ownerId,
+                projects,
+                computers: projectParts.computers,
+                now: () => Date.parse(clock.now()),
+              }),
+            }
+          : {}),
         deviceNotifications: {
           hub: deviceNotificationHub,
           presence: devicePresence,
