@@ -15,6 +15,7 @@ import {
   findEndlessPictures,
   findFontViolations,
   findPageSkeletonViolations,
+  findPasteboardWrites,
   findForgetfulSwitches,
   findMainThreadReads,
   findPronounViolations,
@@ -1010,6 +1011,25 @@ it("catches a copy button that says nothing", () => {
         withAnimation(.easeIn(duration: 0.15)) { copiedShown = true }`;
   expect(findSilentCopies(fixed, file)).toEqual([]);
   expect(findSilentCopies("let shared = UIPasteboard.general.string == nil", file)).toEqual([]);
+});
+
+it("catches a copy that only works on one of the two platforms", () => {
+  const file = "Sources/HimawariChat/ChatView.swift";
+  const shipped = `    private func copyToPasteboard(_ text: String) {
+        #if os(iOS)
+        UIPasteboard.general.string = text
+        #endif
+        withAnimation(.easeIn(duration: 0.15)) { copiedShown = true }`;
+  expect(findPasteboardWrites(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["copies-by-hand", 3],
+  ]);
+  expect(
+    findPasteboardWrites("NSPasteboard.general.setString(text, forType: .string)", file).length,
+  ).toBe(1);
+  expect(findPasteboardWrites("        SystemCopy.write(text)", file)).toEqual([]);
+  expect(findPasteboardWrites("let now = UIPasteboard.general.changeCount", file)).toEqual([]);
+  expect(findSilentCopies("        SystemCopy.write(text)", file).length).toBe(1);
+  expect(findPasteboardWrites(shipped, "Sources/HimawariDesign/SystemCopy.swift")).toEqual([]);
 });
 
 it("catches a chat page that rebuilds the whole list on every key", () => {

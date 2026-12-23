@@ -2,6 +2,7 @@
 import AppKit
 import HimawariChat
 import HimawariCore
+import HimawariDesign
 @testable import HimawariMacUI
 @testable import HimawariManage
 import HimawariShell
@@ -19,6 +20,7 @@ private struct MacScreen {
     struct Words {
         let text: String
         let center: NSPoint
+        let start: NSPoint
     }
 
     let window: NSWindow
@@ -87,7 +89,8 @@ private struct MacScreen {
         return (reading.results ?? []).compactMap { found in
             guard let text = found.topCandidates(1).first?.string else { return nil }
             let box = found.boundingBox
-            return Words(text: text, center: NSPoint(x: box.midX * host.bounds.width, y: box.midY * host.bounds.height))
+            let y = box.midY * host.bounds.height
+            return Words(text: text, center: NSPoint(x: box.midX * host.bounds.width, y: y), start: NSPoint(x: box.minX * host.bounds.width + box.height * host.bounds.height, y: y))
         }
     }
 
@@ -179,6 +182,30 @@ private struct MacScreen {
         try #require(drawn, "the chat was not drawn; on screen:\n\(screen.seen())")
         let shown = try await screen.wait(seconds: 2) { try screen.button(label) != nil }
         #expect(!shown, "an approve button with nothing to approve; on screen:\n\(screen.seen())")
+    }
+
+    @Test func clickingTheStepBeingDoneOpensItsStepsAtAReadableSize() async throws {
+        let (main, _) = try mac(waiting: false)
+        let screen = MacScreen(MacDemo.mainWindow(main))
+        defer {
+            for sheet in screen.window.sheets { screen.window.endSheet(sheet) }
+            screen.window.close()
+        }
+        let opened = try await screen.wait {
+            if !screen.window.sheets.isEmpty { return true }
+            if let step = try screen.words().first(where: { $0.text.contains(Self.site) }) { try screen.click(step.start) }
+            return false
+        }
+        try #require(opened, "clicking the step opened nothing; on screen:\n\(screen.seen())")
+        let sheet = try #require(screen.window.sheets.first)
+        #expect(sheet.frame.width >= DesignTokens.Mac.settingsWidth)
+        #expect(sheet.frame.height >= DesignTokens.Mac.settingsHeight)
+    }
+
+    @Test func aCopyOnTheMacReachesTheSystemPasteboard() {
+        SystemCopy.write("before")
+        SystemCopy.write("let answer = 42")
+        #expect(NSPasteboard.general.string(forType: .string) == "let answer = 42")
     }
 
     @Test func aChatPutTogetherByHandLeavesTheOwnerWithoutTheButton() async throws {
