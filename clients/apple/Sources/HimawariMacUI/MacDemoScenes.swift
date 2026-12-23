@@ -22,8 +22,11 @@ enum MacDemoScene: String, CaseIterable {
     case pairing = "mac-7-pairing"
     case chatApproval = "mac-8-chat-approval"
     case chatNothingToApprove = "mac-8b-chat-nothing-to-approve"
+    case chatApprovalBehind = "mac-8c-chat-approval-behind-another-window"
 
-    var scrolls: Bool { self == .chatApproval || self == .chatNothingToApprove }
+    var scrolls: Bool { [.chatApproval, .chatNothingToApprove, .chatApprovalBehind].contains(self) }
+
+    var inFront: Bool { self != .chatApprovalBehind }
 
     var settles: TimeInterval { scrolls ? 3 : 0.4 }
 
@@ -34,6 +37,19 @@ enum MacDemoScene: String, CaseIterable {
         guard let index = arguments.firstIndex(of: argument), arguments.indices.contains(index + 1) else { return nil }
         return URL(fileURLWithPath: arguments[index + 1], isDirectory: true)
     }
+}
+
+final class MacDemoWindow: NSWindow {
+    private let inFront: Bool
+
+    init(contentRect: NSRect, styleMask: NSWindow.StyleMask, inFront: Bool) {
+        self.inFront = inFront
+        super.init(contentRect: contentRect, styleMask: styleMask, backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+    }
+
+    override var canBecomeKey: Bool { inFront }
+    override var isKeyWindow: Bool { inFront }
 }
 
 @MainActor
@@ -145,8 +161,8 @@ enum MacDemo {
             return AnyView(MacSettingsView(store: store, chrome: chrome, shortcutState: shortcut, scrolls: false))
         case .pairing:
             return AnyView(MacSignInWindow(model: app))
-        case .chatApproval, .chatNothingToApprove:
-            return chatWindow(waiting: scene == .chatApproval)
+        case .chatApproval, .chatNothingToApprove, .chatApprovalBehind:
+            return chatWindow(waiting: scene != .chatNothingToApprove)
         }
     }
 
@@ -168,12 +184,13 @@ enum MacDemo {
                     .padding(DesignTokens.Mac.panelPadding * 2)
                     .background(Color.hmGlow))
                 let size = host.fittingSize
-                let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+                let window = MacDemoWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], inFront: scene.inFront)
                 window.appearance = NSAppearance(named: appearance)
                 window.contentView = host
                 host.layoutSubtreeIfNeeded()
                 window.makeFirstResponder(nil)
                 if scene.scrolls { window.orderFrontRegardless() }
+                if scene.inFront { window.makeKey() }
                 RunLoop.main.run(until: Date().addingTimeInterval(scene.settles))
                 let picture = folder.appendingPathComponent("\(scene.rawValue)-\(suffix).png")
                 defer { window.orderOut(nil) }
