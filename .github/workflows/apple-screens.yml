@@ -46,12 +46,86 @@ jobs:
         env:
           HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
         run: bash clients/apple/scripts/mac-ui-review.sh --out "$RUNNER_TEMP/screens"
-      - name: 试 Mac App 里操作别的软件的引擎
+      - run: clients/apple/scripts/spotlight-off.sh
+        if: ${{ inputs.mac_driver }}
+      - name: 第 1 轮：试 Mac App 里操作别的软件的引擎
         if: ${{ inputs.mac_driver }}
         timeout-minutes: 45
         env:
           HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
-        run: bash clients/apple/scripts/mac-driver-trial.sh "$RUNNER_TEMP/screens"
+        run: bash clients/apple/scripts/mac-driver-round.sh 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ inputs.mac_driver }}
+        with:
+          name: round-1
+          path: ${{ runner.temp }}/round
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: 第 2 轮：试 Mac App 里操作别的软件的引擎
+        if: ${{ inputs.mac_driver }}
+        timeout-minutes: 45
+        env:
+          HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
+        run: bash clients/apple/scripts/mac-driver-round.sh 2
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ inputs.mac_driver }}
+        with:
+          name: round-2
+          path: ${{ runner.temp }}/round
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: 第 3 轮：试 Mac App 里操作别的软件的引擎
+        if: ${{ inputs.mac_driver }}
+        timeout-minutes: 45
+        env:
+          HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
+        run: bash clients/apple/scripts/mac-driver-round.sh 3
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ inputs.mac_driver }}
+        with:
+          name: round-3
+          path: ${{ runner.temp }}/round
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: 第 4 轮：试 Mac App 里操作别的软件的引擎
+        if: ${{ inputs.mac_driver }}
+        timeout-minutes: 45
+        env:
+          HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
+        run: bash clients/apple/scripts/mac-driver-round.sh 4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ inputs.mac_driver }}
+        with:
+          name: round-4
+          path: ${{ runner.temp }}/round
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: 第 5 轮：试 Mac App 里操作别的软件的引擎
+        if: ${{ inputs.mac_driver }}
+        timeout-minutes: 45
+        env:
+          HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
+        run: bash clients/apple/scripts/mac-driver-round.sh 5
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ inputs.mac_driver }}
+        with:
+          name: round-5
+          path: ${{ runner.temp }}/round
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: 第 6 轮：试 Mac App 里操作别的软件的引擎
+        if: ${{ inputs.mac_driver }}
+        timeout-minutes: 45
+        env:
+          HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
+        run: bash clients/apple/scripts/mac-driver-round.sh 6
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ inputs.mac_driver }}
+        with:
+          name: round-6
+          path: ${{ runner.temp }}/round
+          if-no-files-found: ignore
+          retention-days: 7
       - name: 在模拟器里按深浅两种外观截示例场景
         if: ${{ !inputs.mac && !inputs.mac_driver && inputs.tests == '' }}
         env:
