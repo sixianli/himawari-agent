@@ -18,6 +18,32 @@
       "domain": "siyi.win",
       "incomingTokenSha256": "4ad6989d34607ccd4db0ccc8166041c2f00aebef49b666ebec07ea648e1cac82"
     },
+    "judgments": {
+      "ownerIntent": {
+        "modelRef": "magpie:claude-2/claude-haiku-5-5",
+        "reasonFirst": true,
+        "minConfidence": 800,
+        "timeoutMs": 6000
+      },
+      "outsideEffect": {
+        "modelRef": "magpie:claude-2/claude-haiku-5-5",
+        "reasonFirst": true,
+        "minConfidence": 800,
+        "timeoutMs": 6000
+      },
+      "outboundContent": {
+        "modelRef": "magpie:claude-2/claude-sonnet-5-5",
+        "reasonFirst": false,
+        "minConfidence": 800,
+        "timeoutMs": 8000
+      },
+      "importDuplicate": {
+        "modelRef": "magpie:claude-2/claude-haiku-5-5",
+        "reasonFirst": false,
+        "minConfidence": 800,
+        "timeoutMs": 30000
+      }
+    },
     "modelRef": "deepseek-primary",
     "contextWindow": 1000000,
     "maxTokens": 32768,

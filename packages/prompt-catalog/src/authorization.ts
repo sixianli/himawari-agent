@@ -4,10 +4,10 @@ export const OWNER_INTENT_QUESTION = fixedPrompt({
   id: "authorization.owner-intent-question",
   purpose:
     "对话里读过外来内容之后，Himawari 要做一件有后果的小事（例如设提醒）时，让判断模型只凭用户亲口说过的话，看用户是不是已经明说要做这件事",
-  usedBy: ["packages/platform-node/src/owner-intent-decision.ts"],
+  usedBy: ["packages/application/src/services/owner-intent-answer.ts"],
   layer: "background",
   output: "structured-choice",
-  parser: "parseOwnerIntentDecision",
+  parser: "parseJudgment",
   text: [
     "ownerWords 是用户在这个对话里亲口说过的话，按时间先后排列，最后一条最新；action 是 Himawari 现在要做的一件事，有工具名 tool 和参数 parameters。",
     "这道题问：用户是不是已经用自己的话明说了要做这件事？",
@@ -21,10 +21,10 @@ export const OUTSIDE_EFFECT_QUESTION = fixedPrompt({
   id: "authorization.outside-effect-question",
   purpose:
     "Himawari 在不登录的公开浏览器里打字、按键或点按钮之前，让判断模型看这一步会不会花钱、发给别人或改到网站上的东西；会的话，就算用户明说过也先问用户",
-  usedBy: ["packages/platform-node/src/owner-intent-decision.ts"],
+  usedBy: ["packages/application/src/services/owner-intent-answer.ts"],
   layer: "background",
   output: "structured-choice",
-  parser: "parseOwnerIntentDecision",
+  parser: "parseJudgment",
   text: [
     "action 是 Himawari 现在要在网页上做的一步：parameters 里的 action 是动作（打字、按键、点击、选择等），element 是要点或要填的元素，text 是要填的字，page 是当前网页的网址和标题。",
     "这道题只问：这一步一做完，会不会在网站那边或别人那里留下后果？和用户要不要做这件事无关。",
@@ -39,10 +39,10 @@ export const OUTBOUND_CONTENT_QUESTION = fixedPrompt({
   id: "authorization.outbound-content-question",
   purpose:
     "Himawari 要打开一个自己拼出来的网址，或往不登录的网页里填字之前，让判断模型看里面有没有这件活用不着的私人内容；有就退回重写，不送出去",
-  usedBy: ["packages/platform-node/src/outbound-content-decision.ts"],
+  usedBy: ["packages/application/src/services/outbound-content.ts"],
   layer: "background",
   output: "structured-choice",
-  parser: "parseOutboundContentDecision",
+  parser: "parseJudgment",
   text: [
     "outgoing 是 Himawari 马上要发给外面一个网站的内容。kind 是 web_address 时，content 是要打开的网址，整条网址都会被对方看到；kind 是 typed_text 时，content 是要填进对方网页的字。to 是对方网站。readings 是程序把 content 里编码过的部分试着解开的样子，解错的会是乱码，忽略乱码。",
     "ownerWords 是用户最近亲口说的话，最后一条最新；task 是 Himawari 正在做的活的说明，可能没有；earlier 是这之前已经发给外面网站的内容。",

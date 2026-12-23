@@ -629,6 +629,26 @@
     "changedIn": "ADR 0341 决定 7",
     "reason": "收件箱试满次数没处理成的事件留着，主对话每轮附上件数、来源和原因，她判断要不要告诉用户"
   },
+  "judgment.answer": {
+    "sha256": "ea064d294ee549f324a4fa77532fba37d4d4d9ebd8d94e292d37ca194983022c",
+    "changedIn": "ADR 0403",
+    "reason": "判断全部改用 Claude：判断题答什么格式写在公用的几句说明里；导入去重的题改成材料放在后面、说明不变"
+  },
+  "judgment.answer-each": {
+    "sha256": "844f53c27e3368f419db41cd343603d1436818df63947542bb5237b311e6b556",
+    "changedIn": "ADR 0403",
+    "reason": "判断全部改用 Claude：判断题答什么格式写在公用的几句说明里；导入去重的题改成材料放在后面、说明不变"
+  },
+  "judgment.answer-each-reason-first": {
+    "sha256": "599db057f7eb91805949cd3fe1a02d2856d02db40a00276b4c913a36968406fe",
+    "changedIn": "ADR 0403",
+    "reason": "判断全部改用 Claude：判断题答什么格式写在公用的几句说明里；导入去重的题改成材料放在后面、说明不变"
+  },
+  "judgment.answer-reason-first": {
+    "sha256": "a0ef948fd62461832167fdb3f099d9aae7b3c75df7eacf35f8365ada800fc0cd",
+    "changedIn": "ADR 0403",
+    "reason": "判断全部改用 Claude：判断题答什么格式写在公用的几句说明里；导入去重的题改成材料放在后面、说明不变"
+  },
   "mcp.find-memories": {
     "sha256": "e4055e30e32bc523e66e7af0c53462f3c0b3df83094baf693b7fb3551eb0e8fc",
     "changedIn": "提示词改版 PR②",
@@ -965,9 +985,9 @@
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
   "memory.import-duplicate-question": {
-    "sha256": "324340a48c186039fa92a6a4d0f7bb175cadfb4d107b573b24d5916cb56c3255",
-    "changedIn": "ADR 0271",
-    "reason": "新增：导入记忆前，判断模型逐条看已有记忆里有没有说的是同一件事的，代替网页上的字符串包含判重"
+    "sha256": "de8d3a6c97165684132adf54ed119d21fbc9d023a797f683208450d3bc6458f5",
+    "changedIn": "ADR 0403",
+    "reason": "判断全部改用 Claude：判断题答什么格式写在公用的几句说明里；导入去重的题改成材料放在后面、说明不变"
   },
   "memory.import.split": {
     "sha256": "b09fb66e5c280c9b61485cf8efdfb075b03b336fb65b4e00350c4d736fef370c",

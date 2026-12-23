@@ -290,12 +290,11 @@ export function installBrowserToolHarness(): void {
     const ownerIntent = new OwnerIntentGate({
       configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
       settings: {
-        enabled: true,
+        modelRef: "browser-harness",
         minConfidence: 900,
-        timeoutMs: 10_000,
-        model: "browser-harness",
-        secretRef: "browser-harness",
+        outsideEffectMinConfidence: 900,
       },
+      now: () => "2026-11-14T16:40 星期六",
       check: {
         check: async () => ({
           verdict: "not_explicit",

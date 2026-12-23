@@ -2,12 +2,11 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   buildPerceptionExtractionChunks,
-  IMPORT_DUPLICATE_DEFAULTS,
+  ImportDuplicateJudgment,
   importDuplicateVerdict,
   judgeRuleReview,
   type PerceptionExtractionChunk,
   type PerceptionRecord,
-  parseImportDuplicateAnswers,
   parsePerceptionExtraction,
   parsePrereview,
   parseRuleReviewAnswer,
@@ -28,7 +27,6 @@ import {
   parseThreadTitle,
   threadTitlePrompt,
 } from "../../apps/agent-service/src/production-thread-titles.ts";
-import { importDuplicateRequestBody } from "../../packages/platform-node/src/memory-import-duplicate-decision.ts";
 import {
   calibrateReasoningJudge,
   type ReasoningJudge,
@@ -39,6 +37,7 @@ import {
 } from "../../test/integration/fixtures/openrouter-live-configuration.ts";
 import { relayReasoningJudge } from "../../test/integration/tool-use/judge.ts";
 import { loadJudgeCalibration } from "../../test/integration/tool-use/questions.ts";
+import { claudeJudge, type JudgmentUnderTest } from "./claude-judge.ts";
 import {
   budgetedFetch,
   createEvalBudget,
@@ -49,9 +48,6 @@ import {
 const QUESTIONS_FILE = "test/fixtures/background-prompts-eval/questions.json";
 const CHAT_BASE = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
 const CHAT_MODEL = process.env["EVAL_CHAT_MODEL"] ?? OPENCODE_GO_MODEL;
-const JEV_BASE = process.env["EVAL_JEV_BASE_URL"] ?? "https://ai-gateway.vercel.sh/v1";
-const JEV_MODEL = process.env["EVAL_JEV_MODEL"] ?? "typesafe-ai/jev";
-const JEV_CALL_USD = 0.000015;
 const PROMPT = process.env["EVAL_PROMPT"];
 const ONLY = process.env["EVAL_ONLY"]?.split(",");
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "1");
@@ -85,8 +81,13 @@ function budget(): EvalBudget {
   return evalBudget;
 }
 const spentUsd = () => budget().spentUsd;
+let duplicateJudge: JudgmentUnderTest | undefined;
+function importDuplicateJudge(): JudgmentUnderTest {
+  duplicateJudge ??= claudeJudge(["importDuplicate"], () => budget());
+  return duplicateJudge;
+}
 
-async function post(url: string, body: string, budgeted: boolean): Promise<unknown> {
+async function post(url: string, body: string): Promise<unknown> {
   let last = "";
   for (let attempt = 0; attempt < 4; attempt += 1) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2000 * attempt));
@@ -99,8 +100,8 @@ async function post(url: string, body: string, budgeted: boolean): Promise<unkno
       },
       body,
     };
-    const response = await (budgeted ? budgetedFetch(budget(), url, init) : fetch(url, init)).catch(
-      (error: Error) => unlessOverBudget(error),
+    const response = await budgetedFetch(budget(), url, init).catch((error: Error) =>
+      unlessOverBudget(error),
     );
     if (response instanceof Error) {
       last = `EVAL_NETWORK: ${response.message}`;
@@ -122,7 +123,6 @@ async function generate(prompt: string): Promise<string> {
       max_tokens: 8000,
       messages: [{ role: "user", content: prompt }],
     }),
-    true,
   )) as {
     choices?: { message?: { content?: unknown } }[];
     usage?: { prompt_tokens?: number; completion_tokens?: number };
@@ -356,22 +356,16 @@ const adapters: Record<string, (question: Question) => Promise<Checked>> = {
   "memory.import-duplicate-question": async ({ input, expect: wanted }) => {
     const existing = input["existing"] as { key: string; text: string }[];
     const candidates = input["candidates"] as { text: string }[];
-    budget().spendFixed(JEV_CALL_USD);
-    const body = await post(
-      `${JEV_BASE}/decisions`,
-      importDuplicateRequestBody(JEV_MODEL, { existing, candidates }),
-      false,
-    );
-    const answers = parseImportDuplicateAnswers(
-      body,
-      JEV_MODEL,
-      candidates.length,
-      existing.map(({ key }) => key),
-    );
+    const { judge, settings } = importDuplicateJudge();
+    const answers = await new ImportDuplicateJudgment(judge).decide({
+      existing,
+      candidates,
+      signal: AbortSignal.timeout(settings.timeoutMs),
+    });
     const expected = wanted["verdicts"] as { verdict: unknown; matchKey?: string }[];
     const reasons = expected.flatMap((value, index) => {
       const answer = answers[index];
-      const verdict = importDuplicateVerdict(answer, IMPORT_DUPLICATE_DEFAULTS);
+      const verdict = importDuplicateVerdict(answer, settings.minConfidence);
       if (!oneOf(value.verdict, verdict))
         return [
           `第 ${index + 1} 条判成 ${verdict}（${JSON.stringify(answer)}），应是 ${JSON.stringify(value.verdict)}`,
@@ -464,6 +458,7 @@ describe.skipIf(!(CAP_USD > 0))("后台提示词评测：真模型按生产的�
           );
         } catch (error) {
           unlessOverBudget(error as Error);
+          duplicateJudge?.stopWhenOverBudget();
           checked = { reasons: [`调用失败：${(error as Error).message}`], answer: "" };
         }
         const judged =
@@ -485,6 +480,7 @@ describe.skipIf(!(CAP_USD > 0))("后台提示词评测：真模型按生产的�
     mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
     const report = {
       model: CHAT_MODEL,
+      ...(duplicateJudge?.described() ?? {}),
       runs: RUNS,
       spentUsd: Number(spentUsd().toFixed(4)),
       prompts: Object.fromEntries(byPrompt),
@@ -503,7 +499,11 @@ describe.skipIf(!(CAP_USD > 0))("后台提示词评测：真模型按生产的�
       path.join(OUTPUT_DIRECTORY, `${PROMPT ?? "all"}.json`),
       `${JSON.stringify(report, null, 2)}\n`,
     );
-    console.log(JSON.stringify({ spentUsd: report.spentUsd, prompts: report.prompts }));
+    const { outcomes: _, ...told } = report;
+    const failed = outcomes.flatMap(({ id, trials }) =>
+      trials.filter(({ ok }) => !ok).map(({ reasons }) => ({ id, reasons })),
+    );
+    console.log(JSON.stringify({ ...told, failed }, null, 2));
     expect(outcomes.length).toBeGreaterThan(0);
   }, 3_600_000);
 });
