@@ -1,13 +1,8 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-  schemaCatalog,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository, schemaCatalog } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -50,8 +45,7 @@ describe("[MS-1] machine samples every minute on an operator instance", () => {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-machine-"));
     directories.push(stateRoot);
     const databasePath = path.join(stateRoot, "product.sqlite");
-    const database = openQualifiedDatabase(databasePath);
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(databasePath);
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

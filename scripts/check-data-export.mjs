@@ -17,7 +17,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const slow = filesThatMigrateFromScratch((file) => readFileSync(path.join(root, file), "utf8"));
 for (const file of slow)
   console.error(
-    `DATA_EXPORT_MIGRATES_PER_TEST ${file} 每条用例都从空库跑全部迁移，机器忙时会超过时限；改用 test/fixtures/sqlite-migrated-template.ts 的 copyMigratedDatabase`,
+    `DATA_EXPORT_MIGRATES_PER_TEST ${file} 每条用例都从空库跑全部迁移，机器忙时会超过时限；改用 @himawari-agent/persistence-sqlite/test-support 的 copyMigratedDatabase`,
   );
 if (slow.length > 0) process.exit(1);
 const directory = mkdtempSync(path.join(tmpdir(), "himawari-data-export-"));

@@ -27,6 +27,7 @@ import {
   CHAT_TURN_CONTEXT_PREFACE,
   CHAT_TURN_MATERIAL_RULES,
   CONVERSATION_RECALL_TURN,
+  RECALLED_LINES_ALREADY_ATTACHED,
   REVIEW_BOARD_HEADER,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
@@ -1173,6 +1174,36 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       expect(last[4]).not.toContain(CHAT_MATERIAL_NOW_EMPTY.text);
       expect(last[5]).toContain("早点睡");
       expect(last[5]).toContain("交报告");
+    });
+
+    it("points at a recalled passage an earlier turn already brought and sends only the new one, each request continuing the one before", async () => {
+      const passage = (sequence: number, topic: string) =>
+        `${renderPrompt(CONVERSATION_RECALL_TURN, {
+          day: "2026-10-01",
+          conversationId: "thread-trip",
+          sequence: String(sequence),
+        })}\n用户：${topic}那天具体怎么安排，帮我把时间地点都写清楚\n你：${topic}安排在上午十点，车站东口集合`;
+      const found = (...passages: string[]) =>
+        material(
+          "conversation-recall",
+          "conversation-recall",
+          ["以前的原话：", ...passages].join("\n\n"),
+        );
+      const { bodies } = await conversation(
+        [
+          { prompt: "第一轮", blocks: [found(passage(5, "海南"))] },
+          { prompt: "第二轮", blocks: [found(passage(5, "海南"), passage(9, "京都"))] },
+          { prompt: "第三轮", blocks: [found(passage(9, "京都"), passage(13, "大阪"))] },
+        ],
+        (index) => ({ text: `回答${index}` }),
+        () => undefined,
+      );
+      expect(findConversationBreak(bodies)).toBeNull();
+      const whole = bodies.at(-1) ?? "";
+      for (const topic of ["海南", "京都", "大阪"])
+        expect(whole.split(`${topic}安排在上午十点`)).toHaveLength(2);
+      for (const sequence of ["5", "9"])
+        expect(whole).toContain(renderPrompt(RECALLED_LINES_ALREADY_ATTACHED, { sequence }));
     });
 
     it("REVERSE: a conversation frozen before the rule moved keeps the old preface and sends every item each turn", async () => {

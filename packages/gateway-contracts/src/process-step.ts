@@ -105,6 +105,20 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
       },
     ),
     actions: {
+      fill: {
+        text: {
+          "zh-CN": "填网页上的表",
+          en: "Filling in a form",
+          ja: "フォームに入力",
+        },
+      },
+      submit: {
+        text: {
+          "zh-CN": "请你看过再提交",
+          en: "Asking you before submitting",
+          ja: "送信前に確認をお願い",
+        },
+      },
       hand_over: {
         text: {
           "zh-CN": "请你接手浏览器",
