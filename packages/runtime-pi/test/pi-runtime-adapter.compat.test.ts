@@ -6407,3 +6407,39 @@ describe("[ADR-0369] rounds inside one run", () => {
     expect(() => adapter.noteRound(request.runId, { modelContent: "太晚了" })).not.toThrow();
   });
 });
+
+it("[I-261223-xkg9] marks every tool call with the first call of the same reply", async () => {
+  const read = (id: string) => ({ name: "read", id, arguments: { path: `${id}.txt` } });
+  const model = await createFauxModelFixture("done", read("first"), [
+    [read("second"), read("third")],
+    [read("fourth")],
+  ]);
+  const tools = new RecordingRuntimeTools();
+  vi.spyOn(tools, "listAuthorized").mockResolvedValue([
+    {
+      definition: "builtin-coding" as const,
+      name: "read",
+      capabilityRef: "coding.read",
+      capabilityHandleRef: null,
+    },
+  ]);
+  const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
+    egress: testModelEgress(),
+    projection: new RecordingProjection(),
+    tools,
+    models: model.models,
+    cwd: process.cwd(),
+    now: () => NOW,
+    admission: async (scope) => allowAdmission(scope),
+    logicalSlot: (_request, ordinal) => `tool-batch:${ordinal}`,
+  });
+  const events = await collect(adapter.run({ ...request, modelRef: model.descriptor.ref }));
+  expect(events.at(-1)?.type).toBe("runtime.completed");
+  expect(tools.execute.mock.calls.map(([call]) => [call.toolCallId, call.toolBatchRef])).toEqual([
+    ["first", "first"],
+    ["second", "second"],
+    ["third", "second"],
+    ["fourth", "fourth"],
+  ]);
+});

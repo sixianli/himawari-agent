@@ -58,6 +58,7 @@ export interface InboxDelivery {
     readonly signal: AbortSignal;
   }): Promise<InboxDeliveryResult>;
   sweep?(): Promise<number | null>;
+  settleProjects?(): Promise<void>;
 }
 
 export interface InboxWorkerOptions {
@@ -101,6 +102,8 @@ export class ProductionInboxWorker {
   readonly #inHand = new Set<string>();
   #restarted = false;
   #lookAgainInMs: number | null = null;
+  #settling: Promise<void> | undefined;
+  #settleAgain = false;
 
   constructor(options: InboxWorkerOptions) {
     this.#options = options;
@@ -124,12 +127,38 @@ export class ProductionInboxWorker {
       })) ?? null;
   }
 
+  #settleProjects(): void {
+    const { delivery } = this.#options;
+    if (!delivery.settleProjects) return;
+    if (this.#settling) {
+      this.#settleAgain = true;
+      return;
+    }
+    this.#settling = delivery
+      .settleProjects()
+      .catch((error: unknown) => this.#report("", error))
+      .finally(() => {
+        this.#settling = undefined;
+        if (!this.#settleAgain) return;
+        this.#settleAgain = false;
+        this.#settleProjects();
+      });
+  }
+
+  async finishSettling(): Promise<void> {
+    while (this.#settling) {
+      this.#settleAgain = false;
+      await this.#settling;
+    }
+  }
+
   async claim(skip: readonly InboxConversation[] = []): Promise<InboxClaim | undefined> {
     const { store, scope, clock } = this.#options;
     await this.#options.inbox
       .maintain({ inHand: [...this.#inHand] })
       .catch((error: unknown) => this.#report("", error));
     await this.lookAgain();
+    this.#settleProjects();
     if (!this.#restarted) {
       await store.releaseRunning({
         ...scope,
@@ -323,7 +352,7 @@ export class ProductionInboxWorker {
 }
 
 type InboxLoopWorker = Pick<ProductionInboxWorker, "claim" | "handle"> &
-  Partial<Pick<ProductionInboxWorker, "lookAgain" | "lookAgainInMs">>;
+  Partial<Pick<ProductionInboxWorker, "lookAgain" | "lookAgainInMs" | "finishSettling">>;
 
 export class InboxLoop {
   readonly #worker: InboxLoopWorker;
@@ -431,5 +460,6 @@ export class InboxLoop {
     this.#timer = undefined;
     await this.#ticking?.catch(() => undefined);
     await Promise.all([...this.#inflight]);
+    await this.#worker.finishSettling?.();
   }
 }
