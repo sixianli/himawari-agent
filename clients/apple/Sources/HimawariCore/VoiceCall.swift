@@ -1,0 +1,242 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+public struct VoiceHeard: Sendable, Equatable {
+    public let fromMs: Int
+    public let toMs: Int
+    public let text: String
+    public let isFinal: Bool
+
+    public init(fromMs: Int, toMs: Int, text: String, isFinal: Bool) {
+        self.fromMs = max(0, fromMs)
+        self.toMs = max(self.fromMs, toMs)
+        self.text = text
+        self.isFinal = isFinal
+    }
+
+    var middleMs: Int { (fromMs + toMs) / 2 }
+}
+
+public enum VoiceCallEnd: String, Sendable, Equatable {
+    case owner
+    case quiet
+    case phoneGone = "phone_gone"
+    case elsewhere
+    case credit
+    case failed
+    case closing
+}
+
+public struct VoiceKept: Sendable, Equatable {
+    public let throughMs: Int
+    public let ownerMessageId: String?
+    public let reply: Int?
+    public let replyMessageId: String?
+
+    public init(throughMs: Int, ownerMessageId: String?, reply: Int?, replyMessageId: String?) {
+        self.throughMs = throughMs
+        self.ownerMessageId = ownerMessageId
+        self.reply = reply
+        self.replyMessageId = replyMessageId
+    }
+}
+
+public enum VoiceCallNews: Sendable, Equatable {
+    case state(live: Bool)
+    case settle(throughMs: Int)
+    case speaking(reply: Int, readsMessageId: String?)
+    case saying(reply: Int, text: String)
+    case stop(reply: Int)
+    case said(reply: Int)
+    case kept(VoiceKept)
+    case ended(VoiceCallEnd)
+
+    public static func decode(_ data: Data) -> VoiceCallNews? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let type = object["type"] as? String
+        else { return nil }
+        let reply = object["reply"] as? Int
+        let throughMs = (object["throughMs"] as? NSNumber).map { Int($0.doubleValue.rounded()) }
+        switch type {
+        case "state":
+            return (object["state"] as? String).map { .state(live: $0 == "live") }
+        case "settle":
+            return throughMs.map(VoiceCallNews.settle)
+        case "speaking":
+            return reply.map { .speaking(reply: $0, readsMessageId: object["readsMessageId"] as? String) }
+        case "saying":
+            guard let reply, let text = object["text"] as? String else { return nil }
+            return .saying(reply: reply, text: text)
+        case "stop":
+            return reply.map(VoiceCallNews.stop)
+        case "said":
+            return reply.map(VoiceCallNews.said)
+        case "kept":
+            return throughMs.map {
+                .kept(VoiceKept(
+                    throughMs: $0,
+                    ownerMessageId: object["ownerMessageId"] as? String,
+                    reply: reply,
+                    replyMessageId: object["replyMessageId"] as? String
+                ))
+            }
+        case "ended":
+            return .ended((object["reason"] as? String).flatMap(VoiceCallEnd.init(rawValue:)) ?? .failed)
+        default:
+            return nil
+        }
+    }
+}
+
+public enum VoiceCallFrame: Sendable, Equatable {
+    case mic(atMs: Int)
+    case heard(VoiceHeard)
+    case settled(throughMs: Int)
+    case stopped(reply: Int, playedMs: Int)
+    case end
+
+    public static let heardLetters = 4000
+
+    public func encoded() throws -> String {
+        let object: [String: Any]
+        switch self {
+        case let .mic(atMs):
+            object = ["type": "mic", "at": atMs]
+        case let .heard(heard):
+            let text = String(String.UnicodeScalarView(heard.text.unicodeScalars.prefix(Self.heardLetters)))
+            object = ["type": "heard", "from": heard.fromMs, "to": heard.toMs, "text": text, "final": heard.isFinal]
+        case let .settled(throughMs):
+            object = ["type": "settled", "through": throughMs]
+        case let .stopped(reply, playedMs):
+            object = ["type": "stopped", "reply": reply, "playedMs": max(0, playedMs)]
+        case .end:
+            object = ["type": "end"]
+        }
+        return String(decoding: try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]), as: UTF8.self)
+    }
+}
+
+public enum VoiceCallArrival: Sendable, Equatable {
+    case news(VoiceCallNews)
+    case sound(Data)
+}
+
+public protocol VoiceCallChannel: AnyObject, Sendable {
+    func send(_ frame: VoiceCallFrame) async throws
+    func send(sound: Data) async throws
+    func receive() async throws -> VoiceCallArrival?
+    func close()
+}
+
+public final class WebSocketVoiceCallChannel: VoiceCallChannel, @unchecked Sendable {
+    public static let pingEvery: TimeInterval = 4
+    public static let silentTooLong: TimeInterval = 9
+
+    private let task: URLSessionWebSocketTask
+    private let liveness = LivenessDeadline { WebSocketVoiceCallChannel.silentTooLong }
+    private var watching: Task<Void, Never>?
+
+    public init(request: URLRequest, session: URLSession = .shared) {
+        var upgraded = request
+        if let url = request.url, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            components.scheme = components.scheme == "http" ? "ws" : "wss"
+            upgraded.url = components.url
+        }
+        task = session.webSocketTask(with: upgraded)
+        task.resume()
+        watching = Task { [task, liveness] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(Self.pingEvery))
+                guard !Task.isCancelled else { return }
+                if liveness.expired() {
+                    task.cancel(with: .goingAway, reason: nil)
+                    return
+                }
+                task.sendPing { error in
+                    if error == nil { liveness.touch() }
+                }
+            }
+        }
+    }
+
+    deinit {
+        watching?.cancel()
+    }
+
+    public func send(_ frame: VoiceCallFrame) async throws {
+        try await task.send(.string(try frame.encoded()))
+    }
+
+    public func send(sound: Data) async throws {
+        try await task.send(.data(sound))
+    }
+
+    public func receive() async throws -> VoiceCallArrival? {
+        while true {
+            let message: URLSessionWebSocketTask.Message
+            do {
+                message = try await task.receive()
+            } catch {
+                if let response = task.response as? HTTPURLResponse, response.statusCode >= 400 {
+                    throw DeviceAPIError.server(status: response.statusCode, code: nil)
+                }
+                if task.closeCode != .invalid { return nil }
+                throw error
+            }
+            liveness.touch()
+            switch message {
+            case let .string(text):
+                if let news = VoiceCallNews.decode(Data(text.utf8)) { return .news(news) }
+            case let .data(data):
+                return .sound(data)
+            @unknown default:
+                continue
+            }
+        }
+    }
+
+    public func close() {
+        watching?.cancel()
+        task.cancel(with: .normalClosure, reason: nil)
+    }
+}
+
+public struct VoiceUsage: Codable, Sendable, Equatable {
+    public let spokenSeconds: Int
+    public let leftSeconds: Int?
+    public let usedMicros: Int
+    public let creditMicros: Int
+    public let usedUp: Bool
+    public let resetsAt: String
+
+    public init(spokenSeconds: Int, leftSeconds: Int?, usedMicros: Int, creditMicros: Int, usedUp: Bool, resetsAt: String) {
+        self.spokenSeconds = spokenSeconds
+        self.leftSeconds = leftSeconds
+        self.usedMicros = usedMicros
+        self.creditMicros = creditMicros
+        self.usedUp = usedUp
+        self.resetsAt = resetsAt
+    }
+}
+
+extension DeviceAPI {
+    public func voiceCall(threadId: String, callId: String) async throws -> VoiceCallChannel {
+        let request = try await http.signedRequest(DeviceRequest(
+            method: "GET",
+            path: "threads/\(threadId)/voice",
+            query: [URLQueryItem(name: "call", value: callId)]
+        ))
+        return WebSocketVoiceCallChannel(request: request)
+    }
+
+    public func voiceUsage() async throws -> VoiceUsage {
+        let data = try await http.send(DeviceRequest(method: "GET", path: "voice/usage"))
+        do {
+            return try JSONDecoder().decode(VoiceUsage.self, from: data)
+        } catch {
+            throw DeviceAPIError.invalidResponse
+        }
+    }
+}
