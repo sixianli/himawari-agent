@@ -9,6 +9,7 @@ import {
   loadBundledMigrations,
   openQualifiedDatabase,
 } from "../src/index.ts";
+import { schemaCatalog } from "../src/schema-catalog.ts";
 
 const directories: string[] = [];
 const T0 = "2026-12-21T00:00:00.000Z";
@@ -79,6 +80,15 @@ describe("device ability choices migration", () => {
     expect(() =>
       database.prepare("UPDATE device_ability_choices SET choice = 'sometimes'").run(),
     ).toThrow();
+    expect(schemaCatalog.find(({ table }) => table === "device_ability_choices")).toMatchObject({
+      productPort: "DeviceActionStorePort",
+      encryption: "metadata_only",
+      deletion: "cascade with the device, Owner or Agent deletion",
+    });
+    database.prepare("DELETE FROM paired_devices WHERE id = ?").run(PHONE);
+    expect(
+      database.prepare("SELECT COUNT(*) AS kept FROM device_ability_choices").get(),
+    ).toMatchObject({ kept: 0 });
     database.close();
   });
 });
