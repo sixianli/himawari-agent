@@ -13,6 +13,7 @@ import {
 } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import path from "node:path";
+import type { Duplex } from "node:stream";
 import { REJECTED_PATH_COMPONENT_PREFIX } from "@himawari-agent/execution-contracts";
 import { type DockerCommand, dockerCli } from "../execution-backend/docker-command.ts";
 import type { ProjectComputersConfig, UserComputerConfig } from "./config.ts";
@@ -22,6 +23,7 @@ import {
   prepareComputerDisk,
   removeComputerDisk,
 } from "./disk.ts";
+import { connectToProgram, join } from "./door.ts";
 import {
   allocatedBytes,
   decideDiskRoom,
@@ -78,6 +80,8 @@ import {
   COMPUTER_HOME,
   COMPUTER_RUNTIME,
   USER_COMPUTER_KINDS,
+  type UserComputerDoorInput,
+  type UserComputerDoors,
   type UserComputerDraftApplyResult,
   type UserComputerDraftFile,
   type UserComputerDraftInput,
@@ -239,6 +243,9 @@ interface Inspected {
   readonly Id: string;
   readonly State: { readonly Running: boolean };
   readonly Config: { readonly Labels: Record<string, string> | null };
+  readonly NetworkSettings?: {
+    readonly Networks?: Record<string, { readonly IPAddress?: string }>;
+  };
 }
 
 export interface UserComputerManagerOptions {
@@ -310,7 +317,8 @@ export class UserComputerManager
     UserComputerWorkspaces,
     UserComputerLiveViews,
     UserComputerDrafts,
-    UserComputerProjects
+    UserComputerProjects,
+    UserComputerDoors
 {
   private readonly config: UserComputerConfig;
   private readonly docker: DockerCommand;
@@ -451,6 +459,41 @@ export class UserComputerManager
   private lineTarget(line: ProjectLine): ComputerTarget {
     const key = projectLineKey(computerOwnerKey(line.ownerId), line.project, line.line);
     return { key, networkKey: key, home: null, line };
+  }
+
+  async door(input: UserComputerDoorInput, stream: Duplex): Promise<void> {
+    if (this.closed) throw new UserComputerError("COMPUTER_UNAVAILABLE", "电脑管理已关闭");
+    const { ownerId, project, line, port } = input;
+    const target = this.projectLine({ ownerId, project, line });
+    if (!Number.isInteger(port) || port < 1 || port > 65_535)
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "port");
+    const names = computerNames(target.key);
+    const entry = this.entry(target.key);
+    entry.activeCalls++;
+    entry.lastActivityMs = this.now();
+    try {
+      const container = await this.inspect(names.container);
+      if (!container?.State.Running)
+        throw new UserComputerError("COMPUTER_PROGRAM_NOT_RUNNING", "电脑在休眠");
+      if (!entry.egress)
+        await this.withLock(entry, () =>
+          this.ensureRunning(target, entry, this.now() + this.config.commandTimeoutMs, null),
+        );
+      const address = Object.values(container.NetworkSettings?.Networks ?? {})
+        .map(({ IPAddress }) => IPAddress)
+        .find(Boolean);
+      if (!address) throw new UserComputerError("COMPUTER_UNAVAILABLE", "电脑没有网络地址");
+      const program = await connectToProgram(address, port, this.config.commandTimeoutMs);
+      if (stream.destroyed) {
+        program.destroy();
+        return;
+      }
+      stream.write(`${JSON.stringify({ ok: true, result: {} })}\n`);
+      await join(stream, program);
+    } finally {
+      entry.activeCalls--;
+      entry.lastActivityMs = this.now();
+    }
   }
 
   async live(input: UserComputerLiveInput, stream: UserComputerLiveStream): Promise<void> {
