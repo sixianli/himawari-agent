@@ -26,7 +26,7 @@
   "computer": {
     "runtime": "runsc",
     "disk": { "mode": "loop", "sizeBytes": 10737418240, "draftSizeBytes": 4294967296 },
-    "resources": { "memoryBytes": 2147483648, "cpus": 1, "maxProcesses": 512 },
+    "resources": { "memoryBytes": 2147483648, "cpus": 2, "maxProcesses": 512 },
     "admission": {
       "startBytes": 536870912,
       "reserveBytes": 4294967296,
@@ -51,7 +51,11 @@
         "runBytes": 67108864,
         "sharedMemoryBytes": 536870912
       },
-      "disk": { "sizeBytes": 21474836480, "reserveBytes": 21474836480 },
+      "disk": {
+        "sizeBytes": 21474836480,
+        "startBytes": 4294967296,
+        "reserveBytes": 21474836480
+      },
       "network": { "pool": "10.231.0.0/16", "proxyPort": 3128 },
       "keepAfterUseMs": 120000
     }

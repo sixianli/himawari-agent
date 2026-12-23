@@ -15,6 +15,8 @@ struct DeveloperPage: View {
     @State private var chosen: DeveloperRoute?
     @State private var before: DeveloperRoute?
 
+    @Environment(\.developerContextOpen) private var contextOpen
+
     private var current: DeveloperRoute { chosen ?? route }
 
     private var phase: DeveloperStore.Phase {
@@ -29,6 +31,27 @@ struct DeveloperPage: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            page.task(id: openedContextAnchor) {
+                guard let openedContextAnchor else { return }
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled else { return }
+                proxy.scrollTo(openedContextAnchor, anchor: .top)
+            }
+        }
+    }
+
+    private var openedContextAnchor: String? {
+        guard !contextOpen.isEmpty, let screen else { return nil }
+        for case .context(let context) in screen.blocks {
+            if let part = context.parts.first(where: { contextOpen.contains($0.name) }) {
+                return DeveloperContextRows.anchor(part.name)
+            }
+        }
+        return nil
+    }
+
+    private var page: some View {
         GroupedPage(screen?.title ?? M.developerTitle) {
             switch phase {
             case .loading:
@@ -883,6 +906,8 @@ extension EnvironmentValues {
 }
 
 struct DeveloperContextRows: View {
+    static func anchor(_ name: String) -> String { "developer.context.\(name)" }
+
     let context: DeveloperContext
     @State private var expanded: Set<Int>
     @State private var expandedItems: Set<String>
@@ -927,6 +952,7 @@ struct DeveloperContextRows: View {
             }
             .accessibilityLabel(Text(row.spokenName))
             .accessibilityValue(Text(row.spokenState))
+            .id(Self.anchor(part.name))
             if expanded.contains(index) {
                 ForEach(Array(part.items.enumerated()), id: \.offset) { itemIndex, item in
                     let key = "\(index).\(itemIndex)"
