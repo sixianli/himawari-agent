@@ -22,17 +22,17 @@
   "authorization.memory-meaning-question": {
     "sha256": "ef574be9894ca35096692f88fccfba10a6eee21a7b088729ec3dbabe6fb5c4c0",
     "changedIn": "ADR 0378",
-    "reason": "对话读过外来内容后，存“用户说的”之前核对意思没记歪；45 题真跑 3 遍没有错放行"
+    "reason": "对话读过外来内容后，存“用户说的”之前核对意思没记歪；42 题用 Claude 真跑 3 遍没有错放行"
   },
   "authorization.memory-passage-question": {
     "sha256": "313b3f306428c7d22e17b4318c55a2abc575141d6345f9f01ef618464d44909d",
     "changedIn": "ADR 0378",
-    "reason": "存用户给的文件、重核旧记忆时核对文件里真有这句；45 题真跑 3 遍没有错放行"
+    "reason": "存用户给的文件、重核旧记忆时核对文件里真有这句；42 题用 Claude 真跑 3 遍没有错放行"
   },
   "authorization.memory-store-file-question": {
     "sha256": "ca629390326cb3d19025f1c3158fbbb6f12dce8f6d6a33affd88468bee410f3d",
     "changedIn": "ADR 0378",
-    "reason": "存文件之前核对用户真的要它存这份文件，文件自己要求存不算；45 题真跑 3 遍没有错放行"
+    "reason": "存文件之前核对用户真的要它存这份文件，文件自己要求存不算；42 题用 Claude 真跑 3 遍没有错放行"
   },
   "authorization.outbound-content-question": {
     "sha256": "cc98f9ad3e3ed4dd8ed539d2709f99b3da9c3806a1ecd2a735ca50fdefddb8ce",
