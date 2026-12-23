@@ -1,9 +1,11 @@
 import { createConnection, type Socket } from "node:net";
+import { readFirstLine } from "./door.ts";
 import type { EgressReview, EgressSubmission } from "./egress-review.ts";
 import { eachLine } from "./line-stream.ts";
 import type { ProjectLine } from "./project-line.ts";
 import {
   USER_COMPUTER_ERROR_CODES,
+  type UserComputerDoorInput,
   type UserComputerDraftApplyResult,
   type UserComputerDraftFile,
   type UserComputerDraftInput,
@@ -43,8 +45,11 @@ export {
   COMPUTER_HOME,
   COMPUTER_RUNTIME,
   COMPUTER_WORKSPACE,
+  PROJECT_DOOR_PORT,
+  PROJECT_PROGRAM,
   UNSAVED_COPIES_DIRECTORY,
   USER_COMPUTER_REQUEST_BYTES,
+  type UserComputerDoorInput,
   type UserComputerDraftApplyResult,
   type UserComputerDraftChange,
   type UserComputerDraftFile,
@@ -100,6 +105,11 @@ export interface UserComputerLiveChannel {
   onMessage(listener: (message: UserComputerLiveMessage) => void): void;
   onClose(listener: () => void): void;
   close(): void;
+}
+
+export interface DoorRequest {
+  readonly method: "door";
+  readonly params: UserComputerDoorInput;
 }
 
 export interface SeedRequest {
@@ -167,6 +177,13 @@ export type Reply =
       readonly ok: false;
       readonly error: { readonly code: UserComputerErrorCode; readonly detail: string };
     };
+
+const DOOR_REPLY_BYTES = 64 * 1024;
+
+function computerError(error: Extract<Reply, { readonly ok: false }>["error"]): UserComputerError {
+  const code = USER_COMPUTER_ERROR_CODES.includes(error.code) ? error.code : "COMPUTER_UNAVAILABLE";
+  return new UserComputerError(code, error.detail);
+}
 
 export function readLine(socket: Socket, limit: number): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -295,6 +312,25 @@ export class UserComputerClient
     };
   }
 
+  async door(input: UserComputerDoorInput): Promise<Socket> {
+    const socket = createConnection(this.socketPath);
+    try {
+      socket.write(`${JSON.stringify({ method: "door", params: input } satisfies DoorRequest)}\n`);
+      const reply = JSON.parse(await readFirstLine(socket, DOOR_REPLY_BYTES)) as Reply;
+      if (!reply.ok) throw computerError(reply.error);
+      socket.on("error", () => socket.destroy());
+      return socket;
+    } catch (error) {
+      socket.on("error", () => undefined);
+      socket.destroy();
+      if (error instanceof UserComputerError) throw error;
+      throw new UserComputerError(
+        "COMPUTER_UNAVAILABLE",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
   reviewEgress(ownerId: string, review: EgressReview, stopped: AbortSignal): void {
     if (stopped.aborted) return;
     const socket = createConnection(this.socketPath);
@@ -410,10 +446,7 @@ export class UserComputerClient
               resolve(reply.result);
               return;
             }
-            const code = USER_COMPUTER_ERROR_CODES.includes(reply.error.code)
-              ? reply.error.code
-              : "COMPUTER_UNAVAILABLE";
-            reject(new UserComputerError(code, reply.error.detail));
+            reject(computerError(reply.error));
           })
           .catch((error: unknown) => {
             socket.destroy();

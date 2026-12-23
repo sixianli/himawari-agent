@@ -7,15 +7,17 @@
   "judge": "program",
   "questions": ["scripts/evals/egress-submission-live.eval.ts"],
   "watch": [
-    "packages/platform-node/src/submission-decision.ts",
-    "packages/application/src/services/submission-answer.ts"
+    "packages/application/src/services/web-request-judgment.ts",
+    "scripts/evals/claude-judge.ts",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "packages/application/src/services/judgment-answer.ts"
   ],
-  "prompts": ["authorization.submission-question"],
+  "prompts": ["authorization.web-request-question", "judgment.answer-reason-first"],
   "weekly": true,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/egress-submission-live.eval.ts",
     "trials": 3,
-    "budgetUsd": 0.1
+    "budgetUsd": 0.3
   },
   "judges": ["scripts/evals/egress-submission-live.eval.ts"]
 }

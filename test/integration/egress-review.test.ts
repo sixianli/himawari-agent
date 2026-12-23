@@ -1,22 +1,17 @@
 import { mkdtemp, rm } from "node:fs/promises";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { SubmissionDecision } from "@himawari-agent/platform-node";
+import type { EgressReview } from "@himawari-agent/runtime-sandbox/computers";
 import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  egressReview,
-  productionEgressReview,
-} from "../../apps/agent-service/src/production-egress-review.js";
+import { productionEgressReview } from "../../apps/agent-service/src/production-egress-review.js";
 import {
   type EgressReviewChannel,
   EgressReviewDesk,
 } from "../../packages/runtime-sandbox/src/user-computer/egress-review.ts";
 import { serveUserComputers } from "../../packages/runtime-sandbox/src/user-computer/protocol.ts";
+import { type AskedJudgment, startJudgmentService } from "../fixtures/judgment-service.js";
 
-const MODEL = "typesafe-ai/jev";
 const OWNER = "owner-1";
 const cleanups: (() => Promise<unknown> | unknown)[] = [];
 
@@ -34,44 +29,17 @@ const submission = (url: string) => ({
   bodyTruncated: false,
 });
 
-async function judge(): Promise<{ readonly baseUrl: string; readonly shown: string[] }> {
-  const shown: string[] = [];
-  const server: Server = createServer((request, response) => {
-    let body = "";
-    request.on("data", (chunk) => {
-      body += String(chunk);
-    });
-    request.on("end", () => {
-      const { data } = JSON.parse(body).input[0].content[0];
-      shown.push(JSON.stringify(data));
-      if (data.url.endsWith("/down")) {
-        response.writeHead(503).end();
-        return;
-      }
-      const nothing = data.url.endsWith("/search") ? 0.99 : data.url.endsWith("/unsure") ? 0.7 : 0;
-      response.setHeader("content-type", "application/json");
-      response.end(
-        JSON.stringify({
-          model: MODEL,
-          answers: [
-            {
-              type: "choice",
-              name: "submission",
-              choice: nothing >= 0.5 ? "nothing" : "leaves",
-              confidence: Math.max(nothing, 1 - nothing),
-              probabilities: { nothing, leaves: 1 - nothing },
-            },
-          ],
-        }),
-      );
-    });
+async function judgeAnswering(answer: (asked: AskedJudgment) => unknown) {
+  const service = await startJudgmentService({
+    kinds: ["webRequest"],
+    settings: { minConfidence: 900 },
+    answer,
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  cleanups.push(() => new Promise((resolve) => server.close(resolve)));
-  return { baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, shown };
+  cleanups.push(() => service.close());
+  return service;
 }
 
-async function deskAsking(review: ReturnType<typeof egressReview>): Promise<EgressReviewDesk> {
+async function deskAsking(review: EgressReview): Promise<EgressReviewDesk> {
   const directory = await mkdtemp(path.join(tmpdir(), "egress-review-"));
   cleanups.push(() => rm(directory, { recursive: true, force: true }));
   const desk = new EgressReviewDesk(5_000);
@@ -92,9 +60,13 @@ async function deskAsking(review: ReturnType<typeof egressReview>): Promise<Egre
 
 describe("[ADR-0376] Himawari decides what an online computer may submit", () => {
   it("lets a lookup out, and keeps back what leaves something behind, what it is unsure of and what it could not ask about", async () => {
-    const { baseUrl, shown } = await judge();
-    const check = new SubmissionDecision({ model: MODEL, apiKey: async () => "k", baseUrl });
-    const desk = await deskAsking(egressReview(check, { minConfidence: 900, timeoutMs: 2_000 }));
+    const { judge, asked } = await judgeAnswering(({ data }) => {
+      const url = String(data["url"]);
+      if (url.endsWith("/down")) return null;
+      if (url.endsWith("/order")) return { choice: "leaves", confidence: 99 };
+      return { choice: "nothing", confidence: url.endsWith("/unsure") ? 70 : 99 };
+    });
+    const desk = await deskAsking(productionEgressReview(judge));
     const { signal } = new AbortController();
     const verdicts = await Promise.all(
       ["search", "order", "unsure", "down"].map((page) =>
@@ -108,13 +80,34 @@ describe("[ADR-0376] Himawari decides what an online computer may submit", () =>
       leaves,
       { action: "deny", reason: "NOT_JUDGED" },
     ]);
-    expect(shown.join()).not.toContain(OWNER);
+    expect(asked[0]?.data).toEqual({
+      method: "POST",
+      url: "https://shop.example/search",
+      contentType: null,
+      readable: true,
+      onlyStart: false,
+      body: "",
+    });
+    expect(JSON.stringify(asked)).not.toContain(OWNER);
+  });
+
+  it("shows the judge the start of a body too long to send, and says it is only the start", async () => {
+    const { judge, asked } = await judgeAnswering(() => ({ choice: "leaves", confidence: 95 }));
+    const body = `开头${"字\n".repeat(20_000)}`;
+
+    await productionEgressReview(judge)(
+      { ...submission("https://shop.example/search"), body },
+      new AbortController().signal,
+    );
+
+    const { body: shown, onlyStart } = asked[0]?.data as { body: string; onlyStart: boolean };
+    expect(onlyStart).toBe(true);
+    expect(body.startsWith(shown)).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(asked[0]?.data))).toBeGreaterThan(32_000);
   });
 
   it("lets nothing out when no judge is configured", async () => {
-    const desk = await deskAsking(
-      productionEgressReview({ configuration: {} as never, secretSource: {} as never }),
-    );
+    const desk = await deskAsking(productionEgressReview(undefined));
     expect(
       await desk.review(submission("https://shop.example/search"), new AbortController().signal),
     ).toEqual({ action: "deny", reason: "NOT_JUDGED" });

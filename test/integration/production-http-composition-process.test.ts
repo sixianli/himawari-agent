@@ -12,11 +12,8 @@ import {
   findClientCapability,
   requiredClientTier,
 } from "@himawari-agent/gateway-contracts";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-} from "@himawari-agent/persistence-sqlite";
+import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   generateSetupCode,
   initializeStateRoot,
@@ -655,8 +652,7 @@ async function productionBrowserSettings(): Promise<Record<string, unknown>> {
 
 async function initializeTestDatabase(): Promise<void> {
   databasePath = path.join((await initializeStateRoot(stateRoot)).data, "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

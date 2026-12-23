@@ -23,6 +23,7 @@ export type EgressReview = (
 
 export interface EgressReviewChannel {
   readonly write: (line: string) => void;
+  readonly close: () => void;
   readonly closed: AbortSignal;
 }
 
@@ -78,6 +79,11 @@ export class EgressReviewDesk {
       const waiting = this.#waiting.get(answer.id);
       if (waiting?.submission.line.ownerId === ownerId) waiting.settle(verdictOf(answer.verdict));
     };
+  }
+
+  close(): void {
+    for (const channel of [...this.#reviewers.values()].flat()) channel.close();
+    for (const { settle } of [...this.#waiting.values()]) settle(NOT_JUDGED);
   }
 
   #detach(ownerId: string, channel: EgressReviewChannel): void {

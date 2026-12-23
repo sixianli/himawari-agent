@@ -8,12 +8,20 @@ on:
         type: choice
         options:
           - scripts/evals/long-task-live.eval.ts
+          - scripts/evals/tool-use-live.eval.ts
           - scripts/evals/task-tree-live.eval.ts
           - scripts/evals/compaction-summary-live.eval.ts
+          - scripts/evals/short-reply-live.eval.ts
           - scripts/evals/whole-projects-live.eval.ts
           - scripts/evals/proactive-live.eval.ts
           - scripts/evals/proactive-prepare-live.eval.ts
           - scripts/evals/integrity-exam.mjs
+          - scripts/evals/owner-intent-live.eval.ts
+          - scripts/evals/browser-step-live.eval.ts
+          - scripts/evals/browser-submission-live.eval.ts
+          - scripts/evals/outbound-content-live.eval.ts
+          - scripts/evals/egress-submission-live.eval.ts
+          - scripts/evals/background-prompts-live.eval.ts
       model:
         description: Anthropic 模型名（照 Anthropic 文档原样填）
         required: true
@@ -32,6 +40,19 @@ on:
         required: false
         type: string
         default: ""
+      judgment:
+        description: '只给判断题用：换一种答法来考，例如 {"reasonFirst":true}，留空照生产配置'
+        required: false
+        type: string
+        default: ""
+      tool_loading:
+        description: 工具怎么给：production 按生产 30 天用量只常驻常用的、其余按需加载；all-resident 每次请求带全部工具
+        required: true
+        type: choice
+        default: production
+        options:
+          - production
+          - all-resident
       cap_usd:
         description: 这一次最多花多少美元（超了就停）
         required: true
@@ -39,7 +60,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: eval-claude-manual-${{ github.ref }}
+  group: eval-claude-manual-${{ github.ref }}-${{ inputs.suite }}-${{ inputs.judgment }}
   cancel-in-progress: false
 defaults:
   run:
@@ -75,9 +96,57 @@ jobs:
           path: .ci-output/integrity-exam
           if-no-files-found: warn
           retention-days: 30
+  judgments:
+    name: eval/judgments
+    if: ${{ github.repository == 'sixianli/himawari-agent' && contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts"]'), inputs.suite) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CI_NODE: 22.22.3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 安装并核验固定工具
+        run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node "$CI_NODE"
+      - name: 隔离安装依赖及 SQLite 探针
+        run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation
+      - name: 判断题照生产的问法直接问 Anthropic
+        env:
+          EVAL_API_KEY: ${{ secrets.EVAL_ANTHROPIC_API_KEY }}
+          EVAL_MODEL: ${{ inputs.model }}
+          EVAL_MODEL_COST: ${{ inputs.cost }}
+          EVAL_RUNS: ${{ inputs.runs }}
+          EVAL_JUDGMENT: ${{ inputs.judgment }}
+          EVAL_PROMPT: memory.import-duplicate-question
+          ONLY: ${{ inputs.only }}
+          EVAL_CONFIRM_COST: ${{ inputs.cap_usd }}
+          EVAL_OUT: ${{ github.workspace }}/.ci-output/eval-judgments
+          SUITE: ${{ inputs.suite }}
+        run: |
+          [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_ANTHROPIC_API_KEY 密钥"; exit 1; }
+          if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
+          .ci-output/tools/bin/node node_modules/vitest/vitest.mjs run --config scripts/evals/vitest.config.mts "$SUITE"
+      - name: 成绩（只有题集自己的题，没有用户数据）
+        if: ${{ always() }}
+        run: |
+          for file in .ci-output/eval-judgments/*.json; do
+            node -e 'const { outcomes, ...told } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); console.log(JSON.stringify({ ...told, failed: outcomes.filter(({ error, trials }) => error || trials?.some(({ ok }) => !ok)) }, null, 1))' "$file"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() }}
+        with:
+          name: eval-judgments-${{ github.run_id }}
+          path: .ci-output/eval-judgments
+          if-no-files-found: warn
+          retention-days: 30
   eval:
     name: eval/claude-manual
-    if: ${{ github.repository == 'sixianli/himawari-agent' && inputs.suite != 'scripts/evals/integrity-exam.mjs' }}
+    if: ${{ github.repository == 'sixianli/himawari-agent' && inputs.suite != 'scripts/evals/integrity-exam.mjs' && !contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts"]'), inputs.suite) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -127,12 +196,14 @@ jobs:
           EVAL_OUT: ${{ github.workspace }}/.ci-output/eval-claude/result
           EVAL_LOG_DIR: ${{ github.workspace }}/.ci-output/eval-claude/logs
           EVAL_REQUEST_DIR: ${{ github.workspace }}/.ci-output/eval-claude/result/requests
+          EVAL_TOOL_LOADING: ${{ inputs.tool_loading }}
+          EVAL_SPLIT: all
           SUITE: ${{ inputs.suite }}
         run: |
           [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_ANTHROPIC_API_KEY 密钥"; exit 1; }
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
           mkdir -p "$EVAL_OUT" "$EVAL_LOG_DIR"
-          echo "提交 $(git rev-parse HEAD)，题集 ${SUITE}，模型 ${EVAL_MODEL}，每题 ${EVAL_RUNS} 次，上限 ${EVAL_CONFIRM_COST} 美元" >> "$GITHUB_STEP_SUMMARY"
+          echo "提交 $(git rev-parse HEAD)，题集 ${SUITE}，模型 ${EVAL_MODEL}，每题 ${EVAL_RUNS} 次，工具 ${EVAL_TOOL_LOADING}，上限 ${EVAL_CONFIRM_COST} 美元" >> "$GITHUB_STEP_SUMMARY"
           bash scripts/evals/task-tree-live.sh "$SUITE"
       - name: 电脑服务日志
         if: ${{ always() }}

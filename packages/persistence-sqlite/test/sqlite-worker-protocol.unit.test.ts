@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyMigrations, loadBundledMigrations } from "../src/migration-engine.js";
+import { openMigratedDatabase } from "./support/migrated-database.ts";
 
 const ipc = vi.hoisted(() => ({
   configuration: {
@@ -39,8 +39,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   directory = await mkdtemp(path.join(tmpdir(), "himawari-worker-contract-"));
   ipc.configuration.databasePath = path.join(directory, "state.sqlite");
-  const database = new Database(ipc.configuration.databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(ipc.configuration.databasePath);
   ipc.configuration.writerSequence = Number(
     database
       .prepare("SELECT value FROM schema_metadata WHERE key='current_sequence'")

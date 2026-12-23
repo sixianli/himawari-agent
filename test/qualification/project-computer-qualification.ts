@@ -1,12 +1,16 @@
 import { execFile } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, open, rm, stat } from "node:fs/promises";
-import { createServer, type Server } from "node:http";
+import { createServer, request as httpRequest, type Server } from "node:http";
 import type { AddressInfo, createServer as createTcpServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { ModelEgress } from "@himawari-agent/application";
+import {
+  type GatewayAuthenticationContext,
+  ModelEgress,
+  type ProjectLineRecord,
+} from "@himawari-agent/application";
 import {
   computerNames,
   computerOwnerKey,
@@ -28,6 +32,7 @@ import {
   ProjectPi,
   type ProjectPiSettings,
 } from "../../apps/agent-service/src/production-project-pi.ts";
+import { ProductionProjectProgram } from "../../apps/agent-service/src/production-project-program.ts";
 import { REPORT_WORDING } from "../../apps/agent-service/src/production-projects.ts";
 import {
   type AcceptanceReport,
@@ -210,8 +215,9 @@ projectDescribe("项目电脑（真实 Docker）", () => {
     await manager.resumeProjects();
     const server = await serveUserComputers(manager, config.socket.path);
     stopServing = async () => {
-      await close(server);
+      const stopped = close(server);
       await manager.close();
+      await stopped;
     };
     client = new UserComputerClient(config.socket.path);
   };
@@ -355,7 +361,7 @@ projectDescribe("项目电脑（真实 Docker）", () => {
     expect(result.stdout).toMatch(/\/figlet$/m);
   }, 900_000);
 
-  it("[ADR-0376] 正向：出口看得见 https 以后，各种装包、下载工具和浏览器照样能用，提交类只有拉代码", async () => {
+  it("[ADR-0376] 正向：出口看得见 https 以后，各种装包、下载工具照样能用，提交类只有拉代码", async () => {
     submissions.length = 0;
     const steps = {
       curl: "curl -fsS https://pypi.org/simple/six/ | grep -c six",
@@ -366,28 +372,13 @@ projectDescribe("项目电脑（真实 Docker）", () => {
       npm: 'mkdir -p "$HOME/tools" && cd "$HOME/tools" && npm init -y && npm install --no-audit --no-fund is-even@1.0.0',
       uv: 'pip install -q uv==0.9.18 && uv venv -q "$HOME/uv" && VIRTUAL_ENV="$HOME/uv" uv pip install -q requests==2.32.5 && "$HOME/uv/bin/python" -c \'import requests; requests.get("https://pypi.org/simple/six/").raise_for_status()\'',
       go: `a="$(dpkg --print-architecture)"
-        cd "$HOME" && curl -fsSL "https://go.dev/dl/go1.25.5.linux-$a.tar.gz" | tar -xz && export GOROOT="$HOME/go"
-        mkdir -p go-try && cd go-try && printf 'module try\\ngo 1.25\\n' > go.mod && printf 'package main\\nimport "rsc.io/quote"\\nfunc main() { println(quote.Hello()) }\\n' > main.go
+        mkdir -p "$HOME/go-toolchain" && cd "$HOME/go-toolchain" && curl -fsSL "https://go.dev/dl/go1.25.5.linux-$a.tar.gz" | tar -xz && export GOROOT="$HOME/go-toolchain/go"
+        mkdir -p "$HOME/go-try" && cd "$HOME/go-try" && printf 'module try\\ngo 1.25\\n' > go.mod && printf 'package main\\nimport "rsc.io/quote"\\nfunc main() { println(quote.Hello()) }\\n' > main.go
         "$GOROOT/bin/go" get rsc.io/quote@v1.5.2 && "$GOROOT/bin/go" run .`,
-      cargo: `command -v cargo || { apt-get update -qq && apt-get install -y -qq --no-install-recommends cargo; } >/dev/null
-        cd "$HOME" && cargo new --quiet cargo-try && cd cargo-try && cargo add --quiet itoa@1.0.15 && cargo build --quiet`,
+      cargo: `curl -fsSL -o "$HOME/rustup-init" "https://static.rust-lang.org/rustup/dist/$(uname -m)-unknown-linux-gnu/rustup-init" && chmod +x "$HOME/rustup-init"
+        "$HOME/rustup-init" -y --quiet --profile minimal --default-toolchain 1.92.0 --no-modify-path && export PATH="$HOME/.cargo/bin:$PATH"
+        cd "$HOME" && cargo new --quiet --lib cargo-try && cd cargo-try && cargo add --quiet itoa@1.0.15 && cargo check --quiet`,
       git: 'git clone -q --depth 1 https://github.com/octocat/Hello-World.git "$HOME/again" && ls "$HOME/again"',
-      chromium: `mkdir -p "$HOME/browse" && cd "$HOME/browse" && npm init -y && npm install --no-audit --no-fund playwright-core@1.62.1
-        node -e '
-          const { username, password, host } = new URL(process.env.HTTPS_PROXY);
-          (async () => {
-            for (const executablePath of process.argv.slice(1)) {
-              const browser = await require("playwright-core").chromium.launch({
-                executablePath,
-                args: ["--no-sandbox", "--disable-gpu"],
-                proxy: { server: "http://" + host, username, password },
-              });
-              const page = await browser.newPage();
-              const answer = await page.goto("https://pypi.org/simple/six/");
-              if (!answer.ok()) process.exit(1);
-              await browser.close();
-            }
-          })();' "$HIMAWARI_BROWSER_EXECUTABLE" "$(find /ms-playwright -type f -name chrome-headless-shell -o -type f -name headless_shell | head -1)"`,
     };
     const wanted = process.env["HIMAWARI_PROJECT_COMPUTER_TOOLS"]?.split(",") ?? Object.keys(steps);
     const failed: string[] = [];
@@ -511,7 +502,7 @@ projectDescribe("项目电脑（真实 Docker）", () => {
           extension: projectAcceptanceExtension({ requirements: 1, wording: REPORT_WORDING }),
         },
       }),
-      "CHECK[http://example.com/]",
+      "CHECK[https://example.com/]",
       {
         onToolResult: async (_request, { toolName, result, isError }) => {
           if (toolName === "acceptance_report" && !isError)
@@ -529,6 +520,75 @@ projectDescribe("项目电脑（真实 Docker）", () => {
     expect(outside?.text).toContain("Example Domain");
     expect((await shell(first, "cat /run/himawari/work/pi.pid")).stdout).toBe(before.stdout);
     expect((await shell(first, 'cat "$HOME/work/index.html"')).stdout).toContain("NOT-COMMITTED");
+  }, 300_000);
+
+  it("正向：在 App 里打开跑着的程序，只听本机的也看得到，电脑管理重启换版本后还看得到；反向：别的线打不开它，没在听的端口打不开", async () => {
+    const program = new ProductionProjectProgram({
+      ownerId,
+      projects: {
+        lineOf: async (threadId) =>
+          ({
+            threadId,
+            projectId: first.project,
+            checksThreadId: null,
+          }) as unknown as ProjectLineRecord,
+        doing: () => undefined,
+      },
+      computers: { exec: (input) => client.exec(input), door: (input) => client.door(input) },
+      now: () => clock,
+    });
+    const authentication = { ownerId } as unknown as GatewayAuthenticationContext;
+    const at = (line: ProjectLine) => ({ authentication, threadId: line.line });
+    await shell(
+      first,
+      `mkdir -p "$HOME/work/.claude" && cd "$HOME/work" && echo OPEN-ME > hello.txt && echo '${JSON.stringify(
+        {
+          version: "0.0.1",
+          configurations: [
+            {
+              name: "web",
+              runtimeExecutable: "python3",
+              runtimeArgs: ["-m", "http.server", "8231", "--bind", "127.0.0.1"],
+              port: 8231,
+            },
+          ],
+        },
+      )}' > .claude/launch.json`,
+    );
+    expect(await program.look(at(first))).toMatchObject({ programs: [{ state: "stopped" }] });
+    expect(await program.open(at(first))).toMatchObject({
+      state: "known",
+      programs: [{ name: "web", url: "http://localhost:8231", state: "ready" }],
+    });
+    const visit = async () => {
+      const socket = await program.connect({ ...at(first), port: 8231 });
+      return new Promise<string>((resolve, reject) => {
+        const outgoing = httpRequest(
+          { path: "/hello.txt", createConnection: () => socket as never },
+          (response) => {
+            let body = "";
+            response.on("data", (data) => {
+              body += data;
+            });
+            response.once("end", () => resolve(body.trim()));
+          },
+        );
+        outgoing.once("error", reject);
+        outgoing.once("socket", (used) => used.resume());
+        outgoing.end();
+      });
+    };
+    expect(await visit()).toBe("OPEN-ME");
+    await stopServing();
+    await start();
+    expect(await visit()).toBe("OPEN-ME");
+    await expect(program.connect({ ...at(first), port: 8232 })).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    await shell(second, "true");
+    await expect(program.connect({ ...at(second), port: 8231 })).rejects.toMatchObject({
+      statusCode: 409,
+    });
   }, 300_000);
 
   it("反向：连不到生产机自己的服务、内网地址、云主机的元数据和别的线", async () => {

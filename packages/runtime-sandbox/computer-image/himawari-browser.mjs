@@ -7,11 +7,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import {
+  describedIn,
   describeVaultTarget,
   elementAt,
+  focusedRef,
   holdPickers,
   insideFrame,
   isPlainLink,
+  offsetAround,
   onElement,
   pickerOf,
   releasePickers,
@@ -26,6 +29,7 @@ const ACTIONS = new Set([
   "read",
   "click",
   "type",
+  "fill",
   "press",
   "back",
   "screenshot",
@@ -35,6 +39,7 @@ const ACTIONS = new Set([
   "vault_check",
   "vault_fill",
   "sites",
+  "tabs",
   "sign_out",
   "download",
   "upload",
@@ -68,6 +73,8 @@ const EGRESS_DENIED_HEADER = "x-himawari-egress-error";
 const KEY_PATTERN = /^[A-Za-z0-9+]{1,40}$/;
 const PROFILES = new Set(["owner", "public"]);
 const PUBLIC_SESSION_PATTERN = /^[0-9a-f]{16,64}$/;
+const RUN_ID_LIMIT = 256;
+const DISPLACED_RUNS_LIMIT = 1000;
 const PUBLIC_IDLE_MS = 15 * 60 * 1000;
 const LIVE_SIZE_RANGE = [64, 4096];
 const LIVE_TEXT_LIMIT = 4096;
@@ -751,6 +758,24 @@ const launchAt = (place) => ({
 const isFileName = (name) =>
   typeof name === "string" && name !== "" && !/[/\0]/.test(name) && ![".", ".."].includes(name);
 
+const isRef = (ref) => REF_PATTERN.test(String(ref));
+
+const isShown = (ref) => isRef(ref) || Object.values(POP_UP_REFS).includes(ref);
+
+const isEntry = (entry) =>
+  entry !== null &&
+  typeof entry === "object" &&
+  isRef(entry.ref) &&
+  (typeof entry.text === "string") !== (typeof entry.checked === "boolean");
+
+const isFilling = (entries) =>
+  Array.isArray(entries) &&
+  entries.length > 0 &&
+  entries.every(isEntry) &&
+  new Set(entries.map(({ ref }) => ref)).size === entries.length;
+
+const isRunId = (run) => typeof run === "string" && run !== "" && run.length <= RUN_ID_LIMIT;
+
 export function validateRequest(request) {
   if (!request || typeof request !== "object" || Array.isArray(request))
     throw new BrowserError("BROWSER_INPUT_INVALID");
@@ -825,6 +850,18 @@ export function validateRequest(request) {
     throw new BrowserError("BROWSER_INPUT_INVALID", "text");
   if (action === "type" && request.submit !== undefined && typeof request.submit !== "boolean")
     throw new BrowserError("BROWSER_INPUT_INVALID", "submit");
+  if (action === "fill" && !isFilling(request.entries))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "entries");
+  if (
+    (request.describe !== undefined || request.around !== undefined) &&
+    !(
+      (action === "read" || action === "fill") &&
+      Array.isArray(request.describe) &&
+      request.describe.every(isShown) &&
+      (request.around === undefined || isShown(request.around))
+    )
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "describe");
   if (action === "press" && !KEY_PATTERN.test(String(request.key)))
     throw new BrowserError("BROWSER_INPUT_INVALID", "key");
   const profile = request.profile ?? "owner";
@@ -836,6 +873,11 @@ export function validateRequest(request) {
     (action === "vault_check" || action === "vault_fill" || SITE_ACTIONS.has(action))
   )
     throw new BrowserError("BROWSER_INPUT_INVALID", "profile");
+  if (action === "tabs" && !PUBLIC_SESSION_PATTERN.test(String(request.task)))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "task");
+  for (const name of ["run", "follows"])
+    if (request[name] !== undefined && !isRunId(request[name]))
+      throw new BrowserError("BROWSER_INPUT_INVALID", name);
   if (action === "sign_out" && !HOST_PATTERN.test(String(request.host)))
     throw new BrowserError("BROWSER_INPUT_INVALID", "host");
   if (
@@ -1288,6 +1330,10 @@ class BrowserSession {
     return this.#popUps?.open ?? null;
   }
 
+  get ownerDrives() {
+    return this.#controller !== null;
+  }
+
   async answerPopUp(asked, value) {
     if (value !== null) asked.typed = value;
     await this.#popUps?.answer(value !== null, asked);
@@ -1681,15 +1727,44 @@ class BrowserSession {
       await this.#acting(page, request, () => page.keyboard.press(request.key));
       return this.#result(request, true);
     }
+    if (request.action === "fill") {
+      const unfilled = await this.#fill(this.page(), request);
+      return {
+        ...(await this.#result(request, true)),
+        ...(unfilled.length > 0 ? { unfilled } : {}),
+      };
+    }
     const page = this.page();
     const target = await this.#locate(page, request.ref, request);
     if (request.linkOnly && !(await target.evaluate(isPlainLink)))
       throw new BrowserError("BROWSER_CLICK_NEEDS_APPROVAL", request.ref);
-    const frame = this.#frameOf(page, request.ref);
-    const ask = async (step, more = {}) => {
-      const { attribute, ref, text } = { attribute: REF_ATTRIBUTE, ...request };
+    const ask = this.#asker(page, request, request);
+    if (request.action === "click") {
+      await this.#click(page, request, target, ask);
+      return this.#result(request, true);
+    }
+    await this.#acting(page, request, async () => {
+      await this.#write(target, request, request, ask);
+      if (!request.submit) return;
+      const { focused } = await ask("enter");
+      if (focused) await page.keyboard.press("Enter");
+      else await target.press("Enter", { timeout: request.actionTimeoutMs, noWaitAfter: true });
+    });
+    return this.#result(request, true);
+  }
+
+  #asker(page, request, { ref, text, checked }) {
+    const frame = this.#frameOf(page, ref);
+    return async (step, more = {}) => {
       const answer = await within(
-        frame.evaluate(onElement, { attribute, ref, text, step, ...more }),
+        frame.evaluate(onElement, {
+          attribute: REF_ATTRIBUTE,
+          ref,
+          text,
+          checked,
+          step,
+          ...more,
+        }),
         request.actionTimeoutMs,
         { problem: "the page is not responding" },
       );
@@ -1697,35 +1772,77 @@ class BrowserSession {
       if (answer.problem) throw new BrowserError("BROWSER_ACTION_FAILED", answer.problem);
       return answer;
     };
-    if (request.action === "click") {
-      await this.#click(page, request, target, ask);
-      return this.#result(request, true);
-    }
+  }
+
+  async #write(target, request, { text }, ask) {
+    const timeout = request.actionTimeoutMs;
     const field = await ask("field");
     if (field.chooses) throw new BrowserError("BROWSER_FILE_WANTED");
-    await this.#acting(page, request, async () => {
-      if (field.option !== undefined)
-        await target.selectOption(
-          { index: field.option },
-          { timeout: request.actionTimeoutMs, noWaitAfter: true },
-        );
-      else {
-        const timeout = request.actionTimeoutMs;
-        await target.fill(request.text, { timeout });
-        let kept = await ask("kept", field);
-        if (kept.lost && !kept.covered) {
-          await target.press("ControlOrMeta+a", { timeout });
-          await target.pressSequentially(request.text, { timeout });
-          kept = await ask("kept", field);
-        }
-        if (kept.lost) throw new BrowserError("BROWSER_ACTION_FAILED", kept.lost);
+    if (field.option !== undefined) {
+      await target.selectOption({ index: field.option }, { timeout, noWaitAfter: true });
+      return;
+    }
+    await target.fill(text, { timeout });
+    let kept = await ask("kept", field);
+    if (kept.lost && !kept.covered) {
+      await target.press("ControlOrMeta+a", { timeout });
+      await target.pressSequentially(text, { timeout });
+      kept = await ask("kept", field);
+    }
+    if (kept.lost) throw new BrowserError("BROWSER_ACTION_FAILED", kept.lost);
+  }
+
+  async #fill(page, request) {
+    const put = async (entry) => {
+      const target = await this.#locate(page, entry.ref, request);
+      const ask = this.#asker(page, request, entry);
+      if (entry.checked === undefined) return this.#write(target, request, entry, ask);
+      if ((await ask("tick")).done) return;
+      await this.#press(target, request, ask);
+    };
+    const holds = async (entry) => {
+      const { lost } = await this.#asker(page, request, entry)("holds");
+      if (lost) throw new BrowserError("BROWSER_ACTION_FAILED", lost);
+    };
+    const problems = async (entries, work) => {
+      const found = [];
+      for (const entry of entries) {
+        this.#hold(request);
+        await work(entry).catch((error) => {
+          found.push({
+            entry,
+            problem:
+              error instanceof BrowserError ? (error.detail ?? error.code) : firstLine(error),
+          });
+        });
       }
-      if (!request.submit) return;
-      const { focused } = await ask("enter");
-      if (focused) await page.keyboard.press("Enter");
-      else await target.press("Enter", { timeout: request.actionTimeoutMs, noWaitAfter: true });
+      return found;
+    };
+    await this.#acting(page, request, () => problems(request.entries, put));
+    const missed = (await problems(request.entries, holds)).map(({ entry }) => entry);
+    if (missed.length === 0) return [];
+    let refused = [];
+    await this.#acting(page, request, async () => {
+      refused = await problems(missed, put);
     });
-    return this.#result(request, true);
+    const lost = await problems(missed, holds);
+    return lost.map(({ entry, problem }) => ({
+      ref: entry.ref,
+      problem: refused.find((one) => one.entry === entry)?.problem ?? problem,
+    }));
+  }
+
+  async #press(target, request, ask, how) {
+    const timeout = request.actionTimeoutMs;
+    const { chooses, pressed, behind } = how ?? (await ask("press"));
+    if (chooses) throw new BrowserError("BROWSER_FILE_WANTED");
+    if (pressed) return;
+    await target
+      .click({ timeout, noWaitAfter: true, force: Boolean(behind) })
+      .catch(async (error) => {
+        await within(ask("inTheWay"), timeout);
+        throw error;
+      });
   }
 
   async #click(page, request, target, ask) {
@@ -1739,16 +1856,9 @@ class BrowserSession {
     page.on("filechooser", heard);
     try {
       await this.#acting(page, request, async () => {
-        const { chooses, pressed, behind } = await ask("press");
-        if (chooses && !file) throw new BrowserError("BROWSER_FILE_WANTED");
-        if (chooses) return target.setInputFiles(file, { timeout });
-        if (!pressed)
-          await target
-            .click({ timeout, noWaitAfter: true, force: Boolean(behind) })
-            .catch(async (error) => {
-              await within(ask("inTheWay"), timeout);
-              throw error;
-            });
+        const how = await ask("press");
+        if (file && how.chooses) return target.setInputFiles(file, { timeout });
+        await this.#press(target, request, ask, how);
         if (!file) return;
         if (!(await this.#navigations.until(() => choice !== null, timeout)))
           throw new BrowserError(
@@ -2093,15 +2203,39 @@ class BrowserSession {
         }
       text = parts.join("\n");
     }
+    const offset = request.around
+      ? offsetAround(text, request.around, request.maxTextChars)
+      : (request.offset ?? 0);
+    const focused = withText && !asking ? await this.#focused(page, request) : null;
     return {
       ok: true,
       page: await this.#facts(page, request),
-      ...(withText ? textWindow(text, request.offset ?? 0, request.maxTextChars) : {}),
+      ...(withText ? textWindow(text, offset, request.maxTextChars) : {}),
+      ...(focused ? { focused } : {}),
+      ...(request.describe
+        ? {
+            described: Object.fromEntries(
+              request.describe.map((ref) => [ref, describedIn(text, ref)]),
+            ),
+          }
+        : {}),
       ...(asking ? { popUp: true } : {}),
       ...(downloads.length > 0 ? { downloads } : {}),
       ...(this.#unfinished ? { unfinished: this.#unfinished } : {}),
       blockedHosts: [...this.#blocked].sort(),
     };
+  }
+
+  async #focused(page, request) {
+    for (const frame of page.frames()) {
+      const { ref, inFrame } = await within(
+        frame.evaluate(focusedRef, { attribute: REF_ATTRIBUTE }).catch(() => ({ ref: null })),
+        request.settleMs,
+        { ref: null },
+      );
+      if (ref || (frame === page.mainFrame() && !inFrame)) return ref;
+    }
+    return null;
   }
 
   async #snapshot(frame, index, request) {
@@ -2808,9 +2942,23 @@ async function startLive(sessions, socket, live, rest) {
   }
 }
 
+function holdPage(held, { action, run, follows }, session) {
+  if (run === undefined || action === "status") return;
+  if (held.run === run) return;
+  if (action === "open" && session.ownerDrives) throw new BrowserError("BROWSER_USER_IN_CONTROL");
+  if (action === "open") held.displaced.delete(run);
+  else if (held.displaced.has(run) || (held.run !== null && held.run !== follows))
+    throw new BrowserError("BROWSER_PAGE_TAKEN");
+  if (held.run !== null) held.displaced.add(held.run);
+  if (held.displaced.size > DISPLACED_RUNS_LIMIT)
+    held.displaced.delete(held.displaced.values().next().value);
+  held.run = run;
+}
+
 class BrowserSessions {
   #files;
   #owner;
+  #ownerHeld = { run: null, displaced: new Set() };
   #public = new Map();
   #restarted;
 
@@ -2831,20 +2979,36 @@ class BrowserSessions {
   async run(request, proxy, now = Date.now()) {
     validateRequest(request);
     await this.sweep(now, request.session ?? null);
-    if ((request.profile ?? "owner") === "owner") return this.#owner.run(request, proxy);
+    if (request.action === "tabs") return { ok: true, ...this.#tabsOf(request.task) };
+    if ((request.profile ?? "owner") === "owner") {
+      if (!SITE_ACTIONS.has(request.action)) holdPage(this.#ownerHeld, request, this.#owner);
+      return this.#owner.run(request, proxy);
+    }
     let entry = this.#public.get(request.session);
     if (!entry && request.action === "status") return { ok: true };
     if (!entry && request.action === "hand_back")
       return { ok: true, inControl: false, operatedSeconds: 0 };
+    if (!entry && request.action !== "open") throw new BrowserError("BROWSER_NO_PAGE");
     if (!entry) {
       entry = {
+        task: request.task ?? request.session,
+        run: null,
+        displaced: new Set(),
         session: new BrowserSession(path.join(this.#files.publicRoot, request.session), true),
         usedAt: now,
       };
       this.#public.set(request.session, entry);
     }
+    holdPage(entry, request, entry.session);
     entry.usedAt = now;
     return entry.session.run(request, proxy);
+  }
+
+  #tabsOf(task) {
+    const tabs = [...this.#public]
+      .filter(([, entry]) => entry.task === task)
+      .map(([session, { run, usedAt }]) => ({ session, run, usedAt }));
+    return { tabs, ownerRun: this.#ownerHeld.run };
   }
 
   interrupt(request) {

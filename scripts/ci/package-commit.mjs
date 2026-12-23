@@ -11,7 +11,6 @@ export const PACKAGE_WORKFLOW = "testflight.yml";
 export const CHOOSING_JOB = "testflight/changes";
 export const PACKAGE_TITLE = "testflight-commit";
 const PACKAGE_MARK = /^TESTFLIGHT_COMMIT ([0-9a-f]{40})$/u;
-const GREEN_WITHIN_MS = 24 * 3600 * 1000;
 
 export const packageMark = (commit) =>
   `::notice title=${PACKAGE_TITLE}::TESTFLIGHT_COMMIT ${commit}`;
@@ -38,18 +37,43 @@ export async function packagedCommit({ repo, run, pages = getPages }) {
   return run.head_sha;
 }
 
-function chooseCommit({ daily, head, previous, rounds, now, sameRound, contains, changed }) {
+const RECENT_MS = 24 * 3600 * 1000;
+
+function beforeItBroke({ round, contains, parentOf }) {
+  const culprits = round.red.map(({ culprit }) => culprit);
+  if (culprits.length === 0 || culprits.some((sha) => !sha)) return null;
+  const first = culprits.find((sha) => culprits.every((other) => contains(sha, other)));
+  return first ? parentOf(first) : null;
+}
+
+function chooseCommit({
+  daily,
+  head,
+  previous,
+  rounds,
+  now,
+  sameRound,
+  contains,
+  changed,
+  parentOf,
+}) {
   if (!daily) return { commit: head, why: "asked-for-now" };
   if (sameRound(head)?.state === "green") return { commit: head, why: "main-is-green" };
-  const green = [...rounds]
-    .reverse()
-    .find(
-      (round) =>
-        round.state === "green" &&
-        now - Date.parse(round.at) <= GREEN_WITHIN_MS &&
-        contains(round.sha, head) &&
-        (!previous || (contains(previous, round.sha) && changed(previous, round.sha))),
-    );
+  const decided = rounds.filter(
+    (round) =>
+      ["green", "red"].includes(round.state) &&
+      now - Date.parse(round.at) <= RECENT_MS &&
+      contains(round.sha, head),
+  );
+  const isNewer = (commit) =>
+    !previous || (contains(previous, commit) && changed(previous, commit));
+  const last = decided.at(-1);
+  const sound = last?.state === "red" ? beforeItBroke({ round: last, contains, parentOf }) : null;
+  if (sound)
+    return isNewer(sound)
+      ? { commit: sound, why: "before-the-merge-that-broke-it" }
+      : { commit: previous, why: "nothing-new-before-the-merge-that-broke-it" };
+  const green = decided.findLast((round) => round.state === "green" && isNewer(round.sha));
   return green
     ? { commit: green.sha, why: "newest-green" }
     : { commit: head, why: "no-newer-green-within-24h" };
@@ -85,6 +109,7 @@ export async function preparePackage({
     now,
     contains,
     changed,
+    parentOf: (sha) => git(["rev-parse", `${sha}^1`]),
     sameRound: (sha) =>
       roundFor({
         sha,

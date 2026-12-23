@@ -5,6 +5,7 @@ import { createServer } from "node:https";
 import { type AddressInfo, connect, type LookupFunction } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { buffer } from "node:stream/consumers";
 import { promisify } from "node:util";
 import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
 import { createMitmCA } from "@anthropic-ai/sandbox-runtime/dist/sandbox/mitm-ca.js";
@@ -45,13 +46,10 @@ async function website(answer = "site answered") {
   const received: { method: string; path: string; body: string; proxyHeader: boolean }[] = [];
   const authority = createMitmCA({});
   const leaf = mintLeafCert(authority, SITE);
-  const server = createServer({ key: leaf.keyPem, cert: leaf.certPem }, (request, response) => {
-    let body = "";
-    request.setEncoding("latin1");
-    request.on("data", (chunk) => {
-      body += chunk;
-    });
-    request.on("end", () => {
+  const server = createServer(
+    { key: leaf.keyPem, cert: leaf.certPem },
+    async (request, response) => {
+      const body = (await buffer(request)).toString("latin1");
       received.push({
         method: request.method ?? "",
         path: request.url ?? "",
@@ -59,8 +57,8 @@ async function website(answer = "site answered") {
         proxyHeader: "proxy-authorization" in request.headers,
       });
       response.end(answer);
-    });
-  });
+    },
+  );
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   cleanups.push(() => new Promise((resolve) => server.close(resolve)));
   cleanups.push(() => server.closeAllConnections());
@@ -364,6 +362,45 @@ describe("[ADR-0376] 出口问 Himawari 要判断", () => {
       action: "deny",
       reason: "NOT_JUDGED",
     });
+  });
+
+  it("电脑管理关门时放掉连着的 Himawari，等着的请求不放行，马上能换新的接着问", async () => {
+    const socketPath = path.join(await directory(), "computers.sock");
+    const open = async (waitMs: number) => {
+      const desk = new EgressReviewDesk(waitMs);
+      const server = await serveUserComputers(
+        { reviewEgress: desk.attach.bind(desk) } as never,
+        socketPath,
+      );
+      return { desk, server };
+    };
+    const { signal } = new AbortController();
+    const old = await open(60_000);
+    let asked: (() => void) | undefined;
+    const reached = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
+    let slow = true;
+    const stop = new AbortController();
+    cleanups.push(() => stop.abort());
+    new UserComputerClient(socketPath).reviewEgress(
+      LINE.ownerId,
+      async () => {
+        asked?.();
+        return slow ? new Promise(() => undefined) : { action: "allow" };
+      },
+      stop.signal,
+    );
+    const waiting = old.desk.review(submission, signal);
+    await reached;
+    const closed = new Promise((resolve) => old.server.close(resolve));
+    old.desk.close();
+    expect(await waiting).toEqual({ action: "deny", reason: "NOT_JUDGED" });
+    await closed;
+    slow = false;
+    const fresh = await open(5_000);
+    cleanups.push(() => fresh.server.close());
+    expect(await fresh.desk.review(submission, signal)).toEqual({ action: "allow" });
   });
 
   it("每个人的请求只问他自己的 Himawari；新换上的那个断了，还在的旧的接着答", async () => {

@@ -22,12 +22,8 @@ import {
   createRunId,
   createThreadId,
 } from "@himawari-agent/domain";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterEach, describe, expect, it } from "vitest";
 import datasetJson from "./fixtures/memory-golden-dataset.json" with { type: "json" };
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
@@ -170,8 +166,7 @@ describe.each(["worker", "direct"] as const)("automatic-memory-golden through %s
 
   async function seed(stateRoot: string): Promise<ReadonlyMap<string, string>> {
     const sourceTexts = new Map<string, string>();
-    const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
