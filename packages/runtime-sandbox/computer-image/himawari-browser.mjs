@@ -264,6 +264,7 @@ class Loading {
   #pending = new Set();
   #lastAsked = new WeakMap();
   #lastMoved = new WeakMap();
+  #answered = new WeakMap();
   #changed;
 
   constructor(context, changed) {
@@ -277,13 +278,41 @@ class Loading {
       const page = frameOf(request)?.page();
       if (page) this.#lastAsked.set(page, now);
     });
-    context.on("response", (response) => this.#moved(response.request(), Date.now()));
+    context.on("response", (response) => {
+      const request = response.request();
+      this.#moved(request, Date.now());
+      const frame = request.isNavigationRequest() ? frameOf(request) : null;
+      if (frame) this.#answered.set(frame, request);
+    });
     for (const over of ["requestfinished", "requestfailed"])
       context.on(over, (request) => {
         this.#pending.delete(request);
         this.#moved(request, Date.now());
         if (this.#open.delete(request)) this.#changed();
       });
+    context.on("requestfailed", (request) => {
+      const frame = frameOf(request);
+      if (frame && this.#answered.get(frame) === request) this.#answered.delete(frame);
+    });
+  }
+
+  follow(page) {
+    page.on("framedetached", (frame) => this.#leave(frame, null));
+    page.on("framenavigated", (frame) => {
+      const arrived = this.#answered.get(frame);
+      if (!arrived) return;
+      this.#answered.delete(frame);
+      this.#leave(frame, arrived);
+    });
+  }
+
+  #leave(frame, arrived) {
+    for (const request of [...this.#pending]) {
+      if (request === arrived || frameOf(request) !== frame) continue;
+      this.#pending.delete(request);
+      this.#open.delete(request);
+    }
+    this.#changed();
   }
 
   #moved(request, at) {
@@ -1098,6 +1127,7 @@ class BrowserSession {
     this.#uploads = new Uploads(uploadsPath);
     const follow = (page) => {
       this.#navigations.follow(page);
+      this.#loading.follow(page);
       this.#downloads.follow(page);
     };
     for (const page of this.#context.pages()) follow(page);
@@ -1494,8 +1524,10 @@ class BrowserSession {
         }
         if (kept.lost) throw new BrowserError("BROWSER_ACTION_FAILED", kept.lost);
       }
-      if (request.submit)
-        await target.press("Enter", { timeout: request.actionTimeoutMs, noWaitAfter: true });
+      if (!request.submit) return;
+      const { focused } = await ask("enter");
+      if (focused) await page.keyboard.press("Enter");
+      else await target.press("Enter", { timeout: request.actionTimeoutMs, noWaitAfter: true });
     });
     return this.#result(request, true);
   }

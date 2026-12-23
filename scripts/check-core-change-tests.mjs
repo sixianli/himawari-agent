@@ -18,6 +18,7 @@ import { CORE_AREAS_FILE, readAreas } from "./check-pr-safety.mjs";
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SOURCE = /\.(?:[cm]?[jt]sx?)$/;
 const TEST = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+const FIRST_BATCH = 4;
 const NOT_PRODUCT = /(?:^|\/)(?:test|tests|__[^/]*__|fixtures)\//;
 export const REFACTOR_TRAILER = /^Core-refactor-only:[ \t]+(\S+)[ \t]+(\S.*)$/gm;
 
@@ -227,17 +228,26 @@ export function importGraph(root) {
   const closures = new Map();
   return (test) => {
     if (closures.has(test)) return closures.get(test);
-    const seen = new Set([test]);
-    const queue = [test];
-    while (queue.length > 0)
-      for (const next of direct(queue.pop()))
-        if (!seen.has(next)) {
-          seen.add(next);
-          queue.push(next);
-        }
-    closures.set(test, seen);
-    return seen;
+    const steps = new Map([[test, 0]]);
+    for (const [file, distance] of steps)
+      for (const next of direct(file)) if (!steps.has(next)) steps.set(next, distance + 1);
+    closures.set(test, steps);
+    return steps;
   };
+}
+
+export function nearestFirstBatches(files, changed, reach, firstBatch = FIRST_BATCH) {
+  const place = (test) => {
+    const reached = reach(test);
+    return { test, distance: reached.get(changed) ?? 0, size: reached.size };
+  };
+  const ordered = files
+    .map(place)
+    .sort((one, other) => one.distance - other.distance || one.size - other.size)
+    .map(({ test }) => test);
+  const batches = [];
+  for (let size = firstBatch; ordered.length > 0; size *= 2) batches.push(ordered.splice(0, size));
+  return batches;
 }
 
 export function judgeCoreChanges({
@@ -246,7 +256,7 @@ export function judgeCoreChanges({
   declared,
   runTests,
   swap,
-  reaches = () => true,
+  reach = () => new Map(),
 }) {
   const errors = [];
   const notices = [];
@@ -278,10 +288,19 @@ export function judgeCoreChanges({
       [...baseline].some(([key, status]) => key.startsWith(`${test}::`) && status === "passed"),
   );
   for (const change of pending) {
-    const related = useful.filter((test) => reaches(test, change.file));
-    const files = related.length > 0 ? related : useful;
-    const reverted = swap(change, () => runTests(files, { stopAtFirstFailure: true }));
-    const caught = newlyFailing(baseline, reverted, files);
+    const related = useful.filter((test) => reach(test).has(change.file));
+    const batches = nearestFirstBatches(related.length > 0 ? related : useful, change.file, reach);
+    const caught = swap(change, () => {
+      for (const files of batches) {
+        const failing = newlyFailing(
+          baseline,
+          runTests(files, { stopAtFirstFailure: true }),
+          files,
+        );
+        if (failing.length > 0) return failing;
+      }
+      return [];
+    });
     if (caught.length === 0)
       errors.push(
         `CORE_CHANGE_UNTESTED ${change.file} ${change.before === null ? "removed" : "reverted"}, yet every test this PR changed still passes`,
@@ -371,10 +390,7 @@ export function checkCoreChangeTests({
     tests,
     declared: declaredRefactors(messages),
     runTests: vitestRunner(root),
-    reaches: (() => {
-      const closure = importGraph(root);
-      return (test, file) => closure(test).has(file);
-    })(),
+    reach: importGraph(root),
     swap: swapInFile(root),
   });
   return {

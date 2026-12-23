@@ -578,6 +578,7 @@ export interface RuntimeToolPort {
     runId: RunId,
     listener: (notice: RuntimeBackgroundCommandNotice) => boolean,
   ): () => void;
+  interruptBackground?(runId: RunId): void;
   recoverResult?(
     invocation: RuntimeToolInvocation,
     recovery: RuntimeKnownToolResult,
