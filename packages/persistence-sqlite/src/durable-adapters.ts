@@ -21,7 +21,6 @@ import type {
   GatewayReadModelPort,
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
-  LedgerObservationPort,
   LegacyRunStoragePort,
   MainThreadReviewStorePort,
   McpConnectionStorePort,
@@ -1413,25 +1412,9 @@ export class SqliteDurableAdapters {
       listReviewPool: (input) => this.context.read("decisionLedger.listReviewPool", input),
       rateMany: (input) => this.context.write("decisionLedger.rateMany", input),
       lastRuleUses: (input) => this.context.read("decisionLedger.lastRuleUses", input),
-      listSignals: (input) => this.context.read("decisionLedger.listSignals", input),
       readCalibrationRows: (input) =>
         this.context.read("decisionLedger.readCalibrationRows", input),
       readMailTrace: (input) => this.context.read("decisionLedger.readMailTrace", input),
-    });
-  }
-
-  ledgerObservation(): LedgerObservationPort {
-    return Object.freeze<LedgerObservationPort>({
-      readStart: (input) => this.context.read("ledgerObservation.readStart", input),
-      setStart: (input) => this.context.write("ledgerObservation.setStart", input),
-      beat: (input) => this.context.write("ledgerObservation.beat", input),
-      firstHeartbeat: (input) => this.context.read("ledgerObservation.firstHeartbeat", input),
-      ensureSnapshot: (input) => this.context.write("ledgerObservation.ensureSnapshot", input),
-      readDayFacts: (input) => this.context.read("ledgerObservation.readDayFacts", input),
-      countDays: (input) => this.context.read("ledgerObservation.countDays", input),
-      appendCheck: (input) => this.context.write("ledgerObservation.appendCheck", input),
-      listChecks: (input) => this.context.read("ledgerObservation.listChecks", input),
-      listEvents: (input) => this.context.read("ledgerObservation.listEvents", input),
     });
   }
 
@@ -1611,8 +1594,6 @@ export class SqliteDurableAdapters {
       enqueue: (input) => this.context.write("webPush.enqueue", input),
       listRecent: (input) => this.context.read("webPush.listRecent", input),
       deferItem: (input) => this.context.write("webPush.deferItem", input),
-      recordReactions: (input) => this.context.write("webPush.recordReactions", input),
-      listFeedback: (input) => this.context.read("webPush.listFeedback", input),
       listFinishedRuns: (input) => this.context.read("webPush.listFinishedRuns", input),
       prune: (input) => this.context.write("webPush.prune", input),
     });

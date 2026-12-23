@@ -288,12 +288,6 @@ beforeEach(() => {
     "developerMetrics",
   ])
     repository[key] = vi.fn(() => ({}));
-  repository["ledgerObservation"] = vi.fn(() => ({
-    ensureSnapshot: vi.fn(async () => {}),
-    beat: vi.fn(async () => {}),
-    readStart: vi.fn(async () => null),
-    listChecks: vi.fn(async () => []),
-  }));
   repository["runLogRetention"] = vi.fn(() => ({
     expire: vi.fn(async () => ({
       runs: 0,

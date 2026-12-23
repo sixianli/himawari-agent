@@ -25,8 +25,6 @@
     "proactive.review.read": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
     "proactive.review.rate": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
     "proactive.review.checkup": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
-    "proactive.weekly.read": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
-    "proactive.observation.start": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
     "sensitive.interceptions.read": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
     "sensitive.interceptions.clear": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
     "memory.classify.read": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",

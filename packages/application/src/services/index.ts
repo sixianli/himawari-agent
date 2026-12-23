@@ -28,7 +28,6 @@ export * from "./governance-gateway-adapter.js";
 export * from "./grant-service.js";
 export * from "./home-feed.js";
 export * from "./host-file-read-service.js";
-export * from "./ledger-observation.js";
 export * from "./legacy-run-storage-conversion.js";
 export * from "./memory-checkup.js";
 export * from "./memory-import-duplicates.js";
