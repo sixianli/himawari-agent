@@ -47,13 +47,12 @@ export const REQUIRED_NAME = githubExpression(
 export const REQUIRED_CONDITION = githubExpression(`!cancelled() && (${DRAFT_SKIP_CONDITION})`);
 export const REQUIRED_CANCELLED = "contains(needs.*.result, 'cancelled')";
 export const REQUIRED_ENTRY_SCRIPT = [
-  'if [ "$CI_DRAFT" != false ]; then echo "CI_DRAFT_UNVERIFIED 草稿 PR 不跑 CI，标成准备合并后才跑完整检查"; exit 1; fi',
+  'if [ "$CI_DRAFT" = true ]; then echo "CI_DRAFT_SKIPPED 草稿 PR 不跑检查，标成准备合并后才跑"; echo "draft=true" >> "$GITHUB_OUTPUT"; exit 0; fi',
+  'if [ "$CI_DRAFT" != false ]; then echo "CI_DRAFT_UNKNOWN 看不出这一轮是不是草稿，不能算通过"; exit 1; fi',
   'if [ "$CI_CANCELLED" != false ]; then echo "CI_UPSTREAM_CANCELLED 上游作业被取消，这一轮不算数"; exit 1; fi',
   "",
 ].join("\n");
-export const REQUIRED_AFTER_ENTRY = githubExpression(
-  "always() && steps.entry.outcome == 'success'",
-);
+export const REQUIRED_UNLESS_DRAFT = githubExpression("steps.entry.outputs.draft != 'true'");
 const actionRepository = (uses) => uses.split("@")[0].split("/").slice(0, 2).join("/");
 const isCacheAction = (step, kind) =>
   typeof step.uses === "string" && step.uses.startsWith(`actions/cache/${kind}@`);
@@ -418,20 +417,17 @@ export function validateWorkflow(policy, source, toolchain) {
           entry.env?.CI_DRAFT === githubExpression(REQUIRED_DRAFT) &&
           entry.env?.CI_CANCELLED === githubExpression(REQUIRED_CANCELLED) &&
           entry.run === REQUIRED_ENTRY_SCRIPT,
-        "Required must first fail draft and cancelled runs before installing anything",
+        "Required must first settle draft rounds without a red mark and fail cancelled runs, before installing anything",
       );
       assert(
-        job.steps
-          .slice(1)
-          .every((step) => step.if === undefined || step.if === REQUIRED_AFTER_ENTRY),
-        "Required runs nothing after a failed entry check",
+        job.steps.slice(1).every((step) => step.if === REQUIRED_UNLESS_DRAFT),
+        "Required runs nothing after a failed entry check, and nothing at all on a draft round",
       );
       assert(
         job.steps.some(
           (step) =>
             step.run === REQUIRED_GATE_COMMAND &&
-            step.env?.CI_NEEDS === githubExpression("toJSON(needs)") &&
-            step.if === undefined,
+            step.env?.CI_NEEDS === githubExpression("toJSON(needs)"),
         ),
         "Required must print its gate into the ci/required log, where main reads it",
       );

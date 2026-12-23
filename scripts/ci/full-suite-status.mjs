@@ -71,6 +71,15 @@ export function notesWithStatus(status, notes) {
   return text.length <= NOTES_LIMIT ? text : `${text.slice(0, NOTES_LIMIT - 2)}\n…`;
 }
 
+const PREFIX = "整套 iPhone 测试：";
+
+export function withNewStatus(status, notes) {
+  if (!notes.startsWith(PREFIX)) return notes;
+  const rest = notes.slice(notes.includes("\n") ? notes.indexOf("\n") : notes.length);
+  const text = `${statusLine(status)}${rest}`;
+  return text.length <= NOTES_LIMIT ? text : `${text.slice(0, NOTES_LIMIT - 2)}\n…`;
+}
+
 export async function readableStatus(options) {
   try {
     return await fullSuiteStatus(options);

@@ -25,13 +25,13 @@ import {
   main as policyMain,
   REPORT_AFTER_PUBLISH,
   REPORT_COMMAND,
-  REQUIRED_AFTER_ENTRY,
   REQUIRED_CANCELLED,
   REQUIRED_CONDITION,
   REQUIRED_DRAFT,
   REQUIRED_ENTRY_SCRIPT,
   REQUIRED_GATE_COMMAND,
   REQUIRED_NAME,
+  REQUIRED_UNLESS_DRAFT,
   resolvePolicySource,
   resolveTestHygieneBaseline,
   retireDeletedQualificationTests,
@@ -128,6 +128,7 @@ it("[I-91] policy入口拒绝与 package-lock.json 不符的安装脚本审阅�
 
 const reportStep = () => ({ id: "report", if: REPORT_AFTER_PUBLISH, run: REPORT_COMMAND });
 const gateStep = () => ({
+  if: REQUIRED_UNLESS_DRAFT,
   env: { CI_NEEDS: githubExpression("toJSON(needs)") },
   run: REQUIRED_GATE_COMMAND,
 });
@@ -136,7 +137,7 @@ const diagnosticSummary = (check) => ({
   run: `.ci-output/tools/bin/node scripts/ci/ci-summary.mjs --title "${check.id}/$CI_MATRIX 失败诊断" --from .ci-output/public/diagnostics --failed-logs .ci-output/public/reports`,
 });
 const requiredEntry = () => ({
-  name: "草稿和被取消的运行直接判失败",
+  name: "草稿不跑检查也不算红，被取消的运行直接判失败",
   id: "entry",
   env: {
     CI_DRAFT: githubExpression(REQUIRED_DRAFT),
@@ -196,6 +197,7 @@ function workflow() {
           steps: [
             ...(check.id === "required" ? [requiredEntry()] : []),
             {
+              ...(check.id === "required" ? { if: REQUIRED_UNLESS_DRAFT } : {}),
               uses: `actions/checkout@${checkout.sha}`,
               with: { "persist-credentials": false },
             },
@@ -203,6 +205,7 @@ function workflow() {
               ? [{ run: chromiumInstall }]
               : []),
             {
+              ...(check.id === "required" ? { if: REQUIRED_UNLESS_DRAFT } : {}),
               run:
                 check.id === "tests"
                   ? '.ci-output/tools/bin/node scripts/ci/run.mjs --check tests --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check'
@@ -683,7 +686,7 @@ describe("CI policy contract", () => {
       },
     ],
     [
-      "required entry check that passes drafts",
+      "required entry check that passes a round it cannot recognise",
       (value) => {
         value.jobs.required.steps[0].run = REQUIRED_ENTRY_SCRIPT.replace("exit 1; fi", "fi");
       },
@@ -692,6 +695,12 @@ describe("CI policy contract", () => {
       "required running a step after a failed entry check",
       (value) => {
         value.jobs.required.steps.push({ if: "always()", run: "echo late" });
+      },
+    ],
+    [
+      "required checking out on a draft round",
+      (value) => {
+        delete value.jobs.required.steps[1].if;
       },
     ],
     [
@@ -807,14 +816,13 @@ describe("CI policy contract", () => {
       [],
     );
   });
-  it.each(["missing", "conditional", "different output"])(
+  it.each(["missing", "different output"])(
     "rejects a gate job that does not print its gate into the log: %s",
     (change) => {
       const value = workflow();
       const steps = value.jobs.required.steps;
       const index = steps.findIndex((step) => step.run === REQUIRED_GATE_COMMAND);
       if (change === "missing") steps.splice(index, 1);
-      if (change === "conditional") steps[index].if = REQUIRED_AFTER_ENTRY;
       if (change === "different output")
         steps[index].run = steps[index].run.replace(".ci-output/gate", ".ci-output/other");
       expect(() => validateWorkflow(policy, stringify(value), lock)).toThrow(

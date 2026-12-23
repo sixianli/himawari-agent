@@ -5,13 +5,14 @@ import { isNightly, jobMatches } from "./main-green.mjs";
 
 export const SUITE_WORKFLOW = "main-iphone.yml";
 export const MAC_RELEASE_WORKFLOW = "mac-release.yml";
+export const TESTFLIGHT_WORKFLOW = "testflight.yml";
 export const WATCHED_WORKFLOWS = [
   "apple.yml",
   "apple-screens.yml",
   MAC_RELEASE_WORKFLOW,
   SUITE_WORKFLOW,
   "send-bench.yml",
-  "testflight.yml",
+  TESTFLIGHT_WORKFLOW,
 ];
 export const MAX_ATTEMPTS = 13;
 const RETRYABLE_CONCLUSIONS = new Set(["cancelled", "failure"]);
