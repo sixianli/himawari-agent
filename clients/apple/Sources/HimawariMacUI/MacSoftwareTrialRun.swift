@@ -23,7 +23,7 @@ final class MacSoftwareTrialRun {
     static let minutes = 30
     static let grantChecks = 900
     static let windowChecks = 40
-    static let saveChecks = 90
+    static let saveChecks = 20
     static let repeatedSaves = 5
     static let checkPause = Duration.milliseconds(500)
     static let writtenText = "向日葵 Himawari 0399"
@@ -144,17 +144,14 @@ final class MacSoftwareTrialRun {
         let before = try await text(driver, window).trimmingCharacters(in: .newlines)
         try await step(driver, app, "save the file") {
             let answer = try await self.save(driver, window)
-            var saved = false
-            for _ in 0..<Self.saveChecks where !saved {
-                saved = (try? String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .newlines)) == before
-                if !saved { try await Task.sleep(for: Self.checkPause) }
-            }
-            return (answer, saved)
+            return (answer, try await self.isWritten(before, in: file))
         }
         for round in 1...Self.repeatedSaves {
             try await step(driver, app, "change and save again \(round)") {
                 _ = try await driver.call("press_key", Self.aim(window, try await self.textArea(driver, window), ["key": .string(Self.pressedKeys[0])]))
-                return (try await self.save(driver, window), true)
+                let now = try await self.text(driver, window).trimmingCharacters(in: .newlines)
+                let answer = try await self.save(driver, window)
+                return (answer, try await self.isWritten(now, in: file))
             }
         }
         try await step(driver, app, "nothing typed elsewhere landed in the file") {
@@ -234,6 +231,17 @@ final class MacSoftwareTrialRun {
         watch.mark("menu answered")
         report.typing.pressedDuringMenus += watch.pressed - pressed
         return answer
+    }
+
+    private func isWritten(_ text: String, in file: URL) async throws -> Bool {
+        for _ in 0..<Self.saveChecks {
+            if (try? String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .newlines)) == text {
+                watch.mark("written")
+                return true
+            }
+            try await Task.sleep(for: Self.checkPause)
+        }
+        return false
     }
 
     private func measure(_ driver: MacDriver) {
