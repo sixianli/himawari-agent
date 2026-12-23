@@ -29,6 +29,7 @@ export * from "./grant-service.js";
 export * from "./home-feed.js";
 export * from "./host-file-read-service.js";
 export * from "./legacy-run-storage-conversion.js";
+export * from "./mail-allowance.js";
 export * from "./memory-checkup.js";
 export * from "./memory-import-duplicates.js";
 export * from "./model-action-reviewer.js";

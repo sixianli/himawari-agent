@@ -20,6 +20,7 @@ export default defineConfig({
       "scripts/evals/compaction-summary-live.eval.ts",
       "scripts/evals/phone-judge-live.eval.ts",
       "scripts/evals/phone-call-live.eval.ts",
+      "scripts/evals/whole-projects-live.eval.ts",
     ],
     testTimeout: 3_600_000,
     fileParallelism: false,
