@@ -6,6 +6,7 @@ import {
   ACTION_HOLD_UNASKED_MINIMUM_SECONDS,
   ACTION_KIND_RISK_BASELINE,
   ACTION_LEDGER_LOCALES,
+  ACTION_REASON_CHARACTERS,
   ACTION_RULE_IDS,
   ACTION_WITHDRAWN_ERROR_CODE,
   type ActionLedgerBasis,
@@ -480,6 +481,7 @@ export class OwnerScopeAuthorization {
         detail,
         title: bounded(covered.title, LEDGER_TITLE_CHARACTERS),
         preview: bounded(covered.preview, LEDGER_PREVIEW_CHARACTERS),
+        reason: bounded(invocation.actionReason, ACTION_REASON_CHARACTERS),
         undo: row.undo,
         createdAt,
         state: "started",
@@ -573,6 +575,7 @@ export class OwnerScopeAuthorization {
       detail,
       title: bounded(display?.displayTitle, LEDGER_TITLE_CHARACTERS),
       preview: bounded(display?.bodyPreview, LEDGER_PREVIEW_CHARACTERS),
+      reason: bounded(invocation.actionReason, ACTION_REASON_CHARACTERS),
       undo: row.undo,
       createdAt: this.#options.clock.now(),
     };

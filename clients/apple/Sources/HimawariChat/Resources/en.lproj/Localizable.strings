@@ -214,6 +214,13 @@
 "browser.live.send" = "Send";
 "browser.live.keys" = "Keys";
 "browser.live.pageLabel" = "Page view of %@";
+"browser.live.ask.cancel" = "Cancel";
+"browser.live.ask.done" = "Done";
+"browser.live.ask.library" = "Photo Library";
+"browser.live.ask.files" = "Choose Files";
+"browser.live.ask.sending" = "Adding to the page %@";
+"browser.live.ask.notFilled" = "That didn't reach the page. Tap it again";
+"browser.live.ask.tooBig" = "Files over %@ can’t be added";
 "browser.live.key.Enter" = "Return";
 "browser.live.key.Backspace" = "Delete";
 "browser.live.key.Tab" = "Tab";
@@ -226,3 +233,12 @@
 "chat.file.changes.spoken" = "Changes to “%@”";
 "chat.file.changes.counted" = "Changes to “%@”, %@ lines added, %@ lines removed";
 "chat.file.changes.close" = "Close";
+"chat.fileNote.label" = "System note";
+"chat.fileNote.changed" = "This round changed %d files and Himawari didn’t mention it";
+"chat.fileNote.created" = "This round created %d files and Himawari didn’t mention it";
+"chat.fileNote.kind.created" = "New";
+"chat.fileNote.kind.modified" = "Changed";
+"chat.fileNote.undone" = "Undone";
+"chat.fileNote.footer" = "Open a file to see what changed, and undo it with one tap if you don’t want it. These changes are also listed in What Himawari Did.";
+"chat.fileNote.doneActions" = "See in What Himawari Did";
+"chat.fileNote.row.spoken" = "%@, %@";

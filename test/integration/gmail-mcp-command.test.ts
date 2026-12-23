@@ -102,6 +102,13 @@ async function googleStub() {
             details: [{ reason: "SERVICE_DISABLED" }],
           },
         });
+      if (request.url === "/mcp/v1scope" && body["method"] === "tools/list") {
+        response.writeHead(403, {
+          "content-type": "text/html; charset=UTF-8",
+          "www-authenticate": `Bearer realm="https://accounts.google.com/", error="insufficient_scope", scope="https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.modify", error_description="token ${MINTED} lacks a scope"`,
+        });
+        return response.end("<html>Forbidden for Mia</html>");
+      }
       if (body["method"] === "initialize")
         return reply(200, {
           jsonrpc: "2.0",
@@ -327,6 +334,41 @@ describe("[GMCP-2] the admin Gmail MCP probe", () => {
       "project 123",
     ])
       expect(printed).not.toContain(leaked);
+  });
+
+  it("says which scopes Google asks for when it refuses the tool list, without the body or the token", async () => {
+    const google = await googleStub();
+    const { configurationPath, secretDirectory } = await prepare("andy@gmail.com");
+    const result = await runGmailCommand(
+      ["gmail", "mcp-probe", "--config", configurationPath, "--secret-dir", secretDirectory],
+      {
+        fetch: google.route,
+        tokenInfoEndpoint: `${google.origin}/tokeninfo`,
+        endpoints: [`${google.origin}/mcp/v1scope`],
+      },
+    );
+    expect(result).toMatchObject({
+      accounts: [
+        {
+          endpoints: [
+            {
+              step: "tools_list",
+              status: 403,
+              outcome: "http_error",
+              protocolVersion: "2025-06-18",
+              refusal: {
+                challenge: "insufficient_scope",
+                scopes: ["gmail.readonly", "gmail.modify"],
+                bodyType: "text/html",
+                bodyBytes: 30,
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const printed = JSON.stringify(result);
+    for (const leaked of [MINTED, "Mia", "lacks a scope"]) expect(printed).not.toContain(leaked);
   });
 
   it("[reverse] a Workspace address is not reported as a consumer Gmail account", async () => {

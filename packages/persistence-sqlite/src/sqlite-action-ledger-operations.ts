@@ -38,6 +38,7 @@ interface Row {
   readonly settled_at: string | null;
   readonly hold_until: string | null;
   readonly undo_of: string | null;
+  readonly reason: string | null;
 }
 
 function entry(row: Row): ActionLedgerEntry {
@@ -54,6 +55,7 @@ function entry(row: Row): ActionLedgerEntry {
     detail: Object.freeze(JSON.parse(row.detail) as ActionLedgerEntry["detail"]),
     title: row.title,
     preview: row.preview,
+    reason: row.reason,
     undo: row.undo,
     state: row.state,
     basis: row.basis,
@@ -94,6 +96,8 @@ export class SqliteActionLedgerOperations {
         return this.withdraw(payload as Input<"withdraw">);
       case "actionLedger.get":
         return this.get(payload as Input<"get">);
+      case "actionLedger.latestUndo":
+        return this.latestUndo(payload as Input<"latestUndo">);
       case "actionLedger.list":
         return this.list(payload as Input<"list">);
       default:
@@ -158,8 +162,8 @@ export class SqliteActionLedgerOperations {
           `INSERT INTO action_ledger (
              id, owner_id, agent_id, run_id, tool_call_id, step, thread_id, tool, capability_ref,
              detail, title, preview, undo, state, basis, basis_ref, error_code, created_at,
-             started_at, settled_at, hold_until, undo_of
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, ?, ?)`,
+             started_at, settled_at, hold_until, undo_of, reason
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, ?, ?, ?)`,
         )
         .run(
           input.id,
@@ -182,6 +186,7 @@ export class SqliteActionLedgerOperations {
           started ? createdAt : null,
           holdUntil,
           input.undoOf ?? null,
+          input.reason ?? null,
         );
       return this.read(input.ownerId, input.agentId, input.id) as ActionLedgerEntry;
     })();
@@ -249,6 +254,17 @@ export class SqliteActionLedgerOperations {
 
   private get(input: Input<"get">): ActionLedgerEntry | undefined {
     return this.read(input.ownerId, input.agentId, input.id);
+  }
+
+  private latestUndo(input: Input<"latestUndo">): ActionLedgerEntry | undefined {
+    const row = this.database
+      .prepare(
+        `SELECT * FROM action_ledger
+         WHERE owner_id = ? AND agent_id = ? AND undo_of = ?
+         ORDER BY rowid DESC LIMIT 1`,
+      )
+      .get(input.ownerId, input.agentId, input.undoOf) as Row | undefined;
+    return row ? entry(row) : undefined;
   }
 
   private list(input: Input<"list">): readonly ActionLedgerEntry[] {
