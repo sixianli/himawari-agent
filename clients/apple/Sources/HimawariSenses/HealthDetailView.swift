@@ -283,6 +283,7 @@ struct HealthKindPage: View {
 
 struct HealthWeekChart: View {
     let week: HealthWeek
+    @ScaledMetric(relativeTo: .caption) private var height = DesignTokens.Size.barChartHeight
 
     var body: some View {
         Chart(week.bars) { bar in
@@ -314,7 +315,7 @@ struct HealthWeekChart: View {
                 }
             }
         }
-        .frame(height: DesignTokens.Size.barChartHeight)
+        .frame(height: max(height, DesignTokens.Size.barChartHeight))
         .accessibilityIdentifier("health.week")
     }
 }
