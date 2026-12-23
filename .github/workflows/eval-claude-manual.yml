@@ -12,6 +12,7 @@ on:
           - scripts/evals/compaction-summary-live.eval.ts
           - scripts/evals/proactive-live.eval.ts
           - scripts/evals/owner-rule-live.eval.ts
+          - scripts/evals/proactive-prepare-live.eval.ts
           - scripts/evals/integrity-exam.mjs
       model:
         description: Anthropic 模型名（照 Anthropic 文档原样填）

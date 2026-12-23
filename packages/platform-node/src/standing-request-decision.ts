@@ -10,17 +10,21 @@ import { STANDING_REQUEST_QUESTION } from "@himawari-agent/prompt-catalog";
 import {
   askDecisionGateway,
   type DecisionGatewayOptions,
-  type DecisionGatewayQuestion,
+  type DecisionGatewayRequest,
 } from "./decision-gateway.js";
 
 const OWNER_MESSAGE_CHARACTERS = 4_000;
 const HIMAWARI_BEFORE_CHARACTERS = 2_000;
 
-function standingRequestQuestion(question: StandingRequestQuestion): DecisionGatewayQuestion {
+function standingRequest(question: StandingRequestQuestion): DecisionGatewayRequest {
   return {
-    name: STANDING_REQUEST_QUESTION_NAME,
-    instructions: STANDING_REQUEST_QUESTION.text,
-    choices: STANDING_REQUEST_CHOICES,
+    questions: [
+      {
+        name: STANDING_REQUEST_QUESTION_NAME,
+        instructions: STANDING_REQUEST_QUESTION.text,
+        choices: STANDING_REQUEST_CHOICES,
+      },
+    ],
     data: {
       change: question.change,
       ownerMessage: question.ownerMessage.slice(0, OWNER_MESSAGE_CHARACTERS),
@@ -44,7 +48,7 @@ export class StandingRequestDecision implements StandingRequestDecisionPort {
     return parseStandingRequestDecision(
       await askDecisionGateway(
         this.#options,
-        standingRequestQuestion(question),
+        standingRequest(question),
         signal,
         (reason) => new StandingRequestDecisionFailure(`STANDING_REQUEST_${reason}`),
       ),

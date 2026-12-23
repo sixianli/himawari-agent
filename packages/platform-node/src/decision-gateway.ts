@@ -21,6 +21,10 @@ export interface DecisionGatewayQuestion {
   readonly name: string;
   readonly instructions: string;
   readonly choices: readonly string[];
+}
+
+export interface DecisionGatewayRequest {
+  readonly questions: readonly DecisionGatewayQuestion[];
   readonly data: Readonly<Record<string, unknown>>;
 }
 
@@ -41,27 +45,25 @@ function redactedValue(value: unknown, redact: Redactor): unknown {
 
 export function decisionGatewayBody(
   model: string,
-  question: DecisionGatewayQuestion,
+  request: DecisionGatewayRequest,
   failure: (reason: DecisionGatewayFailure) => Error,
 ): string {
   const options = { known: new Map<string, string>(), tag: sequentialPlaceholderTag() };
   const body = JSON.stringify({
     model,
-    questions: [
-      {
-        type: "choice",
-        name: question.name,
-        instructions: question.instructions,
-        choices: question.choices.map((value) => ({ value })),
-      },
-    ],
+    questions: request.questions.map(({ name, instructions, choices }) => ({
+      type: "choice",
+      name,
+      instructions,
+      choices: choices.map((value) => ({ value })),
+    })),
     input: [
       {
         role: "user",
         content: [
           {
             type: "input_json",
-            data: redactedValue(question.data, (text) => redactForExternalText(text, options).text),
+            data: redactedValue(request.data, (text) => redactForExternalText(text, options).text),
           },
         ],
       },
@@ -74,11 +76,11 @@ export function decisionGatewayBody(
 
 export async function askDecisionGateway(
   options: DecisionGatewayOptions,
-  question: DecisionGatewayQuestion,
+  request: DecisionGatewayRequest,
   signal: AbortSignal,
   failure: (reason: DecisionGatewayFailure) => Error,
 ): Promise<unknown> {
-  const body = decisionGatewayBody(options.model, question, failure);
+  const body = decisionGatewayBody(options.model, request, failure);
   const base = (options.baseUrl ?? DECISION_GATEWAY_BASE_URL).replace(/\/+$/u, "");
   const response = await (options.fetch ?? globalThis.fetch)(`${base}/decisions`, {
     method: "POST",

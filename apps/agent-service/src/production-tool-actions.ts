@@ -929,9 +929,13 @@ export function browserHandOverRow(row: ToolActionRow): ToolActionRow {
   };
 }
 
+export function ownerBrowserStepRow(row: ToolActionRow): ToolActionRow {
+  return { ...row, outsideEffect: "judged" };
+}
+
 export function publicBrowserRow(row: ToolActionRow): ToolActionRow {
   return {
-    ...row,
+    ...ownerBrowserStepRow(row),
     reversible: true,
     sideEffect: "none",
     undo: "not_listed",
@@ -941,6 +945,15 @@ export function publicBrowserRow(row: ToolActionRow): ToolActionRow {
       ja: "公開ブラウザでページを操作する",
     }),
   };
+}
+
+export function browserStepRow(
+  row: ToolActionRow,
+  step: { readonly isPublic: boolean; readonly givesFile: boolean } | undefined,
+): ToolActionRow {
+  if (!step) return row;
+  const judged = step.isPublic ? publicBrowserRow(row) : ownerBrowserStepRow(row);
+  return step.givesFile ? { ...judged, outsideEffect: "certain" } : judged;
 }
 
 export function productionToolActionRegistry(
