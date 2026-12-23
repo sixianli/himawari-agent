@@ -18,6 +18,7 @@ export default defineConfig({
       "scripts/evals/memory-dream-live.eval.ts",
       "scripts/evals/memory-cascade-live.eval.ts",
       "scripts/evals/long-task-live.eval.ts",
+      "scripts/evals/long-job-live.eval.ts",
       "scripts/evals/background-prompts-live.eval.ts",
       "scripts/evals/compaction-summary-live.eval.ts",
       "scripts/evals/short-reply-live.eval.ts",

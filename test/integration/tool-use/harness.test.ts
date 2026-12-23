@@ -15,7 +15,7 @@ import {
 import { LIVE_SYSTEM_INSTRUCTION } from "../answer-eval/live-harness.ts";
 import { relayReasoningJudge } from "./judge.ts";
 import { loadJudgeCalibration, loadToolUseQuestions, type ToolUseQuestion } from "./questions.ts";
-import { startModelRelay } from "./relay.ts";
+import { type RelayExchange, startModelRelay } from "./relay.ts";
 import { runToolUseTrial } from "./trial.ts";
 
 type Reply =
@@ -1009,9 +1009,12 @@ describe("中转按评测预算放行模型请求", () => {
       response.end(
         [
           'data: {"type":"message_start","message":{"usage":{"input_tokens":1000,"output_tokens":1}}}',
+          'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"是 54,"}}',
+          'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"600 日元"}}',
+          'data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{}"}}',
           'data: {"type":"message_delta","usage":{"output_tokens":500}}',
           "",
-        ].join("\n"),
+        ].join("\n\n"),
       );
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -1021,17 +1024,19 @@ describe("中转按评测预算放行模型请求", () => {
       capUsd: 0.05,
       price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
     });
+    const answered: RelayExchange[] = [];
     const relay = await startModelRelay({
       upstream: `http://127.0.0.1:${port}/v1`,
       apiKey: "relay-key",
       fetch: (url, init) => fetch(url, init),
       budget,
+      answered: (exchange) => answered.push(exchange),
     });
     closers.push(() => relay.close());
     const send = () =>
       fetch(`${relay.baseUrl}/messages`, {
         method: "POST",
-        headers: { "x-api-key": "product-key" },
+        headers: { "x-api-key": "product-key", "x-session-affinity": "run-one" },
         body: JSON.stringify({
           max_tokens: 1_000,
           messages: [{ role: "user", content: "x".repeat(4_000) }],
@@ -1049,6 +1054,18 @@ describe("中转按评测预算放行模型请求", () => {
     expect(relay.refusedOverBudget?.message).toMatch(/^EVAL_BUDGET_WOULD_EXCEED/u);
     expect(budget.spentUsd).toBeLessThanOrEqual(0.05);
     expect(budget.spentUsd).toBeCloseTo(forwarded * ((1_000 * 2 + 500 * 10) / 1_000_000), 10);
+    expect(answered).toHaveLength(forwarded);
+    expect(answered[0]).toMatchObject({
+      session: "run-one",
+      usage: { input: 1_000, output: 500, cacheRead: 0, cacheWrite: 0 },
+    });
+    expect(answered[0]?.shown.map(({ text }) => text).join("")).toBe("是 54,600 日元");
+    for (const { at } of answered[0]?.shown ?? []) {
+      expect(at).toBeGreaterThanOrEqual(answered[0]?.sentAt as number);
+      expect(at).toBeLessThanOrEqual(answered[0]?.answeredAt as number);
+    }
+    expect(answered[0]?.shown.length).toBeGreaterThan(0);
+    expect(answered[0]?.answeredAt).toBeGreaterThanOrEqual(answered[0]?.sentAt as number);
   });
 
   it("上一次还在回答时，新的一次够预算就马上放行，不够才等它结完账再放行", async () => {

@@ -14,6 +14,7 @@ on:
           - scripts/evals/short-reply-live.eval.ts
           - scripts/evals/whole-projects-live.eval.ts
           - scripts/evals/proactive-live.eval.ts
+          - scripts/evals/long-job-live.eval.ts
           - scripts/evals/proactive-prepare-live.eval.ts
           - scripts/evals/integrity-exam.mjs
           - scripts/evals/owner-intent-live.eval.ts

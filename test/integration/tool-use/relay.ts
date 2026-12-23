@@ -5,6 +5,7 @@ import {
   type EvalAdmission,
   type EvalBudget,
   EvalBudgetExceeded,
+  type EvalUsage,
   usageFromResponseText,
 } from "../../../scripts/evals/eval-budget.mjs";
 
@@ -15,7 +16,53 @@ export interface ModelRelay {
   close(): Promise<void>;
 }
 
+export interface ShownText {
+  readonly at: number;
+  readonly text: string;
+}
+
+export interface RelayExchange {
+  readonly session: string;
+  readonly sentAt: number;
+  readonly answeredAt: number;
+  readonly usage: EvalUsage | undefined;
+  readonly shown: readonly ShownText[];
+}
+
 export type RelayFetch = (url: string, init: RequestInit) => Promise<Response>;
+
+function textOfEvent(event: string): string {
+  const data = event
+    .split("\n")
+    .filter((line) => line.startsWith("data:"))
+    .map((line) => line.slice("data:".length).trim())
+    .join("");
+  if (!data.startsWith("{")) return "";
+  const parsed = JSON.parse(data) as {
+    delta?: { type?: string; text?: string };
+    choices?: { delta?: { content?: string | null } }[];
+  };
+  if (parsed.delta?.type === "text_delta") return parsed.delta.text ?? "";
+  return parsed.choices?.[0]?.delta?.content ?? "";
+}
+
+async function readAnswer(
+  stream: ReadableStream<Uint8Array>,
+): Promise<{ readonly raw: string; readonly shown: readonly ShownText[] }> {
+  const decoder = new TextDecoder();
+  const shown: ShownText[] = [];
+  let raw = "";
+  let parsedTo = 0;
+  for await (const chunk of stream as unknown as AsyncIterable<Uint8Array>) {
+    raw += decoder.decode(chunk, { stream: true });
+    const end = raw.lastIndexOf("\n\n");
+    if (end < parsedTo) continue;
+    const text = raw.slice(parsedTo, end).split("\n\n").map(textOfEvent).join("");
+    parsedTo = end + 2;
+    if (text) shown.push({ at: Date.now(), text });
+  }
+  return { raw: raw + decoder.decode(), shown };
+}
 
 async function body(request: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -59,6 +106,7 @@ export async function startModelRelay(input: {
   readonly fetch: RelayFetch;
   readonly catalog?: unknown;
   readonly observe?: (body: Buffer) => void;
+  readonly answered?: (exchange: RelayExchange) => void;
   readonly budget?: EvalBudget;
   readonly defaultMaxOutputTokens?: number;
 }): Promise<ModelRelay> {
@@ -122,6 +170,7 @@ export async function startModelRelay(input: {
         return;
       }
     }
+    const sentAt = Date.now();
     try {
       const forwarded = await input.fetch(`${upstream}/${url.slice("/v1/".length)}`, {
         method: "POST",
@@ -147,9 +196,17 @@ export async function startModelRelay(input: {
       const [toClient, toBudget] = forwarded.body.tee();
       const settled = admission;
       const ok = forwarded.ok;
-      void new Response(toBudget).text().then(
-        (text) => {
-          settled.settle(ok ? usageFromResponseText(text) : {});
+      void readAnswer(toBudget).then(
+        ({ raw, shown }) => {
+          const usage = ok ? usageFromResponseText(raw) : {};
+          settled.settle(usage);
+          input.answered?.({
+            session: sessionOf(request),
+            sentAt,
+            answeredAt: Date.now(),
+            usage,
+            shown,
+          });
         },
         () => {
           settled.settle(undefined);
