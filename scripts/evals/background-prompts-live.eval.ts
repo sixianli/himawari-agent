@@ -53,6 +53,7 @@ const ONLY = process.env["EVAL_ONLY"]?.split(",");
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "1");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
+const CALL_FAILED = "调用失败：";
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/background-prompts";
 const NOW = "2026-12-09T10:00:00.000Z";
 const SESSION_HEADER = { "x-opencode-session": "himawari-background-prompts-eval" };
@@ -459,7 +460,7 @@ describe.skipIf(!(CAP_USD > 0))("后台提示词评测：真模型按生产的�
         } catch (error) {
           unlessOverBudget(error as Error);
           duplicateJudge?.stopWhenOverBudget();
-          checked = { reasons: [`调用失败：${(error as Error).message}`], answer: "" };
+          checked = { reasons: [`${CALL_FAILED}${(error as Error).message}`], answer: "" };
         }
         const judged =
           checked.reasons.length === 0
@@ -505,5 +506,11 @@ describe.skipIf(!(CAP_USD > 0))("后台提示词评测：真模型按生产的�
     );
     console.log(JSON.stringify({ ...told, failed }, null, 2));
     expect(outcomes.length).toBeGreaterThan(0);
+    expect(
+      outcomes
+        .flatMap(({ trials }) => trials)
+        .some(({ reasons }) => !reasons[0]?.startsWith(CALL_FAILED)),
+      "没有一题问到了模型",
+    ).toBe(true);
   }, 3_600_000);
 });

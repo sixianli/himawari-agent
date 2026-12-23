@@ -16,6 +16,7 @@ import {
 
 const PRODUCTION = "scripts/delivery-mode/instances/andy-production.json";
 const ANTHROPIC = process.env["EVAL_BASE_URL"] ?? "https://api.anthropic.com/v1";
+const STAND_IN = "http://127.0.0.1/v1";
 const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
 const CONTEXT_WINDOW = 200_000;
 const MAXIMUM_OUTPUT_TOKENS = 32_768;
@@ -60,7 +61,7 @@ function anthropicFetch(spending: Spending): typeof fetch {
       const started = performance.now();
       const response = await budgetedFetch(
         budget,
-        String(input),
+        String(input).replace(STAND_IN, ANTHROPIC),
         { ...init, body: JSON.stringify(body) },
         { price },
       ).catch((error: Error) => {
@@ -106,7 +107,7 @@ export function claudeJudge(
         name: model,
         api: "openai-completions",
         nativeApi: "anthropic-messages",
-        baseUrl: ANTHROPIC,
+        baseUrl: STAND_IN,
         reasoning: true,
         thinkingLevels: ["low", "medium", "high"],
         input: ["text"],
