@@ -8,8 +8,10 @@ import type { PromptEntry } from "./entry.js";
 import * as evalEntries from "./eval.js";
 import * as filesEntries from "./files.js";
 import * as inboxEntries from "./inbox.js";
+import * as judgmentEntries from "./judgment.js";
 import * as memoryEntries from "./memory.js";
 import * as perceptionEntries from "./perception.js";
+import * as phoneEntries from "./phone.js";
 import * as proactiveEntries from "./proactive.js";
 import * as projectsEntries from "./projects.js";
 import * as reviewEntries from "./review.js";
@@ -41,8 +43,10 @@ export function promptCatalogEntries(): readonly PromptEntry[] {
         ...Object.values(evalEntries),
         ...Object.values(filesEntries),
         ...Object.values(inboxEntries),
+        ...Object.values(judgmentEntries),
         ...Object.values(memoryEntries),
         ...Object.values(perceptionEntries),
+        ...Object.values(phoneEntries),
         ...Object.values(proactiveEntries),
         ...Object.values(projectsEntries),
         ...Object.values(reviewEntries),

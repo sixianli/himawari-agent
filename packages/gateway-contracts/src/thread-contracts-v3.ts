@@ -841,6 +841,7 @@ export const threadBackgroundWorkSchema = object({
           spentMicros: integer(0),
           budgetMicros: integer(1),
           title: nullable(boundedString(20)),
+          startedBy: enumeration(["owner", "self"]),
           runs: array(
             object({
               runId: machineString,

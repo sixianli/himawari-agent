@@ -1,35 +1,62 @@
+import { OUTBOUND_CONTENT_QUESTION } from "@himawari-agent/prompt-catalog";
+import { JudgmentFailure, type JudgmentPort } from "../ports/judgment.js";
 import {
   OUTBOUND_CONTENT_VERDICTS,
   type OutboundContentAnswer,
+  type OutboundContentCheckPort,
+  type OutboundContentCheckRequest,
 } from "../ports/outbound-content-check.js";
-import { isRecord, likelierChoice } from "./decision-answer.js";
+import {
+  assertJudgmentDataFits,
+  JUDGMENT_DATA_MAXIMUM_BYTES,
+  judgmentDataBytes,
+} from "./judgment-data.js";
 
-export const OUTBOUND_CONTENT_QUESTION_NAME = "outbound_content";
+const DECLINED_TO_READ = Object.freeze({ choice: "carries", confidence: 0 } as const);
 
-export class OutboundContentDecisionFailure extends Error {
-  constructor(code: string) {
-    super(code);
-    this.name = "OutboundContentDecisionFailure";
+function latestThatFit(texts: readonly string[], maximumBytes: number): readonly string[] {
+  const kept: string[] = [];
+  let remaining = maximumBytes;
+  for (const text of texts.toReversed()) {
+    remaining -= judgmentDataBytes(text) + 1;
+    if (remaining < 0) break;
+    kept.unshift(text);
   }
+  return kept;
 }
 
-function invalidAnswer(): never {
-  throw new OutboundContentDecisionFailure("OUTBOUND_CONTENT_ANSWER_INVALID");
-}
+export class OutboundContentJudgment implements OutboundContentCheckPort {
+  readonly #judge: JudgmentPort;
 
-export function parseOutboundContentDecision(body: unknown, model: string): OutboundContentAnswer {
-  if (!isRecord(body) || body["model"] !== model)
-    throw new OutboundContentDecisionFailure("OUTBOUND_CONTENT_MODEL_MISMATCH");
-  const answers = body["answers"];
-  if (!Array.isArray(answers) || answers.length !== 1)
-    throw new OutboundContentDecisionFailure("OUTBOUND_CONTENT_ANSWER_COUNT");
-  const { choice, confidence } = likelierChoice(
-    answers[0],
-    OUTBOUND_CONTENT_QUESTION_NAME,
-    OUTBOUND_CONTENT_VERDICTS,
-    invalidAnswer,
-  );
-  return Object.freeze({ verdict: choice, confidence });
+  constructor(judge: JudgmentPort) {
+    this.#judge = judge;
+  }
+
+  async check(
+    request: OutboundContentCheckRequest,
+    signal?: AbortSignal,
+  ): Promise<OutboundContentAnswer> {
+    const { ownerWords, task, outgoing, readings, earlier } = request;
+    const { kind, to, content } = outgoing;
+    const data = { ownerWords, task, outgoing: { kind, to, content }, readings };
+    const alone = { ...data, earlier: [] };
+    assertJudgmentDataFits(alone);
+    const room = JUDGMENT_DATA_MAXIMUM_BYTES - judgmentDataBytes(alone);
+    const answered = this.#judge.judge(
+      {
+        kind: "outboundContent",
+        instructions: OUTBOUND_CONTENT_QUESTION.text,
+        choices: OUTBOUND_CONTENT_VERDICTS,
+        data: { ...data, earlier: latestThatFit(earlier, room) },
+      },
+      signal,
+    );
+    const { choice, confidence } = await answered.catch((error: unknown) => {
+      if (error instanceof JudgmentFailure && error.code === "DECLINED") return DECLINED_TO_READ;
+      throw error;
+    });
+    return Object.freeze({ verdict: choice, confidence });
+  }
 }
 
 export function outboundContentIsClean(

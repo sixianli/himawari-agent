@@ -131,7 +131,7 @@ async function fixture() {
           testResults: [
             {
               name: path.join(root, `test/${id}.test.ts`),
-              assertionResults: [{ status: "passed" }],
+              assertionResults: [{ status: "passed", title: `${id} case`, duration: 12.4 }],
             },
           ],
         }),
@@ -277,6 +277,12 @@ describe("five-project execution contract", () => {
     expect(mocks.execute.mock.calls.map((call) => call[2].timeoutMs)).toEqual([
       1_800_000, 1_440_000, 1_080_000, 720_000, 360_000,
     ]);
+  });
+  it("hands back how long the slowest cases of every project took", async () => {
+    const { slowestCases } = await runTests(await fixture());
+    expect(
+      slowestCases.map(({ project, milliseconds, title }) => [project, milliseconds, title]),
+    ).toEqual(ids.map((id) => [id, 12, `${id} case`]));
   });
   it("does not start another project after the parent check budget is exhausted", async () => {
     const options = await fixture();

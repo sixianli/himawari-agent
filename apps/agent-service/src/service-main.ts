@@ -23,6 +23,7 @@ import {
   ExecutionLiveFeed,
   enforceableOwnerRule,
   type IdGeneratorPort,
+  judgmentMoment,
   LegacyRunStorageConversion,
   MailAllowance,
   MemoryCheckupService,
@@ -102,7 +103,6 @@ import {
   ProductionAppConnections,
   parseServiceArguments,
   portErrorSite,
-  probeGmailMcp,
   RuntimeHealthModel,
   readAuthorityFile,
   readGmailAccount,
@@ -114,7 +114,6 @@ import {
   SystemdCredentialSecretSource,
   SystemdProviderSecretSource,
   stableErrorCode,
-  TypeSafeJevTransport,
   writeAgentServiceBootBinding,
   writeAuthorityFile,
   writeServiceDiagnostic,
@@ -134,6 +133,7 @@ import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import { COMMAND_SILENCE_CHECK_INTERVAL_MS, CommandSilenceWatch } from "./command-silence-watch.js";
 import { ContextExternalContent } from "./context-external-content.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
+import { JUDGMENT_DEPENDENCY, JudgmentMonitor } from "./judgment-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { readEveryMailbox, sendFromEveryMailbox } from "./mailboxes.js";
@@ -254,6 +254,8 @@ import {
   productionSensitiveInterceptionRecorder,
 } from "./production-model-egress.js";
 import { ProductionModelRequestTexts } from "./production-model-request-texts.js";
+import { OWN_MAIL_NAME, ProductionOwnMailSending } from "./production-own-mail-sending.js";
+import { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import {
   productionOutboundContentGate,
   productionOwnerIntentGate,
@@ -261,8 +263,6 @@ import {
 } from "./production-owner-intent.js";
 import { ProductionOwnerRuleTools, ProductionOwnerRuleWriter } from "./production-owner-rules.js";
 import { ProductionOwnerSteering } from "./production-owner-steering.js";
-import { OWN_MAIL_NAME, ProductionOwnMailSending } from "./production-own-mail-sending.js";
-import { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import { ProductionPayloadBrokerHandler } from "./production-payload-broker-handler.js";
 import { ProductionPerceptionExtraction } from "./production-perception-extraction.js";
 import { ProductionPerceptionInbox } from "./production-perception-inbox.js";
@@ -581,7 +581,6 @@ async function createDefaultMemoryComposition(
       productionSensitiveInterceptionRecorder(context.repository),
     ),
     configuration: context.configuration,
-    secretSource: sources.provider,
     index: context.repository.memoryIndex(),
     ...(context.localRuntime ? { localRuntime: context.localRuntime } : {}),
     onVectorFailure: retrievalDegradeRecorder({
@@ -1922,7 +1921,6 @@ export async function startTenantRuntime(
           afterMemoryId = unindexed.at(-1) ?? null;
         }
       };
-      if (!memoryComposition.localRuntime) await requeueStaleMemoryVectors();
       memoryWorker = new ProductionMemoryWorker({
         service: memory,
         isolateFailure: (error) => failureIsolation.isolate(error, "memory_projection"),
@@ -1970,11 +1968,30 @@ export async function startTenantRuntime(
         { product: authority, lease: authorityLease },
       );
       const capabilities = repository.capabilityStore(configuration.ownerId, configuration.agentId);
+      const judgments = configuration.runPolicy?.judgments;
       health = new RuntimeHealthModel({
         publicMode: true,
         additionalRequired: ["run-dispatch", "memory-consumer"],
-        additionalOptional: [MEMORY_BACKGROUND_DEPENDENCY],
+        additionalOptional: [
+          MEMORY_BACKGROUND_DEPENDENCY,
+          ...(judgments ? [JUDGMENT_DEPENDENCY] : []),
+        ],
       });
+      const judgmentMonitor = judgments
+        ? new JudgmentMonitor((observed) => health?.observe(observed))
+        : undefined;
+      const judge = judgments
+        ? modelComposition.composition.judge?.(judgments, (kind, failure) => {
+            judgmentMonitor?.record(kind, failure);
+            if (failure)
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: "judgment.unanswered",
+                kind,
+                code: failure.message,
+              });
+          })
+        : undefined;
       const conversationTurnFailure = (error: unknown) =>
         writeServiceDiagnostic(errorOutput, {
           component: "agent-service",
@@ -2183,7 +2200,8 @@ export async function startTenantRuntime(
       );
       const ownerIntent = productionOwnerIntentGate({
         configuration,
-        secretSource: hostModelSources(configuration).provider,
+        judge,
+        now: () => judgmentMoment(clock.now(), ownerTimeZone.current()),
         state: repository,
         audit: repository.auditLedger(),
         authority: () => invocationAuthority().lease,
@@ -2650,10 +2668,7 @@ export async function startTenantRuntime(
             .ownerPreferences()
             .read({ ownerId: configuration.ownerId, agentId: configuration.agentId })
         ).locale;
-      const submissionCheck = productionSubmissionCheck({
-        configuration,
-        secretSource: hostModelSources(configuration).provider,
-      });
+      const submissionCheck = productionSubmissionCheck(judge);
       const replaceBrowserCard = (replaced: ReplacedCard) =>
         replaceWaitingCard(
           {
@@ -2721,7 +2736,7 @@ export async function startTenantRuntime(
         ...(browser ? { browser } : {}),
         outboundContent: productionOutboundContentGate({
           configuration,
-          secretSource: hostModelSources(configuration).provider,
+          judge,
           source: runSources,
           threads: repository.threadRepository(),
           payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
@@ -2924,81 +2939,79 @@ export async function startTenantRuntime(
       const memoryProjection = memoryComposition.projection;
       runMemoryEpisodes = memoryEpisodes;
       const localEmbedding = memoryComposition.localRuntime;
-      if (localEmbedding) {
-        const catchUpLocalVectors = async () => {
-          await requeueStaleMemoryVectors();
-          const maintenanceWithin = <T>(
-            dataClassification: RuntimeRequest["dataClassification"],
-            operation: () => Promise<T>,
-          ) =>
-            memory.embedForMaintenance(
-              {
-                deadlineAt: new Date(
-                  Date.parse(clock.now()) + configuration.deadlines.providerRequestMs,
-                ).toISOString(),
-                dataClassification,
-              },
-              operation,
-            );
-          if (conversationTurns) {
-            for (;;) {
-              const embedded = await conversationTurns.backfillEmbeddings({
-                ownerId: configuration.ownerId,
-                agentId: configuration.agentId,
-                limit: 100,
-                within: maintenanceWithin,
-              });
-              if (embedded === 0) break;
-            }
-          }
-          if (!memoryEpisodes) return;
+      const catchUpLocalVectors = async () => {
+        await requeueStaleMemoryVectors();
+        const maintenanceWithin = <T>(
+          dataClassification: RuntimeRequest["dataClassification"],
+          operation: () => Promise<T>,
+        ) =>
+          memory.embedForMaintenance(
+            {
+              deadlineAt: new Date(
+                Date.parse(clock.now()) + configuration.deadlines.providerRequestMs,
+              ).toISOString(),
+              dataClassification,
+            },
+            operation,
+          );
+        if (conversationTurns) {
           for (;;) {
-            const embedded = await memoryEpisodes.backfillEmbeddings({
+            const embedded = await conversationTurns.backfillEmbeddings({
               ownerId: configuration.ownerId,
               agentId: configuration.agentId,
               limit: 100,
-              within: ({ dataClassification }, operation) =>
-                memory.embedForMaintenance(
-                  {
-                    deadlineAt: new Date(
-                      Date.parse(clock.now()) + configuration.deadlines.providerRequestMs,
-                    ).toISOString(),
-                    dataClassification,
-                  },
-                  operation,
-                ),
+              within: maintenanceWithin,
             });
             if (embedded === 0) break;
           }
-        };
-        const catchUp = createLocalVectorCatchUp({
-          run: catchUpLocalVectors,
-          failed: (error, retryInMs) =>
-            writeServiceDiagnostic(errorOutput, {
-              component: "agent-service",
-              event: "memory.embedding_catch_up_failed",
-              code: stableErrorCode(error),
-              retryInMs: String(retryInMs),
-            }),
-        });
-        localEmbedding.observe((state, reasonCode) => {
-          const ready = state === "ready";
-          health?.observe({
-            name: "memory-embedding",
-            required: false,
-            status: ready ? "healthy" : "unavailable",
-            reasonCode: ready ? null : (reasonCode ?? `EMBEDDING_LOCAL_${state.toUpperCase()}`),
+        }
+        if (!memoryEpisodes) return;
+        for (;;) {
+          const embedded = await memoryEpisodes.backfillEmbeddings({
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            limit: 100,
+            within: ({ dataClassification }, operation) =>
+              memory.embedForMaintenance(
+                {
+                  deadlineAt: new Date(
+                    Date.parse(clock.now()) + configuration.deadlines.providerRequestMs,
+                  ).toISOString(),
+                  dataClassification,
+                },
+                operation,
+              ),
           });
-          writeServiceDiagnostic(output, {
+          if (embedded === 0) break;
+        }
+      };
+      const catchUp = createLocalVectorCatchUp({
+        run: catchUpLocalVectors,
+        failed: (error, retryInMs) =>
+          writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
-            event: "memory.embedding_local_state",
-            state,
-            ...(reasonCode === null ? {} : { code: reasonCode }),
-          });
-          catchUp.observe(ready);
+            event: "memory.embedding_catch_up_failed",
+            code: stableErrorCode(error),
+            retryInMs: String(retryInMs),
+          }),
+      });
+      localEmbedding.observe((state, reasonCode) => {
+        const ready = state === "ready";
+        health?.observe({
+          name: "memory-embedding",
+          required: false,
+          status: ready ? "healthy" : "unavailable",
+          reasonCode: ready ? null : (reasonCode ?? `EMBEDDING_LOCAL_${state.toUpperCase()}`),
         });
-        void localEmbedding.start();
-      }
+        writeServiceDiagnostic(output, {
+          component: "agent-service",
+          event: "memory.embedding_local_state",
+          state,
+          ...(reasonCode === null ? {} : { code: reasonCode }),
+        });
+        catchUp.observe(ready);
+      });
+      void localEmbedding.start();
       const proactiveConfiguration = configuration.runPolicy?.proactive;
       const proactiveGmail = proactiveConfiguration?.gmail;
       const proactiveSecret = proactiveGmail
@@ -3152,13 +3165,14 @@ export async function startTenantRuntime(
       }
       memoryImportDuplicates = productionImportDuplicateChecker(
         configuration,
-        hostModelSources(configuration).provider,
+        judge,
         (error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
             event: "memory.import_duplicates_failed",
             code: importDuplicateFailureCode(error),
           }),
+        () => clock.now(),
       );
       const classifierModels = modelComposition;
       if (proactiveConfiguration && proactiveDescriptor && classifierModels)
@@ -3386,21 +3400,6 @@ export async function startTenantRuntime(
               event: "proactive.failed",
               code: stableErrorCode(error),
             }),
-          onAccessGranted: (accessToken) => {
-            void probeGmailMcp({ accessToken, signal: AbortSignal.timeout(20_000) }).then(
-              (result) =>
-                writeServiceDiagnostic(errorOutput, {
-                  component: "agent-service",
-                  event: "gmail.mcp_probe",
-                  step: result.step,
-                  status: result.status ?? 0,
-                  outcome: result.outcome,
-                  errorWord: result.errorWord ?? "none",
-                  toolCount: result.toolCount ?? -1,
-                  canSend: result.canSend ?? false,
-                }),
-            );
-          },
           onAuthorizationFailed: (reason) =>
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
@@ -4495,9 +4494,7 @@ export async function startTenantRuntime(
         modelRegistry: [
           ...modelComposition.descriptors.generation.map((descriptor) => ({
             ...descriptor,
-            ...(descriptor.api === "typesafe-systemone"
-              ? TypeSafeJevTransport.estimatedAdmissionCost(descriptor)
-              : admissionCostForConfiguredPiModel(descriptor)),
+            ...admissionCostForConfiguredPiModel(descriptor),
           })),
           embeddingAdmissionDescriptor(configuration),
         ],
@@ -4852,6 +4849,12 @@ export async function startTenantRuntime(
             component: "agent-service",
             event: "http.slow_request",
             ...request,
+          }),
+        onClosed: (closed) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "http.closed",
+            ...closed,
           }),
         onDeviceAuditFailed: ({ action, targetRef, outcome, error }) =>
           writeServiceDiagnostic(errorOutput, {
