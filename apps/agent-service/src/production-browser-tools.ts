@@ -3,9 +3,9 @@ import { randomUUID } from "node:crypto";
 import {
   ApplicationPortError,
   type ApprovalDisplayInput,
+  type OutgoingContent,
   OWN_COMPUTER_PLACE,
   OWNER_MAC_PLACE,
-  type OutgoingContent,
   type OwnerTimeZoneReader,
   PORT_ERROR_CODES,
   type ProductConfiguration,
