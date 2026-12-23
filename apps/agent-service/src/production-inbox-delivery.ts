@@ -19,6 +19,7 @@ import {
   INBOX_EVENTS_ASK_BATCH,
   INBOX_EVENTS_ASK_ONE,
   INBOX_EVENTS_PREFACE,
+  INBOX_OWNER_MAIL_PREFACE,
   INBOX_SUBTHREAD_RESULTS_PREFACE,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
@@ -36,6 +37,7 @@ import type {
   InboxDeliveryResult,
 } from "./production-inbox-worker.js";
 import type { ProductionMainThread } from "./production-main-thread.js";
+import { OWN_MAIL_OWNER_EVENT_KIND } from "./production-own-mailbox.js";
 import { isOwnerMessageEvent, type ProductionOwnerMessages } from "./production-owner-messages.js";
 import { isReminderEvent, type ProductionReminderInbox } from "./production-reminder-inbox.js";
 import { REVIEW_EVENT_KIND } from "./production-reviews.js";
@@ -118,21 +120,20 @@ function names(events: readonly InboxDeliveryEvent[], earlier: RunId | undefined
   return { key, runId, contentRef: `inbox-message:${key}` };
 }
 
+const ANSWERED_KINDS: readonly { readonly kind: string; readonly preface: string }[] = [
+  { kind: SUBTHREAD_EVENT_KIND, preface: INBOX_SUBTHREAD_RESULTS_PREFACE.text },
+  { kind: OWN_MAIL_OWNER_EVENT_KIND, preface: INBOX_OWNER_MAIL_PREFACE.text },
+  { kind: DEVICE_LATE_READ_EVENT_KIND, preface: INBOX_DEVICE_LATE_READS_PREFACE.text },
+];
+
+function answeredPrefaces(events: readonly InboxDeliveryEvent[]): readonly string[] {
+  return ANSWERED_KINDS.filter(({ kind }) =>
+    events.some(({ entry }) => entry.sourceKind === kind),
+  ).map(({ preface }) => preface);
+}
+
 export function answersOwner(events: readonly InboxDeliveryEvent[]): boolean {
-  return events.some(
-    ({ entry }) => entry.sourceKind === SUBTHREAD_EVENT_KIND || isLateReadForOwner(entry),
-  );
-}
-
-function isLateReadForOwner({ sourceKind }: { readonly sourceKind: string }): boolean {
-  return sourceKind === DEVICE_LATE_READ_EVENT_KIND;
-}
-
-function eventsPreface(events: readonly InboxDeliveryEvent[], answering: boolean): string {
-  if (!answering) return INBOX_EVENTS_PREFACE.text;
-  return events.some(({ entry }) => entry.sourceKind === SUBTHREAD_EVENT_KIND)
-    ? INBOX_SUBTHREAD_RESULTS_PREFACE.text
-    : INBOX_DEVICE_LATE_READS_PREFACE.text;
+  return answeredPrefaces(events).length > 0;
 }
 
 export function inboxEventsMessage(
@@ -148,7 +149,7 @@ export function inboxEventsMessage(
         ? INBOX_EVENTS_ASK_ONE.text
         : undefined;
   return [
-    eventsPreface(events, answering),
+    ...(answering ? answeredPrefaces(events) : [INBOX_EVENTS_PREFACE.text]),
     ...(ask ? [ask] : []),
     ...events.map((event) =>
       renderPrompt(INBOX_EVENT_ENTRY, {
