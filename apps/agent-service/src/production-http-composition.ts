@@ -1201,7 +1201,7 @@ export async function createProductionHttpComposition(
         ...(mainThreadInbox.subthreads ? { subthreads: mainThreadInbox.subthreads } : {}),
         ...(mainThreadInbox.steering
           ? {
-              steerProjectLine: (runId, ref, text) =>
+              steerRun: (runId, ref, text) =>
                 mainThreadInbox.steering?.steer(runId, { ref, modelContent: text }) ?? false,
             }
           : {}),
@@ -2089,19 +2089,21 @@ export async function createProductionHttpComposition(
     stopInbox,
     close: async () => {
       searchIndexer.stop();
-      await stopInbox();
-      await threadDeletionRetry.stop();
-      try {
-        await app.close();
-      } finally {
-        if (unixSocketPath !== undefined && unixSocketIdentity !== undefined) {
-          const identity = unixSocketIdentity;
-          unixSocketIdentity = undefined;
-          const current = await lstat(unixSocketPath).catch(() => undefined);
-          if (current && current.dev === identity.dev && current.ino === identity.ino)
-            await removeUnixSocketFile(unixSocketPath);
-        }
+      app.server.close();
+      const stopped = await Promise.allSettled([
+        app.close(),
+        stopInbox(),
+        threadDeletionRetry.stop(),
+      ]);
+      if (unixSocketPath !== undefined && unixSocketIdentity !== undefined) {
+        const identity = unixSocketIdentity;
+        unixSocketIdentity = undefined;
+        const current = await lstat(unixSocketPath).catch(() => undefined);
+        if (current && current.dev === identity.dev && current.ino === identity.ino)
+          await removeUnixSocketFile(unixSocketPath);
       }
+      const failed = stopped.find((part) => part.status === "rejected");
+      if (failed) throw failed.reason;
     },
   });
 }
