@@ -21,6 +21,7 @@ import {
   createRunId,
   createSessionId,
   createThreadId,
+  type ProductThread,
 } from "@himawari-agent/domain";
 import { ConfiguredPiModelBindingPort, PiAgentRuntimeAdapter } from "@himawari-agent/runtime-pi";
 import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
@@ -158,14 +159,15 @@ async function formedRun(
     ...(runtimeHistory
       ? {
           threads: {
-            readContextSnapshot: async () =>
-              ({
-                thread: { id: THREAD_ID },
-                messages: [],
-                runStates: [],
-                runtimeHistory,
-                sourceWatermark: 0,
-              }) as unknown as ThreadContextSnapshot,
+            readContextSnapshot: async (): Promise<ThreadContextSnapshot> => ({
+              thread: { id: THREAD_ID } as ProductThread,
+              messages: [],
+              runStates: [],
+              runtimeHistory,
+              sourceWatermark: 0,
+              setAsides: [],
+              lateResults: [],
+            }),
           },
         }
       : {}),
