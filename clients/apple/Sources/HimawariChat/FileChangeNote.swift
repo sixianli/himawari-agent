@@ -26,10 +26,10 @@ struct FileChangeNote: View {
                 .accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) {
                 ForEach(message.files) { file in
-                    Divider()
+                    RowSeparator()
                     FileChangeNoteRow(file: file, counts: counts, undone: undone?(file) ?? false, open: open)
                 }
-                Divider()
+                RowSeparator()
             }
             Text(L.text("chat.fileNote.footer"))
                 .font(.footnote)
@@ -78,9 +78,8 @@ struct FileChangeNoteRow: View {
             open?(file)
         } label: {
             HStack(spacing: 10) {
-                FileTypeTile(name: file.name, mimeType: file.mediaType)
-                    .frame(width: DesignTokens.Size.minTapTarget * 0.6, height: DesignTokens.Size.minTapTarget * 0.6)
-                    .accessibilityHidden(true)
+                Icon(FileType.icon(forName: file.name, mimeType: file.mediaType), size: DesignTokens.IconSize.listRow)
+                    .foregroundStyle(Color.hmMuted)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(file.name)
                         .font(.subheadline)
