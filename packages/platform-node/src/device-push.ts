@@ -14,10 +14,7 @@ import {
   type PairedDevice,
   type PairedDeviceScope,
   WEB_PUSH_LOCALES,
-  WEB_PUSH_REACTIONS,
   type WebPushLocale,
-  type WebPushReaction,
-  type WebPushStorePort,
 } from "@himawari-agent/application";
 
 export const DEVICE_PUSH_ERROR_CODES = Object.freeze({
@@ -46,8 +43,6 @@ export class DevicePushError extends Error {
 }
 
 export const NOTIFICATION_ACTION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
-export const DEVICE_FEEDBACK_MAXIMUM_REACTIONS = 50;
-const FEEDBACK_TAG_PATTERN = /^[A-Za-z0-9_-]{1,64}$/u;
 const DEVICE_ID_PATTERN = /^dev_[A-Za-z0-9_-]{22}$/u;
 
 export const DEVICE_PUSH_ACTIVITY_KINDS = ["run", "background_work"] as const;
@@ -74,10 +69,6 @@ export interface DevicePushPort {
     readonly confirmed: boolean;
     readonly body: Record<string, unknown>;
   }): Promise<NotificationActionToken>;
-  feedback(input: {
-    readonly scope: PairedDeviceScope;
-    readonly body: Record<string, unknown>;
-  }): Promise<{ readonly recorded: number }>;
   linkCompanion(input: {
     readonly scope: PairedDeviceScope;
     readonly device: PairedDevice;
@@ -90,7 +81,6 @@ export interface DevicePushPort {
 
 export interface DevicePushServiceOptions {
   readonly store: ApplePushStorePort;
-  readonly reactions: Pick<WebPushStorePort, "recordReactions">;
   readonly configuration: () => ApplePushConfiguration | undefined;
   readonly now: () => Date;
   readonly onPresence?: (deviceId: string, visible: boolean, now: string) => void;
@@ -263,48 +253,6 @@ export class DevicePushService implements DevicePushPort {
     if (consumed.kind === "rejected")
       throw new DevicePushError(DEVICE_PUSH_ERROR_CODES.ACTION_INVALID, 410);
     return consumed.token;
-  }
-
-  async feedback(
-    input: Parameters<DevicePushPort["feedback"]>[0],
-  ): Promise<{ readonly recorded: number }> {
-    onlyKeys(input.body, ["reactions"]);
-    const reactions = input.body["reactions"];
-    if (
-      !Array.isArray(reactions) ||
-      reactions.length === 0 ||
-      reactions.length > DEVICE_FEEDBACK_MAXIMUM_REACTIONS
-    )
-      invalid();
-    const now = this.#options.now().toISOString();
-    const events = (reactions as unknown[]).map((entry) => {
-      if (!entry || typeof entry !== "object" || Array.isArray(entry)) invalid();
-      const event = entry as Record<string, unknown>;
-      onlyKeys(event, ["tag", "reaction", "occurredAt"]);
-      const { tag, reaction, occurredAt } = event;
-      if (
-        typeof tag !== "string" ||
-        !FEEDBACK_TAG_PATTERN.test(tag) ||
-        typeof reaction !== "string" ||
-        !(WEB_PUSH_REACTIONS as readonly string[]).includes(reaction) ||
-        typeof occurredAt !== "string" ||
-        !Number.isFinite(Date.parse(occurredAt)) ||
-        new Date(occurredAt).toISOString() !== occurredAt
-      )
-        invalid();
-      return {
-        tag: tag as string,
-        reaction: reaction as WebPushReaction,
-        occurredAt: occurredAt as string,
-      };
-    });
-    return {
-      recorded: await this.#options.reactions.recordReactions({
-        ...input.scope,
-        reactions: events,
-        now,
-      }),
-    };
   }
 
   async linkCompanion(

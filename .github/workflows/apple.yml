@@ -1,4 +1,5 @@
 name: Apple
+run-name: ${{ inputs.nightly && '每晚准点触发' || '' }}
 on:
   pull_request:
     types:
@@ -15,6 +16,10 @@ on:
         type: choice
         default: all
         options: [all, scroll, audit]
+      nightly:
+        description: 生产机每天 00:30（东京时间）带上它，当成每晚那次审计和测速；手动跑不用选
+        type: boolean
+        default: false
       scenes:
         description: 只审这些示例场景（逗号分隔，留空审全部）；配合 only=audit 可以几分钟出结果
         type: string
@@ -38,7 +43,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: apple-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.draft == true && 'draft' || 'ready' }}
+  group: apple-${{ github.event_name }}${{ inputs.nightly && '-nightly' || '' }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.draft == true && 'draft' || 'ready' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
 defaults:
   run:
@@ -77,10 +82,11 @@ jobs:
           PR_BASE: ${{ steps.pr-base.outputs.sha || '' }}
           PR_NUMBER: ${{ github.event.pull_request.number || '' }}
           GH_TOKEN: ${{ github.token }}
+          STARTED_BY: ${{ inputs.nightly && 'nightly' || github.event_name }}
         run: |
-          case "$GITHUB_EVENT_NAME" in
+          case "$STARTED_BY" in
             pull_request) node scripts/ci/apple-scope.mjs --pull-request "$PR_BASE" "$GITHUB_SHA" ;;
-            schedule) node scripts/ci/apple-scope.mjs --since-audit "$GITHUB_SHA" ;;
+            schedule | nightly) node scripts/ci/apple-scope.mjs --since-audit "$GITHUB_SHA" ;;
             *) echo client=true ;;
           esac >> "$GITHUB_OUTPUT"
       - name: 挑出这个 PR 新增或改动的界面测试和端到端测试，按 main 上量到的每条用时装进 8 分钟；装不下的留给合并后的整套测试
@@ -227,7 +233,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: 1
+      max-parallel: ${{ inputs.nightly && 2 || 1 }}
       matrix:
         shard: ${{ fromJSON(needs.changes.outputs.audit_shards) }}
     steps:
@@ -414,7 +420,7 @@ jobs:
   claim:
     name: apple/claim
     needs: [iphone-accessibility-build, iphone-accessibility, scroll]
-    if: ${{ failure() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+    if: ${{ failure() && (github.event_name == 'schedule' || inputs.nightly) && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     permissions:
@@ -433,5 +439,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           AUDIT_FINDINGS: ${{ runner.temp }}/over-baseline
+          NIGHTLY: ${{ inputs.nightly }}
         run: |
           node scripts/ci/main-claim.mjs apple.yml apple apple/iphone-accessibility-build apple/iphone-accessibility apple/scroll
