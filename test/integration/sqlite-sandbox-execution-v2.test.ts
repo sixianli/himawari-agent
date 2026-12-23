@@ -5983,8 +5983,16 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
               continuationRef: _ref,
               ...contextScope
             } = invocation.context;
-            const { executionDeadlineAt: _deadline, ...stableExecuting } = executing;
-            const { executionDeadlineAt: _invocationDeadline, ...stableInvocation } = invocation;
+            const {
+              executionDeadlineAt: _deadline,
+              toolBatchRef: _batch,
+              ...stableExecuting
+            } = executing;
+            const {
+              executionDeadlineAt: _invocationDeadline,
+              toolBatchRef: _invocationBatch,
+              ...stableInvocation
+            } = invocation;
             const semantic = {
               ...stableExecuting,
               context: {
@@ -6158,9 +6166,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
               descriptor: {
                 ...model.descriptor,
                 ref,
-                ...(scenario === "changed-model" && calls > 0
-                  ? { version: "changed-provider" }
-                  : {}),
+                ...(scenario === "changed-model" && calls > 0 ? { model: "changed-model" } : {}),
               },
             }),
           },

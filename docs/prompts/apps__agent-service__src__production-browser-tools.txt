@@ -115,6 +115,12 @@
 ----
 用户正在自己操作这个浏览器，这一步没有做。不要反复重试；等用户交还以后再接着做，或者先做别的事。
 
+== tool-result.browser-vault-ask-again ==
+用途：browser 的 sign_in 或 ask_code：等主人批准或输入时 Himawari 换了新版本，手机上那张卡已经作废
+位置：tool-result　输出：free-text
+----
+等用户批准或输入的时候，Himawari 换了新版本，手机上那张卡已经作废，什么都没有填。用户没有拒绝。这一步还需要的话，用同样的参数再请求一次。
+
 == tool-result.browser-vault-declined ==
 用途：browser 的 sign_in 或 ask_code：主人拒绝了，或者没在时限内批准或输入
 位置：tool-result　输出：free-text

@@ -96,6 +96,10 @@ interface BackgroundCommand {
   delivered: boolean;
 }
 
+interface CommandAnswer {
+  goesTo: "undecided" | "waiting_model" | "background";
+}
+
 type Receipt = (value: unknown) => Promise<{ readonly ref: string }>;
 
 export class ProductionBackgroundCommands {
@@ -105,6 +109,7 @@ export class ProductionBackgroundCommands {
   readonly #commands = new Map<string, BackgroundCommand>();
   readonly #listeners = new Map<string, (notice: RuntimeBackgroundCommandNotice) => boolean>();
   readonly #settledWaiters = new Map<string, Set<() => void>>();
+  readonly #answers = new Map<string, CommandAnswer>();
 
   constructor(options: {
     readonly limits: BackgroundCommandLimits;
@@ -140,7 +145,10 @@ export class ProductionBackgroundCommands {
     if (signal?.aborted) controller.abort(signal.reason);
     else signal?.addEventListener("abort", forward, { once: true });
     const startedAt = Date.parse(this.#now());
-    const result = execute(controller.signal);
+    const taskRef = backgroundCommandRef(invocation.runId, invocation.toolCallId);
+    const answer: CommandAnswer = { goesTo: "undecided" };
+    this.#answers.set(taskRef, answer);
+    const result = execute(controller.signal).finally(() => this.#answers.delete(taskRef));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const early = await Promise.race([
       result.then((value) => ({ value })),
@@ -148,13 +156,13 @@ export class ProductionBackgroundCommands {
         timer = setTimeout(() => resolve(undefined), this.#limits.waitMs);
       }),
     ]).finally(() => clearTimeout(timer));
-    if (early || signal?.aborted) {
+    if (early || signal?.aborted || answer.goesTo === "waiting_model") {
       signal?.removeEventListener("abort", forward);
       return early ? early.value : result;
     }
+    answer.goesTo = "background";
     signal?.removeEventListener("abort", forward);
     const waiting = (await queued?.()) === true;
-    const taskRef = backgroundCommandRef(invocation.runId, invocation.toolCallId);
     const deadlineAt = Math.min(
       startedAt + this.#limits.maximumMs,
       invocation.executionDeadlineAt === undefined
@@ -213,6 +221,17 @@ export class ProductionBackgroundCommands {
         }),
       ].join("\n"),
     };
+  }
+
+  movedToBackground({ runId, toolCallId }: RuntimeToolInvocation): boolean {
+    return this.#answers.get(backgroundCommandRef(runId, toolCallId))?.goesTo === "background";
+  }
+
+  answerNow({ runId, toolCallId }: RuntimeToolInvocation): boolean {
+    const answer = this.#answers.get(backgroundCommandRef(runId, toolCallId));
+    if (answer?.goesTo === "background") return false;
+    if (answer) answer.goesTo = "waiting_model";
+    return true;
   }
 
   manages(invocation: RuntimeToolInvocation): boolean {
