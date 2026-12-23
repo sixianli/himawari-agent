@@ -184,6 +184,17 @@
       "red": [],
       "flaky": [],
       "unrun": 181
+    },
+    {
+      "sha": "693e8a21301975398feb60119f3d71563655a388",
+      "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
+      "state": "undecided",
+      "at": "2026-12-23T22:54:48.296Z",
+      "startedAt": "2026-12-23T16:46:49.892Z",
+      "units": 184,
+      "red": [],
+      "flaky": [],
+      "unrun": 184
     }
   ],
   "seconds": {
@@ -729,7 +740,7 @@
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
-    "head": "693e8a21301975398feb60119f3d71563655a388",
+    "head": "bebfae851d9b05e2da117193de8edae6274519cf",
     "units": [
       "ui:HimawariUITests/ApprovalsTests/testTheListSwitchesBetweenWaitingAndHandled",
       "ui:HimawariUITests/ApprovalsTests/testOpeningARequestShowsWhyHimawariIsAsking",
@@ -748,6 +759,7 @@
       "ui:HimawariUITests/BackgroundWorkTests/testTheExchangesOpenAndClose",
       "ui:HimawariUITests/BrowserSightTests/testASiteThatNeverAnsweredSaysSoAndTryingAgainBringsThePage",
       "ui:HimawariUITests/BrowserSightTests/testAnOpeningPageCountsTheWaitAndARefusedOneKeepsItsPictureWithTheReason",
+      "ui:HimawariUITests/BrowserSightTests/testDraggingASmallSliderMovesItAsFarAsTheFingerAndDraggingBesideItMovesNothing",
       "ui:HimawariUITests/ChatAttachmentsTests/testTwoAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
       "ui:HimawariUITests/ChatAttachmentsTests/testFourAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
       "ui:HimawariUITests/ChatAttachmentsTests/testTenAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
@@ -773,6 +785,7 @@
       "ui:HimawariUITests/ChatComposerTests/testAChangedFileOffersItsChangesWithCountsAndAFreshFileDoesNot",
       "ui:HimawariUITests/ChatComposerTests/testARoundThatChangedAFileAndSaidNothingGetsANoteThatOpensTheChangesAndUndoesIt",
       "ui:HimawariUITests/ChatComposerTests/testAHeldDeletionShowsItsCardUnderThatRoundWithTheWholeFileAsRemoved",
+      "ui:HimawariUITests/ChatComposerTests/testABookingShowsOneCardWithWhatIsHandedOverAndWhatElseHappens",
       "ui:HimawariUITests/ChatComposerTests/testTheWorkingRowOpensThisRoundsSteps",
       "ui:HimawariUITests/ChatComposerTests/testAShortRoundShowsNoClockAndNoSize",
       "ui:HimawariUITests/ChatComposerTests/testSendingWhileReadingHistoryBringsTheMessageIntoViewAndTheInputStaysStill",
@@ -813,6 +826,8 @@
       "ui:HimawariUITests/ChatOptionsTests/testAnAnsweredChoiceShowsWhatWasPickedAndNoLongerShowsTheOptions",
       "ui:HimawariUITests/ChatOptionsTests/testAReplyThatChangedMemoriesSaysSoInOneLineAndAnOrdinaryReplyDoesNot",
       "ui:HimawariUITests/ChatOptionsTests/testWaitingMailsShowACountdownAboveTheComposerAndCanBeTakenBackInPartOrOneTap",
+      "ui:HimawariUITests/ChatRowHeightTests/testNoRowCoversAnotherWhileAnswersAreWrittenRoundAfterRound",
+      "ui:HimawariUITests/ChatRowHeightTests/testNoRowCoversAnotherWhileTheListIsDraggedDuringAnswers",
       "ui:HimawariUITests/PerceptionDeletionTests/testSwipingAnEpisodeAsksFirstAndCancelKeepsIt",
       "ui:HimawariUITests/PerceptionDeletionTests/testTheSegmentsSwitchBetweenEpisodesAndDays",
       "ui:HimawariUITests/PerceptionDeletionTests/testDeletingAWholeEpisodeAsksFirst",
@@ -906,8 +921,8 @@
       "e2e:HimawariUITests/EndToEndTests/testDecliningOnTheApprovalCardInTheChatLeavesTheStepUndone",
       "e2e:HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardZoomsToTheSliderLetsTheOwnerDragItAndHimawariGoesOnAfterGivingItBack",
       "e2e:HimawariUITests/EndToEndTests/testNotNowOnTheHandOverCardOpensNoBrowserAndHimawariStopsAtThePage",
-      "e2e:HimawariUITests/EndToEndTests/testTheOwnersOwnSearchInThePublicBrowserIsTypedAndPressedWithoutAnyCard",
-      "e2e:HimawariUITests/EndToEndTests/testAPageThatTellsHimawariToTypeTheOwnersEmailGetsACardAndNoLeavesTheBoxEmpty",
+      "e2e:HimawariUITests/EndToEndTests/testASearchAsksNothingAndABookingAsksOnceThenIsFilledAndSubmitted",
+      "e2e:HimawariUITests/EndToEndTests/testANoSubmitsNoBookingAndAPageThatOrdersHimawariAboutGetsNeitherTheEmailNorACard",
       "e2e:HimawariUITests/EndToEndTests/testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver",
       "e2e:HimawariUITests/EndToEndTests/testASiteSignedIntoByTakingOverShowsUnderPasswordsUntilTheOwnerSignsOut",
       "e2e:HimawariUITests/EndToEndTests/testWhatABackgroundRoundWritesStaysOutOfTheMainConversation",
@@ -942,17 +957,12 @@
       "e2e:HimawariUITests/EndToEndTests/testASiteSignedIntoByTakingOverShowsUnderPasswordsUntilTheOwnerSignsOut",
       "e2e:HimawariUITests/EndToEndTests/testWhatABackgroundRoundWritesStaysOutOfTheMainConversation"
     ],
-    "id": "51385687336",
+    "id": "51457883463",
     "nightly": false,
-    "at": "2026-12-23T16:46:49.892Z",
+    "at": "2026-12-23T22:54:48.296Z",
     "macs": 2,
     "claim": "",
-    "runs": [
-      "51398904193",
-      "51424753186",
-      "51424756825",
-      "51431325103"
-    ],
+    "runs": [],
     "tasks": [
       {
         "id": "build-1",
@@ -960,15 +970,10 @@
         "units": [
           "build"
         ],
-        "state": "done",
-        "run": "51398904193",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
-        "results": [
-          {
-            "unit": "build",
-            "state": "passed"
-          }
-        ]
+        "results": null
       },
       {
         "id": "part-1",
@@ -976,16 +981,10 @@
         "units": [
           "ui:HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
         ],
-        "state": "done",
-        "run": "51424753186",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
-        "results": [
-          {
-            "unit": "ui:HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize",
-            "state": "passed",
-            "seconds": 1012.162
-          }
-        ]
+        "results": null
       },
       {
         "id": "part-2",
@@ -1014,7 +1013,8 @@
           "ui:HimawariUITests/ChatComposerTests/testTheAvatarAtTheTopShowsWhatHimawariIsDoing",
           "ui:HimawariUITests/SettingsPagesTests/testAChangedFileInDoneActionsShowsItsLineCountsOpensTheChangesAndUndoesInOneTap",
           "ui:HimawariUITests/SettingsPagesTests/testTheMoneyPageDrawsTheMonthAgainstItsCapAndOpensTheCostliestRuns",
-          "ui:HimawariUITests/ChatComposerTests/testARoundThatChangedAFileAndSaidNothingGetsANoteThatOpensTheChangesAndUndoesIt",
+          "ui:HimawariUITests/ChatAttachmentsTests/testAtTheLargestTextSizeThePlaceAndTheFileEachTakeAWholeRowSoTheirWordsFit",
+          "ui:HimawariUITests/ChatRowHeightTests/testNoRowCoversAnotherWhileAnswersAreWrittenRoundAfterRound",
           "ui:HimawariUITests/SettingsPagesTests/testLongPressingAMarkdownRowOffersPdfOrOriginalAndOriginalReachesTheShareSheet",
           "ui:HimawariUITests/SettingsPagesTests/testSharingAMarkdownFileAsksPdfOrOriginalAndPdfReachesTheShareSheet",
           "ui:HimawariUITests/ShareToHimawariTests/testMoreItemsThanTheServerAllowsSaysHowManyAndCannotBeSent",
@@ -1062,7 +1062,8 @@
           "ui:HimawariUITests/ChatComposerTests/testTypingAndOpeningTheAttachSheetNeverRebuildTheMessageList",
           "ui:HimawariUITests/ChatInputLayoutTests/testDictationCanBeDiscardedOrStoppedToEdit",
           "ui:HimawariUITests/BrowserSightTests/testAnOpeningPageCountsTheWaitAndARefusedOneKeepsItsPictureWithTheReason",
-          "ui:HimawariUITests/ChatAttachmentsTests/testAtTheLargestTextSizeThePlaceAndTheFileEachTakeAWholeRowSoTheirWordsFit",
+          "ui:HimawariUITests/BrowserSightTests/testDraggingASmallSliderMovesItAsFarAsTheFingerAndDraggingBesideItMovesNothing",
+          "ui:HimawariUITests/ChatMessageMenuTests/testADragThatStartsAsLateAsALongPressScrollsFromTheBlankSideWithoutOpeningAMenu",
           "ui:HimawariUITests/SettingsPagesTests/testHimawarisMailboxShowsItsAddressCopiesItAndTurnsOffAndOnAgain",
           "ui:HimawariUITests/SettingsPagesTests/testSentMailIsListedByWhoItWentToAndOpensWithItsLastLine",
           "ui:HimawariUITests/SettingsPagesTests/testTheNameInTheLastLineChangesAndIsHiddenWhereNothingIsSent",
@@ -1109,7 +1110,8 @@
           "ui:HimawariUITests/ChatInputLayoutTests/testStopStaysWhileItWorksWhetherOrNotSomethingIsWritten",
           "ui:HimawariUITests/SettingsPagesTests/testWhatYouTypedIntoAMemoryIsStillThereAfterGoingBackWithoutSaving",
           "ui:HimawariUITests/ChatMessageMenuTests/testLongPressingAVeryLongAnswerLiftsItAtFullSizeAndItScrollsToTheEnd",
-          "ui:HimawariUITests/ChatMessageMenuTests/testADragThatStartsAsLateAsALongPressScrollsFromTheBlankSideWithoutOpeningAMenu",
+          "ui:HimawariUITests/ChatComposerTests/testABookingShowsOneCardWithWhatIsHandedOverAndWhatElseHappens",
+          "ui:HimawariUITests/ChatRowHeightTests/testNoRowCoversAnotherWhileTheListIsDraggedDuringAnswers",
           "ui:HimawariUITests/SettingsPagesTests/testReceivedMailSaysWhoEachIsFromAndOnlyTheOwnersIsCalledTheirs",
           "ui:HimawariUITests/SettingsPagesTests/testSharingAnImageGoesStraightToTheShareSheetWithoutAskingForPdf",
           "ui:HimawariUITests/ShareToHimawariTests/testTheFirstShareFromASiteOffersNoPhrases",
@@ -1158,6 +1160,7 @@
           "ui:HimawariUITests/ChatOptionsTests/testWaitingMailsShowACountdownAboveTheComposerAndCanBeTakenBackInPartOrOneTap",
           "ui:HimawariUITests/ChatComposerTests/testTheOfflineChatSaysItIsNotConnectedAndTheOnlineChatDoesNot",
           "ui:HimawariUITests/BrowserSightTests/testASiteThatNeverAnsweredSaysSoAndTryingAgainBringsThePage",
+          "ui:HimawariUITests/ChatComposerTests/testARoundThatChangedAFileAndSaidNothingGetsANoteThatOpensTheChangesAndUndoesIt",
           "ui:HimawariUITests/SettingsPagesTests/testDoneActionsListEachThingWithWhatItIsNowAndOneTapDoesWhatTheButtonSays",
           "ui:HimawariUITests/SettingsPagesTests/testRecentTidyUpsOpenABatchWithItsUndoAndThePlainMemoryPageHasNone",
           "ui:HimawariUITests/SettingsPagesTests/testTheHimawariPageSaysTheMailboxIsOffAndHidesItWhereThereIsNone",
@@ -1196,19 +1199,18 @@
           "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationJumpingToTheLatestAnswersQuickly",
           "e2e:HimawariUITests/EndToEndTests/testARoundThatSplitOffASubtaskShowsItUnderItsStepAndOpensItsOwnPage",
           "e2e:HimawariUITests/EndToEndTests/testLongPressOnAnAnswerThatUsedAToolOpensItsSteps",
-          "e2e:HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardZoomsToTheSliderLetsTheOwnerDragItAndHimawariGoesOnAfterGivingItBack",
-          "e2e:HimawariUITests/EndToEndTests/testABrowserStepShowsThePageHimawariSawAndOtherStepsShowNoPicture",
-          "e2e:HimawariUITests/EndToEndTests/testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps",
-          "e2e:HimawariUITests/EndToEndTests/testWhatABackgroundRoundWritesStaysOutOfTheMainConversation",
-          "e2e:HimawariUITests/EndToEndTests/testDecliningOnTheApprovalCardInTheChatLeavesTheStepUndone",
-          "e2e:HimawariUITests/EndToEndTests/testALongAnswerNeverCoversTheQuestionAndItsNewestLineStaysInViewFromTheFirstWordToTheEnd",
+          "e2e:HimawariUITests/EndToEndTests/testAStopButtonShowsWhileAnsweringAndStopsTheAnswer",
+          "e2e:HimawariUITests/EndToEndTests/testABigFileIsSentWholeAndTheServerKeepsEveryByte",
+          "e2e:HimawariUITests/EndToEndTests/testALongConversationScrollsToItsStartAndBack",
+          "e2e:HimawariUITests/EndToEndTests/testNotNowOnTheHandOverCardOpensNoBrowserAndHimawariStopsAtThePage",
+          "e2e:HimawariUITests/EndToEndTests/testAFileHimawariWroteOpensFromItsAnswer",
           "e2e:HimawariUITests/EndToEndTests/testANinetyMessageConversationKeepsItsHistoryOnScreenWhileAnswering",
           "e2e:HimawariUITests/EndToEndTests/testAFileOverTheServerLimitIsRefusedWithBothSizesAndNothingIsSent",
           "e2e:HimawariUITests/EndToEndTests/testLongPressOnAMessageOpensItsMenu",
           "e2e:HimawariUITests/EndToEndTests/testSendingShowsTheAnswerWhileItIsStillArriving",
           "e2e:HimawariUITests/EndToEndTests/testTappingSendTwiceQuicklySendsTheMessageOnce",
           "e2e:HimawariUITests/EndToEndTests/testTheMainChatOpensByItselfOnceTheServerIsBackFromARestart",
-          "e2e:HimawariUITests/EndToEndTests/testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot"
+          "e2e:HimawariUITests/EndToEndTests/testASearchAsksNothingAndABookingAsksOnceThenIsFilledAndSubmitted"
         ],
         "state": "waiting",
         "run": null,
@@ -1222,18 +1224,19 @@
           "e2e:HimawariUITests/EndToEndTests/testEveryRowOnTheHimawariPageOpensAndSwipesBack",
           "e2e:HimawariUITests/EndToEndTests/testASiteSignedIntoByTakingOverShowsUnderPasswordsUntilTheOwnerSignsOut",
           "e2e:HimawariUITests/EndToEndTests/testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver",
-          "e2e:HimawariUITests/EndToEndTests/testAPageThatTellsHimawariToTypeTheOwnersEmailGetsACardAndNoLeavesTheBoxEmpty",
-          "e2e:HimawariUITests/EndToEndTests/testAStopButtonShowsWhileAnsweringAndStopsTheAnswer",
-          "e2e:HimawariUITests/EndToEndTests/testABigFileIsSentWholeAndTheServerKeepsEveryByte",
-          "e2e:HimawariUITests/EndToEndTests/testALongConversationScrollsToItsStartAndBack",
-          "e2e:HimawariUITests/EndToEndTests/testNotNowOnTheHandOverCardOpensNoBrowserAndHimawariStopsAtThePage",
-          "e2e:HimawariUITests/EndToEndTests/testAFileHimawariWroteOpensFromItsAnswer",
-          "e2e:HimawariUITests/EndToEndTests/testTheOwnersOwnSearchInThePublicBrowserIsTypedAndPressedWithoutAnyCard",
+          "e2e:HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardZoomsToTheSliderLetsTheOwnerDragItAndHimawariGoesOnAfterGivingItBack",
+          "e2e:HimawariUITests/EndToEndTests/testABrowserStepShowsThePageHimawariSawAndOtherStepsShowNoPicture",
+          "e2e:HimawariUITests/EndToEndTests/testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps",
+          "e2e:HimawariUITests/EndToEndTests/testWhatABackgroundRoundWritesStaysOutOfTheMainConversation",
+          "e2e:HimawariUITests/EndToEndTests/testDecliningOnTheApprovalCardInTheChatLeavesTheStepUndone",
+          "e2e:HimawariUITests/EndToEndTests/testALongAnswerNeverCoversTheQuestionAndItsNewestLineStaysInViewFromTheFirstWordToTheEnd",
           "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationSendingKeepsTheMessagesOnScreen",
           "e2e:HimawariUITests/EndToEndTests/testAgreeingOnTheApprovalCardInTheChatLetsTheWaitingStepFinish",
           "e2e:HimawariUITests/EndToEndTests/testAMessageWrittenOfflineIsSentOnceTheServerIsBack",
           "e2e:HimawariUITests/EndToEndTests/testStaysConnectedWhileIdle",
-          "e2e:HimawariUITests/EndToEndTests/testMemorySearchFieldTakesTyping"
+          "e2e:HimawariUITests/EndToEndTests/testMemorySearchFieldTakesTyping",
+          "e2e:HimawariUITests/EndToEndTests/testANoSubmitsNoBookingAndAPageThatOrdersHimawariAboutGetsNeitherTheEmailNorACard",
+          "e2e:HimawariUITests/EndToEndTests/testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot"
         ],
         "state": "waiting",
         "run": null,
