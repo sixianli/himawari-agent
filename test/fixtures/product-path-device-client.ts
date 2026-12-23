@@ -442,6 +442,7 @@ export class ProductPathDevice {
     return new WebSocket(`wss://${url.hostname}:${this.#port}${url.pathname}${url.search}`, {
       ca: this.#ca,
       family: 4,
+      lookup: (_hostname, _options, found) => found(null, "127.0.0.1", 4),
       headers: { ...signed.headers, host: this.#host },
     });
   }

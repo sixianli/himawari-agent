@@ -1107,7 +1107,7 @@ const main = async () => {
       }
     });
     await new Promise((resolve) => socket.once("connect", resolve));
-    socket.write(`${JSON.stringify({ method: "live", params: { ownerId: owners.a, profile: "public", session: publicSession, maxWidth: 390, maxHeight: 844, quality: 50, controlLimitMs: 600000, controlWarnMs: 60000 } })}\n`);
+    socket.write(`${JSON.stringify({ method: "live", params: { ownerId: owners.a, profile: "public", session: publicSession, maxWidth: 390, maxHeight: 844, quality: 50, controlLimitMs: 600000, controlWarnMs: 60000, maxFileBytes: 0 } })}\n`);
     const deadline = Date.now() + 20000;
     while (!view.ready && view.ended === null && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
     const opened = await publicBrowser("https://www.google.com/");
