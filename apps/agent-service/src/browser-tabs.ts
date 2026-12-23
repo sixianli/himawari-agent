@@ -94,12 +94,20 @@ export class BrowserTabs {
     return "mine";
   }
 
-  takeOwner(run: string): void {
-    const held = this.#owner ?? { run: null, follows: null };
-    if (held.run === run) return;
-    this.#displaced.delete(run);
-    if (held.run !== null) this.#displaced.add(held.run);
-    this.#owner = { run, follows: held.run };
+  takeOwner(run: string): () => void {
+    const before = this.#owner;
+    const holder = before?.run ?? null;
+    if (holder === run) return () => undefined;
+    const wasDisplaced = this.#displaced.delete(run);
+    if (holder !== null) this.#displaced.add(holder);
+    const taken: Held = { run, follows: holder };
+    this.#owner = taken;
+    return () => {
+      if (this.#owner !== taken) return;
+      this.#owner = before;
+      if (holder !== null) this.#displaced.delete(holder);
+      if (wasDisplaced) this.#displaced.add(run);
+    };
   }
 
   ownerHeldBy(run: string): boolean {

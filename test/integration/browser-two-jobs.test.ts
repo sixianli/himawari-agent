@@ -10,10 +10,12 @@ import {
   browserTools,
   CALL_MS,
   call,
+  chromiumEnv,
   computer,
   installBrowserToolHarness,
   refOf,
 } from "../fixtures/browser-tool-harness.ts";
+import { Live, WATCH } from "../fixtures/live-browser.ts";
 
 installBrowserToolHarness();
 
@@ -63,6 +65,24 @@ function job(name: string) {
       tools.settled(runId, "completed");
     },
   };
+}
+
+async function ownerTakesOver(): Promise<Live> {
+  const proxy = computer.pageProxy ?? "";
+  const live = new Live(
+    {
+      PATH: process.env["PATH"] ?? "",
+      HOME: computer.home,
+      HTTP_PROXY: proxy,
+      HTTPS_PROXY: proxy,
+      ...chromiumEnv(),
+    },
+    WATCH,
+  );
+  await live.next((message) => message.type === "ready");
+  live.send({ type: "control", mode: "takeover" });
+  await live.next((message) => message.type === "control" && message.mode === "takeover");
+  return live;
 }
 
 const answerOf = (result: BrowserToolResult) =>
@@ -227,6 +247,29 @@ describe("[I-261223-xkg9] two jobs in the browser that keeps the owner signed in
           return "declined";
         },
       });
+      expect(urlOf(await later.use(open("mail")))).toBe(`${SITE}/mail`);
+      earlier.finish();
+      later.finish();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "keeps the earlier job's page its own when a later one is refused because the owner is using it",
+    async () => {
+      const earlier = job("earlier");
+      const later = job("later");
+      const button = buttonOf(await earlier.use(open("camera")));
+      const owner = await ownerTakesOver();
+      await expect(later.use(open("mail"))).rejects.toMatchObject({
+        code: "BROWSER_USER_IN_CONTROL",
+      });
+      owner.send({ type: "control", mode: "view" });
+      await owner.next((message) => message.type === "control" && message.mode === "view");
+      await owner.close();
+      await expect(later.use(act("read"))).rejects.toMatchObject({ code: "BROWSER_PAGE_TAKEN" });
+      expect(urlOf(await earlier.use(act("click", { ref: button })))).toBe(`${SITE}/camera`);
+      await expect.poll(() => clicks).toEqual(["camera"]);
       expect(urlOf(await later.use(open("mail")))).toBe(`${SITE}/mail`);
       earlier.finish();
       later.finish();

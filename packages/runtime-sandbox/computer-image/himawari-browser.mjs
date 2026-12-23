@@ -1298,6 +1298,10 @@ class BrowserSession {
     return this.#popUps?.open ?? null;
   }
 
+  get ownerDrives() {
+    return this.#controller !== null;
+  }
+
   async answerPopUp(asked, value) {
     if (value !== null) asked.typed = value;
     await this.#popUps?.answer(value !== null, asked);
@@ -2818,9 +2822,10 @@ async function startLive(sessions, socket, live, rest) {
   }
 }
 
-function holdPage(held, { action, run, follows }) {
+function holdPage(held, { action, run, follows }, session) {
   if (run === undefined || action === "status") return;
   if (held.run === run) return;
+  if (action === "open" && session.ownerDrives) throw new BrowserError("BROWSER_USER_IN_CONTROL");
   if (action === "open") held.displaced.delete(run);
   else if (held.displaced.has(run) || (held.run !== null && held.run !== follows))
     throw new BrowserError("BROWSER_PAGE_TAKEN");
@@ -2856,7 +2861,7 @@ class BrowserSessions {
     await this.sweep(now, request.session ?? null);
     if (request.action === "tabs") return { ok: true, ...this.#tabsOf(request.task) };
     if ((request.profile ?? "owner") === "owner") {
-      if (!SITE_ACTIONS.has(request.action)) holdPage(this.#ownerHeld, request);
+      if (!SITE_ACTIONS.has(request.action)) holdPage(this.#ownerHeld, request, this.#owner);
       return this.#owner.run(request, proxy);
     }
     let entry = this.#public.get(request.session);
@@ -2874,7 +2879,7 @@ class BrowserSessions {
       };
       this.#public.set(request.session, entry);
     }
-    holdPage(entry, request);
+    holdPage(entry, request, entry.session);
     entry.usedAt = now;
     return entry.session.run(request, proxy);
   }

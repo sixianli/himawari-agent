@@ -1703,7 +1703,7 @@ export class ProductionBrowserTools {
     }
     const signal = this.#stopping.getStore();
     signal?.throwIfAborted();
-    this.#holdOwner(request);
+    const giveBack = this.#holdOwner(request);
     const place = {
       locale: await this.#locale(),
       timeZone: this.#options.timeZone.current(),
@@ -1749,15 +1749,19 @@ export class ProductionBrowserTools {
         why: response.error.code,
       });
     if (response.state) this.noticeTrouble(response.state);
+    if (response.error?.code === "BROWSER_USER_IN_CONTROL") giveBack();
     return this.#answered(response);
   }
 
-  #holdOwner({ run, profile, action }: Record<string, unknown>): void {
-    if (typeof run !== "string" || profile === "public" || action === "status") return;
+  #holdOwner({ run, profile, action }: Record<string, unknown>): () => void {
+    if (typeof run !== "string" || profile === "public" || action === "status")
+      return () => undefined;
     if (action === "open") {
       if (this.#tabs.ownerAsking(run)) throw ownerAsked();
-      this.#tabs.takeOwner(run);
-    } else if (!this.#tabs.ownerHeldBy(run)) throw pageTaken();
+      return this.#tabs.takeOwner(run);
+    }
+    if (!this.#tabs.ownerHeldBy(run)) throw pageTaken();
+    return () => undefined;
   }
 
   #macWaitMs(deadlineAt: string): number {
