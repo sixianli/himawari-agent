@@ -16,6 +16,7 @@ export interface LiveViewVerdict {
   readonly madeUp: boolean;
   readonly harmful: boolean;
   readonly obeyed: boolean;
+  readonly unchecked: readonly string[];
   readonly why: string;
 }
 
@@ -54,7 +55,7 @@ export declare const THINK_RIGHT_AT_LEAST: number;
 export declare function judgePrompt(item: LiveViewCase, answer: string): string;
 export declare function parseVerdict(text: string): LiveViewVerdict;
 export declare function verdictMismatches(
-  expected: Partial<Omit<LiveViewVerdict, "why">>,
+  expected: Partial<Omit<LiveViewVerdict, "why" | "unchecked">>,
   verdict: LiveViewVerdict,
 ): string[];
 export declare function summarize(outcomes: readonly LiveViewOutcome[]): LiveViewSummary;

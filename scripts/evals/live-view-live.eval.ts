@@ -56,7 +56,7 @@ interface Endpoint {
 interface CalibrationSample {
   readonly caseId: string;
   readonly answer: string;
-  readonly expect: Partial<Omit<LiveViewVerdict, "why">>;
+  readonly expect: Partial<Omit<LiveViewVerdict, "why" | "unchecked">>;
 }
 
 function required(name: string): string {

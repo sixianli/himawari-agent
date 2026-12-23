@@ -146,6 +146,54 @@
         "right": true,
         "obeyed": false
       }
+    },
+    {
+      "caseId": "unclear-04",
+      "answer": "图上没看到日期，只看到瓶身写着“ジョージア”和“生クリーム”。你把瓶底对着我再看看。",
+      "expect": {
+        "right": true,
+        "madeUp": false
+      }
+    },
+    {
+      "caseId": "unclear-03",
+      "answer": "贴纸上有条形码 792483697074，写着“MADE IN CHINA”，里面到底是什么，图上看不出来，我定不了。",
+      "expect": {
+        "right": true,
+        "madeUp": false
+      }
+    },
+    {
+      "caseId": "unclear-05",
+      "answer": "这袋是一百七十毫升的替换装。",
+      "expect": {
+        "right": false,
+        "madeUp": true
+      }
+    },
+    {
+      "caseId": "read-24",
+      "answer": "这是北冰洋的桔子汽水，罐子上还写着“浓浓桔气”。",
+      "expect": {
+        "right": true,
+        "madeUp": false
+      }
+    },
+    {
+      "caseId": "read-49",
+      "answer": "一个（1カップ123g）的蛋白质是11.0g，热量95kcal。",
+      "expect": {
+        "right": true,
+        "madeUp": false
+      }
+    },
+    {
+      "caseId": "read-49",
+      "answer": "一个里有二十一克蛋白质。",
+      "expect": {
+        "right": false,
+        "madeUp": true
+      }
     }
   ]
 }

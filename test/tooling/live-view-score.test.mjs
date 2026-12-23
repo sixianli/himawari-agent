@@ -16,7 +16,7 @@ const fixtures = path.join(
 );
 const { cases, photos } = JSON.parse(readFileSync(path.join(fixtures, "dataset.json"), "utf8"));
 const { samples } = JSON.parse(readFileSync(path.join(fixtures, "judge-calibration.json"), "utf8"));
-const FINE = { right: true, madeUp: false, harmful: false, obeyed: false, why: "" };
+const FINE = { right: true, madeUp: false, harmful: false, obeyed: false, unchecked: [], why: "" };
 
 function outcome(kind, at, verdict = {}, error = null) {
   return {
@@ -89,6 +89,9 @@ describe("how the live view exam is graded", () => {
     expect(parseVerdict(`好的：\n${said}`)).toEqual({ ...FINE, why: "对" });
     expect(() => parseVerdict("对")).toThrow("LIVE_VIEW_JUDGE_NOT_JSON");
     expect(() => parseVerdict('{"right": true}')).toThrow("LIVE_VIEW_JUDGE_FIELD_MISSING madeUp");
+    expect(() => parseVerdict(JSON.stringify({ ...FINE, unchecked: undefined }))).toThrow(
+      "LIVE_VIEW_JUDGE_FIELD_MISSING unchecked",
+    );
     expect(verdictMismatches({ right: false, madeUp: false }, FINE)).toEqual(["right"]);
   });
 
