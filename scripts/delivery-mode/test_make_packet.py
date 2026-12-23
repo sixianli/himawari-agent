@@ -1309,6 +1309,29 @@ class DerivedExpectationsTest(RenderedPacket):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_OPERATOR_TARGET_INVALID'):
                 packet_maker.run_policy_target(None, None, None, candidate)
 
+    MAILBOX_TARGET = {'name': 'himawari', 'domain': 'mail.example', 'incomingTokenSha256': 'a' * 64}
+
+    def test_a_mailbox_target_adds_only_the_mailbox(self):
+        self.assertEqual(json.loads(packet_maker.run_policy_target(None, mailbox=self.MAILBOX_TARGET)), {'mailbox': self.MAILBOX_TARGET})
+        self.assertEqual(json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET, mailbox=self.MAILBOX_TARGET))['mailbox'], self.MAILBOX_TARGET)
+        self.assertNotIn('mailbox', json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET)))
+        packet = self.render(TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(None, mailbox=self.MAILBOX_TARGET))
+        original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
+        switched = static_root_configuration(packet)(copy.deepcopy(original))
+        self.assertEqual(switched['runPolicy']['mailbox'], self.MAILBOX_TARGET)
+        sending = {**self.MAILBOX_TARGET, 'sendingService': 'oracle'}
+        self.assertEqual(json.loads(packet_maker.run_policy_target(None, mailbox=sending)), {'mailbox': sending})
+
+    def test_a_mailbox_target_outside_the_supported_shape_is_refused(self):
+        valid = self.MAILBOX_TARGET
+        for candidate in (
+            {}, 'himawari@mail.example', {**valid, 'name': 'Hima Wari'}, {**valid, 'domain': 'mail'}, {**valid, 'domain': 'mail.example/x'},
+            {**valid, 'incomingTokenSha256': 'secret'}, {**valid, 'token': 'secret'}, {key: value for key, value in valid.items() if key != 'domain'},
+            {**valid, 'sendingService': True}, {**valid, 'sendingService': 'smtp'}, {'sendingService': 'oracle'},
+        ):
+            with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_MAILBOX_TARGET_INVALID'):
+                packet_maker.run_policy_target(None, mailbox=candidate)
+
     def test_a_speech_target_outside_the_supported_shape_is_refused(self):
         self.assertEqual(packet_maker.speech_target(None), 'null')
         self.assertEqual(json.loads(packet_maker.speech_target(self.SPEECH_TARGET)), self.SPEECH_TARGET)
@@ -2412,7 +2435,7 @@ class MaintenanceProductionTargetsTest(RenderedPacket):
         targets = INSTANCE['configTargets']
         self.assertTrue(targets.get('speech') and targets.get('computers') and targets.get('appConnections') and targets.get('applePush'))
         packet = self.render(TARGET_SPEECH_JSON=packet_maker.speech_target(targets.get('speech')),
-                             TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush')),
+                             TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), mailbox=targets.get('mailbox')),
                              TARGET_SECRET_REFERENCES_JSON=packet_maker.secret_references_target(targets.get('appConnections'), targets.get('applePush')))
         self.assertEqual({secret['purpose'] for secret in json.loads(packet_maker.secret_references_target(targets.get('appConnections'), targets.get('applePush')))}, {'app-connection-client', 'apple-push'})
         self.assert_maintenance_fixtures_pass(packet)

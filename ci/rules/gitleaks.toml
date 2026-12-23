@@ -203,3 +203,11 @@ targetRules = ["generic-api-key"]
 paths = ['''(?:^|/)clients/chrome-extension/manifest\.json$''']
 regexTarget = "secret"
 regexes = ['''^MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6oR26AehBfp4rwV9HFSB3WZm/gJVJ1iLGhL55UQqtMViu\+8J72Z4iG0FoS05XQ7IHIs8/U0t\+2hDJkPsp4TZxXpo6Hix2ZtCXGWEv2C9kH/GTqcMdRoMtmcjHfw4vfFNG2MENDV7LMDzoG50isFgE8LJOTUHOAiBrgQZ4Lh\+Tw\+1g0Q0IAU3G7xEadhD6hMHutLIzgaKZHoBTPd7ZNWkrHKTglQuNq64NCuC2GWY0mSnt/5Ue5siUODfA3fHgT4hQ1sjfsmBZ2dT\+iggiwjX0Zd66jN1bHlnNQJ8AyNaHzDY4u4BRxvmym2kmbf4Zl3S6FkhDulkZ6lzTlvn\+icuywIDAQAB$''']
+
+[[allowlists]]
+description = "Himawari 邮箱来信口令的 SHA-256，服务拿它核对来信，口令本身是 32 字节随机数，推不回去；只限生产实例文件、只限这一个值"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''(?:^|/)scripts/delivery-mode/instances/andy-production\.json$''']
+regexTarget = "secret"
+regexes = ['''^4ad6989d34607ccd4db0ccc8166041c2f00aebef49b666ebec07ea648e1cac82$''']
