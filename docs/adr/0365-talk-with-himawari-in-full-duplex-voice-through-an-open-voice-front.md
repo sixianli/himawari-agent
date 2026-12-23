@@ -29,7 +29,7 @@ verified_at: "d983b739"
 - [放弃的做法](#options)
 - [后果](#consequences)
 
-本文的“全双工”指边听边说：Himawari 说话时也在听，你随时能插话。“语音前台”指只管听、说、停的语音模型；“大脑”指主对话里的 Himawari，用的是现在的主模型、记忆、规矩和工具。“接话”指你说完到它出声；“冷启动”指租来的显卡从没开到能用。可点原型和 28 秒实测录音：<https://claude.ai/artifact/RKmqLeZoSJeTHX5nWe673t>。
+本文的“全双工”指边听边说：Himawari 说话时也在听，你随时能插话。“语音前台”指只管听、说、停的语音模型；“大脑”指主对话里的 Himawari，用的是现在的主模型、记忆、规矩和工具。“接话”指你说完到它出声；“冷启动”指租来的显卡从没开到能用。**[决定](#decision) 第 10 条已由 [ADR 0393](0393-voice-app-work-starts-now-and-the-five-gates-guard-testflight.md) 改：现在就写 App，五项门槛改在上 TestFlight 前全过，接话和中文两项的量法也改了；第 6 条补上“以 iPhone 那份听写为主”。** 可点原型和 28 秒实测录音：<https://claude.ai/artifact/RKmqLeZoSJeTHX5nWe673t>。
 
 <a id="answers"></a>
 
@@ -97,10 +97,10 @@ verified_at: "d983b739"
 
 ## 上线顺序
 
-1. Andy 开 Modal 账号、把每月总用量封在 30 美元，把访问凭据存进生产机。跑起 9B，量第 10 条那五项，Andy 试聊。
+1. 跑起 9B，量五项。已做完，结果和重定的门槛见 [ADR 0393](0393-voice-app-work-starts-now-and-the-five-gates-guard-testflight.md)。
 2. 服务器：前台接口、转交和说回来、开关显卡、用量。真服务测试，不用假替身。
 3. iPhone：语音处理、通话条、锁屏和灵动岛。端到端用例：插话停声、说话时办事、等同意、断网重连、上线中不掉线；反向用例：外放时不被自己的声音打断，前台不说没做成的“做好了”。
-4. TestFlight 上 Andy 真人用一周，再决定 Mac 端。
+4. ADR 0393 的五项都过了才上 TestFlight，Andy 真人用一周，再决定 Mac 端。
 
 <a id="options"></a>
 

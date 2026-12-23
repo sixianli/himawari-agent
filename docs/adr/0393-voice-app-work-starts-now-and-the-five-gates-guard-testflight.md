@@ -1,14 +1,18 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "632252a45d10"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrRNtXk758D9SNS3nxSGwpvK"
+approved_at: "2026-12-23T02:46:54Z"
+approved_choice: "现在就写"
 implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0365-talk-with-himawari-in-full-duplex-voice-through-an-open-voice-front.md"
 date: "2026-12-22"
 covers: "scripts/voice-front, .github/workflows/voice-front-measure.yml, .github/workflows/voice-front-phone.yml"
-verified_at: "43090fe55"
+verified_at: "05367fb19"
 ---
 
 # ADR 0393：语音现在就写 App，五项门槛改在上 TestFlight 前全过
