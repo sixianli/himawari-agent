@@ -4256,7 +4256,7 @@ OpenAI 的“流式”Himawari 早已做到，但第一个字本身就要 5 秒�
 读了生产机上第二十版和第十九版的 S6 检查结果文件 s6-service-read-launch.json 后确认：
 
 - S6 用 `systemd-run` 让 systemd 临时起一个服务，用生产服务同样的用户和限制跑一次只读检查。跑完后去看这个临时服务的进程组（cgroup，Linux 用来归拢一个服务全部进程的目录）里还剩几个进程，写进 cgroupReadback 一栏，证明检查没留下后台进程。
-- 进程组路径取自启动时读到的服务属性 `ControlGroup`。脚本写的是“读到路径才写这一栏”。
+- 进程组路径取自启动时读到的服务属性 ControlGroup。脚本写的是“读到路径才写这一栏”。
 - 第十九版读属性时检查还在启动（`activating`），路径有值；第二十版检查跑得快，读属性时它已经结束（`inactive`），系统已删掉进程组，路径为空，这一栏就没写。检查本身是通过的。
 - S7 和之后的清理步骤 S9 都直接读这一栏。写结果的 S6 和读结果的 S7、S9 是三个独立脚本，没有任何检查核对“读的字段一定会写”。Hermes 上不跑真实的 systemd 检查，所以走查也看不到这个时间差。
 
@@ -5794,7 +5794,7 @@ Himawari 的每个关键判断（读完邮件提醒没提醒、记忆存没存�
 
 **结果数据**
 
-- 门槛最少配对数 35：`packages/calibration/src/prereview.ts` 的 `minimumPairsToPass(900)`，单元测试覆盖。
+- 门槛最少配对数 35：`packages/calibration/src/prereview.ts` 的 `minimumAgreementToPass`（90% 门槛下 30 对怎样都过不了，35 对要全对），单元测试覆盖。
 - 生产上的一致率、隐藏条数：未测量（自动减少默认关闭，还没上线）。
 
 **相关 ADR/PR**

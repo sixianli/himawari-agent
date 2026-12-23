@@ -172,7 +172,6 @@ function calibrationGroup(entry: DecisionLedgerEntry): CalibrationGroup | null {
     kind: entry.kind,
     outcome: entry.outcome,
     ownerRating: null,
-    delivered: false,
   });
 }
 

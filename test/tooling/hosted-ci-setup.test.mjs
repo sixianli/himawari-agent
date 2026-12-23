@@ -837,6 +837,7 @@ describe("跑 iPhone 端到端的作业", () => {
       )
       .filter(([, steps]) => steps.some((step) => (step.run ?? "").includes("--units")));
     expect(jobs.map(([name]) => name).sort()).toEqual([
+      "apple-screens.yml#screens",
       "apple.yml#iphone",
       "main-iphone.yml#parts",
       "main-iphone.yml#rerun",
@@ -1122,6 +1123,21 @@ describe("示例场景截图工作流", () => {
     expect(shoot.run).toContain('--text-size "$TEXT_SIZE"');
     const upload = job.steps.find((step) => step.with?.name === "apple-screens");
     expect(upload.if).toContain("always()");
+  });
+  it("指定了测试就改为跑这些测试，通过了也取回它们拍的截图，不再截示例场景", () => {
+    const steps = workflow.jobs.screens.steps;
+    const running = (part) => steps.findIndex((step) => step.run?.includes(part));
+    expect(steps[running("scripts/ui-review.sh")].if).toContain("inputs.tests == ''");
+    const suite = running("scripts/ci/iphone-suite.mjs");
+    const shots = running("scripts/ci/suite-screenshots.mjs");
+    expect(steps[suite].env.TESTS).toContain("inputs.tests");
+    expect(steps[suite].if).toContain("inputs.tests != ''");
+    expect(running("suite-build.sh")).toBeLessThan(running("ready-simulator.sh"));
+    expect(running("suite-machine.sh")).toBeLessThan(suite);
+    expect(shots).toBeGreaterThan(suite);
+    expect(steps[shots].if).toContain("!cancelled()");
+    expect(steps[shots].if).not.toContain("failure()");
+    expect(steps.findIndex((step) => step.with?.name === "apple-screens")).toBeGreaterThan(shots);
   });
 });
 

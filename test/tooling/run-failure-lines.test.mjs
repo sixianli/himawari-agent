@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { failureLines, slowestStepsLine } from "../../scripts/ci/run.mjs";
+import { failureLines, slowestCaseLines, slowestStepsLine } from "../../scripts/ci/run.mjs";
 
 const result = (status) => ({ checkId: "tests", matrixKey: "integration-1", status });
 
@@ -49,5 +49,22 @@ describe("the slowest steps of the shared checks", () => {
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
+  });
+});
+
+describe("每次都打出最慢的几条用例，离单条时限还有多远一眼看得到", () => {
+  it("一行一条，写明测试项目、用时、文件和用例名", () => {
+    expect(
+      slowestCaseLines({
+        slowestCases: [
+          { project: "unit", milliseconds: 4312, file: "a.unit.test.ts", title: "upgrades" },
+        ],
+      }),
+    ).toEqual(["CI_TEST_SLOWEST unit 4312ms a.unit.test.ts::upgrades"]);
+  });
+
+  it("没跑测试的检查和读不到详情时什么都不打", () => {
+    expect(slowestCaseLines({ slowestCases: [] })).toEqual([]);
+    expect(slowestCaseLines(null)).toEqual([]);
   });
 });
