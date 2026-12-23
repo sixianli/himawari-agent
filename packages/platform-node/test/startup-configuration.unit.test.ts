@@ -2135,6 +2135,7 @@ it("[P5-3] accepts inbox settings only in range and refuses the removed MCP audi
       runTimeoutMinutes: 120,
     },
     { idleSeconds: 5, runTimeoutMinutes: 1 },
+    { ownerWaitSeconds: 3, reminderWaitSeconds: 3, eventWaitSeconds: 60 },
   ]) {
     raw["runPolicy"] = { ...policy, inbox };
     expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.inbox).toEqual(
@@ -2149,6 +2150,9 @@ it("[P5-3] accepts inbox settings only in range and refuses the removed MCP audi
     { idleSeconds: 4 },
     { runTimeoutMinutes: 121 },
     { eventsPerRun: 1.5 },
+    { ownerWaitSeconds: -1 },
+    { reminderWaitSeconds: 2.5 },
+    { eventWaitSeconds: "60" },
     { queueLimit: 20 },
     { dailyLimit: 50 },
     { expiresAfterHours: 48 },
