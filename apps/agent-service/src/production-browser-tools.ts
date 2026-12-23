@@ -57,6 +57,7 @@ import {
   TOOL_RESULT_BROWSER_UNAVAILABLE,
   TOOL_RESULT_BROWSER_UNFINISHED,
   TOOL_RESULT_BROWSER_USER_IN_CONTROL,
+  TOOL_RESULT_BROWSER_VAULT_ASK_AGAIN,
   TOOL_RESULT_BROWSER_VAULT_DECLINED,
   TOOL_RESULT_BROWSER_VAULT_REFUSED,
 } from "@himawari-agent/prompt-catalog";
@@ -69,6 +70,7 @@ import {
 } from "@himawari-agent/runtime-sandbox/computers";
 import { type BrowserSightReport, type BrowserTrouble, onceEach } from "./browser-trouble.js";
 import { BrowserFileError, type BrowserUpload } from "./production-browser-files.js";
+import { type BrowserMemory, ProcessBrowserMemory } from "./production-browser-memory.js";
 import {
   type MacChromeBridge,
   MacChromeError,
@@ -287,6 +289,7 @@ export interface ProductionBrowserToolsOptions {
   readonly now: () => number;
   readonly readLocale?: () => Promise<BrowserLocale | null>;
   readonly timeZone: Pick<OwnerTimeZoneReader, "current">;
+  readonly memory?: BrowserMemory;
   readonly vault?: BrowserVault;
   readonly macChrome?: Pick<MacChromeBridge, "connected" | "exec" | "release">;
   readonly onTrouble?: (trouble: BrowserTrouble) => void;
@@ -307,6 +310,9 @@ export class BrowserToolError extends Error {
     this.note = facts.length > 0 ? `${note}（${facts.join("；")}）` : note;
   }
 }
+
+const askAgain = () =>
+  new BrowserToolError("VAULT_ASK_AGAIN", TOOL_RESULT_BROWSER_VAULT_ASK_AGAIN.text);
 
 const invalid = (detail: string) =>
   new BrowserToolError("BROWSER_INPUT_INVALID", TOOL_RESULT_BROWSER_UNAVAILABLE.text, detail);
@@ -665,6 +671,8 @@ export function deviceBrowser(input: {
   };
 }
 
+const OWNER_ROUTE_MEMORY = "owner-route";
+
 function signInKey(invocation: RuntimeToolInvocation): string {
   return invocation.context?.threadId ?? `run:${invocation.runId}`;
 }
@@ -701,6 +709,8 @@ export class ProductionBrowserTools {
   readonly #sites = new Map<string, string | null>();
   readonly #lastPages = new Map<string, LastPage>();
   readonly #heldCodes = new Map<string, HeldCodes>();
+  readonly #memory: BrowserMemory;
+  #restored: Promise<void> | undefined;
   readonly #signIns = new Map<string, PendingSignIn>();
   readonly #macRuns = new Set<string>();
   readonly #stopping = new AsyncLocalStorage<AbortSignal | undefined>();
@@ -708,6 +718,7 @@ export class ProductionBrowserTools {
   #ownerRoute: "cloud" | "mac" = "cloud";
 
   constructor(options: ProductionBrowserToolsOptions) {
+    this.#memory = options.memory ?? new ProcessBrowserMemory();
     if (
       !Number.isSafeInteger(options.maxOutputBytes) ||
       options.maxOutputBytes < 1 ||
@@ -740,6 +751,19 @@ export class ProductionBrowserTools {
     this.noticeTrouble = onceEach(options.slowAfterMs, (trouble) => options.onTrouble?.(trouble));
   }
 
+  restore(): Promise<void> {
+    this.#restored ??= this.#memory.read(OWNER_ROUTE_MEMORY).then(
+      (stored) => {
+        if (stored?.["route"] === "mac") this.#ownerRoute = "mac";
+      },
+      (error: unknown) => {
+        this.#restored = undefined;
+        throw error;
+      },
+    );
+    return this.#restored;
+  }
+
   run(invocation: RuntimeToolInvocation, hooks: BrowserToolHooks): Promise<BrowserToolResult> {
     return this.#stopping.run(hooks.signal, () => this.#run(invocation, hooks));
   }
@@ -755,7 +779,8 @@ export class ProductionBrowserTools {
     if (Object.keys(args).some((name) => !ARGUMENTS[action].includes(name)))
       throw invalid("arguments");
     const target = browserTarget(invocation, action);
-    const onMac = target.profile === "owner" && this.#routeOwner(action);
+    await this.restore();
+    const onMac = target.profile === "owner" && (await this.#routeOwner(action));
     if (onMac) this.#macRuns.add(invocation.runId);
     if (target.profile === "owner")
       await hooks.markPlace(onMac ? OWNER_MAC_PLACE : OWN_COMPUTER_PLACE);
@@ -1304,6 +1329,7 @@ export class ProductionBrowserTools {
       } catch (error) {
         throw this.#vaultServiceError(error);
       }
+      if (outcome.kind === "ask_again") throw askAgain();
       if (outcome.kind !== "answered")
         throw new BrowserToolError(
           outcome.kind === "declined" ? "VAULT_CODE_DECLINED" : "VAULT_CODE_EXPIRED",
@@ -1344,6 +1370,7 @@ export class ProductionBrowserTools {
         purpose,
         background: false,
       });
+      if (outcome.kind === "ask_again") throw askAgain();
       if (outcome.kind !== "approved")
         throw new BrowserToolError(
           outcome.kind === "denied" ? "VAULT_DENIED" : "VAULT_EXPIRED",
@@ -1520,25 +1547,27 @@ export class ProductionBrowserTools {
     return response.page ? (siteOf(response.page.url)?.host ?? null) : null;
   }
 
-  #routeOwner(action: ModelAction): boolean {
+  async #routeOwner(action: ModelAction): Promise<boolean> {
     if (action === "open") {
       const next = this.#options.macChrome?.connected() ? "mac" : "cloud";
-      if (next !== this.#ownerRoute) {
-        this.#sites.delete("owner:");
-        this.#lastPages.delete("owner:");
-      }
-      this.#ownerRoute = next;
+      await this.#moveOwner(next);
       return next === "mac";
     }
     if (this.#ownerRoute !== "mac") return false;
-    if (!this.#options.macChrome?.connected()) this.#leaveMac();
+    if (!this.#options.macChrome?.connected()) await this.#leaveMac();
     return true;
   }
 
-  #leaveMac(): never {
-    this.#ownerRoute = "cloud";
+  async #moveOwner(next: "cloud" | "mac"): Promise<void> {
+    if (next === this.#ownerRoute) return;
     this.#sites.delete("owner:");
     this.#lastPages.delete("owner:");
+    this.#ownerRoute = next;
+    await this.#memory.write(OWNER_ROUTE_MEMORY, { route: next });
+  }
+
+  async #leaveMac(): Promise<never> {
+    await this.#moveOwner("cloud");
     throw new BrowserToolError("BROWSER_MAC_CHROME_GONE", TOOL_RESULT_BROWSER_MAC_CHROME_GONE.text);
   }
 
@@ -1710,7 +1739,7 @@ export class ProductionBrowserTools {
 
 export function createConfiguredBrowserTools(
   configuration: Pick<ProductConfiguration, "ownerId" | "runPolicy">,
-  options: Pick<
+  options: { readonly memory: BrowserMemory } & Pick<
     ProductionBrowserToolsOptions,
     "acceptsImages" | "now" | "readLocale" | "timeZone" | "vault" | "macChrome" | "onTrouble"
   >,
