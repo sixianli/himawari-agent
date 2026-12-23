@@ -53,7 +53,9 @@ struct HealthDetailView: View {
     }
 
     private var switchCard: some View {
-        Toggle(isOn: Binding(get: { collecting }, set: { on in Task { await model.setSwitch(item, on: on) } })) {
+        ServerSwitch(isOn: collecting) { on in
+            await model.setSwitch(item, on: on)
+        } label: {
             VStack(alignment: .leading, spacing: DesignTokens.Senses.factLabelGap) {
                 Text(item.text("headline"))
                     .hmType(DesignTokens.TypeScale.body)

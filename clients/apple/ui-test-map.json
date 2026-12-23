@@ -42,6 +42,28 @@
       ]
     },
     {
+      "feature": "聊天输入框照 ADR 0384：空着一行高、写了字麦克风换成发送、引用和附件装在框里、在忙一直能停、听写能丢掉能改",
+      "scenes": [
+        "next-21-composer-words",
+        "next-21-composer-lines",
+        "next-21-composer-dictating",
+        "next-21-composer-working",
+        "next-21-composer-full",
+        "next-21-composer-kept"
+      ],
+      "checks": "空框和一行字都不高过 44 点，每个按钮能点的范围至少 44×44；写了字麦克风消失、发送出现，删光再换回来，空着没有发送；字多了框变高、最多六行；引用和三个附件都在框的范围里，全去掉后回到一行高；在忙时空着有停止，写了字停止和发送都在、发送在最右；听写时有丢掉、停下来改、发送，没有麦克风，丢掉后框是空的，停下来字进输入框并弹键盘；最大字号下字在上、按钮在下；写了字没发就关掉 App，再打开字还在；发出去以后再关掉重开，框是空的",
+      "tests": [
+        "HimawariUITests/ChatInputLayoutTests/testAnEmptyInputIsOneLineTallAndEveryButtonCanBeTouched",
+        "HimawariUITests/ChatInputLayoutTests/testWritingSwapsTheMicrophoneForSendAndDeletingSwapsItBack",
+        "HimawariUITests/ChatInputLayoutTests/testTheInputGrowsWithItsLinesAndStopsAtSix",
+        "HimawariUITests/ChatInputLayoutTests/testTheQuoteAndTheAttachmentsSitInsideTheInputBar",
+        "HimawariUITests/ChatInputLayoutTests/testStopStaysWhileItWorksWhetherOrNotSomethingIsWritten",
+        "HimawariUITests/ChatInputLayoutTests/testDictationCanBeDiscardedOrStoppedToEdit",
+        "HimawariUITests/ChatInputLayoutTests/testAtTheLargestTextSizeTheWordsSitAboveTheButtons",
+        "HimawariUITests/ChatInputLayoutTests/testWhatWasWrittenIsStillThereAfterTheAppIsKilledAndGoneOnceSent"
+      ]
+    },
+    {
       "feature": "对话：发消息后的进行中状态、空聊天、回答中、步骤",
       "scenes": [
         "next-2-main",
@@ -78,6 +100,22 @@
       ]
     },
     {
+      "feature": "你发的消息里的附件：照片、位置、文件排成同样大小的小方块，点开全屏左右滑看（ADR 0358）",
+      "scenes": [
+        "next-18-chat-attachments-2",
+        "next-18-chat-attachments-4",
+        "next-18-chat-attachments-10"
+      ],
+      "checks": "带 2、4、10 个附件（含一个位置、一个文件）的消息，每个方块左右都在屏幕里、整组不比气泡宽（屏宽 78%）、方块一样大且是正方形；点第 2 个全屏打开，标题“2 / 4”，左滑两次到“4 / 4”，文件页点“打开”看到文件内容，点“好”关掉；不带附件的聊天没有方块",
+      "tests": [
+        "HimawariUITests/ChatAttachmentsTests/testTwoAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
+        "HimawariUITests/ChatAttachmentsTests/testFourAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
+        "HimawariUITests/ChatAttachmentsTests/testTenAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
+        "HimawariUITests/ChatAttachmentsTests/testTappingTheSecondTileOpensEveryAttachmentFullScreenSwipingReachesTheLastAndTheFileOpens",
+        "HimawariUITests/ChatAttachmentsTests/testAMessageWithoutAttachmentsShowsNoTiles"
+      ]
+    },
+    {
       "feature": "扣在草稿里等你同意的文件改动：聊天里那一轮下面出同意卡，卡上“看改动”，点开看会删掉或改掉的行（ADR 0338 第 4 步）",
       "scenes": ["next-19-chat-held-file"],
       "checks": "收件箱那一轮的提醒下面有“Himawari 想删掉 plants-vs-zombies.html”卡，按钮是“同意删除”和“不要”，没有“以后都行”；“看改动”读屏说会整份删掉、共 10 行；点开每行都是删掉的行，标题下写“还没删，你同意了才删”，点“关闭”回到聊天；你自己让它改游戏的那一轮下面没有卡",
@@ -86,14 +124,48 @@
       ]
     },
     {
+      "feature": "聊天里请你接手的卡：手指按着按钮时，旁边的网页小图正在换画面，这一下也算数",
+      "scenes": ["next-20-chat-hand-over-live"],
+      "checks": "打开时没有登录表单，也没有浏览器画面；手指按住“输入账号密码”0.6 秒，按下 0.2 秒后小图开始不停换画面，松手后登录表单打开；同样按“我来”和小图本身，浏览器画面打开",
+      "tests": [
+        "HimawariUITests/ApprovalsTests/testPressingTheLoginButtonWhileTheLivePictureChangesOpensTheLoginForm",
+        "HimawariUITests/ApprovalsTests/testPressingTakeOverWhileTheLivePictureChangesOpensTheLiveBrowser",
+        "HimawariUITests/ApprovalsTests/testPressingTheLivePictureWhileItChangesOpensTheLiveBrowser"
+      ]
+    },
+    {
+      "feature": "聊天里请你接手的卡：手指按着按钮时，上面那一行刚好离开“等你”又回来，这一下也算数",
+      "scenes": ["next-20-chat-hand-over-step-moves"],
+      "checks": "手指按住“输入账号密码”0.6 秒，按下 0.2 秒后那一步离开“等你”，再过 0.2 秒回到“等你”，松手后登录表单打开",
+      "tests": [
+        "HimawariUITests/ApprovalsTests/testPressingTheLoginButtonWhileTheStepLeavesWaitingOpensTheLoginForm"
+      ]
+    },
+    {
+      "feature": "聊天里正在办事的一行：手指按着时浏览器刚好打开、旁边冒出网页小图，这一下也算数",
+      "scenes": ["next-20-chat-browser-starts"],
+      "checks": "打开时那一行没有小图；手指按住那一行 0.6 秒，按下 0.2 秒后小图出现，松手后这一轮的步骤页打开",
+      "tests": [
+        "HimawariUITests/ApprovalsTests/testPressingTheWorkingRowWhileItsLivePictureAppearsOpensThisRoundsSteps"
+      ]
+    },
+    {
       "feature": "消息菜单：回复、复制、选择文字",
       "scenes": ["next-5-chat-select-text", "next-5-chat-copied", "next-5-chat-replying"],
-      "checks": "长按回答出菜单：回复会在输入框上方显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选（不另开一页），从长按时手指下的那个词开始选，不整段全选，拷贝出来的是那个词；点别处结束选择",
+      "checks": "长按回答出菜单：回复会在输入框里显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选（不另开一页），从长按时手指下的那个词开始选，不整段全选，拷贝出来的是那个词；点别处结束选择",
       "tests": [
         "HimawariUITests/ChatMessageMenuTests/testReplyingQuotesTheAnswerAboveTheInputAndCancelTakesItAway",
         "HimawariUITests/ChatMessageMenuTests/testCopyingAnAnswerPutsItWhereYouCanPasteIt",
         "HimawariUITests/ChatMessageMenuTests/testSelectingTextSelectsItRightInTheBubbleAndTappingElsewhereEndsIt",
         "HimawariUITests/ChatMessageMenuTests/testSelectingTextStartsFromTheWordUnderTheFingerNotTheWholeAnswer"
+      ]
+    },
+    {
+      "feature": "左滑聊天看每条消息的时间",
+      "scenes": ["next-5-chat-sent-times"],
+      "checks": "没滑时屏幕右边缘没有时间露出来的笔画；滑开后每条消息右边有时间，而且没有被屏幕边切掉（手指滑动那一下还没测）",
+      "tests": [
+        "HimawariUITests/ChatMessageMenuTests/testTheTimeOfAMessageStaysOffTheScreenUntilTheChatIsPulledAside"
       ]
     },
     {
@@ -104,27 +176,45 @@
         "next-5-chat-rich",
         "next-5-chat-replied"
       ],
-      "checks": "一条带列表和表格的长回答是一个完整气泡：气泡后面有底色，列表和表格之间没有透出页面底色的缝；长按表格那一段打开的是这条回答的菜单，截图里浮起的是整条回答的不透明气泡",
+      "checks": "一条带列表和表格的长回答是一个完整气泡：气泡后面有底色，列表和表格之间没有透出页面底色的缝；长按表格那一段打开的是这条回答的菜单，截图里浮起的是整条回答的不透明气泡；点代码块上的复制钮会出现“已复制”，点之前没有；还在显示时再复制一次，它不会立刻消失",
       "tests": [
-        "HimawariUITests/ChatMessageMenuTests/testALongAnswerIsOneBubbleWithNoSeamAndLongPressingItsTableOpensTheAnswersMenu"
+        "HimawariUITests/ChatMessageMenuTests/testALongAnswerIsOneBubbleWithNoSeamAndLongPressingItsTableOpensTheAnswersMenu",
+        "HimawariUITests/ChatMessageMenuTests/testTheCopyButtonOnACodeBlockSaysItWasCopied"
       ]
     },
     {
       "feature": "消息里的选项：点选项、显示选了哪一个",
-      "scenes": ["next-2-chat-options", "next-2-chat-options-chosen"],
-      "checks": "点一个选项后整组选项收起；已经选过的回答显示“选了”，旧选项不再显示（演示里选了不会真发出去）",
+      "scenes": [
+        "next-2-chat-options",
+        "next-2-chat-options-chosen",
+        "next-2-chat-options-unreachable"
+      ],
+      "checks": "点一个选项后整组选项收起，不弹任何提示；没发到服务器时选项回来、还能再点，并弹出“连不上 Himawari，连上后再点一次”；已经选过的回答显示“选了”，旧选项不再显示（演示里选了不会真发出去）",
       "tests": [
         "HimawariUITests/ChatOptionsTests/testPickingAnOptionFoldsAllTheOptionsAway",
+        "HimawariUITests/ChatOptionsTests/testAPickThatCouldNotBeSentSaysWhyAndTheOptionsComeBack",
         "HimawariUITests/ChatOptionsTests/testAnAnsweredChoiceShowsWhatWasPickedAndNoLongerShowsTheOptions"
+      ]
+    },
+    {
+      "feature": "发照片时的上传进度",
+      "scenes": ["next-19-chat-photo-sending", "next-19-chat-photo-offline"],
+      "checks": "正在传的照片下面写“已传多少 / 一共多少”；断网时写已传多少、连上接着传，只留“不发了”，没有“重发”；没有照片在传的对话里不出现这行字",
+      "tests": [
+        "HimawariUITests/PhotoUploadTests/testAPhotoBeingSentSaysHowMuchTheServerHas",
+        "HimawariUITests/PhotoUploadTests/testAPhotoCutOffByTheNetworkSaysItWillPickUpAndOffersNoResend",
+        "HimawariUITests/PhotoUploadTests/testAChatWithoutAPhotoOnItsWayShowsNoUploadLine"
       ]
     },
     {
       "feature": "发附件",
       "scenes": ["next-2-chat-attach"],
-      "checks": "附件面板列出所有照片、文件、我现在的位置；选了东西后右上角出现“添加 N 项”，点了面板关上、选的东西等在输入栏上方；全去掉后再打开就没有这个钮；关闭钮能关，点输入栏的“给 Himawari 看点东西”能再打开（演示里不真读照片、不真上传）",
+      "checks": "附件面板列出所有照片、文件、我现在的位置；选了东西后右上角出现“添加 N 项”，点了面板关上、选的东西等在输入框里；全去掉后再打开就没有这个钮；关闭钮能关，点输入栏的“给 Himawari 看点东西”能再打开；要位置时那一行转圈、别的来源变灰，不给权限就在面板上写明没拿到、面板不关（演示里不真读照片、不真上传）；在输入框打字时聊天记录一次都不重建，开关附件面板也不重建",
       "tests": [
         "HimawariUITests/AttachSheetTests/testTheAttachSheetOffersEachWayAndClosesAndOpensAgain",
-        "HimawariUITests/AttachSheetTests/testWhatIsChosenIsCountedOnTheAddButtonAndWaitsAboveTheInputBar"
+        "HimawariUITests/AttachSheetTests/testWhatIsChosenIsCountedOnTheAddButtonAndWaitsAboveTheInputBar",
+        "HimawariUITests/AttachSheetTests/testALocationThatCannotBeReadShowsItIsTryingAndThenSaysWhyWithoutClosingTheSheet",
+        "HimawariUITests/ChatComposerTests/testTypingAndOpeningTheAttachSheetNeverRebuildTheMessageList"
       ]
     },
     {
@@ -136,9 +226,10 @@
         "next-4-memory-versions",
         "next-4-memory-trash"
       ],
-      "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",
+      "checks": "每一页都在最大字号下能滑到最后一行；改一条记忆时没存就退出去，记忆本身不变，再点改一改，刚打的字还在（删除等操作还没测）",
       "tests": [
-        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize",
+        "HimawariUITests/SettingsPagesTests/testWhatYouTypedIntoAMemoryIsStillThereAfterGoingBackWithoutSaving"
       ]
     },
     {
@@ -413,9 +504,9 @@
         "next-16-done-action-memory",
         "next-18-done-action-file"
       ],
-      "checks": "清单每行写撤回状态，最下面有发出前等几秒；能撤的点撤回变成已撤回；发出的信和之后改过的规则没有撤回钮；空清单说没有；试着撤回后说交给 Himawari 并收起按钮；同一次交代改的记忆只占一行，写数量和主人原话，别的事仍各占一行；点进去列出每条记忆原文，单条能恢复、能全部恢复，写明为什么没先问，不再写“照你立的规则”；改过的记忆写改前原文；改过的文件右边写加删行数，点开看改了哪些行，“撤回这个文件”一点就撤回（改等待秒数要连真实服务器，还没测）",
+      "checks": "清单每行写那样东西和它现在的样子（提醒写提醒时间，删了写已撤回），不写撤回状态字，最下面有发出前等几秒；详情页标题只写种类，先列东西本身（提醒时间点进提醒），再写为什么（来源、时间、原话或 Himawari 的理由），按钮写明后果（删除这个提醒），点了原地变成已删除；发出的信和之后改过的规则没有撤回钮；空清单说没有；试着撤回后说交给 Himawari 并收起按钮；同一次交代改的记忆只占一行，写数量和主人原话，别的事仍各占一行；点进去列出每条记忆原文，单条能恢复、能全部恢复，写明为什么没先问，不再写“照你立的规则”；改过的记忆写改前原文和主人原话，按钮写改回原来的样子；改过的文件右边写加删行数，点开看改了哪些行，“撤回这个文件”一点就撤回（改等待秒数要连真实服务器，还没测）",
       "tests": [
-        "HimawariUITests/SettingsPagesTests/testDoneActionsListEachThingWithItsUndoStateAndOneTapUndoesIt",
+        "HimawariUITests/SettingsPagesTests/testDoneActionsListEachThingWithWhatItIsNowAndOneTapDoesWhatTheButtonSays",
         "HimawariUITests/SettingsPagesTests/testDoneActionsShowOneRowPerRequestNamingEachMemoryAndRestoreOneOrAll",
         "HimawariUITests/SettingsPagesTests/testAChangedMemoryShowsWhatItSaidBeforeAndTheRealReasonItWasDone",
         "HimawariUITests/SettingsPagesTests/testAChangedFileInDoneActionsShowsItsLineCountsOpensTheChangesAndUndoesInOneTap",
@@ -425,10 +516,13 @@
     {
       "feature": "照片和文件：同一个文件只占一行，显示最新版和“第 N 版”",
       "scenes": ["next-15-her-files"],
-      "checks": "三个文件各一行，多版本的文件副标题写“第 N 版”，只有一版的不写；点进去能打开、能回来；长按分享弹出系统分享面板、面板里有可点的项、关掉后列表还能用（旧版本的切换要连真实服务器，还没测）",
+      "checks": "三个文件各一行，多版本的文件副标题写“第 N 版”，只有一版的不写；点进去能打开、能回来；长按分享弹出系统分享面板、面板里有可点的项、关掉后列表还能用；Markdown 和网页分享先选 PDF 或原文件，选 PDF 后系统面板分享的是 PDF，图片直接出系统面板不问格式（旧版本的切换要连真实服务器，还没测）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testTheFilesListShowsOneRowPerFileWithItsVersionOnlyWhenThereAreSeveral",
-        "HimawariUITests/SettingsPagesTests/testSharingAFileOpensTheSystemShareSheetAndClosingItReturnsToTheList"
+        "HimawariUITests/SettingsPagesTests/testSharingAFileOpensTheSystemShareSheetAndClosingItReturnsToTheList",
+        "HimawariUITests/SettingsPagesTests/testSharingAMarkdownFileAsksPdfOrOriginalAndPdfReachesTheShareSheet",
+        "HimawariUITests/SettingsPagesTests/testSharingAnImageGoesStraightToTheShareSheetWithoutAskingForPdf",
+        "HimawariUITests/SettingsPagesTests/testLongPressingAMarkdownRowOffersPdfOrOriginalAndOriginalReachesTheShareSheet"
       ]
     },
     {
@@ -554,9 +648,16 @@
       "uncovered": "“允许”要系统弹权限框、“去设置”会跳出 App，演示场景里按钮不做事"
     },
     {
-      "feature": "一直听着：介绍、录声纹、收听、被打断、来电、提问、停止",
+      "feature": "一直听着：点“开始听”没开成时说原因",
+      "scenes": ["23-listen-1", "23-listen-1b"],
+      "checks": "没给麦克风权限时，“开始听”上面写着打不开麦克风和怎么办，并有“打开设置”；还没点过的介绍页没有这段话，第二个按钮是“以后再说”",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testListeningThatCouldNotStartSaysWhyAndTheUntouchedIntroDoesNot"
+      ]
+    },
+    {
+      "feature": "一直听着：录声纹、收听、被打断、来电、提问、停止",
       "scenes": [
-        "23-listen-1",
         "23-listen-2",
         "23-listen-3",
         "23-listen-3b",
@@ -567,11 +668,18 @@
       "uncovered": "要真麦克风录声纹和收听，演示场景里的按钮不做事，等端到端测试接上真服务器后补"
     },
     {
-      "feature": "分享给 Himawari：分享面板、交过之后、入口开关",
-      "scenes": ["19-senses-6-share-sheet", "19-senses-6b-share-answered", "19-senses-share-entry"],
-      "checks": "分享面板里能接着打字、交之前有“交给 Himawari”钮；交过之后不能再改、钮没了；“让别的 App 能交给 Himawari”开关能关能开（演示里点“交给 Himawari”不会真交出去）",
+      "feature": "分享给 Himawari：发送面板、选太多、语言跟 App、入口开关",
+      "scenes": [
+        "19-senses-6-share-sheet",
+        "19-senses-6b-share-too-many",
+        "19-senses-6g-share-app-language",
+        "19-senses-share-entry"
+      ],
+      "checks": "发送面板显示截图、键盘自己弹出、不写字也能点发送、没有“只当资料看”说明；选的比服务器允许的多时说清上限和选了几个、发送钮不能点；面板文字跟 App 存下的语言走；“让别的 App 能交给 Himawari”开关能关能开（演示里点发送不会真发出去，真发送由端到端测试 testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot 覆盖）",
       "tests": [
-        "HimawariUITests/ShareToHimawariTests/testTheShareSheetTakesWhatYouTypeAndLocksOnceHandedOver",
+        "HimawariUITests/ShareToHimawariTests/testTheShareSheetShowsThePictureOpensTheKeyboardAndCanSendWithoutWords",
+        "HimawariUITests/ShareToHimawariTests/testMoreItemsThanTheServerAllowsSaysHowManyAndCannotBeSent",
+        "HimawariUITests/ShareToHimawariTests/testTheSheetSpeaksTheLanguageTheAppUsesNotTheSystemOne",
         "HimawariUITests/ShareToHimawariTests/testTheShareSwitchTurnsOffAndBackOn"
       ]
     },
