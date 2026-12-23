@@ -158,7 +158,7 @@ import {
 import type { ProductionDeviceLateReads } from "./production-device-late-reads.js";
 import { PRODUCTION_FILES_OPERATIONS, ProductionFilesControl } from "./production-files-control.js";
 import { PRODUCTION_HOME_OPERATIONS, ProductionHomeControl } from "./production-home.js";
-import { productionInbox } from "./production-inbox-composition.js";
+import { inboxApprovalWaitMs, productionInbox } from "./production-inbox-composition.js";
 import { type InboxRunRegistry, ProductionInboxDelivery } from "./production-inbox-delivery.js";
 import type { InboxDelivery } from "./production-inbox-worker.js";
 import {
@@ -263,7 +263,7 @@ import {
   ProductionTimerControl,
   type TimerReminders,
 } from "./production-timer-control.js";
-import { type ProductionWebPush, WebPushPresence } from "./production-web-push.js";
+import { WebPushPresence } from "./production-web-push.js";
 import {
   PRODUCTION_WEB_PUSH_OPERATIONS,
   ProductionWebPushControl,
@@ -397,7 +397,6 @@ export interface ProductionHttpCompositionOptions {
   };
   readonly webPush?: {
     readonly presence: WebPushPresence;
-    readonly push: ProductionWebPush | undefined;
     readonly applePush?: ProductionApplePush;
   };
   readonly proactive?: ProductionProactive;
@@ -445,6 +444,7 @@ export interface ProductionHttpComposition {
   readonly perception: Pick<PerceptionService, "reserveModelCost">;
   readonly ownerSettings: OwnerSettingsGatewayPort;
   listen(): Promise<string>;
+  stopInbox(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -1187,6 +1187,7 @@ export async function createProductionHttpComposition(
         payloads: repository.payloadStore(ownerId, agentId),
         protector: payloadProtector,
         clock: { now: clock },
+        approvalWaitMs: inboxApprovalWaitMs(configuration),
         ...(options.cancelRun ? { cancelRun: options.cancelRun } : {}),
         ...(mainThreadInbox.subthreads ? { subthreads: mainThreadInbox.subthreads } : {}),
         checkpoints: repository.runCheckpointStore(ownerId, agentId, authority),
@@ -1317,6 +1318,11 @@ export async function createProductionHttpComposition(
     inbox.inbox.sources.register({
       kind: MAIL_INBOX_SOURCE_KIND,
       describe: "新邮件",
+      label: {
+        zh: "收到新邮件后",
+        en: "After a new email arrived",
+        ja: "新しいメールを受け取って",
+      },
       externalContent: true,
       fromOwner: false,
       priority: 5,
@@ -1650,8 +1656,6 @@ export async function createProductionHttpComposition(
     webPushControl: new ProductionWebPushControl({
       configuration,
       store: repository.webPush(),
-      presence: pushPresence,
-      push: options.webPush?.push,
       clock: { now: clock },
     }),
     ...(options.proactive ? { proactiveControl: options.proactive } : {}),
@@ -2008,6 +2012,10 @@ export async function createProductionHttpComposition(
     if (request.method === "POST" && reply.statusCode < 300 && DEVICE_COMMAND_PATHS.has(path))
       searchIndexer.kick();
   });
+  const stopInbox = async () => {
+    await memoryInbox?.stop();
+    await inbox.loop?.stop();
+  };
   return Object.freeze({
     app,
     recentAuthentication,
@@ -2060,10 +2068,10 @@ export async function createProductionHttpComposition(
       threadDeletionRetry.start();
       return unixSocketPath;
     },
+    stopInbox,
     close: async () => {
       searchIndexer.stop();
-      await memoryInbox?.stop();
-      await inbox.loop?.stop();
+      await stopInbox();
       await threadDeletionRetry.stop();
       try {
         await app.close();

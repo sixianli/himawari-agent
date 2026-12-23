@@ -21,7 +21,7 @@ import {
   validateRecord,
 } from "./contracts.mjs";
 import { inCoverageScope } from "./coverage-model.mjs";
-import { validateDraftRounds } from "./draft-rounds.mjs";
+import { validateDraftRounds, validateReplacedRounds } from "./draft-rounds.mjs";
 import { validateJobPackages } from "./job-packages.mjs";
 import { validateQualityWorkflow } from "./quality-policy.mjs";
 import { testWorkerCount } from "./test-concurrency.mjs";
@@ -43,6 +43,7 @@ export const DRAFT_JOB_NAME = "ci/draft";
 export const REQUIRED_NAME = githubExpression(
   `github.event.pull_request.draft == true && '${DRAFT_JOB_NAME}' || 'ci/required'`,
 );
+export const REQUIRED_CONDITION = githubExpression(`!cancelled() && (${DRAFT_SKIP_CONDITION})`);
 export const REQUIRED_CANCELLED = "contains(needs.*.result, 'cancelled')";
 export const REQUIRED_ENTRY_SCRIPT = [
   'if [ "$CI_DRAFT" != false ]; then echo "CI_DRAFT_UNVERIFIED 草稿 PR 不跑 CI，标成准备合并后才跑完整检查"; exit 1; fi',
@@ -321,8 +322,8 @@ export function validateWorkflow(policy, source, toolchain) {
     if (job.permissions) requireReadPermissions(job.permissions, check.id);
     if (check.id === "required")
       assert(
-        job.name === REQUIRED_NAME && ["always()", githubExpression("always()")].includes(job.if),
-        "required must use always() and be called ci/required, except on a draft round: GitHub only looks at the newest round that carries the name",
+        job.name === REQUIRED_NAME && job.if === REQUIRED_CONDITION,
+        "required must use !cancelled(), skip draft rounds, and be called ci/required except on a draft round: GitHub counts a skipped check as passed, so a skipped draft round must not carry the name, and always() keeps a round that a newer push replaced waiting for a machine while the newer one queues behind it",
       );
     else
       assert(
@@ -1606,6 +1607,7 @@ export function validateWorkflowsAgainstPolicy({ root, source, proposed }) {
   });
   validateCacheSaves(workflows);
   validateDraftRounds(workflows);
+  validateReplacedRounds(workflows);
 }
 
 export async function validateTestsAgainstPolicy({ root, source, proposed }) {

@@ -33,10 +33,10 @@ export const SUITE_MAC_JOBS = [
 ];
 const suiteOrder = (name) => SUITE_MAC_JOBS.findIndex((prefix) => jobMatches(name, prefix));
 
-export async function jobsOf({ repo, runId, api = ghApi }) {
+export async function jobsOf({ repo, runId, api = ghApi, attempts = "latest" }) {
   const { jobs = [] } = await api(
     "GET",
-    `repos/${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`,
+    `repos/${repo}/actions/runs/${runId}/jobs?filter=${attempts}&per_page=100`,
   );
   return jobs;
 }
@@ -46,8 +46,10 @@ const TURN_JOBS = {
   [SUITE_WORKFLOW]: SUITE_PLAN_JOB,
   [MAC_RELEASE_WORKFLOW]: "mac-release/publish",
 };
-export const tookTheTurn = (jobs, turnJob = SUITE_PLAN_JOB) =>
-  jobs.some(({ name, conclusion }) => name === turnJob && conclusion !== "skipped");
+export async function tookTheTurn({ repo, runId, api = ghApi, turnJob = SUITE_PLAN_JOB }) {
+  const jobs = await jobsOf({ repo, runId, api, attempts: "all" });
+  return jobs.some(({ name, conclusion }) => name === turnJob && conclusion !== "skipped");
+}
 
 async function unsuccessfulJobs({ repo, runId, api }) {
   const jobs = await jobsOf({ repo, runId, api });
@@ -95,7 +97,7 @@ async function supersededBy({ repo, workflow, run, api }) {
   );
   for (const other of siblings.filter(({ run_number }) => run_number > run.run_number)) {
     if (!turnJob) return other;
-    if (tookTheTurn(await jobsOf({ repo, runId: other.id, api }), turnJob)) return other;
+    if (await tookTheTurn({ repo, runId: other.id, api, turnJob })) return other;
   }
   return null;
 }
@@ -108,7 +110,7 @@ export async function decide({ repo, workflow, run, api = ghApi }) {
   if (!retry) return { action: "none", why: "not-a-capacity-cancel" };
   if (
     workflow === MAC_RELEASE_WORKFLOW &&
-    !tookTheTurn(await jobsOf({ repo, runId: run.id, api }), TURN_JOBS[workflow])
+    !(await tookTheTurn({ repo, runId: run.id, api, turnJob: TURN_JOBS[workflow] }))
   )
     return { action: "none", why: "not-the-turn-job" };
   const newer = await supersededBy({ repo, workflow, run, api });

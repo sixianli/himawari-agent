@@ -260,6 +260,7 @@ function serviceFixture(descriptor: ModelInvocationAdmissionDescriptor = DESCRIP
       provider: descriptor.provider,
       model: descriptor.model,
       modelVersion: descriptor.version,
+      pricing: descriptor.pricing,
     }),
   };
   let currentTime = NOW;
@@ -397,6 +398,30 @@ describe("ModelInvocationAdmissionService", () => {
       actualCostMicros: 18,
     });
     expect(fixture.invocations.settleCalls[0]?.actualCostMicros).not.toBe(0);
+  });
+
+  it("charges one-hour cache writes twice the input price and the rest at the listed write price", async () => {
+    const sonnet = { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 };
+    const settled = async (cacheWriteOneHourTokens?: number) => {
+      const fixture = serviceFixture({ ...DESCRIPTOR, pricing: sonnet });
+      const permit = freshPermit(await fixture.service.begin(input({ pricing: sonnet })));
+      await permit.markStarted();
+      await permit.settle({
+        inputTokens: 100_000,
+        outputTokens: 100,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 100_000,
+        ...(cacheWriteOneHourTokens === undefined ? {} : { cacheWriteOneHourTokens }),
+      });
+      return fixture.invocations.settleCalls[0]?.actualCostMicros;
+    };
+
+    expect(await settled(100_000)).toBe(401_000);
+    expect(await settled(40_000)).toBe(311_000);
+    expect(await settled()).toBe(251_000);
+    await expect(settled(100_001)).rejects.toMatchObject({
+      code: PORT_ERROR_CODES.INVALID_OPERATION,
+    });
   });
 
   it("releases a pre-start reservation through the durable identity port", async () => {
