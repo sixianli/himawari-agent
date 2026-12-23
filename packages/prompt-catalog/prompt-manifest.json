@@ -190,7 +190,7 @@
     }
   },
   "chat.identity": {
-    "sha256": "08ee275348842bb705e7eadf26da5c1fa5629364fdb738fa5515f99a3cede90c",
+    "sha256": "fa796b28398b0dedc4d94a0139325dc0243956f023639aae3d182cc109fcf197",
     "changedIn": "ADR 0369",
     "reason": "小事不再每件开子线程，按每件活的大小判断：几步能做完的自己同时做，互不相干又要查很多步的才分开"
   },
