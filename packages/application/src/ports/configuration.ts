@@ -435,6 +435,7 @@ export interface OwnerIntentCheckConfiguration {
 
 export interface UserComputersConfiguration {
   readonly socketPath: string;
+  readonly projectModelSocketPath?: string;
 }
 
 export interface BrowserConfiguration {

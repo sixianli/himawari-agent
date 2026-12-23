@@ -23,6 +23,7 @@ import { chromium } from "@playwright/test";
 import { afterAll, beforeAll, expect } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.js";
 import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.js";
+import { OwnerIntentGate } from "../../apps/agent-service/src/owner-intent-gate.js";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
 import { BrowserFileError } from "../../apps/agent-service/src/production-browser-files.js";
 import {
@@ -38,8 +39,8 @@ import {
 } from "../../apps/agent-service/src/production-browser-tools.js";
 import {
   browserHandOverRow,
+  browserStepRow,
   productionToolActionRegistry,
-  publicBrowserRow,
 } from "../../apps/agent-service/src/production-tool-actions.js";
 import { openNetworkEgress } from "../../packages/runtime-sandbox/src/network-egress.ts";
 import {
@@ -286,8 +287,32 @@ export function installBrowserToolHarness(): void {
       authority: () => SERVICE_AUTHORITY.lease,
       clock,
     });
+    const ownerIntent = new OwnerIntentGate({
+      configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
+      settings: {
+        enabled: true,
+        minConfidence: 900,
+        timeoutMs: 10_000,
+        model: "browser-harness",
+        secretRef: "browser-harness",
+      },
+      check: {
+        check: async () => ({
+          verdict: "not_explicit",
+          confidence: 1000,
+          quote: null,
+          outsideEffect: { verdict: "none", confidence: 1000 },
+        }),
+      },
+      ownerWords: async () => ["用浏览器看看这个网页"],
+      state: repository,
+      audit: repository.auditLedger(),
+      authority: () => SERVICE_AUTHORITY.lease,
+      clock,
+    });
     ownerScope = new OwnerScopeAuthorization({
       externalContent,
+      ownerIntent,
       allowances,
       configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
       store,
@@ -374,10 +399,11 @@ export async function use(
 ) {
   if (!row) throw new Error("browser row missing");
   return browserTools.run(invocation, {
-    authorizeSites: async (sites, display, publicStep) => {
+    sendOut: async () => ({ approved: false }),
+    authorizeSites: async (sites, display, step) => {
       const decision = await ownerScope.authorize(
         invocation,
-        publicStep ? publicBrowserRow(row) : row,
+        browserStepRow(row, step),
         async (key, value) => {
           if (!frozen.has(key)) frozen.set(key, value);
           return frozen.get(key);
@@ -386,7 +412,7 @@ export async function use(
         {
           targets: sites.map((ref) => ({ type: BROWSER_SITE_TARGET, ref })),
           display,
-          ...(publicStep ? { intentParameters: publicStep.parameters } : {}),
+          ...(step ? { intentParameters: step.parameters } : {}),
         },
       );
       if (decision.decision !== "ALLOW") throw new Stopped(JSON.stringify(decision).slice(0, 300));

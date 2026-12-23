@@ -2,15 +2,27 @@ import type {
   AuditLedgerPort,
   AuthorityFence,
   ClockPort,
+  OwnerIntentCheckConfiguration,
   PayloadProtectorPort,
   PayloadStorePort,
   ProductConfiguration,
   RunExecutionSource,
+  RunExecutionSourcePort,
   ThreadRepositoryPort,
 } from "@himawari-agent/application";
 import { isModelVisible } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
-import { type HostProviderSecretSource, OwnerIntentDecision } from "@himawari-agent/platform-node";
+import {
+  type DecisionGatewayOptions,
+  type HostProviderSecretSource,
+  OutboundContentDecision,
+  OwnerIntentDecision,
+} from "@himawari-agent/platform-node";
+import {
+  OutboundContentGate,
+  type OutboundContentGateOptions,
+  type OutboundContext,
+} from "./outbound-content-gate.js";
 import { OwnerIntentGate } from "./owner-intent-gate.js";
 import { looksLikeCredential } from "./production-memory-classification.js";
 import { resolveConfiguredSecretRequirement } from "./production-model-composition.js";
@@ -60,25 +72,56 @@ function withinBytes(text: string, limit: number): string {
   return kept;
 }
 
-export async function collectOwnerWords(
-  dependencies: OwnerWordsDependencies,
+type StartingMessage = Awaited<
+  ReturnType<OwnerWordsDependencies["threads"]["readCommittedMessagesByIds"]>
+>[number];
+
+async function startingMessage(
+  { ownerId, agentId, threads }: OwnerWordsDependencies,
   source: RunExecutionSource,
-): Promise<readonly string[]> {
-  const { ownerId, agentId, threads, readText } = dependencies;
-  if (source.sourceType !== "user_message" || !source.threadId) return [];
+): Promise<StartingMessage | undefined> {
+  if (source.sourceType !== "user_message" || !source.threadId) return undefined;
   const [current] = await threads.readCommittedMessagesByIds({
     ownerId,
     agentId,
     threadId: source.threadId,
     messageIds: [source.sourceId as never],
   });
-  if (
-    !current ||
-    current.role !== "owner" ||
-    current.internal === true ||
-    current.contentRef !== source.payloadRef
-  )
-    return [];
+  return current?.role === "owner" && current.contentRef === source.payloadRef
+    ? current
+    : undefined;
+}
+
+export async function collectOwnerWords(
+  dependencies: OwnerWordsDependencies,
+  source: RunExecutionSource,
+): Promise<readonly string[]> {
+  const current = await startingMessage(dependencies, source);
+  return current && current.internal !== true ? ownerWordsUpTo(dependencies, source, current) : [];
+}
+
+export async function readOutboundContext(
+  dependencies: OwnerWordsDependencies,
+  source: RunExecutionSource,
+): Promise<OutboundContext> {
+  const current = await startingMessage(dependencies, source);
+  const assigned = current ? current.internal === true : source.sourceType === "schedule";
+  const task = assigned
+    ? (await dependencies.readText(source.payloadRef).catch(() => undefined))?.trim()
+    : undefined;
+  return {
+    ownerWords: current ? await ownerWordsUpTo(dependencies, source, current) : [],
+    task: task ? withinBytes(task.slice(0, MAXIMUM_WORDS_CHARACTERS), MAXIMUM_WORDS_BYTES) : null,
+  };
+}
+
+async function ownerWordsUpTo(
+  dependencies: OwnerWordsDependencies,
+  source: RunExecutionSource,
+  current: StartingMessage,
+): Promise<readonly string[]> {
+  const { ownerId, agentId, threads, readText } = dependencies;
+  const { threadId } = current;
   const foldedIds = (
     (await threads.readFoldedOwnerMessages?.({ ownerId, agentId, runId: source.runId })) ?? []
   ).map(({ messageId }) => messageId);
@@ -88,14 +131,14 @@ export async function collectOwnerWords(
       : await threads.readCommittedMessagesByIds({
           ownerId,
           agentId,
-          threadId: source.threadId,
+          threadId,
           messageIds: foldedIds,
         });
   const lastSequence = Math.max(current.sequence, ...folded.map(({ sequence }) => sequence));
   const window = await threads.listMessages(
     ownerId,
     agentId,
-    source.threadId,
+    threadId,
     Math.max(0, lastSequence - WINDOW_MESSAGES - folded.length),
     WINDOW_MESSAGES + folded.length + 1,
   );
@@ -122,9 +165,35 @@ export async function collectOwnerWords(
   return words;
 }
 
-export function productionOwnerIntentGate(
-  options: ProductionOwnerIntentOptions,
-): OwnerIntentGate | undefined {
+function ownerWordsDependencies(
+  options: Pick<
+    ProductionOwnerIntentOptions,
+    "configuration" | "threads" | "payloads" | "protector"
+  >,
+): OwnerWordsDependencies {
+  const { ownerId, agentId } = options.configuration;
+  return {
+    ownerId,
+    agentId,
+    threads: options.threads,
+    readText: async (ref) => {
+      const payload = await options.payloads.get(ref);
+      if (!payload || payload.contentType !== "text/plain") return undefined;
+      return new TextDecoder("utf-8", { fatal: true }).decode(
+        await options.protector.unprotect({ ownerId, agentId, payload }),
+      );
+    },
+  };
+}
+
+function configuredDecision(
+  options: Pick<
+    ProductionOwnerIntentOptions,
+    "configuration" | "secretSource" | "fetch" | "baseUrl"
+  >,
+):
+  | { readonly settings: OwnerIntentCheckConfiguration; readonly decision: DecisionGatewayOptions }
+  | undefined {
   const { configuration } = options;
   const settings = configuration.runPolicy?.ownerIntentCheck;
   if (!settings?.enabled) return undefined;
@@ -134,27 +203,9 @@ export function productionOwnerIntentGate(
     throw new TypeError("OWNER_INTENT_UNSAFE_SECRET_SOURCE");
   const baseUrl = options.baseUrl ?? settings.baseUrl;
   let apiKey: Promise<string> | undefined;
-  const { ownerId, agentId } = configuration;
-  const ownerWords = (source: RunExecutionSource) =>
-    collectOwnerWords(
-      {
-        ownerId,
-        agentId,
-        threads: options.threads,
-        readText: async (ref) => {
-          const payload = await options.payloads.get(ref);
-          if (!payload || payload.contentType !== "text/plain") return undefined;
-          return new TextDecoder("utf-8", { fatal: true }).decode(
-            await options.protector.unprotect({ ownerId, agentId, payload }),
-          );
-        },
-      },
-      source,
-    );
-  return new OwnerIntentGate({
-    configuration,
+  return {
     settings,
-    check: new OwnerIntentDecision({
+    decision: {
       model: settings.model,
       apiKey: () => {
         apiKey ??= options.secretSource.resolve(secret.secretRef, secret.secretVersion).then(
@@ -171,8 +222,48 @@ export function productionOwnerIntentGate(
       },
       ...(options.fetch ? { fetch: options.fetch } : {}),
       ...(baseUrl ? { baseUrl } : {}),
-    }),
-    ownerWords,
+    },
+  };
+}
+
+export function productionOutboundContentGate(
+  options: Omit<ProductionOwnerIntentOptions, "state" | "audit" | "authority" | "clock"> & {
+    readonly source: RunExecutionSourcePort;
+    readonly readLocale: OutboundContentGateOptions["readLocale"];
+  },
+): OutboundContentGate {
+  const judge = configuredDecision(options);
+  const words = ownerWordsDependencies(options);
+  return new OutboundContentGate({
+    ...(judge
+      ? {
+          judge: {
+            check: new OutboundContentDecision(judge.decision),
+            minConfidence: judge.settings.minConfidence,
+            timeoutMs: judge.settings.timeoutMs,
+          },
+        }
+      : {}),
+    context: async (runId) => {
+      const source = await options.source.read(runId);
+      return source ? readOutboundContext(words, source) : { ownerWords: [], task: null };
+    },
+    readLocale: options.readLocale,
+  });
+}
+
+export function productionOwnerIntentGate(
+  options: ProductionOwnerIntentOptions,
+): OwnerIntentGate | undefined {
+  const { configuration } = options;
+  const judge = configuredDecision(options);
+  if (!judge) return undefined;
+  const words = ownerWordsDependencies(options);
+  return new OwnerIntentGate({
+    configuration,
+    settings: judge.settings,
+    check: new OwnerIntentDecision(judge.decision),
+    ownerWords: (source) => collectOwnerWords(words, source),
     state: options.state,
     audit: options.audit,
     authority: options.authority,

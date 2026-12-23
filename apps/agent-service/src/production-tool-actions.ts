@@ -20,6 +20,7 @@ import {
   CONVERSATION_OPEN_CAPABILITY_REF,
   CONVERSATION_SEARCH_CAPABILITY_REF,
 } from "./production-conversation-tools.js";
+import { FILE_APPLY_CAPABILITY_REF } from "./production-file-changes.js";
 import { MAIL_READ_CAPABILITY_REF } from "./production-mail-read.js";
 import { MAIL_SEND_CAPABILITY_REF } from "./production-mail-send.js";
 import { MANAGED_TASK_ACTIONS } from "./production-managed-tasks.js";
@@ -41,7 +42,6 @@ import {
   DEVICE_ACTION_CAPABILITY_REF,
   PERCEPTION_READ_CAPABILITY_REF,
 } from "./production-perception-tools.js";
-import { FILE_APPLY_CAPABILITY_REF } from "./production-file-changes.js";
 import { RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF } from "./production-proposals.js";
 import {
   REMINDER_CANCEL_CAPABILITY_REF,
@@ -61,6 +61,7 @@ import { THREAD_TASK_CAPABILITY_PREFIX } from "./production-thread-tasks.js";
 import { VAULT_LIST_CAPABILITY_REF } from "./production-vault-tools.js";
 
 export const BUILT_IN_CAPABILITY_VERSION = "1.0.0";
+export const WEB_SEND_CAPABILITY_REF = "web.send";
 
 const ALL_CLASSIFICATIONS: readonly DataClassification[] = Object.freeze([...DATA_CLASSIFICATIONS]);
 
@@ -223,6 +224,23 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     executor: "coding_workflow",
     deduplication: "coding_intent",
     detail: detail({ zh: "打开网页", en: "Open web page", ja: "ウェブページを開く" }, "url"),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "web_send",
+    family: "web",
+    capabilityRef: WEB_SEND_CAPABILITY_REF,
+    operation: "send",
+    sideEffect: "none",
+    undo: "not_listed",
+    targetType: "web",
+    resultOrigin: "external",
+    standingRuleChange: false,
+    detail: detail({
+      zh: "把内容发给网站",
+      en: "Send content to a website",
+      ja: "サイトに内容を送る",
+    }),
   },
   {
     ...GOVERNED_DEFAULTS,
@@ -967,9 +985,13 @@ export function browserHandOverRow(row: ToolActionRow): ToolActionRow {
   };
 }
 
+export function ownerBrowserStepRow(row: ToolActionRow): ToolActionRow {
+  return { ...row, outsideEffect: "judged" };
+}
+
 export function publicBrowserRow(row: ToolActionRow): ToolActionRow {
   return {
-    ...row,
+    ...ownerBrowserStepRow(row),
     reversible: true,
     sideEffect: "none",
     undo: "not_listed",
@@ -979,6 +1001,15 @@ export function publicBrowserRow(row: ToolActionRow): ToolActionRow {
       ja: "公開ブラウザでページを操作する",
     }),
   };
+}
+
+export function browserStepRow(
+  row: ToolActionRow,
+  step: { readonly isPublic: boolean; readonly givesFile: boolean } | undefined,
+): ToolActionRow {
+  if (!step) return row;
+  const judged = step.isPublic ? publicBrowserRow(row) : ownerBrowserStepRow(row);
+  return step.givesFile ? { ...judged, outsideEffect: "certain" } : judged;
 }
 
 export function productionToolActionRegistry(

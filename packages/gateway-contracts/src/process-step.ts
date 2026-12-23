@@ -79,6 +79,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
       text: { "zh-CN": "打开 {}", en: "Opening {}", ja: "{} を開く" },
     },
   ),
+  web_send: entry("world", {
+    "zh-CN": "把内容发给网站",
+    en: "Sending content to a website",
+    ja: "サイトに内容を送る",
+  }),
   browser: {
     ...entry(
       "world",

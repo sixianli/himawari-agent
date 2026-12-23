@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   ApplicationPortError,
   type ApprovalDisplayInput,
+  type OutgoingContent,
   type OwnerTimeZoneReader,
   PORT_ERROR_CODES,
   type ProductConfiguration,
@@ -143,13 +144,16 @@ interface LastPage {
   readonly text: string;
 }
 
-function publicStepOf(
+function browserStepOf(
+  isPublic: boolean,
   args: RuntimeToolInvocation["arguments"],
   last: LastPage | undefined,
   element: string | undefined,
   upload: BrowserUpload | undefined,
-): PublicBrowserStep {
+): BrowserStep {
   return {
+    isPublic,
+    givesFile: upload !== undefined,
     parameters: {
       ...args,
       ...(last ? { page: { url: last.page.url, title: last.page.title } } : {}),
@@ -157,6 +161,28 @@ function publicStepOf(
       ...(upload ? { upload: { name: upload.name, bytes: upload.bytes.byteLength } } : {}),
     },
   };
+}
+
+function outgoingOf(
+  action: ModelAction,
+  args: RuntimeToolInvocation["arguments"],
+  sites: readonly string[],
+): OutgoingContent | undefined {
+  const url = args["url"];
+  if (action === "open" && typeof url === "string")
+    return { kind: "web_address", to: new URL(url).hostname, content: url };
+  const written =
+    action === "type" ? args["text"] : action === "press" ? characterOf(args["key"]) : undefined;
+  const to = sites[0];
+  return typeof written === "string" && written.trim().length > 0 && to !== undefined
+    ? { kind: "typed_text", to, content: written }
+    : undefined;
+}
+
+function characterOf(key: unknown): string | undefined {
+  if (typeof key !== "string") return undefined;
+  const pressed = key.split("+").findLast((part) => part.length > 0) ?? key;
+  return Array.from(pressed).length === 1 ? pressed : undefined;
 }
 
 export type BrowserLocale = "zh-CN" | "en" | "ja";
@@ -194,15 +220,18 @@ export function browserHandOverOutcome(
   return undefined;
 }
 
-export interface PublicBrowserStep {
+export interface BrowserStep {
+  readonly isPublic: boolean;
+  readonly givesFile: boolean;
   readonly parameters: Readonly<Record<string, unknown>>;
 }
 
 export interface BrowserToolHooks {
+  readonly sendOut: (outgoing: OutgoingContent) => Promise<{ readonly approved: boolean }>;
   readonly authorizeSites: (
     sites: readonly string[],
     display: () => Promise<ApprovalDisplayInput>,
-    publicStep?: PublicBrowserStep,
+    step?: BrowserStep,
   ) => Promise<void>;
   readonly handOver: (
     handOver: {
@@ -283,6 +312,7 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
   return [
     {
       name: "browser",
+      showsWebPages: true,
       capabilityRef: BROWSER_CAPABILITY_REF,
       capabilityHandleRef: null,
       description: TOOL_BROWSER.text,
@@ -761,16 +791,13 @@ export class ProductionBrowserTools {
     const upload = file === undefined ? undefined : await this.#readUpload(file, hooks);
     const linkOnly = isPublic && action === "click" && !upload;
     const element = this.#elementOf(siteKey, args["ref"]);
-    const publicStep =
-      isPublic && !VAULT_ACTIONS.includes(action)
-        ? publicStepOf(args, this.#lastPages.get(siteKey), element, upload)
-        : undefined;
-    if (sites.length > 0 && !readOnly && !linkOnly)
-      await hooks.authorizeSites(
-        sites,
-        this.#display(action, sites, onMac, element, upload),
-        publicStep,
-      );
+    const step = VAULT_ACTIONS.includes(action)
+      ? undefined
+      : browserStepOf(isPublic, args, this.#lastPages.get(siteKey), element, upload);
+    const outgoing = isPublic ? outgoingOf(action, args, sites) : undefined;
+    const sentOut = outgoing ? await hooks.sendOut(outgoing) : undefined;
+    if (sites.length > 0 && !readOnly && !linkOnly && !sentOut?.approved)
+      await hooks.authorizeSites(sites, this.#display(action, sites, onMac, element, upload), step);
     if (VAULT_ACTIONS.includes(action)) {
       if (sites.length === 0)
         throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
@@ -808,7 +835,7 @@ export class ProductionBrowserTools {
     } catch (error) {
       if (!linkOnly || !(error instanceof BrowserToolError) || error.code !== CLICK_NEEDS_APPROVAL)
         throw error;
-      await hooks.authorizeSites(sites, this.#display(action, sites, false, element), publicStep);
+      await hooks.authorizeSites(sites, this.#display(action, sites, false, element), step);
       response = await this.#exec(
         {
           ...request,

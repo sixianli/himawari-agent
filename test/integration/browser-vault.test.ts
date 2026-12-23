@@ -148,6 +148,7 @@ function call(args: Record<string, unknown>): RuntimeToolInvocation {
 }
 
 const hooks = {
+  sendOut: async () => ({ approved: false }),
   authorizeSites: async () => undefined,
   handOver: async (): Promise<never> => {
     throw new Error("BROWSER_HAND_OVER_NOT_EXPECTED");

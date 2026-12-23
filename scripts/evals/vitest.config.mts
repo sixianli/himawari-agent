@@ -6,8 +6,11 @@ export default defineConfig({
     include: [
       "scripts/evals/owner-rule-live.eval.ts",
       "scripts/evals/owner-intent-live.eval.ts",
+      "scripts/evals/browser-step-live.eval.ts",
+      "scripts/evals/outbound-content-live.eval.ts",
       "scripts/evals/memory-time-scope-live.eval.ts",
       "scripts/evals/proactive-live.eval.ts",
+      "scripts/evals/proactive-prepare-live.eval.ts",
       "scripts/evals/memory-write-live.eval.ts",
       "scripts/evals/tool-use-live.eval.ts",
       "scripts/evals/task-tree-live.eval.ts",
