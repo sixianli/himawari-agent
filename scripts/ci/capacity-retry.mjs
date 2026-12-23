@@ -39,48 +39,87 @@ async function tookTheTurn({ repo, runId, api, turnJob }) {
   return jobs.some(({ name, conclusion }) => name === turnJob && conclusion !== "skipped");
 }
 
-async function unsuccessfulJobs({ repo, runId, api }) {
-  const jobs = await jobsOf({ repo, runId, api });
-  const detailed = [];
-  for (const job of jobs.filter(({ conclusion }) => conclusion)) {
-    if (["success", "skipped"].includes(job.conclusion)) continue;
-    const annotations =
-      job.conclusion === "cancelled"
-        ? await api("GET", `repos/${repo}/check-runs/${job.id}/annotations`)
-        : [];
-    detailed.push({
-      id: job.id,
-      name: job.name,
+const notSuccessful = (jobs) =>
+  jobs.filter(({ conclusion }) => conclusion && !["success", "skipped"].includes(conclusion));
+
+async function lostItsMachine({ repo, job, api }) {
+  if (job.conclusion !== "cancelled") return false;
+  const annotations = await api("GET", `repos/${repo}/check-runs/${job.id}/annotations`);
+  return isCapacityCancel([
+    {
       conclusion: job.conclusion,
-      annotations: (Array.isArray(annotations) ? annotations : []).map((annotation) => ({
-        message: annotation.message ?? "",
-      })),
-    });
-  }
-  return detailed;
+      annotations: annotations.map(({ message }) => ({ message: message ?? "" })),
+    },
+  ]);
 }
 
 export async function jobsWithoutMachine({ repo, runId, api = ghApi }) {
-  const jobs = await unsuccessfulJobs({ repo, runId, api });
-  return jobs.filter((job) => isCapacityCancel([job]));
+  const lost = [];
+  for (const job of notSuccessful(await jobsOf({ repo, runId, api })))
+    if (await lostItsMachine({ repo, job, api })) lost.push(job);
+  return lost;
 }
 
-async function supersededBy({ repo, workflow, run, api }) {
+async function onlyMachinesWereMissing({ repo, runId, api }) {
+  const jobs = notSuccessful(await jobsOf({ repo, runId, api }));
+  if (jobs.length === 0 || jobs.some(({ conclusion }) => conclusion !== "cancelled")) return false;
+  for (const job of jobs) if (!(await lostItsMachine({ repo, job, api }))) return false;
+  return true;
+}
+
+export function readOnce({ repo, api = ghApi }) {
+  const runs = new Map();
+  let pulls;
+  const listPulls = async () => {
+    const open = new Map();
+    for (let page = 1; ; page += 1) {
+      const listed = await api("GET", `repos/${repo}/pulls?state=open&per_page=100&page=${page}`);
+      for (const pull of listed) open.set(pull.number, pull);
+      if (listed.length < 100) return open;
+    }
+  };
+  return {
+    async runsOf(workflow) {
+      if (!runs.has(workflow)) {
+        const { workflow_runs: listed = [] } = await api(
+          "GET",
+          `repos/${repo}/actions/workflows/${workflow}/runs?per_page=100`,
+        );
+        runs.set(workflow, listed);
+      }
+      return runs.get(workflow);
+    },
+    openPulls() {
+      pulls ??= listPulls();
+      return pulls;
+    },
+  };
+}
+
+async function laterRuns({ workflow, run, seen }) {
+  return (await seen.runsOf(workflow)).filter(
+    (other) => other.head_branch === run.head_branch && other.run_number > run.run_number,
+  );
+}
+
+async function supersededBy({ repo, workflow, run, api, seen }) {
+  const later = await laterRuns({ workflow, run, seen });
   const turnJob = TURN_JOBS[workflow];
-  const sameEvent = turnJob ? "" : `event=${run.event}&`;
-  const { workflow_runs: siblings = [] } = await api(
-    "GET",
-    `repos/${repo}/actions/workflows/${workflow}/runs?${sameEvent}branch=${encodeURIComponent(run.head_branch)}&per_page=30`,
-  );
-  const later = siblings.filter(
-    (other) =>
-      other.run_number > run.run_number && (turnJob || isNightly(other) === isNightly(run)),
-  );
-  for (const other of later) {
-    if (!turnJob) return other;
+  if (!turnJob)
+    return later.find((other) => other.event === run.event && isNightly(other) === isNightly(run));
+  for (const other of later)
     if (await tookTheTurn({ repo, runId: other.id, api, turnJob })) return other;
-  }
-  return null;
+  return undefined;
+}
+
+async function pullRequestMovedOn({ run, seen }) {
+  if (run.event !== "pull_request") return null;
+  const number = run.pull_requests?.[0]?.number;
+  if (!number) return "no-pull-request";
+  const live = (await seen.openPulls()).get(number);
+  if (!live) return "pull-request-closed";
+  if (live.draft) return "pull-request-draft";
+  return live.head.sha === run.head_sha ? null : "not-the-current-head";
 }
 
 async function branchMoved({ repo, run, api }) {
@@ -93,27 +132,26 @@ async function branchMoved({ repo, run, api }) {
   return now?.object.sha !== run.head_sha;
 }
 
-export async function decide({ repo, workflow, run, api = ghApi }) {
+export async function decide({ repo, workflow, run, api = ghApi, seen = readOnce({ repo, api }) }) {
+  const none = (why) => ({ action: "none", why });
   if (run.status !== "completed" || !RETRYABLE_CONCLUSIONS.has(run.conclusion))
-    return { action: "none", why: `run=${run.status}/${run.conclusion}` };
-  if (run.run_attempt >= MAX_ATTEMPTS) return { action: "none", why: "attempts-exhausted" };
-  if (!isCapacityCancel(await unsuccessfulJobs({ repo, runId: run.id, api })))
-    return { action: "none", why: "not-a-capacity-cancel" };
-  if (
-    workflow === MAC_RELEASE_WORKFLOW &&
-    !(await tookTheTurn({ repo, runId: run.id, api, turnJob: TURN_JOBS[workflow] }))
-  )
-    return { action: "none", why: "not-the-turn-job" };
-  const newer = await supersededBy({ repo, workflow, run, api });
-  if (newer) return { action: "none", why: `superseded-by=${newer.id}` };
-  if (run.event === "pull_request") {
-    const number = run.pull_requests?.[0]?.number;
-    if (!number) return { action: "none", why: "no-pull-request" };
-    const live = await api("GET", `repos/${repo}/pulls/${number}`);
-    if (live.state !== "open") return { action: "none", why: "pull-request-closed" };
-    if (live.draft) return { action: "none", why: "pull-request-draft" };
-    if (live.head?.sha !== run.head_sha) return { action: "none", why: "not-the-current-head" };
-  } else if (await branchMoved({ repo, run, api })) return { action: "none", why: "branch-moved" };
+    return none(`run=${run.status}/${run.conclusion}`);
+  if (run.run_attempt >= MAX_ATTEMPTS) return none("attempts-exhausted");
+  const turnJob = TURN_JOBS[workflow];
+  const newer = turnJob ? undefined : await supersededBy({ repo, workflow, run, api, seen });
+  if (newer) return none(`superseded-by=${newer.id}`);
+  const moved = await pullRequestMovedOn({ run, seen });
+  if (moved) return none(moved);
+  if (!(await onlyMachinesWereMissing({ repo, runId: run.id, api })))
+    return none("not-a-capacity-cancel");
+  if (turnJob) {
+    if (!(await tookTheTurn({ repo, runId: run.id, api, turnJob })))
+      return none("not-the-turn-job");
+    const next = await supersededBy({ repo, workflow, run, api, seen });
+    if (next) return none(`superseded-by=${next.id}`);
+  }
+  if (run.event !== "pull_request" && (await branchMoved({ repo, run, api })))
+    return none("branch-moved");
   return { action: "rerun", run: run.id, attempt: run.run_attempt };
 }
 
@@ -127,16 +165,13 @@ export async function applyDecision({ repo, run, decision, api = ghApi }) {
 
 export async function scan({ repo, now = Date.now(), api = ghApi } = {}) {
   const lines = [];
+  const seen = readOnce({ repo, api });
   for (const workflow of WATCHED_WORKFLOWS) {
-    const { workflow_runs: runs = [] } = await api(
-      "GET",
-      `repos/${repo}/actions/workflows/${workflow}/runs?status=completed&per_page=50`,
-    );
-    for (const run of runs) {
+    for (const run of await seen.runsOf(workflow)) {
       if (!RETRYABLE_CONCLUSIONS.has(run.conclusion)) continue;
       if (now - Date.parse(run.created_at) > LOOK_BACK_MS) continue;
       try {
-        const decision = await decide({ repo, workflow, run, api });
+        const decision = await decide({ repo, workflow, run, api, seen });
         if (decision.action !== "none" || decision.why !== "not-a-capacity-cancel")
           lines.push(await applyDecision({ repo, run, decision, api }));
       } catch (error) {
@@ -150,6 +185,20 @@ export async function scan({ repo, now = Date.now(), api = ghApi } = {}) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const lines = await scan({ repo: process.env.GITHUB_REPOSITORY });
-  process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}CAPACITY_RETRY_SCANNED\n`);
+  let requests = 0;
+  try {
+    const lines = await scan({
+      repo: process.env.GITHUB_REPOSITORY,
+      api: (method, endpoint) => {
+        requests += 1;
+        return ghApi(method, endpoint);
+      },
+    });
+    process.stdout.write([...lines, "CAPACITY_RETRY_SCANNED", ""].join("\n"));
+  } finally {
+    const { used, limit, reset } = ghApi("GET", "rate_limit").resources.core;
+    process.stdout.write(
+      `GITHUB_REQUESTS this-scan=${requests} hour=${used}/${limit} resets=${new Date(reset * 1000).toISOString()}\n`,
+    );
+  }
 }
