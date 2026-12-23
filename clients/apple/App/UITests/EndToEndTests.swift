@@ -1038,18 +1038,18 @@ final class EndToEndTests: XCTestCase {
     }
 
     private func heightFarthestFromButtons() -> CGFloat {
-        let screen = app.frame
-        guard screen.height > 0, let root = try? app.snapshot() else { return 0.3 }
+        guard let screen = try? app.snapshot(), screen.area.height > 0 else { return 0.3 }
         var buttons: [CGRect] = []
-        var pending: [XCUIElementSnapshot] = [root]
+        var bottom = screen.area.maxY
+        var pending: [XCUIElementSnapshot] = [screen]
         while let element = pending.popLast() {
-            if element.elementType == .button { buttons.append(element.frame) }
+            if element.elementType == .button { buttons.append(element.area) }
+            if element.elementType == .keyboard || element.identifier == "chat.input" { bottom = min(bottom, element.area.minY) }
             pending.append(contentsOf: element.children)
         }
-        let bottom = min(app.composer.frame.minY, app.keyboards.firstMatch.frame.minY)
-        let heights = stride(from: screen.height * 0.2, to: bottom, by: 12)
+        let heights = stride(from: screen.area.height * 0.2, to: bottom, by: 12)
         let clearest = heights.max { room(around: $0, buttons, bottom) < room(around: $1, buttons, bottom) }
-        return (clearest ?? screen.height * 0.3) / screen.height
+        return (clearest ?? screen.area.height * 0.3) / screen.area.height
     }
 
     private func room(around height: CGFloat, _ buttons: [CGRect], _ bottom: CGFloat) -> CGFloat {
