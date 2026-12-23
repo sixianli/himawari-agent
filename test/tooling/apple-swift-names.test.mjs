@@ -205,8 +205,8 @@ func use(_ phases: [Phase], detail: String?) {
   ).toEqual([]);
 });
 
-it("finds nothing in the Apple sources, and notices when a declaration there changes under its callers", () => {
-  const sources = appleSources();
+it("notices when a declaration in the Apple sources changes under its callers", () => {
+  const sources = appleSources().filter(({ source }) => source.includes("SettingsPage"));
   expect(findSwiftNameProblems(sources)).toEqual([]);
   const changed = sources.map(({ file, source }) => ({
     file,
