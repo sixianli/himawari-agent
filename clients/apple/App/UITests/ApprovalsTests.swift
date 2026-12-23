@@ -61,8 +61,8 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["browser.live.watching"].firstMatch.label.contains(SourceText.zh("HimawariChat", "browser.live.waiting")), "the page does not say Himawari is waiting for the owner")
         attachScreenshot("the page above the card Himawari waits on", app: app)
         let cards = app.buttons.matching(identifier: "handOver.takeOver")
-        XCTAssertEqual(cards.count, 1, "the covered chat can still be reached, or the card Himawari is waiting on is not under the page")
-        XCTAssertTrue(cards.firstMatch.isHittable, "the card Himawari is waiting on is not under the page")
+        XCTAssertTrue(cards.allElementsBoundByIndex.contains { $0.isHittable }, "the card Himawari is waiting on is not under the page")
+        XCTAssertTrue(app.buttons.matching(identifier: "handOver.signIn").allElementsBoundByIndex.contains { $0.isHittable }, "the page took away typing the login")
         let input = app.descendants(matching: .any)["chat.input"].firstMatch
         input.tap()
         input.typeText("13:00")

@@ -818,14 +818,14 @@ final class EndToEndTests: XCTestCase {
         ).firstMatch
         guard passwords.waitForExistence(timeout: 10) else { return XCTFail("the Himawari page has no passwords row") }
         passwords.tap()
-        let site = app.texts(containing: answers.signedInHost).firstMatch
-        guard app.waitFor(20, { reveal(site) }) else {
+        let signOut = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "vault.browserSite.signOut", answers.signedInHost)).firstMatch
+        guard app.waitFor(20, { reveal(signOut) }) else {
             return XCTFail("the passwords page does not list the site the owner signed into in the cloud browser")
         }
         XCTAssertTrue(app.texts(containing: AppStrings.manage("browserSitesTitle")).firstMatch.exists, "the signed-in site is not under the browser sites heading")
         attachScreenshot("passwords page listing a site signed in to in the cloud browser", app: app)
-        app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "vault.browserSite.signOut", answers.signedInHost)).firstMatch.tap()
-        XCTAssertTrue(app.waitFor(30) { !app.texts(containing: answers.signedInHost).firstMatch.exists }, "signing out did not take the site off the passwords page")
+        signOut.tap()
+        XCTAssertTrue(app.waitFor(30) { !signOut.exists }, "signing out did not take the site off the passwords page")
     }
 
     private func agreeToSites(until target: XCUIElement) -> Bool {
@@ -1047,13 +1047,18 @@ final class EndToEndTests: XCTestCase {
 
     private func reveal(_ element: XCUIElement) -> Bool {
         if element.exists, element.isHittable { return true }
+        let openPage = app.buttons.matching(identifier: "browser.live.close").firstMatch
+        if openPage.exists {
+            openPage.tap()
+            return false
+        }
         if element.exists { app.swipeUp(velocity: .slow) }
         return false
     }
 
     private func dismissKeyboard() {
         if app.keyboards.firstMatch.exists {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: heightFarthestFromButtons())).tap()
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.995, dy: heightFarthestFromButtons())).tap()
         }
         if !app.waitFor(3, { !app.keyboards.firstMatch.exists }) {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))

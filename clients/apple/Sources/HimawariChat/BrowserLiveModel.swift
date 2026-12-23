@@ -238,9 +238,14 @@ public final class BrowserLiveModel {
         }
     }
 
-    public func takeOver() async {
+    public func takeOver(spot: String? = nil) async {
         notice = nil
-        try? await channel?.send(.control(.takeover))
+        guard phase == .live, let channel else {
+            self.spot = spot
+            wantsTakeOver = true
+            return
+        }
+        try? await channel.send(spot.map { .takeOver(spot: $0) } ?? .control(.takeover))
     }
 
     private func drive() async -> BrowserLiveChannel? {

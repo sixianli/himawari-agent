@@ -14,6 +14,7 @@ import { pathToFileURL } from "node:url";
 
 const IMAGE = /\.(?:png|jpe?g|heic)$/iu;
 const ORDER_AND_ID = /_\d+_[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}(?=\.\w+$)/iu;
+const BACKEND_LOG = "backend.log";
 const UNSAFE = /[^\p{L}\p{N} ._-]+/gu;
 
 export function resultBundles(directory) {
@@ -24,6 +25,25 @@ export function resultBundles(directory) {
       return entry.name.endsWith(".xcresult") ? [found] : resultBundles(found);
     })
     .sort();
+}
+
+export function backendLogs(directory) {
+  return readdirSync(directory, { withFileTypes: true })
+    .flatMap((entry) => {
+      const found = path.join(directory, entry.name);
+      if (!entry.isDirectory()) return entry.name === BACKEND_LOG ? [found] : [];
+      return entry.name.endsWith(".xcresult") ? [] : backendLogs(found);
+    })
+    .sort();
+}
+
+export function keepBackendLogs({ suite, out }) {
+  return (existsSync(suite) ? backendLogs(suite) : []).map((log) => {
+    const kept = path.relative(suite, log);
+    mkdirSync(path.dirname(path.join(out, kept)), { recursive: true });
+    copyFileSync(log, path.join(out, kept));
+    return kept;
+  });
 }
 
 export function screenshotsIn(manifest) {
@@ -83,6 +103,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     process.exit(64);
   }
   const { kept, unreadable } = exportScreenshots({ suite, out });
+  for (const each of keepBackendLogs({ suite, out }))
+    process.stdout.write(`SUITE_BACKEND_LOG ${each}\n`);
   for (const each of kept) process.stdout.write(`SUITE_SCREENSHOT ${each}\n`);
   for (const { name, why } of unreadable)
     process.stdout.write(`SUITE_SCREENSHOTS_UNREADABLE ${name} ${why}\n`);
