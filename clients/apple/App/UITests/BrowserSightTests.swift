@@ -70,4 +70,59 @@ final class BrowserSightTests: XCTestCase {
         more.tap()
         XCTAssertTrue(app.buttons["换回手机版"].waitForExistence(timeout: 5), "换成电脑版以后，换不回来")
     }
+
+    func testDraggingASmallSliderMovesItAsFarAsTheFingerAndDraggingBesideItMovesNothing() throws {
+        let app = DemoApp.launch("next-21-browser-slider")
+        let page = app.descendants(matching: .any)["browser.live.page"].firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "没有网页画面")
+        let row = SliderRow(page: page)
+        let before = try XCTUnwrap(row.knob(), "画面里找不到滑块")
+        attachScreenshot("browser-slider-before", app: app)
+
+        row.drag(from: before + 30, by: 60)
+        attachScreenshot("browser-slider-dragged-beside", app: app)
+        XCTAssertTrue(app.descendants(matching: .any)["browser.live.driving"].firstMatch.exists, "手指碰了网页，还不归你")
+        XCTAssertEqual(try XCTUnwrap(row.knob()), before, accuracy: 1, "从滑块旁边的空白处拖，滑块却动了")
+
+        row.drag(from: before, by: 60)
+        attachScreenshot("browser-slider-dragged", app: app)
+        XCTAssertEqual(try XCTUnwrap(row.knob()) - before, 60, accuracy: 4, "手指按住滑块走了 60 点，滑块没跟着走 60 点")
+    }
+}
+
+@MainActor
+private struct SliderRow {
+    let page: XCUIElement
+    private let frame: CGRect
+    private let y: CGFloat
+
+    init(page: XCUIElement) {
+        self.page = page
+        frame = page.frame
+        y = frame.height / 2 + (485 - 360) * frame.width / 1280
+    }
+
+    func drag(from x: CGFloat, by distance: CGFloat) {
+        let start = page.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: distance, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+    }
+
+    func knob() -> CGFloat? {
+        guard let image = page.screenshot().image.cgImage else { return nil }
+        let scale = CGFloat(image.width) / frame.width
+        let onePixel = 1
+        let line = CGRect(x: 0, y: (y * scale).rounded(), width: CGFloat(image.width), height: CGFloat(onePixel))
+        var pixels = [UInt8](repeating: 0, count: image.width)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let row = image.cropping(to: line),
+                  let context = CGContext(data: buffer.baseAddress, width: row.width, height: onePixel, bitsPerComponent: 8, bytesPerRow: row.width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+            else { return false }
+            context.draw(row, in: CGRect(x: 0, y: 0, width: row.width, height: onePixel))
+            return true
+        }
+        let dark = pixels.indices.filter { pixels[$0] < 90 }
+        guard drawn, let first = dark.first, let last = dark.last else { return nil }
+        return CGFloat(first + last) / 2 / scale
+    }
 }

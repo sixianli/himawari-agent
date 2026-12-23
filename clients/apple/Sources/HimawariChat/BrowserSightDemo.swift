@@ -28,7 +28,7 @@ public enum BrowserSightDemo {
         ), standing: scene == .working ? .working : .idle)
     }
 
-    private struct DemoPage: View {
+    struct DemoPage: View {
         @State var model: BrowserLiveModel
         let standing: BrowserLiveStanding
 
@@ -45,8 +45,13 @@ public enum BrowserSightDemo {
             .foregroundStyle(Color.hmText)
             .frame(width: CGFloat(size.maxWidth / pixelsPerPoint), height: CGFloat(size.maxHeight / pixelsPerPoint))
             .background(Color.hmSurface)
+        return jpeg(view, scale: CGFloat(pixelsPerPoint))
+    }
+
+    @MainActor
+    static func jpeg(_ view: some View, scale: CGFloat) -> Data {
         let renderer = ImageRenderer(content: view)
-        renderer.scale = CGFloat(pixelsPerPoint)
+        renderer.scale = scale
         let data = NSMutableData()
         guard let image = renderer.cgImage,
               let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)
