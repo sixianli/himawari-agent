@@ -172,16 +172,14 @@ struct ProcessStepsSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            GroupedPage {
                 if let refusal {
                     if let link = refusal.link {
                         Link(L.text("process.refusal.fix"), destination: link)
-                            .listRowBackground(Color.hmSurface)
                             .accessibilityIdentifier("chat.process.fix")
                     } else if refusal.reason == .quotaExceeded {
                         Text(L.format("process.refusal.topUp", refusal.provider))
                             .foregroundStyle(Color.hmText)
-                            .listRowBackground(Color.hmSurface)
                             .accessibilityIdentifier("chat.process.topUp")
                     }
                     if !refusal.detail.isEmpty {
@@ -189,7 +187,6 @@ struct ProcessStepsSheet: View {
                             Text(refusal.detail)
                                 .foregroundStyle(Color.hmText)
                                 .textSelection(.enabled)
-                                .listRowBackground(Color.hmSurface)
                                 .accessibilityIdentifier("chat.process.providerWords")
                         } header: {
                             Text(L.text("process.refusal.words")).foregroundStyle(Color.hmText)
@@ -207,12 +204,8 @@ struct ProcessStepsSheet: View {
                         )
                         .foregroundStyle(Color.hmText)
                     }
-                    .listRowBackground(Color.hmSurface)
                 }
             }
-            .backgroundListStyle()
-            .scrollContentBackground(.hidden)
-            .background(Color.hmBackground)
             .systemSheetBar(Text(L.text(steps.isEmpty ? "process.refusal.title" : "process.sheet.title")), close: close)
         }
     }

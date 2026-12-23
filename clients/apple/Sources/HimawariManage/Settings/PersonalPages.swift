@@ -17,7 +17,7 @@ struct NamePage: View {
     }
 
     var body: some View {
-        Form {
+        GroupedPage(M.nameTitle) {
             Section {
                 TextField(M.namePlaceholder, text: $draft)
                     #if os(iOS)
@@ -35,12 +35,6 @@ struct NamePage: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .scrollContentBackground(.hidden)
-        .himawariScreenBackground()
-        .navigationTitle(M.nameTitle)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if saving {
@@ -91,7 +85,7 @@ struct ModelPage: View {
     }
 
     var body: some View {
-        Form {
+        GroupedPage(M.modelTitle) {
             if let models = store.models {
                 Section {
                     ForEach(models.usable) { model in
@@ -134,12 +128,6 @@ struct ModelPage: View {
             }
         }
         .task { await store.refreshModelList() }
-        .scrollContentBackground(.hidden)
-        .himawariScreenBackground()
-        .navigationTitle(M.modelTitle)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if saving {
@@ -291,7 +279,7 @@ struct RefusedModelPage: View {
     let modelRef: String
 
     var body: some View {
-        Form {
+        GroupedPage(store.model(modelRef).map(M.modelName) ?? "") {
             if let model = store.model(modelRef) {
                 if let refused = model.unavailable {
                     Section {
@@ -342,11 +330,5 @@ struct RefusedModelPage: View {
                 }
             }
         }
-        .scrollContentBackground(.hidden)
-        .himawariScreenBackground()
-        .navigationTitle(store.model(modelRef).map(M.modelName) ?? "")
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
     }
 }
