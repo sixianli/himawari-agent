@@ -39,7 +39,7 @@ verified_at: da5a1d9e3bfa1229ffac04734a0ea0e04795f972
 
 ChatGPT 遇到这种情况怎么做，没有找到官方说明。这里和 Claude Code 的差别是：退一轮由程序自动做，因为 Himawari 的用户在手机上聊天，不该自己去找从哪里退。
 
-**根因还是表面。** 这次读不回的根因是读对话的查询写错了，已由 [PR 1719](https://github.com/sixianli/himawari-agent/pull/1719) 单独改好，12-24 01:33 JST 上线（事故 I-261223-y4bh）。这份方案改的是另一个根因：程序不看失败的原因，一律推倒重拼，而且不留记录。它让一个小错变成每次多等近一分钟，也让同一个错在两小时里发生 4 次却没有任何提示。
+**根因还是表面。** 这次读不回的根因是读对话的查询写错了，已由 [PR 1719](https://github.com/sixianli/himawari-agent/pull/1719) 单独改好，12-24 01:33 JST 上线（事故 I-261223-y4bh）。这份方案改的是另一个根因：程序不看失败的原因，一律推倒重拼，而且不留记录。它让一个小错变成每次多等近一分钟，也让同一个错在三小时里发生 5 次却没有任何提示。
 
 <a id="premises"></a>
 
@@ -56,7 +56,7 @@ ChatGPT 遇到这种情况怎么做，没有找到官方说明。这里和 Claud
 
 ## 生产上的事实
 
-12-23 22:58 到 23:32 JST 共 4 轮走了重拼。最后一次带了约 760 条旧消息，请求约 48 万 token（模型计长度的单位），超过聊天中途整理旧对话的线（30 万，[ADR 0387](0387-the-main-thread-compacts-while-you-are-away-and-not-while-you-wait.md)），于是当场整理，多等约 50 秒。工具查到的内容和已经加载的工具都没有了。来源：只读生产记录 run-trace。
+12-23 20:32 到 23:32 JST 共 5 轮走了重拼。最后一次带了约 760 条旧消息，请求约 48 万 token（模型计长度的单位），超过聊天中途整理旧对话的线（30 万，[ADR 0387](0387-the-main-thread-compacts-while-you-are-away-and-not-while-you-wait.md)），于是当场整理，多等约 50 秒。工具查到的内容和已经加载的工具都没有了。来源：只读生产记录 run-trace 和 run-timeline。
 
 <a id="decision"></a>
 
