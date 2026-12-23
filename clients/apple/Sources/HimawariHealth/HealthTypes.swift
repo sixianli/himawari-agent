@@ -24,23 +24,23 @@ public enum HealthTypes {
 
     static func type(of kind: HealthKind) -> HKObjectType? {
         switch kind.shape {
-        case .quantity: HKObjectType.quantityType(forIdentifier: HKQuantityTypeIdentifier(rawValue: kind.identifier))
-        case .category: HKObjectType.categoryType(forIdentifier: HKCategoryTypeIdentifier(rawValue: kind.identifier))
-        case .characteristic: HKObjectType.characteristicType(forIdentifier: HKCharacteristicTypeIdentifier(rawValue: kind.identifier))
-        case .assessment: HKObjectType.scoredAssessmentType(forIdentifier: HKScoredAssessmentTypeIdentifier(rawValue: kind.identifier))
-        case let .special(special): type(of: special)
+        case .quantity: return HKObjectType.quantityType(forIdentifier: HKQuantityTypeIdentifier(rawValue: kind.identifier))
+        case .category: return HKObjectType.categoryType(forIdentifier: HKCategoryTypeIdentifier(rawValue: kind.identifier))
+        case .characteristic: return HKObjectType.characteristicType(forIdentifier: HKCharacteristicTypeIdentifier(rawValue: kind.identifier))
+        case .assessment: return HKObjectType.scoredAssessmentType(forIdentifier: HKScoredAssessmentTypeIdentifier(rawValue: kind.identifier))
+        case let .special(special): return type(of: special)
         }
     }
 
     static func type(of special: HealthSpecialKind) -> HKObjectType {
         switch special {
-        case .workout: HKObjectType.workoutType()
-        case .activitySummary: HKObjectType.activitySummaryType()
-        case .audiogramSample: HKObjectType.audiogramSampleType()
-        case .electrocardiogram: HKObjectType.electrocardiogramType()
-        case .stateOfMind: HKObjectType.stateOfMindType()
-        case .workoutRoute: HKSeriesType.workoutRoute()
-        case .heartbeatSeries: HKSeriesType.heartbeat()
+        case .workout: return HKObjectType.workoutType()
+        case .activitySummary: return HKObjectType.activitySummaryType()
+        case .audiogramSample: return HKObjectType.audiogramSampleType()
+        case .electrocardiogram: return HKObjectType.electrocardiogramType()
+        case .stateOfMind: return HKObjectType.stateOfMindType()
+        case .workoutRoute: return HKSeriesType.workoutRoute()
+        case .heartbeatSeries: return HKSeriesType.heartbeat()
         }
     }
 }
