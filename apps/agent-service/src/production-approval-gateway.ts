@@ -361,10 +361,7 @@ export function createProductionApprovalGateway(options: {
           });
         if (command.type.startsWith("mcp.") && options.mcpConnectionsControl)
           return options.mcpConnectionsControl.execute({ authentication, command });
-        if (
-          (command.type.startsWith("push.") || command.type === "presence.heartbeat") &&
-          options.webPushControl
-        )
+        if (command.type.startsWith("push.") && options.webPushControl)
           return options.webPushControl.execute(command);
         if (command.type === "proactive.observation.start" && options.observationControl) {
           await options.recentAuthentication.assertRecentAuthentication({
