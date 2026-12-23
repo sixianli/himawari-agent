@@ -11,6 +11,7 @@ export * from "./device-action-hub.js";
 export * from "./device-api-routes.js";
 export * from "./device-gateway.js";
 export * from "./device-notification-hub.js";
+export * from "./device-program.js";
 export * from "./device-push.js";
 export * from "./device-request-signature.js";
 export * from "./device-sign-in.js";

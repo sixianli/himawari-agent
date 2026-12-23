@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { isCapacityCancel } from "../check-incident-runs.mjs";
-import { isNightly, jobMatches } from "./main-green.mjs";
+import { isNightly } from "./main-green.mjs";
 
 export const SUITE_WORKFLOW = "main-iphone.yml";
 export const MAC_RELEASE_WORKFLOW = "mac-release.yml";
@@ -10,13 +10,12 @@ export const WATCHED_WORKFLOWS = [
   "apple.yml",
   "apple-screens.yml",
   MAC_RELEASE_WORKFLOW,
-  SUITE_WORKFLOW,
   "send-bench.yml",
   TESTFLIGHT_WORKFLOW,
 ];
 export const MAX_ATTEMPTS = 13;
 const RETRYABLE_CONCLUSIONS = new Set(["cancelled", "failure"]);
-export const LOOK_BACK_MS = 24 * 3600 * 1000;
+const LOOK_BACK_MS = 24 * 3600 * 1000;
 
 export function ghApi(method, endpoint) {
   const out = execFileSync("gh", ["api", "-X", method, endpoint], {
@@ -26,14 +25,6 @@ export function ghApi(method, endpoint) {
   return out.trim() ? JSON.parse(out) : {};
 }
 
-export const SUITE_MAC_JOBS = [
-  "main-iphone/build",
-  "main-iphone/part",
-  "main-iphone/rerun",
-  "main-iphone/locate",
-];
-const suiteOrder = (name) => SUITE_MAC_JOBS.findIndex((prefix) => jobMatches(name, prefix));
-
 export async function jobsOf({ repo, runId, api = ghApi, attempts = "latest" }) {
   const { jobs = [] } = await api(
     "GET",
@@ -42,12 +33,8 @@ export async function jobsOf({ repo, runId, api = ghApi, attempts = "latest" }) 
   return jobs;
 }
 
-export const SUITE_PLAN_JOB = "main-iphone/plan";
-const TURN_JOBS = {
-  [SUITE_WORKFLOW]: SUITE_PLAN_JOB,
-  [MAC_RELEASE_WORKFLOW]: "mac-release/publish",
-};
-export async function tookTheTurn({ repo, runId, api = ghApi, turnJob = SUITE_PLAN_JOB }) {
+const TURN_JOBS = { [MAC_RELEASE_WORKFLOW]: "mac-release/publish" };
+async function tookTheTurn({ repo, runId, api, turnJob }) {
   const jobs = await jobsOf({ repo, runId, api, attempts: "all" });
   return jobs.some(({ name, conclusion }) => name === turnJob && conclusion !== "skipped");
 }
@@ -78,17 +65,6 @@ export async function jobsWithoutMachine({ repo, runId, api = ghApi }) {
   return jobs.filter((job) => isCapacityCancel([job]));
 }
 
-export async function retryFor({ repo, workflow, run, api }) {
-  const jobs = await unsuccessfulJobs({ repo, runId: run.id, api });
-  if (isCapacityCancel(jobs)) return { action: "rerun" };
-  if (workflow !== SUITE_WORKFLOW) return null;
-  if (jobs.some((job) => suiteOrder(job.name) < 0)) return null;
-  const [first] = jobs
-    .filter((job) => isCapacityCancel([job]))
-    .sort((a, b) => suiteOrder(a.name) - suiteOrder(b.name));
-  return first ? { action: "rerun-job", job: first.id } : null;
-}
-
 async function supersededBy({ repo, workflow, run, api }) {
   const turnJob = TURN_JOBS[workflow];
   const sameEvent = turnJob ? "" : `event=${run.event}&`;
@@ -107,12 +83,22 @@ async function supersededBy({ repo, workflow, run, api }) {
   return null;
 }
 
+async function branchMoved({ repo, run, api }) {
+  if (run.head_branch === "main") return false;
+  const refs = await api(
+    "GET",
+    `repos/${repo}/git/matching-refs/heads/${encodeURIComponent(run.head_branch)}`,
+  );
+  const now = refs.find(({ ref }) => ref === `refs/heads/${run.head_branch}`);
+  return now?.object.sha !== run.head_sha;
+}
+
 export async function decide({ repo, workflow, run, api = ghApi }) {
   if (run.status !== "completed" || !RETRYABLE_CONCLUSIONS.has(run.conclusion))
     return { action: "none", why: `run=${run.status}/${run.conclusion}` };
   if (run.run_attempt >= MAX_ATTEMPTS) return { action: "none", why: "attempts-exhausted" };
-  const retry = await retryFor({ repo, workflow, run, api });
-  if (!retry) return { action: "none", why: "not-a-capacity-cancel" };
+  if (!isCapacityCancel(await unsuccessfulJobs({ repo, runId: run.id, api })))
+    return { action: "none", why: "not-a-capacity-cancel" };
   if (
     workflow === MAC_RELEASE_WORKFLOW &&
     !(await tookTheTurn({ repo, runId: run.id, api, turnJob: TURN_JOBS[workflow] }))
@@ -127,18 +113,13 @@ export async function decide({ repo, workflow, run, api = ghApi }) {
     if (live.state !== "open") return { action: "none", why: "pull-request-closed" };
     if (live.draft) return { action: "none", why: "pull-request-draft" };
     if (live.head?.sha !== run.head_sha) return { action: "none", why: "not-the-current-head" };
-  }
-  return { ...retry, run: run.id, attempt: run.run_attempt };
+  } else if (await branchMoved({ repo, run, api })) return { action: "none", why: "branch-moved" };
+  return { action: "rerun", run: run.id, attempt: run.run_attempt };
 }
 
 export async function applyDecision({ repo, run, decision, api = ghApi }) {
   if (decision.action !== "none") {
-    await api(
-      "POST",
-      decision.action === "rerun-job"
-        ? `repos/${repo}/actions/jobs/${decision.job}/rerun`
-        : `repos/${repo}/actions/runs/${decision.run}/rerun-failed-jobs`,
-    );
+    await api("POST", `repos/${repo}/actions/runs/${decision.run}/rerun-failed-jobs`);
     return `CAPACITY_RETRY run=${decision.run} attempt=${decision.attempt}->${decision.attempt + 1}`;
   }
   return `CAPACITY_RETRY_SKIP run=${run.id} ${decision.why}`;
