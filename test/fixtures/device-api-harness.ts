@@ -57,12 +57,8 @@ import {
   QueryPrefetch,
   type QueryPrefetchLimits,
 } from "@himawari-agent/memory-engine";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   ActionHoldHub,
   BrowserTextPayloadReader,
@@ -269,8 +265,7 @@ export async function harness(
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-device-api-"));
   temporaryDirectories.push(stateRoot);
   const databasePath = path.join(stateRoot, "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

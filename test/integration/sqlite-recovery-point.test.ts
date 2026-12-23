@@ -9,20 +9,18 @@ import {
 } from "@himawari-agent/domain";
 import {
   acquireStateRootLock,
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   RECOVERY_POINT_ERROR_CODES,
   RecoveryPointError,
   type RecoveryPointFaultStage,
   SqliteRecoveryPointAdapter,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
-
 import { peakLiveBufferGrowth } from "../fixtures/live-buffer-growth.ts";
 
 const OWNER_ID = createOwnerId("owner-recovery-point");
@@ -70,8 +68,7 @@ async function fixture(
     mode: 0o600,
   });
   const databasePath = path.join(stateRoot, "data", "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
