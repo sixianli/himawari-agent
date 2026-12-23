@@ -45,6 +45,14 @@ export const RUN_ARTIFACT_KINDS = {
     reader: "等工具时挂起的轮次续跑（runtime-continuation-service）",
     onlyWhileRunning: true,
   },
+  "run-carried-authority": {
+    purpose: "trace",
+    prefix: "run-carried-authority:",
+    retention: "run_log",
+    reader:
+      "停下等人的轮次被新版本接手时记下的上一任执行者（runtime-continuation-service 写，production-runtime-tools 读）",
+    onlyWhileRunning: true,
+  },
   "runtime-tool-intent": {
     purpose: "trace",
     prefix: "runtime-tool-intent:",
