@@ -4,9 +4,9 @@ import SwiftUI
 
 struct BrowserLiveStatus: Equatable {
     let host: String?
-    let state: String
+    let state: String?
 
-    init(host: String? = nil, state: String) {
+    init(host: String? = nil, state: String?) {
         self.host = host
         self.state = state
     }
@@ -15,12 +15,22 @@ struct BrowserLiveStatus: Equatable {
         if let words, !(driving && sight == .needsYou) {
             self.init(state: words.short)
         } else {
-            self.init(host: host, state: L.text(driving ? "browser.live.driving" : BrowserLiveView.standingKey(standing)))
+            let who = driving ? L.text("browser.live.driving") : Self.who(standing)
+            self.init(host: host, state: who ?? (host == nil ? L.text("browser.sight.thePage") : nil))
+        }
+    }
+
+    private static func who(_ standing: BrowserLiveStanding) -> String? {
+        switch standing {
+        case .working: L.text("browser.live.watching")
+        case .waitingForOwner: L.text("browser.live.waiting")
+        case .stopped: L.text("browser.live.stopped")
+        case .idle: nil
         }
     }
 
     var whole: String {
-        host.map { "\($0) · \(state)" } ?? state
+        [host, state].compactMap(\.self).joined(separator: " · ")
     }
 }
 
@@ -35,11 +45,13 @@ struct BrowserLiveStatusLine: View {
                     Text(host)
                         .truncationMode(.head)
                         .frame(minWidth: DesignTokens.Chat.liveHostRoom, idealWidth: DesignTokens.Chat.liveHostRoom, maxWidth: .infinity, alignment: .leading)
-                    Text(" · \(status.state)")
-                        .fixedSize()
+                    if let state = status.state {
+                        Text(" · \(state)")
+                            .fixedSize()
+                    }
                 }
             }
-            Text(status.state)
+            Text(status.state ?? status.whole)
                 .truncationMode(.middle)
         }
         .lineLimit(1)

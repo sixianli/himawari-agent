@@ -96,7 +96,7 @@ final class DemoLivePage: @unchecked Sendable {
 
     private static func picture(color: Color) -> BrowserLiveEvent? {
         #if canImport(UIKit)
-        let size = CGSize(width: DesignTokens.Chat.liveThumbWidth, height: DesignTokens.Chat.liveThumbHeight)
+        let size = CGSize(width: DesignTokens.Chat.liveCardPicture, height: DesignTokens.Chat.liveCardPicture)
         let image = UIGraphicsImageRenderer(size: size).jpegData(withCompressionQuality: 0.4) { context in
             UIColor(color).setFill()
             context.fill(CGRect(origin: .zero, size: size))

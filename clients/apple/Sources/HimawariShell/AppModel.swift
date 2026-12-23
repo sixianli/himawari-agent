@@ -406,7 +406,7 @@ public final class AppModel {
             }
             self.reports = reports
             startDiagnostics()
-            let timeZones = DeviceTimeZoneReporter(api: api, inForeground: { [weak self] in self?.foreground ?? false })
+            let timeZones = DeviceTimeZoneReporter(api: api, inForeground: { [weak self] in self?.foreground ?? false }, screen: { BrowserLivePlace.current })
             chat.onOwnerSent = { [weak timeZones] in timeZones?.ownerUsedNow() }
             timeZones.start()
             self.timeZones = timeZones

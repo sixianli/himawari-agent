@@ -13,6 +13,7 @@ final class TranscriptState {
     var bottomInset: CGFloat = 0
     var farFromLatest = false
     var pictureOpen = false
+    var closedBrowsers: Set<String> = []
     var flashing: String?
     var selecting: String?
     private(set) var width: CGFloat = 0
