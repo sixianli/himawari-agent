@@ -7,6 +7,14 @@ import type {
   JudgmentQuestion,
   JudgmentsConfiguration,
 } from "@himawari-agent/application/runtime-port";
+import {
+  JUDGMENT_ANSWER,
+  JUDGMENT_ANSWER_EACH,
+  JUDGMENT_ANSWER_EACH_REASON_FIRST,
+  JUDGMENT_ANSWER_REASON_FIRST,
+  promptCatalogEntries,
+  TRUSTED_PROMPT_TEXTS,
+} from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import { ConfiguredPiModelBindingPort, type JudgmentUsage, PiJudge } from "../src/index.js";
 import { testModelEgress } from "./helpers/model-egress.js";
@@ -243,6 +251,20 @@ describe("PiJudge", () => {
     expect(path).toBe("/v1/chat/completions");
     expect(body["reasoning_effort"]).toBe("none");
     expect(body["response_format"]).toMatchObject({ type: "json_schema" });
+  });
+
+  it("ends every question with words the catalog knows and the way out never masks", () => {
+    const endings = [
+      JUDGMENT_ANSWER,
+      JUDGMENT_ANSWER_REASON_FIRST,
+      JUDGMENT_ANSWER_EACH,
+      JUDGMENT_ANSWER_EACH_REASON_FIRST,
+    ];
+    const known = promptCatalogEntries().map(({ id }) => id);
+    for (const { id, text } of endings) {
+      expect(known).toContain(id);
+      expect(TRUSTED_PROMPT_TEXTS).toContain(text);
+    }
   });
 
   it("masks secrets in what it sends", async () => {

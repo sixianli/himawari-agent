@@ -9,6 +9,7 @@ import {
 } from "@himawari-agent/application";
 import {
   ConfiguredPiModelBindingPort,
+  type ConfiguredPiModelDescriptor,
   PiJudge,
   type PiJudgeOptions,
 } from "@himawari-agent/runtime-pi";
@@ -25,6 +26,8 @@ export interface AskedJudgment {
 export interface JudgmentService {
   readonly judge: JudgmentPort;
   readonly asked: AskedJudgment[];
+  readonly judgments: JudgmentsConfiguration;
+  readonly descriptor: ConfiguredPiModelDescriptor;
   close(): Promise<void>;
 }
 
@@ -94,30 +97,29 @@ export async function startJudgmentService(options: {
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
+  const descriptor: ConfiguredPiModelDescriptor = {
+    ref: `magpie:${MODEL}`,
+    routingClass: "primary",
+    priority: 1,
+    provider: "magpie",
+    model: MODEL,
+    version: "v1",
+    name: MODEL,
+    api: "openai-completions",
+    nativeApi: "anthropic-messages",
+    baseUrl: `http://127.0.0.1:${port}/v1`,
+    reasoning: true,
+    thinkingLevels: ["low", "medium", "high"],
+    input: ["text"],
+    cost: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+    contextWindow: 200_000,
+    maxTokens: 32_768,
+    capabilities: ["text"],
+    disclosure: "external_remote",
+    secretRequirement: { secretRef: "k", secretVersion: "v1", purpose: "model-provider-auth" },
+  };
   const models = new ConfiguredPiModelBindingPort({
-    descriptors: [
-      {
-        ref: `magpie:${MODEL}`,
-        routingClass: "primary",
-        priority: 1,
-        provider: "magpie",
-        model: MODEL,
-        version: "v1",
-        name: MODEL,
-        api: "openai-completions",
-        nativeApi: "anthropic-messages",
-        baseUrl: `http://127.0.0.1:${port}/v1`,
-        reasoning: true,
-        thinkingLevels: ["low", "medium", "high"],
-        input: ["text"],
-        cost: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
-        contextWindow: 200_000,
-        maxTokens: 32_768,
-        capabilities: ["text"],
-        disclosure: "external_remote",
-        secretRequirement: { secretRef: "k", secretVersion: "v1", purpose: "model-provider-auth" },
-      },
-    ],
+    descriptors: [descriptor],
     secretSource: { productionSuitable: true, resolve: async () => "loopback-fixture-key" },
   });
   const judgments: JudgmentsConfiguration = Object.fromEntries(
@@ -134,6 +136,8 @@ export async function startJudgmentService(options: {
   );
   return {
     asked,
+    judgments,
+    descriptor,
     judge: new PiJudge({
       models,
       egress: new ModelEgress({

@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import {
   IMPORT_DUPLICATE_DEFAULTS,
   type JudgmentFailure,
@@ -6,17 +9,27 @@ import {
   OutboundContentJudgment,
   OwnerIntentJudgment,
 } from "@himawari-agent/application";
-import type { DependencyHealth } from "@himawari-agent/domain";
+import { createAgentId, createOwnerId, type DependencyHealth } from "@himawari-agent/domain";
+import {
+  applyMigrations,
+  loadBundledMigrations,
+  openQualifiedDatabase,
+  SqliteProductStateRepository,
+} from "@himawari-agent/persistence-sqlite";
 import { OUTSIDE_EFFECT_QUESTION, OWNER_INTENT_QUESTION } from "@himawari-agent/prompt-catalog";
+import { createReferenceAdapterSet, testModelEgress } from "@himawari-agent/testing";
+import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import { JudgmentMonitor } from "../../apps/agent-service/src/judgment-monitor.js";
 import { productionImportDuplicateChecker } from "../../apps/agent-service/src/production-memory-import-duplicates.js";
+import { createProductionModelComposition } from "../../apps/agent-service/src/production-model-composition.js";
 import {
   type AskedJudgment,
   HANGS_UP,
   type JudgmentService,
   startJudgmentService,
 } from "../fixtures/judgment-service.js";
+import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 let service: JudgmentService | undefined;
 afterEach(async () => {
@@ -295,5 +308,86 @@ describe("[ADR-0403] judgments that keep going unanswered", () => {
     up = true;
     await ask("ownerIntent");
     expect(seen.at(-1)).toMatchObject({ status: "healthy", reasonCode: null });
+  });
+});
+
+describe("[ADR-0403] what a judgment costs", () => {
+  useSqliteContractExecution("direct");
+
+  it("is written down as a judgment, with the model that answered and its tokens", async () => {
+    const ownerId = createOwnerId("owner-judgment-cost");
+    const agentId = createAgentId("agent-judgment-cost");
+    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-judgment-cost-"));
+    const databasePath = path.join(stateRoot, "product.sqlite");
+    const database = openQualifiedDatabase(databasePath);
+    applyMigrations(database, await loadBundledMigrations());
+    database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);
+    database
+      .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
+      .run(agentId, ownerId);
+    database.close();
+    const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
+    const failures: unknown[] = [];
+    try {
+      service = await startJudgmentService({
+        kinds: ["ownerIntent"],
+        answer: () => ({ choice: "explicit", confidence: 95 }),
+      });
+      const adapters = createReferenceAdapterSet();
+      const composition = createProductionModelComposition({
+        egress: testModelEgress(),
+        ownerId,
+        agentId,
+        descriptors: [service.descriptor],
+        handles: adapters.secret,
+        secretSource: {
+          kind: "macos-keychain",
+          productionSuitable: true,
+          resolve: async () => "loopback-fixture-key",
+        },
+        payloads: adapters.payload,
+        protector: adapters.payloadProtector,
+        ids: adapters.ids,
+        clock: { now: () => "2026-12-24T01:00:00.000Z" },
+        usage: { store: repository.modelUsage(), onFailure: (error) => failures.push(error) },
+      });
+      const outcomes: unknown[] = [];
+      const judge = composition.judge?.(service.judgments, (kind, failure) =>
+        outcomes.push([kind, failure]),
+      );
+      expect(
+        await judge?.judge({
+          kind: "ownerIntent",
+          instructions: OWNER_INTENT_QUESTION.text,
+          choices: ["explicit", "not_explicit"],
+          data: {},
+        }),
+      ).toEqual({ choice: "explicit", confidence: 950 });
+      await composition.close();
+      expect(outcomes).toEqual([["ownerIntent", null]]);
+      const readonly = new Database(databasePath, { readonly: true });
+      const written = readonly.prepare(
+        "SELECT purpose, provider, model, input_tokens, output_tokens FROM model_usage_observations",
+      );
+      try {
+        await expect
+          .poll(() => written.all())
+          .toEqual([
+            {
+              purpose: "judgment",
+              provider: "magpie",
+              model: "claude-2/claude-haiku-5-5",
+              input_tokens: 40,
+              output_tokens: 12,
+            },
+          ]);
+      } finally {
+        readonly.close();
+      }
+      expect(failures).toEqual([]);
+    } finally {
+      await repository.close();
+      await rm(stateRoot, { recursive: true, force: true });
+    }
   });
 });
