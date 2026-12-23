@@ -147,7 +147,7 @@ flowchart LR
 1. 到时限不掐断（第 5 条）。2026-12-23 10:39 JST 已上线（[PR 1531](https://github.com/sixianli/himawari-agent/pull/1531)）。
 2. 对比（第 10 条）。做完了。比的是事办成没有、用了多久、花了多少、主对话长了多少，不数开了几个。
 3. 让路（第 4 条，和第 1、9 条里让到后台的那一轮）。随 [ADR 0395](0395-each-job-stays-under-the-message-that-asked-for-it.md) 上线，上线后照第 10 条量一次插话。
-4. 拆不拆看活的大小（第 2、3 条）。把主对话提示词“哪怕每件都不难，也每件开一个子线程”（`packages/prompt-catalog/src/chat.ts` 第 33 行）和开子线程的工具说明，换成按活的大小判断。原来那句和 Anthropic 的写法相反：“Do not delegate work you can finish yourself in a handful of tool calls”（<https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5>）。评这次改动时不数开了几个，题集 `test/fixtures/task-tree-eval/questions.json` 里的 `minOpened` 不再当判据。
+4. 拆不拆看活的大小（第 2、3 条）。把主对话提示词“哪怕每件都不难，也每件开一个子线程”（`packages/prompt-catalog/src/chat.ts` 第 33 行）和开子线程的工具说明，换成按活的大小判断。原来那句和 Anthropic 的写法相反：“Do not delegate work you can finish yourself in a handful of tool calls”（<https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5>）。“一件长活也自己做到底”那句要等第 3 步的让路上线后才放出去，不然你插话要干等 18 到 47 秒。评这次改动时不数开了几个，题集 `test/fixtures/task-tree-eval/questions.json` 里的 `minOpened` 不再当判据。
 5. 同时做几件按当时算（第 6 条）。接在让路后面，因为让到后台的那些轮也要算进去。
 6. 验收和试跑两个公用件（第 7、8 条）。
 7. 接上项目、技能、语音、浏览器，由各自的线程接。
