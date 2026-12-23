@@ -22,6 +22,9 @@
     }
   ],
   "watch": [
+    "test/fixtures/tool-loading.ts",
+    "test/fixtures/tool-loading/**",
+    "scripts/evals/eval-model.ts",
     "apps/agent-service/src/production-runtime-tools.ts",
     "apps/agent-service/src/production-reminder-writer.ts",
     "apps/agent-service/src/production-mail-read.ts",

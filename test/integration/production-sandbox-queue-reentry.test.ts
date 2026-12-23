@@ -18,6 +18,7 @@ import Database from "better-sqlite3";
 import { afterEach, expect, it, vi } from "vitest";
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.ts";
 import { createProductionWorkerParentBindingRegistry } from "../../apps/agent-service/src/production-worker-parent-binding-registry.ts";
+import { outboundContentGate } from "../../apps/agent-service/test/outbound-content.fixture.ts";
 import { productionSandboxScope } from "../fixtures/production-sandbox-scope.ts";
 import {
   AGENT_ID,
@@ -114,6 +115,7 @@ async function fixture(legacy = false) {
   const tool = (maxCpuTimeMs = f.input.resourceCeiling.maxCpuTimeMs) =>
     new ProductionRuntimeTools({
       timeZone: fixedTimeZone("UTC"),
+      outboundContent: outboundContentGate(),
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       capabilities: f.repository.capabilityStore(OWNER_ID, AGENT_ID),

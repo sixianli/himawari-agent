@@ -2,6 +2,7 @@ import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  COMMIT,
   heard,
   lastSaid,
   type ProjectLineBench,
@@ -42,7 +43,7 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
 
   it("派活：只带任务说明，做完把结果交回主对话，钱记在这条线的账上，钥匙不进电脑", async () => {
     bench.answer = (asked) =>
-      ranTool(asked) ? { text: "网页做好了" } : { run: "echo hi > a.txt" };
+      ranTool(asked) ? { text: "网页做好了" } : { run: `echo hi > a.txt && ${COMMIT}` };
     const line = await bench.open({});
     await returned(line);
     expect(await exists(line, "a.txt")).toBe(true);
@@ -76,7 +77,7 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     const line = await bench.open({});
     await returned(line);
     bench.answer = () => ({ text: "第二版" });
-    await bench.send(line, "改成蓝色");
+    await bench.send("改成蓝色");
     await returned(line, 2);
     expect(bench.runs(line).map((run) => run.status)).toEqual(["completed", "completed"]);
     expect(lastSaid(bench.asked.at(-1) as never)).toContain("改成蓝色");
@@ -93,7 +94,7 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
       return { text: "做好了" };
     };
     const first = await bench.open({});
-    const second = await bench.open({ title: "修另一处", objective: "修另一处" });
+    const second = await bench.open({ project: "菜谱", title: "做菜谱", goal: "做菜谱" });
     await bench.until(() => bench.asked.length === 2);
     const said = await bench.talkToMain();
     await bench.until(
@@ -115,7 +116,7 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     await bench.until(() => bench.asked.length > 0);
     await bench.until(() => bench.mainRuns().every((run) => run.status === "completed"));
     expect(bench.runs(line).map((run) => run.status)).toEqual(["running"]);
-    await bench.send(line, "改成蓝色");
+    await bench.send("改成蓝色");
     await returned(line);
     expect(bench.runs(line)).toHaveLength(1);
     expect(heard(bench.asked.at(-1) as never)).toContain("改成蓝色");
@@ -149,14 +150,14 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     );
     expect(bench.asked).toHaveLength(2);
     expect(status(line)).toBe("open");
-    await bench.send(line, "接着做", 20);
+    await bench.manage({ action: "budget", project: "记账网页", budget: 20 });
     await returned(line);
     expect(bench.asked).toHaveLength(5);
   });
 
   it("换版本：正在做的不停，新版本接着收，结果只交回一次", async () => {
     bench.answer = (asked) =>
-      ranTool(asked) ? { text: "做好了" } : { run: "sleep 4; echo hi > a.txt" };
+      ranTool(asked) ? { text: "做好了" } : { run: `sleep 4; echo hi > a.txt; ${COMMIT}` };
     const line = await bench.open({});
     await bench.until(() => bench.asked.length > 0);
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -181,7 +182,7 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     bench.answer = async (asked) => {
       if (ranTool(asked)) return { text: "做好了" };
       await said;
-      return { run: "echo hi > a.txt" };
+      return { run: `echo hi > a.txt && ${COMMIT}` };
     };
     const line = await bench.open({});
     await bench.until(() => bench.asked.length > 0);

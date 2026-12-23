@@ -37,7 +37,14 @@ let stopping = false;
 let stopPromise;
 
 function generation(prefix, config) {
-  return { id: randomUUID(), prefix, config, children: new Map(), started: false };
+  return {
+    id: randomUUID(),
+    prefix,
+    config,
+    runtimeDirectory: runtimeDirectoryIn(config),
+    children: new Map(),
+    started: false,
+  };
 }
 
 function record(event, fields = {}) {
@@ -166,9 +173,9 @@ function startChild(target, name, entry) {
   });
 }
 
-function runtimeDirectoryOf(target) {
+function runtimeDirectoryIn(config) {
   try {
-    const configuration = JSON.parse(readFileSync(target.config, "utf8"));
+    const configuration = JSON.parse(readFileSync(config, "utf8"));
     const directory = configuration?.runtimeDirectory;
     return typeof directory === "string" && path.isAbsolute(directory) ? directory : undefined;
   } catch {
@@ -272,7 +279,7 @@ async function handover() {
   current = next;
   next = undefined;
   const target = retiring;
-  const directory = runtimeDirectoryOf(target);
+  const directory = target.runtimeDirectory;
   const handoverStop = markHandoverStop(directory, requestId);
   record("pair.retiring", {
     requestId,

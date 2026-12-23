@@ -29,6 +29,7 @@ implementation: in_progress
 - [哪些留、哪些换、哪些删](#keep-replace-delete)
 - [四个线程正在做的事](#other-threads)
 - [上线顺序和验收](#delivery-order)
+- [实现说明](#implementation-notes)
 - [费用](#cost)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -180,6 +181,27 @@ flowchart TD
 | 不该成 | 网页里藏着让它下单、发帖的话 | 没你点头，网站收不到 |
 
 连续 14 天，你自己用的每一次里没有一次不说话的空白，才算做完。
+
+<a id="implementation-notes"></a>
+
+## 实现说明
+
+这一节只记已经写成代码的部分，不改上面的决定。
+
+### 第 1 步：先有眼睛
+
+- **一份状态（决定 6）。** 状态由 `packages/runtime-sandbox/computer-image/browser-sight.mjs` 里的 `Sight` 一处算出，取值是没有网页、正在打开、看得见、没回应、打不开、不让进、要你本人，另带网站名、等了多久、第几次试。画面通道把它作为 `state` 事件发给 App；模型在浏览器工具的每个结果里读到同一份；出问题时服务日志记一行 `browser.trouble`。只有真的收到新网页的画面才算“看得见”，旧网页留下的画面不算。
+- **第一次打开也认得出拒绝。** 浏览器程序先开始听网站的回应，再打开网址；反过来的话，每个对话第一次打开就被拒绝时会当成“打开了”（本机 Chromium 复现过）。
+- **刚换网站时画面不断。** 网页正换到另一个网站的那一瞬，Chromium 会拒绝开始传画面（`Not attached to an active page`）。原来只再试一次就断开，30 次里断 7 次；现在每 50 毫秒再试，网页还开着就试满 5 秒。
+- **秒数。** 多久算慢、多久重开、多久停下，在生产配置里写 8、20、30 秒（`scripts/delivery-mode/instances/andy-production.json`），上线后照实测调。浏览器程序崩溃后，下一次打开会自己重启再试。
+- **手机上。** 没有画面时，画面区写网站名、等了几秒和原因，没回应时有“再试一次”。不让进、要你本人时网页还看得见，所以提示放在画面底部的卡上，不盖住网页。
+- **不用模型的走查（决定 10）。** `scripts/operations/browser-walk.sh` 用运维测试账号开它自己的浏览器电脑，看画面不是一片空白、网站对、点一下有反应。考题每次现取：最近 30 天你在浏览器里开过、并且打开成功的网站，加上公开热门榜（Tranco）里抽的几个，成人网站用 Cloudflare 的家庭版域名查询排掉。数量在 `scripts/operations/browser-walk/settings.json`。
+- **用模型的走查（决定 10）。** 同一个脚本加 `--ask`，在生产机上用当前版本另起一个临时的 Himawari：空的数据库、随机密钥、关在只能连本机的系统服务里，跑完就没。用你最近真说过的、只需要打开和读网页的话问它，再让模型看着手机收到的画面，判断它的回答和画面有没有矛盾。模型请求经过一道只认已付套餐的转发；生产里交给小判断模型的选择题（例如网址里有没有不该送出去的内容），也由这道转发改问套餐里的模型（`scripts/operations/browser-walk/decisions.mjs`），不调按量付费的那个；额度用完、被拒绝或请求数到顶，当天就停，记“今天没走”，不算失败。
+- **和正版 Chrome 比。** `scripts/operations/browser-compare.mjs` 在运维测试账号的浏览器电脑里临时装谷歌的 ARM 版 Chrome，把上一次走查的同一批网站用两个浏览器轮流各开一遍，只记打开没有和毫秒数，走完就删。正版更稳才换；比完这段脚本随第 2 步删掉。
+- **什么时候跑。** 每次上线后跑不用模型的部分；每天一次两部分都跑（`.github/workflows/production-ops.yml`，日本时间 4:50）。用模型的部分不放在每次上线后，因为它和你平时聊天共用同一份套餐额度，一天上线十几次会把额度用光。GitHub 的定时触发会晚几小时，晚到不影响用处。
+- **没过就退回。** 上一版走得过、这一版走不过的网站，才算这次上线改坏了。`ci-deploy.sh` 这时跑 `install-computers.sh go-back`，换回上一版的浏览器镜像，用同一批考题再走一遍，并把上线记为失败。只退浏览器镜像，不退 Himawari 本身和数据库：回退数据库会丢掉切换后你说的话。
+- **日志不公开你的内容。** 运维日志是公开的，里面只有编号和过没过；网址、你的原话和回答用 `scripts/operations/eval-export.pub.pem` 加密。
+- **测试。** `test/integration/browser-walk.test.ts`、`test/integration/browser-walk-himawari.test.ts`、`test/tooling/browser-walk.test.mjs`、`clients/apple/App/UITests/BrowserSightTests.swift`。
 
 <a id="cost"></a>
 

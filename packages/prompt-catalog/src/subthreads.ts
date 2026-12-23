@@ -10,71 +10,6 @@ export const TOOL_OPEN_SUBTHREAD = fixedPrompt({
   text: "开一个子线程在后台办一件事。子线程是另一个对话，它看不到主对话的全文，只看到你写的任务说明，自己定计划、一步步做，做完把结果交回给你，你验收后再告诉用户。什么时候开由你判断，按事情的大小：只问一件事、查一两次或换算一下就能答的，自己办，不开；要分别查清几样东西再比较或汇总的（例如比几款手机、几家保险），或者一句话里有几件互不依赖的事（例如一趟旅行里订酒店、办签证、换外币），每一样开一个子线程同时做，你只负责把交回的结果汇总给用户，不要自己在主对话里一样一样查；只有一件事、但要查很多资料、跑很多步的，开一个，免得主对话变长；先得查一步才知道有多少的（例如先列出文件夹里有多少份文件），先自己查这一步，多了再拆；几块之间要共用大量上下文、互相依赖的，不拆；用户说“在后台慢慢弄”“别让我等”的，开。开完就结束这一趟，不要等它做完。objective 写要做成什么；background 写为什么、背景；done_when 写怎样算做完；avoid 写不要做什么；deliver 写交回什么、多长；owner_messages 一般不填，程序会把这一轮用户说的话原样附给子线程；这件事还出自更早的消息、而你看得到那几条消息的编号（<owner-message> 标签上的 id）时才填，填了就只附你填的这几条，所以要把这一轮的也一起填上；matter 给这件大事起一个短名字，同一件大事拆出的几个子线程用同一个名字；title 给这个子线程起一个 20 字以内的短名字，说清它负责哪一块，例如“查航班”，用户在“后台在办”里看到的就是它；budget 是这件事总共最多能花多少美元，这个子线程和它下面再开的子线程合起来算，按事情大小定，不填用用户设的默认值，花到了整件事会停下并告诉你。回用户的话里只说你会去办，不说开了子线程、转给了谁这类内部过程。",
 });
 
-export const TOOL_OPEN_PROJECT_LINE = fixedPrompt({
-  id: "tools.open-project-line",
-  purpose: "接在 subthread_open 描述后面的一段：什么时候填 project，让这件活在自己的联网电脑里做",
-  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
-  layer: "tools",
-  output: "free-text",
-  text: "project 只在要做一个能用的程序或长期维护的代码仓库时填（例如网页、App、带界面或要装依赖的工具），填这个项目的名字：这个子线程会有一台自己的、能上网的电脑，里面有完整的编程代理，一直做到完；同一个项目再开子线程、改以前做过的项目，填同一个名字；算个数、写一小段脚本、处理一份文件，不填。那台电脑连着公网，任务说明和之后转给它的话里只写做这个项目用得到的内容，不写用户的私事、别的对话和密码；它看不到用户的原话，要求要写全。交回以后要它接着改，照样用 subthread_send。",
-});
-
-export const PROJECT_LINE_BRIEF = templatePrompt({
-  id: "projects.brief",
-  purpose:
-    "项目线（自己的联网电脑里的编程代理）收到的第一条消息：任务说明，不带用户的原话和主对话内容",
-  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
-  layer: "last-user-message",
-  output: "free-text",
-  segments: [
-    text("【任务说明】\n项目："),
-    slot("project"),
-    text("\n要做成什么："),
-    slot("objective"),
-    text("\n为什么、背景："),
-    slot("background"),
-    text("\n怎样算做完："),
-    slot("doneWhen"),
-    text("\n不要做什么："),
-    slot("avoid"),
-    text("\n交回什么："),
-    slot("deliver"),
-  ],
-});
-
-export const PROJECT_LINE_CONTINUE = fixedPrompt({
-  id: "projects.continue",
-  purpose: "项目线上一次中途断了，程序叫电脑里的编程代理接着做的那条消息",
-  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
-  layer: "last-user-message",
-  output: "free-text",
-  text: "上一次中途断了，最后一步可能没做完。先看 git 状态和文件现状，再从没做完的地方接着做，已经做完的不要重做；做完照任务说明交回结果。",
-});
-
-export const PROJECT_LINE_FAILED = templatePrompt({
-  id: "projects.failed",
-  purpose: "项目线连着几次都断了，程序告诉主对话它停在哪、原因代码是什么",
-  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
-  layer: "last-user-message",
-  output: "free-text",
-  segments: [
-    text("它的编程代理连着断了 "),
-    slot("times"),
-    text(
-      " 次，已经停下，没有做完。电脑里的文件还在。先告诉用户没做完；要再试一次就用 subthread_send 叫它接着做。",
-    ),
-  ],
-});
-
-export const PROJECT_PI_INSTRUCTIONS = fixedPrompt({
-  id: "projects.pi-instructions",
-  purpose: "项目电脑里的编程代理系统提示末尾加的一段：它在哪、谁派的活、怎样交回",
-  usedBy: ["apps/agent-service/src/production-projects.ts"],
-  layer: "system",
-  output: "free-text",
-  text: "你在替用户做一个软件项目，活由用户的助理 Himawari 派给你。这台电脑只给这件活用，能上公网，装依赖、跑命令、改文件都不用问。项目放在当前文件夹；还没有 git 仓库就先建一个，每做完一小步就提交一次。中途没有人回答你，需要取舍的自己按任务说明决定，并写进最后的交回里；花钱、往别的网站发布或发消息、删别人的数据，都不做，写进交回里等用户定。要一直开着的程序放到后台运行，不要占着命令不结束。自己跑过测试、亲手试过才算做完，没试过的照实说没试过。最后一条回答就是交回的结果：用简体中文写做成了什么、怎么打开或运行、逐条对照“怎样算做完”写做到没有、还有什么没做。",
-});
-
 export const TOOL_OPEN_NESTED_SUBTHREAD = fixedPrompt({
   id: "tools.open-nested-subthread",
   purpose:
@@ -310,7 +245,7 @@ export const TOOL_RESULT_SUBTHREAD_REJECTED = fixedPrompt({
   ],
   layer: "tools",
   output: "free-text",
-  text: "这次没有做成，error 写了原因：INPUT_INVALID 是参数不对，照工具说明改好再调用；NOT_HERE 是这个工具不能在这个对话里用；UNKNOWN_SUBTHREAD 是子线程编号不对，先用 subthread_view 查；SUBTHREAD_CLOSED 是那个子线程已经交回或被叫停；UNKNOWN_TASK 是待办编号不对，先用 plan_item_list 查；TASK_CHANGED 是这条待办刚被改过，先用 plan_item_get 看最新状态；TASK_CYCLE 是待办之间的先后关系绕成了圈；TASKS_OPEN 是还有没做完的待办，做完或标 deleted 再交回；UNKNOWN_RESULT 是结果板上没有这个子线程的这个名字，先用 result_board_read 看目录；OTHER_MATTER 是那个子线程不属于你这件大事，或者就是你自己；WAIT_CYCLE 是你等它、它也在（间接）等你，换个做法；RESULT_LIMIT 是这件大事的结果名字或这个名字的版本数到了上限，合并旧条目或改写已有的名字；OVER_BUDGET 是这件事或那个子线程已经花到预算，要它接着做就在 budget 填更高的总预算，或者叫停；BUDGET_TOO_LOW 是填的预算不比它已经花的多；BUDGET_TOO_HIGH 是填的上限超过了你这一支还剩的预算；TOO_DEEP 是已经到了用户设的最多层数，不能再往下开子线程，自己做；CHILDREN_OPEN 是你开的下层子线程还有没结束的，等它们交回或叫停后再交回。",
+  text: "这次没有做成，error 写了原因：INPUT_INVALID 是参数不对，照工具说明改好再调用；NOT_HERE 是这个工具不能在这个对话里用；UNKNOWN_SUBTHREAD 是子线程编号不对，先用 subthread_view 查；SUBTHREAD_CLOSED 是那个子线程已经交回或被叫停；UNKNOWN_TASK 是待办编号不对，先用 plan_item_list 查；TASK_CHANGED 是这条待办刚被改过，先用 plan_item_get 看最新状态；TASK_CYCLE 是待办之间的先后关系绕成了圈；TASKS_OPEN 是还有没做完的待办，做完或标 deleted 再交回；UNKNOWN_RESULT 是结果板上没有这个子线程的这个名字，先用 result_board_read 看目录；OTHER_MATTER 是那个子线程不属于你这件大事，或者就是你自己；WAIT_CYCLE 是你等它、它也在（间接）等你，换个做法；RESULT_LIMIT 是这件大事的结果名字或这个名字的版本数到了上限，合并旧条目或改写已有的名字；OVER_BUDGET 是这件事或那个子线程已经花到预算，要它接着做就在 budget 填更高的总预算，或者叫停；BUDGET_TOO_LOW 是填的预算不比它已经花的多；BUDGET_TOO_HIGH 是填的上限超过了你这一支还剩的预算；TOO_DEEP 是已经到了用户设的最多层数，不能再往下开子线程，自己做；CHILDREN_OPEN 是你开的下层子线程还有没结束的，等它们交回或叫停后再交回；PROJECT_LINE 是那个子线程在做一个项目，要改它、问它、给它加钱都用 project_manage。",
 });
 
 export const SUBTHREAD_BRIEF = templatePrompt({

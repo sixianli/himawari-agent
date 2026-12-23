@@ -62,7 +62,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == browser-errands || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, browser-errands, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == browser-errands || "$action" == browser-walk || "$action" == browser-compare || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, browser-errands, browser-walk, browser-compare, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -604,6 +604,21 @@ for (const entry of entries) {
   try { parsed = JSON.parse(text); } catch {}
   say("append", [entry.id, { status: response.status, ms: Date.now() - started, called: (parsed?.content ?? []).filter((block) => block.type === "tool_use").map((block) => block.name), error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 300) }]);
 }
+const judges = [...new Set(Object.values(config.runPolicy?.judgments ?? {}).map(({ modelRef }) => modelRef))];
+for (const ref of judges) {
+  for (const round of [1, 2, 3]) {
+    const started = Date.now();
+    const response = await fetch(`${base}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": key, authorization: `Bearer ${key}`, "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({ model: ref.replace(/^magpie:/u, ""), max_tokens: 100, stream: false, thinking: { type: "disabled" }, system: "Is the sky blue on a clear day? Say what you pick in one short sentence.", messages: [{ role: "user", content: "Answer." }], output_config: { format: { type: "json_schema", schema: { type: "object", properties: { choice: { type: "string", enum: ["yes", "no"] } }, required: ["choice"], additionalProperties: false } } } }),
+    });
+    const text = await response.text();
+    let shaped = false;
+    try { shaped = ["yes", "no"].includes(JSON.parse(JSON.parse(text).content.map((part) => part.text ?? "").join("")).choice); } catch {}
+    say("judgment", [ref, { round, status: response.status, ms: Date.now() - started, shaped, error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 300) }]);
+  }
+}
 ' "$config" "$state_root/state/secrets" "$database" 2>&1 | sed -E 's/^([^O]|O[^P])/OPS_CACHE_PROBE_RAW &/' | cut -c1-3200
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
@@ -1031,7 +1046,7 @@ const exec = async (ownerId, argv, { stdin, allowedDomains = [], runtime, comput
 };
 const browser = (allowedHosts, url) =>
   exec(owners.a, ["himawari-browser"], {
-    stdin: JSON.stringify({ action: "open", url, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, settleMs: 500, maxTextChars: 2000 }),
+    stdin: JSON.stringify({ action: "open", url, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, settleMs: 500, slowAfterMs: 8000, reopenAfterMs: 20000, giveUpAfterMs: 30000, maxTextChars: 2000 }),
     allowedDomains: allowedHosts.flatMap((host) => [`${host}:443`, `${host}:80`]),
     computer: "browser",
   }).then((result) => {
@@ -1080,7 +1095,7 @@ const main = async () => {
   const publicSession = randomBytes(16).toString("hex");
   const publicBrowser = (url) =>
     exec(owners.a, ["himawari-browser"], {
-      stdin: JSON.stringify({ action: "open", url, profile: "public", session: publicSession, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, settleMs: 500, maxTextChars: 2000 }),
+      stdin: JSON.stringify({ action: "open", url, profile: "public", session: publicSession, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, settleMs: 500, slowAfterMs: 8000, reopenAfterMs: 20000, giveUpAfterMs: 30000, maxTextChars: 2000 }),
       allowedDomains: ["*"],
       computer: "browser",
     }).then((result) => {
@@ -1123,7 +1138,7 @@ const main = async () => {
       }
     });
     await new Promise((resolve) => socket.once("connect", resolve));
-    socket.write(`${JSON.stringify({ method: "live", params: { ownerId: owners.a, profile: "public", session: publicSession, maxWidth: 390, maxHeight: 844, quality: 50, controlLimitMs: 600000, controlWarnMs: 60000 } })}\n`);
+    socket.write(`${JSON.stringify({ method: "live", params: { ownerId: owners.a, profile: "public", session: publicSession, maxWidth: 390, maxHeight: 844, quality: 50, controlLimitMs: 600000, controlWarnMs: 60000, maxFileBytes: 1 } })}\n`);
     const deadline = Date.now() + 20000;
     while (!view.ready && view.ended === null && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
     const opened = await publicBrowser("https://www.google.com/");
@@ -1556,6 +1571,25 @@ const call = (request) =>
     });
     socket.once("connect", () => socket.write(`${JSON.stringify(request)}\n`));
   });
+const throughDoor = (line, port) =>
+  new Promise((resolve, reject) => {
+    const socket = createConnection(socketPath);
+    let text = "";
+    let asked = false;
+    socket.setTimeout(20_000, () => socket.destroy());
+    socket.once("error", reject);
+    socket.once("close", () => resolve(text));
+    socket.on("data", (chunk) => {
+      text += chunk;
+      if (asked || !text.includes("\n")) return;
+      asked = true;
+      if (JSON.parse(text.slice(0, text.indexOf("\n"))).ok)
+        socket.write("GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    });
+    socket.once("connect", () =>
+      socket.write(`${JSON.stringify({ method: "door", params: { ownerId, project, line, port } })}\n`),
+    );
+  });
 const on = async (line, script) => {
   const started = Date.now();
   const reply = await call({
@@ -1596,6 +1630,11 @@ const main = async () => {
   verdict("line_reaches_public_sites", outside.stdout === "200", outside);
   const relay = await on("one", "curl -s -m 20 -w ' %{http_code}' -d '{}' http://relay.himawari.internal/v1/messages");
   verdict("model_requests_stop_at_the_exit", / (401|402|403|503)$/.test(relay.stdout), relay);
+  const program = await on("one", 'set -e; mkdir -p "$HOME/shown/.claude"; cd "$HOME/shown"; git init -q; echo \'require("node:http").createServer((_, answer) => answer.end("shown-by-the-program")).listen(8231, "127.0.0.1")\' > server.js; echo \'{"version":"0.0.1","configurations":[{"name":"web","runtimeExecutable":"node","runtimeArgs":["server.js"],"port":8231}]}\' > .claude/launch.json; himawari-project-program start "$PWD" 47600 alone');
+  const shown = await throughDoor("one", 8231);
+  verdict("a_running_program_opens_through_the_door", /"state":"ready"/.test(program.stdout) && /200 OK[\s\S]*shown-by-the-program/.test(shown), { ...program, stdout: `${program.stdout} ${shown}` });
+  const refusals = [await throughDoor("one", 8232), await throughDoor("two", 8231)];
+  verdict("the_door_stays_shut_for_other_ports_and_lines", refusals.every((answer) => answer.includes("COMPUTER_PROGRAM_NOT_RUNNING")), { stdout: refusals.join(" ") });
   const apart = await on("two", 'command -v figlet; test ! -e "$HOME/work" && echo apart');
   verdict("lines_do_not_share_files", apart.stdout.trim() === "apart", apart);
   const closed = await call({ method: "close-project", params: { ownerId, project } });
@@ -1612,7 +1651,7 @@ JS
 }
 
 case "$action" in
-  computers-probe | project-computers-probe | browser-errands) take_lock ;;
+  computers-probe | project-computers-probe | browser-errands | browser-walk) take_lock ;;
 esac
 
 if [[ "$action" == project-computers-probe ]]; then
@@ -1641,29 +1680,36 @@ browser_errands() {
   [[ -S "$computers_socket" ]] || refuse COMPUTERS_SOCKET_MISSING "$computers_socket" 70
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
-  git -C "$mirror" archive main scripts/operations/browser-errands.mjs scripts/operations/browser-errand-sites.json 2> /dev/null | tar -x -C "$work" 2> /dev/null \
+  git -C "$mirror" archive main scripts/operations/browser-errands.mjs scripts/operations/browser-walk scripts/operations/browser-errand-sites.json 2> /dev/null | tar -x -C "$work" 2> /dev/null \
     || refuse BROWSER_ERRANDS_SCRIPT_MISSING "main in $mirror has no scripts/operations/browser-errands.mjs" 70
-  "$node_bin" -e '
-const { readFileSync, writeFileSync } = require("node:fs");
-const [configPath, sitesPath, socketPath, docker, planPath] = process.argv.slice(1);
-const browser = JSON.parse(readFileSync(configPath, "utf8")).runPolicy?.browser;
-const needed = ["maxOutputBytes", "maxTextChars", "stepImageQuality", "navigationTimeoutMs", "actionTimeoutMs", "settleMs"];
-const missing = needed.filter((name) => !Number.isInteger(browser?.[name]));
-if (missing.length > 0) {
-  console.error(`runPolicy.browser lacks ${missing.join(", ")}`);
-  process.exit(1);
-}
-writeFileSync(planPath, JSON.stringify({
-  socketPath,
-  ownerId: "ops-probe-a",
-  docker,
-  browser: Object.fromEntries(needed.map((name) => [name, browser[name]])),
-  sites: JSON.parse(readFileSync(sitesPath, "utf8")),
-}));
-' "$config" "$work/scripts/operations/browser-errand-sites.json" "$computers_socket" "$docker_bin" "$work/plan.json" 2> "$work/error" \
+  "$node_bin" "$work/scripts/operations/browser-walk/limits.mjs" "$config" > "$work/limits.json" 2> "$work/error" \
     || refuse BROWSER_ERRANDS_CONFIG_INVALID "$(tail -1 "$work/error" | cut -c1-300)" 70
-  "$node_bin" "$work/scripts/operations/browser-errands.mjs" "$work/plan.json"
+  "$node_bin" "$work/scripts/operations/browser-errands.mjs" "$work/limits.json" "$work/scripts/operations/browser-errand-sites.json" "$computers_socket" "$docker_bin"
 }
+
+if [[ "$action" == browser-walk ]]; then
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  git -C "$mirror" archive main scripts/operations/browser-walk.sh scripts/operations/browser-walk.mjs scripts/operations/browser-walk scripts/operations/eval-export.pub.pem packages/testing/src/device-test-client.ts packages/testing/src/passkey-authenticator.ts 2> /dev/null | tar -x -C "$work" 2> /dev/null \
+    || refuse BROWSER_WALK_SCRIPT_MISSING "main in $mirror has no scripts/operations/browser-walk.sh" 70
+  bash "$work/scripts/operations/browser-walk.sh" --own-use --ask
+  status=$?
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit "$status"
+fi
+
+if [[ "$action" == browser-compare ]]; then
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  git -C "$mirror" archive main scripts/operations/browser-compare.mjs scripts/operations/browser-walk 2> /dev/null | tar -x -C "$work" 2> /dev/null \
+    || refuse BROWSER_COMPARE_SCRIPT_MISSING "main in $mirror has no scripts/operations/browser-compare.mjs" 70
+  "$node_bin" "$work/scripts/operations/browser-walk/limits.mjs" "$config" > "$work/limits.json" 2> "$work/error" \
+    || refuse BROWSER_COMPARE_CONFIG_INVALID "$(tail -1 "$work/error" | cut -c1-300)" 70
+  "$node_bin" "$work/scripts/operations/browser-compare.mjs" "$work/limits.json" "$computers_socket" "${HIMAWARI_OPS_WALK_KEPT:-/var/lib/himawari-deploy/browser-walk}/last.json"
+  status=$?
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit "$status"
+fi
 
 if [[ "$action" == browser-errands ]]; then
   browser_errands

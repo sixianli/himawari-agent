@@ -55,6 +55,7 @@ import { ProductionRunDispatchLoop } from "../../apps/agent-service/src/producti
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.ts";
 import { createProductionSandboxToolResult } from "../../apps/agent-service/src/production-sandbox-tool-result.ts";
 import { createProductionWorkerParentBindingRegistry } from "../../apps/agent-service/src/production-worker-parent-binding-registry.ts";
+import { outboundContentGate } from "../../apps/agent-service/test/outbound-content.fixture.ts";
 import { readThreadExecutionEnvironment } from "../../packages/application/src/services/thread-execution-environment.ts";
 import { readThreadExecutionResources } from "../../packages/application/src/services/thread-execution-resources.ts";
 import { SANDBOX_RESERVATION_NEVER_STARTED_SQL } from "../../packages/persistence-sqlite/src/sqlite-sandbox-reservation-never-started.ts";
@@ -5302,6 +5303,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         });
         const tools = new ProductionRuntimeTools({
           timeZone: fixedTimeZone("UTC"),
+          outboundContent: outboundContentGate(),
           ownerId: OWNER_ID,
           agentId: AGENT_ID,
           capabilities,
@@ -5792,6 +5794,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         const peer = { ...authority.product, ...authority };
         const tools = new ProductionRuntimeTools({
           timeZone: fixedTimeZone("UTC"),
+          outboundContent: outboundContentGate(),
           ...(coding
             ? {
                 coding: {
@@ -6166,9 +6169,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
               descriptor: {
                 ...model.descriptor,
                 ref,
-                ...(scenario === "changed-model" && calls > 0
-                  ? { version: "changed-provider" }
-                  : {}),
+                ...(scenario === "changed-model" && calls > 0 ? { model: "changed-model" } : {}),
               },
             }),
           },

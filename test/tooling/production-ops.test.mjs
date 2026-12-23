@@ -17,9 +17,12 @@ import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { validateLiveRequest } from "../../packages/runtime-sandbox/computer-image/himawari-browser.mjs";
+import { liveRequest } from "../../packages/runtime-sandbox/src/user-computer/manager.ts";
 
 const operations = path.resolve(import.meta.dirname, "../../scripts/operations");
 const script = path.join(operations, "production-ops.sh");
@@ -2598,8 +2601,8 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     }
   });
 
-  it.each(["computers-probe", "project-computers-probe", "browser-errands"])(
-    "does not start %s while a deploy that restarts the computers service holds the lock",
+  it.each(["computers-probe", "project-computers-probe", "browser-errands", "browser-walk"])(
+    "does not start %s while a deploy, which restarts the computers service and walks the browser itself, holds the lock",
     async (action) => {
       const directory = temporary();
       const lock = path.join(directory, "deploy.lock");
@@ -3108,6 +3111,7 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     const directory = temporary();
     const key = "magpie-secret-key-for-probe";
     const seen = [];
+    const judged = [];
     const shapes = [];
     const inline = [];
     const server = createHttpServer((request, response) => {
@@ -3139,6 +3143,13 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
           return;
         }
         const parsed = JSON.parse(body);
+        if (parsed.output_config !== undefined) {
+          judged.push(parsed);
+          response.setHeader("content-type", "application/json");
+          const text = parsed.model.endsWith("haiku-5-5") ? '{"choice":"yes"}' : "Yes, it is blue.";
+          response.end(JSON.stringify({ content: [{ type: "text", text }] }));
+          return;
+        }
         if (parsed.tools !== undefined) {
           const beta = request.headers["anthropic-beta"] ?? null;
           inline.push({
@@ -3245,6 +3256,13 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
           },
         ],
         secretReferences: [{ ref: "magpie-key", version: "v1", purpose: "model-provider" }],
+        runPolicy: {
+          judgments: {
+            ownerIntent: { modelRef: "magpie:claude-2/claude-haiku-5-5" },
+            outsideEffect: { modelRef: "magpie:claude-2/claude-haiku-5-5" },
+            outboundContent: { modelRef: "magpie:claude-2/claude-sonnet-5-5" },
+          },
+        },
       }),
     );
     const state = path.join(directory, "state");
@@ -3364,6 +3382,20 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
       /OPS_CACHE_PROBE inline_beta_added \{"status":200.*"cache_read_input_tokens":5300.*"called":\["probe_lookup"\]/u,
     );
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE inline_no_beta_added \{"status":400/u);
+    expect(judged.map(({ model }) => model)).toEqual([
+      ...Array(3).fill("claude-2/claude-haiku-5-5"),
+      ...Array(3).fill("claude-2/claude-sonnet-5-5"),
+    ]);
+    expect(
+      result.stdout.match(
+        /judgment \["magpie:claude-2\/claude-haiku-5-5",\{"round":\d,"status":200,"ms":\d+,"shaped":true\}\]/gu,
+      ),
+    ).toHaveLength(3);
+    expect(
+      result.stdout.match(
+        /judgment \["magpie:claude-2\/claude-sonnet-5-5",\{"round":\d,"status":200,"ms":\d+,"shaped":false\}\]/gu,
+      ),
+    ).toHaveLength(3);
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE shape_no_thinking \{"status":200/u);
     expect(result.stdout).toMatch(
       /OPS_CACHE_PROBE shape_reasoning_effort_none \{"status":400.*Extra inputs are not permitted/u,
@@ -4183,6 +4215,9 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
       "https://example.com/": "200",
       "relay.himawari.internal": '{"error":{"type":"RELAY_AWAY"}} 503',
       "echo apart": "apart\n",
+      "himawari-project-program start":
+        '{"state":"known","programs":[{"name":"web","url":"http://localhost:8231","state":"ready"}]}\n',
+      "door one 8231": "HTTP/1.1 200 OK\r\n\r\nshown-by-the-program",
       ...changed,
     };
     const seen = [];
@@ -4191,7 +4226,20 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
       socket.on("data", (chunk) => {
         text += chunk;
         if (!text.includes("\n")) return;
-        const { method, params } = JSON.parse(text);
+        const { method, params } = JSON.parse(text.slice(0, text.indexOf("\n")));
+        if (method === "door") {
+          const opened = answers[`door ${params.line} ${params.port}`];
+          if (opened === undefined)
+            socket.end(
+              `${JSON.stringify({ ok: false, error: { code: "COMPUTER_PROGRAM_NOT_RUNNING" } })}\n`,
+            );
+          else if (text.includes("GET / ")) socket.end(opened);
+          else {
+            seen.push({ method, ...params });
+            socket.write(`${JSON.stringify({ ok: true, result: {} })}\n`);
+          }
+          return;
+        }
         seen.push({ method, ...params });
         const script = params.argv?.[2] ?? "";
         const stdout = answers[Object.keys(answers).find((part) => script.includes(part))] ?? "";
@@ -4218,6 +4266,11 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
       [{ "/dev/tcp": "200 169.254.169.254:80" }, "line_cannot_reach_inside_addresses"],
       [{ "echo apart": "/usr/bin/figlet\napart\n" }, "lines_do_not_share_files"],
       [{ "relay.himawari.internal": "{} 200" }, "model_requests_stop_at_the_exit"],
+      [{ "door one 8231": undefined }, "a_running_program_opens_through_the_door"],
+      [
+        { "door two 8231": "HTTP/1.1 200 OK\r\n\r\nshown-by-the-program" },
+        "the_door_stays_shut_for_other_ports_and_lines",
+      ],
     ]) {
       const directory = temporary();
       const { socketPath, seen, server } = await fakeProjectComputers(directory, changed);
@@ -4499,6 +4552,30 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     const { child } = run("stop", directory);
     expect(child.status).toBe(64);
     expect(child.stderr).toContain("OPS_REFUSED ACTION_INVALID");
+  });
+
+  it("the probe and the errands walk ask to watch the browser with everything the computers service and the browser itself require", () => {
+    const sources = readdirSync(operations, { recursive: true })
+      .map((name) => path.join(operations, String(name)))
+      .filter((file) => /\.(?:sh|mjs)$/u.test(file))
+      .map((file) => ({ file: path.basename(file), text: readFileSync(file, "utf8") }))
+      .filter(({ text }) => text.includes('method: "live"'));
+    expect(sources.length).toBeGreaterThan(0);
+    const asking = sources.flatMap(({ file, text }) => {
+      const requests = [...text.matchAll(/method: "live", params: (\{[^{}]*\})/gu)];
+      expect(requests.length, file).toBe(text.split('method: "live"').length - 1);
+      return requests.map(([, params]) => ({ file, params }));
+    });
+    for (const { file, params } of asking) {
+      const request = runInNewContext(`(${params})`, {
+        owners: { a: "owner-a" },
+        ownerId: "owner-a",
+        publicSession: "a".repeat(32),
+        session: "a".repeat(32),
+        browser: { stepImageQuality: 50 },
+      });
+      expect(() => validateLiveRequest(liveRequest(request)), file).not.toThrow();
+    }
   });
 
   it("every shell step of the production-ops workflow is valid bash", () => {

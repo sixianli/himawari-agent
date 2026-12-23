@@ -3266,9 +3266,12 @@ const approvalDisplayText = (maximum: number): Schema<string> => ({
 });
 
 export const APPROVAL_DISPLAY_BODY_MAX_CHARACTERS = 20_001;
+export const APPROVAL_DISPLAY_TITLE_MAX_CHARACTERS = 301;
+export const APPROVAL_CARD_LABEL_MAX_CHARACTERS = 40;
+export const APPROVAL_CARD_TEXT_MAX_CHARACTERS = 4001;
 
 const approvalDisplaySchema = object({
-  displayTitle: nullable(approvalDisplayText(301)),
+  displayTitle: nullable(approvalDisplayText(APPROVAL_DISPLAY_TITLE_MAX_CHARACTERS)),
   bodyPreview: nullable(approvalDisplayText(APPROVAL_DISPLAY_BODY_MAX_CHARACTERS)),
   askedBecause: object({
     kind: enumeration(["rule", "no_rule_allows"]),
@@ -3281,6 +3284,25 @@ const approvalDisplaySchema = object({
       threadTitle: nullable(approvalDisplayText(121)),
       task: nullable(approvalDisplayText(129)),
       subthread: nullable(approvalDisplayText(21)),
+    }),
+  ),
+  card: nullable(
+    object({
+      rows: array(
+        object({
+          label: boundedString(APPROVAL_CARD_LABEL_MAX_CHARACTERS),
+          value: approvalDisplayText(APPROVAL_CARD_TEXT_MAX_CHARACTERS),
+        }),
+      ),
+      warnings: array(approvalDisplayText(APPROVAL_CARD_TEXT_MAX_CHARACTERS)),
+      fields: array(
+        object({
+          label: approvalDisplayText(APPROVAL_CARD_TEXT_MAX_CHARACTERS),
+          value: approvalDisplayText(APPROVAL_CARD_TEXT_MAX_CHARACTERS),
+        }),
+      ),
+      confirm: boundedString(20),
+      decline: boundedString(20),
     }),
   ),
   handOver: nullable(
