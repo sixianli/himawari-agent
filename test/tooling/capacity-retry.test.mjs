@@ -23,8 +23,9 @@ function fake({
   jobs = [{ id: 1, conclusion: "cancelled" }],
   notes = { 1: [{ message: NOT_ACQUIRED }] },
   siblings = [],
-  pull = { state: "open", draft: false, head: { sha: SHA } },
+  pulls = [{ number: 5, draft: false, head: { sha: SHA } }],
   runs = [],
+  onlyWorkflow = "",
   branches = { br: SHA },
 } = {}) {
   const calls = [];
@@ -33,16 +34,15 @@ function fake({
     if (endpoint.includes("/jobs?")) return { jobs };
     if (endpoint.includes("/annotations"))
       return notes[endpoint.match(/check-runs\/(\d+)\//u)[1]] ?? [];
-    if (endpoint.includes("/pulls/")) return pull;
+    if (endpoint.includes("/pulls?")) return pulls;
     if (endpoint.includes("/git/matching-refs/heads/")) {
       const prefix = decodeURIComponent(endpoint.split("/heads/")[1]);
       return Object.entries(branches)
         .filter(([name]) => name.startsWith(prefix))
         .map(([name, sha]) => ({ ref: `refs/heads/${name}`, object: { sha } }));
     }
-    if (endpoint.includes("/workflows/") && endpoint.includes("status=completed"))
-      return { workflow_runs: runs };
-    if (endpoint.includes("/workflows/")) return { workflow_runs: siblings };
+    if (endpoint.includes("/workflows/") && (!onlyWorkflow || endpoint.includes(onlyWorkflow)))
+      return { workflow_runs: [...siblings, ...runs] };
     return {};
   };
   return { api, calls };
@@ -60,6 +60,8 @@ const run = (extra) => ({
   created_at: new Date().toISOString(),
   ...extra,
 });
+const later = (extra) =>
+  run({ id: 8, run_number: 11, status: "in_progress", conclusion: null, ...extra });
 
 describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () => {
   it("2026-12-07 的情形：PR 上 apple/iphone 排了几十分钟没分到机器被取消，PR 还是同一个提交 → 重跑失败的作业", async () => {
@@ -141,13 +143,25 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
         why,
       });
     };
-    await check({ siblings: [{ id: 8, run_number: 11 }] }, "superseded-by=8");
-    await check({ pull: { state: "closed", head: { sha: SHA } } }, "pull-request-closed");
-    await check({ pull: { state: "open", draft: true, head: { sha: SHA } } }, "pull-request-draft");
+    await check({ siblings: [later()] }, "superseded-by=8");
+    await check({ pulls: [] }, "pull-request-closed");
+    await check({ pulls: [{ number: 5, draft: true, head: { sha: SHA } }] }, "pull-request-draft");
     await check(
-      { pull: { state: "open", draft: false, head: { sha: "b".repeat(40) } } },
+      { pulls: [{ number: 5, draft: false, head: { sha: "b".repeat(40) } }] },
       "not-the-current-head",
     );
+  });
+
+  it("别的分支、或同一条分支上另一种触发方式的新运行，不算更新的一轮", async () => {
+    for (const sibling of [later({ head_branch: "br-2" }), later({ event: "workflow_dispatch" })])
+      expect(
+        await decide({
+          repo: "o/r",
+          workflow: "apple.yml",
+          run: run(),
+          api: fake({ siblings: [sibling] }).api,
+        }),
+      ).toMatchObject({ action: "rerun" });
   });
 
   it("推送、定时、手动触发的运行没分到 Mac 都重跑；重跑有上限", async () => {
@@ -213,12 +227,8 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
       head_branch: "main",
       pull_requests: [],
     });
-    const later = (display_title) => ({
-      id: 8,
-      run_number: 11,
-      event: "workflow_dispatch",
-      display_title,
-    });
+    const next = (display_title) =>
+      later({ event: "workflow_dispatch", display_title, head_branch: "main" });
     const answer = (sibling) =>
       decide({
         repo: "o/r",
@@ -226,8 +236,8 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
         run: nightly,
         api: fake({ siblings: [sibling] }).api,
       });
-    expect(await answer(later("Apple"))).toMatchObject({ action: "rerun" });
-    expect(await answer(later(NIGHTLY_RUN_TITLE))).toEqual({
+    expect(await answer(next("Apple"))).toMatchObject({ action: "rerun" });
+    expect(await answer(next(NIGHTLY_RUN_TITLE))).toEqual({
       action: "none",
       why: "superseded-by=8",
     });
@@ -240,12 +250,12 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
       { id: 1, name: "mac-release/publish", conclusion: "cancelled" },
       { id: 3, name: "mac-release/check-notarization", conclusion: "skipped" },
     ];
-    const withLaterRun = (jobs, later) => {
-      const { api, calls } = fake({ jobs, siblings: [{ id: 8, run_number: 11 }] });
+    const withLaterRun = (jobs, laterJobs) => {
+      const { api, calls } = fake({ jobs, siblings: [later({ head_branch: "main" })] });
       return {
         calls,
         api: async (method, endpoint) =>
-          endpoint.includes("/runs/8/jobs?") ? { jobs: later } : api(method, endpoint),
+          endpoint.includes("/runs/8/jobs?") ? { jobs: laterJobs } : api(method, endpoint),
       };
     };
 
@@ -295,11 +305,47 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
     const broken = await scan({
       repo: "o/r",
       api: async (_method, endpoint) => {
-        if (endpoint.includes("status=completed")) return { workflow_runs: [run()] };
+        if (endpoint.includes("/workflows/")) return { workflow_runs: [run()] };
         throw new Error("boom");
       },
     });
     expect(broken[0]).toMatch(/^::warning::CAPACITY_RETRY_FAILED run=7 boom/u);
+  });
+
+  it("扫一遍只为还可能要重跑的运行去问 GitHub：108 个被取消的旧运行不多花一次（12-23 一遍要问 130 多次，把仓库每小时的次数用完，自动上线跟着失败，I-261223-tg08）", async () => {
+    const lostJobs = Array.from({ length: 6 }, (_, index) => ({
+      id: index + 1,
+      name: `job ${index}`,
+      conclusion: "cancelled",
+    }));
+    const notes = Object.fromEntries(
+      lostJobs.map(({ id }) => [id, [{ message: "The run was canceled by @someone." }]]),
+    );
+    const stale = Array.from({ length: 27 }, (_, index) => [
+      run({ id: 1000 + index, run_number: index, head_branch: "br" }),
+      run({ id: 2000 + index, head_branch: `closed-${index}`, pull_requests: [{ number: 900 }] }),
+      run({ id: 3000 + index, head_branch: `draft-${index}`, pull_requests: [{ number: 6 }] }),
+      run({ id: 4000 + index, head_branch: `moved-${index}`, pull_requests: [{ number: 7 }] }),
+    ]).flat();
+    const current = run({ id: 7, run_number: 100, conclusion: "failure" });
+    const setup = {
+      jobs: lostJobs,
+      notes,
+      pulls: [
+        { number: 5, draft: false, head: { sha: SHA } },
+        { number: 6, draft: true, head: { sha: SHA } },
+        { number: 7, draft: false, head: { sha: "b".repeat(40) } },
+      ],
+    };
+    const requests = async (runs) => {
+      const { api, calls } = fake({ ...setup, runs, onlyWorkflow: "/apple.yml/" });
+      await scan({ repo: "o/r", api });
+      return calls;
+    };
+    const listings = WATCHED_WORKFLOWS.length + 1;
+    const superseding = run({ id: 8, run_number: 101, status: "in_progress", conclusion: null });
+    expect(await requests([superseding, ...stale])).toHaveLength(listings);
+    expect(await requests([current, ...stale])).toHaveLength(listings + 2);
   });
 
   it("工作流盯着的名字和脚本里每个工作流文件的名字一致，并且带 actions: write", () => {

@@ -29,6 +29,13 @@ let site: SignInSite;
 let computer: ComputerOnThisMachine;
 let loginRefs: { username: string; password: string; button: string };
 const closers: (() => Promise<void>)[] = [];
+const MATCHES = {
+  same: { verdict: "same", confidence: 980 },
+  unsaid: { verdict: "nothing", confidence: 980 },
+  ready: { verdict: "ready", confidence: 980 },
+  step: { verdict: "agent", confidence: 980 },
+  plain: { verdict: "plain", confidence: 980 },
+} as const;
 
 const pageWaits = { slowAfterMs: 8_000, reopenAfterMs: 20_000, giveUpAfterMs: 30_000 };
 
@@ -47,6 +54,7 @@ function browserTools(options: Partial<ProductionBrowserToolsOptions> = {}) {
     settleMs: 200,
     maxDownloadBytes: 1024 * 1024,
     handOverWaitMs: 600_000,
+    runFinished: async () => true,
     acceptsImages: () => false,
     now: () => Date.now(),
     ...options,
@@ -68,6 +76,10 @@ function step(args: Record<string, unknown>): RuntimeToolInvocation {
 
 const allowed = {
   sendOut: async () => ({ approved: false }),
+  refuseSecrets: async () => undefined,
+  approveCard: async (): Promise<never> => {
+    throw new Error("UNEXPECTED_CARD");
+  },
   markPlace: async () => undefined,
   authorizeSites: async () => undefined,
   handOver: async (): Promise<never> => {
@@ -81,6 +93,10 @@ const allowed = {
     throw new Error("UNEXPECTED_UPLOAD");
   },
 };
+
+async function turnOff() {
+  await computer?.run(["stop"], new Uint8Array(), new Date(Date.now() + 90_000).toISOString());
+}
 
 async function look(args: Record<string, unknown>) {
   return (await browserTools().run(step(args), allowed)).value as {
@@ -98,12 +114,13 @@ beforeAll(async () => {
 }, TEST_MS);
 
 afterAll(async () => {
-  await computer?.run(["stop"], new Uint8Array(), new Date(Date.now() + 90_000).toISOString());
+  await turnOff();
   await site?.close();
   if (home) await rm(home, { recursive: true, force: true });
 }, TEST_MS);
 
 beforeEach(async () => {
+  await turnOff();
   await look({ action: "open", url: `${SIGN_IN_SITE}/logout` });
   const { text } = await look({ action: "open", url: `${SIGN_IN_SITE}/login` });
   const [username, password] = [...text.matchAll(/\[(e\d+) textbox "[^"]*"/gu)].map(
@@ -186,6 +203,41 @@ describe("a browser step that waits for the owner survives a new version taking 
       expect(card).toBeDefined();
       await service.restart();
       await service.answer(card, true);
+      await service.pump();
+      expect(service.failures).toEqual([]);
+      expect(await service.statusOf(runId)).toBe("completed");
+      expect(sentToModel(service.observed.at(-1))).toContain(`${SIGN_IN_SITE}/login`);
+      expect(await service.waitingCards()).toEqual([]);
+    },
+    TEST_MS,
+  );
+
+  it(
+    "submits once what one card said when the owner approves that card after a restart",
+    async () => {
+      const { button } = loginRefs;
+      const card = {
+        title: "Sign in to the test site?",
+        rows: [{ label: "Site", value: SIGN_IN_SITE }],
+        shares: [],
+        also: [],
+      };
+      const { service } = await open(
+        [[browserCall("submit", { action: "submit", ref: button, card })]],
+        () => ({
+          submissionCheck: {
+            check: { check: async () => MATCHES },
+            minConfidence: 900,
+            timeoutMs: 5_000,
+          },
+        }),
+      );
+      const runId = await service.ownerSays();
+      await service.pump();
+      const [waiting] = await service.waitingCards();
+      expect(waiting?.display?.displayTitle).toBe(card.title);
+      await service.restart();
+      await service.answer(waiting, true);
       await service.pump();
       expect(service.failures).toEqual([]);
       expect(await service.statusOf(runId)).toBe("completed");

@@ -22,11 +22,15 @@ import type {
 import {
   CONVERSATION_RECALL_BLOCK_REF,
   contextArtifactOperationKey,
+  isLateMark,
   isProductContextRunState,
+  isProductContextSetAsides,
   type ProductContextBlock,
   type ProductContextEnvelopeV1,
+  type ProductContextHistoryItem,
   type ProductContextMessageRole,
   type ProductContextRunState,
+  type ProductContextSetAside,
   RUNTIME_ENVIRONMENT_BLOCK_REF,
 } from "../ports/context-projection.js";
 import {
@@ -60,6 +64,7 @@ export interface ContextThreadMessage {
   readonly relevanceScore?: number;
   readonly sequence?: number;
   readonly runState?: ProductContextRunState;
+  readonly late?: NonNullable<ProductContextHistoryItem["late"]>;
 }
 
 export interface ContextPolicySummary {
@@ -195,11 +200,15 @@ export class ContextFormationService implements ContextFormationPort {
     )
       throw new Error("RUNTIME_HISTORY_CLASSIFICATION_DENIED");
     const runStates = new Map(snapshot?.runStates.map((state) => [state.runId, state]));
+    const lateResults = new Map(
+      snapshot?.lateResults.map(({ messageId, question }) => [messageId, { question }]),
+    );
     const sourceMessages = snapshot
       ? snapshot.messages.map((message) =>
           contextMessageFromProductMessage(
             message,
             message.runId ? runStates.get(message.runId) : undefined,
+            lateResults.get(message.id),
           ),
         )
       : request.threadMessages;
@@ -392,7 +401,12 @@ export class ContextFormationService implements ContextFormationPort {
       ...(snapshot?.runtimeHistory && "payloadRef" in snapshot.runtimeHistory.reference
         ? [snapshot.runtimeHistory.reference.payloadRef]
         : []),
-      ...selectedHistory.map(({ payloadRef }) => payloadRef),
+      ...selectedHistory.flatMap(({ payloadRef, late }) =>
+        late?.question ? [payloadRef, late.question.contentRef] : [payloadRef],
+      ),
+      ...(snapshot?.setAsides ?? []).flatMap(({ question }) =>
+        question ? [question.contentRef] : [],
+      ),
       request.trigger.payloadRef,
       ...request.policies.map(({ payloadRef }) => payloadRef),
       ...(request.answerLocalePolicy ? [request.answerLocalePolicy.payloadRef] : []),
@@ -407,6 +421,7 @@ export class ContextFormationService implements ContextFormationPort {
       sourceWatermark,
       selectedHistory,
       runtimeHistory: snapshot?.runtimeHistory,
+      setAsides: snapshot?.setAsides ?? [],
       selected,
       profile,
       conversationRecall,
@@ -646,6 +661,7 @@ export class ContextFormationService implements ContextFormationPort {
     readonly sourceWatermark: number | null;
     readonly selectedHistory: readonly ContextThreadMessage[];
     readonly runtimeHistory?: ProductContextEnvelopeV1["runtimeHistory"];
+    readonly setAsides: readonly ProductContextSetAside[];
     readonly selected: readonly SelectedMemory[];
     readonly profile?: OwnerProfile;
     readonly conversationRecall?: ContextConversationRecall | undefined;
@@ -658,6 +674,7 @@ export class ContextFormationService implements ContextFormationPort {
       occurredAt: message.occurredAt,
       dataClassification: message.dataClassification ?? request.dataClassification,
       ...(message.runState ? { runState: message.runState } : {}),
+      ...(message.late ? { late: message.late } : {}),
     }));
     const systemPolicyRefs = [
       ...request.policies.map(({ ref, payloadRef }) => ({
@@ -729,6 +746,7 @@ export class ContextFormationService implements ContextFormationPort {
       policyVersion: request.policyVersion,
       history: Object.freeze(history),
       ...(input.runtimeHistory ? { runtimeHistory: input.runtimeHistory } : {}),
+      ...(input.setAsides.length > 0 ? { setAsides: input.setAsides } : {}),
       prompt: Object.freeze({
         id: request.trigger.id,
         sourceType: request.trigger.sourceType,
@@ -771,6 +789,7 @@ function excludedHistoryByReason(
 function contextMessageFromProductMessage(
   message: ProductThreadMessage,
   runState: ProductContextRunState | undefined,
+  late: ContextThreadMessage["late"],
 ): ContextThreadMessage {
   return Object.freeze({
     id: message.id,
@@ -781,6 +800,7 @@ function contextMessageFromProductMessage(
     sequence: message.sequence,
     dataClassification: storedClassification(message.dataClassification),
     ...(runState ? { runState } : {}),
+    ...(late ? { late } : {}),
   });
 }
 
@@ -827,6 +847,7 @@ function isProductContextEnvelopeV1(value: unknown): value is ProductContextEnve
         !isProductContextRunState(value["runtimeHistory"]["runState"]) ||
         value["runtimeHistory"]["reference"].runId !==
           value["runtimeHistory"]["runState"].runId)) ||
+    !isProductContextSetAsides(value["setAsides"]) ||
     !isRecord(value["prompt"]) ||
     !Array.isArray(value["systemPolicyRefs"]) ||
     !Array.isArray(value["contextBlocks"])
@@ -855,7 +876,8 @@ function isProductContextEnvelopeV1(value: unknown): value is ProductContextEnve
         isNonEmptyText(item["contentRef"]) &&
         isNonEmptyText(item["occurredAt"]) &&
         isDataClassification(item["dataClassification"]) &&
-        (item["runState"] === undefined || isProductContextRunState(item["runState"]))
+        (item["runState"] === undefined || isProductContextRunState(item["runState"])) &&
+        isLateMark(item["late"])
       );
     }) &&
     value["systemPolicyRefs"].every((item: unknown) => {

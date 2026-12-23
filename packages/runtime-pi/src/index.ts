@@ -44,6 +44,7 @@ export {
 } from "./model-output-budget.js";
 export { getPiModelPresentation } from "./model-presentation.js";
 export { createPiFilePreparationPool } from "./pi-file-preparation-pool.js";
+export { type JudgmentUsage, PiJudge, type PiJudgeOptions } from "./pi-judge.js";
 export {
   type PiModelPayloadBoundary,
   PiModelTransport,

@@ -614,7 +614,10 @@ export class ProductThreadGatewayAdapter
               memoryNotices: memoryNotices.get(message.id) ?? [],
               skillNotices: skillNotices.get(message.id) ?? [],
             })),
-            runs: result.runs.map((run) => ({ ...run, runId: run.runId })),
+            runs: result.runs.map(({ setAside: _setAside, ...run }) => ({
+              ...run,
+              runId: run.runId,
+            })),
             nextSequence,
             snapshotRef,
             generatedAt,

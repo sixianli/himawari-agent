@@ -101,6 +101,7 @@ beforeAll(async () => {
     giveUpAfterMs: 30_000,
     maxDownloadBytes: 1024 * 1024,
     handOverWaitMs: 60_000,
+    runFinished: async () => false,
     acceptsImages: () => false,
     now: () => Date.now(),
     vault: { scope, service },
@@ -144,6 +145,10 @@ function call(args: Record<string, unknown>): RuntimeToolInvocation {
 
 const hooks = {
   sendOut: async () => ({ approved: false }),
+  refuseSecrets: async () => undefined,
+  approveCard: async (): Promise<never> => {
+    throw new Error("UNEXPECTED_CARD");
+  },
   authorizeSites: async () => undefined,
   handOver: async (): Promise<never> => {
     throw new Error("BROWSER_HAND_OVER_NOT_EXPECTED");

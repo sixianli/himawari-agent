@@ -75,10 +75,9 @@ export interface ModelDescriptor {
   readonly disclosure: ModelDisclosure;
   readonly capabilities: readonly string[];
   readonly secretRequirement: ModelSecretRequirement | null;
-  readonly providerRouting?: ModelProviderRouting;
 }
 
-export type ModelRoutingClass = "primary" | "specialist" | "local" | "fallback";
+export type ModelRoutingClass = "primary" | "local" | "fallback";
 
 export type ModelDisclosure = "local_only" | "trusted_remote" | "external_remote";
 
@@ -86,11 +85,6 @@ export interface ModelSecretRequirement {
   readonly secretRef: string;
   readonly secretVersion: string;
   readonly purpose: string;
-}
-
-export interface ModelProviderRouting {
-  readonly order: readonly string[];
-  readonly sort: "cost";
 }
 
 export interface ModelInvocationRequest {
@@ -580,12 +574,19 @@ export interface RuntimeSteerNote {
   readonly images?: readonly RuntimeProjectionImage[];
 }
 
+export interface RuntimeStepEnd {
+  take(): Promise<readonly RuntimeSteerNote[]>;
+  answering(now: boolean): void;
+  close(): void;
+}
+
 export interface RuntimeWebHistory {
   shown(address: string): boolean;
   sent(): readonly { readonly tool: string; readonly arguments: JsonObject }[];
 }
 
 export interface RuntimeToolPort {
+  followStepEnds?(runId: RunId): RuntimeStepEnd;
   subscribeSteer?(runId: RunId, listener: (note: RuntimeSteerNote) => boolean): () => void;
   subscribeBackground?(
     runId: RunId,

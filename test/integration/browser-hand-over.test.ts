@@ -240,6 +240,7 @@ describe("Himawari asks the owner to take over the browser", () => {
         giveUpAfterMs: 30_000,
         maxDownloadBytes: 1024 * 1024,
         handOverWaitMs: 1_000,
+        runFinished: async () => false,
         acceptsImages: () => false,
         now: () => Date.now(),
       });

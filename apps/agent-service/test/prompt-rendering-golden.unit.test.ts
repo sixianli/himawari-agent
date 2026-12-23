@@ -6,7 +6,7 @@ import {
   embeddingDocumentText,
   embeddingQueryText,
   JINA_V5_SMALL_INT8_PROFILE,
-  QWEN3_EMBEDDING_8B_PROFILE,
+  QWEN3_EMBEDDING_0_6B_INT8_PROFILE,
 } from "@himawari-agent/application";
 import { episodeSummaryPrompt } from "@himawari-agent/memory-engine";
 import * as catalog from "@himawari-agent/prompt-catalog";
@@ -194,10 +194,12 @@ describe("[PROMPT-GOLDEN] rendered prompts stay byte-identical while text moves 
   });
 
   it("[P3-1] each embedding profile turns a query and a document into exactly the bytes its stored vectors were made from", () => {
-    expect(embeddingQueryText(QWEN3_EMBEDDING_8B_PROFILE, "晚饭")).toBe(
+    expect(embeddingQueryText(QWEN3_EMBEDDING_0_6B_INT8_PROFILE, "晚饭")).toBe(
       "Instruct: Given a question from the owner of a personal assistant, retrieve the remembered facts about the owner that help answer it\nQuery:晚饭",
     );
-    expect(embeddingDocumentText(QWEN3_EMBEDDING_8B_PROFILE, "主人爱吃面")).toBe("主人爱吃面");
+    expect(embeddingDocumentText(QWEN3_EMBEDDING_0_6B_INT8_PROFILE, "主人爱吃面")).toBe(
+      "主人爱吃面",
+    );
     expect(embeddingQueryText(JINA_V5_SMALL_INT8_PROFILE, "晚饭")).toBe("Query: 晚饭");
     expect(embeddingDocumentText(JINA_V5_SMALL_INT8_PROFILE, "主人爱吃面")).toBe(
       "Document: 主人爱吃面",

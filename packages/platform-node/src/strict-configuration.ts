@@ -30,19 +30,19 @@ import {
   type DeviceHardLimitKey,
   type FileDiffConfiguration,
   findEmbeddingProfile,
-  GATEWAY_EMBEDDING_PROVIDER,
   type HttpConfiguration,
   type IdentityConfiguration,
   IMPORT_DUPLICATE_DEFAULTS,
   IMPORT_DUPLICATE_RANGES,
-  type ImportDuplicateConfiguration,
   type ImportDuplicateTuning,
   INBOX_SETTING_DEFINITIONS,
   isWebProviderId,
+  JUDGMENT_CONFIDENCE_MAXIMUM,
+  JUDGMENT_KINDS,
+  type JudgmentSettings,
+  type JudgmentsConfiguration,
   LOCAL_ONNX_EMBEDDING_PROVIDER,
   type ModelCostDescriptor,
-  type ModelProviderRouting,
-  type OwnerIntentCheckConfiguration,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   PERCEPTION_CONFIGURATION_RANGES,
   type PerceptionConfiguration,
@@ -391,20 +391,6 @@ function stringArray(value: unknown, field: string): readonly string[] {
   return Object.freeze(result);
 }
 
-function providerRouting(value: unknown, field: string): ModelProviderRouting {
-  const input = record(value, field);
-  rejectUnknown(input, ["order", "sort"], field);
-  if (!Array.isArray(input["order"]) || input["order"].length === 0)
-    throw invalid(`${field}.order`, "must be a non-empty array");
-  const order = input["order"].map((entry, index) =>
-    safeReference(entry, `${field}.order[${index}]`),
-  );
-  if (new Set(order).size !== order.length)
-    throw invalid(`${field}.order`, "must not contain duplicates");
-  if (input["sort"] !== "cost") throw invalid(`${field}.sort`, "must be cost");
-  return Object.freeze({ order: Object.freeze(order), sort: "cost" });
-}
-
 function modelCost(value: unknown, field: string): ModelCostDescriptor {
   const input = record(value, field);
   rejectUnknown(input, ["input", "output", "cacheRead", "cacheWrite"], field);
@@ -435,11 +421,10 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
   const field = `modelDescriptors[${index}]`;
   const input = record(value, field);
   const role = string(input["role"], `${field}.role`);
-  if (!(["primary", "specialist", "embedding"] as const).includes(role as never)) {
+  if (!(["primary", "embedding"] as const).includes(role as never)) {
     throw invalid(`${field}.role`, "is not a supported role");
   }
   const generation = role !== "embedding";
-  const declaredApi = generation ? input["api"] : undefined;
   rejectUnknown(
     input,
     [
@@ -453,20 +438,17 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
       "capabilities",
       "cost",
       ...(generation
-        ? declaredApi === "typesafe-systemone"
-          ? ["priority", "name", "api", "modelVersion"]
-          : [
-              "priority",
-              "name",
-              "api",
-              "reasoning",
-              "reasoningRequired",
-              "input",
-              "contextWindow",
-              "maxTokens",
-              "providerRouting",
-              "baseUrl",
-            ]
+        ? [
+            "priority",
+            "name",
+            "api",
+            "reasoning",
+            "reasoningRequired",
+            "input",
+            "contextWindow",
+            "maxTokens",
+            "baseUrl",
+          ]
         : ["dimensions", "artifactSha256"]),
     ],
     field,
@@ -504,9 +486,7 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
         ? {}
         : { artifactSha256: sha256Digest(input["artifactSha256"], `${field}.artifactSha256`) }),
     };
-    const profiled =
-      descriptor.provider === LOCAL_ONNX_EMBEDDING_PROVIDER ||
-      descriptor.provider === GATEWAY_EMBEDDING_PROVIDER;
+    const profiled = descriptor.provider === LOCAL_ONNX_EMBEDDING_PROVIDER;
     const profile = profiled ? findEmbeddingProfile(descriptor.provider, descriptor.model) : null;
     if (profiled && !profile) throw invalid(`${field}.model`, "is not a known embedding profile");
     if (profile && !profile.dimensions.includes(descriptor.dimensions))
@@ -522,32 +502,10 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
         throw invalid(`${field}.artifactSha256`, "is required for local-onnx");
     } else if (descriptor.artifactSha256 !== undefined)
       throw invalid(`${field}.artifactSha256`, "is only supported for local-onnx");
-    if (descriptor.provider === GATEWAY_EMBEDDING_PROVIDER && descriptor.secretRef === null)
-      throw invalid(`${field}.secretRef`, "is required for AI Gateway");
     return Object.freeze(descriptor);
   }
   const api = string(input["api"], `${field}.api`);
-  if (api !== "openai-completions" && api !== "typesafe-systemone")
-    throw invalid(`${field}.api`, "is unsupported");
-  if (api === "typesafe-systemone") {
-    const descriptor: ConfiguredModelDescriptor = {
-      ...base,
-      role: "specialist",
-      priority: integer(input["priority"], `${field}.priority`, 1, 10_000),
-      name: string(input["name"], `${field}.name`),
-      api: "typesafe-systemone",
-      ...(input["modelVersion"] === undefined
-        ? {}
-        : { modelVersion: safeReference(input["modelVersion"], `${field}.modelVersion`) }),
-    };
-    if (descriptor.cost.output !== 0)
-      throw invalid(`${field}.cost.output`, "must be zero for the decision endpoint");
-    if (role !== "specialist")
-      throw invalid(`${field}.role`, "TypeSafe requires the specialist role");
-    return Object.freeze(descriptor);
-  }
-  if (role === "specialist")
-    throw invalid(`${field}.role`, "specialist requires the TypeSafe decision API");
+  if (api !== "openai-completions") throw invalid(`${field}.api`, "is unsupported");
   const descriptor: ConfiguredCompletionsGenerationModelDescriptor = {
     ...base,
     role: "primary",
@@ -566,9 +524,6 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
       Number.MAX_SAFE_INTEGER,
     ),
     maxTokens: integer(input["maxTokens"], `${field}.maxTokens`, 1, 32768),
-    ...(input["providerRouting"] === undefined
-      ? {}
-      : { providerRouting: providerRouting(input["providerRouting"], `${field}.providerRouting`) }),
     ...(input["baseUrl"] === undefined
       ? {}
       : { baseUrl: loopbackHttpUrl(input["baseUrl"], `${field}.baseUrl`) }),
@@ -576,24 +531,11 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
   if (descriptor.reasoningRequired && !descriptor.reasoning) {
     throw invalid(`${field}.reasoningRequired`, "requires a reasoning-capable model");
   }
-  if (descriptor.provider === "vercel-ai-gateway") {
-    if (descriptor.model !== "deepseek/deepseek-v4.1-flash")
-      throw invalid(`${field}.model`, "must be deepseek/deepseek-v4.1-flash");
-    if (descriptor.secretRef === null)
-      throw invalid(`${field}.secretRef`, "is required for AI Gateway");
-    if (descriptor.providerRouting === undefined)
-      throw invalid(`${field}.providerRouting`, "is required for AI Gateway");
-    if (descriptor.baseUrl !== undefined)
-      throw invalid(`${field}.baseUrl`, "is not supported for AI Gateway");
-  } else if (descriptor.provider === "magpie") {
-    if (descriptor.role !== "primary")
-      throw invalid(`${field}.role`, "Magpie requires the primary role");
+  if (descriptor.provider === "magpie") {
     if (descriptor.baseUrl === undefined)
       throw invalid(`${field}.baseUrl`, "is required for Magpie");
     if (descriptor.secretRef === null)
       throw invalid(`${field}.secretRef`, "is required for Magpie");
-    if (descriptor.providerRouting !== undefined)
-      throw invalid(`${field}.providerRouting`, "is not supported for Magpie");
   } else if (descriptor.baseUrl !== undefined) {
     throw invalid(`${field}.baseUrl`, "is only supported for Magpie");
   }
@@ -1208,11 +1150,11 @@ function parseReviewPrereview(
   });
 }
 
-function parseImportDuplicates(value: unknown): ImportDuplicateConfiguration {
+function parseImportDuplicates(value: unknown): ImportDuplicateTuning {
   const field = "configuration.runPolicy.importDuplicates";
   const input = record(value, field);
-  const keys = Object.keys(IMPORT_DUPLICATE_DEFAULTS) as (keyof ImportDuplicateTuning)[];
-  rejectUnknown(input, [...keys, "model", "secretRef"], field);
+  const keys = Object.keys(IMPORT_DUPLICATE_RANGES) as (keyof ImportDuplicateTuning)[];
+  rejectUnknown(input, keys, field);
   const tuning = Object.fromEntries(
     keys.map((key) => {
       const [minimum, maximum] = IMPORT_DUPLICATE_RANGES[key];
@@ -1224,13 +1166,7 @@ function parseImportDuplicates(value: unknown): ImportDuplicateConfiguration {
       ];
     }),
   ) as unknown as ImportDuplicateTuning;
-  if (tuning.noAtMostPermille >= tuning.yesAtLeastPermille)
-    throw invalid(`${field}.noAtMostPermille`, "must be smaller than yesAtLeastPermille");
-  return Object.freeze({
-    ...tuning,
-    model: safeReference(input["model"], `${field}.model`),
-    secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
-  });
+  return Object.freeze(tuning);
 }
 
 function parseInbox(value: unknown): NonNullable<RunPolicyConfiguration["inbox"]> {
@@ -1560,23 +1496,34 @@ function parseToolRefusals(value: unknown): ToolRefusalConfiguration {
   });
 }
 
-function parseOwnerIntentCheck(value: unknown): OwnerIntentCheckConfiguration {
-  const field = "configuration.runPolicy.ownerIntentCheck";
+function parseJudgments(value: unknown): JudgmentsConfiguration {
+  const field = "configuration.runPolicy.judgments";
   const input = record(value, field);
-  rejectUnknown(
-    input,
-    ["enabled", "minConfidence", "timeoutMs", "model", "secretRef", "baseUrl"],
-    field,
+  rejectUnknown(input, JUDGMENT_KINDS, field);
+  const judgments: JudgmentsConfiguration = Object.fromEntries(
+    JUDGMENT_KINDS.filter((kind) => input[kind] !== undefined).map((kind) => [
+      kind,
+      parseJudgmentSettings(input[kind], `${field}.${kind}`),
+    ]),
   );
+  if ((judgments.ownerIntent === undefined) !== (judgments.outsideEffect === undefined))
+    throw invalid(field, "must configure ownerIntent and outsideEffect together");
+  return Object.freeze(judgments);
+}
+
+function parseJudgmentSettings(value: unknown, field: string): JudgmentSettings {
+  const input = record(value, field);
+  rejectUnknown(input, ["modelRef", "reasonFirst", "minConfidence", "timeoutMs"], field);
   return Object.freeze({
-    enabled: boolean(input["enabled"], `${field}.enabled`),
-    minConfidence: integer(input["minConfidence"], `${field}.minConfidence`, 500, 1000),
-    timeoutMs: integer(input["timeoutMs"], `${field}.timeoutMs`, 500, 30000),
-    model: safeReference(input["model"], `${field}.model`),
-    secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
-    ...(input["baseUrl"] === undefined
-      ? {}
-      : { baseUrl: loopbackHttpUrl(input["baseUrl"], `${field}.baseUrl`) }),
+    modelRef: safeReference(input["modelRef"], `${field}.modelRef`),
+    reasonFirst: boolean(input["reasonFirst"], `${field}.reasonFirst`),
+    minConfidence: integer(
+      input["minConfidence"],
+      `${field}.minConfidence`,
+      0,
+      JUDGMENT_CONFIDENCE_MAXIMUM,
+    ),
+    timeoutMs: integer(input["timeoutMs"], `${field}.timeoutMs`, 500, 60_000),
   });
 }
 
@@ -1627,7 +1574,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "version",
       "approvalBodyPreviewCharacters",
       "toolRefusals",
-      "ownerIntentCheck",
+      "judgments",
       "freezeThreadPrompts",
       "operator",
       "cacheAlert",
@@ -1673,9 +1620,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     ...(input["toolRefusals"] === undefined
       ? {}
       : { toolRefusals: parseToolRefusals(input["toolRefusals"]) }),
-    ...(input["ownerIntentCheck"] === undefined
-      ? {}
-      : { ownerIntentCheck: parseOwnerIntentCheck(input["ownerIntentCheck"]) }),
+    ...(input["judgments"] === undefined ? {} : { judgments: parseJudgments(input["judgments"]) }),
     ...(input["publicSearch"] === undefined
       ? {}
       : { publicSearch: parsePublicSearchRoute(input["publicSearch"]) }),
@@ -1872,8 +1817,6 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       throw invalid("configuration.modelDescriptors", `must contain exactly one ${role}`);
     }
   }
-  if (modelDescriptors.filter((descriptor) => descriptor.role === "specialist").length > 1)
-    throw invalid("configuration.modelDescriptors", "must contain at most one specialist");
 
   const memory = record(input["memory"], "configuration.memory");
   rejectUnknown(
@@ -2035,13 +1978,6 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       runPolicy.applePush.secretRef,
       APPLE_PUSH_SECRET_PURPOSE,
       "configuration.runPolicy.applePush.secretRef",
-    );
-  if (runPolicy?.importDuplicates)
-    assertIdentitySecretReference(
-      secretReferences,
-      runPolicy.importDuplicates.secretRef,
-      "model-auth",
-      "configuration.runPolicy.importDuplicates.secretRef",
     );
   for (const [index, connection] of (runPolicy?.appConnections ?? []).entries())
     if (connection.clientSecretRef !== undefined)

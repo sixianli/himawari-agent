@@ -62,7 +62,7 @@ import { ProductionImportDuplicateChecker } from "../../apps/agent-service/src/p
 import { memoryNoticesReader } from "../../apps/agent-service/src/production-memory-notices.ts";
 import { ProductionMemoryWriter } from "../../apps/agent-service/src/production-memory-write.ts";
 import {
-  auxiliaryGatewayResponse as answered,
+  auxiliaryModelResponse as answered,
   auxiliaryModelComposition,
 } from "../../apps/agent-service/test/auxiliary-model-composition.fixture.js";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
@@ -1214,11 +1214,11 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
             comparedCandidates.push(text);
             const match = existing.find((memory) => memory.text === text);
             return match
-              ? { matchKey: match.key, probabilityPermille: 950 }
-              : { matchKey: null, probabilityPermille: 0 };
+              ? { matchKey: match.key, confidence: 950 }
+              : { matchKey: null, confidence: 0 };
           }),
       },
-      settings: { ...IMPORT_DUPLICATE_DEFAULTS },
+      settings: { ...IMPORT_DUPLICATE_DEFAULTS, minConfidence: 800 },
       onFailure: () => {},
     });
     const control = new ProductionMemoryControl({

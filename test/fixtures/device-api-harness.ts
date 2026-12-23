@@ -251,6 +251,7 @@ export async function harness(
     }) => DeviceChatFiles;
     readonly browserComputers?: Parameters<typeof deviceBrowserLive>[0]["computers"];
     readonly browserControl?: Parameters<typeof deviceBrowserLive>[0]["control"];
+    readonly browserShownSession?: Parameters<typeof deviceBrowserLive>[0]["shownSession"];
     readonly browserTools?: Parameters<typeof deviceBrowser>[0]["tools"];
     readonly macChrome?: MacChromeBridge;
     readonly program?: (repository: SqliteProductStateRepository) => DeviceProgramPort;
@@ -653,6 +654,7 @@ export async function harness(
               computers: options.browserComputers,
               control: options.browserControl ?? { limitMs: 600_000, warnMs: 60_000 },
               ...(options.browserOwnerOnMac ? { ownerOnMac: options.browserOwnerOnMac } : {}),
+              ...(options.browserShownSession ? { shownSession: options.browserShownSession } : {}),
             }),
           }
         : {}),
@@ -789,10 +791,12 @@ export async function harness(
           configuration: {
             ownerId,
             agentId,
-            modelDescriptors: models.catalog.map((entry) => ({
-              ref: entry.ref,
-              role: entry.ref === models.primaryRef ? "primary" : "specialist",
-            })) as unknown as Parameters<
+            modelDescriptors: models.catalog
+              .toSorted(
+                (one, other) =>
+                  Number(other.ref === models.primaryRef) - Number(one.ref === models.primaryRef),
+              )
+              .map(({ ref }) => ({ ref, role: "primary" })) as unknown as Parameters<
               typeof deviceChatModels
             >[0]["configuration"]["modelDescriptors"],
           },
