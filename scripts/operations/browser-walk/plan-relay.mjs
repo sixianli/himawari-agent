@@ -1,6 +1,5 @@
 import { createServer } from "node:http";
 import { Readable } from "node:stream";
-import { chatFor, decisionFrom } from "./decisions.mjs";
 
 const PLAN_USED_UP = new Set([401, 402, 403, 429]);
 const SHOWN = 300;
@@ -65,11 +64,10 @@ export async function planRelay({ upstream, key, planProviders, maximumRequests,
       used.requests += 1;
       const left = new AbortController();
       response.once("close", () => left.abort());
-      const decision = path === "/decisions" ? JSON.parse(asked.toString("utf8")) : null;
-      const answer = await fetch(`${base}${decision ? "/chat/completions" : path}`, {
+      const answer = await fetch(`${base}${path}`, {
         method: "POST",
         headers,
-        body: decision ? JSON.stringify(chatFor(decision)) : asked,
+        body: asked,
         signal: left.signal,
       });
       const provider = answer.headers.get("x-magpie-provider");
@@ -78,11 +76,6 @@ export async function planRelay({ upstream, key, planProviders, maximumRequests,
       const passed = {};
       for (const [name, value] of answer.headers)
         if (/^(content-type|retry-after|request-id|x-magpie-)/u.test(name)) passed[name] = value;
-      if (decision && answer.ok) {
-        const decided = JSON.stringify(decisionFrom(decision, await answer.json()));
-        response.writeHead(200, { "content-type": "application/json" });
-        return response.end(decided);
-      }
       response.writeHead(answer.status, passed);
       if (!answer.ok) {
         const refusal = await answer.text();

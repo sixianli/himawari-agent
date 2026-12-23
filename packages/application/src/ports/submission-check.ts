@@ -35,5 +35,5 @@ export type SubmissionCheckAnswer = {
 };
 
 export interface SubmissionCheckPort {
-  check(request: SubmissionCheckRequest, signal: AbortSignal): Promise<SubmissionCheckAnswer>;
+  check(request: SubmissionCheckRequest, signal?: AbortSignal): Promise<SubmissionCheckAnswer>;
 }

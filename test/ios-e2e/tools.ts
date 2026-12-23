@@ -211,7 +211,7 @@ export async function startE2eBrowser(
     handOverWaitMs: E2E_HAND_OVER_WAIT_MS,
     acceptsImages: () => false,
     replaceWaitingCard,
-    submissionCheck: { check: cardAgainstPageCheck, minConfidence: 900, timeoutMs: 5_000 },
+    submissionCheck: { check: cardAgainstPageCheck, minConfidence: 900 },
     now: () => Date.parse(clock.now()),
     runFinished: async (runId) => finishedRuns.has(runId),
   });
@@ -306,12 +306,11 @@ export function e2eTools(input: {
   const ownerIntent = new OwnerIntentGate({
     configuration: { ownerId, agentId },
     settings: {
-      enabled: true,
+      modelRef: "ios-e2e-owner-intent",
       minConfidence: 900,
-      timeoutMs: 10_000,
-      model: "ios-e2e-owner-intent",
-      secretRef: "ios-e2e",
+      outsideEffectMinConfidence: 900,
     },
+    now: () => "2026-11-14T16:40 星期六",
     check: wordsOnPageCheck,
     ownerWords: (source) =>
       collectOwnerWords(

@@ -3102,6 +3102,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     const directory = temporary();
     const key = "magpie-secret-key-for-probe";
     const seen = [];
+    const judged = [];
     const shapes = [];
     const inline = [];
     const server = createHttpServer((request, response) => {
@@ -3133,6 +3134,13 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
           return;
         }
         const parsed = JSON.parse(body);
+        if (parsed.output_config !== undefined) {
+          judged.push(parsed);
+          response.setHeader("content-type", "application/json");
+          const text = parsed.model.endsWith("haiku-5-5") ? '{"choice":"yes"}' : "Yes, it is blue.";
+          response.end(JSON.stringify({ content: [{ type: "text", text }] }));
+          return;
+        }
         if (parsed.tools !== undefined) {
           const beta = request.headers["anthropic-beta"] ?? null;
           inline.push({
@@ -3239,6 +3247,13 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
           },
         ],
         secretReferences: [{ ref: "magpie-key", version: "v1", purpose: "model-provider" }],
+        runPolicy: {
+          judgments: {
+            ownerIntent: { modelRef: "magpie:claude-2/claude-haiku-5-5" },
+            outsideEffect: { modelRef: "magpie:claude-2/claude-haiku-5-5" },
+            outboundContent: { modelRef: "magpie:claude-2/claude-sonnet-5-5" },
+          },
+        },
       }),
     );
     const state = path.join(directory, "state");
@@ -3358,6 +3373,20 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       /OPS_CACHE_PROBE inline_beta_added \{"status":200.*"cache_read_input_tokens":5300.*"called":\["probe_lookup"\]/u,
     );
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE inline_no_beta_added \{"status":400/u);
+    expect(judged.map(({ model }) => model)).toEqual([
+      ...Array(3).fill("claude-2/claude-haiku-5-5"),
+      ...Array(3).fill("claude-2/claude-sonnet-5-5"),
+    ]);
+    expect(
+      result.stdout.match(
+        /judgment \["magpie:claude-2\/claude-haiku-5-5",\{"round":\d,"status":200,"ms":\d+,"shaped":true\}\]/gu,
+      ),
+    ).toHaveLength(3);
+    expect(
+      result.stdout.match(
+        /judgment \["magpie:claude-2\/claude-sonnet-5-5",\{"round":\d,"status":200,"ms":\d+,"shaped":false\}\]/gu,
+      ),
+    ).toHaveLength(3);
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE shape_no_thinking \{"status":200/u);
     expect(result.stdout).toMatch(
       /OPS_CACHE_PROBE shape_reasoning_effort_none \{"status":400.*Extra inputs are not permitted/u,

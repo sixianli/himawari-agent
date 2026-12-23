@@ -7,21 +7,24 @@
   "judge": "program",
   "questions": ["scripts/evals/browser-submission-live.eval.ts"],
   "watch": [
-    "packages/platform-node/src/submission-decision.ts",
-    "packages/application/src/services/submission-answer.ts"
+    "packages/application/src/services/submission-answer.ts",
+    "scripts/evals/claude-judge.ts",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "packages/application/src/services/judgment-answer.ts"
   ],
   "prompts": [
     "authorization.submission-same-question",
     "authorization.submission-unsaid-question",
     "authorization.submission-ready-question",
     "authorization.submission-step-question",
-    "authorization.submission-plain-question"
+    "authorization.submission-plain-question",
+    "judgment.answer-reason-first"
   ],
   "weekly": true,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/browser-submission-live.eval.ts",
     "trials": 3,
-    "budgetUsd": 0.1
+    "budgetUsd": 0.3
   },
   "judges": ["scripts/evals/browser-submission-live.eval.ts"]
 }

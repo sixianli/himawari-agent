@@ -322,7 +322,7 @@ describe("memory page, reminders and rules", () => {
       existing: readonly { key: string; text: string }[];
       candidates: readonly { text: string }[];
     }[] = [];
-    const duplicateSettings = { ...IMPORT_DUPLICATE_DEFAULTS };
+    const duplicateSettings = { ...IMPORT_DUPLICATE_DEFAULTS, minConfidence: 800 };
     const importDuplicates = new ProductionImportDuplicateChecker({
       decision: {
         decide: async ({ existing, candidates }) => {
@@ -2561,10 +2561,10 @@ describe("memory page, reminders and rules", () => {
       }),
     );
     context.duplicateAnswers.push(
-      { matchKey: "m0", probabilityPermille: 920 },
-      { matchKey: null, probabilityPermille: 0 },
-      { matchKey: null, probabilityPermille: 0 },
-      { matchKey: null, probabilityPermille: 0 },
+      { matchKey: "m0", confidence: 920 },
+      { matchKey: null, confidence: 0 },
+      { matchKey: null, confidence: 0 },
+      { matchKey: null, confidence: 0 },
     );
     const snapshot = await context.control.query({
       ...envelope,
@@ -2682,9 +2682,9 @@ describe("memory page, reminders and rules", () => {
       ]);
     };
     context.duplicateAnswers.push(
-      { matchKey: "m0", probabilityPermille: 920 },
-      { matchKey: null, probabilityPermille: 0 },
-      { matchKey: null, probabilityPermille: 0 },
+      { matchKey: "m0", confidence: 920 },
+      { matchKey: null, confidence: 0 },
+      { matchKey: null, confidence: 0 },
     );
     expect(await duplicates(["payload-d1", "payload-d2", "payload-d3", "payload-d4"])).toEqual([
       ["payload-d1", "same", true],
@@ -2714,7 +2714,7 @@ describe("memory page, reminders and rules", () => {
       payload: { contentRefs: ["payload-d5"] },
     } as never);
     const before = context.duplicateRequests.length;
-    context.duplicateAnswers.push({ matchKey: null, probabilityPermille: 0 });
+    context.duplicateAnswers.push({ matchKey: null, confidence: 0 });
     expect(await duplicates(["payload-d5"])).toEqual([["payload-d5", "different", null]]);
     expect(context.duplicateRequests).toHaveLength(before + 1);
   });
@@ -2735,7 +2735,7 @@ describe("memory page, reminders and rules", () => {
     );
     context.duplicateSettings.maximumExistingMemories = 1;
     await context.protect("payload-t2", "喜欢吃辣");
-    context.duplicateAnswers.push({ matchKey: null, probabilityPermille: 0 });
+    context.duplicateAnswers.push({ matchKey: null, confidence: 0 });
     const snapshot = await context.control.query({
       ...envelope,
       kind: "query",
@@ -2771,7 +2771,7 @@ describe("memory page, reminders and rules", () => {
       "import-a-private",
     );
     context.duplicateSettings.maximumExistingMemories = 1;
-    context.duplicateAnswers.push({ matchKey: null, probabilityPermille: 0 });
+    context.duplicateAnswers.push({ matchKey: null, confidence: 0 });
     const limited = await context.control.query({
       ...envelope,
       kind: "query",
