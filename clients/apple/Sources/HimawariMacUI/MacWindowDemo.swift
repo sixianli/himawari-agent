@@ -78,7 +78,7 @@ enum MacWindowDemo {
         let workspace = HerWorkspace.macDemo()
         main.useDemo(workspace)
         await workspace.load()
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         try? await Task.sleep(for: .seconds(2))
         for look in looks {
             NSApp.appearance = NSAppearance(named: look.appearance)

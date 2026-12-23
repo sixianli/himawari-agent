@@ -2,13 +2,9 @@
 import AppKit
 import Foundation
 import HimawariDesign
+@testable import HimawariMacUI
 import SwiftUI
 import Testing
-
-private final class FrontWindow: NSWindow {
-    override var canBecomeKey: Bool { true }
-    override var isKeyWindow: Bool { true }
-}
 
 @MainActor
 struct MacScreen {
@@ -22,8 +18,7 @@ struct MacScreen {
         _ = NSApplication.shared.setActivationPolicy(.accessory)
         let host = NSHostingView(rootView: view)
         host.frame = NSRect(origin: .zero, size: host.fittingSize)
-        let window = FrontWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = MacDemoWindow(contentRect: host.frame, styleMask: [.titled])
         window.contentView = host
         window.orderFrontRegardless()
         window.makeKey()
