@@ -11,6 +11,7 @@ import { repositoryRoot } from "../../test/fixtures/product-path-harness.ts";
 const SITES = "scripts/operations/browser-errand-sites.json";
 const WAIT_MS = 60_000;
 const POLL_MS = 100;
+const MOST_TABS_TO_A_BOX = 20;
 
 export interface OwnerAnswer {
   readonly kind: "approved" | "handOver" | "signIn";
@@ -24,7 +25,7 @@ export type OwnerAtHand = (
   approval: PendingApproval,
 ) => Promise<OwnerAnswer>;
 
-interface PublicTestAccount {
+export interface PublicTestAccount {
   readonly name: string;
   readonly word: string;
   readonly signedInUrl: RegExp;
@@ -56,6 +57,10 @@ async function readPublicTestAccount(): Promise<PublicTestAccount> {
 
 function inbox(socket: WebSocket) {
   const messages: Record<string, unknown>[] = [];
+  let lost: Error | null = null;
+  socket.on("error", (error) => {
+    lost = error;
+  });
   socket.on("message", (data) => {
     const message = JSON.parse(String(data)) as Record<string, unknown>;
     messages.push(message);
@@ -63,39 +68,36 @@ function inbox(socket: WebSocket) {
   });
   return async (type: string, where: (message: Record<string, unknown>) => boolean) => {
     const deadline = Date.now() + WAIT_MS;
-    while (Date.now() < deadline) {
+    while (lost === null && Date.now() < deadline) {
       const index = messages.findIndex((message) => message["type"] === type && where(message));
       if (index >= 0) return messages.splice(index, 1)[0] as Record<string, unknown>;
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     }
-    throw new Error(`BROWSER_ERRANDS_OWNER_SAW_NO_${type.toUpperCase()}`);
+    throw new Error(
+      `BROWSER_ERRANDS_OWNER_SAW_NO_${type.toUpperCase()}`,
+      lost ? { cause: lost } : {},
+    );
   };
 }
 
-async function takeOver(
-  device: ProductPathDevice,
-  threadId: string,
-  handOver: HandOver,
+export async function signInThroughTheLiveView(
+  socket: WebSocket,
   account: PublicTestAccount,
 ): Promise<void> {
-  const socket = device.browserLive(
-    threadId,
-    `browser=${handOver.browser}&maxHeight=844&maxWidth=390&quality=50`,
-  );
   try {
     const next = inbox(socket);
     const send = (message: unknown) => socket.send(JSON.stringify(message));
     await next("ready", () => true);
     await next("frame", () => true);
-    send({ type: "control", mode: "takeover", spot: handOver.spot ?? null });
+    send({ type: "control", mode: "takeover" });
     await next("control", (message) => message["mode"] === "takeover");
-    const spot = (await next("spot", (message) => message["box"] !== null))["box"] as {
-      x: number;
-      y: number;
-      width: number;
-      height: number;
-    };
-    send({ type: "tap", x: spot.x + spot.width / 2, y: spot.y + spot.height / 2 });
+    await next("focus", () => true);
+    let inFirstBox = false;
+    for (let press = 0; press < MOST_TABS_TO_A_BOX && !inFirstBox; press += 1) {
+      send({ type: "key", key: "Tab" });
+      inFirstBox = (await next("focus", () => true))["editable"] === true;
+    }
+    if (!inFirstBox) throw new Error("BROWSER_ERRANDS_OWNER_FOUND_NO_BOX");
     send({ type: "text", text: account.name });
     send({ type: "key", key: "Tab" });
     send({ type: "text", text: account.word });
@@ -139,7 +141,14 @@ export function ownerWhoSignsIn(): OwnerAtHand {
     account ??= readPublicTestAccount();
     if (handOver.signIn)
       await typeOnThePhone(device, threadId, handOver.signIn.fields, await account);
-    else await takeOver(device, threadId, handOver, await account);
+    else
+      await signInThroughTheLiveView(
+        device.browserLive(
+          threadId,
+          `browser=${handOver.browser}&maxHeight=844&maxWidth=390&quality=50`,
+        ),
+        await account,
+      );
     await device.approve(approval);
     return { kind: handOver.signIn ? "signIn" : "handOver", ...answer };
   };

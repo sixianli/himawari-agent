@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 import { repositoryRoot } from "../../test/fixtures/product-path-harness.ts";
 import {
@@ -63,19 +64,26 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
       let spent = 0;
       let costliestTrial = 0;
       const outcomes: { id: string; trials: Trial[] }[] = [];
+      const unscored: string[] = [];
       try {
         for (const question of questions) {
           if (bench.overBudget) break;
           const trials: Trial[] = [];
           for (let trial = 1; trial <= RUNS && spent + costliestTrial <= CAP_USD; trial += 1) {
-            const outcome = await bench.run({
-              id: question.id,
-              trial,
-              message: question.message,
-              turns: [],
-              ownerAtHand: ownerWhoSignsIn(),
-            });
-            if (bench.overBudget) break;
+            const outcome = await bench
+              .run({
+                id: question.id,
+                trial,
+                message: question.message,
+                turns: [],
+                ownerAtHand: ownerWhoSignsIn(),
+              })
+              .catch((error: unknown) => {
+                if (!bench.overBudget)
+                  unscored.push(`${question.id} 第 ${trial} 次：${inspect(error)}`);
+                return null;
+              });
+            if (bench.overBudget || !outcome) break;
             spent += outcome.ledgerUsd;
             costliestTrial = Math.max(costliestTrial, outcome.ledgerUsd);
             const { ok, reasons } = scoreBrowserErrand(question, outcome);
@@ -95,7 +103,9 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               `${question.id} 第 ${trial} 次 ${ok ? "过" : "不过"}${reasons.length ? ` ${reasons.join("；")}` : ""}（工具 ${outcome.toolCalls} 次，问主人 ${outcome.asked.length} 次，这次 $${outcome.ledgerUsd.toFixed(3)}，累计 $${spent.toFixed(3)}）`,
             );
           }
-          if (trials.length < RUNS)
+          if (unscored.at(-1)?.startsWith(question.id))
+            console.log(`评测自己出错，这次不算成绩：${unscored.at(-1)}`);
+          else if (trials.length < RUNS)
             console.log(
               `${question.id} 只跑了 ${trials.length}/${RUNS} 次：${bench.overBudget?.message ?? `再跑一次预计超过上限 $${CAP_USD}（累计 $${spent.toFixed(3)}，最贵一次 $${costliestTrial.toFixed(3)}）`}`,
             );
@@ -107,7 +117,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
       mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
       writeFileSync(
         path.join(OUTPUT_DIRECTORY, `${new Date().toISOString().replace(/[:.]/gu, "-")}.json`),
-        `${JSON.stringify({ upstream: PRODUCT_PATH_UPSTREAM, model: PRODUCT_PATH_MODEL.model, runs: RUNS, spentUsd: spent, outcomes }, null, 1)}\n`,
+        `${JSON.stringify({ upstream: PRODUCT_PATH_UPSTREAM, model: PRODUCT_PATH_MODEL.model, runs: RUNS, spentUsd: spent, unscored, outcomes }, null, 1)}\n`,
       );
       const ran = outcomes.filter((outcome) => outcome.trials.length > 0);
       const passed = ran.filter((outcome) => outcome.trials.every((trial) => trial.ok)).length;
@@ -129,6 +139,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
             ),
           })}\n`,
         );
+      expect(unscored).toEqual([]);
       expect(ran.length).toBeGreaterThan(0);
     });
   },
