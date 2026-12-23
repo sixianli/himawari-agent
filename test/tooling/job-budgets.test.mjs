@@ -44,16 +44,16 @@ describe("合并前每个作业都有时间上限 [ADR-0373]", () => {
   });
 
   it("把哪个作业改到上限以上都拦下，不只看汇总里的那几个", () => {
-    for (const { file, id } of preMergeJobs(workflows)) {
+    for (const { file, id, waits } of preMergeJobs(workflows)) {
       const longer = budgets.preMergeMinutes.longer.find(
         (entry) => entry.workflow === file && entry.job === id,
       );
       const slow = parseDocument(workflows[file]);
-      slow.setIn(["jobs", id, "timeout-minutes"], 61);
+      slow.setIn(["jobs", id, "timeout-minutes"], 61 + waits);
       expect(() =>
         validateJobBudgets({ ...workflows, [file]: slow.toString() }, budgets.preMergeMinutes),
       ).toThrow(
-        `${file} 的 ${id} 最多能跑 61 分钟，PR 或候选上的作业最多 ${longer?.minutes ?? (file === "apple.yml" && id === "iphone" ? 30 : 12)} 分钟`,
+        `${file} 的 ${id} 最多能跑 ${61 + waits} 分钟，PR 或候选上的作业最多 ${waits + (longer?.minutes ?? (file === "apple.yml" && id === "iphone" ? 30 : 12))} 分钟`,
       );
     }
   });
@@ -70,6 +70,18 @@ describe("合并前每个作业都有时间上限 [ADR-0373]", () => {
         limits,
       ),
     ).toEqual([]);
+  });
+
+  it("写明愿意等 GitHub 恢复读取次数的，等待的分钟数另算；没写的不能借这个理由放宽", () => {
+    const waiting = (minutes) =>
+      one(
+        `    timeout-minutes: ${minutes}\n    steps:\n      - run: read\n        env: { GITHUB_LIMIT_WAIT_MINUTES: 61 }\n`,
+      );
+    expect(jobBudgetProblems(waiting(73), limits)).toEqual([]);
+    expect(jobBudgetProblems(waiting(74), limits)).toEqual([
+      "a.yml 的 slow 最多能跑 74 分钟，PR 或候选上的作业最多 73 分钟（Linux，其中 61 分钟是等 GitHub 恢复读取次数）",
+    ]);
+    expect(jobBudgetProblems(one("    timeout-minutes: 73\n"), limits)).toHaveLength(1);
   });
 
   it("条件里提到别的事件、但 PR 上也会跑的，照样算", () => {

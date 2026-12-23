@@ -23,7 +23,7 @@ import {
 import { inCoverageScope } from "./coverage-model.mjs";
 import { validateDraftRounds, validateReplacedRounds } from "./draft-rounds.mjs";
 import { PIECE_MINUTES } from "./iphone-suite.mjs";
-import { validateJobBudgets } from "./job-budgets.mjs";
+import { limitWaitMinutes, validateJobBudgets } from "./job-budgets.mjs";
 import { validateJobPackages } from "./job-packages.mjs";
 import { NIGHTLY_RUN_TITLE } from "./main-green.mjs";
 import { validateQualityWorkflow } from "./quality-policy.mjs";
@@ -309,7 +309,7 @@ export function validateWorkflow(policy, source, toolchain) {
       `Incorrect workflow DAG: ${check.id}`,
     );
     assert(
-      job["timeout-minutes"] === check.timeoutMinutes,
+      job["timeout-minutes"] === check.timeoutMinutes + limitWaitMinutes(job),
       `Incorrect workflow timeout: ${check.id}`,
     );
     assert(

@@ -1,4 +1,5 @@
 import { parse } from "yaml";
+import { LIMIT_WAIT_VARIABLE } from "../github-reader.mjs";
 
 const PULL_REQUEST_CHECKS = "PR 或候选上的作业";
 const labelledOnly = (trigger) =>
@@ -26,6 +27,12 @@ function conjuncts(condition) {
   return [...parts, part.trim()];
 }
 
+export const limitWaitMinutes = (job) =>
+  Math.max(
+    0,
+    ...[job, ...(job.steps ?? [])].map(({ env }) => Number(env?.[LIMIT_WAIT_VARIABLE] ?? 0)),
+  );
+
 export function neverOnPullRequests(job) {
   return conjuncts(job.if).some((part) => {
     const [, operator, event] = /^github\.event_name\s*(==|!=)\s*'([a-z_]+)'$/u.exec(part) ?? [];
@@ -44,6 +51,7 @@ export function preMergeJobs(workflows) {
         file,
         id,
         minutes: job["timeout-minutes"],
+        waits: limitWaitMinutes(job),
         machine: String(job["runs-on"]).startsWith("macos") ? "mac" : "linux",
       }));
   });
@@ -53,12 +61,12 @@ export function jobBudgetProblems(workflows, { linux, mac, longer = [] }) {
   const jobs = preMergeJobs(workflows);
   const limits = { linux, mac };
   const problems = [];
-  for (const { file, id, minutes, machine } of jobs) {
+  for (const { file, id, minutes, waits, machine } of jobs) {
     const exception = longer.find((entry) => entry.workflow === file && entry.job === id);
-    const limit = exception?.minutes ?? limits[machine];
+    const limit = (exception?.minutes ?? limits[machine]) + waits;
     if (Number.isInteger(minutes) && minutes > 0 && minutes <= limit) continue;
     problems.push(
-      `${file} 的 ${id} ${minutes === undefined ? "没写 timeout-minutes" : `最多能跑 ${minutes} 分钟`}，${PULL_REQUEST_CHECKS}最多 ${limit} 分钟（${machine === "mac" ? "Mac" : "Linux"}）`,
+      `${file} 的 ${id} ${minutes === undefined ? "没写 timeout-minutes" : `最多能跑 ${minutes} 分钟`}，${PULL_REQUEST_CHECKS}最多 ${limit} 分钟（${machine === "mac" ? "Mac" : "Linux"}${waits > 0 ? `，其中 ${waits} 分钟是等 GitHub 恢复读取次数` : ""}）`,
     );
   }
   for (const { workflow, job, minutes } of longer) {
