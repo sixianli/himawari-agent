@@ -33,7 +33,7 @@ const ROLE = process.env["EVAL_ROLE"] === "think" ? "think" : "eye";
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "1");
 const PARALLEL = Number(process.env["EVAL_PARALLEL"] ?? "4");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
-const MAX_TOKENS = Number(process.env["EVAL_MAX_TOKENS"] ?? "400");
+const MAX_TOKENS = Number(process.env["EVAL_MAX_TOKENS"] ?? (ROLE === "think" ? "1500" : "400"));
 const TIMEOUT_MS = Number(process.env["EVAL_TIMEOUT_MS"] ?? "30000");
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/live-view";
 const ONLY = process.env["EVAL_ONLY"]
@@ -43,7 +43,8 @@ const ONLY = process.env["EVAL_ONLY"]
 const JUDGE_MAX_TOKENS = 4_000;
 const PICTURE_TOKENS_AT_MOST = 3_000;
 const PICTURE_WORDS_BYTES = 2_000;
-const THINKING_OFF = { thinkingEnabled: false };
+const LEAST_THINKING =
+  ROLE === "think" ? { thinkingEnabled: true, effort: "low" as const } : { thinkingEnabled: false };
 
 interface Endpoint {
   readonly model: string;
@@ -121,7 +122,10 @@ function costMicros(price: EvalPrice, usage: Usage): number {
 }
 
 function messagesPictureModel(candidate: Endpoint): PictureModel {
-  const model = modelOf(candidate, ["text", "image"], true) as Model<"anthropic-messages">;
+  const model = {
+    ...(modelOf(candidate, ["text", "image"], true) as Model<"anthropic-messages">),
+    compat: { forceAdaptiveThinking: true },
+  };
   return {
     unlock: candidate.unlock,
     metered: (fetch) => ({
@@ -131,7 +135,7 @@ function messagesPictureModel(candidate: Endpoint): PictureModel {
     stream: (context, options) =>
       anthropicMessagesApi().stream(model, normalizeContext(context), {
         ...options,
-        ...THINKING_OFF,
+        ...LEAST_THINKING,
       }),
   };
 }
