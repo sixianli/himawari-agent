@@ -234,7 +234,8 @@ leave_checkouts_of_the_last_deploy() {
   git clone --quiet --no-checkout "file://$origin" "$checkout" || refuse CHECKOUT_FAILED "$origin"
   mkdir -p "$checkout/.ci-output"
   mapfile -t installed < <(cd "$built" && find . -name node_modules -type d -prune)
-  (cd "$built" && cp -a --no-preserve=ownership --parents "${installed[@]}" "$checkout/") &
+  for copy in "${installed[@]}"; do mkdir -p "$checkout/${copy%/*}"; done
+  (for copy in "${installed[@]}"; do cp -a --no-preserve=ownership "$built/$copy" "$checkout/${copy%/*}/" || exit 1; done) &
   copying+=($!)
   (cd "$built" && cp -a --parents "${installed[@]}" "$builder/") &
   copying+=($!)

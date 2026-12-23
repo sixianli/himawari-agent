@@ -214,13 +214,16 @@ class ReplayListTest(unittest.TestCase):
 class LastDeployCheckoutTest(unittest.TestCase):
     MARKER = '.ci-output/installed-package-lock.sha256'
 
-    def leave(self, work, marker):
+    def leave(self, work, marker, writable=False):
         built, builder, deploy, origin = (work / name for name in ('src', 'packet-builder', 'deploy', 'origin.git'))
         environment = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': str(work), 'GIT_CONFIG_NOSYSTEM': '1'}
         subprocess.run(['git', 'init', '--quiet', '--bare', str(origin)], check=True, env=environment)
         for package in ('node_modules/zod', 'packages/platform-node/node_modules/zod'):
             (built / package).mkdir(parents=True)
             (built / package / 'package.json').write_text(package)
+        if writable:
+            for place in ('.', 'packages', 'packages/platform-node'):
+                (built / place).chmod(0o777)
         if marker:
             (built / self.MARKER).parent.mkdir()
             (built / self.MARKER).write_text('locked\n')
@@ -244,6 +247,12 @@ class LastDeployCheckoutTest(unittest.TestCase):
                 self.assertEqual((place / self.MARKER).read_text(), 'locked\n')
                 for package in ('node_modules/zod', 'packages/platform-node/node_modules/zod'):
                     self.assertEqual((place / package / 'package.json').read_text(), package)
+
+    def test_run_51411676616_the_deploy_checkout_does_not_take_over_who_may_write_where_the_old_release_was_built(self):
+        with tempfile.TemporaryDirectory() as work:
+            _, _, checkout = self.leave(Path(work), marker=True, writable=True)
+            for place in ('.', 'packages', 'packages/platform-node'):
+                self.assertEqual((checkout / place).stat().st_mode & 0o022, 0, place)
 
     def test_an_old_release_that_does_not_record_its_install_leaves_the_deploy_to_install(self):
         with tempfile.TemporaryDirectory() as work:
