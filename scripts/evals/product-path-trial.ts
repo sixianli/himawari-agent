@@ -25,7 +25,7 @@ import {
   readComputerWorkspace,
   requireEvalComputers,
 } from "./eval-computer.ts";
-import { type ProjectOutcome, readProjects } from "./eval-projects.ts";
+import { type ProjectOutcome, readProjects, unsettledLineEndings } from "./eval-projects.ts";
 import { settleState } from "./task-tree-score.mjs";
 
 const UPSTREAM = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
@@ -118,6 +118,7 @@ function busy(databasePath: string): {
   runs: number;
   awaitingApproval: number;
   inbox: number;
+  lineEndings: number;
   subthreads: number;
   toolCalls: number;
   ledgerMicros: number;
@@ -138,6 +139,7 @@ function busy(databasePath: string): {
         `SELECT count(*) AS n FROM inbox_events WHERE status NOT IN (${SETTLED_INBOX.map(() => "?").join(", ")})`,
         SETTLED_INBOX,
       ),
+      lineEndings: unsettledLineEndings(database),
       subthreads: count("SELECT count(*) AS n FROM subthreads", []),
       toolCalls: count("SELECT count(*) AS n FROM trace_events WHERE event_type = ?", [
         "runtime.tool_intent",
@@ -180,7 +182,7 @@ async function settle(
     const state = settleState({
       unfinishedRuns: counts.runs,
       awaitingApprovalRuns: counts.awaitingApproval,
-      pendingInbox: counts.inbox,
+      pendingInbox: counts.inbox + counts.lineEndings,
     });
     if (state === "busy") {
       calm = null;

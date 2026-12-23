@@ -498,7 +498,7 @@ export function onlyArguments(args: Readonly<Record<string, unknown>>, allowed: 
 }
 
 export interface SubthreadInboxAttachment {
-  readonly inbox: Pick<ProductionInbox, "submit">;
+  readonly inbox: Pick<ProductionInbox, "submit" | "wake">;
   readonly cancelThreadRuns?: (threadId: string, reasonRef: string) => Promise<void>;
 }
 
@@ -1221,6 +1221,10 @@ export class ProductionSubthreads {
 
   attachProjects(work: ProjectRunEndings): void {
     this.#projectWork = work;
+  }
+
+  projectRunEnded(): void {
+    this.#attached?.inbox.wake();
   }
 
   settleProjectRuns(answer: (runId: string) => Promise<string | undefined>): Promise<void> {

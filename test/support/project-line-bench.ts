@@ -389,6 +389,7 @@ export async function projectLineBench(
       models,
       egress: testModelEgress(),
       remainingMicros: (threadId) => subthreads.remainingMicros(threadId),
+      onRunEnded: () => subthreads.projectRunEnded(),
       usage: {
         store: repository.modelUsage(),
         onFailure: (error) =>
@@ -499,7 +500,7 @@ export async function projectLineBench(
     });
     const loop = new InboxLoop({
       worker,
-      intervalMs: 100,
+      intervalMs: 60_000,
       onFailure: (error) =>
         failures.push(
           `${now()} ${JSON.stringify(error)} ${String((error as Error)?.stack ?? error)}`,

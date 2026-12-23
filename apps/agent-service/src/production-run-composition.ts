@@ -243,7 +243,10 @@ export interface ProductionRunCompositionOptions {
   readonly isolateFailure?: (error: unknown, source: FailureSource) => Promise<void>;
   readonly onRunTiming?: (diagnostic: RunTimingDiagnostic) => void;
   readonly onProjectPiFailure?: (request: RuntimeRequest, code: string, detail: string) => void;
-  readonly projects?: Pick<ProductionProjects, "remote" | "runtime" | "lineOf" | "toolResult">;
+  readonly projects?: Pick<
+    ProductionProjects,
+    "remote" | "runtime" | "lineOf" | "toolResult" | "runEnded"
+  >;
   readonly onRunSettled?: (runId: string, status: "completed" | "failed" | "cancelled") => void;
   readonly onBackgroundFailure?: (runId: string, error: unknown) => void;
 }
@@ -1066,8 +1069,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
   ): Promise<T> => {
     const result = await work;
     const status = result.run.run.status;
-    if (status === "completed" || status === "failed" || status === "cancelled")
+    if (status === "completed" || status === "failed" || status === "cancelled") {
       options.onRunSettled?.(runId, status);
+      options.projects?.runEnded();
+    }
     return result;
   };
   let loopRef: ProductionRunDispatchLoop | undefined;

@@ -59,6 +59,7 @@ export interface ProductionProjectsOptions {
     readonly onFailure: (error: unknown) => void;
   };
   readonly onWaiting?: (threadId: string, code: string) => void;
+  readonly onRunEnded: () => void;
   readonly now: () => string;
   readonly runArrivesWithinMs?: number;
   readonly pollMs?: number;
@@ -181,6 +182,10 @@ export class ProductionProjects {
 
   constructor(options: ProductionProjectsOptions) {
     this.#options = options;
+  }
+
+  runEnded(): void {
+    this.#options.onRunEnded();
   }
 
   lineOf(threadId: string | null): Promise<ProjectLineRecord | undefined> {

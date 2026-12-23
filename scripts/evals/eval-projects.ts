@@ -51,6 +51,22 @@ export function requireProjectModelsSocket(
   return socket;
 }
 
+export function unsettledLineEndings(database: Database.Database): number {
+  return (
+    database
+      .prepare(
+        `SELECT count(*) AS n FROM project_lines AS line
+         JOIN runs AS latest ON latest.id = (
+           SELECT id FROM runs WHERE thread_id = line.thread_id
+           ORDER BY created_at DESC, id DESC LIMIT 1
+         )
+         WHERE latest.status IN ('completed', 'failed', 'cancelled')
+           AND line.reported_run_id IS NOT latest.id`,
+      )
+      .get() as { n: number }
+  ).n;
+}
+
 export function readProjects(databasePath: string): readonly ProjectOutcome[] {
   const database = new Database(databasePath, { readonly: true, fileMustExist: true });
   try {

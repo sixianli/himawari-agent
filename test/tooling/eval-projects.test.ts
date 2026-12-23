@@ -8,6 +8,7 @@ import {
   readProjects,
   requireProjectModelsSocket,
   runInProject,
+  unsettledLineEndings,
 } from "../../scripts/evals/eval-projects.ts";
 import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 
@@ -85,6 +86,29 @@ describe("what the whole project evaluation reads", () => {
         checks: [{ status: "finished", outcomes: ["met", "missing"] }],
       },
     ]);
+  });
+
+  it("counts a line whose latest run ended before anyone took it further, and nothing else", async () => {
+    const file = path.join(root, "product.sqlite");
+    await copyMigratedDatabase(file);
+    const database = new Database(file);
+    database.pragma("foreign_keys = OFF");
+    try {
+      database.exec(`CREATE TEMP TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEXT);
+        INSERT INTO runs VALUES ('old', 'make', 'completed', '1'), ('new', 'make', 'running', '2');`);
+      database
+        .prepare(
+          "INSERT INTO project_lines (thread_id, project_id, owner_id, agent_id, created_at) VALUES ('make', 'p', 'owner', 'agent', ?)",
+        )
+        .run(AT);
+      expect(unsettledLineEndings(database)).toBe(0);
+      database.exec("UPDATE runs SET status = 'completed' WHERE id = 'new'");
+      expect(unsettledLineEndings(database)).toBe(1);
+      database.exec("UPDATE project_lines SET reported_run_id = 'new'");
+      expect(unsettledLineEndings(database)).toBe(0);
+    } finally {
+      database.close();
+    }
   });
 
   it("runs the command on a clean copy of what was committed, with files the project never saw", async () => {
