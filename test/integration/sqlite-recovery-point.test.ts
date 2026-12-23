@@ -9,21 +9,18 @@ import {
 } from "@himawari-agent/domain";
 import {
   acquireStateRootLock,
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   RECOVERY_POINT_ERROR_CODES,
   RecoveryPointError,
   type RecoveryPointFaultStage,
   SqliteRecoveryPointAdapter,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
-  ContentAddressedCiphertextStore,
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
-
 import { peakLiveBufferGrowth } from "../fixtures/live-buffer-growth.ts";
 
 const OWNER_ID = createOwnerId("owner-recovery-point");
@@ -71,8 +68,7 @@ async function fixture(
     mode: 0o600,
   });
   const databasePath = path.join(stateRoot, "data", "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -102,11 +98,16 @@ async function fixture(
     plaintext: PLAINTEXT,
     createdAt: CREATED_AT,
   });
-  const ciphertextFiles = new ContentAddressedCiphertextStore(
-    path.join(stateRoot, "data", "payload-ciphertext"),
+  const fileReference = { relativePath: "recovery/payload-recovery-point.bin" };
+  await mkdir(path.join(stateRoot, "data", "payload-ciphertext", "recovery"), {
+    recursive: true,
+    mode: 0o700,
+  });
+  await writeFile(
+    path.join(stateRoot, "data", "payload-ciphertext", fileReference.relativePath),
+    protectedPayload.ciphertext,
+    { mode: 0o600 },
   );
-  await ciphertextFiles.initialize();
-  const fileReference = await ciphertextFiles.put(protectedPayload.ciphertext);
   database
     .prepare(
       `INSERT INTO payloads (

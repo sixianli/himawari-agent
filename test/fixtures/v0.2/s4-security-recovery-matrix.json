@@ -60,8 +60,12 @@
       "id": "worker_crash",
       "assertions": [
         {
-          "source": "test/integration/failure-recovery-matrix.test.ts",
-          "selector": "recovers Worker crashes before and after an external side effect without duplication"
+          "source": "test/integration/run-coordinator.test.ts",
+          "selector": "resumes after a crash without repeating an external tool action"
+        },
+        {
+          "source": "test/integration/mail-send-tool.test.ts",
+          "selector": "a restart in the middle of the hold window still sends at the end of the window, once"
         }
       ]
     },
@@ -69,8 +73,8 @@
       "id": "unknown_result",
       "assertions": [
         {
-          "source": "test/integration/failure-recovery-matrix.test.ts",
-          "selector": "keeps an unknown external action pending until explicit reconciliation"
+          "source": "test/integration/mail-send-tool.test.ts",
+          "selector": "a restart after the hold window ended does not send again, and the entry says the result is unknown"
         },
         {
           "source": "packages/platform-node/test/node-capability-runtime.unit.test.ts",

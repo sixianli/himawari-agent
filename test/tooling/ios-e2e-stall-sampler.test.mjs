@@ -19,7 +19,7 @@ const scripts = path.join(repositoryRoot, "clients/apple/scripts");
 const stuck = (pid) =>
   `2026-12-16 11:14:05.681 E  Himawari[${pid}:4aeae] [win.siyi.himawari.app:main-thread-stall] main thread stuck for 5.1 s so far; rows=36/118`;
 
-function runSampler(lines, { sampleSeconds, cap = "2" }) {
+function runSampler(lines, { sampleSeconds, cap = "2", environment = {} }) {
   const directory = mkdtempSync(path.join(tmpdir(), "stall-sampler-"));
   const here = path.join(directory, "scripts");
   const bin = path.join(directory, "bin");
@@ -51,6 +51,7 @@ function runSampler(lines, { sampleSeconds, cap = "2" }) {
       PATH: `${bin}:${process.env.PATH}`,
       STALL_SAMPLE_CAP_SECONDS: cap,
       STALL_SNAPSHOT_GAP_SECONDS: "1",
+      ...environment,
     },
     timeout: 30000,
   });
@@ -95,6 +96,19 @@ describe("主线程卡住时抓 App 调用栈，但不让抓栈本身把机器�
     expect(result.read("stall-22722-1-load.log")).toMatch(
       /SAMPLE seconds=5 started=\S+ ended=\S+ outcome=stopped_at_cap cap_seconds=1/u,
     );
+  });
+
+  it("停掉采样以后机器又忙了一下，仍然记成到上限停掉，不记成跑完了（事故 I-261223-5mut）", () => {
+    const result = runSampler([stuck(22722)], {
+      sampleSeconds: 20,
+      cap: "1",
+      environment: {
+        "BASH_FUNC_kill%%": '() { builtin kill "$@"; local status=$?; sleep 0.3; return $status; }',
+      },
+    });
+    expect(result.run.status).toBe(0);
+    expect(result.read("stall-22722-1-load.log")).toContain("outcome=stopped_at_cap cap_seconds=1");
+    expect(result.files.filter((name) => name.endsWith(".stopped"))).toEqual([]);
   });
 
   it("前一份采样结束后再卡，照常抓；一次端到端最多抓 5 份", () => {

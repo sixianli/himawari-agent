@@ -99,6 +99,7 @@ describe("[I-66] follow-up turn cache hit monitor", () => {
     const store = {
       record: async () => undefined,
       toolUsageStats: async () => stats,
+      toolsCalledSinceEarlierCompaction: async () => ["memory_update"],
       isFollowUpTurn: async () => true,
     } satisfies Required<ModelUsageStorePort>;
     const wrapped = monitorFollowUpCacheHits(store, () => undefined);
@@ -110,5 +111,12 @@ describe("[I-66] follow-up turn cache hit monitor", () => {
         since: "2026-11-20T00:00:00.000Z",
       }),
     ).resolves.toEqual(stats);
+    await expect(
+      wrapped.toolsCalledSinceEarlierCompaction?.({
+        ownerId: "owner" as never,
+        agentId: "agent" as never,
+        threadId: "thread" as never,
+      }),
+    ).resolves.toEqual(["memory_update"]);
   });
 });

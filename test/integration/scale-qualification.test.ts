@@ -3,13 +3,9 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, stat, statfs, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { readSqliteRuntimeStatus } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import BetterSqlite3 from "better-sqlite3";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  readSqliteRuntimeStatus,
-} from "@himawari-agent/persistence-sqlite";
 import { describe, expect, it } from "vitest";
 
 const scaleDescribe =
@@ -20,7 +16,6 @@ const TARGET = Object.freeze({
   threads: 10_000,
   runs: 500_000,
   activeJobs: 100,
-  repositories: 50,
   approvals: 10_000,
   memories: 10_000,
   traces: 500_000,
@@ -45,7 +40,6 @@ type ScaleRowCounts = {
   threads: number;
   runs: number;
   scheduled_jobs: number;
-  github_repository_monitors: number;
   approval_requests: number;
   memory_records: number;
   trace_events: number;
@@ -124,9 +118,7 @@ async function qualifyScale() {
   const databasePath = path.join(root, "product.sqlite");
   const startedAt = new Date().toISOString();
   const freeBytesBefore = await freeBytes(root);
-  const database = openQualifiedDatabase(databasePath);
-  const migrations = await loadBundledMigrations();
-  applyMigrations(database, migrations);
+  const database = await openMigratedDatabase(databasePath);
 
   try {
     const insertOwner = database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)");
@@ -211,18 +203,6 @@ async function qualifyScale() {
         requested_at, purge_deadline_at, verified_at, record_json
       ) VALUES (?, ?, ?, 'thread', ?, 'pending', ?, ?, NULL, '{}')`,
     );
-    const insertInstallation = database.prepare(
-      `INSERT INTO github_installations (
-        id, owner_id, agent_id, provider_installation_id, secret_ref, status, created_at
-      ) VALUES (?, ?, ?, ?, 'github-app-private-key', 'active', ?)`,
-    );
-    const insertMonitor = database.prepare(
-      `INSERT INTO github_repository_monitors (
-        id, owner_id, agent_id, installation_id, provider_repository_id,
-        revision, status, authorization_ref, enabled_events_ref
-      ) VALUES (?, ?, ?, ?, ?, 0, 'active', 'authorization:github-scale', ?)`,
-    );
-
     const payloadRefs = Object.freeze({
       public: "payload-scale-public",
       private: "payload-scale-private",
@@ -356,23 +336,6 @@ async function qualifyScale() {
           "2026-08-28T00:00:00.000Z",
         );
       }
-      insertInstallation.run(
-        "github-installation-scale",
-        OWNER_ID,
-        AGENT_ID,
-        "github-installation-qualification",
-        CREATED_AT,
-      );
-      for (let index = 0; index < TARGET.repositories; index += 1) {
-        insertMonitor.run(
-          `github-monitor-scale-${index}`,
-          OWNER_ID,
-          AGENT_ID,
-          "github-installation-scale",
-          `github-repository-${index}`,
-          payloadRefs.public,
-        );
-      }
       for (let index = 0; index < 100; index += 1) {
         const threadId = threadIds[(TARGET.threads - 1 - index) % threadIds.length];
         insertTombstone.run(
@@ -394,7 +357,6 @@ async function qualifyScale() {
       "threads",
       "runs",
       "scheduled_jobs",
-      "github_repository_monitors",
       "approval_requests",
       "memory_records",
       "trace_events",
@@ -410,7 +372,6 @@ async function qualifyScale() {
     expect(rowCounts.threads).toBe(TARGET.threads);
     expect(rowCounts.runs).toBe(TARGET.runs);
     expect(rowCounts.scheduled_jobs).toBe(TARGET.activeJobs);
-    expect(rowCounts.github_repository_monitors).toBe(TARGET.repositories);
     expect(rowCounts.approval_requests).toBe(TARGET.approvals);
     expect(rowCounts.memory_records).toBe(TARGET.memories);
     expect(rowCounts.trace_events).toBe(TARGET.traces);
@@ -570,7 +531,6 @@ scaleDescribe("scale qualification", () => {
       threads: TARGET.threads,
       runs: TARGET.runs,
       scheduled_jobs: TARGET.activeJobs,
-      github_repository_monitors: TARGET.repositories,
     });
   }, 300_000);
 });

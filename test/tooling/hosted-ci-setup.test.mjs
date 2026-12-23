@@ -318,14 +318,17 @@ describe("iPhone 工作流", () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
-  it("没有改到界面测试时不开模拟器；改到了才开，等机器安静下来再跑，时间不够的留给合并后", () => {
+  it("没有改到界面测试、也没有页面要截图时不开模拟器；改到了界面测试才等机器安静下来再跑，时间不够的留给合并后", () => {
     const steps = workflow.jobs.iphone.steps;
     const run = (text) => steps.find((each) => String(each.run).includes(text));
     expect(step("units").run).toContain('apple-ui-tests.mjs "$PR_BASE" "$GITHUB_SHA"');
     expect(workflow.jobs.iphone.env.UNITS).toBe(
       githubExpression("needs.changes.outputs.units || '[]'"),
     );
-    for (const text of ["ready-simulator.sh", "suite-machine.sh", "iphone-suite.mjs"])
+    expect(run("ready-simulator.sh").if).toBe(
+      githubExpression("env.UNITS != '[]' || env.SCENES != ''"),
+    );
+    for (const text of ["suite-machine.sh", "iphone-suite.mjs"])
       expect(run(text).if).toBe(githubExpression("env.UNITS != '[]'"));
     expect(run("iphone-suite.mjs").run).toContain('--pull-request-until "$TESTS_UNTIL"');
     for (const text of ["mac-app-and-unit-tests.sh", "suite-build.sh"])
@@ -837,9 +840,9 @@ describe("跑 iPhone 端到端的作业", () => {
       )
       .filter(([, steps]) => steps.some((step) => (step.run ?? "").includes("--units")));
     expect(jobs.map(([name]) => name).sort()).toEqual([
+      "apple-screens.yml#screens",
       "apple.yml#iphone",
-      "main-iphone.yml#parts",
-      "main-iphone.yml#rerun",
+      "main-iphone.yml#tests",
     ]);
     for (const [name, steps] of jobs) {
       const install = steps.findIndex((step) =>
@@ -1122,5 +1125,20 @@ describe("示例场景截图工作流", () => {
     expect(shoot.run).toContain('--text-size "$TEXT_SIZE"');
     const upload = job.steps.find((step) => step.with?.name === "apple-screens");
     expect(upload.if).toContain("always()");
+  });
+  it("指定了测试就改为跑这些测试，通过了也取回它们拍的截图，不再截示例场景", () => {
+    const steps = workflow.jobs.screens.steps;
+    const running = (part) => steps.findIndex((step) => step.run?.includes(part));
+    expect(steps[running("scripts/ui-review.sh")].if).toContain("inputs.tests == ''");
+    const suite = running("scripts/ci/iphone-suite.mjs");
+    const shots = running("scripts/ci/suite-screenshots.mjs");
+    expect(steps[suite].env.TESTS).toContain("inputs.tests");
+    expect(steps[suite].if).toContain("inputs.tests != ''");
+    expect(running("suite-build.sh")).toBeLessThan(running("ready-simulator.sh"));
+    expect(running("suite-machine.sh")).toBeLessThan(suite);
+    expect(shots).toBeGreaterThan(suite);
+    expect(steps[shots].if).toContain("!cancelled()");
+    expect(steps[shots].if).not.toContain("failure()");
+    expect(steps.findIndex((step) => step.with?.name === "apple-screens")).toBeGreaterThan(shots);
   });
 });

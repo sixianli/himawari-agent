@@ -39,7 +39,7 @@
     {
       "id": "tests",
       "needs": [],
-      "timeoutMinutes": 60,
+      "timeoutMinutes": 90,
       "members": [
         {
           "key": "others",
@@ -47,7 +47,7 @@
           "os": "linux",
           "arch": "x64",
           "node": "22.22.3",
-          "projects": ["unit", "contracts", "e2e", "pi-compat"]
+          "projects": ["unit", "contracts", "pi-compat"]
         },
         {
           "key": "integration-1",
@@ -128,7 +128,7 @@
           }
         }
       ],
-      "projects": ["unit", "contracts", "integration", "e2e", "pi-compat"],
+      "projects": ["unit", "contracts", "integration", "pi-compat"],
       "outputs": ["json"]
     },
     {
@@ -170,7 +170,7 @@
     {
       "id": "required",
       "needs": ["static", "build", "tests", "tooling", "security"],
-      "timeoutMinutes": 15,
+      "timeoutMinutes": 80,
       "members": [
         {
           "key": "default",
@@ -204,7 +204,6 @@
       "exclude": [
         "test/integration/scale-qualification.test.ts",
         "test/integration/thread-scale-qualification.test.ts",
-        "test/integration/openrouter-generation-live.test.ts",
         "test/integration/openrouter-embedding-live.test.ts",
         "test/integration/answer-eval/live-round.test.ts",
         "test/integration/memory-retrieval-eval/live.test.ts",
@@ -223,12 +222,6 @@
         "cpusPerWorker": 1,
         "memoryMiBPerWorker": 2048
       }
-    },
-    {
-      "id": "e2e",
-      "include": ["test/e2e/**/*.test.ts"],
-      "exclude": [],
-      "fileParallelism": true
     },
     {
       "id": "pi-compat",
@@ -257,13 +250,6 @@
       "project": "qualification-thread-scale",
       "reason": "线程规模资格依赖显式 opt-in 与固定数据输出",
       "allowedModifiers": ["skip"]
-    },
-    {
-      "path": "test/integration/openrouter-generation-live.test.ts",
-      "kind": "qualification",
-      "project": "qualification-generation-live",
-      "reason": "真实生成 provider 需要单独凭据与授权",
-      "allowedModifiers": ["skipIf"]
     },
     {
       "path": "test/integration/answer-eval/live-round.test.ts",

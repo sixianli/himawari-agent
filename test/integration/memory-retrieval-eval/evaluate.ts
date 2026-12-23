@@ -29,12 +29,8 @@ import {
   LOCAL_ONNX_BASE_URL,
   QWEN3_EMBEDDING_8B_DIMENSIONS,
 } from "@himawari-agent/memory-engine";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { LocalOnnxEmbeddingRuntime } from "@himawari-agent/platform-node";
 import { testModelEgress } from "@himawari-agent/testing";
 import {
@@ -165,7 +161,7 @@ class CachedEmbedder implements Embedder {
   }
 }
 
-function percentile(values: readonly number[], fraction: number): number | null {
+export function percentile(values: readonly number[], fraction: number): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((left, right) => left - right);
   return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))] ?? null;
@@ -188,66 +184,18 @@ function recordingIndex(
   };
 }
 
-async function repositoryFor(dataset: Dataset, stateRoot: string) {
-  const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
-  const at = dataset.today;
-  database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
-  database
-    .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
-    .run(AGENT_ID, OWNER_ID);
-  database
-    .prepare(
-      `INSERT INTO threads (id, owner_id, agent_id, revision, status, created_at, updated_at)
-      VALUES (?, ?, ?, 1, 'open', ?, ?)`,
-    )
-    .run(THREAD_ID, OWNER_ID, AGENT_ID, at, at);
-  const insertPayload = database.prepare(
-    `INSERT INTO payloads (
-      ref, owner_id, agent_id, classification, storage_kind, ciphertext, content_digest,
-      encryption_algorithm, key_ref, lifecycle_state, created_at, content_type
-    ) VALUES (?, ?, ?, 'private', 'sqlite_blob', X'00', ?, 'fixture', 'fixture-key',
-      'active', ?, 'text/plain')`,
-  );
-  for (const ref of [...dataset.memories.map(({ id }) => `payload-${id}`), "payload-query"])
-    insertPayload.run(ref, OWNER_ID, AGENT_ID, `sha256:${ref}`, at);
-  database
-    .prepare(
-      `INSERT INTO thread_checkpoint_jobs (
-        id, generation_id, owner_id, agent_id, thread_id, revision, source_watermark,
-        policy_version, status, attempt_count, requested_at
-      ) VALUES ('checkpoint-memory-retrieval-eval', ?, ?, ?, ?, 1, 1,
-        'memory-policy-v1', 'completed', 1, ?)`,
-    )
-    .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID, at);
-  database
-    .prepare(
-      `INSERT INTO memory_generations (
-        id, checkpoint_job_id, owner_id, agent_id, thread_id, status,
-        model_descriptor_ref, policy_version, output_ref
-      ) VALUES (?, 'checkpoint-memory-retrieval-eval', ?, ?, ?, 'completed',
-        'model-memory-eval', 'memory-policy-v1', NULL)`,
-    )
-    .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID);
-  database.close();
-  return SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0, now: () => at });
+export interface EvaluationEmbedder {
+  readonly embedder: Embedder;
+  readonly identity: string;
+  readonly usage: RetrievalRound["usage"];
+  readonly latencies: readonly number[];
+  readonly loadMs: number | null;
+  readonly close: () => Promise<void>;
 }
 
-function currentCommit(directory: string): string {
-  try {
-    return execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: directory })
-      .toString()
-      .trim();
-  } catch {
-    return "unknown";
-  }
-}
-
-export async function evaluateRetrieval(
-  options: RetrievalEvaluationOptions,
-): Promise<RetrievalEvaluation> {
-  const raw = await readFile(options.datasetPath, "utf8");
-  const dataset = JSON.parse(raw) as Dataset;
+export async function evaluationEmbedder(
+  options: Pick<RetrievalEvaluationOptions, "profile" | "local" | "gateway">,
+): Promise<EvaluationEmbedder> {
   const { profile } = options;
   const local = profile.provider === LOCAL_ONNX_EMBEDDING_PROVIDER;
   if (local !== Boolean(options.local)) throw new Error("MEMORY_EVAL_PROVIDER_MISMATCH");
@@ -298,7 +246,79 @@ export async function evaluateRetrieval(
     usage.costMicros += settled.reportedCostMicros ?? 0;
     return response;
   }, 60_000);
-  const embedder = new CachedEmbedder(inner);
+  return {
+    embedder: new CachedEmbedder(inner),
+    identity,
+    usage,
+    latencies,
+    loadMs,
+    close: async () => {
+      await runtime?.close();
+    },
+  };
+}
+
+async function repositoryFor(dataset: Dataset, stateRoot: string) {
+  const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
+  const at = dataset.today;
+  database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
+  database
+    .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
+    .run(AGENT_ID, OWNER_ID);
+  database
+    .prepare(
+      `INSERT INTO threads (id, owner_id, agent_id, revision, status, created_at, updated_at)
+      VALUES (?, ?, ?, 1, 'open', ?, ?)`,
+    )
+    .run(THREAD_ID, OWNER_ID, AGENT_ID, at, at);
+  const insertPayload = database.prepare(
+    `INSERT INTO payloads (
+      ref, owner_id, agent_id, classification, storage_kind, ciphertext, content_digest,
+      encryption_algorithm, key_ref, lifecycle_state, created_at, content_type
+    ) VALUES (?, ?, ?, 'private', 'sqlite_blob', X'00', ?, 'fixture', 'fixture-key',
+      'active', ?, 'text/plain')`,
+  );
+  for (const ref of [...dataset.memories.map(({ id }) => `payload-${id}`), "payload-query"])
+    insertPayload.run(ref, OWNER_ID, AGENT_ID, `sha256:${ref}`, at);
+  database
+    .prepare(
+      `INSERT INTO thread_checkpoint_jobs (
+        id, generation_id, owner_id, agent_id, thread_id, revision, source_watermark,
+        policy_version, status, attempt_count, requested_at
+      ) VALUES ('checkpoint-memory-retrieval-eval', ?, ?, ?, ?, 1, 1,
+        'memory-policy-v1', 'completed', 1, ?)`,
+    )
+    .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID, at);
+  database
+    .prepare(
+      `INSERT INTO memory_generations (
+        id, checkpoint_job_id, owner_id, agent_id, thread_id, status,
+        model_descriptor_ref, policy_version, output_ref
+      ) VALUES (?, 'checkpoint-memory-retrieval-eval', ?, ?, ?, 'completed',
+        'model-memory-eval', 'memory-policy-v1', NULL)`,
+    )
+    .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID);
+  database.close();
+  return SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0, now: () => at });
+}
+
+export function currentCommit(directory: string): string {
+  try {
+    return execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: directory })
+      .toString()
+      .trim();
+  } catch {
+    return "unknown";
+  }
+}
+
+export async function evaluateRetrieval(
+  options: RetrievalEvaluationOptions,
+): Promise<RetrievalEvaluation> {
+  const raw = await readFile(options.datasetPath, "utf8");
+  const dataset = JSON.parse(raw) as Dataset;
+  const { profile } = options;
+  const { embedder, identity, usage, latencies, loadMs, close } = await evaluationEmbedder(options);
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-memory-retrieval-eval-"));
   const repository = await repositoryFor(dataset, stateRoot);
   const candidates = new Map<string, MemoryIndexSearchResult>();
@@ -428,7 +448,7 @@ export async function evaluateRetrieval(
     };
     return { round, outcomes: runs, candidates: Object.fromEntries(candidates) };
   } finally {
-    await runtime?.close();
+    await close();
     await repository.close();
     await rm(stateRoot, { recursive: true, force: true });
   }
