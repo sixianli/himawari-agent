@@ -10,6 +10,7 @@ import {
   reader,
   splitUnits,
   trackedAppleFiles,
+  unfinished,
 } from "./iphone-suite.mjs";
 import { createStateStore } from "./main-iphone-state.mjs";
 
@@ -198,7 +199,10 @@ export function concludeRound({ plan, parts, rerun, located, claim = "" }) {
   const found = located?.found ?? [];
   const red = [...last].filter(([, state]) => state === "failed").map(([unit]) => unit);
   const broken = red.filter((unit) => !known.has(unit));
-  const stillUnrun = unrun.filter((unit) => !last.has(unit));
+  const stillUnrun = [
+    ...unrun.filter((unit) => !last.has(unit)),
+    ...[...last].filter(([, state]) => state === "left").map(([unit]) => unit),
+  ];
   return {
     state: red.length > 0 ? "red" : stillUnrun.length > 0 ? "undecided" : "green",
     red,
@@ -229,7 +233,7 @@ export function unitsToRerun({ plan, parts }) {
   return plan.parts
     .flatMap((part) => {
       const results = parts.get(part.name);
-      return results ? failing(results) : part.units;
+      return results ? [...failing(results), ...unfinished(results)] : part.units;
     })
     .filter((unit) => !known.has(unit));
 }

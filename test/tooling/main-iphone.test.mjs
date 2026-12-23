@@ -287,6 +287,21 @@ describe("一轮的结论", () => {
     expect(unitsToRerun({ plan, parts })).toEqual([unitB]);
   });
 
+  it("时间用完没跑到的不算红、不去找是哪次合并，也不能算绿，要再跑", () => {
+    const left = (unit) => ({ unit, state: "left" });
+    const parts = new Map([
+      ["1", [failed(unitA)]],
+      ["2", [left(unitB)]],
+    ]);
+    expect(unitsToRerun({ plan, parts })).toEqual([unitA, unitB]);
+    expect(
+      concludeRound({ plan, parts, rerun: [passed(unitA), left(unitB)], located: null }),
+    ).toMatchObject({ state: "undecided", red: [], broken: [], unrun: [unitB], flaky: [unitA] });
+    expect(
+      concludeRound({ plan, parts, rerun: [passed(unitA), passed(unitB)], located: null }),
+    ).toMatchObject({ state: "green", flaky: [unitA], unrun: [] });
+  });
+
   it("已知在修的那条不再重跑和定位，但整轮仍算红；修好了就划掉", () => {
     const known = { ...plan, known: [unitA] };
     const red = new Map([

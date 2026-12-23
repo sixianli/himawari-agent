@@ -253,7 +253,58 @@ describe("在一台机器上跑一份", () => {
     );
   });
 
-  it("卡住的命令到时间连同它起的子进程一起停掉，没跑到的算红", async () => {
+  it("端到端跑到时间被停掉：日志里已经出结果的照记，没跑完和没轮到的留着再跑，不算红", async () => {
+    const work = scratch();
+    const results = await runUnits({
+      units: ["ui:HimawariUITests/ApprovalsTests/testA", ...units.slice(2), `${units[3]}Later`],
+      root,
+      derived: prepared(),
+      simulator: "SIM",
+      work,
+      crashReportWaitMs: 0,
+      run: async (command) => {
+        if (command === "xcodebuild")
+          return { status: 0, log: line("ApprovalsTests testA", "passed", "9") };
+        mkdirSync(path.join(work, "ios-e2e"));
+        writeFileSync(
+          path.join(work, "ios-e2e/test.log"),
+          [
+            line("EndToEndTests testB", "started"),
+            line("EndToEndTests testB", "failed", "301"),
+            line("EndToEndTests testC", "started"),
+          ].join("\n"),
+        );
+        return { status: 1, log: "IOS_E2E_BACKEND ready\n", outOfTime: true };
+      },
+    });
+    expect(results.map(({ unit, state }) => [unit.split("/").at(-1), state])).toEqual([
+      ["testA", "passed"],
+      ["testB", "failed"],
+      ["testC", "left"],
+      ["testCLater", "left"],
+    ]);
+    expect(failing(results)).toEqual([units[2]]);
+  });
+
+  it("界面测试到时间被停掉，没轮到的也留着再跑", async () => {
+    const [unit] = units;
+    const results = await runUnits({
+      units: [unit, `${unit}Later`],
+      root,
+      derived: prepared(),
+      simulator: "SIM",
+      work: scratch(),
+      crashReportWaitMs: 0,
+      run: async () => ({
+        status: 1,
+        log: line("ApprovalsTests testA", "passed", "9"),
+        outOfTime: true,
+      }),
+    });
+    expect(results.map(({ state }) => state)).toEqual(["passed", "left"]);
+  });
+
+  it("卡住的命令到时间连同它起的子进程一起停掉，不留在机器上", async () => {
     const { status } = await stream("bash", ["-c", "sleep 60 & sleep 60"], {
       cwd: root,
       limitMs: 300,
