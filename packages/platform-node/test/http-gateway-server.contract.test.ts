@@ -33,6 +33,7 @@ import { BrowserThreadFiles } from "../src/browser-thread-files.js";
 import {
   buildHttpGatewayServer,
   HTTP_GATEWAY_ERROR_CODES,
+  type HttpGatewayClosedConnections,
   type HttpGatewayServerOptions,
   type HttpGatewaySlowRequest,
 } from "../src/http-gateway-server.js";
@@ -196,6 +197,7 @@ function createFixture(
     | "heartbeatMilliseconds"
     | "files"
     | "onSlowRequest"
+    | "onClosed"
   > = {},
 ) {
   const access = new AccessPolicy();
@@ -482,7 +484,10 @@ describe("HTTP Gateway contract and security boundary", () => {
   });
 
   it("[I-261223-a0mi] waits only for requests it still has to answer, not for connections that merely stay open", async () => {
-    const { app } = fixture();
+    const reports: HttpGatewayClosedConnections[] = [];
+    const { app } = createFixture(undefined, undefined, {
+      onClosed: (closed) => reports.push(closed),
+    });
     let answer = () => {};
     const held = new Promise<void>((resolve) => {
       answer = resolve;
@@ -514,13 +519,21 @@ describe("HTTP Gateway contract and security boundary", () => {
     });
     halfAnswered.write("GET /health/half-sent HTTP/1.1\r\nhost: agent.example.test\r\n\r\n");
     await expect.poll(() => received).toMatch(/ha$/u);
-    const started = performance.now();
     const closed = app.close();
     await new Promise<void>((resolve) => neverUsed.once("close", () => resolve()));
     expect(halfAnswered.destroyed).toBe(false);
     answer();
     await closed;
-    expect(performance.now() - started).toBeLessThan(1_500);
+    expect(reports).toEqual([
+      {
+        connections: 2,
+        requests: 1,
+        webSockets: 0,
+        chromeSockets: 0,
+        waitedMs: expect.any(Number),
+        cut: 0,
+      },
+    ]);
     expect(received).toMatch(/half$/u);
   });
 
