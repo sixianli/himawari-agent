@@ -253,7 +253,7 @@ function descriptor(
   name: string,
   description: string,
   parameters: RuntimeCustomToolDescriptor["parameters"],
-  keep = false,
+  handling: Pick<RuntimeCustomToolDescriptor, "contextRetention" | "usedEveryRun"> = {},
 ): RuntimeToolDescriptor {
   return {
     name,
@@ -261,7 +261,7 @@ function descriptor(
     capabilityHandleRef: null,
     description,
     parameters,
-    ...(keep ? { contextRetention: "keep" as const } : {}),
+    ...handling,
   };
 }
 
@@ -350,7 +350,7 @@ export function mainSubthreadDescriptors(
         properties: { subthread: subthreadId, history: { type: "boolean" } },
         additionalProperties: false,
       },
-      true,
+      { contextRetention: "keep" },
     ),
     viewResultsDescriptor(true),
     descriptor("scheduled_task_create", TOOL_SCHEDULE_TASK.text, {
@@ -479,7 +479,7 @@ export function subthreadSideDescriptors(): readonly RuntimeToolDescriptor[] {
         required: ["conclusion", "criteria"],
         additionalProperties: false,
       },
-      true,
+      { contextRetention: "keep", usedEveryRun: true },
     ),
     descriptor("result_board_post", TOOL_RECORD_RESULT.text, {
       type: "object",
