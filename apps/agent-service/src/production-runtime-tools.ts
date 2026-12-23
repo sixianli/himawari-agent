@@ -40,8 +40,8 @@ import {
   type RuntimeToolInvocation,
   type RuntimeToolPort,
   type RuntimeToolSettledResult,
-  readCarriedRunAuthorities,
   runArtifactKey,
+  runCarriedAuthorities,
   runtimeToolAuthorizationResult,
   type SandboxExecutionPreparationPort,
   storedRunArtifactKey,
@@ -1939,18 +1939,14 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     );
   }
   #carriedAuthorities(runId: RuntimeToolInvocation["runId"]) {
-    return readCarriedRunAuthorities(
-      runId,
-      this.#options.authority().product,
-      async (operationKey) => {
-        const carried = await this.#options.artifacts.lookup({
-          runId,
-          purpose: "trace",
-          operationKey,
-        });
-        return carried ? this.#readJson(carried.payloadRef) : undefined;
-      },
-    );
+    return runCarriedAuthorities(runId, this.#options.authority().product, async (operationKey) => {
+      const carried = await this.#options.artifacts.lookup({
+        runId,
+        purpose: "trace",
+        operationKey,
+      });
+      return carried ? this.#readJson(carried.payloadRef) : undefined;
+    });
   }
   async #stopped(
     invocation: RuntimeToolInvocation,

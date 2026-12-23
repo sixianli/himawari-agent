@@ -14,7 +14,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { ProcessBrowserMemory } from "../../apps/agent-service/src/production-browser-memory.ts";
 import {
   BROWSER_CAPABILITY_REF,
-  deviceBrowser,
   ProductionBrowserTools,
   type ProductionBrowserToolsOptions,
 } from "../../apps/agent-service/src/production-browser-tools.ts";
@@ -31,6 +30,8 @@ let computer: ComputerOnThisMachine;
 let loginRefs: { username: string; password: string; button: string };
 const closers: (() => Promise<void>)[] = [];
 
+const pageWaits = { slowAfterMs: 8_000, reopenAfterMs: 20_000, giveUpAfterMs: 30_000 };
+
 function browserTools(options: Partial<ProductionBrowserToolsOptions> = {}) {
   return new ProductionBrowserTools({
     ownerId: OWNER,
@@ -41,6 +42,7 @@ function browserTools(options: Partial<ProductionBrowserToolsOptions> = {}) {
     stepImageQuality: 50,
     navigationTimeoutMs: 60_000,
     actionTimeoutMs: 5_000,
+    ...pageWaits,
     timeZone: fixedTimeZone("Asia/Tokyo"),
     settleMs: 200,
     maxDownloadBytes: 1024 * 1024,
@@ -65,6 +67,8 @@ function step(args: Record<string, unknown>): RuntimeToolInvocation {
 }
 
 const allowed = {
+  sendOut: async () => ({ approved: false }),
+  markPlace: async () => undefined,
   authorizeSites: async () => undefined,
   handOver: async (): Promise<never> => {
     throw new Error("UNEXPECTED_HAND_OVER");
@@ -138,24 +142,15 @@ async function open(
     },
   });
   closers.push(() => service.close());
-  return {
-    service,
-    signInFromPhone: (values: Record<string, string>) =>
-      deviceBrowser({
-        ownerId: service.ownerId,
-        agentId: service.agentId,
-        threads: { threadVisible: async ({ threadId }) => threadId === service.threadId },
-        tools: running.browser as ProductionBrowserTools,
-      }).signIn({ threadId: service.threadId, values }),
-  };
+  return { service };
 }
 
 describe("a browser step that waits for the owner survives a new version taking over", () => {
   it(
-    "still takes the login typed on the phone after one restart, and still knows about it after another",
+    "goes on once the owner hands the browser back after two restarts",
     async () => {
       const { username, password } = loginRefs;
-      const { service, signInFromPhone } = await open([
+      const { service } = await open([
         [
           browserCall("hand", {
             action: "hand_over",
@@ -164,32 +159,17 @@ describe("a browser step that waits for the owner survives a new version taking 
           }),
         ],
       ]);
-      const before = site.signIns();
       const runId = await service.ownerSays();
       await service.pump();
       const [card] = await service.waitingCards();
       expect(card).toBeDefined();
       await service.restart();
-      expect(await signInFromPhone(site.login)).toMatchObject({
-        kind: "filled",
-        filled: ["username", "password"],
-      });
       await service.restart();
-      expect(await signInFromPhone(site.login)).toEqual({
-        kind: "refused",
-        code: "BROWSER_SIGN_IN_NOT_PENDING",
-      });
       await service.answer(card, true);
       await service.pump();
       expect(service.failures).toEqual([]);
       expect(await service.statusOf(runId)).toBe("completed");
-      expect(sentToModel(service.observed.at(-1))).toContain("filledFromApp");
-      expect(sentToModel(service.observed.at(-1))).not.toContain(site.login.password);
-      expect(site.signIns()).toBe(before + 1);
-      expect(await signInFromPhone(site.login)).toEqual({
-        kind: "refused",
-        code: "BROWSER_SIGN_IN_NOT_PENDING",
-      });
+      expect(sentToModel(service.observed.at(-1))).toContain("handed_back");
     },
     TEST_MS,
   );

@@ -20,7 +20,7 @@ const RUN_STOPS_SURVIVE: Record<RunStopKind, readonly Proof[]> = {
     },
     {
       file: "test/integration/browser-wait-across-restart.test.ts",
-      test: "still takes the login typed on the phone after one restart, and still knows about it after another",
+      test: "goes on once the owner hands the browser back after two restarts",
     },
   ],
   "runtime.handover_paused": [

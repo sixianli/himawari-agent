@@ -38,7 +38,7 @@ export function parseRunAuthority(value: unknown): ProductAuthorityFence | undef
     : undefined;
 }
 
-export async function readCarriedRunAuthorities(
+export async function runCarriedAuthorities(
   runId: RunId,
   current: ProductAuthorityFence,
   read: (operationKey: RunArtifactKey) => Promise<unknown>,
