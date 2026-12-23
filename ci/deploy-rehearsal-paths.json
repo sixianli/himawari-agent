@@ -16,6 +16,7 @@
     "scripts/ci/local.mjs",
     "scripts/ci/source-inputs.mjs",
     "scripts/ci/verify-artifact.mjs",
+    "scripts/voice-front/front.json",
     "ci/toolchain-lock.json",
     "package.json",
     "package-lock.json",
