@@ -178,11 +178,11 @@ public struct ApprovalsView: View {
 
     public var body: some View {
         list
-            .himawariScreenBackground()
+            .pageBackground()
             .navigationDestination(isPresented: Binding(get: { opened != nil }, set: { if !$0 { opened = nil } })) {
                 if let opened {
                     ApprovalDetailView(model: model, approval: opened, openThread: openThread) { self.opened = nil }
-                        .himawariScreenBackground()
+                        .pageBackground()
                 }
             }
         .task {
@@ -241,7 +241,7 @@ public struct ApprovalsView: View {
                 ForEach(Array(model.handled.enumerated()), id: \.element.id) { index, approval in
                     NavigationLink {
                         ApprovalDetailView(model: model, approval: approval, openThread: openThread) { opened = nil }
-                            .himawariScreenBackground()
+                            .pageBackground()
                     } label: {
                         HandledApprovalRow(approval: approval)
                     }
@@ -413,7 +413,7 @@ public struct ApprovalDetailView: View {
                 .padding(.bottom, 16)
             }
         }
-        .himawariScreenBackground()
+        .pageBackground()
     }
 
     private func takeOver(_ handOver: PendingApproval.HandOver) {
@@ -685,7 +685,7 @@ public struct PermissionPrimerView: View {
         }
         .padding(.horizontal, DesignTokens.Size.sheetPaddingHorizontal)
         .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
-        .himawariScreenBackground()
+        .pageBackground()
     }
 }
 

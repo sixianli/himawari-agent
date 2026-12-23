@@ -267,7 +267,7 @@ import {
   ProductionTimerControl,
   type TimerReminders,
 } from "./production-timer-control.js";
-import { type ProductionWebPush, WebPushPresence } from "./production-web-push.js";
+import { WebPushPresence } from "./production-web-push.js";
 import {
   PRODUCTION_WEB_PUSH_OPERATIONS,
   ProductionWebPushControl,
@@ -401,7 +401,6 @@ export interface ProductionHttpCompositionOptions {
   };
   readonly webPush?: {
     readonly presence: WebPushPresence;
-    readonly push: ProductionWebPush | undefined;
     readonly applePush?: ProductionApplePush;
   };
   readonly proactive?: ProductionProactive;
@@ -422,7 +421,7 @@ export interface ProductionHttpCompositionOptions {
       readonly reviews?: ProductionReviews;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
-      readonly steering?: Pick<ProductionOwnerSteering, "listening" | "deliver">;
+      readonly steering?: Pick<ProductionOwnerSteering, "listening" | "deliver" | "steer">;
       readonly wakeRuns?: () => void;
     };
     readonly onDiagnostic?: (event: Record<string, string>) => void;
@@ -1205,6 +1204,12 @@ export async function createProductionHttpComposition(
         approvalWaitMs: inboxApprovalWaitMs(configuration),
         ...(options.cancelRun ? { cancelRun: options.cancelRun } : {}),
         ...(mainThreadInbox.subthreads ? { subthreads: mainThreadInbox.subthreads } : {}),
+        ...(mainThreadInbox.steering
+          ? {
+              steerProjectLine: (runId, ref, text) =>
+                mainThreadInbox.steering?.steer(runId, { ref, modelContent: text }) ?? false,
+            }
+          : {}),
         checkpoints: repository.runCheckpointStore(ownerId, agentId, authority),
         ...(mainThreadInbox.reminders ? { reminders: mainThreadInbox.reminders } : {}),
         ...(ownerMessages ? { ownerMessages } : {}),
@@ -1728,8 +1733,6 @@ export async function createProductionHttpComposition(
     webPushControl: new ProductionWebPushControl({
       configuration,
       store: repository.webPush(),
-      presence: pushPresence,
-      push: options.webPush?.push,
       clock: { now: clock },
     }),
     ...(options.proactive ? { proactiveControl: options.proactive } : {}),

@@ -78,7 +78,6 @@ import {
   createGmailReader,
   createGmailSender,
   createGoogleOAuth,
-  createWebPushSender,
   DeviceActionHub,
   DeviceNotificationHub,
   DevicePresence,
@@ -123,6 +122,7 @@ import {
   createPiFilePreparationPool,
   getPiModelPresentation,
 } from "@himawari-agent/runtime-pi";
+import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 import { ActionEntryDescriber, runAskReader } from "./action-entry-details.js";
 import { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { actionThingReaders } from "./action-things.js";
@@ -176,6 +176,7 @@ import {
   type FileChangeAsker,
   ProductionFileChangeUndo,
 } from "./production-file-changes.js";
+import { ProductionFileChangeNotes } from "./production-file-change-notes.js";
 import { createProductionFileReadServices } from "./production-file-read-services.js";
 import { createConfiguredHostWeb } from "./production-host-web.js";
 import {
@@ -263,6 +264,8 @@ import {
   proactiveRedirectUri,
   RULE_REVIEW_MAX_OUTPUT_TOKENS,
 } from "./production-proactive.js";
+import { serveProjectModelRelay } from "./production-project-model-relay.js";
+import { ProductionProjects } from "./production-projects.js";
 import { ProductionProposals } from "./production-proposals.js";
 import {
   createProductionRealEval,
@@ -351,6 +354,7 @@ export const AGENT_SERVICE_ERROR_CODES = Object.freeze({
 
 const AUTHORITY_LEASE_DURATION_MS = 30_000;
 const REQUEST_TEXT_SWEEP_INTERVAL_MS = 3_600_000;
+const PROJECT_MODEL_REQUEST_BYTES = 64 * 1024 * 1024;
 const RUN_LOG_SWEEP_INTERVAL_MS = 86_400_000;
 const FREE_PAGES_PER_RECLAIM = 2_048;
 const MACHINE_SAMPLE_INTERVAL_MS = 60_000;
@@ -967,6 +971,7 @@ export async function startTenantRuntime(
     return reverseStop;
   };
   const runtimeTimers = new Set<NodeJS.Timeout>();
+  let projectModelRelay: Awaited<ReturnType<typeof serveProjectModelRelay>> | undefined;
   lifecycle.register({ name: "repository", close: () => repository?.close() });
   lifecycle.register({
     name: "runtime-timers",
@@ -1023,6 +1028,10 @@ export async function startTenantRuntime(
   lifecycle.register({
     name: "worker-channels",
     close: stopReverseServices,
+  });
+  lifecycle.register({
+    name: "project-model-relay",
+    close: () => projectModelRelay?.close(),
   });
   lifecycle.register({
     name: "runs",
@@ -1548,9 +1557,11 @@ export async function startTenantRuntime(
     let externalEgress: ReturnType<typeof createProductionModelEgress> | undefined;
     let approvalThreadTitle: ((threadId: string) => Promise<string | null>) | undefined;
     let fileChangeAsker: FileChangeAsker | undefined;
+    let fileChangeNotes: ProductionFileChangeNotes | undefined;
     const fileReadServices = createProductionFileReadServices({
       configuration,
       fileChangeAsker: () => fileChangeAsker,
+      fileChangeNotes: () => fileChangeNotes,
       threadTitle: async (threadId) => (approvalThreadTitle ? approvalThreadTitle(threadId) : null),
       repository,
       authority: invocationAuthority,
@@ -2252,11 +2263,11 @@ export async function startTenantRuntime(
         timeZone: ownerTimeZone,
         now: () => clock.now(),
         authorization: productionDeviceActionAuthorization({ ownerScope, registry: toolActions }),
-        openRequests: {
+        openRequests: deviceLateReads.opening({
           requestOpen: async (input) => {
             await applePush?.requestOpen(input);
           },
-        },
+        }),
         onReadFailed: (failure) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...failure }),
       });
@@ -2306,6 +2317,19 @@ export async function startTenantRuntime(
           timeStyle: "short",
           timeZone: ownerTimeZone.current(),
         });
+      fileChangeNotes = new ProductionFileChangeNotes({
+        scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+        store: repository.threadArtifacts(),
+        threads: repository.threadRepository(),
+        commands: new ThreadCommandService({
+          repository: repository.threadRepository(),
+          clock: { now: () => clock.now() },
+          authority: () => activeAuthority.authorityFence(),
+        }),
+        payloads,
+        protector,
+        now: () => clock.now(),
+      });
       reminderInbox = new ProductionReminderInbox({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -2490,6 +2514,9 @@ export async function startTenantRuntime(
         traces: repository.traceStore(),
         ledger: repository.actionLedger(),
         toolActions,
+        ...(configuration.runPolicy?.userComputers?.projectModelSocketPath
+          ? { projects: repository.projects() }
+          : {}),
         timeZone: ownerTimeZone,
         onTimerFailure: (error) =>
           writeServiceDiagnostic(errorOutput, {
@@ -3547,15 +3574,7 @@ export async function startTenantRuntime(
             }),
         });
       }
-      const webPushConfiguration = configuration.runPolicy?.webPush;
-      const webPushSecret = webPushConfiguration
-        ? configuration.secretReferences.find(
-            ({ ref, purpose }) => ref === webPushConfiguration.secretRef && purpose === "web-push",
-          )
-        : undefined;
-      const notificationsConfigured =
-        (webPushConfiguration && webPushSecret) || configuration.runPolicy?.applePush;
-      if (notificationsConfigured && episodeProtector) {
+      if (configuration.runPolicy?.applePush && episodeProtector) {
         const pushRepository = repository;
         const messageUrgency = async (messageId: string) =>
           (
@@ -3646,17 +3665,6 @@ export async function startTenantRuntime(
           agentId: configuration.agentId,
           messageUrgency,
           store: pushRepository.webPush(),
-          ...(webPushConfiguration && webPushSecret
-            ? {
-                sender: createWebPushSender({
-                  privateKey: await pushSources.keys.resolve(
-                    webPushSecret.ref,
-                    webPushSecret.version,
-                  ),
-                  subject: webPushConfiguration.subject,
-                }),
-              }
-            : {}),
           presence: webPushPresence,
           readLocale: async () =>
             (
@@ -3917,7 +3925,55 @@ export async function startTenantRuntime(
       const runLogSweepTimer = setInterval(sweepRunLogs, RUN_LOG_SWEEP_INTERVAL_MS);
       runLogSweepTimer.unref();
       runtimeTimers.add(runLogSweepTimer);
+      const modelEgress = createProductionModelEgress(
+        configuration,
+        sources,
+        productionSensitiveInterceptionRecorder(activeRepository),
+      );
+      const userComputers = configuration.runPolicy?.userComputers;
+      const projectModelSocketPath = userComputers?.projectModelSocketPath;
+      const projects =
+        userComputers && projectModelSocketPath
+          ? new ProductionProjects({
+              ownerId: configuration.ownerId,
+              agentId: configuration.agentId,
+              store: activeRepository.projects(),
+              computers: new UserComputerClient(userComputers.socketPath),
+              models: modelComposition.composition.piModels,
+              egress: modelEgress,
+              remainingMicros: (threadId) => subthreads.remainingMicros(threadId),
+              usage: {
+                store: activeRepository.modelUsage(),
+                onFailure: (error) =>
+                  writeServiceDiagnostic(errorOutput, {
+                    component: "agent-service",
+                    event: "model-usage.record_failed",
+                    code: stableErrorCode(error),
+                  }),
+              },
+              onWaiting: (threadId, code) =>
+                writeServiceDiagnostic(errorOutput, {
+                  component: "agent-service",
+                  event: "project-line.waiting",
+                  threadId,
+                  code,
+                }),
+              now: () => clock.now(),
+            })
+          : undefined;
       runs = createProductionRunComposition({
+        ...(projects
+          ? {
+              projects,
+              onProjectPiFailure: (request, code) =>
+                writeServiceDiagnostic(errorOutput, {
+                  component: "agent-service",
+                  event: "project-line.failed",
+                  runId: request.runId,
+                  code,
+                }),
+            }
+          : {}),
         modelRoute,
         ...(modelOutage ? { modelOutage } : {}),
         memorySnapshotCharacters,
@@ -3925,11 +3981,7 @@ export async function startTenantRuntime(
         ...(configuration.runPolicy?.toolRefusals
           ? { toolRefusalLimits: configuration.runPolicy.toolRefusals }
           : {}),
-        egress: createProductionModelEgress(
-          configuration,
-          sources,
-          productionSensitiveInterceptionRecorder(activeRepository),
-        ),
+        egress: modelEgress,
         live,
         ...(tools.background ? { backgroundCommands: tools.background } : {}),
         nextRound: (finished) =>
@@ -4324,6 +4376,20 @@ export async function startTenantRuntime(
         onFailure: ({ phase, error }) => failRuntime(error, phase),
         isolateFailure: (error, source) => failureIsolation.isolate(error, source),
       });
+      if (projects && projectModelSocketPath)
+        projectModelRelay = await serveProjectModelRelay(
+          {
+            ...projects.relay(runs.admission),
+            maximumRequestBytes: PROJECT_MODEL_REQUEST_BYTES,
+            onFailure: (error) =>
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: "project-model-relay.failed",
+                code: stableErrorCode(error),
+              }),
+          },
+          projectModelSocketPath,
+        );
       const configuredPiModels = modelComposition.composition.piModels;
       const tiers = priceTiers(magpieModels.prices);
       const modelCatalogTags = (ref: string) => {
@@ -4440,7 +4506,6 @@ export async function startTenantRuntime(
         live,
         webPush: {
           presence: webPushPresence,
-          push: webPush,
           ...(applePush ? { applePush } : {}),
         },
         ...(deviceActions

@@ -163,10 +163,11 @@ public struct HerPage: View {
         opensDevices: Bool = false,
         highlightsDevice: String? = nil,
         opensMemoryBatch: [String]? = nil,
+        opensDoneActions: Bool = false,
         tasks: (() -> AnyView)? = nil,
         messageOpener: DeveloperMessageOpener? = nil
     ) {
-        _path = State(initialValue: opensDevices ? [.devices] : opensMemoryBatch != nil ? [.memory] : [])
+        _path = State(initialValue: opensDevices ? [.devices] : opensMemoryBatch != nil ? [.memory] : opensDoneActions ? [.doneActions] : [])
         self.highlightsDevice = highlightsDevice
         memoryOpening = opensMemoryBatch.map { .batch($0) }
         let gateway = ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey))
@@ -263,7 +264,7 @@ public struct HerPage: View {
 
     public var body: some View {
         NavigationStack(path: $path) {
-            List {
+            GroupedPage(M.herPage) {
                 if let actions, actions.waitingCount > 0 {
                     Section {
                         NavigationLink(value: Page.approvals) {
@@ -283,7 +284,6 @@ public struct HerPage: View {
                 }
             }
             .refreshable { await load() }
-            .herList(M.herPage)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(M.done, action: close)
@@ -398,7 +398,7 @@ public struct HerPage: View {
         case .allowances:
             HerAllowancesPage(memory: memory) { path.leave(page) }
         case .timers:
-            TimersPage(store: timers) { path.leave(page) }
+            TimersPage(store: timers)
         case .timer(let id):
             TimerDetailPage(store: timers, timerId: id) { path.leave(page) }
         case .doneActions:
