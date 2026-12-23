@@ -245,6 +245,18 @@ function previousFileConflict(
   return previous;
 }
 
+function toolBatchRef(
+  messages: AgentSession["agent"]["state"]["messages"],
+  toolCallId: string,
+): string {
+  for (const message of messages.toReversed()) {
+    if (message.role !== "assistant") continue;
+    const calls = message.content.filter((part) => part.type === "toolCall").map(({ id }) => id);
+    if (calls.includes(toolCallId)) return calls[0] ?? toolCallId;
+  }
+  return toolCallId;
+}
+
 type RuntimeTurnId = Extract<RuntimeEvent, { readonly type: "runtime.turn_completed" }>["turnId"];
 interface KeptRequest {
   readonly context: Context;
@@ -3212,16 +3224,18 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           details: completed.details,
           isError: completed.isError,
         };
+      const messages = this.#activeSessions.get(request.runId)?.messages ?? [];
       const conflictOf =
         descriptor.definition === "builtin-coding" && ["write", "edit"].includes(descriptor.name)
           ? previousFileConflict(
-              this.#activeSessions.get(request.runId)?.messages ?? [],
+              messages,
               request.runId,
               (parameters as Record<string, unknown>)["path"],
             )
           : undefined;
       let invocation: RuntimeToolInvocation = {
         ...(conflictOf ? { fileConflictOf: conflictOf } : {}),
+        toolBatchRef: toolBatchRef(messages, toolCallId),
         runId: request.runId,
         context: {
           threadId: request.threadId,

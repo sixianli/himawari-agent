@@ -248,7 +248,10 @@ export interface ProductionRunCompositionOptions {
   readonly isolateFailure?: (error: unknown, source: FailureSource) => Promise<void>;
   readonly onRunTiming?: (diagnostic: RunTimingDiagnostic) => void;
   readonly onProjectPiFailure?: (request: RuntimeRequest, code: string, detail: string) => void;
-  readonly projects?: Pick<ProductionProjects, "remote" | "runtime" | "lineOf">;
+  readonly projects?: Pick<
+    ProductionProjects,
+    "remote" | "runtime" | "lineOf" | "toolResult" | "runEnded"
+  >;
   readonly onRunSettled?: (runId: string, status: "completed" | "failed" | "cancelled") => void;
   readonly onRunFailed?: (runId: RuntimeRequest["runId"]) => void;
   readonly onEndingWordsFailure?: (runId: RuntimeRequest["runId"], error: unknown) => void;
@@ -733,6 +736,8 @@ export function createProductionRunComposition(options: ProductionRunComposition
           ...liveProgress,
           remote: (request) =>
             (options.projects as NonNullable<typeof options.projects>).remote(request),
+          onToolResult: (request, result) =>
+            (options.projects as NonNullable<typeof options.projects>).toolResult(request, result),
           projection,
           continuations,
           ...(options.tools.subscribeSteer
@@ -1127,10 +1132,18 @@ export function createProductionRunComposition(options: ProductionRunComposition
   ): Promise<T> => {
     const result = await work;
     const status = result.run.run.status;
-    if (status === "completed" || status === "failed" || status === "cancelled")
+    if (status === "completed" || status === "failed" || status === "cancelled") {
       options.onRunSettled?.(runId, status);
+    }
     if (status === "failed") options.onRunFailed?.(result.run.run.id);
     return result;
+  };
+  const thenSettleProjects = async <T>(work: Promise<T>): Promise<T> => {
+    try {
+      return await work;
+    } finally {
+      options.projects?.runEnded();
+    }
   };
   const settleExpired = createProductionRunExpiry({
     repository,
@@ -1141,6 +1154,18 @@ export function createProductionRunComposition(options: ProductionRunComposition
     executionLeaseDurationMs: 30_000,
     failedAnswer,
   });
+  const reconcile = createProductionRunReconciler({
+    ownerId,
+    agentId,
+    runs: repository.runLifecycle(ownerId, agentId, fence),
+    recovery: repository.runReconciliation(ownerId, agentId, fence, lease, options.instanceId),
+    settleExpired: async (candidate) => {
+      const settled = await settleExpired(candidate);
+      if (settled) options.onRunFailed?.(candidate.runId);
+      return settled;
+    },
+    clock,
+  });
   let loopRef: ProductionRunDispatchLoop | undefined;
   const dispatcher = new ProductionRunDispatcher({
     authority,
@@ -1150,7 +1175,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
         timings.attempt(
           input.runId,
           "execute",
-          () => settledRun(input.runId, coordinator.execute(input)),
+          () => thenSettleProjects(settledRun(input.runId, coordinator.execute(input))),
           reportTiming,
           describeSettledRun,
         ),
@@ -1158,32 +1183,21 @@ export function createProductionRunComposition(options: ProductionRunComposition
         timings.attempt(
           input.runId,
           "resume_tool_result",
-          () => settledRun(input.runId, coordinator.resumeToolResult(input)),
+          () => thenSettleProjects(settledRun(input.runId, coordinator.resumeToolResult(input))),
           reportTiming,
         ),
       recoverCompleted: (input) =>
         timings.attempt(
           input.runId,
           "recover_completed",
-          () => coordinator.recoverCompleted(input),
+          () => thenSettleProjects(coordinator.recoverCompleted(input)),
           reportTiming,
         ),
       interruptExecution: (input) => coordinator.interruptExecution(input),
     },
     input: (candidate) => input.create(candidate),
     prepareToolResultRecovery,
-    reconcile: createProductionRunReconciler({
-      ownerId,
-      agentId,
-      runs: repository.runLifecycle(ownerId, agentId, fence),
-      recovery: repository.runReconciliation(ownerId, agentId, fence, lease, options.instanceId),
-      settleExpired: async (candidate) => {
-        const settled = await settleExpired(candidate);
-        if (settled) options.onRunFailed?.(candidate.runId);
-        return settled;
-      },
-      clock,
-    }),
+    reconcile: (input) => thenSettleProjects(reconcile(input)),
     clock,
     executionLeaseDurationMs: 30_000,
     maximumRunsPerPump: configuration.concurrency.totalRuns,

@@ -2396,6 +2396,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "missed_record",
     "plan_item_create",
     "plan_item_update",
+    "project_manage",
     "proposal_outcome_record",
     "reminder_cancel",
     "reminder_create",
@@ -2415,7 +2416,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "user_notify",
     "workspace_file_apply",
   ]);
-  expect(builtin).toHaveLength(50);
+  expect(builtin).toHaveLength(51);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without user_notify", async () => {
@@ -2438,7 +2439,6 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
         const kind = kinds[runId];
         return kind ? { threadId: `thread:${runId}`, kind } : undefined;
       },
-      opensProjects: false,
       canOpenSubthreads: async (threadId) => threadId === "thread:run:mid",
     },
     threadTasks: { run: vi.fn() },
