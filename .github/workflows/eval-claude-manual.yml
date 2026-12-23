@@ -10,6 +10,7 @@ on:
           - scripts/evals/long-task-live.eval.ts
           - scripts/evals/task-tree-live.eval.ts
           - scripts/evals/compaction-summary-live.eval.ts
+          - scripts/evals/whole-projects-live.eval.ts
           - scripts/evals/proactive-live.eval.ts
           - scripts/evals/proactive-prepare-live.eval.ts
           - scripts/evals/integrity-exam.mjs
@@ -104,12 +105,15 @@ jobs:
           sudo ln -sfn "$PWD/.ci-output/tools/bin/node" /opt/himawari/node/bin/node
           prepared=$(sudo bash scripts/operations/computers/install-computers.sh prepare | tee /dev/stderr)
           image=$(sed -n 's/^COMPUTERS_PREPARED image=//p' <<<"$prepared")
-          [ -n "$image" ] || { echo "::error::电脑镜像没建出来"; exit 1; }
+          project_image=$(sed -n 's/^COMPUTERS_PREPARED_PROJECT image=//p' <<<"$prepared")
+          [ -n "$image" ] && [ -n "$project_image" ] || { echo "::error::电脑镜像没建出来"; exit 1; }
           echo "HIMAWARI_EVAL_COMPUTER_IMAGE=${image}" >> "$GITHUB_ENV"
+          echo "HIMAWARI_EVAL_PROJECT_IMAGE=${project_image}" >> "$GITHUB_ENV"
       - name: 起每人一台电脑的服务，评测里的文件工具都在电脑里跑
         run: |
-          sudo bash scripts/evals/start-eval-computers.sh "$PWD/.ci-output/tools/bin/node" "$HIMAWARI_EVAL_COMPUTER_IMAGE" "$(id -g)" "$RUNNER_TEMP/computers"
+          sudo bash scripts/evals/start-eval-computers.sh "$PWD/.ci-output/tools/bin/node" "$HIMAWARI_EVAL_COMPUTER_IMAGE" "$HIMAWARI_EVAL_PROJECT_IMAGE" "$(id -g)" "$RUNNER_TEMP/computers"
           echo "HIMAWARI_EVAL_COMPUTERS_SOCKET=${RUNNER_TEMP}/computers/socket/computers.sock" >> "$GITHUB_ENV"
+          echo "HIMAWARI_EVAL_PROJECT_MODELS_SOCKET=${RUNNER_TEMP}/computers/models/project-models.sock" >> "$GITHUB_ENV"
       - name: 经真实产品路径跑题集，模型走 Anthropic 的 Messages 接口
         env:
           EVAL_API_KEY: ${{ secrets.EVAL_ANTHROPIC_API_KEY }}
