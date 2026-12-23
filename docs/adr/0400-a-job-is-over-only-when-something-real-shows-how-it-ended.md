@@ -6,7 +6,7 @@ approved_version: "5c0e2912f0fa"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrDCzXHTMuCuyCU1JozjvTpX"
 approved_at: "2026-12-23T11:52:35Z"
 approved_choice: "同意，20 件先跑一次"
-implementation: in_progress
+implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -27,6 +27,7 @@ verified_at: "6a434e45f0a6556339913a4563f6b4b6b410cf1f"
 - [根因](#root-cause)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation)
 - [和别的方案怎么分工](#other-plans)
 - [费用](#cost)
 - [上线顺序和验收](#delivery-order)
@@ -137,6 +138,22 @@ flowchart LR
    - 记三样：办成没有；停下来找你几次，最后提交那一下不算；用了多久。上周办成、这周没办成的，先重跑一次，还不成就排在最前面。成绩放开发者页的“评测”。
    - 单独记账，不碰你平时聊天的预算，到上限就停，没跑到的写“没跑”。
 
+<a id="implementation"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 代码写在分支上，还没开 PR；等 PR 1657 合入，由「照方案让 Himawari 把事情办到底」线程开第 1 个 PR | 2027-01-06 |
+| 2 | 没做 | 同上；判断模型等 ADR 0403 的公用件，用真实记录考过再打开 | 2027-01-06 |
+| 3 | 没做 | 同决定 1；打开要等决定 2 | 2027-01-06 |
+| 4 | 没做 | 同决定 1；打开要等决定 2 | 2027-01-06 |
+| 5 | 没做 | 同决定 1，不等判断模型，可以先上线 | 2027-01-06 |
+| 6 | 没做 | 还没写；等 PR 1551 合入，由「照方案让 Himawari 把事情办到底」线程开第 2 个 PR | 2027-01-06 |
+| 7 | 没做 | 同决定 1，不等判断模型，可以先上线 | 2027-01-06 |
+| 8 | 没做 | 同决定 1 | 2027-01-06 |
+| 9 | 没做 | 还没写；等 ADR 0369 的试跑合入，由「照方案让 Himawari 把事情办到底」线程开第 3 个 PR；只批了先跑一次 | 2027-01-06 |
+
 <a id="other-plans"></a>
 
 ## 和别的方案怎么分工
@@ -147,6 +164,7 @@ flowchart LR
 | 办不到的先欠着（ADR 0377，[PR 1551](https://github.com/sixianli/himawari-agent/pull/1551)） | 差一样本事的，有了再回来问 | 本事有、工具一时坏了的 |
 | 长活（ADR 0369） | 到时限不掐断；独立验收；试跑 | 大件成品照用它的验收，不再另验一套 |
 | 新问题不等旧任务（[ADR 0395](0395-each-job-stays-under-the-message-that-asked-for-it.md)） | 你说新话时旧的让路 | 让路后的那一轮，停下前一样要看 |
+| 判断全部改用 Claude（[ADR 0403](0403-judgments-leave-vercel-and-use-the-claude-plan.md)，Andy 2026-12-23 23:17 JST 同意） | 用哪个模型判断、怎么接。决定 2 里写的 Jev 换成它选的 Claude | 问什么、什么时候问。换之前用真实记录重考 |
 | 上线弄断等同意的事（[PR 1664](https://github.com/sixianli/himawari-agent/pull/1664)） | 换版本后能接上 | 不碰 |
 
 <a id="cost"></a>
@@ -157,7 +175,7 @@ flowchart LR
 
 | 花在哪 | 多少 |
 | --- | --- |
-| 每轮看一眼 | 一个月不到 0.1 美元 |
+| 每轮看一眼 | 改用 Claude 后，一个月不到 0.5 美元 |
 | 接着办 | 照上个月的话算，约四分之一的轮次会多做一段，一个月约 2 到 5 美元 |
 | 20 件办一遍，含打分；先只跑一次，看过再定要不要每周 | 每次约 3 到 4 美元，上限 5 美元；一个月约 13 到 17 美元 |
 | 编码时用真模型比改前改后 | 一次性，最多 4 美元 |
