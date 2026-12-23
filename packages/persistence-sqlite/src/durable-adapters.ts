@@ -1430,6 +1430,7 @@ export class SqliteDurableAdapters {
     return Object.freeze<RunObservationStorePort>({
       recordToolCall: (input) => this.context.write("runObservations.recordToolCall", input),
       recordFirstText: (input) => this.context.write("runObservations.recordFirstText", input),
+      recordEnding: (input) => this.context.write("runObservations.recordEnding", input),
     });
   }
 

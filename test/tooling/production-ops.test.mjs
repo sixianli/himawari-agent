@@ -1758,6 +1758,9 @@ db.exec("CREATE TABLE model_invocation_identities (run_id TEXT, invocation_id TE
 db.exec("CREATE TABLE model_budget_allocations (model_ref TEXT, estimated_cost_micros INTEGER, actual_cost_micros INTEGER, reserved_at TEXT, operation_key TEXT)");
 db.exec("CREATE TABLE model_request_shapes (run_id TEXT, invocation_id TEXT, shape TEXT, compared_invocation_id TEXT, miss_cause TEXT, missed_tokens INTEGER)");
 db.exec("CREATE TABLE memory_change_batches (kind TEXT, started_at TEXT, undone_at TEXT)");
+db.exec("CREATE TABLE run_ending_observations (run_id TEXT, ending TEXT, confidence INTEGER, steps_succeeded INTEGER, steps_failed INTEGER, waiting INTEGER, went_on INTEGER, first_gap TEXT, unchecked_reason TEXT, recorded_at TEXT)");
+for (const row of [["run:done", "done", 910, 3, 0, 0, 1, "unproven", null], ["run:chat", "chat", 960, 0, 0, 0, 0, null, null], ["run:talk", "chat", 990, 0, 0, 0, 0, null, null], ["run:dark", "unchecked", null, 1, 0, 0, 0, null, "UNAVAILABLE"]])
+  db.prepare("INSERT INTO run_ending_observations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(...row, t.after);
 db.prepare("INSERT INTO service_release_starts VALUES ('old1111', ?)").run(t.old);
 db.prepare("INSERT INTO service_release_starts VALUES ('new2222', ?)").run(t.release);
 for (const [id, status, created, updated] of [["run:done", "completed", t.before, t.before], ["run:broke", "failed", t.after, t.after], ["run:stop", "cancelled", t.after, t.after], ["run:hang", "running", t.hang, t.hang]])
@@ -1889,6 +1892,13 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
     expect(child.stdout).toContain('"model_ref":"magpie:deepseek","micros":1400,"n":1}]');
     expect(child.stdout).toContain(
       'OPS_DEVELOPER_MEMORY_UNDO [{"kind":"dream","batches":1,"undone":1}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_DEVELOPER_ENDINGS [{"ending":"chat","gap":null,"unchecked":null,"runs":2,"went_on":0},{"ending":"done","gap":"unproven","unchecked":null,"runs":1,"went_on":1},{"ending":"unchecked","gap":null,"unchecked":"UNAVAILABLE","runs":1,"went_on":0}]',
+    );
+    expect(child.stdout.match(/^OPS_DEVELOPER_ENDING /gmu)).toHaveLength(2);
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_ENDING \{"run":"run:done","ending":"done","confidence":910,"ok":3,"bad":0,"waiting":0,"went_on":1,"gap":"unproven","unchecked":null,"t":"[^"]+"\}/u,
     );
     expect(child.stdout).toContain("OPS_DONE");
     for (const leaked of ["dinner", "owner:a", "OPS_SEALED"])

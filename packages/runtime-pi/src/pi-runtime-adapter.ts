@@ -54,6 +54,7 @@ import type {
   ModelUsageStorePort,
   OwnerTimeZoneReader,
   PayloadRef,
+  RunEndingReviewPort,
   RuntimeApprovalWait,
   RuntimeBackgroundCommandNotice,
   RuntimeCancelReason,
@@ -95,6 +96,8 @@ import {
   CHAT_TOOL_GUIDELINES_HEADER,
   CHAT_TOOL_LOOP_REJECTED,
   CHAT_TOOL_LOOP_STOPPED,
+  CHAT_TOOL_PATH_CLOSED,
+  CHAT_TOOL_PATH_REJECTED,
   CHAT_TOOL_SNIPPETS_HEADER,
   CHAT_TURN_ABORTED,
   CHAT_TURN_CONTEXT_PREFACE,
@@ -362,6 +365,7 @@ export interface PiAgentRuntimeAdapterDependencies {
   ) => Promise<CreateAgentSessionResult>;
   readonly measure?: <T>(runId: string, name: string, work: () => Promise<T>) => Promise<T>;
   readonly account?: (runId: RuntimeRequest["runId"]) => Promise<RunAccount>;
+  readonly endings?: RunEndingReviewPort;
   readonly onToolCallStarted?: (request: RuntimeRequest, toolName: string) => void;
   readonly onRunEvent?: (event: RuntimeEvent) => Promise<void>;
   readonly onAssistantText?: (
@@ -660,6 +664,8 @@ function policyBlockedText(reasonCode: string): string {
 const ROUND_MESSAGE_TYPE = "himawari.round.finished";
 const REPLIES_AFTER_TOOLS_REFUSED = 3;
 const TOOL_LOOP_STOPPED_MESSAGE_TYPE = "himawari.tool-loop.stopped";
+const TOOL_PATH_CLOSED_MESSAGE_TYPE = "himawari.tool-path.closed";
+const GO_ON_MESSAGE_TYPE = "himawari.run.go-on";
 
 interface RunRound {
   activeAt: number;
@@ -675,6 +681,30 @@ function roundMessage(note: RuntimeRoundNote) {
     display: false,
     details: {},
   };
+}
+
+function toolPathClosedMessage() {
+  return {
+    customType: TOOL_PATH_CLOSED_MESSAGE_TYPE,
+    content: CHAT_TOOL_PATH_CLOSED.text,
+    display: false,
+    details: {},
+  };
+}
+
+function goOnMessage(content: string) {
+  return { customType: GO_ON_MESSAGE_TYPE, content, display: false, details: {} };
+}
+
+function callsTool(message: AssistantMessage): boolean {
+  return message.content.some((part) => part.type === "toolCall");
+}
+
+function beforeLastGoOn(messages: AgentSession["messages"]): AgentSession["messages"] {
+  const note = messages.findLastIndex(
+    (message) => message.role === "custom" && message.customType === GO_ON_MESSAGE_TYPE,
+  );
+  return note < 0 ? messages : messages.slice(0, note);
 }
 
 function toolLoopStoppedMessage() {
@@ -1938,12 +1968,14 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
   async #continueForSteeredNotices(
     session: AgentSession,
     canContinue: () => boolean,
+    settle: () => Promise<void>,
   ): Promise<void> {
     if (!this.#dependencies.tools.subscribeBackground && !this.#dependencies.tools.subscribeSteer)
       return;
     while (canContinue() && session.agent.hasQueuedMessages()) {
       await session.agent.continue();
       await session.waitForIdle();
+      if (!session.agent.hasQueuedMessages()) await settle();
     }
   }
 
@@ -1976,6 +2008,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       | Extract<RuntimeEvent, { type: "runtime.suspended" | "runtime.handover_paused" }>
       | undefined;
     let unknownTool: Extract<RuntimeEvent, { type: "runtime.result_unknown" }> | undefined;
+    let stepsAtNote: number | null = null;
+    let goingOn: { unshownReply?: AssistantMessage } | undefined;
     const parallelToolsInFlight = new Set<string>();
     let abortWhenToolsSettle = false;
     let shownToolProgress = "";
@@ -2161,6 +2195,58 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       const appendRoundNote = () => {
         if (round?.note && !suspended && !unknownTool && appendAfterTools(roundMessage(round.note)))
           round.note = undefined;
+      };
+      const stillWorking = () =>
+        !suspended &&
+        !unknownTool &&
+        !failed &&
+        !aborted &&
+        !toolProgress.blocked &&
+        !this.#cancelledRuns.has(request.runId);
+      const reviewEnding = async () => {
+        const endings = this.#dependencies.endings;
+        await eventChain;
+        const unshown = goingOn?.unshownReply;
+        const last = goingOn ? unshown : finalAssistant;
+        if (
+          !endings ||
+          !stillWorking() ||
+          round?.refuseTools !== undefined ||
+          last?.stopReason !== "stop" ||
+          callsTool(last)
+        )
+          return undefined;
+        const verdict = await this.#measure(request.runId, "pi.run_ending", () =>
+          endings.review({
+            request,
+            reply: joinedWords(shown.account.reported),
+            steps: shown.account.steps,
+            tools: descriptors.map(({ name }) => name),
+            stepsAtNote,
+            unshownReply: unshown ? saidInMessage(unshown.content) : null,
+          }),
+        );
+        if (!stillWorking()) return undefined;
+        if (unshown) {
+          if (verdict.goOn === null && verdict.showReply) {
+            goingOn = undefined;
+            show(unshown);
+            shown.account.observe(unshown);
+          }
+          return undefined;
+        }
+        if (verdict.goOn === null) return undefined;
+        stepsAtNote = shown.account.steps.length;
+        goingOn = {};
+        return goOnMessage(verdict.goOn);
+      };
+      const show = (message: AssistantMessage) => {
+        const words = { timestamp: message.timestamp, text: saidInMessage(message.content) };
+        shown.writing = words;
+        if (words.text.length === 0) return;
+        try {
+          this.#dependencies.onAssistantText?.(request, words);
+        } catch {}
       };
       const replayedResults = new Set<string>();
       const descriptorsByName = new Map(
@@ -2350,6 +2436,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                 if (activityTools.has(event.toolName)) removeToolActivity(event.input);
                 if (toolProgress.blocked)
                   return { block: true, reason: CHAT_TOOL_LOOP_REJECTED.text };
+                if (toolProgress.refuses(event.toolName, event.input)) {
+                  if (toolProgress.blocked) appendLoopStopped();
+                  return { block: true, reason: CHAT_TOOL_PATH_REJECTED.text };
+                }
                 if (round?.refuseTools !== undefined)
                   return { block: true, reason: round.refuseTools };
               });
@@ -2375,12 +2465,31 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                     details?.refused === true,
                   );
                 if (toolProgress.blocked) appendLoopStopped();
-                else appendRoundNote();
+                else {
+                  if (toolProgress.takeDetour()) appendAfterTools(toolPathClosedMessage());
+                  appendRoundNote();
+                }
                 if (
                   details?.productOutcome === "failed" ||
                   details?.productOutcome === "result_unknown"
                 )
                   return { isError: true };
+              });
+            },
+          },
+          {
+            name: "himawari-run-ending",
+            hidden: true,
+            factory: (pi: ExtensionAPI) => {
+              if (!this.#dependencies.endings) return;
+              pi.on("agent_before_settle", async (event) => {
+                const note = await reviewEnding();
+                return note
+                  ? {
+                      entries: [...event.entries, { type: "custom_message" as const, ...note }],
+                      continue: true,
+                    }
+                  : undefined;
               });
             },
           },
@@ -2728,6 +2837,25 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         }),
       );
 
+      const captureHistory = (
+        messages: AgentSession["messages"],
+      ): Promise<RuntimeHistoryReference | undefined> | undefined => {
+        if (!this.#dependencies.projection.captureHistory) return undefined;
+        const kept = structuredClone(persistedHistory(messages));
+        const pending = (this.#historyWrites.get(request.runId) ?? Promise.resolve()).then(() =>
+          this.#dependencies.projection.captureHistory?.({
+            runId: request.runId,
+            dataClassification: this.#visibleOf(request),
+            coveredRunIds: projection.coveredRunIds ?? [],
+            messages: kept,
+            ...(historyBase ? { base: historyBase } : {}),
+          }),
+        );
+        this.#historyWrites.set(request.runId, pending);
+        void pending.catch(() => session.abort());
+        return pending;
+      };
+
       const unsubscribe = session.subscribe((event) => {
         if (round) round.activeAt = performance.now();
         if (event.type === "message_end" && event.message.role === "custom") {
@@ -2743,26 +2871,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               message: loggableModelFailure(event.errorMessage),
             });
         }
-        let historyWrite: Promise<RuntimeHistoryReference | undefined> | undefined;
-        if (
-          !suspended &&
-          this.#dependencies.projection.captureHistory &&
-          (event.type === "message_end" || event.type === "compaction_end")
-        ) {
-          const messages = structuredClone(persistedHistory(session.messages));
-          const pending = (this.#historyWrites.get(request.runId) ?? Promise.resolve()).then(() =>
-            this.#dependencies.projection.captureHistory?.({
-              runId: request.runId,
-              dataClassification: this.#visibleOf(request),
-              coveredRunIds: projection.coveredRunIds ?? [],
-              messages,
-              ...(historyBase ? { base: historyBase } : {}),
-            }),
-          );
-          this.#historyWrites.set(request.runId, pending);
-          void pending.catch(() => session.abort());
-          historyWrite = pending;
-        }
+        const historyWrite =
+          !suspended && (event.type === "message_end" || event.type === "compaction_end")
+            ? captureHistory(session.messages)
+            : undefined;
 
         if (
           event.type === "compaction_end" &&
@@ -2797,6 +2909,32 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         }
 
         if (
+          event.type === "message_end" &&
+          event.message.role === "custom" &&
+          event.message.customType === OWNER_FOLLOW_UP_MESSAGE_TYPE
+        ) {
+          goingOn = undefined;
+          stepsAtNote = null;
+        }
+        if (
+          goingOn &&
+          (event.type === "message_update" || event.type === "message_end") &&
+          event.message.role === "assistant"
+        ) {
+          if (callsTool(event.message)) {
+            goingOn = undefined;
+            show(event.message);
+          } else if (event.type === "message_end") goingOn.unshownReply = event.message;
+        }
+        const unshown =
+          goingOn !== undefined &&
+          (event.type === "message_start" ||
+            event.type === "message_update" ||
+            event.type === "message_end") &&
+          event.message.role === "assistant";
+
+        if (
+          !unshown &&
           (event.type === "message_update" || event.type === "message_end") &&
           event.message.role === "assistant"
         )
@@ -2804,10 +2942,12 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             timestamp: event.message.timestamp,
             text: saidInMessage(event.message.content),
           };
-        if (event.type === "message_end" && !suspended) shown.account.observe(event.message);
+        if (event.type === "message_end" && !suspended && !unshown)
+          shown.account.observe(event.message);
 
         if (
           this.#dependencies.onAssistantText &&
+          !unshown &&
           event.type === "message_update" &&
           event.message.role === "assistant" &&
           writesWords(event.message.content, event.assistantMessageEvent)
@@ -2843,7 +2983,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           const event = observed.event;
           if (suspended) return;
           if (restored && event.type === "agent_end") settled = true;
-          if (event.type === "message_end" && event.message.role === "assistant") {
+          if (event.type === "message_end" && event.message.role === "assistant" && !unshown) {
             finalAssistant = event.message;
           }
           const mapped = await this.mapEvent(
@@ -2863,16 +3003,21 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             observed.historyWrite,
           );
           for (const mappedEvent of mapped.events) {
-            if (toolProgress.blocked && mappedEvent.type === "runtime.failed") continue;
+            if ((toolProgress.blocked || unshown) && mappedEvent.type === "runtime.failed")
+              continue;
             if (
               unknownTool &&
               (mappedEvent.type === "runtime.failed" || mappedEvent.type === "runtime.cancelled")
             )
               continue;
-            await emit(mappedEvent);
+            await emit(
+              unshown && mappedEvent.type === "runtime.message"
+                ? { ...mappedEvent, unshown: true }
+                : mappedEvent,
+            );
           }
           settled ||= mapped.settled;
-          failed ||= mapped.failed;
+          failed ||= mapped.failed && !unshown;
           aborted ||= mapped.aborted;
         });
       });
@@ -2895,17 +3040,17 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           });
         await session.waitForIdle();
         await eventChain;
-        await this.#continueForSteeredNotices(session, () => {
-          return (
-            !suspended &&
-            !unknownTool &&
-            !failed &&
-            !aborted &&
-            !toolProgress.blocked &&
-            !this.#cancelledRuns.has(request.runId)
-          );
-        });
+        const goOnIfNeeded = async () => {
+          const note = await reviewEnding();
+          if (!note) return;
+          await session.sendCustomMessage(note, { triggerTurn: true });
+          await session.waitForIdle();
+          await eventChain;
+        };
+        if (restored && !session.agent.hasQueuedMessages()) await goOnIfNeeded();
+        await this.#continueForSteeredNotices(session, stillWorking, goOnIfNeeded);
         await eventChain;
+        if (goingOn && stillWorking()) await captureHistory(beforeLastGoOn(session.messages));
         await this.#historyWrites.get(request.runId);
       } finally {
         unsubscribeSteer?.();

@@ -114,6 +114,11 @@ export type {
   PayloadUnprotectionRequest,
 } from "./ports/observability.js";
 export type { OwnerTimeZoneReader } from "./ports/owner-time-zones.js";
+export type {
+  RunEndingReview,
+  RunEndingReviewPort,
+  RunEndingVerdict,
+} from "./ports/run-endings.js";
 export { toolResultOutcome } from "./ports/run-observations.js";
 export type { ConversationHead } from "./ports/run-payload-artifacts.js";
 export type {
@@ -162,6 +167,7 @@ export {
   OWNER_TELL_TOOL_NAME,
   RESULTS_NOT_TOLD,
   RunAccount,
+  type RunStep,
   type SaidWords,
   saidInMessage,
 } from "./services/run-account.js";

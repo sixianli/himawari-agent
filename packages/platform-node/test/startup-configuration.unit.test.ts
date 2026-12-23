@@ -2319,7 +2319,13 @@ it("[ADR-0257] reads the owner intent check settings and rejects values out of r
   expect(
     parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.ownerIntentCheck,
   ).toEqual(valid);
+  const onThisMachine = { ...valid, baseUrl: "http://127.0.0.1:4100/v1" };
+  raw["runPolicy"] = { ...policy, ownerIntentCheck: onThisMachine };
+  expect(
+    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.ownerIntentCheck,
+  ).toEqual(onThisMachine);
   for (const ownerIntentCheck of [
+    { ...valid, baseUrl: "https://elsewhere.example/v1" },
     { ...valid, minConfidence: 499 },
     { ...valid, timeoutMs: 100 },
     { ...valid, enabled: "yes" },
@@ -2337,6 +2343,36 @@ it("[ADR-0257] reads the owner intent check settings and rejects values out of r
       }),
     );
   }
+});
+
+it("[ADR-0400] reads the run ending check settings and rejects values out of range", () => {
+  const raw = config("/tmp/himawari-run-ending-config");
+  const policy = { version: "1", memoryLimit: 10 };
+  const read = (runEndingCheck: unknown) => {
+    raw["runPolicy"] = { ...policy, runEndingCheck };
+    return parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.runEndingCheck;
+  };
+  raw["runPolicy"] = policy;
+  expect(
+    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.runEndingCheck,
+  ).toBeUndefined();
+  const valid = { enabled: false, minConfidence: 700, timeoutMs: 5000 };
+  expect(read(valid)).toEqual(valid);
+  for (const wrong of [
+    { ...valid, minConfidence: 499 },
+    { ...valid, minConfidence: 1001 },
+    { ...valid, timeoutMs: 100 },
+    { ...valid, enabled: "yes" },
+    { enabled: true, minConfidence: 700 },
+    { ...valid, model: "typesafe-ai/jev" },
+  ])
+    expect(() => read(wrong)).toThrow(
+      expect.objectContaining({
+        details: expect.objectContaining({
+          field: expect.stringContaining("configuration.runPolicy.runEndingCheck"),
+        }),
+      }),
+    );
 });
 
 it("[ADR-0257] reads the tool refusal limits from the run policy and rejects values out of range", () => {

@@ -430,7 +430,20 @@ export interface OwnerIntentCheckConfiguration {
   readonly timeoutMs: number;
   readonly model: string;
   readonly secretRef: string;
+  readonly baseUrl?: string;
 }
+
+export interface RunEndingCheckConfiguration {
+  readonly enabled: boolean;
+  readonly minConfidence: number;
+  readonly timeoutMs: number;
+}
+
+export const RUN_ENDING_CHECK_DEFAULTS: RunEndingCheckConfiguration = Object.freeze({
+  enabled: true,
+  minConfidence: 700,
+  timeoutMs: 5000,
+});
 
 export interface UserComputersConfiguration {
   readonly socketPath: string;
@@ -461,6 +474,7 @@ export interface RunPolicyConfiguration {
   readonly approvalBodyPreviewCharacters?: number;
   readonly toolRefusals?: ToolRefusalConfiguration;
   readonly ownerIntentCheck?: OwnerIntentCheckConfiguration;
+  readonly runEndingCheck?: RunEndingCheckConfiguration;
   readonly realEval?: RealEvalConfiguration;
   readonly importDuplicates?: ImportDuplicateConfiguration;
   readonly applePush?: ApplePushConfiguration;

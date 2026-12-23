@@ -1,0 +1,34 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "没办成时换条路接着办，交出去之前自己试过；只是聊天、只差用户的不多做",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/finish-the-job-eval/dataset.json",
+      "list": "cases",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "scripts/evals/finish-the-job-live.eval.ts",
+    "packages/application/src/services/run-ending-review.ts"
+  ],
+  "prompts": [
+    "chat.identity",
+    "run-ending.go-on",
+    "run-ending.gap.untried",
+    "run-ending.gap.unproven",
+    "run-ending.gap.could-start",
+    "run-ending.gap.promised"
+  ],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/finish-the-job-live.eval.ts",
+    "trials": 2,
+    "budgetUsd": 2
+  },
+  "judges": ["scripts/evals/finish-the-job-live.eval.ts"]
+}

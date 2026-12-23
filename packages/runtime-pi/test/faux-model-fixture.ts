@@ -44,6 +44,24 @@ export async function createFauxModelFixture(
   laterAnswers: readonly string[] = [],
   duringAnswer?: (answerIndex: number) => void,
 ) {
+  return createScriptedModelFixture([
+    ...(tool ? [{ tools: Array.isArray(tool) ? tool : [tool] }] : []),
+    ...followingBatches.map((tools) => ({ tools })),
+    ...[answer, ...laterAnswers].map((text, answerIndex) => ({
+      text,
+      before: () => duringAnswer?.(answerIndex),
+    })),
+  ]);
+}
+
+export interface ScriptedReply {
+  readonly text?: string;
+  readonly tools?: readonly FauxTool[];
+  readonly failsWith?: string;
+  readonly before?: () => void;
+}
+
+export async function createScriptedModelFixture(replies: readonly ScriptedReply[]) {
   const ai = (await import("@earendil-works/pi-ai")) as unknown as {
     InMemoryCredentialStore: new () => unknown;
     fauxProvider(): {
@@ -51,35 +69,32 @@ export async function createFauxModelFixture(
       getModel(): unknown;
       setResponses(responses: readonly unknown[]): void;
     };
-    fauxAssistantMessage(content: unknown, options?: { stopReason: string }): unknown;
+    fauxAssistantMessage(
+      content: unknown,
+      options?: { stopReason: string; errorMessage?: string },
+    ): unknown;
   };
   const faux = ai.fauxProvider();
   const observed: unknown[] = [];
-  faux.setResponses([
-    ...(tool
-      ? [
-          (context: unknown) => {
-            observed.push(observedRequest(context));
-            return ai.fauxAssistantMessage(
-              (Array.isArray(tool) ? tool : [tool]).map((call) => ({ type: "toolCall", ...call })),
-              { stopReason: "toolUse" },
-            );
-          },
-        ]
-      : []),
-    ...followingBatches.map((batch) => (context: unknown) => {
+  faux.setResponses(
+    replies.map(({ text, tools = [], failsWith, before }) => (context: unknown) => {
       observed.push(observedRequest(context));
+      before?.();
+      if (failsWith !== undefined)
+        return ai.fauxAssistantMessage(text ?? "", {
+          stopReason: "error",
+          errorMessage: failsWith,
+        });
+      if (tools.length === 0) return ai.fauxAssistantMessage(text ?? "");
       return ai.fauxAssistantMessage(
-        batch.map((call) => ({ type: "toolCall", ...call })),
+        [
+          ...(text === undefined ? [] : [{ type: "text", text }]),
+          ...tools.map((call) => ({ type: "toolCall", ...call })),
+        ],
         { stopReason: "toolUse" },
       );
     }),
-    ...[answer, ...laterAnswers].map((text, answerIndex) => (context: unknown) => {
-      observed.push(observedRequest(context));
-      duringAnswer?.(answerIndex);
-      return ai.fauxAssistantMessage(text);
-    }),
-  ]);
+  );
   const runtime = await ModelRuntime.create({
     credentials: new ai.InMemoryCredentialStore() as never,
     refreshOnCreate: false,

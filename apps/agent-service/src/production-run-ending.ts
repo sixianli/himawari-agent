@@ -1,0 +1,217 @@
+import {
+  isModelVisible,
+  RUN_ENDING_CHECK_DEFAULTS,
+  type RunAccount,
+  type RunEndingContext,
+  RunEndingReviewer,
+  type RunEndingStorePort,
+  type RunEndingTalk,
+  type RunEndingWait,
+  type RunExecutionSource,
+  type RunExecutionSourcePort,
+  type RunStep,
+  type RuntimeRequest,
+  type ThreadRepositoryPort,
+} from "@himawari-agent/application";
+import { RunEndingDecision } from "@himawari-agent/platform-node";
+import type { InboxRunRegistry } from "./production-inbox-delivery.js";
+import { looksLikeCredential } from "./production-memory-classification.js";
+import {
+  configuredDecision,
+  type OwnerWordsDependencies,
+  ownerWordsDependencies,
+  type ProductionOwnerIntentOptions,
+  startingMessage,
+  withinBytes,
+} from "./production-owner-intent.js";
+import type { ProductionSubthreads, SubthreadTask } from "./production-subthreads.js";
+
+type RunId = RuntimeRequest["runId"];
+type ThreadId = NonNullable<RuntimeRequest["threadId"]>;
+
+const EARLIER_MESSAGES = 6;
+const MAXIMUM_WORDS_BYTES = 6_000;
+const REPORTED_RUNS = 5;
+
+export interface RunEndingContextOptions {
+  readonly words: OwnerWordsDependencies;
+  readonly source: Pick<RunExecutionSourcePort, "read">;
+  readonly inboxRuns: Pick<InboxRunRegistry, "get">;
+  readonly subthreads: Pick<ProductionSubthreads, "taskOf" | "tasksReportedIn" | "waitingFor">;
+  readonly threads: Pick<ThreadRepositoryPort, "listRuns" | "readMain">;
+  readonly account: (runId: RunId) => Promise<Pick<RunAccount, "steps">>;
+  readonly reminders: () => Promise<readonly { readonly text: string }[]>;
+  readonly commands: (threadId: string) => readonly RunEndingWait[];
+}
+
+export class ProductionRunEndingContext {
+  readonly #options: RunEndingContextOptions;
+
+  constructor(options: RunEndingContextOptions) {
+    this.#options = options;
+  }
+
+  async read(runId: RunId): Promise<RunEndingContext | undefined> {
+    const source = await this.#options.source.read(runId);
+    if (!source?.threadId) return undefined;
+    const threadId = source.threadId as ThreadId;
+    const asked = await this.#asked(source, threadId);
+    return asked && asked.ask.length > 0
+      ? { ...asked, waiting: await this.#waiting(threadId) }
+      : undefined;
+  }
+
+  async #asked(
+    source: RunExecutionSource,
+    threadId: ThreadId,
+  ): Promise<Omit<RunEndingContext, "waiting"> | undefined> {
+    const task = await this.#options.subthreads.taskOf(threadId);
+    if (task) return task.handedOver ? undefined : this.#assigned(source, task);
+    const inbox = this.#options.inboxRuns.get(source.runId);
+    if (inbox) {
+      const reported = await this.#options.subthreads.tasksReportedIn(inbox.events);
+      return {
+        before: [],
+        ask: reported.map(({ brief }) => clipped(brief)),
+        earlierSteps: await this.#stepsOf(reported),
+      };
+    }
+    return this.#spoken(source, threadId);
+  }
+
+  async #assigned(
+    source: RunExecutionSource,
+    { brief }: SubthreadTask,
+  ): Promise<Omit<RunEndingContext, "waiting">> {
+    const message = await this.#text(source.payloadRef);
+    const repeated = message === undefined || message.includes(brief);
+    return {
+      before: [],
+      ask: repeated ? [clipped(message ?? brief)] : [clipped(brief), clipped(message)],
+      earlierSteps: [],
+    };
+  }
+
+  async #spoken(
+    source: RunExecutionSource,
+    threadId: ThreadId,
+  ): Promise<Omit<RunEndingContext, "waiting"> | undefined> {
+    const { ownerId, agentId, threads } = this.#options.words;
+    const current = await startingMessage(this.#options.words, source);
+    if (!current || current.internal === true) return undefined;
+    const foldedIds = (
+      (await threads.readFoldedOwnerMessages?.({ ownerId, agentId, runId: source.runId })) ?? []
+    ).map(({ messageId }) => messageId);
+    const folded =
+      foldedIds.length === 0
+        ? []
+        : await threads.readCommittedMessagesByIds({
+            ownerId,
+            agentId,
+            threadId,
+            messageIds: foldedIds,
+          });
+    const asked = [current, ...folded].toSorted((left, right) => left.sequence - right.sequence);
+    const own = new Set(asked.map(({ id }) => id));
+    const first = asked[0]?.sequence ?? current.sequence;
+    const window = await threads.listMessages(
+      ownerId,
+      agentId,
+      threadId,
+      Math.max(0, first - 1 - EARLIER_MESSAGES * 2),
+      EARLIER_MESSAGES * 2,
+    );
+    const earlier = window
+      .filter(
+        (message) =>
+          message.sequence < first &&
+          !own.has(message.id) &&
+          message.status === "committed" &&
+          message.internal !== true,
+      )
+      .slice(-EARLIER_MESSAGES);
+    const before: RunEndingTalk[] = [];
+    for (const message of earlier) {
+      const text = await this.#visible(message);
+      if (text) before.push({ from: message.role === "owner" ? "user" : "himawari", text });
+    }
+    const ask: string[] = [];
+    for (const message of asked) {
+      const text = await this.#visible(message);
+      if (text) ask.push(text);
+    }
+    return { before, ask, earlierSteps: [] };
+  }
+
+  async #stepsOf(tasks: readonly SubthreadTask[]): Promise<readonly RunStep[]> {
+    const { ownerId, agentId } = this.#options.words;
+    const steps: RunStep[] = [];
+    for (const { threadId } of tasks) {
+      const runs = await this.#options.threads.listRuns(ownerId, agentId, threadId as ThreadId);
+      for (const { runId } of runs.slice(-REPORTED_RUNS))
+        steps.push(...(await this.#options.account(runId)).steps);
+    }
+    return steps;
+  }
+
+  async #waiting(threadId: ThreadId): Promise<readonly RunEndingWait[]> {
+    const { ownerId, agentId } = this.#options.words;
+    const main = await this.#options.threads.readMain(ownerId, agentId);
+    const reminders = main === threadId ? await this.#options.reminders() : [];
+    return [
+      ...reminders.map(({ text }) => ({ kind: "reminder" as const, title: text })),
+      ...(await this.#options.subthreads.waitingFor(threadId)),
+      ...this.#options.commands(threadId),
+    ].map(({ kind, title }) => ({ kind, title: clipped(title) }));
+  }
+
+  async #visible({
+    contentRef,
+    dataClassification,
+  }: {
+    readonly contentRef: string;
+    readonly dataClassification: string;
+  }): Promise<string | undefined> {
+    if (!isModelVisible(dataClassification)) return undefined;
+    const text = await this.#text(contentRef);
+    return text && !looksLikeCredential(text) ? clipped(text) : undefined;
+  }
+
+  async #text(ref: string): Promise<string | undefined> {
+    return (await this.#options.words.readText(ref).catch(() => undefined))?.trim();
+  }
+}
+
+function clipped(text: string): string {
+  return withinBytes(text, MAXIMUM_WORDS_BYTES);
+}
+
+export function productionRunEndings(
+  options: Pick<
+    ProductionOwnerIntentOptions,
+    "configuration" | "secretSource" | "threads" | "payloads" | "protector" | "fetch" | "baseUrl"
+  > &
+    Omit<RunEndingContextOptions, "words" | "threads"> & {
+      readonly runs: RunEndingContextOptions["threads"];
+      readonly store: RunEndingStorePort;
+      readonly now: () => string;
+      readonly onFailure: (error: unknown) => void;
+    },
+): RunEndingReviewer | undefined {
+  const settings = options.configuration.runPolicy?.runEndingCheck ?? RUN_ENDING_CHECK_DEFAULTS;
+  const judge = configuredDecision(options);
+  if (!settings.enabled || !judge) return undefined;
+  const context = new ProductionRunEndingContext({
+    ...options,
+    threads: options.runs,
+    words: ownerWordsDependencies(options),
+  });
+  return new RunEndingReviewer({
+    settings,
+    check: new RunEndingDecision(judge.decision),
+    context: ({ runId }) => context.read(runId),
+    store: options.store,
+    now: options.now,
+    onFailure: options.onFailure,
+  });
+}

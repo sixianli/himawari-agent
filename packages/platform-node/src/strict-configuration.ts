@@ -52,6 +52,7 @@ import {
   REAL_EVAL_WEEKLY_CAP_MICROS_MAXIMUM,
   type RealEvalMode,
   type RecentAuthenticationConfiguration,
+  type RunEndingCheckConfiguration,
   type RunPolicyConfiguration,
   SPEECH_ADAPTERS,
   type SpeechAdapter,
@@ -1524,13 +1525,31 @@ function parseToolRefusals(value: unknown): ToolRefusalConfiguration {
 function parseOwnerIntentCheck(value: unknown): OwnerIntentCheckConfiguration {
   const field = "configuration.runPolicy.ownerIntentCheck";
   const input = record(value, field);
-  rejectUnknown(input, ["enabled", "minConfidence", "timeoutMs", "model", "secretRef"], field);
+  rejectUnknown(
+    input,
+    ["enabled", "minConfidence", "timeoutMs", "model", "secretRef", "baseUrl"],
+    field,
+  );
   return Object.freeze({
     enabled: boolean(input["enabled"], `${field}.enabled`),
     minConfidence: integer(input["minConfidence"], `${field}.minConfidence`, 500, 1000),
     timeoutMs: integer(input["timeoutMs"], `${field}.timeoutMs`, 500, 30000),
     model: safeReference(input["model"], `${field}.model`),
     secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
+    ...(input["baseUrl"] === undefined
+      ? {}
+      : { baseUrl: loopbackHttpUrl(input["baseUrl"], `${field}.baseUrl`) }),
+  });
+}
+
+function parseRunEndingCheck(value: unknown): RunEndingCheckConfiguration {
+  const field = "configuration.runPolicy.runEndingCheck";
+  const input = record(value, field);
+  rejectUnknown(input, ["enabled", "minConfidence", "timeoutMs"], field);
+  return Object.freeze({
+    enabled: boolean(input["enabled"], `${field}.enabled`),
+    minConfidence: integer(input["minConfidence"], `${field}.minConfidence`, 500, 1000),
+    timeoutMs: integer(input["timeoutMs"], `${field}.timeoutMs`, 500, 30000),
   });
 }
 
@@ -1568,6 +1587,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "approvalBodyPreviewCharacters",
       "toolRefusals",
       "ownerIntentCheck",
+      "runEndingCheck",
       "freezeThreadPrompts",
       "operator",
       "cacheAlert",
@@ -1614,6 +1634,9 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     ...(input["ownerIntentCheck"] === undefined
       ? {}
       : { ownerIntentCheck: parseOwnerIntentCheck(input["ownerIntentCheck"]) }),
+    ...(input["runEndingCheck"] === undefined
+      ? {}
+      : { runEndingCheck: parseRunEndingCheck(input["runEndingCheck"]) }),
     ...(input["publicSearch"] === undefined
       ? {}
       : { publicSearch: parsePublicSearchRoute(input["publicSearch"]) }),

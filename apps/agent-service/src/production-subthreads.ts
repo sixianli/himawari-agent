@@ -19,6 +19,7 @@ import type {
   ResultGoneReason,
   ResultNoticeRecord,
   RunAccount,
+  RunEndingWait,
   RunExecutionSourcePort,
   RuntimeCustomToolDescriptor,
   RuntimeRoundNote,
@@ -183,6 +184,13 @@ const BOARD_SUBTHREADS = 20;
 const BOARD_TASKS = 30;
 const BOARD_PROGRESS = 300;
 const FINISHED_RUNS = new Set(["completed", "failed", "cancelled"]);
+const REPORTS_BACK: ReadonlySet<BackgroundActivity> = new Set([
+  "running",
+  "queued",
+  "waiting_approval",
+  "waiting_result",
+]);
+const REPORT_REF = /^[a-z]+:(.+):[^:]*$/u;
 const BACKGROUND_SUBTHREADS = 50;
 const BACKGROUND_RUNS = 20;
 const BACKGROUND_EXCHANGES = 50;
@@ -404,6 +412,12 @@ function scheduleText(schedule: TimerSchedule, ownerTimeZone: string): string {
   return renderPrompt(TIMER_SCHEDULE_EVERY, {
     minutes: String(Math.round(schedule.intervalMs / 60_000)),
   });
+}
+
+export interface SubthreadTask {
+  readonly threadId: string;
+  readonly brief: string;
+  readonly handedOver: boolean;
 }
 
 export interface SubthreadTimerView {
@@ -1343,6 +1357,57 @@ export class ProductionSubthreads {
       }
     }
     return lines.join("\n");
+  }
+
+  async waitingFor(threadId: string): Promise<readonly RunEndingWait[]> {
+    const own = await this.open(threadId);
+    const children = (
+      await this.#options.store.list({ ...this.#scope, parentThreadId: threadId })
+    ).filter(({ status }) => status === "open");
+    const known = new Map(
+      [...(own ? [own] : []), ...children].map((subthread) => [subthread.threadId, subthread]),
+    );
+    const waiting: RunEndingWait[] = [];
+    for (const { threadId: timed } of await this.#options.store.listActiveTimers(this.#scope)) {
+      const subthread = known.get(timed);
+      if (subthread) waiting.push({ kind: "schedule", title: subthread.title ?? subthread.matter });
+    }
+    const queues = await this.#queues(threadId);
+    for (const child of children) {
+      const { activity } = await this.#activity(child, queues);
+      if (REPORTS_BACK.has(activity))
+        waiting.push({ kind: "subthread", title: child.title ?? child.matter });
+    }
+    if (own && (await this.#queues(own.parentThreadId)).waiting.has(threadId))
+      waiting.push({ kind: "subthread", title: own.title ?? own.matter });
+    return [...waiting, ...(await this.#conditions.waitingFor(threadId))];
+  }
+
+  async taskOf(threadId: string): Promise<SubthreadTask | undefined> {
+    const subthread = await this.#options.store.read({ ...this.#scope, threadId });
+    if (!subthread) return undefined;
+    return {
+      threadId,
+      brief: (await this.#text(subthread.briefRef)) ?? subthread.matter,
+      handedOver:
+        subthread.status !== "open" || subthread.askedAt !== null || subthread.stuckAt !== null,
+    };
+  }
+
+  async tasksReportedIn(
+    events: readonly { readonly sourceKind: string; readonly sourceRef: string }[],
+  ): Promise<readonly SubthreadTask[]> {
+    const reporting = new Set(
+      events.flatMap(({ sourceKind, sourceRef }) =>
+        sourceKind === SUBTHREAD_EVENT_KIND ? (REPORT_REF.exec(sourceRef)?.[1] ?? []) : [],
+      ),
+    );
+    const tasks: SubthreadTask[] = [];
+    for (const threadId of reporting) {
+      const task = await this.taskOf(threadId);
+      if (task) tasks.push(task);
+    }
+    return tasks;
   }
 
   async #queues(parentThreadId: string) {

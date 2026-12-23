@@ -13,6 +13,7 @@ export * from "./memory.js";
 export * from "./perception.js";
 export * from "./proactive.js";
 export * from "./review.js";
+export * from "./run-ending.js";
 export * from "./runtime.js";
 export * from "./settings.js";
 export * from "./site-post.js";

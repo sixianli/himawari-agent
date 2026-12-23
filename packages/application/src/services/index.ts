@@ -60,6 +60,7 @@ export * from "./remote-execution-backend.js";
 export * from "./review-prereview.js";
 export * from "./rule-review-service.js";
 export * from "./run-account.js";
+export * from "./run-ending-review.js";
 export * from "./run-ending-words.js";
 export * from "./run-coordinator.js";
 export * from "./run-execution-input-service.js";
