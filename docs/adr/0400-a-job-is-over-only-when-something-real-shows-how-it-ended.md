@@ -1,7 +1,12 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "5c0e2912f0fa"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrDCzXHTMuCuyCU1JozjvTpX"
+approved_at: "2026-12-23T11:52:35Z"
+approved_choice: "同意，20 件先跑一次"
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -34,7 +39,7 @@ verified_at: "6a434e45f0a6556339913a4563f6b4b6b410cf1f"
 
 ## 要你定什么
 
-三样一起定：照这个做法改吗；20 件真事的清单行不行；每周从头办一遍，约 3 到 4 美元（到 5 美元就停），从 Claude 送的额度里扣，行不行。原型能点，清单在同一页：<https://claude.ai/artifact/GyyhD1od34RPCEALiQrhK6>
+Andy 2026-12-23 20:52 JST 选“同意，20 件先跑一次”：做法和 20 件清单照这份来；20 件先办一遍，最多 5 美元，把成绩和实际花费给他看，再问要不要每周跑。原型能点，清单在同一页：<https://claude.ai/artifact/GyyhD1od34RPCEALiQrhK6>
 
 ```mermaid
 flowchart LR
@@ -154,7 +159,7 @@ flowchart LR
 | --- | --- |
 | 每轮看一眼 | 一个月不到 0.1 美元 |
 | 接着办 | 照上个月的话算，约四分之一的轮次会多做一段，一个月约 2 到 5 美元 |
-| 20 件每周一遍，含打分 | 每次约 3 到 4 美元，上限 5 美元；一个月约 13 到 17 美元 |
+| 20 件办一遍，含打分；先只跑一次，看过再定要不要每周 | 每次约 3 到 4 美元，上限 5 美元；一个月约 13 到 17 美元 |
 | 编码时用真模型比改前改后 | 一次性，最多 4 美元 |
 
 都从 Claude 送的额度里扣，不另外付钱。
@@ -167,7 +172,7 @@ flowchart LR
 
 1. 决定 1 到 5、7、8。等 PR 1657 合入，直接用它的记录。
 2. 决定 6。等 PR 1551 合入，用它的那一页。
-3. 决定 9。等 ADR 0369 的试跑合入。改之前的成绩用清单里“当时怎样了”那一列，不另花钱跑。
+3. 决定 9。等 ADR 0369 的试跑合入。先跑一次，不自动排下一次；Andy 看过成绩和花费，说每周跑才排。改之前的成绩用清单里“当时怎样了”那一列，不另花钱跑。
 
 | | 试什么 | 过的标准 |
 | --- | --- | --- |
