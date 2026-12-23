@@ -35,6 +35,7 @@ import type {
   InboxStorePort,
   LedgerObservationPort,
   LegacyRunStoragePort,
+  MailAllowanceStorePort,
   MainThreadReviewStorePort,
   McpConnectionStorePort,
   McpMemorySyncStorePort,
@@ -59,6 +60,7 @@ import type {
   OwnerRuleStorePort,
   OwnerSkillStorePort,
   OwnerTimeZoneStorePort,
+  OwnMailboxStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
@@ -715,6 +717,14 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   ownerSkills(): OwnerSkillStorePort {
     return this.durable.ownerSkills();
+  }
+
+  mailAllowance(): MailAllowanceStorePort {
+    return this.durable.mailAllowance();
+  }
+
+  ownMailbox(): OwnMailboxStorePort {
+    return this.durable.ownMailbox();
   }
 
   missedRecords(): MissedRecordStorePort {

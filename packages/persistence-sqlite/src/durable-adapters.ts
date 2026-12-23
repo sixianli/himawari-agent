@@ -24,6 +24,7 @@ import type {
   InboxStorePort,
   LedgerObservationPort,
   LegacyRunStoragePort,
+  MailAllowanceStorePort,
   MainThreadReviewStorePort,
   McpConnectionStorePort,
   McpMemorySyncStorePort,
@@ -48,6 +49,7 @@ import type {
   OwnerRuleStorePort,
   OwnerSkillStorePort,
   OwnerTimeZoneStorePort,
+  OwnMailboxStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
@@ -1183,6 +1185,36 @@ export class SqliteDurableAdapters {
       remove: (input) => this.context.write("ownerSkill.remove", input),
       recordRead: (input) => this.context.write("ownerSkill.recordRead", input),
       readCounts: (input) => this.context.read("ownerSkill.readCounts", input),
+    });
+  }
+
+  mailAllowance(): MailAllowanceStorePort {
+    return Object.freeze<MailAllowanceStorePort>({
+      rememberFree: (input) => this.context.write("mailAllowance.rememberFree", input),
+      freeIn: (input) => this.context.read("mailAllowance.freeIn", input),
+      reserve: (input) => this.context.write("mailAllowance.reserve", input),
+      used: (input) => this.context.read("mailAllowance.used", input),
+      release: (input) => this.context.write("mailAllowance.release", input),
+    });
+  }
+
+  ownMailbox(): OwnMailboxStorePort {
+    return Object.freeze<OwnMailboxStorePort>({
+      addAddress: (input) => this.context.write("ownMailbox.addAddress", input),
+      readAddress: (input) => this.context.read("ownMailbox.readAddress", input),
+      listAddresses: (input) => this.context.read("ownMailbox.listAddresses", input),
+      setAddressClosed: (input) => this.context.write("ownMailbox.setAddressClosed", input),
+      pausedAt: (input) => this.context.read("ownMailbox.pausedAt", input),
+      setPaused: (input) => this.context.write("ownMailbox.setPaused", input),
+      onBehalfOf: (input) => this.context.read("ownMailbox.onBehalfOf", input),
+      setOnBehalfOf: (input) => this.context.write("ownMailbox.setOnBehalfOf", input),
+      addMail: (input) => this.context.write("ownMailbox.addMail", input),
+      readMail: (input) => this.context.read("ownMailbox.readMail", input),
+      listMails: (input) => this.context.read("ownMailbox.listMails", input),
+      listConversation: (input) => this.context.read("ownMailbox.listConversation", input),
+      listFiles: (input) => this.context.read("ownMailbox.listFiles", input),
+      listUntold: (input) => this.context.read("ownMailbox.listUntold", input),
+      markTold: (input) => this.context.write("ownMailbox.markTold", input),
     });
   }
 
