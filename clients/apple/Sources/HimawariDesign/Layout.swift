@@ -76,7 +76,6 @@ public enum ManageLayout {
         public static let detailGap: CGFloat = 22
         public static let buttonGap: CGFloat = 8
         public static let askTitle = pageType(phone: 24, mac: 17, weight: 600, line: 1.45)
-        public static let pairingNumber = pageType(phone: 54, mac: 40, weight: 700, face: .rounded, tracking: 2)
         public static let hint = pageType(phone: 17, mac: 13, weight: 400, line: 1.5)
     }
 
