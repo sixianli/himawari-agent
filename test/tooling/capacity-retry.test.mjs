@@ -25,6 +25,7 @@ function fake({
   siblings = [],
   pull = { state: "open", draft: false, head: { sha: SHA } },
   runs = [],
+  branches = { br: SHA },
 } = {}) {
   const calls = [];
   const api = async (method, endpoint) => {
@@ -33,6 +34,12 @@ function fake({
     if (endpoint.includes("/annotations"))
       return notes[endpoint.match(/check-runs\/(\d+)\//u)[1]] ?? [];
     if (endpoint.includes("/pulls/")) return pull;
+    if (endpoint.includes("/git/matching-refs/heads/")) {
+      const prefix = decodeURIComponent(endpoint.split("/heads/")[1]);
+      return Object.entries(branches)
+        .filter(([name]) => name.startsWith(prefix))
+        .map(([name, sha]) => ({ ref: `refs/heads/${name}`, object: { sha } }));
+    }
     if (endpoint.includes("/workflows/") && endpoint.includes("status=completed"))
       return { workflow_runs: runs };
     if (endpoint.includes("/workflows/")) return { workflow_runs: siblings };
@@ -179,6 +186,24 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
         api,
       }),
     ).toEqual({ action: "none", why: "attempts-exhausted" });
+  });
+
+  it("分支上手动开的截图没分到 Mac：分支没动就重跑，分支有了新提交或已经删掉就不重跑（12-23 运行 51249047847、51255322272 放回来拍的是旧提交，和 PR 抢 Mac）", async () => {
+    const screens = run({ event: "workflow_dispatch", pull_requests: [] });
+    const answer = (branches, extra = {}) =>
+      decide({
+        repo: "o/r",
+        workflow: "apple-screens.yml",
+        run: { ...screens, ...extra },
+        api: fake({ branches }).api,
+      });
+    const moved = "b".repeat(40);
+    expect(await answer({ br: SHA, "br-2": moved })).toMatchObject({ action: "rerun" });
+    expect(await answer({ br: moved })).toEqual({ action: "none", why: "branch-moved" });
+    expect(await answer({ "br-2": SHA })).toEqual({ action: "none", why: "branch-moved" });
+    expect(await answer({ main: moved }, { head_branch: "main" })).toMatchObject({
+      action: "rerun",
+    });
   });
 
   it("准点触发的那晚没分到 Mac：后来手动跑的一次不算更新的一轮，照样补；下一晚的才算", async () => {

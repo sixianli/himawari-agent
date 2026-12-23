@@ -83,6 +83,16 @@ async function supersededBy({ repo, workflow, run, api }) {
   return null;
 }
 
+async function branchMoved({ repo, run, api }) {
+  if (run.head_branch === "main") return false;
+  const refs = await api(
+    "GET",
+    `repos/${repo}/git/matching-refs/heads/${encodeURIComponent(run.head_branch)}`,
+  );
+  const now = refs.find(({ ref }) => ref === `refs/heads/${run.head_branch}`);
+  return now?.object.sha !== run.head_sha;
+}
+
 export async function decide({ repo, workflow, run, api = ghApi }) {
   if (run.status !== "completed" || !RETRYABLE_CONCLUSIONS.has(run.conclusion))
     return { action: "none", why: `run=${run.status}/${run.conclusion}` };
@@ -103,7 +113,7 @@ export async function decide({ repo, workflow, run, api = ghApi }) {
     if (live.state !== "open") return { action: "none", why: "pull-request-closed" };
     if (live.draft) return { action: "none", why: "pull-request-draft" };
     if (live.head?.sha !== run.head_sha) return { action: "none", why: "not-the-current-head" };
-  }
+  } else if (await branchMoved({ repo, run, api })) return { action: "none", why: "branch-moved" };
   return { action: "rerun", run: run.id, attempt: run.run_attempt };
 }
 
