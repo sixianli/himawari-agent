@@ -903,6 +903,17 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     };
   }
 
+  const PHONE = { width: 402, height: 688, scale: 3, mobile: true };
+
+  async function holdThePhone() {
+    const told = await device.post("time-zone", {
+      timeZone: "Asia/Tokyo",
+      usedAt: new Date().toISOString(),
+      screen: PHONE,
+    });
+    expect(told.status).toBe(200);
+  }
+
   async function saidAbout(text: string, words: string) {
     for (let attempt = 0; attempt < 300; attempt += 1) {
       const said = (
@@ -920,6 +931,7 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
   }
 
   it("[ADR-0381] a hand-over card stays after the answer is finished; the owner takes over at the spot Himawari pointed at, drags the slider, gives it back, and Himawari goes on from there", async () => {
+    await holdThePhone();
     const text = `${HAND_OVER_REQUEST} 正向`;
     await device.send(threadId, text);
     const left = await runOf(text, (status) => status === "completed");
@@ -944,7 +956,11 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     );
     const next = liveInbox(socket);
     await next("ready");
-    await next("frame");
+    const seen = await next("frame");
+    expect(Number(seen["height"]) / Number(seen["width"])).toBeCloseTo(
+      PHONE.height / PHONE.width,
+      1,
+    );
     socket.send(JSON.stringify({ type: "control", mode: "takeover", spot: spotRef }));
     await next("control", (message) => message["mode"] === "takeover");
     const spot = (await next("spot"))["box"] as {
@@ -969,6 +985,7 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
   }, 180_000);
 
   it("[ADR-0330] while the owner drives, the drop-down, the date box and the confirm box a page opens come to the phone to answer, and a tap on plain text brings nothing", async () => {
+    await holdThePhone();
     const text = `${HAND_OVER_REQUEST} 弹框`;
     await device.send(threadId, text);
     const left = await runOf(text, (status) => status === "completed");
@@ -986,7 +1003,7 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     await next("ready");
     await next("frame");
     const say = (message: Record<string, unknown>) => socket.send(JSON.stringify(message));
-    const tap = (y: number) => say({ type: "tap", x: 940 / 1280, y: y / 720 });
+    const tap = (y: number) => say({ type: "tap", x: 0.5, y: y / PHONE.height });
     say({ type: "control", mode: "takeover", asks: true, spot: approval.display?.handOver?.spot });
     await next("control", (message) => message["mode"] === "takeover");
     await next("spot");

@@ -102,7 +102,7 @@ struct BrowserLiveView: View {
     }
 
     private var more: some View {
-        Menu {
+        GlassCircleMenu(Text(L.text("browser.live.more")), size: DesignTokens.Size.minTapTarget) {
             if let desk = offeredShape {
                 Button(L.text(desk ? "browser.live.computerVersion" : "browser.live.phoneVersion")) {
                     guard let screen = BrowserLivePlace.current else { return }
@@ -112,17 +112,10 @@ struct BrowserLiveView: View {
             }
             Button(L.text("browser.live.openAgain")) { Task { await model.openAgain() } }
                 .accessibilityIdentifier("browser.live.openAgain")
-        } label: {
+        } icon: {
             Icon(.working, size: DesignTokens.IconSize.listRow)
-                .foregroundStyle(Color.hmText)
-                .frame(width: DesignTokens.IconSize.listRow, height: DesignTokens.IconSize.listRow)
         }
-        .menuIndicator(.hidden)
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
-        .controlSize(.large)
         .disabled(model.phase != .live || model.sight?.phase == .idle)
-        .accessibilityLabel(Text(L.text("browser.live.more")))
         .accessibilityIdentifier("browser.live.more")
     }
 

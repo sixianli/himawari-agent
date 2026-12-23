@@ -115,6 +115,24 @@ struct BrowserLiveReconnectTests {
         await watching.value
     }
 
+    @Test func takingOverFromTheCardUnderThePageGoesToTheSpotOnTheOpenConnection() async throws {
+        let open = ScriptedChannel([.ready(mode: .view, url: nil)], staysOpen: true)
+        let live = BrowserLiveModel(
+            opening: BrowserLiveOpening(threadId: "thread", runId: "run", browser: .public, takeOver: false),
+            connect: { _, _, _ in open },
+            handBack: nil
+        )
+        await live.takeOver(spot: "e3")
+        #expect(open.sent.isEmpty)
+        let watching = Task { await live.run(size: size) }
+        while open.sent.isEmpty { await Task.yield() }
+        #expect(open.sent == [.takeOver(spot: "e3")])
+        await live.takeOver(spot: "e5")
+        #expect(open.sent == [.takeOver(spot: "e3"), .takeOver(spot: "e5")])
+        watching.cancel()
+        await watching.value
+    }
+
     @Test func theServerSayingTheBrowserEndedIsFinalAndNotRetried() async {
         let connections = Connections([
             ScriptedChannel([.ended(reason: "BROWSER_NO_PAGE")]),

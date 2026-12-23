@@ -113,6 +113,14 @@ public struct ChatView: View {
         }
     }
 
+    private func openFromPage(_ opening: BrowserLiveOpening) {
+        guard let live, !live.ended, live.opening.runId == opening.runId, live.opening.browser == opening.browser else {
+            showLive(opening)
+            return
+        }
+        Task { await live.takeOver(spot: opening.spot) }
+    }
+
     @discardableResult
     private func closeLive() -> Task<Void, Never>? {
         guard let closing = live else { return nil }
@@ -169,6 +177,7 @@ public struct ChatView: View {
                 resume: liveResume,
                 card: liveCard
             )
+            .environment(\.openBrowserLive, openFromPage)
             .id(ObjectIdentifier(live))
             .ignoresSafeArea(.container, edges: .bottom)
             .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))

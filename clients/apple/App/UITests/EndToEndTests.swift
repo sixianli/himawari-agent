@@ -823,14 +823,14 @@ final class EndToEndTests: XCTestCase {
         app.buttons.matching(identifier: "browser.live.close").firstMatch.tap()
         XCTAssertTrue(app.waitFor(90) { app.texts(containing: "（\(text)）\(answers.ending)").firstMatch.exists }, "no new answer after giving the browser back")
         openPasswords()
-        let site = app.texts(containing: answers.signedInHost).firstMatch
-        guard app.waitFor(20, { reveal(site) }) else {
+        let signOut = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "vault.browserSite.signOut", answers.signedInHost)).firstMatch
+        guard app.waitFor(20, { reveal(signOut) }) else {
             return XCTFail("the passwords page does not list the site the owner signed into in the cloud browser")
         }
         XCTAssertTrue(app.texts(containing: AppStrings.manage("browserSitesTitle")).firstMatch.exists, "the signed-in site is not under the browser sites heading")
         attachScreenshot("passwords page listing a site signed in to in the cloud browser", app: app)
-        app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "vault.browserSite.signOut", answers.signedInHost)).firstMatch.tap()
-        XCTAssertTrue(app.waitFor(30) { !app.texts(containing: answers.signedInHost).firstMatch.exists }, "signing out did not take the site off the passwords page")
+        signOut.tap()
+        XCTAssertTrue(app.waitFor(30) { !signOut.exists }, "signing out did not take the site off the passwords page")
     }
 
     private func laterAnswer(to text: String, saying said: String) -> XCUIElement {
@@ -1068,13 +1068,18 @@ final class EndToEndTests: XCTestCase {
 
     private func reveal(_ element: XCUIElement) -> Bool {
         if element.exists, element.isHittable { return true }
+        let openPage = app.buttons.matching(identifier: "browser.live.close").firstMatch
+        if openPage.exists {
+            openPage.tap()
+            return false
+        }
         if element.exists { app.swipeUp(velocity: .slow) }
         return false
     }
 
     private func dismissKeyboard() {
         if app.keyboards.firstMatch.exists {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: heightFarthestFromButtons())).tap()
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.995, dy: heightFarthestFromButtons())).tap()
         }
         if !app.waitFor(3, { !app.keyboards.firstMatch.exists }) {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
@@ -1084,7 +1089,30 @@ final class EndToEndTests: XCTestCase {
     }
 
     private func heightFarthestFromButtons() -> CGFloat {
-        guard let screen = try? app.snapshot(), screen.area.height > 0 else { return 0.3 }
+        guard let still = stillButtonLayout() else { return 0.3 }
+        let heights = stride(from: still.height * 0.2, to: still.bottom, by: 12)
+        let clearest = heights.max { room(around: $0, still.buttons, still.bottom) < room(around: $1, still.buttons, still.bottom) }
+        return (clearest ?? still.height * 0.3) / still.height
+    }
+
+    private func stillButtonLayout() -> ButtonLayout? {
+        var latest = buttonLayout()
+        _ = app.waitFor(5) {
+            let previous = latest
+            latest = buttonLayout()
+            return latest == previous
+        }
+        return latest
+    }
+
+    private struct ButtonLayout: Equatable {
+        let height: CGFloat
+        let bottom: CGFloat
+        let buttons: [CGRect]
+    }
+
+    private func buttonLayout() -> ButtonLayout? {
+        guard let screen = try? app.snapshot(), screen.area.height > 0 else { return nil }
         var buttons: [CGRect] = []
         var bottom = screen.area.maxY
         var pending: [XCUIElementSnapshot] = [screen]
@@ -1093,9 +1121,7 @@ final class EndToEndTests: XCTestCase {
             if element.elementType == .keyboard || element.identifier == "chat.input" { bottom = min(bottom, element.area.minY) }
             pending.append(contentsOf: element.children)
         }
-        let heights = stride(from: screen.area.height * 0.2, to: bottom, by: 12)
-        let clearest = heights.max { room(around: $0, buttons, bottom) < room(around: $1, buttons, bottom) }
-        return (clearest ?? screen.area.height * 0.3) / screen.area.height
+        return ButtonLayout(height: screen.area.height, bottom: bottom, buttons: buttons)
     }
 
     private func room(around height: CGFloat, _ buttons: [CGRect], _ bottom: CGFloat) -> CGFloat {
