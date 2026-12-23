@@ -145,8 +145,6 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("v2", "proactive.sources.read"),
   ownSideChange("v2", "proactive.source.settings.set"),
   tighten("v2", "proactive.source.switch_off"),
-  query("v2", "proactive.weekly.read"),
-  change("v2", "proactive.observation.start"),
   query("v2", "owner.preferences.read"),
   ownSideChange("v2", "owner.preferences.set"),
   query("v2", "quiet_hours.read"),
