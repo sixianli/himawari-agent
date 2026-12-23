@@ -1013,8 +1013,13 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       } as never,
       {
         sendOut: async () => ({ approved: false }),
+        refuseSecrets: async () => undefined,
+        approveCard: async (): Promise<never> => {
+          throw new Error("UNEXPECTED_CARD");
+        },
         authorizeSites: async (sites) => {
           authorized.push([...sites]);
+          return undefined;
         },
         handOver: async () => "taken",
         markExternalContent: async () => {},
@@ -1072,6 +1077,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       giveUpAfterMs: 30_000,
       maxDownloadBytes: 1024 * 1024,
       handOverWaitMs: 60_000,
+      runFinished: async () => false,
       acceptsImages: (modelRef) => modelRef === "sees-images",
       now: () => Date.now(),
     });
