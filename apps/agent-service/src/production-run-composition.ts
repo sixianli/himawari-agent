@@ -670,7 +670,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
         : undefined,
     cacheKeepalive: {
       turnStarted: (request) => cacheKeepalive.turnStarted(request),
-        keptWarmUntil: (request) => cacheKeepalive.keptWarmUntil(request),
+      keptWarmUntil: (request) => cacheKeepalive.keptWarmUntil(request),
       remember: async (request, snapshot): Promise<void> => {
         const { ownerId, agentId, runId } = request;
         const threads = repository.threadRepository();
