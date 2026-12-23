@@ -148,6 +148,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         }
         self.view = view
         #if DEBUG
+        if RowHeightWatch.deaf { view.selfSizingInvalidation = .disabled }
         RowHeightWatch.shared.watch(view) { [weak self] in
             guard let self else { return "" }
             return "settling=\(self.settling) pinned=\(self.pinned) touched=\(self.userTouched) landed=\(self.landed) gap=\(Int(self.latestOffset(in: view) - view.contentOffset.y)) rows=\(self.order.count) tail=\(self.order.suffix(4).joined(separator: ","))"

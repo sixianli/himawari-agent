@@ -24,6 +24,10 @@ final class ChatRowHeightTests: XCTestCase {
         rounds("still", arguments: ["-himawari.chat.heights.still", "1"]) { _, _ in }
     }
 
+    func testRowsKeepTheirHeightWhenTheListNeverHearsThatARowGrew() {
+        rounds("deaf", arguments: ["-himawari.chat.heights.deaf", "1"], seconds: 60) { _, _ in }
+    }
+
     func testRowsKeepTheirHeightWhileTheListIsDragged() {
         rounds("dragged") { app, turn in
             let list = app.collectionViews["chat.transcript"].firstMatch
@@ -55,11 +59,11 @@ final class ChatRowHeightTests: XCTestCase {
         }
     }
 
-    private func rounds(_ name: String, arguments: [String] = [], disturb: (XCUIApplication, Int) -> Void) {
+    private func rounds(_ name: String, arguments: [String] = [], seconds: TimeInterval = ChatRowHeightTests.watched, disturb: (XCUIApplication, Int) -> Void) {
         let app = DemoApp.launch("motion-chat-rounds", arguments: ["-himawari.chat.heights", "1"] + arguments)
         let probe = app.descendants(matching: .any)["chat.transcript.heights"].firstMatch
         XCTAssertTrue(probe.waitForExistence(timeout: 15), "the chat does not report its row heights")
-        let end = Date().addingTimeInterval(Self.watched)
+        let end = Date().addingTimeInterval(seconds)
         var turn = 0
         var stuck = 0
         while Date() < end {
