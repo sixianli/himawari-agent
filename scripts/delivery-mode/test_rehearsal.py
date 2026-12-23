@@ -211,6 +211,55 @@ class ReplayListTest(unittest.TestCase):
         self.assertLess(rehearse.index('REHEARSAL_REPLAY_NOT_PASSED'), rehearse.index('actions/checkout'))
 
 
+class LastDeployCheckoutTest(unittest.TestCase):
+    MARKER = '.ci-output/installed-package-lock.sha256'
+
+    def leave(self, work, marker):
+        built, builder, deploy, origin = (work / name for name in ('src', 'packet-builder', 'deploy', 'origin.git'))
+        environment = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': str(work), 'GIT_CONFIG_NOSYSTEM': '1'}
+        subprocess.run(['git', 'init', '--quiet', '--bare', str(origin)], check=True, env=environment)
+        for package in ('node_modules/zod', 'packages/platform-node/node_modules/zod'):
+            (built / package).mkdir(parents=True)
+            (built / package / 'package.json').write_text(package)
+        if marker:
+            (built / self.MARKER).parent.mkdir()
+            (built / self.MARKER).write_text('locked\n')
+        builder.mkdir()
+        script = (REHEARSAL / 'rehearse.sh').read_text()
+        start = script.index('leave_checkouts_of_the_last_deploy() {')
+        function = script[start:script.index('\n}\n', start) + 3]
+        unowned = 'install() { local words=(); while (($#)); do case "$1" in -o|-g) shift 2;; *) words+=("$1"); shift;; esac; done; command install "${words[@]}"; }\n'
+        refuse = 'refuse() { echo "REFUSED $*"; exit 1; }\n'
+        done = subprocess.run(
+            ['bash', '-uo', 'pipefail', '-c', unowned + refuse + function + 'leave_checkouts_of_the_last_deploy "$built" "$builder"'],
+            capture_output=True, text=True, env={**environment, 'built': str(built), 'builder': str(builder), 'deploy_base': str(deploy), 'origin': str(origin)})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return done.stdout, builder, deploy / 'checkout'
+
+    def test_both_places_a_deploy_installs_into_already_have_what_the_old_release_installed(self):
+        with tempfile.TemporaryDirectory() as work:
+            said, *places = self.leave(Path(work), marker=True)
+            self.assertIn('REHEARSAL_OLD_CHECKOUT ', said)
+            for place in places:
+                self.assertEqual((place / self.MARKER).read_text(), 'locked\n')
+                for package in ('node_modules/zod', 'packages/platform-node/node_modules/zod'):
+                    self.assertEqual((place / package / 'package.json').read_text(), package)
+
+    def test_an_old_release_that_does_not_record_its_install_leaves_the_deploy_to_install(self):
+        with tempfile.TemporaryDirectory() as work:
+            said, builder, checkout = self.leave(Path(work), marker=False)
+            self.assertIn('REHEARSAL_OLD_CHECKOUT_COLD', said)
+            self.assertEqual(list(builder.iterdir()), [])
+            self.assertFalse(checkout.exists())
+
+    def test_run_51406540979_the_dependencies_come_from_where_the_host_preparation_installs_them(self):
+        prepare = (REPO / 'scripts/install/prepare-host-tools.sh').read_text()
+        script = (REHEARSAL / 'rehearse.sh').read_text()
+        self.assertIn('source_dir=$build_home/src\n', prepare)
+        self.assertIn('install-dependencies-if-changed.sh "$1" "$2" "$3/prepare-dependencies-$4"\' _ "$source_dir"', prepare)
+        self.assertIn('leave_checkouts_of_the_last_deploy /home/himawari-build/src /home/himawari-build/packet-builder/source\n', script)
+
+
 class BackupWindowTest(unittest.TestCase):
     PAUSED = 1797395523.19
     RESUMED = 1797395551.0

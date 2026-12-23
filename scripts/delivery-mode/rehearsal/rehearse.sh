@@ -223,19 +223,26 @@ prepare_computers_meanwhile() {
   fi
 }
 
-leave_checkout_of_the_last_deploy() {
-  local built="$1" checkout="$deploy_base/checkout"
-  if [[ ! -f "$built/.ci-output/installed-package-lock.sha256" ]]; then
-    echo "REHEARSAL_OLD_CHECKOUT_COLD: the old release does not record what it installed, so the deploy installs the dependencies itself"
+leave_checkouts_of_the_last_deploy() {
+  local built="$1" checkout="$deploy_base/checkout" builder="$2" marker=.ci-output/installed-package-lock.sha256 installed=() copying=() copy
+  if [[ ! -d "$built/node_modules" || ! -f "$built/$marker" ]]; then
+    echo "REHEARSAL_OLD_CHECKOUT_COLD: the old release does not record what it installed in $built, so the deploy installs the dependencies itself"
     return 0
   fi
   rm -rf "$checkout"
   install -d -m 0755 "$deploy_base"
   git clone --quiet --no-checkout "file://$origin" "$checkout" || refuse CHECKOUT_FAILED "$origin"
   mkdir -p "$checkout/.ci-output"
-  cp -a --no-preserve=ownership "$built/node_modules" "$checkout/node_modules" || refuse CHECKOUT_FAILED "$built/node_modules"
-  cp "$built/.ci-output/installed-package-lock.sha256" "$checkout/.ci-output/" || refuse CHECKOUT_FAILED "$checkout/.ci-output"
-  echo "REHEARSAL_OLD_CHECKOUT $checkout has the dependencies of the old release, as production does after every deploy"
+  mapfile -t installed < <(cd "$built" && find . -name node_modules -type d -prune)
+  (cd "$built" && cp -a --no-preserve=ownership --parents "${installed[@]}" "$checkout/") &
+  copying+=($!)
+  (cd "$built" && cp -a --parents "${installed[@]}" "$builder/") &
+  copying+=($!)
+  for copy in "${copying[@]}"; do wait "$copy" || refuse CHECKOUT_FAILED "${installed[*]}"; done
+  cp "$built/$marker" "$checkout/$marker" || refuse CHECKOUT_FAILED "$checkout/$marker"
+  install -d -m 0755 -o himawari-build -g himawari-build "$builder/.ci-output"
+  install -m 0644 -o himawari-build -g himawari-build "$built/$marker" "$builder/$marker" || refuse CHECKOUT_FAILED "$builder/$marker"
+  echo "REHEARSAL_OLD_CHECKOUT $checkout and $builder have the dependencies of the old release, as production does after every deploy"
 }
 
 leave_check_computer_on_deleted_release() {
@@ -303,7 +310,7 @@ case "$mode" in
     chown -R root:root "$entry_library"
     chmod -R u=rwX,go=rX "$entry_library"
     step last-checkout
-    leave_checkout_of_the_last_deploy /home/himawari-build/packet-builder/source
+    leave_checkouts_of_the_last_deploy /home/himawari-build/src /home/himawari-build/packet-builder/source
     step computers
     wait "$preparing"
     release="$(running_release)" || refuse RELEASE_UNREADABLE "$unit_path"
