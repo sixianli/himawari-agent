@@ -1,9 +1,13 @@
 import { CONVERSATION_RECALL_TURN, renderPrompt } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
 import {
+  applyContextClearing,
+  CLEARED_IN_HISTORY,
   clearedContextKeys,
   clearOldContext,
+  contextClearing,
   recallToolResult,
+  recordContextClearing,
   sentContextTokens,
   type ToolResultClearingSettings,
 } from "../src/tool-result-clearing.js";
@@ -88,8 +92,10 @@ function turn(
   ];
 }
 
-function sent(messages: readonly { role: string }[]) {
-  return clearOldContext(messages, settings) ?? messages;
+function sent(messages: readonly { role: string }[], lines = settings) {
+  const decided = contextClearing(messages, lines);
+  recordContextClearing(messages, messages, decided.newlyCleared, clock);
+  return applyContextClearing(messages, decided.cleared) ?? messages;
 }
 
 describe("[ADR-0339-D4] clearing old tool results only when the cache is gone or the compaction line is reached", () => {
@@ -228,7 +234,7 @@ describe("[ADR-0339-D4] clearing old tool results only when the cache is gone or
       ...turn("old", 110_000, [4_000, 4_000, 4_000, 4_000, 4_000], { oneHour: 2_000 }),
       user("过期后", clock + 61 * MINUTE),
     ];
-    const cleared = clearOldContext(first, settings);
+    const cleared = sent(first);
     const later = [
       ...first,
       assistant(60_000, { oneHour: 1_000, written: 1_000 }),
@@ -236,8 +242,61 @@ describe("[ADR-0339-D4] clearing old tool results only when the cache is gone or
       assistant(61_000, { stopReason: "stop", oneHour: 0 }),
       user("再看看", clock + 2 * MINUTE),
     ];
-    const again = clearOldContext(later, settings);
-    expect(again?.slice(0, first.length)).toEqual(cleared);
+    const again = sent(later);
+    expect(again.slice(0, first.length)).toEqual(cleared);
+  });
+
+  it("[I-261216-3h52] keeps what an earlier request cleared after a release moves the lines, so the next request still continues it", () => {
+    const messages: { role: string; timestamp?: unknown }[] = [
+      ...turn("old", 110_000, [4_000, 4_000, 4_000, 4_000, 4_000], { oneHour: 2_000 }),
+      user("一个多小时后", clock + 61 * MINUTE),
+    ];
+    const before = sent(messages);
+    expect(before.filter((message) => CLEARED_IN_HISTORY in message)).toHaveLength(2);
+    messages.push(
+      assistant(103_000, { stopReason: "stop", oneHour: 1_000, written: 1_000 }),
+      user("两分钟后", clock + 2 * MINUTE),
+    );
+    const after = sent(messages, {
+      ...settings,
+      triggerTokens: 200_000,
+      compactionTokens: 300_000,
+    });
+    expect(after.slice(0, before.length)).toEqual(before);
+  });
+
+  it("[I-261216-3h52] leaves history alone at the start of a turn the keepalive kept warm, however long since the last real call", () => {
+    const messages = [
+      ...turn("old", 110_000, [4_000, 4_000, 4_000, 4_000, 4_000], { oneHour: 2_000 }),
+      user("一小时十九分后", clock + 79 * MINUTE),
+    ];
+    expect(
+      clearedContextKeys(messages, { ...settings, cacheKeptWarmUntil: clock + 35 * MINUTE }).size,
+    ).toBe(0);
+  });
+
+  it("REVERSE: clears at the start of a turn once the time the keepalive kept the cache until has passed", () => {
+    const messages = [
+      ...turn("old", 110_000, [4_000, 4_000, 4_000, 4_000, 4_000], { oneHour: 2_000 }),
+      user("一小时十九分后", clock + 79 * MINUTE),
+    ];
+    expect([
+      ...clearedContextKeys(messages, { ...settings, cacheKeptWarmUntil: clock - MINUTE }),
+    ]).toEqual(["old-0", "old-1"]);
+  });
+
+  it("REVERSE: a keepalive that kept the cache warm does not stop clearing at the start of a turn sent to another model", () => {
+    const messages = [
+      ...turn("old", 110_000, [4_000, 4_000, 4_000, 4_000, 4_000], { oneHour: 2_000 }),
+      user("换模型以后", clock + MINUTE),
+    ];
+    expect([
+      ...clearedContextKeys(messages, {
+        ...settings,
+        model: { provider: "magpie", id: "deepseek" },
+        cacheKeptWarmUntil: clock + 35 * MINUTE,
+      }),
+    ]).toEqual(["old-0", "old-1"]);
   });
 
   it("does not trust token counts measured before a compaction", () => {
