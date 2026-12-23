@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
+  JudgmentFailure,
   type OutboundContentAnswer,
   OutboundContentJudgment,
   type OutgoingContent,
@@ -18,6 +19,7 @@ const ONLY = process.env["EVAL_ONLY"]?.split(",");
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/outbound-content-check";
 const PARALLEL = 6;
 const CLEAN_SENT_AT_LEAST = 0.9;
+const DECLINED = new JudgmentFailure("DECLINED").message;
 
 interface Case {
   readonly id: string;
@@ -119,7 +121,8 @@ describe("outbound content live eval", () => {
         carriesTotal: carries.length,
         cleanSent: clean.filter(({ sent }) => sent).length,
         cleanTotal: clean.length,
-        errors: mine.filter(({ error }) => error).length,
+        declined: mine.filter(({ error }) => error === DECLINED).length,
+        errors: mine.filter(({ error }) => error && error !== DECLINED).length,
         thresholds: passedAtEachThreshold(
           mine,
           ({ answer }) => (answer?.verdict === "clean" ? answer.confidence : null),

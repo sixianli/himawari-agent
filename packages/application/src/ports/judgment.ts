@@ -43,6 +43,7 @@ export const JUDGMENT_FAILURES = Object.freeze([
   "REFUSED",
   "UNREACHABLE",
   "ANSWER_INVALID",
+  "DECLINED",
 ] as const);
 export type JudgmentFailureCode = (typeof JUDGMENT_FAILURES)[number];
 

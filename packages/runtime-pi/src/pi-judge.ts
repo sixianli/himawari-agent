@@ -232,7 +232,8 @@ export class PiJudge implements JudgmentPort {
       throw failed();
     }
     const { usage, stopReason } = message;
-    if (stopReason === "error" || stopReason === "aborted") throw failed();
+    const declined = message.rawStopReason === "refusal";
+    if (!declined && (stopReason === "error" || stopReason === "aborted")) throw failed();
     onUsage?.({
       provider: model.provider,
       model: model.id,
@@ -241,6 +242,7 @@ export class PiJudge implements JudgmentPort {
       cacheReadTokens: usage.cacheRead,
       cacheWriteTokens: usage.cacheWrite,
     });
+    if (declined) throw new JudgmentFailure("DECLINED");
     if (stopReason !== "stop") throw new JudgmentFailure("ANSWER_INVALID");
     return wordsOf(message);
   }

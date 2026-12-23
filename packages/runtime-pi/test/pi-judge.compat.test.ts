@@ -332,7 +332,7 @@ describe("PiJudge", () => {
   it.each([
     ["words that are not an answer", claudeSays("我觉得是"), "JUDGMENT_ANSWER_INVALID"],
     ["an answer cut off", claudeSays('{"choice":"expl', "max_tokens"), "JUDGMENT_ANSWER_INVALID"],
-    ["a model that declines", claudeSays("", "refusal"), "JUDGMENT_ANSWER_INVALID"],
+    ["a model that declines", claudeSays("", "refusal"), "JUDGMENT_DECLINED"],
     ["an exhausted allowance", refuses(402), "JUDGMENT_REFUSED_402"],
   ])("REVERSE: %s is no answer", async (_name, reply, code) => {
     const service = await modelService(reply);
@@ -340,6 +340,14 @@ describe("PiJudge", () => {
 
     expect(await failureOf(judge.judge(QUESTION))).toBe(code);
     expect(outcomes).toEqual([{ kind: "ownerIntent", failure: code }]);
+  });
+
+  it("counts what a declined question cost", async () => {
+    const service = await modelService(claudeSays("", "refusal"));
+    const { judge, usages } = judgeOn(service.baseUrl);
+
+    expect(await failureOf(judge.judge(QUESTION))).toBe("JUDGMENT_DECLINED");
+    expect(usages).toHaveLength(1);
   });
 
   it("stops waiting when the time for that kind is up", async () => {
