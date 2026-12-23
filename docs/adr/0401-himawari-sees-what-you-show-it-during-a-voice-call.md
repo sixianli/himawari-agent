@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "d59e8ce5ce2f"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr4qt1aCU3oJGdfbVX2yUG7o"
+approved_at: "2026-12-23T11:56:43Z"
+approved_choice: "同意，镜头和屏幕都做"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
