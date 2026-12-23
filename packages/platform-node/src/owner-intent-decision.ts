@@ -1,11 +1,13 @@
 import {
+  OUTSIDE_EFFECT_QUESTION_NAME,
+  OUTSIDE_EFFECT_VERDICTS,
   OWNER_INTENT_QUESTION_NAME,
-  OwnerIntentDecisionFailure,
   type OwnerIntentCheckPort,
   type OwnerIntentCheckRequest,
+  OwnerIntentDecisionFailure,
   parseOwnerIntentDecision,
 } from "@himawari-agent/application";
-import { OWNER_INTENT_QUESTION } from "@himawari-agent/prompt-catalog";
+import { OUTSIDE_EFFECT_QUESTION, OWNER_INTENT_QUESTION } from "@himawari-agent/prompt-catalog";
 import { redactForExternalText, sequentialPlaceholderTag } from "@himawari-agent/sensitive-capture";
 
 export const OWNER_INTENT_GATEWAY_BASE_URL = "https://ai-gateway.vercel.sh/v1";
@@ -46,6 +48,16 @@ export function ownerIntentRequestBody(model: string, request: OwnerIntentCheckR
         instructions: OWNER_INTENT_QUESTION.text,
         choices: [{ value: "explicit" }, { value: "not_explicit" }],
       },
+      ...(request.action.outsideEffectUnknown
+        ? [
+            {
+              type: "choice",
+              name: OUTSIDE_EFFECT_QUESTION_NAME,
+              instructions: OUTSIDE_EFFECT_QUESTION.text,
+              choices: OUTSIDE_EFFECT_VERDICTS.map((value) => ({ value })),
+            },
+          ]
+        : []),
     ],
     input: [
       {
@@ -115,6 +127,8 @@ export class OwnerIntentDecision implements OwnerIntentCheckPort {
     } catch {
       throw new OwnerIntentDecisionFailure("OWNER_INTENT_RESPONSE_INVALID");
     }
-    return parseOwnerIntentDecision(body, this.#options.model);
+    return parseOwnerIntentDecision(body, this.#options.model, {
+      outsideEffect: request.action.outsideEffectUnknown === true,
+    });
   }
 }

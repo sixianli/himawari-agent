@@ -361,9 +361,23 @@ describe("[WP-3] push dispatch", () => {
         }
       },
     };
+    const delivered = () => {
+      const database = openQualifiedDatabase(file);
+      try {
+        return database
+          .prepare(
+            `SELECT kind, devices, tag, source_key AS sourceKey FROM web_push_feedback
+             ORDER BY first_sent_at, source_key`,
+          )
+          .all() as { kind: string; devices: number; tag: string; sourceKey: string }[];
+      } finally {
+        database.close();
+      }
+    };
     return {
       store,
       rules,
+      delivered,
       apns: apple.apns,
       sent,
       presence,
@@ -431,13 +445,14 @@ describe("[WP-3] push dispatch", () => {
       "Waiting for your approval · High risk",
     ]);
     expect(context.failures).toEqual([]);
-    const feedback = await context.store.listFeedback({ ...scope, sentFrom: START, limit: 50 });
     expect(
-      feedback.map(({ kind, devices, tag, sourceKey }) => [
-        kind,
-        devices,
-        tag === webPushTopic(sourceKey),
-      ]),
+      context
+        .delivered()
+        .map(({ kind, devices, tag, sourceKey }) => [
+          kind,
+          devices,
+          tag === webPushTopic(sourceKey),
+        ]),
     ).toEqual([
       ["approval", 2, true],
       ["reminder", 2, true],

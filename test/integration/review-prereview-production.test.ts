@@ -213,7 +213,6 @@ describe("[P4-8] model pre-rating in the running service", () => {
         },
         model,
         estimateCostMicros: () => 100,
-        feedback: async () => [],
         clock,
         ids,
         onFailure: (error) => failures.push(error),

@@ -243,7 +243,6 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
             timeZone: fixedTimeZone("Asia/Tokyo"),
             dailyCostMicros: 1_000_000,
             now: clock.now(),
-            feedback: async () => [],
           }),
       },
       memory: control,
