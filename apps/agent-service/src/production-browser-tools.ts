@@ -876,9 +876,10 @@ export class ProductionBrowserTools {
     const remaining = deadlineMs - this.#options.now() - this.#options.responseReserveMs;
     if (remaining < 1)
       throw new BrowserToolError("BROWSER_DEADLINE_PASSED", TOOL_RESULT_BROWSER_UNAVAILABLE.text);
+    const stepLimits = this.#stepLimits(remaining);
     const limits = {
-      ...this.#stepLimits(remaining),
-      ...(onMac ? { timeoutMs: Math.min(remaining, this.#options.navigationTimeoutMs) } : {}),
+      ...stepLimits,
+      ...(onMac ? { timeoutMs: stepLimits.giveUpAfterMs } : {}),
       maxTextChars: this.#options.maxTextChars,
       maxDownloadBytes: this.#options.maxDownloadBytes,
       stepImageQuality: this.#options.stepImageQuality,
@@ -1765,9 +1766,9 @@ export class ProductionBrowserTools {
   }
 
   #macWaitMs(deadlineAt: string): number {
-    const { now, responseReserveMs, actionTimeoutMs, navigationTimeoutMs } = this.#options;
+    const { now, responseReserveMs, actionTimeoutMs, giveUpAfterMs } = this.#options;
     const untilDeadline = Math.max(1, Date.parse(deadlineAt) - now());
-    return Math.min(untilDeadline, navigationTimeoutMs + actionTimeoutMs + responseReserveMs);
+    return Math.min(untilDeadline, giveUpAfterMs + actionTimeoutMs + responseReserveMs);
   }
 
   async #execMac(request: Record<string, unknown>, deadlineAt: string): Promise<ProgramResponse> {

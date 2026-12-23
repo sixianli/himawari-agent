@@ -61,7 +61,9 @@ const openBridge = () =>
 const onMac = (macChrome: MacChromeBridge) =>
   browserTools({
     macChrome,
-    navigationTimeoutMs: PAGE_WAIT_MS,
+    slowAfterMs: PAGE_WAIT_MS / 4,
+    reopenAfterMs: PAGE_WAIT_MS / 2,
+    giveUpAfterMs: PAGE_WAIT_MS,
     actionTimeoutMs: SPARE_MS,
     responseReserveMs: SPARE_MS,
   });
