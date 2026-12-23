@@ -107,6 +107,7 @@ import {
   TOOL_SEARCH,
   TOOL_SEARCH_LIMIT,
   TOOL_SEARCH_LOADED,
+  TOOL_SEARCH_LOADED_ON_CALL,
   TOOL_SEARCH_NONE,
   TOOL_SEARCH_QUERY,
 } from "@himawari-agent/prompt-catalog";
@@ -2260,6 +2261,19 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                       : Reflect.get(target, key),
                 }),
               );
+              pi.on("message_end", ({ message }) => {
+                if (message.role !== "toolResult" || !message.isError) return;
+                const active = pi.getActiveTools();
+                if (!deferredNames.has(message.toolName) || active.includes(message.toolName))
+                  return;
+                pi.setActiveTools([...active, message.toolName]);
+                return {
+                  message: {
+                    ...message,
+                    content: [{ type: "text", text: TOOL_SEARCH_LOADED_ON_CALL.text }],
+                  },
+                };
+              });
             },
           },
           {
