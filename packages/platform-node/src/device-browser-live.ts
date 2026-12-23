@@ -170,7 +170,7 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
   const chrome = options.chrome
     ? deviceBrowserChromeUpgrade(options.chrome, options.closing)
     : null;
-  const voice = options.voice ? deviceVoiceCallUpgrades(options.voice) : null;
+  const voice = options.voice ? deviceVoiceCallUpgrades(options.voice, options.closing) : null;
   const connectProgram = deviceProgramConnections(options.closing);
   const { program } = options;
   const authenticated = (request: IncomingMessage, path: string, rawQuery: string) =>

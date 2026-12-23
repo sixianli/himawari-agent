@@ -148,8 +148,8 @@ export async function voiceCallServer(
   await h.app.listen({ host: "127.0.0.1", port });
   port = (h.app.server.address() as AddressInfo).port;
   const stop = async () => {
-    await closeCalls();
     await h.app.close();
+    await closeCalls();
   };
   closers.push(stop);
   const threadId = "thread-voice";

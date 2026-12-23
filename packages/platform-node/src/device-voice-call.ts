@@ -40,6 +40,7 @@ export interface DeviceVoiceCallLine {
 export interface DeviceVoiceCallOptions {
   readonly open: (request: DeviceVoiceCallRequest) => Promise<DeviceVoiceCallLine>;
   readonly fronts: VoiceFrontLines;
+  readonly close: () => Promise<void>;
 }
 
 export function readVoiceCallQuery(rawQuery: string): string | null {
@@ -120,7 +121,11 @@ export interface DeviceVoiceCallUpgrades {
   front(request: IncomingMessage, socket: Duplex, head: Buffer): boolean;
 }
 
-export function deviceVoiceCallUpgrades(options: DeviceVoiceCallOptions): DeviceVoiceCallUpgrades {
+export function deviceVoiceCallUpgrades(
+  options: DeviceVoiceCallOptions,
+  closing: AbortSignal,
+): DeviceVoiceCallUpgrades {
+  closing.addEventListener("abort", () => void options.close(), { once: true });
   const phones = new WebSocketServer({
     noServer: true,
     maxPayload: PHONE_FRAME_BYTES,

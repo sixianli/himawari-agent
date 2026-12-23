@@ -714,6 +714,7 @@ export async function harness(
               open: (request) => voice.calls.open(request),
               usage: (authentication) => voice.calls.usage(authentication),
               fronts: voice.fronts,
+              close: () => voice.calls.close(),
             },
           }
         : {}),
