@@ -40,7 +40,11 @@ jobs:
     needs: start
     if: ${{ !cancelled() && needs.start.outputs.go != 'false' }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     outputs:
       plan: ${{ steps.plan.outputs.plan }}
       parts: ${{ steps.plan.outputs.parts }}
@@ -61,6 +65,11 @@ jobs:
         run: |
           echo "started=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
           node scripts/ci/main-iphone.mjs plan "$GITHUB_SHA"
+      - name: 有出包在等 Mac 就让它先拿，最多让 30 分钟；GitHub 分 Mac 不按先来后到
+        if: ${{ steps.plan.outputs.run == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/package-first.mjs
   build:
     name: main-iphone/build
     needs: plan
@@ -84,9 +93,30 @@ jobs:
           retention-days: 1
           overwrite: true
           if-no-files-found: error
+  turn:
+    name: main-iphone/turn
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 有出包在等 Mac 就让它先拿，最多让 30 分钟；GitHub 分 Mac 不按先来后到
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/package-first.mjs
   parts:
     name: main-iphone/part ${{ matrix.part.name }}
-    needs: [plan, build]
+    needs: [plan, build, turn]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: macos-26
     timeout-minutes: 175
     strategy:
@@ -329,9 +359,35 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/results"
           node scripts/ci/main-iphone-settle.mjs "$RUNNER_TEMP/results"
+  notes:
+    name: main-iphone/notes
+    needs: [plan, verdict]
+    if: ${{ always() && needs.plan.result == 'success' && needs.verdict.result != 'skipped' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    environment: testflight
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 这一轮有了结论，就把最近几个 TestFlight 包测试内容的第一行改成现在的结果
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: node scripts/ci/refresh-package-notes.mjs
   next:
     name: main-iphone/next
-    needs: [start, plan, build, parts, claimed, rerun, locate, verdict]
+    needs: [start, plan, build, turn, parts, claimed, rerun, locate, verdict, notes]
     if: ${{ always() && github.ref == 'refs/heads/main' && needs.start.outputs.go != 'false' && needs.verdict.outputs.waiting != 'true' && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
