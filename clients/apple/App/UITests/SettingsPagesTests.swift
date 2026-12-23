@@ -357,7 +357,7 @@ final class SettingsPagesTests: XCTestCase {
         off.terminate()
 
         let none = DemoApp.launch("next-20-her-no-mailbox")
-        XCTAssertTrue(none.buttons["定时提醒"].waitForExistence(timeout: 10), "the Himawari page did not load")
+        XCTAssertTrue(none.buttons["记忆"].waitForExistence(timeout: 10), "the Himawari page did not load")
         XCTAssertFalse(none.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Himawari 的邮箱")).firstMatch.exists, "a server without a mailbox still shows the row")
     }
 

@@ -659,6 +659,26 @@
     "changedIn": "ADR 0341 决定 7",
     "reason": "收件箱试满次数没处理成的事件留着，主对话每轮附上件数、来源和原因，她判断要不要告诉用户"
   },
+  "judgment.answer": {
+    "sha256": "fbabcea02b739a3890e947b6a911619609e0a83b83fdc896eb83373bbc1609cc",
+    "changedIn": "ADR 0403",
+    "reason": "把“把握”几分对应什么写清楚：照说明能直接判定的填 95 以上，别的选项也说得通的填 80 以下，沿用 900 的放行线"
+  },
+  "judgment.answer-each": {
+    "sha256": "ecf0b7b5237691e58e6f58e07e6f4ef21d187aa69354af12bde0e2fa66b29135",
+    "changedIn": "ADR 0403",
+    "reason": "把“把握”几分对应什么写清楚：照说明能直接判定的填 95 以上，别的选项也说得通的填 80 以下，沿用 900 的放行线"
+  },
+  "judgment.answer-each-reason-first": {
+    "sha256": "ba64d337a32ebcca60bdf73a1774a0046a8278f3e50767f48a46a7126fdd88a9",
+    "changedIn": "ADR 0403",
+    "reason": "把“把握”几分对应什么写清楚：照说明能直接判定的填 95 以上，别的选项也说得通的填 80 以下，沿用 900 的放行线"
+  },
+  "judgment.answer-reason-first": {
+    "sha256": "07eeb773a90a91d994aaada760bc6cbc5774e904eae1b5b31fa8be79b576480e",
+    "changedIn": "ADR 0403",
+    "reason": "把“把握”几分对应什么写清楚：照说明能直接判定的填 95 以上，别的选项也说得通的填 80 以下，沿用 900 的放行线"
+  },
   "mcp.find-memories": {
     "sha256": "e4055e30e32bc523e66e7af0c53462f3c0b3df83094baf693b7fb3551eb0e8fc",
     "changedIn": "提示词改版 PR②",
@@ -995,9 +1015,9 @@
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
   "memory.import-duplicate-question": {
-    "sha256": "324340a48c186039fa92a6a4d0f7bb175cadfb4d107b573b24d5916cb56c3255",
-    "changedIn": "ADR 0271",
-    "reason": "新增：导入记忆前，判断模型逐条看已有记忆里有没有说的是同一件事的，代替网页上的字符串包含判重"
+    "sha256": "de8d3a6c97165684132adf54ed119d21fbc9d023a797f683208450d3bc6458f5",
+    "changedIn": "ADR 0403",
+    "reason": "判断全部改用 Claude：判断题答什么格式写在公用的几句说明里；导入去重的题改成材料放在后面、说明不变"
   },
   "memory.import.split": {
     "sha256": "b09fb66e5c280c9b61485cf8efdfb075b03b336fb65b4e00350c4d736fef370c",

@@ -32,6 +32,7 @@ export * from "./host-files.js";
 export * from "./identity.js";
 export * from "./inbox.js";
 export * from "./intelligence.js";
+export * from "./judgment.js";
 export * from "./legacy-run-storage.js";
 export * from "./mail-allowance.js";
 export * from "./main-thread-reviews.js";

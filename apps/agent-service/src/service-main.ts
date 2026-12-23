@@ -23,6 +23,7 @@ import {
   ExecutionLiveFeed,
   enforceableOwnerRule,
   type IdGeneratorPort,
+  judgmentMoment,
   LegacyRunStorageConversion,
   MailAllowance,
   MemoryCheckupService,
@@ -137,6 +138,7 @@ import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import { COMMAND_SILENCE_CHECK_INTERVAL_MS, CommandSilenceWatch } from "./command-silence-watch.js";
 import { ContextExternalContent } from "./context-external-content.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
+import { JUDGMENT_DEPENDENCY, JudgmentMonitor } from "./judgment-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { readEveryMailbox, sendFromEveryMailbox } from "./mailboxes.js";
@@ -1973,11 +1975,30 @@ export async function startTenantRuntime(
         { product: authority, lease: authorityLease },
       );
       const capabilities = repository.capabilityStore(configuration.ownerId, configuration.agentId);
+      const judgments = configuration.runPolicy?.judgments;
       health = new RuntimeHealthModel({
         publicMode: true,
         additionalRequired: ["run-dispatch", "memory-consumer"],
-        additionalOptional: [MEMORY_BACKGROUND_DEPENDENCY],
+        additionalOptional: [
+          MEMORY_BACKGROUND_DEPENDENCY,
+          ...(judgments ? [JUDGMENT_DEPENDENCY] : []),
+        ],
       });
+      const judgmentMonitor = judgments
+        ? new JudgmentMonitor((observed) => health?.observe(observed))
+        : undefined;
+      const judge = judgments
+        ? modelComposition.composition.judge?.(judgments, (kind, failure) => {
+            judgmentMonitor?.record(kind, failure);
+            if (failure)
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: "judgment.unanswered",
+                kind,
+                code: failure.message,
+              });
+          })
+        : undefined;
       const conversationTurnFailure = (error: unknown) =>
         writeServiceDiagnostic(errorOutput, {
           component: "agent-service",
@@ -2186,7 +2207,8 @@ export async function startTenantRuntime(
       );
       const ownerIntent = productionOwnerIntentGate({
         configuration,
-        secretSource: hostModelSources(configuration).provider,
+        judge,
+        now: () => judgmentMoment(clock.now(), ownerTimeZone.current()),
         state: repository,
         audit: repository.auditLedger(),
         authority: () => invocationAuthority().lease,
@@ -2653,10 +2675,7 @@ export async function startTenantRuntime(
             .ownerPreferences()
             .read({ ownerId: configuration.ownerId, agentId: configuration.agentId })
         ).locale;
-      const submissionCheck = productionSubmissionCheck({
-        configuration,
-        secretSource: hostModelSources(configuration).provider,
-      });
+      const submissionCheck = productionSubmissionCheck(judge);
       const replaceBrowserCard = (replaced: ReplacedCard) =>
         replaceWaitingCard(
           {
@@ -2724,7 +2743,7 @@ export async function startTenantRuntime(
         ...(browser ? { browser } : {}),
         outboundContent: productionOutboundContentGate({
           configuration,
-          secretSource: hostModelSources(configuration).provider,
+          judge,
           source: runSources,
           threads: repository.threadRepository(),
           payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
@@ -3167,13 +3186,14 @@ export async function startTenantRuntime(
       }
       memoryImportDuplicates = productionImportDuplicateChecker(
         configuration,
-        hostModelSources(configuration).provider,
+        judge,
         (error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
             event: "memory.import_duplicates_failed",
             code: importDuplicateFailureCode(error),
           }),
+        () => clock.now(),
       );
       const classifierModels = modelComposition;
       if (proactiveConfiguration && proactiveDescriptor && classifierModels)
