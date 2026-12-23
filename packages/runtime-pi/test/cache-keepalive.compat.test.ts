@@ -462,8 +462,8 @@ describe("[ADR-0387-D1] compacting the main thread while the owner is away", () 
       ),
     }));
 
-  async function away(receipts: Receipt[] = [LARGE]) {
-    const f = await setup(MODEL, MAIN_THREAD, receipts, OWNER_THINKING_LEVEL, longHistory);
+  async function away(receipts: Receipt[] = [LARGE], history: readonly unknown[] = longHistory) {
+    const f = await setup(MODEL, MAIN_THREAD, receipts, OWNER_THINKING_LEVEL, history);
     const snapshot = f.remembered[0];
     if (snapshot === undefined) throw new Error("nothing remembered");
     const idle = {
@@ -507,6 +507,63 @@ describe("[ADR-0387-D1] compacting the main thread while the owner is away", () 
       "cache-keepalive",
       "chat",
     ]);
+  });
+
+  it("[I-261216-3h52] keeps a result cleared before the summary cleared in the request it caches, so the next turn still reads it", async () => {
+    const at = Date.parse("2026-12-16T00:10:00.000Z");
+    const small = {
+      input: 10,
+      output: 1,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 11,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    };
+    const lookedUp = [
+      { role: "user", content: [{ type: "text", text: "再查一个" }], timestamp: at },
+      {
+        role: "assistant",
+        api: "anthropic-messages",
+        provider: "magpie",
+        model: MODEL,
+        content: [
+          { type: "toolCall", id: "seen-0", name: "web_search", arguments: { query: "q" } },
+        ],
+        usage: small,
+        stopReason: "toolUse",
+        timestamp: at + 1,
+      },
+      {
+        role: "toolResult",
+        toolCallId: "seen-0",
+        toolName: "web_search",
+        content: [{ type: "text", text: `seen-0 ${"charlie delta ".repeat(1_500)}` }],
+        isError: false,
+        timestamp: at + 2,
+        himawariClearedAt: at + 3,
+      },
+      {
+        role: "assistant",
+        api: "anthropic-messages",
+        provider: "magpie",
+        model: MODEL,
+        content: [{ type: "text", text: "查到了" }],
+        usage: small,
+        stopReason: "stop",
+        timestamp: at + 4,
+      },
+    ];
+    const f = await away([LARGE], [...longHistory, ...lookedUp]);
+    const result = await f.adapter.compactWhileIdle(f.idle);
+    if (result.outcome !== "compacted") throw new Error(JSON.stringify(result));
+    expect(JSON.stringify(result.messages)).toContain("himawariClearedAt");
+    await f.adapter.cacheAfterCompaction({ ...f.idle, history: result.messages });
+    f.projection.saved = JSON.parse(JSON.stringify(result.messages));
+    await f.turn("那后天呢");
+    const [, , cached, answered] = f.seen;
+    const primed = contents(cached?.body);
+    expect(JSON.stringify(cached?.body["messages"])).not.toContain("charlie delta");
+    expect(contents(answered?.body).slice(0, primed.length)).toEqual(primed);
   });
 
   it("REVERSE: leaves a conversation below the idle line alone", async () => {
