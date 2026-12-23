@@ -12,6 +12,7 @@ from pathlib import Path
 import shlex
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -170,8 +171,8 @@ class HandoverScriptTest(RenderedPacket):
         path = self.render() / 'systemd' / 'S7-handover.py'
         source = path.read_text()
         compile(source, str(path), 'exec')
-        names = {'fail', 'generation_view', 'standing_by', 'serving'}
-        constants = {'STANDBY_STEPS', 'FAILURE_TERMS', 'NON_FATAL_EVENTS'}
+        names = {'fail', 'generation_view', 'standing_by', 'warmed_up', 'serving'}
+        constants = {'STANDBY_STEPS', 'WARM_STEPS', 'FAILURE_TERMS', 'NON_FATAL_EVENTS'}
         nodes = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name in names or isinstance(node, ast.Assign) and {target.id for target in node.targets if isinstance(target, ast.Name)} & constants]
         namespace = {'json': json}
         exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), 'exec'), namespace)
@@ -207,6 +208,43 @@ class HandoverScriptTest(RenderedPacket):
         self.assertTrue(handover['standing_by'](warmed))
         self.assertEqual(warmed['failures'], [])
 
+    def standby_wait(self, *model_events):
+        handover = self.handover()
+        path = self.render() / 'systemd' / 'S7-handover.py'
+        tree = ast.parse(path.read_text())
+        awaited = next(node for node in ast.walk(tree) if isinstance(node, ast.Call) and getattr(node.func, 'id', None) == 'wait_for' and getattr(node.args[-1], 'value', None) == 'STANDBY')
+        nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in {'granted_leaving_seconds', 'wait_for'}]
+        every = self.standby_journal(
+            (4, 201, {'component': 'execution-worker', 'event': 'startup.step', 'step': 'qualified'}),
+            *model_events,
+        )
+
+        class Clock:
+            now = 0.0
+
+            def monotonic(self):
+                return self.now
+
+            def sleep(self, seconds):
+                self.now += seconds
+
+        clock = Clock()
+        namespace = {**handover, 'time': clock, 'ready_budget_seconds': 90, 'started': 0, 'next_request': 'r1',
+                     'journal_since': lambda started: [entry for entry in every if int(entry[0]['__REALTIME_TIMESTAMP']) <= clock.now * 1e6]}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), 'exec'), namespace)
+        return eval(compile(ast.Expression(body=awaited), str(path), 'eval'), namespace), clock.now
+
+    def test_the_old_release_is_not_told_to_leave_before_the_new_one_has_computed_a_vector(self):
+        view, waited_until = self.standby_wait((11, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'memory-embedding-warm'}))
+        self.assertGreaterEqual(waited_until, 11)
+        self.assertIn('memory-embedding-warm', view['steps']['agent'])
+
+    def test_a_new_release_whose_embedding_model_fails_or_never_loads_does_not_replace_the_old_one(self):
+        with self.assertRaisesRegex(RuntimeError, 'STANDBY_FAILED:.*memory.embedding_warm_up_failed'):
+            self.standby_wait((11, 202, {'component': 'agent-service', 'event': 'memory.embedding_warm_up_failed', 'code': 'EMBEDDING_ARTIFACT_DIGEST_MISMATCH'}))
+        with self.assertRaisesRegex(RuntimeError, 'STANDBY_DEADLINE_EXCEEDED'):
+            self.standby_wait()
+
     def test_a_new_agent_that_opened_the_database_before_the_old_one_left_stops_the_handover(self):
         handover = self.handover()
         view = handover['generation_view'](self.standby_journal((4, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'state-opened'})), 'r1')
@@ -233,6 +271,46 @@ class HandoverScriptTest(RenderedPacket):
         self.assertEqual([failure['event'] for failure in broken['failures']], ['pair.next_failed'])
         crashed = handover['generation_view'](self.standby_journal((4, 202, {'component': 'agent-service', 'event': 'startup.failed', 'code': 'X'})), 'r1')
         self.assertEqual([failure['event'] for failure in crashed['failures']], ['startup.failed'])
+
+    def takeover_wait(self, *leaving_events, ready_at):
+        handover = self.handover()
+        path = self.render() / 'systemd' / 'S7-handover.py'
+        nodes = [node for node in ast.parse(path.read_text()).body if isinstance(node, ast.FunctionDef) and node.name in {'granted_leaving_seconds', 'wait_for'}]
+        every = self.standby_journal(
+            (4, 100, self.supervisor('pair.retiring', requestId='r2', generation='old', current='new', handoverStop=True)),
+            *leaving_events,
+            (ready_at - 3, 100, self.supervisor('pair.retired', generation='old', current='new')),
+            (ready_at, 201, {'component': 'execution-worker', 'event': 'service.ready'}),
+            (ready_at, 202, {'component': 'agent-service', 'event': 'service.ready'}),
+        )
+
+        class Clock:
+            now = 4.0
+
+            def monotonic(self):
+                return self.now
+
+            def sleep(self, seconds):
+                self.now += seconds
+
+        clock = Clock()
+        namespace = {**handover, 'time': clock, 'ready_budget_seconds': 90,
+                     'journal_since': lambda started: [entry for entry in every if int(entry[0]['__REALTIME_TIMESTAMP']) <= clock.now * 1e6]}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), 'exec'), namespace)
+        view = namespace['wait_for'](0, 'r1', handover['serving'], 'TAKEOVER')
+        return view, clock.now
+
+    def test_the_old_release_may_use_the_time_it_was_granted_to_finish_its_answer_without_failing_the_deploy(self):
+        extended = (34, 100, self.supervisor('pair.retire_extended', generation='old', waitMs=90000))
+        view, waited_until = self.takeover_wait(extended, ready_at=123)
+        self.assertEqual(view['ready'], {'agent', 'worker'})
+        self.assertGreaterEqual(waited_until, 123)
+        with self.assertRaisesRegex(RuntimeError, 'TAKEOVER_DEADLINE_EXCEEDED'):
+            self.takeover_wait(extended, ready_at=190)
+
+    def test_a_takeover_without_granted_time_still_fails_at_the_ready_budget(self):
+        with self.assertRaisesRegex(RuntimeError, 'TAKEOVER_DEADLINE_EXCEEDED'):
+            self.takeover_wait(ready_at=123)
 
     def observation(self, fallback_events, answers=True):
         handover = self.handover()
@@ -394,6 +472,63 @@ class HandoverScriptTest(RenderedPacket):
         with self.assertRaises(RuntimeError) as raised:
             verify()
         self.assertEqual(str(raised.exception), 'CONFIGURATION_STAGE_EVIDENCE_CHANGED')
+
+    def carried_migrations(self, report, mode=0o640, target=TWELFTH['CURRENT_SCHEMA'] + 1):
+        path = self.render(TARGET_SCHEMA=target) / 'systemd' / 'S7-handover.py'
+        source = path.read_text()
+        evidence = self.root / 'evidence'
+        evidence.mkdir()
+        if report is not None:
+            (evidence / 's1-copy-check.json').write_text(json.dumps(report))
+            (evidence / 's1-copy-check.json').chmod(mode)
+        configuration = self.root / 'config.json'
+        configuration.write_text(json.dumps({'runtimeDirectory': '/state/runtime/new'}))
+        nodes = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name in {'migration_rehearsal', 'hand_over_rehearsal', 'regular', 'fail'}]
+        calls = []
+        namespace = {'json': json, 'Path': Path, 'stat': stat, 'evidence': evidence, 'configuration': configuration, 'run': lambda argv, name, **options: calls.append((argv, name, options))}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), 'exec'), namespace)
+        original = namespace['regular']
+        namespace['regular'] = lambda filename, uid, mode: original(filename, os.getuid(), mode)
+        return namespace, calls, source
+
+    def copy_check_report(self, **change):
+        return {'schemaVersion': 'himawari.' + TWELFTH['LABEL'] + '-copy-check.v1', 'passed': True, 'currentSchema': TWELFTH['CURRENT_SCHEMA'], 'targetSchema': TWELFTH['CURRENT_SCHEMA'] + 1, 'olderRelease': 'keeps-working', 'rehearsal': {'migrationIds': ['20261222000001'], 'schemaFingerprint': 'f' * 64}, 'migrationMs': 12, **change}
+
+    def test_the_migrations_that_ran_on_the_copy_are_given_to_the_waiting_release_as_the_service_user_before_the_old_one_leaves(self):
+        handover, calls, source = self.carried_migrations(self.copy_check_report())
+        rehearsal = handover['migration_rehearsal']()
+        self.assertEqual(handover['hand_over_rehearsal'](rehearsal), {'migrationIds': ['20261222000001'], 'schemaFingerprint': 'f' * 64, 'migrationMsOnCopy': 12})
+        [(argv, name, options)] = calls
+        self.assertEqual([str(part) for part in argv], ['/usr/bin/tee', '/state/runtime/new/agent-service.migration-rehearsal.json'])
+        self.assertEqual((options['service'], options['umask'], json.loads(options['stdin'])), (True, 0o077, {'migrationIds': ['20261222000001'], 'schemaFingerprint': 'f' * 64}))
+        written = source.index("orchestration['migration'] = hand_over_rehearsal(rehearsal)")
+        self.assertLess(source.index("standby = wait_for("), written)
+        self.assertLess(written, source.index("request('retire-current')\n    live = "))
+        layout = (HERE.parents[1] / 'packages/platform-node/src/state-root-layout.ts').read_text()
+        self.assertIn('"agent-service.migration-rehearsal.json"', layout)
+
+    def test_a_deploy_without_migrations_hands_over_nothing(self):
+        handover, calls, _ = self.carried_migrations(None, target=TWELFTH['CURRENT_SCHEMA'])
+        self.assertIsNone(handover['migration_rehearsal']())
+        self.assertIsNone(handover['hand_over_rehearsal'](None))
+        self.assertEqual(calls, [])
+
+    def test_a_missing_failed_or_other_copy_check_never_lets_migrations_through(self):
+        for report, mode in ((self.copy_check_report(passed=False), 0o640), (self.copy_check_report(targetSchema=TWELFTH['CURRENT_SCHEMA'] + 2), 0o640), (self.copy_check_report(schemaVersion='himawari.other-copy-check.v1'), 0o640), (self.copy_check_report(), 0o666)):
+            with self.subTest(report=report, mode=mode), self.assertRaises(RuntimeError):
+                shutil.rmtree(self.root / 'evidence', ignore_errors=True)
+                handover, _, _ = self.carried_migrations(report, mode)
+                handover['migration_rehearsal']()
+        shutil.rmtree(self.root / 'evidence')
+        handover, _, _ = self.carried_migrations(None)
+        with self.assertRaises(FileNotFoundError):
+            handover['migration_rehearsal']()
+
+    def test_the_takeover_reports_the_migrations_the_new_release_ran(self):
+        handover = self.handover()
+        self.assertIsNone(handover['generation_view'](self.standby_journal(), 'r1')['migrated'])
+        view = handover['generation_view'](self.standby_journal((6, 202, {'component': 'agent-service', 'event': 'startup.migrated', 'migrations': ['20261222000001'], 'runMs': 9})), 'r1')
+        self.assertEqual((view['migrated'], view['failures']), ({'migrations': ['20261222000001'], 'runMs': 9}, []))
 
     def test_a_host_without_the_backup_tool_hands_over_and_says_there_is_no_snapshot(self):
         take, calls, source = self.snapshot(False)
@@ -608,72 +743,190 @@ class StopCheckTest(RenderedPacket):
 
 COPY_CHECK_DRIVER = """
 import { copyCheck } from "%s";
-import { copyFileSync } from "node:fs";
+import { copyFileSync, readFileSync } from "node:fs";
+import { retiredNamesInUse } from "%s";
 const settings = JSON.parse(process.argv[2]);
 class Database {
   constructor(filename, options) { this.filename = filename; this.options = options; }
   async backup(target) { copyFileSync(this.filename, target); }
   close() {}
 }
+const verifyTransition = (before, after) => {
+  if (!after.startsWith(before)) throw Object.assign(new Error("rows changed"), { code: "CONTENT_CHANGED" });
+};
 try {
-  console.log(JSON.stringify(await copyCheck({ ...settings, driver: () => Database })));
+  console.log(JSON.stringify(await copyCheck({ ...settings, driver: () => Database, readContent: (file) => readFileSync(file, "utf8"), verifyTransition, retiredNamesInUse: async () => retiredNamesInUse })));
 } catch (error) {
-  console.log(JSON.stringify({ failed: error.code ?? String(error) }));
+  console.log(JSON.stringify({ failed: error.code ?? String(error), message: error.message }));
 }
+"""
+
+COPY_READER = """
+import { productionSettings } from "%s";
+import { sqliteDriver } from "%s";
+import { historyTables } from "%s";
+import { chmodSync, copyFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+const file = process.argv[2];
+const Database = sqliteDriver();
+const running = new Database(file);
+running.pragma("journal_mode=WAL");
+running.exec("CREATE TABLE schema_metadata(key TEXT PRIMARY KEY,value TEXT); CREATE TABLE schema_migration_ledger(sequence INTEGER PRIMARY KEY,name TEXT,phase TEXT,digest TEXT,applied_at TEXT); CREATE TABLE capability_declarations(id TEXT,version TEXT,status TEXT,revision INTEGER,integrity TEXT,record_json TEXT); CREATE TABLE product_state_records(key TEXT PRIMARY KEY,revision INTEGER,value_json TEXT); CREATE TABLE execution_environment_release_receipts(environment_id TEXT,basis TEXT,stop_fence INTEGER,accepted_at TEXT,proof_json TEXT,authority_json TEXT); INSERT INTO schema_metadata VALUES('current_sequence','1'),('minimum_writer_sequence','1');");
+for (const table of historyTables) running.exec(`CREATE TABLE "${table}"(id TEXT PRIMARY KEY);`);
+running.exec("INSERT INTO schema_migration_ledger VALUES(1,'first','expand','a','b')");
+running.pragma("wal_checkpoint(TRUNCATE)");
+running.exec("INSERT INTO schema_migration_ledger VALUES(2,'second','expand','a','b')");
+chmodSync(file, 0o600);
+const beside = readdirSync(path.dirname(file)).filter((name) => name.startsWith("product.sqlite-")).sort();
+copyFileSync(file, `${file}.main`);
+const main = new Database(`${file}.main`);
+const inTheMainFile = main.prepare("SELECT count(*) AS count FROM schema_migration_ledger").get().count;
+main.close();
+console.log(JSON.stringify({ besideTheCopy: beside, inTheMainFile, read: productionSettings.readContent(file).ledger.length }));
+running.close();
+"""
+
+COPY_CHECK_CLI = """#!/usr/bin/env python3
+import json, os, sys
+behaviour = json.loads(%r)
+command, config = ' '.join(sys.argv[1:3]), sys.argv[4]
+database = os.path.join(os.path.dirname(config), 'state', 'data', 'product.sqlite')
+content = open(database).read()
+with open(behaviour['seen'], 'a') as seen:
+    seen.write(json.dumps({'release': behaviour['release'], 'command': command, 'database': content, 'config': json.load(open(config))}) + chr(10))
+migrated = '+migrated' in content
+answer = behaviour.get(command + (' after' if migrated else ' before'), behaviour.get(command))
+if 'error' in answer:
+    print(json.dumps({'error': {'code': answer['error']}}), file=sys.stderr)
+    sys.exit(1)
+if command == 'db migrate':
+    open(database, 'w').write(answer.pop('writes', content + '+migrated'))
+print('{"event": "mutation.plan"}')
+print(json.dumps(answer))
 """
 
 
 class CopyCheckTest(RenderedPacket):
-    def check(self, migrated_sequence=None, quick_check='ok'):
+    TAG = '[ADR 0351]'
+    TARGET = TWELFTH['TARGET_SCHEMA']
+    OPENED = {'quickCheck': 'ok', 'schemaSequence': TARGET}
+
+    def applied(self, **change):
+        return {'id': '20261222000001', 'milliseconds': 12.4, 'retires': [], 'olderReleaseBreaks': [], **change}
+
+    def check(self, migrate=None, applied=None, new=None, old=None, old_source='', **settings):
         packet = self.render()
-        target = TWELFTH['TARGET_SCHEMA']
         state = self.root / 'state'
         (state / 'data').mkdir(parents=True)
-        (state / 'data' / 'product.sqlite').write_bytes(b'production rows')
+        (state / 'data' / 'product.sqlite').write_text('production rows')
         configuration = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
         configuration['modelDescriptors'][0]['ref'] = TWELFTH['MODEL_REF']
         configuration.update({'stateRoot': str(state), 'runtimeDirectory': str(state / 'runtime'), 'cacheDirectory': str(state / 'cache'), 'memory': {'storagePath': str(state / 'data' / 'memory')}})
         config_path = self.root / 'config.json'
         config_path.write_text(json.dumps(configuration))
-        prefix = self.root / 'release'
-        (prefix / 'bin').mkdir(parents=True)
         seen = self.root / 'seen'
-        himawari = prefix / 'bin' / 'himawari'
-        himawari.write_text('#!/bin/bash\n' + 'config="$4"\n' + 'echo "$1 $2" >> ' + shlex.quote(str(seen)) + '\n' + 'cp "$config" ' + shlex.quote(str(self.root / 'copied-config.json')) + '\n' + 'cp "$(dirname "$config")/state/data/product.sqlite" ' + shlex.quote(str(self.root / 'copied.sqlite')) + '\n' + 'if [[ "$2" == migrate ]]; then echo \'{"currentSequence":' + str(migrated_sequence if migrated_sequence is not None else target) + ',"appliedSequences":[]}\'; else echo \'{"quickCheck":"' + quick_check + '","schemaSequence":' + str(target) + '}\'; fi\n')
-        himawari.chmod(0o755)
+        migrated = {'currentSequence': self.TARGET, 'applied': applied if applied is not None else [self.applied()], 'schemaFingerprint': 'f' * 64, **(migrate or {})}
+        for release, behaviour in (('new', {'db migrate': migrated, 'db open-check': self.OPENED, **(new or {})}), ('old', {'db open-check': self.OPENED, **(old or {})})):
+            (self.root / release / 'bin').mkdir(parents=True)
+            command = self.root / release / 'bin' / 'himawari'
+            command.write_text(COPY_CHECK_CLI % json.dumps({'seen': str(seen), 'release': release, **behaviour}))
+            command.chmod(0o755)
+        module = self.root / 'old' / 'lib/himawari-agent/node_modules/@himawari-agent/persistence-sqlite/dist/memory.js'
+        module.parent.mkdir(parents=True)
+        module.write_text(old_source)
+        (module.parent / 'migration-engine.js').write_text('name: "old_notes"')
         runuser = self.root / 'runuser'
         runuser.write_text('#!/bin/bash\n[[ "$1" == -u && "$3" == -- ]] || exit 9\nshift 3\nexec "$@"\n')
         runuser.chmod(0o755)
-        settings = {'configuration': str(config_path), 'stateRoot': str(state), 'database': str(state / 'data' / 'product.sqlite'), 'uid': os.getuid(), 'gid': os.getgid(), 'account': 'himawari-prod', 'prefix': str(prefix), 'node': shutil.which('node'), 'runuser': str(runuser), 'targetSchema': target}
+        values = {'configuration': str(config_path), 'stateRoot': str(state), 'database': str(state / 'data' / 'product.sqlite'), 'uid': os.getuid(), 'gid': os.getgid(), 'account': 'himawari-prod', 'prefix': str(self.root / 'new'), 'oldPrefix': str(self.root / 'old'), 'node': shutil.which('node'), 'runuser': str(runuser), 'currentSchema': self.TARGET - 1, 'targetSchema': self.TARGET, 'takeoverBudgetMs': 90000, **settings}
         driver = self.root / 'driver.mjs'
-        driver.write_text(COPY_CHECK_DRIVER % (packet / 'maintenance' / 'copy-check.mjs').as_uri())
-        child = subprocess.run(['node', str(driver), json.dumps(settings)], capture_output=True, text=True, check=False)
+        driver.write_text(COPY_CHECK_DRIVER % ((packet / 'maintenance' / 'copy-check.mjs').as_uri(), (HERE.parents[1] / 'packages/persistence-sqlite/src/schema-shape.ts').as_uri()))
+        child = subprocess.run(['node', str(driver), json.dumps(values)], capture_output=True, text=True, check=False)
         self.assertEqual(child.returncode, 0, child.stderr)
-        return json.loads(child.stdout.strip().splitlines()[-1]), seen, state
-
-    def test_I120_the_new_release_migrates_a_copy_of_the_database_with_the_switched_configuration(self):
-        result, seen, state = self.check()
-        self.assertEqual(result.get('passed'), True, result)
-        self.assertEqual(seen.read_text().split('\n')[:2], ['db migrate', 'db status'])
-        self.assertEqual((self.root / 'copied.sqlite').read_bytes(), b'production rows')
-        copied = json.loads((self.root / 'copied-config.json').read_text())
-        self.assertNotEqual(copied['stateRoot'], str(state))
-        self.assertTrue(copied['memory']['storagePath'].startswith(copied['stateRoot'] + '/'))
-        self.assertTrue(copied['runtimeDirectory'].startswith(copied['stateRoot'] + '/'))
-        self.assertNotIn('staticRoot', copied['http'])
         self.assertEqual([path.name for path in self.root.iterdir() if path.name.startswith('copy-check-')], [])
-        self.assertEqual((state / 'data' / 'product.sqlite').read_bytes(), b'production rows')
+        self.assertEqual((state / 'data' / 'product.sqlite').read_text(), 'production rows')
+        calls = [json.loads(line) for line in seen.read_text().splitlines()] if seen.exists() else []
+        return json.loads(child.stdout.strip().splitlines()[-1]), calls, state
+
+    def test_the_new_release_migrates_a_copy_and_the_running_one_opens_it_before_and_after(self):
+        result, calls, state = self.check()
+        self.assertEqual({key: result.get(key) for key in ('passed', 'olderRelease', 'rehearsal', 'migrationMs')}, {'passed': True, 'olderRelease': 'keeps-working', 'rehearsal': {'migrationIds': ['20261222000001'], 'schemaFingerprint': 'f' * 64}, 'migrationMs': 12}, result)
+        self.assertEqual([(call['release'], call['command'], call['database']) for call in calls], [
+            ('old', 'db open-check', 'production rows'),
+            ('new', 'db migrate', 'production rows'),
+            ('old', 'db open-check', 'production rows+migrated'),
+            ('new', 'db open-check', 'production rows+migrated'),
+        ])
+        for call in calls:
+            copied = call['config']
+            self.assertNotEqual(copied['stateRoot'], str(state))
+            self.assertTrue(copied['memory']['storagePath'].startswith(copied['stateRoot'] + '/'))
+            self.assertTrue(copied['runtimeDirectory'].startswith(copied['stateRoot'] + '/'))
+            self.assertEqual('staticRoot' in copied['http'], call['release'] == 'old')
+
+    def test_a_deploy_that_leaves_the_schema_alone_copies_nothing(self):
+        result, calls, _ = self.check(currentSchema=self.TARGET)
+        self.assertEqual((result['passed'], result['olderRelease'], calls), (True, 'same-schema', []))
+
+    def test_a_running_release_without_the_check_is_reported_as_unable_to_tell(self):
+        result, calls, _ = self.check(old={'db open-check': {'error': 'ADMIN_ARGUMENT_INVALID'}}, applied=[self.applied(olderReleaseBreaks=['table old_notes is gone'])])
+        self.assertEqual((result.get('passed'), result.get('olderRelease')), (True, 'cannot-tell'), result)
+        self.assertEqual([call['release'] for call in calls], ['old', 'new', 'new'])
+
+    def test_a_running_release_that_cannot_open_the_unchanged_copy_fails_the_check_itself(self):
+        result, _, _ = self.check(old={'db open-check': {'error': 'SQLITE_STATE_ROOT_LOCKED'}})
+        self.assertEqual(result['failed'], 'COPY_CHECK_OLDER_RELEASE_UNREADABLE')
+
+    def test_a_running_release_that_cannot_open_the_migrated_copy_stops_the_deploy(self):
+        result, _, _ = self.check(old={'db open-check after': {'error': 'SQLITE_MIGRATION_UNKNOWN_APPLIED'}})
+        self.assertEqual(result['failed'], 'COPY_CHECK_OLDER_RELEASE_SHUT_OUT')
+        self.assertIn('SQLITE_MIGRATION_UNKNOWN_APPLIED', result['message'])
+
+    def test_a_migration_that_takes_something_away_stops_the_deploy_and_says_to_split_it(self):
+        result, _, _ = self.check(applied=[self.applied(olderReleaseBreaks=['column threads.note is gone'])])
+        self.assertEqual(result['failed'], 'COPY_CHECK_OLDER_RELEASE_SHUT_OUT')
+        self.assertIn('column threads.note is gone', result['message'])
+        self.assertIn('two releases', result['message'])
+
+    def test_a_retired_table_the_running_release_still_reads_stops_the_deploy(self):
+        retiring = [self.applied(retires=['old_notes'])]
+        result, _, _ = self.check(applied=retiring, old_source='database.prepare("SELECT id FROM old_notes")')
+        self.assertEqual(result['failed'], 'COPY_CHECK_OLDER_RELEASE_STILL_USES')
+        self.assertIn('old_notes in persistence-sqlite/dist/memory.js', result['message'])
+
+    def test_a_retired_table_the_running_release_no_longer_mentions_passes(self):
+        result, _, _ = self.check(applied=[self.applied(retires=['old_notes'])], old_source='database.prepare("SELECT id FROM notes")')
+        self.assertEqual((result.get('passed'), result.get('olderRelease')), (True, 'keeps-working'), result)
+
+    def test_a_migration_longer_than_the_takeover_may_last_stops_the_deploy(self):
+        result, _, _ = self.check(applied=[self.applied(milliseconds=60000), self.applied(milliseconds=30000)])
+        self.assertEqual(result['failed'], 'COPY_CHECK_MIGRATION_TOO_SLOW')
+
+    def test_a_migration_that_changes_what_was_there_stops_the_deploy(self):
+        result, _, _ = self.check(migrate={'writes': 'other rows+migrated'})
+        self.assertEqual(result['failed'], 'CONTENT_CHANGED')
 
     def test_I120_a_migration_that_stops_short_fails_before_the_stop(self):
-        result, _, _ = self.check(migrated_sequence=TWELFTH['TARGET_SCHEMA'] - 1)
-        self.assertEqual(result, {'failed': 'COPY_CHECK_SCHEMA_NOT_REACHED'})
-        self.assertEqual([path.name for path in self.root.iterdir() if path.name.startswith('copy-check-')], [])
+        result, _, _ = self.check(migrate={'currentSequence': self.TARGET - 1})
+        self.assertEqual(result['failed'], 'COPY_CHECK_SCHEMA_NOT_REACHED')
 
     def test_a_damaged_copy_fails(self):
-        result, _, _ = self.check(quick_check='corrupt')
-        self.assertEqual(result, {'failed': 'COPY_CHECK_DATABASE_UNHEALTHY'})
+        result, _, _ = self.check(new={'db open-check': {**self.OPENED, 'quickCheck': 'corrupt'}})
+        self.assertEqual(result['failed'], 'COPY_CHECK_DATABASE_UNHEALTHY')
 
-    def test_the_copy_check_is_a_step_that_runs_before_the_stop(self):
+    def test_the_copy_is_read_with_the_files_the_running_release_left_beside_it(self):
+        packet = self.render(SERVICE_UID=os.getuid(), SERVICE_GID=os.getgid())
+        common = packet / 'maintenance' / 'maintenance-common.mjs'
+        installed = 'const sqliteDriverRoot = `${newPrefix}/lib/himawari-agent`;'
+        self.assertIn(installed, common.read_text())
+        common.write_text(common.read_text().replace(installed, 'const sqliteDriverRoot = ' + json.dumps(str(HERE.parents[1])) + ';'))
+        reader = self.root / 'reader.mjs'
+        reader.write_text(COPY_READER % ((packet / 'maintenance' / 'copy-check.mjs').as_uri(), common.as_uri(), (packet / 's0-db' / 'read-s0-db.mjs').as_uri()))
+        child = subprocess.run(['node', str(reader), str(self.root / 'product.sqlite')], capture_output=True, text=True, check=False)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        self.assertEqual(json.loads(child.stdout), {'besideTheCopy': ['product.sqlite-shm', 'product.sqlite-wal'], 'inTheMainFile': 1, 'read': 2})
+
+    def test_the_copy_check_is_a_step_that_runs_while_the_service_runs(self):
         self.assertIn("'S1_COPY_CHECK'", (HERE / 'packet-template' / 'steps' / 'verify-steps.py').read_text())
         self.assertIn("if action not in {'S1_COPY_CHECK', 'S2_STOP',", (HERE / 'packet-template' / 'steps' / 'run-step.py').read_text())
         self.assertIn("'S1_COPY_CHECK': [node, '--no-global-search-paths', str(operations / 'maintenance/copy-check.mjs')]", (HERE / 'packet-template' / 'steps' / 'run-step.py').read_text())
@@ -1081,7 +1334,12 @@ class DerivedExpectationsTest(RenderedPacket):
         with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_COMMIT_OLDER_THAN_PRODUCTION_SCHEMA'):
             packet_maker.schema_parameters({'COMMIT': TWELFTH_COMMIT, 'TARGET_SCHEMA': 56}, {'schema': {'current': 57, 'minimumWriter': 57}})
         with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_S0_SCHEMA_INVALID'):
-            packet_maker.schema_parameters({'COMMIT': TWELFTH_COMMIT, 'TARGET_SCHEMA': 56}, {'schema': {'current': 56, 'minimumWriter': 55}})
+            packet_maker.schema_parameters({'COMMIT': TWELFTH_COMMIT, 'TARGET_SCHEMA': 56}, {'schema': {'current': 56, 'minimumWriter': 57}})
+        for floor in (0, None, '56'):
+            with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_S0_SCHEMA_INVALID'):
+                packet_maker.schema_parameters({'COMMIT': TWELFTH_COMMIT, 'TARGET_SCHEMA': 56}, {'schema': {'current': 56, 'minimumWriter': floor}})
+        derived = packet_maker.schema_parameters({'COMMIT': TWELFTH_COMMIT, 'TARGET_SCHEMA': 56}, {'schema': {'current': 56, 'minimumWriter': 50}})
+        self.assertEqual(derived['CURRENT_SCHEMA'], 56)
 
     def test_twelfth_incident_hand_kept_original_public_fetch_is_reproduced(self):
         stale = self.render(ORIGINAL_PUBLIC_FETCH_BYTES=32768)
@@ -2586,8 +2844,8 @@ class HandoverTimingTest(unittest.TestCase):
             return namespace['handover_timing'](path)
 
     def test_the_deploy_log_shows_where_a_handover_spent_its_time(self):
-        receipt = {'passed': True, 'receipt': '/x', 'standby': {'generation': 'g', 'pids': {'agent': 1}, 'steps': {'agent': ['standby']}, 'seconds': 2.1}, 'snapshot': {'seconds': 4.5, 'path': '/var/lib/x'}, 'takeover': {'seconds': 1.8, 'oldReleaseLeftToNewReadyMs': 1650}, 'observation': {'healthy': True, 'seconds': 30.2, 'checks': 50}, 'oldReleaseStillServing': False}
-        self.assertEqual(self.timing('noise\n' + json.dumps(receipt) + '\n'), {'standbySeconds': 2.1, 'snapshot': {'seconds': 4.5}, 'takeover': {'seconds': 1.8, 'oldReleaseLeftToNewReadyMs': 1650}, 'observationSeconds': 30.2, 'oldReleaseStillServing': False})
+        receipt = {'passed': True, 'receipt': '/x', 'standby': {'generation': 'g', 'pids': {'agent': 1}, 'steps': {'agent': ['standby']}, 'seconds': 2.1}, 'snapshot': {'seconds': 4.5, 'path': '/var/lib/x'}, 'takeover': {'seconds': 1.8, 'oldReleaseAskedToLeaveToNewReadyMs': 1650}, 'observation': {'healthy': True, 'seconds': 30.2, 'checks': 50}, 'oldReleaseStillServing': False}
+        self.assertEqual(self.timing('noise\n' + json.dumps(receipt) + '\n'), {'standbySeconds': 2.1, 'snapshot': {'seconds': 4.5}, 'takeover': {'seconds': 1.8, 'oldReleaseAskedToLeaveToNewReadyMs': 1650}, 'observationSeconds': 30.2, 'oldReleaseStillServing': False})
 
     def test_a_handover_that_printed_no_receipt_prints_no_timing(self):
         self.assertIsNone(self.timing('not json\n'))

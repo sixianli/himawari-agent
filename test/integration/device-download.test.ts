@@ -134,6 +134,75 @@ async function seedFile(h: Harness, client: PairedClient, content: string, slash
   return registered.artifact.id;
 }
 
+const SENT_ORIGINAL_REF = `payload:chat-file:${"c".repeat(64)}`;
+
+async function seedSentOriginal(h: Harness, content: string) {
+  await h.repository.payloadStore(ownerId, agentId).put(
+    await h.protector.protect({
+      ownerId,
+      agentId,
+      ref: SENT_ORIGINAL_REF,
+      dataClassification: "private",
+      contentType: "text/markdown",
+      plaintext: new TextEncoder().encode(content),
+      createdAt: NOW,
+    }),
+  );
+}
+
+describe("[ADR-0358] the original of a file you sent can be opened again from the chat", () => {
+  it("serves the kept original of a sent file to the owner's signed device", async () => {
+    const { h, client } = await withDownloads();
+    await seedSentOriginal(h, "# 项目规则\n先读 AGENTS.md");
+    const sent = await get(
+      h,
+      client,
+      `/api/device/v1/files/sent/${encodeURIComponent(SENT_ORIGINAL_REF)}`,
+    );
+    expect(sent.statusCode, sent.body).toBe(200);
+    expect(sent.headers["content-type"]).toContain("text/markdown");
+    expect(sent.headers["cache-control"]).toBe("no-store");
+    expect(sent.body).toBe("# 项目规则\n先读 AGENTS.md");
+    await h.repository.close();
+  });
+
+  it("refuses refs that are not a sent file's original, unknown originals, extra queries and unsigned requests", async () => {
+    const { h, client } = await withDownloads();
+    await seedSentOriginal(h, "secret plan");
+    const notOriginal = await seedFile(h, client, "会面定在 14:00");
+    expect(
+      (await get(h, client, `/api/device/v1/files/sent/${encodeURIComponent(notOriginal)}`))
+        .statusCode,
+    ).toBe(404);
+    expect(
+      (
+        await get(
+          h,
+          client,
+          `/api/device/v1/files/sent/${encodeURIComponent(`payload:chat-file:${"d".repeat(64)}`)}`,
+        )
+      ).statusCode,
+    ).toBe(404);
+    expect(
+      (
+        await get(
+          h,
+          client,
+          `/api/device/v1/files/sent/${encodeURIComponent(SENT_ORIGINAL_REF)}?download=1`,
+        )
+      ).statusCode,
+    ).toBe(400);
+    const unsigned = await h.app.inject({
+      method: "GET",
+      url: `/api/device/v1/files/sent/${encodeURIComponent(SENT_ORIGINAL_REF)}`,
+      headers: { host: new URL(h.origin).host },
+    });
+    expect(unsigned.statusCode).toBeGreaterThanOrEqual(400);
+    expect(unsigned.body).not.toContain("secret plan");
+    await h.repository.close();
+  });
+});
+
 describe("[iOS-11] device-signed downloads of an export archive and a stored file", () => {
   it("serves a ready export archive and a stored file to a signed, confirmed device", async () => {
     const { h, client, exportId } = await withDownloads();

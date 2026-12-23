@@ -30,6 +30,7 @@ const SWEEP_BATCH = 50;
 export interface InboxSource {
   readonly kind: string;
   readonly describe: string;
+  readonly label?: Readonly<{ zh: string; en: string; ja: string }>;
   readonly externalContent: boolean;
   readonly fromOwner: boolean;
   readonly priority: number;
@@ -65,7 +66,7 @@ function verbatim(text: string): string | undefined {
   return [...trimmed].length <= VERBATIM_LIMIT ? trimmed : undefined;
 }
 
-function clip(text: string, maximum: number): string {
+export function clip(text: string, maximum: number): string {
   const characters = [...text.replace(/\s+/gu, " ").trim()];
   return characters.length <= maximum ? characters.join("") : characters.slice(0, maximum).join("");
 }
@@ -268,15 +269,15 @@ export class ProductionInbox {
   }
 
   async maintain(
-    input: { readonly runsLastUpToMs?: number } = {},
+    input: { readonly inHand?: readonly string[] } = {},
   ): Promise<{ readonly recovered: number }> {
     const now = this.#options.clock.now();
     const limits = this.limits;
     const at = Date.parse(now);
-    const stalledAfterMs = Math.max(limits.stalledAfterMinutes * 60_000, input.runsLastUpToMs ?? 0);
     const recovered = await this.#options.store.recoverStalled({
       ...this.#options.scope,
-      stalledBefore: new Date(at - stalledAfterMs).toISOString(),
+      stalledBefore: new Date(at - limits.stalledAfterMinutes * 60_000).toISOString(),
+      inHand: input.inHand ?? [],
       maxAttempts: limits.maxAttempts,
       now,
     });

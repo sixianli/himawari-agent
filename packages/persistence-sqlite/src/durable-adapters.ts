@@ -1184,6 +1184,7 @@ export class SqliteDurableAdapters {
       enqueue: (input) => this.context.write("inbox.enqueue", input),
       claimBatch: (input) => this.context.write("inbox.claimBatch", input),
       finish: (input) => this.context.write("inbox.finish", input),
+      noteRun: (input) => this.context.write("inbox.noteRun", input),
       release: (input) => this.context.write("inbox.release", input),
       recoverStalled: (input) => this.context.write("inbox.recoverStalled", input),
       releaseRunning: (input) => this.context.write("inbox.releaseRunning", input),
@@ -1709,6 +1710,8 @@ export class SqliteDurableAdapters {
           limit,
         }),
       readContextSnapshot: (query) => this.context.read("thread.readContextSnapshot", { query }),
+      readLatestRuntimeHistory: (ownerId, agentId, threadId) =>
+        this.context.read("thread.readLatestRuntimeHistory", { ownerId, agentId, threadId }),
       readCommittedMessagesByIds: (query) =>
         this.context.read("thread.readCommittedMessagesByIds", { query }),
       listRunAnswers: (query) => this.context.read("thread.listRunAnswers", { query }),

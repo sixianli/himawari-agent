@@ -20,16 +20,6 @@ function instant(message: unknown): string | undefined {
     : undefined;
 }
 
-export function historyKeptSince(messages: readonly unknown[]): string | null {
-  const last = messages.findLastIndex(summary);
-  if (last < 0) return null;
-  for (const message of messages.slice(last + 1)) {
-    const at = instant(message);
-    if (at) return at;
-  }
-  return instant(messages[last]) ?? null;
-}
-
 const HOLE = "\u0000";
 
 function encodingOf(message: Record<string, unknown>): readonly [string, string] {
@@ -49,7 +39,7 @@ const RESTORED_SUMMARY_ENCODINGS = [
   ["branchSummary", encodingOf({ role: "branchSummary", summary: HOLE, fromId: "", timestamp: 0 })],
 ] as const;
 
-function summaryPoint(
+export function summaryPoint(
   message: unknown,
 ): { readonly kind: string; readonly text: string } | undefined {
   if (!record(message)) return undefined;
@@ -74,8 +64,22 @@ function summaryPoint(
   return undefined;
 }
 
+function lastSummaryIndex(messages: readonly unknown[]): number {
+  return messages.findLastIndex((message) => summaryPoint(message) !== undefined);
+}
+
+export function historyKeptSince(messages: readonly unknown[]): string | null {
+  const last = lastSummaryIndex(messages);
+  if (last < 0) return null;
+  for (const message of messages.slice(last + 1)) {
+    const at = instant(message);
+    if (at) return at;
+  }
+  return instant(messages[last]) ?? null;
+}
+
 export function lastSummaryId(messages: readonly unknown[]): string | null {
-  const index = messages.findLastIndex((message) => summaryPoint(message) !== undefined);
+  const index = lastSummaryIndex(messages);
   const point = summaryPoint(messages[index]);
   if (!point) return null;
   const digest = createHash("sha256").update(point.text).digest("hex").slice(0, 32);

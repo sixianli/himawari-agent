@@ -751,11 +751,13 @@ describe("data admin CLI", () => {
         directory: source.root,
       };
     })();
+    side.database.exec("BEGIN IMMEDIATE");
     for (let index = 0; index < 4100; index += 1)
       await seedThread(side, `thread-many-${index}`, {
         created: `2026-11-01T00:00:${String(index % 60).padStart(2, "0")}.000Z`,
         messages: [{ text: `消息 ${index}` }],
       });
+    side.database.exec("COMMIT");
     side.database.close();
     const out = path.join(source.root, "chats-export");
     const exported = await run([

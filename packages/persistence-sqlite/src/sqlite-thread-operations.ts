@@ -275,6 +275,15 @@ export class SqliteThreadOperations {
           input.limit,
         );
       }
+      case "thread.readLatestRuntimeHistory": {
+        const input = payload as { ownerId: OwnerId; agentId: AgentId; threadId: ThreadId };
+        return this.readNewestHead(
+          input.ownerId,
+          input.agentId,
+          input.threadId,
+          Number.MAX_SAFE_INTEGER,
+        );
+      }
       case "thread.readContextSnapshot":
         return this.readContextSnapshot((payload as { query: ThreadContextSnapshotQuery }).query);
       case "thread.readRunExecutionSource": {
@@ -2217,11 +2226,32 @@ export class SqliteThreadOperations {
     if (visited.has(thread.id))
       this.fail("PORT_INVALID_OPERATION", "Thread lineage contains a cycle");
     visited.add(thread.id);
+    const newest = this.readNewestHead(ownerId, agentId, thread.id, watermark);
+    if (newest) return newest;
+    if (thread.lineage?.sourceContentAvailable) {
+      const parent = this.read(ownerId, agentId, thread.lineage.sourceThreadId);
+      if (parent && (parent.status === "active" || parent.status === "archived")) {
+        const pinned = this.database
+          .prepare(`SELECT runtime_history_json AS json FROM thread_fork_lineage
+          WHERE thread_id = ? AND owner_id = ? AND agent_id = ?`)
+          .get(thread.id, ownerId, agentId) as { json: string | null } | undefined;
+        if (pinned?.json) return JSON.parse(pinned.json) as ThreadContextSnapshot["runtimeHistory"];
+      }
+    }
+    return undefined;
+  }
+
+  private readNewestHead(
+    ownerId: OwnerId,
+    agentId: AgentId,
+    threadId: ThreadId,
+    watermark: number,
+  ): ThreadContextSnapshot["runtimeHistory"] {
     const historyRuns = this.database
       .prepare(`SELECT run_id AS runId FROM thread_messages
       WHERE owner_id = ? AND agent_id = ? AND thread_id = ? AND message_status = 'committed'
         AND sequence <= ? AND run_id IS NOT NULL GROUP BY run_id ORDER BY MAX(sequence) DESC`)
-      .all(ownerId, agentId, thread.id, watermark) as { runId: RunId }[];
+      .all(ownerId, agentId, threadId, watermark) as { runId: RunId }[];
     const readHead = this.database.prepare(`SELECT head.run_id AS runId,
       head.segment_id AS segmentId, head.length, head.classification AS dataClassification,
       runs.status
@@ -2244,16 +2274,6 @@ export class SqliteThreadOperations {
           reference: { ...rest, dataClassification: storedClassification(dataClassification) },
           runState: { runId: head.runId, status },
         };
-      }
-    }
-    if (thread.lineage?.sourceContentAvailable) {
-      const parent = this.read(ownerId, agentId, thread.lineage.sourceThreadId);
-      if (parent && (parent.status === "active" || parent.status === "archived")) {
-        const pinned = this.database
-          .prepare(`SELECT runtime_history_json AS json FROM thread_fork_lineage
-          WHERE thread_id = ? AND owner_id = ? AND agent_id = ?`)
-          .get(thread.id, ownerId, agentId) as { json: string | null } | undefined;
-        if (pinned?.json) return JSON.parse(pinned.json) as ThreadContextSnapshot["runtimeHistory"];
       }
     }
     return undefined;
