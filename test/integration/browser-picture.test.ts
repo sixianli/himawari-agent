@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { CALL_MS } from "../fixtures/browser-tool-harness.ts";
 import { type Live, LiveBrowser, type LiveMessage, WATCH } from "../fixtures/live-browser.ts";
 
@@ -27,6 +27,7 @@ const FINGER_PAGE = `<!doctype html><html><head><meta name="viewport" content="w
 <button id="send" style="top: 0">send</button>
 <select id="people" style="top: 100px"><option>1 人</option><option>2 人</option></select>
 <div id="lock" style="top: 200px; background: #ccc; touch-action: none">slide</div>
+<div id="old" style="top: 300px; background: #eee">answers only a mouse</div>
 <script>
 const seen = [];
 const tell = (word) => {
@@ -36,8 +37,45 @@ const tell = (word) => {
 send.addEventListener("touchend", () => tell("touched"));
 send.addEventListener("click", ({ pointerType }) => tell("clicked:" + pointerType));
 lock.addEventListener("pointermove", ({ pointerType }) => tell("slid:" + pointerType));
+old.addEventListener("mousedown", () => tell("grabbed"));
 addEventListener("scroll", () => tell("scrolled"));
 </script></body></html>`;
+
+const SLIDER = { left: 476, top: 465, knob: 48, by: 200 };
+const PAGE_MADE_FOR_A_COMPUTER = 1280;
+const sliderPage = (listensTo: string) => `<!doctype html><html><head><title>waiting</title>
+<style>body { margin: 0; width: ${PAGE_MADE_FOR_A_COMPUTER}px; height: 720px } #track { position: absolute; left: ${SLIDER.left}px; top: ${SLIDER.top}px; width: 328px; height: 40px; background: #eee${listensTo === "mouse" ? "" : "; touch-action: none"} }
+#knob { position: absolute; left: 0; width: ${SLIDER.knob}px; height: 40px; background: #333 }</style></head><body>
+<div id="track"><div id="knob"></div></div>
+<script>
+const names = { mouse: ["mousedown", "mousemove", "mouseup"], touch: ["touchstart", "touchmove", "touchend"], pointer: ["pointerdown", "pointermove", "pointerup"] }["${listensTo}"];
+const across = (event) => (event.touches?.[0] ?? event.changedTouches?.[0] ?? event).clientX;
+let from = null;
+let slid = 0;
+knob.addEventListener(names[0], (event) => { from = across(event); event.preventDefault(); }, { passive: false });
+document.addEventListener(names[1], (event) => {
+  if (from === null) return;
+  slid = Math.round(across(event) - from);
+  knob.style.left = slid + "px";
+});
+document.addEventListener(names[2], () => {
+  if (from === null) return;
+  from = null;
+  document.title = "let go at " + Math.round(slid / 10) * 10;
+  parent.postMessage(document.title, "*");
+});
+</script></body></html>`;
+
+const WIDE_FORM = `<!doctype html><html><head><title>form</title></head><body style="margin: 0; width: ${PAGE_MADE_FOR_A_COMPUTER}px; height: 2293px">
+<select style="position: absolute; left: 960px; top: 300px; width: 160px; height: 40px"><option>1 人</option><option>2 人</option></select>
+<input style="position: absolute; left: 960px; top: 400px; width: 160px; height: 40px; box-sizing: border-box"></body></html>`;
+
+const FRAME_TOP = 60;
+const framedSlider = (
+  listensTo: string,
+) => `<!doctype html><html><head><title>waiting</title></head><body style="margin: 0; width: ${PAGE_MADE_FOR_A_COMPUTER}px">
+<iframe src="http://check.elsewhere/slider-${listensTo}" style="border: 0; display: block; margin-top: ${FRAME_TOP}px; width: ${PAGE_MADE_FOR_A_COMPUTER}px; height: 720px"></iframe>
+<script>addEventListener("message", ({ data }) => { document.title = data; });</script></body></html>`;
 
 const browser = new LiveBrowser();
 const act = browser.act.bind(browser);
@@ -82,7 +120,10 @@ beforeAll(
       agents.set(path, String(request.headers["user-agent"]));
       visits.push({ path, method: String(request.method) });
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      response.end(request.url?.endsWith("/finger") ? FINGER_PAGE : LONG_PAGE);
+      const [, framed, slider] = /\/(framed-)?slider-(\w+)$/u.exec(path) ?? [];
+      if (path === "/wide-form") response.end(WIDE_FORM);
+      else if (slider) response.end(framed ? framedSlider(slider) : sliderPage(slider));
+      else response.end(path === "/finger" ? FINGER_PAGE : LONG_PAGE);
     }),
   CALL_MS,
 );
@@ -201,8 +242,89 @@ describe("[ADR-0392] the page on the owner's screen", () => {
       await saw("touched clicked:touch slid:touch scrolled", () =>
         swipe({ x: 0.5, y: 150 }, { x: 0.5, y: 110 }),
       );
+      await saw("touched clicked:touch slid:touch scrolled", () =>
+        swipe({ x: 0.5, y: 330 }, { x: 0.5, y: 250 }),
+      );
       expect(live.messages.filter(({ type }) => type === "ask")).toEqual([]);
       await live.close();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "finds what the owner taps on a page made for a computer, and shows the menu and the keyboard beside it",
+    async () => {
+      await act({ action: "open", url: "http://shape.invalid/wide-form", place: placeOf(PHONE) });
+      const live = browser.watch(PHONE_WATCH);
+      await live.next((message) => message.type === "ready");
+      live.send({ type: "control", mode: "takeover", asks: true });
+      await live.next((message) => message.type === "control");
+      const { width = 1, height = 1 } = await live.frame();
+      const tall = (height * PAGE_MADE_FOR_A_COMPUTER) / width;
+      const boxAt = (top: number) => ({
+        x: expect.closeTo(960 / PAGE_MADE_FOR_A_COMPUTER, 2),
+        y: expect.closeTo(top / tall, 2),
+        width: expect.closeTo(160 / PAGE_MADE_FOR_A_COMPUTER, 2),
+        height: expect.closeTo(40 / tall, 2),
+      });
+      live.send({ type: "tap", x: 1040 / PAGE_MADE_FOR_A_COMPUTER, y: 320 / tall });
+      const ask = await live.next((message) => message.type === "ask");
+      expect(ask).toMatchObject({ kind: "choose", box: boxAt(300) });
+      live.send({ type: "answer", id: ask.id, value: null });
+      await live.next((message) => message.type === "asked");
+      live.send({ type: "tap", x: 1040 / PAGE_MADE_FOR_A_COMPUTER, y: 420 / tall });
+      const focus = await live.next(
+        (message) => message.type === "focus" && message.editable === true,
+      );
+      expect(focus).toMatchObject({ box: boxAt(400) });
+      await live.close();
+    },
+    CALL_MS,
+  );
+
+  it.each(
+    ["mouse", "touch", "pointer"].flatMap((listensTo) =>
+      [
+        ["phone", "the page"],
+        ["computer", "the page"],
+        ["phone", "another site's frame"],
+        ["computer", "another site's frame"],
+        ...(listensTo === "touch" ? [] : [["Mac", "another site's frame"]]),
+      ].map(([version, inside]) => ({ listensTo, version, inside })),
+    ),
+  )(
+    "drags a small slider made for a computer that listens to the $listensTo, in the $version version, inside $inside",
+    async ({ listensTo, version, inside }) => {
+      const framed = inside !== "the page";
+      await act({
+        action: "open",
+        url: `http://shape.invalid/${framed ? "framed-" : ""}slider-${listensTo}`,
+        place: placeOf(version === "Mac" ? DESK : PHONE),
+      });
+      const live = browser.watch(PHONE_WATCH);
+      onTestFinished(() => live.close());
+      await live.next((message) => message.type === "ready");
+      live.send({ type: "control", mode: "takeover", asks: true });
+      await live.next((message) => message.type === "control");
+      const desk = version === "computer";
+      if (desk) live.send({ type: "shape", desk, screen: PHONE });
+      let shown = await live.frame();
+      while ((shown.width ?? 0) > 1_000 !== (version !== "phone")) shown = await live.frame();
+      const { width = 1, height = 1 } = shown;
+      const shrunk = width / PAGE_MADE_FOR_A_COMPUTER;
+      const at = (x: number) => (x * shrunk) / width;
+      const y = ((SLIDER.top + 20 + (framed ? FRAME_TOP : 0)) * shrunk) / height;
+      const start = SLIDER.left + SLIDER.knob / 2;
+      live.send({ type: "press", phase: "down", x: at(start), y });
+      for (let step = 1; step <= 10; step += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 16));
+        live.send({ type: "press", phase: "move", x: at(start + (SLIDER.by * step) / 10), y });
+      }
+      live.send({ type: "press", phase: "up", x: at(start + SLIDER.by), y });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      live.send({ type: "control", mode: "view" });
+      await live.next((message) => message.type === "control" && message.mode === "view");
+      expect(await browser.titleBecomes(`let go at ${SLIDER.by}`)).toBe(`let go at ${SLIDER.by}`);
     },
     CALL_MS,
   );

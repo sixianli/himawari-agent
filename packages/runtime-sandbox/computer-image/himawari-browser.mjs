@@ -6,7 +6,7 @@ import { connect, createServer } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
-import { handOn } from "./browser-hand.mjs";
+import { dragsOnlyByMouse, handOn, MOUSE_TAKES_OVER_AFTER } from "./browser-hand.mjs";
 import {
   describedIn,
   describeVaultTarget,
@@ -17,10 +17,13 @@ import {
   isPlainLink,
   offsetAround,
   onElement,
+  movedByNow,
   pickerOf,
   pressedAfterLifting,
   releasePickers,
+  scrolledBy,
   scrollsThePage,
+  seenPart,
   snapshotScript,
   textWindow,
 } from "./browser-page-scripts.mjs";
@@ -92,7 +95,7 @@ const LIVE_FILES_LIMIT = 100;
 const LIVE_ASK_PATTERN = /^[a-f0-9-]{36}$/;
 const LIVE_FOCUS_SCRIPT = `(() => {
   const element = document.activeElement;
-  const view = { width: innerWidth, height: innerHeight };
+  const view = (${seenPart})();
   const editable = !!element && (element.isContentEditable || (element.tagName === "INPUT" && !["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"].includes(element.type)) || element.tagName === "TEXTAREA");
   if (!editable) return { editable: false, view };
   const box = element.getBoundingClientRect();
@@ -1353,6 +1356,14 @@ class BrowserSession {
     return this.#shapes ? touched(this.#shapes.of(page)) : false;
   }
 
+  sharp(page, cdp, wanted) {
+    return this.#shapes.sharp(page, cdp, wanted);
+  }
+
+  shapeOf(page) {
+    return this.#shapes?.of(page) ?? DESKTOP;
+  }
+
   scaleOf(page) {
     return this.#shapes?.of(page).scale ?? 1;
   }
@@ -1448,9 +1459,7 @@ class BrowserSession {
     if (!target) return null;
     await target.scrollIntoViewIfNeeded({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => undefined);
     const box = await target.boundingBox({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => null);
-    const view = await page
-      .evaluate(() => ({ width: innerWidth, height: innerHeight }))
-      .catch(() => null);
+    const view = await page.evaluate(seenPart).catch(() => null);
     return box && view ? { box, view } : null;
   }
 
@@ -2418,7 +2427,7 @@ class LiveView {
   #page = null;
   #picture = null;
   #flight = new Flight();
-  #size = null;
+  #zoom = 1;
   #mode = "view";
   #pressed = null;
   #focusAsked = 0;
@@ -2473,8 +2482,6 @@ class LiveView {
   #offer(page, picture) {
     const { sight } = this.#session;
     const { document } = sight;
-    const { width, height } = picture;
-    this.#size = { width, height };
     const message = { type: "frame", mimeType: "image/jpeg", ...picture, url: page.url() };
     this.#kept = sight.picture ? null : { document, message };
     if (sight.picture) this.#send(message);
@@ -2760,6 +2767,7 @@ class LiveView {
       flight: this.#flight,
       document: () => this.#session.sight.document,
       offer: (taken) => this.#offer(page, taken),
+      sharp: (wanted) => this.#session.sharp(page, cdp, { format: "jpeg", ...wanted }),
     });
     this.#picture = picture;
     try {
@@ -2837,20 +2845,25 @@ class LiveView {
     if (message.type === "answer") return this.#answer(message);
     if (message.type === "file") return this.#takeFile(message);
     if (message.type === "shape") {
-      if (await this.#session.reshape(message.screen, message.desk)) await this.#attach(this.#page);
+      if (await this.#session.reshape(message.screen, message.desk))
+        await this.#attachOnceActive(this.#page);
       return;
     }
-    if (!cdp || !this.#size) return;
+    if (!cdp || !this.#picture) return;
     this.#picture?.touched();
+    if (message.type === "tap" || message.phase === "down") await this.#picture?.fingerDown();
+    if (!this.#pressed) await this.#measureZoom(cdp);
     const x = (message.x ?? 0) * this.#size.width;
     const y = (message.y ?? 0) * this.#size.height;
     if (message.type === "tap") {
       await this.#press(cdp, "down", x, y);
       await this.#press(cdp, "up", x, y);
+      this.#picture?.fingerUp();
       return;
     }
     if (message.type === "press") {
       await this.#press(cdp, message.phase, x, y);
+      if (message.phase === "up") this.#picture?.fingerUp();
       return;
     }
     if (message.type === "scroll") {
@@ -2858,8 +2871,8 @@ class LiveView {
         type: "mouseWheel",
         x,
         y,
-        deltaX: message.dx * this.#size.width,
-        deltaY: message.dy * this.#size.height,
+        deltaX: message.dx * this.#session.shapeOf(this.#page).width,
+        deltaY: message.dy * this.#session.shapeOf(this.#page).height,
       });
       return;
     }
@@ -2871,6 +2884,17 @@ class LiveView {
     this.#reportFocus(cdp);
   }
 
+  get #size() {
+    const { width, height } = this.#session.shapeOf(this.#page);
+    return { x: 0, y: 0, width: width / this.#zoom, height: height / this.#zoom };
+  }
+
+  async #measureZoom(cdp) {
+    const measuring = cdp.send("Page.getLayoutMetrics").catch(() => null);
+    const metrics = await this.#session.unlessLeaving(measuring, this.#control.limitMs);
+    if (metrics) this.#zoom = metrics.cssVisualViewport.scale || 1;
+  }
+
   async #press(cdp, phase, x, y) {
     if (phase === "down") {
       if (this.#pressed) await this.#press(cdp, "up", this.#pressed.x, this.#pressed.y);
@@ -2878,17 +2902,19 @@ class LiveView {
       await hand.hover(x, y);
       this.#pointed = { x, y };
       const held = this.#answers ? await this.#held(x, y) : null;
-      this.#pressed = { hand, x, y, held };
+      this.#pressed = { hand, x, y, held, from: { x, y } };
       await hand.down(x, y);
       return;
     }
     if (!this.#pressed) return;
-    const { hand, held, moved } = this.#pressed;
     if (phase === "move") {
-      this.#pressed = { hand, x, y, held, moved: true };
+      const hand = await this.#handMovingTo(cdp, x, y);
+      if (!this.#pressed) return;
+      this.#pressed = { ...this.#pressed, hand, x, y, moved: true };
       await hand.move(x, y);
       return;
     }
+    const { hand, held, moved } = this.#pressed;
     this.#pressed = null;
     if (moved && held && (await this.#slides(held))) await hand.stopMoving(x, y);
     await hand.up(x, y);
@@ -2899,6 +2925,32 @@ class LiveView {
         )
       : null;
     if (!(await picking)) this.#reportFocus(cdp);
+  }
+
+  async #handMovingTo(cdp, x, y) {
+    const { hand, held, from, settled } = this.#pressed;
+    const far = Math.hypot(x - from.x, y - from.y) * this.#zoom;
+    if (settled || !held || far < MOUSE_TAKES_OVER_AFTER) return hand;
+    const byMouse =
+      this.#session.touches(this.#page) &&
+      (await this.#session.unlessLeaving(held.byMouse, this.#control.limitMs)) === true &&
+      (await this.#staysPut(held));
+    if (!this.#pressed) return hand;
+    this.#pressed.settled = true;
+    if (!byMouse) return hand;
+    await hand.letGo(x, y);
+    const mouse = handOn(cdp, false);
+    await mouse.down(from.x, from.y);
+    return mouse;
+  }
+
+  async #staysPut({ hold, scrolled }) {
+    const looking = Promise.all([
+      hold.evaluate(movedByNow),
+      this.#page.mainFrame().evaluate(scrolledBy),
+    ]).catch(() => null);
+    const [moved, now] = (await this.#session.unlessLeaving(looking, this.#control.limitMs)) ?? [];
+    return moved === false && now.x === scrolled.x && now.y === scrolled.y;
   }
 
   async #slides({ hold }) {
@@ -2916,7 +2968,9 @@ class LiveView {
 
   async #holdPicker(x, y) {
     let frame = this.#page.mainFrame();
-    const offset = { x: 0, y: 0 };
+    const seen = await frame.evaluate(seenPart);
+    const scrolled = await frame.evaluate(scrolledBy);
+    const offset = { x: -seen.x, y: -seen.y };
     for (;;) {
       const point = { x: x - offset.x, y: y - offset.y };
       const element = (await frame.evaluateHandle(elementAt, point)).asElement();
@@ -2929,7 +2983,34 @@ class LiveView {
         continue;
       }
       const picker = element && (await element.evaluate(pickerOf)) ? element : null;
-      return { picker, offset, hold: await frame.evaluateHandle(holdPickers, picker) };
+      const byMouse = this.#dragsByMouse(frame, point, { x: x + seen.x, y: y + seen.y }).catch(
+        () => false,
+      );
+      return {
+        picker,
+        offset,
+        byMouse,
+        scrolled,
+        hold: await frame.evaluateHandle(holdPickers, picker),
+      };
+    }
+  }
+
+  async #dragsByMouse(frame, inFrame, onPage) {
+    const context = this.#page.context();
+    const own =
+      frame === this.#page.mainFrame()
+        ? null
+        : await context.newCDPSession(frame).catch(() => null);
+    const at = own ? inFrame : onPage;
+    try {
+      const scrolled = await (own ? frame : this.#page.mainFrame()).evaluate(scrolledBy);
+      return await dragsOnlyByMouse(own ?? this.#cdp, {
+        x: Math.round(at.x + scrolled.x),
+        y: Math.round(at.y + scrolled.y),
+      });
+    } finally {
+      own?.detach().catch(() => undefined);
     }
   }
 
@@ -2950,6 +3031,7 @@ class LiveView {
   }
 
   #letGo() {
+    this.#picture?.fingerUp();
     const pressed = this.#pressed;
     if (!pressed) return;
     this.#pressed = null;
@@ -2965,8 +3047,8 @@ class LiveView {
 
   #share(box, size) {
     return {
-      x: box.x / size.width,
-      y: box.y / size.height,
+      x: (box.x - size.x) / size.width,
+      y: (box.y - size.y) / size.height,
       width: box.width / size.width,
       height: box.height / size.height,
     };

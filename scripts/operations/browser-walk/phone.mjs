@@ -99,6 +99,10 @@ export function phoneOf({ origin, port, WebSocket }) {
       deviceId = finished.device.id;
     },
 
+    async saysWhatItIs({ screen, timeZone }) {
+      await post("time-zone", { screen, timeZone, usedAt: new Date().toISOString() });
+    },
+
     async mainThread() {
       const { payload } = await post("gateway", {
         gateway: "thread-v3",

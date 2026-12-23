@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { MOVING_SCALE, takePicture } from "./browser-picture.mjs";
+import { MOVING_SCALE, takePicture, takeWhatIsShown } from "./browser-picture.mjs";
 
 const run = promisify(execFile);
 const PHONE_SYSTEM = "Linux; Android 10; K";
@@ -81,22 +81,14 @@ export class Shapes {
 
   async wear(page, shape) {
     if (sameShape(this.of(page), shape)) return false;
-    const own = this.#sessions.get(page) ?? (await this.#context.newCDPSession(page));
-    this.#sessions.set(page, own);
     this.#worn.set(page, shape);
-    const { width, height, scale, mobile } = shape;
+    const { mobile } = shape;
+    const own = await this.#session(page);
     const userAgent = mobile
       ? this.#agents.phone
       : (await own.send("Browser.getVersion")).userAgent;
     await own.send("Emulation.setTouchEmulationEnabled", { enabled: touched(shape) });
-    await own.send("Emulation.setDeviceMetricsOverride", {
-      width,
-      height,
-      deviceScaleFactor: scale,
-      mobile,
-      screenWidth: width,
-      screenHeight: height,
-    });
+    await this.#measure(own, shape);
     await own.send("Emulation.setUserAgentOverride", {
       userAgent,
       userAgentMetadata: {
@@ -110,6 +102,35 @@ export class Shapes {
     return true;
   }
 
+  #session(page) {
+    const session = this.#sessions.get(page) ?? this.#context.newCDPSession(page);
+    this.#sessions.set(page, session);
+    session.catch(() => this.#sessions.delete(page));
+    return session;
+  }
+
+  #measure(session, { width, height, scale, mobile }) {
+    return session.send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height,
+      deviceScaleFactor: scale,
+      mobile,
+      screenWidth: width,
+      screenHeight: height,
+    });
+  }
+
+  async sharp(page, cdp, wanted) {
+    const shape = this.of(page);
+    if (!shape.mobile) return takePicture(cdp, wanted);
+    const own = await this.#session(page);
+    if (!this.#worn.has(page)) {
+      this.#worn.set(page, shape);
+      await this.#measure(own, shape);
+    }
+    return takeWhatIsShown(own, wanted);
+  }
+
   async followOpener(page) {
     const opener = await page.opener().catch(() => null);
     if (opener && (await this.wear(page, this.of(opener))))
@@ -117,12 +138,14 @@ export class Shapes {
   }
 
   async picture(page, { format, quality, timeout }) {
-    const { width, scale } = this.of(page);
+    const { width, scale, mobile } = this.of(page);
     const cdp = await this.#context.newCDPSession(page);
     let timer;
     try {
       return await Promise.race([
-        takePicture(cdp, { format, quality, width: width * Math.min(scale, MOVING_SCALE) }),
+        mobile
+          ? takeWhatIsShown(cdp, { format, quality })
+          : takePicture(cdp, { format, quality, width: width * Math.min(scale, MOVING_SCALE) }),
         new Promise((_, reject) => {
           timer = setTimeout(() => reject(new Error("BROWSER_PICTURE_TIMEOUT")), timeout);
         }),
