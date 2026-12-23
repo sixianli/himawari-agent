@@ -4,6 +4,7 @@ import {
   type DraftChangeResult,
   type DraftNewsRequest,
   type DraftRequest,
+  type EgressReviewRequest,
   type EncodedExecResult,
   type ExecRequest,
   type LiveRequest,
@@ -13,6 +14,8 @@ import {
   readLine,
   type SeedRequest,
 } from "./client.ts";
+import type { EgressReviewChannel } from "./egress-review.ts";
+import { eachLine } from "./line-stream.ts";
 import type { ProjectLine } from "./project-line.ts";
 import {
   USER_COMPUTER_REQUEST_BYTES,
@@ -125,11 +128,39 @@ async function watch(
   }
 }
 
+export interface EgressReviews {
+  reviewEgress(ownerId: string, channel: EgressReviewChannel): (message: unknown) => void;
+}
+
+function isReviewRequest(request: unknown): request is EgressReviewRequest {
+  return (request as { readonly method?: unknown } | null)?.method === "review-egress";
+}
+
+function attachReviewer(
+  computers: Partial<EgressReviews>,
+  { params }: EgressReviewRequest,
+  socket: Socket,
+): void {
+  if (!computers.reviewEgress || typeof params?.ownerId !== "string") {
+    socket.destroy();
+    return;
+  }
+  const closed = new AbortController();
+  socket.once("close", () => closed.abort());
+  const answer = computers.reviewEgress(params.ownerId, {
+    write: (line) => {
+      if (!socket.destroyed) socket.write(line);
+    },
+    closed: closed.signal,
+  });
+  eachLine(socket, (line) => answer(JSON.parse(line)));
+}
+
 export function serveUserComputers(
   computers: UserComputers &
     UserComputerWorkspaces &
     UserComputerDrafts &
-    Partial<UserComputerLiveViews & UserComputerProjects>,
+    Partial<UserComputerLiveViews & UserComputerProjects & EgressReviews>,
   socketPath: string,
 ): Promise<Server> {
   const server = createServer((socket) => {
@@ -140,6 +171,10 @@ export function serveUserComputers(
       let reply: Reply;
       try {
         const request: unknown = JSON.parse(await readLine(socket, USER_COMPUTER_REQUEST_BYTES));
+        if (isReviewRequest(request)) {
+          attachReviewer(computers, request, socket);
+          return;
+        }
         if (
           request &&
           typeof request === "object" &&

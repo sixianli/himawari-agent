@@ -39,6 +39,11 @@
     "changedIn": "提示词改版 PR④",
     "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
+  "authorization.submission-question": {
+    "sha256": "7bb3fcb7be3bcee9a34a2d45036268a970a3a442f03473d7c823e69e4a73d6e5",
+    "changedIn": "ADR 0376 决定 6",
+    "reason": "能上网的电脑里的程序要提交内容时，先看会不会在对方那里留下东西；查询和拉取直接过，其余拦下交回主对话问用户"
+  },
   "background.done.command": {
     "sha256": "6b2b940c870807839122907dea98ccb0c6fe05f65ade487ff2c620de3e86cb82",
     "changedIn": "ADR 0161",

@@ -1,11 +1,6 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { lookup } from "node:dns/promises";
-import {
-  createServer,
-  request as httpRequest,
-  type IncomingMessage,
-  type ServerResponse,
-} from "node:http";
+import { createServer, request as httpRequest, type IncomingMessage } from "node:http";
 import { connect, type Socket } from "node:net";
 import { isPublicEgressAddress } from "./public-egress-address.ts";
 
@@ -34,11 +29,6 @@ function endToEnd(headers: IncomingMessage["headers"]) {
   return Object.fromEntries(Object.entries(headers).filter(([name]) => !excluded.has(name)));
 }
 
-export interface EgressRelay {
-  readonly host: string;
-  handle(request: IncomingMessage, response: ServerResponse): void;
-}
-
 export async function openNetworkEgress(
   allowedDomains: readonly string[] | ((target: string) => boolean),
   assertCurrent: () => Promise<void>,
@@ -47,7 +37,6 @@ export async function openNetworkEgress(
     port: 0,
     token: randomBytes(32).toString("hex"),
   },
-  relay: EgressRelay | null = null,
 ) {
   if (typeof assertCurrent !== "function") throw new Error("EGRESS_AUTHORITY_REQUIRED");
   if (!/^[a-f0-9]{64}$/.test(listen.token)) throw new Error("EGRESS_TOKEN_INVALID");
@@ -104,14 +93,6 @@ export async function openNetworkEgress(
     if (stopped || client.destroyed) throw new Error("stopped");
     return selected;
   }
-  const relayServer = relay
-    ? createServer({ maxHeaderSize: 16384, requestTimeout: 0 }, (req, res) =>
-        relay.handle(req, res),
-      )
-    : null;
-  relayServer?.on("clientError", (_error, socket) => socket.destroy());
-  relayServer?.on("upgrade", (_req, socket) => socket.destroy());
-  const relays = (host: string, port: number) => relay?.host === host && port === 80;
   const server = createServer(
     { maxHeaderSize: 16384, requestTimeout: 10000, headersTimeout: 10000 },
     (req, res) => {
@@ -119,16 +100,6 @@ export async function openNetworkEgress(
       if (!authenticated(req)) {
         res.writeHead(407, { "Proxy-Authenticate": PROXY_CHALLENGE });
         res.end();
-        return;
-      }
-      const direct = URL.parse(req.url ?? "");
-      if (
-        relay &&
-        direct?.protocol === "http:" &&
-        relays(direct.hostname, Number(direct.port || 80))
-      ) {
-        req.url = `${direct.pathname}${direct.search}`;
-        relay.handle(req, res);
         return;
       }
       const timer = setTimeout(() => req.socket.destroy(), 10000);
@@ -191,13 +162,6 @@ export async function openNetworkEgress(
       const host = match[1];
       if (!host) throw new Error("denied");
       const port = Number(match[2]);
-      if (relayServer && relays(host, port)) {
-        clearTimeout(timer);
-        client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-        if (head.length) client.unshift(head);
-        relayServer.emit("connection", client);
-        return;
-      }
       const address = await resolve(host, port, client);
       const upstream = track(
         connect({ host: address.address, port, family: address.family, allowHalfOpen: true }),

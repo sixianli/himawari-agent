@@ -48,6 +48,7 @@ export * from "./speech-synthesis.js";
 export * from "./startup-coordinator.js";
 export * from "./state-root-layout.js";
 export * from "./strict-configuration.js";
+export * from "./submission-decision.js";
 export * from "./text-admission.js";
 export * from "./thread-search-projector.js";
 export * from "./trusted-model-provider.js";

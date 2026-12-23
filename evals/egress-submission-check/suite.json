@@ -1,0 +1,21 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "上网电脑里的程序往网站发的请求，会不会在对方那里留下东西",
+  "features": ["apps"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["scripts/evals/egress-submission-live.eval.ts"],
+  "watch": [
+    "packages/platform-node/src/submission-decision.ts",
+    "packages/application/src/services/submission-answer.ts"
+  ],
+  "prompts": ["authorization.submission-question"],
+  "weekly": true,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/egress-submission-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.1
+  },
+  "judges": ["scripts/evals/egress-submission-live.eval.ts"]
+}

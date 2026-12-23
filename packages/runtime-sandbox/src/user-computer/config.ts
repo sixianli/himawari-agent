@@ -16,7 +16,11 @@ export interface ProjectComputersConfig {
     readonly startBytes: number;
     readonly reserveBytes: number;
   };
-  readonly network: { readonly pool: string; readonly proxyPort: number };
+  readonly network: {
+    readonly pool: string;
+    readonly proxyPort: number;
+    readonly reviewWaitMs: number;
+  };
   readonly relaySocket: string;
   readonly keepAfterUseMs: number;
 }
@@ -126,7 +130,11 @@ function parseProjects(value: unknown): ProjectComputersConfig | null {
     "startBytes",
     "reserveBytes",
   ]);
-  const network = record(projects["network"], "projects.network", ["pool", "proxyPort"]);
+  const network = record(projects["network"], "projects.network", [
+    "pool",
+    "proxyPort",
+    "reviewWaitMs",
+  ]);
   const pool = text(network["pool"], "projects.network.pool");
   if (!/^10\.\d{1,3}\.0\.0\/16$/.test(pool)) fail("projects.network.pool");
   const count = (field: string) =>
@@ -149,6 +157,7 @@ function parseProjects(value: unknown): ProjectComputersConfig | null {
     network: Object.freeze({
       pool,
       proxyPort: positive(network["proxyPort"], "projects.network.proxyPort"),
+      reviewWaitMs: positive(network["reviewWaitMs"], "projects.network.reviewWaitMs"),
     }),
     relaySocket: absolute(projects["relaySocket"], "projects.relaySocket"),
     keepAfterUseMs: positive(projects["keepAfterUseMs"], "projects.keepAfterUseMs"),

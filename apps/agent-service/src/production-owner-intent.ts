@@ -186,7 +186,7 @@ function ownerWordsDependencies(
   };
 }
 
-function configuredDecision(
+export function configuredDecision(
   options: Pick<
     ProductionOwnerIntentOptions,
     "configuration" | "secretSource" | "fetch" | "baseUrl"

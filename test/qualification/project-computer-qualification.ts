@@ -10,6 +10,7 @@ import { ModelEgress } from "@himawari-agent/application";
 import {
   computerNames,
   computerOwnerKey,
+  type EgressSubmission,
   type ProjectLine,
   parseUserComputerConfig,
   projectLineKey,
@@ -154,6 +155,8 @@ projectDescribe("项目电脑（真实 Docker）", () => {
   let freeDisk = Number.MAX_SAFE_INTEGER;
   let manager: UserComputerManager;
   let client: UserComputerClient;
+  const submissions: EgressSubmission[] = [];
+  const reviewing = new AbortController();
   let stopServing = async () => {};
   let upstream: Server;
   let relay: Awaited<ReturnType<typeof serveProjectModelRelay>> | undefined;
@@ -191,7 +194,7 @@ projectDescribe("项目电脑（真实 Docker）", () => {
           sharedMemoryBytes: 256 * MIB,
         },
         disk: { sizeBytes: 2048 * MIB, startBytes: 256 * MIB, reserveBytes: 1024 * MIB },
-        network: { pool: "10.232.0.0/16", proxyPort: 3128 },
+        network: { pool: "10.232.0.0/16", proxyPort: 3128, reviewWaitMs: 5_000 },
         relaySocket: path.join(root, "models.sock"),
         keepAfterUseMs: KEEP_AFTER_USE_MS,
       },
@@ -311,9 +314,20 @@ projectDescribe("项目电脑（真实 Docker）", () => {
     );
     hostService = createServer((_request, response) => response.end("HOST-ONLY-SECRET"));
     await start();
+    client.reviewEgress(
+      ownerId,
+      async (submission) => {
+        submissions.push(submission);
+        return new URL(submission.url).pathname.endsWith("/git-upload-pack")
+          ? { action: "allow" }
+          : { action: "deny", reason: "LEAVES_SOMETHING_BEHIND" };
+      },
+      reviewing.signal,
+    );
   }, 600_000);
 
   afterAll(async () => {
+    reviewing.abort();
     await manager?.deleteComputer(ownerId).catch(() => undefined);
     await stopServing();
     await relay?.close();
@@ -340,6 +354,69 @@ projectDescribe("项目电脑（真实 Docker）", () => {
     expect(result.stdout).toContain("README");
     expect(result.stdout).toMatch(/\/figlet$/m);
   }, 900_000);
+
+  it("[ADR-0376] 正向：出口看得见 https 以后，各种装包、下载工具和浏览器照样能用，提交类只有拉代码", async () => {
+    submissions.length = 0;
+    const steps = {
+      curl: "curl -fsS https://pypi.org/simple/six/ | grep -c six",
+      wget: "wget -qO- https://pypi.org/simple/six/ | grep -c six",
+      python:
+        "python3 -c 'import urllib.request; print(urllib.request.urlopen(\"https://pypi.org/simple/six/\").status)'",
+      node: "node -e 'fetch(\"https://registry.npmjs.org/is-odd\").then((answer) => { if (!answer.ok) process.exit(1); })'",
+      npm: 'mkdir -p "$HOME/tools" && cd "$HOME/tools" && npm init -y && npm install --no-audit --no-fund is-even@1.0.0',
+      uv: 'pip install -q uv==0.9.18 && uv venv -q "$HOME/uv" && VIRTUAL_ENV="$HOME/uv" uv pip install -q requests==2.32.5 && "$HOME/uv/bin/python" -c \'import requests; requests.get("https://pypi.org/simple/six/").raise_for_status()\'',
+      go: `a="$(dpkg --print-architecture)"
+        cd "$HOME" && curl -fsSL "https://go.dev/dl/go1.25.5.linux-$a.tar.gz" | tar -xz && export GOROOT="$HOME/go"
+        mkdir -p go-try && cd go-try && printf 'module try\\ngo 1.25\\n' > go.mod && printf 'package main\\nimport "rsc.io/quote"\\nfunc main() { println(quote.Hello()) }\\n' > main.go
+        "$GOROOT/bin/go" get rsc.io/quote@v1.5.2 && "$GOROOT/bin/go" run .`,
+      cargo: `command -v cargo || { apt-get update -qq && apt-get install -y -qq --no-install-recommends cargo; } >/dev/null
+        cd "$HOME" && cargo new --quiet cargo-try && cd cargo-try && cargo add --quiet itoa@1.0.15 && cargo build --quiet`,
+      git: 'git clone -q --depth 1 https://github.com/octocat/Hello-World.git "$HOME/again" && ls "$HOME/again"',
+      chromium: `mkdir -p "$HOME/browse" && cd "$HOME/browse" && npm init -y && npm install --no-audit --no-fund playwright-core@1.62.1
+        node -e '
+          const { username, password, host } = new URL(process.env.HTTPS_PROXY);
+          (async () => {
+            for (const executablePath of process.argv.slice(1)) {
+              const browser = await require("playwright-core").chromium.launch({
+                executablePath,
+                args: ["--no-sandbox", "--disable-gpu"],
+                proxy: { server: "http://" + host, username, password },
+              });
+              const page = await browser.newPage();
+              const answer = await page.goto("https://pypi.org/simple/six/");
+              if (!answer.ok()) process.exit(1);
+              await browser.close();
+            }
+          })();' "$HIMAWARI_BROWSER_EXECUTABLE" "$(find /ms-playwright -type f -name chrome-headless-shell -o -type f -name headless_shell | head -1)"`,
+    };
+    const wanted = process.env["HIMAWARI_PROJECT_COMPUTER_TOOLS"]?.split(",") ?? Object.keys(steps);
+    const failed: string[] = [];
+    for (const [name, script] of Object.entries(steps)) {
+      if (!wanted.includes(name)) continue;
+      const result = await shell(first, `set -e\n${script}`, 600);
+      if (result.exitCode !== 0) failed.push(`${name}: ${result.stdout}${result.stderr}`);
+    }
+    expect(failed).toEqual([]);
+    expect(
+      submissions
+        .map(({ url }) => url)
+        .filter((url) => !new URL(url).pathname.endsWith("/git-upload-pack")),
+    ).toEqual([]);
+  }, 1_200_000);
+
+  it("[ADR-0376] 反向：会在对方那里留下东西的请求送不出去，里面的程序收到原因；Himawari 没答也不放行", async () => {
+    submissions.length = 0;
+    const post = "curl -sS -w '\\n%{http_code}' -d 'name=himawari' https://pypi.org/simple/six/";
+    const refused = await shell(first, post);
+    expect(refused.stdout).toMatch(/由主对话问用户[\s\S]*\n403$/u);
+    expect(submissions).toMatchObject([
+      { line: first, method: "POST", url: "https://pypi.org/simple/six/", body: "name=himawari" },
+    ]);
+    const stranger: ProjectLine = { ownerId: `${ownerId}-silent`, project: "shop", line: "one" };
+    const silent = await shell(stranger, post);
+    expect(silent.stdout).toMatch(/没能判断[\s\S]*\n403$/u);
+    await manager.deleteComputer(stranger.ownerId);
+  }, 300_000);
 
   it("正向：官方 Pi 用替身钥匙发模型请求，真钥匙在出口外面才换上，用量记下来；反向：电脑里翻不出真钥匙", async () => {
     const { runtime } = remotePiBench(pi(first), "hello");
