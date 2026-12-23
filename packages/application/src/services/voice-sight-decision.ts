@@ -10,7 +10,7 @@ export const VOICE_SIGHT_CHOICES = Object.freeze([
   "one_look",
   "needs_thought",
   "needs_work",
-  "not_about_picture",
+  "just_talk",
 ] as const);
 export type VoiceSightChoice = (typeof VOICE_SIGHT_CHOICES)[number];
 
@@ -18,7 +18,7 @@ const KIND: Readonly<Record<VoiceSightChoice, VoiceSightKind>> = Object.freeze({
   one_look: "glance",
   needs_thought: "think",
   needs_work: "act",
-  not_about_picture: "elsewhere",
+  just_talk: "elsewhere",
 });
 
 export function voiceSightKind(

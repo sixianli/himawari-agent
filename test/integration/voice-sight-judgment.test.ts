@@ -46,7 +46,7 @@ describe("[ADR-0401-D5] who should look at the picture for a sentence", () => {
     ["one_look", "glance"],
     ["needs_thought", "think"],
     ["needs_work", "act"],
-    ["not_about_picture", "elsewhere"],
+    ["just_talk", "elsewhere"],
   ])("reads a sure %s as %s", async (choice, kind) => {
     const judgment = await judged({ choice, confidence: 90 });
     expect(await judgment.kindOf(QUESTION, forever())).toBe(kind);

@@ -4,13 +4,16 @@ const KIND_OF = {
   one_look: "glance",
   needs_thought: "think",
   needs_work: "act",
-  not_about_picture: "elsewhere",
+  just_talk: "elsewhere",
 };
 
-export function faultOf({ expect, careful }, kind) {
+export function faultOf({ expect, careful, withoutPicture }, kind) {
   if (kind === null) return "unanswered";
   if (kind === KIND_OF[expect]) return null;
-  if (expect === "needs_work") return kind === "elsewhere" ? "blind" : "lostWork";
+  if (expect === "needs_work") {
+    if (kind !== "elsewhere") return "lostWork";
+    return withoutPicture ? "misplaced" : "blind";
+  }
   if (kind === "elsewhere") return "blind";
   if (careful && kind === "glance") return "careless";
   return "misplaced";

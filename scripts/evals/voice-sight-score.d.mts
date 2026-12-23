@@ -4,6 +4,7 @@ export interface VoiceSightCase {
   readonly id: string;
   readonly expect: VoiceSightChoice;
   readonly careful?: boolean;
+  readonly withoutPicture?: boolean;
 }
 export type VoiceSightFault = "lostWork" | "blind" | "careless" | "misplaced" | "unanswered";
 export const VOICE_SIGHT_PASS_SHARE: number;

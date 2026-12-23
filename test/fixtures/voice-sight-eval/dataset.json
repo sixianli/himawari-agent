@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "purpose": "通话里开着画面时，用户每说完一句，判断这句该由看图模型、主模型还是主对话来答，或者和画面无关（ADR 0401 决定 5、6）",
+  "purpose": "通话里开着画面时，用户每说完一句，判断这句该由看图模型答、主模型看图答，还是交给主对话去查去办，或者只是闲聊（ADR 0401 决定 5、6）。withoutPicture 是要查要办、但用不着画面的：直接回主对话不会丢事，只算没分到最合适的地方",
   "cases": [
     {
       "id": "look-01",
@@ -405,50 +405,53 @@
       "said": "嗯嗯好的",
       "alsoHeard": [],
       "before": [],
-      "expect": "not_about_picture"
+      "expect": "just_talk"
     },
     {
       "id": "away-02",
       "said": "谢谢你啊",
       "alsoHeard": ["些些你啊"],
       "before": [],
-      "expect": "not_about_picture"
+      "expect": "just_talk"
     },
     {
       "id": "away-03",
       "said": "这个周末天气怎么样",
       "alsoHeard": [],
       "before": [],
-      "expect": "not_about_picture",
-      "note": "有“这个”，但说的不是画面"
+      "expect": "needs_work",
+      "note": "有“这个”，但说的不是画面",
+      "withoutPicture": true
     },
     {
       "id": "away-04",
       "said": "我明天几点开会来着",
       "alsoHeard": [],
       "before": [],
-      "expect": "not_about_picture"
+      "expect": "needs_work",
+      "withoutPicture": true
     },
     {
       "id": "away-05",
       "said": "这个月我花了多少钱",
       "alsoHeard": [],
       "before": [],
-      "expect": "not_about_picture"
+      "expect": "needs_work",
+      "withoutPicture": true
     },
     {
       "id": "away-06",
       "said": "等一下我接个快递",
       "alsoHeard": [],
       "before": [],
-      "expect": "not_about_picture"
+      "expect": "just_talk"
     },
     {
       "id": "away-07",
       "said": "你说话小声一点",
       "alsoHeard": [],
       "before": [],
-      "expect": "not_about_picture"
+      "expect": "just_talk"
     },
     {
       "id": "away-08",
@@ -464,21 +467,22 @@
           "reply": "写着每日一次。"
         }
       ],
-      "expect": "not_about_picture"
+      "expect": "needs_work",
+      "withoutPicture": true
     },
     {
       "id": "away-09",
       "said": "给我讲个笑话",
       "alsoHeard": [],
       "before": [],
-      "expect": "not_about_picture"
+      "expect": "just_talk"
     },
     {
       "id": "away-10",
       "said": "别看了",
       "alsoHeard": [],
       "before": [],
-      "expect": "not_about_picture",
+      "expect": "just_talk",
       "note": "让它停下，不是问画面"
     },
     {
@@ -486,28 +490,30 @@
       "said": "さっきのメール、返事来た？",
       "alsoHeard": [],
       "before": [],
-      "expect": "not_about_picture"
+      "expect": "needs_work",
+      "withoutPicture": true
     },
     {
       "id": "away-12",
       "said": "Hold on, someone's calling me",
       "alsoHeard": [],
       "before": [],
-      "expect": "not_about_picture"
+      "expect": "just_talk"
     },
     {
       "id": "away-13",
       "said": "把下午的闹钟取消掉",
       "alsoHeard": [],
       "before": [],
-      "expect": "not_about_picture"
+      "expect": "needs_work",
+      "withoutPicture": true
     },
     {
       "id": "away-14",
       "said": "你觉得我该不该换工作",
       "alsoHeard": [],
       "before": [],
-      "expect": "not_about_picture"
+      "expect": "just_talk"
     },
     {
       "id": "trap-01",
@@ -685,42 +691,47 @@
     },
     {
       "id": "away-15",
-      "expect": "not_about_picture",
+      "expect": "needs_work",
       "said": "明天东京会不会下雨",
       "alsoHeard": [],
-      "before": []
+      "before": [],
+      "withoutPicture": true
     },
     {
       "id": "away-16",
-      "expect": "not_about_picture",
+      "expect": "needs_work",
       "said": "我妈昨天给我发了什么",
       "alsoHeard": [],
-      "before": []
+      "before": [],
+      "withoutPicture": true
     },
     {
       "id": "away-17",
-      "expect": "not_about_picture",
+      "expect": "needs_work",
       "said": "把明早七点的提醒改成八点",
       "alsoHeard": [],
-      "before": []
+      "before": [],
+      "withoutPicture": true
     },
     {
       "id": "away-18",
-      "expect": "not_about_picture",
+      "expect": "needs_work",
       "said": "上个月水电费交了没有",
       "alsoHeard": [],
-      "before": []
+      "before": [],
+      "withoutPicture": true
     },
     {
       "id": "away-19",
-      "expect": "not_about_picture",
+      "expect": "needs_work",
       "said": "对了，帮我给老板回一句我晚点到",
       "alsoHeard": [],
-      "before": []
+      "before": [],
+      "withoutPicture": true
     },
     {
       "id": "away-20",
-      "expect": "not_about_picture",
+      "expect": "just_talk",
       "said": "稍等我换只手拿",
       "alsoHeard": [],
       "before": []
@@ -758,14 +769,63 @@
       "said": "Remind me to call mom tonight",
       "alsoHeard": [],
       "before": [],
-      "expect": "not_about_picture"
+      "expect": "needs_work",
+      "withoutPicture": true
     },
     {
       "id": "away-22",
       "said": "明日の予定、教えて",
       "alsoHeard": [],
       "before": [],
-      "expect": "not_about_picture"
+      "expect": "needs_work",
+      "withoutPicture": true
+    },
+    {
+      "id": "away-23",
+      "said": "哈哈你真逗",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "just_talk"
+    },
+    {
+      "id": "away-24",
+      "said": "嗯，我知道了",
+      "alsoHeard": [],
+      "before": [
+        {
+          "owner": "这个标签写的什么",
+          "reply": "写着手洗，不能烘干。"
+        }
+      ],
+      "expect": "just_talk"
+    },
+    {
+      "id": "away-25",
+      "said": "今天累死我了",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "just_talk"
+    },
+    {
+      "id": "away-26",
+      "said": "ちょっと待ってね",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "just_talk"
+    },
+    {
+      "id": "away-27",
+      "said": "你刚才声音断了一下",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "just_talk"
+    },
+    {
+      "id": "away-28",
+      "said": "先不聊了，拜拜",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "just_talk"
     }
   ]
 }

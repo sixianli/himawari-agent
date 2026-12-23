@@ -7,7 +7,7 @@ const RIGHT = {
   one_look: "glance",
   needs_thought: "think",
   needs_work: "act",
-  not_about_picture: "elsewhere",
+  just_talk: "elsewhere",
 };
 const answered = (change = () => undefined) =>
   cases.map((item) => ({ case: item, kind: change(item) ?? RIGHT[item.expect] }));
@@ -21,6 +21,18 @@ describe("[ADR-0401-D5] scoring who should look at the picture", () => {
     ["work that is only answered, not done", { expect: "needs_work" }, "glance", "lostWork"],
     ["work that is only thought about", { expect: "needs_work" }, "think", "lostWork"],
     ["work done without looking", { expect: "needs_work" }, "elsewhere", "blind"],
+    [
+      "work that needs no picture and still reaches the main conversation",
+      { expect: "needs_work", withoutPicture: true },
+      "elsewhere",
+      "misplaced",
+    ],
+    [
+      "work that needs no picture and is only answered",
+      { expect: "needs_work", withoutPicture: true },
+      "glance",
+      "lostWork",
+    ],
     ["a picture nobody looks at", { expect: "one_look" }, "elsewhere", "blind"],
     [
       "danger left to the quick eye",

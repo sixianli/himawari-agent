@@ -1,6 +1,6 @@
 {
   "schema": "himawari-eval-suite.v1",
-  "title": "通话里开着画面：这句话该看一眼、想一想、去办，还是和画面无关（ADR 0401）",
+  "title": "通话里开着画面：这句话该看一眼、想一想、去查去办，还是只是闲聊（ADR 0401）",
   "features": ["conversation"],
   "set": "capability",
   "cost": "model",
