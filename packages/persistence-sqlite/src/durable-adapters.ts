@@ -276,6 +276,8 @@ export class SqliteDurableAdapters {
           "runDispatch.listSetAside",
           { ...scope, input },
         ),
+      noteWaitingFor: (input) =>
+        this.context.write<void>("runDispatch.noteWaitingFor", { ...scope, input }),
       listReconciliationRequired: (input) =>
         this.context.read<readonly RunReconciliationCandidate[]>(
           "runDispatch.listReconciliationRequired",
@@ -1153,6 +1155,7 @@ export class SqliteDurableAdapters {
       list: (input) => this.context.read("subthread.list", input),
       settle: (input) => this.context.write("subthread.settle", input),
       stopTree: (input) => this.context.write("subthread.stopTree", input),
+      countAsOwners: (input) => this.context.write("subthread.countAsOwners", input),
       reopen: (input) => this.context.write("subthread.reopen", input),
       branchSpentMicros: (input) => this.context.read("subthread.branchSpentMicros", input),
       listOrphans: (input) => this.context.read("subthread.listOrphans", input),
@@ -1168,6 +1171,7 @@ export class SqliteDurableAdapters {
       noteActivity: (input) => this.context.write("subthread.noteActivity", input),
       listWaiting: (input) => this.context.read("subthread.listWaiting", input),
       listQueued: (input) => this.context.read("subthread.listQueued", input),
+      listOwnUnread: (input) => this.context.read("subthread.listOwnUnread", input),
       spentMicros: (input) => this.context.read("subthread.spentMicros", input),
       listExchanges: (input) => this.context.read("subthread.listExchanges", input),
       recordExchange: (input) => this.context.write("subthread.recordExchange", input),
@@ -1735,10 +1739,15 @@ export class SqliteDurableAdapters {
       admitOwnerMessage: (input) => this.context.write("thread.admitOwnerMessage", { input }),
       readFoldedOwnerMessages: (input) =>
         this.context.read("thread.readFoldedOwnerMessages", input),
+      readRunOwnerMessages: (input) => this.context.read("thread.readRunOwnerMessages", input),
+      readCarriedOwnerWords: (input) => this.context.read("thread.readCarriedOwnerWords", input),
+      carryOwnerWords: (input) => this.context.write("thread.carryOwnerWords", { input }),
+      readRetryableQuestion: (input) => this.context.read("thread.readRetryableQuestion", input),
       unfoldOwnerRun: (input) => this.context.write("thread.unfoldOwnerRun", { input }),
       foldOwnerRuns: (input) => this.context.write("thread.foldOwnerRuns", { input }),
       setRunAside: (input) => this.context.write("thread.setRunAside", { input }),
       listSetAside: (input) => this.context.read("thread.listSetAside", { input }),
+      readRoundFacts: (query) => this.context.read("thread.readRoundFacts", { query }),
       makeWay: (input) => this.context.write("thread.makeWay", { input }),
       commitAssistantMessage: (input) =>
         this.context.write("thread.commitAssistantMessage", { input }),
@@ -1758,6 +1767,8 @@ export class SqliteDurableAdapters {
       readCommittedMessagesByIds: (query) =>
         this.context.read("thread.readCommittedMessagesByIds", { query }),
       listRunAnswers: (query) => this.context.read("thread.listRunAnswers", { query }),
+      listRoundsInBackground: (ownerId, agentId, threadId) =>
+        this.context.read("thread.listRoundsInBackground", { ownerId, agentId, threadId }),
       listRuns: (ownerId, agentId, threadId) =>
         this.context.read("thread.listRuns", { ownerId, agentId, threadId }),
       listGatewayEvents: (ownerId, agentId, afterCursor, limit) =>

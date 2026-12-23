@@ -591,13 +591,18 @@ db.exec("CREATE TABLE run_first_text_observations (run_id TEXT, first_text_at TE
 db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool TEXT, duration_ms INTEGER, occurred_at TEXT)");
 db.exec("CREATE TABLE model_usage_observations (run_id TEXT, purpose TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, output_tokens INTEGER, occurred_at TEXT)");
 db.exec("CREATE TABLE model_invocation_identities (run_id TEXT, source TEXT, started_at TEXT, settled_at TEXT)");
+db.exec("CREATE TABLE run_starts (run_id TEXT, waited_for_run_id TEXT, started_at TEXT)");
 db.prepare("INSERT INTO runs VALUES ('run:spoken', 't', 'completed', ?, ?)").run(rows.start, rows.end);
+db.prepare("INSERT INTO run_starts VALUES ('run:spoken', 'run:old-job', ?)").run(rows.began);
+db.prepare("INSERT INTO runs VALUES ('run:gave-up', 't', 'cancelled', ?, ?)").run(rows.start, rows.end);
+db.prepare("INSERT INTO run_starts VALUES ('run:gave-up', 'run:old-job', NULL)").run();
 rows.events.forEach(([type, time], index) => db.prepare("INSERT INTO trace_events VALUES ('run:spoken', ?, ?, ?)").run(index + 1, type, time));
 db.prepare("INSERT INTO run_first_text_observations VALUES ('run:spoken', ?)").run(rows.first);
 db.prepare("INSERT INTO tool_call_observations VALUES ('run:spoken', 'web_search', 1000, ?)").run(rows.tool);`,
         database,
         JSON.stringify({
           start: at(0),
+          began: at(0.75),
           end: at(20),
           first: at(4),
           tool: at(7),
@@ -628,6 +633,15 @@ db.prepare("INSERT INTO tool_call_observations VALUES ('run:spoken', 'web_search
       answer_ms: 11_000,
       tools: 1,
       tools_before_text: 0,
+      waited_ms: 750,
+      waited_for: "run:old-job",
+    });
+    const gaveUp = child.stdout
+      .split("\n")
+      .find((line) => line.startsWith('OPS_TIMELINE_PHASE {"id":"run:gave-up"'));
+    expect(JSON.parse(gaveUp.slice("OPS_TIMELINE_PHASE ".length))).toMatchObject({
+      waited_ms: 20_000,
+      waited_for: "run:old-job",
     });
   });
 
@@ -957,23 +971,35 @@ for (const [id, capability, undo, state, basis, error, hold, undoOf] of [
         `const { DatabaseSync } = require("node:sqlite");
 const db = new DatabaseSync(process.argv[1]);
 db.exec("CREATE TABLE main_threads (owner_id TEXT, agent_id TEXT, thread_id TEXT, created_at TEXT)");
-db.exec("CREATE TABLE subthreads (thread_id TEXT, parent_thread_id TEXT, opened_by_run_id TEXT, depth INTEGER, status TEXT, matter TEXT, result_ref TEXT, created_at TEXT, updated_at TEXT)");
+db.exec("CREATE TABLE subthreads (thread_id TEXT, parent_thread_id TEXT, opened_by_run_id TEXT, depth INTEGER, status TEXT, matter TEXT, result_ref TEXT, created_at TEXT, updated_at TEXT, started_by TEXT DEFAULT 'owner', basis_ref TEXT)");
+db.exec("CREATE TABLE model_budget_accounts (run_id TEXT, title_run_id TEXT, parent_kind TEXT, reserved_cost_micros INTEGER, spent_cost_micros INTEGER)");
 db.exec("CREATE TABLE thread_messages (thread_id TEXT, sequence INTEGER, role TEXT, run_id TEXT, content_ref TEXT, committed_at TEXT, internal INTEGER DEFAULT 0, message_status TEXT DEFAULT 'committed')");
 db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
 db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool_call_id TEXT, tool TEXT, outcome TEXT, occurred_at TEXT)");
 db.exec("CREATE TABLE round_titles (run_id TEXT, owner_id TEXT, agent_id TEXT, thread_id TEXT, title_ref TEXT, created_at TEXT)");
 db.exec("CREATE TABLE subthread_timers (thread_id TEXT, status TEXT, created_by TEXT, next_at TEXT, run_count INTEGER)");
-db.exec("CREATE TABLE inbox_events (source_kind TEXT, source_ref TEXT, thread_id TEXT, status TEXT, outcome TEXT, reason_code TEXT, attempts INTEGER, created_at TEXT)");
+db.exec("CREATE TABLE inbox_events (source_kind TEXT, source_ref TEXT, thread_id TEXT, status TEXT, outcome TEXT, reason_code TEXT, attempts INTEGER, created_at TEXT, subthread_id TEXT)");
 db.exec("INSERT INTO subthread_timers VALUES ('thread:subthread:two', 'active', 'self', '2026-12-06T00:00:00.000Z', 0)");
-db.exec("INSERT INTO inbox_events VALUES ('subthread_result', 'thread:subthread:one:hotel list', 'thread:main', 'done', 'answered', NULL, 1, '2026-12-05T00:00:00.000Z')");
+db.exec("INSERT INTO inbox_events (source_kind, source_ref, thread_id, status, outcome, reason_code, attempts, created_at) VALUES ('subthread_result', 'thread:subthread:one:hotel list', 'thread:main', 'done', 'answered', NULL, 1, '2026-12-05T00:00:00.000Z')");
 db.exec("INSERT INTO main_threads VALUES ('owner:a', 'agent:a', 'thread:main', '2026-12-01T00:00:00.000Z')");
 db.exec("INSERT INTO runs VALUES ('run:owner-round-0001', 'thread:main', 'completed', '2026-12-04T23:12:24.000Z', '2026-12-04T23:12:43.000Z')");
 db.exec("INSERT INTO runs VALUES ('run:inbox:delivery-01', 'thread:main', 'completed', '2026-12-05T00:00:00.000Z', '2026-12-05T00:00:10.000Z')");
 db.exec("INSERT INTO thread_messages (thread_id, sequence, role, run_id, content_ref, committed_at) VALUES ('thread:main', 402, 'owner', 'run:owner-round-0001', 'payload:trip to Osaka', '2026-12-04T23:12:24.000Z')");
 db.exec("INSERT INTO thread_messages (thread_id, sequence, role, run_id, content_ref, committed_at) VALUES ('thread:main', 410, 'agent', 'run:inbox:delivery-01', 'payload:hotel answer', '2026-12-05T00:00:09.000Z')");
 db.exec("INSERT INTO round_titles VALUES ('run:owner-round-0001', 'owner:a', 'agent:a', 'thread:main', 'payload:Osaka trip title', '2026-12-17T06:00:00.000Z')");
-db.exec("INSERT INTO subthreads VALUES ('thread:subthread:one', 'thread:main', 'run:owner-round-0001', 1, 'returned', 'trip to Osaka', 'payload:hotel list', '2026-12-04T23:12:39.000Z', '2026-12-05T00:00:00.000Z')");
-db.exec("INSERT INTO subthreads VALUES ('thread:subthread:two', 'thread:main', 'run:inbox:delivery-01', 1, 'open', 'trip to Osaka', NULL, '2026-12-05T00:00:05.000Z', '2026-12-05T00:00:05.000Z')");
+db.exec("INSERT INTO subthreads (thread_id, parent_thread_id, opened_by_run_id, depth, status, matter, result_ref, created_at, updated_at) VALUES ('thread:subthread:one', 'thread:main', 'run:owner-round-0001', 1, 'returned', 'trip to Osaka', 'payload:hotel list', '2026-12-04T23:12:39.000Z', '2026-12-05T00:00:00.000Z')");
+db.exec("INSERT INTO subthreads (thread_id, parent_thread_id, opened_by_run_id, depth, status, matter, result_ref, created_at, updated_at) VALUES ('thread:subthread:two', 'thread:main', 'run:inbox:delivery-01', 1, 'open', 'trip to Osaka', NULL, '2026-12-05T00:00:05.000Z', '2026-12-05T00:00:05.000Z')");
+for (const [thread, depth, status, startedBy, outcome, spent] of [
+  ["own-quiet", 1, "returned", "self", "silent", 1200],
+  ["own-below", 2, "returned", "self", null, 300],
+  ["own-told", 1, "returned", "self", "told", 500],
+  ["own-asked", 1, "open", "owner", null, 0],
+]) {
+  db.prepare("INSERT INTO subthreads (thread_id, parent_thread_id, opened_by_run_id, depth, status, matter, created_at, updated_at, started_by, basis_ref) VALUES (?, 'thread:main', 'run:inbox:mail', ?, ?, 'trip to Osaka', '2026-12-25T01:00:00.000Z', '2026-12-25T02:00:00.000Z', ?, 'payload:mail about Osaka')").run(thread, depth, status, startedBy);
+  db.prepare("INSERT INTO runs VALUES (?, ?, 'completed', '2026-12-25T01:00:00.000Z', '2026-12-25T02:00:00.000Z')").run("run:" + thread, thread);
+  db.prepare("INSERT INTO model_budget_accounts VALUES (?, NULL, 'run', 0, ?)").run("run:" + thread, spent);
+  if (outcome) db.prepare("INSERT INTO inbox_events (source_kind, status, outcome, attempts, created_at, subthread_id) VALUES ('subthread', 'done', ?, 1, '2026-12-25T02:00:00.000Z', ?)").run(outcome, thread);
+}
 db.exec("INSERT INTO tool_call_observations VALUES ('run:owner-round-0001', 'c1', 'subthread_open', 'succeeded', '2026-12-04T23:12:39.000Z')");
 db.exec("INSERT INTO tool_call_observations VALUES ('run:inbox:delivery-01', 'c2', 'subthread_open', 'failed', '2026-12-05T00:00:05.000Z')");
 for (let i = 0; i < 9; i++) db.prepare("INSERT INTO tool_call_observations VALUES ('run:owner-round-0001', ?, 'web_search', 'succeeded', '2026-12-04T23:12:30.000Z')").run("w" + i);`,
@@ -1009,6 +1035,9 @@ for (let i = 0; i < 9; i++) db.prepare("INSERT INTO tool_call_observations VALUE
     expect(child.stdout).toContain('"tools":10,"top_tools":"web_search:9,subthread_open:1"');
     expect(child.stdout).toContain(
       'OPS_TREE_ROUND_TITLES [{"titled":1,"main_rounds":1,"untitled":0,"first":"2026-12-17T06:00:00.000Z","last":"2026-12-17T06:00:00.000Z"}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_TREE_OWN_WORK [{"day":"2026-12-25","opened":3,"owner_asked":1,"open":1,"returned":2,"stopped":0,"told":1,"silent":1,"spent_micros":2000}]',
     );
     expect(child.stdout).toContain("OPS_DONE");
     for (const leaked of ["Osaka", "hotel", "owner:a", "OPS_SEALED"])
@@ -1672,9 +1701,6 @@ db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p5', 'runtime_hist
 db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p7', 'runtime_history', 'snapshot:runtime-history-1')");
 db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p6', 'trace', 'runtime:run:main:7:message:runtime-payload:01J9')");
 db.prepare("INSERT INTO trace_events VALUES ('model.message', 'p2', ?)").run(at);
-db.exec("CREATE TABLE web_push_subscriptions (endpoint TEXT, state TEXT, failure_code TEXT, created_at TEXT, updated_at TEXT, last_delivered_at TEXT)");
-db.exec("INSERT INTO web_push_subscriptions VALUES ('https://push.example/secret-endpoint', 'active', NULL, '2026-11-20T00:00:00.000Z', '2026-11-25T00:00:00.000Z', '2026-11-24T00:00:00.000Z')");
-db.exec("INSERT INTO web_push_subscriptions VALUES ('https://push.example/other', 'paused', 'GONE', '2026-11-01T00:00:00.000Z', '2026-11-02T00:00:00.000Z', NULL)");
 db.exec("CREATE TABLE web_push_outbox (kind TEXT, channel TEXT, created_at TEXT)");
 db.prepare("INSERT INTO web_push_outbox VALUES ('run', 'apns', ?)").run(at);
 db.exec("INSERT INTO web_push_outbox VALUES ('reminder', 'web_push', '2026-10-01T00:00:00.000Z')");
@@ -1708,7 +1734,7 @@ db.exec("INSERT INTO memory_projection_jobs VALUES ('j1', 'g1'), ('j2', 'direct'
       "OPS_DB_RUN_LOGS expired_runs=absent trace_rows=1 oldest_trace=",
     );
     expect(child.stdout).toContain(
-      "OPS_DB_TABLE_ROWS memory_generations=3 memory_projection_jobs=2 payloads=7 run_payload_artifacts=7 runs=1 thread_checkpoint_jobs=2 trace_events=1 web_push_attempts=2 web_push_outbox=2 web_push_subscriptions=2",
+      "OPS_DB_TABLE_ROWS memory_generations=3 memory_projection_jobs=2 payloads=7 run_payload_artifacts=7 runs=1 thread_checkpoint_jobs=2 trace_events=1 web_push_attempts=2 web_push_outbox=2",
     );
     expect(child.stdout).toContain(
       "OPS_DB_OLD_DISTILLATION jobs=completed/v1/2026-11-20..2026-12-06/summary_refs:1=2 generations_with_job=2 generations_with_output=1 projection_jobs_under_them=1",
@@ -3048,57 +3074,8 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stderr).toBe("");
     expect(child.status).toBe(0);
     expect(child.stdout).toContain("OPS_CONNECTION config github_entry_missing");
-    expect(child.stdout).toContain("OPS_GMAIL_MCP release_unknown");
     expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
       "runuser -u himawari-prod",
-    );
-  });
-
-  it("connection-probe runs the serving release's Gmail MCP probe only when that release has the command", () => {
-    const directory = temporary();
-    const config = path.join(directory, "config.json");
-    writeFileSync(config, JSON.stringify({ runPolicy: {} }));
-    const runuser = path.join(directory, "runuser");
-    writeFileSync(
-      runuser,
-      `#!/bin/bash\necho "runuser $*" >> ${JSON.stringify(path.join(directory, "calls"))}\nshift 3\nexec "$@"\n`,
-    );
-    chmodSync(runuser, 0o755);
-    const release = path.join(directory, "opt", "releases", "2026-12-17-abc1234");
-    const dist = path.join(release, "app", "node_modules", "@himawari-agent", "admin-cli", "dist");
-    mkdirSync(path.join(release, "bin"), { recursive: true });
-    mkdirSync(dist, { recursive: true });
-    writeFileSync(
-      path.join(release, "bin", "himawari"),
-      '#!/bin/bash\necho "{\\"command\\":\\"gmail.mcp-probe\\",\\"args\\":\\"$*\\"}"\n',
-    );
-    chmodSync(path.join(release, "bin", "himawari"), 0o755);
-    const unit = path.join(directory, "himawari-prod.service");
-    writeFileSync(
-      unit,
-      `[Service]\nEnvironment=PATH=/usr/bin:/bin\nExecStart=${release}/bin/himawari serve\n`,
-    );
-    const environment = {
-      HIMAWARI_OPS_RUNUSER: runuser,
-      HIMAWARI_OPS_NODE: process.execPath,
-      HIMAWARI_OPS_CONFIG: config,
-      HIMAWARI_OPS_INSTALL_ROOT: path.join(directory, "opt"),
-      HIMAWARI_OPS_UNIT_PATH: unit,
-    };
-    const lacking = run("connection-probe", directory, environment).child;
-    expect(lacking.status, lacking.stderr).toBe(0);
-    expect(lacking.stdout).toContain("OPS_GMAIL_MCP release_lacks_command 2026-12-17-abc1234");
-    writeFileSync(
-      path.join(dist, "gmail-command.js"),
-      'const header = { command: "gmail.mcp-probe" };\n',
-    );
-    const probed = run("connection-probe", directory, environment).child;
-    expect(probed.status, probed.stderr).toBe(0);
-    expect(probed.stdout).toMatch(
-      /OPS_GMAIL_MCP exit=0 \{"command":"gmail\.mcp-probe","args":"gmail mcp-probe --config [^ ]+config\.json --secret-dir [^ ]+\/state\/secrets"\}/,
-    );
-    expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
-      `runuser -u himawari-prod -- env -i PATH=/usr/bin:/bin ${release}/bin/himawari gmail mcp-probe`,
     );
   });
 

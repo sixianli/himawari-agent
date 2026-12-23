@@ -393,9 +393,8 @@ def interpret_discovery(facts, instance, label=None):
 
 SPEECH_TARGET_KEYS = {'adapter', 'magpieModelRef', 'provider', 'model', 'voice', 'languageType', 'firstAudioTimeoutMs', 'maximumCharacters'}
 SPEECH_ADAPTERS = ('dashscope-qwen-tts',)
-EMBEDDING_TARGET_KEYS = {'ref', 'role', 'provider', 'model', 'version', 'disclosure', 'secretRef', 'capabilities', 'cost', 'dimensions'}
+EMBEDDING_TARGET_KEYS = {'ref', 'role', 'provider', 'model', 'version', 'disclosure', 'secretRef', 'capabilities', 'cost', 'dimensions', 'artifactSha256'}
 EMBEDDING_PROFILES = {
-    ('vercel-ai-gateway', 'alibaba/qwen3-embedding-8b'): (4096, 1024),
     ('local-onnx', 'jina-embeddings-v5-text-small-retrieval-int8'): (1024,),
     ('local-onnx', 'qwen3-embedding-0.6b-int8'): (1024,),
 }
@@ -589,8 +588,7 @@ def embedding_target(target):
     reference = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}')
     if not isinstance(target, dict) or target.get('role') != 'embedding' or not all(isinstance(target.get(key), str) and reference.fullmatch(target[key]) for key in ('ref', 'provider', 'model', 'version')):
         refuse('PACKET_EMBEDDING_TARGET_INVALID', target)
-    local = target['provider'] == 'local-onnx'
-    if set(target) != EMBEDDING_TARGET_KEYS | ({'artifactSha256'} if local else set()):
+    if set(target) != EMBEDDING_TARGET_KEYS:
         refuse('PACKET_EMBEDDING_TARGET_INVALID', target)
     dimensions = EMBEDDING_PROFILES.get((target['provider'], target['model']))
     if dimensions is None or type(target['dimensions']) is not int or target['dimensions'] not in dimensions:
@@ -600,13 +598,9 @@ def embedding_target(target):
         refuse('PACKET_EMBEDDING_TARGET_INVALID', target)
     if not isinstance(capabilities, list) or 'embedding' not in capabilities or not all(isinstance(value, str) and reference.fullmatch(value) for value in capabilities) or len(set(capabilities)) != len(capabilities):
         refuse('PACKET_EMBEDDING_TARGET_INVALID', target)
-    if target['disclosure'] not in ('local_only', 'trusted_remote', 'external_remote'):
+    if target['disclosure'] != 'local_only' or target['secretRef'] is not None or any(value != 0 for value in cost.values()):
         refuse('PACKET_EMBEDDING_TARGET_INVALID', target)
-    if target['secretRef'] is not None and not (isinstance(target['secretRef'], str) and reference.fullmatch(target['secretRef'])):
-        refuse('PACKET_EMBEDDING_TARGET_INVALID', target)
-    if local and (target['disclosure'] != 'local_only' or target['secretRef'] is not None or any(value != 0 for value in cost.values()) or not isinstance(target['artifactSha256'], str) or not re.fullmatch(r'[0-9a-f]{64}', target['artifactSha256']) or set(target['artifactSha256']) == {'0'}):
-        refuse('PACKET_EMBEDDING_TARGET_INVALID', target)
-    if target['provider'] == 'vercel-ai-gateway' and target['secretRef'] is None:
+    if not isinstance(target['artifactSha256'], str) or not re.fullmatch(r'[0-9a-f]{64}', target['artifactSha256']) or set(target['artifactSha256']) == {'0'}:
         refuse('PACKET_EMBEDDING_TARGET_INVALID', target)
     encoded = json.dumps(target, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
     if "'" in encoded or '\\' in encoded:
@@ -931,7 +925,7 @@ def builder_parameters(commit, discovered, settings):
 class Hermes:
     def __init__(self, run, settings):
         self.settings = settings
-        self.poll_seconds = float(os.environ.get('HIMAWARI_HERMES_POLL_SECONDS', '15'))
+        self.poll_seconds = float(os.environ.get('HIMAWARI_HERMES_POLL_SECONDS', '2'))
         self.run_id = run
         self.work = self.settings['workRoot'] + '/' + run
         self.scripts = self.settings['scriptRoot'] + '/' + run
@@ -1011,6 +1005,10 @@ class Hermes:
         remote_bundle = self.work + '-inputs/' + bundle.name
         self.upload(bundle, remote_bundle)
         self.start('build', 'bash ' + shlex.quote(self.scripts + '/build-candidate.sh') + ' ' + shlex.quote(remote_bundle) + ' ' + commit + ' ' + self.run_id)
+
+    def print_build_times(self):
+        for line in self.ssh('grep ^BUILD_STEP ' + shlex.quote(self.work + '/summary') + ' || true').decode().splitlines():
+            print(line.replace('BUILD_STEP', 'PACKET_BUILD_STEP', 1), flush=True)
 
     def fetch_materials(self, materials):
         sums = self.ssh('cat ' + shlex.quote(self.work + '/SHA256SUMS')).decode()
@@ -1316,6 +1314,7 @@ def build_packet(arguments, instance, commit, date, parameters, hermes, work, st
         step('bundle', started)
         hermes.build(builder_bundle, commit)
         hermes.wait('build')
+        hermes.print_build_times()
         step('hermes-build', started)
         hermes.fetch_materials(materials)
         step('fetch-materials', started)

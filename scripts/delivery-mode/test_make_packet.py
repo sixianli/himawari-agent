@@ -1191,7 +1191,7 @@ class DerivedExpectationsTest(RenderedPacket):
         target = {'ref': 'local-embedding', 'role': 'embedding', 'provider': 'local-onnx', 'model': 'jina-embeddings-v5-text-small-retrieval-int8', 'version': 'onnx-int8-v1', 'disclosure': 'local_only', 'secretRef': None, 'capabilities': ['embedding'], 'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0}, 'dimensions': 1024, 'artifactSha256': 'd' * 64}
         packet = self.render(TARGET_EMBEDDING_JSON=packet_maker.embedding_target(target))
         original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
-        original['modelDescriptors'].append({'ref': 'qwen-embedding', 'role': 'embedding', 'provider': 'vercel-ai-gateway', 'model': 'alibaba/qwen3-embedding-8b', 'dimensions': 4096, 'secretRef': 'vercel-gateway'})
+        original['modelDescriptors'].append({'ref': 'earlier-embedding', 'role': 'embedding', 'provider': 'local-onnx', 'model': 'qwen3-embedding-0.6b-int8', 'dimensions': 4096, 'secretRef': None})
         original['memory'] = {'adapter': 'mem0-oss', 'dimensions': 4096, 'minimumSimilarity': 0.6}
         original['runPolicy']['proactive'] = {'modelRef': 'deepseek-primary', 'memoryMinimumSimilarity': 0.45}
         switched = static_root_configuration(packet)(original)
@@ -1266,7 +1266,7 @@ class DerivedExpectationsTest(RenderedPacket):
             TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(None, self.APP_CONNECTIONS_TARGET),
             TARGET_SECRET_REFERENCES_JSON=packet_maker.secret_references_target(self.APP_CONNECTIONS_TARGET),
         )
-        model_secret = {'ref': 'vercel-gateway', 'version': 'v1', 'purpose': 'model-gateway', 'scope': 'deployment:one'}
+        model_secret = {'ref': 'identity-csrf', 'version': 'v1', 'purpose': 'thread-search', 'scope': 'deployment:one'}
         original = {**production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS']), 'secretReferences': [model_secret]}
         switched = static_root_configuration(packet)(copy.deepcopy(original))
         self.assertEqual(switched['runPolicy']['appConnections'], additions['appConnections'])
@@ -1412,23 +1412,20 @@ class DerivedExpectationsTest(RenderedPacket):
 
     def test_p3_1_an_embedding_target_outside_the_local_policy_is_refused(self):
         valid = {'ref': 'local-embedding', 'role': 'embedding', 'provider': 'local-onnx', 'model': 'jina-embeddings-v5-text-small-retrieval-int8', 'version': 'v', 'disclosure': 'local_only', 'secretRef': None, 'capabilities': ['embedding'], 'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0}, 'dimensions': 1024, 'artifactSha256': 'a' * 64}
-        gateway = {**{key: value for key, value in valid.items() if key != 'artifactSha256'}, 'provider': 'vercel-ai-gateway', 'model': 'alibaba/qwen3-embedding-8b', 'disclosure': 'external_remote', 'secretRef': 'vercel-gateway', 'dimensions': 4096}
         self.assertEqual(packet_maker.embedding_target(None), 'null')
         self.assertEqual(json.loads(packet_maker.embedding_target(valid)), valid)
-        self.assertEqual(json.loads(packet_maker.embedding_target(gateway)), gateway)
         missing_cost = {key: value for key, value in valid.items() if key != 'cost'}
         for candidate in (
-            {**valid, 'secretRef': 'vercel-gateway'}, {**valid, 'disclosure': 'external_remote'}, {**valid, 'artifactSha256': 'short'},
+            {**valid, 'secretRef': 'some-key'}, {**valid, 'provider': 'some-gateway'}, {key: value for key, value in valid.items() if key != 'artifactSha256'}, {**valid, 'disclosure': 'external_remote'}, {**valid, 'artifactSha256': 'short'},
             {**valid, 'artifactSha256': '0' * 64}, {**valid, 'role': 'primary'}, {**valid, 'dimensions': 0}, {**valid, 'dimensions': 768},
             {**valid, 'unknown': 1}, {**valid, 'model': "it's"}, {**valid, 'model': 'unknown-model'}, missing_cost,
             {**valid, 'cost': {**valid['cost'], 'input': 1}}, {**valid, 'capabilities': ['text']},
-            {**gateway, 'artifactSha256': 'a' * 64}, {**gateway, 'secretRef': None}, {**gateway, 'dimensions': 768},
             {**valid, 'artifactSha256': int('1' * 64)}, {**valid, 'version': 'has space'},
-            {**valid, 'capabilities': ['embedding', 3]}, {**gateway, 'cost': {**gateway['cost'], 'input': -1}}, {**gateway, 'cost': {**gateway['cost'], 'input': True}},
-            {**gateway, 'disclosure': 'public'}, {**gateway, 'secretRef': 'bad ref'},
+            {**valid, 'capabilities': ['embedding', 3]}, {**valid, 'cost': {**valid['cost'], 'input': -1}}, {**valid, 'cost': {**valid['cost'], 'input': True}},
+            {**valid, 'disclosure': 'public'}, {**valid, 'secretRef': 'bad ref'},
             {**valid, 'allowedDataClassifications': ['private', 'private']}, {**valid, 'capabilities': ['embedding', 'embedding']},
-            {**valid, 'capabilities': ['embedding', 'image input']}, {**gateway, 'cost': {**gateway['cost'], 'input': float('inf')}},
-            {**gateway, 'cost': {**gateway['cost'], 'input': 10 ** 400}}, {**valid, 'allowedDataClassifications': ['private', ['nested']]},
+            {**valid, 'capabilities': ['embedding', 'image input']}, {**valid, 'cost': {**valid['cost'], 'input': float('inf')}},
+            {**valid, 'cost': {**valid['cost'], 'input': 10 ** 400}}, {**valid, 'allowedDataClassifications': ['private', ['nested']]},
         ):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_EMBEDDING_TARGET_INVALID'):
                 packet_maker.embedding_target(candidate)
@@ -1441,7 +1438,7 @@ class DerivedExpectationsTest(RenderedPacket):
             provider = re.search(r'provider: (\w+)', block)
             dims = re.search(r'dimensions: Object\.freeze\(\[([\d, ]+)\]\)', block)
             if model and provider and dims:
-                name = {'GATEWAY_EMBEDDING_PROVIDER': 'vercel-ai-gateway', 'LOCAL_ONNX_EMBEDDING_PROVIDER': 'local-onnx'}[provider.group(1)]
+                name = {'LOCAL_ONNX_EMBEDDING_PROVIDER': 'local-onnx'}[provider.group(1)]
                 found[(name, model.group(1))] = tuple(int(value) for value in dims.group(1).split(','))
         self.assertEqual(found, packet_maker.EMBEDDING_PROFILES)
 

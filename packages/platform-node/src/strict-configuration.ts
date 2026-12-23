@@ -30,7 +30,6 @@ import {
   type DeviceHardLimitKey,
   type FileDiffConfiguration,
   findEmbeddingProfile,
-  GATEWAY_EMBEDDING_PROVIDER,
   type HttpConfiguration,
   type IdentityConfiguration,
   IMPORT_DUPLICATE_DEFAULTS,
@@ -44,7 +43,6 @@ import {
   type JudgmentsConfiguration,
   LOCAL_ONNX_EMBEDDING_PROVIDER,
   type ModelCostDescriptor,
-  type ModelProviderRouting,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   PERCEPTION_CONFIGURATION_RANGES,
   type PerceptionConfiguration,
@@ -392,20 +390,6 @@ function stringArray(value: unknown, field: string): readonly string[] {
   return Object.freeze(result);
 }
 
-function providerRouting(value: unknown, field: string): ModelProviderRouting {
-  const input = record(value, field);
-  rejectUnknown(input, ["order", "sort"], field);
-  if (!Array.isArray(input["order"]) || input["order"].length === 0)
-    throw invalid(`${field}.order`, "must be a non-empty array");
-  const order = input["order"].map((entry, index) =>
-    safeReference(entry, `${field}.order[${index}]`),
-  );
-  if (new Set(order).size !== order.length)
-    throw invalid(`${field}.order`, "must not contain duplicates");
-  if (input["sort"] !== "cost") throw invalid(`${field}.sort`, "must be cost");
-  return Object.freeze({ order: Object.freeze(order), sort: "cost" });
-}
-
 function modelCost(value: unknown, field: string): ModelCostDescriptor {
   const input = record(value, field);
   rejectUnknown(input, ["input", "output", "cacheRead", "cacheWrite"], field);
@@ -436,11 +420,10 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
   const field = `modelDescriptors[${index}]`;
   const input = record(value, field);
   const role = string(input["role"], `${field}.role`);
-  if (!(["primary", "specialist", "embedding"] as const).includes(role as never)) {
+  if (!(["primary", "embedding"] as const).includes(role as never)) {
     throw invalid(`${field}.role`, "is not a supported role");
   }
   const generation = role !== "embedding";
-  const declaredApi = generation ? input["api"] : undefined;
   rejectUnknown(
     input,
     [
@@ -454,20 +437,17 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
       "capabilities",
       "cost",
       ...(generation
-        ? declaredApi === "typesafe-systemone"
-          ? ["priority", "name", "api", "modelVersion"]
-          : [
-              "priority",
-              "name",
-              "api",
-              "reasoning",
-              "reasoningRequired",
-              "input",
-              "contextWindow",
-              "maxTokens",
-              "providerRouting",
-              "baseUrl",
-            ]
+        ? [
+            "priority",
+            "name",
+            "api",
+            "reasoning",
+            "reasoningRequired",
+            "input",
+            "contextWindow",
+            "maxTokens",
+            "baseUrl",
+          ]
         : ["dimensions", "artifactSha256"]),
     ],
     field,
@@ -505,9 +485,7 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
         ? {}
         : { artifactSha256: sha256Digest(input["artifactSha256"], `${field}.artifactSha256`) }),
     };
-    const profiled =
-      descriptor.provider === LOCAL_ONNX_EMBEDDING_PROVIDER ||
-      descriptor.provider === GATEWAY_EMBEDDING_PROVIDER;
+    const profiled = descriptor.provider === LOCAL_ONNX_EMBEDDING_PROVIDER;
     const profile = profiled ? findEmbeddingProfile(descriptor.provider, descriptor.model) : null;
     if (profiled && !profile) throw invalid(`${field}.model`, "is not a known embedding profile");
     if (profile && !profile.dimensions.includes(descriptor.dimensions))
@@ -523,32 +501,10 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
         throw invalid(`${field}.artifactSha256`, "is required for local-onnx");
     } else if (descriptor.artifactSha256 !== undefined)
       throw invalid(`${field}.artifactSha256`, "is only supported for local-onnx");
-    if (descriptor.provider === GATEWAY_EMBEDDING_PROVIDER && descriptor.secretRef === null)
-      throw invalid(`${field}.secretRef`, "is required for AI Gateway");
     return Object.freeze(descriptor);
   }
   const api = string(input["api"], `${field}.api`);
-  if (api !== "openai-completions" && api !== "typesafe-systemone")
-    throw invalid(`${field}.api`, "is unsupported");
-  if (api === "typesafe-systemone") {
-    const descriptor: ConfiguredModelDescriptor = {
-      ...base,
-      role: "specialist",
-      priority: integer(input["priority"], `${field}.priority`, 1, 10_000),
-      name: string(input["name"], `${field}.name`),
-      api: "typesafe-systemone",
-      ...(input["modelVersion"] === undefined
-        ? {}
-        : { modelVersion: safeReference(input["modelVersion"], `${field}.modelVersion`) }),
-    };
-    if (descriptor.cost.output !== 0)
-      throw invalid(`${field}.cost.output`, "must be zero for the decision endpoint");
-    if (role !== "specialist")
-      throw invalid(`${field}.role`, "TypeSafe requires the specialist role");
-    return Object.freeze(descriptor);
-  }
-  if (role === "specialist")
-    throw invalid(`${field}.role`, "specialist requires the TypeSafe decision API");
+  if (api !== "openai-completions") throw invalid(`${field}.api`, "is unsupported");
   const descriptor: ConfiguredCompletionsGenerationModelDescriptor = {
     ...base,
     role: "primary",
@@ -567,9 +523,6 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
       Number.MAX_SAFE_INTEGER,
     ),
     maxTokens: integer(input["maxTokens"], `${field}.maxTokens`, 1, 32768),
-    ...(input["providerRouting"] === undefined
-      ? {}
-      : { providerRouting: providerRouting(input["providerRouting"], `${field}.providerRouting`) }),
     ...(input["baseUrl"] === undefined
       ? {}
       : { baseUrl: loopbackHttpUrl(input["baseUrl"], `${field}.baseUrl`) }),
@@ -577,24 +530,11 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
   if (descriptor.reasoningRequired && !descriptor.reasoning) {
     throw invalid(`${field}.reasoningRequired`, "requires a reasoning-capable model");
   }
-  if (descriptor.provider === "vercel-ai-gateway") {
-    if (descriptor.model !== "deepseek/deepseek-v4.1-flash")
-      throw invalid(`${field}.model`, "must be deepseek/deepseek-v4.1-flash");
-    if (descriptor.secretRef === null)
-      throw invalid(`${field}.secretRef`, "is required for AI Gateway");
-    if (descriptor.providerRouting === undefined)
-      throw invalid(`${field}.providerRouting`, "is required for AI Gateway");
-    if (descriptor.baseUrl !== undefined)
-      throw invalid(`${field}.baseUrl`, "is not supported for AI Gateway");
-  } else if (descriptor.provider === "magpie") {
-    if (descriptor.role !== "primary")
-      throw invalid(`${field}.role`, "Magpie requires the primary role");
+  if (descriptor.provider === "magpie") {
     if (descriptor.baseUrl === undefined)
       throw invalid(`${field}.baseUrl`, "is required for Magpie");
     if (descriptor.secretRef === null)
       throw invalid(`${field}.secretRef`, "is required for Magpie");
-    if (descriptor.providerRouting !== undefined)
-      throw invalid(`${field}.providerRouting`, "is not supported for Magpie");
   } else if (descriptor.baseUrl !== undefined) {
     throw invalid(`${field}.baseUrl`, "is only supported for Magpie");
   }
@@ -1861,8 +1801,6 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       throw invalid("configuration.modelDescriptors", `must contain exactly one ${role}`);
     }
   }
-  if (modelDescriptors.filter((descriptor) => descriptor.role === "specialist").length > 1)
-    throw invalid("configuration.modelDescriptors", "must contain at most one specialist");
 
   const memory = record(input["memory"], "configuration.memory");
   rejectUnknown(

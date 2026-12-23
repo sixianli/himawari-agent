@@ -2,6 +2,9 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  actionIntentFingerprint,
+  type GovernedActionIntent,
+  type GovernedApprovalRequest,
   INBOX_LOOP_DEFAULTS,
   RunExecutionInputService,
   ThreadCommandService,
@@ -10,6 +13,7 @@ import {
   createAgentId,
   createAuthorityLeaseId,
   createDeploymentId,
+  createIdempotencyKey,
   createOwnerId,
   createRunExecutionLeaseId,
   createSessionId,
@@ -25,9 +29,10 @@ import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
-import { CHAT_OWNER_SPOKEN_TURN } from "@himawari-agent/prompt-catalog";
+import { CHAT_OWNER_SPOKEN_TURN, CHAT_ROUND_TRIED_AGAIN } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
+import { applyOwnerPolicyAuthorization } from "../../apps/agent-service/src/owner-policy-authorization.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
 import { ProductionInboxWorker } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import {
@@ -35,6 +40,7 @@ import {
   registerOwnerMessageSource,
 } from "../../apps/agent-service/src/production-owner-messages.ts";
 import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
+import { ProductionRoundRetry } from "../../apps/agent-service/src/production-round-retry.ts";
 import { ProductionUploadedFiles } from "../../apps/agent-service/src/production-uploaded-files.ts";
 import { ModelOutageBreaker } from "../../apps/agent-service/src/retry-backoff.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
@@ -218,6 +224,7 @@ describe("the owner's messages go through the inbox", () => {
         ? (await repository.runLifecycle(ownerId, agentId, authority).readRun(runId))?.run.status
         : undefined;
     const searchTexts = new Map<string, string>();
+    const { ids } = createReferenceAdapterSet({ clock });
     const inputFor = async (runId: RunId) => {
       const claimed = await dispatch.claim({
         runId,
@@ -245,7 +252,7 @@ describe("the owner's messages go through the inbox", () => {
         payloads,
         protector,
         clock,
-        ids: createReferenceAdapterSet({ clock }).ids,
+        ids,
         dispatch,
         policy: async () => ({
           modelRef: "primary-owner-inbox",
@@ -287,6 +294,8 @@ describe("the owner's messages go through the inbox", () => {
       repository,
       databasePath,
       threadId,
+      threads,
+      commands,
       send,
       deliver,
       worker,
@@ -595,11 +604,93 @@ describe("the owner's messages go through the inbox", () => {
   });
 
   describe("[ADR-0395] when the old job is in the middle of a step", () => {
-    async function inAStep() {
+    type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+    const toolAction = (f: Fixture, runId: RunId): GovernedActionIntent => ({
+      id: "intent-owner-inbox-tool",
+      contractVersion: "authorization.v2",
+      ownerId,
+      agentId,
+      runId,
+      threadId: f.threadId,
+      capabilityRef: "coding",
+      capabilityVersion: "1",
+      operation: "bash",
+      resourceRef: "workspace",
+      actionKind: "INSTALL_OR_EXECUTE_CODE",
+      targets: [{ type: "file", ref: "workspace" }],
+      resourceRefs: ["workspace"],
+      dataClassification: "private",
+      sideEffect: "reversible",
+      estimatedCostMicros: 0,
+      frequency: { count: 1, intervalMs: null },
+      idempotencyKey: createIdempotencyKey("intent-owner-inbox-tool"),
+      reversible: true,
+      requestedAt: f.clock.now(),
+      disclosure: "none",
+      recipients: [],
+      credentialOrAccessChange: false,
+      expiresAt: "2026-09-04T01:00:00.000Z",
+      modelClassification: {
+        actionKind: "INSTALL_OR_EXECUTE_CODE",
+        suggestedRisk: "LOW",
+        reasonCode: "sandbox",
+      },
+      deterministicFacts: [],
+      finalRisk: "LOW",
+    });
+
+    async function allowedByStandingPolicy(f: Fixture, runId: RunId) {
+      f.exec(
+        `INSERT INTO product_state_records (key, owner_id, agent_id, revision, value_json, updated_at)
+         VALUES ('workspace-authorization', ?, ?, 1, '{"enabled":true}', ?)`,
+        ownerId,
+        agentId,
+        f.clock.now(),
+      );
+      await applyOwnerPolicyAuthorization({
+        store: f.repository.authorizationStore(),
+        clock: f.clock,
+        ids: createReferenceAdapterSet({ clock: f.clock }).ids,
+        intent: toolAction(f, runId),
+        key: "workspace-authorization",
+        revision: 1,
+        auditId: "audit-owner-inbox-tool",
+        auditAction: "workspace.authorize",
+        appendAudit: (record) => f.repository.auditLedger().append(record),
+      });
+    }
+
+    async function allowedOnACard(f: Fixture, runId: RunId) {
+      const intent = toolAction(f, runId);
+      const card: GovernedApprovalRequest = {
+        id: "approval-owner-inbox-card",
+        revision: 1,
+        ownerId,
+        agentId,
+        runId,
+        intentId: intent.id,
+        intentSnapshot: intent,
+        semanticSnapshotHash: actionIntentFingerprint(intent),
+        status: "pending",
+        deliveryState: "deliverable",
+        requestedAt: intent.requestedAt,
+        expiresAt: intent.expiresAt,
+        decidedAt: null,
+        grantId: null,
+        finalRisk: intent.finalRisk,
+        recentAuthenticationRequired: false,
+        recentAuthenticationRef: null,
+      };
+      await f.repository.authorizationStore().createApproval(card);
+    }
+
+    async function inAStep(before?: (f: Fixture, runId: RunId) => Promise<void>) {
       const f = await fixture();
       const job = await f.send("job", "用浏览器依次试五个网站");
       await f.deliver();
       const jobRun = job.message.runId as RunId;
+      await before?.(f, jobRun);
       f.exec("UPDATE runs SET status = 'running' WHERE id = ?", jobRun);
       const step = f.steering.follow(jobRun);
       const later = await f.send("later", "只要周六开门的");
@@ -626,6 +717,34 @@ describe("the owner's messages go through the inbox", () => {
       expect(asides()).toEqual([]);
     });
 
+    it("[I-261224-c1ej] a tool the standing permission let through is not a stop: the reply still joins the same round", async () => {
+      const { f, jobRun, step, delivered, asides } = await inAStep(allowedByStandingPolicy);
+      expect(f.query("SELECT status FROM approval_requests WHERE run_id = ?", jobRun)).toEqual([
+        { status: "approved" },
+      ]);
+      f.clock.advance(2_999);
+      expect(await step.take()).toHaveLength(1);
+      await delivered;
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "steered", runId: jobRun });
+      expect(asides()).toEqual([]);
+    });
+
+    it("REVERSE: a card the owner really had to answer is a stop, and the next question starts at once", async () => {
+      const f = await fixture();
+      const job = await f.send("job", "用浏览器依次试五个网站");
+      await f.deliver();
+      const jobRun = job.message.runId as RunId;
+      await allowedOnACard(f, jobRun);
+      f.exec("UPDATE runs SET status = 'running' WHERE id = ?", jobRun);
+      f.steering.follow(jobRun);
+      const later = await f.send("later", "今早有啥新邮件");
+      await f.deliver();
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
+      expect(f.query("SELECT run_id, reason FROM run_set_asides")).toEqual([
+        { run_id: jobRun, reason: "owner_message" },
+      ]);
+    });
+
     it("goes ahead on its own after 3 seconds, and the old job never sees it", async () => {
       const { f, jobRun, step, later, delivered, asides } = await inAStep();
       f.clock.advance(3_000);
@@ -649,6 +768,45 @@ describe("the owner's messages go through the inbox", () => {
       expect(f.rows().at(-1)).toMatchObject({ outcome: "steered", runId: jobRun });
     });
 
+    it("gives up tidying the conversation for a reply to an answer already said, and answers it in the next round", async () => {
+      const { f, jobRun, step, later, delivered, settle, asides, placed } = await inAStep();
+      let abandoned = 0;
+      step.tidying(() => {
+        abandoned += 1;
+      });
+      expect(abandoned).toBe(1);
+      f.clock.advance(10_000);
+      await settle();
+      expect(placed()).toBe(false);
+      expect(asides()).toEqual([]);
+      f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", jobRun);
+      step.close();
+      await delivered;
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
+      expect(asides()).toEqual([]);
+    });
+
+    it("gives up tidying that had already begun when the reply comes; REVERSE: without a reply it goes on", async () => {
+      const f = await fixture();
+      const job = await f.send("job", "今早有啥新邮件");
+      await f.deliver();
+      const jobRun = job.message.runId as RunId;
+      f.exec("UPDATE runs SET status = 'running' WHERE id = ?", jobRun);
+      const step = f.steering.follow(jobRun);
+      let abandoned = 0;
+      step.tidying(() => {
+        abandoned += 1;
+        f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", jobRun);
+        step.close();
+      });
+      expect(abandoned).toBe(0);
+      const later = await f.send("later", "继续前面那个");
+      await f.deliver();
+      expect(abandoned).toBe(1);
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
+      expect(f.query("SELECT run_id FROM run_set_asides")).toEqual([]);
+    });
+
     it("REVERSE: starts as the next round, with nothing set aside, when the old round ends first", async () => {
       const { f, jobRun, step, later, delivered, asides } = await inAStep();
       f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", jobRun);
@@ -657,6 +815,65 @@ describe("the owner's messages go through the inbox", () => {
       expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
       expect(asides()).toEqual([]);
     });
+  });
+
+  it("[ADR-0395] a round tried again hears everything the failed one was told, and that it is a second try; REVERSE: an ordinary round is not told so", async () => {
+    const f = await fixture();
+    const first = await f.send("a", "帮我找一家牙科诊所");
+    const added = await f.send("b", "只要周六开门的");
+    await f.deliver();
+    const failed = first.message.runId as RunId;
+    const words = `<owner-message id="${first.message.id}">\n帮我找一家牙科诊所\n</owner-message>\n\n<owner-message id="${added.message.id}">\n只要周六开门的\n</owner-message>`;
+    expect((await f.inputFor(failed)).text).toBe(words);
+    const other = await f.send("c", "查东京天气");
+    const passed = await f.send("d", "离公司近一点");
+    f.exec(
+      `INSERT INTO run_carried_words (run_id, message_id, owner_id, agent_id, from_run_id, position, carried_at)
+        VALUES (?, ?, ?, ?, ?, 1, ?)`,
+      failed,
+      passed.message.id,
+      ownerId,
+      agentId,
+      other.message.runId,
+      f.clock.now(),
+    );
+    const retry = new ProductionRoundRetry({
+      ownerId,
+      agentId,
+      threads: f.threads,
+      commands: f.commands,
+      modelSelection: async () => null,
+      wakeRuns: () => undefined,
+      clock: f.clock,
+    });
+    const tryAgain = async (runId: RunId) => {
+      f.exec("UPDATE runs SET status = 'failed' WHERE id = ?", runId);
+      const { message } = await retry.retry({
+        threadId: f.threadId,
+        runId,
+        sessionId: createSessionId("session-retry"),
+        resultRef: "result-owner-inbox" as never,
+      });
+      return message.runId as RunId;
+    };
+    for (const { message } of [other, passed])
+      f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", message.runId);
+    const again = `${words}\n\n${CHAT_ROUND_TRIED_AGAIN.text}`;
+    const second = await tryAgain(failed);
+    expect((await f.inputFor(second)).text).toBe(again);
+    const third = await tryAgain(second);
+    expect((await f.inputFor(third)).text).toBe(again);
+    expect(
+      (await f.threads.readCarriedOwnerWords({ ownerId, agentId, runId: third })).map(
+        ({ messageId }) => messageId,
+      ),
+    ).toEqual([passed.message.id]);
+    expect(
+      (await f.threads.readRunOwnerMessages({ ownerId, agentId, runId: third })).map(
+        ({ messageId }) => messageId,
+      ),
+    ).toEqual([first.message.id, added.message.id, passed.message.id]);
+    await expect(tryAgain(failed)).rejects.toMatchObject({ code: "PORT_CONFLICT" });
   });
 
   it("REVERSE: a message alone is not folded and keeps its own words", async () => {
