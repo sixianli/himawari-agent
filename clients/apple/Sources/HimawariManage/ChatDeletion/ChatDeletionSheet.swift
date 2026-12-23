@@ -31,8 +31,7 @@ public struct ChatDeletionSheet: View {
 
     public var body: some View {
         NavigationStack {
-            List { content }
-                .herList(title)
+            GroupedPage(title) { content }
                 .safeAreaInset(edge: .bottom, spacing: 0) { buttons }
         }
         .task { await store.load() }

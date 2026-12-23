@@ -149,7 +149,7 @@ final class AccessibilityAuditTests: XCTestCase {
             if line.minY >= headerBottom && line.minY <= headerBottom + chatAlignMargin * 6 { return }
             let wanted = headerBottom + chatAlignMargin * 3 - line.minY
             let shift = wanted + (wanted < 0 ? -lost : lost)
-            let start = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            let start = DemoApp.blankSide(of: transcript, atHeight: 0.45)
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: shift)), withVelocity: .slow, thenHoldForDuration: 0.6)
             XCTAssertTrue(waitUntilStill(transcript), "I-121 \(scene): the chat did not come to rest after its top line was moved toward the header")
             let expected = line.minY + wanted

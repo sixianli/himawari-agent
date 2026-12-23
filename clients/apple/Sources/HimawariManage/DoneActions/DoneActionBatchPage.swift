@@ -9,7 +9,7 @@ struct DoneActionBatchPage: View {
 
     var body: some View {
         let batch = store.batch(runId)
-        SettingsPage(title: batch.map(M.doneActionBatchTitle) ?? M.doneActionsTitle, iconRows: false) {
+        SettingsPage(title: batch.map(M.doneActionBatchTitle) ?? M.doneActionsTitle) {
             if let batch {
                 heading(batch)
                 ForEach([DoneAction.MemoryChange.forgotten, .updated, .saved], id: \.self) { change in

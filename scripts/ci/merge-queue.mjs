@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -183,6 +182,17 @@ export function createRepo({ cwd, remote = "origin", env = process.env, sleep = 
     run(["fetch", "--quiet", "--no-tags", remote, `+${source}:${target}`]);
     return run(["rev-parse", target]);
   };
+  const mergeAsGithub = (ours, theirs) => {
+    const base = run(["merge-base", ours, theirs]);
+    const options = ["--write-tree", "--name-only", "--no-messages", "-z", `--merge-base=${base}`];
+    const attempt = run(["merge-tree", ...options, ours, theirs], { allowFail: true });
+    if (attempt.status !== 0 && attempt.status !== 1)
+      throw new Error(
+        `MQ_GIT_FAILED git merge-tree ${String(attempt.stderr).trim().slice(0, 400)}`,
+      );
+    const [tree, ...files] = attempt.stdout.split("\0").filter(Boolean);
+    return attempt.status === 0 ? { tree } : { conflicts: [...new Set(files)] };
+  };
   return {
     fetchMain: () => fetchRef("refs/heads/main", "refs/mq/main"),
     fetchPull: (number) => fetchRef(`refs/pull/${number}/head`, `refs/mq/pull/${number}`),
@@ -194,43 +204,23 @@ export function createRepo({ cwd, remote = "origin", env = process.env, sleep = 
     mergeBase: (a, b) => run(["merge-base", a, b]),
     tree: (commit) => run(["rev-parse", `${commit}^{tree}`]),
     parents: (commit) => run(["show", "-s", "--format=%P", commit]).split(" ").filter(Boolean),
+    mergeAsGithub,
     buildCandidate(base, prs) {
-      const dir = mkdtempSync(path.join(tmpdir(), "mq-candidate-"));
-      try {
-        run(["worktree", "add", "--quiet", "--detach", dir, base]);
-        const merged = [];
-        const conflicts = [];
-        for (const pr of prs) {
-          const attempt = run(
-            [
-              "merge",
-              "--no-ff",
-              "--no-edit",
-              "-m",
-              `merge-queue: #${pr.number} ${pr.head}`,
-              pr.head,
-            ],
-            { allowFail: true, dir },
-          );
-          if (attempt.status !== 0) {
-            run(["merge", "--abort"], { allowFail: true, dir });
-            run(["reset", "--hard", "--quiet", "HEAD"], { dir });
-            conflicts.push(pr.number);
-            continue;
-          }
-          const sha = run(["rev-parse", "HEAD"], { dir });
-          merged.push({
-            number: pr.number,
-            head: pr.head,
-            tree: run(["rev-parse", "HEAD^{tree}"], { dir }),
-            sha,
-          });
+      let sha = base;
+      const merged = [];
+      const conflicts = [];
+      for (const pr of prs) {
+        const attempt = mergeAsGithub(sha, pr.head);
+        if (attempt.conflicts) {
+          conflicts.push({ number: pr.number, files: attempt.conflicts });
+          continue;
         }
-        return { sha: run(["rev-parse", "HEAD"], { dir }), merged, conflicts };
-      } finally {
-        run(["worktree", "remove", "--force", dir], { allowFail: true });
-        rmSync(dir, { recursive: true, force: true });
+        const { tree } = attempt;
+        const message = `merge-queue: #${pr.number} ${pr.head}`;
+        sha = run(["commit-tree", tree, "-p", sha, "-p", pr.head, "-m", message]);
+        merged.push({ number: pr.number, head: pr.head, tree, sha });
       }
+      return { sha, merged, conflicts };
     },
     candidateBranches: () =>
       run(["ls-remote", "--heads", remote, `refs/heads/${candidatePrefix}*`])
@@ -539,6 +529,9 @@ function livePrProblem(pr, repository, head) {
   return null;
 }
 
+const describeConflict = (files) =>
+  `和它有冲突的文件：${files.slice(0, 10).join("、")}${files.length > 10 ? ` 等 ${files.length} 个` : ""}。请把最新 main 合进来、解决冲突后再加标签。本机合并看不出冲突也要合这一次：两边有几个共同起点时，GitHub 只从其中一个算，本机的 git 会把几个都算上；合过最新 main 就只剩一个，两边算出来一样`;
+
 export function blockingChecks(states) {
   return states.filter((entry) => entry.state !== "success");
 }
@@ -733,6 +726,8 @@ export async function processQueue({
     if (problem) return { eject: `PR 状态不满足排队条件（${problem}）` };
     const head = repo.fetchPull(number);
     if (head !== pr.head.sha) return { skip: true };
+    const { conflicts } = repo.mergeAsGithub(main, head);
+    if (conflicts) return { eject: `它和 main 有冲突。${describeConflict(conflicts)}。` };
     const changed = repo.changedFiles(main, head);
     const waiting = blockingChecks(await github.requiredStates(head));
     if (waiting.length > 0) {
@@ -787,10 +782,10 @@ export async function processQueue({
       return;
     }
     const built = repo.buildCandidate(main, ready);
-    for (const number of built.conflicts)
+    for (const { number, files } of built.conflicts)
       await eject(
         number,
-        "它和 main 或队列里排在它前面的 PR 有冲突。请把 main 合进来、解决冲突后再加标签。",
+        `它和队列里排在它前面的 PR 有冲突，等那几个合入 main 以后再处理。${describeConflict(files)}。`,
       );
     if (built.merged.length === 0) {
       if (fromGroup) state = { ...state, groups: groups.slice(1) };

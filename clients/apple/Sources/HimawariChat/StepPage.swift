@@ -25,7 +25,6 @@ struct StepRow: View {
                 .foregroundStyle(Color.hmMuted)
                 .monospacedDigit()
         }
-        .frame(minHeight: DesignTokens.Size.rowMinHeight)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(step.title))
         .accessibilityValue(Text(L.format("tasks.step.took", StepLook.took(step))))
@@ -37,7 +36,7 @@ struct StepPage: View {
     var picture: StepPictureLoader?
 
     var body: some View {
-        List {
+        GroupedPage(step.title) {
             Section {
                 HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Size.rowGap) {
                     Icon(StepLook.icon(step), size: DesignTokens.IconSize.listRow)
@@ -81,13 +80,6 @@ struct StepPage: View {
                 }
             }
         }
-        .backgroundListStyle()
-        .scrollContentBackground(.hidden)
-        .background(Color.hmBackground)
-        .navigationTitle(step.title)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
     }
 
     private func title(_ key: String) -> some View {

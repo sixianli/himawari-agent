@@ -8,45 +8,48 @@ struct AgentPage: View {
     @State private var revoking = false
     @State private var failed = false
 
+    private var shown: ConnectedAgent? {
+        store.agent(agentId).flatMap { $0.status == .revoked ? nil : $0 }
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            SheetHeader(title: store.agent(agentId)?.name ?? M.agentsTitle, leading: .back, action: back)
-            if let agent = store.agent(agentId), agent.status != .revoked {
-                List {
-                    Section {
-                        Picker(M.agentPushLabel, selection: binding(agent, \.pushPolicy) { try await store.change(agent, pushPolicy: $0) }) {
-                            ForEach(AgentPushPolicy.allCases) { Text(M.agentPush($0)).tag($0) }
-                        }
-                        ServerSwitch(isOn: agent.status == .paused) { paused in
-                            await finish { try await store.change(agent, status: paused ? .paused : .active) }
-                        } label: {
-                            Text(M.agentPaused)
-                        }
-                    } footer: {
-                        Text([
-                            agent.clientHost,
-                            agent.lastSeenAt.flatMap(Timestamp.parse).map { M.agentLastSeen(M.relative($0)) } ?? M.agentNeverSeen,
-                            M.agentPushes(agent.usage.memoryPushes),
-                        ].compactMap { $0 }.joined(separator: " · "))
-                        .foregroundStyle(Color.hmMuted)
+        GroupedPage(store.agent(agentId)?.name ?? M.agentsTitle) {
+            if let agent = shown {
+                Section {
+                    Picker(M.agentPushLabel, selection: binding(agent, \.pushPolicy) { try await store.change(agent, pushPolicy: $0) }) {
+                        ForEach(AgentPushPolicy.allCases) { Text(M.agentPush($0)).tag($0) }
                     }
-                    .disabled(store.working)
-                    Section {
-                        Button(M.agentRevoke, role: .destructive) { revoking = true }
-                            .foregroundStyle(Color.hmDanger)
-                            .disabled(store.working)
+                    ServerSwitch(isOn: agent.status == .paused) { paused in
+                        await finish { try await store.change(agent, status: paused ? .paused : .active) }
+                    } label: {
+                        Text(M.agentPaused)
                     }
+                } footer: {
+                    Text([
+                        agent.clientHost,
+                        agent.lastSeenAt.flatMap(Timestamp.parse).map { M.agentLastSeen(M.relative($0)) } ?? M.agentNeverSeen,
+                        M.agentPushes(agent.usage.memoryPushes),
+                    ].compactMap { $0 }.joined(separator: " · "))
+                    .foregroundStyle(Color.hmMuted)
                 }
-                .scrollContentBackground(.hidden)
-                .timersListStyle()
-                .refreshable { await store.load() }
-            } else if store.phase == .loading {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                EmptyStateView(Text(M.loadFailed)).frame(maxHeight: .infinity)
+                .disabled(store.working)
+                Section {
+                    Button(M.agentRevoke, role: .destructive) { revoking = true }
+                        .foregroundStyle(Color.hmDanger)
+                        .disabled(store.working)
+                }
             }
         }
-        .himawariScreenBackground()
+        .refreshable { await store.load() }
+        .overlay {
+            if shown == nil {
+                if store.phase == .loading {
+                    ProgressView()
+                } else {
+                    EmptyStateView(Text(M.loadFailed))
+                }
+            }
+        }
         .confirmationDialog(M.agentRevoke, isPresented: $revoking, titleVisibility: .visible) {
             Button(M.agentRevoke, role: .destructive) {
                 guard let agent = store.agent(agentId) else { return }

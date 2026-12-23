@@ -63,7 +63,7 @@ struct MemoryBackgroundPage: View {
     let back: () -> Void
 
     var body: some View {
-        SettingsPage(title: M.memoryBackgroundName, iconRows: false) {
+        SettingsPage(title: M.memoryBackgroundName) {
             switch store.phase {
             case .loading:
                 ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)

@@ -40,6 +40,10 @@ enum LiftPress {
         guard longest > shrink else { return 1 }
         return 1 - shrink / longest
     }
+
+    static func isBeside(_ bubble: CGRect, _ touch: CGPoint) -> Bool {
+        touch.x < bubble.minX || touch.x > bubble.maxX
+    }
 }
 
 #if os(iOS)
@@ -126,7 +130,11 @@ struct LiftsOnLongPress: ViewModifier {
             .animation(pressAnimation, value: pressing)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
-            .gesture(MessageLiftPress(pressing: press, ready: ready, lift: lift))
+            .gesture(MessageLiftPress(isBesideTheBubble: isBesideTheBubble, pressing: press, ready: ready, lift: lift))
+    }
+
+    private func isBesideTheBubble(_ touch: CGPoint) -> Bool {
+        LiftPress.isBeside(frame, touch)
     }
 
     private func press(_ down: Bool) {
@@ -194,6 +202,7 @@ final class LiftPressRecognizer: UILongPressGestureRecognizer {
 }
 
 struct MessageLiftPress: UIGestureRecognizerRepresentable {
+    let isBesideTheBubble: (CGPoint) -> Bool
     let pressing: (Bool) -> Void
     let ready: () -> Void
     let lift: () -> Void
@@ -209,10 +218,12 @@ struct MessageLiftPress: UIGestureRecognizerRepresentable {
         press.minimumPressDuration = DesignTokens.Chat.liftPressSeconds
         press.cancelsTouchesInView = false
         press.delegate = context.coordinator
+        context.coordinator.isBesideTheBubble = isBesideTheBubble
         return press
     }
 
     func updateUIGestureRecognizer(_ recognizer: LiftPressRecognizer, context: Context) {
+        context.coordinator.isBesideTheBubble = isBesideTheBubble
         recognizer.pressing = pressing
         recognizer.ready = ready
     }
@@ -222,8 +233,10 @@ struct MessageLiftPress: UIGestureRecognizerRepresentable {
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var isBesideTheBubble: (CGPoint) -> Bool = { _ in false }
+
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            if Self.insideCode(touch.view) { return false }
+            if Self.insideCode(touch.view) || isBesideTheBubble(touch.location(in: nil)) { return false }
             Haptics.shared.prepare(.messageLifted)
             return true
         }

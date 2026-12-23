@@ -668,7 +668,7 @@ public struct VaultApprovalView: View {
 
     public var body: some View {
         SettingsPage(systemBar: false) {
-            SheetHeader(title: M.vaultApproveTitle, leading: .close, action: close)
+            SheetHeader(title: M.vaultApproveTitle, action: close)
             switch model.phase {
             case .loading:
                 ProgressView().frame(maxWidth: .infinity)

@@ -19,7 +19,7 @@ struct FilesPage: View {
     @State private var pdfFailedOriginal: URL?
 
     var body: some View {
-        List {
+        GroupedPage(M.filesTitle) {
             ForEach(store.files) { file in
                 row(file)
             }
@@ -32,7 +32,6 @@ struct FilesPage: View {
                 .task { await store.loadMore() }
             }
         }
-        .listStyle(.plain)
         .overlay {
             if store.files.isEmpty {
                 switch store.phase {
@@ -47,7 +46,6 @@ struct FilesPage: View {
                 }
             }
         }
-        .navigationTitle(M.filesTitle)
         .searchable(text: $store.search, prompt: M.filesSearch)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

@@ -64,4 +64,12 @@ struct LiftPlacementTests {
         #expect(abs(tall.height - tall.height * LiftPress.scale(of: tall, shrink: 8) - 8) < 0.001)
         #expect(LiftPress.scale(of: .zero, shrink: 8) == 1)
     }
+
+    @Test func aFingerInTheMarginNextToAMessageIsNotOnIt() {
+        let bubble = CGRect(x: 16, y: 300, width: 370, height: 200)
+        #expect(LiftPress.isBeside(bubble, CGPoint(x: 394, y: 400)))
+        #expect(LiftPress.isBeside(bubble, CGPoint(x: 8, y: 400)))
+        #expect(!LiftPress.isBeside(bubble, CGPoint(x: 380, y: 400)))
+        #expect(!LiftPress.isBeside(bubble, CGPoint(x: 20, y: 304)))
+    }
 }
