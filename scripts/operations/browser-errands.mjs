@@ -130,7 +130,7 @@ function watch() {
   });
   socket.once("connect", () =>
     socket.write(
-      `${JSON.stringify({ method: "live", params: { ownerId, profile: "public", session, maxWidth: 390, maxHeight: 844, quality: browser.stepImageQuality, controlLimitMs: 600_000, controlWarnMs: 60_000 } })}\n`,
+      `${JSON.stringify({ method: "live", params: { ownerId, profile: "public", session, maxWidth: 390, maxHeight: 844, quality: browser.stepImageQuality, controlLimitMs: 600_000, controlWarnMs: 60_000, maxFileBytes: 0 } })}\n`,
     ),
   );
   return {
