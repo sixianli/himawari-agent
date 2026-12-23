@@ -69,36 +69,27 @@ extension M {
     static func spokenList(_ parts: [String?]) -> String {
         parts.compactMap { $0 }.joined(separator: text("，", ja: "、", en: ", "))
     }
-    static var developerScatterTitle: String { text("每一轮出第一个字的时间", ja: "各回の最初の文字までの時間", en: "Time to first word for each run") }
+    static var developerRangeCustom: String { text("自定义…", ja: "期間を指定…", en: "Custom…") }
+    static func developerJudgement(_ judgement: DeveloperJudgement) -> String {
+        switch judgement {
+        case .good: text("没问题", ja: "問題なし", en: "OK")
+        case .bad: text("有问题", ja: "問題あり", en: "Problem")
+        case .unsure: text("供参考", ja: "参考", en: "For reference")
+        }
+    }
+    static var developerScatterTitle: String { text("你每说一句，多久开口", ja: "話しかけてから答え始めるまで", en: "Time to start answering") }
+    static var developerScatterHint: String { text("点一个点看那一轮", ja: "点をタップするとその回を表示", en: "Tap a dot to see that run") }
     static func developerScatterSpoken(range: String, count: Int, slow: Int, seconds: Int) -> String {
         text(
             "\(range)，\(count) 轮，\(slow) 轮超过 \(seconds) 秒",
             ja: "\(range)、\(count) 回、\(seconds) 秒超え \(slow) 回",
             en: "\(range), \(count) runs, \(slow) over \(seconds) seconds")
     }
-    static var developerScatterHint: String { text("在图上拖选一段看轮次", ja: "グラフをドラッグして範囲内の回を表示", en: "Drag across the chart to list runs") }
-    static var developerScatterClear: String { text("清除", ja: "クリア", en: "Clear") }
-    static var developerScatterEmpty: String { text("这一段没有轮次", ja: "この範囲に回はありません", en: "No runs in this span") }
-    static func developerScatterSpan(from start: String, to end: String, count: Int) -> String {
-        text("\(start) – \(end) · \(count) 轮", ja: "\(start) – \(end) · \(count) 回", en: "\(start) – \(end) · \(count) runs")
-    }
-    static func developerScatterLead(seconds: Int, count: Int, parts: [(String, Int)]) -> String {
-        let zh = parts.map { "\($0.0) \($0.1) 轮" }.joined(separator: "，")
-        let ja = parts.map { "\($0.0) \($0.1) 回" }.joined(separator: "、")
-        let en = parts.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
-        return text(
-            "超过 \(seconds) 秒的 \(count) 轮里，最大头是：\(zh)",
-            ja: "\(seconds) 秒を超えた \(count) 回で一番大きいのは：\(ja)",
-            en: "Of \(count) runs over \(seconds) s, most time went to: \(en)")
-    }
-    static func developerScatterMore(_ count: Int) -> String {
-        text("还有 \(count) 轮，拖窄一点或放大时间范围", ja: "ほかに \(count) 回。範囲を狭めるか期間を広げてください", en: "\(count) more. Narrow the span or widen the time range")
-    }
-    static func developerSeconds(_ seconds: Int) -> String { "\(seconds)s" }
+    static func developerSeconds(_ seconds: Int) -> String { text("\(seconds) 秒", ja: "\(seconds) 秒", en: "\(seconds) s") }
     static func developerRangeLine(from start: Date, to end: Date) -> String {
         let format = Date.FormatStyle()
             .month(.twoDigits).day(.twoDigits)
-            .hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits)
+            .hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)
         let left = start.formatted(format)
         let right = end.formatted(format)
         return text("\(left) 到 \(right)", ja: "\(left)〜\(right)", en: "\(left) to \(right)")

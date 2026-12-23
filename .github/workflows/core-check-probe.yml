@@ -1,0 +1,63 @@
+name: Core check probe
+on:
+  push:
+    branches: ['claude/core-check-probe-*']
+permissions:
+  contents: read
+jobs:
+  static:
+    name: static
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CI_NODE: 22.22.3
+      CI_MATRIX: default
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci-output/browsers
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 算出本周的缓存周号
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - name: 取 main 存的工具下载缓存
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/himawari-ci/downloads
+          key: ci-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/toolchain-lock.json') }}-${{ steps.week.outputs.week }}
+          restore-keys: ci-tools-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: 取 main 存的依赖和浏览器下载缓存
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.cache/himawari-ci/npm
+            ~/.cache/himawari-ci/native
+            .ci-output/browsers
+          key: ci-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'ci/toolchain-lock.json', 'scripts/ci/install-dependencies.mjs') }}-${{ steps.week.outputs.week }}
+          restore-keys: ci-deps-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: 取 main 存的 Ubuntu 软件包
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/himawari-ci/apt
+          key: ci-apt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/prepare-hosted.sh', 'scripts/ci/saved-packages.sh') }}-${{ steps.week.outputs.week }}
+          restore-keys: ci-apt-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: 安装并核验固定工具
+        run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node "$CI_NODE"
+      - name: 隔离安装依赖及 SQLite 探针
+        run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation --cache runner
+      - name: 准备 GitHub 托管机器上的沙箱和浏览器依赖
+        run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node" "$HOME/.cache/himawari-ci/apt"
+      - name: 安装核心改动测试检查要跑的浏览器测试用的 Chromium（完整版）
+        run: .ci-output/tools/bin/node node_modules/playwright/cli.js install chromium
+      - name: 照 PR 上的样子跑整套共享检查，事件里的 base 故意放过时的那个
+        run: |
+          printf '{"pull_request":{"number":1606,"base":{"sha":"89d8b57b68e5db4eaf3a63c55d1c6d9984f85702"},"head":{"sha":"%s"}}}' "$(git rev-parse HEAD^2)" > /tmp/event.json
+          export CI_BASE="$(git rev-parse HEAD^1)"
+          GITHUB_EVENT_PATH=/tmp/event.json GITHUB_EVENT_NAME=workflow_dispatch .ci-output/tools/bin/node scripts/ci/run.mjs --check static --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check || true
+          grep -E "CHECK_|CORE_CHANGE" .ci-output/check/check.log | cut -c1-600 | tail -60
+          git worktree list
+          git status --short | head

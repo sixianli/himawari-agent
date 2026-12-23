@@ -263,6 +263,7 @@ import {
   ProductionTimerControl,
   type TimerReminders,
 } from "./production-timer-control.js";
+import { productionToolActionRegistry } from "./production-tool-actions.js";
 import { WebPushPresence } from "./production-web-push.js";
 import {
   PRODUCTION_WEB_PUSH_OPERATIONS,
@@ -1784,6 +1785,10 @@ export async function createProductionHttpComposition(
             ...(configuration.runPolicy?.cacheAlert
               ? { cacheAlert: configuration.runPolicy.cacheAlert }
               : {}),
+            ...(configuration.runPolicy?.developerJudgement
+              ? { judgement: configuration.runPolicy.developerJudgement }
+              : {}),
+            toolActions: productionToolActionRegistry(),
             ...(configuration.runPolicy?.dailySpendBudgetMicros === undefined
               ? {}
               : { dailySpendBudgetMicros: configuration.runPolicy.dailySpendBudgetMicros }),

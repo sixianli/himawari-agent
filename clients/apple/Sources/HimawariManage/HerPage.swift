@@ -410,9 +410,10 @@ public struct HerPage: View {
             DeveloperPage(
                 store: developer,
                 showsStatus: true,
-                messageOpener: messageOpener)
+                messageOpener: messageOpener,
+                push: { path.append(.developerScreen($0)) })
         case .developerScreen(let route):
-            DeveloperPage(store: developer, route: route, messageOpener: messageOpener)
+            DeveloperPage(store: developer, route: route, messageOpener: messageOpener) { path.append(.developerScreen($0)) }
         case .serverStatus:
             ServerStatusPage(store: serverStatus, opensMemoryBackground: true) { path.leave(page) }
         case .memoryBackground:

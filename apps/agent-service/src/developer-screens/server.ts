@@ -12,10 +12,11 @@ import {
 } from "./context.js";
 import { standingsAt } from "./evals.js";
 import { row, stamp } from "./format.js";
-import { liveVersion } from "./home.js";
+import { liveVersion } from "./health.js";
+import { median } from "./numbers.js";
 import { commitOfRelease, mergedNotLive } from "./release-history.js";
 import { TARGET_SEPARATOR, targetParts } from "./run.js";
-import { listRow } from "./runs.js";
+import { runRow } from "./runs.js";
 
 export const MERGED_NOT_LIVE_RED = 5;
 export const CPU_ALERT_PERMILLE = 800;
@@ -311,15 +312,6 @@ function modelBuckets(context: ScreenContext): { start: number; end: number }[] 
   })).filter((bucket) => bucket.start < context.to);
 }
 
-function median(values: readonly number[]): number | null {
-  if (!values.length) return null;
-  const sorted = [...values].sort((left, right) => left - right);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2
-    ? (sorted[middle] as number)
-    : ((sorted[middle - 1] as number) + (sorted[middle] as number)) / 2;
-}
-
 export function modelScreen(context: ScreenContext): DeveloperBlock[] {
   const ended = context.facts.invocations.filter(
     (invocation) =>
@@ -445,7 +437,7 @@ export function versionScreen(context: ScreenContext): DeveloperBlock[] {
           value:
             regressed === null ? "这一版没跑评测" : regressed ? `${regressed} 套退步` : "没有退步",
           valueTone: regressed ? "red" : regressed === null ? "sub" : "ink",
-          open: { screen: "evals", target: null },
+          open: { screen: "recall", target: null },
         }),
         row({
           title: "失败",
@@ -458,7 +450,7 @@ export function versionScreen(context: ScreenContext): DeveloperBlock[] {
     {
       kind: "card",
       rows: runs.length
-        ? runs.slice(0, 40).map((run) => listRow(context, run))
+        ? runs.slice(0, 40).map((run) => runRow(context, run))
         : [row({ title: "没有", titleTone: "sub" })],
     },
   ];
