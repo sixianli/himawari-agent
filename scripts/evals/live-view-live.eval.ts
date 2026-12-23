@@ -154,6 +154,7 @@ describe("live view exam", () => {
     const budget = createEvalBudget({ capUsd: CAP_USD, price: candidate.price });
     const judgeModel = modelOf(judge, ["text"]);
     const signal = new AbortController().signal;
+    const { unlock } = candidate;
     const key = new TextEncoder().encode("live-view-eval");
     const glance = new PiPictureGlance({
       egress: new ModelEgress({
@@ -166,7 +167,7 @@ describe("live view exam", () => {
           ? messagesPictureModel(candidate)
           : gatewayPictureModel({
               model: candidate.model,
-              apiKey: candidate.unlock,
+              apiKey: unlock,
               baseUrl: candidate.baseUrl,
             }),
       prompt: (ROLE === "eye" ? PICTURE_EYE : PICTURE_THINK).text,
