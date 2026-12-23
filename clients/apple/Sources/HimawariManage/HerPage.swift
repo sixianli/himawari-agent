@@ -258,7 +258,7 @@ public struct HerPage: View {
 
     public var body: some View {
         NavigationStack(path: $path) {
-            List {
+            GroupedPage(M.herPage) {
                 if let actions, actions.waitingCount > 0 {
                     Section {
                         NavigationLink(value: Page.approvals) {
@@ -278,7 +278,6 @@ public struct HerPage: View {
                 }
             }
             .refreshable { await load() }
-            .herList(M.herPage)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(M.done, action: close)
@@ -391,7 +390,7 @@ public struct HerPage: View {
         case .allowances:
             HerAllowancesPage(memory: memory) { path.leave(page) }
         case .timers:
-            TimersPage(store: timers) { path.leave(page) }
+            TimersPage(store: timers)
         case .timer(let id):
             TimerDetailPage(store: timers, timerId: id) { path.leave(page) }
         case .doneActions:
