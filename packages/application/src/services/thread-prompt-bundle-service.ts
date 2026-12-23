@@ -21,8 +21,8 @@ import type {
   ThreadPromptBundleStorePort,
 } from "../ports/thread-prompt-bundles.js";
 import { canonicalAuthorizationSnapshot } from "./action-intent-snapshot.js";
-import { classificationRank } from "./model-visibility.js";
 import type { RecordTraceInput } from "./session-trace-recorder.js";
+import { classificationRank } from "./model-visibility.js";
 
 export const LEGACY_REDACTION_RULESET = 1;
 export const MINIMUM_THREAD_RULESET = EGRESS_RULESET_FIRST_KEEPS_IDENTIFIERS;

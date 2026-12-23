@@ -15,7 +15,7 @@ export const ACTION_RULE_IDS = Object.freeze({
 } as const);
 
 const OWNER_INTENT_CONFIRMED_EXPRESSION =
-  'action_kind == "CREATE_OR_UPDATE" && risk == "MEDIUM" && reversible == 1 && disclosure == "none" && recipient_count == 0 && run_source == "user_message" && "context_external_content" in facts && "owner_intent_confirmed" in facts && !("owner_presence_required" in facts) && !("standing_rule_change" in facts)';
+  'action_kind == "CREATE_OR_UPDATE" && risk == "MEDIUM" && reversible == 1 && disclosure == "none" && recipient_count == 0 && run_source == "user_message" && "context_external_content" in facts && "owner_intent_confirmed" in facts && !("outside_effect_unknown" in facts) && !("owner_presence_required" in facts) && !("standing_rule_change" in facts)';
 
 const HIMAWARI_SIDE_EXPRESSION =
   '"himawari_side_only" in facts && action_kind == "CREATE_OR_UPDATE" && risk == "MEDIUM" && reversible == 1 && disclosure == "none" && recipient_count == 0 && !("owner_presence_required" in facts) && !("standing_rule_change" in facts)';
@@ -85,13 +85,14 @@ function example(
 export const BUILT_IN_ACTION_RULES: readonly RuleRecord[] = Object.freeze([
   Object.freeze({
     id: ACTION_RULE_IDS.preauthorizeOwnerData,
-    revision: 1,
+    revision: 2,
     gate: "action",
     expression:
-      'action_kind == "CREATE_OR_UPDATE" && risk == "MEDIUM" && reversible == 1 && disclosure == "none" && recipient_count == 0 && !("context_external_content" in facts) && !("owner_presence_required" in facts)',
+      'action_kind == "CREATE_OR_UPDATE" && risk == "MEDIUM" && reversible == 1 && disclosure == "none" && recipient_count == 0 && !("context_external_content" in facts) && !("outside_effect_unknown" in facts) && !("owner_presence_required" in facts)',
     outcome: "allow_preauthorized",
     origin: "built_in",
-    source: "ADR 0257 决定 3；愿景“常规判断应由规则手册预先授权”",
+    source:
+      "ADR 0257 决定 3；愿景“常规判断应由规则手册预先授权”；ADR 0285 决定 7：花钱、发给别人、删外部数据，没读过外来内容也不直接做",
     status: "active",
     examples: Object.freeze([
       example(true, {}),
@@ -114,6 +115,13 @@ export const BUILT_IN_ACTION_RULES: readonly RuleRecord[] = Object.freeze([
           { code: "run_source_user_message" },
         ],
       }),
+      example(false, {
+        targets: [{ type: "owner-browser" }],
+        deterministicFacts: [
+          { code: "outside_effect_unknown" },
+          { code: "run_source_user_message" },
+        ],
+      }),
       example(false, { actionKind: "DELETE", finalRisk: "HIGH" }),
       example(false, { finalRisk: "HIGH" }),
       example(false, { reversible: false }),
@@ -122,7 +130,7 @@ export const BUILT_IN_ACTION_RULES: readonly RuleRecord[] = Object.freeze([
   }),
   Object.freeze({
     id: ACTION_RULE_IDS.askAfterExternalContent,
-    revision: 3,
+    revision: 4,
     gate: "action",
     expression: `action_kind != "READ" && target_type != "managed-task" && "context_external_content" in facts && !(${OWNER_INTENT_CONFIRMED_EXPRESSION}) && !(${HIMAWARI_SIDE_EXPRESSION})`,
     outcome: "ask_owner",
@@ -208,6 +216,15 @@ export const BUILT_IN_ACTION_RULES: readonly RuleRecord[] = Object.freeze([
         ],
       }),
       example(true, {
+        targets: [{ type: "owner-browser" }],
+        deterministicFacts: [
+          { code: "context_external_content" },
+          { code: "outside_effect_unknown" },
+          { code: "owner_intent_confirmed" },
+          { code: "run_source_user_message" },
+        ],
+      }),
+      example(true, {
         finalRisk: "HIGH",
         deterministicFacts: [
           { code: "context_external_content" },
@@ -219,13 +236,13 @@ export const BUILT_IN_ACTION_RULES: readonly RuleRecord[] = Object.freeze([
   }),
   Object.freeze({
     id: ACTION_RULE_IDS.preauthorizeOwnerIntentConfirmed,
-    revision: 1,
+    revision: 2,
     gate: "action",
     expression: OWNER_INTENT_CONFIRMED_EXPRESSION,
     outcome: "allow_preauthorized",
     origin: "built_in",
     source:
-      "ADR 0257 决定 4：读过外来内容后，主人自己明说要做的中风险、能撤销、只动自己数据的动作，核对通过就直接做",
+      "ADR 0257 决定 4：读过外来内容后，主人自己明说要做的中风险、能撤销、只动自己数据的动作，核对通过就直接做；ADR 0285 决定 7：可能花钱、发给别人或改到外面的不算",
     status: "active",
     examples: Object.freeze([
       example(true, {
@@ -238,6 +255,15 @@ export const BUILT_IN_ACTION_RULES: readonly RuleRecord[] = Object.freeze([
       example(false, {
         deterministicFacts: [
           { code: "context_external_content" },
+          { code: "run_source_user_message" },
+        ],
+      }),
+      example(false, {
+        targets: [{ type: "owner-browser" }],
+        deterministicFacts: [
+          { code: "context_external_content" },
+          { code: "outside_effect_unknown" },
+          { code: "owner_intent_confirmed" },
           { code: "run_source_user_message" },
         ],
       }),

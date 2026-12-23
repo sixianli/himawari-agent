@@ -5,8 +5,8 @@ import type {
 } from "@himawari-agent/application";
 import { sandboxBackendKind } from "@himawari-agent/execution-contracts";
 import type Database from "better-sqlite3";
-import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 import { SANDBOX_AUTHORITY_WITHDRAWN_SQL } from "./sqlite-sandbox-authority-withdrawal.ts";
+import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
 type Input = Parameters<SandboxExecutionPreparationPort["scheduleRecovery"]>[0];
 const TASK_ENVIRONMENT_STOP_UNCONFIRMED = "SANDBOX_TASK_ENVIRONMENT_STOP_UNCONFIRMED";

@@ -13,7 +13,6 @@ import http.server
 import unittest
 
 HERE = Path(__file__).resolve().parent
-NODE = os.environ.get('ROLLBACK_TEST_NODE', 'node')
 PACKET_PARAMETERS = json.loads((HERE / 'fixtures' / 'twelfth-parameters.json').read_text())
 
 
@@ -61,55 +60,6 @@ def packet_from_template(target):
     return target
 
 
-def recovery_database(path, deployment):
-    connection = sqlite3.connect(path)
-    connection.execute('CREATE TABLE deployments (id TEXT PRIMARY KEY, owner_id TEXT, agent_id TEXT, revision INTEGER, status TEXT, authority_epoch INTEGER, fencing_token INTEGER, transfer_id TEXT)')
-    connection.execute('INSERT INTO deployments VALUES (?,?,?,?,?,?,?,?)', [deployment[key] for key in ('id', 'ownerId', 'agentId', 'revision', 'status', 'authorityEpoch', 'fencingToken', 'transferId')])
-    connection.commit()
-    connection.close()
-
-
-def mirror_file(path, deployment):
-    path.write_text(json.dumps({'schemaVersion': 1, **deployment}, separators=(',', ':')) + '\n')
-    os.chmod(path, 0o600)
-
-
-class AuthorityMirrorTest(unittest.TestCase):
-    def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        self.root = Path(self.directory.name)
-        self.database = self.root / 'recovery.sqlite'
-        self.mirror = self.root / 'authority.json'
-        self.evidence = self.root / 'evidence'
-        self.evidence.mkdir()
-        recovery_database(self.database, DEPLOYMENT)
-
-    def tearDown(self):
-        self.directory.cleanup()
-
-    def align(self):
-        return remote.align_authority_mirror(self.mirror, self.database, DEPLOYMENT['id'], self.evidence, os.getuid(), os.getgid(), '20261025T120000Z', (os.getuid(), os.getgid()))
-
-    def test_mirror_advanced_by_the_new_release_is_set_back_to_the_recovery_point(self):
-        mirror_file(self.mirror, {**DEPLOYMENT, 'revision': 9, 'fencingToken': 14})
-        original = self.mirror.read_bytes()
-        result = self.align()
-        self.assertTrue(result['changed'])
-        self.assertEqual(json.loads(self.mirror.read_text()), {'schemaVersion': 1, **DEPLOYMENT})
-        self.assertEqual(stat.S_IMODE(self.mirror.stat().st_mode), 0o600)
-        self.assertEqual(Path(result['savedOriginal']).read_bytes(), original)
-        self.assertEqual(result['originalSha256'], hashlib.sha256(original).hexdigest())
-        self.assertEqual((result['fencingTokenBefore'], result['fencingTokenAfter']), (14, 12))
-        self.assertEqual(sorted(path.name for path in self.root.iterdir()), ['authority.json', 'evidence', 'recovery.sqlite'])
-
-    def test_mirror_already_matching_the_recovery_point_is_left_alone(self):
-        mirror_file(self.mirror, DEPLOYMENT)
-        before = self.mirror.stat()
-        self.assertFalse(self.align()['changed'])
-        self.assertEqual(self.mirror.stat().st_ino, before.st_ino)
-        self.assertEqual(list(self.evidence.iterdir()), [])
-
-
 class PlanTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -120,101 +70,27 @@ class PlanTest(unittest.TestCase):
     def setUp(self):
         self.plan = orchestrator.rollback_plan(self.packet)
 
-    def test_plan_matches_the_packet_rollback_route(self):
+    def test_plan_names_what_the_packet_replaces(self):
         binding = json.loads((self.packet / 'inputs' / 'bindings.json').read_text())
-        schema = binding['maintenance']['expectedInitialSchema']
-        self.assertEqual(self.plan['recoveryId'], binding['maintenance']['recovery' + str(schema) + 'Id'])
-        self.assertEqual(self.plan['oldPrefix'], binding['paths']['oldPrefix'])
-        self.assertEqual(self.plan['evidenceRoot'], binding['paths']['evidenceRoot'])
+        for key, value in {'oldPrefix': binding['paths']['oldPrefix'], 'evidenceRoot': binding['paths']['evidenceRoot'], 'config': binding['paths']['config'], 'database': binding['paths']['database'], 'unit': binding['service']['unit'], 'unitPath': binding['service']['unitFragmentPath'], 'oldUnitSha256': binding['service']['oldUnitSha256'], 'oldConfigSha256': binding['service']['oldConfigSha256']}.items():
+            self.assertEqual(self.plan[key], value, key)
 
-    def test_plan_runs_only_steps_the_packet_and_deploy_script_define(self):
-        step_table = (self.packet / 'steps' / 'run-step.py').read_text()
-        steps = set(re.findall(r"'(S[0-9]+_[A-Z0-9_]+)'", step_table))
-        for action in (self.plan['restoreAction'], self.plan['controlAction']):
-            self.assertIn(action, steps)
-        maintenance = set(re.findall(r"'(S[0-9]+_[A-Z0-9_]+)'", re.search(r'^MAINTENANCE_ACTIONS = \{([^}]*)\}', step_table, re.M).group(1)))
-        self.assertIn(self.plan['restoreAction'], maintenance)
-        self.assertNotIn(self.plan['controlAction'], maintenance)
-        self.assertRegex(step_table, "'" + re.escape(self.plan['controlAction']) + r"': \[[^\]]*'" + re.escape(self.plan['restoreAction']) + r"'\]")
-        orders = [order.split() for order in re.findall(r'actions=\(([^)]*)\)', (HERE / 'deploy.sh').read_text())]
-        self.assertTrue(orders)
-        copies = {action for order in orders for action in order if action.startswith('S3_')}
-        self.assertEqual(len(copies), 1)
-        self.assertEqual(self.plan['recoveryReport'], copies.pop().lower() + '-result.json')
-
-    def test_generated_approval_passes_the_packet_maintenance_check(self):
-        approval = remote.approval_document(self.plan, 'a' * 64, '20261025T120000Z')
-        script = (
-            'import { readFileSync } from "node:fs";'
-            'const common = await import(process.argv[1]);'
-            'const binding = JSON.parse(readFileSync(process.argv[2], "utf8"));'
-            'const approval = JSON.parse(process.argv[3]);'
-            'common.verifyRollbackApproval(approval, common.rollbackApprovalExpectation(binding, approval.action));'
-            'console.log("APPROVAL_ACCEPTED");'
-        )
-        child = subprocess.run([NODE, '--input-type=module', '-e', script, (self.packet / 'maintenance' / 'maintenance-common.mjs').as_uri(), str(self.packet / 'inputs' / 'bindings.json'), json.dumps(approval)], capture_output=True, text=True, check=False)
-        self.assertEqual(child.returncode, 0, child.stderr)
-        self.assertIn('APPROVAL_ACCEPTED', child.stdout)
+    def test_every_value_the_remote_side_reads_is_in_the_plan(self):
+        source = (HERE / 'rollback-remote.py').read_text()
+        read = set(re.findall(r"plan(?:\['|\.get\(')([A-Za-z0-9]+)'", source))
+        self.assertEqual(read - {'pausedBackupTimers'}, set(self.plan) - {'address', 'oldPrefix'})
 
 
 class RouteTest(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
-        root = Path(self.directory.name)
-        (root / 'config.json').write_bytes(b'old-config')
-        (root / 'unit').write_bytes(b'old-unit')
-        (root / 'evidence').mkdir()
-        self.plan = {'config': str(root / 'config.json'), 'unitPath': str(root / 'unit'), 'evidenceRoot': str(root / 'evidence'), 'oldConfigSha256': hashlib.sha256(b'old-config').hexdigest(), 'oldUnitSha256': hashlib.sha256(b'old-unit').hexdigest(), 'databaseChangingReports': orchestrator.DATABASE_CHANGING_REPORTS}
-        self.root = root
-
-    def tearDown(self):
-        self.directory.cleanup()
-
-    def test_stop_before_any_switch_only_needs_the_old_release_started(self):
-        (self.root / 'evidence' / 'step-s6_sign-1-result.json').write_text('{}')
-        self.assertTrue(remote.untouched(self.plan))
-
-    def test_I261128_a_failed_read_only_database_status_check_only_needs_the_old_release_started(self):
-        (self.root / 'evidence' / 'step-s7_db_status-1795873685446334318-result.json').write_text('{}')
-        self.assertTrue(remote.untouched(self.plan))
-
-    def test_applied_config_needs_the_restore(self):
-        (self.root / 'evidence' / 'step-s7_config_apply-1-started.json').write_text('{}')
-        self.assertFalse(remote.untouched(self.plan))
-
-    def test_catalog_upgrade_needs_the_restore(self):
-        (self.root / 'evidence' / 'step-s7_catalog_upgrade-1-result.json').write_text('{}')
-        self.assertFalse(remote.untouched(self.plan))
-
-    def test_started_new_release_needs_the_restore(self):
-        (self.root / 'evidence' / 'step-s7_switch_start-1-started.json').write_text('{}')
-        self.assertFalse(remote.untouched(self.plan))
-
-    def test_changed_config_needs_the_restore(self):
-        (self.root / 'config.json').write_bytes(b'new-config')
-        self.assertFalse(remote.untouched(self.plan))
-
-    def test_missing_evidence_root_counts_as_untouched(self):
-        self.plan['evidenceRoot'] = str(self.root / 'absent')
-        self.assertTrue(remote.untouched(self.plan))
-
-
-class HandedOverRouteTest(unittest.TestCase):
-    def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        root = Path(self.directory.name)
-        (root / 'config.json').write_bytes(b'new-config')
-        os.chmod(root / 'config.json', 0o600)
-        (root / 'unit').write_bytes(b'new-unit')
-        os.chmod(root / 'unit', 0o644)
-        evidence = root / 'evidence'
-        evidence.mkdir()
-        (evidence / 'original-config.json').write_bytes(b'old-config')
-        (evidence / 'original-unit.service').write_bytes(b'old-unit')
-        (evidence / 'step-s7_handover-1-result.json').write_text('{}')
-        (evidence / orchestrator.HANDOVER_RECEIPT).write_text(json.dumps({'passed': True}))
-        self.plan = {'unit': 'himawari.service', 'config': str(root / 'config.json'), 'unitPath': str(root / 'unit'), 'evidenceRoot': str(evidence), 'oldConfigSha256': hashlib.sha256(b'old-config').hexdigest(), 'oldUnitSha256': hashlib.sha256(b'old-unit').hexdigest(), 'databaseChangingReports': orchestrator.DATABASE_CHANGING_REPORTS, 'handoverReport': orchestrator.HANDOVER_RECEIPT, 'uid': os.getuid(), 'gid': os.getgid()}
-        self.root = root
+        self.root = Path(self.directory.name)
+        (self.root / 'config.json').write_bytes(b'old-config')
+        os.chmod(self.root / 'config.json', 0o600)
+        (self.root / 'unit').write_bytes(b'old-unit')
+        os.chmod(self.root / 'unit', 0o644)
+        (self.root / 'evidence').mkdir()
+        self.plan = {'unit': 'himawari.service', 'config': str(self.root / 'config.json'), 'unitPath': str(self.root / 'unit'), 'evidenceRoot': str(self.root / 'evidence'), 'oldConfigSha256': hashlib.sha256(b'old-config').hexdigest(), 'oldUnitSha256': hashlib.sha256(b'old-unit').hexdigest()}
         self.calls = []
         self.saved = remote.service, remote.stop_service, remote.subprocess.run
         remote.service = lambda unit: {'ActiveState': 'active', 'SubState': 'running'}
@@ -225,31 +101,40 @@ class HandedOverRouteTest(unittest.TestCase):
         remote.service, remote.stop_service, remote.subprocess.run = self.saved
         self.directory.cleanup()
 
-    def test_I120_a_release_that_took_over_by_handover_is_rolled_back_by_putting_back_the_old_unit_and_config_without_a_restore(self):
-        result = remote.prepare(self.plan)
-        self.assertEqual(result['route'], 'handed-over')
-        self.assertEqual(((self.root / 'unit').read_bytes(), (self.root / 'config.json').read_bytes()), (b'old-unit', b'old-config'))
-        self.assertEqual(self.calls, [['daemon-reload']])
-        self.assertEqual((stat.S_IMODE((self.root / 'config.json').stat().st_mode), stat.S_IMODE((self.root / 'unit').stat().st_mode)), (0o600, 0o644))
+    def preserve(self, unit=b'old-unit'):
+        (self.root / 'evidence' / 'original-config.json').write_bytes(b'old-config')
+        (self.root / 'evidence' / 'original-unit.service').write_bytes(unit)
 
-    def test_a_failed_handover_receipt_is_not_a_handed_over_release(self):
-        (self.root / 'evidence' / orchestrator.HANDOVER_RECEIPT).write_text(json.dumps({'passed': False}))
-        self.assertFalse(remote.handed_over(self.plan))
+    def test_a_handover_that_put_everything_back_itself_only_needs_the_old_release_started(self):
+        for evidence_root in (self.plan['evidenceRoot'], str(self.root / 'absent')):
+            self.assertEqual(remote.prepare({**self.plan, 'evidenceRoot': evidence_root})['route'], 'start-only')
+        self.assertEqual(self.calls, [])
 
-    def test_a_handover_after_a_database_changing_step_still_needs_the_restore(self):
-        (self.root / 'evidence' / 'step-s7_switch_start-1-started.json').write_text('{}')
-        self.assertFalse(remote.handed_over(self.plan))
+    def test_I120_a_release_that_took_over_is_rolled_back_by_putting_back_the_old_unit_and_config_without_a_restore(self):
+        self.preserve()
+        for changed in (('config.json',), ('unit',), ('config.json', 'unit')):
+            with self.subTest(changed=changed):
+                self.calls.clear()
+                for name in changed:
+                    (self.root / name).write_bytes(b'new')
+                self.assertEqual(remote.prepare(self.plan)['route'], 'originals-put-back')
+                self.assertEqual(((self.root / 'unit').read_bytes(), (self.root / 'config.json').read_bytes()), (b'old-unit', b'old-config'))
+                self.assertEqual(self.calls, [['daemon-reload']])
+                self.assertEqual((stat.S_IMODE((self.root / 'config.json').stat().st_mode), stat.S_IMODE((self.root / 'unit').stat().st_mode)), (0o600, 0o644))
 
     def test_changed_preserved_originals_are_refused_before_anything_is_written(self):
-        (self.root / 'evidence' / 'original-unit.service').write_bytes(b'other-unit')
-        with self.assertRaisesRegex(RuntimeError, 'ROLLBACK_HANDOVER_ORIGINALS_CHANGED'):
+        self.preserve(unit=b'other-unit')
+        (self.root / 'unit').write_bytes(b'new-unit')
+        with self.assertRaisesRegex(RuntimeError, 'ROLLBACK_ORIGINALS_CHANGED'):
             remote.prepare(self.plan)
         self.assertEqual(((self.root / 'unit').read_bytes(), self.calls), (b'new-unit', []))
 
-    def test_the_handover_step_writes_the_receipt_and_originals_the_rollback_reads(self):
+    def test_the_handover_step_writes_the_originals_the_rollback_reads(self):
         handover = (HERE / 'packet-template' / 'systemd' / 'S7-handover.py').read_text()
-        for name in (orchestrator.HANDOVER_RECEIPT, 'original-config.json', 'original-unit.service'):
-            self.assertIn("retain" + ("_json" if name.endswith('-result.json') else "") + "('" + name + "'", handover)
+        source = (HERE / 'rollback-remote.py').read_text()
+        for name in ('original-config.json', 'original-unit.service'):
+            self.assertIn("retain('" + name + "'", handover)
+            self.assertIn("evidence / '" + name + "'", source)
 
 
 class FallbackTest(unittest.TestCase):
@@ -289,20 +174,20 @@ class FallbackTest(unittest.TestCase):
 
     def test_I261128_every_rollback_failure_ends_with_the_fallback_and_still_reports_failure(self):
         source = (HERE / 'rollback.py').read_text()
-        self.assertIn("    try:\n        route = recover(packet, plan, paused)\n    except SystemExit as stopped:\n        keep_old_release_running(plan, stopped)\n    finally:\n        resume_backups(plan, paused)", source)
+        self.assertIn("    try:\n        route = recover(plan, paused)\n    except SystemExit as stopped:\n        keep_old_release_running(plan, stopped)\n    finally:\n        resume_backups(plan, paused)", source)
         asked = []
         with self.assertRaises(SystemExit) as raised:
-            orchestrator.keep_old_release_running(self.plan, SystemExit('ROLLBACK_STOPPED STEP_FAILED:S9_RAW_CONTROL51 exit=1'), lambda plan, mode: asked.append(mode) or {'started': True})
+            orchestrator.keep_old_release_running(self.plan, SystemExit('ROLLBACK_STOPPED REMOTE_PREPARE_FAILED'), lambda plan, mode: asked.append(mode) or {'started': True})
         self.assertEqual(asked, ['fallback'])
-        self.assertIn('STEP_FAILED:S9_RAW_CONTROL51', str(raised.exception.code))
+        self.assertIn('REMOTE_PREPARE_FAILED', str(raised.exception.code))
         self.assertIn('the old release is running', str(raised.exception.code))
 
     def test_a_failed_fallback_reports_both_failures(self):
         def refuse(plan, mode):
             raise SystemExit('ROLLBACK_STOPPED REMOTE_FALLBACK_FAILED')
         with self.assertRaises(SystemExit) as raised:
-            orchestrator.keep_old_release_running(self.plan, SystemExit('ROLLBACK_STOPPED STEP_FAILED:S9_RAW_CONTROL51 exit=1'), refuse)
-        self.assertEqual(str(raised.exception.code), 'ROLLBACK_STOPPED STEP_FAILED:S9_RAW_CONTROL51 exit=1 and ROLLBACK_STOPPED REMOTE_FALLBACK_FAILED')
+            orchestrator.keep_old_release_running(self.plan, SystemExit('ROLLBACK_STOPPED REMOTE_PREPARE_FAILED'), refuse)
+        self.assertEqual(str(raised.exception.code), 'ROLLBACK_STOPPED REMOTE_PREPARE_FAILED and ROLLBACK_STOPPED REMOTE_FALLBACK_FAILED')
 
 
 class BackupHoldTest(unittest.TestCase):
@@ -346,11 +231,11 @@ class BackupHoldTest(unittest.TestCase):
         remote.resume_backups({'pausedBackupTimers': ['himawari-backup.timer']}, clock=lambda: self.calls.append(['clock']) or 1797395551.0)
         self.assertEqual(self.calls, [['clock'], ['start', 'himawari-backup.timer']])
 
-    def test_I261213_2367_backups_are_held_before_the_rollback_stops_the_service_or_restores_the_database(self):
+    def test_I261213_2367_backups_are_held_before_the_rollback_stops_the_service(self):
         asked = []
         answers = {'pause-backups': {'pausedBackupTimers': ['himawari-backup.timer']}, 'prepare': {'route': 'start-only'}, 'start': {}}
         paused = []
-        route = orchestrator.recover(Path('/nonexistent'), {}, paused, lambda plan, mode: asked.append(mode) or answers[mode])
+        route = orchestrator.recover({}, paused, lambda plan, mode: asked.append(mode) or answers[mode])
         self.assertEqual((route, asked, paused), ('start-only', ['pause-backups', 'prepare', 'start'], ['himawari-backup.timer']))
 
     def test_timers_that_cannot_be_started_again_do_not_hide_how_the_rollback_ended(self):

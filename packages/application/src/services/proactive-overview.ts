@@ -13,7 +13,6 @@ import {
   type ProactiveVerdict,
 } from "../ports/proactive-checks.js";
 import type { ProactiveMail, ProactiveSource } from "../ports/proactive-sources.js";
-import type { WebPushFeedback } from "../ports/web-push.js";
 import { ruleBookFor } from "../rules/rule-book.js";
 import {
   floorHitIds,
@@ -24,7 +23,6 @@ import {
 
 const AUDIT_DAYS = 7;
 const METRIC_DAYS = 30;
-const REACTION_WINDOW_MS = 24 * 3_600_000;
 const DAY_MS = 24 * 3_600_000;
 
 export interface ProactiveOverviewInsight {
@@ -41,7 +39,6 @@ export interface ProactiveOverviewInsight {
   readonly priority: ProactiveInsight["priority"];
   readonly status: ProactiveInsight["status"];
   readonly pushed: boolean;
-  readonly pushReaction: "opened" | "dismissed" | null;
   readonly rating: ProactiveRating | null;
   readonly decisionId: string;
   readonly createdAt: string;
@@ -65,7 +62,6 @@ export interface ProactiveOverviewDecision {
   readonly verdict: ProactiveVerdict;
   readonly reasonCode: string;
   readonly counts: ProactiveCounts;
-  readonly opened: boolean;
   readonly rating: ProactiveRating | null;
 }
 
@@ -123,7 +119,6 @@ export async function readProactiveOverview(options: {
   readonly timeZone: OwnerTimeZoneReader;
   readonly dailyCostMicros: number;
   readonly now: string;
-  readonly feedback: (sentFrom: string) => Promise<readonly WebPushFeedback[]>;
 }): Promise<ProactiveOverview> {
   const { scope, store, seal, now } = options;
   const settings = await store.readSettings(scope);
@@ -150,13 +145,6 @@ export async function readProactiveOverview(options: {
     (await store.costSince({ ...scope, since: today })) >= options.dailyCostMicros ||
     decisionsToday.some(({ verdict }) => verdict === "capped_daily");
   const metricSince = new Date(Date.parse(now) - METRIC_DAYS * DAY_MS).toISOString();
-  const feedback = new Map(
-    (await options.feedback(metricSince)).map((entry) => [entry.sourceKey, entry]),
-  );
-  const reaction = (sourceKey: string | null) => {
-    const sent = sourceKey ? feedback.get(sourceKey) : undefined;
-    return sent?.openedAt ? "opened" : sent?.dismissedAt ? "dismissed" : null;
-  };
   const auditSince = new Date(Date.parse(now) - AUDIT_DAYS * DAY_MS).toISOString();
   const insights: ProactiveOverviewInsight[] = [];
   const filteredInsights: ProactiveOverviewAuditItem[] = [];
@@ -211,7 +199,6 @@ export async function readProactiveOverview(options: {
         priority: insight.priority,
         status: insight.status,
         pushed: insight.pushSourceKey !== null,
-        pushReaction: reaction(insight.pushSourceKey),
         rating: insight.ownerRating,
         decisionId: insight.decisionId,
         createdAt: insight.createdAt,
@@ -268,19 +255,8 @@ export async function readProactiveOverview(options: {
   let misfires = 0;
   for (const decision of recent) {
     if (decision.verdict !== "pushed" && decision.verdict !== "deferred") continue;
-    const sent = decision.pushSourceKey ? feedback.get(decision.pushSourceKey) : undefined;
-    const opened =
-      sent?.openedAt !== null &&
-      sent?.openedAt !== undefined &&
-      Date.parse(sent.openedAt) - Date.parse(sent.firstSentAt) <= REACTION_WINDOW_MS;
-    if (decision.ownerRating === "useful" || opened) hits += 1;
-    else if (
-      decision.ownerRating === "unneeded" ||
-      (sent !== undefined &&
-        (sent.dismissedAt !== null ||
-          Date.parse(now) - Date.parse(sent.firstSentAt) > REACTION_WINDOW_MS))
-    )
-      misfires += 1;
+    if (decision.ownerRating === "useful") hits += 1;
+    else if (decision.ownerRating === "unneeded") misfires += 1;
   }
   const missedAudit = (
     await store.listProcessed({ ...scope, since: metricSince, outcome: "ignore", limit: 500 })
@@ -292,9 +268,6 @@ export async function readProactiveOverview(options: {
       verdict: decision.verdict,
       reasonCode: decision.reasonCode,
       counts: decision.counts,
-      opened: decision.pushSourceKey
-        ? (feedback.get(decision.pushSourceKey)?.openedAt ?? null) !== null
-        : false,
       rating: decision.ownerRating,
     }),
   );

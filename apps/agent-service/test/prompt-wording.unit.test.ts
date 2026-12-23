@@ -583,11 +583,21 @@ describe("[PROMPT-TOOL-NAMES] identity prompts name only tools that every such r
   });
 });
 
-describe("[PROMPT-WORDING] multi-step work starts with one sentence about the plan", () => {
-  const preamble = "在第一次调工具的那次回复里，先用一句话告诉用户你打算怎么做";
+describe("[PROMPT-WORDING] [ADR-0390] a reply that has to look something up starts with one sentence", () => {
+  const preamble = "就在第一次调工具的那次回复里，先用一句短话告诉用户你去做什么";
 
   it("asks the main thread to say what it is about to do before its first tool call", () => {
     expect(HIMAWARI_IDENTITY).toContain(preamble);
+  });
+
+  it("REVERSE: no longer tells it to stay quiet for one or two lookups", () => {
+    expect(HIMAWARI_IDENTITY).not.toContain("不加这句");
+    expect(HIMAWARI_IDENTITY).toContain("一两次查询就能答的也一样");
+  });
+
+  it("keeps it out of rounds that need no sentence", () => {
+    expect(HIMAWARI_IDENTITY).toContain("不用查就能答的");
+    expect(HIMAWARI_IDENTITY).toContain("被外来的事叫醒");
   });
 
   it("keeps it out of a subthread, which does not talk to the user", () => {

@@ -52,6 +52,7 @@ export interface ContextProjectionServiceDependencies {
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
+  readonly history?: RuntimeHistoryService;
 }
 
 export class ContextProjectionService implements RuntimeProjectionPort {
@@ -60,7 +61,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
 
   constructor(dependencies: ContextProjectionServiceDependencies) {
     this.#dependencies = dependencies;
-    this.#history = new RuntimeHistoryService(dependencies);
+    this.#history = dependencies.history ?? new RuntimeHistoryService(dependencies);
   }
 
   async resolveProjection(input: RuntimeProjectionRequest): Promise<RuntimeProjection> {
@@ -69,7 +70,11 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     const envelope =
       input.historyFallback === "thread_messages" ? withoutRuntimeHistory(read) : read;
     const nativeHistory = envelope.runtimeHistory
-      ? await this.#history.load(envelope.runtimeHistory.reference, modelVisibleCeiling())
+      ? await this.#history.loadPrepared(
+          input.runId,
+          envelope.runtimeHistory.reference,
+          modelVisibleCeiling(),
+        )
       : undefined;
     const attachmentClassifications: DataClassification[] = [];
     const attachments = { count: 0 };

@@ -3,7 +3,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { sceneReachIn, scenesByPull, scenesOverBaseline } from "./apple-audit-scenes.mjs";
 import { touchesAppleClient } from "./apple-scope.mjs";
-import { findGreenBase, getJson, getPages, gh, jobMatches } from "./main-green.mjs";
+import { findGreenBase, getJson, getPages, gh, isNightly, jobMatches } from "./main-green.mjs";
 
 export function marker(runId) {
   return `<!-- main-claim:${runId} -->`;
@@ -116,7 +116,9 @@ async function main() {
     runId,
     getJson,
     getPages,
-    event: process.env.GITHUB_EVENT_NAME === "schedule" ? "schedule" : "push",
+    ...(process.env.GITHUB_EVENT_NAME === "schedule" || process.env.NIGHTLY === "true"
+      ? { counts: isNightly }
+      : { event: "push" }),
   });
   const commits = base
     ? (await getJson(`repos/${repo}/compare/${base}...${head}`)).commits.map((commit) => commit.sha)

@@ -33,41 +33,7 @@ function git(args) {
   return execFileSync("git", args, { encoding: "utf8" }).trim();
 }
 
-function lastBuiltCommit(repo) {
-  const sha = execFileSync(
-    "gh",
-    [
-      "api",
-      `repos/${repo}/actions/workflows/testflight.yml/runs?status=success&branch=main&per_page=1`,
-      "--jq",
-      '.workflow_runs[0].head_sha // ""',
-    ],
-    { encoding: "utf8" },
-  ).trim();
-  if (!sha) return "";
-  try {
-    git(["cat-file", "-e", `${sha}^{commit}`]);
-    return sha;
-  } catch {
-    return "";
-  }
-}
-
-export function changedSinceOutput(previous, changedLog) {
-  return `client=${!previous || changedLog.length > 0}\nprevious=${previous}\n`;
-}
-
-function changedSince(head) {
-  const repo = process.env.GITHUB_REPOSITORY;
-  const previous = lastBuiltCommit(repo);
-  const log = previous
-    ? git(["log", "--format=%H", `${previous}..${head}`, "--", ...appPaths])
-    : "";
-  process.stdout.write(changedSinceOutput(previous, log));
-}
-
 function main() {
-  if (process.argv[2] === "--changed-since-last-build") return changedSince(process.argv[3]);
   const [from, to, build, flag, jsonPath] = process.argv.slice(2);
   const files = from
     ? git(["diff", "--name-only", "--diff-filter=A", `${from}..${to}`, "--", changesDirectory])

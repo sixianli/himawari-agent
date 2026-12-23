@@ -667,8 +667,8 @@ describe("[P4-5] real memory eval run", () => {
     const test = harness({
       memories: [],
       decisions: [
-        { kind: "proactive", outcome: "pushed", ownerRating: "useful", delivered: true },
-        { kind: "consolidation", outcome: "merged", ownerRating: "unneeded", delivered: false },
+        { kind: "proactive", outcome: "pushed", ownerRating: "useful" },
+        { kind: "consolidation", outcome: "merged", ownerRating: "unneeded" },
       ],
     });
     const report = await test.service.run("weekly", LIMITS);

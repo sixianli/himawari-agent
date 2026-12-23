@@ -257,4 +257,40 @@ describe("protected runtime history", () => {
     expect((await f.service.load(after, "private")).messages).toEqual(compacted);
     expect((await f.service.load(before, "private")).messages).toEqual(messages);
   });
+
+  it("reads the saved history once for a round that needs it both to look up earlier talk and to build the request", async () => {
+    const f = fixture();
+    const reference = await f.service.save({
+      runId: createRunId("history-run"),
+      dataClassification: "private",
+      messages,
+    });
+    let reads = 0;
+    let broken = false;
+    const service = new RuntimeHistoryService({
+      ...f.dependencies,
+      payloads: {
+        get: async (ref) => {
+          reads += 1;
+          if (broken) throw new Error("PAYLOAD_READ_FAILED");
+          return f.dependencies.payloads.get(ref);
+        },
+      },
+    });
+    const next = createRunId("history-run-next");
+    const other = createRunId("history-run-other");
+    expect((await service.prepare(next, reference, "private")).messages).toEqual(messages);
+    expect(reads).toBe(messages.length);
+    expect((await service.loadPrepared(next, reference, "private")).messages).toEqual(messages);
+    expect(reads).toBe(messages.length);
+    expect((await service.loadPrepared(next, reference, "private")).messages).toEqual(messages);
+    expect((await service.loadPrepared(other, reference, "private")).messages).toEqual(messages);
+    expect(reads).toBe(messages.length * 3);
+    broken = true;
+    await expect(service.prepare(next, reference, "private")).rejects.toThrow(
+      "PAYLOAD_READ_FAILED",
+    );
+    broken = false;
+    expect((await service.loadPrepared(next, reference, "private")).messages).toEqual(messages);
+  });
 });

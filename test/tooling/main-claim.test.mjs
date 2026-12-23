@@ -16,6 +16,8 @@ import {
   findLastRanBase,
   greenBase,
   isGreen,
+  isNightly,
+  NIGHTLY_RUN_TITLE,
 } from "../../scripts/ci/main-green.mjs";
 
 const job = (name, conclusion) => ({ name, conclusion });
@@ -86,13 +88,17 @@ describe("main 上检查失败时找人认领", () => {
     ).toBe(true);
   });
 
-  it("凌晨审计从上次真的跑过审计的定时运行算起，跳过和取消的不算", async () => {
+  it("凌晨审计从上次真的跑过审计的那一晚算起，生产机准点触发的和 GitHub 定时的都算；手动跑的、跳过和取消的不算", async () => {
+    const onTime = { event: "workflow_dispatch", display_title: NIGHTLY_RUN_TITLE };
+    const byHand = { event: "workflow_dispatch", display_title: "Apple" };
     const runs = [
-      { id: 9, head_sha: "c".repeat(40), created_at: "2026-11-29T18:00:00Z" },
-      { id: 8, head_sha: "b".repeat(40), created_at: "2026-11-28T18:00:00Z" },
-      { id: 7, head_sha: "a".repeat(40), created_at: "2026-11-27T18:00:00Z" },
+      { id: 6, head_sha: "d".repeat(40), created_at: "2026-11-30T02:00:00Z", ...byHand },
+      { id: 9, head_sha: "c".repeat(40), created_at: "2026-11-29T18:00:00Z", ...onTime },
+      { id: 8, head_sha: "b".repeat(40), created_at: "2026-11-28T18:00:00Z", ...onTime },
+      { id: 7, head_sha: "a".repeat(40), created_at: "2026-11-27T18:00:00Z", event: "schedule" },
     ];
     const jobs = {
+      6: [job("apple/iphone-accessibility-build", "success")],
       9: [job("apple/iphone-accessibility-build", "skipped")],
       8: [job("apple/iphone-accessibility-build", "failure")],
       7: [job("apple/iphone-accessibility-build", "success")],
@@ -102,10 +108,9 @@ describe("main 上检查失败时找人认领", () => {
         repo: "o/r",
         workflow: "apple.yml",
         job: "apple/iphone-accessibility-build",
-        event: "schedule",
         runId,
         getJson: async (endpoint) => {
-          expect(endpoint).toContain("branch=main&event=schedule&status=completed");
+          expect(endpoint).toContain("branch=main&status=completed");
           return { workflow_runs: runs };
         },
         getPages: async (endpoint, pick) =>
@@ -188,6 +193,42 @@ describe("main 上检查失败时找人认领", () => {
     expect(body).not.toContain("登记表");
   });
 
+  it("每晚那次失败时只和以前的每晚比，手动只挑几个场景审的那次绿了不算", async () => {
+    const base = await findGreenBase({
+      repo: "o/r",
+      workflow: "apple.yml",
+      prefixes: ["apple/iphone-accessibility", "apple/scroll"],
+      runId: "10",
+      counts: isNightly,
+      getJson: async (endpoint) => {
+        expect(endpoint).toContain("branch=main&status=completed");
+        return {
+          workflow_runs: [
+            {
+              id: 9,
+              head_sha: "c".repeat(40),
+              created_at: "2026-12-23T03:00:00Z",
+              event: "workflow_dispatch",
+              display_title: "Apple",
+            },
+            {
+              id: 8,
+              head_sha: "b".repeat(40),
+              created_at: "2026-12-22T15:30:00Z",
+              event: "workflow_dispatch",
+              display_title: NIGHTLY_RUN_TITLE,
+            },
+          ],
+        };
+      },
+      getPages: async (_endpoint, pick) =>
+        pick({
+          jobs: [job("apple/iphone-accessibility 0/1", "success"), job("apple/scroll", "success")],
+        }),
+    });
+    expect(base).toBe("b".repeat(40));
+  });
+
   it("按时间从新往旧逐个取运行的作业，找到上一次全部通过就停", async () => {
     const runs = [
       { id: 9, head_sha: "c".repeat(40), created_at: "2026-11-27T03:00:00Z" },
@@ -205,6 +246,7 @@ describe("main 上检查失败时找人认领", () => {
       workflow: "apple.yml",
       prefixes,
       runId: "10",
+      event: "push",
       getJson: async (endpoint) => {
         expect(endpoint).toContain("branch=main&event=push&status=completed");
         return { workflow_runs: runs };

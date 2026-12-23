@@ -3,6 +3,7 @@ import {
   budgetedFetch,
   createEvalBudget,
   EvalBudgetExceeded,
+  EvalCapTooTight,
   usageFromResponseText,
 } from "../../scripts/evals/eval-budget.mjs";
 
@@ -60,6 +61,46 @@ describe("评测花费上限在发请求之前判断", () => {
     budget.spendFixed(0.006);
     expect(() => budget.spendFixed(0.006)).toThrow(EvalBudgetExceeded);
     expect(budget.spentUsd).toBeCloseTo(0.006, 12);
+  });
+
+  function finishOne(budget) {
+    budget
+      .admit({ requestBytes: 1_000, maxOutputTokens: 16_000 })
+      .settle({ input: 13_000, output: 1_000 });
+  }
+
+  it("运行 50980874158 那样上限只比总花费多一点时，做完第一题就停，并写明要提到多少", () => {
+    const budget = createEvalBudget({ capUsd: 0.36, price: sonnet });
+    finishOne(budget);
+    expect(budget.spentUsd).toBeCloseTo(0.036, 12);
+    let stopped;
+    try {
+      budget.finishedRuns(1, 6);
+    } catch (error) {
+      stopped = error;
+    }
+    expect(stopped).toBeInstanceOf(EvalCapTooTight);
+    expect(stopped.message).toMatch(/^EVAL_CAP_TOO_TIGHT 做完 1\/6 题次/u);
+    expect(stopped.projectedUsd).toBeGreaterThan(0.36);
+    expect(stopped.message).toContain(
+      `${(Math.ceil(stopped.projectedUsd * 100) / 100).toFixed(2)} 美元以上`,
+    );
+  });
+
+  it("照提示的数提高上限后，同样的题一路做完都不会停", () => {
+    const budget = createEvalBudget({ capUsd: 0.4, price: sonnet });
+    for (let done = 1; done <= 6; done += 1) {
+      finishOne(budget);
+      budget.finishedRuns(done, 6);
+    }
+    expect(budget.spentUsd).toBeCloseTo(0.216, 12);
+  });
+
+  it("已经做过一半就不再提前停，留给逐次的上限判断", () => {
+    const budget = createEvalBudget({ capUsd: 0.3, price: sonnet });
+    for (let done = 1; done <= 4; done += 1) finishOne(budget);
+    expect(() => budget.finishedRuns(4, 6)).not.toThrow();
+    expect(() => budget.finishedRuns(3, 6)).toThrow(EvalCapTooTight);
   });
 
   it("没设上限就不能开跑", () => {

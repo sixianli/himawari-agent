@@ -2,6 +2,7 @@
 import AppKit
 import Foundation
 import HimawariCore
+import HimawariDesign
 import Observation
 
 struct MacChromeInstaller {
@@ -193,8 +194,7 @@ final class MacChromeModel {
         guard let installer else { return }
         do {
             let folder = try installer.install()
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(folder.path, forType: .string)
+            SystemCopy.write(folder.path)
             installer.openExtensionsPage()
             installFailed = false
         } catch {

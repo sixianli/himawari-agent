@@ -103,6 +103,29 @@ class DailyTest(unittest.TestCase):
         self.assertEqual((code, errors, len(server.dispatches)), (1, "TESTFLIGHT_DAILY_DISPATCH_REFUSED_401", 1))
         self.assertEqual(self.alert()["code"], "TESTFLIGHT_DAILY_DISPATCH_REFUSED_401")
 
+    def test_nightly_starts_the_audit_and_the_mac_build_on_main(self):
+        code, out, errors, server = self.run_main("nightly")
+        self.assertEqual((code, errors), (0, ""))
+        self.assertEqual(out.splitlines(), ["TESTFLIGHT_DAILY_NIGHTLY_STARTED apple.yml", "TESTFLIGHT_DAILY_NIGHTLY_STARTED mac-release.yml"])
+        self.assertEqual(
+            server.dispatches,
+            [
+                ("/repos/sixianli/himawari-agent/actions/workflows/apple.yml/dispatches", {"ref": "main", "inputs": {"nightly": "true"}}),
+                ("/repos/sixianli/himawari-agent/actions/workflows/mac-release.yml/dispatches", {"ref": "main", "inputs": {"mode": "nightly"}}),
+            ],
+        )
+
+    def test_nightly_still_starts_the_second_one_when_the_first_is_refused_and_never_alerts_the_phone(self):
+        code, out, errors, server = self.run_main("nightly", dispatch_statuses=(404, 204))
+        self.assertEqual((code, out), (1, "TESTFLIGHT_DAILY_NIGHTLY_STARTED mac-release.yml"))
+        self.assertEqual(errors, "TESTFLIGHT_DAILY_DISPATCH_REFUSED_404 apple.yml")
+        self.assertEqual((len(server.dispatches), self.alert()), (2, None))
+
+    def test_a_bad_token_at_night_does_not_alert_the_phone_either(self):
+        Path(self.token_file).write_text("not-a-token\n")
+        code, _, errors, server = self.run_main("nightly")
+        self.assertEqual((code, errors, server.dispatches, self.alert()), (1, "TESTFLIGHT_DAILY_TOKEN_INVALID", [], None))
+
     def test_verify_passes_when_today_run_succeeded(self):
         runs = [{"created_at": iso(140), "status": "completed", "conclusion": "success"}]
         code, out, _, server = self.run_main("verify", runs=runs)

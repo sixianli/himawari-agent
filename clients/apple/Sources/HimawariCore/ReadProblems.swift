@@ -61,7 +61,7 @@ public enum ReadRetry {
     public static func code(_ error: Error) -> String {
         if let error = error as? DeviceAPIError {
             switch error {
-            case let .server(status, code, _, _): return code ?? "HTTP_\(status)"
+            case let .server(status, code, _): return code ?? "HTTP_\(status)"
             case .invalidResponse: return "INVALID_RESPONSE"
             }
         }

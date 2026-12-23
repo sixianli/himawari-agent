@@ -170,7 +170,7 @@ export async function locateUnits({ units, base, merges, probe, timeLeft = () =>
   return found;
 }
 
-export function concludeRound({ plan, parts, rerun, located }) {
+export function concludeRound({ plan, parts, rerun, located, claim = "" }) {
   const known = new Set(plan.known);
   const last = new Map();
   const seconds = {};
@@ -207,7 +207,7 @@ export function concludeRound({ plan, parts, rerun, located }) {
         found.find((entry) => entry.unit === unit) ?? {
           unit,
           culprit: null,
-          why: "not-located",
+          why: claim ? "claimed" : "not-located",
           between: [],
         },
     ),
@@ -215,6 +215,7 @@ export function concludeRound({ plan, parts, rerun, located }) {
     flaky: [...flaky].filter((unit) => !red.includes(unit)),
     unrun: stillUnrun,
     seconds,
+    claim,
   };
 }
 

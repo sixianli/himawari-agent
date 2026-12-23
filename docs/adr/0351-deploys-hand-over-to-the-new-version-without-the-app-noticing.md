@@ -6,7 +6,7 @@ approved_version: "7e7f86aad103"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrXj3RPft3EYYPHtdX5rgwHo"
 approved_at: "2026-12-21T22:06:38Z"
 approved_choice: "同意新版 7e7f86aad103"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0293-how-production-deploys-work.md"
@@ -26,6 +26,7 @@ verified_at: e03a8ad6751f13ddcfa56348079cc350039604d3
 - [根因](#root-cause)
 - [决定](#decision)
 - [上线顺序](#delivery-order)
+- [实现说明](#implementation-notes)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -114,6 +115,15 @@ ChatGPT、Claude 的上线流程没有公开的一手资料，这里不下结论
 - **长回答不重写、不丢字。** 3244 字的最终回答一字不差，只问了一次模型，旧版本等了 14 秒才写完；带工具的一轮在工具执行前停下，新版本接着执行，工具只跑一次。测试是 `production-http-composition-process.test.ts` 里 `[ADR-0351]` 开头的四条。
 - **实测查出五处和决定 3.1 不符，同一个改动里修好。** 等回答写完的这段时间，旧版本已经不接请求；新版本的工具清单变了，停下的那一轮接不上；交接前刚补的一句话，模型看不到；上线脚本只等 90 秒，旧版本获准多等时会被判失败；这一轮里转到后台的命令被打断，新版本的模型不知道。
 - **后台命令不会接着跑。** 命令挂在旧版本进程的连接上，旧版本退出它就停。新版本接上的是“收尾”：已经答完的那一轮，等租约到期（最多 30 秒）后以 `interrupted` 结束，另起一轮告诉用户结果没拿到；还没答完的那一轮，由旧版本在停下时把“命令被中断”写进恢复点，新版本的模型接着就能看到。让命令跨版本继续跑要改命令的执行方式，不在本文档范围内。
+
+<a id="implementation-notes"></a>
+
+## 实现说明
+
+- **等租约到期在回退脚本里。** 决定 6 写的“等租约到期保留给回退脚本”由 `scripts/delivery-mode/rollback-remote.py` 的 `wait_out_unreleased_lease` 做：启动旧版本之前读 `authority_leases`，没释放的租约等到它到期，最多 60 秒。停服步骤里原来那个函数还会把 `-wal` 并回主文件，回退不需要：旧版本打开数据库时 SQLite 自己会并。
+- **旧步骤删了什么。** `S2_STOP`、`S3_COPY51`、`S7_CONFIG_APPLY`、`S7_SWITCH_START` 和它们的测试，以及只有它们用的整目录复制、停服读回、S9 还原。上线只剩 `S1_TRANSPORT S1_INSTALL S6_COMPUTER_CHECK S1_COPY_CHECK S7_HANDOVER`；正在服务的版本不会交接时，上线停在换版本之前，不再改走停服。
+- **回退只剩两条路。** 配置和服务单元还是旧的，直接启动旧版本；已经换过，先放回原来的再启动。两条都不还原数据库，依据是决定 4 的检查。
+- **首次安装不走这里。** 新机器由首装脚本 `scripts/install/first-install.sh` 装，本来就没有旧版本可交接。
 
 <a id="options"></a>
 

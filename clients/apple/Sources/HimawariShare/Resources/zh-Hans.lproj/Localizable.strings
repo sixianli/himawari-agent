@@ -54,5 +54,6 @@
 "compose.send" = "发送";
 "compose.sending" = "正在发送";
 "compose.placeholder" = "想让 Himawari 做什么（可以不写）";
+"compose.said" = "上次说过的";
 "sheet.tooMany" = "一次最多发 %1$d 个，这次选了 %2$d 个";
 "outcome.tooMany" = "一次发的太多了";

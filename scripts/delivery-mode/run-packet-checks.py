@@ -14,19 +14,10 @@ import time
 NODE_FIXTURES = (
     'install/verify-source-cache-fixtures.mjs',
     'maintenance/verify-fixtures.mjs',
-    'maintenance/verify-raw-copy-fixtures.mjs',
-    'maintenance/verify-sidecar-tidy-fixtures.mjs',
-    'systemd/verify-startup-readiness-fixtures.mjs',
-)
-PYTHON_FIXTURES = (
-    'maintenance/verify-s9-control-fixtures.py',
-    'maintenance/verify-s9-raw-tree-fixtures.py',
+    'systemd/verify-startup-failure-events-fixtures.mjs',
 )
 HERMES_ONLY = ('steps/verify-steps.py',)
 SRT_BOUNDARY = 'packages/runtime-sandbox/scripts/check-srt-boundary.mjs'
-MIGRATE_FIXTURE = 'maintenance/verify-migrate-fixtures.mjs'
-OLD_CONFIG_PENDING = "OLD_CONFIG_SHA = 'PENDING:s0.service.configurationSha256'\n"
-OLD_CONFIG_HOLDERS = ('systemd/S2-stop-and-inspect.py', 'maintenance/S9-control-files.py')
 
 
 def short_scratch():
@@ -48,49 +39,27 @@ def planned_schemas(packet):
     return int(found['currentSchema'][0]), int(found['targetSchema'][0])
 
 
-def install_candidate(command, packet, source, environment, output, prefix):
-    install = [command[0], str(source / 'scripts/install-node-runtime.mjs'), '--prefix', str(prefix), '--artifact', str(candidate_archive(packet)), '--context', str(packet / 'materials/context.json')]
-    return subprocess.run(install, cwd=source, env=environment, stdout=output, stderr=subprocess.STDOUT, check=False, umask=0o022).returncode
-
-
-def plan(packet, node, python, include_hermes_only, migrating):
+def plan(packet, node, python, include_hermes_only):
     checks = [(name, [str(node), str(packet / name)], 'source') for name in NODE_FIXTURES]
     checks.append(('systemd/fixtures/verify-doctor-fixtures.mjs', [str(node), '--test', str(packet / 'systemd/fixtures/verify-doctor-fixtures.mjs')], 'source'))
-    checks.append(('systemd/verify-switch-config-fixtures.py', [python, '-I', str(packet / 'systemd/verify-switch-config-fixtures.py'), str(node)], 'source'))
-    checks += [(name, [python, '-I', str(packet / name)], None) for name in PYTHON_FIXTURES]
     checks.append(('inputs/verify-finalize-bindings.py', [python, '-I', str(packet / 'inputs/verify-finalize-bindings.py'), str(node), 'SCRATCH'], None))
     checks.append(('inputs/verify-packet-consistency.py', [python, '-I', str(packet / 'inputs/verify-packet-consistency.py'), 'SCRATCH'], None))
     checks.append(('inputs/check-packet-consistency.py', [python, '-I', str(packet / 'inputs/check-packet-consistency.py'), str(packet)], None))
-    if migrating:
-        checks.append((MIGRATE_FIXTURE, [str(node), str(packet / MIGRATE_FIXTURE)], 'migrate'))
     if include_hermes_only:
         checks += [(name, [python, '-I', str(packet / name), 'SCRATCH'], None) for name in HERMES_ONLY]
         checks.append((SRT_BOUNDARY, [str(node), SRT_BOUNDARY], 'source'))
     return checks
 
 
-def candidate_archive(packet):
-    archives = sorted((packet / 'materials').glob('linux-*-abi[0-9]*-*-1.tar.gz'))
-    if len(archives) != 1:
-        raise SystemExit('PACKET_CHECKS_CANDIDATE_ARCHIVE_COUNT ' + str(len(archives)))
-    return archives[0]
-
-
 def run_check(check, packet, source, environment, logs):
     name, command, directory = check
-    scratch = short_scratch() if 'SCRATCH' in command or directory == 'migrate' else None
+    scratch = short_scratch() if 'SCRATCH' in command else None
     command = [str(scratch) if part == 'SCRATCH' else part for part in command]
     log = logs / (name.replace('/', '_') + '.log')
     started = time.monotonic()
     try:
         with log.open('wb') as output:
-            if directory == 'migrate':
-                prefix = scratch / 'prefix'
-                code = install_candidate(command, packet, source, environment, output, prefix)
-                if code == 0:
-                    code = subprocess.run(command, cwd=source, env={**environment, 'HIMAWARI_MIGRATE_PREFIX': str(prefix)}, stdout=output, stderr=subprocess.STDOUT, check=False, umask=0o022).returncode
-            else:
-                code = subprocess.run(command, cwd=source if directory == 'source' else None, env=environment, stdout=output, stderr=subprocess.STDOUT, check=False, umask=0o022).returncode
+            code = subprocess.run(command, cwd=source if directory == 'source' else None, env=environment, stdout=output, stderr=subprocess.STDOUT, check=False, umask=0o022).returncode
     finally:
         if scratch is not None:
             shutil.rmtree(scratch, ignore_errors=True)
@@ -109,22 +78,13 @@ def main():
     packet = Path(arguments.packet).resolve()
     node = Path(arguments.node).resolve()
     source = Path(arguments.source).resolve()
-    for holder in OLD_CONFIG_HOLDERS:
-        if (packet / holder).read_text().count(OLD_CONFIG_PENDING) != 1:
-            print('PACKET_CHECKS_OLD_CONFIG_ALREADY_FILLED ' + holder)
-            return 2
     current, target = planned_schemas(packet)
-    if target != current:
-        candidate_archive(packet)
-        if not os.path.isabs(os.environ.get('HIMAWARI_CI_PYTHON', '')):
-            print('PACKET_CHECKS_CI_PYTHON_REQUIRED')
-            return 2
     python = '/usr/bin/python3' if Path('/usr/bin/python3').exists() else sys.executable
     logs = Path(arguments.logs).resolve() if arguments.logs else Path(tempfile.mkdtemp(prefix='packet-checks-'))
     logs.mkdir(parents=True, exist_ok=True)
     temp_root = short_scratch()
     environment = {**os.environ, 'PATH': str(node.parent) + ':/usr/bin:/bin', 'HIMAWARI_TEST_TEMP_ROOT': str(temp_root), 'PYTHONDONTWRITEBYTECODE': '1'}
-    checks = plan(packet, node, python, not arguments.skip_hermes_only, target != current)
+    checks = plan(packet, node, python, not arguments.skip_hermes_only)
     try:
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(checks)) as pool:
             results = sorted(pool.map(lambda check: run_check(check, packet, source, environment, logs), checks))

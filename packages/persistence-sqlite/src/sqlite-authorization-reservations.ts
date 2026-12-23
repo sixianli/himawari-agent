@@ -1,3 +1,4 @@
+import type Database from "better-sqlite3";
 import type {
   ApprovalRequest,
   AuthorizationReservation,
@@ -13,7 +14,6 @@ import {
   canonicalAuthorizationSnapshot,
   governedGrantAuthorityCovers,
 } from "@himawari-agent/application/action-intent-snapshot";
-import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
 const DEFERRED_APPROVAL_CAPABILITY_REF = "device.action";

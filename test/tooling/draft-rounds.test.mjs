@@ -11,7 +11,9 @@ import { githubExpression, repositoryRoot } from "../../scripts/ci/contracts.mjs
 import {
   DRAFT_GROUP,
   draftRoundProblems,
+  replacedRoundProblems,
   validateDraftRounds,
+  validateReplacedRounds,
 } from "../../scripts/ci/draft-rounds.mjs";
 import { requiredContexts } from "../../scripts/ci/merge-queue.mjs";
 
@@ -82,5 +84,34 @@ describe("草稿那一轮不顶掉准备合并那一轮 [I-261205-2tn3]", () => 
         [jobs[id].needs ?? []].flat().flatMap((need) => [need, ...upstream(need)]);
       expect(upstream(named(name)[0])).toContain(entryId);
     }
+  });
+});
+
+describe("PR 推了新提交，旧那一轮马上停，不让新一轮排在它后面 [I-261223-lysa]", () => {
+  it("现有的工作流都能停", () => {
+    expect(replacedRoundProblems(workflows)).toEqual([]);
+  });
+
+  it.each([
+    "always()",
+    githubExpression("always()"),
+    githubExpression(
+      "always() && needs.scope.result == 'success' && needs.scope.outputs.run == 'true'",
+    ),
+  ])("被取消以后照样跑的写法拦下：%s", (condition) => {
+    expect(() =>
+      validateReplacedRounds({ "deploy-rehearsal.yml": workflow({ condition }) }),
+    ).toThrow("REPLACED_ROUND_KEEPS_RUNNING\ndeploy-rehearsal.yml 的 changes");
+  });
+
+  it("能停的写法、新提交不会取消旧一轮的、不在 PR 上跑的不管", () => {
+    const condition = "always()";
+    expect(
+      replacedRoundProblems({
+        "a.yml": workflow({ condition: githubExpression("!cancelled() && failure()") }),
+        "b.yml": workflow({ condition, cancels: false }),
+        "c.yml": workflow({ condition, trigger: "workflow_dispatch" }),
+      }),
+    ).toEqual([]);
   });
 });

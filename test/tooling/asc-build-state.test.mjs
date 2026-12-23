@@ -14,7 +14,12 @@ const build = (overrides) => ({
 describe("出包后读回苹果那边这个 build 能不能装", () => {
   it("处理完、内部测试可用、没过期的 build 算能装", () => {
     expect(judgeBuild(build({})).state).toBe("ready");
-    expect(judgeBuild(build({ internalBuildState: "READY_FOR_BETA_TESTING" })).state).toBe("ready");
+  });
+
+  it("处理完但还没发给测试组的 build 继续等：513 在 00:17:21 是这样，00:18:54 才发出去", () => {
+    expect(judgeBuild(build({ internalBuildState: "READY_FOR_BETA_TESTING" })).state).toBe(
+      "waiting",
+    );
   });
 
   it("还在处理、出口合规审核中、刚传还没列出来的 build 继续等", () => {

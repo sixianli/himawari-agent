@@ -33,7 +33,7 @@ export async function unfinishedRound({ repo, runNumber, api = ghApi, now = Date
   }
   for (const run of earlier.filter(({ status }) => status === "completed")) {
     if (now - Date.parse(run.created_at) > LOOK_BACK_MS) return null;
-    if (!tookTheTurn(await jobsOf({ repo, runId: run.id, api }))) continue;
+    if (!(await tookTheTurn({ repo, runId: run.id, api }))) continue;
     const { action } = await decide({ repo, workflow: SUITE_WORKFLOW, run, api });
     return action === "none" ? null : { run: run.id, why: "waiting-for-macs" };
   }

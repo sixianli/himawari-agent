@@ -44,24 +44,41 @@ export function changedFiles(base, head, root = repositoryRoot) {
     .filter(Boolean);
 }
 
+export function pullRequestPlan(files, table) {
+  const { run, replay, erase } = rehearsalScope(files, table);
+  return {
+    outputs: [`run=${replay}`, `replay=${replay ? 1 : 0}`, `erase=${erase ? 1 : 0}`],
+    log: [
+      ...files
+        .filter((file) => matchesAny(file, [...table.rehearse, ...table.replay, ...table.erase]))
+        .map((file) => `REHEARSAL_PATH_HIT ${file}`),
+      ...(run && !replay
+        ? [
+            "REHEARSAL_ON_CANDIDATE 改了上线会用到的文件：合并队列会在候选上从 main 演练到候选，没过就不合；PR 上不跑",
+          ]
+        : []),
+    ],
+  };
+}
+
+export function candidatePlan(files, table) {
+  const { erase } = rehearsalScope(files, table);
+  return {
+    outputs: [`erase=${erase ? 1 : 0}`],
+    log: files
+      .filter((file) => matchesAny(file, table.erase))
+      .map((file) => `REHEARSAL_ERASE_HIT ${file}`),
+  };
+}
+
 export function main(argv = process.argv.slice(2), env = process.env) {
-  const [base, head] = argv;
-  if (!base || !head) throw new Error("REHEARSAL_SCOPE_USAGE base head");
-  const files = changedFiles(base, head);
-  const table = readPathTable();
-  const scope = rehearsalScope(files, table);
-  const hits = files.filter((file) =>
-    matchesAny(file, [...table.rehearse, ...table.replay, ...table.erase]),
-  );
-  const lines = [
-    `run=${scope.run}`,
-    `replay=${scope.replay ? 1 : 0}`,
-    `erase=${scope.erase ? 1 : 0}`,
-  ];
-  if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `${lines.join("\n")}\n`);
-  process.stdout.write(`${lines.join(" ")} hits=${hits.length}\n`);
-  for (const file of hits) process.stdout.write(`REHEARSAL_PATH_HIT ${file}\n`);
-  return scope;
+  const [base, head, on = "pull-request"] = argv;
+  const plan = { "pull-request": pullRequestPlan, candidate: candidatePlan }[on];
+  if (!base || !head || !plan)
+    throw new Error("REHEARSAL_SCOPE_USAGE base head [pull-request|candidate]");
+  const { outputs, log } = plan(changedFiles(base, head), readPathTable());
+  if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `${outputs.join("\n")}\n`);
+  for (const line of [outputs.join(" "), ...log]) process.stdout.write(`${line}\n`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main();

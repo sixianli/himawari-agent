@@ -1,5 +1,4 @@
 import {
-  type CalibrationRowsSnapshot,
   DECISION_CATEGORIES,
   DECISION_KINDS,
   DECISION_OUTCOMES,
@@ -10,7 +9,6 @@ import {
   type DecisionLedgerWrite,
   type DecisionRating,
   type DecisionRecordRead,
-  type DecisionSignalEntry,
   type MailTrace,
   type RuleLastUse,
   SPOKEN_REASON_CODES,
@@ -21,8 +19,7 @@ import {
 } from "@himawari-agent/application/decision-ledger";
 import { GMAIL_SOURCE } from "@himawari-agent/application/proactive-sources";
 import { parseRuleRef, type RuleBookVersion } from "@himawari-agent/application/rule-ref";
-import { readCalibrationRows } from "@himawari-agent/calibration";
-import { readPrereviewWeek } from "@himawari-agent/calibration/prereview";
+import { type CalibrationDecisionRow, readCalibrationRows } from "@himawari-agent/calibration";
 import type Database from "better-sqlite3";
 import { summaryInputsValid } from "./sqlite-decision-summary-inputs.ts";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
@@ -328,8 +325,6 @@ export class SqliteDecisionLedgerOperations {
         return this.rateMany(payload as Input<"rateMany">);
       case "decisionLedger.lastRuleUses":
         return this.lastRuleUses(payload as Input<"lastRuleUses">);
-      case "decisionLedger.listSignals":
-        return this.listSignals(payload as Input<"listSignals">);
       case "decisionLedger.readCalibrationRows":
         return this.readCalibrationRows(payload as Input<"readCalibrationRows">);
       case "decisionLedger.readMailTrace":
@@ -342,17 +337,14 @@ export class SqliteDecisionLedgerOperations {
     }
   }
 
-  private readCalibrationRows(input: Input<"readCalibrationRows">): CalibrationRowsSnapshot {
+  private readCalibrationRows(
+    input: Input<"readCalibrationRows">,
+  ): readonly CalibrationDecisionRow[] {
     if (!validTime(input.start) || !validTime(input.end) || input.start >= input.end)
       this.fail("PORT_INVALID_OPERATION", "Calibration window is invalid");
     return this.database.transaction(() => {
       try {
-        const rows = readCalibrationRows(this.database, input);
-        return {
-          decisions: rows.decisions.map((row) => ({ ...row })),
-          signals: rows.signals.map((row) => ({ ...row })),
-          prereviews: readPrereviewWeek(this.database, input).map((row) => ({ ...row })),
-        };
+        return readCalibrationRows(this.database, input).map((row) => ({ ...row }));
       } catch (error) {
         if (error instanceof Error && error.message.startsWith("CALIBRATION_TIMESTAMP_FORMAT"))
           return this.fail("PORT_INVALID_OPERATION", "CALIBRATION_TIMESTAMP_FORMAT");
@@ -731,26 +723,6 @@ export class SqliteDecisionLedgerOperations {
       }
       return changed;
     })();
-  }
-
-  private listSignals(input: Input<"listSignals">): readonly DecisionSignalEntry[] {
-    if (!idList(input.decisionIds)) this.fail("PORT_INVALID_OPERATION", "Decision ids are invalid");
-    const read = this.database.prepare(
-      `SELECT decision_id AS decisionId, signal, occurred_at AS occurredAt, delay_ms AS delayMs,
-        detail FROM decision_signals
-       WHERE owner_id = ? AND agent_id = ? AND decision_id = ?
-       ORDER BY occurred_at, id`,
-    );
-    return input.decisionIds.flatMap((decisionId) =>
-      (
-        read.all(input.ownerId, input.agentId, decisionId) as (Omit<
-          DecisionSignalEntry,
-          "detail"
-        > & {
-          detail: string;
-        })[]
-      ).map((row) => ({ ...row, detail: JSON.parse(row.detail) })),
-    );
   }
 
   private readMailTrace(input: Input<"readMailTrace">): MailTrace {

@@ -23,4 +23,4 @@ S1 分两步，都经[步骤入口](../steps/README.md)运行：`S1_TRANSPORT` �
 
 S1 只安装，不改现有数据库、配置、unit、验收材料或运行中的服务。唯一的例外是源码缓存 `/opt/himawari/source-cache.git`（root 所有的 git 对象仓库，只增不减，ADR 0151）：源码 bundle 可能是只带新增部分的增量包，安装助手先把它取进这个缓存，再从缓存检出冻结的提交；缓存缺少增量包的基点时，上线前检查在上传之前就拒绝。任何失败都保留不完整的新目标和日志，不覆盖旧安装，不自动重试。
 
-S9 的自动清理目标是 `/var/tmp/himawari-__PKT_LABEL__-__PKT_DATE_COMPACT__`，不是初始上传目录。初始上传的冻结整包保留供 Claude 复核；停止报告要写明它的实际大小和保留理由，不能算进已删除的路径。若随后决定删除这个 root 所有的运输副本，先准备只针对这个确切目录的脚本，并核对没有使用者、Mac 上的冻结包和结果证据都已保留。
+`/var/tmp/himawari-__PKT_LABEL__-__PKT_DATE_COMPACT__` 里的上传副本由 `release-cleanup.py` 在上线前后清理：正在服务的版本只留 `packet/`，其余删除（ADR 0293 的“清理上线留下的东西”）。

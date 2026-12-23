@@ -47,7 +47,11 @@ function github(runs, { message = NOT_ACQUIRED, main = "f".repeat(40) } = {}) {
     if (endpoint.endsWith("/commits/main")) return { sha: main };
     if (endpoint.includes("/annotations")) return [{ message }];
     const own = /\/runs\/(\d+)\/jobs/u.exec(endpoint);
-    if (own) return { jobs: runs.find(({ id }) => id === Number(own[1])).jobs };
+    if (own) {
+      const run = runs.find(({ id }) => id === Number(own[1]));
+      const justRerun = posts.some((post) => post.includes(`/runs/${run.id}/`));
+      return { jobs: justRerun && endpoint.includes("filter=latest") ? [] : run.jobs };
+    }
     if (!endpoint.includes(`/workflows/${SUITE_WORKFLOW}/`)) return { workflow_runs: [] };
     const event = /event=(\w+)/u.exec(endpoint)?.[1];
     const status = /status=(\w+)/u.exec(endpoint)?.[1];
@@ -77,6 +81,18 @@ describe("合并后整套 iPhone 测试一次只有一轮，开了头就跑完",
     const { api, posts } = github([lost, ...merges]);
     await scan({ repo: "o/r", now: NOW, api });
     expect(posts).toEqual(["repos/o/r/actions/runs/1003/rerun-failed-jobs"]);
+  });
+
+  it("2026-12-23 扫描 51223000234：刚放回去的那轮还读不到新一次的作业，也算开过，更早的一轮不跟着放回来占 Mac", async () => {
+    const newest = cancelled(5, lostHalf, { run_attempt: 7 });
+    const older = cancelled(3, lostHalf);
+    const { api, posts } = github([newest, older]);
+    const lines = await scan({ repo: "o/r", now: NOW, api });
+    expect(posts).toEqual(["repos/o/r/actions/runs/1005/rerun-failed-jobs"]);
+    expect(lines).toEqual([
+      "CAPACITY_RETRY run=1005 attempt=7->8",
+      "CAPACITY_RETRY_SKIP run=1003 superseded-by=1005",
+    ]);
   });
 
   it("后来的那轮刚开始、还没决定让不让时，不算顶掉前面的", async () => {

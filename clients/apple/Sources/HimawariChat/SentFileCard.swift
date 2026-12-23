@@ -17,18 +17,45 @@ public struct ChatFileStatus: Equatable, Sendable {
 
 struct FileTile: View {
     let attachment: ShownAttachment
+
+    var body: some View {
+        VStack(spacing: DesignTokens.Chat.listGap) {
+            Icon(FileType.icon(forName: attachment.name), size: DesignTokens.Chat.attachRowIcon)
+                .foregroundStyle(Color.hmText)
+            FileWords(attachment: attachment)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .padding(DesignTokens.Chat.listMarkerGap)
+    }
+}
+
+struct FileRow: View {
+    let attachment: ShownAttachment
+
+    var body: some View {
+        PictureBesideWords {
+            Icon(FileType.icon(forName: attachment.name), size: DesignTokens.Chat.attachRowIcon)
+                .foregroundStyle(Color.hmText)
+        } words: {
+            VStack(alignment: .leading, spacing: DesignTokens.Chat.listGap) {
+                FileWords(attachment: attachment)
+            }
+            .multilineTextAlignment(.leading)
+        }
+    }
+}
+
+struct FileWords: View {
+    let attachment: ShownAttachment
     @Environment(\.chatFileStatus) private var status
 
     var body: some View {
         let shown = status?(attachment.ref)
-        VStack(spacing: DesignTokens.Chat.listGap) {
-            Icon(FileType.icon(forName: attachment.name), size: DesignTokens.Chat.attachRowIcon)
-                .foregroundStyle(Color.hmText)
+        Group {
             Text(attachment.name)
                 .hmType(DesignTokens.TypeScale.caption)
                 .foregroundStyle(Color.hmText)
-                .lineLimit(1)
-                .truncationMode(.middle)
             if shown?.paused != true, let fraction = SentFileStatus.fraction(shown) {
                 ProgressView(value: fraction)
                     .tint(Color.hmText)
@@ -37,10 +64,8 @@ struct FileTile: View {
                 Text(line)
                     .hmType(DesignTokens.TypeScale.caption)
                     .foregroundStyle(Color.hmMuted)
-                    .lineLimit(1)
             }
         }
-        .padding(DesignTokens.Chat.listMarkerGap)
     }
 }
 

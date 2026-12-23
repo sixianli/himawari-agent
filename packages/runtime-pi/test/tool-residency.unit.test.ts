@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
 import type { ToolUsageStats } from "@himawari-agent/application/runtime-port";
+import { describe, expect, it } from "vitest";
 import { residentToolNames } from "../src/tool-residency.js";
 
 const SONNET = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 6 };
@@ -64,6 +64,22 @@ describe("residentToolNames", () => {
       compactionTrigger: 150_000,
     });
     expect(resident.has("never_used")).toBe(false);
+  });
+
+  it("[I-261223-cpcw] keeps a tool every conversation it is offered to must call, however rarely it shows up in all turns", () => {
+    const input = {
+      stats: stats({ web_search: 40 }),
+      cost: SONNET,
+      appendable: true,
+      compactionTrigger: 150_000,
+    };
+    const residentWith = (declared: { readonly usedEveryRun?: true }) =>
+      residentToolNames({
+        ...input,
+        tools: [...tools, { name: "hand_back", tokens: 900, ...declared }],
+      });
+    expect([...residentWith({ usedEveryRun: true })].sort()).toEqual(["hand_back", "web_search"]);
+    expect([...residentWith({})]).toEqual(["web_search"]);
   });
 
   it("REVERSE: keeps every tool resident when there are no records yet", () => {

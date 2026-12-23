@@ -45,30 +45,16 @@ function processRecord(pid, name) {
 }
 
 async function loadCatalogReader() {
-  for (const relative of ["maintenance/maintenance-common.mjs", "maintenance/workspace-grant.mjs", "maintenance/raw-copy-recovery.mjs", "s0-db/read-s0-db.mjs"]) file(operations + "/" + relative, 0);
+  for (const relative of ["maintenance/maintenance-common.mjs", "maintenance/workspace-grant.mjs", "s0-db/read-s0-db.mjs"]) file(operations + "/" + relative, 0);
   return import(pathToFileURL(operations + "/maintenance/maintenance-common.mjs").href);
 }
-
-const startupReadyBudgetMs = __PKT_STARTUP_READY_BUDGET_MS__;
 
 function startupFailureEvents(records) {
   const nonFatal = new Set(["memory.embedding_catch_up_failed", "magpie-models.discovery_failed"]);
   return records.filter((item) => !nonFatal.has(item.event) && /(?:failed|failure|error|timeout|lost|quarantined|child_exit|child_error|retryable)/i.test(String(item.event))).map((item) => String(item.event));
 }
 
-function startupReadiness(journal, budgetMs) {
-  const timed = journal.map((entry) => { let message = null; try { message = JSON.parse(entry.MESSAGE); } catch {} return message && typeof message === "object" ? { message, at: Number(entry.__REALTIME_TIMESTAMP) / 1000 } : null; }).filter(Boolean);
-  const spawned = timed.filter(({ message }) => message.event === "pair.child_spawned");
-  const ready = ["agent-service", "execution-worker"].map((component) => timed.filter(({ message }) => message.component === component && message.event === "service.ready"));
-  assert(spawned.length === 2 && ready.every((items) => items.length === 1) && [...spawned, ...ready.flat()].every(({ at }) => Number.isFinite(at) && at > 0), "__PKT_LABEL_UPPER___STARTUP_READY_TIMES_MISSING");
-  const startedAt = Math.min(...spawned.map(({ at }) => at));
-  const readyMs = Math.round(Math.max(...ready.map(([item]) => item.at)) - startedAt);
-  assert(readyMs >= 0 && readyMs <= budgetMs, "__PKT_LABEL_UPPER___STARTUP_READY_TOO_SLOW:" + readyMs);
-  return { startupReadyMs: readyMs, startupReadyBudgetMs: budgetMs };
-}
-
-async function inspect(mode, invocationId, generation) {
-  const handover = mode === "--handover";
+async function inspect(invocationId, generation) {
   assert.equal(process.platform, "linux", "__PKT_LABEL_UPPER___STARTUP_LINUX_REQUIRED");
   assert.equal(hostname(), "__PKT_HOSTNAME__", "__PKT_LABEL_UPPER___STARTUP_HOST_CHANGED");
   assert.equal(process.getuid(), __PKT_SERVICE_UID__, "__PKT_LABEL_UPPER___STARTUP_UID_CHANGED");
@@ -100,7 +86,6 @@ async function inspect(mode, invocationId, generation) {
   const current = JSON.parse(configurationBytes);
   assert(!Object.hasOwn(binding, "configurationChange"), "__PKT_LABEL_UPPER___STARTUP_CONFIGURATION_CHANGE_NOT_ALLOWED");
   const catalogReader = await loadCatalogReader();
-  const authorityAtStop = handover ? binding.authority : catalogReader.withAuthorityAtStop(binding).authority;
   catalogReader.requireAppliedConfigurationStage(original, catalogReader.staticRootConfiguration(original), current);
   assert(!Object.hasOwn(current, "capabilityDeployment"), "__PKT_LABEL_UPPER___STARTUP_CAPABILITY_MANIFEST_PRESENT");
   const staticRootAuthorization = JSON.parse(file(evidenceRoot + "/s7-static-root-authorization.json", __PKT_SERVICE_UID__, 0o600));
@@ -117,15 +102,9 @@ async function inspect(mode, invocationId, generation) {
   const catalog = catalogReader.readPostSwitchAuthorization(binding);
   assert.equal(catalog.configurationSha256, hash(configurationBytes), "__PKT_LABEL_UPPER___STARTUP_CATALOG_CONFIG_CHANGED");
   assert.deepEqual(catalog.authorization.directoryGrants, frozen.s0.authorization.directoryGrants, "__PKT_LABEL_UPPER___STARTUP_DIRECTORY_GRANTS_CHANGED");
-  const preflight = { schemaVersion: "himawari.__PKT_LABEL__-change-startup-preflight.v1", passed: true, checkedAt: new Date().toISOString(), configurationSha256: hash(configurationBytes), catalog };
-  if (mode === "--preflight") {
-    assert.deepEqual(catalog.authority, authorityAtStop, "__PKT_LABEL_UPPER___STARTUP_PRESWITCH_DB_AUTHORITY_CHANGED");
-    return preflight;
-  }
   assert(/^[a-f0-9]{32}$/.test(invocationId), "__PKT_LABEL_UPPER___STARTUP_INVOCATION_INVALID");
   const journal = readFileSync(0, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
   assert(journal.every((item) => item._SYSTEMD_INVOCATION_ID === invocationId), "__PKT_LABEL_UPPER___STARTUP_JOURNAL_INVOCATION_CHANGED");
-  const readiness = handover ? { generation } : startupReadiness(journal, startupReadyBudgetMs);
   const records = journal.map((item) => { try { return JSON.parse(item.MESSAGE); } catch { return null; } }).filter((item) => item && typeof item === "object");
   assert.deepEqual(startupFailureEvents(records), [], "__PKT_LABEL_UPPER___STARTUP_FAILURE_EVENT_OBSERVED");
   const configuration = await new platform.JsonFileConfigurationPort(configurationPath).load();
@@ -133,8 +112,8 @@ async function inspect(mode, invocationId, generation) {
   const layout = { root: stateRoot, data: stateRoot + "/data", runtime: configuration.runtimeDirectory, cache: stateRoot + "/cache", payloadCiphertext: stateRoot + "/data/payload-ciphertext", authorityFile: stateRoot + "/authority.json", agentServiceBootBindingFile: configuration.runtimeDirectory + "/agent-service.boot.json" };
   const [authority, agent, worker] = await Promise.all([platform.readAuthorityFile(layout), platform.readAgentServiceBootBinding(layout), platform.readWorkerServiceBootBinding(layout)]);
   assert.equal(authority.status, "active", "__PKT_LABEL_UPPER___STARTUP_AUTHORITY_NOT_ACTIVE");
-  assert.equal(authority.authorityEpoch, authorityAtStop.authorityEpoch, "__PKT_LABEL_UPPER___STARTUP_AUTHORITY_EPOCH_CHANGED");
-  assert(Number.isSafeInteger(authority.fencingToken) && authority.fencingToken > authorityAtStop.fencingToken, "__PKT_LABEL_UPPER___STARTUP_NEW_LEASE_FENCE_REQUIRED");
+  assert.equal(authority.authorityEpoch, binding.authority.authorityEpoch, "__PKT_LABEL_UPPER___STARTUP_AUTHORITY_EPOCH_CHANGED");
+  assert(Number.isSafeInteger(authority.fencingToken) && authority.fencingToken > binding.authority.fencingToken, "__PKT_LABEL_UPPER___STARTUP_NEW_LEASE_FENCE_REQUIRED");
   assert.deepEqual(catalog.authority, { deploymentId: authority.id, ownerId: authority.ownerId, agentId: authority.agentId, status: authority.status, authorityEpoch: authority.authorityEpoch, fencingToken: authority.fencingToken }, "__PKT_LABEL_UPPER___STARTUP_LIVE_DB_AUTHORITY_CHANGED");
   for (const value of [authority, agent, worker]) {
     assert.equal(value.deploymentId ?? value.id, binding.identity.deploymentId, "__PKT_LABEL_UPPER___STARTUP_DEPLOYMENT_CHANGED");
@@ -169,12 +148,7 @@ async function inspect(mode, invocationId, generation) {
   const mainPid = Number(execFileSync("/usr/bin/systemctl", ["show", "himawari-prod.service", "--property=MainPID", "--value"], { encoding: "utf8", timeout: 5000 }).trim());
   assert(mainPid > 1 && processes.every((item) => item.parentPid === mainPid), "__PKT_LABEL_UPPER___STARTUP_PAIR_PARENT_MISMATCH");
   const mainArgs = readFileSync(`/proc/${mainPid}/cmdline`, "utf8").split("\0").filter(Boolean);
-  if (handover) {
-    assert(mainArgs.includes("--handover-file") && spawned.every((item) => item.generation === generation && item.prefix === binding.paths.newPrefix), "__PKT_LABEL_UPPER___STARTUP_HANDOVER_GENERATION_CHANGED");
-  } else {
-    assert(mainArgs.includes(operations + "/pair-supervisor.mjs"), "__PKT_LABEL_UPPER___STARTUP_SUPERVISOR_PATH_CHANGED");
-    assert.equal(mainArgs[mainArgs.indexOf("--prefix") + 1], binding.paths.newPrefix, "__PKT_LABEL_UPPER___STARTUP_SUPERVISOR_PREFIX_CHANGED");
-  }
+  assert(mainArgs.includes("--handover-file") && spawned.every((item) => item.generation === generation && item.prefix === binding.paths.newPrefix), "__PKT_LABEL_UPPER___STARTUP_HANDOVER_GENERATION_CHANGED");
   assert.equal(realpathSync(`/proc/${mainPid}/exe`), realpathSync(node), "__PKT_LABEL_UPPER___STARTUP_SUPERVISOR_EXECUTABLE_CHANGED");
   const agentPid = processes.find((item) => item.name === "agent").pid;
   const socketInodes = new Set(readdirSync(`/proc/${agentPid}/fd`).map((entry) => { try { return /^socket:\[(\d+)\]$/.exec(readlinkSync(`/proc/${agentPid}/fd/${entry}`))?.[1]; } catch { return undefined; } }).filter(Boolean));
@@ -201,14 +175,13 @@ async function inspect(mode, invocationId, generation) {
   }
   const socket = lstatSync(configuration.runtimeDirectory + "/execution.sock");
   assert(socket.isSocket() && socket.uid === __PKT_SERVICE_UID__ && socket.gid === __PKT_SERVICE_GID__ && (socket.mode & 0o7777) === 0o600, "__PKT_LABEL_UPPER___STARTUP_EXECUTION_SOCKET_CHANGED");
-  return { schemaVersion: "himawari.__PKT_LABEL__-change-startup-verification.v1", passed: true, checkedAt: new Date().toISOString(), scope: "startup-readback-only-no-paid-request", configurationSha256: hash(configurationBytes), invocationId, pairRunId: spawned[0].pairRunId, mainPid, processes, authority: { ...authority, deploymentId: authority.id }, currentEpoch: authority.authorityEpoch, currentFencingToken: authority.fencingToken, agentBinding: agent, workerBinding: worker, agentReady: agentReady[0], workerReady: workerReady[0], ...readiness, listeners, catalog, actualSystemdCrashRestartVerified: false };
+  return { schemaVersion: "himawari.__PKT_LABEL__-change-startup-verification.v1", passed: true, checkedAt: new Date().toISOString(), scope: "startup-readback-only-no-paid-request", configurationSha256: hash(configurationBytes), invocationId, pairRunId: spawned[0].pairRunId, mainPid, processes, authority: { ...authority, deploymentId: authority.id }, currentEpoch: authority.authorityEpoch, currentFencingToken: authority.fencingToken, agentBinding: agent, workerBinding: worker, agentReady: agentReady[0], workerReady: workerReady[0], generation, listeners, catalog, actualSystemdCrashRestartVerified: false };
 }
 
 try {
-  assert(["--preflight", "--startup", "--handover"].includes(process.argv[2]), "__PKT_LABEL_UPPER___STARTUP_MODE_REQUIRED");
-  assert.equal(process.argv.length, { "--preflight": 3, "--startup": 4, "--handover": 5 }[process.argv[2]], "__PKT_LABEL_UPPER___STARTUP_ARGUMENTS_CHANGED");
-  if (process.argv[2] === "--handover") assert(/^[0-9a-f-]{36}$/.test(process.argv[4]), "__PKT_LABEL_UPPER___STARTUP_GENERATION_INVALID");
-  process.stdout.write(JSON.stringify(await inspect(process.argv[2], process.argv[3], process.argv[4])) + "\n");
+  assert(process.argv.length === 4, "__PKT_LABEL_UPPER___STARTUP_ARGUMENTS_CHANGED");
+  assert(/^[0-9a-f-]{36}$/.test(process.argv[3]), "__PKT_LABEL_UPPER___STARTUP_GENERATION_INVALID");
+  process.stdout.write(JSON.stringify(await inspect(process.argv[2], process.argv[3])) + "\n");
 } catch (error) {
   const first = typeof error?.message === "string" ? error.message.split("\n")[0] : "__PKT_LABEL_UPPER___STARTUP_INSPECTION_FAILED";
   const named = /^__PKT_LABEL_UPPER___[A-Z0-9_]+(?::[A-Za-z0-9._-]+)?$/.test(first);

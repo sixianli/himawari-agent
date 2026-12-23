@@ -404,6 +404,8 @@ export async function projectLineBench(
         ledger: repository.decisionLedger(),
         externalContent,
         registry: new InboxRunRegistry(),
+        searchTexts: new Map(),
+        wakeRuns: () => undefined,
         pollMs: 20,
         subthreads,
         steerProjectLine: (runId, ref, text) => steering.steer(runId, { ref, modelContent: text }),

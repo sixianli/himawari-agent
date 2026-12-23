@@ -49,6 +49,7 @@ status=0
 xcodebuild test-without-building -xctestrun "$plan" -destination "platform=macOS,arch=$machine" -derivedDataPath "$2" >"$log" 2>&1 || status=$?
 if [ "$status" -ne 0 ]; then
   grep -E "error:|failed|✘|\*\* TEST|^Restarting after" "$log" | head -200 || true
+  grep -E "✘|^↳ |UNIT_TEST_DETAIL" "$log" | grep -vE "^↳ (Testing Library|Target Platform)" | head -400 || true
   tail -60 "$log"
   node "$1/clients/apple/scripts/app-crashes.mjs" --unit-tests --since "$since" --wait 20 --out "$2/unit-test-crashes" || true
   exit "$status"

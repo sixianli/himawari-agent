@@ -277,6 +277,46 @@ describe("local ONNX embedding runtime", () => {
     await runtime.close();
   });
 
+  it("[ADR-0389] a short embedding whose caller gave up finishes, so the model is not reloaded and the next query uses it", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let running: () => void = () => {};
+    const started = new Promise<void>((resolve) => {
+      running = resolve;
+    });
+    let interrupts = 0;
+    const runtime = runtimeFor(await installFixture(), {
+      load: async () => ({
+        tokenize: (text) => [...text].map((character) => character.codePointAt(0) ?? 0),
+        run: async (ids) => {
+          if (String.fromCodePoint(...ids) === "part") {
+            running();
+            await gate;
+          }
+          return new Float32Array(1024).fill(1);
+        },
+        interrupt: async () => {
+          interrupts += 1;
+        },
+        close: async () => {},
+      }),
+    });
+    await runtime.start();
+    const url = "http://local-onnx.invalid/v1/embeddings";
+    const controller = new AbortController();
+    const abandoned = runtime.fetch(url, { ...request("part"), signal: controller.signal });
+    await started;
+    controller.abort(new Error("caller gave up"));
+    await expect(abandoned).rejects.toThrow("caller gave up");
+    const next = runtime.fetch(url, request("next"));
+    release();
+    expect((await next).status).toBe(200);
+    expect(interrupts).toBe(0);
+    await runtime.close();
+  });
+
   it("[I-261129] REVERSE: a model process that dies fails only its own call, and the next call gets a fresh process", async () => {
     const runtime = runtimeFor(await installFixture(), {
       load: onnxRuntimeProcessLoader({ loaderModule: BUSY_LOADER }),

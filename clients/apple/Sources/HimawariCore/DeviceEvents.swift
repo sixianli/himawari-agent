@@ -177,7 +177,7 @@ public final class DeviceEventStream: @unchecked Sendable {
             } catch let error as DeviceAPIError where error.isRevoked {
                 continuation.yield(.sessionInvalid)
                 ending = .stop
-            } catch let DeviceAPIError.server(status, code, _, _) {
+            } catch let DeviceAPIError.server(status, code, _) {
                 StreamDiagnostics.shared.note(.refused(path: path, status: status, code: code))
                 report = Self.retried(report, StreamDropReport(reason: "refused", status: status, droppedAt: Date()))
                 failures += 1

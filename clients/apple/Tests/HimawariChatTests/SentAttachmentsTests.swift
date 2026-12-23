@@ -37,9 +37,19 @@ struct SentAttachmentsTests {
     }
 
     @Test func tilesWrapFourToARowAndTheLastRowKeepsWhatIsLeft() {
-        #expect(SentTiles.rows(count: 0) == [])
-        #expect(SentTiles.rows(count: 1) == [[0]])
-        #expect(SentTiles.rows(count: 4) == [[0, 1, 2, 3]])
-        #expect(SentTiles.rows(count: 10) == [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9]])
+        #expect(SentTiles.rows([], largeText: false) == [])
+        #expect(SentTiles.rows([photo], largeText: false) == [[0]])
+        #expect(SentTiles.rows([photo, photo, place, file], largeText: false) == [[0, 1, 2, 3]])
+        #expect(SentTiles.rows(Array(repeating: photo, count: 8) + [place, file], largeText: false) == [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9]])
     }
+
+    @Test func atAccessibilityTextSizesThePlaceAndEachFileTakeARowOfTheirOwnAndPhotosStayFourToARow() {
+        #expect(SentTiles.rows([], largeText: true) == [])
+        #expect(SentTiles.rows([place, file], largeText: true) == [[0], [1]])
+        #expect(SentTiles.rows(Array(repeating: photo, count: 5) + [place, file, file], largeText: true) == [[0, 1, 2, 3], [4], [5], [6], [7]])
+    }
+
+    private let photo = SentAttachment.photo(ShownAttachment(name: "IMG_1.jpg", kind: .image, ref: "r-photo", bytes: 2_400_000))
+    private let place = SentAttachment.place(SharedPlace(latitude: 35.73157, longitude: 139.71088))
+    private let file = SentAttachment.file(ShownAttachment(name: "AGENTS.md", kind: .text, ref: "r-file", bytes: 8_192))
 }

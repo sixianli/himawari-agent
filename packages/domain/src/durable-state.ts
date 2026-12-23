@@ -3,10 +3,8 @@ import { DOMAIN_ERROR_CODES, DomainError } from "./errors.ts";
 import type {
   AgentId,
   BackupId,
-  CoverageGapId,
   DeploymentId,
   DeviceId,
-  GitHubReceiptId,
   HealthSnapshotId,
   JobId,
   MemoryId,
@@ -327,51 +325,6 @@ export function transitionMemoryLifecycle(
     return invalidTransition("memory", memory.status, next);
   }
   return Object.freeze({ ...memory, revision: memory.revision + 1, status: next });
-}
-
-export interface GitHubWebhookReceipt {
-  readonly id: GitHubReceiptId;
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
-  readonly providerDeliveryId: string;
-  readonly installationRef: string;
-  readonly repositoryRef: string;
-  readonly payloadRef: string;
-  readonly status: "received" | "normalized" | "rejected";
-  readonly occurrenceId: OccurrenceId | null;
-}
-
-export interface GitHubCoverageGap {
-  readonly id: CoverageGapId;
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
-  readonly monitorId: JobId;
-  readonly startedAt: string;
-  readonly endedAt: string | null;
-  readonly status: "open" | "closed";
-}
-
-export function transitionGitHubReceipt(
-  receipt: GitHubWebhookReceipt,
-  next: "normalized" | "rejected",
-  occurrenceId: OccurrenceId | null,
-): GitHubWebhookReceipt {
-  if (receipt.status !== "received") {
-    return invalidTransition("github_receipt", receipt.status, next);
-  }
-  if ((next === "normalized") !== (occurrenceId !== null)) {
-    throw new DomainError(
-      DOMAIN_ERROR_CODES.INVALID_STATE_VALUE,
-      "Only a normalized GitHub receipt may carry an occurrence ID",
-      { next, occurrenceId: occurrenceId ?? "" },
-    );
-  }
-  return Object.freeze({ ...receipt, status: next, occurrenceId });
-}
-
-export function closeCoverageGap(gap: GitHubCoverageGap, endedAt: string): GitHubCoverageGap {
-  if (gap.status !== "open") return invalidTransition("github_coverage_gap", gap.status, "closed");
-  return Object.freeze({ ...gap, status: "closed" as const, endedAt });
 }
 
 export interface RecoveryPointState {

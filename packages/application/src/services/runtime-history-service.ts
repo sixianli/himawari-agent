@@ -43,6 +43,7 @@ interface RunState {
 }
 
 const LOADED_LIMIT = 64;
+const PREPARED_LIMIT = 8;
 
 function isClassification(value: unknown): value is DataClassification {
   return isDataClassification(value);
@@ -90,6 +91,10 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
     { readonly entries: readonly Entry[]; readonly covered: readonly RunId[] }
   >();
   private readonly lastMessages = new Map<string, PayloadRef>();
+  private readonly prepared = new Map<
+    RunId,
+    { readonly key: string; readonly state: Promise<RuntimeHistoryState> }
+  >();
   private readonly dependencies: Dependencies;
   constructor(dependencies: Dependencies) {
     this.dependencies = dependencies;
@@ -204,6 +209,34 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
       coveredRunIds: loaded.coveredRunIds,
       reference,
     };
+  }
+
+  prepare(
+    runId: RunId,
+    reference: RuntimeHistoryReference,
+    classification: DataClassification,
+  ): Promise<RuntimeHistoryState> {
+    const state = this.load(reference, classification);
+    state.catch(() => undefined);
+    this.prepared.delete(runId);
+    this.prepared.set(runId, { key: `${classification}:${referenceKey(reference)}`, state });
+    if (this.prepared.size > PREPARED_LIMIT) {
+      const oldest = this.prepared.keys().next().value;
+      if (oldest !== undefined) this.prepared.delete(oldest);
+    }
+    return state;
+  }
+
+  async loadPrepared(
+    runId: RunId,
+    reference: RuntimeHistoryReference,
+    classification: DataClassification,
+  ): Promise<RuntimeHistoryState> {
+    const prepared = this.prepared.get(runId);
+    this.prepared.delete(runId);
+    if (prepared?.key !== `${classification}:${referenceKey(reference)}`)
+      return this.load(reference, classification);
+    return prepared.state.catch(() => this.load(reference, classification));
   }
 
   private async startRun(input: {

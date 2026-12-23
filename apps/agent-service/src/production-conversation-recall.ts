@@ -59,33 +59,26 @@ export class ProductionConversationRecall implements ContextConversationRecallPo
   ): Promise<ContextConversationRecall | undefined> {
     const executionLease = request.executionLease;
     if (!executionLease) return undefined;
-    const query = await this.#text(request);
+    const query = request.queryText ?? (await this.#text(request));
     if (!query?.trim()) return undefined;
     const deadlineAt =
       request.deadlineAt ??
       new Date(Date.parse(this.#options.now()) + this.#options.providerRequestMs).toISOString();
-    let embeddingFailed = false;
-    const within: EmbedWithin = async (_classification, operation) => {
-      try {
-        return await this.#options.embedWithin(
-          {
-            ownerId: request.ownerId,
-            agentId: request.agentId,
-            runId: request.runId,
-            executionLease,
-            deadlineAt,
-            dataClassification: request.dataClassification,
-            ...(request.signal ? { signal: request.signal } : {}),
-            slot: CONVERSATION_RECALL_EMBEDDING_SLOT,
-            skipWhenSlow: true,
-          },
-          operation,
-        );
-      } catch (error) {
-        embeddingFailed = true;
-        throw error;
-      }
-    };
+    const within: EmbedWithin = (_classification, operation) =>
+      this.#options.embedWithin(
+        {
+          ownerId: request.ownerId,
+          agentId: request.agentId,
+          runId: request.runId,
+          executionLease,
+          deadlineAt,
+          dataClassification: request.dataClassification,
+          ...(request.signal ? { signal: request.signal } : {}),
+          slot: CONVERSATION_RECALL_EMBEDDING_SLOT,
+          skipWhenSlow: true,
+        },
+        operation,
+      );
     const hits = await this.#options.turns.recall({
       ownerId: request.ownerId,
       agentId: request.agentId,
@@ -98,7 +91,6 @@ export class ProductionConversationRecall implements ContextConversationRecallPo
       within,
     });
     request.signal?.throwIfAborted();
-    if (embeddingFailed) return undefined;
     const shown = conversationRecallText(hits, {
       maximumCharacters: this.#options.maximumCharacters,
       timeZone: this.#options.timeZone,

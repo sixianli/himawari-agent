@@ -65,21 +65,9 @@ function signedCase(device, input) {
 const device = keyPair();
 const confirm = keyPair();
 const deviceId = "dev_AAAAAAAAAAAAAAAAAAAAAA";
-const pairingDigest = createHash("sha256")
-  .update(
-    Buffer.concat([
-      Buffer.from("himawari-pairing-v1", "utf8"),
-      Buffer.from(device.spki, "base64"),
-      Buffer.from(confirm.spki, "base64"),
-    ]),
-  )
-  .digest();
-const pairingNumber = String(pairingDigest.readUInt32BE(0) % 1_000_000).padStart(6, "0");
-
 const fixture = {
   device: { scalar: device.scalar, spki: device.spki },
   confirm: { scalar: confirm.scalar, spki: confirm.spki },
-  pairingNumber,
   cases: [
     signedCase(device, {
       method: "GET",

@@ -1,9 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import {
+  candidatePlan,
   matchesAny,
+  pullRequestPlan,
   readPathTable,
   rehearsalScope,
   repositoryRoot,
@@ -50,10 +54,7 @@ describe("上线演练的路径表", () => {
       erase: false,
     });
     expect(
-      rehearsalScope(
-        ["scripts/delivery-mode/packet-template/systemd/S7-switch-start-readback.py"],
-        table,
-      ),
+      rehearsalScope(["scripts/delivery-mode/packet-template/systemd/S7-handover.py"], table),
     ).toEqual({ run: true, replay: false, erase: false });
     expect(rehearsalScope(["scripts/delivery-mode/rehearsal/replay.json"], table)).toEqual({
       run: true,
@@ -70,6 +71,18 @@ describe("上线演练的路径表", () => {
     expect(workflow).toContain("rehearse.sh erase-account");
   });
 
+  it("候选里改了清空账号会用到的文件才多跑清空那一段，别的候选不多花这几分钟", () => {
+    const eraser = "scripts/operations/account/himawari-account-erase.py";
+    expect(candidatePlan([eraser], table)).toEqual({
+      outputs: ["erase=1"],
+      log: [`REHEARSAL_ERASE_HIT ${eraser}`],
+    });
+    expect(candidatePlan(["scripts/delivery-mode/deploy.sh"], table)).toEqual({
+      outputs: ["erase=0"],
+      log: [],
+    });
+  });
+
   it("匹配规则：* 不跨目录，** 跨目录", () => {
     expect(
       matchesAny("apps/agent-service/src/service-main.ts", ["apps/*/src/service-main.ts"]),
@@ -78,19 +91,67 @@ describe("上线演练的路径表", () => {
     expect(matchesAny("scripts/install/a/b.sh", ["scripts/install/**"])).toBe(true);
   });
 
-  it("演练结果是合并队列的必需检查，工作流每个 PR 都跑、按路径表决定跳过，main 每天跑一次", () => {
-    const entry = requiredContexts.find(
-      (context) => context.name === "deploy-rehearsal/old-to-new",
-    );
-    expect(entry).toMatchObject({
+  it("改上线流程的 PR 由合并队列在候选上演练；PR 上只有改演练本身才跑，它的结果合并前必须过；main 每天跑一次", () => {
+    const { on, jobs } = parse(workflow);
+    expect(on.pull_request.paths).toBeUndefined();
+    expect(jobs.scope.steps.at(-1).run).toContain("deploy-rehearsal-scope.mjs");
+    expect(on.schedule).toHaveLength(1);
+    expect(jobs.scope.name).toBe("deploy-rehearsal/scope");
+    expect(jobs.rehearse.name).toBe("deploy-rehearsal/old-to-new");
+    expect(jobs.rehearse.if).toContain("needs.scope.outputs.run == 'true'");
+    expect(requiredContexts.find((context) => context.name === jobs.rehearse.name)).toMatchObject({
       passOnSkipped: true,
       optional: true,
-      entryJob: "deploy-rehearsal/scope",
+      entryJob: jobs.scope.name,
     });
-    expect(workflow).toContain("name: deploy-rehearsal/old-to-new");
-    expect(workflow).toContain("name: deploy-rehearsal/scope");
-    expect(workflow).not.toMatch(/^\s+paths:/mu);
-    expect(workflow).toMatch(/^\s+schedule:\n\s+- cron:/mu);
-    expect(workflow).toContain("needs.scope.outputs.run == 'true'");
+  });
+
+  it("PR 上：改上线包不跑，日志写明由合并队列演练；改演练本身就跑；只改界面什么都不说", () => {
+    const deploy = pullRequestPlan(["scripts/delivery-mode/deploy.sh"], table);
+    expect(deploy.outputs).toEqual(["run=false", "replay=0", "erase=0"]);
+    expect(deploy.log).toEqual([
+      "REHEARSAL_PATH_HIT scripts/delivery-mode/deploy.sh",
+      expect.stringContaining("REHEARSAL_ON_CANDIDATE"),
+    ]);
+    const rehearsal = pullRequestPlan(["scripts/delivery-mode/rehearsal/replay.json"], table);
+    expect(rehearsal.outputs).toEqual(["run=true", "replay=1", "erase=0"]);
+    expect(rehearsal.log).toHaveLength(1);
+    const app = ["clients/apple/Sources/HimawariDesign/Chat.swift"];
+    expect(pullRequestPlan(app, table)).toEqual({
+      outputs: ["run=false", "replay=0", "erase=0"],
+      log: [],
+    });
+  });
+
+  it("候选上手动触发时一定演练，从队列给的 main 开始", () => {
+    const { jobs } = parse(workflow);
+    const step = (job, id) => jobs[job].steps.find((each) => each.id === id);
+    const output = (job, id, env) => {
+      const directory = mkdtempSync(path.join(tmpdir(), "rehearsal-plan-"));
+      const file = path.join(directory, "output");
+      writeFileSync(file, "");
+      execFileSync("bash", ["-c", step(job, id).run], {
+        cwd: repositoryRoot,
+        env: {
+          ...process.env,
+          GITHUB_OUTPUT: file,
+          GITHUB_STEP_SUMMARY: path.join(directory, "summary"),
+          REHEARSAL_LOGS: directory,
+          EVENT_NAME: "workflow_dispatch",
+          ...env,
+        },
+      });
+      const text = readFileSync(file, "utf8");
+      rmSync(directory, { recursive: true });
+      return text;
+    };
+    const head = String(execFileSync("git", ["rev-parse", "HEAD"], { cwd: repositoryRoot })).trim();
+    expect(output("scope", "scope", { INPUT_REPLAY: "", INPUT_OLD: "" })).toBe(
+      "run=true\nreplay=0\nerase=1\n",
+    );
+    expect(output("scope", "scope", { INPUT_REPLAY: "", INPUT_OLD: head })).toBe(
+      "run=true\nreplay=0\nerase=0\n",
+    );
+    expect(output("rehearse", "plan", { INPUT_OLD: head })).toContain(`old=${head}\nnew=${head}\n`);
   });
 });

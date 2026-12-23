@@ -7,7 +7,7 @@ superseded_by: ""
 amended_by: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md"
 date: "2026-11-12"
 covers: ".agents/instructions/prompt-prefix.md, apps/agent-service/src/action-rule-switches.ts, apps/agent-service/src/context-external-content.ts, apps/agent-service/src/owner-intent-gate.ts, apps/agent-service/src/owner-policy-authorization.ts, apps/agent-service/src/owner-scope-authorization.ts, apps/agent-service/src/production-automatic-review.ts, apps/agent-service/src/production-coding-workflow.ts, apps/agent-service/src/production-file-read-services.ts, apps/agent-service/src/production-file-read-workflow.ts, apps/agent-service/src/production-owner-rules.ts, apps/agent-service/src/production-reminder-writer.ts, apps/agent-service/src/production-runtime-tools.ts, apps/agent-service/test/context-external-content.unit.test.ts, apps/agent-service/test/production-memory-recall.unit.test.ts, apps/agent-service/test/production-runtime-tools.unit.test.ts, packages/application/src/ports/authorization.ts, packages/application/src/ports/run-execution-source.ts, packages/application/src/rules/field-catalog.ts, packages/application/src/rules/rule-book.ts, packages/application/src/services/action-intent-snapshot.ts, packages/application/src/services/action-policy-service.ts, packages/application/src/services/automatic-action-review-contract.ts, packages/application/src/services/automatic-action-review.ts, packages/application/src/services/context-formation-service.ts, packages/application/src/services/policy-fact-registry.ts, packages/application/src/services/runtime-tool-authorization.ts, packages/application/test/policy-fact-registry.unit.test.ts, packages/gateway-contracts/src/contracts-v2.ts, packages/gateway-contracts/src/memory-source.ts, packages/platform-node/src/owner-intent-decision.ts, packages/platform-node/src/typesafe-jev-transport.ts, packages/platform-node/test/startup-configuration.unit.test.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts, packages/runtime-pi/test/pi-tool-progress-guard.compat.test.ts, scripts/evals/owner-intent-live.eval.ts, test/integration/memory-page-and-rules.test.ts, test/integration/tool-action-registry.test.ts, test/tooling/policy-fact-codes.test.ts, test/tooling/rule-ids-frozen.test.ts, test/tooling/rule-ids.frozen.json"
-verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
+verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 ---
 
 # ADR 0257：有后果的工具调用走同一个授权出口，按登记表和事实判断
@@ -144,7 +144,7 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 | 情况 | 结果 |
 | --- | --- |
 | 读取 | 直接做 |
-| 上下文里没有外来内容，中风险、能撤销、只动主人自己的数据 | 直接做，和现在一样。走现有的长期授权做法（[前提 5](#premises)）：记一条“按哪条规则预先授权”的审批和一次性授权，能查能撤 |
+| 上下文里没有外来内容，中风险、能撤销、只动主人自己的数据，也不会在外面花钱、发给别人或删改东西 | 直接做，和现在一样。走现有的长期授权做法（[前提 5](#premises)）：记一条“按哪条规则预先授权”的审批和一次性授权，能查能撤 |
 | 主人发起的一轮，上下文里有外来内容，中风险 | 见[读过外来内容后的中风险动作](#decision-intent-check) |
 | 高风险，或登记了“要主人本人在场” | 等主人点头；要在场的不管档位都要求近期身份验证（建审批时除了看是不是最高一档，也看有没有“要本人在场”这条事实，[前提 8](#premises)） |
 | 改规则，且上下文里有外来内容 | 一律等主人点头，不走自动核对。没有外来内容时不变（[前提 18](#premises)） |
@@ -169,6 +169,7 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 
 - 一次独立的模型调用，只给它：这个对话里主人自己说的话，和这次动作的类别与参数。不给工具结果，不给模型自己写的话（[前提 20](#premises)）。它只回答：这个动作是不是主人明说要做的，附把握有多大。
 - 是，而且把握过门槛：直接做，回执写明内容取自哪份外来内容，给撤销。否则出卡片。拿不到主人原话、超时、出错，一律出卡片。门槛是配置项。
+- 浏览器里的一步还多问一题：会不会花钱、发给别人、注册账号或删改网站上的东西（[ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md#spend-send-delete) 决定 7）。会，或者拿不准，主人明说过也照样出卡片。这一题不管读没读过外来内容都问。
 - 只管“中风险、能撤销、只动主人自己数据”的动作。高风险、对外发送、删除、改规则、要本人在场的，永远是主人点头。
 - 用哪个模型：第一候选是 Jev（TypeSafe 的判定模型，对一个是或否的问题返回“是”的概率；现有通道在 `packages/platform-node/src/typesafe-jev-transport.ts`）。评测里 Jev 和 DeepSeek V4.1 Flash 都跑，按结果定。主人的原话照现有的数据分级和路由规则办，分级不允许发出去的那几句不发，这时直接出卡片。
 - 它是一个新的独立端口，不借用现有的自动复核（[前提 13](#premises)、[前提 25](#premises)）。
@@ -233,6 +234,7 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 | 规则页的内置规则：`memory.rules.snapshot` 多一组 `builtIn`（编号、修订号、结果、该命中和不该命中的例子数、“每次都先问我”开关，只有“直接做”的规则有开关，其余为 null）；`memory.rule.respond` 多两个动作 `ask_first`、`allow_directly` | `apps/agent-service/src/action-rule-switches.ts`，开关写 `action-rule:<编号>` 的 `enabled`，命令类型 `authorization.action_rule.set` | 网页规则页“内置规则”一块 | 先问和不做的规则改不了（`ACTION_RULE_HAS_NO_SWITCH`）；只能把“直接做”改成问，关回去就是恢复内置的默认 | `test/integration/tool-action-registry.test.ts`（关掉后建提醒等主人点头，打开后直接做；先问的规则改不了）；[test/integration/production-memory-capture.test.ts](https://github.com/sixianli/himawari-agent/blob/0b4bf17bdfe0cc585f9d41ded6f25723f0b43fe4/test/integration/production-memory-capture.test.ts)（快照过网关结构校验，命令转给开关）；[apps/control-center/test/owner-rules.unit.test.ts](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/test/owner-rules.unit.test.ts)（只有“直接做”的有开关；反向：开着的按下变 `allow_directly`，没有内置规则时整块不显示） |
 | 主人意图核对的配置键：`runPolicy.ownerIntentCheck{enabled, minConfidence, timeoutMs, model, secretRef}`（`minConfidence` 500 到 1000，`timeoutMs` 500 到 30000） | 配置解析（`strict-configuration.ts` 的 `parseOwnerIntentCheck`），不写就是关 | 核对入口 `OwnerIntentGate`（`apps/agent-service/src/owner-intent-gate.ts`） | 配置解析只认登记的键名和范围；没写这组键、或 `enabled` 为假，核对根本不调用。提示词 `authorization.owner-intent-question` 和 Jev 适配器 `packages/platform-node/src/owner-intent-decision.ts` 在第二批 | `packages/platform-node/test/startup-configuration.unit.test.ts`（范围和多余键）；第二批的评测 |
 | 事实代码 `owner_intent_confirmed` 和内置规则 `action_preauthorize_owner_intent_confirmed` | 核对入口在核对通过时把事实加进动作意图，冻结后随意图保存；规则登记表（`action-rules.ts`） | 动作闸门的规则判断：新规则要求这条事实，先问规则（修订号升到 2）排除“满足同一组条件且有这条事实”的动作 | 事实只在“用户消息发起、读过外来内容、`CREATE_OR_UPDATE`、中风险、能撤销、不外发、不要本人在场、不改长期规则”时才加；规则表达式把同一组条件再核一遍，所以事实单独出现不会放行（规则例子里有反向）；“每次都先问我”开关照内置规则的做法生效 | `packages/application/test/policy-fact-registry.unit.test.ts` 的规则例子校验；`test/integration/tool-action-registry.test.ts` |
+| 事实代码 `outside_effect_unknown`：这一步可能花钱、发给别人或改到外面的东西 | 登记表的行标了 `outsideEffectUnknown`（现在只有浏览器的动作），而核对没有以够高的把握回答“不会”时，出口把它加进动作意图，这时意图编号用“每次都问”的前缀，卡片只能选“只这一次” | 动作闸门：`action_preauthorize_owner_data` 和 `action_preauthorize_owner_intent_confirmed` 都要求没有这条事实 | 没配核对、超时、出错、答案缺一题都算“可能会”；标成只改 Himawari 自己这边的行不许带这个标记 | `packages/application/test/policy-fact-registry.unit.test.ts`；`test/integration/tool-action-registry.test.ts`；评测 `scripts/evals/browser-step-live.eval.ts` |
 | 核对结果记录：状态记录 `owner-intent-check:<动作意图编号>`（是否通过、原因、把握、引用的原话、外来来源、模型编号）和审计记录 `authorization.owner_intent.checked` | `OwnerIntentGate` | 重放时直接读这条记录，不再调用模型；运维和以后的评测报告 | 同一个动作意图只写一次；写不进去也不影响结果（再读一次，读不到才报错） | `test/integration/tool-action-registry.test.ts` |
 
 [返回阅读导航](#contents)

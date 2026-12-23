@@ -54,5 +54,6 @@
 "compose.send" = "Send";
 "compose.sending" = "Sending";
 "compose.placeholder" = "What should Himawari do? (optional)";
+"compose.said" = "Asked before";
 "sheet.tooMany" = "You can send up to %1$d at a time; %2$d are selected";
 "outcome.tooMany" = "Too many items for one message";

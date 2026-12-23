@@ -6,6 +6,7 @@ import {
   type GovernedActionIntent,
   type IdempotentAgentCommand,
   judgeOwnerIntent,
+  noOutsideEffect,
   type OwnerIntentCheckConfiguration,
   type OwnerIntentCheckPort,
   type OwnerIntentRejection,
@@ -36,7 +37,18 @@ export interface OwnerIntentGateResult {
   readonly verdict: string | null;
   readonly confidence: number | null;
   readonly quote: string | null;
+  readonly noOutsideEffect: boolean;
 }
+
+export interface OwnerIntentConfirmation {
+  readonly confirmed: boolean;
+  readonly noOutsideEffect: boolean;
+}
+
+const NOTHING_CONFIRMED: OwnerIntentConfirmation = Object.freeze({
+  confirmed: false,
+  noOutsideEffect: false,
+});
 
 export interface OwnerIntentGateOptions {
   readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
@@ -68,6 +80,7 @@ export function ownerIntentEligible(input: {
     | "ownerPresenceRequired"
     | "standingRuleChange"
     | "targetType"
+    | "outsideEffect"
   >;
   readonly finalRisk: GovernedActionIntent["finalRisk"];
   readonly externalSources: readonly string[];
@@ -75,11 +88,12 @@ export function ownerIntentEligible(input: {
   const { source, row, finalRisk, externalSources } = input;
   return (
     source.sourceType === "user_message" &&
-    externalSources.length > 0 &&
+    (externalSources.length > 0 || row.outsideEffect === "judged") &&
     row.actionKind === "CREATE_OR_UPDATE" &&
     finalRisk === "MEDIUM" &&
     row.reversible &&
     row.disclosure === "none" &&
+    row.outsideEffect !== "certain" &&
     row.targetType !== "managed-task" &&
     !row.ownerPresenceRequired &&
     !row.standingRuleChange
@@ -93,26 +107,31 @@ export class OwnerIntentGate {
     this.#options = options;
   }
 
-  async confirm(input: OwnerIntentGateInput): Promise<boolean> {
+  async confirm(input: OwnerIntentGateInput): Promise<OwnerIntentConfirmation> {
     const { settings, state, configuration } = this.#options;
-    if (!settings.enabled) return false;
-    if (
-      !ownerIntentEligible({
-        source: input.source,
-        row: input.row,
-        finalRisk: input.intent.finalRisk,
-        externalSources: input.externalSources,
-      })
-    )
-      return false;
+    if (!settings.enabled) return NOTHING_CONFIRMED;
+    const eligible = ownerIntentEligible({
+      source: input.source,
+      row: input.row,
+      finalRisk: input.intent.finalRisk,
+      externalSources: input.externalSources,
+    });
+    if (!eligible && input.row.outsideEffect !== "judged") return NOTHING_CONFIRMED;
     const key = ownerIntentCheckKey(input.intent.id);
     const recorded = await state.readScopedState(configuration.ownerId, configuration.agentId, key);
-    if (recorded) return recorded.value["confirmed"] === true;
-    const result = await this.#run(input);
+    if (recorded) return this.#confirmation(recorded.value);
+    const result = await this.#run(input, eligible);
     return this.#record(input, key, result);
   }
 
-  async #run(input: OwnerIntentGateInput): Promise<OwnerIntentGateResult> {
+  #confirmation(value: Readonly<Record<string, unknown>>): OwnerIntentConfirmation {
+    return Object.freeze({
+      confirmed: value["confirmed"] === true,
+      noOutsideEffect: value["noOutsideEffect"] === true,
+    });
+  }
+
+  async #run(input: OwnerIntentGateInput, eligible: boolean): Promise<OwnerIntentGateResult> {
     const { settings, check, ownerWords } = this.#options;
     const none = (reason: OwnerIntentGateReason): OwnerIntentGateResult => ({
       confirmed: false,
@@ -120,14 +139,16 @@ export class OwnerIntentGate {
       verdict: null,
       confidence: null,
       quote: null,
+      noOutsideEffect: false,
     });
+    const outsideEffectUnknown = input.row.outsideEffect === "judged";
     let words: readonly string[];
     try {
       words = (await ownerWords(input.source)).filter((text) => text.trim().length > 0);
     } catch {
       return none("no_owner_words");
     }
-    if (words.length === 0) return none("no_owner_words");
+    if (words.length === 0 && !outsideEffectUnknown) return none("no_owner_words");
     const timeout = new AbortController();
     const timer = setTimeout(() => timeout.abort(), settings.timeoutMs);
     try {
@@ -140,6 +161,7 @@ export class OwnerIntentGate {
               capabilityRef: input.invocation.capabilityRef,
               operation: input.row.operation,
               parameters: input.parameters ?? input.invocation.arguments,
+              ...(outsideEffectUnknown ? { outsideEffectUnknown } : {}),
             },
           },
           timeout.signal,
@@ -154,12 +176,14 @@ export class OwnerIntentGate {
       const answer = outcome.confirmed
         ? outcome.answer
         : ((raw as { verdict?: string; confidence?: number; quote?: string } | null) ?? null);
+      const confirmed = outcome.confirmed && eligible;
       return {
-        confirmed: outcome.confirmed,
-        reason: outcome.confirmed ? null : outcome.reason,
+        confirmed,
+        reason: confirmed ? null : outcome.confirmed ? "not_eligible" : outcome.reason,
         verdict: typeof answer?.verdict === "string" ? answer.verdict : null,
         confidence: typeof answer?.confidence === "number" ? answer.confidence : null,
         quote: outcome.confirmed ? outcome.answer.quote : null,
+        noOutsideEffect: outsideEffectUnknown && noOutsideEffect(raw, settings.minConfidence),
       };
     } catch {
       return none(timeout.signal.aborted ? "check_timed_out" : "check_failed");
@@ -172,7 +196,7 @@ export class OwnerIntentGate {
     input: OwnerIntentGateInput,
     key: string,
     result: OwnerIntentGateResult,
-  ): Promise<boolean> {
+  ): Promise<OwnerIntentConfirmation> {
     const { configuration, state, clock, settings } = this.#options;
     const checkedAt = clock.now();
     const value = {
@@ -207,7 +231,7 @@ export class OwnerIntentGate {
       key,
     );
     if (!persisted) throw new Error("OWNER_INTENT_RECORD_MISSING");
-    const confirmed = persisted.value["confirmed"] === true;
+    const confirmation = this.#confirmation(persisted.value);
     const recordedAt =
       typeof persisted.value["checkedAt"] === "string" ? persisted.value["checkedAt"] : checkedAt;
     await appendAuditRecord(this.#options.audit, {
@@ -216,9 +240,9 @@ export class OwnerIntentGate {
       agentId: input.intent.agentId,
       action: "authorization.owner_intent.checked",
       targetRef: key,
-      outcome: confirmed ? "completed" : "rejected",
+      outcome: confirmation.confirmed ? "completed" : "rejected",
       occurredAt: recordedAt,
     });
-    return confirmed;
+    return confirmation;
   }
 }

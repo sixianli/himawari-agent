@@ -27,6 +27,7 @@ export type ActionLedgerBasis = (typeof ACTION_LEDGER_BASES)[number];
 
 export const ACTION_HOLD_DEFAULT_SECONDS = 10;
 export const ACTION_HOLD_MAXIMUM_SECONDS = 30;
+export const ACTION_HOLD_UNASKED_MINIMUM_SECONDS = 5;
 export const ACTION_HOLD_SETTING_KEY = "action-hold-seconds";
 export const ACTION_WITHDRAWN_ERROR_CODE = "OWNER_WITHDREW";
 export const ACTION_UNDO_CHANGED_ERROR_CODE = "UNDO_TARGET_CHANGED";

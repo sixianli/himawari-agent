@@ -2,8 +2,13 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { ascClient, findApp } from "./asc-api.mjs";
 
-const installable = new Set(["READY_FOR_BETA_TESTING", "IN_BETA_TESTING"]);
-const stillWorking = new Set(["PROCESSING", "IN_EXPORT_COMPLIANCE_REVIEW"]);
+export const BUNDLE_ID = "win.siyi.himawari.app";
+const installable = new Set(["IN_BETA_TESTING"]);
+const stillWorking = new Set([
+  "PROCESSING",
+  "IN_EXPORT_COMPLIANCE_REVIEW",
+  "READY_FOR_BETA_TESTING",
+]);
 
 export function judgeBuild(build) {
   if (!build) return { state: "waiting", reason: "not-listed-yet" };
@@ -30,7 +35,7 @@ export function describeBuild(build) {
   return `ASC_BUILD ${build.version} uploaded=${build.uploadedDate} processing=${build.processingState} internal=${build.internalBuildState ?? "none"} expired=${build.expired} nonExemptEncryption=${build.usesNonExemptEncryption ?? "unset"}`;
 }
 
-async function readBuilds(get, appId, filter) {
+export async function readBuilds(get, appId, filter) {
   const page = await get(
     `/v1/builds?filter[app]=${appId}${filter}&sort=-uploadedDate&include=buildBetaDetail&fields[buildBetaDetails]=internalBuildState&limit=10`,
   );
@@ -46,8 +51,30 @@ async function readBuilds(get, appId, filter) {
   }));
 }
 
+const whatsNewOf = async (get, buildId) =>
+  (await get(`/v1/builds/${buildId}/betaBuildLocalizations?limit=50`)).data;
+
+async function patchWhatsNew(get, item, whatsNew) {
+  await get.send("PATCH", `/v1/betaBuildLocalizations/${item.id}`, {
+    data: { type: "betaBuildLocalizations", id: item.id, attributes: { whatsNew } },
+  });
+  console.log(`ASC_WHATS_NEW updated ${item.attributes.locale}`);
+}
+
+export async function rewriteWhatsNew(get, buildId, rewrite) {
+  let rewritten = 0;
+  for (const item of await whatsNewOf(get, buildId)) {
+    const now = item.attributes.whatsNew ?? "";
+    const next = rewrite(now);
+    if (next === now) continue;
+    await patchWhatsNew(get, item, next);
+    rewritten += 1;
+  }
+  return rewritten;
+}
+
 async function writeWhatsNew(get, buildId, whatsNew) {
-  const localizations = (await get(`/v1/builds/${buildId}/betaBuildLocalizations?limit=50`)).data;
+  const localizations = await whatsNewOf(get, buildId);
   if (localizations.length === 0) {
     await get.send("POST", "/v1/betaBuildLocalizations", {
       data: {
@@ -59,12 +86,7 @@ async function writeWhatsNew(get, buildId, whatsNew) {
     console.log("ASC_WHATS_NEW created en-US");
     return;
   }
-  for (const item of localizations) {
-    await get.send("PATCH", `/v1/betaBuildLocalizations/${item.id}`, {
-      data: { type: "betaBuildLocalizations", id: item.id, attributes: { whatsNew } },
-    });
-    console.log(`ASC_WHATS_NEW updated ${item.attributes.locale}`);
-  }
+  for (const item of localizations) await patchWhatsNew(get, item, whatsNew);
 }
 
 function option(name) {
@@ -74,7 +96,7 @@ function option(name) {
 
 async function main() {
   const get = ascClient(process.env, "ASC_BUILD_MISSING_KEYS");
-  const bundleId = process.env.ASC_BUNDLE_ID ?? "win.siyi.himawari.app";
+  const bundleId = process.env.ASC_BUNDLE_ID ?? BUNDLE_ID;
   const app = await findApp(get, bundleId);
   if (!app) {
     console.log(`ASC_BUILD_NO_APP bundle ${bundleId}`);

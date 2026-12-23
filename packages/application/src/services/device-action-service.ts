@@ -13,7 +13,12 @@ import {
   TOOL_RESULT_DEVICE_ACTION_REASON_TARGET_UNKNOWN,
 } from "@himawari-agent/prompt-catalog";
 import type { ActionUndoPlan } from "../ports/action-ledger.js";
-import type { ActionKind, ActionRiskLevel, GovernedActionIntent } from "../ports/authorization.js";
+import type {
+  ActionKind,
+  ActionRiskLevel,
+  DisclosureMode,
+  GovernedActionIntent,
+} from "../ports/authorization.js";
 import type { DataClassification } from "../ports/common.js";
 import type { DecisionLedgerPort } from "../ports/decision-ledger.js";
 import {
@@ -455,6 +460,8 @@ export class DeviceActionService {
       registration.target === null || targetRef === undefined
         ? null
         : { type: registration.target.mirrorKind, ref: String(targetRef) };
+    const recipients = registration.recipients?.(args) ?? [];
+    const disclosure = recipients.length > 0 ? "named_recipients" : "none";
     const risk = this.#risk({
       id,
       runId: input.runId,
@@ -466,7 +473,8 @@ export class DeviceActionService {
       target,
       deviceId: input.device.id,
       dataClassification: input.dataClassification,
-      recipients: registration.recipients?.(args) ?? [],
+      recipients,
+      disclosure,
       now,
       expiresAt,
     });
@@ -488,6 +496,7 @@ export class DeviceActionService {
       actionKind,
       risk,
       target,
+      disclosure,
       reversible: registration.reversible,
       undoable: registration.undo !== undefined,
       ownerPresence,
@@ -612,6 +621,7 @@ export class DeviceActionService {
     readonly deviceId: string;
     readonly dataClassification: DataClassification;
     readonly recipients: readonly string[];
+    readonly disclosure: DisclosureMode;
     readonly now: string;
     readonly expiresAt: string;
   }): ActionRiskLevel {
@@ -639,7 +649,7 @@ export class DeviceActionService {
       capabilityVersion: String(input.schemaVersion),
       targets: input.target ? [input.target] : [],
       resourceRefs: [resourceRef],
-      disclosure: input.recipients.length > 0 ? "named_recipients" : "none",
+      disclosure: input.disclosure,
       recipients: input.recipients,
       credentialOrAccessChange: false,
       expiresAt: input.expiresAt,

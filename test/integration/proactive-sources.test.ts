@@ -238,7 +238,6 @@ describe("[iOS-7] proactive source registry", () => {
         timeZone: fixedTimeZone(TIME_ZONE),
         dailyCostMicros: 1_000_000,
         now: clock.now(),
-        feedback: async () => [],
       });
     const query = (sql: string, ...parameters: unknown[]) => {
       const opened = openQualifiedDatabase(databasePath);

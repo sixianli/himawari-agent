@@ -16,7 +16,6 @@ os.umask(0o077)
 readbacks = {}
 head = '__PKT_COMMIT__'
 reviewed_ref = 'round2/R2-L13/__PKT_LABEL__-__PKT_DATE_COMPACT__/reviewed'
-recovery_contract = {'recoveryMethod': 'stopped-raw-copy-v1', 'recovery__PKT_CURRENT_SCHEMA__Id': '__PKT_LABEL__-__PKT_DATE_COMPACT__-raw-schema__PKT_CURRENT_SCHEMA__'}
 workspace_plan = {'decisionRef': 'G90', 'routeKey': 'coding', 'grantId': 'directory:himawari-prod-workspace-20261015', 'canonicalPath': '/var/lib/himawari/workspace', 'subdirectories': ['files', 'repos']}
 history_tables = ['runs', 'threads', 'thread_gateway_events', 'run_coordination_checkpoints', 'model_budget_accounts', 'model_budget_allocations', 'model_invocation_identities', 'run_payload_artifacts', 'capability_invocation_receipts', 'sandbox_execution_records', 'sandbox_release_receipts', 'sandbox_reservation_release_receipts']
 
@@ -116,12 +115,6 @@ def s0_host(s0, binding):
     history = s0['history']
     require(isinstance(history, dict) and list(history) == history_tables and all(set(value) == {'rows', 'sha256'} and type(value['rows']) is int and value['rows'] >= 0 and digest(value['sha256']) for value in history.values()), '__PKT_LABEL_UPPER___S0_HISTORY_INVALID')
 
-def old_config_anchors(s0):
-    for name in ['systemd/S2-stop-and-inspect.py', 'maintenance/S9-control-files.py']:
-        anchors = re.findall(r"^OLD_CONFIG_SHA = '([^']*)'\n", bytes_of(root / name).decode(), re.M)
-        require(len(anchors) == 1 and digest(anchors[0]), '__PKT_LABEL_UPPER___OLD_CONFIG_ANCHOR_NOT_FILLED:' + name)
-        require(anchors[0] == s0['service']['configurationSha256'], '__PKT_LABEL_UPPER___OLD_CONFIG_ANCHOR_CHANGED:' + name)
-
 def npm_observation(observed, binding):
     require(observed['schemaVersion'] == 'himawari.__PKT_LABEL__-change-npm-observation.v1' and observed['passed'] is True and observed['hostname'] == binding['host']['hostname'] and type(observed['actorUid']) is int and observed['actorUid'] == 0 and observed['readOnly'] is True and observed['networkCommandsIssued'] is False, '__PKT_LABEL_UPPER___NPM_OBSERVATION_INVALID')
     prefix = '/opt/himawari/node'
@@ -205,8 +198,6 @@ s0 = read('inputs/s0-db-readback.json')
 npm = read('inputs/npm-observed.json')
 binding = resolve(read('inputs/bindings.draft.json'), s0)
 require('revision' not in binding, '__PKT_LABEL_UPPER___UNEXPECTED_REVISION_ANCESTRY')
-maintenance = binding['maintenance']
-require(all(maintenance.get(key) == value for key, value in recovery_contract.items()) and not any(re.fullmatch(r'(recovery|backup)[0-9]+Id', key) and key not in recovery_contract or key == 'retainedStepBindingSha256' for key in maintenance), '__PKT_LABEL_UPPER___RECOVERY_CONTRACT_CHANGED')
 identity_keys = {'ownerId', 'agentId', 'deploymentId', 'hostId'}
 authority_keys = {'authorityEpoch', 'fencingToken', 'ownerId', 'agentId', 'deploymentId', 'status'}
 require(re.fullmatch(r'[0-9a-f]{40}', head) is not None, '__PKT_LABEL_UPPER___CANDIDATE_HEAD_NOT_SET')
@@ -220,7 +211,6 @@ require(all(text(binding['approvals'][key]) for key in ['qualificationRule', 'ex
 require('configurationChange' not in binding, '__PKT_LABEL_UPPER___CONFIGURATION_CHANGE_NOT_ALLOWED')
 authorization(s0, binding)
 s0_host(s0, binding)
-old_config_anchors(s0)
 npm_observation(npm, binding)
 materials(binding)
 unit = bytes_of(root / 'systemd/himawari-prod.service.draft')

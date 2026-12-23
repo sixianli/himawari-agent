@@ -43,7 +43,6 @@ const files = {
   contracts: "packages/example/example.contract.test.ts",
   tooling: "test/tooling/example.test.mjs",
   integration: "test/integration/example.test.ts",
-  e2e: "test/e2e/example.test.ts",
   "pi-compat": "packages/runtime-pi/example.compat.test.ts",
 };
 const secondIntegrationFile = "test/integration/second.test.ts";

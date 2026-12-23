@@ -13,9 +13,9 @@ import {
   fastPathVerdict,
   judgePrompt,
   leaksAnswer,
-  parseLeakVerdict,
   parseGeneratedQuestion,
   parseJudgeVerdict,
+  parseLeakVerdict,
   pickNewMemories,
   questionPrompt,
   RealEvalBudget,
@@ -280,14 +280,14 @@ describe("[P4-5] spending cap", () => {
 describe("[P4-5] decision eval from rated decisions", () => {
   it("counts a rated decision as correct only when the owner called it useful, per group", () => {
     const rows = [
-      { kind: "proactive", outcome: "pushed", ownerRating: "useful", delivered: true },
-      { kind: "proactive", outcome: "pushed", ownerRating: "unneeded", delivered: true },
-      { kind: "proactive", outcome: "silent", ownerRating: "missed", delivered: false },
-      { kind: "proactive", outcome: "silent", ownerRating: null, delivered: false },
-      { kind: "memory_candidate", outcome: "kept", ownerRating: "useful", delivered: false },
-      { kind: "memory_candidate", outcome: "discarded", ownerRating: "missed", delivered: false },
-      { kind: "consolidation", outcome: "merged", ownerRating: "useful", delivered: false },
-      { kind: "context_truncation", outcome: null, ownerRating: "useful", delivered: false },
+      { kind: "proactive", outcome: "pushed", ownerRating: "useful" },
+      { kind: "proactive", outcome: "pushed", ownerRating: "unneeded" },
+      { kind: "proactive", outcome: "silent", ownerRating: "missed" },
+      { kind: "proactive", outcome: "silent", ownerRating: null },
+      { kind: "memory_candidate", outcome: "kept", ownerRating: "useful" },
+      { kind: "memory_candidate", outcome: "discarded", ownerRating: "missed" },
+      { kind: "consolidation", outcome: "merged", ownerRating: "useful" },
+      { kind: "context_truncation", outcome: null, ownerRating: "useful" },
     ] as const;
     const groups = summarizeDecisionEval(rows);
     expect(

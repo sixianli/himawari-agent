@@ -1,22 +1,15 @@
 import { createHash } from "node:crypto";
-import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import {
-  type PayloadRecord,
-  type PayloadStorePort,
-  payloadPlaintextBytes,
-} from "@himawari-agent/application";
+import { type PayloadRecord, payloadPlaintextBytes } from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   assertProductionSecretSource,
-  CIPHERTEXT_STORE_ERROR_CODES,
   COMPRESSED_PAYLOAD_ALGORITHM,
-  ContentAddressedCiphertextStore,
   EnvelopePayloadProtector,
   HOST_SECRET_ERROR_CODES,
-  HybridPayloadStore,
   InMemoryDevelopmentSecretSource,
   PAYLOAD_ALGORITHM,
   PAYLOAD_INTEGRITY_ERROR_CODES,
@@ -65,23 +58,6 @@ function protector(randomBytes?: (length: number) => Uint8Array): EnvelopePayloa
     activeKey: { keyRef: "payload-kek", kekVersion: "v1", dekVersion: "dek-v1" },
     ...(randomBytes ? { randomBytes } : {}),
   });
-}
-
-class MemoryMetadataStore implements PayloadStorePort {
-  readonly records = new Map<string, PayloadRecord>();
-
-  async put(payload: PayloadRecord): Promise<void> {
-    this.records.set(payload.ref, structuredClone(payload));
-  }
-
-  async get(ref: string): Promise<PayloadRecord | undefined> {
-    const payload = this.records.get(ref);
-    return payload ? structuredClone(payload) : undefined;
-  }
-
-  async delete(ref: string): Promise<boolean> {
-    return this.records.delete(ref);
-  }
 }
 
 describe("EnvelopePayloadProtector", () => {
@@ -286,44 +262,5 @@ describe("host secret sources", () => {
         new InMemoryDevelopmentSecretSource({ "payload-kek@v1": KEY_V1 }),
       ),
     ).toThrowError(expect.objectContaining({ code: HOST_SECRET_ERROR_CODES.SOURCE_UNSAFE }));
-  });
-});
-
-describe("ContentAddressedCiphertextStore", () => {
-  it("shares inline and file-backed ownership while detecting missing, corrupt, and orphan files", async () => {
-    const root = path.join(tmpdir(), `himawari-ciphertext-${crypto.randomUUID()}`);
-    temporaryRoots.push(root);
-    const files = new ContentAddressedCiphertextStore(root);
-    await files.initialize();
-    const metadata = new MemoryMetadataStore();
-    const store = new HybridPayloadStore({ metadata, files, fileThresholdBytes: 16 });
-    const instance = protector();
-
-    const inline = await instance.protect({ ...request("small"), ref: "payload-inline" });
-    const external = await instance.protect({ ...request("x".repeat(64)), ref: "payload-file" });
-    await store.put(inline);
-    await store.put(external);
-    expect(metadata.records.get("payload-inline")?.storage).toEqual({ kind: "inline" });
-    const fileMetadata = metadata.records.get("payload-file");
-    expect(fileMetadata?.storage?.kind).toBe("ciphertext_file");
-    await expect(store.get("payload-file")).resolves.toMatchObject({
-      ciphertext: external.ciphertext,
-    });
-
-    if (fileMetadata?.storage?.kind !== "ciphertext_file") throw new Error("missing file metadata");
-    const absolutePath = path.join(root, fileMetadata.storage.relativePath);
-    const original = await readFile(absolutePath);
-    await writeFile(absolutePath, Buffer.from("tampered"));
-    await expect(store.get("payload-file")).rejects.toMatchObject({
-      code: CIPHERTEXT_STORE_ERROR_CODES.DIGEST_MISMATCH,
-    });
-    await writeFile(absolutePath, original, { mode: 0o600 });
-
-    const orphan = await files.put(new TextEncoder().encode("orphan ciphertext"));
-    const report = await files.inspect([fileMetadata.storage]);
-    expect(report.orphans).toContain(orphan.relativePath);
-    await rm(absolutePath);
-    const missing = await files.inspect([fileMetadata.storage]);
-    expect(missing.missing).toEqual([fileMetadata.storage.relativePath]);
   });
 });

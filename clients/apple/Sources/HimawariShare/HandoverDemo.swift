@@ -16,6 +16,8 @@ public enum HandoverDemo {
         case removed
         case unpaired
         case appLanguage
+        case saidBefore
+        case firstTimeOnASite
     }
 
     public enum Entry: Sendable {
@@ -52,8 +54,22 @@ public enum HandoverDemo {
         case .removed: HandoverSheetModel(demo: .share, contents: one, request: "", phase: .finished(.deviceRemoved))
         case .unpaired: HandoverSheetModel(demo: .share, contents: one, request: "", phase: .unpaired)
         case .appLanguage: languageModel(one)
+        case .saidBefore: phraseModel("https://x.com/lena_sleep/status/1")
+        case .firstTimeOnASite: phraseModel("https://example.com/notes")
         }
         return HandoverDemoBackdrop(model: model)
+    }
+
+    @MainActor
+    static func phraseModel(_ url: String) -> HandoverSheetModel {
+        let phrases = HandoverPhrases(store: MemoryLocalStore())
+        let said = [("https://tabelog.com/tokyo", "帮我挑一家"), ("https://x.com/a/status/1", "收藏"), ("https://x.com/b/status/2", "翻译一下")]
+        for (order, (site, request)) in said.enumerated() {
+            let handover = Handover(entry: .share, contents: [.link(url: site, title: nil)], request: request, createdAt: Date(timeIntervalSince1970: 0))
+            phrases.remember(handover, at: Date(timeIntervalSince1970: TimeInterval(order)))
+        }
+        let contents = [HandoverContent.link(url: url, title: "Dr. Lena @lena_sleep")]
+        return HandoverSheetModel(demo: .share, contents: contents, phrases: phrases.recent(for: contents), request: "", phase: .editing)
     }
 
     @MainActor

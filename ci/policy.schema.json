@@ -173,7 +173,7 @@
           }
         }
       },
-      "minItems": 6
+      "minItems": 5
     },
     "registeredTests": {
       "type": "array",

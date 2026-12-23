@@ -15,7 +15,10 @@ public enum MacDestination: Hashable, Sendable {
 @MainActor
 @Observable
 public final class MacMainModel {
-    public var selection: MacDestination? = .chat
+    public var selection: MacDestination? = .chat {
+        didSet { if selection != .her(.personalization) { openedMemoryBatch = nil } }
+    }
+    private(set) var openedMemoryBatch: [String]?
     public private(set) var workspace: HerWorkspace?
     public private(set) var passkeys: PasskeyStore?
     @ObservationIgnored let app: AppModel
@@ -48,6 +51,11 @@ public final class MacMainModel {
         isSignedIn ? [.chat] + herDestinations.map(MacDestination.her) : []
     }
 
+    var sidebarSelection: MacDestination? {
+        get { selection.flatMap { $0 == .chat || destinations.contains($0) ? $0 : nil } }
+        set { if let newValue { selection = newValue } }
+    }
+
     var settingsSections: [HerSection] {
         guard let workspace else { return [] }
         return [HerSection.about, .developer].filter { workspace.isAvailable($0, actions: app.actions) }
@@ -61,6 +69,19 @@ public final class MacMainModel {
     func talk(_ text: String) {
         app.chat?.drafts.add(text, to: app.deviceStore.flatMap(MainThreadLookup.remembered))
         selection = .chat
+    }
+
+    func openApprovals() {
+        selection = .her(.approvals)
+    }
+
+    func openMemoryBatch(_ batchIds: [String]) {
+        openedMemoryBatch = batchIds
+        selection = .her(.personalization)
+    }
+
+    func openDoneActions() {
+        selection = .her(.doneActions)
     }
 
     func go(to destination: MacDestination) {
@@ -83,7 +104,7 @@ public final class MacMainModel {
         passkeys = app.passkeyCeremony.map { PasskeyStore(api: app.api, ceremony: $0) }
         workspaceOrigin = origin
         await workspace.load()
-        if let selection, !destinations.contains(selection) { self.selection = .chat }
+        if let selection, selection != .her(.doneActions), !destinations.contains(selection) { self.selection = .chat }
     }
 }
 #endif

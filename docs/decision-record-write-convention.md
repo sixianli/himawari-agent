@@ -4,7 +4,7 @@ supersedes: ""
 superseded_by: ""
 date: "2026-11-09"
 covers: "packages/application/src/ports/decision-ledger.ts, packages/persistence-sqlite/src/sqlite-decision-ledger-operations.ts"
-verified_at: "e51fe4363ed3e21ab6581e3563c652441f4e6b76"
+verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 ---
 
 # 决策记录写入约定
@@ -24,7 +24,7 @@ verified_at: "e51fe4363ed3e21ab6581e3563c652441f4e6b76"
 
 ## 这份约定管什么
 
-决策记录是表 `decision_ledger` 的一行，种类有 `proactive`、`memory_candidate`、`consolidation`、`context_truncation`、`retrieval_degrade`、`external_read`、`rule_review`（硬规则因来源记忆变了而待重审，由数据库触发器写，见 [ADR 0301](adr/0301-the-owners-rule-book.md)；自动核对的结果和 Andy 在待重审清单上的选择由 `sqlite-correction-review-operations.ts` 写，见 [ADR 0300](adr/0300-how-memory-works-now.md)）、`memory_review`（改了记忆后标出推出来的记忆、Andy 在清单上的处理和他指出的漏标，同样由 `sqlite-correction-review-operations.ts` 经 `insertLedgerRow` 写，只落 `memoryIds`、`ruleIds`、`batchId`、`resultMemoryIds` 四个键，见 ADR 0232）、`web_push`（一条推送被主人的“静默延后”规则延后，结果固定为 `deferred`，见 [ADR 0301](adr/0301-the-owners-rule-book.md)）。控制中心的“依据”抽屉（[ADR 0302](adr/0302-decision-records-and-calibration.md)）只读这些行，所以写入方写什么，Andy 就只能看到什么。新增写入决策记录的代码，必须照下面写。
+决策记录是表 `decision_ledger` 的一行，种类有 `proactive`、`memory_candidate`、`consolidation`、`context_truncation`、`retrieval_degrade`、`external_read`、`rule_review`（硬规则因来源记忆变了而待重审，由数据库触发器写，见 [ADR 0301](adr/0301-the-owners-rule-book.md)；自动核对的结果和 Andy 在待重审清单上的选择由 `sqlite-correction-review-operations.ts` 写，见 [ADR 0300](adr/0300-how-memory-works-now.md)）、`memory_review`（改了记忆后标出推出来的记忆、Andy 在清单上的处理和他指出的漏标，同样由 `sqlite-correction-review-operations.ts` 经 `insertLedgerRow` 写，只落 `memoryIds`、`ruleIds`、`batchId`、`resultMemoryIds` 四个键，见 ADR 0232）、`web_push`（一条推送被主人的“静默延后”规则延后，结果固定为 `deferred`，见 [ADR 0301](adr/0301-the-owners-rule-book.md)）。依据链查询（[ADR 0302](adr/0302-decision-records-and-calibration.md)）只读这些行，所以写入方写什么，查的人就只能看到什么。新增写入决策记录的代码，必须照下面写。
 
 <a id="fields"></a>
 

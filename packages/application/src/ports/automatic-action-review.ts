@@ -1,6 +1,6 @@
 import type { RunId } from "@himawari-agent/domain";
-import type { GovernedActionIntent } from "./authorization.js";
 import type { PayloadRef } from "./common.js";
+import type { GovernedActionIntent } from "./authorization.js";
 import type { RunExecutionLeaseClaim } from "./run-dispatch.js";
 
 export interface AutomaticReviewRequest {

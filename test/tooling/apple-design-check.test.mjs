@@ -6,6 +6,7 @@ import {
   applyBaseline,
   checkDesign,
   contrastRatio,
+  findChatAssembledElsewhere,
   findChatListRebuilds,
   findContrastProblems,
   findCutShortTimers,
@@ -14,10 +15,12 @@ import {
   findEndlessPictures,
   findFontViolations,
   findPageSkeletonViolations,
+  findPasteboardWrites,
   findForgetfulSwitches,
   findMainThreadReads,
   findPronounViolations,
   findSilentCopies,
+  findSqueezedTiles,
   findStructureViolations,
   findSwallowedFailures,
   findThemeViolations,
@@ -1011,6 +1014,25 @@ it("catches a copy button that says nothing", () => {
   expect(findSilentCopies("let shared = UIPasteboard.general.string == nil", file)).toEqual([]);
 });
 
+it("catches a copy that only works on one of the two platforms", () => {
+  const file = "Sources/HimawariChat/ChatView.swift";
+  const shipped = `    private func copyToPasteboard(_ text: String) {
+        #if os(iOS)
+        UIPasteboard.general.string = text
+        #endif
+        withAnimation(.easeIn(duration: 0.15)) { copiedShown = true }`;
+  expect(findPasteboardWrites(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["copies-by-hand", 3],
+  ]);
+  expect(
+    findPasteboardWrites("NSPasteboard.general.setString(text, forType: .string)", file).length,
+  ).toBe(1);
+  expect(findPasteboardWrites("        SystemCopy.write(text)", file)).toEqual([]);
+  expect(findPasteboardWrites("let now = UIPasteboard.general.changeCount", file)).toEqual([]);
+  expect(findSilentCopies("        SystemCopy.write(text)", file).length).toBe(1);
+  expect(findPasteboardWrites(shipped, "Sources/HimawariDesign/SystemCopy.swift")).toEqual([]);
+});
+
 it("catches a chat page that rebuilds the whole list on every key", () => {
   const file = "Sources/HimawariChat/ChatView.swift";
   const shipped = `            ChatTranscript(store: store, actions: rowActions)
@@ -1029,6 +1051,35 @@ it("catches a chat page that rebuilds the whole list on every key", () => {
             .environment(\\.processOffline, store.offlineShown)`;
   expect(findChatListRebuilds(fixed, file)).toEqual([]);
   expect(findChatListRebuilds(shipped, "Sources/HimawariChat/ChatTranscript.swift")).toEqual([]);
+});
+
+it("catches a second place that puts the chat page together by hand", () => {
+  const shipped = `public struct MainChatPane: View {
+    public var body: some View {
+        Group {
+            if let mainThreadId = lookup.threadId {
+                ChatView(store: chat, threadId: mainThreadId)
+                    .environment(\\.chatStopRun, stopRun)
+                    .environment(\\.chatChooseOption, chooseOption)`;
+  for (const file of [
+    "Sources/HimawariShell/SidebarPanes.swift",
+    "Sources/HimawariMacUI/MacMainView.swift",
+  ]) {
+    expect(findChatAssembledElsewhere(shipped, file).map((v) => [v.code, v.line])).toEqual([
+      ["chat-assembled-elsewhere", 5],
+    ]);
+  }
+  const shared = shipped.replace("ChatView(store: chat,", "MainChat(model: model, chat: chat,");
+  expect(findChatAssembledElsewhere(shared, "Sources/HimawariShell/SidebarPanes.swift")).toEqual(
+    [],
+  );
+  expect(findChatAssembledElsewhere(shipped, "Sources/HimawariShell/RootView.swift")).toEqual([]);
+  expect(
+    findChatAssembledElsewhere(
+      `#if DEBUG\n${shipped}\n#endif`,
+      "Sources/HimawariShell/DemoScenes.swift",
+    ),
+  ).toEqual([]);
 });
 
 it("catches the listening page's capsule built in a static func with a fixed font size", () => {
@@ -1171,4 +1222,23 @@ it("rejects a text color that is hard to read on the system grouped page colors"
     { ...TEXT_CONTRAST, foregrounds: ["muted"], pairs: [] },
   );
   expect(problems.map(({ fg, bg }) => [fg, bg])).toEqual([["muted", "systemGroupedBackground"]]);
+});
+
+it("catches a file tile squeezed into a smaller frame, which spilled over the edge of the card", () => {
+  const file = "Sources/HimawariChat/FileChangeNote.swift";
+  const shipped = `            HStack(spacing: 10) {
+                FileTypeTile(name: file.name, mimeType: file.mediaType)
+                    .frame(width: DesignTokens.Size.minTapTarget * 0.6, height: DesignTokens.Size.minTapTarget * 0.6)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {`;
+  expect(findSqueezedTiles(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["squeezed-tile", 2],
+  ]);
+  const natural = `            HStack(spacing: 10) {
+                FileTypeTile(name: file.name, mimeType: file.mediaType)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(file.name)
+                }
+                .frame(width: 80)`;
+  expect(findSqueezedTiles(natural, file)).toEqual([]);
 });

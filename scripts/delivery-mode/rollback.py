@@ -7,11 +7,6 @@ import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
-DATABASE_CHANGING_REPORTS = ['step-s4', 'step-s5', 'step-s7_config_apply', 'step-s7_catalog_upgrade', 'step-s7_switch_start']
-RECOVERY_COPY_ACTION = 'S3_COPY51'
-RESTORE_ACTION = 'S9_RAW_RESTORE51'
-CONTROL_ACTION = 'S9_RAW_CONTROL51'
-HANDOVER_RECEIPT = 's7-handover-result.json'
 
 
 def fail(code):
@@ -26,32 +21,19 @@ def door_settings():
 
 def rollback_plan(packet):
     binding = json.loads((packet / 'inputs' / 'bindings.json').read_text())
-    match = re.fullmatch(r'himawari\.([a-z][a-z0-9]*)-change-bindings\.v1', binding['schemaVersion'])
-    if not match:
+    if not re.fullmatch(r'himawari\.[a-z][a-z0-9]*-change-bindings\.v1', binding['schemaVersion']):
         fail('BINDINGS_SCHEMA_UNKNOWN:' + binding['schemaVersion'])
-    schema = binding['maintenance']['expectedInitialSchema']
     return {
         'address': binding['host']['address'],
         'hostname': binding['host']['hostname'],
-        'uid': binding['host']['uid'],
-        'gid': binding['host']['gid'],
         'unit': binding['service']['unit'],
         'unitPath': binding['service']['unitFragmentPath'],
         'oldUnitSha256': binding['service']['oldUnitSha256'],
         'oldConfigSha256': binding['service']['oldConfigSha256'],
         'config': binding['paths']['config'],
-        'stateRoot': binding['paths']['stateRoot'],
         'database': binding['paths']['database'],
         'evidenceRoot': binding['paths']['evidenceRoot'],
         'oldPrefix': binding['paths']['oldPrefix'],
-        'deploymentId': binding['identity']['deploymentId'],
-        'approvalSchema': 'himawari.' + match.group(1) + '-change-rollback-approval.v1',
-        'restoreAction': RESTORE_ACTION,
-        'controlAction': CONTROL_ACTION,
-        'recoveryId': binding['maintenance']['recovery' + str(schema) + 'Id'],
-        'recoveryReport': RECOVERY_COPY_ACTION.lower() + '-result.json',
-        'handoverReport': HANDOVER_RECEIPT,
-        'databaseChangingReports': DATABASE_CHANGING_REPORTS,
         'door': door_settings(),
     }
 
@@ -69,14 +51,6 @@ def remote(plan, mode):
     return json.loads(line.split(' ', 1)[1])
 
 
-def step(packet, action):
-    print('ROLLBACK_STEP_START ' + action, flush=True)
-    code = subprocess.run(['/bin/bash', str(packet / 'steps' / 'run-user-step.sh'), action], check=False).returncode
-    if code != 0:
-        fail('STEP_FAILED:' + action + ' exit=' + str(code))
-    print('ROLLBACK_STEP_PASSED ' + action, flush=True)
-
-
 def main():
     if len(sys.argv) != 2:
         raise SystemExit('usage: bash rollback.sh <operation packet directory>')
@@ -87,7 +61,7 @@ def main():
     plan = rollback_plan(packet)
     paused = []
     try:
-        route = recover(packet, plan, paused)
+        route = recover(plan, paused)
     except SystemExit as stopped:
         keep_old_release_running(plan, stopped)
     finally:
@@ -96,16 +70,10 @@ def main():
     return 0
 
 
-def recover(packet, plan, paused, run_remote=None):
+def recover(plan, paused, run_remote=None):
     paused.extend((run_remote or remote)(plan, 'pause-backups')['pausedBackupTimers'])
-    print('ROLLBACK_BACKUPS_HELD paused=' + (','.join(paused) or 'none') + ': no backup runs while the rollback changes the database', flush=True)
+    print('ROLLBACK_BACKUPS_HELD paused=' + (','.join(paused) or 'none') + ': no backup runs while the old release starts again', flush=True)
     prepared = (run_remote or remote)(plan, 'prepare')
-    if prepared['route'] == 'restore':
-        step(packet, 'S2_INSPECT')
-        if prepared['sidecars']:
-            step(packet, 'S9_SIDECAR_TIDY')
-        step(packet, plan['restoreAction'])
-        step(packet, plan['controlAction'])
     (run_remote or remote)(plan, 'start')
     return prepared['route']
 

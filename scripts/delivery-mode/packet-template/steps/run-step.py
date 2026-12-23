@@ -17,21 +17,14 @@ spec = importlib.util.spec_from_file_location('packet_common', base / 'packet-co
 common = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(common)
 ENTRY = common.OPERATIONS / 'steps' / 'run-step.py'
-MAINTENANCE_ACTIONS = {'S3_COPY51', 'S7_CONFIG_APPLY', 'S9_SIDECAR_TIDY', 'S9_RAW_RESTORE51'}
 
 
 def command_for(action, stage=common.STAGE, operations=common.OPERATIONS):
     node = '/opt/himawari/node/bin/node'
-    if action in MAINTENANCE_ACTIONS:
-        return ['/usr/sbin/runuser', '-u', 'himawari-prod', '--', '/usr/bin/env', '-i', 'HOME=/var/lib/himawari/state', 'PATH=/opt/himawari/node/bin:/usr/bin:/bin', 'LANG=C.UTF-8', node, '--no-global-search-paths', str(operations / 'maintenance/run-maintenance.mjs'), action]
     commands = {
         'S1_COPY_CHECK': [node, '--no-global-search-paths', str(operations / 'maintenance/copy-check.mjs')],
-        'S2_STOP': ['/usr/bin/python3', '-I', str(operations / 'systemd/S2-stop-and-inspect.py')],
-        'S2_INSPECT': ['/usr/bin/python3', '-I', str(operations / 'systemd/S2-stop-and-inspect.py'), '--inspect-only'],
         'S6_COMPUTER_CHECK': [node, '--no-global-search-paths', str(stage / 'acceptance/S6-computer-check.mjs')],
         'S7_HANDOVER': ['/usr/bin/python3', '-I', str(stage / 'systemd/S7-handover.py'), '--approved-__PKT_LABEL__-handover'],
-        'S7_SWITCH_START': ['/usr/bin/python3', '-I', str(stage / 'systemd/S7-switch-start-readback.py'), '--approved-r2l13-__PKT_LABEL__-deployment-switch-start'],
-        'S9_RAW_CONTROL51': ['/usr/bin/python3', '-I', str(operations / 'maintenance/S9-control-files.py'), 'S9_RAW_RESTORE51'],
     }
     common.require(action in commands, '__PKT_LABEL_UPPER___STEP_ACTION_INVALID')
     return commands[action]
@@ -136,8 +129,6 @@ def main():
     result_bytes = common.read(common.EVIDENCE / 's1-result.json', __PKT_SERVICE_UID__)
     result = json.loads(result_bytes)
     common.require(result.get('passed') is True, '__PKT_LABEL_UPPER___STEP_SUCCESSFUL_S1_REQUIRED')
-    if action not in {'S1_COPY_CHECK', 'S2_STOP', 'S6_COMPUTER_CHECK', 'S7_HANDOVER'}:
-        common.service_state()
     started_ns = time.time_ns()
     suffix = str(started_ns)
     report = {'schemaVersion': 'himawari.__PKT_LABEL__-change-step.v1', 'action': action, 'passed': False, 'actor': {'uid': 0, 'hostname': socket.gethostname()}, 'freezeSha256': frozen['freezeSha256'], 'bindingsSha256': frozen['bindingsSha256'], 's1ReportSha256': common.sha(result_bytes), 'command': argv, 'startedAt': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'automaticRollbackOrStart': False}

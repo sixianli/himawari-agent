@@ -1,11 +1,19 @@
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { isCapacityCancel } from "../check-incident-runs.mjs";
-import { jobMatches } from "./main-green.mjs";
+import { isNightly, jobMatches } from "./main-green.mjs";
 
-export const TESTFLIGHT_WORKFLOW = "testflight.yml";
 export const SUITE_WORKFLOW = "main-iphone.yml";
-export const WATCHED_WORKFLOWS = ["apple.yml", SUITE_WORKFLOW, TESTFLIGHT_WORKFLOW];
+export const MAC_RELEASE_WORKFLOW = "mac-release.yml";
+export const TESTFLIGHT_WORKFLOW = "testflight.yml";
+export const WATCHED_WORKFLOWS = [
+  "apple.yml",
+  "apple-screens.yml",
+  MAC_RELEASE_WORKFLOW,
+  SUITE_WORKFLOW,
+  "send-bench.yml",
+  TESTFLIGHT_WORKFLOW,
+];
 export const MAX_ATTEMPTS = 13;
 const RETRYABLE_CONCLUSIONS = new Set(["cancelled", "failure"]);
 export const LOOK_BACK_MS = 24 * 3600 * 1000;
@@ -26,17 +34,23 @@ export const SUITE_MAC_JOBS = [
 ];
 const suiteOrder = (name) => SUITE_MAC_JOBS.findIndex((prefix) => jobMatches(name, prefix));
 
-export async function jobsOf({ repo, runId, api = ghApi }) {
+export async function jobsOf({ repo, runId, api = ghApi, attempts = "latest" }) {
   const { jobs = [] } = await api(
     "GET",
-    `repos/${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`,
+    `repos/${repo}/actions/runs/${runId}/jobs?filter=${attempts}&per_page=100`,
   );
   return jobs;
 }
 
 export const SUITE_PLAN_JOB = "main-iphone/plan";
-export const tookTheTurn = (jobs) =>
-  jobs.some(({ name, conclusion }) => name === SUITE_PLAN_JOB && conclusion !== "skipped");
+const TURN_JOBS = {
+  [SUITE_WORKFLOW]: SUITE_PLAN_JOB,
+  [MAC_RELEASE_WORKFLOW]: "mac-release/publish",
+};
+export async function tookTheTurn({ repo, runId, api = ghApi, turnJob = SUITE_PLAN_JOB }) {
+  const jobs = await jobsOf({ repo, runId, api, attempts: "all" });
+  return jobs.some(({ name, conclusion }) => name === turnJob && conclusion !== "skipped");
+}
 
 async function unsuccessfulJobs({ repo, runId, api }) {
   const jobs = await jobsOf({ repo, runId, api });
@@ -76,14 +90,19 @@ export async function retryFor({ repo, workflow, run, api }) {
 }
 
 async function supersededBy({ repo, workflow, run, api }) {
-  const sameEvent = workflow === SUITE_WORKFLOW ? "" : `event=${run.event}&`;
+  const turnJob = TURN_JOBS[workflow];
+  const sameEvent = turnJob ? "" : `event=${run.event}&`;
   const { workflow_runs: siblings = [] } = await api(
     "GET",
     `repos/${repo}/actions/workflows/${workflow}/runs?${sameEvent}branch=${encodeURIComponent(run.head_branch)}&per_page=30`,
   );
-  for (const other of siblings.filter(({ run_number }) => run_number > run.run_number)) {
-    if (workflow !== SUITE_WORKFLOW) return other;
-    if (tookTheTurn(await jobsOf({ repo, runId: other.id, api }))) return other;
+  const later = siblings.filter(
+    (other) =>
+      other.run_number > run.run_number && (turnJob || isNightly(other) === isNightly(run)),
+  );
+  for (const other of later) {
+    if (!turnJob) return other;
+    if (await tookTheTurn({ repo, runId: other.id, api, turnJob })) return other;
   }
   return null;
 }
@@ -92,12 +111,13 @@ export async function decide({ repo, workflow, run, api = ghApi }) {
   if (run.status !== "completed" || !RETRYABLE_CONCLUSIONS.has(run.conclusion))
     return { action: "none", why: `run=${run.status}/${run.conclusion}` };
   if (run.run_attempt >= MAX_ATTEMPTS) return { action: "none", why: "attempts-exhausted" };
-  const retriedEvents = ["pull_request", "push", "schedule"];
-  if ([TESTFLIGHT_WORKFLOW, SUITE_WORKFLOW].includes(workflow))
-    retriedEvents.push("workflow_dispatch");
-  if (!retriedEvents.includes(run.event)) return { action: "none", why: `event=${run.event}` };
   const retry = await retryFor({ repo, workflow, run, api });
   if (!retry) return { action: "none", why: "not-a-capacity-cancel" };
+  if (
+    workflow === MAC_RELEASE_WORKFLOW &&
+    !(await tookTheTurn({ repo, runId: run.id, api, turnJob: TURN_JOBS[workflow] }))
+  )
+    return { action: "none", why: "not-the-turn-job" };
   const newer = await supersededBy({ repo, workflow, run, api });
   if (newer) return { action: "none", why: `superseded-by=${newer.id}` };
   if (run.event === "pull_request") {

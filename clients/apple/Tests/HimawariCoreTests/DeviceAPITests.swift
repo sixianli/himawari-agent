@@ -98,13 +98,6 @@ import Testing
         #expect(exchange.requests.count == 2)
     }
 
-    @Test func expiredPairingCodeCarriesTheServerTtl() throws {
-        let body = Data(#"{"error":{"code":"DEVICE_PAIRING_CODE_EXPIRED","pairingCodeTtlSeconds":600}}"#.utf8)
-        #expect(throws: DeviceAPIError.server(status: 410, code: "DEVICE_PAIRING_CODE_EXPIRED", pairingCodeTtlSeconds: 600)) {
-            _ = try DeviceHTTPClient.check(HTTPExchangeResponse(status: 410, body: body))
-        }
-    }
-
     private func detailPage(_ sequences: [Int], next: Int?, watermark: Int) -> HTTPExchangeResponse {
         let messages = sequences.map { sequence -> [String: Any] in
             ["messageId": "m\(sequence)", "sequence": sequence, "role": "owner", "contentRef": "c\(sequence)", "status": "committed", "committedAt": "2026-11-12T00:00:00Z"]

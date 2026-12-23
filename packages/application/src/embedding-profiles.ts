@@ -1,3 +1,5 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import {
   MEMORY_EMBEDDING_DOCUMENT_JINA,
   MEMORY_EMBEDDING_QUERY_JINA,
@@ -6,8 +8,6 @@ import {
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import { EGRESS_RULESET_CURRENT } from "@himawari-agent/sensitive-capture";
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import type { ConfiguredEmbeddingModelDescriptor } from "./ports/configuration.js";
 
 export const LOCAL_ONNX_EMBEDDING_PROVIDER = "local-onnx" as const;

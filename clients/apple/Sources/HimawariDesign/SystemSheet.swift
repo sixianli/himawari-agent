@@ -13,6 +13,14 @@ public struct SystemCloseButton: View {
 }
 
 public extension View {
+    func roomOnMac() -> some View {
+        #if os(macOS)
+        return frame(minWidth: DesignTokens.Mac.settingsWidth, minHeight: DesignTokens.Mac.settingsHeight)
+        #else
+        return self
+        #endif
+    }
+
     func systemSheetBar(_ title: Text, close: @escaping () -> Void) -> some View {
         navigationTitle(title)
             #if os(iOS)

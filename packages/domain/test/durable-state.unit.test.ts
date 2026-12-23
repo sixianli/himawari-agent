@@ -6,13 +6,10 @@ import {
   type BackgroundJobState,
   type BackgroundOccurrence,
   type BrowserSessionState,
-  closeCoverageGap,
   createAgentId,
   createBackupId,
-  createCoverageGapId,
   createDeploymentId,
   createDeviceId,
-  createGitHubReceiptId,
   createHealthSnapshotId,
   createJobId,
   createMemoryId,
@@ -27,15 +24,12 @@ import {
   DOMAIN_ERROR_CODES,
   DomainError,
   evaluateDeploymentHealth,
-  type GitHubCoverageGap,
-  type GitHubWebhookReceipt,
   type ProductMemoryLifecycle,
   type RecoveryPointState,
   retireDeployment,
   revokeBrowserSession,
   type TransferState,
   transitionBackgroundJob,
-  transitionGitHubReceipt,
   transitionMemoryLifecycle,
   transitionOccurrence,
   transitionRecoveryPoint,
@@ -54,8 +48,6 @@ describe("stable product identifiers", () => {
     expect(createJobId("job-01")).toBe("job-01");
     expect(createOccurrenceId("occurrence-01")).toBe("occurrence-01");
     expect(createMemoryId("memory-01")).toBe("memory-01");
-    expect(createGitHubReceiptId("github-receipt-01")).toBe("github-receipt-01");
-    expect(createCoverageGapId("coverage-gap-01")).toBe("coverage-gap-01");
     expect(createBackupId("backup-01")).toBe("backup-01");
     expect(createTransferId("transfer-01")).toBe("transfer-01");
   });
@@ -217,47 +209,6 @@ describe("background occurrence and Memory lifecycle", () => {
 
     expect(deleted).toMatchObject({ id: createMemoryId("memory-01"), status: "deleted_verified" });
     expect(() => transitionMemoryLifecycle(deleted, "active")).toThrow(DomainError);
-  });
-});
-
-describe("GitHub receipt and coverage gap state", () => {
-  it("deduplicates with a product receipt ID while retaining provider delivery identity separately", () => {
-    const receipt: GitHubWebhookReceipt = {
-      id: createGitHubReceiptId("github-receipt-01"),
-      ownerId,
-      agentId,
-      providerDeliveryId: "provider-delivery-9f2c",
-      installationRef: "github-installation-01",
-      repositoryRef: "github-repository-01",
-      payloadRef: "payload-webhook-01",
-      status: "received",
-      occurrenceId: null,
-    };
-
-    expect(
-      transitionGitHubReceipt(receipt, "normalized", createOccurrenceId("occurrence-01")),
-    ).toMatchObject({
-      id: "github-receipt-01",
-      providerDeliveryId: "provider-delivery-9f2c",
-      occurrenceId: "occurrence-01",
-    });
-  });
-
-  it("closes a coverage gap without inventing replayed events", () => {
-    const gap: GitHubCoverageGap = {
-      id: createCoverageGapId("coverage-gap-01"),
-      ownerId,
-      agentId,
-      monitorId: createJobId("job-01"),
-      startedAt: "2026-08-26T00:00:00.000Z",
-      endedAt: null,
-      status: "open",
-    };
-
-    expect(closeCoverageGap(gap, "2026-08-26T01:00:00.000Z")).toMatchObject({
-      status: "closed",
-      endedAt: "2026-08-26T01:00:00.000Z",
-    });
   });
 });
 
