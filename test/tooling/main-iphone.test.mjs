@@ -11,7 +11,7 @@ import {
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseDocument } from "yaml";
 import { checkCommitMessage, checkIncidentGates } from "../../scripts/check-incident-gates.mjs";
 import {
@@ -27,6 +27,7 @@ import {
 import { roundClaim } from "../../scripts/ci/main-iphone-claim.mjs";
 import {
   commitIn,
+  liveActions,
   prepareIncident,
   prepareRevert,
   roundSummary,
@@ -43,6 +44,7 @@ import {
 const root = path.resolve(import.meta.dirname, "../..");
 const made = [];
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const directory of made.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 const scratch = () => {
@@ -598,6 +600,121 @@ describe("红了以后做什么", () => {
     await settleRound({ state: two.next, plan, result: flaky, now: later, run, actions: third });
     expect(third.calls).toEqual([]);
     expect(recentFlaky(one.next, unitA, now + 8 * 24 * 3600_000)).toEqual([]);
+  });
+
+  const many = Array.from(
+    { length: 24 },
+    (_, index) => `e2e:HimawariUITests/EndToEndTests/testRed${index}`,
+  );
+  const flood = result({
+    red: [...many, unitA],
+    broken: [
+      ...many.map((unit) => ({ unit, culprit: null, why: "red-on-the-last-green-too" })),
+      { unit: unitA, culprit: null, why: "no-suspect" },
+    ],
+    flaky: [unitB],
+  });
+  const flakyBefore = {
+    ...emptyState(),
+    flaky: [
+      {
+        unit: unitB,
+        at: "2026-12-21T01:00:00Z",
+        sha: "e",
+        run: "https://github.com/o/r/actions/runs/0",
+      },
+    ],
+  };
+  const fakeGitHub = (directory, pulls = {}) => {
+    const bin = scratch();
+    const log = path.join(bin, "calls.jsonl");
+    writeFileSync(log, "");
+    writeFileSync(
+      path.join(bin, "gh"),
+      `#!/usr/bin/env node
+const { appendFileSync, readFileSync } = require("node:fs");
+const args = process.argv.slice(2);
+const input = args.includes("--input") ? JSON.parse(readFileSync(args[args.indexOf("--input") + 1], "utf8")) : null;
+const endpoint = args.find((arg) => arg.startsWith("repos/"));
+appendFileSync(${JSON.stringify(log)}, JSON.stringify({ endpoint, input }) + "\\n");
+const pulls = ${JSON.stringify(pulls)};
+const number = /pulls\\/(\\d+)$/.exec(endpoint)?.[1];
+process.stdout.write(JSON.stringify(number ? pulls[number] : { number: 901 }));
+`,
+      { mode: 0o755 },
+    );
+    const remote = scratch();
+    execFileSync("git", ["init", "--quiet", "--bare", remote]);
+    execFileSync("git", ["remote", "add", "origin", remote], { cwd: directory });
+    execFileSync("git", ["push", "--quiet", "origin", "main"], { cwd: directory });
+    vi.stubEnv("PATH", `${bin}${path.delimiter}${process.env.PATH}`);
+    return {
+      calls: () =>
+        readFileSync(log, "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => JSON.parse(line)),
+      branches: () =>
+        execFileSync(
+          "git",
+          ["for-each-ref", "--format=%(refname:short)", "refs/heads/main-iphone"],
+          {
+            cwd: remote,
+            encoding: "utf8",
+          },
+        )
+          .split("\n")
+          .filter(Boolean),
+    };
+  };
+
+  it("一轮不管几条没过，只开一个登记 PR，每条都写在里面（2026-12-23 一轮开了 24 个，占满全部机器）", async () => {
+    const { directory, git } = repository();
+    const github = fakeGitHub(directory);
+    const { next, errors } = await settleRound({
+      state: flakyBefore,
+      plan: { ...plan, head: git("rev-parse", "HEAD") },
+      result: flood,
+      now,
+      run,
+      actions: liveActions({ root: directory, repo: "o/r", now: new Date(now) }),
+    });
+    expect(errors).toEqual([]);
+    const opened = github.calls().filter(({ endpoint }) => endpoint === "repos/o/r/pulls");
+    expect(opened).toHaveLength(1);
+    expect(github.branches()).toHaveLength(1);
+    for (const unit of [...many, unitA, unitB])
+      expect(opened[0].input.body).toContain(`- \`${unit.split("/").slice(1).join("/")}\``);
+    expect(new Set(next.incidents.map((entry) => entry.id)).size).toBe(1);
+    expect(next.incidents.map((entry) => entry.unit)).toEqual([...many, unitA, unitB]);
+    expect(next.broken).toHaveLength(25);
+  });
+
+  it("登记 PR 还开着就不再开；没合就被关掉的，下一轮再红时重新登记", async () => {
+    const { directory, git } = repository();
+    const incidents = many.map((unit) => ({
+      unit,
+      at: run.startedAt,
+      id: "I-261222-aaaa",
+      pull: 7,
+    }));
+    const settle = (pull) => {
+      const github = fakeGitHub(directory, { 7: pull });
+      return settleRound({
+        state: { ...emptyState(), incidents },
+        plan: { ...plan, head: git("rev-parse", "HEAD") },
+        result: result({ red: many, broken: flood.broken.slice(0, 24) }),
+        now,
+        run,
+        actions: liveActions({ root: directory, repo: "o/r", now: new Date(now) }),
+      }).then(() => {
+        execFileSync("git", ["remote", "remove", "origin"], { cwd: directory });
+        return github.calls().filter(({ endpoint }) => endpoint === "repos/o/r/pulls").length;
+      });
+    };
+    expect(await settle({ state: "open", merged_at: null })).toBe(0);
+    expect(await settle({ state: "closed", merged_at: "2026-12-22T00:30:00Z" })).toBe(0);
+    expect(await settle({ state: "closed", merged_at: null })).toBe(1);
   });
 
   it("GitHub 接口出错时如实报错，状态照样留下", async () => {
