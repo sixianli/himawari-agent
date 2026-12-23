@@ -601,8 +601,8 @@
   },
   "inbox.review-due": {
     "sha256": "ba976b3cee4e4bf24cce2554cfb61538b7cdbedcdd3cad625272da8f4e115745",
-    "changedIn": "ADR 0372",
-    "reason": "想到的事先办到只差用户点头再开口（ADR 0372），同时附上欠着的事，有了这样本事叫醒 Himawari 回来问一次（ADR 0377）"
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次；和 ADR 0372 改的“先办到只差用户点头再开口”合在一起"
   },
   "inbox.review-due.about": {
     "sha256": "41b271d8a077d968dd2c45ed28a462501cb28b9058b46abf0d301211a790f6dc",
