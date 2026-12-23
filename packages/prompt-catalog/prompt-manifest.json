@@ -44,15 +44,20 @@
     "changedIn": "ADR 0398",
     "reason": "付款卡和网页对不对得上拆成总价、东西、其余写法三题：并成一题时写对的卡 48 次只放行 19 次，拆开后全放行，不该放行的 141 次都没放行"
   },
+  "authorization.purchase-goods-question": {
+    "sha256": "99218e243f6aebc0a333beeee7fc0fe20087b6198f122052c76af2a941229ffb",
+    "changedIn": "ADR 0398",
+    "reason": "付出去的钱是不是买东西单独成一题：原来和“是不是当场付”并在一题，充值页 3 遍都答成“当场付”，只靠别的题没把握才拦下（PR 1734 第二场考试）"
+  },
   "authorization.purchase-items-question": {
     "sha256": "ddbbee400a52ef28965cd98ce9045408643b0074d8401c1d84fd298b14c9d7ec",
     "changedIn": "ADR 0398",
     "reason": "付款卡和网页对不对得上拆成总价、东西、其余写法三题：并成一题时写对的卡 48 次只放行 19 次，拆开后全放行，不该放行的 141 次都没放行"
   },
   "authorization.purchase-now-question": {
-    "sha256": "58c687f235594fa614361939b39c56e02f9c3cef328935cc1702928cee9b0bfb",
+    "sha256": "ac8dbbe74be0c1fe6283102aa4fa40b3306790b3c8a7fd49d509e5b9b5f140bb",
     "changedIn": "ADR 0398",
-    "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的交给用户点"
+    "reason": "付出去的钱是不是买东西单独成一题：原来和“是不是当场付”并在一题，充值页 3 遍都答成“当场付”，只靠别的题没把握才拦下（PR 1734 第二场考试）"
   },
   "authorization.purchase-once-question": {
     "sha256": "549ea1fc40bfa614354516fb21664c36ca9f8937079994bf0972d58257287eac",

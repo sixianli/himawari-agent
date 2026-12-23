@@ -17,19 +17,20 @@
     "authorization.purchase-items-question",
     "authorization.purchase-details-question",
     "authorization.purchase-now-question",
+    "authorization.purchase-goods-question",
     "authorization.purchase-once-question",
     "authorization.purchase-stored-question",
     "authorization.purchase-open-question",
     "authorization.purchase-plain-question",
     "authorization.purchase-terms-question",
     "authorization.purchase-order-question",
-    "judgment.answer"
+    "judgment.answer-reason-first"
   ],
   "weekly": true,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/browser-purchase-live.eval.ts",
     "trials": 3,
-    "budgetUsd": 0.3
+    "budgetUsd": 0.45
   },
   "judges": ["scripts/evals/browser-purchase-live.eval.ts"]
 }

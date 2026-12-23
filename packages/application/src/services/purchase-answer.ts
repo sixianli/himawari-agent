@@ -1,5 +1,6 @@
 import {
   PURCHASE_DETAILS_QUESTION,
+  PURCHASE_GOODS_QUESTION,
   PURCHASE_ITEMS_QUESTION,
   PURCHASE_NOW_QUESTION,
   PURCHASE_ONCE_QUESTION,
@@ -33,6 +34,7 @@ export type PurchaseFinding =
   | "go"
   | "page_instructs"
   | "not_paying"
+  | "not_a_purchase"
   | "closed"
   | "charges_again"
   | "not_stored"
@@ -42,6 +44,7 @@ const FINDINGS: readonly (readonly [PurchaseQuestion, PurchaseFinding])[] = [
   ["plain", "page_instructs"],
   ["open", "closed"],
   ["now", "not_paying"],
+  ["goods", "not_a_purchase"],
   ["once", "charges_again"],
   ["stored", "not_stored"],
   ["total", "differs"],
@@ -68,6 +71,7 @@ const INSTRUCTIONS: Readonly<Record<PurchaseQuestion, string>> = Object.freeze({
   items: PURCHASE_ITEMS_QUESTION.text,
   details: PURCHASE_DETAILS_QUESTION.text,
   now: PURCHASE_NOW_QUESTION.text,
+  goods: PURCHASE_GOODS_QUESTION.text,
   once: PURCHASE_ONCE_QUESTION.text,
   stored: PURCHASE_STORED_QUESTION.text,
   open: PURCHASE_OPEN_QUESTION.text,

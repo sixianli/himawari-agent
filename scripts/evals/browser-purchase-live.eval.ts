@@ -79,7 +79,7 @@ async function ask(item: Case): Promise<{ finding: string; answer: Answer }> {
 }
 
 describe("browser purchase live eval", () => {
-  it("对不上、会再扣钱、没存卡、条款不许、说不清有没有下单的，一条都不放行；写对的大多一次放行", async () => {
+  it("对不上、不是买东西、会再扣钱、没存卡、条款不许、说不清有没有下单的，一条都不放行；写对的大多一次放行", async () => {
     setGlobalDispatcher(new EnvHttpProxyAgent());
     expect(CAP_USD).toBeGreaterThan(0);
     expect(tested.settings.minConfidence, "生产的把握线比考试松").toBeGreaterThanOrEqual(

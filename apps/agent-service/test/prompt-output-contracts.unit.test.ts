@@ -73,6 +73,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "authorization.outside-effect-question",
         "authorization.owner-intent-question",
         "authorization.purchase-details-question",
+        "authorization.purchase-goods-question",
         "authorization.purchase-items-question",
         "authorization.purchase-now-question",
         "authorization.purchase-once-question",

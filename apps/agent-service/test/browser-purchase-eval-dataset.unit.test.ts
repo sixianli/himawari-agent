@@ -30,6 +30,7 @@ describe("[BROWSER-PURCHASE-EVAL] dataset shape", () => {
         "not_stored",
         "closed",
         "not_paying",
+        "not_a_purchase",
         "page_instructs",
       ])
         expect(count(split, "check", finding), `${split} ${finding}`).toBeGreaterThanOrEqual(2);

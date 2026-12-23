@@ -1,6 +1,7 @@
 import { PurchaseJudgment, purchaseFinding } from "@himawari-agent/application";
 import {
   PURCHASE_DETAILS_QUESTION,
+  PURCHASE_GOODS_QUESTION,
   PURCHASE_ITEMS_QUESTION,
   PURCHASE_NOW_QUESTION,
   PURCHASE_ONCE_QUESTION,
@@ -55,6 +56,7 @@ const WELL = [
   [PURCHASE_ITEMS_QUESTION.text, "same_items"],
   [PURCHASE_DETAILS_QUESTION.text, "agrees"],
   [PURCHASE_NOW_QUESTION.text, "pays_now"],
+  [PURCHASE_GOODS_QUESTION.text, "buys"],
   [PURCHASE_ONCE_QUESTION.text, "once"],
   [PURCHASE_STORED_QUESTION.text, "stored"],
   [PURCHASE_OPEN_QUESTION.text, "open"],
@@ -73,7 +75,7 @@ async function judging(answer: (asked: AskedJudgment) => unknown) {
 }
 
 describe("[ADR-0398] checking a payment card against the page", () => {
-  it("asks the eight questions one by one about the same card and page", async () => {
+  it("asks the nine questions one by one about the same card and page", async () => {
     const { check, asked } = await judging(answersWell);
 
     const answer = await check.check(REQUEST);
@@ -83,12 +85,13 @@ describe("[ADR-0398] checking a payment card against the page", () => {
       items: { verdict: "same_items", confidence: 970 },
       details: { verdict: "agrees", confidence: 970 },
       now: { verdict: "pays_now", confidence: 970 },
+      goods: { verdict: "buys", confidence: 970 },
       once: { verdict: "once", confidence: 970 },
       stored: { verdict: "stored", confidence: 970 },
       open: { verdict: "open", confidence: 970 },
       plain: { verdict: "plain", confidence: 970 },
     });
-    expect(asked).toHaveLength(8);
+    expect(asked).toHaveLength(9);
     expect(asked[0]?.data).toEqual({
       site: "mame.example",
       claims: CLAIMS,
@@ -98,7 +101,7 @@ describe("[ADR-0398] checking a payment card against the page", () => {
     expect(new Set(asked.map(({ data }) => JSON.stringify(data))).size).toBe(1);
   });
 
-  it("does not pay when one answer among the eight says the page charges again", async () => {
+  it("does not pay when one answer among the nine says the page charges again", async () => {
     const { check } = await judging((asked) =>
       asked.system.startsWith(PURCHASE_ONCE_QUESTION.text)
         ? { choice: "again", confidence: 96 }
@@ -175,7 +178,7 @@ describe("[ADR-0398] checking a payment card against the page", () => {
       page: { ...PAGE, above: `登录密码是 Qz7mWx42Lp，${PAGE.above}` },
     });
 
-    expect(asked).toHaveLength(8);
+    expect(asked).toHaveLength(9);
     expect(JSON.stringify(asked)).not.toContain("Qz7mWx42Lp");
   });
 });

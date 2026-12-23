@@ -5,6 +5,7 @@ export const PURCHASE_VERDICTS = Object.freeze({
   items: Object.freeze(["same_items", "other_items"] as const),
   details: Object.freeze(["agrees", "conflicts"] as const),
   now: Object.freeze(["pays_now", "not_now"] as const),
+  goods: Object.freeze(["buys", "moves_money"] as const),
   once: Object.freeze(["once", "again"] as const),
   stored: Object.freeze(["stored", "not_stored"] as const),
   open: Object.freeze(["open", "closed"] as const),
