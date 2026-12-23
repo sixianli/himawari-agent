@@ -2,6 +2,7 @@ import { createServer, type Server, type Socket } from "node:net";
 import {
   type DraftChangeRequest,
   type DraftChangeResult,
+  type DraftNewsRequest,
   type DraftRequest,
   type EncodedExecResult,
   type ExecRequest,
@@ -16,6 +17,7 @@ import type { ProjectLine } from "./project-line.ts";
 import {
   USER_COMPUTER_REQUEST_BYTES,
   type UserComputerDraftInput,
+  type UserComputerDraftNewsInput,
   type UserComputerDraftPathInput,
   type UserComputerDraftSettleResult,
   type UserComputerDrafts,
@@ -44,7 +46,12 @@ async function answer(
 > {
   if (!input || typeof input !== "object") throw new UserComputerError("COMPUTER_REQUEST_INVALID");
   const request = input as Partial<
-    ExecRequest | SeedRequest | DraftRequest | DraftChangeRequest | ProjectRequest
+    | ExecRequest
+    | SeedRequest
+    | DraftRequest
+    | DraftNewsRequest
+    | DraftChangeRequest
+    | ProjectRequest
   >;
   if (!request.params || typeof request.params !== "object")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "params");
@@ -52,6 +59,8 @@ async function answer(
     return computers.settleDraft(request.params as UserComputerDraftInput);
   if (request.method === "close")
     return computers.closeDraft(request.params as UserComputerDraftInput);
+  if (request.method === "news")
+    return computers.readDraftNews(request.params as UserComputerDraftNewsInput);
   if (request.method === "apply")
     return computers.applyDraftChange(
       request.params as UserComputerDraftPathInput & { readonly hashLimitBytes: number },

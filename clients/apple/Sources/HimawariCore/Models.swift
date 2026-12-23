@@ -29,7 +29,6 @@ public struct PairedDeviceInfo: Codable, Sendable, Equatable {
     public let name: String
     public let releaseChannel: ReleaseChannel
     public let status: PairedDeviceStatus
-    public let pairingNumber: String?
 }
 
 public struct DeviceLimit: Codable, Sendable, Equatable, Identifiable {

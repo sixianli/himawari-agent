@@ -588,7 +588,10 @@ export async function installProductPath(options: {
     readonly keyFile: string;
     readonly model?: ProductPathPrimaryModel;
   };
-  readonly userComputers?: { readonly socketPath: string };
+  readonly userComputers?: {
+    readonly socketPath: string;
+    readonly projectModelSocketPath?: string;
+  };
 }): Promise<ProductPathInstallation> {
   if (options.realMagpie) assertLoopbackMagpieUrl(options.realMagpie.url);
   const testRoot = await realpath(await mkdtemp(productPathTemporaryPrefix()));
