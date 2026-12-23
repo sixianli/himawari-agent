@@ -79,5 +79,5 @@ jobs:
             done
             pkill -f run.mjs || true
           ) &
-          .ci-output/tools/bin/node scripts/ci/run.mjs --check static --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check || true
-          grep -E "CHECK_|CORE_CHANGE" .ci-output/check/check.log | cut -c1-600 | tail -40
+          GITHUB_EVENT_NAME=workflow_dispatch .ci-output/tools/bin/node scripts/ci/run.mjs --check static --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check || true
+          tail -5 /tmp/core-runs.log; grep -E "CHECK_|CORE_CHANGE" .ci-output/check/check.log | cut -c1-600 | tail -40
