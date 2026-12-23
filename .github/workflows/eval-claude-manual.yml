@@ -8,6 +8,7 @@ on:
         type: choice
         options:
           - scripts/evals/long-task-live.eval.ts
+          - scripts/evals/tool-use-live.eval.ts
           - scripts/evals/task-tree-live.eval.ts
           - scripts/evals/compaction-summary-live.eval.ts
           - scripts/evals/short-reply-live.eval.ts
@@ -43,6 +44,14 @@ on:
         required: false
         type: string
         default: ""
+      tool_loading:
+        description: 工具怎么给：production 按生产 30 天用量只常驻常用的、其余按需加载；all-resident 每次请求带全部工具
+        required: true
+        type: choice
+        default: production
+        options:
+          - production
+          - all-resident
       cap_usd:
         description: 这一次最多花多少美元（超了就停）
         required: true
@@ -186,12 +195,14 @@ jobs:
           EVAL_OUT: ${{ github.workspace }}/.ci-output/eval-claude/result
           EVAL_LOG_DIR: ${{ github.workspace }}/.ci-output/eval-claude/logs
           EVAL_REQUEST_DIR: ${{ github.workspace }}/.ci-output/eval-claude/result/requests
+          EVAL_TOOL_LOADING: ${{ inputs.tool_loading }}
+          EVAL_SPLIT: all
           SUITE: ${{ inputs.suite }}
         run: |
           [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_ANTHROPIC_API_KEY 密钥"; exit 1; }
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
           mkdir -p "$EVAL_OUT" "$EVAL_LOG_DIR"
-          echo "提交 $(git rev-parse HEAD)，题集 ${SUITE}，模型 ${EVAL_MODEL}，每题 ${EVAL_RUNS} 次，上限 ${EVAL_CONFIRM_COST} 美元" >> "$GITHUB_STEP_SUMMARY"
+          echo "提交 $(git rev-parse HEAD)，题集 ${SUITE}，模型 ${EVAL_MODEL}，每题 ${EVAL_RUNS} 次，工具 ${EVAL_TOOL_LOADING}，上限 ${EVAL_CONFIRM_COST} 美元" >> "$GITHUB_STEP_SUMMARY"
           bash scripts/evals/task-tree-live.sh "$SUITE"
       - name: 电脑服务日志
         if: ${{ always() }}

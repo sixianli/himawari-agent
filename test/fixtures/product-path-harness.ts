@@ -322,6 +322,7 @@ async function prepareProductPathBash(testRoot: string, runtimeRoot: string, log
 
 export interface ProductPathInstallation {
   readonly ownerId: string;
+  readonly agentId: string;
   readonly origin: string;
   readonly frontPort: number;
   readonly workspace: string;
@@ -1217,6 +1218,7 @@ export async function installProductPath(options: {
   await recordHostIdentity("installation-after", 0);
   return {
     ownerId,
+    agentId,
     origin: publicOrigin,
     frontPort,
     workspace,
