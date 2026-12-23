@@ -278,6 +278,7 @@ import {
   RULE_REVIEW_MAX_OUTPUT_TOKENS,
 } from "./production-proactive.js";
 import { serveProjectModelRelay } from "./production-project-model-relay.js";
+import { ProductionProjectProgram } from "./production-project-program.js";
 import { ProjectRepository } from "./production-project-repository.js";
 import { ProductionProjectWork } from "./production-project-work.js";
 import { ProductionProjects } from "./production-projects.js";
@@ -4717,6 +4718,16 @@ export async function startTenantRuntime(
         ...(vault ? { vault } : {}),
         ...(browser ? { browserTools: browser } : {}),
         ...(browser && macChrome ? { macChrome } : {}),
+        ...(projects && projectParts
+          ? {
+              projectProgram: new ProductionProjectProgram({
+                ownerId: configuration.ownerId,
+                projects,
+                computers: projectParts.computers,
+                now: () => Date.parse(clock.now()),
+              }),
+            }
+          : {}),
         deviceNotifications: {
           hub: deviceNotificationHub,
           presence: devicePresence,

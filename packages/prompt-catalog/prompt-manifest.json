@@ -1105,9 +1105,9 @@
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
   "projects.check.instructions": {
-    "sha256": "4847e85a0ed0be11c2f4f54ced1cb0ea49edea6f2d9e1323c3ed4d7f11fc6b67",
+    "sha256": "13e336123a3b4d8d59a48f9b39e2be88217a2a90f804d56f4b602f654f5736f3",
     "changedIn": "ADR 0366",
-    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+    "reason": "写项目第 4 步：能在浏览器里打开的程序把启动方式写进 .claude/launch.json，用户在手机上点“打开”就靠它；验收的人照同一份启动，走不通就是没过"
   },
   "projects.check.made": {
     "sha256": "d54abc337ca18914b2e77baf1b0697ddaf2e9483ae079ac67c844e4e0f2c36bd",
@@ -1170,9 +1170,9 @@
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
   "projects.pi-instructions": {
-    "sha256": "5a6bfd76afc9ec826ea327236e18d41af7e836b30b80be7432773df4f0cc70c1",
+    "sha256": "10ad5ebebd8ef57b5311d41fe07984ab6df26514ac0447066d6ea7ab834fdfc9",
     "changedIn": "ADR 0366",
-    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+    "reason": "写项目第 4 步：能在浏览器里打开的程序把启动方式写进 .claude/launch.json，用户在手机上点“打开”就靠它；验收的人照同一份启动，走不通就是没过"
   },
   "projects.result.accepted": {
     "sha256": "dbb24605ac806001d848f1bc9b91f98d7c538ddf1a7fb1ee2279bc5a51f0d83b",
@@ -1283,6 +1283,11 @@
     "sha256": "20ff23ba263bcebfa0dc8d4c9b651f93e7f372918a282a9929044def32da96d9",
     "changedIn": "ADR 0361",
     "reason": "旧轮自动找回的以前对话随清理旧工具结果一起换成短条，写明是哪几段、怎么再打开"
+  },
+  "runtime.recalled-lines-already-attached.note": {
+    "sha256": "e198b36858c94d22ae52760a301b11095eaba41aea0c76c3b4cdeff898b380d1",
+    "changedIn": "ADR 0361",
+    "reason": "找回的以前对话里前几轮附过、还在上下文里的几句不再重附，写明在哪一段（I-261223-imi0）"
   },
   "runtime.tool-result-cleared.placeholder": {
     "sha256": "9a68225a2df2938fcf35e9a5238129724cd67019370ac663414c724c39865311",

@@ -79,6 +79,7 @@ import {
   type DeviceGatewayAuditFailure,
   type DeviceNotificationHub,
   type DevicePresence,
+  type DeviceProgramPort,
   DevicePushService,
   DeviceSignInService,
   EnvelopePayloadProtector,
@@ -365,6 +366,7 @@ export interface ProductionHttpCompositionOptions {
     | "shownSession"
   >;
   readonly macChrome?: Pick<MacChromeBridge, "open" | "status">;
+  readonly projectProgram?: DeviceProgramPort;
   readonly deviceNotifications?: {
     readonly hub: DeviceNotificationHub;
     readonly presence: DevicePresence;
@@ -2023,6 +2025,7 @@ export async function createProductionHttpComposition(
               scope.ownerId === ownerId && scope.agentId === agentId ? options.vault : undefined,
           }
         : {}),
+      ...(options.projectProgram ? { program: options.projectProgram } : {}),
       ...(options.browserTools
         ? (() => {
             const port = deviceBrowser({

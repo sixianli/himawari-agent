@@ -73,6 +73,7 @@ import {
   type DeviceConnectionsPort,
   DeviceNotificationHub,
   DevicePresence,
+  type DeviceProgramPort,
   DevicePushService,
   DeviceSignInService,
   displaySetupCode,
@@ -259,6 +260,7 @@ export async function harness(
     readonly browserShownSession?: Parameters<typeof deviceBrowserLive>[0]["shownSession"];
     readonly browserTools?: Parameters<typeof deviceBrowser>[0]["tools"];
     readonly macChrome?: MacChromeBridge;
+    readonly program?: (repository: SqliteProductStateRepository) => DeviceProgramPort;
     readonly browserOwnerOnMac?: () => boolean;
     readonly chatModels?: {
       readonly primaryRef: string;
@@ -671,6 +673,7 @@ export async function harness(
               (options.macChrome as MacChromeBridge).open(identity),
           }
         : {}),
+      ...(options.program ? { program: options.program(repository) } : {}),
       readExecutionImage: ({ authentication, threadId, runId, sequence }) => {
         if (authentication.ownerId !== ownerId) throw new Error("EXECUTION_IMAGE_SCOPE_MISMATCH");
         return execution.readToolImage({ ownerId, agentId, threadId, runId, sequence });

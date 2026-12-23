@@ -80,10 +80,11 @@ RUN arch="$(dpkg --print-architecture)" \
  && dpkg -i /tmp/gh.deb \
  && rm /tmp/gh.deb
 
-COPY project-tools/package.json project-tools/package-lock.json project-tools/project-browser.mjs /opt/himawari-project/
+COPY project-tools/package.json project-tools/package-lock.json project-tools/project-browser.mjs project-tools/project-program.mjs /opt/himawari-project/
 RUN cd /opt/himawari-project \
  && npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
- && chmod 0755 /opt/himawari-project/project-browser.mjs \
+ && chmod 0755 /opt/himawari-project/project-browser.mjs /opt/himawari-project/project-program.mjs \
  && ln -s /opt/himawari-project/project-browser.mjs /usr/local/bin/himawari-project-browser \
+ && ln -s /opt/himawari-project/project-program.mjs /usr/local/bin/himawari-project-program \
  && ln -s /opt/himawari-project/node_modules/.bin/pi /usr/local/bin/pi \
  && pi --version
