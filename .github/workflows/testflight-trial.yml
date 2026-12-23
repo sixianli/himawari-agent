@@ -48,7 +48,7 @@ jobs:
           [[ "$latest" =~ ^[0-9]+$ ]] || { echo "::error::读不到上一个正式包的编号"; exit 1; }
           echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
           echo "build=$latest.$TRIAL" >> "$GITHUB_OUTPUT"
-          echo "试验包 $latest.$TRIAL，提交 ${COMMIT::8}（$branches）" >> "$GITHUB_STEP_SUMMARY"
+          echo "试验包 $latest.${TRIAL}，提交 ${COMMIT::8}（${branches}）" >> "$GITHUB_STEP_SUMMARY"
   archive:
     name: testflight-trial/archive
     needs: pick
