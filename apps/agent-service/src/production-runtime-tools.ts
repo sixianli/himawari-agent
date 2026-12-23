@@ -6,6 +6,7 @@ import {
   type ActionLedgerStorePort,
   APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
   APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
+  APPROVAL_WAIT_DEFAULT_MS,
   ApplicationPortError,
   approvalBodyPreview,
   type CapabilityExecutionHandleStorePort,
@@ -75,6 +76,7 @@ import {
   TOOL_RESULT_MEMORY_WRITE_REJECTED,
   TOOL_RESULT_MEMORY_WRITE_UNAVAILABLE,
   TOOL_RESULT_OFFER_OPTIONS_REJECTED,
+  TOOL_RESULT_PROJECT_REJECTED,
   TOOL_RESULT_RECALL_INPUT_INVALID,
   TOOL_RESULT_RECALL_UNAVAILABLE,
   TOOL_RESULT_RECORD_PROPOSAL_OUTCOME_REJECTED,
@@ -201,6 +203,12 @@ import {
   perceptionToolDescriptors,
 } from "./production-perception-tools.js";
 import {
+  type ProductionProjectWork,
+  type ProjectApproval,
+  ProjectToolError,
+  projectToolDescriptor,
+} from "./production-project-work.js";
+import {
   ProposalInputError,
   RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF,
   recordProposalOutcomeDescriptor,
@@ -298,6 +306,7 @@ const BUILTIN_PREFLIGHT: Readonly<
   "owner-mail": { prefix: "mail-read", reasonCode: "MAIL_READ_OWNER_SCOPE" },
   "owner-options": { prefix: "offer-options", reasonCode: "OFFER_OPTIONS_OWNER_SCOPE" },
   "owner-subthread": { prefix: "subthread", reasonCode: "SUBTHREAD_OWNER_SCOPE" },
+  "owner-project": { prefix: "project", reasonCode: "PROJECT_OWNER_SCOPE" },
   "owner-plan": { prefix: "thread-task", reasonCode: "THREAD_TASK_OWNER_SCOPE" },
   "owner-rule": { prefix: "owner-rule", reasonCode: "OWNER_RULE_OWNER_SCOPE" },
   "owner-perception": { prefix: "perception", reasonCode: "PERCEPTION_OWNER_SCOPE" },
@@ -524,6 +533,21 @@ function mailSendApproval(access: MailSendAccess): OwnerScopeIntentExtras {
   };
 }
 
+function projectApproval(approval: ProjectApproval, askUntil: string): OwnerScopeIntentExtras {
+  return {
+    targets: [{ type: "project", ref: approval.project }],
+    askUntil,
+    display: async () => ({
+      displayTitle: approval.title,
+      bodyPreview: approvalBodyPreview(
+        approval.body,
+        MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
+      ),
+      origin: null,
+    }),
+  };
+}
+
 export function subthreadLedgerRow(
   invocation: Pick<RuntimeToolInvocation, "capabilityRef" | "arguments">,
   row: ToolActionRow,
@@ -702,10 +726,9 @@ export interface ProductionRuntimeToolsOptions {
     readonly schedule: Pick<ProductionReviews, "run">;
     readonly missed: Pick<ProductionMissedRecords, "run">;
   };
-  readonly subthreads?: Pick<
-    ProductionSubthreads,
-    "run" | "conversation" | "canOpenSubthreads" | "opensProjects"
-  >;
+  readonly subthreads?: Pick<ProductionSubthreads, "run" | "conversation" | "canOpenSubthreads">;
+  readonly projects?: Pick<ProductionProjectWork, "run">;
+  readonly approvalWaitMs?: number;
   readonly threadTasks?: Pick<ProductionThreadTasks, "run">;
   readonly mailRead?: Pick<ProductionMailRead, "run">;
   readonly mailSend?: Pick<ProductionMailSend, "run">;
@@ -965,7 +988,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.messageOptions && kind !== "subthread")
       descriptors.push(offerOptionsDescriptor(), recordProposalOutcomeDescriptor());
     if (this.#options.subthreads && kind === "main")
-      descriptors.push(...mainSubthreadDescriptors(this.#options.subthreads.opensProjects));
+      descriptors.push(...mainSubthreadDescriptors());
+    if (this.#options.projects && kind === "main") descriptors.push(projectToolDescriptor());
     if (this.#options.reviews && kind === "main")
       descriptors.push(reviewScheduleDescriptor(), missedRecordDescriptor());
     if (this.#options.subthreads && kind === "subthread") {
@@ -1133,6 +1157,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         const derived = subthreadLedgerRow(invocation, row);
         return this.#subthread(invocation, gateFor && derived !== row ? gateFor(derived) : gate);
       };
+    if (row.targetType === "owner-project" && this.#options.projects)
+      return (invocation, gate) => this.#project(invocation, gate);
     if (row.targetType === "owner-plan" && this.#options.threadTasks)
       return (invocation, gate) => this.#threadTask(invocation, gate);
     if (row.targetType === "owner-options" && this.#options.messageOptions)
@@ -1664,6 +1690,41 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       }),
     );
   }
+  async #project(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const projects = this.#options.projects;
+    return this.#ownerScoped(
+      invocation,
+      "project",
+      undefined,
+      projects
+        ? (call) =>
+            projects.run(call, {
+              authorize: async (approval) => {
+                if (!gate) reject();
+                const { clock, approvalWaitMs = APPROVAL_WAIT_DEFAULT_MS } = this.#options;
+                const stopped = await gate(
+                  approval &&
+                    projectApproval(
+                      approval,
+                      new Date(Date.parse(clock.now()) + approvalWaitMs).toISOString(),
+                    ),
+                );
+                if (stopped) throw new OwnerScopeStop(stopped);
+              },
+            })
+        : undefined,
+      (error) => ({
+        errorCode:
+          error instanceof ProjectToolError || error instanceof SubthreadToolError
+            ? error.code
+            : "PROJECT_UNAVAILABLE",
+        note: TOOL_RESULT_PROJECT_REJECTED.text,
+      }),
+    );
+  }
   async #threadTask(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
@@ -1783,6 +1844,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "mail"
       | "options"
       | "subthread"
+      | "project"
       | "plan"
       | "vault"
       | "app"
@@ -1830,6 +1892,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "mail"
       | "options"
       | "subthread"
+      | "project"
       | "plan"
       | "vault"
       | "app"

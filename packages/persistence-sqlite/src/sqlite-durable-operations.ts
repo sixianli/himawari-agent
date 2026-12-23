@@ -73,6 +73,7 @@ import type {
   TraceQuery,
 } from "@himawari-agent/gateway-contracts";
 import type Database from "better-sqlite3";
+import { SqliteAcceptanceOperations } from "./sqlite-acceptance-operations.ts";
 import { SqliteActionLedgerOperations } from "./sqlite-action-ledger-operations.ts";
 import { SqliteAppConnectionOperations } from "./sqlite-app-connection-operations.ts";
 import {
@@ -416,6 +417,7 @@ export class SqliteDurableOperations {
   private readonly ownerRules: SqliteOwnerRuleOperations;
   private readonly inbox: SqliteInboxOperations;
   private readonly mainThreadReviews: SqliteMainThreadReviewOperations;
+  private readonly acceptance: SqliteAcceptanceOperations;
   private readonly projects: SqliteProjectOperations;
   private readonly subthreads: SqliteSubthreadOperations;
   private readonly correctionReview: SqliteCorrectionReviewOperations;
@@ -528,6 +530,7 @@ export class SqliteDurableOperations {
       fail,
       assertDiskHeadroom,
     );
+    this.acceptance = new SqliteAcceptanceOperations(database, fail, assertDiskHeadroom);
     this.projects = new SqliteProjectOperations(database, fail, assertDiskHeadroom);
     this.subthreads = new SqliteSubthreadOperations(database, fail, assertDiskHeadroom);
     this.correctionReview = new SqliteCorrectionReviewOperations(
@@ -783,6 +786,7 @@ export class SqliteDurableOperations {
     if (operation.startsWith("inbox.")) return this.inbox.execute(operation, payload);
     if (operation.startsWith("mainThreadReview."))
       return this.mainThreadReviews.execute(operation, payload);
+    if (operation.startsWith("acceptance.")) return this.acceptance.execute(operation, payload);
     if (operation.startsWith("project.")) return this.projects.execute(operation, payload);
     if (operation.startsWith("subthread.")) return this.subthreads.execute(operation, payload);
     if (operation.startsWith("ruleReview.") || operation.startsWith("memoryReview."))

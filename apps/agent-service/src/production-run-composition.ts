@@ -243,7 +243,7 @@ export interface ProductionRunCompositionOptions {
   readonly isolateFailure?: (error: unknown, source: FailureSource) => Promise<void>;
   readonly onRunTiming?: (diagnostic: RunTimingDiagnostic) => void;
   readonly onProjectPiFailure?: (request: RuntimeRequest, code: string, detail: string) => void;
-  readonly projects?: Pick<ProductionProjects, "remote" | "runtime" | "lineOf">;
+  readonly projects?: Pick<ProductionProjects, "remote" | "runtime" | "lineOf" | "toolResult">;
   readonly onRunSettled?: (runId: string, status: "completed" | "failed" | "cancelled") => void;
   readonly onBackgroundFailure?: (runId: string, error: unknown) => void;
 }
@@ -679,6 +679,8 @@ export function createProductionRunComposition(options: ProductionRunComposition
           ...liveProgress,
           remote: (request) =>
             (options.projects as NonNullable<typeof options.projects>).remote(request),
+          onToolResult: (request, result) =>
+            (options.projects as NonNullable<typeof options.projects>).toolResult(request, result),
           projection,
           continuations,
           ...(options.tools.subscribeSteer
