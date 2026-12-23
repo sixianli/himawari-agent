@@ -31,6 +31,7 @@ export const APP_SCREEN_NAMES: Readonly<Record<string, string>> = Object.freeze(
   "developer-screen": "开发者分页",
   "your-data": "你的数据",
   "export-data": "导出数据",
+  "delete-account": "删除账号",
   "import-data": "导入记忆",
   "import-paste": "粘贴导入",
   "import-preview": "导入预览",
