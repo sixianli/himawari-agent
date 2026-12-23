@@ -42,6 +42,7 @@ import {
   DEVICE_ACTION_CAPABILITY_REF,
   PERCEPTION_READ_CAPABILITY_REF,
 } from "./production-perception-tools.js";
+import { PROJECT_CAPABILITY_REF } from "./production-project-work.js";
 import { RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF } from "./production-proposals.js";
 import {
   REMINDER_CANCEL_CAPABILITY_REF,
@@ -417,6 +418,17 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       en: "Record your answer to a proposal",
       ja: "提案への返事を記録する",
     }),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "project_manage",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: PROJECT_CAPABILITY_REF,
+    operation: "manage",
+    targetType: "owner-project",
+    standingRuleChange: false,
+    detail: detail({ zh: "管理项目", en: "Manage a project", ja: "プロジェクトを管理" }, "project"),
   },
   {
     ...OWNER_WRITE_DEFAULTS,

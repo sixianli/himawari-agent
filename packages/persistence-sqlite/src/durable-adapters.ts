@@ -1,4 +1,5 @@
 import type {
+  AcceptanceStorePort,
   ActionLedgerStorePort,
   AppConnectionStorePort,
   ApplePushStorePort,
@@ -19,10 +20,10 @@ import type {
   ExecutionEnvironmentStorePort,
   ExternalMemoryProposalStorePort,
   GatewayReadModelPort,
-  GitHubIntegrationStatePort,
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
   LegacyRunStoragePort,
+  MailAllowanceStorePort,
   MainThreadReviewStorePort,
   McpConnectionStorePort,
   McpMemorySyncStorePort,
@@ -46,6 +47,7 @@ import type {
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
   OwnerTimeZoneStorePort,
+  OwnMailboxStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
@@ -1111,8 +1113,25 @@ export class SqliteDurableAdapters {
     });
   }
 
+  acceptance(): AcceptanceStorePort {
+    return Object.freeze<AcceptanceStorePort>({
+      begin: (input) => this.context.write("acceptance.begin", input),
+      addRun: (input) => this.context.write("acceptance.addRun", input),
+      report: (input) => this.context.write("acceptance.report", input),
+      finish: (input) => this.context.write("acceptance.finish", input),
+      read: (input) => this.context.read("acceptance.read", input),
+      list: (input) => this.context.read("acceptance.list", input),
+    });
+  }
+
   projects(): ProjectStorePort {
     return Object.freeze<ProjectStorePort>({
+      placeOrder: (input) => this.context.write("project.placeOrder", input),
+      read: (input) => this.context.read("project.read", input),
+      list: (input) => this.context.read("project.list", input),
+      setRequirements: (input) => this.context.write("project.setRequirements", input),
+      setReminders: (input) => this.context.write("project.setReminders", input),
+      addVersion: (input) => this.context.write("project.addVersion", input),
       openLine: (input) => this.context.write("project.openLine", input),
       readLine: (input) => this.context.read("project.readLine", input),
       resumeLine: (input) => this.context.write("project.resumeLine", input),
@@ -1177,6 +1196,36 @@ export class SqliteDurableAdapters {
       listOpen: (input) => this.context.read("mainThreadReview.listOpen", input),
       read: (input) => this.context.read("mainThreadReview.read", input),
       change: (input) => this.context.write("mainThreadReview.change", input),
+    });
+  }
+
+  mailAllowance(): MailAllowanceStorePort {
+    return Object.freeze<MailAllowanceStorePort>({
+      rememberFree: (input) => this.context.write("mailAllowance.rememberFree", input),
+      freeIn: (input) => this.context.read("mailAllowance.freeIn", input),
+      reserve: (input) => this.context.write("mailAllowance.reserve", input),
+      used: (input) => this.context.read("mailAllowance.used", input),
+      release: (input) => this.context.write("mailAllowance.release", input),
+    });
+  }
+
+  ownMailbox(): OwnMailboxStorePort {
+    return Object.freeze<OwnMailboxStorePort>({
+      addAddress: (input) => this.context.write("ownMailbox.addAddress", input),
+      readAddress: (input) => this.context.read("ownMailbox.readAddress", input),
+      listAddresses: (input) => this.context.read("ownMailbox.listAddresses", input),
+      setAddressClosed: (input) => this.context.write("ownMailbox.setAddressClosed", input),
+      pausedAt: (input) => this.context.read("ownMailbox.pausedAt", input),
+      setPaused: (input) => this.context.write("ownMailbox.setPaused", input),
+      onBehalfOf: (input) => this.context.read("ownMailbox.onBehalfOf", input),
+      setOnBehalfOf: (input) => this.context.write("ownMailbox.setOnBehalfOf", input),
+      addMail: (input) => this.context.write("ownMailbox.addMail", input),
+      readMail: (input) => this.context.read("ownMailbox.readMail", input),
+      listMails: (input) => this.context.read("ownMailbox.listMails", input),
+      listConversation: (input) => this.context.read("ownMailbox.listConversation", input),
+      listFiles: (input) => this.context.read("ownMailbox.listFiles", input),
+      listUntold: (input) => this.context.read("ownMailbox.listUntold", input),
+      markTold: (input) => this.context.write("ownMailbox.markTold", input),
     });
   }
 
@@ -1727,25 +1776,6 @@ export class SqliteDurableAdapters {
       claimMain: (input) => this.context.write("thread.claimMain", { input }),
       postAgentMessage: (input) => this.context.write("thread.postAgentMessage", { input }),
       readRunThought: (input) => this.context.read("thread.readRunThought", input),
-    });
-  }
-
-  githubIntegrationState(): GitHubIntegrationStatePort {
-    return Object.freeze<GitHubIntegrationStatePort>({
-      readInstallation: (installationRef) =>
-        this.context.read("github.installation.read", { installationRef }),
-      saveInstallation: (record) => this.context.write("github.installation.save", { record }),
-      readMonitor: (monitorId) => this.context.read("github.monitor.read", { monitorId }),
-      saveMonitor: (monitor, expectedRevision) =>
-        this.context.write("github.monitor.save", { monitor, expectedRevision }),
-      recordReceipt: (receipt) => this.context.write("github.receipt.record", { receipt }),
-      findReceipt: (providerDeliveryId) =>
-        this.context.read("github.receipt.find", { providerDeliveryId }),
-      readOccurrence: (occurrenceId) =>
-        this.context.read("background.readOccurrence", { occurrenceId }),
-      admitWebhook: (input) => this.context.write("github.webhook.admit", input),
-      saveCoverageGap: (gap) => this.context.write("github.coverage.save", { gap }),
-      listCoverageGaps: (monitorId) => this.context.read("github.coverage.list", { monitorId }),
     });
   }
 

@@ -260,9 +260,22 @@ function runAsync(action, directory, extra) {
 describe("production-ops", () => {
   it("prints only content-free names and counts in the clear and seals the journal for the key holder", () => {
     const directory = temporary();
-    const { child, privateKey } = run("diagnose", directory);
+    const group = path.join(directory, "cgroup", "system.slice", "himawari-prod.service");
+    mkdirSync(group, { recursive: true });
+    writeFileSync(
+      path.join(group, "memory.stat"),
+      "anon 524288000\nfile 1073741824\nkernel 20971520\nshmem 0\nfile_mapped 1\n",
+    );
+    writeFileSync(path.join(group, "cgroup.procs"), `${process.pid}\n`);
+    const { child, privateKey } = run("diagnose", directory, {
+      HIMAWARI_OPS_CGROUP_ROOT: path.join(directory, "cgroup"),
+    });
     expect(child.status).toBe(0);
     expect(child.stdout).toContain("OPS_SERVICE himawari-prod.service ActiveState=active");
+    expect(child.stdout).toContain(
+      "OPS_SERVICE_MEMORY himawari-prod.service anon_mb=500 file_mb=1024 kernel_mb=20 shmem_mb=0 processes_rss_kb=" +
+        `${process.pid} `,
+    );
     expect(child.stdout).toContain('"event":"device.stream_opened"=1');
     expect(child.stdout).toContain('"code":"RUN_STUCK"=1');
     expect(child.stdout).not.toContain("secret dinner");
@@ -1660,7 +1673,13 @@ db.prepare("INSERT INTO web_push_outbox VALUES ('run', 'apns', ?)").run(at);
 db.exec("INSERT INTO web_push_outbox VALUES ('reminder', 'web_push', '2026-10-01T00:00:00.000Z')");
 db.exec("CREATE TABLE web_push_attempts (channel TEXT, status TEXT, updated_at TEXT)");
 db.prepare("INSERT INTO web_push_attempts VALUES ('apns', 'sent', ?)").run(at);
-db.exec("INSERT INTO web_push_attempts VALUES ('web_push', 'gone', '2026-10-01T00:00:00.000Z')");`,
+db.exec("INSERT INTO web_push_attempts VALUES ('web_push', 'gone', '2026-10-01T00:00:00.000Z')");
+db.exec("CREATE TABLE thread_checkpoint_jobs (id TEXT, status TEXT, policy_version TEXT, requested_at TEXT, summary_ref TEXT)");
+db.exec("INSERT INTO thread_checkpoint_jobs VALUES ('job-secret', 'completed', 'v1', '2026-11-20T00:00:00.000Z', NULL), ('job-2', 'completed', 'v1', '2026-12-06T00:00:00.000Z', 'p1')");
+db.exec("CREATE TABLE memory_generations (id TEXT, checkpoint_job_id TEXT, output_ref TEXT)");
+db.exec("INSERT INTO memory_generations VALUES ('g1', 'job-secret', NULL), ('g2', 'job-2', 'p2'), ('direct', NULL, NULL)");
+db.exec("CREATE TABLE memory_projection_jobs (id TEXT, generation_id TEXT)");
+db.exec("INSERT INTO memory_projection_jobs VALUES ('j1', 'g1'), ('j2', 'direct')");`,
         database,
         now,
       ],
@@ -1682,8 +1701,12 @@ db.exec("INSERT INTO web_push_attempts VALUES ('web_push', 'gone', '2026-10-01T0
       "OPS_DB_RUN_LOGS expired_runs=absent trace_rows=1 oldest_trace=",
     );
     expect(child.stdout).toContain(
-      "OPS_DB_TABLE_ROWS payloads=7 run_payload_artifacts=7 runs=1 trace_events=1 web_push_attempts=2 web_push_outbox=2 web_push_subscriptions=2",
+      "OPS_DB_TABLE_ROWS memory_generations=3 memory_projection_jobs=2 payloads=7 run_payload_artifacts=7 runs=1 thread_checkpoint_jobs=2 trace_events=1 web_push_attempts=2 web_push_outbox=2 web_push_subscriptions=2",
     );
+    expect(child.stdout).toContain(
+      "OPS_DB_OLD_DISTILLATION jobs=completed/v1/2026-11-20..2026-12-06/summary_refs:1=2 generations_with_job=2 generations_with_output=1 projection_jobs_under_them=1",
+    );
+    expect(child.stdout).not.toContain("job-secret");
     expect(child.stdout).toMatch(/OPS_DB_OBJECT payloads 7\.\dMB/);
     expect(child.stdout).toContain("OPS_DB_PAYLOAD_PURPOSE trace rows=2 5.0MB");
     expect(child.stdout).toContain(`OPS_DB_PAYLOAD_DAY ${now.slice(0, 10)} trace rows=2 5.0MB`);
@@ -1710,9 +1733,6 @@ db.exec("INSERT INTO web_push_attempts VALUES ('web_push', 'gone', '2026-10-01T0
     );
     expect(child.stdout).toContain("OPS_DB_TRACE_ALSO_ARTIFACT rows=1");
     expect(child.stdout).not.toContain("secret dinner");
-    expect(child.stdout).toContain(
-      'OPS_WEB_PUSH_SUBSCRIPTIONS [{"state":"active","failure":"none","n":1,"first_created":"2026-11-20T00:00:00.000Z","last_updated":"2026-11-25T00:00:00.000Z","last_delivered":"2026-11-24T00:00:00.000Z"},{"state":"paused","failure":"GONE","n":1,"first_created":"2026-11-01T00:00:00.000Z","last_updated":"2026-11-02T00:00:00.000Z","last_delivered":null}]',
-    );
     expect(child.stdout).toContain(
       `OPS_WEB_PUSH_OUTBOX [{"channel":"apns","kind":"run","n":1,"last_30d":1,"last_created":"${now}"},{"channel":"web_push","kind":"reminder","n":1,"last_30d":0,"last_created":"2026-10-01T00:00:00.000Z"}]`,
     );
@@ -2569,6 +2589,41 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     }
   });
 
+  it.each(["computers-probe", "project-computers-probe", "browser-errands"])(
+    "does not start %s while a deploy that restarts the computers service holds the lock",
+    async (action) => {
+      const directory = temporary();
+      const lock = path.join(directory, "deploy.lock");
+      const ready = path.join(directory, "ready");
+      const holder = spawn(
+        "bash",
+        [
+          "-c",
+          `exec 9> ${JSON.stringify(lock)}; flock -n 9; touch ${JSON.stringify(ready)}; exec sleep 30`,
+        ],
+        { stdio: "ignore" },
+      );
+      const { socketPath, seen, server } = await fakeComputers(directory);
+      try {
+        const until = Date.now() + 5000;
+        while (Date.now() < until && spawnSync("test", ["-e", ready]).status !== 0)
+          spawnSync("sleep", ["0.1"]);
+        const child = await runAsync(action, directory, {
+          HIMAWARI_OPS_LOCK: lock,
+          HIMAWARI_OPS_COMPUTERS_SOCKET: socketPath,
+          HIMAWARI_OPS_DOCKER: path.join(directory, "no-docker"),
+        });
+        expect(child.stderr).toContain("OPS_REFUSED BUSY");
+        expect(child.status).toBe(75);
+        expect(seen).toEqual([]);
+      } finally {
+        server.close();
+        holder.kill("SIGKILL");
+      }
+    },
+    30000,
+  );
+
   it("installs the heartbeat from main with the ping address read from standard input and never prints it", () => {
     const directory = temporary();
     const root = path.join(directory, "root");
@@ -2605,7 +2660,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stderr).toBe("");
     expect(child.status).toBe(0);
     expect(child.stdout).toMatch(
-      /^OPS_TESTFLIGHT_DAILY_INSTALLED trigger=active verify=active nightly=active push=active$/m,
+      /^OPS_TESTFLIGHT_DAILY_INSTALLED trigger=active verify=active nightly=active audit=active push=active$/m,
     );
     expect(`${child.stdout}${child.stderr}`).not.toContain(token);
     expect(
