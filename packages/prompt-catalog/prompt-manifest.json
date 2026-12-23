@@ -1259,6 +1259,11 @@
     "changedIn": "ADR 0361",
     "reason": "旧轮自动找回的以前对话随清理旧工具结果一起换成短条，写明是哪几段、怎么再打开"
   },
+  "runtime.recalled-lines-already-attached.note": {
+    "sha256": "e198b36858c94d22ae52760a301b11095eaba41aea0c76c3b4cdeff898b380d1",
+    "changedIn": "ADR 0361",
+    "reason": "找回的以前对话里前几轮附过、还在上下文里的几句不再重附，写明在哪一段（I-261223-imi0）"
+  },
   "runtime.tool-result-cleared.placeholder": {
     "sha256": "9a68225a2df2938fcf35e9a5238129724cd67019370ac663414c724c39865311",
     "changedIn": "提示词改版 PR②",
