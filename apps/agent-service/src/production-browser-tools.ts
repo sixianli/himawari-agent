@@ -54,6 +54,7 @@ import {
   TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY,
   TOOL_RESULT_BROWSER_SIGNED_IN_FROM_APP,
   TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED,
+  TOOL_RESULT_BROWSER_SITE_NOT_OPENED,
   TOOL_RESULT_BROWSER_STEP_FAILED,
   TOOL_RESULT_BROWSER_UNAVAILABLE,
   TOOL_RESULT_BROWSER_UNFINISHED,
@@ -1776,7 +1777,7 @@ export class ProductionBrowserTools {
       if (error instanceof MacChromeError && error.code === "BROWSER_MAC_CHROME_TIMEOUT")
         throw new BrowserToolError(
           error.code,
-          TOOL_RESULT_BROWSER_UNAVAILABLE.text,
+          TOOL_RESULT_BROWSER_SITE_NOT_OPENED.text,
           `${siteOf(request["url"])?.host ?? this.#sites.get("owner:") ?? "Chrome"} no response`,
         );
       return this.#leaveMac();
@@ -1793,6 +1794,8 @@ export class ProductionBrowserTools {
     const detail = response.error?.detail;
     if (code === "BROWSER_SITE_NOT_ALLOWED")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED.text, detail, state);
+    if (code === "BROWSER_NAVIGATION_FAILED")
+      throw new BrowserToolError(code, TOOL_RESULT_BROWSER_SITE_NOT_OPENED.text, detail, state);
     if (code === "BROWSER_NO_PAGE")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_NO_PAGE.text);
     if (code === "BROWSER_PAGE_TAKEN") throw pageTaken();

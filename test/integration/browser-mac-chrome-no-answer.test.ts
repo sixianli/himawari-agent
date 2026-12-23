@@ -1,5 +1,6 @@
 import { createServer, type Server } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
+import { TOOL_RESULT_BROWSER_SITE_NOT_OPENED } from "@himawari-agent/prompt-catalog";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
 import type { ProductionBrowserTools } from "../../apps/agent-service/src/production-browser-tools.js";
@@ -141,9 +142,9 @@ async function step(args: Record<string, unknown>, through = tools) {
     const started = Date.now();
     const outcome = await use(invocation, through).then(
       ({ value }) => ({ ok: true, ...(value as { page: { title: string }; text: string }) }),
-      (error: Error & { code?: string; detail?: string }) => {
+      (error: Error & { code?: string; detail?: string; note?: string }) => {
         if (error instanceof Stopped) throw error;
-        return { ok: false, code: error.code, detail: error.detail };
+        return { ok: false, code: error.code, detail: error.detail, note: error.note };
       },
     );
     return { tookMs: Date.now() - started, ...outcome } as {
@@ -181,6 +182,7 @@ describe("[I-261220-qou7] a site that never answers, in the owner's Chrome on th
         ok: false,
         code: "BROWSER_NAVIGATION_FAILED",
         detail: SILENT,
+        note: expect.stringContaining(TOOL_RESULT_BROWSER_SITE_NOT_OPENED.text),
       });
       expect(opened.tookMs).toBeLessThan(SOON_MS);
       const read = await step({ action: "read" });
@@ -277,6 +279,7 @@ describe("[I-261220-qou7] a site that never answers, in the owner's Chrome on th
         ok: false,
         code: "BROWSER_MAC_CHROME_TIMEOUT",
         detail: SILENT,
+        note: expect.stringContaining(TOOL_RESULT_BROWSER_SITE_NOT_OPENED.text),
       });
       expect(opened.tookMs).toBeLessThan(SOON_MS);
     },
