@@ -64,6 +64,7 @@ export interface StoredRunCheckpoint {
   readonly queuedToolBatch?: import("./sandbox-execution-journal.js").SandboxQueuedToolBatch;
   readonly runId: RunId;
   readonly revision: number;
+  readonly savedAt?: string;
   readonly checkpoint: RunCheckpoint;
 }
 
@@ -96,4 +97,16 @@ export function pausedDeadline(
   if (deadlineAt === undefined || !Number.isFinite(Date.parse(deadlineAt))) return deadlineAt;
   const paused = approvalPauseMs(checkpoint, now);
   return paused === 0 ? deadlineAt : new Date(Date.parse(deadlineAt) + paused).toISOString();
+}
+
+export function recoveryDeadline(
+  round: { readonly startedAt: string; readonly deadlineAt: string },
+  stored: Pick<StoredRunCheckpoint, "checkpoint" | "savedAt">,
+  now: string,
+): string {
+  const firstRoundEnds = pausedDeadline(round.deadlineAt, stored.checkpoint, now) as string;
+  if (stored.savedAt === undefined) return firstRoundEnds;
+  const roundMs = Date.parse(round.deadlineAt) - Date.parse(round.startedAt);
+  const lastStepEnds = new Date(Date.parse(stored.savedAt) + roundMs).toISOString();
+  return lastStepEnds > firstRoundEnds ? lastStepEnds : firstRoundEnds;
 }
