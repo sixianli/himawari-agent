@@ -1,4 +1,4 @@
-import { RUN_STOP_KINDS, type RunEndingRecord } from "@himawari-agent/application/run-endings";
+import { RUN_ENDING_KINDS, type RunEndingRecord } from "@himawari-agent/application/run-endings";
 import {
   type FirstTextObservation,
   TOOL_CALL_OUTCOMES,
@@ -51,7 +51,7 @@ function validEnding(input: RunEndingRecord): boolean {
     filled(input.ownerId) &&
     filled(input.agentId) &&
     filled(input.runId) &&
-    (RUN_STOP_KINDS as readonly string[]).includes(input.ending) &&
+    (RUN_ENDING_KINDS as readonly string[]).includes(input.ending) &&
     (unchecked
       ? input.confidence === null && filled(input.uncheckedReason, UNCHECKED_REASON_MAXIMUM)
       : count(input.confidence) &&
@@ -60,6 +60,7 @@ function validEnding(input: RunEndingRecord): boolean {
     count(input.stepsSucceeded) &&
     count(input.stepsFailed) &&
     count(input.waiting) &&
+    typeof input.wouldGoOn === "boolean" &&
     typeof input.wentOn === "boolean" &&
     validTime(input.recordedAt)
   );
@@ -141,8 +142,8 @@ export class SqliteRunObservationOperations {
       .prepare(
         `INSERT INTO run_ending_observations (
           owner_id, agent_id, run_id, ending, confidence, steps_succeeded, steps_failed, waiting,
-          went_on, first_gap, unchecked_reason, recorded_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          went_on, would_go_on, first_gap, unchecked_reason, recorded_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (owner_id, agent_id, run_id) DO UPDATE SET
           ending = excluded.ending,
           confidence = excluded.confidence,
@@ -150,6 +151,7 @@ export class SqliteRunObservationOperations {
           steps_failed = excluded.steps_failed,
           waiting = excluded.waiting,
           went_on = went_on + excluded.went_on,
+          would_go_on = excluded.would_go_on,
           first_gap = coalesce(first_gap, excluded.first_gap),
           unchecked_reason = excluded.unchecked_reason,
           recorded_at = excluded.recorded_at`,
@@ -164,6 +166,7 @@ export class SqliteRunObservationOperations {
         input.stepsFailed,
         input.waiting,
         input.wentOn ? 1 : 0,
+        input.wouldGoOn ? 1 : 0,
         input.wentOn ? input.ending : null,
         input.uncheckedReason,
         input.recordedAt,

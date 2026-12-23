@@ -12,10 +12,10 @@ import type {
   RunEndingRecord,
   RunEndingReview,
   RunEndingWait,
-  RuntimeRequest,
   RunStep,
+  RuntimeRequest,
 } from "../src/index.js";
-import { parseRunEndingDecision, RunEndingReviewer } from "../src/index.js";
+import { JudgmentFailure, RunEndingReviewer } from "../src/index.js";
 
 const request = { ownerId: "owner", agentId: "agent", runId: "run" } as unknown as RuntimeRequest;
 
@@ -27,24 +27,10 @@ const step = (site: string, outcome: RunStep["outcome"] = "succeeded"): RunStep 
 });
 
 const answer = (
-  shares: Partial<Record<RunEndingChoice, number>>,
-  untested = 0.02,
-): RunEndingAnswer => ({
-  ending: {
-    delivered: 0,
-    needs_user: 0,
-    waiting: 0,
-    cannot: 0,
-    stopped_short: 0,
-    asked_back: 0,
-    promised_later: 0,
-    ...shares,
-  },
-  proof:
-    untested >= 0.5
-      ? { choice: "untested", confidence: Math.round(untested * 1000) }
-      : { choice: "fine", confidence: Math.round((1 - untested) * 1000) },
-});
+  choice: RunEndingChoice,
+  confidence = 900,
+  proof: RunEndingAnswer["proof"] = { choice: "fine", confidence: 950 },
+): RunEndingAnswer => ({ ending: { choice, confidence }, proof });
 
 const review = (input: Partial<RunEndingReview> = {}): RunEndingReview => ({
   request,
@@ -57,31 +43,29 @@ const review = (input: Partial<RunEndingReview> = {}): RunEndingReview => ({
 });
 
 function reviewer(
-  answers: readonly (RunEndingAnswer | Error | "never")[],
+  answers: readonly (RunEndingAnswer | Error)[],
   {
     waiting = [],
     earlierSteps = [],
     reviewed = true,
+    goOn = true,
   }: {
     waiting?: readonly RunEndingWait[];
     earlierSteps?: readonly RunStep[];
     reviewed?: boolean;
+    goOn?: boolean;
   } = {},
 ) {
   const asked: RunEndingCheckRequest[] = [];
   const records: RunEndingRecord[] = [];
   const failures: unknown[] = [];
   const service = new RunEndingReviewer({
-    settings: { minConfidence: 700, timeoutMs: 20 },
+    settings: { endingMinConfidence: 700, proofMinConfidence: 800, goOn },
     check: {
-      check: async (input, signal) => {
+      check: async (input) => {
         asked.push(input);
         const next = answers[asked.length - 1];
         if (next === undefined) throw new Error("UNEXPECTED_CHECK");
-        if (next === "never")
-          return new Promise((_resolve, reject) => {
-            signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-          });
         if (next instanceof Error) throw next;
         return next;
       },
@@ -108,7 +92,7 @@ describe("[ADR-0400] reviewing how a run ends", () => {
     ["asked_back", RUN_GAP_COULD_START.text, "could_start"],
     ["promised_later", RUN_GAP_PROMISED.text, "promised"],
   ] as const)("asks the model to go on after %s", async (choice, words, ending) => {
-    const { service, asked, records } = reviewer([answer({ [choice]: 0.9, delivered: 0.1 })]);
+    const { service, asked, records } = reviewer([answer(choice)]);
     const verdict = await service.review(review());
     expect(verdict.goOn).toContain(words);
     expect(asked[0]).toEqual({
@@ -125,7 +109,9 @@ describe("[ADR-0400] reviewing how a run ends", () => {
   });
 
   it("asks the model to open what it made when it handed it over untested", async () => {
-    const { service, records } = reviewer([answer({ delivered: 1 }, 0.95)]);
+    const { service, records } = reviewer([
+      answer("delivered", 900, { choice: "untested", confidence: 950 }),
+    ]);
     const verdict = await service.review(review({ reply: "小游戏写好了，你试试看。" }));
     expect(verdict.goOn).toContain(RUN_GAP_UNPROVEN.text);
     expect(records).toMatchObject([{ ending: "unproven", confidence: 950, wentOn: true }]);
@@ -140,23 +126,23 @@ describe("[ADR-0400] reviewing how a run ends", () => {
   ] as const)(
     "lets the run stop when it is %s with proof",
     async (choice, steps, waiting, ending) => {
-      const { service, records } = reviewer([answer({ [choice]: 1 })], { waiting });
+      const { service, records } = reviewer([answer(choice)], { waiting });
       expect(await service.review(review({ steps }))).toEqual({ goOn: null, showReply: true });
       expect(records).toMatchObject([{ ending, wentOn: false, waiting: waiting.length }]);
     },
   );
 
   it("takes a claim without proof for a gap: nothing is waiting, or nothing was tried", async () => {
-    const waiting = reviewer([answer({ waiting: 1 })]);
+    const waiting = reviewer([answer("waiting")]);
     expect((await waiting.service.review(review())).goOn).toContain(RUN_GAP_PROMISED.text);
-    const cannot = reviewer([answer({ cannot: 1 })]);
+    const cannot = reviewer([answer("cannot")]);
     expect((await cannot.service.review(review({ steps: [] }))).goOn).toContain(
       RUN_GAP_UNTRIED.text,
     );
   });
 
   it("counts the steps of the task being reported on, and still wants a new step of its own", async () => {
-    const { service, asked } = reviewer([answer({ cannot: 1 }), answer({ stopped_short: 1 })], {
+    const { service, asked } = reviewer([answer("cannot"), answer("stopped_short")], {
       earlierSteps: [step("shop", "failed")],
     });
     expect(await service.review(review({ steps: [] }))).toEqual({ goOn: null, showReply: true });
@@ -166,16 +152,45 @@ describe("[ADR-0400] reviewing how a run ends", () => {
     ).not.toBeNull();
   });
 
-  it("adds up the ways of not being done, and stops below the configured confidence", async () => {
-    const together = reviewer([answer({ stopped_short: 0.45, asked_back: 0.3, delivered: 0.25 })]);
-    expect((await together.service.review(review())).goOn).toContain(RUN_GAP_UNTRIED.text);
-    const unsure = reviewer([answer({ stopped_short: 0.699, delivered: 0.301 })]);
+  it("holds each of the two questions to its own configured confidence", async () => {
+    const unsure = reviewer([answer("stopped_short", 699)]);
     expect((await unsure.service.review(review())).goOn).toBeNull();
     expect(unsure.records).toMatchObject([{ ending: "untried", confidence: 699, wentOn: false }]);
+    const sure = reviewer([answer("stopped_short", 700)]);
+    expect((await sure.service.review(review())).goOn).not.toBeNull();
+    const untested = (confidence: number) =>
+      reviewer([answer("delivered", 900, { choice: "untested", confidence })]);
+    const doubtful = untested(799);
+    expect((await doubtful.service.review(review())).goOn).toBeNull();
+    expect(doubtful.records).toMatchObject([
+      { ending: "unproven", confidence: 799, wentOn: false },
+    ]);
+    expect((await untested(800).service.review(review())).goOn).toContain(RUN_GAP_UNPROVEN.text);
+  });
+
+  it("REVERSE: while it only watches, writes down that it would have gone on and lets the run stop", async () => {
+    const watching = { goOn: false };
+    const sure = reviewer([answer("stopped_short", 900)], watching);
+    expect(await sure.service.review(review())).toEqual({ goOn: null, showReply: false });
+    expect(sure.records).toMatchObject([{ ending: "untried", wouldGoOn: true, wentOn: false }]);
+    const unsure = reviewer([answer("stopped_short", 699)], watching);
+    await unsure.service.review(review());
+    expect(unsure.records).toMatchObject([{ ending: "untried", wouldGoOn: false, wentOn: false }]);
+    const settled = reviewer([answer("needs_user", 900)], watching);
+    await settled.service.review(review());
+    expect(settled.records).toMatchObject([{ ending: "needs_owner", wouldGoOn: false }]);
+  });
+
+  it("REVERSE: takes nothing for handed over untested when no step was taken", async () => {
+    const { service, records } = reviewer([
+      answer("delivered", 900, { choice: "untested", confidence: 950 }),
+    ]);
+    expect(await service.review(review({ steps: [] }))).toEqual({ goOn: null, showReply: true });
+    expect(records).toMatchObject([{ ending: "chat", wentOn: false }]);
   });
 
   it("goes on again while each stretch brings a new step, and stops when it does not", async () => {
-    const short = answer({ stopped_short: 1 });
+    const short = answer("stopped_short");
     const { service, asked, records } = reviewer([short, short]);
     const first = step("news", "failed");
     expect((await service.review(review({ steps: [first] }))).goOn).not.toBeNull();
@@ -195,7 +210,7 @@ describe("[ADR-0400] reviewing how a run ends", () => {
   });
 
   it("counts the same step as new once it works", async () => {
-    const { service, asked } = reviewer([answer({ stopped_short: 1 }), answer({ delivered: 1 })]);
+    const { service, asked } = reviewer([answer("stopped_short"), answer("delivered")]);
     await service.review(review({ steps: [step("news", "failed")] }));
     await service.review(review({ steps: [step("news", "failed"), step("news")], stepsAtNote: 1 }));
     expect(asked).toHaveLength(2);
@@ -204,7 +219,7 @@ describe("[ADR-0400] reviewing how a run ends", () => {
   it.each(["没有要补的", "没有要补的。", " “没有要补的” "])(
     "keeps the way out %j to itself without asking again",
     async (words) => {
-      const { service, asked, records } = reviewer([answer({ stopped_short: 1 })]);
+      const { service, asked, records } = reviewer([answer("stopped_short")]);
       await service.review(review());
       expect(await service.review(review({ stepsAtNote: 1, unshownReply: words }))).toEqual({
         goOn: null,
@@ -217,10 +232,10 @@ describe("[ADR-0400] reviewing how a run ends", () => {
 
   it("shows words written while going on only when they clear up how it ended", async () => {
     const { service, asked, records } = reviewer([
-      answer({ promised_later: 1 }),
-      answer({ needs_user: 1 }),
-      answer({ promised_later: 1 }),
-      answer({ promised_later: 1 }),
+      answer("promised_later"),
+      answer("needs_user"),
+      answer("promised_later"),
+      answer("promised_later"),
     ]);
     const words = "我不会自己回来，要你明天再问一次。";
     await service.review(review({ reply: "恢复后告诉你。" }));
@@ -239,16 +254,16 @@ describe("[ADR-0400] reviewing how a run ends", () => {
     ).toEqual({ goOn: null, showReply: false });
   });
 
-  it("stops as before and writes down why when the check fails or takes too long", async () => {
-    const failing = reviewer([Object.assign(new Error("RUN_ENDING_HTTP_503"))]);
+  it("stops as before and writes down why when the check gives no answer", async () => {
+    const failing = reviewer([new JudgmentFailure("REFUSED", 503)]);
     expect(await failing.service.review(review())).toEqual({ goOn: null, showReply: false });
     expect(failing.records).toMatchObject([
-      { ending: "unchecked", confidence: null, uncheckedReason: "RUN_ENDING_HTTP_503" },
+      { ending: "unchecked", confidence: null, uncheckedReason: "JUDGMENT_REFUSED_503" },
     ]);
-    const slow = reviewer(["never"]);
-    expect(await slow.service.review(review())).toEqual({ goOn: null, showReply: false });
-    expect(slow.records).toMatchObject([
-      { ending: "unchecked", uncheckedReason: "RUN_ENDING_TIMED_OUT" },
+    const strange = reviewer([new Error("something 不认识的 happened")]);
+    await strange.service.review(review());
+    expect(strange.records).toMatchObject([
+      { ending: "unchecked", uncheckedReason: "RUN_ENDING_CHECK_FAILED" },
     ]);
   });
 
@@ -257,67 +272,5 @@ describe("[ADR-0400] reviewing how a run ends", () => {
     expect(await service.review(review())).toEqual({ goOn: null, showReply: false });
     expect(asked).toEqual([]);
     expect(records).toEqual([]);
-  });
-});
-
-const choice = (name: string, probabilities: Record<string, number>, picked: string) => ({
-  type: "choice",
-  name,
-  choice: picked,
-  confidence: probabilities[picked],
-  probabilities: Object.entries(probabilities).map(([value, probability]) => ({
-    value,
-    probability,
-  })),
-});
-const endings = {
-  delivered: 0.1,
-  needs_user: 0,
-  waiting: 0,
-  cannot: 0,
-  stopped_short: 0.8,
-  asked_back: 0.1,
-  promised_later: 0,
-};
-const proofs = { untested: 0.25, fine: 0.75 };
-
-describe("[ADR-0400] reading the decision model's answer about an ending", () => {
-  it("reads both answers", () => {
-    expect(
-      parseRunEndingDecision(
-        {
-          model: "judge",
-          answers: [choice("ending", endings, "stopped_short"), choice("proof", proofs, "fine")],
-        },
-        "judge",
-      ),
-    ).toEqual({ ending: endings, proof: { choice: "fine", confidence: 750 } });
-  });
-
-  it.each([
-    ["another model", { model: "other", answers: [] }],
-    ["a missing answer", { model: "judge", answers: [choice("ending", endings, "delivered")] }],
-    [
-      "a choice that was not offered",
-      {
-        model: "judge",
-        answers: [
-          choice("ending", { ...endings, maybe: 0 }, "stopped_short"),
-          choice("proof", proofs, "fine"),
-        ],
-      },
-    ],
-    [
-      "probabilities that do not add up",
-      {
-        model: "judge",
-        answers: [
-          choice("ending", { ...endings, delivered: 0.9 }, "delivered"),
-          choice("proof", proofs, "fine"),
-        ],
-      },
-    ],
-  ])("refuses %s", (_name, body) => {
-    expect(() => parseRunEndingDecision(body, "judge")).toThrow("RUN_ENDING_");
   });
 });

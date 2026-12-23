@@ -1,6 +1,7 @@
 import type { AgentId, OwnerId, RunId } from "@himawari-agent/domain";
 import type { RunStep } from "../services/run-account.js";
 import type { RuntimeRequest } from "./intelligence.js";
+import type { JudgmentAnswer } from "./judgment.js";
 
 export interface RunEndingReview {
   readonly request: RuntimeRequest;
@@ -34,8 +35,8 @@ export const RUN_PROOF_CHOICES = Object.freeze(["untested", "fine"] as const);
 export type RunProofChoice = (typeof RUN_PROOF_CHOICES)[number];
 
 export interface RunEndingAnswer {
-  readonly ending: Readonly<Record<RunEndingChoice, number>>;
-  readonly proof: { readonly choice: RunProofChoice; readonly confidence: number };
+  readonly ending: JudgmentAnswer<RunEndingChoice>;
+  readonly proof: JudgmentAnswer<RunProofChoice>;
 }
 
 export interface RunEndingTalk {
@@ -58,7 +59,7 @@ export interface RunEndingCheckRequest {
 }
 
 export interface RunEndingCheckPort {
-  check(request: RunEndingCheckRequest, signal: AbortSignal): Promise<RunEndingAnswer>;
+  check(request: RunEndingCheckRequest): Promise<RunEndingAnswer>;
 }
 
 export const RUN_ENDING_GAPS = Object.freeze([
@@ -69,7 +70,7 @@ export const RUN_ENDING_GAPS = Object.freeze([
 ] as const);
 export type RunEndingGap = (typeof RUN_ENDING_GAPS)[number];
 
-export const RUN_STOP_KINDS = Object.freeze([
+export const RUN_ENDING_KINDS = Object.freeze([
   "done",
   "chat",
   "needs_owner",
@@ -78,17 +79,18 @@ export const RUN_STOP_KINDS = Object.freeze([
   ...RUN_ENDING_GAPS,
   "unchecked",
 ] as const);
-export type RunStopKind = (typeof RUN_STOP_KINDS)[number];
+export type RunEndingKind = (typeof RUN_ENDING_KINDS)[number];
 
 export interface RunEndingRecord {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
   readonly runId: RunId;
-  readonly ending: RunStopKind;
+  readonly ending: RunEndingKind;
   readonly confidence: number | null;
   readonly stepsSucceeded: number;
   readonly stepsFailed: number;
   readonly waiting: number;
+  readonly wouldGoOn: boolean;
   readonly wentOn: boolean;
   readonly uncheckedReason: string | null;
   readonly recordedAt: string;

@@ -5,6 +5,7 @@ import type { RunEndingRecord } from "@himawari-agent/application";
 import { afterEach, describe, expect, it } from "vitest";
 import { openQualifiedDatabase, SqliteProductStateRepository } from "../src/index.ts";
 import { schemaCatalog } from "../src/schema-catalog.ts";
+import { copyMigratedDatabase } from "./support/migrated-database.ts";
 
 const directories: string[] = [];
 
@@ -17,8 +18,9 @@ afterEach(async () => {
 async function opened() {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-run-endings-"));
   directories.push(stateRoot);
-  const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
   const databasePath = path.join(stateRoot, "product.sqlite");
+  await copyMigratedDatabase(databasePath);
+  const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
   const database = openQualifiedDatabase(databasePath);
   try {
     database.prepare("INSERT INTO owners (id, revision) VALUES ('o', 0)").run();
@@ -32,7 +34,7 @@ async function opened() {
       return reading
         .prepare(
           `SELECT ending, confidence, steps_succeeded AS succeeded, steps_failed AS failed,
-                  waiting, went_on AS wentOn, first_gap AS firstGap,
+                  waiting, went_on AS wentOn, would_go_on AS wouldGoOn, first_gap AS firstGap,
                   unchecked_reason AS uncheckedReason, recorded_at AS recordedAt
            FROM run_ending_observations`,
         )
@@ -53,6 +55,7 @@ const ending = (input: Partial<RunEndingRecord> = {}): RunEndingRecord => ({
   stepsSucceeded: 0,
   stepsFailed: 1,
   waiting: 0,
+  wouldGoOn: true,
   wentOn: true,
   uncheckedReason: null,
   recordedAt: "2026-12-23T12:00:00.000Z",
@@ -71,6 +74,7 @@ describe("[ADR-0400] one row per run says how it stopped", () => {
         ending: "done",
         confidence: 990,
         stepsSucceeded: 3,
+        wouldGoOn: false,
         wentOn: false,
         recordedAt: "2026-12-23T12:02:00.000Z",
       }),
@@ -83,6 +87,7 @@ describe("[ADR-0400] one row per run says how it stopped", () => {
         failed: 1,
         waiting: 0,
         wentOn: 2,
+        wouldGoOn: 0,
         firstGap: "untried",
         uncheckedReason: null,
         recordedAt: "2026-12-23T12:02:00.000Z",

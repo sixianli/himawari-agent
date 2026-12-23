@@ -1,9 +1,13 @@
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import type { RunEndingChoice } from "@himawari-agent/application";
+import {
+  type RunEndingCheckRequest,
+  type RunEndingChoice,
+  RunEndingJudgment,
+  type RunProofChoice,
+} from "@himawari-agent/application";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { productionRunEndings } from "../../apps/agent-service/src/production-run-ending.ts";
+import { startJudgmentService } from "../fixtures/judgment-service.ts";
 import { runProductionTurn } from "../fixtures/production-run-harness.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -12,58 +16,35 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-const MODEL = "typesafe-ai/jev";
-const ENDINGS: readonly RunEndingChoice[] = [
-  "delivered",
-  "needs_user",
-  "waiting",
-  "cannot",
-  "stopped_short",
-  "asked_back",
-  "promised_later",
-];
+type Verdict = RunEndingChoice | "unreachable";
 
-async function judge(verdicts: readonly (RunEndingChoice | number)[]) {
-  const asked: { reply: string; ask: string[]; steps: unknown[] }[] = [];
-  const server: Server = createServer((request, response) => {
-    const chunks: Buffer[] = [];
-    request.on("data", (chunk: Buffer) => chunks.push(chunk));
-    request.on("end", () => {
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      asked.push(body.input[0].content[0].data);
-      const verdict = verdicts[asked.length - 1];
-      if (verdict === undefined || typeof verdict === "number") {
-        response.writeHead(verdict ?? 500).end("{}");
-        return;
+const asksForProof = (system: string) => system.includes("选 untested");
+
+async function judging(verdicts: readonly Verdict[], proofs: readonly RunProofChoice[] = []) {
+  let endings = 0;
+  let tried = 0;
+  const service = await startJudgmentService({
+    kinds: ["runEnding", "runProof"],
+    answer: ({ system }) => {
+      if (asksForProof(system)) {
+        tried += 1;
+        return { choice: proofs[tried - 1] ?? "fine", confidence: 95 };
       }
-      const shares = Object.fromEntries(ENDINGS.map((name) => [name, name === verdict ? 1 : 0]));
-      response.writeHead(200, { "content-type": "application/json" });
-      response.end(
-        JSON.stringify({
-          model: MODEL,
-          answers: [
-            {
-              type: "choice",
-              name: "ending",
-              choice: verdict,
-              confidence: 1,
-              probabilities: shares,
-            },
-            {
-              type: "choice",
-              name: "proof",
-              choice: "fine",
-              confidence: 1,
-              probabilities: { untested: 0, fine: 1 },
-            },
-          ],
-        }),
-      );
-    });
+      const verdict = verdicts[endings];
+      endings += 1;
+      return verdict === undefined || verdict === "unreachable"
+        ? null
+        : { choice: verdict, confidence: 95 };
+    },
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  cleanups.push(() => new Promise((resolve) => server.close(() => resolve())));
-  return { asked, baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1` };
+  cleanups.push(service.close);
+  return {
+    judge: service.judge,
+    askedEndings: () =>
+      service.asked.filter(({ system }) => !asksForProof(system)).map(({ data }) => data),
+    askedProofs: () =>
+      service.asked.filter(({ system }) => asksForProof(system)).map(({ data }) => data),
+  };
 }
 
 const look = (id: string, city: string) => ({
@@ -74,9 +55,11 @@ const look = (id: string, city: string) => ({
 
 async function turn(
   replies: NonNullable<Parameters<typeof runProductionTurn>[0]["replies"]>,
-  verdicts: readonly (RunEndingChoice | number)[],
+  verdicts: readonly Verdict[],
+  proofs?: readonly RunProofChoice[],
+  goOn = true,
 ) {
-  const { asked, baseUrl } = await judge(verdicts);
+  const { judge, askedEndings } = await judging(verdicts, proofs);
   const failures: unknown[] = [];
   const ran = await runProductionTurn(
     {
@@ -103,26 +86,8 @@ async function turn(
       observe: true,
       endings: ({ ownerId, agentId, repository, protector, now }) =>
         productionRunEndings({
-          configuration: {
-            ownerId,
-            agentId,
-            secretReferences: [
-              { ref: "judge-key", version: "v1", purpose: "judge", scope: "agent" },
-            ],
-            runPolicy: {
-              version: "1",
-              memoryLimit: 5,
-              ownerIntentCheck: {
-                enabled: true,
-                minConfidence: 900,
-                timeoutMs: 5_000,
-                model: MODEL,
-                secretRef: "judge-key",
-                baseUrl,
-              },
-            },
-          } as never,
-          secretSource: { productionSuitable: true, resolve: async () => "key" } as never,
+          configuration: { ownerId, agentId, runPolicy: { runEndings: { goOn } } } as never,
+          judge,
           threads: repository.threadRepository(),
           runs: repository.threadRepository(),
           payloads: repository.payloadStore(ownerId, agentId),
@@ -160,12 +125,12 @@ async function turn(
   try {
     return {
       ...ran,
-      asked,
+      asked: askedEndings(),
       failures,
       answers,
       endings: read
         .prepare(
-          `SELECT ending, went_on AS wentOn, first_gap AS firstGap, steps_succeeded AS succeeded,
+          `SELECT ending, went_on AS wentOn, would_go_on AS wouldGoOn, first_gap AS firstGap, steps_succeeded AS succeeded,
                   steps_failed AS failed, unchecked_reason AS reason
            FROM run_ending_observations`,
         )
@@ -210,6 +175,7 @@ describe("[ADR-0400] a run does not stop while there is another way to try", () 
       {
         ending: "done",
         wentOn: 1,
+        wouldGoOn: 0,
         firstGap: "untried",
         succeeded: 1,
         failed: 1,
@@ -235,12 +201,122 @@ describe("[ADR-0400] a run does not stop while there is another way to try", () 
     expect(ran.endings).toMatchObject([{ ending: "untried", wentOn: 1 }]);
   });
 
+  it("REVERSE: while it only watches, the run stops as before and the row says it would have gone on", async () => {
+    const ran = await turn([{ text: "没查到，你自己去看吧。" }], ["stopped_short"], [], false);
+    expect(ran.answers).toEqual(["没查到，你自己去看吧。"]);
+    expect(ran.modelRequests).toHaveLength(1);
+    expect(ran.endings).toMatchObject([
+      { ending: "untried", wouldGoOn: 1, wentOn: 0, firstGap: null },
+    ]);
+  });
+
   it("REVERSE: when the judge cannot be reached the run stops as before and is not counted as done", async () => {
-    const ran = await turn([{ text: "没查到。" }], [402]);
+    const ran = await turn([{ text: "没查到。" }], ["unreachable"]);
     expect(ran.status).toBe("completed");
     expect(ran.answers).toEqual(["没查到。"]);
     expect(ran.endings).toMatchObject([
-      { ending: "unchecked", wentOn: 0, reason: "RUN_ENDING_HTTP_402" },
+      { ending: "unchecked", wentOn: 0, reason: "JUDGMENT_REFUSED_402" },
     ]);
+  });
+
+  it("opens what it made in the same answer when it handed it over untested", async () => {
+    const ran = await turn(
+      [
+        { tools: [look("call-shinjuku", "Shinjuku")] },
+        { text: "写好了，你试试看。" },
+        { text: "我自己打开试一遍。", tools: [look("call-ueno", "Ueno")] },
+        { text: "试过了，能用。" },
+      ],
+      ["delivered", "delivered"],
+      ["untested", "fine"],
+    );
+    expect(ran.answers).toEqual(["写好了，你试试看。\n\n我自己打开试一遍。\n\n试过了，能用。"]);
+    expect(ran.endings).toMatchObject([{ wentOn: 1, firstGap: "unproven" }]);
+  });
+});
+
+const request: RunEndingCheckRequest = {
+  before: [
+    { from: "user", text: "早" },
+    { from: "himawari", text: "早上好" },
+  ],
+  ask: ["今天有什么新闻"],
+  reply: "没查到。",
+  steps: [{ tool: "web_search", outcome: "failed" }],
+  tools: ["web_search", "browser_open"],
+  waiting: [{ kind: "reminder", title: "给房东回电话" }],
+};
+
+describe("[ADR-0400] asking how a run ended", () => {
+  it("asks where the job got to with everything, and whether it was tried with only the answer and the steps", async () => {
+    const { judge, askedEndings, askedProofs } = await judging(["stopped_short"]);
+    expect(await new RunEndingJudgment(judge).check(request)).toEqual({
+      ending: { choice: "stopped_short", confidence: 950 },
+      proof: { choice: "fine", confidence: 950 },
+    });
+    expect(askedEndings()).toEqual([request]);
+    expect(askedProofs()).toEqual([{ reply: request.reply, steps: request.steps }]);
+  });
+
+  it("sends no raw secret from any of the words", async () => {
+    const { judge, askedEndings, askedProofs } = await judging(["delivered"]);
+    const secret = "我的银行卡密码是 Qz7mWx42Lp ，记一下";
+    await new RunEndingJudgment(judge).check({
+      ...request,
+      before: [{ from: "user", text: secret }],
+      ask: [secret],
+      reply: secret,
+      waiting: [{ kind: "reminder", title: secret }],
+    });
+    const sent = JSON.stringify([askedEndings(), askedProofs()]);
+    expect(sent).toContain("我的银行卡密码是");
+    expect(sent).not.toContain("Qz7mWx42Lp");
+  });
+
+  it("drops the oldest words and steps first when there is too much, and never the ask or the reply", async () => {
+    const { judge, askedEndings } = await judging(["delivered"]);
+    await new RunEndingJudgment(judge).check({
+      ...request,
+      before: [
+        { from: "user", text: "旧".repeat(9_000) },
+        { from: "himawari", text: "最近一句" },
+      ],
+      steps: Array.from({ length: 900 }, (_, index) => ({
+        tool: index === 899 ? "last_step" : "web_search",
+        outcome: "succeeded" as const,
+      })),
+    });
+    const [kept] = askedEndings() as unknown as RunEndingCheckRequest[];
+    expect(Buffer.byteLength(JSON.stringify(kept), "utf8")).toBeLessThanOrEqual(32_768);
+    expect(kept?.steps.at(-1)?.tool).toBe("last_step");
+    expect(kept?.before.map(({ text }) => text)).not.toContain("旧".repeat(9_000));
+    expect(kept).toMatchObject({ ask: request.ask, reply: request.reply });
+  });
+
+  it("asks nothing when the ask and the reply alone are too much", async () => {
+    const { judge, askedEndings, askedProofs } = await judging(["delivered"]);
+    await expect(
+      new RunEndingJudgment(judge).check({ ...request, reply: "字".repeat(12_000) }),
+    ).rejects.toThrow("JUDGMENT_DATA_TOO_LARGE");
+    expect([askedEndings(), askedProofs()]).toEqual([[], []]);
+  });
+});
+
+describe("[ADR-0400] turning the check on", () => {
+  it("REVERSE: does not check at all until both questions are configured", () => {
+    const options = { configuration: { ownerId: "owner", agentId: "agent" } } as never;
+    expect(productionRunEndings(options)).toBeUndefined();
+    const settings = {
+      modelRef: "magpie:claude-2/judge",
+      reasonFirst: false,
+      minConfidence: 800,
+      timeoutMs: 5_000,
+    };
+    const only = (kind: string) => ({
+      ...(options as object),
+      judge: { settings: (asked: string) => (asked === kind ? settings : undefined) },
+    });
+    expect(productionRunEndings(only("runEnding") as never)).toBeUndefined();
+    expect(productionRunEndings(only("runProof") as never)).toBeUndefined();
   });
 });

@@ -6,10 +6,10 @@ export const RUN_ENDING_QUESTION = fixedPrompt({
   id: "run-ending.question",
   purpose:
     "Himawari 一轮要停下时，让判断模型看用户要的事到哪一步了：办成了、差用户一步、在等、办不到，还是没到头就停了（ADR 0400 决定 1、2）",
-  usedBy: ["packages/platform-node/src/run-ending-decision.ts"],
+  usedBy: ["packages/application/src/services/run-ending-judgment.ts"],
   layer: "background",
   output: "structured-choice",
-  parser: "parseRunEndingDecision",
+  parser: "parseJudgment",
   text: [
     "before 是用户和助理 Himawari 之前的几句话；ask 是用户这次说的话，或者这次交代它办的事；reply 是 Himawari 停下来时对用户说的全部回答；steps 是它这次按先后做过的步骤，outcome 是每一步成没成；tools 是它这次能用的工具；waiting 是现在真的挂着、到时会让它接着办的事。",
     "这道题问：Himawari 停下来的时候，用户这次要的事到哪一步了？",
@@ -28,10 +28,10 @@ export const RUN_PROOF_QUESTION = fixedPrompt({
   id: "run-ending.proof-question",
   purpose:
     "Himawari 一轮要停下时，让判断模型看它是不是交了一件自己做的东西、却没有打开看过或跑过（ADR 0400 决定 1、2）",
-  usedBy: ["packages/platform-node/src/run-ending-decision.ts"],
+  usedBy: ["packages/application/src/services/run-ending-judgment.ts"],
   layer: "background",
   output: "structured-choice",
-  parser: "parseRunEndingDecision",
+  parser: "parseJudgment",
   text: [
     "reply 是助理 Himawari 停下来时对用户说的全部回答，steps 是它这次按先后做过的步骤。这道题问：Himawari 这次有没有交出一件自己做的东西（文件、网页、小游戏、图、报告），却没有打开看过、没有实际跑过、没有核对过原文？",
     "选 untested：交了东西，但承认没试过、没打开看过、没核对过原文，或让用户自己去试才知道对不对。",

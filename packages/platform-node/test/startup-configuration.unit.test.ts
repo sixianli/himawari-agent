@@ -2340,10 +2340,16 @@ it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stra
   expect(parse({})).toEqual({});
   expect(parse(valid)).toEqual(valid);
   expect(parse({ importDuplicate: small })).toEqual({ importDuplicate: small });
+  expect(parse({ runEnding: small, runProof: small })).toEqual({
+    runEnding: small,
+    runProof: small,
+  });
   const { modelRef: _modelRef, ...withoutModel } = small;
   for (const invalid of [
     { ownerIntent: small },
     { outsideEffect: small },
+    { runEnding: small },
+    { runProof: small },
     { stranger: small },
     { importDuplicate: withoutModel },
     { importDuplicate: { ...small, modelRef: "bad ref" } },
@@ -2361,40 +2367,23 @@ it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stra
     );
 });
 
+it("[ADR-0400] goes on after a run stopped short only when the configuration says so in full", () => {
+  const raw = config("/tmp/himawari-run-endings-config");
+  const parse = (runEndings: unknown) => {
+    raw["runPolicy"] = { version: "1", memoryLimit: 10, runEndings };
+    return parseProductConfiguration(raw, "2026-12-23T00:00:00.000Z").runPolicy?.runEndings;
+  };
+  expect(parse(undefined)).toBeUndefined();
+  expect(parse({ goOn: true })).toEqual({ goOn: true });
+  expect(parse({ goOn: false })).toEqual({ goOn: false });
+  for (const invalid of [{}, { goOn: "yes" }, { goOn: true, times: 2 }, true])
+    expect(() => parse(invalid)).toThrow();
+});
+
 it("[ADR-0403] refuses the retired owner intent check route", () => {
   const raw = config("/tmp/himawari-owner-intent-config");
   raw["runPolicy"] = { version: "1", memoryLimit: 10, ownerIntentCheck: { enabled: false } };
   expect(() => parseProductConfiguration(raw, "2026-12-23T00:00:00.000Z")).toThrow();
-});
-
-it("[ADR-0400] reads the run ending check settings and rejects values out of range", () => {
-  const raw = config("/tmp/himawari-run-ending-config");
-  const policy = { version: "1", memoryLimit: 10 };
-  const read = (runEndingCheck: unknown) => {
-    raw["runPolicy"] = { ...policy, runEndingCheck };
-    return parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.runEndingCheck;
-  };
-  raw["runPolicy"] = policy;
-  expect(
-    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.runEndingCheck,
-  ).toBeUndefined();
-  const valid = { enabled: false, minConfidence: 700, timeoutMs: 5000 };
-  expect(read(valid)).toEqual(valid);
-  for (const wrong of [
-    { ...valid, minConfidence: 499 },
-    { ...valid, minConfidence: 1001 },
-    { ...valid, timeoutMs: 100 },
-    { ...valid, enabled: "yes" },
-    { enabled: true, minConfidence: 700 },
-    { ...valid, model: "typesafe-ai/jev" },
-  ])
-    expect(() => read(wrong)).toThrow(
-      expect.objectContaining({
-        details: expect.objectContaining({
-          field: expect.stringContaining("configuration.runPolicy.runEndingCheck"),
-        }),
-      }),
-    );
 });
 
 it("[ADR-0257] reads the tool refusal limits from the run policy and rejects values out of range", () => {

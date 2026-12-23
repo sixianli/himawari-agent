@@ -8,6 +8,7 @@ CREATE TABLE run_ending_observations (
   steps_failed INTEGER NOT NULL CHECK (steps_failed >= 0),
   waiting INTEGER NOT NULL CHECK (waiting >= 0),
   went_on INTEGER NOT NULL CHECK (went_on >= 0),
+  would_go_on INTEGER NOT NULL CHECK (would_go_on IN (0, 1)),
   first_gap TEXT CHECK (first_gap IS NULL OR length(trim(first_gap)) BETWEEN 1 AND 40),
   unchecked_reason TEXT CHECK (unchecked_reason IS NULL OR length(trim(unchecked_reason)) BETWEEN 1 AND 64),
   recorded_at TEXT NOT NULL,

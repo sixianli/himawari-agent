@@ -37,11 +37,12 @@ function settingsUnderTest(kind: JudgmentKind): JudgmentSettings {
   const production = configTargets.judgments[kind];
   const tried = JSON.parse(process.env["EVAL_JUDGMENT"] || "{}") as Partial<JudgmentSettings>;
   const model = process.env["EVAL_MODEL"];
-  const { modelRef, reasonFirst, minConfidence, timeoutMs } = {
+  const settings: Partial<JudgmentSettings> = {
     ...production,
     ...tried,
     ...(model ? { modelRef: `magpie:claude-2/${model}` } : {}),
   };
+  const { modelRef, reasonFirst, minConfidence, timeoutMs } = settings;
   if (
     modelRef === undefined ||
     reasonFirst === undefined ||

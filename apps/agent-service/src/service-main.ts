@@ -4185,7 +4185,7 @@ export async function startTenantRuntime(
           : undefined;
       const endings = productionRunEndings({
         configuration,
-        secretSource: hostModelSources(configuration).provider,
+        judge,
         threads: repository.threadRepository(),
         runs: repository.threadRepository(),
         payloads,

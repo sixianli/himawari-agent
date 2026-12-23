@@ -40,6 +40,7 @@ import {
   isWebProviderId,
   JUDGMENT_CONFIDENCE_MAXIMUM,
   JUDGMENT_KINDS,
+  JUDGMENTS_USED_TOGETHER,
   type JudgmentSettings,
   type JudgmentsConfiguration,
   LOCAL_ONNX_EMBEDDING_PROVIDER,
@@ -1516,6 +1517,13 @@ function parsePerception(value: unknown): PerceptionConfiguration {
   return Object.freeze(parsed);
 }
 
+function parseRunEndings(value: unknown): NonNullable<RunPolicyConfiguration["runEndings"]> {
+  const field = "configuration.runPolicy.runEndings";
+  const input = record(value, field);
+  rejectUnknown(input, ["goOn"], field);
+  return Object.freeze({ goOn: boolean(input["goOn"], `${field}.goOn`) });
+}
+
 function parseRealEval(value: unknown): NonNullable<RunPolicyConfiguration["realEval"]> {
   const field = "configuration.runPolicy.realEval";
   const input = record(value, field);
@@ -1565,8 +1573,9 @@ function parseJudgments(value: unknown): JudgmentsConfiguration {
       parseJudgmentSettings(input[kind], `${field}.${kind}`),
     ]),
   );
-  if ((judgments.ownerIntent === undefined) !== (judgments.outsideEffect === undefined))
-    throw invalid(field, "must configure ownerIntent and outsideEffect together");
+  for (const [one, other] of JUDGMENTS_USED_TOGETHER)
+    if ((judgments[one] === undefined) !== (judgments[other] === undefined))
+      throw invalid(field, `must configure ${one} and ${other} together`);
   return Object.freeze(judgments);
 }
 
@@ -1628,6 +1637,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "machineSampleRetentionDays",
       "dailySpendBudgetMicros",
       "memoryLimit",
+      "runEndings",
       "fileRead",
       "coding",
       "publicSearch",
@@ -1665,6 +1675,9 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       ? {}
       : { toolRefusals: parseToolRefusals(input["toolRefusals"]) }),
     ...(input["judgments"] === undefined ? {} : { judgments: parseJudgments(input["judgments"]) }),
+    ...(input["runEndings"] === undefined
+      ? {}
+      : { runEndings: parseRunEndings(input["runEndings"]) }),
     ...(input["publicSearch"] === undefined
       ? {}
       : { publicSearch: parsePublicSearchRoute(input["publicSearch"]) }),

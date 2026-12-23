@@ -1,8 +1,8 @@
 import {
   isModelVisible,
-  RUN_ENDING_CHECK_DEFAULTS,
   type RunAccount,
   type RunEndingContext,
+  RunEndingJudgment,
   RunEndingReviewer,
   type RunEndingStorePort,
   type RunEndingTalk,
@@ -13,11 +13,9 @@ import {
   type RuntimeRequest,
   type ThreadRepositoryPort,
 } from "@himawari-agent/application";
-import { RunEndingDecision } from "@himawari-agent/platform-node";
 import type { InboxRunRegistry } from "./production-inbox-delivery.js";
 import { looksLikeCredential } from "./production-memory-classification.js";
 import {
-  configuredDecision,
   type OwnerWordsDependencies,
   ownerWordsDependencies,
   type ProductionOwnerIntentOptions,
@@ -189,7 +187,7 @@ function clipped(text: string): string {
 export function productionRunEndings(
   options: Pick<
     ProductionOwnerIntentOptions,
-    "configuration" | "secretSource" | "threads" | "payloads" | "protector" | "fetch" | "baseUrl"
+    "configuration" | "judge" | "threads" | "payloads" | "protector"
   > &
     Omit<RunEndingContextOptions, "words" | "threads"> & {
       readonly runs: RunEndingContextOptions["threads"];
@@ -198,17 +196,22 @@ export function productionRunEndings(
       readonly onFailure: (error: unknown) => void;
     },
 ): RunEndingReviewer | undefined {
-  const settings = options.configuration.runPolicy?.runEndingCheck ?? RUN_ENDING_CHECK_DEFAULTS;
-  const judge = configuredDecision(options);
-  if (!settings.enabled || !judge) return undefined;
+  const { judge } = options;
+  const ending = judge?.settings("runEnding");
+  const proof = judge?.settings("runProof");
+  if (!judge || !ending || !proof) return undefined;
   const context = new ProductionRunEndingContext({
     ...options,
     threads: options.runs,
     words: ownerWordsDependencies(options),
   });
   return new RunEndingReviewer({
-    settings,
-    check: new RunEndingDecision(judge.decision),
+    settings: {
+      endingMinConfidence: ending.minConfidence,
+      proofMinConfidence: proof.minConfidence,
+      goOn: options.configuration.runPolicy?.runEndings?.goOn === true,
+    },
+    check: new RunEndingJudgment(judge),
     context: ({ runId }) => context.read(runId),
     store: options.store,
     now: options.now,

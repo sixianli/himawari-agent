@@ -1360,6 +1360,8 @@ class DerivedExpectationsTest(RenderedPacket):
     def test_a_judgments_target_replaces_the_retired_owner_intent_check(self):
         judgments = {'ownerIntent': self.JUDGMENT_SETTINGS, 'outsideEffect': {**self.JUDGMENT_SETTINGS, 'reasonFirst': False}}
         self.assertEqual(json.loads(packet_maker.run_policy_target(None, judgments=judgments)), {'judgments': judgments})
+        endings = {'runEnding': self.JUDGMENT_SETTINGS, 'runProof': self.JUDGMENT_SETTINGS}
+        self.assertEqual(json.loads(packet_maker.run_policy_target(None, judgments=endings)), {'judgments': endings})
         self.assertNotIn('judgments', json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET)))
         packet = self.render(TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(None, judgments=judgments))
         original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
@@ -1373,7 +1375,7 @@ class DerivedExpectationsTest(RenderedPacket):
     def test_a_judgments_target_outside_the_supported_shape_is_refused(self):
         valid = self.JUDGMENT_SETTINGS
         for candidate in (
-            {}, [], {'ownerIntent': valid}, {'outsideEffect': valid}, {'other': valid}, {'importDuplicate': None},
+            {}, [], {'ownerIntent': valid}, {'outsideEffect': valid}, {'runEnding': valid}, {'runProof': valid}, {'other': valid}, {'importDuplicate': None},
             *({'importDuplicate': {**valid, **change}} for change in ({'modelRef': ''}, {'reasonFirst': 1}, {'minConfidence': 1001}, {'minConfidence': True}, {'timeoutMs': 499}, {'secretRef': 'x'})),
             {'importDuplicate': {key: value for key, value in valid.items() if key != 'timeoutMs'}},
         ):
@@ -1391,9 +1393,23 @@ class DerivedExpectationsTest(RenderedPacket):
                 source.write_text(declared)
                 with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_JUDGMENTS_TARGET_INVALID'):
                     packet_maker.judgments_target(target)
+                source.write_text(declared.replace('["runEnding", "runProof"],', '["runEnding", "runProof"],\n    ["newKind", "importDuplicate"],').replace('  "importDuplicate",\n', '  "importDuplicate",\n  "newKind",\n'))
+                with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_JUDGMENTS_TARGET_INVALID'):
+                    packet_maker.judgments_target(target)
+                source.write_text(re.sub(r'export const JUDGMENTS_USED_TOGETHER', 'export const OTHER_PAIRS', declared))
+                with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_JUDGMENT_PAIRS_UNREADABLE'):
+                    packet_maker.judgments_target({'importDuplicate': self.JUDGMENT_SETTINGS})
                 source.write_text('export const OTHER = [];')
                 with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_JUDGMENT_KINDS_UNREADABLE'):
                     packet_maker.judgments_target(target)
+
+    def test_a_run_endings_target_adds_only_whether_to_go_on(self):
+        for go_on in (True, False):
+            self.assertEqual(json.loads(packet_maker.run_policy_target(None, run_endings={'goOn': go_on})), {'runEndings': {'goOn': go_on}})
+        self.assertNotIn('runEndings', json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET)))
+        for candidate in ({}, True, {'goOn': 1}, {'goOn': 'yes'}, {'goOn': True, 'times': 2}):
+            with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_RUN_ENDINGS_TARGET_INVALID'):
+                packet_maker.run_policy_target(None, run_endings=candidate)
 
     def test_a_speech_target_outside_the_supported_shape_is_refused(self):
         self.assertEqual(packet_maker.speech_target(None), 'null')
@@ -2498,7 +2514,7 @@ class MaintenanceProductionTargetsTest(RenderedPacket):
         targets = INSTANCE['configTargets']
         self.assertTrue(targets.get('speech') and targets.get('computers') and targets.get('appConnections') and targets.get('applePush'))
         packet = self.render(TARGET_SPEECH_JSON=packet_maker.speech_target(targets.get('speech')),
-                             TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), mailbox=targets.get('mailbox'), judgments=targets.get('judgments')),
+                             TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), mailbox=targets.get('mailbox'), judgments=targets.get('judgments'), run_endings=targets.get('runEndings')),
                              TARGET_SECRET_REFERENCES_JSON=packet_maker.secret_references_target(targets.get('appConnections'), targets.get('applePush')))
         self.assertEqual({secret['purpose'] for secret in json.loads(packet_maker.secret_references_target(targets.get('appConnections'), targets.get('applePush')))}, {'app-connection-client', 'apple-push'})
         self.assert_maintenance_fixtures_pass(packet)
