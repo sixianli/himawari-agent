@@ -966,11 +966,13 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
         context: { threadId: "thread-browser-qualification", modelRef },
       } as never,
       {
+        sendOut: async () => ({ approved: false }),
         authorizeSites: async (sites) => {
           authorized.push([...sites]);
         },
         handOver: async () => "taken",
         markExternalContent: async () => {},
+        markPlace: async () => {},
         saveDownload: async (): Promise<never> => {
           throw new Error("UNEXPECTED_DOWNLOAD");
         },
@@ -1019,6 +1021,9 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       actionTimeoutMs: 5_000,
       timeZone: fixedTimeZone("Asia/Tokyo"),
       settleMs: 500,
+      slowAfterMs: 8_000,
+      reopenAfterMs: 20_000,
+      giveUpAfterMs: 30_000,
       maxDownloadBytes: 1024 * 1024,
       handOverWaitMs: 60_000,
       acceptsImages: (modelRef) => modelRef === "sees-images",

@@ -504,6 +504,7 @@ export interface RuntimeCustomToolDescriptor {
   readonly executionMode?: "parallel";
   readonly handleBound?: true;
   readonly contextRetention?: "keep";
+  readonly showsWebPages?: true;
   readonly usedEveryRun?: true;
 }
 
@@ -576,6 +577,11 @@ export interface RuntimeSteerNote {
   readonly images?: readonly RuntimeProjectionImage[];
 }
 
+export interface RuntimeWebHistory {
+  shown(address: string): boolean;
+  sent(): readonly { readonly tool: string; readonly arguments: JsonObject }[];
+}
+
 export interface RuntimeToolPort {
   subscribeSteer?(runId: RunId, listener: (note: RuntimeSteerNote) => boolean): () => void;
   subscribeBackground?(
@@ -594,6 +600,6 @@ export interface RuntimeToolPort {
   preflight(invocation: RuntimeToolInvocation): Promise<RuntimeToolPreflightDecision>;
   execute(
     invocation: RuntimeToolInvocation,
-    options?: { readonly signal?: AbortSignal },
+    options?: { readonly signal?: AbortSignal; readonly webHistory?: RuntimeWebHistory },
   ): Promise<RuntimeToolExecutionResult>;
 }

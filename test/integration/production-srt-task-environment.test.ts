@@ -39,6 +39,7 @@ import Database from "better-sqlite3";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.ts";
 import { createProductionWorkerParentBindingRegistry } from "../../apps/agent-service/src/production-worker-parent-binding-registry.ts";
+import { outboundContentGate } from "../../apps/agent-service/test/outbound-content.fixture.ts";
 import { ProductionPayloadBrokerClient } from "../../apps/execution-worker/src/production-payload-broker-client.ts";
 import {
   SrtTaskEnvironmentBackend,
@@ -1687,6 +1688,7 @@ describe("[R2-P2] resident workspace admission queues behind unresolved occupanc
     const tool = () =>
       new ProductionRuntimeTools({
         timeZone: fixedTimeZone("UTC"),
+        outboundContent: outboundContentGate(),
         ownerId: OWNER_ID,
         agentId: AGENT_ID,
         capabilities: f.repository.capabilityStore(OWNER_ID, AGENT_ID),

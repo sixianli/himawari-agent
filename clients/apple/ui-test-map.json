@@ -160,6 +160,14 @@
       ]
     },
     {
+      "feature": "聊天里正在办事的一行：在你 Mac 上做时只留一句话",
+      "scenes": ["next-22-chat-on-your-mac", "next-22-chat-ordinary-step"],
+      "checks": "标准字号和最大字号都看：在你 Mac 上做的一步写“在做什么 · 在你 Mac 上 · 多久了”，没有画面卡片，画面不自己铺满；普通的一步不写 Mac；最大字号下写文件卡片的小字换行，不截断",
+      "tests": [
+        "HimawariUITests/StepOnYourMacTests/testAStepOnYourMacSaysSoOnItsOwnLineWithNoPageAndAnOrdinaryStepDoesNot"
+      ]
+    },
+    {
       "feature": "消息菜单：回复、复制、选择文字",
       "scenes": ["next-5-chat-select-text", "next-5-chat-copied", "next-5-chat-replying"],
       "checks": "长按回答出菜单：回复会在输入框里显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选（不另开一页），从长按时手指下的那个词开始选，不整段全选，拷贝出来的是那个词；点别处结束选择",
@@ -772,6 +780,20 @@
         "HimawariUITests/ChatMessageMenuTests/testOpeningTheLongPressMenuNeverRebuildsTheChatBehindIt",
         "HimawariUITests/ChatMessageMenuTests/testAFingerThatMovesAwayLetsTheMessageGoWhileItIsStillDown",
         "HimawariUITests/ChatMessageMenuTests/testADragThatStartsAsLateAsALongPressScrollsFromTheBlankSideWithoutOpeningAMenu"
+      ]
+    },
+    {
+      "feature": "看它的浏览器：正在打开、一直没回应、网站不让进，各写各的，不留一块空白",
+      "scenes": [
+        "next-21-browser-opening",
+        "next-21-browser-unanswered",
+        "next-21-browser-refused",
+        "motion-browser-opening"
+      ],
+      "checks": "正在打开时写网站名和已等的秒数、秒数会走、没有“再试一次”；一直没回应时写等了多久、点“再试一次”后重新打开、网页回来后按钮消失；不让进时画面还在、写明是哪个网站",
+      "tests": [
+        "HimawariUITests/BrowserSightTests/testASiteThatNeverAnsweredSaysSoAndTryingAgainBringsThePage",
+        "HimawariUITests/BrowserSightTests/testAnOpeningPageCountsTheWaitAndARefusedOneKeepsItsPictureWithTheReason"
       ]
     }
   ]

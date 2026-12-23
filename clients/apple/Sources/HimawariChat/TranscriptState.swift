@@ -14,6 +14,7 @@ final class TranscriptState {
     var bottomInset: CGFloat = 0
     var pillsHeight: CGFloat = DesignTokens.Avatar.backgroundPillHeight
     var farFromLatest = false
+    var pictureOpen = false
     var flashing: String?
     var selecting: String?
     private(set) var width: CGFloat = 0

@@ -30,6 +30,8 @@ export * from "./http-gateway-server.js";
 export * from "./legacy-shared-places.js";
 export * from "./local-onnx-embedding.js";
 export * from "./memory-import-duplicate-decision.js";
+export type { DecisionGatewayOptions } from "./decision-gateway.js";
+export * from "./outbound-content-decision.js";
 export * from "./owner-intent-decision.js";
 export * from "./paired-device-service.js";
 export * from "./payload-protector.js";
