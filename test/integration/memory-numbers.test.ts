@@ -10,6 +10,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   MemoryOpenInputError,
@@ -105,8 +106,7 @@ function numbers(database: Database) {
 async function migratedState(prefix: string) {
   const stateRoot = await mkdtemp(path.join(tmpdir(), prefix));
   directories.push(stateRoot);
-  const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
   seedScope(database);
   return { stateRoot, database };
 }

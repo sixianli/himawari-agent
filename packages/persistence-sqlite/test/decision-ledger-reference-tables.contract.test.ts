@@ -1,25 +1,19 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { DECISION_KINDS, DECISION_OUTCOMES } from "@himawari-agent/application/decision-ledger";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   applyMigrations,
   createVerifiedMigrationSnapshot,
   loadBundledMigrations,
-  openQualifiedDatabase,
+  type openQualifiedDatabase,
 } from "../src/index.ts";
+import { type DatabaseWorkspace, databaseBuiltOnce } from "./support/database-built-once.ts";
 
-const directories: string[] = [];
 const T0 = "2026-11-01T00:00:00.000Z";
 const OWNER = "owner-reference-tables";
 const AGENT = "agent-reference-tables";
 const MIGRATION = "decision_ledger_reference_tables";
-
-afterEach(async () => {
-  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
-});
 
 const TABLES = [
   "decision_ledger",
@@ -134,10 +128,7 @@ function seed(database: Database) {
     .run(OWNER, AGENT, T0, T0);
 }
 
-async function openMigrated(options: { readonly allMigrations?: boolean } = {}) {
-  const directory = await mkdtemp(path.join(tmpdir(), "himawari-reference-tables-"));
-  directories.push(directory);
-  const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+const openMigrated = databaseBuiltOnce("reference-tables", async ({ database, directory }) => {
   const migrations = await loadBundledMigrations();
   const sequence = migrations.findIndex(({ name }) => name === MIGRATION);
   expect(sequence).toBeGreaterThan(0);
@@ -148,14 +139,16 @@ async function openMigrated(options: { readonly allMigrations?: boolean } = {}) 
     database,
     path.join(directory, "snapshot.sqlite"),
   );
-  applyMigrations(
+  applyMigrations(database, migrations.slice(0, sequence + 1), { snapshot });
+  return before;
+});
+
+async function applyLaterMigrations({ database, directory }: DatabaseWorkspace) {
+  const snapshot = await createVerifiedMigrationSnapshot(
     database,
-    options.allMigrations ? migrations : migrations.slice(0, sequence + 1),
-    {
-      snapshot,
-    },
+    path.join(directory, "later-snapshot.sqlite"),
   );
-  return { database, before };
+  applyMigrations(database, await loadBundledMigrations(), { snapshot });
 }
 
 function insertDecision(database: Database, id: string, kind: string, outcome: string | null) {
@@ -179,7 +172,7 @@ function insertDecision(database: Database, id: string, kind: string, outcome: s
 
 describe("decision ledger reference tables migration", () => {
   it("keeps every decision record and the tables that point at it when the ledger is rebuilt", async () => {
-    const { database, before } = await openMigrated();
+    const { database, built: before } = await openMigrated();
     expect(dump(database)).toEqual(before);
     expect(database.pragma("foreign_key_check")).toEqual([]);
     expect(() => database.prepare("UPDATE decision_signals SET delay_ms = 9").run()).toThrow(
@@ -189,7 +182,9 @@ describe("decision ledger reference tables migration", () => {
   });
 
   it("holds exactly the kinds and outcomes the code knows", async () => {
-    const { database } = await openMigrated({ allMigrations: true });
+    const workspace = await openMigrated();
+    const { database } = workspace;
+    await applyLaterMigrations(workspace);
     expect(
       database.prepare("SELECT kind FROM decision_ledger_kinds ORDER BY kind").pluck().all(),
     ).toEqual([...DECISION_KINDS].sort());
@@ -206,20 +201,11 @@ describe("decision ledger reference tables migration", () => {
   });
 
   it("keeps memory_review and rule_review rows when later migrations add kinds", async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), "himawari-reference-tables-"));
-    directories.push(directory);
-    const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
-    const migrations = await loadBundledMigrations();
-    const sequence = migrations.findIndex(({ name }) => name === MIGRATION);
-    applyMigrations(database, migrations.slice(0, sequence + 1));
-    seed(database);
+    const workspace = await openMigrated();
+    const { database } = workspace;
     insertDecision(database, "d-memory-review", "memory_review", "flagged");
     insertDecision(database, "d-rule-review", "rule_review", "cleared");
-    const snapshot = await createVerifiedMigrationSnapshot(
-      database,
-      path.join(directory, "snapshot.sqlite"),
-    );
-    applyMigrations(database, migrations, { snapshot });
+    await applyLaterMigrations(workspace);
     expect(
       database
         .prepare(
