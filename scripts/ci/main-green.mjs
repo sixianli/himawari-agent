@@ -1,7 +1,10 @@
 import { execFile } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
+export const READ_ATTEMPTS = 4;
+const FIRST_WAIT_MS = 1000;
 
 export function jobMatches(name, prefix) {
   return name === prefix || name.startsWith(`${prefix} `);
@@ -89,11 +92,24 @@ export async function gh(args) {
   return stdout;
 }
 
+const refused = (error) => /\(HTTP 4\d\d\)/u.test(String(error.message));
+
+export async function readAgain(operation, { wait = sleep } = {}) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (refused(error) || attempt >= READ_ATTEMPTS) throw error;
+      await wait(FIRST_WAIT_MS * 2 ** (attempt - 1));
+    }
+  }
+}
+
 export async function getJson(endpoint) {
-  return JSON.parse(await gh(["api", "-X", "GET", endpoint]));
+  return JSON.parse(await readAgain(() => gh(["api", "-X", "GET", endpoint])));
 }
 
 export async function getPages(endpoint, pick) {
-  const out = await gh(["api", "-X", "GET", "--paginate", "--slurp", endpoint]);
+  const out = await readAgain(() => gh(["api", "-X", "GET", "--paginate", "--slurp", endpoint]));
   return JSON.parse(out).flatMap(pick);
 }

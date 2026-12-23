@@ -8,12 +8,15 @@ import {
   BUDGETS_FILE,
   checkedTargets,
   collect,
+  crowding,
   DEPLOY_JOB,
   dueForEvaluation,
   emptyTargets,
   evaluate,
   INSTALLABLE_JOB,
   iphoneResults,
+  loadSlice,
+  macWaits,
   packageResults,
   report,
   seriesOf,
@@ -22,7 +25,7 @@ import {
   trimmed,
   UPLOAD_JOB,
 } from "../../scripts/ci/ci-targets.mjs";
-import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
+import { armRunnerLabel, macRunnerLabel, repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import { gitIn } from "../../scripts/ci/main-iphone.mjs";
 import { createStateStore } from "../../scripts/ci/main-iphone-state.mjs";
 import { DEPLOY_STEP } from "../../scripts/delivery-mode/deploy-brake.mjs";
@@ -90,6 +93,12 @@ function github({ runs, pulls }) {
   const asked = [];
   return {
     asked,
+    allRuns: async (from, to) => {
+      asked.push(`all ${new Date(from).toISOString()} ${new Date(to).toISOString()}`);
+      return Object.values(runs)
+        .flat()
+        .map((run) => ({ updated_at: ago(0), ...run }));
+    },
     runs: async (workflow, query) => {
       asked.push(`${workflow}${query}`);
       return (runs[workflow] ?? []).map((run) => ({ status: "completed", run_attempt: 1, ...run }));
@@ -178,7 +187,13 @@ describe("每天收数据", () => {
         },
       ],
     });
-    const options = { now, api, git: gitIn(directory), isInput: () => true };
+    const options = {
+      now,
+      api,
+      git: gitIn(directory),
+      isInput: () => true,
+      ordinaryJobsAtMost: 15,
+    };
     const state = await collect({ state: emptyTargets(now), ...options });
     expect(state.pulls.map(({ number, iphone }) => [number, iphone])).toEqual([
       [
@@ -203,7 +218,90 @@ describe("每天收数据", () => {
     const again = await collect({ state, ...options });
     expect(again.pulls).toEqual(state.pulls);
     expect(again.iphone).toEqual(state.iphone);
-    expect(api.asked.filter((what) => what.startsWith("jobs"))).toEqual([]);
+    expect(again.load).toEqual(state.load);
+    expect(api.asked.filter((what) => /^(?:jobs|all)/u.test(what))).toEqual([]);
+  });
+
+  it("等 Mac 从第一次排队算到真的拿到机器，中间没分到又放回去的也算在里面；拿到以后再重跑重新算", () => {
+    const mac = (attempt, created, started, more = {}) =>
+      job("apple/iphone", "success", started, started, {
+        run_attempt: attempt,
+        created_at: created,
+        ...more,
+      });
+    const lost = { conclusion: "cancelled", runner_id: 0 };
+    const waits = (jobs) => macWaits({}, jobs).map(({ at, minutes }) => [at, minutes]);
+    expect(
+      waits([
+        mac(1, ago(100), ago(80), lost),
+        mac(2, ago(79), ago(50), lost),
+        mac(3, ago(49), ago(40)),
+        mac(4, ago(20), ago(15), { conclusion: "failure" }),
+      ]),
+    ).toEqual([
+      [ago(40), 60],
+      [ago(15), 5],
+    ]);
+    expect(waits([mac(1, ago(100), ago(80), lost)])).toEqual([]);
+    expect(waits([mac(1, ago(9), ago(9), { conclusion: "skipped", runner_id: 0 })])).toEqual([]);
+  });
+
+  it("只数有作业在等 Mac 的那些分钟，其中普通作业多过上限的占多少", () => {
+    const on = (label, created, started, completed, more = {}) =>
+      job("x", "success", started, completed, { created_at: created, labels: [label], ...more });
+    const linux = (count, started, completed) =>
+      Array.from({ length: count }, (_, index) =>
+        on(armRunnerLabel, ago(200), started, completed, { runner_id: 100 + index }),
+      );
+    const jobs = [
+      on(macRunnerLabel, ago(60), ago(30), ago(10)),
+      ...linux(2, ago(90), ago(50)),
+      ...linux(1, ago(70), ago(40)),
+    ];
+    const window = [now - 100 * 60_000, now];
+    expect(crowding(jobs, ...window, 2)).toEqual({ waiting: 30, crowded: 10 });
+    expect(crowding(jobs, ...window, 3)).toEqual({ waiting: 30, crowded: 0 });
+    expect(crowding(linux(9, ago(90), ago(5)), ...window, 2)).toEqual({ waiting: 0, crowded: 0 });
+    const never = on(macRunnerLabel, ago(60), null, null, { status: "queued", runner_id: 0 });
+    expect(crowding([never], ...window, 2)).toEqual({ waiting: 60, crowded: 0 });
+  });
+
+  it("普通作业占了多少，每天只看前一天的 4 小时，六天轮完一整天：读全天要三千次接口，会和合并队列抢同一个 App 的额度", async () => {
+    const slices = Array.from({ length: 6 }, (_, day) => loadSlice(now + day * DAY * 60_000));
+    const hours = slices.map(([from]) => new Date(from).getUTCHours()).sort((a, b) => a - b);
+    expect(hours).toEqual([0, 4, 8, 12, 16, 20]);
+    for (const [day, [from, to]] of slices.entries()) {
+      expect(to - from).toBe(4 * 3_600_000);
+      expect(to).toBeLessThanOrEqual(now + day * DAY * 60_000);
+    }
+
+    const { directory } = repository();
+    const [from, to] = loadSlice(now);
+    const at = (minutes) => new Date(from + minutes * 60_000).toISOString();
+    const run = (id, updated) => ({
+      id,
+      updated_at: updated,
+      jobs: [
+        job("apple/iphone", "success", at(45), at(60), {
+          run_id: id,
+          created_at: at(15),
+          labels: [macRunnerLabel],
+        }),
+      ],
+    });
+    const api = github({ runs: { "x.yml": [run(7, at(60)), run(8, at(-1))] }, pulls: [] });
+    const next = await collect({
+      state: emptyTargets(now),
+      now,
+      api,
+      git: gitIn(directory),
+      isInput: () => true,
+      ordinaryJobsAtMost: 15,
+    });
+    expect(next.load).toEqual([{ at: new Date(to).toISOString(), waiting: 30, crowded: 0 }]);
+    expect(api.asked).toContain(`all ${at(-24 * 60)} ${new Date(to).toISOString()}`);
+    expect(api.asked).toContain("jobs 7");
+    expect(api.asked).not.toContain("jobs 8");
   });
 
   it("没分到 Mac 就被取消的、重跑时照抄过来的结果都不算一次", () => {
@@ -277,6 +375,9 @@ describe("每周重算", () => {
       "35 分钟以内",
       "15 分钟以内，10 次成功 9 次以上",
       "20 次里最多 1 次",
+      "中位 10 分钟以内，九成 35 分钟以内",
+      `普通作业超过 ${weekly.ordinaryJobsAtMost} 台的时间`,
+      "10% 以内",
     ])
       expect(adr).toContain(words);
     expect(weekly.targets.map(({ id, atMost }) => [id, atMost])).toEqual([
@@ -287,6 +388,9 @@ describe("每周重算", () => {
       ["package-median", 15],
       ["package-failed", 0.1],
       ["iphone-unrelated-red", 0.05],
+      ["mac-wait-median", 10],
+      ["mac-wait-p90", 35],
+      ["ordinary-jobs-crowd-macs", 0.1],
     ]);
   });
 
@@ -317,6 +421,24 @@ describe("每周重算", () => {
     const verdict = (unrelated) =>
       verdictOf(stateWith([pullTaking(10, 1, runs(unrelated))]), "iphone-unrelated-red").verdict;
     expect([verdict(1), verdict(2)]).toEqual(["met", "over"]);
+  });
+
+  it("普通作业占满的比例按分钟合起来算，不是每天的比例取平均", () => {
+    const days = (...pairs) => ({
+      ...stateWith([]),
+      load: pairs.map(([waiting, crowded], index) => ({ at: ago(index * DAY), waiting, crowded })),
+    });
+    const id = "ordinary-jobs-crowd-macs";
+    expect(verdictOf(days([900, 45], [10, 10], [40, 0], [40, 0], [10, 0]), id)).toMatchObject({
+      value: 0.055,
+      verdict: "met",
+    });
+    expect(verdictOf(days([100, 11], [0, 0], [0, 0], [0, 0], [0, 0]), id).verdict).toBe("over");
+    expect(verdictOf(days([100, 11]), id).verdict).toBe("not-enough");
+    expect(verdictOf(days([0, 0], [0, 0], [0, 0], [0, 0], [0, 0]), id)).toMatchObject({
+      value: 0,
+      verdict: "met",
+    });
   });
 
   it("超标就登记一个事故，写明哪几项；事故没关之前不重复登记，新超标的那一项另记", async () => {

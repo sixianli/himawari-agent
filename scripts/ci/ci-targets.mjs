@@ -2,7 +2,15 @@ import { appendFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { DEPLOY_STEP } from "../delivery-mode/deploy-brake.mjs";
-import { markCopiedJobs, percentile, pool, realJobs } from "./actions-stats.mjs";
+import {
+  hadRunner,
+  listRuns,
+  machineOf,
+  markCopiedJobs,
+  percentile,
+  pool,
+  realJobs,
+} from "./actions-stats.mjs";
 import { appleInputFilter, PULL_REQUEST_CHECK, touchesAppleClient } from "./apple-scope.mjs";
 import { getJson, getPages } from "./main-green.mjs";
 import { gitIn, isDocumentation } from "./main-iphone.mjs";
@@ -23,7 +31,19 @@ const RUNS_REMEMBERED_FOR = 4 * DAY;
 const EVALUATE_EVERY = 7 * DAY - 6 * HOUR;
 const WEEKS_KEPT = 60;
 const REQUESTS_AT_ONCE = 8;
-const LISTS = ["pulls", "deploys", "iphone", "packages", "seen", "weeks", "incidents"];
+const LOAD_SLICE = 4 * HOUR;
+const LONGEST_RUN = DAY;
+const LISTS = [
+  "pulls",
+  "deploys",
+  "iphone",
+  "macWaits",
+  "load",
+  "packages",
+  "seen",
+  "weeks",
+  "incidents",
+];
 
 const time = (value) => Date.parse(value);
 const iso = (value) => new Date(value).toISOString();
@@ -97,6 +117,51 @@ export function iphoneResults(run, jobs) {
   }));
 }
 
+const eachOnce = (jobs) =>
+  markCopiedJobs(jobs)
+    .filter((job) => !job.copied && job.conclusion !== "skipped")
+    .sort((a, b) => a.run_attempt - b.run_attempt);
+
+export function macWaits(_run, jobs) {
+  const waits = [];
+  let since = null;
+  for (const job of eachOnce(jobs).filter(({ name }) => name === PULL_REQUEST_CHECK)) {
+    since ??= job.created_at;
+    if (!hadRunner(job)) continue;
+    waits.push({ job: job.id, at: job.started_at, minutes: minutesBetween(since, job.started_at) });
+    since = null;
+  }
+  return waits;
+}
+
+export function loadSlice(now) {
+  const day = Math.floor(now / DAY);
+  const from = (day - 1) * DAY + (day % (DAY / LOAD_SLICE)) * LOAD_SLICE;
+  return [from, from + LOAD_SLICE];
+}
+
+export function crowding(jobs, from, to, ordinaryJobsAtMost) {
+  const spans = eachOnce(jobs).map((job) => {
+    const ended = job.completed_at ? time(job.completed_at) : Number.POSITIVE_INFINITY;
+    const started = hadRunner(job) ? time(job.started_at) : null;
+    return { mac: machineOf(job) === "mac", created: time(job.created_at), started, ended };
+  });
+  const waits = spans
+    .filter(({ mac }) => mac)
+    .map(({ created, started, ended }) => [created, started ?? ended]);
+  const ordinary = spans
+    .filter(({ mac, started }) => !mac && started !== null)
+    .map(({ started, ended }) => [started, ended]);
+  const during = (list, at) => list.filter(([start, end]) => start <= at && at < end).length;
+  const result = { waiting: 0, crowded: 0 };
+  for (let at = from; at < to; at += MINUTE) {
+    if (during(waits, at) === 0) continue;
+    result.waiting += 1;
+    if (during(ordinary, at) > ordinaryJobsAtMost) result.crowded += 1;
+  }
+  return result;
+}
+
 export function deployResults(run, jobs) {
   return finished(jobs, DEPLOY_JOB)
     .filter((job) =>
@@ -126,28 +191,43 @@ export function packageResults(_run, jobs) {
 }
 
 const SOURCES = [
-  { workflow: "apple.yml", query: "&event=pull_request", list: "iphone", read: iphoneResults },
-  { workflow: "deploy-production.yml", query: "", list: "deploys", read: deployResults },
-  { workflow: "testflight.yml", query: "", list: "packages", read: packageResults },
+  {
+    workflow: "apple.yml",
+    query: "&event=pull_request",
+    reads: { iphone: iphoneResults, macWaits },
+  },
+  { workflow: "deploy-production.yml", query: "", reads: { deploys: deployResults } },
+  { workflow: "testflight.yml", query: "", reads: { packages: packageResults } },
 ];
 
 const runKey = (run) => `${run.id}.${run.run_attempt}`;
 
-export async function collect({ state, now, api, git, isInput }) {
+async function loadOfTheDay({ state, now, api, ordinaryJobsAtMost }) {
+  const [from, to] = loadSlice(now);
+  if (state.load.some((entry) => entry.at === iso(to))) return [];
+  const runs = (await api.allRuns(from - LONGEST_RUN, to)).filter(
+    (run) => time(run.updated_at) >= from,
+  );
+  const jobs = await pool(runs, REQUESTS_AT_ONCE, (run) => api.jobs(run.id));
+  return [{ at: iso(to), ...crowding(jobs.flat(), from, to, ordinaryJobsAtMost) }];
+}
+
+export async function collect({ state, now, api, git, isInput, ordinaryJobsAtMost }) {
   const since = Math.max(
     now - RUNS_REMEMBERED_FOR + HOUR,
     state.collectedUntil ? time(state.collectedUntil) - OVERLAP : now - FIRST_LOOK_BACK,
   );
   const next = structuredClone(state);
   const seen = new Set(next.seen.map((entry) => entry.run));
-  for (const { workflow, query, list, read } of SOURCES) {
-    const known = new Set(next[list].map((entry) => entry.job));
+  for (const { workflow, query, reads } of SOURCES) {
     const listed = await api.runs(workflow, `${query}&created=>=${iso(since).slice(0, 19)}Z`);
     const unread = listed.filter((run) => run.status === "completed" && !seen.has(runKey(run)));
-    const found = await pool(unread, REQUESTS_AT_ONCE, async (run) =>
-      read(run, await api.jobs(run.id)),
-    );
-    next[list].push(...found.flat().filter((entry) => !known.has(entry.job)));
+    const jobs = await pool(unread, REQUESTS_AT_ONCE, (run) => api.jobs(run.id));
+    for (const [list, read] of Object.entries(reads)) {
+      const known = new Set(next[list].map((entry) => entry.job));
+      const found = unread.flatMap((run, index) => read(run, jobs[index]));
+      next[list].push(...found.filter((entry) => !known.has(entry.job)));
+    }
     next.seen.push(...unread.map((run) => ({ run: runKey(run), at: iso(now) })));
   }
   const recorded = new Set(next.pulls.map((entry) => entry.number));
@@ -179,6 +259,7 @@ export async function collect({ state, now, api, git, isInput }) {
       inOrder.find(
         (deploy) => time(deploy.at) > time(pull.mergedAt) && contains(deploy, pull.merge),
       )?.at ?? null;
+  next.load.push(...(await loadOfTheDay({ state, now, api, ordinaryJobsAtMost })));
   next.collectedUntil = iso(now);
   return next;
 }
@@ -190,6 +271,8 @@ export function trimmed(state, now, { reachBackDays }) {
     pulls: state.pulls.filter(young(reachBackDays)),
     packages: state.packages.filter(young(reachBackDays)),
     iphone: state.iphone.filter(young(reachBackDays)),
+    macWaits: state.macWaits.filter(young(reachBackDays)),
+    load: state.load.filter(young(reachBackDays)),
     deploys: state.deploys.filter(young(RUNS_REMEMBERED_FOR / DAY)),
     seen: state.seen.filter(young(RUNS_REMEMBERED_FOR / DAY + 1)),
     weeks: state.weeks.slice(-WEEKS_KEPT),
@@ -215,13 +298,22 @@ export function seriesOf(state) {
     iphoneUnrelatedRed: state.pulls.flatMap((pull) =>
       pull.iphone.map((entry) => ({ at: pull.mergedAt, value: Number(entry.unrelated) })),
     ),
+    macWait: state.macWaits.map((entry) => ({ at: entry.at, value: entry.minutes })),
+    ordinaryCrowded: state.load.map((entry) => ({
+      at: entry.at,
+      value: entry.crowded,
+      of: entry.waiting,
+    })),
   };
 }
 
+const total = (values) => values.reduce((sum, value) => sum + value, 0);
+const values = (sample) => sample.map((entry) => entry.value);
 const MEASURES = {
-  median: (values) => percentile(values, 0.5),
-  p90: (values) => percentile(values, 0.9),
-  share: (values) => values.reduce((sum, value) => sum + value, 0) / values.length,
+  median: (sample) => percentile(values(sample), 0.5),
+  p90: (sample) => percentile(values(sample), 0.9),
+  share: (sample) =>
+    total(values(sample)) / Math.max(1, total(sample.map((entry) => entry.of ?? 1))),
 };
 
 export function evaluate(state, now, { windowDays, reachBackDays, targets }) {
@@ -235,7 +327,7 @@ export function evaluate(state, now, { windowDays, reachBackDays, targets }) {
       thisWeek.length >= target.samples ? thisWeek : newestFirst.slice(0, target.samples);
     if (sample.length < target.samples)
       return { id: target.id, samples: sample.length, value: null, verdict: "not-enough" };
-    const value = MEASURES[target.measure](sample.map((entry) => entry.value));
+    const value = MEASURES[target.measure](sample);
     return {
       id: target.id,
       samples: sample.length,
@@ -299,6 +391,7 @@ export function liveApi(repo) {
         `actions/workflows/${workflow}/runs?per_page=100${query}`,
         (page) => page.workflow_runs,
       ),
+    allRuns: (from, to) => listRuns(repo, from, to),
     jobs: (run) => pages(`actions/runs/${run}/jobs?filter=all&per_page=100`, (page) => page.jobs),
     timeline: (number) => pages(`issues/${number}/timeline?per_page=100`, (page) => page),
     async mergedSince(since) {
@@ -335,6 +428,7 @@ async function main() {
       api: liveApi(repo),
       git: gitIn(root),
       isInput: appleInputFilter({ root }),
+      ordinaryJobsAtMost: weekly.ordinaryJobsAtMost,
     }),
     now,
     weekly,
