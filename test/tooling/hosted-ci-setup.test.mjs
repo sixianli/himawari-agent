@@ -673,8 +673,11 @@ describe("iPhone 工作流", () => {
       "\t Executed 7 tests, with 0 failures (0 unexpected) in 0.199 (0.248) seconds",
       ...targets.map(() => swiftRun(3)),
     ].join("\n");
-    const runScript = ({ built = targets, log, script: tried = script }) => {
+    const runScript = ({ built = targets, log, script: tried = script, crash }) => {
       const root = mkdtempSync(path.join(tmpdir(), "mac-unit-tests-"));
+      const reports = path.join(root, "home/Library/Logs/DiagnosticReports");
+      mkdirSync(reports, { recursive: true });
+      if (crash) writeFileSync(path.join(reports, "xctest.ips"), crash);
       const bin = path.join(root, "bin");
       mkdirSync(bin);
       writeFileSync(
@@ -699,12 +702,17 @@ esac
 cat <<'LOG'
 ${log ?? passing}
 LOG
+exit ${crash ? 65 : 0}
 `,
         { mode: 0o755 },
       );
       const result = spawnSync("bash", [tried, repositoryRoot, path.join(root, "derived")], {
         encoding: "utf8",
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+        env: {
+          ...process.env,
+          HOME: path.join(root, "home"),
+          PATH: `${bin}:${process.env.PATH}`,
+        },
       });
       rmSync(root, { recursive: true, force: true });
       return result;
@@ -750,6 +758,31 @@ LOG
       const result = runScript({ built });
       expect(result.status).toBe(1);
       expect(result.stderr).toContain(`UNIT_TESTS_NOT_BUILT: ${dropped}\n`);
+    });
+
+    it("单元测试进程自己崩了，日志点名崩在哪一行，不只列出没跑完的测试（运行 51183084697）", () => {
+      const [header, ...body] = readFileSync(
+        path.join(
+          repositoryRoot,
+          "test/tooling/fixtures/app-crashes/Himawari-2026-12-21-233924.ips",
+        ),
+        "utf8",
+      ).split("\n");
+      const report = JSON.parse(body.join("\n"));
+      const crash = [
+        JSON.stringify({ ...JSON.parse(header), app_name: "xctest", bundleID: undefined }),
+        JSON.stringify({
+          ...report,
+          captureTime: new Date(Date.now() + 60_000).toISOString(),
+          usedImages: report.usedImages.map(({ name }) => ({
+            name: name === "Himawari.debug.dylib" ? "HimawariChatTests" : name,
+          })),
+        }),
+      ].join("\n");
+      const result = runScript({ log: "** TEST EXECUTE FAILED **", crash });
+      expect(result.status).toBe(65);
+      expect(result.stdout).toContain("APP_CRASHED App 闪退：xctest");
+      expect(result.stdout).toMatch(/HimawariChatTests {2}AvatarDriver\.holdStill\(\)/u);
     });
 
     it("一条都没跑到不算通过", () => {
