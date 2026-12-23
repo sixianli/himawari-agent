@@ -643,6 +643,16 @@ async function stopChild(child: ChildProcessWithoutNullStreams): Promise<void> {
   children.delete(child);
 }
 
+async function productionBrowserSettings(): Promise<Record<string, unknown>> {
+  const instance = JSON.parse(
+    await readFile(
+      path.join(repositoryRoot, "scripts/delivery-mode/instances/andy-production.json"),
+      "utf8",
+    ),
+  );
+  return instance.configTargets.computers.browser;
+}
+
 async function initializeTestDatabase(): Promise<void> {
   databasePath = path.join((await initializeStateRoot(stateRoot)).data, "product.sqlite");
   const database = openQualifiedDatabase(databasePath);
@@ -3176,16 +3186,7 @@ it("[I-261223-a0mi] the old release leaves by itself while the Mac's Chrome stay
         socketPath: path.join(testRoot, "computers.sock"),
         projectModelSocketPath: path.join(testRoot, "project-models.sock"),
       },
-      browser: {
-        maxOutputBytes: 8_388_608,
-        maxTextChars: 20_000,
-        responseReserveMs: 5_000,
-        stepImageQuality: 50,
-        navigationTimeoutMs: 60_000,
-        actionTimeoutMs: 5_000,
-        settleMs: 500,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
-      },
+      browser: await productionBrowserSettings(),
     },
   });
   const pair = service.pair;
