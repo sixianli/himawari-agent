@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "228026de131b"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrQD8CuBEptteBc2Yi4mnZ84"
+approved_at: "2026-12-23T12:07:02Z"
+approved_choice: "同意，办 050 号码"
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md"
@@ -16,7 +20,7 @@ verified_at: "6a434e45f0a6556339913a4563f6b4b6b410cf1f"
 
 ## 阅读导航
 
-- [要你定什么](#ask)
+- [定了什么](#ask)
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [试出来的](#facts)
@@ -29,9 +33,9 @@ verified_at: "6a434e45f0a6556339913a4563f6b4b6b410cf1f"
 
 <a id="ask"></a>
 
-## 要你定什么
+## 定了什么
 
-要你定的：同不同意自己做这套打电话的本事，并在不拨号的考试全过以后，花 1,100 日元办一个 050 号码（日本的网络电话号码）给它用。
+自己做这套打电话的本事；不拨号的考试全过、号码公司书面答复可以以后，花 1,100 日元办一个 050 号码（日本的网络电话号码）给它用，办不下来改用你的 iPhone 号码。Andy 2026-12-23 21:07 JST 在卡上选了“同意，办 050 号码”。
 
 ```mermaid
 flowchart TD
