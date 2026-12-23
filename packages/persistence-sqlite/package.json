@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./test-support": "./test/support/migrated-database.ts"
   },
   "dependencies": {
     "@himawari-agent/application": "0.0.0",

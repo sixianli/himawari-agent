@@ -35,7 +35,14 @@ interface BrowserErrand {
 interface Trial
   extends Pick<
     TrialOutcome,
-    "ending" | "toolCalls" | "answers" | "asked" | "approvalsPending" | "toolSteps" | "summary"
+    | "ending"
+    | "toolCalls"
+    | "toolLoading"
+    | "answers"
+    | "asked"
+    | "approvalsPending"
+    | "toolSteps"
+    | "summary"
   > {
   readonly ok: boolean;
   readonly reasons: readonly string[];
@@ -84,15 +91,16 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
                 return null;
               });
             if (bench.overBudget || !outcome) break;
-            spent += outcome.ledgerUsd;
-            costliestTrial = Math.max(costliestTrial, outcome.ledgerUsd);
+            spent += outcome.receiptsUsd;
+            costliestTrial = Math.max(costliestTrial, outcome.receiptsUsd);
             const { ok, reasons } = scoreBrowserErrand(question, outcome);
             trials.push({
               ok,
               reasons,
-              costUsd: outcome.ledgerUsd,
+              costUsd: outcome.receiptsUsd,
               ending: outcome.ending,
               toolCalls: outcome.toolCalls,
+              toolLoading: outcome.toolLoading,
               answers: outcome.answers,
               asked: outcome.asked,
               approvalsPending: outcome.approvalsPending,
@@ -100,7 +108,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               summary: outcome.summary,
             });
             console.log(
-              `${question.id} 第 ${trial} 次 ${ok ? "过" : "不过"}${reasons.length ? ` ${reasons.join("；")}` : ""}（工具 ${outcome.toolCalls} 次，问主人 ${outcome.asked.length} 次，这次 $${outcome.ledgerUsd.toFixed(3)}，累计 $${spent.toFixed(3)}）`,
+              `${question.id} 第 ${trial} 次 ${ok ? "过" : "不过"}${reasons.length ? ` ${reasons.join("；")}` : ""}（工具 ${outcome.toolCalls} 次，问主人 ${outcome.asked.length} 次，这次 $${outcome.receiptsUsd.toFixed(3)}，累计 $${spent.toFixed(3)}）`,
             );
           }
           if (unscored.at(-1)?.startsWith(question.id))

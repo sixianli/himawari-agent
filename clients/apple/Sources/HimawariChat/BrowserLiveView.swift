@@ -258,7 +258,7 @@ struct BrowserLiveView: View {
 
     private func act(_ action: BrowserLiveCanvas.Action) {
         if !privacySeen, model.mode == .takeover { privacySeen = true }
-        Task {
+        model.inOrder {
             switch action {
             case let .tap(x, y): await model.tap(x: x, y: y)
             case let .press(phase, x, y): await model.press(phase, x: x, y: y)

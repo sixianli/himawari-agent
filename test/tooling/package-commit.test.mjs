@@ -45,11 +45,17 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(directory, { recursive: true, force: true }));
 
-const round = (name, state, hours) => ({
+const round = (name, state, hours, culprits = [null]) => ({
   sha: commits[name],
   state,
   at: hoursAgo(hours),
-  red: [],
+  red:
+    state === "red"
+      ? culprits.map((culprit, index) => ({
+          unit: `ui:HimawariUITests/PageTests/test${index}`,
+          culprit: culprit && commits[culprit],
+        }))
+      : [],
 });
 const choose = async ({ rounds = [], packaged = "yesterday", daily = true, marked = true }) => {
   const result = await preparePackage({
@@ -85,6 +91,37 @@ describe("这次出哪个提交（ADR 0373 决定 4）", () => {
       previous: commits.yesterday,
       client: true,
     });
+  });
+
+  it("最近一轮红了、每条都查出是哪次合并弄坏的，就取弄坏它之前的那个版本，比旧的全绿新", async () => {
+    const rounds = [round("app", "green", 20), round("head", "red", 2, ["broken"])];
+    expect(await choose({ rounds })).toMatchObject({
+      commit: "app",
+      why: "before-the-merge-that-broke-it",
+      client: true,
+    });
+    const older = [round("serverOnly", "green", 20), round("head", "red", 2, ["broken", "broken"])];
+    expect(await choose({ rounds: older })).toMatchObject({ commit: "app" });
+    const two = [round("head", "red", 2, ["broken", "app"])];
+    expect(await choose({ rounds: two })).toMatchObject({ commit: "yesterday", client: false });
+  });
+
+  it("上一个包之后没有好的新改动：这次不出，不把弄坏的那次带上", async () => {
+    const rounds = [round("head", "red", 2, ["broken"])];
+    expect(await choose({ rounds, packaged: "app" })).toMatchObject({
+      commit: "app",
+      why: "nothing-new-before-the-merge-that-broke-it",
+      client: false,
+    });
+  });
+
+  it("红了但有一条查不出是哪次：取 24 小时内最近的全绿，没有才出最新的 main", async () => {
+    const red = round("head", "red", 2, ["broken", null]);
+    expect(await choose({ rounds: [round("app", "green", 5), red] })).toMatchObject({
+      commit: "app",
+      why: "newest-green",
+    });
+    expect(await choose({ rounds: [red] })).toMatchObject({ commit: "head" });
   });
 
   it("最新的 main 和全绿的那次只差文档，就出最新的", async () => {
@@ -175,7 +212,7 @@ describe("整套测试跑完后更新测试内容第一行", () => {
     const { jobs } = parse(
       readFileSync(path.join(repositoryRoot, ".github/workflows/main-iphone.yml"), "utf8"),
     );
-    expect(jobs.notes.needs).toContain("verdict");
+    expect(jobs.notes.needs).toContain("record");
     expect(jobs.notes.if).toContain("always()");
     expect(jobs.notes.if).toContain("github.ref == 'refs/heads/main'");
     expect(jobs.notes.steps.at(-1).run).toBe("node scripts/ci/refresh-package-notes.mjs");

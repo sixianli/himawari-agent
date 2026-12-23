@@ -27,6 +27,7 @@ import {
   CHAT_TURN_CONTEXT_PREFACE,
   CHAT_TURN_MATERIAL_RULES,
   CONVERSATION_RECALL_TURN,
+  RECALLED_LINES_ALREADY_ATTACHED,
   REVIEW_BOARD_HEADER,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
@@ -73,7 +74,11 @@ afterEach(async () => {
 
 type Reply =
   | { readonly text: string }
-  | { readonly tool: string; readonly input: string }
+  | {
+      readonly tool: string;
+      readonly input: string;
+      readonly also?: readonly { readonly tool: string; readonly input: string }[];
+    }
   | { readonly status: number; readonly retryAfter?: string };
 
 async function readBody(incoming: IncomingMessage): Promise<string> {
@@ -85,24 +90,32 @@ async function readBody(incoming: IncomingMessage): Promise<string> {
 function messagesStream(index: number, answer: Exclude<Reply, { status: number }>): string {
   const event = (type: string, data: Record<string, unknown>) =>
     `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
-  const block =
+  const calls = "tool" in answer ? [answer, ...(answer.also ?? [])] : [];
+  const blocks =
     "tool" in answer
-      ? [
+      ? calls.flatMap(({ tool, input }, at) => [
           event("content_block_start", {
-            index: 0,
-            content_block: { type: "tool_use", id: `toolu_${index}`, name: answer.tool, input: {} },
+            index: at,
+            content_block: {
+              type: "tool_use",
+              id: at === 0 ? `toolu_${index}` : `toolu_${index}_${at}`,
+              name: tool,
+              input: {},
+            },
           }),
           event("content_block_delta", {
-            index: 0,
-            delta: { type: "input_json_delta", partial_json: answer.input },
+            index: at,
+            delta: { type: "input_json_delta", partial_json: input },
           }),
-        ]
+          event("content_block_stop", { index: at }),
+        ])
       : [
           event("content_block_start", { index: 0, content_block: { type: "text", text: "" } }),
           event("content_block_delta", {
             index: 0,
             delta: { type: "text_delta", text: answer.text },
           }),
+          event("content_block_stop", { index: 0 }),
         ];
   return [
     event("message_start", {
@@ -116,8 +129,7 @@ function messagesStream(index: number, answer: Exclude<Reply, { status: number }
         usage: { input_tokens: PROMPT_TOKENS, output_tokens: 0 },
       },
     }),
-    ...block,
-    event("content_block_stop", { index: 0 }),
+    ...blocks,
     event("message_delta", {
       delta: { stop_reason: "tool" in answer ? "tool_use" : "end_turn" },
       usage: { output_tokens: 5 },
@@ -1175,6 +1187,36 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       expect(last[5]).toContain("交报告");
     });
 
+    it("points at a recalled passage an earlier turn already brought and sends only the new one, each request continuing the one before", async () => {
+      const passage = (sequence: number, topic: string) =>
+        `${renderPrompt(CONVERSATION_RECALL_TURN, {
+          day: "2026-10-01",
+          conversationId: "thread-trip",
+          sequence: String(sequence),
+        })}\n用户：${topic}那天具体怎么安排，帮我把时间地点都写清楚\n你：${topic}安排在上午十点，车站东口集合`;
+      const found = (...passages: string[]) =>
+        material(
+          "conversation-recall",
+          "conversation-recall",
+          ["以前的原话：", ...passages].join("\n\n"),
+        );
+      const { bodies } = await conversation(
+        [
+          { prompt: "第一轮", blocks: [found(passage(5, "海南"))] },
+          { prompt: "第二轮", blocks: [found(passage(5, "海南"), passage(9, "京都"))] },
+          { prompt: "第三轮", blocks: [found(passage(9, "京都"), passage(13, "大阪"))] },
+        ],
+        (index) => ({ text: `回答${index}` }),
+        () => undefined,
+      );
+      expect(findConversationBreak(bodies)).toBeNull();
+      const whole = bodies.at(-1) ?? "";
+      for (const topic of ["海南", "京都", "大阪"])
+        expect(whole.split(`${topic}安排在上午十点`)).toHaveLength(2);
+      for (const sequence of ["5", "9"])
+        expect(whole).toContain(renderPrompt(RECALLED_LINES_ALREADY_ATTACHED, { sequence }));
+    });
+
     it("REVERSE: a conversation frozen before the rule moved keeps the old preface and sends every item each turn", async () => {
       const legacy = new FrozenPromptBundles();
       const { bodies } = await conversation(
@@ -1815,9 +1857,13 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     }
   }
 
-  const usageStore = (toolRuns: Record<string, number>) => ({
+  const usageStore = (
+    toolRuns: Record<string, number>,
+    calledSinceEarlierCompaction: readonly string[] = [],
+  ) => ({
     store: {
       record: async () => undefined,
+      toolsCalledSinceEarlierCompaction: async () => calledSinceEarlierCompaction,
       toolUsageStats: async () => ({
         runs: 100,
         modelCalls: 220,
@@ -1915,6 +1961,68 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     ]);
     expect(sentMessages(bodies[2])).toContain("这一次没有执行");
     expect(sentMessages(bodies.at(-1))).not.toContain("not found");
+  });
+
+  it("[I-261223-cpcw] tools called at once before they were loaded are all told they did not run, and none of them counts as failed", async () => {
+    const early = { tool: "calendar_read", input: "{}" };
+    const { bodies, turnEvents } = await conversation(
+      THREE_TURNS,
+      (index) =>
+        index === 1
+          ? { ...early, also: [early, early] }
+          : index === 2
+            ? { tool: "calendar_read", input: JSON.stringify({ day: "2026-11-03" }) }
+            : { text: `回答${index}` },
+      () => undefined,
+      {
+        tools: new SearchableTools(),
+        promptBundles: new FrozenPromptBundles(),
+        usage: usageStore({ reminder_create: 60 }),
+      },
+      true,
+      "anthropic-messages",
+    );
+    expect(sentMessages(bodies[2]).split("这一次没有执行")).toHaveLength(4);
+    expect(sentMessages(bodies.at(-1))).not.toContain("not found");
+    expect(
+      (turnEvents[1] ?? []).flatMap((event) =>
+        event.type === "runtime.tool_result"
+          ? [[event.outcome.outcome, event.outcome.errorCode]]
+          : [],
+      ),
+    ).toEqual([
+      ["not_dispatched", "TOOL_NOT_LOADED"],
+      ["not_dispatched", "TOOL_NOT_LOADED"],
+      ["not_dispatched", "TOOL_NOT_LOADED"],
+      ["succeeded", ""],
+    ]);
+  });
+
+  it("[I-261223-cpcw] a tool this conversation called before the last compaction starts the new stretch in the opening list and runs on the first call", async () => {
+    const { bodies, requestsPerTurn, turnEvents } = await conversation(
+      THREE_TURNS,
+      (index) =>
+        index === 0
+          ? { tool: "calendar_read", input: JSON.stringify({ day: "2026-11-03" }) }
+          : { text: `回答${index}` },
+      () => undefined,
+      {
+        tools: new SearchableTools(),
+        promptBundles: new FrozenPromptBundles(),
+        usage: usageStore({ reminder_create: 60 }, ["calendar_read", "no_longer_offered"]),
+      },
+      true,
+      "anthropic-messages",
+    );
+    expect(requestsPerTurn).toEqual([2, 1, 1]);
+    expect(requestTools(bodies[0] ?? "{}")).toContain("calendar_read");
+    expect(requestTools(bodies[0] ?? "{}")).not.toContain("no_longer_offered");
+    expect(sentMessages(bodies[1])).not.toContain("这一次没有执行");
+    expect(
+      (turnEvents[0] ?? []).flatMap((event) =>
+        event.type === "runtime.tool_result" ? [event.outcome.outcome] : [],
+      ),
+    ).toEqual(["succeeded"]);
   });
 
   it("[I-261223-cpcw] a tool every conversation it is offered to must call is in the opening list and runs on the first call, while other unused tools still wait to be loaded", async () => {

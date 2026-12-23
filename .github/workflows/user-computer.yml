@@ -17,6 +17,7 @@ on:
       - scripts/operations/computers/install-computers.sh
       - apps/agent-service/src/production-browser-tools.ts
       - apps/agent-service/src/capability-programs/container-pi-main.ts
+      - packages/platform-node/src/files/sandboxed-coding-operations.ts
       - packages/execution-contracts/src/pi-container-runner-v1.ts
       - scripts/delivery-mode/packet-template/acceptance/S6-computer-check.mjs
       - .github/workflows/user-computer.yml
@@ -38,6 +39,7 @@ on:
       - scripts/operations/computers/install-computers.sh
       - apps/agent-service/src/production-browser-tools.ts
       - apps/agent-service/src/capability-programs/container-pi-main.ts
+      - packages/platform-node/src/files/sandboxed-coding-operations.ts
       - packages/execution-contracts/src/pi-container-runner-v1.ts
       - scripts/delivery-mode/packet-template/acceptance/S6-computer-check.mjs
       - .github/workflows/user-computer.yml
