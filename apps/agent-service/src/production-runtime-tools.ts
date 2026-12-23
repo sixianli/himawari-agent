@@ -44,6 +44,7 @@ import {
   type RuntimeToolSettledResult,
   type RuntimeWebHistory,
   runArtifactKey,
+  runCarriedAuthorities,
   runtimeToolAuthorizationResult,
   type SandboxExecutionPreparationPort,
   storedRunArtifactKey,
@@ -1969,16 +1970,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     failure: (error: unknown) => { readonly errorCode: string; readonly note: string },
   ): Promise<RuntimeToolExecutionResult> {
     const key = digest([invocation.runId, invocation.toolCallId]);
-    const fingerprint = digest(executionIdentity(invocation));
-    const claimed = await this.#writeJson(invocation, runArtifactKey("runtime-tool-intent", key), {
-      fingerprint,
-      [marker]: true,
-    });
-    const intent = (await this.#readJson(claimed.ref)) as {
-      fingerprint?: string;
-    } & Partial<Record<typeof marker, boolean>>;
-    if (intent.fingerprint !== fingerprint || intent[marker] !== true)
-      throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "Tool call identity changed");
+    await this.#claimCall(invocation, marker);
     const resultKey = runArtifactKey("runtime-tool-result", key);
     const previous = await this.#options.artifacts.lookup({
       runId: invocation.runId,
@@ -2040,6 +2032,44 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     const settled = (await this.#readJson(committed.ref)) as RuntimeToolExecutionResult;
     await this.#settleCall(invocation, marker, settled);
     return settled;
+  }
+  async #claimCall(invocation: RuntimeToolInvocation, marker: string): Promise<void> {
+    const operationKey = runArtifactKey(
+      "runtime-tool-intent",
+      digest([invocation.runId, invocation.toolCallId]),
+    );
+    const claimed = await this.#options.artifacts.lookup({
+      runId: invocation.runId,
+      purpose: "trace",
+      operationKey,
+    });
+    const ref =
+      claimed?.payloadRef ??
+      (
+        await this.#writeJson(invocation, operationKey, {
+          fingerprint: digest(executionIdentity(invocation)),
+          [marker]: true,
+        })
+      ).ref;
+    const intent = (await this.#readJson(ref)) as Record<string, unknown>;
+    if (intent[marker] !== true || !(await this.#isSameCall(invocation, intent["fingerprint"])))
+      throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "Tool call identity changed");
+  }
+  async #isSameCall(invocation: RuntimeToolInvocation, fingerprint: unknown): Promise<boolean> {
+    if (fingerprint === digest(executionIdentity(invocation))) return true;
+    return (await this.#carriedAuthorities(invocation.runId)).some(
+      (authority) => fingerprint === digest(executionIdentity(invocation, authority)),
+    );
+  }
+  #carriedAuthorities(runId: RuntimeToolInvocation["runId"]) {
+    return runCarriedAuthorities(runId, this.#options.authority().product, async (operationKey) => {
+      const carried = await this.#options.artifacts.lookup({
+        runId,
+        purpose: "trace",
+        operationKey,
+      });
+      return carried ? this.#readJson(carried.payloadRef) : undefined;
+    });
   }
   async #stopped(
     invocation: RuntimeToolInvocation,
@@ -2498,22 +2528,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         );
       }
       if (!this.#exposed.has(invocation.runId) || !this.#options.managedTasks) reject();
-      const key = digest([invocation.runId, invocation.toolCallId]);
-      const fingerprint = digest(executionIdentity(invocation));
-      const claimed = await this.#writeJson(
-        invocation,
-        runArtifactKey("runtime-tool-intent", key),
-        {
-          fingerprint,
-          management: true,
-        },
-      );
-      const intent = (await this.#readJson(claimed.ref)) as {
-        fingerprint?: string;
-        management?: boolean;
-      };
-      if (intent.fingerprint !== fingerprint || intent.management !== true)
-        throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "Tool call identity changed");
+      await this.#claimCall(invocation, "management");
       return this.#options.managedTasks.execute(invocation);
     }
     const row = this.#builtinRow(invocation);
@@ -2735,6 +2750,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       now: () => this.#options.clock.now(),
       authorityFence: () => this.#options.authority().product.fencingToken,
       canResumeAuthority: async (previous) => {
+        if (
+          (await this.#carriedAuthorities(invocation.runId)).some(
+            (authority) => digest(authority) === digest(previous),
+          )
+        )
+          return true;
         const codingTool = this.#codingTool(invocation);
         const phases = codingTool ? [codingTool] : ["inspect", "read"];
         for (const phase of phases) {
@@ -3044,7 +3065,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         runId: invocation.runId,
         invocationId: `runtime-tool:${key}`,
       });
-      if (intent.fingerprint !== fingerprint) {
+      if (!(await this.#isSameCall(invocation, intent.fingerprint))) {
         const original =
           queued && queued.bindingRevision > 0
             ? executionV2MessageSchema.parse(intent.request)

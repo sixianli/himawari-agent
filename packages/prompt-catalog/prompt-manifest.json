@@ -1684,6 +1684,11 @@
     "changedIn": "ADR 0330",
     "reason": "ADR 0330 第 2 条：用户自己在操作浏览器时模型的动作被拒绝，不要反复重试"
   },
+  "tool-result.browser-vault-ask-again": {
+    "sha256": "53bf5c1825dfe4a919adeeda56e8e5bfe2b404447ff6d1837bb964bc7317b09e",
+    "changedIn": "I-261223-ojra",
+    "reason": "等用户刷脸放行密码或填验证码时遇到换版本，旧卡作废，让模型用同样的参数再请求一次，而不是说成用户没批准"
+  },
   "tool-result.browser-vault-declined": {
     "sha256": "4af568b0b727679c907d4052162fbb3c3da8995fa2e50f79fb317fd35fc83d7a",
     "changedIn": "提示词改版 PR②",
