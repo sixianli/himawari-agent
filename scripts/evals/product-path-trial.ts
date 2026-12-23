@@ -156,8 +156,8 @@ function busy(databasePath: string): {
         "runtime.tool_intent",
       ]),
       ledgerMicros: count(
-        "SELECT coalesce(sum(coalesce(actual_cost_micros, estimated_cost_micros)), 0) AS n FROM model_budget_allocations WHERE status <> ?",
-        ["released"],
+        "SELECT coalesce(sum(coalesce(actual_cost_micros, estimated_cost_micros)), 0) AS n FROM model_budget_allocations WHERE status IN (?, ?)",
+        ["settled", "unknown"],
       ),
     };
   } finally {
