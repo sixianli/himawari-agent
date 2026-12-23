@@ -92,7 +92,7 @@ private struct SliderRow {
             return true
         }
         let dark = pixels.indices.filter { pixels[$0] < 90 }
-        guard drawn, let first = dark.first, let last = dark.last else { return nil }
+        guard drawn, let first = dark.first, let last = dark.last, CGFloat(last - first) / scale < frame.width / 20 else { return nil }
         return CGFloat(first + last) / 2 / scale
     }
 }

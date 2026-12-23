@@ -37,6 +37,7 @@ public enum BrowserSliderDemo {
     static func picture(slid: CGFloat, pressed: CGFloat?) -> Data {
         let words = pressed.map { "\(Int($0.rounded())) px" } ?? " "
         let view = ZStack(alignment: .topLeading) {
+            Color.hmSurface
             Color.hmFill
             Color.hmSurface
                 .frame(width: card.width, height: card.height)
