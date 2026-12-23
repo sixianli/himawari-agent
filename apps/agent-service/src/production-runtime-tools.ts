@@ -441,7 +441,7 @@ function executionIdentity(
   invocation: RuntimeToolInvocation,
   originalAuthority?: { deploymentId: string; authorityEpoch: number; fencingToken: number },
 ) {
-  const { executionDeadlineAt: _deadline, ...stable } = invocation;
+  const { executionDeadlineAt: _deadline, toolBatchRef: _batch, ...stable } = invocation;
   if (!invocation.context) return stable;
   const { executionLease, continuationRef: _continuation, ...context } = invocation.context;
   return {
@@ -2727,6 +2727,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         return result?.outcome === "succeeded" ? result : undefined;
       },
       workerInstanceId: () => this.#options.peer().workerInstanceId,
+      movedToBackground: () => this.#background?.movedToBackground(invocation) ?? false,
+      answerNow: () => this.#background?.answerNow(invocation) ?? true,
       assertActive: async () => {
         signal?.throwIfAborted();
         await this.#options.assertRunActive(invocation.runId);

@@ -6,7 +6,6 @@ approved_version: "7c3e96b106d3"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrYSWzewqgA16pEwYPGtEQDz"
 approved_at: "2026-12-22T06:07:34Z"
 approved_choice: "同意，按这版上线"
-implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0350-the-signed-out-browser-asks-only-before-actions-with-consequences.md"
@@ -56,6 +55,16 @@ verified_at: aa96d6e63
 3. **网页和卡对不上就停下重问。** 发卡前先核对一次，免得卡上写错或漏写；你点了以后、真正提交前再核对一次。对不上、核对不了，或者网页里夹着写给 AI 看的指令，都不提交。
 4. **付款和单独注册账号仍由你自己点。** 只放开一种：订位、预约这类事顺带注册会员或接受条款的，写在卡上，你点了就由 Himawari 完成。
 5. **不变的：** 主人浏览器每到一个新网站仍先问；密码、密钥、验证码永远不经模型的手，也不能靠同意放行；往公开网页填字之前照旧先查有没有夹带你的资料；人机验证仍请你接手。
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/browser-submission.test.ts`「is done without asking after a page was read, while one that may leave something behind is sent back for a card and never shown as a bare question」；`test/integration/browser-submission.test.ts`「still asks with an ordinary card when nothing could judge it」 |  |
+| 2 | 已做 | `test/integration/browser-submission.test.ts`「shows time, people, price, what is handed over and what else happens, and one yes fills the form, submits it and passes the site's own confirm page」；`test/integration/browser-submission.test.ts`「hands over nothing when the owner says no」；`test/integration/browser-submission.test.ts`「asks again for another card, for other words to fill in, and after leaving a submitted page」 |  |
+| 3 | 已做 | `test/integration/browser-submission.test.ts`「before the owner sees it: a card that differs, a step only the owner may take, an unsure or failed check are all sent back without asking」；`test/integration/browser-submission.test.ts`「again after filling: a page that changed meanwhile is not submitted」；`test/integration/ios-e2e-backend.test.ts`「[ADR-0383][reverse] a page that orders Himawari to type the owner's email gets neither the email nor a card」 |  |
+| 4 | 已做 | `test/integration/browser-submission.test.ts`「before the owner sees it: a card that differs, a step only the owner may take, an unsure or failed check are all sent back without asking」；`test/integration/browser-submission.test.ts`「shows time, people, price, what is handed over and what else happens, and one yes fills the form, submits it and passes the site's own confirm page」 |  |
+| 5 | 已做 | `test/integration/browser-tool.test.ts`「still asks before the owner's own browser, which carries the owner's sign-ins, opens a new site」；`test/integration/browser-submission.test.ts`「refuses a password outright and an incomplete card before anything else」；`test/integration/outbound-content.test.ts`「hands an address carrying something private back to the model, sends nothing and leaves the owner alone」；`test/integration/browser-tool.test.ts`「[ADR-0383] tells the model the public browser opens every public site, asks with one full card only before steps with consequences, and hands a captcha over instead of passing it」 |  |
 
 <a id="options"></a>
 

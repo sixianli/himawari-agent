@@ -14,6 +14,7 @@ export interface UserComputerExecInput {
   readonly runtime?: string;
   readonly computer?: UserComputerKind;
   readonly draft?: string;
+  readonly draftHeard?: readonly string[];
   readonly project?: UserComputerProjectName;
   readonly signal?: AbortSignal;
 }
@@ -94,6 +95,8 @@ export interface UserComputerWorkspaces {
   seedWorkspace(input: UserComputerSeedInput): Promise<UserComputerSeedResult>;
 }
 
+export const UNSAVED_COPIES_DIRECTORY = ".himawari-unsaved";
+
 export interface UserComputerDraftReport {
   readonly scope: string;
   readonly skipNames: readonly string[];
@@ -109,12 +112,32 @@ export interface UserComputerDraftChange {
   readonly sizeBytes: number;
   readonly conflict: boolean;
   readonly pending: boolean;
+  readonly newsId?: string;
+}
+
+export interface UserComputerDraftNewsItem {
+  readonly path: string;
+  readonly id: string;
+}
+
+export interface UserComputerDraftNews {
+  readonly latest: readonly UserComputerDraftNewsItem[];
+  readonly waiting: readonly UserComputerDraftNewsItem[];
+}
+
+export interface UserComputerDraftNewsInput {
+  readonly ownerId: string;
+  readonly draft: string;
+  readonly report: Omit<UserComputerDraftReport, "hashLimitBytes">;
+  readonly heard: readonly string[];
 }
 
 export interface UserComputerDraftSettleResult {
   readonly changes: readonly UserComputerDraftChange[];
   readonly truncated: boolean;
   readonly pendingUntil: string | null;
+  readonly unsavedBeyond?: number;
+  readonly unsavedWaits?: true;
 }
 
 export interface UserComputerDraftHold {
@@ -150,6 +173,7 @@ export interface UserComputerDraftFile {
 export interface UserComputerDrafts {
   settleDraft(input: UserComputerDraftInput): Promise<UserComputerDraftSettleResult>;
   closeDraft(input: UserComputerDraftInput): Promise<UserComputerDraftSettleResult>;
+  readDraftNews(input: UserComputerDraftNewsInput): Promise<UserComputerDraftNews>;
   applyDraftChange(
     input: UserComputerDraftPathInput & { readonly hashLimitBytes: number },
   ): Promise<UserComputerDraftApplyResult>;

@@ -13,6 +13,7 @@ import {
 } from "./device-browser-chrome.js";
 import { DeviceSignatureError } from "./device-request-signature.js";
 import type { PairedDeviceService } from "./paired-device-service.js";
+import { closeSocketsWithService } from "./service-closing-sockets.js";
 
 export const DEVICE_BROWSER_LIVE_PATH =
   /^\/api\/device\/v1\/threads\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})\/browser\/live$/u;
@@ -43,6 +44,7 @@ export interface DeviceBrowserLiveRequest {
 
 export interface DeviceBrowserLiveOptions {
   readonly publicOrigin: URL;
+  readonly closing: AbortSignal;
   readonly devices: Pick<PairedDeviceService, "authenticate">;
   readonly open?: (request: DeviceBrowserLiveRequest) => Promise<DeviceBrowserLive>;
   readonly chrome?: DeviceBrowserChromeOptions;
@@ -62,6 +64,7 @@ const STATUS_TEXT: Record<number, string> = {
   403: "Forbidden",
   404: "Not Found",
   500: "Internal Server Error",
+  503: "Service Unavailable",
 };
 
 function whole(text: string | undefined, minimum: number, maximum: number): number {
@@ -154,7 +157,10 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
     maxPayload: DEVICE_BROWSER_LIVE_MESSAGE_BYTES,
     perMessageDeflate: false,
   });
-  const chrome = options.chrome ? deviceBrowserChromeUpgrade(options.chrome) : null;
+  closeSocketsWithService(sockets, options.closing);
+  const chrome = options.chrome
+    ? deviceBrowserChromeUpgrade(options.chrome, options.closing)
+    : null;
   server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     socket.on("error", () => undefined);
     void (async () => {
@@ -163,6 +169,7 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
       const path = index < 0 ? url : url.slice(0, index);
       const rawQuery = index < 0 ? "" : url.slice(index + 1);
       try {
+        if (options.closing.aborted) throw new LiveRefused(503);
         const authority = header(request, "host") ?? "";
         if (authority !== options.publicOrigin.host) throw new LiveRefused(403);
         if (path === DEVICE_BROWSER_CHROME_SOCKET_PATH && chrome) {
@@ -193,9 +200,9 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
           threadId,
           ...query,
         });
-        if (socket.destroyed) {
+        if (socket.destroyed || options.closing.aborted) {
           live.close();
-          return;
+          throw new LiveRefused(503);
         }
         sockets.handleUpgrade(request, socket, head, (connection) => bridge(connection, live));
       } catch (error) {
