@@ -107,6 +107,7 @@ import {
   TOOL_SEARCH,
   TOOL_SEARCH_LIMIT,
   TOOL_SEARCH_LOADED,
+  TOOL_SEARCH_LOADED_ON_CALL,
   TOOL_SEARCH_NONE,
   TOOL_SEARCH_QUERY,
 } from "@himawari-agent/prompt-catalog";
@@ -385,7 +386,7 @@ const KNOWN_IGNORED_EVENTS = new Set([
   "tool_execution_update",
 ]);
 
-const contentBoundaries = {
+export const contentBoundaries = {
   thinking_start: { field: "thinkingBoundary", value: { phase: "started" } },
   thinking_end: { field: "thinkingBoundary", value: { phase: "ended" } },
   text_start: { field: "outputBoundary", value: { kind: "text" } },
@@ -465,7 +466,7 @@ function writtenContent(message: { readonly role: string }, id: string): string 
   return typeof content === "string" ? content : undefined;
 }
 
-function toolCallProgress(message: { readonly role: string }): RuntimeToolCallProgress {
+export function toolCallProgress(message: { readonly role: string }): RuntimeToolCallProgress {
   const streamed = withToolCallProgress(message) as unknown as {
     readonly timestamp?: unknown;
     readonly content?: readonly unknown[];
@@ -493,7 +494,7 @@ function toolCallProgress(message: { readonly role: string }): RuntimeToolCallPr
   return { timestamp: streamed.timestamp, calls };
 }
 
-function messageProgress(
+export function messageProgress(
   message: AssistantMessage,
   event: { readonly type: string; readonly contentIndex?: number } | undefined,
 ): RuntimeMessageProgress {
@@ -689,7 +690,7 @@ function providerStatusOf(errorMessage: string | undefined): string | undefined 
   );
 }
 
-function modelFailureCode(errorMessage: string | undefined): string {
+export function modelFailureCode(errorMessage: string | undefined): string {
   if (errorMessage === PI_CONTEXT_WINDOW_EXHAUSTED) return PI_CONTEXT_WINDOW_EXHAUSTED;
   const status = providerStatusOf(errorMessage);
   if (status === "429") return "PI_MODEL_RATE_LIMITED";
@@ -700,7 +701,7 @@ function modelFailureCode(errorMessage: string | undefined): string {
   return "PI_MODEL_ERROR";
 }
 
-function loggableModelFailure(errorMessage: string | undefined): string {
+export function loggableModelFailure(errorMessage: string | undefined): string {
   const message = errorMessage ?? "";
   if (
     message.startsWith("Model invocation ") ||
@@ -2265,6 +2266,19 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                       : Reflect.get(target, key),
                 }),
               );
+              pi.on("message_end", ({ message }) => {
+                if (message.role !== "toolResult" || !message.isError) return;
+                const active = pi.getActiveTools();
+                if (!deferredNames.has(message.toolName) || active.includes(message.toolName))
+                  return;
+                pi.setActiveTools([...active, message.toolName]);
+                return {
+                  message: {
+                    ...message,
+                    content: [{ type: "text", text: TOOL_SEARCH_LOADED_ON_CALL.text }],
+                  },
+                };
+              });
             },
           },
           {
