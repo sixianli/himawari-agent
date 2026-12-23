@@ -55,6 +55,7 @@ public final class BrowserLiveModel {
     @ObservationIgnored private let pause: @Sendable (TimeInterval) async -> Void
     @ObservationIgnored private var wantsTakeOver: Bool
     @ObservationIgnored private var spot: String?
+    @ObservationIgnored private var touched = false
     @ObservationIgnored private var size: BrowserLiveSize?
     @ObservationIgnored private var lastTouch: Task<Void, Never>?
 
@@ -245,6 +246,7 @@ public final class BrowserLiveModel {
 
     private func drive() async -> BrowserLiveChannel? {
         guard let channel else { return nil }
+        touched = true
         if mode == .takeover { return channel }
         guard phase == .live, frame != nil, sight?.hasPicture != false else { return nil }
         notice = nil
@@ -283,13 +285,22 @@ public final class BrowserLiveModel {
 
     public func giveBack() async {
         guard mode == .takeover else { return }
+        await letGo()
+        await returnToHimawari()
+    }
+
+    public func putAway() async {
+        guard opening.card != nil, !touched else { return await giveBack() }
+        guard mode == .takeover else { return }
+        await letGo()
+    }
+
+    private func letGo() async {
         mode = .view
         leaveDriving()
-        if let channel {
-            try? await channel.send(.control(.view))
-            await askForFrames(on: channel)
-        }
-        await returnToHimawari()
+        guard let channel else { return }
+        try? await channel.send(.control(.view))
+        await askForFrames(on: channel)
     }
 
     private func leaveDriving() {

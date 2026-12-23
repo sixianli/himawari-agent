@@ -121,7 +121,7 @@ public struct ChatView: View {
             transcriptState.pictureOpen = false
         }
         return Task {
-            await closing.giveBack()
+            await closing.putAway()
             closing.close()
         }
     }

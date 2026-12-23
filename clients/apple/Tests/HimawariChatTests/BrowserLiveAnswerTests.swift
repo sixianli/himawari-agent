@@ -172,6 +172,36 @@ struct BrowserLiveAnswerTests {
         #expect(handedBack == 1)
     }
 
+    @Test func lookingAtTheLeftCardAndPuttingThePictureAwayKeepsTheCardWhileATouchHandsItBack() async throws {
+        let channel = OpenChannel()
+        var handedBack: [String?] = []
+        func opened() async throws -> (BrowserLiveModel, Task<Void, Never>) {
+            let model = BrowserLiveModel(
+                opening: BrowserLiveOpening(threadId: "thread", runId: "run", browser: .public, takeOver: true, card: "card"),
+                connect: { _, _ in channel },
+                handBack: { handedBack.append($0.card) }
+            )
+            let running = Task { await model.run(size: BrowserLiveSize(width: 390, height: 844, scale: 1, quality: 50)) }
+            try await Task.sleep(for: .milliseconds(50))
+            await model.apply(.ready(mode: .view, url: nil), on: channel)
+            await model.apply(.control(mode: .takeover, secondsLeft: nil, reason: nil), on: channel)
+            try await model.apply(frame, on: channel)
+            return (model, running)
+        }
+        let (looked, lookedRunning) = try await opened()
+        defer { lookedRunning.cancel() }
+        await looked.putAway()
+        #expect(looked.mode == .view)
+        #expect(channel.sent.contains(.control(.view)))
+        #expect(handedBack.isEmpty)
+
+        let (used, usedRunning) = try await opened()
+        defer { usedRunning.cancel() }
+        await used.tap(x: 0.5, y: 0.5)
+        await used.putAway()
+        #expect(handedBack == ["card"])
+    }
+
     @Test func filesGoInPartsThenTheAnswerAndTheOwnerIsToldWhenThePageDidNotTakeThem() async throws {
         let channel = OpenChannel()
         let (model, running) = try await driving(channel)

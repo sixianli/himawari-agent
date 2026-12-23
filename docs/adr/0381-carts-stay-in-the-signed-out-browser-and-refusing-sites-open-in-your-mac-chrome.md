@@ -94,7 +94,7 @@ flowchart LR
 - **资料放哪。** 公开浏览器的资料在浏览器电脑的 `~/.himawari/browser/public-kept`，旁边的 `public-kept.json` 记哪些网站停留过、什么时候用过、“关浏览器就失效”的 cookie、每个对话停在哪一页（`packages/runtime-sandbox/computer-image/browser-place.mjs`）。只记经过公开网址检查的主页面。天数是配置 `browser.publicKeepDays`（生产 30）。主人浏览器收起、电脑关机后，也按同样的办法回到停下的那一页。
 - **重新打开的页面。** 页面重新加载后，之前读到的元素编号作废：这时按旧编号点或填会报 `BROWSER_PAGE_REOPENED`，让模型先读一遍，不会点错地方。
 - **没有时限的卡。** `hand_over` 发卡后就返回，这一轮结束；卡里记着网址、当时看到的时间和（登录时）那两格的叫法，网址只在服务器上用，不经设备接口给出。你答完卡由 `apps/agent-service/src/production-browser-hand-overs.ts` 送进收件箱开新的一轮；分身留的卡回到那个分身，分身已经收起就回主对话，还有卡没答的分身不收起。卡发出后画面上写着在等你，你点“先不用”就不再这样写。
-- **从卡片打开网页。** 和 Himawari 自己打开网页走同一条路（[ADR 0392](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md)），所以隔天点开时也看得到“正在打开”，网站不回应会说清楚，点“再试一次”有用。
+- **从卡片打开网页。** 和 Himawari 自己打开网页走同一条路（[ADR 0392](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md)），所以隔天点开时也看得到“正在打开”，网站不回应会说清楚，点“再试一次”有用。点开只是看一眼、没碰网页就收起画面，不算交还，卡还留着；碰过网页再收起，才当成交还（`BrowserLiveModel` 的 `putAway`）。
 - **卡上写什么。** 停在哪一页、当时看到的时间由程序填；商店、东西、价钱、放在谁的购物车由模型按页面写，格式和提交前那张卡一样（[ADR 0383](0383-the-browser-asks-only-before-steps-with-consequences-and-shows-one-full-card.md#decision)）。公开浏览器里带内容的卡，“不要”那个按钮是“清掉”。
 - **看和清。** 设备接口 `GET browser/kept-sites` 和 `POST browser/kept-sites/clear`（带 `host` 清一个，带 `everything: true` 全清），界面在 `clients/apple/Sources/HimawariManage/Vault/BrowserSitesSection.swift`。清一个网站时清掉它所在域名下的 cookie、站点存储和另存的那一页，别的网站不动。
 - **没有核实的。** 只用自己写的测试网页测过，没拿真的商店测；sessionStorage（标签页关掉就没的那种存储）留不住，靠它记购物车的网站会是空的，这时照实说。
