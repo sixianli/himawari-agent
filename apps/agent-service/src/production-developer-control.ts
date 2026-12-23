@@ -92,6 +92,7 @@ import {
   toolErrorTitle,
 } from "./developer-screens/tool-errors.js";
 import { FILE_CHANGE_CAPABILITY_REF } from "./production-file-changes.js";
+import { productionToolActionRegistry } from "./production-tool-actions.js";
 
 export const PRODUCTION_DEVELOPER_OPERATIONS = Object.freeze(["developer.screen.read"] as const);
 
@@ -183,7 +184,6 @@ export interface ProductionDeveloperControlOptions {
   readonly clock: ClockPort;
   readonly cacheAlert?: CacheAlertConfiguration;
   readonly judgement?: DeveloperJudgementConfiguration;
-  readonly toolActions: Pick<ToolActionRegistry, "forCapability" | "forTool">;
   readonly dailySpendBudgetMicros?: number;
   readonly question?: (ref: string) => Promise<string | null>;
   readonly symbols?: (uuids: readonly string[]) => Promise<FrameResolver>;
@@ -197,6 +197,7 @@ export const BUILT_DEVELOPER_SCREENS: ReadonlySet<DeveloperScreenName> = new Set
 
 export class ProductionDeveloperControl {
   readonly #options: ProductionDeveloperControlOptions;
+  readonly #toolActions = productionToolActionRegistry();
 
   constructor(options: ProductionDeveloperControlOptions) {
     this.#options = options;
@@ -268,8 +269,8 @@ export class ProductionDeveloperControl {
       earlier,
       judgement: this.#options.judgement ?? DEVELOPER_JUDGEMENT_DEFAULTS,
       actionsFrom,
-      errandName: (ref) => errandName(this.#options.toolActions, ref),
-      toolName: (tool) => this.#options.toolActions.forTool(tool)?.detail({}, "zh") ?? tool,
+      errandName: (ref) => errandName(this.#toolActions, ref),
+      toolName: (tool) => this.#toolActions.forTool(tool)?.detail({}, "zh") ?? tool,
       briefs: new Map(),
       history,
       cacheAlert: this.#options.cacheAlert ?? DEFAULT_CACHE_ALERT,

@@ -25,7 +25,6 @@ import {
   payloadTextReader,
   releaseHistoryReader,
 } from "../src/production-developer-control.js";
-import { productionToolActionRegistry } from "../src/production-tool-actions.js";
 
 const directories: string[] = [];
 
@@ -230,7 +229,6 @@ async function developer(
     releaseHistory: releaseHistoryReader(releases, fixedTimeZone("Asia/Tokyo")),
     evalRounds: evalRoundsReader(path.join(stateRoot, "evals", "rounds.jsonl")),
     clock: { now: () => NOW },
-    toolActions: productionToolActionRegistry(),
     question: payloadTextReader({
       ownerId: "o" as never,
       agentId: "a" as never,
