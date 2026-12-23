@@ -25,6 +25,7 @@ import {
   readComputerWorkspace,
   requireEvalComputers,
 } from "./eval-computer.ts";
+import { seedResidentTools } from "./resident-tools.ts";
 import { settleState } from "./task-tree-score.mjs";
 
 const UPSTREAM = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
@@ -76,6 +77,7 @@ export interface TrialInput {
   readonly files?: readonly { readonly path: string; readonly content: string }[];
   readonly turns: readonly Turn[];
   readonly settleMs?: number;
+  readonly residentTools?: readonly string[];
 }
 
 export interface TurnMeasure {
@@ -388,6 +390,8 @@ export async function openProductPathBench(build: {
         mkdirSync(path.dirname(target), { recursive: true });
         writeFileSync(target, file.content);
       }
+      if (input.residentTools)
+        seedResidentTools(installation.databasePath, input.residentTools, new Date());
       await installation.start();
       const device = await ProductPathDevice.connect(installation);
       await device.signIn(await installation.issueSetupCode());

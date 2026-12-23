@@ -946,7 +946,7 @@ describe("中转按评测预算放行模型请求", () => {
       response.writeHead(200, { "content-type": "text/event-stream" });
       response.end(
         [
-          'data: {"type":"message_start","message":{"usage":{"input_tokens":1000,"output_tokens":1}}}',
+          'data: {"type":"message_start","message":{"usage":{"input_tokens":1000,"output_tokens":1,"cache_creation":{"ephemeral_5m_input_tokens":7}}}}',
           'data: {"type":"message_delta","usage":{"output_tokens":500}}',
           "",
         ].join("\n"),
@@ -993,6 +993,7 @@ describe("中转按评测预算放行模型请求", () => {
     expect(answered[0]).toMatchObject({
       session: "run-one",
       usage: { input: 1_000, output: 500, cacheRead: 0, cacheWrite: 0 },
+      cacheWriteFiveMinutes: 7,
     });
     expect(answered[0]?.answeredAt).toBeGreaterThanOrEqual(answered[0]?.sentAt as number);
   });

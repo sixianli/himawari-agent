@@ -3911,6 +3911,9 @@ export async function startTenantRuntime(
       runLogSweepTimer.unref();
       runtimeTimers.add(runLogSweepTimer);
       runs = createProductionRunComposition({
+        ...(process.env["HIMAWARI_EVAL_FORK_SUBTHREADS"] === "1"
+          ? { forkedFrom: (threadId: string) => subthreads.forkedFrom(threadId) }
+          : {}),
         modelRoute,
         ...(modelOutage ? { modelOutage } : {}),
         memorySnapshotCharacters,

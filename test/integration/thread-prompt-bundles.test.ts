@@ -18,6 +18,7 @@ import {
   createRunId,
   createSessionId,
   createThreadId,
+  type ThreadId,
 } from "@himawari-agent/domain";
 import {
   applyMigrations,
@@ -41,6 +42,7 @@ const AGENT_ID = createAgentId("agent-prompt-bundle");
 const DEPLOYMENT_ID = createDeploymentId("deployment-prompt-bundle");
 const LEASE_ID = createAuthorityLeaseId("lease-prompt-bundle");
 const THREAD_ID = createThreadId("thread-prompt-bundle");
+const FORK_THREAD_ID = createThreadId("thread-prompt-bundle-fork");
 const NOW = "2026-11-04T00:00:00.000Z";
 const AUTHORITY = {
   product: { deploymentId: DEPLOYMENT_ID, authorityEpoch: 1, fencingToken: 1 },
@@ -65,7 +67,7 @@ function protector() {
   });
 }
 
-async function fixture() {
+async function fixture(options: { readonly forkedFrom?: (threadId: ThreadId) => ThreadId } = {}) {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-prompt-bundle-"));
   roots.push(stateRoot);
   await mkdir(path.join(stateRoot, "data"), { recursive: true });
@@ -97,12 +99,13 @@ async function fixture() {
          'sha256:bundle-trigger', 'active', ?, 'application/octet-stream')`,
     )
     .run(OWNER_ID, AGENT_ID, NOW);
-  database
-    .prepare(
-      `INSERT INTO threads (id, owner_id, agent_id, revision, status, created_at, updated_at)
+  for (const threadId of [THREAD_ID, FORK_THREAD_ID])
+    database
+      .prepare(
+        `INSERT INTO threads (id, owner_id, agent_id, revision, status, created_at, updated_at)
        VALUES (?, ?, ?, 0, 'open', ?, ?)`,
-    )
-    .run(THREAD_ID, OWNER_ID, AGENT_ID, NOW, NOW);
+      )
+      .run(threadId, OWNER_ID, AGENT_ID, NOW, NOW);
   for (const name of RUNS) {
     database
       .prepare(
@@ -153,6 +156,9 @@ async function fixture() {
     trace: async (input) => {
       (input.eventType === PROMPT_BUNDLE_USED_EVENT ? usedTraces : traces).push(input);
     },
+    ...(options.forkedFrom
+      ? { forkedFrom: async (threadId) => options.forkedFrom?.(threadId) }
+      : {}),
   });
   const rows = () => {
     const reader = openQualifiedDatabase(databasePath);
@@ -280,6 +286,56 @@ describe.each(["worker", "direct"] as const)("thread prompt bundles through %s",
       expect(resource.traces).toEqual([]);
     } finally {
       await resource.repository.close();
+    }
+  });
+
+  const forkInput = (toolNames: readonly string[], candidate: string) => {
+    const own = input("second", {
+      toolNames,
+      request: { threadId: FORK_THREAD_ID },
+      hasHistory: true,
+    });
+    return {
+      ...own,
+      candidate: { systemPrompt: candidate, tools: JSON.stringify([{ name: "memory_recall" }]) },
+    };
+  };
+
+  it("[ADR-0369] a fork starts with the prompt and tools its main conversation froze, not with a fresh pick", async () => {
+    const resource = await fixture({ forkedFrom: () => THREAD_ID });
+    try {
+      const main = await resource.service.resolve(input("first"));
+      const fork = await resource.service.resolve(
+        forkInput(["read", "memory_recall"], "重新挑过工具的规则"),
+      );
+      expect(fork).toEqual(main);
+      expect(
+        await resource.repository.threadPromptBundles().latest({
+          ownerId: OWNER_ID,
+          agentId: AGENT_ID,
+          threadId: FORK_THREAD_ID,
+        }),
+      ).toMatchObject({ generation: 1, origin: "rollout" });
+    } finally {
+      await resource.repository.close();
+    }
+  });
+
+  it("[ADR-0369] REVERSE: another conversation keeps its own pick, and so does a fork whose tool set differs from the main conversation", async () => {
+    const separate = await fixture();
+    const different = await fixture({ forkedFrom: () => THREAD_ID });
+    try {
+      await separate.service.resolve(input("first"));
+      expect(
+        await separate.service.resolve(forkInput(["read", "memory_recall"], "自己挑的规则")),
+      ).toMatchObject({ systemPrompt: "自己挑的规则" });
+      await different.service.resolve(input("first"));
+      expect(
+        await different.service.resolve(forkInput(["memory_recall"], "工具不同的规则")),
+      ).toMatchObject({ systemPrompt: "工具不同的规则" });
+    } finally {
+      await separate.repository.close();
+      await different.repository.close();
     }
   });
 

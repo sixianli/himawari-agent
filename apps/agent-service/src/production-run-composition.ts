@@ -29,6 +29,7 @@ import {
   type SandboxExecutionRecord,
   SessionTraceRecorder,
   ThreadPromptBundleService,
+  type ThreadPromptBundleServiceDependencies,
   type ToolRefusalConfiguration,
   type TraceStorePort,
   type WorkerRunPort,
@@ -129,6 +130,7 @@ export interface ProductionRunCompositionOptions {
   ) => Promise<string>;
   readonly onTitleFailure?: (error: unknown) => void;
   readonly onCacheKeepaliveFailure?: (error: unknown) => void;
+  readonly forkedFrom?: ThreadPromptBundleServiceDependencies["forkedFrom"];
   readonly onIdleCompaction?: (observation: IdleCompactionObservation) => void;
   readonly memoryCapture?: {
     readonly product: IncrementalMemoryProductPort;
@@ -528,6 +530,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
             clock,
             ids,
             trace: (input) => trace.record(input),
+            ...(options.forkedFrom ? { forkedFrom: options.forkedFrom } : {}),
           }),
           { resolve: "pi.prompt_bundle" },
         );

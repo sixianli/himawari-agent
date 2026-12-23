@@ -21,9 +21,19 @@ export interface RelayExchange {
   readonly sentAt: number;
   readonly answeredAt: number;
   readonly usage: EvalUsage | undefined;
+  readonly cacheWriteFiveMinutes: number;
 }
 
 export type RelayFetch = (url: string, init: RequestInit) => Promise<Response>;
+
+function cacheWriteFiveMinutes(text: string): number {
+  return Math.max(
+    0,
+    ...[...text.matchAll(/"ephemeral_5m_input_tokens":\s*(\d+)/gu)].map((match) =>
+      Number(match[1]),
+    ),
+  );
+}
 
 async function body(request: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -145,6 +155,7 @@ export async function startModelRelay(input: {
             sentAt,
             answeredAt: Date.now(),
             usage,
+            cacheWriteFiveMinutes: cacheWriteFiveMinutes(text),
           });
         },
         () => {

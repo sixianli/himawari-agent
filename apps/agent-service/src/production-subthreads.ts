@@ -818,10 +818,14 @@ export class ProductionSubthreads {
     return { threadId, kind: await this.kindOfThread(threadId) };
   }
 
-  async isFork(threadId: string): Promise<boolean> {
+  async forkedFrom(threadId: string): Promise<MessagesQuery["threadId"] | undefined> {
     const { ownerId, agentId } = this.#scope as Pick<MessagesQuery, "ownerId" | "agentId">;
     const thread = await this.#options.threads.read(ownerId, agentId, threadId as never);
-    return thread?.lineage != null;
+    return thread?.lineage?.sourceThreadId;
+  }
+
+  async isFork(threadId: string): Promise<boolean> {
+    return (await this.forkedFrom(threadId)) !== undefined;
   }
 
   async open(threadId: string): Promise<SubthreadRecord | undefined> {

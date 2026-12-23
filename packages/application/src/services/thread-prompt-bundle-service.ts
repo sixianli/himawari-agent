@@ -12,6 +12,7 @@ import type { RunPayloadArtifactPort } from "../ports/run-payload-artifacts.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
 import type {
   RuntimePromptBundle,
+  RuntimePromptBundleCandidate,
   RuntimePromptBundlePort,
   RuntimePromptBundleResolveInput,
   ThreadPromptBundleIdentity,
@@ -21,8 +22,8 @@ import type {
   ThreadPromptBundleStorePort,
 } from "../ports/thread-prompt-bundles.js";
 import { canonicalAuthorizationSnapshot } from "./action-intent-snapshot.js";
-import type { RecordTraceInput } from "./session-trace-recorder.js";
 import { classificationRank } from "./model-visibility.js";
+import type { RecordTraceInput } from "./session-trace-recorder.js";
 
 export const LEGACY_REDACTION_RULESET = 1;
 export const MINIMUM_THREAD_RULESET = EGRESS_RULESET_FIRST_KEEPS_IDENTIFIERS;
@@ -62,6 +63,7 @@ export interface ThreadPromptBundleServiceDependencies {
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
   readonly trace: (input: RecordTraceInput) => Promise<unknown>;
+  readonly forkedFrom?: (threadId: ThreadId) => Promise<ThreadId | undefined>;
 }
 
 interface Pin {
@@ -201,6 +203,8 @@ export class ThreadPromptBundleService implements RuntimePromptBundlePort {
     scope: ThreadPromptBundleScope,
   ): Promise<RuntimePromptBundle> {
     let latest = await this.#dependencies.store.latest(scope);
+    const inherited = latest ? undefined : await this.#inherited(input, scope);
+    const frozen = inherited ? { ...input, candidate: inherited } : input;
     for (let attempt = 0; attempt < MAXIMUM_CREATE_ATTEMPTS; attempt += 1) {
       let compactionRefresh = false;
       let origin: ThreadPromptBundleOrigin | undefined = latest
@@ -218,7 +222,7 @@ export class ThreadPromptBundleService implements RuntimePromptBundlePort {
           compactionRefresh = true;
         } else return opened;
       }
-      const result = await this.#create(input, scope, latest, origin as ThreadPromptBundleOrigin);
+      const result = await this.#create(frozen, scope, latest, origin as ThreadPromptBundleOrigin);
       if (result.created) {
         if (
           latest &&
@@ -232,6 +236,19 @@ export class ThreadPromptBundleService implements RuntimePromptBundlePort {
       latest = result.record;
     }
     throw new Error("RUNTIME_PROMPT_BUNDLE_CONTENDED");
+  }
+
+  async #inherited(
+    input: RuntimePromptBundleResolveInput,
+    scope: ThreadPromptBundleScope,
+  ): Promise<RuntimePromptBundleCandidate | undefined> {
+    const threadId = await this.#dependencies.forkedFrom?.(scope.threadId);
+    if (threadId === undefined) return undefined;
+    const parent = await this.#dependencies.store.latest({ ...scope, threadId });
+    if (!parent || promptBundleChange(parent, input.identity, input.request.dataClassification))
+      return undefined;
+    const { systemPrompt, tools } = await this.#open(parent);
+    return toolSchemaChanged(tools, input.candidate.tools) ? undefined : { systemPrompt, tools };
   }
 
   #toolsAvailable(bundle: RuntimePromptBundle, identity: ThreadPromptBundleIdentity): boolean {
