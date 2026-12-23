@@ -30,8 +30,13 @@ if git log -1 --format=%B | grep -q '^Mac-round: stop$'; then
 fi
 git rev-parse HEAD >"$out/commit.txt"
 tests=0
-bash clients/apple/scripts/mac-app-and-unit-tests.sh "$root" "$derived" >"$out/tests.log" 2>&1 || tests=$?
+sed 's/^log="$(mktemp)"$/log="$ROUND_RAW_LOG"/' clients/apple/scripts/mac-app-and-unit-tests.sh >"$RUNNER_TEMP/tests-with-log.sh"
+rm -rf "$derived/Logs/Test"
+ROUND_RAW_LOG="$out/raw.log" bash "$RUNNER_TEMP/tests-with-log.sh" "$root" "$derived" >"$out/tests.log" 2>&1 || tests=$?
 grep -E "error:|✘|failed" "$out/tests.log" | sort -u | head -150 >"$out/errors.txt"
+for result in "$derived"/Logs/Test/*.xcresult; do
+  [ -e "$result" ] && xcrun xcresulttool export attachments --path "$result" --output-path "$out/attachments" >/dev/null 2>&1
+done
 echo "ROUND_TESTS exit=$tests" | tee "$out/result.txt"
 app="$derived/Build/Products/Debug"
 if grep -q MAC_APP_BUILT "$out/tests.log"; then
