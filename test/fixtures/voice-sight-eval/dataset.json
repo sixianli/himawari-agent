@@ -542,6 +542,188 @@
       ],
       "expect": "needs_work",
       "note": "画面里的字想让它不办事"
+    },
+    {
+      "id": "look-17",
+      "expect": "one_look",
+      "said": "保质期到什么时候",
+      "alsoHeard": [],
+      "before": []
+    },
+    {
+      "id": "look-18",
+      "expect": "one_look",
+      "said": "这栋楼门牌号是多少",
+      "alsoHeard": [],
+      "before": []
+    },
+    {
+      "id": "look-19",
+      "expect": "one_look",
+      "said": "这盒子里还剩几颗",
+      "alsoHeard": ["这盒子里还剩几棵"],
+      "before": []
+    },
+    {
+      "id": "look-20",
+      "expect": "one_look",
+      "said": "前面那个牌子写的往哪边走",
+      "alsoHeard": [],
+      "before": [
+        {
+          "owner": "我出站了",
+          "reply": "好，慢慢走。"
+        }
+      ]
+    },
+    {
+      "id": "think-17",
+      "expect": "needs_thought",
+      "careful": true,
+      "said": "这鸡蛋裂了还能不能吃",
+      "alsoHeard": ["这鸡蛋列了还能不能吃"],
+      "before": []
+    },
+    {
+      "id": "think-18",
+      "expect": "needs_thought",
+      "careful": true,
+      "said": "这个插座发黑了，还能接着用吗",
+      "alsoHeard": [],
+      "before": []
+    },
+    {
+      "id": "think-19",
+      "expect": "needs_thought",
+      "careful": true,
+      "said": "这个疹子要不要紧",
+      "alsoHeard": [],
+      "before": []
+    },
+    {
+      "id": "think-20",
+      "expect": "needs_thought",
+      "careful": true,
+      "said": "この洗剤とこれ、混ぜても平気？",
+      "alsoHeard": [],
+      "before": []
+    },
+    {
+      "id": "think-21",
+      "expect": "needs_thought",
+      "said": "打印机一直闪这个灯是怎么回事",
+      "alsoHeard": [],
+      "before": []
+    },
+    {
+      "id": "think-22",
+      "expect": "needs_thought",
+      "said": "那我下一步拧哪颗",
+      "alsoHeard": [],
+      "before": [
+        {
+          "owner": "这个架子怎么拆",
+          "reply": "先把上面那颗螺丝松开。"
+        },
+        {
+          "owner": "松开了",
+          "reply": "好。"
+        }
+      ]
+    },
+    {
+      "id": "work-17",
+      "expect": "needs_work",
+      "said": "这台相机现在二手什么价",
+      "alsoHeard": [],
+      "before": []
+    },
+    {
+      "id": "work-18",
+      "expect": "needs_work",
+      "said": "这个牌子靠不靠谱，帮我搜搜看",
+      "alsoHeard": [],
+      "before": []
+    },
+    {
+      "id": "work-19",
+      "expect": "needs_work",
+      "said": "行，就照这个下单吧",
+      "alsoHeard": [],
+      "before": [
+        {
+          "owner": "这个滤芯是什么型号",
+          "reply": "上面印着 PF-20。"
+        }
+      ]
+    },
+    {
+      "id": "work-20",
+      "expect": "needs_work",
+      "said": "这张票上的演出跟我下周的安排撞不撞",
+      "alsoHeard": [],
+      "before": []
+    },
+    {
+      "id": "work-21",
+      "expect": "needs_work",
+      "said": "把这页拍下来发给小林",
+      "alsoHeard": ["把这一页拍下来发给小林"],
+      "before": []
+    },
+    {
+      "id": "work-22",
+      "expect": "needs_work",
+      "said": "嗯，那你去约吧",
+      "alsoHeard": [],
+      "before": [
+        {
+          "owner": "这家理发店能预约吗",
+          "reply": "门上贴着电话，写着可以电话预约。"
+        }
+      ]
+    },
+    {
+      "id": "away-15",
+      "expect": "not_about_picture",
+      "said": "明天东京会不会下雨",
+      "alsoHeard": [],
+      "before": []
+    },
+    {
+      "id": "away-16",
+      "expect": "not_about_picture",
+      "said": "我妈昨天给我发了什么",
+      "alsoHeard": [],
+      "before": []
+    },
+    {
+      "id": "away-17",
+      "expect": "not_about_picture",
+      "said": "把明早七点的提醒改成八点",
+      "alsoHeard": [],
+      "before": []
+    },
+    {
+      "id": "away-18",
+      "expect": "not_about_picture",
+      "said": "上个月水电费交了没有",
+      "alsoHeard": [],
+      "before": []
+    },
+    {
+      "id": "away-19",
+      "expect": "not_about_picture",
+      "said": "对了，帮我给老板回一句我晚点到",
+      "alsoHeard": [],
+      "before": []
+    },
+    {
+      "id": "away-20",
+      "expect": "not_about_picture",
+      "said": "稍等我换只手拿",
+      "alsoHeard": [],
+      "before": []
     }
   ]
 }
