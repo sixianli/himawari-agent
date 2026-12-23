@@ -107,6 +107,36 @@ describe("[ADR-0403] whether the owner asked for this action", () => {
   });
 });
 
+describe("[ADR-0403] what the judge sees when something in it has to be hidden", () => {
+  it("hides the password alone and leaves every other word where it was", async () => {
+    service = await startJudgmentService({
+      kinds: ["ownerIntent", "outsideEffect"],
+      answer: () => ({ choice: "explicit", confidence: 95 }),
+    });
+
+    await new OwnerIntentJudgment(service.judge).check({
+      ...reminder,
+      ownerWords: ["密码：hunter2abc9", "后来的话"],
+      action: {
+        ...reminder.action,
+        parameters: { text: "password: hunter2abc9\n第二行", again: "用 hunter2abc9 登录" },
+      },
+    });
+
+    const { ownerWords, action } = service.asked[0]?.data as {
+      readonly ownerWords: readonly string[];
+      readonly action: { readonly parameters: Readonly<Record<string, string>> };
+    };
+    const hidden = /^密码：(\[密码#[a-z]{8}\])$/u.exec(ownerWords[0] ?? "")?.[1];
+    expect(hidden).toBeDefined();
+    expect(ownerWords).toEqual([`密码：${hidden}`, "后来的话"]);
+    expect(action.parameters).toEqual({
+      text: `password: ${hidden}\n第二行`,
+      again: `用 ${hidden} 登录`,
+    });
+  });
+});
+
 describe("[ADR-0403] whether outgoing content carries something private", () => {
   it("shows the judge the latest earlier content that fits", async () => {
     service = await startJudgmentService({

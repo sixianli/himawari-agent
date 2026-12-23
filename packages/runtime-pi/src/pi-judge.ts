@@ -174,9 +174,11 @@ export class PiJudge implements JudgmentPort {
     });
     const { model, modelRuntime, resolveSecret } = binding;
     if (resolveSecret === undefined) throw new JudgmentFailure("MODEL_MISSING");
-    const guarded = egress
-      .exchange(egressContext)
-      .wrapFetch<FetchFunction>(this.#options.fetch ?? globalThis.fetch);
+    const exchange = egress.exchange(egressContext);
+    const guarded = exchange.wrapFetch<FetchFunction>(this.#options.fetch ?? globalThis.fetch);
+    const shown = await exchange.maskedFields(data, "owner_message").catch((): never => {
+      throw new JudgmentFailure("NOT_SENT");
+    });
     let status = 0;
     let notSent = false;
     const fetch: FetchFunction = async (input, init) => {
@@ -210,7 +212,7 @@ export class PiJudge implements JudgmentPort {
               {
                 role: "user",
                 timestamp: Date.now(),
-                content: [{ type: "text", text: JSON.stringify(data) }],
+                content: [{ type: "text", text: JSON.stringify(shown) }],
               },
             ],
           },
