@@ -4,10 +4,11 @@ document_type: adr
 decision_status: accepted
 supersedes: ""
 superseded_by: ""
+amended_by: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md"
 amends: "docs/adr/0313-app-code-mode.md"
 date: "2026-12-04"
 covers: ""
-verified_at: "8abf611ca22099bfc4f96aebe9652a6d6110241c"
+verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 implementation: in_progress
 ---
 
@@ -58,6 +59,8 @@ implementation: in_progress
 
 ## 决定
 
+2026-12-21 起：查清为什么撤回一次都没用过之前，本 ADR 不再加功能（[ADR 0364](0364-adjust-seven-accepted-decisions-after-the-december-review.md) 决定 7）。
+
 本 ADR 依据愿景原则“边界与可逆性”优先于“主动性与效率”：多等几秒换来能反悔。
 
 <a id="record"></a>
@@ -84,7 +87,7 @@ implementation: in_progress
 
 登记表里的 `undo` 取四个值：`program`（一键撤回）、`assisted`（请 Himawari 补救）、`none`（撤不回）、`not_listed`（对话本身的动作，例如告诉主人、开子任务、建待办，以及编程和受管流程这类另有记录的动作，都不进清单）。“等几秒再发”不是登记值：凡是 `sideEffect: "irreversible"` 的动作，程序一律先进等待窗口，窗口过后再按它登记的 `assisted` 或 `none` 显示。撤不回的动作登记成 `program`，登记表构造时报错。
 
-6. **等几秒再发**照 Gmail（前提 4）：放行之后先排队，窗口到了才真正执行；窗口长度是设置项，起始值 10 秒（Gmail 可选 5 到 30 秒，10 秒够在手机上看到再点），主人可改，可设 0。排队期间服务重启不丢，重启后照常到点执行。
+6. **等几秒再发**照 Gmail（前提 4）：放行之后先排队，窗口到了才真正执行；窗口长度是设置项，起始值 10 秒（Gmail 可选 5 到 30 秒，10 秒够在手机上看到再点），主人可改。设成 0 只对他刚点了同意或选项的那一次有效；靠以前给的长期同意放行、这次没有问他的，至少等 5 秒（[ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md#spend-send-delete) 决定 7）。排队期间服务重启不丢，重启后照常到点执行。
 7. **一键撤回前先核对现状**：目标在那之后被别人改过（例如日历事件又被你手动改了），不盲目覆盖，停下告诉主人。撤回本身也是一条有后果的动作，同样过出口、同样记账，并标明撤的是哪一条。
 8. 不信应用自己的说法：MCP 没有撤回字段，标注也不可信（前提 12），所以连接应用的写操作一律按上表第二、三行处理，不因为应用自称“可撤销”就给一键撤回。
 9. 停任务（[ADR 0320](0320-subthreads-form-a-task-tree-that-stops-together.md)）时从账里读出这棵任务树做过的事，还在窗口里的直接取消，其余照实说“已做了哪些、哪些撤不回”（[PRD v0.3](https://github.com/sixianli/himawari-agent/blob/2f0f9f248a3a71295db329d8919a2e182c27e8a9/docs/prd-v0.3.md#conversation)）。
@@ -135,6 +138,6 @@ implementation: in_progress
 ## 后果
 
 - 好处：做过的事只在一处看全，漏记会被关卡拦下；发信等撤不回的事多了一个反悔窗口；20 封信只点一次。
-- 代价：撤不回的动作都晚 N 秒才真正发出（主人可设 0）；Code Mode 多预演一遍；新增一张表和一次迁移。
+- 代价：撤不回的动作都晚 N 秒才真正发出（主人可设 0，只对他当场同意的那一次有效）；Code Mode 多预演一遍；新增一张表和一次迁移。
 - 改动范围：权限出口、登记表、Code Mode 运行器、发信、iPhone 的 Himawari 页和对话底部横条。
 - Andy 2026-12-04 11:49 JST 在决策卡上选“同意，开工编码”；ADR 0313 决定 7 已改成指向本 ADR。
