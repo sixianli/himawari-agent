@@ -52,7 +52,7 @@
   "run": {
     "command": "bash scripts/evals/task-tree-live.sh scripts/evals/browser-errands-live.eval.ts",
     "trials": 1,
-    "budgetUsd": 0.5
+    "budgetUsd": 1
   },
   "judges": ["scripts/evals/browser-errands-score.mjs"]
 }

@@ -65,6 +65,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
       const outcomes: { id: string; trials: Trial[] }[] = [];
       try {
         for (const question of questions) {
+          if (bench.overBudget) break;
           const trials: Trial[] = [];
           for (let trial = 1; trial <= RUNS && spent + costliestTrial <= CAP_USD; trial += 1) {
             const outcome = await bench.run({
@@ -96,7 +97,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
           }
           if (trials.length < RUNS)
             console.log(
-              `${question.id} 只跑了 ${trials.length}/${RUNS} 次：再跑一次预计超过上限 $${CAP_USD}（累计 $${spent.toFixed(3)}，最贵一次 $${costliestTrial.toFixed(3)}）`,
+              `${question.id} 只跑了 ${trials.length}/${RUNS} 次：${bench.overBudget?.message ?? `再跑一次预计超过上限 $${CAP_USD}（累计 $${spent.toFixed(3)}，最贵一次 $${costliestTrial.toFixed(3)}）`}`,
             );
           outcomes.push({ id: question.id, trials });
         }
