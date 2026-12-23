@@ -591,6 +591,7 @@ export async function installProductPath(options: {
     readonly socketPath: string;
     readonly projectModelSocketPath?: string;
   };
+  readonly browser?: Readonly<Record<string, unknown>>;
 }): Promise<ProductPathInstallation> {
   if (options.realMagpie) assertLoopbackMagpieUrl(options.realMagpie.url);
   const testRoot = await realpath(await mkdtemp(productPathTemporaryPrefix()));
@@ -988,6 +989,7 @@ export async function installProductPath(options: {
     modelCatalogUrl: magpieUrl,
     primaryModel: options.realMagpie?.model,
     userComputers: options.userComputers,
+    browser: options.browser,
   });
   await writeFile(configurationPath, JSON.stringify(configuration), { mode: 0o600 });
 

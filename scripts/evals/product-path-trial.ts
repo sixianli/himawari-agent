@@ -26,6 +26,7 @@ import {
   requireEvalComputers,
 } from "./eval-computer.ts";
 import { type ProjectOutcome, readProjects, unsettledLineEndings } from "./eval-projects.ts";
+import type { OwnerAnswer, OwnerAtHand } from "./owner-at-hand.ts";
 import { settleState } from "./task-tree-score.mjs";
 
 const UPSTREAM = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
@@ -35,6 +36,7 @@ const SETTLE_TIMEOUT_MS = Number(process.env["EVAL_SETTLE_MS"] ?? "480000");
 const QUIET_MS = 8_000;
 const CONTEXT_WINDOW = 1_048_576;
 const MAX_TOKENS = 32_768;
+const OWNER_LOOKS_EVERY_MS = 1_000;
 const WORKSPACE_FILE_LIMIT = 200;
 const WORKSPACE_BYTES_LIMIT = 64 * 1024;
 
@@ -79,6 +81,7 @@ export interface TrialInput {
   readonly approves?: readonly string[];
   readonly settleMs?: number;
   readonly inspect?: (made: MadeProjects) => Promise<unknown>;
+  readonly ownerAtHand?: OwnerAtHand;
 }
 
 export interface MadeProjects {
@@ -99,6 +102,7 @@ export interface TrialOutcome {
   readonly ledgerUsd: number;
   readonly toolSteps: readonly {
     readonly runId: string;
+    readonly itemId: string;
     readonly name: string;
     readonly phase: string;
     readonly input: string;
@@ -109,6 +113,7 @@ export interface TrialOutcome {
   readonly approvalsGiven: readonly string[];
   readonly projects: readonly ProjectOutcome[];
   readonly inspected: unknown;
+  readonly asked: readonly OwnerAnswer[];
 }
 
 const FINISHED_RUNS = ["completed", "failed", "cancelled"];
@@ -171,6 +176,7 @@ async function settle(
   databasePath: string,
   timeoutMs: number,
   answerApprovals: () => Promise<boolean>,
+  ownerAnswers = false,
 ): Promise<Ending> {
   let calm: { state: Exclude<Ending, "timeout">; since: number } | null = null;
   const done = await until(async () => {
@@ -184,7 +190,7 @@ async function settle(
       awaitingApprovalRuns: counts.awaitingApproval,
       pendingInbox: counts.inbox + counts.lineEndings,
     });
-    if (state === "busy") {
+    if (state === "busy" || (ownerAnswers && state === "waiting_owner")) {
       calm = null;
       return false;
     }
@@ -193,6 +199,33 @@ async function settle(
   }, timeoutMs);
   const last = calm as { state: Exclude<Ending, "timeout"> } | null;
   return done && last ? last.state : "timeout";
+}
+
+function attend(
+  device: ProductPathDevice,
+  threadId: string,
+  ownerAtHand: OwnerAtHand,
+  asked: OwnerAnswer[],
+): { stop(): Promise<void> } {
+  const seen = new Set<string>();
+  let present = true;
+  const watching = (async () => {
+    while (present) {
+      for (const approval of await device.approvals()) {
+        if (seen.has(approval.approvalRequestId)) continue;
+        seen.add(approval.approvalRequestId);
+        asked.push(await ownerAtHand(device, threadId, approval));
+      }
+      await new Promise((resolve) => setTimeout(resolve, OWNER_LOOKS_EVERY_MS));
+    }
+  })();
+  watching.catch(() => undefined);
+  return {
+    stop: () => {
+      present = false;
+      return watching;
+    },
+  };
 }
 
 function pendingApprovals(databasePath: string): string[] {
@@ -254,6 +287,7 @@ export async function openProductPathBench(build: {
   readonly context: string;
   readonly capUsd: number;
   readonly projectModelSocketPath?: string;
+  readonly browser?: Readonly<Record<string, unknown>>;
 }): Promise<ProductPathBench> {
   const computers = new UserComputerClient(requireEvalComputers());
   const budget = createEvalBudget({ capUsd: build.capUsd, price: PRODUCT_PATH_MODEL.cost });
@@ -340,6 +374,7 @@ export async function openProductPathBench(build: {
           ? { projectModelSocketPath: build.projectModelSocketPath }
           : {}),
       },
+      ...(build.browser ? { browser: build.browser } : {}),
     });
     let summary: unknown;
     let ending: Ending = "timeout";
@@ -355,6 +390,8 @@ export async function openProductPathBench(build: {
     let projects: readonly ProjectOutcome[] = [];
     let inspected: unknown = null;
     const settleMs = input.settleMs ?? SETTLE_TIMEOUT_MS;
+    const asked: OwnerAnswer[] = [];
+    let attending: ReturnType<typeof attend> | null = null;
     try {
       for (const file of input.files ?? []) {
         const target = path.join(installation.workspace, file.path);
@@ -382,6 +419,7 @@ export async function openProductPathBench(build: {
         return wanted.length > 0;
       };
       const { runIdsBefore } = await device.send(main, input.message);
+      if (input.ownerAtHand) attending = attend(device, main, input.ownerAtHand, asked);
       let mainRunId: string | undefined;
       for (let attempt = 0; attempt < 120 && !mainRunId; attempt += 1) {
         mainRunId = (await device.thread(main)).runs.find(
@@ -413,12 +451,23 @@ export async function openProductPathBench(build: {
                   settleMs,
                   250,
                 )
-              : (await settle(installation.databasePath, settleMs, answerApprovals)) !== "timeout";
+              : (await settle(
+                  installation.databasePath,
+                  settleMs,
+                  answerApprovals,
+                  attending !== null,
+                )) !== "timeout";
         if (!ready) break;
         await device.send(main, turn.say);
         turnsSent += 1;
       }
-      ending = await settle(installation.databasePath, settleMs, answerApprovals);
+      ending = await settle(
+        installation.databasePath,
+        settleMs,
+        answerApprovals,
+        attending !== null,
+      );
+      await attending?.stop();
       const replies = (await device.thread(main)).messages.filter(
         (message) => message.role === "agent",
       );
@@ -429,6 +478,7 @@ export async function openProductPathBench(build: {
           if (record.kind === "tool")
             toolSteps.push({
               runId: run.runId,
+              itemId: record.itemId,
               name: record.name,
               phase: record.phase,
               input: record.input.slice(0, 400),
@@ -450,6 +500,7 @@ export async function openProductPathBench(build: {
       await installation.stop();
       summary = await installation.taskTreeSummary(mainRunId);
     } finally {
+      await attending?.stop().catch(() => undefined);
       for (const { id } of projects)
         await computers.closeProject({ ownerId: installation.ownerId, project: id });
       await installation.close();
@@ -468,6 +519,7 @@ export async function openProductPathBench(build: {
       approvalsGiven,
       projects,
       inspected,
+      asked,
     };
   }
 

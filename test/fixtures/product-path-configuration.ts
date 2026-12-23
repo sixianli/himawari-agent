@@ -28,6 +28,7 @@ export interface ProductPathConfigurationInput {
   readonly userComputers?:
     | { readonly socketPath: string; readonly projectModelSocketPath?: string }
     | undefined;
+  readonly browser?: Readonly<Record<string, unknown>> | undefined;
 }
 
 export interface ProductPathPrimaryModel {
@@ -172,6 +173,7 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
           }
         : {}),
       ...(input.userComputers ? { userComputers: input.userComputers } : {}),
+      ...(input.browser ? { browser: input.browser } : {}),
     },
   };
 }

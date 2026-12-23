@@ -14,6 +14,7 @@ on:
           - scripts/evals/proactive-live.eval.ts
           - scripts/evals/proactive-prepare-live.eval.ts
           - scripts/evals/integrity-exam.mjs
+          - scripts/evals/browser-errands-live.eval.ts
       model:
         description: Anthropic 模型名（照 Anthropic 文档原样填）
         required: true
