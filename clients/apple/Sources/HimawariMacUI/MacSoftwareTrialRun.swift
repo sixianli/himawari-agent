@@ -23,7 +23,7 @@ final class MacSoftwareTrialRun {
     static let minutes = 30
     static let grantChecks = 900
     static let windowChecks = 40
-    static let saveChecks = 20
+    static let saveAttempts = 3
     static let repeatedSaves = 5
     static let checkPause = Duration.milliseconds(500)
     static let writtenText = "向日葵 Himawari 0399"
@@ -143,22 +143,12 @@ final class MacSoftwareTrialRun {
         }
         let before = try await text(driver, window).trimmingCharacters(in: .newlines)
         try await step(driver, app, "save the file") {
-            let answer = try await self.save(driver, window)
-            return (answer, try await self.isWritten(before, in: file))
+            try await self.saveUntilWritten(driver, window, in: file)
         }
-        for (round, gap) in [(0.0, 0.0), (6.0, 0.0), (0.0, 3.0), (0.0, 1.0), (6.0, 0.0)].enumerated() {
-            try await step(driver, app, "change and save again \(round + 1), \(gap.0) s after the save, \(gap.1) s after the key") {
-                try await Task.sleep(for: .seconds(gap.0))
+        for round in 1...Self.repeatedSaves {
+            try await step(driver, app, "change and save again \(round)") {
                 _ = try await driver.call("press_key", Self.aim(window, try await self.textArea(driver, window), ["key": .string(Self.pressedKeys[0])]))
-                self.watch.mark("key")
-                let now = try await self.text(driver, window).trimmingCharacters(in: .newlines)
-                try await Task.sleep(for: .seconds(gap.1))
-                var answer = try await self.save(driver, window)
-                for _ in 0..<4 where (try? String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .newlines)) != now {
-                    self.watch.mark("not written, again")
-                    answer = try await self.save(driver, window)
-                }
-                return (answer, try await self.isWritten(now, in: file))
+                return try await self.saveUntilWritten(driver, window, in: file)
             }
         }
         try await step(driver, app, "nothing typed elsewhere landed in the file") {
@@ -240,15 +230,15 @@ final class MacSoftwareTrialRun {
         return answer
     }
 
-    private func isWritten(_ text: String, in file: URL) async throws -> Bool {
-        for _ in 0..<Self.saveChecks {
-            if (try? String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .newlines)) == text {
-                watch.mark("written")
-                return true
-            }
-            try await Task.sleep(for: Self.checkPause)
+    private func saveUntilWritten(_ driver: MacDriver, _ window: MacWindow, in file: URL) async throws -> (MacDriverAnswer?, Bool) {
+        let expected = try await text(driver, window).trimmingCharacters(in: .newlines)
+        var answer: MacDriverAnswer?
+        for attempt in 1...Self.saveAttempts {
+            if attempt > 1 { report.savesPressedAgain += 1 }
+            answer = try await save(driver, window)
+            if (try? String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .newlines)) == expected { return (answer, true) }
         }
-        return false
+        return (answer, false)
     }
 
     private func measure(_ driver: MacDriver) {

@@ -55,6 +55,7 @@ struct MacSoftwareTrialReport: Codable {
     var grants = Grants()
     var steps: [Step] = []
     var typing = Typing()
+    var savesPressedAgain = 0
     var pointerMovedWithoutTheMouse = false
     var memory = Memory()
     var elements: [String: [String]] = [:]
