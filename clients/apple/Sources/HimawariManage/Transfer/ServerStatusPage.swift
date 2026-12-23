@@ -49,7 +49,7 @@ struct ServerStatusReport: Equatable {
     static let memoryBackground = "memory-background"
 
     static let serviceOrder = [
-        "model-provider", "worker", "memory-embedding", "memory-persistence", "memory-background", "sqlite",
+        "model-provider", "judgment", "worker", "memory-embedding", "memory-persistence", "memory-background", "sqlite",
         "schema", "payload-keyring", "identity-trust", "recovery", "authority",
     ]
 

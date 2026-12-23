@@ -11,6 +11,7 @@ export const MODEL_USAGE_PURPOSES = [
   "action-review",
   "review-prereview",
   "home-urgency",
+  "judgment",
   "rule-review",
   "cache-keepalive",
   "project",

@@ -165,6 +165,7 @@ it("lets the Agent reach each owner's computer only through the computer client"
     "COMPUTER_WORKSPACE",
     "PROJECT_LINE_HEADER",
     "PROJECT_RELAY_HOST",
+    "UNSAVED_COPIES_DIRECTORY",
     "USER_COMPUTER_REQUEST_BYTES",
     "UserComputerClient",
     "UserComputerError",

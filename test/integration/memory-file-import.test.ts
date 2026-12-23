@@ -241,12 +241,12 @@ describe("[ADR-0378] a file the owner says to keep becomes one batch of memories
             const known = matches[asks].find(([candidate]) => candidate === text)?.[1];
             const match = existing.find((memory) => memory.text === known);
             return match
-              ? { matchKey: match.key, probabilityPermille: 950 }
-              : { matchKey: null, probabilityPermille: 0 };
+              ? { matchKey: match.key, confidence: 950 }
+              : { matchKey: null, confidence: 0 };
           });
         },
       },
-      settings: { ...IMPORT_DUPLICATE_DEFAULTS },
+      settings: { ...IMPORT_DUPLICATE_DEFAULTS, minConfidence: 800 },
       onFailure: () => {},
     });
     const opened: string[] = [];

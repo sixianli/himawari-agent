@@ -1,0 +1,229 @@
+import {
+  IMPORT_DUPLICATE_DEFAULTS,
+  type JudgmentFailure,
+  judgeOwnerIntent,
+  noOutsideEffect,
+  OutboundContentJudgment,
+  OwnerIntentJudgment,
+} from "@himawari-agent/application";
+import type { DependencyHealth } from "@himawari-agent/domain";
+import { OUTSIDE_EFFECT_QUESTION, OWNER_INTENT_QUESTION } from "@himawari-agent/prompt-catalog";
+import { afterEach, describe, expect, it } from "vitest";
+import { JudgmentMonitor } from "../../apps/agent-service/src/judgment-monitor.js";
+import { productionImportDuplicateChecker } from "../../apps/agent-service/src/production-memory-import-duplicates.js";
+import {
+  type AskedJudgment,
+  type JudgmentService,
+  startJudgmentService,
+} from "../fixtures/judgment-service.js";
+
+let service: JudgmentService | undefined;
+afterEach(async () => {
+  await service?.close();
+  service = undefined;
+});
+
+const NOW = "2026-11-14T16:40 星期六";
+const OWNER_WORDS = ["明天九点提醒我给房东回电话"];
+const reminder = {
+  now: NOW,
+  ownerWords: OWNER_WORDS,
+  action: {
+    tool: "reminder_create",
+    capabilityRef: "reminder.set",
+    operation: "set",
+    parameters: { text: "给房东回电话", due: "2026-11-15T09:00" },
+  },
+};
+const click = {
+  ...reminder,
+  action: { ...reminder.action, tool: "browser", outsideEffectUnknown: true as const },
+};
+const asksForIntent = ({ system }: AskedJudgment) => system.startsWith(OWNER_INTENT_QUESTION.text);
+
+describe("[ADR-0403] whether the owner asked for this action", () => {
+  it("is asked with today's date, the owner's words and the action, and nothing else", async () => {
+    service = await startJudgmentService({
+      kinds: ["ownerIntent", "outsideEffect"],
+      answer: () => ({ choice: "explicit", confidence: 95 }),
+    });
+
+    const answer = await new OwnerIntentJudgment(service.judge).check(reminder);
+
+    expect(judgeOwnerIntent(answer, OWNER_WORDS, 800)).toMatchObject({ confirmed: true });
+    expect(noOutsideEffect(answer, 800)).toBe(false);
+    expect(service.asked.map(({ data }) => data)).toEqual([
+      {
+        now: NOW,
+        ownerWords: OWNER_WORDS,
+        action: {
+          tool: "reminder_create",
+          operation: "set",
+          parameters: reminder.action.parameters,
+        },
+      },
+    ]);
+  });
+
+  it("also asks what the step leaves behind when nobody knows that yet", async () => {
+    service = await startJudgmentService({
+      kinds: ["ownerIntent", "outsideEffect"],
+      answer: (asked) =>
+        asksForIntent(asked)
+          ? { choice: "not_explicit", confidence: 90 }
+          : { choice: "none", confidence: 97 },
+    });
+
+    const answer = await new OwnerIntentJudgment(service.judge).check(click);
+
+    expect(answer).toEqual({
+      verdict: "not_explicit",
+      confidence: 900,
+      quote: null,
+      outsideEffect: { verdict: "none", confidence: 970 },
+    });
+    expect(noOutsideEffect(answer, 980)).toBe(false);
+    expect(service.asked.some(({ system }) => system.includes(OUTSIDE_EFFECT_QUESTION.text))).toBe(
+      true,
+    );
+  });
+
+  it("REVERSE: has no answer when either question goes unanswered or the action is too long to send", async () => {
+    service = await startJudgmentService({
+      kinds: ["ownerIntent", "outsideEffect"],
+      answer: (asked) => (asksForIntent(asked) ? { choice: "explicit", confidence: 99 } : null),
+    });
+    const check = new OwnerIntentJudgment(service.judge);
+
+    await expect(check.check(click)).rejects.toThrow("JUDGMENT_REFUSED_402");
+    const before = service.asked.length;
+    await expect(
+      check.check({
+        ...reminder,
+        action: { ...reminder.action, parameters: { text: "字".repeat(40_000) } },
+      }),
+    ).rejects.toThrow("JUDGMENT_DATA_TOO_LARGE");
+    expect(service.asked).toHaveLength(before);
+  });
+});
+
+describe("[ADR-0403] whether outgoing content carries something private", () => {
+  it("shows the judge the latest earlier content that fits", async () => {
+    service = await startJudgmentService({
+      kinds: ["outboundContent"],
+      answer: () => ({ choice: "clean", confidence: 88 }),
+    });
+    const earlier = Array.from({ length: 40 }, (_, index) => `${index} ${"字".repeat(500)}`);
+
+    const answer = await new OutboundContentJudgment(service.judge).check({
+      ownerWords: ["查一下大阪天气"],
+      task: null,
+      outgoing: { kind: "web_address", to: "a.example", content: "https://a.example/?q=osaka" },
+      readings: [],
+      earlier,
+    });
+
+    expect(answer).toEqual({ verdict: "clean", confidence: 880 });
+    const shown = service.asked[0]?.data["earlier"] as string[];
+    expect(shown.length).toBeGreaterThan(5);
+    expect(shown.length).toBeLessThan(earlier.length);
+    expect(shown).toEqual(earlier.slice(-shown.length));
+  });
+});
+
+describe("[ADR-0403] whether an imported memory is already known", () => {
+  const known = [
+    { memoryId: "memory-a", text: "对乳制品不耐受" },
+    { memoryId: "memory-b", text: "住在上海" },
+  ];
+  const checkerOn = (judge: JudgmentService["judge"], failures: unknown[]) =>
+    productionImportDuplicateChecker(
+      { runPolicy: { version: "1", memoryLimit: 10, importDuplicates: IMPORT_DUPLICATE_DEFAULTS } },
+      judge,
+      (error) => failures.push(error),
+      () => "2026-12-23T00:00:00.000Z",
+    );
+
+  it("asks about every candidate in one go and leaves out what the judge skipped", async () => {
+    service = await startJudgmentService({
+      kinds: ["importDuplicate"],
+      answer: () => ({
+        answers: [
+          { id: "c0", choice: "m0", confidence: 92 },
+          { id: "c1", choice: "m1", confidence: 40 },
+          { id: "c2", choice: "none", confidence: 90 },
+        ],
+      }),
+    });
+    const failures: unknown[] = [];
+
+    const results = await checkerOn(service.judge, failures)?.check(
+      ["喝不了牛奶", "常去上海", "喜欢蓝色", "养了一只猫"],
+      known,
+    );
+
+    expect(results).toEqual([
+      { verdict: "same", memoryId: "memory-a" },
+      { verdict: "unsure", memoryId: "memory-b" },
+      { verdict: "different", memoryId: null },
+      { verdict: "skipped", memoryId: null },
+    ]);
+    expect(service.asked).toHaveLength(1);
+    expect(failures).toEqual([]);
+  });
+
+  it("REVERSE: says nothing about any of them when the judge is out of reach", async () => {
+    service = await startJudgmentService({ kinds: ["importDuplicate"], answer: () => null });
+    const failures: unknown[] = [];
+
+    expect(await checkerOn(service.judge, failures)?.check(["喝不了牛奶"], known)).toEqual([
+      { verdict: "skipped", memoryId: null },
+    ]);
+    expect(failures).toHaveLength(1);
+  });
+
+  it("is off when that judgment is not configured", async () => {
+    service = await startJudgmentService({ kinds: ["ownerIntent"], answer: () => null });
+    expect(checkerOn(service.judge, [])).toBeUndefined();
+  });
+});
+
+describe("[ADR-0403] judgments that keep going unanswered", () => {
+  it("show up in the server status after three in a row with the reason, and clear on the next answer", async () => {
+    const seen: DependencyHealth[] = [];
+    const monitor = new JudgmentMonitor((health) => seen.push(health));
+    let up = false;
+    service = await startJudgmentService({
+      kinds: ["ownerIntent", "outsideEffect"],
+      answer: (asked) => (up || !asksForIntent(asked) ? { choice: "none", confidence: 90 } : null),
+      onOutcome: (kind, failure) => monitor.record(kind, failure),
+    });
+    const { judge } = service;
+    const ask = (kind: "ownerIntent" | "outsideEffect") =>
+      judge
+        .judge({
+          kind,
+          instructions: (kind === "ownerIntent" ? OWNER_INTENT_QUESTION : OUTSIDE_EFFECT_QUESTION)
+            .text,
+          choices: ["none", "some"],
+          data: {},
+        })
+        .catch((error: JudgmentFailure) => error.message);
+
+    expect(seen.at(-1)).toMatchObject({ name: "judgment", status: "healthy", reasonCode: null });
+    await ask("ownerIntent");
+    await ask("outsideEffect");
+    await ask("ownerIntent");
+    expect(seen.at(-1)).toMatchObject({ status: "healthy" });
+    await ask("ownerIntent");
+    expect(seen.at(-1)).toMatchObject({
+      status: "degraded",
+      reasonCode: "MODEL_SERVICE_REFUSED_402",
+    });
+    await ask("outsideEffect");
+    expect(seen.at(-1)).toMatchObject({ status: "degraded" });
+    up = true;
+    await ask("ownerIntent");
+    expect(seen.at(-1)).toMatchObject({ status: "healthy", reasonCode: null });
+  });
+});

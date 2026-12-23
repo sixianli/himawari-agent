@@ -16,12 +16,14 @@
     }
   ],
   "watch": [
-    "packages/platform-node/src/memory-import-duplicate-decision.ts",
     "packages/application/src/services/memory-import-duplicates.ts",
+    "scripts/evals/claude-judge.ts",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "packages/application/src/services/judgment-answer.ts",
     "scripts/evals/background-prompts-live.eval.ts",
     "test/fixtures/background-prompts-eval/**"
   ],
-  "prompts": ["memory.import-conflict-question"],
+  "prompts": ["memory.import-conflict-question", "judgment.answer-each"],
   "judges": ["scripts/evals/background-prompts-live.eval.ts"],
   "weekly": false,
   "run": {

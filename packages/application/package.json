@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./acceptance": "./src/ports/acceptance.ts",
     "./runtime-port": "./src/runtime-port.ts",
     "./sandbox-execution-projection": "./src/services/sandbox-execution-projection.ts",
     "./automatic-action-review": "./src/services/automatic-action-review-contract.ts",

@@ -12,6 +12,7 @@ import {
   type RuntimeToolInvocation,
   type RuntimeToolPort,
   runtimeToolAuthorizationResult,
+  type ToolPlaceMark,
 } from "@himawari-agent/application";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { OwnerIntentGate } from "../../apps/agent-service/src/owner-intent-gate.ts";
@@ -186,6 +187,9 @@ export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
     actionTimeoutMs: 5_000,
     timeZone: fixedTimeZone("Asia/Tokyo"),
     settleMs: 200,
+    slowAfterMs: 8_000,
+    reopenAfterMs: 20_000,
+    giveUpAfterMs: 30_000,
     maxDownloadBytes: 1024 * 1024,
     handOverWaitMs: E2E_HAND_OVER_WAIT_MS,
     acceptsImages: () => false,
@@ -241,6 +245,7 @@ export function e2eTools(input: {
   readonly ids: { next(namespace: string): string };
   readonly browser: E2eBrowser;
   readonly subthreads?: ProductionSubthreads | undefined;
+  readonly markToolPlace: (mark: ToolPlaceMark) => Promise<void>;
 }): E2eTools {
   const { h, clock, workspace, ids } = input;
   const registry = productionToolActionRegistry();
@@ -260,12 +265,11 @@ export function e2eTools(input: {
   const ownerIntent = new OwnerIntentGate({
     configuration: { ownerId, agentId },
     settings: {
-      enabled: true,
+      modelRef: "ios-e2e-owner-intent",
       minConfidence: 900,
-      timeoutMs: 10_000,
-      model: "ios-e2e-owner-intent",
-      secretRef: "ios-e2e",
+      outsideEffectMinConfidence: 900,
     },
+    now: () => "2026-11-14T16:40 星期六",
     check: wordsOnPageCheck,
     ownerWords: (source) =>
       collectOwnerWords(
@@ -399,6 +403,7 @@ export function e2eTools(input: {
   ): Promise<RuntimeToolExecutionResult> => {
     try {
       const outcome = await browserTools.run(invocation, {
+        sendOut: async () => ({ approved: false }),
         authorizeSites: async (sites, display, step) => {
           const decision = await ownerScope.authorize(
             invocation,
@@ -432,6 +437,12 @@ export function e2eTools(input: {
         markExternalContent: async () => {
           await externalContent.mark(invocation.runId, "browser_page");
         },
+        markPlace: (place) =>
+          input.markToolPlace({
+            runId: invocation.runId,
+            toolCallId: invocation.toolCallId,
+            place,
+          }),
         saveDownload: async (): Promise<never> => {
           throw new Error("UNEXPECTED_DOWNLOAD");
         },

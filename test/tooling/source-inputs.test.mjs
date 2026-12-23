@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import { relativeModuleClosure } from "../../scripts/ci/source-inputs.mjs";
-import { sourceTreeDigest } from "../../scripts/ci/verify-artifact.mjs";
+import { executableBuildInputs, sourceTreeDigest } from "../../scripts/ci/verify-artifact.mjs";
 
 const directories = [];
 afterEach(async () => {
@@ -52,6 +52,22 @@ describe("transitive build inputs", () => {
       "asset version 2",
     );
     expect(await sourceTreeDigest(root)).not.toBe(beforeAssetChange);
+  });
+  it("进安装包的源文件都不带可执行权限，安装程序只认不可执行的（事故 I-261223-ladm）", async () => {
+    expect(await executableBuildInputs(repositoryRoot)).toEqual([]);
+    const root = await fixture({
+      "scripts/ci/build.mjs": "export {};",
+      "scripts/ci/artifact-archive.py": "# fixture",
+      "scripts/package-node-runtime.mjs": "export {};",
+      "scripts/generate-artifact-manifest.mjs": "export {};",
+      "packages/runtime-sandbox/computer-image/tool.mjs": "#!/usr/bin/env node",
+    });
+    execFileSync("git", ["init", "--quiet", root]);
+    expect(await executableBuildInputs(root)).toEqual([]);
+    await chmod(path.join(root, "packages/runtime-sandbox/computer-image/tool.mjs"), 0o755);
+    expect(await executableBuildInputs(root)).toEqual([
+      "packages/runtime-sandbox/computer-image/tool.mjs",
+    ]);
   });
   it("tracks current worktree deletions and restoration without hiding missing imports", async () => {
     const root = await fixture({

@@ -37,6 +37,8 @@ verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
 
 ## 决定
 
+2026-12-21 起：先读生产上规则的用量，用得少再出简化方案（[ADR 0364](0364-adjust-seven-accepted-decisions-after-the-december-review.md) 决定 6）。
+
 <a id="types"></a>
 
 ### 哪些规则由程序执行

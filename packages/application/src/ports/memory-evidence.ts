@@ -29,7 +29,3 @@ export type MemoryEvidenceQuestion =
     };
 
 export type MemoryEvidenceAnswer = StandingRequestConfirmation;
-
-export interface MemoryEvidenceDecisionPort {
-  yesPermille(question: MemoryEvidenceQuestion, signal: AbortSignal): Promise<number>;
-}
