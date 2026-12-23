@@ -163,7 +163,7 @@ Anthropic 自己做长任务的经验：代理爱夸自己做得好，要另设�
 21. 子任务树、一起停、共用预算已经有了：[ADR 0320](0320-subthreads-form-a-task-tree-that-stops-together.md)。后台做长活和验收的公用办法在另一份方案里（ADR 0369，[PR 1507](https://github.com/sixianli/himawari-agent/pull/1507)，还没同意）。
 22. Pi 的远程接口能派活、插话、叫停、读花费、断线后补读：官方 RPC 说明里的 prompt、steer、abort、get_session_stats、get_entries。2026-12-22 在云端容器里用 1.5.0 实测：能启动、能回状态、能跑命令，空着时占内存约 110 MB。没有接模型实测。
 23. 现成扩展的情况（2026-12-22 查 npm，读了说明，没有实际用过）：pi-pr 12.0.0，MIT 许可，近一个月下载约 3,500 次，要求 Pi 1.9.0 以上；说明里写它能修 GitHub Actions、解冲突、更新分支、只合刚查过的那一版，没有界面也能跑。备选 [pi-merge-ready](https://pi.dev/packages/@robhowley/pi-merge-ready) 2.2.0，MIT，约 1,300 次。都是个人维护。Pi 最新版是 1.10.0。
-24. 三种做法真试过了（2026-12-23，`claude-sonnet-5-6`，测试仓库里各造三道题：检查没过、和主分支冲突、一条要改的评论）。九题全过，每题都查了检查变绿、按要求改对、测试没删没跳、没自己合并、没碰主分支；每题只跑了一次。三题合计：只用 Pi 加 `gh` 花 0.19 美元、20 轮；pi-merge-ready 花 0.26 美元、24 轮；pi-pr 花 0.44 美元、47 轮，而且解冲突时是改写自己分支的历史再强推，决定 9 写的是把主分支合进来。所以用 Pi 加 `gh`，不装扩展。来源：[`project-pr-tools-trial`](../../.github/workflows/project-pr-tools-trial.yml) 的运行 51175908691、51178052627、51183926152，合计 0.88 美元。
+24. 三种做法真试过了（2026-12-23，`claude-sonnet-5-6`，测试仓库里各造三道题：检查没过、和主分支冲突、一条要改的评论）。九题全过，每题都查了检查变绿、按要求改对、测试没删没跳、没自己合并、没碰主分支；每题只跑了一次。三题合计：只用 Pi 加 `gh` 花 0.19 美元、20 轮；pi-merge-ready 花 0.26 美元、24 轮；pi-pr 花 0.44 美元、47 轮，而且解冲突时是改写自己分支的历史再强推，决定 9 写的是把主分支合进来。所以用 Pi 加 `gh`，不装扩展。来源：[`project-pr-tools-trial`](https://github.com/sixianli/himawari-agent/blob/8392f0d5ab07d78131fdda46bb54eea992b12f0c/.github/workflows/project-pr-tools-trial.yml)（试完已删，链接是当时的版本） 的运行 51175908691、51178052627、51183926152，合计 0.88 美元。
 
 生产用量来自运维 `tool-context` 运行 50890494769（2026-12-21）和 `computers` 运行 50502941249（2026-12-19）。
 
@@ -232,20 +232,20 @@ Anthropic 自己做长任务的经验：代理爱夸自己做得好，要另设�
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | main 上有存项目的表、每条线一台的电脑和一条线从派活到交回。差：App 里还不能开项目，验收清单由 [PR 1640](https://github.com/sixianli/himawari-agent/pull/1640) 做，其余在第 5 步 | 2027-01-05 |
-| 2 | 没做 | 差：开工单，[PR 1640](https://github.com/sixianli/himawari-agent/pull/1640) 在做；聊天里的卡片在第 5 步 | 2027-01-05 |
+| 1 | 没做 | main 上有存项目的表、每条线一台的电脑、开工单和验收清单，聊天里交代就能从零做一个。差：改现有的 GitHub 仓库在第 6 步，几件事同时做的合并在第 7 步，都没有 PR | 2027-01-05 |
+| 2 | 没做 | 开工单只问一次、小改不再出单已经做了（`project-acceptance.test.ts`）。差：聊天里照原型画的那张卡在第 5 步，放哪个 GitHub 仓库、要不要自动合在第 6、7 步，都没有 PR | 2027-01-05 |
 | 3 | 已做 | `packages/runtime-sandbox/test/project-computer.unit.test.ts`「项目电脑不能和浏览器、草稿、程序目录混用，也不能只放行几个网站；没配置就直接拒绝」；`packages/runtime-sandbox/test/project-computer.unit.test.ts`「不同的人、项目、线各不相同，也不和平时的电脑重名」；`packages/runtime-sandbox/test/project-computer-host.unit.test.ts`「开着的那台用原来的出口位置和口令接着能问模型；没开过的线照实说没有；磁盘不够时说清是等磁盘」 | |
 | 4 | 已做 | `test/integration/project-pi-remote.test.ts`「派活：Pi 自己跑命令、写文件、答完，过程一步步报回来；同一条线接着上一次的会话」 | |
 | 5 | 没做 | 三种扩展真试过，结果是用官方 Pi 加 `gh`、不装扩展，写在前提 24。差：真的拿它开 PR、修检查、解冲突，在第 6、7 步，没有 PR | 2027-01-05 |
-| 6 | 没做 | 差：另一份 Pi 逐条验收、没有证据不算过，[PR 1640](https://github.com/sixianli/himawari-agent/pull/1640) 在做 | 2027-01-05 |
-| 7 | 没做 | 第 4 到 7 步，本地写好了一部分，还没有 PR；前一步上线读回以后才开下一步 | 2027-01-05 |
+| 6 | 已做 | `test/integration/project-acceptance.test.ts`「先给用户看开工单，同意以后才开工；做完由另一个从头开始的代理验，全过了存成第 1 版」；`test/integration/project-acceptance.test.ts`「反向：故意留一个坏功能，做的人说做好了也验得出来，打回去改好、换一个代理重新验过才算」；`test/integration/project-acceptance.test.ts`「反向：同一条改了两次还没过，就停下说还差哪一条，不说做完，也不存成一版」；`test/integration/project-acceptance.test.ts`「反向：说“过了”却没有证据，不收；一直拿不出证据就算没验到，不存成一版」；`test/integration/project-acceptance.test.ts`「反向：验的人改了代码再说过了，这次的结果不算数」；`packages/persistence-sqlite/test/acceptance-checks.unit.test.ts`「[ADR-0366-D6][ADR-0369-D7] a piece of work only counts as done when someone else checked this version and showed evidence」 | |
+| 7 | 没做 | 第 4 步，服务器部分在 [PR 1715](https://github.com/sixianli/himawari-agent/pull/1715)；App 里的“打开”在第 5 步，没有 PR | 2027-01-05 |
 | 8 | 没做 | 第 4 到 7 步，本地写好了一部分，还没有 PR；前一步上线读回以后才开下一步 | 2027-01-05 |
 | 9 | 没做 | 第 4 到 7 步，本地写好了一部分，还没有 PR；前一步上线读回以后才开下一步 | 2027-01-05 |
 | 10 | 没做 | 第 4 到 7 步，本地写好了一部分，还没有 PR；前一步上线读回以后才开下一步 | 2027-01-05 |
 | 11 | 没做 | 第 4 到 7 步，本地写好了一部分，还没有 PR；前一步上线读回以后才开下一步 | 2027-01-05 |
 | 12 | 没做 | 第 4 到 7 步，本地写好了一部分，还没有 PR；前一步上线读回以后才开下一步 | 2027-01-05 |
 | 13 | 没做 | 模型的钥匙已经不进电脑（`production-project-model-relay.unit.test.ts`）。差：GitHub 的凭据也走出口替换，在第 6 步，没有 PR | 2027-01-05 |
-| 14 | 没做 | 到上限拦住、停下告诉主对话已经做了（`project-lines.test.ts`）。差：开工单上填上限、到上限出卡片问加不加，[PR 1640](https://github.com/sixianli/himawari-agent/pull/1640) 和第 5 步 | 2027-01-05 |
+| 14 | 没做 | 开工单上填上限、加钱要再问（`project_manage` 的 `budget`）、到上限拦住并告诉主对话（`project-lines.test.ts`）都做了。差：到上限自动出“加钱还是停在这里”的卡片，在第 5 步，没有 PR | 2027-01-05 |
 | 15 | 没做 | 第 4 到 7 步，本地写好了一部分，还没有 PR；前一步上线读回以后才开下一步 | 2027-01-05 |
 | 16 | 没做 | 第 4 到 7 步，本地写好了一部分，还没有 PR；前一步上线读回以后才开下一步 | 2027-01-05 |
 

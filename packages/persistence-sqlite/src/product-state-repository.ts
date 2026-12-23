@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import type {
+  AcceptanceStorePort,
   ActionLedgerStorePort,
   AppConnectionStorePort,
   ApplePushStorePort,
@@ -717,6 +718,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   inbox(): InboxStorePort {
     return this.durable.inbox();
+  }
+
+  acceptance(): AcceptanceStorePort {
+    return this.durable.acceptance();
   }
 
   projects(): ProjectStorePort {
