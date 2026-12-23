@@ -553,6 +553,15 @@ export const TOOL_SEARCH_LOADED = fixedPrompt({
   text: "已加载下面这些工具，从你的下一步起可以直接调用：",
 });
 
+export const TOOL_SEARCH_LOADED_ON_CALL = fixedPrompt({
+  id: "tools.result.tool-search.loaded-on-call",
+  purpose: "模型没先搜就直接叫了按需加载的工具时的结果：程序当场替它加载，让它下一步带参数再叫",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "这个工具刚才还没有加载，所以这一次没有执行。现在已经加载好了：看清它的参数，下一步直接再调用一次，不用搜。",
+});
+
 export const TOOL_SEARCH_NONE = fixedPrompt({
   id: "tools.result.tool-search.none",
   purpose: "tool_search 没搜到任何还没加载的工具时的结果",

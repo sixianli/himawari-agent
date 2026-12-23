@@ -122,6 +122,7 @@ export interface RunDispatchPort {
   listClaimable(input: {
     readonly now: string;
     readonly limit: number;
+    readonly projectLines?: boolean;
   }): Promise<readonly RunDispatchCandidate[]>;
   listReconciliationRequired(input: {
     readonly now: string;

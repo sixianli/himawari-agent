@@ -96,6 +96,8 @@ export class SqliteActionLedgerOperations {
         return this.withdraw(payload as Input<"withdraw">);
       case "actionLedger.get":
         return this.get(payload as Input<"get">);
+      case "actionLedger.latestUndo":
+        return this.latestUndo(payload as Input<"latestUndo">);
       case "actionLedger.list":
         return this.list(payload as Input<"list">);
       default:
@@ -252,6 +254,17 @@ export class SqliteActionLedgerOperations {
 
   private get(input: Input<"get">): ActionLedgerEntry | undefined {
     return this.read(input.ownerId, input.agentId, input.id);
+  }
+
+  private latestUndo(input: Input<"latestUndo">): ActionLedgerEntry | undefined {
+    const row = this.database
+      .prepare(
+        `SELECT * FROM action_ledger
+         WHERE owner_id = ? AND agent_id = ? AND undo_of = ?
+         ORDER BY rowid DESC LIMIT 1`,
+      )
+      .get(input.ownerId, input.agentId, input.undoOf) as Row | undefined;
+    return row ? entry(row) : undefined;
   }
 
   private list(input: Input<"list">): readonly ActionLedgerEntry[] {

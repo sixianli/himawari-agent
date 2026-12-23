@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type {
-  ActionUndoResult,
+  ActionUndoPlan,
   ClockPort,
   DataClassification,
   DurableMemoryService,
@@ -486,35 +486,45 @@ export class ProductionReminderWriter {
     await remove.call(this.#options.memory, reminder.memoryId, generation);
   }
 
-  async undoCreate(reminderId: string, settledAt: string): Promise<ActionUndoResult> {
+  async planUndoCreate(reminderId: string, settledAt: string): Promise<ActionUndoPlan> {
     const reminder = await this.#options.reminders.read(reminderId);
     if (!this.#owned(reminder) || reminder.status === "cancelled") return "gone";
     if (reminder.updatedAt > settledAt) return "changed";
-    await this.withdraw(reminderId);
-    return (await this.#options.reminders.read(reminderId))?.status === "cancelled"
-      ? "undone"
-      : "changed";
+    return {
+      apply: async () => {
+        await this.withdraw(reminderId);
+        return (await this.#options.reminders.read(reminderId))?.status === "cancelled"
+          ? "undone"
+          : "changed";
+      },
+    };
   }
 
-  async undoCancel(reminderId: string, settledAt: string): Promise<ActionUndoResult> {
+  async planUndoCancel(reminderId: string, settledAt: string): Promise<ActionUndoPlan> {
     const reminder = await this.#options.reminders.read(reminderId);
     if (!this.#owned(reminder)) return "gone";
     if (reminder.status !== "cancelled" || reminder.updatedAt > settledAt) return "changed";
-    const now = this.#options.clock.now();
-    const updated = await this.#options.reminders.update({
-      id: reminder.id,
-      expectedUpdatedAt: reminder.updatedAt,
-      status: "scheduled",
-      dueAt: reminder.dueAt,
-      remindAt: reminder.remindAt,
-      dismissedAt: null,
-      updatedAt:
-        now > reminder.updatedAt ? now : new Date(Date.parse(reminder.updatedAt) + 1).toISOString(),
-    });
-    if (!updated) return "changed";
-    return (await this.#options.reminders.read(reminderId))?.status === "scheduled"
-      ? "undone"
-      : "changed";
+    return {
+      apply: async () => {
+        const now = this.#options.clock.now();
+        const updated = await this.#options.reminders.update({
+          id: reminder.id,
+          expectedUpdatedAt: reminder.updatedAt,
+          status: "scheduled",
+          dueAt: reminder.dueAt,
+          remindAt: reminder.remindAt,
+          dismissedAt: null,
+          updatedAt:
+            now > reminder.updatedAt
+              ? now
+              : new Date(Date.parse(reminder.updatedAt) + 1).toISOString(),
+        });
+        if (!updated) return "changed";
+        return (await this.#options.reminders.read(reminderId))?.status === "scheduled"
+          ? "undone"
+          : "changed";
+      },
+    };
   }
 
   #owned(reminder: MemoryReminder | undefined): reminder is MemoryReminder {

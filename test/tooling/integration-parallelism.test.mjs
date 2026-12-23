@@ -145,6 +145,23 @@ describe("bounded integration scheduling", () => {
     expect(testWorkerCount({ fileParallelism: true })).toBe(1);
   });
 
+  it.each([
+    ["GitHub's free Linux machine", 4, 16, 4],
+    ["an 8 GB Mac", 8, 8, 4],
+    ["a small container", 4, 2, 1],
+  ])(
+    "gives the tooling tests every CPU that memory allows on %s",
+    async (_name, availableCpus, gib, expected) => {
+      const { testWorkerCount } = await import("../../scripts/ci/test-concurrency.mjs");
+      expect(
+        testWorkerCount(
+          policy.testProjects.find((project) => project.id === "tooling"),
+          { availableCpus, memoryBytes: gib * 1024 ** 3 },
+        ),
+      ).toBe(expected);
+    },
+  );
+
   it("rejects a runtime worker count that differs from policy", () => {
     const changed = structuredClone(configuration);
     changed.test.projects.find((project) => project.test.name === "integration").test.maxWorkers =

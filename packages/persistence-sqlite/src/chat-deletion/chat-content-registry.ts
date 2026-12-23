@@ -82,7 +82,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   ...all(
     `subthreads thread_tasks thread_checkpoint_jobs memory_generations thread_summaries
     thread_title_search_projection gateway_thread_snapshots thread_fork_lineage
-    condition_tasks`,
+    condition_tasks project_lines`,
     follows("threads"),
   ),
   ...all(
@@ -143,7 +143,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   thread_artifacts: { handling: "with-files" },
   model_request_texts: { handling: "kept", because: "sent-prompt-parts" },
   thread_prompt_bundles: { handling: "kept", because: "sent-prompt-parts" },
-  scheduled_jobs: { handling: "kept", because: "done-for-the-owner" },
+  ...kept("done-for-the-owner", "scheduled_jobs projects"),
   ...kept(
     "deletion-record",
     "chat_deletions chat_deletion_rounds chat_deletion_messages chat_deletion_payloads chat_deletion_rebuilds chat_deletion_memories chat_deletion_files chat_deletion_marks",

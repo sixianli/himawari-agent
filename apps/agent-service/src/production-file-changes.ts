@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   type ActionLedgerEntry,
   type ActionLedgerStorePort,
+  type ActionUndoPlan,
   type ActionUndoResult,
   type DataClassification,
   type HeldFileChange,
@@ -17,6 +18,7 @@ import {
   type ThreadArtifactSource,
   type ThreadArtifactStorePort,
 } from "@himawari-agent/application";
+import { isUndoEntryId } from "./action-undo-id.js";
 import {
   DRAFT_RUN_END_CALL,
   type ProductionComputerFiles,
@@ -24,6 +26,7 @@ import {
   type ProductionDraftHold,
   type ProductionDraftSettled,
 } from "./production-computer-tools.js";
+import type { ProductionFileChangeNotes } from "./production-file-change-notes.js";
 import {
   classifyThreadArtifact,
   ProductionThreadArtifacts,
@@ -134,6 +137,7 @@ export class ProductionFileChanges {
   readonly #warn: (event: Record<string, unknown>) => void;
   readonly #ask: FileChangeAsker | undefined;
   readonly #outsideRun: (runId: string) => Promise<boolean>;
+  readonly #notes: Pick<ProductionFileChangeNotes, "tell"> | undefined;
 
   constructor(options: {
     readonly scope: ThreadArtifactScope;
@@ -144,7 +148,9 @@ export class ProductionFileChanges {
     readonly now: () => string;
     readonly ask?: FileChangeAsker;
     readonly outsideRun?: (runId: string) => Promise<boolean>;
+    readonly notes?: Pick<ProductionFileChangeNotes, "tell">;
   }) {
+    this.#notes = options.notes;
     this.#scope = options.scope;
     this.#store = options.store;
     this.#ledger = options.ledger;
@@ -193,27 +199,32 @@ export class ProductionFileChanges {
         runId,
         ...(hold ? { hold } : {}),
       });
-      if (settled.changes.length === 0) return 0;
       if (!context) {
-        this.#warn({
-          event: "computer.draft_unrecorded_changes",
-          runId,
-          changes: settled.changes.length,
-          at: this.#now(),
-        });
+        if (settled.changes.length > 0)
+          this.#warn({
+            event: "computer.draft_unrecorded_changes",
+            runId,
+            changes: settled.changes.length,
+            at: this.#now(),
+          });
         return 0;
       }
-      return await this.record({
-        ...context,
-        runId,
-        toolCallId: DRAFT_RUN_END_CALL,
-        settled,
-        reader: files.reader(
-          this.#scope.ownerId,
-          new Date(Date.parse(this.#now()) + 60_000).toISOString(),
-        ),
-        files,
-      });
+      const recorded =
+        settled.changes.length === 0
+          ? 0
+          : await this.record({
+              ...context,
+              runId,
+              toolCallId: DRAFT_RUN_END_CALL,
+              settled,
+              reader: files.reader(
+                this.#scope.ownerId,
+                new Date(Date.parse(this.#now()) + 60_000).toISOString(),
+              ),
+              files,
+            });
+      await this.#notes?.tell(runId, context.threadId);
+      return recorded;
     } finally {
       this.#runs.delete(runId);
       this.#live.delete(runId);
@@ -526,6 +537,36 @@ export class ProductionFileChanges {
   }
 }
 
+interface EffectiveChange {
+  readonly runId: string | null;
+  readonly toolCallId: string | null;
+  readonly version: ThreadArtifact | null;
+}
+
+function effectiveChanges(history: readonly ThreadArtifact[]): readonly EffectiveChange[] {
+  const versions = [...history].sort((left, right) => left.version - right.version);
+  const changes: EffectiveChange[] = [];
+  for (const [index, version] of versions.entries()) {
+    if (version.source === "undo") changes.pop();
+    else changes.push({ runId: version.runId, toolCallId: version.toolCallId, version });
+    const next = versions[index + 1];
+    const deletedHere =
+      version.deletedAt !== null &&
+      (next?.deletedAt !== version.deletedAt ||
+        next.deletedRunId !== version.deletedRunId ||
+        next.deletedToolCallId !== version.deletedToolCallId);
+    if (!deletedHere) continue;
+    if (isUndoEntryId(version.deletedToolCallId)) changes.pop();
+    else
+      changes.push({
+        runId: version.deletedRunId,
+        toolCallId: version.deletedToolCallId,
+        version: null,
+      });
+  }
+  return changes;
+}
+
 export class ProductionFileChangeUndo {
   readonly #scope: ThreadArtifactScope;
   readonly #store: ThreadArtifactStorePort;
@@ -556,22 +597,29 @@ export class ProductionFileChangeUndo {
     this.#deadlineMs = options.deadlineMs;
   }
 
-  async undo(entry: ActionLedgerEntry, undoId: string): Promise<ActionUndoResult> {
+  async planUndo(entry: ActionLedgerEntry): Promise<ActionUndoPlan> {
     const path = entry.preview;
     if (path === null) return "gone";
-    const versions = [
-      ...(await this.#store.versions({ ...this.#scope, threadId: entry.threadId, path })),
-    ].sort((left, right) => left.version - right.version);
-    const writer = this.#writer(new Date(Date.parse(this.#now()) + this.#deadlineMs).toISOString());
-    const made = versions.find(
-      (version) => version.runId === entry.runId && version.toolCallId === entry.toolCallId,
+    const states = effectiveChanges(
+      await this.#store.versions({ ...this.#scope, threadId: entry.threadId, path }),
     );
-    const newest = versions.at(-1);
-    if (made) {
-      if (newest?.id !== made.id || made.deletedAt !== null) return "changed";
-      if ((await writer.sha256(path)) !== made.sha256) return "changed";
-      const prior = [...versions].reverse().find((version) => version.version < made.version);
-      if (!prior || prior.deletedAt !== null) {
+    const latest = states.at(-1);
+    if (latest?.runId !== entry.runId || latest.toolCallId !== entry.toolCallId) return "changed";
+    const prior = states.at(-2)?.version ?? null;
+    if (prior ? prior.copyRef === null : !latest.version) return "gone";
+    const expected = latest.version?.sha256 ?? null;
+    const writer = this.#writer(new Date(Date.parse(this.#now()) + this.#deadlineMs).toISOString());
+    const target = prior?.sha256 ?? null;
+    const verify = async () => {
+      const actual = await writer.sha256(path);
+      return actual === expected || actual === target ? null : "changed";
+    };
+    return {
+      verify,
+      apply: async (undoId) => {
+        const blocked = await verify();
+        if (blocked) return blocked;
+        if (prior) return this.#restore(entry, undoId, prior, writer);
         await writer.remove(path);
         await this.#store.markDeleted({
           ...this.#scope,
@@ -582,17 +630,8 @@ export class ProductionFileChangeUndo {
           toolCallId: undoId,
         });
         return "undone";
-      }
-      return this.#restore(entry, undoId, prior, writer);
-    }
-    if (
-      !newest ||
-      newest.deletedRunId !== entry.runId ||
-      newest.deletedToolCallId !== entry.toolCallId
-    )
-      return "changed";
-    if ((await writer.sha256(path)) !== null) return "changed";
-    return this.#restore(entry, undoId, newest, writer);
+      },
+    };
   }
 
   async #restore(

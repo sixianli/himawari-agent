@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   ACTION_UNDO_CHANGED_ERROR_CODE,
   ACTION_UNDO_FAILED_ERROR_CODE,
@@ -6,9 +5,11 @@ import {
   type ActionLedgerEntry,
   type ActionLedgerScope,
   type ActionLedgerStorePort,
+  type ActionUndoPlan,
   type ActionUndoResult,
   type ClockPort,
 } from "@himawari-agent/application";
+import { undoEntryId } from "./action-undo-id.js";
 import { FILE_CHANGE_CAPABILITY_REF } from "./production-file-changes.js";
 import {
   MEMORY_FORGET_CAPABILITY_REF,
@@ -41,7 +42,9 @@ export interface ActionUndoRequest {
   readonly sessionId?: string;
 }
 
-export type ActionUndoHandler = (target: ActionUndoTarget) => Promise<ActionUndoResult>;
+export type ActionUndoHandler = (target: ActionUndoTarget) => Promise<ActionUndoPlan>;
+
+export type ActionUndoStatus = "available" | "undoing" | "undone" | "changed" | "gone" | "failed";
 
 export type ActionUndoOutcome =
   | { readonly kind: "not_found" }
@@ -50,14 +53,10 @@ export type ActionUndoOutcome =
 
 export interface ActionUndoServiceOptions {
   readonly scope: ActionLedgerScope;
-  readonly ledger: Pick<ActionLedgerStorePort, "get" | "record" | "settle">;
+  readonly ledger: Pick<ActionLedgerStorePort, "get" | "latestUndo" | "record" | "settle">;
   readonly handlers: ReadonlyMap<string, ActionUndoHandler>;
   readonly output: (runId: string, toolCallId: string) => Promise<unknown>;
   readonly clock: ClockPort;
-}
-
-export function undoEntryId(id: string): string {
-  return `action-undo:${createHash("sha256").update(id).digest("hex")}`;
 }
 
 const SETTLED: Readonly<Record<Exclude<ActionUndoResult, "pending">, string | null>> =
@@ -67,6 +66,15 @@ const SETTLED: Readonly<Record<Exclude<ActionUndoResult, "pending">, string | nu
     gone: ACTION_UNDO_GONE_ERROR_CODE,
   });
 
+function recordedStatus(attempt: ActionLedgerEntry | undefined): ActionUndoStatus {
+  if (attempt === undefined) return "available";
+  if (attempt.state === "done") return "undone";
+  if (attempt.state === "started") return "undoing";
+  if (attempt.errorCode === ACTION_UNDO_CHANGED_ERROR_CODE) return "changed";
+  if (attempt.errorCode === ACTION_UNDO_GONE_ERROR_CODE) return "gone";
+  return "failed";
+}
+
 export class ActionUndoService {
   readonly #options: ActionUndoServiceOptions;
   readonly #running = new Map<string, Promise<ActionUndoOutcome>>();
@@ -75,8 +83,44 @@ export class ActionUndoService {
     this.#options = options;
   }
 
-  handles(capabilityRef: string): boolean {
-    return this.#options.handlers.has(capabilityRef);
+  async status(
+    entry: ActionLedgerEntry,
+    request: ActionUndoRequest = {},
+  ): Promise<{ readonly undo: ActionUndoStatus | "none"; readonly undoneAt: string | null }> {
+    const { scope, ledger } = this.#options;
+    const handler = this.#options.handlers.get(entry.capabilityRef);
+    if (entry.undo !== "program" || entry.state !== "done" || !handler)
+      return { undo: "none", undoneAt: null };
+    const attempt = await ledger.latestUndo({ ...scope, undoOf: entry.id });
+    if (attempt?.state === "done") return { undo: "undone", undoneAt: attempt.settledAt };
+    if (this.#running.has(entry.id)) return { undo: "undoing", undoneAt: null };
+    return { undo: await this.#current(entry, attempt, handler, request), undoneAt: null };
+  }
+
+  async #current(
+    entry: ActionLedgerEntry,
+    attempt: ActionLedgerEntry | undefined,
+    handler: ActionUndoHandler,
+    request: ActionUndoRequest,
+  ): Promise<ActionUndoStatus> {
+    try {
+      const plan = await handler(this.#target(entry, request));
+      if (plan === "pending") return "undoing";
+      if (typeof plan === "string") return plan;
+      if (attempt === undefined) return "available";
+      if (attempt.state !== "not_done") return "failed";
+      return (await plan.verify?.()) ?? "available";
+    } catch {
+      return recordedStatus(attempt);
+    }
+  }
+
+  #target(entry: ActionLedgerEntry, request: ActionUndoRequest): ActionUndoTarget {
+    return {
+      entry,
+      output: () => this.#options.output(entry.runId, entry.toolCallId),
+      sessionId: request.sessionId,
+    };
   }
 
   undo(id: string, request: ActionUndoRequest = {}): Promise<ActionUndoOutcome> {
@@ -94,7 +138,9 @@ export class ActionUndoService {
     const handler = this.#options.handlers.get(original.capabilityRef);
     if (original.undo !== "program" || original.state !== "done" || !handler)
       return { kind: "not_undoable" };
-    const undoId = undoEntryId(id);
+    const attempt = await ledger.latestUndo({ ...scope, undoOf: id });
+    if (attempt?.state === "done") return { kind: "settled", entry: attempt };
+    const undoId = attempt?.state === "started" ? attempt.id : undoEntryId(id, attempt?.id);
     const recorded = await ledger.record({
       ...scope,
       id: undoId,
@@ -118,11 +164,8 @@ export class ActionUndoService {
     if (recorded.state !== "started") return { kind: "settled", entry: recorded };
     let result: ActionUndoResult | undefined;
     try {
-      result = await handler({
-        entry: original,
-        output: () => this.#options.output(original.runId, original.toolCallId),
-        sessionId: request.sessionId,
-      });
+      const plan = await handler(this.#target(original, request));
+      result = typeof plan === "string" ? plan : await plan.apply(undoId);
     } catch {
       result = undefined;
     }
@@ -321,67 +364,64 @@ export const ACTION_TRY_UNDO_WORDING: ActionUndoWording = wording(
 
 export function actionUndoHandlers(options: {
   readonly memory?: {
-    undoSave(key: string): Promise<ActionUndoResult>;
-    undoUpdate(key: string, number: number): Promise<ActionUndoResult>;
-    undoForget(number: number): Promise<ActionUndoResult>;
+    planUndoSave(key: string): Promise<ActionUndoPlan>;
+    planUndoUpdate(key: string, number: number): Promise<ActionUndoPlan>;
+    planUndoForget(number: number): Promise<ActionUndoPlan>;
   };
   readonly reminders?: {
-    undoCreate(reminderId: string, settledAt: string): Promise<ActionUndoResult>;
-    undoCancel(reminderId: string, settledAt: string): Promise<ActionUndoResult>;
+    planUndoCreate(reminderId: string, settledAt: string): Promise<ActionUndoPlan>;
+    planUndoCancel(reminderId: string, settledAt: string): Promise<ActionUndoPlan>;
   };
   readonly rules?: {
-    undoCreate(key: string, settledAt: string): Promise<ActionUndoResult>;
-    undoRevoke(ruleId: string, settledAt: string): Promise<ActionUndoResult>;
+    planUndoCreate(key: string, settledAt: string): Promise<ActionUndoPlan>;
+    planUndoRevoke(ruleId: string, settledAt: string): Promise<ActionUndoPlan>;
   };
   readonly tasks?: {
-    undoSchedule(runId: string, toolCallId: string): Promise<ActionUndoResult>;
+    planUndoSchedule(runId: string, toolCallId: string): Promise<ActionUndoPlan>;
     readonly conditions: {
-      undoCreate(runId: string, toolCallId: string): Promise<ActionUndoResult>;
-      undoUpdate(runId: string, toolCallId: string, settledAt: string): Promise<ActionUndoResult>;
-      undoCancel(id: string, settledAt: string): Promise<ActionUndoResult>;
+      planUndoCreate(runId: string, toolCallId: string): Promise<ActionUndoPlan>;
+      planUndoUpdate(runId: string, toolCallId: string, settledAt: string): Promise<ActionUndoPlan>;
+      planUndoCancel(id: string, settledAt: string): Promise<ActionUndoPlan>;
     };
   };
   readonly devices?: {
-    undoInvocation(input: {
+    planUndoInvocation(input: {
       readonly runId: string;
       readonly toolCallId: string;
-    }): Promise<ActionUndoResult>;
+    }): Promise<ActionUndoPlan>;
   };
   readonly settings?: {
-    undoRecorded(input: {
+    planUndoRecorded(input: {
       readonly runId: string;
       readonly toolCallId: string;
       readonly sessionId: string | undefined;
-    }): Promise<ActionUndoResult>;
+    }): Promise<ActionUndoPlan>;
   };
   readonly files?: {
-    undo(entry: ActionLedgerEntry, undoId: string): Promise<ActionUndoResult>;
+    planUndo(entry: ActionLedgerEntry): Promise<ActionUndoPlan>;
   };
 }): ReadonlyMap<string, ActionUndoHandler> {
   const handlers = new Map<string, ActionUndoHandler>();
   const { memory, reminders, rules, tasks, devices, settings, files } = options;
-  if (files)
-    handlers.set(FILE_CHANGE_CAPABILITY_REF, async ({ entry }) =>
-      files.undo(entry, undoEntryId(entry.id)),
-    );
+  if (files) handlers.set(FILE_CHANGE_CAPABILITY_REF, async ({ entry }) => files.planUndo(entry));
   if (memory) {
     handlers.set(MEMORY_SAVE_CAPABILITY_REF, async ({ entry }) =>
-      memory.undoSave(`${entry.runId}:${entry.toolCallId}`),
+      memory.planUndoSave(`${entry.runId}:${entry.toolCallId}`),
     );
     handlers.set(MEMORY_UPDATE_CAPABILITY_REF, async ({ entry, output }) => {
       const number = memoryNumber(await output());
       return number === undefined
         ? "gone"
-        : memory.undoUpdate(`${entry.runId}:${entry.toolCallId}`, number);
+        : memory.planUndoUpdate(`${entry.runId}:${entry.toolCallId}`, number);
     });
     handlers.set(MEMORY_FORGET_CAPABILITY_REF, async ({ output }) => {
       const number = memoryNumber(await output());
-      return number === undefined ? "gone" : memory.undoForget(number);
+      return number === undefined ? "gone" : memory.planUndoForget(number);
     });
   }
   if (reminders) {
     const reminder =
-      (undo: (id: string, settledAt: string) => Promise<ActionUndoResult>): ActionUndoHandler =>
+      (undo: (id: string, settledAt: string) => Promise<ActionUndoPlan>): ActionUndoHandler =>
       async ({ entry, output }) => {
         const reminderId = field(await output(), "reminderId");
         return typeof reminderId === "string" && entry.settledAt !== null
@@ -390,56 +430,56 @@ export function actionUndoHandlers(options: {
       };
     handlers.set(
       REMINDER_SET_CAPABILITY_REF,
-      reminder((id, at) => reminders.undoCreate(id, at)),
+      reminder((id, at) => reminders.planUndoCreate(id, at)),
     );
     handlers.set(
       REMINDER_CANCEL_CAPABILITY_REF,
-      reminder((id, at) => reminders.undoCancel(id, at)),
+      reminder((id, at) => reminders.planUndoCancel(id, at)),
     );
   }
   if (rules) {
     handlers.set(RULE_SET_CAPABILITY_REF, async ({ entry }) =>
       entry.settledAt === null
         ? "gone"
-        : rules.undoCreate(ruleKeyFor(entry.runId, entry.toolCallId), entry.settledAt),
+        : rules.planUndoCreate(ruleKeyFor(entry.runId, entry.toolCallId), entry.settledAt),
     );
     handlers.set(RULE_UNDO_CAPABILITY_REF, async ({ entry, output }) => {
       const ruleId = field(field(await output(), "undone"), "ruleId");
       return typeof ruleId === "string" && entry.settledAt !== null
-        ? rules.undoRevoke(ruleId, entry.settledAt)
+        ? rules.planUndoRevoke(ruleId, entry.settledAt)
         : "gone";
     });
   }
   if (tasks) {
     handlers.set(`${SUBTHREAD_CAPABILITY_PREFIX}scheduled_task_create`, async ({ entry }) =>
-      tasks.undoSchedule(entry.runId, entry.toolCallId),
+      tasks.planUndoSchedule(entry.runId, entry.toolCallId),
     );
     handlers.set(`${SUBTHREAD_CAPABILITY_PREFIX}condition_task_create`, async ({ entry }) =>
-      tasks.conditions.undoCreate(entry.runId, entry.toolCallId),
+      tasks.conditions.planUndoCreate(entry.runId, entry.toolCallId),
     );
     handlers.set(`${SUBTHREAD_CAPABILITY_PREFIX}condition_task_update`, async ({ entry }) =>
       entry.settledAt === null
         ? "gone"
-        : tasks.conditions.undoUpdate(entry.runId, entry.toolCallId, entry.settledAt),
+        : tasks.conditions.planUndoUpdate(entry.runId, entry.toolCallId, entry.settledAt),
     );
     handlers.set(
       `${SUBTHREAD_CAPABILITY_PREFIX}condition_task_cancel`,
       async ({ entry, output }) => {
         const id = field(await output(), "task");
         return typeof id === "string" && entry.settledAt !== null
-          ? tasks.conditions.undoCancel(id, entry.settledAt)
+          ? tasks.conditions.planUndoCancel(id, entry.settledAt)
           : "gone";
       },
     );
   }
   if (devices) {
     handlers.set(DEVICE_ACTION_CAPABILITY_REF, async ({ entry }) =>
-      devices.undoInvocation({ runId: entry.runId, toolCallId: entry.toolCallId }),
+      devices.planUndoInvocation({ runId: entry.runId, toolCallId: entry.toolCallId }),
     );
   }
   if (settings) {
     const setting: ActionUndoHandler = async ({ entry, sessionId }) =>
-      settings.undoRecorded({ runId: entry.runId, toolCallId: entry.toolCallId, sessionId });
+      settings.planUndoRecorded({ runId: entry.runId, toolCallId: entry.toolCallId, sessionId });
     handlers.set(SETTINGS_CHANGE_CAPABILITY_REF, setting);
     handlers.set(SETTINGS_UNDO_CAPABILITY_REF, setting);
   }

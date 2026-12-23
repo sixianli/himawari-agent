@@ -25,6 +25,7 @@ const PURPOSES: Readonly<Record<string, string>> = {
   "rule-review": "审规则",
   compaction: "压缩对话",
   "cache-keepalive": "续缓存",
+  project: "做项目",
   other: "其他",
 };
 

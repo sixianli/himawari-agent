@@ -540,10 +540,12 @@ def run_policy_target(target, app_connections=None, apple_push=None, operator=No
     hand_over = browser['handOver']
     if not isinstance(hand_over, dict) or set(hand_over) != BROWSER_HAND_OVER_KEYS or any(type(hand_over[key]) is not int for key in hand_over) or not (hand_over['waitSeconds'] > 0 and 0 <= hand_over['warnSeconds'] < hand_over['controlSeconds']):
         refuse('PACKET_COMPUTERS_TARGET_INVALID', target)
-    socket_path = json.loads(COMPUTERS_SETTINGS.read_text())['paths']['socket']
-    if not isinstance(socket_path, str) or not socket_path.startswith('/'):
-        refuse('PACKET_COMPUTERS_SOCKET_INVALID', socket_path)
-    additions = {'userComputers': {'socketPath': socket_path}, 'browser': {key: browser[key] for key in sorted(BROWSER_TARGET_KEYS)}}
+    paths = json.loads(COMPUTERS_SETTINGS.read_text())['paths']
+    computers = {'socketPath': paths['socket'], 'projectModelSocketPath': paths['projectRelaySocket']}
+    for socket_path in computers.values():
+        if not isinstance(socket_path, str) or not socket_path.startswith('/'):
+            refuse('PACKET_COMPUTERS_SOCKET_INVALID', socket_path)
+    additions = {'userComputers': computers, 'browser': {key: browser[key] for key in sorted(BROWSER_TARGET_KEYS)}}
     if connections is not None:
         additions['appConnections'] = connections
     if push is not None:

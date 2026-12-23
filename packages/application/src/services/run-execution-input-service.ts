@@ -70,6 +70,7 @@ const OPERATION_KEY = runArtifactKey("run-execution-input", "v1");
 
 export interface RunExecutionInputServiceOptions {
   readonly roundMs: number;
+  readonly runsUntilDone?: (source: RunExecutionSource) => Promise<boolean>;
   readonly source: RunExecutionSourcePort;
   readonly artifacts: RunPayloadArtifactPort;
   readonly payloads: Pick<PayloadStorePort, "get"> & Partial<Pick<PayloadStorePort, "put">>;
@@ -184,7 +185,7 @@ export class RunExecutionInputService {
       ...scope,
       authority,
       executionLease: claimFromRunExecutionLease(lease),
-      roundMs: this.#options.roundMs,
+      ...((await this.#options.runsUntilDone?.(source)) ? {} : { roundMs: this.#options.roundMs }),
       context: {
         ...scope,
         executionLease: claimFromRunExecutionLease(lease),

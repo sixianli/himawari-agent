@@ -19,6 +19,7 @@ import {
 import type Database from "better-sqlite3";
 import { SqliteModelBudgetOperations } from "./sqlite-model-budget-operations.ts";
 import { SqliteModelInvocationOperations } from "./sqlite-model-invocation-operations.ts";
+import { PROJECT_LINE_RUN_SQL } from "./sqlite-project-operations.ts";
 import {
   HANDOVER_PAUSE_SQL,
   hasHandoverPause,
@@ -190,7 +191,7 @@ export class SqliteRunDispatchOperations {
       const value = record(input);
       switch (operation) {
         case "runDispatch.listClaimable":
-          return this.listClaimableSync(value as { readonly now: string; readonly limit: number });
+          return this.listClaimableSync(value as Parameters<RunDispatchPort["listClaimable"]>[0]);
         case "runDispatch.listReconciliationRequired":
           return this.listReconciliationRequiredSync(
             value as Parameters<RunDispatchPort["listReconciliationRequired"]>[0],
@@ -228,11 +229,11 @@ export class SqliteRunDispatchOperations {
     }
   }
 
-  async listClaimable(input: { readonly now: string; readonly limit: number }) {
+  async listClaimable(input: Parameters<RunDispatchPort["listClaimable"]>[0]) {
     return this.listClaimableSync(input);
   }
 
-  private listClaimableSync(input: { readonly now: string; readonly limit: number }) {
+  private listClaimableSync(input: Parameters<RunDispatchPort["listClaimable"]>[0]) {
     const now = instant(input.now, "now");
     const limit = safeInteger(input.limit, "limit", 1);
     this.assertCurrentAuthority(now);
@@ -255,6 +256,7 @@ export class SqliteRunDispatchOperations {
            ON current_turn.run_id = r.id AND current_turn.owner_id = r.owner_id
              AND current_turn.agent_id = r.agent_id
          WHERE r.owner_id = @ownerId AND r.agent_id = @agentId
+           AND (@projectLines IS NULL OR (${PROJECT_LINE_RUN_SQL}) = @projectLines)
            AND r.status IN ('accepted', 'building_context', 'running', 'awaiting_approval', 'reconciling_external_result')
            AND (
              (r.status<>'reconciling_external_result' AND COALESCE(c.terminal_status,'')<>'completed' AND (
@@ -318,7 +320,13 @@ export class SqliteRunDispatchOperations {
          ORDER BY r.created_at, r.id
          LIMIT @limit`,
       )
-      .all({ ownerId: this.scope.ownerId, agentId: this.scope.agentId, resourceNow: now, limit });
+      .all({
+        ownerId: this.scope.ownerId,
+        agentId: this.scope.agentId,
+        resourceNow: now,
+        limit,
+        projectLines: input.projectLines === undefined ? null : Number(input.projectLines),
+      });
     return rows.map((row) => this.candidate(record(row), false));
   }
 
