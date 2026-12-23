@@ -317,6 +317,7 @@ struct MemoryRow: View {
     var body: some View {
         if let action {
             Button(action: action) { label }
+                .rowButton()
         } else {
             label
         }

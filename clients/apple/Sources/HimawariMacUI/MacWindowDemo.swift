@@ -7,19 +7,50 @@ import HimawariManage
 import HimawariShell
 import SwiftUI
 
+enum MacWindowShot {
+    enum Chat: String, CaseIterable {
+        case steps
+        case file
+        case background
+        case answering
+        case approval
+        case attachments
+        case formatted
+        case empty
+        case narrow
+        case narrowSteps = "narrow-steps"
+    }
+
+    case page(MacDestination)
+    case chat(Chat)
+    case settings(MacSettingsTab)
+
+    static let all: [MacWindowShot] =
+        ([.chat] + HerSection.allCases.map(MacDestination.her)).map(MacWindowShot.page)
+        + Chat.allCases.map(MacWindowShot.chat)
+        + MacSettingsTab.all.map(MacWindowShot.settings)
+
+    var name: String {
+        switch self {
+        case .page(let destination): "main-\(destination.id)"
+        case .chat(let shot): "chat-\(shot.rawValue)"
+        case .settings(let tab): "settings-\(tab.id)"
+        }
+    }
+}
+
 @MainActor
 enum MacWindowDemo {
     static let argument = "-HimawariMacWindows"
+    static let list = "expected.txt"
+    private static let looks: [(name: String, appearance: NSAppearance.Name)] = [("light", .aqua), ("dark", .darkAqua)]
+    private static let usual = NSSize(width: DesignTokens.Mac.windowWidth, height: DesignTokens.Mac.windowHeight)
+    private static let narrow = NSSize(width: DesignTokens.Mac.windowMinWidth, height: DesignTokens.Mac.windowMinHeight)
 
     static var output: URL? {
         let arguments = ProcessInfo.processInfo.arguments
         guard let index = arguments.firstIndex(of: argument), arguments.indices.contains(index + 1) else { return nil }
         return URL(fileURLWithPath: arguments[index + 1], isDirectory: true)
-    }
-
-    private static var wideSize: NSSize {
-        let room = NSScreen.main?.visibleFrame.size ?? .zero
-        return NSSize(width: room.width * 2 / 3, height: room.height * 4 / 5)
     }
 
     static func app() -> AppModel {
@@ -28,69 +59,122 @@ enum MacWindowDemo {
         return app
     }
 
-    static func show(_ state: DemoChatState, in app: AppModel) {
+    private static func show(_ state: DemoChatState, in app: AppModel, actions: DeviceActionsModel = .demo(empty: true)) {
+        app.useDemoChat(.demo(state), actions: actions)
+    }
+
+    static func remember(_ threadId: String, in app: AppModel) {
         let store = try? FileLocalStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("himawari-mac-demo", isDirectory: true))
-        try? store?.write(MainThreadLookup.rememberedName, Data(DemoChatFixtures.osakaThreadId.utf8))
-        app.useDemoMain(chat: .demo(state), store: store)
+        try? store?.write(MainThreadLookup.rememberedName, Data(threadId.utf8))
+        app.useDemoDeviceStore(store)
     }
 
     static func record(_ delegate: MacAppDelegate, into folder: URL) async {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let expected = looks.flatMap { look in MacWindowShot.all.map { "\($0.name)-\(look.name).png" } }
+        try? Data(expected.joined(separator: "\n").utf8).write(to: folder.appendingPathComponent(list))
         let main = delegate.main
-        let workspace = HerWorkspace(demo: main.app.api, confirmKey: main.app.confirmKey)
+        remember(DemoChatFixtures.osakaThreadId, in: main.app)
+        let workspace = HerWorkspace.macDemo()
         main.useDemo(workspace)
         await workspace.load()
         NSApp.activate()
         try? await Task.sleep(for: .seconds(2))
-        let chats: [(String, DemoChatState)] = [
-            ("answered", DemoChatFixtures.answered()),
-            ("format", DemoChatFixtures.formatted()),
-            ("rich", DemoChatFixtures.rich()),
-            ("attachments", DemoChatFixtures.attachments(photos: 2)),
-            ("answering", DemoChatFixtures.answering()),
-            ("options", DemoChatFixtures.withOptions()),
-            ("empty", DemoChatFixtures.empty()),
-        ]
-        for (name, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            NSApp.appearance = NSAppearance(named: look)
-            for (index, size) in [NSSize(width: DesignTokens.Mac.windowMinWidth, height: DesignTokens.Mac.windowMinHeight), wideSize].enumerated() {
-                let width = index == 0 ? "default" : "wide"
-                for (title, state) in chats where index == 1 || title == "answered" {
-                    main.selection = .her(.approvals)
-                    try? await Task.sleep(for: .milliseconds(300))
-                    show(state, in: main.app)
-                    main.selection = .chat
-                    await capture(folder, "chat-\(title)-\(width)-\(name)", size: size)
-                }
-                for destination in main.destinations {
-                    guard case .her(let section) = destination else { continue }
-                    main.selection = destination
-                    await capture(folder, "\(section.rawValue)-\(width)-\(name)", size: size)
-                }
+        for look in looks {
+            NSApp.appearance = NSAppearance(named: look.appearance)
+            for shot in MacWindowShot.all {
+                guard let window = await prepare(shot, with: delegate) else { continue }
+                await capture(window, as: folder.appendingPathComponent("\(shot.name)-\(look.name).png"))
             }
-            delegate.showSettings()
-            await capture(folder, "settings-\(name)", size: nil)
-            NSApp.keyWindow?.close()
+            settingsWindow?.close()
         }
         NSApp.terminate(nil)
     }
 
-    private static func capture(_ folder: URL, _ name: String, size: NSSize?) async {
-        if let size, let window = NSApp.windows.first(where: { $0.isVisible && $0.identifier?.rawValue.contains(MacScenes.mainWindow) == true }) ?? NSApp.mainWindow {
-            window.setFrame(NSRect(origin: NSPoint(x: 60, y: 60), size: size), display: true)
-            window.makeKeyAndOrderFront(nil)
+    private static func prepare(_ shot: MacWindowShot, with delegate: MacAppDelegate) async -> NSWindow? {
+        let main = delegate.main
+        switch shot {
+        case .page(let destination):
+            main.side.close()
+            main.selection = .her(.memory)
+            await settle()
+            show(DemoChatFixtures.taskRounds(), in: main.app, actions: .demo())
+            await settle()
+            main.go(to: destination)
+            guard main.selection == destination else { return nil }
+            return place(usual)
+        case .chat(let shot):
+            main.side.close()
+            main.selection = .her(.memory)
+            await settle()
+            show(state(of: shot), in: main.app, actions: shot == .approval ? .demoOpensSite(runId: DemoChatFixtures.opensSiteRunId) : .demo(empty: true))
+            main.selection = .chat
+            let window = place(shot == .narrow || shot == .narrowSteps ? narrow : usual)
+            await settle()
+            openSide(shot, in: main)
+            return window
+        case .settings(let tab):
+            delegate.showSettings(tab)
+            await settle()
+            return settingsWindow
         }
-        try? await Task.sleep(for: .seconds(1.5))
-        guard let window = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first(where: \.isVisible) else { return }
+    }
+
+    private static func state(of shot: MacWindowShot.Chat) -> DemoChatState {
+        switch shot {
+        case .steps, .narrow, .narrowSteps: DemoChatFixtures.answered()
+        case .file: DemoChatFixtures.fileNote()
+        case .background: DemoChatFixtures.backgroundWork()
+        case .answering: DemoChatFixtures.answering()
+        case .approval: DemoChatFixtures.opensSite()
+        case .attachments: DemoChatFixtures.attachments(photos: 2)
+        case .formatted: DemoChatFixtures.formatted()
+        case .empty: DemoChatFixtures.empty()
+        }
+    }
+
+    private static func openSide(_ shot: MacWindowShot.Chat, in main: MacMainModel) {
+        guard let chat = main.app.chat else { return }
+        switch shot {
+        case .steps, .narrowSteps: main.side.showDemoSteps(of: chat, in: DemoChatFixtures.osakaThreadId)
+        case .file: main.side.showDemoFile(of: chat, in: DemoChatFixtures.osakaThreadId)
+        case .background: main.side.showBackground()
+        default: break
+        }
+    }
+
+    private static func settle() async {
+        try? await Task.sleep(for: .milliseconds(400))
+    }
+
+    private static var mainWindow: NSWindow? {
+        NSApp.windows.first { $0.identifier?.rawValue.contains(MacScenes.mainWindow) == true }
+    }
+
+    private static var settingsWindow: NSWindow? {
+        NSApp.windows.first { $0.isVisible && $0 != mainWindow && $0.styleMask.contains(.titled) }
+    }
+
+    private static func place(_ size: NSSize) -> NSWindow? {
+        guard let window = mainWindow else { return nil }
+        window.setFrame(NSRect(origin: NSPoint(x: 60, y: 60), size: size), display: true)
+        window.makeKeyAndOrderFront(nil)
+        return window
+    }
+
+    private static func capture(_ window: NSWindow, as file: URL) async {
+        try? await Task.sleep(for: .seconds(1.2))
         let shot = Process()
         shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        shot.arguments = ["-x", "-o", "-l\(window.windowNumber)", folder.appendingPathComponent(name + ".png").path]
+        shot.arguments = ["-x", "-o", "-l\(window.windowNumber)", file.path]
         try? shot.run()
         shot.waitUntilExit()
-        if let view = window.contentView?.superview ?? window.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            try? bitmap.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("cache-" + name + ".png"))
-        }
+        guard !FileManager.default.fileExists(atPath: file.path),
+              let view = window.contentView?.superview ?? window.contentView,
+              let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+        else { return }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        try? bitmap.representation(using: .png, properties: [:])?.write(to: file)
     }
 }
 #endif

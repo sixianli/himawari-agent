@@ -173,6 +173,7 @@ struct CheckmarkRow<Label: View>: View {
             }
             .contentShape(Rectangle())
         }
+        .rowButton()
         .foregroundStyle(.primary)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

@@ -241,3 +241,10 @@
 "chat.fileNote.footer" = "ファイルを開くと変更内容を確認でき、不要ならワンタップで取り消せます。これらの変更は「やったこと」にも記録されています。";
 "chat.fileNote.doneActions" = "「やったこと」で見る";
 "chat.fileNote.row.spoken" = "%@、%@";
+"chat.file.saveTo" = "保存先を選ぶ…";
+"chat.file.version" = "第 %d 版";
+"chat.file.saveFailed" = "保存できませんでした。別の場所でもう一度";
+"background.toolbar" = "バックグラウンド %d";
+"attach.menu.files" = "ファイル…";
+"attach.menu.photos" = "写真…";
+"attach.drop" = "ここにドロップして追加";

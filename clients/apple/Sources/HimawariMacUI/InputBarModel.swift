@@ -18,21 +18,29 @@ final class InputBarModel {
         case sendFailed
     }
 
+    struct Asked: Equatable {
+        let text: String
+        let messageId: String
+        let threadId: String
+    }
+
     var draft = ""
     private(set) var pieces: [ContextPiece] = []
     private(set) var sending = false
     private(set) var loading = 0
     private(set) var problem: Problem?
-    private(set) var threadId: String?
+    private(set) var asked: Asked?
     @ObservationIgnored private let api: DeviceAPI
     @ObservationIgnored private let chat: () -> ChatStore?
+    @ObservationIgnored private let mainThread: () async throws -> String
     @ObservationIgnored private let limits: () -> AttachmentLimits?
     @ObservationIgnored private var pendingRequestId: String?
     @ObservationIgnored private var session = 0
 
-    init(api: DeviceAPI, chat: @escaping () -> ChatStore?, limits: @escaping () -> AttachmentLimits?) {
+    init(api: DeviceAPI, chat: @escaping () -> ChatStore?, mainThread: @escaping () async throws -> String, limits: @escaping () -> AttachmentLimits?) {
         self.api = api
         self.chat = chat
+        self.mainThread = mainThread
         self.limits = limits
     }
 
@@ -42,11 +50,12 @@ final class InputBarModel {
     )
 
     func begin(with snapshot: ContextSnapshot, seesFrontmost: Bool) {
+        if asked != nil { chat()?.unwatch(by: .quickInput) }
         session += 1
         sending = false
         draft = ""
         problem = nil
-        threadId = nil
+        asked = nil
         pendingRequestId = nil
         loading = 0
         var shown = snapshot
@@ -98,7 +107,7 @@ final class InputBarModel {
     }
 
     var canSend: Bool {
-        !sending && loading == 0 && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pieces.isEmpty)
+        asked == nil && !sending && loading == 0 && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pieces.isEmpty)
     }
 
     func send() {
@@ -156,14 +165,7 @@ final class InputBarModel {
         guard started == session, let chat = chat() else { return .failed(.sendFailed) }
         let thread: String
         do {
-            if let threadId {
-                thread = threadId
-            } else {
-                thread = try await chat.newThread(requestId: requestId)
-                guard started == session else { return .failed(.sendFailed) }
-                threadId = thread
-                chat.watch(thread)
-            }
+            thread = try await mainThread()
         } catch {
             return .failed(.sendFailed)
         }
@@ -181,7 +183,11 @@ final class InputBarModel {
             guard MessageAttachments.fits(text: text, attachments: attachments, limits: limits) else { return .failed(.tooMany) }
         }
         guard started == session else { return .failed(.sendFailed) }
-        await chat.send(MessageAttachments.compose(text: text, attachments: attachments), in: thread)
+        let messageId = OutgoingMessage.newId()
+        asked = Asked(text: text.isEmpty ? carried.map(\.name).joined(separator: " · ") : text, messageId: messageId, threadId: thread)
+        chat.watch(thread, by: .quickInput)
+        await chat.load(thread)
+        await chat.send(MessageAttachments.compose(text: text, attachments: attachments), in: thread, messageId: messageId)
         return .sent
     }
 
@@ -200,33 +206,33 @@ final class InputBarModel {
         session += 1
         sending = false
         loading = 0
-        if threadId != nil { chat()?.unwatch() }
+        if asked != nil { chat()?.unwatch(by: .quickInput) }
     }
 
     @ObservationIgnored private var previewAnswer: String?
 
-    func preview(threadId: String, answer: String) {
-        self.threadId = threadId
+    func preview(question: String, answer: String) {
+        asked = Asked(text: question, messageId: "preview", threadId: "preview")
         previewAnswer = answer
     }
 
-    var answer: String? {
-        if let previewAnswer { return previewAnswer }
-        guard let threadId, let chat = chat() else { return nil }
-        if let streaming = chat.streamingText(in: threadId), !streaming.isEmpty { return streaming }
-        guard let last = chat.messages(in: threadId).last(where: { $0.role == .agent }) else { return nil }
-        return chat.texts[last.contentRef]
+    private var exchange: ChatExchange? {
+        guard let asked else { return nil }
+        return chat()?.exchange(asked.messageId, in: asked.threadId)
     }
+
+    var answer: String? { previewAnswer ?? exchange?.answer }
 
     var runningProcess: ProcessLine? {
-        guard let threadId, let chat = chat() else { return nil }
-        guard let run = chat.details[threadId]?.runs.last(where: { !ProcessLine.terminalRunStatuses.contains($0.status) }) else { return nil }
-        return chat.processLine(for: run.runId, in: threadId)
+        guard let asked, let runId = exchange?.openRunId else { return nil }
+        return chat()?.processLine(for: runId, in: asked.threadId)
     }
 
+    var waits: Bool { asked != nil && answer == nil && runningProcess == nil && !queuedOffline }
+
     var queuedOffline: Bool {
-        guard let threadId, let chat = chat() else { return false }
-        return !chat.queuedMessages(in: threadId).isEmpty && chat.connection != .online
+        guard let asked, let chat = chat() else { return false }
+        return chat.connection != .online && chat.queuedMessages(in: asked.threadId).contains { $0.id == asked.messageId }
     }
 }
 #endif

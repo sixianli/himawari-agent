@@ -40,8 +40,10 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         #endif
+        let guide = MacChromeGuideWindow(chrome: menu.chrome)
+        menu.chrome.showGuide = { guide.show() }
         MacChromeInstaller.live?.refreshIfInstalled()
-        let controller = MenuBarController(model: menu)
+        let controller = MenuBarController(model: menu) { [main] in try await main.mainThread() }
         controller.openMain = { [weak self] in self?.showMainWindow() }
         controller.openSettingsWindow = { [weak self] in self?.showSettings() }
         controller.openAwaiting = { [weak self] in
@@ -64,7 +66,8 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
         openWindow?(id: MacScenes.mainWindow)
     }
 
-    func showSettings() {
+    func showSettings(_ tab: MacSettingsTab? = nil) {
+        if let tab { main.settingsTab = tab }
         NSApp.activate()
         openSettingsAction?()
     }

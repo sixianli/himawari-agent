@@ -134,7 +134,7 @@ public struct AgentGrantPrompt: ViewModifier {
                     closed.insert(grant.id)
                     shown = nil
                 }
-                    .presentationDetents([.large])
+                    .sheetHeights([.large])
             }
     }
 

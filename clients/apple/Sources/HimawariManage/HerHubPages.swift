@@ -337,6 +337,7 @@ struct YourDataPage: View {
                     Button(action: openDeletion) {
                         HerActionLabel(title: M.deleteRecords)
                     }
+                    .rowButton()
                 }
             }
         }

@@ -12,17 +12,20 @@ public struct GroupedPage<Content: View>: View {
     }
 
     public var body: some View {
+        #if os(iOS)
         List { content }
-            #if os(iOS)
             .listStyle(.insetGrouped)
             .listSectionSpacing(closeSections ? .compact : .default)
             .contentMargins(.top, PageLayout.firstGroupTop, for: .scrollContent)
-            #else
-            .listStyle(.inset)
-            .scrollContentBackground(.hidden)
-            #endif
             .pageBackground()
             .modifier(PageTitle(title: title))
+        #else
+        Form { content }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .pageBackground()
+            .modifier(PageTitle(title: title))
+        #endif
     }
 }
 
@@ -43,15 +46,17 @@ private struct PageTitle: ViewModifier {
     let title: String?
 
     func body(content: Content) -> some View {
+        #if os(iOS)
         if let title {
             content
                 .navigationTitle(title)
-                #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
-                #endif
         } else {
             content
         }
+        #else
+        content.pageHeader(title)
+        #endif
     }
 }
 

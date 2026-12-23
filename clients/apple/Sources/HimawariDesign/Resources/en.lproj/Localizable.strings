@@ -54,3 +54,5 @@
 "fileViewer.sharePDFFailed" = "Couldn’t Make a PDF";
 "fileViewer.shareOriginalInstead" = "Share Original File";
 "fileViewer.cancel" = "Cancel";
+"page.back" = "Back";
+"page.close" = "Close";

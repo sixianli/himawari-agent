@@ -296,25 +296,34 @@ public struct ManageDemoView: View {
     }
 
     private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, tasks: AnyView? = nil, doing: HerNow = .quiet) -> some View {
-        HerPage(
-            settings: ManageDemo.settingsStore(),
-            memory: ManageDemo.memoryStore(allowances: allowances),
-            quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
-            timers: timers,
-            doneActions: doneActions,
-            connections: ConnectionsDemo.store(),
-            agents: ConnectionsDemo.agents(),
-            gmail: ConnectionsDemo.gmail(),
-            personal: personal ? ManageDemo.personalStore() : nil,
-            files: fileStore ?? OwnerFilesStore(files: []),
-            gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown, skippedMessages: skippedMessages, memoryBackground: memoryBackground),
-            memoryImport: memoryImport,
-            listening: DemoListening(),
-            actions: .demo(),
-            senses: senses,
-            tasks: tasks,
+        let gateway = ManageDemo.gateway(developer: developer, modelDown: modelDown, skippedMessages: skippedMessages, memoryBackground: memoryBackground)
+        return HerPage(
+            workspace: HerWorkspace(
+                settings: ManageDemo.settingsStore(),
+                memory: ManageDemo.memoryStore(allowances: allowances),
+                quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
+                gateway: gateway,
+                timers: timers,
+                doneActions: doneActions,
+                connections: ConnectionsDemo.store(),
+                agents: ConnectionsDemo.agents(),
+                gmail: ConnectionsDemo.gmail(),
+                personal: personal ? ManageDemo.personalStore() : nil,
+                files: fileStore ?? OwnerFilesStore(files: []),
+                memoryImport: memoryImport
+            ),
+            doors: HerDoors(
+                actions: .demo(),
+                listening: DemoListening(),
+                senses: senses,
+                talk: { _ in },
+                openChat: {},
+                removedThisDevice: {},
+                unsentMessages: { 0 },
+                tasks: tasks.map { shown in { shown } },
+                messageOpener: { _, _ in {} }
+            ),
             doing: doing,
-            messageOpener: { _, _ in {} },
             path: path
         )
     }

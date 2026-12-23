@@ -137,6 +137,7 @@ struct ImportItemRow: View {
             }
             .contentShape(Rectangle())
         }
+        .rowButton()
         .disabled(!item.selectable)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(item.checked && item.selectable ? .isSelected : [])

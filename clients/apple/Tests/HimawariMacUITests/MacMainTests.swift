@@ -1,58 +1,105 @@
 #if os(macOS)
 import AppKit
 import Foundation
+import HimawariChat
 import HimawariCore
+import HimawariDesign
+@testable import HimawariManage
 @testable import HimawariMacUI
 import HimawariShell
 import Testing
 
 @MainActor
 @Suite struct MacMainTests {
+    private func signedOut() -> MacMainModel {
+        MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
+    }
+
+    private func signedIn(_ state: DemoChatState = DemoChatFixtures.answered(), approvals: Bool = false) throws -> MacMainModel {
+        let main = try MacDemo.signedInMac(chat: .demo(state)) { _, _ in .demo(empty: !approvals) }
+        main.useDemo(.macDemo())
+        return main
+    }
+
     @Test func withoutASignedInChatThereIsNothingToGoTo() async {
-        let main = MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
+        let main = signedOut()
         #expect(!main.isSignedIn)
         #expect(main.destinations.isEmpty)
-        main.go(to: .her(.personalization))
+        main.go(to: .her(.memory))
         #expect(main.selection == .chat)
         await main.syncWithSignIn()
         #expect(main.workspace == nil)
-        #expect(main.settingsSections.isEmpty)
+        #expect(main.herGroups.isEmpty)
     }
 
-    @Test func talkingFromAPageGoesToTheChat() {
-        let main = MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
-        main.selection = .her(.personalization)
+    @Test func theSidebarHoldsWhatHimawariHasInOneOrder() throws {
+        let main = try signedIn()
+        #expect(main.destinations.first == .chat)
+        #expect(main.destinations.contains(.her(.memory)))
+        #expect(main.destinations.contains(.her(.files)))
+        #expect(main.destinations.contains(.her(.tasks)))
+        #expect(main.destinations.contains(.her(.doneActions)))
+        #expect(main.destinations.contains(.her(.timers)))
+        #expect(Set(main.destinations).count == main.destinations.count)
+    }
+
+    @Test func approvalsAreInTheSidebarOnlyWhileSomethingWaits() throws {
+        let nothing = try signedIn()
+        #expect(!nothing.destinations.contains(.her(.approvals)))
+        #expect(nothing.badge(for: .her(.approvals)) == nil)
+        nothing.selection = .her(.approvals)
+        nothing.leaveWhatIsGone()
+        #expect(nothing.selection == .chat)
+
+        let waiting = try signedIn(approvals: true)
+        #expect(waiting.destinations.prefix(2) == [.chat, .her(.approvals)])
+        let count = try #require(waiting.app.actions?.waitingCount)
+        #expect(waiting.badge(for: .her(.approvals)) == .count(count))
+        #expect(waiting.badge(for: .chat) == nil)
+        #expect(waiting.badge(for: .her(.memory)) == nil)
+        waiting.selection = .her(.approvals)
+        waiting.leaveWhatIsGone()
+        #expect(waiting.selection == .her(.approvals))
+    }
+
+    @Test func everySettingsPageHasItsOwnTab() {
+        let ids = MacSettingsTab.all.map(\.id)
+        #expect(Set(ids).count == ids.count)
+        for tab in HerSettingsTab.allCases { #expect(MacSettingsTab.all.contains(.her(tab))) }
+    }
+
+    @Test func talkingFromAPagePutsTheWordsInTheMainThreadAndGoesToTheChat() throws {
+        let main = try signedIn()
+        main.selection = .her(.memory)
         main.talk("把这条记忆改一下")
         #expect(main.selection == .chat)
+        let chat = try #require(main.app.chat)
+        #expect(chat.drafts.draft(in: DemoChatFixtures.osakaThreadId).text == "把这条记忆改一下")
     }
 
     @Test func theChatOpensTheWaitingListTheDoubtfulMemoriesAndTheDoneActions() {
-        let main = MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
+        let main = signedOut()
         main.openApprovals()
         #expect(main.selection == .her(.approvals))
         main.openMemoryBatch(["batch-1", "batch-2"])
-        #expect(main.selection == .her(.personalization))
+        #expect(main.selection == .her(.memory))
         #expect(main.openedMemoryBatch == ["batch-1", "batch-2"])
         main.openDoneActions()
         #expect(main.selection == .her(.doneActions))
         #expect(main.openedMemoryBatch == nil)
     }
 
-    @Test func aPageThatIsNotInTheSidebarStaysOpenWhenTheSidebarHasNothingSelected() {
-        let main = MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
-        main.openDoneActions()
-        #expect(main.sidebarSelection == nil)
-        main.sidebarSelection = nil
-        #expect(main.selection == .her(.doneActions))
-        main.sidebarSelection = .chat
-        #expect(main.selection == .chat)
-    }
-
-    @Test func onlyApprovalsCarryABadge() {
-        let main = MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
-        #expect(main.badge(for: .chat) == 0)
-        #expect(main.badge(for: .her(.personalization)) == 0)
-        #expect(main.badge(for: .her(.approvals)) == 0)
+    @Test func stepsOpenedInANarrowWindowTakeTheSidebarsPlaceAndGiveItBack() throws {
+        let main = try signedIn()
+        main.resized(to: DesignTokens.Mac.windowMinWidth)
+        #expect(main.showsSidebar)
+        main.side.showBackground()
+        main.sideOpened()
+        #expect(!main.showsSidebar)
+        #expect(main.side.hasRoom)
+        main.side.close()
+        main.settleColumns()
+        #expect(main.showsSidebar)
     }
 
     @Test func theMenuShowsTheGlobalShortcutOnTalk() {

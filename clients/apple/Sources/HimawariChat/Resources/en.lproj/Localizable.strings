@@ -241,3 +241,10 @@
 "chat.fileNote.footer" = "Open a file to see what changed, and undo it with one tap if you don’t want it. These changes are also listed in What Himawari Did.";
 "chat.fileNote.doneActions" = "See in What Himawari Did";
 "chat.fileNote.row.spoken" = "%@, %@";
+"chat.file.saveTo" = "Save To…";
+"chat.file.version" = "Version %d";
+"chat.file.saveFailed" = "Couldn't save the file. Try another location";
+"background.toolbar" = "In the background %d";
+"attach.menu.files" = "Files…";
+"attach.menu.photos" = "Photos…";
+"attach.drop" = "Drop to attach";

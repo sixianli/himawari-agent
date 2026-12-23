@@ -21,6 +21,8 @@
 "approval.from.unnamed" = "A chat without a title yet";
 "approval.from.task" = "Background task \"%@\"";
 "approval.from.subthread" = "Subthread \"%@\"";
+"approval.result" = "Result";
+"approval.showInChat" = "Show in Chat";
 "approval.status.approved" = "You said OK";
 "approval.status.denied" = "You said no";
 "approval.status.expired" = "You didn't decide, it expired and wasn't done";

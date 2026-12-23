@@ -14,6 +14,7 @@ struct ConnectRow: View {
                 Text(title)
             }
         }
+        .rowButton()
         .disabled(connecting)
     }
 }

@@ -1,0 +1,200 @@
+import HimawariCore
+import HimawariDesign
+import Observation
+import SwiftUI
+
+public enum HerVaultCount: Equatable, Sendable {
+    case unsupported
+    case unknown
+    case items(Int)
+}
+
+@MainActor
+@Observable
+public final class HerWorkspace {
+    let settings: SettingsStore
+    let memory: MemoryStore
+    let quietHours: QuietHoursStore
+    let timers: TimersStore
+    let doneActions: DoneActionsStore
+    let files: OwnerFilesStore
+    let personal: PersonalStore
+    let connections: ConnectionsStore
+    let agents: AgentsStore
+    let gmail: GmailStore
+    let dataExport: DataExportStore
+    let memoryImport: MemoryImportStore
+    let serverStatus: ServerStatusStore
+    let developer: DeveloperStore
+    let passkeys: PasskeyStore?
+    private(set) var vaultCount: HerVaultCount = .unknown
+    @ObservationIgnored let server: String?
+    @ObservationIgnored let vault: ((VaultRoute, VaultNav) -> AnyView)?
+    @ObservationIgnored private let countVault: () async -> HerVaultCount
+
+    public init(api: DeviceAPI, confirmKey: DeviceKeySigner, passkeyCeremony: PasskeyCeremony? = nil) {
+        let gateway = ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey))
+        server = api.http.currentCredentials?.origin.absoluteString
+        settings = SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey))
+        memory = MemoryStore(gateway: gateway)
+        quietHours = QuietHoursStore(gateway: gateway)
+        timers = TimersStore(gateway: gateway)
+        doneActions = DoneActionsStore(gateway: gateway)
+        files = OwnerFilesStore(gateway: gateway, api: api)
+        personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels })
+        connections = ConnectionsStore(gateway: gateway)
+        agents = AgentsStore(gateway: gateway)
+        gmail = GmailStore(gateway: gateway)
+        dataExport = DataExportStore(gateway: gateway, download: { try await api.dataExportArchive(exportId: $0) })
+        memoryImport = MemoryImportStore(gateway: gateway)
+        serverStatus = ServerStatusStore(gateway: gateway)
+        developer = DeveloperStore(gateway: gateway)
+        passkeys = passkeyCeremony.map { PasskeyStore(api: api, ceremony: $0) }
+        countVault = {
+            do {
+                return .items(try await api.vaultSnapshot().items.count)
+            } catch DeviceAPIError.server(let status, _, _, _) where status == 404 {
+                return .unsupported
+            } catch {
+                return .unknown
+            }
+        }
+        #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
+        let vaultModel = VaultAssembly.model(api: api, confirmKey: confirmKey)
+        let vaultSettings = SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey))
+        let browserSites = BrowserSitesModel(api: api)
+        vault = { route, nav in
+            AnyView(VaultRouteView(route: route, model: vaultModel, sites: browserSites, settings: vaultSettings, nav: nav, close: nil).task {
+                if route == .list {
+                    await vaultModel.load()
+                    await browserSites.load()
+                }
+            })
+        }
+        #else
+        vault = nil
+        #endif
+    }
+
+    init(
+        settings: SettingsStore,
+        memory: MemoryStore,
+        quietHours: QuietHoursStore,
+        gateway: ManageGateway = ManageGateway(transport: NoTransport()),
+        timers: TimersStore? = nil,
+        doneActions: DoneActionsStore? = nil,
+        connections: ConnectionsStore? = nil,
+        agents: AgentsStore? = nil,
+        gmail: GmailStore? = nil,
+        personal: PersonalStore? = nil,
+        files: OwnerFilesStore? = nil,
+        memoryImport: MemoryImportStore? = nil,
+        vault: AnyView? = nil,
+        vaultItems: HerVaultCount = .items(3)
+    ) {
+        self.settings = settings
+        self.memory = memory
+        self.quietHours = quietHours
+        self.timers = timers ?? TimersStore(timers: nil)
+        self.doneActions = doneActions ?? DoneActionsStore(snapshot: nil)
+        self.connections = connections ?? ConnectionsStore(connections: nil)
+        self.agents = agents ?? AgentsStore(agents: nil)
+        self.gmail = gmail ?? GmailStore(overview: nil)
+        self.personal = personal ?? PersonalStore(gateway: gateway, loadModels: { nil })
+        self.files = files ?? OwnerFilesStore(files: nil)
+        self.memoryImport = memoryImport ?? MemoryImportStore(gateway: gateway)
+        dataExport = DataExportStore(gateway: gateway, download: { _ in Data() })
+        serverStatus = ServerStatusStore(gateway: gateway)
+        developer = DeveloperStore(gateway: gateway)
+        passkeys = nil
+        server = "https://himawari.example"
+        self.vault = vault.map { shown in { _, _ in shown } }
+        countVault = { vaultItems }
+    }
+
+    public func load() async {
+        async let settingsLoaded: Void = settings.load()
+        async let memoryLoaded: Void = memory.load()
+        async let quietLoaded: Void = quietHours.load()
+        async let timersLoaded: Void = timers.load()
+        async let doneActionsLoaded: Void = doneActions.load()
+        async let filesLoaded: Void = files.loadLatest()
+        async let personalLoaded: Void = personal.load()
+        async let connectionsLoaded: Void = connections.load()
+        async let agentsLoaded: Void = agents.load()
+        async let developerLoaded: Void = developer.load()
+        await recountVault()
+        _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, doneActionsLoaded, filesLoaded, personalLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
+    }
+
+    func recountVault() async {
+        vaultCount = await countVault()
+    }
+
+    var rulesShownInNotifications: Set<String> {
+        Set(quietHours.hours?.rules.map(\.ruleId) ?? [])
+    }
+}
+
+public struct HerDoors {
+    let actions: DeviceActionsModel?
+    let listening: (any HerListening)?
+    let openListening: () -> Void
+    let openVoiceprint: () -> Void
+    let senses: HerSenses?
+    let talk: (String) -> Void
+    let openChat: () -> Void
+    let removedThisDevice: () -> Void
+    let unsentMessages: () -> Int?
+    let highlightsDevice: String?
+    let memoryOpening: MemoryRootView.Opening?
+    let tasks: (() -> AnyView)?
+    let messageOpener: DeveloperMessageOpener?
+    var openDeletion: (() -> Void)?
+
+    public init(
+        actions: DeviceActionsModel?,
+        listening: (any HerListening)? = nil,
+        openListening: @escaping () -> Void = {},
+        openVoiceprint: @escaping () -> Void = {},
+        senses: HerSenses? = nil,
+        talk: @escaping (String) -> Void,
+        openChat: @escaping () -> Void,
+        removedThisDevice: @escaping () -> Void,
+        unsentMessages: @escaping () -> Int? = { nil },
+        highlightsDevice: String? = nil,
+        opensMemoryBatch: [String]? = nil,
+        tasks: (() -> AnyView)? = nil,
+        messageOpener: DeveloperMessageOpener? = nil
+    ) {
+        self.actions = actions
+        self.listening = listening
+        self.openListening = openListening
+        self.openVoiceprint = openVoiceprint
+        self.senses = senses
+        self.talk = talk
+        self.openChat = openChat
+        self.removedThisDevice = removedThisDevice
+        self.unsentMessages = unsentMessages
+        self.highlightsDevice = highlightsDevice
+        memoryOpening = opensMemoryBatch.map { .batch($0) }
+        self.tasks = tasks
+        self.messageOpener = messageOpener
+    }
+}
+
+extension HerWorkspace {
+    func isAvailable(_ entry: HerEntry, doors: HerDoors) -> Bool {
+        switch entry {
+        case .files: files.available
+        case .tasks: doors.tasks != nil
+        case .memory, .settings, .personalization, .notifications, .noMoreAsking, .yourData, .devices, .about: true
+        case .timers: timers.phase != .unsupported
+        case .doneActions: doneActions.phase != .unsupported
+        case .voice: doors.listening != nil
+        case .dataAndApps: connections.phase != .unavailable || agents.phase != .unavailable || doors.actions != nil || doors.senses != nil
+        case .passwords: vault != nil && vaultCount != .unsupported
+        case .developer: developer.confirmed
+        }
+    }
+}

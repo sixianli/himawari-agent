@@ -92,6 +92,19 @@ struct ChatRowModel: Equatable {
     let hasSteps: Bool
     var optionsAnswered = false
     var selecting = false
+    var steps: [StepMark] = []
+}
+
+struct StepMark: Equatable, Identifiable {
+    let id: String
+    let icon: ProcessIcon
+    let title: String
+
+    static func line(_ steps: [ProcessStep]) -> [StepMark] {
+        steps.reduce(into: []) { marks, step in
+            if marks.last?.title != step.title { marks.append(StepMark(id: step.id, icon: step.icon, title: step.title)) }
+        }
+    }
 }
 
 struct BubbleQuote: Equatable {
@@ -184,15 +197,23 @@ extension ChatStore {
     func rowModels(of rows: [ChatRow], in threadId: String, look: ChatRowLook) -> [ChatRowModel] {
         let placed = BubbleLayout.place(rows.map(\.entry))
         let answered = ChatRow.answeredOptions(in: rows)
+        #if os(macOS)
+        var runsWithSteps: Set<String> = []
+        #endif
         return rows.map { row in
             var text: String?
             var quote: BubbleQuote?
             var hasSteps = false
+            var steps: [StepMark] = []
             var online = true
             switch row {
             case let .message(message):
                 text = texts[message.contentRef]
-                hasSteps = finishedSteps(of: message, in: threadId) != nil
+                let finished = finishedSteps(of: message, in: threadId)
+                hasSteps = finished != nil
+                #if os(macOS)
+                if let finished, let runId = message.runId, runsWithSteps.insert(runId).inserted { steps = StepMark.line(finished) }
+                #endif
                 if message.role == .owner, message.chosenFrom == nil { quote = self.quote(inside: text, in: threadId) }
             case let .queued(item):
                 quote = self.quote(inside: item.message.text, in: threadId)
@@ -214,7 +235,8 @@ extension ChatStore {
                 online: online,
                 hasSteps: hasSteps,
                 optionsAnswered: messageId.map(answered.contains) ?? false,
-                selecting: messageId != nil && messageId == look.selecting
+                selecting: messageId != nil && messageId == look.selecting,
+                steps: steps
             )
         }
     }

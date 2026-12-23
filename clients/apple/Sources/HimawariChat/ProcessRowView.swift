@@ -104,9 +104,7 @@ public struct ProcessRowView: View {
     }
 
     private func summary(icon: IconName, text: String, steps: [ProcessStep]) -> some View {
-        Button {
-            showingSteps = true
-        } label: {
+        Button(action: showSteps) {
             HStack(spacing: DesignTokens.ProcessRow.gap) {
                 Icon(icon, size: DesignTokens.IconSize.processRow)
                 Text(text)
@@ -125,10 +123,20 @@ public struct ProcessRowView: View {
         .sheet(isPresented: $showingSteps) {
             ProcessStepsSheet(steps: steps) { showingSteps = false }
                 .onAppear { Haptics.shared.report(.sheetSettled) }
-                .presentationDetents([.medium, .large])
+                .sheetHeights([.medium, .large])
                 .presentationCornerRadius(DesignTokens.Radius.sheetTop)
                 .presentationBackground(Color.hmBackground)
         }
+    }
+
+    private func showSteps() {
+        #if os(macOS)
+        if let openSteps {
+            openSteps()
+            return
+        }
+        #endif
+        showingSteps = true
     }
 
     static let failureCodes: Set<String> = [

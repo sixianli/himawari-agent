@@ -13,6 +13,7 @@ import {
   PULL_REQUEST_TEST_SECONDS,
   SECONDS_WHEN_NEVER_MEASURED,
   smokeTest,
+  touchesTheMacWindows,
   UI_TESTS_DIR,
 } from "../../scripts/ci/apple-ui-tests.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
@@ -199,6 +200,27 @@ describe("改了跑界面测试这一步自己的脚本时，跑一条最短的�
     expect(tests.length).toBeGreaterThan(50);
     expect(
       tests.some((test) => OWN_STEP_CLASSES.some((name) => test.id.includes(`/${name}/`))),
+    ).toBe(false);
+  });
+});
+
+describe("改了 Mac 界面的 PR 要截主窗口和设置窗口的每一页", () => {
+  it("只有 Mac 才用的界面、尺寸和截图脚本算，手机页面和测试不算", () => {
+    for (const file of [
+      "clients/apple/Sources/HimawariMacUI/MacMainView.swift",
+      "clients/apple/Sources/HimawariManage/Mac/MacFilesPage.swift",
+      "clients/apple/Sources/HimawariDesign/Generated/DesignTokens.swift",
+      "clients/apple/App/macOS/HimawariMacApp.swift",
+      "clients/apple/scripts/mac-ui-review.sh",
+      ".github/workflows/apple.yml",
+    ])
+      expect(touchesTheMacWindows(["docs/x.md", file]), file).toBe(true);
+    expect(
+      touchesTheMacWindows([
+        "clients/apple/Sources/HimawariManage/HerPage.swift",
+        "clients/apple/Tests/HimawariMacUITests/MacMainTests.swift",
+        "clients/apple/Sources/HimawariCore/Machine.swift",
+      ]),
     ).toBe(false);
   });
 });

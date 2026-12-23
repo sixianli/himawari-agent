@@ -241,3 +241,10 @@
 "chat.fileNote.footer" = "点开文件看改了什么，不想要可以一键撤回。这些改动也记在“做过的事”里。";
 "chat.fileNote.doneActions" = "在“做过的事”里看";
 "chat.fileNote.row.spoken" = "%@，%@";
+"chat.file.saveTo" = "存到…";
+"chat.file.version" = "第 %d 版";
+"chat.file.saveFailed" = "没存成，换个位置再试";
+"background.toolbar" = "后台在办 %d";
+"attach.menu.files" = "文件…";
+"attach.menu.photos" = "照片…";
+"attach.drop" = "松手就加进来";

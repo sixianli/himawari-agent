@@ -287,6 +287,14 @@ public struct Icon: View {
     }
 }
 
+#if os(macOS)
+extension Icon {
+    public static func forTab(_ name: IconName) -> Image {
+        name.drawnFromTabler ? Image(name.rawValue, bundle: .module).renderingMode(.template) : Image(systemName: name.symbol)
+    }
+}
+#endif
+
 public struct RowIcon: View {
     public static let size = DesignTokens.IconSize.listRow
 

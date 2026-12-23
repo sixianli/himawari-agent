@@ -7,7 +7,7 @@ on:
         required: true
         default: 04-chat
       mac:
-        description: 勾上就截 Mac App 的全部示例场景（见 MacDemoScenes.swift），不截 iPhone
+        description: 勾上就截 Mac App 的全部示例场景，和主窗口、设置窗口的每一页（见 MacDemoScenes.swift、MacWindowDemo.swift），不截 iPhone
         type: boolean
         required: false
         default: false
@@ -32,10 +32,6 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: 试把扩展文件夹拖进 Chrome
-        if: ${{ inputs.scenes == 'drag-probe' }}
-        continue-on-error: true
-        run: node clients/apple/scripts/drag-probe/run.mjs "$RUNNER_TEMP/screens/drag"
       - name: 截 Mac App 的示例场景
         if: ${{ inputs.mac }}
         env:

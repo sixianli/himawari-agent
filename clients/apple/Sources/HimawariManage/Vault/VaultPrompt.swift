@@ -124,7 +124,7 @@ public struct VaultPrompt: ViewModifier {
                     approval = nil
                     Task { await refresh() }
                 }
-                .presentationDetents([.large])
+                .sheetHeights([.large])
             }
             .sheet(item: $code) { request in
                 VaultCodeSheet(request: request, transport: api) {
@@ -132,7 +132,7 @@ public struct VaultPrompt: ViewModifier {
                     code = nil
                     Task { await refresh() }
                 }
-                .presentationDetents([.medium, .large])
+                .sheetHeights([.medium, .large])
             }
     }
 

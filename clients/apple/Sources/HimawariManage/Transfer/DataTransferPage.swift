@@ -57,6 +57,7 @@ struct DataTransferPage: View {
                                 detail: M.importSourceHelp(source),
                                 chevron: true)
                         }
+                        .rowButton()
                         .disabled(export.running)
                     }
                 }

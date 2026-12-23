@@ -154,7 +154,7 @@ struct MainShell: View {
         .sheet(isPresented: $herOpen) {
             StableContent(key: herSheetKey) { herPage }
                 .equatable()
-                .presentationDetents([.large])
+                .sheetHeights([.large])
                 .presentationDragIndicator(.visible)
         }
         #if os(iOS)

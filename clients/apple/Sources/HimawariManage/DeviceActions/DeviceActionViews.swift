@@ -123,6 +123,18 @@ enum ApprovalWords {
         let label = approval.declineLabel?.localized() ?? ""
         return label.isEmpty ? L.text("approval.deny") : label
     }
+
+    static func why(_ approval: PendingApproval) -> String {
+        approval.display?.askedBecause?.ruleText.map { L.format("approval.why.rule", $0) } ?? L.text("approval.why.noRule")
+    }
+
+    static func from(_ origin: PendingApproval.Origin) -> String {
+        [
+            origin.threadTitle.map { L.format("approval.from.thread", $0) } ?? L.text("approval.from.unnamed"),
+            origin.task.map { L.format("approval.from.task", $0) },
+            origin.subthread.map { L.format("approval.from.subthread", $0) },
+        ].compactMap { $0 }.joined(separator: " · ")
+    }
 }
 
 struct HandledApprovalRow: View {
@@ -445,18 +457,12 @@ public struct ApprovalDetailView: View {
     }
 
     private var reasonRow: some View {
-        let because = approval.display?.askedBecause
-        let text = because?.ruleText.map { L.format("approval.why.rule", $0) } ?? L.text("approval.why.noRule")
-        return infoRow(L.text("approval.why"), text, chevron: false)
+        infoRow(L.text("approval.why"), ApprovalWords.why(approval), chevron: false)
     }
 
     @ViewBuilder
     private func originRow(_ origin: PendingApproval.Origin) -> some View {
-        let text = [
-            origin.threadTitle.map { L.format("approval.from.thread", $0) } ?? L.text("approval.from.unnamed"),
-            origin.task.map { L.format("approval.from.task", $0) },
-            origin.subthread.map { L.format("approval.from.subthread", $0) },
-        ].compactMap { $0 }.joined(separator: " · ")
+        let text = ApprovalWords.from(origin)
         if let openThread {
             Button { openThread(origin.threadId) } label: {
                 infoRow(L.text("approval.from"), text, chevron: true)
@@ -594,7 +600,7 @@ struct PermissionAbilitiesPage: View {
             } close: {
                 primer = nil
             }
-            .presentationDetents([.medium, .large])
+            .sheetHeights([.medium, .large])
         }
     }
 }

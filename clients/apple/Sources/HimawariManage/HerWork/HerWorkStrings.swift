@@ -85,6 +85,10 @@ extension M {
 
     static var filesLoadFailed: String { text("没读到文件，下拉再试一次", ja: "ファイルを読み込めませんでした。引っ張って再試行", en: "Couldn't load files. Pull to try again") }
     static var filesOpenFailed: String { text("没打开这个文件", ja: "このファイルを開けませんでした", en: "Couldn't open this file") }
+    static var fileOpen: String { text("打开", ja: "開く", en: "Open") }
+    static var fileSaveTo: String { text("存到…", ja: "保存先を選ぶ…", en: "Save To…") }
+    static var filesShowInChat: String { text("在对话里看", ja: "会話で見る", en: "Show in Chat") }
+    static var filesSaveFailed: String { text("没存成，换个位置再试", ja: "保存できませんでした。別の場所でもう一度", en: "Couldn't save the file. Try another location") }
     static var filesShare: String { text("分享", ja: "共有", en: "Share") }
     static var filesFindInChat: String { text("在对话里找到它", ja: "会話で探す", en: "Find in Chat") }
     static var filesDeleted: String { text("已删除", ja: "削除済み", en: "Deleted") }

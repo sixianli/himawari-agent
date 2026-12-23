@@ -7,43 +7,31 @@ import UniformTypeIdentifiers
 
 struct InputBarView: View {
     @Bindable var model: InputBarModel
-    let shortcutLabel: String?
     let submit: () -> Void
+    let openMain: () -> Void
+    let close: () -> Void
     @FocusState private var focused: Bool
 
     var body: some View {
         GlassPanel(radius: DesignTokens.Mac.inputBarRadius) {
             VStack(alignment: .leading, spacing: 0) {
-                if !model.pieces.isEmpty {
-                    chips
-                }
-                inputRow
-                if let problem = model.problem {
-                    Text(Self.text(for: problem))
-                        .hmType(DesignTokens.TypeScale.macSmall)
-                        .foregroundStyle(Color.hmDanger)
-                        .padding(.horizontal, DesignTokens.Mac.inputInnerPaddingX)
-                        .padding(.bottom, DesignTokens.Mac.inputBarPaddingY)
-                } else if model.queuedOffline {
-                    Text(L.text("input.offline"))
-                        .hmType(DesignTokens.TypeScale.macSmall)
-                        .foregroundStyle(Color.hmMuted)
-                        .padding(.horizontal, DesignTokens.Mac.inputInnerPaddingX)
-                        .padding(.bottom, DesignTokens.Mac.inputBarPaddingY)
-                }
-                if model.threadId != nil {
+                if let asked = model.asked {
+                    question(asked.text)
                     answer
+                } else {
+                    if !model.pieces.isEmpty { chips }
+                    field
                 }
+                Divider()
+                foot
             }
-            .padding(.horizontal, DesignTokens.Mac.inputBarPaddingX)
-            .padding(.vertical, DesignTokens.Mac.inputBarPaddingY)
         }
         .frame(width: DesignTokens.Mac.inputBarWidth)
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            guard model.asked == nil else { return false }
             Self.loadFiles(providers) { model.add(files: $0) }
             return true
         }
-        .onAppear { focused = true }
     }
 
     private var chips: some View {
@@ -52,14 +40,12 @@ struct InputBarView: View {
                 ContextChipView(piece: piece) { model.remove(piece.id) }
             }
         }
-        .padding(.horizontal, DesignTokens.Mac.inputInnerPaddingX)
-        .padding(.top, DesignTokens.Mac.inputChipsTop)
-        .padding(.bottom, DesignTokens.Mac.inputChipsBottom)
+        .padding(.horizontal, DesignTokens.Mac.inputChipPaddingX)
+        .padding(.top, DesignTokens.Mac.inputChipPaddingTop)
     }
 
-    private var inputRow: some View {
+    private var field: some View {
         HStack(spacing: DesignTokens.Mac.inputGap) {
-            SunflowerBadge(size: DesignTokens.Mac.inputMark)
             TextField(L.text("input.placeholder"), text: $model.draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .hmType(DesignTokens.TypeScale.macInput)
@@ -68,41 +54,85 @@ struct InputBarView: View {
                 .focused($focused)
                 .onSubmit(submit)
                 .disabled(model.sending)
-            if model.sending {
-                ProgressView().controlSize(.small)
-            } else if let shortcutLabel, model.draft.isEmpty {
-                Text(shortcutLabel)
-                    .hmType(DesignTokens.TypeScale.macButtonSmall)
-                    .foregroundStyle(Color.hmMuted)
-            }
+                .accessibilityIdentifier("input.field")
+            if model.sending { ProgressView().controlSize(.small) }
         }
-        .padding(.horizontal, DesignTokens.Mac.inputInnerPaddingX)
-        .frame(minHeight: DesignTokens.Mac.inputRowHeight)
+        .padding(.horizontal, DesignTokens.Mac.inputPaddingX)
+        .padding(.vertical, DesignTokens.Mac.inputPaddingY)
+        .onAppear { focused = true }
+    }
+
+    private func question(_ text: String) -> some View {
+        Text(text)
+            .hmType(DesignTokens.TypeScale.macInput)
+            .foregroundStyle(Color.hmText)
+            .lineLimit(4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, DesignTokens.Mac.inputPaddingX)
+            .padding(.vertical, DesignTokens.Mac.inputPaddingY)
     }
 
     @ViewBuilder
     private var answer: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Mac.panelGap) {
-            Divider().overlay(Color.hmSeparator)
-            if let line = model.runningProcess {
-                ProcessRowView(line: line, failed: false)
+        if let text = model.answer {
+            Divider()
+            ScrollView {
+                FileMarkdownBody(text: text)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, DesignTokens.Mac.inputPaddingX)
+                    .padding(.vertical, DesignTokens.Mac.inputAnswerPaddingY)
             }
-            if let text = model.answer {
-                ScrollView {
-                    Text(text)
-                        .hmType(DesignTokens.TypeScale.macAnswer)
-                        .foregroundStyle(Color.hmText)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(maxHeight: DesignTokens.Mac.inputAnswerMaxHeight)
-                Text(L.text("input.openOnPhone"))
-                    .hmType(DesignTokens.TypeScale.macSmall)
-                    .foregroundStyle(Color.hmMuted)
-            }
+            .frame(maxHeight: DesignTokens.Mac.inputAnswerMaxHeight)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("input.answer")
+        } else if let line = model.runningProcess {
+            Divider()
+            ProcessRowView(line: line, failed: false)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, DesignTokens.Mac.inputPaddingX)
+                .padding(.vertical, DesignTokens.Mac.inputAnswerPaddingY)
+        } else if model.waits {
+            Divider()
+            ProgressView()
+                .controlSize(.small)
+                .padding(.horizontal, DesignTokens.Mac.inputPaddingX)
+                .padding(.vertical, DesignTokens.Mac.inputAnswerPaddingY)
         }
-        .padding(.horizontal, DesignTokens.Mac.inputInnerPaddingX)
-        .padding(.bottom, DesignTokens.Mac.inputChipsTop)
+    }
+
+    private var foot: some View {
+        HStack(spacing: DesignTokens.Mac.inputFootGap) {
+            footNote
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if model.asked == nil {
+                KeyHint(title: L.text("input.send"), key: "↩", action: submit)
+                    .disabled(!model.canSend)
+            } else {
+                KeyHint(title: L.text("menu.open"), key: "↩", action: openMain)
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("input.open")
+            }
+            KeyHint(title: L.text("input.close"), key: "esc", action: close)
+                .keyboardShortcut(.cancelAction)
+        }
+        .hmType(DesignTokens.TypeScale.secondary)
+        .foregroundStyle(Color.hmMuted)
+        .padding(.horizontal, DesignTokens.Mac.inputFootPaddingX)
+        .padding(.vertical, DesignTokens.Mac.inputFootPaddingY)
+    }
+
+    @ViewBuilder
+    private var footNote: some View {
+        if let problem = model.problem {
+            Text(Self.text(for: problem)).foregroundStyle(Color.hmDanger)
+        } else if model.queuedOffline {
+            Text(L.text("input.offline"))
+        } else if model.asked != nil {
+            Text(L.text("input.alsoInChat"))
+        } else {
+            Spacer(minLength: 0)
+        }
     }
 
     static func text(for problem: InputBarModel.Problem) -> String {
@@ -133,6 +163,37 @@ struct InputBarView: View {
         await withCheckedContinuation { continuation in
             _ = provider.loadObject(ofClass: URL.self) { url, _ in continuation.resume(returning: url) }
         }
+    }
+}
+
+private struct KeyHint: View {
+    let title: String
+    let key: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: DesignTokens.Mac.statusBadgeGap) {
+                Text(title)
+                Text(key)
+                    .padding(.horizontal, DesignTokens.Mac.keyPaddingX)
+                    .padding(.vertical, DesignTokens.Mac.keyPaddingY)
+                    .background(Color.hmFill, in: .rect(cornerRadius: DesignTokens.Mac.keyRadius, style: .continuous))
+                    .accessibilityHidden(true)
+            }
+        }
+        .buttonStyle(KeyHintStyle())
+    }
+}
+
+private struct KeyHintStyle: ButtonStyle {
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(hovering || configuration.isPressed ? Color.hmText : Color.hmMuted)
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
     }
 }
 

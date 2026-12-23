@@ -1,0 +1,146 @@
+import HimawariCore
+import HimawariDesign
+import SwiftUI
+
+struct HerDestination: View {
+    let page: HerPage.Page
+    let workspace: HerWorkspace
+    let doors: HerDoors
+    @Binding var path: [HerPage.Page]
+
+    var body: some View {
+        content
+            .measuresScrollHitches(page.screen)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch page {
+        case .settings:
+            GroupedPage(M.settingsTitle) {
+                HerEntryRows(groups: HerEntryGroup.inSettings, workspace: workspace, doors: doors)
+            }
+        case .personalization:
+            PersonalizationPage(personal: workspace.personal)
+        case .voice:
+            if let listening = doors.listening {
+                VoicePage(listening: listening, openListening: doors.openListening, openVoiceprint: doors.openVoiceprint)
+            }
+        case .dataAndApps:
+            DataAndAppsPage(connections: workspace.connections, agents: workspace.agents, actions: doors.actions, senses: doors.senses)
+        case .sense(let item):
+            if let senses = doors.senses {
+                senses.screen(item) { path.leave(page) }
+            }
+        case .yourData:
+            YourDataPage(openDeletion: doors.openDeletion)
+        case .memory:
+            MemoryRootView(
+                store: workspace.memory,
+                opening: doors.memoryOpening,
+                rulesShownElsewhere: workspace.rulesShownInNotifications,
+                talk: doors.talk
+            )
+        case .notifications:
+            NotificationsPage(store: workspace.quietHours) { path.leave(page) }
+        case .agent(let id):
+            AgentPage(store: workspace.agents, agentId: id) { path.leave(page) }
+        case .connectAgent:
+            if let address = workspace.agents.address {
+                ConnectAgentPage(address: address)
+            }
+        case .licenses:
+            LicensesPage()
+        case .gmail:
+            GmailPage(store: workspace.gmail, access: workspace.connections.connection(named: GmailStore.source)?.access) { await workspace.connections.load() }
+                .onDisappear { Task { await workspace.connections.load() } }
+        case .app(let name):
+            AppConnectionPage(store: workspace.connections, name: name) { path.leave(page) }
+        case .addApp:
+            AddAppConnectionPage(store: workspace.connections, added: { path.replace(page, with: .app($0.name)) }) { path.leave(page) }
+        case .devices:
+            HerDevicesPage(store: workspace.settings, passkeys: workspace.passkeys, unsentMessages: doors.unsentMessages, removedThisDevice: doors.removedThisDevice, highlighted: doors.highlightsDevice)
+        case .device(let id):
+            DevicePage(store: workspace.settings, deviceId: id, actions: doors.actions, unsentMessages: doors.unsentMessages, removedThisDevice: doors.removedThisDevice) { path.leave(page) }
+        case .allowances:
+            HerAllowancesPage(memory: workspace.memory, waiting: workspace.doneActions)
+        case .allowance(let id):
+            AllowancePage(memory: workspace.memory, allowanceId: id) { path.leave(page) }
+        case .timers:
+            TimersPage(store: workspace.timers)
+        case .timer(let id):
+            TimerDetailPage(store: workspace.timers, timerId: id) { path.leave(page) }
+        case .doneActions:
+            DoneActionsPage(store: workspace.doneActions, files: workspace.files)
+        case .doneAction(let id):
+            DoneActionPage(store: workspace.doneActions, entryId: id)
+        case .doneActionBatch(let runId):
+            DoneActionBatchPage(store: workspace.doneActions, runId: runId)
+        case .doneActionFile(let id):
+            DoneActionFilePage(store: workspace.doneActions, files: workspace.files, entryId: id)
+        case .about:
+            AboutPage(server: workspace.server, status: workspace.serverStatus, handover: doors.senses?.handover)
+        case .changelog:
+            ChangelogPage()
+        case .developer:
+            DeveloperPage(
+                store: workspace.developer,
+                showsStatus: true,
+                messageOpener: doors.messageOpener)
+        case .developerScreen(let route):
+            DeveloperPage(store: workspace.developer, route: route, messageOpener: doors.messageOpener)
+        case .serverStatus:
+            ServerStatusPage(store: workspace.serverStatus, opensMemoryBackground: true) { path.leave(page) }
+        case .memoryBackground:
+            MemoryBackgroundPage(store: workspace.serverStatus) { path.leave(page) }
+        case .exportData:
+            DataTransferPage(export: workspace.dataExport, importer: workspace.memoryImport, part: .export, openPaste: {}, openPreview: {}) { path.leave(page) }
+        case .importData:
+            DataTransferPage(
+                export: workspace.dataExport,
+                importer: workspace.memoryImport,
+                part: .importing,
+                openPaste: { path.append(.importPaste) },
+                openPreview: { path.append(.importPreview) }
+            ) { path.leave(page) }
+        case .importPaste:
+            MemoryImportPastePage(store: workspace.memoryImport, openPreview: { path.append(.importPreview) }) { path.leave(page) }
+        case .importPreview:
+            MemoryImportPreviewPage(store: workspace.memoryImport, finish: finishImport) { path.leave(page) }
+        case .files:
+            FilesPage(store: workspace.files)
+        case .tasks:
+            doors.tasks?()
+        case .name:
+            NamePage(store: workspace.personal) { path.leave(page) }
+        case .model:
+            ModelPage(store: workspace.personal) { path.leave(page) }
+        case .appearance:
+            AppearancePage()
+        case .bubbleColor:
+            BubbleColorPage()
+        case .chatText:
+            ChatTextPage()
+        case .approvals:
+            if let actions = doors.actions {
+                ApprovalsView(model: actions, openThread: { _ in doors.openChat() }) { path.leave(page) }
+                    .environment(\.heldFileStore, workspace.files)
+            }
+        case .permission(let id):
+            if let actions = doors.actions {
+                PermissionAbilitiesPage(model: actions, permissionId: id)
+            }
+        case .vault(let route):
+            workspace.vault?(route, VaultNav(
+                push: { path.append(.vault($0)) },
+                pop: { path.leave(page) },
+                backToList: { if path.last == page { path.removeAll { if case .vault(let r) = $0 { r != .list } else { false } } } }))
+        }
+    }
+
+    private func finishImport() {
+        workspace.memoryImport.reset()
+        path.removeAll { $0 == .importPreview || $0 == .importPaste }
+        Task { await workspace.memory.load() }
+    }
+}
