@@ -3780,7 +3780,7 @@ it.each(["approved", "denied", "effect_without_receipt"] as const)(
   },
 );
 
-it("[R2-L5] runs configured Gateway sessions without storing credentials in the shared Pi runtime", async () => {
+it("[R2-L5] runs configured model sessions without storing credentials in the shared Pi runtime", async () => {
   const { createServer } = await import("node:http");
   const { ConfiguredPiModelBindingPort } = await import("../src/index.js");
   const authorizations: Array<string | undefined> = [];
@@ -3789,7 +3789,7 @@ it("[R2-L5] runs configured Gateway sessions without storing credentials in the 
     incoming.resume();
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.end(
-      `data: ${JSON.stringify({ id: "local-completion", object: "chat.completion.chunk", model: "deepseek/deepseek-v4.1-flash", choices: [{ index: 0, delta: { role: "assistant", content: "凭据受控回答" }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ id: "local-completion", object: "chat.completion.chunk", model: "deepseek/deepseek-v4.1-flash", choices: [{ index: 0, delta: { provider_metadata: { gateway: { generationId: "gen:fixture", routing: { finalProvider: "morph" }, cost: "0" } } }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15, cost: "0" } })}\n\ndata: [DONE]\n\n`,
+      `data: ${JSON.stringify({ id: "local-completion", object: "chat.completion.chunk", model: "deepseek/deepseek-v4.1-flash", choices: [{ index: 0, delta: { role: "assistant", content: "凭据受控回答" }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ id: "local-completion", object: "chat.completion.chunk", model: "deepseek/deepseek-v4.1-flash", choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\ndata: [DONE]\n\n`,
     );
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -3801,11 +3801,10 @@ it("[R2-L5] runs configured Gateway sessions without storing credentials in the 
       {
         ref: "local-primary",
         model: "deepseek/deepseek-v4.1-flash",
-        provider: "vercel-ai-gateway",
+        provider: "magpie",
         version: "v1",
         name: "DeepSeek V4.1 Flash",
         routingClass: "primary",
-        providerRouting: { order: ["runware", "deepinfra", "morph"], sort: "cost" },
         priority: 1,
         api: "openai-completions",
         baseUrl: `http://127.0.0.1:${address.port}/v1`,
@@ -3833,11 +3832,11 @@ it("[R2-L5] runs configured Gateway sessions without storing credentials in the 
   });
   try {
     const binding = await models.resolve("local-primary");
-    expect(await binding.modelRuntime.checkAuth("vercel-ai-gateway")).toEqual({
+    expect(await binding.modelRuntime.checkAuth("magpie")).toEqual({
       type: "api_key",
       source: "himawari-host-secret",
     });
-    expect(binding.modelRuntime.hasConfiguredAuth("vercel-ai-gateway")).toBe(true);
+    expect(binding.modelRuntime.hasConfiguredAuth("magpie")).toBe(true);
     expect(await binding.modelRuntime.getAuth(binding.model)).toBeUndefined();
     expect(
       (await binding.modelRuntime.getAuth(binding.model, { apiKey: FIXTURE_KEY }))?.auth.apiKey,
@@ -3896,7 +3895,6 @@ const VOLATILE_HEADER =
   /^(host|connection|content-length|user-agent|accept-encoding|accept-language|sec-fetch-mode|x-stainless-.*)$/u;
 
 async function captureConfiguredModelRequest(options: {
-  readonly provider: "vercel-ai-gateway" | "magpie";
   readonly maxTokens?: number;
 }): Promise<readonly CapturedModelRequest[]> {
   const { createServer } = await import("node:http");
@@ -3921,7 +3919,7 @@ async function captureConfiguredModelRequest(options: {
       });
       response.writeHead(200, { "content-type": "text/event-stream" });
       response.end(
-        `data: ${JSON.stringify({ id: "local-completion", object: "chat.completion.chunk", model: "deepseek/deepseek-v4.1-flash", choices: [{ index: 0, delta: { role: "assistant", content: "凭据受控回答" }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ id: "local-completion", object: "chat.completion.chunk", model: "deepseek/deepseek-v4.1-flash", choices: [{ index: 0, delta: { provider_metadata: { gateway: { generationId: "gen:fixture", routing: { finalProvider: "morph" }, cost: "0" } } }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15, cost: "0" } })}\n\ndata: [DONE]\n\n`,
+        `data: ${JSON.stringify({ id: "local-completion", object: "chat.completion.chunk", model: "deepseek/deepseek-v4.1-flash", choices: [{ index: 0, delta: { role: "assistant", content: "凭据受控回答" }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ id: "local-completion", object: "chat.completion.chunk", model: "deepseek/deepseek-v4.1-flash", choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\ndata: [DONE]\n\n`,
       );
     });
   });
@@ -3933,13 +3931,10 @@ async function captureConfiguredModelRequest(options: {
       {
         ref: "golden-primary",
         model: "deepseek/deepseek-v4.1-flash",
-        provider: options.provider,
+        provider: "magpie",
         version: "v1",
         name: "DeepSeek V4.1 Flash",
         routingClass: "primary",
-        ...(options.provider === "vercel-ai-gateway"
-          ? { providerRouting: { order: ["runware", "deepinfra", "morph"], sort: "cost" as const } }
-          : {}),
         priority: 1,
         api: "openai-completions",
         baseUrl: `http://127.0.0.1:${address.port}/v1`,
@@ -3999,20 +3994,17 @@ describe("[D4] configured provider request bytes", () => {
     >;
   }
 
-  it.each(["magpie", "vercel-ai-gateway"] as const)(
-    "sends the same method, path, headers and body for %s as the recorded golden request",
-    async (provider) => {
-      const actual = await captureConfiguredModelRequest({ provider });
-      const golden = await readGolden();
-      expect(actual).toEqual(golden[provider]);
-      expect(actual).toHaveLength(1);
-      expect(actual[0]?.body).toContain('"max_tokens":1024');
-    },
-  );
+  it("sends the same method, path, headers and body as the recorded golden request", async () => {
+    const actual = await captureConfiguredModelRequest({});
+    const golden = await readGolden();
+    expect(actual).toEqual(golden["magpie"]);
+    expect(actual).toHaveLength(1);
+    expect(actual[0]?.body).toContain('"max_tokens":1024');
+  });
 
   it("fails the golden comparison when a model field that changes the request is altered", async () => {
     const golden = await readGolden();
-    const altered = await captureConfiguredModelRequest({ provider: "magpie", maxTokens: 512 });
+    const altered = await captureConfiguredModelRequest({ maxTokens: 512 });
     expect(altered).not.toEqual(golden["magpie"]);
   });
 });

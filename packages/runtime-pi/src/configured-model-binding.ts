@@ -11,12 +11,10 @@ import type { CreateModelRuntimeOptions, ModelRuntime } from "@earendil-works/pi
 import type {
   ModelDescriptor,
   ModelInvocationPricing,
-  ModelProviderRouting,
   ModelSecretRequirement,
 } from "@himawari-agent/application/runtime-port";
 import type { PiModelBinding, PiModelBindingPort } from "./pi-runtime-adapter.js";
 
-const AI_GATEWAY_BASE_URL = "https://ai-gateway.vercel.sh/v1";
 const PI_CLAUDE_PROVIDER = "anthropic";
 
 const MODEL_THINKING_LEVEL_MAPS: Readonly<Record<string, ThinkingLevelMap>> = Object.freeze({
@@ -60,17 +58,16 @@ export interface PiModelAdmissionCost {
   readonly estimatedCostMicros: number;
 }
 
-export type ConfiguredPiModelProvider = "vercel-ai-gateway" | "magpie";
+export type ConfiguredPiModelProvider = "magpie";
 
 export interface ConfiguredPiModelDescriptor extends ModelDescriptor {
   readonly provider: ConfiguredPiModelProvider;
   readonly routingClass: "primary";
   readonly secretRequirement: ModelSecretRequirement;
-  readonly providerRouting?: ModelProviderRouting;
   readonly name: string;
   readonly api: "openai-completions";
   readonly nativeApi?: "anthropic-messages";
-  readonly baseUrl?: string;
+  readonly baseUrl: string;
   readonly reasoning: boolean;
   readonly reasoningRequired?: boolean;
   readonly thinkingLevels?: readonly string[];
@@ -122,18 +119,6 @@ function assertNonNegativeFinite(value: number, field: string): void {
   }
 }
 
-function assertBaseUrl(value: string): void {
-  const url = new URL(value);
-  if (url.username || url.password || !["https:", "http:"].includes(url.protocol)) {
-    throw new TypeError(
-      "Pi AI Gateway base URL must be an absolute HTTP(S) URL without credentials",
-    );
-  }
-  if (url.protocol === "http:" && !["127.0.0.1", "[::1]", "localhost"].includes(url.hostname)) {
-    throw new TypeError("Pi AI Gateway HTTP base URL must be loopback-only");
-  }
-}
-
 function assertMagpieBaseUrl(value: string, field: string): void {
   const url = new URL(value);
   if (url.protocol !== "http:" || !["127.0.0.1", "[::1]", "localhost"].includes(url.hostname)) {
@@ -141,42 +126,14 @@ function assertMagpieBaseUrl(value: string, field: string): void {
   }
 }
 
-function freezeRouting(routing: ModelProviderRouting | undefined): ModelProviderRouting {
-  if (
-    routing === undefined ||
-    !Array.isArray(routing.order) ||
-    routing.order.length === 0 ||
-    routing.order.some(
-      (provider) => typeof provider !== "string" || provider.trim().length === 0,
-    ) ||
-    new Set(routing.order).size !== routing.order.length
-  ) {
-    throw new TypeError("providerRouting.order must contain unique non-empty provider names");
-  }
-  if (
-    routing.sort !== "cost" ||
-    Object.keys(routing).some((key) => key !== "order" && key !== "sort")
-  ) {
-    throw new TypeError("providerRouting must contain only order and sort: cost");
-  }
-  return Object.freeze({ order: Object.freeze([...routing.order]), sort: "cost" });
-}
-
 function freezeDescriptor(descriptor: ConfiguredPiModelDescriptor): ConfiguredPiModelDescriptor {
-  const frozen = {
+  return Object.freeze({
     ...descriptor,
     input: Object.freeze([...descriptor.input]),
     cost: Object.freeze({ ...descriptor.cost }),
     capabilities: Object.freeze([...descriptor.capabilities]),
     secretRequirement: Object.freeze({ ...descriptor.secretRequirement }),
-  };
-  if (descriptor.provider === "magpie") {
-    if (descriptor.providerRouting !== undefined) {
-      throw new TypeError("providerRouting is only supported for vercel-ai-gateway");
-    }
-    return Object.freeze(frozen);
-  }
-  return Object.freeze({ ...frozen, providerRouting: freezeRouting(descriptor.providerRouting) });
+  });
 }
 
 function validateDescriptor(descriptor: ConfiguredPiModelDescriptor, index: number): void {
@@ -199,22 +156,13 @@ function validateDescriptor(descriptor: ConfiguredPiModelDescriptor, index: numb
   ) {
     throw new TypeError(`${field}.reasoningRequired requires reasoning capability`);
   }
-  if (descriptor.provider === "vercel-ai-gateway") {
-    if (descriptor.model !== "deepseek/deepseek-v4.1-flash")
-      throw new TypeError(`${field}.model is unsupported`);
-  } else if (descriptor.provider === "magpie") {
-    if (descriptor.baseUrl === undefined) throw new TypeError(`${field}.baseUrl is required`);
-    assertMagpieBaseUrl(descriptor.baseUrl, `${field}.baseUrl`);
-  } else {
-    throw new TypeError(`${field}.provider is unsupported`);
-  }
+  if (descriptor.provider !== "magpie") throw new TypeError(`${field}.provider is unsupported`);
+  if (descriptor.baseUrl === undefined) throw new TypeError(`${field}.baseUrl is required`);
+  assertMagpieBaseUrl(descriptor.baseUrl, `${field}.baseUrl`);
   if (descriptor.routingClass !== "primary")
     throw new TypeError("PI_MODEL_BINDING_REQUIRES_ONE_PRIMARY");
   if (descriptor.api !== "openai-completions") throw new TypeError(`${field}.api is unsupported`);
-  if (
-    descriptor.nativeApi !== undefined &&
-    (descriptor.nativeApi !== "anthropic-messages" || descriptor.provider !== "magpie")
-  )
+  if (descriptor.nativeApi !== undefined && descriptor.nativeApi !== "anthropic-messages")
     throw new TypeError(`${field}.nativeApi is unsupported`);
   if (descriptor.input.length === 0 || !descriptor.input.includes("text")) {
     throw new TypeError(`${field}.input must include text`);
@@ -232,7 +180,6 @@ function validateDescriptor(descriptor: ConfiguredPiModelDescriptor, index: numb
   for (const [name, value] of Object.entries(descriptor.cost)) {
     assertNonNegativeFinite(value, `${field}.cost.${name}`);
   }
-  if (descriptor.baseUrl !== undefined) assertBaseUrl(descriptor.baseUrl);
 }
 
 export function admissionCostForConfiguredPiModel(
@@ -321,12 +268,8 @@ function providerModel(
       maxTokensField: "max_tokens",
       supportsUsageInStreaming: true,
       supportsStrictMode: descriptor.capabilities.includes("structured_outputs"),
-      ...(descriptor.reasoning && descriptor.provider === "vercel-ai-gateway"
-        ? { thinkingFormat: "openrouter" as const }
-        : {}),
-      ...(descriptor.provider === "magpie"
-        ? { sendSessionAffinityHeaders: true, supportsLongCacheRetention: false }
-        : {}),
+      sendSessionAffinityHeaders: true,
+      supportsLongCacheRetention: false,
     },
   } as Model<Api>;
 }
@@ -339,9 +282,7 @@ function bindableDescriptors(
     first === undefined ||
     candidates.some(
       (descriptor) =>
-        descriptor.provider !== first.provider ||
-        descriptor.baseUrl !== first.baseUrl ||
-        (descriptor.provider !== "magpie" && descriptor !== first),
+        descriptor.provider !== first.provider || descriptor.baseUrl !== first.baseUrl,
     ) ||
     new Set(candidates.map(({ ref }) => ref)).size !== candidates.length
   ) {
@@ -448,13 +389,13 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort {
     const descriptors = this.#descriptors;
     const first = descriptors[0];
     if (first === undefined) throw new Error("PI_MODEL_BINDING_EMPTY");
-    const baseUrl = first.baseUrl ?? AI_GATEWAY_BASE_URL;
+    const { baseUrl } = first;
     try {
       const hostAuth = hostSecretAuth();
       runtime.registerNativeProvider(
         createProvider({
           id: first.provider,
-          name: first.provider === "magpie" ? "Himawari Magpie" : "Himawari AI Gateway",
+          name: "Himawari Magpie",
           baseUrl,
           auth: { apiKey: hostAuth },
           models: descriptors.map((descriptor) =>
