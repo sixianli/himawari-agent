@@ -50,6 +50,8 @@ export interface UserComputers {
 
 export interface UserComputerLiveOpening {
   readonly url: string;
+  readonly run: string;
+  readonly task: string;
   readonly place: { readonly locale: string; readonly timeZone: string };
   readonly timeoutMs: number;
   readonly navigationTimeoutMs: number;

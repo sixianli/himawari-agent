@@ -40,6 +40,7 @@ const ACTIONS = new Set([
   "vault_check",
   "vault_fill",
   "sites",
+  "tabs",
   "sign_out",
   "download",
   "upload",
@@ -73,6 +74,8 @@ const EGRESS_DENIED_HEADER = "x-himawari-egress-error";
 const KEY_PATTERN = /^[A-Za-z0-9+]{1,40}$/;
 const PROFILES = new Set(["owner", "public"]);
 const PUBLIC_SESSION_PATTERN = /^[0-9a-f]{16,64}$/;
+const RUN_ID_LIMIT = 256;
+const DISPLACED_RUNS_LIMIT = 1000;
 const PUBLIC_IDLE_MS = 15 * 60 * 1000;
 const DAEMON_START_MS = 10_000;
 const LIVE_SIZE_RANGE = [64, 4096];
@@ -776,6 +779,8 @@ const isFilling = (entries) =>
   entries.every(isEntry) &&
   new Set(entries.map(({ ref }) => ref)).size === entries.length;
 
+const isRunId = (run) => typeof run === "string" && run !== "" && run.length <= RUN_ID_LIMIT;
+
 export function validateRequest(request) {
   if (!request || typeof request !== "object" || Array.isArray(request))
     throw new BrowserError("BROWSER_INPUT_INVALID");
@@ -874,6 +879,11 @@ export function validateRequest(request) {
     throw new BrowserError("BROWSER_INPUT_INVALID", "session");
   if (profile === "public" && (action === "vault_check" || action === "vault_fill"))
     throw new BrowserError("BROWSER_INPUT_INVALID", "profile");
+  if (action === "tabs" && !PUBLIC_SESSION_PATTERN.test(String(request.task)))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "task");
+  for (const name of ["run", "follows"])
+    if (request[name] !== undefined && !isRunId(request[name]))
+      throw new BrowserError("BROWSER_INPUT_INVALID", name);
   if (
     action === "sign_out" &&
     !HOST_PATTERN.test(String(request.host)) &&
@@ -963,8 +973,10 @@ export function validateLiveRequest(live) {
   if (profile === "public" && !PUBLIC_SESSION_PATTERN.test(String(live.session)))
     throw new BrowserError("BROWSER_INPUT_INVALID", "session");
   validateLiveFrame(live);
-  if (live.open !== undefined)
+  if (live.open !== undefined) {
     validateRequest({ ...live.open, action: "open", profile, session: live.session });
+    if (live.open.run === undefined) throw new BrowserError("BROWSER_INPUT_INVALID", "run");
+  }
   if (!wholeIn(live.controlLimitMs, LIVE_CONTROL_RANGE_MS))
     throw new BrowserError("BROWSER_INPUT_INVALID", "controlLimitMs");
   if (
@@ -1204,6 +1216,7 @@ function trustedSpkiArgs() {
 class BrowserSession {
   #home;
   #name;
+  #task;
   #uploadsFolder;
   #signIns;
   #context = null;
@@ -1270,9 +1283,10 @@ class BrowserSession {
     if (host !== null) throw new BrowserError("BROWSER_SITE_NOT_ALLOWED", host);
   }
 
-  constructor({ home, name, uploadsFolder, signIns = null }) {
+  constructor({ home, name, task = name, uploadsFolder, signIns = null }) {
     this.#home = home;
     this.#name = name;
+    this.#task = task;
     this.#uploadsFolder = uploadsFolder;
     this.#signIns = signIns;
   }
@@ -1384,7 +1398,7 @@ class BrowserSession {
   }
 
   async keep() {
-    await this.#home.remember(this.#name, this.openPage());
+    await this.#home.remember({ name: this.#name, task: this.#task }, this.openPage());
   }
 
   watched() {
@@ -1415,6 +1429,10 @@ class BrowserSession {
 
   get popUp() {
     return this.#popUps?.open ?? null;
+  }
+
+  get ownerDrives() {
+    return this.#controller !== null;
   }
 
   async answerPopUp(asked, value) {
@@ -3003,11 +3021,30 @@ async function startLive(sessions, inTurn, socket, { live, proxy }, rest) {
   }
 }
 
+function holdPage(held, { action, run, follows }, session) {
+  if (run === undefined || action === "status") return;
+  if (held.run === run) return;
+  if (action === "open" && session.ownerDrives) throw new BrowserError("BROWSER_USER_IN_CONTROL");
+  if (action !== "open" && (held.displaced.has(run) || (held.run !== null && held.run !== follows)))
+    throw new BrowserError("BROWSER_PAGE_TAKEN");
+  takePage(held, run);
+}
+
+function takePage(held, run) {
+  if (held.run === run) return;
+  held.displaced.delete(run);
+  if (held.run !== null) held.displaced.add(held.run);
+  if (held.displaced.size > DISPLACED_RUNS_LIMIT)
+    held.displaced.delete(held.displaced.values().next().value);
+  held.run = run;
+}
+
 class BrowserSessions {
   #files;
   #owner;
   #ownerHome;
   #publicHome;
+  #ownerHeld = { run: null, displaced: new Set() };
   #public = new Map();
   #restarted;
 
@@ -3043,19 +3080,26 @@ class BrowserSessions {
     if (this.#public.size === 0) await this.#publicHome.close();
   }
 
-  #publicSession(name, now) {
+  #publicTab({ session: name, task = name }, now) {
     const known = this.#public.get(name);
     if (known) {
       known.usedAt = now;
-      return known.session;
+      return known;
     }
-    const session = new BrowserSession({
-      home: this.#publicHome,
-      name,
-      uploadsFolder: path.join(this.#files.publicProfile, UPLOADS_FOLDER, name),
-    });
-    this.#public.set(name, { session, usedAt: now });
-    return session;
+    const entry = {
+      task,
+      run: null,
+      displaced: new Set(),
+      session: new BrowserSession({
+        home: this.#publicHome,
+        name,
+        task,
+        uploadsFolder: path.join(this.#files.publicProfile, UPLOADS_FOLDER, name),
+      }),
+      usedAt: now,
+    };
+    this.#public.set(name, entry);
+    return entry;
   }
 
   async run(request, proxy, now = Date.now()) {
@@ -3063,11 +3107,17 @@ class BrowserSessions {
     const isOwner = (request.profile ?? "owner") === "owner";
     if (!isOwner && SITE_ACTIONS.has(request.action)) return this.#keptSites(request, proxy, now);
     await this.sweep(now, request.session ?? null);
-    if (isOwner) return this.#kept(this.#owner, request, proxy);
+    if (request.action === "tabs") return { ok: true, ...(await this.#tabsOf(request.task)) };
+    if (isOwner) {
+      if (!SITE_ACTIONS.has(request.action)) holdPage(this.#ownerHeld, request, this.#owner);
+      return this.#kept(this.#owner, request, proxy);
+    }
     const { session, action } = request;
     if (!this.#public.has(session) && action === "hand_back")
       return { ok: true, inControl: false, operatedSeconds: 0 };
-    const answer = await this.#kept(this.#publicSession(session, now), request, proxy);
+    const entry = this.#publicTab(request, now);
+    holdPage(entry, request, entry.session);
+    const answer = await this.#kept(entry.session, request, proxy);
     if (request.keepMs) await this.#expire(now - request.keepMs);
     return answer;
   }
@@ -3113,6 +3163,17 @@ class BrowserSessions {
     }
   }
 
+  async #tabsOf(task) {
+    const kept = await this.#publicHome.pagesOf(task);
+    const tabs = [...this.#public]
+      .filter(([, entry]) => entry.task === task)
+      .map(([session, { run, usedAt }]) => ({ session, run, usedAt }));
+    const closed = kept
+      .filter(({ name }) => !this.#public.has(name))
+      .map(({ name, at }) => ({ session: name, run: null, usedAt: Date.parse(at) }));
+    return { tabs: [...tabs, ...closed], ownerRun: this.#ownerHeld.run };
+  }
+
   interrupt(request) {
     if (!request || typeof request !== "object") return;
     if ((request.profile ?? "owner") === "owner") this.#owner.interrupt();
@@ -3127,8 +3188,11 @@ class BrowserSessions {
 
   show(live, proxy, now = Date.now()) {
     const { profile = "owner", session, open } = live;
-    const watched = this.#asked(live) ?? this.#publicSession(session, now);
-    watched.show(
+    const { run, task } = open;
+    const isOwner = profile === "owner";
+    const held = isOwner ? this.#ownerHeld : this.#publicTab({ session, task }, now);
+    takePage(held, run);
+    (isOwner ? this.#owner : held.session).show(
       { ...open, action: "open", profile, ...(session === undefined ? {} : { session }) },
       proxy,
     );

@@ -189,11 +189,18 @@ export class BrowserPlace {
     return (await this.kept()).tabs[name]?.url ?? null;
   }
 
-  async remember(name, page, now = Date.now()) {
+  async pagesOf(task) {
+    const { tabs } = await this.kept();
+    return Object.entries(tabs)
+      .filter(([name, tab]) => (tab.task ?? name) === task)
+      .map(([name, { at }]) => ({ name, at }));
+  }
+
+  async remember({ name, task }, page, now = Date.now()) {
     const host = webHost(page);
     if (host === null) return;
     const at = new Date(now).toISOString();
-    const tab = { url: page.url(), at };
+    const tab = { url: page.url(), at, task };
     await this.#change((kept) => ({
       ...kept,
       tabs: { ...kept.tabs, [name]: tab },

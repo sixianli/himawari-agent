@@ -259,6 +259,7 @@ export async function harness(
     readonly browserComputers?: Parameters<typeof deviceBrowserLive>[0]["computers"];
     readonly browserOpeningAgain?: Parameters<typeof deviceBrowserLive>[0]["openingAgain"];
     readonly browserControl?: Parameters<typeof deviceBrowserLive>[0]["control"];
+    readonly browserShownSession?: Parameters<typeof deviceBrowserLive>[0]["shownSession"];
     readonly browserTools?: Parameters<typeof deviceBrowser>[0]["tools"];
     readonly macChrome?: MacChromeBridge;
     readonly browserOwnerOnMac?: () => boolean;
@@ -672,6 +673,7 @@ export async function harness(
                 }),
               control: options.browserControl ?? { limitMs: 600_000, warnMs: 60_000 },
               ...(options.browserOwnerOnMac ? { ownerOnMac: options.browserOwnerOnMac } : {}),
+              ...(options.browserShownSession ? { shownSession: options.browserShownSession } : {}),
             }),
           }
         : {}),

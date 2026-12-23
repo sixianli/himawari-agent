@@ -1008,10 +1008,11 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
     clock,
     live,
     browserComputers: browser.live,
-    browserOpeningAgain: (url) => browser.tools.openingAgain(url),
+    browserOpeningAgain: (left) => browser.tools.openingAgain(left),
     browserTools: browser.tools,
     macChrome: browser.macChrome,
     browserOwnerOnMac: () => browser.tools.ownerOnMac(),
+    browserShownSession: (threadId) => browser.tools.shownSession(threadId),
     mainThread: true,
     chatAttachments: { images: true },
     chatFiles: ({ repository, protector, admission, stateRoot, now }) =>
@@ -1146,7 +1147,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
     instanceId: "ios-e2e",
     cwd: stateDirectory,
     agentDir: path.join(stateDirectory, "agent"),
-    onRunSettled: (runId, status) => browser.tools.settled(runId, status),
+    onRunSettled: (runId, status) => browser.runSettled(runId, status),
     onFailure: (failure) => {
       failures.push(failure);
       process.stderr.write(`IOS_E2E_RUN_FAILURE ${JSON.stringify(failure)}\n`);

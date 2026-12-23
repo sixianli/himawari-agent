@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import { APPROVAL_HAND_OVER_TARGET, type GovernedActionIntent } from "@himawari-agent/application";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { allowanceNotOffered } from "../../apps/agent-service/src/owner-allowances.ts";
+import type { LeftHandOver } from "../../apps/agent-service/src/production-browser-hand-overs.ts";
 import {
   CALL_MS,
   call,
@@ -21,6 +22,7 @@ import {
   tools,
   use,
 } from "../fixtures/browser-tool-harness.ts";
+import { RUN_ID } from "../fixtures/sqlite-capability-invocation-fixture.js";
 
 installBrowserToolHarness();
 
@@ -48,11 +50,19 @@ async function shows(screen: ReturnType<typeof watch>, phase: string) {
   }
 }
 
-async function watchCard(url: string) {
-  return watch(await tools.openingAgain(url));
+const cardLeft = (id: string, url: string): LeftHandOver => ({
+  id,
+  threadId: THREAD,
+  runId: RUN_ID,
+  handOver: { browser: "owner", url },
+});
+
+async function watchCard(id: string, url: string) {
+  const { open } = await tools.openingAgain(cardLeft(id, url));
+  return watch(open);
 }
 
-function watch(open?: Awaited<ReturnType<typeof tools.openingAgain>>): {
+function watch(open?: Awaited<ReturnType<typeof tools.openingAgain>>["open"]): {
   readonly child: ChildProcessWithoutNullStreams;
   readonly next: (type: string) => Promise<Record<string, unknown>>;
   readonly send: (message: Record<string, unknown>) => void;
@@ -198,7 +208,7 @@ describe("Himawari asks the owner to take over the browser", () => {
       expect(await unasked.next("end")).toMatchObject({ reason: "BROWSER_NO_PAGE" });
       await hungUp;
 
-      const screen = await watchCard(PAGE_URL);
+      const screen = await watchCard(card.id, PAGE_URL);
       await screen.next("ready");
       const frame = await screen.next("frame");
       screen.send({ type: "ack" });
@@ -234,18 +244,13 @@ describe("Himawari asks the owner to take over the browser", () => {
     async () => {
       await use(call("call:hand-again", { action: "hand_over", browser: "owner", reason: REASON }));
       const card = await pending();
-      expect(await handOvers.waiting(THREAD)).toEqual([
-        { id: card.id, threadId: THREAD, handOver: { browser: "owner", url: PAGE_URL } },
-      ]);
+      expect(await handOvers.waiting(THREAD)).toEqual([cardLeft(card.id, PAGE_URL)]);
       expect(await handOvers.waiting("thread-someone-else")).toEqual([]);
       const screen = watch();
       await shows(screen, "needs_you");
       await respond(card, "denied");
       expect(await handOvers.waiting(THREAD)).toEqual([]);
-      await tools.ownerDeclined({
-        threadId: THREAD,
-        handOver: { browser: "owner", url: PAGE_URL },
-      });
+      await tools.ownerDeclined(cardLeft(card.id, PAGE_URL));
       await shows(screen, "shown");
       await screen.close();
     },
@@ -258,7 +263,7 @@ describe("Himawari asks the owner to take over the browser", () => {
       const url = `${new URL(PAGE_URL).origin}${STALLED_PATH}`;
       stalled = true;
       const screen = watch({
-        ...(await tools.openingAgain(url)),
+        ...(await tools.openingAgain(cardLeft("card-stalled", url))).open,
         reopenAfterMs: 400,
         giveUpAfterMs: 800,
       });

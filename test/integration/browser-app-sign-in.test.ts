@@ -27,6 +27,7 @@ import {
 const CALL_MS = 90_000;
 const SITE = SIGN_IN_SITE;
 const HOST = SIGN_IN_SITE_HOST;
+const RUN = "run-browser-app-sign-in";
 const THREAD = "thread-browser-app-sign-in";
 const OWNER_ID = "owner-browser-app-sign-in";
 const AGENT_ID = "agent-browser-app-sign-in";
@@ -65,6 +66,7 @@ beforeAll(async () => {
       waiting: async (threadId) => waiting.filter((left) => left.threadId === threadId),
     },
     publicKeepMs: 30 * 86_400_000,
+    runFinished: async () => false,
     acceptsImages: () => false,
     now: () => Date.now(),
   });
@@ -84,7 +86,7 @@ afterAll(async () => {
 
 function call(args: Record<string, unknown>): RuntimeToolInvocation {
   return {
-    runId: createRunId("run-browser-app-sign-in"),
+    runId: createRunId(RUN),
     toolCallId: `call:${++sequence}`,
     capabilityRef: BROWSER_CAPABILITY_REF,
     capabilityHandleRef: null,
@@ -103,7 +105,7 @@ const hooks = {
   },
   authorizeSites: async () => undefined,
   leaveForOwner: async (handOver: ApprovalHandOver) => {
-    waiting.unshift({ id: `card:${++sequence}`, threadId: THREAD, handOver });
+    waiting.unshift({ id: `card:${++sequence}`, threadId: THREAD, runId: RUN, handOver });
   },
   markExternalContent: async () => undefined,
   markPlace: async () => undefined,

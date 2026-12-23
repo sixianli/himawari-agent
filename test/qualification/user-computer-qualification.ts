@@ -1078,6 +1078,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       maxDownloadBytes: 1024 * 1024,
       leftHandOvers: { waiting: async () => [] },
       publicKeepMs: 30 * 86_400_000,
+      runFinished: async () => false,
       acceptsImages: (modelRef) => modelRef === "sees-images",
       now: () => Date.now(),
     });

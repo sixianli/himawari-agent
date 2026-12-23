@@ -359,6 +359,7 @@ export function browserTools(
     maxDownloadBytes: 8 * 1024 * 1024,
     leftHandOvers: handOvers,
     publicKeepMs: PUBLIC_KEEP_MS,
+    runFinished: async () => false,
     acceptsImages: (modelRef) => modelRef === "model-with-images",
     now: () => Date.now(),
     readLocale: async () =>

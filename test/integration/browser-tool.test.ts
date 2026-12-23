@@ -121,6 +121,7 @@ describe("browser tool in the owner's own computer", () => {
   it(
     "hands the screenshot to a model that can see images and only a note to one that cannot",
     async () => {
+      await openPublicly(call("call:shot-open", { action: "open", url: SITE }));
       const seen = await use(
         call("call:shot-image", { action: "screenshot" }, "model-with-images"),
       );
@@ -187,13 +188,19 @@ describe("browser tool in the owner's own computer", () => {
     async () => {
       await externalContent.mark(createRunId(RUN_ID), "browser_page");
       const before = computer.calls.length;
+      const opened = () =>
+        computer.calls
+          .slice(before)
+          .filter(({ stdin }) => JSON.parse(new TextDecoder().decode(stdin)).action === "open");
       const first = await openPublicly(call("call:public-open", { action: "open", url: SITE }));
       const other = await openPublicly(
         inThread(call("call:public-other", { action: "open", url: SITE }), "thread-other-task"),
       );
       expect(await pendingCount()).toBe(0);
-      expect(computer.calls.length).toBe(before + 2);
-      expect(computer.calls.at(-2)?.allowedDomains).toEqual([ANY_PUBLIC_SITE]);
+      expect(opened().map(({ allowedDomains }) => allowedDomains)).toEqual([
+        [ANY_PUBLIC_SITE],
+        [ANY_PUBLIC_SITE],
+      ]);
       expect(first).toMatchObject({
         profile: "public",
         session: sessionOf("thread-capability-invocation"),

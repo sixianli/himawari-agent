@@ -107,6 +107,7 @@ beforeAll(async () => {
     maxDownloadBytes: 1024 * 1024,
     leftHandOvers: { waiting: async () => [] },
     publicKeepMs: 30 * 86_400_000,
+    runFinished: async () => false,
     acceptsImages: () => false,
     now: () => Date.now(),
     vault: { scope, service },

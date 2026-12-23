@@ -216,6 +216,8 @@ describe("[ADR-0381] 手机来看浏览器画面时，浏览器电脑已经关�
   } as const;
   const OPENING = {
     url: "https://shop.example.com/cart",
+    run: "run-1",
+    task: "0123456789abcdef",
     place: { locale: "ja-JP", timeZone: "Asia/Tokyo" },
     timeoutMs: 30_000,
     navigationTimeoutMs: 20_000,

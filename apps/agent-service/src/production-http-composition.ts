@@ -366,6 +366,7 @@ export interface ProductionHttpCompositionOptions {
     | "noticeTrouble"
     | "openingAgain"
     | "ownerDeclined"
+    | "shownSession"
   >;
   readonly macChrome?: Pick<MacChromeBridge, "open" | "status">;
   readonly deviceNotifications?: {
@@ -2008,6 +2009,7 @@ export async function createProductionHttpComposition(
               },
               ownerOnMac: () => options.browserTools?.ownerOnMac() === true,
               noticeTrouble: options.browserTools.noticeTrouble,
+              shownSession: options.browserTools.shownSession.bind(options.browserTools),
             }),
           }
         : {}),

@@ -25,6 +25,7 @@ type AgentId = Parameters<AuthorizationStorePort["listApprovals"]>[1];
 export interface LeftHandOver {
   readonly id: string;
   readonly threadId: string;
+  readonly runId: string;
   readonly handOver: ApprovalHandOver;
 }
 
@@ -122,9 +123,9 @@ export function handOverOf(approval: ApprovalRequest): ApprovalHandOver | undefi
 
 function leftBy(approval: ApprovalRequest | undefined): LeftHandOver | undefined {
   if (approval?.status !== "pending") return undefined;
-  const { id, display, intentSnapshot } = approval as GovernedApprovalRequest;
+  const { id, runId, display, intentSnapshot } = approval as GovernedApprovalRequest;
   return display?.handOver
-    ? { id, threadId: intentSnapshot.threadId, handOver: display.handOver }
+    ? { id, threadId: intentSnapshot.threadId, runId, handOver: display.handOver }
     : undefined;
 }
 
@@ -189,10 +190,10 @@ export class ProductionBrowserHandOvers {
     if (approval.status !== "approved" && approval.status !== "denied") return true;
     const inbox = this.#inbox;
     if (!inbox) throw new Error("BROWSER_HAND_OVER_INBOX_NOT_READY");
-    const { display, intentSnapshot, requestedAt } = approval as GovernedApprovalRequest;
+    const { runId, display, intentSnapshot, requestedAt } = approval as GovernedApprovalRequest;
     const { threadId } = intentSnapshot;
     if (approval.status === "denied")
-      void this.#options.stopAsking({ threadId, handOver }).catch(() => undefined);
+      void this.#options.stopAsking({ threadId, runId, handOver }).catch(() => undefined);
     const own =
       threadId !== (await this.#options.mainThread.read()) &&
       (await this.#options.openSubthread(threadId));
