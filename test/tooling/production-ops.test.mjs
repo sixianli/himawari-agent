@@ -2472,7 +2472,7 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     expect(child.stderr).toBe("");
     expect(child.status).toBe(0);
     expect(child.stdout).toMatch(
-      /^OPS_TESTFLIGHT_DAILY_INSTALLED trigger=active verify=active push=active$/m,
+      /^OPS_TESTFLIGHT_DAILY_INSTALLED trigger=active verify=active nightly=active push=active$/m,
     );
     expect(`${child.stdout}${child.stderr}`).not.toContain(token);
     expect(
