@@ -335,6 +335,7 @@ function toolCallFor(owner: string): { name: string; input: Record<string, strin
     return {
       name: "subthread_open",
       input: {
+        started_by: "owner",
         objective: owner,
         background: "端到端测试",
         done_when: "查到一家酒店的价格",
@@ -1343,6 +1344,7 @@ function backgroundRuns(h: Harness, clock: LiveClock, wakeRuns: () => void) {
                   fromOwner: false,
                   priority: 0,
                   threadId: null,
+                  subthreadId: null,
                   summaryRef: null,
                   status: "running",
                   outcome: null,
