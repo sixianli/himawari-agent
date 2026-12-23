@@ -1017,13 +1017,32 @@ final class EndToEndTests: XCTestCase {
 
     private func dismissKeyboard() {
         if app.keyboards.firstMatch.exists {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.3)).tap()
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: heightFarthestFromButtons())).tap()
         }
         if !app.waitFor(3, { !app.keyboards.firstMatch.exists }) {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)))
         }
         XCTAssertTrue(app.waitFor(5) { !app.keyboards.firstMatch.exists }, "the keyboard did not go away")
+    }
+
+    private func heightFarthestFromButtons() -> CGFloat {
+        let screen = app.frame
+        guard screen.height > 0, let root = try? app.snapshot() else { return 0.3 }
+        var buttons: [CGRect] = []
+        var pending: [XCUIElementSnapshot] = [root]
+        while let element = pending.popLast() {
+            if element.elementType == .button { buttons.append(element.frame) }
+            pending.append(contentsOf: element.children)
+        }
+        let bottom = min(app.composer.frame.minY, app.keyboards.firstMatch.frame.minY)
+        let heights = stride(from: screen.height * 0.2, to: bottom, by: 12)
+        let clearest = heights.max { room(around: $0, buttons, bottom) < room(around: $1, buttons, bottom) }
+        return (clearest ?? screen.height * 0.3) / screen.height
+    }
+
+    private func room(around height: CGFloat, _ buttons: [CGRect], _ bottom: CGFloat) -> CGFloat {
+        buttons.reduce(bottom - height) { min($0, max($1.minY - height, height - $1.maxY, 0)) }
     }
 
     private func pressWhenStill(_ bubble: XCUIElement, until menuItem: XCUIElement) -> Bool {
