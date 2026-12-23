@@ -251,6 +251,27 @@ describe("data export: perception", () => {
     ).toHaveLength(1);
   });
 
+  it("[P1-6] exports a visit at a renamed place under the Owner's name, with the map name beside it", async () => {
+    const source = await seeded();
+    source.database
+      .prepare("UPDATE perception_records SET type = 'location.visit', evidence = ? WHERE id = ?")
+      .run(JSON.stringify({ latitude: 35.68, longitude: 139.76, placeName: "Block 2" }), recordId);
+    const evidence = async () =>
+      lines((await exportOf(source)).files, "data/perception-records.jsonl")[0]?.["evidence"];
+    expect(await evidence()).toEqual({ latitude: 35.68, longitude: 139.76, placeName: "Block 2" });
+    source.database
+      .prepare(
+        `INSERT INTO owner_place_names (owner_id, agent_id, latitude, longitude, name, named_at)
+         VALUES (?, ?, 35.6801, 139.76, '公司', ?)`,
+      )
+      .run(source.ownerId, source.agentId, NOW);
+    expect(await evidence()).toMatchObject({
+      placeName: "公司",
+      placeNamedByOwner: true,
+      mapName: "Block 2",
+    });
+  });
+
   it("[P1-6][reverse] upload grants, raw media and deleted records appear in no exported file, and an empty store exports empty files", async () => {
     const source = await seeded();
     const { files, manifest } = await exportOf(source);

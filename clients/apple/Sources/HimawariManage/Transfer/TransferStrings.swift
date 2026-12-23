@@ -1,9 +1,6 @@
 import Foundation
 
 extension M {
-    static var transferTitle: String { text("导出和导入", ja: "エクスポートとインポート", en: "Export and import") }
-
-    static var exportGroup: String { text("导出", ja: "エクスポート", en: "Export") }
     static var exportAction: String { text("导出记忆和规则", ja: "記憶とルールをエクスポート", en: "Export memories and rules") }
     static var exportNote: String {
         text(
@@ -29,6 +26,7 @@ extension M {
     static var confirmExport: String { text("导出记忆和规则", ja: "記憶とルールをエクスポート", en: "Export memories and rules") }
 
     static var importGroup: String { text("导入记忆", ja: "記憶をインポート", en: "Import memories") }
+    static var importFrom: String { text("从哪来", ja: "どこから", en: "From") }
     static func importSource(_ source: MemoryImportSource) -> String {
         switch source {
         case .codex: text("Codex 的记忆文件", ja: "Codex の記憶ファイル", en: "Codex memory files")

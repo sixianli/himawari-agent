@@ -155,6 +155,10 @@ struct FileViewerContent: View {
             FileTextBody(url: url, opener: opener) { result in
                 SourceTextView(text: result.text, id: item.id, find: find)
             }
+        case .json:
+            FileTextBody(url: url, opener: opener) { result in
+                FileJSONPage(result: result, id: item.id, showsSource: showsSource, find: find)
+            }
         case .csv:
             FileTextBody(url: url, opener: opener) { result in
                 CSVTableView(rows: CSVRows.parse(result.text))
@@ -183,6 +187,44 @@ struct FileViewerContent: View {
             .padding()
             .textSelection(.enabled)
         }
+    }
+}
+
+private struct FileJSONPage: View {
+    private struct Layout {
+        let source: String
+        let isJSON: Bool
+    }
+
+    let result: FileTextPreview.Result
+    let id: String
+    let showsSource: Bool
+    let find: FileFindHandle
+    @State private var layout: Layout?
+
+    var body: some View {
+        if let layout {
+            if layout.isJSON, !showsSource {
+                GroupedPage {
+                    ContentSections(nil, text: whole, alwaysOffersRaw: true)
+                }
+            } else {
+                SourceTextView(text: layout.source, id: id, find: find)
+            }
+        } else {
+            ProgressView()
+                .controlSize(.large)
+                .task { await lay() }
+        }
+    }
+
+    private var whole: String { result.truncated ? result.text + JSONNode.cutMark : result.text }
+
+    private func lay() async {
+        let text = result.text, whole = whole
+        layout = await Task.detached(priority: .userInitiated) {
+            Layout(source: JSONNode.laidOut(text) ?? text, isJSON: JSONNode.document(whole) != nil)
+        }.value
     }
 }
 

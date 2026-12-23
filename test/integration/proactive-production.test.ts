@@ -712,6 +712,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       account: null,
       connectedAt: null,
       added: false,
+      access: null,
     });
 
     expect(await h.proactive.completeAppAuthorization({ deviceId: "device-a", state })).toBe(
@@ -721,6 +722,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       name: "gmail",
       status: "connected",
       account: "andy@example.com",
+      access: ["read"],
     });
     await h.proactive.stop();
     expect((await h.overview()).connection).toMatchObject({

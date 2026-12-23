@@ -73,37 +73,5 @@ struct FilePreviewCard: View {
         }.value
         return data.flatMap { UIImage(data: $0) }
     }
-
-    static func pageImage(_ url: URL) async -> UIImage? {
-        let sidecar = url.appendingPathExtension("preview.jpg")
-        if let kept = await keptPage(sidecar) { return kept }
-        let side = UIScreen.main.bounds.width
-        guard let shot = await HTMLSnapshot.image(of: url, size: CGSize(width: side, height: height * 2)) else { return nil }
-        Task { await keepPage(shot, at: sidecar) }
-        return shot
-    }
-
-    @concurrent
-    private static func keptPage(_ sidecar: URL) async -> UIImage? {
-        guard let kept = try? Data(contentsOf: sidecar) else { return nil }
-        return UIImage(data: kept)
-    }
-
-    @concurrent
-    private static func keepPage(_ shot: UIImage, at sidecar: URL) async {
-        try? shot.jpegData(compressionQuality: 0.8)?.write(to: sidecar, options: .atomic)
-    }
-}
-#endif
-
-#if os(iOS)
-import QuickLookThumbnailing
-
-enum FileThumbnails {
-    static func image(of url: URL, playsInWebView: Bool, side: CGFloat, scale: CGFloat) async -> UIImage? {
-        if playsInWebView { return await FilePreviewCard.pageImage(url) }
-        let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: side, height: side), scale: scale, representationTypes: .thumbnail)
-        return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).uiImage
-    }
 }
 #endif

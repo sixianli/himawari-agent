@@ -26,7 +26,19 @@ export interface AppClientRecord {
   readonly updatedAt: string;
 }
 
+export interface AppConnectionProfile {
+  readonly name: string;
+  readonly canChange: boolean | null;
+  readonly light: string | null;
+  readonly dark: string | null;
+  readonly readAt: string;
+}
+
 export interface AppConnectionStorePort {
+  listProfiles(input: AppConnectionScope): Promise<readonly AppConnectionProfile[]>;
+  saveProfile(
+    input: AppConnectionScope & { readonly profile: AppConnectionProfile },
+  ): Promise<void>;
   read(
     input: AppConnectionScope & { readonly name: string },
   ): Promise<AppConnectionRecord | undefined>;

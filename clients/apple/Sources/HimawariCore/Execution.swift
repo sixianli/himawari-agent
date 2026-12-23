@@ -31,6 +31,7 @@ public struct ExecutionRecord: Codable, Sendable, Equatable, Identifiable {
     public let activityIcon: String?
     public let output: String?
     public let input: String?
+    public let fields: [JSONField]?
 
     public init(
         id: String,
@@ -44,7 +45,8 @@ public struct ExecutionRecord: Codable, Sendable, Equatable, Identifiable {
         activity: String? = nil,
         activityIcon: String? = nil,
         output: String? = nil,
-        input: String? = nil
+        input: String? = nil,
+        fields: [JSONField]? = nil
     ) {
         self.id = id
         self.sequence = sequence
@@ -58,6 +60,7 @@ public struct ExecutionRecord: Codable, Sendable, Equatable, Identifiable {
         self.activityIcon = activityIcon
         self.output = output
         self.input = input
+        self.fields = fields
     }
 }
 
@@ -193,9 +196,43 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
     public var writtenBytes: Int? = nil
     public var writingFile: String? = nil
     public var input: String? = nil
+    public var inputFields: [JSONField] = []
     public var output: String? = nil
+    public var outputFields: [JSONField] = []
     public var imageSequence: Int? = nil
     public var browser: BrowserProfile? = nil
+
+    public init(
+        id: String,
+        title: String,
+        icon: ProcessIcon,
+        phase: ExecutionPhase,
+        startedAt: Date,
+        endedAt: Date,
+        writtenBytes: Int? = nil,
+        writingFile: String? = nil,
+        input: String? = nil,
+        inputFields: [JSONField] = [],
+        output: String? = nil,
+        outputFields: [JSONField] = [],
+        imageSequence: Int? = nil,
+        browser: BrowserProfile? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.icon = icon
+        self.phase = phase
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.writtenBytes = writtenBytes
+        self.writingFile = writingFile
+        self.input = input
+        self.inputFields = inputFields
+        self.output = output
+        self.outputFields = outputFields
+        self.imageSequence = imageSequence
+        self.browser = browser
+    }
 }
 
 public struct RunFailure: Sendable, Equatable {
@@ -266,6 +303,8 @@ public enum ProcessLine: Sendable, Equatable {
             if let seen = written[record.itemId], seen.sequence > record.sequence { continue }
             written[record.itemId] = (record.sequence, bytes)
         }
+        var inputFields: [String: [JSONField]] = [:]
+        var outputFields: [String: [JSONField]] = [:]
         var images: [String: Int] = [:]
         for record in records where record.kind == .status && record.name == imageRecordName {
             images[record.itemId] = max(images[record.itemId] ?? 0, record.sequence)
@@ -274,6 +313,10 @@ public enum ProcessLine: Sendable, Equatable {
             if latest[record.itemId] == nil {
                 order.append(record.itemId)
                 first[record.itemId] = record
+            }
+            if let fields = record.fields {
+                if Self.present(record.input) != nil { inputFields[record.itemId] = fields }
+                if Self.present(record.output) != nil { outputFields[record.itemId] = fields }
             }
             let previous = latest[record.itemId]
             latest[record.itemId] = ExecutionRecord(
@@ -304,7 +347,9 @@ public enum ProcessLine: Sendable, Equatable {
                 writtenBytes: bytes,
                 writingFile: bytes == nil || last.name != Self.writeToolName ? nil : Self.fileName(input: last.input),
                 input: last.input,
+                inputFields: inputFields[itemId] ?? [],
                 output: last.output,
+                outputFields: outputFields[itemId] ?? [],
                 imageSequence: images[itemId],
                 browser: last.name == Self.browserToolName ? Self.browserProfile(input: last.input) : nil
             )
@@ -456,40 +501,6 @@ public enum TranscriptLayout {
         if ProcessLine.terminalRunStatuses.contains(runStatus), records == nil, !unansweredEndings.contains(runStatus) { return nil }
         let line = ProcessLine.make(records: records ?? [], runStatus: runStatus)
         return line.hasNothingToShow ? nil : line
-    }
-}
-
-public struct StepInputField: Sendable, Equatable, Identifiable {
-    public let key: String
-    public let value: String
-
-    public var id: String { key }
-
-    public static func fields(of input: String?) -> [StepInputField] {
-        guard let input, let data = input.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else { return [] }
-        return object.keys.sorted().compactMap { key in
-            guard let value = text(object[key]), !value.isEmpty else { return nil }
-            return StepInputField(key: key, value: value)
-        }
-    }
-
-    private static func text(_ value: Any?) -> String? {
-        switch value {
-        case let string as String:
-            return string.trimmingCharacters(in: .whitespacesAndNewlines)
-        case let number as NSNumber:
-            return number.stringValue
-        case let list as [Any]:
-            let items = list.compactMap(text)
-            return items.allSatisfy { !$0.contains("\n") } ? items.joined(separator: "\n") : nil
-        case let object as [String: Any]:
-            guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]) else { return nil }
-            return String(data: data, encoding: .utf8)
-        default:
-            return nil
-        }
     }
 }
 

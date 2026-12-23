@@ -1,4 +1,5 @@
 export * from "./action-hold-hub.js";
+export * from "./app-connection-profiles.js";
 export * from "./app-connections.js";
 export * from "./apple-push-sender.js";
 export * from "./authenticated-uds-transport.js";

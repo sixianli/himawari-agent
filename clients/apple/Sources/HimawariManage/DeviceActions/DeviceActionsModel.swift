@@ -21,6 +21,7 @@ public final class DeviceActionsModel {
     public internal(set) var permissions: [PermissionState] = []
     public internal(set) var sourceNames: [String: String] = [:]
     public internal(set) var permissionOfAction: [String: String] = [:]
+    public internal(set) var readOnlyActions: Set<String> = []
     public internal(set) var approvalsAvailable = true
     public internal(set) var allowanceDays: Int?
     public internal(set) var busy: Set<String> = []
@@ -43,7 +44,7 @@ public final class DeviceActionsModel {
         runner = DeviceActionRunner(executor: executor) { [weak self] in await self?.refresh() }
     }
 
-    init(pending: [PendingApproval], handled: [PendingApproval], recent: [DeviceActionView], policy: DevicePolicyView?, permissions: [PermissionState], sourceNames: [String: String] = [:], allowanceDays: Int? = nil) {
+    init(pending: [PendingApproval], handled: [PendingApproval], recent: [DeviceActionView], policy: DevicePolicyView?, permissions: [PermissionState], sourceNames: [String: String] = [:], permissionOfAction: [String: String] = [:], readOnlyActions: Set<String> = [], allowanceDays: Int? = nil) {
         api = nil
         executor = nil
         confirm = nil
@@ -54,6 +55,8 @@ public final class DeviceActionsModel {
         self.policy = policy
         self.permissions = permissions
         self.sourceNames = sourceNames
+        self.permissionOfAction = permissionOfAction
+        self.readOnlyActions = readOnlyActions
         self.allowanceDays = allowanceDays
     }
 
@@ -115,6 +118,7 @@ public final class DeviceActionsModel {
         let names = Dictionary(uniqueKeysWithValues: states.map { ($0.id, $0.name) })
         let ids = await executor.permissionIds()
         permissionOfAction = ids
+        readOnlyActions = await executor.readOnlyActions()
         sourceNames = ids.compactMapValues { names[$0] }
     }
 

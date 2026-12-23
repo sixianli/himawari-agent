@@ -56,8 +56,7 @@ public final class PersonalStore {
     public func load() async {
         async let listed = loadModels()
         do {
-            let data = try await gateway.read(.v2, "owner.preferences.read")
-            preferences = try JSONDecoder().decode(Snapshot<OwnerPreferences>.self, from: data).payload
+            preferences = try await gateway.snapshot(.v2, "owner.preferences.read", as: OwnerPreferences.self)
             phase = .loaded
         } catch {
             if preferences == nil { phase = .unavailable }

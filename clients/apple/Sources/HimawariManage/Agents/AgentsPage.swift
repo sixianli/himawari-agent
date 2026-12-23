@@ -24,19 +24,21 @@ struct AgentPage: View {
                     } label: {
                         Text(M.agentPaused)
                     }
-                } footer: {
-                    Text([
-                        agent.clientHost,
-                        agent.lastSeenAt.flatMap(Timestamp.parse).map { M.agentLastSeen(M.relative($0)) } ?? M.agentNeverSeen,
-                        M.agentPushes(agent.usage.memoryPushes),
-                    ].compactMap { $0 }.joined(separator: " · "))
-                    .foregroundStyle(Color.hmMuted)
                 }
                 .disabled(store.working)
+                Section {
+                    if let host = agent.clientHost {
+                        DetailFact(M.agentFrom, host)
+                    }
+                    DetailFact(M.agentLastUse, agent.lastSeenAt.flatMap(Timestamp.parse).map { M.relative($0) } ?? M.agentNeverSeen)
+                    DetailFact(M.agentPushesLabel, M.times(agent.usage.memoryPushes))
+                }
                 Section {
                     Button(M.agentRevoke, role: .destructive) { revoking = true }
                         .foregroundStyle(Color.hmDanger)
                         .disabled(store.working)
+                } footer: {
+                    Text(M.agentRevokeDetail).foregroundStyle(Color.hmMuted)
                 }
             }
         }

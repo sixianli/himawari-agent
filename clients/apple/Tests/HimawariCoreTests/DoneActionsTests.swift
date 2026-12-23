@@ -62,12 +62,6 @@ import Testing
         #expect([DoneAction.Undo.changed, .gone, .undoing, .undone, .none].allSatisfy { !entry($0).canUndo })
     }
 
-    @Test func countsOnlyWhatCanStillBeUndoneTriedOrStopped() throws {
-        let snapshot = try DoneActionsSnapshot.decode(Data(Self.snapshot.utf8))
-        #expect(DoneActionList.undoableCount(snapshot.entries) == 3)
-        #expect(DoneActionList.undoableCount(snapshot.entries.filter { $0.undo == .changed }) == 0)
-    }
-
     @Test func groupsByLocalDayNewestFirst() throws {
         let snapshot = try DoneActionsSnapshot.decode(Data(Self.snapshot.utf8))
         let now = ISO8601DateFormatter().date(from: "2026-12-12T09:00:00Z")!

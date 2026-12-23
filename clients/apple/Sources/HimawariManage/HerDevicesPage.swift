@@ -43,11 +43,7 @@ struct HerDevicesPage: View {
                 PasskeySection(store: passkeys)
             }
             if store.thisDevice != nil {
-                Section {
-                    Button(M.signOut, role: .destructive) { signingOut = true }
-                        .foregroundStyle(Color.hmDanger)
-                        .frame(maxWidth: .infinity)
-                }
+                DestructiveRow(title: M.signOut) { signingOut = true }
             }
         }
         .refreshable {

@@ -50,7 +50,7 @@ public final class DoneActionsStore {
                 "threadId": page.threadId.map { .string($0) } ?? .null,
                 "before": before,
             ]
-            return try DoneActionsSnapshot.decode(try await gateway.read(.v2, "actions.read", payload: payload))
+            return try await gateway.read(.v2, "actions.read", payload: payload, decode: DoneActionsSnapshot.decode)
         }
         send = { ids, change in
             _ = try await gateway.command(
@@ -93,8 +93,6 @@ public final class DoneActionsStore {
             phase = .unsupported
         }
     }
-
-    public var undoableCount: Int { DoneActionList.undoableCount(entries) }
 
     public func groups(now: Date) -> [DoneActionGroup] { DoneActionList.groups(entries, now: now) }
 
@@ -190,5 +188,11 @@ final class DoneActionsDemoBackend: @unchecked Sendable {
 
     init(snapshot: DoneActionsSnapshot?) {
         self.snapshot = snapshot
+    }
+}
+
+extension DoneAction {
+    var structuredPreview: String? {
+        preview.flatMap { JSONReading.of($0) == nil ? nil : $0 }
     }
 }

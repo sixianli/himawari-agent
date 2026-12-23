@@ -138,8 +138,7 @@ public final class ServerStatusStore {
 
     public func load() async {
         do {
-            let data = try await gateway.read(.v2, "server.status.read")
-            let status = try JSONDecoder().decode(Snapshot<ServerStatus>.self, from: data).payload
+            let status = try await gateway.snapshot(.v2, "server.status.read", as: ServerStatus.self)
             phase = .loaded(status)
             unreachableSince = nil
             if status.status == "healthy" {

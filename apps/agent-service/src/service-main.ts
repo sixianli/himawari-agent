@@ -70,6 +70,7 @@ import {
   ActionHoldHub,
   APP_CONNECTION_CLIENT_SECRET_PURPOSE,
   APPLE_PUSH_SECRET_PURPOSE,
+  AppConnectionProfiles,
   agentServiceHandoverStopMarker,
   agentServiceStandbyMarker,
   agentServiceStopPlan,
@@ -99,6 +100,7 @@ import {
   parseServiceArguments,
   portErrorSite,
   probeGmailMcp,
+  publicAppIconFetch,
   RuntimeHealthModel,
   readAuthorityFile,
   readGmailAccount,
@@ -121,6 +123,7 @@ import {
   getPiModelPresentation,
 } from "@himawari-agent/runtime-pi";
 import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
+import { isPublicEgressAddress } from "@himawari-agent/runtime-sandbox/public-address";
 import { ActionEntryDescriber, runAskReader } from "./action-entry-details.js";
 import { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { actionThingReaders } from "./action-things.js";
@@ -924,6 +927,7 @@ export async function startTenantRuntime(
   let applePushSender: ReturnType<typeof createApplePushSender> | undefined;
   let proactive: ProductionProactive | undefined;
   let appConnections: ProductionAppConnections | undefined;
+  let appProfiles: AppConnectionProfiles | undefined;
   let memoryClassifier: ProductionMemoryClassifier | undefined;
   let memoryImportDuplicates: ReturnType<typeof productionImportDuplicateChecker>;
   let mcpRead: ProductionMcpRead | undefined;
@@ -2872,6 +2876,18 @@ export async function startTenantRuntime(
               ids,
             })
           : undefined;
+      appProfiles = new AppConnectionProfiles({
+        scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+        store: repository.appConnections(),
+        fetchIcon: publicAppIconFetch(isPublicEgressAddress),
+        now: () => clock.now(),
+        onFailure: (failure) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "connection.failed",
+            ...failure,
+          }),
+      });
       const appConnectionConfigurations = configuration.runPolicy?.appConnections ?? [];
       if (protector) {
         const definitions = [];
@@ -2911,6 +2927,7 @@ export async function startTenantRuntime(
             ids,
           }),
           definitions,
+          profiles: appProfiles,
           publicOrigin: configuration.publicOrigin,
           now: () => clock.now(),
           onFailure: (failure) =>
@@ -4081,6 +4098,9 @@ export async function startTenantRuntime(
         ...(modelComposition.composition.generateTitle
           ? { generateTitle: modelComposition.composition.generateTitle }
           : {}),
+        ...(modelComposition.composition.generateFileLabels
+          ? { generateFileLabels: modelComposition.composition.generateFileLabels }
+          : {}),
         onIdleCompaction: (observation) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -4495,6 +4515,7 @@ export async function startTenantRuntime(
         ...(capabilityReactivation ? { capabilityReactivation } : {}),
         ...(input.listen?.kind === "unix" ? { listenUnixSocketPath: input.listen.path } : {}),
         live,
+        appFieldTitles: (app, tool) => appConnections?.fieldTitles(app, tool) ?? {},
         webPush: {
           presence: webPushPresence,
           ...(applePush ? { applePush } : {}),
@@ -4534,6 +4555,7 @@ export async function startTenantRuntime(
         },
         ...(proactive ? { proactive } : {}),
         ...(appConnections ? { appConnections } : {}),
+        ...(appProfiles ? { appProfiles } : {}),
         threadDeletionDiagnostic: (event: Record<string, string>) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...event }),
         messageOptions,

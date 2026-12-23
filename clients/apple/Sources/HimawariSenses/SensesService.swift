@@ -3,6 +3,9 @@ import HimawariCore
 
 public enum SenseOperation {
     public static let deleteRecords = "perception.records.delete"
+    public static let readPlaces = "perception.places.read"
+    public static let readPlaceDays = "perception.place_days.read"
+    public static let namePlace = "perception.place.name"
 }
 
 @MainActor
@@ -20,6 +23,10 @@ public protocol SensesService: AnyObject {
     func status() async throws -> PerceptionStatusSnapshot
     func day(_ item: SenseItem) async throws -> PerceptionDaySnapshot
     func health() async throws -> HealthOverviewSnapshot
+    func places(day: String?) async throws -> DayPlacesSnapshot
+    func placeDays(before: String?) async throws -> PlaceDaysSnapshot
+    func namePlace(_ recordIds: [String], name: String?) async throws
+    func look(at spot: PlaceSpot) async -> PlaceOnMap?
     func setSense(_ sense: String, enabled: Bool, revision: Int, reason: String) async throws
     func refreshServer() async
     func setRetention(key: String, days: Int?, revision: Int, reason: String) async throws
@@ -34,6 +41,10 @@ public protocol SensesService: AnyObject {
 
 public extension SensesService {
     func retryWaiting() async {}
+    func places(day: String?) async throws -> DayPlacesSnapshot { throw SensesGatewayError.notInstalled }
+    func placeDays(before: String?) async throws -> PlaceDaysSnapshot { throw SensesGatewayError.notInstalled }
+    func namePlace(_ recordIds: [String], name: String?) async throws { throw SensesGatewayError.notInstalled }
+    func look(at spot: PlaceSpot) async -> PlaceOnMap? { nil }
 }
 
 @MainActor
@@ -126,6 +137,22 @@ public final class LiveSensesService: SensesService {
 
     public func health() async throws -> HealthOverviewSnapshot {
         try await gateway.health()
+    }
+
+    public func places(day: String?) async throws -> DayPlacesSnapshot {
+        try await gateway.places(day: day)
+    }
+
+    public func placeDays(before: String?) async throws -> PlaceDaysSnapshot {
+        try await gateway.placeDays(before: before)
+    }
+
+    public func namePlace(_ recordIds: [String], name: String?) async throws {
+        try await gateway.namePlace(recordIds, name: name)
+    }
+
+    public func look(at spot: PlaceSpot) async -> PlaceOnMap? {
+        await PlaceOnMap.look(at: spot)
     }
 
     public func setSense(_ sense: String, enabled: Bool, revision: Int, reason: String) async throws {

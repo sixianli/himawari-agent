@@ -12,6 +12,8 @@ struct MacSidebarIcon: View {
             Image(systemName: "text.bubble")
         case .her(.approvals):
             Icon(.handStop, size: DesignTokens.Mac.settingsIcon)
+        case .her(.memory):
+            Image(systemName: "brain")
         case .her(.personalization):
             Image(systemName: "person.crop.circle")
         case .her(.notifications):

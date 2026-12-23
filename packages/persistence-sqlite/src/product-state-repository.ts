@@ -30,6 +30,7 @@ import type {
   DurableGitHubMonitorHistoryPolicyPort,
   ExecutionEnvironmentStorePort,
   ExternalMemoryProposalStorePort,
+  FileLabelStorePort,
   GitHubIntegrationStatePort,
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
@@ -863,6 +864,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   ownerPreferences(): OwnerPreferencesStorePort {
     return this.durable.ownerPreferences();
+  }
+
+  fileLabels(): FileLabelStorePort {
+    return this.durable.fileLabels();
   }
 
   threadArtifacts(): ThreadArtifactStorePort {

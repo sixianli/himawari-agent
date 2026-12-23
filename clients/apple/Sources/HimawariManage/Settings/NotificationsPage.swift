@@ -6,82 +6,95 @@ import UserNotifications
 #endif
 
 struct NotificationsPage: View {
+    enum Alerts {
+        case unknown
+        case on
+        case off
+    }
+
     let store: QuietHoursStore
     let back: () -> Void
     @State private var failed = false
     @State private var saving: Task<Void, Never>?
     @State private var edits = 0
-    @State private var alertsOff = false
+    @State private var alerts: Alerts = .unknown
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         SettingsPage(title: M.notificationsTitle) {
-            if alertsOff {
-                SettingsGroup(label: nil) {
-                    SettingsRow(icon: nil, title: M.alertsOffTitle, detail: M.alertsOffDetail)
-                    Button(M.openIPhoneSettings, action: openAlertSettings)
-                }
-            }
+            if alerts == .off { phoneAlerts }
             if let hours = store.hours, let shown = store.shown {
                 let start = shown.start
                 let end = shown.end
                 if hours.editable {
-                    SettingsGroup(label: M.quietWhen) {
+                    Section {
                         SettingsRow(
                             icon: nil,
-                            title: M.quietAtNight,
+                            title: M.quietWhen,
                             isOn: shown.enabled,
                             change: { value in change { $0.enabled = value } })
                         if shown.enabled {
                             ClockRow(title: M.quietFrom, time: start) { value in change { $0.start = value } }
                             ClockRow(title: M.quietTo, time: end) { value in change { $0.end = value } }
                         }
-                    }
-                    if shown.enabled {
-                        note(M.quietNote(end: end.shortText()))
+                    } footer: {
+                        Text(shown.enabled ? M.quietNote(end: end.shortText()) : M.quietSayIt).foregroundStyle(Color.hmMuted)
                     }
                 } else {
-                    SettingsGroup(label: M.quietWhen) {
+                    Section {
                         ForEach(hours.rules, id: \.ruleId) { rule in
                             SettingsRow(icon: nil, title: rule.summary)
                         }
+                    } header: {
+                        Text(M.quietWhen).foregroundStyle(Color.hmMuted)
+                    } footer: {
+                        Text(M.quietReadOnly).foregroundStyle(Color.hmMuted)
                     }
-                    note(M.quietReadOnly)
                 }
-                note(M.quietSayIt)
             } else if store.phase == .loading {
-                ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
+                LoadingState().fillsPage()
             } else {
-                EmptyStateView(Text(M.loadFailed)).frame(minHeight: DesignTokens.Size.emptyMinHeight)
+                EmptyStateView(Text(M.loadFailed)).fillsPage()
             }
+            if alerts == .on { phoneAlerts }
         }
         .refreshable { await store.load() }
         .task { await store.load() }
-        .task(id: scenePhase) { alertsOff = await Self.alertsDenied() }
+        .task(id: scenePhase) { alerts = await Self.phoneAlertState() }
         .alert(M.actionFailed, isPresented: $failed) {}
     }
 
-    private static func alertsDenied() async -> Bool {
+    private var phoneAlerts: some View {
+        Section {
+            Button(action: openSystemSettings) {
+                HStack(spacing: SL.rowGap) {
+                    SettingsRow(icon: nil, title: M.phoneAlerts, value: alerts == .off ? M.phoneAlertsOff : M.phoneAlertsOn)
+                    OutsideMark()
+                }
+            }
+            .accessibilityHint(M.openIPhoneSettings)
+        } footer: {
+            if alerts == .off { Text(M.alertsOffDetail).foregroundStyle(Color.hmDanger) }
+        }
+    }
+
+    private static func phoneAlertState() async -> Alerts {
         #if os(iOS)
-        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
+        switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
+        case .notDetermined: .unknown
+        case .denied: .off
+        default: .on
+        }
         #else
-        false
+        .unknown
         #endif
     }
 
-    private func openAlertSettings() {
+    private func openSystemSettings() {
         #if os(iOS)
         if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
         #endif
-    }
-
-    private func note(_ text: String) -> some View {
-        Text(text)
-            .hmType(DesignTokens.TypeScale.caption)
-            .foregroundStyle(Color.hmMuted)
-            .padding(.horizontal, SL.groupLabelPadding)
-            .outsideRowCard()
     }
 
     private func change(_ edit: (inout QuietHoursStore.Choice) -> Void) {
@@ -110,24 +123,19 @@ struct ClockRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(spacing: 0) {
-            Group {
-                if typeSize.isAccessibilitySize {
-                    VStack(alignment: .leading, spacing: SL.rowTextGap) {
-                        label
-                        picker.labelsHidden()
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    picker
-                }
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                label
+                picker.labelsHidden()
             }
-            .padding(.vertical, SL.rowPaddingVertical)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            picker
         }
     }
 
     private var label: some View {
-        Text(title).hmType(SL.rowValue).foregroundStyle(Color.hmText)
+        Text(title).foregroundStyle(Color.hmText)
     }
 
     private var picker: some View {

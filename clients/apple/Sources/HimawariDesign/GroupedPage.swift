@@ -2,10 +2,12 @@ import SwiftUI
 
 public struct GroupedPage<Content: View>: View {
     private let title: String?
+    private let closeSections: Bool
     private let content: Content
 
-    public init(_ title: String? = nil, @ViewBuilder content: () -> Content) {
+    public init(_ title: String? = nil, closeSections: Bool = false, @ViewBuilder content: () -> Content) {
         self.title = title
+        self.closeSections = closeSections
         self.content = content()
     }
 
@@ -13,6 +15,7 @@ public struct GroupedPage<Content: View>: View {
         List { content }
             #if os(iOS)
             .listStyle(.insetGrouped)
+            .listSectionSpacing(closeSections ? .compact : .default)
             .contentMargins(.top, PageLayout.firstGroupTop, for: .scrollContent)
             #else
             .listStyle(.inset)
@@ -20,6 +23,19 @@ public struct GroupedPage<Content: View>: View {
             #endif
             .pageBackground()
             .modifier(PageTitle(title: title))
+    }
+}
+
+public struct ReadingPage<Content: View>: View {
+    private let content: Content
+
+    public init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    public var body: some View {
+        ScrollView { content }
+            .background(Color.hmPageCard.ignoresSafeArea())
     }
 }
 

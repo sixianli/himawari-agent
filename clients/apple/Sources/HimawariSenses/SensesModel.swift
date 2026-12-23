@@ -34,6 +34,7 @@ public final class SensesModel {
     public private(set) var working: SenseItem?
     public var notice: String?
 
+    public let places: PlacesModel
     @ObservationIgnored let service: SensesService
     @ObservationIgnored private let switches: SenseSwitches
 
@@ -42,6 +43,7 @@ public final class SensesModel {
 
     public init(service: SensesService, store: LocalStore) {
         self.service = service
+        places = PlacesModel(service: service)
         switches = SenseSwitches(store: store)
         for item in SenseItem.allCases { switchStates[item] = switches.state(item) }
     }
@@ -55,6 +57,11 @@ public final class SensesModel {
             authorization: authorizations[item] ?? .notAsked,
             server: service.server
         )
+    }
+
+    func collecting(_ item: SenseItem) -> Bool {
+        let state = state(item)
+        return state == .on || state == .serverPaused
     }
 
     public func screen(_ item: SenseItem) -> SenseScreen {
@@ -258,6 +265,7 @@ public final class SensesModel {
             notice = L.format("detail.deleted", result.removed)
             await loadDay(item)
             if item == .health { await loadHealth() }
+            if item == .location { await places.forget() }
             await reloadStatus()
         } catch SensesGatewayError.confirmationCancelled {
         } catch {

@@ -84,8 +84,7 @@ public final class QuietHoursStore {
 
     public func load() async {
         do {
-            let data = try await gateway.read(.v2, "quiet_hours.read")
-            hours = try JSONDecoder().decode(Snapshot<QuietHours>.self, from: data).payload
+            hours = try await gateway.snapshot(.v2, "quiet_hours.read", as: QuietHours.self)
             phase = .loaded
         } catch {
             if hours == nil { phase = .unavailable }

@@ -18,9 +18,10 @@ private actor FileCabinet: DeviceTransport {
         if await refuses { return DeviceResponse(status: 503, body: Data(#"{"error":{"code":"BUSY"}}"#.utf8)) }
         let body = try JSONDecoder().decode([String: JSONValue].self, from: json)
         guard case let .object(query)? = body["payload"] else { return DeviceResponse(status: 400, body: Data()) }
-        let name = switch (query["search"], query["kind"]) {
-        case let (.string(words)?, _): "\(words).pdf"
-        case (_, .string("image")?): "beach.jpg"
+        let name = switch (query["search"], query["section"]) {
+        case let (.string(words)?, .null?): "\(words).pdf"
+        case (_, .string("photos")?): "beach.jpg"
+        case (_, .string("finished")?): "brief.html"
         default: "notes.txt"
         }
         return DeviceResponse(status: 200, body: Data(#"{"payload":{"files":[{"fileId":"file:\#(name)","name":"\#(name)","kind":"document","mediaType":"text/plain","sizeBytes":1,"origin":"uploaded","createdAt":"2026-12-22T00:00:00.000Z","version":1,"threadId":"t1","threadTitle":null,"deleted":false,"contentPath":null}],"nextCursor":null,"generatedAt":"2026-12-22T00:00:00.000Z"}}"#.utf8))
@@ -72,11 +73,40 @@ final class OwnerFilesStoreTests: XCTestCase {
         XCTAssertEqual(store.phase, .failed)
     }
 
-    func testChangingTheFilterShowsThatFilterOnly() async {
-        let store = store(FileCabinet())
+    func testEachSectionShowsItsOwnFilesAndKeepsThemWhenTheOwnerComesBack() async {
+        let cabinet = FileCabinet()
+        let store = store(cabinet)
         await store.load()
-        store.filter = .kind(.image)
+        store.section = .photos
+        XCTAssertEqual(store.files, [], "photos show the files of another section before they are read")
+        XCTAssertEqual(store.phase, .loading)
         await store.load()
         XCTAssertEqual(store.files.map(\.name), ["beach.jpg"])
+        await cabinet.refuse(true)
+        store.section = .files
+        XCTAssertEqual(store.files.map(\.name), ["notes.txt"])
+        XCTAssertEqual(store.phase, .loaded)
+        store.section = .working
+        await store.load()
+        XCTAssertEqual(store.phase, .failed)
+    }
+
+    func testTheLatestFilesAreFinishedOnesThatOpenAndDoNotTouchTheOpenList() async {
+        let store = store(FileCabinet())
+        await store.loadLatest()
+        XCTAssertEqual(store.latest, [], "a file that cannot be opened is offered as a preview")
+        XCTAssertEqual(store.latestPhase, .loaded)
+        XCTAssertEqual(store.phase, .loading)
+        let demo = OwnerFilesStore(files: ManageDemo.latestFiles())
+        await demo.loadLatest()
+        XCTAssertEqual(demo.latest.map(\.shownName), ["豌豆射手", "窗边的花", "去北海带的东西"])
+    }
+
+    func testPhotosFillRowsOfThreeWithoutLosingAny() {
+        let photos = ManageDemo.latestFiles().filter { $0.section == .photos }
+        let rows = PhotoRow.rows(of: photos)
+        XCTAssertEqual(rows.map(\.photos.count), [3, 2])
+        XCTAssertEqual(rows.flatMap(\.photos), photos)
+        XCTAssertEqual(PhotoRow.rows(of: []), [])
     }
 }

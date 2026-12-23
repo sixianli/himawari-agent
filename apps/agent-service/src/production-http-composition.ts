@@ -14,6 +14,7 @@ import type {
 } from "@himawari-agent/application";
 import {
   AgentThreadGatewayService,
+  type AppFieldTitles,
   ApplicationPortError,
   type ApprovalRequest,
   approvalBodyPreview,
@@ -68,11 +69,13 @@ import {
   type ActionHoldHub,
   APP_CONNECTIONS_CALLBACK_PATH,
   APP_CONNECTIONS_CLIENT_METADATA_PATH,
+  type AppConnectionProfiles,
   assertProductionSecretSource,
   assertUnixSocketPathLength,
   BrowserTextPayloadReader,
   BrowserThreadFiles,
   buildHttpGatewayServer,
+  connectionMark,
   type DeviceActionHub,
   type DeviceConnectionsPort,
   type DeviceGatewayAuditFailure,
@@ -82,6 +85,7 @@ import {
   DeviceSignInService,
   EnvelopePayloadProtector,
   FileSetupCodeSource,
+  GMAIL_WEB_MANIFEST,
   type HostProviderSecretSource,
   type HostSecretMaterialSource,
   type HttpGatewayPayloadAdmissionPort,
@@ -95,6 +99,7 @@ import {
   type ProductionAppConnections,
   prepareUnixSocketPath,
   RuntimeHealthModel,
+  readWebManifestIcons,
   removeUnixSocketFile,
   ScopedThreadSearchTokenizer,
   sealUnixSocket,
@@ -327,6 +332,7 @@ export interface ProductionHttpCompositionOptions {
     ExecutionLiveFeed,
     "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf" | "toolContents"
   >;
+  readonly appFieldTitles?: AppFieldTitles;
   readonly cancelRun?: (
     input: Pick<CancelCoordinatedRunInput, "runId" | "command">,
   ) => Promise<void>;
@@ -401,6 +407,7 @@ export interface ProductionHttpCompositionOptions {
   };
   readonly proactive?: ProductionProactive;
   readonly appConnections?: ProductionAppConnections;
+  readonly appProfiles?: AppConnectionProfiles;
   readonly inbox?: {
     readonly delivery?: InboxDelivery;
     readonly mainThread?: {
@@ -694,10 +701,21 @@ function authorityForConfiguration(
 function deviceConnections(
   proactive: ProductionProactive | undefined,
   apps: ProductionAppConnections | undefined,
+  profiles: AppConnectionProfiles | undefined,
 ): DeviceConnectionsPort {
+  const gmail = async (source: ProductionProactive) => {
+    const [connection, known] = await Promise.all([source.connection(), profiles?.known()]);
+    const profile = known?.get(GMAIL_SOURCE.name);
+    if (connection.status === "connected")
+      profiles?.refresh(GMAIL_SOURCE.name, profile, async (fetchIcon) => ({
+        icons: await readWebManifestIcons(new URL(GMAIL_WEB_MANIFEST), fetchIcon),
+        canChange: null,
+      }));
+    return { ...connection, mark: connectionMark(profile) };
+  };
   return {
     list: async () => [
-      ...(proactive ? [await proactive.connection()] : []),
+      ...(proactive ? [await gmail(proactive)] : []),
       ...(apps ? await apps.list() : []),
     ],
     begin: async ({ connection, ...input }) =>
@@ -952,6 +970,7 @@ export async function createProductionHttpComposition(
     payloads: () => repository.payloadStore(ownerId, agentId),
     protector: payloadProtector,
     ...(options.live ? { live: options.live } : {}),
+    ...(options.appFieldTitles ? { appFieldTitles: options.appFieldTitles } : {}),
     resources: {
       readInventory: async (scope) => {
         if (scope.ownerId !== ownerId || scope.agentId !== agentId)
@@ -1819,6 +1838,7 @@ export async function createProductionHttpComposition(
     filesControl: new ProductionFilesControl({
       configuration,
       store: repository.threadArtifacts(),
+      labels: repository.fileLabels(),
       contentSearch: {
         payloads: () => repository.payloadStore(ownerId, agentId),
         protector: payloadProtector,
@@ -1985,7 +2005,7 @@ export async function createProductionHttpComposition(
         ? {
             connections: (scope: PairedDeviceScope) =>
               scope.ownerId === ownerId && scope.agentId === agentId
-                ? deviceConnections(options.proactive, options.appConnections)
+                ? deviceConnections(options.proactive, options.appConnections, options.appProfiles)
                 : undefined,
           }
         : {}),

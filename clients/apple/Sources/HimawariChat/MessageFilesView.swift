@@ -166,7 +166,7 @@ struct FileThumbnail: View {
         #if os(iOS)
         .task(id: file.fileId) {
             guard let copy, let url = await copy(file) else { return }
-            image = await FileThumbnails.image(of: url, playsInWebView: file.playsInWebView, side: side, scale: scale)
+            image = await FileThumbnails.image(of: url, playsInWebView: file.playsInWebView, size: CGSize(width: side, height: side), scale: scale)
         }
         #endif
     }

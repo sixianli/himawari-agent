@@ -2,6 +2,26 @@ import CoreGraphics
 
 public enum PageLayout {
     public static let firstGroupTop: CGFloat = 8
+    public static let pictureSide: CGFloat = 130
+    public static let captionGap: CGFloat = 3
+    public static let photoGap: CGFloat = 2
+    public static let fileThumbnail: CGFloat = 44
+    public static let fileThumbnailRadius: CGFloat = 8
+    public static let dayMapHeight: CGFloat = 200
+    public static let placeMapHeight: CGFloat = 130
+    public static let placeMapMeters: Double = 400
+    public static let routeWidth: CGFloat = 4
+    public static let timeColumn: CGFloat = 48
+    public static let timeGap: CGFloat = 8
+}
+
+public enum HerLayout {
+    public static let portraitGap: CGFloat = 8
+    public static let latestFileHeight: CGFloat = 64
+    public static let latestFileRadius: CGFloat = 10
+    public static let latestFileGap: CGFloat = 10
+    public static let latestFileNameGap: CGFloat = 6
+    public static let latestFilesLeading: CGFloat = 36
 }
 
 public enum ManageLayout {

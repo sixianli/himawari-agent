@@ -379,6 +379,21 @@ final class ChatMessageMenuTests: XCTestCase {
         XCTAssertTrue(DemoApp.longPress(answer, for: 1.5, until: item), "long-pressing the answer did not offer \(SourceText.zh(module, key))")
         item.tap()
     }
+
+    private func text(_ words: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    }
+
+    func testJSONInAnAnswerIsLaidOutAndOpensInTheSameTwoLooks() throws {
+        let app = DemoApp.launch("next-5-chat-json")
+        let open = app.buttons.matching(identifier: "chat.openCode")
+        XCTAssertTrue(open.firstMatch.waitForExistence(timeout: 10), "the JSON in the answer cannot be opened")
+        XCTAssertEqual(open.count, 1, "a code block that is not JSON offers the JSON page")
+        XCTAssertTrue(text("  \"city\": \"大阪\"", in: app).exists, "the JSON is still on one line")
+        open.firstMatch.tap()
+        XCTAssertTrue(app.buttons["看得懂的"].firstMatch.waitForExistence(timeout: 5), "the JSON page did not open")
+        XCTAssertTrue(app.buttons["原始数据"].firstMatch.exists, "the JSON page has no raw data")
+    }
 }
 
 enum PixelSample {

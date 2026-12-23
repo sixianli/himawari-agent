@@ -14,10 +14,10 @@ import {
   findEmptyStateViolations,
   findEndlessPictures,
   findFontViolations,
-  findPageSkeletonViolations,
   findPasteboardWrites,
   findForgetfulSwitches,
   findMainThreadReads,
+  findPageSkeletonViolations,
   findPronounViolations,
   findSilentCopies,
   findStructureViolations,
@@ -913,6 +913,29 @@ it("catches a picture decoded from base64 on the main thread", () => {
   expect(findMainThreadReads(shipped, file).map((v) => [v.code, v.line])).toEqual([
     ["main-thread-read", 3],
   ]);
+});
+
+it("catches an answer of the server decoded on the main thread", () => {
+  const file = "Sources/HimawariManage/Memory/MemoryStore.swift";
+  const shipped = `    public func load() async {
+        do {
+            async let overviewData = gateway.read(.v2, "memory.overview.read")
+            let decoder = JSONDecoder()
+            overview = try decoder.decode(Snapshot<MemoryOverview>.self, from: try await overviewData).payload
+            timers = try TimersSnapshot.decode(try await gateway.read(.v2, "timers.read"))
+        }
+    }`;
+  expect(findMainThreadReads(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["main-thread-read", 5],
+    ["main-thread-read", 6],
+  ]);
+  const fixed = `    public func load() async {
+        do {
+            overview = try await gateway.snapshot(.v2, "memory.overview.read", as: MemoryOverview.self)
+            timers = try await gateway.read(.v2, "timers.read", decode: TimersSnapshot.decode)
+        }
+    }`;
+  expect(findMainThreadReads(fixed, file)).toEqual([]);
 });
 
 it("catches a failed option that only vibrates", () => {

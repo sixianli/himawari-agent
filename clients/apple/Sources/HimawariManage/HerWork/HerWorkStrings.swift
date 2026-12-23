@@ -33,22 +33,62 @@ extension M {
 
     static var filesTitle: String { text("照片和文件", ja: "写真とファイル", en: "Photos and Files") }
     static var tasksTitle: String { text("任务", ja: "タスク", en: "Tasks") }
-    static var filesSearch: String { text("搜文件名", ja: "ファイル名を検索", en: "Search file names") }
-    static var filesFilter: String { text("筛选", ja: "絞り込み", en: "Filter") }
-    static var filesEmpty: String { text("还没有文件", ja: "まだファイルはありません", en: "No Files Yet") }
-    static var filesEmptyDetail: String { text("Himawari 做出的文件和你发的附件都会在这里。", ja: "Himawari が作ったファイルとあなたが送った添付ファイルがここに表示されます。", en: "Files Himawari makes and attachments you send will show up here.") }
+    static var filesSearch: String { text("搜名字或内容", ja: "名前や内容を検索", en: "Search names and contents") }
+    static var filesWorkingNote: String { text("Himawari 干活时留下的脚本和中间文件。", ja: "Himawari が作業中に残したスクリプトと途中のファイル。", en: "Scripts and in-between files Himawari left while working.") }
+
+    static func fileSection(_ section: OwnerFile.Section) -> String {
+        switch section {
+        case .photos: text("照片", ja: "写真", en: "Photos")
+        case .files: text("文件", ja: "ファイル", en: "Files")
+        case .working: text("过程文件", ja: "作業ファイル", en: "Working Files")
+        }
+    }
+
+    static func filesEmpty(_ section: OwnerFile.Section) -> String {
+        switch section {
+        case .photos: text("还没有照片", ja: "まだ写真はありません", en: "No Photos Yet")
+        case .files: text("还没有文件", ja: "まだファイルはありません", en: "No Files Yet")
+        case .working: text("还没有过程文件", ja: "まだ作業ファイルはありません", en: "No Working Files Yet")
+        }
+    }
+
+    static func filesEmptyDetail(_ section: OwnerFile.Section) -> String {
+        switch section {
+        case .photos: text("你发的照片和 Himawari 做的图会在这里。", ja: "あなたが送った写真と Himawari が作った画像がここに表示されます。", en: "Photos you send and pictures Himawari makes show up here.")
+        case .files: text("你发的附件和 Himawari 做好的文件会在这里。", ja: "あなたが送った添付ファイルと Himawari が仕上げたファイルがここに表示されます。", en: "Attachments you send and files Himawari finishes show up here.")
+        case .working: filesWorkingNote
+        }
+    }
+
+    static func filesFound(_ count: Int) -> String {
+        guard count < OwnerFilePage.pageLimit else {
+            return text("至少找到 \(count) 个", ja: "\(count) 件以上見つかりました", en: "At least \(count) found")
+        }
+        return text("找到 \(count) 个", ja: "\(count) 件見つかりました", en: "\(count) found")
+    }
+
+    static func photoSpoken(_ file: OwnerFile) -> String {
+        "\(file.shownName), \(SystemDate.dayAndTime(file.createdAt))"
+    }
+
+    static var fileInfo: String { text("文件信息", ja: "ファイル情報", en: "File Info") }
+    static var fileName: String { text("文件名", ja: "ファイル名", en: "File Name") }
+    static var fileMaker: String { text("谁做的", ja: "作成者", en: "Made By") }
+    static var fileUpdated: String { text("更新于", ja: "更新日時", en: "Updated") }
+
+    static func fileMaker(_ origin: OwnerFile.Origin) -> String {
+        switch origin {
+        case .generated: "Himawari"
+        case .uploaded: text("你发来的", ja: "あなたが送信", en: "Sent by You")
+        }
+    }
+
     static var filesLoadFailed: String { text("没读到文件，下拉再试一次", ja: "ファイルを読み込めませんでした。引っ張って再試行", en: "Couldn't load files. Pull to try again") }
     static var filesOpenFailed: String { text("没打开这个文件", ja: "このファイルを開けませんでした", en: "Couldn't open this file") }
     static var filesShare: String { text("分享", ja: "共有", en: "Share") }
     static var filesFindInChat: String { text("在对话里找到它", ja: "会話で探す", en: "Find in Chat") }
     static var filesDeleted: String { text("已删除", ja: "削除済み", en: "Deleted") }
     static var filesLoadMore: String { text("再看更早的", ja: "さらに前を表示", en: "Show Older") }
-
-    static func filesSubtitle(_ date: Date, version: Int) -> String {
-        let when = date.formatted(.dateTime.month().day().hour().minute())
-        guard version > 1 else { return when }
-        return text("第 \(version) 版 · 更新于 \(when)", ja: "第 \(version) 版 · \(when) 更新", en: "Version \(version) · Updated \(when)")
-    }
 
     static var fileVersionsAndChanges: String { text("版本和改动", ja: "バージョンと変更", en: "Versions and Changes") }
     static func fileVersionsOf(_ name: String) -> String { text("\(name) 的各个版本", ja: "\(name) の各バージョン", en: "Versions of \(name)") }
@@ -138,20 +178,15 @@ extension M {
         }
     }
 
-    static func fileFilter(_ filter: OwnerFileFilter) -> String {
-        switch filter {
-        case .all: text("全部", ja: "すべて", en: "All")
-        case .uploaded: text("我上传的", ja: "自分がアップロード", en: "Uploaded by Me")
-        case .kind(let kind):
-            switch kind {
-            case .document: text("文档", ja: "文書", en: "Documents")
-            case .data: text("表格", ja: "表", en: "Spreadsheets")
-            case .image: text("图片", ja: "画像", en: "Images")
-            case .web: text("网页", ja: "ウェブページ", en: "Web Pages")
-            case .code: text("代码", ja: "コード", en: "Code")
-            case .pdf: text("PDF", ja: "PDF", en: "PDFs")
-            case .other: text("其他", ja: "その他", en: "Other")
-            }
+    static func fileKind(_ file: OwnerFile) -> String {
+        switch file.kind {
+        case .document: text("文档", ja: "文書", en: "Document")
+        case .data: text("表格", ja: "表", en: "Spreadsheet")
+        case .image: text("图片", ja: "画像", en: "Image")
+        case .web: text("网页", ja: "ウェブページ", en: "Web Page")
+        case .code: text("代码", ja: "コード", en: "Code")
+        case .pdf: "PDF"
+        case .other: FileType.label(forName: file.name) ?? text("文件", ja: "ファイル", en: "File")
         }
     }
 }
