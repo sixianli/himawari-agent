@@ -43,6 +43,7 @@ const ACTIONS = new Set([
   "vault_check",
   "vault_fill",
   "sites",
+  "tabs",
   "sign_out",
   "download",
   "upload",
@@ -80,6 +81,8 @@ const EGRESS_DENIED_HEADER = "x-himawari-egress-error";
 const KEY_PATTERN = /^[A-Za-z0-9+]{1,40}$/;
 const PROFILES = new Set(["owner", "himawari", "public"]);
 const PUBLIC_SESSION_PATTERN = /^[0-9a-f]{16,64}$/;
+const RUN_ID_LIMIT = 256;
+const DISPLACED_RUNS_LIMIT = 1000;
 const IDLE_MS = 15 * 60 * 1000;
 const LIVE_SIZE_RANGE = [64, 4096];
 const LIVE_TEXT_LIMIT = 4096;
@@ -780,6 +783,8 @@ const isFilling = (entries) =>
   entries.every(isEntry) &&
   new Set(entries.map(({ ref }) => ref)).size === entries.length;
 
+const isRunId = (run) => typeof run === "string" && run !== "" && run.length <= RUN_ID_LIMIT;
+
 export function validateRequest(request) {
   if (!request || typeof request !== "object" || Array.isArray(request))
     throw new BrowserError("BROWSER_INPUT_INVALID");
@@ -890,6 +895,11 @@ export function validateRequest(request) {
     (action !== "read" || !Array.isArray(request.hrefs) || !request.hrefs.every(isShown))
   )
     throw new BrowserError("BROWSER_INPUT_INVALID", "hrefs");
+  if (action === "tabs" && !PUBLIC_SESSION_PATTERN.test(String(request.task)))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "task");
+  for (const name of ["run", "follows"])
+    if (request[name] !== undefined && !isRunId(request[name]))
+      throw new BrowserError("BROWSER_INPUT_INVALID", name);
   if (action === "sign_out" && !HOST_PATTERN.test(String(request.host)))
     throw new BrowserError("BROWSER_INPUT_INVALID", "host");
   if (
@@ -1355,6 +1365,10 @@ class BrowserSession {
 
   get popUp() {
     return this.#popUps?.open ?? null;
+  }
+
+  get ownerDrives() {
+    return this.#controller !== null;
   }
 
   async answerPopUp(asked, value) {
@@ -3015,11 +3029,28 @@ async function startLive(sessions, socket, live, rest) {
   }
 }
 
+function holdPage(held, { action, run, follows }, session) {
+  if (run === undefined || action === "status") return;
+  if (held.run === run) return;
+  if (action === "open" && session.ownerDrives) throw new BrowserError("BROWSER_USER_IN_CONTROL");
+  if (action === "open") held.displaced.delete(run);
+  else if (held.displaced.has(run) || (held.run !== null && held.run !== follows))
+    throw new BrowserError("BROWSER_PAGE_TAKEN");
+  if (held.run !== null) held.displaced.add(held.run);
+  if (held.displaced.size > DISPLACED_RUNS_LIMIT)
+    held.displaced.delete(held.displaced.values().next().value);
+  held.run = run;
+}
+
 class BrowserSessions {
   #files;
   #owner;
   #himawari;
   #himawariUsedAt = 0;
+  #held = {
+    owner: { run: null, displaced: new Set() },
+    himawari: { run: null, displaced: new Set() },
+  };
   #public = new Map();
   #restarted;
 
@@ -3045,14 +3076,23 @@ class BrowserSessions {
   async run(request, proxy, now = Date.now()) {
     validateRequest(request);
     await this.sweep(now, request.session ?? null);
+    if (request.action === "tabs") return { ok: true, ...this.#tabsOf(request.task) };
     const kept = this.#kept(request.profile, now);
-    if (kept) return kept.run(request, proxy);
+    if (kept) {
+      if (!SITE_ACTIONS.has(request.action))
+        holdPage(this.#held[request.profile ?? "owner"], request, kept);
+      return kept.run(request, proxy);
+    }
     let entry = this.#public.get(request.session);
     if (!entry && request.action === "status") return { ok: true };
     if (!entry && request.action === "hand_back")
       return { ok: true, inControl: false, operatedSeconds: 0 };
+    if (!entry && request.action !== "open") throw new BrowserError("BROWSER_NO_PAGE");
     if (!entry) {
       entry = {
+        task: request.task ?? request.session,
+        run: null,
+        displaced: new Set(),
         session: new BrowserSession(path.join(this.#files.publicRoot, request.session), {
           ephemeral: true,
         }),
@@ -3060,8 +3100,16 @@ class BrowserSessions {
       };
       this.#public.set(request.session, entry);
     }
+    holdPage(entry, request, entry.session);
     entry.usedAt = now;
     return entry.session.run(request, proxy);
+  }
+
+  #tabsOf(task) {
+    const tabs = [...this.#public]
+      .filter(([, entry]) => entry.task === task)
+      .map(([session, { run, usedAt }]) => ({ session, run, usedAt }));
+    return { tabs, ownerRun: this.#held.owner.run, himawariRun: this.#held.himawari.run };
   }
 
   interrupt(request) {

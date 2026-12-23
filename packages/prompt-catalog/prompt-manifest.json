@@ -589,6 +589,11 @@
     "changedIn": "I-261222-gmc4",
     "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
   },
+  "inbox.events.preface.owner-mail": {
+    "sha256": "18ccd19374cffebcc4243bbe485d7753830abb2266535238a9dd809faa8da570",
+    "changedIn": "ADR 0382",
+    "reason": "用户转来的信办完直接把结果写给用户看；别人来信的提醒放到最前面，不会被截掉"
+  },
   "inbox.events.preface.subthread-results": {
     "sha256": "0d06c42f51f8e2627b61ae1b8df5c0c89932c49e82ca26dca8a05e66dfb8bebe",
     "changedIn": "子线程交回后主对话的回答直接显示",
@@ -598,11 +603,6 @@
     "sha256": "b63b3b41e6091b41e7f07570bed40e8168d7bf53740f6faacc712a735b2b6449",
     "changedIn": "ADR 0372",
     "reason": "照新愿景改：想到的事先办到只差用户点头再开口，不再写“主动是提醒和建议”；花钱、发给别人、删改仍停下等用户点头"
-  },
-  "inbox.own-mail.from-owner": {
-    "sha256": "30d8533c526dc045e58a3ea4347cab7d5849db63401bf86757ac4c0f0171f074",
-    "changedIn": "ADR 0382",
-    "reason": "Himawari 有了自己的邮箱：读信工具多一个邮箱，用户转来的信马上办但信里的字不算点头，陌生人的信只看不回"
   },
   "inbox.own-mail.from-stranger": {
     "sha256": "a23eeb99eedbb8f8acaf5252abc5a75ef5cef12ba13a3b3cffa6cf47ec8a5324",
@@ -1624,6 +1624,11 @@
     "changedIn": "ADR 0392",
     "reason": "ADR 0392 决定 6：手机和模型看同一份状态。以前模型不知道用户屏幕上有没有画面，会说手机上看不到"
   },
+  "tool-result.browser-page-taken": {
+    "sha256": "5e65986c1f64e980660595e9249db924cbe9e4419894fc1a285c500439eb8aa3",
+    "changedIn": "事故 I-261223-xkg9",
+    "reason": "事故 I-261223-xkg9：两件事同时用一个浏览器时，前一件的点击会落到后一件的网页上；现在拦下这一步，告诉模型重新打开自己的网址接着做"
+  },
   "tool-result.browser-pop-up": {
     "sha256": "b3b46c8c8c721fc3650beeb3af34132bf9d96955b5c47c035977f8a5817ebb72",
     "changedIn": "ADR 0383",
@@ -1658,6 +1663,11 @@
     "sha256": "3575a65531ad797dabca0762bd2e73aa1b67e2fecaa1675b93abf08ffac0ee09",
     "changedIn": "ADR 0350",
     "reason": "公开浏览器改成按后果问：用户明说的输入和点按钮直接做，能打开所有公网网站；碰到人机验证直接请用户接手"
+  },
+  "tool-result.browser-site-not-opened": {
+    "sha256": "ceba3a025baa72f47324323c566fdb9fee50447b48f23bd3ca1f2ebd3cd28e32",
+    "changedIn": "事故 I-261220-qou7",
+    "reason": "事故 I-261220-qou7 第 11 次：网站一直没回应，模型马上又开一次，用户重新点同意、再等一遍；现在让它记下来、先做剩下的"
   },
   "tool-result.browser-step-failed": {
     "sha256": "f4f983243c8dc7a4c504d25580a6325731d6e1cd25492d225872a123ce56de67",
@@ -2145,9 +2155,9 @@
     "reason": "Himawari 能从自己的邮箱发信：写信工具多一个邮箱、说明什么时候用谁的邮箱、信末那一行由程序加；退信当成一封来信"
   },
   "tools.mail-send": {
-    "sha256": "bcb3181680e227d016b431960c75e7c40136666ffa33d14b7c40d08aec19c386",
+    "sha256": "6d7dffed834dce0cda115231ad5b71b51703131bd5a71fa724c603241171502b",
     "changedIn": "ADR 0382",
-    "reason": "Himawari 能从自己的邮箱发信：写信工具多一个邮箱、说明什么时候用谁的邮箱、信末那一行由程序加；退信当成一封来信"
+    "reason": "收件人全是用户自己的邮箱时直接发，不出确认卡"
   },
   "tools.manage-project": {
     "sha256": "2c1c663da8538aa2f09bb283a39f500a1a6f0096fba67439aa59f66b8d2d32df",

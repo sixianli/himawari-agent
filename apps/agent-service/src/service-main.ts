@@ -952,6 +952,7 @@ export async function startTenantRuntime(
   let applePushSender: ReturnType<typeof createApplePushSender> | undefined;
   let proactive: ProductionProactive | undefined;
   let appConnections: ProductionAppConnections | undefined;
+  const ownerAddresses = async () => (await proactive?.connectedMailAddresses()) ?? [];
   let ownMailbox: ProductionOwnMailbox | undefined;
   let ownMailSending: ProductionOwnMailSending | undefined;
   let memoryClassifier: ProductionMemoryClassifier | undefined;
@@ -2668,6 +2669,12 @@ export async function startTenantRuntime(
       const browser = createConfiguredBrowserTools(configuration, {
         replaceWaitingCard: replaceBrowserCard,
         ...(submissionCheck ? { submissionCheck } : {}),
+        runFinished: async (runId) => {
+          const stored = await requireValue(repository)
+            .runLifecycle(configuration.ownerId, configuration.agentId, authority)
+            .readRun(runId as RuntimeToolInvocation["runId"]);
+          return !stored || ["completed", "failed", "cancelled"].includes(stored.run.status);
+        },
         ...(vault ? { vault: { scope: perceptionScope, service: vault } } : {}),
         ownMailbox: () => ownMailbox,
         ...(macChrome ? { macChrome } : {}),
@@ -2737,6 +2744,7 @@ export async function startTenantRuntime(
             payloads,
             protector,
           }),
+          ownerAddresses,
         ),
         messageOptions,
         ...(conversationTools ? { conversations: conversationTools } : {}),
@@ -3032,7 +3040,7 @@ export async function startTenantRuntime(
             newId: () => randomUUID(),
             randomName: () => `h${randomBytes(6).toString("hex")}`,
             timeZone: ownerTimeZone,
-            ownerAddresses: async () => (await proactive?.connectedMailAddresses()) ?? [],
+            ownerAddresses,
             placeFiles: ownMailFilePlacer({
               ownerId: configuration.ownerId,
               computer,
