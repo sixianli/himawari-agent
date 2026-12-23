@@ -189,9 +189,9 @@ import { residentToolNames, TOOL_SEARCH_TOOL_NAME, toolPurpose } from "./tool-re
 import {
   applyContextClearing,
   contextClearing,
+  recordContextClearing,
   DEFAULT_KEEP_TOOL_USES,
   recallToolResult,
-  recordContextClearing,
   sentContextTokens,
   TOOL_RESULT_RECALL_TOOL_NAME,
 } from "./tool-result-clearing.js";
