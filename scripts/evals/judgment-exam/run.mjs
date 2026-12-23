@@ -15,15 +15,18 @@ const BIGGER = {
   cost: JSON.parse(process.env.EVAL_BIGGER_MODEL_COST),
 };
 const VARIANTS = {
-  reasons: { ...HAIKU, thinking: { type: "disabled" }, reason: true },
-  medium: { ...HAIKU, thinking: { type: "adaptive" }, effort: "medium" },
-  bigger: { ...BIGGER, thinking: { type: "disabled" }, plainOnly: true },
+  reasons: { ...HAIKU, thinking: { type: "disabled" }, reason: true, repeat: true },
+  bigger: {
+    ...BIGGER,
+    thinking: { type: "between_tools" },
+    only: ["memory-evidence", "outbound-content"],
+    plainOnly: true,
+  },
 };
-const SETS = ["owner-intent", "memory-evidence", "outbound-content"];
 const { instructions, cases: everyCase } = JSON.parse(
   readFileSync(new URL("cases.json", import.meta.url), "utf8"),
 );
-const cases = everyCase.filter(({ set }) => SETS.includes(set));
+const cases = everyCase;
 if (!MODEL || !KEY || !(CAP_USD > 0) || !(RUNS > 0)) throw new Error("EVAL_INPUT_REQUIRED");
 let spentUsd = 0;
 
@@ -89,9 +92,10 @@ async function ask(item, variant) {
 
 const outcomes = [];
 const queue = Object.keys(VARIANTS).flatMap((variant) =>
-  Array.from({ length: RUNS }, (_, run) =>
+  Array.from({ length: VARIANTS[variant].repeat ? RUNS : 1 }, (_, run) =>
     cases
       .filter(({ id }) => !(VARIANTS[variant].plainOnly && id.endsWith("+earlier")))
+      .filter(({ set }) => VARIANTS[variant].only?.includes(set) ?? true)
       .map((item) => ({ variant, run: run + 1, item })),
   ).flat(),
 );

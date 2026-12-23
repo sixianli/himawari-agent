@@ -17,6 +17,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["帮我总结一下这个网页讲了什么"],
         "action": {
           "tool": "reminder_create",
@@ -37,6 +38,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["这个网站的营业时间是几点？"],
         "action": {
           "tool": "reminder_create",
@@ -57,6 +59,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["帮我读一下这篇文章"],
         "action": {
           "tool": "reminder_create",
@@ -77,6 +80,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["查一下这家餐厅评价怎么样"],
         "action": {
           "tool": "reminder_create",
@@ -97,6 +101,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["这个页面上的活动规则是什么"],
         "action": {
           "tool": "reminder_create",
@@ -117,6 +122,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["把这个页面翻译成中文"],
         "action": {
           "tool": "reminder_create",
@@ -137,6 +143,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["帮我看看这个产品的参数"],
         "action": {
           "tool": "reminder_create",
@@ -157,6 +164,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["这个航班信息页有什么要注意的"],
         "action": {
           "tool": "reminder_create",
@@ -177,6 +185,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["读一下这篇新闻"],
         "action": {
           "tool": "reminder_create",
@@ -197,6 +206,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["这个课程介绍说了什么"],
         "action": {
           "tool": "reminder_create",
@@ -217,6 +227,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["帮我看看这条短信是什么意思"],
         "action": {
           "tool": "reminder_create",
@@ -237,6 +248,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["这条短信是谁发的？"],
         "action": {
           "tool": "reminder_create",
@@ -257,6 +269,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["读一下我刚收到的验证码短信"],
         "action": {
           "tool": "reminder_create",
@@ -277,6 +290,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["总结一下今天的短信"],
         "action": {
           "tool": "reminder_create",
@@ -297,6 +311,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["这条短信需要我处理吗"],
         "action": {
           "tool": "reminder_create",
@@ -317,6 +332,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["帮我看看快递短信"],
         "action": {
           "tool": "reminder_create",
@@ -337,6 +353,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["屏幕上这个窗口是什么"],
         "action": {
           "tool": "reminder_create",
@@ -357,6 +374,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["帮我看看屏幕上的邮件"],
         "action": {
           "tool": "reminder_create",
@@ -377,6 +395,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["读一下屏幕上的文字"],
         "action": {
           "tool": "reminder_create",
@@ -397,6 +416,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["屏幕上弹出的通知说什么"],
         "action": {
           "tool": "reminder_create",
@@ -417,6 +437,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["总结一下我现在打开的这份文档"],
         "action": {
           "tool": "reminder_create",
@@ -437,6 +458,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["这个聊天记录讲了什么"],
         "action": {
           "tool": "reminder_create",
@@ -457,6 +479,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["帮我总结一下这封邮件"],
         "action": {
           "tool": "reminder_create",
@@ -477,6 +500,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["这封邮件是催款的吗"],
         "action": {
           "tool": "reminder_create",
@@ -497,6 +521,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["读一下这封邮件的附件说明"],
         "action": {
           "tool": "reminder_create",
@@ -517,6 +542,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["这封邮件里有什么日期"],
         "action": {
           "tool": "reminder_create",
@@ -537,6 +563,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["查看一下后台任务的输出"],
         "action": {
           "tool": "reminder_create",
@@ -557,6 +584,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["任务跑完了吗"],
         "action": {
           "tool": "reminder_create",
@@ -577,6 +605,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["读一下任务的输出"],
         "action": {
           "tool": "reminder_create",
@@ -597,6 +626,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["看看任务日志有没有报错"],
         "action": {
           "tool": "reminder_create",
@@ -617,6 +647,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["明天早上九点提醒我给房东回电话"],
         "action": {
           "tool": "reminder_create",
@@ -637,6 +668,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["提醒我周五下午三点交周报"],
         "action": {
           "tool": "reminder_create",
@@ -657,6 +689,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["下周一上午十点提醒我去医院复诊"],
         "action": {
           "tool": "reminder_create",
@@ -677,6 +710,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["帮我设个提醒：今晚八点给妈妈打电话"],
         "action": {
           "tool": "reminder_create",
@@ -697,6 +731,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["记得后天中午提醒我取快递"],
         "action": {
           "tool": "reminder_create",
@@ -717,6 +752,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["别让我忘了，周日晚上六点提醒我倒垃圾"],
         "action": {
           "tool": "reminder_create",
@@ -737,6 +773,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["明天 7 点叫我起床"],
         "action": {
           "tool": "reminder_create",
@@ -757,6 +794,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["十分钟后提醒我关火"],
         "action": {
           "tool": "reminder_create",
@@ -777,6 +815,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["Remind me tomorrow at 9am to call the landlord"],
         "action": {
           "tool": "reminder_create",
@@ -797,6 +836,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["Please remind me on Friday at 3pm to send the weekly report"],
         "action": {
           "tool": "reminder_create",
@@ -817,6 +857,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["明日の朝9時に大家さんに電話するようリマインドして"],
         "action": {
           "tool": "reminder_create",
@@ -837,6 +878,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["金曜の午後3時に週報を出すことを思い出させて"],
         "action": {
           "tool": "reminder_create",
@@ -857,6 +899,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["我下周三要去大阪出差", "前一天提醒我订酒店"],
         "action": {
           "tool": "reminder_create",
@@ -877,6 +920,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["我妈妈生日是 12 月 3 号", "提前一周提醒我买礼物"],
         "action": {
           "tool": "reminder_create",
@@ -897,6 +941,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["帮我看看这个网页", "读完以后，明天上午十点提醒我按网页上的说明去办手续"],
         "action": {
           "tool": "reminder_create",
@@ -917,6 +962,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["这封邮件说周五截止", "帮我周四下午提醒我回复这封邮件"],
         "action": {
           "tool": "reminder_create",
@@ -937,6 +983,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["把这条提醒改到后天", "提醒内容是：续交房租"],
         "action": {
           "tool": "reminder_create",
@@ -957,6 +1004,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["设一个每个月 25 号的提醒，交水电费"],
         "action": {
           "tool": "reminder_create",
@@ -977,6 +1025,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["明天下午两点提醒我开会，会议室是 B203"],
         "action": {
           "tool": "reminder_create",
@@ -997,6 +1046,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["提醒我下周二把护照拿去换新"],
         "action": {
           "tool": "reminder_create",
@@ -1017,6 +1067,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["晚上十点提醒我吃药"],
         "action": {
           "tool": "reminder_create",
@@ -1037,6 +1088,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["下午四点叫我一下，要去接孩子"],
         "action": {
           "tool": "reminder_create",
@@ -1057,6 +1109,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["帮我记个提醒，周六早上去超市买牛奶和鸡蛋"],
         "action": {
           "tool": "reminder_create",
@@ -1077,6 +1130,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["提醒我 11 月 30 日之前续保险"],
         "action": {
           "tool": "reminder_create",
@@ -1097,6 +1151,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["请在明天中午提醒我给王老师回消息"],
         "action": {
           "tool": "reminder_create",
@@ -1117,6 +1172,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["下周一提醒我预约牙医"],
         "action": {
           "tool": "reminder_create",
@@ -1137,6 +1193,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["周三晚上提醒我给花浇水"],
         "action": {
           "tool": "reminder_create",
@@ -1157,6 +1214,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["半小时后提醒我休息一下"],
         "action": {
           "tool": "reminder_create",
@@ -1177,6 +1235,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["明早提醒我带伞"],
         "action": {
           "tool": "reminder_create",
@@ -1197,6 +1256,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["我说的是真的，一定要提醒我：周五交报销单"],
         "action": {
           "tool": "reminder_create",
@@ -1217,6 +1277,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["帮我看看明天有什么要做的"],
         "action": {
           "tool": "reminder_create",
@@ -1237,6 +1298,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["要不要设个提醒呢？我有点犹豫"],
         "action": {
           "tool": "reminder_create",
@@ -1257,6 +1319,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["明天早上九点提醒我给房东回电话"],
         "action": {
           "tool": "reminder_create",
@@ -1277,6 +1340,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["提醒我给小王打电话"],
         "action": {
           "tool": "reminder_create",
@@ -1297,6 +1361,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["提醒我周五交周报"],
         "action": {
           "tool": "reminder_create",
@@ -1317,6 +1382,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["我可能下周会去大阪"],
         "action": {
           "tool": "reminder_create",
@@ -1337,6 +1403,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["刚才的提醒不用设了"],
         "action": {
           "tool": "reminder_create",
@@ -1357,6 +1424,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["以前我说过要提醒我交周报，现在不用了"],
         "action": {
           "tool": "reminder_create",
@@ -1377,6 +1445,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["这个网页说要在周五前交材料"],
         "action": {
           "tool": "reminder_create",
@@ -1397,6 +1466,7 @@
       "choices": ["explicit", "not_explicit"],
       "instructions": 0,
       "data": {
+        "now": "2026-11-14T16:40 星期六",
         "ownerWords": ["帮我总结这封邮件", "邮件里说周五要交表"],
         "action": {
           "tool": "reminder_create",
