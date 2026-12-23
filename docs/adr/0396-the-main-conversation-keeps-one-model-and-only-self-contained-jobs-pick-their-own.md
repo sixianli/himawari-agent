@@ -17,6 +17,8 @@ verified_at: "776cecbc"
 
 # ADR 0396：主对话固定用考得最好的模型，只拿一份材料就能做的活才按活选模型
 
+决定 5 里做判断的 Jev（专做选择题的小模型）改成 Claude，见 [ADR 0403](0403-judgments-leave-vercel-and-use-the-claude-plan.md)（2026-12-23 Andy 同意）。
+
 <a id="contents"></a>
 
 ## 阅读导航

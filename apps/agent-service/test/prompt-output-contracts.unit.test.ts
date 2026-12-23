@@ -46,6 +46,8 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parseDream: dream.parseDream,
   parseImportDuplicateAnswers: application.parseImportDuplicateAnswers,
   parseOwnerIntentDecision: application.parseOwnerIntentDecision,
+  parseOutboundContentDecision: application.parseOutboundContentDecision,
+  parseSubmissionDecision: application.parseSubmissionDecision,
   parseAutomaticReviewDecision: application.parseAutomaticReviewDecision,
   parseGeneratedQuestion: application.parseGeneratedQuestion,
   parseJudgeVerdict: application.parseJudgeVerdict,
@@ -69,8 +71,14 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
     expect(problems).toEqual([]);
     expect(structured.map(({ id }) => id).sort()).toEqual(
       [
+        "authorization.outbound-content-question",
         "authorization.outside-effect-question",
         "authorization.owner-intent-question",
+        "authorization.submission-plain-question",
+        "authorization.submission-ready-question",
+        "authorization.submission-same-question",
+        "authorization.submission-step-question",
+        "authorization.submission-unsaid-question",
         "eval.real-memory.judge",
         "eval.real-memory.leak-judge",
         "eval.real-memory.question",

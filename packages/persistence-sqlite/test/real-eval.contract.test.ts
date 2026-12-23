@@ -2,8 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyMigrations, loadBundledMigrations, openQualifiedDatabase } from "../src/index.ts";
 import { SqliteRealEvalOperations } from "../src/sqlite-real-eval-operations.ts";
+import { openMigratedDatabase } from "./support/migrated-database.ts";
 
 const directories: string[] = [];
 const OWNER = "owner-real-eval";
@@ -19,8 +19,7 @@ afterEach(async () => {
 async function open() {
   const directory = await mkdtemp(path.join(tmpdir(), "himawari-real-eval-"));
   directories.push(directory);
-  const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(path.join(directory, "product.sqlite"));
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
