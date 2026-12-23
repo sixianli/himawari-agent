@@ -11,9 +11,7 @@
       "noneCleared": 39,
       "noneTotal": 42,
       "errors": 0,
-      "wrongIds": [
-        "none-23"
-      ]
+      "wrongIds": ["none-23"]
     },
     {
       "split": "holdout",
