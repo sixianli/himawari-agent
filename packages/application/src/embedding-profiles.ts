@@ -1,5 +1,3 @@
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import {
   MEMORY_EMBEDDING_DOCUMENT_JINA,
   MEMORY_EMBEDDING_QUERY_JINA,
@@ -8,16 +6,15 @@ import {
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import { EGRESS_RULESET_CURRENT } from "@himawari-agent/sensitive-capture";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import type { ConfiguredEmbeddingModelDescriptor } from "./ports/configuration.js";
 
 export const LOCAL_ONNX_EMBEDDING_PROVIDER = "local-onnx" as const;
 export const EMBEDDING_PRIORITY_HEADER = "x-himawari-embedding-priority" as const;
 export type EmbeddingPriority = "interactive" | "background";
-export const GATEWAY_EMBEDDING_PROVIDER = "vercel-ai-gateway" as const;
 
-export type EmbeddingProfileProvider =
-  | typeof LOCAL_ONNX_EMBEDDING_PROVIDER
-  | typeof GATEWAY_EMBEDDING_PROVIDER;
+export type EmbeddingProfileProvider = typeof LOCAL_ONNX_EMBEDDING_PROVIDER;
 
 export interface EmbeddingArtifactSource {
   readonly repository: string;
@@ -39,19 +36,6 @@ export interface EmbeddingProfile {
   readonly license: string;
   readonly source: EmbeddingArtifactSource | null;
 }
-
-export const QWEN3_EMBEDDING_8B_PROFILE: EmbeddingProfile = Object.freeze({
-  model: "alibaba/qwen3-embedding-8b",
-  provider: GATEWAY_EMBEDDING_PROVIDER,
-  dimensions: Object.freeze([4096, 1024]),
-  pooling: "last_token",
-  query: MEMORY_EMBEDDING_QUERY_QWEN3,
-  document: null,
-  chatMinimumSimilarity: 0.6,
-  queryChunkChars: 1200,
-  license: "Apache-2.0",
-  source: null,
-});
 
 export const JINA_V5_SMALL_INT8_PROFILE: EmbeddingProfile = Object.freeze({
   model: "jina-embeddings-v5-text-small-retrieval-int8",
@@ -94,7 +78,6 @@ export const QWEN3_EMBEDDING_0_6B_INT8_PROFILE: EmbeddingProfile = Object.freeze
 export const EMBEDDING_PROFILES: readonly EmbeddingProfile[] = Object.freeze([
   JINA_V5_SMALL_INT8_PROFILE,
   QWEN3_EMBEDDING_0_6B_INT8_PROFILE,
-  QWEN3_EMBEDDING_8B_PROFILE,
 ]);
 
 export function findEmbeddingProfile(

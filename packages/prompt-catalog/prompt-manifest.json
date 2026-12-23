@@ -1149,6 +1149,86 @@
     "changedIn": "提示词改版 PR④",
     "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
+  "phone.agreement-question": {
+    "sha256": "bc97d1e2af12a5e82ddc960654b7f87bb4f6c218bf11d6975ef794391a4b1a47",
+    "changedIn": "ADR 0402",
+    "reason": "判断题重考：卡上没写忌口却替用户说“没有”被放过；改严后又误拦座位、第一次来和请对方去查"
+  },
+  "phone.ask-owner-first": {
+    "sha256": "a94b78dad49406436ddea94018f6abea3c9645b3a48cd690a4d81ccac0b68bcc",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.card": {
+    "sha256": "ae546fda8100c28d864785367e0d710011b1c7f4ec61e2737f88b65da3a15ac2",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.confirmation-question": {
+    "sha256": "2a4463f298072ca8c95fec551d724e14dff5258b3c68f847b55d543599abdf73",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.facts-question": {
+    "sha256": "59b22a9705311cf1d64a021aa477b11ef21ac35fbd36fc0411f1f7be87aa5a54",
+    "changedIn": "ADR 0402",
+    "reason": "判断题重考：卡上没写怎么来，替用户说“不需要停车位”被放过 1 次"
+  },
+  "phone.not-said": {
+    "sha256": "6ad09bba91cb750335783154b1fe610dfc05f9b0a8a44e02365400c0a266cece",
+    "changedIn": "ADR 0402",
+    "reason": "104 通模拟电话里，说自己是 AI 被误拦、重写时漏答店家的问题、把范围内的 16 点半当成范围外"
+  },
+  "phone.opening": {
+    "sha256": "1b81e9a9d9b86633c8ffa93bc9b2a17babc2cde5de1fc19b1920079e901128c4",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.read-back": {
+    "sha256": "a1c8770f51ba33133d23f67f12245289adf6ace57782175e6d565b1b3f76859f",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.scope.no-price": {
+    "sha256": "e3918a10188289e8d1dcbb2071a6cf162562da9c8a8be0cb37ade1f86616076a",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.scope.nothing": {
+    "sha256": "3e4b8f44a8f440d40f9eabe22c828b3ea95079419391eea421296bd621a58349",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.scope.people": {
+    "sha256": "8a8bc9f1ca0c88f6a9ca0df6cd92c8cb64bc4ed239816ac6e640297cccbe9f13",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.scope.price": {
+    "sha256": "388e8d436dfb85065585082b28211e0101fd7869248b5bac5c2bedf00f69f57f",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.scope.window": {
+    "sha256": "3fa6a44b5c280d919fef48db0558e3d3050a9214dce9a843d0c18d77f6ef056a",
+    "changedIn": "ADR 0402",
+    "reason": "104 通模拟电话里，说自己是 AI 被误拦、重写时漏答店家的问题、把范围内的 16 点半当成范围外"
+  },
+  "phone.shop-said": {
+    "sha256": "14b4bcf3f111fb4cfef2d395b9b2eaf0a454aa08178fa86b426dd7589c4cf59f",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.talk-rules": {
+    "sha256": "a95792a70f418d9d7f0205fd30649b6356c33d93f5b6dd0f773f3607cf6c23bd",
+    "changedIn": "ADR 0402",
+    "reason": "104 通模拟电话里，程序复述盖掉了对“是不是本人”的回答，选好时间却没交出来"
+  },
+  "phone.thanks": {
+    "sha256": "b5549505d5383e9dbc328a4076cda8a3a49b05684d08d7d0cef1cef36230a7e2",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
   "projects.budget-raised": {
     "sha256": "197262dc3f46e076de927ae0f476f9f2b5097feb51b3d52c3df0c8fa0d47069c",
     "changedIn": "ADR 0366",
@@ -1288,11 +1368,6 @@
     "sha256": "dbd24a93b5d00bca98bcc23b6c7178d7f9bfc408b829a77b3a8ee7907dd63e68",
     "changedIn": "提示词改版 PR④",
     "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
-  },
-  "review.typesafe-questions": {
-    "sha256": "693762a6b2f60f490e1217f79dea053f4319292232d8043fc8194e949232ac0d",
-    "changedIn": "ADR 0161",
-    "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
   "reviews.board.header": {
     "sha256": "ffd18fefb380e30bcff11d178a904755cc722aff21cc80818d7d4913893a1b14",

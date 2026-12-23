@@ -338,7 +338,7 @@ describe("[ci-new-qualification] accepted policy admits only brand-new qualifica
       "Vitest file selection differs from policy: integration",
     );
     const admitted = admitNewQualificationTests(accepted, policy, [existing]);
-    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(18);
+    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(17);
     expect(accepted.registeredTests.some((entry) => entry.path === added)).toBe(false);
   });
 
@@ -422,7 +422,7 @@ describe("[ci-retired-qualification] accepted policy drops only qualification te
 
 describe("CI policy contract", () => {
   it("accepts Vitest main and qualification projects only when they agree with policy", () => {
-    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(18);
+    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(17);
   });
   it.each([
     [
@@ -674,9 +674,11 @@ describe("CI policy contract", () => {
       },
     ],
     [
-      "required skipped on a draft round under the name GitHub waits for",
+      "required named by an expression, which GitHub leaves unread on a skipped draft round",
       (value) => {
-        value.jobs.required.name = "ci/required";
+        value.jobs.required.name = githubExpression(
+          "github.event.pull_request.draft == true && 'ci/draft' || 'ci/required'",
+        );
       },
     ],
     [

@@ -443,7 +443,7 @@ describe("product runtime event and tool contracts", () => {
     const originalId = model.id;
     const originalProvider = model.provider;
     model.contextWindow = 1_000_000;
-    model.provider = "vercel-ai-gateway";
+    model.provider = "magpie";
     model.id = "deepseek/deepseek-v4.1-flash";
     let reserve: number | undefined;
     try {
