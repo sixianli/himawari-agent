@@ -30,7 +30,6 @@ export interface BrowserField {
 export interface BrowserSubmissionCheck {
   readonly check: SubmissionCheckPort;
   readonly minConfidence: number;
-  readonly timeoutMs: number;
 }
 
 export type SubmissionLocale = "zh-CN" | "en" | "ja";
@@ -192,13 +191,8 @@ export async function judgeSubmission(
   signal: AbortSignal | undefined,
 ): Promise<SubmissionFinding | "not_checked"> {
   if (!judge) return "not_checked";
-  const timeout = AbortSignal.timeout(judge.timeoutMs);
   try {
-    const answer = await judge.check.check(
-      request,
-      signal ? AbortSignal.any([signal, timeout]) : timeout,
-    );
-    return submissionFinding(answer, judge.minConfidence);
+    return submissionFinding(await judge.check.check(request, signal), judge.minConfidence);
   } catch {
     signal?.throwIfAborted();
     return "not_checked";

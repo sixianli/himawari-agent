@@ -136,7 +136,6 @@ beforeAll(async () => {
         },
       },
       minConfidence: 900,
-      timeoutMs: 5_000,
     },
   });
 }, CALL_MS);

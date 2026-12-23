@@ -63,7 +63,6 @@ function newTools(): ProductionBrowserTools {
     submissionCheck: {
       check: { check: async () => MATCHES },
       minConfidence: 900,
-      timeoutMs: 5_000,
     },
   });
 }

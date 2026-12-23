@@ -22,7 +22,6 @@ export interface OutboundContentGateOptions {
   readonly judge?: {
     readonly check: OutboundContentCheckPort;
     readonly minConfidence: number;
-    readonly timeoutMs: number;
   };
   readonly context: (runId: RunId) => Promise<OutboundContext>;
   readonly readLocale: () => Promise<OutboundLocale | null>;
@@ -96,12 +95,10 @@ export class OutboundContentGate {
     const readings = plainReadings(outgoing.content);
     const { judge } = this.#options;
     if (!judge || !context) return "carries";
-    const timeout = AbortSignal.timeout(judge.timeoutMs);
-    const signal = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout;
     try {
       const answer = await judge.check.check(
         { ...context, outgoing, readings, earlier: sentContents(webHistory) },
-        signal,
+        input.signal,
       );
       return outboundContentIsClean(answer, judge.minConfidence) ? "clear" : "carries";
     } catch {

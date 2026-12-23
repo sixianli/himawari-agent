@@ -271,6 +271,11 @@ export class SqliteDurableAdapters {
           ...scope,
           input,
         }),
+      listSetAside: (input) =>
+        this.context.read<Awaited<ReturnType<RunDispatchPort["listSetAside"]>>>(
+          "runDispatch.listSetAside",
+          { ...scope, input },
+        ),
       listReconciliationRequired: (input) =>
         this.context.read<readonly RunReconciliationCandidate[]>(
           "runDispatch.listReconciliationRequired",
@@ -1474,6 +1479,8 @@ export class SqliteDurableAdapters {
       record: (input) => this.context.write("modelUsage.record", input),
       isFollowUpTurn: (input) => this.context.read("modelUsage.isFollowUpTurn", input),
       toolUsageStats: (input) => this.context.read("modelUsage.toolUsageStats", input),
+      toolsCalledSinceEarlierCompaction: (input) =>
+        this.context.read("modelUsage.toolsCalledSinceEarlierCompaction", input),
     });
   }
 
@@ -1731,6 +1738,9 @@ export class SqliteDurableAdapters {
         this.context.read("thread.readFoldedOwnerMessages", input),
       unfoldOwnerRun: (input) => this.context.write("thread.unfoldOwnerRun", { input }),
       foldOwnerRuns: (input) => this.context.write("thread.foldOwnerRuns", { input }),
+      setRunAside: (input) => this.context.write("thread.setRunAside", { input }),
+      listSetAside: (input) => this.context.read("thread.listSetAside", { input }),
+      makeWay: (input) => this.context.write("thread.makeWay", { input }),
       commitAssistantMessage: (input) =>
         this.context.write("thread.commitAssistantMessage", { input }),
       fork: (input) => this.context.write("thread.fork", { input }),

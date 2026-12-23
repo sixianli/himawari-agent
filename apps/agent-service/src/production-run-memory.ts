@@ -24,7 +24,7 @@ import { sameClassification } from "@himawari-agent/application/runtime-port";
 import {
   type EmbeddingBoundary,
   type EmbeddingRequest,
-  embeddingUsageFor,
+  localEmbeddingUsage,
 } from "@himawari-agent/memory-engine";
 import { isExternalContentSourceRef } from "./context-external-content.js";
 
@@ -334,12 +334,12 @@ export function createProductionRunMemory(options: {
       const timeout = AbortSignal.timeout(timeoutMs);
       const signal = context?.signal ? AbortSignal.any([context.signal, timeout]) : timeout;
       let response: Awaited<ReturnType<typeof send>>;
-      let usage: ReturnType<ReturnType<typeof embeddingUsageFor>>;
+      let usage: ReturnType<typeof localEmbeddingUsage>;
       try {
         response = await send({ timeoutMs, signal });
         signal.throwIfAborted();
         if (remaining() <= 0) throw new Error("EMBEDDING_DEADLINE_EXCEEDED");
-        usage = embeddingUsageFor(descriptor.provider)(
+        usage = localEmbeddingUsage(
           response,
           descriptor.model,
           options.configuration.memory.dimensions,

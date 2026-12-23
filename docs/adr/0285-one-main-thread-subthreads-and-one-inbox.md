@@ -57,7 +57,8 @@ Andy 2026-11-24（JST）在设计线程里定了方向，原话包括：“我�
 | 把 Himawari 电脑里的文件交给网站 | 每次先问，只能同意这一次。这一步带着文件，程序直接认定会发给别人，不经过判断模型 |
 | 浏览器里的一步只是看内容、搜索、翻页、填不涉及个人资料的字 | 公开浏览器直接做；登录着的浏览器照原来的规则，不因为本条多问（[ADR 0383](0383-the-browser-asks-only-before-steps-with-consequences-and-shows-one-full-card.md)） |
 | Himawari 用自己的名义、自己的邮箱地址注册一个不花钱的账号 | 一张卡点一次：写清哪个网站、用哪个地址、交出什么、条款链接、不花钱；点头后手机刷一次脸生成密码，Himawari 填完、收验证码、注册完（[ADR 0382 决定 10](0382-himawari-has-its-own-mailbox.md)）。要付款、绑卡、手机收码、证件或过人机验证的，照下一行交给 Andy |
-| 最后付款、用 Andy 的名义单独注册账号或接受服务条款 | 交给 Andy：Himawari 停在那一步，请他在 iPhone 上接手自己点。订位、预约顺带注册会员或接受条款的，写在提交前的卡上，Andy 点了就由 Himawari 完成（[ADR 0383](0383-the-browser-asks-only-before-steps-with-consequences-and-shows-one-full-card.md)） |
+| 最后付款 | 每一笔出一张卡，Andy 点一次、刷一次脸后由 Himawari 付；付不了的才请 Andy 接手，见 [ADR 0398](0398-himawari-pays-after-you-approve-each-purchase.md) |
+| 用 Andy 的名义单独注册账号或接受服务条款 | 交给 Andy：Himawari 停在那一步，请他在 iPhone 上接手自己点。订位、预约顺带注册会员或接受条款的，写在提交前的卡上，Andy 点了就由 Himawari 完成（[ADR 0383](0383-the-browser-asks-only-before-steps-with-consequences-and-shows-one-full-card.md)） |
 
 浏览器的一步会不会留下这类后果，由判断模型看这一步点的元素、填的字和当前网页来判断（题目是 `authorization.outside-effect-question`），把握不到门槛、超时、出错都按“会”算，照样问。登记表在启动时检查：撤不回的动作不进“做过的事”就起不来，所以新加的工具漏不掉这几秒。
 

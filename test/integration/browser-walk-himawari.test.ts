@@ -85,6 +85,7 @@ async function answerAsMagpie(request: IncomingMessage, response: ServerResponse
     stream?: boolean;
     messages: { role: string; content: unknown }[];
     tools?: { function: { name: string } }[];
+    response_format?: object;
   };
   asked.push({ model: body.model, key: request.headers.authorization, body });
   if (refusal) {
@@ -94,12 +95,6 @@ async function answerAsMagpie(request: IncomingMessage, response: ServerResponse
   }
   if (!body.stream) {
     response.setHeader("content-type", "application/json");
-    const questions = String(body.messages.at(-1)?.content);
-    if (questions.includes('"outbound_content"')) {
-      const content = JSON.stringify({ outbound_content: { choice: "clean", confidence: 0.97 } });
-      response.end(JSON.stringify({ choices: [{ message: { content } }] }));
-      return;
-    }
     response.end(
       JSON.stringify({
         choices: [{ message: { content: `\`\`\`${JSON.stringify(verdict)}\`\`\`` } }],
@@ -107,6 +102,12 @@ async function answerAsMagpie(request: IncomingMessage, response: ServerResponse
     );
     return;
   }
+  if (body.response_format)
+    return stream(
+      response,
+      { content: JSON.stringify({ choice: "clean", confidence: 97 }) },
+      "stop",
+    );
   const opened = body.messages.some(({ role }) => role === "tool");
   if (!opened && body.tools?.some((tool) => tool.function.name === "browser"))
     return stream(
@@ -141,8 +142,7 @@ async function liveConfiguration() {
       "utf8",
     ),
   );
-  const [primary, embedding] = source.modelDescriptors;
-  const { providerRouting: _, ...descriptor } = primary;
+  const [descriptor, embedding] = source.modelDescriptors;
   return {
     ...source,
     http: {
@@ -168,7 +168,6 @@ async function liveConfiguration() {
     secretReferences: [
       ...source.secretReferences,
       { ref: "magpie-key", version: "v1", purpose: "model-provider", scope: "agent" },
-      { ref: "metered-key", version: "v1", purpose: "model-provider", scope: "agent" },
       { ref: "payload-key", version: "v1", purpose: "payload-encryption", scope: "agent" },
       { ref: "identity-csrf", version: "v1", purpose: "thread-search", scope: "agent" },
       { ref: "apple-push", version: "v1", purpose: "apple-push", scope: "agent" },
@@ -179,12 +178,13 @@ async function liveConfiguration() {
       memoryLimit: 5,
       userComputers: { socketPath: "/run/himawari-computers/computers.sock" },
       browser: LIMITS,
-      ownerIntentCheck: {
-        enabled: true,
-        minConfidence: 900,
-        timeoutMs: 5_000,
-        model: "metered/judge",
-        secretRef: "metered-key",
+      judgments: {
+        outboundContent: {
+          modelRef: `magpie:${PLAN_MODEL}`,
+          reasonFirst: false,
+          minConfidence: 800,
+          timeoutMs: 5_000,
+        },
       },
     },
   };
@@ -297,6 +297,7 @@ describe("[ADR-0392] saying what he said to a second Himawari and looking at the
       });
       expect(new Set(asked.map(({ model }) => model))).toEqual(new Set([PLAN_MODEL]));
       expect(new Set(asked.map(({ key }) => key))).toEqual(new Set([`Bearer ${REAL_KEY}`]));
+      expect(asked.some(({ body }) => "response_format" in body)).toBe(true);
       const judged = JSON.stringify(asked.at(-1)?.body);
       expect(judged).toContain("水果网站打开了");
       expect(judged).toContain(details.asked[0].picture);

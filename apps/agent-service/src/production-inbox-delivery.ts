@@ -31,6 +31,7 @@ import {
 import { putPayloadOnce } from "./payload-once.js";
 import { isApprovalAnswerEvent } from "./production-approval-answers.js";
 import { DEVICE_LATE_READ_EVENT_KIND } from "./production-device-late-reads.js";
+import type { MakeWayAfter } from "./production-inbox-composition.js";
 import type {
   InboxDelivery,
   InboxDeliveryEvent,
@@ -39,7 +40,11 @@ import type {
 import type { ProductionMainThread } from "./production-main-thread.js";
 import { OWN_MAIL_OWNER_EVENT_KIND } from "./production-own-mailbox.js";
 import { isOwnerMessageEvent, type ProductionOwnerMessages } from "./production-owner-messages.js";
-import { isReminderEvent, type ProductionReminderInbox } from "./production-reminder-inbox.js";
+import {
+  isReminderEvent,
+  type ProductionReminderInbox,
+  REMINDER_EVENT_KIND,
+} from "./production-reminder-inbox.js";
 import { REVIEW_EVENT_KIND } from "./production-reviews.js";
 import {
   type ProductionSubthreads,
@@ -165,7 +170,10 @@ export interface InboxDeliveryOptions {
   readonly ownerId: string;
   readonly agentId: string;
   readonly mainThread: Pick<ProductionMainThread, "ensure">;
-  readonly threads: Pick<ThreadRepositoryPort, "read" | "listRuns" | "readRunThought">;
+  readonly threads: Pick<
+    ThreadRepositoryPort,
+    "read" | "listRuns" | "readRunThought" | "makeWay" | "listSetAside"
+  >;
   readonly commands: Pick<ThreadCommandService, "admitOwnerMessage">;
   readonly runs: Pick<RunLifecyclePort, "readRun">;
   readonly ledger: Pick<DecisionLedgerPort, "recordSpoken">;
@@ -195,6 +203,9 @@ export interface InboxDeliveryOptions {
   readonly reminders?: Pick<ProductionReminderInbox, "ensureTold">;
   readonly reminderGraceMs?: number;
   readonly approvalWaitMs?: number;
+  readonly makeWayAfter?: MakeWayAfter;
+  readonly eventsHeldBack?: () => boolean;
+  readonly madeWay?: () => void;
   readonly ownerMessages?: Pick<ProductionOwnerMessages, "deliver">;
   readonly wakeRuns: () => void;
   readonly pollMs?: number;
@@ -215,6 +226,9 @@ function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
     signal.addEventListener("abort", stop, { once: true });
   });
 }
+
+const inTheWay = (run: { readonly status: string; readonly setAside: boolean }): boolean =>
+  !TERMINAL.has(run.status) && !run.setAside;
 
 const projectLineMessage = (events: readonly InboxDeliveryEvent[]): string =>
   events.map(({ summary }) => summary).join("\n\n");
@@ -280,7 +294,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
     const earlier = await this.#earlierRun(events);
     if (earlier === undefined) {
       const busy = await this.#options.threads.listRuns(ownerId, agentId, main);
-      if (busy.some((run) => !TERMINAL.has(run.status))) return { status: "yield" };
+      if (busy.some(inTheWay)) return { status: "yield" };
     }
     const { key, runId, contentRef } = names(events, earlier);
     const run: InboxRun = {
@@ -510,7 +524,29 @@ export class ProductionInboxDelivery implements InboxDelivery {
     };
   }
 
-  async sweep(): Promise<void> {
+  async sweep(): Promise<number | null> {
+    const nextInMs = await this.#makeWay();
+    await this.#sweepSubthreads();
+    return nextInMs;
+  }
+
+  async #makeWay(): Promise<number | null> {
+    const after = this.#options.makeWayAfter;
+    if (!after) return null;
+    const { setAside, nextInMs } = await this.#options.threads.makeWay({
+      ownerId: this.#options.ownerId as OwnerId,
+      agentId: this.#options.agentId as AgentId,
+      mainThreadId: await this.#options.mainThread.ensure(),
+      now: this.#options.clock.now(),
+      ...after,
+      reminderKinds: [REMINDER_EVENT_KIND],
+      eventsHeldBack: this.#options.eventsHeldBack?.() ?? false,
+    });
+    if (setAside.length > 0) this.#options.madeWay?.();
+    return nextInMs;
+  }
+
+  async #sweepSubthreads(): Promise<void> {
     const subthreads = this.#options.subthreads;
     if (!subthreads) return;
     for (const subthread of await subthreads.listAwaitingApproval()) {
@@ -674,6 +710,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
         yieldToOwner &&
         this.#options.cancelRun &&
         (await this.#ownerWaiting(threadId)) &&
+        !(await this.#madeWay(runId)) &&
         (await cancel())
       )
         return "yielded";
@@ -701,13 +738,22 @@ export class ProductionInboxDelivery implements InboxDelivery {
     };
   }
 
+  async #madeWay(runId: RunId): Promise<boolean> {
+    const aside = await this.#options.threads.listSetAside({
+      ownerId: this.#options.ownerId as OwnerId,
+      agentId: this.#options.agentId as AgentId,
+      runIds: [runId],
+    });
+    return aside.length > 0;
+  }
+
   async #ownerWaiting(main: ThreadId): Promise<boolean> {
     const runs = await this.#options.threads.listRuns(
       this.#options.ownerId as OwnerId,
       this.#options.agentId as AgentId,
       main,
     );
-    return runs.some((run) => !TERMINAL.has(run.status));
+    return runs.some(inTheWay);
   }
 
   async #recordSilence(run: InboxRun): Promise<boolean> {

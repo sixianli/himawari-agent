@@ -33,6 +33,7 @@ import type {
   RunExecutionLeaseId,
 } from "../../packages/application/src/ports/run-dispatch.js";
 import { SqliteRunDispatchOperations } from "../../packages/persistence-sqlite/src/sqlite-run-dispatch-operations.js";
+import { setRunAside } from "../../packages/persistence-sqlite/src/sqlite-run-set-aside.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-run-dispatch");
@@ -978,7 +979,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
       }
     });
 
-    it("uses turn order for same-Thread execution without treating approval as a blocker", async () => {
+    it("[ADR-0395] keeps turn order in a Thread until the earlier Run is set aside, whatever its status", async () => {
       const resource = await fixture();
       const database = openQualifiedDatabase(resource.databasePath);
       try {
@@ -1017,6 +1018,16 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           status: "accepted",
         });
         const runDispatch = dispatch(approvalDatabase, scope("consumer-approval"));
+        await expect(runDispatch.listClaimable({ now: NOW, limit: 10 })).resolves.toEqual([]);
+        expect(
+          setRunAside(approvalDatabase, {
+            ownerId: OWNER_ID,
+            agentId: AGENT_ID,
+            runId: approvalResource.runId,
+            reason: "waited_for_owner",
+            now: NOW,
+          }),
+        ).toBe(true);
         await expect(runDispatch.listClaimable({ now: NOW, limit: 10 })).resolves.toEqual([
           expect.objectContaining({ runId: "run-dispatch-later" }),
         ]);
@@ -1025,15 +1036,17 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
       }
     });
 
-    it("[ADR-0366] lists project line Runs apart from chat Runs, so neither uses the other's room", async () => {
+    it("[ADR-0366] [ADR-0395] lists the owner's questions and project line Runs apart from background Runs, so neither uses the other's room", async () => {
       const resource = await fixture();
       const database = openQualifiedDatabase(resource.databasePath);
       try {
         const runDispatch = dispatch(database, scope("consumer-project-lines"));
-        const claimable = async (projectLines: boolean) =>
-          (await runDispatch.listClaimable({ now: NOW, limit: 10, projectLines })).map(
+        const claimable = async (ownRoom: boolean) =>
+          (await runDispatch.listClaimable({ now: NOW, limit: 10, needsRoom: !ownRoom })).map(
             ({ runId }) => runId,
           );
+        expect(await claimable(true)).toEqual([resource.runId]);
+        database.prepare("UPDATE triggers SET source_type = 'external_event'").run();
         expect(await claimable(false)).toEqual([resource.runId]);
         expect(await claimable(true)).toEqual([]);
         database

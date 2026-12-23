@@ -1668,9 +1668,6 @@ db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p5', 'runtime_hist
 db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p7', 'runtime_history', 'snapshot:runtime-history-1')");
 db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p6', 'trace', 'runtime:run:main:7:message:runtime-payload:01J9')");
 db.prepare("INSERT INTO trace_events VALUES ('model.message', 'p2', ?)").run(at);
-db.exec("CREATE TABLE web_push_subscriptions (endpoint TEXT, state TEXT, failure_code TEXT, created_at TEXT, updated_at TEXT, last_delivered_at TEXT)");
-db.exec("INSERT INTO web_push_subscriptions VALUES ('https://push.example/secret-endpoint', 'active', NULL, '2026-11-20T00:00:00.000Z', '2026-11-25T00:00:00.000Z', '2026-11-24T00:00:00.000Z')");
-db.exec("INSERT INTO web_push_subscriptions VALUES ('https://push.example/other', 'paused', 'GONE', '2026-11-01T00:00:00.000Z', '2026-11-02T00:00:00.000Z', NULL)");
 db.exec("CREATE TABLE web_push_outbox (kind TEXT, channel TEXT, created_at TEXT)");
 db.prepare("INSERT INTO web_push_outbox VALUES ('run', 'apns', ?)").run(at);
 db.exec("INSERT INTO web_push_outbox VALUES ('reminder', 'web_push', '2026-10-01T00:00:00.000Z')");
@@ -1704,7 +1701,7 @@ db.exec("INSERT INTO memory_projection_jobs VALUES ('j1', 'g1'), ('j2', 'direct'
       "OPS_DB_RUN_LOGS expired_runs=absent trace_rows=1 oldest_trace=",
     );
     expect(child.stdout).toContain(
-      "OPS_DB_TABLE_ROWS memory_generations=3 memory_projection_jobs=2 payloads=7 run_payload_artifacts=7 runs=1 thread_checkpoint_jobs=2 trace_events=1 web_push_attempts=2 web_push_outbox=2 web_push_subscriptions=2",
+      "OPS_DB_TABLE_ROWS memory_generations=3 memory_projection_jobs=2 payloads=7 run_payload_artifacts=7 runs=1 thread_checkpoint_jobs=2 trace_events=1 web_push_attempts=2 web_push_outbox=2",
     );
     expect(child.stdout).toContain(
       "OPS_DB_OLD_DISTILLATION jobs=completed/v1/2026-11-20..2026-12-06/summary_refs:1=2 generations_with_job=2 generations_with_output=1 projection_jobs_under_them=1",
@@ -2592,8 +2589,8 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     }
   });
 
-  it.each(["computers-probe", "project-computers-probe", "browser-errands"])(
-    "does not start %s while a deploy that restarts the computers service holds the lock",
+  it.each(["computers-probe", "project-computers-probe", "browser-errands", "browser-walk"])(
+    "does not start %s while a deploy, which restarts the computers service and walks the browser itself, holds the lock",
     async (action) => {
       const directory = temporary();
       const lock = path.join(directory, "deploy.lock");
@@ -3044,57 +3041,8 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stderr).toBe("");
     expect(child.status).toBe(0);
     expect(child.stdout).toContain("OPS_CONNECTION config github_entry_missing");
-    expect(child.stdout).toContain("OPS_GMAIL_MCP release_unknown");
     expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
       "runuser -u himawari-prod",
-    );
-  });
-
-  it("connection-probe runs the serving release's Gmail MCP probe only when that release has the command", () => {
-    const directory = temporary();
-    const config = path.join(directory, "config.json");
-    writeFileSync(config, JSON.stringify({ runPolicy: {} }));
-    const runuser = path.join(directory, "runuser");
-    writeFileSync(
-      runuser,
-      `#!/bin/bash\necho "runuser $*" >> ${JSON.stringify(path.join(directory, "calls"))}\nshift 3\nexec "$@"\n`,
-    );
-    chmodSync(runuser, 0o755);
-    const release = path.join(directory, "opt", "releases", "2026-12-17-abc1234");
-    const dist = path.join(release, "app", "node_modules", "@himawari-agent", "admin-cli", "dist");
-    mkdirSync(path.join(release, "bin"), { recursive: true });
-    mkdirSync(dist, { recursive: true });
-    writeFileSync(
-      path.join(release, "bin", "himawari"),
-      '#!/bin/bash\necho "{\\"command\\":\\"gmail.mcp-probe\\",\\"args\\":\\"$*\\"}"\n',
-    );
-    chmodSync(path.join(release, "bin", "himawari"), 0o755);
-    const unit = path.join(directory, "himawari-prod.service");
-    writeFileSync(
-      unit,
-      `[Service]\nEnvironment=PATH=/usr/bin:/bin\nExecStart=${release}/bin/himawari serve\n`,
-    );
-    const environment = {
-      HIMAWARI_OPS_RUNUSER: runuser,
-      HIMAWARI_OPS_NODE: process.execPath,
-      HIMAWARI_OPS_CONFIG: config,
-      HIMAWARI_OPS_INSTALL_ROOT: path.join(directory, "opt"),
-      HIMAWARI_OPS_UNIT_PATH: unit,
-    };
-    const lacking = run("connection-probe", directory, environment).child;
-    expect(lacking.status, lacking.stderr).toBe(0);
-    expect(lacking.stdout).toContain("OPS_GMAIL_MCP release_lacks_command 2026-12-17-abc1234");
-    writeFileSync(
-      path.join(dist, "gmail-command.js"),
-      'const header = { command: "gmail.mcp-probe" };\n',
-    );
-    const probed = run("connection-probe", directory, environment).child;
-    expect(probed.status, probed.stderr).toBe(0);
-    expect(probed.stdout).toMatch(
-      /OPS_GMAIL_MCP exit=0 \{"command":"gmail\.mcp-probe","args":"gmail mcp-probe --config [^ ]+config\.json --secret-dir [^ ]+\/state\/secrets"\}/,
-    );
-    expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
-      `runuser -u himawari-prod -- env -i PATH=/usr/bin:/bin ${release}/bin/himawari gmail mcp-probe`,
     );
   });
 
@@ -3102,6 +3050,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     const directory = temporary();
     const key = "magpie-secret-key-for-probe";
     const seen = [];
+    const judged = [];
     const shapes = [];
     const inline = [];
     const server = createHttpServer((request, response) => {
@@ -3133,6 +3082,13 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
           return;
         }
         const parsed = JSON.parse(body);
+        if (parsed.output_config !== undefined) {
+          judged.push(parsed);
+          response.setHeader("content-type", "application/json");
+          const text = parsed.model.endsWith("haiku-5-5") ? '{"choice":"yes"}' : "Yes, it is blue.";
+          response.end(JSON.stringify({ content: [{ type: "text", text }] }));
+          return;
+        }
         if (parsed.tools !== undefined) {
           const beta = request.headers["anthropic-beta"] ?? null;
           inline.push({
@@ -3239,6 +3195,13 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
           },
         ],
         secretReferences: [{ ref: "magpie-key", version: "v1", purpose: "model-provider" }],
+        runPolicy: {
+          judgments: {
+            ownerIntent: { modelRef: "magpie:claude-2/claude-haiku-5-5" },
+            outsideEffect: { modelRef: "magpie:claude-2/claude-haiku-5-5" },
+            outboundContent: { modelRef: "magpie:claude-2/claude-sonnet-5-5" },
+          },
+        },
       }),
     );
     const state = path.join(directory, "state");
@@ -3358,6 +3321,20 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       /OPS_CACHE_PROBE inline_beta_added \{"status":200.*"cache_read_input_tokens":5300.*"called":\["probe_lookup"\]/u,
     );
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE inline_no_beta_added \{"status":400/u);
+    expect(judged.map(({ model }) => model)).toEqual([
+      ...Array(3).fill("claude-2/claude-haiku-5-5"),
+      ...Array(3).fill("claude-2/claude-sonnet-5-5"),
+    ]);
+    expect(
+      result.stdout.match(
+        /judgment \["magpie:claude-2\/claude-haiku-5-5",\{"round":\d,"status":200,"ms":\d+,"shaped":true\}\]/gu,
+      ),
+    ).toHaveLength(3);
+    expect(
+      result.stdout.match(
+        /judgment \["magpie:claude-2\/claude-sonnet-5-5",\{"round":\d,"status":200,"ms":\d+,"shaped":false\}\]/gu,
+      ),
+    ).toHaveLength(3);
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE shape_no_thinking \{"status":200/u);
     expect(result.stdout).toMatch(
       /OPS_CACHE_PROBE shape_reasoning_effort_none \{"status":400.*Extra inputs are not permitted/u,
