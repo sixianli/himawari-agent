@@ -1360,6 +1360,7 @@ export class SqliteDurableAdapters {
       settle: (input) => this.context.write("actionLedger.settle", input),
       withdraw: (input) => this.context.write("actionLedger.withdraw", input),
       get: (input) => this.context.read("actionLedger.get", input),
+      latestUndo: (input) => this.context.read("actionLedger.latestUndo", input),
       list: (input) => this.context.read("actionLedger.list", input),
     });
   }
