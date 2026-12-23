@@ -1,5 +1,5 @@
 import { get as httpGet, type IncomingMessage } from "node:http";
-import type { Socket } from "node:net";
+import { connect as connectSocket, type Socket } from "node:net";
 import {
   AgentGatewayService,
   type AgentGatewayV2Port,
@@ -479,6 +479,49 @@ describe("HTTP Gateway contract and security boundary", () => {
     held.on("error", () => undefined);
     await app.close();
     await cut;
+  });
+
+  it("[I-261223-a0mi] waits only for requests it still has to answer, not for connections that merely stay open", async () => {
+    const { app } = fixture();
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    app.get("/health/half-sent", (_request, reply) => {
+      reply.hijack();
+      reply.raw.writeHead(200, { "content-length": "4", connection: "keep-alive" });
+      reply.raw.write("ha");
+      void held.then(() => reply.raw.end("lf"));
+    });
+    await app.listen({ host: "127.0.0.1", port: 0 });
+    const address = app.server.address();
+    if (address === null || typeof address === "string") throw new Error("no port");
+    const open = async () => {
+      const socket = connectSocket(address.port, "127.0.0.1");
+      await new Promise<void>((resolve, reject) => {
+        socket.once("connect", () => resolve());
+        socket.once("error", reject);
+      });
+      return socket;
+    };
+    const neverUsed = await open();
+    neverUsed.resume();
+    const halfAnswered = await open();
+    let received = "";
+    halfAnswered.setEncoding("utf8");
+    halfAnswered.on("data", (chunk: string) => {
+      received += chunk;
+    });
+    halfAnswered.write("GET /health/half-sent HTTP/1.1\r\nhost: agent.example.test\r\n\r\n");
+    await expect.poll(() => received).toMatch(/ha$/u);
+    const started = performance.now();
+    const closed = app.close();
+    await new Promise<void>((resolve) => neverUsed.once("close", () => resolve()));
+    expect(halfAnswered.destroyed).toBe(false);
+    answer();
+    await closed;
+    expect(performance.now() - started).toBeLessThan(1_500);
+    expect(received).toMatch(/half$/u);
   });
 
   it("[FD-2] reads a delivered file's bytes, media type and name for its owner only", async () => {

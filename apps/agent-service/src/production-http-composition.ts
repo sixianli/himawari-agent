@@ -84,7 +84,7 @@ import {
   FileSetupCodeSource,
   type HostProviderSecretSource,
   type HostSecretMaterialSource,
-  type HttpGatewayHeldConnections,
+  type HttpGatewayClosedConnections,
   type HttpGatewayPayloadAdmissionPort,
   type HttpGatewayPayloadContentType,
   type HttpGatewayServerOptions,
@@ -341,7 +341,7 @@ export interface ProductionHttpCompositionOptions {
   ) => Promise<void>;
   readonly onCommandAccepted?: (path: string) => void;
   readonly onSlowRequest?: (request: HttpGatewaySlowRequest) => void;
-  readonly onClosing?: (held: HttpGatewayHeldConnections) => void;
+  readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
   readonly onDeviceAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
   readonly onSearchIndexDiagnostic?: (event: Record<string, string>) => void;
   readonly deviceActions?: {
@@ -2038,7 +2038,7 @@ export async function createProductionHttpComposition(
         : {}),
     },
     ...(options.onSlowRequest ? { onSlowRequest: options.onSlowRequest } : {}),
-    ...(options.onClosing ? { onClosing: options.onClosing } : {}),
+    ...(options.onClosed ? { onClosed: options.onClosed } : {}),
   });
   if (options.appConnections) registerAppConnectionRoutes(app, options.appConnections);
   if (options.proactive) registerProactiveRoutes(app, options.proactive);
