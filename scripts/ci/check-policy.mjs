@@ -23,6 +23,7 @@ import {
 import { inCoverageScope } from "./coverage-model.mjs";
 import { validateDraftRounds } from "./draft-rounds.mjs";
 import { validateJobPackages } from "./job-packages.mjs";
+import { NIGHTLY_RUN_TITLE } from "./main-green.mjs";
 import { validateQualityWorkflow } from "./quality-policy.mjs";
 import { testWorkerCount } from "./test-concurrency.mjs";
 
@@ -529,6 +530,8 @@ const skipsPullRequests = (job) => String(job?.if).includes("github.event_name !
 const onlyForPullRequests = (job) =>
   String(job?.if).includes("github.event_name == 'pull_request' && ");
 
+const TWO_MACS_AT_NIGHT = githubExpression("inputs.nightly && 2 || 1");
+
 export function validateAppleMacSlots(text) {
   const jobs = parseDocument(text, { uniqueKeys: true }).toJS()?.jobs ?? {};
   const everyMac = Object.entries(jobs).filter(([, job]) => job["runs-on"] === macRunnerLabel);
@@ -556,8 +559,9 @@ export function validateAppleMacSlots(text) {
       `APPLE_MAC_SLOTS ${id} starts ${followers.length} Mac jobs at once`,
     );
     assert(
-      job.strategy?.matrix === undefined || job.strategy["max-parallel"] === 1,
-      `APPLE_MAC_SLOTS ${id} runs its matrix in parallel; set max-parallel: 1`,
+      job.strategy?.matrix === undefined ||
+        [1, TWO_MACS_AT_NIGHT].includes(job.strategy["max-parallel"]),
+      `APPLE_MAC_SLOTS ${id} runs its matrix in parallel in the daytime; set max-parallel: 1 or ${TWO_MACS_AT_NIGHT}`,
     );
     assert(
       needs.length === 0 || String(job.if).includes("!cancelled()"),
@@ -661,6 +665,17 @@ export function validateManualMacRunsSupersede(workflows) {
   }
 }
 
+function validateStartsOnTime(workflow, accepted) {
+  assert(
+    (accepted ?? []).includes("nightly"),
+    "NIGHTLY_ON_TIME the production timer must be able to start this workflow at night: GitHub's cron runs 3 to 6 hours late and then holds a Mac all morning (I-261205-eiit)",
+  );
+  assert(
+    String(workflow["run-name"]).includes(`'${NIGHTLY_RUN_TITLE}'`),
+    `NIGHTLY_ON_TIME run-name must be "${NIGHTLY_RUN_TITLE}" for the timer's runs, so the scripts can tell them from runs started by hand`,
+  );
+}
+
 export function validateMacReleaseNightly(text) {
   const workflow = parseDocument(text, { uniqueKeys: true }).toJS() ?? {};
   assert(
@@ -669,13 +684,14 @@ export function validateMacReleaseNightly(text) {
   );
   assert(
     (workflow.on?.schedule ?? []).some((entry) => entry.cron === "0 18 * * *"),
-    'MAC_RELEASE_NIGHTLY the Mac release builds nightly at 03:00 JST (cron "0 18 * * *")',
+    'MAC_RELEASE_NIGHTLY the Mac release builds nightly; GitHub\'s own cron "0 18 * * *" stays as the fallback',
   );
+  validateStartsOnTime(workflow, workflow.on?.workflow_dispatch?.inputs?.mode?.options);
   const publish = String(workflow.jobs?.publish?.if);
   assert(
     publish.includes(
-      "github.event.schedule == '0 18 * * *' && needs.changes.outputs.client == 'true'",
-    ) && publish.includes("github.event_name == 'workflow_dispatch'"),
+      "(inputs.mode == 'nightly' || github.event.schedule == '0 18 * * *') && needs.changes.outputs.client == 'true'",
+    ) && publish.includes("inputs.mode == 'build'"),
     "MAC_RELEASE_NIGHTLY publish runs on the nightly tick only when the client changed, or by hand",
   );
   assert(
@@ -689,8 +705,9 @@ export function validateAppleAuditSchedule(text) {
   const crons = (workflow.on?.schedule ?? []).map((entry) => entry.cron);
   assert(
     crons.includes("0 18 * * *"),
-    'APPLE_AUDIT_SCHEDULE the accessibility audit runs nightly at 03:00 JST (cron "0 18 * * *")',
+    'APPLE_AUDIT_SCHEDULE the accessibility audit runs nightly; GitHub\'s own cron "0 18 * * *" stays as the fallback',
   );
+  validateStartsOnTime(workflow, Object.keys(workflow.on?.workflow_dispatch?.inputs ?? {}));
   for (const id of ["iphone-accessibility-build", "iphone-accessibility", "scroll"]) {
     const condition = String(workflow.jobs?.[id]?.if);
     assert(
@@ -700,14 +717,16 @@ export function validateAppleAuditSchedule(text) {
   }
   assert(
     (workflow.jobs?.changes?.steps ?? []).some((step) =>
-      /^\s*schedule\) node scripts\/ci\/apple-scope\.mjs --since-audit "\$GITHUB_SHA"/mu.test(
+      /^\s*schedule \| nightly\) node scripts\/ci\/apple-scope\.mjs --since-audit "\$GITHUB_SHA"/mu.test(
         String(step.run),
       ),
     ),
     "APPLE_AUDIT_SCHEDULE the nightly run must skip when nothing changed since the last audit (--since-audit)",
   );
   assert(
-    String(workflow.jobs?.claim?.if).includes("github.event_name == 'schedule'"),
+    String(workflow.jobs?.claim?.if).includes(
+      "(github.event_name == 'schedule' || inputs.nightly)",
+    ),
     "APPLE_AUDIT_SCHEDULE a failed nightly audit must be claimed",
   );
 }

@@ -12,6 +12,7 @@ import {
   WATCHED_WORKFLOWS,
 } from "../../scripts/ci/capacity-retry.mjs";
 import { macRunnerLabel, repositoryRoot } from "../../scripts/ci/contracts.mjs";
+import { NIGHTLY_RUN_TITLE } from "../../scripts/ci/main-green.mjs";
 
 const SHA = "a".repeat(40);
 const NOT_ACQUIRED =
@@ -216,6 +217,33 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
         api,
       }),
     ).toEqual({ action: "none", why: "attempts-exhausted" });
+  });
+
+  it("准点触发的那晚没分到 Mac：后来手动跑的一次不算更新的一轮，照样补；下一晚的才算", async () => {
+    const nightly = run({
+      event: "workflow_dispatch",
+      display_title: NIGHTLY_RUN_TITLE,
+      head_branch: "main",
+      pull_requests: [],
+    });
+    const later = (display_title) => ({
+      id: 8,
+      run_number: 11,
+      event: "workflow_dispatch",
+      display_title,
+    });
+    const answer = (sibling) =>
+      decide({
+        repo: "o/r",
+        workflow: "apple.yml",
+        run: nightly,
+        api: fake({ siblings: [sibling] }).api,
+      });
+    expect(await answer(later("Apple"))).toMatchObject({ action: "rerun" });
+    expect(await answer(later(NIGHTLY_RUN_TITLE))).toEqual({
+      action: "none",
+      why: "superseded-by=8",
+    });
   });
 
   describe("每晚出的 Mac 安装包（12-23 运行 51190140476 没分到 Mac，那晚没有包，也没人重跑）", () => {

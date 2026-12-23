@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { isCapacityCancel } from "../check-incident-runs.mjs";
-import { jobMatches } from "./main-green.mjs";
+import { isNightly, jobMatches } from "./main-green.mjs";
 
 export const SUITE_WORKFLOW = "main-iphone.yml";
 export const MAC_RELEASE_WORKFLOW = "mac-release.yml";
@@ -93,7 +93,11 @@ async function supersededBy({ repo, workflow, run, api }) {
     "GET",
     `repos/${repo}/actions/workflows/${workflow}/runs?${sameEvent}branch=${encodeURIComponent(run.head_branch)}&per_page=30`,
   );
-  for (const other of siblings.filter(({ run_number }) => run_number > run.run_number)) {
+  const later = siblings.filter(
+    (other) =>
+      other.run_number > run.run_number && (turnJob || isNightly(other) === isNightly(run)),
+  );
+  for (const other of later) {
     if (!turnJob) return other;
     if (tookTheTurn(await jobsOf({ repo, runId: other.id, api }), turnJob)) return other;
   }
