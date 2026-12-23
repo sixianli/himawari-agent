@@ -257,7 +257,10 @@ interface FauxStreams {
 const AT_ONCE = 0;
 export const E2E_MODEL_REF = "ios-e2e-local";
 
-export async function fauxModel(answerTokensPerSecond: number): Promise<{
+export async function fauxModel(
+  answerTokensPerSecond: number,
+  onRequest: (context: unknown) => void = () => undefined,
+): Promise<{
   models: PiModelBindingPort;
   descriptor: never;
 }> {
@@ -273,6 +276,7 @@ export async function fauxModel(answerTokensPerSecond: number): Promise<{
   };
   const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
   const respond = async (context: unknown) => {
+    onRequest(context);
     const call = nextToolCall(context);
     if (!call) return ai.fauxAssistantMessage(finalAnswer(context));
     await call.after?.();
@@ -826,8 +830,25 @@ async function seedMainThread(
     const insert = database.prepare(
       `INSERT INTO thread_messages (
         id, owner_id, agent_id, thread_id, revision, sequence, role,
-        content_ref, classification, committed_at, message_status
-      ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 'committed')`,
+        content_ref, classification, committed_at, turn_id, run_id, message_status
+      ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, 'committed')`,
+    );
+    const insertTrigger = database.prepare(
+      `INSERT INTO triggers (
+        id, owner_id, agent_id, thread_id, idempotency_key, source_type, source_id,
+        payload_ref, source_proof_ref, occurred_at
+      ) VALUES (?, ?, ?, ?, ?, 'user_message', ?, ?, 'ios-e2e-seed', ?)`,
+    );
+    const insertRun = database.prepare(
+      `INSERT INTO runs (
+        id, owner_id, agent_id, thread_id, session_id, trigger_id, revision, status,
+        created_at, updated_at
+      ) VALUES (?, ?, ?, ?, 'ios-e2e-seed', ?, 1, 'completed', ?, ?)`,
+    );
+    const insertTurn = database.prepare(
+      `INSERT INTO turns (
+        id, owner_id, agent_id, thread_id, session_id, run_id, turn_index, committed_at
+      ) VALUES (?, ?, ?, ?, 'ios-e2e-seed', ?, ?, ?)`,
     );
     const payloads = h.repository.payloadStore(ownerId, agentId);
     const rows: {
@@ -863,9 +884,30 @@ async function seedMainThread(
       rows.push({ sequence, role, classification, ref: payload.ref });
     }
     database.transaction(() => {
+      let round = "";
       for (const { sequence, role, ref, classification } of rows) {
+        const messageId = `seed-${main}-${sequence}`;
+        const committedAt = new Date(
+          Date.now() - (last.last + count - sequence) * 1000,
+        ).toISOString();
+        if (role === "owner" || !round) {
+          round = messageId;
+          const [trigger, run, turn] = ["trigger", "run", "turn"].map((kind) => `${kind}:${round}`);
+          insertTrigger.run(
+            trigger,
+            ownerId,
+            agentId,
+            main,
+            messageId,
+            messageId,
+            ref,
+            committedAt,
+          );
+          insertRun.run(run, ownerId, agentId, main, trigger, committedAt, committedAt);
+          insertTurn.run(turn, ownerId, agentId, main, run, sequence, committedAt);
+        }
         insert.run(
-          `seed-${main}-${sequence}`,
+          messageId,
           ownerId,
           agentId,
           main,
@@ -873,7 +915,9 @@ async function seedMainThread(
           role,
           ref,
           classification,
-          new Date(Date.now() - (last.last + count - sequence) * 1000).toISOString(),
+          committedAt,
+          `turn:${round}`,
+          `run:${round}`,
         );
       }
       database
@@ -1053,7 +1097,14 @@ export async function startE2eBackend(
       createdAt: clock.now(),
     }),
   );
-  const model = await fauxModel(options.answerTokensPerSecond ?? ANSWER_TOKENS_PER_SECOND);
+  let lastRequest: readonly string[] = [];
+  const model = await fauxModel(
+    options.answerTokensPerSecond ?? ANSWER_TOKENS_PER_SECOND,
+    (context) => {
+      const { messages = [] } = context as { messages?: readonly { content?: unknown }[] };
+      lastRequest = messages.map((message) => contentText(message.content));
+    },
+  );
   const adapters = createReferenceAdapterSet({ clock });
   const stateDirectory = path.join(root, "pi");
   await mkdir(stateDirectory, { recursive: true });
@@ -1116,6 +1167,8 @@ export async function startE2eBackend(
       failures.push(failure);
       process.stderr.write(`IOS_E2E_RUN_FAILURE ${JSON.stringify(failure)}\n`);
     },
+    onModelStreamFailed: ({ runId }, { code, message }) =>
+      note(`MODEL_FAILED run=${runId} code=${code} message=${message}`),
   });
   stoppable = runs;
   waitingCards = {
@@ -1206,6 +1259,7 @@ export async function startE2eBackend(
           messages: await seedMainThread(h, h.stateRoot, count, answers),
         });
       }
+      if (route === "GET /last-request") return reply(200, { texts: lastRequest });
       if (route === "GET /server") return reply(200, { origin });
       if (route === "GET /arrival") {
         const at = arrivalTime(
