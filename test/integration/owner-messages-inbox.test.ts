@@ -20,6 +20,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
@@ -36,7 +37,6 @@ import {
 import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
 import { ProductionUploadedFiles } from "../../apps/agent-service/src/production-uploaded-files.ts";
 import { ModelOutageBreaker } from "../../apps/agent-service/src/retry-backoff.ts";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const ownerId = createOwnerId("owner-messages-inbox");

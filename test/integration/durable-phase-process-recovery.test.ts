@@ -3,9 +3,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { installTestNodeRuntime, type TestNodeRuntime } from "../fixtures/node-runtime.ts";
-import { migratedDatabaseTemplate } from "../fixtures/sqlite-migrated-template.ts";
+import { migratedDatabaseTemplate } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { installTestNodeRuntime, type TestNodeRuntime } from "../fixtures/node-runtime.ts";
 
 const PHASES = [
   "context_formation",

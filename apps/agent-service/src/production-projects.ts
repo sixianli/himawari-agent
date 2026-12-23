@@ -77,6 +77,7 @@ interface WorkingLine {
   readonly request: RuntimeRequest;
   readonly binding: PiModelBinding;
   readonly calls: Set<ModelCall>;
+  readonly doing: "making" | "checking";
   lastResponse?: ModelResponse;
 }
 
@@ -198,6 +199,10 @@ export class ProductionProjects {
       : store.readLine({ ownerId, agentId, threadId });
   }
 
+  doing(lineThreadId: string): WorkingLine["doing"] | undefined {
+    return this.#working.get(lineThreadId)?.doing;
+  }
+
   async remote(request: RuntimeRequest): Promise<ProjectPi> {
     const line = await this.lineOf(request.threadId);
     if (!line) throw new Error("PROJECT_LINE_MISSING");
@@ -206,7 +211,12 @@ export class ProductionProjects {
     const { onWaiting } = this.#options;
     let waitingFor: string | undefined;
     await this.#computerFree(computerOf(line), request);
-    this.#working.set(computerOf(line), { request, binding, calls: new Set() });
+    this.#working.set(computerOf(line), {
+      request,
+      binding,
+      calls: new Set(),
+      doing: check ? "checking" : "making",
+    });
     return new ProjectPi(
       {
         computers: this.#options.computers,

@@ -139,6 +139,12 @@ export const RUN_ARTIFACT_KINDS = {
     retention: "run_log",
     reader: "同一轮的应用代码批次计划和放行（apps/agent-service/src/production-app-tools.ts）",
   },
+  "outbound-content-check": {
+    purpose: "trace",
+    prefix: "outbound-content-check:",
+    retention: "run_log",
+    reader: "同一轮再送出同样的内容时（apps/agent-service/src/production-runtime-tools.ts）",
+  },
   "owner-scope-intent": {
     purpose: "trace",
     prefix: "owner-scope-intent:",

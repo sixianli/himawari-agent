@@ -1281,10 +1281,14 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
       "navigationTimeoutMs",
       "actionTimeoutMs",
       "settleMs",
+      "slowAfterMs",
+      "reopenAfterMs",
+      "giveUpAfterMs",
       "handOver",
     ],
     field,
   );
+  const reopenAfterMs = integer(input["reopenAfterMs"], `${field}.reopenAfterMs`, 500, 600_000);
   return Object.freeze({
     maxOutputBytes: integer(input["maxOutputBytes"], `${field}.maxOutputBytes`, 1024, 67_108_864),
     maxTextChars: integer(input["maxTextChars"], `${field}.maxTextChars`, 100, 1_000_000),
@@ -1298,6 +1302,14 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
     ),
     actionTimeoutMs: integer(input["actionTimeoutMs"], `${field}.actionTimeoutMs`, 500, 600_000),
     settleMs: integer(input["settleMs"], `${field}.settleMs`, 50, 60_000),
+    slowAfterMs: integer(input["slowAfterMs"], `${field}.slowAfterMs`, 500, 600_000),
+    reopenAfterMs,
+    giveUpAfterMs: integer(
+      input["giveUpAfterMs"],
+      `${field}.giveUpAfterMs`,
+      reopenAfterMs + 1,
+      600_000,
+    ),
     handOver: parseBrowserHandOver(input["handOver"], `${field}.handOver`),
   });
 }
@@ -1552,13 +1564,20 @@ function parseToolRefusals(value: unknown): ToolRefusalConfiguration {
 function parseOwnerIntentCheck(value: unknown): OwnerIntentCheckConfiguration {
   const field = "configuration.runPolicy.ownerIntentCheck";
   const input = record(value, field);
-  rejectUnknown(input, ["enabled", "minConfidence", "timeoutMs", "model", "secretRef"], field);
+  rejectUnknown(
+    input,
+    ["enabled", "minConfidence", "timeoutMs", "model", "secretRef", "baseUrl"],
+    field,
+  );
   return Object.freeze({
     enabled: boolean(input["enabled"], `${field}.enabled`),
     minConfidence: integer(input["minConfidence"], `${field}.minConfidence`, 500, 1000),
     timeoutMs: integer(input["timeoutMs"], `${field}.timeoutMs`, 500, 30000),
     model: safeReference(input["model"], `${field}.model`),
     secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
+    ...(input["baseUrl"] === undefined
+      ? {}
+      : { baseUrl: loopbackHttpUrl(input["baseUrl"], `${field}.baseUrl`) }),
   });
 }
 

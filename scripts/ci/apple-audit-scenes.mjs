@@ -157,6 +157,23 @@ function armsOf(rawText) {
   return arms;
 }
 
+const ROUTE_ARM =
+  /^[ \t]*case[ \t]+\.([a-z]\w*)(?:\([^)\n]*\))?[ \t]*:((?:(?!^[ \t]*(?:case|default)\b)[^}])*)/gmu;
+
+function pagesByRoute(files, read) {
+  const pages = new Map();
+  for (const file of files)
+    for (const [, route, body] of stripNoise(read(file)).matchAll(ROUTE_ARM))
+      pages.set(route, `${pages.get(route) ?? ""}\n${body}`);
+  return pages;
+}
+
+function lastRoute(text) {
+  let path = text.match(/\[(\s*\.[a-z][^\]]*)\]/u)?.[1] ?? "";
+  while (/\([^()]*\)/u.test(path)) path = path.replace(/\([^()]*\)/gu, "");
+  return path.match(/\.([a-z]\w*)[^.]*$/u)?.[1];
+}
+
 export function buildSceneGraph(files, read) {
   const swift = files.filter(
     (file) =>
@@ -189,13 +206,23 @@ export function buildSceneGraph(files, read) {
     }
     return found;
   };
-  return { swift, lookup };
+  const views = (text) =>
+    [...lookup(text)].filter(
+      (block) => PRIMARY.has(block.kind) && /:[^{]*\bView\b/u.test(block.head),
+    );
+  return { swift, lookup, views };
 }
 
 export function sceneReach(files, read, names = auditSceneNames(read(DEMO_SCENES))) {
   const graph = buildSceneGraph(files, read);
-  const demoFiles = graph.swift.filter((file) => /Demo/u.test(path.posix.basename(file)));
+  const isDemo = (file) => /Demo/u.test(path.posix.basename(file));
+  const demoFiles = graph.swift.filter(isDemo);
+  const pages = pagesByRoute(
+    graph.swift.filter((file) => !isDemo(file) && /navigationDestination\(for:/u.test(read(file))),
+    read,
+  );
   const armsByScene = new Map();
+  const opened = new Map();
   for (const file of demoFiles) {
     const text = read(file);
     const helpers = functionBodies(text);
@@ -213,8 +240,10 @@ export function sceneReach(files, read, names = auditSceneNames(read(DEMO_SCENES
           }
         }
       }
-      for (const name of arm.names)
+      for (const name of arm.names) {
         armsByScene.set(name, `${armsByScene.get(name) ?? ""}\n${body}`);
+        opened.set(name, opened.get(name) ?? lastRoute(arm.body));
+      }
     }
   }
   const caseNames = caseNameOf(read(DEMO_SCENES));
@@ -226,16 +255,15 @@ export function sceneReach(files, read, names = auditSceneNames(read(DEMO_SCENES
       result.set(scene, null);
       continue;
     }
-    const seen = new Set();
-    const queue = [...graph.lookup(body)];
-    while (queue.length > 0) {
-      const block = queue.pop();
-      if (seen.has(block)) continue;
-      seen.add(block);
+    const page = pages.get(opened.get(caseName)) ?? "";
+    const steps = new Map(graph.views(page).map((block) => [block, 0]));
+    for (const block of graph.lookup(body)) if (!steps.has(block)) steps.set(block, 1);
+    for (const [block, step] of steps)
       for (const next of graph.lookup(block.head + block.body))
-        if (!seen.has(next)) queue.push(next);
-    }
-    result.set(scene, new Set([...seen].map((block) => block.file)));
+        if (!steps.has(next)) steps.set(next, step + 1);
+    const nearest = new Map();
+    for (const [{ file }, step] of steps) if (!nearest.has(file)) nearest.set(file, step);
+    result.set(scene, nearest);
   }
   return result;
 }
