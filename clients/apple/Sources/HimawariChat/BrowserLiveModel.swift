@@ -334,14 +334,23 @@ public final class BrowserLiveModel {
     }
 
     public func tap(x: Double, y: Double) async {
-        guard mode == .takeover else { return }
+        guard mode == .takeover, let channel else { return }
         forgetSmallNotice()
-        try? await channel?.send(.tap(x: x, y: y))
+        await reach(.tap(x: x, y: y), on: channel)
     }
 
     public func press(_ phase: BrowserLivePress, x: Double, y: Double) async {
-        guard mode == .takeover else { return }
-        try? await channel?.send(.press(phase, x: x, y: y))
+        guard mode == .takeover, let channel else { return }
+        await reach(.press(phase, x: x, y: y), on: channel)
+    }
+
+    private func reach(_ touch: BrowserLiveCommand, on channel: BrowserLiveChannel) async {
+        do {
+            try await channel.send(touch)
+            BrowserLiveSends.shared.sent += 1
+        } catch {
+            BrowserLiveSends.shared.lost += 1
+        }
     }
 
     public func scroll(x: Double, y: Double, dx: Double, dy: Double) async {
