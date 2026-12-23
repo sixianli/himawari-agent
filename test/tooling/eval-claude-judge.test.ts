@@ -16,7 +16,7 @@ function answering(text: string): string {
         id: "msg-eval",
         type: "message",
         role: "assistant",
-        model: "claude-haiku-5-5",
+        model: "asked",
         content: [],
         stop_reason: null,
         usage: { input_tokens: 40, output_tokens: 0 },

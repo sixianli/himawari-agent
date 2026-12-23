@@ -12,7 +12,7 @@
     "packages/runtime-pi/src/pi-judge.ts",
     "packages/application/src/services/judgment-answer.ts"
   ],
-  "prompts": ["authorization.outside-effect-question", "judgment.answer-reason-first"],
+  "prompts": ["authorization.outside-effect-question", "judgment.answer"],
   "weekly": true,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/browser-step-live.eval.ts",
