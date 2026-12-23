@@ -1,6 +1,14 @@
 export const OWNER_INTENT_VERDICTS = Object.freeze(["explicit", "not_explicit", "unsure"] as const);
 export type OwnerIntentVerdict = (typeof OWNER_INTENT_VERDICTS)[number];
 
+export const OUTSIDE_EFFECT_VERDICTS = Object.freeze(["none", "some"] as const);
+export type OutsideEffectVerdict = (typeof OUTSIDE_EFFECT_VERDICTS)[number];
+
+export interface OutsideEffectAnswer {
+  readonly verdict: OutsideEffectVerdict;
+  readonly confidence: number;
+}
+
 export interface OwnerIntentCheckRequest {
   readonly ownerWords: readonly string[];
   readonly action: {
@@ -8,6 +16,7 @@ export interface OwnerIntentCheckRequest {
     readonly capabilityRef: string;
     readonly operation: string;
     readonly parameters: unknown;
+    readonly outsideEffectUnknown?: true;
   };
 }
 
@@ -19,4 +28,5 @@ export interface OwnerIntentAnswer {
   readonly verdict: OwnerIntentVerdict;
   readonly confidence: number;
   readonly quote: string | null;
+  readonly outsideEffect?: OutsideEffectAnswer;
 }
