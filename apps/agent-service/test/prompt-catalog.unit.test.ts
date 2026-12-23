@@ -488,6 +488,32 @@ describe("[ICON-1] the icon names the model is told are the names the server acc
     );
   });
 
+  it("[ADR-0391] lists every word said about a shared post in the catalog and trusts its fixed text", () => {
+    expect(catalog.promptCatalogEntries().map(({ id }) => id)).toEqual(
+      expect.arrayContaining([
+        "site-post.notice",
+        "site-post.no-text",
+        "site-post.text-cut",
+        "site-post.refused",
+        "site-post.unreachable",
+        "site-post.keep",
+        "site-post.kept",
+      ]),
+    );
+    const fixed = [
+      catalog.SITE_POST_NOTICE,
+      catalog.SITE_POST_NO_TEXT,
+      catalog.SITE_POST_TEXT_CUT,
+      catalog.SITE_POST_REFUSED,
+      catalog.SITE_POST_UNREACHABLE,
+      catalog.SITE_POST_KEEP,
+      catalog.SITE_POST_KEPT,
+    ];
+    const texts = catalog.trustedPromptTexts(fixed);
+    expect(texts.length).toBeGreaterThanOrEqual(fixed.length);
+    expect(catalog.TRUSTED_PROMPT_TEXTS).toEqual(expect.arrayContaining([...texts]));
+  });
+
   it("[ADR-0341] tells the model that one reminder holds one matter, timed by that matter's own time", () => {
     expect(catalog.TOOL_REMINDER_SET.text).toContain(
       "一条提醒只管一件事：几件不相干的事各设一条，不合进一条，即使时间挨着。",

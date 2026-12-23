@@ -1149,6 +1149,41 @@
     "changedIn": "ADR 0339",
     "reason": "缓存还在时不改发过的历史：单个工具结果超上限只放第 1 段、按段取回；压缩请求重复整段上一次请求并说明最后几条原样保留"
   },
+  "site-post.keep": {
+    "sha256": "5a8c7cdf56f346f4c1096c21bb2c42cbce18d4358c62c48459919a2042f7bf5e",
+    "changedIn": "ADR 0391",
+    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
+  "site-post.kept": {
+    "sha256": "dc7fe3173bf683479a64e5c9308bb4e9e69ab90322bd3c0f974a3d6300176c6e",
+    "changedIn": "ADR 0391",
+    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
+  "site-post.no-text": {
+    "sha256": "e838ff4e14ee2753fb4207e78af7e30236d6cf008bf5c2b2ef35a884a21cdd97",
+    "changedIn": "ADR 0391",
+    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
+  "site-post.notice": {
+    "sha256": "cb4605270da63b24a0ead65a7db2ad7028a44b9ba19ba7287ba175a24d994aa6",
+    "changedIn": "ADR 0391",
+    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
+  "site-post.refused": {
+    "sha256": "7e9e72b7cd416936d7767a8cdba9d21266a9e6d230bef8320497c0ffd86ba628",
+    "changedIn": "ADR 0391",
+    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
+  "site-post.text-cut": {
+    "sha256": "773645f49ecd24c5650a10fce548c8a00e1ba7e6698c887e7da901535d3b503d",
+    "changedIn": "ADR 0391",
+    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
+  "site-post.unreachable": {
+    "sha256": "2b2cb1c55f556dd6ceafe1177b5bb0608a835db5f678ae9dcd8a3e26ad56aa7c",
+    "changedIn": "ADR 0391",
+    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
   "subthreads.approval-waiting": {
     "sha256": "47cdbf612873c211206be470c55a7cbaf857043d8284b98a15d8afde21f569d0",
     "changedIn": "提示词改版 PR②",
