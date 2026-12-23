@@ -1127,7 +1127,7 @@ describe("示例场景截图工作流", () => {
   it("指定了测试就改为跑这些测试，通过了也取回它们拍的截图，不再截示例场景", () => {
     const steps = workflow.jobs.screens.steps;
     const running = (part) => steps.findIndex((step) => step.run?.includes(part));
-    expect(steps[running("ui-review.sh")].if).toContain("inputs.tests == ''");
+    expect(steps[running("scripts/ui-review.sh")].if).toContain("inputs.tests == ''");
     const suite = running("scripts/ci/iphone-suite.mjs");
     const shots = running("scripts/ci/suite-screenshots.mjs");
     expect(steps[suite].env.TESTS).toContain("inputs.tests");
