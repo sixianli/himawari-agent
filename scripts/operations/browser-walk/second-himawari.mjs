@@ -11,10 +11,16 @@ const READY = /^(?=.*"component":"agent-service").*"event":"service\.ready".*\}$
 const STOP_WITHIN_MS = 30_000;
 const KEPT_POLICY = ["version", "memoryLimit", "userComputers", "browser", "freezeThreadPrompts"];
 
-export function walkConfiguration(
-  live,
-  { directory, ownerId, model, relayUrl, socketPath, decideWithinMs },
-) {
+function judgmentsWith(judgments, model, primaryRef) {
+  return Object.fromEntries(
+    Object.entries(judgments).map(([kind, settings]) => [
+      kind,
+      settings.modelRef === `magpie:${model}` ? { ...settings, modelRef: primaryRef } : settings,
+    ]),
+  );
+}
+
+export function walkConfiguration(live, { directory, ownerId, model, relayUrl, socketPath }) {
   const stateRoot = path.join(directory, "state");
   const primary = live.modelDescriptors.find(({ role }) => role === "primary");
   const embedding = live.modelDescriptors.find(({ role }) => role === "embedding");
@@ -26,7 +32,7 @@ export function walkConfiguration(
     ]),
   );
   const { listenSocketPath: _, ...http } = live.http;
-  const { ownerIntentCheck } = live.runPolicy;
+  const { judgments } = live.runPolicy;
   return {
     schemaVersion: live.schemaVersion,
     deploymentId: "browser-walk",
@@ -51,17 +57,7 @@ export function walkConfiguration(
     runPolicy: {
       ...kept,
       userComputers: { ...kept.userComputers, socketPath },
-      ...(ownerIntentCheck
-        ? {
-            ownerIntentCheck: {
-              ...ownerIntentCheck,
-              model,
-              secretRef: primary.secretRef,
-              baseUrl: relayUrl,
-              timeoutMs: decideWithinMs,
-            },
-          }
-        : {}),
+      ...(judgments ? { judgments: judgmentsWith(judgments, model, primary.ref) } : {}),
     },
   };
 }
@@ -77,7 +73,6 @@ export async function startSecondHimawari({
   socketPath,
   modelsDirectory,
   readyWithinMs,
-  decideWithinMs,
 }) {
   const configuration = walkConfiguration(live, {
     directory,
@@ -85,7 +80,6 @@ export async function startSecondHimawari({
     model,
     relayUrl,
     socketPath,
-    decideWithinMs,
   });
   const configPath = path.join(directory, "config.json");
   writeFileSync(configPath, JSON.stringify(configuration), { mode: 0o600 });
