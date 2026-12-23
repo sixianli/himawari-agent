@@ -57,7 +57,7 @@ extension DeviceAPI {
             let data = try await http.send(DeviceRequest(method: "POST", path: "browser/sign-in", body: try JSONEncoder().encode(body)))
             let response = try decode(BrowserSignInResponse.self, data)
             return .filled(pageURL: response.page?.url, fields: response.filled)
-        } catch let DeviceAPIError.server(status, code, _, _) where status == 409 {
+        } catch let DeviceAPIError.server(status, code, _) where status == 409 {
             return .refused(code: code ?? "BROWSER_SIGN_IN_REFUSED")
         }
     }
