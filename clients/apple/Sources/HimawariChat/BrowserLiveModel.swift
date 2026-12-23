@@ -56,6 +56,7 @@ public final class BrowserLiveModel {
     @ObservationIgnored private var wantsTakeOver: Bool
     @ObservationIgnored private var spot: String?
     @ObservationIgnored private var size: BrowserLiveSize?
+    @ObservationIgnored private var lastStep: Task<Void, Never>?
 
     public init(
         opening: BrowserLiveOpening,
@@ -321,6 +322,14 @@ public final class BrowserLiveModel {
         switch notice {
         case .notFilled, .fileTooBig: notice = nil
         default: break
+        }
+    }
+
+    func inOrder(_ step: @escaping @MainActor () async -> Void) {
+        let before = lastStep
+        lastStep = Task {
+            await before?.value
+            await step()
         }
     }
 

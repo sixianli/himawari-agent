@@ -62,6 +62,7 @@ export type {
   RuntimeRequest,
   RuntimeRoundNote,
   RuntimeSteerNote,
+  RuntimeStepEnd,
   RuntimeSuccessfulOutput,
   RuntimeToolDescriptor,
   RuntimeToolExecutionResult,
@@ -71,6 +72,17 @@ export type {
   RuntimeWebHistory,
   RuntimeWorkerResultReference,
 } from "./ports/intelligence.js";
+export {
+  type JudgmentAnswer,
+  JudgmentFailure,
+  type JudgmentFailureCode,
+  type JudgmentKind,
+  type JudgmentOfEach,
+  type JudgmentPort,
+  type JudgmentQuestion,
+  type JudgmentSettings,
+  type JudgmentsConfiguration,
+} from "./ports/judgment.js";
 export type { MemoryDates } from "./ports/memory-dates.js";
 export { memoryDateNote } from "./ports/memory-dates.js";
 export type {
@@ -135,6 +147,12 @@ export {
   EGRESS_PLACEHOLDER_LEGEND,
   EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE,
 } from "./services/egress-legend.js";
+export {
+  judgmentOfEachSchema,
+  judgmentSchema,
+  parseJudgment,
+  parseJudgmentOfEach,
+} from "./services/judgment-answer.js";
 export { usdCostsEqual, usdCostToMicros } from "./services/model-cost.js";
 export {
   ModelEgress,
