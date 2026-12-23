@@ -18,7 +18,7 @@ struct AgentGrantSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            GroupedPage(M.agentGrantTitle) {
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(grant.clientName).font(.headline)
@@ -68,11 +68,6 @@ struct AgentGrantSheet: View {
                 }
                 .disabled(store.working)
             }
-            .timersListStyle()
-            .navigationTitle(M.agentGrantTitle)
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(M.done, action: done)

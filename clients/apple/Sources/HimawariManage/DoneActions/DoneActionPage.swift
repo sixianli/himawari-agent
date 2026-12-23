@@ -8,7 +8,7 @@ struct DoneActionPage: View {
     var now: () -> Date = Date.init
 
     var body: some View {
-        SettingsPage(title: store.entry(entryId).map(M.doneActionName) ?? M.doneActionsTitle, iconRows: false) {
+        SettingsPage(title: store.entry(entryId).map(M.doneActionName) ?? M.doneActionsTitle) {
             if let entry = store.entry(entryId) {
                 thing(entry)
                 why(entry)
