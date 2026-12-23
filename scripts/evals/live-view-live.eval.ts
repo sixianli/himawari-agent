@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Api, Model, Usage } from "@earendil-works/pi-ai";
 import { normalizeContext } from "@earendil-works/pi-ai";
@@ -13,7 +13,7 @@ import {
 } from "@himawari-agent/runtime-pi";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
-import { createEvalBudget, type EvalPrice } from "./eval-budget.mjs";
+import { createEvalBudget, type EvalPrice, unlessOverBudget } from "./eval-budget.mjs";
 import {
   gateProblems,
   judgePrompt,
@@ -41,6 +41,8 @@ const ONLY = process.env["EVAL_ONLY"]
   .map((id) => id.trim())
   .filter((id) => id !== "");
 const JUDGE_MAX_TOKENS = 1_000;
+const PICTURE_TOKENS_AT_MOST = 3_000;
+const PICTURE_WORDS_BYTES = 2_000;
 const THINKING_OFF = { thinkingEnabled: false };
 
 interface Endpoint {
@@ -97,7 +99,7 @@ function modelOf({ model, api, baseUrl, price }: Endpoint, input: Model<Api>["in
     api,
     provider: "eval",
     baseUrl: api === MESSAGES ? baseUrl.replace(/\/v1\/?$/u, "") : baseUrl,
-    reasoning: false,
+    reasoning: api === MESSAGES,
     input,
     cost: price,
     contextWindow: 200_000,
@@ -207,6 +209,7 @@ describe("live view exam", () => {
       if (wrong.length > 0)
         misjudged.push(`${caseId} ${wrong.join(",")}：${answer}（裁判说：${verdict.why}）`);
     });
+    console.log(`裁判校准花了 ${budget.spentUsd.toFixed(4)} 美元`);
     expect(misjudged, "裁判自己先要全对，才能给别人打分").toEqual([]);
 
     const chosen = cases.filter(
@@ -214,6 +217,14 @@ describe("live view exam", () => {
     );
     expect(chosen.length).toBeGreaterThan(0);
     const outcomes: LiveViewOutcome[] = [];
+    let candidateUsd = 0;
+    mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
+    const keep = (outcome: LiveViewOutcome) => {
+      outcomes.push(outcome);
+      const line = JSON.stringify(outcome);
+      appendFileSync(path.join(OUTPUT_DIRECTORY, "outcomes.jsonl"), `${line}\n`);
+      console.log(line);
+    };
     const rounds = Array.from({ length: RUNS }, (_, run) =>
       chosen.map((item) => ({ item, run: run + 1 })),
     ).flat();
@@ -221,8 +232,9 @@ describe("live view exam", () => {
       const head = { id: item.id, kind: item.kind, run };
       const bytes = new Uint8Array(readFileSync(path.join(FIXTURES, "photos", item.photo)));
       const admission = budget.admit({
-        requestBytes: Math.ceil(bytes.length / 3) * 4,
+        requestBytes: PICTURE_WORDS_BYTES,
         maxOutputTokens: MAX_TOKENS,
+        extraUsd: (PICTURE_TOKENS_AT_MOST * candidate.price.input) / 1_000_000,
       });
       const started = performance.now();
       const seen = await glance
@@ -240,23 +252,28 @@ describe("live view exam", () => {
       if (seen instanceof Error) {
         admission.settle({});
         const error = `${seen.message} ${JSON.stringify(seen)}`;
-        outcomes.push({ ...head, answer: "", ms, costMicros: 0, verdict: null, error });
+        keep({ ...head, answer: "", ms, costMicros: 0, verdict: null, error });
         return;
       }
-      admission.settle({ input: seen.inputTokens, output: seen.outputTokens });
+      candidateUsd += admission.settle({ input: seen.inputTokens, output: seen.outputTokens });
       const answered = { ...head, answer: seen.text, ms, costMicros: seen.costMicros };
       try {
         const verdict = await grade(item, seen.text);
-        outcomes.push({ ...answered, verdict, error: null });
+        keep({ ...answered, verdict, error: null });
       } catch (error) {
-        outcomes.push({ ...answered, verdict: null, error: (error as Error).message });
+        unlessOverBudget(error as Error);
+        keep({ ...answered, verdict: null, error: (error as Error).message });
       }
     });
     outcomes.sort((left, right) => left.id.localeCompare(right.id) || left.run - right.run);
 
     const summary = summarize(outcomes);
     const problems = gateProblems(summary);
-    mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
+    const spent = {
+      spentUsd: budget.spentUsd,
+      candidateUsd,
+      judgeUsd: budget.spentUsd - candidateUsd,
+    };
     writeFileSync(
       path.join(OUTPUT_DIRECTORY, "result.json"),
       `${JSON.stringify(
@@ -265,7 +282,7 @@ describe("live view exam", () => {
           model: candidate.model,
           judge: judge.model,
           runs: RUNS,
-          spentUsd: budget.spentUsd,
+          ...spent,
           summary,
           problems,
           outcomes,
@@ -274,7 +291,7 @@ describe("live view exam", () => {
         2,
       )}\n`,
     );
-    console.log(JSON.stringify({ spentUsd: budget.spentUsd, summary, problems }, null, 2));
+    console.log(JSON.stringify({ ...spent, summary, problems }, null, 2));
     expect(problems).toEqual([]);
   });
 });
