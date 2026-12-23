@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { ConfiguredPiModelBindingPort } from "../../packages/runtime-pi/src/configured-model-binding.ts";
 import { findVercel } from "../../scripts/check-no-vercel.mjs";
 
 const roots = [];
@@ -31,6 +32,44 @@ describe("[ADR-0403] nothing goes through Vercel any more", () => {
   ])("stops a way back in through %s", (file, content) => {
     const root = repository({ [file]: content });
     expect(findVercel({ root }).findings.map((finding) => finding.file)).toEqual([file]);
+  });
+
+  it.each([
+    ["refuses a model that still names the retired gateway", "vercel-ai-gateway", false],
+    ["REVERSE: takes the same model through Magpie", "magpie", true],
+  ])("%s", (_name, provider, accepted) => {
+    const bind = () =>
+      new ConfiguredPiModelBindingPort({
+        descriptors: [
+          {
+            ref: "primary",
+            routingClass: "primary",
+            priority: 1,
+            provider,
+            ...(accepted ? {} : { providerRouting: { order: ["deepinfra"], sort: "cost" } }),
+            model: "deepseek/deepseek-v4.1-flash",
+            version: "catalog-2026-10-06",
+            name: "DeepSeek V4.1 Flash",
+            api: "openai-completions",
+            reasoning: true,
+            input: ["text"],
+            contextWindow: 131072,
+            maxTokens: 8192,
+            cost: { input: 0.1, output: 0.2, cacheRead: 0, cacheWrite: 0 },
+            capabilities: ["text", "tool_calling"],
+            disclosure: "external_remote",
+            secretRequirement: {
+              secretRef: "model-key",
+              secretVersion: "v1",
+              purpose: "model-provider-auth",
+            },
+            baseUrl: "http://127.0.0.1:3425/v1",
+          },
+        ],
+        secretSource: { productionSuitable: true, resolve: async () => "fixture-value" },
+      });
+    if (accepted) expect(bind).not.toThrow();
+    else expect(bind).toThrow("provider is unsupported");
   });
 
   it("REVERSE: leaves alone recorded results, documents and names that only look alike", () => {
