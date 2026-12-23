@@ -31,11 +31,25 @@ export const HAND_OVER_REQUEST = "请帮我登录这个网页";
 export const BROWSER_TOOL = "browser";
 export const HAND_OVER_PAGE_URL = "http://hand-over-e2e.invalid/";
 export const HAND_OVER_REASON = "登录要先过一个人机验证，这一步要你本人来。";
+export const BOOKING_PARTY = "4 人";
+export const BOOKING_DAY = "2027-03-10";
+export const BOOKING_QUESTION = `确认预约 ${BOOKING_PARTY}，${BOOKING_DAY}？`;
 export const HAND_OVER_PAGE = `<!doctype html><html><head><title>slider</title><style>
 body { margin: 0; width: 1280px; height: 720px }
 #track { position: absolute; left: 640px; top: 420px; width: 600px; height: 60px; background: #eef0f5 }
 #knob { position: absolute; left: 0; top: 0; width: 60px; height: 60px; background: #4e6ef2 }
+h1, select, input, button { position: absolute; left: 640px; width: 600px; height: 60px; margin: 0; box-sizing: border-box; font-size: 28px }
+h1 { top: 170px }
+select { top: 300px }
+#day { top: 500px }
+#papers { top: 580px }
+button { top: 650px }
 </style></head><body>
+<h1>向日葵餐厅</h1>
+<select aria-label="人数"><option>请选择</option><option>2 人</option><option>${BOOKING_PARTY}</option></select>
+<input id="day" type="date" aria-label="日期" min="${BOOKING_DAY}" max="2027-03-20">
+<input id="papers" type="file" aria-label="附件" accept="image/*,.pdf">
+<button>预约</button>
 <div id="track" role="slider" aria-label="验证滑块" aria-valuenow="0"><div id="knob"></div></div>
 <script>
 let start = null;
@@ -48,6 +62,11 @@ addEventListener("mouseup", (event) => {
   if (start === null) return;
   if (event.clientX - start > 300) document.title = "verified";
   start = null;
+});
+document.querySelector("button").addEventListener("click", () => {
+  const party = document.querySelector("select").value;
+  const day = document.getElementById("day").value;
+  if (confirm("确认预约 " + party + "，" + day + "？")) document.title += " " + party + " " + day;
 });
 </script>
 </body></html>`;
