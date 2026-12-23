@@ -703,6 +703,12 @@ describe("outside events in the main conversation", () => {
       "能替用户先做的（查清楚、比好、写好草稿），在开口之前就在这一轮里做完",
     );
     expect(eventText).toContain("要用户点头的那一步（例如发信），在这一轮里不要直接调用那个工具");
+    expect(eventText).toContain(
+      "当场用 subthread_open 开到后台办（started_by 填 self），不要问用户“要不要我查”",
+    );
+    expect(eventText).toContain(
+      "事情要紧、用户现在就该知道的，照样先告诉用户发生了什么、你已经在准备什么",
+    );
     let origins: readonly string[] = [];
     for (let attempt = 0; attempt < 200 && origins.length === 0; attempt += 1) {
       origins = (await f.externalContent.readThread(main)).map(({ origin }) => origin);
@@ -1903,6 +1909,7 @@ describe("outside events in the main conversation", () => {
     expect(await f.reviews.tick()).toBe(1);
     const text = await eventMessage(f);
     expect(text).toContain("回顾功能上线后的第一次回顾");
+    expect(text).toContain("用 subthread_open 开到后台办，started_by 填 self");
     expect(text).not.toContain("这件事来了");
     expect(text).not.toContain("这一批事来了");
   });
