@@ -6,7 +6,7 @@ approved_version: "10f207f3f2d3"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrDAMumWNaQSV9k2b4SwweYg"
 approved_at: "2026-12-23T07:39:11Z"
 approved_choice: "同意，照原型改"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md, docs/adr/0386-the-developer-pages-answer-one-decision-each.md"
@@ -156,28 +156,28 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | main 上还没有代码。第 1 步（旧的让路、新旧互相知道、两件同时做）在 [PR 1665](https://github.com/sixianli/himawari-agent/pull/1665)（草稿），App 的六种样子在它后面 | 2027-01-06 |
-| 2 | 没做 | main 上还没有代码。第 1 步（旧的让路、新旧互相知道、两件同时做）在 [PR 1665](https://github.com/sixianli/himawari-agent/pull/1665)（草稿），App 的六种样子在它后面 | 2027-01-06 |
-| 3 | 没做 | main 上还没有代码。第 1 步（旧的让路、新旧互相知道、两件同时做）在 [PR 1665](https://github.com/sixianli/himawari-agent/pull/1665)（草稿），App 的六种样子在它后面 | 2027-01-06 |
-| 4 | 没做 | main 上还没有代码。第 1 步（旧的让路、新旧互相知道、两件同时做）在 [PR 1665](https://github.com/sixianli/himawari-agent/pull/1665)（草稿），App 的六种样子在它后面 | 2027-01-06 |
-| 5 | 没做 | main 上还没有代码。第 1 步（旧的让路、新旧互相知道、两件同时做）在 [PR 1665](https://github.com/sixianli/himawari-agent/pull/1665)（草稿），App 的六种样子在它后面 | 2027-01-06 |
-| 6 | 没做 | main 上还没有代码。第 1 步（旧的让路、新旧互相知道、两件同时做）在 [PR 1665](https://github.com/sixianli/himawari-agent/pull/1665)（草稿），App 的六种样子在它后面 | 2027-01-06 |
-| 7 | 没做 | main 上还没有代码。第 1 步（旧的让路、新旧互相知道、两件同时做）在 [PR 1665](https://github.com/sixianli/himawari-agent/pull/1665)（草稿），App 的六种样子在它后面 | 2027-01-06 |
-| 8 | 没做 | main 上还没有代码。第 1 步（旧的让路、新旧互相知道、两件同时做）在 [PR 1665](https://github.com/sixianli/himawari-agent/pull/1665)（草稿），App 的六种样子在它后面 | 2027-01-06 |
-| 9 | 没做 | main 上还没有代码。第 1 步（旧的让路、新旧互相知道、两件同时做）在 [PR 1665](https://github.com/sixianli/himawari-agent/pull/1665)（草稿），App 的六种样子在它后面 | 2027-01-06 |
-| 10 | 没做 | main 上还没有代码。第 1 步（旧的让路、新旧互相知道、两件同时做）在 [PR 1665](https://github.com/sixianli/himawari-agent/pull/1665)（草稿），App 的六种样子在它后面 | 2027-01-06 |
+| 1 | 没做 | 在第 2 步：服务器写明每件事认哪句话。还没有 PR | 2027-01-06 |
+| 2 | 没做 | 六种样子由服务器算好在第 2 步，App 照画在第 3 步。还没有 PR | 2027-01-06 |
+| 3 | 没做 | 在第 3 步。还没有 PR | 2027-01-06 |
+| 4 | 已做 | `test/integration/owner-messages-inbox.test.ts`「[I-261223-ow8q] in the real order of 2026-12-23, starts the next question at once after the old job got its yes」；`test/integration/owner-messages-inbox.test.ts`「joins the same round when the step ends within 3 seconds」；`test/integration/owner-messages-inbox.test.ts`「goes ahead on its own after 3 seconds, and the old job never sees it」；`test/integration/owner-messages-inbox.test.ts`「waits past 3 seconds while the old round writes its answer, then joins it」；`test/integration/inbox-main-thread.test.ts`「says a due reminder within 3 seconds while the job is %s, and leaves the job alone」；`test/integration/inbox-main-thread.test.ts`「holds a mail back for a whole minute before it goes ahead of the job」；`test/integration/side-by-side-rounds.test.ts`「in random orders, only ever adds to the end of the conversation, tells every result once and never leaves the newest question waiting (group %i)」；`apps/agent-service/test/production-run-dispatcher-concurrency.unit.test.ts`「[ADR-0395] starts the owner's question at once while other work fills every slot」 | |
+| 5 | 没做 | 新的一轮已经看得到后台还在办哪件。差：把你的原话带给旧的那件、先存再送，在第 4 步，还没有 PR | 2027-01-06 |
+| 6 | 没做 | 改同一个文件不互相盖掉（`packages/runtime-sandbox/test/user-computer-drafts.unit.test.ts`「[I-261223-xkg9] 两轮同时改同一个文件，没存上就绝不当成存上了」、`test/integration/file-change-note.test.ts`「[I-261223-xkg9] 轮结束时最后的改动没存上：补一条系统消息写明哪些文件；反向：都存上了、或只是工作目录外的，就不补」）、不登录的浏览器各用各的标签页（`test/integration/browser-two-jobs.test.ts`「gives the later job its own tab, so the earlier one still clicks its own page」）都做了。差：留登录的浏览器只有一页，后一件会换掉前一件的网页，前一件被告知后重开；各开标签页随 [ADR 0392](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md) 第 3 步合成一个浏览器时做 | 2027-01-06 |
+| 7 | 没做 | 服务器这边结果只加在最后、只说一次、历史不改已经做了（`side-by-side-rounds.test.ts`）。差：引用你当时那句话、点它跳回去、原处写“做完了 · 看结果”，在第 2、3 步，还没有 PR | 2027-01-06 |
+| 8 | 没做 | 在第 3 步。还没有 PR | 2027-01-06 |
+| 9 | 没做 | 在第 4 步。还没有 PR | 2027-01-06 |
+| 10 | 没做 | 在第 2、4 步。还没有 PR | 2027-01-06 |
 
 <a id="side-by-side"></a>
 
 ## 两件同时动手，会不会互相弄坏
 
-决定 6 的依据和做法。文件那几行是 2026-12-23 用 main 的草稿代码和真的 Linux 草稿层（overlayfs）跑出来的，脚本在项目文件 `round-progress/draft-conflict/`；网页那两行是读代码得出的。生产的电脑外面还有一层隔离（gVisor），没在里面跑过，编码第一步用现有的真机资格测试验。
+决定 6 的依据和做法。文件那几行是 2026-12-23 用 main 的草稿代码和真的 Linux 草稿层（overlayfs）跑出来的，脚本在项目文件 `round-progress/draft-conflict/`；网页那两行是读代码得出的。生产的电脑外面还有一层隔离（gVisor）。2026-12-23 在生产用的那一版（runsc 20261123.1）里实测：重新挂载草稿，读过的文件仍是旧内容；只有普通容器（runc）会刷新。所以下表第三行不靠重新挂载。
 
 | 两件事 | 现在 | 改成 |
 | --- | --- | --- |
 | 改不同的文件 | 互不影响 | 不动 |
 | 先后改同一个文件 | 后一件不会盖掉前一件，工具也告诉它“没收进”。但它再读，读到的还是自己那份旧的；再改，悄悄不存，工具却说成功 | 没收进时，把草稿里这个文件换成最新那份，它刚才那份另放一边给它参照；它重新改，照常存 |
-| 一件读过的文件，另一件改了 | 再读还是旧内容，删掉的文件也还看得见 | 每次命令前，有别的轮存过东西就先把草稿刷新一次。实测 6 毫秒，它自己还没存的改动都在 |
+| 一件读过的文件，另一件改了 | 再读还是旧内容，删掉的文件也还看得见 | 每次命令前，把别的任务存过的文件写进这一轮的草稿。它自己还没存的改动都在 |
 | 几乎同一瞬间存同一个文件 | 相差 0 和 1 毫秒时 40 次全都悄悄盖掉，2 毫秒时 20 次里 13 次，5 毫秒以上 60 次里 0 次 | 同一个人的文件排着队存，存一次几毫秒 |
 | 轮流改同一个超过 32 MB 的文件 | 悄悄盖掉：这么大的不比内容 | 改成比大小和修改时间 |
 | 在云端浏览器上网 | 共用一个页面，新的打开别的网址，旧的那页就没了 | 旧的没做完时，新的另开标签页；旧的做完了，新的接着用它那页 |
@@ -204,7 +204,7 @@ flowchart LR
 
 ## 和别的线程怎么分工
 
-- **长活转后台（[ADR 0369](0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md)）。** 它的决定 4 第 3 点原定“你又说了话，程序转”，用分身接着做；改成原来那一轮自己接着做，不断、不多花钱，由本方案做。第 2 点（满约 2 分钟程序转）换成本方案决定 4：有别的事等着进来才让。它当初放弃“让主对话同时跑两轮”有两条理由：“两轮会往同一段历史里写”，前提 5 说明现在不会；“先后顺序乱，缓存也保不住”，由决定 7 的“主对话只接着最新那句往下写”解决。它的两条线程 2026-12-23 都核对过并赞成；它的新版本写在同一个 PR 里，用同一张卡同意。第 1 点和分身照旧归它，等它的对比结果。后台能同时做几件，照它的决定 6 按当时的机器和额度算。
+- **长活转后台（[ADR 0369](0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md)）。** 它的决定 4 第 3 点原定“你又说了话，程序转”，用分身（带着整段聊天、另开一个在后台做的 sub agent）接着做；改成原来那一轮自己接着做，不断、不多花钱，由本方案做。第 2 点（满约 2 分钟程序转）换成本方案决定 4：有别的事等着进来才让。它当初放弃“让主对话同时跑两轮”有两条理由：“两轮会往同一段历史里写”，前提 5 说明现在不会；“先后顺序乱，缓存也保不住”，由决定 7 的“主对话只接着最新那句往下写”解决。它的两条线程 2026-12-23 都核对过并赞成；它跟着改的那一版写在同一个 PR 里，用同一张卡同意。分身当天又比过，没过线，不做了（它的决定 10，[PR 1659](https://github.com/sixianli/himawari-agent/pull/1659)，另一张卡同意）；长活都由主对话自己做，所以插话能不能马上得到回答，全靠本方案的让路。让路上线后，它拿三件长活各量一次。后台能同时做几件，照它的决定 6 按当时的机器和额度算。
 - **共用的浏览器（ADR 0392）。** 那一行的文字和右边那段说明由它改；Mac 的 Chrome 打开网页没有时限也归它。本方案接在它合入之后。它定的“各对话各用各的标签页”，本方案细到“同一对话里没做完的每件各用各的”，两边先说好函数名再写。
 - **开发者页（ADR 0386，[PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)）。** 它决定 15 里“超过它配置的时间却没转后台”换成本方案决定 10 的 8 秒，新版本也在同一个 PR 里。“排队”和“准备”分开由本方案做，跟第 2 步同一个 PR，等 1606 合入后再改：数据是这一步才有的，页面由服务器给内容，App 不用重新出包。
 - **Mac App 重做（ADR 0394）。** Mac 和 iPhone 共用同一份聊天（[PR 1647](https://github.com/sixianli/himawari-agent/pull/1647)），改一次两边都有。

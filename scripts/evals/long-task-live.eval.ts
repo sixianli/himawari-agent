@@ -154,6 +154,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
           answers: readonly string[];
           files: readonly string[];
           approvalsPending: readonly string[];
+          toolLoading: unknown;
           toolSteps: unknown;
           summary: unknown;
         }[];
@@ -187,7 +188,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
             if (bench.overBudget) break;
             const judgedBefore = judgeUsd();
             const judgements = await judgeTrial(question, outcome, calibration.rules, reasoning);
-            const trialCost = outcome.ledgerUsd + judgeUsd() - judgedBefore;
+            const trialCost = outcome.receiptsUsd + judgeUsd() - judgedBefore;
             spent += trialCost;
             costliestTrial = Math.max(costliestTrial, trialCost);
             const { ok, reasons } = scoreLongTask(question, { ...outcome, judgements });
@@ -204,6 +205,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               answers: outcome.answers,
               files: Object.keys(outcome.workspace).filter((file) => !seeded.has(file)),
               approvalsPending: outcome.approvalsPending,
+              toolLoading: outcome.toolLoading,
               toolSteps: outcome.toolSteps,
               summary: outcome.summary,
             });

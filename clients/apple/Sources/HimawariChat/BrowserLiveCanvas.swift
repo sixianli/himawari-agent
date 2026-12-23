@@ -100,7 +100,7 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
         doubleTap.numberOfTapsRequired = 2
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         tap.require(toFail: doubleTap)
-        let drag = UIPanGestureRecognizer(target: self, action: #selector(dragged(_:)))
+        let drag = BrowserLiveDrag(target: self, action: #selector(dragged(_:)))
         drag.maximumNumberOfTouches = 1
         twoFingers.addTarget(self, action: #selector(panned(_:)))
         twoFingers.minimumNumberOfTouches = 2
@@ -270,13 +270,12 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
         scroll.zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height), animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
-    @objc private func dragged(_ recognizer: UIPanGestureRecognizer) {
+    @objc private func dragged(_ recognizer: BrowserLiveDrag) {
         guard driving else { return }
         let now = recognizer.location(in: picture)
         switch recognizer.state {
         case .began:
-            let moved = recognizer.translation(in: picture)
-            press(.down, CGPoint(x: now.x - moved.x, y: now.y - moved.y))
+            press(.down, picture.convert(recognizer.touchedInWindow, from: nil))
             press(.move, now)
         case .changed:
             press(.move, now)
@@ -311,6 +310,15 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
               let at = share(recognizer.location(in: picture))
         else { return }
         act(.scroll(x: at.x, y: at.y, dx: Double(over.x / shown.width), dy: Double(over.y / shown.height)))
+    }
+}
+
+final class BrowserLiveDrag: UIPanGestureRecognizer {
+    private(set) var touchedInWindow = CGPoint.zero
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if numberOfTouches == 0, let touch = touches.first { touchedInWindow = touch.location(in: nil) }
+        super.touchesBegan(touches, with: event)
     }
 }
 

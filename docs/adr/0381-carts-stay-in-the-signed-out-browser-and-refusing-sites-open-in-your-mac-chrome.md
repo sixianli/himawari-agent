@@ -65,7 +65,7 @@ flowchart LR
 1. **三处会清空公开浏览器。** 闲置 15 分钟删资料：`packages/runtime-sandbox/computer-image/himawari-browser.mjs` 的 `PUBLIC_IDLE_MS`；浏览器程序每次启动删掉整个公开目录：同文件 `serve`；整台浏览器电脑闲置 15 分钟关机：`scripts/operations/computers/settings.json` 的 `stopAfterMs`。
 2. **接手卡只等 10 分钟。** [ADR 0330](0330-watch-himawaris-browser-live-and-take-over-when-it-is-stuck.md) 实现说明：“等多久是配置 `browser.handOver.waitSeconds`（生产 600 秒）”，到期算没接手。
 3. **只留文件夹不够。** 2026-12-22 本机实测：用 Playwright 开一个带资料目录的 Chromium，往自己写的测试网页购物车里放 1 件，关掉再开，购物车变成 0 件，因为“关浏览器就失效”的 cookie 没了；关之前另存、打开时放回去，还是 1 件。没有拿真的商店测。
-4. **每个对话一个公开浏览器。** `apps/agent-service/src/production-browser-tools.ts` 的 `publicSession` 按对话编号算，所以分身放的购物车，主对话找不到。
+4. **每个对话一个公开浏览器。** `apps/agent-service/src/production-browser-tools.ts` 的 `publicSession` 按对话编号算，所以子线程放的购物车，主对话找不到。
 5. **Mac 的 Chrome 已经能用，但只给主人浏览器走。** 同文件 `#routeOwner`：扩展连着时，打开网页走 Mac。扩展在你自己的 Chrome 里单开标签页，带着你的登录。
 6. **被拒的网站。** 2026-12-22 走查记录：JR 东日本、JAL、Uniqlo、trip.com、ヨドバシ 拒绝云端浏览器。换到 Mac 能不能进，**没有测过**；也没有查到生产上连过扩展的记录。
 7. **美国的官司没有结束。** 亚马逊告 Perplexity 用浏览器 agent 进它的网站，2026 年 8 月上诉法院撤掉了禁令，认为访问的是用户本人（[Engadget](https://www.engadget.com/2230471/)）。日本的情况没有查。
