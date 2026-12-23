@@ -4,20 +4,22 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import {
+  DATA_EXPORT_TESTS,
+  failureLine,
+  filesThatMigrateFromScratch,
+} from "./data-export-tests.mjs";
 
 const TAG = "[P1-6]";
-const FILES = [
-  "test/integration/data-export.test.ts",
-  "test/integration/data-export-rules.test.ts",
-  "test/integration/data-export-external-proposals.test.ts",
-  "test/integration/data-export-retrieval.test.ts",
-  "test/integration/data-cli.test.ts",
-  "test/integration/data-export-jobs.test.ts",
-  "test/integration/data-export-perception.test.ts",
-];
 const REQUIRED = 127;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const slow = filesThatMigrateFromScratch((file) => readFileSync(path.join(root, file), "utf8"));
+for (const file of slow)
+  console.error(
+    `DATA_EXPORT_MIGRATES_PER_TEST ${file} 每条用例都从空库跑全部迁移，机器忙时会超过时限；改用 @himawari-agent/persistence-sqlite/test-support 的 copyMigratedDatabase`,
+  );
+if (slow.length > 0) process.exit(1);
 const directory = mkdtempSync(path.join(tmpdir(), "himawari-data-export-"));
 const report = path.join(directory, "report.json");
 try {
@@ -30,7 +32,7 @@ try {
       "vitest.workspace.ts",
       "--project",
       "integration",
-      ...FILES,
+      ...DATA_EXPORT_TESTS,
       "-t",
       "\\[P1-6\\]",
       "--reporter=json",
@@ -47,7 +49,7 @@ try {
   );
   const passed = tagged.filter((test) => test.status === "passed");
   const failed = tagged.filter((test) => test.status === "failed");
-  for (const test of failed) console.error(`DATA_EXPORT_FAILED ${test.fullName}`);
+  for (const test of failed) console.error(failureLine(test));
   if (passed.length < REQUIRED)
     console.error(
       `DATA_EXPORT_TESTS_MISSING 需要至少 ${REQUIRED} 条 ${TAG} 测试通过，实际 ${passed.length} 条`,

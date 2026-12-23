@@ -9,6 +9,7 @@ export const sharedWorkerLimits: Readonly<TestWorkerLimits>;
 
 export function testWorkerCount(
   project: {
+    readonly id?: string;
     readonly fileParallelism?: boolean;
     readonly workerLimits?: TestWorkerLimits;
   },

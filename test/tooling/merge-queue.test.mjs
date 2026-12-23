@@ -612,6 +612,22 @@ describe("合并队列 [ADR-0268]", () => {
     expect(commentsFor(env.fake, 1)).toHaveLength(1);
   });
 
+  it("[I-261222-yuqu] 提醒评论不含会触发评测保护的口令：12-21 队列一次发 12 条提醒，每条都多排了一个 eval-integrity 作业", async () => {
+    const workflow = parse(
+      readFileSync(path.join(repositoryRoot, ".github/workflows/eval-integrity.yml"), "utf8"),
+    );
+    const trigger = /contains\(github\.event\.comment\.body, '([^']+)'\)/u.exec(
+      workflow.jobs.check.if,
+    )[1];
+    const env = setup();
+    env.fake.addPr(1, { "c.txt": "c\n" }, { apple: "failure" });
+    env.fake.addPr(2, { "test/a.txt": "a\n" }, { label: false });
+    await step(env);
+    const comments = [1, 2].flatMap((number) => commentsFor(env.fake, number));
+    expect(comments.length).toBeGreaterThan(0);
+    for (const comment of comments) expect(comment).not.toContain(trigger);
+  });
+
   describe("[I-261205-2tn3] 草稿那一轮的结果不算数：同一提交上有更新的一轮还没跑完时，队列只等，不说失败，也不合并", () => {
     const [draftRound, readyRound] = [50911633054, 50911714627];
     const records = (sha, { ready, checks = [], apple = "completed" }) => ({

@@ -4,30 +4,23 @@ import SwiftUI
 
 struct TimersPage: View {
     let store: TimersStore
-    let back: () -> Void
     var now: () -> Date = Date.init
     @State private var cancelling: OwnerTimer?
 
     var body: some View {
-        VStack(spacing: 0) {
-            SheetHeader(title: M.timersTitle, leading: .back, action: back)
-            List {
-                ForEach(store.groups) { group in
-                    Section {
-                        ForEach(group.timers) { timer in
-                            row(timer)
-                        }
-                    } header: {
-                        TimersNote(text: M.timerKind(group.kind))
+        GroupedPage(M.timersTitle) {
+            ForEach(store.groups) { group in
+                Section {
+                    ForEach(group.timers) { timer in
+                        row(timer)
                     }
+                } header: {
+                    TimersNote(text: M.timerKind(group.kind))
                 }
             }
-            .scrollContentBackground(.hidden)
-            .timersListStyle()
-            .refreshable { await store.load() }
-            .overlay { emptyState }
         }
-        .himawariScreenBackground()
+        .refreshable { await store.load() }
+        .overlay { emptyState }
         .task { await store.load() }
         .confirmationDialog(cancelling?.name ?? "", isPresented: Binding(get: { cancelling != nil }, set: { if !$0 { cancelling = nil } }), titleVisibility: .visible) {
             Button(M.timerCancel, role: .destructive) {
@@ -68,8 +61,6 @@ struct TimersPage: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .listRowBackground(Color.hmSurface)
-        .listRowSeparatorTint(Color.hmSeparator)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) { cancelling = timer } label: { Text(M.timerCancel) }
             if timer.canPause {
@@ -140,17 +131,5 @@ enum TimerText {
         if timer.status == .paused { return timer.schedule + " · " + M.timerPaused }
         guard let next = timer.nextAt else { return timer.schedule }
         return timer.schedule + " · " + M.timerNext(when(next, now: now))
-    }
-}
-
-extension View {
-    @ViewBuilder
-    func timersListStyle(iconRows: Bool = true) -> some View {
-        #if os(iOS)
-        listStyle(.insetGrouped)
-            .environment(\.defaultMinListRowHeight, iconRows ? ManageLayout.SettingsSheet.rowMinHeight : ManageLayout.SettingsSheet.readoutRowMinHeight)
-        #else
-        listStyle(.inset)
-        #endif
     }
 }
