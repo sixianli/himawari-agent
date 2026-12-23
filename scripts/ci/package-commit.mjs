@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import { appPaths } from "../../clients/apple/scripts/testflight-notes.mjs";
 import { appleInputFilter } from "./apple-scope.mjs";
 import { roundFor } from "./full-suite-status.mjs";
-import { getJson, getPages } from "./main-green.mjs";
+import { getJson, getPages, markFromAnyAttempt } from "./main-green.mjs";
 import { gitIn } from "./main-iphone.mjs";
 import { createStateStore } from "./main-iphone-state.mjs";
 
@@ -16,25 +16,18 @@ export const packageMark = (commit) =>
   `::notice title=${PACKAGE_TITLE}::TESTFLIGHT_COMMIT ${commit}`;
 
 export async function packagedCommit({ repo, run, pages = getPages }) {
-  const jobs = await pages(
-    `repos/${repo}/actions/runs/${run.id}/jobs?filter=all&per_page=100`,
-    (page) => page.jobs,
-  );
-  const newestFirst = jobs
-    .filter(({ name }) => name === CHOOSING_JOB)
-    .sort((one, other) => other.id - one.id);
-  for (const job of newestFirst) {
-    const notes = await pages(
-      `repos/${repo}/check-runs/${job.id}/annotations?per_page=100`,
-      (page) => page,
-    );
-    const mark = notes
-      .filter((note) => note.title === PACKAGE_TITLE)
-      .map((note) => PACKAGE_MARK.exec(String(note.message ?? "").trim())?.[1])
-      .find(Boolean);
-    if (mark) return mark;
-  }
-  return run.head_sha;
+  const mark = await markFromAnyAttempt({
+    repo,
+    runId: run.id,
+    job: CHOOSING_JOB,
+    pages,
+    read: (notes) =>
+      notes
+        .filter((note) => note.title === PACKAGE_TITLE)
+        .map((note) => PACKAGE_MARK.exec(String(note.message ?? "").trim())?.[1])
+        .find(Boolean),
+  });
+  return mark ?? run.head_sha;
 }
 
 const RECENT_MS = 24 * 3600 * 1000;

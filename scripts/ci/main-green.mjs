@@ -113,3 +113,20 @@ export async function getPages(endpoint, pick) {
   const out = await readAgain(() => gh(["api", "-X", "GET", "--paginate", "--slurp", endpoint]));
   return JSON.parse(out).flatMap(pick);
 }
+
+export async function markFromAnyAttempt({ repo, runId, job, read, pages = getPages }) {
+  const attempts = await pages(
+    `repos/${repo}/actions/runs/${runId}/jobs?filter=all&per_page=100`,
+    (page) => page.jobs,
+  );
+  const newestFirst = attempts
+    .filter(({ name }) => name === job)
+    .sort((one, other) => other.id - one.id);
+  for (const { id } of newestFirst) {
+    const mark = read(
+      await pages(`repos/${repo}/check-runs/${id}/annotations?per_page=100`, (page) => page),
+    );
+    if (mark) return mark;
+  }
+  return null;
+}
