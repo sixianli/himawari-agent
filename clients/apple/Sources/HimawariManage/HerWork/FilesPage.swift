@@ -279,7 +279,7 @@ private func makeViewerItem(_ member: OwnerFile, store: OwnerFilesStore, version
     let load: @MainActor @Sendable () async throws -> URL = {
         try await store.openCopy(member)
     }
-    let info: (@MainActor @Sendable () -> AnyView)? = versions ? { AnyView(FileInfoPage(store: store, file: member)) } : nil
+    let showInfo: @MainActor @Sendable () -> AnyView = { AnyView(FileInfoPage(store: store, file: member)) }
     return FileViewerItem(
         id: member.fileId,
         name: member.name,
@@ -290,7 +290,7 @@ private func makeViewerItem(_ member: OwnerFile, store: OwnerFilesStore, version
         deleted: !member.canOpen,
         version: member.version,
         loadVersions: loadVersions,
-        info: info,
+        info: versions ? showInfo : nil,
         load: load
     )
 }

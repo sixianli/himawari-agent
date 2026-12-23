@@ -1,3 +1,4 @@
+import HimawariDesign
 import SwiftUI
 
 struct EmptyState: View {
