@@ -217,6 +217,7 @@ describe("the owner's messages go through the inbox", () => {
       runId
         ? (await repository.runLifecycle(ownerId, agentId, authority).readRun(runId))?.run.status
         : undefined;
+    const searchTexts = new Map<string, string>();
     const inputFor = async (runId: RunId) => {
       const claimed = await dispatch.claim({
         runId,
@@ -256,6 +257,7 @@ describe("the owner's messages go through the inbox", () => {
           memoryLimit: 10,
         }),
         folds: threads,
+        searchText: ({ runId: id }) => searchTexts.get(id),
       });
       const input = await service.create({
         candidate: {
@@ -298,6 +300,7 @@ describe("the owner's messages go through the inbox", () => {
       claimable,
       status,
       inputFor,
+      searchTexts,
       rows,
       queued: () => queued,
       released: () => released,
@@ -376,6 +379,9 @@ describe("the owner's messages go through the inbox", () => {
     expect(run.text).toContain(`<owner-message id="${first.message.id}">\n查东京天气`);
     expect(run.text).toContain(`<owner-message id="${second.message.id}">\n查今天科技新闻`);
     expect(run.text).toContain(`<owner-message id="${third.message.id}">\n查附近评分高的拉面店`);
+    expect(run.input.context.memoryQueryText).toBe(
+      "查东京天气\n\n查今天科技新闻\n\n查附近评分高的拉面店",
+    );
     expect(run.text?.split("查东京天气")).toHaveLength(2);
     expect(run.text?.indexOf("查东京天气")).toBeLessThan(run.text?.indexOf("拉面店") ?? 0);
   });
@@ -527,6 +533,26 @@ describe("the owner's messages go through the inbox", () => {
     await f.deliver();
     const run = await f.inputFor(only.message.runId as RunId);
     expect(run.input.context.trigger.payloadRef).toBe(run.source.payloadRef);
+  });
+
+  it("[ADR-0389] looks things up with what came in, while the message she reads stays the same", async () => {
+    const f = await fixture();
+    const only = await f.send("solo", "给模型看的整条消息");
+    await f.deliver();
+    f.searchTexts.set(only.message.runId as string, "周四家长会改到三点");
+    const run = await f.inputFor(only.message.runId as RunId);
+    expect(run.input.context.memoryQueryText).toBe("周四家长会改到三点");
+    expect(run.input.context.memoryQueryRef).toBe(run.source.payloadRef);
+    expect(run.text).toBe("给模型看的整条消息");
+  });
+
+  it("REVERSE: a message alone is looked up with its own words, straight from the message", async () => {
+    const f = await fixture();
+    const only = await f.send("solo", "你好");
+    await f.deliver();
+    const run = await f.inputFor(only.message.runId as RunId);
+    expect(run.input.context.memoryQueryRef).toBe(run.source.payloadRef);
+    expect(run.input.context.memoryQueryText).toBeUndefined();
   });
 
   it("REVERSE: stops at the per-run limit and starts a new run for the rest", async () => {
