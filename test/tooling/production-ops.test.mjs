@@ -2579,6 +2579,41 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     }
   });
 
+  it.each(["computers-probe", "project-computers-probe", "browser-errands"])(
+    "does not start %s while a deploy that restarts the computers service holds the lock",
+    async (action) => {
+      const directory = temporary();
+      const lock = path.join(directory, "deploy.lock");
+      const ready = path.join(directory, "ready");
+      const holder = spawn(
+        "bash",
+        [
+          "-c",
+          `exec 9> ${JSON.stringify(lock)}; flock -n 9; touch ${JSON.stringify(ready)}; exec sleep 30`,
+        ],
+        { stdio: "ignore" },
+      );
+      const { socketPath, seen, server } = await fakeComputers(directory);
+      try {
+        const until = Date.now() + 5000;
+        while (Date.now() < until && spawnSync("test", ["-e", ready]).status !== 0)
+          spawnSync("sleep", ["0.1"]);
+        const child = await runAsync(action, directory, {
+          HIMAWARI_OPS_LOCK: lock,
+          HIMAWARI_OPS_COMPUTERS_SOCKET: socketPath,
+          HIMAWARI_OPS_DOCKER: path.join(directory, "no-docker"),
+        });
+        expect(child.stderr).toContain("OPS_REFUSED BUSY");
+        expect(child.status).toBe(75);
+        expect(seen).toEqual([]);
+      } finally {
+        server.close();
+        holder.kill("SIGKILL");
+      }
+    },
+    30000,
+  );
+
   it("installs the heartbeat from main with the ping address read from standard input and never prints it", () => {
     const directory = temporary();
     const root = path.join(directory, "root");
