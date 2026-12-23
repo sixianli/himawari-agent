@@ -6,7 +6,7 @@ import { digestFile } from "./artifact-files.mjs";
 import { resolvePolicySource, validateVitestProjects } from "./check-policy.mjs";
 import { outputPath, verifyContext } from "./context.mjs";
 import { parseArguments, repositoryRoot } from "./contracts.mjs";
-import { execute, sumCounts, vitestCounts } from "./execute.mjs";
+import { execute, slowestCases, sumCounts, vitestCounts } from "./execute.mjs";
 import {
   oomKillCount,
   readKernelLog,
@@ -63,6 +63,7 @@ export async function runTests({
   const projects = [];
   const reports = [];
   const outcomes = [];
+  const slowest = [];
   const listFiles = (args) => [
     ...new Set(
       execFileSync("git", ["ls-files", ...args, "-z"], { cwd: root, encoding: "utf8" })
@@ -216,6 +217,7 @@ export async function runTests({
         throw new Error(`CI_TEST_UNEXPECTED_FILE:${relative}`);
     }
     projects.push({ id, counts });
+    slowest.push(...slowestCases(report).map((slow) => ({ project: id, ...slow })));
     reports.push(
       { path: json, kind: "json" },
       { path: junit, kind: "junit" },
@@ -240,6 +242,7 @@ export async function runTests({
   return {
     counts,
     projects,
+    slowestCases: slowest,
     reports,
     exitCode,
   };

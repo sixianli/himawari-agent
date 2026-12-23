@@ -475,6 +475,7 @@ export async function runCheck({
           }),
         );
         result.projects.push(...outcome.projects);
+        details.slowestCases.push(...outcome.slowestCases);
         result.counts = sumCounts(result.projects);
         for (const report of outcome.reports) if (report.kind !== "artifact") files.push(report);
         if (outcome.exitCode !== 0) {
