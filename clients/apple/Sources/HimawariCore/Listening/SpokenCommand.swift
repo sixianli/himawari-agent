@@ -121,7 +121,7 @@ extension DeviceAPI {
             return .sent(try outcome(data))
         } catch let error as DeviceAPIError {
             guard
-                case let .server(status, code, _, reason) = error,
+                case let .server(status, code, reason) = error,
                 status == 409,
                 code == Self.voiceCommandUnconfirmedCode,
                 let refusal = reason.flatMap(SpokenCommandRefusal.init(rawValue:))

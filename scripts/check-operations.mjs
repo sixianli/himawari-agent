@@ -307,12 +307,7 @@ export function checkOperations(root = repositoryRoot) {
       .filter((directory) => directory !== "packages/gateway-contracts")
       .flatMap((directory) => walk(root, `${directory}/test`, () => true)),
     ...walk(root, "test", () => true),
-  ].filter(
-    (file) =>
-      /\.test\.(ts|tsx|mjs)$/.test(file) &&
-      !file.includes("/fixtures/") &&
-      !file.includes("/qualification/evidence/"),
-  );
+  ].filter((file) => /\.test\.(ts|tsx|mjs)$/.test(file) && !file.includes("/fixtures/"));
   const testTexts = testFiles.map(read);
 
   const ledgerPath = path.join(root, PENDING_LEDGER);
