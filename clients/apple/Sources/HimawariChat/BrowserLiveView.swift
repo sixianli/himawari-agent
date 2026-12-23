@@ -10,6 +10,7 @@ import AppKit
 struct BrowserLiveView: View {
     @State private var model: BrowserLiveModel
     @State private var area: CGSize = .zero
+    @State private var anchor: BrowserLiveAnchor?
     @AppStorage("browser.live.privacySeen") private var privacySeen = false
     @Environment(\.displayScale) private var displayScale
     @Environment(\.dismiss) private var dismiss
@@ -41,6 +42,7 @@ struct BrowserLiveView: View {
             Task { await model.resize(size(DesignTokens.Chat.liveQuality)) }
         }
         .onDisappear { model.close() }
+        .modifier(BrowserLiveDialog(model: model))
     }
 
     private func size(_ quality: CGFloat) -> BrowserLiveSize {
@@ -80,7 +82,10 @@ struct BrowserLiveView: View {
     }
 
     private var statusText: String {
+        if let sending = model.sending { return L.format("browser.live.ask.sending", sending.share.formatted(.percent.precision(.fractionLength(0)))) }
         switch model.notice {
+        case .notFilled: return L.text("browser.live.ask.notFilled")
+        case let .fileTooBig(bytes): return L.format("browser.live.ask.tooBig", ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .memory))
         case let .controlEnding(seconds): return L.format("browser.live.ending", String(seconds))
         case .timeLimit: return L.text("browser.live.timeLimit")
         case .takenElsewhere: return L.text("browser.live.takenElsewhere")
@@ -128,6 +133,8 @@ struct BrowserLiveView: View {
                         driving: model.mode == .takeover,
                         zoom: model.zoom,
                         typing: model.typing,
+                        ask: model.ask,
+                        place: { anchor = $0 },
                         label: L.format("browser.live.pageLabel", model.host ?? ""),
                         act: act
                     )
@@ -136,6 +143,12 @@ struct BrowserLiveView: View {
                     ProgressView()
                 }
                 overlay
+                if let ask = model.ask, !ask.isDialog, let anchor, anchor.ask == ask.id {
+                    BrowserLiveAnswering(ask: ask, model: model)
+                        .frame(width: anchor.rect.width, height: anchor.rect.height)
+                        .position(x: anchor.rect.midX, y: anchor.rect.midY)
+                        .id(ask.id)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onAppear { area = proxy.size }
