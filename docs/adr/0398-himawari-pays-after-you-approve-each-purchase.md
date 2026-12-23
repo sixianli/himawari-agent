@@ -1,11 +1,7 @@
 ---
 status: active
 document_type: adr
-decision_status: accepted
-approved_version: "d5ef01f1431a"
-approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr7J8tJzuPrwt5VKCXopRdqL"
-approved_at: "2026-12-23T11:25:56Z"
-approved_choice: "同意，Link 先试再开"
+decision_status: proposed
 implementation: not_started
 supersedes: ""
 superseded_by: ""
@@ -39,13 +35,15 @@ verified_at: "e6ef55b3c947170bc434d9d0b8baabdc7227c191"
 
 最后一步付款，能不能在你同意每一笔以后，交给 Himawari 来点？原型能点，八种情形都在里面：<https://claude.ai/artifact/3sJ2iud2u39sQzvA7qApsT>
 
+你 2026-12-23 20:25（日本时间）同意过上一版（`d5ef01f1431a`）。之后 20:29 你又定了上网不报 AI 的名字，上一版的决定 9 写的是“照做”，和这句对不上，所以只改了[决定 9](#decision)：亚马逊这类要求 AI 报名字的店，付款那一下由你点。其余九条没有动。
+
 ```mermaid
 flowchart TD
   A["做到店家的最后确认页"] --> B["程序照抄店、东西、总价，出一张卡"]
   B --> C{"怎么付"}
   C -->|"店里存着你的卡"| D["你点一次、刷一次脸"]
   C -->|"没存过卡"| E["你在 Link 里批准一次，<br/>得到只能刷这一笔的卡号"]
-  C -->|"店家不收、超过限额、会自动续费"| F["最后一步你自己点"]
+  C -->|"店家不收、超过限额、会自动续费，<br/>或者条款要求 AI 报名字"| F["最后一步你自己点"]
   D --> G["付之前再核对一次"]
   E --> G
   G -->|"一样"| H["点一次付款，拿确认邮件对账"]
@@ -86,7 +84,8 @@ Link 是 Stripe（美国的网上收款公司）给个人用的付款服务：�
 | 10 | 店家要银行当场验证你本人时，一次性卡号可能刷不过 | “If the seller requires a challenge, the payment might not go through.”（同前提 6 的全文）。日本从 2025 年 3 月底起要求网店上这种验证（<https://www.jcb.co.jp/merchant/release/emv3-dsecure.html>） |
 | 11 | 用 Link 买错了东西，责任在你 | “You are responsible for all purchases your agent makes, even if they accidentally purchase a different product”（同前提 7 的帮助页） |
 | 12 | 亚马逊日本要求 AI 表明身份，也可以拒绝 | 2026-11-02 的条款：“No Agent may access, use, or interact with Amazon Services unless, at all times, it identifies itself”，要在每个请求里写 “Agent/[agent name]”（<https://www.amazon.co.jp/gp/help/customer/display.html?nodeId=GLSBYFE9MGKKQXXM>） |
-| 13 | 网站不许 AI 办的，不绕 | [ADR 0381](0381-carts-stay-in-the-signed-out-browser-and-refusing-sites-open-in-your-mac-chrome.md) 决定 8：“不伪装云端浏览器。网站写明不许 AI 代办的……交给你自己办” |
+| 13 | 上网不报 AI 的名字 | Andy 2026-12-23 20:29（日本时间）在项目聊天里回“不报”。他回的那条写明了代价：“用你的亚马逊账号办事时算违反条款，账号有风险” |
+| 14 | 网站不许 AI 办的，不绕 | [ADR 0381](0381-carts-stay-in-the-signed-out-browser-and-refusing-sites-open-in-your-mac-chrome.md) 决定 8：“不伪装云端浏览器。网站写明不许 AI 代办的……交给你自己办” |
 
 <a id="decision"></a>
 
@@ -100,7 +99,7 @@ Link 是 Stripe（美国的网上收款公司）给个人用的付款服务：�
 6. **卡号不给模型，真卡号 Himawari 从头到尾没有。** 不请你把真卡号存进来。一次性卡号只在保险箱程序的内存里，填完就清，不进对话、日志、截图和画面。密码仍然不往嵌入框里填；一次性卡号可以，因为它最多只值你刚同意的那一笔，收卡号的是哪个网址写在卡上。
 7. **银行要验证你本人，就请你来。** 短信验证码用现有的办法在手机上填；银行要你在它的 App 里点，就等你点完。不绕过去。
 8. **付完对账，记一条。** 拿订单页和确认邮件跟你同意的金额比，不一样马上告诉你。“做过的事”里写店、金额、订单号、能取消到什么时候。要取消或退货时，跟 Himawari 说，也是先出一张卡写清退多少、退到哪。
-9. **不替 AI 隐瞒身份。** 店家的条款要求 AI 报名字的，照做；拒绝了就把最后一步留给你。亚马逊日本属于这种。
+9. **上网不报 AI 的名字；店家要求报的，最后一步你来点。** 浏览器标识照现在这样，不加名字，也不加假装成真人的东西。店家的条款写明 AI 要报名字、或者不许 AI 下单的，Himawari 做到付款前一步就请你接手，把条款原话写在卡上。每次出卡前读一遍这家店现在的条款来判断，不写死店名名单；找不到条款的照常出卡。亚马逊日本现在属于要你自己点的。
 10. **先不花钱地试，再开 Link 这条路。** Link 在日本能不能用、刷不刷得过、多不多收钱，三样都试过没问题才开；有一样不行就不开，没存过卡的店仍由你自己付。
 
 单独注册账号、单独接受条款照旧交给你，不在这次改。
@@ -174,12 +173,13 @@ Link 的购物保障（降价补差、退货运费）只写给美国居民（<ht
 - 日本账号在 Link 里能不能用（前提 9）、哪些日本的卡能加、要不要上传证件。都要注册后才看得到，这次没有注册。
 - 一次性卡号在日本网店刷得过的比例（前提 10）。没找到数据。
 - 日本发卡行的会员条款管不管“让 AI 用店里存着的卡下单”。没有逐家看，出问题时可能影响你向发卡行要求退款。
-- 除亚马逊以外，乐天等店的条款有没有写 AI。做第 1 步时，对你常买的几家逐一看。
+- 除亚马逊以外，乐天等店的条款有没有写 AI。没有逐家看，由决定 9 的每次读条款来管。
 
 <a id="options"></a>
 
 ## 放弃的做法
 
+- **在要求 AI 报名字的店里，不报名字也照样替你付。** 少点一下，但那一单从头到尾是 AI 瞒着身份下的，出了问题更难跟店家说。
 - **把你的真卡号存进保险箱，由程序填。** 最省事，哪家都能用。但服务器被控制时漏的是整张卡，不是一笔。
 - **给 Himawari 一笔小额度，额度内不问。** Link 支持，和“花钱每次先问”冲突。
 - **只用 Link，不用店里存着的卡。** 金额卡得更死，但每一家都要多一家公司经手，可能没有积分、可能多收手续费，在日本还不确定能用。
@@ -192,7 +192,8 @@ Link 的购物保障（降价补差、退货运费）只写给美国居民（<ht
 
 - **用店里存着的卡时，剩下一个风险：** 服务器被人控制，那个人能在你登录着的店里下单，刷脸拦不住，因为店家不看我们的签名。现在登录着就有这个风险，这次没有变大。走 Link 时没有，批准在 Link 那边。
 - Link 会知道你在哪家店买了什么；它的条款还写了会用 agent 发过去的内容改进服务。
-- 在亚马逊报了名字以后，它可能连看商品也不让，那时查价也要你自己来。它挡过 Muse 是媒体报道，没有在官方看到。
+- 不报名字，在亚马逊看商品、放购物车就已经不合它的条款（前提 12），账号有被限制的风险，Andy 知道并接受（前提 13）。付款那一下留给你，风险不会没有，只是下单的那一步是你本人点的。
+- 每次出卡前多读一次条款，会慢几秒；条款没变时用上次的判断。
 - 在你 Mac 的 Chrome 里办事时，付款照旧由你自己点；[ADR 0381](0381-carts-stay-in-the-signed-out-browser-and-refusing-sites-open-in-your-mac-chrome.md) 的五个网站还没试完，试完再看要不要一起做。
 - ADR 0383 决定 4 里“付款仍由你自己点”那半句以这份为准，它合进 main 后改成指向这里。
 
