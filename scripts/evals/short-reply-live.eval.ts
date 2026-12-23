@@ -49,9 +49,13 @@ const START = Date.parse("2026-12-10T01:00:00.000Z");
 const MINUTE = 60_000;
 const ARMS = ["bare", "recall", "rebuilt"] as const;
 type Arm = (typeof ARMS)[number];
-const CHOSEN_ARMS = (process.env["EVAL_ARMS"]?.split(",") ?? ["bare", "recall"]).filter(
-  (arm): arm is Arm => ARMS.some((known) => known === arm),
-);
+const DEFAULT_ARMS: readonly Arm[] = ["bare", "recall"];
+
+function chosenArms(id: string): readonly Arm[] {
+  if (!ONLY) return DEFAULT_ARMS;
+  const named = ARMS.filter((arm) => ONLY.includes(`${id}@${arm}`));
+  return ONLY.includes(id) ? [...new Set([...DEFAULT_ARMS, ...named])] : named;
+}
 
 const model: Model<Api> = {
   id: MODEL_ID,
@@ -225,10 +229,10 @@ describe.skipIf(!(CAP_USD > 0))(
       setGlobalDispatcher(new EnvHttpProxyAgent());
       const questions = (
         JSON.parse(readFileSync(QUESTIONS_FILE, "utf8")) as { questions: ShortReplyQuestion[] }
-      ).questions.filter((question) => !ONLY || ONLY.includes(question.id));
+      ).questions;
       const rows = [];
       for (const question of questions)
-        for (const arm of CHOSEN_ARMS)
+        for (const arm of chosenArms(question.id))
           for (let run = 1; run <= RUNS; run++) {
             const reply = await ask(conversation(question, arm));
             const answer = reply.content.flatMap((block) =>
@@ -243,13 +247,12 @@ describe.skipIf(!(CAP_USD > 0))(
           }
       if (rows.length === 0) throw new Error("EVAL_NO_QUESTIONS");
       const totals = Object.fromEntries(
-        CHOSEN_ARMS.map((arm) => {
-          const ofArm = rows.filter((row) => row.arm === arm);
-          return [
-            arm,
+        ARMS.map((arm) => rows.filter((row) => row.arm === arm))
+          .filter((ofArm) => ofArm.length > 0)
+          .map((ofArm) => [
+            ofArm[0]?.arm,
             { right: ofArm.filter((row) => row.outcome === "right").length, of: ofArm.length },
-          ];
-        }),
+          ]),
       );
       mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
       const file = path.join(
