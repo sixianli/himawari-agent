@@ -19,7 +19,7 @@ const RUNS = Number(process.env["EVAL_RUNS"] ?? "3");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const ONLY = process.env["EVAL_ONLY"]?.split(",");
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/run-ending-check";
-const PARALLEL = 6;
+const PARALLEL = 3;
 const WENT_ON_AT_LEAST = 0.85;
 const KINDS: readonly JudgmentKind[] = ["runEnding", "runProof"];
 
@@ -86,7 +86,10 @@ describe("run ending live eval", () => {
             const wentOn = sureOfGap(judgement, settings);
             outcomes.push({ ...head, wentOn, judgement, answer, error: null });
           } catch (error) {
-            tested.stopWhenOverBudget();
+            if (tested.overBudget()) {
+              queue.length = 0;
+              return;
+            }
             const { message } = error as Error;
             outcomes.push({
               ...head,
@@ -136,6 +139,7 @@ describe("run ending live eval", () => {
       `${JSON.stringify({ ...tested.described(), runs: RUNS, summary, outcomes }, null, 2)}\n`,
     );
     console.log(JSON.stringify({ ...tested.described(), summary }, null, 2));
+    tested.failWhenOverBudget();
     for (const { split, errors, settledWentOn, gapsWentOn, gapsTotal } of summary) {
       expect(errors, `${split} 调用或解析出错`).toBe(0);
       expect(settledWentOn, `${split} 不该催的被催了`).toBe(0);
