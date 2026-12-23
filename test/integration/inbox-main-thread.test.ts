@@ -492,6 +492,23 @@ describe("outside events in the main conversation", () => {
         reason,
       });
     };
+    const opened: string[] = [];
+    const openRequests = lateReads.opening({
+      requestOpen: async ({ record }) => {
+        opened.push(record.runId);
+      },
+    });
+    const askToOpen = (
+      runId: string,
+      asked: { threadId: string | null; sourceType: string },
+      record: { actionKind?: string; approvalId?: string } = {},
+    ) => {
+      readRuns.set(runId, asked);
+      return openRequests.requestOpen({
+        record: { actionKind: "READ", approvalId: null, ...record, runId } as never,
+        detail: {},
+      });
+    };
     const missed = new ProductionMissedRecords({
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
@@ -508,6 +525,8 @@ describe("outside events in the main conversation", () => {
       file,
       reviews,
       lateRead,
+      askToOpen,
+      opened,
       missed,
       rules,
       repository,
@@ -598,6 +617,24 @@ describe("outside events in the main conversation", () => {
     expect(await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20)).toEqual([]);
   });
 
+  it("[I-261223-7ixq] a reading Himawari does on its own never rings an offline phone, and one the owner waits for still does", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    const own = { threadId: main, sourceType: "external_event" };
+    await f.askToOpen("run-own-review", own);
+    await f.askToOpen("run-own-schedule", { threadId: null, sourceType: "schedule" });
+    expect(f.opened).toEqual([]);
+
+    await f.askToOpen("run-asked", { threadId: main, sourceType: "user_message" });
+    await f.askToOpen("run-errand", {
+      threadId: "another-conversation",
+      sourceType: "external_event",
+    });
+    await f.askToOpen("run-own-change", own, { actionKind: "CREATE_OR_UPDATE" });
+    await f.askToOpen("run-approved-read", own, { approvalId: "approval-1" });
+    expect(f.opened).toEqual(["run-asked", "run-errand", "run-own-change", "run-approved-read"]);
+  });
+
   it("writes the event as a hidden system message, speaks with user_notify and records the decision", async () => {
     const f = await fixture();
     expect((await f.mail("gmail:1", "发件人 school@example.com：周四家长会")).accepted).toBe(true);
@@ -614,6 +651,10 @@ describe("outside events in the main conversation", () => {
     const eventText = (await f.text(eventMessage?.content_ref ?? "")) ?? "";
     expect(eventText).toContain("不是用户说的话");
     expect(eventText).toContain("周四家长会");
+    expect(eventText).toContain(
+      "能替用户先做的（查清楚、比好、写好草稿），在开口之前就在这一轮里做完",
+    );
+    expect(eventText).toContain("要用户点头的那一步（例如发信），在这一轮里不要直接调用那个工具");
     let origins: readonly string[] = [];
     for (let attempt = 0; attempt < 200 && origins.length === 0; attempt += 1) {
       origins = (await f.externalContent.readThread(main)).map(({ origin }) => origin);
@@ -1448,6 +1489,9 @@ describe("outside events in the main conversation", () => {
     expect(eventText).toContain("用户说过“12 月的火车票 11 月 25 日开售”");
     expect(eventText).toContain("这次专门看：火车票今天开售，提醒用户去抢");
     expect(eventText).toContain("- 夜里 23 点到早上 7 点别推送");
+    expect(eventText).toContain("这次专门看的每件事都要有个结果");
+    expect(eventText).toContain("没查过就推到下一次不算结果，没有新邮件、新消息也不算结果");
+    expect(eventText).toContain("说过一次、用户没回，不等于已经办好");
     expect(eventText).toContain("结束前用 review_schedule 定下一次回顾");
     const source = await f.repository.runExecutionSource(OWNER_ID, AGENT_ID).read(runId);
     expect(source?.sourceType).toBe("schedule");

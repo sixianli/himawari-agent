@@ -104,9 +104,6 @@ function notOnPhone(
 }
 
 const VIA_DEVICE_MESSAGES = "手机发消息走设备接口 POST messages，和网页进同一个对话";
-const WEB_PUSH_ONLY = "这是网页推送的登记；手机用苹果推送，走设备接口 POST push/register";
-const WEB_PRESENCE_ONLY = "这是网页标签页的在线心跳；手机的在线状态由设备事件流的心跳决定";
-const DEVICE_FEEDBACK = "手机上的通知反馈走设备接口 POST feedback";
 const INTERNAL_ONLY = "只由服务器内部在回答生成完成时调用，网页也不直接发";
 const NO_V1_IN_PRODUCTION =
   "生产服务没有装最早那套网关（v1），网页也已改用对话网关和 v2；手机走同样的两套";
@@ -131,11 +128,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   tighten("v2", "approval.allowance.revoke"),
   change("v2", "search.authorization.set"),
   query("v2", "search.authorization.read"),
-  notOnPhone("v2", "push.subscription.set", "command", WEB_PUSH_ONLY),
   tightenOrChange("v2", "push.kind.set", { enabled: false }, ["kind"]),
-  notOnPhone("v2", "push.test", "command", WEB_PUSH_ONLY),
-  notOnPhone("v2", "presence.heartbeat", "command", WEB_PRESENCE_ONLY),
-  notOnPhone("v2", "push.feedback.record", "command", DEVICE_FEEDBACK),
   query("v2", "push.status.read"),
   query("v2", "proactive.overview.read"),
   ownSideChange("v2", "proactive.settings.set"),
@@ -152,8 +145,6 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("v2", "proactive.sources.read"),
   ownSideChange("v2", "proactive.source.settings.set"),
   tighten("v2", "proactive.source.switch_off"),
-  query("v2", "proactive.weekly.read"),
-  change("v2", "proactive.observation.start"),
   query("v2", "owner.preferences.read"),
   ownSideChange("v2", "owner.preferences.set"),
   query("v2", "quiet_hours.read"),

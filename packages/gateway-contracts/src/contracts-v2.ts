@@ -35,11 +35,7 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "search.authorization.set",
   "search.authorization.read",
   "search.authorization.snapshot",
-  "push.subscription.set",
   "push.kind.set",
-  "push.test",
-  "presence.heartbeat",
-  "push.feedback.record",
   "push.status.read",
   "push.status.snapshot",
   "proactive.overview.read",
@@ -60,9 +56,6 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "proactive.sources.snapshot",
   "proactive.source.settings.set",
   "proactive.source.switch_off",
-  "proactive.weekly.read",
-  "proactive.weekly.snapshot",
-  "proactive.observation.start",
   "owner.preferences.read",
   "owner.preferences.snapshot",
   "owner.preferences.set",
@@ -340,70 +333,10 @@ const searchAuthorizationSnapshotSchema = object({
   }),
 });
 
-const pushEndpointSchema: Schema<string> = {
-  parse(input, path = "$") {
-    const value = boundedString(2048).parse(input, path);
-    let url: URL;
-    try {
-      url = new URL(value);
-    } catch {
-      throw new ContractValidationError(path, "expected an https push endpoint");
-    }
-    if (url.protocol !== "https:" || url.username || url.password)
-      throw new ContractValidationError(path, "expected an https push endpoint");
-    return value;
-  },
-};
-const pushKeySchema: Schema<string> = {
-  parse(input, path = "$") {
-    const value = boundedString(256).parse(input, path);
-    if (!/^[A-Za-z0-9_-]+={0,2}$/.test(value))
-      throw new ContractValidationError(path, "expected a base64url key");
-    return value;
-  },
-};
-const pushLocaleSchema = enumeration(["zh-CN", "en", "ja"]);
 const pushKindSchema = enumeration(["reminder", "approval", "run"]);
-const pushSubscriptionCommandSchema = object({
-  ...commandEnvelope("push.subscription.set"),
-  payload: object({
-    action: enumeration(["subscribe", "unsubscribe"]),
-    subscriptionId: nullable(machineString),
-    endpoint: nullable(pushEndpointSchema),
-    keys: nullable(object({ p256dh: pushKeySchema, auth: pushKeySchema })),
-    locale: nullable(pushLocaleSchema),
-    deviceLabel: nullable(boundedString(64)),
-    kinds: nullable(array(pushKindSchema)),
-  }),
-});
 const pushKindCommandSchema = object({
   ...commandEnvelope("push.kind.set"),
   payload: object({ kind: pushKindSchema, enabled: booleanValue }),
-});
-const pushTestCommandSchema = object({
-  ...commandEnvelope("push.test"),
-  payload: object({ subscriptionId: machineString }),
-});
-const presenceHeartbeatCommandSchema = object({
-  ...commandEnvelope("presence.heartbeat"),
-  payload: object({ clientId: machineString, visible: booleanValue }),
-});
-const pushFeedbackEventSchema = object({
-  tag: pushKeySchema,
-  reaction: enumeration(["opened", "dismissed"]),
-  occurredAt: timestamp,
-});
-const pushFeedbackEventsSchema: Schema<readonly InferSchema<typeof pushFeedbackEventSchema>[]> = {
-  parse(input, path = "$") {
-    const events = array(pushFeedbackEventSchema).parse(input, path);
-    if (events.length < 1 || events.length > 50)
-      throw new ContractValidationError(path, "expected 1 to 50 feedback events");
-    return events;
-  },
-};
-const pushFeedbackCommandSchema = object({
-  ...commandEnvelope("push.feedback.record"),
-  payload: object({ events: pushFeedbackEventsSchema }),
 });
 const pushStatusQuerySchema = object({
   ...envelope("query", "push.status.read"),
@@ -412,22 +345,7 @@ const pushStatusQuerySchema = object({
 const pushStatusSnapshotSchema = object({
   ...envelope("snapshot", "push.status.snapshot"),
   payload: object({
-    available: booleanValue,
-    publicKey: nullable(pushKeySchema),
     kinds: array(pushKindSchema),
-    subscriptions: array(
-      object({
-        subscriptionId: machineString,
-        deviceLabel: boundedString(64),
-        endpointHost: boundedString(256),
-        locale: pushLocaleSchema,
-        kinds: array(pushKindSchema),
-        state: enumeration(["active", "paused"]),
-        failureCode: nullable(machineString),
-        createdAt: timestamp,
-        lastDeliveredAt: nullable(timestamp),
-      }),
-    ),
     generatedAt: timestamp,
   }),
 });
@@ -538,7 +456,6 @@ const proactiveOverviewSnapshotSchema = object({
         priority: nullable(enumeration(["high", "medium", "low"])),
         status: enumeration(["open", "replied", "done", "muted"]),
         pushed: booleanValue,
-        pushReaction: nullable(enumeration(["opened", "dismissed"])),
         rating: nullable(proactiveRatingSchema),
         updatedAt: timestamp,
       }),
@@ -572,7 +489,6 @@ const proactiveOverviewSnapshotSchema = object({
         ]),
         reasonCode: machineString,
         counts: proactiveCountsSchema,
-        opened: booleanValue,
         rating: nullable(proactiveRatingSchema),
       }),
     ),
@@ -2124,207 +2040,6 @@ function numberInRange(minimum: number, maximum: number): Schema<number> {
     },
   };
 }
-const jstDaySchema: Schema<string> = {
-  parse(input, path = "$") {
-    if (typeof input !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(input))
-      throw new ContractValidationError(path, "expected a YYYY-MM-DD day");
-    const parsed = Date.parse(`${input}T00:00:00.000Z`);
-    if (!Number.isFinite(parsed) || new Date(parsed).toISOString().slice(0, 10) !== input)
-      throw new ContractValidationError(path, "expected a real calendar day");
-    return input;
-  },
-};
-const observationFactsSchema: Schema<Readonly<Record<string, string | number | boolean | null>>> = {
-  parse(input, path = "$") {
-    if (input === null || typeof input !== "object" || Array.isArray(input))
-      throw new ContractValidationError(path, "expected an object");
-    const entries = Object.entries(input as Record<string, unknown>);
-    if (entries.length > 40) throw new ContractValidationError(path, "too many facts");
-    const result: Record<string, string | number | boolean | null> = {};
-    for (const [key, value] of entries) {
-      machineString.parse(key, `${path}.${key}`);
-      if (
-        value === null ||
-        typeof value === "boolean" ||
-        (typeof value === "number" && Number.isFinite(value))
-      )
-        result[key] = value;
-      else if (typeof value === "string" && value.length <= 256) result[key] = value;
-      else throw new ContractValidationError(`${path}.${key}`, "expected a short fact");
-    }
-    return Object.freeze(result);
-  },
-};
-const calibrationGroupSchema = enumeration([
-  "proactive_pushed",
-  "proactive_silent",
-  "memory_skipped",
-  "memory_kept",
-  "consolidation",
-  "memory_pending",
-  "context_truncation",
-  "retrieval_degrade",
-  "external_read",
-  "rule_review",
-  "memory_capture_failed",
-]);
-const calibrationRateSchema = nullable(
-  object({
-    successes: integer(0),
-    samples: integer(0),
-    enough: booleanValue,
-    value: nullable(numberInRange(0, 1)),
-    low: nullable(numberInRange(0, 1)),
-    high: nullable(numberInRange(0, 1)),
-  }),
-);
-const observationCheckItemSchema = object({
-  code: machineString,
-  status: enumeration(["pass", "fail", "blocked", "pending", "not_applicable"]),
-  reason: machineString,
-  facts: observationFactsSchema,
-});
-const proactiveWeeklyQuerySchema = object({
-  ...envelope("query", "proactive.weekly.read"),
-  payload: object({ end: nullable(jstDaySchema) }),
-});
-const proactiveWeeklySnapshotSchema = object({
-  ...envelope("snapshot", "proactive.weekly.snapshot"),
-  payload: object({
-    serviceRevision: machineString,
-    observation: object({
-      startDay: nullable(jstDaySchema),
-      earliestStartDay: nullable(jstDaySchema),
-      setAt: nullable(timestamp),
-      startRevision: nullable(machineString),
-      firstReportDay: nullable(jstDaySchema),
-      passStreak: integer(0),
-      streakSince: nullable(jstDaySchema),
-      accepted: booleanValue,
-      days: array(
-        object({
-          day: jstDaySchema,
-          status: enumeration(["pass", "fail", "blocked", "pending", "no_check", "upcoming"]),
-          checkedAt: nullable(timestamp),
-          serviceRevision: nullable(machineString),
-          checks: array(observationCheckItemSchema),
-        }),
-      ),
-    }),
-    report: object({
-      start: timestamp,
-      end: timestamp,
-      startDay: jstDaySchema,
-      endDay: jstDaySchema,
-      complete: booleanValue,
-      ratesWithheld: booleanValue,
-      minimumSamples: integer(1),
-      groups: array(
-        object({
-          group: calibrationGroupSchema,
-          total: integer(0),
-          rated: integer(0),
-          useful: integer(0),
-          unneeded: integer(0),
-          missed: integer(0),
-          applicable: array(proactiveRatingSchema),
-          rates: object({
-            useful: calibrationRateSchema,
-            unneeded: calibrationRateSchema,
-            missed: calibrationRateSchema,
-          }),
-        }),
-      ),
-      implicit: object({
-        pushedDecisions: integer(0),
-        otherDecisionEvents: integer(0),
-        signals: array(
-          object({
-            signal: enumeration(["opened", "undone", "replied"]),
-            decisions: integer(0),
-            events: integer(0),
-            medianDelayMs: nullable(integer(0)),
-            rate: calibrationRateSchema,
-          }),
-        ),
-      }),
-      mcpConnections: nullable(
-        object({
-          fromDay: mcpUsageDaySchema,
-          toDay: mcpUsageDaySchema,
-          connections: array(
-            object({
-              id: machineString,
-              name: mcpConnectionNameSchema,
-              status: enumeration(MCP_CONNECTION_STATUS_NAMES),
-              lastSeenAt: nullable(timestamp),
-              usage: mcpConnectionUsageSchema,
-            }),
-          ),
-        }),
-      ),
-      prereview: object({
-        agreementPermille: integer(0, 1000),
-        confidencePermille: integer(0, 1000),
-        reductionEnabled: booleanValue,
-        auditPermille: integer(0, 1000),
-        minimumPairs: nullable(integer(1)),
-        otherVersions: integer(0),
-        groups: array(
-          object({
-            group: calibrationGroupSchema,
-            prereviewed: integer(0),
-            unsure: integer(0),
-            paired: integer(0),
-            agreement: calibrationRateSchema,
-            kappa: nullable(numberInRange(-1, 1)),
-            balancedAccuracy: nullable(numberInRange(0, 1)),
-            ownerUseful: calibrationRateSchema,
-            hidden: calibrationRateSchema,
-            confusion: array(
-              object({
-                model: proactiveRatingSchema,
-                owner: proactiveRatingSchema,
-                count: integer(0),
-              }),
-            ),
-            gate: nullable(
-              object({
-                open: booleanValue,
-                reason: enumeration([
-                  "open",
-                  "insufficient",
-                  "below_threshold",
-                  "not_above_baseline",
-                ]),
-                requiredAgreement: nullable(numberInRange(0, 1)),
-              }),
-            ),
-          }),
-        ),
-      }),
-      correction: nullable(
-        object({
-          handled: integer(0),
-          agreed: integer(0),
-          missed: integer(0),
-          openMemories: integer(0),
-          openRules: integer(0),
-          agreement: calibrationRateSchema,
-        }),
-      ),
-    }),
-    generatedAt: timestamp,
-  }),
-});
-const proactiveObservationStartCommandSchema = object({
-  ...commandEnvelope("proactive.observation.start"),
-  payload: object({
-    startDay: jstDaySchema,
-    recentAuthenticationRef: nullable(machineString),
-  }),
-});
-
 export const MEMORY_CATEGORY_NAMES = [
   "identity",
   "preference",
@@ -4027,11 +3742,7 @@ const schemasByType = {
   "search.authorization.set": searchAuthorizationCommandSchema,
   "search.authorization.read": searchAuthorizationQuerySchema,
   "search.authorization.snapshot": searchAuthorizationSnapshotSchema,
-  "push.subscription.set": pushSubscriptionCommandSchema,
   "push.kind.set": pushKindCommandSchema,
-  "push.test": pushTestCommandSchema,
-  "presence.heartbeat": presenceHeartbeatCommandSchema,
-  "push.feedback.record": pushFeedbackCommandSchema,
   "push.status.read": pushStatusQuerySchema,
   "push.status.snapshot": pushStatusSnapshotSchema,
   "proactive.overview.read": proactiveOverviewQuerySchema,
@@ -4052,9 +3763,6 @@ const schemasByType = {
   "proactive.sources.snapshot": proactiveSourcesSnapshotSchema,
   "proactive.source.settings.set": proactiveSourceSettingsSetCommandSchema,
   "proactive.source.switch_off": proactiveSourceSwitchOffCommandSchema,
-  "proactive.weekly.read": proactiveWeeklyQuerySchema,
-  "proactive.weekly.snapshot": proactiveWeeklySnapshotSchema,
-  "proactive.observation.start": proactiveObservationStartCommandSchema,
   "owner.preferences.read": ownerPreferencesQuerySchema,
   "owner.preferences.snapshot": ownerPreferencesSnapshotSchema,
   "owner.preferences.set": ownerPreferencesSetCommandSchema,
