@@ -130,7 +130,6 @@ struct ModelPage: View {
                     } footer: {
                         Text(M.refusedFooter).foregroundStyle(Color.hmText)
                     }
-                    .accessibilityIdentifier("model.refused")
                 }
             }
         }
