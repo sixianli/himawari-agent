@@ -795,6 +795,14 @@
         "HimawariUITests/BrowserSightTests/testASiteThatNeverAnsweredSaysSoAndTryingAgainBringsThePage",
         "HimawariUITests/BrowserSightTests/testAnOpeningPageCountsTheWaitAndARefusedOneKeepsItsPictureWithTheReason"
       ]
+    },
+    {
+      "feature": "接手浏览器后，手指按住网页上的小滑块能拖动，手指走多远滑块就走多远",
+      "scenes": ["next-21-browser-slider"],
+      "checks": "网页是 1280×720 的电脑网页，滑块在手机上只有约 14×12 点；按住滑块往右拖 60 点，滑块跟着走约 60 点；从滑块右边 30 点的空白处拖，滑块不动",
+      "tests": [
+        "HimawariUITests/BrowserSightTests/testDraggingASmallSliderMovesItAsFarAsTheFingerAndDraggingBesideItMovesNothing"
+      ]
     }
   ]
 }
