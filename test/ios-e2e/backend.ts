@@ -259,7 +259,10 @@ async function fauxModel(): Promise<{
   const respond = async (context: unknown) => {
     const owner = lastOwnerText(context).trim();
     const tool = toolOutcomeSinceOwner(context);
-    const results = toolResultsSinceOwner(context);
+    const everyResult = toolResultsSinceOwner(context);
+    const results = everyResult.filter(
+      ({ content }) => contentText(content) !== OWNER_TELL_FIRST.text,
+    );
     const mac = macChromeCalls(owner, results);
     if (mac.length > 0) {
       const next = mac[results.length];
@@ -275,7 +278,7 @@ async function fauxModel(): Promise<{
       );
     }
     if (owner.startsWith(ERRAND_REQUEST)) {
-      const turn = errandTurn(owner, results);
+      const turn = errandTurn(owner, everyResult);
       if (!turn.call && owner.includes(ERRAND_BROKEN))
         return ai.fauxAssistantMessage("", {
           stopReason: "error",
