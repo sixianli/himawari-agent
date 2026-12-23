@@ -1319,6 +1319,11 @@ export async function createProductionHttpComposition(
     inbox.inbox.sources.register({
       kind: MAIL_INBOX_SOURCE_KIND,
       describe: "新邮件",
+      label: {
+        zh: "收到新邮件后",
+        en: "After a new email arrived",
+        ja: "新しいメールを受け取って",
+      },
       externalContent: true,
       fromOwner: false,
       priority: 5,

@@ -93,6 +93,7 @@ import {
   TOOL_WEB_FETCH_OFFSET,
   TOOL_WEB_SEARCH,
 } from "@himawari-agent/prompt-catalog";
+import { takeActionReason, withActionReason } from "./action-reason.js";
 import {
   type ContextExternalContent,
   ExternalContentMarkNotWrittenError,
@@ -991,15 +992,18 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       ...(this.#options.conversations ? conversationToolDescriptors() : []),
       ...(this.#options.memoryOpen ? [memoryOpenDescriptor()] : []),
     ];
-    return withToolGuidelines(
-      offered.length === 0 && conversations.length === 0
-        ? offered
-        : this.#registry.offer(
-            [...offered, toolResultRecallDescriptor(), toolSearchDescriptor(), ...conversations],
-            {
-              readOnly,
-            },
-          ),
+    return withActionReason(
+      this.#registry,
+      withToolGuidelines(
+        offered.length === 0 && conversations.length === 0
+          ? offered
+          : this.#registry.offer(
+              [...offered, toolResultRecallDescriptor(), toolSearchDescriptor(), ...conversations],
+              {
+                readOnly,
+              },
+            ),
+      ),
     );
   }
 
@@ -1970,7 +1974,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   }
 
   async preflight(value: RuntimeToolInvocation) {
-    const invocation = await this.#taskStart(value);
+    const invocation = takeActionReason(this.#registry, await this.#taskStart(value));
     if (this.#isTaskManagement(invocation)) {
       await this.#options.assertRunActive(invocation.runId);
       return {
@@ -2320,7 +2324,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   ): Promise<RuntimeToolExecutionResult> {
     const signal = options.signal;
     signal?.throwIfAborted();
-    const invocation = await this.#taskStart(value);
+    const invocation = takeActionReason(this.#registry, await this.#taskStart(value));
     signal?.throwIfAborted();
     try {
       await this.#markExternalContent(invocation);

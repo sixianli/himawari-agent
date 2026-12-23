@@ -69,6 +69,7 @@ verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
 ### 并行的只读工具和网页工具
 
 - web_search、web_fetch 在服务进程里执行，统一经 `packages/platform-node/src/public-web-egress.ts` 和共用的 undici 连接器出网，不进沙箱。
+- 读网页时同时问网址所属网站自己的公开嵌入接口（oEmbed 标准，`packages/platform-node/src/site-post.ts`），推文这类读网页服务打不开的帖子靠它读（[ADR 0391](0391-share-a-post-from-x-to-himawari-instead-of-mentioning-it-in-public.md)）。网址只发给同一个网站的接口，所以搜索服务地址列表不变，不用重新同意。
 - 只读工具标成 `executionMode: "parallel"`，可以同时跑；write、edit、bash 若被标成并行，直接拒绝。
 - 搜索和读网页的服务方按配置的列表依次回退（`packages/application/src/ports/web-providers.ts` 登记 `exa-public` 和 `deepseek`，`packages/platform-node/src/web-provider-chain.ts` 按顺序尝试）：限流、超时、服务不可用时换下一家。读网页只收 http(s) 网址，拒绝带账号密码和本机地址。主机侧对同一查询有缓存和熔断。
 - 联网搜索和读网页默认打开，不逐次询问。开关只和同意时的搜索服务地址列表绑定；配置里的服务地址变了，开关才显示为关，并说明原因。付款、发邮件、改文件、执行命令等不可撤回的操作仍按上面的规则先问。

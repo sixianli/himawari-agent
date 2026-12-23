@@ -27,6 +27,7 @@ import {
 import { INBOX_DEVICE_LATE_READS_PREFACE } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
+import { ActionEntryDescriber } from "../../apps/agent-service/src/action-entry-details.ts";
 import {
   ContextExternalContent,
   externalEventOrigin,
@@ -53,6 +54,7 @@ import {
 import { ProductionProposals } from "../../apps/agent-service/src/production-proposals.ts";
 import {
   ProductionReminderInbox,
+  REMINDER_EVENT_KIND,
   reminderMessageId,
 } from "../../apps/agent-service/src/production-reminder-inbox.ts";
 import {
@@ -1109,6 +1111,76 @@ describe("outside events in the main conversation", () => {
         "SELECT outcome, run_id AS runId FROM inbox_events WHERE source_kind = 'action_try_undo'",
       ),
     ).toEqual([{ outcome: "answered", runId }]);
+  });
+
+  it("[ADR-0356] what Himawari did in a round woken by an event is shown with that event's own name and time", async () => {
+    const f = await fixture();
+    new ProductionApprovalAnswers({
+      threadOf: async () => null,
+      mainThread: { read: async () => f.mainThread.ensure() },
+    }).registerSource(f.inbox.sources);
+    new ProductionActionTryUndo().registerSource(f.inbox.sources);
+    expect(f.inbox.sources.get(REMINDER_EVENT_KIND)?.label?.zh).toBe("提醒到点后");
+    expect(f.inbox.sources.get("approval_answer")?.label?.zh).toBe("你回答同意卡片后");
+    await f.inbox.submit({
+      sourceKind: "action_try_undo",
+      sourceRef: "action:reminder-rent",
+      sourceVersion: "1",
+      summary: "你在“做过的事”里点了试着撤回：建提醒 交房租",
+      externalContent: false,
+    });
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    const sources = f.repository.runExecutionSource(OWNER_ID, AGENT_ID);
+    const describer = new ActionEntryDescriber({
+      things: new Map(),
+      output: async () => null,
+      ask: async () => null,
+      source: (id) => sources.read(id as never),
+      sourceLabel: (kind) => f.inbox.sources.get(kind)?.label,
+      ruleSummary: async () => null,
+    });
+    const source = await sources.read(runId as never);
+    const details = await describer.describe(
+      {
+        ...scope,
+        id: "owner-scope:after-answer",
+        runId,
+        toolCallId: "call-after-answer",
+        step: null,
+        threadId: "thread-main",
+        tool: "reminder_create",
+        capabilityRef: "reminder.set",
+        detail: { zh: "建提醒: 交房租", en: "Set reminder", ja: "リマインダー" },
+        title: null,
+        preview: null,
+        reason: "你同意了，所以把提醒建上",
+        undo: "program",
+        state: "done",
+        basis: "approved",
+        basisRef: null,
+        errorCode: null,
+        createdAt: START,
+        startedAt: START,
+        settledAt: START,
+        holdUntil: null,
+        undoOf: null,
+      },
+      { undone: false },
+    );
+    expect(details.source).toEqual({
+      label: {
+        zh: "你点了“试着撤回”后",
+        en: "After you asked to try undoing",
+        ja: "取り消しを頼まれたあと",
+      },
+      at: source?.occurredAt,
+    });
+    expect(details.reason).toEqual({ text: "你同意了，所以把提醒建上", owner: false });
+    await f.finish(runId, "好");
+    await handled;
   });
 
   it("names outside events by their kind, so the origin list does not grow with every event", () => {
