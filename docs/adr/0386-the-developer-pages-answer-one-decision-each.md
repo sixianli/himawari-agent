@@ -170,7 +170,7 @@ verified_at: "aa96d6e6"
 
 ## 实现对照
 
-服务器部分已写好；App 部分等 ADR 0385 的共用页面组件合进 main 后再合。
+服务器和 App 一起合（[PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)）；上线并在生产上读回后，本文状态改成已完成。
 
 | 决定 | 代码 | 测试 |
 | --- | --- | --- |
@@ -182,6 +182,8 @@ verified_at: "aa96d6e6"
 | 9、10：花费，没确认的单独一行 | `apps/agent-service/src/developer-screens/money.ts`、`packages/persistence-sqlite/src/sqlite-developer-metrics-operations.ts` | `packages/persistence-sqlite/test/developer-metrics.unit.test.ts` |
 | 11：从哪天起变了 | `apps/agent-service/src/developer-screens/changes.ts`、`apps/agent-service/src/developer-screens/judge.ts` | `apps/agent-service/test/developer-judge.unit.test.ts` |
 | 12、13：每一轮和发给模型的内容 | `apps/agent-service/src/developer-screens/run.ts`、`apps/agent-service/src/developer-screens/run-titles.ts` | `apps/agent-service/test/developer-run-screens.unit.test.ts`、`apps/agent-service/test/developer-run-titles.unit.test.ts` |
+| “出错”页：工具没办成按工具、按错误码列，动手后出错和没动手就被拦下分开数 | `apps/agent-service/src/developer-screens/failed.ts`、`apps/agent-service/src/developer-screens/tool-errors.ts` | `apps/agent-service/test/developer-pages.unit.test.ts`、`apps/agent-service/test/developer-cost-screens.unit.test.ts` |
+| App 怎么画：结论、小图、能点的柱子、右上角的时间按钮 | `clients/apple/Sources/HimawariManage/Developer/DeveloperPage.swift`、`clients/apple/Sources/HimawariManage/Developer/DeveloperSummaries.swift` | `clients/apple/Tests/HimawariManageTests/DeveloperStoreTests.swift`、`clients/apple/App/UITests/SettingsPagesTests.swift`、`test/tooling/developer-demo-contract.test.ts` |
 | 15：门槛在运行配置里 | `packages/application/src/ports/configuration.ts`、`packages/platform-node/src/strict-configuration.ts` | `packages/platform-node/test/startup-configuration.unit.test.ts` |
 
 决定 15 里“有一轮因为时间太长被掐断”，页面写成“一步卡住被打断”：[ADR 0369](0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md) 决定 5 上线后，一轮不再因为总时间长被停，同一个错误码只在某一步超过时限、又没有任何动静时才出现。标坏的条件没变。
