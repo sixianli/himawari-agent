@@ -36,6 +36,7 @@ struct BrowserSightView: View {
             }
         }
     }
+
     private func said(_ words: BrowserSightWords) -> some View {
         VStack(spacing: 10) {
             Text(words.title)
