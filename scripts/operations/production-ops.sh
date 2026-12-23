@@ -480,18 +480,6 @@ say("authorize_page", `status=${page.status} location=${location ? new URL(locat
 const database = new DatabaseSync(databasePath, { readOnly: true });
 say("stored_connections", JSON.stringify(database.prepare("SELECT name, status, connected_at, updated_at FROM app_connections").all()));
 ' "$config" "$state_root/state/secrets" "$database" 2>&1 | sed -E 's/^/OPS_CONNECTION_RAW /' | cut -c1-600
-  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
-  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
-  serving_path="$(grep -oE '^Environment=PATH=[^ ]+' "$unit_path" 2> /dev/null | head -1 | cut -d= -f3-)"
-  admin_cli_dist="$(find "$serving" -maxdepth 6 -type d -path '*/node_modules/@himawari-agent/admin-cli/dist' 2> /dev/null | head -1)"
-  if [[ -z "$serving" || ! -x "$serving/bin/himawari" || -z "$serving_path" ]]; then
-    echo "OPS_GMAIL_MCP release_unknown"
-  elif [[ -z "$admin_cli_dist" ]] || ! grep -rqF -- '"gmail.mcp-probe"' "$admin_cli_dist"; then
-    echo "OPS_GMAIL_MCP release_lacks_command ${serving##*/}"
-  else
-    gmail_outcome="$("$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" gmail mcp-probe --config "$config" --secret-dir "$state_root/state/secrets" 2>&1)"
-    echo "OPS_GMAIL_MCP exit=$? $(printf '%s' "$gmail_outcome" | tr '\n' ' ' | cut -c1-12000 | sed 's/ *$//')"
-  fi
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

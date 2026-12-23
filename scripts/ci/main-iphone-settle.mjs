@@ -235,7 +235,7 @@ export function roundIncident(findings, runUrl) {
   return {
     symptom: `整套 iPhone 测试里 ${described.join("；")}`,
     cause: `${causes.join("；")}；运行 ${runUrl}`,
-    tests: findings.flatMap(({ units }) => units.map(readable)),
+    details: findings.flatMap(({ units }) => units.map((unit) => `- ${readable(unit)}`)).join("\n"),
   };
 }
 
@@ -391,7 +391,12 @@ export function roundSummary({ plan, result, next, errors, useless, minutes }) {
   return text.join("\n");
 }
 
-export function liveActions({ root, repo, now }) {
+export function liveActions({
+  root,
+  repo,
+  now,
+  signature = "由 `scripts/ci/main-iphone-settle.mjs` 自动登记（ADR 0373 决定 3）；一轮不管几条没过，只开这一个 PR。",
+}) {
   const git = gitIn(root);
   const main = () => {
     git(["fetch", "--quiet", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main"]);
@@ -437,7 +442,7 @@ export function liveActions({ root, repo, now }) {
       );
     },
     comment: (number, body) => post(`repos/${repo}/issues/${number}/comments`, { body }),
-    async incident({ symptom, cause, tests }) {
+    async incident({ symptom, cause, details }) {
       const ids = [];
       const branch = `main-iphone/incident-${now.getTime()}-${Math.abs(hash(symptom))}`;
       commitIn({
@@ -449,7 +454,7 @@ export function liveActions({ root, repo, now }) {
       const pull = await openPull(
         branch,
         `docs(incidents): 自动登记 ${ids[0]}`,
-        `${symptom}\n\n${cause}\n\n${tests.map((test) => `- ${test}`).join("\n")}\n\n由 \`scripts/ci/main-iphone-settle.mjs\` 自动登记（ADR 0373 决定 3）；一轮不管几条没过，只开这一个 PR。`,
+        [symptom, cause, ...(details ? [details] : []), signature].join("\n\n"),
       );
       return { id: ids[0], pull };
     },
