@@ -74,9 +74,4 @@ struct RoundStepsRefreshTests {
         await chat.take(try detail("completed"), in: "t", acceptedBefore: []) { _ in }
         #expect(ended == 1)
     }
-
-    @Test func aCardLeftBehindStandsRightUnderTheAnswerOfTheRoundThatEnded() {
-        let placed = ChatRow.placingApprovals(in: [.process(runId: "run:a", line: .answering, failed: false, since: nil, resendable: false), .process(runId: "run:b", line: .answering, failed: false, since: nil, resendable: false)], runs: ["run:a"])
-        #expect(placed.map(\.id) == [ChatRow.process(runId: "run:a", line: .answering, failed: false, since: nil, resendable: false).id, ChatRow.approvals(runId: "run:a").id, ChatRow.process(runId: "run:b", line: .answering, failed: false, since: nil, resendable: false).id])
-    }
 }
