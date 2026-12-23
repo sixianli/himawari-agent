@@ -281,7 +281,7 @@ import Testing
         let region = try SenseRecordBuilder.record(SenseObservations.region(id: "home", entered: true, latitude: nil, longitude: nil, at: moment.addingTimeInterval(-86_400)), types: Self.types, textLimit: 8)
         for record in [visit, morning, later, region] { try await queue.add(record) }
         try await queue.add(TrackPointUpload(at: moment, latitude: 34.7, longitude: 135.5, accuracyMeters: nil, speedMetersPerSecond: nil))
-        let through = HandoverPlanner.timestamp(moment.addingTimeInterval(60))
+        let through = PerceptionRecordUpload.timestamp(moment.addingTimeInterval(60))
         func scope(_ revision: Int, _ kind: String, device: Any = NSNull(), day: Any = NSNull(), types: [String] = [], ids: [String] = [], track: Bool = false) -> [String: Any] {
             ["revision": revision, "kind": kind, "deviceId": device, "day": day, "types": types, "recordIds": ids, "includesTrack": track, "through": through]
         }

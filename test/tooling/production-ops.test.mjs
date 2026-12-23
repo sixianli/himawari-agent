@@ -3259,6 +3259,7 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
         runtime: "runsc",
         image: { reference: null, digest: `sha256:${"a".repeat(64)}` },
         stateDirectory,
+        resources: { memoryBytes: 2147483648, cpus: 2, maxProcesses: 512 },
         disk: { kind: "loop", bytes: 10737418240 },
         idle: { stopAfterMs: 900000 },
       }),
@@ -3283,6 +3284,9 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     );
     expect(child.stdout).toContain('"maxTextChars":20000');
     expect(child.stdout).toContain(`"digest":"sha256:${"a".repeat(64)}"`);
+    expect(child.stdout).toContain(
+      '"resources":{"memoryBytes":2147483648,"cpus":2,"maxProcesses":512}',
+    );
     expect(child.stdout).toContain(
       'OPS_COMPUTERS_BROWSER_DATA abc123 {"mounted":false,"browserData":false,"profile":false}',
     );
@@ -3965,6 +3969,76 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
       server.close();
     }
   });
+
+  function fakeProjectComputers(directory, changed = {}) {
+    const socketPath = path.join(directory, "computers.sock");
+    const answers = {
+      "pi --version": "4.19.0-gvisor\n1.10.0\ngh version 2.108.0\n",
+      "apt-get install": "/usr/bin/figlet\nnpm true\npip 1.16.0\n",
+      "setsid sleep": "42\n",
+      "kill -0": "42\n",
+      "/dev/tcp": [
+        ...["127.0.0.1:22", "10.0.0.5:22", "169.254.169.254:80", "10.231.0.1:22"].flatMap(
+          (target) => [`000 ${target}`, `403 ${target}`],
+        ),
+        "000 example.com",
+      ].join("\n"),
+      "https://example.com/": "200",
+      "relay.himawari.internal": '{"error":{"type":"RELAY_AWAY"}} 503',
+      "echo apart": "apart\n",
+      ...changed,
+    };
+    const seen = [];
+    const server = createServer((socket) => {
+      let text = "";
+      socket.on("data", (chunk) => {
+        text += chunk;
+        if (!text.includes("\n")) return;
+        const { method, params } = JSON.parse(text);
+        seen.push({ method, ...params });
+        const script = params.argv?.[2] ?? "";
+        const stdout = answers[Object.keys(answers).find((part) => script.includes(part))] ?? "";
+        const result =
+          method === "close-project"
+            ? { closed: 2 }
+            : {
+                exitCode: 0,
+                stdout: Buffer.from(stdout).toString("base64"),
+                stderr: "",
+                truncated: false,
+              };
+        socket.end(`${JSON.stringify({ ok: true, result })}\n`);
+      });
+    });
+    return new Promise((resolve) =>
+      server.listen(socketPath, () => resolve({ socketPath, seen, server })),
+    );
+  }
+
+  it("checks a throwaway project's two lines and removes them; fails when a line reaches an inside address", async () => {
+    for (const [changed, failing] of [
+      [{}, null],
+      [{ "/dev/tcp": "200 169.254.169.254:80" }, "line_cannot_reach_inside_addresses"],
+      [{ "echo apart": "/usr/bin/figlet\napart\n" }, "lines_do_not_share_files"],
+      [{ "relay.himawari.internal": "{} 200" }, "model_requests_stop_at_the_exit"],
+    ]) {
+      const directory = temporary();
+      const { socketPath, seen, server } = await fakeProjectComputers(directory, changed);
+      try {
+        const child = await runAsync("project-computers-probe", directory, {
+          HIMAWARI_OPS_COMPUTERS_SOCKET: socketPath,
+        });
+        expect(child.stdout).toContain(`OPS_PROJECT_PROBE_RESULT failed=${failing ? 1 : 0}`);
+        expect(child.status).toBe(failing ? 1 : 0);
+        if (failing) expect(child.stdout).toContain(`OPS_PROJECT_PROBE ${failing} FAIL`);
+        expect(new Set(seen.map((call) => call.ownerId))).toEqual(new Set(["ops-probe-project"]));
+        expect(seen.at(0).method).toBe("close-project");
+        expect(seen.at(-1).method).toBe("close-project");
+      } finally {
+        server.close();
+      }
+    }
+  }, 30000);
 
   function draftProbeHost(directory, { computers = "himawari-computer-abc" } = {}) {
     const bin = path.join(directory, "draft-probe-bin");

@@ -225,7 +225,12 @@ export function perceptionSearchEvidenceText(
 export const PERCEPTION_RECORD_TYPE_NAMES = Object.freeze(
   Object.keys(PERCEPTION_RECORD_TYPES) as PerceptionRecordType[],
 );
+export const PERCEPTION_RETIRED_TYPES: readonly PerceptionRecordType[] = Object.freeze([
+  "share.item",
+  "web.page",
+]);
 export const PERCEPTION_UNPRODUCED_TYPES: readonly PerceptionRecordType[] = Object.freeze([
+  ...PERCEPTION_RETIRED_TYPES,
   "camera.capture",
   "screen.text",
   "context.now_playing",
@@ -238,6 +243,12 @@ export const PERCEPTION_UNPRODUCED_TYPES: readonly PerceptionRecordType[] = Obje
 ]);
 export const PERCEPTION_PRODUCED_TYPE_NAMES: readonly PerceptionRecordType[] = Object.freeze(
   PERCEPTION_RECORD_TYPE_NAMES.filter((type) => !PERCEPTION_UNPRODUCED_TYPES.includes(type)),
+);
+export const PERCEPTION_READABLE_TYPE_NAMES: readonly PerceptionRecordType[] = Object.freeze(
+  PERCEPTION_RECORD_TYPE_NAMES.filter(
+    (type) =>
+      PERCEPTION_PRODUCED_TYPE_NAMES.includes(type) || PERCEPTION_RETIRED_TYPES.includes(type),
+  ),
 );
 export const PERCEPTION_PRODUCED_SENSES: readonly PerceptionSense[] = Object.freeze(
   PERCEPTION_SENSES.filter((sense) =>

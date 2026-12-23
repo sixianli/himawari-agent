@@ -22,7 +22,7 @@ struct HealthDetailView: View {
     }
 
     var body: some View {
-        SenseList {
+        GroupedPage(item.name) {
             Section { switchRow }
             if collecting {
                 Section {
@@ -52,7 +52,6 @@ struct HealthDetailView: View {
                 }
             }
         }
-        .healthPage(item.name)
         .refreshable { await reload() }
         .task(id: ReadNeed(active: scenePhase == .active, on: collecting)) {
             guard scenePhase == .active else { return }
@@ -101,7 +100,6 @@ struct HealthDetailView: View {
             }
         }
         .disabled(model.working == item)
-        .frame(minHeight: DesignTokens.Size.rowMinHeight)
     }
 
     private var caption: String? {
@@ -193,24 +191,14 @@ struct HealthDetailView: View {
                     .foregroundStyle(Color.hmMuted)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.rowMinHeight, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 
     private var loading: some View {
         ProgressView()
-            .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.rowMinHeight)
-    }
-}
-
-extension View {
-    func healthPage(_ title: String) -> some View {
-        himawariScreenBackground()
-            .navigationTitle(title)
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
+            .frame(maxWidth: .infinity)
     }
 }
 
@@ -239,7 +227,6 @@ struct HealthRow: View {
                 }
             }
         }
-        .frame(minHeight: DesignTokens.Size.rowMinHeight)
         .accessibilityElement(children: .combine)
     }
 }
@@ -253,7 +240,7 @@ struct HealthKindPage: View {
     private var week: HealthWeek { HealthWeek(kind: kind, days: days) }
 
     var body: some View {
-        SenseList {
+        GroupedPage(HealthText.name(kind)) {
             Section {
                 if let latest { headline(latest) }
                 if week.drawable {
@@ -276,7 +263,6 @@ struct HealthKindPage: View {
                 }
             }
         }
-        .healthPage(HealthText.name(kind))
     }
 
     private func headline(_ entry: HealthEntry) -> some View {
@@ -337,14 +323,13 @@ struct HealthDayPage: View {
     let day: HealthDay
 
     var body: some View {
-        SenseList {
+        GroupedPage(HealthText.day(day.day)) {
             Section {
                 ForEach(day.entries) { entry in
                     HealthRow(title: HealthText.name(entry.kind), value: HealthText.value(entry))
                 }
             }
         }
-        .healthPage(HealthText.day(day.day))
     }
 }
 
@@ -359,7 +344,7 @@ struct HealthFallbackPage: View {
     }
 
     var body: some View {
-        SenseList {
+        GroupedPage(L.text("health.copy")) {
             if let fallback {
                 Section {
                     HealthRow(title: L.text("health.copyAsOfRow"), value: fallback.asOf.flatMap { HealthText.moment($0) } ?? L.text("health.copyNone"))
@@ -380,7 +365,6 @@ struct HealthFallbackPage: View {
                 }
             }
         }
-        .healthPage(L.text("health.copy"))
         .confirmationDialog(L.text("health.copyDeleteTitle"), isPresented: $confirming, titleVisibility: .visible) {
             Button(L.text("detail.delete"), role: .destructive) { Task { if await model.deleteHealthFallback() { dismiss() } } }
             Button(L.text("detail.cancel"), role: .cancel) {}

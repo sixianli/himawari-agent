@@ -12,13 +12,14 @@ const settings = JSON.parse(
 );
 const directories = [];
 const digest = `sha256:${"b".repeat(64)}`;
+const projectDigest = `sha256:${"c".repeat(64)}`;
 
 afterEach(() => {
   for (const directory of directories.splice(0))
     rmSync(directory, { recursive: true, force: true });
 });
 
-function render(release, imageDigest = digest) {
+function render(release, imageDigest = digest, projectImageDigest = projectDigest) {
   const directory = mkdtempSync(path.join(os.tmpdir(), "install-computers-"));
   directories.push(directory);
   const config = path.join(directory, "config.json");
@@ -32,6 +33,8 @@ function render(release, imageDigest = digest) {
       release,
       "--image-digest",
       imageDigest,
+      "--project-image-digest",
+      projectImageDigest,
       "--group-id",
       "998",
       "--config",
@@ -54,9 +57,15 @@ describe("每人一台电脑的生产安装", () => {
     expect(parsed.socket).toEqual({ path: settings.paths.socket, groupId: 998 });
     expect(parsed.disk).toEqual(settings.computer.disk);
     expect(parsed.idle).toEqual(settings.computer.idle);
+    expect(parsed.resources).toEqual(settings.computer.resources);
     expect(parsed.hostPaths).toEqual({
       runtimeRoots: settings.paths.runtimeRoots,
       seedRoots: settings.paths.seedRoots,
+    });
+    expect(parsed.projects).toEqual({
+      image: { reference: null, digest: projectDigest },
+      relaySocket: settings.paths.projectRelaySocket,
+      ...settings.computer.projects,
     });
     const hostMain = `${release}/lib/himawari-agent/node_modules/@himawari-agent/runtime-sandbox/dist/user-computer/host-main.js`;
     expect(child.stdout.trim()).toBe(hostMain);
@@ -73,7 +82,9 @@ describe("每人一台电脑的生产安装", () => {
     expect(escaped.child.stderr).toContain("COMPUTERS_RELEASE_INVALID");
     const badDigest = render("/opt/himawari/releases/2026-11-27-0123abc", "latest");
     expect(badDigest.child.stderr).toContain("COMPUTERS_IMAGE_DIGEST_INVALID");
-    for (const result of [outside, escaped, badDigest])
+    const badProject = render("/opt/himawari/releases/2026-11-27-0123abc", digest, "latest");
+    expect(badProject.child.stderr).toContain("COMPUTERS_IMAGE_DIGEST_INVALID");
+    for (const result of [outside, escaped, badDigest, badProject])
       expect(() => readFileSync(result.config)).toThrow();
   });
 
@@ -104,17 +115,20 @@ describe("每人一台电脑的生产安装", () => {
     expect(dockerfile).not.toMatch(/\b(TARGET|BUILD)(ARCH|OS|PLATFORM|VARIANT)\b/);
     expect(dockerfile).not.toMatch(/^# *syntax=|--mount=|<<[A-Z]/m);
     expect(dockerfile).toContain('arch="$(dpkg --print-architecture)"');
-    const build = readFileSync(installer, "utf8")
+    const builds = readFileSync(installer, "utf8")
       .split("\n")
-      .find((line) => line.includes('"$docker_bin" build '));
-    expect(build).not.toContain("--build-arg");
-    expect(build).not.toContain("--platform");
+      .filter((line) => line.includes('"$docker_bin" build '));
+    expect(builds.map((line) => /--target (\w+)/.exec(line)?.[1])).toEqual(["computer", "project"]);
+    for (const build of builds) {
+      expect(build).not.toContain("--build-arg");
+      expect(build).not.toContain("--platform");
+    }
   });
 
   it("[I-120] 演练用的 prepare 只把 docker、gVisor 和电脑镜像备好，在写配置和动服务之前就结束", () => {
     const source = readFileSync(installer, "utf8");
     const prepared = source.indexOf(
-      'if [[ "$mode" == prepare ]]; then\n  echo "COMPUTERS_PREPARED image=$digest"\n  exit 0\nfi',
+      'if [[ "$mode" == prepare ]]; then\n  echo "COMPUTERS_PREPARED image=$digest"\n  echo "COMPUTERS_PREPARED_PROJECT image=$project_digest"\n  exit 0\nfi',
     );
     expect(prepared).toBeGreaterThan(source.indexOf("--runtime=runsc --network none"));
     expect(prepared).toBeLessThan(source.indexOf("step config"));

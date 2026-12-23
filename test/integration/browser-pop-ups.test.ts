@@ -277,6 +277,7 @@ describe("Himawari answers the boxes a page pops up", () => {
         quality: 50,
         controlLimitMs: 60_000,
         controlWarnMs: 0,
+        maxFileBytes: 1_000_000,
       } as never);
       const channel = await live;
       const inControl = new Promise<void>((resolve) => {
