@@ -273,9 +273,18 @@ export function sharedWords(tests, changed) {
   );
 }
 
-export function likelihood(tests, changed, { caughtBefore, distanceOf, sizeOf }) {
+const EXPECTATION = /\b(?:expect|assert|it|test|describe)\b[\w.]*\s*\(/u;
+
+export function expectsMore(patch) {
+  return patch
+    .split("\n")
+    .some((line) => line.startsWith("+") && !line.startsWith("+++") && EXPECTATION.test(line));
+}
+
+export function likelihood(tests, changed, { caughtBefore, distanceOf, sizeOf, expectsMoreIn }) {
   const words = sharedWords(tests, changed);
   return (test) => [
+    expectsMoreIn(test) ? 0 : 1,
     -words.get(test),
     -(caughtBefore.get(test) ?? 0),
     isSlow(test) ? 1 : 0,
@@ -411,9 +420,12 @@ export async function judgeCoreChanges({
         () => runTests(group, { stopAtFirstFailure: true, lane }),
         lane,
       );
-      const failures = [...outcomes]
-        .filter(([key, status]) => status === "failed" && group.includes(fileOfKey(key)))
-        .map(([key]) => key);
+      const failures =
+        outcomes.size === 0
+          ? group.map((file) => `${file}::*`)
+          : [...outcomes]
+              .filter(([key, status]) => status === "failed" && group.includes(fileOfKey(key)))
+              .map(([key]) => key);
       if (failures.length > 0) {
         const caught = await passedBefore(failures, lane);
         if (caught.length > 0) return { caught, useful: true };
@@ -631,6 +643,9 @@ export async function checkCoreChangeTests({
   if (changes.length === 0)
     return { errors: [], notices: [`CORE_CHANGE_TESTS_NOT_CORE base=${base.slice(0, 12)}`] };
   const tests = entries.map((entry) => entry.file).filter(isTestFile);
+  const newExpectations = new Set(
+    tests.filter((test) => expectsMore(git(root, ["diff", "--unified=0", base, "--", test]))),
+  );
   const messages = git(root, ["log", "--format=%B%x00", `${base}..HEAD`]).split("\0");
   const closure = importGraph(root);
   const declared = declaredRefactors(messages);
@@ -654,6 +669,7 @@ export async function checkCoreChangeTests({
             caughtBefore,
             distanceOf: (test) => closure(test).get(change.file),
             sizeOf: (test) => statSync(path.join(root, test)).size,
+            expectsMoreIn: (test) => newExpectations.has(test),
           }),
         ),
     });

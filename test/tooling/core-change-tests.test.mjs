@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkCoreChangeTests,
   declaredRefactors,
+  expectsMore,
   importGraph,
   isCoreSource,
   judgeCoreChanges,
@@ -397,6 +398,21 @@ describe("judgeCoreChanges order", () => {
     ]);
   });
 
+  it("asks one quick test, not all of them, when nothing can even start without the new file (the 12 minute PR 1740 case)", async () => {
+    const { errors, notices, runs } = await judge({ before: allPass, after: new Map() });
+    expect(errors).toEqual([]);
+    expect(notices).toEqual([`CORE_CHANGE_CAUGHT src/x.ts by ${quick}::q`]);
+    expect(runs).toEqual([
+      ["undone", [quick], "stop"],
+      ["before", [quick], ""],
+    ]);
+  });
+
+  it("REVERSE: tests that could not start before either are no evidence", async () => {
+    const { errors } = await judge({ before: new Map(), after: new Map() });
+    expect(errors).toEqual([expect.stringContaining("CORE_CHANGE_TESTS_NONE_PASS")]);
+  });
+
   it("goes on to the integration files from the smallest up when the quick tests stay green", async () => {
     const { errors, runs } = await judge({
       before: allPass,
@@ -466,7 +482,7 @@ describe("judgeCoreChanges order", () => {
     const near = "packages/store/test/adapters.unit.test.ts";
     const far = "apps/service/test/pages.unit.test.ts";
     const integration = "test/integration/chat.test.ts";
-    const order = (caughtBefore = new Map()) => {
+    const order = (caughtBefore = new Map(), untouchedExpectations = []) => {
       const files = [integration, far, near, named];
       const distances = new Map([
         [named, 5],
@@ -478,6 +494,7 @@ describe("judgeCoreChanges order", () => {
         caughtBefore,
         distanceOf: (file) => distances.get(file),
         sizeOf: () => 1,
+        expectsMoreIn: (file) => !untouchedExpectations.includes(file),
       });
       return likeliestFirst(files, rank).flat();
     };
@@ -488,6 +505,19 @@ describe("judgeCoreChanges order", () => {
 
     it("moves a test that already caught another file of this PR ahead of the ones that caught nothing", () => {
       expect(order(new Map([[integration, 2]]))).toEqual([named, integration, near, far]);
+    });
+
+    it("leaves a test whose edit expects nothing new for last, even the one named after the changed file (PR 1740)", () => {
+      expect(order(new Map(), [named])).toEqual([near, far, integration, named]);
+    });
+
+    it("sees a new or changed expectation in an edit, and REVERSE: not in wiring or in a removed one", () => {
+      expect(expectsMore("+++ b/x.test.ts\n+    expect(value).toBe(2);")).toBe(true);
+      expect(expectsMore('+++ b/x.test.ts\n+  it.each([1])("adds", () => {')).toBe(true);
+      expect(expectsMore("+++ b/x.test.ts\n+      note: (input) => dispatch.note(input),")).toBe(
+        false,
+      );
+      expect(expectsMore("+++ b/it(x).test.ts\n-    expect(value).toBe(1);")).toBe(false);
     });
   });
 
