@@ -1,7 +1,12 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "10f207f3f2d3"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrDAMumWNaQSV9k2b4SwweYg"
+approved_at: "2026-12-23T07:39:11Z"
+approved_choice: "同意，照原型改"
+implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md, docs/adr/0386-the-developer-pages-answer-one-decision-each.md"
@@ -192,7 +197,7 @@ flowchart LR
 
 四步都属于这次，连着做完，每步一个 PR：
 
-1. **新问题不再被挡，两件同时做也不互相弄坏。** 决定 4、6，和决定 7 的“主对话只接着最新那句往下写”。让路和防弄坏同一个 PR 上线，不先放开再补。
+1. **新问题不再被挡，两件同时做也不互相弄坏。** 决定 4、6，和决定 7 的“主对话只接着最新那句往下写”。让路和防弄坏同一个 PR 上线，不先放开再补。其中改文件那几条是线上现在就有的毛病，由改文件先进草稿的线程按 I-261223-xkg9 先修，这一步直接用修好的。
 2. **服务器写明每件事是为哪句话、是六种里的哪一种、几点真正开始、在等哪一件。** 决定 1，和决定 10 的记录、开发者页。
 3. **iPhone 和 Mac 换成新画法，删掉旧代码。** 决定 2、3、7、8。
 4. **话能带给旧任务，原处再试，自动记事故。** 决定 5、9，和决定 10 的事故。
