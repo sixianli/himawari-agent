@@ -353,6 +353,9 @@ export function browserTools(
     actionTimeoutMs: 5_000,
     timeZone: fixedTimeZone("Asia/Tokyo"),
     settleMs: 200,
+    slowAfterMs: 8_000,
+    reopenAfterMs: 20_000,
+    giveUpAfterMs: 30_000,
     maxDownloadBytes: 8 * 1024 * 1024,
     handOverWaitMs: 60_000,
     acceptsImages: (modelRef) => modelRef === "model-with-images",
@@ -396,6 +399,7 @@ export async function use(
 ) {
   if (!row) throw new Error("browser row missing");
   return browserTools.run(invocation, {
+    sendOut: async () => ({ approved: false }),
     authorizeSites: async (sites, display, step) => {
       const decision = await ownerScope.authorize(
         invocation,
@@ -437,6 +441,7 @@ export async function use(
     markExternalContent: async () => {
       await externalContent.mark(invocation.runId, "browser_page");
     },
+    markPlace: async () => undefined,
     saveDownload: async (download) => {
       savedDownloads.push(download);
       return `saved ${download.name}`;

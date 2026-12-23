@@ -21,6 +21,7 @@ afterEach(async () => {
 const SCRIPTS = [
   "scripts/check-new-tools.mjs",
   "scripts/check-incident-runs.mjs",
+  "scripts/pull-request-base.mjs",
   "scripts/check-incident-gates.mjs",
 ];
 const identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"];

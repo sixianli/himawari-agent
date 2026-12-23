@@ -1,7 +1,7 @@
 import { redactForExternalText, sequentialPlaceholderTag } from "@himawari-agent/sensitive-capture";
 
 export const DECISION_GATEWAY_BASE_URL = "https://ai-gateway.vercel.sh/v1";
-const MAX_REQUEST_BYTES = 32_768;
+export const DECISION_REQUEST_MAXIMUM_BYTES = 32_768;
 const MAX_RESPONSE_BYTES = 1_048_576;
 
 export interface DecisionGatewayOptions {
@@ -70,7 +70,8 @@ export function decisionGatewayBody(
     ],
     providerOptions: { gateway: { zeroDataRetention: true } },
   });
-  if (Buffer.byteLength(body, "utf8") > MAX_REQUEST_BYTES) throw failure("INPUT_TOO_LARGE");
+  if (Buffer.byteLength(body, "utf8") > DECISION_REQUEST_MAXIMUM_BYTES)
+    throw failure("INPUT_TOO_LARGE");
   return body;
 }
 
@@ -80,7 +81,20 @@ export async function askDecisionGateway(
   signal: AbortSignal,
   failure: (reason: DecisionGatewayFailure) => Error,
 ): Promise<unknown> {
-  const body = decisionGatewayBody(options.model, request, failure);
+  return postDecision(
+    options,
+    decisionGatewayBody(options.model, request, failure),
+    signal,
+    failure,
+  );
+}
+
+export async function postDecision(
+  options: DecisionGatewayOptions,
+  requestBody: string,
+  signal: AbortSignal,
+  failure: (reason: DecisionGatewayFailure) => Error,
+): Promise<unknown> {
   const base = (options.baseUrl ?? DECISION_GATEWAY_BASE_URL).replace(/\/+$/u, "");
   const response = await (options.fetch ?? globalThis.fetch)(`${base}/decisions`, {
     method: "POST",
@@ -89,7 +103,7 @@ export async function askDecisionGateway(
       "content-type": "application/json",
       accept: "application/json",
     },
-    body,
+    body: requestBody,
     signal,
   });
   if (!response.ok) throw failure(`HTTP_${response.status}`);
