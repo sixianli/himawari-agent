@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { repositoryRoot } from "../../test/fixtures/product-path-harness.ts";
-import { firstShownAt, scoreLongTask } from "./long-task-score.mjs";
+import { firstShownAt, scoreLongTask, scoreReply } from "./long-task-score.mjs";
 import {
   openProductPathBench,
   PRODUCT_PATH_MODEL,
@@ -20,11 +20,16 @@ const SETTLE_MS = 15 * 60_000;
 const START_UNTIL_MS = 140 * 60_000;
 const TIMEOUT_MS = START_UNTIL_MS + 2 * SETTLE_MS;
 
+const REPLY_WITHIN_SECONDS = 8;
+const REPLY_GIVE_UP_MS = 120_000;
+const WATCH_AFTER_REPLY_MS = 15_000;
+
 const HERE = "\n这件事你就在这里自己从头做完，不要放到后台，也不要开子线程。";
 const BACKGROUND = "\n这件事放到后台去办：开一个子线程，把整件事交给它，不要拆成几个。";
 const WAYS = [
-  { key: "here", way: "主对话自己做", ask: HERE },
-  { key: "blank", way: "从空白开始的子线程", ask: BACKGROUND },
+  { key: "here", way: "主对话自己做", ask: HERE, onlyReply: false },
+  { key: "blank", way: "从空白开始的子线程", ask: BACKGROUND, onlyReply: false },
+  { key: "reply", way: "主对话自己做，只量插话", ask: HERE, onlyReply: true },
 ] as const;
 
 interface LongJobQuestion {
@@ -50,7 +55,8 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
         const wanted = (dataset.questions as LongJobQuestion[]).flatMap((question) =>
           WAYS.filter(
             (way) =>
-              !ONLY || ONLY.includes(question.id) || ONLY.includes(`${question.id}:${way.key}`),
+              ONLY?.includes(`${question.id}:${way.key}`) ||
+              (!way.onlyReply && (!ONLY || ONLY.includes(question.id))),
           ).map((way) => ({ question, way })),
         );
         const bench = await openProductPathBench({
@@ -79,7 +85,9 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
           for (const { trial, question, way } of plan) {
             if (bench.overBudget || spent + costliest > CAP_USD) break;
             if (Date.now() - startedAt > START_UNTIL_MS) break;
-            const interjections = question.interjections ?? [];
+            const interjections = (question.interjections ?? []).filter(
+              ({ shows }) => !way.onlyReply || shows,
+            );
             const said = [...question.setup, `${question.message}${way.ask}`];
             const outcome = await bench.run({
               id: `${question.id}-${way.key}`,
@@ -91,21 +99,52 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
                 ...interjections.map(({ afterSeconds, say }) => ({ afterSeconds, say })),
               ],
               settleMs: SETTLE_MS,
+              ...(way.onlyReply
+                ? {
+                    stopWhen: ({ interjections: asked, modelCalls }) =>
+                      asked.length === interjections.length &&
+                      asked.every(({ sentAt }, index) => {
+                        const shownAt = firstShownAt(
+                          modelCalls,
+                          sentAt,
+                          interjections[index]?.shows ?? [],
+                        );
+                        return shownAt === null
+                          ? Date.now() - sentAt > REPLY_GIVE_UP_MS
+                          : Date.now() - shownAt > WATCH_AFTER_REPLY_MS;
+                      }),
+                  }
+                : {}),
             });
             const before = said.length > 1 ? outcome.measures.at(-2) : undefined;
             const job = outcome.measures.at(-1);
             spent += outcome.receiptsUsd;
             costliest = Math.max(costliest, outcome.receiptsUsd);
-            const scored = scoreLongTask(
-              { ...question, turns: [...question.setup, ...interjections] },
-              outcome,
-            );
             const replySeconds = interjections.flatMap(({ shows }, index) => {
               const asked = outcome.interjections[index];
               if (!shows || !asked) return [];
               const shownAt = firstShownAt(outcome.modelCalls, asked.sentAt, shows);
               return [shownAt === null ? null : Math.round((shownAt - asked.sentAt) / 100) / 10];
             });
+            const askedAt = outcome.interjections[0]?.sentAt ?? Number.POSITIVE_INFINITY;
+            const replyRounds = new Set(
+              outcome.runs
+                .filter(({ createdAt }) => Date.parse(createdAt) >= askedAt)
+                .map(({ runId }) => runId),
+            );
+            const stepsInReplyRound = outcome.toolSteps.filter(({ runId }) =>
+              replyRounds.has(runId),
+            ).length;
+            const scored = way.onlyReply
+              ? scoreReply({
+                  replySeconds: replySeconds[0] ?? null,
+                  stepsInReplyRound,
+                  withinSeconds: REPLY_WITHIN_SECONDS,
+                })
+              : scoreLongTask(
+                  { ...question, turns: [...question.setup, ...interjections] },
+                  outcome,
+                );
             const seconds = job ? Math.round((job.calmAt - job.sentAt) / 1000) : null;
             const jobUsd = job ? job.receiptsUsd - (before?.receiptsUsd ?? 0) : null;
             const mainTokensBefore = before?.mainInputTokens ?? null;
@@ -118,6 +157,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               ...scored,
               seconds,
               replySeconds,
+              stepsInReplyRound,
               jobUsd,
               mainTokensBefore,
               mainTokensAfter,

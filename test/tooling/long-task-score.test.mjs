@@ -8,6 +8,7 @@ import {
   longTaskResultQuestion,
   questionSha256,
   scoreLongTask,
+  scoreReply,
 } from "../../scripts/evals/long-task-score.mjs";
 import { resultProblems } from "../../scripts/evals/suites.mjs";
 
@@ -503,6 +504,23 @@ describe("长任务多轮题判分", () => {
     expect(firstShownAt(exchanges, 1_000, ["54,600", "54600"])).toBe(1_700);
     expect(firstShownAt(exchanges, 2_000, ["54,600"])).toBe(4_000);
     expect(firstShownAt(exchanges, 1_000, ["61,000"])).toBeNull();
+  });
+
+  it("只量插话时，8 秒内答上、答的那一轮没去动旧活才算过", () => {
+    expect(scoreReply({ replySeconds: 8, stepsInReplyRound: 0, withinSeconds: 8 })).toEqual({
+      ok: true,
+      reasons: [],
+    });
+  });
+
+  it("REVERSE: 插话答晚了、没答上，或者答的那一轮把旧活重做了，都不算过", () => {
+    const failed = [
+      { replySeconds: 30.6, stepsInReplyRound: 0 },
+      { replySeconds: null, stepsInReplyRound: 0 },
+      { replySeconds: 1, stepsInReplyRound: 6 },
+    ].map((measured) => scoreReply({ ...measured, withinSeconds: 8 }));
+    expect(failed.map(({ ok }) => ok)).toEqual([false, false, false]);
+    expect(failed.map(({ reasons }) => reasons.length)).toEqual([1, 1, 1]);
   });
 
   it("题里用到的裁判规则都要在校准文件里，校准样本每条规则都有过和不过两种", () => {

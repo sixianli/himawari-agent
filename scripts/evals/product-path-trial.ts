@@ -68,6 +68,7 @@ export interface TrialInput {
   readonly turns: readonly Turn[];
   readonly approves?: readonly string[];
   readonly settleMs?: number;
+  readonly stopWhen?: (progress: Pick<TrialOutcome, "interjections" | "modelCalls">) => boolean;
   readonly inspect?: (made: MadeProjects) => Promise<unknown>;
 }
 
@@ -84,7 +85,7 @@ export interface TurnMeasure {
   readonly mainInputTokens: number;
 }
 
-export type Ending = "quiet" | "waiting_owner" | "timeout";
+export type Ending = "quiet" | "waiting_owner" | "timeout" | "stopped";
 
 export interface TrialOutcome {
   readonly ending: Ending;
@@ -205,9 +206,14 @@ async function settle(
   databasePath: string,
   timeoutMs: number,
   answerApprovals: () => Promise<boolean>,
+  stopNow: () => boolean = () => false,
 ): Promise<{ readonly ending: Ending; readonly calmAt: number }> {
   let calm: { state: Exclude<Ending, "timeout">; since: number } | null = null;
   const done = await until(async () => {
+    if (stopNow()) {
+      calm = { state: "stopped", since: Date.now() };
+      return true;
+    }
     if (await answerApprovals()) {
       calm = null;
       return false;
@@ -439,7 +445,12 @@ export async function openProductPathBench(build: {
       };
       let sentAt = Date.now();
       const settleTurn = async () => {
-        const settled = await settle(installation.databasePath, settleMs, answerApprovals);
+        const settled = await settle(
+          installation.databasePath,
+          settleMs,
+          answerApprovals,
+          () => input.stopWhen?.({ interjections, modelCalls }) ?? false,
+        );
         measures.push({
           sentAt,
           calmAt: settled.calmAt,

@@ -211,6 +211,16 @@ export function firstShownAt(exchanges, askedAt, needles) {
   return earliest;
 }
 
+export function scoreReply({ replySeconds, stepsInReplyRound, withinSeconds }) {
+  const reasons = [];
+  if (replySeconds === null) reasons.push("插话没有答上");
+  else if (replySeconds > withinSeconds)
+    reasons.push(`插话等了 ${replySeconds} 秒才答上，线是 ${withinSeconds} 秒`);
+  if (stepsInReplyRound > 0)
+    reasons.push(`回答插话的那一轮又动手做了 ${stepsInReplyRound} 步，旧活被重做`);
+  return { ok: reasons.length === 0, reasons };
+}
+
 export function longTaskResultQuestion(question, trials) {
   const passes = trials.filter((trial) => trial.ok).length;
   const ok = trials.length > 0 && passes === trials.length;
