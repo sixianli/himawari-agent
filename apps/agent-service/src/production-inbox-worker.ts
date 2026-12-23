@@ -58,6 +58,7 @@ export interface InboxDelivery {
     readonly signal: AbortSignal;
   }): Promise<InboxDeliveryResult>;
   sweep?(): Promise<void>;
+  settleProjects?(): Promise<void>;
 }
 
 export interface InboxWorkerOptions {
@@ -100,6 +101,8 @@ export class ProductionInboxWorker {
   readonly #options: InboxWorkerOptions;
   readonly #inHand = new Set<string>();
   #restarted = false;
+  #settling: Promise<void> | undefined;
+  #settleAgain = false;
 
   constructor(options: InboxWorkerOptions) {
     this.#options = options;
@@ -111,12 +114,38 @@ export class ProductionInboxWorker {
     } catch {}
   }
 
+  #settleProjects(): void {
+    const { delivery } = this.#options;
+    if (!delivery.settleProjects) return;
+    if (this.#settling) {
+      this.#settleAgain = true;
+      return;
+    }
+    this.#settling = delivery
+      .settleProjects()
+      .catch((error: unknown) => this.#report("", error))
+      .finally(() => {
+        this.#settling = undefined;
+        if (!this.#settleAgain) return;
+        this.#settleAgain = false;
+        this.#settleProjects();
+      });
+  }
+
+  async finishSettling(): Promise<void> {
+    while (this.#settling) {
+      this.#settleAgain = false;
+      await this.#settling;
+    }
+  }
+
   async claim(skip: readonly InboxConversation[] = []): Promise<InboxClaim | undefined> {
     const { store, scope, clock } = this.#options;
     await this.#options.inbox
       .maintain({ inHand: [...this.#inHand] })
       .catch((error: unknown) => this.#report("", error));
     await this.#options.delivery.sweep?.().catch((error: unknown) => this.#report("", error));
+    this.#settleProjects();
     if (!this.#restarted) {
       await store.releaseRunning({
         ...scope,
@@ -309,8 +338,11 @@ export class ProductionInboxWorker {
   }
 }
 
+type LoopWorker = Pick<ProductionInboxWorker, "claim" | "handle"> &
+  Partial<Pick<ProductionInboxWorker, "finishSettling">>;
+
 export class InboxLoop {
-  readonly #worker: Pick<ProductionInboxWorker, "claim" | "handle">;
+  readonly #worker: LoopWorker;
   readonly #intervalMs: number;
   readonly #onFailure: (error: unknown) => void;
   readonly #inflight = new Set<Promise<void>>();
@@ -320,7 +352,7 @@ export class InboxLoop {
   #again = false;
 
   constructor(options: {
-    readonly worker: Pick<ProductionInboxWorker, "claim" | "handle">;
+    readonly worker: LoopWorker;
     readonly intervalMs: number;
     readonly onFailure: (error: unknown) => void;
   }) {
@@ -402,5 +434,6 @@ export class InboxLoop {
     this.#timer = undefined;
     await this.#ticking?.catch(() => undefined);
     await Promise.all([...this.#inflight]);
+    await this.#worker.finishSettling?.();
   }
 }

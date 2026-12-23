@@ -1,5 +1,6 @@
 import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
+  type OwnMailSender,
   ownerLocalInstant,
   ownerLocalTimestamp,
   type ProactiveMail,
@@ -19,7 +20,7 @@ const SEARCH_ARGUMENTS = ["query", "after", "before", "pageToken"];
 const ACCOUNT_LIMIT = 320;
 const SEARCH_RESULTS = 20;
 const BODY_LIMIT = 6000;
-const MAIL_LIMIT = 30;
+export const MAIL_LIMIT = 30;
 const READ_TIMEOUT_MS = 30_000;
 
 export class MailReadInputError extends Error {
@@ -31,10 +32,25 @@ export class MailReadInputError extends Error {
   }
 }
 
+export type MailRecord = Pick<
+  ProactiveMail,
+  | "messageId"
+  | "threadId"
+  | "from"
+  | "subject"
+  | "snippet"
+  | "receivedAt"
+  | "sentByOwner"
+  | "body"
+  | "bodyTruncated"
+  | "bodyUnavailable"
+  | "attachments"
+> & { readonly sender?: OwnMailSender; readonly files?: readonly string[] };
+
 export type MailThreadRead =
   | {
       readonly kind: "thread";
-      readonly mails: readonly ProactiveMail[];
+      readonly mails: readonly MailRecord[];
       readonly account: string;
     }
   | { readonly kind: "not_connected" | "not_found" | "unsupported" | "failed" }
@@ -43,11 +59,12 @@ export type MailThreadRead =
 export type MailSearch =
   | {
       readonly kind: "found";
-      readonly mails: readonly ProactiveMail[];
+      readonly mails: readonly MailRecord[];
       readonly mailAccounts: readonly string[];
       readonly searchedAccounts: readonly string[];
       readonly unavailableAccounts: readonly string[];
       readonly more: readonly { readonly account: string; readonly pageToken: string }[];
+      readonly ownerMailbox?: "not_connected" | "unsupported" | "failed";
     }
   | { readonly kind: "not_connected" | "unsupported" | "failed" }
   | { readonly kind: "unknown_account"; readonly available: readonly string[] };
@@ -182,6 +199,7 @@ export class ProductionMailRead {
       ...(before ? { before: before.text } : {}),
       timeZone: this.#timeZone.current(),
       searchedAccounts: found.searchedAccounts,
+      ...(found.ownerMailbox ? { userMailbox: found.ownerMailbox } : {}),
       ...(found.unavailableAccounts.length > 0
         ? { unavailableAccounts: found.unavailableAccounts }
         : {}),
@@ -197,6 +215,7 @@ export class ProductionMailRead {
           receivedAt: ownerLocalTimestamp(mail.receivedAt, this.#timeZone.current()),
           subject: mail.subject,
           sentByOwner: mail.sentByOwner,
+          ...(mail.sender ? { sender: mail.sender } : {}),
           snippet: plainModelText(mail.snippet, 600),
         })),
     };
@@ -216,7 +235,7 @@ function optionalText(value: unknown, limit: number): string | undefined | null 
   return value.trim();
 }
 
-function mailView(mail: ProactiveMail, timeZone: string) {
+function mailView(mail: MailRecord, timeZone: string) {
   const body = mail.body === null ? null : windowMailBody(mail.body, BODY_LIMIT);
   return {
     id: mail.messageId,
@@ -224,7 +243,9 @@ function mailView(mail: ProactiveMail, timeZone: string) {
     receivedAt: ownerLocalTimestamp(mail.receivedAt, timeZone),
     subject: mail.subject,
     sentByOwner: mail.sentByOwner,
+    ...(mail.sender ? { sender: mail.sender } : {}),
     attachments: mail.attachments.map(({ filename }) => filename),
+    ...(mail.files ? { files: mail.files } : {}),
     text: plainModelText(body?.text ?? mail.snippet, BODY_LIMIT + 100),
     complete: body !== null && !body.truncated && !mail.bodyTruncated && !mail.bodyUnavailable,
   };
