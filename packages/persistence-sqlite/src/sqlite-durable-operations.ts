@@ -94,6 +94,7 @@ import { SqliteDeviceActionOperations } from "./sqlite-device-action-operations.
 import { SqliteExternalMemoryProposalOperations } from "./sqlite-external-memory-proposal-operations.ts";
 import { SqliteInboxOperations } from "./sqlite-inbox-operations.ts";
 import { SqliteLegacyRunStorageOperations } from "./sqlite-legacy-run-storage-operations.ts";
+import { SqliteMailAllowanceOperations } from "./sqlite-mail-allowance-operations.ts";
 import { SqliteMainThreadReviewOperations } from "./sqlite-main-thread-review-operations.ts";
 import { SqliteMcpConnectionOperations } from "./sqlite-mcp-connection-operations.ts";
 import { SqliteMcpMemorySyncOperations } from "./sqlite-mcp-memory-sync-operations.ts";
@@ -110,7 +111,7 @@ import { SqliteModelInvocationOperations } from "./sqlite-model-invocation-opera
 import { SqliteModelRequestTextOperations } from "./sqlite-model-request-text-operations.ts";
 import { SqliteModelRouteAlertOperations } from "./sqlite-model-route-alert-operations.ts";
 import { SqliteModelUsageOperations } from "./sqlite-model-usage-operations.ts";
-import { SqliteLedgerObservationOperations } from "./sqlite-observation-operations.ts";
+import { SqliteOwnMailboxOperations } from "./sqlite-own-mailbox-operations.ts";
 import { SqliteOwnerPreferencesOperations } from "./sqlite-owner-preferences-operations.ts";
 import { SqliteOwnerRuleOperations } from "./sqlite-owner-rule-operations.ts";
 import { SqliteOwnerTimeZoneOperations } from "./sqlite-owner-time-zone-operations.ts";
@@ -416,6 +417,8 @@ export class SqliteDurableOperations {
   private readonly ownerRules: SqliteOwnerRuleOperations;
   private readonly inbox: SqliteInboxOperations;
   private readonly mainThreadReviews: SqliteMainThreadReviewOperations;
+  private readonly ownMailbox: SqliteOwnMailboxOperations;
+  private readonly mailAllowance: SqliteMailAllowanceOperations;
   private readonly projects: SqliteProjectOperations;
   private readonly subthreads: SqliteSubthreadOperations;
   private readonly correctionReview: SqliteCorrectionReviewOperations;
@@ -434,7 +437,6 @@ export class SqliteDurableOperations {
   private readonly actionLedger: SqliteActionLedgerOperations;
   private readonly developerMetrics: SqliteDeveloperMetricsOperations;
   private readonly decisionLedger: SqliteDecisionLedgerOperations;
-  private readonly ledgerObservation: SqliteLedgerObservationOperations;
   private readonly ownerPreferences: SqliteOwnerPreferencesOperations;
   private readonly modelRouteAlerts: SqliteModelRouteAlertOperations;
   private readonly ownerTimeZones: SqliteOwnerTimeZoneOperations;
@@ -528,6 +530,8 @@ export class SqliteDurableOperations {
       fail,
       assertDiskHeadroom,
     );
+    this.ownMailbox = new SqliteOwnMailboxOperations(database, fail, assertDiskHeadroom);
+    this.mailAllowance = new SqliteMailAllowanceOperations(database, fail);
     this.projects = new SqliteProjectOperations(database, fail, assertDiskHeadroom);
     this.subthreads = new SqliteSubthreadOperations(database, fail, assertDiskHeadroom);
     this.correctionReview = new SqliteCorrectionReviewOperations(
@@ -571,11 +575,6 @@ export class SqliteDurableOperations {
     this.actionLedger = new SqliteActionLedgerOperations(database, fail, assertDiskHeadroom);
     this.developerMetrics = new SqliteDeveloperMetricsOperations(database, fail);
     this.decisionLedger = new SqliteDecisionLedgerOperations(database, fail, assertDiskHeadroom);
-    this.ledgerObservation = new SqliteLedgerObservationOperations(
-      database,
-      fail,
-      assertDiskHeadroom,
-    );
     this.ownerPreferences = new SqliteOwnerPreferencesOperations(
       database,
       fail,
@@ -781,6 +780,9 @@ export class SqliteDurableOperations {
       return this.developerMetrics.execute(operation, payload);
     if (operation.startsWith("ownerRule.")) return this.ownerRules.execute(operation, payload);
     if (operation.startsWith("inbox.")) return this.inbox.execute(operation, payload);
+    if (operation.startsWith("mailAllowance."))
+      return this.mailAllowance.execute(operation, payload);
+    if (operation.startsWith("ownMailbox.")) return this.ownMailbox.execute(operation, payload);
     if (operation.startsWith("mainThreadReview."))
       return this.mainThreadReviews.execute(operation, payload);
     if (operation.startsWith("project.")) return this.projects.execute(operation, payload);
@@ -789,8 +791,6 @@ export class SqliteDurableOperations {
       return this.correctionReview.execute(operation, payload);
     if (operation.startsWith("decisionLedger."))
       return this.decisionLedger.execute(operation, payload);
-    if (operation.startsWith("ledgerObservation."))
-      return this.ledgerObservation.execute(operation, payload);
     if (operation.startsWith("ownerPreferences."))
       return this.ownerPreferences.execute(operation, payload);
     if (operation.startsWith("modelRouteAlerts."))
