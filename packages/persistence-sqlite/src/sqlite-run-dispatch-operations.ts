@@ -22,7 +22,6 @@ import {
 import type Database from "better-sqlite3";
 import { SqliteModelBudgetOperations } from "./sqlite-model-budget-operations.ts";
 import { SqliteModelInvocationOperations } from "./sqlite-model-invocation-operations.ts";
-import { PROJECT_LINE_RUN_SQL } from "./sqlite-project-operations.ts";
 import {
   HANDOVER_PAUSE_SQL,
   hasHandoverPause,
@@ -31,6 +30,12 @@ import {
 } from "./sqlite-queued-tool-batch.ts";
 import { writeRunReceiptInTransaction } from "./sqlite-run-lifecycle-operations.ts";
 import { RUN_COMPLETION_RECOVERY_SQL } from "./sqlite-run-resource-guard.ts";
+import {
+  BLOCKS_LATER_RUNS_SQL,
+  HAS_OWN_ROOM_SQL,
+  HELD_IN_INBOX_SQL,
+  listSetAside,
+} from "./sqlite-run-set-aside.ts";
 import { SANDBOX_RESERVATION_NEVER_STARTED_SQL } from "./sqlite-sandbox-reservation-never-started.ts";
 import {
   RUN_EXPIRED_RECONCILIATION_SQL,
@@ -230,6 +235,8 @@ export class SqliteRunDispatchOperations {
           return this.renewSync(value as Parameters<SqliteRunDispatchOperations["renew"]>[0]);
         case "runDispatch.release":
           return this.releaseSync(value as Parameters<SqliteRunDispatchOperations["release"]>[0]);
+        case "runDispatch.listSetAside":
+          return this.listSetAsideSync(value as Parameters<RunDispatchPort["listSetAside"]>[0]);
         case "runDispatch.assertHeld":
           return this.assertHeldSync(
             value as Parameters<SqliteRunDispatchOperations["assertHeld"]>[0],
@@ -274,8 +281,8 @@ export class SqliteRunDispatchOperations {
            ON current_turn.run_id = r.id AND current_turn.owner_id = r.owner_id
              AND current_turn.agent_id = r.agent_id
          WHERE r.owner_id = @ownerId AND r.agent_id = @agentId
-           AND (@projectLines IS NULL OR (${PROJECT_LINE_RUN_SQL}) = @projectLines)
            AND r.status IN ('accepted', 'building_context', 'running', 'awaiting_approval', 'reconciling_external_result')
+           AND (@needsRoom IS NULL OR ${HAS_OWN_ROOM_SQL} <> @needsRoom)
            AND (
              (r.status<>'reconciling_external_result' AND COALESCE(c.terminal_status,'')<>'completed' AND (
              (r.status = 'accepted' AND (c.phase IS NULL OR c.phase = 'accepted'))
@@ -310,31 +317,14 @@ export class SqliteRunDispatchOperations {
              WHERE current_turn.thread_id IS NOT NULL
                AND earlier_turn.thread_id = current_turn.thread_id
                AND earlier_turn.turn_index < current_turn.turn_index
-               AND NOT EXISTS (
-                 SELECT 1 FROM run_background_holds earlier_hold
-                 WHERE earlier_hold.owner_id = earlier_run.owner_id
-                   AND earlier_hold.agent_id = earlier_run.agent_id
-                   AND earlier_hold.run_id = earlier_run.id AND earlier_hold.released_at IS NULL
-               )
-               AND earlier_run.status IN (
-                 'accepted', 'building_context', 'running', 'reconciling_external_result'
-               )
+               AND earlier_run.${BLOCKS_LATER_RUNS_SQL}
            )
            AND NOT EXISTS (
              SELECT 1 FROM run_background_holds hold
              WHERE hold.owner_id = r.owner_id AND hold.agent_id = r.agent_id
                AND hold.run_id = r.id AND hold.released_at IS NULL
            )
-           AND NOT EXISTS (
-             SELECT 1 FROM thread_messages held_message
-             JOIN inbox_events held ON held.owner_id = held_message.owner_id
-               AND held.agent_id = held_message.agent_id
-               AND held.source_kind = '${OWNER_MESSAGE_INBOX_KIND}'
-               AND held.source_ref = held_message.id
-             WHERE held_message.run_id = r.id AND held_message.owner_id = r.owner_id
-               AND held_message.agent_id = r.agent_id AND held_message.role = 'owner'
-               AND held.status IN ('queued', 'running')
-           )
+           AND NOT ${HELD_IN_INBOX_SQL}
          ORDER BY r.created_at, r.id
          LIMIT @limit`,
       )
@@ -343,9 +333,22 @@ export class SqliteRunDispatchOperations {
         agentId: this.scope.agentId,
         resourceNow: now,
         limit,
-        projectLines: input.projectLines === undefined ? null : Number(input.projectLines),
+        ownerMessageKind: OWNER_MESSAGE_INBOX_KIND,
+        needsRoom: input.needsRoom === undefined ? null : Number(input.needsRoom),
       });
     return rows.map((row) => this.candidate(record(row), false));
+  }
+
+  async listSetAside(input: Parameters<RunDispatchPort["listSetAside"]>[0]) {
+    return this.listSetAsideSync(input);
+  }
+
+  private listSetAsideSync(input: Parameters<RunDispatchPort["listSetAside"]>[0]) {
+    return listSetAside(this.database, {
+      ownerId: createOwnerId(this.scope.ownerId),
+      agentId: createAgentId(this.scope.agentId),
+      runIds: input.runIds,
+    });
   }
 
   async listReconciliationRequired(
@@ -1467,15 +1470,7 @@ export class SqliteRunDispatchOperations {
              AND earlier_run.agent_id = earlier_turn.agent_id
            WHERE earlier_turn.owner_id = ? AND earlier_turn.agent_id = ?
              AND earlier_turn.thread_id = ? AND earlier_turn.turn_index < ?
-             AND NOT EXISTS (
-               SELECT 1 FROM run_background_holds earlier_hold
-               WHERE earlier_hold.owner_id = earlier_run.owner_id
-                 AND earlier_hold.agent_id = earlier_run.agent_id
-                 AND earlier_hold.run_id = earlier_run.id AND earlier_hold.released_at IS NULL
-             )
-             AND earlier_run.status IN (
-               'accepted', 'building_context', 'running', 'reconciling_external_result'
-             )
+             AND earlier_run.${BLOCKS_LATER_RUNS_SQL}
            LIMIT 1`,
         )
         .get(this.scope.ownerId, this.scope.agentId, run.threadId, run.turnIndex)

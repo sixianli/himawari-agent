@@ -4,7 +4,7 @@ import type { Duplex } from "node:stream";
 import type { PairedDeviceScope } from "@himawari-agent/application";
 import { type WebSocket, WebSocketServer } from "ws";
 import type { DeviceBrowserLive, DeviceBrowserLiveMessage } from "./device-browser-live.js";
-import { closeSocketsWithService } from "./service-closing-sockets.js";
+import { socketsOfService } from "./service-closing-sockets.js";
 
 export const DEVICE_BROWSER_CHROME_SOCKET_PATH = "/api/device/v1/browser/chrome/socket";
 export const DEVICE_BROWSER_CHROME_PROTOCOL = "himawari.chrome.v1";
@@ -115,7 +115,7 @@ export function deviceBrowserChromeUpgrade(
     perMessageDeflate: false,
     handleProtocols: () => DEVICE_BROWSER_CHROME_PROTOCOL,
   });
-  closeSocketsWithService(sockets, closing);
+  const upgrade = socketsOfService(sockets, closing);
   return (request: IncomingMessage, socket: Duplex, head: Buffer): number | null => {
     if (request.method !== "GET") return 404;
     const raw = request.headers["sec-websocket-protocol"];
@@ -124,7 +124,7 @@ export function deviceBrowserChromeUpgrade(
     const identity = options.tokens.redeem(token);
     if (!identity) return 401;
     const chrome = options.open(identity);
-    sockets.handleUpgrade(request, socket, head, (connection) => connect(connection, chrome));
+    upgrade(request, socket, head, (connection) => connect(connection, chrome));
     return null;
   };
 }

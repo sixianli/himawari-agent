@@ -86,6 +86,7 @@ import {
   FileSetupCodeSource,
   type HostProviderSecretSource,
   type HostSecretMaterialSource,
+  type HttpGatewayClosedConnections,
   type HttpGatewayPayloadAdmissionPort,
   type HttpGatewayPayloadContentType,
   type HttpGatewayServerOptions,
@@ -165,7 +166,11 @@ import {
 import type { ProductionDeviceLateReads } from "./production-device-late-reads.js";
 import { PRODUCTION_FILES_OPERATIONS, ProductionFilesControl } from "./production-files-control.js";
 import { PRODUCTION_HOME_OPERATIONS, ProductionHomeControl } from "./production-home.js";
-import { inboxApprovalWaitMs, productionInbox } from "./production-inbox-composition.js";
+import {
+  inboxApprovalWaitMs,
+  makeWayAfter,
+  productionInbox,
+} from "./production-inbox-composition.js";
 import { type InboxRunRegistry, ProductionInboxDelivery } from "./production-inbox-delivery.js";
 import type { InboxDelivery } from "./production-inbox-worker.js";
 import { registerIncomingMailRoute } from "./production-incoming-mail-route.js";
@@ -345,6 +350,7 @@ export interface ProductionHttpCompositionOptions {
   readonly untoldResults?: Pick<ProductionUntoldResults, "registerSources" | "attach">;
   readonly onCommandAccepted?: (path: string) => void;
   readonly onSlowRequest?: (request: HttpGatewaySlowRequest) => void;
+  readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
   readonly onDeviceAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
   readonly onSearchIndexDiagnostic?: (event: Record<string, string>) => void;
   readonly deviceActions?: {
@@ -436,7 +442,10 @@ export interface ProductionHttpCompositionOptions {
       readonly reviews?: ProductionReviews;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
-      readonly steering?: Pick<ProductionOwnerSteering, "listening" | "deliver" | "steer">;
+      readonly steering?: Pick<
+        ProductionOwnerSteering,
+        "listening" | "deliver" | "steer" | "offer" | "answering"
+      >;
       readonly wakeRuns: () => void;
     };
     readonly onDiagnostic?: (event: Record<string, string>) => void;
@@ -1218,6 +1227,7 @@ export async function createProductionHttpComposition(
         limit: () =>
           configuration.runPolicy?.inbox?.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun,
         clock: { now: clock },
+        waitMs: makeWayAfter(configuration).ownerWaitMs,
         released: () => {
           ownerSpoke();
           mainThreadInbox.wakeRuns();
@@ -1240,6 +1250,9 @@ export async function createProductionHttpComposition(
         protector: payloadProtector,
         clock: { now: clock },
         approvalWaitMs: inboxApprovalWaitMs(configuration),
+        makeWayAfter: makeWayAfter(configuration),
+        eventsHeldBack: () => options.modelOutage?.allows(clock()) === false,
+        madeWay: () => mainThreadInbox.wakeRuns(),
         ...(cancelWithCards ? { cancelRun: cancelWithCards } : {}),
         ...(mainThreadInbox.subthreads ? { subthreads: mainThreadInbox.subthreads } : {}),
         ...(mainThreadInbox.steering
@@ -2080,6 +2093,7 @@ export async function createProductionHttpComposition(
         : {}),
     },
     ...(options.onSlowRequest ? { onSlowRequest: options.onSlowRequest } : {}),
+    ...(options.onClosed ? { onClosed: options.onClosed } : {}),
   });
   if (options.appConnections) registerAppConnectionRoutes(app, options.appConnections);
   if (options.proactive) registerProactiveRoutes(app, options.proactive);
