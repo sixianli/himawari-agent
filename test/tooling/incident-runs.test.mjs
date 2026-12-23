@@ -595,12 +595,8 @@ describe("failed runs on the default branch are counted without anyone rememberi
     expect(workflow).toContain(
       'run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then node scripts/check-incident-runs.mjs; fi',
     );
-    expect(workflow).toMatch(
-      /name: .*'ci\/required' \}\}\n[\s\S]*?permissions:[\s\S]*?actions: read/,
-    );
-    expect(workflow).toMatch(
-      /name: .*'ci\/required' \}\}\n[\s\S]*?permissions:[\s\S]*?pull-requests: read/,
-    );
+    expect(workflow).toMatch(/name: ci\/required\n[\s\S]*?permissions:[\s\S]*?actions: read/);
+    expect(workflow).toMatch(/name: ci\/required\n[\s\S]*?permissions:[\s\S]*?pull-requests: read/);
     const report = readFileSync(".github/workflows/incident-runs-report.yml", "utf8");
     expect(report).toMatch(/schedule:\n\s+- cron:/);
     expect(report).toContain("run: node scripts/check-incident-runs.mjs --report");

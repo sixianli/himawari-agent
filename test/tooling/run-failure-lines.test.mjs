@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { failureLines, slowestCaseLines } from "../../scripts/ci/run.mjs";
+import { failureLines, slowestCaseLines, slowestStepsLine } from "../../scripts/ci/run.mjs";
 
 const result = (status) => ({ checkId: "tests", matrixKey: "integration-1", status });
 
@@ -28,6 +31,24 @@ describe("检查没通过时把原因打进作业日志", () => {
     expect(failureLines(result("failed"), null)).toEqual([
       "CI_CHECK_STATUS tests/integration-1 failed",
     ]);
+  });
+});
+
+describe("the slowest steps of the shared checks", () => {
+  it("are printed from the command log even when everything passed, and nothing is printed for other jobs", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "himawari-slowest-"));
+    try {
+      expect(slowestStepsLine(directory)).toEqual([]);
+      writeFileSync(
+        path.join(directory, "check.log"),
+        "[lint] CHECK_SLOWEST is not this line\nCHECK_ALL_PASSED 79 steps\nCHECK_SLOWEST steps=4 workers=1 check:rule-registry=99s\n",
+      );
+      expect(slowestStepsLine(directory)).toEqual([
+        "CHECK_SLOWEST steps=4 workers=1 check:rule-registry=99s",
+      ]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });
 

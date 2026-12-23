@@ -60,7 +60,7 @@ jobs:
     needs: scope
     if: ${{ needs.scope.outputs.replay == '1' }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 300
+    timeout-minutes: 45
     env:
       HIMAWARI_REHEARSAL_MODEL_CACHE: /tmp/rehearsal-model-cache
       REHEARSAL_LOGS: /tmp/rehearsal-logs
@@ -140,7 +140,7 @@ jobs:
     needs: [scope, replay]
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.run == 'true' }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 300
+    timeout-minutes: 30
     env:
       HIMAWARI_REHEARSAL_MODEL_CACHE: /tmp/rehearsal-model-cache
       REHEARSAL_LOGS: /tmp/rehearsal-logs
