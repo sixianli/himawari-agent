@@ -628,6 +628,69 @@ function wrongClosures({ code }, entries) {
   return problems;
 }
 
+const LIST_OF_ONE_TYPE = /^\[\s*(?:[A-Z]\w*\.)*([A-Z]\w*)\s*\]\??$/u;
+
+function listParameters(files) {
+  const wanted = new Map();
+  const remember = (callee, text) => {
+    for (const part of splitGenericSafe(text)) {
+      const named = /^(?:@\w+(?:\([^)]*\))?\s+)*`?(\w+)`?(?:\s+`?\w+`?)?\s*:\s*/u.exec(part);
+      if (!named) continue;
+      const type = part
+        .slice(named[0].length)
+        .split(/(?<![=!<>])=(?!=)/u)[0]
+        .trim();
+      const key = `${callee} ${named[1]}`;
+      wanted.set(key, [...(wanted.get(key) ?? []), LIST_OF_ONE_TYPE.exec(type)?.[1]]);
+    }
+  };
+  for (const { code } of files) {
+    for (const match of code.matchAll(/\bfunc\s+`?(\w+)`?\s*(?:<[^>(]*>)?\s*\(/gu)) {
+      const open = match.index + match[0].length - 1;
+      remember(match[1], code.slice(open + 1, matching(code, open)));
+    }
+    for (const { name, open, end } of typeBodies(code)) {
+      const body = code.slice(open + 1, end);
+      for (const init of bodyAtDepthOne(body).matchAll(/(?<![\w.])init[?!]?\s*\(/gu)) {
+        const opening = init.index + init[0].length - 1;
+        remember(name, body.slice(opening + 1, matching(body, opening)));
+      }
+    }
+  }
+  return wanted;
+}
+
+function isTuple(text) {
+  return (
+    text.startsWith("(") &&
+    matching(text, 0) === text.length - 1 &&
+    topLevelParts(text.slice(1, -1)).length > 1
+  );
+}
+
+function wrongElements({ file, code }, types, lists) {
+  const problems = [];
+  for (const match of code.matchAll(/(?<![\w@])`?(\w+)`?\(/gu)) {
+    if (DECLARES_IT.test(code.slice(Math.max(0, match.index - 24), match.index))) continue;
+    const open = match.index + match[0].length - 1;
+    for (const part of topLevelParts(code.slice(open + 1, matching(code, open)))) {
+      const written = /^`?(\w+)`?\s*:\s*(?=\[)/u.exec(part);
+      if (!written) continue;
+      const wanted = lists.get(`${match[1]} ${written[1]}`);
+      if (!wanted?.every((name) => name && resolve(types, name, file))) continue;
+      const list = part.slice(written[0].length);
+      if (matching(list, 0) !== list.length - 1) continue;
+      if (!topLevelParts(list.slice(1, -1)).some(isTuple)) continue;
+      problems.push({
+        index: match.index,
+        kind: "element",
+        text: `${match[1]}(${written[1]}:) takes=[${[...new Set(wanted)].join("|")}] written=[(…)]`,
+      });
+    }
+  }
+  return problems;
+}
+
 function missingMembers({ file, code }, types) {
   const renamed = renamedIn(code);
   const problems = [];
@@ -775,6 +838,7 @@ function problemsIn(files) {
   const types = describe(files);
   const parts = [...types.values()].flat();
   const entries = closureEntries(files);
+  const lists = listParameters(files);
   const everywhere = {
     everyone: new Set(
       parts.flatMap(({ kind, names, members }) =>
@@ -789,6 +853,7 @@ function problemsIn(files) {
       ...namesOutOfScope(read, types, everywhere),
       ...wrongCalls(read, types),
       ...wrongClosures(read, entries),
+      ...wrongElements(read, types, lists),
       ...missingMembers(read, types),
       ...missingNestedMembers(read, types),
     ].map(({ index, kind, text }) => ({
@@ -829,6 +894,8 @@ const WHAT_IT_MEANS = {
   call: "这样的参数和它现在的声明对不上（多传、少传或改了名）",
   closure:
     "写在这里的闭包收的参数个数，和 @Entry 现在声明的不一样（多半是别的 PR 给它加了或减了一个）",
+  element:
+    "这个参数现在收的是一列我们自己的类型，这里写的还是一列圆括号（多半是别的 PR 把它从圆括号换成了那个类型）",
   member: "这个类型里现在没有这个名字",
   pattern: "这里拆开的个数和这个枚举项现在声明的不一样（多半是别的 PR 给它加了或减了一项）",
   gone: "这个类型以前在这里声明过，现在没有一处声明它（多半是搬家时只删没带走，或被别的 PR 删了；要是苹果也有同名的类型、这里用的是苹果的，把名字加进 APPLE_TYPES_WE_ONCE_NAMED_OURS_AFTER）",

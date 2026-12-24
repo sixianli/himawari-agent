@@ -608,7 +608,7 @@ public enum DemoChatFixtures {
         reply["skillNotices"] = [["name": "expense-report", "title": "做报销表", "version": 1]]
         return osaka(
             messages: [message("m1", 1, role: "owner", at: start), reply],
-            runs: [("run:0a", "completed")],
+            runs: [.done("run:0a", for: "m1")],
             texts: ["text:m1": "把刚才的做法存成技能", "text:m2": "存好了，下次做报销表就照这个来。"]
         )
     }
