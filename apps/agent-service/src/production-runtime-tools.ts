@@ -37,6 +37,7 @@ import {
   type RuntimeBackgroundCommandNotice,
   type RuntimeRequest,
   type RuntimeSteerNote,
+  type RuntimeStepEnd,
   type RuntimeToolDescriptor,
   type RuntimeToolExecutionResult,
   type RuntimeToolInvocation,
@@ -744,7 +745,7 @@ export type ProductionRuntimeSandbox = Omit<SandboxAdmission, "prepare"> & {
 
 export interface ProductionRuntimeToolsOptions {
   readonly timeZone: OwnerTimeZoneReader;
-  readonly steering?: Pick<ProductionOwnerSteering, "subscribe">;
+  readonly steering?: Pick<ProductionOwnerSteering, "subscribe" | "follow">;
   readonly completeSandboxToolResult?: (
     input: { runId: string; invocationId: string },
     delivery: SandboxToolDelivery,
@@ -828,6 +829,12 @@ export interface ProductionRuntimeToolsOptions {
   readonly ids: IdGeneratorPort;
 }
 
+const NO_ONE_WAITING: RuntimeStepEnd = Object.freeze({
+  take: async () => [],
+  answering: () => undefined,
+  close: () => undefined,
+});
+
 export class ProductionRuntimeTools implements RuntimeToolPort {
   readonly #options: ProductionRuntimeToolsOptions;
   readonly #delegation: WorkerDelegationService;
@@ -857,6 +864,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     listener: (note: RuntimeSteerNote) => boolean,
   ): () => void {
     return this.#options.steering?.subscribe(runId, listener) ?? (() => undefined);
+  }
+
+  followStepEnds(runId: RuntimeRequest["runId"]): RuntimeStepEnd {
+    return this.#options.steering?.follow(runId) ?? NO_ONE_WAITING;
   }
 
   subscribeBackground(

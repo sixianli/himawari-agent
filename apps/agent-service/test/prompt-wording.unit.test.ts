@@ -66,9 +66,7 @@ const FORBIDDEN_WORDS: readonly (readonly [
   ["筛掉", /筛掉/u],
 ];
 
-const FORBIDDEN_WORD_EXCEPTIONS: Readonly<Record<string, string>> = {
-  "review.typesafe-questions": "外部服务 TypeSafe 的英文问题，背后模型没核实，Andy 定暂不动",
-};
+const FORBIDDEN_WORD_EXCEPTIONS: Readonly<Record<string, string>> = {};
 
 const EMPHASIS_WORDS = ["必须", "一律", "务必", "严格", "MUST", "CRITICAL"];
 

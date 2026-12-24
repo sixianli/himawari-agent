@@ -1,11 +1,26 @@
 import type { AgentId, MessageId, OwnerId, RunId } from "@himawari-agent/domain";
 import { isDataClassification, storedClassification } from "@himawari-agent/domain";
-import { CHAT_TASK_BOUNDARY } from "@himawari-agent/prompt-catalog";
+import {
+  BACKGROUND_JOB_FAILED,
+  BACKGROUND_JOB_RESULT,
+  BACKGROUND_JOB_WAITING,
+  BACKGROUND_JOB_WITHOUT_QUESTION,
+  BACKGROUND_JOB_WORKING,
+  BACKGROUND_JOBS_HEADER,
+  CHAT_TASK_BOUNDARY,
+  renderPrompt,
+} from "@himawari-agent/prompt-catalog";
 import { ApplicationPortError, PORT_ERROR_CODES } from "../ports/common.js";
 import {
+  BACKGROUND_JOBS_BLOCK_REF,
   contextArtifactOperationKey,
+  isLateMark,
   isProductContextRunState,
+  isProductContextSetAsides,
   type ProductContextEnvelopeV1,
+  type ProductContextQuestion,
+  type ProductContextRunState,
+  type ProductContextSetAside,
 } from "../ports/context-projection.js";
 import { isMemoryDates } from "../ports/memory-dates.js";
 import type { PayloadProtectorPort, PayloadStorePort } from "../ports/observability.js";
@@ -37,6 +52,27 @@ const REPLY_TAG = /^<reply to="([A-Za-z0-9_.:-]+)"\/>\n?/;
 const REPLY_TAGS = /<reply to="[^"<>\n]*"\/>\n?/g;
 const REPLY_QUOTE_LIMIT = 1000;
 const CURRENT_TASK_POLICY = CHAT_TASK_BOUNDARY.text;
+
+const BACKGROUND_JOB_LINES = {
+  working: BACKGROUND_JOB_WORKING,
+  waiting: BACKGROUND_JOB_WAITING,
+  failed: BACKGROUND_JOB_FAILED,
+};
+
+function backgroundJobState(
+  status: ProductContextRunState["status"],
+): keyof typeof BACKGROUND_JOB_LINES {
+  if (status === "awaiting_approval") return "waiting";
+  return status === "failed" ? "failed" : "working";
+}
+
+function quotedWords(text: string): string {
+  const plain = text
+    .replace(REPLY_TAGS, "")
+    .replace(ATTACHMENT_TAG, (_tag, name: string) => `[附件 ${name}]`)
+    .trim();
+  return plain.length > REPLY_QUOTE_LIMIT ? `${plain.slice(0, REPLY_QUOTE_LIMIT)}…` : plain;
+}
 
 function withoutRuntimeHistory(envelope: ProductContextEnvelopeV1): ProductContextEnvelopeV1 {
   const { runtimeHistory, ...rest } = envelope;
@@ -110,7 +146,10 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     ]
       .filter((text) => text.length > 0)
       .join("\n\n");
-    const contextBlocks = await this.readContextBlocks(input, envelope, history.systemBlocks);
+    const contextBlocks = [
+      ...(await this.readContextBlocks(input, envelope, history.systemBlocks)),
+      ...(await this.backgroundJobs(input, envelope.setAsides ?? [])),
+    ];
     await this.assertWorkerReferences(input);
     const workerBlocks = await this.readWorkerResults(input);
     const answerLocale = envelope.systemPolicyRefs.find(({ kind }) => kind === "answer-locale");
@@ -382,7 +421,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
         );
       }
       previousSequence = message.sequence;
-      if (message.runId && coveredRunIds.includes(message.runId)) continue;
+      if (!item.late && message.runId && coveredRunIds.includes(message.runId)) continue;
       const stored = await this.readText(
         input,
         item.contentRef,
@@ -399,7 +438,22 @@ export class ContextProjectionService implements RuntimeProjectionPort {
               attachments,
             )
           : stored;
-      if (item.role === "owner" || item.role === "agent") {
+      if (item.late) {
+        projected.push({
+          id: item.messageId,
+          role: "user",
+          content: Object.freeze([
+            {
+              type: "text",
+              text: renderPrompt(BACKGROUND_JOB_RESULT, {
+                question: await this.askedBefore(input, item.late.question),
+                result: content,
+              }),
+            },
+          ]),
+          occurredAt: item.occurredAt,
+        });
+      } else if (item.role === "owner" || item.role === "agent") {
         projected.push({
           id: item.messageId,
           role: item.role === "owner" ? "user" : "assistant",
@@ -462,6 +516,48 @@ export class ContextProjectionService implements RuntimeProjectionPort {
       });
     }
     return Object.freeze(blocks);
+  }
+
+  private async askedBefore(
+    input: RuntimeProjectionRequest,
+    question: ProductContextQuestion | null,
+  ): Promise<string> {
+    if (question === null) return BACKGROUND_JOB_WITHOUT_QUESTION.text;
+    return quotedWords(
+      await this.readText(
+        input,
+        question.contentRef,
+        "background job question",
+        question.dataClassification,
+        modelVisibleCeiling(),
+      ),
+    );
+  }
+
+  private async backgroundJobs(
+    input: RuntimeProjectionRequest,
+    setAsides: readonly ProductContextSetAside[],
+  ): Promise<readonly RuntimeProjectionContextBlock[]> {
+    if (setAsides.length === 0) return [];
+    const lines = await Promise.all(
+      setAsides.map(async ({ runState, question }) =>
+        renderPrompt(BACKGROUND_JOB_LINES[backgroundJobState(runState.status)], {
+          question: await this.askedBefore(input, question),
+        }),
+      ),
+    );
+    return [
+      {
+        authority: "non-authoritative",
+        kind: "background-jobs",
+        ref: BACKGROUND_JOBS_BLOCK_REF,
+        content: [BACKGROUND_JOBS_HEADER.text, ...lines].join("\n"),
+        dataClassification: highestClassification(
+          "private",
+          setAsides.flatMap(({ question }) => (question ? [question.dataClassification] : [])),
+        ),
+      },
+    ];
   }
 
   private async readWorkerResults(
@@ -555,12 +651,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     });
     if (quoted === undefined) return rest;
     classifications.push(storedClassification(original.dataClassification));
-    const plain = quoted
-      .replace(REPLY_TAGS, "")
-      .replace(ATTACHMENT_TAG, (_tag, name: string) => `[附件 ${name}]`)
-      .trim();
-    const shown =
-      plain.length > REPLY_QUOTE_LIMIT ? `${plain.slice(0, REPLY_QUOTE_LIMIT)}…` : plain;
+    const shown = quotedWords(quoted);
     const role = original.role === "owner" ? "user" : "assistant";
     return `<reply-to role="${role}">\n${shown}\n</reply-to>\n\n${rest}`;
   }
@@ -767,6 +858,7 @@ function isContextEnvelope(value: unknown): value is ProductContextEnvelopeV1 {
         !isProductContextRunState(value["runtimeHistory"]["runState"]) ||
         value["runtimeHistory"]["reference"].runId !==
           value["runtimeHistory"]["runState"].runId)) ||
+    !isProductContextSetAsides(value["setAsides"]) ||
     !isRecord(value["prompt"]) ||
     !Array.isArray(value["systemPolicyRefs"]) ||
     !Array.isArray(value["contextBlocks"])
@@ -793,7 +885,8 @@ function isContextEnvelope(value: unknown): value is ProductContextEnvelopeV1 {
         nonEmpty(item["contentRef"]) &&
         nonEmpty(item["occurredAt"]) &&
         isDataClassification(item["dataClassification"]) &&
-        (item["runState"] === undefined || isProductContextRunState(item["runState"]))
+        (item["runState"] === undefined || isProductContextRunState(item["runState"])) &&
+        isLateMark(item["late"])
       );
     }) ||
     !value["systemPolicyRefs"].every((item: unknown) => {

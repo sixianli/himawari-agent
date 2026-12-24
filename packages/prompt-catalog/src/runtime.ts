@@ -143,6 +143,66 @@ export const CHAT_MEMORY_CHANGE_REMOVED = templatePrompt({
   ],
 });
 
+export const BACKGROUND_JOBS_HEADER = fixedPrompt({
+  id: "chat.turn.background-jobs-header",
+  purpose: "还在后台做的事的清单开头：说明它们自己会做完，别重做（ADR 0395 决定 5）",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "下面几件事让到了后台，自己接着做，做完结果会自己回到这个对话里。别重做，也别当成没做成；上文里它们没有结果的那一步，正在后台继续。用户问起时照这里说。",
+});
+
+export const BACKGROUND_JOB_WORKING = templatePrompt({
+  id: "chat.turn.background-job-working",
+  purpose: "后台清单里还在做的一件",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("- 还在做："), slot("question")],
+});
+
+export const BACKGROUND_JOB_WAITING = templatePrompt({
+  id: "chat.turn.background-job-waiting",
+  purpose: "后台清单里停下来等用户同意的一件",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("- 停在等用户同意那一步："), slot("question")],
+});
+
+export const BACKGROUND_JOB_FAILED = templatePrompt({
+  id: "chat.turn.background-job-failed",
+  purpose: "后台清单里没做成的一件",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("- 没做成，已经停了："), slot("question")],
+});
+
+export const BACKGROUND_JOB_WITHOUT_QUESTION = fixedPrompt({
+  id: "chat.turn.background-job-without-question",
+  purpose: "后台那件不是用户一句话引起的时候，代替原话的说法",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "（自动来的事，例如邮件或到点的提醒，不是用户说的话）",
+});
+
+export const BACKGROUND_JOB_RESULT = templatePrompt({
+  id: "chat.background-job-result",
+  purpose: "让到后台的事做完以后，把结果和用户当时的原话加在历史最后（ADR 0395 决定 7）",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  segments: [
+    text("<background_result>用户当时说："),
+    slot("question"),
+    text("\n这件事让到后台做，后来做完了，你已经把下面的结果告诉用户：\n"),
+    slot("result"),
+    text("</background_result>"),
+  ],
+});
+
 export const CHAT_TURN_ABORTED = fixedPrompt({
   id: "chat.turn-aborted",
   purpose: "上一轮被主人打断时追加的说明",
