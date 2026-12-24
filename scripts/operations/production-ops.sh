@@ -90,6 +90,7 @@ if [[ "$action" == masking-gap ]]; then
   exit 0
 fi
 if [[ "$action" == exam-candidates ]]; then
+  [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
   [[ -x "$node_bin" ]] || refuse EXAM_CANDIDATES_NODE_MISSING "$node_bin is not executable" 70
   (cd /tmp && "$node_bin" - "$(dirname "$eval_rounds")/candidates.json" "$eval_rounds" <<'JS'
 const { existsSync, readFileSync } = require("node:fs");
