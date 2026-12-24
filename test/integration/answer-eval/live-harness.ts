@@ -632,6 +632,7 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
         readCommittedMessagesByIds: async ({ messageIds }) =>
           historyMessages.filter((message) => messageIds.includes(message.id)),
         readFoldedOwnerMessages: async () => [],
+        readRuntimeHistoryBefore: async () => undefined,
       },
       checkpoints: adapters.runCheckpoints,
       payloads: adapters.payload,

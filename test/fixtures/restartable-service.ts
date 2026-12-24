@@ -46,7 +46,10 @@ import {
 } from "../../apps/agent-service/src/production-runtime-tools.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.ts";
-import { createFauxModelFixture } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
+import {
+  createFauxModelFixture,
+  type FauxProviderFailure,
+} from "../../packages/runtime-pi/test/faux-model-fixture.ts";
 import { copyMigratedDatabase } from "./sqlite-migrated-template.ts";
 
 export interface ScriptedToolCall {
@@ -69,8 +72,8 @@ export interface ServiceForTools {
 }
 
 export interface RestartableServiceScript {
-  readonly toolBatches: readonly (readonly ScriptedToolCall[])[];
-  readonly answers: readonly string[];
+  readonly toolBatches: readonly (readonly ScriptedToolCall[] | FauxProviderFailure)[];
+  readonly answers: readonly (string | FauxProviderFailure)[];
   readonly tools: (service: ServiceForTools) => RestartableServiceTools;
   readonly systemClock?: boolean;
   readonly totalRuns?: number;
@@ -286,6 +289,20 @@ export async function openRestartableService(script: RestartableServiceScript) {
 
   const approvals = async () =>
     (await store.listApprovals(ownerId, agentId)) as readonly GovernedApprovalRequest[];
+  const recorded = async (runId: RunId, eventType: string): Promise<readonly unknown[]> => {
+    const events = await repository.traceStore().readRun(runId, 0, 200);
+    return Promise.all(
+      events
+        .filter((event) => event.eventType === eventType)
+        .map(async ({ payloadRef }) => {
+          const payload = payloadRef ? await payloads.get(payloadRef) : undefined;
+          if (!payload) throw new Error("RESTARTABLE_TRACE_PAYLOAD_MISSING");
+          return JSON.parse(
+            new TextDecoder().decode(await protector.unprotect({ ownerId, agentId, payload })),
+          );
+        }),
+    );
+  };
   const waitingCards = async () => (await approvals()).filter(({ status }) => status === "pending");
 
   return {
@@ -323,14 +340,23 @@ export async function openRestartableService(script: RestartableServiceScript) {
         ?.run.status;
     },
     async failureOf(runId: RunId) {
-      const events = await repository.traceStore().readRun(runId, 0, 200);
-      const failed = events.findLast(({ eventType }) => eventType === "runtime.failed");
-      const payload = failed?.payloadRef ? await payloads.get(failed.payloadRef) : undefined;
-      return payload
-        ? (JSON.parse(
-            new TextDecoder().decode(await protector.unprotect({ ownerId, agentId, payload })),
-          ) as { readonly errorCode: string; readonly causeCode?: string })
-        : undefined;
+      return (await recorded(runId, "runtime.failed")).at(-1) as
+        | { readonly errorCode: string; readonly causeCode?: string }
+        | undefined;
+    },
+    async historyRecoveriesOf(runId: RunId) {
+      return recorded(runId, "runtime.history_recovered");
+    },
+    async loseConversationOf(runId: RunId) {
+      const stored = openQualifiedDatabase(databasePath);
+      const { changes } = stored
+        .prepare(
+          `DELETE FROM conversation_items WHERE (segment_id, position) IN
+            (SELECT segment_id, length FROM conversation_heads WHERE run_id = ?)`,
+        )
+        .run(runId);
+      stored.close();
+      if (changes !== 1) throw new Error("RESTARTABLE_CONVERSATION_NOT_LOST");
     },
     async checkpointOf(runId: RunId) {
       return (await repository.runCheckpointStore(ownerId, agentId, current.authority).read(runId))

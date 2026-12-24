@@ -34,8 +34,8 @@ import {
 } from "@himawari-agent/domain";
 import {
   createReferenceAdapterSet,
-  InMemoryRunLifecycle,
   IdempotentRuntimeToolPort,
+  InMemoryRunLifecycle,
   ManualClock,
   ScriptedAgentRuntime,
   ScriptedWorkerRunPort,
@@ -1543,7 +1543,7 @@ it.each(["missing-output", "unknown-result", "failed-runtime"] as const)(
   },
 );
 
-describe("a failed turn is retried once without the saved runtime history", () => {
+describe("a failed turn is retried once, from the conversation its failure still allows", () => {
   function scripted(passes: readonly RuntimeEvent[][]) {
     const requests: RuntimeRequest[] = [];
     const runtime: AgentRuntimePort = {
@@ -1555,18 +1555,34 @@ describe("a failed turn is retried once without the saved runtime history", () =
     };
     return { requests, runtime };
   }
-  const failed = (runId: ReturnType<typeof createRunId>, errorCode: string): RuntimeEvent => ({
+  const failed = (
+    runId: ReturnType<typeof createRunId>,
+    errorCode: string,
+    cause: { readonly causeCode?: string; readonly modelCalls?: number } = {},
+  ): RuntimeEvent => ({
     type: "runtime.failed",
     runId,
     errorCode,
+    ...cause,
     occurredAt: T1,
   });
 
-  it("answers on the retry when the saved history made the first pass fail", async () => {
-    const suffix = "history-retry-answers";
+  it.each([
+    ["PI_MODEL_ERROR", "PROVIDER_STATUS_400", "previous_round"],
+    ["PI_CONTEXT_WINDOW_EXHAUSTED", undefined, "previous_round"],
+    ["PI_RUNTIME_ERROR", "PI_HISTORY_MESSAGE_INVALID", "previous_round"],
+    ["PI_MODEL_ERROR", "PROVIDER_STATUS_404", undefined],
+    ["PI_MODEL_ERROR", undefined, undefined],
+    ["PI_MODEL_RATE_LIMITED", "PROVIDER_STATUS_429", undefined],
+    ["PI_FINAL_ANSWER_EMPTY", undefined, undefined],
+  ])("[ADR-0405] retries %s (%s) from: %s", async (errorCode, causeCode, historyFallback) => {
+    const suffix = `history-retry-${errorCode}-${causeCode}`.toLowerCase().replaceAll("_", "-");
     const runId = createRunId(`run-${suffix}`);
     const { requests, runtime } = scripted([
-      [{ type: "runtime.model_started", runId, occurredAt: T0 }, failed(runId, "PI_MODEL_ERROR")],
+      [
+        { type: "runtime.model_started", runId, occurredAt: T0 },
+        failed(runId, errorCode, { ...(causeCode ? { causeCode } : {}), modelCalls: 1 }),
+      ],
       [
         { type: "runtime.model_started", runId, occurredAt: T1 },
         {
@@ -1582,7 +1598,8 @@ describe("a failed turn is retried once without the saved runtime history", () =
     expect(result.run.run.status).toBe("completed");
     expect(requests).toHaveLength(2);
     expect(requests[0]?.historyFallback).toBeUndefined();
-    expect(requests[1]?.historyFallback).toBe("thread_messages");
+    expect(requests[1]?.historyFallback).toBe(historyFallback);
+    expect(requests[1]?.modelCallsBefore).toBe(1);
     expect(requests[1]?.contextEnvelopeRef).toBe(requests[0]?.contextEnvelopeRef);
   });
 
@@ -1630,6 +1647,22 @@ describe("a failed turn is retried once without the saved runtime history", () =
     const setup = await fixture(suffix, runtime);
     const result = await setup.coordinator.execute(setup.input);
     expect(result.run.run.status).toBe("failed");
+    expect(requests).toHaveLength(1);
+  });
+
+  it.each([
+    "PI_MODEL_QUOTA_EXCEEDED",
+    "PI_MODEL_KEY_REJECTED",
+    "PI_MODEL_REFUSED",
+    "PI_MODEL_GONE",
+  ])("[ADR-0405] does not retry %s, because asking again cannot help", async (errorCode) => {
+    const suffix = `no-retry-${errorCode}`.toLowerCase().replaceAll("_", "-");
+    const runId = createRunId(`run-${suffix}`);
+    const { requests, runtime } = scripted([[failed(runId, errorCode)]]);
+    const setup = await fixture(suffix, runtime);
+    const result = await setup.coordinator.execute(setup.input);
+    expect(result.run.run.status).toBe("failed");
+    expect(result.checkpoint.diagnosticCode).toBe(errorCode);
     expect(requests).toHaveLength(1);
   });
 

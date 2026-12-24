@@ -41,6 +41,7 @@ import {
 } from "../ports/index.js";
 import type { ContextFormationPort, ContextFormationRequest } from "./context-formation-service.js";
 import type { RunEndingWords } from "./run-ending-words.js";
+import { type RunRetry, retryAfterFailure } from "./run-retry.js";
 import type { SessionTraceRecorder } from "./session-trace-recorder.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
 
@@ -619,7 +620,7 @@ export class RunCoordinator {
       const terminal = await this.runRuntime(runtimeInput, storedCheckpoint, attempt);
       this.assertExecutionActive(attempt);
       storedCheckpoint = terminal.checkpoint;
-      if (terminal.retryable && !handoverPause && !this.cancelledRuns.has(input.runId)) {
+      if (terminal.retry && !handoverPause && !this.cancelledRuns.has(input.runId)) {
         storedCheckpoint = await this.saveCheckpoint(input, storedCheckpoint, {
           ...storedCheckpoint.checkpoint,
           phase: "runtime_running",
@@ -630,7 +631,13 @@ export class RunCoordinator {
         const retried = await this.runRuntime(
           {
             ...runtimeInput,
-            runtime: { ...runtimeInput.runtime, historyFallback: "thread_messages" },
+            runtime: {
+              ...runtimeInput.runtime,
+              ...(terminal.retry === "previous_round" ? { historyFallback: terminal.retry } : {}),
+              ...(terminal.modelCalls === undefined
+                ? {}
+                : { modelCallsBefore: terminal.modelCalls }),
+            },
           },
           storedCheckpoint,
           attempt,
@@ -1102,11 +1109,14 @@ export class RunCoordinator {
     attempt: ExecutionAttempt,
   ): Promise<{
     readonly checkpoint: StoredRunCheckpoint;
-    readonly retryable: boolean;
+    readonly retry: RunRetry | null;
+    readonly modelCalls: number | undefined;
   }> {
     let storedCheckpoint = initialCheckpoint;
     let observed = initialCheckpoint.checkpoint.runtimeEventCount;
     let toolsStarted = false;
+    let retry: RunRetry | null = null;
+    let modelCalls: number | undefined;
     let lastTraceEventId = initialCheckpoint.checkpoint.lastTraceEventId;
     const runtimeRequest: RuntimeRequest = {
       ...input.runtime,
@@ -1211,6 +1221,10 @@ export class RunCoordinator {
             ? input.runtime.threadId !== null
             : event.output.contentRef.trim().length === 0);
         const terminalStatus = invalidOutput ? "failed" : this.runtimeTerminalStatus(event);
+        if (event.type === "runtime.failed") {
+          retry = retryAfterFailure(event);
+          modelCalls = event.modelCalls;
+        }
         const diagnosticCode = invalidOutput
           ? "RUNTIME_FINAL_ANSWER_INVALID"
           : event.type === "runtime.failed"
@@ -1240,12 +1254,13 @@ export class RunCoordinator {
     }
     return {
       checkpoint: storedCheckpoint,
-      retryable:
+      retry:
         storedCheckpoint.checkpoint.terminalStatus === "failed" &&
-        storedCheckpoint.checkpoint.diagnosticCode !== "RUNTIME_FINAL_ANSWER_INVALID" &&
         !toolsStarted &&
-        runtimeRequest.historyFallback === undefined &&
-        runtimeRequest.continuationRef === undefined,
+        runtimeRequest.continuationRef === undefined
+          ? retry
+          : null,
+      modelCalls,
     };
   }
 
