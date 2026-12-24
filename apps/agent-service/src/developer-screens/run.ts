@@ -218,7 +218,7 @@ function waterfall(view: RunView): DeveloperBlock {
 
 interface ContextItem {
   readonly name: string;
-  readonly note?: string;
+  readonly detail?: string;
   readonly key: string;
   readonly parts: readonly ModelRequestPart[];
   readonly children: readonly ContextItem[];
@@ -308,7 +308,7 @@ function itemsOf(section: ModelRequestPart["section"], parts: readonly ModelRequ
 interface ToolGroup {
   readonly count: string;
   readonly facts: readonly { readonly key: string; readonly value: string }[];
-  readonly note: string | null;
+  readonly detail: string | null;
   readonly items: readonly ContextItem[];
   readonly deferred: ModelToolLoading["deferred"];
 }
@@ -330,21 +330,21 @@ function toolGroup(
     if (part.name === PLACEHOLDER_TOOL)
       return {
         name: "给追加工具留的占位",
-        note: "模型看不到",
+        detail: "模型看不到",
         key: `p.${part.digest}`,
         parts: [part],
         children: [],
       };
-    const note =
+    const detail =
       part.name === SEARCH_TOOL
         ? "找工具，永远常驻"
         : merged(part.name)
           ? `这一代加载 · ${usedNote(part.name, toolRuns)}`
           : usedNote(part.name, toolRuns);
-    return { name: part.name, note, key: `p.${part.digest}`, parts: [part], children: [] };
+    return { name: part.name, detail, key: `p.${part.digest}`, parts: [part], children: [] };
   });
   if (loading === null)
-    return { count: `${real.length} 个`, facts: [], note: null, items, deferred: [] };
+    return { count: `${real.length} 个`, facts: [], detail: null, items, deferred: [] };
   const sent = new Set(real.map((part) => part.name));
   const deferred = loading.deferred
     .filter(({ name }) => !sent.has(name))
@@ -358,7 +358,7 @@ function toolGroup(
       { key: "加载方式", value: loading.appended ? "追加在末尾" : "并进列表" },
       { key: "这一代因加载重写过", value: `${loading.reloads} 次` },
     ],
-    note: loading.appended
+    detail: loading.appended
       ? "搜到后追加在对话末尾，开头的工具列表不动（这个模型的接口能在对话中途加工具）。常驻名单在换新一代时按用量和这个模型的价格算。"
       : "搜到后从下一次调用起并进工具列表，这一代里只增不减（这个模型的接口不能在对话中途加工具）。常驻名单在换新一代时按用量和这个模型的价格算。",
     items,
@@ -371,12 +371,12 @@ function deferredRow(deferred: ModelToolLoading["deferred"], scale: number, inpu
   const size = (weight: number) => tokens(Math.round(weight * scale));
   return {
     name: `可按需加载 ${deferred.length} 个`,
-    note: "不占上下文",
+    detail: "不占上下文",
     tokens: size(deferred.reduce((sum, { weight }) => sum + weight, 0)),
     ...outside,
     items: deferred.slice(0, CONTEXT_CHILDREN).map(({ name, weight }) => ({
       name,
-      note: usedNote(name, input.view.detail.toolRuns),
+      detail: usedNote(name, input.view.detail.toolRuns),
       tokens: size(weight),
       ...outside,
     })),
@@ -423,7 +423,7 @@ export function contextBlock(
       : runTarget(input.view.detail.id, span.index, item.key);
     return {
       name: item.name,
-      note: item.note ?? null,
+      detail: item.detail ?? null,
       tokens: tokens(itemTokens),
       share: share(itemTokens, limit),
       width: parentTokens > 0 ? Math.min(1, itemTokens / parentTokens) : 0,
@@ -449,7 +449,7 @@ export function contextBlock(
       name: SECTIONS[section].name,
       count: tools ? tools.count : section === "system" ? `${own.length} 节` : null,
       facts: [...(tools?.facts ?? [])],
-      note: tools?.note ?? null,
+      detail: tools?.detail ?? null,
       tokens: tokens(tokensOf),
       share: share(tokensOf, limit),
       width: Math.min(1, tokensOf / limit),

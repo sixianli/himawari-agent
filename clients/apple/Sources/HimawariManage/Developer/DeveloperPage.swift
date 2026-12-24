@@ -962,8 +962,8 @@ struct DeveloperContextRows: View {
                         .font(.footnote)
                     }
                 }
-                if let note = part.note {
-                    Text(note).font(.footnote).foregroundStyle(Color.hmMuted)
+                if let detail = part.detail {
+                    Text(detail).font(.footnote).foregroundStyle(Color.hmMuted)
                 }
                 ForEach(Array(part.items.enumerated()), id: \.offset) { itemIndex, item in
                     let key = "\(index).\(itemIndex)"
@@ -971,7 +971,7 @@ struct DeveloperContextRows: View {
                         DeveloperContextItemRow(item: item, swatch: part.swatch, depth: 1)
                     } else {
                         let row = DeveloperContextRow(
-                            swatch: nil, name: item.name, count: nil, note: item.note, mark: item.mark,
+                            swatch: nil, name: item.name, count: nil, detail: item.detail, mark: item.mark,
                             tokens: item.tokens, share: item.share,
                             chevron: .chevronDown, flipped: expandedItems.contains(key),
                             depth: 1, width: item.width, barSwatch: part.swatch)
@@ -1018,7 +1018,7 @@ struct DeveloperContextItemRow: View {
 
     private func row(chevron: IconName?) -> DeveloperContextRow {
         DeveloperContextRow(
-            swatch: nil, name: item.name, count: nil, note: item.note, mark: item.mark,
+            swatch: nil, name: item.name, count: nil, detail: item.detail, mark: item.mark,
             tokens: item.tokens, share: item.share, chevron: chevron, flipped: false,
             depth: depth, width: item.width, barSwatch: swatch)
     }
@@ -1028,7 +1028,7 @@ struct DeveloperContextRow: View {
     let swatch: String?
     let name: String
     let count: String?
-    var note: String? = nil
+    var detail: String? = nil
     let mark: String?
     let tokens: String
     let share: String
@@ -1038,7 +1038,7 @@ struct DeveloperContextRow: View {
     var width: Double? = nil
     var barSwatch: String? = nil
 
-    var spokenName: String { M.spokenList([name, count, note]) }
+    var spokenName: String { M.spokenList([name, count, detail]) }
     var spokenNumbers: String {
         M.spokenList([mark.map(M.developerContextMark), M.developerContextTokens(tokens), M.developerContextShare(share)])
     }
@@ -1068,8 +1068,8 @@ struct DeveloperContextRow: View {
                 } else {
                     Text(name).foregroundStyle(Color.hmText)
                 }
-                if let note {
-                    Text(note).font(.footnote).foregroundStyle(Color.hmMuted)
+                if let detail {
+                    Text(detail).font(.footnote).foregroundStyle(Color.hmMuted)
                 }
                 if let width, width > 0, let barSwatch {
                     GeometryReader { box in

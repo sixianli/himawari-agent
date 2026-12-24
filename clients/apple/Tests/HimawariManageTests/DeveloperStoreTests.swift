@@ -314,7 +314,7 @@ final class DeveloperStoreTests: XCTestCase {
         XCTAssertEqual(Set(items.compactMap(\.open).map(\.screen)), ["text"])
     }
 
-    func testToolDefinitionsKeepHowTheyLoadAndWhichCanBeLoadedAndOlderScreensStillRead() throws {
+    func testToolDefinitionsKeepHowTheyLoadAndWhichCanBeLoadedAndACallWithoutThatRecordClaimsNeither() throws {
         let definitions = { (target: String?) throws -> DeveloperContextPart in
             for block in try self.page("step", target: target).blocks {
                 if case .context(let context) = block, let part = context.parts.first(where: { $0.swatch == "tools" }) { return part }
@@ -324,15 +324,15 @@ final class DeveloperStoreTests: XCTestCase {
         let appended = try definitions("run:tools-appended|5")
         XCTAssertEqual(appended.count, "常驻 8 个")
         XCTAssertEqual(appended.facts?.map(\.value), ["追加在末尾", "0 次"])
-        XCTAssertEqual(appended.items.last?.note, "不占上下文")
+        XCTAssertEqual(appended.items.last?.detail, "不占上下文")
         XCTAssertEqual(appended.items.last?.items.count, 10)
         let merged = try definitions("run:tools-merged|5")
         XCTAssertEqual(merged.count, "常驻 13 个 + 这一代加载 1 个")
         XCTAssertEqual(merged.facts?.map(\.value), ["并进列表", "1 次"])
-        let older = try definitions(nil)
-        XCTAssertNil(older.facts)
-        XCTAssertNil(older.note)
-        XCTAssertEqual(older.items.compactMap(\.note), [])
+        let unrecorded = try definitions(nil)
+        XCTAssertEqual(unrecorded.facts, [])
+        XCTAssertNil(unrecorded.detail)
+        XCTAssertEqual(unrecorded.items.compactMap(\.detail), [])
     }
 
     func testAMissedCallKeepsBothVersionsOfTheChangedPartTogetherAndMarksTheChangedCharactersRed() throws {

@@ -124,9 +124,18 @@ describe("[ADR-0360-D1] tool usage over the last 30 days, for choosing which too
           reloads: 0,
         },
       ]);
+      database.prepare("DELETE FROM model_usage_observations WHERE invocation_id = 'i1'").run();
+      expect(database.prepare("SELECT * FROM model_request_tool_loading").all()).toEqual([]);
     } finally {
       database.close();
     }
+    expect(schemaCatalog.find(({ table }) => table === "model_request_tool_loading")).toMatchObject(
+      {
+        productPort: "ModelUsageStorePort",
+        encryption: "metadata_only",
+        deletion: "cascade with its model usage observation",
+      },
+    );
   });
 
   it("REVERSE: reports nothing for an owner with no records", async () => {

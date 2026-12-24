@@ -178,11 +178,11 @@ describe("developer screen contract", () => {
             width: 0.1,
             mark: "hit",
             facts: [{ key: "加载方式", value: "追加在对话后面，不动前面的缓存" }],
-            note: null,
+            detail: null,
             items: [
               {
                 name: "rule_create",
-                note: "近 30 天 3 轮用过",
+                detail: "近 30 天 3 轮用过",
                 tokens: "1,707",
                 share: "1.1%",
                 width: 0.11,
@@ -192,7 +192,7 @@ describe("developer screen contract", () => {
               },
               {
                 name: "以前各轮附的资料",
-                note: null,
+                detail: null,
                 tokens: "9,700",
                 share: "6.5%",
                 width: 0.6,
@@ -201,7 +201,7 @@ describe("developer screen contract", () => {
                 items: [
                   {
                     name: "运行环境说明",
-                    note: null,
+                    detail: null,
                     tokens: "9,700",
                     share: "6.5%",
                     width: 1,

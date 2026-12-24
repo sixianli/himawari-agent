@@ -232,7 +232,7 @@ public struct DeveloperWaterfall: Decodable, Sendable, Equatable {
 
 public struct DeveloperContextItem: Decodable, Sendable, Equatable {
     public let name: String
-    public let note: String?
+    public let detail: String?
     public let tokens: String
     public let share: String
     public let width: Double?
@@ -241,13 +241,13 @@ public struct DeveloperContextItem: Decodable, Sendable, Equatable {
     public let items: [DeveloperContextItem]
 
     private enum CodingKeys: String, CodingKey {
-        case name, note, tokens, share, width, mark, open, items
+        case name, detail, tokens, share, width, mark, open, items
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         name = try container.decode(String.self, forKey: .name)
-        note = try container.decodeIfPresent(String.self, forKey: .note)
+        detail = try container.decodeIfPresent(String.self, forKey: .detail)
         tokens = try container.decode(String.self, forKey: .tokens)
         share = try container.decode(String.self, forKey: .share)
         width = try container.decodeIfPresent(Double.self, forKey: .width)
@@ -266,7 +266,7 @@ public struct DeveloperContextPart: Decodable, Sendable, Equatable {
     public let width: Double
     public let mark: String?
     public let facts: [DeveloperContextLine]?
-    public let note: String?
+    public let detail: String?
     public let items: [DeveloperContextItem]
 }
 

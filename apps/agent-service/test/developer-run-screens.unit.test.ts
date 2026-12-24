@@ -611,8 +611,8 @@ describe("[ADR-0327] developer run, step and text screens", () => {
         { key: "加载方式", value: "追加在末尾" },
         { key: "这一代因加载重写过", value: "0 次" },
       ]);
-      expect(tools.note).toContain("开头的工具列表不动");
-      expect(tools.items.map(({ name, note }) => [name, note])).toEqual([
+      expect(tools.detail).toContain("开头的工具列表不动");
+      expect(tools.items.map(({ name, detail }) => [name, detail])).toEqual([
         ["web_search", "30 天里 1 轮用过"],
         ["tool_search", "找工具，永远常驻"],
         ["给追加工具留的占位", "模型看不到"],
@@ -620,7 +620,7 @@ describe("[ADR-0327] developer run, step and text screens", () => {
       ]);
       const deferred = tools.items.at(-1);
       expect(deferred).toMatchObject({ share: "0%", width: 0, mark: null, open: null });
-      expect(deferred?.items.map(({ name, note }) => [name, note])).toEqual([
+      expect(deferred?.items.map(({ name, detail }) => [name, detail])).toEqual([
         ["browser_open", "30 天里 0 轮用过"],
         ["calendar_read", "30 天里 0 轮用过"],
       ]);
@@ -649,7 +649,7 @@ describe("[ADR-0327] developer run, step and text screens", () => {
         { key: "加载方式", value: "并进列表" },
         { key: "这一代因加载重写过", value: "1 次" },
       ]);
-      expect(tools.items.map(({ name, note }) => [name, note])).toEqual([
+      expect(tools.items.map(({ name, detail }) => [name, detail])).toEqual([
         ["web_search", "30 天里 1 轮用过"],
         ["tool_search", "找工具，永远常驻"],
         ["calendar_read", "这一代加载 · 30 天里 0 轮用过"],
@@ -665,7 +665,7 @@ describe("[ADR-0327] developer run, step and text screens", () => {
     const { read, close } = await developer();
     try {
       const tools = definitionsRow(await read("run", LAST_CALL));
-      expect(tools).toMatchObject({ count: "1 个", facts: [], note: null });
+      expect(tools).toMatchObject({ count: "1 个", facts: [], detail: null });
       expect(tools.items.map(({ name }) => name)).toEqual(["web_search"]);
     } finally {
       await close();

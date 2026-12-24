@@ -305,11 +305,11 @@ const blockSchemas = {
         width: fraction,
         mark: nullable(enumeration(DEVELOPER_CONTEXT_MARKS)),
         facts: limited(object({ key: text, value: text }), 4),
-        note: optionalText,
+        detail: optionalText,
         items: limited(
           object({
             name: text,
-            note: optionalText,
+            detail: optionalText,
             tokens: text,
             share: text,
             width: fraction,
@@ -318,7 +318,7 @@ const blockSchemas = {
             items: limited(
               object({
                 name: text,
-                note: optionalText,
+                detail: optionalText,
                 tokens: text,
                 share: text,
                 width: fraction,
