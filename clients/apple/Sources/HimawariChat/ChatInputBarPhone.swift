@@ -127,20 +127,28 @@ struct ComposerAttachments: View {
     let remove: (String) -> Void
 
     private static let previewQuality = 0.8
+    private static let nameLines = 2
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var rowWidth: CGFloat? {
+        typeSize.isAccessibilitySize ? side * (DesignTokens.Chat.sentTileColumns - 1) : nil
+    }
 
     private var contentWidth: CGFloat {
-        let count = CGFloat(attachments.count)
-        return count * side + (count - 1) * DesignTokens.Chat.inputTileGap + 2 * DesignTokens.Chat.inputTileInset
+        let widths = attachments.map { $0.asSent.isPhoto ? side : rowWidth ?? side }.reduce(0, +)
+        return widths + CGFloat(attachments.count - 1) * DesignTokens.Chat.inputTileGap + 2 * DesignTokens.Chat.inputTileInset
     }
 
     var body: some View {
         let pixels = Int(side * displayScale * 2)
         let quality = Self.previewQuality
         ScrollView(.horizontal) {
-            HStack(spacing: DesignTokens.Chat.inputTileGap) {
+            HStack(alignment: .top, spacing: DesignTokens.Chat.inputTileGap) {
                 ForEach(attachments) { attachment in
-                    SentAttachmentTile(attachment: attachment.asSent, side: side)
+                    SentAttachmentTile(attachment: attachment.asSent, side: side, rowWidth: rowWidth)
+                        .lineLimit(Self.nameLines)
+                        .truncationMode(.middle)
                         .allowsHitTesting(false)
                         .overlay(alignment: .topTrailing) { removeButton(attachment) }
                 }

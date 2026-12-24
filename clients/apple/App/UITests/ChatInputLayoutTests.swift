@@ -130,6 +130,28 @@ final class ChatInputLayoutTests: XCTestCase {
         XCTAssertGreaterThan(field.frame.width, window.width * 0.7, "the words have only \(field.frame.width) points at the largest text size")
     }
 
+    func testAtTheLargestTextSizeThePlaceAndTheFileInTheInputBarAreWideEnoughToRead() {
+        let words = [SourceText.zh(module, "place.title"), "大阪行程.txt"]
+        for largest in [false, true] {
+            let app = largest ? DemoApp.launch("next-21-composer-full", textSize: DemoApp.largestText) : DemoApp.launch("next-21-composer-full")
+            let bar = element("chat.composer", in: app)
+            XCTAssertTrue(bar.waitForExistence(timeout: 10), "the chat has no input bar")
+            if largest { attachScreenshot("composer-full-largest-text", app: app) }
+            for word in words {
+                let name = bar.staticTexts[word].firstMatch
+                XCTAssertTrue(name.waitForExistence(timeout: 5), "\(word) is not in the input bar")
+                if largest {
+                    XCTAssertGreaterThan(name.frame.width, 3 * touch, "\(word) is squeezed into \(name.frame.width) points at the largest text size")
+                } else {
+                    XCTAssertLessThan(name.frame.width, 2 * touch, "\(word) no longer sits in a small tile at the usual text size")
+                }
+                XCTAssertGreaterThanOrEqual(name.frame.minY, bar.frame.minY - slack, "\(word) sticks out above the input bar")
+                XCTAssertLessThanOrEqual(name.frame.maxY, bar.frame.maxY + slack, "\(word) sticks out below the input bar")
+            }
+            app.terminate()
+        }
+    }
+
     func testWhatWasWrittenIsStillThereAfterTheAppIsKilledAndGoneOnceSent() {
         let words = "周五去大阪，先订"
         var app = DemoApp.launch("next-21-composer-kept")
