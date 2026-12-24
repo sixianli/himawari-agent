@@ -243,7 +243,8 @@ function manifestProblems(id, manifest, { features, files, root, promptIds }) {
         );
   if (!Array.isArray(manifest.questions) || manifest.questions.length === 0)
     field("questions 必须是至少一项的列表，每项是题文件路径或 {file, list, id}");
-  else
+  else {
+    const listed = new Set();
     for (const source of manifest.questions) {
       const problem = questionSourceProblem(source);
       if (problem) {
@@ -251,6 +252,11 @@ function manifestProblems(id, manifest, { features, files, root, promptIds }) {
         continue;
       }
       const file = questionFile(source);
+      if (listed.has(file))
+        problems.push(
+          `EVAL_SUITE_QUESTIONS ${where} 题文件 ${file} 写了两次；评测保护按文件对题，第二组题会在每个 PR 上被当成删掉，拆成两个文件`,
+        );
+      listed.add(file);
       if (!existsSync(path.join(root, file)) || !statSync(path.join(root, file)).isFile()) {
         problems.push(`EVAL_SUITE_QUESTIONS ${where} 题文件 ${file} 不存在`);
         continue;
@@ -261,6 +267,7 @@ function manifestProblems(id, manifest, { features, files, root, promptIds }) {
         problems.push(`EVAL_SUITE_QUESTIONS ${where} ${error.message}`);
       }
     }
+  }
   if (manifest.judges !== undefined) {
     if (!isStringList(manifest.judges, { allowEmpty: false }))
       field("judges 必须是至少一项的路径列表：裁判提示词、判分代码、存门槛数字的文件");
@@ -496,7 +503,18 @@ export function questionSha256(question) {
 const SHA256 = /^[0-9a-f]{64}$/u;
 const RESULT_FIELDS = ["schema", "metric", "questions"];
 const METRIC_FIELDS = ["name", "value", "higherIsBetter"];
-const QUESTION_FIELDS = ["id", "sha256", "ok", "score", "trials", "passes", "title", "reason"];
+const QUESTION_FIELDS = [
+  "id",
+  "sha256",
+  "ok",
+  "score",
+  "trials",
+  "passes",
+  "title",
+  "reason",
+  "kind",
+];
+const QUESTION_KINDS = ["direct", "inferential", "unrelated"];
 const TITLE_LIMIT = 120;
 const REASON_LIMIT = 300;
 
@@ -577,6 +595,8 @@ export function resultProblems(result) {
       if (!isLine(question.reason, REASON_LIMIT))
         problems.push(`${where}.reason 必须是 1 到 ${REASON_LIMIT} 个字的一句话`);
     }
+    if (question.kind !== undefined && !QUESTION_KINDS.includes(question.kind))
+      problems.push(`${where}.kind 只能是 ${QUESTION_KINDS.join("、")}`);
     const hasTrials = question.trials !== undefined || question.passes !== undefined;
     if (
       hasTrials &&

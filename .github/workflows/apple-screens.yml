@@ -11,6 +11,11 @@ on:
         type: boolean
         required: false
         default: false
+      mac_driver:
+        description: 勾上就试 Mac App 里操作别的软件的引擎（文本编辑和计算器），不截图；换引擎版本前跑
+        type: boolean
+        required: false
+        default: false
       text_size:
         description: 可选，文字大小，例如 UICTContentSizeCategoryAccessibilityXXXL；留空用默认大小
         required: false
@@ -22,7 +27,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: apple-screens-${{ github.ref }}
+  group: apple-screens-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 defaults:
   run:
@@ -37,12 +42,20 @@ jobs:
         with:
           persist-credentials: false
       - name: 截 Mac App 的示例场景
-        if: ${{ inputs.mac }}
+        if: ${{ inputs.mac && !inputs.mac_driver }}
         env:
           HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
         run: bash clients/apple/scripts/mac-ui-review.sh --out "$RUNNER_TEMP/screens"
+      - run: clients/apple/scripts/spotlight-off.sh
+        if: ${{ inputs.mac_driver }}
+      - name: 试 Mac App 里操作别的软件的引擎
+        if: ${{ inputs.mac_driver }}
+        timeout-minutes: 45
+        env:
+          HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
+        run: bash clients/apple/scripts/mac-driver-trial.sh "$RUNNER_TEMP/screens"
       - name: 在模拟器里按深浅两种外观截示例场景
-        if: ${{ !inputs.mac && inputs.tests == '' }}
+        if: ${{ !inputs.mac && !inputs.mac_driver && inputs.tests == '' }}
         env:
           SCENES: ${{ inputs.scenes }}
           TEXT_SIZE: ${{ inputs.text_size }}

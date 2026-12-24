@@ -100,6 +100,7 @@ struct ChatRowModel: Equatable {
     let hasSteps: Bool
     var optionsAnswered = false
     var selecting = false
+    var substitution: ModelSubstitution? = nil
 }
 
 struct BubbleQuote: Equatable {
@@ -204,10 +205,12 @@ extension ChatStore {
             var quote: BubbleQuote?
             var hasSteps = false
             var online = true
+            var substitution: ModelSubstitution?
             switch row {
             case let .message(message):
                 text = texts[message.contentRef]
                 hasSteps = finishedSteps(of: message, in: threadId) != nil
+                if message.role == .agent { substitution = message.runId.flatMap { modelSubstitution(for: $0, in: threadId) } }
                 if message.role == .owner, message.chosenFrom == nil { quote = self.quote(inside: text, in: threadId) }
             case let .queued(item):
                 quote = self.quote(inside: item.message.text, in: threadId)
@@ -229,7 +232,8 @@ extension ChatStore {
                 online: online,
                 hasSteps: hasSteps,
                 optionsAnswered: messageId.map(answered.contains) ?? false,
-                selecting: messageId != nil && messageId == look.selecting
+                selecting: messageId != nil && messageId == look.selecting,
+                substitution: substitution
             )
         }
     }

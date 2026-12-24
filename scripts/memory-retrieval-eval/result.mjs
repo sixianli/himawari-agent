@@ -34,6 +34,7 @@ export function retrievalQuestions(round, { file, dataset }) {
       sha256: questionSha256(query),
       ok,
       title: titleOf(query),
+      kind: query.kind,
       ...(ok ? {} : { reason: reasonOf(query, question.returned) }),
     };
   });

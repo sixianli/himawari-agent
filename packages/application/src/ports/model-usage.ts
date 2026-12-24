@@ -20,6 +20,8 @@ export const MODEL_USAGE_PURPOSES = [
 
 export type ModelUsagePurpose = (typeof MODEL_USAGE_PURPOSES)[number];
 
+export const ONE_HOUR_CACHE_WRITE_INPUT_MULTIPLIER = 2;
+
 export interface ModelCacheWriteTiers {
   readonly fiveMinuteTokens: number;
   readonly oneHourTokens: number;

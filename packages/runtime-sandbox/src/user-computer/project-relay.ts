@@ -1,11 +1,11 @@
 import { request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
-import type { EgressRelay } from "../network-egress.ts";
 import {
   encodeProjectLine,
   PROJECT_LINE_HEADER,
   PROJECT_RELAY_HOST,
   type ProjectLine,
 } from "./project-line.ts";
+import type { EgressRelay } from "./reviewed-egress.ts";
 
 const RETRY_AFTER_SECONDS = 2;
 const NOT_FORWARDED = new Set([

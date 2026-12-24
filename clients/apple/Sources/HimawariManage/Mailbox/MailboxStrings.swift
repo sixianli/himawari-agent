@@ -3,6 +3,7 @@ import HimawariCore
 
 extension M {
     static var mailboxTitle: String { text("Himawari 的邮箱", ja: "Himawari のメール", en: "Himawari's Mailbox") }
+    static var mailboxAddress: String { text("邮箱地址", ja: "メールアドレス", en: "Email Address") }
     static var mailboxPaused: String { text("停用了", ja: "停止中", en: "Off") }
     static var mailboxCopy: String { text("复制地址", ja: "アドレスをコピー", en: "Copy Address") }
     static var mailboxCopied: String { text("复制好了", ja: "コピーしました", en: "Copied") }

@@ -23,6 +23,7 @@ import {
 import { inCoverageScope } from "./coverage-model.mjs";
 import { validateDraftRounds, validateReplacedRounds } from "./draft-rounds.mjs";
 import { PIECE_MINUTES } from "./iphone-suite.mjs";
+import { limitWaitMinutes, validateJobBudgets } from "./job-budgets.mjs";
 import { validateJobPackages } from "./job-packages.mjs";
 import { NIGHTLY_RUN_TITLE } from "./main-green.mjs";
 import { validateQualityWorkflow } from "./quality-policy.mjs";
@@ -41,10 +42,7 @@ export function jobCondition(policy, check) {
 }
 export const REQUIRED_DRAFT =
   "github.event_name == 'pull_request' && github.event.pull_request.draft == true";
-export const DRAFT_JOB_NAME = "ci/draft";
-export const REQUIRED_NAME = githubExpression(
-  `github.event.pull_request.draft == true && '${DRAFT_JOB_NAME}' || 'ci/required'`,
-);
+export const REQUIRED_NAME = "ci/required";
 export const REQUIRED_CONDITION = githubExpression(`!cancelled() && (${DRAFT_SKIP_CONDITION})`);
 export const REQUIRED_CANCELLED = "contains(needs.*.result, 'cancelled')";
 export const REQUIRED_ENTRY_SCRIPT = [
@@ -79,7 +77,7 @@ const projectEvents = {
 };
 export const chromiumInstall =
   ".ci-output/tools/bin/node node_modules/playwright/cli.js install chromium";
-const chromiumChecks = ["static", "tests", "tooling"];
+const chromiumChecks = ["build", "tests", "tooling"];
 
 export function validatePolicy(policy) {
   validateRecord("CheckPolicy", policy);
@@ -308,7 +306,7 @@ export function validateWorkflow(policy, source, toolchain) {
       `Incorrect workflow DAG: ${check.id}`,
     );
     assert(
-      job["timeout-minutes"] === check.timeoutMinutes,
+      job["timeout-minutes"] === check.timeoutMinutes + limitWaitMinutes(job),
       `Incorrect workflow timeout: ${check.id}`,
     );
     assert(
@@ -323,7 +321,7 @@ export function validateWorkflow(policy, source, toolchain) {
     if (check.id === "required")
       assert(
         job.name === REQUIRED_NAME && job.if === REQUIRED_CONDITION,
-        "required must use !cancelled(), skip draft rounds, and be called ci/required except on a draft round: GitHub counts a skipped check as passed, so a skipped draft round must not carry the name, and always() keeps a round that a newer push replaced waiting for a machine while the newer one queues behind it",
+        "required must use !cancelled(), skip draft rounds, and always be called ci/required in plain text: GitHub only reads the latest round of a commit and never evaluates the name of a skipped job, so a draft round that arrives late would hide the real result behind an unreadable name and the merge is refused (I-261211-8fk6); the merge queue itself never takes a skipped ci/required as passed; and always() keeps a round that a newer push replaced waiting for a machine while the newer one queues behind it",
       );
     else
       assert(
@@ -651,6 +649,18 @@ export function validateManualMacRunsSupersede(workflows) {
       String(workflow.concurrency?.group).includes("github.ref") &&
         (cancel === true || String(cancel).includes("github.event_name == 'workflow_dispatch'")),
       `MANUAL_MAC_RUN_SUPERSEDE ${file}: a manual run on a branch must cancel the older run of the same branch (concurrency group by github.ref, cancel-in-progress)`,
+    );
+    const ownGroupOnMain = githubExpression(
+      "github.ref == 'refs/heads/main' && format('-{0}', github.run_id) || ''",
+    );
+    const group = String(workflow.concurrency.group);
+    assert(
+      !group.replace(ownGroupOnMain, "").includes("github.run_id"),
+      `MANUAL_MAC_RUN_SUPERSEDE ${file}: github.run_id in the concurrency group keeps the older run of a branch alive; only main may have it, written as ${ownGroupOnMain}`,
+    );
+    assert(
+      group.includes(ownGroupOnMain) || String(cancel).includes("github.ref != 'refs/heads/main'"),
+      `MANUAL_MAC_RUN_CANCELS_MAIN ${file}: every thread starts its runs of main on the same ref, so a newer one must not cancel an older one there (I-261224-u4be); add ${ownGroupOnMain} to the concurrency group`,
     );
   }
 }
@@ -1644,6 +1654,7 @@ export function validateWorkflowsAgainstPolicy({ root, source, proposed }) {
   validateCacheSaves(workflows);
   validateDraftRounds(workflows);
   validateReplacedRounds(workflows);
+  validateJobBudgets(workflows, readJson(path.join(root, "ci/speed-budgets.json")).preMergeMinutes);
 }
 
 export async function validateTestsAgainstPolicy({ root, source, proposed }) {

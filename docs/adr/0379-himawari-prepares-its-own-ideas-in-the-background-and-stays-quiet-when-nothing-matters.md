@@ -11,8 +11,8 @@ superseded_by: ""
 amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0341-himawari-reviews-your-whole-situation-on-times-she-sets-herself.md"
 date: "2026-12-22"
 covers: "apps/agent-service/src/production-subthreads.ts, apps/agent-service/src/production-inbox-delivery.ts, packages/prompt-catalog/src/subthreads.ts, packages/prompt-catalog/src/inbox.ts, packages/persistence-sqlite/src/migrations/**, clients/apple/Sources/HimawariChat/BackgroundWorkView.swift"
-verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
-implementation: not_started
+verified_at: "b7d3b6cd08816f06f6ff9753991d6399f63e6ade"
+implementation: implemented
 ---
 
 # ADR 0379：Himawari 自己想到的事，也能在后台先办好；不值得说的，办完不出声
@@ -27,6 +27,7 @@ implementation: not_started
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation)
 - [花多少钱](#cost)
 - [放弃的做法](#options)
 - [上线顺序和验收](#delivery-order)
@@ -101,6 +102,20 @@ Andy 12-22 12:32（日本时间）同意。当时问的是：
 5. **不重复做。** 主对话每一轮都看得到后台正在办的事和谁起的头；你开口问到同一件，就接着那件做，那件从此按你交代的算。
 6. **看得见，停得掉。** “后台在办”里标明“Himawari 想到的”，点进去看得到凭什么想到、停止按钮、办完为什么没来找你。
 7. **不设每天几件的上限。** 每件活照现有的“一件事最多花多少”设置，花到就停。
+
+<a id="implementation"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | 记来源、核对原话：`test/integration/subthreads.test.ts`「[ADR-0379] REVERSE: background work said to be the owner's needs the owner's words, and Himawari's own needs what it is based on; otherwise nothing opens」。自动转后台的来源不用另外记：[ADR 0369](0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md) 决定 4 后来定为原来那一轮自己让到一边接着做，不另开一件活，所以来源还是它自己的：`test/integration/owner-messages-inbox.test.ts`「goes ahead on its own after 3 seconds, and the old job never sees it」 | |
+| 2 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0379] opens background work for something Himawari thought of itself when a mail woke it, says what it is based on, and tells the subthread to stop before the last step」；整个项目（ADR 0366）要用户看过开工单、同意了才开，所以一律算用户交代的：`test/integration/project-lines.test.ts`「[ADR-0379] 项目要用户看过开工单、同意了才开，所以一律算用户交代的，做完一定交回」 | |
+| 3 | 已做 | 任务说明写明停在最后一步，授权程序没有改：`test/integration/subthreads.test.ts`「[ADR-0379] opens background work for something Himawari thought of itself when a mail woke it, says what it is based on, and tells the subthread to stop before the last step」 | |
+| 4 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0379] keeps quiet about its own work that turned out not to matter and writes down why, while the owner sees and is pushed nothing」；两种结果一起到：`test/integration/subthreads.test.ts`「[ADR-0379] answers the owner's own request on its own when both kinds of results arrive together」 | |
+| 5 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0379] shows the main conversation which background work it started itself and why, until the result has been looked at」；`test/integration/subthreads.test.ts`「[ADR-0379] counts its own work as the owner's from the moment the owner asks about it, everything below it included, and then always answers」 | |
+| 6 | 已做 | 服务器给出依据、说没说和原因：`test/integration/subthreads.test.ts`「[ADR-0379] tells the App what its own work is based on, and once it is done whether the owner was told or why not」；iPhone 上标明来源、停得掉、写明为什么没来找你，用户交代的事不出现这几样：`clients/apple/App/UITests/BackgroundWorkTests.swift` 的 `testHimawarisOwnWorkSaysWhatItIsBasedOnAndStopsFromItsPage` 和 `testFinishedOwnWorkSaysWhetherTheOwnerWasToldAndWhyNot` | |
+| 7 | 已做 | 没有加每天的件数上限；每件活花到设置的数就停：`test/integration/subthreads.test.ts`「[ADR-0320] sets one budget for the whole task when the first layer opens, read from the owner's setting each time」 | |
 
 <a id="cost"></a>
 

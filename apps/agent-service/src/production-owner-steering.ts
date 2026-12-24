@@ -14,6 +14,7 @@ import {
   readOwnerMessageCallParts,
   type ThreadRepositoryPort,
 } from "@himawari-agent/application";
+import { OWNER_WORDS_PASSED_ON, renderPrompt } from "@himawari-agent/prompt-catalog";
 
 type FoldedOwnerMessage = Awaited<
   ReturnType<ThreadRepositoryPort["readFoldedOwnerMessages"]>
@@ -26,6 +27,7 @@ export interface ProductionOwnerSteeringOptions {
   readonly threads: CallSpeechReader;
   readonly payloads: Pick<PayloadStorePort, "get">;
   readonly protector: PayloadProtectorPort;
+  readonly readCarried?: ThreadRepositoryPort["readCarriedOwnerWords"];
 }
 
 export type FollowUpState = "waiting" | "taking" | "taken" | "refused" | "gone";
@@ -43,6 +45,7 @@ interface Offered {
 interface Follower {
   readonly offers: Offered[];
   answering: boolean;
+  abandonTidying: (() => void) | null;
 }
 
 export class ProductionOwnerSteering {
@@ -62,11 +65,15 @@ export class ProductionOwnerSteering {
   }
 
   follow(runId: string): RuntimeStepEnd {
-    const follower: Follower = { offers: [], answering: false };
+    const follower: Follower = { offers: [], answering: false, abandonTidying: null };
     this.#followers.set(runId, follower);
     return {
       answering: (now) => {
         follower.answering = now;
+      },
+      tidying: (abandon) => {
+        follower.abandonTidying = abandon;
+        if (follower.offers.length > 0) abandon?.();
       },
       take: async () => {
         const notes: RuntimeSteerNote[] = [];
@@ -89,8 +96,9 @@ export class ProductionOwnerSteering {
     };
   }
 
-  answering(runId: string): boolean {
-    return this.#followers.get(runId)?.answering ?? false;
+  finishingAnswer(runId: string): boolean {
+    const follower = this.#followers.get(runId);
+    return follower !== undefined && (follower.answering || follower.abandonTidying !== null);
   }
 
   offer(
@@ -101,6 +109,7 @@ export class ProductionOwnerSteering {
     if (!follower) return undefined;
     const offered: Offered = { state: "waiting", fold };
     follower.offers.push(offered);
+    follower.abandonTidying?.();
     return {
       get state() {
         return offered.state;
@@ -120,6 +129,27 @@ export class ProductionOwnerSteering {
 
   steer(runId: string, note: RuntimeSteerNote): boolean {
     return this.#listeners.get(runId)?.(note) ?? false;
+  }
+
+  async carriedNotes(runId: string): Promise<readonly RuntimeSteerNote[]> {
+    const { ownerId, agentId, readCarried } = this.#options;
+    const words = (await readCarried?.({ ownerId, agentId, runId: runId as Scope["runId"] })) ?? [];
+    return Promise.all(words.map((word) => this.#carriedNote(runId, word)));
+  }
+
+  async passOn(runId: string, words: readonly FoldedOwnerMessage[]): Promise<boolean> {
+    if (!this.listening(runId)) return false;
+    const notes = await Promise.all(words.map((word) => this.#carriedNote(runId, word)));
+    return notes.length > 0 && notes.every((note) => this.steer(runId, note));
+  }
+
+  async #carriedNote(runId: string, word: FoldedOwnerMessage): Promise<RuntimeSteerNote> {
+    const note = await this.#note(runId, [word]);
+    return {
+      ...note,
+      ref: `owner-words-passed-on:${runId}:${word.messageId}`,
+      modelContent: renderPrompt(OWNER_WORDS_PASSED_ON, { words: note?.modelContent ?? "" }),
+    };
   }
 
   async deliver(runId: string, folded: readonly FoldedOwnerMessage[]): Promise<boolean> {

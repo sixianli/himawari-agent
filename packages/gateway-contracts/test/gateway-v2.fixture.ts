@@ -410,29 +410,7 @@ export const governanceMessages = [
   }),
   fixture("query", "perception.health.read", {}),
   fixture("snapshot", "perception.health.snapshot", {
-    days: [
-      {
-        day: "2026-11-11",
-        recordIds: ["perception:0123456789abcdefghij", "perception:0123456789abcdefghik"],
-        asleepMinutes: 432,
-        bedAt: "2026-11-10T14:40:00.000Z",
-        wakeAt: "2026-11-10T22:10:00.000Z",
-        steps: 8123,
-        restingHeartRate: 58,
-        workouts: [
-          {
-            recordId: "perception:0123456789abcdefghik",
-            startAt: "2026-11-11T09:00:00.000Z",
-            endAt: "2026-11-11T09:30:00.000Z",
-            minutes: 30,
-            workoutType: "running",
-          },
-        ],
-      },
-    ],
-    shownDays: 30,
-    latestDay: "2026-11-11",
-    sleepMissingDays: null,
+    fallback: { switchedOn: true, asOf: "2026-11-12T03:02:00.000Z", keptDays: 30 },
     uses: [
       {
         runId: "run-health",
@@ -606,13 +584,6 @@ export const governanceMessages = [
         holdUntil: null,
         undoneAt: null,
         runId: "run-main-0001",
-        ask: "整理一下我的记忆",
-        target: { text: "12 月搬到东京", before: "11 月搬到东京" },
-        basisNote: {
-          zh: "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。",
-          en: "It only touches your own data, can be undone and goes to no one else, so it is done without asking.",
-          ja: "あなた自身のデータだけを扱い、取り消せて、誰にも送らないため、確認せずに行います。",
-        },
         file: null,
         name: { zh: "改了的记忆", en: "Changed memory", ja: "変更した記憶" },
         thing: {
@@ -661,9 +632,6 @@ export const governanceMessages = [
         holdUntil: null,
         undoneAt: null,
         runId: "run-main-0002",
-        ask: "把游戏里的植物改成守卫吧",
-        target: null,
-        basisNote: null,
         file: { fileId: "thread-artifact:3", change: "modified" },
         name: null,
         thing: null,
@@ -785,9 +753,9 @@ export const governanceMessages = [
             detailTone: "sub",
             value: "2 / 46 轮",
             valueTone: "red",
-            compare: null,
             swatch: null,
-            spark: { values: [0, 1, null, 1], ticks: [0.5] },
+            icon: "history",
+            bar: null,
             open: { screen: "failed", target: null },
             reveal: null,
           },

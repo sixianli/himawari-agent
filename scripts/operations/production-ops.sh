@@ -62,7 +62,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == voice-front-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == browser-errands || "$action" == browser-walk || "$action" == browser-compare || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, voice-front-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, browser-errands, browser-walk, browser-compare, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == voice-front-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == browser-compare || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, voice-front-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, browser-compare, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -130,6 +130,7 @@ console.log(`OPS_MEMORY_BATCH_ALLOCATIONS ${JSON.stringify(all("SELECT b.id AS b
 console.log(`OPS_MEMORY_CASCADES ${JSON.stringify(all("SELECT coalesce(outcome, 'pending') AS outcome, count(*) AS n, max(requested_at) AS last_requested, max(done_at) AS last_done FROM memory_cascade_requests GROUP BY outcome ORDER BY outcome"))}`);
 console.log(`OPS_MEMORY_DREAM_ITEMS ${JSON.stringify(Array.isArray(dreams) && dreams.length > 0 ? all("SELECT i.ordinal, i.action, i.memory_id, i.before_revision, i.after_revision, i.undone_revision, m.category, m.status, m.tentative, m.inference, m.evidence_verified, m.confidence_permille, m.revision, m.superseded_by FROM memory_change_batch_items i LEFT JOIN memory_records m ON m.id = i.memory_id WHERE i.batch_id = ? ORDER BY i.ordinal LIMIT 200", dreams[0].id) : [])}`);
 console.log(`OPS_OWNER_MODEL ${JSON.stringify(all("SELECT model_ref, thinking_level, updated_at FROM owner_preferences"))}`);
+console.log(`OPS_MODEL_UNAVAILABLE ${JSON.stringify(all("SELECT model_ref, provider, reason, http_status, found_at, checked_at FROM model_unavailability ORDER BY provider, model_ref"))}`);
 console.log(`OPS_MODEL_INVOCATIONS ${JSON.stringify(all("SELECT model_ref, data_classification, source, status, count(*) AS n, max(reserved_at) AS last FROM model_invocation_identities WHERE reserved_at > ? GROUP BY model_ref, data_classification, source, status ORDER BY last", since))}`);
 let descriptors;
 try {
@@ -178,6 +179,8 @@ show("SENSES_SETTINGS", all("SELECT revision, disabled_senses, paused_from, paus
 show("SENSES_BY_DAY", all("SELECT local_day, device_id, type, json_extract(evidence, '$.subtype') AS subtype, capture_source, status, count(*) AS n, datetime(max(occurred_at_ms) / 1000, 'unixepoch') AS last_occurred, datetime(max(received_at_ms) / 1000, 'unixepoch') AS last_received FROM perception_records WHERE received_at_ms > ? OR occurred_at_ms > ? GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY 1, 3, 4", since, since));
 show("SENSES_RECEIVED_BY_HOUR", all("SELECT strftime('%Y-%m-%dT%H', received_at_ms / 1000, 'unixepoch') AS hour, device_id, count(*) AS n FROM perception_records WHERE received_at_ms > ? GROUP BY 1, 2 ORDER BY 1", since));
 show("SENSES_LAST_BY_TYPE", all("SELECT device_id, type, json_extract(evidence, '$.subtype') AS subtype, datetime(max(occurred_at_ms) / 1000, 'unixepoch') AS last_occurred, datetime(max(received_at_ms) / 1000, 'unixepoch') AS last_received, count(*) AS n FROM perception_records GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"));
+show("SENSES_HEALTH_RECORDS", all("SELECT type, count(*) AS n, sum(local_day <= date('now', '-30 days')) AS older_than_30_days, min(local_day) AS first_day, max(local_day) AS last_day FROM perception_records WHERE type LIKE 'health.%' GROUP BY 1 ORDER BY 1"));
+show("SENSES_HEALTH_FALLBACK", all("SELECT switched_on, datetime(as_of_ms / 1000, 'unixepoch') AS as_of, (SELECT count(*) FROM health_fallback_days) AS days, (SELECT min(day) FROM health_fallback_days) AS first_day, (SELECT max(day) FROM health_fallback_days) AS last_day, (SELECT count(DISTINCT kind.key) FROM health_fallback_days, json_each(figures) AS kind) AS kinds FROM health_fallback"));
 JS
     ) 2>&1 | cut -c1-20000
   else
@@ -369,6 +372,34 @@ sys.exit(1) if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", name) else 
   trap 'rm -f "$incoming"' EXIT
   printf '%s' "$voice_key" > "$incoming" && chmod 600 "$incoming" && "$chown_bin" "$service_account:$service_account" "$incoming" && mv -f "$incoming" "$secret_dir/$secret_name" || refuse VOICE_FRONT_INSTALL_FAILED "the key could not be written to $secret_dir" 70
   echo "OPS_VOICE_FRONT_INSTALLED secret=$secret_name bytes=$(stat -c %s "$secret_dir/$secret_name") mode=$(stat -c %a "$secret_dir/$secret_name")"
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == projects-github-key-install ]]; then
+  secrets_dir="$state_root/state/secrets"
+  key_file="$secrets_dir/projects-github.v1"
+  [[ -d "$secrets_dir" ]] || refuse PROJECTS_GITHUB_SECRETS_MISSING "$secrets_dir is not there" 70
+  incoming="$(mktemp "$secrets_dir/.incoming.XXXXXX")" || refuse PROJECTS_GITHUB_KEY_NOT_WRITTEN "$secrets_dir cannot be written" 70
+  trap 'rm -f "$incoming"' EXIT
+  head -c 4097 > "$incoming"
+  key_bits="$("$node_bin" - "$incoming" 2> /dev/null <<'JS'
+const { createPrivateKey } = require("node:crypto");
+const { readFileSync } = require("node:fs");
+const pem = readFileSync(process.argv[2]);
+const key = pem.length <= 4096 ? createPrivateKey(pem) : undefined;
+const bits = key?.asymmetricKeyType === "rsa" ? key.asymmetricKeyDetails.modulusLength : 0;
+if (bits < 2048) process.exit(1);
+console.log(bits);
+JS
+)" || refuse PROJECTS_GITHUB_KEY_INVALID "standard input is not the private key file GitHub gave for the App" 70
+  if [[ -e "$key_file" ]]; then
+    cmp -s "$incoming" "$key_file" || refuse PROJECTS_GITHUB_KEY_DIFFERS "$key_file holds another key; put a new key under a new version" 70
+    echo "OPS_PROJECTS_GITHUB_KEY state=already_there bits=$key_bits"
+  else
+    { "$chown_bin" "$service_account:$service_account" "$incoming" && chmod 600 "$incoming" && mv -n "$incoming" "$key_file"; } || refuse PROJECTS_GITHUB_KEY_NOT_WRITTEN "$key_file could not be put in place" 70
+    echo "OPS_PROJECTS_GITHUB_KEY state=installed bits=$key_bits"
+  fi
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
@@ -1654,11 +1685,28 @@ JS
 }
 
 case "$action" in
-  computers-probe | project-computers-probe | browser-errands | browser-walk) take_lock ;;
+  computers-probe | project-computers-probe | project-github-probe | browser-errands | browser-walk) take_lock ;;
 esac
 
 if [[ "$action" == project-computers-probe ]]; then
   project_computers_probe
+  status=$?
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit "$status"
+fi
+
+project_github_probe() {
+  [[ -x "$node_bin" ]] || refuse NODE_MISSING "$node_bin" 70
+  [[ -S "$computers_socket" ]] || refuse COMPUTERS_SOCKET_MISSING "$computers_socket" 70
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  git -C "$mirror" archive main scripts/operations/project-github-probe.mjs 2> /dev/null | tar -x -C "$work" 2> /dev/null \
+    || refuse PROJECT_GITHUB_SCRIPT_MISSING "main in $mirror has no scripts/operations/project-github-probe.mjs" 70
+  "$node_bin" "$work/scripts/operations/project-github-probe.mjs" "$config" "$state_root/state/secrets" "$computers_socket"
+}
+
+if [[ "$action" == project-github-probe ]]; then
+  project_github_probe
   status=$?
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit "$status"
@@ -2302,11 +2350,19 @@ const phases = all(
   "SELECT r.id, r.status, r.created_at, r.updated_at, f.first_text_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'memory.query') AS query_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'context.formed') AS formed_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.model_started') AS model_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.provider_observation') AS request_at, (SELECT occurred_at FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.provider_observation' ORDER BY sequence LIMIT 1 OFFSET 1) AS response_at, (SELECT occurred_at FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.provider_observation' AND t.sequence > (SELECT max(sequence) FROM trace_events w WHERE w.run_id = r.id AND w.event_type = 'runtime.tool_result') ORDER BY sequence LIMIT 1 OFFSET 1) AS answer_at, (SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id) AS tools, (SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id AND t.occurred_at <= coalesce(f.first_text_at, r.updated_at)) AS tools_before_text, (SELECT count(*) FROM model_usage_observations u WHERE u.run_id = r.id AND u.purpose = 'chat' AND u.occurred_at <= coalesce(f.first_text_at, r.updated_at)) AS calls_before_text, (SELECT json_array(u.input_tokens, u.cache_read_tokens, u.output_tokens) FROM model_usage_observations u WHERE u.run_id = r.id AND u.purpose = 'chat' ORDER BY u.occurred_at LIMIT 1) AS first_call, (SELECT json_group_array(json_array(i.source, CAST(round((julianday(i.started_at) - julianday(r.created_at)) * 86400000) AS INTEGER), CAST(round((julianday(i.settled_at) - julianday(i.started_at)) * 86400000) AS INTEGER))) FROM model_invocation_identities i WHERE i.run_id = r.id AND i.started_at <= coalesce((SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.model_started'), r.updated_at)) AS before_model FROM runs r LEFT JOIN run_first_text_observations f ON f.run_id = r.id WHERE r.created_at > ? ORDER BY r.created_at",
   new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString(),
 );
+const starts = all("SELECT s.run_id, s.waited_for_run_id, s.started_at FROM run_starts s JOIN runs r ON r.id = s.run_id WHERE r.created_at > ?", new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString());
+const startOf = new Map(Array.isArray(starts) ? starts.map((row) => [row.run_id, row]) : []);
+const stood = (start, run) => {
+  const own = startOf.get(run.id);
+  if (!own) return {};
+  const ended = ["completed", "failed", "cancelled"].includes(run.status);
+  return { waited_ms: offset(start, own.started_at ?? (ended ? run.updated_at : new Date().toISOString())), waited_for: own.waited_for_run_id?.slice(0, 22) ?? null };
+};
 if (!Array.isArray(phases)) console.log(`OPS_TIMELINE_PHASE ${JSON.stringify(phases)}`);
 else
   for (const run of phases) {
     const start = Date.parse(run.created_at);
-    console.log(`OPS_TIMELINE_PHASE ${JSON.stringify({ id: run.id.slice(0, 22), status: run.status, created_at: run.created_at, query_ms: offset(start, run.query_at), formed_ms: offset(start, run.formed_at), model_ms: offset(start, run.model_at), request_ms: offset(start, run.request_at), response_ms: offset(start, run.response_at), first_text_ms: offset(start, run.first_text_at), answer_ms: offset(start, run.answer_at), total_ms: offset(start, run.updated_at), tools: run.tools, tools_before_text: run.tools_before_text, calls_before_text: run.calls_before_text, first_call: run.first_call ? JSON.parse(run.first_call) : null, before_model: run.before_model ? JSON.parse(run.before_model) : [] })}`);
+    console.log(`OPS_TIMELINE_PHASE ${JSON.stringify({ id: run.id.slice(0, 22), status: run.status, created_at: run.created_at, query_ms: offset(start, run.query_at), formed_ms: offset(start, run.formed_at), model_ms: offset(start, run.model_at), request_ms: offset(start, run.request_at), response_ms: offset(start, run.response_at), first_text_ms: offset(start, run.first_text_at), answer_ms: offset(start, run.answer_at), total_ms: offset(start, run.updated_at), tools: run.tools, tools_before_text: run.tools_before_text, calls_before_text: run.calls_before_text, first_call: run.first_call ? JSON.parse(run.first_call) : null, before_model: run.before_model ? JSON.parse(run.before_model) : [], ...stood(start, run) })}`);
   }
 const instants = (start, value, prefix = "", found = {}) => {
   if (typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/u.test(value) && /(At|_at)$/u.test(prefix)) found[prefix] = Date.parse(value) - start;
@@ -2438,6 +2494,7 @@ const all = (sql, ...values) => {
 };
 console.log(`OPS_TREE_SUBTHREADS ${JSON.stringify(all("SELECT substr(s.thread_id, 1, 26) AS thread, s.depth, s.status, s.parent_thread_id IN (SELECT thread_id FROM main_threads) AS parent_is_main, substr(s.opened_by_run_id, 1, 18) AS opened_by, s.opened_by_run_id LIKE 'run:inbox:%' AS opened_by_inbox, (SELECT count(*) FROM thread_messages m WHERE m.run_id = s.opened_by_run_id AND m.role = 'owner') AS opener_owner_messages, (SELECT min(m.sequence) FROM thread_messages m WHERE m.run_id = s.opened_by_run_id AND m.role = 'owner') AS opener_owner_sequence, s.result_ref IS NOT NULL AS has_result, s.created_at, s.updated_at FROM subthreads s ORDER BY s.created_at"))}`);
 console.log(`OPS_TREE_SUBTHREAD_STATE ${JSON.stringify(all("SELECT substr(s.thread_id, 1, 26) AS thread, s.status, (SELECT count(*) FROM runs r WHERE r.thread_id = s.thread_id) AS runs, (SELECT r.status FROM runs r WHERE r.thread_id = s.thread_id ORDER BY r.created_at DESC LIMIT 1) AS last_run_status, (SELECT json_group_array(json_object('status', t.status, 'created_by', t.created_by, 'next_at', t.next_at, 'run_count', t.run_count)) FROM subthread_timers t WHERE t.thread_id = s.thread_id) AS timers, (SELECT json_group_array(json_object('kind', e.source_kind, 'ref', substr(e.source_ref, 1, instr(e.source_ref, ':') - 1), 'status', e.status, 'outcome', e.outcome, 'reason', e.reason_code, 'attempts', e.attempts, 'at', e.created_at)) FROM inbox_events e WHERE e.thread_id = s.thread_id OR e.source_ref LIKE '%' || s.thread_id || '%') AS inbox FROM subthreads s ORDER BY s.created_at"))}`);
+console.log(`OPS_TREE_OWN_WORK ${JSON.stringify(all("SELECT substr(s.created_at, 1, 10) AS day, sum(s.depth = 1) AS opened, sum(s.depth = 1 AND s.started_by = 'owner') AS owner_asked, sum(s.depth = 1 AND s.status = 'open') AS open, sum(s.depth = 1 AND s.status = 'returned') AS returned, sum(s.depth = 1 AND s.status = 'stopped') AS stopped, sum(s.depth = 1 AND EXISTS (SELECT 1 FROM inbox_events e WHERE e.subthread_id = s.thread_id AND e.thread_id IS NULL AND e.outcome = 'told')) AS told, sum(s.depth = 1 AND EXISTS (SELECT 1 FROM inbox_events e WHERE e.subthread_id = s.thread_id AND e.thread_id IS NULL AND e.outcome = 'silent')) AS silent, sum((SELECT coalesce(sum(a.spent_cost_micros + a.reserved_cost_micros), 0) FROM model_budget_accounts a JOIN runs r ON r.id = coalesce(a.run_id, a.title_run_id) WHERE r.thread_id = s.thread_id AND a.parent_kind IN ('run', 'thread-title'))) AS spent_micros FROM subthreads s WHERE s.basis_ref IS NOT NULL GROUP BY 1 ORDER BY 1"))}`);
 console.log(`OPS_TREE_OWNER_MESSAGES ${JSON.stringify(all("SELECT m.thread_id IN (SELECT thread_id FROM main_threads) AS main, count(*) AS n, sum(m.run_id IS NULL) AS without_run, min(m.committed_at) AS first, max(m.committed_at) AS last FROM thread_messages m WHERE m.role = 'owner' GROUP BY 1"))}`);
 console.log(`OPS_TREE_MAIN_RUNS_BY_DAY ${JSON.stringify(all("SELECT substr(r.created_at, 1, 10) AS day, count(*) AS runs, sum(r.id LIKE 'run:inbox:%') AS inbox_runs, sum((SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id) >= 5) AS runs_5_tools, sum((SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id) >= 15) AS runs_15_tools, max((SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id)) AS most_tools, sum((SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id AND t.tool LIKE 'subthread%') > 0) AS runs_subthread_tools FROM runs r WHERE r.thread_id IN (SELECT thread_id FROM main_threads) AND r.created_at >= '2026-12-01' GROUP BY 1 ORDER BY 1"))}`);
 console.log(`OPS_TREE_SUBTHREAD_TOOLS ${JSON.stringify(all("SELECT substr(t.occurred_at, 1, 10) AS day, t.tool, t.outcome, r.thread_id IN (SELECT thread_id FROM main_threads) AS in_main, count(*) AS n FROM tool_call_observations t LEFT JOIN runs r ON r.id = t.run_id WHERE t.tool LIKE 'subthread%' OR t.tool LIKE 'result_board%' OR t.tool = 'main_thread_notify' GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4"))}`);
@@ -3150,11 +3207,14 @@ for (const rows of grouped(reports, (row) => `${row.platform}|${row.app_build}|$
   const durations = rows.map((row) => row.duration_ms);
   console.log(`OPS_APP_REPORTS ${JSON.stringify({ platform: rows[0].platform, build: rows[0].app_build, kind: rows[0].kind, n: rows.length, p50_ms: quantile(durations, 0.5), p95_ms: quantile(durations, 0.95), first: rows[0].occurred_at, last: rows.at(-1).occurred_at })}`);
 }
-const scrolls = all("SELECT source, screen, period_end, scroll_ms, hitch_ms, hitch_ratio_ms_per_s AS ratio, platform, app_build FROM app_scroll_hitches WHERE period_end >= ? ORDER BY period_end");
+const scrolls = all("SELECT source, screen, period_start, period_end, scroll_ms, hitch_ms, hitch_ratio_ms_per_s AS ratio, platform, app_build FROM app_scroll_hitches WHERE period_end >= ? ORDER BY period_end");
 for (const rows of grouped(scrolls, (row) => `${row.platform}|${row.app_build}|${row.source}|${row.screen}`).values()) {
   const ratios = rows.map((row) => row.ratio);
   console.log(`OPS_APP_SCROLL ${JSON.stringify({ platform: rows[0].platform, build: rows[0].app_build, source: rows[0].source, screen: rows[0].screen, n: rows.length, scroll_ms: rows.reduce((sum, row) => sum + (row.scroll_ms ?? 0), 0), hitch_ms: rows.reduce((sum, row) => sum + (row.hitch_ms ?? 0), 0), ratio_p50: quantile(ratios, 0.5), ratio_max: quantile(ratios, 1), last: rows.at(-1).period_end })}`);
 }
+const worstScrolls = scrolls.filter((row) => row.source === "app" && row.hitch_ms > 0).sort((left, right) => right.hitch_ms - left.hitch_ms).slice(0, 40);
+for (const row of worstScrolls)
+  console.log(`OPS_APP_SCROLL_WORST ${JSON.stringify({ build: row.app_build, screen: row.screen, start: row.period_start, end: row.period_end, scroll_ms: row.scroll_ms, hitch_ms: row.hitch_ms, ratio: row.ratio })}`);
 const tables = new Map();
 const words = (encoded) => {
   const bytes = Buffer.from(encoded, "base64");

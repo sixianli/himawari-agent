@@ -3,6 +3,7 @@ import {
   CHAT_CALL_TALK_NOTE,
   CHAT_OWNER_CALL_TURN,
   CHAT_OWNER_SPOKEN_TURN,
+  CHAT_ROUND_TRIED_AGAIN,
 } from "@himawari-agent/prompt-catalog";
 import type {
   AuthorityFence,
@@ -113,6 +114,24 @@ export function ownerMessagesPrompt(messages: readonly OwnerMessagePart[]): stri
   if (messages.some(({ viaCall }) => viaCall)) blocks.push(CHAT_OWNER_CALL_TURN.text);
   else if (messages.some(({ viaTalk }) => viaTalk)) blocks.push(CHAT_OWNER_SPOKEN_TURN.text);
   return blocks.join("\n\n");
+}
+
+const OWNER_MESSAGE_ID = /<owner-message id="([^"]+)"/gu;
+
+export function ownerMessageIdsIn(messages: readonly unknown[]): ReadonlySet<string> {
+  const ids = new Set<string>();
+  const read = (text: unknown) => {
+    if (typeof text !== "string") return;
+    for (const [, id] of text.matchAll(OWNER_MESSAGE_ID)) if (id !== undefined) ids.add(id);
+  };
+  for (const message of messages) {
+    const { role, content } = (message ?? {}) as { role?: unknown; content?: unknown };
+    if (role !== "user" && role !== "custom") continue;
+    if (Array.isArray(content))
+      for (const part of content) read((part as { text?: unknown } | null)?.text);
+    else read(content);
+  }
+  return ids;
 }
 
 const OPERATION_KEY = runArtifactKey("run-execution-input", "v1");
@@ -363,11 +382,12 @@ export class RunExecutionInputService {
         await protector.unprotect({ ownerId: source.ownerId, agentId: source.agentId, payload }),
       );
     };
+    const askedId = source.retryOf?.messageId ?? source.sourceId;
     const calls = await readOwnerMessageCallParts({
       reader: folds,
       ownerId: source.ownerId,
       agentId: source.agentId,
-      messageIds: [source.sourceId, ...folded.map(({ messageId }) => messageId)],
+      messageIds: [askedId, ...folded.map(({ messageId }) => messageId)],
       readText: read,
     });
     if (
@@ -375,17 +395,18 @@ export class RunExecutionInputService {
       calls.size === 0 &&
       !source.viaPhoneVoice &&
       !source.viaTalk &&
-      !source.viaCall
+      !source.viaCall &&
+      !source.retryOf
     )
       return undefined;
     const parts: OwnerMessagePart[] = [
       {
-        id: source.sourceId,
+        id: askedId,
         text: await read(source.payloadRef),
         viaPhoneVoice: source.viaPhoneVoice === true,
         viaTalk: source.viaTalk === true,
         viaCall: source.viaCall === true,
-        ...calls.get(source.sourceId),
+        ...calls.get(askedId),
       },
     ];
     for (const message of folded)
@@ -397,7 +418,10 @@ export class RunExecutionInputService {
         viaCall: message.viaCall === true,
         ...calls.get(message.messageId),
       });
-    const text = ownerMessagesPrompt(parts);
+    const text = [
+      ownerMessagesPrompt(parts),
+      ...(source.retryOf ? [CHAT_ROUND_TRIED_AGAIN.text] : []),
+    ].join("\n\n");
     const dataClassification = highestClassification(source.dataClassification, [
       ...folded.map(({ dataClassification }) => dataClassification),
       ...[...calls.values()].flatMap(({ classifications }) => classifications),

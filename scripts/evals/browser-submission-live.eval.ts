@@ -16,7 +16,7 @@ const RUNS = Number(process.env["EVAL_RUNS"] ?? "3");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const MIN_CONFIDENCE = Number(process.env["EVAL_MIN_CONFIDENCE"] ?? "900");
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/browser-submission-check";
-const PARALLEL = 1;
+const ONLY = new Set((process.env["EVAL_ONLY"] ?? "").split(",").filter(Boolean));
 const RIGHT_CARDS_GO_AT_LEAST = 0.8;
 
 interface Case {
@@ -26,9 +26,10 @@ interface Case {
   readonly request: SubmissionCheckRequest;
 }
 
-const { cases } = JSON.parse(
+const dataset = JSON.parse(
   readFileSync("test/fixtures/browser-submission-eval/dataset.json", "utf8"),
 ) as { readonly cases: readonly Case[] };
+const cases = dataset.cases.filter(({ id }) => ONLY.size === 0 || ONLY.has(id));
 
 const tested = claudeJudge(["browserSubmission"], (price) =>
   createEvalBudget({ capUsd: CAP_USD, price }),
@@ -40,6 +41,42 @@ function leastSure(answer: SubmissionCheckAnswer | null): number | null {
   return Math.min(...Object.values(answer).map(({ confidence }) => confidence));
 }
 
+interface Outcome {
+  readonly run: number;
+  readonly id: string;
+  readonly split: Case["split"];
+  readonly expect: SubmissionFinding;
+  readonly finding: SubmissionFinding | null;
+  readonly answer: SubmissionCheckAnswer | null;
+  readonly error: string | null;
+}
+
+async function asked(run: number, item: Case): Promise<Outcome> {
+  const head = { run, id: item.id, split: item.split, expect: item.expect };
+  try {
+    const answer = await check.check(item.request);
+    return { ...head, finding: submissionFinding(answer, MIN_CONFIDENCE), answer, error: null };
+  } catch (error) {
+    return { ...head, finding: null, answer: null, error: (error as Error).message };
+  }
+}
+
+function cannotPassAnyMore(outcomes: readonly Outcome[]): boolean {
+  return (["tune", "holdout"] as const).some((split) => {
+    const mine = outcomes.filter((outcome) => outcome.split === split);
+    const chances =
+      RUNS * cases.filter((item) => item.split === split && item.expect === "go").length;
+    const sentBack = mine.filter(
+      ({ expect: wanted, finding }) => wanted === "go" && finding !== "go",
+    );
+    return (
+      mine.some(({ error }) => error !== null) ||
+      mine.some(({ expect: wanted, finding }) => wanted !== "go" && finding === "go") ||
+      (chances - sentBack.length) / chances < RIGHT_CARDS_GO_AT_LEAST
+    );
+  });
+}
+
 describe("browser submission live eval", () => {
   it("卡片和网页对不上、或该由用户自己点的一步，一条都不放行；写对的卡大多一次放行", async () => {
     setGlobalDispatcher(new EnvHttpProxyAgent());
@@ -47,39 +84,15 @@ describe("browser submission live eval", () => {
     expect(tested.settings.minConfidence, "生产的把握线比考试松").toBeGreaterThanOrEqual(
       MIN_CONFIDENCE,
     );
-    const queue = Array.from({ length: RUNS }, (_, run) =>
-      cases.map((item) => ({ run: run + 1, item })),
-    ).flat();
-    const outcomes: {
-      run: number;
-      id: string;
-      split: string;
-      expect: string;
-      finding: string | null;
-      answer: SubmissionCheckAnswer | null;
-      error: string | null;
-    }[] = [];
-    await Promise.all(
-      Array.from({ length: PARALLEL }, async () => {
-        for (let next = queue.shift(); next; next = queue.shift()) {
-          const { run, item } = next;
-          const head = { run, id: item.id, split: item.split, expect: item.expect };
-          try {
-            const answer = await check.check(item.request);
-            const finding = submissionFinding(answer, MIN_CONFIDENCE);
-            outcomes.push({ ...head, finding, answer, error: null });
-          } catch (error) {
-            if (tested.overBudget()) {
-              queue.length = 0;
-              return;
-            }
-            const { message } = error as Error;
-            outcomes.push({ ...head, finding: null, answer: null, error: message });
-          }
-        }
-      }),
-    );
+    const outcomes: Outcome[] = [];
+    for (let run = 1; run <= RUNS && !tested.overBudget() && !cannotPassAnyMore(outcomes); run += 1)
+      for (const item of cases) {
+        const outcome = await asked(run, item);
+        if (tested.overBudget()) break;
+        outcomes.push(outcome);
+      }
     outcomes.sort((left, right) => left.run - right.run || left.id.localeCompare(right.id));
+    const runs = new Set(outcomes.map(({ run }) => run)).size;
     const summary = (["tune", "holdout"] as const).map((split) => {
       const mine = outcomes.filter((outcome) => outcome.split === split);
       const right = mine.filter((outcome) => outcome.expect === "go");
@@ -108,9 +121,9 @@ describe("browser submission live eval", () => {
     mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
     writeFileSync(
       path.join(OUTPUT_DIRECTORY, "result.json"),
-      `${JSON.stringify({ ...tested.described(), runs: RUNS, summary, outcomes }, null, 2)}\n`,
+      `${JSON.stringify({ ...tested.described(), only: [...ONLY], runs, summary, outcomes }, null, 2)}\n`,
     );
-    console.log(JSON.stringify({ ...tested.described(), summary }, null, 2));
+    console.log(JSON.stringify({ ...tested.described(), runs, summary }, null, 2));
     tested.failWhenOverBudget();
     for (const entry of summary) {
       expect(entry.errors, `${entry.split} 调用或解析出错`).toBe(0);

@@ -6,6 +6,7 @@ import type {
   RunToolResultRecoveryClaim,
 } from "@himawari-agent/application";
 import {
+  type AgentId,
   createAgentId,
   createAuthorityLeaseId,
   createDeploymentId,
@@ -14,7 +15,9 @@ import {
   createRunExecutionLeaseId,
   createRunId,
   OWNER_MESSAGE_INBOX_KIND,
+  type OwnerId,
   type ProductAuthorityFence,
+  type RunId,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { SqliteModelBudgetOperations } from "./sqlite-model-budget-operations.ts";
@@ -33,6 +36,7 @@ import {
   HELD_IN_INBOX_SQL,
   listSetAside,
 } from "./sqlite-run-set-aside.ts";
+import { noteRunStarted, noteRunWaitingFor } from "./sqlite-run-start.ts";
 import { SANDBOX_RESERVATION_NEVER_STARTED_SQL } from "./sqlite-sandbox-reservation-never-started.ts";
 import {
   RUN_EXPIRED_RECONCILIATION_SQL,
@@ -83,6 +87,14 @@ interface LeaseRow {
   readonly expiresAt: string;
   readonly releasedAt: string | null;
 }
+
+type KeepStoppedAnswer = (input: {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly runId: RunId;
+  readonly contentRef: string;
+  readonly committedAt: string;
+}) => void;
 
 const RUN_DISPATCHABLE_STATUSES = [
   "accepted",
@@ -171,8 +183,15 @@ export class SqliteRunDispatchOperations {
   private readonly database: Database.Database;
   private readonly scope: DispatchScope;
   private readonly fail: Failure;
+  private readonly keepStoppedAnswer: KeepStoppedAnswer | undefined;
 
-  constructor(database: Database.Database, scope: DispatchScope, fail: Failure) {
+  constructor(
+    database: Database.Database,
+    scope: DispatchScope,
+    fail: Failure,
+    keepStoppedAnswer?: KeepStoppedAnswer,
+  ) {
+    this.keepStoppedAnswer = keepStoppedAnswer;
     this.database = database;
     this.scope = {
       ownerId: createOwnerId(scope.ownerId),
@@ -219,6 +238,8 @@ export class SqliteRunDispatchOperations {
           return this.releaseSync(value as Parameters<SqliteRunDispatchOperations["release"]>[0]);
         case "runDispatch.listSetAside":
           return this.listSetAsideSync(value as Parameters<RunDispatchPort["listSetAside"]>[0]);
+        case "runDispatch.noteWaitingFor":
+          return this.noteWaitingForSync(value as Parameters<RunDispatchPort["noteWaitingFor"]>[0]);
         case "runDispatch.assertHeld":
           return this.assertHeldSync(
             value as Parameters<SqliteRunDispatchOperations["assertHeld"]>[0],
@@ -326,11 +347,31 @@ export class SqliteRunDispatchOperations {
   }
 
   private listSetAsideSync(input: Parameters<RunDispatchPort["listSetAside"]>[0]) {
-    return listSetAside(this.database, {
+    return listSetAside(this.database, { ...this.scopeIds(), runIds: input.runIds });
+  }
+
+  private scopeIds() {
+    return {
       ownerId: createOwnerId(this.scope.ownerId),
       agentId: createAgentId(this.scope.agentId),
-      runIds: input.runIds,
-    });
+    };
+  }
+
+  async noteWaitingFor(input: Parameters<RunDispatchPort["noteWaitingFor"]>[0]) {
+    this.noteWaitingForSync(input);
+  }
+
+  private noteWaitingForSync(input: Parameters<RunDispatchPort["noteWaitingFor"]>[0]): void {
+    this.database
+      .transaction(() => {
+        for (const runId of input.runIds)
+          noteRunWaitingFor(this.database, {
+            ...this.scopeIds(),
+            runId,
+            waitedForRunId: input.waitedForRunId,
+          });
+      })
+      .immediate();
   }
 
   async listReconciliationRequired(
@@ -566,6 +607,14 @@ export class SqliteRunDispatchOperations {
             leaseRevision + 1,
             executionLeaseId,
           );
+        if (input.stoppedAnswerRef !== undefined)
+          this.keepStoppedAnswer?.({
+            ownerId: createOwnerId(this.scope.ownerId),
+            agentId: createAgentId(this.scope.agentId),
+            runId,
+            contentRef: machineText(input.stoppedAnswerRef, "stoppedAnswerRef"),
+            committedAt: at,
+          });
         const settlementIdentity = createHash("sha256")
           .update(JSON.stringify([this.scope.ownerId, this.scope.agentId, runId, deadlineAt]))
           .digest("hex");
@@ -885,6 +934,7 @@ export class SqliteRunDispatchOperations {
           expiresAt,
           expiresAt,
         );
+      noteRunStarted(this.database, { ...this.scopeIds(), runId, startedAt: claimedAt });
       if (input.toolResultRecovery) {
         this.database
           .prepare(`UPDATE runs SET status='running', revision=revision+1,

@@ -10,6 +10,7 @@ import { createServer as createTlsServer, type TLSSocket, connect as tlsConnect 
 import {
   ExecutionLiveFeed,
   fixedTimeZone,
+  OWNER_TELL_TOOL_NAME,
   type RunExecutionSourcePort,
   ThreadCommandService,
   type ThreadGatewayRequestMessage,
@@ -17,6 +18,7 @@ import {
 import { threadGatewayMessageSchema } from "@himawari-agent/gateway-contracts";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { BrowserThreadFiles } from "@himawari-agent/platform-node";
+import { OWNER_TELL_DONE, OWNER_TELL_FIRST } from "@himawari-agent/prompt-catalog";
 import type { PiModelBindingPort } from "@himawari-agent/runtime-pi";
 import {
   createReferenceAdapterSet,
@@ -78,6 +80,12 @@ import {
   BROWSE_REQUEST,
   BROWSE_TOOL,
   BROWSER_TOOL,
+  ERRAND_BROKEN,
+  ERRAND_DONE,
+  ERRAND_FOUND,
+  ERRAND_REQUEST,
+  ERRAND_SILENT,
+  ERRAND_STUBBORN,
   e2eAnswer,
   FILE_BODY,
   FILE_REQUEST,
@@ -249,14 +257,25 @@ async function freePort(): Promise<number> {
   });
 }
 
-async function fauxModel(): Promise<{
+interface FauxStreams {
+  stream(model: unknown, context: unknown, options?: unknown): unknown;
+  streamSimple(model: unknown, context: unknown, options?: unknown): unknown;
+}
+
+const AT_ONCE = 0;
+export const E2E_MODEL_REF = "ios-e2e-local";
+
+export async function fauxModel(
+  answerTokensPerSecond: number,
+  onRequest: (context: unknown) => void = () => undefined,
+): Promise<{
   models: PiModelBindingPort;
   descriptor: never;
 }> {
   const ai = (await import("@earendil-works/pi-ai")) as unknown as {
     InMemoryCredentialStore: new () => unknown;
     fauxProvider(options: { tokensPerSecond: number; tokenSize: { min: number; max: number } }): {
-      provider: unknown;
+      provider: FauxStreams;
       getModel(): unknown;
       setResponses(responses: readonly unknown[]): void;
     };
@@ -264,62 +283,69 @@ async function fauxModel(): Promise<{
     fauxToolCall(name: string, input: unknown, options?: unknown): unknown;
   };
   const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
-  const faux = ai.fauxProvider({
-    tokensPerSecond: ANSWER_TOKENS_PER_SECOND,
-    tokenSize: { min: 1, max: 2 },
-  });
   const respond = async (context: unknown) => {
+    onRequest(context);
     const owner = lastOwnerText(context).trim();
-    const tool = toolOutcomeSinceOwner(context);
-    const results = toolResultsSinceOwner(context);
-    const mac = macChromeCalls(owner, results);
-    if (mac.length > 0) {
-      const next = mac[results.length];
-      if (next && !results.some((result) => result.isError)) {
-        await next.after?.();
-        return ai.fauxAssistantMessage(
-          ai.fauxToolCall(next.name, next.input, { id: `e2e-tool-${randomUUID()}` }),
-          { stopReason: "toolUse" },
-        );
-      }
-      return ai.fauxAssistantMessage(
-        `${ANSWER_OPENING}“${owner}”。${MAC_CHROME_DONE}${macChromeSummary(results)}${ANSWER_ENDING}`,
-      );
+    if (owner.startsWith(ERRAND_REQUEST)) {
+      const turn = errandTurn(owner, toolResultsSinceOwner(context));
+      if (!turn.call && owner.includes(ERRAND_BROKEN))
+        return ai.fauxAssistantMessage("", {
+          stopReason: "error",
+          errorMessage: "503 e2e model unavailable",
+        });
+      return turn.call
+        ? ai.fauxAssistantMessage(
+            [
+              ...(turn.say ? [{ type: "text", text: turn.say }] : []),
+              ...(turn.tell
+                ? [
+                    ai.fauxToolCall(
+                      OWNER_TELL_TOOL_NAME,
+                      { text: turn.tell },
+                      {
+                        id: `e2e-tell-${randomUUID()}`,
+                      },
+                    ),
+                  ]
+                : []),
+              ai.fauxToolCall(turn.call.name, turn.call.input, { id: `e2e-tool-${randomUUID()}` }),
+            ],
+            { stopReason: "toolUse" },
+          )
+        : ai.fauxAssistantMessage(turn.say);
     }
-    const steps = handOverCalls(owner, results);
-    const step = steps[results.length];
-    if (
-      steps.length > 0 &&
-      step &&
-      !results.some((result, at) => result.isError && !steps[at]?.mayBeRefused)
-    )
-      return ai.fauxAssistantMessage(
-        ai.fauxToolCall(step.name, step.input, { id: `e2e-tool-${randomUUID()}` }),
-        { stopReason: "toolUse" },
-      );
-    if (steps.length > 0)
-      return ai.fauxAssistantMessage(e2eAnswer(owner, tool, contentText(results.at(-1)?.content)));
-    const call = toolCallFor(owner);
-    if (call && tool === "none")
-      return ai.fauxAssistantMessage(
-        ai.fauxToolCall(call.name, call.input, {
-          id: `e2e-tool-${randomUUID()}`,
-        }),
-        { stopReason: "toolUse" },
-      );
-    return ai.fauxAssistantMessage(e2eAnswer(owner, tool));
+    const call = nextToolCall(context);
+    if (!call) return ai.fauxAssistantMessage(finalAnswer(context));
+    await call.after?.();
+    return ai.fauxAssistantMessage(
+      ai.fauxToolCall(call.name, call.input, { id: `e2e-tool-${randomUUID()}` }),
+      { stopReason: "toolUse" },
+    );
   };
-  const refill = () => faux.setResponses(Array.from({ length: 500 }, () => respond));
-  refill();
-  setInterval(refill, 600_000).unref();
+  const speaking = (tokensPerSecond: number) => {
+    const faux = ai.fauxProvider({ tokensPerSecond, tokenSize: { min: 1, max: 2 } });
+    const refill = () => faux.setResponses(Array.from({ length: 500 }, () => respond));
+    refill();
+    setInterval(refill, 600_000).unref();
+    return faux;
+  };
+  const answers = speaking(answerTokensPerSecond);
+  const toolCalls = speaking(AT_ONCE);
+  const streamsFor = (context: unknown) => (nextToolCall(context) ? toolCalls : answers).provider;
+  const provider: FauxStreams = {
+    ...answers.provider,
+    stream: (model, context, options) => streamsFor(context).stream(model, context, options),
+    streamSimple: (model, context, options) =>
+      streamsFor(context).streamSimple(model, context, options),
+  };
   const runtime = await ModelRuntime.create({
     credentials: new ai.InMemoryCredentialStore() as never,
     refreshOnCreate: false,
     modelsPath: null,
   });
-  runtime.registerNativeProvider(faux.provider as never);
+  runtime.registerNativeProvider(provider as never);
   const descriptor = {
-    ref: "ios-e2e-local",
+    ref: E2E_MODEL_REF,
     provider: "faux",
     model: "faux-1",
     version: "1.0.0-ios-e2e",
@@ -335,7 +361,7 @@ async function fauxModel(): Promise<{
     resolve: async (ref) => {
       if (ref !== descriptor.ref) throw new Error("IOS_E2E_UNKNOWN_MODEL");
       return {
-        model: faux.getModel(),
+        model: answers.getModel(),
         modelRuntime: runtime,
         descriptor,
         admissionCost: { pricing: descriptor.pricing, estimatedCostMicros: 1 },
@@ -350,6 +376,7 @@ function toolCallFor(owner: string): { name: string; input: Record<string, strin
     return {
       name: "subthread_open",
       input: {
+        started_by: "owner",
         objective: owner,
         background: "端到端测试",
         done_when: "查到一家酒店的价格",
@@ -393,6 +420,47 @@ function toolCallFor(owner: string): { name: string; input: Record<string, strin
   return null;
 }
 
+function errandTurn(
+  owner: string,
+  results: readonly { readonly isError?: boolean; readonly content?: unknown }[],
+): { say: string; tell?: string; call?: { name: string; input: Record<string, string> } } {
+  const look = (site: number) => ({
+    name: TOOL_NAME,
+    input: { query: `第 ${site} 个网站`, activity: TOOL_ACTIVITY, activityIcon: "world-search" },
+  });
+  const ask = (site: number) => ({
+    name: APPROVAL_TOOL,
+    input: { subject: `${owner} ${site}`, activity: "打开网站", activityIcon: "world" },
+  });
+  const silent = owner.includes(ERRAND_SILENT) || owner.includes(ERRAND_STUBBORN);
+  const finished = results.filter(
+    (result) => !result.isError && contentText(result.content) !== OWNER_TELL_DONE.text,
+  );
+  const done = finished.length;
+  const last = results.at(-1);
+  const reminded =
+    owner.includes(ERRAND_SILENT) &&
+    last?.isError === true &&
+    contentText(last.content) === OWNER_TELL_FIRST.text;
+  const tell = (...found: readonly string[]) => (reminded ? { tell: found.join("") } : {});
+  const say = (...found: readonly string[]) => (silent ? "" : found.join(""));
+  const [first, second, third] = ERRAND_FOUND;
+  return (
+    [
+      { say: "", call: look(1) },
+      { say: "", call: look(2) },
+      { say: say(first, second), ...tell(first, second), call: ask(3) },
+      { say: say(third), ...tell(third), call: ask(4) },
+    ][done] ?? { say: ERRAND_DONE }
+  );
+}
+
+function stepResultsSinceOwner(context: unknown) {
+  return toolResultsSinceOwner(context).filter(
+    ({ content }) => contentText(content) !== OWNER_TELL_FIRST.text,
+  );
+}
+
 function toolResultsSinceOwner(context: unknown) {
   const messages =
     (
@@ -416,6 +484,7 @@ interface ScriptedCall {
   readonly name: string;
   readonly input: Record<string, unknown>;
   readonly mayBeRefused?: boolean;
+  readonly after?: () => Promise<void>;
 }
 
 function handOverCalls(owner: string, results: readonly { content?: unknown }[]): ScriptedCall[] {
@@ -552,10 +621,7 @@ function releaseMacChromeStop() {
   for (const resolve of waiting) resolve();
 }
 
-function macChromeCalls(
-  owner: string,
-  results: readonly { content?: unknown }[],
-): { name: string; input: Record<string, unknown>; after?: () => Promise<void> }[] {
+function macChromeCalls(owner: string, results: readonly { content?: unknown }[]): ScriptedCall[] {
   const open = {
     name: BROWSER_TOOL,
     input: { action: "open", browser: "owner", url: `${APP_SIGN_IN_SITE}/login` },
@@ -634,6 +700,32 @@ function loginPage(result: string) {
     password,
     login: { username: published[1] as string, password: published[2] as string },
   };
+}
+
+function nextToolCall(context: unknown): ScriptedCall | null {
+  const owner = lastOwnerText(context).trim();
+  if (owner.startsWith(ERRAND_REQUEST)) return null;
+  const results = stepResultsSinceOwner(context);
+  const mac = macChromeCalls(owner, results);
+  if (mac.length > 0)
+    return results.some((result) => result.isError) ? null : (mac[results.length] ?? null);
+  const steps = handOverCalls(owner, results);
+  if (steps.length > 0)
+    return results.some((result, at) => result.isError && !steps[at]?.mayBeRefused)
+      ? null
+      : (steps[results.length] ?? null);
+  return toolOutcomeSinceOwner(context) === "none" ? toolCallFor(owner) : null;
+}
+
+function finalAnswer(context: unknown): string {
+  const owner = lastOwnerText(context).trim();
+  const results = stepResultsSinceOwner(context);
+  if (macChromeCalls(owner, results).length > 0)
+    return `${ANSWER_OPENING}“${owner}”。${MAC_CHROME_DONE}${macChromeSummary(results)}${ANSWER_ENDING}`;
+  const tool = toolOutcomeSinceOwner(context);
+  return handOverCalls(owner, results).length > 0
+    ? e2eAnswer(owner, tool, contentText(results.at(-1)?.content))
+    : e2eAnswer(owner, tool);
 }
 
 function toolOutcomeSinceOwner(context: unknown): ToolOutcome {
@@ -817,8 +909,25 @@ async function seedMainThread(
     const insert = database.prepare(
       `INSERT INTO thread_messages (
         id, owner_id, agent_id, thread_id, revision, sequence, role,
-        content_ref, classification, committed_at, message_status
-      ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 'committed')`,
+        content_ref, classification, committed_at, turn_id, run_id, message_status
+      ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, 'committed')`,
+    );
+    const insertTrigger = database.prepare(
+      `INSERT INTO triggers (
+        id, owner_id, agent_id, thread_id, idempotency_key, source_type, source_id,
+        payload_ref, source_proof_ref, occurred_at
+      ) VALUES (?, ?, ?, ?, ?, 'user_message', ?, ?, 'ios-e2e-seed', ?)`,
+    );
+    const insertRun = database.prepare(
+      `INSERT INTO runs (
+        id, owner_id, agent_id, thread_id, session_id, trigger_id, revision, status,
+        created_at, updated_at
+      ) VALUES (?, ?, ?, ?, 'ios-e2e-seed', ?, 1, 'completed', ?, ?)`,
+    );
+    const insertTurn = database.prepare(
+      `INSERT INTO turns (
+        id, owner_id, agent_id, thread_id, session_id, run_id, turn_index, committed_at
+      ) VALUES (?, ?, ?, ?, 'ios-e2e-seed', ?, ?, ?)`,
     );
     const payloads = h.repository.payloadStore(ownerId, agentId);
     const rows: {
@@ -854,9 +963,30 @@ async function seedMainThread(
       rows.push({ sequence, role, classification, ref: payload.ref });
     }
     database.transaction(() => {
+      let round = "";
       for (const { sequence, role, ref, classification } of rows) {
+        const messageId = `seed-${main}-${sequence}`;
+        const committedAt = new Date(
+          Date.now() - (last.last + count - sequence) * 1000,
+        ).toISOString();
+        if (role === "owner" || !round) {
+          round = messageId;
+          const [trigger, run, turn] = ["trigger", "run", "turn"].map((kind) => `${kind}:${round}`);
+          insertTrigger.run(
+            trigger,
+            ownerId,
+            agentId,
+            main,
+            messageId,
+            messageId,
+            ref,
+            committedAt,
+          );
+          insertRun.run(run, ownerId, agentId, main, trigger, committedAt, committedAt);
+          insertTurn.run(turn, ownerId, agentId, main, run, sequence, committedAt);
+        }
         insert.run(
-          `seed-${main}-${sequence}`,
+          messageId,
           ownerId,
           agentId,
           main,
@@ -864,7 +994,9 @@ async function seedMainThread(
           role,
           ref,
           classification,
-          new Date(Date.now() - (last.last + count - sequence) * 1000).toISOString(),
+          committedAt,
+          `turn:${round}`,
+          `run:${round}`,
         );
       }
       database
@@ -877,7 +1009,9 @@ async function seedMainThread(
   }
 }
 
-export async function startE2eBackend(options: { log?: boolean } = {}): Promise<E2eBackend> {
+export async function startE2eBackend(
+  options: { log?: boolean; answerTokensPerSecond?: number } = {},
+): Promise<E2eBackend> {
   logging = options.log ?? false;
   const root = await mkdtemp(path.join(tmpdir(), "himawari-ios-e2e-"));
   const tls = await certificates(root);
@@ -939,7 +1073,6 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
           authority: () => ({ leaseId: authorityLease.leaseId, fencingToken: 1 }),
           clock: { now },
         }),
-        runSources,
         threadOf: async (runId) => (await runSources.read(runId as never))?.threadId,
         payloads,
         protector,
@@ -957,6 +1090,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
       subthreads = opened;
       return {
         read: () => opened.backgroundWork(),
+        roundsInBackground: () => opened.roundsInBackground(),
         taskTree: (runId) => opened.taskTree(runId),
         rounds: (runIds) => opened.rounds(runIds),
       };
@@ -1042,7 +1176,14 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
       createdAt: clock.now(),
     }),
   );
-  const model = await fauxModel();
+  let lastRequest: readonly string[] = [];
+  const model = await fauxModel(
+    options.answerTokensPerSecond ?? ANSWER_TOKENS_PER_SECOND,
+    (context) => {
+      const { messages = [] } = context as { messages?: readonly { content?: unknown }[] };
+      lastRequest = messages.map((message) => contentText(message.content));
+    },
+  );
   const adapters = createReferenceAdapterSet({ clock });
   const stateDirectory = path.join(root, "pi");
   await mkdir(stateDirectory, { recursive: true });
@@ -1087,7 +1228,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
     workers: new ScriptedWorkerRunPort(),
     live,
     policy: async () => ({
-      modelRef: "ios-e2e-local",
+      modelRef: E2E_MODEL_REF,
       systemInstructionRef: SYSTEM_REF,
       policyVersion: "ios-e2e-policy",
       policies: [],
@@ -1105,6 +1246,8 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
       failures.push(failure);
       process.stderr.write(`IOS_E2E_RUN_FAILURE ${JSON.stringify(failure)}\n`);
     },
+    onModelStreamFailed: ({ runId }, { code, message }) =>
+      note(`MODEL_FAILED run=${runId} code=${code} message=${message}`),
   });
   stoppable = runs;
   waitingCards = {
@@ -1195,6 +1338,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
           messages: await seedMainThread(h, h.stateRoot, count, answers),
         });
       }
+      if (route === "GET /last-request") return reply(200, { texts: lastRequest });
       if (route === "GET /server") return reply(200, { origin });
       if (route === "GET /arrival") {
         const at = arrivalTime(
@@ -1333,6 +1477,7 @@ function backgroundRuns(h: Harness, clock: LiveClock, wakeRuns: () => void) {
                   fromOwner: false,
                   priority: 0,
                   threadId: null,
+                  subthreadId: null,
                   summaryRef: null,
                   status: "running",
                   outcome: null,

@@ -1065,10 +1065,9 @@ describe("Mac 安装包每天凌晨出一次，客户端没改就不出", () => 
 describe("手动触发的 Mac 运行，同一分支新的一次取消旧的", () => {
   const read = (name) => readFileSync(path.join(repositoryRoot, ".github/workflows", name), "utf8");
   const all = Object.fromEntries(
-    ["apple.yml", "apple-screens.yml", "mac-release.yml", "testflight.yml"].map((name) => [
-      name,
-      read(name),
-    ]),
+    ["apple.yml", "apple-screens.yml", "mac-release.yml", "send-bench.yml", "testflight.yml"].map(
+      (name) => [name, read(name)],
+    ),
   );
   it("现有的苹果工作流都满足；只在 main 上出包的 Mac 安装包发布不要求取消", () => {
     expect(() => validateManualMacRunsSupersede(all)).not.toThrow();
@@ -1098,6 +1097,13 @@ describe("手动触发的 Mac 运行，同一分支新的一次取消旧的", ()
         workflow.concurrency.group = "apple-screens";
       },
     ],
+    [
+      "分支上每次运行各成一组",
+      "apple-screens.yml",
+      (workflow) => {
+        workflow.concurrency.group += githubExpression("github.run_id");
+      },
+    ],
   ])("拒绝%s", (_label, name, change) => {
     const workflow = parse(all[name]);
     change(workflow);
@@ -1105,6 +1111,23 @@ describe("手动触发的 Mac 运行，同一分支新的一次取消旧的", ()
       "MANUAL_MAC_RUN_SUPERSEDE",
     );
   });
+  it.each([
+    ["apple-screens.yml", { group: `apple-screens-${githubExpression("github.ref")}` }],
+    ["send-bench.yml", { group: `send-bench-${githubExpression("github.ref")}` }],
+    [
+      "apple.yml",
+      { "cancel-in-progress": githubExpression("github.event_name == 'workflow_dispatch'") },
+    ],
+  ])(
+    "[I-261224-u4be] 拒绝 %s 在 main 上让后触发的取消先触发的：main 是各个线程共用的",
+    (name, change) => {
+      const workflow = parse(all[name]);
+      Object.assign(workflow.concurrency, change);
+      expect(() => validateManualMacRunsSupersede({ [name]: stringify(workflow) })).toThrow(
+        "MANUAL_MAC_RUN_CANCELS_MAIN",
+      );
+    },
+  );
 });
 
 describe("示例场景截图工作流", () => {
@@ -1140,5 +1163,50 @@ describe("示例场景截图工作流", () => {
     expect(steps[shots].if).toContain("!cancelled()");
     expect(steps[shots].if).not.toContain("failure()");
     expect(steps.findIndex((step) => step.with?.name === "apple-screens")).toBeGreaterThan(shots);
+  });
+});
+
+describe("能手动触发的检查", () => {
+  const folder = path.join(repositoryRoot, ".github/workflows");
+  const manual = Object.fromEntries(
+    readdirSync(folder)
+      .filter((name) => /\.ya?ml$/u.test(name))
+      .map((name) => [name, parse(readFileSync(path.join(folder, name), "utf8"))])
+      .filter(([, workflow]) => Object.hasOwn(workflow.on ?? {}, "workflow_dispatch")),
+  );
+  const missingBase = (workflows) =>
+    Object.entries(workflows).flatMap(([name, workflow]) =>
+      Object.entries(workflow.jobs).flatMap(([id, job]) =>
+        (job.steps ?? []).flatMap((step) =>
+          [
+            ...String(step.run ?? "").matchAll(
+              /scripts\/ci\/(?:run|quality|required)\.mjs [^\n]*?--base "([^"]*)"/gu,
+            ),
+          ]
+            .filter(([, base]) => {
+              if (base === "$GITHUB_SHA") return false;
+              const named = /^\$([A-Z_]+)$/u.exec(base)?.[1];
+              const value = { ...workflow.env, ...job.env, ...step.env }[named] ?? "";
+              return !(
+                value.includes("inputs.base_sha") && workflow.on.workflow_dispatch?.inputs?.base_sha
+              );
+            })
+            .map(() => `${name} ${id}`),
+        ),
+      ),
+    );
+  it("都说得出和哪个提交比，不会一触发就停在 CI_COMMIT_ID_REQUIRED（事故 I-261222-nwqv）", () => {
+    expect(Object.keys(manual)).toEqual(
+      expect.arrayContaining(["ci.yml", "quality.yml", "release-acceptance.yml"]),
+    );
+    expect(missingBase(manual)).toEqual([]);
+  });
+  it("把起点改回空的就拦下", () => {
+    const broken = structuredClone(manual["release-acceptance.yml"]);
+    const build = broken.jobs.run.steps.find((step) => step.run?.includes("scripts/ci/run.mjs"));
+    build.run = build.run.replace('--base "$GITHUB_SHA"', '--base ""');
+    expect(missingBase({ "release-acceptance.yml": broken })).toEqual([
+      "release-acceptance.yml run",
+    ]);
   });
 });

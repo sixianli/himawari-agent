@@ -1,5 +1,6 @@
 import type {
   AgentId,
+  MessageId,
   OwnerId,
   RunId,
   SessionId,
@@ -40,6 +41,7 @@ export interface RunExecutionSource {
   readonly viaPhoneVoice?: true;
   readonly viaTalk?: true;
   readonly viaCall?: true;
+  readonly retryOf?: { readonly runId: RunId; readonly messageId: MessageId };
 }
 
 export interface RunExecutionSourcePort {

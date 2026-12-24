@@ -6,6 +6,7 @@ import type { RecordTraceInput } from "./session-trace-recorder.js";
 const TOOL_PLACE_EVENT_PREFIX = "runtime.tool_place.";
 
 export const OWNER_MAC_PLACE = "mac_chrome";
+export const OWNER_MAC_PLACE_RECORD_NAME = `${TOOL_PLACE_EVENT_PREFIX}${OWNER_MAC_PLACE}`;
 export const OWNER_MAC_TITLE_RECORD_NAME = "runtime.tool_title.mac_chrome";
 
 export const OWN_COMPUTER_PLACE = "own_computer";

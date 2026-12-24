@@ -631,6 +631,36 @@ describe("SQLite governed deletion", () => {
     ).toBe(1);
   });
 
+  it("[ADR-0379] deleting the conversation of a background job also removes what Himawari based it on", async () => {
+    const resource = await fixture();
+    const database = openQualifiedDatabase(resource.databasePath);
+    for (const ref of ["payload-own-brief", "payload-own-basis"]) insertPayload(database, { ref });
+    database
+      .prepare(
+        `INSERT INTO subthreads (thread_id, owner_id, agent_id, parent_thread_id, matter, open_key,
+           opened_by_run_id, brief_ref, classification, status, started_by, basis_ref,
+           created_at, updated_at)
+         VALUES ('thread-delete', ?, ?, 'thread-delete', '看航班改了影响什么', 'key-own', 'run-own',
+           'payload-own-brief', 'private', 'returned', 'self', 'payload-own-basis', ?, ?)`,
+      )
+      .run(OWNER_ID, AGENT_ID, T0, T0);
+    database
+      .prepare("UPDATE scheduled_jobs SET status = 'paused', revision = revision + 1 WHERE id = ?")
+      .run("task-delete");
+    database.close();
+
+    const thread = await resource.adapter.deleteImmediately({
+      objectType: "thread",
+      objectId: "thread-delete",
+    });
+    expect(thread.lifecycle).toBe("deleted_verified");
+    expect(scalar(resource.databasePath, "SELECT COUNT(*) FROM subthreads")).toBe(0);
+    for (const ref of ["payload-own-brief", "payload-own-basis"])
+      expect(
+        scalar(resource.databasePath, "SELECT COUNT(*) FROM payloads WHERE ref = ?", ref),
+      ).toBe(0);
+  });
+
   for (const objectType of ["thread", "run"] as const)
     it(`[ADR-0339-D3] deleting a ${objectType} drops the kept-warm copy of its conversation and the encrypted request`, async () => {
       const resource = await fixture();
