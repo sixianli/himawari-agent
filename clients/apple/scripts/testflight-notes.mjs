@@ -27,8 +27,6 @@ export function notesText(build, texts) {
   return text;
 }
 
-export const appPaths = ["clients/apple", "test/ios-e2e"];
-
 function git(args) {
   return execFileSync("git", args, { encoding: "utf8" }).trim();
 }
