@@ -360,8 +360,8 @@ public enum ManageBench {
         NavigationStack { MemoryRootView(store: MemoryStore(gateway: ManageDemo.gateway(memoryCount: count))) }
     }
 
-    public static func partPage(_ part: PagePart, count: Int) -> some View {
-        NavigationStack { BenchPart(part: part, store: MemoryStore(gateway: ManageDemo.gateway(memoryCount: count))) }
+    public static func rowsPage(_ style: RowStyle, count: Int) -> some View {
+        NavigationStack { BenchRows(style: style, store: MemoryStore(gateway: ManageDemo.gateway(memoryCount: count))) }
     }
 
     public static func modelPage(count: Int) -> some View {
@@ -388,57 +388,59 @@ public enum ManageBench {
     }
 }
 
-public enum PagePart: Sendable {
-    case drawer
-    case pulled
-    case phased
-    case switched
-    case doors
+public enum RowStyle: Sendable {
+    case one
+    case two
+    case button
+    case labeled
+    case lean
+    case whole
+    case link
 }
 
-private struct BenchPart: View {
-    let part: PagePart
-    let store: MemoryStore
-    @State private var query = ""
-    @State private var first: MemoryItem?
-    @State private var second: RuleSummary?
-    @State private var third: [String]?
-    @State private var fourth = false
+private struct BenchRow: View {
+    let text: String
+    let detail: String
+    let style: RowStyle
 
     @ViewBuilder var body: some View {
-        switch part {
-        case .drawer: shown { rows }
-        case .pulled: shown { rows }.scrollDismissesKeyboard(.interactively).refreshable { await store.load() }
-        case .phased: shown { phased }
-        case .switched:
-            shown {
-                rows
-                Section {
-                    ServerSwitch(isOn: true, change: { _ in }) { Text(M.rememberNew) }
+        switch style {
+        case .one: Text(text).lineLimit(3)
+        case .two: pair
+        case .button: Button {} label: { pair }
+        case .labeled: Button {} label: { MemoryRowLabel(text: text, detail: detail) }
+        case .lean:
+            Button {} label: {
+                HStack {
+                    pair.frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.right").foregroundStyle(Color.hmMuted)
                 }
             }
-        case .doors:
-            shown { rows }
-                .alert(M.actionFailed, isPresented: $fourth) {}
-                .navigationDestination(item: $first) { _ in EmptyView() }
-                .navigationDestination(item: $second) { _ in EmptyView() }
-                .navigationDestination(item: $third) { _ in EmptyView() }
-                .navigationDestination(isPresented: $fourth) { EmptyView() }
+        case .whole: MemoryRow(text: text, detail: detail) {}
+        case .link: NavigationLink(value: text) { pair }
         }
     }
 
-    private func shown<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        GroupedPage(M.memoryTitle, content: content)
-            .pageSearch(text: $query, prompt: M.searchPrompt)
-            .task { await store.load() }
+    private var pair: some View {
+        VStack(alignment: .leading) {
+            Text(text).foregroundStyle(Color.hmText).lineLimit(3)
+            Text(detail).font(.subheadline).foregroundStyle(Color.hmMuted)
+        }
     }
+}
 
-    @ViewBuilder private var phased: some View {
-        if store.phase == .loaded { rows } else { LoadingState().fillsPage() }
-    }
+private struct BenchRows: View {
+    let style: RowStyle
+    let store: MemoryStore
 
-    private var rows: some View {
-        RememberedList(store: store, rulesShownElsewhere: [], openRule: { _ in }, open: { _ in })
+    var body: some View {
+        GroupedPage(M.memoryTitle) {
+            Section {
+                ForEach(store.overview?.memories ?? [], id: \.memoryId) { BenchRow(text: $0.text, detail: M.inferred, style: style) }
+            }
+        }
+        .navigationDestination(for: String.self) { Text($0) }
+        .task { await store.load() }
     }
 }
 

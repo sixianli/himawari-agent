@@ -69,11 +69,13 @@ enum ScrollBench {
         case models
         case her
         case list
-        case pulled
-        case phased
-        case drawer
-        case doors
-        case switched
+        case one
+        case two
+        case button
+        case labeled
+        case lean
+        case whole
+        case link
     }
 
     enum IdleScene: String {
@@ -248,11 +250,13 @@ private struct SheetScrollBench: View {
         case .memory: ManageBench.memoryPage(count: ScrollBench.sheetMemories)
         case .models: ManageBench.modelPage(count: ScrollBench.sheetModels)
         case .her: ManageBench.herPage { [work] in work.rounds }
-        case .pulled: ManageBench.partPage(.pulled, count: ScrollBench.sheetMemories)
-        case .phased: ManageBench.partPage(.phased, count: ScrollBench.sheetMemories)
-        case .drawer: ManageBench.partPage(.drawer, count: ScrollBench.sheetMemories)
-        case .doors: ManageBench.partPage(.doors, count: ScrollBench.sheetMemories)
-        case .switched: ManageBench.partPage(.switched, count: ScrollBench.sheetMemories)
+        case .one: ManageBench.rowsPage(.one, count: ScrollBench.sheetMemories)
+        case .two: ManageBench.rowsPage(.two, count: ScrollBench.sheetMemories)
+        case .button: ManageBench.rowsPage(.button, count: ScrollBench.sheetMemories)
+        case .labeled: ManageBench.rowsPage(.labeled, count: ScrollBench.sheetMemories)
+        case .lean: ManageBench.rowsPage(.lean, count: ScrollBench.sheetMemories)
+        case .whole: ManageBench.rowsPage(.whole, count: ScrollBench.sheetMemories)
+        case .link: ManageBench.rowsPage(.link, count: ScrollBench.sheetMemories)
         case .list:
             List(0..<ScrollBench.baselineRows, id: \.self) { row in
                 Text("Row \(row)")
