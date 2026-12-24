@@ -17,7 +17,7 @@ verified_at: "e6ef55b3c"
 
 # ADR 0401：语音通话时，Himawari 边看你给它看的画面边帮忙
 
-同意之后改了一处：决定 5、6、7、15、16 里的 Jev（专做选择题的小模型）和看图的“眼睛”，都改用 Claude 套餐里的 Haiku 5.5，不再经过 Vercel，自己也不用另付钱，见 [ADR 0403](0403-judgments-leave-vercel-and-use-the-claude-plan.md)（2026-12-23 Andy 同意）。“盯着”换成它够不够快、认不认得出动作，还没考；仍照[怎么算做成](#acceptance)考过才放出来。“量到的”里其他模型的数字留作对照。
+同意之后改了一处：决定 5、6、7、15、16 里的 Jev（专做选择题的小模型）和看图的“眼睛”，都不再经过 Vercel，见 [ADR 0403](0403-judgments-leave-vercel-and-use-the-claude-plan.md)：只看文字的判断改用 OpenCode Go 套餐里的 Jev 1.16（2026-12-24 Andy 同意）；看图原定用 Claude 套餐里的 Haiku 5.5，这个供应商 2026-12-24 已删，改用谁还没定。“盯着”也还没考；仍照[怎么算做成](#acceptance)考过才放出来。“量到的”里其他模型的数字留作对照。
 
 <a id="contents"></a>
 
