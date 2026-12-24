@@ -84,6 +84,18 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     expect(heard(bench.asked.at(-1) as never)).toContain("第一版");
   });
 
+  it("[ADR-0379] 项目要用户看过开工单、同意了才开，所以一律算用户交代的，做完一定交回", async () => {
+    bench.answer = () => ({ text: "第一版" });
+    const line = await bench.open({});
+    await returned(line);
+    expect(
+      bench.query(
+        "SELECT started_by AS startedBy, basis_ref AS basisRef FROM subthreads WHERE thread_id = ?",
+        line,
+      ),
+    ).toEqual([{ startedBy: "owner", basisRef: null }]);
+  });
+
   it("两条线都在做的时候，主对话照样马上有人回，不用等它们让位", async () => {
     let finish = () => {};
     const held = new Promise<void>((resolve) => {
