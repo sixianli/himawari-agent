@@ -33,7 +33,13 @@ import {
   parseStoredMail,
 } from "./pack-mailbox.js";
 import { UniquePaths } from "./pack-names.js";
-import { listProjects, projectsMarkdown, projectText } from "./pack-projects.js";
+import { listOwed, owedMarkdown, owedNote, owedText } from "./pack-owed.js";
+import {
+  listProjects,
+  projectsMarkdown,
+  projectText,
+  type StoredTextReader,
+} from "./pack-projects.js";
 import {
   type PackReaderChat,
   type PackReaderEntry,
@@ -313,6 +319,7 @@ class DataPackBuild {
         chats: chats.read,
         files: this.#files,
         actions: actions.read,
+        owed: actions.owed,
         projects: actions.projects,
         mails,
         memories: memory.memories,
@@ -789,14 +796,21 @@ class DataPackBuild {
         ]),
       ].join("\n"),
     );
-    const projects = await listProjects(this.#database, this.#options.scope, {
+    const texts: StoredTextReader = {
       shown: cleaned,
       read: async (ref) => {
         const stored = await this.#options.ports.readPayload(ref);
         return stored === null ? null : JSON.parse(new TextDecoder().decode(stored.bytes));
       },
       missing: (name) => this.#report.missing(name, "原件已经不在服务器上了"),
-    });
+    };
+    const owed = await listOwed(this.#database, this.#options.scope, texts);
+    await this.#putText(
+      `${directory}/data/owed.jsonl`,
+      owed.map((thing) => `${JSON.stringify(thing)}\n`).join(""),
+    );
+    await this.#putText(`${directory}/欠着的事.md`, owedMarkdown(owed, exportedAt));
+    const projects = await listProjects(this.#database, this.#options.scope, texts);
     await this.#putText(
       `${directory}/data/projects.jsonl`,
       projects.map((project) => `${JSON.stringify(project)}\n`).join(""),
@@ -807,6 +821,14 @@ class DataPackBuild {
     this.#options.onProgress({ stage: "actions", done: rows.length, total: rows.length });
     return {
       read,
+      owed: owed.toReversed().map(
+        (thing): PackReaderEntry => ({
+          title: thing.what,
+          text: owedText(thing),
+          at: thing.createdAt,
+          note: owedNote(thing),
+        }),
+      ),
       projects: projects.toReversed().map(
         (project): PackReaderEntry => ({
           title: project.name,

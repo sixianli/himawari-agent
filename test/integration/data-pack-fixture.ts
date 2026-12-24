@@ -257,3 +257,43 @@ export async function seedProject(
     )
     .run(`project-${name}`, lines[0]?.threadId, `project-version-title:${lines[0]?.threadId}`, T0);
 }
+
+export async function seedOwed(
+  side: Side,
+  id: string,
+  status: string,
+  content: {
+    readonly what: string;
+    readonly missing: string;
+    readonly progress: string;
+    readonly note: string | null;
+  },
+  messageIds: readonly string[],
+): Promise<void> {
+  const ref = await putPayload(
+    side,
+    `owed:${id}:1`,
+    JSON.stringify(content),
+    "private",
+    "application/json",
+  );
+  side.database
+    .prepare(
+      `INSERT INTO owed_things (id, owner_id, agent_id, status, seen_seq, revision, created_at,
+        updated_at) VALUES (?, ?, ?, ?, 0, 1, ?, ?)`,
+    )
+    .run(id, side.ownerId, side.agentId, status, T0, T0);
+  side.database
+    .prepare(
+      `INSERT INTO owed_changes (owed_id, revision, change_key, run_id, status, content_ref,
+        owner_message_id, changed_at) VALUES (?, 1, 'call:1', NULL, ?, ?, NULL, ?)`,
+    )
+    .run(id, status, ref, T0);
+  for (const messageId of messageIds)
+    side.database
+      .prepare(
+        `INSERT INTO owed_requests (owed_id, message_id, change_key, run_id, recorded_at)
+        VALUES (?, ?, 'call:1', NULL, ?)`,
+      )
+      .run(id, messageId, T0);
+}

@@ -35,6 +35,7 @@ const data = {
     { name: "清单.txt", path: "照片和文件/2026-12/清单.txt", bytes: 2048, image: false, at: AT },
   ],
   actions: [{ title: "建了日程", text: "看海", at: AT, note: "做完了" }],
+  owed: [{ title: "打电话订位", text: "做到哪了：电话查到了", at: AT, note: "欠着 · 差：打电话" }],
   projects: [{ title: "做网站", text: "- 写首页（交了）", at: AT, note: "" }],
   mails: [
     {
@@ -104,6 +105,7 @@ describe("打开看.html", () => {
     for (const [name, text] of [
       ["照片和文件", "清单.txt"],
       ["做过的事", "建了日程"],
+      ["欠着的事", "电话查到了"],
       ["项目", "写首页"],
       ["Himawari 的邮箱", "丢了.txt（没放进来）"],
       ["记忆", "喜欢海边"],
@@ -116,7 +118,7 @@ describe("打开看.html", () => {
     expect(errors).toEqual([]);
   });
 
-  it("信里的附件点得开、按名字搜得到；没有信和项目时不多出空的一栏", async () => {
+  it("信里的附件点得开、按名字搜得到；没有信、欠着的事和项目时不多出空的一栏", async () => {
     const { main, search, tab } = open();
     tab("Himawari 的邮箱");
     expect(decodeURIComponent(main().querySelector("a").getAttribute("href"))).toBe(
@@ -126,7 +128,7 @@ describe("打开看.html", () => {
     expect(main().querySelectorAll(".card")).toHaveLength(1);
     await search("没有的字");
     expect(main().textContent).toBe("没有搜到");
-    const { document } = open({ ...data, projects: [], mails: [] });
+    const { document } = open({ ...data, owed: [], projects: [], mails: [] });
     const names = [...document.querySelectorAll("nav button")].map((button) => button.textContent);
     expect(names).toEqual(["聊天", "照片和文件", "做过的事", "记忆", "规则", "没放进去的"]);
   });
