@@ -1257,6 +1257,8 @@ export class SqliteDurableAdapters {
       listFiles: (input) => this.context.read("ownMailbox.listFiles", input),
       listUntold: (input) => this.context.read("ownMailbox.listUntold", input),
       markTold: (input) => this.context.write("ownMailbox.markTold", input),
+      markRead: (input) => this.context.write("ownMailbox.markRead", input),
+      listRead: (input) => this.context.read("ownMailbox.listRead", input),
     });
   }
 

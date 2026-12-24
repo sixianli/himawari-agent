@@ -1189,6 +1189,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with the mail",
   ),
   entry(
+    "own_mail_reads",
+    "OwnMailboxStorePort",
+    "one row per mail and run in which Himawari opened the full text of that mail, so a letter the owner sent does not count as answered by a run that never opened it",
+    "metadata_only",
+    "cascade with the mail",
+  ),
+  entry(
     "own_mail_names",
     "OwnMailboxStorePort",
     "present when the owner chose the name that ends a mail Himawari writes, instead of the name it already calls the owner by",
