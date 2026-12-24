@@ -551,7 +551,9 @@ struct DemoSceneView: View {
 
     private func approvalDetail(at index: Int) -> some View {
         let actions = DeviceActionsModel.demo()
-        return ApprovalDetailView(model: actions, approval: actions.pending[index], openThread: { _ in }) {}
+        return NavigationStack {
+            ApprovalDetailView(model: actions, approval: actions.pending[index], openThread: { _ in }) {}
+        }
     }
 
     private func subthread(_ id: String, opensExchanges: Bool) -> some View {

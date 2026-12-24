@@ -7,7 +7,13 @@ struct ConsentChoice {
     let action: () -> Void
 }
 
+enum ConsentPlace {
+    case chat
+    case page
+}
+
 struct ConsentCard<Heading: View, Extra: View>: View {
+    var place = ConsentPlace.page
     let busy: Bool
     let notice: String?
     let decline: ConsentChoice
@@ -16,23 +22,34 @@ struct ConsentCard<Heading: View, Extra: View>: View {
     @ViewBuilder let extra: Extra
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            heading
-            extra
-            if let notice { FailureNote(notice) }
-            HStack(spacing: 8) {
-                Button(decline.label, action: decline.action)
-                    .buttonStyle(.glass)
-                    .controlSize(.large)
-                    .buttonSizing(.flexible)
-                Button(confirm.label, action: confirm.action)
-                    .prominentButton()
-                    .controlSize(.large)
-                    .buttonSizing(.flexible)
+        switch place {
+        case .chat:
+            VStack(alignment: .leading, spacing: 14) { parts }
+                .himawariCard(padding: EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18))
+        case .page:
+            Section {
+                Group { parts }
+                    .listRowSeparator(.hidden)
             }
-            .disabled(busy)
         }
-        .himawariCard(padding: EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18))
+    }
+
+    @ViewBuilder
+    private var parts: some View {
+        heading
+        extra
+        if let notice { FailureNote(notice) }
+        HStack(spacing: 8) {
+            Button(decline.label, action: decline.action)
+                .buttonStyle(.glass)
+                .controlSize(.large)
+                .buttonSizing(.flexible)
+            Button(confirm.label, action: confirm.action)
+                .prominentButton()
+                .controlSize(.large)
+                .buttonSizing(.flexible)
+        }
+        .disabled(busy)
     }
 }
 
@@ -40,6 +57,7 @@ struct ConsentHeading: View {
     let title: String
     let lines: [String]
     var opens = true
+    var chevron = true
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -57,9 +75,8 @@ struct ConsentHeading: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if opens {
-                Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
-                    .foregroundStyle(Color.hmMuted)
+            if opens, chevron {
+                RowChevron()
             }
         }
         .contentShape(Rectangle())
@@ -78,9 +95,8 @@ struct WaitingAgentCard: View {
             confirm: ConsentChoice(label: M.saveMemories) { Task { await store.answer(agent, keep: true) } }
         ) {
             NavigationLink(value: HerPage.Page.waitingAgent(agent)) {
-                ConsentHeading(title: M.agentSent(agent.name, agent.total), lines: agent.previews)
+                ConsentHeading(title: M.agentSent(agent.name, agent.total), lines: agent.previews, chevron: false)
             }
-            .buttonStyle(.automatic)
             .accessibilityHint(Text(L.text("approval.open")))
         } extra: {}
     }
@@ -110,27 +126,13 @@ struct WaitingProjectCard: View {
 struct HandledRow: View {
     let title: String
     let outcome: String
-    var opens = true
 
     var body: some View {
-        HStack(spacing: DesignTokens.Size.rowGap) {
-            VStack(alignment: .leading, spacing: DesignTokens.Size.textGap) {
-                Text(title)
-                    .hmType(DesignTokens.TypeScale.body)
-                    .foregroundStyle(Color.hmText)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(outcome)
-                    .hmType(DesignTokens.TypeScale.caption)
-                    .foregroundStyle(Color.hmMuted)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if opens {
-                Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
-                    .foregroundStyle(Color.hmMuted)
-                    .accessibilityHidden(true)
-            }
+        VStack(alignment: .leading, spacing: DesignTokens.Size.textGap) {
+            Text(title).foregroundStyle(Color.hmText)
+            Text(outcome)
+                .font(.footnote)
+                .foregroundStyle(Color.hmMuted)
         }
-        .frame(minHeight: DesignTokens.Size.rowMinHeight)
-        .contentShape(Rectangle())
     }
 }
