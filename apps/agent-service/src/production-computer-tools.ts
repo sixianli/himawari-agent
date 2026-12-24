@@ -111,6 +111,11 @@ export interface ProductionComputerTools {
   attach?(input: ProductionComputerAttachInput): Promise<ProductionComputerToolResult | undefined>;
   stopRun?(input: { readonly ownerId: string; readonly runId: string }): Promise<void>;
   placeFile?(input: ProductionComputerPlaceInput): Promise<ProductionComputerPlacedFile>;
+  removePlacedFiles?(input: {
+    readonly ownerId: string;
+    readonly paths: readonly string[];
+    readonly deadlineAt: string;
+  }): Promise<void>;
   computerPath?(hostPath: string): string | null;
   roomForMore?(
     runs: readonly { readonly ownerId: string; readonly runId: string }[],
@@ -515,6 +520,17 @@ export function createProductionComputerTools(options: {
         resolved = root;
       }
       return computerRuntimePath(resolved, hostPath);
+    },
+    async removePlacedFiles(input) {
+      const removed = await options.computers.exec({
+        ownerId: input.ownerId,
+        argv: ["rm", "-f", "--", ...input.paths],
+        cwd: COMPUTER_WORKSPACE,
+        allowedDomains: [],
+        deadlineAt: input.deadlineAt,
+        maxOutputBytes: 4096,
+      });
+      if (removed.exitCode !== 0) throw placeFailure(removed.stderr);
     },
     async placeFile(input) {
       await seed(input.ownerId, input.grant);

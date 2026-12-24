@@ -625,6 +625,45 @@ for (const entry of entries) {
   try { parsed = JSON.parse(text); } catch {}
   say("append", [entry.id, { status: response.status, ms: Date.now() - started, called: (parsed?.content ?? []).filter((block) => block.type === "tool_use").map((block) => block.name), error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 300) }]);
 }
+const puzzle = "How many positive integers n below 200 make n*n + n + 41 composite? Answer with one number.";
+const levelBudgets = [2048, 16384];
+const levelShapes = (entry) => {
+  const levels = Array.isArray(entry.reasoning_levels) ? entry.reasoning_levels : [];
+  if (levels.length === 0) return [];
+  const chat = ["none", ...levels].map((level) => ["chat/completions", level, { reasoning_effort: level }]);
+  if (!(entry.native_endpoints ?? []).includes("/v1/messages")) return chat;
+  return [
+    ["messages", "disabled", { thinking: { type: "disabled" } }],
+    ...levelBudgets.map((budget) => ["messages", `budget_${budget}`, { thinking: { type: "enabled", budget_tokens: budget } }]),
+    ...levels.map((level) => ["messages", level, { thinking: { type: "adaptive" }, output_config: { effort: level } }]),
+    ...chat,
+  ];
+};
+const askAtLevel = async (entry, [path, asked, extra]) => {
+  const started = Date.now();
+  const session = randomUUID();
+  const headers = { "content-type": "application/json", "x-api-key": key, authorization: `Bearer ${key}`, "x-magpie-session": session };
+  try {
+    const response = await fetch(`${base}/${path}`, {
+      method: "POST",
+      headers: { ...headers, ...(path === "messages" ? { "anthropic-version": "2023-06-01" } : {}) },
+      body: JSON.stringify({ model: entry.id, max_tokens: 20000, stream: false, messages: [{ role: "user", content: puzzle }], ...extra }),
+      signal: AbortSignal.timeout(180000),
+    });
+    const text = await response.text();
+    let parsed = null;
+    try { parsed = JSON.parse(text); } catch {}
+    const routed = await fetch(`${base}/magpie/route?session=${session}`, { headers }).then((answer) => answer.json()).catch(() => null);
+    const message = parsed?.choices?.[0]?.message;
+    const thought = message ? (message.reasoning_content ?? message.reasoning ?? "") : (parsed?.content ?? []).map((block) => block.thinking ?? "").join("");
+    say("level", [entry.id, path, asked, { status: response.status, ms: Date.now() - started, output: parsed?.usage?.output_tokens ?? parsed?.usage?.completion_tokens ?? null, thoughtCharacters: thought.length, sentEffort: routed?.route?.effort ?? null, sentModel: routed?.route?.model ?? null, error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 300) }]);
+  } catch (error) {
+    say("level", [entry.id, path, asked, { failed: error.name, ms: Date.now() - started }]);
+  }
+};
+await Promise.all(entries.map(async (entry) => {
+  for (const shape of levelShapes(entry)) await askAtLevel(entry, shape);
+}));
 const judges = [...new Set(Object.values(config.runPolicy?.judgments ?? {}).map(({ modelRef }) => modelRef))];
 for (const ref of judges) {
   for (const round of [1, 2, 3]) {
@@ -2321,7 +2360,7 @@ for (const run of runs) {
   console.log(`OPS_TIMELINE_SUBTHREADS ${JSON.stringify(shape(start, all("SELECT status, created_at FROM subthreads WHERE created_at >= ? AND created_at <= ? ORDER BY created_at", run.created_at, run.updated_at)))}`);
 }
 const phases = all(
-  "SELECT r.id, r.status, r.created_at, r.updated_at, f.first_text_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'memory.query') AS query_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'context.formed') AS formed_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.model_started') AS model_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.provider_observation') AS request_at, (SELECT occurred_at FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.provider_observation' ORDER BY sequence LIMIT 1 OFFSET 1) AS response_at, (SELECT occurred_at FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.provider_observation' AND t.sequence > (SELECT max(sequence) FROM trace_events w WHERE w.run_id = r.id AND w.event_type = 'runtime.tool_result') ORDER BY sequence LIMIT 1 OFFSET 1) AS answer_at, (SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id) AS tools, (SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id AND t.occurred_at <= coalesce(f.first_text_at, r.updated_at)) AS tools_before_text, (SELECT count(*) FROM model_usage_observations u WHERE u.run_id = r.id AND u.purpose = 'chat' AND u.occurred_at <= coalesce(f.first_text_at, r.updated_at)) AS calls_before_text, (SELECT json_array(u.input_tokens, u.cache_read_tokens, u.output_tokens) FROM model_usage_observations u WHERE u.run_id = r.id AND u.purpose = 'chat' ORDER BY u.occurred_at LIMIT 1) AS first_call, (SELECT json_group_array(json_array(i.source, CAST(round((julianday(i.started_at) - julianday(r.created_at)) * 86400000) AS INTEGER), CAST(round((julianday(i.settled_at) - julianday(i.started_at)) * 86400000) AS INTEGER))) FROM model_invocation_identities i WHERE i.run_id = r.id AND i.started_at <= coalesce((SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.model_started'), r.updated_at)) AS before_model FROM runs r LEFT JOIN run_first_text_observations f ON f.run_id = r.id WHERE r.created_at > ? ORDER BY r.created_at",
+  "SELECT r.id, r.status, r.created_at, r.updated_at, f.first_text_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'memory.query') AS query_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'context.formed') AS formed_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.model_started') AS model_at, (SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.provider_observation') AS request_at, (SELECT occurred_at FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.provider_observation' ORDER BY sequence LIMIT 1 OFFSET 1) AS response_at, (SELECT occurred_at FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.provider_observation' AND t.sequence > (SELECT max(sequence) FROM trace_events w WHERE w.run_id = r.id AND w.event_type = 'runtime.tool_result') ORDER BY sequence LIMIT 1 OFFSET 1) AS answer_at, (SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id) AS tools, (SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id AND t.occurred_at <= coalesce(f.first_text_at, r.updated_at)) AS tools_before_text, (SELECT count(*) FROM model_usage_observations u WHERE u.run_id = r.id AND u.purpose = 'chat' AND u.occurred_at <= coalesce(f.first_text_at, r.updated_at)) AS calls_before_text, (SELECT count(*) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.history_recovered') AS conversation_recoveries, (SELECT json_array(u.input_tokens, u.cache_read_tokens, u.output_tokens) FROM model_usage_observations u WHERE u.run_id = r.id AND u.purpose = 'chat' ORDER BY u.occurred_at LIMIT 1) AS first_call, (SELECT json_group_array(json_array(i.source, CAST(round((julianday(i.started_at) - julianday(r.created_at)) * 86400000) AS INTEGER), CAST(round((julianday(i.settled_at) - julianday(i.started_at)) * 86400000) AS INTEGER))) FROM model_invocation_identities i WHERE i.run_id = r.id AND i.started_at <= coalesce((SELECT min(occurred_at) FROM trace_events t WHERE t.run_id = r.id AND t.event_type = 'runtime.model_started'), r.updated_at)) AS before_model FROM runs r LEFT JOIN run_first_text_observations f ON f.run_id = r.id WHERE r.created_at > ? ORDER BY r.created_at",
   new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString(),
 );
 const starts = all("SELECT s.run_id, s.waited_for_run_id, s.started_at FROM run_starts s JOIN runs r ON r.id = s.run_id WHERE r.created_at > ?", new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString());
@@ -2336,7 +2375,7 @@ if (!Array.isArray(phases)) console.log(`OPS_TIMELINE_PHASE ${JSON.stringify(pha
 else
   for (const run of phases) {
     const start = Date.parse(run.created_at);
-    console.log(`OPS_TIMELINE_PHASE ${JSON.stringify({ id: run.id.slice(0, 22), status: run.status, created_at: run.created_at, query_ms: offset(start, run.query_at), formed_ms: offset(start, run.formed_at), model_ms: offset(start, run.model_at), request_ms: offset(start, run.request_at), response_ms: offset(start, run.response_at), first_text_ms: offset(start, run.first_text_at), answer_ms: offset(start, run.answer_at), total_ms: offset(start, run.updated_at), tools: run.tools, tools_before_text: run.tools_before_text, calls_before_text: run.calls_before_text, first_call: run.first_call ? JSON.parse(run.first_call) : null, before_model: run.before_model ? JSON.parse(run.before_model) : [], ...stood(start, run) })}`);
+    console.log(`OPS_TIMELINE_PHASE ${JSON.stringify({ id: run.id.slice(0, 22), status: run.status, created_at: run.created_at, query_ms: offset(start, run.query_at), formed_ms: offset(start, run.formed_at), model_ms: offset(start, run.model_at), request_ms: offset(start, run.request_at), response_ms: offset(start, run.response_at), first_text_ms: offset(start, run.first_text_at), answer_ms: offset(start, run.answer_at), total_ms: offset(start, run.updated_at), tools: run.tools, tools_before_text: run.tools_before_text, calls_before_text: run.calls_before_text, conversation_recoveries: run.conversation_recoveries, first_call: run.first_call ? JSON.parse(run.first_call) : null, before_model: run.before_model ? JSON.parse(run.before_model) : [], ...stood(start, run) })}`);
   }
 const instants = (start, value, prefix = "", found = {}) => {
   if (typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/u.test(value) && /(At|_at)$/u.test(prefix)) found[prefix] = Date.parse(value) - start;
