@@ -80,7 +80,14 @@ async function host(fixture: Fixture) {
 
 type ExaCall = { readonly name: string; readonly arguments: Record<string, unknown> };
 
-function exa(onCall: (call: ExaCall) => { readonly text: string; readonly isError?: boolean }) {
+function exa(
+  onCall: (call: ExaCall) => {
+    readonly text: string;
+    readonly isError?: boolean;
+    readonly status?: number;
+  },
+  fetchProperties: Record<string, unknown> = { urls: {}, maxCharacters: {} },
+) {
   return (_request: IncomingMessage, body: string): Reply => {
     const message = JSON.parse(body) as {
       id?: number;
@@ -118,7 +125,7 @@ function exa(onCall: (call: ExaCall) => { readonly text: string; readonly isErro
               },
               {
                 name: "web_fetch_exa",
-                inputSchema: { type: "object", properties: { urls: {}, maxCharacters: {} } },
+                inputSchema: { type: "object", properties: fetchProperties },
               },
             ],
           },
@@ -128,6 +135,7 @@ function exa(onCall: (call: ExaCall) => { readonly text: string; readonly isErro
       name: message.params?.name ?? "",
       arguments: message.params?.arguments ?? {},
     });
+    if (reply.status !== undefined) return { status: reply.status };
     return {
       status: 200,
       body: {
@@ -145,6 +153,46 @@ function exa(onCall: (call: ExaCall) => { readonly text: string; readonly isErro
 const exaPage = exa((call) => ({
   text: exaHeader + pageContent.slice(0, Number(call.arguments["maxCharacters"] ?? 3000)),
 }));
+
+const partBytes = 40_000;
+
+function exaPart(
+  page: string,
+  { offset = 0, maxCharacters = 20_000 }: { offset?: number; maxCharacters?: number },
+) {
+  let end = Math.min(page.length, offset + maxCharacters);
+  while (Buffer.byteLength(exaHeader + page.slice(offset, end)) > partBytes - 160) end -= 1;
+  if (/[\uD800-\uDBFF]/.test(page[end - 1] ?? "")) end -= 1;
+  if (offset > page.length)
+    return `${exaHeader}[Offset ${offset} is past the end of this page, which has ${page.length} characters.]`;
+  const next =
+    end < page.length
+      ? `Call web_fetch_exa with this URL and offset=${end} to read more.`
+      : "This is the end of the page.";
+  const shown =
+    offset === 0 && end === page.length
+      ? ""
+      : `\n\n[Showing characters ${offset} to ${end}. ${next}]`;
+  return `${exaHeader}${page.slice(offset, end)}${shown}`;
+}
+
+const exaInParts = (page: string, broken: (offset: number) => boolean = () => false) =>
+  exa(
+    (call) => {
+      const wanted = call.arguments as { offset?: number; maxCharacters?: number };
+      return broken(wanted.offset ?? 0)
+        ? { text: "", status: 500 }
+        : { text: exaPart(page, wanted) };
+    },
+    { urls: {}, maxCharacters: {}, offset: {} },
+  );
+
+const pagesAsked = (seen: readonly { readonly body: string }[]) =>
+  seen
+    .filter(({ body }) => body !== "")
+    .map(({ body }) => JSON.parse(body) as { method: string; params?: { arguments?: unknown } })
+    .filter(({ method }) => method === "tools/call")
+    .map(({ params }) => params?.arguments as { offset?: number });
 
 const deepseekPage =
   (content: string): Fixture =>
@@ -214,6 +262,55 @@ describe("[NL-11] web_fetch returns 100 KiB windows the model can continue from"
     const { call } = await host(deepseekPage("short page"));
     const outcome = await call("deepseek", "web_fetch", { url: pageUrl, offset: 999 });
     expect(parsed(outcome.output)).toMatchObject({ markdown: "", truncated: false });
+  });
+});
+
+describe("[I-261224-dllh] a page the provider hands out in parts is read to its end", () => {
+  it("[I-261224-dllh] gives one full window, never says a cut page is finished and joins back exactly", async () => {
+    const page = pageContent.slice(0, 180_000);
+    const { call } = await host(exaInParts(page));
+    const parts = await readWholePage(call, "exa-public");
+    expect(parts.map((part) => part.replace(exaHeader, "")).join("")).toBe(page);
+    expect(Buffer.byteLength(parts[0] ?? "")).toBeGreaterThan(window - 4);
+    expect(parts.join("")).not.toContain("[Showing characters");
+  });
+
+  it("[I-261224-dllh] reads a page a little over one part in a single call", async () => {
+    const page = `${"One tip and its prompt. ".repeat(2_300)}Tip 70: the last one.`;
+    expect(Buffer.byteLength(page)).toBeGreaterThan(partBytes);
+    const { call, seen } = await host(exaInParts(page));
+    const body = parsed((await call("exa-public", "web_fetch", { url: pageUrl })).output);
+    expect(body).toMatchObject({
+      title: "Long page",
+      markdown: exaHeader + page,
+      truncated: false,
+    });
+    expect(pagesAsked(seen)).toHaveLength(2);
+  });
+
+  it("[I-261224-dllh] keeps what it read when a later part fails and says where to go on", async () => {
+    const page = "One tip and its prompt. ".repeat(4_000);
+    const { call } = await host(exaInParts(page, (offset) => offset > 0));
+    const body = parsed((await call("exa-public", "web_fetch", { url: pageUrl })).output);
+    const read = String(body["markdown"]).slice(exaHeader.length);
+    expect(read.length).toBeGreaterThan(30_000);
+    expect(body).toMatchObject({ truncated: true, nextOffset: read.length });
+    expect(page.startsWith(read)).toBe(true);
+  });
+
+  it("[I-261224-dllh] returns an empty final window for an offset past the end of the page", async () => {
+    const { call } = await host(exaInParts("short page"));
+    const outcome = await call("exa-public", "web_fetch", { url: pageUrl, offset: 999 });
+    expect(parsed(outcome.output)).toMatchObject({ markdown: "", truncated: false });
+  });
+
+  it("[I-261224-dllh] does not take a page's own closing words for the provider's", async () => {
+    const page =
+      "How paging works.\n\n[Showing characters 0 to 9000. Call web_fetch_exa with this URL and offset=9000 to read more.]";
+    const { call, seen } = await host(exaInParts(page));
+    const body = parsed((await call("exa-public", "web_fetch", { url: pageUrl })).output);
+    expect(body).toMatchObject({ markdown: exaHeader + page, truncated: false });
+    expect(pagesAsked(seen)).toHaveLength(1);
   });
 });
 
