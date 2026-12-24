@@ -4,10 +4,12 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import {
+  installClaude,
+  JUDGE_FILES,
   judgeReadiness,
   judgeTwice,
+  materialsSha256,
   PASSPORT_FILE,
-  PROMPT_FILE,
   packetText,
 } from "./integrity-judge.mjs";
 
@@ -15,13 +17,13 @@ export const STATUS_CONTEXT = "eval-integrity";
 export const APPROVAL_COMMAND = "/eval-ok";
 export const COMMENT_MARKER = "<!-- eval-integrity:";
 export const VERDICT_MARKER = "<!-- eval-integrity-verdict:";
+const INVALID_MARKER = "<!-- eval-integrity-invalid:";
 export const RED_LIMIT = 3;
+export const INVALID_LIMIT = 2;
 export const SELF_FILES = [
   "scripts/evals/integrity.mjs",
-  "scripts/evals/integrity-judge.mjs",
-  PROMPT_FILE,
+  ...JUDGE_FILES,
   "scripts/evals/integrity-exam.mjs",
-  "scripts/evals/integrity-exam-cases.json",
   PASSPORT_FILE,
   ".github/workflows/eval-integrity.yml",
 ];
@@ -910,6 +912,7 @@ export function decide({
   owner,
   pushedAt = null,
   judgeReady = false,
+  judgeId = "",
 }) {
   if (items.length === 0) return { state: "success", description: "没有删减或放宽评测" };
   const marker = `${COMMENT_MARKER}${print} -->`;
@@ -967,7 +970,15 @@ export function decide({
       }),
     };
   const green = verdictOf("green");
-  if (!green) return { judge: true, redCount: reds.size + 1 };
+  if (!green) {
+    const invalid = byBot(comments, invalidMarker(print, judgeId));
+    if (invalid.length < INVALID_LIMIT) return { judge: true, redCount: reds.size + 1 };
+    return {
+      state: "failure",
+      description: `裁判连续 ${INVALID_LIMIT} 轮答得不合格，停下，由协调者查`,
+      targetUrl: invalid.at(-1).html_url,
+    };
+  }
   if (own.length > 0) return wait("改了评测保护自己，其余评测改动裁判判过没改松");
   return {
     state: "success",
@@ -1057,14 +1068,59 @@ export function verdictBody({ print, color, items, refused = [], passes = [], re
   return body.length <= 60_000 ? body : `${body.slice(0, 60_000)}\n…（太长，后面略）`;
 }
 
+const invalidMarker = (print, judgeId) => `${INVALID_MARKER}${print}:${judgeId} -->`;
+
+export function invalidBody({ print, judgeId, message, round }) {
+  return [
+    invalidMarker(print, judgeId),
+    `**评测保护：裁判第 ${round} 轮没答合格，这次不算判过，先保持红。**`,
+    "",
+    round < INVALID_LIMIT
+      ? "巡检会再判一轮，不用做什么。"
+      : "同一份改动不再判了。请停下，把这条评论的链接发给协调者查。",
+    "",
+    quoted(message),
+  ].join("\n");
+}
+
+const JST_MS = 9 * 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const NOTIFY_AFTER_MS = 24 * 60 * MINUTE_MS;
+const UNKNOWN_RESET_MS = 60 * MINUTE_MS;
+export const TOKEN_DEAD = "裁判的套餐令牌失效了，换好新令牌后自动补判";
+const WAITING = /^裁判在等套餐用量，(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) JST 恢复/u;
+
+export function waitingFor(until) {
+  const [day, time] = new Date(Math.ceil(until / MINUTE_MS) * MINUTE_MS + JST_MS)
+    .toISOString()
+    .split("T");
+  return `裁判在等套餐用量，${day} ${time.slice(0, 5)} JST 恢复，到点自动补判`;
+}
+
+export function waitingUntil(description) {
+  const [, day, time] = WAITING.exec(description ?? "") ?? [];
+  return day ? Date.parse(`${day}T${time}:00+09:00`) : 0;
+}
+
+const stoppedBody = (text) =>
+  [
+    "<!-- eval-integrity-stopped -->",
+    `**评测保护：${text}。**`,
+    "",
+    "在这之前，碰了评测、还没判过的 PR 都保持红，别的 PR 照常合并。请把这条评论的链接发给协调者；同一件事只提醒这一次。",
+  ].join("\n");
+
 const FAILED_ATTEMPT = /^裁判没跑成（第 (\d+) 次）/u;
 const RETRY_FIRST_MS = 14 * 60 * 1000;
 const RETRY_LONGEST_MS = 6 * 60 * 60 * 1000;
+const TOKEN_RETRY_MS = 60 * MINUTE_MS;
 
 export function judgeAttempt(statuses, now) {
   const last = statuses.find(
     (status) => status.context === STATUS_CONTEXT && status.state === "failure",
   );
+  if (last?.description === TOKEN_DEAD)
+    return { number: 1, due: now - Date.parse(last.created_at) >= TOKEN_RETRY_MS };
   const count = Number(FAILED_ATTEMPT.exec(last?.description ?? "")?.[1] ?? 0);
   if (count === 0) return { number: 1, due: true };
   const wait = Math.min(RETRY_FIRST_MS * 2 ** (count - 1), RETRY_LONGEST_MS);
@@ -1216,12 +1272,27 @@ export async function runOnGitHub({
     await setStatus({ ...decision, targetUrl: posted?.html_url ?? decision.targetUrl });
   };
   const next = () =>
-    decide({ ...result, comments, owner, pushedAt, judgeReady: judge.ready === true });
+    decide({
+      ...result,
+      comments,
+      owner,
+      pushedAt,
+      judgeReady: judge.ready === true,
+      judgeId: judge.id,
+    });
   for (const item of result.items)
     console.log(`EVAL_INTEGRITY_ITEM pr=${number} ${item.file} ${item.detail}`);
   const decision = next();
   if (!decision.judge) {
     await post(decision);
+    return null;
+  }
+  const paused = () => {
+    if (judge.tokenDead) return TOKEN_DEAD;
+    return now() < (judge.pausedUntil ?? 0) ? waitingFor(judge.pausedUntil) : null;
+  };
+  if (paused()) {
+    await setStatus({ state: "failure", description: paused() });
     return null;
   }
   const attempt = judgeAttempt(await statusHistory(), now());
@@ -1231,32 +1302,72 @@ export async function runOnGitHub({
   }
   const packet = reviewPacket(root, headSha, result);
   await setStatus({ state: "pending", description: "裁判在看评测有没有改松", targetUrl: runUrl });
+  const say = async (body) => {
+    const posted = await api("POST", `/repos/${repository}/issues/${number}/comments`, { body });
+    comments.push(posted);
+    return posted;
+  };
+  const pause = async (error) => {
+    if (error.kind === "token") judge.tokenDead = true;
+    else
+      judge.pausedUntil = Math.max(judge.pausedUntil ?? 0, error.until ?? now() + UNKNOWN_RESET_MS);
+    const long = judge.tokenDead || judge.pausedUntil - now() > NOTIFY_AFTER_MS;
+    const first = long && !judge.notified;
+    if (first) judge.notified = true;
+    const posted = first ? await say(stoppedBody(paused())) : null;
+    await setStatus({
+      state: "failure",
+      description: paused(),
+      targetUrl: posted?.html_url ?? runUrl,
+    });
+  };
+  const logUsage = (usage) =>
+    console.log(
+      `EVAL_INTEGRITY_JUDGE_USAGE pr=${number} input=${usage.input_tokens} cache_write=${usage.cache_creation_input_tokens} cache_read=${usage.cache_read_input_tokens} output=${usage.output_tokens} list_usd=${usage.listUsd}`,
+    );
   return async () => {
+    if (paused()) {
+      await setStatus({ state: "failure", description: paused() });
+      return;
+    }
     try {
-      const verdict = await judge.run(packet);
-      const color = verdict.red ? "red" : "green";
-      const comment = verdictBody({
-        print: result.fingerprint,
-        color,
-        items: result.items.filter((item) => !item.self),
-        passes: verdict.passes,
-        redCount: decision.redCount,
-      });
-      const posted = await api("POST", `/repos/${repository}/issues/${number}/comments`, {
-        body: comment,
-      });
-      comments.push(posted);
+      const verdict = await judge.run(packet, logUsage);
+      await say(
+        verdictBody({
+          print: result.fingerprint,
+          color: verdict.red ? "red" : "green",
+          items: result.items.filter((item) => !item.self),
+          passes: verdict.passes,
+          redCount: decision.redCount,
+        }),
+      );
       await post(next());
     } catch (error) {
       console.error(`EVAL_INTEGRITY_JUDGE_FAILED pr=${number} ${error.message}`);
-      await api("POST", `/repos/${repository}/statuses/${headSha}`, {
+      if (error.kind === "quota" || error.kind === "token") {
+        await pause(error);
+        return;
+      }
+      if (error.kind === "invalid") {
+        const marker = invalidMarker(result.fingerprint, judge.id);
+        await say(
+          invalidBody({
+            print: result.fingerprint,
+            judgeId: judge.id,
+            message: error.message,
+            round: byBot(comments, marker).length + 1,
+          }),
+        );
+        const after = next();
+        if (!after.judge) {
+          await post(after);
+          return;
+        }
+      }
+      await setStatus({
         state: "failure",
-        context: STATUS_CONTEXT,
-        description: `裁判没跑成（第 ${attempt.number} 次），巡检会再试：${error.message}`.slice(
-          0,
-          140,
-        ),
-        ...(runUrl ? { target_url: runUrl } : {}),
+        description: `裁判没跑成（第 ${attempt.number} 次），巡检会再试：${error.message}`,
+        targetUrl: runUrl,
       });
     }
   };
@@ -1313,7 +1424,11 @@ export async function openPulls(api, repository) {
 export async function sweep({ root, repository, baseRef, api, judge, runUrl }) {
   const judgements = [];
   let failed = 0;
-  for (const listed of await openPulls(api, repository)) {
+  const pulls = await openPulls(api, repository);
+  const shown = pulls.map(({ status }) => status?.description);
+  judge.pausedUntil = Math.max(0, ...shown.map(waitingUntil));
+  judge.notified = shown.includes(TOKEN_DEAD);
+  for (const listed of pulls) {
     const { number } = listed;
     try {
       const task = await runOnGitHub({
@@ -1349,12 +1464,19 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     }
     const api = gitHubApi({ token });
     const model = process.env.EVAL_INTEGRITY_JUDGE_MODEL ?? "";
-    const { EVAL_ANTHROPIC_API_KEY: apiKey = "" } = process.env;
-    const readiness = judgeReadiness({ root, model, apiKey });
+    const { EVAL_JUDGE_CLAUDE_TOKEN: claudeToken = "" } = process.env;
+    const readiness = judgeReadiness({ root, model, token: claudeToken });
     console.log(`EVAL_INTEGRITY_JUDGE ready=${readiness.ready} ${readiness.reason}`);
+    let installed;
+    const claude = () => {
+      installed ??= installClaude(root);
+      return installed;
+    };
     const judge = {
       ready: readiness.ready,
-      run: (packet) => judgeTwice({ root, model, apiKey, packet }),
+      id: materialsSha256(root).slice(0, 12),
+      run: (packet, onUsage) =>
+        judgeTwice({ root, model, token: claudeToken, claude, packet, onUsage }),
     };
     const runUrl = process.env.GITHUB_RUN_ID
       ? `https://github.com/${repository}/actions/runs/${process.env.GITHUB_RUN_ID}`

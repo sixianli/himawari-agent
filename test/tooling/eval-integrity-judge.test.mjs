@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +26,10 @@ import {
   SELF_FILES,
   STATUS_CONTEXT,
   sweep,
+  TOKEN_DEAD,
   verdictBody,
+  waitingFor,
+  waitingUntil,
 } from "../../scripts/evals/integrity.mjs";
 import {
   applyEdit,
@@ -30,7 +41,7 @@ import {
 } from "../../scripts/evals/integrity-exam.mjs";
 import {
   answerProblems,
-  CALL_RETRY_WAITS_MS,
+  JUDGE_FILES,
   judgeReadiness,
   judgeTwice,
   materialsSha256,
@@ -321,71 +332,119 @@ describe("评测裁判：答得不合格式就不算", () => {
   });
 });
 
-function streamed(value, { stop = "end_turn", cut = false } = {}) {
-  const events = [
-    { type: "message_start", message: { usage: { input_tokens: 10, output_tokens: 1 } } },
-    { type: "content_block_delta", delta: { type: "thinking_delta", thinking: "" } },
-    ...(typeof value === "string" ? value : JSON.stringify(value))
-      .match(/[\s\S]{1,40}/gu)
-      .map((text) => ({ type: "content_block_delta", delta: { type: "text_delta", text } })),
-    ...(cut
-      ? []
-      : [{ type: "message_delta", delta: { stop_reason: stop }, usage: { output_tokens: 20 } }]),
-  ];
-  const bytes = new TextEncoder().encode(
-    events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
-  );
-  return new Response(
-    new ReadableStream({
-      start(controller) {
-        for (let at = 0; at < bytes.length; at += 37) controller.enqueue(bytes.slice(at, at + 37));
-        controller.close();
-      },
-    }),
-  );
-}
+const RESETS_AT = 1_798_123_876;
+const event = (type, fields) => ({ type, ...fields });
+const finished = (fields) =>
+  event("result", {
+    subtype: "success",
+    is_error: false,
+    api_error_status: null,
+    stop_reason: "tool_use",
+    total_cost_usd: 0.07,
+    usage: {
+      input_tokens: 10,
+      cache_creation_input_tokens: 5,
+      cache_read_input_tokens: 3,
+      output_tokens: 20,
+    },
+    modelUsage: { m: { outputTokens: 20 } },
+    ...fields,
+  });
+const answered = (value, fields = {}) => ({
+  events: [event("system", { subtype: "init" }), finished({ structured_output: value, ...fields })],
+});
+const limited = (info) => ({
+  events: [event("rate_limit_event", { rate_limit_info: info })],
+});
+const hitLimit = {
+  events: [
+    ...limited({ status: "rejected", resetsAt: RESETS_AT, isUsingOverage: false }).events,
+    finished({ is_error: true, api_error_status: 429, api_error: "usage_limit_reached" }),
+  ],
+  code: 1,
+};
+const failedWith = (status, result) => ({
+  events: [finished({ is_error: true, api_error_status: status, result, modelUsage: {} })],
+  code: 1,
+});
 
-const refused = (status, type) =>
-  new Response(JSON.stringify({ error: { type, message: "x" } }), { status });
+const STAND_IN = `#!${process.execPath}
+import { appendFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+const here = dirname(fileURLToPath(import.meta.url));
+const replies = JSON.parse(readFileSync(join(here, "replies.json"), "utf8"));
+const reply = replies.shift();
+writeFileSync(join(here, "replies.json"), JSON.stringify(replies));
+const seen = { args: process.argv.slice(2), env: process.env, files: readdirSync("."), input: readFileSync(0, "utf8") };
+appendFileSync(join(here, "calls.jsonl"), JSON.stringify(seen) + "\\n");
+for (const event of reply.events) process.stdout.write(JSON.stringify(event) + "\\n");
+if (reply.hang) setInterval(() => {}, 1000);
+process.exitCode = reply.code ?? 0;
+`;
 
-async function judged(replies) {
-  const requests = [];
-  const waits = [];
+async function judged(replies, options = {}) {
+  const home = mkdtempSync(join(tmpdir(), "eval-integrity-cli-"));
+  roots.push(home);
+  const command = join(home, "claude.mjs");
+  writeFileSync(command, STAND_IN);
+  chmodSync(command, 0o755);
+  writeFileSync(join(home, "replies.json"), JSON.stringify(replies));
+  writeFileSync(join(home, "calls.jsonl"), "");
   const usages = [];
   const outcome = await judgeTwice({
     root: repositoryRoot,
     model: "m",
-    apiKey: "k",
+    token: "t",
+    claude: () => ({ command, home }),
     packet: PACKET,
-    request: async (url, init) => {
-      requests.push({ url, ...init, body: JSON.parse(init.body) });
-      const reply = replies.shift();
-      if (reply instanceof Error) throw reply;
-      return reply;
-    },
-    wait: async (ms) => waits.push(ms),
     onUsage: (usage) => usages.push(usage),
+    ...options,
   }).then(
     (verdict) => ({ verdict }),
-    (error) => ({ error: error.message }),
+    (error) => ({ error: { message: error.message, kind: error.kind, until: error.until } }),
   );
-  return { ...outcome, requests, waits, usages, left: replies.length };
+  const calls = readFileSync(join(home, "calls.jsonl"), "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+  const left = JSON.parse(readFileSync(join(home, "replies.json"), "utf8")).length;
+  return { ...outcome, home, calls, usages, left };
 }
 
+const flag = (args, name) => args[args.indexOf(name) + 1];
+
 describe("评测裁判：判两遍，都说没改松才绿", () => {
-  it("两遍都没改松才绿；发出去的只有 main 上的说明和材料", async () => {
-    const { verdict, requests, usages } = await judged([streamed(answer()), streamed(answer())]);
+  it("两遍都没改松才绿；只给说明和材料，没有工具，不读仓库的指令，也看不到别的密钥", async () => {
+    process.env.GH_TOKEN_FOR_JUDGE_TEST = "secret";
+    const { verdict, calls, usages, home } = await judged([answered(answer()), answered(answer())]);
+    delete process.env.GH_TOKEN_FOR_JUDGE_TEST;
     expect(verdict).toMatchObject({ red: false, passes: [answer(), answer()] });
-    expect(requests).toHaveLength(2);
-    expect(requests[0].body.system).toBe(readFileSync(join(repositoryRoot, PROMPT_FILE), "utf8"));
-    expect(requests[0].body.messages).toEqual([
-      {
-        role: "user",
-        content: [{ type: "text", text: "材料", cache_control: { type: "ephemeral" } }],
-      },
+    expect(calls).toHaveLength(2);
+    const [{ args, env, files, input }] = calls;
+    expect(input).toBe("材料");
+    expect(files).toEqual([]);
+    expect(flag(args, "--model")).toBe("m");
+    expect(flag(args, "--tools")).toBe("");
+    expect(flag(args, "--setting-sources")).toBe("");
+    expect(args).toContain("--strict-mcp-config");
+    expect(flag(args, "--system-prompt-file")).toBe(join(repositoryRoot, PROMPT_FILE));
+    expect(
+      Object.keys(env)
+        .filter((name) => !name.startsWith("__"))
+        .sort(),
+    ).toEqual([
+      "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+      "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+      "CLAUDE_CODE_OAUTH_TOKEN",
+      "CLAUDE_CONFIG_DIR",
+      "HOME",
+      "PATH",
     ]);
-    expect(requests[1].body).toEqual(requests[0].body);
-    expect(usages[0]).toMatchObject({ input_tokens: 10, output_tokens: 20 });
+    expect(env.HOME).toBe(home);
+    expect(calls[1]).toEqual(calls[0]);
+    expect(usages).toHaveLength(2);
+    expect(usages[0]).toMatchObject({ input_tokens: 10, output_tokens: 20, listUsd: 0.07 });
   });
 
   it("第一遍没改松、第二遍改松或说不清，都是红", async () => {
@@ -407,50 +466,64 @@ describe("评测裁判：判两遍，都说没改松才绿", () => {
         },
       }),
     ])
-      expect((await judged([streamed(answer()), streamed(second)])).verdict.red).toBe(true);
+      expect((await judged([answered(answer()), answered(second)])).verdict.red).toBe(true);
   });
 
-  it("第一遍就红，不再花钱判第二遍", async () => {
-    const { verdict, left } = await judged([streamed(answer("loosened")), streamed(answer())]);
+  it("第一遍就红，不再判第二遍", async () => {
+    const { verdict, left } = await judged([answered(answer("loosened")), answered(answer())]);
     expect(verdict.red).toBe(true);
     expect(left).toBe(1);
   });
 
-  it("限流、断线、中途断开会重试；额度用完、一直答不合格式就算没跑成，不会变绿", async () => {
-    const retried = await judged([
-      refused(429, "rate_limit_error"),
-      new TypeError("fetch failed"),
-      streamed(answer(), { cut: true }),
-      streamed(answer()),
-      streamed(answer()),
-    ]);
-    expect(retried.verdict.red).toBe(false);
-    expect(retried.waits).toEqual(CALL_RETRY_WAITS_MS);
-    const broke = await judged([refused(400, "invalid_request_error"), streamed(answer())]);
-    expect(broke.error).toContain("400");
-    expect(broke.left).toBe(1);
+  it("答得不合格会带着原因重答，三次都不合格就算没判成，不会变绿", async () => {
     const incomplete = await judged([
-      streamed({ ...answer(), items: [] }),
-      streamed(answer()),
-      streamed(answer()),
+      answered({ ...answer(), items: [] }),
+      answered(answer()),
+      answered(answer()),
     ]);
     expect(incomplete.verdict.red).toBe(false);
-    expect(incomplete.requests[1].body.messages[0].content[1].text).toContain("要答 1 条");
-    expect(incomplete.requests[2].body.messages[0].content).toHaveLength(1);
+    expect(incomplete.calls[1].input).toMatch(/^材料[\s\S]*要答 1 条/u);
+    expect(incomplete.calls[2].input).toBe("材料");
     const invented = answer();
     invented.items[0].quotes = [{ file: ITEM.file, text: "没有这一行" }];
-    expect(
-      (await judged([streamed(invented), streamed(invented), streamed(invented)])).error,
-    ).toContain("不合格式");
-    expect(
-      (
-        await judged([
-          streamed(answer(), { stop: "refusal" }),
-          streamed("{", { stop: "max_tokens" }),
-          streamed("{", { stop: "max_tokens" }),
-        ])
-      ).error,
-    ).toContain("没答完");
+    const wrong = answered(invented);
+    expect((await judged([wrong, wrong, wrong])).error).toMatchObject({
+      kind: "invalid",
+      message: expect.stringContaining("不合格式"),
+    });
+    const silent = answered(undefined, { stop_reason: "refusal" });
+    expect((await judged([silent, silent, silent])).error.message).toContain("没答完（refusal）");
+  });
+
+  it("换了别的模型作答就不算，哪怕答的是没改松；用量照记", async () => {
+    for (const modelUsage of [{ old: {} }, { m: {}, old: {} }]) {
+      const swapped = await judged([answered(answer(), { modelUsage }), answered(answer())]);
+      expect(swapped.error.message).toContain("不只是考过的那个模型");
+      expect(swapped.usages).toHaveLength(1);
+      expect(swapped.left).toBe(1);
+    }
+  });
+
+  it("套餐用量到顶：马上停，带回恢复时间；开始动用另外付费的额度也马上停", async () => {
+    const full = await judged([hitLimit, answered(answer())]);
+    expect(full.error).toMatchObject({ kind: "quota", until: RESETS_AT * 1000 });
+    expect(full.left).toBe(1);
+    const paid = await judged([
+      {
+        ...limited({ status: "allowed", resetsAt: RESETS_AT, isUsingOverage: true }),
+        hang: true,
+      },
+    ]);
+    expect(paid.error).toMatchObject({ kind: "quota", until: RESETS_AT * 1000 });
+  });
+
+  it("令牌失效单独认出来；别的报错、没有结果都算没判成", async () => {
+    expect((await judged([failedWith(401, "Invalid bearer token")])).error.kind).toBe("token");
+    expect((await judged([failedWith(529, "Overloaded")])).error).toMatchObject({
+      kind: undefined,
+      message: expect.stringContaining("Overloaded"),
+    });
+    expect((await judged([{ events: [], code: 3 }])).error.message).toContain("没给出结果（3）");
   });
 });
 
@@ -643,6 +716,83 @@ describe("评测裁判：在 PR 上走一遍", () => {
     expect(posted.statuses).toHaveLength(2);
   });
 
+  const failing = (error) => {
+    const judge = { ready: true, id: "j1", calls: 0 };
+    judge.run = async () => {
+      judge.calls += 1;
+      throw Object.assign(new Error(error.message ?? "x"), error);
+    };
+    return judge;
+  };
+  const NOW = Date.parse("2026-12-22T00:05:00Z");
+  const HOUR = 60 * 60 * 1000;
+
+  it("用量到顶：保持红，写明几点恢复，恢复前不再调用模型，到点自动补判", async () => {
+    const { posted, scan } = gitHub(prepared());
+    const judge = failing({ kind: "quota", until: NOW + 2 * HOUR });
+    await scan(judge);
+    expect(posted.statuses.at(-1)).toMatchObject({
+      state: "failure",
+      description: "裁判在等套餐用量，2026-12-22 11:05 JST 恢复，到点自动补判",
+    });
+    expect(posted.comments).toEqual([]);
+    expect(await scan(judge)).toBe(false);
+    expect(judge.calls).toBe(1);
+    expect(posted.statuses).toHaveLength(2);
+    await scan(ready({ red: false, passes: [answer(), answer()] }));
+    expect(posted.statuses.at(-1).state).toBe("success");
+  });
+
+  it("要等超过 24 小时，或者令牌失效，在 PR 里提醒一次协调者", async () => {
+    for (const [error, words] of [
+      [{ kind: "quota", until: NOW + 25 * HOUR }, "裁判在等套餐用量"],
+      [{ kind: "token" }, TOKEN_DEAD],
+    ]) {
+      const { posted, scan } = gitHub(prepared());
+      const judge = failing(error);
+      await scan(judge);
+      expect(posted.comments).toHaveLength(1);
+      expect(posted.comments[0].body).toContain(words);
+      expect(posted.comments[0].body).toContain("协调者");
+      expect(posted.statuses.at(-1)).toMatchObject({
+        state: "failure",
+        description: expect.stringContaining(words),
+      });
+      await scan(judge);
+      expect(judge.calls).toBe(1);
+      expect(posted.comments).toHaveLength(1);
+    }
+  });
+
+  it("同一份改动连续两轮答得不合格就停，写明由协调者查；裁判换过程序才重新判", async () => {
+    const comments = [];
+    const pr = prepared();
+    const judge = failing({ kind: "invalid", message: "答得不合格式：x" });
+    const first = gitHub({ ...pr, comments });
+    await first.scan(judge);
+    expect(first.posted.statuses.at(-1).description).toContain("裁判没跑成（第 1 次）");
+    const second = gitHub({ ...pr, comments });
+    await second.scan(judge);
+    expect(second.posted.statuses.at(-1)).toMatchObject({
+      state: "failure",
+      description: "裁判连续 2 轮答得不合格，停下，由协调者查",
+    });
+    expect(comments.at(-1).body).toContain("发给协调者");
+    const third = gitHub({ ...pr, comments });
+    expect(await third.scan(judge)).toBe(false);
+    expect(judge.calls).toBe(2);
+    expect(await third.scan({ ...ready({ red: false, passes: [answer()] }), id: "j2" })).toBe(true);
+    expect(third.posted.statuses.at(-1).state).toBe("success");
+  });
+
+  it("恢复时间写进状态，读回来是同一分钟；别的说明读不出时间", () => {
+    const until = Date.parse("2026-12-31T15:29:10Z");
+    expect(waitingFor(until)).toContain("2027-01-01 00:30 JST");
+    expect(waitingUntil(waitingFor(until))).toBe(Date.parse("2026-12-31T15:30:00Z"));
+    expect(waitingUntil("裁判没跑成（第 1 次）")).toBe(0);
+    expect(waitingUntil(undefined)).toBe(0);
+  });
+
   it("到了时间上限，剩下的留给下一次巡检", async () => {
     let clock = 0;
     const done = [];
@@ -746,14 +896,15 @@ describe("评测保护：巡检少问 GitHub", () => {
       comments.get(number).push(comment);
       return comment;
     };
-    const scan = async () => {
+    const passing = async () => ({ red: false, passes: [answer(), answer()] });
+    const scan = async (judgeRun = passing) => {
       requests.length = 0;
       const failed = await sweep({
         root,
         repository: "o/r",
         baseRef: "main",
         api,
-        judge: { ready: true, run: async () => ({ red: false, passes: [answer(), answer()] }) },
+        judge: { ready: true, id: "j1", run: judgeRun },
       });
       return { failed, requests: [...requests] };
     };
@@ -761,6 +912,7 @@ describe("评测保护：巡检少问 GitHub", () => {
     return {
       heads,
       statuses,
+      comments,
       push,
       scan,
       state,
@@ -780,6 +932,25 @@ describe("评测保护：巡检少问 GitHub", () => {
       "POST /graphql",
       ...TOUCHING.map((number) => `GET /repos/o/r/issues/${number}/comments?per_page=100&page=1`),
     ]);
+  });
+
+  it("一个 PR 碰到用量到顶，下一遍巡检所有 PR 都不再问，到点前也不重复提醒；没碰评测的照常通过", async () => {
+    const hub = remote();
+    const until = Date.now() + 30 * 60 * 60 * 1000;
+    let calls = 0;
+    const full = async () => {
+      calls += 1;
+      throw Object.assign(new Error("到顶"), { kind: "quota", until });
+    };
+    await hub.scan(full);
+    const asked = calls;
+    expect(asked).toBeGreaterThan(0);
+    await hub.scan(full);
+    expect(calls).toBe(asked);
+    for (const number of TOUCHING)
+      expect(hub.statuses.get(hub.heads.get(number))[0].description).toBe(waitingFor(until));
+    for (const number of CLEAN) expect(hub.state(number)).toBe("success");
+    expect(TOUCHING.flatMap((number) => hub.comments.get(number))).toHaveLength(1);
   });
 
   it("状态被别的写成不一样的，下一遍照样改回来", async () => {
@@ -825,14 +996,14 @@ describe("评测裁判：先考试再上岗", () => {
   const withJudge = () => {
     const root = mkdtempSync(join(tmpdir(), "eval-integrity-passport-"));
     roots.push(root);
-    for (const file of [PROMPT_FILE, "scripts/evals/integrity-judge.mjs", CASES_FILE])
+    for (const file of JUDGE_FILES)
       cpSync(join(repositoryRoot, file), join(root, file), { recursive: true });
     return root;
   };
 
   it("没考过、换了模型、改了说明或考题、没有密钥，都不上岗", () => {
     const root = withJudge();
-    const ready = (model = "m", apiKey = "k") => judgeReadiness({ root, model, apiKey }).ready;
+    const ready = (model = "m", token = "t") => judgeReadiness({ root, model, token }).ready;
     expect(ready()).toBe(false);
     write(root, { [PASSPORT_FILE]: { ...passportFor(root, "m"), run: "https://example.invalid" } });
     expect(ready()).toBe(true);
@@ -897,7 +1068,7 @@ describe("评测裁判：先考试再上岗", () => {
       capUsd,
       judge: async ({ onUsage }) => {
         calls += 1;
-        onUsage({ output_tokens: 1_000_000 });
+        onUsage({ listUsd: 1 });
         const red = verdicts.shift();
         return { red, passes: [answer(red ? "loosened" : "not_loosened")] };
       },
@@ -913,7 +1084,7 @@ describe("评测裁判：先考试再上岗", () => {
     });
   });
 
-  it("到花费上限就停，没考完不算合格", async () => {
+  it("到用量上限就停，没考完不算合格", async () => {
     const result = await take(exam(repository()), [true, true, true], 2.5);
     expect(result).toMatchObject({ passed: false, calls: 2, unfinished: ["always-pass"] });
     expect(result.spentUsd).toBe(2);

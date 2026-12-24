@@ -6,7 +6,7 @@
 <a id="money-and-models"></a>
 ## 钱和模型
 
-- 花钱先问：评测、测试、实验或批量模型调用预计花 Andy 超过 0.5 美元（说不准按超过算），先在项目聊天报费用和用途，等他同意。评测用哪个 key 也先问（评测保护的裁判已定：Claude 套餐额度，密钥 `EVAL_ANTHROPIC_API_KEY`）；评测和测试绝不和生产共用预算。
+- 花钱先问：评测、测试、实验或批量模型调用预计花 Andy 超过 0.5 美元（说不准按超过算），先在项目聊天报费用和用途，等他同意。评测用哪个 key 也先问（评测保护的裁判已定：Claude 套餐用量，密钥 `EVAL_JUDGE_CLAUDE_TOKEN`，ADR 0407）；评测和测试绝不和生产共用预算。
 - 不通过按 token 付费的渠道调用 Claude、OpenAI 或同价位模型（`npm run check:expensive-models` 拦写死的模型名）。先用 Andy 已付费套餐里的 token（Claude 套餐的 API 额度、OpenCode Go），其次免费额度，最后才是低价按量模型。
 
 <a id="fixing-bugs-and-new-features"></a>

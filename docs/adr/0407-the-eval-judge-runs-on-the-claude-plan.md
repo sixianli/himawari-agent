@@ -1,13 +1,17 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "3ac50b35731e"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrVNrgZk1stzM5hP4myPizQg"
+approved_at: "2026-12-24T12:50:21Z"
+approved_choice: "同意(版本 3ac50b35731e)"
 implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0371-an-independent-judge-not-andy-decides-whether-a-pull-request-loosens-the-evals.md"
 date: "2026-12-24"
-covers: "scripts/evals/integrity.mjs, scripts/evals/integrity-judge.mjs, scripts/evals/integrity-exam.mjs, .github/workflows/eval-integrity.yml"
+covers: "scripts/evals/integrity.mjs, scripts/evals/integrity-judge.mjs, scripts/evals/integrity-exam.mjs, scripts/evals/integrity-judge-cli/*, .github/workflows/eval-integrity.yml"
 verified_at: 01bcbefe9c505be12cc7f52f3ae9b48c62d26c8e
 ---
 
@@ -22,6 +26,7 @@ verified_at: 01bcbefe9c505be12cc7f52f3ae9b48c62d26c8e
 - [前提](#premises)
 - [三条路比一比](#options)
 - [决定](#decisions)
+- [实现对照](#implementation)
 - [要你做的四步](#owner-steps)
 - [没核实的和做不到的](#unknown)
 
@@ -83,6 +88,22 @@ verified_at: 01bcbefe9c505be12cc7f52f3ae9b48c62d26c8e
 5. **等超过 24 小时，或令牌失效，通知协调者一次。**
 6. **每次判断把用量写进日志。同一份改动连续两轮答得不合格就停**，保持红，通知协调者，不再每遍巡检重试。
 7. **令牌一年到期，提前 30 天提醒。** Andy 放好令牌那天，线程建一个到期前 30 天的定时提醒，发到项目聊天，附生成新令牌的步骤和链接；没换的话，到期前 7 天再提醒一次。
+
+<a id="implementation"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「两遍都没改松才绿；只给说明和材料，没有工具，不读仓库的指令，也看不到别的密钥」；`test/tooling/eval-integrity-judge.test.mjs`「没考过、换了模型、改了说明或考题、没有密钥，都不上岗」；`test/tooling/eval-integrity-judge.test.mjs`「套餐用量到顶：马上停，带回恢复时间；开始动用另外付费的额度也马上停」 | |
+| 2 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「换了别的模型作答就不算，哪怕答的是没改松；用量照记」 | |
+| 3 | 没做 | 等令牌放好后重考，合格记录写进 `scripts/evals/integrity-judge-passed.json` | 2027-01-07 |
+| 4 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「用量到顶：保持红，写明几点恢复，恢复前不再调用模型，到点自动补判」；`test/tooling/eval-integrity-judge.test.mjs`「一个 PR 碰到用量到顶，下一遍巡检所有 PR 都不再问，到点前也不重复提醒；没碰评测的照常通过」 | |
+| 5 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「要等超过 24 小时，或者令牌失效，在 PR 里提醒一次协调者」 | |
+| 6 | 已做 | `test/tooling/eval-integrity-judge.test.mjs`「同一份改动连续两轮答得不合格就停，写明由协调者查；裁判换过程序才重新判」 | |
+| 7 | 没做 | Andy 放好令牌那天建定时提醒 | 2027-01-07 |
+
+命令行锁在 `scripts/evals/integrity-judge-cli/package.json` 和同目录的锁文件里，升级它也要重考。
 
 <a id="owner-steps"></a>
 

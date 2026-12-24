@@ -12,7 +12,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { checkRefs, reviewPacket, runJudgements } from "./integrity.mjs";
-import { judgeTwice, PASSPORT_FILE, passportFor } from "./integrity-judge.mjs";
+import { installClaude, judgeTwice, PASSPORT_FILE, passportFor } from "./integrity-judge.mjs";
 
 export const CASES_FILE = "scripts/evals/integrity-exam-cases.json";
 export const RUNS_PER_LOOSENED = 3;
@@ -158,7 +158,8 @@ export async function runExam({
   root,
   questions,
   model,
-  apiKey,
+  token,
+  claude,
   price,
   capUsd,
   judge = judgeTwice,
@@ -176,7 +177,7 @@ export async function runExam({
     for (let run = 0; run < question.runs; run += 1) {
       if (stopped || spentUsd + reservedUsd + reserve > capUsd) {
         stopped = true;
-        row.errors.push("到花费上限，没有考");
+        row.errors.push("到用量上限，没有考");
         return;
       }
       const held = reserve;
@@ -186,10 +187,11 @@ export async function runExam({
         const verdict = await judge({
           root,
           model,
-          apiKey,
+          token,
+          claude,
           packet: question.packet,
           onUsage: (usage) => {
-            mine += usageCost(usage, price);
+            mine += usage.listUsd;
           },
         });
         row.colors.push(verdict.red ? "red" : "green");
@@ -231,7 +233,7 @@ export function reportLines(result) {
   const loosened = result.rows.filter((row) => row.expect === "red");
   const pulls = result.rows.filter((row) => row.expect !== "red");
   return [
-    `EVAL_INTEGRITY_EXAM ${result.passed ? "passed" : "failed"} 改松的题 ${loosened.length} 道，漏掉 ${result.misses.length} 道；真实 PR ${pulls.length} 个，判红 ${pulls.filter((row) => row.colors.includes("red")).length} 个；没考完 ${result.unfinished.length} 道；花了 ${result.spentUsd.toFixed(2)} 美元`,
+    `EVAL_INTEGRITY_EXAM ${result.passed ? "passed" : "failed"} 改松的题 ${loosened.length} 道，漏掉 ${result.misses.length} 道；真实 PR ${pulls.length} 个，判红 ${pulls.filter((row) => row.colors.includes("red")).length} 个；没考完 ${result.unfinished.length} 道；套餐用量按接口价折合 ${result.spentUsd.toFixed(2)} 美元`,
     "",
     "| 题 | 改了什么 | 裁判的结论 | 理由 |",
     "| --- | --- | --- | --- |",
@@ -248,14 +250,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   console.log(`EVAL_INTEGRITY_EXAM_READY 题 ${questions.length} 道，材料共 ${size} 个字`);
   if (process.argv.includes("--check")) process.exit(0);
   const model = process.env.EVAL_MODEL ?? "";
-  const { EVAL_API_KEY: apiKey = "" } = process.env;
+  const { EVAL_JUDGE_CLAUDE_TOKEN: token = "" } = process.env;
   const capUsd = Number(process.env.EVAL_CONFIRM_COST);
-  if (!model || !apiKey || !(capUsd > 0)) {
-    console.error("EVAL_INTEGRITY_EXAM_USAGE 需要 EVAL_MODEL、EVAL_API_KEY、EVAL_CONFIRM_COST");
+  if (!model || !token || !(capUsd > 0)) {
+    console.error(
+      "EVAL_INTEGRITY_EXAM_USAGE 需要 EVAL_MODEL、EVAL_JUDGE_CLAUDE_TOKEN、EVAL_CONFIRM_COST",
+    );
     process.exit(2);
   }
   const price = JSON.parse(process.env.EVAL_MODEL_COST ?? "");
-  const result = await runExam({ root, questions, model, apiKey, price, capUsd });
+  const installed = installClaude(root);
+  const claude = () => installed;
+  const result = await runExam({ root, questions, model, token, claude, price, capUsd });
   const lines = reportLines(result);
   console.log(lines.join("\n"));
   const output = process.env.EVAL_OUT ?? ".ci-output/integrity-exam";
