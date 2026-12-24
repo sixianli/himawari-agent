@@ -206,7 +206,7 @@ public struct HerPage: View {
         messageOpener: DeveloperMessageOpener? = nil
     ) {
         self.doing = doing ?? .quiet
-        _path = State(initialValue: opening.map { $0.pages } ?? [])
+        _path = State(initialValue: opening?.pages ?? [])
         self.opening = opening
         let gateway = ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey))
         server = api.http.currentCredentials?.origin.absoluteString
@@ -281,7 +281,7 @@ public struct HerPage: View {
         _memoryImport = State(initialValue: memoryImport ?? MemoryImportStore(gateway: demoGateway))
         _serverStatus = State(initialValue: ServerStatusStore(gateway: demoGateway))
         _developer = State(initialValue: DeveloperStore(gateway: demoGateway))
-        _path = State(initialValue: opening.map { [$0.page] } ?? path)
+        _path = State(initialValue: opening?.pages ?? path)
         self.opening = opening
         self.listening = listening
         self.actions = actions

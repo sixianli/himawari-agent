@@ -65,7 +65,7 @@ final class MenuBarModel {
         followDeviceStore()
     }
 
-    var awaitingCount: Int { home?.awaitingCount ?? app.actions?.waitingCount ?? 0 }
+    var awaitingCount: Int { home?.knownAwaitingCount ?? app.actions?.waitingCount ?? 0 }
 
     var shownNotices: [DeviceNotification] {
         let pressing = mostPressing?.key

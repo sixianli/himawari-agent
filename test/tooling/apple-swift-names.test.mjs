@@ -226,11 +226,12 @@ func use(_ phases: [Phase], detail: String?) {
     if let detail, let total = phases.first { print(detail, total) }
     for case .running(let read, let total) in phases { print(read, total) }
     let mix = { (target: (Double, Double), share: Double) in target.0 * share }
+    let told: @convention(block) (Int) -> Void = { _ in }
     let link = text.matches(of: /https:\\/\\/x(?="|$)/)
 }
 `,
       "Sources/HimawariManage/B.swift":
-        "struct Holder { let last: Int; let target: Int; let title: Int; let total: Int; let read: Int }\n",
+        "struct Holder { let last: Int; let target: Int; let title: Int; let total: Int; let read: Int; let block: Int }\n",
     }),
   ).toEqual([]);
 });

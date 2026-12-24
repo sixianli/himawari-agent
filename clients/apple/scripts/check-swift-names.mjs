@@ -248,7 +248,8 @@ const STATIC_MEMBER = /\b(?:static|class)\s+(?:\w+(?:\(\w+\))?\s+)*?(?:var|let|f
 const NESTED_TYPE = /\b(?:struct|class|actor|enum|typealias|associatedtype)\s+(\w+)/gu;
 const DECLARES_IT =
   /\b(?:struct|class|enum|actor|extension|protocol|func|case|typealias|macro)\s+$/u;
-const BARE_NAME = /(?<![.\w$@#`\\])\$?([a-z]\w*)\b(?!`)(?!\s*:(?!:))(?!\s+`?\w+`?\s*:)/gu;
+const BARE_NAME =
+  /(?<![.\w$@#`\\])(?<!@convention\()\$?([a-z]\w*)\b(?!`)(?!\s*:(?!:))(?!\s+`?\w+`?\s*:)/gu;
 
 function enumCases(shallow) {
   return [...shallow.matchAll(/^[ \t]*(?:indirect\s+)?case\s+(.*)$/gmu)].flatMap(([, list]) =>
