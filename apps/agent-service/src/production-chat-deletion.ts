@@ -242,7 +242,7 @@ export class ProductionChatDeletion {
     const { store } = this.#options;
     const selection = { ...this.#scope(), messageIds: input.messageIds };
     const { evidence, plan, deletedMessages } = await this.#plan(input.messageIds, input);
-    const { threadId, elsewhere, dispatchedThreadIds } = evidence.scope;
+    const { threadId, elsewhere, dispatchedThreadIds, messageIds } = evidence.scope;
     const reworded = new Map(
       plan.reword.map(({ memoryId, contentRef }) => [memoryId, contentRef] as const),
     );
@@ -251,7 +251,12 @@ export class ProductionChatDeletion {
       reworded.has(memoryId) ? reworded.get(memoryId) !== contentRef : forgotten.has(memoryId),
     );
     const isCopy = copyFinder({
-      threadIds: [threadId, ...elsewhere.map((place) => place.threadId), ...dispatchedThreadIds],
+      sourceIds: [
+        threadId,
+        ...elsewhere.map((place) => place.threadId),
+        ...dispatchedThreadIds,
+        ...messageIds,
+      ],
       messages: deletedMessages,
       memories: (
         await Promise.all(memories.map(({ contentRef }) => this.#read(contentRef)))
