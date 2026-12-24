@@ -2476,7 +2476,10 @@ export class SqliteThreadOperations {
         ))
     `)
       .get(input.runId, input.ownerId, input.agentId) as
-      | (Omit<RunExecutionSource, "viaPhoneVoice" | "viaTalk" | "viaCall" | "chatApp" | "retryOf"> & {
+      | (Omit<
+          RunExecutionSource,
+          "viaPhoneVoice" | "viaTalk" | "viaCall" | "chatApp" | "retryOf"
+        > & {
           modelSelectionJson: string | null;
           sourceProofRef: string;
           retryOf: RunId | null;
