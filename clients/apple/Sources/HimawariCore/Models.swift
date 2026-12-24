@@ -109,6 +109,28 @@ public struct ChatModel: Codable, Sendable, Equatable, Identifiable {
         case high
     }
 
+    public struct Unavailable: Codable, Sendable, Equatable {
+        public let provider: String
+        public let reason: ModelRefusal
+        public let httpStatus: Int
+        public let detail: String
+        public let foundAt: String
+        public let checkedAt: String
+
+        public init(provider: String, reason: ModelRefusal, httpStatus: Int, detail: String, foundAt: String, checkedAt: String) {
+            self.provider = provider
+            self.reason = reason
+            self.httpStatus = httpStatus
+            self.detail = detail
+            self.foundAt = foundAt
+            self.checkedAt = checkedAt
+        }
+
+        public var foundDate: Date? { ModelRefusal.date(foundAt) }
+        public var checkedDate: Date? { ModelRefusal.date(checkedAt) }
+        public var link: URL? { ModelRefusal.link(in: detail) }
+    }
+
     public let ref: String
     public let name: String
     public let provider: String
@@ -116,10 +138,11 @@ public struct ChatModel: Codable, Sendable, Equatable, Identifiable {
     public var automatic: Bool? = nil
     public var price: Price? = nil
     public var priceTier: PriceTier? = nil
+    public var unavailable: Unavailable? = nil
 
     public var id: String { ref }
 
-    public init(ref: String, name: String, provider: String, thinkingLevels: [String], automatic: Bool? = nil, price: Price? = nil, priceTier: PriceTier? = nil) {
+    public init(ref: String, name: String, provider: String, thinkingLevels: [String], automatic: Bool? = nil, price: Price? = nil, priceTier: PriceTier? = nil, unavailable: Unavailable? = nil) {
         self.ref = ref
         self.name = name
         self.provider = provider
@@ -127,6 +150,7 @@ public struct ChatModel: Codable, Sendable, Equatable, Identifiable {
         self.automatic = automatic
         self.price = price
         self.priceTier = priceTier
+        self.unavailable = unavailable
     }
 
     public var defaultThinkingLevel: String? {
@@ -143,6 +167,44 @@ public struct ChatModels: Codable, Sendable, Equatable {
     public init(defaultRef: String, options: [ChatModel]) {
         self.defaultRef = defaultRef
         self.options = options
+    }
+
+    public var usable: [ChatModel] { options.filter { $0.unavailable == nil } }
+
+    public var refusedByProvider: [(provider: String, models: [ChatModel])] {
+        var order: [String] = []
+        var grouped: [String: [ChatModel]] = [:]
+        for model in options {
+            guard let refused = model.unavailable else { continue }
+            if grouped[refused.provider] == nil { order.append(refused.provider) }
+            grouped[refused.provider, default: []].append(model)
+        }
+        return order.map { ($0, grouped[$0] ?? []) }
+    }
+}
+
+public enum ModelRefusal: String, Codable, Sendable, Equatable {
+    case keyRejected = "key_rejected"
+    case quotaExceeded = "quota_exceeded"
+    case refused
+    case gone
+
+    public init(from decoder: any Decoder) throws {
+        self = ModelRefusal(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .refused
+    }
+
+    static func date(_ text: String) -> Date? {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fractional.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+    }
+
+    static func link(in detail: String) -> URL? {
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return nil }
+        let range = NSRange(detail.startIndex..., in: detail)
+        return detector.matches(in: detail, range: range)
+            .compactMap(\.url)
+            .first { $0.scheme == "https" }
     }
 }
 
@@ -254,6 +316,8 @@ public struct ThreadMessage: Codable, Sendable, Equatable, Identifiable {
     public var spoken = false
     public var files: [MessageFile] = []
     public var memoryNotices: [MemoryNotice] = []
+    public var fromChatApp: String? = nil
+    public var sentToChatApp: String? = nil
     public var id: String { messageId }
 }
 
@@ -332,6 +396,8 @@ extension ThreadMessage {
         spoken = (try? container.decodeIfPresent(Bool.self, forKey: .spoken)) ?? false
         files = (try? container.decodeIfPresent([MessageFile].self, forKey: .files)) ?? []
         memoryNotices = (try? container.decodeIfPresent([MemoryNotice].self, forKey: .memoryNotices)) ?? []
+        fromChatApp = try? container.decodeIfPresent(String.self, forKey: .fromChatApp)
+        sentToChatApp = try? container.decodeIfPresent(String.self, forKey: .sentToChatApp)
     }
 }
 

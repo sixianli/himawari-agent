@@ -1,3 +1,4 @@
+export { chatAppProof } from "@himawari-agent/domain";
 export {
   firstProtectedDirectoryEntry,
   firstRejectedPathComponent,
@@ -49,7 +50,9 @@ export type {
   RuntimeCompactionProposal,
   RuntimeContinuationPort,
   RuntimeEvent,
+  RuntimeHistoryRecovery,
   RuntimeMessageProgress,
+  RuntimeModelRefusal,
   RuntimeProjection,
   RuntimeProjectionCompaction,
   RuntimeProjectionContent,
@@ -84,6 +87,7 @@ export {
 } from "./ports/judgment.js";
 export type { MemoryDates } from "./ports/memory-dates.js";
 export { memoryDateNote } from "./ports/memory-dates.js";
+export type { ModelRefusalReason } from "./ports/model-availability.js";
 export type {
   ModelInvocationAdmissionInput,
   ModelInvocationAdmissionPort,
@@ -153,6 +157,7 @@ export {
   EGRESS_PLACEHOLDER_LEGEND,
   EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE,
 } from "./services/egress-legend.js";
+export { failureCause } from "./services/failure-cause.js";
 export {
   judgmentOfEachSchema,
   judgmentSchema,

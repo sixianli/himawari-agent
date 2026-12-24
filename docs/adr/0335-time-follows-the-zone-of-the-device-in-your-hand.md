@@ -6,7 +6,7 @@ approved_version: "e939074e07e0"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr8uqnqvdDynh2MFkxhZn7qp"
 approved_at: "2026-12-15T08:57:48Z"
 approved_choice: "同意(版本 e939074e07e0)"
-implementation: in_progress
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 date: "2026-12-15"
@@ -91,7 +91,7 @@ verified_at: "9db47eb395df0fb83aac3a11d9ffcd3d31801196"
 | 1 | 已做 | `clients/apple/Tests/HimawariCoreTests/DeviceTimeZoneTests.swift`「usingTheAppReportsTheZoneTheDeviceIsInNow」；`clients/apple/Tests/HimawariCoreTests/DeviceTimeZoneTests.swift`「aZoneChangeWhileTheAppIsOpenIsReportedFromTheSystemNotification」；`test/integration/device-time-zone.test.ts`「rejects a zone the server does not know and extra fields without moving the owner」 | |
 | 2 | 已做 | `test/integration/device-time-zone.test.ts`「moves the owner to the zone of the device used most recently and keeps past days in the old zone」；`clients/apple/Tests/HimawariCoreTests/DeviceTimeZoneTests.swift`「reverseAZoneChangeWhileTheAppIsInTheBackgroundIsNotReported」 | |
 | 3 | 已做 | `packages/persistence-sqlite/test/owner-time-zones.contract.test.ts`「starts at the first report, switches only to the most recently used device and never rewrites history」；`packages/memory-engine/test/time-scope.unit.test.ts`「[ADR 0335] reads each day in the zone the owner was in on that day」 | |
-| 4 | 没做 | 用到时现取、按当时的时区算过去已做：`packages/memory-engine/test/time-scope.unit.test.ts`「[ADR 0335] reads each day in the zone the owner was in on that day」。差：没有任何时区记录时应告诉模型“还不知道用户在哪个时区”，现在直接当成 UTC 时区告诉模型（packages/application/src/services/owner-time-zone-book.ts 的 `known()` 没人调用）。[PR 1525](https://github.com/sixianli/himawari-agent/pull/1525) 已写好，被合并队列移出，还没合 | 2027-01-05 |
+| 4 | 已做 | `packages/memory-engine/test/time-scope.unit.test.ts`「[ADR 0335] reads each day in the zone the owner was in on that day」；`packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「[ADR-0335] tells the model the owner's time zone is not known yet instead of calling UTC theirs, and names the zone once a device reports it」；`test/integration/production-http-composition-process.test.ts`「[ADR-0335] a freshly installed service tells the model the owner's time zone is not known yet, and names it from the turn after the phone reports one」 | |
 | 5 | 已做 | `test/integration/device-time-zone.test.ts`「keeps a floating reminder at the same local hour after a move and leaves pinned and older ones where they were」；`test/integration/device-time-zone.test.ts`「lets the model pin a reminder to a real zone and refuses a made-up one」；`test/integration/subthreads.test.ts`「[ADR 0335] a daily task follows the owner to a new zone once per local day, and one pinned to a place stays put」 | |
 | 6 | 已做 | `packages/persistence-sqlite/test/floating-and-pinned-times-migration.contract.test.ts`「keeps every existing reminder pinned to its instant and lets every existing daily task follow the owner」 | |
 | 7 | 已做 | `test/integration/device-time-zone.test.ts`「moves the owner to the zone of the device used most recently and keeps past days in the old zone」；`test/integration/device-time-zone.test.ts`「keeps a floating reminder at the same local hour after a move and leaves pinned and older ones where they were」 | |

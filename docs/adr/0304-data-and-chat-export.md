@@ -48,14 +48,14 @@ verified_at: "beb5effee578a7074cb9d57f1f225a89f5269b40"
 - 导出范围：在用、已归档、回收站里的记忆；正在删除和已验证删除的不导出，只在清单里计数。
 - 导入只往空库里导：目标库的记忆和规则表必须为空，全部在同一个事务里原样写入。旧版本格式的文件整份拒绝（`DATA_IMPORT_FORMAT_UNSUPPORTED`），不做半套导入。
 - 导入前校验清单、字节数、哈希、每行对照 JSON Schema、规则编号不重复、历史修订号递增等。
-- App 里从设置导出，要面容 ID；服务器边生成边报进度，做好后下载压缩包并核对摘要。
+- App 里的入口是“导出我的数据”：一个压缩包里有聊天、照片和文件原件、做过的事（连同项目清单）、Himawari 自己邮箱里的信和附件、记忆和规则，附一个断网也能看能搜的 `打开看.html`。包由 `apps/agent-service/src/data-pack/build-data-pack.ts` 边读边写到服务器磁盘，不限大小，留 24 小时；手机分段下载。包里的 `记忆和规则/` 就是上面的格式，能原样导回来。
 
 <a id="chat-export"></a>
 
 ### 聊天记录：只导出
 
 - 格式 `himawari.chat-export.v1`，和记忆导出并列、互不改动：`data/threads.jsonl`（一个对话一行，消息嵌在里面）、每个对话一个给人读的 Markdown 文件、索引 `CHATS.md`。
-- 进行中、已归档、回收站里的对话都导出；附件只导出清单（名字、大小、类型），不带文件本体。
+- 进行中、已归档、回收站里的对话都导出；用命令行导出时，附件只导出清单（名字、大小、类型），不带文件本体；App 导出的包里带原件，清单多一项 `path` 指向它。
 - 命令行 `himawari data export-chats` 和其他数据命令一样默认要求服务已停；加 `--live` 时只读打开数据库，不用停服务。`--live` 只对 `export-chats` 和 `export-browser-use` 生效。`export-browser-use` 只读最近一段时间浏览器的用法（开过哪些网站、你当时说的话、有没有打开），给[浏览器走查](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md#implementation-notes)取考题，结果不出生产机，要传出的部分先加密。`export-chats --live` 用在运维动作 `eval-chats` 上：评测从真实对话挑题时，导出结果在生产机上用 `scripts/operations/eval-export.pub.pem` 加密后才传出，见 `scripts/operations/production-ops.sh`。
 
 <a id="secrets"></a>
@@ -73,7 +73,7 @@ verified_at: "beb5effee578a7074cb9d57f1f225a89f5269b40"
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 已做 | `test/integration/data-export.test.ts`「[P1-6] exports, imports into an empty database and exports again with identical data」；`test/integration/data-cli.test.ts`「[P1-6][reverse] import needs the confirmation phrase and inspect rejects a tampered export」；`test/integration/data-export-rules.test.ts`「[P1-6] exports every stored rule with its full history and imports it byte for byte」；`clients/apple/Tests/HimawariManageTests/DataTransferTests.swift`「testExportStartsWithFaceIdWaitsUntilReadyAndDownloadsTheCheckedArchive」 | |
+| 1 | 已做 | `test/integration/data-export.test.ts`「[P1-6] exports, imports into an empty database and exports again with identical data」；`test/integration/data-cli.test.ts`「[P1-6][reverse] import needs the confirmation phrase and inspect rejects a tampered export」；`test/integration/data-export-rules.test.ts`「[P1-6] exports every stored rule with its full history and imports it byte for byte」；`clients/apple/Tests/HimawariManageTests/DataTransferTests.swift`「testExportStartsWithFaceIdFollowsThePackingAndSavesTheCheckedFileInParts」 | |
 | 2 | 已做 | `test/integration/chat-export.test.ts`「[多人7] exports threads and messages one-to-one with the database」；`test/integration/chat-export.test.ts`「[多人7] attachment tags become a list of name, size and kind, with no payload reference」；`test/integration/data-cli.test.ts`「[EVAL-CHATS] export-chats --live reads a running deployment read-only and keeps passwords out」 | |
 | 3 | 已做 | `test/integration/data-export.test.ts`「data export: no plaintext secrets outside the sealed file」；`test/integration/chat-export.test.ts`「[多人7] secrets never appear in the readable files, and the sealed file keeps the originals (negative case)」；`test/integration/data-cli.test.ts`「[P1-6][reverse] refuses an unsealed export that would lose withheld text, and an unsafe passphrase file」 | |
 

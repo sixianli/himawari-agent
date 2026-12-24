@@ -1,7 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ALLOWLIST_PATH, check, clockLimits } from "../../scripts/check-test-clock-limits.mjs";
+import {
+  ALLOWLIST_PATH,
+  check,
+  clockLimits,
+  turnCountWaits,
+} from "../../scripts/check-test-clock-limits.mjs";
 
 const PAGE = "test/integration/browser-page-controls.test.ts";
 const RED_IN_THE_MERGE_QUEUE = [
@@ -12,19 +17,26 @@ const RED_IN_THE_MERGE_QUEUE = [
   "      expect(Date.now() - started).toBeLessThan(2_000);",
 ].join("\n");
 
-function run(sources, allowlist = {}) {
-  return check(Object.keys(sources), (file) => sources[file], allowlist);
-}
-
-const STANDBY = "apps/agent-service/test/service-orchestration.unit.test.ts";
-const RED_WHEN_THE_DISK_WAS_SLOW = [
-  "  vi.useFakeTimers();",
+const STARTUP = "apps/agent-service/test/service-orchestration.unit.test.ts";
+const RED_ON_A_BUSY_MACHINE = [
+  "    const until = async (reached: () => boolean) => {",
   "      for (let turn = 0; turn < 100 && !reached(); turn += 1) {",
   "        await vi.advanceTimersByTimeAsync(50);",
   "        await lstat(runtime);",
   "      }",
   "      expect(reached()).toBe(true);",
+  "    };",
 ].join("\n");
+const RED_THE_FIRST_TIME = [
+  "          for (let step = 0; step < 20; step += 1) {",
+  "            await vi.advanceTimersByTimeAsync(50);",
+  "            await lstat(runtime);",
+  "          }",
+].join("\n");
+
+function run(sources, allowlist = {}) {
+  return check(Object.keys(sources), (file) => sources[file], allowlist);
+}
 
 describe("测试不许断言某一步在几秒内做完", () => {
   it("拦下在合并队列里误红、把别人的 PR 踢出去的那条写法", () => {
@@ -40,6 +52,14 @@ describe("测试不许断言某一步在几秒内做完", () => {
     expect(
       clockLimits("expect(\n  performance.now() - started,\n).toBeLessThanOrEqual(LIMIT_MS);"),
     ).toBe(1);
+  });
+
+  it("[I-261222-fy6b] 真机器上数每秒几次、要求至少多少的也拦：候选机器只跑出 14 张和 11.5 张，把 1624 踢出队列两次", () => {
+    const red = "      expect(perSecond).toBeGreaterThan(15);";
+    expect(run({ "test/integration/browser-picture.test.ts": red })).toEqual([
+      "TEST_CLOCK_LIMIT test/integration/browser-picture.test.ts allowed=0 found=1",
+    ]);
+    expect(run({ "test/tooling/browser-picture.test.mjs": red })).toEqual([]);
   });
 
   it("名单里的旧写法只许减少", () => {
@@ -59,19 +79,23 @@ describe("测试不许断言某一步在几秒内做完", () => {
     ).toEqual([]);
   });
 
-  it("[I-261222-pt1s] 拦下假时钟里数圈等文件、机器一忙就误红的那条写法", () => {
-    expect(run({ [STANDBY]: RED_WHEN_THE_DISK_WAS_SLOW })).toEqual([
-      `TEST_COUNTED_WAIT ${STANDBY} found=1`,
+  it("[I-261222-pt1s] 拦下两次误红的写法：假时钟转够圈数就不再等真实的文件", () => {
+    expect(run({ [STARTUP]: RED_ON_A_BUSY_MACHINE })).toEqual([
+      `TEST_TURN_COUNT_WAIT ${STARTUP}:2`,
     ]);
+    expect(run({ [STARTUP]: RED_THE_FIRST_TIME })).toEqual([`TEST_TURN_COUNT_WAIT ${STARTUP}:1`]);
   });
 
-  it("[I-261222-pt1s] 反向：等条件成立、固定做几遍、没用假时钟的数圈都不算", () => {
+  it("[I-261222-pt1s] 反向：按真实时间等、只让出几圈不看条件也不读文件、普通计数循环都不算", () => {
     expect(
-      run({
-        [STANDBY]:
-          "vi.useFakeTimers();\nwhile (!reached()) await lstat(runtime);\nfor (let round = 0; round < 3; round += 1) {}",
-        [PAGE]: "for (let attempt = 0; attempt < 50 && !ready; attempt++) {}",
-      }),
+      turnCountWaits(
+        [
+          "while (!reached() && realNow() < deadline) await vi.advanceTimersByTimeAsync(50);",
+          "for (let turn = 0; turn < 20; turn++) await new Promise((r) => setImmediate(r));",
+          "for (let tries = 0; tries < 50 && !ready; tries += 1) await delay(100);",
+          "for (let index = 0; index < rows.length; index += 1) await readFile(rows[index]);",
+        ].join("\n"),
+      ),
     ).toEqual([]);
   });
 

@@ -232,22 +232,22 @@ Anthropic 自己做长任务的经验：代理爱夸自己做得好，要另设�
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | main 上有存项目的表、每条线一台的电脑、开工单和验收清单，聊天里交代就能从零做一个。差：改现有的 GitHub 仓库在第 6 步，几件事同时做的合并在第 7 步，都没有 PR | 2027-01-05 |
-| 2 | 没做 | 开工单只问一次、小改不再出单已经做了（`project-acceptance.test.ts`）。差：聊天里照原型画的那张卡在第 5 步，放哪个 GitHub 仓库、要不要自动合在第 6、7 步，都没有 PR | 2027-01-05 |
+| 1 | 已做 | 从零做：`test/integration/project-github.test.ts`「新建私有仓库，检查跑完才验收，验收里自动带上“没有靠删测试变绿”，都过了自动合进主分支、打上版本标签、删掉自己的分支」；改现有的仓库：`test/integration/project-merge-rules.test.ts`「已有的仓库一开始不自动合；GitHub 不让合就把原话交给用户；仓库有合并队列就照它排」；几件事同时做：`test/integration/project-merging.test.ts`「反向：两个 PR 各自检查都过、合起来会坏的，拦在主分支外面，叫后一个修好再合；主分支每一次都是好的」 | |
+| 2 | 没做 | 开工单只问一次、小改不再出单、放哪个 GitHub 仓库、要不要自动合都做了（`test/integration/project-acceptance.test.ts`、`test/integration/project-merge-rules.test.ts`）。差：聊天里照原型画的那张卡，在第 5 步，没有 PR | 2027-01-05 |
 | 3 | 已做 | `packages/runtime-sandbox/test/project-computer.unit.test.ts`「项目电脑不能和浏览器、草稿、程序目录混用，也不能只放行几个网站、换掉出口的证书；没配置就直接拒绝」；`packages/runtime-sandbox/test/project-computer.unit.test.ts`「不同的人、项目、线各不相同，也不和平时的电脑重名」；`packages/runtime-sandbox/test/project-computer-host.unit.test.ts`「开着的那台用原来的出口位置和口令接着能问模型；没开过的线照实说没有；磁盘不够时说清是等磁盘」 | |
 | 4 | 已做 | `test/integration/project-pi-remote.test.ts`「派活：Pi 自己跑命令、写文件、答完，过程一步步报回来；同一条线接着上一次的会话」 | |
-| 5 | 没做 | 三种扩展真试过，结果是用官方 Pi 加 `gh`、不装扩展，写在前提 24。差：真的拿它开 PR、修检查、解冲突，在第 6、7 步，没有 PR | 2027-01-05 |
+| 5 | 已做 | 用官方 Pi 加 `gh`、不装扩展（前提 24）。开 PR、修检查：`test/integration/project-github.test.ts`「检查没过：把没过的几项打回去修，修好了才验收」；解冲突：`test/integration/project-merging.test.ts`「两件事改到同一处、两边都能留：自己解开，两边的要求一起重新验收，问起来说得出两边各要什么、怎么合的」 | |
 | 6 | 已做 | `test/integration/project-acceptance.test.ts`「先给用户看开工单，同意以后才开工；做完由另一个从头开始的代理验，全过了存成第 1 版」；`test/integration/project-acceptance.test.ts`「反向：故意留一个坏功能，做的人说做好了也验得出来，打回去改好、换一个代理重新验过才算」；`test/integration/project-acceptance.test.ts`「反向：同一条改了两次还没过，就停下说还差哪一条，不说做完，也不存成一版」；`test/integration/project-acceptance.test.ts`「反向：说“过了”却没有证据，不收；一直拿不出证据就算没验到，不存成一版」；`test/integration/project-acceptance.test.ts`「反向：验的人改了代码再说过了，这次的结果不算数」；`packages/persistence-sqlite/test/acceptance-checks.unit.test.ts`「[ADR-0366-D6][ADR-0369-D7] a piece of work only counts as done when someone else checked this version and showed evidence」 | |
 | 7 | 没做 | 服务器这边能打开跑着的程序了（[PR 1715](https://github.com/sixianli/himawari-agent/pull/1715)，`test/integration/project-program.test.ts`「反向：没登录、过期、拿别的项目的票、用过一次的票、普通聊天、验收的线、不认识的线，都打不开」）。差：App 里的“打开”按钮在第 5 步，没有 PR | 2027-01-05 |
-| 8 | 没做 | 第 4 到 7 步，本地写好了一部分，还没有 PR；前一步上线读回以后才开下一步 | 2027-01-05 |
-| 9 | 没做 | 第 4 到 7 步，本地写好了一部分，还没有 PR；前一步上线读回以后才开下一步 | 2027-01-05 |
-| 10 | 没做 | 第 4 到 7 步，本地写好了一部分，还没有 PR；前一步上线读回以后才开下一步 | 2027-01-05 |
-| 11 | 没做 | 第 4 到 7 步，本地写好了一部分，还没有 PR；前一步上线读回以后才开下一步 | 2027-01-05 |
-| 12 | 没做 | 第 4 到 7 步，本地写好了一部分，还没有 PR；前一步上线读回以后才开下一步 | 2027-01-05 |
-| 13 | 没做 | 模型的钥匙已经不进电脑（`production-project-model-relay.unit.test.ts`）。差：GitHub 的凭据也走出口替换，在第 6 步，没有 PR | 2027-01-05 |
+| 8 | 已做 | `packages/runtime-sandbox/test/github-egress.unit.test.ts`「真的 git 拉私有仓库、推自己的分支都行，电脑里一直没有凭据；反向：主分支推不动」；`packages/runtime-sandbox/test/github-gate.unit.test.ts`「反向：主分支、别人的分支、标签、藏在后面的第二个分支都推不了，看不懂的也不放」；`test/integration/project-github.test.ts`「新建私有仓库，检查跑完才验收，验收里自动带上“没有靠删测试变绿”，都过了自动合进主分支、打上版本标签、删掉自己的分支」 | |
+| 9 | 已做 | `test/integration/project-merging.test.ts`「反向：两个 PR 各自检查都过、合起来会坏的，拦在主分支外面，叫后一个修好再合；主分支每一次都是好的」；`test/integration/project-merging.test.ts`「反向：两边要的正好相反，停下来问用户，不自己挑；用户定了才接着合」；`test/integration/project-merge-rules.test.ts`「后一件要用前一件的：前一件验收过才开工、从它的分支起步，前一件没合它也不合；没开始的能去掉」；`test/integration/project-merge-rules.test.ts`「主分支自己坏了：单开一条线先修，别的等它；修好了接着合，不重复开」 | |
+| 10 | 没做 | `test/integration/project-github.test.ts`「检查没过：把没过的几项打回去修，修好了才验收」；`test/integration/project-github.test.ts`「反向：同一项检查改了两次还没过就停下，说清卡在哪，不验收、不存成新的一版」；`test/integration/project-github.test.ts`「GitHub 没给检查分到机器（免费额度用完）：不当成代码错，在项目电脑上跑同样的检查，验收多一条，照实告诉用户」；`test/integration/project-github.test.ts`「反向：靠删测试变绿的，检查虽然绿了，验收不过、不算做完」。差：iPhone 和 Mac App 用 GitHub 的苹果机器编译、截图带回来，代码里没找到，由写完整项目的线程做 | 2027-01-05 |
+| 11 | 没做 | 自动合的开关、先问哪几种都做了：`test/integration/project-merge-rules.test.ts`「开着自动合也先问：改了检查配置的、合了会对外发布的；用户说合并才合」；`test/integration/project-merge-rules.test.ts`「已有的仓库一开始不自动合；GitHub 不让合就把原话交给用户；仓库有合并队列就照它排」。差：App 里的开关和合并按钮，在第 5 步，没有 PR | 2027-01-05 |
+| 12 | 没做 | “做过的事”里一次合并一行做了：`apps/agent-service/test/action-entry-project-merge.unit.test.ts`「用户点了合并的写用户点了，开着自动合并的写自动合并，不互相冒充」。差：App 里的项目页，在第 5 步，没有 PR | 2027-01-05 |
+| 13 | 已做 | `packages/runtime-sandbox/test/github-egress.unit.test.ts`「真的 git 拉私有仓库、推自己的分支都行，电脑里一直没有凭据；反向：主分支推不动」；`packages/platform-node/test/github-app.unit.test.ts`「换到的凭据只管点名的那一个仓库和要的权限，快过期才重换」；模型的钥匙不进电脑：`apps/agent-service/test/production-project-model-relay.unit.test.ts`「Messages 接口：真钥匙只在往外发时换上，流里的用量记成一笔」 | |
 | 14 | 没做 | 开工单上填上限、加钱要再问（`project_manage` 的 `budget`）、到上限拦住并告诉主对话（`project-lines.test.ts`）都做了。差：到上限自动出“加钱还是停在这里”的卡片，在第 5 步，没有 PR | 2027-01-05 |
-| 15 | 没做 | 第 4 到 7 步，本地写好了一部分，还没有 PR；前一步上线读回以后才开下一步 | 2027-01-05 |
-| 16 | 没做 | 第 4 到 7 步，本地写好了一部分，还没有 PR；前一步上线读回以后才开下一步 | 2027-01-05 |
+| 15 | 没做 | 差：Himawari 页的“项目”一行，在第 5 步，没有 PR | 2027-01-05 |
+| 16 | 没做 | 不对陌生人公开已经做了：`test/integration/project-program.test.ts`「反向：没登录、过期、拿别的项目的票、用过一次的票、普通聊天、验收的线、不认识的线，都打不开」。差：App 里下载整个项目，在第 5 步，没有 PR | 2027-01-05 |
 
 <a id="delivery-order"></a>
 

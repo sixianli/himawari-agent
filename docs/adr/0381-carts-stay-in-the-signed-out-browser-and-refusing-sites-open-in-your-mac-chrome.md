@@ -91,11 +91,11 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 本地写好了，等共用浏览器第 2 步 [PR 1624](https://github.com/sixianli/himawari-agent/pull/1624) 合入后推，排在 12-24 早上 | 2027-01-05 |
-| 2 | 没做 | 本地写好了，等共用浏览器第 2 步 [PR 1624](https://github.com/sixianli/himawari-agent/pull/1624) 合入后推，排在 12-24 早上 | 2027-01-05 |
-| 3 | 没做 | 本地写好了，等共用浏览器第 2 步 [PR 1624](https://github.com/sixianli/himawari-agent/pull/1624) 合入后推，排在 12-24 早上 | 2027-01-05 |
-| 4 | 没做 | 本地写好了，等共用浏览器第 2 步 [PR 1624](https://github.com/sixianli/himawari-agent/pull/1624) 合入后推，排在 12-24 早上 | 2027-01-05 |
-| 5 | 没做 | 本地写好了，等共用浏览器第 2 步 [PR 1624](https://github.com/sixianli/himawari-agent/pull/1624) 合入后推，排在 12-24 早上 | 2027-01-05 |
+| 1 | 没做 | 本地写好了，排在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) 后面推 | 2027-01-05 |
+| 2 | 没做 | 本地写好了，排在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) 后面推 | 2027-01-05 |
+| 3 | 没做 | 本地写好了，排在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) 后面推 | 2027-01-05 |
+| 4 | 没做 | 本地写好了，排在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) 后面推 | 2027-01-05 |
+| 5 | 没做 | 本地写好了，排在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) 后面推 | 2027-01-05 |
 | 6 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |
 | 7 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |
 | 8 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |

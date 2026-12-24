@@ -111,8 +111,8 @@ implementation: in_progress
 | 6 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheAboutPageListsWhatChangedEachDayInPlainWords」 | |
 | 7 | 已做 | `apps/agent-service/test/developer-server-screens.unit.test.ts`「names the suites that went backwards, the questions newly wrong and how each wrong one fails」；`packages/gateway-contracts/test/developer-screens.contract.test.ts`「accepts every kind of block the screens are drawn from」 | |
 | 8 | 没做 | 没做：服务器只有只读的 `developer.screen.read`，6 个管控动作一个都没有。协调者在问 Andy 还要不要做 | 2027-01-05 |
-| 9 | 已做 | `apps/agent-service/test/developer-screens-gate.unit.test.ts`「builds every page the contract names」；`apps/agent-service/test/developer-server-screens.unit.test.ts`「counts real use per feature and lists exactly the runs behind each count」 | |
-| 10 | 已做 | `packages/persistence-sqlite/test/developer-metrics.unit.test.ts`「reads this owner's runs, calls, spend, releases, reports and processes for the window」；`apps/agent-service/test/production-developer-control.unit.test.ts`「plots every chat run and splits its wait into preparing, calling tools and the model」 | |
+| 9 | 已做 | “主动”“接应用办事”“后台的活”三页各数真实用量，由 [ADR 0386](0386-the-developer-pages-answer-one-decision-each.md) 重排：`apps/agent-service/test/developer-pages.unit.test.ts`「数的是看了几件、开口几次和原因：同一轮里的几件算一次，撤回说明也算」；`apps/agent-service/test/developer-pages.unit.test.ts`「只把当面问过的算成问过你，按规则放行的和没问的分开写；记忆改动不算办事」 | |
+| 10 | 已做 | `apps/agent-service/test/production-developer-control.unit.test.ts`「plots every chat run that answered, marks the deploys and leaves out inbox runs」；`apps/agent-service/test/developer-pages.unit.test.ts`「问模型之前就等了很久的一轮，写排队和准备，不说成都在准备」 | |
 | 11 | 已做 | `apps/agent-service/test/developer-cost-screens.unit.test.ts`「shows where one missed call first differs from the call before it and marks the changed characters」；`apps/agent-service/test/cache-misses.unit.test.ts`「the five rows add up to all missed input tokens, chat and compaction together」 | |
 
 <a id="options"></a>

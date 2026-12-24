@@ -8,7 +8,7 @@ amends: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871c
 date: "2026-10-30"
 covers: "apps/agent-service/test/production-http-composition.unit.test.ts"
 verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
-implementation: in_progress
+implementation: implemented
 ---
 
 # ADR 0122：主人的每一项账户设置都存在服务器上，带版本号，旧设备不能覆盖新值
@@ -81,7 +81,7 @@ Andy 在 2026-10-30 09:49（日本时间）的选择卡上选了方案 A。当�
 | --- | --- | --- | --- |
 | 1 | 已做 | `test/integration/production-owner-preferences-control.test.ts`「returns on the phone every setting saved on the computer」；`test/integration/production-owner-preferences-control.test.ts`「[I-16] refuses a save from a device that has not seen the newer settings」 | |
 | 2 | 已做 | `test/integration/production-owner-preferences-control.test.ts`「[I-16] refuses a save from a device that has not seen the newer settings」；`clients/apple/Tests/HimawariManageTests/PersonalStoreTests.swift`「testRenamingKeepsEveryOtherSettingAndSendsTheRevisionItRead」 | |
-| 3 | 没做 | 差：网页删掉以后，App 里没有补上，clients/apple/Sources/HimawariManage/Settings/PersonalStore.swift 只在打开设置页时读一次。[PR 1525](https://github.com/sixianli/himawari-agent/pull/1525) 已写好，被合并队列移出，还没合 | 2027-01-05 |
+| 3 | 已做 | `clients/apple/Tests/HimawariManageTests/PersonalStoreTests.swift`「testReadingAgainShowsWhatAnotherDeviceSavedAndTheNextSaveKeepsIt」；`clients/apple/Tests/HimawariManageTests/PersonalStoreTests.swift`「testOnlyComingBackFromTheBackgroundReadsAgain」；`test/integration/ios-e2e-backend.test.ts`「a name changed on another device is what the phone reads next」 | |
 | 4 | 已做 | `apps/agent-service/test/production-http-composition.unit.test.ts`「[I-16] keeps every owner setting when the model configuration changes」 | |
 
 <a id="amendments"></a>

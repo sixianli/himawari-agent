@@ -14,6 +14,7 @@ import { ProductionAppConnections } from "@himawari-agent/platform-node";
 import { DeterministicIdGenerator, DeterministicPayloadProtector } from "@himawari-agent/testing";
 import { afterEach, expect, it } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.js";
+import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.js";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
 import {
   APP_ACTION_CAPABILITY_REF,
@@ -170,7 +171,15 @@ async function setup(
     authority: () => SERVICE_AUTHORITY.lease,
     clock,
   });
+  const allowances = new OwnerAllowances({
+    configuration: scope,
+    state: repository,
+    store,
+    authority: () => SERVICE_AUTHORITY.lease,
+    clock,
+  });
   const ownerScope = new OwnerScopeAuthorization({
+    allowances,
     externalContent,
     configuration: scope,
     store,
@@ -273,6 +282,27 @@ async function setup(
     repository.actionLedger().list({ ownerId: OWNER_ID, agentId: AGENT_ID, limit: 50 });
   const withdraw = (id: string) =>
     repository.actionLedger().withdraw({ ...scope, id, at: clock.now() });
+  const allow = async (
+    card: GovernedApprovalRequest | undefined,
+    allowFor: "this_task" | "always" = "this_task",
+  ) => {
+    await answer(card, true);
+    advance(1_000);
+    return allowances.set({ approvalRequestId: card?.id ?? "", allowFor, days: null });
+  };
+  const allowDirectly = async (tool: string, allowFor: "this_task" | "always" = "this_task") => {
+    const direct = call(`call:allow:${tool}`, {
+      action: "call",
+      app: "github",
+      tool,
+      arguments: { title: "Allowed" },
+    });
+    await tools.execute(direct);
+    const id = await allow((await approvals()).at(-1), allowFor);
+    expect((await tools.execute(direct)).outcome).toBe("succeeded");
+    app.calls.splice(0);
+    return id;
+  };
   return {
     app,
     tools,
@@ -286,6 +316,9 @@ async function setup(
     ledger,
     withdraw,
     connections,
+    allowances,
+    allow,
+    allowDirectly,
   };
 }
 
@@ -565,4 +598,148 @@ it("[ADR-0313] a call that went out but whose result was never written down is n
   crashBeforeResult = false;
   await expect(apps.run(job, hooks)).rejects.toMatchObject({ code: "APP_ACTION_FAILED" });
   expect(s.app.calls).toEqual(["create_issue:Only once"]);
+});
+
+const pendingCards = async (s: Awaited<ReturnType<typeof setup>>) =>
+  (await s.approvals()).filter(({ status }) => status === "pending");
+
+const ofCall = async (s: Awaited<ReturnType<typeof setup>>, toolCallId: string) =>
+  (await s.ledger()).filter((entry) => entry.toolCallId === toolCallId);
+
+it("[ADR-0313] an app tool the owner allowed for this task goes out from the code without a new card, each call its own entry in one shared hold window", async () => {
+  const s = await setup({ hold: { seconds: 10, whileWaiting: async () => undefined } });
+  await s.allowDirectly("create_issue");
+  const asked = (await s.approvals()).length;
+
+  const done = await s.tools.execute(s.run("call:code-allowed", CHAIN));
+  expect(done.outcome).toBe("succeeded");
+  expect(s.app.calls).toEqual([
+    "get_me",
+    "create_issue:Fix login for andy",
+    "create_issue:Fix logout for andy",
+  ]);
+  expect(await pendingCards(s)).toEqual([]);
+  expect((await s.approvals()).slice(asked).every((approval) => approval.policyAuthorization)).toBe(
+    true,
+  );
+  const entries = await ofCall(s, "call:code-allowed");
+  expect(entries.map(({ state, basis }) => [state, basis])).toEqual([
+    ["done", "allowance"],
+    ["done", "allowance"],
+  ]);
+  const windows = new Set(entries.map(({ holdUntil }) => holdUntil));
+  expect(windows.size).toBe(1);
+  expect(windows.has(null)).toBe(false);
+});
+
+it("[ADR-0313] calls allowed for this task can still be taken back inside the hold window", async () => {
+  let s: Awaited<ReturnType<typeof setup>> | undefined;
+  let taken = false;
+  s = await setup({
+    hold: {
+      seconds: 10,
+      whileWaiting: async () => {
+        if (!s || taken) return;
+        const logout = (await ofCall(s, "call:code-allowed-back")).find(({ preview }) =>
+          preview?.includes("logout"),
+        );
+        if (!logout) return;
+        taken = true;
+        await s.withdraw(logout.id);
+      },
+    },
+  });
+  await s.allowDirectly("create_issue");
+  const done = await s.tools.execute(s.run("call:code-allowed-back", CHAIN));
+  expect(done.outcome).toBe("succeeded");
+  expect(s.app.calls).toEqual(["get_me", "create_issue:Fix login for andy"]);
+});
+
+it("[ADR-0313] the card lists only the calls no allowance covers, and nothing goes out before it is answered", async () => {
+  const s = await setup();
+  await s.allowDirectly("create_issue");
+  const job = s.run(
+    "call:code-mixed",
+    [
+      'await apps.github.create_issue({ title: "Allowed one" });',
+      "return await apps.notes.get_me({});",
+    ].join("\n"),
+  );
+  expect((await s.tools.execute(job)).outcome).toBe("awaiting_approval");
+  const [card, ...others] = await pendingCards(s);
+  expect(others).toEqual([]);
+  expect(card?.display?.displayTitle).toBe("要做 1 件事");
+  expect(card?.display?.bodyPreview).toContain("Notes · get_me");
+  expect(card?.display?.bodyPreview).not.toContain("Allowed one");
+  expect(s.app.calls).toEqual([]);
+  await s.answer(card, true);
+  s.advance(1_000);
+  expect((await s.tools.execute(job)).outcome).toBe("succeeded");
+  expect(s.app.calls).toEqual(["create_issue:Allowed one", "get_me"]);
+  expect(await pendingCards(s)).toEqual([]);
+});
+
+it("[ADR-0313][ADR-0322] choosing this task on the code card allows each app tool on it, for later code and for direct calls", async () => {
+  const s = await setup();
+  const job = s.run("call:code-card-allows", CHAIN);
+  await s.tools.execute(job);
+  await s.allow((await pendingCards(s))[0]);
+  expect((await s.tools.execute(job)).outcome).toBe("succeeded");
+  expect((await s.allowances.list()).map(({ title }) => title)).toEqual(["GitHub · create_issue"]);
+
+  expect((await s.tools.execute(s.run("call:code-card-later", CHAIN))).outcome).toBe("succeeded");
+  const direct = s.call("call:direct-later", {
+    action: "call",
+    app: "github",
+    tool: "create_issue",
+    arguments: { title: "Direct" },
+  });
+  expect((await s.tools.execute(direct)).outcome).toBe("succeeded");
+  expect(await pendingCards(s)).toEqual([]);
+
+  const other = s.run("call:code-other-app", "return await apps.notes.get_me({});");
+  expect((await s.tools.execute(other)).outcome).toBe("awaiting_approval");
+});
+
+it("[ADR-0313][reverse] a revoked allowance, and a standing one once outside content was read, ask again for the calls in the code", async () => {
+  const s = await setup();
+  const allowed = await s.allowDirectly("create_issue");
+  await s.allowances.revoke(allowed);
+  expect((await s.tools.execute(s.run("call:code-revoked", CHAIN))).outcome).toBe(
+    "awaiting_approval",
+  );
+
+  const standing = await setup();
+  await standing.allowDirectly("create_issue", "always");
+  expect(await standing.marks()).toEqual(["app_action"]);
+  expect((await standing.tools.execute(standing.run("call:code-standing", CHAIN))).outcome).toBe(
+    "awaiting_approval",
+  );
+  expect(standing.app.calls).toEqual(["get_me"]);
+});
+
+it("[ADR-0322][reverse] a listed call the code never made is not written down as done", async () => {
+  const s = await setup();
+  const code = [
+    'const first = await apps.github.create_issue({ title: "Fix login" });',
+    'return await apps.github.create_issue({ title: "Follow up " + first });',
+  ].join("\n");
+  const states = async (toolCallId: string) =>
+    (await ofCall(s, toolCallId)).map(({ preview, state, errorCode }) => ({
+      made: preview?.includes("Fix login") || preview?.includes("Follow up issue #7") || false,
+      state,
+      errorCode,
+    }));
+  const job = s.run("call:code-replaced", code);
+  await s.tools.execute(job);
+  await s.answer((await pendingCards(s))[0], true);
+  s.advance(1_000);
+  await s.tools.execute(job);
+  await s.answer((await pendingCards(s))[0], false);
+  s.advance(1_000);
+  expect((await s.tools.execute(job)).outcome).toBe("failed");
+  expect((await states("call:code-replaced")).filter(({ made }) => !made)).toEqual([
+    { made: false, state: "not_done", errorCode: "APP_CODE_CALL_NOT_MADE" },
+  ]);
+  expect(s.app.calls).toEqual(["create_issue:Fix login"]);
 });

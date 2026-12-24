@@ -2,6 +2,7 @@ import type { AgentId, OwnerId, RunId, SessionId, ThreadId, TurnId } from "@hima
 import type { CorrelationId, DataClassification, JsonObject, PayloadRef } from "./common.js";
 import type { ProductContextBlockKind } from "./context-projection.js";
 import type { MemoryDates } from "./memory-dates.js";
+import type { ModelRefusalReason } from "./model-availability.js";
 import type { RunExecutionLeaseClaim } from "./run-dispatch.js";
 import type { ToolResultOutcome } from "./run-observations.js";
 
@@ -160,7 +161,8 @@ export interface RuntimeRequest {
   readonly continuationRef?: PayloadRef;
   readonly executionDeadlineAt?: string;
   readonly stepLimitMs?: number;
-  readonly historyFallback?: "thread_messages";
+  readonly historyFallback?: "previous_round";
+  readonly modelCallsBefore?: number;
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
   readonly runId: RunId;
@@ -185,6 +187,14 @@ export interface RuntimeWorkerResultReference {
 export type RuntimeSuccessfulOutput =
   | { readonly kind: "assistant-answer"; readonly contentRef: PayloadRef }
   | { readonly kind: "no-answer" };
+
+export interface RuntimeModelRefusal {
+  readonly provider: string;
+  readonly reason: ModelRefusalReason;
+  readonly httpStatus: number;
+  readonly detail: string;
+  readonly defaultAlsoRefused?: true;
+}
 
 export type RuntimeEvent =
   | {
@@ -214,6 +224,19 @@ export type RuntimeEvent =
       readonly modelRef?: string;
       readonly thinkingLevel?: string;
       readonly runId: RunId;
+      readonly occurredAt: string;
+    }
+  | {
+      readonly type: "runtime.model_substituted";
+      readonly runId: RunId;
+      readonly chosenModelRef: string;
+      readonly chosenModelName: string;
+      readonly modelRef: string;
+      readonly modelName: string;
+      readonly provider: string;
+      readonly reason: ModelRefusalReason;
+      readonly httpStatus: number;
+      readonly thinkingLevel: string;
       readonly occurredAt: string;
     }
   | {
@@ -248,6 +271,11 @@ export type RuntimeEvent =
       readonly status?: number;
       readonly occurredAt: string;
     }
+  | ({
+      readonly type: "runtime.history_recovered";
+      readonly runId: RunId;
+      readonly occurredAt: string;
+    } & RuntimeHistoryRecovery)
   | {
       readonly type: "runtime.compaction_proposed";
       readonly runId: RunId;
@@ -288,7 +316,9 @@ export type RuntimeEvent =
       readonly type: "runtime.failed";
       readonly runId: RunId;
       readonly errorCode: string;
+      readonly refusal?: RuntimeModelRefusal;
       readonly causeCode?: string;
+      readonly modelCalls?: number;
       readonly occurredAt: string;
     };
 
@@ -373,6 +403,13 @@ export interface RuntimeProjectionCompaction {
   readonly tokensBefore: number;
 }
 
+export interface RuntimeHistoryRecovery {
+  readonly reason: "unreadable" | "refused";
+  readonly causeCode: string | null;
+  readonly roundsBack: number;
+  readonly continuedFrom: "earlier_round" | "thread_messages";
+}
+
 export interface RuntimeProjectionContext {
   readonly nativeHistory?: import("./runtime-history.js").RuntimeHistoryState;
   readonly coveredRunIds?: readonly RunId[];
@@ -424,6 +461,7 @@ export interface RuntimeProjection extends RuntimeProjectionContext {
   readonly answerLocaleRef?: string;
   readonly contentClassification?: DataClassification;
   readonly ownerAttachments?: number;
+  readonly historyRecovery?: RuntimeHistoryRecovery;
 }
 
 export interface RuntimeProjectionPort {
@@ -583,6 +621,7 @@ export interface RuntimeSteerNote {
 export interface RuntimeStepEnd {
   take(): Promise<readonly RuntimeSteerNote[]>;
   answering(now: boolean): void;
+  tidying(abandon: (() => void) | null): void;
   close(): void;
 }
 
@@ -593,6 +632,7 @@ export interface RuntimeWebHistory {
 
 export interface RuntimeToolPort {
   followStepEnds?(runId: RunId): RuntimeStepEnd;
+  carriedNotes?(runId: RunId): Promise<readonly RuntimeSteerNote[]>;
   subscribeSteer?(runId: RunId, listener: (note: RuntimeSteerNote) => boolean): () => void;
   subscribeBackground?(
     runId: RunId,

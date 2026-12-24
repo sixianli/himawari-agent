@@ -120,16 +120,16 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 上网电脑用的机器（ADR 0366 第 1 步）和看得见每个请求的出口（第 6 条）已经在 main 上。差：让不做项目的活也能用它，在第 3 步，还没有 PR | 2027-01-05 |
-| 2 | 没做 | 不做项目的活也能临时开一台，在第 3 步，还没有 PR | 2027-01-05 |
-| 3 | 没做 | 打开网址、往公开网页填字之前的检查已做（见第 7 条）。差：送进上网电脑的每一句先检查，在第 3 步，还没有 PR | 2027-01-05 |
-| 4 | 没做 | 在第 3 步，还没有 PR | 2027-01-05 |
-| 5 | 没做 | 在第 3 步，还没有 PR | 2027-01-05 |
-| 6 | 没做 | 提交类的请求先判断、会留下东西的拦下、没答上来也拦已经做了（`packages/runtime-sandbox/test/reviewed-egress.unit.test.ts`「查看和下载直接过，不去问；提交类的先问，问到的是解开后的网址和内容」、`packages/runtime-sandbox/test/reviewed-egress.unit.test.ts`「会留下东西的拦下，网站一个字也收不到，并告诉里面的程序交回主对话」、`test/integration/egress-review.test.ts`「lets nothing out when no judge is configured」）。差：拦下以后由主对话出卡问你，在第 3 步，还没有 PR | 2027-01-05 |
+| 1 | 没做 | 上网电脑用的机器（ADR 0366 第 1 步）和看得见每个请求的出口（第 6 条）已经在 main 上。差：让不做项目的活也能用它，在第 3 步，[PR 1750](https://github.com/sixianli/himawari-agent/pull/1750) | 2027-01-05 |
+| 2 | 没做 | 不做项目的活也能临时开一台，在第 3 步，[PR 1750](https://github.com/sixianli/himawari-agent/pull/1750) | 2027-01-05 |
+| 3 | 没做 | 打开网址、往公开网页填字之前的检查已做（见第 7 条）。差：送进上网电脑的每一句先检查，在第 3 步，[PR 1750](https://github.com/sixianli/himawari-agent/pull/1750) | 2027-01-05 |
+| 4 | 没做 | 在第 3 步，[PR 1750](https://github.com/sixianli/himawari-agent/pull/1750) | 2027-01-05 |
+| 5 | 没做 | 在第 3 步，[PR 1750](https://github.com/sixianli/himawari-agent/pull/1750) | 2027-01-05 |
+| 6 | 没做 | 提交类的请求先判断、会留下东西的拦下、没答上来也拦已经做了（`packages/runtime-sandbox/test/reviewed-egress.unit.test.ts`「查看和下载直接过，不去问；提交类的先问，问到的是解开后的网址和内容」、`packages/runtime-sandbox/test/reviewed-egress.unit.test.ts`「会留下东西的拦下，网站一个字也收不到，并告诉里面的程序交回主对话」、`test/integration/egress-review.test.ts`「lets nothing out when no judge is configured」）。差：拦下以后由主对话出卡问你，在第 3 步，[PR 1750](https://github.com/sixianli/himawari-agent/pull/1750) | 2027-01-05 |
 | 7 | 已做 | `test/integration/outbound-content.test.ts`「opens an address the owner gave or a page showed without judging it, but not a longer one built from it」；`test/integration/outbound-content.test.ts`「hands an address carrying something private back to the model, sends nothing and leaves the owner alone」；`test/integration/outbound-content.test.ts`「asks the owner when the model says the same address is really needed, and sends it only after a yes」；`test/integration/outbound-content.test.ts`「treats a judge that does not answer as a reason not to send」；`test/integration/outbound-content.test.ts`「never sends a password or key, however often the model insists, and never asks the owner to allow it」；`test/integration/outbound-content.test.ts`「checks what is typed or pressed into a page, and one yes is enough for that step」 | |
-| 8 | 没做 | 在第 3 步，还没有 PR | 2027-01-05 |
-| 9 | 没做 | 还没有 PR | 2027-01-05 |
-| 10 | 没做 | 在第 3 步，还没有 PR | 2027-01-05 |
+| 8 | 没做 | 在第 3 步，[PR 1750](https://github.com/sixianli/himawari-agent/pull/1750) | 2027-01-05 |
+| 9 | 没做 | 在第 4 步，[PR 1750](https://github.com/sixianli/himawari-agent/pull/1750) | 2027-01-05 |
+| 10 | 没做 | 在第 3 步，[PR 1750](https://github.com/sixianli/himawari-agent/pull/1750) | 2027-01-05 |
 
 <a id="cost"></a>
 

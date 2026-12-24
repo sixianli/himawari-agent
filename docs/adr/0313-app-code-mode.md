@@ -5,7 +5,7 @@ decision_status: accepted
 supersedes: ""
 superseded_by: ""
 date: "2026-11-27"
-implementation: in_progress
+implementation: implemented
 covers: "apps/agent-service/src/production-app-tools.ts, apps/agent-service/src/app-code-runner.ts, apps/agent-service/src/production-runtime-tools.ts, apps/agent-service/src/owner-scope-authorization.ts, packages/prompt-catalog/src/apps.ts"
 verified_at: "df9b61fae"
 ---
@@ -102,7 +102,7 @@ verified_at: "df9b61fae"
 | 5 | 已做 | `test/integration/app-code-mode.test.ts`「[CODE-2][reverse] a no on the card sends none of the listed calls and does not repeat the reads already done」 | |
 | 6 | 已做 | `test/integration/app-code-mode.test.ts`「[CODE-3][reverse] code that calls with different arguments on replay is stopped, and a call to an app that asks never goes out without a yes」 | |
 | 7 | 已做 | `test/integration/app-code-mode.test.ts`「[CODE-1][ADR-0322] runs model-written code in the computer with no network, first runs it as a rehearsal, asks once on one card that lists every call, and after the yes runs each listed call once」；`test/integration/app-code-mode.test.ts`「[ADR-0322] a call whose arguments only become known after an earlier listed call does not ride on the card: it stops and asks on its own card」 | |
-| 8 | 没做 | 直接调用已照授权放行。差：代码里的调用先出一张批量卡，这张卡不认已有授权，所以已经“这次任务都允许”的同一个动作还会再问一次（2026-12-22 用测试复现）。[PR 1525](https://github.com/sixianli/himawari-agent/pull/1525) 已写好，被合并队列移出，还没合 | 2027-01-05 |
+| 8 | 已做 | `test/integration/app-code-mode.test.ts`「[ADR-0313] an app tool the owner allowed for this task goes out from the code without a new card, each call its own entry in one shared hold window」；`test/integration/app-code-mode.test.ts`「[ADR-0313] the card lists only the calls no allowance covers, and nothing goes out before it is answered」；`test/integration/app-code-mode.test.ts`「[ADR-0313][reverse] a revoked allowance, and a standing one once outside content was read, ask again for the calls in the code」 | |
 | 9 | 已做 | `test/integration/app-code-mode.test.ts`「[CODE-2][reverse] a no on the card sends none of the listed calls and does not repeat the reads already done」 | |
 | 10 | 已做 | `test/integration/app-code-mode.test.ts`「[ADR-0313] code that runs past the tool call's own deadline ends as a timeout, with no time limit of its own」 | |
 | 11 | 已做 | `test/integration/app-code-mode.test.ts`「[ADR-0313] a call that went out but whose result was never written down is not sent again on replay」 | |

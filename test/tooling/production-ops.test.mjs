@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import {
   chmodSync,
   cpSync,
@@ -9,6 +9,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -22,7 +23,11 @@ import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { validateLiveRequest } from "../../packages/runtime-sandbox/computer-image/himawari-browser.mjs";
-import { liveRequest } from "../../packages/runtime-sandbox/src/user-computer/manager.ts";
+import {
+  execRequest,
+  liveRequest,
+} from "../../packages/runtime-sandbox/src/user-computer/manager.ts";
+import { browserAt, ITS_PICTURE } from "../../scripts/operations/browser-walk/browser-at.mjs";
 
 const operations = path.resolve(import.meta.dirname, "../../scripts/operations");
 const script = path.join(operations, "production-ops.sh");
@@ -403,7 +408,9 @@ const db = new DatabaseSync(process.argv[1]);
 db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
 db.exec("CREATE TABLE owner_preferences (model_ref TEXT, thinking_level TEXT, updated_at TEXT)");
 db.exec("CREATE TABLE model_invocation_identities (model_ref TEXT, data_classification TEXT, source TEXT, status TEXT, reserved_at TEXT)");
+db.exec("CREATE TABLE model_unavailability (model_ref TEXT, provider TEXT, reason TEXT, http_status INTEGER, detail TEXT, found_at TEXT, checked_at TEXT)");
 db.prepare("INSERT INTO owner_preferences VALUES (?, ?, ?)").run("kimi-chat", "medium", new Date().toISOString());
+db.prepare("INSERT INTO model_unavailability VALUES (?, ?, ?, ?, ?, ?, ?)").run("magpie:opencode-go/glm-5", "opencode-go", "refused", 403, "subscription ended, see https://provider.example/workspace-should-not-print", "2026-12-21T00:00:00.000Z", "2026-12-21T01:00:00.000Z");
 db.prepare("INSERT INTO model_invocation_identities VALUES (?, ?, ?, ?, ?)").run("kimi-chat", "private", "agent-stream", "settled", new Date().toISOString());`,
         database,
       ],
@@ -438,6 +445,10 @@ db.prepare("INSERT INTO model_invocation_identities VALUES (?, ?, ?, ?, ?)").run
     });
     expect(child.status).toBe(0);
     expect(child.stdout).toContain('OPS_OWNER_MODEL [{"model_ref":"kimi-chat"');
+    expect(child.stdout).toContain(
+      'OPS_MODEL_UNAVAILABLE [{"model_ref":"magpie:opencode-go/glm-5","provider":"opencode-go","reason":"refused","http_status":403,"found_at":"2026-12-21T00:00:00.000Z","checked_at":"2026-12-21T01:00:00.000Z"}]',
+    );
+    expect(child.stdout).not.toContain("workspace-should-not-print");
     expect(child.stdout).toContain('"model_ref":"kimi-chat","data_classification":"private"');
     expect(child.stdout).toContain(
       'OPS_MODEL_DESCRIPTORS [{"ref":"kimi-chat","role":"primary","provider":"magpie","model":"kimi"}]',
@@ -484,7 +495,7 @@ for (const [key, ref, size] of [["runtime:run:a:message:p1", "p1", 10], ["runtim
 }
 db.exec("INSERT INTO thread_messages VALUES ('thread:a'), ('thread:a')");
 db.prepare("INSERT INTO runs VALUES ('run:a', 'thread:a', 'completed', ?, ?)").run(times[0], times[3]);
-for (const [sequence, type, time] of [[1, "runtime.model_started", 0], [2, "runtime.model_output", 1], [3, "runtime.model_output", 1], [4, "runtime.tool_intent", 2]])
+for (const [sequence, type, time] of [[1, "runtime.model_started", 0], [2, "runtime.model_output", 1], [3, "runtime.model_output", 1], [4, "runtime.tool_intent", 2], [5, "runtime.history_recovered", 2]])
   db.prepare("INSERT INTO trace_events (run_id, sequence, event_type, payload_ref, occurred_at) VALUES ('run:a', ?, ?, 'payload:the owner asked about dinner', ?)").run(sequence, type, times[time]);
 db.prepare("INSERT INTO model_usage_observations VALUES ('run:a', 'inv:1', 'chat', 'agent-stream', 'magpie', 'deepseek', 143295, 812, 0, ?)").run(times[1]);
 db.prepare("INSERT INTO model_invocation_identities VALUES ('run:a', 1, 'deepseek-primary', 'lease-secret-should-not-print', ?, 'agent-stream', ?, ?)").run(times[0], times[0], times[1]);
@@ -519,7 +530,7 @@ db.prepare("INSERT INTO model_request_parts VALUES ('run:a', 'inv:1', ?)").run(J
     expect(child.stdout).not.toContain("OPS_TIMELINE_WINDOW");
     expect(child.stdout).toContain('"total_ms":4000');
     expect(child.stdout).toContain(
-      'OPS_TIMELINE_EVENTS [["runtime.model_started",1,0,0],["runtime.model_output",2,1500,1500],["runtime.tool_intent",1,2500,2500]]',
+      'OPS_TIMELINE_EVENTS [["runtime.model_started",1,0,0],["runtime.model_output",2,1500,1500],["runtime.tool_intent",1,2500,2500],["runtime.history_recovered",1,2500,2500]]',
     );
     expect(child.stdout).toContain(
       '"input_tokens":143295,"output_tokens":812,"cache_read_tokens":0,"occurred_at_ms":1500',
@@ -537,7 +548,7 @@ db.prepare("INSERT INTO model_request_parts VALUES ('run:a', 'inv:1', ?)").run(J
       'OPS_TIMELINE_PAYLOADS [{"purpose":"trace","kind":"message","n":2,"bytes":40,"max_bytes":30},{"purpose":"trace","kind":"tool_result","n":1,"bytes":5,"max_bytes":5}]',
     );
     expect(child.stdout).toContain(
-      'OPS_TIMELINE_THREAD [{"runs":1,"trace_events":4,"messages":2}]',
+      'OPS_TIMELINE_THREAD [{"runs":1,"trace_events":5,"messages":2}]',
     );
     expect(child.stdout).toContain(
       'OPS_TIMELINE_PROMPT_BUNDLES [{"generation":2,"origin":"model_changed","created_at_ms":0,"superseded_at_ms":null,"by_this_run":1,"system_sha":"aaaaaaaaaaaa","tools_sha":"bbbbbbbbbbbb","model_ref":"magpie:opencode-go/deepseek-v4.1-flash","thinking_level":"off","answer_locale":"zh-Hans","tool_count":2,"compacted":0,"catalog":"c5e15b6a70f1"},{"generation":1,"origin":"new_thread"',
@@ -545,7 +556,7 @@ db.prepare("INSERT INTO model_request_parts VALUES ('run:a', 'inv:1', ?)").run(J
     expect(child.stdout).toContain(
       'OPS_TIMELINE_PHASE {"id":"run:a","status":"completed","created_at":"' +
         at(0) +
-        '","query_ms":null,"formed_ms":null,"model_ms":0,"request_ms":null,"response_ms":null,"first_text_ms":4000,"answer_ms":null,"total_ms":4000,"tools":1,"tools_before_text":1,"calls_before_text":1,"first_call":[143295,0,812],"before_model":[["agent-stream",0,1500]]}',
+        '","query_ms":null,"formed_ms":null,"model_ms":0,"request_ms":null,"response_ms":null,"first_text_ms":4000,"answer_ms":null,"total_ms":4000,"tools":1,"tools_before_text":1,"calls_before_text":1,"conversation_recoveries":1,"first_call":[143295,0,812],"before_model":[["agent-stream",0,1500]]}',
     );
     expect(child.stdout).toContain(
       'OPS_CONTEXT_CALLS {"runs":1,"estimated_median":97600,"input_tokens_median":143295,"cache_read_median":0}',
@@ -587,13 +598,18 @@ db.exec("CREATE TABLE run_first_text_observations (run_id TEXT, first_text_at TE
 db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool TEXT, duration_ms INTEGER, occurred_at TEXT)");
 db.exec("CREATE TABLE model_usage_observations (run_id TEXT, purpose TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, output_tokens INTEGER, occurred_at TEXT)");
 db.exec("CREATE TABLE model_invocation_identities (run_id TEXT, source TEXT, started_at TEXT, settled_at TEXT)");
+db.exec("CREATE TABLE run_starts (run_id TEXT, waited_for_run_id TEXT, started_at TEXT)");
 db.prepare("INSERT INTO runs VALUES ('run:spoken', 't', 'completed', ?, ?)").run(rows.start, rows.end);
+db.prepare("INSERT INTO run_starts VALUES ('run:spoken', 'run:old-job', ?)").run(rows.began);
+db.prepare("INSERT INTO runs VALUES ('run:gave-up', 't', 'cancelled', ?, ?)").run(rows.start, rows.end);
+db.prepare("INSERT INTO run_starts VALUES ('run:gave-up', 'run:old-job', NULL)").run();
 rows.events.forEach(([type, time], index) => db.prepare("INSERT INTO trace_events VALUES ('run:spoken', ?, ?, ?)").run(index + 1, type, time));
 db.prepare("INSERT INTO run_first_text_observations VALUES ('run:spoken', ?)").run(rows.first);
 db.prepare("INSERT INTO tool_call_observations VALUES ('run:spoken', 'web_search', 1000, ?)").run(rows.tool);`,
         database,
         JSON.stringify({
           start: at(0),
+          began: at(0.75),
           end: at(20),
           first: at(4),
           tool: at(7),
@@ -624,6 +640,15 @@ db.prepare("INSERT INTO tool_call_observations VALUES ('run:spoken', 'web_search
       answer_ms: 11_000,
       tools: 1,
       tools_before_text: 0,
+      waited_ms: 750,
+      waited_for: "run:old-job",
+    });
+    const gaveUp = child.stdout
+      .split("\n")
+      .find((line) => line.startsWith('OPS_TIMELINE_PHASE {"id":"run:gave-up"'));
+    expect(JSON.parse(gaveUp.slice("OPS_TIMELINE_PHASE ".length))).toMatchObject({
+      waited_ms: 20_000,
+      waited_for: "run:old-job",
     });
   });
 
@@ -1979,9 +2004,9 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
 const [file, reports, scrolls] = [process.argv[1], JSON.parse(process.argv[2]), JSON.parse(process.argv[3])];
 const db = new DatabaseSync(file);
 db.exec("CREATE TABLE app_reports (owner_id TEXT, entry_id TEXT, kind TEXT, occurred_at TEXT, duration_ms INTEGER, platform TEXT, app_build TEXT, call_stack TEXT)");
-db.exec("CREATE TABLE app_scroll_hitches (owner_id TEXT, source TEXT, screen TEXT, period_end TEXT, scroll_ms INTEGER, hitch_ms INTEGER, hitch_ratio_ms_per_s REAL, platform TEXT, app_build TEXT)");
+db.exec("CREATE TABLE app_scroll_hitches (owner_id TEXT, source TEXT, screen TEXT, period_start TEXT, period_end TEXT, scroll_ms INTEGER, hitch_ms INTEGER, hitch_ratio_ms_per_s REAL, platform TEXT, app_build TEXT)");
 for (const row of reports) db.prepare("INSERT INTO app_reports VALUES ('owner:a', 'dinner', ?, ?, ?, 'ios', ?, ?)").run(...row);
-for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'app', 'chat', ?, ?, ?, ?, 'ios', ?)").run(...row);`,
+for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'app', 'chat', ?, ?, ?, ?, ?, 'ios', ?)").run(row[0], ...row);`,
         database,
         JSON.stringify([
           ["hang", ago(3), 600, "510", null],
@@ -2014,6 +2039,21 @@ for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('o
     expect(child.stdout).toMatch(
       /OPS_APP_SCROLL \{"platform":"ios","build":"510","source":"app","screen":"chat","n":2,"scroll_ms":10000,"hitch_ms":130,"ratio_p50":25,"ratio_max":25,/u,
     );
+    const worst = child.stdout
+      .split("\n")
+      .filter((line) => line.startsWith("OPS_APP_SCROLL_WORST "));
+    expect(worst.map((line) => JSON.parse(line.slice("OPS_APP_SCROLL_WORST ".length)))).toEqual([
+      {
+        build: "510",
+        screen: "chat",
+        start: expect.stringMatching(/Z$/u),
+        end: expect.stringMatching(/Z$/u),
+        scroll_ms: 4000,
+        hitch_ms: 100,
+        ratio: 25,
+      },
+      expect.objectContaining({ build: "510", scroll_ms: 6000, hitch_ms: 30, ratio: 5 }),
+    ]);
     expect(child.stdout).toMatch(
       /OPS_APP_STUCK \{"at":"[^"]+","kind":"hang","build":"510","ms":2400,"frames":\["BubbleLayout\.place\(_:\)","SwiftUI","main"\]\}/u,
     );
@@ -2325,6 +2365,52 @@ for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('o
     expect(existsSync(history)).toBe(false);
   });
 
+  it("says when the service lost authority and why Runs were cut short, without message text", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE runs (id TEXT, status TEXT)");
+db.exec("CREATE TABLE run_coordination_checkpoints (run_id TEXT, diagnostic_code TEXT, updated_at TEXT)");
+const run = db.prepare("INSERT INTO runs VALUES (?, ?)");
+const checkpoint = db.prepare("INSERT INTO run_coordination_checkpoints VALUES (?, ?, ?)");
+run.run("run:a", "failed");
+run.run("run:b", "failed");
+run.run("run:c", "completed");
+checkpoint.run("run:a", "EXECUTION_LEASE_RENEWAL_FAILED", "2026-12-07T00:36:00.000Z");
+checkpoint.run("run:b", "EXECUTION_LEASE_RENEWAL_FAILED", "2026-12-09T00:36:00.000Z");
+checkpoint.run("run:c", null, "2026-12-10T00:36:00.000Z");`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const journal = path.join(directory, "journal");
+    writeFileSync(
+      journal,
+      `#!/bin/bash\necho '{"timestamp":"2026-12-07T00:36:10.000Z","component":"agent-service","event":"authority.lost","code":"PRODUCTION_AUTHORITY_LOST","msSinceLastRenewal":32100,"leaseDurationMs":30000}'\necho 'should-not-print'\n`,
+    );
+    chmodSync(journal, 0o755);
+    const { child } = run("diagnose", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+      HIMAWARI_OPS_JOURNALCTL: journal,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      'OPS_AUTHORITY_LOST since="30 days ago" 2026-12-07T00:36:10.000Z|32100;',
+    );
+    expect(child.stdout).toContain(
+      'OPS_RUNS_CUT_SHORT [{"code":"EXECUTION_LEASE_RENEWAL_FAILED","status":"failed","n":2,"first":"2026-12-07T00:36:00.000Z","last":"2026-12-09T00:36:00.000Z"}]',
+    );
+    expect(child.stdout).not.toContain("should-not-print");
+  });
+
   it("counts day summaries, how far each thread is behind, summary failures by day and code and background memory failures by day, work and code, without message text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
@@ -2613,7 +2699,13 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     }
   });
 
-  it.each(["computers-probe", "project-computers-probe", "browser-errands", "browser-walk"])(
+  it.each([
+    "computers-probe",
+    "project-computers-probe",
+    "project-github-probe",
+    "browser-errands",
+    "browser-walk",
+  ])(
     "does not start %s while a deploy, which restarts the computers service and walks the browser itself, holds the lock",
     async (action) => {
       const directory = temporary();
@@ -2699,6 +2791,61 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     expect(existsSync(path.join(root, "etc/systemd/system/himawari-testflight-push.path"))).toBe(
       true,
     );
+  });
+
+  const projectKey = (bits) =>
+    generateKeyPairSync("rsa", { modulusLength: bits }).privateKey.export({
+      type: "pkcs1",
+      format: "pem",
+    });
+  const installProjectKey = (directory, input) =>
+    run(
+      "projects-github-key-install",
+      directory,
+      {
+        HIMAWARI_OPS_STATE_ROOT: directory,
+        HIMAWARI_OPS_NODE: process.execPath,
+        HIMAWARI_OPS_CHOWN: "true",
+      },
+      input,
+    ).child;
+
+  it("puts the projects GitHub App key among the secrets once, readable by the service only, and never prints it", () => {
+    const directory = temporary();
+    const secrets = path.join(directory, "state", "secrets");
+    mkdirSync(secrets, { recursive: true });
+    const key = projectKey(2048);
+    const first = installProjectKey(directory, key);
+    expect(first.stderr).toBe("");
+    expect(first.stdout).toMatch(/^OPS_PROJECTS_GITHUB_KEY state=installed bits=2048$/m);
+    const file = path.join(secrets, "projects-github.v1");
+    expect(readFileSync(file, "utf8")).toBe(key);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(installProjectKey(directory, key).stdout).toMatch(/state=already_there/);
+    const other = installProjectKey(directory, projectKey(2048));
+    expect(other.status).toBe(70);
+    expect(other.stderr).toContain("OPS_REFUSED PROJECTS_GITHUB_KEY_DIFFERS");
+    expect(readFileSync(file, "utf8")).toBe(key);
+    expect(readdirSync(secrets)).toEqual(["projects-github.v1"]);
+    expect(`${first.stdout}${other.stdout}${other.stderr}`).not.toContain("PRIVATE KEY");
+  });
+
+  it("refuses anything that is not an RSA private key for the projects GitHub App and leaves nothing behind", () => {
+    const directory = temporary();
+    const secrets = path.join(directory, "state", "secrets");
+    mkdirSync(secrets, { recursive: true });
+    for (const input of [
+      "",
+      "hunter2-not-a-key\n",
+      projectKey(1024),
+      `${projectKey(2048)}${" ".repeat(4096)}`,
+    ]) {
+      const child = installProjectKey(directory, input);
+      expect(child.status).toBe(70);
+      expect(child.stderr).toContain("OPS_REFUSED PROJECTS_GITHUB_KEY_INVALID");
+      expect(`${child.stdout}${child.stderr}`).not.toContain("hunter2");
+    }
+    expect(readdirSync(secrets)).toEqual([]);
   });
 
   it("starts the daily TestFlight trigger service on request and prints its result", () => {
@@ -3077,6 +3224,7 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     const judged = [];
     const shapes = [];
     const inline = [];
+    const leveled = [];
     const server = createHttpServer((request, response) => {
       const chunks = [];
       request.on("data", (chunk) => {
@@ -3098,14 +3246,51 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
                 {
                   id: "opencode-go/deepseek-v4.1-flash",
                   native_endpoints: ["/v1/chat/completions", "/v1/messages"],
+                  reasoning_levels: ["low", "max"],
                 },
+                { id: "group/himawari-main", reasoning_levels: ["high"] },
                 { id: "other/model", context_window: 1000 },
               ],
             }),
           );
           return;
         }
+        if (request.url.startsWith("/v1/magpie/route?session=")) {
+          const asked = leveled.find(({ session }) => request.url.endsWith(session));
+          response.setHeader("content-type", "application/json");
+          response.end(JSON.stringify({ route: { model: asked.model, effort: "high" } }));
+          return;
+        }
         const parsed = JSON.parse(body);
+        if (request.headers["x-magpie-session"] !== undefined) {
+          const { model, thinking, output_config, reasoning_effort } = parsed;
+          leveled.push({
+            session: request.headers["x-magpie-session"],
+            url: request.url,
+            model,
+            thinking,
+            output_config,
+            reasoning_effort,
+          });
+          response.setHeader("content-type", "application/json");
+          response.end(
+            JSON.stringify(
+              request.url === "/v1/messages"
+                ? {
+                    content: [
+                      { type: "thinking", thinking: "12345" },
+                      { type: "text", text: "40" },
+                    ],
+                    usage: { output_tokens: 7 },
+                  }
+                : {
+                    choices: [{ message: { reasoning_content: "123", content: "40" } }],
+                    usage: { completion_tokens: 6 },
+                  },
+            ),
+          );
+          return;
+        }
         if (parsed.output_config !== undefined) {
           judged.push(parsed);
           response.setHeader("content-type", "application/json");
@@ -3360,6 +3545,35 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
       ),
     ).toHaveLength(3);
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE shape_no_thinking \{"status":200/u);
+    const askedOf = (wanted) =>
+      leveled
+        .filter(({ model }) => model === wanted)
+        .map(({ url, thinking, output_config, reasoning_effort }) => [
+          url,
+          thinking?.budget_tokens ?? thinking?.type ?? null,
+          output_config?.effort ?? reasoning_effort ?? null,
+        ]);
+    expect(askedOf("opencode-go/deepseek-v4.1-flash")).toEqual([
+      ["/v1/messages", "disabled", null],
+      ["/v1/messages", 2048, null],
+      ["/v1/messages", 16384, null],
+      ["/v1/messages", "adaptive", "low"],
+      ["/v1/messages", "adaptive", "max"],
+      ["/v1/chat/completions", null, "none"],
+      ["/v1/chat/completions", null, "low"],
+      ["/v1/chat/completions", null, "max"],
+    ]);
+    expect(askedOf("group/himawari-main")).toEqual([
+      ["/v1/chat/completions", null, "none"],
+      ["/v1/chat/completions", null, "high"],
+    ]);
+    expect(leveled).toHaveLength(10);
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE level \["opencode-go\/deepseek-v4\.1-flash","messages","max",\{"status":200,"ms":\d+,"output":7,"thoughtCharacters":5,"sentEffort":"high","sentModel":"opencode-go\/deepseek-v4\.1-flash"\}\]/u,
+    );
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE level \["group\/himawari-main","chat\/completions","high",\{"status":200,"ms":\d+,"output":6,"thoughtCharacters":3,/u,
+    );
     expect(result.stdout).toMatch(
       /OPS_CACHE_PROBE shape_reasoning_effort_none \{"status":400.*Extra inputs are not permitted/u,
     );
@@ -4536,9 +4750,33 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
         publicSession: "a".repeat(32),
         session: "a".repeat(32),
         browser: { stepImageQuality: 50 },
+        ITS_PICTURE,
       });
       expect(() => validateLiveRequest(liveRequest(request)), file).not.toThrow();
     }
+  });
+
+  it("[I-261223-s1b6] the walk asks the browser's computer to run only what that computer accepts", async () => {
+    const socketPath = path.join(temporary(), "computers.sock");
+    const asked = [];
+    const computers = createServer((socket) =>
+      socket.once("data", (chunk) => {
+        asked.push(JSON.parse(chunk.toString("utf8")).params);
+        const stdout = Buffer.from(JSON.stringify({ ok: true })).toString("base64");
+        socket.write(`${JSON.stringify({ ok: true, result: { stdout } })}\n`);
+      }),
+    );
+    await new Promise((resolve) => computers.listen(socketPath, resolve));
+    const browser = { navigationTimeoutMs: 15_000, actionTimeoutMs: 3_000, maxOutputBytes: 1_024 };
+    const session = "a".repeat(32);
+    await browserAt({ socketPath, ownerId: "owner-a", browser, session }).exec({ action: "read" });
+    await new Promise((resolve) => computers.close(resolve));
+    const accepts = (request) => execRequest(request, { now: Date.now(), projects: false });
+    expect(asked).toHaveLength(1);
+    expect(() => accepts(asked[0])).not.toThrow();
+    expect(() => accepts({ ...asked[0], argv: ["sh", "-c", "true"] })).toThrow(
+      "COMPUTER_REQUEST_INVALID",
+    );
   });
 
   it("every shell step of the production-ops workflow is valid bash", () => {

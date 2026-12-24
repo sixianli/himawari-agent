@@ -156,16 +156,16 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 在第 2 步：服务器写明每件事认哪句话。还没有 PR | 2027-01-06 |
-| 2 | 没做 | 六种样子由服务器算好在第 2 步，App 照画在第 3 步。还没有 PR | 2027-01-06 |
-| 3 | 没做 | 在第 3 步。还没有 PR | 2027-01-06 |
+| 1 | 没做 | 服务器写明每件事认哪句话已经做了：`test/integration/round-progress.test.ts`「[I-261223-ow8q] in the real order of 2026-12-23 keeps the old job's step off the new question and starts each clock at the round's own start」；`test/integration/subthreads.test.ts`「[ADR-0395] ties every subthread, and the round that reports back, to the message that asked for it」。差：App 照着画，在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) | 2027-01-06 |
+| 2 | 没做 | 六种样子由服务器算好已经做了：`packages/gateway-contracts/test/thread-contracts-v3.contract.test.ts`「[ADR-0395] knows six kinds of round lines, and only a working one carries a clock」。差：App 照着画，在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) | 2027-01-06 |
+| 3 | 没做 | 服务器只给“在做”带时间、算手上这一步已经做了：`test/integration/round-progress.test.ts`「does not count the wait for a yes as time spent on the step」；`test/integration/round-progress.test.ts`「says it is doing a failed step again, and REVERSE: not when the next step is a different one」。差：App 照着画，在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) | 2027-01-06 |
 | 4 | 已做 | `test/integration/owner-messages-inbox.test.ts`「[I-261223-ow8q] in the real order of 2026-12-23, starts the next question at once after the old job got its yes」；`test/integration/owner-messages-inbox.test.ts`「joins the same round when the step ends within 3 seconds」；`test/integration/owner-messages-inbox.test.ts`「goes ahead on its own after 3 seconds, and the old job never sees it」；`test/integration/owner-messages-inbox.test.ts`「waits past 3 seconds while the old round writes its answer, then joins it」；`test/integration/inbox-main-thread.test.ts`「says a due reminder within 3 seconds while the job is %s, and leaves the job alone」；`test/integration/inbox-main-thread.test.ts`「holds a mail back for a whole minute before it goes ahead of the job」；`test/integration/side-by-side-rounds.test.ts`「in random orders, only ever adds to the end of the conversation, tells every result once and never leaves the newest question waiting (group %i)」；`apps/agent-service/test/production-run-dispatcher-concurrency.unit.test.ts`「[ADR-0395] starts the owner's question at once while other work fills every slot」 | |
-| 5 | 没做 | 新的一轮已经看得到后台还在办哪件。差：把你的原话带给旧的那件、先存再送，在第 4 步，还没有 PR | 2027-01-06 |
+| 5 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0395] lists the rounds of the main conversation that went to the background, and only while they are still open」；`test/integration/subthreads.test.ts`「[ADR-0395] passes the owner's own words to the job in the background, now and again after a restart, once each」；`test/integration/subthreads.test.ts`「REVERSE: [ADR-0395] passes nothing on to a job that ended, that never moved to the background, that does not exist, or from a round the owner said nothing in」 | |
 | 6 | 没做 | 改同一个文件不互相盖掉（`packages/runtime-sandbox/test/user-computer-drafts.unit.test.ts`「[I-261223-xkg9] 两轮同时改同一个文件，没存上就绝不当成存上了」、`test/integration/file-change-note.test.ts`「[I-261223-xkg9] 轮结束时最后的改动没存上：补一条系统消息写明哪些文件；反向：都存上了、或只是工作目录外的，就不补」）、不登录的浏览器各用各的标签页（`test/integration/browser-two-jobs.test.ts`「gives the later job its own tab, so the earlier one still clicks its own page」）都做了。差：留登录的浏览器只有一页，后一件会换掉前一件的网页，前一件被告知后重开；各开标签页随 [ADR 0392](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md) 第 3 步合成一个浏览器时做 | 2027-01-06 |
-| 7 | 没做 | 服务器这边结果只加在最后、只说一次、历史不改已经做了（`side-by-side-rounds.test.ts`）。差：引用你当时那句话、点它跳回去、原处写“做完了 · 看结果”，在第 2、3 步，还没有 PR | 2027-01-06 |
-| 8 | 没做 | 在第 3 步。还没有 PR | 2027-01-06 |
-| 9 | 没做 | 在第 4 步。还没有 PR | 2027-01-06 |
-| 10 | 没做 | 在第 2、4 步。还没有 PR | 2027-01-06 |
+| 7 | 没做 | 服务器这边结果只加在最后、只说一次、历史不改已经做了（`test/integration/side-by-side-rounds.test.ts`）。差：引用你当时那句话、点它跳回去、原处写“做完了 · 看结果”，在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) | 2027-01-06 |
+| 8 | 没做 | 在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) | 2027-01-06 |
+| 9 | 没做 | 服务器底层已经做了：`test/integration/round-progress.test.ts`「REVERSE: [ADR-0395] a round that is still going, finished or was stopped is not tried again, one whose result nobody knows is」。差：命令和 App 上的按钮，在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) | 2027-01-06 |
+| 10 | 没做 | 等哪一件、等了多久当场记下，超过 8 秒每天的生产检查就红：`test/integration/round-progress.test.ts`「writes down which round a queued one waits for, only while it has not started」；`test/tooling/prep-time-gate.test.mjs`「[I-261223-ow8q] 12-23 那样因为旧任务等了 222.8 秒的一轮，一轮就红，说清哪一轮、在等谁、等了多久」。差：聊天里的“在排队”和开发者页都读这一份，在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) | 2027-01-06 |
 
 <a id="side-by-side"></a>
 

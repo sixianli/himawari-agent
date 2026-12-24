@@ -144,14 +144,14 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 代码写在分支上，还没开 PR；等 PR 1657 合入，由「照方案让 Himawari 把事情办到底」线程开第 1 个 PR | 2027-01-06 |
-| 2 | 没做 | 同上；判断模型等 ADR 0403 的公用件，用真实记录考过再打开 | 2027-01-06 |
-| 3 | 没做 | 同决定 1；打开要等决定 2 | 2027-01-06 |
-| 4 | 没做 | 同决定 1；打开要等决定 2 | 2027-01-06 |
-| 5 | 没做 | 同决定 1，不等判断模型，可以先上线 | 2027-01-06 |
+| 1 | 没做 | 在 [PR 1754](https://github.com/sixianli/himawari-agent/pull/1754) | 2027-01-06 |
+| 2 | 没做 | 在 [PR 1754](https://github.com/sixianli/himawari-agent/pull/1754)，上线先只记不催，用真实记录看过再打开 | 2027-01-06 |
+| 3 | 没做 | 在 [PR 1754](https://github.com/sixianli/himawari-agent/pull/1754)；打开要等决定 2 | 2027-01-06 |
+| 4 | 没做 | 在 [PR 1754](https://github.com/sixianli/himawari-agent/pull/1754)；打开要等决定 2 | 2027-01-06 |
+| 5 | 没做 | 在 [PR 1754](https://github.com/sixianli/himawari-agent/pull/1754) | 2027-01-06 |
 | 6 | 没做 | 还没写；等 PR 1551 合入，由「照方案让 Himawari 把事情办到底」线程开第 2 个 PR | 2027-01-06 |
-| 7 | 没做 | 同决定 1，不等判断模型，可以先上线 | 2027-01-06 |
-| 8 | 没做 | 同决定 1 | 2027-01-06 |
+| 7 | 没做 | 在 [PR 1754](https://github.com/sixianli/himawari-agent/pull/1754) | 2027-01-06 |
+| 8 | 没做 | 在 [PR 1754](https://github.com/sixianli/himawari-agent/pull/1754) | 2027-01-06 |
 | 9 | 没做 | 还没写；等 ADR 0369 的试跑合入，由「照方案让 Himawari 把事情办到底」线程开第 3 个 PR；只批了先跑一次 | 2027-01-06 |
 
 <a id="other-plans"></a>

@@ -124,15 +124,15 @@ flowchart LR
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 没做 | 让到后台的那一轮和子线程已经走同一个收件箱、同一套叫停和花费上限。差：技能试跑、语音里交代的事还没接，由各自的线程接（[PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)、[PR 1564](https://github.com/sixianli/himawari-agent/pull/1564)） | 2027-01-05 |
-| 2 | 没做 | 分身没有进 main。差：主对话提示词还写着“每件开一个子线程”，[PR 1661](https://github.com/sixianli/himawari-agent/pull/1661) 在改 | 2027-01-05 |
-| 3 | 没做 | [PR 1661](https://github.com/sixianli/himawari-agent/pull/1661) 在做：开不开子线程看活的大小 | 2027-01-05 |
-| 4 | 没做 | 让路已经做了（[ADR 0395](0395-each-job-stays-under-the-message-that-asked-for-it.md) 决定 4，`owner-messages-inbox.test.ts`、`side-by-side-rounds.test.ts`）。差：进度留在它自己那句话下面，在 ADR 0395 第 2、3 步 | 2027-01-05 |
+| 2 | 已做 | 分身没有进 main。`test/integration/subthreads.test.ts`「[ADR-0369] keeps one long job in the main conversation, because it now makes way when the user says something else」 | |
+| 3 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0369] tells the main conversation to split by how big each part is, not by how many things were asked, and never asks it for message ids it cannot see」；`test/integration/subthreads.test.ts`「[ADR-0369] keeps one long job in the main conversation, because it now makes way when the user says something else」 | |
+| 4 | 没做 | 让路已经做了（[ADR 0395](0395-each-job-stays-under-the-message-that-asked-for-it.md) 决定 4，`test/integration/owner-messages-inbox.test.ts`、`test/integration/side-by-side-rounds.test.ts`）。差：App 把进度画在它自己那句话下面，在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) | 2027-01-05 |
 | 5 | 已做 | `test/integration/run-coordinator.test.ts`「keeps working through many rounds and completes instead of failing at the first one」；`test/integration/run-coordinator.test.ts`「interrupts a step that has gone silent for longer than a whole round and never accepts its late answer」；`test/integration/subthreads.test.ts`「[ADR-0369] tells a long main run to go on until its own spending reaches the owner's limit, then to wrap up」；`test/integration/subthreads.test.ts`「[ADR-0369] measures a subthread's round against its own budget and tells the main conversation once」；`test/integration/subthreads.test.ts`「[ADR-0369] lets a subthread's run go on for as long as it needs, however long it has been queued or running」 | |
-| 6 | 没做 | 主对话永远留一个位子已经做了（`apps/agent-service/test/production-run-dispatcher-concurrency.unit.test.ts`「[ADR-0395] starts the owner's question at once while other work fills every slot」）。差：同时做几件现在读固定的配置 `totalRuns`，还没改成按空着的内存和模型额度现算，没有 PR | 2027-01-05 |
+| 6 | 没做 | 主对话永远留一个位子已经做了（`apps/agent-service/test/production-run-dispatcher-concurrency.unit.test.ts`「[ADR-0395] starts the owner's question at once while other work fills every slot」）。差：同时做几件按空着的内存和模型额度现算，在 [PR 1777](https://github.com/sixianli/himawari-agent/pull/1777) | 2027-01-05 |
 | 7 | 没做 | 公用的验收已经做了，做项目在用（`packages/persistence-sqlite/test/acceptance-checks.unit.test.ts`「[ADR-0366-D6][ADR-0369-D7] a piece of work only counts as done when someone else checked this version and showed evidence」）。差：技能还没接上，由 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528) 那条线接 | 2027-01-05 |
 | 8 | 没做 | 公用的试跑还没有 PR，本地写着；做好后技能试跑和评测都接它 | 2027-01-05 |
-| 9 | 没做 | 让到后台的那一轮照旧带着授权和“读过外来内容”的标记（`owner-messages-inbox.test.ts`）。差：同意卡上写明是哪件活，在 [ADR 0395](0395-each-job-stays-under-the-message-that-asked-for-it.md) 第 3 步 | 2027-01-05 |
-| 10 | 没做 | 比过了，结果见“对比结果”，分身没进 main；量插话的题集也进了 main（[PR 1666](https://github.com/sixianli/himawari-agent/pull/1666)）。差：让路上线后用同样三件长活各量一次插话 | 2027-01-05 |
+| 9 | 没做 | 让到后台的那一轮照旧带着授权和“读过外来内容”的标记（`test/integration/owner-messages-inbox.test.ts`）。差：同意卡上写明是哪件活，在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) | 2027-01-05 |
+| 10 | 已做 | 比过了，结果见[对比结果](#comparison)，分身没进 main；让路上线后用同样三件长活量过插话，7.4、5.1、6.3 秒就有回答（[PR 1776](https://github.com/sixianli/himawari-agent/pull/1776)）。`test/integration/subthreads.test.ts`「[ADR-0369] keeps one long job in the main conversation, because it now makes way when the user says something else」 | |
 
 <a id="comparison"></a>
 
@@ -152,7 +152,7 @@ flowchart LR
 - 分身多花的时间里，有 16 到 20 秒是把活交出去、再把结果转述回来，按每次运行的起止时间算。其余是它自己做得慢一些，只跑了 1 次，说不准是不是总这样。
 - 每件只有 1 次，差几秒的不能当真；分身比主对话自己做慢、贵，三件方向一致。最长的一件约 5 分钟，几十分钟的没量过。
 - 从空白开始的做回信那次，带着两处后来才修的毛病（[PR 1650](https://github.com/sixianli/himawari-agent/pull/1650)、[PR 1653](https://github.com/sixianli/himawari-agent/pull/1653)），用时、花费和插话那几个数偏高。
-- 让路以后插话能马上答，是照做法推出来的，还没量过，所以第 10 条留了一次复核。
+- 让路上线后用同样三件长活又各量了一次插话：7.4、5.1、6.3 秒就有回答（[PR 1776](https://github.com/sixianli/himawari-agent/pull/1776)），第 10 条留的那次复核做完了。
 
 <a id="cost"></a>
 

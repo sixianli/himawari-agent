@@ -131,6 +131,22 @@ const chartFile = (declaration) =>
 const chartPick =
   "struct DeveloperChartPick: ViewModifier {\n    let act: (CGPoint) -> Void\n    func body(content: Content) -> some View { content }\n}\n";
 
+it("fails the 2026-12-23 merge where one branch deleted a type size the other had just started using", () => {
+  const tokens = (sizes) =>
+    `public enum DesignTokens {\n    public enum TypeScale {\n${sizes}        public static let title1 = 34\n    }\n}\n`;
+  const merged = (sizes, size) => ({
+    "Sources/HimawariDesign/Generated/DesignTokens.swift": tokens(sizes),
+    "Sources/HimawariChat/BrowserSightDemo.swift": `let view = Text(words)\n    .hmType(DesignTokens.TypeScale.${size})\n`,
+  });
+  expect(found(merged("", "pairingNumber"))).toEqual([
+    "member Sources/HimawariChat/BrowserSightDemo.swift:2 DesignTokens.TypeScale.pairingNumber",
+  ]);
+  expect(found(merged("        public static let pairingNumber = 54\n", "pairingNumber"))).toEqual(
+    [],
+  );
+  expect(found(merged("", "title1"))).toEqual([]);
+});
+
 it("fails the 2026-12-23 commit that moved a chart to a new file and left the type it needs deleted", () => {
   const root = mkdtempSync(path.join(tmpdir(), "swift-names-"));
   const git = (...args) =>
@@ -231,4 +247,33 @@ it("notices when a declaration in the Apple sources changes under its callers", 
   expect(findSwiftNameProblems(changed).map(({ text }) => text)).toContain(
     "SettingsPage(systemBar:)",
   );
+});
+
+it("[I-112] finds a pattern that takes apart more or fewer values than the case now carries", () => {
+  const declared =
+    "enum DeviceAPIError: Error {\n    case unreachable, server(status: Int, code: String?, reason: String? = nil)\n}\n";
+  const caught = (pattern) =>
+    found({
+      "Sources/HimawariCore/DeviceAPIClient.swift": declared,
+      "Sources/HimawariManage/DataExportStore.swift": `
+struct Store {
+    func save() {
+        do { try load() } catch ${pattern} where status == 404 { reload() } catch {}
+    }
+    func load() throws {}
+    func reload() {}
+}
+`,
+    });
+  expect(caught("DeviceAPIError.server(let status, _, _, _)")).toHaveLength(1);
+  expect(caught("let DeviceAPIError.server(status, _)")).toHaveLength(1);
+  expect(caught("DeviceAPIError.server(let status, _, _)")).toEqual([]);
+  expect(caught("DeviceAPIError.server(let status)")).toEqual([]);
+  expect(
+    found({
+      "Sources/HimawariCore/DeviceAPIClient.swift": declared,
+      "Sources/HimawariManage/Read.swift":
+        "func code(_ error: DeviceAPIError) -> Int {\n    if case let .server(status, code, reason, extra) = error { return status }\n    return 0\n}\n",
+    }),
+  ).toHaveLength(1);
 });

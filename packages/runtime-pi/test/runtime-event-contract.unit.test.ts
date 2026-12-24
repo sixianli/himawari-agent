@@ -230,23 +230,35 @@ describe("product runtime event and tool contracts", () => {
     expect(f.dispose).toHaveBeenCalledOnce();
   });
   it.each([
-    ["429 rate limited", "PI_MODEL_RATE_LIMITED"],
-    ["401: rejected", "PI_MODEL_AUTH_FAILED"],
-    ["403 forbidden", "PI_MODEL_AUTH_FAILED"],
-    ["500 server", "PI_MODEL_UNAVAILABLE"],
-    ["599 server", "PI_MODEL_UNAVAILABLE"],
-    ["400 request", "PI_MODEL_ERROR"],
-    ["600 invalid", "PI_MODEL_ERROR"],
-    [undefined, "PI_MODEL_ERROR"],
-  ])("classifies provider failure %s without exposing details", async (message, code) => {
-    const f = fixture((emit) =>
-      finish(emit, answer({ stopReason: "error", errorMessage: message })),
-    );
-    expect((await f.run()).filter((event) => event.type === "runtime.failed")).toEqual([
-      { type: "runtime.failed", runId: "run-events", errorCode: code, occurredAt: now },
-    ]);
-    expect(f.final).not.toHaveBeenCalled();
-  });
+    ["429 rate limited", "PI_MODEL_RATE_LIMITED", "PROVIDER_STATUS_429"],
+    ["401: rejected", "PI_MODEL_KEY_REJECTED", "PROVIDER_STATUS_401"],
+    ["402 payment required", "PI_MODEL_QUOTA_EXCEEDED", "PROVIDER_STATUS_402"],
+    ["403 forbidden", "PI_MODEL_REFUSED", "PROVIDER_STATUS_403"],
+    ["404 model not found", "PI_MODEL_GONE", "PROVIDER_STATUS_404"],
+    ["410 gone", "PI_MODEL_GONE", "PROVIDER_STATUS_410"],
+    ["500 server", "PI_MODEL_UNAVAILABLE", "PROVIDER_STATUS_500"],
+    ["599 server", "PI_MODEL_UNAVAILABLE", "PROVIDER_STATUS_599"],
+    ["400 request", "PI_MODEL_ERROR", "PROVIDER_STATUS_400"],
+    ["600 invalid", "PI_MODEL_ERROR", "PROVIDER_STATUS_600"],
+    [undefined, "PI_MODEL_ERROR", undefined],
+  ])(
+    "classifies provider failure %s without exposing details",
+    async (message, code, causeCode) => {
+      const f = fixture((emit) =>
+        finish(emit, answer({ stopReason: "error", errorMessage: message })),
+      );
+      expect((await f.run()).filter((event) => event.type === "runtime.failed")).toEqual([
+        {
+          type: "runtime.failed",
+          runId: "run-events",
+          errorCode: code,
+          ...(causeCode ? { causeCode } : {}),
+          occurredAt: now,
+        },
+      ]);
+      expect(f.final).not.toHaveBeenCalled();
+    },
+  );
   it.each(["length"])("does not report success for incomplete %s output", async (stopReason) => {
     const f = fixture((emit) => finish(emit, answer({ stopReason })));
     expect((await f.run()).at(-1)).toMatchObject({

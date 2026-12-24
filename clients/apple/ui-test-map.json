@@ -60,6 +60,7 @@
         "HimawariUITests/ChatInputLayoutTests/testStopStaysWhileItWorksWhetherOrNotSomethingIsWritten",
         "HimawariUITests/ChatInputLayoutTests/testDictationCanBeDiscardedOrStoppedToEdit",
         "HimawariUITests/ChatInputLayoutTests/testAtTheLargestTextSizeTheWordsSitAboveTheButtons",
+        "HimawariUITests/ChatInputLayoutTests/testAtTheLargestTextSizeThePlaceAndTheFileInTheInputBarAreWideEnoughToRead",
         "HimawariUITests/ChatInputLayoutTests/testWhatWasWrittenIsStillThereAfterTheAppIsKilledAndGoneOnceSent"
       ]
     },
@@ -97,6 +98,30 @@
       "checks": "第 3 版的文件卡下有“看改动”一行，读屏说加了 3 行、删了 2 行；点开是这一轮的改动页，有改后的标题行，点“关闭”回到聊天；第 1 版的文件只有卡片，没有“看改动”",
       "tests": [
         "HimawariUITests/ChatComposerTests/testAChangedFileOffersItsChangesWithCountsAndAFreshFileDoesNot"
+      ]
+    },
+    {
+      "feature": "选的模型被供应商拒绝时，这次自动改用默认模型回答，回答下写明原因和“换模型”（ADR 0363 第 6 条）",
+      "scenes": ["next-19-chat-model-substituted"],
+      "checks": "改用默认模型的回答下有“你选的 X 用不了（供应商：原因），这次改用 Y 回答”和“换模型”按钮；用选的模型正常回答的聊天没有这一行",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testARefusedChosenModelSaysThisAnswerUsedTheDefaultAndAWorkingOneSaysNothing"
+      ]
+    },
+    {
+      "feature": "这一轮被供应商拒绝没做成时，写出哪家供应商、什么原因，点开看供应商原话（ADR 0363 第 7 条）",
+      "scenes": ["next-19-chat-model-refused"],
+      "checks": "没做成那一行写“opencode-go 拒绝使用（常见是套餐到期或没开通）”，点开有供应商给的“去处理”链接和供应商原话，没有充值提示；不是供应商拒绝的失败不写供应商名字，也点不开",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testARefusedTurnNamesTheProviderAndOpensItsWordsAndAnotherFailureDoesNot"
+      ]
+    },
+    {
+      "feature": "供应商说额度用完时，写明额度用完、去哪充值；默认模型也用不了时一起说（ADR 0363 第 6、7 条）",
+      "scenes": ["next-19-chat-model-quota-used-up"],
+      "checks": "没做成那一行写“claude-2 说要付费或额度用完，默认模型也用不了”，点开有“去 claude-2 那里充值或调高花费上限，也可以等它发下一期额度”；供应商没给网址就没有“去处理”链接",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testAUsedUpQuotaSaysSoAndWhereToFixItAndThatTheDefaultModelIsOutToo"
       ]
     },
     {
@@ -142,11 +167,12 @@
       ]
     },
     {
-      "feature": "聊天里请你接手的卡：手指按着按钮时，旁边的网页小图正在换画面，这一下也算数",
+      "feature": "聊天里请你接手的卡：手指按着按钮时，旁边的网页小图正在换画面，这一下也算数；登录表单没填完时，停用的主按钮上的字也看得清",
       "scenes": ["next-20-chat-hand-over-live"],
-      "checks": "打开时没有登录表单，也没有浏览器画面；手指按住“输入账号密码”0.6 秒，按下 0.2 秒后小图开始不停换画面，松手后登录表单打开；同样按“我来”和小图本身，浏览器画面打开",
+      "checks": "打开时没有登录表单，也没有浏览器画面；手指按住“输入账号密码”0.6 秒，按下 0.2 秒后小图开始不停换画面，松手后登录表单打开；同样按“我来”和小图本身，浏览器画面打开；浅色和深色各打开一次登录表单，什么都不填，按截图量停用的主按钮上的字和底，对比度至少 3:1",
       "tests": [
         "HimawariUITests/ApprovalsTests/testPressingTheLoginButtonWhileTheLivePictureChangesOpensTheLoginForm",
+        "HimawariUITests/ApprovalsTests/testTheMainButtonStaysReadableWhileTheLoginFormIsStillEmpty",
         "HimawariUITests/ApprovalsTests/testPressingTakeOverWhileTheLivePictureChangesOpensTheLiveBrowser",
         "HimawariUITests/ApprovalsTests/testPressingTheLivePictureWhileItChangesOpensTheLiveBrowser"
       ]
@@ -276,14 +302,16 @@
         "next-3-her-your-data",
         "next-6-her-about",
         "next-10-her-name",
-        "next-10-her-model"
+        "next-10-her-model",
+        "next-10-her-model-refused"
       ],
-      "checks": "Himawari 页列出照片和文件、定时提醒、个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于，评测、隐私、设置、后台办事和旧组名都不再出现；Himawari 页和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；各页在最大字号下能滑到最后一行（改名字、换模型等操作还没测）",
+      "checks": "Himawari 页列出照片和文件、定时提醒、个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于，评测、隐私、设置、后台办事和旧组名都不再出现；Himawari 页和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；模型页把供应商拒绝的模型放进底部“暂时用不了”分组，写原因和“去处理”，点开看到供应商原话和“现在再查一次”，全部正常时没有这一组；各页在最大字号下能滑到最后一行（改名字、换模型等操作还没测）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariPageOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheHimawariPageShowsItsEntriesAndNoOldOnes",
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheVoicePageListsListeningAndTheVoiceprintAndAsksBeforeDeletingIt",
+        "HimawariUITests/SettingsPagesTests/testRefusedModelsSitInTheirOwnGroupWithTheReasonAndOpenTheProvidersWords",
         "HimawariUITests/SettingsPagesTests/testTheAboutPageListsWhatChangedEachDayInPlainWords",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
@@ -363,7 +391,17 @@
       ]
     },
     {
-      "feature": "导出导入和服务器状态",
+      "feature": "导出我的数据：开始、打包中、存到文件、从服务器删掉、失败",
+      "scenes": ["next-20-her-export", "next-20-her-export-ready", "next-20-her-export-failed"],
+      "checks": "还没打包时只有“导出”、没有“存到文件”，写明不含密码和密钥；点“导出”先看到正在打包，打好后列出包里有什么、能存到文件；点“现在就从服务器删掉”回到开头、不能再存；点“存到文件”下载完问存到哪，取消后还能再存；失败时写明原因、能再点一次，不给文件",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testExportingPacksEverythingThenOffersToSaveItOrDeleteItFromTheServer",
+        "HimawariUITests/SettingsPagesTests/testSavingAPackageDownloadsItAndPutsItWhereTheOwnerChooses",
+        "HimawariUITests/SettingsPagesTests/testAFailedExportSaysWhyAndCanStartAgain"
+      ]
+    },
+    {
+      "feature": "导入记忆和服务器状态",
       "scenes": ["next-10-her-transfer", "next-10-her-import-preview"],
       "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",
       "tests": [
@@ -406,21 +444,34 @@
         "next-14-her-developer-misscall",
         "next-14-her-developer-money",
         "next-14-her-developer-server",
-        "next-14-her-developer-evals",
-        "next-14-her-developer-feature"
+        "next-14-her-developer-calm",
+        "next-14-her-developer-ttft-few",
+        "next-14-her-developer-run-sent",
+        "next-14-her-developer-runs",
+        "next-14-her-developer-proactive",
+        "next-14-her-developer-errands",
+        "next-14-her-developer-jobs",
+        "next-14-her-developer-recall",
+        "next-14-her-developer-changes",
+        "next-14-her-developer-toolerror",
+        "next-14-her-developer-toolerror-none"
       ],
-      "checks": "运营者实例显示“开发者”入口，点进去是服务器算好的首页（时间范围、要处理和正常两组数、所有轮次），记忆整理页列出最近几次整理和跳过的消息（有跳过时每条可点、带箭头；没有时写“没有跳过的消息”），能打开服务器状态，没有“后台办事”；失败页有大数、每天柱、按原因和这几轮，点原因进专门页；首字时间页有大数、每轮一个点的散点图，点图选一段列出那段的轮次，“慢在哪”拿全部轮次和最慢 10% 比三段；所有轮次页的切换条只留选中那类的轮次；没有这个接口的实例不显示入口，“关于”里只有一行服务状态；每一页都在最大字号下能滑到最后一行；App 页有最新一版的滚动掉帧和目标、苹果每天交的掉帧曲线、按版本和上一版比（变差的那版才标红），卡死一行点进去按卡在哪列出，再点进去是主线程调用栈（系统库灰字、我们自己的代码带文件行号）；所有轮次每一行都能点进这一轮：问题、结果、用时拆成模型/工具/准备、瀑布图（等你批准画斜线、不算用时）、钱花在哪、上下文占用（每部分点开看每一项，再点看原文；“以前的对话”各项按大小排，“以前各轮附的资料”再点开按种类列出大小，点种类看原文）；瀑布图每一行点进这一步，模型调用有 token 和模型回的话，工具调用有输入和输出；缓存页有命中率和可以避免的重算两个数、每天命中率曲线、缓存能留多久（服务方回报的档位）、没命中的钱按原因分五行（缓存过期、发过的内容被改写、换了模型工具系统提示或设置、压缩请求没读到缓存、第一次发的新内容）、有保活时列保活花费，前四行有数的点进每一次，再点进去看和上一次从哪一段开始不一样、变了什么字（标红）；花费页有本月累计和月底预计对每月上限的图、最贵的几轮、白花的钱、按模型；工具页按工具列次数、一般用时和出错；你叫停或拒绝页列出这几轮；发给模型的内容页有每轮开头 token、最近一轮的上下文占用和最大的几轮；服务器页有在跑的版本、已合并没上线、可用时间和意外重启、上线记录（失败的上线单列，每一版点进这一版：上线时间、提交、评测退没退步、这一版期间的轮次）、机器资源五条曲线（CPU 带红色报警线）和其他依赖；模型服务页有调用出错率和服务商回第一个字两条曲线；评测页写几套比上一版退步、新错了哪几题，按功能分组每套一行，点进去按“这一版新错、时对时错、前几版弄坏的、一直错”列错的题；首页功能一组每个功能点进去是实际使用的几样数（每样点进去是这几轮）和它的评测",
+      "checks": "运营者实例显示“开发者”入口，点进去第一句直接说有几件要看，坏的每件一行、点进那一页；都正常时写“都正常，没有要看的”、一件都不列；四张小图各点进一页；“每一轮”“替你做的事”两组和服务器状态都点得开，没有“后台办事”，没有这个接口的实例不显示入口、“关于”里只有一行服务状态；右上角的时间按钮写着这一页实际的范围，能换档、能自定义，单独一轮、一步、一版没有这个按钮；快不快页点一个点在图下面出那一轮，轮数不到 20 写“还看不出来”、不标坏；花费页每天的柱子点一根，下面换成那天的、不多进一页，能换成本月累计对上限；出错页点一根柱子换成那天，按原因点进去；工具“执行出错”和“没动手就被拦下”分开写，按错误码列原因，点原因列出每一次和工具返回的报错原文第一行，没有就写“这段时间没有”；主动页写看了几件、开口几次、因为什么、回顾没开口；接应用办事页写办成几件、问过你几次、撤回没撤成；后台的活一件一行；记忆找得对不对按直接问、要联想、不相关三类写对几道；改动页写有没有让它变差；全部轮次能按谁的、按最新最慢最贵换；一轮里“过程”和“发给模型的内容”就地换，后者按哪一次、哪一部分看原文；记忆整理页列出最近几次和跳过的消息；App 页、卡死、缓存页、没命中的每一次、服务器和模型服务页照旧；每一页最大字号下能滑到最后一行",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus",
         "HimawariUITests/SettingsPagesTests/testTheDeveloperAppPageComparesBuildsAndOpensAHangDownToItsFrames",
-        "HimawariUITests/SettingsPagesTests/testARunPageShowsItsTimeWaterfallAndContextAndEachRowOpensItsStep",
+        "HimawariUITests/SettingsPagesTests/testARunPageShowsItsTimeAndWaterfallAndEachRowOpensItsStep",
+        "HimawariUITests/SettingsPagesTests/testWhatWasSentOpensPartByPart",
         "HimawariUITests/SettingsPagesTests/testEarlierMaterialListsEachKindAndOpensItsText",
         "HimawariUITests/SettingsPagesTests/testTheServerPageShowsReleasesAndMachineLoadAndOpensOneRelease",
-        "HimawariUITests/SettingsPagesTests/testTheEvalsPageNamesWhatWentBackAndASuiteSortsItsWrongQuestions",
-        "HimawariUITests/SettingsPagesTests/testAFeaturePageCountsRealUseAndOpensTheRunsBehindACount",
+        "HimawariUITests/SettingsPagesTests/testTheRecallPageSplitsQuestionsByKindAndOpensTheWrongOnes",
+        "HimawariUITests/SettingsPagesTests/testTheProactiveAndErrandPagesCountWhatReallyHappened",
+        "HimawariUITests/SettingsPagesTests/testTheFailedPageTellsFailedCallsFromBlockedOnesAndAReasonListsEachCall",
+        "HimawariUITests/SettingsPagesTests/testACalmDeveloperPageListsNothingAndTooFewRunsAreNotJudged",
+        "HimawariUITests/SettingsPagesTests/testARunSwitchesToWhatWasSentWithoutOpeningAnotherPage",
         "HimawariUITests/SettingsPagesTests/testTheCachePageSplitsMissedMoneyByCauseAndLeadsToEachMiss",
         "HimawariUITests/SettingsPagesTests/testACleanCachePageHasNothingToAvoidAndOpensNoCause",
-        "HimawariUITests/SettingsPagesTests/testTheMoneyPageDrawsTheMonthAgainstItsCapAndOpensTheCostliestRuns",
+        "HimawariUITests/SettingsPagesTests/testTheMoneyPageFollowsTheColumnYouTapAndDrawsTheMonthAgainstItsCap",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
     },
@@ -451,11 +502,28 @@
       ]
     },
     {
+      "feature": "设置页开着时切到别的 App 再回来：显示别的设备刚改的设置",
+      "scenes": [],
+      "checks": "个性化页开着显示现在的称呼；回到主屏幕，这时在别的设备上改了称呼；再切回 Himawari，不点任何东西，那一行就变成新的称呼",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testThePersonalizationPageShowsTheNameJustChangedOnAnotherDeviceAndItsMemorySearchTakesTyping"
+      ]
+    },
+    {
       "feature": "Himawari 页“任务”：每一轮的步骤，每一步点进去看交给工具的内容和结果",
       "scenes": [],
       "checks": "任务列表点进做过事的那一轮，列出每一步；点一步进去看到“交给工具的内容”和“得到的结果”，能回来；没用工具的那一轮没有步骤行",
       "tests": [
         "HimawariUITests/EndToEndTests/testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps"
+      ]
+    },
+    {
+      "feature": "在 LINE 里找 Himawari：连上、断开，主对话里写明哪句来自 LINE、哪句发回了 LINE，要点头的卡写明在哪里要的",
+      "scenes": ["next-20-her-chat-app", "next-20-her-chat-app-setup", "next-20-chat-from-line"],
+      "checks": "“数据和应用”里有 LINE 一行，点进去两样都贴了“打开 LINE”才能点，没连上时没有“断开”；连上的页面写着还能主动发 200 条、能打开对话、不再要密钥，点“断开”先问一次；从 LINE 来的两句都写“来自 LINE”，回答写“发回了 LINE”，要点头的卡写“你在 LINE 里要的”，没用过 LINE 的对话里一处都没有",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testConnectingLineWaitsForBothValuesAndAConnectedOneShowsWhatIsLeft",
+        "HimawariUITests/ChatOptionsTests/testMessagesFromLineSaySoAndTheCardSaysWhereItWasAskedAndAnOrdinaryChatDoesNot"
       ]
     },
     {
@@ -479,7 +547,7 @@
       "scenes": [],
       "checks": "Himawari 请你接手时对话里出现卡片；点“我来”打开实时画面且你在操作，卡片还没同意；画面自动放大到 Himawari 指出的滑块（没放大时同一个位置拖不到滑块），一根手指按住拖过去，再点“交还”，回答带出拖过之后的页面标题，服务器记一次同意。公共浏览器的卡片没有“输入账号密码”。反向：点“先不登录”不打开画面，回答说停下了，服务器记一次拒绝",
       "tests": [
-        "HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardZoomsToTheSliderLetsTheOwnerDragItAndHimawariGoesOnAfterGivingItBack",
+        "HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack",
         "HimawariUITests/EndToEndTests/testNotNowOnTheHandOverCardOpensNoBrowserAndHimawariStopsAtThePage"
       ]
     },
@@ -498,7 +566,7 @@
       "checks": "保险箱里没有的网站，Himawari 在你自己的浏览器登录页请你来时，卡片上有“输入账号密码”；填好点填入，回答说你在手机上填好了、页面到了登录后的地址，回答里没有你填的密码，也没打开实时画面，服务器记同意。反向：公共浏览器的接手卡没有这个按钮",
       "tests": [
         "HimawariUITests/EndToEndTests/testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver",
-        "HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardZoomsToTheSliderLetsTheOwnerDragItAndHimawariGoesOnAfterGivingItBack"
+        "HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack"
       ]
     },
     {
@@ -589,6 +657,15 @@
         "HimawariUITests/SettingsPagesTests/testFileChangesShowTheRoundsChangedLinesAndAFoldOpensOnTap",
         "HimawariUITests/SettingsPagesTests/testFileVersionsLinkEachLaterVersionToItsChangesAndTheFirstToNothing",
         "HimawariUITests/SettingsPagesTests/testFilesThatCannotBeComparedByLineShowNoLineRows"
+      ]
+    },
+    {
+      "feature": "后台在办：Himawari 自己想到的事（ADR 0379）",
+      "scenes": ["next-8-background-own", "next-8-background-own-quiet"],
+      "checks": "列表里标明是 Himawari 想到的还是你说的；自己想到的点进去写着凭什么想到，没做完的有停止按钮、点了就停，做完的写跟你说了没有、没说的写原因；你交代的事不出现这几样",
+      "tests": [
+        "HimawariUITests/BackgroundWorkTests/testHimawarisOwnWorkSaysWhatItIsBasedOnAndStopsFromItsPage",
+        "HimawariUITests/BackgroundWorkTests/testFinishedOwnWorkSaysWhetherTheOwnerWasToldAndWhyNot"
       ]
     },
     {
@@ -725,6 +802,23 @@
       "uncovered": "要真麦克风录声纹和收听，演示场景里的按钮不做事，等端到端测试接上真服务器后补"
     },
     {
+      "feature": "看它的浏览器：正在打开、一直没回应、网站不让进，各写各的，不留一块空白",
+      "scenes": [
+        "next-21-browser-opening",
+        "next-21-browser-unanswered",
+        "next-21-browser-refused",
+        "motion-browser-opening",
+        "next-22-browser-working"
+      ],
+      "checks": "正在打开时写网站名和已等的秒数、秒数会走、没有“再试一次”；一直没回应时写等了多久、点“再试一次”后重新打开、网页回来后按钮消失；不让进时画面还在、写明是哪个网站；没有“我来接手”，点一下网页就归你、写“我停手了”，点“让它继续”还回去；右上角菜单能换成电脑版、再换回来",
+      "tests": [
+        "HimawariUITests/BrowserSightTests/testASiteThatNeverAnsweredSaysSoAndTryingAgainBringsThePage",
+        "HimawariUITests/BrowserSightTests/testAnOpeningPageCountsTheWaitAndARefusedOneKeepsItsPictureWithTheReason",
+        "HimawariUITests/BrowserSightTests/testTouchingThePageTakesItAndLettingHimawariGoOnGivesItBack",
+        "HimawariUITests/BrowserSightTests/testTheMenuTurnsThePageIntoTheComputerVersionAndBack"
+      ]
+    },
+    {
       "feature": "分享给 Himawari：发送面板、选太多、语言跟 App、上次说过的、入口开关",
       "scenes": [
         "19-senses-6-share-sheet",
@@ -766,6 +860,14 @@
       "tests": [
         "HimawariUITests/ChatComposerTests/testJumpingToTheLatestShowsTheWholeLastMessageAboveTheInputBar",
         "HimawariUITests/ChatComposerTests/testMessagesScrolledUnderTheTopStillShowBesideHimawari"
+      ]
+    },
+    {
+      "feature": "在办事：小蜜蜂叼着当时在用的工具对应的东西飞回来",
+      "scenes": ["motion-bee-web", "motion-bee-mail", "motion-bee-file"],
+      "checks": "搜网页时顶上的形象去叼地球、不叼信封；读邮件时叼信封；改文件时叼纸、不叼地球（别的工具叼花粉球、安静时没有蜜蜂由“顶上的形象跟着状态变”那条用例查）",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testTheBeeAtTheTopFetchesWhatTheToolInUseWorksOn"
       ]
     },
     {
@@ -831,21 +933,7 @@
       ]
     },
     {
-      "feature": "看它的浏览器：正在打开、一直没回应、网站不让进，各写各的，不留一块空白",
-      "scenes": [
-        "next-21-browser-opening",
-        "next-21-browser-unanswered",
-        "next-21-browser-refused",
-        "motion-browser-opening"
-      ],
-      "checks": "正在打开时写网站名和已等的秒数、秒数会走、没有“再试一次”；一直没回应时写等了多久、点“再试一次”后重新打开、网页回来后按钮消失；不让进时画面还在、写明是哪个网站",
-      "tests": [
-        "HimawariUITests/BrowserSightTests/testASiteThatNeverAnsweredSaysSoAndTryingAgainBringsThePage",
-        "HimawariUITests/BrowserSightTests/testAnOpeningPageCountsTheWaitAndARefusedOneKeepsItsPictureWithTheReason"
-      ]
-    },
-    {
-      "feature": "接手浏览器后，手指按住网页上的小滑块能拖动，手指走多远滑块就走多远",
+      "feature": "手指按住浏览器网页上的小滑块能拖动，手指走多远滑块就走多远",
       "scenes": ["next-21-browser-slider"],
       "checks": "网页是 1280×720 的电脑网页，滑块在手机上只有约 14×12 点；按住滑块往右拖 60 点，滑块跟着走约 60 点；从滑块右边 30 点的空白处拖，滑块不动",
       "tests": [

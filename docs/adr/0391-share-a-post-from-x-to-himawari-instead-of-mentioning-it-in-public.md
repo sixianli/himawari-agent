@@ -6,7 +6,7 @@ approved_version: "875a4ba02a5d"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr4wgUHeGNNnSWQsX4DSDxdv"
 approved_at: "2026-12-22T06:06:12Z"
 approved_choice: "同意，用分享"
-implementation: in_progress
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 date: "2026-12-22"
@@ -106,7 +106,7 @@ flowchart LR
 | 8 | 已做 | 这几句写在随正文附上的说明里（`packages/prompt-catalog/src/site-post.ts`）：`apps/agent-service/test/prompt-catalog.unit.test.ts`「[ADR-0391] lists every word said about a shared post in the catalog and trusts its fixed text」；读过外来内容以后不会自己花钱、发送、改外部的东西：`packages/application/test/policy-fact-registry.unit.test.ts`「[ADR-0285] never lets a step that may spend, send or change something outside go ahead on its own, whether or not outside content was read and even when the owner asked for it」 | |
 | 9 | 已做 | 没有接推特的收费接口：不再出现「api.x.com、api.twitter.com」 | |
 | 10 | 已做 | 没有接推特的收费接口：不再出现「api.x.com、api.twitter.com」 | |
-| 11 | 没做 | 差：LINE 那边收到推文链接也走同一条路，等 [PR 1589](https://github.com/sixianli/himawari-agent/pull/1589) 合并后核对 | 2027-01-05 |
+| 11 | 已做 | `test/integration/chat-apps-line.test.ts`「[ADR-0391] hands over a post shared from X exactly as its link, marked as outside content」 | |
 | 12 | 已做 | Andy 选的是只用分享，所以不做公开 @：不再出现「api.x.com、api.twitter.com」 | |
 
 <a id="delivery-order"></a>
