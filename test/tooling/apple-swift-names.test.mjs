@@ -391,3 +391,28 @@ func skillSaved() -> Int {
   expect(caught('[(DemoRun(runId: "run:0a"))]')).toEqual([]);
   expect(caught('[("run:0a", "completed")]', "[(String, String)]")).toEqual([]);
 });
+
+it("fails the 2026-12-25 commit whose Mac test put one #require inside another", () => {
+  const caught = (body) =>
+    found({
+      "Tests/HimawariMacUITests/MacChatApprovalTests.swift": `
+func redInk() throws -> Int {
+${body}
+    return 0
+}
+`,
+    }).filter((problem) => problem.startsWith("macro "));
+  expect(
+    caught(`    let canvas = try #require(CGContext(
+        data: nil,
+        space: try #require(CGColorSpace(name: CGColorSpace.sRGB))
+    ))`),
+  ).toEqual([
+    "macro Tests/HimawariMacUITests/MacChatApprovalTests.swift:5 #require(… #require(…))",
+  ]);
+  expect(
+    caught(`    let colours = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+    let canvas = try #require(CGContext(data: nil, space: colours))`),
+  ).toEqual([]);
+  expect(caught("    #expect(try #require(state.items.first).key == 1)")).toEqual([]);
+});
