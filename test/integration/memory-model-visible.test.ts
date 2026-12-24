@@ -200,7 +200,10 @@ async function formedRun(
   const projection = new ContextProjectionService({
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
-    threads: { readCommittedMessagesByIds: async () => [] },
+    threads: {
+      readCommittedMessagesByIds: async () => [],
+      readFoldedOwnerMessages: async () => [],
+    },
     checkpoints: { read: async () => undefined },
     payloads: adapters.payload,
     artifacts: adapters.runPayloadArtifacts,

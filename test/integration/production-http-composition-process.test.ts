@@ -2834,12 +2834,36 @@ async function threadRevision(
 }
 
 it("[ADR-0285] answers three owner messages sent back to back in one run that sees all of them, through the inbox", async () => {
-  const service = await openInstalledMain();
+  const service = await openInstalledMain({ runPolicy: { inbox: { ownerWaitSeconds: 60 } } });
   const threadId = "thread-owner-inbox";
   let release = () => {};
   chatGate = new Promise<void>((resolve) => {
     release = resolve;
   });
+  chatReply = (request) =>
+    isAgentRequest({ path: "/v1/chat/completions", body: request })
+      ? { text: "收到。这就记下。稍后提醒你。", sentenceMs: 200 }
+      : { text: "好的" };
+  const beingPlaced = (count: number) =>
+    expect
+      .poll(
+        () => {
+          const database = openQualifiedDatabase(databasePath);
+          try {
+            return (
+              database
+                .prepare(
+                  "SELECT count(*) AS placed FROM inbox_events WHERE source_kind = 'owner_message' AND thread_id = ? AND status <> 'queued'",
+                )
+                .get(threadId) as { placed: number }
+            ).placed;
+          } finally {
+            database.close();
+          }
+        },
+        { timeout: 30_000 },
+      )
+      .toBe(count);
   try {
     await service.command("thread.create", "owner-inbox-create", {
       threadId,
@@ -2859,6 +2883,9 @@ it("[ADR-0285] answers three owner messages sent back to back in one run that se
         }),
       );
     }
+    await expect.poll(() => agentRequests(start).length, { timeout: 30_000 }).toBe(1);
+    await beingPlaced(2);
+    chatGate = beingPlaced(3);
     release();
     for (const runId of runIds) {
       const { run } = await waitForRunToLeaveExecution(service, threadId, runId);
@@ -2888,9 +2915,17 @@ it("[ADR-0285] answers three owner messages sent back to back in one run that se
     } finally {
       database.close();
     }
+    chatGate = undefined;
+    const thanked = await submitTurn(service, threadId, "owner-inbox-later", "第四句：谢谢");
+    expect(thanked.run?.status).toBe("completed");
+    const later = agentRequests(start).at(-1);
+    if (!later) throw new Error("AGENT_REQUEST_MISSING");
+    for (const text of [...texts, "第四句：谢谢"])
+      expect([text, later.raw.split(text).length - 1]).toEqual([text, 1]);
   } finally {
     release();
     chatGate = undefined;
+    chatReply = undefined;
     await service.stop();
   }
 }, 120_000);
