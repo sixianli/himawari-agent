@@ -33,15 +33,20 @@ function withoutBlockComments(text) {
   return text.replace(/\/\*[\s\S]*?\*\//gu, "");
 }
 
+function readNamesKeptByRenamedKinds(header) {
+  return new Map(
+    [
+      ...header.matchAll(
+        /^HK_EXTERN HK\w+TypeIdentifier const (HK\w+TypeIdentifier\w+) +API_DEPRECATED_WITH_REPLACEMENT\("(HK\w+TypeIdentifier\w+)"/gmu,
+      ),
+    ].map(([, before, now]) => [now, before]),
+  );
+}
+
 export function readIdentifiers(header) {
   const kinds = [];
-  let group = "";
+  const kept = readNamesKeptByRenamedKinds(header);
   for (const line of withoutBlockComments(header).split("\n")) {
-    const heading = /^\/\/ ([A-Z][A-Za-z ]+)$/u.exec(line);
-    if (heading) {
-      group = camel(heading[1].replaceAll(" ", ""));
-      continue;
-    }
     const declared =
       /^HK_EXTERN HK(\w+)TypeIdentifier const (HK\1TypeIdentifier(\w+)) +(API_\w+).*?;\s*(?:\/\/\s*(.*))?$/u.exec(
         line,
@@ -53,9 +58,8 @@ export function readIdentifiers(header) {
     if (!shape) throw new Error(`苹果新增了一族健康种类 ${family}，先决定怎么读再登记`);
     kinds.push({
       id: camel(suffix),
-      identifier,
+      identifier: kept.get(identifier) ?? identifier,
       shape,
-      group,
       ...(shape === "category" ? { values: note.trim() } : {}),
     });
   }
@@ -138,7 +142,7 @@ public enum HealthCatalog {
 ${catalog.kinds
   .map(
     (kind) =>
-      `        HealthKind(${quoted(kind.id)}, identifier: ${quoted(kind.identifier)}, shape: ${shape(kind)}, group: ${quoted(kind.group)}),\n`,
+      `        HealthKind(${quoted(kind.id)}, identifier: ${quoted(kind.identifier)}, shape: ${shape(kind)}),\n`,
   )
   .join("")}    ]
 

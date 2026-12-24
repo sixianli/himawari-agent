@@ -104,4 +104,16 @@ describe("the list of health kinds", () => {
     expect(camel("HeartRate")).toBe("heartRate");
     expect(readFactories("")).toEqual([]);
   });
+
+  it("asks for a renamed kind by the name the system still knows, and leaves other kinds alone", () => {
+    const header = [
+      "HK_EXTERN HKCategoryTypeIdentifier const HKCategoryTypeIdentifierStreetNoise API_AVAILABLE(ios(14.0)); // HKCategoryValueNoise",
+      "HK_EXTERN HKCategoryTypeIdentifier const HKCategoryTypeIdentifierEarphoneNoise API_AVAILABLE(ios(14.2)); // HKCategoryValueNoise",
+      'HK_EXTERN HKCategoryTypeIdentifier const HKCategoryTypeIdentifierNoise API_DEPRECATED_WITH_REPLACEMENT("HKCategoryTypeIdentifierStreetNoise", ios(13.0, 14.0));',
+    ].join("\n");
+    expect(readIdentifiers(header).map(({ id, identifier }) => [id, identifier])).toEqual([
+      ["streetNoise", "HKCategoryTypeIdentifierNoise"],
+      ["earphoneNoise", "HKCategoryTypeIdentifierEarphoneNoise"],
+    ]);
+  });
 });

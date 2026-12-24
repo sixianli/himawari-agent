@@ -12,13 +12,11 @@ public struct HealthKind: Sendable, Hashable, Identifiable {
     public let id: String
     public let identifier: String
     public let shape: Shape
-    public let group: String
 
-    init(_ id: String, identifier: String, shape: Shape, group: String) {
+    init(_ id: String, identifier: String, shape: Shape) {
         self.id = id
         self.identifier = identifier
         self.shape = shape
-        self.group = group
     }
 
     public var hasDailyFigure: Bool {
@@ -45,7 +43,7 @@ extension HealthCatalog {
     ]
 
     public static let kinds: [HealthKind] = {
-        let all = typed + HealthSpecialKind.allCases.map { HealthKind($0.rawValue, identifier: $0.rawValue, shape: .special($0), group: "") }
+        let all = typed + HealthSpecialKind.allCases.map { HealthKind($0.rawValue, identifier: $0.rawValue, shape: .special($0)) }
         return shownFirst.compactMap { id in all.first { $0.id == id } } + all.filter { !shownFirst.contains($0.id) }
     }()
 
