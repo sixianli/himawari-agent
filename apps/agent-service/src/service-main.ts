@@ -142,6 +142,7 @@ import { COMMAND_SILENCE_CHECK_INTERVAL_MS, CommandSilenceWatch } from "./comman
 import { ContextExternalContent } from "./context-external-content.js";
 import { readModelExams } from "./developer-screens/eval-rounds.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
+import { examCandidates, writeExamCandidates } from "./exam-candidates.js";
 import { JUDGMENT_DEPENDENCY, JudgmentMonitor } from "./judgment-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
@@ -1608,6 +1609,15 @@ export async function startTenantRuntime(
         event: "model_jobs.failed",
         code: stableErrorCode(error),
       });
+    const conversationModels = () =>
+      configuration.modelDescriptors.filter(
+        (descriptor) => descriptor.role !== "embedding" && descriptor.api === "openai-completions",
+      );
+    const examinable = ({ ref, model }: { readonly ref: string; readonly model: string }) => ({
+      ref,
+      model,
+      usable: availability.unavailable(ref) === undefined,
+    });
     const examined = {
       log: new ModelJobLog({
         scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
@@ -1617,37 +1627,50 @@ export async function startTenantRuntime(
       }),
       rounds: () => readModelExams(path.join(configuration.stateRoot, "evals", "rounds.jsonl")),
       catalog: () =>
-        configuration.modelDescriptors.flatMap((descriptor) =>
-          descriptor.role === "embedding" || descriptor.api !== "openai-completions"
-            ? []
-            : [
-                {
-                  ref: descriptor.ref,
-                  model: descriptor.model,
-                  usable: availability.unavailable(descriptor.ref) === undefined,
-                  usesTools: true,
-                  contextTokens: descriptor.contextWindow,
-                },
-              ],
-        ),
+        conversationModels().map((descriptor) => ({
+          ...examinable(descriptor),
+          usesTools: true,
+          contextTokens: descriptor.contextWindow,
+        })),
       onFailure: modelJobsFailed,
     };
     const modelJobs = new ModelJobs(examined);
     const automaticModelRef =
       configuration.modelDescriptors.find(({ role }) => role === "primary")?.ref ?? "";
+    const monthEndSpend = () =>
+      readMonthEndSpend({
+        metrics: activeRepository.developerMetrics(),
+        configuration,
+        now: Date.parse(clock.now()),
+        timeZone: ownerTimeZone.current(),
+      });
     const mainModel = new MainModel({
       ...examined,
       automaticRef: () => automaticModelRef,
-      spend: () =>
-        readMonthEndSpend({
-          metrics: activeRepository.developerMetrics(),
-          configuration,
-          now: Date.parse(clock.now()),
-          timeZone: ownerTimeZone.current(),
-        }),
+      spend: monthEndSpend,
       historyStillCached: async () => (await runs?.cacheKeepalive.historyStillCached()) ?? true,
     });
-    void mainModel.consider();
+    const considerModels = async () => {
+      await mainModel.consider();
+      try {
+        await writeExamCandidates(
+          path.join(configuration.stateRoot, "evals"),
+          examCandidates({
+            now: clock.now(),
+            main: await mainModel.state(),
+            models: conversationModels().map((descriptor) => ({
+              ...examinable(descriptor),
+              cost: descriptor.cost,
+              thinkingLevels: descriptor.thinkingLevels ?? [],
+            })),
+            spend: await monthEndSpend(),
+          }),
+        );
+      } catch (error) {
+        modelJobsFailed(error);
+      }
+    };
+    void considerModels();
     const observeModelResponse = (response: ModelResponse) => {
       void availability.observe(response);
       mainModel.answered(response.modelRef, response.model);
@@ -4851,7 +4874,10 @@ export async function startTenantRuntime(
             }
           : {}),
         tools,
-        mainModel,
+        mainModel: {
+          consider: considerModels,
+          afterCompaction: (compactedOn) => mainModel.afterCompaction(compactedOn),
+        },
         policy: createProductionRunPolicy({
           configuration,
           mainModel,

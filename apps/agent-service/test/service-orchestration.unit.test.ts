@@ -1183,6 +1183,35 @@ describe("web service composition and readiness", () => {
     await settle();
     expect(await exit).toBe(0);
   });
+  it("[ADR-0396] writes down which models can sit an exam, for the daily look at the catalog", async () => {
+    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-exam-candidates-"));
+    try {
+      configuration.stateRoot = stateRoot;
+      repository["developerMetrics"] = vi.fn(() => ({
+        readFacts: vi.fn(async () => ({ spend: [], calls: [] })),
+        recordReleaseStart: vi.fn(async () => {}),
+      }));
+      web();
+      start();
+      let written: unknown;
+      for (let step = 0; step < 100 && written === undefined; step += 1) {
+        await vi.advanceTimersByTimeAsync(50);
+        written = await readFile(path.join(stateRoot, "evals", "candidates.json"), "utf8")
+          .then((text) => JSON.parse(text) as unknown)
+          .catch(() => undefined);
+      }
+      expect(written).toMatchObject({
+        schema: "himawari-exam-candidates.v1",
+        answering: null,
+        models: [{ fitsMonthlyCap: false }],
+      });
+      signal?.();
+      await settle();
+      expect(await exit).toBe(0);
+    } finally {
+      await rm(stateRoot, { recursive: true, force: true });
+    }
+  });
   it("binds the default model admission to the Run boot lease consumer", async () => {
     const f = web();
     const gate = {

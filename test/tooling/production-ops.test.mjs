@@ -4997,6 +4997,53 @@ else if (!held[verb]) process.exit(1);
     ...overrides,
   });
 
+  it("exam-candidates prints the service's list and each exam's marks, never a question or an answer", () => {
+    const directory = temporary();
+    const rounds = path.join(directory, "evals", "rounds.jsonl");
+    mkdirSync(path.dirname(rounds), { recursive: true });
+    const environment = {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_EVAL_ROUNDS: rounds,
+    };
+    const lines = (child) =>
+      child.stdout.split("\n").filter((text) => text.startsWith("OPS_EVAL_EXAM_"));
+    const early = run("exam-candidates", directory, environment).child;
+    expect(early.stderr).toBe("");
+    expect(early.status).toBe(0);
+    expect(lines(early)).toEqual([
+      "OPS_EVAL_EXAM_CANDIDATES_MISSING the service has not written its list yet",
+    ]);
+
+    const candidates = { schema: "himawari-exam-candidates.v1", models: [{ model: "small" }] };
+    writeFileSync(path.join(directory, "evals", "candidates.json"), JSON.stringify(candidates));
+    const exam = { model: "small", thinkingLevel: null, questionsInSet: 1, spentUsd: 0.2 };
+    const round = {
+      suite: "memory-dream",
+      questionsSha256: "d",
+      recordedAt: "2027-01-05T00:00:00.000Z",
+    };
+    writeFileSync(
+      rounds,
+      [
+        { ...round, questions: [{ id: "routine", ok: true }] },
+        {
+          ...round,
+          exam,
+          questions: [{ id: "q1", ok: false, usd: 0.1, ms: 9, title: "dinner", reason: "wrong" }],
+        },
+      ]
+        .map((entry) => `${JSON.stringify(entry)}\n`)
+        .join(""),
+    );
+    const { child } = run("exam-candidates", directory, environment);
+    expect(child.status).toBe(0);
+    expect(lines(child)).toEqual([
+      `OPS_EVAL_EXAM_CANDIDATES ${JSON.stringify(candidates)}`,
+      `OPS_EVAL_EXAM_ROUND ${JSON.stringify({ ...round, exam, questions: [{ id: "q1", ok: false, usd: 0.1 }] })}`,
+    ]);
+    expect(child.stdout).not.toContain("dinner");
+  });
+
   it("eval-record-key makes the private key once on the server and prints only the public half", () => {
     const directory = temporary();
     const environment = evalRecordEnvironment(directory);

@@ -55,6 +55,7 @@ on:
           - speech-probe
           - eval-record
           - eval-record-key
+          - exam-candidates
           - inbox-requeue
           - request-shapes-restore
           - masking-gap
