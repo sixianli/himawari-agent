@@ -87,7 +87,7 @@ export function backgroundModelAdmission(
         settle: async (usage) => {
           await options.budget.settle({
             ...identity,
-            actualCostMicros: modelInvocationCostMicros(usage, input.pricing, input.provider),
+            actualCostMicros: modelInvocationCostMicros(usage, input.pricing),
             settledAt: options.now(),
           });
         },

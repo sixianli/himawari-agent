@@ -25,6 +25,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
@@ -38,7 +39,6 @@ import {
   ProductionMessageOptions,
 } from "../../apps/agent-service/src/production-message-options.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-options");

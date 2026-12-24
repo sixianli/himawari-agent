@@ -352,7 +352,9 @@ function resolve(types, name, file) {
     (part) => !declares(part) && !otherOwners.has(moduleOf(part.file)),
   );
   const all = [...declared, ...extensions];
+  const namesakes = parts.filter((part) => otherOwners.has(moduleOf(part.file)));
   return {
+    membersOfNamesakes: new Set(namesakes.flatMap(({ members }) => [...members])),
     kinds: new Set(declared.map(({ kind }) => kind)),
     inits: all.flatMap(({ inits }) => inits),
     members: new Set(all.flatMap(({ members }) => [...members])),
@@ -549,8 +551,8 @@ function missingMembers({ file, code }, types) {
   for (const match of code.matchAll(/(?<![\w@.])([A-Z]\w*)\.`?(\w+)`?/gu)) {
     const [, name, member] = match;
     const type = renamed.has(name) ? null : resolve(types, name, file);
-    if (!type || type.kinds.has("class") || GIVEN_BY_SWIFT.has(member) || type.members.has(member))
-      continue;
+    if (!type || GIVEN_BY_SWIFT.has(member) || type.members.has(member)) continue;
+    if (type.kinds.has("class") && !type.membersOfNamesakes.has(member)) continue;
     if ([...type.parents].some((parent) => resolve(types, parent, file)?.members.has(member)))
       continue;
     problems.push({ index: match.index, kind: "member", text: `${name}.${member}` });

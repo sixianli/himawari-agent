@@ -2,11 +2,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Writable } from "node:stream";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-} from "@himawari-agent/persistence-sqlite";
+import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { CONFIGURATION_SCHEMA_VERSION, initializeStateRoot } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
 import { runAdminCli } from "../src/index.ts";
@@ -93,8 +90,7 @@ async function prepare(withBundle: boolean) {
   roots.push(root);
   const layout = await initializeStateRoot(root);
   const databasePath = path.join(layout.data, "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES ('owner-thread-cli', 0)").run();
   database
     .prepare(

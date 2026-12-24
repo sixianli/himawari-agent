@@ -597,7 +597,10 @@ export class ProductThreadGatewayAdapter
               files: files.get(message.id) ?? [],
               memoryNotices: memoryNotices.get(message.id) ?? [],
             })),
-            runs: result.runs.map((run) => ({ ...run, runId: run.runId })),
+            runs: result.runs.map(({ setAside: _setAside, ...run }) => ({
+              ...run,
+              runId: run.runId,
+            })),
             nextSequence,
             snapshotRef,
             generatedAt,

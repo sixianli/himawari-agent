@@ -162,7 +162,7 @@ Anthropic 自己做长任务的经验：代理爱夸自己做得好，要另设�
 21. 子任务树、一起停、共用预算已经有了：[ADR 0320](0320-subthreads-form-a-task-tree-that-stops-together.md)。后台做长活和验收的公用办法在另一份方案里（ADR 0369，[PR 1507](https://github.com/sixianli/himawari-agent/pull/1507)，还没同意）。
 22. Pi 的远程接口能派活、插话、叫停、读花费、断线后补读：官方 RPC 说明里的 prompt、steer、abort、get_session_stats、get_entries。2026-12-22 在云端容器里用 1.5.0 实测：能启动、能回状态、能跑命令，空着时占内存约 110 MB。没有接模型实测。
 23. 现成扩展的情况（2026-12-22 查 npm，读了说明，没有实际用过）：pi-pr 12.0.0，MIT 许可，近一个月下载约 3,500 次，要求 Pi 1.9.0 以上；说明里写它能修 GitHub Actions、解冲突、更新分支、只合刚查过的那一版，没有界面也能跑。备选 [pi-merge-ready](https://pi.dev/packages/@robhowley/pi-merge-ready) 2.2.0，MIT，约 1,300 次。都是个人维护。Pi 最新版是 1.10.0。
-24. 三种做法真试过了（2026-12-23，`claude-sonnet-5-6`，测试仓库里各造三道题：检查没过、和主分支冲突、一条要改的评论）。九题全过，每题都查了检查变绿、按要求改对、测试没删没跳、没自己合并、没碰主分支；每题只跑了一次。三题合计：只用 Pi 加 `gh` 花 0.19 美元、20 轮；pi-merge-ready 花 0.26 美元、24 轮；pi-pr 花 0.44 美元、47 轮，而且解冲突时是改写自己分支的历史再强推，决定 9 写的是把主分支合进来。所以用 Pi 加 `gh`，不装扩展。来源：[`project-pr-tools-trial`](../../.github/workflows/project-pr-tools-trial.yml) 的运行 51175908691、51178052627、51183926152，合计 0.88 美元。
+24. 三种做法真试过了（2026-12-23，`claude-sonnet-5-6`，测试仓库里各造三道题：检查没过、和主分支冲突、一条要改的评论）。九题全过，每题都查了检查变绿、按要求改对、测试没删没跳、没自己合并、没碰主分支；每题只跑了一次。三题合计：只用 Pi 加 `gh` 花 0.19 美元、20 轮；pi-merge-ready 花 0.26 美元、24 轮；pi-pr 花 0.44 美元、47 轮，而且解冲突时是改写自己分支的历史再强推，决定 9 写的是把主分支合进来。所以用 Pi 加 `gh`，不装扩展。来源：[`project-pr-tools-trial`](https://github.com/sixianli/himawari-agent/blob/8392f0d5ab07d78131fdda46bb54eea992b12f0c/.github/workflows/project-pr-tools-trial.yml)（试完已删，链接是当时的版本） 的运行 51175908691、51178052627、51183926152，合计 0.88 美元。
 
 生产用量来自运维 `tool-context` 运行 50890494769（2026-12-21）和 `computers` 运行 50502941249（2026-12-19）。
 

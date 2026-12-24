@@ -19,7 +19,7 @@ import {
   repositoryRoot,
   validateRecord,
 } from "../../scripts/ci/contracts.mjs";
-import { execute, sumCounts, vitestCounts } from "../../scripts/ci/execute.mjs";
+import { execute, slowestCases, sumCounts, vitestCounts } from "../../scripts/ci/execute.mjs";
 import { publish, publishQuality, redactReport } from "../../scripts/ci/publish.mjs";
 import { validateQualityPolicy } from "../../scripts/ci/quality-policy.mjs";
 import { required } from "../../scripts/ci/required.mjs";
@@ -216,6 +216,25 @@ describe("受控子进程与真实报告", () => {
         { cwd: root, env: {}, log: path.join(root, "limit.log") },
       ),
     ).toMatchObject({ termination: "output_limit", exitCode: 128 });
+  });
+  it("从执行记录挑出用时最长的几条用例", () => {
+    const report = {
+      testResults: [
+        {
+          name: path.resolve("a.test.ts"),
+          assertionResults: [
+            { fullName: "quick", duration: 3.2 },
+            { fullName: "slow", duration: 4100.6 },
+          ],
+        },
+        { name: path.resolve("b.test.ts"), assertionResults: [{ title: "middle", duration: 900 }] },
+        { name: path.resolve("c.test.ts"), assertionResults: [{ title: "never ran" }] },
+      ],
+    };
+    expect(slowestCases(report, 2)).toEqual([
+      { milliseconds: 4101, file: "a.test.ts", title: "slow" },
+      { milliseconds: 900, file: "b.test.ts", title: "middle" },
+    ]);
   });
   it("从执行记录计数，拒绝空项目和自相矛盾的成功", () => {
     const report = { success: true, testResults: [{ assertionResults: [{ status: "passed" }] }] };

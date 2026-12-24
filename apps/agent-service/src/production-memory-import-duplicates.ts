@@ -1,17 +1,15 @@
-import type { ProductConfiguration } from "@himawari-agent/application";
 import {
+  IMPORT_DUPLICATE_DEFAULTS,
   type ImportDuplicateAnswer,
-  type ImportDuplicateConfiguration,
   type ImportDuplicateDecisionPort,
+  ImportDuplicateJudgment,
+  type ImportDuplicateSettings,
   type ImportDuplicateVerdict,
   importDuplicateVerdict,
+  type JudgmentPort,
+  type ProductConfiguration,
 } from "@himawari-agent/application";
-import {
-  type HostProviderSecretSource,
-  MemoryImportDuplicateDecision,
-} from "@himawari-agent/platform-node";
 import { looksLikeCredential } from "./production-memory-classification.js";
-import { resolveConfiguredSecretRequirement } from "./production-model-composition.js";
 
 export interface ImportDuplicateExisting {
   readonly memoryId: string;
@@ -26,22 +24,12 @@ export interface ImportDuplicateResult {
 const SKIPPED: ImportDuplicateResult = Object.freeze({ verdict: "skipped", memoryId: null });
 const CONCURRENT_REQUESTS = 4;
 
-export type ImportDuplicateSettings = Pick<
-  ImportDuplicateConfiguration,
-  | "yesAtLeastPermille"
-  | "noAtMostPermille"
-  | "existingPerRequest"
-  | "existingCharactersPerRequest"
-  | "candidatesPerRequest"
-  | "maximumExistingMemories"
-  | "maximumRequests"
-  | "dailyMaximumRequests"
-  | "requestTimeoutMs"
->;
-
 export interface ImportDuplicateExistingScan {
   readonly complete: boolean;
 }
+
+const matchStrength = ({ matchKey, confidence }: ImportDuplicateAnswer) =>
+  matchKey === null ? -1 : confidence;
 
 const MAXIMUM_CANDIDATE_CHARACTERS = 2000;
 
@@ -144,7 +132,6 @@ export class ProductionImportDuplicateChecker {
           candidates: job.group.map((index) => ({
             text: [...(candidates[index] ?? "")].slice(0, MAXIMUM_CANDIDATE_CHARACTERS).join(""),
           })),
-          signal: AbortSignal.timeout(this.#settings.requestTimeoutMs),
         });
         for (const [position, index] of job.group.entries()) {
           const answer = answers[position];
@@ -153,8 +140,7 @@ export class ProductionImportDuplicateChecker {
             continue;
           }
           const current = best.get(index);
-          if (!current || answer.probabilityPermille > current.probabilityPermille)
-            best.set(index, answer);
+          if (!current || matchStrength(answer) > matchStrength(current)) best.set(index, answer);
         }
       } catch (error) {
         for (const index of job.group) incomplete.add(index);
@@ -185,43 +171,20 @@ export class ProductionImportDuplicateChecker {
 }
 
 export function productionImportDuplicateChecker(
-  configuration: ProductConfiguration,
-  secretSource: HostProviderSecretSource,
+  configuration: Pick<ProductConfiguration, "runPolicy">,
+  judge: JudgmentPort | undefined,
   onFailure: (error: unknown) => void,
-  options: {
-    readonly fetch?: typeof globalThis.fetch;
-    readonly baseUrl?: string;
-    readonly now?: () => string;
-  } = {},
+  now: () => string,
 ): ProductionImportDuplicateChecker | undefined {
-  const route = configuration.runPolicy?.importDuplicates;
-  if (!route) return undefined;
-  const secret = resolveConfiguredSecretRequirement(configuration, route.secretRef);
-  if (!secret) throw new Error("IMPORT_DUPLICATE_SECRET_REQUIRED");
-  if (!secretSource.productionSuitable)
-    throw new TypeError("IMPORT_DUPLICATE_UNSAFE_SECRET_SOURCE");
-  let apiKey: Promise<string> | undefined;
+  const settings = judge?.settings("importDuplicate");
+  if (!judge || !settings) return undefined;
   return new ProductionImportDuplicateChecker({
-    decision: new MemoryImportDuplicateDecision({
-      model: route.model,
-      apiKey: () => {
-        apiKey ??= secretSource.resolve(secret.secretRef, secret.secretVersion).then(
-          (value) => {
-            if (value.trim().length === 0) throw new Error("IMPORT_DUPLICATE_SECRET_EMPTY");
-            return value;
-          },
-          (error: unknown) => {
-            apiKey = undefined;
-            throw error;
-          },
-        );
-        return apiKey;
-      },
-      ...(options.fetch ? { fetch: options.fetch } : {}),
-      ...(options.baseUrl ? { baseUrl: options.baseUrl } : {}),
-    }),
-    settings: route,
+    decision: new ImportDuplicateJudgment(judge),
+    settings: {
+      ...(configuration.runPolicy?.importDuplicates ?? IMPORT_DUPLICATE_DEFAULTS),
+      minConfidence: settings.minConfidence,
+    },
     onFailure,
-    now: options.now ?? (() => new Date().toISOString()),
+    now,
   });
 }

@@ -1,5 +1,12 @@
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
@@ -13,6 +20,7 @@ export const SCROLL_UNIT = "scroll";
 export const BUILD_UNIT = "build";
 export const WHOLE_END_TO_END = "e2e:*";
 const END_TO_END_PREFIX = "e2e:";
+const END_TO_END_LOG = "ios-e2e/test.log";
 const UI_PREFIX = "ui:";
 
 export function kindOf(unit) {
@@ -37,31 +45,32 @@ export function allUnits(files, read, { client = true, e2e = true } = {}) {
   return units;
 }
 
+export const PIECE_MINUTES = 17;
+const UNKNOWN_SECONDS = 60;
+
 export function splitUnits(units, seconds = {}) {
   const known = Object.values(seconds).filter(Number.isFinite);
-  const typical = known.length > 0 ? known.sort((a, b) => a - b)[Math.floor(known.length / 2)] : 0;
+  const typical =
+    known.length > 0 ? known.sort((a, b) => a - b)[Math.floor(known.length / 2)] : UNKNOWN_SECONDS;
   const cost = (unit) => seconds[unit] ?? typical;
-  const total = (list) => list.reduce((sum, unit) => sum + cost(unit), 0);
   const backend = units.filter((unit) => kindOf(unit) === "e2e");
   const rest = units.filter((unit) => kindOf(unit) !== "e2e");
-  if (backend.length === 0) return balance([], rest, cost);
-  if (rest.length === 0) return [backend];
-  if (known.length === 0) return [rest, backend];
-  return balance(backend, rest, cost, total(backend));
+  return [rest, backend].flatMap((group) => pieces(group, cost));
 }
 
-function balance(second, rest, cost, already = 0) {
-  if (rest.length < 2 || rest.every((unit) => cost(unit) === 0))
-    return [rest, second].filter((part) => part.length > 0);
-  const parts = [[], [...second]];
-  const loads = [0, already];
-  const longestFirst = [...rest].sort((a, b) => cost(b) - cost(a) || a.localeCompare(b));
+function pieces(units, cost) {
+  const total = units.reduce((sum, unit) => sum + cost(unit), 0);
+  const parts = Array.from({ length: Math.ceil(total / (PIECE_MINUTES * 60)) }, () => ({
+    units: [],
+    load: 0,
+  }));
+  const longestFirst = [...units].sort((a, b) => cost(b) - cost(a) || a.localeCompare(b));
   for (const unit of longestFirst) {
-    const lighter = loads[0] <= loads[1] ? 0 : 1;
-    parts[lighter].push(unit);
-    loads[lighter] += cost(unit);
+    const lightest = parts.reduce((one, other) => (other.load < one.load ? other : one));
+    lightest.units.push(unit);
+    lightest.load += cost(unit);
   }
-  return parts.filter((part) => part.length > 0);
+  return parts.map((part) => part.units);
 }
 
 const CASE =
@@ -104,6 +113,13 @@ export function judgePullRequestTests(units, log, { status, outOfTime }) {
     return { unit, ...(outcome ?? judgeTests([unit], log, status)[0]) };
   });
 }
+
+export const leaveUnfinished = (results) =>
+  results.map((result) =>
+    result.state === "failed" && result.why !== undefined
+      ? { unit: result.unit, state: "left" }
+      : result,
+  );
 
 export function judgeEndToEnd(units, log, status) {
   const whole = units.includes(WHOLE_END_TO_END);
@@ -295,6 +311,7 @@ export async function runUnits({
     const outcome = await go();
     return { ...outcome, seconds: Math.round((Date.now() - started) / 1000) };
   };
+  const settled = (judged, outOfTime) => (outOfTime ? leaveUnfinished(judged) : judged);
   const ui = units.filter((unit) => kindOf(unit) === "ui");
   if (ui.length > 0) {
     const stopSampling = sampleBusyApp({ root, work });
@@ -318,7 +335,7 @@ export async function runUnits({
     results.push(
       ...(pullRequest
         ? judgePullRequestTests(ui, log, { status, outOfTime })
-        : judgeTests(ui, log, status)),
+        : settled(judgeTests(ui, log, status), outOfTime)),
     );
     if (status !== 0)
       for (const message of failureMessages(path.join(work, "ui.xcresult")))
@@ -360,10 +377,11 @@ export async function runUnits({
         limitMs: left(),
       }),
     );
+    const seen = outOfTime ? `${log}\n${reader(work)(END_TO_END_LOG)}` : log;
     results.push(
       ...(pullRequest
-        ? judgePullRequestTests(e2e, log, { status, outOfTime })
-        : judgeEndToEnd(e2e, log, status)),
+        ? judgePullRequestTests(e2e, seen, { status, outOfTime })
+        : settled(judgeEndToEnd(e2e, seen, status), outOfTime)),
     );
   }
   if (steps.length === 0) return results;
@@ -380,6 +398,9 @@ export async function runUnits({
 
 export const failing = (results) =>
   results.filter((result) => result.state === "failed").map((result) => result.unit);
+
+export const unfinished = (results) =>
+  results.filter((result) => result.state === "left").map((result) => result.unit);
 
 export function reader(root) {
   return (file) => {
@@ -404,6 +425,31 @@ export function trackedAppleFiles(root) {
 function option(name) {
   const at = process.argv.indexOf(name);
   return at > 0 ? process.argv[at + 1] : undefined;
+}
+
+export function suiteReport({ results, known, pullRequest = false }) {
+  const failed = failing(results);
+  const left = unfinished(results);
+  const lines = [
+    ...results
+      .filter((each) => each.state === "failed")
+      .map(
+        ({ unit, why }) =>
+          `IPHONE_SUITE_FAILED ${unit} ${why ?? ""}${known.has(unit) ? "（已知，等修）" : ""}`,
+      ),
+    ...left.map((unit) =>
+      pullRequest
+        ? `::notice title=ui-test-left-for-main::UI_TEST_LEFT_FOR_MAIN ${unit} 时间不够没跑，合并后的整套测试会跑`
+        : `IPHONE_SUITE_LEFT ${unit} 时间用完没跑完，换一台机器再跑`,
+    ),
+    `IPHONE_SUITE ran=${results.length - left.length} failed=${failed.length} left=${left.length} known=${failed.filter((unit) => known.has(unit)).length}`,
+  ];
+  const again = pullRequest ? failed : [...failed, ...left];
+  return {
+    lines,
+    failed: failed.length,
+    exitCode: again.every((unit) => known.has(unit)) ? 0 : 1,
+  };
 }
 
 async function main() {
@@ -434,19 +480,14 @@ async function main() {
     ...(Number.isFinite(limitMs) ? { limitMs } : {}),
   });
   writeFileSync(path.join(out, "results.json"), `${JSON.stringify(results, null, 2)}\n`);
-  const failed = failing(results);
-  for (const result of results.filter((each) => each.state === "failed"))
-    process.stdout.write(
-      `IPHONE_SUITE_FAILED ${result.unit} ${result.why ?? ""}${known.has(result.unit) ? "（已知，等修）" : ""}\n`,
-    );
-  for (const result of results.filter((each) => each.state === "left"))
-    process.stdout.write(
-      `::notice title=ui-test-left-for-main::UI_TEST_LEFT_FOR_MAIN ${result.unit} 时间不够没跑，合并后的整套测试会跑\n`,
-    );
-  process.stdout.write(
-    `IPHONE_SUITE ran=${results.length} failed=${failed.length} known=${failed.filter((unit) => known.has(unit)).length}\n`,
-  );
-  process.exitCode = failed.every((unit) => known.has(unit)) ? 0 : 1;
+  const { lines, failed, exitCode } = suiteReport({
+    results,
+    known,
+    pullRequest: until !== undefined,
+  });
+  process.stdout.write(`${lines.join("\n")}\n`);
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `failed=${failed}\n`);
+  process.exitCode = exitCode;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) await main();

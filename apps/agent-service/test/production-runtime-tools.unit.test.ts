@@ -2158,9 +2158,17 @@ function everyToolOptions(f: ReturnType<typeof fixture>) {
 
 it("[ADR-0257] offers every tool through the action registry with unchanged definitions and order", async () => {
   const f = fixture();
-  const descriptors = await new ProductionRuntimeTools(everyToolOptions(f)).listAuthorized(
+  const offered = await new ProductionRuntimeTools(everyToolOptions(f)).listAuthorized(
     invocation.runId,
     [invocation.capabilityHandleRef],
+  );
+  expect(
+    offered
+      .filter((tool) => tool.definition === undefined && tool.showsWebPages === true)
+      .map(({ name }) => name),
+  ).toEqual(["web_search", "web_fetch"]);
+  const descriptors = offered.map((tool) =>
+    Object.fromEntries(Object.entries(tool).filter(([field]) => field !== "showsWebPages")),
   );
   expect(descriptors.map(({ name }) => name)).toEqual(EVERY_TOOL_NAMES);
   expect(createHash("sha256").update(JSON.stringify(descriptors)).digest("hex")).toBe(
@@ -2342,6 +2350,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "missed_record",
     "plan_item_create",
     "plan_item_update",
+    "project_manage",
     "proposal_outcome_record",
     "reminder_cancel",
     "reminder_create",
@@ -2384,7 +2393,6 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
         const kind = kinds[runId];
         return kind ? { threadId: `thread:${runId}`, kind } : undefined;
       },
-      opensProjects: false,
       canOpenSubthreads: async (threadId) => threadId === "thread:run:mid",
     },
     threadTasks: { run: vi.fn() },

@@ -16,8 +16,8 @@ import type {
 import {
   ApplicationPortError,
   actionIntentFingerprint,
-  type PortErrorCode,
   PORT_ERROR_CODES,
+  type PortErrorCode,
   SessionTraceRecorder,
 } from "@himawari-agent/application";
 import type { ProductAuthorityFence } from "@himawari-agent/domain";
@@ -38,6 +38,7 @@ import {
   type SqliteRecoveryAuthorityScope,
   SqliteReliableEventPublisher,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import {
   attentionStatePortConformance,
@@ -54,7 +55,6 @@ import {
   isProcessRecordWrite,
   SqliteDurableOperations,
 } from "../../packages/persistence-sqlite/src/sqlite-durable-operations.ts";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-conformance");

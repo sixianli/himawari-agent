@@ -15,58 +15,49 @@ import { EnvHttpProxyAgent, fetch as proxiedFetch } from "undici";
 import { ProductPathDevice } from "../../test/fixtures/product-path-device-client.ts";
 import { installProductPath } from "../../test/fixtures/product-path-harness.ts";
 import {
-  OPENCODE_GO_COST,
-  OPENCODE_GO_MODEL,
-} from "../../test/integration/fixtures/openrouter-live-configuration.ts";
-import { startModelRelay } from "../../test/integration/tool-use/relay.ts";
+  assertToolLoading,
+  requestToolNames,
+  seedToolUsage,
+  type ToolLoadingSeen,
+  ToolLoadingWatch,
+  toolLoadingFrom,
+  toolUsageFor,
+} from "../../test/fixtures/tool-loading.ts";
+import { type RelayExchange, startModelRelay } from "../../test/integration/tool-use/relay.ts";
 import { createEvalBudget, type EvalBudgetExceeded } from "./eval-budget.mjs";
 import {
   assertToolsReachedComputer,
   readComputerWorkspace,
   requireEvalComputers,
 } from "./eval-computer.ts";
+import { API_KEY, EVAL_MODEL, EVAL_UPSTREAM } from "./eval-model.ts";
+import { type ProjectOutcome, readProjects, unsettledLineEndings } from "./eval-projects.ts";
+import type { OwnerAnswer, OwnerAtHand } from "./owner-at-hand.ts";
 import { settleState } from "./task-tree-score.mjs";
 
-const UPSTREAM = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
 const MESSAGES_ENDPOINT = "/v1/messages";
-const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
 const SETTLE_TIMEOUT_MS = Number(process.env["EVAL_SETTLE_MS"] ?? "480000");
 const QUIET_MS = 8_000;
 const CONTEXT_WINDOW = 1_048_576;
 const MAX_TOKENS = 32_768;
+const OWNER_LOOKS_EVERY_MS = 1_000;
 const WORKSPACE_FILE_LIMIT = 200;
 const WORKSPACE_BYTES_LIMIT = 64 * 1024;
 
-export const PRODUCT_PATH_UPSTREAM = UPSTREAM;
+export const PRODUCT_PATH_UPSTREAM = EVAL_UPSTREAM;
 
-function modelCost(): typeof OPENCODE_GO_COST {
-  const raw = process.env["EVAL_MODEL_COST"];
-  if (raw === undefined || raw.trim() === "") return OPENCODE_GO_COST;
-  const parsed = JSON.parse(raw) as Record<string, unknown>;
-  const field = (name: keyof typeof OPENCODE_GO_COST) => {
-    const value = parsed[name];
-    if (typeof value !== "number" || !Number.isFinite(value) || value < 0)
-      throw new Error(`EVAL_MODEL_COST_INVALID ${name}`);
-    return value;
-  };
-  return Object.freeze({
-    input: field("input"),
-    output: field("output"),
-    cacheRead: field("cacheRead"),
-    cacheWrite: field("cacheWrite"),
-  });
-}
-
-export const PRODUCT_PATH_MODEL = Object.freeze({
-  model: process.env["EVAL_MODEL"]?.trim() || OPENCODE_GO_MODEL,
-  cost: modelCost(),
-  messagesEndpoint: process.env["EVAL_MODEL_API"] === "anthropic-messages",
-});
+export const PRODUCT_PATH_MODEL = EVAL_MODEL;
 
 export interface Turn {
   readonly afterOpened?: number;
   readonly afterToolCalls?: number;
+  readonly afterSeconds?: number;
   readonly say: string;
+}
+
+export interface Interjection {
+  readonly say: string;
+  readonly sentAt: number;
 }
 
 export interface TrialInput {
@@ -75,20 +66,40 @@ export interface TrialInput {
   readonly message: string;
   readonly files?: readonly { readonly path: string; readonly content: string }[];
   readonly turns: readonly Turn[];
+  readonly approves?: readonly string[];
+  readonly settleMs?: number;
+  readonly stopWhen?: (progress: Pick<TrialOutcome, "interjections" | "modelCalls">) => boolean;
+  readonly inspect?: (made: MadeProjects) => Promise<unknown>;
+  readonly ownerAtHand?: OwnerAtHand;
 }
 
-export type Ending = "quiet" | "waiting_owner" | "timeout";
+export interface MadeProjects {
+  readonly ownerId: string;
+  readonly computers: UserComputerClient;
+  readonly projects: readonly ProjectOutcome[];
+}
+
+export interface TurnMeasure {
+  readonly sentAt: number;
+  readonly calmAt: number;
+  readonly receiptsUsd: number;
+  readonly mainInputTokens: number;
+}
+
+export type Ending = "quiet" | "waiting_owner" | "timeout" | "stopped";
 
 export interface TrialOutcome {
   readonly ending: Ending;
   readonly turnsSent: number;
   readonly lateTurns: readonly string[];
+  readonly interjections: readonly Interjection[];
   readonly answers: readonly string[];
   readonly summary: unknown;
   readonly toolCalls: number;
-  readonly ledgerUsd: number;
+  readonly receiptsUsd: number;
   readonly toolSteps: readonly {
     readonly runId: string;
+    readonly itemId: string;
     readonly name: string;
     readonly phase: string;
     readonly input: string;
@@ -96,6 +107,20 @@ export interface TrialOutcome {
   }[];
   readonly workspace: Readonly<Record<string, string>>;
   readonly approvalsPending: readonly string[];
+  readonly measures: readonly TurnMeasure[];
+  readonly modelCalls: readonly RelayExchange[];
+  readonly runs: readonly {
+    readonly runId: string;
+    readonly threadId: string;
+    readonly status: string;
+    readonly createdAt: string;
+    readonly updatedAt: string;
+  }[];
+  readonly toolLoading: ToolLoadingSeen;
+  readonly approvalsGiven: readonly string[];
+  readonly projects: readonly ProjectOutcome[];
+  readonly inspected: unknown;
+  readonly asked: readonly OwnerAnswer[];
 }
 
 const FINISHED_RUNS = ["completed", "failed", "cancelled"];
@@ -105,9 +130,9 @@ function busy(databasePath: string): {
   runs: number;
   awaitingApproval: number;
   inbox: number;
+  lineEndings: number;
   subthreads: number;
   toolCalls: number;
-  ledgerMicros: number;
 } {
   const database = new Database(databasePath, { readonly: true, fileMustExist: true });
   try {
@@ -125,14 +150,11 @@ function busy(databasePath: string): {
         `SELECT count(*) AS n FROM inbox_events WHERE status NOT IN (${SETTLED_INBOX.map(() => "?").join(", ")})`,
         SETTLED_INBOX,
       ),
+      lineEndings: unsettledLineEndings(database),
       subthreads: count("SELECT count(*) AS n FROM subthreads", []),
       toolCalls: count("SELECT count(*) AS n FROM trace_events WHERE event_type = ?", [
         "runtime.tool_intent",
       ]),
-      ledgerMicros: count(
-        "SELECT coalesce(sum(coalesce(actual_cost_micros, estimated_cost_micros)), 0) AS n FROM model_budget_allocations WHERE status IN (?, ?)",
-        ["settled", "unknown"],
-      ),
     };
   } finally {
     database.close();
@@ -140,36 +162,110 @@ function busy(databasePath: string): {
 }
 
 async function until(
-  check: () => boolean,
+  check: () => boolean | Promise<boolean>,
   timeoutMs: number,
   intervalMs = 1_000,
 ): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (check()) return true;
+    if (await check()) return true;
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
   return check();
 }
 
-async function settle(databasePath: string, timeoutMs: number): Promise<Ending> {
+function mainInputTokens(databasePath: string, mainThreadId: string): number {
+  const database = new Database(databasePath, { readonly: true, fileMustExist: true });
+  try {
+    const row = database
+      .prepare(
+        `SELECT u.input_tokens AS tokens FROM model_usage_observations u
+         JOIN runs r ON r.id = u.run_id
+         WHERE r.thread_id = ? AND u.source = 'agent-stream'
+         ORDER BY u.occurred_at DESC LIMIT 1`,
+      )
+      .get(mainThreadId) as { tokens: number } | undefined;
+    return row?.tokens ?? 0;
+  } finally {
+    database.close();
+  }
+}
+
+function runTimes(databasePath: string): TrialOutcome["runs"] {
+  const database = new Database(databasePath, { readonly: true, fileMustExist: true });
+  try {
+    return database
+      .prepare(
+        `SELECT id AS runId, thread_id AS threadId, status, created_at AS createdAt,
+          updated_at AS updatedAt FROM runs ORDER BY created_at`,
+      )
+      .all() as TrialOutcome["runs"][number][];
+  } finally {
+    database.close();
+  }
+}
+
+async function settle(
+  databasePath: string,
+  timeoutMs: number,
+  answerApprovals: () => Promise<boolean>,
+  ownerAnswers = false,
+  stopNow: () => boolean = () => false,
+): Promise<{ readonly ending: Ending; readonly calmAt: number }> {
   let calm: { state: Exclude<Ending, "timeout">; since: number } | null = null;
-  const done = await until(() => {
+  const done = await until(async () => {
+    if (stopNow()) {
+      calm = { state: "stopped", since: Date.now() };
+      return true;
+    }
+    if (await answerApprovals()) {
+      calm = null;
+      return false;
+    }
     const counts = busy(databasePath);
     const state = settleState({
       unfinishedRuns: counts.runs,
       awaitingApprovalRuns: counts.awaitingApproval,
-      pendingInbox: counts.inbox,
+      pendingInbox: counts.inbox + counts.lineEndings,
     });
-    if (state === "busy") {
+    if (state === "busy" || (ownerAnswers && state === "waiting_owner")) {
       calm = null;
       return false;
     }
     if (calm?.state !== state) calm = { state, since: Date.now() };
     return Date.now() - calm.since >= QUIET_MS;
   }, timeoutMs);
-  const last = calm as { state: Exclude<Ending, "timeout"> } | null;
-  return done && last ? last.state : "timeout";
+  const last = calm as { state: Exclude<Ending, "timeout">; since: number } | null;
+  return done && last
+    ? { ending: last.state, calmAt: last.since }
+    : { ending: "timeout", calmAt: Date.now() };
+}
+
+function attend(
+  device: ProductPathDevice,
+  threadId: string,
+  ownerAtHand: OwnerAtHand,
+  asked: OwnerAnswer[],
+): { stop(): Promise<void> } {
+  const seen = new Set<string>();
+  let present = true;
+  const watching = (async () => {
+    while (present) {
+      for (const approval of await device.approvals()) {
+        if (seen.has(approval.approvalRequestId)) continue;
+        seen.add(approval.approvalRequestId);
+        asked.push(await ownerAtHand(device, threadId, approval));
+      }
+      await new Promise((resolve) => setTimeout(resolve, OWNER_LOOKS_EVERY_MS));
+    }
+  })();
+  watching.catch(() => undefined);
+  return {
+    stop: () => {
+      present = false;
+      return watching;
+    },
+  };
 }
 
 function pendingApprovals(databasePath: string): string[] {
@@ -221,6 +317,7 @@ export interface ProductPathBench {
   readonly offeredTools: ReadonlySet<string>;
   readonly relayBaseUrl: string;
   readonly overBudget: EvalBudgetExceeded | undefined;
+  readonly spentUsd: number;
   run(input: TrialInput): Promise<TrialOutcome>;
   close(): Promise<void>;
 }
@@ -229,17 +326,22 @@ export async function openProductPathBench(build: {
   readonly artifact: string;
   readonly context: string;
   readonly capUsd: number;
+  readonly projectModelSocketPath?: string;
+  readonly browser?: Readonly<Record<string, unknown>>;
 }): Promise<ProductPathBench> {
   const computers = new UserComputerClient(requireEvalComputers());
   const budget = createEvalBudget({ capUsd: build.capUsd, price: PRODUCT_PATH_MODEL.cost });
   const dispatcher =
     process.env["HTTPS_PROXY"] || process.env["https_proxy"] ? new EnvHttpProxyAgent() : undefined;
+  const loading = toolLoadingFrom(process.env["EVAL_TOOL_LOADING"]);
   const offeredTools = new Set<string>();
+  let loadingWatch = new ToolLoadingWatch();
   const requestRoot = process.env["EVAL_REQUEST_DIR"]?.trim() || null;
   let requestDirectory: string | null = null;
   let requestCount = 0;
+  let modelCalls: RelayExchange[] = [];
   const relay = await startModelRelay({
-    upstream: UPSTREAM,
+    upstream: EVAL_UPSTREAM,
     apiKey: API_KEY,
     budget,
     defaultMaxOutputTokens: MAX_TOKENS,
@@ -253,11 +355,12 @@ export async function openProductPathBench(build: {
           bytes,
         );
       }
-      const body = JSON.parse(bytes.toString("utf8")) as {
-        tools?: { function?: { name?: string } }[];
-      };
-      for (const tool of body.tools ?? [])
-        if (tool.function?.name) offeredTools.add(tool.function.name);
+      loadingWatch.observe(bytes);
+      for (const name of requestToolNames(JSON.parse(bytes.toString("utf8"))))
+        offeredTools.add(name);
+    },
+    answered: (exchange) => {
+      modelCalls.push(exchange);
     },
     catalog: {
       object: "list",
@@ -286,6 +389,9 @@ export async function openProductPathBench(build: {
 
   async function run(input: TrialInput): Promise<TrialOutcome> {
     requestCount = 0;
+    modelCalls = [];
+    const spentBeforeUsd = budget.spentUsd;
+    loadingWatch = new ToolLoadingWatch();
     requestDirectory = requestRoot
       ? path.join(requestRoot, `${input.id.replace(/\W/gu, "-")}-${input.trial}`)
       : null;
@@ -309,29 +415,88 @@ export async function openProductPathBench(build: {
           cost: { ...PRODUCT_PATH_MODEL.cost },
         },
       },
-      userComputers: { socketPath: requireEvalComputers() },
+      userComputers: {
+        socketPath: requireEvalComputers(),
+        ...(build.projectModelSocketPath
+          ? { projectModelSocketPath: build.projectModelSocketPath }
+          : {}),
+      },
+      ...(build.browser ? { browser: build.browser } : {}),
     });
     let summary: unknown;
     let ending: Ending = "timeout";
     let turnsSent = 0;
     const lateTurns: string[] = [];
+    const interjections: Interjection[] = [];
     let answers: string[] = [];
     let toolCalls = 0;
-    let ledgerUsd = 0;
     const toolSteps: TrialOutcome["toolSteps"][number][] = [];
     let workspace: Record<string, string> = {};
     let approvalsPending: string[] = [];
+    let runs: TrialOutcome["runs"] = [];
+    const measures: TurnMeasure[] = [];
+    const approvalsGiven: string[] = [];
+    let projects: readonly ProjectOutcome[] = [];
+    let inspected: unknown = null;
+    const settleMs = input.settleMs ?? SETTLE_TIMEOUT_MS;
+    const asked: OwnerAnswer[] = [];
+    let attending: ReturnType<typeof attend> | null = null;
     try {
       for (const file of input.files ?? []) {
         const target = path.join(installation.workspace, file.path);
         mkdirSync(path.dirname(target), { recursive: true });
         writeFileSync(target, file.content);
       }
+      const usageDatabase = new Database(installation.databasePath, { fileMustExist: true });
+      try {
+        seedToolUsage(
+          usageDatabase,
+          installation,
+          toolUsageFor(loading),
+          new Date(Date.now() - 86_400_000).toISOString(),
+        );
+      } finally {
+        usageDatabase.close();
+      }
       await installation.start();
       const device = await ProductPathDevice.connect(installation);
       await device.signIn(await installation.issueSetupCode());
       const main = (await device.mainThread()).thread.threadId;
+      const answerApprovals = async () => {
+        if (!input.approves || pendingApprovals(installation.databasePath).length === 0)
+          return false;
+        const wanted = (await device.approvals()).filter(({ intent }) =>
+          input.approves?.includes(intent.capabilityRef),
+        );
+        for (const approval of wanted) {
+          await device.approve(approval);
+          approvalsGiven.push(
+            [approval.display?.displayTitle, approval.display?.bodyPreview]
+              .filter((part) => part)
+              .join("\n"),
+          );
+        }
+        return wanted.length > 0;
+      };
+      let sentAt = Date.now();
+      const settleTurn = async () => {
+        const settled = await settle(
+          installation.databasePath,
+          settleMs,
+          answerApprovals,
+          attending !== null,
+          () => input.stopWhen?.({ interjections, modelCalls }) ?? false,
+        );
+        measures.push({
+          sentAt,
+          calmAt: settled.calmAt,
+          receiptsUsd: budget.spentUsd - spentBeforeUsd,
+          mainInputTokens: mainInputTokens(installation.databasePath, main),
+        });
+        return settled.ending;
+      };
       const { runIdsBefore } = await device.send(main, input.message);
+      if (input.ownerAtHand) attending = attend(device, main, input.ownerAtHand, asked);
       let mainRunId: string | undefined;
       for (let attempt = 0; attempt < 120 && !mainRunId; attempt += 1) {
         mainRunId = (await device.thread(main)).runs.find(
@@ -341,12 +506,25 @@ export async function openProductPathBench(build: {
       }
       if (!mainRunId) throw new Error(`PRODUCT_PATH_EVAL_NO_RUN ${input.id}`);
       for (const turn of input.turns) {
-        const { afterOpened, afterToolCalls } = turn;
+        const { afterOpened, afterToolCalls, afterSeconds } = turn;
+        if (afterSeconds !== undefined) {
+          const wait = Math.max(0, sentAt + afterSeconds * 1_000 - Date.now());
+          await new Promise((resolve) => setTimeout(resolve, wait));
+          const counts = busy(installation.databasePath);
+          if (counts.runs === 0 && counts.inbox === 0)
+            lateTurns.push(
+              `第 ${turnsSent + 1} 句本该在第 ${afterSeconds} 秒插话，但那时已经做完了，做完才发`,
+            );
+          interjections.push({ say: turn.say, sentAt: Date.now() });
+          await device.send(main, turn.say);
+          turnsSent += 1;
+          continue;
+        }
         const ready =
           afterOpened !== undefined
             ? await until(
                 () => busy(installation.databasePath).subthreads >= afterOpened,
-                SETTLE_TIMEOUT_MS,
+                settleMs,
                 250,
               )
             : afterToolCalls !== undefined
@@ -360,15 +538,18 @@ export async function openProductPathBench(build: {
                     );
                     return true;
                   },
-                  SETTLE_TIMEOUT_MS,
+                  settleMs,
                   250,
                 )
-              : (await settle(installation.databasePath, SETTLE_TIMEOUT_MS)) !== "timeout";
+              : (await settleTurn()) !== "timeout";
         if (!ready) break;
+        sentAt = Date.now();
         await device.send(main, turn.say);
         turnsSent += 1;
       }
-      ending = await settle(installation.databasePath, SETTLE_TIMEOUT_MS);
+      ending = await settleTurn();
+      await attending?.stop();
+      runs = runTimes(installation.databasePath);
       const replies = (await device.thread(main)).messages.filter(
         (message) => message.role === "agent",
       );
@@ -379,14 +560,14 @@ export async function openProductPathBench(build: {
           if (record.kind === "tool")
             toolSteps.push({
               runId: run.runId,
+              itemId: record.itemId,
               name: record.name,
               phase: record.phase,
               input: record.input.slice(0, 400),
               output: record.output.slice(0, 600),
             });
-      const finalCounts = busy(installation.databasePath);
-      toolCalls = finalCounts.toolCalls;
-      ledgerUsd = finalCounts.ledgerMicros / 1_000_000;
+      toolCalls = busy(installation.databasePath).toolCalls;
+      assertToolLoading(loading, loadingWatch.seen());
       assertToolsReachedComputer(toolSteps);
       workspace =
         (await readComputerWorkspace(computers, installation.ownerId, {
@@ -394,22 +575,37 @@ export async function openProductPathBench(build: {
           bytes: WORKSPACE_BYTES_LIMIT,
         })) ?? readWorkspace(installation.workspace);
       approvalsPending = pendingApprovals(installation.databasePath);
+      projects = readProjects(installation.databasePath);
+      inspected =
+        (await input.inspect?.({ ownerId: installation.ownerId, computers, projects })) ?? null;
       await installation.stop();
       summary = await installation.taskTreeSummary(mainRunId);
     } finally {
+      await attending?.stop().catch(() => undefined);
+      for (const { id } of projects)
+        await computers.closeProject({ ownerId: installation.ownerId, project: id });
       await installation.close();
     }
     return {
       ending,
       turnsSent,
       lateTurns,
+      interjections,
       answers,
       summary,
       toolCalls,
-      ledgerUsd,
+      receiptsUsd: budget.spentUsd - spentBeforeUsd,
       toolSteps,
       workspace,
       approvalsPending,
+      measures,
+      modelCalls,
+      runs,
+      toolLoading: loadingWatch.seen(),
+      approvalsGiven,
+      projects,
+      inspected,
+      asked,
     };
   }
 
@@ -418,6 +614,9 @@ export async function openProductPathBench(build: {
     relayBaseUrl: relay.baseUrl,
     get overBudget() {
       return relay.refusedOverBudget;
+    },
+    get spentUsd() {
+      return budget.spentUsd;
     },
     run,
     close: async () => {

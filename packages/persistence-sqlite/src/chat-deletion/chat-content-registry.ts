@@ -57,7 +57,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     approval_requests attention_decisions automatic_action_reviews capability_invocation_receipts
     gateway_run_snapshots gateway_stream_events inbox_deliveries round_titles missed_records
     held_file_changes run_background_holds conversation_heads conversation_segments
-    vault_release_requests device_actions`,
+    vault_release_requests device_actions run_set_asides`,
     taken(run()),
   ),
   thread_task_changes: taken(run()),
@@ -94,6 +94,11 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   thread_command_receipts: taken(dispatched()),
   thread_gateway_events: taken(dispatched()),
   thread_checkpoint_sources: follows("thread_checkpoint_jobs"),
+  project_versions: follows("project_lines"),
+  acceptance_checks: taken(dispatched("subject_id")),
+  ...all("acceptance_requirements acceptance_runs", follows("acceptance_checks")),
+  acceptance_results: follows("acceptance_requirements"),
+  acceptance_evidence: follows("acceptance_results"),
   thread_derivative_candidates: follows("memory_generations"),
   thread_derivative_provenance: follows("thread_derivative_candidates"),
   triggers: {
@@ -143,7 +148,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   thread_artifacts: { handling: "with-files" },
   model_request_texts: { handling: "kept", because: "sent-prompt-parts" },
   thread_prompt_bundles: { handling: "kept", because: "sent-prompt-parts" },
-  ...kept("done-for-the-owner", "scheduled_jobs projects own_mails own_mail_files"),
+  ...kept("done-for-the-owner", "scheduled_jobs projects project_orders own_mails own_mail_files"),
   ...kept(
     "deletion-record",
     "chat_deletions chat_deletion_rounds chat_deletion_messages chat_deletion_payloads chat_deletion_rebuilds chat_deletion_memories chat_deletion_files chat_deletion_marks",

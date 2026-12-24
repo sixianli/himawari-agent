@@ -7,7 +7,12 @@ type Shape = "file" | "host" | "plain";
 interface ProcessStepEntry {
   readonly icon: string;
   readonly text: Words;
-  readonly about?: { readonly field: string; readonly shape: Shape; readonly text: Words };
+  readonly about?: {
+    readonly field: string;
+    readonly shape: Shape;
+    readonly text: Words;
+    readonly onOwnerMac?: Words;
+  };
   readonly writesWholeFile?: true;
   readonly actions?: Readonly<Record<string, Omit<ProcessStepEntry, "icon" | "actions">>>;
 }
@@ -79,6 +84,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
       text: { "zh-CN": "打开 {}", en: "Opening {}", ja: "{} を開く" },
     },
   ),
+  web_send: entry("world", {
+    "zh-CN": "把内容发给网站",
+    en: "Sending content to a website",
+    ja: "サイトに内容を送る",
+  }),
   browser: {
     ...entry(
       "world",
@@ -87,9 +97,28 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
         field: "url",
         shape: "host",
         text: { "zh-CN": "用浏览器打开 {}", en: "Browsing {}", ja: "ブラウザで {} を開く" },
+        onOwnerMac: {
+          "zh-CN": "在你 Mac 上打开 {}",
+          en: "Opening {} on your Mac",
+          ja: "あなたの Mac で {} を開く",
+        },
       },
     ),
     actions: {
+      fill: {
+        text: {
+          "zh-CN": "填网页上的表",
+          en: "Filling in a form",
+          ja: "フォームに入力",
+        },
+      },
+      submit: {
+        text: {
+          "zh-CN": "请你看过再提交",
+          en: "Asking you before submitting",
+          ja: "送信前に確認をお願い",
+        },
+      },
       hand_over: {
         text: {
           "zh-CN": "请你接手浏览器",
@@ -194,6 +223,51 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Recording your answer to a proposal",
     ja: "提案への返事を記録",
   }),
+  project_manage: {
+    ...entry(
+      "terminal-2",
+      { "zh-CN": "改项目", en: "Updating a project", ja: "プロジェクトを変更" },
+      plain("project", {
+        "zh-CN": "改项目「{}」",
+        en: "Updating project “{}”",
+        ja: "プロジェクト「{}」を変更",
+      }),
+    ),
+    actions: {
+      start: {
+        text: { "zh-CN": "写开工单", en: "Writing the work order", ja: "作業依頼書を作成" },
+        about: plain("title", {
+          "zh-CN": "写开工单「{}」",
+          en: "Writing the work order “{}”",
+          ja: "作業依頼書「{}」を作成",
+        }),
+      },
+      restore: {
+        text: { "zh-CN": "退回旧版本", en: "Restoring a version", ja: "前の版に戻す" },
+        about: plain("project", {
+          "zh-CN": "把「{}」退回旧版本",
+          en: "Restoring a version of “{}”",
+          ja: "「{}」を前の版に戻す",
+        }),
+      },
+      budget: {
+        text: { "zh-CN": "给项目加钱", en: "Raising a project budget", ja: "予算を増やす" },
+        about: plain("project", {
+          "zh-CN": "给「{}」加钱",
+          en: "Raising the budget of “{}”",
+          ja: "「{}」の予算を増やす",
+        }),
+      },
+      view: {
+        text: { "zh-CN": "查看项目", en: "Checking a project", ja: "プロジェクトを確認" },
+        about: plain("project", {
+          "zh-CN": "查看项目「{}」",
+          en: "Checking project “{}”",
+          ja: "プロジェクト「{}」を確認",
+        }),
+      },
+    },
+  },
   subthread_open: entry(
     "affiliate",
     { "zh-CN": "派出子任务", en: "Starting a subtask", ja: "サブタスクを開始" },
@@ -461,22 +535,38 @@ export function processStepWritesWholeFile(toolName: string): boolean {
   return entryFor(toolName)?.writesWholeFile === true;
 }
 
+function stepFor(
+  toolName: string,
+  input: Readonly<Record<string, unknown>>,
+): ProcessStepEntry | undefined {
+  const tool = entryFor(toolName);
+  const action = input["action"];
+  return tool?.actions && typeof action === "string" && Object.hasOwn(tool.actions, action)
+    ? { ...tool, ...tool.actions[action] }
+    : tool;
+}
+
 export function processStep(
   toolName: string,
   locale: string,
   input: Readonly<Record<string, unknown>> = {},
 ): { readonly text: string; readonly icon: string } | undefined {
-  const tool = entryFor(toolName);
-  if (!tool) return undefined;
-  const action = input["action"];
-  const step =
-    typeof action === "string" && tool.actions && Object.hasOwn(tool.actions, action)
-      ? { ...tool, ...tool.actions[action] }
-      : tool;
+  const step = stepFor(toolName, input);
+  if (!step) return undefined;
   const words = stepLocale(locale);
   const named = step.about ? mention(input[step.about.field], step.about.shape) : "";
   return {
     text: step.about && named ? step.about.text[words].replace("{}", named) : step.text[words],
     icon: step.icon,
   };
+}
+
+export function processStepOnOwnerMac(
+  toolName: string,
+  locale: string,
+  input: Readonly<Record<string, unknown>>,
+): string | undefined {
+  const about = stepFor(toolName, input)?.about;
+  const named = about?.onOwnerMac ? mention(input[about.field], about.shape) : "";
+  return named ? about?.onOwnerMac?.[stepLocale(locale)].replace("{}", named) : undefined;
 }
