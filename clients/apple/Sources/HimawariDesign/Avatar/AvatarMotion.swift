@@ -12,7 +12,7 @@ public enum AvatarMood: String, CaseIterable, Sendable {
     case failed
     case offline
 
-    var showsSymbol: Bool { self != .idle }
+    var showsSymbol: Bool { self != .idle && self != .working }
 }
 
 struct AvatarSpring: Sendable {
@@ -151,6 +151,9 @@ public struct AvatarPose: Sendable {
     public var nose: (x: Double, y: Double, width: Double, height: Double)
     public var light: AvatarLight
     public var symbolY: Double
+    var bodyLift: Double
+    var bodyShrink: Double
+    var errand: AvatarErrandPose?
 }
 
 public final class AvatarMotion {
@@ -188,6 +191,7 @@ public final class AvatarMotion {
     }
 
     public private(set) var mood: AvatarMood
+    private var errand = AvatarErrand()
     private var random: AvatarRandom
     private var clock = 0.0
     private var moodAt = 0.0
@@ -214,7 +218,7 @@ public final class AvatarMotion {
     private var browSkew = AvatarSpring.calm(0, 110, ratio: 0.8)
     private var browLift = AvatarSpring.calm(0, 260, ratio: 0.7)
     private var blush = AvatarSpring.calm(0.55, 60)
-    private var arc = AvatarSpring.calm(0, 140)
+    private var arc = AvatarSpring.calm(0, 480)
     private var arcDown = AvatarSpring.calm(0, 140)
     private var lookX = AvatarSpring.calm(0, 160)
     private var lookY = AvatarSpring.calm(0, 160)
@@ -240,6 +244,10 @@ public final class AvatarMotion {
         random = AvatarRandom(seed: seed)
     }
 
+    public func carry(_ cargo: AvatarCargo) {
+        errand.want(cargo)
+    }
+
     public func set(_ next: AvatarMood) {
         guard next != mood else { return }
         mood = next
@@ -257,10 +265,11 @@ public final class AvatarMotion {
     }
 
     public func settled() -> AvatarPose {
+        errand.settle(working: mood == .working)
         let follow = aim(clock, moodTime: 1)
         lookX.to = follow.x
         lookY.to = follow.y
-        lid.to = mood == .working ? 0.78 : 1
+        lid.to = 1
         rotX.to = 0
         rotY.to = 0
         for path in Self.springs { self[keyPath: path].settle() }
@@ -274,6 +283,7 @@ public final class AvatarMotion {
         clock += dt
         let t = clock
         let st = t - moodAt
+        errand.advance(dt, working: mood == .working)
         if mood == .idle, t > nextMicro {
             browLift.v += 2
             micro = random.pick(["grin", "hum", "tilt", "look", "wiggle", "brow"])
@@ -288,7 +298,7 @@ public final class AvatarMotion {
             blink()
             browLift.v += 1.2
         }
-        lid.to = t < blinkUntil ? 0.06 : (mood == .working ? 0.78 : 1)
+        lid.to = t < blinkUntil ? 0.06 : 1
         rotY.to = 0.12 * Self.wave(t, 0.4)
         rotX.to = 0.05 * Self.wave(t, 0.3)
         hop.to = 0
@@ -391,9 +401,11 @@ public final class AvatarMotion {
             tilt.to = 0.2 + 0.05 * w(t, 1.1, 0); browA.to = 1; browSkew.to = 1; spinSpeed.to = 0.55; smile.to = 0.15
             return (-0.75 + 0.35 * w(t, 0.9, 0), 0.85)
         case .working:
-            smile.to = 0.35; wide.to = 0.85; poke.to = 0.75 + 0.25 * w(t, 5, 0); cat.to = 0
-            nod.to = 0.07 * w(t, 5.6, 0); browA.to = 1; browTilt.to = -0.5; eyeSize.to = 0.9
-            return (0.15 * w(t, 2.2, 0), -0.55)
+            let face = errand.face
+            open.to = face.open; smile.to = face.smile; wide.to = face.wide; round.to = face.round; tongue.to = face.tongue
+            arc.to = face.arc; blush.to = face.blush; browUp.to = face.browUp; eyeSize.to = face.eyeSize; bloom.to = face.bloom
+            tilt.to = face.tilt; nod.to = face.nod; spinSpeed.to = 0.02
+            return face.look
         case .answering:
             cat.to = 0; nod.to = 0.02 * w(t, 4.2, 0); smile.to = 0.7; blush.to = 0.6
             if t > nextViseme {
@@ -461,9 +473,6 @@ public final class AvatarMotion {
             case .thinking where i < 3:
                 let a = t * 0.7 + d * 2.1
                 mote = AvatarMote(x: cos(a) * 1.75, y: 0.25 + sin(a) * 1.55, size: 0.32 + 0.06 * sin(t * 3 + d))
-            case .working:
-                let a = -t * 2.4 + d * 0.22
-                mote = AvatarMote(x: cos(a) * 1.85, y: sin(a) * 1.85, size: 0.42 - d * 0.06)
             case .preparing:
                 let p = (t * 0.5 + d / 6).truncatingRemainder(dividingBy: 1)
                 let a = d * 1.05 + 0.4
@@ -485,7 +494,7 @@ public final class AvatarMotion {
             return AvatarMote(x: seed.x + 0.12 * sin(t * 1.3 + seed.delay * 9), y: 2.1 - p * 4.2, size: size)
         }
         return AvatarLight(
-            halo: min(1, hv * pulse * 1.5),
+            halo: min(1, hv * pulse * 1.5 * (1 - errand.dim)),
             haloScale: 0.9 + 0.08 * pulse,
             ripples: ripples,
             motes: motes,
@@ -508,10 +517,6 @@ public final class AvatarMotion {
             var s = Self.petalLength(i) + 0.025 * w(t, 1.6, phase)
             var bend = Self.petalBase(i) + 0.04 * w(t, 1.6, phase)
             switch mood {
-            case .working:
-                let wave = pow(max(0, sin(t * 5.7 - Double(i) * (Double.pi * 2 / count))), 3)
-                s += 0.12 * wave
-                bend += 0.25 * wave
             case .answering:
                 s += 0.025 * max(0, sin(t * 4.5 - Double(i) * 0.6))
             case .waiting where i == 3:
@@ -528,6 +533,9 @@ public final class AvatarMotion {
             let toward = pow(max(0, cos(around + Double.pi / 2 - 0.35)), 3)
             bend += ear.x * toward * (0.55 + 0.06 * w(t, 5, Double(i)))
             s += ear.x * toward * 0.06
+            let moved = errand.petal(toward: Self.petalAngle(i) + spin + Double.pi / 2)
+            s += moved.scale
+            bend += moved.tilt
             return AvatarPetal(scale: s * (1 - droop.x * 0.1), tilt: bend)
         }
         let backs = (0 ..< Self.petalCount).map { i in
@@ -553,12 +561,12 @@ public final class AvatarMotion {
             rootY: hop.x * 0.22 - droop.x * 0.08 + (mood == .answering ? 0.015 * w(t, 4.2, 0) : 0),
             rootRotation: (rotX.x, rotY.x),
             bodyScale: (1 + sq + 0.008 * breathe, 1 - sq + 0.012 * breathe),
-            bodyRotation: (nod.x * 2 + droop.x * 0.18 - lean.x * 0.1, (mood == .idle ? 0.05 * w(t, 1.05, 0) : 0) + tilt.x * 0.6),
+            bodyRotation: (nod.x * 2 + droop.x * 0.18 - lean.x * 0.1 + errand.bow, (mood == .idle ? 0.05 * w(t, 1.05, 0) : 0) + tilt.x * 0.6),
             frontSpin: spin,
             backSpin: -spin * 0.6,
             petals: petals,
             backPetals: backs,
-            headRotation: (-lookY.x * 0.08 + droop.x * 0.1, lookX.x * 0.12, tilt.x * 0.4),
+            headRotation: (-lookY.x * 0.08 + droop.x * 0.1 + errand.headTurn.x, lookX.x * 0.12 + errand.headTurn.y, tilt.x * 0.4),
             headZ: 0.36 + lean.x * 0.08,
             look: (lookX.x, lookY.x),
             eyeSize: eyeSize.x,
@@ -570,7 +578,10 @@ public final class AvatarMotion {
                 height: 1 - 0.2 * laugh + 0.12 * round.x + 0.08 * droop.x
             ),
             light: light(time: t, moodTime: st),
-            symbolY: 1.06 + 0.03 * w(t, 1.6, 0)
+            symbolY: 1.06 + 0.03 * w(t, 1.6, 0),
+            bodyLift: errand.lift,
+            bodyShrink: errand.shrink,
+            errand: errand.pose
         )
     }
 }

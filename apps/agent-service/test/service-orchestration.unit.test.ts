@@ -239,18 +239,15 @@ function start() {
   );
   return exit;
 }
+const waitOnTheRealClock = globalThis.setTimeout;
+async function until(reached: () => boolean) {
+  while (!reached()) {
+    await vi.advanceTimersByTimeAsync(50);
+    await new Promise<void>((resolve) => waitOnTheRealClock(resolve, 1));
+  }
+}
 async function settle() {
   await vi.advanceTimersByTimeAsync(0);
-}
-const realNow = performance.now.bind(performance);
-const realSetTimeout = globalThis.setTimeout;
-const REAL_WAIT_LIMIT_MS = 4_000;
-async function advanceUntil(reached: () => boolean) {
-  const deadline = realNow() + REAL_WAIT_LIMIT_MS;
-  while (!reached() && realNow() < deadline) {
-    await vi.advanceTimersByTimeAsync(50);
-    await new Promise<void>((resolve) => realSetTimeout(resolve, 1));
-  }
 }
 beforeEach(() => {
   vi.resetAllMocks();
@@ -350,6 +347,11 @@ beforeEach(() => {
     repointForkPin: vi.fn(async () => false),
   }));
   repository["reclaimFreePages"] = vi.fn(async () => ({ reclaimed: 0, remaining: 0 }));
+  repository["modelAvailability"] = vi.fn(() => ({
+    list: vi.fn(async () => []),
+    record: vi.fn(async () => undefined),
+    clear: vi.fn(async () => false),
+  }));
   repository["ownerTimeZones"] = vi.fn(() => ({
     changes: vi.fn(async () => []),
     seed: vi.fn(async () => null),
@@ -501,7 +503,7 @@ describe("agent service startup ownership", () => {
       const leaseHeld = Object.assign(new Error("live lease"), { code: "PORT_CONFLICT" });
       lease.start.mockRejectedValueOnce(leaseHeld);
       start();
-      await advanceUntil(() => stdout.includes('"service.ready"'));
+      await until(() => stdout.includes('"service.ready"'));
       expect(boundary.open.mock.calls[0]?.[0]).toMatchObject({ standby: true });
       expect(repository.promote).toHaveBeenCalledTimes(3);
       expect(markerSeen).toEqual([true]);
@@ -560,42 +562,51 @@ describe("agent service startup ownership", () => {
     const letGo = () => {
       held = false;
     };
-    const until = async (reached: () => boolean) => {
-      await advanceUntil(reached);
-      expect(reached()).toBe(true);
-    };
     const attemptsAgain = () => {
       const before = repository.promote.mock.calls.length;
       return until(() => repository.promote.mock.calls.length > before + 1);
     };
     const serving = () => stdout.includes('"service.ready"');
-    return { ...f, embedding, warmed, refused, letGo, until, attemptsAgain, serving };
+    return { ...f, embedding, warmed, refused, letGo, attemptsAgain, serving };
   }
 
   it("[I-261213-lj31] the next release loads its embedding model while the running one still serves, says so only once a vector came out, and serves with that same model", async () => {
     const f = await standbyWithLocalEmbedding();
     start();
-    await f.until(() => startupSteps().includes("standby"));
+    await until(() => startupSteps().includes("standby"));
     await f.attemptsAgain();
     expect(f.embedding.warmUp).toHaveBeenCalledOnce();
     expect(startupSteps()).not.toContain("memory-embedding-warm");
     f.warmed();
-    await f.until(() => startupSteps().includes("memory-embedding-warm"));
+    await until(() => startupSteps().includes("memory-embedding-warm"));
     await f.attemptsAgain();
     expect(startupSteps()).not.toContain("state-opened");
     expect(boundary.memoryComposition).not.toHaveBeenCalled();
     f.letGo();
-    await f.until(f.serving);
+    await until(f.serving);
     expect(boundary.localEmbedding).toHaveBeenCalledOnce();
     expect(boundary.memoryComposition.mock.calls[0]?.[0].localRuntime).toBe(f.embedding);
+  });
+
+  it("[I-261222-pt1s] still sees the next release stand by when the disk takes its time", async () => {
+    const f = await standbyWithLocalEmbedding();
+    repository.promote.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => waitOnTheRealClock(resolve, 300));
+      throw Object.assign(new Error("held"), { code: "SQLITE_STATE_ROOT_LOCKED" });
+    });
+    start();
+    await until(() => startupSteps().includes("standby"));
+    f.letGo();
+    f.warmed();
+    await until(f.serving);
   });
 
   it("[I-261213-lj31] REVERSE: when the running release goes away before the model is loaded, the next one takes over at once instead of waiting for it", async () => {
     const f = await standbyWithLocalEmbedding();
     start();
-    await f.until(() => startupSteps().includes("standby"));
+    await until(() => startupSteps().includes("standby"));
     f.letGo();
-    await f.until(f.serving);
+    await until(f.serving);
     expect(startupSteps()).not.toContain("memory-embedding-warm");
     f.warmed();
     await settle();
@@ -604,19 +615,19 @@ describe("agent service startup ownership", () => {
   it("[I-261213-lj31] REVERSE: a model that cannot compute a vector is reported and never called warm", async () => {
     const f = await standbyWithLocalEmbedding();
     start();
-    await f.until(() => startupSteps().includes("standby"));
+    await until(() => startupSteps().includes("standby"));
     f.refused(
       Object.assign(new Error("EMBEDDING_ARTIFACT_DIGEST_MISMATCH"), {
         code: "EMBEDDING_ARTIFACT_DIGEST_MISMATCH",
       }),
     );
-    await f.until(() => stderr.includes("memory.embedding_warm_up_failed"));
+    await until(() => stderr.includes("memory.embedding_warm_up_failed"));
     expect(stderr).toContain("EMBEDDING_ARTIFACT_DIGEST_MISMATCH");
     await f.attemptsAgain();
     expect(startupSteps()).not.toContain("memory-embedding-warm");
     expect(startupSteps()).not.toContain("state-opened");
     f.letGo();
-    await f.until(f.serving);
+    await until(f.serving);
   });
 
   it("[I-261213-lj31] a model loaded while standing by is closed when the release fails before memory takes it over", async () => {
@@ -625,7 +636,7 @@ describe("agent service startup ownership", () => {
     f.letGo();
     boundary.modelComposition.mockRejectedValue(new Error("MODEL_FIXTURE_FAILURE"));
     start();
-    await f.until(() => stderr.includes('"service.failed"'));
+    await until(() => stderr.includes('"service.failed"'));
     expect(await exit).toBe(1);
     expect(boundary.memoryComposition).not.toHaveBeenCalled();
     expect(f.embedding.close).toHaveBeenCalledOnce();
@@ -663,7 +674,7 @@ describe("agent service startup ownership", () => {
         { mode: 0o600 },
       );
       start();
-      await advanceUntil(() => stdout.includes('"service.ready"'));
+      await until(() => stdout.includes('"service.ready"'));
       const options = boundary.open.mock.calls[0]?.[0] as {
         readonly migrationRehearsal: () => Promise<unknown>;
         readonly onMigrated: (applied: readonly object[]) => void;
@@ -1067,6 +1078,11 @@ function web() {
     alert: vi.fn(async () => null),
     recordAlert: vi.fn(),
   }));
+  repository["modelAvailability"] = vi.fn(() => ({
+    list: vi.fn(async () => []),
+    record: vi.fn(async () => undefined),
+    clear: vi.fn(async () => false),
+  }));
   repository["pendingAuthorizations"] = vi.fn(() => ({
     ...port,
     removeExpired: vi.fn(async () => []),
@@ -1126,6 +1142,7 @@ function web() {
   boundary.runs.mockReturnValue(runs);
   const http = {
     app: { addHook: vi.fn(), server: { address: () => ({ port: mockListenPort }) } },
+    perception: { reserveModelCost: vi.fn(), prune: vi.fn(async () => undefined) },
     listen: vi.fn(async () => {
       boundary.events.push("http.listen");
       return `http://127.0.0.1:${mockListenPort}`;
@@ -1150,7 +1167,9 @@ describe("web service composition and readiness", () => {
     expect(boundary.runs.mock.calls[0]?.[0].modelRegistry).toContainEqual(
       expect.objectContaining({ ref: "primary", pricing: primary.cost }),
     );
-    expect(boundary.http.mock.calls[0]?.[0].modelCatalog).toMatchObject([{ ref: "primary" }]);
+    expect(boundary.http.mock.calls[0]?.[0].modelCatalog?.entries()).toMatchObject([
+      { ref: "primary" },
+    ]);
     expect(f.model.composition.piModels.resolve).toHaveBeenCalledWith("primary");
     signal?.();
     await settle();
@@ -1238,7 +1257,7 @@ describe("web service composition and readiness", () => {
           }));
           const f = web();
           start();
-          await advanceUntil(() => stdout.includes('"service.ready"'));
+          await until(() => stdout.includes('"service.ready"'));
           expect(stdout).toContain('"service.ready"');
           if (handingOver)
             await writeFile(path.join(runtime, "agent-service.handover-stop"), "r2\n");
@@ -1302,6 +1321,23 @@ describe("web service composition and readiness", () => {
     expect(repository.close).toHaveBeenCalledOnce();
   });
 
+  it("[ADR 0380] clears expired health copies at start and every hour, survives a failed clear, and stops with the service", async () => {
+    const f = web();
+    f.http.perception.prune.mockRejectedValueOnce(new Error("PRUNE_FIXTURE_FAILED"));
+    start();
+    await settle();
+    expect(stdout).toContain('"event":"service.ready"');
+    expect(f.http.perception.prune).toHaveBeenCalledTimes(1);
+    expect(stderr).toContain('"event":"perception.prune_failed"');
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(f.http.perception.prune).toHaveBeenCalledTimes(2);
+    signal?.();
+    await settle();
+    expect(await exit).toBe(0);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(f.http.perception.prune).toHaveBeenCalledTimes(2);
+  });
+
   it.each(["linux", "darwin"])(
     "opens HTTP only after memory and dispatch are ready on %s, then closes models after consumers",
     async (platform) => {
@@ -1317,7 +1353,7 @@ describe("web service composition and readiness", () => {
         "http.listen",
       ]);
       const options = boundary.http.mock.calls[0]?.[0];
-      expect(options.modelCatalog).toMatchObject([{ ref: "primary", name: "Fixture" }]);
+      expect(options.modelCatalog.entries()).toMatchObject([{ ref: "primary", name: "Fixture" }]);
       await options.cancelRun({ runId: "run-fixture", command: { commandId: "cancel-fixture" } });
       expect(f.runs.coordinator.cancel).toHaveBeenCalledWith(
         expect.objectContaining({ runId: "run-fixture", reasonCode: "OWNER_REQUESTED_STOP" }),

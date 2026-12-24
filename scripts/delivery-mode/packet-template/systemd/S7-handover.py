@@ -34,6 +34,8 @@ STANDBY_STEPS = {'agent': {'standby', 'sandbox-host-prepared'}, 'worker': {'qual
 WARM_STEPS = {**STANDBY_STEPS, 'agent': STANDBY_STEPS['agent'] | {'memory-embedding-warm'}}
 FAILURE_TERMS = ('failed', 'failure', 'error', 'timeout', 'lost', 'quarantined', 'child_exit', 'child_error', 'retryable')
 NON_FATAL_EVENTS = frozenset({'memory.embedding_catch_up_failed', 'magpie-models.discovery_failed'})
+CONNECTED_STEP = 'worker-connected'
+ENDING_EVENTS = frozenset({'service.failed', 'runtime.failed', 'authority.lost', 'authority.lost_handler_failed'})
 ENVIRONMENT = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
 account = pwd.getpwnam('himawari-prod')
 if sys.argv[1:] != ['--approved-__PKT_LABEL__-handover'] or sys.executable != '/usr/bin/python3' or sys.flags.isolated != 1 or sys.platform != 'linux' or os.getuid() != 0 or socket.gethostname() != '__PKT_HOSTNAME__' or (account.pw_uid, account.pw_gid) != (service_uid, service_gid) or Path(__file__).resolve() != base / 'S7-handover.py':
@@ -126,7 +128,7 @@ def request(action, **fields):
 
 
 def generation_view(entries, request_id):
-    view = {'generation': None, 'pids': {}, 'steps': {'agent': set(), 'worker': set()}, 'ready': set(), 'failures': [], 'retired': False, 'retiringAt': None, 'readyAt': {}, 'migrated': None}
+    view = {'generation': None, 'pids': {}, 'steps': {'agent': set(), 'worker': set()}, 'ready': set(), 'failures': [], 'backgroundFailures': [], 'retired': False, 'retiringAt': None, 'readyAt': {}, 'migrated': None}
     for entry, message in entries:
         if message is None:
             continue
@@ -161,7 +163,8 @@ def generation_view(entries, request_id):
             view['ready'].add(name)
             view['readyAt'][name] = int(entry['__REALTIME_TIMESTAMP']) / 1e6
         if event not in NON_FATAL_EVENTS and any(term in event.lower() for term in FAILURE_TERMS):
-            view['failures'].append({key: message.get(key) for key in ('component', 'event', 'code', 'step') if isinstance(message.get(key), (str, int))})
+            background = CONNECTED_STEP in view['steps'][name] and event not in ENDING_EVENTS
+            view['backgroundFailures' if background else 'failures'].append({key: message.get(key) for key in ('component', 'event', 'code', 'step') if isinstance(message.get(key), (str, int))})
     return view
 
 
@@ -360,6 +363,7 @@ try:
     startup['doctor'] = verified_doctor
     observation = observe(next_request, json.loads(configuration.read_text())['http']['listenSocketPath'])
     orchestration['observation'] = {key: value for key, value in observation.items() if key != 'fallbackRequest'}
+    orchestration['backgroundFailures'] = generation_view(journal_since(started), next_request)['backgroundFailures'][:20]
     if not observation['healthy']:
         if not observation['fallbackReady']:
             fail('NEW_RELEASE_UNHEALTHY_WITHOUT_A_WARM_OLD_RELEASE')
@@ -401,5 +405,5 @@ finally:
         handover_file.unlink()
     orchestration['finishedAt'] = time.time()
     receipt = retain_json('s7-handover-result.json', orchestration, service_gid, 0o640)
-    print(json.dumps({'passed': orchestration['passed'], 'receipt': receipt, 'standby': orchestration.get('standby'), 'snapshot': orchestration.get('snapshot'), 'takeover': orchestration.get('takeover'), 'observation': orchestration.get('observation'), 'oldReleaseStillServing': exit_code in (OLD_STILL_SERVING, HANDED_BACK)}))
+    print(json.dumps({'passed': orchestration['passed'], 'receipt': receipt, 'standby': orchestration.get('standby'), 'snapshot': orchestration.get('snapshot'), 'takeover': orchestration.get('takeover'), 'observation': orchestration.get('observation'), 'backgroundFailures': orchestration.get('backgroundFailures'), 'oldReleaseStillServing': exit_code in (OLD_STILL_SERVING, HANDED_BACK)}))
 sys.exit(exit_code)

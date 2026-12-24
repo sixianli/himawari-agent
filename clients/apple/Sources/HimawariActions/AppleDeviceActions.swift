@@ -6,7 +6,7 @@ import EventKit
 
 public enum AppleDeviceActions {
     @MainActor
-    public static func handlers() -> [DeviceActionHandler] {
+    public static func handlers(healthIsOn: @escaping @Sendable () -> Bool) -> [DeviceActionHandler] {
         var handlers: [DeviceActionHandler] = []
         #if canImport(EventKit)
         let events = EKEventStore()
@@ -26,7 +26,7 @@ public enum AppleDeviceActions {
         handlers.append(LocationActions())
         #endif
         #if os(iOS) && canImport(HealthKit)
-        handlers.append(HealthActions())
+        handlers.append(HealthActions(isOn: healthIsOn))
         #endif
         #if os(iOS)
         handlers.append(DeviceStatusActions())

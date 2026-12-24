@@ -85,6 +85,7 @@ export function localComputers(
             HIMAWARI_PI_LIVE: `${home}/live`,
             HTTP_PROXY: `http://127.0.0.1:${proxyPort}`,
             http_proxy: `http://127.0.0.1:${proxyPort}`,
+            no_proxy: "127.0.0.1",
           },
         });
         const out: Buffer[] = [];

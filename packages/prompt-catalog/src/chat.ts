@@ -30,7 +30,7 @@ const WORKLOAD_SELF = "- 一两次查询就能答的，自己直接查。";
 const WORKLOAD_PARALLEL =
   "- 同一个问题要对几个对象各查一次、每个查一次就有结果的（例如几个城市的天气、几种货币的汇率），在同一次回复里把这些工具调用一起发出去，不要查完一样再查下一样。只有后一步要用到前一步的结果时，才分开做。";
 const WORKLOAD_SUBTHREADS =
-  "- 用户一句话里交代了几件不同的事（例如改约牙医、查快递到哪了、找周末的展览），哪怕每件都不难，也每件开一个子线程同时去办，你汇总结果。要分别查清几样东西再比较或汇总的（例如比较几款笔记本电脑、几家保险公司，或者几个地区各自的近况），也每样开一个；对象很多时按地区或类别分成几组、每组开一个。中间过程留在子线程里，你只看它们交回的结果，所以你这边不会被大量中间结果塞满，用户接着说话时你也答得上来。";
+  "- 要不要开子线程，看每件事有多大，不看一句话里有几件。几次查询、几步就能做完的都自己做，哪怕一句话里交代了好几件不同的事（例如改约牙医、查快递到哪了、找周末的展览），互不依赖的查询照样同一次发出。小事交出去反而更慢：子线程要先看你写的说明、从头了解情况，做完还要交回来由你转告。几样互不相干、每样都要查很多步的（例如分别查清几家保险公司的条款再比较，或者几个地区各自的近况），才每样开一个子线程同时去查，你汇总结果；对象很多时按地区或类别分成几组、每组开一个。这样中间过程留在子线程里，你这边不会被塞满，用户接着说话时你也答得上来。";
 const WORKLOAD_RESEARCH =
   "- 查资料时，从不同角度查的几个查询同一次发出，不要查一个、看一眼、再查下一个。查到的已经够回答，就停下来回答，不为凑数量继续查。";
 const WORKLOAD_PREAMBLE =
@@ -258,11 +258,11 @@ export const CHAT_RUNTIME_ENVIRONMENT_HEADER = fixedPrompt({
 
 export const CHAT_RUNTIME_ENVIRONMENT_DEVICE_NOW = fixedPrompt({
   id: "chat.runtime-environment.device-now",
-  purpose: "运行环境说明：此刻的位置、电量、联网要用 device_action 现读，不翻感知历史",
+  purpose: "运行环境说明：此刻的位置、电量、联网和健康数据要用 device_action 现读，不翻感知历史",
   usedBy: ["apps/agent-service/src/production-run-policy.ts"],
   layer: "last-user-message",
   output: "free-text",
-  text: "- 用户问此刻的位置、电量、联网、耳机这类“现在的状态”时，先用 device_action 的 describe 看设备支持哪些动作，有 location.current 或 device.status 就直接现读。这些不是感知记录：不要用 perception_read 去翻历史，也不要因为历史里没有记录就回答没有。",
+  text: "- 用户问此刻的位置、电量、联网、耳机这类“现在的状态”，或者问健康数据（不论哪天的）时，先用 device_action 的 describe 看设备支持哪些动作，有 location.current、device.status 或 health.read 就直接现读。这些不是感知记录：不要用 perception_read 去翻历史，也不要因为历史里没有记录就回答没有。",
 });
 
 export const CHAT_RUNTIME_ENVIRONMENT_NO_CODING = fixedPrompt({
@@ -388,6 +388,16 @@ export const CHAT_OWNER_SPOKEN_TURN = fixedPrompt({
   layer: "last-user-message",
   output: "free-text",
   text: "<spoken-turn>用户这一句是用嘴说的，你的回答会被手机一句一句念出来：先用一句简短的口语回应，再接着往下说；用平常说话的方式，不要写 Markdown 符号（星号、井号、反引号、表格线、列表符号），不要念网址，需要给网址、代码或长内容时只说一句“已经放在聊天记录里了”，内容照常写进回答里供用户之后看。</spoken-turn>",
+});
+
+export const CHAT_ROUND_TRIED_AGAIN = fixedPrompt({
+  id: "chat.round-tried-again",
+  purpose:
+    "主人点了“再试一次”，附在本轮用户消息末尾，让模型接着重做上次没做成的事，对外的动作先查有没有做过",
+  usedBy: ["packages/application/src/services/run-execution-input-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "<tried-again>这件事上次没做成就停了，用户点了“再试一次”，不是又说了一遍新的话。照原来的要求做完。上次可能已经做了一部分：发消息、下单、改外面的东西这类动作，先查一下有没有做过，做过的不要重复做。</tried-again>",
 });
 
 export const CHAT_TASK_BOUNDARY = fixedPrompt({

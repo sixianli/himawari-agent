@@ -212,9 +212,7 @@ function workflow() {
               uses: `actions/checkout@${checkout.sha}`,
               with: { "persist-credentials": false },
             },
-            ...(["static", "tests", "tooling"].includes(check.id)
-              ? [{ run: chromiumInstall }]
-              : []),
+            ...(["build", "tests", "tooling"].includes(check.id) ? [{ run: chromiumInstall }] : []),
             {
               ...(check.id === "required" ? { if: REQUIRED_UNLESS_DRAFT } : {}),
               run:
@@ -876,7 +874,7 @@ describe("CI policy contract", () => {
     value.jobs.required.permissions = { contents: "read", actions: "read" };
     expect(() => validateWorkflow(policy, stringify(value), lock)).not.toThrow();
   });
-  it.each(["static", "tests", "tooling"])(
+  it.each(["build", "tests", "tooling"])(
     "rejects a %s job that runs browser tests without installing Chromium",
     (id) => {
       const value = workflow();
@@ -1230,6 +1228,16 @@ describe("[ADR-0373] 每套服务器测试只跑一次，所有作业同时开�
     expect(running("workflow_dispatch").sort()).toEqual(
       [...queueOnly, "static/default", "tests/others"].sort(),
     );
+  });
+
+  it("仓库里的 ci.yml 让 build 作业跑 static 略过的撤回测试，两边不会都不跑", () => {
+    const text = readFileSync(path.join(repositoryRoot, ".github/workflows/ci.yml"), "utf8");
+    const running = Object.entries(parse(text).jobs)
+      .filter(([, { steps }]) =>
+        steps.some(({ run }) => /run\.mjs --check .* --core-change-tests run$/u.test(run ?? "")),
+      )
+      .map(([id]) => id);
+    expect(running).toEqual(["build"]);
   });
 
   it("仓库里的 ci.yml 照策略写：PR 上不起集成测试，候选上起齐每一片", () => {
