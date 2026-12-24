@@ -23,7 +23,7 @@ import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 import { parseWorkspaceClaims } from "./sqlite-sandbox-execution-operations.ts";
 
 interface Dependencies {
-  authority(value: unknown, owner: string, agent: string, now: string): void;
+  authority(value: unknown, owner: string, agent: string): void;
   disk(): void;
   assertAvailable(
     claims: readonly SandboxWorkspaceClaim[],
@@ -124,7 +124,7 @@ export class SqliteExecutionEnvironmentOperations {
     const now = input["now"];
     if (!instant(now)) return this.fail("PORT_INVALID_OPERATION", "Invalid environment clock");
     return this.db.transaction(() => {
-      this.dependencies.authority(input["authority"], owner, agent, now);
+      this.dependencies.authority(input["authority"], owner, agent);
       this.dependencies.disk();
       return write(input, owner, agent, now);
     })();

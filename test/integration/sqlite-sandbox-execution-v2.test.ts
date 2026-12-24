@@ -1773,6 +1773,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
     "deadline-revoked",
     "deadline-cancelled",
     "deadline-authority-expired",
+    "deadline-authority-superseded",
     "deadline-control-inactive",
     "deadline-end-inactive",
     "deadline-other-error",
@@ -2002,6 +2003,8 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         f.database.prepare("UPDATE runs SET status='cancelled'").run();
       if (scenario === "deadline-authority-expired")
         f.database.prepare("UPDATE authority_leases SET expires_at=?").run(T1);
+      if (scenario === "deadline-authority-superseded")
+        f.database.prepare("UPDATE deployments SET fencing_token=fencing_token+1").run();
       if (scenario === "cancelled") f.database.prepare("UPDATE runs SET status='cancelled'").run();
       if (scenario === "revoked")
         f.database.prepare("UPDATE capability_handles SET revoked_at=?").run(T1);
@@ -2140,6 +2143,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           "deadline-valid",
           "deadline-repeat",
           "deadline-run-before",
+          "deadline-authority-expired",
         ].includes(scenario)
       ) {
         if (deadlineRecovery)
@@ -5840,6 +5844,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
                 },
                 fileRead: {
                   binding: async () => codingBinding,
+                  directoryGrant: async () => codingBinding,
                   commitDispatch: async () => undefined,
                   issue: async (): Promise<never> => {
                     throw new Error("RECOVERY_CANNOT_ISSUE_HANDLE");
@@ -6238,7 +6243,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             runId,
             executionLeaseId: createRunExecutionLeaseId(f.plan.executionLease.executionLeaseId),
             expectedLeaseRevision: f.plan.executionLease.expectedLeaseRevision,
-            at: T1,
           });
         const stored = await repository
           .runLifecycle(OWNER_ID, AGENT_ID, authority.product)
