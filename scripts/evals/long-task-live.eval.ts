@@ -30,8 +30,7 @@ const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const ARTIFACT = process.env["HIMAWARI_TEST_ARTIFACT"];
 const CONTEXT = process.env["HIMAWARI_TEST_CONTEXT"];
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? ".ci-output/long-task";
-const QUESTION_SET = process.env["EVAL_QUESTIONS"]?.trim() || "long-task-eval";
-const QUESTIONS_FILE = `test/fixtures/${QUESTION_SET}/questions.json`;
+const QUESTIONS_FILE = "test/fixtures/long-task-eval/questions.json";
 const CALIBRATION_FILE = "test/fixtures/long-task-eval/judge-calibration.json";
 const EVIDENCE_LIMIT = 8_000;
 
@@ -227,7 +226,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
       const stamp = new Date().toISOString().replace(/[:.]/gu, "-");
       writeFileSync(
         path.join(OUTPUT_DIRECTORY, `${stamp}.json`),
-        `${JSON.stringify({ upstream: PRODUCT_PATH_UPSTREAM, model: PRODUCT_PATH_MODEL.model, effort: PRODUCT_PATH_MODEL.effort, questions: QUESTION_SET, runs: RUNS, spentUsd: spent, offeredTools: [...bench.offeredTools].sort(), outcomes }, null, 1)}\n`,
+        `${JSON.stringify({ upstream: PRODUCT_PATH_UPSTREAM, runs: RUNS, spentUsd: spent, offeredTools: [...bench.offeredTools].sort(), outcomes }, null, 1)}\n`,
       );
       const ran = outcomes.filter((outcome) => outcome.trials.length > 0);
       const passed = ran.filter((outcome) => outcome.trials.every((trial) => trial.ok)).length;

@@ -48,19 +48,6 @@ on:
         required: false
         type: string
         default: ""
-      questions:
-        description: 长任务脚本用哪套题；别的脚本不看这一项
-        required: true
-        type: choice
-        default: long-task-eval
-        options:
-          - long-task-eval
-          - hard-task-eval
-      effort:
-        description: 主对话想多深（low、medium、high 等，照模型支持的填；留空不设）
-        required: false
-        type: string
-        default: ""
       judgment:
         description: '只给判断题用：换一种答法来考，例如 {"reasonFirst":true}，留空照生产配置'
         required: false
@@ -275,8 +262,6 @@ jobs:
           EVAL_MODEL: ${{ inputs.model }}
           EVAL_MODEL_COST: ${{ inputs.cost }}
           EVAL_RUNS: ${{ inputs.runs }}
-          EVAL_QUESTIONS: ${{ inputs.questions }}
-          EVAL_EFFORT: ${{ inputs.effort }}
           ONLY: ${{ inputs.only }}
           EVAL_CONFIRM_COST: ${{ inputs.cap_usd }}
           EVAL_OUT: ${{ github.workspace }}/.ci-output/eval-claude/result
@@ -289,7 +274,7 @@ jobs:
           [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_ANTHROPIC_API_KEY 密钥"; exit 1; }
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
           mkdir -p "$EVAL_OUT" "$EVAL_LOG_DIR"
-          echo "提交 $(git rev-parse HEAD)，题集 ${SUITE}（${EVAL_QUESTIONS}），模型 ${EVAL_MODEL}（想多深：${EVAL_EFFORT:-不设}），每题 ${EVAL_RUNS} 次，工具 ${EVAL_TOOL_LOADING}，上限 ${EVAL_CONFIRM_COST} 美元" >> "$GITHUB_STEP_SUMMARY"
+          echo "提交 $(git rev-parse HEAD)，题集 ${SUITE}，模型 ${EVAL_MODEL}，每题 ${EVAL_RUNS} 次，工具 ${EVAL_TOOL_LOADING}，上限 ${EVAL_CONFIRM_COST} 美元" >> "$GITHUB_STEP_SUMMARY"
           bash scripts/evals/task-tree-live.sh "$SUITE"
       - name: 电脑服务日志
         if: ${{ always() }}
