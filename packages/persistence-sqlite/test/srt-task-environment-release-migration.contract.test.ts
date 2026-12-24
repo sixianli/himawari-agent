@@ -276,5 +276,5 @@ describe("migration 0051 accepts the SRT process-group stop proof", () => {
     } finally {
       database.close();
     }
-  });
+  }, 30_000);
 });

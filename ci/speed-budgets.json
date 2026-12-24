@@ -105,6 +105,15 @@
         "samples": 20
       },
       {
+        "id": "candidate-slowest-job-p90",
+        "label": "合并候选里最慢的那个作业，九成在多久以内",
+        "series": "slowestJob",
+        "measure": "p90",
+        "atMost": 10,
+        "unit": "分钟",
+        "samples": 20
+      },
+      {
         "id": "ordinary-jobs-crowd-macs",
         "label": "有作业在等 Mac 时，普通作业太多、把 Mac 挤掉的时间",
         "series": "ordinaryCrowded",

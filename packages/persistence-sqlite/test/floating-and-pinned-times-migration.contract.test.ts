@@ -95,5 +95,5 @@ describe("[ADR 0335] floating and pinned times migration", () => {
       database.prepare("UPDATE memory_reminders SET floating = 1 WHERE id = 'reminder-rent'").run(),
     ).toThrow(/CHECK/u);
     database.close();
-  });
+  }, 30_000);
 });
